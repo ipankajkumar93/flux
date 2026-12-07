@@ -397,13 +397,33 @@ async function discardStaged(): Promise<void> {
   }
 }
 
-async function stage<T>(config: string, op: Promise<T>): Promise<T> {
+function errorCode(e: unknown): number | null {
+  if (e instanceof UbusError) return e.code;
+  const code = (e as any)?.code;
+  return typeof code === 'number' ? code : null;
+}
+
+async function stage<T>(
+  config: string,
+  op: Promise<T>,
+  opts: { ignoreMissing?: boolean } = {}
+): Promise<T> {
+  const hadConfig = staged.has(config);
   staged.add(config);
   mutationOps++;
   updateStagedStore();
   try {
     return await op;
   } catch (e) {
+    const code = errorCode(e);
+    // OpenWrt rpcd returns NOT_FOUND (4) or NO_DATA (5) when deleting an absent UCI option;
+    // treat optional option deletion as a no-op so prior staged edits in the tx are not reverted.
+    if (opts.ignoreMissing && (code === 4 || code === 5)) {
+      if (!hadConfig) staged.delete(config);
+      mutationOps = Math.max(0, mutationOps - 1);
+      updateStagedStore();
+      return undefined as T;
+    }
     await discardStaged();
     throw e;
   }
@@ -418,6 +438,9 @@ async function applyStaged<T>(op: Promise<T>): Promise<T> {
     return r;
   } catch (e) {
     await discardStaged();
+    if (errorCode(e) === 5) {
+      throw new UbusError(5, 'No pending configuration changes to apply.');
+    }
     throw e;
   }
 }
@@ -429,7 +452,11 @@ export function uciAdd(config: string, type: string, name: string | undefined, v
   return stage(config, call<{ section: string }>('uci', 'add', name ? { config, type, name, values } : { config, type, values }));
 }
 export function uciDelete(config: string, section: string, option?: string) {
-  return stage(config, call('uci', 'delete', option ? { config, section, option } : { config, section }));
+  return stage(
+    config,
+    call('uci', 'delete', option ? { config, section, option } : { config, section }),
+    { ignoreMissing: option !== undefined }
+  );
 }
 export function uciRename(config: string, section: string, name: string) {
   return stage(config, call('uci', 'rename', { config, section, name }));

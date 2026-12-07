@@ -16,6 +16,7 @@
         "luci-rpc": ["getBoardJSON", "getNetworkDevices", "getHostHints", "getDHCPLeases", "getWirelessDevices"],
         "log": ["read"],
         "file": ["read", "stat"],
+        "flux.clients": ["get"],
         "flux.mesh": ["info", "status", "nodes"],
         "hostapd.*": ["get_clients"]
       },
@@ -160,6 +161,7 @@
         "luci": ["getLEDs", "getSwconfigFeatures", "getSwconfigPortState"],
         "luci-rpc": ["getBoardJSON", "getNetworkDevices", "getHostHints", "getDHCPLeases", "getWirelessDevices"],
         "log": ["read"],
+        "flux.clients": ["get"],
         "hostapd.*": ["get_clients"]
       },
       "uci": ["system"]

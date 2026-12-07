@@ -1,0 +1,65 @@
+#!/bin/sh
+# flux.clients — read-only rpcd helper exposing Linux Netlink neighbor states
+# (REACHABLE / STALE) and bridge FDB port ownership via ucode-mod-rtnl.
+# Lets Flux distinguish live Ethernet clients from stale Wi-Fi ARP entries.
+
+if [ "$1" = "list" ]; then
+	printf '{"get":{}}\n'
+	exit 0
+fi
+
+[ "$1" = "call" ] && [ "$2" = "get" ] || {
+	printf '{"available":false,"neighbors":[],"fdb":[]}\n'
+	exit 0
+}
+
+cat >/dev/null
+
+exec ucode -e '
+import * as rtnl from "rtnl";
+
+let out = { available: true, neighbors: [], fdb: [] };
+
+try {
+	let dumpFlag = rtnl.NLM_F_DUMP ?? 0;
+	let neighs = rtnl.request(rtnl.RTM_GETNEIGH, dumpFlag, { family: rtnl.AF_INET }) || [];
+	for (let n in neighs) {
+		if (!n.dst || !n.lladdr || !n.dev || n.dev == "lo") continue;
+		let st = n.state || 0;
+		if (st & (rtnl.NUD_FAILED | rtnl.NUD_INCOMPLETE | rtnl.NUD_NOARP)) continue;
+		let nud = "other";
+		if (st & (rtnl.NUD_REACHABLE | rtnl.NUD_DELAY | rtnl.NUD_PROBE)) nud = "reachable";
+		else if (st & rtnl.NUD_STALE) nud = "stale";
+		else if (st & rtnl.NUD_PERMANENT) nud = "permanent";
+		push(out.neighbors, {
+			ip: n.dst,
+			mac: uc(n.lladdr),
+			dev: n.dev,
+			nud: nud
+		});
+	}
+} catch (e) {
+	out.available = false;
+}
+
+try {
+	let dumpFlag = rtnl.NLM_F_DUMP ?? 0;
+	let fdbs = rtnl.request(rtnl.RTM_GETNEIGH, dumpFlag, { family: rtnl.AF_BRIDGE }) || [];
+	for (let f in fdbs) {
+		if (!f.lladdr || !f.dev) continue;
+		let st = f.state || 0;
+		let fl = f.flags || 0;
+		if (st & (rtnl.NUD_FAILED | rtnl.NUD_INCOMPLETE)) continue;
+		let is_self = ((fl & rtnl.NTF_SELF) != 0) || ((st & rtnl.NUD_PERMANENT) != 0);
+		let master = type(f.master) == "string" ? f.master : "";
+		push(out.fdb, {
+			mac: uc(f.lladdr),
+			dev: f.dev,
+			master: master,
+			self: is_self
+		});
+	}
+} catch (e) {}
+
+printf("%J\n", out);
+' 2>/dev/null || printf '{"available":false,"neighbors":[],"fdb":[]}\n'
