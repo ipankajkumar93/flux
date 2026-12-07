@@ -47,6 +47,9 @@ jobs:
     needs: verify
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
     strategy:
       fail-fast: false
       matrix:
@@ -73,9 +76,6 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build the SPA
-        run: npm run build
-
       - name: Determine package version
         id: ver
         run: |
@@ -91,6 +91,11 @@ jobs:
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "Building Flux ${VERSION} (${{ matrix.fmt }})"
+
+      - name: Build the SPA
+        env:
+          APP_VERSION: ${{ steps.ver.outputs.version }}
+        run: npm run build
 
       - name: Assemble the SDK feed
         run: |
@@ -112,26 +117,70 @@ jobs:
           grep '^PKG_VERSION' feed/flux/Makefile
 
       - name: Build packages (OpenWRT SDK)
-        uses: openwrt/gh-action-sdk@main
         env:
-          ARCH: ${{ matrix.arch }}
-          FEED_DIR: ${{ github.workspace }}/feed
-          FEEDNAME: flux
-          # One source package `flux`; its compile emits all three .ipk/.apk
-          # (flux, flux-full, flux-mesh). Listing the sub-package
-          # names here fails: the SDK runs `make package/<name>/compile` per name
-          # and only the source dir `flux` is a valid target.
-          PACKAGES: flux
-          # Our feed is assembled fresh (not a git checkout), so the action's
-          # init-script shfmt check — which runs `git diff` inside the feed —
-          # errors out (exit 128) and is misreported as "not formatted". We ship
-          # no *.init scripts, so the check is moot; disable it explicitly.
-          NO_SHFMT_CHECK: 1
-          V: s
-          # Signing + feed index. PRIVATE_KEY -> private-key.pem (EC prime256v1)
-          # signs the apk packages + packages.adb. INDEX=1 runs `make package/index`.
-          INDEX: 1
+          SDK_IMAGE: ghcr.io/openwrt/sdk:${{ matrix.arch }}
           PRIVATE_KEY: ${{ secrets.APK_KEY }}
+        run: |
+          set -eux
+          chmod -R a+rX feed
+          rm -rf bin
+          mkdir -p bin
+          chmod 777 bin
+
+          # Run the official OpenWrt SDK container directly instead of
+          # openwrt/gh-action-sdk@main so we can:
+          #  1. Override FILE_HOST to downloads.openwrt.org (Fastly CDN) and
+          #     set strict wget timeouts instead of hanging on mirror-03.
+          #  2. Update/install only our local `flux` feed (no full default
+          #     feed clones — flux has an empty Build/Compile and PKGARCH:=all).
+          #  3. Limit nofile ulimit to avoid fakeroot deadlocks in containers.
+          docker run --rm -i \
+            --ulimit nofile=1024:1048576 \
+            -e FILE_HOST=downloads.openwrt.org \
+            -e PRIVATE_KEY \
+            -v "${{ github.workspace }}/feed:/feed:ro" \
+            -v "${{ github.workspace }}/bin:/out" \
+            "$SDK_IMAGE" bash -s <<'EOF'
+          set -eux
+          cd /builder
+
+          cat >/tmp/wgetrc <<'WGETEOF'
+          connect_timeout = 15
+          read_timeout = 30
+          tries = 3
+          WGETEOF
+          export WGETRC=/tmp/wgetrc
+
+          if [ ! -d ./scripts ] && [ -x ./setup.sh ]; then
+            sed 's|mirror-03\.infra\.openwrt\.org|downloads.openwrt.org|g' ./setup.sh >/tmp/setup.sh
+            bash /tmp/setup.sh
+          fi
+
+          if [ -n "${PRIVATE_KEY:-}" ]; then
+            (umask 077; printf '%s\n' "$PRIVATE_KEY" | tr -d '\r' >/builder/private-key.pem)
+          else
+            (umask 077; openssl ecparam -name prime256v1 -genkey -noout -out /builder/private-key.pem)
+          fi
+          openssl ec -in /builder/private-key.pem -pubout -out /builder/public-key.pem
+
+          echo "src-link flux /feed" >> feeds.conf.default
+          ./scripts/feeds update flux
+          ./scripts/feeds install -p flux -a
+
+          make defconfig
+          if ! grep -q '^CONFIG_SIGNED_PACKAGES=y' .config; then
+            sed -i '/CONFIG_SIGNED_PACKAGES/d' .config
+            echo 'CONFIG_SIGNED_PACKAGES=y' >> .config
+            make defconfig
+          fi
+
+          make package/flux/compile V=s
+          make package/index V=s
+
+          rm -rf /out/packages
+          cp -r bin/packages /out/packages
+          chmod -R a+rX /out/packages
+          EOF
 
       - name: Collect built packages and feed
         env:
@@ -152,6 +201,7 @@ jobs:
             echo "::error::No packages were produced; check the SDK build log above."
             exit 1
           fi
+          [ -s "out/$FMT/feed/packages.adb" ] || { echo "::error::packages.adb was not produced; check the SDK index log above."; exit 1; }
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v7
@@ -234,6 +284,8 @@ jobs:
           cache: npm
 
       - name: Install dependencies & build mock UI demo
+        env:
+          APP_VERSION: ${{ needs.build.outputs.version }}
         run: npm ci && VITE_MOCK=true npx vite build --outDir _site/demo
 
       - name: Download built feeds
