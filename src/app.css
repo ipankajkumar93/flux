@@ -299,8 +299,8 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);
 .tsearch::placeholder{color:var(--muted)}
 .panel-h .tsearch + .sub{margin-left:12px}
 .cname{display:flex;align-items:center;gap:11px}
-.cname .mi{width:34px;height:34px;border-radius:10px;background:var(--panel-2);display:grid;place-items:center;border:1px solid var(--line)}
-.cname .mi svg{color:var(--ink-dim)}
+.cname .mi{width:34px;height:34px;flex:0 0 auto;border-radius:10px;background:var(--panel-2);display:grid;place-items:center;border:1px solid var(--line)}
+.cname .mi svg{width:17px;height:17px;color:var(--ink-dim)}
 .cname b{font-weight:600}
 .cname small{display:block;color:var(--muted);font-size:12px;font-family:var(--font-body)}
 .sig{display:inline-flex;gap:2px;align-items:flex-end;height:14px}
