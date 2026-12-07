@@ -48,7 +48,7 @@ export interface KernelFdbEntry {
   mac: string;
   dev: string;
   master?: string;
-  self?: boolean;
+  local?: boolean;
 }
 
 export interface KernelClientsData {
@@ -250,12 +250,11 @@ export function resolveClients(input: {
 
   if (useKernel && kernelClients) {
     for (const f of kernelClients.fdb ?? []) {
-      if (f?.self && f.mac && MAC_RE.test(f.mac)) selfMacs.add(f.mac.trim().toUpperCase());
       if (f?.master) bridgedDevs.add(f.master);
     }
     for (const f of kernelClients.fdb ?? []) {
       const mac = String(f?.mac ?? '').trim().toUpperCase();
-      if (!MAC_RE.test(mac) || f?.self || selfMacs.has(mac)) continue;
+      if (!MAC_RE.test(mac) || f?.local || selfMacs.has(mac)) continue;
       if (upstreamDevices.has(f.dev)) continue;
       if (wifiIfaces.has(f.dev)) wifiFdbMacs.add(mac);
       else if (!bridgedDevs.has(f.dev)) wiredFdbMacs.add(mac);

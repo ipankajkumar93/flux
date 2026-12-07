@@ -48,15 +48,15 @@ try {
 	for (let f in fdbs) {
 		if (!f.lladdr || !f.dev) continue;
 		let st = f.state || 0;
-		let fl = f.flags || 0;
 		if (st & (rtnl.NUD_FAILED | rtnl.NUD_INCOMPLETE)) continue;
-		let is_self = ((fl & rtnl.NTF_SELF) != 0) || ((st & rtnl.NUD_PERMANENT) != 0);
+		// Note: NTF_SELF is set on DSA/switchdev hardware-learned client MACs, so only NUD_PERMANENT marks local/static bridge entries.
+		let is_local = (st & rtnl.NUD_PERMANENT) != 0;
 		let master = type(f.master) == "string" ? f.master : "";
 		push(out.fdb, {
 			mac: uc(f.lladdr),
 			dev: f.dev,
 			master: master,
-			self: is_self
+			local: is_local
 		});
 	}
 } catch (e) {}

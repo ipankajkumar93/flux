@@ -343,8 +343,8 @@ test('flux.clients Netlink FDB + neighbor state drops stale disconnected Wi-Fi g
         { ip: '192.168.1.239', mac: '12:34:56:78:9A:03', dev: 'br-lan', nud: 'stale' }
       ],
       fdb: [
-        { mac: '48:8C:78:8A:E4:79', dev: 'br-lan', master: '', self: true },
-        { mac: '80:CA:52:FD:54:6B', dev: 'lan1', master: 'br-lan', self: false }
+        { mac: '48:8C:78:8A:E4:79', dev: 'br-lan', master: '', local: true },
+        { mac: '80:CA:52:FD:54:6B', dev: 'lan1', master: 'br-lan', local: false }
       ]
     },
     localDomain: 'lan',
