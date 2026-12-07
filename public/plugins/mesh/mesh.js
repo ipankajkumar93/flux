@@ -49,7 +49,7 @@ export default {
       const n = Array.isArray(nodes) ? nodes : [];
       const rows = n.length ? n.map((x) => `
         <tr>
-          <td><div class="cname"><span class="mi"><svg><use href="#d-router"/></svg></span>
+          <td><div class="cname"><span class="mi"><svg width="17" height="17" aria-hidden="true"><use href="#d-router"/></svg></span>
             <span><b>${esc(x.name || x.ip || 'node')}</b><small class="mono">${esc(x.ip || '')}</small></span></div></td>
           <td>${esc(roleLabel(x.role))}</td>
           <td class="mono">${x.signal != null && x.signal !== '' ? esc(x.signal) + ' dBm' : (x.self ? 'this router' : '—')}</td>
