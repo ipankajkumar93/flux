@@ -1,11 +1,22 @@
 // Network data layer: fetch from ubus/luci-rpc and normalize into UI shapes.
 // Field shapes follow OpenWrt 25.12+; adjust if your build differs.
-import { call, callBatch, listObjects } from './ubus';
+import { get } from 'svelte/store';
+import { call, callBatch, listObjects, type BatchReq } from './ubus';
+import { session } from './stores';
+import {
+  type DeviceKind,
+  type Band,
+  type Client,
+  type ArpEntry,
+  type WirelessAssocEntry,
+  type KernelClientsData,
+  MAC_RE,
+  parseArpTable,
+  buildTopologyScope,
+  resolveClients
+} from './clients';
 
-export type DeviceKind =
-  | 'd-phone' | 'd-laptop' | 'd-desktop' | 'd-tv' | 'd-game'
-  | 'd-speaker' | 'd-tablet' | 'd-printer' | 'd-router' | 'd-cloud' | 'd-generic';
-export type Band = '5' | '24' | '6' | 'wired' | '?';
+export type { DeviceKind, Band, Client };
 
 export interface BoardInfo { model: string; hostname: string; firmware: string; target?: string; }
 export interface SysInfo {
@@ -21,11 +32,6 @@ export interface SysInfo {
 export interface WanStatus {
   up: boolean; proto: string; device: string;
   ipv4: string | null; gateway: string | null; dns: string[]; uptimeSec: number;
-}
-export interface Client {
-  id: string; name: string; mac: string; ip: string;
-  kind: DeviceKind; band: Band; signal: number;
-  signalDbm?: number; ifname?: string;
 }
 export interface PortStatus {
   name: string;
@@ -163,21 +169,6 @@ export async function getWan(): Promise<WanStatus> {
   };
 }
 
-const NAME_RULES: [RegExp, DeviceKind][] = [
-  [/iphone|galaxy|pixel|phone|oneplus|xiaomi|redmi/i, 'd-phone'],
-  [/ipad|tablet|\btab\b/i, 'd-tablet'],
-  [/macbook|laptop|thinkpad|notebook/i, 'd-laptop'],
-  [/imac|desktop|workstation|\bpc\b/i, 'd-desktop'],
-  [/\btv\b|roku|firetv|chromecast|appletv|bravia|shield/i, 'd-tv'],
-  [/playstation|\bps[45]\b|xbox|nintendo|switch/i, 'd-game'],
-  [/echo|alexa|homepod|sonos|speaker/i, 'd-speaker'],
-  [/printer|epson|canon|brother/i, 'd-printer']
-];
-function guessKind(name: string): DeviceKind {
-  for (const [re, k] of NAME_RULES) if (re.test(name)) return k;
-  return 'd-generic';
-}
-
 function radioBand(radio: any): Band {
   const cfg = radio?.config ?? {};
   const b = String(cfg.band ?? '').toLowerCase();
@@ -222,11 +213,15 @@ function bandFromFreq(mhz: number): Band {
 }
 
 async function getWirelessAssoc(): Promise<{
-  map: Record<string, { band: Band; signal: number; signalDbm?: number; ifname: string }>;
+  map: Record<string, WirelessAssocEntry>;
+  staIfaces: string[];
+  wifiIfaces: string[];
   ok: boolean;
 }> {
-  const map: Record<string, { band: Band; signal: number; signalDbm?: number; ifname: string }> = {};
+  const map: Record<string, WirelessAssocEntry> = {};
   const ifaces: { ifname: string; band: Band }[] = [];
+  const staIfaces: string[] = [];
+  const wifiIfaces: string[] = [];
   const problems: string[] = [];
 
   try {
@@ -236,13 +231,18 @@ async function getWirelessAssoc(): Promise<{
     for (const radio of Object.values<any>(status ?? {})) {
       const band = radioBand(radio);
       for (const iface of radio?.interfaces ?? []) {
-        if ((iface?.config?.mode ?? 'ap') !== 'ap') continue;
-        aps++;
+        const mode = String(iface?.config?.mode ?? 'ap');
         const ifname = iface?.ifname || iface?.config?.ifname || iface?.iface;
+        if (ifname) wifiIfaces.push(String(ifname));
+        if (mode !== 'ap') {
+          if (mode === 'sta' && ifname) staIfaces.push(String(ifname));
+          continue;
+        }
+        aps++;
         if (ifname) ifaces.push({ ifname: String(ifname), band });
       }
     }
-    if (!wifiAbsent && aps === 0) { wifiDiag = ''; return { map, ok: true }; }
+    if (!wifiAbsent && aps === 0) { wifiDiag = ''; return { map, staIfaces, wifiIfaces, ok: true }; }
     if (!ifaces.length) problems.push('network.wireless reported no radio interfaces');
   } catch (e) {
     problems.push(`network.wireless status: ${(e as Error).message}`);
@@ -250,7 +250,9 @@ async function getWirelessAssoc(): Promise<{
   if (!ifaces.length) {
     try {
       for (const name of Object.keys(await listObjects('hostapd.*'))) {
-        ifaces.push({ ifname: name.slice('hostapd.'.length), band: '?' });
+        const ifn = name.slice('hostapd.'.length);
+        ifaces.push({ ifname: ifn, band: '?' });
+        wifiIfaces.push(ifn);
       }
     } catch (e) {
       problems.push(`ubus list hostapd.*: ${(e as Error).message}`);
@@ -289,7 +291,7 @@ async function getWirelessAssoc(): Promise<{
 
   const ok = answered > 0;
   wifiDiag = ok ? '' : (problems[0] ?? 'no wireless interfaces found');
-  return { map, ok };
+  return { map, staIfaces, wifiIfaces, ok };
 }
 
 /** Kick/disconnect a Wi-Fi client via hostapd.<ifname> del_client. */
@@ -300,90 +302,76 @@ export async function kickWifiClient(ifname: string, mac: string): Promise<void>
   await call(`hostapd.${ifname}`, 'del_client', { addr: m, reason: 5, deauth: true, ban_time: 5000 });
 }
 
-const MAC_RE = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i;
-
 /** Parse /proc/net/arp so static-IP devices without DHCP leases are still discovered. */
-async function readArpTable(): Promise<{ ip: string; mac: string }[]> {
+async function readArpTable(): Promise<{ entries: ArpEntry[]; ok: boolean }> {
   try {
     const r = await call<{ data?: string }>('file', 'read', { path: '/proc/net/arp' });
-    const text = String(r?.data ?? '');
-    const out: { ip: string; mac: string }[] = [];
-    for (const line of text.split('\n').slice(1)) {
-      const cols = line.trim().split(/\s+/);
-      if (cols.length < 4) continue;
-      const [ip, , flags, mac] = cols;
-      // flags 0x0 = incomplete ARP entry
-      if (flags === '0x0' || !MAC_RE.test(mac) || mac === '00:00:00:00:00:00') continue;
-      out.push({ ip, mac: mac.toUpperCase() });
-    }
-    return out;
+    const data = typeof r?.data === 'string' ? r.data : '';
+    return { entries: parseArpTable(data), ok: data.trim().length > 0 };
   } catch {
-    return [];
+    return { entries: [], ok: false };
   }
 }
 
+function extractDnsmasqDomain(dhcpValues: Record<string, any> | null): string {
+  for (const s of Object.values<any>(dhcpValues ?? {})) {
+    if (s?.['.type'] === 'dnsmasq' && typeof s.domain === 'string' && s.domain.trim()) {
+      return s.domain.trim();
+    }
+  }
+  return 'lan';
+}
+
 export async function getClients(): Promise<Client[]> {
-  const [batch, wifi, arp] = await Promise.all([
-    callBatch([
-      { object: 'luci-rpc', method: 'getHostHints' },
-      { object: 'luci-rpc', method: 'getDHCPLeases' }
-    ]).catch(() => [
-      { ok: false as const, error: new Error('fail') },
-      { ok: false as const, error: new Error('fail') }
-    ]),
+  const reqs: BatchReq[] = [
+    { object: 'luci-rpc', method: 'getHostHints' },
+    { object: 'luci-rpc', method: 'getDHCPLeases' },
+    { object: 'network.device', method: 'status' },
+    { object: 'network.interface', method: 'dump' },
+    { object: 'flux.clients', method: 'get' }
+  ];
+  const readOnly = get(session).readOnly;
+  if (!readOnly) {
+    reqs.push({ object: 'uci', method: 'get', params: { config: 'firewall' } });
+    reqs.push({ object: 'uci', method: 'get', params: { config: 'dhcp' } });
+  }
+
+  const [batch, wifi] = await Promise.all([
+    callBatch(reqs).catch(() => reqs.map(() => ({ ok: false as const, error: new Error('fail') }))),
     getWirelessAssoc().catch(
-      () => ({ map: {} as Record<string, { band: Band; signal: number; signalDbm?: number; ifname: string }>, ok: false })
-    ),
-    readArpTable()
+      () => ({ map: {} as Record<string, WirelessAssocEntry>, staIfaces: [] as string[], wifiIfaces: [] as string[], ok: false })
+    )
   ]);
 
   const hints = batch[0]?.ok ? (batch[0].data as any) : {};
   const leases = batch[1]?.ok ? (batch[1].data as any) : { dhcp_leases: [] };
-  const assoc = wifi.map;
-  const wifiOk = wifi.ok;
+  const devStatus = batch[2]?.ok ? (batch[2].data as any) : null;
+  const ifaceDump = batch[3]?.ok ? (batch[3].data as any) : null;
+  const kernelClients = batch[4]?.ok ? (batch[4].data as KernelClientsData) : null;
+  const firewallValues = !readOnly && batch[5]?.ok ? ((batch[5].data as any)?.values ?? null) : null;
+  const dhcpValues = !readOnly && batch[6]?.ok ? ((batch[6].data as any)?.values ?? null) : null;
 
-  const byMac = new Map<string, Client>();
-  const put = (mac: string, patch: Partial<Client>) => {
-    if (!MAC_RE.test(mac)) return;
-    const m = mac.toUpperCase();
-    const cur =
-      byMac.get(m) ??
-      ({ id: m.replace(/:/g, ''), name: '', mac: m, ip: '', kind: 'd-generic', band: '?', signal: 0 } as Client);
-    byMac.set(m, {
-      ...cur,
-      ...patch,
-      name: patch.name || cur.name,
-      ip: patch.ip || cur.ip
-    });
-  };
+  const arp = kernelClients?.available ? { entries: [], ok: false } : await readArpTable();
 
-  for (const [mac, h] of Object.entries<any>(hints ?? {})) {
-    put(mac, { name: h?.name || h?.host || '', ip: h?.ipv4 || h?.ipaddrs?.[0] || '' });
-  }
-  for (const l of leases?.dhcp_leases ?? []) {
-    if (l?.macaddr) put(l.macaddr, { name: l.hostname && l.hostname !== '*' ? l.hostname : '', ip: l.ipaddr || '' });
-  }
-  for (const a of arp) {
-    put(a.mac, { ip: a.ip });
-  }
+  const scope = buildTopologyScope({
+    devStatus,
+    ifaceDump,
+    firewallValues,
+    staIfaces: wifi.staIfaces,
+    wifiIfaces: wifi.wifiIfaces
+  });
 
-  const out: Client[] = [];
-  for (const c of byMac.values()) {
-    const a = assoc[c.mac];
-    const name = c.name || c.ip || c.mac;
-    const band: Band = a ? a.band : wifiOk ? 'wired' : '?';
-    const signal = a ? a.signal : band === 'wired' ? 4 : 0;
-    out.push({
-      ...c,
-      name,
-      kind: guessKind(name),
-      band,
-      signal,
-      signalDbm: a?.signalDbm,
-      ifname: a?.ifname
-    });
-  }
-  return out.filter((c) => c.ip).sort((a, b) => a.name.localeCompare(b.name));
+  return resolveClients({
+    hints,
+    leases,
+    assoc: wifi.map,
+    wifiOk: wifi.ok,
+    arp: arp.entries,
+    arpOk: arp.ok,
+    kernelClients,
+    localDomain: extractDnsmasqDomain(dhcpValues),
+    scope
+  });
 }
 
 export async function getHardwareTelemetry(): Promise<HardwareTelemetry> {

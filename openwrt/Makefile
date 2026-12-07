@@ -22,8 +22,8 @@ define Package/flux
   SUBMENU:=Web Servers/Proxies
   TITLE:=Flux web interface (core)
   URL:=https://github.com/ipankajkumar93/flux
-  # Minimal: serve static files + /ubus, with session auth and file ops.
-  DEPENDS:=+uhttpd +uhttpd-mod-ubus +rpcd +rpcd-mod-file +rpcd-mod-luci
+  # Minimal: serve static files + /ubus, with session auth, file ops and Netlink client lookup.
+  DEPENDS:=+uhttpd +uhttpd-mod-ubus +rpcd +rpcd-mod-file +rpcd-mod-luci +ucode +ucode-mod-rtnl
   PKGARCH:=all
 endef
 
@@ -102,6 +102,8 @@ define Package/flux/install
 	$(INSTALL_DATA) ./files/www/flux-home.html $(1)/www/flux-home.html
 	$(INSTALL_DIR) $(1)/usr/share/rpcd/acl.d
 	$(INSTALL_DATA) ./files/usr/share/rpcd/acl.d/flux.json $(1)/usr/share/rpcd/acl.d/flux.json
+	$(INSTALL_DIR) $(1)/usr/libexec/rpcd
+	$(INSTALL_BIN) ./files/usr/libexec/rpcd/flux.clients $(1)/usr/libexec/rpcd/flux.clients
 	$(INSTALL_DIR) $(1)/etc/uci-defaults
 	$(INSTALL_BIN) ./files/etc/uci-defaults/90-flux $(1)/etc/uci-defaults/90-flux
 endef

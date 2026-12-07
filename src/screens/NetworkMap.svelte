@@ -9,8 +9,10 @@
   } from '../lib/net';
   import { loadWireless, type WifiRadio } from '../lib/wireless';
   import { go, inspectedDeviceMac } from '../lib/stores';
+  import { toast } from '../lib/toast';
 
   let loading = true;
+  let refreshing = false;
   let error = '';
   let board: BoardInfo | null = null;
   let sys: SysInfo | null = null;
@@ -76,6 +78,28 @@
       sys = s; wan = w; clients = c; hw = h; diag = wifiDiag;
       updateWanRate(devs, w.device);
     } catch { /* keep last good values */ }
+  }
+
+  async function manualRefresh() {
+    if (refreshing) return;
+    refreshing = true;
+    try {
+      const [s, w, c, r, h, devs] = await Promise.all([
+        getSysInfo(),
+        getWan(),
+        getClients(),
+        loadWireless().catch(() => radios),
+        getHardwareTelemetry().catch(() => hw),
+        getDevices().catch(() => [])
+      ]);
+      sys = s; wan = w; clients = c; radios = r; hw = h; diag = wifiDiag;
+      updateWanRate(devs, w.device);
+      if (expandedBand && !clients.some((x) => x.band === expandedBand)) expandedBand = null;
+    } catch {
+      toast('Could not refresh topology', 'error');
+    } finally {
+      refreshing = false;
+    }
   }
 
   onMount(() => {
@@ -229,7 +253,22 @@
 
   <div class="grid map-grid">
     <div class="panel">
-      <div class="panel-h"><h2>Topology</h2><span class="sub">{wan?.device || 'wan'}</span></div>
+      <div class="panel-h">
+        <h2>Topology</h2>
+        <span class="sub">{wan?.device || 'wan'}</span>
+        <button
+          class="btn icon-only ghost"
+          type="button"
+          aria-label="Refresh topology"
+          title="Refresh topology"
+          disabled={refreshing}
+          on:click={manualRefresh}
+        >
+          <span class="topo-refresh-ic" class:spinning={refreshing}>
+            <Icon name="i-refresh" size={16} />
+          </span>
+        </button>
+      </div>
       <div class="mapwrap">
         <svg class="topo" viewBox="0 0 {VW} {svgH}" role="img" aria-label="Network topology">
           <line class="link ilink" x1="400" y1="94" x2="400" y2="165" stroke-width="2.5" />
@@ -355,3 +394,11 @@
     { what: 'Router overview, hardware port status, WAN status, radios & active clients', luci: 'Status → Overview (edit via Network → Interfaces / Wireless / Switch)' }
   ]} />
 {/if}
+
+<style>
+  .topo-refresh-ic { display: inline-flex; align-items: center; justify-content: center; }
+  .topo-refresh-ic.spinning { animation: spin .7s linear infinite; }
+  @media (prefers-reduced-motion: reduce) {
+    .topo-refresh-ic.spinning { animation-duration: 1.5s; }
+  }
+</style>

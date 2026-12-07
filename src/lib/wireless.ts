@@ -334,7 +334,8 @@ export async function saveWireless(r: WifiRadio, origRadio?: WifiRadio): Promise
     for (const s of r.ssids) {
       if (s.ifaceId) await saveSsidSection(s);
     }
-    const dev: Record<string, unknown> = { disabled: r.disabled ? '1' : '0', channel: r.channel, htmode: r.htmode };
+    const dev: Record<string, unknown> = { disabled: r.disabled ? '1' : '0', channel: r.channel };
+    if (r.htmode) dev.htmode = r.htmode;
     if (r.country.trim()) dev.country = r.country.trim().toUpperCase();
     await uciSet('wireless', r.id, dev);
     if (!r.country.trim()) await uciDelete('wireless', r.id, 'country').catch(() => {});

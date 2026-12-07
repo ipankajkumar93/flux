@@ -163,14 +163,26 @@ export function mockCall(object: string, method: string, params: Record<string, 
       const cfg = String(config || '');
       const sec = String(section || '');
       const tgt = MOCK_STAGED_UCI[cfg];
-      if (tgt && tgt[sec]) {
-        if (option) delete tgt[sec][String(option)];
-        else delete tgt[sec];
+      if (!tgt || !tgt[sec]) {
+        throw Object.assign(new Error('NOT_FOUND'), { code: 4 });
+      }
+      if (option) {
+        const opt = String(option);
+        if (!(opt in tgt[sec])) {
+          throw Object.assign(new Error('NOT_FOUND'), { code: 4 });
+        }
+        delete tgt[sec][opt];
+      } else {
+        delete tgt[sec];
       }
       (MOCK_STAGED_CHANGES[cfg] ??= []).push(['remove', sec, ...(option ? [String(option)] : [])]);
       return {};
     }
     case 'uci.apply': {
+      const hasChanges = Object.values(MOCK_STAGED_CHANGES).some((ops) => Array.isArray(ops) && ops.length > 0);
+      if (!hasChanges) {
+        throw Object.assign(new Error('NO_DATA'), { code: 5 });
+      }
       Object.assign(MOCK_UCI, structuredClone(MOCK_STAGED_UCI));
       for (const k of Object.keys(MOCK_STAGED_CHANGES)) delete MOCK_STAGED_CHANGES[k];
       return {};
@@ -199,7 +211,10 @@ export function mockCall(object: string, method: string, params: Record<string, 
             'dns-server': ['1.1.1.1', '8.8.8.8'],
             route: [{ target: '0.0.0.0', mask: 0, nexthop: '203.0.113.1' }]
           },
-          { interface: 'lan', up: true, proto: 'static', l3_device: 'br-lan', device: 'br-lan', uptime: UPTIME },
+          {
+            interface: 'lan', up: true, proto: 'static', l3_device: 'br-lan', device: 'br-lan', uptime: UPTIME,
+            'ipv4-address': [{ address: '192.168.1.1', mask: 24 }]
+          },
           { interface: 'loopback', up: true, proto: 'static', l3_device: 'lo', device: 'lo', uptime: UPTIME }
         ]
       };
@@ -207,15 +222,15 @@ export function mockCall(object: string, method: string, params: Record<string, 
       rxCounter += Math.round(Math.random() * 650_000);
       txCounter += Math.round(Math.random() * 220_000);
       return {
-        eth0: { up: true, carrier: true, statistics: { rx_bytes: 0, tx_bytes: 0 } },
-        eth1: { up: true, carrier: true, speed: '1000', statistics: { rx_bytes: rxCounter, tx_bytes: txCounter } },
+        eth0: { macaddr: '02:00:00:00:00:01', up: true, carrier: true, statistics: { rx_bytes: 0, tx_bytes: 0 } },
+        eth1: { macaddr: '02:00:00:00:00:02', up: true, carrier: true, speed: '1000', statistics: { rx_bytes: rxCounter, tx_bytes: txCounter } },
         lan1: { devtype: 'dsa', conduit: 'eth0', up: true, carrier: true, speed: '1000', statistics: { rx_bytes: 12_000_000, tx_bytes: 28_000_000 } },
         lan2: { devtype: 'dsa', conduit: 'eth0', up: true, carrier: true, speed: '2500', statistics: { rx_bytes: 8_000_000, tx_bytes: 14_000_000 } },
         lan3: { devtype: 'dsa', conduit: 'eth0', up: false, carrier: false, statistics: { rx_bytes: 0, tx_bytes: 0 } },
         lan4: { devtype: 'dsa', conduit: 'eth0', up: true, carrier: true, speed: '1000', statistics: { rx_bytes: 4_000_000, tx_bytes: 9_000_000 } },
-        'br-lan': { type: 'bridge', 'bridge-members': ['lan1', 'lan2', 'lan3', 'lan4'], up: true, carrier: true, statistics: { rx_bytes: txCounter, tx_bytes: rxCounter } },
-        'phy0-ap0': { up: true, carrier: true, statistics: { rx_bytes: 1_200_000, tx_bytes: 3_400_000 } },
-        'phy1-ap0': { up: true, carrier: true, statistics: { rx_bytes: 900_000, tx_bytes: 2_100_000 } }
+        'br-lan': { macaddr: '02:00:00:00:00:01', type: 'bridge', 'bridge-members': ['lan1', 'lan2', 'lan3', 'lan4'], up: true, carrier: true, statistics: { rx_bytes: txCounter, tx_bytes: rxCounter } },
+        'phy0-ap0': { macaddr: '02:00:00:00:00:03', up: true, carrier: true, statistics: { rx_bytes: 1_200_000, tx_bytes: 3_400_000 } },
+        'phy1-ap0': { macaddr: '02:00:00:00:00:04', up: true, carrier: true, statistics: { rx_bytes: 900_000, tx_bytes: 2_100_000 } }
       };
     case 'luci-rpc.getBoardJSON':
       return {
@@ -234,8 +249,33 @@ export function mockCall(object: string, method: string, params: Record<string, 
         lan4: { up: true, link: { carrier: true, speed: 100 } },
         eth1: { up: true, link: { carrier: true, speed: 1000 } }
       };
+    case 'flux.clients.get':
+      return {
+        available: true,
+        neighbors: [
+          { ip: '203.0.113.1', mac: '02:99:88:77:66:55', dev: 'eth1', nud: 'reachable' },
+          ...DEVICES.filter((d) => d.band === 'wired').map((d) => ({
+            ip: d.ip, mac: d.mac, dev: 'br-lan', nud: 'reachable'
+          })),
+          ...DEVICES.filter((d) => d.band !== 'wired').map((d) => ({
+            ip: d.ip, mac: d.mac, dev: 'br-lan', nud: 'reachable'
+          }))
+        ],
+        fdb: [
+          { mac: '02:00:00:00:00:01', dev: 'br-lan', master: '', self: true },
+          ...DEVICES.filter((d) => d.band === 'wired').map((d, i) => ({
+            mac: d.mac, dev: i === 0 ? 'lan1' : 'lan2', master: 'br-lan', self: false
+          })),
+          ...DEVICES.filter((d) => d.band !== 'wired').map((d) => ({
+            mac: d.mac, dev: d.band === '5' ? 'phy0-ap0' : 'phy1-ap0', master: 'br-lan', self: false
+          }))
+        ]
+      };
     case 'luci-rpc.getHostHints': {
-      const out: Record<string, { name: string; ipv4: string }> = {};
+      const out: Record<string, { name: string; ipv4: string }> = {
+        '02:00:00:00:00:01': { name: 'flux-demo.lan', ipv4: '192.168.1.1' },
+        '02:99:88:77:66:55': { name: 'upstream-gw', ipv4: '203.0.113.1' }
+      };
       for (const d of DEVICES) out[d.mac] = { name: d.name, ipv4: d.ip };
       return out;
     }
@@ -353,6 +393,16 @@ export function mockCall(object: string, method: string, params: Record<string, 
       return { type: 'file', size: 1024 };
     case 'file.read': {
       const p = String(params.path || '');
+      if (p === '/proc/net/arp') {
+        const rows = [
+          'IP address       HW type     Flags       HW address            Mask     Device',
+          '203.0.113.1      0x1         0x2         02:99:88:77:66:55     *        eth1',
+          ...DEVICES.filter((d) => d.band === 'wired').map(
+            (d) => `${d.ip.padEnd(16)} 0x1         0x2         ${d.mac.toLowerCase()}     *        br-lan`
+          )
+        ];
+        return { data: rows.join('\n') + '\n' };
+      }
       if (p === '/proc/stat') {
         mockCpuBusy += 18; mockCpuIdle += 82;
         return { data: `cpu  ${mockCpuBusy} 0 0 ${mockCpuIdle} 0 0 0 0 0 0\n` };
