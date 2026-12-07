@@ -351,7 +351,10 @@ export async function getClients(): Promise<Client[]> {
   const firewallValues = !readOnly && batch[5]?.ok ? ((batch[5].data as any)?.values ?? null) : null;
   const dhcpValues = !readOnly && batch[6]?.ok ? ((batch[6].data as any)?.values ?? null) : null;
 
-  const arp = kernelClients?.available ? { entries: [], ok: false } : await readArpTable();
+  const arp =
+    kernelClients?.available && kernelClients.neighbors?.length
+      ? { entries: [], ok: false }
+      : await readArpTable();
 
   const scope = buildTopologyScope({
     devStatus,
