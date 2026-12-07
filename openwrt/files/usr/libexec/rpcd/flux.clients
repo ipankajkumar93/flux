@@ -18,19 +18,20 @@ cat >/dev/null
 exec ucode -e '
 import * as rtnl from "rtnl";
 
+let c = rtnl.const;
 let out = { available: true, neighbors: [], fdb: [] };
 
 try {
-	let dumpFlag = rtnl.NLM_F_DUMP ?? 0;
-	let neighs = rtnl.request(rtnl.RTM_GETNEIGH, dumpFlag, { family: rtnl.AF_INET }) || [];
+	let dumpFlag = c.NLM_F_DUMP ?? 0;
+	let neighs = rtnl.request(c.RTM_GETNEIGH, dumpFlag, { family: c.AF_INET }) || [];
 	for (let n in neighs) {
 		if (!n.dst || !n.lladdr || !n.dev || n.dev == "lo") continue;
 		let st = n.state || 0;
-		if (st & (rtnl.NUD_FAILED | rtnl.NUD_INCOMPLETE | rtnl.NUD_NOARP)) continue;
+		if (st & (c.NUD_FAILED | c.NUD_INCOMPLETE | c.NUD_NOARP)) continue;
 		let nud = "other";
-		if (st & (rtnl.NUD_REACHABLE | rtnl.NUD_DELAY | rtnl.NUD_PROBE)) nud = "reachable";
-		else if (st & rtnl.NUD_STALE) nud = "stale";
-		else if (st & rtnl.NUD_PERMANENT) nud = "permanent";
+		if (st & (c.NUD_REACHABLE | c.NUD_DELAY | c.NUD_PROBE)) nud = "reachable";
+		else if (st & c.NUD_STALE) nud = "stale";
+		else if (st & c.NUD_PERMANENT) nud = "permanent";
 		push(out.neighbors, {
 			ip: n.dst,
 			mac: uc(n.lladdr),
@@ -43,14 +44,14 @@ try {
 }
 
 try {
-	let dumpFlag = rtnl.NLM_F_DUMP ?? 0;
-	let fdbs = rtnl.request(rtnl.RTM_GETNEIGH, dumpFlag, { family: rtnl.AF_BRIDGE }) || [];
+	let dumpFlag = c.NLM_F_DUMP ?? 0;
+	let fdbs = rtnl.request(c.RTM_GETNEIGH, dumpFlag, { family: c.AF_BRIDGE }) || [];
 	for (let f in fdbs) {
 		if (!f.lladdr || !f.dev) continue;
 		let st = f.state || 0;
-		if (st & (rtnl.NUD_FAILED | rtnl.NUD_INCOMPLETE)) continue;
+		if (st & (c.NUD_FAILED | c.NUD_INCOMPLETE)) continue;
 		// Note: NTF_SELF is set on DSA/switchdev hardware-learned client MACs, so only NUD_PERMANENT marks local/static bridge entries.
-		let is_local = (st & rtnl.NUD_PERMANENT) != 0;
+		let is_local = (st & c.NUD_PERMANENT) != 0;
 		let master = type(f.master) == "string" ? f.master : "";
 		push(out.fdb, {
 			mac: uc(f.lladdr),
