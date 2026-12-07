@@ -262,12 +262,12 @@ export function mockCall(object: string, method: string, params: Record<string, 
           }))
         ],
         fdb: [
-          { mac: '02:00:00:00:00:01', dev: 'br-lan', master: '', self: true },
+          { mac: '02:00:00:00:00:01', dev: 'br-lan', master: '', local: true },
           ...DEVICES.filter((d) => d.band === 'wired').map((d, i) => ({
-            mac: d.mac, dev: i === 0 ? 'lan1' : 'lan2', master: 'br-lan', self: false
+            mac: d.mac, dev: i === 0 ? 'lan1' : 'lan2', master: 'br-lan', local: false
           })),
           ...DEVICES.filter((d) => d.band !== 'wired').map((d) => ({
-            mac: d.mac, dev: d.band === '5' ? 'phy0-ap0' : 'phy1-ap0', master: 'br-lan', self: false
+            mac: d.mac, dev: d.band === '5' ? 'phy0-ap0' : 'phy1-ap0', master: 'br-lan', local: false
           }))
         ]
       };
