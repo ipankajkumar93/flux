@@ -246,7 +246,7 @@ export function resolveClients(input: {
   const bridgedDevs = new Set(bridgeDevs);
   const wiredFdbMacs = new Set<string>();
   const wifiFdbMacs = new Set<string>();
-  const useKernel = Boolean(kernelClients?.available);
+  const useKernel = Boolean(kernelClients?.available && kernelClients.neighbors?.length);
 
   if (useKernel && kernelClients) {
     for (const f of kernelClients.fdb ?? []) {
