@@ -1,0 +1,383 @@
+// Mock ubus backend for `vite dev` and static GitHub Pages demo (`VITE_MOCK=true`).
+// Tree-shaken from normal router production builds (`npm run build`).
+const MOCK_WAN_IP = (typeof location !== 'undefined' && new URLSearchParams(location.search).get('wan')) || '203.0.113.47';
+
+export const MOCK_ENABLED =
+  typeof import.meta !== 'undefined' && import.meta.env
+    ? import.meta.env.VITE_MOCK === 'true' ||
+      (import.meta.env.DEV && import.meta.env.VITE_MOCK !== 'false')
+    : false;
+
+type Seed = { name: string; kind: string; band: '5' | '24' | 'wired'; dbm?: number };
+
+const SEED: Seed[] = [
+  { name: 'Living Room Apple TV', kind: 'tv', band: '5', dbm: -48 },
+  { name: "Krish's iPhone 15", kind: 'phone', band: '5', dbm: -52 },
+  { name: "Maya's MacBook Pro", kind: 'laptop', band: '5', dbm: -57 },
+  { name: 'Office iMac', kind: 'desktop', band: '5', dbm: -45 },
+  { name: 'iPad Pro', kind: 'tablet', band: '5', dbm: -61 },
+  { name: 'PlayStation 5', kind: 'game', band: '5', dbm: -55 },
+  { name: 'Kitchen Echo Dot', kind: 'speaker', band: '24', dbm: -68 },
+  { name: 'Nest Thermostat', kind: 'generic', band: '24', dbm: -74 },
+  { name: 'Home Server (NAS)', kind: 'desktop', band: 'wired' },
+  { name: 'Office Printer', kind: 'printer', band: 'wired' }
+];
+
+function mac(i: number): string {
+  const h = (n: number) => n.toString(16).padStart(2, '0');
+  return `DE:AD:BE:${h((i >> 8) & 0xff)}:${h(i & 0xff)}:${h((i * 37) & 0xff)}`.toUpperCase();
+}
+function ip(i: number): string {
+  return `192.168.1.${100 + i}`;
+}
+
+const DEVICES = SEED.map((s, i) => ({ ...s, mac: mac(i + 1), ip: ip(i + 1) }));
+const now = Math.floor(Date.now() / 1000);
+const UPTIME = 6 * 86400 + 4 * 3600 + 23 * 60;
+
+const MOCK_UCI: Record<string, Record<string, any>> = {
+  system: {
+    '@system[0]': { '.type': 'system', hostname: 'flux-demo', timezone: 'UTC', zonename: 'UTC' },
+    ntp: { '.type': 'timeserver', enabled: '1', server: ['0.openwrt.pool.ntp.org', '1.openwrt.pool.ntp.org'] },
+    led_status: { '.type': 'led', name: 'Status LED', sysfs: 'blue:status', trigger: 'netdev', dev: 'br-lan', interval: '50', mode: ['link', 'tx', 'rx'], default: '1' }
+  },
+  network: {
+    cfg_br_lan: { '.type': 'device', name: 'br-lan', type: 'bridge', ports: ['lan1', 'lan2', 'lan3', 'lan4'] },
+    lan: { '.type': 'interface', device: 'br-lan', proto: 'static', ipaddr: '192.168.1.1', netmask: '255.255.255.0' },
+    wan: { '.type': 'interface', proto: 'dhcp', device: 'eth1' },
+    wan6: { '.type': 'interface', proto: 'dhcpv6', disabled: '0' }
+  },
+  dhcp: {
+    '@dnsmasq[0]': { '.type': 'dnsmasq', domain: 'lan', rebind_protection: '1' },
+    lan: { '.type': 'dhcp', interface: 'lan', start: '100', limit: '150', leasetime: '12h' }
+  },
+  wireless: {
+    radio0: { '.type': 'wifi-device', band: '5g', channel: '36', htmode: 'HE80', country: 'US' },
+    default_radio0: { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'lan', ssid: 'Home-5G', encryption: 'sae-mixed', key: 'password1234', wmm: '1' },
+    radio1: { '.type': 'wifi-device', band: '2g', channel: '6', htmode: 'HE20', country: 'US' },
+    default_radio1: { '.type': 'wifi-iface', device: 'radio1', mode: 'ap', network: 'lan', ssid: 'Home-2.4G', encryption: 'sae-mixed', key: 'password1234', wmm: '1' }
+  },
+  firewall: {
+    '@defaults[0]': { '.type': 'defaults', synflood_protect: '1', drop_invalid: '1', flow_offloading: '0' },
+    lan: { '.type': 'zone', name: 'lan', input: 'ACCEPT', output: 'ACCEPT', forward: 'ACCEPT', network: ['lan'] },
+    wan: { '.type': 'zone', name: 'wan', input: 'REJECT', output: 'ACCEPT', forward: 'REJECT', masq: '1', network: ['wan', 'wan6'] },
+    '@forwarding[0]': { '.type': 'forwarding', src: 'lan', dest: 'wan' }
+  },
+  dropbear: {
+    '@dropbear[0]': { '.type': 'dropbear', Port: '22', PasswordAuth: 'on', RootPasswordAuth: 'on' }
+  },
+  uhttpd: {
+    main: { '.type': 'uhttpd', redirect_https: '0' }
+  },
+  sqm: {
+    eth1: { '.type': 'queue', interface: 'eth1', enabled: '1', download: '250000', upload: '50000', script: 'piece_of_cake.qos' }
+  },
+  upnpd: {
+    config: { '.type': 'upnpd', enabled: '1', secure_mode: '1' }
+  },
+  ddns: {},
+  adblock: { global: { '.type': 'adblock', adb_enabled: '1' } },
+  banip: { global: { '.type': 'banip', ban_enabled: '0' } }
+};
+
+const MOCK_STAGED_UCI: Record<string, Record<string, any>> = structuredClone(MOCK_UCI);
+const MOCK_STAGED_CHANGES: Record<string, any[][]> = {};
+
+let mockCpuBusy = 0, mockCpuIdle = 0;
+let rxCounter = 42_000_000, txCounter = 18_000_000;
+
+export function mockCall(object: string, method: string, params: Record<string, unknown>): unknown {
+  if (object === '__list__') {
+    return {
+      session: {}, uci: {}, system: {}, file: {}, rc: {}, luci: {}, 'luci-rpc': {},
+      'network.interface': {}, 'network.device': {}, 'network.wireless': {},
+      iwinfo: {}, log: {}, 'rpc-sys': {}, 'hostapd.phy0-ap0': {}, 'hostapd.phy1-ap0': {}
+    };
+  }
+  const key = `${object}.${method}`;
+  switch (key) {
+    case 'session.login':
+      return {
+        ubus_rpc_session: 'mocksession0000000000000000000000',
+        timeout: 1800,
+        expires: 1800,
+        acls: { 'access-group': { flux: ['read', 'write'] } },
+        data: { username: String(params.username ?? 'root') }
+      };
+    case 'session.access':
+    case 'session.destroy':
+      return {};
+    case 'session.get':
+      return { values: { username: 'root' } };
+    case 'system.board':
+      return {
+        model: 'Flux Demo Router (mock)',
+        board_name: 'generic/demo',
+        hostname: 'flux-demo',
+        release: { distribution: 'OpenWRT', version: '25.12.6', target: 'mediatek/filogic', description: 'OpenWRT 25.12.6 (mock)' }
+      };
+    case 'system.info': {
+      const total = 512 * 1024 * 1024;
+      const free = Math.round(total * 0.42);
+      return {
+        uptime: UPTIME + (Math.floor(Date.now() / 1000) - now),
+        load: [28000, 24000, 19000],
+        memory: { total, free, available: free },
+        root: { total: 128 * 1024, free: 96 * 1024, used: 32 * 1024, avail: 92 * 1024 }
+      };
+    }
+    case 'uci.get': {
+      const cfg = String(params.config || '');
+      const sec = params.section ? String(params.section) : '';
+      const tbl = MOCK_UCI[cfg] ?? {};
+      if (sec) return { values: tbl[sec] ?? {} };
+      return { values: tbl };
+    }
+    case 'uci.changes': {
+      return { changes: MOCK_STAGED_CHANGES };
+    }
+    case 'uci.set': {
+      const { config, section, values } = (params ?? {}) as any;
+      const cfg = String(config || '');
+      const sec = String(section || '');
+      const vals = (values ?? {}) as Record<string, unknown>;
+      const tgt = (MOCK_STAGED_UCI[cfg] ??= {});
+      tgt[sec] = { ...(tgt[sec] ?? {}), ...vals };
+      for (const [k, v] of Object.entries(vals)) {
+        (MOCK_STAGED_CHANGES[cfg] ??= []).push(['set', sec, k, Array.isArray(v) ? v.join(' ') : String(v)]);
+      }
+      return {};
+    }
+    case 'uci.add': {
+      const { config, type, name, values } = (params ?? {}) as any;
+      const cfg = String(config || '');
+      const sec = name ? String(name) : `cfg_${Date.now()}`;
+      const vals = (values ?? {}) as Record<string, unknown>;
+      const tgt = (MOCK_STAGED_UCI[cfg] ??= {});
+      tgt[sec] = { '.type': type, ...vals };
+      (MOCK_STAGED_CHANGES[cfg] ??= []).push(['add', sec, type]);
+      return { section: sec };
+    }
+    case 'uci.delete': {
+      const { config, section, option } = (params ?? {}) as any;
+      const cfg = String(config || '');
+      const sec = String(section || '');
+      const tgt = MOCK_STAGED_UCI[cfg];
+      if (tgt && tgt[sec]) {
+        if (option) delete tgt[sec][String(option)];
+        else delete tgt[sec];
+      }
+      (MOCK_STAGED_CHANGES[cfg] ??= []).push(['remove', sec, ...(option ? [String(option)] : [])]);
+      return {};
+    }
+    case 'uci.apply': {
+      Object.assign(MOCK_UCI, structuredClone(MOCK_STAGED_UCI));
+      for (const k of Object.keys(MOCK_STAGED_CHANGES)) delete MOCK_STAGED_CHANGES[k];
+      return {};
+    }
+    case 'uci.confirm':
+    case 'uci.rollback':
+      return {};
+    case 'uci.revert': {
+      const { config } = (params ?? {}) as any;
+      const cfg = String(config || '');
+      if (cfg && MOCK_UCI[cfg]) {
+        MOCK_STAGED_UCI[cfg] = structuredClone(MOCK_UCI[cfg]);
+        delete MOCK_STAGED_CHANGES[cfg];
+      }
+      return {};
+    }
+    case 'uci.order':
+    case 'uci.rename':
+      return {};
+    case 'network.interface.dump':
+      return {
+        interface: [
+          {
+            interface: 'wan', up: true, proto: 'dhcp', l3_device: 'eth1', device: 'eth1', uptime: UPTIME,
+            'ipv4-address': [{ address: MOCK_WAN_IP, mask: 24 }],
+            'dns-server': ['1.1.1.1', '8.8.8.8'],
+            route: [{ target: '0.0.0.0', mask: 0, nexthop: '203.0.113.1' }]
+          },
+          { interface: 'lan', up: true, proto: 'static', l3_device: 'br-lan', device: 'br-lan', uptime: UPTIME },
+          { interface: 'loopback', up: true, proto: 'static', l3_device: 'lo', device: 'lo', uptime: UPTIME }
+        ]
+      };
+    case 'network.device.status':
+      rxCounter += Math.round(Math.random() * 650_000);
+      txCounter += Math.round(Math.random() * 220_000);
+      return {
+        eth0: { up: true, carrier: true, statistics: { rx_bytes: 0, tx_bytes: 0 } },
+        eth1: { up: true, carrier: true, speed: '1000', statistics: { rx_bytes: rxCounter, tx_bytes: txCounter } },
+        lan1: { devtype: 'dsa', conduit: 'eth0', up: true, carrier: true, speed: '1000', statistics: { rx_bytes: 12_000_000, tx_bytes: 28_000_000 } },
+        lan2: { devtype: 'dsa', conduit: 'eth0', up: true, carrier: true, speed: '2500', statistics: { rx_bytes: 8_000_000, tx_bytes: 14_000_000 } },
+        lan3: { devtype: 'dsa', conduit: 'eth0', up: false, carrier: false, statistics: { rx_bytes: 0, tx_bytes: 0 } },
+        lan4: { devtype: 'dsa', conduit: 'eth0', up: true, carrier: true, speed: '1000', statistics: { rx_bytes: 4_000_000, tx_bytes: 9_000_000 } },
+        'br-lan': { type: 'bridge', 'bridge-members': ['lan1', 'lan2', 'lan3', 'lan4'], up: true, carrier: true, statistics: { rx_bytes: txCounter, tx_bytes: rxCounter } },
+        'phy0-ap0': { up: true, carrier: true, statistics: { rx_bytes: 1_200_000, tx_bytes: 3_400_000 } },
+        'phy1-ap0': { up: true, carrier: true, statistics: { rx_bytes: 900_000, tx_bytes: 2_100_000 } }
+      };
+    case 'luci-rpc.getBoardJSON':
+      return {
+        model: { id: 'flux,demo-dsa', name: 'Flux Demo Router' },
+        network: {
+          lan: { ports: ['lan1', 'lan2', 'lan3', 'lan4'], protocol: 'static' },
+          wan: { device: 'eth1', protocol: 'dhcp' }
+        }
+      };
+    case 'luci-rpc.getNetworkDevices':
+      return {
+        'br-lan': { up: true, link: { carrier: true } },
+        lan1: { up: true, link: { carrier: true, speed: 1000 } },
+        lan2: { up: true, link: { carrier: true, speed: 1000 } },
+        lan3: { up: true, link: { carrier: false } },
+        lan4: { up: true, link: { carrier: true, speed: 100 } },
+        eth1: { up: true, link: { carrier: true, speed: 1000 } }
+      };
+    case 'luci-rpc.getHostHints': {
+      const out: Record<string, { name: string; ipv4: string }> = {};
+      for (const d of DEVICES) out[d.mac] = { name: d.name, ipv4: d.ip };
+      return out;
+    }
+    case 'luci-rpc.getDHCPLeases':
+      return { dhcp_leases: DEVICES.map((d) => ({ macaddr: d.mac, ipaddr: d.ip, hostname: d.name, expires: 43200 })) };
+    case 'luci-rpc.getWirelessDevices':
+    case 'network.wireless.status':
+      return {
+        radio0: { config: { band: '5g', channel: 36 }, interfaces: [{ section: 'default_radio0', ifname: 'phy0-ap0', config: { mode: 'ap', ssid: 'Home-5G', network: ['lan'] } }] },
+        radio1: { config: { band: '2g', channel: 6 }, interfaces: [{ section: 'default_radio1', ifname: 'phy1-ap0', config: { mode: 'ap', ssid: 'Home-2.4G', network: ['lan'] } }] }
+      };
+    case 'iwinfo.devices':
+      return { devices: ['phy0-ap0', 'phy1-ap0'] };
+    case 'iwinfo.info': {
+      const is5 = String(params.device || '').startsWith('phy0');
+      return {
+        max_ap: 4,
+        mbssid_support: 1,
+        country: 'US',
+        txpower: 20,
+        channel: is5 ? 36 : 6,
+        hwmodes: is5 ? ['a', 'n', 'ac', 'ax'] : ['b', 'g', 'n', 'ax'],
+        htmodes: is5 ? ['HT20', 'HT40', 'VHT20', 'VHT40', 'VHT80', 'HE20', 'HE40', 'HE80'] : ['HT20', 'HT40', 'HE20', 'HE40']
+      };
+    }
+    case 'iwinfo.htmodes':
+      return {
+        htmodes: String(params.device || '').startsWith('phy0')
+          ? ['HT20', 'HT40', 'VHT20', 'VHT40', 'VHT80', 'HE20', 'HE40', 'HE80']
+          : ['HT20', 'HT40', 'HE20', 'HE40']
+      };
+    case 'iwinfo.hwmodes':
+      return {
+        hwmodes: String(params.device || '').startsWith('phy0') ? ['a', 'n', 'ac', 'ax'] : ['b', 'g', 'n', 'ax']
+      };
+    case 'iwinfo.countrylist':
+      return {
+        results: [
+          { iso3166: 'US', country: 'United States' },
+          { iso3166: 'GB', country: 'United Kingdom' },
+          { iso3166: 'DE', country: 'Germany' },
+          { iso3166: 'IN', country: 'India' },
+          { iso3166: 'JP', country: 'Japan' }
+        ]
+      };
+    case 'iwinfo.txpowerlist':
+      return {
+        results: [
+          { dbm: 0, mw: 1, active: false },
+          { dbm: 5, mw: 3, active: false },
+          { dbm: 10, mw: 10, active: false },
+          { dbm: 14, mw: 25, active: false },
+          { dbm: 17, mw: 50, active: false },
+          { dbm: 20, mw: 100, active: true },
+          ...(String(params.device || '').startsWith('phy0') ? [{ dbm: 23, mw: 199, active: false }] : [])
+        ]
+      };
+    case 'iwinfo.assoclist': {
+      const band = String(params.device || '').startsWith('phy0') ? '5' : '24';
+      return { results: DEVICES.filter((d) => d.band === band).map((d) => ({ mac: d.mac, signal: d.dbm ?? -60 })) };
+    }
+    case 'iwinfo.scan':
+      return {
+        results: [
+          { ssid: 'Neighbor-5G', bssid: '11:22:33:44:55:66', channel: 36, signal: -64, encryption: { enabled: true, authentication: ['psk'] } },
+          { ssid: 'CafeWiFi', bssid: '11:22:33:44:55:77', channel: 6, signal: -72, encryption: { enabled: true, authentication: ['sae', 'psk'] } },
+          { ssid: 'MeshNextDoor', bssid: '11:22:33:44:55:88', channel: 1, signal: -78, encryption: { enabled: true, authentication: ['psk'] } }
+        ]
+      };
+    case 'iwinfo.freqlist':
+      return {
+        results: String(params.device || '').startsWith('phy0')
+          ? [
+              { channel: 36, mhz: 5180, restricted: false },
+              { channel: 40, mhz: 5200, restricted: false },
+              { channel: 44, mhz: 5220, restricted: false },
+              { channel: 48, mhz: 5240, restricted: false },
+              { channel: 149, mhz: 5745, restricted: false }
+            ]
+          : [
+              { channel: 1, mhz: 2412, restricted: false },
+              { channel: 6, mhz: 2437, restricted: false },
+              { channel: 11, mhz: 2462, restricted: false }
+            ]
+      };
+    case 'rc.list':
+      return {
+        dnsmasq: { enabled: true, running: true },
+        odhcpd: { enabled: true, running: true },
+        firewall: { enabled: true, running: true },
+        dropbear: { enabled: true, running: true },
+        uhttpd: { enabled: true, running: true },
+        sqm: { enabled: true, running: true }
+      };
+    case 'rc.init':
+      return {};
+    case 'luci.getLocaltime':
+      return { result: Math.floor(Date.now() / 1000) };
+    case 'luci.getLEDs':
+      return {
+        'blue:status': { triggers: ['none', 'timer', 'heartbeat', 'default-on', 'netdev'], active_trigger: 'default-on', brightness: 255, max_brightness: 255 },
+        'green:status': { triggers: ['none', 'timer', 'heartbeat', 'default-on', 'netdev'], active_trigger: 'none', brightness: 0, max_brightness: 255 },
+        'mt76-phy0': { triggers: ['none', 'timer', 'heartbeat', 'default-on', 'phy0tpt', 'netdev'], active_trigger: 'phy0tpt', brightness: 1, max_brightness: 1 },
+        'mt76-phy1': { triggers: ['none', 'timer', 'heartbeat', 'default-on', 'phy1tpt', 'netdev'], active_trigger: 'phy1tpt', brightness: 1, max_brightness: 1 },
+        'red:status': { triggers: ['none', 'timer', 'heartbeat', 'default-on'], active_trigger: 'none', brightness: 0, max_brightness: 255 }
+      };
+    case 'log.read':
+      return {
+        log: [
+          { time: Date.now() - 15000, priority: 6, source: 1, msg: 'daemon.info dnsmasq-dhcp[1234]: DHCPACK(br-lan) 192.168.1.101' },
+          { time: Date.now() - 8000, priority: 4, source: 1, msg: 'kern.warn kernel: sample warning event' }
+        ]
+      };
+    case 'file.stat':
+      return { type: 'file', size: 1024 };
+    case 'file.read': {
+      const p = String(params.path || '');
+      if (p === '/proc/stat') {
+        mockCpuBusy += 18; mockCpuIdle += 82;
+        return { data: `cpu  ${mockCpuBusy} 0 0 ${mockCpuIdle} 0 0 0 0 0 0\n` };
+      }
+      if (p === '/proc/sys/net/netfilter/nf_conntrack_count') return { data: '184\n' };
+      if (p === '/proc/sys/net/netfilter/nf_conntrack_max') return { data: '16384\n' };
+      if (p === '/sys/class/thermal/thermal_zone0/temp') return { data: '47000\n' };
+      if (p === '/usr/share/ddns/list') {
+        return { data: 'duckdns.org\ncloudflare.com-v4\nno-ip.com\ndynv6.com\nfreedns.afraid.org\nhe.net\n' };
+      }
+      if (/^\/sys\/class\/leds\/[^/]+\/trigger$/.test(p)) {
+        return { data: 'none timer heartbeat [default-on] netdev phy0tpt\n' };
+      }
+      return { data: '' };
+    }
+    case 'file.exec': {
+      const cmd = String(params.command || '');
+      if (cmd.includes('apk')) return { code: 0, stdout: 'sqm-scripts-1.6.0-r1 noarch {sqm-scripts} [installed]\nwireguard-tools-1.0.20210914-r1 noarch {wireguard-tools} [installed]\nddns-scripts-2.8.2-r40 noarch {ddns-scripts} [installed]\n' };
+      if (cmd.includes('ping')) return { code: 0, stdout: 'PING 1.1.1.1 (1.1.1.1): 56 data bytes\n64 bytes from 1.1.1.1: seq=0 ttl=57 time=11.4 ms\n3 packets transmitted, 3 packets received, 0% packet loss' };
+      if (cmd.includes('traceroute')) return { code: 0, stdout: '1  192.168.0.1  1.1 ms\n2  10.10.0.1  7.4 ms\n3  1.1.1.1  11.8 ms' };
+      if (cmd.includes('nslookup')) return { code: 0, stdout: 'Server:  127.0.0.1\nAddress: 127.0.0.1:53\n\nName:    openwrt.org\nAddress: 139.59.209.225' };
+      if (cmd.includes('dmesg')) return { code: 0, stdout: '[    0.000000] Booting Linux on physical CPU 0x0\n[    4.210000] mt7986-wmac 18000000.wifi: HW init complete' };
+      return { code: 0, stdout: '' };
+    }
+    default:
+      return {};
+  }
+}

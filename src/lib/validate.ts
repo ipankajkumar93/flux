@@ -1,0 +1,213 @@
+// Small input checks shared by the screens. Each returns true/false; the screen
+// decides the wording. The router accepts almost anything into UCI and only
+// fails later (or silently skips the rule), so check before saving.
+
+const OCTET = '(25[0-5]|2[0-4]\\d|1?\\d?\\d)';
+const IPV4_RE = new RegExp(`^(${OCTET}\\.){3}${OCTET}$`);
+const CIDR4_RE = new RegExp(`^(${OCTET}\\.){3}${OCTET}/(3[0-2]|[12]?\\d)$`);
+const MAC_RE = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i;
+const HOST_RE = /^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\.?$/;
+const PKG_RE = /^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,95}$/;
+
+export function isIpv4(s: string): boolean {
+  return IPV4_RE.test(s.trim());
+}
+
+export function isCidr4(s: string): boolean {
+  return CIDR4_RE.test(s.trim());
+}
+
+/** A contiguous IPv4 netmask such as 255.255.255.0 (not 0.0.0.0, not 255.0.255.0). */
+export function isNetmask(s: string): boolean {
+  if (!isIpv4(s)) return false;
+  const n = s.trim().split('.').reduce((a, o) => (a << 8) | +o, 0) >>> 0;
+  if (n === 0) return false;
+  const inv = ~n >>> 0;
+  return (inv & (inv + 1)) === 0;
+}
+
+export function ip4ToInt(ip: string): number {
+  return ip.trim().split('.').reduce((a, o) => (a << 8) | +o, 0) >>> 0;
+}
+
+export function maskToPrefix(mask: string): number {
+  if (!isNetmask(mask)) return 24;
+  let n = ip4ToInt(mask);
+  let p = 0;
+  while (n & 0x80000000) {
+    p++;
+    n = (n << 1) >>> 0;
+  }
+  return p;
+}
+
+export function prefixToMask(p: number): string {
+  const n = Math.min(32, Math.max(0, Math.trunc(p) || 0));
+  const m = n === 0 ? 0 : (0xffffffff << (32 - n)) >>> 0;
+  return [24, 16, 8, 0].map((s) => (m >>> s) & 255).join('.');
+}
+
+/** True when two IPv4/mask subnets overlap (e.g. LAN vs Guest vs WireGuard). */
+export function subnetsOverlap(ipA: string, maskA: string, ipB: string, maskB: string): boolean {
+  if (!isIpv4(ipA) || !isIpv4(ipB)) return false;
+  const pA = isNetmask(maskA) ? maskToPrefix(maskA) : 24;
+  const pB = isNetmask(maskB) ? maskToPrefix(maskB) : 24;
+  const p = Math.min(pA, pB);
+  const netMask = p === 0 ? 0 : (0xffffffff << (32 - p)) >>> 0;
+  return (ip4ToInt(ipA) & netMask) === (ip4ToInt(ipB) & netMask);
+}
+
+/** Strict IPv6 address validator (supports :: compression, optional %zone, rejects IPv4-only strings and >8 hextets). */
+export function isIpv6(s: string): boolean {
+  const v = s.trim();
+  if (!v || v.length > 64 || !v.includes(':')) return false;
+  const zoneIdx = v.indexOf('%');
+  const addr = zoneIdx >= 0 ? v.slice(0, zoneIdx) : v;
+  if (zoneIdx >= 0) {
+    const zone = v.slice(zoneIdx + 1);
+    if (!zone || !/^[0-9a-zA-Z._-]+$/.test(zone)) return false;
+  }
+  const doubleColons = addr.match(/::/g)?.length ?? 0;
+  if (doubleColons > 1) return false;
+  if (doubleColons === 1) {
+    const [leftRaw, rightRaw] = addr.split('::');
+    const left = leftRaw ? leftRaw.split(':') : [];
+    const right = rightRaw ? rightRaw.split(':') : [];
+    if (left.some((g) => !/^[0-9a-fA-F]{1,4}$/.test(g))) return false;
+    if (right.some((g) => !/^[0-9a-fA-F]{1,4}$/.test(g))) return false;
+    return left.length + right.length <= 7;
+  }
+  const groups = addr.split(':');
+  return groups.length === 8 && groups.every((g) => /^[0-9a-fA-F]{1,4}$/.test(g));
+}
+
+/** Valid UCI config/section identifier per AGENTS.md §3 ([a-z0-9_] only). */
+export function isUciSectionName(s: string): boolean {
+  return /^[a-z0-9_]+$/.test(s.trim());
+}
+
+/** Valid Linux interface/device name (max 15 chars per IFNAMSIZ, safe characters). */
+export function isIfname(s: string): boolean {
+  const v = s.trim();
+  return v.length >= 1 && v.length <= 15 && /^[a-zA-Z0-9._-]+$/.test(v) && v !== '.' && v !== '..';
+}
+
+/** Valid IEEE 802.1Q VLAN ID (1..4094). */
+export function isVlanId(v: string | number): boolean {
+  return isIntIn(v, 1, 4094);
+}
+
+export function isMac(s: string): boolean {
+  return MAC_RE.test(s.trim());
+}
+
+/** Safe target for ping/traceroute/nslookup argv arrays (never shell metacharacters). */
+export function isHostnameOrIp(s: string): boolean {
+  const v = s.trim();
+  if (!v || v.length > 253) return false;
+  return isIpv4(v) || isIpv6(v) || HOST_RE.test(v);
+}
+
+export function isPkgName(s: string): boolean {
+  return PKG_RE.test(s.trim());
+}
+
+/** SSID must be 1..32 UTF-8 bytes per IEEE 802.11. */
+export function isSsidValid(s: string): boolean {
+  const bytes = new TextEncoder().encode(s).length;
+  return bytes >= 1 && bytes <= 32;
+}
+
+/** One port (1-65535) or a range "a-b" / "a:b" with a <= b. */
+export function isPortOrRange(s: string): boolean {
+  const m = s.trim().match(/^(\d{1,5})(?:[-:](\d{1,5}))?$/);
+  if (!m) return false;
+  const a = +m[1], b = m[2] === undefined ? a : +m[2];
+  return a >= 1 && b <= 65535 && a <= b;
+}
+
+/** A whole number within [min, max]. */
+export function isIntIn(s: string | number, min: number, max: number): boolean {
+  const t = String(s).trim();
+  return /^\d+$/.test(t) && +t >= min && +t <= max;
+}
+
+/** dnsmasq lease time: 12h, 30m, 7d, a number of seconds, or "infinite". */
+export function isLeaseTime(s: string): boolean {
+  return /^(\d+[smhdw]?|infinite)$/.test(s.trim());
+}
+
+/**
+ * Allowed special characters (7-bit printable ASCII only; excludes whitespace,
+ * backslash, quotes, `,`, `.`, brackets, redirection/pipe/glob chars, and non-ASCII).
+ */
+export const ALLOWED_PASSWORD_SPECIALS = '@#$%&+-_:=!';
+export const ALLOWED_PASSWORD_SPECIALS_DISPLAY = '@ # $ % & + - _ : = !';
+const ALLOWED_SPECIAL_RE = /^[@#$%&+\-_:=!]$/;
+const ALLOWED_PW_CHAR_RE = /^[A-Za-z0-9@#$%&+\-_:=!]$/;
+
+export interface PasswordInspection {
+  valid: boolean;
+  /** Blocking error message when the password cannot be saved (empty when valid). */
+  problem: string;
+  /** Immediate warning when disallowed characters (unsafe symbols, spaces, backslash, non-ASCII) are present. */
+  disallowedHint: string;
+}
+
+/**
+ * Enforce unified router/Wi-Fi password rules:
+ * - ASCII only; no spaces, backslashes, quotes, shell/config metacharacters, or non-ASCII chars
+ * - 8 to `maxLen` characters
+ * - At least 1 uppercase letter (A-Z), 1 lowercase letter (a-z), 1 number (0-9), and 1 allowed special character (@ # $ % & + - _ : = !)
+ */
+export function inspectPassword(pw: string, opts: { maxLen?: number; label?: string } = {}): PasswordInspection {
+  const maxLen = opts.maxLen ?? 63;
+  const label = opts.label ?? 'Password';
+  const badChars: string[] = [];
+  let hasNonAscii = false;
+  let hasWhitespace = false;
+
+  for (const ch of pw) {
+    if (ALLOWED_PW_CHAR_RE.test(ch)) continue;
+    const code = ch.codePointAt(0) ?? 0;
+    if (code > 127) hasNonAscii = true;
+    else if (/\s/.test(ch)) hasWhitespace = true;
+    else if (!badChars.includes(ch)) badChars.push(ch);
+  }
+
+  const reasons: string[] = [];
+  if (badChars.length) {
+    reasons.push(`${badChars.join(' ')} not allowed (may break shell/config or require escaping)`);
+  }
+  if (hasWhitespace) reasons.push('spaces are not allowed');
+  if (hasNonAscii) reasons.push('non-ASCII characters are not allowed');
+
+  const disallowedHint = reasons.length
+    ? `${reasons.join('; ')}. Choose special characters only from: ${ALLOWED_PASSWORD_SPECIALS_DISPLAY}`
+    : '';
+
+  if (disallowedHint) {
+    return { valid: false, problem: `${label}: ${disallowedHint}`, disallowedHint };
+  }
+
+  const missing: string[] = [];
+  if (pw.length < 8) missing.push('at least 8 characters');
+  if (!/[A-Z]/.test(pw)) missing.push('1 uppercase letter (A–Z)');
+  if (!/[a-z]/.test(pw)) missing.push('1 lowercase letter (a–z)');
+  if (!/[0-9]/.test(pw)) missing.push('1 number (0–9)');
+  if (![...pw].some((c) => ALLOWED_SPECIAL_RE.test(c))) {
+    missing.push(`1 special character (${ALLOWED_PASSWORD_SPECIALS_DISPLAY})`);
+  }
+
+  if (missing.length) {
+    return { valid: false, problem: `${label} requires ${missing.join(', ')}.`, disallowedHint: '' };
+  }
+  if (pw.length > maxLen) {
+    return { valid: false, problem: `${label} can be at most ${maxLen} characters.`, disallowedHint: '' };
+  }
+  return { valid: true, problem: '', disallowedHint: '' };
+}
+
+export function passwordProblem(pw: string, opts: { maxLen?: number; label?: string } = {}): string {
+  return inspectPassword(pw, opts).problem;
+}

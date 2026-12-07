@@ -1,0 +1,170 @@
+<script lang="ts">
+  import Help from '../components/Help.svelte';
+  import LuciMap from '../components/LuciMap.svelte';
+  import { call } from '../lib/ubus';
+  import { isHostnameOrIp } from '../lib/validate';
+  import { toast } from '../lib/toast';
+
+  type Tool = 'ping' | 'traceroute' | 'nslookup';
+  let tool: Tool = 'ping';
+  let target = 'openwrt.org';
+  let busy = false;
+  let output = '';
+  let exitCode: number | null = null;
+
+  const TOOL_META: Record<Tool, {
+    title: string;
+    desc: string;
+    label: string;
+    placeholder: string;
+    cta: string;
+    presets: string[];
+  }> = {
+    ping: {
+      title: 'Ping Test',
+      desc: 'Sends 4 echo packets from your router to check reachability and latency (ms).',
+      label: 'Target host or IP',
+      placeholder: '1.1.1.1 or openwrt.org',
+      cta: 'Run Ping',
+      presets: ['1.1.1.1', '8.8.8.8', 'openwrt.org']
+    },
+    traceroute: {
+      title: 'Traceroute Path',
+      desc: 'Maps every router hop between your router and the destination (up to 15 hops).',
+      label: 'Destination host or IP',
+      placeholder: 'openwrt.org or 8.8.8.8',
+      cta: 'Run Traceroute',
+      presets: ['openwrt.org', '1.1.1.1', '8.8.8.8']
+    },
+    nslookup: {
+      title: 'DNS Lookup',
+      desc: 'Queries your router’s configured DNS server to resolve a domain name to IP addresses.',
+      label: 'Domain or hostname',
+      placeholder: 'example.com',
+      cta: 'Run DNS Lookup',
+      presets: ['openwrt.org', 'one.one.one.one', 'dns.google']
+    }
+  };
+
+  function selectTool(next: Tool) {
+    if (tool === next) return;
+    tool = next;
+    output = '';
+    exitCode = null;
+    if (next === 'nslookup' && /^\d+\.\d+\.\d+\.\d+$/.test(target.trim())) {
+      target = 'openwrt.org';
+    }
+  }
+
+  $: meta = TOOL_META[tool];
+
+  async function run() {
+    const t = target.trim();
+    if (!isHostnameOrIp(t)) {
+      toast('Enter a valid hostname or IP address (no spaces or special characters)', 'error');
+      return;
+    }
+    busy = true;
+    output = `Running ${tool} ${t}…`;
+    exitCode = null;
+    try {
+      const cmdMap: Record<Tool, { cmds: string[]; params: string[] }> = {
+        ping: { cmds: ['/bin/ping', '/usr/bin/ping', 'ping'], params: ['-c', '4', '-w', '6', t] },
+        traceroute: { cmds: ['/usr/bin/traceroute', '/bin/traceroute', 'traceroute'], params: ['-m', '15', '-w', '2', t] },
+        nslookup: { cmds: ['/usr/bin/nslookup', '/bin/nslookup', 'nslookup'], params: [t] }
+      };
+      const spec = cmdMap[tool];
+      let r: any = null;
+      let lastErr: any = null;
+      for (const cmd of spec.cmds) {
+        try {
+          // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","file","exec",{"command":"/bin/ping","params":["-c","4","-w","6","openwrt.org"]}]}'
+          r = await call<any>('file', 'exec', { command: cmd, params: spec.params }, { timeoutMs: 25_000, retries: 0 });
+          break;
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      if (!r) throw lastErr ?? new Error('Tool not installed or not permitted in rpcd ACL');
+      exitCode = typeof r.code === 'number' ? r.code : 0;
+      output = [r.stdout, r.stderr].filter(Boolean).join('\n').trim() || 'Completed with no output.';
+    } catch (e: any) {
+      exitCode = 1;
+      output = `Could not run ${tool}: ${e?.message || 'command unavailable'}`;
+      toast(`${tool} failed`, 'error');
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<div class="page-head">
+  <div>
+    <div class="breadcrumb">System</div>
+    <h1>Network Diagnostics</h1>
+    <p>Test internet reachability, trace network hops, and check DNS resolution directly from your router.</p>
+  </div>
+</div>
+
+<div class="seg" role="tablist" aria-label="Diagnostic tool">
+  <button type="button" role="tab" aria-selected={tool === 'ping'} class:active={tool === 'ping'} on:click={() => selectTool('ping')}>Ping</button>
+  <button type="button" role="tab" aria-selected={tool === 'traceroute'} class:active={tool === 'traceroute'} on:click={() => selectTool('traceroute')}>Traceroute</button>
+  <button type="button" role="tab" aria-selected={tool === 'nslookup'} class:active={tool === 'nslookup'} on:click={() => selectTool('nslookup')}>DNS Lookup</button>
+</div>
+
+<div class="panel" style="max-width:780px">
+  <div class="panel-h"><h2>{meta.title}</h2></div>
+  <div class="panel-b">
+    {#key tool}
+      <div class="page-enter">
+        <p class="hint" style="margin:0 0 10px">{meta.desc}</p>
+
+        <div class="form-row">
+          <div class="lbl">{meta.label}<Help text="Validated strictly against safe hostname/IP characters before running on the router." /></div>
+          <div class="ctl" style="flex-direction:column;align-items:stretch;gap:8px;width:100%">
+            <div style="display:flex;gap:10px;flex-wrap:wrap">
+              <input type="text" class="mono" bind:value={target} placeholder={meta.placeholder} style="flex:1;min-width:220px"
+                disabled={busy}
+                on:keydown={(e) => { if (e.key === 'Enter') run(); }} />
+              <button class="btn primary" type="button" on:click={run} disabled={busy || !target.trim()}>{busy ? 'Running…' : meta.cta}</button>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              {#each meta.presets as p}
+                <button class="btn sm" type="button" disabled={busy} on:click={() => (target = p)}>{p}</button>
+              {/each}
+            </div>
+          </div>
+        </div>
+      </div>
+    {/key}
+
+    {#if output}
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+        <span class="hint">Output</span>
+        {#if exitCode !== null}
+          <span class="statechip {exitCode === 0 ? 'st-ok' : 'st-paused'}">{exitCode === 0 ? 'Success' : `Exit ${exitCode}`}</span>
+        {/if}
+      </div>
+      <pre class="diag-out mono">{output}</pre>
+    {/if}
+  </div>
+</div>
+
+<LuciMap maxWidth="740px" rows={[
+  { what: 'Ping, Traceroute & NSLookup network utilities (read-only tests)', luci: 'Network → Diagnostics' }
+]} />
+
+<style>
+  .diag-out {
+    white-space: pre-wrap;
+    word-break: break-word;
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 14px;
+    margin: 0;
+    font-size: 13.5px;
+    max-height: 360px;
+    overflow: auto;
+  }
+</style>

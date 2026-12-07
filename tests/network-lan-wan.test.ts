@@ -1,0 +1,325 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createMockRouter, ubusError } from './helpers/mockRouter';
+import {
+  getBoard, getSysInfo, getWan, getClients, getHardwareTelemetry,
+  formatPortSpeed, formatBytes, formatUptime, isPrivateIp, logTimeMs, getLog
+} from '../src/lib/net';
+import { loadWan, saveWan, reconnectWan, testWanPing } from '../src/lib/wan';
+import {
+  loadLan, saveLan, loadDnsAndRecords, saveDnsCfg, addLocalDomain, addLocalCname,
+  loadActiveLeases, loadRoutesAndVlans, addStaticRoute, addBridgeVlan,
+  loadInterfaces, interfaceAction
+} from '../src/lib/lan';
+import { loadDualWan, saveDualWan } from '../src/lib/dualwan';
+import { loadIpv6, saveIpv6 } from '../src/lib/ipv6';
+import { loadQos, saveQos } from '../src/lib/qos';
+import { loadDdns, parseDdnsServiceList, setDdnsEnabled, addDdns, deleteDdns } from '../src/lib/ddns';
+import { loadUpnp, saveUpnp } from '../src/lib/upnp';
+
+test('net.ts reads OpenWrt 25.12 board, sysinfo, WAN, clients (with iwinfo fallback), and DSA hardware telemetry', async () => {
+  let statCalls = 0;
+  const router = createMockRouter({
+    files: {
+      '/proc/net/arp': 'IP address       HW type     Flags       HW address            Mask     Device\n192.168.1.50     0x1         0x2         aa:bb:cc:dd:ee:01     *        br-lan\n192.168.1.99     0x1         0x0         00:00:00:00:00:00     *        br-lan\n',
+      '/proc/sys/net/netfilter/nf_conntrack_count': '412\n',
+      '/proc/sys/net/netfilter/nf_conntrack_max': '16384\n',
+      '/sys/class/thermal/thermal_zone0/temp': '48500\n'
+    },
+    handlers: {
+      'file.read': (p) => {
+        if (p.path === '/proc/stat') {
+          statCalls++;
+          // First sample vs second sample -> 25% CPU busy
+          return { data: statCalls === 1 ? 'cpu  100 0 0 300 0 0 0 0\n' : 'cpu  125 0 0 375 0 0 0 0\n' };
+        }
+        return undefined as any;
+      },
+      'system.board': () => ({
+        model: 'JioRouter AX6000 JIDU6101',
+        board_name: 'jio,jidu6101',
+        hostname: 'openwrt',
+        release: { distribution: 'OpenWrt', version: '25.12.0', target: 'mediatek/filogic', description: 'OpenWrt 25.12.0' }
+      }),
+      'system.info': () => ({
+        uptime: 90061,
+        load: [32768, 16384, 8192],
+        memory: { total: 1000, available: 250 },
+        root: { total: 65536, avail: 49152, used: 16384 }
+      }),
+      'network.interface.dump': () => ({
+        interface: [
+          {
+            interface: 'wan', up: true, proto: 'dhcp', l3_device: 'eth1', device: 'eth1', uptime: 3600,
+            'ipv4-address': [{ address: '100.64.10.2', mask: 24 }],
+            'dns-server': ['1.1.1.1'],
+            route: [{ target: '0.0.0.0', nexthop: '100.64.10.1' }]
+          }
+        ]
+      }),
+      'network.wireless.status': () => ({
+        radio0: { config: { band: '5g', channel: 36 }, interfaces: [{ mode: 'ap', ifname: 'phy0-ap0' }] }
+      }),
+      'hostapd.phy0-ap0.get_clients': () => ubusError(4), // forces iwinfo.assoclist fallback
+      'iwinfo.assoclist': () => ({ results: [{ mac: 'aa:bb:cc:dd:ee:02', signal: -50 }] }),
+      'luci-rpc.getHostHints': () => ({ 'AA:BB:CC:DD:EE:01': { name: 'NAS', ipv4: '192.168.1.50' } }),
+      'luci-rpc.getDHCPLeases': () => ({
+        dhcp_leases: [{ macaddr: 'aa:bb:cc:dd:ee:02', ipaddr: '192.168.1.120', hostname: 'Phone' }]
+      }),
+      'network.device.status': () => ({
+        eth0: { up: true, carrier: true, speed: '10000' }, // DSA conduit -> excluded
+        lan1: { devtype: 'dsa', conduit: 'eth0', up: true, carrier: true, speed: '2500F' },
+        lan2: { devtype: 'dsa', conduit: 'eth0', up: false, carrier: false },
+        wan: { devtype: 'dsa', conduit: 'eth0', up: true, carrier: true, speed: '1000F' }
+      }),
+      'log.read': () => ({
+        log: [{ time: 1700000000, priority: 28, source: 1, msg: 'daemon notice' }]
+      })
+    }
+  });
+  // Restore default file.read for non-/proc/stat files
+  const filesMap = router.files;
+  router.handlers['file.read'] = (p) => {
+    if (p.path === '/proc/stat') {
+      statCalls++;
+      return { data: statCalls === 1 ? 'cpu  100 0 0 300 0 0 0 0\n' : 'cpu  125 0 0 375 0 0 0 0\n' };
+    }
+    if (String(p.path) in filesMap) return { data: filesMap[String(p.path)] };
+    return ubusError(4);
+  };
+
+  try {
+    const board = await getBoard();
+    assert.equal(board.model, 'JioRouter AX6000 JIDU6101');
+    assert.equal(board.firmware, 'OpenWrt 25.12.0');
+
+    const sys = await getSysInfo();
+    assert.equal(sys.memUsedPct, 75);
+    assert.equal(sys.storageUsedPct, 25);
+    assert.equal(sys.cpuUsedPct, 25);
+
+    const wan = await getWan();
+    assert.equal(wan.up, true);
+    assert.equal(isPrivateIp(wan.ipv4), true);
+
+    const clients = await getClients();
+    assert.equal(clients.length, 2);
+    assert.equal(clients.find((c) => c.name === 'NAS')?.band, 'wired');
+    assert.equal(clients.find((c) => c.name === 'Phone')?.band, '5');
+
+    const hw = await getHardwareTelemetry();
+    assert.deepEqual(hw.ports.map((p) => [p.name, p.up, formatPortSpeed(p.speedMbps)]), [
+      ['lan1', true, '2.5GbE'],
+      ['lan2', false, ''],
+      ['wan', true, '1GbE']
+    ]);
+    assert.equal(hw.conntrackCount, 412);
+    assert.equal(hw.conntrackMax, 16384);
+    assert.equal(hw.tempC, 49);
+
+    const logs = await getLog(10);
+    assert.equal(logs[0].priority, 4); // 28 & 7
+    assert.equal(logTimeMs(1700000000), 1700000000000);
+    assert.equal(formatBytes(2_500_000_000), '2.50 GB');
+    assert.equal(formatUptime(90061), '1d 1h 1m');
+  } finally {
+    router.restore();
+  }
+});
+
+test('wan.ts handles PPPoE, static, VLAN device tagging, clearing optional fields, and ping validation', async () => {
+  const router = createMockRouter({
+    uci: {
+      network: {
+        wan: { '.type': 'interface', proto: 'dhcp', device: 'eth1.35', peerdns: '0', dns: ['1.1.1.1', '9.9.9.9'], macaddr: 'AA:BB:CC:DD:EE:FF', mtu: '1492' }
+      }
+    }
+  });
+  try {
+    const cfg = await loadWan();
+    assert.equal(cfg.device, 'eth1');
+    assert.equal(cfg.vlanId, '35');
+    assert.equal(cfg.peerdns, false);
+
+    await saveWan({
+      proto: 'pppoe', username: 'isp@user', password: 'pw',
+      ipaddr: '', netmask: '255.255.255.0', gateway: '',
+      peerdns: true, dns: '', device: 'eth1', vlanId: '', macaddr: '', mtu: ''
+    });
+    assert.equal(router.uci.network.wan.proto, 'pppoe');
+    assert.equal(router.uci.network.wan.device, 'eth1');
+    assert.equal(router.uci.network.wan.dns, undefined);
+    assert.equal(router.uci.network.wan.macaddr, undefined);
+    assert.equal(router.uci.network.wan.mtu, undefined);
+    assert.ok(router.calls.some((c) => c.object === 'uci' && c.method === 'apply' && c.params.rollback === true));
+
+    await reconnectWan();
+    assert.ok(router.calls.some((c) => c.object === 'network.interface.wan' && c.method === 'up'));
+
+    await assert.rejects(() => testWanPing('1.1.1.1; rm -rf /'), /Invalid host/);
+    const ping = await testWanPing('1.1.1.1');
+    assert.equal(ping.ok, true);
+  } finally {
+    router.restore();
+  }
+});
+
+test('lan.ts manages LAN IP/DHCP, DNS records, leases, DSA bridge-vlans, static routes, and interfaces', async () => {
+  const router = createMockRouter({
+    uci: {
+      network: {
+        lan: { '.type': 'interface', device: 'br-lan', ipaddr: '192.168.1.1/24' },
+        cfg_br: { '.type': 'device', name: 'br-lan', type: 'bridge', ports: ['lan1', 'lan2'] }
+      },
+      dhcp: {
+        '@dnsmasq[0]': { '.type': 'dnsmasq', domain: 'lan', rebind_protection: '1', boguspriv: '1' },
+        lan: { '.type': 'dhcp', interface: 'lan', start: '100', limit: '150', leasetime: '12h', dhcp_option: ['6,192.168.1.50'] }
+      }
+    },
+    handlers: {
+      'luci-rpc.getDHCPLeases': () => ({ dhcp_leases: [{ macaddr: 'aa:bb:cc:11:22:33', ipaddr: '192.168.1.111', hostname: 'nas', expires: 3600 }] }),
+      'network.interface.dump': () => ({ interface: [{ interface: 'lan', proto: 'static', device: 'br-lan', up: true, 'ipv4-address': [{ address: '192.168.1.1', mask: 24 }], uptime: 500 }] })
+    }
+  });
+  try {
+    const lan = await loadLan();
+    assert.equal(lan.ipaddr, '192.168.1.1');
+    assert.equal(lan.netmask, '255.255.255.0');
+    assert.equal(lan.dhcpDnsOption, '192.168.1.50');
+
+    await saveLan({ ...lan, dhcpDnsOption: '' });
+    assert.equal(router.uci.dhcp.lan.dhcp_option, undefined);
+
+    const dr = await loadDnsAndRecords();
+    assert.equal(dr.dns.domain, 'lan');
+    await saveDnsCfg({ ...dr.dns, servers: ['1.1.1.1'] });
+    assert.equal(router.uci.dhcp['@dnsmasq[0]'].noresolv, '1');
+
+    await addLocalDomain('nas.lan', '192.168.1.50');
+    await addLocalCname('plex.lan', 'nas.lan');
+    await addStaticRoute({ iface: 'lan', target: '10.20.0.0', netmask: '255.255.255.0', gateway: '192.168.1.2' });
+    await addBridgeVlan('br-lan', '10', ['lan1', 'lan2:t']);
+
+    const rv = await loadRoutesAndVlans();
+    assert.equal(rv.routes.length, 1);
+    assert.equal(rv.vlans.length, 1);
+    assert.equal((await loadActiveLeases())[0].hostname, 'nas');
+    assert.equal((await loadInterfaces())[0].name, 'lan');
+
+    await assert.rejects(() => interfaceAction('bad iface name!', 'up'), /Invalid interface/);
+    await interfaceAction('lan', 'restart');
+    assert.ok(router.calls.some((c) => c.object === 'network.interface.lan' && c.method === 'up'));
+  } finally {
+    router.restore();
+  }
+});
+
+test('dualwan.ts detects absent mwan3, configures failover/balance with route metrics, and cleans up on off', async () => {
+  const rMissing = createMockRouter({ uci: { network: { wan: { '.type': 'interface', proto: 'dhcp' } } } });
+  try {
+    const st = await loadDualWan();
+    assert.equal(st.installed, false);
+  } finally {
+    rMissing.restore();
+  }
+
+  const router = createMockRouter({
+    uci: {
+      network: {
+        wan: { '.type': 'interface', proto: 'dhcp' },
+        wanb: { '.type': 'interface', proto: 'dhcp' }
+      },
+      mwan3: {}
+    }
+  });
+  try {
+    await saveDualWan('failover', 'wan', 'wanb');
+    assert.equal(router.uci.network.wan.metric, '10');
+    assert.equal(router.uci.network.wanb.metric, '20');
+    assert.equal((await loadDualWan()).mode, 'failover');
+
+    await saveDualWan('balance', 'wan', 'wanb');
+    assert.equal((await loadDualWan()).mode, 'balance');
+
+    await saveDualWan('off', 'wan', 'wanb');
+    assert.equal((await loadDualWan()).mode, 'off');
+  } finally {
+    router.restore();
+  }
+});
+
+test('ipv6.ts handles server DNS announcement, relay master pairing, and cleanup on disable', async () => {
+  const router = createMockRouter({
+    uci: {
+      network: { wan6: { '.type': 'interface', proto: 'dhcpv6' } },
+      dhcp: { lan: { '.type': 'dhcp', ra: 'server', dhcpv6: 'server' } }
+    }
+  });
+  try {
+    const init = await loadIpv6();
+    assert.equal(init.hasWan6, true);
+
+    await saveIpv6({ wanEnabled: true, lanMode: 'server', hasWan6: true, dns: ['2606:4700:4700::1111'] });
+    assert.deepEqual(router.uci.dhcp.lan.dns, ['2606:4700:4700::1111']);
+
+    await saveIpv6({ wanEnabled: true, lanMode: 'relay', hasWan6: true, dns: ['2606:4700:4700::1111'] });
+    assert.equal(router.uci.dhcp.lan.ndp, 'relay');
+    assert.equal(router.uci.dhcp.lan.dns, undefined);
+    assert.equal(router.uci.dhcp.wan6.master, '1');
+
+    await saveIpv6({ wanEnabled: false, lanMode: 'disabled', hasWan6: true, dns: [] });
+    assert.equal(router.uci.network.wan6.disabled, '1');
+    assert.equal(router.uci.dhcp.wan6.master, undefined);
+  } finally {
+    router.restore();
+  }
+});
+
+test('qos.ts, ddns.ts, and upnp.ts degrade gracefully when absent and configure UCI + init scripts when installed', async () => {
+  const rEmpty = createMockRouter();
+  try {
+    assert.equal((await loadQos()).installed, false);
+    assert.equal((await loadDdns()).installed, false);
+    assert.equal((await loadUpnp()).installed, false);
+  } finally {
+    rEmpty.restore();
+  }
+
+  const parsedProviders = parseDdnsServiceList('# comment\nduckdns.org\n"cloudflare.com-v4"\nduckdns.org\n');
+  assert.deepEqual(parsedProviders.map((p) => p.value), ['cloudflare.com-v4', 'duckdns.org']);
+
+  const router = createMockRouter({
+    uci: {
+      sqm: { eth1: { '.type': 'queue', interface: 'eth1', enabled: '1', download: '250000', upload: '50000', script: 'piece_of_cake.qos' } },
+      ddns: {},
+      upnpd: { config: { '.type': 'upnpd', enabled: '1', secure_mode: '1' } }
+    },
+    files: {
+      '/usr/share/ddns/list': 'duckdns.org\nno-ip.com\n',
+      '/var/run/miniupnpd.leases': 'TCP:25565:192.168.1.50:25565:0:Minecraft\n'
+    }
+  });
+  try {
+    const qos = await loadQos();
+    assert.equal(qos.installed, true);
+    assert.equal(qos.queue.downMbps, 250);
+    await saveQos({ ...qos.queue, downMbps: 300, upMbps: 100 });
+    assert.equal(router.uci.sqm.eth1.download, '300000');
+
+    await addDdns({ name: 'home', provider: 'duckdns.org', hostname: 'home.duckdns.org', username: 'nouser', password: 'tok' });
+    const ddns = await loadDdns();
+    assert.equal(ddns.services.length, 1);
+    await setDdnsEnabled(ddns.services[0].id, false);
+    assert.equal(router.uci.ddns[ddns.services[0].id].enabled, '0');
+    await deleteDdns(ddns.services[0].id);
+    assert.equal((await loadDdns()).services.length, 0);
+
+    const upnp = await loadUpnp();
+    assert.equal(upnp.leases.length, 1);
+    assert.equal(upnp.leases[0].desc, 'Minecraft');
+    await saveUpnp({ ...upnp, enabled: false });
+    assert.equal(router.uci.upnpd.config.enabled, '0');
+  } finally {
+    router.restore();
+  }
+});

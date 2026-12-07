@@ -1,0 +1,155 @@
+// Package + firmware + flash space + install/remove/upgrade via apk (OpenWrt 25.12+).
+import { call } from './ubus';
+import { isPkgName } from './validate';
+
+export interface FwInfo { firmware: string; kernel: string; target: string; }
+export interface Pkg { name: string; version: string; installed: boolean; notable?: NotableApp; }
+export interface NotableApp { id: string; label: string; screen?: string; hint: string; pkg: string; }
+
+export interface SoftwareList {
+  available: boolean;
+  managed: boolean;
+  pm: 'apk' | null;
+  packages: Pkg[];
+  message?: string;
+}
+
+export const FEATURE_APPS: NotableApp[] = [
+  { id: 'sqm', pkg: 'sqm-scripts', label: 'Smart Queue (SQM)', screen: 'qos', hint: 'Eliminate bufferbloat & lag during downloads.' },
+  { id: 'ddns', pkg: 'ddns-scripts', label: 'Dynamic DNS', screen: 'ddns', hint: 'Reach your home by hostname when IP changes.' },
+  { id: 'upnp', pkg: 'miniupnpd-nftables', label: 'UPnP', screen: 'upnp', hint: 'Automatic port mapping for consoles & apps.' },
+  { id: 'dualwan', pkg: 'mwan3', label: 'Dual WAN', screen: 'dualwan', hint: 'Failover or load balancing across two ISPs.' },
+  { id: 'tailscale', pkg: 'tailscale', label: 'Tailscale VPN', screen: 'tailscale', hint: 'Zero-config mesh VPN from anywhere.' },
+  { id: 'wireguard', pkg: 'wireguard-tools', label: 'WireGuard VPN', screen: 'vpn', hint: 'Fast modern VPN server & client.' },
+  { id: 'adblock', pkg: 'adblock', label: 'Ad & Tracker Blocking', screen: 'aiprotect', hint: 'Network-wide DNS ad blocking.' },
+  { id: 'banip', pkg: 'banip', label: 'Threat IP Blocking', screen: 'aiprotect', hint: 'Block known malicious & abuse IPs.' },
+  { id: 'vnstat', pkg: 'vnstat2', label: 'Usage History (vnStat)', screen: 'usage', hint: 'Track daily/monthly internet data totals.' },
+  { id: 'nlbwmon', pkg: 'nlbwmon', label: 'Per-Device Usage', screen: 'usage', hint: 'See data used by each household device.' },
+  { id: 'ksmbd', pkg: 'ksmbd-server', label: 'USB File Sharing (SMB)', screen: 'usb', hint: 'Share USB drives over the LAN.' },
+  { id: 'minidlna', pkg: 'minidlna', label: 'Media Server (DLNA)', screen: 'usb', hint: 'Stream USB media to smart TVs.' },
+  { id: 'pbr', pkg: 'pbr', label: 'VPN Policy Routing', screen: 'vpn', hint: 'Route specific devices through VPN or ISP.' }
+];
+
+const NOTABLE_MAP: Record<string, NotableApp> = Object.fromEntries(
+  FEATURE_APPS.flatMap((a) => [[a.pkg, a], [a.id, a]])
+);
+NOTABLE_MAP.vnstat = NOTABLE_MAP.vnstat2;
+NOTABLE_MAP.ksmbd = NOTABLE_MAP['ksmbd-server'];
+NOTABLE_MAP['samba4-server'] = NOTABLE_MAP.ksmbd;
+NOTABLE_MAP.samba4 = NOTABLE_MAP.ksmbd;
+NOTABLE_MAP.miniupnpd = NOTABLE_MAP['miniupnpd-nftables'];
+NOTABLE_MAP.wireguard = NOTABLE_MAP['wireguard-tools'];
+
+function notableFor(name: string): NotableApp | undefined {
+  if (NOTABLE_MAP[name]) return NOTABLE_MAP[name];
+  if (/^tailscale/.test(name)) return NOTABLE_MAP.tailscale;
+  return undefined;
+}
+
+export async function getFirmware(): Promise<FwInfo> {
+  const b = await call<any>('system', 'board');
+  const rel = b?.release ?? {};
+  return {
+    firmware: rel.description || [rel.distribution, rel.version].filter(Boolean).join(' ') || 'OpenWRT',
+    kernel: b?.kernel ?? '',
+    target: rel.target ?? ''
+  };
+}
+
+/** Read free overlay/root space via system.info `root` (procd reports KiB) or `storage` fallback. */
+export async function getFreeFlashKb(): Promise<number | null> {
+  try {
+    const info = await call<any>('system', 'info');
+    if (info?.root?.avail != null || info?.root?.free != null) {
+      return Math.round(Number(info.root.avail ?? info.root.free));
+    }
+    if (info?.storage?.free != null) return Math.round(Number(info.storage.free) / 1024);
+  } catch { /* ignore */ }
+  return null;
+}
+
+async function exec(command: string, params: string[], timeoutMs = 45_000): Promise<{ ok: boolean; out: string }> {
+  try {
+    const r = await call<any>('file', 'exec', { command, params }, { timeoutMs, retries: 0 });
+    const ok = r?.code === 0 || r?.code === undefined;
+    const out = [r?.stdout, r?.stderr].filter(Boolean).join('\n').trim();
+    return { ok, out };
+  } catch (e: any) {
+    return { ok: false, out: e?.message || 'Execution failed' };
+  }
+}
+
+function parseApk(out: string, installed = true): Pkg[] {
+  const pkgs: Pkg[] = [];
+  for (const line of out.split('\n')) {
+    const m = line.trim().match(/^([a-z0-9][a-z0-9._+-]*?)-(\d[^ ]*)(?:\s|$)/i);
+    if (!m) continue;
+    pkgs.push({ name: m[1], version: m[2], installed, notable: notableFor(m[1]) });
+  }
+  return pkgs;
+}
+
+async function tryListApk(): Promise<{ pm: 'apk'; pkgs: Pkg[] } | null> {
+  for (const args of [['list', '--installed'], ['list', '-I']]) {
+    const r = await exec('apk', args, 15_000);
+    if (r.ok && r.out) {
+      const pkgs = parseApk(r.out, true);
+      if (pkgs.length) return { pm: 'apk', pkgs };
+    }
+  }
+  return null;
+}
+
+async function detectAndList(): Promise<{ pm: 'apk' | null; pkgs: Pkg[] }> {
+  return (await tryListApk()) ?? { pm: null, pkgs: [] };
+}
+
+export async function listPackages(): Promise<SoftwareList> {
+  const { pm, pkgs } = await detectAndList();
+  if (pm) {
+    pkgs.sort((a, b) => {
+      if (!!a.notable !== !!b.notable) return a.notable ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
+    return {
+      available: true,
+      managed: true,
+      pm,
+      packages: pkgs
+    };
+  }
+  return {
+    available: false,
+    managed: false,
+    pm: null,
+    packages: [],
+    message: 'Could not read the package list. Check that apk is permitted in the Flux ACL.'
+  };
+}
+
+export async function refreshPackageFeed(_pm: 'apk' = 'apk'): Promise<{ ok: boolean; log: string }> {
+  const r = await exec('apk', ['update'], 45_000);
+  return { ok: r.ok, log: r.out };
+}
+
+export async function searchAvailablePackages(_pm: 'apk' = 'apk', query: string): Promise<Pkg[]> {
+  const q = query.trim();
+  if (!isPkgName(q)) return [];
+  const r = await exec('apk', ['search', q], 20_000);
+  if (!r.out) return [];
+  return parseApk(r.out, false);
+}
+
+export async function installPackage(_pm: 'apk' = 'apk', name: string): Promise<{ ok: boolean; log: string }> {
+  const clean = name.trim();
+  if (!isPkgName(clean)) throw new Error('Invalid package name');
+  const r = await exec('apk', ['add', clean], 60_000);
+  return { ok: r.ok, log: r.out };
+}
+
+export async function removePackage(_pm: 'apk' = 'apk', name: string): Promise<{ ok: boolean; log: string }> {
+  const clean = name.trim();
+  if (!isPkgName(clean)) throw new Error('Invalid package name');
+  const r = await exec('apk', ['del', clean], 45_000);
+  return { ok: r.ok, log: r.out };
+}

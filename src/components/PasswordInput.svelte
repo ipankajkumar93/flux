@@ -1,0 +1,135 @@
+<script lang="ts">
+  import { onMount, tick } from 'svelte';
+  import type { HTMLInputAttributes } from 'svelte/elements';
+  import Icon from './Icon.svelte';
+  import { inspectPassword } from '../lib/validate';
+
+  let {
+    value = $bindable(''),
+    id = undefined,
+    placeholder = undefined,
+    disabled = false,
+    autocomplete = undefined,
+    style = undefined,
+    policy = false,
+    maxLen = 63,
+    autofocus = false,
+    onkeydown = undefined,
+    oninput = undefined,
+  }: {
+    value?: string;
+    id?: string;
+    placeholder?: string;
+    disabled?: boolean;
+    autocomplete?: HTMLInputAttributes['autocomplete'];
+    style?: string;
+    policy?: boolean;
+    maxLen?: number;
+    autofocus?: boolean;
+    onkeydown?: (e: KeyboardEvent) => void;
+    oninput?: (value: string) => void;
+  } = $props();
+
+  let shown = $state(false);
+  let inputEl: HTMLInputElement | undefined = $state();
+
+  export function focus() {
+    inputEl?.focus({ preventScroll: true });
+  }
+
+  onMount(() => {
+    if (autofocus && !disabled) {
+      void tick().then(() => inputEl?.focus({ preventScroll: true }));
+    }
+  });
+
+  async function toggleShown() {
+    shown = !shown;
+    await tick();
+    inputEl?.focus({ preventScroll: true });
+  }
+
+  const check = $derived(policy && value.length > 0 ? inspectPassword(value, { maxLen }) : null);
+  const showHint = $derived(Boolean(check && !disabled && !check.valid));
+  const hintText = $derived(check?.disallowedHint || check?.problem || '');
+</script>
+
+<span class="pw-outer" {style}>
+  <span class="pw-wrap" class:invalid={Boolean(check && !check.valid)}>
+    {#if shown}
+      <input
+        {id}
+        bind:this={inputEl}
+        type="text"
+        bind:value
+        {placeholder}
+        {disabled}
+        {autocomplete}
+        {onkeydown}
+        oninput={() => oninput?.(value)}
+      />
+    {:else}
+      <input
+        {id}
+        bind:this={inputEl}
+        type="password"
+        bind:value
+        {placeholder}
+        {disabled}
+        {autocomplete}
+        {onkeydown}
+        oninput={() => oninput?.(value)}
+      />
+    {/if}
+    <button
+      type="button"
+      class="field-btn"
+      tabindex="-1"
+      {disabled}
+      aria-label={shown ? 'Hide password' : 'Show password'}
+      title={shown ? 'Hide password' : 'Show password'}
+      onclick={toggleShown}
+    >
+      <Icon name={shown ? 'i-eye-off' : 'i-eye'} size={17} />
+    </button>
+  </span>
+  {#if showHint}
+    <span class="pw-hint err" role="status">{hintText}</span>
+  {/if}
+</span>
+
+<style>
+  .pw-outer {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 5px;
+    max-width: 100%;
+  }
+
+  .pw-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 100%;
+  }
+
+  .pw-wrap input {
+    width: 100%;
+    min-width: 0;
+    padding-right: 40px;
+  }
+
+  .pw-wrap.invalid input {
+    border-color: var(--crit);
+  }
+
+  .pw-hint {
+    width: 0;
+    min-width: 100%;
+    font-size: 12.5px;
+    line-height: 1.4;
+    color: var(--crit);
+    white-space: normal;
+  }
+</style>

@@ -1,0 +1,69 @@
+<script lang="ts">
+  import { onDestroy, onMount, tick } from 'svelte';
+  import Icon from './Icon.svelte';
+  import { nav, type NavItem } from '../lib/nav';
+  import { plugins, buildNav } from '../lib/plugins';
+  import { route, go } from '../lib/stores';
+  import { syncNavGlider } from '../lib/uiMotion';
+
+  export let open: boolean = false;
+  export let onNavigate: () => void = () => {};
+
+  const version = __APP_VERSION__;
+  let navEl: HTMLElement | undefined;
+  let gliderEl: HTMLElement | undefined;
+
+  $: groups = buildNav(nav, $plugins);
+  $: if (navEl && gliderEl && ($route || groups)) {
+    tick().then(() => syncNavGlider(navEl, gliderEl));
+  }
+  onMount(() => {
+    tick().then(() => syncNavGlider(navEl, gliderEl, true));
+    const onResize = () => syncNavGlider(navEl, gliderEl, true);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  });
+
+  function isActive(item: NavItem, cur: string): boolean {
+    if (item.id === cur) return true;
+    return !!item.matches?.includes(cur);
+  }
+
+  function navigate(id: string) {
+    go(id);
+    onNavigate();
+  }
+  function onKey(e: KeyboardEvent) {
+    if (open && e.key === 'Escape') onNavigate();
+  }
+  if (typeof window !== 'undefined') window.addEventListener('keydown', onKey);
+  onDestroy(() => {
+    if (typeof window !== 'undefined') window.removeEventListener('keydown', onKey);
+  });
+</script>
+
+{#if open}
+  <div class="nav-backdrop" role="presentation" on:click={onNavigate}></div>
+{/if}
+
+<nav bind:this={navEl} class="sidebar has-glider" class:open aria-label="Main navigation">
+  <span bind:this={gliderEl} class="nav-glider" aria-hidden="true"></span>
+  {#each groups as group}
+    <div class="nav-label">{group.label}</div>
+    <div class="nav-group">
+      {#each group.items as item}
+        <button class="nav-item" class:active={isActive(item, $route)} on:click={() => navigate(item.id)}>
+          <Icon name={item.icon} />
+          {item.label}
+          {#if item.soon}<span class="tag">soon</span>{/if}
+        </button>
+      {/each}
+    </div>
+  {/each}
+
+  <div class="nav-foot">
+    <div class="ver">Flux {version}</div>
+    <div>by <a href="https://pankaj.xyz" target="_blank" rel="noopener">Pankaj Kumar</a></div>
+    <a class="gh" href="https://github.com/ipankajkumar93/flux" target="_blank" rel="noopener"><svg><use href="#i-github" /></svg> GitHub</a>
+  </div>
+</nav>

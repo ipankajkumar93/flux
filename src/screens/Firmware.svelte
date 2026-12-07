@@ -1,0 +1,251 @@
+<script lang="ts">
+  import { onMount, onDestroy } from 'svelte';
+  import Help from '../components/Help.svelte';
+  import Modal from '../components/Modal.svelte';
+  import LuciMap from '../components/LuciMap.svelte';
+  import {
+    firmwareInfo, uploadFirmware, testFirmware, flashFirmware, cleanFirmware,
+    downloadBackup, restoreBackup, loadKeepList, saveKeepList, factoryReset, checkOpenWrtRelease,
+    type FwInfo
+  } from '../lib/firmware';
+  import { formatBytes } from '../lib/net';
+  import { toast } from '../lib/toast';
+  import { session } from '../lib/stores';
+  import { registerUnsavedGuard } from '../lib/unsaved';
+
+  let info: FwInfo | null = null;
+  let keepList = '';
+  let keepOrig = '';
+  let loading = true;
+  let error = '';
+
+  let file: File | null = null;
+  let stage: 'pick' | 'checking' | 'ready' | 'invalid' | 'flashing' = 'pick';
+  let sizeStr = '';
+  let validMsg = '';
+  let keep = true;
+
+  let asuInfo: { latest: string; url: string } | null = null;
+  let asuChecking = false;
+
+  let restoreFile: File | null = null;
+  let resetOpen = false;
+  let busy = false;
+
+  async function load() {
+    loading = true;
+    try {
+      [info, keepList] = await Promise.all([firmwareInfo(), loadKeepList()]);
+      keepOrig = keepList;
+      error = '';
+    } catch { error = 'Could not read the current firmware information.'; }
+    finally { loading = false; }
+  }
+  onMount(load);
+
+  function onFile(e: Event) {
+    const f = (e.target as HTMLInputElement).files?.[0] ?? null;
+    file = f;
+    stage = 'pick'; validMsg = ''; sizeStr = f ? formatBytes(f.size) : '';
+  }
+
+  async function uploadAndCheck() {
+    if (!file) return;
+    stage = 'checking';
+    try {
+      const up = await uploadFirmware(file);
+      sizeStr = formatBytes(up.size || file.size);
+      const t = await testFirmware();
+      if (t.code === 0) { stage = 'ready'; validMsg = 'Image looks valid for this device.'; }
+      else { stage = 'invalid'; validMsg = (t.stderr || t.stdout || 'The router rejected this image.').trim(); }
+    } catch (e: any) {
+      stage = 'invalid';
+      validMsg = e?.message === 'cgi-io missing'
+        ? 'Upload endpoint missing — install the "cgi-io" package to flash from the browser.'
+        : 'Upload failed. Check the file and try again.';
+    }
+  }
+
+  async function doFlash() {
+    if (stage !== 'ready') return;
+    stage = 'flashing';
+    try {
+      await flashFirmware(keep);
+      toast('Flashing started — do not power off.');
+    } catch {
+      toast('Could not start the flash', 'error');
+      stage = 'ready';
+    }
+  }
+  async function cancel() {
+    await cleanFirmware();
+    file = null; stage = 'pick'; validMsg = ''; sizeStr = '';
+  }
+
+  let backupBusy = false;
+  let restoreBusy = false;
+  async function doBackup() {
+    backupBusy = true;
+    try { await downloadBackup(); toast('Backup downloaded'); }
+    catch (e: any) { toast(e?.message === 'cgi-io missing' ? 'Needs the "cgi-io" package' : 'Could not create the backup', 'error'); }
+    finally { backupBusy = false; }
+  }
+
+  function pickRestore(e: Event) {
+    const f = (e.target as HTMLInputElement).files?.[0] ?? null;
+    (e.target as HTMLInputElement).value = '';
+    if (f) restoreFile = f;
+  }
+  async function confirmRestore() {
+    if (!restoreFile) return;
+    const f = restoreFile;
+    restoreFile = null;
+    restoreBusy = true;
+    try { await restoreBackup(f); toast('Restoring — router rebooting'); }
+    catch (e: any) { toast(e?.message === 'cgi-io missing' ? 'Needs the "cgi-io" package' : 'Could not restore the backup', 'error'); }
+    finally { restoreBusy = false; }
+  }
+
+  async function saveKeep(): Promise<boolean> {
+    busy = true;
+    try { await saveKeepList(keepList); keepOrig = keepList; toast('Backup keep-list saved'); return true; }
+    catch { toast('Could not save keep-list', 'error'); return false; }
+    finally { busy = false; }
+  }
+  onDestroy(registerUnsavedGuard({
+    label: 'Backup keep-list',
+    isDirty: () => !$session.readOnly && keepList !== keepOrig,
+    save: saveKeep,
+    discard: () => { keepList = keepOrig; }
+  }));
+
+  async function checkAsu() {
+    asuChecking = true;
+    asuInfo = await checkOpenWrtRelease();
+    if (!asuInfo) toast('Could not reach OpenWrt firmware selector', 'warning');
+    asuChecking = false;
+  }
+
+  async function doFactoryReset() {
+    busy = true;
+    try { await factoryReset(); resetOpen = false; }
+    catch (e: any) { toast(e?.message || 'Could not trigger factory reset', 'error'); }
+    finally { busy = false; }
+  }
+</script>
+
+<div class="page-head"><div><div class="breadcrumb">System</div><h1>Firmware &amp; Backup</h1><p>Back up settings, upgrade OpenWRT firmware, or reset to factory defaults.</p></div></div>
+
+{#if loading}
+  <div class="panel"><div class="panel-b" style="display:grid;gap:12px"><div class="skel" style="height:80px"></div><div class="skel" style="height:120px"></div></div></div>
+{:else if error}
+  <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit);margin:0 0 14px">{error}</p><button class="btn primary" on:click={load}>Retry</button></div></div>
+{:else}
+  <div class="panel" style="max-width:740px;margin-bottom:16px">
+    <div class="panel-h"><h2>Current Firmware</h2>
+      <button class="btn sm" style="margin-left:auto" on:click={checkAsu} disabled={asuChecking}>{asuChecking ? 'Checking…' : 'Check OpenWrt releases'}</button>
+    </div>
+    <div class="panel-b">
+      <div class="kv"><span class="l">Model</span><span class="r">{info?.model}</span></div>
+      <div class="kv"><span class="l">Firmware</span><span class="r">{info?.firmware}</span></div>
+      {#if info?.target}<div class="kv"><span class="l">Target</span><span class="r">{info.target}</span></div>{/if}
+      {#if asuInfo}
+        <div class="kv"><span class="l">Latest OpenWrt release</span><span class="r"><a href={asuInfo.url} target="_blank" rel="noopener">{asuInfo.latest} — Firmware Selector ›</a></span></div>
+      {/if}
+    </div>
+  </div>
+
+  <div class="panel" style="max-width:740px;margin-bottom:16px">
+    <div class="panel-h"><h2>Backup &amp; restore</h2></div>
+    <div class="panel-b">
+      <div class="form-row"><div class="lbl">Backup settings<Help text="Downloads a .tar.gz of your router configuration (/etc)." /></div>
+        <div class="ctl"><button class="btn" on:click={doBackup} disabled={backupBusy}>{backupBusy ? 'Preparing…' : 'Download backup'}</button></div></div>
+      {#if !$session.readOnly}
+        <div class="form-row"><div class="lbl">Restore settings<Help text="Uploads a backup archive and applies it, then reboots." /></div>
+          <div class="ctl"><label class="btn" style="cursor:pointer">{restoreBusy ? 'Restoring…' : 'Choose backup…'}<input type="file" accept=".tar.gz,.tgz,.tar" on:change={pickRestore} disabled={restoreBusy} style="display:none" /></label></div></div>
+        <details class="adv" style="margin-top:8px">
+          <summary>Files preserved across backups &amp; upgrades (/etc/sysupgrade.conf)</summary>
+          <div class="advb">
+            <textarea rows="4" bind:value={keepList} placeholder="/etc/custom/"></textarea>
+            <div class="form-actions"><button class="btn sm primary" on:click={saveKeep} disabled={busy}>Save keep-list</button></div>
+          </div>
+        </details>
+      {/if}
+    </div>
+  </div>
+
+  {#if !$session.readOnly}
+    <div class="panel" style="max-width:740px;margin-bottom:16px"><div class="panel-b">
+      <div class="caution" style="margin-bottom:16px">
+        <span><b>Flashing replaces the router's software.</b> Use only a sysupgrade image built for <span class="mono">{info?.model}</span>. Do not power off while flashing.</span>
+      </div>
+
+      {#if stage === 'flashing'}
+        <p style="margin:0"><b>Flashing in progress…</b></p>
+        <p class="hint" style="margin:6px 0 0">The router is writing the image and will reboot.</p>
+      {:else}
+        <div class="form-row"><div class="lbl">Firmware image<Help text="The sysupgrade image for your exact model (*-sysupgrade.bin / .itb)." /></div>
+          <div class="ctl"><label class="btn" style="cursor:pointer">Choose file<input type="file" accept=".bin,.img,.gz,.itb" on:change={onFile} style="display:none" /></label>
+            <span class="hint">{file ? file.name + (sizeStr ? ` · ${sizeStr}` : '') : 'No file chosen'}</span></div></div>
+
+        {#if validMsg}
+          <div class="form-row" style="border:0"><div class="lbl"></div><div class="ctl">
+            <span style="color:{stage === 'ready' ? 'var(--good)' : 'var(--crit)'}">{validMsg}</span>
+          </div></div>
+        {/if}
+
+        {#if stage === 'ready' || stage === 'invalid'}
+          <div class="form-row"><div class="lbl">Keep settings</div>
+            <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={keep} /><span class="track"></span><span class="knob"></span></label></div></div>
+        {/if}
+
+        <div class="form-actions">
+          {#if stage === 'ready'}
+            <button class="btn" on:click={cancel}>Cancel</button>
+            <button class="btn danger" on:click={doFlash}>Flash now</button>
+          {:else if stage === 'invalid'}
+            <button class="btn" on:click={cancel}>Choose another file</button>
+          {:else}
+            <button class="btn primary" on:click={uploadAndCheck} disabled={!file || stage === 'checking'}>
+              {stage === 'checking' ? 'Uploading & checking…' : 'Upload & verify'}
+            </button>
+          {/if}
+        </div>
+      {/if}
+    </div></div>
+
+    <div class="panel" style="max-width:740px">
+      <div class="panel-h"><h2>Factory Reset</h2></div>
+      <div class="panel-b" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+        <span class="hint">Erase all custom settings, Wi-Fi names, and packages, restoring clean OpenWRT defaults.</span>
+        <button class="btn danger" on:click={() => (resetOpen = true)}>Factory reset…</button>
+      </div>
+    </div>
+  {/if}
+
+  <LuciMap maxWidth="740px" rows={[
+    { what: 'Download backup, restore archive, keep-list paths, flash firmware & factory reset', luci: 'System → Backup / Flash Firmware', config: '/etc/sysupgrade.conf' }
+  ]} />
+{/if}
+
+<Modal
+  open={!!restoreFile}
+  title="Restore settings backup?"
+  message={`Restore "${restoreFile?.name ?? ''}"? The router will replace its current configuration and reboot.`}
+  confirmLabel="Restore & Reboot"
+  danger={true}
+  onCancel={() => (restoreFile = null)}
+  onConfirm={confirmRestore}
+/>
+
+<Modal
+  open={resetOpen}
+  title="Factory Reset Router?"
+  message="This permanently wipes all settings, passwords, Wi-Fi networks, and installed packages. The router will reboot to 192.168.1.1."
+  confirmLabel="Erase & Reset"
+  danger={true}
+  requireText="RESET"
+  {busy}
+  onCancel={() => (resetOpen = false)}
+  onConfirm={doFactoryReset}
+/>

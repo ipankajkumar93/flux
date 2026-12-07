@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 224 80" width="224" height="80" role="img" aria-labelledby="t">
+  <title id="t">Flux — OpenWrt UI</title>
+  <defs>
+    <radialGradient id="flux-badge-d" cx="30%" cy="25%" r="85%">
+      <stop offset="0%" stop-color="#60a5fa"/>
+      <stop offset="68%" stop-color="#1e3a8a"/>
+    </radialGradient>
+  </defs>
+  <rect x="4" y="4" width="72" height="72" rx="18" fill="url(#flux-badge-d)"/>
+  <g transform="translate(16,16) scale(2)" fill="none" stroke="#ffffff" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="4.2" r="2.5" fill="#ffffff" stroke="none"/>
+    <circle cx="4.2" cy="18.6" r="2.5" fill="#ffffff" stroke="none"/>
+    <circle cx="19.8" cy="18.6" r="2.5" fill="#ffffff" stroke="none"/>
+    <circle cx="12" cy="12.6" r="2.4" fill="#ffffff" stroke="none"/>
+    <path d="M12 6.6v3.7M6.3 17l3.7-2.9M17.7 17L14 14.1"/>
+    <path d="M9.7 5.7a8.2 8.2 0 00-4.9 10.2M14.3 5.7a8.2 8.2 0 014.9 10.2M7.6 19.6a8.2 8.2 0 008.8 0"/>
+  </g>
+  <text x="92" y="47" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+        font-size="40" font-weight="800" letter-spacing="-0.8" fill="#f4f4f6">Flux</text>
+  <text x="93" y="68" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+        font-size="13" font-weight="700" letter-spacing="2.2" fill="#828290">OPENWRT UI</text>
+</svg>

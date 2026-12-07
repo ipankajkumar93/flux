@@ -1,0 +1,41 @@
+// Lightweight internationalization (i18n) layer for Flux (AGENTS.md §6).
+// Keeps messages externalizable with zero external runtime dependencies.
+import { writable, get } from 'svelte/store';
+
+export type Dict = Record<string, string>;
+
+const en: Dict = {
+  'common.apply': 'Apply',
+  'common.applying': 'Applying…',
+  'common.cancel': 'Cancel',
+  'common.save': 'Save',
+  'common.discard': 'Discard',
+  'common.retry': 'Retry',
+  'confirm.title': 'Keep these changes?',
+  'confirm.revertingIn': 'Reverting in {seconds}s',
+  'confirm.probing': 'Verifying link…',
+  'confirm.reachable': 'Router reachable',
+  'confirm.waiting': 'Waiting for router…',
+  'confirm.keep': 'Keep changes',
+  'confirm.revertNow': 'Revert now',
+  'uci.externalWarning': 'Uncommitted changes from LuCI or another session exist in: {configs}. Review or discard them before applying.',
+  'mgmt.title': 'Management connection check'
+};
+
+const catalogs: Record<string, Dict> = { en };
+export const locale = writable<string>('en');
+
+export function registerMessages(lang: string, messages: Dict): void {
+  catalogs[lang] = { ...(catalogs[lang] ?? {}), ...messages };
+}
+
+export function t(key: string, vars?: Record<string, string | number>, fallback?: string): string {
+  const lang = get(locale);
+  let msg = catalogs[lang]?.[key] ?? catalogs.en?.[key] ?? fallback ?? key;
+  if (vars) {
+    for (const [k, v] of Object.entries(vars)) {
+      msg = msg.split(`{${k}}`).join(String(v));
+    }
+  }
+  return msg;
+}

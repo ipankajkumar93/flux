@@ -1,0 +1,25 @@
+{
+  "flux-segments": {
+    "description": "Least-privilege rpcd ACL for Flux Network Segments (VLANs, subnets, DHCP, Wi-Fi SSIDs, and fw4 isolation). Zero shell or file.exec permissions.",
+    "read": {
+      "ubus": {
+        "session": ["access"],
+        "uci": ["get", "changes", "state"],
+        "luci-rpc": ["getBoardJSON", "getNetworkDevices", "getDHCPLeases", "getHostHints", "getWirelessDevices"],
+        "luci": ["getSwconfigFeatures", "getSwconfigPortState"],
+        "network.interface": ["dump"],
+        "network.device": ["status"],
+        "network.wireless": ["status"],
+        "iwinfo": ["devices", "info", "assoclist", "freqlist", "countrylist"]
+      },
+      "uci": ["network", "dhcp", "wireless", "firewall"]
+    },
+    "write": {
+      "ubus": {
+        "uci": ["set", "add", "delete", "rename", "order", "revert", "apply", "confirm", "rollback"],
+        "network": ["reload"]
+      },
+      "uci": ["network", "dhcp", "wireless", "firewall"]
+    }
+  }
+}

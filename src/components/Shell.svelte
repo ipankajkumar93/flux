@@ -1,0 +1,165 @@
+<script lang="ts">
+  import Topbar from './Topbar.svelte';
+  import Sidebar from './Sidebar.svelte';
+  import CommandPalette from './CommandPalette.svelte';
+  import Placeholder from '../screens/Placeholder.svelte';
+  import NetworkMap from '../screens/NetworkMap.svelte';
+  import Hub from '../screens/Hub.svelte';
+  import Toasts from './Toasts.svelte';
+  import ConfirmApply from './ConfirmApply.svelte';
+  import UnsavedModal from './UnsavedModal.svelte';
+  import ChangesBar from './ChangesBar.svelte';
+  import ReloginModal from './ReloginModal.svelte';
+  import RebootWait from './RebootWait.svelte';
+  import DeviceDrawer from './DeviceDrawer.svelte';
+  import PluginHost from './PluginHost.svelte';
+  import Icon from './Icon.svelte';
+  import { onMount, onDestroy } from 'svelte';
+  import { route, routerReachable, httpWarnDismissed, go } from '../lib/stores';
+  import { hasUnsavedChanges } from '../lib/unsaved';
+  import { titles, HUBS } from '../lib/nav';
+  import { plugins, loadPlugins } from '../lib/plugins';
+  import { probeCapabilities } from '../lib/capabilities';
+  import { call } from '../lib/ubus';
+  import { attachSegGliders } from '../lib/uiMotion';
+
+  let sidebarOpen = false;
+  let mainEl: HTMLElement | undefined;
+  let reachTimer: ReturnType<typeof setInterval> | undefined;
+
+  const isPlainHttp =
+    typeof location !== 'undefined' &&
+    location.protocol === 'http:' &&
+    location.hostname !== 'localhost' &&
+    location.hostname !== '127.0.0.1';
+
+  let detachGliders: (() => void) | undefined;
+  function onBeforeUnload(e: BeforeUnloadEvent) {
+    if (hasUnsavedChanges()) {
+      e.preventDefault();
+      e.returnValue = '';
+    }
+  }
+  onMount(() => {
+    if (mainEl) detachGliders = attachSegGliders(mainEl);
+    window.addEventListener('beforeunload', onBeforeUnload);
+    loadPlugins();
+    probeCapabilities();
+    reachTimer = setInterval(async () => {
+      if ($routerReachable) return;
+      try {
+        await call('session', 'access', {}, { timeoutMs: 3500, retries: 0 });
+        routerReachable.set(true);
+      } catch { /* still unreachable */ }
+    }, 4000);
+  });
+  onDestroy(() => {
+    clearInterval(reachTimer);
+    detachGliders?.();
+    if (typeof window !== 'undefined') window.removeEventListener('beforeunload', onBeforeUnload);
+  });
+
+  // Lazy-loaded screens keep the initial JS chunk small while supporting all
+  // consolidated hubs AND legacy direct #hash routes.
+  const loaders: Record<string, () => Promise<{ default: any }>> = {
+    devices: () => import('../screens/Devices.svelte'),
+    traffic: () => import('../screens/TrafficMonitor.svelte'),
+    usage: () => import('../screens/UsageHistory.svelte'),
+    log: () => import('../screens/SystemLog.svelte'),
+    wireless: () => import('../screens/Wireless.svelte'),
+    guest: () => import('../screens/GuestNetwork.svelte'),
+    channels: () => import('../screens/ChannelScanner.svelte'),
+    firewall: () => import('../screens/Firewall.svelte'),
+    dmz: () => import('../screens/Dmz.svelte'),
+    portfwd: () => import('../screens/PortForwarding.svelte'),
+    parental: () => import('../screens/ParentalControls.svelte'),
+    extend: () => import('../screens/ExtendWifi.svelte'),
+    apmode: () => import('../screens/AccessPoint.svelte'),
+    mesh: () => import('../screens/Mesh.svelte'),
+    aiprotect: () => import('../screens/NetworkProtection.svelte'),
+    vpn: () => import('../screens/Vpn.svelte'),
+    tailscale: () => import('../screens/Tailscale.svelte'),
+    wan: () => import('../screens/Wan.svelte'),
+    ddns: () => import('../screens/Ddns.svelte'),
+    qos: () => import('../screens/Qos.svelte'),
+    dualwan: () => import('../screens/DualWan.svelte'),
+    upnp: () => import('../screens/Upnp.svelte'),
+    usb: () => import('../screens/UsbApps.svelte'),
+    services: () => import('../screens/Services.svelte'),
+    firmware: () => import('../screens/Firmware.svelte'),
+    lan: () => import('../screens/Lan.svelte'),
+    segments: () => import('../screens/Segments.svelte'),
+    ipv6: () => import('../screens/Ipv6.svelte'),
+    admin: () => import('../screens/Administration.svelte'),
+    leds: () => import('../screens/Leds.svelte'),
+    software: () => import('../screens/Software.svelte'),
+    doctor: () => import('../screens/Doctor.svelte'),
+    diag: () => import('../screens/Diagnostics.svelte'),
+    wizard: () => import('../screens/SetupWizard.svelte')
+  };
+
+  $: isHub = $route in HUBS;
+  $: screenLoader = loaders[$route];
+  $: activePlugin = $plugins.find((p) => p.id === $route) || null;
+</script>
+
+<div class="app">
+  <div class="brandbar">
+    <div class="logo"><svg width="22" height="22" aria-hidden="true"><use href="#i-flux" /></svg></div>
+    <div class="brand-txt"><b>Flux</b><span>OpenWrt&nbsp;UI</span></div>
+  </div>
+
+  <Topbar onMenu={() => (sidebarOpen = !sidebarOpen)} />
+  <Sidebar open={sidebarOpen} onNavigate={() => (sidebarOpen = false)} />
+
+  <main bind:this={mainEl} class="main">
+    {#if !$routerReachable}
+      <div class="top-banner banner-crit" role="alert">
+        <Icon name="i-warn" size={18} />
+        <span><b>Router unreachable.</b> Retrying connection automatically…</span>
+      </div>
+    {/if}
+
+    {#if isPlainHttp && !$httpWarnDismissed}
+      <div class="top-banner banner-warn" role="status">
+        <Icon name="i-lock" size={18} />
+        <span>
+          Connected over unencrypted HTTP.
+          <button class="link-btn" type="button" on:click={() => go('admin')}>Enable HTTPS in Administration ›</button>
+        </span>
+        <button class="toast-x" type="button" on:click={() => httpWarnDismissed.set(true)} aria-label="Dismiss HTTP warning">
+          <Icon name="i-x" size={14} />
+        </button>
+      </div>
+    {/if}
+
+    {#key $route}
+      <div class="page-enter">
+        {#if $route === 'map'}
+          <NetworkMap />
+        {:else if isHub}
+          <Hub hubId={$route} {loaders} />
+        {:else if screenLoader}
+          {#await screenLoader()}
+            <div class="panel"><div class="panel-b" style="display:grid;gap:12px"><div class="skel" style="height:40px"></div><div class="skel" style="height:160px"></div></div></div>
+          {:then mod}
+            <svelte:component this={mod.default} />
+          {/await}
+        {:else if activePlugin}
+          <PluginHost plugin={activePlugin} />
+        {:else}
+          <Placeholder id={$route} title={titles[$route] ?? 'Flux'} />
+        {/if}
+      </div>
+    {/key}
+  </main>
+</div>
+
+<CommandPalette />
+<ChangesBar />
+<DeviceDrawer />
+<Toasts />
+<ConfirmApply />
+<UnsavedModal />
+<ReloginModal />
+<RebootWait />

@@ -1,0 +1,350 @@
+// Orchestration layer for Network Segments: batched ubus reads, feature detection,
+// browser management-session detection, radio/SSID limits, and safe rollback apply.
+import {
+  call, callBatch, listObjects, uciChanges, uciRevert, uciApplyRollback, type BatchReq
+} from './ubus';
+import { fetchPendingDiffs, type DiffLine } from './uciTx';
+import { startRollbackConfirm } from './confirm';
+import { isIpv4, isNetmask, ip4ToInt } from './validate';
+import { formatPortSpeed } from './net';
+import {
+  SEG_PREFIX, extractSegmentsFromUci,
+  type RadioInfo, type Segment, type UciBundle, type UciOp
+} from './segmentsModel';
+import {
+  buildEnableVlanModeOps, detectSwitchInventory,
+  type SwitchInventory
+} from './vlanAdapters';
+
+export interface ConnectedHost {
+  mac: string;
+  ip: string;
+  name: string;
+}
+
+export interface PortLinkState {
+  link: boolean;
+  speed?: string;
+}
+
+export interface SegmentsSnapshot {
+  uci: UciBundle;
+  inventory: SwitchInventory;
+  hasIwinfo: boolean;
+  hasSwconfigRpc: boolean;
+  hasHostapd: boolean;
+  radios: RadioInfo[];
+  segments: Segment[];
+  portStates: Record<string, PortLinkState>;
+  mgmtIfaceName: string;
+  mgmtVlanId: number | null;
+  mgmtUntaggedPorts: string[];
+  mgmtIp: string;
+  devicesBySeg: Record<string, ConnectedHost[]>;
+  hasStagedVlanMigration: boolean;
+  warnings: string[];
+}
+
+const text = (v: unknown): string => (v == null ? '' : String(Array.isArray(v) ? v[0] : v));
+
+function parseNetworkDevicesPorts(netDevs: any): Record<string, PortLinkState> {
+  const out: Record<string, PortLinkState> = {};
+  if (!netDevs || typeof netDevs !== 'object') return out;
+  for (const [dev, info] of Object.entries<any>(netDevs)) {
+    const link = info?.link?.carrier ?? info?.up;
+    if (typeof link === 'boolean') {
+      const spd = info?.link?.speed;
+      const speed = typeof spd === 'number' && spd > 0 ? formatPortSpeed(spd) : undefined;
+      out[dev] = { link, speed: speed || undefined };
+    }
+  }
+  return out;
+}
+
+function bandFromDevice(cfg: any, status: any): { band: '24' | '5' | '6' | '?'; label: string } {
+  const b = String(status?.config?.band || cfg?.band || '').toLowerCase();
+  if (b === '2g' || b === '2.4g') return { band: '24', label: '2.4 GHz' };
+  if (b === '5g') return { band: '5', label: '5 GHz' };
+  if (b === '6g') return { band: '6', label: '6 GHz' };
+  const ch = Number(status?.config?.channel || cfg?.channel || 0);
+  if (ch >= 1 && ch <= 14) return { band: '24', label: '2.4 GHz' };
+  if (ch >= 32) return { band: '5', label: '5 GHz' };
+  return { band: '?', label: 'Wi-Fi' };
+}
+
+function ipInSubnet(ip: string, gw: string, mask: string): boolean {
+  if (!isIpv4(ip) || !isIpv4(gw) || !isNetmask(mask)) return false;
+  const m = ip4ToInt(mask);
+  return (ip4ToInt(ip) & m) === (ip4ToInt(gw) & m);
+}
+
+/** Load all UCI configs, board/switch metadata, radio limits, and active devices in minimal batches. */
+export async function loadSegmentsSnapshot(editingSlug?: string): Promise<SegmentsSnapshot> {
+  const warnings: string[] = [];
+  const objs = await listObjects().catch(() => ({} as Record<string, Record<string, unknown>>));
+  const hasIwinfo = Boolean(objs['iwinfo']);
+  const hasSwconfigRpc = Boolean(objs['luci'] && 'getSwconfigFeatures' in objs['luci']);
+  const hasHostapd = Object.keys(objs).some((k) => k.startsWith('hostapd.'));
+
+  const batch: BatchReq[] = [
+    { object: 'uci', method: 'get', params: { config: 'network' } },
+    { object: 'uci', method: 'get', params: { config: 'dhcp' } },
+    { object: 'uci', method: 'get', params: { config: 'wireless' } },
+    { object: 'uci', method: 'get', params: { config: 'firewall' } },
+    { object: 'luci-rpc', method: 'getBoardJSON', params: {} },
+    { object: 'luci-rpc', method: 'getNetworkDevices', params: {} },
+    { object: 'luci-rpc', method: 'getDHCPLeases', params: {} },
+    { object: 'luci-rpc', method: 'getHostHints', params: {} },
+    { object: 'network.interface', method: 'dump', params: {} },
+    { object: 'network.wireless', method: 'status', params: {} },
+    { object: 'luci-rpc', method: 'getWirelessDevices', params: {} },
+    { object: 'uci', method: 'changes', params: {} }
+  ];
+  if (hasIwinfo) {
+    batch.push({ object: 'iwinfo', method: 'devices', params: {} });
+  }
+
+  const res = await callBatch(batch);
+  const val = (i: number): any => (res[i]?.ok ? res[i].data : null);
+
+  const uci: UciBundle = {
+    network: val(0)?.values ?? {},
+    dhcp: val(1)?.values ?? {},
+    wireless: val(2)?.values ?? {},
+    firewall: val(3)?.values ?? {}
+  };
+  const boardJson = val(4) ?? {};
+  const netDevs = val(5) ?? {};
+  const leasesRaw = val(6)?.dhcp_leases ?? val(6)?.leases ?? [];
+  const hostHints = val(7) ?? {};
+  const ifaceDump = val(8)?.interface ?? [];
+  const wirelessStatus = val(9) ?? val(10) ?? {};
+  const rawChanges = val(11)?.changes;
+  const netChanges: unknown[][] = Array.isArray(rawChanges) ? rawChanges : (rawChanges?.network ?? []);
+  const iwDevices: string[] = hasIwinfo ? (val(12)?.devices ?? []) : [];
+
+  // Clean up orphaned Enable-VLAN-Mode preview stages left by modal interruption/HMR
+  let hasStagedVlanMigration = false;
+  if (Array.isArray(netChanges) && netChanges.some((e) => Array.isArray(e) && e[1] === 'lan_vlan_1')) {
+    const onlyMigrationPreview = netChanges.every(
+      (e) =>
+        Array.isArray(e) &&
+        (e[1] === 'lan_vlan_1' || (e[0] === 'set' && e[1] === 'lan' && e[2] === 'device'))
+    );
+    if (onlyMigrationPreview) {
+      await uciRevert('network').catch(() => {});
+      const freshNet = await call<{ values?: Record<string, any> }>('uci', 'get', { config: 'network' }).catch(() => null);
+      if (freshNet?.values) uci.network = freshNet.values;
+    } else {
+      hasStagedVlanMigration = true;
+    }
+  }
+
+  let inventory = detectSwitchInventory(boardJson, uci.network);
+  const portStates = parseNetworkDevicesPorts(netDevs);
+
+  // VERIFY: On swconfig hardware, confirm getSwconfigFeatures / getSwconfigPortState shapes:
+  // curl -sk -X POST http://192.168.1.1/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["<SID>","luci","getSwconfigFeatures",{"switch":"switch0"}]}'
+  // curl -sk -X POST http://192.168.1.1/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["<SID>","luci","getSwconfigPortState",{"switch":"switch0"}]}'
+  if (inventory.model === 'swconfig' && hasSwconfigRpc) {
+    const swRes = await callBatch([
+      { object: 'luci', method: 'getSwconfigFeatures', params: { switch: inventory.switchName } },
+      { object: 'luci', method: 'getSwconfigPortState', params: { switch: inventory.switchName } }
+    ]).catch(() => []);
+    const swFeat: any = swRes[0]?.ok ? swRes[0].data : undefined;
+    const swPorts: any = swRes[1]?.ok ? swRes[1].data : undefined;
+    if (swFeat) inventory = detectSwitchInventory(boardJson, uci.network, swFeat);
+    if (Array.isArray(swPorts?.result)) {
+      for (const p of swPorts.result) {
+        if (p?.port != null) {
+          portStates[String(p.port)] = {
+            link: Boolean(p.link),
+            speed: p.speed ? (formatPortSpeed(p.speed) || String(p.speed)) : undefined
+          };
+        }
+      }
+    }
+  }
+
+  // VERIFY: Multi-SSID cap per phy/device via iwinfo.info (max_ap / mbssid_support vary by driver):
+  // curl -sk -X POST http://192.168.1.1/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["<SID>","iwinfo","info",{"device":"phy0-ap0"}]}'
+  const iwInfoByDev: Record<string, any> = {};
+  if (hasIwinfo && iwDevices.length) {
+    const infoBatch: BatchReq[] = iwDevices.slice(0, 6).map((d) => ({
+      object: 'iwinfo',
+      method: 'info',
+      params: { device: d }
+    }));
+    const iwRes = await callBatch(infoBatch).catch(() => []);
+    iwDevices.slice(0, 6).forEach((d, idx) => {
+      if (iwRes[idx]?.ok) iwInfoByDev[d] = iwRes[idx].data;
+    });
+  }
+
+  // Detect management interface + IP used by the browser session
+  const host = typeof window !== 'undefined' ? window.location.hostname : '';
+  let mgmtIfaceName = inventory.mainLanIface || 'lan';
+  let mgmtIp = '';
+  for (const ifc of ifaceDump) {
+    const addrs: any[] = ifc?.['ipv4-address'] ?? [];
+    const hit = addrs.find((a) => a?.address === host);
+    if (hit) {
+      mgmtIfaceName = String(ifc.interface || mgmtIfaceName);
+      mgmtIp = String(hit.address);
+      break;
+    }
+  }
+  if (!mgmtIp) {
+    const lanDump = ifaceDump.find((ifc: any) => ifc?.interface === mgmtIfaceName);
+    mgmtIp = String(lanDump?.['ipv4-address']?.[0]?.address || text(uci.network?.[mgmtIfaceName]?.ipaddr) || '');
+  }
+
+  // Recompute mgmtVlanId from the detected mgmt interface if it differs from 'lan'
+  const mgmtNetDev = text(uci.network?.[mgmtIfaceName]?.device || uci.network?.[mgmtIfaceName]?.ifname);
+  const mgmtVm = mgmtNetDev.match(/\.(\d+)$/);
+  const mgmtVlanId = mgmtVm ? +mgmtVm[1] : inventory.mgmtVlanId;
+  const mgmtRow = inventory.vlanRows.find((r) => mgmtVlanId !== null && r.vlan === mgmtVlanId);
+  const mgmtUntaggedPorts = mgmtRow
+    ? Object.entries(mgmtRow.ports).filter(([, m]) => m === 'untagged').map(([p]) => p)
+    : [...inventory.mainLanPorts];
+
+  // Collect wireless radios + current SSID usage outside the edited segment
+  const radios: RadioInfo[] = [];
+  const editPrefix = editingSlug ? `${SEG_PREFIX}${editingSlug}_` : '';
+  const ifacesEntries = Object.entries<any>(uci.wireless ?? {}).filter(([, s]) => s?.['.type'] === 'wifi-iface');
+
+  for (const [rid, rs] of Object.entries<any>(uci.wireless ?? {})) {
+    if (rs?.['.type'] !== 'wifi-device') continue;
+    const st = wirelessStatus?.[rid];
+    const { band, label } = bandFromDevice(rs, st);
+    const upIfaces = st?.interfaces ?? [];
+    const firstIfname: string = upIfaces[0]?.ifname || '';
+    const iw = (firstIfname && iwInfoByDev[firstIfname]) || iwInfoByDev[rid];
+    const detectedMax = Number(iw?.max_ap ?? iw?.mbssid_support ?? 0);
+    const maxSsids = detectedMax >= 2 && detectedMax <= 16 ? detectedMax : 4;
+    const existingOtherSsids = ifacesEntries.filter(([wid, ws]) => {
+      if (text(ws?.device) !== rid) return false;
+      if (editPrefix && wid.startsWith(editPrefix)) return false;
+      return true;
+    }).length;
+    radios.push({ id: rid, bandLabel: label, band, maxSsids, existingOtherSsids });
+  }
+
+  const segments = extractSegmentsFromUci(uci, inventory.vlanRows);
+
+  // Attribute active leases + host hints to each segment subnet
+  const devicesBySeg: Record<string, ConnectedHost[]> = {};
+  for (const seg of segments) {
+    const seen = new Set<string>();
+    const list: ConnectedHost[] = [];
+    for (const l of leasesRaw) {
+      const ip = String(l?.ipaddr || '');
+      const mac = String(l?.macaddr || '').toUpperCase();
+      if (!ip || !ipInSubnet(ip, seg.gatewayIp, seg.netmask)) continue;
+      if (mac && seen.has(mac)) continue;
+      if (mac) seen.add(mac);
+      const hintName = mac && hostHints?.[mac]?.name;
+      list.push({ mac, ip, name: String(l?.hostname || hintName || ip) });
+    }
+    for (const [macRaw, info] of Object.entries<any>(hostHints ?? {})) {
+      const mac = macRaw.toUpperCase();
+      if (seen.has(mac)) continue;
+      const ip = Array.isArray(info?.ipaddrs) ? String(info.ipaddrs[0] || '') : '';
+      if (!ip || !ipInSubnet(ip, seg.gatewayIp, seg.netmask)) continue;
+      seen.add(mac);
+      list.push({ mac, ip, name: String(info?.name || ip) });
+    }
+    devicesBySeg[seg.slug] = list;
+  }
+
+  if (!radios.length) warnings.push('No Wi-Fi radios detected; wired-only segments are still available.');
+  if (inventory.model === 'none') {
+    warnings.push('No hardware switch VLAN support detected; port assignment is hidden (SSID-only segments).');
+  }
+
+  return {
+    uci,
+    inventory,
+    hasIwinfo,
+    hasSwconfigRpc,
+    hasHostapd,
+    radios,
+    segments,
+    portStates,
+    mgmtIfaceName,
+    mgmtVlanId,
+    mgmtUntaggedPorts,
+    mgmtIp,
+    devicesBySeg,
+    hasStagedVlanMigration,
+    warnings
+  };
+}
+
+/** Execute a list of UCI staging operations via one ubus batch. */
+export async function stageUciOps(ops: UciOp[]): Promise<void> {
+  if (!ops.length) return;
+  const reqs: BatchReq[] = ops.map((o) => {
+    if (o.op === 'add') {
+      return {
+        object: 'uci',
+        method: 'add',
+        params: { config: o.config, type: o.type, ...(o.name ? { name: o.name } : {}), values: o.values ?? {} }
+      };
+    }
+    if (o.op === 'set') {
+      return {
+        object: 'uci',
+        method: 'set',
+        params: { config: o.config, section: o.section, values: o.values ?? {} }
+      };
+    }
+    return {
+      object: 'uci',
+      method: 'delete',
+      params: { config: o.config, section: o.section, ...(o.option ? { option: o.option } : {}) }
+    };
+  });
+
+  const results = await callBatch(reqs);
+  const failed = results.find((r) => !r.ok);
+  if (failed && !failed.ok) {
+    throw failed.error;
+  }
+}
+
+/** Discard any staged (unapplied) changes across segment-managed UCI configs. */
+export async function discardSegmentStagedChanges(): Promise<void> {
+  for (const cfg of ['wireless', 'firewall', 'dhcp', 'network'] as const) {
+    await uciRevert(cfg).catch(() => {});
+  }
+}
+
+/** Fetch current raw uci.changes map and formatted DiffLine list. */
+export async function previewStagedChanges(): Promise<{ raw: Record<string, any[][]>; lines: DiffLine[] }> {
+  const [rawRes, lines] = await Promise.all([uciChanges().catch(() => ({ changes: {} })), fetchPendingDiffs()]);
+  return { raw: rawRes?.changes ?? {}, lines };
+}
+
+/** Apply staged network/firewall/wireless/dhcp changes with auto-rollback protection. */
+export async function applyWithRollback(
+  label = 'Network Segments update',
+  timeoutSec = 30,
+  opts: { onKeep?: () => void; onRevert?: () => void } = {}
+): Promise<void> {
+  await uciApplyRollback(timeoutSec);
+  startRollbackConfirm(label, { timeout: timeoutSec, onKeep: opts.onKeep, onRevert: opts.onRevert });
+}
+
+/** Stage flat `br-lan` -> `br-lan.1` VLAN-mode migration ops and return diff preview. */
+export async function stageVlanMigration(inv: SwitchInventory): Promise<DiffLine[]> {
+  const ops = buildEnableVlanModeOps(inv);
+  await stageUciOps(ops);
+  return fetchPendingDiffs();
+}
+
+/** Quick count of non-empty wired/wireless radios ready for segments (used in status badges). */
+export async function reloadFirewallOnly(): Promise<void> {
+  // VERIFY: Some builds expose service reload via uci.apply; firewall.reload may exist on fw4.
+  await call('network', 'reload', {}).catch(() => {});
+}

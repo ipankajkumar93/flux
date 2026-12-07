@@ -1,0 +1,544 @@
+// Pure domain model, seg_ ownership helpers, validators, and UCI <-> Segment mappers.
+// Zero ubus I/O here so every rule and mapper is 100% unit-testable.
+import { isIpv4, isNetmask, isIntIn, isSsidValid, passwordProblem, subnetsOverlap, ip4ToInt, maskToPrefix } from './validate';
+
+export type SegmentPreset = 'guest' | 'iot' | 'kids' | 'cameras' | 'servers' | 'custom';
+export type InterSegmentPolicy = 'none' | 'lan_to_seg' | 'full';
+export type WifiEncryption = 'psk2' | 'sae' | 'sae-mixed' | 'sae-compat' | 'psk-mixed' | 'psk' | 'owe' | 'none';
+export type PortMode = 'off' | 'untagged' | 'tagged';
+
+export interface SegmentSsid {
+  ssid: string;
+  encryption: WifiEncryption;
+  key: string;
+  radios: string[]; // wifi-device names (e.g. ['radio0', 'radio1'])
+  hidden: boolean;
+  isolate: boolean;
+  ieee80211w: '0' | '1' | '2';
+}
+
+export interface Segment {
+  slug: string;       // <= 11 chars; UCI names use `seg_${slug}` (<= 15 chars for IFNAMSIZ)
+  name: string;
+  preset: SegmentPreset;
+  vlanId: number | null;
+  gatewayIp: string;
+  netmask: string;
+  dhcpEnabled: boolean;
+  dhcpStart: number;
+  dhcpLimit: number;
+  dhcpLeasetime: string;
+  dhcpDns: string;
+  internetAccess: boolean;
+  interSegment: InterSegmentPolicy;
+  routerAdmin: boolean;
+  wifiIsolate: boolean;
+  ssids: SegmentSsid[];
+  ports: Record<string, PortMode>;
+}
+
+export interface UciBundle {
+  network: Record<string, any>;
+  dhcp: Record<string, any>;
+  wireless: Record<string, any>;
+  firewall: Record<string, any>;
+}
+
+export interface VlanRowLike {
+  sectionId: string;
+  vlan: number;
+  ports: Record<string, PortMode>;
+  managed: boolean;
+}
+
+export interface RadioInfo {
+  id: string;
+  bandLabel: string;
+  band: '24' | '5' | '6' | '?';
+  maxSsids: number;
+  existingOtherSsids: number;
+}
+
+export interface UciOp {
+  op: 'set' | 'add' | 'delete';
+  config: 'network' | 'dhcp' | 'wireless' | 'firewall';
+  section?: string;
+  type?: string;
+  name?: string;
+  option?: string;
+  values?: Record<string, unknown>;
+}
+
+export const SEG_PREFIX = 'seg_';
+
+export function toSlug(name: string): string {
+  const s = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  return (s || 'net').slice(0, 11).replace(/_+$/g, '') || 'net';
+}
+
+export function isOwnedSection(id: string): boolean {
+  return id.startsWith(SEG_PREFIX);
+}
+
+export function segIfaceName(slug: string): string { return `${SEG_PREFIX}${slug}`; }
+export function segVlanSection(slug: string): string { return `${SEG_PREFIX}${slug}_vlan`; }
+export function segZoneName(slug: string): string { return `${SEG_PREFIX}${slug}`; }
+export function segFwdWanName(slug: string): string { return `${SEG_PREFIX}${slug}_wan`; }
+export function segFwdLanName(slug: string): string { return `${SEG_PREFIX}${slug}_lan`; }
+export function segFwdBothName(slug: string): string { return `${SEG_PREFIX}${slug}_to_lan`; }
+export function segRuleDhcpName(slug: string): string { return `${SEG_PREFIX}${slug}_dhcp`; }
+export function segRuleDnsName(slug: string): string { return `${SEG_PREFIX}${slug}_dns`; }
+export function segRuleAdminName(slug: string): string { return `${SEG_PREFIX}${slug}_admin`; }
+export function segSsidSection(slug: string, radio: string, idx: number): string {
+  return `${SEG_PREFIX}${slug}_${radio}_${idx}`.replace(/[^a-zA-Z0-9_]/g, '_');
+}
+
+export const PRESET_DEFAULTS: Record<SegmentPreset, {
+  label: string;
+  desc: string;
+  internetAccess: boolean;
+  interSegment: InterSegmentPolicy;
+  routerAdmin: boolean;
+  wifiIsolate: boolean;
+  suggestedVlan: number;
+}> = {
+  guest: {
+    label: 'Guest',
+    desc: 'Visitors get internet access only, isolated from your devices and each other.',
+    internetAccess: true, interSegment: 'none', routerAdmin: false, wifiIsolate: true, suggestedVlan: 10
+  },
+  iot: {
+    label: 'IoT',
+    desc: 'Smart plugs, TVs, and appliances. Your main devices can reach them, not vice versa.',
+    internetAccess: true, interSegment: 'lan_to_seg', routerAdmin: false, wifiIsolate: false, suggestedVlan: 20
+  },
+  kids: {
+    label: 'Kids',
+    desc: 'Safe internet access isolated from work computers and router admin.',
+    internetAccess: true, interSegment: 'none', routerAdmin: false, wifiIsolate: false, suggestedVlan: 30
+  },
+  cameras: {
+    label: 'Cameras',
+    desc: 'No internet access (local NVR only); reachable from your main network.',
+    internetAccess: false, interSegment: 'lan_to_seg', routerAdmin: false, wifiIsolate: true, suggestedVlan: 40
+  },
+  servers: {
+    label: 'Servers',
+    desc: 'Homelab / NAS network with controlled access from main LAN.',
+    internetAccess: true, interSegment: 'lan_to_seg', routerAdmin: false, wifiIsolate: false, suggestedVlan: 50
+  },
+  custom: {
+    label: 'Custom',
+    desc: 'Start with balanced isolation defaults and tailor every policy.',
+    internetAccess: true, interSegment: 'none', routerAdmin: false, wifiIsolate: false, suggestedVlan: 60
+  }
+};
+
+export const WIFI_ENC_LABELS: { value: WifiEncryption; label: string }[] = [
+  { value: 'psk2', label: 'WPA2-PSK (strong security)' },
+  { value: 'sae', label: 'WPA3-SAE (strong security)' },
+  { value: 'sae-mixed', label: 'WPA2-PSK/WPA3-SAE Mixed Mode (strong security) — Recommended' },
+  { value: 'sae-compat', label: 'WPA2-PSK/WPA3-SAE Compatibility Mode (strong security)' },
+  { value: 'psk-mixed', label: 'WPA-PSK/WPA2-PSK Mixed Mode (medium security)' },
+  { value: 'psk', label: 'WPA-PSK (weak security)' },
+  { value: 'owe', label: 'OWE (open network)' },
+  { value: 'none', label: 'No Encryption (open network)' }
+];
+
+const text = (v: unknown): string => (v == null ? '' : String(Array.isArray(v) ? v[0] : v));
+const toArr = (v: unknown): string[] =>
+  Array.isArray(v) ? v.map(String).filter(Boolean) : typeof v === 'string' && v.trim() ? v.trim().split(/\s+/) : [];
+
+/** Collect every existing UCI section belonging to `seg_<slug>*` across all 4 configs. */
+export function collectOwnedSections(slug: string, uci: UciBundle): Record<keyof UciBundle, string[]> {
+  const iface = segIfaceName(slug);
+  const netIds = Object.keys(uci.network).filter((id) => id === iface || id === segVlanSection(slug));
+  const dhcpIds = Object.keys(uci.dhcp).filter((id) => id === iface || text(uci.dhcp[id]?.interface) === iface);
+  const wifiPrefix = `${SEG_PREFIX}${slug}_`;
+  const wifiIds = Object.keys(uci.wireless).filter(
+    (id) => id.startsWith(wifiPrefix) || text(uci.wireless[id]?.network) === iface
+  );
+  const fwIds = Object.keys(uci.firewall).filter((id) => id === iface || id.startsWith(wifiPrefix));
+  return { network: netIds, dhcp: dhcpIds, wireless: wifiIds, firewall: fwIds };
+}
+
+/** Suggest the next unused VLAN ID (preferring preset's suggested tens digit). */
+export function suggestFreeVlan(usedVlans: number[], preferred = 10): number {
+  const used = new Set(usedVlans);
+  for (let v = preferred; v <= 4090; v += 10) if (!used.has(v)) return v;
+  for (let v = 2; v <= 4094; v++) if (!used.has(v)) return v;
+  return 100;
+}
+
+/** Suggest the next unused 192.168.X.1/24 subnet that does not overlap any existing network/route. */
+export function suggestFreeSubnet(uci: UciBundle, preferredThirdOctet = 10): string {
+  const existing = collectExistingSubnets(uci);
+  const fits = (x: number) => {
+    const ip = `192.168.${x}.1`;
+    return !existing.some((s) => subnetsOverlap(ip, '255.255.255.0', s.ip, s.mask));
+  };
+  for (let x = preferredThirdOctet; x <= 250; x += 10) if (fits(x)) return `192.168.${x}.1`;
+  for (let x = 2; x <= 254; x++) if (fits(x)) return `192.168.${x}.1`;
+  return '10.99.0.1';
+}
+
+export function collectExistingSubnets(uci: UciBundle, ignoreIface?: string): { source: string; ip: string; mask: string }[] {
+  const out: { source: string; ip: string; mask: string }[] = [];
+  for (const [id, s] of Object.entries<any>(uci.network ?? {})) {
+    if (id === ignoreIface) continue;
+    if (s?.['.type'] === 'interface') {
+      const raw = text(s.ipaddr);
+      if (!raw) continue;
+      const [ip, pfx] = raw.split('/');
+      const mask = pfx ? prefixToNetmask(+pfx) : (text(s.netmask) || '255.255.255.0');
+      if (isIpv4(ip) && isNetmask(mask)) out.push({ source: `interface ${id}`, ip, mask });
+    } else if (s?.['.type'] === 'route') {
+      const ip = text(s.target);
+      const mask = text(s.netmask) || '255.255.255.0';
+      if (isIpv4(ip) && isNetmask(mask)) out.push({ source: `route ${id}`, ip, mask });
+    }
+  }
+  return out;
+}
+
+function prefixToNetmask(p: number): string {
+  const n = Math.min(32, Math.max(0, Math.trunc(p) || 0));
+  const m = n === 0 ? 0 : (0xffffffff << (32 - n)) >>> 0;
+  return [24, 16, 8, 0].map((s) => (m >>> s) & 255).join('.');
+}
+
+export function isValidWpaKey(key: string): boolean {
+  return passwordProblem(key, { maxLen: 63, label: 'Wi-Fi password' }) === '';
+}
+
+export interface ValidationContext {
+  uci: UciBundle;
+  vlanRows: VlanRowLike[];
+  radios: RadioInfo[];
+  hasSwitchVlan: boolean;
+  mgmtVlanId: number | null;
+  mgmtIfaceName: string;
+  mgmtUntaggedPorts: string[];
+  isEdit: boolean;
+  existingSegments: Segment[];
+}
+
+export interface ValidationResult {
+  errors: string[];
+  warnings: string[];
+}
+
+export function validateSegment(seg: Segment, ctx: ValidationContext): ValidationResult {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+
+  if (!seg.name.trim()) errors.push('Enter a network name.');
+  if (!/^[a-z0-9][a-z0-9_]{0,10}$/.test(seg.slug)) {
+    errors.push('Internal network ID must be 1–11 lowercase letters, digits, or underscores.');
+  }
+  if (!ctx.isEdit && ctx.existingSegments.some((s) => s.slug === seg.slug)) {
+    errors.push(`A network named "${seg.name}" (${seg.slug}) already exists.`);
+  }
+
+  // Subnet checks
+  if (!isIpv4(seg.gatewayIp)) errors.push('Gateway IP must be a valid IPv4 address.');
+  if (!isNetmask(seg.netmask)) errors.push('Subnet mask must be a valid contiguous IPv4 mask.');
+  if (isIpv4(seg.gatewayIp) && isNetmask(seg.netmask)) {
+    const myIface = segIfaceName(seg.slug);
+    for (const ex of ctx.collectSubnets ?? collectExistingSubnets(ctx.uci, myIface)) {
+      if (subnetsOverlap(seg.gatewayIp, seg.netmask, ex.ip, ex.mask)) {
+        errors.push(`Subnet ${seg.gatewayIp}/${maskToPrefix(seg.netmask)} overlaps with ${ex.source} (${ex.ip}).`);
+      }
+    }
+    const gwInt = ip4ToInt(seg.gatewayIp);
+    const pfx = maskToPrefix(seg.netmask);
+    const hostBits = 32 - pfx;
+    const hostOffset = gwInt & ((1 << hostBits) - 1);
+    if (hostOffset === 0 || hostOffset === (1 << hostBits) - 1) {
+      errors.push('Gateway IP cannot be the network or broadcast address.');
+    }
+  }
+
+  if (seg.dhcpEnabled) {
+    if (!isIntIn(seg.dhcpStart, 2, 253)) errors.push('DHCP start offset must be between 2 and 253.');
+    if (!isIntIn(seg.dhcpLimit, 1, 250)) errors.push('DHCP pool size must be between 1 and 250.');
+  }
+
+  // VLAN & Port checks (when switch VLANs are active)
+  if (ctx.hasSwitchVlan && seg.vlanId !== null) {
+    if (!isIntIn(seg.vlanId, 1, 4094)) {
+      errors.push('VLAN ID must be between 1 and 4094.');
+    } else {
+      const dup = ctx.vlanRows.find(
+        (r) => r.vlan === seg.vlanId && r.sectionId !== segVlanSection(seg.slug)
+      );
+      if (dup) errors.push(`VLAN ${seg.vlanId} is already in use (${dup.sectionId}).`);
+      if (seg.vlanId === 1) warnings.push('VLAN 1 is typically reserved for your main network.');
+      if (ctx.mgmtVlanId !== null && seg.vlanId === ctx.mgmtVlanId) {
+        errors.push(`VLAN ${seg.vlanId} is used by your current management session.`);
+      }
+    }
+
+    // Single PVID (untagged) per physical port across all non-self VLANs
+    const myUntagged = Object.entries(seg.ports).filter(([, m]) => m === 'untagged').map(([p]) => p);
+    for (const port of myUntagged) {
+      const owner = ctx.vlanRows.find(
+        (r) => r.sectionId !== segVlanSection(seg.slug) && r.ports[port] === 'untagged'
+      );
+      if (owner && owner.vlan !== ctx.mgmtVlanId) {
+        errors.push(`Port ${port} is already untagged in VLAN ${owner.vlan}. Only one untagged network per port is allowed.`);
+      } else if (owner && owner.vlan === ctx.mgmtVlanId) {
+        // Reassigning a port from management VLAN is only allowed if >=1 untagged mgmt port stays
+        const remainingMgmt = ctx.mgmtUntaggedPorts.filter((p) => p !== port);
+        if (remainingMgmt.length === 0) {
+          errors.push(`Cannot move port ${port} — it is the last untagged port on your management network (${ctx.mgmtIfaceName}).`);
+        } else {
+          warnings.push(`Port ${port} will be moved from your main network to ${seg.name}.`);
+        }
+      }
+    }
+  }
+
+  // Wi-Fi SSID & per-radio limits
+  const countPerRadio: Record<string, number> = {};
+  for (const s of seg.ssids) {
+    if (!isSsidValid(s.ssid)) errors.push(`Wi-Fi name "${s.ssid || '(blank)'}" must be 1–32 UTF-8 bytes.`);
+    if (s.encryption !== 'none' && s.encryption !== 'owe') {
+      const bad = passwordProblem(s.key, { maxLen: 63, label: `Password for "${s.ssid || 'Wi-Fi'}"` });
+      if (bad) errors.push(bad);
+    }
+    if (!s.radios.length) errors.push(`Select at least one radio band for Wi-Fi "${s.ssid}".`);
+    for (const rId of s.radios) countPerRadio[rId] = (countPerRadio[rId] ?? 0) + 1;
+  }
+  for (const r of ctx.radios) {
+    const added = countPerRadio[r.id] ?? 0;
+    if (added > 0 && r.existingOtherSsids + added > r.maxSsids) {
+      errors.push(
+        `Radio ${r.bandLabel} (${r.id}) supports at most ${r.maxSsids} SSIDs (${r.existingOtherSsids} already exist; adding ${added} exceeds limit).`
+      );
+    }
+  }
+
+  return { errors, warnings };
+}
+
+// Type helper for optional internal test injection
+declare module './segmentsModel' {
+  interface ValidationContext {
+    collectSubnets?: { source: string; ip: string; mask: string }[];
+  }
+}
+
+/** Reverse-map all `seg_*` sections in UCI back into Segment objects. */
+export function extractSegmentsFromUci(uci: UciBundle, vlanRows: VlanRowLike[]): Segment[] {
+  const out: Segment[] = [];
+  for (const [id, netSec] of Object.entries<any>(uci.network ?? {})) {
+    if (netSec?.['.type'] !== 'interface' || !id.startsWith(SEG_PREFIX)) continue;
+    const slug = id.slice(SEG_PREFIX.length);
+    const dev = text(netSec.device || netSec.ifname);
+    const vm = dev.match(/\.(\d+)$/);
+    const vlanId = vm ? +vm[1] : null;
+
+    const dhcpSec = uci.dhcp?.[id];
+    const dnsOpt = toArr(dhcpSec?.dhcp_option).find((o) => o.startsWith('6,'));
+
+    // Firewall policy reconstruction
+    const zoneSec = uci.firewall?.[id];
+    const displayName = text(zoneSec?.name) || slug;
+    const fwVals = Object.entries<any>(uci.firewall ?? {});
+    const internetAccess = fwVals.some(
+      ([fid, fs]) => fs?.['.type'] === 'forwarding' && (fid === segFwdWanName(slug) || (text(fs.src) === displayName && text(fs.dest) === 'wan'))
+    );
+    const lanToSeg = fwVals.some(
+      ([fid, fs]) => fs?.['.type'] === 'forwarding' && (fid === segFwdLanName(slug) || (text(fs.src) === 'lan' && text(fs.dest) === displayName))
+    );
+    const segToLan = fwVals.some(
+      ([fid, fs]) => fs?.['.type'] === 'forwarding' && (fid === segFwdBothName(slug) || (text(fs.src) === displayName && text(fs.dest) === 'lan'))
+    );
+    const interSegment: InterSegmentPolicy = lanToSeg && segToLan ? 'full' : lanToSeg ? 'lan_to_seg' : 'none';
+    const routerAdmin = Boolean(uci.firewall?.[segRuleAdminName(slug)]);
+
+    // Group wireless interfaces on `seg_<slug>` with identical SSID/security across radios
+    const ssidsMap = new Map<string, SegmentSsid>();
+    for (const [wid, ws] of Object.entries<any>(uci.wireless ?? {})) {
+      if (ws?.['.type'] !== 'wifi-iface' || text(ws.network) !== id) continue;
+      if (!wid.startsWith(`${SEG_PREFIX}${slug}_`)) continue;
+      const key = `${text(ws.ssid)}|${text(ws.encryption)}|${text(ws.key)}|${text(ws.hidden)}|${text(ws.isolate)}`;
+      const radio = text(ws.device);
+      const cur = ssidsMap.get(key);
+      if (cur) {
+        if (radio && !cur.radios.includes(radio)) cur.radios.push(radio);
+      } else {
+        ssidsMap.set(key, {
+          ssid: text(ws.ssid),
+          encryption: (text(ws.encryption) || 'sae-mixed') as WifiEncryption,
+          key: text(ws.key),
+          radios: radio ? [radio] : [],
+          hidden: text(ws.hidden) === '1',
+          isolate: text(ws.isolate) === '1',
+          ieee80211w: (text(ws.ieee80211w) || '1') as '0' | '1' | '2'
+        });
+      }
+    }
+
+    const vRow = vlanRows.find((v) => v.sectionId === segVlanSection(slug) || (vlanId !== null && v.vlan === vlanId));
+
+    out.push({
+      slug,
+      name: displayName,
+      preset: 'custom',
+      vlanId,
+      gatewayIp: text(netSec.ipaddr) || '192.168.10.1',
+      netmask: text(netSec.netmask) || '255.255.255.0',
+      dhcpEnabled: Boolean(dhcpSec) && text(dhcpSec?.ignore) !== '1',
+      dhcpStart: parseInt(text(dhcpSec?.start) || '100', 10) || 100,
+      dhcpLimit: parseInt(text(dhcpSec?.limit) || '150', 10) || 150,
+      dhcpLeasetime: text(dhcpSec?.leasetime) || '12h',
+      dhcpDns: dnsOpt ? dnsOpt.slice(2) : '',
+      internetAccess,
+      interSegment,
+      routerAdmin,
+      wifiIsolate: [...ssidsMap.values()].some((s) => s.isolate),
+      ssids: [...ssidsMap.values()],
+      ports: vRow ? { ...vRow.ports } : {}
+    });
+  }
+  return out;
+}
+
+/** Build deterministic UCI ops to create/update `seg` without touching non-`seg_<slug>` sections
+ *  (except moving untagged ports off the main LAN VLAN when explicitly reassigned). */
+export function buildSegmentWriteOps(
+  seg: Segment,
+  uci: UciBundle,
+  vlanOps: UciOp[],
+  bridgeDevice = 'br-lan'
+): UciOp[] {
+  const ops: UciOp[] = [];
+  const iface = segIfaceName(seg.slug);
+  const owned = collectOwnedSections(seg.slug, uci);
+
+  // 1. VLAN sections (from adapter)
+  ops.push(...vlanOps);
+
+  // 2. Network interface
+  const netDevice = seg.vlanId !== null ? `${bridgeDevice}.${seg.vlanId}` : `br-${iface}`;
+  const netValues: Record<string, unknown> = {
+    device: netDevice,
+    proto: 'static',
+    ipaddr: seg.gatewayIp,
+    netmask: seg.netmask
+  };
+  if (owned.network.includes(iface)) {
+    ops.push({ op: 'set', config: 'network', section: iface, values: netValues });
+  } else {
+    ops.push({ op: 'add', config: 'network', type: 'interface', name: iface, values: netValues });
+  }
+
+  // 3. DHCP pool
+  if (seg.dhcpEnabled) {
+    const dhcpVals: Record<string, unknown> = {
+      interface: iface,
+      ignore: '0',
+      start: String(seg.dhcpStart),
+      limit: String(seg.dhcpLimit),
+      leasetime: seg.dhcpLeasetime || '12h'
+    };
+    const dnsList = seg.dhcpDns.trim().split(/[\s,;]+/).filter(Boolean);
+    if (dnsList.length) dhcpVals.dhcp_option = [`6,${dnsList.join(',')}`];
+    if (owned.dhcp.includes(iface)) {
+      ops.push({ op: 'set', config: 'dhcp', section: iface, values: dhcpVals });
+      if (!dnsList.length) ops.push({ op: 'delete', config: 'dhcp', section: iface, option: 'dhcp_option' });
+    } else {
+      ops.push({ op: 'add', config: 'dhcp', type: 'dhcp', name: iface, values: dhcpVals });
+    }
+  } else if (owned.dhcp.includes(iface)) {
+    ops.push({ op: 'delete', config: 'dhcp', section: iface });
+  }
+
+  // 4. Wireless SSIDs (replace owned wifi-ifaces cleanly so deleted/changed radios stay tidy)
+  for (const oldW of owned.wireless) {
+    ops.push({ op: 'delete', config: 'wireless', section: oldW });
+  }
+  let ssidCounter = 0;
+  for (const s of seg.ssids) {
+    ssidCounter++;
+    for (const radio of s.radios) {
+      const wName = segSsidSection(seg.slug, radio, ssidCounter);
+      const wVals: Record<string, unknown> = {
+        device: radio,
+        mode: 'ap',
+        network: iface,
+        ssid: s.ssid,
+        encryption: s.encryption,
+        hidden: s.hidden ? '1' : '0',
+        isolate: (s.isolate || seg.wifiIsolate) ? '1' : '0'
+      };
+      if (s.encryption !== 'none' && s.encryption !== 'owe') wVals.key = s.key;
+      if (s.encryption === 'sae' || s.encryption === 'owe') wVals.ieee80211w = '2';
+      else if (s.encryption === 'sae-mixed') wVals.ieee80211w = s.ieee80211w || '1';
+      ops.push({ op: 'add', config: 'wireless', type: 'wifi-iface', name: wName, values: wVals });
+    }
+  }
+
+  // 5. Firewall (replace owned seg_<slug>* firewall sections cleanly)
+  for (const oldF of owned.firewall) {
+    ops.push({ op: 'delete', config: 'firewall', section: oldF });
+  }
+  ops.push({
+    op: 'add', config: 'firewall', type: 'zone', name: segZoneName(seg.slug),
+    values: {
+      name: seg.name,
+      network: [iface],
+      input: 'REJECT',
+      output: 'ACCEPT',
+      forward: 'REJECT'
+    }
+  });
+  if (seg.internetAccess) {
+    ops.push({
+      op: 'add', config: 'firewall', type: 'forwarding', name: segFwdWanName(seg.slug),
+      values: { src: seg.name, dest: 'wan' }
+    });
+  }
+  if (seg.interSegment === 'lan_to_seg' || seg.interSegment === 'full') {
+    ops.push({
+      op: 'add', config: 'firewall', type: 'forwarding', name: segFwdLanName(seg.slug),
+      values: { src: 'lan', dest: seg.name }
+    });
+  }
+  if (seg.interSegment === 'full') {
+    ops.push({
+      op: 'add', config: 'firewall', type: 'forwarding', name: segFwdBothName(seg.slug),
+      values: { src: seg.name, dest: 'lan' }
+    });
+  }
+  ops.push({
+    op: 'add', config: 'firewall', type: 'rule', name: segRuleDhcpName(seg.slug),
+    values: { name: `${seg.name}-DHCP`, src: seg.name, proto: 'udp', dest_port: '67-68', target: 'ACCEPT' }
+  });
+  ops.push({
+    op: 'add', config: 'firewall', type: 'rule', name: segRuleDnsName(seg.slug),
+    values: { name: `${seg.name}-DNS`, src: seg.name, proto: ['tcp', 'udp'], dest_port: '53', target: 'ACCEPT' }
+  });
+  if (seg.routerAdmin) {
+    ops.push({
+      op: 'add', config: 'firewall', type: 'rule', name: segRuleAdminName(seg.slug),
+      values: { name: `${seg.name}-Admin`, src: seg.name, proto: 'tcp', dest_port: '22 80 443', target: 'ACCEPT' }
+    });
+  }
+
+  return ops;
+}
+
+/** Build deterministic UCI delete ops removing every `seg_<slug>*` section. */
+export function buildSegmentDeleteOps(slug: string, uci: UciBundle): UciOp[] {
+  const owned = collectOwnedSections(slug, uci);
+  const ops: UciOp[] = [];
+  for (const cfg of ['wireless', 'firewall', 'dhcp', 'network'] as const) {
+    for (const sec of owned[cfg]) {
+      ops.push({ op: 'delete', config: cfg, section: sec });
+    }
+  }
+  return ops;
+}

@@ -1,0 +1,131 @@
+import { writable } from 'svelte/store';
+import { guardNavigation, hasUnsavedChanges } from './unsaved';
+import { resolveRoute } from './nav';
+
+// ---- Theme (light default, dark = Merlin look) -----------------------------
+export type Theme = 'light' | 'dark';
+
+function readTheme(): Theme {
+  try {
+    const t = localStorage.getItem('flux-theme');
+    if (t === 'light' || t === 'dark') return t;
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches) {
+      return 'dark';
+    }
+  } catch { /* storage may be unavailable (Node shims in lib-checks, etc.) */ }
+  return 'light';
+}
+
+export const theme = writable<Theme>(readTheme());
+theme.subscribe((t) => {
+  try { document.documentElement.setAttribute('data-theme', t); } catch { /* ignore */ }
+  try { localStorage.setItem('flux-theme', t); } catch { /* ignore */ }
+});
+export function toggleTheme() {
+  theme.update((t) => (t === 'dark' ? 'light' : 'dark'));
+}
+
+// ---- Session & Role --------------------------------------------------------
+export interface SessionState {
+  username: string | null;
+  readOnly?: boolean;
+}
+export const session = writable<SessionState>({ username: null, readOnly: false });
+
+/** True when a session expires while the user is already inside the shell:
+ *  renders a non-destructive Re-Login Modal over Shell so unsaved form state survives. */
+export const reloginRequired = writable<boolean>(false);
+
+/** Live router reachability indicator; drives the global "Router unreachable" banner. */
+export const routerReachable = writable<boolean>(true);
+
+/** Dismissible plain-HTTP warning banner state (reset per tab). */
+export const httpWarnDismissed = writable<boolean>(false);
+
+/** Staged UCI change counter (updated by ubus.ts / uciTx.ts). */
+export const stagedCount = writable<number>(0);
+
+/** Configs with uncommitted UCI changes staged outside Flux (e.g. LuCI or SSH). */
+export const externalUciConfigs = writable<string[]>([]);
+
+/** Active reboot-waiting state: true while polling for the router to come back online. */
+export const rebootingState = writable<{ active: boolean; startedAt: number; reason: string }>({
+  active: false,
+  startedAt: 0,
+  reason: ''
+});
+
+// ---- Hash routing (#screen-id or #screen-id/tab) ---------------------------
+function parseHash(): { id: string; tab: string } {
+  try {
+    const raw = (location.hash || '').replace(/^#/, '');
+    if (!raw) return { id: 'map', tab: '' };
+    const [id, tab = ''] = raw.split('/');
+    return resolveRoute(id || 'map', tab);
+  } catch {
+    return { id: 'map', tab: '' };
+  }
+}
+
+const init = parseHash();
+export const route = writable<string>(init.id);
+export const routeTab = writable<string>(init.tab);
+
+let curRoute = init.id;
+let curTab = init.tab;
+let curHash = init.tab ? `${init.id}/${init.tab}` : init.id;
+let expectedReboundHash: string | null = null;
+
+function commitGo(id: string, tab = '') {
+  const nextHash = tab ? `${id}/${tab}` : id;
+  curRoute = id;
+  curTab = tab;
+  curHash = nextHash;
+  try {
+    if (location.hash.replace(/^#/, '') !== nextHash) {
+      expectedReboundHash = nextHash;
+      location.hash = nextHash;
+    }
+  } catch { /* ignore */ }
+  route.set(id);
+  routeTab.set(tab);
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('hashchange', () => {
+    const p = parseHash();
+    const nextHash = p.tab ? `${p.id}/${p.tab}` : p.id;
+    if (expectedReboundHash !== null && nextHash === expectedReboundHash) {
+      expectedReboundHash = null;
+      return;
+    }
+    expectedReboundHash = null;
+    if (nextHash === curHash) return;
+    if (hasUnsavedChanges()) {
+      const revertHash = curHash;
+      try {
+        expectedReboundHash = revertHash;
+        location.hash = revertHash;
+      } catch { /* ignore */ }
+      guardNavigation(() => commitGo(p.id, p.tab));
+      return;
+    }
+    curRoute = p.id;
+    curTab = p.tab;
+    curHash = nextHash;
+    route.set(p.id);
+    routeTab.set(p.tab);
+  });
+}
+
+export function go(id: string, tab = '') {
+  const target = resolveRoute(id, tab);
+  if (target.id === curRoute && target.tab === curTab) return;
+  guardNavigation(() => commitGo(target.id, target.tab));
+}
+
+// ---- Command palette -------------------------------------------------------
+export const paletteOpen = writable(false);
+
+// ---- Device Inspector Drawer (global quick-inspect by MAC or client id) ----
+export const inspectedDeviceMac = writable<string | null>(null);

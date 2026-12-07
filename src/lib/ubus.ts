@@ -1,0 +1,484 @@
+// Minimal ubus JSON-RPC client for uhttpd-mod-ubus (the /ubus endpoint).
+//
+// Every call is: POST /ubus  { jsonrpc, id, method:"call", params:[session,obj,method,args] }
+// and the reply's `result` is a tuple [status, data] where status 0 === OK.
+// uhttpd-mod-ubus also accepts a JSON array of calls for single-round-trip batching.
+
+export const UBUS_URL = '/ubus';
+const NULL_SESSION = '00000000000000000000000000000000';
+
+// Dev-only mock backend (tree-shaken from production builds).
+import { get } from 'svelte/store';
+import { MOCK_ENABLED, mockCall } from './mockUbus';
+import { session, reloginRequired, routerReachable, stagedCount, externalUciConfigs, rebootingState } from './stores';
+
+const SESSION_KEY = 'flux-session';
+const DEFAULT_TIMEOUT_MS = 15_000;
+
+function loadSession(): string {
+  try {
+    const id = sessionStorage.getItem(SESSION_KEY);
+    if (id && /^[0-9a-f]{32}$/.test(id)) return id;
+  } catch { /* storage may be unavailable */ }
+  return NULL_SESSION;
+}
+
+let sessionId = MOCK_ENABLED ? NULL_SESSION : loadSession();
+let rpcId = 1;
+let hadActiveSession = false;
+let keepAliveTimer: ReturnType<typeof setInterval> | undefined;
+
+export function setSession(id: string) {
+  sessionId = id;
+  hadActiveSession = !!id && id !== NULL_SESSION;
+  try {
+    if (id && id !== NULL_SESSION) sessionStorage.setItem(SESSION_KEY, id);
+    else sessionStorage.removeItem(SESSION_KEY);
+  } catch { /* storage may be unavailable */ }
+  syncKeepAlive();
+}
+export function getSession() {
+  return sessionId;
+}
+
+function syncKeepAlive() {
+  if (keepAliveTimer) {
+    clearInterval(keepAliveTimer);
+    keepAliveTimer = undefined;
+  }
+  if (MOCK_ENABLED || sessionId === NULL_SESSION || typeof setInterval === 'undefined') return;
+  // Refresh rpcd sliding session every 3 minutes when tab is visible.
+  keepAliveTimer = setInterval(() => {
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (sessionId === NULL_SESSION) return;
+    void call('session', 'access', {}).catch(() => { /* handled inside denied() */ });
+  }, 180_000);
+}
+
+function detectReadOnly(acls: Record<string, any> | undefined): boolean {
+  if (!acls || typeof acls !== 'object') return false;
+  const groups = acls['access-group'];
+  if (groups && typeof groups === 'object') {
+    const hasAdminWrite = Array.isArray(groups.flux) && groups.flux.includes('write');
+    if (hasAdminWrite) return false;
+    if (groups['flux-readonly'] || Object.keys(groups).length > 0) {
+      const hasAnyWrite = Object.values(groups).some((v) => Array.isArray(v) && v.includes('write'));
+      if (!hasAnyWrite) return true;
+    }
+  }
+  const ubusAcl = acls.ubus;
+  if (ubusAcl && typeof ubusAcl === 'object' && Object.keys(ubusAcl).length > 0) {
+    const uciMethods = ubusAcl.uci;
+    if (Array.isArray(uciMethods) && !uciMethods.includes('apply') && !uciMethods.includes('set')) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Restore a persisted session on app boot. Returns the username if a token was
+ * stored AND is still valid server-side, otherwise null (and clears the token).
+ */
+export async function restoreSession(): Promise<string | null> {
+  if (MOCK_ENABLED || sessionId === NULL_SESSION) return null;
+  try {
+    await call('session', 'access', {});
+    try {
+      const info = await call<{ values?: { username?: string }; acls?: Record<string, any> }>('session', 'get', {});
+      const readOnly = detectReadOnly(info?.acls);
+      const username = info?.values?.username ?? 'root';
+      session.set({ username, readOnly });
+      hadActiveSession = true;
+      syncKeepAlive();
+      return username;
+    } catch {
+      hadActiveSession = true;
+      syncKeepAlive();
+      return 'root';
+    }
+  } catch {
+    setSession(NULL_SESSION);
+    return null;
+  }
+}
+
+// ubus status codes (ubus_msg_status)
+const STATUS = [
+  'OK', 'INVALID_COMMAND', 'INVALID_ARGUMENT', 'METHOD_NOT_FOUND', 'NOT_FOUND',
+  'NO_DATA', 'PERMISSION_DENIED', 'TIMEOUT', 'NOT_SUPPORTED', 'UNKNOWN', 'CONNECTION_FAILED'
+];
+
+export class UbusError extends Error {
+  constructor(public code: number, message: string) {
+    super(message);
+    this.name = 'UbusError';
+  }
+}
+
+export interface CallOptions {
+  timeoutMs?: number;
+  retries?: number;
+}
+
+const IDEMPOTENT_OBJECTS = new Set([
+  'system', 'network.interface', 'network.device', 'network.wireless',
+  'luci-rpc', 'iwinfo', 'log', 'rc'
+]);
+
+function isIdempotentRead(object: string, method: string): boolean {
+  if (object === 'uci' && (method === 'get' || method === 'state' || method === 'changes')) return true;
+  if (object === 'file' && (method === 'read' || method === 'stat' || method === 'list')) return true;
+  if (object === 'luci' && method.startsWith('get')) return true;
+  if (object.startsWith('hostapd.') && method === 'get_clients') return true;
+  if (object === 'session' && (method === 'access' || method === 'get' || method === 'list')) return true;
+  if (IDEMPOTENT_OBJECTS.has(object) && method !== 'reboot' && method !== 'init' && method !== 'up' && method !== 'down') {
+    return true;
+  }
+  return false;
+}
+
+async function fetchJson(payload: unknown, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<any> {
+  const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : null;
+  try {
+    const res = await fetch(UBUS_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: ctl?.signal
+    });
+    routerReachable.set(true);
+    if (!res.ok) throw new UbusError(-1, `HTTP ${res.status}`);
+    return await res.json();
+  } catch (e: any) {
+    if (e instanceof UbusError) throw e;
+    const isAbort = e?.name === 'AbortError';
+    if (!isAbort) routerReachable.set(false);
+    throw new UbusError(isAbort ? 7 : -1, isAbort ? 'Request timed out' : (e?.message || 'Router unreachable'));
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function unwrapRpcReply(json: any): unknown {
+  if (json?.error) {
+    throw new UbusError(json.error.code ?? -1, json.error.message ?? 'RPC error');
+  }
+  const result = json?.result;
+  if (Array.isArray(result)) {
+    const [status, data] = result;
+    if (status !== 0) throw new UbusError(status, STATUS[status] ?? `ubus status ${status}`);
+    return data;
+  }
+  return result;
+}
+
+export async function call<T = unknown>(
+  object: string,
+  method: string,
+  params: Record<string, unknown> = {},
+  opts: CallOptions = {}
+): Promise<T> {
+  if (MOCK_ENABLED) {
+    await new Promise((r) => setTimeout(r, 80));
+    return mockCall(object, method, params) as T;
+  }
+
+  const maxRetries = opts.retries ?? (isIdempotentRead(object, method) ? 1 : 0);
+  let lastErr: unknown;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const body = {
+      jsonrpc: '2.0',
+      id: rpcId++,
+      method: 'call',
+      params: [sessionId, object, method, params]
+    };
+    try {
+      const json = await fetchJson(body, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+      try {
+        return unwrapRpcReply(json) as T;
+      } catch (err) {
+        if (err instanceof UbusError) throw await denied(err, object);
+        throw err;
+      }
+    } catch (err) {
+      lastErr = err;
+      const retryable = err instanceof UbusError && (err.code === -1 || err.code === 7);
+      if (!retryable || attempt >= maxRetries) throw err;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
+  throw lastErr;
+}
+
+export interface BatchReq {
+  object: string;
+  method: string;
+  params?: Record<string, unknown>;
+}
+export type BatchResult<T = unknown> =
+  | { ok: true; data: T }
+  | { ok: false; error: UbusError };
+
+/**
+ * Execute multiple ubus calls in a single HTTP POST JSON-RPC batch array.
+ * uhttpd-mod-ubus processes the array in one round-trip and returns matching responses.
+ */
+export async function callBatch(reqs: BatchReq[], timeoutMs = DEFAULT_TIMEOUT_MS): Promise<BatchResult[]> {
+  if (!reqs.length) return [];
+  if (MOCK_ENABLED) {
+    await new Promise((r) => setTimeout(r, 80));
+    return reqs.map((r) => {
+      try {
+        return { ok: true, data: mockCall(r.object, r.method, r.params ?? {}) };
+      } catch (e: any) {
+        return { ok: false, error: e instanceof UbusError ? e : new UbusError(-1, String(e?.message || e)) };
+      }
+    });
+  }
+
+  const ids = reqs.map(() => rpcId++);
+  const payload = reqs.map((r, i) => ({
+    jsonrpc: '2.0',
+    id: ids[i],
+    method: 'call',
+    params: [sessionId, r.object, r.method, r.params ?? {}]
+  }));
+
+  const raw = await fetchJson(payload, timeoutMs);
+  const arr = Array.isArray(raw) ? raw : [raw];
+  const byId = new Map<number, any>();
+  for (const item of arr) {
+    if (item && typeof item.id === 'number') byId.set(item.id, item);
+  }
+
+  const out: BatchResult[] = [];
+  for (let i = 0; i < reqs.length; i++) {
+    const item = byId.get(ids[i]) ?? arr[i];
+    try {
+      out.push({ ok: true, data: unwrapRpcReply(item) });
+    } catch (err) {
+      const uerr = err instanceof UbusError ? await denied(err, reqs[i].object) : new UbusError(-1, String(err));
+      out.push({ ok: false, error: uerr });
+    }
+  }
+  return out;
+}
+
+/**
+ * Distinguish ACL denial from expired session via `session access`.
+ * When expired while signed in, keep Shell mounted and open Re-Login Modal
+ * so unsaved form edits are never lost.
+ */
+async function denied(err: UbusError, object: string): Promise<UbusError> {
+  const isDenial = err.code === 6 || err.code === -32002;
+  if (!isDenial || object === 'session' || sessionId === NULL_SESSION) return err;
+  if (get(rebootingState).active) return err;
+  try {
+    await call('session', 'access', {}, { retries: 0 });
+    return err; // session is fine: a real ACL denial
+  } catch {
+    const wasActive = hadActiveSession;
+    setSession(NULL_SESSION);
+    if (wasActive) {
+      reloginRequired.set(true);
+    } else {
+      session.set({ username: null, readOnly: false });
+    }
+    return new UbusError(err.code, 'Your session expired. Please sign in again.');
+  }
+}
+
+/** `ubus list <pattern>` over JSON-RPC: object name -> its methods. */
+export async function listObjects(pattern = '*'): Promise<Record<string, Record<string, unknown>>> {
+  if (MOCK_ENABLED) return mockCall('__list__', pattern, {}) as Record<string, Record<string, unknown>>;
+  const json = await fetchJson({
+    jsonrpc: '2.0',
+    id: rpcId++,
+    method: 'list',
+    params: [sessionId, pattern]
+  });
+  if (json?.error) throw new UbusError(json.error.code ?? -1, json.error.message ?? 'RPC error');
+  return (json?.result && typeof json.result === 'object' ? json.result : {}) as Record<string, Record<string, unknown>>;
+}
+
+export interface LoginResult {
+  ubus_rpc_session: string;
+  timeout: number;
+  expires: number;
+  acls: Record<string, unknown>;
+  data: { username: string };
+}
+
+export async function login(username: string, password: string): Promise<LoginResult> {
+  const prev = sessionId;
+  sessionId = NULL_SESSION;
+  try {
+    const data = await call<LoginResult>('session', 'login', { username, password, timeout: 1800 }, { retries: 0 });
+    setSession(data.ubus_rpc_session);
+    reloginRequired.set(false);
+    rebootingState.set({ active: false, startedAt: 0, reason: '' });
+    const readOnly = detectReadOnly(data.acls as Record<string, any>);
+    session.set({ username: data.data?.username ?? username, readOnly });
+    return data;
+  } catch (e) {
+    setSession(prev);
+    throw e;
+  }
+}
+
+export async function logout(): Promise<void> {
+  hadActiveSession = false;
+  reloginRequired.set(false);
+  rebootingState.set({ active: false, startedAt: 0, reason: '' });
+  try {
+    await call('session', 'destroy', {}, { retries: 0 });
+  } catch {
+    /* already expired or unreachable: local sign-out still applies */
+  } finally {
+    setSession(NULL_SESSION);
+    session.set({ username: null, readOnly: false });
+  }
+}
+
+// ---- Convenience wrappers over UCI (used across screens) -------------------
+
+export function uciGet(config: string, section?: string, option?: string) {
+  const args: Record<string, unknown> = { config };
+  if (section) args.section = section;
+  if (option) args.option = option;
+  return call<Record<string, unknown>>('uci', 'get', args);
+}
+
+const staged = new Set<string>();
+let mutationOps = 0;
+
+function updateStagedStore() {
+  stagedCount.set(staged.size ? Math.max(mutationOps, staged.size) : 0);
+}
+
+export function getStagedConfigs(): string[] {
+  return [...staged];
+}
+
+/**
+ * Inspect `uci changes` for uncommitted edits staged outside Flux's active session
+ * (e.g. pending LuCI or SSH edits) so we never silently commit another user's work.
+ */
+export async function findExternalUciChanges(targetConfigs?: string[]): Promise<Record<string, unknown[][]>> {
+  try {
+    const r = await uciChanges();
+    const all = r?.changes ?? {};
+    const external: Record<string, unknown[][]> = {};
+    for (const [cfg, ops] of Object.entries(all)) {
+      if (targetConfigs && !targetConfigs.includes(cfg)) continue;
+      if (!staged.has(cfg) && Array.isArray(ops) && ops.length) {
+        external[cfg] = ops;
+      }
+    }
+    if (!targetConfigs) {
+      externalUciConfigs.set(Object.keys(external));
+    }
+    return external;
+  } catch {
+    return {};
+  }
+}
+
+async function discardStaged(): Promise<void> {
+  const configs = [...staged];
+  staged.clear();
+  mutationOps = 0;
+  updateStagedStore();
+  for (const config of configs) {
+    try { await call('uci', 'revert', { config }); } catch { /* best effort */ }
+  }
+}
+
+async function stage<T>(config: string, op: Promise<T>): Promise<T> {
+  staged.add(config);
+  mutationOps++;
+  updateStagedStore();
+  try {
+    return await op;
+  } catch (e) {
+    await discardStaged();
+    throw e;
+  }
+}
+
+async function applyStaged<T>(op: Promise<T>): Promise<T> {
+  try {
+    const r = await op;
+    staged.clear();
+    mutationOps = 0;
+    updateStagedStore();
+    return r;
+  } catch (e) {
+    await discardStaged();
+    throw e;
+  }
+}
+
+export function uciSet(config: string, section: string, values: Record<string, unknown>) {
+  return stage(config, call('uci', 'set', { config, section, values }));
+}
+export function uciAdd(config: string, type: string, name: string | undefined, values: Record<string, unknown> = {}) {
+  return stage(config, call<{ section: string }>('uci', 'add', name ? { config, type, name, values } : { config, type, values }));
+}
+export function uciDelete(config: string, section: string, option?: string) {
+  return stage(config, call('uci', 'delete', option ? { config, section, option } : { config, section }));
+}
+export function uciRename(config: string, section: string, name: string) {
+  return stage(config, call('uci', 'rename', { config, section, name }));
+}
+export function uciOrder(config: string, sections: string[]) {
+  return stage(config, call('uci', 'order', { config, sections }));
+}
+export function uciChanges(config?: string) {
+  return call<{ changes?: Record<string, unknown[][]> }>('uci', 'changes', config ? { config } : {});
+}
+export async function uciRevert(config?: string) {
+  if (config) {
+    await call('uci', 'revert', { config });
+    staged.delete(config);
+    if (!staged.size) mutationOps = 0;
+    updateStagedStore();
+    return;
+  }
+  await discardStaged();
+  // Also revert any session-staged changes we didn't track locally.
+  try {
+    const r = await uciChanges();
+    const keys = Object.keys(r?.changes ?? {});
+    for (const c of keys) await call('uci', 'revert', { config: c }).catch(() => {});
+  } catch { /* ignore */ }
+}
+export function uciCommit(config: string) {
+  return applyStaged(call('uci', 'commit', { config }));
+}
+/** Commit staged changes and reload affected services (no rollback window). */
+export function uciApply() {
+  return applyStaged(call('uci', 'apply', { rollback: false }));
+}
+/** Apply with a rollback timer (keep timeout > UI countdown so "Keep" beats router revert). */
+export function uciApplyRollback(timeout = 120) {
+  return applyStaged(call('uci', 'apply', { rollback: true, timeout }));
+}
+export function uciConfirm() {
+  return call('uci', 'confirm', {});
+}
+export function uciRollback() {
+  return call('uci', 'rollback', {});
+}
+
+export async function firewallApply(rollback = false, timeout = 120) {
+  await (rollback ? uciApplyRollback(timeout) : uciApply());
+  try {
+    await call('file', 'exec', { command: '/etc/init.d/firewall', params: ['reload'] });
+  } catch (e) {
+    throw new Error(`Settings saved, but the firewall service did not reload: ${(e as Error).message}`);
+  }
+}

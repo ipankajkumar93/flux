@@ -1,0 +1,296 @@
+// Shared OpenWrt /ubus + cgi-io mock harness for unit, contract, and failure-path tests.
+// Lives in tests/helpers/ so scripts/run-tests.mjs only executes top-level tests/*.test.ts.
+import { setSession } from '../../src/lib/ubus';
+
+export interface RpcCall {
+  object: string;
+  method: string;
+  params: Record<string, unknown>;
+}
+
+export type RpcHandler = (
+  params: Record<string, unknown>,
+  ctx: { session: string; uci: Record<string, Record<string, any>>; calls: RpcCall[] }
+) => unknown;
+
+export interface FetchRoute {
+  match: (url: string, init?: RequestInit) => boolean;
+  respond: (url: string, init?: RequestInit) => Response | Promise<Response>;
+}
+
+export function ensureBrowserShims() {
+  const mkStorage = () => {
+    const map = new Map<string, string>();
+    return {
+      getItem: (k: string) => (map.has(k) ? map.get(k)! : null),
+      setItem: (k: string, v: string) => { map.set(k, String(v)); },
+      removeItem: (k: string) => { map.delete(k); },
+      clear: () => { map.clear(); }
+    };
+  };
+  if (typeof globalThis.sessionStorage === 'undefined') {
+    (globalThis as any).sessionStorage = mkStorage();
+  }
+  if (typeof globalThis.localStorage === 'undefined') {
+    (globalThis as any).localStorage = mkStorage();
+  }
+  if (typeof globalThis.location === 'undefined') {
+    (globalThis as any).location = {
+      protocol: 'https:',
+      hostname: '192.168.1.1',
+      pathname: '/flux/',
+      hash: '',
+      search: ''
+    };
+  }
+  if (typeof globalThis.document === 'undefined') {
+    (globalThis as any).document = {
+      hidden: false,
+      baseURI: 'https://192.168.1.1/flux/',
+      documentElement: { setAttribute: () => {} },
+      createElement: () => ({ click: () => {}, href: '', download: '' })
+    };
+  }
+}
+
+export function ubusError(code: number): { __ubusStatus: number } {
+  return { __ubusStatus: code };
+}
+
+export interface MockRouterOptions {
+  uci?: Record<string, Record<string, any>>;
+  files?: Record<string, string>;
+  stats?: Record<string, { type: string; size?: number }>;
+  changes?: Record<string, unknown[][]>;
+  objects?: Record<string, Record<string, unknown>>;
+  handlers?: Record<string, RpcHandler>;
+  execHandlers?: Array<{
+    match: (cmd: string, params: string[]) => boolean;
+    reply: (cmd: string, params: string[]) => unknown;
+  }>;
+  fetchRoutes?: FetchRoute[];
+  sessionId?: string;
+}
+
+export function createMockRouter(opts: MockRouterOptions = {}) {
+  ensureBrowserShims();
+
+  const uci: Record<string, Record<string, any>> = structuredClone(opts.uci ?? {});
+  const stagedChanges: Record<string, unknown[][]> = structuredClone(opts.changes ?? {});
+  const files: Record<string, string> = { ...(opts.files ?? {}) };
+  const stats: Record<string, { type: string; size?: number }> = { ...(opts.stats ?? {}) };
+  const calls: RpcCall[] = [];
+  const execHandlers = [...(opts.execHandlers ?? [])];
+  const fetchRoutes = [...(opts.fetchRoutes ?? [])];
+  const handlers: Record<string, RpcHandler> = { ...(opts.handlers ?? {}) };
+  const sid = opts.sessionId ?? 'deadbeef000000000000000000000001';
+  let addSeq = 1;
+
+  const objects: Record<string, Record<string, unknown>> = {
+    session: { login: {}, access: {}, get: {}, destroy: {} },
+    uci: { get: {}, set: {}, add: {}, delete: {}, order: {}, changes: {}, revert: {}, commit: {}, apply: {}, confirm: {}, rollback: {} },
+    system: { board: {}, info: {}, reboot: {} },
+    file: { read: {}, write: {}, stat: {}, exec: {} },
+    rc: { list: {}, init: {} },
+    'network.interface': { dump: {} },
+    'network.device': { status: {} },
+    'network.wireless': { status: {} },
+    'luci-rpc': { getBoardJSON: {}, getNetworkDevices: {}, getDHCPLeases: {}, getHostHints: {} },
+    luci: { setPassword: {}, getTimezones: {}, getLocaltime: {}, setLocaltime: {} },
+    log: { read: {} },
+    ...(opts.objects ?? {})
+  };
+
+  function handleRpc(req: any) {
+    if (req?.method === 'list') {
+      const pattern = String(req?.params?.[1] ?? '*');
+      if (pattern === '*') return { jsonrpc: '2.0', id: req.id, result: objects };
+      const prefix = pattern.replace(/\*$/, '');
+      const filtered: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(objects)) {
+        if (pattern.endsWith('*') ? k.startsWith(prefix) : k === pattern) filtered[k] = v;
+      }
+      return { jsonrpc: '2.0', id: req.id, result: filtered };
+    }
+
+    const session = String(req?.params?.[0] ?? '');
+    const object = String(req?.params?.[1] ?? '');
+    const method = String(req?.params?.[2] ?? '');
+    const params = (req?.params?.[3] ?? {}) as Record<string, unknown>;
+    calls.push({ object, method, params });
+
+    const key = `${object}.${method}`;
+    let res: unknown;
+    try {
+      if (handlers[key]) {
+        res = handlers[key](params, { session, uci, calls });
+      } else {
+        switch (key) {
+          case 'session.login':
+            res = {
+              ubus_rpc_session: sid,
+              timeout: 1800,
+              expires: 1800,
+              acls: { 'access-group': { flux: ['read', 'write'] } },
+              data: { username: String(params.username ?? 'root') }
+            };
+            break;
+          case 'session.access':
+            res = { access: true };
+            break;
+          case 'session.get':
+            res = { values: { username: 'root' }, acls: { 'access-group': { flux: ['read', 'write'] } } };
+            break;
+          case 'session.destroy':
+          case 'uci.confirm':
+          case 'uci.rollback':
+          case 'uci.order':
+          case 'uci.rename':
+            res = {};
+            break;
+          case 'uci.get': {
+            const cfg = String(params.config ?? '');
+            if (!(cfg in uci)) {
+              res = ubusError(4);
+              break;
+            }
+            const tbl = uci[cfg] ?? {};
+            const sec = params.section ? String(params.section) : '';
+            const opt = params.option ? String(params.option) : '';
+            if (sec && opt) res = { value: tbl[sec]?.[opt] };
+            else if (sec) res = { values: tbl[sec] };
+            else res = { values: tbl };
+            break;
+          }
+          case 'uci.set': {
+            const cfg = String(params.config ?? '');
+            const sec = String(params.section ?? '');
+            const vals = (params.values ?? {}) as Record<string, unknown>;
+            const tbl = (uci[cfg] ??= {});
+            tbl[sec] = { ...(tbl[sec] ?? {}), ...vals };
+            for (const [k, v] of Object.entries(vals)) {
+              (stagedChanges[cfg] ??= []).push(['set', sec, k, v]);
+            }
+            res = {};
+            break;
+          }
+          case 'uci.add': {
+            const cfg = String(params.config ?? '');
+            const type = String(params.type ?? '');
+            const sec = params.name ? String(params.name) : `cfg_${addSeq++}`;
+            const vals = (params.values ?? {}) as Record<string, unknown>;
+            const tbl = (uci[cfg] ??= {});
+            tbl[sec] = { '.type': type, '.name': sec, ...vals };
+            (stagedChanges[cfg] ??= []).push(['add', sec, type]);
+            res = { section: sec };
+            break;
+          }
+          case 'uci.delete': {
+            const cfg = String(params.config ?? '');
+            const sec = String(params.section ?? '');
+            const opt = params.option ? String(params.option) : '';
+            const tbl = uci[cfg];
+            if (tbl?.[sec]) {
+              if (opt) delete tbl[sec][opt];
+              else delete tbl[sec];
+            }
+            (stagedChanges[cfg] ??= []).push(['remove', sec, ...(opt ? [opt] : [])]);
+            res = {};
+            break;
+          }
+          case 'uci.changes': {
+            const cfg = params.config ? String(params.config) : '';
+            if (cfg) res = { changes: stagedChanges[cfg] ? { [cfg]: stagedChanges[cfg] } : {} };
+            else res = { changes: stagedChanges };
+            break;
+          }
+          case 'uci.revert': {
+            const cfg = params.config ? String(params.config) : '';
+            if (cfg) delete stagedChanges[cfg];
+            else for (const k of Object.keys(stagedChanges)) delete stagedChanges[k];
+            res = {};
+            break;
+          }
+          case 'uci.commit':
+          case 'uci.apply': {
+            for (const k of Object.keys(stagedChanges)) delete stagedChanges[k];
+            res = {};
+            break;
+          }
+          case 'file.read': {
+            const p = String(params.path ?? '');
+            if (p in files) res = { data: files[p] };
+            else res = ubusError(4);
+            break;
+          }
+          case 'file.write': {
+            const p = String(params.path ?? '');
+            files[p] = String(params.data ?? '');
+            res = {};
+            break;
+          }
+          case 'file.stat': {
+            const p = String(params.path ?? '');
+            if (p in stats) res = { path: p, ...stats[p] };
+            else res = ubusError(4);
+            break;
+          }
+          case 'file.exec': {
+            const cmd = String(params.command ?? '');
+            const args = Array.isArray(params.params) ? params.params.map(String) : [];
+            const hit = execHandlers.find((h) => h.match(cmd, args));
+            res = hit ? hit.reply(cmd, args) : { code: 0, stdout: '', stderr: '' };
+            break;
+          }
+          default:
+            res = {};
+        }
+      }
+    } catch (e: any) {
+      if (e && typeof e.code === 'number') {
+        res = ubusError(e.code);
+      } else {
+        return { jsonrpc: '2.0', id: req.id, error: { code: -32000, message: String(e?.message || e) } };
+      }
+    }
+
+    if (res && typeof res === 'object' && '__ubusStatus' in (res as any)) {
+      return { jsonrpc: '2.0', id: req.id, result: [(res as any).__ubusStatus] };
+    }
+    return { jsonrpc: '2.0', id: req.id, result: [0, res] };
+  }
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    for (const r of fetchRoutes) {
+      if (r.match(url, init)) return r.respond(url, init);
+    }
+    if (url.endsWith('/ubus')) {
+      const payload = JSON.parse(String(init?.body ?? '{}'));
+      const reply = Array.isArray(payload) ? payload.map(handleRpc) : handleRpc(payload);
+      return new Response(JSON.stringify(reply), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }
+    return new Response('Not Found', { status: 404 });
+  }) as typeof fetch;
+
+  setSession(sid);
+
+  return {
+    uci,
+    files,
+    stats,
+    stagedChanges,
+    calls,
+    handlers,
+    execHandlers,
+    fetchRoutes,
+    restore() {
+      setSession('00000000000000000000000000000000');
+      globalThis.fetch = origFetch;
+    }
+  };
+}

@@ -1,0 +1,164 @@
+# OpenWRT packages for Flux. Build the SPA first (npm run build), copy
+# dist/ into ./files/www/flux/, then build in an OpenWRT buildroot/SDK.
+#
+# Three packages from one source:
+#   flux       - minimal core: serve the UI + ubus/auth (HTTP). Tiny.
+#   flux-full  - core + Wi-Fi scan, firmware/backup, WoL, HTTPS by default.
+#   flux-mesh  - mesh backend (rpcd helper + dawn/umdns); payload in files-mesh/.
+# Payload dirs: files/ (core), files-full/ (uci-defaults for -full), files-mesh/.
+include $(TOPDIR)/rules.mk
+
+PKG_NAME:=flux
+PKG_VERSION:=0.1.0
+PKG_RELEASE:=1
+PKG_LICENSE:=GPL-3.0-or-later
+PKG_MAINTAINER:=Pankaj Kumar (https://pankaj.xyz)
+
+include $(INCLUDE_DIR)/package.mk
+
+define Package/flux
+  SECTION:=net
+  CATEGORY:=Network
+  SUBMENU:=Web Servers/Proxies
+  TITLE:=Flux web interface (core)
+  URL:=https://github.com/ipankajkumar93/flux
+  # Minimal: serve static files + /ubus, with session auth and file ops.
+  DEPENDS:=+uhttpd +uhttpd-mod-ubus +rpcd +rpcd-mod-file +rpcd-mod-luci
+  PKGARCH:=all
+endef
+
+define Package/flux/description
+  A modern, offline, dual-audience web UI for OpenWRT (an alternative to LuCI).
+  Prebuilt static SPA served by uhttpd over ubus/rpcd. HTTP-only minimal install;
+  add 'flux-full' (or the individual packages) for HTTPS, Wi-Fi scan and
+  firmware/backup.
+endef
+
+define Package/flux-full
+  SECTION:=net
+  CATEGORY:=Network
+  SUBMENU:=Web Servers/Proxies
+  TITLE:=Flux web interface (full feature set)
+  URL:=https://github.com/ipankajkumar93/flux
+  # Pulls the optional capabilities. HTTPS needs a TLS stack + self-signed cert
+  # generator. `px5g` is a real virtual name (every px5g-* variant PROVIDES it).
+  # The TLS library has NO such name: libustream-{mbedtls,openssl,wolfssl} only
+  # provide their own names, so `+libustream-ssl` (tried in 0.1.14) made this
+  # package uninstallable everywhere ("cannot find dependency libustream-ssl"),
+  # and hard-depending on -mbedtls clashes on openssl/wolfssl images such as
+  # FriendlyWrt (issue #2: both own /lib/libustream-ssl.so). So no TLS-library
+  # dependency at all: stock images already carry one, and 91-flux-https
+  # only turns the HTTPS redirect on when /lib/libustream-ssl.so exists.
+  DEPENDS:=+flux +rpcd-mod-iwinfo +rpcd-mod-rpcsys +rpcd-mod-luci +px5g +cgi-io +etherwake
+  PKGARCH:=all
+endef
+
+define Package/flux-full/description
+  Meta-package (pulls in the core UI plus the extras below; the small package
+  size is expected). Flux core plus Wi-Fi scan/association info, firmware
+  upgrade (rpc-sys + cgi-io), Wake-on-LAN (etherwake), and HTTPS by default
+  (self-signed cert via px5g; plain HTTP redirects to HTTPS).
+
+  Optional feature screens install their backing package on demand (each
+  degrades to an "install X" prompt when absent): QoS -> sqm-scripts,
+  Dynamic DNS -> ddns-scripts, UPnP -> miniupnpd-nftables, Dual WAN -> mwan3,
+  USB file sharing -> ksmbd-server (or samba4-server), media server -> minidlna,
+  ad/threat blocking -> adblock/banip, usage history -> vnstat2 + nlbwmon.
+  Mesh Wi-Fi -> the separate 'flux-mesh' package.
+endef
+
+define Package/flux-mesh
+  SECTION:=net
+  CATEGORY:=Network
+  SUBMENU:=Web Servers/Proxies
+  TITLE:=Flux Mesh Wi-Fi (backend)
+  URL:=https://github.com/ipankajkumar93/flux
+  # Device-side helper for the Mesh Wi-Fi screen (which ships in the core UI and
+  # degrades gracefully until this is installed). dawn = seamless 802.11r/k/v
+  # roaming; umdns = mesh node discovery. For a WIRELESS 802.11s backhaul also
+  # install a mesh-capable wpad (e.g. wpad-mesh-mbedtls); wired backhaul needs
+  # nothing extra.
+  # ucode + its fs module do the join code's base64 (no `base64` applet on
+  # stock images); both are already installed wherever firewall4 is.
+  DEPENDS:=+flux +dawn +umdns +ucode +ucode-mod-fs
+  PKGARCH:=all
+endef
+
+define Package/flux-mesh/description
+  Backend for Flux Mesh Wi-Fi: an rpcd helper (flux.mesh) plus the
+  roaming (dawn) and discovery (umdns) daemons. The mesh UI is part of the core
+  package and appears as soon as this helper is present.
+endef
+
+# The SPA is prebuilt with Vite; nothing to compile in the buildroot.
+define Build/Compile
+endef
+
+define Package/flux/install
+	$(INSTALL_DIR) $(1)/www/flux
+	$(CP) ./files/www/flux/. $(1)/www/flux/
+	# Opt-in "default page": Administration can put this first in uhttpd's
+	# index_page list so http://router/ opens Flux (LuCI untouched).
+	$(INSTALL_DATA) ./files/www/flux-home.html $(1)/www/flux-home.html
+	$(INSTALL_DIR) $(1)/usr/share/rpcd/acl.d
+	$(INSTALL_DATA) ./files/usr/share/rpcd/acl.d/flux.json $(1)/usr/share/rpcd/acl.d/flux.json
+	$(INSTALL_DIR) $(1)/etc/uci-defaults
+	$(INSTALL_BIN) ./files/etc/uci-defaults/90-flux $(1)/etc/uci-defaults/90-flux
+endef
+
+# Installs TLS/px5g/iwinfo/firmware deps plus first-boot HTTPS uci-defaults.
+define Package/flux-full/install
+	$(INSTALL_DIR) $(1)/etc/uci-defaults
+	$(INSTALL_BIN) ./files-full/etc/uci-defaults/91-flux-https $(1)/etc/uci-defaults/91-flux-https
+endef
+
+# Clean up only Flux-owned settings on true uninstall (not upgrade).
+define Package/flux/postrm
+#!/bin/sh
+if [ -z "$${IPKG_INSTROOT}" ] && [ ! -e /www/flux/index.html ]; then
+	if uci -q show uhttpd.main.index_page 2>/dev/null | grep -q 'flux-home\.html'; then
+		uci -q del_list uhttpd.main.index_page='flux-home.html'
+		uci -q commit uhttpd
+		/etc/init.d/uhttpd reload 2>/dev/null || true
+	fi
+	/etc/init.d/rpcd reload 2>/dev/null || true
+fi
+exit 0
+endef
+
+define Package/flux-full/postrm
+#!/bin/sh
+if [ -z "$${IPKG_INSTROOT}" ] && [ ! -e /etc/uci-defaults/91-flux-https ]; then
+	if [ "$$(uci -q get flux.https.changed_redirect)" = "1" ]; then
+		uci -q set uhttpd.main.redirect_https='0'
+		uci -q commit uhttpd
+		/etc/init.d/uhttpd restart 2>/dev/null || true
+	fi
+	uci -q delete flux.https 2>/dev/null || true
+	uci -q commit flux 2>/dev/null || true
+fi
+exit 0
+endef
+
+define Package/flux-mesh/postrm
+#!/bin/sh
+if [ -z "$${IPKG_INSTROOT}" ] && [ ! -e /usr/libexec/rpcd/flux.mesh ]; then
+	uci -q delete flux.mesh 2>/dev/null || true
+	uci -q commit flux 2>/dev/null || true
+	/etc/init.d/rpcd reload 2>/dev/null || true
+fi
+exit 0
+endef
+
+# Mesh backend: rpcd helper + first-boot defaults. (ACL methods are granted in
+# the core flux.json, so no extra ACL file here.)
+define Package/flux-mesh/install
+	$(INSTALL_DIR) $(1)/usr/libexec/rpcd
+	$(INSTALL_BIN) ./files-mesh/usr/libexec/rpcd/flux.mesh $(1)/usr/libexec/rpcd/flux.mesh
+	$(INSTALL_DIR) $(1)/etc/uci-defaults
+	$(INSTALL_BIN) ./files-mesh/etc/uci-defaults/92-flux-mesh $(1)/etc/uci-defaults/92-flux-mesh
+endef
+
+$(eval $(call BuildPackage,flux))
+$(eval $(call BuildPackage,flux-full))
+$(eval $(call BuildPackage,flux-mesh))

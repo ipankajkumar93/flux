@@ -1,0 +1,718 @@
+// Wireless config read/write via uci + iwinfo freqlist/countrylist.
+import { call, uciSet, uciAdd, uciDelete, uciRevert, uciApplyRollback } from './ubus';
+import { wirelessStatus } from './net';
+import { isSsidValid, passwordProblem, inspectPassword } from './validate';
+
+export type WBand = '5' | '24' | '6' | '?';
+export type WifiMode = 'Legacy' | 'N' | 'AC' | 'AX' | 'BE';
+
+export interface ChannelOption {
+  channel: string;
+  mhz: number | null;
+}
+
+export interface TxPowerOption {
+  dbm: number;
+  mw: number;
+  active: boolean;
+}
+
+export interface WifiSsid {
+  ifaceId: string;
+  ifname?: string;
+  mode: string;
+  network: string;
+  ssid: string;
+  encryption: string;
+  key: string;
+  disabled: boolean;
+  hidden: boolean;
+  roaming: boolean;
+  wmm: boolean;
+  isolate: boolean;
+  macfilter: '' | 'allow' | 'deny';
+  maclist: string[];
+}
+
+export interface WifiRadio {
+  id: string;        // wifi-device section (e.g. radio0)
+  band: WBand;
+  bandLabel: string;
+  disabled: boolean;
+  channel: string;
+  htmode: string;
+  country: string;
+  txpower: string;
+  legalChannels: ChannelOption[];
+  supportedHwmodes: string[];
+  supportedHtmodes: string[];
+  txpowerOptions: TxPowerOption[];
+  activeTxPower: number | null;
+  ssids: WifiSsid[];
+  // Backwards-compatible primary AP fields (mirrors ssids[0])
+  ifaceId: string;
+  ssid: string;
+  encryption: string;
+  key: string;
+  hidden: boolean;
+  roaming: boolean;
+  wmm: boolean;
+  isolate: boolean;
+}
+
+const BAND_LABEL: Record<WBand, string> = { '5': '5 GHz', '24': '2.4 GHz', '6': '6 GHz', '?': 'Wi-Fi' };
+const truthy = (v: unknown) => v === '1' || v === 1 || v === true;
+
+function toArr(v: unknown): string[] {
+  if (Array.isArray(v)) return v.map(String).filter(Boolean);
+  if (typeof v === 'string' && v.trim()) return v.trim().split(/\s+/);
+  return [];
+}
+
+function normBand(dev: any, statusCfg?: any): WBand {
+  const b = String(statusCfg?.band ?? dev.band ?? '').toLowerCase();
+  if (b.includes('6')) return '6';
+  if (b.includes('5')) return '5';
+  if (b.includes('2')) return '24';
+  const hw = String(dev.hwmode ?? '').toLowerCase();
+  if (hw.includes('a')) return '5';
+  if (hw.includes('g') || hw.includes('b')) return '24';
+  const ch = parseInt(String(statusCfg?.channel ?? dev.channel ?? '0'), 10);
+  if (ch >= 36) return '5';
+  if (ch > 0) return '24';
+  return '?';
+}
+
+const BAND_ORDER: Record<WBand, number> = { '24': 0, '5': 1, '6': 2, '?': 3 };
+
+function guessChannelMhz(band: WBand, channel: string): number | null {
+  const ch = Number(channel);
+  if (!Number.isInteger(ch) || ch <= 0) return null;
+  if (band === '24' || (band === '?' && ch <= 14)) return ch === 14 ? 2484 : 2407 + ch * 5;
+  if (band === '6') return 5950 + ch * 5;
+  if (ch >= 32 && ch <= 177) return 5000 + ch * 5;
+  return null;
+}
+
+async function fetchFreqlist(ifnameOrDev: string): Promise<ChannelOption[]> {
+  try {
+    // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","iwinfo","freqlist",{"device":"phy0-ap0"}]}'
+    const r = await call<any>('iwinfo', 'freqlist', { device: ifnameOrDev }, { retries: 0 });
+    const byChannel = new Map<string, ChannelOption>();
+    for (const f of r?.results ?? []) {
+      if (f?.restricted) continue;
+      if (f?.channel == null) continue;
+      const channel = String(f.channel);
+      const mhzNum = Number(f?.mhz);
+      const mhz = Number.isFinite(mhzNum) && mhzNum > 0 ? Math.round(mhzNum) : null;
+      const prev = byChannel.get(channel);
+      if (!prev || (!prev.mhz && mhz)) byChannel.set(channel, { channel, mhz });
+    }
+    return [...byChannel.values()];
+  } catch {
+    return [];
+  }
+}
+
+export function parseTxpowerList(results: unknown): TxPowerOption[] {
+  if (!Array.isArray(results)) return [];
+  const byDbm = new Map<number, TxPowerOption>();
+  for (const row of results) {
+    if (!row || typeof row !== 'object') continue;
+    const dbm = Number((row as any).dbm);
+    const mwRaw = Number((row as any).mw);
+    // Filter out invalid / libiwinfo 255 dBm driver fallback sentinel values.
+    if (!Number.isInteger(dbm) || dbm < 0 || dbm > 30) continue;
+    const mw = Number.isFinite(mwRaw) && mwRaw >= 0 && mwRaw < 10_000 ? Math.round(mwRaw) : Math.round(Math.pow(10, dbm / 10));
+    const active = Boolean((row as any).active);
+    const prev = byDbm.get(dbm);
+    if (!prev || active) byDbm.set(dbm, { dbm, mw, active: active || Boolean(prev?.active) });
+  }
+  return [...byDbm.values()].sort((a, b) => a.dbm - b.dbm);
+}
+
+async function fetchRadioCaps(ifnameOrDev: string): Promise<{ options: TxPowerOption[]; activeDbm: number | null; hwmodes: string[]; htmodes: string[] }> {
+  const [listRes, infoRes, htRes, hwRes] = await Promise.all([
+    call<any>('iwinfo', 'txpowerlist', { device: ifnameOrDev }, { retries: 0 }).catch(() => null),
+    call<any>('iwinfo', 'info', { device: ifnameOrDev }, { retries: 0 }).catch(() => null),
+    call<any>('iwinfo', 'htmodes', { device: ifnameOrDev }, { retries: 0 }).catch(() => null),
+    call<any>('iwinfo', 'hwmodes', { device: ifnameOrDev }, { retries: 0 }).catch(() => null)
+  ]);
+  const options = parseTxpowerList(listRes?.results);
+  const activeFromList = options.find((o) => o.active)?.dbm ?? null;
+  const infoDbm = Number(infoRes?.txpower);
+  const validInfo = Number.isInteger(infoDbm) && infoDbm >= 0 && infoDbm <= 30 ? infoDbm : null;
+  const rawHw = Array.isArray(infoRes?.hwmodes) && infoRes.hwmodes.length ? infoRes.hwmodes : (Array.isArray(hwRes?.hwmodes) ? hwRes.hwmodes : []);
+  const hwmodes = rawHw.map((m: unknown) => String(m).toLowerCase()).filter(Boolean);
+  const rawHt = Array.isArray(infoRes?.htmodes) && infoRes.htmodes.length ? infoRes.htmodes : (Array.isArray(htRes?.htmodes) ? htRes.htmodes : []);
+  const htmodes = rawHt.map(String).filter((m: string) => m && m !== 'NOHT');
+  return { options, activeDbm: activeFromList ?? validInfo, hwmodes, htmodes };
+}
+
+export function txpowerRangeHint(radio: Pick<WifiRadio, 'txpowerOptions' | 'activeTxPower'>): string {
+  if (radio.txpowerOptions.length) {
+    const min = radio.txpowerOptions[0].dbm;
+    const max = radio.txpowerOptions[radio.txpowerOptions.length - 1].dbm;
+    const activeNote = radio.activeTxPower != null ? ` · active: ${radio.activeTxPower} dBm` : '';
+    return `Allowed by driver & region: ${min}–${max} dBm${activeNote}. Driver default uses the regulatory maximum.`;
+  }
+  const activeNote = radio.activeTxPower != null ? ` (currently ${radio.activeTxPower} dBm)` : '';
+  return `0–30 dBm (blank = Driver default / regulatory max${activeNote}). Common steps: 10 dBm (low), 15 dBm (medium), 20 dBm (high / 100 mW).`;
+}
+
+export async function loadCountryList(device = 'radio0'): Promise<{ code: string; name: string }[]> {
+  try {
+    // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","iwinfo","countrylist",{"device":"radio0"}]}'
+    const r = await call<any>('iwinfo', 'countrylist', { device }, { retries: 0 });
+    const list = (r?.results ?? [])
+      .filter((c: any) => c?.iso3166 && c?.country)
+      .map((c: any) => ({ code: String(c.iso3166), name: String(c.country) }));
+    if (list.length) return list;
+  } catch { /* fallback below */ }
+  return [
+    { code: 'US', name: 'United States' },
+    { code: 'GB', name: 'United Kingdom' },
+    { code: 'DE', name: 'Germany' },
+    { code: 'FR', name: 'France' },
+    { code: 'IN', name: 'India' },
+    { code: 'SG', name: 'Singapore' },
+    { code: 'JP', name: 'Japan' },
+    { code: 'AU', name: 'Australia' },
+    { code: 'CA', name: 'Canada' }
+  ];
+}
+
+export async function loadWireless(): Promise<WifiRadio[]> {
+  const [r, wst] = await Promise.all([
+    call<any>('uci', 'get', { config: 'wireless' }),
+    wirelessStatus().catch(() => ({} as Record<string, any>))
+  ]);
+  const values = r?.values ?? r ?? {};
+  const devices: any[] = [];
+  const ifaces: any[] = [];
+  for (const [name, s] of Object.entries<any>(values)) {
+    if (!s || typeof s !== 'object') continue;
+    if (s['.type'] === 'wifi-device') devices.push({ __name: name, ...s });
+    else if (s['.type'] === 'wifi-iface') ifaces.push({ __name: name, ...s });
+  }
+
+  const list = await Promise.all(devices.map(async (dev) => {
+    const runtimeIfs: any[] = wst?.[dev.__name]?.interfaces ?? [];
+    const devIfaces = ifaces.filter((i) => i.device === dev.__name && (i.mode === 'ap' || !i.mode));
+    const ssids: WifiSsid[] = devIfaces.map((ap) => {
+      const rt = runtimeIfs.find((x: any) => x?.section === ap.__name);
+      return {
+        ifaceId: ap.__name,
+        ifname: rt?.ifname ? String(rt.ifname) : undefined,
+        mode: String(ap.mode ?? 'ap'),
+        network: String(ap.network ?? 'lan'),
+        ssid: String(ap.ssid ?? ''),
+        encryption: String(ap.encryption ?? 'none'),
+        key: String(ap.key ?? ''),
+        disabled: truthy(ap.disabled),
+        hidden: truthy(ap.hidden),
+        roaming: truthy(ap.ieee80211r),
+        wmm: ap.wmm === undefined ? true : truthy(ap.wmm),
+        isolate: truthy(ap.isolate),
+        macfilter: (ap.macfilter === 'allow' || ap.macfilter === 'deny' ? ap.macfilter : '') as '' | 'allow' | 'deny',
+        maclist: toArr(ap.maclist)
+      };
+    });
+
+    const ap = ssids[0];
+    const band = normBand(dev, wst?.[dev.__name]?.config);
+    const liveIf = runtimeIfs.map((x: any) => x?.ifname).find(Boolean);
+    const targetDev = liveIf || dev.__name;
+    const [legalChannels, caps] = await Promise.all([
+      fetchFreqlist(targetDev),
+      fetchRadioCaps(targetDev)
+    ]);
+
+    return {
+      id: dev.__name,
+      band,
+      bandLabel: BAND_LABEL[band],
+      disabled: truthy(dev.disabled),
+      channel: String(dev.channel ?? 'auto'),
+      htmode: String(dev.htmode ?? ''),
+      country: String(dev.country ?? ''),
+      txpower: String(dev.txpower ?? ''),
+      legalChannels,
+      supportedHwmodes: caps.hwmodes,
+      supportedHtmodes: caps.htmodes,
+      txpowerOptions: caps.options,
+      activeTxPower: caps.activeDbm,
+      ssids,
+      ifaceId: ap?.ifaceId ?? '',
+      ssid: ap?.ssid ?? '',
+      encryption: ap?.encryption ?? 'none',
+      key: ap?.key ?? '',
+      hidden: ap?.hidden ?? false,
+      roaming: ap?.roaming ?? false,
+      wmm: ap?.wmm ?? true,
+      isolate: ap?.isolate ?? false
+    };
+  }));
+  return list.sort((a, b) => BAND_ORDER[a.band] - BAND_ORDER[b.band]);
+}
+
+/** Validate an SSID before staging any UCI writes. */
+export function ssidProblem(s: WifiSsid, band: WBand, orig?: WifiSsid): string {
+  if (!isSsidValid(s.ssid)) return `Wi-Fi name "${s.ssid || '(empty)'}" must be 1–32 bytes.`;
+  const keyChanged = !orig || s.key !== orig.key || orig.encryption === 'none' || orig.encryption === 'owe';
+  const bad = keyProblem(s.encryption, s.key, band, keyChanged);
+  if (bad) return `${s.ssid}: ${bad}`;
+  if (s.macfilter === 'allow' && !s.maclist.length) {
+    return `${s.ssid}: Add at least one MAC address or turn MAC allow-filter off.`;
+  }
+  return '';
+}
+
+function validateSsidSection(s: WifiSsid, band: WBand, orig?: WifiSsid) {
+  const err = ssidProblem(s, band, orig);
+  if (err) throw new Error(err);
+}
+
+/** Run wireless UCI mutations atomically: revert partial staged edits if any step fails. */
+async function runWirelessTx(fn: () => Promise<void>): Promise<void> {
+  try {
+    await fn();
+    await uciApplyRollback();
+  } catch (e) {
+    await uciRevert('wireless').catch(() => {});
+    throw e;
+  }
+}
+
+function bandEncryptionFor(band: WBand, encryption: string): string {
+  if (band !== '6') return encryption;
+  if (encryption === 'none' || encryption === 'owe') return 'owe';
+  if (encryption !== 'sae') return 'sae';
+  return encryption;
+}
+
+async function saveSsidSection(s: WifiSsid) {
+  const clearKey = s.encryption === 'none' || s.encryption === 'owe';
+  const vals: Record<string, unknown> = {
+    ssid: s.ssid,
+    encryption: s.encryption,
+    disabled: s.disabled ? '1' : '0',
+    hidden: s.hidden ? '1' : '0',
+    wmm: s.wmm ? '1' : '0',
+    isolate: s.isolate ? '1' : '0',
+    ieee80211r: s.roaming ? '1' : '0'
+  };
+  if (!clearKey) vals.key = s.key;
+  if (s.roaming) {
+    vals.mobility_domain = '4f57';
+    vals.ft_over_ds = '0';
+    vals.ft_psk_generate_local = '1';
+  }
+  if (s.macfilter) {
+    vals.macfilter = s.macfilter;
+    if (s.maclist.length) vals.maclist = s.maclist;
+  }
+  await uciSet('wireless', s.ifaceId, vals);
+  if (clearKey) await uciDelete('wireless', s.ifaceId, 'key').catch(() => {});
+  if (!s.macfilter) await uciDelete('wireless', s.ifaceId, 'macfilter').catch(() => {});
+  if (!s.macfilter || !s.maclist.length) await uciDelete('wireless', s.ifaceId, 'maclist').catch(() => {});
+}
+
+export async function saveWireless(r: WifiRadio, origRadio?: WifiRadio): Promise<void> {
+  const tp = r.txpower.trim();
+  const maxAllowed = r.txpowerOptions.length ? r.txpowerOptions[r.txpowerOptions.length - 1].dbm : 30;
+  if (tp && (!/^\d+$/.test(tp) || Number(tp) > maxAllowed)) {
+    throw new Error(`Transmit power must be a whole number from 0 to ${maxAllowed} dBm (or Driver default).`);
+  }
+  for (const s of r.ssids) {
+    if (s.ifaceId) {
+      const origS = origRadio?.ssids.find((x) => x.ifaceId === s.ifaceId);
+      validateSsidSection(s, r.band, origS);
+    }
+  }
+  await runWirelessTx(async () => {
+    for (const s of r.ssids) {
+      if (s.ifaceId) await saveSsidSection(s);
+    }
+    const dev: Record<string, unknown> = { disabled: r.disabled ? '1' : '0', channel: r.channel, htmode: r.htmode };
+    if (r.country.trim()) dev.country = r.country.trim().toUpperCase();
+    await uciSet('wireless', r.id, dev);
+    if (!r.country.trim()) await uciDelete('wireless', r.id, 'country').catch(() => {});
+    if (tp) await uciSet('wireless', r.id, { txpower: tp });
+    else await uciDelete('wireless', r.id, 'txpower').catch(() => {});
+  });
+}
+
+async function nextWifiIfaceName(): Promise<string> {
+  const r = await call<any>('uci', 'get', { config: 'wireless' }).catch(() => ({}));
+  const existing = new Set(Object.keys(r?.values ?? r ?? {}));
+  let i = 0;
+  while (existing.has(`wifinet${i}`)) i++;
+  return `wifinet${i}`;
+}
+
+export async function addSsidToRadio(
+  radioId: string,
+  ssid: string,
+  encryption: string,
+  key: string,
+  isolate = false,
+  network = 'lan',
+  band: WBand = '?'
+): Promise<void> {
+  if (!isSsidValid(ssid)) throw new Error('Wi-Fi name must be 1–32 bytes.');
+  const bad = keyProblem(encryption, key, band);
+  if (bad) throw new Error(bad);
+  const clearKey = encryption === 'none' || encryption === 'owe';
+  const secName = await nextWifiIfaceName();
+  await uciAdd('wireless', 'wifi-iface', secName, {
+    device: radioId,
+    mode: 'ap',
+    network,
+    ssid,
+    encryption,
+    ...(clearKey ? {} : { key }),
+    disabled: '0',
+    hidden: '0',
+    wmm: '1',
+    isolate: isolate ? '1' : '0'
+  });
+  await uciApplyRollback();
+}
+
+export async function deleteSsid(ifaceId: string): Promise<void> {
+  await uciDelete('wireless', ifaceId);
+  await uciApplyRollback();
+}
+
+export async function syncPrimarySsidAcrossRadios(radios: WifiRadio[], ssid: string, encryption: string, key: string): Promise<void> {
+  if (!isSsidValid(ssid)) throw new Error('Wi-Fi name must be 1–32 bytes.');
+  const bad = keyProblem(encryption, key);
+  if (bad) throw new Error(bad);
+  const allocName = await makeWifinetAllocator();
+
+  for (const r of radios) {
+    const bandEnc = bandEncryptionFor(r.band, encryption);
+    const clearKey = bandEnc === 'none' || bandEnc === 'owe';
+    const primary = r.ssids[0];
+    if (primary?.ifaceId) {
+      await uciSet('wireless', primary.ifaceId, {
+        ssid,
+        encryption: bandEnc,
+        key: clearKey ? '' : key
+      });
+    } else {
+      await addWifinetIface(allocName(), r.id, ssid, bandEnc, key);
+    }
+  }
+  await uciApplyRollback();
+}
+
+async function makeWifinetAllocator(): Promise<() => string> {
+  const existingCfg = await call<any>('uci', 'get', { config: 'wireless' }).catch(() => ({}));
+  const taken = new Set(Object.keys(existingCfg?.values ?? existingCfg ?? {}));
+  let nextIdx = 0;
+  return () => {
+    while (taken.has(`wifinet${nextIdx}`)) nextIdx++;
+    const name = `wifinet${nextIdx}`;
+    taken.add(name);
+    return name;
+  };
+}
+
+function addWifinetIface(secName: string, device: string, ssid: string, encryption: string, key: string) {
+  const clearKey = encryption === 'none' || encryption === 'owe';
+  return uciAdd('wireless', 'wifi-iface', secName, {
+    device,
+    mode: 'ap',
+    network: 'lan',
+    ssid,
+    encryption,
+    key: clearKey ? '' : key,
+    disabled: '0',
+    hidden: '0',
+    wmm: '1',
+    isolate: '0'
+  });
+}
+
+/** Add a brand-new SSID across every radio without touching existing per-band or shared SSIDs. */
+export async function addSharedSsidAcrossRadios(
+  radios: WifiRadio[],
+  ssid: string,
+  encryption: string,
+  key: string
+): Promise<void> {
+  if (!isSsidValid(ssid)) throw new Error('Wi-Fi name must be 1–32 bytes.');
+  const bad = keyProblem(encryption, key);
+  if (bad) throw new Error(bad);
+  const collision = radios.find((r) => r.ssids.some((x) => x.ssid === ssid));
+  if (collision) {
+    throw new Error(`A Wi-Fi network named "${ssid}" already exists on ${collision.bandLabel}. Choose a different name or edit it below.`);
+  }
+  await runWirelessTx(async () => {
+    const allocName = await makeWifinetAllocator();
+    for (const r of radios) {
+      await addWifinetIface(allocName(), r.id, ssid, bandEncryptionFor(r.band, encryption), key);
+    }
+  });
+}
+
+/** Explicitly edit/rename an existing shared SSID (`originalSsid`) across all radios. */
+export async function updateSharedSsidAcrossRadios(
+  radios: WifiRadio[],
+  originalSsid: string,
+  ssid: string,
+  encryption: string,
+  key: string
+): Promise<void> {
+  if (!isSsidValid(ssid)) throw new Error('Wi-Fi name must be 1–32 bytes.');
+  const bad = keyProblem(encryption, key);
+  if (bad) throw new Error(bad);
+  await runWirelessTx(async () => {
+    const allocName = await makeWifinetAllocator();
+    for (const r of radios) {
+      const bandEnc = bandEncryptionFor(r.band, encryption);
+      const clearKey = bandEnc === 'none' || bandEnc === 'owe';
+      const target = r.ssids.find((x) => x.ssid === originalSsid);
+      if (target?.ifaceId) {
+        await uciSet('wireless', target.ifaceId, {
+          ssid,
+          encryption: bandEnc,
+          ...(clearKey ? {} : { key })
+        });
+        if (clearKey) await uciDelete('wireless', target.ifaceId, 'key').catch(() => {});
+      } else {
+        await addWifinetIface(allocName(), r.id, ssid, bandEnc, key);
+      }
+    }
+  });
+}
+
+/** Delete all radio instances of a shared SSID across bands without touching other SSIDs. */
+export async function deleteSharedSsidAcrossRadios(radios: WifiRadio[], targetSsid: string): Promise<void> {
+  await runWirelessTx(async () => {
+    for (const r of radios) {
+      for (const s of r.ssids) {
+        if (s.ssid === targetSsid && s.ifaceId) {
+          await uciDelete('wireless', s.ifaceId);
+        }
+      }
+    }
+  });
+}
+
+export async function setRadioChannel(radioId: string, channel: string): Promise<void> {
+  await uciSet('wireless', radioId, { channel });
+  await uciApplyRollback();
+}
+
+export const ENC_OPTIONS = [
+  { v: 'psk2', label: 'WPA2-PSK (strong security)' },
+  { v: 'sae', label: 'WPA3-SAE (strong security)' },
+  { v: 'sae-mixed', label: 'WPA2-PSK/WPA3-SAE Mixed Mode (strong security) — Recommended' },
+  { v: 'sae-compat', label: 'WPA2-PSK/WPA3-SAE Compatibility Mode (strong security)' },
+  { v: 'psk-mixed', label: 'WPA-PSK/WPA2-PSK Mixed Mode (medium security)' },
+  { v: 'psk', label: 'WPA-PSK (weak security)' },
+  { v: 'owe', label: 'OWE (open network)' },
+  { v: 'none', label: 'No Encryption (open network)' }
+];
+
+export function bandEncOptions(band: WBand, current?: string) {
+  const opts = band === '6'
+    ? [
+        { v: 'sae', label: 'WPA3-SAE (strong security)' },
+        { v: 'owe', label: 'OWE (open network)' }
+      ]
+    : [...ENC_OPTIONS];
+  if (current && !opts.some((o) => o.v === current)) {
+    const match = ENC_OPTIONS.find((o) => o.v === current);
+    opts.push(match ?? { v: current, label: current });
+  }
+  return opts;
+}
+
+export function channelOptions(band: WBand, current: string, legal: (string | ChannelOption)[] = []): ChannelOption[] {
+  const normalized: ChannelOption[] = legal.map((item) =>
+    typeof item === 'string'
+      ? { channel: item, mhz: guessChannelMhz(band, item) }
+      : { channel: item.channel, mhz: item.mhz ?? guessChannelMhz(band, item.channel) }
+  );
+  const fallbackNums =
+    band === '5'
+      ? ['36', '40', '44', '48', '52', '56', '60', '64', '100', '104', '108', '112', '116', '132', '136', '140', '149', '153', '157', '161']
+      : band === '6'
+        ? ['1', '5', '9', '13', '17', '21', '37', '53', '69', '85']
+        : ['1', '6', '11', '2', '3', '4', '5', '7', '8', '9', '10'];
+  const base: ChannelOption[] = [
+    { channel: 'auto', mhz: null },
+    ...(normalized.length
+      ? normalized.filter((c) => c.channel !== 'auto')
+      : fallbackNums.map((channel) => ({ channel, mhz: guessChannelMhz(band, channel) })))
+  ];
+  if (current && !base.some((c) => c.channel === current)) {
+    base.splice(1, 0, { channel: current, mhz: guessChannelMhz(band, current) });
+  }
+  return base;
+}
+
+export function channelOptionLabel(opt: ChannelOption): string {
+  if (opt.channel === 'auto') return 'auto';
+  return opt.mhz ? `${opt.channel} (${opt.mhz} MHz)` : opt.channel;
+}
+
+const MODE_PREFIX: Record<WifiMode, string> = {
+  Legacy: 'NOHT',
+  N: 'HT',
+  AC: 'VHT',
+  AX: 'HE',
+  BE: 'EHT'
+};
+
+export function wifiModeFromHtmode(htmode: string): WifiMode {
+  const h = (htmode || '').toUpperCase();
+  if (h.startsWith('EHT')) return 'BE';
+  if (h.startsWith('HE')) return 'AX';
+  if (h.startsWith('VHT')) return 'AC';
+  if (h.startsWith('HT')) return 'N';
+  return 'Legacy';
+}
+
+export function supportedWifiModes(
+  hwmodes: string[] = [],
+  htmodes: string[] = [],
+  band: WBand = '?',
+  currentHtmode = ''
+): WifiMode[] {
+  const hw = new Set(hwmodes.map((m) => m.toLowerCase()));
+  const hasPref = (p: string) => htmodes.some((h) => h.toUpperCase().startsWith(p));
+  const curMode = currentHtmode ? wifiModeFromHtmode(currentHtmode) : null;
+  const out: WifiMode[] = [];
+
+  if (hw.size || htmodes.length) {
+    if (hw.has('a') || hw.has('b') || hw.has('g') || curMode === 'Legacy') out.push('Legacy');
+    if (hw.has('n') || hasPref('HT') || curMode === 'N') out.push('N');
+    if ((hw.has('ac') || hasPref('VHT') || curMode === 'AC') && (band !== '24' || curMode === 'AC')) out.push('AC');
+    if (hw.has('ax') || hasPref('HE') || curMode === 'AX') out.push('AX');
+    if (hw.has('be') || hasPref('EHT') || curMode === 'BE') out.push('BE');
+  } else if (band === '6') {
+    out.push('AX', 'BE');
+  } else if (band === '24') {
+    out.push('Legacy', 'N', 'AX', 'BE');
+  } else {
+    out.push('Legacy', 'N', 'AC', 'AX', 'BE');
+  }
+
+  if (curMode && !out.includes(curMode)) out.unshift(curMode);
+  return out;
+}
+
+const ALL_WIDTHS_BY_MODE: Record<WifiMode, { value: string; label: string; bw: number }[]> = {
+  Legacy: [{ value: 'NOHT', label: '20 MHz', bw: 20 }],
+  N: [
+    { value: 'HT20', label: '20 MHz', bw: 20 },
+    { value: 'HT40', label: '40 MHz', bw: 40 },
+    { value: 'HT40-', label: '40 MHz (below)', bw: 40 },
+    { value: 'HT40+', label: '40 MHz (above)', bw: 40 }
+  ],
+  AC: [
+    { value: 'VHT20', label: '20 MHz', bw: 20 },
+    { value: 'VHT40', label: '40 MHz', bw: 40 },
+    { value: 'VHT80', label: '80 MHz', bw: 80 },
+    { value: 'VHT160', label: '160 MHz', bw: 160 },
+    { value: 'VHT80+80', label: '80+80 MHz', bw: 80 }
+  ],
+  AX: [
+    { value: 'HE20', label: '20 MHz', bw: 20 },
+    { value: 'HE40', label: '40 MHz', bw: 40 },
+    { value: 'HE80', label: '80 MHz', bw: 80 },
+    { value: 'HE160', label: '160 MHz', bw: 160 }
+  ],
+  BE: [
+    { value: 'EHT20', label: '20 MHz', bw: 20 },
+    { value: 'EHT40', label: '40 MHz', bw: 40 },
+    { value: 'EHT80', label: '80 MHz', bw: 80 },
+    { value: 'EHT160', label: '160 MHz', bw: 160 },
+    { value: 'EHT320', label: '320 MHz', bw: 320 }
+  ]
+};
+
+export function widthOptionsForMode(
+  mode: WifiMode,
+  band: WBand = '?',
+  supportedHtmodes: string[] = [],
+  currentHtmode = ''
+): { value: string; label: string; bw: number }[] {
+  if (mode === 'Legacy') {
+    return currentHtmode === ''
+      ? [{ value: '', label: '20 MHz', bw: 20 }]
+      : [{ value: 'NOHT', label: '20 MHz', bw: 20 }];
+  }
+  const supSet = new Set(supportedHtmodes.map((h) => h.toUpperCase()));
+  const defs = ALL_WIDTHS_BY_MODE[mode];
+  let opts = defs.filter((d) => {
+    if (d.value.toUpperCase() === (currentHtmode || '').toUpperCase()) return true;
+    if (supSet.size) return supSet.has(d.value.toUpperCase());
+    if (d.value === 'HT40-' || d.value === 'HT40+' || d.value === 'VHT80+80') return false;
+    if (band === '24' && d.bw > 40) return false;
+    return true;
+  });
+  if (!opts.length) {
+    // Fallback to standard base widths for this mode if driver omits prefix variants
+    opts = defs.filter((d) => d.value !== 'HT40-' && d.value !== 'HT40+' && d.value !== 'VHT80+80' && (band !== '24' || d.bw <= 40));
+  }
+  if (currentHtmode && wifiModeFromHtmode(currentHtmode) === mode && !opts.some((o) => o.value === currentHtmode)) {
+    const bwMatch = /(\d+)/.exec(currentHtmode);
+    const bw = bwMatch ? Number(bwMatch[1]) : 20;
+    opts = [{ value: currentHtmode, label: `${bw} MHz (${currentHtmode})`, bw }, ...opts];
+  }
+  return opts;
+}
+
+export function switchWifiMode(
+  currentHtmode: string,
+  nextMode: WifiMode,
+  band: WBand = '?',
+  supportedHtmodes: string[] = []
+): string {
+  if (nextMode === 'Legacy') return 'NOHT';
+  const opts = widthOptionsForMode(nextMode, band, supportedHtmodes, '');
+  const curBwMatch = /(\d+)/.exec(currentHtmode || '');
+  const curBw = curBwMatch ? Number(curBwMatch[1]) : 80;
+  const exact = opts.find((o) => o.bw === curBw && !o.value.includes('+') && !o.value.includes('-'));
+  if (exact) return exact.value;
+  // Prefer highest width <= current or default standard width (HE80/VHT80/HT40/HT20)
+  const lower = [...opts].reverse().find((o) => o.bw <= curBw);
+  return lower?.value ?? opts[opts.length - 1]?.value ?? `${MODE_PREFIX[nextMode]}20`;
+}
+
+export function htmodeOptions(current: string, band: WBand = '?', supported: string[] = []): string[] {
+  const base = supported.length
+    ? [...supported]
+    : band === '24'
+      ? ['HT20', 'HT40', 'HE20', 'HE40']
+      : band === '6'
+        ? ['HE20', 'HE40', 'HE80', 'HE160', 'EHT80', 'EHT160', 'EHT320']
+        : ['HT20', 'HT40', 'VHT20', 'VHT40', 'VHT80', 'VHT160', 'HE20', 'HE40', 'HE80', 'HE160', 'EHT80', 'EHT160', 'EHT320'];
+  if (current && !base.includes(current)) base.unshift(current);
+  return base;
+}
+
+export function keyProblem(encryption: string, key: string, band: WBand = '?', enforcePolicy = true): string {
+  if (band === '6' && encryption !== 'sae' && encryption !== 'owe') {
+    return '6 GHz requires WPA3-SAE or OWE (open network).';
+  }
+  if (encryption === 'none' || encryption === 'owe') return '';
+  if (enforcePolicy) return passwordProblem(key, { maxLen: 63, label: 'Wi-Fi password' });
+  if (key.length < 8) return 'The Wi-Fi password needs at least 8 characters.';
+  if (key.length > 63) return 'The Wi-Fi password can be at most 63 characters.';
+  return '';
+}
+
+export function pwStrength(k: string): { label: string; color: string } {
+  const chk = inspectPassword(k, { maxLen: 63 });
+  if (chk.disallowedHint) return { label: 'Invalid char', color: 'var(--crit)' };
+  if (!chk.valid) return { label: 'Weak', color: 'var(--crit)' };
+  if (k.length < 12) return { label: 'Fair', color: 'var(--warn)' };
+  return { label: 'Strong', color: 'var(--good)' };
+}

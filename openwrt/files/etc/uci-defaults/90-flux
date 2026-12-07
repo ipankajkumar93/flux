@@ -1,0 +1,27 @@
+#!/bin/sh
+# Ensure uhttpd exposes the /ubus JSON-RPC endpoint Flux talks to.
+uci -q batch <<'EOF'
+set uhttpd.main.ubus_prefix='/ubus'
+EOF
+uci -q commit uhttpd
+/etc/init.d/uhttpd reload 2>/dev/null
+
+# Make browsers notice an upgrade. Package files all carry the SDK's fixed build
+# date, apk overwrites index.html in place (same inode) and its size never
+# changes (the hashed asset names have a fixed length), so uhttpd's ETag and
+# Last-Modified were IDENTICAL across versions: after an upgrade a browser got
+# "304 Not Modified" and kept running the old interface from its cache. This
+# script runs on every install and upgrade, so stamp the un-hashed files now.
+touch /www/flux/index.html /www/flux-home.html 2>/dev/null
+touch /www/flux/plugins/index.json /www/flux/plugins/*/*.js 2>/dev/null
+
+# rpcd ACL groups (flux, flux-readonly) are installed under
+# /usr/share/rpcd/acl.d/. Assign them to a login in /etc/config/rpcd, e.g.:
+#   config login
+#       option username 'root'
+#       option password '$p$root'
+#       list read  'flux'
+#       list write 'flux'
+/etc/init.d/rpcd reload 2>/dev/null
+
+exit 0

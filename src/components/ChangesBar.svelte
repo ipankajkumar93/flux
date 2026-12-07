@@ -1,0 +1,144 @@
+<script lang="ts">
+  import { onMount, onDestroy } from 'svelte';
+  import { stagedCount, externalUciConfigs } from '../lib/stores';
+  import { findExternalUciChanges } from '../lib/ubus';
+  import { fetchPendingDiffs, applyPendingChanges, discardPendingChanges, type DiffLine } from '../lib/uciTx';
+  import { toast } from '../lib/toast';
+
+  let reviewOpen = false;
+  let diffs: DiffLine[] = [];
+  let loading = false;
+  let busy = false;
+  let showRaw = false;
+
+  // Avoid flashing the bar mid-transaction during immediate Apply clicks (100-400ms);
+  // only show it if staged UCI changes actually remain uncommitted on the router.
+  let barVisible = false;
+  let showTimer: ReturnType<typeof setTimeout> | undefined;
+
+  $: if ($stagedCount > 0) {
+    if (!barVisible && !showTimer) {
+      showTimer = setTimeout(() => {
+        showTimer = undefined;
+        if ($stagedCount > 0) barVisible = true;
+      }, 1000);
+    }
+  } else {
+    if (showTimer) { clearTimeout(showTimer); showTimer = undefined; }
+    barVisible = false;
+  }
+
+  function onKey(e: KeyboardEvent) {
+    if (reviewOpen && e.key === 'Escape' && !busy) {
+      e.preventDefault();
+      reviewOpen = false;
+    }
+  }
+
+  onMount(() => {
+    window.addEventListener('keydown', onKey);
+    void findExternalUciChanges();
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  onDestroy(() => {
+    if (showTimer) clearTimeout(showTimer);
+  });
+
+  async function openReview() {
+    reviewOpen = true;
+    loading = true;
+    try {
+      diffs = await fetchPendingDiffs();
+    } catch {
+      diffs = [];
+      toast('Could not read pending changes', 'error');
+    } finally {
+      loading = false;
+    }
+  }
+
+  async function applyAll() {
+    busy = true;
+    try {
+      const cur = diffs.length ? diffs : await fetchPendingDiffs();
+      const res = await applyPendingChanges(cur);
+      reviewOpen = false;
+      toast(res.rollback ? 'Applied — confirm to keep changes' : 'All staged changes applied', 'success');
+    } catch {
+      toast('Could not apply staged changes', 'error');
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function discardAll() {
+    busy = true;
+    try {
+      await discardPendingChanges();
+      reviewOpen = false;
+      diffs = [];
+      toast('Unsaved changes discarded', 'info');
+    } catch {
+      toast('Could not discard changes', 'error');
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+{#if barVisible && $stagedCount > 0}
+  <div class="unsaved-bar" role="region" aria-label="Unsaved router changes">
+    <span><b>Unsaved changes ({$stagedCount})</b></span>
+    <button class="btn sm" type="button" on:click={openReview} disabled={busy}>Review</button>
+    <button class="btn sm" type="button" on:click={discardAll} disabled={busy}>Discard</button>
+    <button class="btn sm primary" type="button" on:click={applyAll} disabled={busy}>Apply</button>
+  </div>
+{:else if $externalUciConfigs.length > 0}
+  <div class="unsaved-bar" role="region" aria-label="Uncommitted external UCI changes">
+    <span><b>External changes ({$externalUciConfigs.join(', ')})</b></span>
+    <button class="btn sm" type="button" on:click={openReview} disabled={busy}>Review</button>
+    <button class="btn sm" type="button" on:click={discardAll} disabled={busy}>Discard</button>
+  </div>
+{/if}
+
+{#if reviewOpen}
+  <div class="overlay" role="presentation" on:click={(e) => { if (e.target === e.currentTarget && !busy) reviewOpen = false; }}>
+    <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="chg-title">
+      <h3 id="chg-title">Review pending changes</h3>
+      {#if loading}
+        <p class="hint">Reading staged changes from the router…</p>
+      {:else if !diffs.length}
+        <p class="hint">No pending UCI changes remain on this session.</p>
+      {:else}
+        <ul class="diff-list">
+          {#each diffs as d}
+            <li>
+              <span class="diff-sum">{d.summary}</span>
+              {#if showRaw}
+                <code class="diff-raw">{d.op} {d.config}.{d.section}{d.option ? '.' + d.option : ''}{d.value ? ' = ' + d.value : ''}</code>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+        <label class="raw-chk"><input type="checkbox" bind:checked={showRaw} /> Show technical UCI keys</label>
+      {/if}
+      <div class="row">
+        <button class="btn" type="button" on:click={() => (reviewOpen = false)} disabled={busy}>Close</button>
+        {#if diffs.length}
+          <button class="btn" type="button" on:click={discardAll} disabled={busy}>Discard all</button>
+          <button class="btn primary" type="button" on:click={applyAll} disabled={busy}>{busy ? 'Applying…' : 'Apply changes'}</button>
+        {/if}
+      </div>
+    </div>
+  </div>
+{/if}
+
+<style>
+  .dlg { width: min(520px, 94vw); background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 24px; box-shadow: 0 30px 80px -20px rgba(0,0,0,.45); }
+  .dlg h3 { margin: 0 0 12px; font-size: 18px; }
+  .diff-list { margin: 0 0 14px; padding-left: 18px; max-height: 45vh; overflow-y: auto; display: grid; gap: 8px; font-size: 14px; }
+  .diff-raw { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+  .raw-chk { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); margin-bottom: 14px; cursor: pointer; }
+  .row { display: flex; gap: 10px; justify-content: flex-end; }
+</style>

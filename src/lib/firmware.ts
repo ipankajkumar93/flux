@@ -1,0 +1,207 @@
+// Firmware upgrade, backup/restore (cgi-backup + cgi-io), keep-list, ASU check, and factory reset.
+import { get } from 'svelte/store';
+import { call, getSession } from './ubus';
+import { getBoard } from './net';
+import { capabilities, hasUbusMethod } from './capabilities';
+import { rebootingState } from './stores';
+
+export interface FwInfo { model: string; firmware: string; target?: string; }
+
+export async function firmwareInfo(): Promise<FwInfo> {
+  const b = await getBoard();
+  return { model: b.model, firmware: b.firmware, target: b.target };
+}
+
+export interface UploadResult { size: number; checksum: string; sha256sum?: string }
+
+export async function uploadFirmware(file: File): Promise<UploadResult> {
+  const fd = new FormData();
+  fd.append('sessionid', getSession());
+  fd.append('filename', '/tmp/firmware.img');
+  fd.append('filemode', '600');
+  fd.append('filedata', file, file.name);
+  const res = await fetch('/cgi-bin/cgi-upload', { method: 'POST', body: fd });
+  if (res.status === 404) throw new Error('cgi-io missing');
+  if (!res.ok) throw new Error(`upload failed (HTTP ${res.status})`);
+  return res.json();
+}
+
+export interface TestResult { code: number; stdout: string; stderr: string }
+
+export async function testFirmware(): Promise<TestResult> {
+  const r = await call<any>('rpc-sys', 'upgrade_test', {});
+  return { code: Number(r?.code ?? 0), stdout: String(r?.stdout ?? ''), stderr: String(r?.stderr ?? '') };
+}
+
+export async function flashFirmware(keepSettings: boolean): Promise<void> {
+  rebootingState.set({ active: true, startedAt: Date.now(), reason: 'Flashing firmware & rebooting…' });
+  await call('rpc-sys', 'upgrade_start', { keep: keepSettings });
+}
+
+export async function cleanFirmware(): Promise<void> {
+  await call('rpc-sys', 'upgrade_clean', {}).catch(() => {});
+}
+
+const BACKUP_PATH = '/tmp/flux-backup.tar.gz';
+
+function triggerDownload(blob: Blob, hostname: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const stamp = new Date().toISOString().slice(0, 10);
+  a.href = url;
+  a.download = `backup-${hostname || 'router'}-${stamp}.tar.gz`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+/** Create and download a config backup archive (tries LuCI cgi-backup, falls back to sysupgrade + cgi-download). */
+export async function downloadBackup(): Promise<void> {
+  const b = await getBoard().catch(() => ({ hostname: 'router' } as any));
+
+  // Prefer LuCI's native /cgi-bin/cgi-backup when present; fallback to sysupgrade + cgi-download.
+  try {
+    const r = await call<any>('file', 'exec', { command: 'sysupgrade', params: ['-b', BACKUP_PATH] });
+    if (!r || typeof r.code !== 'number' || r.code === 0) {
+      const body = new URLSearchParams({ sessionid: getSession(), path: BACKUP_PATH, filename: 'backup.tar.gz' });
+      const res = await fetch('/cgi-bin/cgi-download', { method: 'POST', body });
+      if (res.ok) {
+        triggerDownload(await res.blob(), b.hostname);
+        await call('file', 'exec', { command: 'rm', params: ['-f', BACKUP_PATH] }).catch(() => {});
+        return;
+      }
+      if (res.status === 404) {
+        const luciRes = await fetch('/cgi-bin/cgi-backup', {
+          method: 'POST',
+          body: new URLSearchParams({ sessionid: getSession() })
+        });
+        if (luciRes.ok) {
+          triggerDownload(await luciRes.blob(), b.hostname);
+          return;
+        }
+        throw new Error('cgi-io missing');
+      }
+    }
+  } catch (e: any) {
+    if (e?.message === 'cgi-io missing') throw e;
+  }
+  throw new Error('Could not create backup');
+}
+
+export async function restoreBackup(file: File): Promise<void> {
+  const path = '/tmp/flux-restore.tar.gz';
+  const fd = new FormData();
+  fd.append('sessionid', getSession());
+  fd.append('filename', path);
+  fd.append('filemode', '600');
+  fd.append('filedata', file, file.name);
+  const up = await fetch('/cgi-bin/cgi-upload', { method: 'POST', body: fd });
+  if (up.status === 404) throw new Error('cgi-io missing');
+  if (!up.ok) throw new Error(`upload failed (HTTP ${up.status})`);
+  const r = await call<any>('file', 'exec', { command: 'sysupgrade', params: ['-r', path] });
+  if (r && typeof r.code === 'number' && r.code !== 0) {
+    throw new Error(String(r.stderr || `restore exited ${r.code}`));
+  }
+  rebootingState.set({ active: true, startedAt: Date.now(), reason: 'Restoring settings & rebooting…' });
+  await call('system', 'reboot', {}).catch(() =>
+    call('file', 'exec', { command: '/sbin/reboot' }).catch(() => {})
+  );
+}
+
+export async function loadKeepList(): Promise<string> {
+  try {
+    const r = await call<any>('file', 'read', { path: '/etc/sysupgrade.conf' });
+    return String(r?.data ?? '');
+  } catch { return ''; }
+}
+
+export async function saveKeepList(text: string): Promise<void> {
+  await call('file', 'write', { path: '/etc/sysupgrade.conf', data: text, mode: 0o644 });
+}
+
+async function hasAclAccess(scope: string, object: string, fn: string): Promise<boolean> {
+  try {
+    const r = await call<{ access?: boolean }>('session', 'access', { scope, object, function: fn }, { retries: 0 });
+    return Boolean(r?.access);
+  } catch {
+    return false;
+  }
+}
+
+export async function factoryReset(): Promise<void> {
+  const caps = get(capabilities);
+  // listObjects('*') reveals registered methods even when the rpcd ACL denies them,
+  // so verify session.access before calling rpc-sys.factory and fall back on denial.
+  if (hasUbusMethod(caps, 'rpc-sys', 'factory') && await hasAclAccess('ubus', 'rpc-sys', 'factory')) {
+    rebootingState.set({ active: true, startedAt: Date.now(), reason: 'Resetting router to factory defaults…' });
+    try {
+      await call('rpc-sys', 'factory', {}, { timeoutMs: 60_000, retries: 0 });
+      return;
+    } catch (e: any) {
+      // Network drop / timeout after rpc-sys.factory usually means the router is already rebooting.
+      if (e?.code === -1 || e?.code === 7) return;
+      rebootingState.set({ active: false, startedAt: 0, reason: '' });
+      if (e?.code !== 6 && e?.code !== -32002) throw e;
+    }
+  }
+
+  // Stock LuCI (luci-mod-system.json) grants `/sbin/firstboot -r -y` rather than `-y` alone.
+  if (await hasAclAccess('file', '/sbin/firstboot -r -y', 'exec')) {
+    rebootingState.set({ active: true, startedAt: Date.now(), reason: 'Resetting router to factory defaults…' });
+    try {
+      const r2 = await call<any>('file', 'exec', { command: '/sbin/firstboot', params: ['-r', '-y'] }, { timeoutMs: 60_000, retries: 0 });
+      if (r2 && typeof r2.code === 'number' && r2.code !== 0) {
+        rebootingState.set({ active: false, startedAt: 0, reason: '' });
+        const detail = String(r2.stderr || r2.stdout || '').trim();
+        throw new Error(detail ? `Factory reset failed: ${detail}` : `Factory reset failed (exit ${r2.code})`);
+      }
+      return;
+    } catch (e: any) {
+      if (e?.code === -1 || e?.code === 7) return;
+      rebootingState.set({ active: false, startedAt: 0, reason: '' });
+      if (e?.code !== 6 && e?.code !== -32002) throw e;
+    }
+  }
+
+  // Fallback for rpcd ACLs (like flux.json) that grant /sbin/firstboot -y instead of rpc-sys.factory.
+  // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","file","exec",{"command":"/sbin/firstboot","params":["-y"]}]}'
+  const runFirstboot = (command: string) =>
+    call<any>('file', 'exec', { command, params: ['-y'] }, { timeoutMs: 60_000, retries: 0 });
+
+  let res: any;
+  try {
+    res = await runFirstboot('/sbin/firstboot');
+  } catch (e: any) {
+    if (e?.code === 4 || e?.code === 6 || e?.code === -32002) {
+      try {
+        res = await runFirstboot('firstboot');
+      } catch (e2: any) {
+        if (e2?.code === 6 || e2?.code === -32002) {
+          throw new Error('Factory reset denied by router ACL (neither rpc-sys.factory nor /sbin/firstboot -y/-r -y is permitted).');
+        }
+        throw new Error(e2?.message || 'Factory reset was rejected or timed out');
+      }
+    } else {
+      throw new Error(e?.message || 'Factory reset was rejected or timed out');
+    }
+  }
+  if (res && typeof res.code === 'number' && res.code !== 0) {
+    const detail = String(res.stderr || res.stdout || '').trim();
+    throw new Error(detail ? `Factory reset failed: ${detail}` : `Factory reset failed (exit ${res.code})`);
+  }
+
+  rebootingState.set({ active: true, startedAt: Date.now(), reason: 'Resetting router to factory defaults…' });
+  await call('system', 'reboot', {}, { retries: 0 }).catch(() =>
+    call('file', 'exec', { command: '/sbin/reboot' }, { retries: 0 }).catch(() => {})
+  );
+}
+
+/** Browser-side check against OpenWrt's Attended Sysupgrade overview JSON. */
+export async function checkOpenWrtRelease(): Promise<{ latest: string; url: string } | null> {
+  try {
+    const r = await fetch('https://sysupgrade.openwrt.org/json/v1/overview.json', { cache: 'no-store' });
+    if (!r.ok) return null;
+    const j = await r.json();
+    const latest = String(j?.latest?.[0] || '');
+    return latest ? { latest, url: 'https://firmware-selector.openwrt.org/' } : null;
+  } catch { return null; }
+}

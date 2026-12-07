@@ -1,0 +1,23 @@
+{
+  "skills": {
+    "enabled": true
+  },
+  "hooksConfig": {
+    "enabled": true
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear",
+        "hooks": [
+          {
+            "name": "openwrt-flux-bootstrap",
+            "type": "command",
+            "command": "node \"${GEMINI_PROJECT_DIR:-.}/.gemini/hooks/session-start.mjs\"",
+            "timeout": 5000
+          }
+        ]
+      }
+    ]
+  }
+}

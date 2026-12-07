@@ -1,0 +1,288 @@
+name: Release packages
+
+# Build the Flux OpenWRT packages and publish them to a GitHub Release.
+#
+# Build the Flux OpenWrt 25.12+ (.apk) packages and publish them to a GitHub Release.
+#
+# Trigger: push a version tag, e.g.
+#     git tag v0.2.0 && git push origin v0.2.0
+# Builds `.apk` (apk) packages for OpenWrt 25.12.x and future releases:
+# `flux` (core), `flux-full` (meta), and `flux-mesh`.
+#
+# You can also run it by hand from the Actions tab (workflow_dispatch) to get
+# the artifacts without cutting a release.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write        # needed to create the GitHub Release
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Typecheck, test & build SPA
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+
+  build:
+    name: Build apk (OpenWrt ${{ matrix.release }})
+    needs: verify
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # OpenWrt 25.12+ (apk/.apk)
+          - release: '25.12.6'
+            arch: 'x86_64-25.12.6'
+            fmt: apk
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          # Full history so manual (workflow_dispatch) runs can read the latest
+          # release tag for the package version — see "Determine package version".
+          fetch-depth: 0
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build the SPA
+        run: npm run build
+
+      - name: Determine package version
+        id: ver
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            # strip a leading "v" from the tag: v0.2.0 -> 0.2.0
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            # Manual run (workflow_dispatch): use the latest v* tag, or package.json
+            # version, falling back to openwrt/Makefile if neither exists.
+            VERSION="$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null | sed 's/^v//')"
+            [ -n "$VERSION" ] || VERSION="$(node -e "console.log(require('./package.json').version)" 2>/dev/null || true)"
+            [ -n "$VERSION" ] || VERSION="$(sed -n 's/^PKG_VERSION:=//p' openwrt/Makefile)"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Building Flux ${VERSION} (${{ matrix.fmt }})"
+
+      - name: Assemble the SDK feed
+        run: |
+          set -eux
+          # The gh-action-sdk mounts FEED_DIR as an OpenWRT package feed and
+          # looks for a package directory named after the package. Build a
+          # clean feed containing just our package: Makefile + files + the
+          # freshly built SPA under files/www/flux/.
+          rm -rf feed
+          mkdir -p feed/flux
+          cp openwrt/Makefile feed/flux/Makefile
+          cp -r openwrt/files feed/flux/files
+          cp -r openwrt/files-mesh feed/flux/files-mesh   # flux-mesh package payload
+          cp -r openwrt/files-full feed/flux/files-full   # flux-full payload (HTTPS uci-defaults)
+          mkdir -p feed/flux/files/www/flux
+          cp -r dist/. feed/flux/files/www/flux/
+          # Stamp the version derived above into the package Makefile.
+          sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=${{ steps.ver.outputs.version }}/" feed/flux/Makefile
+          grep '^PKG_VERSION' feed/flux/Makefile
+
+      - name: Build packages (OpenWRT SDK)
+        uses: openwrt/gh-action-sdk@main
+        env:
+          ARCH: ${{ matrix.arch }}
+          FEED_DIR: ${{ github.workspace }}/feed
+          FEEDNAME: flux
+          # One source package `flux`; its compile emits all three .ipk/.apk
+          # (flux, flux-full, flux-mesh). Listing the sub-package
+          # names here fails: the SDK runs `make package/<name>/compile` per name
+          # and only the source dir `flux` is a valid target.
+          PACKAGES: flux
+          # Our feed is assembled fresh (not a git checkout), so the action's
+          # init-script shfmt check — which runs `git diff` inside the feed —
+          # errors out (exit 128) and is misreported as "not formatted". We ship
+          # no *.init scripts, so the check is moot; disable it explicitly.
+          NO_SHFMT_CHECK: 1
+          V: s
+          # Signing + feed index. PRIVATE_KEY -> private-key.pem (EC prime256v1)
+          # signs the apk packages + packages.adb. INDEX=1 runs `make package/index`.
+          INDEX: 1
+          PRIVATE_KEY: ${{ secrets.APK_KEY }}
+
+      - name: Collect built packages and feed
+        env:
+          HAVE_APK_KEY: ${{ secrets.APK_KEY != '' }}
+        run: |
+          set -eux
+          FMT='${{ matrix.fmt }}'
+          mkdir -p "out/$FMT/pkgs" "out/$FMT/feed"
+          FEED_DIR="$(find bin/packages -type d -name flux | head -n1)"
+          [ -n "$FEED_DIR" ] || { echo "::error::feed dir not found under bin/packages"; exit 1; }
+          cp -r "$FEED_DIR"/. "out/$FMT/feed/"
+          find "$FEED_DIR" -type f -name 'flux*.apk' -exec cp -v {} "out/$FMT/pkgs/" \;
+          [ "$HAVE_APK_KEY" = true ] \
+            || echo "::warning title=apk feed signed with a throwaway key::the APK_KEY repository secret is empty or not visible to this job"
+          echo "--- feed ---";  ls -l "out/$FMT/feed"
+          echo "--- pkgs ---";  ls -l "out/$FMT/pkgs"
+          if [ -z "$(ls -A "out/$FMT/pkgs")" ]; then
+            echo "::error::No packages were produced; check the SDK build log above."
+            exit 1
+          fi
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: flux-${{ matrix.fmt }}
+          path: out
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    if: github.ref_type == 'tag'
+    steps:
+      - name: Download all built packages
+        uses: actions/download-artifact@v7
+        with:
+          path: dist-packages
+          merge-multiple: true
+
+      - name: List release assets
+        run: ls -lR dist-packages
+
+      - name: Create / update the release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist-packages/*/pkgs/*
+          fail_on_unmatched_files: true
+          generate_release_notes: true
+          body: |
+            ## Flux ${{ github.ref_name }}
+
+            A modern web interface for OpenWRT (an alternative to LuCI).
+
+            **One-line install from the signed feed (OpenWrt 25.12+ &amp; newer):**
+
+            ```sh
+            wget -qO- https://ipankajkumar93.github.io/flux/install.sh | sh
+            ```
+
+            **Or install a downloaded `.apk` file directly:**
+
+            ```sh
+            apk add ./flux-*.apk            # core, HTTP only
+            apk add ./flux-full-*.apk       # + HTTPS, Wi-Fi scan, firmware/backup, WoL
+            ```
+
+            **Which file do I download?** Install **`flux-full-*.apk`** — it pulls in `flux` (core UI) plus HTTPS, Wi-Fi scan, firmware upgrade and Wake-on-LAN. Both packages are architecture-independent (`PKGARCH:=all`) and work on every OpenWrt 25.12+ router model.
+
+            **Manual feed setup & docs:**
+            https://ipankajkumar93.github.io/flux/
+
+            See [openwrt/README.md](https://github.com/ipankajkumar93/flux/blob/main/openwrt/README.md)
+            for minimal/core installs and post-install notes.
+
+  pages:
+    name: Publish package feed (GitHub Pages)
+    needs: build
+    runs-on: ubuntu-latest
+    # Deploy on release tags, and on manual runs so the landing site can be
+    # updated without cutting a release (the feed is rebuilt at the latest
+    # released version — see "Determine package version").
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    # Job-level permissions replace the workflow's. Pages deploys via OIDC.
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Checkout (for public keys + site page)
+        uses: actions/checkout@v5
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies & build mock UI demo
+        run: npm ci && VITE_MOCK=true npx vite build --outDir _site/demo
+
+      - name: Download built feeds
+        uses: actions/download-artifact@v7
+        with:
+          path: dist-packages
+          merge-multiple: true
+
+      - name: Assemble the feed site
+        run: |
+          set -eux
+          mkdir -p _site
+          # Signed apk repository as emitted by the 25.12 SDK (INDEX=1):
+          # packages.adb + individually signed .apk packages.
+          if [ -d dist-packages/apk/feed ]; then
+            cp -r dist-packages/apk/feed _site/apk
+            cp -r dist-packages/apk/feed _site/snapshot
+          fi
+          # Public signing key (EC P-256).
+          if [ -f keys/flux.pem ]; then
+            mkdir -p _site/keys
+            cp keys/flux.pem _site/keys/
+          fi
+          # Landing site (site/ = page, logo, OG image) and the screenshots it embeds.
+          [ -d site ] && cp -r site/. _site/
+          [ -d docs/screenshots ] && { mkdir -p _site/screenshots; cp docs/screenshots/*.png _site/screenshots/; }
+          # Serve files verbatim (no Jekyll processing of Packages.gz etc.).
+          touch _site/.nojekyll
+          ls -lR _site
+
+      # ONE-TIME MANUAL SETUP: GitHub Pages must be enabled on the repository
+      # with Source = "GitHub Actions" (Settings -> Pages -> Build and
+      # deployment). The workflow token can deploy to an existing Pages site
+      # but is NOT allowed to create one (configure-pages' `enablement: true`
+      # fails with "Resource not accessible by integration").
+      # ALSO ONE-TIME: enabling Pages auto-creates the `github-pages`
+      # environment with a policy that only lets `main` deploy, so this
+      # tag-triggered job is rejected ("Tag v* is not allowed to deploy to
+      # github-pages due to environment protection rules"). Add a deployment
+      # rule for tags matching `v*` under Settings -> Environments ->
+      # github-pages. Then re-run this job (or push the next tag).
+      - name: Configure Pages
+        uses: actions/configure-pages@v6
+
+      - name: Upload site
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+      - name: Deploy
+        id: deploy
+        uses: actions/deploy-pages@v5
