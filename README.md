@@ -1,0 +1,157 @@
+<div align="center">
+
+<a href="https://ipankajkumar93.github.io/flux/"><picture><source media="(prefers-color-scheme: dark)" srcset="site/logo-dark.svg"><img src="site/logo.svg" alt="Flux" width="280"></picture></a>
+
+### A modern, offline-first web UI for OpenWrt 25.12+
+
+Plain-language workflows, visual network & VLAN maps, and anti-lockout auto-rollback over standard OpenWrt `ubus` / `rpcd` / UCI — running alongside LuCI without touching it.
+
+[![Website](https://img.shields.io/badge/website-ipankajkumar93.github.io%2Fflux-0fb5c4)](https://ipankajkumar93.github.io/flux/)
+[![Live Demo](https://img.shields.io/badge/live%20demo-try%20mock%20UI-17b26a)](https://ipankajkumar93.github.io/flux/demo/)
+![OpenWrt](https://img.shields.io/badge/OpenWrt-25.12%2B%20apk-00B5E2)
+![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
+
+<a href="https://ipankajkumar93.github.io/flux/demo/"><img src="docs/screenshots/network-map.png" alt="Flux — Network Map" width="860"></a>
+
+</div>
+
+---
+
+- **Try the UI without a router:** [Open Live Interactive Mock Demo](https://ipankajkumar93.github.io/flux/demo/) *(sign in with any username/password)*
+- **Download packages:** [GitHub Releases (`.apk`)](https://github.com/ipankajkumar93/flux/releases)
+
+---
+
+## Install on OpenWrt 25.12+ (`apk`)
+
+Run on your router via SSH (or **LuCI → System → Custom Commands**). LuCI stays untouched at `/cgi-bin/luci`.
+
+### One-line install (recommended)
+
+```sh
+wget -qO- https://ipankajkumar93.github.io/flux/install.sh | sh
+```
+
+Optional flags: `--core` (minimal HTTP-only `flux`) or `--with-mesh` (`flux-full` + `flux-mesh`).
+
+### Manual signed feed install
+
+```sh
+mkdir -p /etc/apk/keys /etc/apk/repositories.d
+wget -O /etc/apk/keys/flux.pem https://ipankajkumar93.github.io/flux/keys/flux.pem
+echo 'https://ipankajkumar93.github.io/flux/apk/packages.adb' > /etc/apk/repositories.d/flux.list
+apk update && apk add flux-full
+```
+
+### Offline `.apk` install
+
+Download `flux-*.apk` / `flux-full-*.apk` from [Releases](https://github.com/ipankajkumar93/flux/releases) and install on the router (`PKGARCH:=all` — works on every architecture):
+
+```sh
+apk add ./flux-full-*.apk
+```
+
+Open **`https://<router-ip>/flux/`** (or `http://` for core `flux`) and sign in with your router `root` password.
+
+### Upgrade & Uninstall
+
+- **Browser upgrade:** **System & Diagnostics → Software → Check for updates → Update now**
+- **CLI upgrade:** `apk update && apk add --upgrade flux-full`
+- **Clean uninstall:** `apk del flux-mesh flux-full flux`
+
+---
+
+## What Flux Includes
+
+- **Overview & Devices:** Network Map, physical link speeds (`100M`, `1GbE`, `2.5GbE`, `10GbE`), connected clients drawer, static DHCP leases, per-device blocking, Wake-on-LAN, and `⌘K` command palette.
+- **Wi-Fi & Mesh:** Multi-band / All-Bands SSID management (WPA2/WPA3/OWE/6 GHz), guest network wizard, channel congestion scanner, AP/Repeater mode switcher, Wi-Fi QR codes, and `flux-mesh` (`dawn` + `umdns`).
+- **Network, VLANs & WAN:** WAN (`DHCP`/`PPPoE`/`Static`/VLAN), Dual-WAN (`mwan3`), DDNS, IPv6, LAN/DHCP/DNS (`dnsmasq` + static hosts/CNAMEs), interface controls, DSA `bridge-vlan`, and isolated VLAN + Wi-Fi **Network Segments**.
+- **Security & Traffic:** Live throughput chart, `vnstat2` + `nlbwmon` history, CAKE SQM QoS, `fw4` zones/rules & hardware offloading, port forwarding, DMZ, UPnP, Adblock/BanIP, and weekly Parental Controls.
+- **VPN:** WireGuard server (browser keygen, QR + `.conf`), WireGuard/OpenVPN clients, policy routing (`pbr`), and Tailscale.
+- **System & Diagnostics:** **LED Configuration** (Night Mode, triggers, `netdev` interval/modes + LuCI Device picker), USB SMB/DLNA, Startup Services & Cron, Network Doctor, Ping/Traceroute/DNS, Firmware sysupgrade & backups, Software manager (`apk`), System/Kernel logs, and read-only (`flux-readonly`) support.
+- **Safety & Footprint:** Timed anti-lockout auto-rollback (`uci apply` + `uci confirm`), management-subnet/radio warnings, pending LuCI change detection, `Where to verify in LuCI` breadcrumbs on every screen, and **276.5 KB gzipped** (`765.5 KB` raw) across all code-split screens.
+
+---
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/devices.png" alt="Devices"><br><b>Devices.</b> Static leases, per-device blocking, Wi-Fi kick, and Wake-on-LAN.</td>
+    <td width="50%"><img src="docs/screenshots/wireless.png" alt="Wireless"><br><b>Wireless.</b> Multi-band SSIDs, security modes, channels, and TX power.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/segments.png" alt="Network Segments"><br><b>Network Segments.</b> Isolated VLAN + Wi-Fi templates with DSA port mapping.</td>
+    <td width="50%"><img src="docs/screenshots/leds.png" alt="LED Configuration"><br><b>LED Configuration.</b> Night Mode, kernel triggers, and LuCI-style Device picker.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/firewall.png" alt="Firewall"><br><b>Firewall.</b> fw4 zones, forwarding, traffic rules, and offloading.</td>
+    <td width="50%"><img src="docs/screenshots/vpn.png" alt="VPN"><br><b>VPN.</b> WireGuard server/client setup, OpenVPN, policy routing, and Tailscale.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/traffic.png" alt="Traffic Monitor"><br><b>Traffic Monitor.</b> Live 1-second HiDPI throughput chart and interface totals.</td>
+    <td width="50%"><img src="docs/screenshots/parental.png" alt="Parental Controls"><br><b>Parental Controls.</b> Weekly internet schedules and instant device pause.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/software.png" alt="Software"><br><b>Software.</b> Self-updates, 1-click Feature Apps, and apk package management.</td>
+    <td width="50%"><img src="docs/screenshots/command-palette.png" alt="Command palette"><br><b>⌘K Command Palette.</b> Instant jump to any screen or tool.</td>
+  </tr>
+</table>
+
+<details>
+<summary><b>More screenshots (Wi-Fi, WAN, LAN, QoS, Security, Administration &amp; Wizard)</b></summary>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/guest-network.png" alt="Guest Network"><br><b>Guest Network.</b> Isolated 2.4 &amp; 5 GHz guest Wi-Fi with QR sharing.</td>
+    <td width="50%"><img src="docs/screenshots/channel-scanner.png" alt="Channel Scanner"><br><b>Channel Scanner.</b> Nearby interference chart and 1-click clearest channel.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/mesh.png" alt="Mesh Wi-Fi"><br><b>Mesh Wi-Fi.</b> Multi-router SSID &amp; 802.11r/k/v roaming controls.</td>
+    <td width="50%"><img src="docs/screenshots/wan.png" alt="Internet WAN"><br><b>Internet (WAN).</b> Live WAN status, ping test, DHCP/PPPoE/VLAN config.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/lan-dhcp.png" alt="LAN &amp; DHCP"><br><b>LAN &amp; DHCP.</b> Subnet, DHCP pool, lease time, and Option 6 DNS.</td>
+    <td width="50%"><img src="docs/screenshots/lan-dns.png" alt="DNS &amp; Local Names"><br><b>DNS &amp; Local Names.</b> Upstream DNS presets, rebind protection, and local hosts.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/lan-vlans.png" alt="Bridge VLANs &amp; Routes"><br><b>Ports, VLANs &amp; Routes.</b> DSA bridge VLAN filtering and static IPv4 routes.</td>
+    <td width="50%"><img src="docs/screenshots/qos.png" alt="Smart Queue QoS"><br><b>Smart Queue (QoS).</b> CAKE SQM tuning to eliminate bufferbloat.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/protection.png" alt="Network Protection"><br><b>Network Protection.</b> Adblock, BanIP, custom lists, and AdGuard Home link.</td>
+    <td width="50%"><img src="docs/screenshots/firmware.png" alt="Firmware &amp; Backup"><br><b>Firmware &amp; Backup.</b> Sysupgrade verification, backups, and keep-lists.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/administration.png" alt="Administration"><br><b>Administration.</b> Hostname, timezone, NTP, SSH, HTTPS, and reboot schedule.</td>
+    <td width="50%"><img src="docs/screenshots/setup-wizard.png" alt="Guided Setup Wizard"><br><b>Guided Setup Wizard.</b> 4-step router setup flow.</td>
+  </tr>
+</table>
+
+</details>
+
+---
+
+## Local Development, Mock Demo & Package Builds
+
+```sh
+npm install
+npm run dev                      # Interactive UI with mock router at http://localhost:5173
+ROUTER=192.168.1.1 npm run dev   # Proxy /ubus to a live OpenWrt router
+npm run check                    # Svelte + TypeScript checks
+npm test                         # Unit, 25.12 contract & failure-path tests
+npm run build                    # Build plain dist/ for OpenWrt packaging
+npm run build:demo               # Build static mock UI demo into dist-demo/
+
+# Build OpenWrt 25.12+ (.apk) packages locally via Docker SDK (run `npm run build` first):
+./scripts/test/build-apk.sh 0.1.0 /tmp/flux-apk
+```
+
+See [`openwrt/README.md`](openwrt/README.md), [`keys/README.md`](keys/README.md), and [`scripts/test/README.md`](scripts/test/README.md) for packaging and release details.
+
+---
+
+## Credits
+
+Maintained by **Pankaj Kumar** · <https://pankaj.xyz> · Originally created by **Krish Paul** (<https://github.com/bidhata/untangled>) · Licensed **GPL-3.0-or-later**<br>
+Source: <https://github.com/ipankajkumar93/flux> · Issues: <https://github.com/ipankajkumar93/flux/issues>

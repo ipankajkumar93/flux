@@ -1,0 +1,78 @@
+<script lang="ts">
+  import { onDestroy } from 'svelte';
+
+  // Viewport-aware, touch-friendly "?" help tooltip that never clips inside
+  // overflow-x tables or near screen edges.
+  export let text: string;
+
+  let btn: HTMLButtonElement;
+  let open = false;
+  let x = 0;
+  let y = 0;
+  let placeBelow = false;
+
+  function reposition() {
+    if (!btn) return;
+    const r = btn.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const tipW = Math.min(270, vw - 24);
+    const half = tipW / 2;
+    x = Math.max(12 + half, Math.min(vw - 12 - half, r.left + r.width / 2));
+    placeBelow = r.top < 110;
+    y = placeBelow ? r.bottom + 8 : r.top - 8;
+  }
+
+  function show() {
+    reposition();
+    open = true;
+  }
+  function hide() {
+    open = false;
+  }
+  function toggle(e: MouseEvent) {
+    e.stopPropagation();
+    if (open) hide();
+    else show();
+  }
+  function onDocClick(e: MouseEvent) {
+    if (open && btn && !btn.contains(e.target as Node)) open = false;
+  }
+  function onKey(e: KeyboardEvent) {
+    if (open && e.key === 'Escape') open = false;
+  }
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('click', onDocClick);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', hide, true);
+  }
+  onDestroy(() => {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('click', onDocClick);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', hide, true);
+    }
+  });
+</script>
+
+<button
+  bind:this={btn}
+  type="button"
+  class="help"
+  aria-label="Help"
+  aria-expanded={open}
+  on:mouseenter={show}
+  on:mouseleave={hide}
+  on:focus={show}
+  on:blur={hide}
+  on:click={toggle}
+>?</button>
+
+{#if open}
+  <div
+    class="help-float"
+    class:below={placeBelow}
+    role="tooltip"
+    style="left:{x}px;top:{y}px"
+  >{text}</div>
+{/if}

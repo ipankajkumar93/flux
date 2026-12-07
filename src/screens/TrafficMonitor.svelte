@@ -1,0 +1,240 @@
+<script lang="ts">
+  import { onMount, onDestroy } from 'svelte';
+  import { getDevices, getWan, formatBytes } from '../lib/net';
+  import { theme } from '../lib/stores';
+  import LuciMap from '../components/LuciMap.svelte';
+
+  const N = 60;
+  type History = { down: number[]; up: number[]; peak: number };
+  const history = new Map<string, History>();
+  let down: number[] = Array(N).fill(0);
+  let up: number[] = Array(N).fill(0);
+  let curDown = 0, curUp = 0, peak = 0;
+  let wanDev = '';
+  let selected = '';
+  let rows: { name: string; down: number; up: number; total: number }[] = [];
+  let error = '';
+
+  let prev = new Map<string, { rx: number; tx: number }>();
+  let prevTs = 0;
+  let canvas: HTMLCanvasElement;
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let hoverIdx: number | null = null;
+
+  function css(v: string) {
+    return getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  }
+
+  function fmtRate(mbps: number): { val: string; unit: string } {
+    if (mbps >= 1000) return { val: (mbps / 1000).toFixed(2), unit: 'Gbps' };
+    if (mbps < 1 && mbps > 0) return { val: Math.round(mbps * 1000).toString(), unit: 'Kbps' };
+    return { val: mbps.toFixed(1), unit: 'Mbps' };
+  }
+
+  let sampling = false;
+  async function sample() {
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (sampling) return;
+    sampling = true;
+    try {
+      if (!wanDev) wanDev = (await getWan()).device || '';
+      const devs = await getDevices();
+      const now = performance.now();
+      const dt = prevTs ? (now - prevTs) / 1000 : 0;
+
+      const next = new Map<string, { rx: number; tx: number }>();
+      const table: typeof rows = [];
+
+      for (const d of devs) {
+        next.set(d.name, { rx: d.rxBytes, tx: d.txBytes });
+        const p = prev.get(d.name);
+        let dMbps = 0, uMbps = 0;
+        if (p && dt > 0) {
+          dMbps = Math.max(0, ((d.rxBytes - p.rx) * 8) / dt / 1e6);
+          uMbps = Math.max(0, ((d.txBytes - p.tx) * 8) / dt / 1e6);
+        }
+        table.push({ name: d.name, down: dMbps, up: uMbps, total: d.rxBytes + d.txBytes });
+
+        const h = history.get(d.name) ?? { down: Array(N).fill(0), up: Array(N).fill(0), peak: 0 };
+        h.down = [...h.down.slice(1), dMbps];
+        h.up = [...h.up.slice(1), uMbps];
+        h.peak = Math.max(h.peak, dMbps);
+        history.set(d.name, h);
+      }
+      prev = next; prevTs = now;
+
+      if (!selected) selected = wanDev || table[0]?.name || '';
+      rows = table.filter((r) => r.total > 0).sort((a, b) => b.total - a.total).slice(0, 10);
+      error = '';
+      showSelected();
+    } catch {
+      error = 'Could not read traffic counters from the router.';
+    } finally {
+      sampling = false;
+    }
+  }
+
+  function showSelected() {
+    const h = history.get(selected);
+    if (h) {
+      down = h.down; up = h.up; peak = h.peak;
+      curDown = h.down[N - 1]; curUp = h.up[N - 1];
+    } else {
+      down = Array(N).fill(0); up = Array(N).fill(0);
+      peak = 0; curDown = 0; curUp = 0;
+    }
+    draw();
+  }
+
+  $: isWan = !!selected && selected === wanDev;
+  $: if ($theme && canvas) requestAnimationFrame(draw);
+
+  function select(name: string) {
+    selected = name;
+    showSelected();
+  }
+
+  function draw() {
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const W = Math.max(320, Math.round(rect.width || 800));
+    const H = 260;
+    if (canvas.width !== W * dpr || canvas.height !== H * dpr) {
+      canvas.width = W * dpr;
+      canvas.height = H * dpr;
+    }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const padL = 52, padB = 22, padT = 12, padR = 12;
+    const gw = W - padL - padR, gh = H - padT - padB;
+    ctx.clearRect(0, 0, W, H);
+    const rawMax = Math.max(...down, ...up, 0.5);
+    const maxV = rawMax < 5 ? Math.max(1, Math.ceil(rawMax)) : Math.ceil(rawMax / 5) * 5;
+    ctx.font = '11.5px ui-monospace,Menlo,Consolas,monospace';
+    ctx.textBaseline = 'middle';
+    const line = css('--line'), muted = css('--muted'), ink = css('--ink');
+
+    for (let i = 0; i <= 4; i++) {
+      const y = padT + gh * (i / 4);
+      ctx.strokeStyle = line; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+      ctx.fillStyle = muted; ctx.textAlign = 'right';
+      const v = maxV * (1 - i / 4);
+      ctx.fillText(v < 10 && v % 1 !== 0 ? v.toFixed(1) : String(Math.round(v)), padL - 8, y);
+    }
+    ctx.textAlign = 'center'; ctx.fillStyle = muted;
+    ctx.fillText('now', W - padR - 14, H - 8);
+    ctx.fillText('-60s', padL + 14, H - 8);
+
+    const X = (i: number) => padL + gw * (i / (N - 1));
+    const Y = (v: number) => padT + gh * (1 - v / maxV);
+
+    const series = (arr: number[], stroke: string, fill: string) => {
+      ctx.beginPath(); ctx.moveTo(X(0), Y(arr[0]));
+      for (let i = 1; i < N; i++) ctx.lineTo(X(i), Y(arr[i]));
+      ctx.lineTo(X(N - 1), padT + gh); ctx.lineTo(X(0), padT + gh); ctx.closePath();
+      const g = ctx.createLinearGradient(0, padT, 0, padT + gh);
+      g.addColorStop(0, fill); g.addColorStop(1, 'transparent');
+      ctx.fillStyle = g; ctx.fill();
+      ctx.beginPath(); ctx.moveTo(X(0), Y(arr[0]));
+      for (let i = 1; i < N; i++) ctx.lineTo(X(i), Y(arr[i]));
+      ctx.strokeStyle = stroke; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.stroke();
+      ctx.beginPath(); ctx.arc(X(N - 1), Y(arr[N - 1]), 3.5, 0, 7); ctx.fillStyle = stroke; ctx.fill();
+    };
+    series(down, css('--accent') || '#2563eb', 'rgba(37,99,235,.22)');
+    series(up, css('--good') || '#16a34a', 'rgba(22,163,74,.18)');
+
+    if (hoverIdx !== null && hoverIdx >= 0 && hoverIdx < N) {
+      const hx = X(hoverIdx);
+      ctx.strokeStyle = muted; ctx.setLineDash([3, 3]); ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(hx, padT); ctx.lineTo(hx, padT + gh); ctx.stroke();
+      ctx.setLineDash([]);
+      const d = fmtRate(down[hoverIdx]), u = fmtRate(up[hoverIdx]);
+      ctx.fillStyle = ink; ctx.textAlign = hoverIdx > N * 0.6 ? 'right' : 'left';
+      ctx.fillText(`-${N - 1 - hoverIdx}s  ↓ ${d.val} ${d.unit}  ↑ ${u.val} ${u.unit}`, hoverIdx > N * 0.6 ? hx - 8 : hx + 8, padT + 10);
+    }
+  }
+
+  function onPointerMove(e: MouseEvent) {
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const padL = 52, padR = 12;
+    const rel = (e.clientX - rect.left - padL) / Math.max(1, rect.width - padL - padR);
+    hoverIdx = Math.max(0, Math.min(N - 1, Math.round(rel * (N - 1))));
+    draw();
+  }
+
+  onMount(() => {
+    sample();
+    timer = setInterval(sample, 1000);
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => draw()) : null;
+    if (ro && canvas) ro.observe(canvas);
+    return () => { ro?.disconnect(); };
+  });
+  onDestroy(() => clearInterval(timer));
+
+  $: dFmt = fmtRate(curDown);
+  $: uFmt = fmtRate(curUp);
+  $: pFmt = fmtRate(peak);
+</script>
+
+<div class="page-head">
+  <div>
+    <div class="breadcrumb">Traffic &amp; QoS</div>
+    <h1>Traffic Monitor</h1>
+    <p>Live HiDPI throughput per interface, updated every second. Hover the chart for exact readings.</p>
+  </div>
+</div>
+
+{#if error}
+  <div class="panel"><div class="panel-b" style="color:var(--crit)">{error}</div></div>
+{:else}
+  <div class="traffic-big">
+    <div class="tbox"><div class="k"><i style="background:var(--accent)"></i> {isWan ? 'Download' : 'Received'}</div><div class="v">{dFmt.val}<small> {dFmt.unit}</small></div></div>
+    <div class="tbox"><div class="k"><i style="background:var(--good)"></i> {isWan ? 'Upload' : 'Sent'}</div><div class="v">{uFmt.val}<small> {uFmt.unit}</small></div></div>
+    <div class="tbox"><div class="k">{isWan ? 'Peak download' : 'Peak received'}</div><div class="v">{pFmt.val}<small> {pFmt.unit}</small></div></div>
+    <div class="tbox"><div class="k">Interface</div><div class="v" style="font-size:18px">{selected || '—'}</div></div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-h"><h2>Throughput</h2><span class="sub">{selected || '—'} · last 60 s · Mbps</span></div>
+    <div class="chartwrap">
+      <canvas bind:this={canvas} style="width:100%;height:260px" on:mousemove={onPointerMove} on:mouseleave={() => { hoverIdx = null; draw(); }}></canvas>
+    </div>
+  </div>
+
+  <div class="panel" style="margin-top:18px">
+    <div class="panel-h"><h2>Interfaces</h2><span class="sub">totals since boot</span></div>
+    <div style="overflow-x:auto">
+      <table class="clients">
+        <thead><tr><th>Interface</th><th>Received</th><th>Sent</th><th>Total transferred</th></tr></thead>
+        <tbody>
+          {#each rows as r}
+            {@const rd = fmtRate(r.down)}
+            {@const ru = fmtRate(r.up)}
+            <tr class:sel={r.name === selected} on:click={() => select(r.name)}>
+              <td class="mono"><button class="ifname" aria-pressed={r.name === selected}>{r.name}</button></td>
+              <td class="mono">{rd.val} {rd.unit}</td>
+              <td class="mono">{ru.val} {ru.unit}</td>
+              <td class="mono">{formatBytes(r.total)}</td>
+            </tr>
+          {/each}
+          {#if !rows.length}
+            <tr><td colspan="4" style="color:var(--muted);padding:22px">Collecting counters…</td></tr>
+          {/if}
+        </tbody>
+      </table>
+    </div>
+  </div>
+{/if}
+
+<LuciMap maxWidth="none" rows={[
+  { what: 'Realtime interface throughput & packet counters (read-only)', luci: 'Status → Realtime Graphs → Traffic' }
+]} />
+
+<style>
+  .ifname { background: none; border: 0; padding: 0; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+</style>

@@ -1,0 +1,388 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createMockRouter, ubusError } from './helpers/mockRouter';
+import { getAssociatedCountsByIfname } from '../src/lib/mgmtGuard';
+import {
+  loadWireless, saveWireless, addSsidToRadio, deleteSsid,
+  addSharedSsidAcrossRadios, updateSharedSsidAcrossRadios, deleteSharedSsidAcrossRadios,
+  parseTxpowerList, txpowerRangeHint, bandEncOptions, channelOptions, channelOptionLabel,
+  wifiModeFromHtmode, supportedWifiModes, widthOptionsForMode, switchWifiMode,
+  keyProblem, pwStrength, ssidProblem
+} from '../src/lib/wireless';
+import { loadGuests, saveGuest, setAllGuestsEnabled, createGuest } from '../src/lib/guest';
+import { scan, joinNetwork } from '../src/lib/repeater';
+import { loadApState, applyWiredAp, applyWirelessWds, applyRouterMode } from '../src/lib/apMode';
+import {
+  toSlug, collectOwnedSections, suggestFreeVlan, suggestFreeSubnet,
+  validateSegment, extractSegmentsFromUci, buildSegmentWriteOps, buildSegmentDeleteOps,
+  type Segment
+} from '../src/lib/segmentsModel';
+import {
+  detectSwitchInventory, buildEnableVlanModeOps, buildDisableVlanModeOps, buildSegmentVlanAndPortOps
+} from '../src/lib/vlanAdapters';
+import { loadSegmentsSnapshot } from '../src/lib/segments';
+
+test('wireless pure helpers handle 2.4/5/6 GHz bands, channels, txpower sentinels, HT/VHT/HE/EHT modes, and passwords', () => {
+  const tx = parseTxpowerList([
+    { dbm: 255, mw: 99999, active: false },
+    { dbm: 20, mw: 100, active: true },
+    { dbm: 10, mw: 10, active: false }
+  ]);
+  assert.deepEqual(tx, [{ dbm: 10, mw: 10, active: false }, { dbm: 20, mw: 100, active: true }]);
+  assert.match(txpowerRangeHint({ txpowerOptions: tx, activeTxPower: 20 }), /10–20 dBm/);
+
+  assert.deepEqual(bandEncOptions('6').map((o) => o.v), ['sae', 'owe']);
+  assert.match(keyProblem('psk2', 'ValidPass1!', '6') || '', /6 GHz requires/);
+  assert.equal(pwStrength('ValidPass123!').label, 'Strong');
+  assert.equal(pwStrength('Bad$Pass`1').label, 'Invalid char');
+
+  const chs = channelOptions('5', '36', [{ channel: '36', mhz: 5180 }, { channel: '149', mhz: 5745 }]);
+  assert.equal(channelOptionLabel(chs[0]), 'auto');
+  assert.equal(channelOptionLabel(chs[1]), '36 (5180 MHz)');
+
+  assert.equal(wifiModeFromHtmode('EHT320'), 'BE');
+  assert.equal(wifiModeFromHtmode('HE80'), 'AX');
+  assert.equal(wifiModeFromHtmode('VHT80'), 'AC');
+  assert.equal(wifiModeFromHtmode('HT40'), 'N');
+  assert.equal(wifiModeFromHtmode('NOHT'), 'Legacy');
+
+  assert.deepEqual(supportedWifiModes(['b', 'g', 'n', 'ax'], ['HT20', 'HE40'], '24'), ['Legacy', 'N', 'AX']);
+  assert.equal(widthOptionsForMode('AX', '5', ['HE20', 'HE40', 'HE80'], 'HE80').some((w) => w.value === 'HE80'), true);
+  assert.equal(switchWifiMode('HE80', 'AC', '5', ['VHT20', 'VHT40', 'VHT80']), 'VHT80');
+  assert.equal(switchWifiMode('HE80', 'Legacy', '24', []), 'NOHT');
+});
+
+test('wireless.ts loads radios, validates and saves SSIDs/shared SSIDs, and reverts on failure', async () => {
+  const router = createMockRouter({
+    uci: {
+      wireless: {
+        radio0: { '.type': 'wifi-device', band: '5g', channel: '36', htmode: 'HE80', country: 'US' },
+        default_radio0: { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'lan', ssid: 'Home-5G', encryption: 'sae-mixed', key: 'ValidPass1!', wmm: '1' },
+        radio1: { '.type': 'wifi-device', band: '2g', channel: '6', htmode: 'HE20', country: 'US' },
+        default_radio1: { '.type': 'wifi-iface', device: 'radio1', mode: 'ap', network: 'lan', ssid: 'Home-2G', encryption: 'sae-mixed', key: 'ValidPass1!', wmm: '1' }
+      }
+    },
+    handlers: {
+      'network.wireless.status': () => ({
+        radio0: { config: { band: '5g', channel: 36 }, interfaces: [{ section: 'default_radio0', ifname: 'phy0-ap0' }] },
+        radio1: { config: { band: '2g', channel: 6 }, interfaces: [{ section: 'default_radio1', ifname: 'phy1-ap0' }] }
+      }),
+      'iwinfo.freqlist': (p) => p.device === 'phy0-ap0'
+        ? { results: [{ channel: 36, mhz: 5180 }, { channel: 52, mhz: 5260, restricted: true }] }
+        : { results: [{ channel: 1, mhz: 2412 }, { channel: 6, mhz: 2437 }] },
+      'iwinfo.txpowerlist': () => ({ results: [{ dbm: 10, mw: 10 }, { dbm: 20, mw: 100, active: true }] }),
+      'iwinfo.info': () => ({ txpower: 20, hwmodes: ['a', 'n', 'ac', 'ax'], htmodes: ['HE20', 'HE40', 'HE80'] }),
+      'iwinfo.htmodes': () => ({ htmodes: ['HE20', 'HE40', 'HE80'] }),
+      'iwinfo.hwmodes': () => ({ hwmodes: ['a', 'n', 'ac', 'ax'] })
+    }
+  });
+
+  try {
+    const radios = await loadWireless();
+    assert.equal(radios.length, 2);
+    assert.equal(radios[0].band, '24');
+    assert.equal(radios[1].band, '5');
+    assert.deepEqual(radios[1].legalChannels, [{ channel: '36', mhz: 5180 }]);
+
+    // Bad txpower rejected before staging
+    await assert.rejects(() => saveWireless({ ...radios[1], txpower: '28' }, radios[1]), /0 to 20 dBm/);
+    assert.match(ssidProblem({ ...radios[1].ssids[0], macfilter: 'allow', maclist: [] }, '5'), /Add at least one MAC/);
+
+    await saveWireless({
+      ...radios[1],
+      channel: '36',
+      ssids: [{ ...radios[1].ssids[0], encryption: 'none', roaming: true }]
+    }, radios[1]);
+    assert.equal(router.uci.wireless.default_radio0.key, undefined);
+    assert.equal(router.uci.wireless.default_radio0.ieee80211r, '1');
+
+    await addSsidToRadio('radio0', 'Extra-5G', 'sae-mixed', 'ValidPass1!', true, 'lan', '5');
+    assert.ok(router.uci.wireless.wifinet0);
+
+    const updated = await loadWireless();
+    await addSharedSsidAcrossRadios(updated, 'SharedWiFi', 'sae-mixed', 'ValidPass1!');
+    const afterAdd = await loadWireless();
+    assert.equal(afterAdd.every((r) => r.ssids.some((s) => s.ssid === 'SharedWiFi')), true);
+
+    await updateSharedSsidAcrossRadios(afterAdd, 'SharedWiFi', 'SharedWiFi2', 'sae-mixed', 'ValidPass2!');
+    await deleteSharedSsidAcrossRadios(await loadWireless(), 'SharedWiFi2');
+    assert.equal((await loadWireless()).some((r) => r.ssids.some((s) => s.ssid === 'SharedWiFi2')), false);
+
+    await deleteSsid('wifinet0');
+    assert.equal(router.uci.wireless.wifinet0, undefined);
+  } finally {
+    router.restore();
+  }
+});
+
+test('guest.ts provisions isolated guest stack on 2.4/5 GHz radios (skipping 6 GHz) and toggles guests', async () => {
+  const router = createMockRouter({
+    uci: {
+      network: { lan: { '.type': 'interface' } },
+      dhcp: { lan: { '.type': 'dhcp' } },
+      firewall: { lan: { '.type': 'zone', name: 'lan' } },
+      wireless: {
+        radio0: { '.type': 'wifi-device', band: '2g', channel: '6' },
+        radio1: { '.type': 'wifi-device', band: '5g', channel: '36' },
+        radio2: { '.type': 'wifi-device', band: '6g', channel: '5' }
+      }
+    }
+  });
+  try {
+    await createGuest('Home-Guest', 'GuestPass1!', 'sae-mixed');
+    assert.equal(router.uci.network.guest.ipaddr, '192.168.3.1');
+    assert.equal(router.uci.dhcp.guest.interface, 'guest');
+    assert.equal(router.uci.firewall.guest.input, 'REJECT');
+
+    const guests = await loadGuests();
+    assert.equal(guests.length, 2); // 2.4 & 5 GHz only, skips 6 GHz
+    assert.equal(guests.every((g) => g.isolate), true);
+
+    await setAllGuestsEnabled(guests, false);
+    assert.equal((await loadGuests()).every((g) => g.disabled), true);
+
+    await saveGuest({ ...guests[0], ssid: 'Visitors', encryption: 'none', disabled: false });
+    assert.equal(router.uci.wireless[guests[0].ifaceId].ssid, 'Visitors');
+  } finally {
+    router.restore();
+  }
+});
+
+test('repeater.ts scans across radios, maps encryption, and joins upstream network on wwan', async () => {
+  const router = createMockRouter({
+    uci: {
+      network: { lan: { '.type': 'interface' } },
+      firewall: { wan: { '.type': 'zone', name: 'wan', network: ['wan'] } },
+      wireless: {
+        radio0: { '.type': 'wifi-device', band: '5g', channel: '36' },
+        radio1: { '.type': 'wifi-device', band: '2g', channel: '6' }
+      }
+    },
+    handlers: {
+      'iwinfo.scan': (p) => ({
+        results: p.device === 'radio0'
+          ? [{ ssid: 'Upstream', bssid: '11:22:33:44:55:66', signal: -52, encryption: { enabled: true, authentication: ['sae', 'psk'] } }]
+          : [{ ssid: 'Upstream', bssid: '11:22:33:44:55:67', signal: -74, encryption: { enabled: true, authentication: ['psk'] } }]
+      })
+    }
+  });
+  try {
+    const res = await scan();
+    assert.equal(res.length, 1);
+    assert.equal(res[0].radio, 'radio0');
+    assert.equal(res[0].encryption, 'sae-mixed');
+
+    await joinNetwork(res[0], 'UplinkPass1!');
+    assert.equal(router.uci.network.wwan.proto, 'dhcp');
+    assert.ok(router.uci.firewall.wan.network.includes('wwan'));
+    assert.ok(Object.values(router.uci.wireless).some((s: any) => s.mode === 'sta' && s.network === 'wwan'));
+  } finally {
+    router.restore();
+  }
+});
+
+test('apMode.ts detects router/wired_ap/WDS modes and transitions safely with 90s rollback', async () => {
+  const router = createMockRouter({
+    uci: {
+      network: {
+        cfg_br: { '.type': 'device', name: 'br-lan', type: 'bridge', ports: ['lan1', 'lan2'] },
+        lan: { '.type': 'interface', proto: 'static', device: 'br-lan', ipaddr: '192.168.1.1', netmask: '255.255.255.0' },
+        wan: { '.type': 'interface', proto: 'dhcp', device: 'eth1' },
+        wan6: { '.type': 'interface', proto: 'dhcpv6' }
+      },
+      dhcp: { lan: { '.type': 'dhcp', ignore: '0' } },
+      wireless: {
+        radio0: { '.type': 'wifi-device', band: '5g' },
+        default_radio0: { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', ssid: 'Main', encryption: 'sae-mixed', key: 'ValidPass1!' }
+      }
+    },
+    handlers: {
+      'rc.list': () => ({ firewall: { enabled: true }, odhcpd: { enabled: true } }),
+      'network.interface.dump': () => ({ interface: [{ interface: 'lan', 'ipv4-address': [{ address: '192.168.1.1' }] }] })
+    }
+  });
+  try {
+    const st1 = await loadApState();
+    assert.equal(st1.currentMode, 'router');
+    assert.equal(st1.canBridgeWanPort, true);
+
+    await applyWiredAp({
+      state: st1, lanProto: 'static', lanIp: '192.168.1.2', lanNetmask: '255.255.255.0',
+      lanGateway: '192.168.1.1', lanDns: '192.168.1.1', includeWanPort: true,
+      disableServices: true, syncWifi: true, wifiSsid: 'Main', wifiEncryption: 'sae-mixed',
+      wifiKey: 'ValidPass1!', fastRoaming: true
+    });
+    assert.equal(router.uci.network.wan.disabled, '1');
+    assert.ok(router.uci.network.cfg_br.ports.includes('eth1'));
+    assert.equal(router.uci.dhcp.lan.ignore, '1');
+
+    const st2 = await loadApState();
+    assert.equal(st2.currentMode, 'wired_ap');
+    assert.equal(st2.wanInLanBridge, true);
+
+    await applyWirelessWds({
+      state: st2,
+      uplink: { ssid: 'RootAP', signal: 4, locked: true, bssid: 'AA:BB:CC:DD:EE:FF', radio: 'radio0', bandLabel: '5 GHz', encryption: 'sae-mixed' },
+      uplinkKey: 'ValidPass1!',
+      lanProto: 'dhcp', lanIp: '', lanNetmask: '255.255.255.0', lanGateway: '', lanDns: '', disableServices: false
+    });
+    const st3 = await loadApState();
+    assert.equal(st3.currentMode, 'wireless_wds');
+
+    await applyRouterMode(st3, '192.168.1.1', '255.255.255.0');
+    const st4 = await loadApState();
+    assert.equal(st4.currentMode, 'router');
+    assert.equal(st4.wanInLanBridge, false);
+  } finally {
+    router.restore();
+  }
+});
+
+test('segmentsModel, vlanAdapters, and segments snapshot cover DSA, swconfig, single-NIC, PVID, and GbE port speeds', async () => {
+  assert.equal(toSlug('Guest Wi-Fi #1!'), 'guest_wi_fi');
+  assert.equal(suggestFreeVlan([10, 20], 10), 30);
+
+  const dsaUci = {
+    network: {
+      cfg_br: { '.type': 'device', name: 'br-lan', type: 'bridge', ports: ['lan1', 'lan2', 'lan3'] },
+      lan: { '.type': 'interface', device: 'br-lan.1', proto: 'static', ipaddr: '192.168.1.1', netmask: '255.255.255.0' },
+      lan_vlan_1: { '.type': 'bridge-vlan', device: 'br-lan', vlan: '1', ports: ['lan1:u*', 'lan2:u*', 'lan3:u*'] }
+    },
+    dhcp: { lan: { '.type': 'dhcp' } },
+    wireless: { radio0: { '.type': 'wifi-device', band: '5g' } },
+    firewall: { lan: { '.type': 'zone', name: 'lan' } }
+  };
+
+  const invDsa = detectSwitchInventory({}, dsaUci.network);
+  assert.equal(invDsa.model, 'dsa');
+  assert.equal(invDsa.needsVlanMigration, false);
+  assert.equal(invDsa.mgmtVlanId, 1);
+
+  const flatInv = detectSwitchInventory({}, {
+    cfg_br: { '.type': 'device', name: 'br-lan', type: 'bridge', ports: ['lan1', 'lan2'] },
+    lan: { '.type': 'interface', device: 'br-lan', proto: 'static', ipaddr: '192.168.1.1' }
+  });
+  assert.equal(flatInv.needsVlanMigration, true);
+  assert.equal(buildEnableVlanModeOps(flatInv).length, 2);
+  assert.equal(buildDisableVlanModeOps(invDsa).length, 2);
+
+  // swconfig detection + single-NIC detection
+  const invSw = detectSwitchInventory(
+    { switch: { switch0: { ports: [{ num: 0, device: 'eth0' }, { num: 1, role: 'lan' }, { num: 2, role: 'lan' }] } } },
+    { lan: { '.type': 'interface', ifname: 'eth0.1' }, v1: { '.type': 'switch_vlan', device: 'switch0', vlan: '1', ports: '0t 1 2' } }
+  );
+  assert.equal(invSw.model, 'swconfig');
+  assert.deepEqual(invSw.lanPorts, ['1', '2']);
+  assert.equal(detectSwitchInventory({}, { lan: { '.type': 'interface', device: 'eth0' } }).model, 'none');
+
+  assert.equal(suggestFreeSubnet(dsaUci as any, 20), '192.168.20.1');
+
+  const seg: Segment = {
+    slug: 'iot', name: 'IoT', preset: 'iot', vlanId: 20, gatewayIp: '192.168.20.1', netmask: '255.255.255.0',
+    dhcpEnabled: true, dhcpStart: 100, dhcpLimit: 100, dhcpLeasetime: '12h', dhcpDns: '1.1.1.3',
+    internetAccess: true, interSegment: 'lan_to_seg', routerAdmin: false, wifiIsolate: true,
+    ssids: [{ ssid: 'Home-IoT', encryption: 'psk2', key: 'ValidPass1!', radios: ['radio0'], hidden: false, isolate: true, ieee80211w: '1' }],
+    ports: { lan3: 'untagged' }
+  };
+
+  const val = validateSegment(seg, {
+    uci: dsaUci, vlanRows: invDsa.vlanRows,
+    radios: [{ id: 'radio0', bandLabel: '5 GHz', band: '5', maxSsids: 4, existingOtherSsids: 1 }],
+    hasSwitchVlan: true, mgmtVlanId: 1, mgmtIfaceName: 'lan', mgmtUntaggedPorts: ['lan1', 'lan2', 'lan3'],
+    isEdit: false, existingSegments: []
+  });
+  assert.equal(val.errors.length, 0);
+  assert.equal(val.warnings.length, 1);
+
+  // Moving last mgmt port must fail validation
+  const badLastMgmt = validateSegment({ ...seg, ports: { lan1: 'untagged' } }, {
+    uci: dsaUci, vlanRows: invDsa.vlanRows, radios: [{ id: 'radio0', bandLabel: '5 GHz', band: '5', maxSsids: 4, existingOtherSsids: 0 }],
+    hasSwitchVlan: true, mgmtVlanId: 1, mgmtIfaceName: 'lan', mgmtUntaggedPorts: ['lan1'],
+    isEdit: false, existingSegments: []
+  });
+  assert.match(badLastMgmt.errors[0], /last untagged port/);
+
+  // Write + extract + delete round-trip
+  const vlanOps = buildSegmentVlanAndPortOps(seg.slug, seg.vlanId, seg.ports, invDsa);
+  const writeOps = buildSegmentWriteOps(seg, dsaUci, vlanOps, 'br-lan');
+  assert.ok(writeOps.some((o) => o.config === 'network' && o.name === 'seg_iot'));
+  assert.ok(writeOps.some((o) => o.config === 'firewall' && o.name === 'seg_iot_lan'));
+
+  const appliedUci = structuredClone(dsaUci) as any;
+  appliedUci.network.seg_iot = { '.type': 'interface', device: 'br-lan.20', ipaddr: '192.168.20.1', netmask: '255.255.255.0' };
+  appliedUci.network.seg_iot_vlan = { '.type': 'bridge-vlan', device: 'br-lan', vlan: '20', ports: ['lan3:u*'] };
+  appliedUci.dhcp.seg_iot = { '.type': 'dhcp', interface: 'seg_iot', start: '100', limit: '100', leasetime: '12h', dhcp_option: ['6,1.1.1.3'] };
+  appliedUci.wireless.seg_iot_radio0_1 = { '.type': 'wifi-iface', device: 'radio0', network: 'seg_iot', ssid: 'Home-IoT', encryption: 'psk2', key: 'ValidPass1!', isolate: '1' };
+  appliedUci.firewall.seg_iot = { '.type': 'zone', name: 'IoT', network: ['seg_iot'] };
+  appliedUci.firewall.seg_iot_wan = { '.type': 'forwarding', src: 'IoT', dest: 'wan' };
+  appliedUci.firewall.seg_iot_lan = { '.type': 'forwarding', src: 'lan', dest: 'IoT' };
+
+  const extracted = extractSegmentsFromUci(appliedUci, detectSwitchInventory({}, appliedUci.network).vlanRows);
+  assert.equal(extracted.length, 1);
+  assert.equal(extracted[0].slug, 'iot');
+  assert.equal(extracted[0].interSegment, 'lan_to_seg');
+  assert.equal(collectOwnedSections('iot', appliedUci).firewall.length, 3);
+  assert.ok(buildSegmentDeleteOps('iot', appliedUci).length >= 6);
+
+  // loadSegmentsSnapshot integration including GbE port link speed formatting
+  const router = createMockRouter({
+    uci: appliedUci,
+    handlers: {
+      'luci-rpc.getBoardJSON': () => ({ network: { lan: { ports: ['lan1', 'lan2', 'lan3'] } } }),
+      'luci-rpc.getNetworkDevices': () => ({
+        lan1: { up: true, link: { carrier: true, speed: 2500 } },
+        lan2: { up: true, link: { carrier: true, speed: 1000 } },
+        lan3: { up: true, link: { carrier: true, speed: 100 } }
+      }),
+      'network.interface.dump': () => ({ interface: [{ interface: 'lan', 'ipv4-address': [{ address: '192.168.1.1' }] }] })
+    }
+  });
+  try {
+    const snap = await loadSegmentsSnapshot();
+    assert.equal(snap.portStates.lan1.speed, '2.5GbE');
+    assert.equal(snap.portStates.lan2.speed, '1GbE');
+    assert.equal(snap.portStates.lan3.speed, '100M');
+  } finally {
+    router.restore();
+  }
+});
+
+test('mgmtGuard, segments, and apMode handle 25.12 luci-rpc wireless fallback and CIDR netmasks', async () => {
+  const router = createMockRouter({
+    objects: { iwinfo: { devices: {}, info: {} } },
+    uci: {
+      network: {
+        cfg_br: { '.type': 'device', name: 'br-lan', type: 'bridge', ports: ['lan1'] },
+        lan: { '.type': 'interface', proto: 'static', device: 'br-lan', ipaddr: '192.168.10.1/22' }
+      },
+      dhcp: { lan: { '.type': 'dhcp' } },
+      wireless: {
+        radio0: { '.type': 'wifi-device', band: '5g' },
+        wifinet0: { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', ssid: 'TestNet' }
+      },
+      firewall: {}
+    },
+    handlers: {
+      'network.wireless.status': () => ubusError(2), // 25.12 INVALID_ARGUMENT fallback trigger
+      'luci-rpc.getWirelessDevices': () => ({
+        radio0: { interfaces: [{ ifname: 'phy0-ap0', section: 'wifinet0' }] }
+      }),
+      'iwinfo.devices': () => ({ devices: ['phy0-ap0'] }),
+      'iwinfo.info': () => ({ max_ap: 8 }),
+      'hostapd.phy0-ap0.get_clients': () => ({ clients: { 'AA:BB:CC:DD:EE:01': {}, 'AA:BB:CC:DD:EE:02': {} } })
+    }
+  });
+  try {
+    const counts = await getAssociatedCountsByIfname();
+    assert.equal(counts['phy0-ap0'], 2);
+
+    const ap = await loadApState();
+    assert.equal(ap.lanIp, '192.168.10.1');
+    assert.equal(ap.lanNetmask, '255.255.252.0');
+
+    const snap = await loadSegmentsSnapshot();
+    assert.equal(snap.radios[0].maxSsids, 8);
+  } finally {
+    router.restore();
+  }
+});

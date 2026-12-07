@@ -1,0 +1,805 @@
+<script lang="ts">
+  import Help from './Help.svelte';
+  import PasswordInput from './PasswordInput.svelte';
+  import SegmentPortMap from './SegmentPortMap.svelte';
+  import TagInput from './TagInput.svelte';
+  import {
+    applyWithRollback, discardSegmentStagedChanges, previewStagedChanges, stageUciOps,
+    type SegmentsSnapshot
+  } from '../lib/segments';
+  import {
+    PRESET_DEFAULTS, WIFI_ENC_LABELS, buildSegmentWriteOps, collectOwnedSections,
+    segVlanSection, suggestFreeSubnet, suggestFreeVlan, toSlug, validateSegment,
+    type InterSegmentPolicy, type PortMode, type Segment, type SegmentPreset, type SegmentSsid
+  } from '../lib/segmentsModel';
+  import { buildSegmentVlanAndPortOps } from '../lib/vlanAdapters';
+  import { isIpv4, isIpv6, maskToPrefix, passwordProblem } from '../lib/validate';
+  import type { DiffLine } from '../lib/uciTx';
+  import { toast } from '../lib/toast';
+  import { portal } from '../lib/uiMotion';
+
+  interface Props {
+    open: boolean;
+    snapshot: SegmentsSnapshot;
+    editing: Segment | null;
+    initialPreset?: SegmentPreset;
+    onSaved: () => void;
+    onClose: () => void;
+  }
+
+  let { open, snapshot, editing, initialPreset = 'iot', onSaved, onClose }: Props = $props();
+
+  const STEPS = ['Purpose', 'Network', 'Access', 'Wi-Fi', 'Ports', 'Review'] as const;
+
+  let step = $state(0);
+  let form = $state<Segment>(makeInitial(null, 'iot'));
+  let slugEdited = $state(false);
+  let busy = $state(false);
+  let showTech = $state(false);
+  let stagedPreview = $state(false);
+  let diffLines = $state<DiffLine[]>([]);
+
+  function makeInitial(ed: Segment | null, preset: SegmentPreset): Segment {
+    if (ed) {
+      return {
+        ...ed,
+        ssids: ed.ssids.map((s) => ({ ...s, radios: [...s.radios] })),
+        ports: { ...ed.ports }
+      };
+    }
+    const p = PRESET_DEFAULTS[preset];
+    const usedVlans = snapshot.inventory.vlanRows.map((v) => v.vlan);
+    const hasSwitch = snapshot.inventory.model !== 'none' && !snapshot.inventory.needsVlanMigration;
+    const vlanId = hasSwitch ? suggestFreeVlan(usedVlans, p.suggestedVlan) : null;
+    const oct = vlanId ? Math.min(250, vlanId) : 10;
+    const gw = suggestFreeSubnet(snapshot.uci, oct);
+    const defaultSsid = preset === 'cameras' || preset === 'servers' ? [] : [{
+      ssid: `Home-${p.label}`,
+      encryption: preset === 'iot' ? ('psk2' as const) : ('sae-mixed' as const),
+      key: '',
+      radios: snapshot.radios.map((r) => r.id).slice(0, 2),
+      hidden: false,
+      isolate: p.wifiIsolate,
+      ieee80211w: '1' as const
+    }];
+    return {
+      slug: toSlug(p.label),
+      name: p.label,
+      preset,
+      vlanId,
+      gatewayIp: gw,
+      netmask: '255.255.255.0',
+      dhcpEnabled: true,
+      dhcpStart: 100,
+      dhcpLimit: 150,
+      dhcpLeasetime: '12h',
+      dhcpDns: '',
+      internetAccess: p.internetAccess,
+      interSegment: p.interSegment,
+      routerAdmin: p.routerAdmin,
+      wifiIsolate: p.wifiIsolate,
+      ssids: defaultSsid,
+      ports: {}
+    };
+  }
+
+  $effect(() => {
+    if (open) {
+      step = 0;
+      form = makeInitial(editing, initialPreset);
+      slugEdited = Boolean(editing);
+      showTech = false;
+      stagedPreview = false;
+      diffLines = [];
+    }
+  });
+
+  function pickPreset(preset: SegmentPreset) {
+    if (editing) return;
+    const p = PRESET_DEFAULTS[preset];
+    const usedVlans = snapshot.inventory.vlanRows.map((v) => v.vlan);
+    const hasSwitch = snapshot.inventory.model !== 'none' && !snapshot.inventory.needsVlanMigration;
+    const vlanId = hasSwitch ? suggestFreeVlan(usedVlans, p.suggestedVlan) : null;
+    form.preset = preset;
+    form.name = p.label;
+    if (!slugEdited) form.slug = toSlug(p.label);
+    form.vlanId = vlanId;
+    form.gatewayIp = suggestFreeSubnet(snapshot.uci, vlanId ?? p.suggestedVlan);
+    form.internetAccess = p.internetAccess;
+    form.interSegment = p.interSegment;
+    form.routerAdmin = p.routerAdmin;
+    form.wifiIsolate = p.wifiIsolate;
+  }
+
+  function onNameInput(val: string) {
+    form.name = val;
+    if (!editing && !slugEdited) form.slug = toSlug(val);
+  }
+
+  function addSsid() {
+    const newSsid: SegmentSsid = {
+      ssid: `${form.name || 'Network'}-${form.ssids.length + 1}`,
+      encryption: 'sae-mixed',
+      key: '',
+      radios: snapshot.radios.slice(0, 1).map((r) => r.id),
+      hidden: false,
+      isolate: form.wifiIsolate,
+      ieee80211w: '1'
+    };
+    form.ssids = [...form.ssids, newSsid];
+  }
+
+  function removeSsid(idx: number) {
+    form.ssids = form.ssids.filter((_, i) => i !== idx);
+  }
+
+  function toggleRadio(ssidIdx: number, radioId: string) {
+    const target = form.ssids[ssidIdx];
+    const has = target.radios.includes(radioId);
+    const next = has ? target.radios.filter((r) => r !== radioId) : [...target.radios, radioId];
+    form.ssids = form.ssids.map((s, i) => (i === ssidIdx ? { ...s, radios: next } : s));
+  }
+
+  function setPort(port: string, mode: PortMode) {
+    form.ports = { ...form.ports, [port]: mode };
+  }
+
+  const editRadioList = $derived(
+    snapshot.radios.map((r) => {
+      if (!editing) return r;
+      // Exclude SSIDs currently belonging to the edited segment from existingOtherSsids
+      const ownedCount = Object.values<any>(snapshot.uci.wireless ?? {}).filter(
+        (ws, idx) => {
+          const id = Object.keys(snapshot.uci.wireless ?? {})[idx];
+          return ws?.['.type'] === 'wifi-iface' && id.startsWith(`seg_${editing.slug}_`) && String(ws.device) === r.id;
+        }
+      ).length;
+      return { ...r, existingOtherSsids: Math.max(0, r.existingOtherSsids - ownedCount) };
+    })
+  );
+
+  const validation = $derived(
+    validateSegment(form, {
+      uci: snapshot.uci,
+      vlanRows: snapshot.inventory.vlanRows,
+      radios: editRadioList,
+      hasSwitchVlan: snapshot.inventory.model !== 'none' && !snapshot.inventory.needsVlanMigration,
+      mgmtVlanId: snapshot.mgmtVlanId,
+      mgmtIfaceName: snapshot.mgmtIfaceName,
+      mgmtUntaggedPorts: snapshot.mgmtUntaggedPorts,
+      isEdit: Boolean(editing),
+      existingSegments: snapshot.segments
+    })
+  );
+
+  function buildAllOps() {
+    const vlanOps = buildSegmentVlanAndPortOps(form.slug, form.vlanId, form.ports, snapshot.inventory);
+    return buildSegmentWriteOps(form, snapshot.uci, vlanOps, snapshot.inventory.bridgeDevice);
+  }
+
+  async function toggleTechnicalPreview() {
+    showTech = !showTech;
+    if (showTech && !stagedPreview) {
+      busy = true;
+      try {
+        await discardSegmentStagedChanges();
+        await stageUciOps(buildAllOps());
+        const res = await previewStagedChanges();
+        diffLines = res.lines;
+        stagedPreview = true;
+      } catch (e: any) {
+        toast.error(e?.message || 'Could not preview UCI diff.');
+      } finally {
+        busy = false;
+      }
+    }
+  }
+
+  async function handleApply() {
+    if (validation.errors.length) {
+      toast.error(validation.errors[0]);
+      return;
+    }
+    busy = true;
+    try {
+      await discardSegmentStagedChanges();
+      await stageUciOps(buildAllOps());
+      const verb = editing ? 'Update' : 'Create';
+      await applyWithRollback(`${verb} ${form.name} segment`, 30, {
+        onKeep: () => onSaved(),
+        onRevert: () => toast.warn(`${form.name} changes reverted automatically to protect connectivity.`)
+      });
+      toast.info(`${form.name} applied — confirming router connectivity…`);
+      onSaved();
+    } catch (e: any) {
+      toast.error(e?.message || 'Failed to apply network segment.');
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function handleCancel() {
+    if (stagedPreview) {
+      busy = true;
+      await discardSegmentStagedChanges();
+      busy = false;
+    }
+    onClose();
+  }
+
+  function interLabel(p: InterSegmentPolicy): string {
+    if (p === 'full') return 'Full two-way access with Main LAN';
+    if (p === 'lan_to_seg') return 'Main LAN can reach devices here (devices cannot reach Main LAN)';
+    return 'Completely isolated from Main LAN & other segments';
+  }
+</script>
+
+{#if open}
+  <div class="sw-backdrop" role="presentation" use:portal onclick={() => { void handleCancel(); }}>
+    <div
+      class="sw-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-label={editing ? `Edit ${editing.name}` : 'New Network Segment'}
+      tabindex="-1"
+      onclick={(e) => e.stopPropagation()}
+      onkeydown={(e) => { if (e.key === 'Escape') void handleCancel(); }}
+    >
+      <div class="sw-head">
+        <div>
+          <h2>{editing ? `Edit ${editing.name}` : 'Create Network Segment'}</h2>
+          <div class="muted">Step {step + 1} of {STEPS.length} — {STEPS[step]}</div>
+        </div>
+        <button type="button" class="btn icon-only ghost" aria-label="Close" onclick={() => { void handleCancel(); }}>✕</button>
+      </div>
+
+      <div class="sw-steps" role="tablist" aria-label="Wizard steps">
+        {#each STEPS as s, idx}
+          <button
+            type="button"
+            class="sw-step"
+            class:active={step === idx}
+            class:done={idx < step}
+            onclick={() => step = idx}
+          >
+            <span class="sw-num">{idx + 1}</span>
+            <span>{s}</span>
+          </button>
+        {/each}
+      </div>
+
+      <div class="sw-body">
+        {#if step === 0}
+          {#if !editing}
+            <div class="sw-label">What will this network be used for?</div>
+            <div class="sw-presets">
+              {#each (['guest', 'iot', 'kids', 'cameras', 'servers', 'custom'] as SegmentPreset[]) as key}
+                {@const p = PRESET_DEFAULTS[key]}
+                <button
+                  type="button"
+                  class="sw-preset"
+                  class:selected={form.preset === key}
+                  onclick={() => pickPreset(key)}
+                >
+                  <strong>{p.label}</strong>
+                  <span>{p.desc}</span>
+                </button>
+              {/each}
+            </div>
+          {/if}
+
+          <div class="sw-field-row">
+            <label class="sw-field">
+              <span>Network Name</span>
+              <input type="text" value={form.name} oninput={(e) => onNameInput((e.target as HTMLInputElement).value)} placeholder="e.g. IoT, Guest, Cameras" />
+            </label>
+            <label class="sw-field">
+              <span>
+                Internal ID
+                <Help text="Short system ID used to safely track everything belonging to this network (prefix seg_, max 11 characters)." />
+              </span>
+              <input
+                type="text"
+                value={form.slug}
+                disabled={Boolean(editing)}
+                maxlength={11}
+                oninput={(e) => { slugEdited = true; form.slug = (e.target as HTMLInputElement).value.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 11); }}
+              />
+              <small class="muted">UCI sections: <code>seg_{form.slug}*</code></small>
+            </label>
+          </div>
+
+        {:else if step === 1}
+          <div class="sw-field-row">
+            {#if snapshot.inventory.model !== 'none' && !snapshot.inventory.needsVlanMigration}
+              <label class="sw-field">
+                <span>
+                  VLAN Number
+                  <Help text="Tags wired traffic on ports and AP trunks so networks stay strictly separated (1–4094)." />
+                </span>
+                <input type="number" min="2" max="4094" bind:value={form.vlanId} />
+              </label>
+            {:else}
+              <div class="top-banner banner-warn" style="margin:0">
+                <span>{snapshot.inventory.model === 'none'
+                  ? 'No switch VLAN hardware detected — creates an isolated Wi-Fi segment.'
+                  : 'VLAN mode is off — creating a Wi-Fi-only segment.'}</span>
+              </div>
+            {/if}
+
+            <label class="sw-field">
+              <span>Router IP for this network</span>
+              <input type="text" bind:value={form.gatewayIp} placeholder="192.168.20.1" />
+            </label>
+
+            <label class="sw-field">
+              <span>Subnet Mask</span>
+              <input type="text" bind:value={form.netmask} placeholder="255.255.255.0" />
+            </label>
+          </div>
+
+          <label class="sw-check">
+            <input type="checkbox" bind:checked={form.dhcpEnabled} />
+            <div>
+              <strong>Automatically assign IP addresses (DHCP server)</strong>
+              <div class="muted">Recommended for phones, laptops, smart home gear, and cameras.</div>
+            </div>
+          </label>
+
+          {#if form.dhcpEnabled}
+            <div class="sw-field-row">
+              <label class="sw-field">
+                <span>Start IP offset</span>
+                <input type="number" min="2" max="250" bind:value={form.dhcpStart} />
+              </label>
+              <label class="sw-field">
+                <span>Max devices in pool</span>
+                <input type="number" min="1" max="250" bind:value={form.dhcpLimit} />
+              </label>
+              <label class="sw-field">
+                <span>Lease duration</span>
+                <input type="text" bind:value={form.dhcpLeasetime} placeholder="12h" />
+              </label>
+              <div class="sw-field">
+                <span>Custom DNS (optional)</span>
+                <TagInput bind:value={form.dhcpDns} sep="," placeholder="1.1.1.3" validate={(d) => isIpv4(d) || isIpv6(d)} compact />
+              </div>
+            </div>
+          {/if}
+
+        {:else if step === 2}
+          <label class="sw-check">
+            <input type="checkbox" bind:checked={form.internetAccess} />
+            <div>
+              <strong>Allow Internet access</strong>
+              <div class="muted">Turn off for IP cameras or local lab gear that must never phone home.</div>
+            </div>
+          </label>
+
+          <div class="sw-radio-group">
+            <div class="sw-label">Communication with your Main Network (LAN)</div>
+            <label class="sw-radio">
+              <input type="radio" name="inter" value="none" bind:group={form.interSegment} />
+              <div>
+                <strong>Completely isolated (Recommended for Guest &amp; Kids)</strong>
+                <div class="muted">Devices here cannot see your main computers, NAS, or printer, and vice versa.</div>
+              </div>
+            </label>
+            <label class="sw-radio">
+              <input type="radio" name="inter" value="lan_to_seg" bind:group={form.interSegment} />
+              <div>
+                <strong>One-way from Main Network (Recommended for IoT &amp; Cameras)</strong>
+                <div class="muted">Your main phone/PC can reach smart devices here, but smart devices cannot reach your main LAN.</div>
+              </div>
+            </label>
+            <label class="sw-radio">
+              <input type="radio" name="inter" value="full" bind:group={form.interSegment} />
+              <div>
+                <strong>Two-way sharing</strong>
+                <div class="muted">Main LAN and this network can initiate connections in both directions.</div>
+              </div>
+            </label>
+          </div>
+
+          <label class="sw-check">
+            <input type="checkbox" bind:checked={form.wifiIsolate} />
+            <div>
+              <strong>Prevent devices on the same Wi-Fi from seeing each other</strong>
+              <div class="muted">Great for Guest networks so visitors cannot scan each other’s devices.</div>
+            </div>
+          </label>
+
+          <label class="sw-check">
+            <input type="checkbox" bind:checked={form.routerAdmin} />
+            <div>
+              <strong>Allow devices here to open Router Admin (SSH / Web UI)</strong>
+              <div class="muted">Leave off unless you specifically manage the router from this network.</div>
+            </div>
+          </label>
+
+        {:else if step === 3}
+          <div class="sw-wifi-head">
+            <div>
+              <strong>Wi-Fi Names (SSIDs)</strong>
+              <div class="muted">Optional — skip or remove all SSIDs for a wired-only network.</div>
+            </div>
+            <button type="button" class="btn sm" disabled={!snapshot.radios.length} onclick={addSsid}>
+              + Add Wi-Fi Name
+            </button>
+          </div>
+
+          {#if !snapshot.radios.length}
+            <div class="top-banner banner-warn" style="margin:0"><span>No Wi-Fi radios found. Continue to ports or review.</span></div>
+          {:else if !form.ssids.length}
+            <div class="pm-empty">No Wi-Fi networks added — this segment will apply to wired ports only.</div>
+          {:else}
+            <div class="sw-ssid-list">
+              {#each form.ssids as s, idx}
+                <div class="sw-ssid-card">
+                  <div class="sw-ssid-top">
+                    <strong>Wi-Fi Network #{idx + 1}</strong>
+                    <button type="button" class="btn sm danger" onclick={() => removeSsid(idx)}>Remove</button>
+                  </div>
+
+                  <div class="sw-field-row">
+                    <label class="sw-field">
+                      <span>Wi-Fi Name (SSID)</span>
+                      <input type="text" bind:value={s.ssid} maxlength={32} placeholder="MyNetwork-IoT" />
+                    </label>
+                    <label class="sw-field">
+                      <span>Security</span>
+                      <select bind:value={s.encryption}>
+                        {#each WIFI_ENC_LABELS as opt}
+                          <option value={opt.value}>{opt.label}</option>
+                        {/each}
+                      </select>
+                    </label>
+                    {#if s.encryption !== 'none' && s.encryption !== 'owe'}
+                      <label class="sw-field">
+                        <span>Password</span>
+                        <PasswordInput bind:value={s.key} policy={true} placeholder="8+ characters" style="width:100%" />
+                      </label>
+                    {/if}
+                  </div>
+
+                  <div class="sw-bands">
+                    <span class="sw-k">Broadcast on bands:</span>
+                    {#each editRadioList as r}
+                      {@const checked = s.radios.includes(r.id)}
+                      {@const projected = r.existingOtherSsids + form.ssids.filter((x) => x.radios.includes(r.id)).length}
+                      <label class="sw-band-chip" class:on={checked}>
+                        <input type="checkbox" {checked} onchange={() => toggleRadio(idx, r.id)} />
+                        <span>{r.bandLabel} ({r.id})</span>
+                        <small class:over={projected > r.maxSsids}>{projected}/{r.maxSsids}</small>
+                      </label>
+                    {/each}
+                  </div>
+
+                  <div class="sw-flags">
+                    <label><input type="checkbox" bind:checked={s.hidden} /> Hide Wi-Fi name</label>
+                    <label><input type="checkbox" bind:checked={s.isolate} /> Isolate wireless clients</label>
+                  </div>
+                </div>
+              {/each}
+            </div>
+          {/if}
+
+        {:else if step === 4}
+          {#if snapshot.inventory.needsVlanMigration}
+            <div class="top-banner banner-warn" style="margin:0">
+              <span>Enable VLAN Mode on the Segments page first to assign wired ports, or continue for Wi-Fi only.</span>
+            </div>
+          {:else}
+            <SegmentPortMap
+              mode="picker"
+              inventory={snapshot.inventory}
+              segments={snapshot.segments}
+              portStates={snapshot.portStates}
+              selectedPorts={form.ports}
+              editingSlug={form.slug}
+              mgmtVlanId={snapshot.mgmtVlanId}
+              mgmtUntaggedPorts={snapshot.mgmtUntaggedPorts}
+              onChangePort={setPort}
+            />
+          {/if}
+
+        {:else}
+          <div class="sw-review">
+            <div class="sw-summary-card">
+              <h3>{form.name || 'Unnamed Network'}</h3>
+              <ul class="sw-sum-list">
+                <li>
+                  <strong>Network:</strong>
+                  {form.vlanId !== null ? `VLAN ${form.vlanId} · ` : 'Wi-Fi only · '}
+                  <code>{form.gatewayIp}/{maskToPrefix(form.netmask)}</code>
+                  {form.dhcpEnabled ? ` (DHCP pool .${form.dhcpStart}–.${form.dhcpStart + form.dhcpLimit - 1})` : ' (DHCP disabled)'}
+                </li>
+                <li><strong>Internet:</strong> {form.internetAccess ? 'Allowed' : 'Blocked (local only)'}</li>
+                <li><strong>Network isolation:</strong> {interLabel(form.interSegment)}</li>
+                <li><strong>Router admin access:</strong> {form.routerAdmin ? 'Allowed from this network' : 'Blocked (recommended)'}</li>
+                <li>
+                  <strong>Wi-Fi:</strong>
+                  {form.ssids.length ? form.ssids.map((s) => `${s.ssid} (${s.radios.join(', ')})`).join('; ') : 'None (wired only)'}
+                </li>
+                <li>
+                  <strong>Switch ports:</strong>
+                  {Object.entries(form.ports).filter(([, m]) => m !== 'off').map(([p, m]) => `${p} (${m})`).join(', ') || 'None'}
+                </li>
+              </ul>
+            </div>
+
+            {#if validation.errors.length}
+              <div class="top-banner banner-crit" style="margin:0;align-items:flex-start">
+                <div>
+                  <strong>Fix before applying:</strong>
+                  <ul style="margin:4px 0 0;padding-left:18px">{#each validation.errors as e}<li>{e}</li>{/each}</ul>
+                </div>
+              </div>
+            {/if}
+
+            {#if validation.warnings.length}
+              <div class="top-banner banner-warn" style="margin:0;align-items:flex-start">
+                <ul style="margin:0;padding-left:18px">{#each validation.warnings as w}<li>{w}</li>{/each}</ul>
+              </div>
+            {/if}
+
+            {#if editing}
+              {@const owned = collectOwnedSections(editing.slug, snapshot.uci)}
+              <div class="muted" style="font-size:12px;">
+                Updates managed sections: {[...owned.network, ...owned.dhcp, ...owned.wireless, ...owned.firewall].join(', ')}.
+              </div>
+            {/if}
+
+            <button type="button" class="link-btn" disabled={busy} onclick={() => { void toggleTechnicalPreview(); }}>
+              {showTech ? 'Hide' : 'Show'} Technical Details (stage &amp; inspect UCI diff)
+            </button>
+
+            {#if showTech}
+              <div class="sw-diff">
+                {#if !diffLines.length}
+                  <div class="muted">No staged changes generated yet.</div>
+                {:else}
+                  {#each diffLines as d}
+                    <div><code>{d.summary}</code></div>
+                  {/each}
+                {/if}
+              </div>
+            {/if}
+          </div>
+        {/if}
+      </div>
+
+      <div class="sw-foot">
+        <button type="button" class="btn" disabled={busy} onclick={() => { void handleCancel(); }}>Cancel</button>
+        <div class="sw-foot-right">
+          {#if step > 0}
+            <button type="button" class="btn" disabled={busy} onclick={() => step--}>Back</button>
+          {/if}
+          {#if step < STEPS.length - 1}
+            <button
+              type="button"
+              class="btn primary"
+              disabled={step === 3 && form.ssids.some((s) => s.encryption !== 'none' && s.encryption !== 'owe' && Boolean(passwordProblem(s.key, { maxLen: 63 })))}
+              onclick={() => step++}
+            >Next</button>
+          {:else}
+            <button
+              type="button"
+              class="btn primary"
+              disabled={busy || validation.errors.length > 0}
+              onclick={() => { void handleApply(); }}
+            >
+              {busy ? 'Applying…' : editing ? 'Save & Apply (30s Rollback)' : 'Create & Apply (30s Rollback)'}
+            </button>
+          {/if}
+        </div>
+      </div>
+    </div>
+  </div>
+{/if}
+
+<style>
+  .sw-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 120;
+    background: rgba(10, 14, 24, 0.56);
+    backdrop-filter: blur(3px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+  .sw-dialog {
+    width: min(760px, 100%);
+    max-height: 92vh;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .sw-head {
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--line-soft);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .sw-head h2 { margin: 0 0 2px; font-size: 17px; }
+  .sw-steps {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 4px;
+    padding: 8px 14px;
+    background: var(--panel-2);
+    border-bottom: 1px solid var(--line-soft);
+    overflow-x: auto;
+  }
+  .sw-step {
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    border-radius: 8px;
+    padding: 6px 8px;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .sw-step.done { color: var(--ink); }
+  .sw-step.active {
+    background: var(--panel);
+    color: var(--ink);
+    border-color: var(--accent);
+  }
+  .sw-num {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--line);
+    color: var(--ink);
+    display: inline-grid;
+    place-items: center;
+    font-size: 11px;
+  }
+  .sw-step.active .sw-num { background: var(--accent); color: #fff; }
+  :global(:root[data-theme="dark"]) .sw-step.active .sw-num { background: #2563eb; }
+  .sw-body {
+    padding: 16px 18px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    flex: 1;
+  }
+  .sw-label { font-size: 13px; font-weight: 600; }
+  .sw-presets {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+    gap: 8px;
+  }
+  .sw-preset {
+    text-align: left;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--panel-2);
+    color: var(--ink);
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font: inherit;
+  }
+  .sw-preset.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .sw-preset strong { font-size: 13.5px; }
+  .sw-preset span { font-size: 11.5px; color: var(--ink-dim); line-height: 1.35; }
+  .sw-field-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 10px;
+  }
+  .sw-field { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; min-width: 0; }
+  .sw-field span { font-weight: 600; display: flex; align-items: center; gap: 4px; }
+  .sw-field input, .sw-field select {
+    background: var(--panel-2);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 7px 10px;
+    font: inherit;
+    font-size: 13px;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .sw-check, .sw-radio {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--panel-2);
+    cursor: pointer;
+    font-size: 13px;
+  }
+  .sw-check input, .sw-radio input { margin-top: 3px; accent-color: var(--accent); }
+  .sw-radio-group { display: flex; flex-direction: column; gap: 8px; }
+  .sw-wifi-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .sw-ssid-list { display: flex; flex-direction: column; gap: 10px; }
+  .sw-ssid-card {
+    padding: 12px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--panel-2);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .sw-ssid-top { display: flex; justify-content: space-between; align-items: center; }
+  .sw-bands { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
+  .sw-k { font-weight: 600; color: var(--ink-dim); margin-right: 4px; }
+  .sw-band-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 8px;
+    border-radius: 999px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    cursor: pointer;
+  }
+  .sw-band-chip.on { border-color: var(--accent); }
+  .sw-band-chip small { color: var(--muted); }
+  .sw-band-chip small.over { color: var(--crit); font-weight: 700; }
+  .sw-flags { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12.5px; color: var(--ink-dim); }
+  .sw-flags label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+  .sw-review { display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+  .sw-summary-card {
+    padding: 12px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--panel-2);
+  }
+  .sw-summary-card h3 { margin: 0 0 8px; font-size: 15px; }
+  .sw-sum-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; }
+  .link-btn {
+    align-self: flex-start;
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--accent);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: underline;
+  }
+  .sw-diff {
+    max-height: 170px;
+    overflow: auto;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    font-size: 11.5px;
+  }
+  .sw-foot {
+    padding: 12px 18px;
+    border-top: 1px solid var(--line-soft);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+  }
+  .sw-foot-right { display: flex; gap: 8px; }
+</style>

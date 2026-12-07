@@ -1,0 +1,339 @@
+<script lang="ts">
+  import { onMount, onDestroy } from 'svelte';
+  import Help from '../components/Help.svelte';
+  import TagInput from '../components/TagInput.svelte';
+  import LuciMap from '../components/LuciMap.svelte';
+  import {
+    loadFirewall, saveDefaults, saveZone, addForwarding, deleteForwarding,
+    loadRules, addRule, saveRule, deleteRule, reorderRules,
+    type FwDefaults, type FwZone, type FwForward, type FwRule, type Policy
+  } from '../lib/firewall';
+  import { isIpv4, isMac, isPortOrRange } from '../lib/validate';
+  import { toast } from '../lib/toast';
+  import { startRollbackConfirm } from '../lib/confirm';
+  import { session } from '../lib/stores';
+  import { registerUnsavedGuard } from '../lib/unsaved';
+
+  let defaults: FwDefaults | null = null;
+  let defaultsOrig = '';
+  let zones: FwZone[] = [];
+  let originals: FwZone[] = [];
+  let forwards: FwForward[] = [];
+  let rules: FwRule[] = [];
+  let loading = true;
+  let error = '';
+  let busy = false;
+  const POLICIES: Policy[] = ['ACCEPT', 'REJECT', 'DROP'];
+  const PROTOS = [
+    { v: 'all', label: 'Any' },
+    { v: 'tcp udp', label: 'TCP+UDP' },
+    { v: 'tcp', label: 'TCP' },
+    { v: 'udp', label: 'UDP' },
+    { v: 'icmp', label: 'ICMP' }
+  ];
+
+  let fwdSrc = 'lan';
+  let fwdDest = 'wan';
+
+  let editId: string | null = null;
+  let draft: Omit<FwRule, 'id'> | null = null;
+  let draftOrig = '';
+  function newRule() {
+    editId = null;
+    draft = { name: '', src: zones[0]?.name ?? 'lan', dest: 'wan', proto: 'all', destPort: '', target: 'ACCEPT', enabled: true, srcMac: '', srcIp: '', srcPort: '' };
+    draftOrig = JSON.stringify(draft);
+  }
+  function editRule(r: FwRule) {
+    editId = r.id;
+    draft = { name: r.name, src: r.src, dest: r.dest, proto: r.proto, destPort: r.destPort, target: r.target, enabled: r.enabled, srcMac: r.srcMac, srcIp: r.srcIp, srcPort: r.srcPort };
+    draftOrig = JSON.stringify(draft);
+  }
+
+  async function load() {
+    loading = true;
+    try {
+      const [r, rl] = await Promise.all([loadFirewall(), loadRules()]);
+      defaults = r.defaults;
+      defaultsOrig = JSON.stringify(r.defaults);
+      zones = r.zones;
+      forwards = r.forwards;
+      rules = rl;
+      originals = zones.map((z) => ({ ...z }));
+      if (zones.length && !zones.some((z) => z.name === fwdSrc)) fwdSrc = zones[0].name;
+      error = '';
+    } catch { error = 'Could not read the firewall configuration.'; }
+    finally { loading = false; }
+  }
+  onMount(load);
+
+  function dirty(i: number) {
+    return originals[i] && JSON.stringify(zones[i]) !== JSON.stringify(originals[i]);
+  }
+  async function applyZone(i: number): Promise<boolean> {
+    busy = true;
+    try {
+      await saveZone(zones[i]);
+      const snap = { ...zones[i] };
+      originals[i] = snap;
+      originals = originals;
+      startRollbackConfirm('Firewall zone "' + zones[i].name + '"', {
+        onKeep: () => { originals[i] = snap; originals = originals; },
+        onRevert: load
+      });
+      return true;
+    } catch { toast('Could not apply changes', 'error'); return false; }
+    finally { busy = false; }
+  }
+  async function applyDefaults(): Promise<boolean> {
+    if (!defaults) return false;
+    busy = true;
+    try {
+      await saveDefaults(defaults);
+      defaultsOrig = JSON.stringify(defaults);
+      toast('Firewall performance & hardening updated');
+      return true;
+    }
+    catch { toast('Could not update firewall defaults', 'error'); return false; }
+    finally { busy = false; }
+  }
+  async function addFwd() {
+    if (fwdSrc === fwdDest) { toast('Source and destination zone must differ', 'error'); return; }
+    busy = true;
+    try {
+      await addForwarding(fwdSrc, fwdDest);
+      startRollbackConfirm(`Zone forwarding ${fwdSrc} → ${fwdDest}`, { onKeep: load, onRevert: load });
+    } catch { toast('Could not add zone forwarding', 'error'); }
+    finally { busy = false; }
+  }
+  async function delFwd(id: string) {
+    busy = true;
+    try {
+      await deleteForwarding(id);
+      startRollbackConfirm('Removed zone forwarding', { onKeep: load, onRevert: load });
+    } catch { toast('Could not remove forwarding', 'error'); }
+    finally { busy = false; }
+  }
+
+  async function saveDraft(): Promise<boolean> {
+    if (!draft || !draft.name.trim()) { toast('Give the rule a name', 'error'); return false; }
+    const ports = (v: string) => v.trim().split(/[\s,;]+/).filter(Boolean);
+    if ([...ports(draft.destPort), ...ports(draft.srcPort)].some((p) => !isPortOrRange(p))) {
+      toast('Ports are numbers 1–65535 or a range like 5000-5010', 'error'); return false;
+    }
+    if (draft.srcIp && !isIpv4(draft.srcIp.split('/')[0])) { toast('Source address must be an IPv4 address', 'error'); return false; }
+    if (draft.srcMac && !isMac(draft.srcMac)) { toast('MAC address looks like AA:BB:CC:DD:EE:FF', 'error'); return false; }
+    busy = true;
+    try {
+      if (editId) { await saveRule({ ...draft, id: editId }); toast('Rule updated'); }
+      else { await addRule(draft); toast('Rule added'); }
+      draft = null; editId = null; draftOrig = '';
+      await load();
+      return true;
+    } catch { toast('Could not save the rule', 'error'); return false; }
+    finally { busy = false; }
+  }
+  onDestroy(registerUnsavedGuard({
+    label: 'Firewall settings',
+    isDirty: () => {
+      if ($session.readOnly) return false;
+      const zDirty = zones.some((_, i) => Boolean(dirty(i)));
+      const dDirty = Boolean(defaults && defaultsOrig && JSON.stringify(defaults) !== defaultsOrig);
+      const rDirty = Boolean(draft && draftOrig && JSON.stringify(draft) !== draftOrig);
+      return zDirty || dDirty || rDirty;
+    },
+    save: async () => {
+      for (let i = 0; i < zones.length; i++) {
+        if (dirty(i) && !(await applyZone(i))) return false;
+      }
+      if (defaults && defaultsOrig && JSON.stringify(defaults) !== defaultsOrig && !(await applyDefaults())) return false;
+      if (draft && draftOrig && JSON.stringify(draft) !== draftOrig && !(await saveDraft())) return false;
+      return true;
+    },
+    discard: () => {
+      zones = originals.map((o) => ({ ...o }));
+      if (defaultsOrig) defaults = JSON.parse(defaultsOrig);
+      draft = null; editId = null; draftOrig = '';
+    }
+  }));
+  async function toggleRule(r: FwRule) {
+    busy = true;
+    try { await saveRule({ ...r, enabled: !r.enabled }); await load(); }
+    catch { toast('Could not update rule', 'error'); }
+    finally { busy = false; }
+  }
+  async function removeRule(r: FwRule) {
+    busy = true;
+    try { await deleteRule(r.id); toast('Rule removed', 'info'); await load(); }
+    catch { toast('Could not remove rule', 'error'); }
+    finally { busy = false; }
+  }
+  async function moveRule(idx: number, dir: -1 | 1) {
+    const j = idx + dir;
+    if (j < 0 || j >= rules.length) return;
+    const copy = [...rules];
+    [copy[idx], copy[j]] = [copy[j], copy[idx]];
+    busy = true;
+    try { await reorderRules(copy.map((r) => r.id)); await load(); }
+    catch { toast('Could not reorder rules', 'error'); }
+    finally { busy = false; }
+  }
+</script>
+
+<div class="page-head">
+  <div><div class="breadcrumb">Security &amp; Firewall</div><h1>Firewall</h1><p>Control traffic between your networks and the internet, plus hardware/software flow offloading.</p></div>
+</div>
+
+{#if loading}
+  <div class="panel"><div class="panel-b" style="display:grid;gap:12px"><div class="skel" style="height:80px"></div><div class="skel" style="height:120px"></div></div></div>
+{:else if error}
+  <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit);margin:0 0 14px">{error}</p><button class="btn primary" on:click={load}>Retry</button></div></div>
+{:else}
+  <!-- Compact Zone Matrix -->
+  <div class="panel" style="margin-bottom:18px">
+    <div class="panel-h"><h2>Network Zones</h2><span class="sub">fw4 / nftables</span></div>
+    <div style="overflow-x:auto"><table class="clients">
+      <thead><tr><th>Zone (Networks)</th><th>Incoming</th><th>Outgoing</th><th>Forward</th><th>NAT (Masq)</th><th style="text-align:right"></th></tr></thead>
+      <tbody>
+        {#each zones as z, i}
+          <tr style="cursor:default">
+            <td><span class="chip">{z.name}</span><div class="hint mono">{z.networks.join(', ') || 'none'}</div></td>
+            <td><select bind:value={zones[i].input} disabled={$session.readOnly}>{#each POLICIES as p}<option value={p}>{p}</option>{/each}</select></td>
+            <td><select bind:value={zones[i].output} disabled={$session.readOnly}>{#each POLICIES as p}<option value={p}>{p}</option>{/each}</select></td>
+            <td><select bind:value={zones[i].forward} disabled={$session.readOnly}>{#each POLICIES as p}<option value={p}>{p}</option>{/each}</select></td>
+            <td><label class="toggle"><input type="checkbox" bind:checked={zones[i].masq} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></td>
+            <td style="text-align:right">
+              {#if !$session.readOnly}
+                <button class="btn sm primary" on:click={() => applyZone(i)} disabled={!dirty(i) || busy}>Apply</button>
+              {/if}
+            </td>
+          </tr>
+        {/each}
+      </tbody>
+    </table></div>
+  </div>
+
+  <!-- Editable Zone Forwarding -->
+  <div class="panel" style="margin-bottom:18px">
+    <div class="panel-h"><h2>Who can reach what (Zone Forwarding)</h2></div>
+    <div class="panel-b">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+        {#each forwards as f}
+          <span class="chip">{f.src} → {f.dest} {#if !$session.readOnly}<button class="chip-x" type="button" on:click={() => delFwd(f.id)}>✕</button>{/if}</span>
+        {/each}
+        {#if !forwards.length}<span class="hint">No zone forwardings configured.</span>{/if}
+      </div>
+      {#if !$session.readOnly && zones.length >= 2}
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <select bind:value={fwdSrc}>{#each zones as z}<option value={z.name}>{z.name}</option>{/each}</select>
+          <span class="hint">→</span>
+          <select bind:value={fwdDest}>{#each zones as z}<option value={z.name}>{z.name}</option>{/each}</select>
+          <button class="btn sm" on:click={addFwd} disabled={busy}>+ Allow forwarding</button>
+        </div>
+      {/if}
+    </div>
+  </div>
+
+  <!-- Traffic Rules -->
+  <div class="panel" style="margin-bottom:18px">
+    <div class="panel-h"><h2>Traffic rules</h2>
+      {#if !$session.readOnly}
+        <button class="btn sm" style="margin-left:auto" on:click={newRule} disabled={busy || !!draft}>+ Add rule</button>
+      {/if}
+    </div>
+    <div class="panel-b" style="padding-top:0">
+      <div style="overflow-x:auto"><table class="clients">
+        <thead><tr><th>Name</th><th>From → To</th><th>Match</th><th>Action</th><th style="text-align:right"></th></tr></thead>
+        <tbody>
+          {#if draft}
+            <tr>
+              <td><input type="text" bind:value={draft.name} placeholder="e.g. Allow SSH" style="min-width:130px" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void saveDraft(); } }} /></td>
+              <td>
+                <select bind:value={draft.src}>{#each zones as z}<option value={z.name}>{z.name}</option>{/each}</select>
+                →
+                <select bind:value={draft.dest}>{#each zones as z}<option value={z.name}>{z.name}</option>{/each}</select>
+              </td>
+              <td>
+                <select bind:value={draft.proto}>
+                  {#each PROTOS as p}<option value={p.v}>{p.label}</option>{/each}
+                  {#if draft.proto && !PROTOS.some((p) => p.v === draft?.proto)}<option value={draft.proto}>{draft.proto}</option>{/if}
+                </select>
+                <div style="margin-top:6px"><TagInput bind:value={draft.destPort} sep=" " placeholder="Ports (e.g. 80, 443)" validate={isPortOrRange} compact /></div>
+              </td>
+              <td><select bind:value={draft.target}>{#each POLICIES as p}<option value={p}>{p}</option>{/each}</select></td>
+              <td style="text-align:right;white-space:nowrap">
+                <button class="btn sm primary" on:click={saveDraft} disabled={busy}>Save</button>
+                <button class="btn icon-only ghost" on:click={() => { draft = null; editId = null; }} disabled={busy}>✕</button>
+              </td>
+            </tr>
+            <tr class="srcrow">
+              <td class="hint">Limit source</td>
+              <td colspan="4">
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start">
+                  <input type="text" bind:value={draft.srcMac} placeholder="MAC (AA:BB:CC:DD:EE:FF)" style="width:170px" spellcheck="false" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void saveDraft(); } }} />
+                  <input type="text" bind:value={draft.srcIp} placeholder="IP or CIDR" style="width:140px" spellcheck="false" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void saveDraft(); } }} />
+                  <TagInput bind:value={draft.srcPort} sep=" " placeholder="Source ports (e.g. 1024-65535)" validate={isPortOrRange} compact />
+                </div>
+              </td>
+            </tr>
+          {/if}
+          {#each rules as r, idx (r.id)}
+            <tr class:offline={!r.enabled}>
+              <td><b>{r.name || '(unnamed)'}</b></td>
+              <td>
+                {r.src || 'any'} → {r.dest || 'any'}
+                {#if r.srcMac || r.srcIp || r.srcPort}<div class="hint mono">from {[r.srcMac, r.srcIp, r.srcPort && ':' + r.srcPort].filter(Boolean).join(' ')}</div>{/if}
+              </td>
+              <td class="mono">{r.proto === 'all' ? 'any' : r.proto}{#if r.destPort} :{r.destPort}{/if}</td>
+              <td><span class="chip">{r.target}</span></td>
+              <td style="text-align:right;white-space:nowrap">
+                {#if !$session.readOnly}
+                  <button class="btn icon-only ghost" on:click={() => moveRule(idx, -1)} disabled={busy || idx === 0} title="Move up">↑</button>
+                  <button class="btn icon-only ghost" on:click={() => moveRule(idx, 1)} disabled={busy || idx === rules.length - 1} title="Move down">↓</button>
+                  <button class="btn sm" on:click={() => editRule(r)} disabled={busy}>Edit</button>
+                  <button class="btn sm" on:click={() => toggleRule(r)} disabled={busy}>{r.enabled ? 'Disable' : 'Enable'}</button>
+                  <button class="btn icon-only ghost" on:click={() => removeRule(r)} disabled={busy} title="Delete">✕</button>
+                {/if}
+              </td>
+            </tr>
+          {/each}
+          {#if !rules.length && !draft}
+            <tr><td colspan="5" style="color:var(--muted);padding:18px">No custom rules yet. Device blocks and parental schedules are managed on their own screens.</td></tr>
+          {/if}
+        </tbody>
+      </table></div>
+    </div>
+  </div>
+
+  <!-- Performance & Hardening -->
+  {#if defaults}
+    <div class="panel">
+      <div class="panel-h"><h2>Performance &amp; Hardening</h2></div>
+      <div class="panel-b">
+        <div class="form-row"><div class="lbl">Software Flow Offloading<Help text="Speeds up routing on gigabit connections by bypassing full netfilter inspection for established flows. Note: incompatible with SQM QoS on some builds." /></div>
+          <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={defaults.flowOffload} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div></div>
+        {#if defaults.flowOffload}
+          <div class="form-row"><div class="lbl">Hardware Flow Offloading<Help text="Offloads NAT/routing to supported switch/SoC hardware (e.g. MediaTek PPE). Disable if you use SQM or per-IP accounting." /></div>
+            <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={defaults.hwOffload} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div></div>
+        {/if}
+        <div class="form-row"><div class="lbl">SYN-flood protection<Help text="Guards the router against TCP SYN flood denial-of-service attacks." /></div>
+          <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={defaults.synFlood} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div></div>
+        <div class="form-row" style="border:0"><div class="lbl">Drop invalid packets<Help text="Drops malformed or out-of-state packets early." /></div>
+          <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={defaults.dropInvalid} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div></div>
+        {#if !$session.readOnly}<div class="form-actions"><button class="btn primary" on:click={applyDefaults} disabled={busy}>Apply</button></div>{/if}
+      </div>
+    </div>
+  {/if}
+
+  <LuciMap maxWidth="none" rows={[
+    { what: 'Zone policies, masquerading & inter-zone forwarding', luci: 'Network → Firewall → Zones', config: '/etc/config/firewall' },
+    { what: 'Custom traffic rules (allow/reject/drop, reorder, delete)', luci: 'Network → Firewall → Traffic Rules', config: '/etc/config/firewall' },
+    { what: 'Flow offloading, SYN-flood protection & drop invalid packets', luci: 'Network → Firewall → General Settings', config: '/etc/config/firewall' }
+  ]} />
+{/if}
+
+<style>
+  .chip-x { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 0 2px; font-size: 11px; }
+  tr.offline b { color: var(--muted); }
+  tr.srcrow td { border-top: 0; padding-top: 0; }
+  tr.srcrow input { margin-right: 6px; }
+</style>

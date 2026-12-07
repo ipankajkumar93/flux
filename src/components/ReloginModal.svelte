@@ -1,0 +1,75 @@
+<script lang="ts">
+  import { tick } from 'svelte';
+  import Icon from './Icon.svelte';
+  import PasswordInput from './PasswordInput.svelte';
+  import { reloginRequired, session } from '../lib/stores';
+  import { login, logout, UbusError } from '../lib/ubus';
+
+  let username = $session.username || 'root';
+  let password = '';
+  let error = '';
+  let busy = false;
+  let pwComp: PasswordInput | undefined;
+  let wasOpen = false;
+
+  $: if ($reloginRequired && !wasOpen) {
+    wasOpen = true;
+    if ($session.username) username = $session.username;
+    void tick().then(() => pwComp?.focus());
+  } else if (!$reloginRequired && wasOpen) {
+    wasOpen = false;
+  }
+
+  async function submit(e?: Event) {
+    e?.preventDefault();
+    if (busy) return;
+    busy = true;
+    error = '';
+    try {
+      await login(username.trim() || 'root', password);
+      password = '';
+    } catch (err) {
+      if (err instanceof UbusError && err.code === 6) error = 'Wrong username or password.';
+      else error = 'Could not reach the router. Check your connection.';
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+{#if $reloginRequired}
+  <div class="overlay">
+    <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="rl-title">
+      <form on:submit|preventDefault={submit}>
+        <div class="rl-head">
+          <span class="devicon"><Icon name="i-lock" size={22} /></span>
+          <div>
+            <h3 id="rl-title">Session expired</h3>
+            <p class="hint" style="margin:2px 0 0">Sign back in to keep working — your unsaved edits on screen are preserved.</p>
+          </div>
+        </div>
+
+        {#if error}<div class="login-err" role="alert">{error}</div>{/if}
+
+        <label class="rl-lbl" for="rl-u">Username</label>
+        <input id="rl-u" type="text" bind:value={username} autocomplete="username" style="width:100%;margin-bottom:12px" />
+
+        <label class="rl-lbl" for="rl-p">Password</label>
+        <PasswordInput bind:this={pwComp} id="rl-p" bind:value={password} autocomplete="current-password" placeholder="Leave empty if no password is set" style="width:100%;margin-bottom:18px" />
+
+        <div class="row">
+          <button class="btn" type="button" on:click={logout} disabled={busy}>Sign out</button>
+          <button class="btn primary" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Resume session'}</button>
+        </div>
+      </form>
+    </div>
+  </div>
+{/if}
+
+<style>
+  .dlg { width: min(420px, 92vw); background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 24px; box-shadow: 0 30px 80px -20px rgba(0,0,0,.5); }
+  .rl-head { display: flex; gap: 12px; align-items: center; margin-bottom: 16px; }
+  .rl-head h3 { margin: 0; font-size: 18px; }
+  .rl-lbl { display: block; font-size: 13px; font-weight: 600; color: var(--ink-dim); margin-bottom: 6px; }
+  .row { display: flex; gap: 10px; justify-content: flex-end; }
+</style>

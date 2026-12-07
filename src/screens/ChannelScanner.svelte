@@ -1,0 +1,179 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import Icon from '../components/Icon.svelte';
+  import LuciMap from '../components/LuciMap.svelte';
+  import { call } from '../lib/ubus';
+  import { wirelessStatus } from '../lib/net';
+  import { loadWireless, setRadioChannel, type WifiRadio } from '../lib/wireless';
+  import { startRollbackConfirm } from '../lib/confirm';
+  import { toast } from '../lib/toast';
+  import { session } from '../lib/stores';
+
+  interface Neighbor {
+    ssid: string;
+    bssid: string;
+    channel: number;
+    signalDbm: number;
+    radioId: string;
+    bandLabel: string;
+    band: string;
+  }
+
+  let radios: WifiRadio[] = [];
+  let neighbors: Neighbor[] = [];
+  let scanning = false;
+  let error = '';
+  let selBand = '24';
+
+  async function scan() {
+    scanning = true;
+    error = '';
+    try {
+      const [rList, wst] = await Promise.all([
+        loadWireless(),
+        wirelessStatus().catch(() => ({} as Record<string, any>))
+      ]);
+      radios = rList;
+      if (!radios.some((r) => r.band === selBand) && radios[0]) selBand = radios[0].band;
+
+      const found: Neighbor[] = [];
+      for (const radio of radios) {
+        const ifname = (wst?.[radio.id]?.interfaces ?? []).map((x: any) => x?.ifname).find(Boolean);
+        try {
+          const res = await call<any>('iwinfo', 'scan', { device: ifname || radio.id }, { timeoutMs: 20_000, retries: 0 });
+          for (const x of res?.results ?? []) {
+            found.push({
+              ssid: x.ssid || '(hidden)',
+              bssid: x.bssid || '',
+              channel: Number(x.channel || 0),
+              signalDbm: Number(x.signal || -90),
+              radioId: radio.id,
+              bandLabel: radio.bandLabel,
+              band: radio.band
+            });
+          }
+        } catch { /* radio may not support scan */ }
+      }
+      neighbors = found.sort((a, b) => b.signalDbm - a.signalDbm);
+    } catch {
+      error = 'Could not scan nearby Wi-Fi channels (requires rpcd-mod-iwinfo).';
+    } finally {
+      scanning = false;
+    }
+  }
+  onMount(scan);
+
+  $: activeRadio = radios.find((r) => r.band === selBand) ?? radios[0];
+  $: bandNeighbors = neighbors.filter((n) => n.band === selBand);
+  $: legalNums = (activeRadio?.legalChannels ?? []).map((c) => Number(c.channel)).filter((n) => n > 0);
+  $: candidateChannels = (() => {
+    if (selBand === '24') {
+      const pref = [1, 6, 11];
+      const filtered = legalNums.length ? pref.filter((c) => legalNums.includes(c)) : pref;
+      return filtered.length ? filtered : (legalNums.length ? legalNums : pref);
+    }
+    if (selBand === '6') {
+      return legalNums.length ? legalNums.slice(0, 10) : [1, 5, 21, 37, 53, 69, 85];
+    }
+    const pref5 = [36, 40, 44, 48, 149, 153, 157, 161];
+    const filtered = legalNums.length ? pref5.filter((c) => legalNums.includes(c)) : pref5;
+    return filtered.length ? filtered : (legalNums.length ? legalNums.slice(0, 10) : pref5);
+  })();
+  $: channelMhz = new Map((activeRadio?.legalChannels ?? []).map((c) => [Number(c.channel), c.mhz]));
+  $: channelLoad = candidateChannels.map((ch) => {
+    const hits = bandNeighbors.filter((n) =>
+      selBand === '24' ? Math.abs(n.channel - ch) <= 2 : n.channel === ch
+    );
+    const score = hits.reduce((s, n) => s + Math.max(5, 100 + n.signalDbm), 0);
+    return { ch, mhz: channelMhz.get(ch) ?? null, count: hits.length, score };
+  });
+  $: clearest = [...channelLoad].sort((a, b) => a.score - b.score || a.count - b.count)[0];
+  $: maxScore = Math.max(40, ...channelLoad.map((c) => c.score));
+
+  async function applyChannel(ch: number) {
+    if (!activeRadio) return;
+    try {
+      await setRadioChannel(activeRadio.id, String(ch));
+      startRollbackConfirm(`Switch ${activeRadio.bandLabel} to channel ${ch}`, { onKeep: scan, onRevert: scan });
+    } catch {
+      toast('Could not switch channel', 'error');
+    }
+  }
+</script>
+
+<div class="page-head">
+  <div>
+    <div class="breadcrumb">Wi-Fi &amp; Mesh</div>
+    <h1>Channel Scanner</h1>
+    <p>See nearby Wi-Fi interference and switch to the clearest channel.</p>
+  </div>
+  <button class="btn primary" on:click={scan} disabled={scanning}>{scanning ? 'Scanning…' : 'Rescan'}</button>
+</div>
+
+{#if error}
+  <div class="panel"><div class="panel-b" style="color:var(--crit)">{error}</div></div>
+{:else}
+  <div class="seg">
+    {#each radios as r}
+      <button class:active={selBand === r.band} on:click={() => (selBand = r.band)}>{r.bandLabel} (now: {r.channel})</button>
+    {/each}
+  </div>
+
+  <div class="panel" class:stale={scanning} aria-busy={scanning} style="margin-bottom:18px">
+    <div class="panel-h">
+      <h2>Channel congestion</h2>
+      {#if scanning}<span class="statechip st-sched">Updating…</span>{/if}
+      {#if clearest && activeRadio && !$session.readOnly}
+        <button class="btn sm primary" style="margin-left:auto" on:click={() => applyChannel(clearest.ch)} disabled={scanning}>
+          Use clearest (Ch {clearest.ch})
+        </button>
+      {/if}
+    </div>
+    <div class="panel-b">
+      <div class="ch-grid">
+        {#each channelLoad as c}
+          <div class="ch-col">
+            <div class="ch-bar"><i style="height:{Math.max(8, Math.round((c.score / maxScore) * 100))}%;background:{c.ch === clearest?.ch ? 'var(--good)' : 'var(--accent)'}"></i></div>
+            <b>Ch {c.ch}</b>
+            <span class="hint">{c.count} AP{c.count === 1 ? '' : 's'}</span>
+          </div>
+        {/each}
+      </div>
+    </div>
+  </div>
+
+  <div class="panel" class:stale={scanning} aria-busy={scanning}>
+    <div class="panel-h">
+      <h2>Nearby networks ({bandNeighbors.length})</h2>
+      {#if scanning}<span class="statechip st-sched" style="margin-left:auto">Updating…</span>{/if}
+    </div>
+    <div style="overflow-x:auto"><table class="clients">
+      <thead><tr><th>Network</th><th>Channel</th><th>Signal</th><th>BSSID</th></tr></thead>
+      <tbody>
+        {#each bandNeighbors as n}
+          <tr style="cursor:default">
+            <td><b>{n.ssid}</b></td>
+            <td class="mono">Ch {n.channel}</td>
+            <td class="mono">{n.signalDbm} dBm</td>
+            <td class="mono hint">{n.bssid}</td>
+          </tr>
+        {/each}
+        {#if !bandNeighbors.length}
+          <tr><td colspan="4" style="color:var(--muted);padding:20px">{scanning ? 'Scanning airwaves…' : 'No nearby networks found on this band.'}</td></tr>
+        {/if}
+      </tbody>
+    </table></div>
+  </div>
+
+  <LuciMap maxWidth="none" rows={[
+    { what: `Selected band (${selBand === '24' ? '2.4 GHz' : selBand === '5' ? '5 GHz' : '6 GHz'}) channel assignment & nearby scan`, luci: 'Network → Wireless → [Selected Radio] → Edit / Scan', config: '/etc/config/wireless (wifi-device)' }
+  ]} />
+{/if}
+
+<style>
+  .panel.stale > :not(.panel-h) { opacity: .42; pointer-events: none; transition: opacity .2s ease; }
+  .ch-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(70px, 1fr)); gap: 12px; align-items: end; }
+  .ch-col { display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 13px; }
+  .ch-bar { width: 100%; max-width: 44px; height: 90px; background: var(--panel-2); border-radius: 8px; display: flex; align-items: flex-end; overflow: hidden; border: 1px solid var(--line-soft); }
+  .ch-bar i { width: 100%; display: block; border-radius: 6px 6px 0 0; transition: height .3s; }
+</style>
