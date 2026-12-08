@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import Help from '../components/Help.svelte';
   import Icon from '../components/Icon.svelte';
+  import Modal from '../components/Modal.svelte';
   import PasswordInput from '../components/PasswordInput.svelte';
   import TagInput from '../components/TagInput.svelte';
   import LuciMap from '../components/LuciMap.svelte';
@@ -20,6 +21,7 @@
   let loading = $state(true);
   let error = $state('');
   let busy = $state(false);
+  let disableApConfirm = $state(false);
 
   // Selected card ('router' | 'wired' | 'wireless')
   let card = $state<'router' | 'wired' | 'wireless'>('wired');
@@ -68,7 +70,9 @@
       includeWanPort = s.canBridgeWanPort ? (s.currentMode === 'router' ? true : s.wanInLanBridge) : false;
       disableServices = !s.firewallEnabled || !s.odhcpdEnabled || s.currentMode === 'router';
 
-      const firstAp = s.radios[0]?.ssids[0];
+      const firstAp = s.radios.flatMap((r) => r.ssids).find((x) => x.ssid) ?? s.radios[0]?.ssids[0];
+      syncWifi = s.currentMode === 'wired_ap' && s.radios.some((r) => r.ssids.some((x) => x.roaming));
+      fastRoaming = s.radios.some((r) => r.ssids.some((x) => x.roaming)) || s.currentMode !== 'wired_ap';
       if (firstAp) {
         wifiSsid = firstAp.ssid;
         wifiEnc = firstAp.encryption;
@@ -215,6 +219,15 @@
 {:else if error || !st}
   <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit);margin:0 0 14px">{error}</p><button class="btn primary" onclick={() => void load()}>Retry</button></div></div>
 {:else}
+  {#if st.currentMode === 'wireless_repeater' && !st.lanDhcpOff}
+    <div class="caution" style="max-width:760px;margin:0 auto 16px">
+      <Icon name="i-wifi" size={18} />
+      <div>
+        This router is currently using <b>Wi-Fi ({st.staUplink?.ssid || st.staUplink?.network || 'wwan'})</b> as its upstream internet connection while running DHCP and NAT on LAN (set up via <b>Extend Wi-Fi</b> / Repeater). If it is your primary router, keep it here — or click <b>Main Router</b> if you switch back to a wired Ethernet WAN cable.
+      </div>
+    </div>
+  {/if}
+
   <div class="ap-modes">
     <button type="button" class="ap-mode" class:on={card === 'router'} onclick={() => card = 'router'}>
       <div class="ap-mode-top">
@@ -268,7 +281,7 @@
         {/if}
 
         <div class="form-row">
-          <div class="lbl">Include WAN port as LAN/uplink<Help text="Adds the router's WAN Ethernet port into the main LAN bridge so you can plug the backhaul cable into ANY port." /></div>
+          <div class="lbl">Include WAN port as <span style="white-space:nowrap">LAN/uplink<Help text="Adds the router's WAN Ethernet port into the main LAN bridge so you can plug the backhaul cable into ANY port." /></span></div>
           <div class="ctl">
             {#if st.canBridgeWanPort}
               <label class="toggle"><input type="checkbox" bind:checked={includeWanPort} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label>
@@ -285,7 +298,7 @@
         </div>
 
         <div class="form-row" style="border:0">
-          <div class="lbl">Match main Wi-Fi &amp; Fast Roaming<Help text="Uses your main router's SSID/password with 802.11r enabled so devices switch smoothly between rooms." /></div>
+          <div class="lbl">Match main Wi-Fi &amp; Fast <span style="white-space:nowrap">Roaming<Help text="Uses your main router's SSID/password with 802.11r enabled so devices switch smoothly between rooms." /></span></div>
           <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={syncWifi} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div>
         </div>
 
@@ -306,9 +319,18 @@
 
         {#if !$session.readOnly}
           <div class="form-actions">
-            <button type="button" class="btn primary" disabled={busy || (syncWifi && Boolean(keyProblem(wifiEnc, wifiKey)))} onclick={() => void submitWired()}>
-              {busy ? 'Switching…' : 'Enable Wired Access Point Mode'}
-            </button>
+            {#if st.currentMode === 'wired_ap'}
+              <button type="button" class="btn danger" disabled={busy} onclick={() => (disableApConfirm = true)}>
+                Disable
+              </button>
+              <button type="button" class="btn primary" disabled={busy || (syncWifi && Boolean(keyProblem(wifiEnc, wifiKey)))} onclick={() => void submitWired()}>
+                {busy ? 'Updating…' : 'Update'}
+              </button>
+            {:else}
+              <button type="button" class="btn primary" disabled={busy || (syncWifi && Boolean(keyProblem(wifiEnc, wifiKey)))} onclick={() => void submitWired()}>
+                {busy ? 'Switching…' : 'Enable Wired Access Point Mode'}
+              </button>
+            {/if}
           </div>
         {/if}
       </div>
@@ -396,9 +418,18 @@
 
         {#if !$session.readOnly}
           <div class="form-actions">
-            <button type="button" class="btn primary" disabled={busy || !chosen} onclick={() => void submitWireless()}>
-              {busy ? 'Connecting…' : wirelessType === 'wds' ? 'Enable Wireless WDS Bridge' : 'Connect as Repeater'}
-            </button>
+            {#if st.currentMode === 'wireless_wds' || st.currentMode === 'wireless_repeater'}
+              <button type="button" class="btn danger" disabled={busy} onclick={() => (disableApConfirm = true)}>
+                Disable
+              </button>
+              <button type="button" class="btn primary" disabled={busy || !chosen} onclick={() => void submitWireless()}>
+                {busy ? 'Updating…' : 'Update'}
+              </button>
+            {:else}
+              <button type="button" class="btn primary" disabled={busy || !chosen} onclick={() => void submitWireless()}>
+                {busy ? 'Connecting…' : wirelessType === 'wds' ? 'Enable Wireless WDS Bridge' : 'Connect as Repeater'}
+              </button>
+            {/if}
           </div>
         {/if}
       </div>
@@ -441,6 +472,23 @@
         { what: 'Re-enable firewall & odhcpd services', luci: 'System → Startup & Network → Firewall', config: '/etc/init.d/*' }
       ]} />
 {/if}
+
+<Modal
+  open={disableApConfirm}
+  title="Disable Access Point mode?"
+  confirmLabel="Disable & switch to Main Router"
+  danger={true}
+  {busy}
+  onCancel={() => (disableApConfirm = false)}
+  onConfirm={() => { disableApConfirm = false; void submitRouter(); }}
+>
+  <p style="margin:0 0 8px">
+    This restores <b>Main Router mode</b> on <b class="mono">{restoreIp}</b>: turns on LAN DHCP, WAN/WAN6, and the firewall, and removes any wireless bridge uplink.
+  </p>
+  <p class="hint" style="margin:0">
+    If this device stays plugged LAN-to-LAN into another router, its DHCP server can conflict with your main network unless unplugged or moved to another subnet.
+  </p>
+</Modal>
 
 <style>
   .ap-modes {

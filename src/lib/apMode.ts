@@ -12,7 +12,7 @@ export type OpMode = 'router' | 'wired_ap' | 'wireless_wds' | 'wireless_repeater
 
 export interface ApRadioSummary {
   id: string;
-  ssids: { ifaceId: string; mode: string; ssid: string; encryption: string; key: string }[];
+  ssids: { ifaceId: string; mode: string; ssid: string; encryption: string; key: string; roaming: boolean }[];
 }
 
 export interface ApState {
@@ -140,7 +140,8 @@ export async function loadApState(): Promise<ApState> {
         mode: text(s.mode) || 'ap',
         ssid: text(s.ssid),
         encryption: text(s.encryption) || 'none',
-        key: text(s.key)
+        key: text(s.key),
+        roaming: text(s.ieee80211r) === '1'
       }))
   }));
 

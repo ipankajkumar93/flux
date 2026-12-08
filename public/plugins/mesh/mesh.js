@@ -56,13 +56,24 @@ export default {
 
     const view = (info, status, nodes, apState) => {
       const n = Array.isArray(nodes) ? nodes : [];
-      const rows = n.length ? n.map((x) => `
-        <tr>
+      const rows = n.length ? n.map((x) => {
+        const rowCls = x.self ? 'mx-row-self' : x.role === 'controller' ? 'mx-row-main' : '';
+        const roleHtml = x.role === 'controller'
+          ? `<span class="statechip st-ok">${esc(roleLabel(x.role))}</span>`
+          : esc(roleLabel(x.role));
+        const linkHtml = x.signal != null && x.signal !== ''
+          ? `<span class="mono">${esc(x.signal)} dBm</span>`
+          : x.self
+            ? '<span class="statechip st-sched">This router</span>'
+            : `<span class="chip" style="margin:0">${esc(x.backhaul === 'wireless' ? 'Wireless' : 'Wired')}</span>`;
+        return `
+        <tr class="${rowCls}">
           <td><div class="cname"><span class="mi"><svg width="17" height="17" aria-hidden="true"><use href="#d-router"/></svg></span>
             <span><b>${esc(x.name || x.ip || 'node')}</b><small class="mono">${esc(x.ip || '')}</small></span></div></td>
-          <td>${esc(roleLabel(x.role))}</td>
-          <td class="mono">${x.signal != null && x.signal !== '' ? esc(x.signal) + ' dBm' : (x.self ? 'this router' : 'peer')}</td>
-        </tr>`).join('') : `<tr><td colspan="3" style="color:var(--muted);padding:18px">Only this router so far.</td></tr>`;
+          <td>${roleHtml}</td>
+          <td>${linkHtml}</td>
+        </tr>`;
+      }).join('') : `<tr><td colspan="3" style="color:var(--muted);padding:18px">Only this router so far.</td></tr>`;
 
       const code = status.join_code || '';
       const dawnWarn = info && info.dawn === false
@@ -138,6 +149,7 @@ export default {
         </div>
       </div>` : ''}
 
+      ${status.role !== 'controller' ? `
       <div class="panel" style="max-width:720px">
         <div class="panel-h"><h2>Join an existing mesh</h2><span class="sub">for a satellite router</span></div>
         <div class="panel-b">
@@ -145,14 +157,14 @@ export default {
             <div class="ctl"><input type="text" class="mx-joincode mono" placeholder="paste code" style="min-width:280px" />
               <button class="btn primary mx-join" type="button">Join</button></div></div>
 
-          ${canSwitchAp ? `
+          ${canSwitchAp && !alreadyAp ? `
           <div class="form-row">
             <div class="lbl">Switch to Wired Access Point mode
-              <small>${alreadyAp ? 'Already in Wired AP mode' : 'Turns off DHCPv4, IPv6 RA/DHCPv6, WAN, and firewall so it cleanly extends your main router'}</small></div>
-            <div class="ctl"><label class="toggle"><input type="checkbox" class="mx-ap" ${alreadyAp ? '' : 'checked'} />
+              <small>Optional: turn off DHCPv4, IPv6 RA/DHCPv6, WAN, and firewall when converting this router into a wired mesh point</small></div>
+            <div class="ctl"><label class="toggle"><input type="checkbox" class="mx-ap" />
               <span class="track"></span><span class="knob"></span></label></div>
           </div>
-          <div class="mx-ap-opts" style="${alreadyAp ? 'display:none' : ''}">
+          <div class="mx-ap-opts" style="display:none">
             <div class="form-row"><div class="lbl">Access Point IP</div>
               <div class="ctl">
                 <select class="mx-ap-proto">
@@ -167,17 +179,18 @@ export default {
               <div class="form-row" style="border:0"><div class="lbl">Main router gateway</div>
                 <div class="ctl"><input type="text" class="mx-ap-gw mono" value="${esc(defaultGw)}" /></div></div>
             </div>
-          </div>` : ''}
+          </div>` : alreadyAp ? `
+          <div class="hint" style="margin-top:4px">This router is already in <b>Wired Access Point mode</b>.</div>` : ''}
 
           <div class="hint" style="margin-top:8px">Copies your main router’s Wi-Fi name, password, security, and 802.11r fast roaming, and enables Wi-Fi on every radio.</div>
         </div>
-      </div>`;
+      </div>` : ''}`;
     };
 
     const setHTML = (html) => { if (alive) container.innerHTML = html; };
 
-    async function render() {
-      setHTML(loading('Checking mesh status…'));
+    async function render(forceRefresh = false) {
+      setHTML(loading(forceRefresh ? 'Refreshing mesh routers…' : 'Checking mesh status…'));
       let info, status, nodes, apState;
       try {
         status = await api.ubus.call('flux.mesh', 'status', {});
@@ -187,7 +200,7 @@ export default {
       }
       const [infoRes, nodesRes, apRes] = await Promise.all([
         api.ubus.call('flux.mesh', 'info', {}).catch(() => ({})),
-        api.ubus.call('flux.mesh', 'nodes', {}).catch(() => ({ nodes: [] })),
+        api.ubus.call('flux.mesh', 'nodes', forceRefresh ? { refresh: true } : {}).catch(() => ({ nodes: [] })),
         api.ap ? api.ap.loadState().catch(() => null) : Promise.resolve(null)
       ]);
       info = infoRes;
@@ -212,7 +225,7 @@ export default {
       });
 
       const refreshBtn = container.querySelector('.mx-refresh');
-      if (refreshBtn) refreshBtn.addEventListener('click', () => { void render(); });
+      if (refreshBtn) refreshBtn.addEventListener('click', () => { void render(true); });
 
       const copy = container.querySelector('.mx-copy');
       if (copy) copy.addEventListener('click', () => {
