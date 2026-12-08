@@ -85,6 +85,7 @@ const MOCK_STAGED_CHANGES: Record<string, any[][]> = {};
 
 let mockCpuBusy = 0, mockCpuIdle = 0;
 let rxCounter = 42_000_000, txCounter = 18_000_000;
+let mockFluxVersion = '0.1.0-r1';
 
 export function mockCall(object: string, method: string, params: Record<string, unknown>): unknown {
   if (object === '__list__') {
@@ -224,10 +225,10 @@ export function mockCall(object: string, method: string, params: Record<string, 
       return {
         eth0: { macaddr: '02:00:00:00:00:01', up: true, carrier: true, statistics: { rx_bytes: 0, tx_bytes: 0 } },
         eth1: { macaddr: '02:00:00:00:00:02', up: true, carrier: true, speed: '1000', statistics: { rx_bytes: rxCounter, tx_bytes: txCounter } },
-        lan1: { devtype: 'dsa', conduit: 'eth0', up: true, carrier: true, speed: '1000', statistics: { rx_bytes: 12_000_000, tx_bytes: 28_000_000 } },
-        lan2: { devtype: 'dsa', conduit: 'eth0', up: true, carrier: true, speed: '2500', statistics: { rx_bytes: 8_000_000, tx_bytes: 14_000_000 } },
-        lan3: { devtype: 'dsa', conduit: 'eth0', up: false, carrier: false, statistics: { rx_bytes: 0, tx_bytes: 0 } },
-        lan4: { devtype: 'dsa', conduit: 'eth0', up: true, carrier: true, speed: '1000', statistics: { rx_bytes: 4_000_000, tx_bytes: 9_000_000 } },
+        lan1: { macaddr: '02:00:00:00:00:11', devtype: 'dsa', conduit: 'eth0', up: true, carrier: true, speed: '1000', statistics: { rx_bytes: 12_000_000 + rxCounter, tx_bytes: 28_000_000 + txCounter } },
+        lan2: { macaddr: '02:00:00:00:00:12', devtype: 'dsa', conduit: 'eth0', up: true, carrier: true, speed: '2500', statistics: { rx_bytes: 8_000_000 + Math.round(rxCounter * 0.4), tx_bytes: 14_000_000 + txCounter } },
+        lan3: { macaddr: '02:00:00:00:00:13', devtype: 'dsa', conduit: 'eth0', up: false, carrier: false, statistics: { rx_bytes: 0, tx_bytes: 0 } },
+        lan4: { macaddr: '02:00:00:00:00:14', devtype: 'dsa', conduit: 'eth0', up: true, carrier: true, speed: '100', statistics: { rx_bytes: 4_000_000 + Math.round(rxCounter * 0.1), tx_bytes: 9_000_000 } },
         'br-lan': { macaddr: '02:00:00:00:00:01', type: 'bridge', 'bridge-members': ['lan1', 'lan2', 'lan3', 'lan4'], up: true, carrier: true, statistics: { rx_bytes: txCounter, tx_bytes: rxCounter } },
         'phy0-ap0': { macaddr: '02:00:00:00:00:03', up: true, carrier: true, statistics: { rx_bytes: 1_200_000, tx_bytes: 3_400_000 } },
         'phy1-ap0': { macaddr: '02:00:00:00:00:04', up: true, carrier: true, statistics: { rx_bytes: 900_000, tx_bytes: 2_100_000 } }
@@ -413,6 +414,9 @@ export function mockCall(object: string, method: string, params: Record<string, 
       if (p === '/usr/share/ddns/list') {
         return { data: 'duckdns.org\ncloudflare.com-v4\nno-ip.com\ndynv6.com\nfreedns.afraid.org\nhe.net\n' };
       }
+      if (p === '/etc/apk/repositories.d/flux.list') {
+        return { data: 'https://github.com/ipankajkumar93/flux/releases/latest/download/packages.adb\n' };
+      }
       if (/^\/sys\/class\/leds\/[^/]+\/trigger$/.test(p)) {
         return { data: 'none timer heartbeat [default-on] netdev phy0tpt\n' };
       }
@@ -420,7 +424,26 @@ export function mockCall(object: string, method: string, params: Record<string, 
     }
     case 'file.exec': {
       const cmd = String(params.command || '');
-      if (cmd.includes('apk')) return { code: 0, stdout: 'sqm-scripts-1.6.0-r1 noarch {sqm-scripts} [installed]\nwireguard-tools-1.0.20210914-r1 noarch {wireguard-tools} [installed]\nddns-scripts-2.8.2-r40 noarch {ddns-scripts} [installed]\n' };
+      const execParams = Array.isArray(params.params) ? params.params.map(String) : [];
+      if (cmd.includes('apk')) {
+        if (execParams.includes('--upgradable')) {
+          return {
+            code: 0,
+            stdout: mockFluxVersion === '0.1.0-r1'
+              ? 'flux-0.1.4-r1 noarch {flux} (GPL-3.0-or-later) [upgradable from: flux-0.1.0-r1]\n'
+              : ''
+          };
+        }
+        if (execParams.includes('--upgrade')) {
+          mockFluxVersion = '0.1.4-r1';
+          return { code: 0, stdout: 'OK\n' };
+        }
+        if (execParams[0] === 'update') return { code: 0, stdout: 'OK\n' };
+        return {
+          code: 0,
+          stdout: `flux-${mockFluxVersion} noarch {flux} (GPL-3.0-or-later) [installed]\nsqm-scripts-1.6.0-r1 noarch {sqm-scripts} [installed]\nwireguard-tools-1.0.20210914-r1 noarch {wireguard-tools} [installed]\nddns-scripts-2.8.2-r40 noarch {ddns-scripts} [installed]\n`
+        };
+      }
       if (cmd.includes('ping')) return { code: 0, stdout: 'PING 1.1.1.1 (1.1.1.1): 56 data bytes\n64 bytes from 1.1.1.1: seq=0 ttl=57 time=11.4 ms\n3 packets transmitted, 3 packets received, 0% packet loss' };
       if (cmd.includes('traceroute')) return { code: 0, stdout: '1  192.168.0.1  1.1 ms\n2  10.10.0.1  7.4 ms\n3  1.1.1.1  11.8 ms' };
       if (cmd.includes('nslookup')) return { code: 0, stdout: 'Server:  127.0.0.1\nAddress: 127.0.0.1:53\n\nName:    openwrt.org\nAddress: 139.59.209.225' };

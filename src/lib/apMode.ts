@@ -100,22 +100,31 @@ export async function loadApState(): Promise<ApState> {
   const odhcpdEnabled = rcList?.odhcpd ? Boolean(rcList.odhcpd.enabled) : true;
 
   let staUplink: ApState['staUplink'] = null;
+  const wanLiveUp = Boolean(ifaceDump.find((i) => i?.interface === 'wan')?.up);
   for (const [id, s] of Object.entries<any>(wifiUci)) {
-    if (s?.['.type'] === 'wifi-iface' && text(s.mode) === 'sta' && text(s.disabled) !== '1') {
-      staUplink = {
-        sectionId: id,
-        ssid: text(s.ssid),
-        wds: text(s.wds) === '1',
-        network: text(s.network) || 'lan'
-      };
-      break;
+    if (s?.['.type'] !== 'wifi-iface' || text(s.mode) !== 'sta' || text(s.disabled) === '1') continue;
+    const dev = text(s.device);
+    if (dev && text(wifiUci[dev]?.disabled) === '1') continue;
+    const net = text(s.network) || 'lan';
+    const wds = text(s.wds) === '1';
+    if (net !== 'lan') {
+      if (text(netUci[net]?.disabled) === '1') continue;
+      const netLiveUp = Boolean(ifaceDump.find((i) => i?.interface === net)?.up);
+      if (wanLiveUp && !netLiveUp && !wds) continue;
     }
+    staUplink = {
+      sectionId: id,
+      ssid: text(s.ssid),
+      wds,
+      network: net
+    };
+    break;
   }
 
   let currentMode: OpMode = 'router';
   if (staUplink) {
     currentMode = staUplink.wds || staUplink.network === 'lan' ? 'wireless_wds' : 'wireless_repeater';
-  } else if (lanDhcpOff && (wanDisabled || lanProto === 'dhcp' || Boolean(lanGateway))) {
+  } else if (lanDhcpOff) {
     currentMode = 'wired_ap';
   }
 
@@ -248,9 +257,12 @@ export async function applyWiredAp(opts: WiredApOpts): Promise<void> {
   // Disable DHCPv4 & IPv6 RA/DHCPv6 servers on LAN
   await uciSet('dhcp', 'lan', { ignore: '1', ra: 'disabled', dhcpv6: 'disabled' });
 
-  // Remove any old wireless sta uplink when switching to wired backhaul
-  if (st.staUplink) {
-    await uciDelete('wireless', st.staUplink.sectionId).catch(() => {});
+  // Remove any wireless sta uplinks when switching to wired backhaul
+  const wifiAll = ((await call<any>('uci', 'get', { config: 'wireless' }))?.values) ?? {};
+  for (const [id, s] of Object.entries<any>(wifiAll)) {
+    if (s?.['.type'] === 'wifi-iface' && text(s.mode) === 'sta') {
+      await uciDelete('wireless', id).catch(() => {});
+    }
   }
 
   if (opts.syncWifi) {
@@ -258,7 +270,8 @@ export async function applyWiredAp(opts: WiredApOpts): Promise<void> {
   }
 
   await applyApCommonServices(opts.disableServices);
-  await uciApplyRollback(90);
+  const expectIpChange = opts.lanProto === 'dhcp' || opts.lanProto !== st.lanProto || opts.lanIp.trim() !== st.lanIp;
+  await uciApplyRollback(90, expectIpChange);
 }
 
 export interface WirelessWdsOpts {
@@ -319,7 +332,8 @@ export async function applyWirelessWds(opts: WirelessWdsOpts): Promise<void> {
   }
 
   await applyApCommonServices(opts.disableServices);
-  await uciApplyRollback(90);
+  const expectIpChange = opts.lanProto === 'dhcp' || opts.lanProto !== st.lanProto || opts.lanIp.trim() !== st.lanIp;
+  await uciApplyRollback(90, expectIpChange);
 }
 
 /** Connect wireless uplink in Routed Repeater mode (wraps shared `joinNetwork`). */
@@ -361,5 +375,6 @@ export async function applyRouterMode(
     await runServiceAction(svc, 'enable').catch(() => {});
     await runServiceAction(svc, 'start').catch(() => {});
   }
-  await uciApplyRollback(90);
+  const expectIpChange = state.lanProto === 'dhcp' || lanIp.trim() !== state.lanIp;
+  await uciApplyRollback(90, expectIpChange);
 }

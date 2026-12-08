@@ -1,12 +1,6 @@
 #!/bin/sh
 # flux.mesh — rpcd helper for Flux Mesh Wi-Fi.
 #
-# Safe by design: info/status/nodes are read-only. The only write is
-# set_roaming, which adds/removes 802.11r/k/v on the AP interfaces WITHOUT
-# touching SSID or password, so it can never lock out the admin. Multi-router
-# onboarding (join/leave/apply) is reported as "planned" until that phase
-# lands — it intentionally changes nothing yet.
-#
 # Shipped by the flux-mesh package; methods are granted in the core
 # rpcd ACL (group "flux").
 
@@ -20,17 +14,16 @@ _hostname() {
 _lan_ip() {
 	uci -q get network.lan.ipaddr 2>/dev/null | cut -d/ -f1 || echo ""
 }
+_lan_gw() {
+	uci -q get network.lan.gateway 2>/dev/null || echo ""
+}
 _installed() { [ -x "$1" ] || [ -f "$1" ]; }
 
-# base64 via ucode: stock OpenWrt images ship no `base64` applet (busybox has it
-# disabled; it only exists with coreutils-base64), but ucode is always present
-# on fw4 systems. Both read stdin; a bad code decodes to an empty string.
-_b64enc() { ucode -e 'import { stdin } from "fs"; print(b64enc(stdin.read("all")));' 2>/dev/null; }
-_b64dec() { ucode -e 'import { stdin } from "fs"; print(b64dec(stdin.read("all")) ?? "");' 2>/dev/null; }
+_wifi_devices() {
+	uci -q show wireless 2>/dev/null | sed -n 's/^wireless\.\([^.]*\)=wifi-device/\1/p'
+}
 
-# The main-network access points: AP-mode wifi-ifaces attached to 'lan' (or to
-# nothing). Guest SSIDs and client/uplink (sta) interfaces are deliberately
-# left out, so mesh never renames a guest network or leaks an uplink password.
+# All AP-mode wifi-ifaces attached to 'lan' (or to nothing).
 _ap_ifaces() {
 	local s m n
 	for s in $(uci -q show wireless 2>/dev/null | sed -n 's/^wireless\.\([^.]*\)=wifi-iface/\1/p'); do
@@ -41,29 +34,52 @@ _ap_ifaces() {
 	done
 }
 
-# Does any AP wifi-iface have fast roaming enabled?
 _roaming_on() {
 	local s on=0
 	for s in $(_ap_ifaces); do
+		[ "$(uci -q get wireless.$s.disabled 2>/dev/null)" = "1" ] && continue
 		[ "$(uci -q get wireless.$s.ieee80211r 2>/dev/null)" = "1" ] && on=1
 	done
 	echo "$on"
 }
 
-# Match the AP interfaces to a shared SSID/key and enable fast roaming.
-# Reversible (SSID/key change only); does NOT bridge networks, so it can't
-# turn a router into a dumb AP by itself.
+# Match all LAN AP interfaces (and enable radios if disabled) to the mesh SSID, key & encryption.
 _match_wifi() {
-	local msid mkey s e
-	msid="$1"; mkey="$2"
+	local msid mkey menc d s found e dev
+	msid="$1"; mkey="$2"; menc="$3"
+
+	for d in $(_wifi_devices); do
+		[ -n "$msid" ] && uci -q set wireless.$d.disabled='0'
+		found=0
+		for s in $(_ap_ifaces); do
+			dev="$(uci -q get wireless.$s.device 2>/dev/null)"
+			[ "$dev" = "$d" ] && found=1 && break
+		done
+		if [ "$found" = "0" ] && [ -n "$msid" ]; then
+			uci -q batch <<-EOF
+				set wireless.flux_${d}=wifi-iface
+				set wireless.flux_${d}.device='${d}'
+				set wireless.flux_${d}.mode='ap'
+				set wireless.flux_${d}.network='lan'
+			EOF
+		fi
+	done
+
 	for s in $(_ap_ifaces); do
-		[ -n "$msid" ] && uci -q set wireless.$s.ssid="$msid"
-		if [ -n "$mkey" ]; then
-			uci -q set wireless.$s.key="$mkey"
-			# A factory-fresh router has encryption 'none'. Setting only the key
-			# would broadcast the mesh name as an OPEN network, so turn WPA2 on.
+		if [ -n "$msid" ]; then
+			uci -q set wireless.$s.ssid="$msid"
+			uci -q set wireless.$s.disabled='0'
+		fi
+		if [ -n "$menc" ]; then
+			uci -q set wireless.$s.encryption="$menc"
+		elif [ -n "$mkey" ]; then
 			e="$(uci -q get wireless.$s.encryption 2>/dev/null)"
 			case "$e" in ""|none|owe) uci -q set wireless.$s.encryption='psk2' ;; esac
+		fi
+		if [ "$menc" = "none" ] || [ "$menc" = "owe" ]; then
+			uci -q delete wireless.$s.key 2>/dev/null
+		elif [ -n "$mkey" ]; then
+			uci -q set wireless.$s.key="$mkey"
 		fi
 		uci -q set wireless.$s.ieee80211r='1'
 		uci -q set wireless.$s.ieee80211k='1'
@@ -85,24 +101,80 @@ _set_state() {
 	uci -q commit flux
 }
 
-# A portable join code: mesh id, the primary SSID and its key, base64-wrapped.
+# Portable v2 JSON+base64 join code from the first active (or fallback first) AP interface.
 _join_code() {
-	local mesh_id ssid key s
+	local mesh_id ssid="" key="" enc="" s dev
 	mesh_id="$(uci -q get $CFG.mesh.mesh_id 2>/dev/null)"
 	[ -n "$mesh_id" ] || mesh_id="flux"
-	# SSID and key from the SAME main access point (first one that has an SSID).
+
 	for s in $(_ap_ifaces); do
+		[ "$(uci -q get wireless.$s.disabled 2>/dev/null)" = "1" ] && continue
+		dev="$(uci -q get wireless.$s.device 2>/dev/null)"
+		[ -n "$dev" ] && [ "$(uci -q get wireless.$dev.disabled 2>/dev/null)" = "1" ] && continue
 		ssid="$(uci -q get wireless.$s.ssid 2>/dev/null)"
 		[ -n "$ssid" ] || continue
 		key="$(uci -q get wireless.$s.key 2>/dev/null)"
+		enc="$(uci -q get wireless.$s.encryption 2>/dev/null)"
 		break
 	done
-	printf 'flux-mesh|%s|%s|%s' "$mesh_id" "$ssid" "$key" | _b64enc | tr -d '\n'
+
+	if [ -z "$ssid" ]; then
+		for s in $(_ap_ifaces); do
+			ssid="$(uci -q get wireless.$s.ssid 2>/dev/null)"
+			[ -n "$ssid" ] || continue
+			key="$(uci -q get wireless.$s.key 2>/dev/null)"
+			enc="$(uci -q get wireless.$s.encryption 2>/dev/null)"
+			break
+		done
+	fi
+
+	FLUX_MESH_ID="$mesh_id" FLUX_SSID="$ssid" FLUX_KEY="$key" FLUX_ENC="${enc:-psk2}" \
+	ucode -e '
+		let payload = {
+			v: 2,
+			mesh_id: getenv("FLUX_MESH_ID") || "flux",
+			ssid: getenv("FLUX_SSID") || "",
+			key: getenv("FLUX_KEY") || "",
+			enc: getenv("FLUX_ENC") || "psk2"
+		};
+		print(b64enc(sprintf("%J", payload)));
+	' 2>/dev/null | tr -d '\n'
+}
+
+_decode_join() {
+	FLUX_CODE="$1" ucode -e '
+		import { b64dec } from "fs";
+		let raw = b64dec(trim(getenv("FLUX_CODE") || "")) ?? "";
+		if (!raw) { print(sprintf("%J", { ok: false })); exit(0); }
+		let parsed = null;
+		try { parsed = json(raw); } catch (e) {}
+		if (type(parsed) == "object" && parsed.ssid) {
+			print(sprintf("%J", {
+				ok: true,
+				mesh_id: parsed.mesh_id || "flux",
+				ssid: "" + parsed.ssid,
+				key: "" + (parsed.key ?? ""),
+				enc: "" + (parsed.enc ?? "")
+			}));
+			exit(0);
+		}
+		let parts = split(raw, "|");
+		if (length(parts) >= 3 && parts[0] == "flux-mesh" && parts[2]) {
+			print(sprintf("%J", {
+				ok: true,
+				mesh_id: parts[1] || "flux",
+				ssid: parts[2],
+				key: parts[3] || "",
+				enc: parts[4] || ""
+			}));
+			exit(0);
+		}
+		print(sprintf("%J", { ok: false }));
+	' 2>/dev/null
 }
 
 case "$1" in
 	list)
-		# Advertise the method surface (stable contract).
 		cat <<'EOF'
 { "info": {}, "status": {}, "nodes": {}, "set_roaming": { "enable": true }, "set_role": { "role": "", "backhaul": "" }, "join": { "code": "" }, "leave": {}, "apply": {} }
 EOF
@@ -115,7 +187,7 @@ EOF
 				json_add_boolean dawn "$(_installed /etc/init.d/dawn && echo 1 || echo 0)"
 				json_add_boolean umdns "$(_installed /etc/init.d/umdns && echo 1 || echo 0)"
 				json_add_boolean wpad_mesh "$(_installed /usr/sbin/wpad && echo 1 || echo 0)"
-				json_add_string version "1"
+				json_add_string version "2"
 				json_dump
 				;;
 
@@ -133,18 +205,82 @@ EOF
 				;;
 
 			nodes)
-				# Phase 1: report this router. umdns-based discovery of peers is
-				# the next step; returning self only keeps this safe and correct.
-				json_init
-				json_add_array nodes
-				json_add_object
-				json_add_string name "$(_hostname)"
-				json_add_string ip "$(_lan_ip)"
-				json_add_string role "$(uci -q get $CFG.mesh.role 2>/dev/null || echo standalone)"
-				json_add_boolean self 1
-				json_close_object
-				json_close_array
-				json_dump
+				ubus -t 2 call umdns update >/dev/null 2>&1 || true
+				UMDNS_RAW="$(ubus -t 2 call umdns browse 2>/dev/null || echo '{}')"
+				DAWN_RAW="$(ubus -t 2 call dawn get_network 2>/dev/null || echo '{}')"
+				SELF_NAME="$(_hostname)" \
+				SELF_IP="$(_lan_ip)" \
+				SELF_GW="$(_lan_gw)" \
+				SELF_ROLE="$(uci -q get $CFG.mesh.role 2>/dev/null || echo standalone)" \
+				SELF_BACKHAUL="$(uci -q get $CFG.mesh.backhaul 2>/dev/null || echo wired)" \
+				UMDNS_RAW="$UMDNS_RAW" \
+				DAWN_RAW="$DAWN_RAW" \
+				ucode -e '
+					let selfName = getenv("SELF_NAME") || "OpenWrt";
+					let selfIp = getenv("SELF_IP") || "";
+					let selfGw = getenv("SELF_GW") || "";
+					let selfRole = getenv("SELF_ROLE") || "standalone";
+					let selfBackhaul = getenv("SELF_BACKHAUL") || "wired";
+
+					let nodes = [{
+						name: selfName,
+						ip: selfIp,
+						role: selfRole,
+						backhaul: selfBackhaul,
+						self: true
+					}];
+					let seenIps = {};
+					if (selfIp) seenIps[selfIp] = true;
+
+					let umdns = {};
+					try { umdns = json(getenv("UMDNS_RAW") || "{}"); } catch (e) {}
+					let fluxSvc = umdns["_flux._tcp"] || umdns["_flux._tcp.local"];
+					if (type(fluxSvc) == "object") {
+						for (let inst, info in fluxSvc) {
+							if (type(info) != "object") continue;
+							let ip = "" + (info.ipv4 || "");
+							if (!ip && type(info.ipv6) == "array" && length(info.ipv6) > 0) ip = "" + info.ipv6[0];
+							if (!ip || seenIps[ip]) continue;
+							seenIps[ip] = true;
+							let peerRole = (selfRole == "agent" && selfGw && ip == selfGw) ? "controller" : "agent";
+							nodes[length(nodes)] = {
+								name: replace("" + (info.host || inst || ip), /\.local\.?$/, ""),
+								ip: ip,
+								role: peerRole,
+								backhaul: "wired",
+								self: false
+							};
+						}
+					}
+
+					let dawn = {};
+					try { dawn = json(getenv("DAWN_RAW") || "{}"); } catch (e) {}
+					if (type(dawn) == "object") {
+						for (let ssid, aps in dawn) {
+							if (type(aps) != "object") continue;
+							for (let bssid, ap in aps) {
+								if (type(ap) != "object") continue;
+								let hn = "" + (ap.hostname || "");
+								let ip = "" + (ap.ip || ap.ipv4 || "");
+								if (!hn || hn == selfName) continue;
+								if (ip && seenIps[ip]) continue;
+								let dupName = false;
+								for (let n in nodes) if (n.name == hn) dupName = true;
+								if (dupName) continue;
+								if (ip) seenIps[ip] = true;
+								nodes[length(nodes)] = {
+									name: hn,
+									ip: ip,
+									role: (selfRole == "agent" && selfGw && ip == selfGw) ? "controller" : "agent",
+									backhaul: "wired",
+									self: false
+								};
+							}
+						}
+					}
+
+					print(sprintf("%J", { nodes: nodes }));
+				'
 				;;
 
 			set_roaming)
@@ -168,45 +304,43 @@ EOF
 				done
 				if [ "$changed" = "1" ]; then
 					uci -q commit wireless
-					# SSID/key unchanged, so this only nudges the APs — no lockout.
 					wifi reload >/dev/null 2>&1 || ubus call network reload >/dev/null 2>&1
 				fi
 				json_init; json_add_boolean ok 1; json_dump
 				;;
 
 			set_role)
-				# Persist the role (and optional backhaul). Controller also
-				# ensures fast roaming. Safe: state + roaming only.
 				input="$(cat)"; json_load "$input" 2>/dev/null
 				json_get_var role role 2>/dev/null
 				json_get_var backhaul backhaul 2>/dev/null
 				[ -n "$role" ] || role="standalone"
 				_set_state "$role" "$backhaul" ""
-				[ "$role" = "controller" ] && _match_wifi "" ""
+				[ "$role" = "controller" ] && _match_wifi "" "" ""
+				[ -x /etc/init.d/umdns ] && /etc/init.d/umdns reload >/dev/null 2>&1 || true
 				json_init; json_add_boolean ok 1; json_add_string role "$role"; json_dump
 				;;
 
 			join)
-				# Decode a join code and match this router's Wi-Fi to the mesh.
-				# Format: flux-mesh|mesh_id|ssid|key . This matches SSID/key
-				# and enables roaming — it does NOT bridge/disable DHCP (the
-				# dumb-AP networking is a guided manual step, so no lockout).
 				input="$(cat)"; json_load "$input" 2>/dev/null
 				json_get_var code code 2>/dev/null
-				decoded="$(printf '%s' "$code" | _b64dec)"
-				pfx="${decoded%%|*}"; rest="${decoded#*|}"
-				mesh_id="${rest%%|*}"; rest="${rest#*|}"
-				ssid="${rest%%|*}"; key="${rest#*|}"
-				if [ "$pfx" != "flux-mesh" ] || [ -z "$ssid" ]; then
+				dec="$(_decode_join "$code")"
+				json_load "$dec" 2>/dev/null
+				json_get_var j_ok ok 2>/dev/null
+				json_get_var mesh_id mesh_id 2>/dev/null
+				json_get_var ssid ssid 2>/dev/null
+				json_get_var key key 2>/dev/null
+				json_get_var enc enc 2>/dev/null
+				if [ "$j_ok" != "1" ] || [ -z "$ssid" ]; then
 					json_init; json_add_boolean ok 0; json_add_string message "That join code isn't valid."; json_dump
 				else
-					_set_state "agent" "" "$mesh_id"
-					_match_wifi "$ssid" "$key"
+					_set_state "agent" "wired" "$mesh_id"
+					_match_wifi "$ssid" "$key" "$enc"
+					[ -x /etc/init.d/umdns ] && /etc/init.d/umdns reload >/dev/null 2>&1 || true
 					json_init
 					json_add_boolean ok 1
 					json_add_string role agent
 					json_add_string ssid "$ssid"
-					json_add_string message "Wi-Fi matched to the mesh. To share one network, connect this router to the main one by Ethernet and set it to Access Point mode on the LAN screen."
+					json_add_string message "Wi-Fi synced to '$ssid' and roaming enabled."
 					json_dump
 				fi
 				;;
@@ -217,8 +351,6 @@ EOF
 				;;
 
 			apply)
-				# Reserved. No-op kept so a future call can't accidentally break
-				# a live router before that path is validated on hardware.
 				json_init; json_add_boolean ok 1; json_add_string status noop; json_dump
 				;;
 

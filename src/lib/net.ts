@@ -3,6 +3,7 @@
 import { get } from 'svelte/store';
 import { call, callBatch, listObjects, type BatchReq } from './ubus';
 import { session } from './stores';
+import { formatDhcpPoolRange, formatSubnetRange, isIpv4, maskToPrefix, prefixToMask } from './validate';
 import {
   type DeviceKind,
   type Band,
@@ -31,12 +32,22 @@ export interface SysInfo {
 }
 export interface WanStatus {
   up: boolean; proto: string; device: string;
-  ipv4: string | null; gateway: string | null; dns: string[]; uptimeSec: number;
+  ipv4: string | null; ipv4Mask?: number; gateway: string | null; dns: string[]; uptimeSec: number;
+}
+export interface NetworkRangeSummary {
+  ip: string;
+  prefix: number;
+  subnetRange: string;
+  dhcpRange: string;
 }
 export interface PortStatus {
   name: string;
   up: boolean;
   speedMbps: number | null;
+  mac: string;
+  learnedMacs: string[];
+  rxBytes: number;
+  txBytes: number;
 }
 export interface HardwareTelemetry {
   ports: PortStatus[];
@@ -158,15 +169,68 @@ export async function getWan(): Promise<WanStatus> {
     list.find((i) => Array.isArray(i.route) && i.route.some((r: any) => r.target === '0.0.0.0' || r.target === '::')) ||
     list.find((i) => i.interface !== 'loopback' && i.up);
   if (!w) return { up: false, proto: '?', device: '', ipv4: null, gateway: null, dns: [], uptimeSec: 0 };
+  const firstV4 = w['ipv4-address']?.[0];
   return {
     up: !!w.up,
     proto: w.proto || '?',
     device: w.l3_device || w.device || '',
-    ipv4: w['ipv4-address']?.[0]?.address ?? null,
+    ipv4: firstV4?.address ?? null,
+    ipv4Mask: firstV4?.mask != null ? Number(firstV4.mask) : undefined,
     gateway: (w.route ?? []).find((r: any) => r.target === '0.0.0.0')?.nexthop ?? null,
     dns: w['dns-server'] ?? [],
     uptimeSec: num(w.uptime)
   };
+}
+
+/** Build a lookup of router IP, CIDR, subnet range, and DHCP pool range keyed by logical interface name. */
+export async function loadNetworkRangeMap(): Promise<Record<string, NetworkRangeSummary>> {
+  const [netRes, dhcpRes, dumpRes] = await Promise.all([
+    call<any>('uci', 'get', { config: 'network' }).catch(() => ({})),
+    call<any>('uci', 'get', { config: 'dhcp' }).catch(() => ({})),
+    call<any>('network.interface', 'dump').catch(() => null)
+  ]);
+  const netVals = netRes?.values ?? netRes ?? {};
+  const dhcpVals = dhcpRes?.values ?? dhcpRes ?? {};
+  const out: Record<string, NetworkRangeSummary> = {};
+
+  for (const [id, s] of Object.entries<any>(netVals)) {
+    if (s?.['.type'] !== 'interface') continue;
+    const raw = typeof s.ipaddr === 'string' ? s.ipaddr : '';
+    if (!raw) continue;
+    const [ip, pfx] = raw.split('/');
+    if (!isIpv4(ip)) continue;
+    const mask = pfx ? prefixToMask(Number(pfx)) : (typeof s.netmask === 'string' ? s.netmask : '255.255.255.0');
+    out[id] = {
+      ip,
+      prefix: maskToPrefix(mask),
+      subnetRange: formatSubnetRange(ip, mask),
+      dhcpRange: ''
+    };
+  }
+
+  for (const iface of dumpRes?.interface ?? []) {
+    const name = String(iface?.interface ?? '');
+    if (!name || name === 'loopback' || out[name]) continue;
+    const v4 = iface?.['ipv4-address']?.[0];
+    if (v4?.address && isIpv4(String(v4.address))) {
+      const mask = v4.mask != null ? Number(v4.mask) : 24;
+      out[name] = {
+        ip: String(v4.address),
+        prefix: mask,
+        subnetRange: formatSubnetRange(String(v4.address), mask),
+        dhcpRange: ''
+      };
+    }
+  }
+
+  for (const [id, d] of Object.entries<any>(dhcpVals)) {
+    if (d?.['.type'] !== 'dhcp' || d.ignore === '1' || d.ignore === 1) continue;
+    const ifaceName = String(d.interface ?? id);
+    const entry = out[ifaceName];
+    if (!entry) continue;
+    entry.dhcpRange = formatDhcpPoolRange(entry.ip, entry.prefix, d.start ?? '100', d.limit ?? '150');
+  }
+  return out;
 }
 
 function radioBand(radio: any): Band {
@@ -383,12 +447,23 @@ export async function getHardwareTelemetry(): Promise<HardwareTelemetry> {
   let conntrackMax: number | null = null;
   let tempC: number | null = null;
 
-  const [devRes, ctRes, ctMaxRes, tempRes] = await Promise.all([
+  const [devRes, ctRes, ctMaxRes, tempRes, kernelRes] = await Promise.all([
     call<any>('network.device', 'status').catch(() => ({})),
     call<any>('file', 'read', { path: '/proc/sys/net/netfilter/nf_conntrack_count' }).catch(() => null),
     call<any>('file', 'read', { path: '/proc/sys/net/netfilter/nf_conntrack_max' }).catch(() => null),
-    call<any>('file', 'read', { path: '/sys/class/thermal/thermal_zone0/temp' }).catch(() => null)
+    call<any>('file', 'read', { path: '/sys/class/thermal/thermal_zone0/temp' }).catch(() => null),
+    call<any>('flux.clients', 'get').catch(() => null)
   ]);
+
+  const learnedByDev = new Map<string, string[]>();
+  for (const f of kernelRes?.fdb ?? []) {
+    if (!f?.dev || !f?.mac || f?.local) continue;
+    const mac = String(f.mac).trim().toUpperCase();
+    if (!MAC_RE.test(mac)) continue;
+    const list = learnedByDev.get(String(f.dev)) ?? [];
+    if (!list.includes(mac)) list.push(mac);
+    learnedByDev.set(String(f.dev), list);
+  }
 
   // Internal DSA CPU conduits (e.g. `eth0` when `lan1..4` / `wan` declare `"conduit": "eth0"`) are not physical ports.
   const conduits = new Set<string>();
@@ -402,7 +477,17 @@ export async function getHardwareTelemetry(): Promise<HardwareTelemetry> {
     const m = spdStr.match(/(\d+)/);
     const up = typeof d?.carrier === 'boolean' ? d.carrier : !!d?.up;
     const speedMbps = up && m ? Number(m[1]) : null;
-    ports.push({ name, up, speedMbps });
+    const mac = typeof d?.macaddr === 'string' && MAC_RE.test(d.macaddr.trim()) ? d.macaddr.trim().toUpperCase() : '';
+    const s = d?.statistics ?? {};
+    ports.push({
+      name,
+      up,
+      speedMbps,
+      mac,
+      learnedMacs: learnedByDev.get(name) ?? [],
+      rxBytes: num(s.rx_bytes),
+      txBytes: num(s.tx_bytes)
+    });
   }
   ports.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 

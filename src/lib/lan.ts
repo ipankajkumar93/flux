@@ -1,5 +1,6 @@
 import { call, uciGet, uciSet, uciAdd, uciDelete, uciApply, uciApplyRollback } from './ubus';
-import { isIfname, prefixToMask } from './validate';
+import { isIfname, prefixToMask, subnetsOverlap } from './validate';
+import { collectExistingSubnets } from './segmentsModel';
 
 export interface LanCfg {
   ipaddr: string;
@@ -105,22 +106,49 @@ export async function loadLan(): Promise<LanCfg> {
 }
 
 export async function saveLan(c: LanCfg): Promise<void> {
-  await uciSet('network', 'lan', { ipaddr: c.ipaddr, netmask: c.netmask });
-  const dv: Record<string, unknown> = {
-    ignore: c.dhcp ? '0' : '1',
-    start: c.start,
-    limit: c.limit,
-    leasetime: c.leasetime
-  };
-  if (c.dhcpDnsOption && c.dhcpDnsOption.trim()) {
+  const [netRes, ifaceDump] = await Promise.all([
+    call<any>('uci', 'get', { config: 'network' }).catch(() => ({ values: {} })),
+    call<any>('network.interface', 'dump').catch(() => null)
+  ]);
+  const netVals = netRes?.values ?? netRes ?? {};
+  const existing = collectExistingSubnets(
+    { network: netVals, dhcp: {}, wireless: {}, firewall: {} },
+    'lan',
+    ifaceDump
+  );
+  const clash = existing.find((s) => subnetsOverlap(c.ipaddr, c.netmask, s.ip, s.mask));
+  if (clash) {
+    throw new Error(`LAN subnet ${c.ipaddr} overlaps ${clash.source} (${clash.ip}). Choose a non-overlapping subnet.`);
+  }
+  const prevRaw = text(netVals.lan?.ipaddr);
+  const prevIp = prevRaw.split('/')[0].trim();
+  const prevMask = prevRaw.includes('/') ? prefixToMask(+prevRaw.split('/')[1]) : (text(netVals.lan?.netmask) || '255.255.255.0');
+  const expectIpChange = Boolean(prevIp && (prevIp !== c.ipaddr.trim() || prevMask !== c.netmask.trim()));
+
+  await uciSet('network', 'lan', { proto: 'static', ipaddr: c.ipaddr.trim(), netmask: c.netmask.trim() });
+  const dv: Record<string, unknown> = c.dhcp
+    ? {
+        ignore: '0',
+        ra: 'server',
+        dhcpv6: 'server',
+        start: c.start,
+        limit: c.limit,
+        leasetime: c.leasetime
+      }
+    : {
+        ignore: '1',
+        ra: 'disabled',
+        dhcpv6: 'disabled'
+      };
+  if (c.dhcp && c.dhcpDnsOption && c.dhcpDnsOption.trim()) {
     const dnsList = c.dhcpDnsOption.trim().split(/[\s,;]+/).filter(Boolean);
     if (dnsList.length) dv.dhcp_option = [`6,${dnsList.join(',')}`];
   }
   await uciSet('dhcp', 'lan', dv);
-  if (!c.dhcpDnsOption || !c.dhcpDnsOption.trim().split(/[\s,;]+/).filter(Boolean).length) {
+  if (!c.dhcp || !c.dhcpDnsOption || !c.dhcpDnsOption.trim().split(/[\s,;]+/).filter(Boolean).length) {
     await uciDelete('dhcp', 'lan', 'dhcp_option').catch(() => {});
   }
-  await uciApplyRollback();
+  await uciApplyRollback(120, expectIpChange);
 }
 
 export async function loadDnsAndRecords(): Promise<{

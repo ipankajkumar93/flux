@@ -1,7 +1,9 @@
 // The stable surface passed to every plugin's mount(). Keep this backwards
 // compatible — plugins depend on it, so additions are fine but don't break
 // existing shapes. Bump PLUGIN_API_VERSION only on a breaking change.
-import { call, uciGet, uciSet, uciAdd, uciDelete, uciApply } from './ubus';
+import { call, uciGet, uciSet, uciAdd, uciDelete, uciApply, uciApplyRollback } from './ubus';
+import { startRollbackConfirm } from './confirm';
+import { loadApState, applyWiredAp } from './apMode';
 import { toast } from './toast';
 import { go, theme } from './stores';
 import { get } from 'svelte/store';
@@ -18,7 +20,15 @@ export interface PluginAPI {
     uciAdd: typeof uciAdd;
     uciDelete: typeof uciDelete;
     uciApply: typeof uciApply;
+    uciApplyRollback: typeof uciApplyRollback;
   };
+  /** Operation mode helpers for Access Point / Mesh onboarding. */
+  ap: {
+    loadState: typeof loadApState;
+    applyWired: typeof applyWiredAp;
+  };
+  /** Trigger rollback confirmation dialog (required when changing LAN IP / mode). */
+  confirm: typeof startRollbackConfirm;
   /** Show a toast notification. */
   toast: (msg: string) => void;
   /** Navigate to a screen/plugin by id. */
@@ -30,7 +40,9 @@ export interface PluginAPI {
 export function makeApi(): PluginAPI {
   return {
     version: PLUGIN_API_VERSION,
-    ubus: { call, uciGet, uciSet, uciAdd, uciDelete, uciApply },
+    ubus: { call, uciGet, uciSet, uciAdd, uciDelete, uciApply, uciApplyRollback },
+    ap: { loadState: loadApState, applyWired: applyWiredAp },
+    confirm: startRollbackConfirm,
     toast,
     navigate: go,
     getTheme: () => get(theme)

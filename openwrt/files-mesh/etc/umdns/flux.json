@@ -1,0 +1,9 @@
+{
+  "flux": {
+    "service": "_flux._tcp.local",
+    "port": 80,
+    "txt": [
+      "path=/flux/"
+    ]
+  }
+}

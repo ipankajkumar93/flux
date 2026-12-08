@@ -429,7 +429,7 @@ async function stage<T>(
   }
 }
 
-async function applyStaged<T>(op: Promise<T>): Promise<T> {
+async function applyStaged<T>(op: Promise<T>, skipDiscardOnNetErr = false): Promise<T> {
   try {
     const r = await op;
     staged.clear();
@@ -437,6 +437,12 @@ async function applyStaged<T>(op: Promise<T>): Promise<T> {
     updateStagedStore();
     return r;
   } catch (e) {
+    if (skipDiscardOnNetErr && (errorCode(e) === -1 || errorCode(e) === 7)) {
+      staged.clear();
+      mutationOps = 0;
+      updateStagedStore();
+      return undefined as T;
+    }
     await discardStaged();
     if (errorCode(e) === 5) {
       throw new UbusError(5, 'No pending configuration changes to apply.');
@@ -491,8 +497,11 @@ export function uciApply() {
   return applyStaged(call('uci', 'apply', { rollback: false }));
 }
 /** Apply with a rollback timer (keep timeout > UI countdown so "Keep" beats router revert). */
-export function uciApplyRollback(timeout = 120) {
-  return applyStaged(call('uci', 'apply', { rollback: true, timeout }));
+export function uciApplyRollback(timeout = 120, expectIpChange = false) {
+  return applyStaged(
+    call('uci', 'apply', { rollback: true, timeout }, expectIpChange ? { timeoutMs: 8000 } : {}),
+    expectIpChange
+  );
 }
 export function uciConfirm() {
   return call('uci', 'confirm', {});

@@ -48,9 +48,9 @@
   <button class="tbtn" id="cmdBtn" on:click={() => paletteOpen.set(true)} aria-label="Search">
     <Icon name="i-search" /><span class="lbltxt">Search</span><kbd class="kbd">⌘K</kbd>
   </button>
-  <span class="pill" class:up={wanUp === true} class:down={wanUp === false}>
-    <span class="dot" class:down={wanUp === false} class:pending={wanUp === null}></span>
-    {wanUp === null ? 'Checking…' : wanUp ? 'Internet online' : 'Internet offline'}
+  <span class="pill" class:up={wanUp === true} class:down={wanUp === false} title={wanUp === null ? 'Checking Internet status…' : wanUp ? 'Internet is online' : 'Internet is offline'}>
+    <span class="dot" class:down={wanUp === false} class:pending={wanUp === null} aria-hidden="true"></span>
+    {wanUp === null ? 'Checking…' : wanUp ? 'Online' : 'Offline'}
   </span>
   <button class="tbtn icbtn" on:click={toggleTheme} aria-label="Toggle theme">
     <Icon name={$theme === 'dark' ? 'i-sun' : 'i-moon'} />

@@ -509,21 +509,21 @@ export async function setRadioChannel(radioId: string, channel: string): Promise
 }
 
 export const ENC_OPTIONS = [
-  { v: 'psk2', label: 'WPA2-PSK (strong security)' },
-  { v: 'sae', label: 'WPA3-SAE (strong security)' },
-  { v: 'sae-mixed', label: 'WPA2-PSK/WPA3-SAE Mixed Mode (strong security) — Recommended' },
-  { v: 'sae-compat', label: 'WPA2-PSK/WPA3-SAE Compatibility Mode (strong security)' },
-  { v: 'psk-mixed', label: 'WPA-PSK/WPA2-PSK Mixed Mode (medium security)' },
-  { v: 'psk', label: 'WPA-PSK (weak security)' },
-  { v: 'owe', label: 'OWE (open network)' },
-  { v: 'none', label: 'No Encryption (open network)' }
+  { v: 'psk2', label: 'WPA2-PSK · Strong' },
+  { v: 'sae', label: 'WPA3-SAE · Strongest' },
+  { v: 'sae-mixed', label: 'WPA2 / WPA3 Mixed · Recommended' },
+  { v: 'sae-compat', label: 'WPA2 / WPA3 Compatibility' },
+  { v: 'psk-mixed', label: 'WPA / WPA2 Mixed · Medium' },
+  { v: 'psk', label: 'WPA-PSK · Weak' },
+  { v: 'owe', label: 'OWE · Enhanced Open' },
+  { v: 'none', label: 'Open · No Encryption' }
 ];
 
 export function bandEncOptions(band: WBand, current?: string) {
   const opts = band === '6'
     ? [
-        { v: 'sae', label: 'WPA3-SAE (strong security)' },
-        { v: 'owe', label: 'OWE (open network)' }
+        { v: 'sae', label: 'WPA3-SAE · Strongest' },
+        { v: 'owe', label: 'OWE · Enhanced Open' }
       ]
     : [...ENC_OPTIONS];
   if (current && !opts.some((o) => o.v === current)) {

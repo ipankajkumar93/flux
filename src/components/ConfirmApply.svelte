@@ -14,7 +14,13 @@
         <h3 id="ca-title">{t('confirm.title')}</h3>
         <span class="statechip st-sched">Pending confirm</span>
       </div>
-      <p>{$confirmState.label} applied. If you can still reach the router, press <b>{t('confirm.keep')}</b>. If something broke, wait or press Revert — the router automatically restores previous settings.</p>
+      <p>
+        {#if $confirmState.newUrl}
+          {$confirmState.label} applied and the router moved to <b class="mono">{$confirmState.newIp}</b>. Open Flux at the new address and confirm before the countdown ends, or it automatically restores previous settings.
+        {:else}
+          {$confirmState.label} applied. If you can still reach the router, press <b>{t('confirm.keep')}</b>. If something broke, wait or press Revert — the router automatically restores previous settings.
+        {/if}
+      </p>
       {#if $confirmState.warnings.length}
         <ul class="ca-warn" aria-label="Connection warnings">
           {#each $confirmState.warnings as w}
@@ -25,15 +31,19 @@
       <div class="cd-row">
         <span class="cd">{t('confirm.revertingIn', { seconds: $confirmState.seconds })}</span>
         <span class="probe" class:bad={!$confirmState.reachable}>
-          {$confirmState.probing ? t('confirm.probing') : $confirmState.reachable ? t('confirm.reachable') : t('confirm.waiting')}
+          {$confirmState.newUrl ? 'Origin changed' : $confirmState.probing ? t('confirm.probing') : $confirmState.reachable ? t('confirm.reachable') : t('confirm.waiting')}
         </span>
       </div>
       <div class="cd-bar"><i style="width:{pct}%"></i></div>
       <div class="row">
         <button class="btn" on:click={revertChanges} disabled={$confirmState.probing}>{t('confirm.revertNow')}</button>
-        <button class="btn primary" on:click={keepChanges} disabled={$confirmState.probing}>
-          {$confirmState.probing ? t('confirm.probing') : t('confirm.keep')}
-        </button>
+        {#if $confirmState.newUrl}
+          <a class="btn primary" style="text-decoration:none" href={$confirmState.newUrl}>Open {$confirmState.newIp}</a>
+        {:else}
+          <button class="btn primary" on:click={keepChanges} disabled={$confirmState.probing}>
+            {$confirmState.probing ? t('confirm.probing') : t('confirm.keep')}
+          </button>
+        {/if}
       </div>
     </div>
   </div>

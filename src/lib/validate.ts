@@ -47,6 +47,50 @@ export function prefixToMask(p: number): string {
   return [24, 16, 8, 0].map((s) => (m >>> s) & 255).join('.');
 }
 
+function intToIp4(n: number): string {
+  return [24, 16, 8, 0].map((s) => (n >>> s) & 255).join('.');
+}
+
+function resolveMask(maskOrPrefix: string | number = '255.255.255.0'): string {
+  if (typeof maskOrPrefix === 'number') return prefixToMask(maskOrPrefix);
+  const s = String(maskOrPrefix ?? '').trim();
+  if (/^\d{1,2}$/.test(s)) return prefixToMask(Number(s));
+  return isNetmask(s) ? s : '255.255.255.0';
+}
+
+/** Format an IPv4 CIDR & usable range (e.g. `10.0.3.0/24 (10.0.3.1 – 10.0.3.254)`). */
+export function formatSubnetRange(ip: string, maskOrPrefix: string | number = '255.255.255.0'): string {
+  if (!isIpv4(ip)) return '';
+  const mask = resolveMask(maskOrPrefix);
+  const prefix = maskToPrefix(mask);
+  const maskInt = ip4ToInt(mask);
+  const net = (ip4ToInt(ip) & maskInt) >>> 0;
+  const bcast = (net + (~maskInt >>> 0)) >>> 0;
+  if (prefix >= 31) return `${intToIp4(net)}/${prefix} (${intToIp4(net)} – ${intToIp4(bcast)})`;
+  return `${intToIp4(net)}/${prefix} (${intToIp4((net + 1) >>> 0)} – ${intToIp4((bcast - 1) >>> 0)})`;
+}
+
+/** Format the active dnsmasq DHCP IPv4 pool (e.g. `10.0.3.100 – 10.0.3.249`). */
+export function formatDhcpPoolRange(
+  gatewayIp: string,
+  maskOrPrefix: string | number = '255.255.255.0',
+  start: string | number = '100',
+  limit: string | number = '150'
+): string {
+  if (!isIpv4(gatewayIp)) return '';
+  const mask = resolveMask(maskOrPrefix);
+  const maskInt = ip4ToInt(mask);
+  const net = (ip4ToInt(gatewayIp) & maskInt) >>> 0;
+  const bcast = (net + (~maskInt >>> 0)) >>> 0;
+  const s = Math.max(1, Math.trunc(Number(start)) || 100);
+  const l = Math.max(1, Math.trunc(Number(limit)) || 150);
+  const maxHost = bcast > net ? bcast - 1 : bcast;
+  const poolStart = Math.min(maxHost, (net + s) >>> 0);
+  const poolEnd = Math.min(maxHost, (net + s + l - 1) >>> 0);
+  if (poolStart > poolEnd) return '';
+  return `${intToIp4(poolStart)} – ${intToIp4(poolEnd)}`;
+}
+
 /** True when two IPv4/mask subnets overlap (e.g. LAN vs Guest vs WireGuard). */
 export function subnetsOverlap(ipA: string, maskA: string, ipB: string, maskB: string): boolean {
   if (!isIpv4(ipA) || !isIpv4(ipB)) return false;

@@ -21,7 +21,7 @@ export const nav: NavGroup[] = [
   {
     label: 'Network',
     items: [
-      { id: 'hub-wifi', label: 'Wi-Fi & Mesh', icon: 'i-wifi', matches: ['hub-wifi', 'wireless', 'guest', 'channels', 'extend', 'apmode', 'mesh'] },
+      { id: 'hub-wifi', label: 'Wi-Fi & Mesh', icon: 'i-wifi', matches: ['hub-wifi', 'wireless', 'guest', 'iot', 'channels', 'extend', 'apmode', 'mesh'] },
       { id: 'hub-wan', label: 'Internet (WAN)', icon: 'i-wan', matches: ['hub-wan', 'wan', 'dualwan', 'ddns', 'ipv6'] },
       { id: 'lan', label: 'Local Network', icon: 'i-lan', matches: ['lan'] },
       { id: 'segments', label: 'Network Segments', icon: 'i-lan', matches: ['segments'] },
@@ -34,7 +34,8 @@ export const nav: NavGroup[] = [
     label: 'System',
     items: [
       { id: 'hub-storage', label: 'Storage & Services', icon: 'i-services', matches: ['hub-storage', 'usb', 'services'] },
-      { id: 'hub-system', label: 'System & Diagnostics', icon: 'i-admin', matches: ['hub-system', 'doctor', 'diag', 'firmware', 'software', 'admin', 'leds', 'log'] }
+      { id: 'hub-diag', label: 'Diagnostics & Logs', icon: 'i-diag', matches: ['hub-diag', 'doctor', 'diag', 'log'] },
+      { id: 'hub-system', label: 'System & Admin', icon: 'i-admin', matches: ['hub-system', 'firmware', 'software', 'admin', 'leds', 'wizard'] }
     ]
   }
 ];
@@ -46,7 +47,8 @@ export const HUBS: Record<string, { title: string; tabs: HubTab[] }> = {
     title: 'Wi-Fi & Mesh',
     tabs: [
       { id: 'wireless', label: 'Main Wi-Fi' },
-      { id: 'guest', label: 'Guest Network' },
+      { id: 'guest', label: 'Guest Wi-Fi' },
+      { id: 'iot', label: 'IoT Wi-Fi' },
       { id: 'channels', label: 'Channel Scanner' },
       { id: 'apmode', label: 'Access Point Mode' },
       { id: 'extend', label: 'Extend Wi-Fi' },
@@ -95,16 +97,21 @@ export const HUBS: Record<string, { title: string; tabs: HubTab[] }> = {
       { id: 'services', label: 'Services & Cron' }
     ]
   },
-  'hub-system': {
-    title: 'System & Diagnostics',
+  'hub-diag': {
+    title: 'Diagnostics & Logs',
     tabs: [
       { id: 'doctor', label: 'Network Doctor' },
       { id: 'diag', label: 'Diagnostics' },
+      { id: 'log', label: 'System Log' }
+    ]
+  },
+  'hub-system': {
+    title: 'System & Admin',
+    tabs: [
       { id: 'firmware', label: 'Firmware & Backup' },
       { id: 'software', label: 'Software' },
       { id: 'admin', label: 'Administration' },
       { id: 'leds', label: 'LED Config' },
-      { id: 'log', label: 'System Log' },
       { id: 'wizard', label: 'Setup Wizard' }
     ]
   }
@@ -115,7 +122,8 @@ export const QUICK_PAGES: { id: string; label: string; icon: string; cat: string
   { id: 'wizard', label: 'Guided Setup Wizard', icon: 'i-check', cat: 'Home' },
   { id: 'devices', label: 'Devices', icon: 'i-clients', cat: 'Home' },
   { id: 'wireless', label: 'Wireless (Wi-Fi)', icon: 'i-wifi', cat: 'Wi-Fi' },
-  { id: 'guest', label: 'Guest Network', icon: 'i-guest', cat: 'Wi-Fi' },
+  { id: 'guest', label: 'Guest Wi-Fi', icon: 'i-guest', cat: 'Wi-Fi' },
+  { id: 'iot', label: 'IoT Wi-Fi', icon: 'i-wifi', cat: 'Wi-Fi' },
   { id: 'channels', label: 'Wi-Fi Channel Scanner', icon: 'i-wifi', cat: 'Wi-Fi' },
   { id: 'apmode', label: 'Access Point Mode (Wired / Wireless)', icon: 'i-wifi', cat: 'Wi-Fi' },
   { id: 'extend', label: 'Extend Wi-Fi (Repeater)', icon: 'i-ext', cat: 'Wi-Fi' },

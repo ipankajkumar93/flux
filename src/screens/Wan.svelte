@@ -4,9 +4,9 @@
   import LuciMap from '../components/LuciMap.svelte';
   import PasswordInput from '../components/PasswordInput.svelte';
   import TagInput from '../components/TagInput.svelte';
-  import { loadWan, saveWan, reconnectWan, testWanPing, getWanLive, type WanCfg } from '../lib/wan';
+  import { findActiveWanConflict, loadWan, saveWan, reconnectWan, testWanPing, getWanLive, type WanCfg } from '../lib/wan';
   import { formatUptime, getDevices, type WanStatus } from '../lib/net';
-  import { isIpv4, isIpv6, isNetmask, isMac, isIntIn } from '../lib/validate';
+  import { isIpv4, isIpv6, isNetmask, isMac, isIntIn, formatSubnetRange } from '../lib/validate';
   import { toast } from '../lib/toast';
   import { startRollbackConfirm } from '../lib/confirm';
   import { session } from '../lib/stores';
@@ -14,6 +14,7 @@
 
   let cfg: WanCfg | null = null;
   let live: WanStatus | null = null;
+  let wanClash = '';
   let wanDevices: string[] = [];
   let orig = '';
   const WAN_PROTOS = [
@@ -31,13 +32,15 @@
   async function load() {
     loading = true;
     try {
-      const [c, lv, devs] = await Promise.all([
+      const [c, lv, devs, clash] = await Promise.all([
         loadWan(),
         getWanLive().catch(() => null),
-        getDevices().catch(() => [])
+        getDevices().catch(() => []),
+        findActiveWanConflict().catch(() => '')
       ]);
       cfg = c;
       live = lv;
+      wanClash = clash;
       wanDevices = Array.from(new Set([
         ...(c.device ? [c.device] : []),
         ...devs.map((d) => d.name).filter((n) => n && n !== 'lo')
@@ -78,7 +81,7 @@
       orig = snap;
       startRollbackConfirm('Internet settings', { onKeep: () => { orig = snap; void load(); }, onRevert: load });
       return true;
-    } catch { toast('Could not apply changes', 'error'); return false; }
+    } catch (e: any) { toast(e?.message || 'Could not apply changes', 'error'); return false; }
     finally { busy = false; }
   }
   onDestroy(registerUnsavedGuard({
@@ -115,9 +118,13 @@
   }
 </script>
 
-<div class="page-head">
+  <div class="page-head">
   <div><div class="breadcrumb">Internet</div><h1>Internet (WAN)</h1><p>How the router connects to your internet provider.</p></div>
 </div>
+
+{#if wanClash}
+  <div class="caution" style="max-width:720px;margin-bottom:16px"><span><b>Subnet conflict:</b> {wanClash}</span></div>
+{/if}
 
 {#if loading}
   <div class="panel"><div class="panel-b" style="display:grid;gap:12px"><div class="skel" style="height:40px"></div><div class="skel" style="height:140px"></div></div></div>
@@ -139,7 +146,8 @@
     </div>
     {#if live}
       <div class="panel-b" style="padding:12px 20px">
-        <div class="kv"><span class="l">IP address</span><span class="r">{live.ipv4 ?? '—'}</span></div>
+        <div class="kv"><span class="l">IP address</span><span class="r">{live.ipv4 ? `${live.ipv4}${live.ipv4Mask != null ? `/${live.ipv4Mask}` : ''}` : '—'}</span></div>
+        <div class="kv"><span class="l">Subnet &amp; IP range</span><span class="r">{live.ipv4 ? (formatSubnetRange(live.ipv4, live.ipv4Mask ?? 24) || '—') : '—'}</span></div>
         <div class="kv"><span class="l">Gateway</span><span class="r">{live.gateway ?? '—'}</span></div>
         <div class="kv"><span class="l">Active DNS</span><span class="r">{live.dns.join(', ') || '—'}</span></div>
         <div class="kv"><span class="l">Uptime</span><span class="r">{formatUptime(live.uptimeSec)}</span></div>
@@ -167,6 +175,9 @@
     {:else if cfg.proto === 'static'}
       <div class="form-row"><div class="lbl">IP address</div><div class="ctl"><input type="text" bind:value={cfg.ipaddr} placeholder="203.0.113.42" disabled={$session.readOnly} /></div></div>
       <div class="form-row"><div class="lbl">Subnet mask</div><div class="ctl"><input type="text" bind:value={cfg.netmask} disabled={$session.readOnly} /></div></div>
+      {#if isIpv4(cfg.ipaddr) && isNetmask(cfg.netmask)}
+        <div class="form-row"><div class="lbl">Subnet range</div><div class="ctl"><span class="mono hint">{formatSubnetRange(cfg.ipaddr, cfg.netmask)}</span></div></div>
+      {/if}
       <div class="form-row"><div class="lbl">Gateway</div><div class="ctl"><input type="text" bind:value={cfg.gateway} placeholder="203.0.113.1" disabled={$session.readOnly} /></div></div>
     {/if}
 
