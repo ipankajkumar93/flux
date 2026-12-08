@@ -6,7 +6,7 @@ import {
 import { keyProblem } from './wireless';
 import { joinNetwork, type ScanResult } from './repeater';
 import { runServiceAction } from './services';
-import { isSsidValid, prefixToMask } from './validate';
+import { isIpv4, isSsidValid, prefixToMask } from './validate';
 
 export type OpMode = 'router' | 'wired_ap' | 'wireless_wds' | 'wireless_repeater';
 
@@ -340,6 +340,13 @@ export async function applyWirelessWds(opts: WirelessWdsOpts): Promise<void> {
 /** Connect wireless uplink in Routed Repeater mode (wraps shared `joinNetwork`). */
 export async function applyWirelessRepeater(uplink: ScanResult, key: string): Promise<void> {
   await joinNetwork(uplink, key);
+}
+
+/** Default LAN IP when restoring Main Router mode: keep this router's own IP rather than adopting the upstream gateway. */
+export function defaultRouterRestoreIp(state: Pick<ApState, 'lanIp' | 'lanGateway'>): string {
+  return isIpv4(state.lanIp)
+    ? state.lanIp.trim()
+    : (isIpv4(state.lanGateway) ? state.lanGateway.trim() : '192.168.1.1');
 }
 
 /** Restore standard Main Router Mode (WAN enabled, LAN DHCP + Gateway + Firewall active). */

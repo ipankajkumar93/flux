@@ -1,20 +1,68 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import Icon from './Icon.svelte';
-  import { inspectedDeviceMac, go, session } from '../lib/stores';
+  import Modal from './Modal.svelte';
+  import { inspectedDeviceMac, parentalTarget, bumpDeviceConfig, go, session } from '../lib/stores';
   import { bandName, bandClass } from '../lib/net';
   import {
     loadDevices, reserveIp, removeReservation, renameDevice, setBlocked, wake, kickClient,
     type DeviceRow
   } from '../lib/devices';
+  import {
+    loadBandwidthState, saveBandwidthLimit, removeBandwidthLimit, validateBandwidthRate,
+    type BandwidthLimit
+  } from '../lib/bandwidth';
+  import {
+    loadParental, pauseDevice, scheduleDevice, clearDevice, WEEKDAYS,
+    type ParentalRule
+  } from '../lib/parental';
   import { isIpv4 } from '../lib/validate';
   import { toast } from '../lib/toast';
+
+  const DAY_PILLS = [
+    { id: 'Sun', label: 'Su' },
+    { id: 'Mon', label: 'Mo' },
+    { id: 'Tue', label: 'Tu' },
+    { id: 'Wed', label: 'We' },
+    { id: 'Thu', label: 'Th' },
+    { id: 'Fri', label: 'Fr' },
+    { id: 'Sat', label: 'Sa' }
+  ] as const;
 
   let row: DeviceRow | null = null;
   let loading = false;
   let busy = false;
   let draftName = '';
   let draftIp = '';
+  let confirmUnreserve = false;
+
+  // Bandwidth limit state
+  let bwRule: BandwidthLimit | null = null;
+  let flowOffloading = false;
+  let bwEnabled = false;
+  let bwDown: string | number | null = '';
+  let bwUp: string | number | null = '';
+  let bwOrig = '';
+
+  // Parental schedule state
+  let pRule: ParentalRule | null = null;
+  let pSchedEnabled = false;
+  let pDays: string[] = [...WEEKDAYS];
+  let pFrom = '21:00';
+  let pTo = '07:00';
+  let pOrig = '';
+
+  $: bwDirty = bwOrig !== '' && JSON.stringify({
+    bwEnabled,
+    bwDown: String(bwDown ?? '').trim(),
+    bwUp: String(bwUp ?? '').trim()
+  }) !== bwOrig;
+  $: pDirty = pOrig !== '' && JSON.stringify({
+    pSchedEnabled,
+    pDays: WEEKDAYS.filter((d) => pDays.includes(d)),
+    pFrom,
+    pTo
+  }) !== pOrig;
 
   $: if ($inspectedDeviceMac) {
     void loadTarget($inspectedDeviceMac);
@@ -24,12 +72,41 @@
 
   async function loadTarget(mac: string) {
     loading = true;
+    confirmUnreserve = false;
     try {
-      const list = await loadDevices();
-      row = list.find((d) => d.mac.toUpperCase() === mac.toUpperCase()) ?? null;
+      const normMac = mac.toUpperCase();
+      const [list, bwState, parentalMap] = await Promise.all([
+        loadDevices(),
+        loadBandwidthState().catch(() => ({ limits: {} as Record<string, BandwidthLimit>, flowOffloading: false })),
+        loadParental().catch(() => ({} as Record<string, ParentalRule>))
+      ]);
+      row = list.find((d) => d.mac.toUpperCase() === normMac) ?? null;
       if (row) {
         draftName = row.name === row.mac ? '' : row.name;
         draftIp = row.reservedIp || row.ip || '';
+
+        bwRule = bwState.limits[normMac] ?? null;
+        flowOffloading = bwState.flowOffloading;
+        bwEnabled = bwRule ? bwRule.enabled : false;
+        bwDown = bwRule?.downMbps != null ? String(bwRule.downMbps) : '';
+        bwUp = bwRule?.upMbps != null ? String(bwRule.upMbps) : '';
+        bwOrig = JSON.stringify({
+          bwEnabled,
+          bwDown: String(bwDown ?? '').trim(),
+          bwUp: String(bwUp ?? '').trim()
+        });
+
+        pRule = parentalMap[normMac] ?? null;
+        pSchedEnabled = Boolean(pRule?.scheduled);
+        pDays = pRule?.scheduled && pRule.days.length ? [...pRule.days] : [...WEEKDAYS];
+        pFrom = pRule?.scheduled ? pRule.from : '21:00';
+        pTo = pRule?.scheduled ? pRule.to : '07:00';
+        pOrig = JSON.stringify({
+          pSchedEnabled,
+          pDays: WEEKDAYS.filter((d) => pDays.includes(d)),
+          pFrom,
+          pTo
+        });
       }
     } catch {
       row = null;
@@ -55,6 +132,7 @@
     try {
       await renameDevice(row.mac, draftName, row.reserveId);
       toast('Device renamed');
+      bumpDeviceConfig();
       await loadTarget(row.mac);
     } catch { toast('Could not rename device', 'error'); }
     finally { busy = false; }
@@ -65,9 +143,10 @@
     busy = true;
     try {
       await reserveIp(row.mac, draftIp.trim(), row.name, row.reserveId);
-      toast(`Fixed IP ${draftIp.trim()} saved`);
+      toast(`Static IP ${draftIp.trim()} saved`);
+      bumpDeviceConfig();
       await loadTarget(row.mac);
-    } catch { toast('Could not save fixed IP', 'error'); }
+    } catch { toast('Could not save static IP', 'error'); }
     finally { busy = false; }
   }
   async function doUnreserve() {
@@ -75,11 +154,116 @@
     busy = true;
     try {
       await removeReservation(row.reserveId);
-      toast('Fixed IP removed', 'info');
+      toast('Static IP removed', 'info');
+      bumpDeviceConfig();
       await loadTarget(row.mac);
-    } catch { toast('Could not remove fixed IP', 'error'); }
+    } catch { toast('Could not remove static IP', 'error'); }
     finally { busy = false; }
   }
+
+  async function doSaveBw() {
+    if (!row) return;
+    const dRes = validateBandwidthRate(bwDown, 'Download');
+    if (!dRes.ok) { toast(dRes.error, 'error'); return; }
+    const uRes = validateBandwidthRate(bwUp, 'Upload');
+    if (!uRes.ok) { toast(uRes.error, 'error'); return; }
+    if (bwEnabled && dRes.value == null && uRes.value == null) {
+      toast('Enter a Download or Upload Mbps limit, or turn off Bandwidth limit.', 'error');
+      return;
+    }
+    const targetIp = (row.reservedIp || row.ip || '').trim();
+    if (bwEnabled && dRes.value != null && !isIpv4(targetIp)) {
+      toast('Download limit requires a known or Static IPv4 address.', 'error');
+      return;
+    }
+    busy = true;
+    try {
+      await saveBandwidthLimit({
+        mac: row.mac,
+        ip: targetIp,
+        name: row.name,
+        enabled: bwEnabled,
+        downMbps: dRes.value,
+        upMbps: uRes.value
+      });
+      toast(bwEnabled ? `Bandwidth limit saved for ${row.name}` : `Bandwidth limit paused for ${row.name}`);
+      bumpDeviceConfig();
+      await loadTarget(row.mac);
+    } catch (e: any) {
+      toast(e?.message || 'Could not apply bandwidth limit', 'error');
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function doRemoveBw() {
+    if (!row || !bwRule) return;
+    busy = true;
+    try {
+      await removeBandwidthLimit(row.mac);
+      toast(`Bandwidth limit removed for ${row.name}`, 'info');
+      bumpDeviceConfig();
+      await loadTarget(row.mac);
+    } catch (e: any) {
+      toast(e?.message || 'Could not remove bandwidth limit', 'error');
+    } finally {
+      busy = false;
+    }
+  }
+
+  function toggleDay(dayId: string) {
+    pDays = pDays.includes(dayId) ? pDays.filter((d) => d !== dayId) : [...pDays, dayId];
+  }
+
+  async function doPauseParental() {
+    if (!row) return;
+    busy = true;
+    try {
+      await pauseDevice(row.mac, row.name, pRule?.pauseIds ?? []);
+      toast(`Paused internet for ${row.name}`);
+      bumpDeviceConfig();
+      await loadTarget(row.mac);
+    } catch { toast('Could not pause device internet', 'error'); }
+    finally { busy = false; }
+  }
+
+  async function doResumeParental() {
+    if (!row || !pRule?.pauseIds?.length) return;
+    busy = true;
+    try {
+      await clearDevice(pRule.pauseIds);
+      toast(`Resumed internet for ${row.name}`);
+      bumpDeviceConfig();
+      await loadTarget(row.mac);
+    } catch { toast('Could not resume device internet', 'error'); }
+    finally { busy = false; }
+  }
+
+  async function doSaveParental() {
+    if (!row) return;
+    if (pSchedEnabled) {
+      if (!pDays.length) { toast('Select at least one day.', 'error'); return; }
+      if (!pFrom || !pTo || pFrom === pTo) { toast('From and Until times must be set and different.', 'error'); return; }
+      busy = true;
+      try {
+        await scheduleDevice(row.mac, row.name, WEEKDAYS.filter((d) => pDays.includes(d)), pFrom, pTo, pRule?.scheduleIds ?? []);
+        toast(`Parental schedule saved for ${row.name}`);
+        bumpDeviceConfig();
+        await loadTarget(row.mac);
+      } catch { toast('Could not save parental schedule', 'error'); }
+      finally { busy = false; }
+    } else if (pRule?.scheduleIds?.length && pRule.scheduled) {
+      busy = true;
+      try {
+        await clearDevice(pRule.scheduleIds);
+        toast(`Parental schedule disabled for ${row.name}`, 'info');
+        bumpDeviceConfig();
+        await loadTarget(row.mac);
+      } catch { toast('Could not turn off parental schedule', 'error'); }
+      finally { busy = false; }
+    }
+  }
+
   async function toggleBlock() {
     if (!row) return;
     busy = true;
@@ -87,6 +271,7 @@
     try {
       await setBlocked(row.mac, row.name, next, row.blockId);
       toast(next ? `${row.name} blocked` : `${row.name} unblocked`);
+      bumpDeviceConfig();
       await loadTarget(row.mac);
     } catch { toast('Could not change block state', 'error'); }
     finally { busy = false; }
@@ -144,7 +329,19 @@
           {#if row.ifname}
             <div class="kv"><span class="l">Wi-Fi radio iface</span><span class="r">{row.ifname}</span></div>
           {/if}
-          <div class="kv"><span class="l">Fixed IP</span><span class="r">{row.reservedIp || 'Dynamic (DHCP)'}</span></div>
+          <div class="kv"><span class="l">Static IP</span><span class="r">{row.reservedIp || 'Dynamic (DHCP)'}</span></div>
+          {#if row.blocked}
+            <div class="kv"><span class="l">Internet access</span><span class="r"><span class="statechip st-paused">Blocked</span></span></div>
+          {/if}
+          {#if bwRule?.enabled && (bwRule.downMbps || bwRule.upMbps)}
+            <div class="kv"><span class="l">Bandwidth limit</span><span class="r mono">{bwRule.downMbps ? `↓ ${bwRule.downMbps} Mbps` : '↓ ∞'} · {bwRule.upMbps ? `↑ ${bwRule.upMbps} Mbps` : '↑ ∞'}</span></div>
+          {/if}
+          {#if pRule?.paused}
+            <div class="kv"><span class="l">Internet status</span><span class="r"><span class="statechip st-paused">Paused</span></span></div>
+          {/if}
+          {#if pRule?.scheduled}
+            <div class="kv"><span class="l">Parental schedule</span><span class="r"><span class="statechip st-sched">{pRule.from}–{pRule.to}</span></span></div>
+          {/if}
         </div>
 
         {#if !$session.readOnly}
@@ -159,36 +356,203 @@
               </div>
 
               <div>
-                <label class="hint" for="dr-ip" style="display:block;margin-bottom:5px">Fixed IP address</label>
+                <label class="hint" for="dr-ip" style="display:block;margin-bottom:5px">Static IP address</label>
                 <div style="display:flex;gap:6px">
-                  <input id="dr-ip" type="text" class="mono" bind:value={draftIp} placeholder="192.168.1.50" style="flex:1;min-width:0" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void doReserve(); } }} />
-                  <button class="btn sm primary" type="button" on:click={doReserve} disabled={busy}>Save</button>
-                  {#if row.reserveId}
-                    <button class="btn icon-only" type="button" on:click={doUnreserve} disabled={busy} title="Remove fixed IP">✕</button>
-                  {/if}
+                  <input id="dr-ip" type="text" class="mono" bind:value={draftIp} placeholder="192.168.1.50" style="flex:1;min-width:0" on:keydown={(e) => { if (e.key === 'Enter' && draftIp.trim() !== (row.reservedIp || '')) { e.preventDefault(); void doReserve(); } }} />
+                  <button class="btn sm primary" style="min-width:auto;padding:0 12px" type="button" on:click={doReserve} disabled={busy || draftIp.trim() === (row.reservedIp || '')}>Save</button>
                 </div>
+                {#if row.reserveId}
+                  <button class="btn sm danger" style="width:100%;margin-top:8px" type="button" on:click={() => (confirmUnreserve = true)} disabled={busy}>
+                    Delete static IP ({row.reservedIp})
+                  </button>
+                {/if}
+              </div>
+            </div>
+          </div>
+
+          <!-- Bandwidth limit -->
+          <div class="panel" style="box-shadow:none">
+            <div class="panel-b" style="padding:14px;display:grid;gap:10px">
+              <div class="dr-head">
+                <span style="font-weight:600;font-size:14.5px">Bandwidth limit</span>
+                <label class="toggle" aria-label="Enable bandwidth limit">
+                  <input type="checkbox" bind:checked={bwEnabled} disabled={busy} />
+                  <span class="track"></span><span class="knob"></span>
+                </label>
+              </div>
+              <div class="hint" style={flowOffloading ? 'color:var(--warn)' : ''}>
+                {flowOffloading
+                  ? 'Software Flow Offloading is active in Firewall and may bypass this limit.'
+                  : 'Software Flow Offloading may bypass this limit.'}
+              </div>
+              <div class="dr-grid2" class:dr-disabled={!bwEnabled} aria-disabled={!bwEnabled}>
+                <div>
+                  <label class="hint" for="dr-bw-down" style="display:block;margin-bottom:5px">Download (Mbps)</label>
+                  <input id="dr-bw-down" type="number" min="0.1" step="0.5" class="mono" bind:value={bwDown} placeholder="No limit" style="width:100%" disabled={busy || !bwEnabled} />
+                </div>
+                <div>
+                  <label class="hint" for="dr-bw-up" style="display:block;margin-bottom:5px">Upload (Mbps)</label>
+                  <input id="dr-bw-up" type="number" min="0.1" step="0.5" class="mono" bind:value={bwUp} placeholder="No limit" style="width:100%" disabled={busy || !bwEnabled} />
+                </div>
+              </div>
+              <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:2px">
+                {#if bwRule}
+                  <button class="btn sm" style="min-width:auto;padding:0 14px" type="button" on:click={doRemoveBw} disabled={busy}>Remove</button>
+                {/if}
+                <button class="btn sm primary" style="min-width:auto;padding:0 16px" type="button" on:click={doSaveBw} disabled={busy || !bwDirty}>Save</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Parental schedule & pause -->
+          <div class="panel" style="box-shadow:none">
+            <div class="panel-b" style="padding:14px;display:grid;gap:10px">
+              <div class="dr-head">
+                <span style="display:inline-flex;align-items:center;gap:7px;font-weight:600;font-size:14.5px">
+                  <Icon name="i-clock" size={16} /> Parental schedule
+                </span>
+                <label class="toggle" aria-label="Enable parental schedule">
+                  <input type="checkbox" bind:checked={pSchedEnabled} disabled={busy} />
+                  <span class="track"></span><span class="knob"></span>
+                </label>
+              </div>
+
+              <div class="dr-days" class:dr-disabled={!pSchedEnabled} role="group" aria-label="Parental schedule days">
+                {#each DAY_PILLS as d}
+                  <button
+                    type="button"
+                    class="dr-day"
+                    class:on={pDays.includes(d.id)}
+                    aria-pressed={pDays.includes(d.id)}
+                    disabled={busy || !pSchedEnabled}
+                    on:click={() => toggleDay(d.id)}
+                  >{d.label}</button>
+                {/each}
+              </div>
+
+              <div class="dr-grid2" class:dr-disabled={!pSchedEnabled} aria-disabled={!pSchedEnabled}>
+                <div>
+                  <label class="hint" for="dr-p-from" style="display:block;margin-bottom:5px">From</label>
+                  <input id="dr-p-from" type="time" bind:value={pFrom} style="width:100%" disabled={busy || !pSchedEnabled} />
+                </div>
+                <div>
+                  <label class="hint" for="dr-p-to" style="display:block;margin-bottom:5px">Until</label>
+                  <input id="dr-p-to" type="time" bind:value={pTo} style="width:100%" disabled={busy || !pSchedEnabled} />
+                </div>
+              </div>
+
+              <div class="hint" style="line-height:1.45">
+                {#if pRule?.paused}
+                  <span style="color:var(--crit);font-weight:600">Internet is currently paused</span> for this device.{pRule?.scheduled ? ` Saved schedule (${pRule.from}–${pRule.to}) stays active when resumed.` : ''}
+                {:else}
+                  No internet during the selected window (router local time). Pause Internet blocks immediately while preserving your schedule.
+                {/if}
+              </div>
+
+              <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:2px">
+                <button class="btn sm primary" style="min-width:auto;padding:0 16px" type="button" on:click={doSaveParental} disabled={busy || !pDirty}>Save</button>
               </div>
             </div>
           </div>
 
           <div style="display:grid;gap:8px">
-            <button class="btn {row.blocked ? '' : 'danger'}" type="button" on:click={toggleBlock} disabled={busy}>
-              <Icon name="i-shield" size={16} /> {row.blocked ? 'Unblock internet access' : 'Block internet access'}
-            </button>
-            <button class="btn" type="button" on:click={() => { close(); go('parental'); }}>
-              <Icon name="i-kids" size={16} /> Set parental schedule
-            </button>
-            {#if row.ifname}
-              <button class="btn" type="button" on:click={doKick} disabled={busy}>
-                <Icon name="i-wifi" size={16} /> Disconnect from Wi-Fi
+            <div style="display:flex;gap:8px">
+              {#if pRule?.paused}
+                <button class="btn" style="flex:1;min-width:0;padding:0 10px" type="button" on:click={doResumeParental} disabled={busy}>
+                  <Icon name="i-play" size={14} /> Resume Internet
+                </button>
+              {:else}
+                <button class="btn primary" style="flex:1;min-width:0;padding:0 10px" type="button" on:click={doPauseParental} disabled={busy}>
+                  <Icon name="i-pause" size={14} /> Pause Internet
+                </button>
+              {/if}
+              <button class="btn {row.blocked ? '' : 'danger'}" style="flex:1;min-width:0;padding:0 10px" type="button" on:click={toggleBlock} disabled={busy}>
+                <Icon name="i-shield" size={15} /> {row.blocked ? 'Unblock Internet' : 'Block Internet'}
               </button>
-            {/if}
-            <button class="btn" type="button" on:click={doWake} disabled={busy}>
-              <Icon name="i-power" size={16} /> Send Wake-on-LAN
+            </div>
+            <button class="btn" type="button" on:click={() => {
+              if (!row) return;
+              const target = { mac: row.mac, name: row.name, ip: row.ip, kind: row.kind };
+              close();
+              parentalTarget.set(target);
+              go('parental');
+            }}>
+              <Icon name="i-kids" size={16} /> Open Parental Controls page
             </button>
+            <div style="display:flex;gap:8px">
+              {#if row.ifname}
+                <button class="btn" style="flex:1;min-width:0" type="button" on:click={doKick} disabled={busy} title="Disconnect from Wi-Fi">
+                  <Icon name="i-wifi" size={15} /> Kick
+                </button>
+              {/if}
+              <button class="btn" style="flex:1;min-width:0" type="button" on:click={doWake} disabled={busy} title="Wake-on-LAN">
+                <Icon name="i-power" size={15} /> Wake
+              </button>
+            </div>
           </div>
         {/if}
       {/if}
     </div>
   </div>
 {/if}
+
+<Modal
+  open={confirmUnreserve}
+  title={row ? `Delete static IP for ${row.name}?` : 'Delete static IP?'}
+  message={row ? `Removes static DHCP reservation ${row.reservedIp} (${row.mac}) from /etc/config/dhcp. This device stays connected and will get a dynamic DHCP IP on its next renewal.` : ''}
+  confirmLabel="Delete static IP"
+  danger={true}
+  {busy}
+  onCancel={() => (confirmUnreserve = false)}
+  onConfirm={async () => { confirmUnreserve = false; await doUnreserve(); }}
+/>
+
+<style>
+  .dr-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .dr-grid2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .dr-days {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .dr-day {
+    width: 38px;
+    height: 36px;
+    border-radius: 10px;
+    border: 1.5px solid var(--line);
+    background: var(--panel-2);
+    color: var(--muted);
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: .14s;
+  }
+  .dr-day:hover:not(:disabled):not(.on) {
+    border-color: var(--accent);
+    background: var(--hover-bg);
+    color: var(--hover-ink);
+  }
+  .dr-day.on {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  .dr-disabled {
+    opacity: 0.45;
+    pointer-events: none;
+    transition: opacity .15s;
+  }
+  .dr-day:disabled {
+    opacity: .55;
+    cursor: not-allowed;
+  }
+</style>

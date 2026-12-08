@@ -11,7 +11,7 @@ import {
 } from '../src/lib/wireless';
 import { loadGuests, saveGuest, setAllGuestsEnabled, createGuest } from '../src/lib/guest';
 import { scan, joinNetwork } from '../src/lib/repeater';
-import { loadApState, applyWiredAp, applyWirelessWds, applyRouterMode } from '../src/lib/apMode';
+import { loadApState, applyWiredAp, applyWirelessWds, applyRouterMode, defaultRouterRestoreIp } from '../src/lib/apMode';
 import {
   toSlug, collectOwnedSections, suggestFreeVlan, suggestFreeSubnet,
   validateSegment, extractSegmentsFromUci, buildSegmentWriteOps, buildSegmentDeleteOps,
@@ -219,6 +219,8 @@ test('apMode.ts detects router/wired_ap/WDS modes and transitions safely with 90
     const st2 = await loadApState();
     assert.equal(st2.currentMode, 'wired_ap');
     assert.equal(st2.wanInLanBridge, true);
+    assert.equal(defaultRouterRestoreIp(st2), '192.168.1.2');
+    assert.equal(defaultRouterRestoreIp({ lanIp: '', lanGateway: '192.168.1.1' }), '192.168.1.1');
 
     await applyWirelessWds({
       state: st2,

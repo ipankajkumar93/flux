@@ -2,6 +2,8 @@
 // Wake-on-LAN, and Wi-Fi client kick.
 import { call, uciGet, uciAdd, uciSet, uciDelete, uciApply, firewallApply } from './ubus';
 import { getClients, kickWifiClient, type Client, type Band, type DeviceKind } from './net';
+import type { ParentalRule } from './parental';
+import type { BandwidthLimit } from './bandwidth';
 import { isMac } from './validate';
 
 const BLOCK_PREFIX = 'Block:';
@@ -157,4 +159,44 @@ export async function wake(mac: string, iface = 'br-lan'): Promise<void> {
 
 export async function kickClient(ifname: string, mac: string): Promise<void> {
   await kickWifiClient(ifname, mac);
+}
+
+export interface DeviceStatusBadge {
+  text: string;
+  cls: 'st-paused' | 'st-sched' | 'st-ok';
+  title: string;
+}
+
+export function getDeviceStatusBadges(opts: {
+  blocked?: boolean;
+  parental?: (Pick<ParentalRule, 'mode' | 'from' | 'to'> & Partial<Pick<ParentalRule, 'paused' | 'scheduled'>>) | null;
+  bandwidth?: Pick<BandwidthLimit, 'enabled' | 'downMbps' | 'upMbps'> | null;
+}): DeviceStatusBadge[] {
+  const out: DeviceStatusBadge[] = [];
+  if (opts.blocked) {
+    out.push({ text: 'Blocked', cls: 'st-paused', title: 'Internet blocked by firewall rule' });
+  }
+  const isPaused = opts.parental?.paused ?? opts.parental?.mode === 'paused';
+  const isSched = opts.parental?.scheduled ?? opts.parental?.mode === 'scheduled';
+  if (isPaused) {
+    out.push({ text: 'Internet paused', cls: 'st-paused', title: 'Internet paused via Parental Controls' });
+  }
+  if (isSched && opts.parental) {
+    out.push({
+      text: `Parental · ${opts.parental.from}–${opts.parental.to}`,
+      cls: 'st-sched',
+      title: `Parental schedule active (${opts.parental.from}–${opts.parental.to})`
+    });
+  }
+  const bw = opts.bandwidth;
+  if (bw?.enabled && (bw.downMbps || bw.upMbps)) {
+    const d = bw.downMbps ? `↓${bw.downMbps}` : '↓∞';
+    const u = bw.upMbps ? `↑${bw.upMbps}` : '↑∞';
+    out.push({
+      text: `Limit · ${d}/${u} Mbps`,
+      cls: 'st-sched',
+      title: `Bandwidth limit active (${d} / ${u} Mbps)`
+    });
+  }
+  return out;
 }

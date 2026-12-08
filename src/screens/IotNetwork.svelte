@@ -395,10 +395,30 @@
   </div>
 
   <div class="panel" style="max-width:720px;margin-top:18px">
-    <div class="panel-b" style="padding:12px 20px">
-      <div class="kv"><span class="l">Router IP</span><span class="r">{policy.subnetIp ? `${policy.subnetIp}/${maskToPrefix(policy.netmask)}` : '—'}</span></div>
-      <div class="kv"><span class="l">Subnet range</span><span class="r">{formatSubnetRange(policy.subnetIp, policy.netmask) || '—'}</span></div>
-      <div class="kv"><span class="l">DHCP IP range</span><span class="r">{policy.dhcpDisabled ? 'Disabled' : (formatDhcpPoolRange(policy.subnetIp, policy.netmask, policy.dhcpStart, policy.dhcpLimit) || '—')}</span></div>
+    <div class="panel-h">
+      <h2>IP &amp; DHCP range</h2>
+      <Help text="Router address, IPv4 subnet, and DHCP pool assigned to devices connecting to IoT Wi-Fi." />
+      <span class="sub mono">{policy.zoneName || 'iot'}</span>
+    </div>
+    <div class="panel-b">
+      <div class="ro-box" style="width:100%">
+        <div class="ro-row">
+          <span class="ro-tag">Router IP</span>
+          <span class="ro-val mono">{policy.subnetIp ? `${policy.subnetIp}/${maskToPrefix(policy.netmask)}` : '—'}</span>
+        </div>
+        <div class="ro-row">
+          <span class="ro-tag">Subnet</span>
+          <span class="ro-val mono">{formatSubnetRange(policy.subnetIp, policy.netmask) || '—'}</span>
+        </div>
+        <div class="ro-row">
+          <span class="ro-tag">DHCP pool</span>
+          {#if policy.dhcpDisabled}
+            <span class="ro-sub">Disabled</span>
+          {:else}
+            <span class="ro-val mono">{formatDhcpPoolRange(policy.subnetIp, policy.netmask, policy.dhcpStart, policy.dhcpLimit) || '—'}</span>
+          {/if}
+        </div>
+      </div>
     </div>
   </div>
 

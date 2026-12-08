@@ -144,8 +144,8 @@ export default {
             <li>Connect an Ethernet cable from any LAN port on this router to the second router.</li>
           </ol>
           <div class="form-row" style="border:0"><div class="lbl">Join code</div>
-            <div class="ctl"><input type="text" class="mx-code mono" readonly value="${esc(code)}" style="min-width:280px" />
-              <button class="btn mx-copy" type="button">Copy</button></div></div>
+            <div class="ctl" style="flex-wrap:nowrap"><input type="text" class="mx-code mono" readonly value="${esc(code)}" style="flex:1 1 0;min-width:0" />
+              <button class="btn mx-copy" type="button" style="min-width:96px;flex:0 0 auto">Copy</button></div></div>
         </div>
       </div>` : ''}
 
@@ -154,8 +154,8 @@ export default {
         <div class="panel-h"><h2>Join an existing mesh</h2><span class="sub">for a satellite router</span></div>
         <div class="panel-b">
           <div class="form-row"><div class="lbl">Join code<small>from the main router’s Mesh screen</small></div>
-            <div class="ctl"><input type="text" class="mx-joincode mono" placeholder="paste code" style="min-width:280px" />
-              <button class="btn primary mx-join" type="button">Join</button></div></div>
+            <div class="ctl" style="flex-wrap:nowrap"><input type="text" class="mx-joincode mono" placeholder="paste code" style="flex:1 1 0;min-width:0" />
+              <button class="btn primary mx-join" type="button" style="min-width:96px;flex:0 0 auto">Join</button></div></div>
 
           ${canSwitchAp && !alreadyAp ? `
           <div class="form-row">

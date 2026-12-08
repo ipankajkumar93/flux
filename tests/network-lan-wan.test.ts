@@ -16,6 +16,7 @@ import { loadIpv6, saveIpv6 } from '../src/lib/ipv6';
 import { loadQos, saveQos } from '../src/lib/qos';
 import { loadDdns, parseDdnsServiceList, setDdnsEnabled, addDdns, deleteDdns } from '../src/lib/ddns';
 import { loadUpnp, saveUpnp } from '../src/lib/upnp';
+import { ipv4Prefix3, dhcpPoolToOctets, dhcpOctetsToStartLimit, isLeaseTime } from '../src/lib/validate';
 
 test('net.ts reads OpenWrt 25.12 board, sysinfo, WAN, clients (with iwinfo fallback), and DSA hardware telemetry', async () => {
   let statCalls = 0;
@@ -343,5 +344,57 @@ test('qos.ts, ddns.ts, and upnp.ts degrade gracefully when absent and configure 
     assert.equal(router.uci.upnpd.config.enabled, '0');
   } finally {
     router.restore();
+  }
+});
+
+test('validate.ts converts DHCP pool UCI start/limit to read-only prefix + From/To octets and back', () => {
+  assert.equal(ipv4Prefix3('192.168.1.1'), '192.168.1.');
+  assert.equal(ipv4Prefix3('10.20.30.1'), '10.20.30.');
+  assert.equal(ipv4Prefix3('192.168.1'), '');
+
+  // Standard /24 round-trip
+  const octets24 = dhcpPoolToOctets('192.168.1.1', '255.255.255.0', '100', '150');
+  assert.deepEqual(octets24, {
+    prefix: '192.168.1.',
+    fromOctet: '100',
+    toOctet: '249',
+    startIp: '192.168.1.100',
+    endIp: '192.168.1.249'
+  });
+  const back24 = dhcpOctetsToStartLimit('192.168.1.1', '255.255.255.0', '50', '200');
+  assert.deepEqual(back24, {
+    ok: true,
+    start: '50',
+    limit: '151',
+    fromIp: '192.168.1.50',
+    toIp: '192.168.1.200'
+  });
+
+  // Upper /25 subnet round-trip (192.168.1.128/25 -> usable .129..254)
+  const octets25 = dhcpPoolToOctets('192.168.1.129', '255.255.255.128', '12', '101');
+  assert.deepEqual(octets25, {
+    prefix: '192.168.1.',
+    fromOctet: '140',
+    toOctet: '240',
+    startIp: '192.168.1.140',
+    endIp: '192.168.1.240'
+  });
+  assert.deepEqual(dhcpOctetsToStartLimit('192.168.1.129', '255.255.255.128', '140', '240'), {
+    ok: true,
+    start: '12',
+    limit: '101',
+    fromIp: '192.168.1.140',
+    toIp: '192.168.1.240'
+  });
+
+  // Reject inverted range, network/broadcast addresses, out-of-subnet, and out-of-byte values
+  assert.equal(dhcpOctetsToStartLimit('192.168.1.1', '255.255.255.0', '200', '100').ok, false);
+  assert.equal(dhcpOctetsToStartLimit('192.168.1.1', '255.255.255.0', '0', '100').ok, false);
+  assert.equal(dhcpOctetsToStartLimit('192.168.1.1', '255.255.255.0', '100', '255').ok, false);
+  assert.equal(dhcpOctetsToStartLimit('192.168.1.129', '255.255.255.128', '100', '200').ok, false);
+  assert.equal(dhcpOctetsToStartLimit('192.168.1.1', '255.255.255.0', '100', '256').ok, false);
+
+  for (const lt of ['1h', '12h', '24h', '7d']) {
+    assert.equal(isLeaseTime(lt), true);
   }
 });

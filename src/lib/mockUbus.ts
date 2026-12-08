@@ -76,6 +76,7 @@ const MOCK_UCI: Record<string, Record<string, any>> = {
     config: { '.type': 'upnpd', enabled: '1', secure_mode: '1' }
   },
   ddns: {},
+  flux: {},
   adblock: { global: { '.type': 'adblock', adb_enabled: '1' } },
   banip: { global: { '.type': 'banip', ban_enabled: '0' } }
 };
@@ -86,6 +87,7 @@ const MOCK_STAGED_CHANGES: Record<string, any[][]> = {};
 let mockCpuBusy = 0, mockCpuIdle = 0;
 let rxCounter = 42_000_000, txCounter = 18_000_000;
 let mockFluxVersion = '0.1.0-r1';
+const MOCK_FILES: Record<string, string> = {};
 
 export function mockCall(object: string, method: string, params: Record<string, unknown>): unknown {
   if (object === '__list__') {
@@ -420,7 +422,13 @@ export function mockCall(object: string, method: string, params: Record<string, 
       if (/^\/sys\/class\/leds\/[^/]+\/trigger$/.test(p)) {
         return { data: 'none timer heartbeat [default-on] netdev phy0tpt\n' };
       }
+      if (p in MOCK_FILES) return { data: MOCK_FILES[p] };
       return { data: '' };
+    }
+    case 'file.write': {
+      const p = String(params.path || '');
+      if (p) MOCK_FILES[p] = String(params.data ?? '');
+      return {};
     }
     case 'file.exec': {
       const cmd = String(params.command || '');

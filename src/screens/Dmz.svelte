@@ -86,7 +86,7 @@
 
       {#if state.enabled}
         <div class="form-row"><div class="lbl">Status</div><div class="ctl"><span class="pill"><span class="dot"></span> DMZ active → <span class="mono" style="margin-left:4px">{state.host}</span></span></div></div>
-        <div class="form-actions" style="border:0"><button class="btn" on:click={disable} disabled={busy}>Turn off DMZ</button></div>
+        <div class="form-actions"><button class="btn" on:click={disable} disabled={busy}>Turn off DMZ</button></div>
       {:else}
         <div class="form-row">
           <div class="lbl">Exposed device<Help text="All inbound internet traffic is forwarded to this device. It should have a fixed local address." /></div>
@@ -99,7 +99,7 @@
             <input type="text" bind:value={host} placeholder="192.168.1.x" style="min-width:150px" />
           </div>
         </div>
-        <div class="form-actions" style="border:0"><button class="btn primary" on:click={enable} disabled={busy}>{busy ? 'Applying…' : 'Enable DMZ'}</button></div>
+        <div class="form-actions"><button class="btn primary" on:click={enable} disabled={busy}>{busy ? 'Applying…' : 'Enable DMZ'}</button></div>
       {/if}
     </div>
   </div>

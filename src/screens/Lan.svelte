@@ -14,7 +14,10 @@
   import { assessLanRisk } from '../lib/mgmtGuard';
   import { getExternalConflictWarning } from '../lib/uciTx';
   import { reserveIp } from '../lib/devices';
-  import { isIpv4, isNetmask, isIntIn, isLeaseTime, isHostnameOrIp, formatSubnetRange, formatDhcpPoolRange } from '../lib/validate';
+  import {
+    isIpv4, isNetmask, isIntIn, isLeaseTime, isHostnameOrIp,
+    formatSubnetRange, formatDhcpPoolRange, ipv4Prefix3, dhcpPoolToOctets, dhcpOctetsToStartLimit
+  } from '../lib/validate';
   import { toast } from '../lib/toast';
   import { startRollbackConfirm } from '../lib/confirm';
   import { session } from '../lib/stores';
@@ -23,8 +26,30 @@
   type Tab = 'ip' | 'ifaces' | 'leases' | 'dns' | 'adv';
   let tab: Tab = 'ip';
 
+  const LEASE_PRESETS = [
+    { label: '1h', value: '1h' },
+    { label: '12h', value: '12h' },
+    { label: '24h', value: '24h' },
+    { label: '7 days', value: '7d' }
+  ] as const;
+
+  function leaseMatches(current: string, presetValue: string): boolean {
+    const v = current.trim().toLowerCase();
+    if (v === presetValue) return true;
+    if (presetValue === '1h') return v === '60m' || v === '3600' || v === '3600s';
+    if (presetValue === '12h') return v === '720m' || v === '43200' || v === '43200s';
+    if (presetValue === '24h') return v === '1d' || v === '86400' || v === '86400s';
+    if (presetValue === '7d') return v === '168h' || v === '1w';
+    return false;
+  }
+
   let cfg: LanCfg | null = null;
   let orig = '';
+  let fromOctet = '100';
+  let toOctet = '249';
+  let origFromOctet = '100';
+  let origToOctet = '249';
+  let lastValidPrefix = '192.168.1.';
   let dns: DnsCfg | null = null;
   let dnsServersTxt = '';
   let dnsMode: 'isp' | 'custom' = 'isp';
@@ -68,6 +93,7 @@
         loadInterfaces().catch(() => [])
       ]);
       cfg = l; orig = JSON.stringify(l);
+      initPoolOctets(l);
       dns = dr.dns;
       dnsServersTxt = dr.dns ? dr.dns.servers.join(' ') : '';
       dnsMode = dr.dns && dr.dns.servers.length ? 'custom' : 'isp';
@@ -83,14 +109,42 @@
     finally { loading = false; }
   }
   onMount(load);
-  $: dirty = cfg ? JSON.stringify(cfg) !== orig : false;
+  function initPoolOctets(l: LanCfg) {
+    const pool = dhcpPoolToOctets(l.ipaddr, l.netmask, l.start, l.limit);
+    fromOctet = pool?.fromOctet ?? l.start;
+    toOctet = pool?.toOctet ?? '249';
+    origFromOctet = fromOctet;
+    origToOctet = toOctet;
+    if (pool?.prefix) lastValidPrefix = pool.prefix;
+  }
+
+  $: {
+    const nextPrefix = ipv4Prefix3(cfg?.ipaddr ?? '');
+    if (nextPrefix) lastValidPrefix = nextPrefix;
+  }
+  $: poolPrefix = lastValidPrefix;
+  $: poolCheck = cfg && cfg.dhcp && isIpv4(cfg.ipaddr) && isNetmask(cfg.netmask)
+    ? dhcpOctetsToStartLimit(cfg.ipaddr, cfg.netmask, fromOctet, toOctet)
+    : null;
+  $: fromInvalid = Boolean(cfg && cfg.dhcp && isIpv4(cfg.ipaddr) && isNetmask(cfg.netmask) && (!isIntIn(fromOctet, 0, 255) || (poolCheck && !poolCheck.ok && poolCheck.error.startsWith('From'))));
+  $: toInvalid = Boolean(cfg && cfg.dhcp && isIpv4(cfg.ipaddr) && isNetmask(cfg.netmask) && (!isIntIn(toOctet, 0, 255) || (poolCheck && !poolCheck.ok && poolCheck.error.startsWith('To'))));
+
+  function onPoolOctetInput() {
+    if (!cfg) return;
+    const res = dhcpOctetsToStartLimit(cfg.ipaddr, cfg.netmask, fromOctet, toOctet);
+    if (res.ok) cfg = { ...cfg, start: res.start, limit: res.limit };
+  }
+
+  $: dirty = cfg
+    ? JSON.stringify(cfg) !== orig || (cfg.dhcp && (fromOctet !== origFromOctet || toOctet !== origToOctet))
+    : false;
 
   function problem(c: LanCfg): string {
     if (!isIpv4(c.ipaddr)) return 'Enter a valid router address (e.g. 192.168.1.1)';
     if (!isNetmask(c.netmask)) return 'Enter a valid subnet mask (e.g. 255.255.255.0)';
     if (c.dhcp) {
-      if (!isIntIn(c.start, 1, 65534)) return 'The first DHCP address must be a number (e.g. 100)';
-      if (!isIntIn(c.limit, 1, 65534)) return 'The number of DHCP addresses must be a number (e.g. 150)';
+      const pool = dhcpOctetsToStartLimit(c.ipaddr, c.netmask, fromOctet, toOctet);
+      if (!pool.ok) return pool.error;
       if (!isLeaseTime(c.leasetime)) return 'Lease time looks like 12h, 30m or 7d';
     }
     return '';
@@ -105,12 +159,18 @@
       await saveLan(cfg);
       const snap = JSON.stringify(cfg);
       orig = snap;
+      origFromOctet = fromOctet;
+      origToOctet = toOctet;
       lanConfirmOpen = false;
       startRollbackConfirm('LAN settings', {
         timeout: 120,
         newIp: ipChanged ? cfg.ipaddr.trim() : undefined,
         warnings,
-        onKeep: () => (orig = snap),
+        onKeep: () => {
+          orig = snap;
+          origFromOctet = fromOctet;
+          origToOctet = toOctet;
+        },
         onRevert: load
       });
       return true;
@@ -123,6 +183,10 @@
     const bad = problem(cfg);
     if (bad) { toast(bad, 'error'); return false; }
     const prev: LanCfg = orig ? JSON.parse(orig) : cfg;
+    if (cfg.dhcp && (fromOctet !== origFromOctet || toOctet !== origToOctet || prev.ipaddr !== cfg.ipaddr || prev.netmask !== cfg.netmask)) {
+      const synced = dhcpOctetsToStartLimit(cfg.ipaddr, cfg.netmask, fromOctet, toOctet);
+      if (synced.ok) cfg = { ...cfg, start: synced.start, limit: synced.limit };
+    }
     const risk = assessLanRisk({
       prevIp: prev.ipaddr,
       prevMask: prev.netmask,
@@ -197,7 +261,7 @@
   }
 
   function isLanDirty() {
-    return !$session.readOnly && Boolean(cfg && orig && JSON.stringify(cfg) !== orig);
+    return !$session.readOnly && Boolean(cfg && orig && (JSON.stringify(cfg) !== orig || (cfg.dhcp && (fromOctet !== origFromOctet || toOctet !== origToOctet))));
   }
   function isDnsDirty() {
     return !$session.readOnly && Boolean(dns && dnsOrig && JSON.stringify({ dns, dnsServersTxt, dnsMode }) !== dnsOrig);
@@ -214,7 +278,10 @@
       return true;
     },
     discard: () => {
-      if (orig) cfg = JSON.parse(orig);
+      if (orig) {
+        cfg = JSON.parse(orig);
+        if (cfg) initPoolOctets(cfg);
+      }
       if (dnsOrig) {
         const snap = JSON.parse(dnsOrig);
         dns = snap.dns;
@@ -294,23 +361,72 @@
 {:else if error || !cfg}
   <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit);margin:0 0 14px">{error}</p><button class="btn primary" on:click={load}>Retry</button></div></div>
 {:else if tab === 'ip'}
-  <div class="panel" style="max-width:740px"><div class="panel-b">
+  <div class="panel" style="max-width:820px"><div class="panel-b">
     <div class="form-row"><div class="lbl">Router address<Help text="The router's own address on your network. Changing it disconnects you briefly." /></div><div class="ctl"><input type="text" bind:value={cfg.ipaddr} disabled={$session.readOnly} /></div></div>
     <div class="form-row"><div class="lbl">Subnet mask</div><div class="ctl"><input type="text" bind:value={cfg.netmask} disabled={$session.readOnly} /></div></div>
     {#if isIpv4(cfg.ipaddr) && isNetmask(cfg.netmask)}
+      {@const poolText = poolCheck ? (poolCheck.ok ? `${poolCheck.fromIp} – ${poolCheck.toIp}` : '') : formatDhcpPoolRange(cfg.ipaddr, cfg.netmask, cfg.start, cfg.limit)}
       <div class="form-row">
         <div class="lbl">Subnet &amp; DHCP range<Help text="Live IPv4 range and DHCP address pool calculated from your router address and mask." /></div>
-        <div class="ctl" style="flex-direction:column;align-items:flex-start;gap:4px">
-          <span class="mono" style="font-size:12.5px">{formatSubnetRange(cfg.ipaddr, cfg.netmask)}</span>
-          <span class="mono hint">{cfg.dhcp ? `DHCP pool: ${formatDhcpPoolRange(cfg.ipaddr, cfg.netmask, cfg.start, cfg.limit) || '—'}` : 'DHCPv4 & IPv6 RA/DHCPv6 disabled'}</span>
+        <div class="ctl">
+          <div class="ro-box">
+            <div class="ro-row">
+              <span class="ro-tag">Subnet</span>
+              <span class="ro-val mono">{formatSubnetRange(cfg.ipaddr, cfg.netmask)}</span>
+            </div>
+            <div class="ro-row">
+              <span class="ro-tag">DHCP pool</span>
+              {#if !cfg.dhcp}
+                <span class="ro-sub">Disabled (DHCPv4 &amp; IPv6 RA/DHCPv6)</span>
+              {:else if poolCheck && !poolCheck.ok}
+                <span class="ro-val ro-err">Invalid range</span>
+              {:else}
+                <span class="ro-val mono">{poolText || '—'}</span>
+              {/if}
+            </div>
+          </div>
         </div>
       </div>
     {/if}
     <div class="form-row"><div class="lbl">Hand out addresses (DHCP)<Help text="Automatically gives devices IPv4 (DHCP) and IPv6 (RA/DHCPv6) addresses. Turn off on a secondary Access Point." /></div><div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={cfg.dhcp} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div></div>
     {#if cfg.dhcp}
-      <div class="form-row"><div class="lbl">First address<Help text="Offset from the router address where the pool starts (e.g. 100 → .100)." /></div><div class="ctl"><input type="text" bind:value={cfg.start} style="min-width:120px" disabled={$session.readOnly} /></div></div>
-      <div class="form-row"><div class="lbl">Pool size<Help text="How many addresses can be handed out." /></div><div class="ctl"><input type="text" bind:value={cfg.limit} style="min-width:120px" disabled={$session.readOnly} /></div></div>
-      <div class="form-row"><div class="lbl">Lease time<Help text="How long a device keeps its address (e.g. 12h, 1d)." /></div><div class="ctl"><input type="text" bind:value={cfg.leasetime} style="min-width:120px" disabled={$session.readOnly} /></div></div>
+      <div class="form-row">
+        <div class="lbl"><label for="lan-dhcp-from">From</label><Help text="First IPv4 address handed out by DHCP (e.g. 192.168.1.100). The network prefix matches your Router address." /></div>
+        <div class="ctl">
+          <div class="ip-split" class:field-err={fromInvalid} class:disabled={$session.readOnly}>
+            <span class="ip-prefix mono" aria-hidden="true">{poolPrefix}</span>
+            <input id="lan-dhcp-from" type="text" class="mono" inputmode="numeric" maxlength="3" aria-label={`DHCP pool From last octet (${poolPrefix})`} bind:value={fromOctet} on:input={onPoolOctetInput} disabled={$session.readOnly} />
+          </div>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="lbl"><label for="lan-dhcp-to">To</label><Help text="Last IPv4 address handed out by DHCP (e.g. 192.168.1.249). Must be within the same subnet and at or above From." /></div>
+        <div class="ctl">
+          <div class="ip-split" class:field-err={toInvalid} class:disabled={$session.readOnly}>
+            <span class="ip-prefix mono" aria-hidden="true">{poolPrefix}</span>
+            <input id="lan-dhcp-to" type="text" class="mono" inputmode="numeric" maxlength="3" aria-label={`DHCP pool To last octet (${poolPrefix})`} bind:value={toOctet} on:input={onPoolOctetInput} disabled={$session.readOnly} />
+          </div>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="lbl">Lease time<Help text="How long a device keeps its DHCP IP address before renewing (saved to OpenWrt as 1h, 12h, 24h, or 7d)." /></div>
+        <div class="ctl">
+          <div class="seg seg-inline" role="group" aria-label="Lease time">
+            {#each LEASE_PRESETS as p}
+              <button
+                type="button"
+                class:active={leaseMatches(cfg.leasetime, p.value)}
+                aria-pressed={leaseMatches(cfg.leasetime, p.value)}
+                disabled={$session.readOnly}
+                on:click={() => { if (cfg) cfg = { ...cfg, leasetime: p.value }; }}
+              >{p.label}</button>
+            {/each}
+          </div>
+          {#if !LEASE_PRESETS.some((p) => leaseMatches(cfg?.leasetime ?? '', p.value))}
+            <span class="hint">Current custom value: <span class="mono">{cfg.leasetime}</span></span>
+          {/if}
+        </div>
+      </div>
       <div class="form-row"><div class="lbl">Custom DHCP DNS (Option 6)<Help text="Optional: advertise other DNS servers (like Pi-hole) to LAN clients instead of this router." /></div><div class="ctl"><TagInput bind:value={cfg.dhcpDnsOption} sep="," placeholder="192.168.1.50" validate={isIpv4} disabled={$session.readOnly} /></div></div>
     {/if}
     {#if !$session.readOnly}
@@ -510,10 +626,10 @@
 {/if}
 
 {#if !loading && !error && cfg}
-<LuciMap maxWidth={tab === 'ip' ? '740px' : tab === 'ifaces' ? 'none' : tab === 'leases' ? '820px' : tab === 'dns' ? '760px' : '820px'} rows={tab === 'ip'
+<LuciMap maxWidth={tab === 'ip' ? '820px' : tab === 'ifaces' ? 'none' : tab === 'leases' ? '820px' : tab === 'dns' ? '760px' : '820px'} rows={tab === 'ip'
   ? [
       { what: 'Router LAN IP address & subnet mask', luci: 'Network → Interfaces → lan → Edit → General Settings', config: '/etc/config/network' },
-      { what: 'DHCP Server toggle, IP pool start/limit, lease time & custom DHCP DNS (Option 6)', luci: 'Network → Interfaces → lan → Edit → DHCP Server', config: '/etc/config/dhcp' }
+      { what: 'DHCP Server toggle, IP pool From/To (start/limit), lease time & custom DHCP DNS (Option 6)', luci: 'Network → Interfaces → lan → Edit → DHCP Server', config: '/etc/config/dhcp' }
     ]
   : tab === 'ifaces'
   ? [
@@ -560,3 +676,60 @@
   onConfirm={() => { const t = stopIfaceTarget; stopIfaceTarget = ''; void runIfaceAction(t, 'down'); }}
   onCancel={() => { stopIfaceTarget = ''; }}
 />
+
+<style>
+  .ip-split {
+    display: inline-flex;
+    align-items: stretch;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--panel);
+    transition: border-color .15s, box-shadow .15s, background-color .15s;
+  }
+  :global(:root[data-theme="dark"]) .ip-split:not(.disabled) {
+    background: #0e1013;
+    border-color: var(--line-strong);
+  }
+  .ip-split:focus-within:not(.disabled) {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .ip-split.field-err {
+    border-color: var(--crit);
+    box-shadow: 0 0 0 3px rgba(248, 113, 113, .16);
+  }
+  .ip-split.disabled {
+    background: var(--panel-2);
+    opacity: .75;
+  }
+  .ip-prefix {
+    display: inline-flex;
+    align-items: center;
+    padding: 10px 8px 10px 12px;
+    background: var(--panel-2);
+    color: var(--muted);
+    border-right: 1px solid var(--line);
+    font-size: 14px;
+    user-select: none;
+  }
+  .ip-split input {
+    width: 72px;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    padding: 10px 12px;
+  }
+  .seg-inline {
+    margin: 0;
+    justify-content: flex-start;
+  }
+  .seg-inline button {
+    padding: 7px 14px;
+  }
+  .seg-inline button:disabled {
+    opacity: .6;
+    cursor: not-allowed;
+  }
+</style>

@@ -123,6 +123,10 @@ if [ -z "$${IPKG_INSTROOT}" ] && [ ! -e /www/flux/index.html ]; then
 		uci -q commit uhttpd
 		/etc/init.d/uhttpd reload 2>/dev/null || true
 	fi
+	if [ -f /etc/nftables.d/flux-bw.nft ]; then
+		rm -f /etc/nftables.d/flux-bw.nft 2>/dev/null || true
+		/etc/init.d/firewall reload 2>/dev/null || true
+	fi
 	/etc/init.d/rpcd reload 2>/dev/null || true
 fi
 exit 0

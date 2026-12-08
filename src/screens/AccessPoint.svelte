@@ -8,7 +8,7 @@
   import LuciMap from '../components/LuciMap.svelte';
   import {
     loadApState, applyWiredAp, applyWirelessWds, applyWirelessRepeater, applyRouterMode,
-    type ApState
+    defaultRouterRestoreIp, type ApState
   } from '../lib/apMode';
   import { scan, type ScanResult } from '../lib/repeater';
   import { ENC_OPTIONS, keyProblem } from '../lib/wireless';
@@ -53,6 +53,15 @@
   // Restore router mode LAN IP
   let restoreIp = $state('192.168.1.1');
   let restoreMask = $state('255.255.255.0');
+  let wiredOrig = $state('');
+
+  function wiredSnapshot(): string {
+    return JSON.stringify({
+      lanProto, lanIp, lanNetmask, lanGateway, lanDns,
+      includeWanPort, disableServices, syncWifi, wifiSsid, wifiEnc, wifiKey, fastRoaming
+    });
+  }
+  const wiredDirty = $derived(wiredOrig !== '' && wiredSnapshot() !== wiredOrig);
 
   async function load() {
     loading = true;
@@ -78,8 +87,9 @@
         wifiEnc = firstAp.encryption;
         wifiKey = firstAp.key;
       }
-      restoreIp = s.currentMode === 'router' ? s.lanIp : (s.lanGateway || '192.168.1.1');
+      restoreIp = defaultRouterRestoreIp(s);
       restoreMask = s.lanNetmask;
+      wiredOrig = wiredSnapshot();
     } catch (e: any) {
       error = e?.message || 'Could not inspect router operation mode.';
     } finally {
@@ -323,7 +333,7 @@
               <button type="button" class="btn danger" disabled={busy} onclick={() => (disableApConfirm = true)}>
                 Disable
               </button>
-              <button type="button" class="btn primary" disabled={busy || (syncWifi && Boolean(keyProblem(wifiEnc, wifiKey)))} onclick={() => void submitWired()}>
+              <button type="button" class="btn primary" disabled={busy || !wiredDirty || (syncWifi && Boolean(keyProblem(wifiEnc, wifiKey)))} onclick={() => void submitWired()}>
                 {busy ? 'Updating…' : 'Update'}
               </button>
             {:else}
@@ -442,7 +452,15 @@
         <p style="margin-top:0;font-size:13.5px;color:var(--ink-dim)">
           Restores this device as a full router: turns on DHCP server on LAN, re-enables WAN / IPv6 / Firewall, removes any AP wireless uplink, and detaches any bridged WAN port back to WAN.
         </p>
-        <div class="form-row"><div class="lbl">Router LAN IP</div><div class="ctl"><input type="text" class="mono" bind:value={restoreIp} disabled={$session.readOnly} /></div></div>
+        <div class="form-row">
+          <div class="lbl">Router LAN IP</div>
+          <div class="ctl" style="flex-direction:column;align-items:flex-start;gap:4px">
+            <input type="text" class="mono" bind:value={restoreIp} disabled={$session.readOnly} />
+            {#if st.currentMode !== 'router' && st.lanGateway && restoreIp.trim() === st.lanGateway.trim()}
+              <span class="hint" style="color:var(--warn)">Matches your main router gateway ({st.lanGateway}) — only use this if disconnecting from the main network.</span>
+            {/if}
+          </div>
+        </div>
         <div class="form-row" style="border:0"><div class="lbl">Subnet mask</div><div class="ctl"><input type="text" class="mono" bind:value={restoreMask} disabled={$session.readOnly} /></div></div>
         {#if !$session.readOnly}
           <div class="form-actions">
@@ -546,14 +564,17 @@
   .ap-radio {
     display: flex;
     align-items: flex-start;
-    gap: 10px;
-    padding: 10px 12px;
+    gap: 12px;
+    padding: 12px 14px;
     border-radius: 10px;
     border: 1px solid var(--line);
     background: var(--panel-2);
     cursor: pointer;
     font-size: 14px;
+    transition: border-color .14s, background .14s, box-shadow .14s;
   }
-  .ap-radio input { margin-top: 3px; accent-color: var(--accent); }
+  .ap-radio:hover { border-color: var(--accent); background: var(--hover-bg); }
+  .ap-radio:has(input:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-soft); }
+  .ap-radio input { margin-top: 2px; width: 18px; height: 18px; accent-color: var(--accent); flex: 0 0 auto; }
   .ap-scan { display: flex; flex-direction: column; margin: 10px 0; }
 </style>

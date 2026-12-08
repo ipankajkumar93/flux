@@ -145,12 +145,29 @@
       </div>
     </div>
     {#if live}
-      <div class="panel-b" style="padding:12px 20px">
-        <div class="kv"><span class="l">IP address</span><span class="r">{live.ipv4 ? `${live.ipv4}${live.ipv4Mask != null ? `/${live.ipv4Mask}` : ''}` : '—'}</span></div>
-        <div class="kv"><span class="l">Subnet &amp; IP range</span><span class="r">{live.ipv4 ? (formatSubnetRange(live.ipv4, live.ipv4Mask ?? 24) || '—') : '—'}</span></div>
-        <div class="kv"><span class="l">Gateway</span><span class="r">{live.gateway ?? '—'}</span></div>
-        <div class="kv"><span class="l">Active DNS</span><span class="r">{live.dns.join(', ') || '—'}</span></div>
-        <div class="kv"><span class="l">Uptime</span><span class="r">{formatUptime(live.uptimeSec)}</span></div>
+      <div class="panel-b">
+        <div class="ro-box" style="width:100%">
+          <div class="ro-row">
+            <span class="ro-tag">IP address</span>
+            <span class="ro-val mono">{live.ipv4 ? `${live.ipv4}${live.ipv4Mask != null ? `/${live.ipv4Mask}` : ''}` : '—'}</span>
+          </div>
+          <div class="ro-row">
+            <span class="ro-tag">Subnet</span>
+            <span class="ro-val mono">{live.ipv4 ? (formatSubnetRange(live.ipv4, live.ipv4Mask ?? 24) || '—') : '—'}</span>
+          </div>
+          <div class="ro-row">
+            <span class="ro-tag">Gateway</span>
+            <span class="ro-val mono">{live.gateway ?? '—'}</span>
+          </div>
+          <div class="ro-row">
+            <span class="ro-tag">Active DNS</span>
+            <span class="ro-val mono">{live.dns.join(', ') || '—'}</span>
+          </div>
+          <div class="ro-row">
+            <span class="ro-tag">Uptime</span>
+            <span class="ro-val mono">{formatUptime(live.uptimeSec)}</span>
+          </div>
+        </div>
       </div>
     {/if}
   </div>

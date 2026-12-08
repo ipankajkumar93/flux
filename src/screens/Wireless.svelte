@@ -401,7 +401,7 @@
   {#key tab}
     <div class="page-enter">
   {#if tab === 'all'}
-    <div class="panel" style="max-width:780px;margin-bottom:16px">
+    <div class="panel" style="max-width:820px;margin-bottom:16px">
       <div class="panel-h">
         <h2>Add Unified Wi-Fi (All Bands)</h2>
         <span class="sub">{radios.map((rr) => rr.bandLabel).join(' + ')}</span>
@@ -460,7 +460,7 @@
     </div>
 
     {#if sharedSsids.length}
-      <div class="panel" style="max-width:780px">
+      <div class="panel" style="max-width:820px">
         <div class="panel-h">
           <h2>Active on All Bands</h2>
           <span class="sub">{sharedSsids.length}</span>
@@ -485,7 +485,7 @@
       </div>
     {/if}
   {:else if r}
-    <div class="panel" style="max-width:780px">
+    <div class="panel" style="max-width:820px">
       <div class="panel-h" style="flex-wrap:wrap">
         <h2>{r.bandLabel} — Wireless Settings</h2>
         <label class="toggle" aria-label="Enable {r.bandLabel} radio">
@@ -585,15 +585,23 @@
 
               <div class="form-row">
                 <div class="lbl">IP &amp; DHCP range<Help text="The router interface and IPv4 address pool assigned to devices connecting to this Wi-Fi network." /></div>
-                <div class="ctl" style="flex-direction:column;align-items:flex-start;gap:4px">
-                  <span class="mono" style="font-size:12.5px">
-                    {s.network || 'lan'}{selectedNetInfo ? ` · ${selectedNetInfo.ip}/${selectedNetInfo.prefix}` : ''}
-                  </span>
-                  {#if selectedNetInfo}
-                    <span class="mono hint">
-                      {selectedNetInfo.dhcpRange ? `DHCP range: ${selectedNetInfo.dhcpRange}` : `Subnet: ${selectedNetInfo.subnetRange}`}
-                    </span>
-                  {/if}
+                <div class="ctl">
+                  <div class="ro-box">
+                    <div class="ro-row">
+                      <span class="ro-tag mono">{s.network || 'lan'}</span>
+                      {#if selectedNetInfo}
+                        <span class="ro-val mono">{selectedNetInfo.ip}/{selectedNetInfo.prefix}</span>
+                      {:else}
+                        <span class="ro-sub">Interface address unavailable</span>
+                      {/if}
+                    </div>
+                    {#if selectedNetInfo}
+                      <div class="ro-row">
+                        <span class="ro-tag">{selectedNetInfo.dhcpRange ? 'DHCP range' : 'Subnet'}</span>
+                        <span class="ro-val mono">{selectedNetInfo.dhcpRange || selectedNetInfo.subnetRange}</span>
+                      </div>
+                    {/if}
+                  </div>
                 </div>
               </div>
 
@@ -822,7 +830,7 @@
 </Modal>
 
 <style>
-  .ssid-subtabs-wrap { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; padding: 0 0 14px; border-bottom: 1px solid var(--line-soft); }
+  .ssid-subtabs-wrap { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; padding: 0 0 8px; }
   .shared-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
   .shared-row:last-child { border-bottom: 0; }
   .wifi-foot { justify-content: space-between; align-items: center; flex-wrap: wrap; }
