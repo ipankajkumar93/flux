@@ -145,20 +145,21 @@ endef
 define Package/flux-mesh/postrm
 #!/bin/sh
 if [ -z "$${IPKG_INSTROOT}" ] && [ ! -e /usr/libexec/rpcd/flux.mesh ]; then
+	rm -f /etc/umdns/flux.json 2>/dev/null || true
 	uci -q delete flux.mesh 2>/dev/null || true
 	uci -q commit flux 2>/dev/null || true
-	/etc/init.d/rpcd reload 2>/dev/null || true
+	/etc/init.d/rpcd restart 2>/dev/null || true
+	/etc/init.d/umdns restart 2>/dev/null || true
 fi
 exit 0
 endef
 
-# Mesh backend: rpcd helper + first-boot defaults. (ACL methods are granted in
-# the core flux.json, so no extra ACL file here.)
+# Mesh backend: rpcd helper + first-boot defaults. (/etc/umdns/flux.json is created
+# dynamically from UCI by 92-flux-mesh / flux.mesh so upgrades never overwrite router role.)
 define Package/flux-mesh/install
 	$(INSTALL_DIR) $(1)/usr/libexec/rpcd
 	$(INSTALL_BIN) ./files-mesh/usr/libexec/rpcd/flux.mesh $(1)/usr/libexec/rpcd/flux.mesh
 	$(INSTALL_DIR) $(1)/etc/umdns
-	$(INSTALL_DATA) ./files-mesh/etc/umdns/flux.json $(1)/etc/umdns/flux.json
 	$(INSTALL_DIR) $(1)/etc/uci-defaults
 	$(INSTALL_BIN) ./files-mesh/etc/uci-defaults/92-flux-mesh $(1)/etc/uci-defaults/92-flux-mesh
 endef
