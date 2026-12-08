@@ -7,6 +7,7 @@
 . /usr/share/libubox/jshn.sh
 
 CFG=flux      # /etc/config/flux, section 'mesh'
+UMDNS_SVC=/etc/umdns/flux.json
 
 _hostname() {
 	uci -q get system.@system[0].hostname 2>/dev/null || cat /proc/sys/kernel/hostname 2>/dev/null || echo OpenWrt
@@ -92,6 +93,47 @@ _match_wifi() {
 	wifi reload >/dev/null 2>&1 || ubus call network reload >/dev/null 2>&1
 }
 
+# Keep umdns TXT advertisement in sync with this router's mesh role & mesh_id.
+# Uses a single semicolon-delimited TXT string + IP-unique service key because OpenWrt
+# umdns serializes multiple TXT array items as duplicate "txt" JSON keys and deduplicates
+# identical instance names across routers sharing the hostname "OpenWrt".
+_sync_umdns() {
+	local role mesh_id backhaul lan_ip host
+	role="$(uci -q get $CFG.mesh.role 2>/dev/null)"; [ -n "$role" ] || role="standalone"
+	mesh_id="$(uci -q get $CFG.mesh.mesh_id 2>/dev/null)"; [ -n "$mesh_id" ] || mesh_id="flux"
+	backhaul="$(uci -q get $CFG.mesh.backhaul 2>/dev/null)"; [ -n "$backhaul" ] || backhaul="wired"
+	lan_ip="$(_lan_ip)"
+	host="$(_hostname)"
+
+	if [ -d /etc/umdns ]; then
+		FLUX_ROLE="$role" FLUX_MESH_ID="$mesh_id" FLUX_BH="$backhaul" FLUX_HOST="$host" FLUX_IP="$lan_ip" \
+		ucode -e '
+			import { writefile } from "fs";
+			let idPart = replace(getenv("FLUX_IP") || getenv("FLUX_HOST") || "node", /[^a-zA-Z0-9-]/g, "-");
+			let svcName = "flux-" + idPart;
+			let clean = (s) => replace("" + (s || ""), /[;=\r\n]/g, " ");
+			let txtStr = sprintf(
+				"role=%s;mesh_id=%s;backhaul=%s;name=%s",
+				clean(getenv("FLUX_ROLE") || "standalone"),
+				clean(getenv("FLUX_MESH_ID") || "flux"),
+				clean(getenv("FLUX_BH") || "wired"),
+				clean(getenv("FLUX_HOST") || "OpenWrt")
+			);
+			let doc = {};
+			doc[svcName] = {
+				service: "_flux._tcp.local",
+				port: 80,
+				txt: [ txtStr ]
+			};
+			writefile("/etc/umdns/flux.json", sprintf("%J\n", doc));
+		' 2>/dev/null
+		if [ -x /etc/init.d/umdns ]; then
+			/etc/init.d/umdns restart >/dev/null 2>&1 || true
+			ubus -t 2 call umdns update >/dev/null 2>&1 || true
+		fi
+	fi
+}
+
 _set_state() {
 	touch /etc/config/flux 2>/dev/null
 	uci -q set flux.mesh=mesh
@@ -99,6 +141,19 @@ _set_state() {
 	[ -n "$2" ] && uci -q set flux.mesh.backhaul="$2"
 	[ -n "$3" ] && uci -q set flux.mesh.mesh_id="$3"
 	uci -q commit flux
+	_sync_umdns
+}
+
+_ensure_umdns() {
+	local role mesh_id backhaul lan_ip id_part
+	role="$(uci -q get $CFG.mesh.role 2>/dev/null)"; [ -n "$role" ] || role="standalone"
+	mesh_id="$(uci -q get $CFG.mesh.mesh_id 2>/dev/null)"; [ -n "$mesh_id" ] || mesh_id="flux"
+	backhaul="$(uci -q get $CFG.mesh.backhaul 2>/dev/null)"; [ -n "$backhaul" ] || backhaul="wired"
+	lan_ip="$(_lan_ip)"
+	id_part="$(printf '%s' "${lan_ip:-$(_hostname)}" | sed 's/[^a-zA-Z0-9-]/-/g')"
+	if [ ! -f "$UMDNS_SVC" ] || ! grep -q "flux-${id_part}" "$UMDNS_SVC" 2>/dev/null || ! grep -q "role=${role};mesh_id=${mesh_id};backhaul=${backhaul}" "$UMDNS_SVC" 2>/dev/null; then
+		_sync_umdns
+	fi
 }
 
 # Portable v2 JSON+base64 join code from the first active (or fallback first) AP interface.
@@ -142,16 +197,18 @@ _join_code() {
 }
 
 _decode_join() {
+	# b64enc/b64dec/json/trim/split are built-in globals in OpenWrt ucode (NOT in "fs").
 	FLUX_CODE="$1" ucode -e '
-		import { b64dec } from "fs";
-		let raw = b64dec(trim(getenv("FLUX_CODE") || "")) ?? "";
-		if (!raw) { print(sprintf("%J", { ok: false })); exit(0); }
+		let cleaned = replace(getenv("FLUX_CODE") || "", /\s+/g, "");
+		if (!cleaned) { print(sprintf("%J", { ok: 0 })); exit(0); }
+		let raw = b64dec(cleaned) ?? "";
+		if (!raw) { print(sprintf("%J", { ok: 0 })); exit(0); }
 		let parsed = null;
 		try { parsed = json(raw); } catch (e) {}
 		if (type(parsed) == "object" && parsed.ssid) {
 			print(sprintf("%J", {
-				ok: true,
-				mesh_id: parsed.mesh_id || "flux",
+				ok: 1,
+				mesh_id: "" + (parsed.mesh_id || "flux"),
 				ssid: "" + parsed.ssid,
 				key: "" + (parsed.key ?? ""),
 				enc: "" + (parsed.enc ?? "")
@@ -161,7 +218,7 @@ _decode_join() {
 		let parts = split(raw, "|");
 		if (length(parts) >= 3 && parts[0] == "flux-mesh" && parts[2]) {
 			print(sprintf("%J", {
-				ok: true,
+				ok: 1,
 				mesh_id: parts[1] || "flux",
 				ssid: parts[2],
 				key: parts[3] || "",
@@ -169,14 +226,14 @@ _decode_join() {
 			}));
 			exit(0);
 		}
-		print(sprintf("%J", { ok: false }));
+		print(sprintf("%J", { ok: 0 }));
 	' 2>/dev/null
 }
 
 case "$1" in
 	list)
 		cat <<'EOF'
-{ "info": {}, "status": {}, "nodes": {}, "set_roaming": { "enable": true }, "set_role": { "role": "", "backhaul": "" }, "join": { "code": "" }, "leave": {}, "apply": {} }
+{ "info": {}, "status": {}, "nodes": { "refresh": true }, "set_roaming": { "enable": true }, "set_role": { "role": "", "backhaul": "" }, "join": { "code": "" }, "leave": {}, "apply": {} }
 EOF
 		;;
 
@@ -192,6 +249,7 @@ EOF
 				;;
 
 			status)
+				_ensure_umdns
 				role="$(uci -q get $CFG.mesh.role 2>/dev/null)"; [ -n "$role" ] || role="standalone"
 				backhaul="$(uci -q get $CFG.mesh.backhaul 2>/dev/null)"; [ -n "$backhaul" ] || backhaul="wired"
 				mesh_id="$(uci -q get $CFG.mesh.mesh_id 2>/dev/null)"; [ -n "$mesh_id" ] || mesh_id="flux"
@@ -205,21 +263,57 @@ EOF
 				;;
 
 			nodes)
-				ubus -t 2 call umdns update >/dev/null 2>&1 || true
-				UMDNS_RAW="$(ubus -t 2 call umdns browse 2>/dev/null || echo '{}')"
-				DAWN_RAW="$(ubus -t 2 call dawn get_network 2>/dev/null || echo '{}')"
+				_ensure_umdns
+				SELF_ROLE="$(uci -q get $CFG.mesh.role 2>/dev/null)"; [ -n "$SELF_ROLE" ] || SELF_ROLE="standalone"
+				SELF_MESH_ID="$(uci -q get $CFG.mesh.mesh_id 2>/dev/null)"; [ -n "$SELF_MESH_ID" ] || SELF_MESH_ID="flux"
+				SELF_BACKHAUL="$(uci -q get $CFG.mesh.backhaul 2>/dev/null)"; [ -n "$SELF_BACKHAUL" ] || SELF_BACKHAUL="wired"
+
+				refresh=0
+				input="$(cat)"; json_load "$input" 2>/dev/null
+				json_get_var refresh refresh 2>/dev/null
+
+				if [ "$SELF_ROLE" != "standalone" ]; then
+					if [ "$refresh" = "1" ] || [ "$refresh" = "true" ]; then
+						[ -x /etc/init.d/umdns ] && /etc/init.d/umdns restart >/dev/null 2>&1 || true
+						sleep 2
+						ubus -t 2 call umdns update >/dev/null 2>&1 || true
+						sleep 1
+						UMDNS_RAW="$(ubus -t 2 call umdns browse 2>/dev/null || echo '{}')"
+					else
+						ubus -t 2 call umdns update >/dev/null 2>&1 || true
+						UMDNS_RAW="$(ubus -t 2 call umdns browse 2>/dev/null || echo '{}')"
+						# If umdns cache is cold or lacks an active peer (e.g. stale 4500s TTL after role switch),
+						# flush umdns cache at most once every 30s so peers appear without manual restarts.
+						if ! printf '%s' "$UMDNS_RAW" | grep -q -e 'role=agent' -e 'role=controller'; then
+							now_ts="$(date +%s 2>/dev/null || echo 0)"
+							last_flush="$(cat /tmp/flux-mesh-flush 2>/dev/null || echo 0)"
+							if [ "$((now_ts - last_flush))" -ge 30 ] && [ -x /etc/init.d/umdns ]; then
+								printf '%s' "$now_ts" > /tmp/flux-mesh-flush 2>/dev/null || true
+								/etc/init.d/umdns restart >/dev/null 2>&1 || true
+								sleep 2
+								ubus -t 2 call umdns update >/dev/null 2>&1 || true
+							fi
+							sleep 1
+							UMDNS_RAW="$(ubus -t 2 call umdns browse 2>/dev/null || echo '{}')"
+						fi
+					fi
+				else
+					UMDNS_RAW="{}"
+				fi
+
 				SELF_NAME="$(_hostname)" \
 				SELF_IP="$(_lan_ip)" \
 				SELF_GW="$(_lan_gw)" \
-				SELF_ROLE="$(uci -q get $CFG.mesh.role 2>/dev/null || echo standalone)" \
-				SELF_BACKHAUL="$(uci -q get $CFG.mesh.backhaul 2>/dev/null || echo wired)" \
+				SELF_ROLE="$SELF_ROLE" \
+				SELF_MESH_ID="$SELF_MESH_ID" \
+				SELF_BACKHAUL="$SELF_BACKHAUL" \
 				UMDNS_RAW="$UMDNS_RAW" \
-				DAWN_RAW="$DAWN_RAW" \
 				ucode -e '
 					let selfName = getenv("SELF_NAME") || "OpenWrt";
 					let selfIp = getenv("SELF_IP") || "";
 					let selfGw = getenv("SELF_GW") || "";
 					let selfRole = getenv("SELF_ROLE") || "standalone";
+					let selfMeshId = getenv("SELF_MESH_ID") || "flux";
 					let selfBackhaul = getenv("SELF_BACKHAUL") || "wired";
 
 					let nodes = [{
@@ -229,8 +323,28 @@ EOF
 						backhaul: selfBackhaul,
 						self: true
 					}];
+
+					// Standalone routers are not in a mesh: report self only.
+					if (selfRole == "standalone") {
+						print(sprintf("%J", { nodes: nodes }));
+						exit(0);
+					}
+
 					let seenIps = {};
 					if (selfIp) seenIps[selfIp] = true;
+
+					let parseTxt = (rawTxt) => {
+						let m = {};
+						let items = type(rawTxt) == "array" ? rawTxt : (type(rawTxt) == "string" ? [ rawTxt ] : []);
+						for (let entry in items) {
+							for (let part in split("" + entry, ";")) {
+								let s = trim(part);
+								let eq = index(s, "=");
+								if (eq > 0) m[substr(s, 0, eq)] = substr(s, eq + 1);
+							}
+						}
+						return m;
+					};
 
 					let umdns = {};
 					try { umdns = json(getenv("UMDNS_RAW") || "{}"); } catch (e) {}
@@ -241,41 +355,24 @@ EOF
 							let ip = "" + (info.ipv4 || "");
 							if (!ip && type(info.ipv6) == "array" && length(info.ipv6) > 0) ip = "" + info.ipv6[0];
 							if (!ip || seenIps[ip]) continue;
+
+							let txt = parseTxt(info.txt);
+							let pRole = txt.role || "";
+							// Skip peers that are standalone or belong to a different mesh_id.
+							if (pRole == "standalone" || !pRole) continue;
+							if (txt.mesh_id && txt.mesh_id != selfMeshId) continue;
+
 							seenIps[ip] = true;
-							let peerRole = (selfRole == "agent" && selfGw && ip == selfGw) ? "controller" : "agent";
+							let peerName = txt.name || replace("" + (info.host || inst || ip), /\.local\.?$/, "");
 							nodes[length(nodes)] = {
-								name: replace("" + (info.host || inst || ip), /\.local\.?$/, ""),
+								name: peerName,
 								ip: ip,
-								role: peerRole,
-								backhaul: "wired",
+								role: (pRole == "controller" || pRole == "agent")
+									? pRole
+									: ((selfRole == "agent" && selfGw && ip == selfGw) ? "controller" : "agent"),
+								backhaul: txt.backhaul || "wired",
 								self: false
 							};
-						}
-					}
-
-					let dawn = {};
-					try { dawn = json(getenv("DAWN_RAW") || "{}"); } catch (e) {}
-					if (type(dawn) == "object") {
-						for (let ssid, aps in dawn) {
-							if (type(aps) != "object") continue;
-							for (let bssid, ap in aps) {
-								if (type(ap) != "object") continue;
-								let hn = "" + (ap.hostname || "");
-								let ip = "" + (ap.ip || ap.ipv4 || "");
-								if (!hn || hn == selfName) continue;
-								if (ip && seenIps[ip]) continue;
-								let dupName = false;
-								for (let n in nodes) if (n.name == hn) dupName = true;
-								if (dupName) continue;
-								if (ip) seenIps[ip] = true;
-								nodes[length(nodes)] = {
-									name: hn,
-									ip: ip,
-									role: (selfRole == "agent" && selfGw && ip == selfGw) ? "controller" : "agent",
-									backhaul: "wired",
-									self: false
-								};
-							}
 						}
 					}
 
@@ -316,7 +413,6 @@ EOF
 				[ -n "$role" ] || role="standalone"
 				_set_state "$role" "$backhaul" ""
 				[ "$role" = "controller" ] && _match_wifi "" "" ""
-				[ -x /etc/init.d/umdns ] && /etc/init.d/umdns reload >/dev/null 2>&1 || true
 				json_init; json_add_boolean ok 1; json_add_string role "$role"; json_dump
 				;;
 
@@ -335,7 +431,6 @@ EOF
 				else
 					_set_state "agent" "wired" "$mesh_id"
 					_match_wifi "$ssid" "$key" "$enc"
-					[ -x /etc/init.d/umdns ] && /etc/init.d/umdns reload >/dev/null 2>&1 || true
 					json_init
 					json_add_boolean ok 1
 					json_add_string role agent

@@ -36,8 +36,10 @@ export async function loadPlugins(): Promise<void> {
     const entry = typeof e === 'string' ? e : e?.entry;
     if (!entry) continue;
     try {
-      const url = new URL(BASE + entry, document.baseURI).href;
-      const mod = await import(/* @vite-ignore */ url);
+      const urlObj = new URL(BASE + entry, document.baseURI);
+      const ver = (typeof e === 'object' && e?.v) || manifest?.v || (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '');
+      if (ver) urlObj.searchParams.set('v', String(ver));
+      const mod = await import(/* @vite-ignore */ urlObj.href);
       const p: FluxPlugin = mod.default ?? mod.plugin;
       if (p && typeof p.id === 'string' && typeof p.mount === 'function' && !seen.has(p.id)) {
         seen.add(p.id);
