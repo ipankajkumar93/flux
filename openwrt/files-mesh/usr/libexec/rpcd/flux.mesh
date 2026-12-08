@@ -282,12 +282,14 @@ EOF
 					else
 						ubus -t 2 call umdns update >/dev/null 2>&1 || true
 						UMDNS_RAW="$(ubus -t 2 call umdns browse 2>/dev/null || echo '{}')"
-						# If umdns cache is cold or lacks an active peer (e.g. stale 4500s TTL after role switch),
-						# flush umdns cache at most once every 30s so peers appear without manual restarts.
-						if ! printf '%s' "$UMDNS_RAW" | grep -q -e 'role=agent' -e 'role=controller'; then
+						# If umdns cache lacks an expected peer (e.g. stale 4500s TTL after role switch or upgrade),
+						# flush umdns cache at most once every 8s so peers appear without manual restarts.
+						want_role="role=controller"
+						[ "$SELF_ROLE" = "controller" ] && want_role="role=agent"
+						if ! printf '%s' "$UMDNS_RAW" | grep -q "$want_role"; then
 							now_ts="$(date +%s 2>/dev/null || echo 0)"
 							last_flush="$(cat /tmp/flux-mesh-flush 2>/dev/null || echo 0)"
-							if [ "$((now_ts - last_flush))" -ge 30 ] && [ -x /etc/init.d/umdns ]; then
+							if [ "$((now_ts - last_flush))" -ge 8 ] && [ -x /etc/init.d/umdns ]; then
 								printf '%s' "$now_ts" > /tmp/flux-mesh-flush 2>/dev/null || true
 								/etc/init.d/umdns restart >/dev/null 2>&1 || true
 								sleep 2
