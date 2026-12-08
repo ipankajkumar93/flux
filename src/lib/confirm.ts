@@ -4,6 +4,7 @@
 // or the router auto-reverts if the browser cannot reach it in time.
 import { writable } from 'svelte/store';
 import { call, uciConfirm, uciRollback } from './ubus';
+import { isIpv4 } from './validate';
 import { toast } from './toast';
 
 export type ConfirmLifecycle =
@@ -23,6 +24,8 @@ export interface ConfirmState {
   reachable: boolean;
   lifecycle: ConfirmLifecycle;
   warnings: string[];
+  newIp?: string;
+  newUrl?: string;
 }
 
 const IDLE_STATE: ConfirmState = {
@@ -62,7 +65,7 @@ function stopTimer() {
 
 export function startRollbackConfirm(
   label: string,
-  opts: { timeout?: number; warnings?: string[]; onKeep?: () => void; onRevert?: () => void } = {}
+  opts: { timeout?: number; warnings?: string[]; newIp?: string; onKeep?: () => void; onRevert?: () => void } = {}
 ) {
   // If a previous confirmation was still open, finish confirming it in the background
   // without clobbering the newly registered confirmation callbacks/state.
@@ -83,15 +86,28 @@ export function startRollbackConfirm(
   onKeepCb = opts.onKeep ?? null;
   onRevertCb = opts.onRevert ?? null;
 
+  const trimmedIp = opts.newIp?.trim() || '';
+  const hasNewHost =
+    Boolean(trimmedIp) &&
+    isIpv4(trimmedIp) &&
+    typeof location !== 'undefined' &&
+    Boolean(location.hostname) &&
+    trimmedIp !== location.hostname;
+  const newUrl = hasNewHost
+    ? `${location.protocol}//${trimmedIp}${location.port ? `:${location.port}` : ''}${location.pathname}?confirm=1${location.hash}`
+    : undefined;
+
   confirmState.set({
     active: true,
     seconds: timeout,
     totalSeconds: timeout,
     label,
     probing: false,
-    reachable: true,
+    reachable: !hasNewHost,
     lifecycle: 'applied-pending-confirm',
-    warnings: opts.warnings ?? []
+    warnings: opts.warnings ?? [],
+    newIp: hasNewHost ? trimmedIp : undefined,
+    newUrl
   });
 
   timer = setInterval(() => {
@@ -103,8 +119,8 @@ export function startRollbackConfirm(
     }
     confirmState.update((s) => (s.active ? { ...s, seconds: curSeconds } : s));
 
-    // Probe reachability every 5 seconds while counting down so the user sees live link status.
-    if (curSeconds % 5 === 0) {
+    // Probe reachability every 5 seconds unless router moved to a different origin IP.
+    if (!newUrl && curSeconds % 5 === 0) {
       void verifyReachable().then((ok) => {
         if (runId !== activeRunId) return;
         confirmState.update((s) => (s.active ? { ...s, reachable: ok } : s));

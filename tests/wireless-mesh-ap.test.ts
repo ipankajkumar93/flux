@@ -233,6 +233,17 @@ test('apMode.ts detects router/wired_ap/WDS modes and transitions safely with 90
     const st4 = await loadApState();
     assert.equal(st4.currentMode, 'router');
     assert.equal(st4.wanInLanBridge, false);
+
+    // Unused/disconnected wwan sta iface when wired WAN is up must not falsely show Wireless AP mode
+    router.uci.wireless.radio1 = { '.type': 'wifi-device', band: '2g', disabled: '1' };
+    router.uci.wireless.stale_sta = { '.type': 'wifi-iface', device: 'radio1', mode: 'sta', network: 'wwan', ssid: 'Old' };
+    router.handlers['network.interface.dump'] = () => ({
+      interface: [
+        { interface: 'wan', up: true, 'ipv4-address': [{ address: '203.0.113.47' }] },
+        { interface: 'lan', up: true, 'ipv4-address': [{ address: '192.168.1.1' }] }
+      ]
+    });
+    assert.equal((await loadApState()).currentMode, 'router');
   } finally {
     router.restore();
   }

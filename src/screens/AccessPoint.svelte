@@ -143,7 +143,8 @@
         wifiKey,
         fastRoaming
       });
-      startRollbackConfirm('Wired Access Point mode', { timeout: 60, onKeep: () => void load(), onRevert: () => void load() });
+      const newIp = lanProto === 'static' && lanIp.trim() !== st.lanIp ? lanIp.trim() : undefined;
+      startRollbackConfirm('Wired Access Point mode', { timeout: 90, newIp, onKeep: () => void load(), onRevert: () => void load() });
     } catch (e: any) {
       toast(e?.message || 'Could not apply Wired Access Point mode.', 'error');
     } finally {
@@ -169,7 +170,8 @@
           lanDns,
           disableServices
         });
-        startRollbackConfirm(`Wireless WDS Bridge to ${chosen.ssid}`, { timeout: 60, onKeep: () => void load(), onRevert: () => void load() });
+        const newIp = lanProto === 'static' && lanIp.trim() !== st.lanIp ? lanIp.trim() : undefined;
+        startRollbackConfirm(`Wireless WDS Bridge to ${chosen.ssid}`, { timeout: 90, newIp, onKeep: () => void load(), onRevert: () => void load() });
       } else {
         await applyWirelessRepeater(chosen, uplinkKey);
         startRollbackConfirm(`Wireless Repeater to ${chosen.ssid}`, { timeout: 60, onKeep: () => void load(), onRevert: () => void load() });
@@ -190,7 +192,8 @@
     busy = true;
     try {
       await applyRouterMode(st, restoreIp, restoreMask);
-      startRollbackConfirm('Main Router mode', { timeout: 60, onKeep: () => void load(), onRevert: () => void load() });
+      const newIp = restoreIp.trim() !== st.lanIp ? restoreIp.trim() : undefined;
+      startRollbackConfirm('Main Router mode', { timeout: 90, newIp, onKeep: () => void load(), onRevert: () => void load() });
     } catch (e: any) {
       toast(e?.message || 'Could not restore Main Router mode.', 'error');
     } finally {

@@ -99,12 +99,20 @@
   async function executeApplyLan(warnings: string[] = []): Promise<boolean> {
     if (!cfg) return false;
     busy = true;
+    const prev: LanCfg = orig ? JSON.parse(orig) : cfg;
+    const ipChanged = prev.ipaddr.trim() !== cfg.ipaddr.trim();
     try {
       await saveLan(cfg);
       const snap = JSON.stringify(cfg);
       orig = snap;
       lanConfirmOpen = false;
-      startRollbackConfirm('LAN settings', { warnings, onKeep: () => (orig = snap), onRevert: load });
+      startRollbackConfirm('LAN settings', {
+        timeout: 120,
+        newIp: ipChanged ? cfg.ipaddr.trim() : undefined,
+        warnings,
+        onKeep: () => (orig = snap),
+        onRevert: load
+      });
       return true;
     } catch (e: any) { toast(e?.message || 'Could not apply changes', 'error'); return false; }
     finally { busy = false; }
@@ -294,11 +302,11 @@
         <div class="lbl">Subnet &amp; DHCP range<Help text="Live IPv4 range and DHCP address pool calculated from your router address and mask." /></div>
         <div class="ctl" style="flex-direction:column;align-items:flex-start;gap:4px">
           <span class="mono" style="font-size:12.5px">{formatSubnetRange(cfg.ipaddr, cfg.netmask)}</span>
-          <span class="mono hint">{cfg.dhcp ? `DHCP pool: ${formatDhcpPoolRange(cfg.ipaddr, cfg.netmask, cfg.start, cfg.limit) || '—'}` : 'DHCP server disabled'}</span>
+          <span class="mono hint">{cfg.dhcp ? `DHCP pool: ${formatDhcpPoolRange(cfg.ipaddr, cfg.netmask, cfg.start, cfg.limit) || '—'}` : 'DHCPv4 & IPv6 RA/DHCPv6 disabled'}</span>
         </div>
       </div>
     {/if}
-    <div class="form-row"><div class="lbl">Hand out addresses (DHCP)<Help text="Automatically gives each device an IP address. Turn off only on a secondary Access Point." /></div><div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={cfg.dhcp} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div></div>
+    <div class="form-row"><div class="lbl">Hand out addresses (DHCP)<Help text="Automatically gives devices IPv4 (DHCP) and IPv6 (RA/DHCPv6) addresses. Turn off on a secondary Access Point." /></div><div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={cfg.dhcp} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div></div>
     {#if cfg.dhcp}
       <div class="form-row"><div class="lbl">First address<Help text="Offset from the router address where the pool starts (e.g. 100 → .100)." /></div><div class="ctl"><input type="text" bind:value={cfg.start} style="min-width:120px" disabled={$session.readOnly} /></div></div>
       <div class="form-row"><div class="lbl">Pool size<Help text="How many addresses can be handed out." /></div><div class="ctl"><input type="text" bind:value={cfg.limit} style="min-width:120px" disabled={$session.readOnly} /></div></div>

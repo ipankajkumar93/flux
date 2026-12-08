@@ -1,21 +1,11 @@
-// Flux Mesh Wi-Fi — the frontend half of the mesh feature. It drives the
-// device-side `flux.mesh` ubus helper (shipped by the `flux-mesh`
-// package). If that helper isn't installed, the screen degrades to an
-// "install the backend" card — it never errors and never touches config on its
-// own. Loaded at runtime via the plugin system; core is not rebuilt to add it.
-//
-// Design notes (future-proof):
-//  - All risky orchestration lives in the backend helper, not here. The UI only
-//    calls named, versioned methods (info/status/nodes/set_roaming/join/leave).
-//  - The one write wired up now is set_roaming (enable 802.11r/k/v + dawn): it
-//    keeps SSID/password unchanged, so it can't lock anyone out.
-//  - Multi-router onboarding is presented as a guided, reversible flow; the
-//    actual satellite apply is a later phase and the helper reports it as
-//    "planned" rather than doing anything half-finished.
+// Flux Mesh Wi-Fi — drives `flux.mesh` rpcd helper and optionally transitions
+// newly joined satellite routers cleanly into Wired Access Point mode.
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]
 ));
+
+const IPV4_RE = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
 
 export default {
   id: 'mesh',
@@ -45,19 +35,43 @@ export default {
 
     const roleLabel = (r) => r === 'controller' ? 'Main router' : r === 'agent' ? 'Mesh point' : 'Standalone';
 
-    const view = (info, status, nodes) => {
+    const suggestSatIp = (ip) => {
+      const p = String(ip || '').split('.');
+      if (p.length === 4) {
+        if (p[3] !== '1') return p.join('.');
+        p[3] = '2';
+        return p.join('.');
+      }
+      return '192.168.1.2';
+    };
+
+    const suggestGw = (ip) => {
+      const p = String(ip || '').split('.');
+      if (p.length === 4) {
+        p[3] = '1';
+        return p.join('.');
+      }
+      return '192.168.1.1';
+    };
+
+    const view = (info, status, nodes, apState) => {
       const n = Array.isArray(nodes) ? nodes : [];
       const rows = n.length ? n.map((x) => `
         <tr>
           <td><div class="cname"><span class="mi"><svg width="17" height="17" aria-hidden="true"><use href="#d-router"/></svg></span>
             <span><b>${esc(x.name || x.ip || 'node')}</b><small class="mono">${esc(x.ip || '')}</small></span></div></td>
           <td>${esc(roleLabel(x.role))}</td>
-          <td class="mono">${x.signal != null && x.signal !== '' ? esc(x.signal) + ' dBm' : (x.self ? 'this router' : '—')}</td>
+          <td class="mono">${x.signal != null && x.signal !== '' ? esc(x.signal) + ' dBm' : (x.self ? 'this router' : 'peer')}</td>
         </tr>`).join('') : `<tr><td colspan="3" style="color:var(--muted);padding:18px">Only this router so far.</td></tr>`;
 
       const code = status.join_code || '';
       const dawnWarn = info && info.dawn === false
         ? `<div class="hint" style="margin-top:8px">Tip: install <span class="mono">dawn</span> for the smoothest roaming between routers.</div>` : '';
+
+      const alreadyAp = apState && apState.currentMode === 'wired_ap';
+      const defaultIp = suggestSatIp(apState && apState.lanIp);
+      const defaultGw = (apState && apState.lanGateway) || suggestGw(defaultIp);
+      const canSwitchAp = Boolean(api.ap && apState);
 
       return `
       <div class="page-head"><div><div class="breadcrumb">Wi-Fi &amp; Mesh</div><h1>Mesh Wi-Fi</h1>
@@ -83,9 +97,13 @@ export default {
       </div>
 
       <div class="panel" style="max-width:720px;margin-bottom:16px">
-        <div class="panel-h"><h2>Routers in this mesh</h2><span class="sub">${n.length || 1}</span></div>
+        <div class="panel-h">
+          <h2>Routers in this mesh</h2>
+          <span class="sub">${n.length || 1}</span>
+          <button class="btn sm ghost mx-refresh" type="button" style="min-width:auto;height:30px;padding:0 10px">Refresh</button>
+        </div>
         <div style="overflow-x:auto"><table class="clients">
-          <thead><tr><th>Router</th><th>Role</th><th>Signal</th></tr></thead>
+          <thead><tr><th>Router</th><th>Role</th><th>Link</th></tr></thead>
           <tbody>${rows}</tbody>
         </table></div>
       </div>
@@ -111,8 +129,8 @@ export default {
         <div class="panel-b">
           <ol style="margin:0 0 4px;padding-left:20px;line-height:1.9">
             <li>Install Flux + <span class="mono">flux-mesh</span> on the second router.</li>
-            <li>Connect it to this one — by Ethernet (most reliable) or over Wi-Fi.</li>
-            <li>On the new router, open Mesh Wi-Fi → <b>Join an existing mesh</b>, then paste this code.</li>
+            <li>Open Mesh Wi-Fi → <b>Join an existing mesh</b> on the second router and paste this code (we’ll sync Wi-Fi &amp; switch it to Wired Access Point mode).</li>
+            <li>Connect an Ethernet cable from any LAN port on this router to the second router.</li>
           </ol>
           <div class="form-row" style="border:0"><div class="lbl">Join code</div>
             <div class="ctl"><input type="text" class="mx-code mono" readonly value="${esc(code)}" style="min-width:280px" />
@@ -123,11 +141,35 @@ export default {
       <div class="panel" style="max-width:720px">
         <div class="panel-h"><h2>Join an existing mesh</h2><span class="sub">for a satellite router</span></div>
         <div class="panel-b">
-          <div class="form-row" style="border:0"><div class="lbl">Join code<small>from the main router's Mesh screen</small></div>
+          <div class="form-row"><div class="lbl">Join code<small>from the main router’s Mesh screen</small></div>
             <div class="ctl"><input type="text" class="mx-joincode mono" placeholder="paste code" style="min-width:280px" />
               <button class="btn primary mx-join" type="button">Join</button></div></div>
-          <div class="hint">Matches this router's Wi-Fi name &amp; password to the mesh and turns on roaming. To share one network,
-            also connect it to the main router by Ethernet and switch it to Access Point mode on the LAN screen.</div>
+
+          ${canSwitchAp ? `
+          <div class="form-row">
+            <div class="lbl">Switch to Wired Access Point mode
+              <small>${alreadyAp ? 'Already in Wired AP mode' : 'Turns off DHCPv4, IPv6 RA/DHCPv6, WAN, and firewall so it cleanly extends your main router'}</small></div>
+            <div class="ctl"><label class="toggle"><input type="checkbox" class="mx-ap" ${alreadyAp ? '' : 'checked'} />
+              <span class="track"></span><span class="knob"></span></label></div>
+          </div>
+          <div class="mx-ap-opts" style="${alreadyAp ? 'display:none' : ''}">
+            <div class="form-row"><div class="lbl">Access Point IP</div>
+              <div class="ctl">
+                <select class="mx-ap-proto">
+                  <option value="static" ${(apState.lanProto !== 'dhcp') ? 'selected' : ''}>Fixed IP (Recommended)</option>
+                  <option value="dhcp" ${(apState.lanProto === 'dhcp') ? 'selected' : ''}>Automatic (DHCP from main router)</option>
+                </select>
+              </div>
+            </div>
+            <div class="mx-ap-static" style="${apState.lanProto === 'dhcp' ? 'display:none' : ''}">
+              <div class="form-row"><div class="lbl">AP IP address</div>
+                <div class="ctl"><input type="text" class="mx-ap-ip mono" value="${esc(defaultIp)}" /></div></div>
+              <div class="form-row" style="border:0"><div class="lbl">Main router gateway</div>
+                <div class="ctl"><input type="text" class="mx-ap-gw mono" value="${esc(defaultGw)}" /></div></div>
+            </div>
+          </div>` : ''}
+
+          <div class="hint" style="margin-top:8px">Copies your main router’s Wi-Fi name, password, security, and 802.11r fast roaming, and enables Wi-Fi on every radio.</div>
         </div>
       </div>`;
     };
@@ -136,19 +178,24 @@ export default {
 
     async function render() {
       setHTML(loading('Checking mesh status…'));
-      let info, status, nodes;
+      let info, status, nodes, apState;
       try {
         status = await api.ubus.call('flux.mesh', 'status', {});
       } catch (e) {
-        // NOT_FOUND / object missing -> backend not installed.
         setHTML(notInstalled());
         return;
       }
-      try { info = await api.ubus.call('flux.mesh', 'info', {}); } catch { info = {}; }
-      try { const r = await api.ubus.call('flux.mesh', 'nodes', {}); nodes = r && r.nodes; } catch { nodes = []; }
+      const [infoRes, nodesRes, apRes] = await Promise.all([
+        api.ubus.call('flux.mesh', 'info', {}).catch(() => ({})),
+        api.ubus.call('flux.mesh', 'nodes', {}).catch(() => ({ nodes: [] })),
+        api.ap ? api.ap.loadState().catch(() => null) : Promise.resolve(null)
+      ]);
+      info = infoRes;
+      nodes = nodesRes && nodesRes.nodes;
+      apState = apRes;
       if (!alive) return;
 
-      setHTML(view(info || {}, status || {}, nodes || []));
+      setHTML(view(info || {}, status || {}, nodes || [], apState));
 
       const roam = container.querySelector('.mx-roam');
       if (roam) roam.addEventListener('change', async () => {
@@ -163,6 +210,9 @@ export default {
           roam.disabled = false;
         }
       });
+
+      const refreshBtn = container.querySelector('.mx-refresh');
+      if (refreshBtn) refreshBtn.addEventListener('click', () => { void render(); });
 
       const copy = container.querySelector('.mx-copy');
       if (copy) copy.addEventListener('click', () => {
@@ -189,17 +239,81 @@ export default {
         catch { leave.disabled = false; api.toast('Could not leave the mesh'); }
       });
 
+      const apToggle = container.querySelector('.mx-ap');
+      const apOptsBox = container.querySelector('.mx-ap-opts');
+      const apProtoSel = container.querySelector('.mx-ap-proto');
+      const apStaticBox = container.querySelector('.mx-ap-static');
+      if (apToggle && apOptsBox) {
+        apToggle.addEventListener('change', () => {
+          apOptsBox.style.display = apToggle.checked ? '' : 'none';
+        });
+      }
+      if (apProtoSel && apStaticBox) {
+        apProtoSel.addEventListener('change', () => {
+          apStaticBox.style.display = apProtoSel.value === 'dhcp' ? 'none' : '';
+        });
+      }
+
       const join = container.querySelector('.mx-join');
       if (join) join.addEventListener('click', async () => {
         const el = container.querySelector('.mx-joincode');
         const codeVal = el && el.value.trim();
         if (!codeVal) { api.toast('Paste the join code first'); return; }
+
+        const switchAp = Boolean(apToggle && apToggle.checked && api.ap && apState);
+        const lanProto = apProtoSel ? apProtoSel.value : 'static';
+        const ipEl = container.querySelector('.mx-ap-ip');
+        const gwEl = container.querySelector('.mx-ap-gw');
+        const apIp = ipEl ? ipEl.value.trim() : '';
+        const apGw = gwEl ? gwEl.value.trim() : '';
+
+        if (switchAp && lanProto === 'static') {
+          if (!IPV4_RE.test(apIp)) { api.toast('Enter a valid AP IP address (e.g. 192.168.1.2)'); return; }
+          if (apGw && !IPV4_RE.test(apGw)) { api.toast('Enter a valid main router gateway IP'); return; }
+        }
+
         join.disabled = true;
         try {
           const r = await api.ubus.call('flux.mesh', 'join', { code: codeVal });
-          if (r && r.ok) { api.toast(r.message || 'Joined the mesh'); render(); }
-          else { join.disabled = false; api.toast((r && r.message) || 'That join code isn\'t valid'); }
-        } catch { join.disabled = false; api.toast('Could not join the mesh'); }
+          if (!r || !r.ok) {
+            join.disabled = false;
+            api.toast((r && r.message) || "That join code isn't valid");
+            return;
+          }
+          api.toast(r.message || 'Joined the mesh');
+
+          if (switchAp) {
+            await api.ap.applyWired({
+              state: apState,
+              lanProto,
+              lanIp: apIp,
+              lanNetmask: apState.lanNetmask || '255.255.255.0',
+              lanGateway: apGw,
+              lanDns: apGw || apState.lanDns || '192.168.1.1',
+              includeWanPort: Boolean(apState.canBridgeWanPort),
+              disableServices: true,
+              syncWifi: false,
+              wifiSsid: r.ssid || '',
+              wifiEncryption: 'sae-mixed',
+              wifiKey: '',
+              fastRoaming: true
+            });
+            const newIp = lanProto === 'static' && apIp !== apState.lanIp ? apIp : undefined;
+            if (api.confirm) {
+              api.confirm('Wired Access Point & Mesh Join', {
+                timeout: 90,
+                newIp,
+                onKeep: () => { void render(); },
+                onRevert: () => { void render(); }
+              });
+            }
+            return;
+          }
+          render();
+        } catch (err) {
+          join.disabled = false;
+          api.toast((err && err.message) || 'Could not join the mesh');
+        }
       });
     }
 

@@ -21,6 +21,7 @@
   import { plugins, loadPlugins } from '../lib/plugins';
   import { probeCapabilities } from '../lib/capabilities';
   import { startAutoUpdateLoop } from '../lib/update';
+  import { startRollbackConfirm } from '../lib/confirm';
   import { call } from '../lib/ubus';
   import { attachSegGliders } from '../lib/uiMotion';
 
@@ -48,6 +49,15 @@
     loadPlugins();
     probeCapabilities();
     stopAutoUpdate = startAutoUpdateLoop();
+    if (typeof location !== 'undefined') {
+      const sp = new URLSearchParams(location.search);
+      if (sp.get('confirm') === '1') {
+        sp.delete('confirm');
+        const nextSearch = sp.toString();
+        history.replaceState(null, '', `${location.pathname}${nextSearch ? `?${nextSearch}` : ''}${location.hash}`);
+        startRollbackConfirm('Recent LAN / AP changes', { timeout: 90 });
+      }
+    }
     reachTimer = setInterval(async () => {
       if ($routerReachable) return;
       try {

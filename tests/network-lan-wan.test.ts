@@ -189,6 +189,28 @@ test('lan.ts manages LAN IP/DHCP, DNS records, leases, DSA bridge-vlans, static 
 
     await saveLan({ ...lan, dhcpDnsOption: '' });
     assert.equal(router.uci.dhcp.lan.dhcp_option, undefined);
+    assert.equal(router.uci.dhcp.lan.ra, 'server');
+    assert.equal(router.uci.dhcp.lan.dhcpv6, 'server');
+
+    await saveLan({ ...lan, dhcp: false });
+    assert.equal(router.uci.dhcp.lan.ignore, '1');
+    assert.equal(router.uci.dhcp.lan.ra, 'disabled');
+    assert.equal(router.uci.dhcp.lan.dhcpv6, 'disabled');
+
+    await saveLan({ ...lan, dhcp: true });
+    assert.equal(router.uci.dhcp.lan.ignore, '0');
+    assert.equal(router.uci.dhcp.lan.ra, 'server');
+    assert.equal(router.uci.dhcp.lan.dhcpv6, 'server');
+
+    // Simulate network drop mid-reply when LAN IP changes (netifd moves IP before ubus HTTP reply returns)
+    const callsBeforeDrop = router.calls.length;
+    router.handlers['uci.apply'] = () => ubusError(-1);
+    await saveLan({ ...lan, ipaddr: '192.168.1.2', dhcp: false });
+    assert.equal(router.uci.network.lan.ipaddr, '192.168.1.2');
+    assert.equal(router.uci.dhcp.lan.ignore, '1');
+    assert.equal(router.uci.dhcp.lan.ra, 'disabled');
+    assert.equal(router.calls.slice(callsBeforeDrop).some((c) => c.object === 'uci' && c.method === 'revert'), false);
+    delete router.handlers['uci.apply'];
 
     const dr = await loadDnsAndRecords();
     assert.equal(dr.dns.domain, 'lan');

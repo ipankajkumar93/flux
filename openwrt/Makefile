@@ -157,6 +157,8 @@ endef
 define Package/flux-mesh/install
 	$(INSTALL_DIR) $(1)/usr/libexec/rpcd
 	$(INSTALL_BIN) ./files-mesh/usr/libexec/rpcd/flux.mesh $(1)/usr/libexec/rpcd/flux.mesh
+	$(INSTALL_DIR) $(1)/etc/umdns
+	$(INSTALL_DATA) ./files-mesh/etc/umdns/flux.json $(1)/etc/umdns/flux.json
 	$(INSTALL_DIR) $(1)/etc/uci-defaults
 	$(INSTALL_BIN) ./files-mesh/etc/uci-defaults/92-flux-mesh $(1)/etc/uci-defaults/92-flux-mesh
 endef
