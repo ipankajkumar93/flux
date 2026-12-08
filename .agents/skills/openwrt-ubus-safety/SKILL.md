@@ -40,3 +40,7 @@ For **any** change to `network`, `wireless`, `firewall`, `dhcp`, `uhttpd`, or `r
 - Maintain strict allow-lists in `openwrt/files/usr/share/rpcd/acl.d/flux.json` for both `flux` and `flux-readonly` (dashboards/status/logs only; no credential configs like `wireless` keys, PPPoE passwords, or WireGuard private keys).
 - Never log or expose passwords, PSKs, or `ubus_rpc_session` tokens. Mask PSKs by default.
 - Verify any ACL change with `scripts/acl-probe.sh <container>` (allow + deny probes) on target OpenWrt rootfs images.
+
+## 5. Mandatory Mock Parity & Comprehensive Tests
+- Whenever adding or changing backend capabilities (`src/lib/*`, `ubus` methods, `uci` sections/options, or `file.*` paths), **always update `src/lib/mockUbus.ts`** so the mock demo stays stateful and complete.
+- **Always write comprehensive test cases in `tests/*.test.ts`** (using `tests/helpers/mockRouter.ts`) covering normal paths, validation boundaries, `ubus` errors/timeouts, rollback, and concurrent staged changes, and verify via `npm test`.

@@ -87,6 +87,7 @@ const MOCK_STAGED_CHANGES: Record<string, any[][]> = {};
 let mockCpuBusy = 0, mockCpuIdle = 0;
 let rxCounter = 42_000_000, txCounter = 18_000_000;
 let mockFluxVersion = '0.1.0-r1';
+let mockAddSeq = 1;
 const MOCK_FILES: Record<string, string> = {};
 
 export function mockCall(object: string, method: string, params: Record<string, unknown>): unknown {
@@ -154,7 +155,7 @@ export function mockCall(object: string, method: string, params: Record<string, 
     case 'uci.add': {
       const { config, type, name, values } = (params ?? {}) as any;
       const cfg = String(config || '');
-      const sec = name ? String(name) : `cfg_${Date.now()}`;
+      const sec = name ? String(name) : `cfg_${mockAddSeq++}`;
       const vals = (values ?? {}) as Record<string, unknown>;
       const tgt = (MOCK_STAGED_UCI[cfg] ??= {});
       tgt[sec] = { '.type': type, ...vals };
