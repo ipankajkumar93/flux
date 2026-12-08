@@ -4,10 +4,11 @@
   import LuciMap from '../components/LuciMap.svelte';
   import {
     getBoard, getSysInfo, getWan, getClients, getDevices, getHardwareTelemetry,
-    formatUptime, formatBytes, formatPortSpeed, isPrivateIp, getPublicIp, wifiDiag, bandName, bandStroke, bandClass,
+    formatUptime, formatBytes, isPrivateIp, getPublicIp, wifiDiag, bandName, bandStroke, bandClass,
     type BoardInfo, type SysInfo, type WanStatus, type Client, type Band, type HardwareTelemetry
   } from '../lib/net';
   import { loadWireless, type WifiRadio } from '../lib/wireless';
+  import { loadDnsAndRecords, type DnsCfg } from '../lib/lan';
   import { go, inspectedDeviceMac } from '../lib/stores';
   import { toast } from '../lib/toast';
 
@@ -19,6 +20,7 @@
   let wan: WanStatus | null = null;
   let clients: Client[] = [];
   let radios: WifiRadio[] = [];
+  let dnsCfg: DnsCfg | null = null;
   let hw: HardwareTelemetry = { ports: [], conntrackCount: null, conntrackMax: null, tempC: null };
   let publicIp: string | null = null;
   let diag = '';
@@ -30,6 +32,65 @@
   let wanDownMbps: number | null = null;
   let wanUpMbps: number | null = null;
   let prevWanBytes: { rx: number; tx: number; ts: number } | null = null;
+  let prevPortBytes: Record<string, number> = {};
+  let portTrafficActive: Record<string, boolean> = {};
+  let selectedPort: string | null = null;
+
+  function updatePortActivity(nextPorts: HardwareTelemetry['ports']) {
+    const active: Record<string, boolean> = {};
+    const nextTotals: Record<string, number> = {};
+    for (const p of nextPorts) {
+      const total = (p.rxBytes ?? 0) + (p.txBytes ?? 0);
+      nextTotals[p.name] = total;
+      const prev = prevPortBytes[p.name];
+      active[p.name] = p.up && prev != null && total > prev;
+    }
+    prevPortBytes = nextTotals;
+    portTrafficActive = active;
+  }
+
+  function isWanPort(portName: string): boolean {
+    if (wan?.device && portName === wan.device) return true;
+    return /^wan/i.test(portName);
+  }
+
+  function formatPortTitle(portName: string): string {
+    if (isWanPort(portName)) return 'WAN';
+    return portName.replace(/^([a-zA-Z]+)(\d+)$/, (_, a, n) => `${a} ${n}`).toUpperCase();
+  }
+
+  function portSpeedLabel(up: boolean, speedMbps: number | null): string {
+    if (!up || !speedMbps || speedMbps <= 0) return '';
+    if (speedMbps >= 1000) return `${Number((speedMbps / 1000).toFixed(1))} G`;
+    return `${Math.round(speedMbps)}M`;
+  }
+
+  function portTier(up: boolean, speedMbps: number | null): { cls: string; bars: number } {
+    if (!up) return { cls: 't-down', bars: 0 };
+    if (speedMbps != null && speedMbps >= 2500) return { cls: 't-25g', bars: 5 };
+    if (speedMbps != null && speedMbps >= 1000) return { cls: 't-1g', bars: 5 };
+    if (speedMbps != null && speedMbps >= 100) return { cls: 't-100m', bars: 3 };
+    if (speedMbps != null && speedMbps > 0) return { cls: 't-10m', bars: 1 };
+    return { cls: 't-1g', bars: 3 };
+  }
+
+  $: sortedPorts = (() => {
+    const _wanDev = wan?.device;
+    return [...hw.ports].sort((a, b) => {
+      const aw = isWanPort(a.name) || (_wanDev && a.name === _wanDev) ? 0 : 1;
+      const bw = isWanPort(b.name) || (_wanDev && b.name === _wanDev) ? 0 : 1;
+      if (aw !== bw) return aw - bw;
+      return a.name.localeCompare(b.name, undefined, { numeric: true });
+    });
+  })();
+  $: selectedPortInfo = selectedPort ? sortedPorts.find((p) => p.name === selectedPort) ?? null : null;
+
+  function clientLabelForMac(mac: string): string {
+    const c = clients.find((x) => x.mac === mac);
+    if (!c) return mac;
+    const label = c.name && c.name !== c.ip && c.name !== mac ? `${c.name} (${c.ip})` : c.ip;
+    return label ? `${mac} · ${label}` : mac;
+  }
 
   function updateWanRate(devs: { name: string; rxBytes: number; txBytes: number }[], wanDev: string) {
     const d = devs.find((x) => x.name === wanDev);
@@ -45,17 +106,20 @@
 
   async function loadAll() {
     try {
-      const [b, s, w, c, r, h, devs] = await Promise.all([
+      const [b, s, w, c, r, h, devs, dnsRes] = await Promise.all([
         getBoard(),
         getSysInfo(),
         getWan(),
         getClients(),
         loadWireless().catch(() => [] as WifiRadio[]),
         getHardwareTelemetry().catch(() => ({ ports: [], conntrackCount: null, conntrackMax: null, tempC: null })),
-        getDevices().catch(() => [])
+        getDevices().catch(() => []),
+        loadDnsAndRecords().catch(() => null)
       ]);
       board = b; sys = s; wan = w; clients = c; radios = r; hw = h; diag = wifiDiag;
+      if (dnsRes) dnsCfg = dnsRes.dns;
       updateWanRate(devs, w.device);
+      updatePortActivity(h.ports);
       error = '';
       if (isPrivateIp(w.ipv4)) publicIp = await getPublicIp();
     } catch {
@@ -68,15 +132,18 @@
   async function refreshLight() {
     if (typeof document !== 'undefined' && document.hidden) return;
     try {
-      const [s, w, c, devs, h] = await Promise.all([
+      const [s, w, c, devs, h, dnsRes] = await Promise.all([
         getSysInfo(),
         getWan(),
         getClients(),
         getDevices().catch(() => []),
-        getHardwareTelemetry().catch(() => hw)
+        getHardwareTelemetry().catch(() => hw),
+        loadDnsAndRecords().catch(() => null)
       ]);
       sys = s; wan = w; clients = c; hw = h; diag = wifiDiag;
+      if (dnsRes) dnsCfg = dnsRes.dns;
       updateWanRate(devs, w.device);
+      updatePortActivity(h.ports);
     } catch { /* keep last good values */ }
   }
 
@@ -84,16 +151,19 @@
     if (refreshing) return;
     refreshing = true;
     try {
-      const [s, w, c, r, h, devs] = await Promise.all([
+      const [s, w, c, r, h, devs, dnsRes] = await Promise.all([
         getSysInfo(),
         getWan(),
         getClients(),
         loadWireless().catch(() => radios),
         getHardwareTelemetry().catch(() => hw),
-        getDevices().catch(() => [])
+        getDevices().catch(() => []),
+        loadDnsAndRecords().catch(() => null)
       ]);
       sys = s; wan = w; clients = c; radios = r; hw = h; diag = wifiDiag;
+      if (dnsRes) dnsCfg = dnsRes.dns;
       updateWanRate(devs, w.device);
+      updatePortActivity(h.ports);
       if (expandedBand && !clients.some((x) => x.band === expandedBand)) expandedBand = null;
     } catch {
       toast('Could not refresh topology', 'error');
@@ -116,7 +186,10 @@
   $: groups = BAND_ORDER
     .map((band) => ({ band, items: clients.filter((c) => c.band === band) }))
     .filter((g) => g.items.length > 0);
+  $: if (expandedBand && !groups.some((g) => g.band === expandedBand)) expandedBand = null;
   $: expandedItems = expandedBand ? clients.filter((c) => c.band === expandedBand) : [];
+  $: expandedHubIdx = expandedBand ? groups.findIndex((g) => g.band === expandedBand) : -1;
+  $: expandedHubX = expandedHubIdx >= 0 ? hubX(expandedHubIdx, groups.length) : RX;
   $: expandedRows = Math.ceil(expandedItems.length / DEV_PER_ROW) || 0;
   $: svgH = 425 + (expandedBand ? 135 + Math.max(0, expandedRows - 1) * ROW_GAP : 0);
 
@@ -124,10 +197,10 @@
     return n <= 1 ? RX : RX - spread / 2 + (spread / (n - 1)) * i;
   }
   function hubX(i: number, n: number) { return spreadX(i, n, HUB_SPREAD); }
-  function devX(i: number) {
+  function devX(i: number, total: number) {
     const col = i % DEV_PER_ROW;
     const row = Math.floor(i / DEV_PER_ROW);
-    const len = Math.min(DEV_PER_ROW, expandedItems.length - row * DEV_PER_ROW);
+    const len = Math.min(DEV_PER_ROW, total - row * DEV_PER_ROW);
     return spreadX(col, len, DEV_SPREAD);
   }
   function devY(i: number) { return Y + 150 + Math.floor(i / DEV_PER_ROW) * ROW_GAP; }
@@ -137,6 +210,12 @@
 
   $: activeRadios = radios.filter((r) => !r.disabled);
   $: primarySsid = activeRadios[0]?.ssid || radios[0]?.ssid || 'Not configured';
+  $: activeDns = (() => {
+    const custom = (dnsCfg?.servers ?? []).map((s) => s.trim()).filter((s) => s && !s.startsWith('/'));
+    const upstream = (wan?.dns ?? []).map((s) => s.trim()).filter(Boolean);
+    const list = custom.length ? (dnsCfg?.noresolv ? custom : [...custom, ...upstream]) : upstream;
+    return [...new Set(list)];
+  })();
   $: filtered = query.trim()
     ? clients.filter((c) => {
         const q = query.toLowerCase();
@@ -219,7 +298,7 @@
     <button class="hcard" type="button" on:click={() => go('admin')}>
       <div class="hcard-top">
         <span class="hcard-ic"><Icon name="i-admin" size={19} /></span>
-        <span class="hint mono">{formatUptime(sys?.uptimeSec ?? 0)}</span>
+        <span class="hint mono">Uptime {formatUptime(sys?.uptimeSec ?? 0)}</span>
       </div>
       <div class="hcard-title">System</div>
       <div class="hcard-sub">
@@ -234,19 +313,77 @@
   </div>
 
   <!-- Hardware & Port Strip -->
-  {#if hw.ports.length}
+  {#if sortedPorts.length}
     <div class="panel" style="margin-bottom:18px">
-      <div class="panel-h"><h2>Physical Ports</h2><span class="sub">{hw.ports.filter((p) => p.up).length} active</span></div>
-      <div class="panel-b" style="padding:14px 20px">
-        <div class="port-strip">
-          {#each hw.ports as p}
-            <div class="port-pill" class:up={p.up}>
-              <span class="pdot"></span>
-              <b class="mono">{p.name}</b>
-              <span class="hint mono">{p.up ? (formatPortSpeed(p.speedMbps) || 'up') : 'down'}</span>
-            </div>
+      <div class="panel-h"><h2>Physical Ports</h2><span class="sub">{sortedPorts.filter((p) => p.up).length} active</span></div>
+      <div class="panel-b" style="padding:16px 20px">
+        <div class="port-rack">
+          {#each sortedPorts as p}
+            {@const tier = portTier(p.up, p.speedMbps)}
+            {@const spd = portSpeedLabel(p.up, p.speedMbps)}
+            {@const pTitle = formatPortTitle(p.name)}
+            {@const wanFlag = isWanPort(p.name)}
+            <button
+              type="button"
+              class="port-jack {tier.cls}"
+              class:up={p.up}
+              class:active={portTrafficActive[p.name]}
+              class:sel={selectedPort === p.name}
+              aria-expanded={selectedPort === p.name}
+              on:click={() => { selectedPort = selectedPort === p.name ? null : p.name; }}
+              title="{pTitle}: {p.up ? `Connected${spd ? ` (${spd})` : ''}` : 'Disconnected'} — click for MAC"
+              aria-label="{pTitle}: {p.up ? `Connected${spd ? ` at ${spd}` : ''}` : 'Disconnected'}"
+            >
+              <div class="port-leds" aria-hidden="true">
+                <span class="pled pled-link"></span>
+                <span class="pled pled-act"></span>
+              </div>
+              <svg class="port-socket" viewBox="0 0 46 40" aria-hidden="true">
+                <rect x="2" y="2" width="42" height="36" rx="7" fill="var(--bg)" stroke="currentColor" stroke-width="2" />
+                {#each [11, 15.8, 20.6, 25.4, 30.2, 35] as px}
+                  <rect x={px} y="6" width="2.2" height="8" rx="1" fill={p.up ? '#c89b4b' : 'var(--line)'} />
+                {/each}
+                <rect x="11" y="21" width="24" height="11" rx="2.5" fill="var(--panel-2)" stroke="var(--line)" stroke-width="1" />
+              </svg>
+              <div class="port-bars" aria-hidden="true">
+                {#each [0, 1, 2, 3, 4] as bi}
+                  <i class:on={bi < tier.bars} style="height:{3.5 + bi * 1.5}px"></i>
+                {/each}
+              </div>
+              <div class="port-lbl mono">
+                <span class="pname" class:is-wan={wanFlag}>{pTitle}</span>
+                {#if spd}<span class="pspd">{spd}</span>{/if}
+              </div>
+            </button>
           {/each}
         </div>
+        {#if selectedPortInfo}
+          {@const sp = selectedPortInfo}
+          {@const spSpd = portSpeedLabel(sp.up, sp.speedMbps)}
+          <div class="port-detail" role="region" aria-label="{formatPortTitle(sp.name)} details">
+            <div class="port-detail-head">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <b>{formatPortTitle(sp.name)}</b>
+                <span class="hint mono">({sp.name})</span>
+                <span class="statechip {sp.up ? 'st-ok' : 'st-paused'}">{sp.up ? (spSpd || 'Connected') : 'Disconnected'}</span>
+              </div>
+              <button class="btn sm ghost" type="button" style="min-width:auto;height:28px;padding:0 10px" on:click={() => (selectedPort = null)}>Close</button>
+            </div>
+            <div class="kv"><span class="l">Port MAC address</span><span class="r mono">{sp.mac || '—'}</span></div>
+            {#if !isWanPort(sp.name)}
+              <div class="kv">
+                <span class="l">Connected device MAC{sp.learnedMacs.length > 1 ? 's' : ''}</span>
+                <span class="r mono" style="flex-direction:column;align-items:flex-end;gap:2px">
+                  {#if sp.learnedMacs.length}
+                    {#each sp.learnedMacs as lm}<span>{clientLabelForMac(lm)}</span>{/each}
+                  {:else}
+                    <span class="hint">{sp.up ? 'None learned yet' : 'Port disconnected'}</span>
+                  {/if}
+                </span>
+              </div>
+            {/if}
+          </div>
+        {/if}
       </div>
     </div>
   {/if}
@@ -272,12 +409,18 @@
       <div class="mapwrap">
         <svg class="topo" viewBox="0 0 {VW} {svgH}" role="img" aria-label="Network topology">
           <line class="link ilink" x1="400" y1="94" x2="400" y2="165" stroke-width="2.5" />
-          {#each groups as g, i}
+          {#each groups as g, i (g.band)}
             <path class="link" d={`M400,245 C400,295 ${hubX(i, groups.length)},295 ${hubX(i, groups.length)},${Y - 30}`} stroke={bandStroke[g.band]} stroke-width="2.5" />
           {/each}
-          {#each expandedItems as c, i}
-            <path class="link" d={`M${hubX(groups.findIndex((g) => g.band === expandedBand), groups.length)},${Y + 58} C${hubX(groups.findIndex((g) => g.band === expandedBand), groups.length)},${Y + 100} ${devX(i)},${devY(i) - 58} ${devX(i)},${devY(i) - 24}`} stroke={bandStroke[c.band]} stroke-width="2" opacity="0.8" />
-          {/each}
+          {#if expandedBand && expandedHubIdx >= 0}
+            {#key expandedBand}
+              {#each expandedItems as c, i (c.id)}
+                {@const dx = devX(i, expandedItems.length)}
+                {@const dy = devY(i)}
+                <path class="link" d={`M${expandedHubX},${Y + 58} C${expandedHubX},${Y + 100} ${dx},${dy - 58} ${dx},${dy - 24}`} stroke={bandStroke[c.band]} stroke-width="2" opacity="0.8" />
+              {/each}
+            {/key}
+          {/if}
 
           <g class="node" class:sel={selected === 'internet'} role="button" tabindex="0"
              on:click={() => (selected = 'internet')} on:keydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selected = 'internet'; } }}>
@@ -291,7 +434,7 @@
             <use class="router-ic" href="#d-router" x="378" y="183" width="44" height="44" />
             <text x="454" y="209" text-anchor="start" font-size="12.5" font-weight="700">{board?.model ?? 'Router'}</text>
           </g>
-          {#each groups as g, i}
+          {#each groups as g, i (g.band)}
             <g class="node" class:sel={expandedBand === g.band} role="button" tabindex="0"
                aria-label={`${bandName[g.band]} — ${g.items.length} devices`} aria-pressed={expandedBand === g.band}
                on:click={() => toggleBand(g.band)}
@@ -301,15 +444,21 @@
               <text class="nlabel" x={hubX(i, groups.length)} y={Y + 47} text-anchor="middle" font-size="11">{bandName[g.band]}</text>
             </g>
           {/each}
-          {#each expandedItems as c, i}
-            <g class="node" class:sel={selected === c.id} role="button" tabindex="0" aria-label={c.name}
-               on:click={() => { selected = c.id; inspectedDeviceMac.set(c.mac); }}
-               on:keydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selected = c.id; inspectedDeviceMac.set(c.mac); } }}>
-              <circle class="nbg" cx={devX(i)} cy={devY(i)} r="24" />
-              <use href={'#' + c.kind} x={devX(i) - 13} y={devY(i) - 13} width="26" height="26" color={bandStroke[c.band]} />
-              <text class="nlabel" x={devX(i)} y={devY(i) + 38} text-anchor="middle" font-size="10.5">{c.name.split(' ')[0]}</text>
-            </g>
-          {/each}
+          {#if expandedBand}
+            {#key expandedBand}
+              {#each expandedItems as c, i (c.id)}
+                {@const dx = devX(i, expandedItems.length)}
+                {@const dy = devY(i)}
+                <g class="node" class:sel={selected === c.id} role="button" tabindex="0" aria-label={c.name}
+                   on:click={() => { selected = c.id; inspectedDeviceMac.set(c.mac); }}
+                   on:keydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selected = c.id; inspectedDeviceMac.set(c.mac); } }}>
+                  <circle class="nbg" cx={dx} cy={dy} r="24" />
+                  <use href={'#' + c.kind} x={dx - 13} y={dy - 13} width="26" height="26" color={bandStroke[c.band]} />
+                  <text class="nlabel" x={dx} y={dy + 38} text-anchor="middle" font-size="10.5">{c.name.split(' ')[0]}</text>
+                </g>
+              {/each}
+            {/key}
+          {/if}
         </svg>
         <div class="legend">
           <span><i class="lg" style="background:var(--accent)"></i> 5 GHz</span>
@@ -328,6 +477,7 @@
           <div class="kv"><span class="l">Firmware</span><span class="r">{board?.firmware}</span></div>
           <div class="kv"><span class="l">WAN IP</span><span class="r">{wan?.ipv4 ?? '—'}</span></div>
           <div class="kv"><span class="l">Gateway</span><span class="r">{wan?.gateway ?? '—'}</span></div>
+          <div class="kv"><span class="l">Active DNS</span><span class="r mono">{activeDns.length ? activeDns.join(' · ') : '—'}</span></div>
           <div class="kv"><span class="l">Uptime</span><span class="r">{formatUptime(sys?.uptimeSec ?? 0)}</span></div>
           {#if sys?.storageTotalKb != null && sys?.storageFreeKb != null}
             <div class="kv"><span class="l">Storage (Flash)</span><span class="r">{formatBytes((sys.storageUsedKb ?? 0) * 1024)} / {formatBytes(sys.storageTotalKb * 1024)} ({formatBytes(sys.storageFreeKb * 1024)} free)</span></div>

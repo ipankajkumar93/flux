@@ -14,6 +14,7 @@
     txpowerRangeHint, pwStrength, keyProblem, ssidProblem,
     type WifiRadio, type WifiSsid, type WifiMode
   } from '../lib/wireless';
+  import { loadNetworkRangeMap, type NetworkRangeSummary } from '../lib/net';
   import { isSsidValid, isMac } from '../lib/validate';
   import { wifiQrPayload } from '../lib/qr';
   import { toast } from '../lib/toast';
@@ -25,6 +26,7 @@
 
   let radios: WifiRadio[] = [];
   let originals: string[] = [];
+  let netRanges: Record<string, NetworkRangeSummary> = {};
   let countries: { code: string; name: string }[] = [];
   let sel = 0;
   let tab: number | 'all' = 0;
@@ -81,8 +83,12 @@
   async function load(opts: { selectSsidName?: string } = {}) {
     if (!radios.length) loading = true;
     try {
-      const next = await loadWireless();
+      const [next, ranges] = await Promise.all([
+        loadWireless(),
+        loadNetworkRangeMap().catch(() => ({} as Record<string, NetworkRangeSummary>))
+      ]);
       radios = next;
+      netRanges = ranges;
       if (!countries.length) {
         const countryDev = next[0]?.ssids?.[0]?.ifname || next[0]?.id || 'radio0';
         countries = await loadCountryList(countryDev);
@@ -109,6 +115,7 @@
   $: sel = typeof tab === 'number' ? tab : 0;
   $: r = typeof tab === 'number' ? radios[sel] : undefined;
   $: s = r?.ssids[ssidSel];
+  $: selectedNetInfo = s ? netRanges[s.network || 'lan'] : undefined;
   $: origRadio = typeof tab === 'number' && originals[sel] ? (JSON.parse(originals[sel]) as WifiRadio) : undefined;
   $: dirty = typeof tab === 'number' && radios[sel] && originals[sel] ? (void s, JSON.stringify(radios[sel]) !== originals[sel]) : false;
   $: bandInvalid = r
@@ -577,18 +584,36 @@
               </div>
 
               <div class="form-row">
-                <div class="lbl">Enable this SSID</div>
-                <div class="ctl"><label class="toggle"><input type="checkbox" checked={!s.disabled} disabled={$session.readOnly} on:change={(e) => { radios[sel].ssids[ssidSel].disabled = !e.currentTarget.checked; radios = radios; }} /><span class="track"></span><span class="knob"></span></label></div>
+                <div class="lbl">IP &amp; DHCP range<Help text="The router interface and IPv4 address pool assigned to devices connecting to this Wi-Fi network." /></div>
+                <div class="ctl" style="flex-direction:column;align-items:flex-start;gap:4px">
+                  <span class="mono" style="font-size:12.5px">
+                    {s.network || 'lan'}{selectedNetInfo ? ` · ${selectedNetInfo.ip}/${selectedNetInfo.prefix}` : ''}
+                  </span>
+                  {#if selectedNetInfo}
+                    <span class="mono hint">
+                      {selectedNetInfo.dhcpRange ? `DHCP range: ${selectedNetInfo.dhcpRange}` : `Subnet: ${selectedNetInfo.subnetRange}`}
+                    </span>
+                  {/if}
+                </div>
               </div>
 
               <div class="form-row">
-                <div class="lbl">Hide SSID<Help text="Stops the name being broadcast, so devices must type it to join. Minor privacy only — not real security." /></div>
-                <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={radios[sel].ssids[ssidSel].hidden} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div>
+                <div class="lbl">SSID status &amp; visibility</div>
+                <div class="ctl ssid-toggles">
+                  <div class="ssid-toggle-item">
+                    <span>Enable this SSID</span>
+                    <label class="toggle"><input type="checkbox" aria-label="Enable this SSID" checked={!s.disabled} disabled={$session.readOnly} on:change={(e) => { radios[sel].ssids[ssidSel].disabled = !e.currentTarget.checked; radios = radios; }} /><span class="track"></span><span class="knob"></span></label>
+                  </div>
+                  <div class="ssid-toggle-item">
+                    <span>Hide SSID <Help text="Stops the name being broadcast, so devices must type it to join. Minor privacy only — not real security." /></span>
+                    <label class="toggle"><input type="checkbox" aria-label="Hide SSID" bind:checked={radios[sel].ssids[ssidSel].hidden} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label>
+                  </div>
+                </div>
               </div>
 
               <div class="form-row">
                 <div class="lbl">Security<Help text="WPA3 is strongest; WPA2/WPA3 keeps older devices working." /></div>
-                <div class="ctl"><select bind:value={radios[sel].ssids[ssidSel].encryption} disabled={$session.readOnly}>{#each bandEncs as o}<option value={o.v}>{o.label}</option>{/each}</select></div>
+                <div class="ctl"><select bind:value={radios[sel].ssids[ssidSel].encryption} style="min-width:280px" disabled={$session.readOnly}>{#each bandEncs as o}<option value={o.v}>{o.label}</option>{/each}</select></div>
               </div>
 
               {#if s.encryption !== 'none' && s.encryption !== 'owe'}
@@ -807,4 +832,6 @@
   .freq-ctl { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
   .freq-field { display: flex; flex-direction: column; gap: 4px; }
   .freq-field .hint { font-size: 12px; }
+  .ssid-toggles { gap: 72px; }
+  .ssid-toggle-item { display: inline-flex; align-items: center; gap: 10px; font-size: 13.5px; color: var(--ink-dim); }
 </style>

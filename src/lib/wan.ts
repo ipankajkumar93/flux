@@ -1,6 +1,7 @@
 import { call, uciGet, uciSet, uciDelete, uciApplyRollback } from './ubus';
 import { getWan, type WanStatus } from './net';
-import { isHostnameOrIp } from './validate';
+import { isHostnameOrIp, prefixToMask } from './validate';
+import { findSubnetClash } from './segmentsModel';
 
 export interface WanCfg {
   proto: string;
@@ -41,7 +42,42 @@ export async function loadWan(): Promise<WanCfg> {
   };
 }
 
+export async function findActiveWanConflict(): Promise<string> {
+  const [netRes, ifaceDump] = await Promise.all([
+    call<any>('uci', 'get', { config: 'network' }).catch(() => ({ values: {} })),
+    call<any>('network.interface', 'dump').catch(() => null)
+  ]);
+  const netVals = netRes?.values ?? netRes ?? {};
+  for (const iface of ifaceDump?.interface ?? []) {
+    const name = String(iface?.interface ?? '');
+    if (name !== 'wan' && name !== 'wwan') continue;
+    for (const a of iface?.['ipv4-address'] ?? []) {
+      const ip = String(a?.address ?? '');
+      const mask = a?.mask != null ? prefixToMask(Number(a.mask)) : '255.255.255.0';
+      const clash = findSubnetClash(ip, mask, { network: netVals, dhcp: {}, wireless: {}, firewall: {} }, name, ifaceDump);
+      if (clash) return `Active ${name} (${ip}) overlaps ${clash.source} (${clash.ip}). Move the affected local subnet to avoid routing conflicts.`;
+    }
+  }
+  return '';
+}
+
 export async function saveWan(c: WanCfg): Promise<void> {
+  if (c.proto === 'static') {
+    const [netRes, ifaceDump] = await Promise.all([
+      call<any>('uci', 'get', { config: 'network' }).catch(() => ({ values: {} })),
+      call<any>('network.interface', 'dump').catch(() => null)
+    ]);
+    const clash = findSubnetClash(
+      c.ipaddr,
+      c.netmask,
+      { network: netRes?.values ?? netRes ?? {}, dhcp: {}, wireless: {}, firewall: {} },
+      'wan',
+      ifaceDump
+    );
+    if (clash) {
+      throw new Error(`WAN subnet ${c.ipaddr} overlaps ${clash.source} (${clash.ip}). Choose a different WAN IP or renumber ${clash.source}.`);
+    }
+  }
   const values: Record<string, unknown> = { proto: c.proto, peerdns: c.peerdns ? '1' : '0' };
   if (c.proto === 'pppoe') {
     values.username = c.username;

@@ -275,7 +275,7 @@ test('segmentsModel, vlanAdapters, and segments snapshot cover DSA, swconfig, si
   assert.deepEqual(invSw.lanPorts, ['1', '2']);
   assert.equal(detectSwitchInventory({}, { lan: { '.type': 'interface', device: 'eth0' } }).model, 'none');
 
-  assert.equal(suggestFreeSubnet(dsaUci as any, 20), '192.168.20.1');
+  assert.equal(suggestFreeSubnet(dsaUci as any, 20), '192.168.21.1');
 
   const seg: Segment = {
     slug: 'iot', name: 'IoT', preset: 'iot', vlanId: 20, gatewayIp: '192.168.20.1', netmask: '255.255.255.0',

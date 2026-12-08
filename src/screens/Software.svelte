@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import Help from '../components/Help.svelte';
   import Icon from '../components/Icon.svelte';
   import Modal from '../components/Modal.svelte';
   import LuciMap from '../components/LuciMap.svelte';
@@ -9,7 +10,13 @@
   } from '../lib/software';
   import { toast } from '../lib/toast';
   import { go, session } from '../lib/stores';
-  import { checkForUpdate, applyUpdate, type UpdateCheck } from '../lib/update';
+  import {
+    checkAndApplyLatestUpdate,
+    fluxUpdateState,
+    refreshFluxUpdateCheck,
+    shouldAutoCheckUpdate,
+    type UpdateCheck
+  } from '../lib/update';
 
   let fw: FwInfo | null = null;
   let list: SoftwareList = { available: false, managed: false, pm: null, packages: [] };
@@ -30,7 +37,12 @@
       ]);
     } finally { loading = false; }
   }
-  onMount(load);
+  onMount(() => {
+    void load();
+    if (!$session.readOnly && shouldAutoCheckUpdate($fluxUpdateState.checkedAt)) {
+      void refreshFluxUpdateCheck().catch(() => { /* surfaced via fluxUpdateState */ });
+    }
+  });
 
   $: installedNames = new Set(list.packages.map((p) => p.name));
   $: installedFeatureIds = new Set(list.packages.map((p) => p.notable?.id).filter((id): id is string => Boolean(id)));
@@ -85,36 +97,60 @@
 
   // ---- Flux self-update
   const appVersion = __APP_VERSION__;
-  let upd: UpdateCheck | null = null;
-  let updState: 'idle' | 'checking' | 'ready' | 'updating' | 'done' = 'idle';
+  let updPhase: 'idle' | 'updating' | 'done' = 'idle';
   let updStep = '';
-  let updError = '';
+  let updLocalError = '';
   let confirmSelfUpdate = false;
 
-  async function check() {
-    updState = 'checking'; updError = '';
-    try { upd = await checkForUpdate(); updState = 'ready'; }
-    catch { upd = null; updState = 'idle'; updError = 'Could not check for updates.'; }
+  $: upd = $fluxUpdateState.check;
+  $: checkedAt = $fluxUpdateState.checkedAt;
+  $: checkingNow = $fluxUpdateState.checking;
+  $: updError = updLocalError || $fluxUpdateState.error;
+  $: target = upd?.items.find((i) => i.name === 'flux') ?? upd?.items[0] ?? null;
+  $: hasUpdate = Boolean(upd && upd.items.length > 0 && target);
+
+  function formatCheckedAgo(ts: number | null): string {
+    if (!ts) return 'Checks automatically every 12h';
+    const mins = Math.max(0, Math.round((Date.now() - ts) / 60_000));
+    if (mins < 1) return 'Checked just now · auto-checks every 12h';
+    if (mins < 60) return `Checked ${mins}m ago · auto-checks every 12h`;
+    const hrs = Math.round(mins / 60);
+    return `Checked ${hrs}h ago · auto-checks every 12h`;
   }
-  async function update() {
-    if (!upd || !upd.items.length) return;
-    confirmSelfUpdate = false;
-    updState = 'updating'; updError = '';
+
+  async function check() {
+    updLocalError = '';
     try {
-      await applyUpdate(upd, (m) => (updStep = m));
-      updState = 'done';
+      await refreshFluxUpdateCheck();
+    } catch {
+      updLocalError = 'Could not check for updates.';
+    }
+  }
+
+  async function checkAndUpdate() {
+    confirmSelfUpdate = false;
+    updPhase = 'updating';
+    updStep = 'Checking for latest update…';
+    updLocalError = '';
+    try {
+      const res = await checkAndApplyLatestUpdate((m) => (updStep = m));
+      if (!res.updated) {
+        updPhase = 'idle';
+        toast('Flux is already on the latest version.', 'info');
+        return;
+      }
+      updPhase = 'done';
       toast('Flux updated — reloading');
       setTimeout(() => location.replace(`${location.pathname}?updated=${Date.now()}${location.hash}`), 1500);
     } catch (e) {
-      updState = 'ready';
-      updError = e instanceof Error ? e.message : 'The update did not finish.';
+      updPhase = 'idle';
+      updLocalError = e instanceof Error ? e.message : 'The update did not finish.';
     }
   }
-  $: target = upd?.items.find((i) => i.name === 'flux') ?? upd?.items[0];
 </script>
 
 <div class="page-head">
-  <div><div class="breadcrumb">System</div><h1>Software</h1><p>Install router features, manage packages, and update Flux.</p></div>
+  <div><div class="breadcrumb">System &amp; Admin</div><h1>Software</h1><p>Install router features, manage packages, and update Flux.</p></div>
   {#if list.pm && !$session.readOnly}
     <button class="btn" on:click={doFeedUpdate} disabled={pkgBusy}>Refresh package feed ({list.pm})</button>
   {/if}
@@ -133,37 +169,57 @@
 
   <!-- Flux Self-Update -->
   <div class="panel" style="margin-bottom:18px">
-    <div class="panel-h"><h2>Flux updates</h2><span class="sub">installed {appVersion}</span></div>
+    <div class="panel-h" style="flex-wrap:wrap">
+      <h2>Flux updates</h2>
+      {#if hasUpdate}
+        <span class="statechip st-sched update-avail-chip">
+          <span class="udot" aria-hidden="true"></span>Update available
+        </span>
+        <Help text={`Version ${target?.to.replace(/-r?\d+$/, '') ?? ''} is available. Clicking Check and Update always checks the feed for the newest version first, then installs it.`} />
+      {/if}
+      <span class="sub">installed {appVersion}</span>
+    </div>
     <div class="panel-b">
-      {#if updState === 'idle' || updState === 'checking'}
-        <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
-          <span class="hint" style="flex:1;min-width:220px">Check the package feed for a newer version of Flux.</span>
-          <button class="btn primary" on:click={check} disabled={updState === 'checking'}>{updState === 'checking' ? 'Checking…' : 'Check for updates'}</button>
-        </div>
-      {:else if updState === 'updating'}
+      {#if updPhase === 'updating'}
         <p style="margin:0;font-weight:600">{updStep || 'Updating…'}</p>
         <p class="hint" style="margin:6px 0 0">Keep this page open. It reloads automatically when finished.</p>
-      {:else if updState === 'done'}
+      {:else if updPhase === 'done'}
         <p style="margin:0;font-weight:600;color:var(--good)">Updated. Reloading…</p>
-      {:else if upd}
-        {#if upd.problem}
-          <div class="caution"><Icon name="i-pkg" size={20} /><span>{upd.problem}</span></div>
-        {:else if upd.feed === false}
-          <div class="caution"><Icon name="i-pkg" size={20} /><span>The Flux package feed is not configured on this router yet.</span></div>
-        {:else if upd.items.length && target}
-          <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
-            <div style="flex:1;min-width:220px">
-              <div style="font-weight:700">Version {target.to.replace(/-r?\d+$/, '')} is available</div>
-              <div class="hint mono">{upd.items.map((i) => `${i.name} ${i.from} → ${i.to}`).join(' · ')}</div>
-            </div>
-            <button class="btn primary" on:click={() => (confirmSelfUpdate = true)} disabled={$session.readOnly}>Update now</button>
+      {:else if upd?.problem}
+        <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+          <div class="caution" style="margin:0;flex:1;min-width:220px"><Icon name="i-pkg" size={20} /><span>{upd.problem}</span></div>
+          <button class="btn primary" on:click={check} disabled={checkingNow}>{checkingNow ? 'Checking…' : 'Check for updates'}</button>
+        </div>
+      {:else if upd?.feed === false}
+        <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+          <div class="caution" style="margin:0;flex:1;min-width:220px"><Icon name="i-pkg" size={20} /><span>The Flux package feed is not configured on this router yet.</span></div>
+          <button class="btn" on:click={check} disabled={checkingNow}>{checkingNow ? 'Checking…' : 'Check for updates'}</button>
+        </div>
+      {:else if hasUpdate && target}
+        <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+          <div style="flex:1;min-width:220px">
+            <div style="font-weight:700">Version {target.to.replace(/-r?\d+$/, '')} is available</div>
+            <div class="hint mono">{upd?.items.map((i) => `${i.name} ${i.from} → ${i.to}`).join(' · ')}</div>
+            <div class="hint" style="margin-top:3px">{formatCheckedAgo(checkedAt)}</div>
           </div>
-        {:else}
-          <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
-            <span style="flex:1;min-width:220px;font-weight:600;color:var(--good)">Flux is up to date.</span>
-            <button class="btn" on:click={check}>Check again</button>
+          <button class="btn good" on:click={() => (confirmSelfUpdate = true)} disabled={$session.readOnly || checkingNow}>
+            {checkingNow ? 'Checking…' : 'Check and Update'}
+          </button>
+        </div>
+      {:else}
+        <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+          <div style="flex:1;min-width:220px">
+            {#if upd}
+              <div style="font-weight:600;color:var(--good)">Flux is up to date.</div>
+            {:else}
+              <span class="hint">Check the package feed for a newer version of Flux.</span>
+            {/if}
+            <div class="hint" style="margin-top:2px">{formatCheckedAgo(checkedAt)}</div>
           </div>
-        {/if}
+          <button class="btn primary" on:click={check} disabled={checkingNow}>
+            {checkingNow ? 'Checking…' : 'Check for updates'}
+          </button>
+        </div>
       {/if}
       {#if updError}<p class="hint" style="color:var(--crit);margin:10px 0 0">{updError}</p>{/if}
     </div>
@@ -260,11 +316,11 @@
 
 <Modal
   open={confirmSelfUpdate}
-  title="Update Flux now?"
-  message="The page will reload when the update finishes. Your router settings are untouched."
-  confirmLabel="Update now"
+  title="Check and update Flux?"
+  message="Flux will check the feed for the latest release and install it. The page reloads when finished; your router settings stay untouched."
+  confirmLabel="Check and Update"
   onCancel={() => (confirmSelfUpdate = false)}
-  onConfirm={update}
+  onConfirm={checkAndUpdate}
 />
 
 <Modal

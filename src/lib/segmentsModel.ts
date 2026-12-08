@@ -170,19 +170,119 @@ export function suggestFreeVlan(usedVlans: number[], preferred = 10): number {
   return 100;
 }
 
-/** Suggest the next unused 192.168.X.1/24 subnet that does not overlap any existing network/route. */
-export function suggestFreeSubnet(uci: UciBundle, preferredThirdOctet = 10): string {
-  const existing = collectExistingSubnets(uci);
-  const fits = (x: number) => {
-    const ip = `192.168.${x}.1`;
-    return !existing.some((s) => subnetsOverlap(ip, '255.255.255.0', s.ip, s.mask));
-  };
-  for (let x = preferredThirdOctet; x <= 250; x += 10) if (fits(x)) return `192.168.${x}.1`;
-  for (let x = 2; x <= 254; x++) if (fits(x)) return `192.168.${x}.1`;
+function intToIp4(n: number): string {
+  return [24, 16, 8, 0].map((s) => (n >>> s) & 255).join('.');
+}
+
+function rfc1918Container(ipInt: number): { start: number; end: number } | null {
+  if (((ipInt & 0xff000000) >>> 0) === 0x0a000000) return { start: 0x0a000000, end: 0x0affffff }; // 10.0.0.0/8
+  if (((ipInt & 0xfff00000) >>> 0) === 0xac100000) return { start: 0xac100000, end: 0xac1fffff }; // 172.16.0.0/12
+  if (((ipInt & 0xffff0000) >>> 0) === 0xc0a80000) return { start: 0xc0a80000, end: 0xc0a8ffff }; // 192.168.0.0/16
+  return null;
+}
+
+function resolveLanSubnet(
+  uci: UciBundle,
+  ifaceDump?: { interface?: any[] } | null
+): { ip: string; mask: string } {
+  const lan = uci.network?.lan;
+  if (lan?.['.type'] === 'interface') {
+    const raw = text(lan.ipaddr);
+    if (raw) {
+      const [ip, pfx] = raw.split('/');
+      const mask = pfx ? prefixToNetmask(+pfx) : (text(lan.netmask) || '255.255.255.0');
+      if (isIpv4(ip) && isNetmask(mask)) return { ip, mask };
+    }
+  }
+  const activeLan = (ifaceDump?.interface ?? []).find((i) => text(i?.interface) === 'lan');
+  const firstV4 = activeLan?.['ipv4-address']?.[0];
+  if (firstV4?.address && isIpv4(text(firstV4.address))) {
+    return {
+      ip: text(firstV4.address),
+      mask: firstV4.mask != null ? prefixToNetmask(Number(firstV4.mask)) : '255.255.255.0'
+    };
+  }
+  return { ip: '192.168.1.1', mask: '255.255.255.0' };
+}
+
+/** Check if a candidate IP/mask overlaps any existing UCI or runtime interface/route. */
+export function findSubnetClash(
+  ip: string,
+  mask: string,
+  uci: UciBundle,
+  ignoreIface?: string,
+  ifaceDump?: { interface?: any[] } | null
+): { source: string; ip: string; mask: string } | null {
+  if (!isIpv4(ip) || !isNetmask(mask)) return null;
+  const existing = collectExistingSubnets(uci, ignoreIface, ifaceDump);
+  return existing.find((s) => subnetsOverlap(ip, mask, s.ip, s.mask)) ?? null;
+}
+
+/**
+ * Suggest the next unused /24 subnet derived relative to the router's actual `lan` IP/mask,
+ * avoiding overlaps with every UCI and runtime interface (including DHCP WAN/WWAN/VPN).
+ */
+export function suggestFreeSubnet(
+  uci: UciBundle,
+  offsetBlocks = 10,
+  ifaceDump?: { interface?: any[] } | null
+): string {
+  const existing = collectExistingSubnets(uci, undefined, ifaceDump);
+  const fitsIp = (ip: string) => !existing.some((s) => subnetsOverlap(ip, '255.255.255.0', s.ip, s.mask));
+  const rangeCovered = (start: number, end: number) =>
+    existing.some((s) => {
+      const m = ip4ToInt(s.mask);
+      const net = (ip4ToInt(s.ip) & m) >>> 0;
+      const bcast = (net + (~m >>> 0)) >>> 0;
+      return net <= start && bcast >= end;
+    });
+
+  const lan = resolveLanSubnet(uci, ifaceDump);
+  const lanIpInt = ip4ToInt(lan.ip);
+  const lanMaskInt = ip4ToInt(lan.mask);
+  const lanNet = (lanIpInt & lanMaskInt) >>> 0;
+  const lanSize = (~lanMaskInt >>> 0) + 1;
+  const afterLanBlock24 = (((lanNet + lanSize) >>> 0) & 0xffffff00) >>> 0;
+
+  const lanBox = rfc1918Container(lanIpInt);
+  const allContainers = [
+    ...(lanBox ? [lanBox] : []),
+    { start: 0xc0a80000, end: 0xc0a8ffff }, // 192.168.0.0/16
+    { start: 0xac100000, end: 0xac1fffff }, // 172.16.0.0/12
+    { start: 0x0a000000, end: 0x0affffff }  // 10.0.0.0/8
+  ];
+
+  const seenBoxes = new Set<number>();
+  for (const box of allContainers) {
+    if (seenBoxes.has(box.start)) continue;
+    seenBoxes.add(box.start);
+    if (rangeCovered(box.start, box.end)) continue;
+
+    const totalBlocks = Math.floor((box.end - box.start + 1) / 256);
+    const maxScan = Math.min(totalBlocks, 512);
+    const inLanBox = lanBox && box.start === lanBox.start;
+    const baseBlock =
+      inLanBox && afterLanBlock24 >= box.start && afterLanBlock24 <= box.end
+        ? afterLanBlock24
+        : box.start;
+    const baseIdx = Math.floor((baseBlock - box.start) / 256);
+    const startOffset = Math.max(0, Math.trunc(offsetBlocks) - 1);
+
+    for (let step = 0; step < maxScan; step++) {
+      const idx = (baseIdx + startOffset + step) % totalBlocks;
+      const net24 = (box.start + idx * 256) >>> 0;
+      const gwIp = intToIp4((net24 + 1) >>> 0);
+      if (fitsIp(gwIp)) return gwIp;
+    }
+  }
   return '10.99.0.1';
 }
 
-export function collectExistingSubnets(uci: UciBundle, ignoreIface?: string): { source: string; ip: string; mask: string }[] {
+export function collectExistingSubnets(
+  uci: UciBundle,
+  ignoreIface?: string,
+  ifaceDump?: { interface?: any[] } | null
+): { source: string; ip: string; mask: string }[] {
   const out: { source: string; ip: string; mask: string }[] = [];
   for (const [id, s] of Object.entries<any>(uci.network ?? {})) {
     if (id === ignoreIface) continue;
@@ -196,6 +296,15 @@ export function collectExistingSubnets(uci: UciBundle, ignoreIface?: string): { 
       const ip = text(s.target);
       const mask = text(s.netmask) || '255.255.255.0';
       if (isIpv4(ip) && isNetmask(mask)) out.push({ source: `route ${id}`, ip, mask });
+    }
+  }
+  for (const iface of ifaceDump?.interface ?? []) {
+    const name = text(iface?.interface);
+    if (!name || name === 'loopback' || name === ignoreIface) continue;
+    for (const a of iface?.['ipv4-address'] ?? []) {
+      const ip = text(a?.address);
+      const mask = a?.mask != null ? prefixToNetmask(Number(a.mask)) : '255.255.255.0';
+      if (isIpv4(ip) && isNetmask(mask)) out.push({ source: `active interface ${name}`, ip, mask });
     }
   }
   return out;

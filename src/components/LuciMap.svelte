@@ -5,7 +5,7 @@
 </script>
 
 {#if rows.length}
-  <details class="adv" style={maxWidth ? `max-width:${maxWidth};margin-top:16px` : 'margin-top:16px'}>
+  <details class="adv" style={maxWidth ? `max-width:${maxWidth}` : undefined}>
     <summary>{summary}</summary>
     <div class="advb luci-map">
       <div class="luci-intro">

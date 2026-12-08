@@ -103,7 +103,7 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">System</div>
+    <div class="breadcrumb">Diagnostics &amp; Logs</div>
     <h1>System Log</h1>
     <p>Live router messages, kernel log (dmesg), and ARP/routing tables.</p>
   </div>

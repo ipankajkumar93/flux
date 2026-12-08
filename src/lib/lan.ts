@@ -1,5 +1,6 @@
 import { call, uciGet, uciSet, uciAdd, uciDelete, uciApply, uciApplyRollback } from './ubus';
-import { isIfname, prefixToMask } from './validate';
+import { isIfname, prefixToMask, subnetsOverlap } from './validate';
+import { collectExistingSubnets } from './segmentsModel';
 
 export interface LanCfg {
   ipaddr: string;
@@ -105,6 +106,19 @@ export async function loadLan(): Promise<LanCfg> {
 }
 
 export async function saveLan(c: LanCfg): Promise<void> {
+  const [netRes, ifaceDump] = await Promise.all([
+    call<any>('uci', 'get', { config: 'network' }).catch(() => ({ values: {} })),
+    call<any>('network.interface', 'dump').catch(() => null)
+  ]);
+  const existing = collectExistingSubnets(
+    { network: netRes?.values ?? netRes ?? {}, dhcp: {}, wireless: {}, firewall: {} },
+    'lan',
+    ifaceDump
+  );
+  const clash = existing.find((s) => subnetsOverlap(c.ipaddr, c.netmask, s.ip, s.mask));
+  if (clash) {
+    throw new Error(`LAN subnet ${c.ipaddr} overlaps ${clash.source} (${clash.ip}). Choose a non-overlapping subnet.`);
+  }
   await uciSet('network', 'lan', { ipaddr: c.ipaddr, netmask: c.netmask });
   const dv: Record<string, unknown> = {
     ignore: c.dhcp ? '0' : '1',

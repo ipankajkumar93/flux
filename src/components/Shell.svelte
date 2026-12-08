@@ -20,6 +20,7 @@
   import { titles, HUBS } from '../lib/nav';
   import { plugins, loadPlugins } from '../lib/plugins';
   import { probeCapabilities } from '../lib/capabilities';
+  import { startAutoUpdateLoop } from '../lib/update';
   import { call } from '../lib/ubus';
   import { attachSegGliders } from '../lib/uiMotion';
 
@@ -34,6 +35,7 @@
     location.hostname !== '127.0.0.1';
 
   let detachGliders: (() => void) | undefined;
+  let stopAutoUpdate: (() => void) | undefined;
   function onBeforeUnload(e: BeforeUnloadEvent) {
     if (hasUnsavedChanges()) {
       e.preventDefault();
@@ -45,6 +47,7 @@
     window.addEventListener('beforeunload', onBeforeUnload);
     loadPlugins();
     probeCapabilities();
+    stopAutoUpdate = startAutoUpdateLoop();
     reachTimer = setInterval(async () => {
       if ($routerReachable) return;
       try {
@@ -56,6 +59,7 @@
   onDestroy(() => {
     clearInterval(reachTimer);
     detachGliders?.();
+    stopAutoUpdate?.();
     if (typeof window !== 'undefined') window.removeEventListener('beforeunload', onBeforeUnload);
   });
 
@@ -68,6 +72,7 @@
     log: () => import('../screens/SystemLog.svelte'),
     wireless: () => import('../screens/Wireless.svelte'),
     guest: () => import('../screens/GuestNetwork.svelte'),
+    iot: () => import('../screens/IotNetwork.svelte'),
     channels: () => import('../screens/ChannelScanner.svelte'),
     firewall: () => import('../screens/Firewall.svelte'),
     dmz: () => import('../screens/Dmz.svelte'),

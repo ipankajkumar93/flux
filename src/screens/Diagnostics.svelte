@@ -100,7 +100,7 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">System</div>
+    <div class="breadcrumb">Diagnostics &amp; Logs</div>
     <h1>Network Diagnostics</h1>
     <p>Test internet reachability, trace network hops, and check DNS resolution directly from your router.</p>
   </div>

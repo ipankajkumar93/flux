@@ -6,9 +6,9 @@
   import PasswordInput from '../components/PasswordInput.svelte';
   import QrCode from '../components/QrCode.svelte';
   import LuciMap from '../components/LuciMap.svelte';
-  import { loadGuests, saveGuest, setAllGuestsEnabled, createGuest, type GuestNet } from '../lib/guest';
+  import { loadGuestState, renumberGuestSubnet, saveGuest, setAllGuestsEnabled, createGuest, type GuestNet } from '../lib/guest';
   import { bandEncOptions, keyProblem, pwStrength } from '../lib/wireless';
-  import { isSsidValid } from '../lib/validate';
+  import { isSsidValid, maskToPrefix, formatSubnetRange, formatDhcpPoolRange } from '../lib/validate';
   import { wifiQrPayload } from '../lib/qr';
   import { startRollbackConfirm } from '../lib/confirm';
   import { toast } from '../lib/toast';
@@ -17,6 +17,13 @@
 
   let guests: GuestNet[] = [];
   let originals: GuestNet[] = [];
+  let subnetIp = '';
+  let netmask = '255.255.255.0';
+  let dhcpStart = '100';
+  let dhcpLimit = '150';
+  let dhcpDisabled = false;
+  let subnetClash = '';
+  let suggestedFreeIp = '';
   let loading = true;
   let error = '';
   let busy = false;
@@ -25,7 +32,15 @@
   async function load() {
     loading = true;
     try {
-      guests = await loadGuests();
+      const state = await loadGuestState();
+      guests = state.guests;
+      subnetIp = state.subnetIp;
+      netmask = state.netmask;
+      dhcpStart = state.dhcpStart;
+      dhcpLimit = state.dhcpLimit;
+      dhcpDisabled = state.dhcpDisabled;
+      subnetClash = state.subnetClash;
+      suggestedFreeIp = state.suggestedFreeIp;
       originals = guests.map((g) => ({ ...g }));
       error = '';
     } catch {
@@ -58,15 +73,15 @@
         onRevert: load
       });
       return true;
-    } catch {
-      toast('Could not apply changes', 'error');
+    } catch (e: any) {
+      toast(e?.message || 'Could not apply changes', 'error');
       return false;
     } finally {
       busy = false;
     }
   }
   onDestroy(registerUnsavedGuard({
-    label: 'Guest Network settings',
+    label: 'Guest Wi-Fi settings',
     isDirty: () => !$session.readOnly && guests.some((_, i) => Boolean(dirty(i))),
     save: async () => {
       for (let i = 0; i < guests.length; i++) {
@@ -89,9 +104,9 @@
         onKeep: () => { originals = originals.map((o) => ({ ...o, disabled: nextDisabled })); },
         onRevert: load
       });
-    } catch {
+    } catch (e: any) {
       guests = guests.map((g, i) => ({ ...g, disabled: prev[i] }));
-      toast('Could not update guest networks', 'error');
+      toast(e?.message || 'Could not update guest networks', 'error');
     } finally {
       busy = false;
     }
@@ -101,8 +116,20 @@
     try {
       await createGuest();
       startRollbackConfirm('Guest network setup', { onKeep: load, onRevert: load });
-    } catch {
-      toast('Could not create the guest network', 'error');
+    } catch (e: any) {
+      toast(e?.message || 'Could not create the guest network', 'error');
+    } finally {
+      busy = false;
+    }
+  }
+  async function fixSubnetClash() {
+    if (!suggestedFreeIp || busy) return;
+    busy = true;
+    try {
+      const nextIp = await renumberGuestSubnet(suggestedFreeIp);
+      startRollbackConfirm(`Move Guest Wi-Fi to ${nextIp}/24`, { onKeep: load, onRevert: load });
+    } catch (e: any) {
+      toast(e?.message || 'Could not renumber Guest subnet', 'error');
     } finally {
       busy = false;
     }
@@ -110,7 +137,7 @@
 </script>
 
 <div class="page-head">
-  <div><div class="breadcrumb">Wi-Fi &amp; Mesh</div><h1>Guest Network</h1><p>Give visitors internet access without sharing your main password or exposing your devices.</p></div>
+  <div><div class="breadcrumb">Wi-Fi &amp; Mesh</div><h1>Guest Wi-Fi</h1><p>Give visitors internet access without sharing your main password or exposing your devices.</p></div>
 </div>
 
 {#if loading}
@@ -125,11 +152,19 @@
   </div></div>
 {:else}
   {@const enabledCount = guests.filter((g) => !g.disabled).length}
-  <div class="panel" style="margin-bottom:18px">
+  {#if subnetClash}
+    <div class="caution" style="max-width:720px;margin-bottom:16px;justify-content:space-between;flex-wrap:wrap;gap:12px">
+      <span><b>Subnet conflict:</b> Guest Wi-Fi (<span class="mono">{subnetIp}/24</span>) overlaps <span class="mono">{subnetClash}</span>.</span>
+      {#if !$session.readOnly && suggestedFreeIp}
+        <button class="btn sm primary" type="button" disabled={busy} on:click={fixSubnetClash}>Move to {suggestedFreeIp}/24</button>
+      {/if}
+    </div>
+  {/if}
+  <div class="panel" style="margin-bottom:18px;max-width:720px">
     <div class="panel-b" style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap">
       <div>
         <div style="font-weight:600;font-size:14px;display:flex;align-items:center">
-          Enable Guest Network <Help text="Turn all guest Wi-Fi networks on or off together." />
+          Enable Guest Wi-Fi <Help text="Turn all guest Wi-Fi networks on or off together." />
         </div>
         <div class="hint" style="margin-top:2px">
           {enabledCount === 0
@@ -182,10 +217,17 @@
       </div>
     {/each}
   </div>
-  <details class="adv" style="max-width:720px;margin-top:18px"><summary>Advanced details</summary><div class="advb">Each guest SSID is a <span class="mono">wifi-iface</span> on <span class="mono">192.168.3.1/24</span> with client isolation. The <span class="mono">guest</span> firewall zone forwards only to <span class="mono">wan</span>.</div></details>
+  <div class="panel" style="max-width:720px;margin-top:18px">
+    <div class="panel-b" style="padding:12px 20px">
+      <div class="kv"><span class="l">Router IP</span><span class="r">{subnetIp ? `${subnetIp}/${maskToPrefix(netmask)}` : '—'}</span></div>
+      <div class="kv"><span class="l">Subnet range</span><span class="r">{formatSubnetRange(subnetIp, netmask) || '—'}</span></div>
+      <div class="kv"><span class="l">DHCP IP range</span><span class="r">{dhcpDisabled ? 'Disabled' : (formatDhcpPoolRange(subnetIp, netmask, dhcpStart, dhcpLimit) || '—')}</span></div>
+    </div>
+  </div>
+  <details class="adv" style="max-width:720px;margin-top:18px"><summary>Advanced details</summary><div class="advb">Each guest SSID is a <span class="mono">wifi-iface</span> on bridge <span class="mono">br-guest</span> (<span class="mono">{subnetIp}/24</span>) with client isolation. The <span class="mono">guest</span> firewall zone forwards only to <span class="mono">wan</span>.</div></details>
   <LuciMap maxWidth="720px" rows={[
     { what: 'Create, toggle, rename, or set password/security/isolation on guest Wi-Fi SSIDs', luci: 'Network → Wireless → [Radio] → [Guest SSID] → Edit', config: '/etc/config/wireless' },
-    { what: 'Guest network subnet (192.168.3.1/24) & DHCP pool', luci: 'Network → Interfaces → guest → Edit / DHCP Server', config: '/etc/config/network · /etc/config/dhcp' },
+    { what: `Guest bridge (br-guest), subnet (${subnetIp}/24) & DHCP pool`, luci: 'Network → Interfaces → guest / Devices → br-guest', config: '/etc/config/network · /etc/config/dhcp' },
     { what: 'Guest isolation & WAN-only forwarding rule', luci: 'Network → Firewall → Zones (guest) & Traffic Rules', config: '/etc/config/firewall' }
   ]} />
 {/if}

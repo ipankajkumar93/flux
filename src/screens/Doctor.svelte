@@ -28,7 +28,7 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">System</div>
+    <div class="breadcrumb">Diagnostics &amp; Logs</div>
     <h1>Network Doctor</h1>
     <p>A quick, read-only health check of your router. Nothing is changed.</p>
   </div>
