@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Flux — Modern web UI for OpenWrt 25.12+</title>
-<meta name="description" content="Flux gives OpenWrt 25.12+ routers a clean, offline-first web UI: Network Map, VLAN Segments, LED Config, Wi-Fi &amp; Mesh, WireGuard, SQM QoS, and anti-lockout rollback alongside LuCI.">
+<meta name="description" content="Flux gives OpenWrt 25.12+ routers a clean, offline-first web UI: live Network Map, 1G/2.5G/10G Physical Ports, VLAN Segments, Speed &amp; Uptime log, Parental Controls, WireGuard VPN, and anti-lockout rollback alongside LuCI.">
 <link rel="canonical" href="https://ipankajkumar93.github.io/flux/">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
-<meta name="theme-color" content="#3b82f6">
+<meta name="theme-color" content="#2e6be6">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://ipankajkumar93.github.io/flux/">
 <meta property="og:title" content="Flux — Modern OpenWrt Web UI">
-<meta property="og:description" content="Offline-first OpenWrt 25.12+ UI running alongside LuCI: visual Network Map, VLAN Segments, LED Configuration, VPN, SQM QoS, and timed anti-lockout rollback.">
+<meta property="og:description" content="Offline-first OpenWrt 25.12+ UI running alongside LuCI: visual Network Map, VLAN Segments, Speed &amp; Uptime monitoring, Parental &amp; Bandwidth controls, VPN, and timed anti-lockout rollback.">
 <meta property="og:image" content="https://ipankajkumar93.github.io/flux/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Flux — Modern OpenWrt Web UI">
@@ -19,121 +19,187 @@
 <meta name="twitter:image" content="https://ipankajkumar93.github.io/flux/og.png">
 <style>
   :root{
-    --bg:#f3efe6; --panel:#faf7f0; --panel-2:#efeae0;
-    --line:#e2dcd0; --line-soft:#ece6db;
-    --ink:#1f1d1a; --ink-dim:#4d4840; --muted:#787168;
-    --accent:#3b82f6; --accent-deep:#1d4ed8; --accent-soft:rgba(59,130,246,.14);
-    --good:#16a34a; --code:#111114; --code-ink:#f4f4f6; --code-muted:#828290;
-    --shadow:0 1px 2px rgba(31,29,26,.05),0 18px 40px -20px rgba(31,29,26,.2);
+    --bg:#f6f3ec; --panel:#fcfbf8; --panel-2:#efeae0;
+    --line:#e3ddd2; --line-soft:#ece7dd;
+    --ink:#1f1d1a; --ink-dim:#565149; --muted:#6b655b;
+    --accent:#2e6be6; --accent-deep:#1f56c9; --accent-soft:#e8effc;
+    --good:#1f9d55; --warn:#c77414; --crit:#c84040;
+    --violet:#7c3aed; --cyan:#0284c7; --indigo:#4f46e5; --teal:#0d9488;
+    --code:#111318; --code-ink:#f1f4f9; --code-muted:#8b93a6;
+    --shadow:0 4px 18px rgba(31,29,26,.08),0 1px 3px rgba(31,29,26,.05);
+    --shadow-lg:0 22px 52px -22px rgba(31,29,26,.22);
     color-scheme:light dark;
   }
   @media (prefers-color-scheme:dark){
     :root{
-      --bg:#09090b; --panel:#111114; --panel-2:#18181d;
-      --line:#27272e; --line-soft:#1d1d24;
-      --ink:#f4f4f6; --ink-dim:#b4b4c0; --muted:#828290;
-      --accent:#3b82f6; --accent-deep:#60a5fa; --accent-soft:rgba(59,130,246,.14);
-      --good:#34d399; --code:#111114; --code-ink:#f4f4f6; --code-muted:#828290;
-      --shadow:0 18px 48px -20px rgba(0,0,0,.92);
+      --bg:#0e1013; --panel:#16191e; --panel-2:#1e2229;
+      --line:#262b33; --line-soft:#1e2229;
+      --ink:#e9ecf1; --ink-dim:#b8c0cc; --muted:#919aa8;
+      --accent:#5b8def; --accent-deep:#7aa3f2; --accent-soft:#1c2a45;
+      --good:#3fb97f; --warn:#e5a44b; --crit:#e46868;
+      --violet:#a78bfa; --cyan:#38bdf8; --indigo:#818cf8; --teal:#2dd4bf;
+      --code:#0b0d11; --code-ink:#e9ecf1; --code-muted:#828b9c;
+      --shadow:0 8px 26px rgba(0,0,0,.45);
+      --shadow-lg:0 26px 60px -22px rgba(0,0,0,.78);
     }
   }
   *{box-sizing:border-box}
   html{scroll-behavior:smooth}
   body{
-    margin:0; font:15.5px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    margin:0;
+    font:15.5px/1.62 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
     color:var(--ink);
-    background:radial-gradient(1080px 580px at 92% -6%, rgba(59,130,246,.09), transparent 56%), var(--bg);
-    background-attachment:fixed; -webkit-font-smoothing:antialiased;
+    background:
+      radial-gradient(960px 540px at 92% -8%, color-mix(in srgb,var(--accent) 11%,transparent), transparent 58%),
+      radial-gradient(640px 420px at 8% 12%, color-mix(in srgb,var(--cyan) 7%,transparent), transparent 60%),
+      var(--bg);
+    background-attachment:fixed;
+    -webkit-font-smoothing:antialiased;
   }
   a{color:var(--accent-deep)}
   img{max-width:100%;height:auto;display:block}
-  code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em}
-  .wrap{max-width:1120px;margin:0 auto;padding:0 1.25rem}
+  code{
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    font-size:.88em;
+    background:color-mix(in srgb,var(--panel-2) 78%,transparent);
+    border:1px solid var(--line-soft);
+    padding:.08rem .35rem;
+    border-radius:6px;
+  }
+  .wrap{max-width:1140px;margin:0 auto;padding:0 1.35rem}
 
   /* Nav */
   nav{
-    position:sticky;top:0;z-index:10;
-    background:color-mix(in srgb,var(--bg) 86%,transparent);
-    backdrop-filter:blur(10px);
+    position:sticky;top:0;z-index:20;
+    background:color-mix(in srgb,var(--bg) 82%,transparent);
+    -webkit-backdrop-filter:blur(14px) saturate(150%);
+    backdrop-filter:blur(14px) saturate(150%);
     border-bottom:1px solid var(--line);
   }
-  nav .wrap{display:flex;align-items:center;justify-content:space-between;height:76px;gap:16px}
-  nav .logo{height:50px;width:auto}
+  nav .wrap{display:flex;align-items:center;justify-content:space-between;height:72px;gap:16px}
+  nav .logo{height:46px;width:auto}
   nav ul{list-style:none;display:flex;gap:1.25rem;margin:0;padding:0;align-items:center}
-  nav a{text-decoration:none;color:var(--ink-dim);font-weight:600;font-size:.95rem}
+  nav a{text-decoration:none;color:var(--ink-dim);font-weight:600;font-size:.94rem;transition:color .14s}
   nav a:hover{color:var(--ink)}
 
   /* Buttons */
   .btn{
     display:inline-flex;align-items:center;justify-content:center;gap:8px;
-    padding:.7rem 1.15rem;border-radius:11px;font-weight:600;font-size:.95rem;
-    text-decoration:none;border:1px solid var(--line);transition:.15s;white-space:nowrap;
+    padding:.72rem 1.2rem;border-radius:11px;font-weight:600;font-size:.95rem;
+    text-decoration:none;border:1px solid var(--line);transition:.15s;white-space:nowrap;cursor:pointer;
   }
   .btn-primary{
-    background:linear-gradient(180deg,#2563eb,#1d4ed8);border-color:transparent;color:#fff;
+    background:linear-gradient(180deg,#2e6be6,#1f56c9);border-color:transparent;color:#fff;
+    box-shadow:0 8px 22px -10px color-mix(in srgb,var(--accent) 65%,transparent);
   }
   .btn-primary:hover{
-    color:#fff;filter:brightness(1.08);
-    box-shadow:0 0 22px 0 color-mix(in srgb,var(--accent) 45%,transparent);
+    color:#fff;filter:brightness(1.07);
+    box-shadow:0 10px 26px -8px color-mix(in srgb,var(--accent) 70%,transparent);
+    transform:translateY(-1px);
   }
   .btn-ghost{background:var(--panel);color:var(--ink)}
   .btn-ghost:hover{border-color:var(--accent);color:var(--accent-deep);background:var(--panel-2)}
-  .btn-sm{padding:.45rem .85rem;border-radius:9px;font-size:.88rem}
+  .btn-sm{padding:.46rem .9rem;border-radius:9px;font-size:.88rem}
 
   /* Hero */
-  .hero{padding:4rem 0 2.75rem}
-  .hero .wrap{display:grid;grid-template-columns:1fr 1.18fr;gap:2.4rem;align-items:center}
+  .hero{padding:3.8rem 0 3rem}
+  .hero .wrap{display:grid;grid-template-columns:1.02fr 1.16fr;gap:2.5rem;align-items:center}
+  .hero .wrap > *,.grid3 > *,.install-grid > *,.gal > *,.pkg-grid > *{min-width:0}
   .eyebrow{
-    display:inline-flex;align-items:center;gap:8px;padding:4px 10px;border-radius:999px;
-    background:var(--accent-soft);color:var(--accent-deep);
-    font-weight:700;letter-spacing:.05em;text-transform:uppercase;font-size:.75rem;
+    display:inline-flex;align-items:center;gap:8px;padding:5px 12px;border-radius:999px;
+    background:color-mix(in srgb,var(--good) 12%,var(--panel));
+    border:1px solid color-mix(in srgb,var(--good) 28%,var(--line));
+    color:var(--ink-dim);font-weight:700;letter-spacing:.03em;font-size:.78rem;
   }
-  h1{font-size:clamp(2.1rem,4.3vw,3.2rem);line-height:1.08;letter-spacing:-.025em;margin:.7rem 0 .9rem}
+  .pulse{
+    width:8px;height:8px;border-radius:50%;background:var(--good);
+    box-shadow:0 0 0 3px color-mix(in srgb,var(--good) 24%,transparent);
+    flex:0 0 auto;
+  }
+  h1{font-size:clamp(2.15rem,4.3vw,3.3rem);line-height:1.07;letter-spacing:-.03em;margin:.85rem 0 1rem}
   h1 em{font-style:normal;color:var(--accent)}
-  .lead{font-size:1.1rem;color:var(--ink-dim);margin:0 0 1.4rem;max-width:54ch}
-  .cta{display:flex;gap:.65rem;flex-wrap:wrap;align-items:center}
-  .shot{border-radius:16px;box-shadow:var(--shadow);border:1px solid var(--line);overflow:hidden;background:var(--panel)}
-  .facts{display:flex;flex-wrap:wrap;gap:.55rem 1.3rem;margin-top:1.35rem;color:var(--muted);font-size:.9rem}
-  .facts span::before{content:"✓ ";color:var(--good);font-weight:700}
+  .lead{font-size:1.08rem;color:var(--ink-dim);margin:0 0 1.45rem;max-width:54ch}
+  .cta{display:flex;gap:.7rem;flex-wrap:wrap;align-items:center}
+  .shot{
+    border-radius:18px;box-shadow:var(--shadow-lg);border:1px solid var(--line);
+    overflow:hidden;background:var(--panel);padding:6px;
+  }
+  .shot img{border-radius:12px}
+  .facts{display:flex;flex-wrap:wrap;gap:.55rem 1.25rem;margin-top:1.45rem;color:var(--muted);font-size:.88rem}
+  .facts span{display:inline-flex;align-items:center;gap:5px}
+  .facts span::before{content:"✓";color:var(--good);font-weight:700}
 
   /* Sections & cards */
-  section{padding:3.5rem 0}
+  section{padding:3.6rem 0}
   section.alt{background:var(--panel);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
-  h2{font-size:clamp(1.55rem,2.9vw,2.1rem);letter-spacing:-.02em;margin:0 0 .45rem}
-  .sub{color:var(--ink-dim);margin:0 0 2rem;font-size:1.03rem;max-width:70ch}
-  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:1.15rem}
-  .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:1.35rem;box-shadow:var(--shadow)}
+  .sec-k{font-size:.76rem;font-weight:700;text-transform:uppercase;letter-spacing:1.4px;color:var(--accent-deep);margin-bottom:.35rem}
+  h2{font-size:clamp(1.55rem,2.9vw,2.15rem);letter-spacing:-.025em;margin:0 0 .45rem}
+  .sub{color:var(--ink-dim);margin:0 0 2rem;font-size:1.02rem;max-width:70ch}
+  .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.15rem}
+  .card{
+    background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:1.35rem;
+    box-shadow:var(--shadow);transition:border-color .16s,transform .16s;
+  }
   section.alt .card{background:var(--bg)}
-  .card h3{margin:.15rem 0 .4rem;font-size:1.05rem}
-  .card p{margin:0;color:var(--ink-dim);font-size:.94rem}
+  .card:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--line));transform:translateY(-2px)}
+  .card h3{margin:.15rem 0 .45rem;font-size:1.05rem}
+  .card p{margin:0;color:var(--ink-dim);font-size:.93rem}
+
+  /* Semantic Icon Badges matching Flux App */
   .ic{
-    width:38px;height:38px;border-radius:10px;margin-bottom:.7rem;
-    background:var(--accent-soft);color:var(--accent-deep);
+    width:40px;height:40px;border-radius:11px;margin-bottom:.8rem;
+    background:color-mix(in srgb,var(--accent) 14%,transparent);
+    color:var(--accent-deep);
+    border:1px solid color-mix(in srgb,var(--accent) 24%,transparent);
     display:grid;place-items:center;
   }
-  .ic svg{width:19px;height:19px}
+  .ic svg{width:20px;height:20px}
+  .ic.tone-cyan{background:color-mix(in srgb,var(--cyan) 14%,transparent);color:var(--cyan);border-color:color-mix(in srgb,var(--cyan) 26%,transparent)}
+  .ic.tone-good{background:color-mix(in srgb,var(--good) 14%,transparent);color:var(--good);border-color:color-mix(in srgb,var(--good) 26%,transparent)}
+  .ic.tone-violet{background:color-mix(in srgb,var(--violet) 14%,transparent);color:var(--violet);border-color:color-mix(in srgb,var(--violet) 26%,transparent)}
+  .ic.tone-indigo{background:color-mix(in srgb,var(--indigo) 14%,transparent);color:var(--indigo);border-color:color-mix(in srgb,var(--indigo) 26%,transparent)}
+  .ic.tone-warn{background:color-mix(in srgb,var(--warn) 15%,transparent);color:var(--warn);border-color:color-mix(in srgb,var(--warn) 28%,transparent)}
+  .ic.tone-teal{background:color-mix(in srgb,var(--teal) 14%,transparent);color:var(--teal);border-color:color-mix(in srgb,var(--teal) 26%,transparent)}
 
-  /* Install */
+  /* Install & Packages */
   .install-grid{display:grid;grid-template-columns:1fr 1fr;gap:1.15rem}
-  .tab{background:var(--code);color:var(--code-ink);border-radius:14px;padding:1.1rem 1.25rem;border:1px solid #27272e;min-width:0}
-  .hero .wrap > *,.grid3 > *,.install-grid > *,.gal > *{min-width:0}
-  .tab h3{margin:0 0 .6rem;font-size:.98rem;color:#93c5fd;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
-  .tab small{color:var(--code-muted);font-weight:500}
-  pre{margin:0;white-space:pre;overflow-x:auto;max-width:100%;font:.88rem/1.62 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--code-ink)}
+  .tab{background:var(--code);color:var(--code-ink);border-radius:15px;padding:1.15rem 1.25rem;border:1px solid #262b35;min-width:0;box-shadow:var(--shadow)}
+  .tab-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:.65rem;flex-wrap:wrap}
+  .tab-head h3{margin:0;font-size:.98rem;color:#93c5fd;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .tab-head small{color:var(--code-muted);font-weight:500}
+  .copy-btn{
+    background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);color:#d7deea;
+    border-radius:8px;padding:3px 10px;font-size:.78rem;font-weight:600;cursor:pointer;font-family:inherit;transition:.14s;
+  }
+  .copy-btn:hover{background:rgba(91,141,239,.24);border-color:#60a5fa;color:#fff}
+  pre{margin:0;white-space:pre;overflow-x:auto;max-width:100%;font:.86rem/1.64 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--code-ink)}
   pre .c{color:var(--code-muted)}
   pre .k{color:#60a5fa;font-weight:700}
 
+  .pkg-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem;margin-top:1.35rem}
+  .pkg{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:1.05rem 1.15rem}
+  .pkg-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:.35rem}
+  .pkg b{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.95rem}
+  .badge{font-size:.72rem;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent-deep)}
+  .badge.good{background:color-mix(in srgb,var(--good) 14%,transparent);color:var(--good)}
+  .badge.violet{background:color-mix(in srgb,var(--violet) 14%,transparent);color:var(--violet)}
+  .pkg p{margin:0;font-size:.89rem;color:var(--ink-dim)}
+
   /* Gallery */
   .gal{display:grid;grid-template-columns:1fr 1fr;gap:1.35rem}
-  .gal figure{margin:0;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px;box-shadow:var(--shadow)}
+  .gal figure{
+    margin:0;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px;
+    box-shadow:var(--shadow);transition:border-color .16s,transform .16s;
+  }
+  .gal figure:hover{border-color:color-mix(in srgb,var(--accent) 42%,var(--line));transform:translateY(-2px)}
   .gal img{border-radius:10px;border:1px solid var(--line-soft)}
-  .gal figcaption{margin-top:.7rem;padding:0 4px 2px;color:var(--ink-dim);font-size:.93rem}
+  .gal figcaption{margin-top:.75rem;padding:0 4px 2px;color:var(--ink-dim);font-size:.92rem}
   .gal figcaption b{color:var(--ink)}
 
   /* Compare */
-  .table-wrap{width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;background:var(--bg);border:1px solid var(--line);border-radius:16px}
-  table{width:100%;min-width:520px;border-collapse:collapse;background:transparent}
-  th,td{padding:.85rem 1rem;text-align:left;border-bottom:1px solid var(--line);vertical-align:top;font-size:.95rem}
+  .table-wrap{width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;background:var(--bg);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}
+  table{width:100%;min-width:540px;border-collapse:collapse;background:transparent}
+  th,td{padding:.9rem 1.05rem;text-align:left;border-bottom:1px solid var(--line);vertical-align:top;font-size:.94rem}
   th{background:var(--panel-2);font-weight:700}
   tr:last-child td{border-bottom:0}
   td.y{color:var(--good);font-weight:600}
@@ -141,12 +207,15 @@
   .callout{
     border-left:4px solid var(--accent);background:var(--panel);border-top:1px solid var(--line);
     border-right:1px solid var(--line);border-bottom:1px solid var(--line);
-    padding:1rem 1.25rem;border-radius:12px;color:var(--ink-dim);
+    padding:1.05rem 1.3rem;border-radius:12px;color:var(--ink-dim);box-shadow:var(--shadow);
   }
-  footer{padding:2.4rem 0 3rem;color:var(--muted);font-size:.9rem;border-top:1px solid var(--line)}
+  footer{padding:2.5rem 0 3rem;color:var(--muted);font-size:.9rem;border-top:1px solid var(--line)}
   footer .wrap{display:flex;flex-wrap:wrap;gap:1rem 2rem;justify-content:space-between;align-items:center}
-  @media (max-width:900px){
-    .hero .wrap,.grid3,.install-grid,.gal{grid-template-columns:minmax(0,1fr)}
+  footer a{text-decoration:none}
+  footer a:hover{text-decoration:underline}
+
+  @media (max-width:920px){
+    .hero .wrap,.grid3,.install-grid,.gal,.pkg-grid{grid-template-columns:minmax(0,1fr)}
     nav ul li.hide{display:none}
     .hero{padding-top:2.2rem}
   }
@@ -160,10 +229,10 @@
     section{padding:2.4rem 0}
     .cta{display:grid;grid-template-columns:1fr;width:100%}
     .cta .btn{width:100%}
-    .facts{gap:.45rem 1rem;font-size:.86rem}
+    .facts{gap:.45rem 1rem;font-size:.85rem}
     .tab{padding:.95rem 1rem}
     pre{font-size:.8rem}
-    th,td{padding:.7rem .75rem;font-size:.88rem}
+    th,td{padding:.7rem .8rem;font-size:.88rem}
     footer{padding:1.8rem 0 2.2rem}
   }
 </style>
@@ -183,66 +252,71 @@
 
 <header class="hero"><div class="wrap">
   <div>
-    <div class="eyebrow">OpenWrt 25.12+ · Runs alongside LuCI</div>
+    <div class="eyebrow"><span class="pulse" aria-hidden="true"></span> OpenWrt 25.12+ · Runs alongside LuCI</div>
     <h1>Router control, <em>without the maze.</em></h1>
-    <p class="lead">Flux gives OpenWrt 25.12+ routers an offline-first visual UI with plain-language workflows, VLAN Segments, LED Configuration, and timed anti-lockout rollback over standard <code>ubus</code> / <code>rpcd</code> / UCI.</p>
+    <p class="lead">Flux gives OpenWrt 25.12+ routers an offline-first visual UI with plain-language workflows, VLAN Segments, Speed &amp; Uptime monitoring, LED Config, and timed anti-lockout rollback over native <code>ubus</code>, <code>rpcd</code>, and UCI.</p>
     <div class="cta">
       <a class="btn btn-primary" href="demo/">Try Live Demo →</a>
       <a class="btn btn-ghost" href="#install">Install on Router</a>
       <a class="btn btn-ghost" href="#tour">Screenshots</a>
     </div>
     <div class="facts">
-      <span>~276.5 KB gzipped (full suite)</span><span>OpenWrt 25.12+ (apk)</span><span>Zero cloud / offline-first</span><span>LuCI stays untouched</span><span>Auto-rollback safety</span><span>GPL-3.0</span>
+      <span>OpenWrt 25.12+ (apk)</span><span>Zero cloud / offline-first</span><span>LuCI stays untouched</span><span>Auto-rollback safety</span><span>Mobile-friendly UI</span><span>GPL-3.0</span>
     </div>
   </div>
   <div class="shot">
-    <img src="screenshots/network-map.png" alt="Flux Network Map — live status cards, 1GbE/2.5GbE physical ports, topology and router info">
+    <img src="screenshots/network-map.png" alt="Flux Network Map — live status cards, physical port speeds, topology and router info">
   </div>
 </div></header>
 
 <section id="features"><div class="wrap">
+  <div class="sec-k">Capabilities</div>
   <h2>Everything OpenWrt offers, organized clearly</h2>
-  <p class="sub">Friendly workflows with inline <b>?</b> help and collapsed advanced sections, plus <b>Where to verify in LuCI</b> breadcrumbs on every page.</p>
+  <p class="sub">Self-explanatory screens with inline <b>?</b> help, collapsible advanced options, and <b>Where to verify in LuCI</b> breadcrumbs on every page.</p>
   <div class="grid3">
     <div class="card">
-      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3"/></svg></div>
+      <div class="ic tone-cyan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3"/></svg></div>
       <h3>Overview &amp; Physical Ports</h3>
-      <p>Live internet/CGNAT status, radio summary, system CPU/RAM/storage, <code>100M</code>/<code>1GbE</code>/<code>2.5GbE</code> port links, and an interactive client drawer.</p>
+      <p>Public + private WAN IP status, color-coded <code>100M</code>/<code>1G</code>/<code>2.5G</code>/<code>10G</code> port links with learned MACs, active firewall Sessions, and live topology.</p>
     </div>
     <div class="card">
-      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l8 3v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5z"/><path d="M9 12l2 2 4-4"/></svg></div>
+      <div class="ic tone-good"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l8 3v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5z"/><path d="M9 12l2 2 4-4"/></svg></div>
       <h3>Anti-Lockout Safety</h3>
-      <p>Risky LAN, WAN, Wi-Fi, VLAN Segment, and Firewall edits apply with timed rollback confirmation and warn on pending LuCI edits.</p>
+      <p>Risky LAN, WAN, Wi-Fi, VLAN Segment, and Firewall edits apply with timed rollback confirmation, management-path checks, and concurrent LuCI edit guards.</p>
     </div>
     <div class="card">
-      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="3" width="8" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-2h12v2"/></svg></div>
-      <h3>Network Segments &amp; VLANs</h3>
-      <p>Provision isolated Guest, IoT, Kids, or Camera VLANs across DSA ports and Wi-Fi SSIDs with flat-bridge migration safety.</p>
+      <div class="ic tone-violet"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="3" width="8" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-2h12v2"/></svg></div>
+      <h3>Segments, Guest &amp; IoT VLANs</h3>
+      <p>Provision isolated Guest, IoT, Kids, or Camera VLANs across DSA ports and SSIDs, with automatic subnet clash detection and flat-bridge migration.</p>
     </div>
     <div class="card">
-      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8.8a16 16 0 0120 0M5 12.3a11 11 0 0114 0M8.5 15.8a6 6 0 017 0"/><circle cx="12" cy="19.5" r="1.2" fill="currentColor"/></svg></div>
-      <h3>Wi-Fi, Mesh &amp; Channels</h3>
-      <p>Multi-band / All-Bands SSIDs, WPA2/WPA3/6 GHz security, channel congestion scanner, AP/Repeater modes, QR sharing, and <code>flux-mesh</code>.</p>
+      <div class="ic tone-indigo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8.8a16 16 0 0120 0M5 12.3a11 11 0 0114 0M8.5 15.8a6 6 0 017 0"/><circle cx="12" cy="19.5" r="1.2" fill="currentColor"/></svg></div>
+      <h3>Wi-Fi, Mesh &amp; Operation Mode</h3>
+      <p>Per-band and All-Bands SSIDs, 6 GHz WPA3, Channel Scanner, Wired Dumb AP, Wireless WDS/Repeater mode, QR sharing, and <code>flux-mesh</code>.</p>
     </div>
     <div class="card">
-      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/></svg></div>
-      <h3>Firewall, VPN &amp; QoS</h3>
-      <p><code>fw4</code> zone matrix &amp; hardware offloading, WireGuard server/client/QR, OpenVPN, Tailscale, CAKE SQM, Adblock/BanIP, and parental schedules.</p>
+      <div class="ic tone-warn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/></svg></div>
+      <h3>Devices, Parental &amp; Firewall</h3>
+      <p>Independent Pause Internet, overnight Parental Schedules, per-device Bandwidth Limits, Block/Kick/Wake, <code>fw4</code> zones, WireGuard, OpenVPN, Tailscale, and Adblock.</p>
     </div>
     <div class="card">
-      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 00-.1-1.3l2-1.6-2-3.4-2.4 1a7 7 0 00-2.3-1.3L13.8 2h-3.6l-.4 2.4a7 7 0 00-2.3 1.3l-2.4-1-2 3.4 2 1.6A7 7 0 005 12a7 7 0 00.1 1.3l-2 1.6 2 3.4 2.4-1a7 7 0 002.3 1.3l.4 2.4h3.6l.4-2.4a7 7 0 002.3-1.3l2.4 1 2-3.4-2-1.6c.1-.4.1-.9.1-1.3z"/></svg></div>
-      <h3>LED Config, System &amp; Logs</h3>
-      <p>Night Mode, LuCI-style LED rules &amp; Device picker, USB SMB/DLNA, Services/Cron, Firmware backups, <code>apk</code> Software updates, and System/Kernel logs.</p>
+      <div class="ic tone-teal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l5-5 4 4 7-8"/><path d="M16 8h4v4"/></svg></div>
+      <h3>Speed, Uptime &amp; System Tools</h3>
+      <p>RAM-friendly WAN outage &amp; speed tests (<code>speedtest-netperf</code> / <code>iperf3</code>), CAKE SQM, LED Night Mode, USB SMB/DLNA, <code>apk</code> updates, and kernel/system logs.</p>
     </div>
   </div>
 </div></section>
 
 <section class="alt" id="install"><div class="wrap">
+  <div class="sec-k">Installation</div>
   <h2>Install in 60 seconds</h2>
-  <p class="sub">Requires <b>OpenWrt 25.12+</b> (<code>apk</code>). Run on your router via SSH or <b>LuCI → System → Custom Commands</b>.</p>
+  <p class="sub">Built for <b>OpenWrt 25.12+</b> (<code>apk</code>). Run on your router via SSH or <b>LuCI → System → Custom Commands</b>.</p>
   <div class="install-grid">
     <div class="tab">
-      <h3>One-line installer <small>recommended</small></h3>
+      <div class="tab-head">
+        <h3>One-line installer <small>recommended</small></h3>
+        <button class="copy-btn" type="button" data-copy="wget -qO- https://ipankajkumar93.github.io/flux/install.sh | sh">Copy</button>
+      </div>
 <pre><span class="c"># installs key + feed idempotently and adds flux-full</span>
 <span class="k">wget -qO- https://ipankajkumar93.github.io/flux/install.sh | sh</span>
 
@@ -251,7 +325,10 @@
 <span class="c"># wget -qO- .../install.sh | sh -s -- --with-mesh</span></pre>
     </div>
     <div class="tab">
-      <h3>Manual feed setup <small>OpenWrt 25.12+ apk</small></h3>
+      <div class="tab-head">
+        <h3>Manual feed setup <small>OpenWrt 25.12+ apk</small></h3>
+        <button class="copy-btn" type="button" data-copy="mkdir -p /etc/apk/keys /etc/apk/repositories.d &amp;&amp; wget -O /etc/apk/keys/flux.pem https://ipankajkumar93.github.io/flux/keys/flux.pem &amp;&amp; echo 'https://ipankajkumar93.github.io/flux/apk/packages.adb' > /etc/apk/repositories.d/flux.list &amp;&amp; apk update &amp;&amp; apk add flux-full">Copy</button>
+      </div>
 <pre>mkdir -p /etc/apk/keys /etc/apk/repositories.d
 wget -O /etc/apk/keys/flux.pem \
   https://ipankajkumar93.github.io/flux/keys/flux.pem
@@ -260,49 +337,82 @@ echo 'https://ipankajkumar93.github.io/flux/apk/packages.adb' \
 apk update &amp;&amp; <span class="k">apk add flux-full</span></pre>
     </div>
   </div>
-  <p style="margin-top:1.15rem;color:var(--ink-dim)">Open <code>https://&lt;router-ip&gt;/flux/</code> (or <code>http://</code> for minimal <code>flux</code>) and sign in with your router's <code>root</code> password. Prefer offline <code>.apk</code> files? Grab them from <a href="https://github.com/ipankajkumar93/flux/releases">GitHub Releases</a>. Uninstall cleanly anytime with <code>apk del flux-mesh flux-full flux</code> — LuCI remains untouched at <code>/cgi-bin/luci</code>.</p>
+
+  <div class="pkg-grid">
+    <div class="pkg">
+      <div class="pkg-top"><b>flux</b><span class="badge">Core UI</span></div>
+      <p>Lightweight offline static UI + least-privilege <code>rpcd</code> ACLs, served over HTTP alongside LuCI.</p>
+    </div>
+    <div class="pkg">
+      <div class="pkg-top"><b>flux-full</b><span class="badge good">Recommended</span></div>
+      <p>Adds TLS/HTTPS redirect support, kernel FDB/ARP client accuracy (<code>flux.clients</code>), and WAN Uptime &amp; Speed probes.</p>
+    </div>
+    <div class="pkg">
+      <div class="pkg-top"><b>flux-mesh</b><span class="badge violet">Add-on</span></div>
+      <p>Optional controller/agent plugin inside Wi-Fi &amp; Mesh for managing multi-node OpenWrt mesh networks.</p>
+    </div>
+  </div>
+
+  <p style="margin-top:1.15rem;color:var(--ink-dim)">Open <code>https://&lt;router-ip&gt;/flux/</code> (or <code>http://</code> for core <code>flux</code>) and sign in with your router's <code>root</code> password. Prefer offline <code>.apk</code> files? Grab them from <a href="https://github.com/ipankajkumar93/flux/releases">GitHub Releases</a>. Uninstall cleanly anytime with <code>apk del flux-mesh flux-full flux</code> — LuCI remains untouched at <code>/cgi-bin/luci</code>.</p>
 </div></section>
 
 <section id="tour"><div class="wrap">
+  <div class="sec-k">Visual Tour</div>
   <h2>Screenshots</h2>
-  <p class="sub">Captured directly from the current Flux UI — or click <a href="demo/">Try Live Demo</a> to interact with every screen in your browser.</p>
+  <p class="sub">Captured directly from Flux — or launch the <a href="demo/">Interactive Live Demo</a> to test every screen and drawer in your browser.</p>
   <div class="gal">
-    <figure><img loading="lazy" src="screenshots/devices.png" alt="Devices screen"><figcaption><b>Devices.</b> Fixed IP reservations, internet blocks, Wi-Fi kick, and Wake-on-LAN.</figcaption></figure>
-    <figure><img loading="lazy" src="screenshots/wireless.png" alt="Wireless settings"><figcaption><b>Wireless.</b> Multi-band SSIDs, security modes, channels, and TX power.</figcaption></figure>
-    <figure><img loading="lazy" src="screenshots/segments.png" alt="Network Segments"><figcaption><b>Network Segments.</b> Isolated VLAN + Wi-Fi templates with DSA port mapping.</figcaption></figure>
+    <figure><img loading="lazy" src="screenshots/devices.png" alt="Devices screen"><figcaption><b>Devices &amp; Drawer.</b> Fixed IP reservations, bandwidth limits, pause internet, block, Wi-Fi kick, and Wake-on-LAN.</figcaption></figure>
+    <figure><img loading="lazy" src="screenshots/wireless.png" alt="Wireless settings"><figcaption><b>Wireless.</b> Multi-band / All-Bands SSIDs, WPA2/WPA3 security, channels, and TX power.</figcaption></figure>
+    <figure><img loading="lazy" src="screenshots/segments.png" alt="Network Segments"><figcaption><b>Network Segments.</b> Isolated VLAN + Wi-Fi templates with interactive DSA port mapping.</figcaption></figure>
     <figure><img loading="lazy" src="screenshots/leds.png" alt="LED Configuration"><figcaption><b>LED Configuration.</b> Night Mode, triggers, and LuCI-style Device picker.</figcaption></figure>
-    <figure><img loading="lazy" src="screenshots/firewall.png" alt="Firewall"><figcaption><b>Firewall.</b> <code>fw4</code> zones, forwarding rules, and hardware offloading.</figcaption></figure>
-    <figure><img loading="lazy" src="screenshots/vpn.png" alt="VPN"><figcaption><b>VPN.</b> WireGuard server/client setup, OpenVPN, policy routing, and Tailscale.</figcaption></figure>
-    <figure><img loading="lazy" src="screenshots/traffic.png" alt="Traffic Monitor"><figcaption><b>Traffic Monitor.</b> Live 1-second HiDPI throughput chart and interface totals.</figcaption></figure>
-    <figure><img loading="lazy" src="screenshots/parental.png" alt="Parental Controls"><figcaption><b>Parental Controls.</b> Weekly per-device internet schedules and instant pause.</figcaption></figure>
-    <figure><img loading="lazy" src="screenshots/software.png" alt="Software"><figcaption><b>Software.</b> Self-updates, 1-click Feature Apps, and <code>apk</code> search.</figcaption></figure>
-    <figure><img loading="lazy" src="screenshots/command-palette.png" alt="Command palette"><figcaption><b>⌘K Command Palette.</b> Jump to any screen, theme toggle, or tool in a keystroke.</figcaption></figure>
+    <figure><img loading="lazy" src="screenshots/firewall.png" alt="Firewall"><figcaption><b>Firewall.</b> <code>fw4</code> zones, port forwards, forwarding rules, and hardware offloading.</figcaption></figure>
+    <figure><img loading="lazy" src="screenshots/vpn.png" alt="VPN"><figcaption><b>VPN.</b> WireGuard server/client setup with QR export, OpenVPN, PBR, and Tailscale.</figcaption></figure>
+    <figure><img loading="lazy" src="screenshots/traffic.png" alt="Traffic Monitor"><figcaption><b>Traffic &amp; Speed.</b> Live 1-second HiDPI throughput chart, Speed &amp; Uptime log, and CAKE QoS.</figcaption></figure>
+    <figure><img loading="lazy" src="screenshots/parental.png" alt="Parental Controls"><figcaption><b>Parental Controls.</b> Simultaneous pause internet, weekly schedules, block, and bandwidth caps.</figcaption></figure>
+    <figure><img loading="lazy" src="screenshots/software.png" alt="Software"><figcaption><b>Software.</b> Self-updates, 1-click Feature Apps, and <code>apk</code> package search.</figcaption></figure>
+    <figure><img loading="lazy" src="screenshots/command-palette.png" alt="Command palette"><figcaption><b>⌘K Global Search.</b> Jump to any setting, tab, or theme toggle in a keystroke.</figcaption></figure>
   </div>
 </div></section>
 
 <section class="alt"><div class="wrap">
+  <div class="sec-k">Side by Side</div>
   <h2>Flux vs. LuCI</h2>
-  <p class="sub">Use both side by side — Flux reads and writes the exact same <code>/etc/config/*</code> and <code>ubus</code> APIs as LuCI.</p>
+  <p class="sub">Use both seamlessly — Flux reads and writes the exact same <code>/etc/config/*</code> files and <code>ubus</code> APIs as LuCI.</p>
   <div class="table-wrap">
   <table>
     <tr><th></th><th>Flux</th><th>LuCI</th></tr>
-    <tr><td>Household-friendly UX</td><td class="y">Task-based layout, plain-language labels &amp; <code>?</code> help</td><td>Engineer-oriented</td></tr>
-    <tr><td>Visual Network Map &amp; VLAN Segments</td><td class="y">Included (with physical port link speeds)</td><td>Separate raw forms</td></tr>
-    <tr><td>Anti-lockout rollback</td><td class="y">Automatic countdown + reachability probe + LuCI conflict guard</td><td>Manual confirm dialog</td></tr>
+    <tr><td>Household-friendly UX</td><td class="y">Task-based layout, plain-language labels &amp; <code>?</code> tooltips</td><td>Engineer-oriented</td></tr>
+    <tr><td>Overview, Ports &amp; Double-NAT</td><td class="y">100M/1G/2.5G/10G port links, Sessions, Public + private WAN IP</td><td>Separate status pages</td></tr>
+    <tr><td>Parental, Pause &amp; Bandwidth Caps</td><td class="y">Unified per-device drawer + simultaneous pause &amp; schedule</td><td>Manual firewall / nftables rules</td></tr>
+    <tr><td>Anti-lockout rollback</td><td class="y">Timed countdown + reachability probe + external LuCI edit guard</td><td>Manual confirm dialog</td></tr>
     <tr><td>Read-only user support</td><td class="y"><code>flux-readonly</code> ACL badge &amp; gated controls</td><td>ACL-based</td></tr>
-    <tr><td>Coexistence on OpenWrt 25.12+</td><td class="y" colspan="2">Runs at <code>/flux/</code> alongside <code>/cgi-bin/luci</code> with clean uninstall</td></tr>
+    <tr><td>Coexistence on OpenWrt 25.12+</td><td class="y" colspan="2">Runs at <code>/flux/</code> alongside <code>/cgi-bin/luci</code> with clean <code>apk</code> uninstall</td></tr>
   </table>
   </div>
 </div></section>
 
 <section><div class="wrap">
-  <div class="callout"><b>Beta on OpenWrt 25.12+:</b> Flux talks to documented OpenWrt UCI, <code>ubus</code>, <code>fw4</code>, and <code>iwinfo</code> APIs. Hardware reports and bug issues are welcome on <a href="https://github.com/ipankajkumar93/flux/issues">GitHub Issues</a>.</div>
+  <div class="callout"><b>OpenWrt 25.12+ Native:</b> Flux talks strictly to documented OpenWrt UCI, <code>ubus</code>, <code>fw4</code>, and <code>iwinfo</code> APIs with least-privilege ACLs. Hardware reports and issues are welcome on <a href="https://github.com/ipankajkumar93/flux/issues">GitHub Issues</a>.</div>
 </div></section>
 
 <footer><div class="wrap">
   <div><picture><source srcset="logo-dark.svg" media="(prefers-color-scheme: dark)"><img src="logo.svg" alt="Flux" style="height:40px;margin-bottom:.5rem"></picture><br>Maintained by Pankaj Kumar · GPL-3.0-or-later</div>
   <div><a href="https://github.com/ipankajkumar93/flux">GitHub</a> · <a href="demo/">Live Demo</a> · <a href="https://github.com/ipankajkumar93/flux/releases">Releases</a> · <a href="keys/">Signing keys</a></div>
 </div></footer>
+
+<script>
+  document.querySelectorAll('.copy-btn[data-copy]').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      var text = btn.getAttribute('data-copy') || '';
+      if (!navigator.clipboard) return;
+      navigator.clipboard.writeText(text).then(function() {
+        var prev = btn.textContent;
+        btn.textContent = 'Copied!';
+        setTimeout(function() { btn.textContent = prev; }, 1600);
+      }).catch(function() {});
+    });
+  });
+</script>
 
 </body>
 </html>

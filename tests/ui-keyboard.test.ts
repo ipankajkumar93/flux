@@ -141,6 +141,8 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(siteSrc, /class="table-wrap"/);
   assert.match(siteSrc, /@media \(max-width:600px\)/);
   assert.match(siteSrc, /min-width:0/);
+  assert.match(siteSrc, /ic tone-cyan/);
+  assert.match(siteSrc, /pkg-grid/);
   assert.doesNotMatch(siteSrc, /Krish Paul/i);
 
   // Overview device clicks preserve "This Router" panel and open drawer only; ports carry speed tier color + Connected
