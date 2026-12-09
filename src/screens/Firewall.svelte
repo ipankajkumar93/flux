@@ -454,9 +454,6 @@
   .fw-zf { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   .fw-zf select { width: 100%; min-width: 0; }
   @media (max-width: 420px) { .fw-zgrid { grid-template-columns: 1fr 1fr; } }
-</style>
-
-<style>
   .chip-x { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 0 2px; font-size: 11px; }
   tr.offline b { color: var(--muted); }
   tr.srcrow td { border-top: 0; padding-top: 0; }

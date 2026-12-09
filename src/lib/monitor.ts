@@ -170,15 +170,15 @@ export function summarizeDowntime(events: WanEvent[], nowSec = Math.floor(Date.n
     if (ev.action === 'down') {
       outageCount++;
       openDownTs = ev.ts;
-      lastOutage = ev;
+      lastOutage = { ...ev };
     } else if (ev.action === 'up') {
       if (ev.durationSec > 0) {
         totalDowntimeSec += ev.durationSec;
-        if (lastOutage) lastOutage = { ...lastOutage, durationSec: ev.durationSec };
+        if (lastOutage) lastOutage.durationSec = ev.durationSec;
       } else if (openDownTs !== null && ev.ts > openDownTs) {
         const d = ev.ts - openDownTs;
         totalDowntimeSec += d;
-        if (lastOutage) lastOutage = { ...lastOutage, durationSec: d };
+        if (lastOutage) lastOutage.durationSec = d;
       }
       openDownTs = null;
     }
@@ -189,7 +189,7 @@ export function summarizeDowntime(events: WanEvent[], nowSec = Math.floor(Date.n
     currentlyDown = true;
     const openDur = nowSec - openDownTs;
     totalDowntimeSec += openDur;
-    if (lastOutage) lastOutage = { ...lastOutage, durationSec: openDur };
+    if (lastOutage) lastOutage.durationSec = openDur;
   }
 
   let availabilityPct: number | null = null;
