@@ -1,0 +1,122 @@
+name: Deploy Pages (Site & Demo)
+
+# Fast deployment of the marketing page (site/), screenshots, and live mock demo
+# to GitHub Pages WITHOUT rebuilding OpenWrt .apk packages in Docker.
+#
+# Preserves the live signed apk feed (/apk/, /snapshot/, /keys/) already hosted on
+# GitHub Pages so install.sh and router feeds stay untouched.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    paths:
+      - 'site/**'
+      - 'docs/screenshots/**'
+      - '.github/workflows/pages.yml'
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  pages:
+    name: Build demo & deploy GitHub Pages
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Determine demo version
+        id: ver
+        run: |
+          VERSION="$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null | sed 's/^v//')"
+          [ -n "$VERSION" ] || VERSION="$(node -e "console.log(require('./package.json').version)" 2>/dev/null || true)"
+          [ -n "$VERSION" ] || VERSION="0.1.0"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies & build mock UI demo
+        env:
+          APP_VERSION: ${{ steps.ver.outputs.version }}
+        run: npm ci && VITE_MOCK=true npx vite build --outDir _site/demo
+
+      - name: Preserve live apk feed from GitHub Pages / latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAGES_BASE: https://ipankajkumar93.github.io/flux
+        run: |
+          set -eux
+          mkdir -p _site/apk _site/snapshot
+
+          # 1. Fetch the currently published signed apk index from GitHub Pages.
+          if ! curl -fsSL "$PAGES_BASE/apk/packages.adb" -o _site/apk/packages.adb; then
+            echo "::error::Could not fetch live $PAGES_BASE/apk/packages.adb — aborting so the router apk feed is not wiped. Run 'Release packages' once if Pages has never been deployed."
+            exit 1
+          fi
+          [ -s _site/apk/packages.adb ] || { echo "::error::Fetched packages.adb is empty"; exit 1; }
+
+          # 2. Discover .apk filenames (from manifest.txt if present, else latest GitHub Release assets).
+          FILES=""
+          if curl -fsSL "$PAGES_BASE/apk/manifest.txt" -o /tmp/apk-manifest.txt 2>/dev/null && [ -s /tmp/apk-manifest.txt ]; then
+            FILES="$(grep -E '\.apk$' /tmp/apk-manifest.txt || true)"
+          fi
+          if [ -z "$FILES" ]; then
+            FILES="$(gh release view --json assets --jq '.assets[].name | select(endswith(".apk"))' 2>/dev/null || true)"
+          fi
+
+          if [ -z "$FILES" ]; then
+            echo "::error::Could not determine .apk package filenames from manifest or latest release — aborting to protect /apk/."
+            exit 1
+          fi
+
+          : > _site/apk/manifest.txt
+          for f in $FILES; do
+            if ! curl -fsSL "$PAGES_BASE/apk/$f" -o "_site/apk/$f"; then
+              echo "::error::Failed to fetch live $PAGES_BASE/apk/$f — aborting so feed stays consistent with packages.adb."
+              exit 1
+            fi
+            [ -s "_site/apk/$f" ] || { echo "::error::Downloaded $f is empty"; exit 1; }
+            echo "$f" >> _site/apk/manifest.txt
+          done
+
+          cp _site/apk/* _site/snapshot/
+
+      - name: Assemble site & screenshots
+        run: |
+          set -eux
+          if [ -f keys/flux.pem ]; then
+            mkdir -p _site/keys
+            cp keys/flux.pem _site/keys/
+          fi
+          [ -d site ] && cp -r site/. _site/
+          [ -d docs/screenshots ] && { mkdir -p _site/screenshots; cp docs/screenshots/*.png _site/screenshots/; }
+          touch _site/.nojekyll
+          ls -lhR _site
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v6
+
+      - name: Upload site
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+      - name: Deploy
+        id: deploy
+        uses: actions/deploy-pages@v5

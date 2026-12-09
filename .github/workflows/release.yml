@@ -302,7 +302,8 @@ jobs:
           # packages.adb + individually signed .apk packages.
           if [ -d dist-packages/apk/feed ]; then
             cp -r dist-packages/apk/feed _site/apk
-            cp -r dist-packages/apk/feed _site/snapshot
+            (cd _site/apk && ls -1 *.apk > manifest.txt)
+            cp -r _site/apk _site/snapshot
           fi
           # Public signing key (EC P-256).
           if [ -f keys/flux.pem ]; then
