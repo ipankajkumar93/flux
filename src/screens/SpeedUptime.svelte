@@ -16,6 +16,7 @@
     downtimeCsv,
     speedHistoryCsv,
     DEFAULT_MONITOR_CONFIG,
+    DNS_ONLY_IPS,
     type MonitorSnapshot,
     type MonitorConfig,
     type SpeedBackend
@@ -37,9 +38,17 @@
   let clearTarget: 'downtime' | 'speed' | null = null;
   let clearBusy = false;
   let lastProbeMsg = '';
+  let lastSpeedCron: Exclude<MonitorConfig['speedCron'], 'off'> = 'daily';
   let destroyed = false;
 
-  const DNS_ONLY_IPS = new Set(['1.1.1.1', '1.0.0.1', '8.8.8.8', '8.8.4.4', '9.9.9.9']);
+  function toggleSpeedCron(enabled: boolean) {
+    if (enabled) {
+      cfg.speedCron = lastSpeedCron || 'daily';
+    } else {
+      if (cfg.speedCron !== 'off') lastSpeedCron = cfg.speedCron;
+      cfg.speedCron = 'off';
+    }
+  }
 
   async function resumePendingJob() {
     if (!snap?.job?.running || speedBusy) return;
@@ -74,6 +83,7 @@
       snap = await loadMonitorSnapshot();
       if (!keepForm || !origCfg) {
         cfg = { ...snap.config };
+        if (cfg.speedCron !== 'off') lastSpeedCron = cfg.speedCron;
         origCfg = JSON.stringify(cfg);
       }
       error = '';
@@ -95,10 +105,10 @@
   $: chartRuns = [...(snap?.results ?? [])].slice(0, 14).reverse();
   $: chartPeak = Math.max(20, ...chartRuns.map((r) => Math.max(r.downMbps, r.upMbps)));
   $: hasAnySpeedTool = Boolean(snap && (snap.tools.netperf || snap.tools.http || snap.tools.iperf3 || snap.tools.cli));
-  $: dnsServerWarn = cfg.iperfServer.trim() && DNS_ONLY_IPS.has(cfg.iperfServer.trim());
   $: effectiveEngine = cfg.speedBackend === 'auto'
-    ? (snap?.tools.netperf ? 'netperf' : (cfg.iperfServer.trim() && snap?.tools.iperf3 ? 'iperf3' : (snap?.tools.http ? 'http' : (snap?.preferredBackend ?? 'http'))))
+    ? (snap?.tools.http ? 'http' : (snap?.tools.netperf ? 'netperf' : (snap?.tools.iperf3 ? 'iperf3' : (snap?.preferredBackend ?? 'http'))))
     : cfg.speedBackend;
+  $: dnsServerWarn = Boolean((effectiveEngine === 'netperf' || effectiveEngine === 'iperf3') && cfg.iperfServer.trim() && DNS_ONLY_IPS.has(cfg.iperfServer.trim()));
 
   function fmtTs(sec: number): string {
     if (!sec) return '—';
@@ -125,7 +135,7 @@
     const reqBackend: SpeedBackend = overrideBackend ?? cfg.speedBackend;
     const srv = (overrideServer ?? cfg.iperfServer).trim();
     if (reqBackend === 'iperf3' && !srv) {
-      speedError = 'Enter an iperf3 server address below (for example iperf.he.net or a local iperf3 host).';
+      speedError = 'Enter an iperf3 server address below (for example ping.online.net:5201 or a local iperf3 host).';
       toast(speedError, 'error');
       return;
     }
@@ -252,9 +262,11 @@
           {snap.wanUp && !summary.currentlyDown ? 'Online' : 'Offline'}
         </span>
       </div>
-      <div class="hcard-hero">
-        <span class="hero-main mono">{summary.availabilityPct != null ? `${summary.availabilityPct.toFixed(2)}%` : '100%'}</span>
-        <small>{summary.outageCount} outage{summary.outageCount === 1 ? '' : 's'} logged</small>
+      <div>
+        <div class="hcard-hero">
+          <span class="hero-main mono">{summary.availabilityPct != null ? `${summary.availabilityPct.toFixed(2)}%` : '100%'}</span>
+        </div>
+        <div class="hcard-sub" style="margin-top:4px">{summary.outageCount} outage{summary.outageCount === 1 ? '' : 's'} logged</div>
       </div>
       <div class="hcard-foot">
         <span class="hcard-sub mono">
@@ -303,7 +315,7 @@
       <h2>Speed Test &amp; History <Help text="Supports built-in HTTPS (speed.cloudflare.com via uclient-fetch/curl), speedtest-netperf (bufferbloat latency), or iperf3. Note: low-power router CPUs may cap below full gigabit ISP speeds." /></h2>
       <div style="display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap">
         <span class="statechip {hasAnySpeedTool ? 'st-ok' : 'st-sched'}">
-          {snap.tools.netperf ? 'netperf + HTTPS ready' : snap.tools.iperf3 ? 'iperf3 + HTTPS ready' : snap.tools.http ? 'Built-in HTTPS ready' : 'Tool needed'}
+          {snap.tools.http ? (snap.tools.netperf ? 'Cloudflare HTTPS + netperf' : snap.tools.iperf3 ? 'Cloudflare HTTPS + iperf3' : 'Cloudflare HTTPS ready') : snap.tools.netperf ? 'netperf ready' : snap.tools.iperf3 ? 'iperf3 ready' : 'Tool needed'}
         </span>
         {#if snap.results.length}
           <button class="btn sm" type="button" on:click={() => downloadCsv('flux-speed-history.csv', speedHistoryCsv(snap?.results ?? []))}>Export CSV</button>
@@ -319,7 +331,7 @@
           <label class="sp-ctl">
             <span class="hint">Engine</span>
             <select bind:value={cfg.speedBackend} disabled={speedBusy}>
-              <option value="auto">Auto ({snap.tools.netperf ? 'netperf → HTTPS' : snap.tools.http ? 'Built-in HTTPS' : 'iperf3'})</option>
+              <option value="auto">Auto ({snap.tools.http ? 'Cloudflare HTTPS · Recommended' : snap.tools.netperf ? 'speedtest-netperf' : 'iperf3'})</option>
               {#if snap.tools.http}<option value="http">Built-in HTTPS (Cloudflare)</option>{/if}
               {#if snap.tools.netperf}<option value="netperf">speedtest-netperf</option>{/if}
               {#if snap.tools.iperf3}<option value="iperf3">iperf3</option>{/if}
@@ -334,7 +346,7 @@
                 class="mono"
                 class:field-err={dnsServerWarn}
                 bind:value={cfg.iperfServer}
-                placeholder={effectiveEngine === 'netperf' ? 'netperf.bufferbloat.net (auto)' : 'e.g. iperf.he.net or 192.168.1.10'}
+                placeholder={effectiveEngine === 'netperf' ? 'netperf.bufferbloat.net (auto)' : 'e.g. 192.168.1.10 or ping.online.net:5201'}
                 disabled={speedBusy}
               />
             </label>
@@ -355,7 +367,7 @@
                 <button type="button" class="btn sm ghost" style="min-width:auto;height:28px;padding:0 10px;font-size:12px" on:click={() => { cfg.iperfServer = host; }}>{host}</button>
               {/each}
             {:else}
-              {#each ['iperf.he.net', 'ping.online.net:5201'] as host}
+              {#each ['ping.online.net:5201', 'ping.online.net:5205', 'speedtest.uztelecom.uz:5202'] as host}
                 <button type="button" class="btn sm ghost" style="min-width:auto;height:28px;padding:0 10px;font-size:12px" on:click={() => { cfg.iperfServer = host; }}>{host}</button>
               {/each}
             {/if}
@@ -369,11 +381,17 @@
             <b>{cfg.iperfServer.trim()}</b> is a DNS/ping IP and does not run an iperf3/netperf speed server. Clear it or switch Engine to <b>Built-in HTTPS (Cloudflare)</b>.
           </p>
         {/if}
+        {#if effectiveEngine === 'http' && snap.tools.http && snap.tools.curl === false}
+          <div class="caution" style="margin:6px 0 12px;justify-content:space-between;flex-wrap:wrap;gap:10px">
+            <span><b>Download-only mode:</b> Built-in <span class="mono">uclient-fetch</span> cannot upload binary payloads to Cloudflare. Install <span class="mono">curl</span> for upload speed tests.</span>
+            {#if !$session.readOnly}<button class="btn sm primary" type="button" on:click={() => go('software')}>Install curl ›</button>{/if}
+          </div>
+        {/if}
       {/if}
 
       {#if !hasAnySpeedTool}
         <div class="caution" style="margin-bottom:14px;justify-content:space-between;flex-wrap:wrap;gap:12px">
-          <span><b>No speed test tool found.</b> Install <span class="mono">curl</span>, <span class="mono">speedtest-netperf</span>, or <span class="mono">iperf3</span> from Software.</span>
+          <span><b>No speed test tool found.</b> Install <span class="mono">curl</span> (recommended for Cloudflare HTTPS tests), <span class="mono">speedtest-netperf</span>, or <span class="mono">iperf3</span> from Software.</span>
           <button class="btn sm primary" type="button" on:click={() => go('software')}>Open Software ›</button>
         </div>
       {:else if speedBusy}
@@ -497,11 +515,15 @@
     {/if}
   </div>
 
-  <!-- Monitoring & Flash Storage Settings -->
+  <!-- Monitoring & Storage Settings -->
   <div class="panel" style="max-width:780px">
     <div class="panel-h">
       <h2>Monitoring &amp; Storage Options</h2>
-      <span class="statechip {cfg.persistFlash ? 'st-sched' : 'st-ok'}">{cfg.persistFlash ? 'Flash summary on' : 'RAM-only (no flash wear)'}</span>
+      <div style="display:flex;align-items:center;gap:10px;margin-left:auto;flex-wrap:wrap">
+        <span class="hint" style="font-size:12.5px">Save across reboots <Help text="Off (default): logs stay in RAM (/tmp) with zero flash wear. On: mirrors the latest 50 downtime &amp; speed entries to /etc/flux/ when states change." /></span>
+        <span class="statechip {cfg.persistFlash ? 'st-sched' : 'st-ok'}">{cfg.persistFlash ? 'Flash saved' : 'RAM-only'}</span>
+        <label class="toggle" aria-label="Save logs across reboots"><input type="checkbox" bind:checked={cfg.persistFlash} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label>
+      </div>
     </div>
     <div class="panel-b">
       <div class="form-row">
@@ -527,26 +549,35 @@
         </div>
       {/if}
 
-      <div class="form-row">
-        <div class="lbl">Keep summary across reboots<Help text="Off (default): logs stay in RAM (/tmp) with zero router flash wear. On: mirrors the latest 50 transitions and speed runs to /etc/flux/ only when states change." /></div>
-        <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={cfg.persistFlash} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div>
+      <div class="form-row" style={cfg.speedCron === 'off' ? 'border:0' : ''}>
+        <div class="lbl">Automated speed test<Help text="Optionally run speed tests automatically on a cron schedule using your selected engine (consumes data and router CPU briefly)." /></div>
+        <div class="ctl"><label class="toggle" aria-label="Enable automated speed test schedule"><input type="checkbox" checked={cfg.speedCron !== 'off'} disabled={$session.readOnly} on:change={(e) => toggleSpeedCron(e.currentTarget.checked)} /><span class="track"></span><span class="knob"></span></label></div>
       </div>
 
-      <details class="adv" style="margin-top:8px">
-        <summary>Automated speed test schedule</summary>
-        <div class="advb">
-          <div class="form-row" style="border:0">
-            <div class="lbl">Schedule<Help text="Optionally runs an off-peak test at 04:15 via cron (note: consumes data and router CPU briefly)." /></div>
-            <div class="ctl">
-              <select bind:value={cfg.speedCron} disabled={$session.readOnly}>
-                <option value="off">Off (manual only)</option>
-                <option value="daily">Daily at 04:15</option>
-                <option value="weekly">Weekly (Sunday 04:15)</option>
-              </select>
-            </div>
+      {#if cfg.speedCron !== 'off'}
+        <div class="form-row" style="border:0">
+          <div class="lbl">Schedule</div>
+          <div class="ctl" style="flex-wrap:wrap;gap:8px">
+            <select bind:value={cfg.speedCron} on:change={() => { if (cfg.speedCron !== 'off') lastSpeedCron = cfg.speedCron; }} disabled={$session.readOnly}>
+              <option value="hourly">Hourly</option>
+              <option value="every6h">Every 6 hours</option>
+              <option value="every12h">Every 12 hours</option>
+              <option value="daily">Every 24 hours (daily)</option>
+              <option value="weekly">Weekly (Sunday)</option>
+            </select>
+            {#if cfg.speedCron === 'daily' || cfg.speedCron === 'weekly'}
+              <span class="hint">at</span>
+              <input
+                type="time"
+                value={cfg.speedCronTime || '04:15'}
+                on:change={(e) => { cfg.speedCronTime = e.currentTarget.value || '04:15'; }}
+                disabled={$session.readOnly}
+                aria-label="Scheduled speed test time"
+              />
+            {/if}
           </div>
         </div>
-      </details>
+      {/if}
 
       {#if !$session.readOnly}
         <div class="form-actions">

@@ -1,11 +1,181 @@
-// Flux Mesh Wi-Fi — drives `flux.mesh` rpcd helper and optionally transitions
-// newly joined satellite routers cleanly into Wired Access Point mode.
+// Flux Mesh Wi-Fi — drives `flux.mesh` rpcd helper and `usteer` / `dawn` roaming & steering.
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]
 ));
 
-const IPV4_RE = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
+const ROAM_ASSIST_LEVELS = [
+  { v: '-80', label: '-80 dBm' },
+  { v: '-75', label: '-75 dBm' },
+  { v: '-70', label: '-70 dBm' }
+];
+
+const usteerThresholds = (level) => {
+  if (level === 'off') {
+    return { roam_scan_snr: '0', roam_trigger_snr: '0', min_snr: '0', min_snr_kick_delay: '0' };
+  }
+  const n = Number(level);
+  const v = (n === -80 || n === -75 || n === -70) ? n : -75;
+  return {
+    roam_scan_snr: String(v + 10),
+    roam_trigger_snr: String(v + 5),
+    min_snr: String(v),
+    min_snr_kick_delay: '5000'
+  };
+};
+
+const normalizeRoamAssist = (raw) => {
+  const s = String(raw == null ? '' : raw).trim();
+  if (!s || s === '0' || s === 'off') return 'off';
+  const n = Number(s);
+  if (!Number.isFinite(n) || n >= 0) return 'off';
+  if (n <= -78) return '-80';
+  if (n <= -73) return '-75';
+  return '-70';
+};
+
+const lanApIfacesFromWireless = (cfg) => {
+  const out = [];
+  for (const [sec, val] of Object.entries(cfg || {})) {
+    if (!val || val['.type'] !== 'wifi-iface') continue;
+    const mode = String(val.mode || '');
+    if (mode && mode !== 'ap') continue;
+    const net = val.network;
+    const nets = Array.isArray(net) ? net.map(String) : String(net || '').split(/\s+/).filter(Boolean);
+    if (!nets.length || nets.includes('lan')) out.push([sec, val]);
+  }
+  return out;
+};
+
+async function loadSteeringState(info, api) {
+  const rcList = await api.ubus.call('rc', 'list', {}, { retries: 0 }).catch(() => ({}));
+  const canUci = typeof api.ubus?.uciGet === 'function';
+  const [usteerRes, dawnRes] = canUci
+    ? await Promise.all([
+        api.ubus.uciGet('usteer').catch(() => null),
+        api.ubus.uciGet('dawn').catch(() => null)
+      ])
+    : [null, null];
+
+  const usteerVals = (usteerRes && usteerRes.values) || {};
+  const dawnVals = (dawnRes && dawnRes.values) || {};
+  const usteerEntry = Object.entries(usteerVals).find(([, v]) => v && v['.type'] === 'usteer');
+  const dawnMetrics = Object.entries(dawnVals).filter(([, v]) => v && v['.type'] === 'metric');
+
+  const hasUsteer = Boolean(
+    info?.usteer || info?.engine === 'usteer' || rcList?.usteer || usteerEntry
+  );
+  const hasDawn = Boolean(
+    info?.dawn || info?.engine === 'dawn' || rcList?.dawn || dawnMetrics.length > 0
+  );
+  const engine = hasUsteer ? 'usteer' : hasDawn ? 'dawn' : 'none';
+
+  if (engine === 'usteer') {
+    const secName = usteerEntry ? usteerEntry[0] : '';
+    const sec = (usteerEntry ? usteerEntry[1] : {}) || {};
+    const bandSteering = Number(sec.load_balancing_threshold || 0) > 0 && Number(sec.band_steering_threshold || 0) > 0;
+    const roamAssist = normalizeRoamAssist(sec.min_snr ?? sec.roam_trigger_snr ?? '0');
+    return { engine, usteerSection: secName, dawnVals, bandSteering, roamAssist };
+  }
+
+  if (engine === 'dawn') {
+    const secGlobal = dawnVals.global || {};
+    const secA = dawnVals['802_11a'] || {};
+    const secG = dawnVals['802_11g'] || {};
+    const bandSteering = Number(secA.initial_score || 0) > Number(secG.initial_score || 0);
+    const kicking = String(secGlobal.kicking || '0') !== '0';
+    const roamAssist = kicking ? normalizeRoamAssist(secA.low_rssi_val ?? secG.low_rssi_val ?? '-80') : 'off';
+    return { engine, usteerSection: '', dawnVals, bandSteering, roamAssist };
+  }
+
+  return { engine: 'none', usteerSection: '', dawnVals: {}, bandSteering: false, roamAssist: 'off' };
+}
+
+async function saveSteeringState(api, state, next) {
+  if (state.engine === 'none') {
+    throw new Error('Install usteer (or dawn fallback) to configure steering.');
+  }
+  const ch = await api.ubus.call('uci', 'changes', {}).catch(() => ({}));
+  const pending = (ch && ch.changes) || {};
+  for (const cfg of [state.engine, 'wireless']) {
+    if (Array.isArray(pending[cfg]) && pending[cfg].length) {
+      throw new Error(`Uncommitted changes exist in ${cfg} (e.g. from LuCI). Commit or discard them first.`);
+    }
+  }
+
+  let stagedAny = false;
+  if (state.engine === 'usteer') {
+    const vals = {
+      network: 'lan',
+      ...(next.bandSteering
+        ? {
+            assoc_steering: '1',
+            load_balancing_threshold: '1',
+            band_steering_threshold: '5',
+            band_steering_min_snr: '-65',
+            signal_diff_threshold: '8'
+          }
+        : {
+            assoc_steering: '0',
+            load_balancing_threshold: '0',
+            band_steering_threshold: '0'
+          }),
+      ...usteerThresholds(next.roamAssist)
+    };
+    if (state.usteerSection) {
+      await api.ubus.uciSet('usteer', state.usteerSection, vals);
+    } else {
+      const added = await api.ubus.uciAdd('usteer', 'usteer', undefined, {
+        syslog: '1', local_mode: '0', ipv6: '0', debug_level: '2', ...vals
+      });
+      state.usteerSection = (added && added.section) || '@usteer[0]';
+    }
+    stagedAny = true;
+  } else if (state.engine === 'dawn') {
+    const upsertMetric = async (name, values) => {
+      if (state.dawnVals && state.dawnVals[name]) {
+        await api.ubus.uciSet('dawn', name, values);
+      } else {
+        await api.ubus.uciAdd('dawn', 'metric', name, values);
+      }
+    };
+    await upsertMetric('global', { kicking: next.roamAssist === 'off' ? '0' : '3' });
+    await upsertMetric('802_11a', {
+      initial_score: next.bandSteering ? '180' : '100',
+      low_rssi_val: next.roamAssist === 'off' ? '-80' : next.roamAssist
+    });
+    await upsertMetric('802_11g', {
+      initial_score: '100',
+      low_rssi_val: next.roamAssist === 'off' ? '-80' : next.roamAssist
+    });
+    stagedAny = true;
+  }
+
+  const needKv = Boolean(next.roamingOn || next.bandSteering || next.roamAssist !== 'off');
+  const wRes = await api.ubus.uciGet('wireless').catch(() => null);
+  for (const [sec, val] of lanApIfacesFromWireless(wRes && wRes.values)) {
+    if (needKv) {
+      const patch = {};
+      if (String(val.ieee80211k || '') !== '1') patch.ieee80211k = '1';
+      if (String(val.ieee80211v || '') !== '1') patch.ieee80211v = '1';
+      if (String(val.bss_transition || '') !== '1') patch.bss_transition = '1';
+      if (Object.keys(patch).length) {
+        await api.ubus.uciSet('wireless', sec, patch);
+        stagedAny = true;
+      }
+    } else {
+      for (const opt of ['ieee80211k', 'ieee80211v', 'bss_transition']) {
+        if (val[opt] !== undefined) {
+          await api.ubus.uciDelete('wireless', sec, opt);
+          stagedAny = true;
+        }
+      }
+    }
+  }
+
+  if (stagedAny) await api.ubus.uciApply();
+  await api.ubus.call('rc', 'init', { name: state.engine, action: 'restart' }).catch(() => {});
+}
 
 export default {
   id: 'mesh',
@@ -24,7 +194,7 @@ export default {
       <div class="panel" style="max-width:720px"><div class="panel-b">
         <p style="margin:0 0 6px"><b>Mesh isn't set up on this router yet.</b></p>
         <p class="hint" style="margin:0 0 10px">Install the <span class="mono">flux-mesh</span> package to enable it. It adds seamless roaming
-          (<span class="mono">dawn</span>) and mesh discovery (<span class="mono">umdns</span>), and a small helper this screen talks to.</p>
+          (<span class="mono">usteer</span>) and mesh discovery (<span class="mono">umdns</span>), and a small helper this screen talks to.</p>
         <p class="hint" style="margin:0">On each router you want in the mesh: <span class="mono">apk add flux-mesh</span>, then reopen this screen.</p>
       </div></div>`;
 
@@ -35,26 +205,7 @@ export default {
 
     const roleLabel = (r) => r === 'controller' ? 'Main router' : r === 'agent' ? 'Mesh point' : 'Standalone';
 
-    const suggestSatIp = (ip) => {
-      const p = String(ip || '').split('.');
-      if (p.length === 4) {
-        if (p[3] !== '1') return p.join('.');
-        p[3] = '2';
-        return p.join('.');
-      }
-      return '192.168.1.2';
-    };
-
-    const suggestGw = (ip) => {
-      const p = String(ip || '').split('.');
-      if (p.length === 4) {
-        p[3] = '1';
-        return p.join('.');
-      }
-      return '192.168.1.1';
-    };
-
-    const view = (info, status, nodes, apState) => {
+    const view = (info, status, nodes, steer) => {
       const n = Array.isArray(nodes) ? nodes : [];
       const rows = n.length ? n.map((x) => {
         const rowCls = x.self ? 'mx-row-self' : x.role === 'controller' ? 'mx-row-main' : '';
@@ -75,14 +226,24 @@ export default {
         </tr>`;
       }).join('') : `<tr><td colspan="3" style="color:var(--muted);padding:18px">Only this router so far.</td></tr>`;
 
-      const code = status.join_code || '';
-      const dawnWarn = info && info.dawn === false
-        ? `<div class="hint" style="margin-top:8px">Tip: install <span class="mono">dawn</span> for the smoothest roaming between routers.</div>` : '';
-
-      const alreadyAp = apState && apState.currentMode === 'wired_ap';
-      const defaultIp = suggestSatIp(apState && apState.lanIp);
-      const defaultGw = (apState && apState.lanGateway) || suggestGw(defaultIp);
-      const canSwitchAp = Boolean(api.ap && apState);
+      const inMesh = status.role === 'controller' || status.role === 'agent';
+      const engLabel = steer.engine === 'usteer'
+        ? ' · usteer'
+        : steer.engine === 'dawn'
+          ? ' · dawn (fallback)'
+          : '';
+      const steerTip = steer.engine === 'none'
+        ? `<div class="hint" style="margin-top:8px">Tip: install <span class="mono">usteer</span> to enable Band Steering and Roaming Assistant.</div>`
+        : steer.engine === 'dawn'
+          ? `<div class="hint" style="margin-top:8px">Using <span class="mono">dawn</span> fallback. Install <span class="mono">usteer</span> for OpenWrt’s recommended roaming &amp; band steering engine.</div>`
+          : '';
+      const assistEnabled = steer.roamAssist !== 'off';
+      const assistLevel = ROAM_ASSIST_LEVELS.some((o) => o.v === steer.roamAssist) ? steer.roamAssist : '-75';
+      const assistSegs = ROAM_ASSIST_LEVELS.map((o) => {
+        const active = assistLevel === o.v;
+        const disabled = steer.engine === 'none' || !assistEnabled;
+        return `<button type="button" class="mx-roamassist-opt${active ? ' active' : ''}" data-val="${esc(o.v)}" aria-pressed="${active ? 'true' : 'false'}" style="padding:7px 11px" ${disabled ? 'disabled' : ''}>${esc(o.label)}</button>`;
+      }).join('');
 
       return `
       <div class="page-head"><div><div class="breadcrumb">Wi-Fi &amp; Mesh</div><h1>Mesh Wi-Fi</h1>
@@ -95,122 +256,100 @@ export default {
       </div>
 
       <div class="panel" style="max-width:720px;margin-bottom:16px">
-        <div class="panel-h"><h2>Seamless roaming</h2><span class="sub">802.11r / k / v${info && info.dawn ? ' · dawn' : ''}</span></div>
+        <div class="panel-h"><h2>Smart Wi-Fi &amp; Roaming</h2><span class="sub">802.11r / k / v${engLabel}</span></div>
         <div class="panel-b">
           <div class="form-row">
-            <div class="lbl">Hand devices between routers automatically
-              <small>phones switch to the strongest router without dropping</small></div>
+            <div class="lbl">Seamless roaming
+              <small>Hand devices between routers automatically</small></div>
             <div class="ctl"><label class="toggle"><input type="checkbox" class="mx-roam" ${status.roaming ? 'checked' : ''}/>
               <span class="track"></span><span class="knob"></span></label></div>
           </div>
-          ${dawnWarn}
+          <div class="form-row">
+            <div class="lbl">Band Steering
+              <small>Nudge devices that support both bands to 5 GHz, which is faster and less crowded.</small></div>
+            <div class="ctl"><label class="toggle"><input type="checkbox" class="mx-bandsteer" ${steer.bandSteering ? 'checked' : ''} ${steer.engine === 'none' ? 'disabled' : ''}/>
+              <span class="track"></span><span class="knob"></span></label></div>
+          </div>
+          <div class="form-row" style="border:0">
+            <div class="lbl">Roaming assistant
+              <small>Ask devices whose signal drops below selected value to move to a closer access point.</small></div>
+            <div class="ctl" style="gap:60px;align-items:center">
+              <label class="toggle"><input type="checkbox" class="mx-roamassist-toggle" ${assistEnabled ? 'checked' : ''} ${steer.engine === 'none' ? 'disabled' : ''}/>
+                <span class="track"></span><span class="knob"></span></label>
+              <div class="seg seg-inline mx-roamassist mx-assist-row${assistEnabled ? '' : ' off'}" role="group" aria-label="Roaming assistant threshold" style="transition:opacity .15s;${assistEnabled ? '' : 'opacity:.55'}">
+                ${assistSegs}
+              </div>
+            </div>
+          </div>
+          ${steerTip}
         </div>
       </div>
 
-      <div class="panel" style="max-width:720px;margin-bottom:16px">
+      <div class="panel" style="max-width:720px">
         <div class="panel-h">
           <h2>Routers in this mesh</h2>
           <span class="sub">${n.length || 1}</span>
           <button class="btn sm ghost mx-refresh" type="button" style="min-width:auto;height:30px;padding:0 10px">Refresh</button>
+          ${inMesh ? '<button class="btn sm danger mx-leave" type="button" style="min-width:auto;height:30px;padding:0 12px">Leave Mesh</button>' : ''}
         </div>
         <div style="overflow-x:auto"><table class="clients">
           <thead><tr><th>Router</th><th>Role</th><th>Link</th></tr></thead>
           <tbody>${rows}</tbody>
         </table></div>
-      </div>
-
-      <div class="panel" style="max-width:720px;margin-bottom:16px">
-        <div class="panel-h"><h2>Role</h2><span class="sub">${esc(roleLabel(status.role))}</span></div>
-        <div class="panel-b">
-          <div class="hint" style="margin:0 0 12px">${status.role === 'controller'
-            ? 'This router leads the mesh. Add satellites with the code below.'
-            : status.role === 'agent'
-              ? 'This router is a mesh point following the main router.'
-              : 'Standalone. Make this the main router, or join an existing mesh below.'}</div>
-          <div style="display:flex;gap:10px;flex-wrap:wrap">
-            ${status.role !== 'controller' ? '<button class="btn primary mx-makemain" type="button">Make this the main router</button>' : ''}
-            ${status.role !== 'standalone' ? '<button class="btn mx-leave" type="button">Leave mesh</button>' : ''}
-          </div>
-        </div>
-      </div>
-
-      ${status.role === 'controller' ? `
-      <div class="panel" style="max-width:720px;margin-bottom:16px">
-        <div class="panel-h"><h2>Add another router</h2><span class="sub">extend coverage</span></div>
-        <div class="panel-b">
-          <ol style="margin:0 0 4px;padding-left:20px;line-height:1.9">
-            <li>Install Flux + <span class="mono">flux-mesh</span> on the second router.</li>
-            <li>Open Mesh Wi-Fi → <b>Join an existing mesh</b> on the second router and paste this code (we’ll sync Wi-Fi &amp; switch it to Wired Access Point mode).</li>
-            <li>Connect an Ethernet cable from any LAN port on this router to the second router.</li>
-          </ol>
-          <div class="form-row" style="border:0"><div class="lbl">Join code</div>
-            <div class="ctl" style="flex-wrap:nowrap"><input type="text" class="mx-code mono" readonly value="${esc(code)}" style="flex:1 1 0;min-width:0" />
-              <button class="btn mx-copy" type="button" style="min-width:96px;flex:0 0 auto">Copy</button></div></div>
-        </div>
-      </div>` : ''}
-
-      ${status.role !== 'controller' ? `
-      <div class="panel" style="max-width:720px">
-        <div class="panel-h"><h2>Join an existing mesh</h2><span class="sub">for a satellite router</span></div>
-        <div class="panel-b">
-          <div class="form-row"><div class="lbl">Join code<small>from the main router’s Mesh screen</small></div>
-            <div class="ctl" style="flex-wrap:nowrap"><input type="text" class="mx-joincode mono" placeholder="paste code" style="flex:1 1 0;min-width:0" />
-              <button class="btn primary mx-join" type="button" style="min-width:96px;flex:0 0 auto">Join</button></div></div>
-
-          ${canSwitchAp && !alreadyAp ? `
-          <div class="form-row">
-            <div class="lbl">Switch to Wired Access Point mode
-              <small>Optional: turn off DHCPv4, IPv6 RA/DHCPv6, WAN, and firewall when converting this router into a wired mesh point</small></div>
-            <div class="ctl"><label class="toggle"><input type="checkbox" class="mx-ap" />
-              <span class="track"></span><span class="knob"></span></label></div>
-          </div>
-          <div class="mx-ap-opts" style="display:none">
-            <div class="form-row"><div class="lbl">Access Point IP</div>
-              <div class="ctl">
-                <select class="mx-ap-proto">
-                  <option value="static" ${(apState.lanProto !== 'dhcp') ? 'selected' : ''}>Fixed IP (Recommended)</option>
-                  <option value="dhcp" ${(apState.lanProto === 'dhcp') ? 'selected' : ''}>Automatic (DHCP from main router)</option>
-                </select>
-              </div>
-            </div>
-            <div class="mx-ap-static" style="${apState.lanProto === 'dhcp' ? 'display:none' : ''}">
-              <div class="form-row"><div class="lbl">AP IP address</div>
-                <div class="ctl"><input type="text" class="mx-ap-ip mono" value="${esc(defaultIp)}" /></div></div>
-              <div class="form-row" style="border:0"><div class="lbl">Main router gateway</div>
-                <div class="ctl"><input type="text" class="mx-ap-gw mono" value="${esc(defaultGw)}" /></div></div>
-            </div>
-          </div>` : alreadyAp ? `
-          <div class="hint" style="margin-top:4px">This router is already in <b>Wired Access Point mode</b>.</div>` : ''}
-
-          <div class="hint" style="margin-top:8px">Copies your main router’s Wi-Fi name, password, security, and 802.11r fast roaming, and enables Wi-Fi on every radio.</div>
-        </div>
-      </div>` : ''}`;
+      </div>`;
     };
 
     const setHTML = (html) => { if (alive) container.innerHTML = html; };
 
     async function render(forceRefresh = false) {
       setHTML(loading(forceRefresh ? 'Refreshing mesh routers…' : 'Checking mesh status…'));
-      let info, status, nodes, apState;
+      let info, status, nodes, steerState;
       try {
         status = await api.ubus.call('flux.mesh', 'status', {});
       } catch (e) {
         setHTML(notInstalled());
         return;
       }
-      const [infoRes, nodesRes, apRes] = await Promise.all([
+      const [infoRes, nodesRes] = await Promise.all([
         api.ubus.call('flux.mesh', 'info', {}).catch(() => ({})),
-        api.ubus.call('flux.mesh', 'nodes', forceRefresh ? { refresh: true } : {}).catch(() => ({ nodes: [] })),
-        api.ap ? api.ap.loadState().catch(() => null) : Promise.resolve(null)
+        api.ubus.call('flux.mesh', 'nodes', forceRefresh ? { refresh: true } : {}).catch(() => ({ nodes: [] }))
       ]);
-      info = infoRes;
+      info = infoRes || {};
       nodes = nodesRes && nodesRes.nodes;
-      apState = apRes;
+      steerState = await loadSteeringState(info, api);
       if (!alive) return;
 
-      setHTML(view(info || {}, status || {}, nodes || [], apState));
+      setHTML(view(info, status || {}, nodes || [], steerState));
 
       const roam = container.querySelector('.mx-roam');
+      const bandSteer = container.querySelector('.mx-bandsteer');
+      const assistToggle = container.querySelector('.mx-roamassist-toggle');
+      const assistRow = container.querySelector('.mx-assist-row');
+      const roamAssistBtns = typeof container.querySelectorAll === 'function'
+        ? Array.from(container.querySelectorAll('.mx-roamassist-opt'))
+        : [];
+      let currentAssistLevel = ROAM_ASSIST_LEVELS.some((o) => o.v === steerState.roamAssist)
+        ? steerState.roamAssist
+        : '-75';
+      let steerQueue = Promise.resolve();
+
+      const syncAssistUi = (enabled, level) => {
+        currentAssistLevel = level;
+        const canEdit = steerState.engine !== 'none';
+        if (assistRow) {
+          if (assistRow.classList) assistRow.classList.toggle('off', !enabled);
+          if (assistRow.style) assistRow.style.opacity = enabled ? '' : '.55';
+        }
+        for (const b of roamAssistBtns) {
+          const isMatch = b.getAttribute && b.getAttribute('data-val') === level;
+          if (b.classList) b.classList.toggle('active', Boolean(isMatch));
+          if (typeof b.setAttribute === 'function') {
+            b.setAttribute('aria-pressed', isMatch ? 'true' : 'false');
+          }
+          b.disabled = !canEdit || !enabled;
+        }
+      };
+
       if (roam) roam.addEventListener('change', async () => {
         roam.disabled = true;
         try {
@@ -224,109 +363,75 @@ export default {
         }
       });
 
+      const enqueueSteerSave = (revertFn, okMsg, lockEl) => {
+        if (lockEl) lockEl.disabled = true;
+        const run = steerQueue.then(async () => {
+          const next = {
+            roamingOn: Boolean(roam && roam.checked),
+            bandSteering: Boolean(bandSteer && bandSteer.checked),
+            roamAssist: (assistToggle && assistToggle.checked) ? currentAssistLevel : 'off'
+          };
+          await saveSteeringState(api, steerState, next);
+          steerState.bandSteering = next.bandSteering;
+          steerState.roamAssist = next.roamAssist;
+          api.toast(okMsg);
+        }).catch((err) => {
+          revertFn();
+          api.toast((err && err.message) || 'Could not update steering settings');
+        }).finally(() => {
+          if (lockEl && steerState.engine !== 'none') lockEl.disabled = false;
+        });
+        steerQueue = run;
+        return run;
+      };
+
+      if (bandSteer) bandSteer.addEventListener('change', () => {
+        const prev = !bandSteer.checked;
+        void enqueueSteerSave(
+          () => { bandSteer.checked = prev; },
+          bandSteer.checked ? 'Band steering turned on' : 'Band steering turned off',
+          bandSteer
+        );
+      });
+
+      if (assistToggle) assistToggle.addEventListener('change', () => {
+        if (steerState.engine === 'none') return;
+        const prevEnabled = !assistToggle.checked;
+        const nextEnabled = assistToggle.checked;
+        syncAssistUi(nextEnabled, currentAssistLevel);
+        void enqueueSteerSave(
+          () => {
+            assistToggle.checked = prevEnabled;
+            syncAssistUi(prevEnabled, currentAssistLevel);
+          },
+          nextEnabled ? `Roaming assistant turned on (${currentAssistLevel} dBm)` : 'Roaming assistant turned off',
+          assistToggle
+        );
+      });
+
+      for (const btn of roamAssistBtns) {
+        btn.addEventListener('click', () => {
+          if (steerState.engine === 'none' || (assistToggle && !assistToggle.checked)) return;
+          const prevLevel = currentAssistLevel;
+          const chosen = (btn.getAttribute && btn.getAttribute('data-val')) || '-75';
+          if (chosen === prevLevel) return;
+          syncAssistUi(true, chosen);
+          void enqueueSteerSave(
+            () => { syncAssistUi(Boolean(assistToggle && assistToggle.checked), prevLevel); },
+            `Roaming assistant set to ${chosen} dBm`,
+            null
+          );
+        });
+      }
+
       const refreshBtn = container.querySelector('.mx-refresh');
       if (refreshBtn) refreshBtn.addEventListener('click', () => { void render(true); });
-
-      const copy = container.querySelector('.mx-copy');
-      if (copy) copy.addEventListener('click', () => {
-        const el = container.querySelector('.mx-code');
-        if (!el || !el.value) { api.toast('No join code yet'); return; }
-        try { navigator.clipboard.writeText(el.value); api.toast('Join code copied'); }
-        catch { el.select(); api.toast('Select and copy the code'); }
-      });
-
-      const makeMain = container.querySelector('.mx-makemain');
-      if (makeMain) makeMain.addEventListener('click', async () => {
-        makeMain.disabled = true;
-        try {
-          await api.ubus.call('flux.mesh', 'set_role', { role: 'controller', backhaul: 'wired' });
-          api.toast('This router is now the mesh main');
-          render();
-        } catch { makeMain.disabled = false; api.toast('Could not change role'); }
-      });
 
       const leave = container.querySelector('.mx-leave');
       if (leave) leave.addEventListener('click', async () => {
         leave.disabled = true;
         try { await api.ubus.call('flux.mesh', 'leave', {}); api.toast('Left the mesh'); render(); }
         catch { leave.disabled = false; api.toast('Could not leave the mesh'); }
-      });
-
-      const apToggle = container.querySelector('.mx-ap');
-      const apOptsBox = container.querySelector('.mx-ap-opts');
-      const apProtoSel = container.querySelector('.mx-ap-proto');
-      const apStaticBox = container.querySelector('.mx-ap-static');
-      if (apToggle && apOptsBox) {
-        apToggle.addEventListener('change', () => {
-          apOptsBox.style.display = apToggle.checked ? '' : 'none';
-        });
-      }
-      if (apProtoSel && apStaticBox) {
-        apProtoSel.addEventListener('change', () => {
-          apStaticBox.style.display = apProtoSel.value === 'dhcp' ? 'none' : '';
-        });
-      }
-
-      const join = container.querySelector('.mx-join');
-      if (join) join.addEventListener('click', async () => {
-        const el = container.querySelector('.mx-joincode');
-        const codeVal = el && el.value.trim();
-        if (!codeVal) { api.toast('Paste the join code first'); return; }
-
-        const switchAp = Boolean(apToggle && apToggle.checked && api.ap && apState);
-        const lanProto = apProtoSel ? apProtoSel.value : 'static';
-        const ipEl = container.querySelector('.mx-ap-ip');
-        const gwEl = container.querySelector('.mx-ap-gw');
-        const apIp = ipEl ? ipEl.value.trim() : '';
-        const apGw = gwEl ? gwEl.value.trim() : '';
-
-        if (switchAp && lanProto === 'static') {
-          if (!IPV4_RE.test(apIp)) { api.toast('Enter a valid AP IP address (e.g. 192.168.1.2)'); return; }
-          if (apGw && !IPV4_RE.test(apGw)) { api.toast('Enter a valid main router gateway IP'); return; }
-        }
-
-        join.disabled = true;
-        try {
-          const r = await api.ubus.call('flux.mesh', 'join', { code: codeVal });
-          if (!r || !r.ok) {
-            join.disabled = false;
-            api.toast((r && r.message) || "That join code isn't valid");
-            return;
-          }
-          api.toast(r.message || 'Joined the mesh');
-
-          if (switchAp) {
-            await api.ap.applyWired({
-              state: apState,
-              lanProto,
-              lanIp: apIp,
-              lanNetmask: apState.lanNetmask || '255.255.255.0',
-              lanGateway: apGw,
-              lanDns: apGw || apState.lanDns || '192.168.1.1',
-              includeWanPort: Boolean(apState.canBridgeWanPort),
-              disableServices: true,
-              syncWifi: false,
-              wifiSsid: r.ssid || '',
-              wifiEncryption: 'sae-mixed',
-              wifiKey: '',
-              fastRoaming: true
-            });
-            const newIp = lanProto === 'static' && apIp !== apState.lanIp ? apIp : undefined;
-            if (api.confirm) {
-              api.confirm('Wired Access Point & Mesh Join', {
-                timeout: 90,
-                newIp,
-                onKeep: () => { void render(); },
-                onRevert: () => { void render(); }
-              });
-            }
-            return;
-          }
-          render();
-        } catch (err) {
-          join.disabled = false;
-          api.toast((err && err.message) || 'Could not join the mesh');
-        }
       });
     }
 

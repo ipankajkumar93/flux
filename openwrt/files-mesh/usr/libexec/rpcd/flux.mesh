@@ -35,6 +35,46 @@ _ap_ifaces() {
 	done
 }
 
+_steering_engine() {
+	if _installed /etc/init.d/usteer; then
+		echo "usteer"
+	elif _installed /etc/init.d/dawn; then
+		echo "dawn"
+	else
+		echo "none"
+	fi
+}
+
+_usteer_section() {
+	uci -q show usteer 2>/dev/null | sed -n 's/^usteer\.\([^.]*\)=usteer/\1/p' | head -n1
+}
+
+_reload_steering() {
+	local eng="$(_steering_engine)"
+	if [ "$eng" = "usteer" ]; then
+		/etc/init.d/usteer restart >/dev/null 2>&1 || true
+	elif [ "$eng" = "dawn" ]; then
+		/etc/init.d/dawn restart >/dev/null 2>&1 || true
+	fi
+}
+
+_kv_needed_by_steering() {
+	local eng="$(_steering_engine)" sec min_s lb_t kick
+	if [ "$eng" = "usteer" ]; then
+		sec="$(_usteer_section)"
+		[ -n "$sec" ] || return 1
+		min_s="$(uci -q get usteer.$sec.min_snr 2>/dev/null || echo 0)"
+		lb_t="$(uci -q get usteer.$sec.load_balancing_threshold 2>/dev/null || echo 0)"
+		[ "${min_s:-0}" != "0" ] || [ "${lb_t:-0}" -gt 0 ] 2>/dev/null
+		return $?
+	elif [ "$eng" = "dawn" ]; then
+		kick="$(uci -q get dawn.global.kicking 2>/dev/null || echo 0)"
+		[ "${kick:-0}" != "0" ]
+		return $?
+	fi
+	return 1
+}
+
 _roaming_on() {
 	local s on=0
 	for s in $(_ap_ifaces); do
@@ -85,12 +125,14 @@ _match_wifi() {
 		uci -q set wireless.$s.ieee80211r='1'
 		uci -q set wireless.$s.ieee80211k='1'
 		uci -q set wireless.$s.ieee80211v='1'
+		uci -q set wireless.$s.bss_transition='1'
 		uci -q set wireless.$s.mobility_domain='4f57'
 		uci -q set wireless.$s.ft_over_ds='0'
 		uci -q set wireless.$s.ft_psk_generate_local='1'
 	done
 	uci -q commit wireless
 	wifi reload >/dev/null 2>&1 || ubus call network reload >/dev/null 2>&1
+	_reload_steering
 }
 
 # Keep umdns TXT advertisement in sync with this router's mesh role & mesh_id.
@@ -98,25 +140,30 @@ _match_wifi() {
 # umdns serializes multiple TXT array items as duplicate "txt" JSON keys and deduplicates
 # identical instance names across routers sharing the hostname "OpenWrt".
 _sync_umdns() {
-	local role mesh_id backhaul lan_ip host
+	local role mesh_id backhaul mode lan_ip host
 	role="$(uci -q get $CFG.mesh.role 2>/dev/null)"; [ -n "$role" ] || role="standalone"
 	mesh_id="$(uci -q get $CFG.mesh.mesh_id 2>/dev/null)"; [ -n "$mesh_id" ] || mesh_id="flux"
 	backhaul="$(uci -q get $CFG.mesh.backhaul 2>/dev/null)"; [ -n "$backhaul" ] || backhaul="wired"
+	mode="$(uci -q get $CFG.mesh.mode 2>/dev/null)"
+	if [ -z "$mode" ]; then
+		[ "$role" = "standalone" ] && mode="standalone" || mode="adopt"
+	fi
 	lan_ip="$(_lan_ip)"
 	host="$(_hostname)"
 
 	if [ -d /etc/umdns ]; then
-		FLUX_ROLE="$role" FLUX_MESH_ID="$mesh_id" FLUX_BH="$backhaul" FLUX_HOST="$host" FLUX_IP="$lan_ip" \
+		FLUX_ROLE="$role" FLUX_MESH_ID="$mesh_id" FLUX_BH="$backhaul" FLUX_MODE="$mode" FLUX_HOST="$host" FLUX_IP="$lan_ip" \
 		ucode -e '
 			import { writefile } from "fs";
 			let idPart = replace(getenv("FLUX_IP") || getenv("FLUX_HOST") || "node", /[^a-zA-Z0-9-]/g, "-");
 			let svcName = "flux-" + idPart;
 			let clean = (s) => replace("" + (s || ""), /[;=\r\n]/g, " ");
 			let txtStr = sprintf(
-				"role=%s;mesh_id=%s;backhaul=%s;name=%s",
+				"role=%s;mesh_id=%s;backhaul=%s;mode=%s;name=%s",
 				clean(getenv("FLUX_ROLE") || "standalone"),
 				clean(getenv("FLUX_MESH_ID") || "flux"),
 				clean(getenv("FLUX_BH") || "wired"),
+				clean(getenv("FLUX_MODE") || "adopt"),
 				clean(getenv("FLUX_HOST") || "OpenWrt")
 			);
 			let doc = {};
@@ -135,23 +182,35 @@ _sync_umdns() {
 }
 
 _set_state() {
+	local next_mode="$4"
 	touch /etc/config/flux 2>/dev/null
 	uci -q set flux.mesh=mesh
 	uci -q set flux.mesh.role="$1"
 	[ -n "$2" ] && uci -q set flux.mesh.backhaul="$2"
 	[ -n "$3" ] && uci -q set flux.mesh.mesh_id="$3"
+	if [ -n "$next_mode" ]; then
+		uci -q set flux.mesh.mode="$next_mode"
+	elif [ "$1" = "standalone" ]; then
+		uci -q delete flux.mesh.mode 2>/dev/null || true
+	else
+		uci -q set flux.mesh.mode='adopt'
+	fi
 	uci -q commit flux
 	_sync_umdns
 }
 
 _ensure_umdns() {
-	local role mesh_id backhaul lan_ip id_part
+	local role mesh_id backhaul mode lan_ip id_part
 	role="$(uci -q get $CFG.mesh.role 2>/dev/null)"; [ -n "$role" ] || role="standalone"
 	mesh_id="$(uci -q get $CFG.mesh.mesh_id 2>/dev/null)"; [ -n "$mesh_id" ] || mesh_id="flux"
 	backhaul="$(uci -q get $CFG.mesh.backhaul 2>/dev/null)"; [ -n "$backhaul" ] || backhaul="wired"
+	mode="$(uci -q get $CFG.mesh.mode 2>/dev/null)"
+	if [ -z "$mode" ]; then
+		[ "$role" = "standalone" ] && mode="standalone" || mode="adopt"
+	fi
 	lan_ip="$(_lan_ip)"
 	id_part="$(printf '%s' "${lan_ip:-$(_hostname)}" | sed 's/[^a-zA-Z0-9-]/-/g')"
-	if [ ! -f "$UMDNS_SVC" ] || ! grep -q "flux-${id_part}" "$UMDNS_SVC" 2>/dev/null || ! grep -q "role=${role};mesh_id=${mesh_id};backhaul=${backhaul}" "$UMDNS_SVC" 2>/dev/null; then
+	if [ ! -f "$UMDNS_SVC" ] || ! grep -q "flux-${id_part}" "$UMDNS_SVC" 2>/dev/null || ! grep -q "role=${role};mesh_id=${mesh_id};backhaul=${backhaul};mode=${mode}" "$UMDNS_SVC" 2>/dev/null; then
 		_sync_umdns
 	fi
 }
@@ -233,7 +292,7 @@ _decode_join() {
 case "$1" in
 	list)
 		cat <<'EOF'
-{ "info": {}, "status": {}, "nodes": { "refresh": true }, "set_roaming": { "enable": true }, "set_role": { "role": "", "backhaul": "" }, "join": { "code": "" }, "leave": {}, "apply": {} }
+{ "info": {}, "status": {}, "nodes": { "refresh": true }, "set_roaming": { "enable": true }, "set_role": { "role": "", "backhaul": "" }, "join": { "code": "", "monitor": false }, "leave": {}, "apply": {} }
 EOF
 		;;
 
@@ -241,10 +300,13 @@ EOF
 		case "$2" in
 			info)
 				json_init
+				json_add_boolean usteer "$(_installed /etc/init.d/usteer && echo 1 || echo 0)"
 				json_add_boolean dawn "$(_installed /etc/init.d/dawn && echo 1 || echo 0)"
+				json_add_string engine "$(_steering_engine)"
 				json_add_boolean umdns "$(_installed /etc/init.d/umdns && echo 1 || echo 0)"
 				json_add_boolean wpad_mesh "$(_installed /usr/sbin/wpad && echo 1 || echo 0)"
-				json_add_string version "2"
+				json_add_boolean monitor_join 1
+				json_add_string version "3"
 				json_dump
 				;;
 
@@ -253,10 +315,15 @@ EOF
 				role="$(uci -q get $CFG.mesh.role 2>/dev/null)"; [ -n "$role" ] || role="standalone"
 				backhaul="$(uci -q get $CFG.mesh.backhaul 2>/dev/null)"; [ -n "$backhaul" ] || backhaul="wired"
 				mesh_id="$(uci -q get $CFG.mesh.mesh_id 2>/dev/null)"; [ -n "$mesh_id" ] || mesh_id="flux"
+				mode="$(uci -q get $CFG.mesh.mode 2>/dev/null)"
+				if [ -z "$mode" ]; then
+					[ "$role" = "standalone" ] && mode="standalone" || mode="adopt"
+				fi
 				json_init
 				json_add_string role "$role"
 				json_add_string backhaul "$backhaul"
 				json_add_string mesh_id "$mesh_id"
+				json_add_string mode "$mode"
 				json_add_boolean roaming "$(_roaming_on)"
 				json_add_string join_code "$(_join_code)"
 				json_dump
@@ -267,6 +334,8 @@ EOF
 				SELF_ROLE="$(uci -q get $CFG.mesh.role 2>/dev/null)"; [ -n "$SELF_ROLE" ] || SELF_ROLE="standalone"
 				SELF_MESH_ID="$(uci -q get $CFG.mesh.mesh_id 2>/dev/null)"; [ -n "$SELF_MESH_ID" ] || SELF_MESH_ID="flux"
 				SELF_BACKHAUL="$(uci -q get $CFG.mesh.backhaul 2>/dev/null)"; [ -n "$SELF_BACKHAUL" ] || SELF_BACKHAUL="wired"
+				SELF_MODE="$(uci -q get $CFG.mesh.mode 2>/dev/null)"
+				[ -n "$SELF_MODE" ] || { [ "$SELF_ROLE" = "standalone" ] && SELF_MODE="standalone" || SELF_MODE="adopt"; }
 
 				refresh=0
 				input="$(cat)"; json_load "$input" 2>/dev/null
@@ -309,6 +378,7 @@ EOF
 				SELF_ROLE="$SELF_ROLE" \
 				SELF_MESH_ID="$SELF_MESH_ID" \
 				SELF_BACKHAUL="$SELF_BACKHAUL" \
+				SELF_MODE="$SELF_MODE" \
 				UMDNS_RAW="$UMDNS_RAW" \
 				ucode -e '
 					let selfName = getenv("SELF_NAME") || "OpenWrt";
@@ -317,12 +387,14 @@ EOF
 					let selfRole = getenv("SELF_ROLE") || "standalone";
 					let selfMeshId = getenv("SELF_MESH_ID") || "flux";
 					let selfBackhaul = getenv("SELF_BACKHAUL") || "wired";
+					let selfMode = getenv("SELF_MODE") || "adopt";
 
 					let nodes = [{
 						name: selfName,
 						ip: selfIp,
 						role: selfRole,
 						backhaul: selfBackhaul,
+						mode: selfMode,
 						self: true
 					}];
 
@@ -373,6 +445,7 @@ EOF
 									? pRole
 									: ((selfRole == "agent" && selfGw && ip == selfGw) ? "controller" : "agent"),
 								backhaul: txt.backhaul || "wired",
+								mode: txt.mode || "adopt",
 								self: false
 							};
 						}
@@ -386,18 +459,24 @@ EOF
 				changed=0
 				input="$(cat)"; json_load "$input" 2>/dev/null
 				json_get_var enable enable 2>/dev/null
+				keep_kv=0
+				_kv_needed_by_steering && keep_kv=1
 				for s in $(_ap_ifaces); do
 					if [ "$enable" = "1" ] || [ "$enable" = "true" ]; then
 						uci -q set wireless.$s.ieee80211r='1'
 						uci -q set wireless.$s.ieee80211k='1'
 						uci -q set wireless.$s.ieee80211v='1'
+						uci -q set wireless.$s.bss_transition='1'
 						uci -q set wireless.$s.mobility_domain='4f57'
 						uci -q set wireless.$s.ft_over_ds='0'
 						uci -q set wireless.$s.ft_psk_generate_local='1'
 					else
 						uci -q delete wireless.$s.ieee80211r 2>/dev/null
-						uci -q delete wireless.$s.ieee80211k 2>/dev/null
-						uci -q delete wireless.$s.ieee80211v 2>/dev/null
+						if [ "$keep_kv" = "0" ]; then
+							uci -q delete wireless.$s.ieee80211k 2>/dev/null
+							uci -q delete wireless.$s.ieee80211v 2>/dev/null
+							uci -q delete wireless.$s.bss_transition 2>/dev/null
+						fi
 					fi
 					changed=1
 				done
@@ -405,6 +484,7 @@ EOF
 					uci -q commit wireless
 					wifi reload >/dev/null 2>&1 || ubus call network reload >/dev/null 2>&1
 				fi
+				_reload_steering
 				json_init; json_add_boolean ok 1; json_dump
 				;;
 
@@ -421,6 +501,7 @@ EOF
 			join)
 				input="$(cat)"; json_load "$input" 2>/dev/null
 				json_get_var code code 2>/dev/null
+				json_get_var monitor monitor 2>/dev/null
 				dec="$(_decode_join "$code")"
 				json_load "$dec" 2>/dev/null
 				json_get_var j_ok ok 2>/dev/null
@@ -430,12 +511,22 @@ EOF
 				json_get_var enc enc 2>/dev/null
 				if [ "$j_ok" != "1" ] || [ -z "$ssid" ]; then
 					json_init; json_add_boolean ok 0; json_add_string message "That join code isn't valid."; json_dump
+				elif [ "$monitor" = "1" ] || [ "$monitor" = "true" ]; then
+					_set_state "agent" "wired" "$mesh_id" "monitor"
+					json_init
+					json_add_boolean ok 1
+					json_add_string role agent
+					json_add_string mode monitor
+					json_add_string ssid "$ssid"
+					json_add_string message "Added to mesh in Monitor mode (router settings unchanged)."
+					json_dump
 				else
-					_set_state "agent" "wired" "$mesh_id"
+					_set_state "agent" "wired" "$mesh_id" "adopt"
 					_match_wifi "$ssid" "$key" "$enc"
 					json_init
 					json_add_boolean ok 1
 					json_add_string role agent
+					json_add_string mode adopt
 					json_add_string ssid "$ssid"
 					json_add_string message "Wi-Fi synced to '$ssid' and roaming enabled."
 					json_dump

@@ -17,7 +17,7 @@ import {
   downloadBackup, restoreBackup, loadKeepList, saveKeepList, factoryReset
 } from '../src/lib/firmware';
 import { listServices, runServiceAction, loadCronTasks, saveCronTasks } from '../src/lib/services';
-import { loadVnstat, loadPerDevice } from '../src/lib/history';
+import { configureVnstatInterfaces, loadVnstat, loadPerDevice } from '../src/lib/history';
 import { shareablePath, loadUsb, setSmb, setDlna, ejectMount } from '../src/lib/usb';
 import { qrSvgData, wifiQrPayload } from '../src/lib/qr';
 import { buildNav } from '../src/lib/plugins';
@@ -425,4 +425,61 @@ test('qr.ts, plugins.ts, and nav.ts maintain QR payloads, plugin nav merging, an
 
   const wanPage = QUICK_PAGES.find((p) => p.id === 'wan')!;
   assert.equal(matchesQuery(buildPageSearchText(wanPage), 'connection vlan'), true);
+});
+
+test('history.ts detects freshly installed vnstat2 with empty DB, configures interfaces safely, and guards concurrent LuCI edits', async () => {
+  const rcCalls: any[] = [];
+  const router = createMockRouter({
+    uci: {
+      vnstat: {}
+    },
+    handlers: {
+      'rc.list': () => ({ vnstat: { enabled: true, running: true } }),
+      'rc.init': (p) => { rcCalls.push(p); return {}; },
+      'network.interface.dump': () => ({
+        interface: [
+          { interface: 'loopback', up: true, l3_device: 'lo' },
+          { interface: 'wan', up: true, l3_device: 'eth1', device: 'eth1' },
+          { interface: 'lan', up: true, l3_device: 'br-lan', device: 'br-lan' }
+        ]
+      })
+    },
+    execHandlers: [
+      {
+        match: (c) => c === 'vnstat',
+        reply: () => ({ code: 1, stdout: '', stderr: 'Error: Database is empty.\n' })
+      }
+    ]
+  });
+
+  try {
+    const emptyVn = await loadVnstat();
+    assert.equal(emptyVn.installed, true);
+    assert.equal(emptyVn.dbEmpty, true);
+    assert.deepEqual(emptyVn.trackedInterfaces, []);
+    assert.deepEqual(emptyVn.availableInterfaces, ['eth1', 'br-lan']);
+
+    // Validation rejects empty, loopback, or shell-unsafe interface names
+    await assert.rejects(() => configureVnstatInterfaces([]), /Select at least one/);
+    await assert.rejects(() => configureVnstatInterfaces(['lo']), /Invalid interface/);
+    await assert.rejects(() => configureVnstatInterfaces(['eth1;rm -rf /']), /Invalid interface/);
+
+    // Configure eth1 + br-lan -> stages UCI, applies, enables and restarts vnstat
+    await configureVnstatInterfaces(['eth1', 'br-lan']);
+    const vnSec = Object.values(router.uci.vnstat)[0] as any;
+    assert.equal(vnSec.enabled, '1');
+    assert.deepEqual(vnSec.interface, ['eth1', 'br-lan']);
+    assert.ok(rcCalls.some((c) => c.name === 'vnstat' && c.action === 'enable'));
+    assert.ok(rcCalls.some((c) => c.name === 'vnstat' && c.action === 'restart'));
+
+    // Concurrent external LuCI edits to /etc/config/vnstat must block silent commit
+    router.stagedChanges.vnstat = [['set', '@vnstat[0]', 'interface', 'eth0']];
+    await assert.rejects(
+      () => configureVnstatInterfaces(['eth1']),
+      /Pending LuCI changes/
+    );
+    delete router.stagedChanges.vnstat;
+  } finally {
+    router.restore();
+  }
 });

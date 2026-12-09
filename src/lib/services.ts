@@ -29,6 +29,7 @@ const FRIENDLY_DESC: Record<string, string> = {
   openvpn: 'OpenVPN daemon',
   mwan3: 'Dual-WAN failover & load balancing',
   pbr: 'Policy-based VPN routing',
+  usteer: 'Wi-Fi 802.11k/v roaming & band steering helper',
   dawn: 'Wi-Fi 802.11r/k/v roaming helper',
   umdns: 'mDNS / local service discovery'
 };
