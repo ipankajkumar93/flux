@@ -30,6 +30,7 @@ export const nav: NavGroup[] = [
       { id: 'segments', label: 'Network Segments', icon: 'i-switch', tone: 'violet', matches: ['segments'] },
       { id: 'hub-traffic', label: 'Traffic & QoS', icon: 'i-qos', tone: 'violet', matches: ['hub-traffic', 'traffic', 'speedlog', 'usage', 'qos'] },
       { id: 'hub-security', label: 'Security & Firewall', icon: 'i-shield', tone: 'warn', matches: ['hub-security', 'aiprotect', 'parental', 'portfwd', 'dmz', 'upnp', 'firewall'] },
+      { id: 'beacons', label: 'Beacons', icon: 'i-beacon', tone: 'accent', matches: ['beacons'] },
       { id: 'hub-vpn', label: 'VPN', icon: 'i-vpn', tone: 'cyan', matches: ['hub-vpn', 'vpn', 'tailscale'] }
     ]
   },
@@ -140,6 +141,7 @@ export const QUICK_PAGES: QuickPage[] = [
   { id: 'apmode', label: 'Operation Mode', pageTitle: 'Access Point & Operation Mode (Wired / Wireless AP)', icon: 'i-wifi', cat: 'Wi-Fi' },
   { id: 'extend', label: 'Extend Wi-Fi (Repeater)', icon: 'i-ext', cat: 'Wi-Fi' },
   { id: 'mesh', label: 'Mesh Wi-Fi', icon: 'i-ext', cat: 'Wi-Fi' },
+  { id: 'beacons', label: 'Beacons (Access Point Fleet)', pageTitle: 'Beacons', icon: 'i-beacon', cat: 'Network' },
   { id: 'wan', label: 'Internet (WAN)', pageTitle: 'Internet Connection & VLAN', icon: 'i-wan', cat: 'Internet' },
   { id: 'dualwan', label: 'Dual WAN', icon: 'i-wan', cat: 'Internet' },
   { id: 'ddns', label: 'Dynamic DNS', icon: 'i-wan', cat: 'Internet' },

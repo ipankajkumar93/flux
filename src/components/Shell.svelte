@@ -101,6 +101,7 @@
     extend: () => import('../screens/ExtendWifi.svelte'),
     apmode: () => import('../screens/AccessPoint.svelte'),
     mesh: () => import('../screens/Mesh.svelte'),
+    beacons: () => import('../screens/Beacons.svelte'),
     aiprotect: () => import('../screens/NetworkProtection.svelte'),
     vpn: () => import('../screens/Vpn.svelte'),
     tailscale: () => import('../screens/Tailscale.svelte'),

@@ -115,6 +115,9 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(navSrc, /tone:\s*'warn'/);
   assert.match(navSrc, /id:\s*'lan'[^}]*icon:\s*'i-lan'/);
   assert.match(navSrc, /id:\s*'segments'[^}]*icon:\s*'i-switch'/);
+  assert.match(navSrc, /id:\s*'beacons'[^}]*icon:\s*'i-beacon'/);
+  assert.match(read('src/screens/Beacons.svelte'), /Access Point Fleet Control/);
+  assert.match(css, /\.sidebar\{[^}]*padding:8px 0 14px/);
   assert.match(css, /\.cmd-in input\{[^}]*min-height:44px/);
   assert.match(read('src/components/Login.svelte'), /auth-mobile-brand/);
   assert.match(css, /\.auth-point-ic/);
