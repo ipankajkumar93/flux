@@ -24,5 +24,8 @@ touch /www/flux/plugins/index.json /www/flux/plugins/*/*.js 2>/dev/null
 #       list read  'flux'
 #       list write 'flux'
 /etc/init.d/rpcd reload 2>/dev/null
+if command -v ubus >/dev/null 2>&1 && ! ubus list flux.monitor >/dev/null 2>&1; then
+	/etc/init.d/rpcd restart 2>/dev/null || true
+fi
 
 exit 0

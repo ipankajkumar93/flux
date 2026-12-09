@@ -596,4 +596,7 @@
   .ap-radio:has(input:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-soft); }
   .ap-radio input { margin-top: 2px; width: 18px; height: 18px; accent-color: var(--accent); flex: 0 0 auto; }
   .ap-scan { display: flex; flex-direction: column; margin: 10px 0; max-height: 260px; overflow-y: auto; border: 1px solid var(--line-soft); border-radius: 10px; padding: 4px 10px; }
+  @media (max-width: 720px) {
+    .ap-modes { grid-template-columns: 1fr; }
+  }
 </style>

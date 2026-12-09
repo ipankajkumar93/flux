@@ -444,9 +444,9 @@
 
         {#if syncEnc !== 'none' && syncEnc !== 'owe'}
           <div class="form-row">
-            <div class="lbl">Password<Help text="Use at least 8 characters (12+ recommended)." /></div>
+            <div class="lbl">Password<Help text="Use at least 12 characters with uppercase, lowercase, number, and special character." /></div>
             <div class="ctl" style="align-items:flex-start">
-              <PasswordInput bind:value={syncKey} policy={true} placeholder="At least 8 characters" style="width:min(300px,100%);min-width:0" disabled={$session.readOnly} />
+              <PasswordInput bind:value={syncKey} policy={true} placeholder="Minimum 12 characters" style="width:min(300px,100%);min-width:0" disabled={$session.readOnly} />
               {#if syncKey}<span class="strength" style="color:{syncStrength.color};margin-top:10px">{syncStrength.label}</span>{/if}
             </div>
           </div>
@@ -492,7 +492,7 @@
     <div class="panel" style="max-width:820px">
       <div class="panel-h" style="flex-wrap:wrap">
         <div style="display:flex;align-items:center;gap:10px">
-          <span class="hcard-ic" style="width:32px;height:32px;border-radius:9px" aria-hidden="true"><Icon name="i-wifi" size={17} /></span>
+          <span class="hcard-ic tone-cyan" style="width:32px;height:32px;border-radius:9px" aria-hidden="true"><Icon name="i-wifi" size={17} /></span>
           <h2>{r.bandLabel} — Wireless Settings</h2>
         </div>
         <div style="display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap">
@@ -794,7 +794,7 @@
     <div><label class="hint" for="ns-ssid">Network name (SSID)</label><input id="ns-ssid" type="text" bind:value={newSsid} placeholder="e.g. Home-IoT" style="width:100%" /></div>
     <div><label class="hint" for="ns-enc">Security</label><select id="ns-enc" bind:value={newEnc} style="width:100%">{#each addEncs as o}<option value={o.v}>{o.label}</option>{/each}</select></div>
     {#if newEnc !== 'none' && newEnc !== 'owe'}
-      <div><label class="hint" for="ns-key">Password</label><PasswordInput id="ns-key" bind:value={newKey} policy={true} placeholder="At least 8 characters" style="width:100%" /></div>
+      <div><label class="hint" for="ns-key">Password</label><PasswordInput id="ns-key" bind:value={newKey} policy={true} placeholder="Minimum 12 characters" style="width:100%" /></div>
     {/if}
     <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" bind:checked={newIso} /> Isolate devices from each other</label>
   </div>

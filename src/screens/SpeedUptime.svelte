@@ -9,6 +9,7 @@
     saveMonitorConfig,
     runConnectivityProbe,
     runSpeedTest,
+    getSpeedJob,
     clearMonitorHistory,
     summarizeDowntime,
     formatDuration,
@@ -29,11 +30,43 @@
   let loading = true;
   let error = '';
   let speedBusy = false;
+  let speedPhase = '';
+  let speedError = '';
   let probeBusy = false;
   let saveBusy = false;
   let clearTarget: 'downtime' | 'speed' | null = null;
   let clearBusy = false;
   let lastProbeMsg = '';
+  let destroyed = false;
+
+  const DNS_ONLY_IPS = new Set(['1.1.1.1', '1.0.0.1', '8.8.8.8', '8.8.4.4', '9.9.9.9']);
+
+  async function resumePendingJob() {
+    if (!snap?.job?.running || speedBusy) return;
+    speedBusy = true;
+    speedPhase = snap.job.phase || 'Speed test in progress…';
+    try {
+      const deadline = Date.now() + 65_000;
+      while (!destroyed && Date.now() < deadline) {
+        await new Promise((res) => setTimeout(res, 1200));
+        const job = await getSpeedJob();
+        if (job.phase) speedPhase = job.phase;
+        if (!job.running) {
+          if (job.ok && job.result) {
+            toast(`Speed test: ↓ ${job.result.downMbps.toFixed(1)} Mbps · ↑ ${job.result.upMbps.toFixed(1)} Mbps`, 'success');
+          } else if (job.error) {
+            speedError = job.error;
+            toast(job.error, 'error');
+          }
+          await load(true);
+          break;
+        }
+      }
+    } finally {
+      speedBusy = false;
+      speedPhase = '';
+    }
+  }
 
   async function load(keepForm = false) {
     loading = !snap;
@@ -44,6 +77,9 @@
         origCfg = JSON.stringify(cfg);
       }
       error = '';
+      if (snap.job?.running && !speedBusy) {
+        void resumePendingJob();
+      }
     } catch {
       error = 'Could not load internet uptime and speed history.';
     } finally {
@@ -51,13 +87,18 @@
     }
   }
   onMount(() => { void load(); });
+  onDestroy(() => { destroyed = true; });
 
   $: dirty = Boolean(snap?.available && origCfg && JSON.stringify(cfg) !== origCfg);
   $: summary = summarizeDowntime(snap?.events ?? []);
   $: latestSpeed = snap?.results?.[0] ?? null;
   $: chartRuns = [...(snap?.results ?? [])].slice(0, 14).reverse();
   $: chartPeak = Math.max(20, ...chartRuns.map((r) => Math.max(r.downMbps, r.upMbps)));
-  $: hasAnySpeedTool = Boolean(snap && (snap.tools.netperf || snap.tools.iperf3 || snap.tools.cli));
+  $: hasAnySpeedTool = Boolean(snap && (snap.tools.netperf || snap.tools.http || snap.tools.iperf3 || snap.tools.cli));
+  $: dnsServerWarn = cfg.iperfServer.trim() && DNS_ONLY_IPS.has(cfg.iperfServer.trim());
+  $: effectiveEngine = cfg.speedBackend === 'auto'
+    ? (snap?.tools.netperf ? 'netperf' : (cfg.iperfServer.trim() && snap?.tools.iperf3 ? 'iperf3' : (snap?.tools.http ? 'http' : (snap?.preferredBackend ?? 'http'))))
+    : cfg.speedBackend;
 
   function fmtTs(sec: number): string {
     if (!sec) return '—';
@@ -79,22 +120,35 @@
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   }
 
-  async function triggerSpeedTest() {
+  async function triggerSpeedTest(overrideBackend?: SpeedBackend, overrideServer?: string) {
     if (!snap || speedBusy) return;
-    const reqBackend: SpeedBackend = cfg.speedBackend;
-    if (reqBackend === 'iperf3' && !cfg.iperfServer.trim()) {
-      toast('Enter an iperf3 server address under Advanced Speed Test options first.', 'error');
+    const reqBackend: SpeedBackend = overrideBackend ?? cfg.speedBackend;
+    const srv = (overrideServer ?? cfg.iperfServer).trim();
+    if (reqBackend === 'iperf3' && !srv) {
+      speedError = 'Enter an iperf3 server address below (for example iperf.he.net or a local iperf3 host).';
+      toast(speedError, 'error');
+      return;
+    }
+    if ((reqBackend === 'iperf3' || reqBackend === 'netperf') && DNS_ONLY_IPS.has(srv)) {
+      speedError = `${srv} is a DNS/ping IP and does not run ${reqBackend}. Clear Custom test server to use default servers or switch to Built-in HTTPS.`;
+      toast(speedError, 'error');
       return;
     }
     speedBusy = true;
+    speedError = '';
+    speedPhase = `Starting ${reqBackend === 'auto' ? effectiveEngine : reqBackend} speed test…`;
     try {
-      const res = await runSpeedTest(reqBackend, cfg.iperfServer.trim());
+      const res = await runSpeedTest(reqBackend, reqBackend === 'http' ? '' : srv, (phase) => {
+        speedPhase = phase;
+      });
       toast(`Speed test: ↓ ${res.downMbps.toFixed(1)} Mbps · ↑ ${res.upMbps.toFixed(1)} Mbps`, 'success');
       await load(true);
     } catch (e: any) {
-      toast(e?.message || 'Speed test failed.', 'error');
+      speedError = e?.message || 'Speed test failed.';
+      toast(speedError, 'error');
     } finally {
       speedBusy = false;
+      speedPhase = '';
     }
   }
 
@@ -166,7 +220,7 @@
       <button class="btn" type="button" on:click={triggerProbe} disabled={probeBusy}>
         {probeBusy ? 'Checking…' : 'Check connectivity'}
       </button>
-      <button class="btn primary" type="button" on:click={triggerSpeedTest} disabled={speedBusy || !hasAnySpeedTool}>
+      <button class="btn primary" type="button" on:click={() => triggerSpeedTest()} disabled={speedBusy || !hasAnySpeedTool}>
         {speedBusy ? 'Testing speed…' : 'Run speed test'}
       </button>
     {/if}
@@ -246,10 +300,10 @@
   <!-- Speed Test & Trend Panel -->
   <div class="panel" style="margin-bottom:18px">
     <div class="panel-h">
-      <h2>Speed Test &amp; History <Help text="Runs directly from the router via speedtest-netperf (recommended for bufferbloat), iperf3, or speedtest-cli. Note: low-power router CPUs may cap below full gigabit ISP speeds." /></h2>
+      <h2>Speed Test &amp; History <Help text="Supports built-in HTTPS (speed.cloudflare.com via uclient-fetch/curl), speedtest-netperf (bufferbloat latency), or iperf3. Note: low-power router CPUs may cap below full gigabit ISP speeds." /></h2>
       <div style="display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap">
         <span class="statechip {hasAnySpeedTool ? 'st-ok' : 'st-sched'}">
-          {snap.tools.netperf ? 'netperf ready' : snap.tools.iperf3 ? 'iperf3 ready' : snap.tools.cli ? 'cli ready' : 'Tool needed'}
+          {snap.tools.netperf ? 'netperf + HTTPS ready' : snap.tools.iperf3 ? 'iperf3 + HTTPS ready' : snap.tools.http ? 'Built-in HTTPS ready' : 'Tool needed'}
         </span>
         {#if snap.results.length}
           <button class="btn sm" type="button" on:click={() => downloadCsv('flux-speed-history.csv', speedHistoryCsv(snap?.results ?? []))}>Export CSV</button>
@@ -260,14 +314,78 @@
       </div>
     </div>
     <div class="panel-b">
+      {#if !$session.readOnly && hasAnySpeedTool}
+        <div class="sp-controls">
+          <label class="sp-ctl">
+            <span class="hint">Engine</span>
+            <select bind:value={cfg.speedBackend} disabled={speedBusy}>
+              <option value="auto">Auto ({snap.tools.netperf ? 'netperf → HTTPS' : snap.tools.http ? 'Built-in HTTPS' : 'iperf3'})</option>
+              {#if snap.tools.http}<option value="http">Built-in HTTPS (Cloudflare)</option>{/if}
+              {#if snap.tools.netperf}<option value="netperf">speedtest-netperf</option>{/if}
+              {#if snap.tools.iperf3}<option value="iperf3">iperf3</option>{/if}
+              {#if snap.tools.cli}<option value="cli">speedtest CLI</option>{/if}
+            </select>
+          </label>
+          {#if effectiveEngine === 'netperf' || effectiveEngine === 'iperf3'}
+            <label class="sp-ctl" style="flex:1 1 240px">
+              <span class="hint">Test server ({effectiveEngine === 'netperf' ? 'blank = auto bufferbloat.net mirrors' : 'iperf3 host'})</span>
+              <input
+                type="text"
+                class="mono"
+                class:field-err={dnsServerWarn}
+                bind:value={cfg.iperfServer}
+                placeholder={effectiveEngine === 'netperf' ? 'netperf.bufferbloat.net (auto)' : 'e.g. iperf.he.net or 192.168.1.10'}
+                disabled={speedBusy}
+              />
+            </label>
+          {:else}
+            <div class="sp-ctl" style="flex:1 1 240px">
+              <span class="hint">Test server</span>
+              <div class="mono" style="padding:9px 12px;border:1px solid var(--line-soft);border-radius:10px;background:var(--panel-2);font-size:13.5px;color:var(--ink-dim)">
+                speed.cloudflare.com (built-in HTTPS)
+              </div>
+            </div>
+          {/if}
+        </div>
+        {#if effectiveEngine === 'netperf' || effectiveEngine === 'iperf3'}
+          <div class="sp-presets">
+            <span class="hint">Quick servers:</span>
+            {#if effectiveEngine === 'netperf'}
+              {#each ['netperf.bufferbloat.net', 'netperf-east.bufferbloat.net', 'netperf-west.bufferbloat.net', 'netperf-eu.bufferbloat.net'] as host}
+                <button type="button" class="btn sm ghost" style="min-width:auto;height:28px;padding:0 10px;font-size:12px" on:click={() => { cfg.iperfServer = host; }}>{host}</button>
+              {/each}
+            {:else}
+              {#each ['iperf.he.net', 'ping.online.net:5201'] as host}
+                <button type="button" class="btn sm ghost" style="min-width:auto;height:28px;padding:0 10px;font-size:12px" on:click={() => { cfg.iperfServer = host; }}>{host}</button>
+              {/each}
+            {/if}
+            {#if cfg.iperfServer}
+              <button type="button" class="btn sm ghost" style="min-width:auto;height:28px;padding:0 10px;font-size:12px" on:click={() => { cfg.iperfServer = ''; }}>Clear</button>
+            {/if}
+          </div>
+        {/if}
+        {#if dnsServerWarn}
+          <p class="hint" style="color:var(--crit);margin:6px 0 12px">
+            <b>{cfg.iperfServer.trim()}</b> is a DNS/ping IP and does not run an iperf3/netperf speed server. Clear it or switch Engine to <b>Built-in HTTPS (Cloudflare)</b>.
+          </p>
+        {/if}
+      {/if}
+
       {#if !hasAnySpeedTool}
         <div class="caution" style="margin-bottom:14px;justify-content:space-between;flex-wrap:wrap;gap:12px">
-          <span><b>No speed test package installed.</b> Install <span class="mono">speedtest-netperf</span> (recommended) or <span class="mono">iperf3</span> from Software.</span>
+          <span><b>No speed test tool found.</b> Install <span class="mono">curl</span>, <span class="mono">speedtest-netperf</span>, or <span class="mono">iperf3</span> from Software.</span>
           <button class="btn sm primary" type="button" on:click={() => go('software')}>Open Software ›</button>
         </div>
       {:else if speedBusy}
         <div class="ro-box" style="margin-bottom:14px">
-          <div class="ro-row"><span class="ro-tag">Running</span><span class="ro-val">Measuring download, upload &amp; latency under load (up to 45s)…</span></div>
+          <div class="ro-row"><span class="ro-tag">Running</span><span class="ro-val">{speedPhase || 'Measuring download, upload & latency…'}</span></div>
+        </div>
+      {:else if speedError}
+        <div class="caution" style="margin-bottom:14px;justify-content:space-between;flex-wrap:wrap;gap:12px">
+          <span><b>Speed test failed:</b> {speedError}</span>
+          {#if snap.tools.http}
+            <button class="btn sm primary" type="button" on:click={() => triggerSpeedTest('http', '')}>Run Built-in HTTPS Test</button>
+          {/if}
         </div>
       {/if}
 
@@ -415,25 +533,10 @@
       </div>
 
       <details class="adv" style="margin-top:8px">
-        <summary>Advanced speed test &amp; schedule options</summary>
+        <summary>Automated speed test schedule</summary>
         <div class="advb">
-          <div class="form-row">
-            <div class="lbl">Preferred test engine</div>
-            <div class="ctl">
-              <select bind:value={cfg.speedBackend} disabled={$session.readOnly}>
-                <option value="auto">Auto-detect (netperf → iperf3 → cli)</option>
-                <option value="netperf">speedtest-netperf</option>
-                <option value="iperf3">iperf3</option>
-                <option value="cli">speedtest-cli / Ookla CLI</option>
-              </select>
-            </div>
-          </div>
-          <div class="form-row">
-            <div class="lbl">Custom test server<Help text="Optional hostname or IP (e.g. netperf-west.bufferbloat.net or iperf.he.net:5201). Required if using iperf3." /></div>
-            <div class="ctl"><input type="text" class="mono" bind:value={cfg.iperfServer} placeholder="Optional host or host:port" disabled={$session.readOnly} /></div>
-          </div>
           <div class="form-row" style="border:0">
-            <div class="lbl">Automated speed test schedule<Help text="Optionally runs an off-peak test at 04:15 via cron (note: consumes data and router CPU briefly)." /></div>
+            <div class="lbl">Schedule<Help text="Optionally runs an off-peak test at 04:15 via cron (note: consumes data and router CPU briefly)." /></div>
             <div class="ctl">
               <select bind:value={cfg.speedCron} disabled={$session.readOnly}>
                 <option value="off">Off (manual only)</option>
@@ -473,6 +576,10 @@
 />
 
 <style>
+  .sp-controls { display: flex; flex-wrap: wrap; gap: 10px 14px; margin-bottom: 10px; align-items: flex-end; }
+  .sp-ctl { display: flex; flex-direction: column; gap: 4px; flex: 1 1 190px; min-width: min(190px, 100%); }
+  .sp-ctl select, .sp-ctl input { width: 100%; }
+  .sp-presets { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
   .sp-legend { display: flex; justify-content: flex-end; gap: 14px; margin-bottom: 10px; font-size: 12px; }
   .sp-chart { display: flex; align-items: flex-end; gap: 10px; height: 150px; padding: 6px 2px 0; overflow-x: auto; }
   .sp-col { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 34px; flex: 1; font-size: 11.5px; }

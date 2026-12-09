@@ -21,7 +21,7 @@ import { loadVnstat, loadPerDevice } from '../src/lib/history';
 import { shareablePath, loadUsb, setSmb, setDlna, ejectMount } from '../src/lib/usb';
 import { qrSvgData, wifiQrPayload } from '../src/lib/qr';
 import { buildNav } from '../src/lib/plugins';
-import { nav, HUBS, QUICK_PAGES, titles, resolveRoute, buildPageSearchText, matchesQuery } from '../src/lib/nav';
+import { nav, HUBS, QUICK_PAGES, titles, resolveRoute, buildPageSearchText, matchesQuery, pageVisual } from '../src/lib/nav';
 import { capabilities } from '../src/lib/capabilities';
 import { rebootingState } from '../src/lib/stores';
 
@@ -400,14 +400,22 @@ test('qr.ts, plugins.ts, and nav.ts maintain QR payloads, plugin nav merging, an
   assert.equal(sysGroup.items.some((i) => i.id === 'ping' && i.icon === 'i-plugin'), true);
   assert.equal(merged.some((g) => g.items.some((i) => i.id === 'mesh')), false);
 
-  // Every HUB tab must resolve via resolveRoute and have a title in QUICK_PAGES
+  // Every HUB tab must resolve via resolveRoute and have a title + pageVisual icon in QUICK_PAGES
   for (const [hubId, hub] of Object.entries(HUBS)) {
     for (const tab of hub.tabs) {
       assert.deepEqual(resolveRoute(tab.id), { id: hubId, tab: tab.id });
       assert.ok(titles[tab.id], `Missing QUICK_PAGES title for hub tab "${tab.id}"`);
+      const vis = pageVisual(tab.id);
+      assert.match(vis.icon, /^i-/);
+      assert.ok(vis.tone);
     }
   }
   assert.equal(QUICK_PAGES.length, Object.keys(titles).length);
+  for (const p of QUICK_PAGES) {
+    assert.match(pageVisual(p.id).icon, /^i-/);
+  }
+  assert.equal(pageVisual('iot').icon, 'i-cpu');
+  assert.equal(pageVisual('guest').tone, 'good');
 
   // Global search matches both tab names and full page titles (e.g. "Operation Mode" & "Access Point")
   const apPage = QUICK_PAGES.find((p) => p.id === 'apmode')!;

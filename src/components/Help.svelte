@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
+  import { portal } from '../lib/uiMotion';
 
   // Viewport-aware, touch-friendly "?" help tooltip that never clips inside
-  // overflow-x tables or near screen edges.
+  // transformed cards (.hcard:hover), overflow-x tables, or near screen edges.
   export let text: string;
 
   let btn: HTMLButtonElement;
@@ -15,7 +16,7 @@
     if (!btn) return;
     const r = btn.getBoundingClientRect();
     const vw = window.innerWidth;
-    const tipW = Math.min(270, vw - 24);
+    const tipW = Math.min(280, vw - 24);
     const half = tipW / 2;
     x = Math.max(12 + half, Math.min(vw - 12 - half, r.left + r.width / 2));
     placeBelow = r.top < 110;
@@ -70,6 +71,7 @@
 
 {#if open}
   <div
+    use:portal
     class="help-float"
     class:below={placeBelow}
     role="tooltip"

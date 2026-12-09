@@ -70,7 +70,7 @@ export async function scan(): Promise<ScanResult[]> {
  * confirm, the router restores the previous settings by itself.
  */
 export async function joinNetwork(n: ScanResult, key: string): Promise<void> {
-  const bad = n.locked ? keyProblem(n.encryption, key) : '';
+  const bad = n.locked ? keyProblem(n.encryption, key, '?', false) : '';
   if (bad) throw new Error(bad);
 
   const net = ((await uciGet('network')) as any)?.values ?? {};

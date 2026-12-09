@@ -1,4 +1,4 @@
-export type NavTone = 'accent' | 'good' | 'warn' | 'crit' | 'violet' | 'cyan';
+export type NavTone = 'accent' | 'good' | 'warn' | 'crit' | 'violet' | 'cyan' | 'indigo' | 'teal' | 'slate';
 
 export interface NavItem {
   id: string;
@@ -18,28 +18,28 @@ export const nav: NavGroup[] = [
     label: 'Home',
     items: [
       { id: 'map', label: 'Overview', icon: 'i-map', tone: 'accent', matches: ['map', 'wizard'] },
-      { id: 'devices', label: 'Devices', icon: 'i-clients', tone: 'good', matches: ['devices'] }
+      { id: 'devices', label: 'Devices', icon: 'i-clients', tone: 'indigo', matches: ['devices'] }
     ]
   },
   {
     label: 'Network',
     items: [
-      { id: 'hub-wifi', label: 'Wi-Fi & Mesh', icon: 'i-wifi', tone: 'accent', matches: ['hub-wifi', 'wireless', 'guest', 'iot', 'channels', 'extend', 'apmode', 'mesh'] },
+      { id: 'hub-wifi', label: 'Wi-Fi & Mesh', icon: 'i-wifi', tone: 'cyan', matches: ['hub-wifi', 'wireless', 'guest', 'iot', 'channels', 'extend', 'apmode', 'mesh'] },
       { id: 'hub-wan', label: 'Internet (WAN)', icon: 'i-wan', tone: 'good', matches: ['hub-wan', 'wan', 'dualwan', 'ddns', 'ipv6'] },
-      { id: 'lan', label: 'Local Network', icon: 'i-lan', tone: 'cyan', matches: ['lan'] },
+      { id: 'lan', label: 'Local Network', icon: 'i-lan', tone: 'accent', matches: ['lan'] },
       { id: 'segments', label: 'Network Segments', icon: 'i-switch', tone: 'violet', matches: ['segments'] },
-      { id: 'hub-traffic', label: 'Traffic & QoS', icon: 'i-qos', tone: 'violet', matches: ['hub-traffic', 'traffic', 'speedlog', 'usage', 'qos'] },
+      { id: 'hub-traffic', label: 'Traffic & QoS', icon: 'i-qos', tone: 'teal', matches: ['hub-traffic', 'traffic', 'speedlog', 'usage', 'qos'] },
       { id: 'hub-security', label: 'Security & Firewall', icon: 'i-shield', tone: 'warn', matches: ['hub-security', 'aiprotect', 'parental', 'portfwd', 'dmz', 'upnp', 'firewall'] },
-      { id: 'beacons', label: 'Beacons', icon: 'i-beacon', tone: 'accent', matches: ['beacons'] },
-      { id: 'hub-vpn', label: 'VPN', icon: 'i-vpn', tone: 'cyan', matches: ['hub-vpn', 'vpn', 'tailscale'] }
+      { id: 'beacons', label: 'Beacons', icon: 'i-beacon', tone: 'cyan', matches: ['beacons'] },
+      { id: 'hub-vpn', label: 'VPN', icon: 'i-vpn', tone: 'indigo', matches: ['hub-vpn', 'vpn', 'tailscale'] }
     ]
   },
   {
     label: 'System',
     items: [
-      { id: 'hub-storage', label: 'Storage & Services', icon: 'i-services', tone: 'warn', matches: ['hub-storage', 'usb', 'services'] },
-      { id: 'hub-diag', label: 'Diagnostics & Logs', icon: 'i-diag', tone: 'crit', matches: ['hub-diag', 'doctor', 'diag', 'log'] },
-      { id: 'hub-system', label: 'System & Admin', icon: 'i-admin', tone: 'accent', matches: ['hub-system', 'firmware', 'software', 'admin', 'leds', 'wizard'] }
+      { id: 'hub-storage', label: 'Storage & Services', icon: 'i-services', tone: 'slate', matches: ['hub-storage', 'usb', 'services'] },
+      { id: 'hub-diag', label: 'Diagnostics & Logs', icon: 'i-diag', tone: 'teal', matches: ['hub-diag', 'doctor', 'diag', 'log'] },
+      { id: 'hub-system', label: 'System & Admin', icon: 'i-admin', tone: 'slate', matches: ['hub-system', 'firmware', 'software', 'admin', 'leds', 'wizard'] }
     ]
   }
 ];
@@ -136,7 +136,7 @@ export const QUICK_PAGES: QuickPage[] = [
   { id: 'devices', label: 'Devices', pageTitle: 'Connected & Known Devices', icon: 'i-clients', cat: 'Home' },
   { id: 'wireless', label: 'Wireless (Wi-Fi)', pageTitle: 'Main Wi-Fi', icon: 'i-wifi', cat: 'Wi-Fi' },
   { id: 'guest', label: 'Guest Wi-Fi', icon: 'i-guest', cat: 'Wi-Fi' },
-  { id: 'iot', label: 'IoT Wi-Fi', icon: 'i-wifi', cat: 'Wi-Fi' },
+  { id: 'iot', label: 'IoT Wi-Fi', icon: 'i-cpu', cat: 'Wi-Fi' },
   { id: 'channels', label: 'Wi-Fi Channel Scanner', pageTitle: 'Channel Scanner', icon: 'i-wifi', cat: 'Wi-Fi' },
   { id: 'apmode', label: 'Operation Mode', pageTitle: 'Access Point & Operation Mode (Wired / Wireless AP)', icon: 'i-wifi', cat: 'Wi-Fi' },
   { id: 'extend', label: 'Extend Wi-Fi (Repeater)', icon: 'i-ext', cat: 'Wi-Fi' },
@@ -187,13 +187,35 @@ export function pageMeta(id: string): { tabLabel?: string; hubTitle?: string; na
   return {};
 }
 
+const PAGE_TONES: Record<string, NavTone> = {
+  guest: 'good',
+  iot: 'warn',
+  parental: 'violet',
+  firewall: 'crit',
+  wizard: 'accent'
+};
+
+const QUICK_BY_ID: Record<string, QuickPage> = Object.fromEntries(QUICK_PAGES.map((p) => [p.id, p]));
+
 /** Resolve semantic icon tone matching Overview & Sidebar for any route/tab id. */
 export function navToneFor(id: string): NavTone {
+  if (id in PAGE_TONES) return PAGE_TONES[id];
   for (const g of nav) {
     const hit = g.items.find((it) => it.id === id || it.matches?.includes(id));
     if (hit?.tone) return hit.tone;
   }
   return 'accent';
+}
+
+/** Resolve icon symbol & semantic tone for any page or hub tab heading badge. */
+export function pageVisual(id: string): { icon: string; tone: NavTone } {
+  const qp = QUICK_BY_ID[id];
+  if (qp) return { icon: qp.icon, tone: navToneFor(id) };
+  for (const g of nav) {
+    const hit = g.items.find((it) => it.id === id || it.matches?.includes(id));
+    if (hit) return { icon: hit.icon, tone: hit.tone ?? 'accent' };
+  }
+  return { icon: 'i-map', tone: navToneFor(id) };
 }
 
 export function buildPageSearchText(p: QuickPage): string {

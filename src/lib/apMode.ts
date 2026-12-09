@@ -296,7 +296,7 @@ export interface WirelessWdsOpts {
 
 /** Configure same-subnet Wireless Bridge (WDS 4-address STA on `lan` bridge) with 90s rollback. */
 export async function applyWirelessWds(opts: WirelessWdsOpts): Promise<void> {
-  const bad = opts.uplink.locked ? keyProblem(opts.uplink.encryption, opts.uplinkKey) : '';
+  const bad = opts.uplink.locked ? keyProblem(opts.uplink.encryption, opts.uplinkKey, '?', false) : '';
   if (bad) throw new Error(bad);
 
   const st = opts.state;

@@ -81,7 +81,7 @@ test('monitor.ts loads flux.monitor capabilities/logs, runs probe & speedtest, s
       '/etc/crontabs/root': storedCron
     },
     objects: {
-      'flux.monitor': { status: {}, downtime_log: {}, speed_history: {}, capabilities: {}, probe_now: {}, run_speedtest: {}, clear_history: {} }
+      'flux.monitor': { status: {}, downtime_log: {}, speed_history: {}, speed_job: {}, capabilities: {}, probe_now: {}, run_speedtest: {}, clear_history: {} }
     },
     handlers: {
       'network.interface.dump': () => ({
@@ -91,7 +91,7 @@ test('monitor.ts loads flux.monitor capabilities/logs, runs probe & speedtest, s
         const m = uci.flux?.monitor ?? {};
         return {
           available: true,
-          tools: { netperf: true, iperf3: true, cli: false, ping: true },
+          tools: { netperf: true, iperf3: true, cli: false, http: true, ping: true },
           preferredBackend: 'netperf',
           config: {
             persistFlash: m.persist_flash === '1',
@@ -109,11 +109,19 @@ test('monitor.ts loads flux.monitor capabilities/logs, runs probe & speedtest, s
         probeDown: false,
         probeDownSince: 0,
         events: [{ ts: 1700000100, iface: 'wan', action: 'up', ip: '203.0.113.10', durationSec: 30, source: 'hotplug' }],
-        results: [{ ts: 1700000200, backend: 'netperf', server: 'netperf.bufferbloat.net', downMbps: 312.5, upMbps: 61.4, pingMs: 10.2, loadedPingMs: 16.8 }]
+        results: [{ ts: 1700000200, backend: 'netperf', server: 'netperf.bufferbloat.net', downMbps: 312.5, upMbps: 61.4, pingMs: 10.2, loadedPingMs: 16.8 }],
+        job: { running: false }
+      }),
+      'flux.monitor.speed_job': () => ({
+        running: false,
+        ok: true,
+        phase: 'Complete',
+        result: { ts: 1700000500, backend: 'http', server: 'speed.cloudflare.com', downMbps: 410.2, upMbps: 95.4, pingMs: 8.4, loadedPingMs: 0 }
       }),
       'flux.monitor.probe_now': () => ({ ok: true, reachable: true, target: '1.1.1.1', latencyMs: 9.8, ts: 1700000300 }),
       'flux.monitor.run_speedtest': (p) => {
         if (p.backend === 'iperf3' && !p.server) return { ok: false, error: 'Enter an iperf3 server host first' };
+        if (p.backend === 'http') return { ok: true, started: true, backend: 'http' };
         return {
           ok: true,
           result: { ts: 1700000400, backend: 'netperf', server: 'netperf.bufferbloat.net', downMbps: 325.1, upMbps: 62.0, pingMs: 9.5, loadedPingMs: 15.2 }
@@ -139,6 +147,10 @@ test('monitor.ts loads flux.monitor capabilities/logs, runs probe & speedtest, s
 
     const sp = await runSpeedTest('netperf', '');
     assert.equal(sp.downMbps, 325.1);
+
+    const spHttp = await runSpeedTest('http', '');
+    assert.equal(spHttp.backend, 'http');
+    assert.equal(spHttp.downMbps, 410.2);
 
     await assert.rejects(() => runSpeedTest('iperf3', 'bad;server'), /valid hostname/);
 
@@ -216,6 +228,10 @@ test('OpenWrt packaging, ACLs, hotplug, rpcd helper, and UI wiring stay in sync'
   const rpcd = readFileSync(join(process.cwd(), 'openwrt/files/usr/libexec/rpcd/flux.monitor'), 'utf8');
   assert.match(rpcd, /speedtest-netperf\.sh/);
   assert.match(rpcd, /flux-speedtest\.lock/);
+  assert.match(rpcd, /--connect-timeout 4000/);
+  assert.match(rpcd, /speed\.cloudflare\.com/);
+  assert.match(rpcd, /reap_stale_lock/);
+  assert.ok(acl.flux.read.ubus['flux.monitor'].includes('speed_job'));
 
   const ddns = readFileSync(join(process.cwd(), 'src/screens/Ddns.svelte'), 'utf8');
   assert.match(ddns, /style="max-width:720px;width:100%;margin:0 auto;display:flex;justify-content:center"[\s\S]*Add a hostname/);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   isIpv4, isCidr4, isNetmask, subnetsOverlap, isIpv6, isMac,
   isHostnameOrIp, isPkgName, isSsidValid, isPortOrRange, isIntIn,
-  isLeaseTime, isUciSectionName, isIfname, isVlanId, inspectPassword
+  isLeaseTime, isUciSectionName, isIfname, isVlanId, inspectPassword, PASSWORD_POLICY_MESSAGE
 } from '../src/lib/validate';
 
 test('IPv4, CIDR, netmask and subnet overlap checks', () => {
@@ -65,11 +65,16 @@ test('OpenWrt UCI section, Linux IFNAMSIZ, VLAN ID, SSID, port & lease checks', 
   assert.equal(isLeaseTime('12h'), true);
 });
 
-test('Password inspection enforces length, character classes & shell safety', () => {
-  assert.equal(inspectPassword('ValidPass1!').valid, true);
-  assert.equal(inspectPassword('short1A!').valid, true);
+test('Password inspection enforces 12+ length, character classes, unified message & shell safety', () => {
+  assert.equal(inspectPassword('ValidPass12!').valid, true);
+  assert.equal(inspectPassword('Short11Abc!').valid, false);
+  assert.equal(inspectPassword('Short11Abc!').problem, PASSWORD_POLICY_MESSAGE);
   assert.equal(inspectPassword('Short1!').valid, false);
-  assert.equal(inspectPassword('Bad$Pass`1').valid, false);
-  assert.notEqual(inspectPassword('Bad$Pass`1').disallowedHint, '');
-  assert.equal(inspectPassword('NoSpecial123').valid, false);
+  assert.equal(inspectPassword('Bad$Pass`123').valid, false);
+  assert.notEqual(inspectPassword('Bad$Pass`123').disallowedHint, '');
+  assert.equal(inspectPassword('NoSpecial1234').valid, false);
+  assert.equal(inspectPassword('NoSpecial1234').problem, PASSWORD_POLICY_MESSAGE);
+  assert.equal(inspectPassword('nouppercase1!').problem, PASSWORD_POLICY_MESSAGE);
+  assert.equal(inspectPassword('NOLOWERCASE1!').problem, PASSWORD_POLICY_MESSAGE);
+  assert.equal(inspectPassword('NoNumbersHere!').problem, PASSWORD_POLICY_MESSAGE);
 });

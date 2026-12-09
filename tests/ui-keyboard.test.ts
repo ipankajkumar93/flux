@@ -100,8 +100,12 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(read('src/screens/PortForwarding.svelte'), /statechip/);
   assert.match(read('src/screens/UsbApps.svelte'), /statechip st-ok">Mounted/);
   assert.match(read('src/screens/AccessPoint.svelte'), /hcard-ic tone-good/);
+  assert.match(read('src/screens/GuestNetwork.svelte'), /master-toggle-card/);
   assert.match(read('src/screens/GuestNetwork.svelte'), /hcard-ic tone-good/);
+  assert.match(read('src/screens/IotNetwork.svelte'), /master-toggle-card/);
   assert.match(read('src/screens/IotNetwork.svelte'), /hcard-ic tone-warn/);
+  assert.doesNotMatch(read('src/screens/GuestNetwork.svelte'), /<div class="panel-h">\s*<div[^>]*>\s*<span class="hcard-ic tone-good"/);
+  assert.doesNotMatch(read('src/screens/IotNetwork.svelte'), /<div class="panel-h">\s*<div[^>]*>\s*<span class="hcard-ic tone-warn"/);
   assert.match(read('src/screens/Administration.svelte'), /ro-box/);
 
   const sidebarSrc = read('src/components/Sidebar.svelte');
@@ -113,6 +117,9 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(navSrc, /tone:\s*'good'/);
   assert.match(navSrc, /tone:\s*'violet'/);
   assert.match(navSrc, /tone:\s*'warn'/);
+  assert.match(navSrc, /tone:\s*'indigo'/);
+  assert.match(navSrc, /tone:\s*'teal'/);
+  assert.match(navSrc, /tone:\s*'slate'/);
   assert.match(navSrc, /id:\s*'lan'[^}]*icon:\s*'i-lan'/);
   assert.match(navSrc, /id:\s*'segments'[^}]*icon:\s*'i-switch'/);
   assert.match(navSrc, /id:\s*'beacons'[^}]*icon:\s*'i-beacon'/);
@@ -123,4 +130,47 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(css, /\.auth-point-ic/);
   assert.match(css, /\.nav-ic\.tone-cyan/);
   assert.match(css, /\.cmd-item \.ci\.tone-cyan/);
+  assert.match(css, /\.page-ic/);
+  assert.match(css, /\.statechip\.port-tier\.t-25g/);
+  assert.match(css, /\.statechip\.port-tier\.t-10g/);
+  assert.match(read('src/lib/uiMotion.ts'), /attachPageHeadIcons/);
+  assert.match(read('src/components/Shell.svelte'), /data-page-id=\{activePageId\}/);
+
+  // Landing page mobile responsiveness & credit cleanup
+  const siteSrc = read('site/index.html');
+  assert.match(siteSrc, /class="table-wrap"/);
+  assert.match(siteSrc, /@media \(max-width:600px\)/);
+  assert.match(siteSrc, /min-width:0/);
+  assert.match(siteSrc, /ic tone-cyan/);
+  assert.match(siteSrc, /pkg-grid/);
+  assert.doesNotMatch(siteSrc, /Krish Paul/i);
+
+  // Overview device clicks preserve "This Router" panel and open drawer only; ports carry speed tier color + Connected
+  const mapSrc = read('src/screens/NetworkMap.svelte');
+  assert.doesNotMatch(mapSrc, /selected\s*=\s*c\.id/);
+  assert.match(mapSrc, /port-tier \$\{spTier\.cls\}/);
+  assert.match(mapSrc, /`\$\{spSpd\} · Connected`/);
+  assert.match(mapSrc, /tone-indigo/);
+  assert.match(mapSrc, /tone-teal/);
+  assert.match(mapSrc, /tone-slate/);
+  assert.match(mapSrc, /Sessions/);
+  assert.match(mapSrc, /Active firewall and NAT network sessions/);
+  assert.match(mapSrc, /WAN IP: \{wan\.ipv4\}/);
+  assert.match(read('src/screens/Wan.svelte'), /<span class="ro-tag">Public IP<\/span>/);
+  assert.match(read('src/lib/mockUbus.ts'), /'192\.168\.0\.210'/);
+  assert.match(read('src/components/Help.svelte'), /use:portal/);
+
+  // Mobile Operation Mode stacking & LAN scrollable tab bar
+  assert.match(read('src/screens/AccessPoint.svelte'), /@media \(max-width: 720px\)[\s\S]*grid-template-columns:\s*1fr/);
+  assert.doesNotMatch(read('src/screens/Lan.svelte'), /class="seg"[^>]*flex-wrap:wrap/);
+
+  // Unified 12-character password placeholder + non-permanent focused floating hint
+  const pwSrc2 = read('src/components/PasswordInput.svelte');
+  assert.match(pwSrc2, /placeholder\s*=\s*'Minimum 12 characters'/);
+  assert.match(pwSrc2, /onfocus=/);
+  assert.match(pwSrc2, /onblur=/);
+  assert.match(pwSrc2, /position:\s*absolute/);
+  assert.doesNotMatch(read('src/screens/Wireless.svelte'), /At least 8 characters/);
+  assert.doesNotMatch(read('src/screens/SetupWizard.svelte'), /At least 8 characters/);
+  assert.doesNotMatch(read('src/components/SegmentWizard.svelte'), /8\+ characters/);
 });
