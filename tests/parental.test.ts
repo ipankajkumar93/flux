@@ -114,3 +114,36 @@ test('parental.ts preserves active Pause when turning off schedule, and clearDev
     router.restore();
   }
 });
+
+test('parental.ts handles same-day schedule, 7-day omission of weekdays, disabled UCI rules, and non-parental isolation', async () => {
+  const mac = 'AA:BB:CC:DD:EE:03';
+  const router = createMockRouter({
+    uci: {
+      firewall: {
+        blk_other: { '.type': 'rule', name: 'Block: TV', src: 'lan', dest: 'wan', src_mac: mac, target: 'REJECT', enabled: '1' },
+        disabled_pause: { '.type': 'rule', name: 'Parental Pause: Old', src: 'lan', dest: 'wan', src_mac: 'AA:BB:CC:DD:EE:04', target: 'REJECT', enabled: '0' }
+      }
+    }
+  });
+
+  try {
+    // 7-day same-day schedule writes 1 rule without weekdays restriction
+    await scheduleDevice(mac, 'Kid Laptop', ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], '14:00', '16:30');
+    const rule = (await loadParental())[mac];
+    assert.equal(rule.scheduleIds.length, 1);
+    assert.equal(rule.from, '14:00');
+    assert.equal(rule.to, '16:30');
+    assert.equal(router.uci.firewall[rule.scheduleIds[0]].weekdays, undefined);
+
+    // Block rule for same MAC is untouched by Parental clearDevice
+    await clearDevice(rule.ids);
+    assert.ok(router.uci.firewall.blk_other);
+
+    // Disabled UCI parental rule reports paused: false / mode: 'off'
+    const map2 = await loadParental();
+    assert.equal(map2['AA:BB:CC:DD:EE:04']?.paused, false);
+    assert.equal(map2['AA:BB:CC:DD:EE:04']?.mode, 'off');
+  } finally {
+    router.restore();
+  }
+});

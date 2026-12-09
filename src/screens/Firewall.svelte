@@ -1,11 +1,12 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
+  import Modal from '../components/Modal.svelte';
   import TagInput from '../components/TagInput.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import {
     loadFirewall, saveDefaults, saveZone, addForwarding, deleteForwarding,
-    loadRules, addRule, saveRule, deleteRule, reorderRules,
+    loadRules, addRule, saveRule, deleteRule, reorderRules, assessFirewallRuleRisk,
     type FwDefaults, type FwZone, type FwForward, type FwRule, type Policy
   } from '../lib/firewall';
   import { isIpv4, isMac, isPortOrRange } from '../lib/validate';
@@ -38,9 +39,13 @@
   let editId: string | null = null;
   let draft: Omit<FwRule, 'id'> | null = null;
   let draftOrig = '';
+  let ruleConfirmOpen = false;
+  let ruleConfirmWarnings: string[] = [];
+
   function newRule() {
     editId = null;
-    draft = { name: '', src: zones[0]?.name ?? 'lan', dest: 'wan', proto: 'all', destPort: '', target: 'ACCEPT', enabled: true, srcMac: '', srcIp: '', srcPort: '' };
+    const wanZone = zones.find((z) => z.networks.includes('wan') || z.name === 'wan')?.name ?? zones[1]?.name ?? 'wan';
+    draft = { name: '', src: zones[0]?.name ?? 'lan', dest: wanZone, proto: 'all', destPort: '', target: 'ACCEPT', enabled: true, srcMac: '', srcIp: '', srcPort: '' };
     draftOrig = JSON.stringify(draft);
   }
   function editRule(r: FwRule) {
@@ -114,7 +119,22 @@
     finally { busy = false; }
   }
 
-  async function saveDraft(): Promise<boolean> {
+  async function executeSaveDraft(warnings: string[] = []): Promise<boolean> {
+    if (!draft) return false;
+    busy = true;
+    const label = draft.name.trim() || 'Traffic rule';
+    try {
+      if (editId) await saveRule({ ...draft, id: editId });
+      else await addRule(draft);
+      ruleConfirmOpen = false;
+      draft = null; editId = null; draftOrig = '';
+      await load();
+      startRollbackConfirm(`Firewall rule "${label}"`, { warnings, onKeep: load, onRevert: load });
+      return true;
+    } catch { toast('Could not save the rule', 'error'); return false; }
+    finally { busy = false; }
+  }
+  async function saveDraft(skipPrompt = false): Promise<boolean> {
     if (!draft || !draft.name.trim()) { toast('Give the rule a name', 'error'); return false; }
     const ports = (v: string) => v.trim().split(/[\s,;]+/).filter(Boolean);
     if ([...ports(draft.destPort), ...ports(draft.srcPort)].some((p) => !isPortOrRange(p))) {
@@ -122,15 +142,13 @@
     }
     if (draft.srcIp && !isIpv4(draft.srcIp.split('/')[0])) { toast('Source address must be an IPv4 address', 'error'); return false; }
     if (draft.srcMac && !isMac(draft.srcMac)) { toast('MAC address looks like AA:BB:CC:DD:EE:FF', 'error'); return false; }
-    busy = true;
-    try {
-      if (editId) { await saveRule({ ...draft, id: editId }); toast('Rule updated'); }
-      else { await addRule(draft); toast('Rule added'); }
-      draft = null; editId = null; draftOrig = '';
-      await load();
-      return true;
-    } catch { toast('Could not save the rule', 'error'); return false; }
-    finally { busy = false; }
+    const warns = assessFirewallRuleRisk(draft);
+    if (!skipPrompt && warns.length) {
+      ruleConfirmWarnings = warns;
+      ruleConfirmOpen = true;
+      return false;
+    }
+    return executeSaveDraft(warns);
   }
   onDestroy(registerUnsavedGuard({
     label: 'Firewall settings',
@@ -157,13 +175,23 @@
   }));
   async function toggleRule(r: FwRule) {
     busy = true;
-    try { await saveRule({ ...r, enabled: !r.enabled }); await load(); }
+    try {
+      const next = { ...r, enabled: !r.enabled };
+      const warns = assessFirewallRuleRisk(next);
+      await saveRule(next);
+      await load();
+      startRollbackConfirm(`Firewall rule "${r.name || 'Unnamed'}"`, { warnings: warns, onKeep: load, onRevert: load });
+    }
     catch { toast('Could not update rule', 'error'); }
     finally { busy = false; }
   }
   async function removeRule(r: FwRule) {
     busy = true;
-    try { await deleteRule(r.id); toast('Rule removed', 'info'); await load(); }
+    try {
+      await deleteRule(r.id);
+      await load();
+      startRollbackConfirm(`Removed rule "${r.name || 'Unnamed'}"`, { onKeep: load, onRevert: load });
+    }
     catch { toast('Could not remove rule', 'error'); }
     finally { busy = false; }
   }
@@ -173,7 +201,11 @@
     const copy = [...rules];
     [copy[idx], copy[j]] = [copy[j], copy[idx]];
     busy = true;
-    try { await reorderRules(copy.map((r) => r.id)); await load(); }
+    try {
+      await reorderRules(copy.map((r) => r.id));
+      await load();
+      startRollbackConfirm('Traffic rule order', { onKeep: load, onRevert: load });
+    }
     catch { toast('Could not reorder rules', 'error'); }
     finally { busy = false; }
   }
@@ -248,9 +280,9 @@
             <tr>
               <td><input type="text" bind:value={draft.name} placeholder="e.g. Allow SSH" style="min-width:130px" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void saveDraft(); } }} /></td>
               <td>
-                <select bind:value={draft.src}>{#each zones as z}<option value={z.name}>{z.name}</option>{/each}</select>
+                <select bind:value={draft.src}><option value="">any (all zones)</option>{#each zones as z}<option value={z.name}>{z.name}</option>{/each}</select>
                 →
-                <select bind:value={draft.dest}>{#each zones as z}<option value={z.name}>{z.name}</option>{/each}</select>
+                <select bind:value={draft.dest}><option value="">router (this device)</option>{#each zones as z}<option value={z.name}>{z.name}</option>{/each}</select>
               </td>
               <td>
                 <select bind:value={draft.proto}>
@@ -261,7 +293,7 @@
               </td>
               <td><select bind:value={draft.target}>{#each POLICIES as p}<option value={p}>{p}</option>{/each}</select></td>
               <td style="text-align:right;white-space:nowrap">
-                <button class="btn sm primary" on:click={saveDraft} disabled={busy}>Save</button>
+                <button class="btn sm primary" on:click={() => void saveDraft()} disabled={busy}>Save</button>
                 <button class="btn icon-only ghost" on:click={() => { draft = null; editId = null; }} disabled={busy}>✕</button>
               </td>
             </tr>
@@ -269,8 +301,8 @@
               <td class="hint">Limit source</td>
               <td colspan="4">
                 <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start">
-                  <input type="text" bind:value={draft.srcMac} placeholder="MAC (AA:BB:CC:DD:EE:FF)" style="width:170px" spellcheck="false" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void saveDraft(); } }} />
-                  <input type="text" bind:value={draft.srcIp} placeholder="IP or CIDR" style="width:140px" spellcheck="false" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void saveDraft(); } }} />
+                  <input type="text" class="mono" bind:value={draft.srcMac} placeholder="MAC (AA:BB:CC:DD:EE:FF)" style="flex:1 1 160px;min-width:0" spellcheck="false" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void saveDraft(); } }} />
+                  <input type="text" class="mono" bind:value={draft.srcIp} placeholder="IP or CIDR" style="flex:1 1 130px;min-width:0" spellcheck="false" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void saveDraft(); } }} />
                   <TagInput bind:value={draft.srcPort} sep=" " placeholder="Source ports (e.g. 1024-65535)" validate={isPortOrRange} compact />
                 </div>
               </td>
@@ -330,6 +362,21 @@
     { what: 'Flow offloading, SYN-flood protection & drop invalid packets', luci: 'Network → Firewall → General Settings', config: '/etc/config/firewall' }
   ]} />
 {/if}
+
+<Modal
+  open={ruleConfirmOpen}
+  title="Confirm high-risk firewall rule"
+  confirmLabel="Apply with rollback timer"
+  danger={true}
+  {busy}
+  onConfirm={async () => { await executeSaveDraft(ruleConfirmWarnings); }}
+  onCancel={() => { ruleConfirmOpen = false; }}
+>
+  <ul style="margin:0 0 8px;padding-left:18px;display:grid;gap:6px;font-size:13px;line-height:1.45">
+    {#each ruleConfirmWarnings as w}<li>{w}</li>{/each}
+  </ul>
+  <p class="hint" style="margin:0">If this rule blocks your connection to Flux, OpenWrt will roll back the change automatically.</p>
+</Modal>
 
 <style>
   .chip-x { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 0 2px; font-size: 11px; }

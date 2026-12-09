@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
+  import Icon from '../components/Icon.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import PasswordInput from '../components/PasswordInput.svelte';
   import {
@@ -84,12 +85,15 @@
     <div class="panel-h"><h2>Hostnames</h2><span class="sub">{state.services.length} configured</span></div>
     <div class="panel-b">
       {#each state.services as s (s.id)}
-        <div class="form-row">
-          <div class="lbl"><b>{s.hostname || s.name}</b><small style="display:block;color:var(--muted)">{providerLabel(s.provider)}{s.username ? ' · ' + s.username : ''}</small></div>
-          <div class="ctl" style="gap:12px">
-            <label class="toggle"><input type="checkbox" checked={s.enabled} on:change={(e) => toggle(s.id, e.currentTarget.checked)} disabled={busy} /><span class="track"></span><span class="knob"></span></label>
-            <button class="btn" on:click={() => remove(s.id)} disabled={busy}>Remove</button>
-          </div>
+        <div class="devrow2" style="cursor:default">
+          <span class="ic"><Icon name="i-wan" size={18} /></span>
+          <span class="dn">
+            <b>{s.hostname || s.name}</b>
+            <small>{providerLabel(s.provider)}{s.username ? ' · ' + s.username : ''}</small>
+          </span>
+          <span class="statechip {s.enabled ? 'st-ok' : 'st-sched'}">{s.enabled ? 'Active' : 'Paused'}</span>
+          <label class="toggle"><input type="checkbox" checked={s.enabled} on:change={(e) => toggle(s.id, e.currentTarget.checked)} disabled={busy} /><span class="track"></span><span class="knob"></span></label>
+          <button class="btn sm" on:click={() => remove(s.id)} disabled={busy}>Remove</button>
         </div>
       {/each}
       {#if !state.services.length}
@@ -103,11 +107,11 @@
       <div class="form-row"><div class="lbl">Provider<Help text="The DDNS service you have an account with. Create the free account on their site first." /></div>
         <div class="ctl"><select bind:value={nProvider}>{#each state.providers as p}<option value={p.value}>{p.label}</option>{/each}</select></div></div>
       <div class="form-row"><div class="lbl">Hostname<Help text="The full name you'll use to reach your network, e.g. myhome.duckdns.org." /></div>
-        <div class="ctl"><input type="text" bind:value={nHost} placeholder="myhome.duckdns.org" spellcheck="false" style="min-width:240px" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void add(); } }} /></div></div>
+        <div class="ctl"><input type="text" bind:value={nHost} placeholder="myhome.duckdns.org" spellcheck="false" style="width:min(280px,100%);min-width:0" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void add(); } }} /></div></div>
       <div class="form-row"><div class="lbl">Username<Help text="For most providers this is your account name; some (like DuckDNS) leave it blank and use only a token." /></div>
-        <div class="ctl"><input type="text" bind:value={nUser} spellcheck="false" style="min-width:200px" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void add(); } }} /></div></div>
+        <div class="ctl"><input type="text" bind:value={nUser} spellcheck="false" style="width:min(260px,100%);min-width:0" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void add(); } }} /></div></div>
       <div class="form-row"><div class="lbl">Password / token<Help text="The account password or API token from the provider. It's stored on the router only." /></div>
-        <div class="ctl"><PasswordInput bind:value={nPass} style="min-width:200px" onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void add(); } }} /></div></div>
+        <div class="ctl"><PasswordInput bind:value={nPass} style="width:min(260px,100%);min-width:0" onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void add(); } }} /></div></div>
       <div class="form-actions"><button class="btn" on:click={() => (showAdd = false)}>Cancel</button><button class="btn primary" on:click={add} disabled={busy}>{busy ? 'Adding…' : 'Add hostname'}</button></div>
     </div></div>
   {:else}

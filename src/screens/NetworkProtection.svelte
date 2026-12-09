@@ -86,12 +86,15 @@
             {#if f.installed}
               <a class="btn sm" href={f.link} target="_blank" rel="noopener">Open ›</a>
             {:else}
-              <span class="statechip st-sched">not installed</span>
+              <span class="statechip st-sched">Not installed</span>
             {/if}
           {:else if f.installed}
-            <label class="toggle"><input type="checkbox" checked={f.enabled} on:change={(e) => toggle(f, e.currentTarget.checked)} disabled={busy || $session.readOnly} /><span class="track"></span><span class="knob"></span></label>
+            <div style="display:flex;align-items:center;gap:8px">
+              <span class="statechip {f.enabled ? 'st-ok' : 'st-paused'}">{f.enabled ? 'Active' : 'Off'}</span>
+              <label class="toggle"><input type="checkbox" checked={f.enabled} on:change={(e) => toggle(f, e.currentTarget.checked)} disabled={busy || $session.readOnly} /><span class="track"></span><span class="knob"></span></label>
+            </div>
           {:else}
-            <span class="statechip st-sched">not installed</span>
+            <span class="statechip st-sched">Not installed</span>
           {/if}
         </div>
         <div class="hint">{f.desc}</div>

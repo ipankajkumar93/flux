@@ -310,7 +310,8 @@
                   </span>
                 </div>
               </td>
-              <td>
+              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+              <td class="dev-td-conn" on:click|stopPropagation>
                 {#if r.online}
                   <span class="bandchip {bandClass[r.band]}">{bandName[r.band]}</span>
                   <div class="hint mono" style="margin-top:3px">{r.ip}</div>
@@ -319,7 +320,7 @@
                 {/if}
               </td>
               <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-              <td on:click|stopPropagation>
+              <td class="dev-td-ip" on:click|stopPropagation>
                 {#if r.reservedIp}
                   <div class="fixip">
                     <input
@@ -353,14 +354,15 @@
                 {/if}
               </td>
               <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-              <td style="text-align:center" on:click|stopPropagation>
+              <td class="dev-td-block" style="text-align:center" on:click|stopPropagation>
+                <span class="mob-lbl">Block internet</span>
                 <label class="toggle">
                   <input type="checkbox" checked={r.blocked} on:change={() => toggleBlock(r)} disabled={$session.readOnly || busy === r.mac} />
                   <span class="track"></span><span class="knob"></span>
                 </label>
               </td>
               <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-              <td style="text-align:right;white-space:nowrap" on:click|stopPropagation>
+              <td class="dev-td-act" style="text-align:right;white-space:nowrap" on:click|stopPropagation>
                 {#if r.ifname && !$session.readOnly}
                   <button class="btn sm" on:click={() => doKick(r)} disabled={busy === r.mac} title="Disconnect from Wi-Fi">
                     <Icon name="i-wifi" size={14} /> Kick
@@ -452,6 +454,35 @@
   .cdot { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; }
   .ccnt { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .conn-pill.active .ccnt { color: inherit; opacity: .85; }
-  .dev-flags { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 4px; }
-  .dev-flags .statechip { padding: 1px 7px; font-size: 11px; }
+  .mob-lbl { display: none; }
+  @media (max-width: 760px) {
+    .devtable thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .devtable tbody { display: grid; gap: 10px; padding: 12px; }
+    .devtable tbody tr {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 10px 12px;
+      padding: 13px 14px;
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      background: var(--panel);
+      box-shadow: var(--shadow-sm);
+    }
+    .devtable tbody td { padding: 0; border-bottom: 0; }
+    .devtable tbody td:first-child { grid-column: 1 / -1; }
+    .devtable tbody td.dev-td-conn { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .devtable tbody td.dev-td-block {
+      display: flex; align-items: center; gap: 8px; justify-content: flex-end; text-align: left !important;
+    }
+    .mob-lbl { display: inline; font-size: 12.5px; color: var(--muted); font-weight: 600; }
+    .devtable tbody td.dev-td-ip { grid-column: 1 / -1; }
+    .devtable tbody td.dev-td-ip .fixip { width: 100%; }
+    .devtable tbody td.dev-td-ip .ipin { flex: 1 1 130px; width: auto; min-width: 0; }
+    .devtable tbody td.dev-td-act {
+      grid-column: 1 / -1;
+      display: flex; gap: 8px; justify-content: flex-end; text-align: left !important;
+      padding-top: 8px; border-top: 1px solid var(--line-soft);
+    }
+    .devtable tbody td.dev-td-act .btn { flex: 1; min-width: 0; }
+  }
 </style>

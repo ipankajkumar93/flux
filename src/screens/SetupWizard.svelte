@@ -146,8 +146,8 @@
   {#if step === 1}
     <div class="form-row"><div class="lbl">Router name</div><div class="ctl"><input type="text" bind:value={hostname} /></div></div>
     <div class="form-row"><div class="lbl">Time zone</div><div class="ctl"><select value={zonename} on:change={onTz}>{#each timezones as t}<option value={t.zonename}>{t.zonename}</option>{/each}</select></div></div>
-    <div class="form-row"><div class="lbl">New admin password<small>Leave blank to keep current password</small></div><div class="ctl"><PasswordInput bind:value={newPass} policy={true} maxLen={128} placeholder="At least 8 characters" style="min-width:240px" /></div></div>
-    <div class="form-row"><div class="lbl">Confirm password</div><div class="ctl"><PasswordInput bind:value={newPass2} style="min-width:240px" /></div></div>
+    <div class="form-row"><div class="lbl">New admin password<small>Leave blank to keep current password</small></div><div class="ctl"><PasswordInput bind:value={newPass} policy={true} maxLen={128} placeholder="At least 8 characters" style="width:min(300px,100%);min-width:0" /></div></div>
+    <div class="form-row"><div class="lbl">Confirm password</div><div class="ctl"><PasswordInput bind:value={newPass2} style="width:min(300px,100%);min-width:0" /></div></div>
     <div class="form-actions"><button class="btn primary" on:click={nextFromStep1} disabled={Boolean(newPass && (Boolean(passwordProblem(newPass, { maxLen: 128, label: 'Admin password' })) || newPass !== newPass2))}>Next: Internet ›</button></div>
   {:else if step === 2}
     <div class="form-row"><div class="lbl">Internet connection type</div><div class="ctl">
@@ -216,7 +216,7 @@
         </div>
       </div>
       {#if wifiEnc !== 'none' && wifiEnc !== 'owe'}
-        <div class="form-row"><div class="lbl">Wi-Fi password</div><div class="ctl"><PasswordInput bind:value={wifiKey} policy={true} placeholder="At least 8 characters" style="min-width:240px" /></div></div>
+        <div class="form-row"><div class="lbl">Wi-Fi password</div><div class="ctl"><PasswordInput bind:value={wifiKey} policy={true} placeholder="At least 8 characters" style="width:min(300px,100%);min-width:0" /></div></div>
       {/if}
     {/if}
     <div class="form-actions">
@@ -225,12 +225,16 @@
     </div>
   {:else}
     <div style="display:grid;gap:14px">
-      <div class="kv"><span class="l">Router name</span><span class="r">{hostname}</span></div>
-      <div class="kv"><span class="l">Time zone</span><span class="r">{zonename}</span></div>
-      <div class="kv"><span class="l">Internet type</span><span class="r">{wan.proto.toUpperCase()}</span></div>
+      <div class="ro-box" style="width:100%">
+        <div class="ro-row"><span class="ro-tag">Router name</span><span class="ro-val mono">{hostname}</span></div>
+        <div class="ro-row"><span class="ro-tag">Time zone</span><span class="ro-val">{zonename}</span></div>
+        <div class="ro-row"><span class="ro-tag">Internet</span><span class="ro-val mono">{wan.proto.toUpperCase()}</span></div>
+        {#if radios.length}
+          <div class="ro-row"><span class="ro-tag">Wi-Fi bands</span><span class="ro-val">{selectedRadios.map((x) => x.bandLabel).join(' + ') || '—'}</span></div>
+          <div class="ro-row"><span class="ro-tag">Wi-Fi name</span><span class="ro-val mono">{ssid}</span></div>
+        {/if}
+      </div>
       {#if radios.length}
-        <div class="kv"><span class="l">Wi-Fi bands</span><span class="r">{selectedRadios.map((x) => x.bandLabel).join(' + ') || '—'}</span></div>
-        <div class="kv"><span class="l">Wi-Fi network</span><span class="r">{ssid}</span></div>
         <div style="display:flex;justify-content:center;padding:8px 0">
           <QrCode value={wifiQrPayload(ssid, wifiKey, wifiEnc)} size={150} label="Wi-Fi QR Code" />
         </div>

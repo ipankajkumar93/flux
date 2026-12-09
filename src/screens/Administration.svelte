@@ -264,8 +264,8 @@
     <div class="panel" style="max-width:740px;margin-bottom:18px">
       <div class="panel-h"><h2>Router password</h2></div>
       <div class="panel-b">
-        <div class="form-row"><div class="lbl">New password</div><div class="ctl"><PasswordInput bind:value={pw1} policy={true} maxLen={128} style="min-width:240px" /></div></div>
-        <div class="form-row"><div class="lbl">Confirm</div><div class="ctl"><PasswordInput bind:value={pw2} style="min-width:240px" /></div></div>
+        <div class="form-row"><div class="lbl">New password</div><div class="ctl"><PasswordInput bind:value={pw1} policy={true} maxLen={128} style="width:min(300px,100%);min-width:0" /></div></div>
+        <div class="form-row"><div class="lbl">Confirm</div><div class="ctl"><PasswordInput bind:value={pw2} style="width:min(300px,100%);min-width:0" /></div></div>
         <div class="form-actions"><button class="btn primary" on:click={changePassword} disabled={busy || Boolean(passwordProblem(pw1, { maxLen: 128, label: 'Admin password' })) || pw1 !== pw2}>Change password</button></div>
       </div>
     </div>

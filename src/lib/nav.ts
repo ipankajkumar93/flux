@@ -1,7 +1,10 @@
+export type NavTone = 'accent' | 'good' | 'warn' | 'crit' | 'violet' | 'cyan';
+
 export interface NavItem {
   id: string;
   label: string;
   icon: string;
+  tone?: NavTone;
   soon?: boolean;
   matches?: string[];
 }
@@ -14,28 +17,28 @@ export const nav: NavGroup[] = [
   {
     label: 'Home',
     items: [
-      { id: 'map', label: 'Overview', icon: 'i-map', matches: ['map', 'wizard'] },
-      { id: 'devices', label: 'Devices', icon: 'i-clients', matches: ['devices'] }
+      { id: 'map', label: 'Overview', icon: 'i-map', tone: 'accent', matches: ['map', 'wizard'] },
+      { id: 'devices', label: 'Devices', icon: 'i-clients', tone: 'good', matches: ['devices'] }
     ]
   },
   {
     label: 'Network',
     items: [
-      { id: 'hub-wifi', label: 'Wi-Fi & Mesh', icon: 'i-wifi', matches: ['hub-wifi', 'wireless', 'guest', 'iot', 'channels', 'extend', 'apmode', 'mesh'] },
-      { id: 'hub-wan', label: 'Internet (WAN)', icon: 'i-wan', matches: ['hub-wan', 'wan', 'dualwan', 'ddns', 'ipv6'] },
-      { id: 'lan', label: 'Local Network', icon: 'i-lan', matches: ['lan'] },
-      { id: 'segments', label: 'Network Segments', icon: 'i-lan', matches: ['segments'] },
-      { id: 'hub-traffic', label: 'Traffic & QoS', icon: 'i-qos', matches: ['hub-traffic', 'traffic', 'usage', 'qos'] },
-      { id: 'hub-security', label: 'Security & Firewall', icon: 'i-shield', matches: ['hub-security', 'aiprotect', 'parental', 'portfwd', 'dmz', 'upnp', 'firewall'] },
-      { id: 'hub-vpn', label: 'VPN', icon: 'i-vpn', matches: ['hub-vpn', 'vpn', 'tailscale'] }
+      { id: 'hub-wifi', label: 'Wi-Fi & Mesh', icon: 'i-wifi', tone: 'accent', matches: ['hub-wifi', 'wireless', 'guest', 'iot', 'channels', 'extend', 'apmode', 'mesh'] },
+      { id: 'hub-wan', label: 'Internet (WAN)', icon: 'i-wan', tone: 'good', matches: ['hub-wan', 'wan', 'dualwan', 'ddns', 'ipv6'] },
+      { id: 'lan', label: 'Local Network', icon: 'i-lan', tone: 'cyan', matches: ['lan'] },
+      { id: 'segments', label: 'Network Segments', icon: 'i-lan', tone: 'violet', matches: ['segments'] },
+      { id: 'hub-traffic', label: 'Traffic & QoS', icon: 'i-qos', tone: 'violet', matches: ['hub-traffic', 'traffic', 'usage', 'qos'] },
+      { id: 'hub-security', label: 'Security & Firewall', icon: 'i-shield', tone: 'warn', matches: ['hub-security', 'aiprotect', 'parental', 'portfwd', 'dmz', 'upnp', 'firewall'] },
+      { id: 'hub-vpn', label: 'VPN', icon: 'i-vpn', tone: 'cyan', matches: ['hub-vpn', 'vpn', 'tailscale'] }
     ]
   },
   {
     label: 'System',
     items: [
-      { id: 'hub-storage', label: 'Storage & Services', icon: 'i-services', matches: ['hub-storage', 'usb', 'services'] },
-      { id: 'hub-diag', label: 'Diagnostics & Logs', icon: 'i-diag', matches: ['hub-diag', 'doctor', 'diag', 'log'] },
-      { id: 'hub-system', label: 'System & Admin', icon: 'i-admin', matches: ['hub-system', 'firmware', 'software', 'admin', 'leds', 'wizard'] }
+      { id: 'hub-storage', label: 'Storage & Services', icon: 'i-services', tone: 'warn', matches: ['hub-storage', 'usb', 'services'] },
+      { id: 'hub-diag', label: 'Diagnostics & Logs', icon: 'i-diag', tone: 'crit', matches: ['hub-diag', 'doctor', 'diag', 'log'] },
+      { id: 'hub-system', label: 'System & Admin', icon: 'i-admin', tone: 'accent', matches: ['hub-system', 'firmware', 'software', 'admin', 'leds', 'wizard'] }
     ]
   }
 ];

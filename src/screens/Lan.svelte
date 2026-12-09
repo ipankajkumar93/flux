@@ -592,11 +592,11 @@
       {#if !vlans.length}<p class="hint" style="margin:0 0 10px">No bridge VLAN filtering sections configured yet.</p>{/if}
       {#if !$session.readOnly}
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:flex-start">
-          <select bind:value={vlanDevice} style="min-width:110px" aria-label="Bridge device">
+          <select bind:value={vlanDevice} style="flex:0 1 120px;min-width:100px" aria-label="Bridge device">
             {#each bridges as b}<option value={b}>{b}</option>{/each}
           </select>
-          <input type="text" class="mono" bind:value={vlanId} placeholder="VLAN ID (10)" style="width:110px" />
-          <div style="flex:1;min-width:220px"><TagInput bind:value={vlanPorts} sep=" " placeholder="lan1, lan2:t" hint="Add ports (e.g. lan1, lan2:t for tagged)" /></div>
+          <input type="text" class="mono" bind:value={vlanId} placeholder="VLAN ID (10)" style="flex:0 1 120px;min-width:90px" />
+          <div style="flex:1 1 200px;min-width:0"><TagInput bind:value={vlanPorts} sep=" " placeholder="lan1, lan2:t" hint="Add ports (e.g. lan1, lan2:t for tagged)" /></div>
           <button class="btn primary" on:click={addVlan} disabled={busy || !vlanId.trim()}>Add VLAN</button>
         </div>
       {/if}
@@ -612,12 +612,12 @@
       {#if !routes.length}<p class="hint" style="margin:0 0 10px">No static routes configured.</p>{/if}
       {#if !$session.readOnly}
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
-          <select bind:value={rtIf} style="min-width:110px" aria-label="Route interface">
+          <select bind:value={rtIf} style="flex:0 1 120px;min-width:100px" aria-label="Route interface">
             {#each routeIfOptions as n}<option value={n}>{n}</option>{/each}
           </select>
-          <input type="text" class="mono" bind:value={rtTarget} placeholder="Target IP (10.20.0.0)" style="min-width:140px" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addRoute(); } }} />
-          <input type="text" class="mono" bind:value={rtMask} placeholder="255.255.255.0" style="min-width:130px" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addRoute(); } }} />
-          <input type="text" class="mono" bind:value={rtGw} placeholder="Gateway (192.168.1.2)" style="min-width:140px" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addRoute(); } }} />
+          <input type="text" class="mono" bind:value={rtTarget} placeholder="Target IP (10.20.0.0)" style="flex:1 1 140px;min-width:0" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addRoute(); } }} />
+          <input type="text" class="mono" bind:value={rtMask} placeholder="255.255.255.0" style="flex:1 1 130px;min-width:0" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addRoute(); } }} />
+          <input type="text" class="mono" bind:value={rtGw} placeholder="Gateway (192.168.1.2)" style="flex:1 1 140px;min-width:0" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addRoute(); } }} />
           <button class="btn primary" on:click={addRoute} disabled={busy}>Add route</button>
         </div>
       {/if}

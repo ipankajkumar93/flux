@@ -1,0 +1,385 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createMockRouter, ubusError } from './helpers/mockRouter';
+import {
+  loadSystem, saveSystem, loadTimezones, normalizeTimezoneChoice,
+  loadNtp, saveNtp, loadSsh, saveSsh,
+  loadHttpsRedirect, setHttpsRedirect, loadDefaultPage, setDefaultPage,
+  loadRebootSchedule, saveRebootSchedule,
+  parseLedTriggers, buildLedTriggerOptions, parseLuciGetLeds, buildLedNetDevices,
+  loadLeds, saveLed, addLed, deleteLed, setAllLeds
+} from '../src/lib/system';
+import { getFirmware, getFreeFlashKb, listPackages, refreshPackageFeed, searchAvailablePackages, installPackage, removePackage } from '../src/lib/software';
+import { listServices, runServiceAction, loadCronTasks, saveCronTasks } from '../src/lib/services';
+import { shareablePath, loadUsb, setSmb, setDlna, ejectMount } from '../src/lib/usb';
+import { loadKeepList, saveKeepList, downloadBackup, uploadFirmware, restoreBackup, factoryReset } from '../src/lib/firmware';
+import { checkForUpdate, parseApkUpgradable } from '../src/lib/update';
+import { runChecks, overall } from '../src/lib/doctor';
+import { loadVnstat, loadPerDevice } from '../src/lib/history';
+import { wifiQrPayload, qrSvgData } from '../src/lib/qr';
+import { setSession } from '../src/lib/ubus';
+
+test('system.ts handles timezones, NTP, Dropbear SSH + keys, cron reboot schedule, and uhttpd home/HTTPS', async () => {
+  const router = createMockRouter({
+    uci: {
+      system: {
+        '@system[0]': { '.type': 'system', hostname: 'MyRouter', timezone: 'UTC', zonename: 'UTC' },
+        ntp: { '.type': 'timeserver', enabled: '1', server: ['0.openwrt.pool.ntp.org'] }
+      },
+      dropbear: {
+        '@dropbear[0]': { '.type': 'dropbear', Port: '2222', PasswordAuth: 'on', RootPasswordAuth: 'off' }
+      },
+      uhttpd: {
+        main: { '.type': 'uhttpd', redirect_https: '0', index_page: ['index.html'] }
+      }
+    },
+    files: {
+      '/etc/dropbear/authorized_keys': 'ssh-ed25519 AAAAuser\n',
+      '/etc/crontabs/root': '0 2 * * * /usr/bin/custom\n15 4 * * 0 /sbin/reboot # flux-reboot\n'
+    },
+    handlers: {
+      'luci.getTimezones': () => ({
+        'Asia/Kolkata': { tzstring: 'IST-5:30' },
+        'America/New_York': { tzstring: 'EST5EDT,M3.2.0,M11.1.0' },
+        'Europe/London': { tzstring: 'GMT0BST,M3.5.0/1,M10.5.0' },
+        'Asia/Tokyo': { tzstring: 'JST-9' },
+        'Asia/Singapore': { tzstring: '<+08>-8' },
+        'Australia/Sydney': { tzstring: 'AEST-10AEDT,M10.1.0,M4.1.0/3' }
+      })
+    }
+  });
+
+  try {
+    const sys = await loadSystem();
+    assert.equal(sys.hostname, 'MyRouter');
+    await saveSystem({ ...sys, hostname: 'HomeRouter' });
+    assert.equal(router.uci.system['@system[0]'].hostname, 'HomeRouter');
+
+    const tzs = await loadTimezones();
+    assert.equal(tzs[0].zonename, 'UTC'); // UTC inserted when luci omits it
+    const normCustom = normalizeTimezoneChoice(tzs, { zonename: 'Custom/Zone', timezone: 'XYZ0' });
+    assert.equal(normCustom.zonename, 'Custom/Zone');
+
+    await saveNtp(false, ['1.openwrt.pool.ntp.org']);
+    assert.equal((await loadNtp()).enabled, false);
+
+    const ssh = await loadSsh();
+    assert.equal(ssh.port, '2222');
+    assert.equal(ssh.rootPasswordAuth, false);
+    await saveSsh({ ...ssh, port: '22', keys: 'ssh-ed25519 BBBBnew\n' });
+    assert.equal(router.files['/etc/dropbear/authorized_keys'], 'ssh-ed25519 BBBBnew\n');
+
+    await setHttpsRedirect(true);
+    assert.equal(await loadHttpsRedirect(), true);
+
+    await setDefaultPage(true);
+    assert.equal(await loadDefaultPage(), true);
+    await setDefaultPage(false);
+    assert.equal(await loadDefaultPage(), false);
+    assert.equal(router.uci.uhttpd.main.index_page, undefined);
+
+    // Scheduled reboot clamps out-of-range fields and preserves other cron entries
+    const rb = await loadRebootSchedule();
+    assert.deepEqual(rb, { enabled: true, hour: 4, minute: 15, day: '0' });
+    await saveRebootSchedule({ enabled: true, hour: 99, minute: -5, day: 'bad' });
+    assert.match(router.files['/etc/crontabs/root'], /0 23 \* \* \* \/sbin\/reboot # flux-reboot/);
+    assert.match(router.files['/etc/crontabs/root'], /0 2 \* \* \* \/usr\/bin\/custom/);
+    await saveRebootSchedule({ enabled: false, hour: 4, minute: 0, day: '*' });
+    assert.equal(router.files['/etc/crontabs/root'].includes('# flux-reboot'), false);
+  } finally {
+    router.restore();
+  }
+});
+
+test('system.ts LEDs parse luci.getLEDs + sysfs triggers, classify LuCI netdev devices, and manage UCI rules', async () => {
+  assert.deepEqual(parseLedTriggers('none timer [default-on] netdev'), ['none', 'timer', 'default-on', 'netdev']);
+  assert.equal(buildLedTriggerOptions(['none', 'timer'], 'custom_trig').some((t) => t.value === 'custom_trig'), true);
+
+  const parsedArr = parseLuciGetLeds({
+    leds: [{ sysfs: 'blue:status', triggers: ['none', 'default-on'], active_trigger: 'default-on', brightness: 255 }]
+  });
+  assert.equal(parsedArr[0].sysfs, 'blue:status');
+
+  const devs = buildLedNetDevices(
+    {
+      lo: { up: true },
+      eth0: { up: true },
+      lan1: { devtype: 'dsa', conduit: 'eth0', up: true },
+      'br-lan': { type: 'bridge', up: true },
+      'eth1.35': { devtype: 'vlan', up: true },
+      'phy0-ap0': { devtype: 'wlan', up: true }
+    },
+    { interface: [{ interface: 'lan', device: 'br-lan' }, { interface: 'wan', device: 'eth1.35' }] },
+    { radio0: { interfaces: [{ ifname: 'phy0-ap0', config: { mode: 'ap', ssid: 'Home-5G', network: ['lan'] } }] } }
+  );
+  assert.equal(devs.find((d) => d.value === 'br-lan')?.label, 'Bridge: "br-lan" (lan)');
+  assert.equal(devs.find((d) => d.value === 'eth0')?.kind, 'switch');
+  assert.equal(devs.find((d) => d.value === 'lan1')?.kind, 'port');
+  assert.equal(devs.find((d) => d.value === 'eth1.35')?.kind, 'vlan');
+  assert.equal(devs.find((d) => d.value === 'phy0-ap0')?.label, 'Wireless Network: Master "Home-5G" (lan)');
+
+  const router = createMockRouter({
+    uci: {
+      system: {
+        led1: { '.type': 'led', name: 'Status', sysfs: 'blue:status', trigger: 'netdev', dev: 'br-lan', interval: '50', mode: ['link', 'tx'], default: '1' },
+        led2: { '.type': 'led', name: 'FallbackLed', sysfs: 'amber:wan', trigger: 'heartbeat', default: '1' }
+      }
+    },
+    files: {
+      '/sys/class/leds/amber:wan/trigger': 'none [heartbeat] default-on\n'
+    },
+    handlers: {
+      'luci.getLEDs': () => ({
+        'blue:status': { triggers: ['none', 'default-on', 'timer', 'netdev'], active_trigger: 'netdev' }
+      })
+    }
+  });
+
+  try {
+    const leds = await loadLeds();
+    assert.equal(leds.length, 2);
+    assert.equal(leds[1].triggers.some((t) => t.value === 'heartbeat'), true);
+
+    // Switching trigger clears stale netdev/timer options and clamps delay bounds
+    await saveLed({ ...leds[0], trigger: 'timer', delayon: '999999', delayoff: '0' });
+    assert.equal(router.uci.system.led1.dev, undefined);
+    assert.equal(router.uci.system.led1.delayon, '60000');
+
+    await assert.rejects(() => addLed({ name: 'Bad', sysfs: '', trigger: 'none', defaultOn: false, dev: '', interval: '', mode: [], delayon: '500', delayoff: '500' }), /Enter a sysfs LED/);
+    await assert.rejects(() => addLed({ name: 'Bad', sysfs: '../etc', trigger: 'none', defaultOn: false, dev: '', interval: '', mode: [], delayon: '500', delayoff: '500' }), /only contain/);
+
+    const newId = await addLed({ name: 'Power', sysfs: 'white:pwr', trigger: 'default-on', defaultOn: true, dev: '', interval: '', mode: [], delayon: '500', delayoff: '500' });
+    assert.ok(newId);
+
+    await setAllLeds(false);
+    assert.equal(router.uci.system.led1.trigger, 'none');
+    await deleteLed(newId);
+    assert.equal(router.uci.system[newId], undefined);
+  } finally {
+    router.restore();
+  }
+});
+
+test('software.ts, services.ts, and usb.ts validate names/paths and handle apk/rc/mounts edge cases', async () => {
+  assert.equal(shareablePath('/mnt/usb/media', [{ device: '/dev/sda1', mountpoint: '/mnt/usb', fstype: 'ext4' }]), true);
+  assert.equal(shareablePath('/mnt/usb/../etc', [{ device: '/dev/sda1', mountpoint: '/mnt/usb', fstype: 'ext4' }]), false);
+  assert.equal(shareablePath('/etc', [{ device: '/dev/sda1', mountpoint: '/mnt/usb', fstype: 'ext4' }]), false);
+
+  const router = createMockRouter({
+    uci: {
+      samba4: { s1: { '.type': 'sambashare', name: 'Flux', path: '/mnt/usb' } },
+      minidlna: { config: { '.type': 'minidlna', enabled: '1', media_dir: ['/mnt/usb'] } }
+    },
+    files: {
+      '/proc/mounts': '/dev/root /rom squashfs ro 0 0\n/dev/sda1 /mnt/usb ext4 rw 0 0\n',
+      '/etc/crontabs/root': '*/5 * * * * /usr/bin/check\n0 4 * * * /sbin/reboot # flux-reboot\n'
+    },
+    handlers: {
+      'system.board': () => ({ kernel: '6.6.70', release: { description: 'OpenWrt 25.12.6', target: 'x86/64' } }),
+      'system.info': () => ({ storage: { free: 2048 * 1024 } }),
+      'rc.list': () => ({ dnsmasq: { enabled: true, running: true }, cron: { enabled: true, running: false } })
+    },
+    execHandlers: [
+      {
+        match: (c, p) => c === 'apk' && p[0] === 'list',
+        reply: () => ({ code: 0, stdout: 'zebra-1.0-r1 noarch\nsamba4-server-4.20-r1 aarch64\ntailscale-nginx-1.0-r1 aarch64\n' })
+      },
+      {
+        match: (c, p) => c === 'apk' && p[0] === 'search',
+        reply: () => ({ code: 0, stdout: 'sqm-scripts-1.6-r1 noarch\n' })
+      },
+      {
+        match: (c) => c === '/bin/umount',
+        reply: () => ({ code: 1, stderr: 'target is busy' })
+      }
+    ]
+  });
+
+  try {
+    const fw = await getFirmware();
+    assert.equal(fw.firmware, 'OpenWrt 25.12.6');
+    assert.equal(await getFreeFlashKb(), 2048);
+
+    const sw = await listPackages();
+    assert.equal(sw.pm, 'apk');
+    // Notable packages sorted first
+    assert.equal(sw.packages[0].notable?.id, 'ksmbd');
+    assert.equal(sw.packages[1].notable?.id, 'tailscale');
+
+    assert.deepEqual(await searchAvailablePackages('apk', 'bad pkg; id'), []);
+    assert.equal((await searchAvailablePackages('apk', 'sqm')).length, 1);
+    await assert.rejects(() => installPackage('apk', 'bad;pkg'), /Invalid package name/);
+    await assert.rejects(() => removePackage('apk', '../bad'), /Invalid package name/);
+    assert.equal((await refreshPackageFeed('apk')).ok, true);
+
+    const svcs = await listServices();
+    assert.equal(svcs.available, true);
+    await assert.rejects(() => runServiceAction('bad;svc', 'restart'), /Invalid service name/);
+    await runServiceAction('dnsmasq', 'restart');
+
+    const crons = await loadCronTasks();
+    assert.equal(crons.length, 2);
+    assert.equal(crons[1].isSystemManaged, true);
+    await saveCronTasks(crons.slice(0, 1));
+    assert.equal(router.files['/etc/crontabs/root'], '*/5 * * * * /usr/bin/check\n');
+
+    const usb = await loadUsb();
+    assert.equal(usb.mounts.length, 1);
+    assert.equal(usb.smb.server, 'samba4');
+    await setSmb(false, '', usb.smb.id, 'samba4');
+    assert.equal(router.uci.samba4.s1, undefined);
+    await setDlna(false, '', 'config');
+    assert.equal(router.uci.minidlna.config.enabled, '0');
+
+    await assert.rejects(() => ejectMount('/etc'), /Unsafe mountpoint/);
+    await assert.rejects(() => ejectMount('/mnt/usb'), /target is busy/);
+  } finally {
+    router.restore();
+  }
+});
+
+test('firmware.ts handles cgi-io upload/backup 404s, factoryReset ACL hierarchy, and keep-list read/write', async () => {
+  const router = createMockRouter({
+    objects: { 'rpc-sys': { factory: {} } },
+    files: { '/etc/sysupgrade.conf': '/etc/custom/\n' },
+    fetchRoutes: [
+      {
+        match: (u) => u.includes('/cgi-bin/cgi-upload'),
+        respond: () => new Response('not found', { status: 404 })
+      },
+      {
+        match: (u) => u.includes('/cgi-bin/cgi-download') || u.includes('/cgi-bin/cgi-backup'),
+        respond: () => new Response('missing', { status: 404 })
+      }
+    ],
+    handlers: {
+      'session.access': () => ({ access: false })
+    },
+    execHandlers: [
+      { match: (c) => c === 'sysupgrade', reply: () => ({ code: 0 }) },
+      { match: (c) => c.includes('firstboot'), reply: () => ubusError(6) }
+    ]
+  });
+
+  try {
+    assert.equal(await loadKeepList(), '/etc/custom/\n');
+    await saveKeepList('/etc/custom/\n/etc/flux/\n');
+    assert.equal(router.files['/etc/sysupgrade.conf'], '/etc/custom/\n/etc/flux/\n');
+
+    const dummyFile = new File(['abc'], 'fw.bin');
+    await assert.rejects(() => uploadFirmware(dummyFile), /cgi-io missing/);
+    await assert.rejects(() => restoreBackup(dummyFile), /cgi-io missing/);
+    await assert.rejects(() => downloadBackup(), /cgi-io missing/);
+
+    setSession('deadbeef000000000000000000000001');
+    await assert.rejects(() => factoryReset(), /Factory reset denied by router ACL/);
+  } finally {
+    router.restore();
+  }
+});
+
+test('doctor.ts, history.ts, and qr.ts detect CGNAT/RAM/log alerts, vnstat/nlbw JSON, and Wi-Fi QR limits', async () => {
+  const errs = Array.from({ length: 10 }, (_, i) => ({ time: 1700000000 + i, priority: 3, source: 1, msg: `err ${i}` }));
+  const router = createMockRouter({
+    files: { '/proc/net/arp': '' },
+    fetchRoutes: [
+      {
+        match: (u) => u.includes('api.ipify.org'),
+        respond: () => new Response(JSON.stringify({ ip: '198.51.100.42' }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+    ],
+    handlers: {
+      'network.interface.dump': () => ({
+        interface: [{ interface: 'wan', up: true, proto: 'dhcp', device: 'eth1', 'ipv4-address': [{ address: '100.64.0.10', mask: 24 }], 'dns-server': [] }]
+      }),
+      'system.info': () => ({ memory: { total: 100, available: 5 } }),
+      'network.wireless.status': () => ({}),
+      'log.read': () => ({ log: errs })
+    },
+    execHandlers: [
+      {
+        match: (c) => c === 'vnstat',
+        reply: () => ({
+          code: 0,
+          stdout: JSON.stringify({
+            interfaces: [{ name: 'eth1', traffic: { day: [{ date: { day: 8, month: 12 }, rx: 1000, tx: 500 }], month: [{ date: { month: 12 }, rx: 9000, tx: 3000 }] } }]
+          })
+        })
+      },
+      {
+        match: (c) => c === 'nlbw',
+        reply: () => ({
+          code: 0,
+          stdout: JSON.stringify({ columns: ['ip', 'mac', 'rx_bytes', 'tx_bytes'], data: [['192.168.1.50', 'aa:bb:cc:11:22:33', 4000, 1000]] })
+        })
+      }
+    ]
+  });
+
+  try {
+    const findings = await runChecks();
+    assert.equal(findings.find((f) => f.id === 'dns')?.severity, 'warn');
+    assert.equal(findings.find((f) => f.id === 'cgnat')?.severity, 'warn');
+    assert.equal(findings.find((f) => f.id === 'mem')?.severity, 'warn');
+    assert.equal(findings.find((f) => f.id === 'wifi')?.severity, 'ok'); // wired-only ok
+    assert.equal(findings.find((f) => f.id === 'log')?.severity, 'crit'); // >= 10 errors
+    assert.equal(overall(findings), 'crit');
+
+    const vn = await loadVnstat();
+    assert.equal(vn.installed, true);
+    assert.equal(vn.days[0].label, '08/12');
+    assert.equal(vn.months[0].label, 'Dec');
+
+    const pd = await loadPerDevice();
+    assert.equal(pd.installed, true);
+    assert.equal(pd.rows[0].rx, 4000);
+
+    // QR escaping & capacity
+    assert.equal(wifiQrPayload('My;Wi:Fi', 'p@ss"1', 'sae-mixed', true), 'WIFI:T:WPA;S:My\\;Wi\\:Fi;P:p@ss\\"1;H:true;;');
+    assert.equal(wifiQrPayload('Cafe', '', 'owe', false), 'WIFI:T:nopass;S:Cafe;P:;H:false;;');
+    assert.ok(qrSvgData('WIFI:T:WPA;S:Test;P:12345678;H:false;;')?.path.length);
+    assert.equal(qrSvgData('x'.repeat(500)), null);
+  } finally {
+    router.restore();
+  }
+});
+
+test('update.ts checks apk availability, flux feed configuration, ACL/timeout errors, and parses upgradable Flux packages', async () => {
+  const parsed = parseApkUpgradable(
+    'flux-0.1.17-r1 noarch {flux} (GPL-3.0-or-later) [upgradable from: flux-0.1.16-r1]\n' +
+    'busybox-1.36.1-r2 x86_64 {busybox} [upgradable from: busybox-1.36.1-r1]\n'
+  );
+  assert.deepEqual(parsed, [{ name: 'flux', from: '0.1.16-r1', to: '0.1.17-r1' }]);
+
+  const router = createMockRouter({
+    files: {
+      '/etc/apk/repositories.d/flux.list': '# custom\n'
+    },
+    execHandlers: [
+      { match: (c, p) => c === 'apk' && p[0] === 'list' && p[1] === '--installed', reply: () => ({ code: 0, stdout: 'flux-0.1.16-r1 noarch {flux} [installed]\n' }) },
+      { match: (c, p) => c === 'apk' && p[0] === 'update', reply: () => ({ code: 0, stdout: 'OK\n' }) },
+      { match: (c, p) => c === 'apk' && p[0] === 'list' && p[1] === '--upgradable', reply: () => ({ code: 0, stdout: 'flux-0.1.17-r1 noarch {flux} [upgradable from: flux-0.1.16-r1]\n' }) }
+    ]
+  });
+
+  try {
+    // Unconfigured feed returns feed: false without calling apk update
+    const noFeed = await checkForUpdate();
+    assert.equal(noFeed.feed, false);
+    assert.equal(noFeed.items.length, 0);
+
+    // Configured feed + ACL denied on apk update reports clear guidance
+    router.files['/etc/apk/repositories.d/flux.list'] = 'https://ipankajkumar93.github.io/flux/apk/packages.adb\n';
+    router.execHandlers.unshift({ match: (c, p) => c === 'apk' && p[0] === 'update', reply: () => ubusError(6) });
+    const denied = await checkForUpdate();
+    assert.match(denied.problem, /does not allow updating from the web interface/);
+    router.execHandlers.shift();
+
+    // Valid feed + upgradable package detected
+    const ok = await checkForUpdate();
+    assert.equal(ok.feed, true);
+    assert.deepEqual(ok.items, [{ name: 'flux', from: '0.1.16-r1', to: '0.1.17-r1' }]);
+  } finally {
+    router.restore();
+  }
+});

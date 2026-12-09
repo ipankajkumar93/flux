@@ -61,7 +61,11 @@ const MOCK_UCI: Record<string, Record<string, any>> = {
     '@defaults[0]': { '.type': 'defaults', synflood_protect: '1', drop_invalid: '1', flow_offloading: '0' },
     lan: { '.type': 'zone', name: 'lan', input: 'ACCEPT', output: 'ACCEPT', forward: 'ACCEPT', network: ['lan'] },
     wan: { '.type': 'zone', name: 'wan', input: 'REJECT', output: 'ACCEPT', forward: 'REJECT', masq: '1', network: ['wan', 'wan6'] },
-    '@forwarding[0]': { '.type': 'forwarding', src: 'lan', dest: 'wan' }
+    '@forwarding[0]': { '.type': 'forwarding', src: 'lan', dest: 'wan' },
+    parental_demo_sched_1: { '.type': 'rule', name: `Parental: ${DEVICES[1].name}`, src: 'lan', dest: 'wan', src_mac: DEVICES[1].mac, proto: 'all', target: 'REJECT', weekdays: 'Mon Tue Wed Thu Fri', start_time: '21:00', stop_time: '23:59:59', enabled: '1' },
+    parental_demo_sched_2: { '.type': 'rule', name: `Parental: ${DEVICES[1].name} (part 2)`, src: 'lan', dest: 'wan', src_mac: DEVICES[1].mac, proto: 'all', target: 'REJECT', weekdays: 'Mon Tue Wed Thu Fri', start_time: '00:00:00', stop_time: '07:00', enabled: '1' },
+    parental_demo_pause: { '.type': 'rule', name: `Parental Pause: ${DEVICES[4].name}`, src: 'lan', dest: 'wan', src_mac: DEVICES[4].mac, proto: 'all', target: 'REJECT', enabled: '1' },
+    block_demo_ps5: { '.type': 'rule', name: `Block: ${DEVICES[5].name}`, src: 'lan', dest: 'wan', src_mac: DEVICES[5].mac, proto: 'all', target: 'REJECT', enabled: '1' }
   },
   dropbear: {
     '@dropbear[0]': { '.type': 'dropbear', Port: '22', PasswordAuth: 'on', RootPasswordAuth: 'on' }
@@ -70,13 +74,23 @@ const MOCK_UCI: Record<string, Record<string, any>> = {
     main: { '.type': 'uhttpd', redirect_https: '0' }
   },
   sqm: {
-    eth1: { '.type': 'queue', interface: 'eth1', enabled: '1', download: '250000', upload: '50000', script: 'piece_of_cake.qos' }
+    eth1: { '.type': 'queue', interface: 'eth1', enabled: '1', download: '250000', upload: '50000', script: 'piece_of_cake.qos', linklayer: 'ethernet', overhead: '22' }
   },
   upnpd: {
     config: { '.type': 'upnpd', enabled: '1', secure_mode: '1' }
   },
   ddns: {},
-  flux: {},
+  flux: {
+    [`bw_${DEVICES[2].mac.replace(/:/g, '').toLowerCase()}`]: {
+      '.type': 'bw_limit',
+      mac: DEVICES[2].mac,
+      ip: DEVICES[2].ip,
+      name: DEVICES[2].name,
+      enabled: '1',
+      down_mbps: '25',
+      up_mbps: '10'
+    }
+  },
   adblock: { global: { '.type': 'adblock', adb_enabled: '1' } },
   banip: { global: { '.type': 'banip', ban_enabled: '0' } }
 };
@@ -88,7 +102,17 @@ let mockCpuBusy = 0, mockCpuIdle = 0;
 let rxCounter = 42_000_000, txCounter = 18_000_000;
 let mockFluxVersion = '0.1.0-r1';
 let mockAddSeq = 1;
-const MOCK_FILES: Record<string, string> = {};
+const MOCK_FILES: Record<string, string> = {
+  '/etc/nftables.d/flux-bw.nft': [
+    '# Managed by Flux — per-device bandwidth limits. Do not edit manually.',
+    'chain flux_bw_forward {',
+    '\ttype filter hook forward priority 1; policy accept;',
+    `\tip daddr ${DEVICES[2].ip} limit rate over 3125 kbytes/second burst 313 kbytes drop`,
+    `\tether saddr ${DEVICES[2].mac.toLowerCase()} limit rate over 1250 kbytes/second burst 125 kbytes drop`,
+    '}',
+    ''
+  ].join('\n')
+};
 
 export function mockCall(object: string, method: string, params: Record<string, unknown>): unknown {
   if (object === '__list__') {
@@ -97,6 +121,9 @@ export function mockCall(object: string, method: string, params: Record<string, 
       'network.interface': {}, 'network.device': {}, 'network.wireless': {},
       iwinfo: {}, log: {}, 'rpc-sys': {}, 'hostapd.phy0-ap0': {}, 'hostapd.phy1-ap0': {}
     };
+  }
+  if (object.startsWith('network.interface.') && (method === 'up' || method === 'down' || method === 'status')) {
+    return method === 'status' ? { up: true } : {};
   }
   const key = `${object}.${method}`;
   switch (key) {

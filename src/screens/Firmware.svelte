@@ -146,12 +146,14 @@
       <button class="btn sm" style="margin-left:auto" on:click={checkAsu} disabled={asuChecking}>{asuChecking ? 'Checking…' : 'Check OpenWrt releases'}</button>
     </div>
     <div class="panel-b">
-      <div class="kv"><span class="l">Model</span><span class="r">{info?.model}</span></div>
-      <div class="kv"><span class="l">Firmware</span><span class="r">{info?.firmware}</span></div>
-      {#if info?.target}<div class="kv"><span class="l">Target</span><span class="r">{info.target}</span></div>{/if}
-      {#if asuInfo}
-        <div class="kv"><span class="l">Latest OpenWrt release</span><span class="r"><a href={asuInfo.url} target="_blank" rel="noopener">{asuInfo.latest} — Firmware Selector ›</a></span></div>
-      {/if}
+      <div class="ro-box" style="width:100%">
+        <div class="ro-row"><span class="ro-tag">Model</span><span class="ro-val">{info?.model || '—'}</span></div>
+        <div class="ro-row"><span class="ro-tag">Firmware</span><span class="ro-val mono">{info?.firmware || '—'}</span></div>
+        {#if info?.target}<div class="ro-row"><span class="ro-tag">Target</span><span class="ro-val mono">{info.target}</span></div>{/if}
+        {#if asuInfo}
+          <div class="ro-row"><span class="ro-tag">Latest</span><span class="ro-val"><a href={asuInfo.url} target="_blank" rel="noopener">{asuInfo.latest} — Firmware Selector ›</a></span></div>
+        {/if}
+      </div>
     </div>
   </div>
 
@@ -175,7 +177,9 @@
   </div>
 
   {#if !$session.readOnly}
-    <div class="panel" style="max-width:740px;margin-bottom:16px"><div class="panel-b">
+    <div class="panel" style="max-width:740px;margin-bottom:16px">
+      <div class="panel-h"><h2>Upgrade Firmware</h2><span class="sub">sysupgrade</span></div>
+      <div class="panel-b">
       <div class="caution" style="margin-bottom:16px">
         <span><b>Flashing replaces the router's software.</b> Use only a sysupgrade image built for <span class="mono">{info?.model}</span>. Do not power off while flashing.</span>
       </div>
@@ -186,7 +190,7 @@
       {:else}
         <div class="form-row"><div class="lbl">Firmware image<Help text="The sysupgrade image for your exact model (*-sysupgrade.bin / .itb)." /></div>
           <div class="ctl"><label class="btn" style="cursor:pointer">Choose file<input type="file" accept=".bin,.img,.gz,.itb" on:change={onFile} style="display:none" /></label>
-            <span class="hint">{file ? file.name + (sizeStr ? ` · ${sizeStr}` : '') : 'No file chosen'}</span></div></div>
+            <span class="hint" style="overflow-wrap:anywhere">{file ? file.name + (sizeStr ? ` · ${sizeStr}` : '') : 'No file chosen'}</span></div></div>
 
         {#if validMsg}
           <div class="form-row" style="border:0"><div class="lbl"></div><div class="ctl">

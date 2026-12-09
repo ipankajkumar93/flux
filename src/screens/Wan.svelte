@@ -94,8 +94,8 @@
   async function doReconnect() {
     busy = true;
     try {
-      await reconnectWan();
-      toast('Reconnecting WAN…', 'info');
+      await reconnectWan(cfg?.iface);
+      toast(`Reconnecting ${cfg?.iface || 'WAN'}…`, 'info');
       setTimeout(load, 2500);
     } catch { toast('Could not reconnect WAN', 'error'); }
     finally { busy = false; }
@@ -134,6 +134,7 @@
   <div class="panel" style="max-width:720px;margin-bottom:16px">
     <div class="panel-h" style="flex-wrap:wrap">
       <h2>Live WAN Status</h2>
+      {#if cfg?.iface}<span class="chip mono">{cfg.iface}</span>{/if}
       {#if live}
         <span class="statechip {live.up ? 'st-ok' : 'st-paused'}">{live.up ? 'Connected' : 'Disconnected'}</span>
       {/if}
@@ -187,8 +188,8 @@
       </select></div></div>
 
     {#if cfg.proto === 'pppoe'}
-      <div class="form-row"><div class="lbl">Username<Help text="The PPPoE sign-in name from your ISP." /></div><div class="ctl"><input type="text" bind:value={cfg.username} style="min-width:240px" disabled={$session.readOnly} /></div></div>
-      <div class="form-row"><div class="lbl">Password</div><div class="ctl"><PasswordInput bind:value={cfg.password} style="min-width:240px" disabled={$session.readOnly} /></div></div>
+      <div class="form-row"><div class="lbl">Username<Help text="The PPPoE sign-in name from your ISP." /></div><div class="ctl"><input type="text" bind:value={cfg.username} style="width:min(300px,100%);min-width:0" disabled={$session.readOnly} /></div></div>
+      <div class="form-row"><div class="lbl">Password</div><div class="ctl"><PasswordInput bind:value={cfg.password} style="width:min(300px,100%);min-width:0" disabled={$session.readOnly} /></div></div>
     {:else if cfg.proto === 'static'}
       <div class="form-row"><div class="lbl">IP address</div><div class="ctl"><input type="text" bind:value={cfg.ipaddr} placeholder="203.0.113.42" disabled={$session.readOnly} /></div></div>
       <div class="form-row"><div class="lbl">Subnet mask</div><div class="ctl"><input type="text" bind:value={cfg.netmask} disabled={$session.readOnly} /></div></div>
@@ -220,7 +221,7 @@
         <div class="form-row"><div class="lbl">ISP VLAN ID (802.1Q)<Help text="Required by some fiber ISPs (e.g. 10, 35, 100, 835). Leave blank if not required." /></div>
           <div class="ctl"><input type="text" bind:value={cfg.vlanId} placeholder="none" style="min-width:100px" disabled={$session.readOnly} /><span class="hint">on {cfg.device || 'wan device'}</span></div></div>
         <div class="form-row"><div class="lbl">Clone MAC address<Help text="Use a specific MAC address if your ISP locks service to your old router's MAC." /></div>
-          <div class="ctl"><input type="text" class="mono" bind:value={cfg.macaddr} placeholder="default hardware MAC" style="min-width:200px" disabled={$session.readOnly} /></div></div>
+          <div class="ctl"><input type="text" class="mono" bind:value={cfg.macaddr} placeholder="default hardware MAC" style="width:min(260px,100%);min-width:0" disabled={$session.readOnly} /></div></div>
         <div class="form-row" style="border:0"><div class="lbl">MTU<Help text="Maximum packet size (1500 standard, 1492 typical PPPoE). Leave blank for default." /></div>
           <div class="ctl"><input type="text" class="mono" bind:value={cfg.mtu} placeholder="1500" style="min-width:100px" disabled={$session.readOnly} /></div></div>
       </div>
@@ -232,7 +233,7 @@
   </div></div>
 
   <LuciMap maxWidth="720px" rows={[
-    { what: 'Connection type (DHCP / PPPoE / Static IP) & custom DNS servers', luci: 'Network → Interfaces → wan → Edit', config: '/etc/config/network' },
+    { what: 'Connection type (DHCP / PPPoE / Static IP) & custom DNS servers', luci: `Network → Interfaces → ${cfg.iface || 'wan'} → Edit`, config: '/etc/config/network' },
     { what: 'ISP VLAN ID (802.1Q), cloned MAC address & MTU', luci: 'Network → Interfaces → Devices → [WAN device] → Configure', config: '/etc/config/network' }
   ]} />
 {/if}

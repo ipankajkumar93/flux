@@ -9,7 +9,13 @@
   } from '../lib/net';
   import { loadWireless, type WifiRadio } from '../lib/wireless';
   import { loadDnsAndRecords, type DnsCfg } from '../lib/lan';
-  import { go, inspectedDeviceMac } from '../lib/stores';
+  import {
+    loadBlockedByMac, getDeviceStatusBadges, countDeviceControlFlags
+  } from '../lib/devices';
+  import { loadParental, type ParentalRule } from '../lib/parental';
+  import { loadBandwidthState, type BandwidthLimit } from '../lib/bandwidth';
+  import { formatSubnetRange } from '../lib/validate';
+  import { go, inspectedDeviceMac, deviceConfigTick } from '../lib/stores';
   import { toast } from '../lib/toast';
 
   let loading = true;
@@ -19,6 +25,9 @@
   let sys: SysInfo | null = null;
   let wan: WanStatus | null = null;
   let clients: Client[] = [];
+  let blockedByMac: Record<string, boolean> = {};
+  let parentalByMac: Record<string, ParentalRule> = {};
+  let bwByMac: Record<string, BandwidthLimit> = {};
   let radios: WifiRadio[] = [];
   let dnsCfg: DnsCfg | null = null;
   let hw: HardwareTelemetry = { ports: [], conntrackCount: null, conntrackMax: null, tempC: null };
@@ -104,9 +113,31 @@
     prevWanBytes = { rx: d.rxBytes, tx: d.txBytes, ts: now };
   }
 
+  function meterTone(pct: number | null | undefined): string {
+    if (pct == null) return 'ok';
+    if (pct >= 90) return 'crit';
+    if (pct >= 75) return 'warn';
+    return 'ok';
+  }
+
+  async function refreshControlFlags() {
+    try {
+      const [c, blk, pMap, bwState] = await Promise.all([
+        getClients().catch(() => clients),
+        loadBlockedByMac().catch(() => ({} as Record<string, boolean>)),
+        loadParental().catch(() => ({} as Record<string, ParentalRule>)),
+        loadBandwidthState().catch(() => ({ limits: {} as Record<string, BandwidthLimit>, flowOffloading: false }))
+      ]);
+      clients = c;
+      blockedByMac = blk;
+      parentalByMac = pMap;
+      bwByMac = bwState.limits;
+    } catch { /* ignore */ }
+  }
+
   async function loadAll() {
     try {
-      const [b, s, w, c, r, h, devs, dnsRes] = await Promise.all([
+      const [b, s, w, c, r, h, devs, dnsRes, blk, pMap, bwState] = await Promise.all([
         getBoard(),
         getSysInfo(),
         getWan(),
@@ -114,9 +145,13 @@
         loadWireless().catch(() => [] as WifiRadio[]),
         getHardwareTelemetry().catch(() => ({ ports: [], conntrackCount: null, conntrackMax: null, tempC: null })),
         getDevices().catch(() => []),
-        loadDnsAndRecords().catch(() => null)
+        loadDnsAndRecords().catch(() => null),
+        loadBlockedByMac().catch(() => ({} as Record<string, boolean>)),
+        loadParental().catch(() => ({} as Record<string, ParentalRule>)),
+        loadBandwidthState().catch(() => ({ limits: {} as Record<string, BandwidthLimit>, flowOffloading: false }))
       ]);
       board = b; sys = s; wan = w; clients = c; radios = r; hw = h; diag = wifiDiag;
+      blockedByMac = blk; parentalByMac = pMap; bwByMac = bwState.limits;
       if (dnsRes) dnsCfg = dnsRes.dns;
       updateWanRate(devs, w.device);
       updatePortActivity(h.ports);
@@ -132,15 +167,19 @@
   async function refreshLight() {
     if (typeof document !== 'undefined' && document.hidden) return;
     try {
-      const [s, w, c, devs, h, dnsRes] = await Promise.all([
+      const [s, w, c, devs, h, dnsRes, blk, pMap, bwState] = await Promise.all([
         getSysInfo(),
         getWan(),
         getClients(),
         getDevices().catch(() => []),
         getHardwareTelemetry().catch(() => hw),
-        loadDnsAndRecords().catch(() => null)
+        loadDnsAndRecords().catch(() => null),
+        loadBlockedByMac().catch(() => blockedByMac),
+        loadParental().catch(() => parentalByMac),
+        loadBandwidthState().catch(() => ({ limits: bwByMac, flowOffloading: false }))
       ]);
       sys = s; wan = w; clients = c; hw = h; diag = wifiDiag;
+      blockedByMac = blk; parentalByMac = pMap; bwByMac = bwState.limits;
       if (dnsRes) dnsCfg = dnsRes.dns;
       updateWanRate(devs, w.device);
       updatePortActivity(h.ports);
@@ -151,16 +190,20 @@
     if (refreshing) return;
     refreshing = true;
     try {
-      const [s, w, c, r, h, devs, dnsRes] = await Promise.all([
+      const [s, w, c, r, h, devs, dnsRes, blk, pMap, bwState] = await Promise.all([
         getSysInfo(),
         getWan(),
         getClients(),
         loadWireless().catch(() => radios),
         getHardwareTelemetry().catch(() => hw),
         getDevices().catch(() => []),
-        loadDnsAndRecords().catch(() => null)
+        loadDnsAndRecords().catch(() => null),
+        loadBlockedByMac().catch(() => blockedByMac),
+        loadParental().catch(() => parentalByMac),
+        loadBandwidthState().catch(() => ({ limits: bwByMac, flowOffloading: false }))
       ]);
       sys = s; wan = w; clients = c; radios = r; hw = h; diag = wifiDiag;
+      blockedByMac = blk; parentalByMac = pMap; bwByMac = bwState.limits;
       if (dnsRes) dnsCfg = dnsRes.dns;
       updateWanRate(devs, w.device);
       updatePortActivity(h.ports);
@@ -172,11 +215,20 @@
     }
   }
 
+  let mounted = false;
+  let seenTick = $deviceConfigTick;
   onMount(() => {
+    mounted = true;
+    seenTick = $deviceConfigTick;
     loadAll().then(() => setTimeout(refreshLight, 1100));
     timer = setInterval(refreshLight, 5000);
   });
   onDestroy(() => clearInterval(timer));
+
+  $: if (mounted && $deviceConfigTick !== seenTick) {
+    seenTick = $deviceConfigTick;
+    void refreshControlFlags();
+  }
 
   // ---- topology geometry ----
   const VW = 800, RX = 400, Y = 355;
@@ -210,6 +262,11 @@
 
   $: activeRadios = radios.filter((r) => !r.disabled);
   $: primarySsid = activeRadios[0]?.ssid || radios[0]?.ssid || 'Not configured';
+  $: extraSsidsCount = Math.max(0, new Set(activeRadios.map((r) => r.ssid).filter(Boolean)).size - 1);
+  $: wifiClientsCount = clients.filter((c) => c.band === '24' || c.band === '5' || c.band === '6').length;
+  $: wiredClientsCount = clients.filter((c) => c.band === 'wired').length;
+  $: flagSummary = countDeviceControlFlags({ blockedByMac, parentalByMac, bwByMac });
+  $: conntrackPct = hw.conntrackCount != null && hw.conntrackMax ? Math.min(100, Math.round((hw.conntrackCount / hw.conntrackMax) * 100)) : null;
   $: activeDns = (() => {
     const custom = (dnsCfg?.servers ?? []).map((s) => s.trim()).filter((s) => s && !s.startsWith('/'));
     const upstream = (wan?.dns ?? []).map((s) => s.trim()).filter(Boolean);
@@ -252,63 +309,175 @@
   <div class="home-cards">
     <button class="hcard" type="button" on:click={() => go('wan')}>
       <div class="hcard-top">
-        <span class="hcard-ic"><Icon name="i-wan" size={19} /></span>
+        <div class="hcard-id">
+          <span class="hcard-ic {wan?.up ? 'tone-good' : 'tone-crit'}"><Icon name="i-wan" size={18} /></span>
+          <span class="hcard-title">Internet</span>
+        </div>
         <span class="statechip {wan?.up ? 'st-ok' : 'st-paused'}">{wan?.up ? 'Online' : 'Offline'}</span>
       </div>
-      <div class="hcard-title">Internet</div>
-      <div class="hcard-sub mono">{isPrivateIp(wan?.ipv4) ? (publicIp ?? wan?.ipv4) : (wan?.ipv4 ?? 'No IP')} · {wan?.proto || 'wan'}</div>
+      <div class="hcard-hero">
+        <span class="hero-main mono">{wan?.up ? (isPrivateIp(wan?.ipv4) ? (publicIp ?? wan?.ipv4) : (wan?.ipv4 ?? 'Connected')) : 'Disconnected'}</span>
+        {#if wan?.proto}<small class="mono">{wan.proto}</small>{/if}
+      </div>
+      <div class="hcard-foot">
+        <span class="hcard-sub mono">{wan?.gateway ? `GW ${wan.gateway}` : 'WAN link'}{wan?.uptimeSec ? ` · Up ${formatUptime(wan.uptimeSec)}` : ''}</span>
+        <span class="hcard-chev" aria-hidden="true">›</span>
+      </div>
     </button>
 
     <button class="hcard" type="button" on:click={() => go('wireless')}>
       <div class="hcard-top">
-        <span class="hcard-ic"><Icon name="i-wifi" size={19} /></span>
+        <div class="hcard-id">
+          <span class="hcard-ic"><Icon name="i-wifi" size={18} /></span>
+          <span class="hcard-title">Wi-Fi</span>
+        </div>
         <span class="statechip {activeRadios.length ? 'st-ok' : 'st-sched'}">{activeRadios.length}/{radios.length || 0} radios</span>
       </div>
-      <div class="hcard-title">Wi-Fi</div>
-      <div class="hcard-sub">{primarySsid} · {radios.map((r) => r.bandLabel).join(' / ') || 'Wired only'}</div>
+      <div class="hcard-hero">
+        <span class="hero-main">{primarySsid}</span>
+        {#if extraSsidsCount > 0}<small>+{extraSsidsCount} more</small>{/if}
+      </div>
+      <div class="hcard-foot">
+        <div class="hcard-chips">
+          {#if activeRadios.length}
+            {#each activeRadios as r}<span class="bandchip {bandClass[r.band]}">{r.bandLabel}</span>{/each}
+          {:else}
+            <span class="hcard-sub">No active Wi-Fi radios</span>
+          {/if}
+        </div>
+        <span class="hcard-chev" aria-hidden="true">›</span>
+      </div>
     </button>
 
     <button class="hcard" type="button" on:click={() => go('devices')}>
       <div class="hcard-top">
-        <span class="hcard-ic"><Icon name="i-clients" size={19} /></span>
+        <div class="hcard-id">
+          <span class="hcard-ic tone-good"><Icon name="i-clients" size={18} /></span>
+          <span class="hcard-title">Devices</span>
+        </div>
         <span class="statechip st-ok">{clients.length} online</span>
       </div>
-      <div class="hcard-title">Devices</div>
-      <div class="hcard-sub">Manage fixed IPs, rename, pause internet, or Wake-on-LAN</div>
+      <div class="hcard-hero">
+        <span class="hero-main">{clients.length}</span>
+        <small>connected now</small>
+      </div>
+      <div class="hcard-foot">
+        <div class="hcard-chips">
+          <span class="bandchip b5">{wifiClientsCount} Wi-Fi</span>
+          <span class="bandchip bwired">{wiredClientsCount} Wired</span>
+          {#if flagSummary.restrictedDevices > 0}
+            <span class="statechip st-sched">{flagSummary.restrictedDevices} managed</span>
+          {/if}
+        </div>
+        <span class="hcard-chev" aria-hidden="true">›</span>
+      </div>
     </button>
 
     <button class="hcard" type="button" on:click={() => go('traffic')}>
       <div class="hcard-top">
-        <span class="hcard-ic"><Icon name="i-qos" size={19} /></span>
-        <span class="hint mono">{wanDownMbps != null ? `↓ ${wanDownMbps.toFixed(1)} Mbps` : 'Live'}</span>
+        <div class="hcard-id">
+          <span class="hcard-ic tone-violet"><Icon name="i-qos" size={18} /></span>
+          <span class="hcard-title">Speed</span>
+        </div>
+        <span class="chip mono" style="margin:0">{wan?.device || 'wan'}</span>
       </div>
-      <div class="hcard-title">Speed</div>
-      <div class="hcard-sub">{wanUpMbps != null ? `↑ ${wanUpMbps.toFixed(1)} Mbps upload · View traffic & QoS` : 'Live interface throughput & Smart Queue'}</div>
+      <div class="hcard-split">
+        <div class="hcard-stat down">
+          <div class="sk">Download</div>
+          <div class="sv mono">{wanDownMbps != null ? wanDownMbps.toFixed(1) : '—'}<small>Mbps</small></div>
+        </div>
+        <div class="hcard-stat up">
+          <div class="sk">Upload</div>
+          <div class="sv mono">{wanUpMbps != null ? wanUpMbps.toFixed(1) : '—'}<small>Mbps</small></div>
+        </div>
+      </div>
+      <div class="hcard-foot">
+        <span class="hcard-sub">Live WAN throughput &amp; QoS</span>
+        <span class="hcard-chev" aria-hidden="true">›</span>
+      </div>
     </button>
 
     <button class="hcard" type="button" on:click={() => go('firewall')}>
       <div class="hcard-top">
-        <span class="hcard-ic"><Icon name="i-shield" size={19} /></span>
-        <span class="hint mono">{hw.conntrackCount != null ? `${hw.conntrackCount} conns` : 'fw4 active'}</span>
+        <div class="hcard-id">
+          <span class="hcard-ic {flagSummary.blocked || flagSummary.paused ? 'tone-warn' : ''}"><Icon name="i-shield" size={18} /></span>
+          <span class="hcard-title">Security</span>
+        </div>
+        <span class="statechip st-ok">fw4 active</span>
       </div>
-      <div class="hcard-title">Security</div>
-      <div class="hcard-sub">Firewall zones, port forwarding, parental controls &amp; adblock</div>
+      <div>
+        {#if hw.conntrackCount != null}
+          <div class="hcard-hero">
+            <span class="hero-main">{hw.conntrackCount}</span>
+            <small>{hw.conntrackMax ? `/ ${hw.conntrackMax} conns` : 'active connections'}</small>
+          </div>
+          {#if conntrackPct != null}
+            <div class="mbar" style="margin-top:8px"><i class={meterTone(conntrackPct)} style="width:{conntrackPct}%"></i></div>
+          {/if}
+        {:else}
+          <div class="hcard-hero">
+            <span class="hero-main">Protected</span>
+            <small>nftables fw4</small>
+          </div>
+        {/if}
+      </div>
+      <div class="hcard-foot">
+        <div class="hcard-chips">
+          {#if flagSummary.blocked}<span class="statechip st-paused">{flagSummary.blocked} blocked</span>{/if}
+          {#if flagSummary.paused}<span class="statechip st-paused">{flagSummary.paused} paused</span>{/if}
+          {#if flagSummary.scheduled}<span class="statechip st-sched">{flagSummary.scheduled} parental</span>{/if}
+          {#if flagSummary.limited}<span class="statechip st-sched">{flagSummary.limited} limited</span>{/if}
+          {#if !flagSummary.restrictedDevices}<span class="hcard-sub">Firewall, parental &amp; protection</span>{/if}
+        </div>
+        <span class="hcard-chev" aria-hidden="true">›</span>
+      </div>
     </button>
 
     <button class="hcard" type="button" on:click={() => go('admin')}>
       <div class="hcard-top">
-        <span class="hcard-ic"><Icon name="i-admin" size={19} /></span>
-        <span class="hint mono">Uptime {formatUptime(sys?.uptimeSec ?? 0)}</span>
-      </div>
-      <div class="hcard-title">System</div>
-      <div class="hcard-sub">
-        {#if sys?.cpuUsedPct != null}CPU {sys.cpuUsedPct}%{:else if sys?.load1 != null}Load {sys.load1.toFixed(2)}{:else}CPU —{/if} · RAM {sys?.memUsedPct ?? 0}%{hw.tempC != null ? ` · ${hw.tempC}°C` : ''}
-      </div>
-      {#if sys?.storageTotalKb != null && sys?.storageFreeKb != null}
-        <div class="hcard-sub">
-          Storage: {formatBytes((sys.storageUsedKb ?? 0) * 1024)} / {formatBytes(sys.storageTotalKb * 1024)} ({sys.storageUsedPct ?? 0}% · {formatBytes(sys.storageFreeKb * 1024)} free)
+        <div class="hcard-id">
+          <span class="hcard-ic"><Icon name="i-admin" size={18} /></span>
+          <span class="hcard-title">System</span>
         </div>
-      {/if}
+        <span class="chip mono" style="margin:0">{hw.tempC != null ? `${hw.tempC}°C · ` : ''}{formatUptime(sys?.uptimeSec ?? 0)}</span>
+      </div>
+      <div class="hcard-meters">
+        <div class="hmeter">
+          <span class="ml">CPU</span>
+          {#if sys?.cpuUsedPct != null}
+            <div class="mbar"><i class={meterTone(sys.cpuUsedPct)} style="width:{sys.cpuUsedPct}%"></i></div>
+            <span class="mv mono">{sys.cpuUsedPct}%</span>
+          {:else if sys?.load1 != null}
+            <div class="mbar"><i class="ok" style="width:{Math.min(100, Math.round(sys.load1 * 25))}%"></i></div>
+            <span class="mv mono">{sys.load1.toFixed(2)}</span>
+          {:else}
+            <div class="mbar"><i class="ok" style="width:0%"></i></div>
+            <span class="mv mono">—</span>
+          {/if}
+        </div>
+        <div class="hmeter">
+          <span class="ml">RAM</span>
+          <div class="mbar"><i class={meterTone(sys?.memUsedPct)} style="width:{sys?.memUsedPct ?? 0}%"></i></div>
+          <span class="mv mono">{sys?.memUsedPct ?? 0}%</span>
+        </div>
+        {#if sys?.storageTotalKb != null && sys?.storageUsedPct != null}
+          <div class="hmeter">
+            <span class="ml">Flash</span>
+            <div class="mbar"><i class={meterTone(sys.storageUsedPct)} style="width:{sys.storageUsedPct}%"></i></div>
+            <span class="mv mono">{sys.storageUsedPct}%</span>
+          </div>
+        {/if}
+      </div>
+      <div class="hcard-foot">
+        <span class="hcard-sub">
+          {#if sys?.storageTotalKb != null && sys?.storageFreeKb != null}
+            {formatBytes(sys.storageFreeKb * 1024)} free of {formatBytes(sys.storageTotalKb * 1024)}
+          {:else}
+            {board?.firmware || 'Router system & admin'}
+          {/if}
+        </span>
+        <span class="hcard-chev" aria-hidden="true">›</span>
+      </div>
     </button>
   </div>
 
@@ -470,40 +639,67 @@
     </div>
 
     <div class="panel detail">
-      <div class="panel-h"><h2>{selected === 'router' ? 'This Router' : selected === 'internet' ? 'Internet' : 'Device'}</h2></div>
+      <div class="panel-h">
+        <h2>{selected === 'router' ? 'This Router' : selected === 'internet' ? 'Internet' : 'Device'}</h2>
+        {#if selected === 'router' || selected === 'internet'}
+          <span class="statechip {wan?.up ? 'st-ok' : 'st-paused'}" style="margin-left:auto">{wan?.up ? 'Connected' : 'Disconnected'}</span>
+        {:else if selectedClient()}
+          <span class="statechip st-ok" style="margin-left:auto">Online</span>
+        {/if}
+      </div>
       <div class="panel-b">
         {#if selected === 'router'}
-          <div class="big"><div class="devicon"><Icon name="d-router" size={24} /></div><div><b>{board?.model}</b><div class="m">{board?.hostname}</div></div></div>
-          <div class="kv"><span class="l">Firmware</span><span class="r">{board?.firmware}</span></div>
-          <div class="kv"><span class="l">WAN IP</span><span class="r">{wan?.ipv4 ?? '—'}</span></div>
-          <div class="kv"><span class="l">Gateway</span><span class="r">{wan?.gateway ?? '—'}</span></div>
-          <div class="kv"><span class="l">Active DNS</span><span class="r mono">{activeDns.length ? activeDns.join(' · ') : '—'}</span></div>
-          <div class="kv"><span class="l">Uptime</span><span class="r">{formatUptime(sys?.uptimeSec ?? 0)}</span></div>
-          {#if sys?.storageTotalKb != null && sys?.storageFreeKb != null}
-            <div class="kv"><span class="l">Storage (Flash)</span><span class="r">{formatBytes((sys.storageUsedKb ?? 0) * 1024)} / {formatBytes(sys.storageTotalKb * 1024)} ({formatBytes(sys.storageFreeKb * 1024)} free)</span></div>
-          {/if}
-          <div class="kv"><span class="l">Clients</span><span class="r">{clients.length} online</span></div>
+          <div class="big"><div class="devicon"><Icon name="d-router" size={24} /></div><div style="min-width:0"><b>{board?.model ?? 'Router'}</b><div class="m mono">{board?.hostname ?? 'openwrt'}</div></div></div>
+          <div class="ro-box" style="width:100%">
+            <div class="ro-row"><span class="ro-tag">Firmware</span><span class="ro-val mono">{board?.firmware ?? '—'}</span></div>
+            <div class="ro-row"><span class="ro-tag">WAN IP</span><span class="ro-val mono">{wan?.ipv4 ? `${wan.ipv4}${wan.ipv4Mask != null ? `/${wan.ipv4Mask}` : ''}` : '—'}</span></div>
+            <div class="ro-row"><span class="ro-tag">Subnet</span><span class="ro-val mono">{wan?.ipv4 ? (formatSubnetRange(wan.ipv4, wan.ipv4Mask ?? 24) || '—') : '—'}</span></div>
+            <div class="ro-row"><span class="ro-tag">Gateway</span><span class="ro-val mono">{wan?.gateway ?? '—'}</span></div>
+            <div class="ro-row"><span class="ro-tag">Active DNS</span><span class="ro-val mono">{activeDns.length ? activeDns.join(', ') : '—'}</span></div>
+            <div class="ro-row"><span class="ro-tag">Uptime</span><span class="ro-val mono">{formatUptime(sys?.uptimeSec ?? 0)}</span></div>
+            {#if sys?.storageTotalKb != null && sys?.storageFreeKb != null}
+              <div class="ro-row"><span class="ro-tag">Storage</span><span class="ro-val mono">{formatBytes((sys.storageUsedKb ?? 0) * 1024)} / {formatBytes(sys.storageTotalKb * 1024)} ({formatBytes(sys.storageFreeKb * 1024)} free)</span></div>
+            {/if}
+            <div class="ro-row"><span class="ro-tag">Devices</span><span class="ro-val mono">{clients.length} online</span></div>
+          </div>
           {#if diag && clients.length && clients.every((c) => c.band === '?')}
-            <div class="hint" style="margin-top:8px">Wi-Fi status unavailable: {diag}</div>
+            <div class="hint" style="margin-top:10px">Wi-Fi status unavailable: {diag}</div>
           {/if}
         {:else if selected === 'internet'}
-          <div class="big"><div class="devicon"><Icon name="d-cloud" size={24} /></div><div><b>WAN · {wan?.up ? 'Connected' : 'Offline'}</b><div class="m">{wan?.proto}</div></div></div>
+          <div class="big"><div class="devicon"><Icon name="d-cloud" size={24} /></div><div><b>WAN · {wan?.up ? 'Connected' : 'Offline'}</b><div class="m">{wan?.proto || 'wan'}</div></div></div>
+          <div class="ro-box" style="width:100%">
+            {#if isPrivateIp(wan?.ipv4)}
+              <div class="ro-row"><span class="ro-tag">Public IP</span><span class="ro-val mono">{publicIp ?? '—'}</span></div>
+              <div class="ro-row"><span class="ro-tag">WAN IP</span><span class="ro-val mono">{wan?.ipv4}{wan?.ipv4Mask != null ? `/${wan.ipv4Mask}` : ''}</span></div>
+            {:else}
+              <div class="ro-row"><span class="ro-tag">IP address</span><span class="ro-val mono">{wan?.ipv4 ? `${wan.ipv4}${wan.ipv4Mask != null ? `/${wan.ipv4Mask}` : ''}` : '—'}</span></div>
+            {/if}
+            <div class="ro-row"><span class="ro-tag">Subnet</span><span class="ro-val mono">{wan?.ipv4 ? (formatSubnetRange(wan.ipv4, wan.ipv4Mask ?? 24) || '—') : '—'}</span></div>
+            <div class="ro-row"><span class="ro-tag">Gateway</span><span class="ro-val mono">{wan?.gateway ?? '—'}</span></div>
+            <div class="ro-row"><span class="ro-tag">Active DNS</span><span class="ro-val mono">{wan?.dns?.join(', ') || '—'}</span></div>
+            <div class="ro-row"><span class="ro-tag">Uptime</span><span class="ro-val mono">{formatUptime(wan?.uptimeSec ?? 0)}</span></div>
+          </div>
           {#if isPrivateIp(wan?.ipv4)}
-            <div class="kv"><span class="l">Public IP</span><span class="r">{publicIp ?? '—'}</span></div>
-            <div class="kv"><span class="l">Router WAN IP</span><span class="r">{wan?.ipv4}</span></div>
-            <div class="hint" style="margin:6px 0 10px">Your ISP puts this router behind carrier-grade NAT. Port forwarding and DMZ cannot be reached from outside; Tailscale or outbound WireGuard still work.</div>
-          {:else}
-            <div class="kv"><span class="l">Public IP</span><span class="r">{wan?.ipv4 ?? '—'}</span></div>
+            <div class="hint" style="margin-top:10px">Your ISP puts this router behind carrier-grade NAT. Port forwarding and DMZ cannot be reached from outside; Tailscale or outbound WireGuard still work.</div>
           {/if}
-          <div class="kv"><span class="l">Gateway</span><span class="r">{wan?.gateway ?? '—'}</span></div>
-          <div class="kv"><span class="l">DNS</span><span class="r">{wan?.dns?.join(' · ') || '—'}</span></div>
-          <div class="kv"><span class="l">Uptime</span><span class="r">{formatUptime(wan?.uptimeSec ?? 0)}</span></div>
         {:else if selectedClient()}
           {@const c = selectedClient()}
+          {@const macKey = c!.mac.toUpperCase()}
+          {@const badges = getDeviceStatusBadges({ blocked: blockedByMac[macKey], parental: parentalByMac[macKey], bandwidth: bwByMac[macKey] })}
           <div class="big"><div class="devicon"><Icon name={c!.kind} size={24} /></div><div><b>{c!.name}</b><div class="m mono">{c!.mac}</div></div></div>
-          <div class="kv"><span class="l">Connection</span><span class="r"><span class="bandchip {bandClass[c!.band]}">{bandName[c!.band]}</span></span></div>
-          <div class="kv"><span class="l">IP address</span><span class="r">{c!.ip}</span></div>
-          <div class="kv"><span class="l">Signal</span><span class="r"><span class="sig">{#each bars(c!.signal) as on, bi}<i class:on style="height:{(bi + 1) * 3 + 2}px"></i>{/each}</span></span></div>
+          <div class="ro-box" style="width:100%">
+            <div class="ro-row"><span class="ro-tag">Connection</span><span class="ro-val"><span class="bandchip {bandClass[c!.band]}">{bandName[c!.band]}</span></span></div>
+            <div class="ro-row"><span class="ro-tag">IP address</span><span class="ro-val mono">{c!.ip}</span></div>
+            <div class="ro-row"><span class="ro-tag">Signal</span><span class="ro-val"><span class="sig">{#each bars(c!.signal) as on, bi}<i class:on style="height:{(bi + 1) * 3 + 2}px"></i>{/each}</span></span></div>
+            {#if badges.length}
+              <div class="ro-row">
+                <span class="ro-tag">Controls</span>
+                <span class="ro-val" style="display:flex;gap:5px;flex-wrap:wrap">
+                  {#each badges as b}<span class="statechip {b.cls}" title={b.title}>{b.text}</span>{/each}
+                </span>
+              </div>
+            {/if}
+          </div>
           <button class="btn primary" style="width:100%;justify-content:center;margin-top:12px" on:click={() => inspectedDeviceMac.set(c!.mac)}>Manage device</button>
         {:else}
           <p class="hint">Select a device on the map.</p>
@@ -514,8 +710,8 @@
 
   <div class="panel" style="margin-top:18px">
     <div class="panel-h">
-      <h2>Connected Clients</h2>
-      <input class="tsearch" type="search" placeholder="Search name, IP, or MAC…" bind:value={query} aria-label="Search connected clients" />
+      <h2>Connected Devices</h2>
+      <input class="tsearch" type="search" placeholder="Search name, IP, or MAC…" bind:value={query} aria-label="Search connected devices" />
       <span class="sub">{filtered.length} of {clients.length} devices</span>
     </div>
     <div style="overflow-x:auto">
@@ -523,15 +719,32 @@
         <thead><tr><th>Device</th><th>IP Address</th><th>Connection</th><th>Signal</th></tr></thead>
         <tbody>
           {#each filtered as c}
+            {@const macKey = c.mac.toUpperCase()}
+            {@const badges = getDeviceStatusBadges({ blocked: blockedByMac[macKey], parental: parentalByMac[macKey], bandwidth: bwByMac[macKey] })}
             <tr class:sel={selected === c.id} on:click={() => { selected = c.id; inspectedDeviceMac.set(c.mac); }}>
-              <td><div class="cname"><span class="mi"><Icon name={c.kind} size={17} /></span><span><b>{c.name}</b><small>{c.mac}</small></span></div></td>
+              <td>
+                <div class="cname">
+                  <span class="mi"><Icon name={c.kind} size={17} /></span>
+                  <span>
+                    <b>{c.name}</b>
+                    <small class="mono">{c.mac}{#if c.signalDbm != null} · {c.signalDbm} dBm{/if}</small>
+                    {#if badges.length}
+                      <div class="dev-flags">
+                        {#each badges as b}
+                          <span class="statechip {b.cls}" title={b.title}>{b.text}</span>
+                        {/each}
+                      </div>
+                    {/if}
+                  </span>
+                </div>
+              </td>
               <td class="mono">{c.ip}</td>
               <td><span class="bandchip {bandClass[c.band]}">{bandName[c.band]}</span></td>
               <td><span class="sig">{#each bars(c.signal) as on, bi}<i class:on style="height:{(bi + 1) * 3 + 2}px"></i>{/each}</span></td>
             </tr>
           {/each}
           {#if !clients.length}
-            <tr><td colspan="4" style="color:var(--muted);padding:22px">No clients seen yet.</td></tr>
+            <tr><td colspan="4" style="color:var(--muted);padding:22px">No connected devices seen yet.</td></tr>
           {:else if !filtered.length}
             <tr><td colspan="4" style="color:var(--muted);padding:22px">No devices match “{query}”.</td></tr>
           {/if}
@@ -541,7 +754,7 @@
   </div>
 
   <LuciMap maxWidth="none" rows={[
-    { what: 'Router overview, hardware port status, WAN status, radios & active clients', luci: 'Status → Overview (edit via Network → Interfaces / Wireless / Switch)' }
+    { what: 'Router overview, hardware port status, WAN status, radios & connected devices', luci: 'Status → Overview (edit via Network → Interfaces / Wireless / Switch)' }
   ]} />
 {/if}
 

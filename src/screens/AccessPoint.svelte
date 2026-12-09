@@ -8,7 +8,7 @@
   import LuciMap from '../components/LuciMap.svelte';
   import {
     loadApState, applyWiredAp, applyWirelessWds, applyWirelessRepeater, applyRouterMode,
-    defaultRouterRestoreIp, type ApState
+    finalizeApServices, defaultRouterRestoreIp, type ApState
   } from '../lib/apMode';
   import { scan, type ScanResult } from '../lib/repeater';
   import { ENC_OPTIONS, keyProblem } from '../lib/wireless';
@@ -158,7 +158,16 @@
         fastRoaming
       });
       const newIp = lanProto === 'static' && lanIp.trim() !== st.lanIp ? lanIp.trim() : undefined;
-      startRollbackConfirm('Wired Access Point mode', { timeout: 90, newIp, onKeep: () => void load(), onRevert: () => void load() });
+      const wantDisableSvc = disableServices;
+      startRollbackConfirm('Wired Access Point mode', {
+        timeout: 90,
+        newIp,
+        confirmQuery: wantDisableSvc ? { ap_svc: 'off' } : undefined,
+        onKeep: () => {
+          void finalizeApServices(wantDisableSvc).then(() => load());
+        },
+        onRevert: () => void load()
+      });
     } catch (e: any) {
       toast(e?.message || 'Could not apply Wired Access Point mode.', 'error');
     } finally {
@@ -185,7 +194,16 @@
           disableServices
         });
         const newIp = lanProto === 'static' && lanIp.trim() !== st.lanIp ? lanIp.trim() : undefined;
-        startRollbackConfirm(`Wireless WDS Bridge to ${chosen.ssid}`, { timeout: 90, newIp, onKeep: () => void load(), onRevert: () => void load() });
+        const wantDisableSvc = disableServices;
+        startRollbackConfirm(`Wireless WDS Bridge to ${chosen.ssid}`, {
+          timeout: 90,
+          newIp,
+          confirmQuery: wantDisableSvc ? { ap_svc: 'off' } : undefined,
+          onKeep: () => {
+            void finalizeApServices(wantDisableSvc).then(() => load());
+          },
+          onRevert: () => void load()
+        });
       } else {
         await applyWirelessRepeater(chosen, uplinkKey);
         startRollbackConfirm(`Wireless Repeater to ${chosen.ssid}`, { timeout: 60, onKeep: () => void load(), onRevert: () => void load() });

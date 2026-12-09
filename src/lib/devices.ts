@@ -56,6 +56,61 @@ async function loadBlocks(): Promise<{ id: string; mac: string; enabled: boolean
   return out;
 }
 
+export async function loadBlockedByMac(): Promise<Record<string, boolean>> {
+  const blocks = await loadBlocks();
+  const out: Record<string, boolean> = {};
+  for (const b of blocks) {
+    if (b.enabled) out[b.mac] = true;
+  }
+  return out;
+}
+
+export interface DeviceControlSummary {
+  blocked: number;
+  paused: number;
+  scheduled: number;
+  limited: number;
+  restrictedDevices: number;
+}
+
+export function countDeviceControlFlags(opts: {
+  blockedByMac: Record<string, boolean>;
+  parentalByMac: Record<string, Pick<ParentalRule, 'mode' | 'paused' | 'scheduled'> | undefined>;
+  bwByMac: Record<string, Pick<BandwidthLimit, 'enabled' | 'downMbps' | 'upMbps'> | undefined>;
+}): DeviceControlSummary {
+  let blocked = 0;
+  let paused = 0;
+  let scheduled = 0;
+  let limited = 0;
+  const restricted = new Set<string>();
+
+  for (const [rawMac, on] of Object.entries(opts.blockedByMac ?? {})) {
+    if (!on) continue;
+    blocked++;
+    restricted.add(rawMac.toUpperCase());
+  }
+  for (const [rawMac, rule] of Object.entries(opts.parentalByMac ?? {})) {
+    if (!rule) continue;
+    const isPaused = rule.paused ?? rule.mode === 'paused';
+    const isSched = rule.scheduled ?? rule.mode === 'scheduled';
+    if (isPaused) {
+      paused++;
+      restricted.add(rawMac.toUpperCase());
+    }
+    if (isSched) {
+      scheduled++;
+      restricted.add(rawMac.toUpperCase());
+    }
+  }
+  for (const [rawMac, bw] of Object.entries(opts.bwByMac ?? {})) {
+    if (!bw?.enabled || (!bw.downMbps && !bw.upMbps)) continue;
+    limited++;
+    restricted.add(rawMac.toUpperCase());
+  }
+
+  return { blocked, paused, scheduled, limited, restrictedDevices: restricted.size };
+}
+
 export async function loadDevices(): Promise<DeviceRow[]> {
   const [clients, reservations, blocks] = await Promise.all([
     getClients().catch(() => [] as Client[]),
@@ -105,11 +160,22 @@ export async function loadDevices(): Promise<DeviceRow[]> {
   );
 }
 
+const hexOnly = (s: string): string => s.replace(/[^A-Fa-f0-9]/g, '').toUpperCase();
+
 export async function reserveIp(mac: string, ip: string, name: string, existingId: string | null): Promise<void> {
-  const v: Record<string, unknown> = { mac: mac.toUpperCase(), ip };
-  const hn = name.trim().replace(/[^A-Za-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
-  if (hn && hn.toUpperCase() !== mac.toUpperCase()) v.name = hn;
-  if (existingId) await uciSet('dhcp', existingId, v);
+  const macUpper = mac.trim().toUpperCase();
+  const rawName = name.trim();
+  const v: Record<string, unknown> = { mac: macUpper, ip: ip.trim() };
+  const nameLooksLikeMac = isMac(macUpper) && hexOnly(rawName) === hexOnly(macUpper);
+  const hn = nameLooksLikeMac ? '' : rawName.replace(/[^A-Za-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
+  if (hn) v.name = hn;
+
+  let targetId = existingId;
+  if (!targetId) {
+    const existing = await loadReservations().catch(() => []);
+    targetId = existing.find((r) => r.mac.toUpperCase() === macUpper)?.id ?? null;
+  }
+  if (targetId) await uciSet('dhcp', targetId, v);
   else await uciAdd('dhcp', 'host', undefined, v);
   await uciApply();
 }

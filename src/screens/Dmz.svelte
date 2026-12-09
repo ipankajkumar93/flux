@@ -78,6 +78,12 @@
   <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit);margin:0 0 14px">{error}</p><button class="btn primary" on:click={load}>Retry</button></div></div>
 {:else}
   <div class="panel" style="max-width:720px">
+    <div class="panel-h">
+      <h2>DMZ Host</h2>
+      <span class="statechip {state.enabled ? 'st-paused' : 'st-ok'}" style="margin-left:auto">
+        {state.enabled ? 'DMZ Active' : 'Off (Protected)'}
+      </span>
+    </div>
     <div class="panel-b">
       <div class="caution">
         <Icon name="i-shield" size={20} />
@@ -85,7 +91,12 @@
       </div>
 
       {#if state.enabled}
-        <div class="form-row"><div class="lbl">Status</div><div class="ctl"><span class="pill"><span class="dot"></span> DMZ active → <span class="mono" style="margin-left:4px">{state.host}</span></span></div></div>
+        <div class="ro-box" style="width:100%;margin-bottom:14px">
+          <div class="ro-row"><span class="ro-tag">Exposed IP</span><span class="ro-val mono">{state.host}</span></div>
+          {#if clients.find((c) => c.ip === state.host)}
+            <div class="ro-row"><span class="ro-tag">Device</span><span class="ro-val">{clients.find((c) => c.ip === state.host)?.name}</span></div>
+          {/if}
+        </div>
         <div class="form-actions"><button class="btn" on:click={disable} disabled={busy}>Turn off DMZ</button></div>
       {:else}
         <div class="form-row">
@@ -96,7 +107,7 @@
               {#each clients as c}<option value={c.ip}>{c.name} ({c.ip})</option>{/each}
             </select>
             <span class="hint">or</span>
-            <input type="text" bind:value={host} placeholder="192.168.1.x" style="min-width:150px" />
+            <input type="text" class="mono" bind:value={host} placeholder="192.168.1.x" style="width:min(200px,100%);min-width:0" />
           </div>
         </div>
         <div class="form-actions"><button class="btn primary" on:click={enable} disabled={busy}>{busy ? 'Applying…' : 'Enable DMZ'}</button></div>

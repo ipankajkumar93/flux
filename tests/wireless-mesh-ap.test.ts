@@ -1,17 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createMockRouter, ubusError } from './helpers/mockRouter';
 import { getAssociatedCountsByIfname } from '../src/lib/mgmtGuard';
 import {
-  loadWireless, saveWireless, addSsidToRadio, deleteSsid,
-  addSharedSsidAcrossRadios, updateSharedSsidAcrossRadios, deleteSharedSsidAcrossRadios,
+  loadWireless, saveWireless, setRadioChannel, addSsidToRadio, deleteSsid,
+  syncPrimarySsidAcrossRadios, addSharedSsidAcrossRadios, updateSharedSsidAcrossRadios,
+  deleteSharedSsidAcrossRadios, checkWirelessRadioHealth,
   parseTxpowerList, txpowerRangeHint, bandEncOptions, channelOptions, channelOptionLabel,
   wifiModeFromHtmode, supportedWifiModes, widthOptionsForMode, switchWifiMode,
   keyProblem, pwStrength, ssidProblem
 } from '../src/lib/wireless';
-import { loadGuests, saveGuest, setAllGuestsEnabled, createGuest } from '../src/lib/guest';
+import { loadGuests, loadGuestState, renumberGuestSubnet, saveGuest, setAllGuestsEnabled, createGuest } from '../src/lib/guest';
 import { scan, joinNetwork } from '../src/lib/repeater';
-import { loadApState, applyWiredAp, applyWirelessWds, applyRouterMode, defaultRouterRestoreIp } from '../src/lib/apMode';
+import { loadApState, applyWiredAp, applyWirelessWds, applyRouterMode, finalizeApServices, defaultRouterRestoreIp } from '../src/lib/apMode';
 import {
   toSlug, collectOwnedSections, suggestFreeVlan, suggestFreeSubnet,
   validateSegment, extractSegmentsFromUci, buildSegmentWriteOps, buildSegmentDeleteOps,
@@ -215,6 +217,19 @@ test('apMode.ts detects router/wired_ap/WDS modes and transitions safely with 90
     assert.equal(router.uci.network.wan.disabled, '1');
     assert.ok(router.uci.network.cfg_br.ports.includes('eth1'));
     assert.equal(router.uci.dhcp.lan.ignore, '1');
+    // Firewall & odhcpd MUST NOT be stopped/disabled before rollback confirmation!
+    assert.equal(
+      router.calls.some((c) => c.object === 'rc' && c.method === 'init' && (c.params.name === 'firewall' || c.params.name === 'odhcpd') && (c.params.action === 'stop' || c.params.action === 'disable')),
+      false
+    );
+    await finalizeApServices(true);
+    assert.equal(router.calls.some((c) => c.object === 'rc' && c.method === 'init' && c.params.name === 'firewall' && c.params.action === 'disable'), true);
+    assert.equal(router.calls.some((c) => c.object === 'rc' && c.method === 'init' && c.params.name === 'odhcpd' && c.params.action === 'disable'), true);
+
+    const apSrc = readFileSync('src/screens/AccessPoint.svelte', 'utf8');
+    const shellSrc = readFileSync('src/components/Shell.svelte', 'utf8');
+    assert.ok(apSrc.includes('finalizeApServices') && apSrc.includes('ap_svc'));
+    assert.ok(shellSrc.includes('ap_svc'));
 
     const st2 = await loadApState();
     assert.equal(st2.currentMode, 'wired_ap');
@@ -395,6 +410,85 @@ test('mgmtGuard, segments, and apMode handle 25.12 luci-rpc wireless fallback an
 
     const snap = await loadSegmentsSnapshot();
     assert.equal(snap.radios[0].maxSsids, 8);
+  } finally {
+    router.restore();
+  }
+});
+
+test('wireless.ts, guest.ts, and repeater.ts cover rollback/concurrent-edit guards, subnet clash renumbering, and scan failures', async () => {
+  const router = createMockRouter({
+    uci: {
+      network: {
+        lan: { '.type': 'interface', ipaddr: '192.168.3.1', netmask: '255.255.255.0' },
+        guest: { '.type': 'interface', ipaddr: '192.168.3.1', netmask: '255.255.255.0' }
+      },
+      dhcp: { guest: { '.type': 'dhcp', interface: 'guest', start: '100', limit: '150' } },
+      wireless: {
+        radio0: { '.type': 'wifi-device', band: '5g', channel: '36' },
+        radio1: { '.type': 'wifi-device', band: '2g', channel: '6' },
+        guest0: { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'guest', ssid: 'Guest5', encryption: 'psk2', key: 'GuestPass1!' }
+      },
+      firewall: { wan: { '.type': 'zone', name: 'wan', network: ['wan'] } }
+    },
+    handlers: {
+      'iwinfo.scan': (p) => {
+        if (p.device === 'radio0') return ubusError(4); // partial radio error must not abort scan on radio1
+        return { results: [{ ssid: 'Neighbor2G', bssid: '11:22:33:44:55:88', signal: -60, encryption: { enabled: true, authentication: ['psk'] } }] };
+      }
+    }
+  });
+
+  try {
+    // Guest clash detection + automatic renumbering
+    const gState = await loadGuestState();
+    assert.match(gState.subnetClash, /lan \(192\.168\.3\.1\)/);
+    const nextGuestIp = await renumberGuestSubnet();
+    assert.notEqual(nextGuestIp, '192.168.3.1');
+    assert.equal(router.uci.network.guest.ipaddr, nextGuestIp);
+
+    // Concurrent LuCI edit blocks guest changes
+    router.stagedChanges.wireless = [['set', 'guest0', 'ssid', 'Other']];
+    await assert.rejects(() => saveGuest({ ...gState.guests[0], ssid: 'Blocked' }), /Pending uncommitted changes exist outside Flux/);
+    delete router.stagedChanges.wireless;
+
+    // Radio channel rollback change
+    await setRadioChannel('radio0', '149');
+    assert.equal(router.uci.wireless.radio0.channel, '149');
+    assert.ok(router.calls.some((c) => c.object === 'uci' && c.method === 'apply' && c.params.rollback === true));
+
+    // Partial scan resilience + bad key rejection on joinNetwork
+    const nets = await scan();
+    assert.equal(nets.length, 1);
+    assert.equal(nets[0].ssid, 'Neighbor2G');
+    await assert.rejects(() => joinNetwork(nets[0], 'short'), /8/);
+
+    // All radios failing scan propagates error
+    router.handlers['iwinfo.scan'] = () => ubusError(7);
+    await assert.rejects(() => scan());
+
+    // syncPrimarySsidAcrossRadios deletes key on Open/OWE, uses runWirelessTx revert on failure, and health-checks radios
+    delete router.uci.wireless.guest0;
+    router.uci.wireless.radio0_ap = { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'lan', ssid: 'Old', encryption: 'psk2', key: 'Secret1234' };
+    router.uci.wireless.radio1_ap = { '.type': 'wifi-iface', device: 'radio1', mode: 'ap', network: 'lan', ssid: 'Old', encryption: 'psk2', key: 'Secret1234' };
+    const loadedRadios = await loadWireless();
+    await syncPrimarySsidAcrossRadios(loadedRadios, 'OpenHome', 'none', '');
+    assert.equal(router.uci.wireless.radio0_ap.key, undefined);
+    assert.equal(router.uci.wireless.radio1_ap.encryption, 'none');
+
+    // Revert staged wireless changes atomically if apply fails inside syncPrimarySsidAcrossRadios
+    router.handlers['uci.apply'] = () => ubusError(7);
+    const callsBeforeErr = router.calls.length;
+    await assert.rejects(() => syncPrimarySsidAcrossRadios(loadedRadios, 'Broken', 'sae-mixed', 'ValidPass1!'));
+    assert.ok(router.calls.slice(callsBeforeErr).some((c) => c.object === 'uci' && c.method === 'revert' && c.params.config === 'wireless'));
+    delete router.handlers['uci.apply'];
+
+    router.handlers['network.wireless.status'] = () => ({
+      radio0: { up: false, pending: false, config: { band: '5g', disabled: '0' } },
+      radio1: { up: false, pending: true, config: { band: '2g', disabled: '0' } }
+    });
+    const healthWarns = await checkWirelessRadioHealth(['radio0', 'radio1'], 0);
+    assert.equal(healthWarns.length, 1);
+    assert.match(healthWarns[0], /5 GHz \(radio0\)/);
   } finally {
     router.restore();
   }

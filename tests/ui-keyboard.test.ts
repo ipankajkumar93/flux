@@ -40,3 +40,41 @@ test('PasswordInput, ReloginModal, Modal, ChangesBar, and DeviceDrawer support E
   assert.match(drawerSrc, /id="dr-name"[^>]*on:keydown/);
   assert.match(drawerSrc, /id="dr-ip"[^>]*on:keydown/);
 });
+
+test('Responsive mobile layout, status chips, and QoL polish across app.css and screens', () => {
+  const css = read('src/app.css');
+  assert.match(css, /\.topbar \.pill\{display:none\}/);
+  assert.match(css, /\.seg:not\(\.seg-inline\)\{justify-content:flex-start;flex-wrap:nowrap;overflow-x:auto/);
+  assert.match(css, /\.unsaved-bar\{[^}]*max-width:calc\(100vw - 24px\)/);
+  assert.match(css, /minmax\(min\(280px,100%\),1fr\)/);
+
+  const tsSrc = read('src/screens/Tailscale.svelte');
+  assert.match(tsSrc, /running:\s*'st-ok'/);
+  assert.match(tsSrc, /stopped:\s*'st-paused'/);
+  assert.match(tsSrc, /ro-box/);
+
+  const dmzSrc = read('src/screens/Dmz.svelte');
+  assert.match(dmzSrc, /statechip/);
+  assert.match(dmzSrc, /ro-box/);
+  assert.doesNotMatch(dmzSrc, /class="pill"/);
+
+  const docSrc = read('src/screens/Doctor.svelte');
+  assert.match(docSrc, /chipClass/);
+  assert.match(docSrc, /doc-row/);
+
+  assert.match(read('src/screens/Firmware.svelte'), /ro-box/);
+  assert.match(read('src/screens/SetupWizard.svelte'), /ro-box/);
+  assert.match(read('src/screens/Devices.svelte'), /@media \(max-width: 760px\)/);
+  assert.match(read('src/screens/ParentalControls.svelte'), /pc-devlist/);
+  assert.match(read('src/screens/Ddns.svelte'), /devrow2/);
+  assert.match(read('src/screens/TrafficMonitor.svelte'), /on:pointermove/);
+  assert.match(read('src/screens/Leds.svelte'), /minmax\(min\(300px, 100%\), 1fr\)/);
+
+  const sidebarSrc = read('src/components/Sidebar.svelte');
+  const navSrc = read('src/lib/nav.ts');
+  assert.match(sidebarSrc, /nav-ic tone-/);
+  assert.match(navSrc, /tone:\s*'good'/);
+  assert.match(navSrc, /tone:\s*'violet'/);
+  assert.match(navSrc, /tone:\s*'warn'/);
+  assert.match(css, /\.nav-ic\.tone-cyan/);
+});

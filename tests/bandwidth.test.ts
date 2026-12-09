@@ -120,3 +120,50 @@ test('getDeviceStatusBadges reports Blocked, Parental, and Bandwidth limit consi
     ['Internet paused', 'Parental · 21:00–07:00', 'Limit · ↓25/↑5 Mbps']
   );
 });
+
+test('bandwidth.ts detects flow_offloading_hw, enforces IPv4 for download-only limits, allows upload-only by MAC, and ignores invalid MAC removal', async () => {
+  const writtenFiles: Record<string, string> = {};
+  const router = createMockRouter({
+    uci: {
+      flux: {},
+      firewall: {
+        '@defaults[0]': { '.type': 'defaults', flow_offloading: '0', flow_offloading_hw: '1' }
+      }
+    },
+    handlers: {
+      'file.write': (p) => { writtenFiles[String(p.path)] = String(p.data ?? ''); return {}; }
+    },
+    execHandlers: [
+      { match: (c) => c === '/etc/init.d/firewall', reply: () => ({ code: 0 }) }
+    ]
+  });
+
+  try {
+    const st0 = await loadBandwidthState();
+    assert.equal(st0.flowOffloading, true);
+
+    await assert.rejects(() => saveBandwidthLimit({
+      mac: 'not-a-mac', ip: '192.168.1.50', name: 'Bad', enabled: true, downMbps: 10, upMbps: null
+    }), /Invalid device MAC/);
+
+    await assert.rejects(() => saveBandwidthLimit({
+      mac: 'AA:BB:CC:DD:EE:10', ip: '', name: 'NoIP', enabled: true, downMbps: 10, upMbps: null
+    }), /Download limit requires a known or Static IPv4/);
+
+    // Upload-only works by MAC without IPv4
+    await saveBandwidthLimit({
+      mac: 'aa:bb:cc:dd:ee:10', ip: '', name: 'Phone', enabled: true, downMbps: null, upMbps: 4
+    });
+    assert.match(writtenFiles[BANDWIDTH_NFT_PATH], /ether saddr aa:bb:cc:dd:ee:10 limit rate over 500 kbytes\/second/);
+
+    // Removing a non-existent MAC skips uci.apply and only reloads firewall nftables
+    const appliesBefore = router.calls.filter((c) => c.object === 'uci' && c.method === 'apply').length;
+    await removeBandwidthLimit('AA:BB:CC:DD:EE:99');
+    const appliesAfter = router.calls.filter((c) => c.object === 'uci' && c.method === 'apply').length;
+    assert.equal(appliesAfter, appliesBefore);
+
+    await assert.rejects(() => removeBandwidthLimit('bad'), /Invalid device MAC/);
+  } finally {
+    router.restore();
+  }
+});

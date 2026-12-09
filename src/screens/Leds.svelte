@@ -296,18 +296,18 @@
 
         <div class="form-row">
           <div class="lbl">Name<Help text="Friendly label for this indicator LED (e.g. WAN, Power, Status)." /></div>
-          <div class="ctl"><input type="text" bind:value={newName} placeholder="e.g. WAN" style="min-width:220px" /></div>
+          <div class="ctl"><input type="text" bind:value={newName} placeholder="e.g. WAN" style="width:min(280px,100%);min-width:0" /></div>
         </div>
 
         <div class="form-row">
           <div class="lbl">LED Name<Help text="Physical LED discovered by the router under /sys/class/leds/." /></div>
           <div class="ctl">
             {#if sysfsChoices.length}
-              <select class="mono" bind:value={newSysfs} on:change={() => syncNewTriggerForSysfs(newSysfs)} style="min-width:240px">
+              <select class="mono" bind:value={newSysfs} on:change={() => syncNewTriggerForSysfs(newSysfs)} style="width:min(300px,100%);min-width:0">
                 {#each sysfsChoices as s}<option value={s}>{s}</option>{/each}
               </select>
             {:else}
-              <input type="text" class="mono" bind:value={newSysfs} placeholder="e.g. blue:status" style="min-width:240px" />
+              <input type="text" class="mono" bind:value={newSysfs} placeholder="e.g. blue:status" style="width:min(300px,100%);min-width:0" />
             {/if}
           </div>
         </div>
@@ -541,8 +541,8 @@
 />
 
 <style>
-  .led-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
-  .mode-dd { position: relative; min-width: 240px; max-width: 100%; }
+  .led-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 16px; }
+  .mode-dd { position: relative; width: min(280px, 100%); min-width: 0; }
   .mode-btn {
     width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px;
     background: var(--panel); border: 1px solid var(--line); color: var(--ink);

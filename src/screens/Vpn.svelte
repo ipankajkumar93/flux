@@ -178,7 +178,11 @@
       {/if}
       {#each serverWg as w}
         <div class="panel" style="max-width:780px;margin-bottom:16px">
-          <div class="panel-h"><h2>{w.name}</h2><span class="sub">{w.addresses.join(', ') || 'no address'} · udp/{w.listenPort || '?'}</span></div>
+          <div class="panel-h">
+            <h2>{w.name}</h2>
+            <span class="statechip {w.disabled ? 'st-paused' : 'st-ok'}">{w.disabled ? 'Disabled' : 'Active'}</span>
+            <span class="sub">{w.addresses.join(', ') || 'no address'} · udp/{w.listenPort || '?'}</span>
+          </div>
           <div class="panel-b">
             <div class="form-row"><div class="lbl">Enabled</div><div class="ctl"><label class="toggle"><input type="checkbox" checked={!w.disabled} disabled={$session.readOnly} on:change={(e) => wrap(() => setWgEnabled(w.id, e.currentTarget.checked), 'Saved')} /><span class="track"></span><span class="knob"></span></label></div></div>
             {#each w.peers as p}
@@ -197,7 +201,7 @@
             {#if addingFor === w.id}
               <div style="border-top:1px solid var(--line-soft);margin-top:12px;padding-top:14px">
                 <div class="form-row"><div class="lbl">Device name</div><div class="ctl"><input type="text" bind:value={pName} placeholder="My phone" /></div></div>
-                <div class="form-row"><div class="lbl">Client public key<Help text="Auto-generated in your browser so we can build a ready-to-scan QR code, or paste your own." /></div><div class="ctl"><input type="text" class="mono" bind:value={pKey} style="min-width:260px" /></div></div>
+                <div class="form-row"><div class="lbl">Client public key<Help text="Auto-generated in your browser so we can build a ready-to-scan QR code, or paste your own." /></div><div class="ctl"><input type="text" class="mono" bind:value={pKey} style="width:min(360px,100%);min-width:0" /></div></div>
                 <div class="form-row"><div class="lbl">Allowed address<Help text="One or more IPv4/IPv6 CIDR subnets routed to this device." /></div><div class="ctl"><TagInput bind:value={pIp} sep=", " placeholder="10.66.66.2/32" /></div></div>
                 <div class="form-actions"><button class="btn" on:click={() => (addingFor = '')}>Cancel</button><button class="btn primary" on:click={() => addWgPeer(w)} disabled={busy}>Add device &amp; get QR</button></div>
               </div>
@@ -263,9 +267,9 @@
           {/each}
           {#if !$session.readOnly}
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
-              <select bind:value={pbrSrc}><option value="">Choose device…</option>{#each clients as c}<option value={c.ip}>{c.name} ({c.ip})</option>{/each}</select>
-              <input type="text" class="mono" bind:value={pbrSrc} placeholder="or IP (192.168.1.50)" style="width:150px" />
-              <select bind:value={pbrIf}>
+              <select bind:value={pbrSrc} style="flex:1 1 160px;min-width:0"><option value="">Choose device…</option>{#each clients as c}<option value={c.ip}>{c.name} ({c.ip})</option>{/each}</select>
+              <input type="text" class="mono" bind:value={pbrSrc} placeholder="or IP (192.168.1.50)" style="flex:1 1 140px;min-width:0" />
+              <select bind:value={pbrIf} style="flex:1 1 150px;min-width:0">
                 <option value="wan">Direct ISP (wan)</option>
                 {#each clientWg as w}<option value={w.name}>VPN: {w.name}</option>{/each}
                 {#each otherPbrIfaces as iface}<option value={iface.name}>{iface.name} ({iface.proto || 'interface'})</option>{/each}

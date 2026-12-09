@@ -165,8 +165,8 @@
               <option value="0 4 * * 0">Weekly (Sunday 04:00)</option>
               <option value="*/15 * * * *">Every 15 minutes</option>
             </select>
-            <input type="text" class="mono" bind:value={cronPreset} style="width:150px" placeholder="* * * * *" />
-            <input type="text" class="mono" bind:value={cronCmd} placeholder="Command (e.g. /sbin/wifi down)" style="flex:1;min-width:200px" />
+            <input type="text" class="mono" bind:value={cronPreset} style="flex:0 1 140px;min-width:100px" placeholder="* * * * *" />
+            <input type="text" class="mono" bind:value={cronCmd} placeholder="Command (e.g. /sbin/wifi down)" style="flex:1 1 180px;min-width:0" />
             <button class="btn primary" on:click={addTask} disabled={busy === 'cron'}>Add task</button>
           </div>
         </div>

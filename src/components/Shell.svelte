@@ -52,10 +52,19 @@
     if (typeof location !== 'undefined') {
       const sp = new URLSearchParams(location.search);
       if (sp.get('confirm') === '1') {
+        const disableApSvc = sp.get('ap_svc') === 'off';
         sp.delete('confirm');
+        sp.delete('ap_svc');
         const nextSearch = sp.toString();
         history.replaceState(null, '', `${location.pathname}${nextSearch ? `?${nextSearch}` : ''}${location.hash}`);
-        startRollbackConfirm('Recent LAN / AP changes', { timeout: 90 });
+        startRollbackConfirm('Recent LAN / AP changes', {
+          timeout: 90,
+          onKeep: disableApSvc
+            ? () => {
+                void import('../lib/apMode').then((m) => m.finalizeApServices(true));
+              }
+            : undefined
+        });
       }
     }
     reachTimer = setInterval(async () => {

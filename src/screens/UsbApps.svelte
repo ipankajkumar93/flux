@@ -126,7 +126,7 @@
                 {#each state.mounts as m}<option value={m.mountpoint}>{m.mountpoint} ({m.fstype})</option>{/each}
               </select>
             {/if}
-            <input type="text" bind:value={state.smb.path} placeholder={defPath || "/mnt/usb"} spellcheck="false" style="min-width:200px" disabled={$session.readOnly} />
+            <input type="text" bind:value={state.smb.path} placeholder={defPath || "/mnt/usb"} spellcheck="false" style="width:min(260px,100%);min-width:0" disabled={$session.readOnly} />
           </div></div>
         {#if !$session.readOnly}<div class="form-actions"><button class="btn primary" on:click={applySmb} disabled={busy}>Apply</button></div>{/if}
       {/if}
@@ -154,7 +154,7 @@
                 {#each state.mounts as m}<option value={m.mountpoint}>{m.mountpoint} ({m.fstype})</option>{/each}
               </select>
             {/if}
-            <input type="text" bind:value={state.dlna.path} placeholder={defPath || "/mnt/usb"} spellcheck="false" style="min-width:200px" disabled={$session.readOnly} />
+            <input type="text" bind:value={state.dlna.path} placeholder={defPath || "/mnt/usb"} spellcheck="false" style="width:min(260px,100%);min-width:0" disabled={$session.readOnly} />
           </div></div>
         {#if !$session.readOnly}<div class="form-actions"><button class="btn primary" on:click={applyDlna} disabled={busy}>Apply</button></div>{/if}
       {/if}

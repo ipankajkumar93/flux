@@ -23,6 +23,7 @@
   let loading = true;
   let error = '';
   let busy = false;
+  let devQuery = '';
   let selId = '';
   let schedEnabled = false;
   let days: string[] = [...WEEKDAYS];
@@ -185,6 +186,12 @@
     return 2;
   }
   $: sortedClients = [...clients].sort((a, b) => ruleRank(a) - ruleRank(b) || a.name.localeCompare(b.name));
+  $: filteredClients = !devQuery.trim()
+    ? sortedClients
+    : sortedClients.filter((c) => {
+        const q = devQuery.trim().toLowerCase();
+        return c.name.toLowerCase().includes(q) || c.ip.toLowerCase().includes(q) || c.mac.toLowerCase().includes(q);
+      });
 
   function notifyOtherScreens() {
     seenTick = $deviceConfigTick + 1;
@@ -346,9 +353,14 @@
 {:else}
   <div class="pc-grid">
     <div class="panel">
-      <div class="panel-h"><h2>Devices</h2><span class="sub">{clients.length}</span></div>
-      <div class="panel-b devlist">
-        {#each sortedClients as c}
+      <div class="panel-h"><h2>Devices</h2><span class="sub">{filteredClients.length} of {clients.length}</span></div>
+      {#if clients.length > 5}
+        <div style="padding:10px 14px 0">
+          <input class="tsearch" style="width:100%;max-width:100%;margin:0" type="search" bind:value={devQuery} placeholder="Search device, IP, or MAC…" aria-label="Search devices" />
+        </div>
+      {/if}
+      <div class="panel-b devlist pc-devlist">
+        {#each filteredClients as c}
           {@const macKey = c.mac.toUpperCase()}
           {@const rowBadges = getDeviceStatusBadges({ blocked: devByMac[macKey]?.blocked, parental: rules[macKey], bandwidth: bwLimits[macKey] })}
           <button class="devrow2" class:sel={c.id === selId} on:click={() => select(c)}>
@@ -369,7 +381,8 @@
             {/if}
           </button>
         {/each}
-        {#if !clients.length}<p class="hint">No devices seen yet.</p>{/if}
+        {#if !clients.length}<p class="hint">No devices seen yet.</p>
+        {:else if !filteredClients.length}<p class="hint">No devices match “{devQuery}”.</p>{/if}
       </div>
     </div>
 
@@ -392,7 +405,7 @@
             </div>
             {#if !$session.readOnly}
               {@const selBlocked = Boolean(devByMac[sel.mac.toUpperCase()]?.blocked)}
-              <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">
+              <div class="pc-head-btns">
                 {#if selRule?.paused}
                   <button class="btn" on:click={resume} disabled={busy}><Icon name="i-play" size={14} /> Resume Internet</button>
                 {:else}
@@ -518,5 +531,23 @@
   .dev-flags .statechip {
     padding: 1px 7px;
     font-size: 11px;
+  }
+  .pc-devlist {
+    max-height: 540px;
+    overflow-y: auto;
+  }
+  .pc-head-btns {
+    margin-left: auto;
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  @media (max-width: 900px) {
+    .pc-devlist { max-height: 260px; }
+  }
+  @media (max-width: 600px) {
+    .pc-head-btns { margin-left: 0; width: 100%; }
+    .pc-head-btns .btn { flex: 1 1 140px; min-width: 0; }
   }
 </style>
