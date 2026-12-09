@@ -195,6 +195,17 @@
   .gal img{border-radius:10px;border:1px solid var(--line-soft)}
   .gal figcaption{margin-top:.75rem;padding:0 4px 2px;color:var(--ink-dim);font-size:.92rem}
   .gal figcaption b{color:var(--ink)}
+  .more-shots{margin-top:1.45rem}
+  .more-shots summary{
+    display:inline-flex;align-items:center;justify-content:space-between;gap:10px;max-width:100%;cursor:pointer;list-style:none;
+    padding:.68rem 1.15rem;border-radius:12px;background:var(--panel);border:1px solid var(--line);
+    color:var(--ink);font-weight:700;font-size:.94rem;line-height:1.4;box-shadow:var(--shadow);transition:.16s;
+  }
+  .more-shots summary::-webkit-details-marker{display:none}
+  .more-shots summary:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--line));color:var(--accent)}
+  .more-shots summary::after{content:'▾';font-size:.85rem;color:var(--muted);transition:transform .16s}
+  .more-shots[open] summary::after{transform:rotate(180deg)}
+  .more-shots[open] summary{margin-bottom:1.25rem}
 
   /* Compare */
   .table-wrap{width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;background:var(--bg);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}
@@ -361,17 +372,35 @@ apk update &amp;&amp; <span class="k">apk add flux-full</span></pre>
   <h2>Screenshots</h2>
   <p class="sub">Captured directly from Flux — or launch the <a href="demo/">Interactive Live Demo</a> to test every screen and drawer in your browser.</p>
   <div class="gal">
-    <figure><img loading="lazy" src="screenshots/devices.png" alt="Devices screen"><figcaption><b>Devices &amp; Drawer.</b> Fixed IP reservations, bandwidth limits, pause internet, block, Wi-Fi kick, and Wake-on-LAN.</figcaption></figure>
-    <figure><img loading="lazy" src="screenshots/wireless.png" alt="Wireless settings"><figcaption><b>Wireless.</b> Multi-band / All-Bands SSIDs, WPA2/WPA3 security, channels, and TX power.</figcaption></figure>
-    <figure><img loading="lazy" src="screenshots/segments.png" alt="Network Segments"><figcaption><b>Network Segments.</b> Isolated VLAN + Wi-Fi templates with interactive DSA port mapping.</figcaption></figure>
-    <figure><img loading="lazy" src="screenshots/leds.png" alt="LED Configuration"><figcaption><b>LED Configuration.</b> Night Mode, triggers, and LuCI-style Device picker.</figcaption></figure>
-    <figure><img loading="lazy" src="screenshots/firewall.png" alt="Firewall"><figcaption><b>Firewall.</b> <code>fw4</code> zones, port forwards, forwarding rules, and hardware offloading.</figcaption></figure>
-    <figure><img loading="lazy" src="screenshots/vpn.png" alt="VPN"><figcaption><b>VPN.</b> WireGuard server/client setup with QR export, OpenVPN, PBR, and Tailscale.</figcaption></figure>
-    <figure><img loading="lazy" src="screenshots/traffic.png" alt="Traffic Monitor"><figcaption><b>Traffic &amp; Speed.</b> Live 1-second HiDPI throughput chart, Speed &amp; Uptime log, and CAKE QoS.</figcaption></figure>
-    <figure><img loading="lazy" src="screenshots/parental.png" alt="Parental Controls"><figcaption><b>Parental Controls.</b> Simultaneous pause internet, weekly schedules, block, and bandwidth caps.</figcaption></figure>
-    <figure><img loading="lazy" src="screenshots/software.png" alt="Software"><figcaption><b>Software.</b> Self-updates, 1-click Feature Apps, and <code>apk</code> package search.</figcaption></figure>
-    <figure><img loading="lazy" src="screenshots/command-palette.png" alt="Command palette"><figcaption><b>⌘K Global Search.</b> Jump to any setting, tab, or theme toggle in a keystroke.</figcaption></figure>
+    <figure><img loading="lazy" src="screenshots/login.png" alt="Flux Login Screen"><figcaption><b>Sign-In.</b> Clean offline authentication talking directly to OpenWrt <code>ubus</code> sessions.</figcaption></figure>
+    <figure><img loading="lazy" src="screenshots/network-map.png" alt="Overview — Network Map"><figcaption><b>Network Map.</b> Public + WAN IP status cards, active Sessions, and color-coded 100M/1G/2.5G/10G physical ports.</figcaption></figure>
+    <figure><img loading="lazy" src="screenshots/topology-devices.png" alt="Topology, This Router and Connected Devices"><figcaption><b>Topology &amp; Connected Devices.</b> Live 5 GHz, 2.4 GHz, and Wired device tree paired with double-NAT aware WAN details and inline status badges.</figcaption></figure>
+    <figure><img loading="lazy" src="screenshots/wireless.png" alt="Main Wi-Fi settings"><figcaption><b>Main Wi-Fi.</b> Multi-band / All-Bands SSIDs, operating frequency mode, channel, width, and WPA2/WPA3 security.</figcaption></figure>
+    <figure><img loading="lazy" src="screenshots/devices.png" alt="Devices screen"><figcaption><b>Devices.</b> Filter by Parental, Limited, or Blocked status, kick Wi-Fi clients, and send Wake-on-LAN packets in one row.</figcaption></figure>
+    <figure><img loading="lazy" src="screenshots/device-drawer.png" alt="Device Inspector Drawer"><figcaption><b>Per-Device Controls Drawer.</b> Set fixed IP reservations, per-device Mbps caps, Pause Internet, Block Internet, and Wake-on-LAN.</figcaption></figure>
+    <figure><img loading="lazy" src="screenshots/guest-wifi.png" alt="Guest Wi-Fi"><figcaption><b>Guest Wi-Fi.</b> Master on/off toggle, separate 2.4 &amp; 5 GHz SSIDs, client isolation, and QR code sharing.</figcaption></figure>
+    <figure><img loading="lazy" src="screenshots/iot-wifi.png" alt="IoT Wi-Fi"><figcaption><b>IoT Wi-Fi.</b> Dedicated 2.4 GHz smart-home SSID (optional 5 GHz off) with one-way LAN firewall isolation.</figcaption></figure>
+    <figure><img loading="lazy" src="screenshots/channel-scanner.png" alt="Channel Scanner"><figcaption><b>Channel Scanner.</b> Nearby AP congestion bars and 1-click switch to the clearest channel.</figcaption></figure>
+    <figure><img loading="lazy" src="screenshots/operation-mode.png" alt="Operation Mode"><figcaption><b>Operation Mode.</b> Switch cleanly between Main Router, Wired Access Point, and Wireless AP / Bridge.</figcaption></figure>
   </div>
+  <details class="more-shots">
+    <summary>Show 13 more screenshots (Mesh, WAN, LAN, Segments, Speed, QoS, Parental, VPN, Doctor, Software, LEDs &amp; Setup)</summary>
+    <div class="gal">
+      <figure><img loading="lazy" src="screenshots/mesh.png" alt="Mesh Wi-Fi"><figcaption><b>Mesh Wi-Fi.</b> Seamless 802.11r/k/v roaming and multi-node mesh controller or satellite onboarding.</figcaption></figure>
+      <figure><img loading="lazy" src="screenshots/wan.png" alt="Internet WAN status and config"><figcaption><b>Internet (WAN).</b> Live Public IP + WAN IP, subnet, gateway, active DNS, connectivity test, and DHCP/PPPoE/VLAN config.</figcaption></figure>
+      <figure><img loading="lazy" src="screenshots/lan.png" alt="Local Network IP and DHCP"><figcaption><b>Local Network (LAN).</b> Router IP, subnet mask, From/To DHCP pool range, lease duration, and custom Option 6 DNS.</figcaption></figure>
+      <figure><img loading="lazy" src="screenshots/dns-local-names.png" alt="DNS and Local Names"><figcaption><b>DNS &amp; Local Names.</b> Cloudflare, Quad9, Google &amp; AdGuard DNS presets, rebind protection, and local hostnames.</figcaption></figure>
+      <figure><img loading="lazy" src="screenshots/segments.png" alt="Network Segments"><figcaption><b>Network Segments.</b> Isolated Guest, IoT, Kids, Cameras, and Servers VLAN templates with DSA port mapping.</figcaption></figure>
+      <figure><img loading="lazy" src="screenshots/speed-uptime.png" alt="Speed and Uptime monitor"><figcaption><b>Speed &amp; Uptime.</b> WAN availability percentage, outage log, and <code>speedtest-netperf</code> / <code>iperf3</code> speed history.</figcaption></figure>
+      <figure><img loading="lazy" src="screenshots/qos.png" alt="Smart Queue QoS"><figcaption><b>QoS (Smart Queue).</b> CAKE SQM download and upload shaping to keep calls and gaming responsive.</figcaption></figure>
+      <figure><img loading="lazy" src="screenshots/parental.png" alt="Parental Controls"><figcaption><b>Parental Controls.</b> Simultaneous Pause Internet, Block Internet, overnight schedules, and bandwidth limits per device.</figcaption></figure>
+      <figure><img loading="lazy" src="screenshots/vpn.png" alt="VPN settings"><figcaption><b>VPN.</b> WireGuard server/client setup, OpenVPN, policy routing, and Tailscale.</figcaption></figure>
+      <figure><img loading="lazy" src="screenshots/doctor.png" alt="Network Doctor"><figcaption><b>Network Doctor.</b> Read-only checks for WAN reachability, CGNAT detection, memory health, Wi-Fi, and system log errors.</figcaption></figure>
+      <figure><img loading="lazy" src="screenshots/software.png" alt="Software and updates"><figcaption><b>Software &amp; Updates.</b> Flux self-updates, 1-click Feature Apps, and OpenWrt <code>apk</code> package management.</figcaption></figure>
+      <figure><img loading="lazy" src="screenshots/leds.png" alt="LED Configuration"><figcaption><b>LED Configuration.</b> Master LED controls, triggers, interval timers, and LuCI-style network device picker.</figcaption></figure>
+      <figure><img loading="lazy" src="screenshots/wizard.png" alt="Guided Setup Wizard"><figcaption><b>Guided Setup Wizard.</b> 4-step router onboarding with hostname, timezone, WAN, and 12+ character password validation.</figcaption></figure>
+    </div>
+  </details>
 </div></section>
 
 <section class="alt"><div class="wrap">
