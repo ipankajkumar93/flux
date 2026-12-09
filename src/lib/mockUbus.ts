@@ -103,7 +103,27 @@ const MOCK_UCI: Record<string, Record<string, any>> = {
     }
   },
   adblock: { global: { '.type': 'adblock', adb_enabled: '1' } },
-  banip: { global: { '.type': 'banip', ban_enabled: '0' } }
+  banip: { global: { '.type': 'banip', ban_enabled: '0' } },
+  vnstat: { '@vnstat[0]': { '.type': 'vnstat', enabled: '1', interface: ['eth1'] } },
+  usteer: {
+    '@usteer[0]': {
+      '.type': 'usteer',
+      network: 'lan',
+      syslog: '1',
+      local_mode: '0',
+      ipv6: '0',
+      debug_level: '2',
+      assoc_steering: '1',
+      load_balancing_threshold: '1',
+      band_steering_threshold: '5',
+      band_steering_min_snr: '-65',
+      signal_diff_threshold: '8',
+      roam_scan_snr: '-65',
+      roam_trigger_snr: '-70',
+      min_snr: '-75',
+      min_snr_kick_delay: '5000'
+    }
+  }
 };
 
 const MOCK_STAGED_UCI: Record<string, Record<string, any>> = structuredClone(MOCK_UCI);
@@ -125,6 +145,13 @@ let mockSpeedResults = [
   { ts: now - 86400, backend: 'netperf', server: 'netperf.bufferbloat.net', downMbps: 258.4, upMbps: 53.2, pingMs: 11.9, loadedPingMs: 18.7 },
   { ts: now - 7200, backend: 'netperf', server: 'netperf.bufferbloat.net', downMbps: 264.1, upMbps: 54.6, pingMs: 11.2, loadedPingMs: 17.5 }
 ];
+let mockMesh = {
+  role: 'controller',
+  backhaul: 'wired',
+  mode: 'adopt',
+  roaming: true,
+  join_code: 'eyAidil6IDIsICJtZXNoIjogImZsdXgtZGVtbyIsICJzZWNyZXQiOiAiZGVtby1qb2luLWNvZGUiIH0='
+};
 const MOCK_FILES: Record<string, string> = {
   '/etc/nftables.d/flux-bw.nft': [
     '# Managed by Flux — per-device bandwidth limits. Do not edit manually.',
@@ -143,7 +170,7 @@ export function mockCall(object: string, method: string, params: Record<string, 
       session: {}, uci: {}, system: {}, file: {}, rc: {}, luci: {}, 'luci-rpc': {},
       'network.interface': {}, 'network.device': {}, 'network.wireless': {},
       iwinfo: {}, log: {}, 'rpc-sys': {}, 'hostapd.phy0-ap0': {}, 'hostapd.phy1-ap0': {},
-      'flux.monitor': {}
+      'flux.monitor': {}, 'flux.mesh': {}
     };
   }
   if (object.startsWith('network.interface.') && (method === 'up' || method === 'down' || method === 'status')) {
@@ -423,7 +450,10 @@ export function mockCall(object: string, method: string, params: Record<string, 
         firewall: { enabled: true, running: true },
         dropbear: { enabled: true, running: true },
         uhttpd: { enabled: true, running: true },
-        sqm: { enabled: true, running: true }
+        sqm: { enabled: true, running: true },
+        vnstat: { enabled: true, running: true },
+        usteer: { enabled: true, running: true },
+        umdns: { enabled: true, running: true }
       };
     case 'rc.init':
       return {};
@@ -508,14 +538,39 @@ export function mockCall(object: string, method: string, params: Record<string, 
       if (cmd.includes('traceroute')) return { code: 0, stdout: '1  192.168.0.1  1.1 ms\n2  10.10.0.1  7.4 ms\n3  1.1.1.1  11.8 ms' };
       if (cmd.includes('nslookup')) return { code: 0, stdout: 'Server:  127.0.0.1\nAddress: 127.0.0.1:53\n\nName:    openwrt.org\nAddress: 139.59.209.225' };
       if (cmd.includes('dmesg')) return { code: 0, stdout: '[    0.000000] Booting Linux on physical CPU 0x0\n[    4.210000] mt7986-wmac 18000000.wifi: HW init complete' };
+      if (cmd.includes('vnstat')) {
+        const tracked = MOCK_UCI.vnstat?.['@vnstat[0]']?.interface;
+        const ifaces = Array.isArray(tracked) ? tracked : (tracked ? [String(tracked)] : ['eth1']);
+        return {
+          code: 0,
+          stdout: JSON.stringify({
+            vnstatversion: '2.12',
+            jsonversion: '2',
+            interfaces: ifaces.map((name: string, idx: number) => ({
+              name,
+              traffic: {
+                day: Array.from({ length: 7 }, (_, d) => ({
+                  date: { year: 2026, month: 12, day: 3 + d },
+                  rx: (idx === 0 ? 4_200_000_000 : 1_800_000_000) + d * 650_000_000,
+                  tx: (idx === 0 ? 780_000_000 : 320_000_000) + d * 120_000_000
+                })),
+                month: [
+                  { date: { year: 2026, month: 11 }, rx: 142_000_000_000, tx: 24_000_000_000 },
+                  { date: { year: 2026, month: 12 }, rx: 48_500_000_000, tx: 8_900_000_000 }
+                ]
+              }
+            }))
+          })
+        };
+      }
       return { code: 0, stdout: '' };
     }
     case 'flux.monitor.capabilities': {
       const m = MOCK_UCI.flux?.monitor ?? {};
       return {
         available: true,
-        tools: { netperf: true, iperf3: true, cli: false, http: true, ping: true },
-        preferredBackend: 'netperf',
+        tools: { netperf: true, iperf3: true, cli: false, http: true, curl: true, ping: true },
+        preferredBackend: 'http',
         config: {
           persistFlash: m.persist_flash === '1',
           probeEnabled: m.probe_enabled === '1',
@@ -523,7 +578,8 @@ export function mockCall(object: string, method: string, params: Record<string, 
           probeTarget: String(m.probe_target || '1.1.1.1'),
           speedBackend: String(m.speed_backend || 'auto'),
           iperfServer: String(m.iperf_server || ''),
-          speedCron: String(m.speed_cron || 'off')
+          speedCron: String(m.speed_cron || 'off'),
+          speedCronTime: String(m.speed_cron_time || '04:15')
         }
       };
     }
@@ -549,8 +605,12 @@ export function mockCall(object: string, method: string, params: Record<string, 
     }
     case 'flux.monitor.run_speedtest': {
       const reqBk = String(params.backend || 'auto');
-      const backend = reqBk === 'iperf3' ? 'iperf3' : reqBk === 'http' ? 'http' : 'netperf';
-      const server = String(params.server || (backend === 'iperf3' ? 'iperf.he.net' : backend === 'http' ? 'speed.cloudflare.com' : 'netperf.bufferbloat.net'));
+      const rawSrv = String(params.server || '').trim();
+      const backend = reqBk === 'iperf3' ? 'iperf3' : reqBk === 'netperf' ? 'netperf' : reqBk === 'cli' ? 'cli' : 'http';
+      if (backend === 'iperf3' && !rawSrv) {
+        return { ok: false, error: 'Enter an iperf3 server host first (DNS IPs like 1.1.1.1 do not run iperf3).' };
+      }
+      const server = rawSrv || (backend === 'iperf3' ? 'iperf.he.net' : backend === 'http' ? 'speed.cloudflare.com' : backend === 'cli' ? 'ookla' : 'netperf.bufferbloat.net');
       const entry = {
         ts: Math.floor(Date.now() / 1000),
         backend,
@@ -569,6 +629,54 @@ export function mockCall(object: string, method: string, params: Record<string, 
       if (tgt === 'speed' || tgt === 'all') mockSpeedResults = [];
       return { ok: true };
     }
+    case 'flux.mesh.info':
+      return { usteer: true, dawn: false, engine: 'usteer', umdns: true, wpad_mesh: true, monitor_join: true, version: '3' };
+    case 'flux.mesh.status':
+      return { ...mockMesh };
+    case 'flux.mesh.nodes':
+      return {
+        nodes: [
+          { name: 'flux-demo', ip: '192.168.1.1', role: mockMesh.role, mode: mockMesh.mode, backhaul: mockMesh.backhaul, self: true },
+          ...(mockMesh.role === 'controller'
+            ? [
+                { name: 'office-beacon', ip: '192.168.1.2', role: 'agent', mode: 'adopt', backhaul: 'wired', self: false },
+                { name: 'upstairs-router', ip: '192.168.1.3', role: 'agent', mode: 'monitor', backhaul: 'wired', self: false }
+              ]
+            : mockMesh.role === 'agent'
+              ? [{ name: 'main-router', ip: '192.168.1.1', role: 'controller', mode: 'adopt', backhaul: 'wired', self: false }]
+              : [])
+        ]
+      };
+    case 'flux.mesh.set_roaming':
+      mockMesh = { ...mockMesh, roaming: Boolean(params.enable ?? params.roaming) };
+      return { ok: true };
+    case 'flux.mesh.set_role':
+      mockMesh = {
+        ...mockMesh,
+        role: String(params.role || 'controller'),
+        backhaul: String(params.backhaul || 'wired'),
+        mode: String(params.role || 'controller') === 'standalone' ? 'standalone' : 'adopt'
+      };
+      return { ok: true };
+    case 'flux.mesh.join': {
+      const code = String(params.code || '').trim();
+      if (!code) return { ok: false, message: "That join code isn't valid" };
+      const monitor = Boolean(params.monitor);
+      const mode = monitor ? 'monitor' : 'adopt';
+      mockMesh = { ...mockMesh, role: 'agent', backhaul: 'wired', mode };
+      return {
+        ok: true,
+        role: 'agent',
+        mode,
+        ssid: 'FluxDemo',
+        message: monitor
+          ? 'Added to mesh in Monitor mode (router settings unchanged).'
+          : "Wi-Fi synced to 'FluxDemo' and roaming enabled."
+      };
+    }
+    case 'flux.mesh.leave':
+      mockMesh = { ...mockMesh, role: 'standalone', mode: 'standalone' };
+      return { ok: true };
     default:
       return {};
   }

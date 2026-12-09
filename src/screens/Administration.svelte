@@ -214,7 +214,7 @@
   }
 </script>
 
-<div class="page-head"><div><div class="breadcrumb">System</div><h1>Administration</h1><p>Router name, clock &amp; NTP, password, SSH keys, HTTPS access, LEDs, and power.</p></div></div>
+<div class="page-head"><div><div class="breadcrumb">System</div><h1>Administration</h1><p>Hostname, clock &amp; NTP, password, SSH keys, HTTPS access, LEDs, and power.</p></div></div>
 
 {#if loading}
   <div class="panel"><div class="panel-b" style="display:grid;gap:12px"><div class="skel" style="height:100px"></div><div class="skel" style="height:100px"></div></div></div>
@@ -224,7 +224,7 @@
   <div class="panel" style="max-width:740px;margin-bottom:18px">
     <div class="panel-h"><h2>General</h2></div>
     <div class="panel-b">
-      <div class="form-row"><div class="lbl">Router name<Help text="The hostname shown on your network and in the title bar." /></div><div class="ctl"><input type="text" bind:value={cfg.hostname} disabled={$session.readOnly} /></div></div>
+      <div class="form-row"><div class="lbl">Hostname<Help text="The hostname shown on your network and in the title bar (not the login username)." /></div><div class="ctl"><input type="text" bind:value={cfg.hostname} disabled={$session.readOnly} /></div></div>
       <div class="form-row"><div class="lbl">Time zone<Help text="Sets the clock used for logs and schedules." /></div>
         <div class="ctl"><select value={cfg.zonename} on:change={onZone} disabled={$session.readOnly}>{#each timezones as t}<option value={t.zonename}>{t.zonename}</option>{/each}</select></div></div>
       {#if routerTime != null}
@@ -353,7 +353,7 @@
   {/if}
 
   <LuciMap maxWidth="740px" rows={[
-    { what: 'Router name, timezone & NTP time servers', luci: 'System → System (General Settings & Time Synchronization)', config: '/etc/config/system' },
+    { what: 'Hostname, timezone & NTP time servers', luci: 'System → System (General Settings & Time Synchronization)', config: '/etc/config/system' },
     { what: 'Router root password & SSH (Dropbear) port / password login / key access', luci: 'System → Administration (Router Password & SSH Access)', config: '/etc/config/dropbear' },
     { what: 'HTTPS redirect for web admin interface', luci: 'Network / uHTTPd configuration', config: '/etc/config/uhttpd' },
     { what: 'Status LEDs (Night Mode)', luci: 'System → LED Configuration', config: '/etc/config/system' },

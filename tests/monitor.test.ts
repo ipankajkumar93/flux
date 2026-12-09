@@ -19,6 +19,7 @@ import {
   type WanEvent
 } from '../src/lib/monitor';
 import { probeCapabilities } from '../src/lib/capabilities';
+import { FEATURE_APPS } from '../src/lib/software';
 
 test('monitor pure helpers format durations, validate server hosts, and escape CSV formulas', () => {
   assert.equal(formatDuration(0), '0s');
@@ -38,6 +39,8 @@ test('monitor pure helpers format durations, validate server hosts, and escape C
   assert.match(validateMonitorConfig({ ...DEFAULT_MONITOR_CONFIG, probeTarget: 'not valid!!' }) || '', /Probe target/);
   assert.match(validateMonitorConfig({ ...DEFAULT_MONITOR_CONFIG, probeIntervalMin: 120 }) || '', /Probe interval/);
   assert.match(validateMonitorConfig({ ...DEFAULT_MONITOR_CONFIG, iperfServer: 'host;bad' }) || '', /iperf3 server/);
+  assert.match(validateMonitorConfig({ ...DEFAULT_MONITOR_CONFIG, iperfServer: '1.1.1.1' }) || '', /DNS\/ping IP/);
+  assert.match(validateMonitorConfig({ ...DEFAULT_MONITOR_CONFIG, speedCronTime: '25:99' }) || '', /24-hour time/);
 
   const csvD = downtimeCsv([
     { ts: 1700000000, iface: '=wan', action: 'down', ip: '', durationSec: 0, source: 'hotplug' },
@@ -100,7 +103,8 @@ test('monitor.ts loads flux.monitor capabilities/logs, runs probe & speedtest, s
             probeTarget: m.probe_target || '1.1.1.1',
             speedBackend: m.speed_backend || 'auto',
             iperfServer: m.iperf_server || '',
-            speedCron: m.speed_cron || 'off'
+            speedCron: m.speed_cron || 'off',
+            speedCronTime: m.speed_cron_time || '04:15'
           }
         };
       },
@@ -162,14 +166,24 @@ test('monitor.ts loads flux.monitor capabilities/logs, runs probe & speedtest, s
       probeTarget: '8.8.8.8',
       speedBackend: 'netperf',
       iperfServer: '',
-      speedCron: 'daily'
+      speedCron: 'every6h'
     });
     assert.equal(router.uci.flux.monitor.persist_flash, '1');
     assert.equal(router.uci.flux.monitor.probe_target, '8.8.8.8');
-    const cronTxt = router.files['/etc/crontabs/root'];
+    let cronTxt = router.files['/etc/crontabs/root'];
     assert.match(cronTxt, /# flux-reboot/);
     assert.match(cronTxt, /# flux-wan-probe/);
-    assert.match(cronTxt, /# flux-speedtest/);
+    assert.match(cronTxt, /15 \*\/6 \* \* \* .* # flux-speedtest/);
+
+    await saveMonitorConfig({ ...DEFAULT_MONITOR_CONFIG, speedCron: 'hourly' });
+    assert.match(router.files['/etc/crontabs/root'], /15 \* \* \* \* .* # flux-speedtest/);
+    await saveMonitorConfig({ ...DEFAULT_MONITOR_CONFIG, speedCron: 'every12h' });
+    assert.match(router.files['/etc/crontabs/root'], /15 \*\/12 \* \* \* .* # flux-speedtest/);
+    await saveMonitorConfig({ ...DEFAULT_MONITOR_CONFIG, speedCron: 'daily', speedCronTime: '22:30' });
+    assert.match(router.files['/etc/crontabs/root'], /30 22 \* \* \* .* # flux-speedtest/);
+    assert.equal(router.uci.flux.monitor.speed_cron_time, '22:30');
+    await saveMonitorConfig({ ...DEFAULT_MONITOR_CONFIG, speedCron: 'weekly', speedCronTime: '09:05' });
+    assert.match(router.files['/etc/crontabs/root'], /5 9 \* \* 0 .* # flux-speedtest/);
 
     await clearMonitorHistory('speed');
 
@@ -220,6 +234,7 @@ test('OpenWrt packaging, ACLs, hotplug, rpcd helper, and UI wiring stay in sync'
   assert.match(mk, /flux\.monitor/);
   assert.match(mk, /99-flux-wan/);
   assert.match(mk, /flux-wan-events\.jsonl/);
+  assert.match(mk, /\+ucode-mod-fs/);
 
   const hp = readFileSync(join(process.cwd(), 'openwrt/files/etc/hotplug.d/iface/99-flux-wan'), 'utf8');
   assert.match(hp, /firewall\.\$\{z\}\.network/);
@@ -231,8 +246,82 @@ test('OpenWrt packaging, ACLs, hotplug, rpcd helper, and UI wiring stay in sync'
   assert.match(rpcd, /--connect-timeout 4000/);
   assert.match(rpcd, /speed\.cloudflare\.com/);
   assert.match(rpcd, /reap_stale_lock/);
+  assert.match(rpcd, /\/etc\/ssl\/cert\.pem/);
+  assert.match(rpcd, /--ca-certificate=\/etc\/ssl\/cert\.pem/);
+  assert.match(rpcd, /-X POST -H "Expect:" -H "Content-Type: application\/octet-stream" --data-binary "@\$\{up_tmp\}"/);
+  assert.match(rpcd, /"curl":%s/);
+  assert.match(rpcd, /rows\s*=\s*reverse\(rows\);/);
+  assert.match(rpcd, /is_dns_only_ip/);
+  assert.ok(!/json_err_str[\s\S]{0,200}"Speed test failed"/.test(rpcd), 'json_err_str fallback must not mask errors as "Speed test failed"');
+
+  // Every ucode snippet that reads stdin must import { stdin } from "fs" (not a global in OpenWrt 25.12 ucode)
+  const ucodeSnippets = rpcd.match(/ucode -e '[\s\S]*?'/g) || [];
+  assert.ok(ucodeSnippets.length >= 6);
+  for (const snippet of ucodeSnippets) {
+    if (snippet.includes('stdin.read')) {
+      assert.match(snippet, /import\s*\{\s*stdin\s*\}\s*from\s*["']fs["']/, `ucode stdin call missing fs import: ${snippet.slice(0, 80)}`);
+    }
+  }
+
   assert.ok(acl.flux.read.ubus['flux.monitor'].includes('speed_job'));
+  assert.equal(FEATURE_APPS.find((a) => a.id === 'speedtest')?.pkg, 'curl');
+
+  const speedUi = readFileSync(join(process.cwd(), 'src/screens/SpeedUptime.svelte'), 'utf8');
+  assert.match(speedUi, /effectiveEngine === 'netperf' \|\| effectiveEngine === 'iperf3'.*DNS_ONLY_IPS/);
+  assert.match(speedUi, /Cloudflare HTTPS · Recommended/);
+  assert.match(speedUi, /Save across reboots/);
+  assert.match(speedUi, /Automated speed test/);
+  assert.ok(!/<details class="adv"[\s\S]*Automated speed test/.test(speedUi), 'Automated speed test schedule should use a flat toggle instead of a nested details card');
 
   const ddns = readFileSync(join(process.cwd(), 'src/screens/Ddns.svelte'), 'utf8');
   assert.match(ddns, /style="max-width:720px;width:100%;margin:0 auto;display:flex;justify-content:center"[\s\S]*Add a hostname/);
+});
+
+test('monitor.ts surfaces backend speed_job errors and validates iperf3 empty server', async () => {
+  const router = createMockRouter({
+    handlers: {
+      'flux.monitor.run_speedtest': (p) => {
+        if (p.backend === 'iperf3' && !p.server) return { ok: false, error: 'Enter an iperf3 server host first.' };
+        return { ok: true, started: true, backend: String(p.backend || 'http') };
+      },
+      'flux.monitor.speed_job': () => ({
+        running: false,
+        ok: false,
+        phase: 'Failed',
+        error: 'iperf3 (iperf.he.net) failed: the server is busy running a test.'
+      })
+    }
+  });
+  try {
+    await assert.rejects(() => runSpeedTest('iperf3', ''), /Enter an iperf3 server host/);
+    await assert.rejects(() => runSpeedTest('iperf3', 'iperf.he.net'), /server is busy running a test/);
+
+    const routerStale = createMockRouter({
+      handlers: {
+        'network.interface.dump': () => ({ interface: [{ interface: 'wan', up: true, uptime: 100 }] }),
+        'flux.monitor.capabilities': () => ({
+          available: true,
+          tools: { netperf: false, iperf3: true, cli: false, http: true, ping: true },
+          preferredBackend: 'http',
+          config: { persistFlash: false, probeEnabled: false, probeIntervalMin: 5, probeTarget: '1.1.1.1', speedBackend: 'auto', iperfServer: '1.1.1.1', speedCron: 'off' }
+        }),
+        'flux.monitor.status': () => ({
+          available: true,
+          events: [{ ts: 100, iface: 'wan', action: 'down', durationSec: 0 }, { ts: 200, iface: 'wan', action: 'up', durationSec: 100 }],
+          results: [{ ts: 100, backend: 'http', server: 'speed.cloudflare.com', downMbps: 50, upMbps: 10, pingMs: 5, loadedPingMs: 0 }, { ts: 200, backend: 'http', server: 'speed.cloudflare.com', downMbps: 111.3, upMbps: 90.4, pingMs: 5.3, loadedPingMs: 0 }],
+          job: { running: false }
+        })
+      }
+    });
+    try {
+      const sanitized = await loadMonitorSnapshot();
+      assert.equal(sanitized.config.iperfServer, '');
+      assert.equal(sanitized.results[0].downMbps, 111.3);
+      assert.equal(sanitized.events[0].ts, 200);
+    } finally {
+      routerStale.restore();
+    }
+  } finally {
+    router.restore();
+  }
 });

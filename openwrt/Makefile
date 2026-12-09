@@ -23,7 +23,7 @@ define Package/flux
   TITLE:=Flux web interface (core)
   URL:=https://github.com/ipankajkumar93/flux
   # Minimal: serve static files + /ubus, with session auth, file ops and Netlink client lookup.
-  DEPENDS:=+uhttpd +uhttpd-mod-ubus +rpcd +rpcd-mod-file +rpcd-mod-luci +ucode +ucode-mod-rtnl
+  DEPENDS:=+uhttpd +uhttpd-mod-ubus +rpcd +rpcd-mod-file +rpcd-mod-luci +ucode +ucode-mod-fs +ucode-mod-rtnl
   PKGARCH:=all
 endef
 
@@ -74,20 +74,20 @@ define Package/flux-mesh
   TITLE:=Flux Mesh Wi-Fi (backend)
   URL:=https://github.com/ipankajkumar93/flux
   # Device-side helper for the Mesh Wi-Fi screen (which ships in the core UI and
-  # degrades gracefully until this is installed). dawn = seamless 802.11r/k/v
-  # roaming; umdns = mesh node discovery. For a WIRELESS 802.11s backhaul also
-  # install a mesh-capable wpad (e.g. wpad-mesh-mbedtls); wired backhaul needs
-  # nothing extra.
+  # degrades gracefully until this is installed). usteer = seamless 802.11k/v
+  # roaming & band steering; umdns = mesh node discovery. For a WIRELESS 802.11s
+  # backhaul also install a mesh-capable wpad (e.g. wpad-mesh-mbedtls); wired
+  # backhaul needs nothing extra.
   # ucode + its fs module do the join code's base64 (no `base64` applet on
   # stock images); both are already installed wherever firewall4 is.
-  DEPENDS:=+flux +dawn +umdns +ucode +ucode-mod-fs
+  DEPENDS:=+flux +usteer +umdns +ucode +ucode-mod-fs
   PKGARCH:=all
 endef
 
 define Package/flux-mesh/description
   Backend for Flux Mesh Wi-Fi: an rpcd helper (flux.mesh) plus the
-  roaming (dawn) and discovery (umdns) daemons. The mesh UI is part of the core
-  package and appears as soon as this helper is present.
+  roaming/steering (usteer) and discovery (umdns) daemons. The mesh UI is part
+  of the core package and appears as soon as this helper is present.
 endef
 
 # The SPA is prebuilt with Vite; nothing to compile in the buildroot.

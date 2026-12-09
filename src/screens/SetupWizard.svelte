@@ -144,7 +144,7 @@
 
 <div class="panel" style="max-width:720px"><div class="panel-b">
   {#if step === 1}
-    <div class="form-row"><div class="lbl">Router name</div><div class="ctl"><input type="text" bind:value={hostname} /></div></div>
+    <div class="form-row"><div class="lbl">Hostname<small>Shown on your network and title bar (not the login username)</small></div><div class="ctl"><input type="text" bind:value={hostname} /></div></div>
     <div class="form-row"><div class="lbl">Time zone</div><div class="ctl"><select value={zonename} on:change={onTz}>{#each timezones as t}<option value={t.zonename}>{t.zonename}</option>{/each}</select></div></div>
     <div class="form-row"><div class="lbl">New admin password<small>Leave blank to keep current password</small></div><div class="ctl"><PasswordInput bind:value={newPass} policy={true} maxLen={128} placeholder="Minimum 12 characters" style="width:min(300px,100%);min-width:0" /></div></div>
     <div class="form-row"><div class="lbl">Confirm password</div><div class="ctl"><PasswordInput bind:value={newPass2} style="width:min(300px,100%);min-width:0" /></div></div>
@@ -226,7 +226,7 @@
   {:else}
     <div style="display:grid;gap:14px">
       <div class="ro-box" style="width:100%">
-        <div class="ro-row"><span class="ro-tag">Router name</span><span class="ro-val mono">{hostname}</span></div>
+        <div class="ro-row"><span class="ro-tag">Hostname</span><span class="ro-val mono">{hostname}</span></div>
         <div class="ro-row"><span class="ro-tag">Time zone</span><span class="ro-val">{zonename}</span></div>
         <div class="ro-row"><span class="ro-tag">Internet</span><span class="ro-val mono">{wan.proto.toUpperCase()}</span></div>
         {#if radios.length}

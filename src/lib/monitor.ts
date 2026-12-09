@@ -6,13 +6,14 @@ import { getWan } from './net';
 import { isHostnameOrIp, isIntIn } from './validate';
 
 export type SpeedBackend = 'auto' | 'netperf' | 'http' | 'iperf3' | 'cli';
-export type SpeedCron = 'off' | 'daily' | 'weekly';
+export type SpeedCron = 'off' | 'hourly' | 'every6h' | 'every12h' | 'daily' | 'weekly';
 
 export interface MonitorTools {
   netperf: boolean;
   iperf3: boolean;
   cli: boolean;
   http: boolean;
+  curl?: boolean;
   ping: boolean;
 }
 
@@ -33,6 +34,7 @@ export interface MonitorConfig {
   speedBackend: SpeedBackend;
   iperfServer: string;
   speedCron: SpeedCron;
+  speedCronTime: string;
 }
 
 export interface WanEvent {
@@ -90,7 +92,8 @@ export const DEFAULT_MONITOR_CONFIG: MonitorConfig = {
   probeTarget: '1.1.1.1',
   speedBackend: 'auto',
   iperfServer: '',
-  speedCron: 'off'
+  speedCron: 'off',
+  speedCronTime: '04:15'
 };
 
 export function formatDuration(totalSec: number): string {
@@ -122,6 +125,12 @@ export function validateServerTarget(raw: string): boolean {
   return isHostnameOrIp(v);
 }
 
+export const DNS_ONLY_IPS = new Set(['1.1.1.1', '1.0.0.1', '8.8.8.8', '8.8.4.4', '9.9.9.9']);
+
+export function isValidHHMM(raw: string): boolean {
+  return /^([01]\d|2[0-3]):([0-5]\d)$/.test(raw.trim());
+}
+
 export function validateMonitorConfig(cfg: MonitorConfig): string | null {
   if (!isHostnameOrIp(cfg.probeTarget.trim())) {
     return 'Probe target must be a valid IPv4/IPv6 address or hostname.';
@@ -129,8 +138,15 @@ export function validateMonitorConfig(cfg: MonitorConfig): string | null {
   if (!isIntIn(String(cfg.probeIntervalMin), 1, 60)) {
     return 'Probe interval must be between 1 and 60 minutes.';
   }
-  if (cfg.iperfServer.trim() && !validateServerTarget(cfg.iperfServer)) {
+  const srv = cfg.iperfServer.trim();
+  if (srv && !validateServerTarget(srv)) {
     return 'iperf3 server must be a valid hostname or IP (optionally host:port).';
+  }
+  if (srv && DNS_ONLY_IPS.has(srv)) {
+    return `${srv} is a DNS/ping IP and does not run an iperf3/netperf speed server.`;
+  }
+  if (cfg.speedCronTime && !isValidHHMM(cfg.speedCronTime)) {
+    return 'Schedule time must be a valid 24-hour time (HH:MM).';
   }
   return null;
 }
@@ -263,18 +279,22 @@ export async function loadMonitorSnapshot(): Promise<MonitorSnapshot> {
     if (!caps?.available) throw new Error('unavailable');
 
     const cfgRaw = caps.config ?? {};
+    const rawSrv = String(cfgRaw.iperfServer || '').trim();
     const config: MonitorConfig = {
       persistFlash: Boolean(cfgRaw.persistFlash),
       probeEnabled: Boolean(cfgRaw.probeEnabled),
       probeIntervalMin: Math.max(1, Math.min(60, Number(cfgRaw.probeIntervalMin) || 5)),
       probeTarget: String(cfgRaw.probeTarget || '1.1.1.1'),
       speedBackend: (['auto', 'netperf', 'http', 'iperf3', 'cli'].includes(cfgRaw.speedBackend) ? cfgRaw.speedBackend : 'auto') as SpeedBackend,
-      iperfServer: String(cfgRaw.iperfServer || ''),
-      speedCron: (['off', 'daily', 'weekly'].includes(cfgRaw.speedCron) ? cfgRaw.speedCron : 'off') as SpeedCron
+      iperfServer: DNS_ONLY_IPS.has(rawSrv) ? '' : rawSrv,
+      speedCron: (['off', 'hourly', 'every6h', 'every12h', 'daily', 'weekly'].includes(cfgRaw.speedCron) ? cfgRaw.speedCron : 'off') as SpeedCron,
+      speedCronTime: isValidHHMM(String(cfgRaw.speedCronTime || '')) ? String(cfgRaw.speedCronTime).trim() : '04:15'
     };
 
-    const events = Array.isArray(st?.events) ? st.events.map(normEvent).filter((x: WanEvent | null): x is WanEvent => x !== null) : [];
-    const results = Array.isArray(st?.results) ? st.results.map(normSpeed).filter((x: SpeedTestResult | null): x is SpeedTestResult => x !== null) : [];
+    const events = (Array.isArray(st?.events) ? st.events.map(normEvent).filter((x: WanEvent | null): x is WanEvent => x !== null) : [])
+      .sort((a: WanEvent, b: WanEvent) => b.ts - a.ts);
+    const results = (Array.isArray(st?.results) ? st.results.map(normSpeed).filter((x: SpeedTestResult | null): x is SpeedTestResult => x !== null) : [])
+      .sort((a: SpeedTestResult, b: SpeedTestResult) => b.ts - a.ts);
     const rawJob = st?.job ?? {};
     const job: SpeedJobState = {
       running: Boolean(rawJob.running),
@@ -292,6 +312,7 @@ export async function loadMonitorSnapshot(): Promise<MonitorSnapshot> {
         iperf3: Boolean(caps.tools?.iperf3),
         cli: Boolean(caps.tools?.cli),
         http: Boolean(caps.tools?.http),
+        curl: caps.tools?.curl == null ? undefined : Boolean(caps.tools.curl),
         ping: Boolean(caps.tools?.ping)
       },
       preferredBackend: caps.preferredBackend ?? null,
@@ -309,7 +330,7 @@ export async function loadMonitorSnapshot(): Promise<MonitorSnapshot> {
     const wan = await wanPromise;
     return {
       available: false,
-      tools: { netperf: false, iperf3: false, cli: false, http: false, ping: false },
+      tools: { netperf: false, iperf3: false, cli: false, http: false, curl: false, ping: false },
       preferredBackend: null,
       config: { ...DEFAULT_MONITOR_CONFIG },
       probeDown: false,
@@ -351,7 +372,8 @@ export async function saveMonitorConfig(cfg: MonitorConfig): Promise<void> {
     probe_target: cfg.probeTarget.trim(),
     speed_backend: cfg.speedBackend,
     iperf_server: cfg.iperfServer.trim(),
-    speed_cron: cfg.speedCron
+    speed_cron: cfg.speedCron,
+    speed_cron_time: isValidHHMM(cfg.speedCronTime || '') ? cfg.speedCronTime.trim() : '04:15'
   };
 
   try {
@@ -378,8 +400,19 @@ export async function saveMonitorConfig(cfg: MonitorConfig): Promise<void> {
     kept.push(`${expr} /usr/libexec/rpcd/flux.monitor call probe_now </dev/null >/dev/null 2>&1 ${CRON_PROBE_MARK}`);
   }
   if (cfg.speedCron !== 'off') {
-    const dow = cfg.speedCron === 'weekly' ? '0' : '*';
-    kept.push(`15 4 * * ${dow} /usr/libexec/rpcd/flux.monitor call run_speedtest </dev/null >/dev/null 2>&1 ${CRON_SPEED_MARK}`);
+    const timeStr = isValidHHMM(cfg.speedCronTime || '') ? cfg.speedCronTime.trim() : '04:15';
+    const [hh, mm] = timeStr.split(':');
+    const h = Number(hh);
+    const m = Number(mm);
+    const cronExpr: Record<Exclude<SpeedCron, 'off'>, string> = {
+      hourly: '15 * * * *',
+      every6h: '15 */6 * * *',
+      every12h: '15 */12 * * *',
+      daily: `${m} ${h} * * *`,
+      weekly: `${m} ${h} * * 0`
+    };
+    const expr = cronExpr[cfg.speedCron] || `${m} ${h} * * *`;
+    kept.push(`${expr} /usr/libexec/rpcd/flux.monitor call run_speedtest </dev/null >/dev/null 2>&1 ${CRON_SPEED_MARK}`);
   }
   await call('file', 'write', { path: CRON_PATH, data: kept.length ? kept.join('\n') + '\n' : '', mode: 0o600 });
   await call('file', 'exec', { command: '/etc/init.d/cron', params: ['enable'] }).catch(() => {});

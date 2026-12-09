@@ -79,13 +79,15 @@
         </div>
       {/if}
       <div class="row">
-        <button class="btn" type="button" on:click={onCancel} disabled={busy}>{cancelLabel}</button>
-        <button
-          class="btn {danger ? 'danger' : 'primary'}"
-          type="button"
-          on:click={onConfirm}
-          disabled={!canConfirm}
-        >{busy ? 'Working…' : confirmLabel}</button>
+        <slot name="actions">
+          <button class="btn" type="button" on:click={onCancel} disabled={busy}>{cancelLabel}</button>
+          <button
+            class="btn {danger ? 'danger' : 'primary'}"
+            type="button"
+            on:click={onConfirm}
+            disabled={!canConfirm}
+          >{busy ? 'Working…' : confirmLabel}</button>
+        </slot>
       </div>
     </div>
   </div>

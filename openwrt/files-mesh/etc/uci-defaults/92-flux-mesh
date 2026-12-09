@@ -13,8 +13,29 @@ if ! uci -q get flux.mesh >/dev/null 2>&1; then
 	uci -q commit flux
 fi
 
-# Turn on roaming + discovery daemons when installed (ignore if absent).
-[ -x /etc/init.d/dawn ] && /etc/init.d/dawn enable 2>/dev/null
+# Turn on roaming + discovery daemons when installed (prefer usteer; never run usteer and dawn simultaneously).
+if [ -x /etc/init.d/usteer ]; then
+	if ! uci -q get usteer.@usteer[0] >/dev/null 2>&1; then
+		touch /etc/config/usteer 2>/dev/null
+		uci -q batch <<-EOF
+			add usteer usteer
+			set usteer.@usteer[-1].network='lan'
+			set usteer.@usteer[-1].syslog='1'
+			set usteer.@usteer[-1].local_mode='0'
+			set usteer.@usteer[-1].ipv6='0'
+			set usteer.@usteer[-1].debug_level='2'
+		EOF
+		uci -q commit usteer
+	fi
+	if [ -x /etc/init.d/dawn ]; then
+		/etc/init.d/dawn stop 2>/dev/null || true
+		/etc/init.d/dawn disable 2>/dev/null || true
+	fi
+	/etc/init.d/usteer enable 2>/dev/null || true
+	/etc/init.d/usteer restart 2>/dev/null || true
+elif [ -x /etc/init.d/dawn ]; then
+	/etc/init.d/dawn enable 2>/dev/null || true
+fi
 [ -x /etc/init.d/umdns ] && /etc/init.d/umdns enable 2>/dev/null
 
 # Restart rpcd to load the updated flux.mesh helper and sync /etc/umdns/flux.json

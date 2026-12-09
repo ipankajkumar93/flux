@@ -2,27 +2,58 @@
   import { onMount } from 'svelte';
   import Help from '../components/Help.svelte';
   import LuciMap from '../components/LuciMap.svelte';
-  import { loadVnstat, loadPerDevice, type VnstatData, type PerDeviceData, type UsagePoint } from '../lib/history';
+  import { configureVnstatInterfaces, loadVnstat, loadPerDevice, type VnstatData, type PerDeviceData, type UsagePoint } from '../lib/history';
   import { formatBytes } from '../lib/net';
+  import { go, session } from '../lib/stores';
+  import { toast } from '../lib/toast';
 
   let vnstat: VnstatData | null = null;
   let perdev: PerDeviceData | null = null;
   let loading = true;
   let error = '';
   let span: 'days' | 'months' = 'days';
+  let editingIfaces = false;
+  let pickedIfaces: string[] = [];
+  let vnBusy = false;
 
   async function load() {
     loading = true;
     try {
       [vnstat, perdev] = await Promise.all([
-        loadVnstat().catch(() => ({ installed: false, iface: '', today: { rx: 0, tx: 0 }, month: { rx: 0, tx: 0 }, days: [], months: [] } as VnstatData)),
+        loadVnstat().catch(() => ({ installed: false, dbEmpty: false, iface: '', trackedInterfaces: [], availableInterfaces: [], today: { rx: 0, tx: 0 }, month: { rx: 0, tx: 0 }, days: [], months: [] } as VnstatData)),
         loadPerDevice().catch(() => ({ installed: false, rows: [] } as PerDeviceData))
       ]);
+      if (vnstat?.installed) {
+        pickedIfaces = vnstat.trackedInterfaces.length
+          ? [...vnstat.trackedInterfaces]
+          : vnstat.availableInterfaces.slice(0, 1);
+      }
       error = '';
     } catch { error = 'Could not read usage history.'; }
     finally { loading = false; }
   }
   onMount(load);
+
+  function togglePickedIface(name: string) {
+    pickedIfaces = pickedIfaces.includes(name)
+      ? pickedIfaces.filter((x) => x !== name)
+      : [...pickedIfaces, name];
+  }
+
+  async function saveVnstatIfaces() {
+    if (!pickedIfaces.length || vnBusy) return;
+    vnBusy = true;
+    try {
+      await configureVnstatInterfaces(pickedIfaces);
+      toast(`Monitoring ${pickedIfaces.join(', ')} via vnstat2`);
+      editingIfaces = false;
+      await load();
+    } catch (e: any) {
+      toast(e?.message || 'Could not update vnstat interfaces.', 'error');
+    } finally {
+      vnBusy = false;
+    }
+  }
 
   $: series = (span === 'days' ? vnstat?.days : vnstat?.months) ?? [];
   $: peak = series.reduce((m: number, p: UsagePoint) => Math.max(m, p.rx + p.tx), 0) || 1;
@@ -54,26 +85,81 @@
   <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit);margin:0 0 14px">{error}</p><button class="btn primary" on:click={load}>Retry</button></div></div>
 {:else}
   <div class="panel" style="margin-bottom:16px">
-    <div class="panel-h"><h2>Internet usage</h2><span class="sub">{vnstat?.installed ? (vnstat.iface || 'wan') : 'vnstat'}</span></div>
+    <div class="panel-h">
+      <h2>Internet usage</h2>
+      <div style="display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap">
+        <span class="sub" style="margin:0">{vnstat?.installed ? (vnstat.iface || vnstat.trackedInterfaces[0] || 'vnstat2 ready') : 'vnstat'}</span>
+        {#if vnstat?.installed && !$session.readOnly && vnstat.availableInterfaces.length}
+          <button class="btn sm ghost" type="button" on:click={() => (editingIfaces = !editingIfaces)}>
+            {editingIfaces ? 'Hide interfaces' : 'Interfaces'}
+          </button>
+        {/if}
+      </div>
+    </div>
     <div class="panel-b">
       {#if !vnstat?.installed}
-        <p class="hint" style="margin:0">Install the <span class="mono">vnstat2</span> (or <span class="mono">vnstat</span>) package to keep a history of internet data use across reboots.</p>
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px">
+          <p class="hint" style="margin:0">Install the <span class="mono">vnstat2</span> (or <span class="mono">vnstat</span>) package to keep a history of internet data use across reboots.</p>
+          {#if !$session.readOnly}<button class="btn sm primary" type="button" on:click={() => go('software')}>Open Software ›</button>{/if}
+        </div>
       {:else}
-        <div class="tiles uh-tiles" style="max-width:460px;margin:0 auto 18px">
-          <div class="tile"><div class="k">Today</div><div class="v" style="font-size:17px;margin-top:10px">{formatBytes(vnstat.today.rx + vnstat.today.tx)}</div><div class="hint mono" style="margin-top:4px">↓ {formatBytes(vnstat.today.rx)} · ↑ {formatBytes(vnstat.today.tx)}</div></div>
-          <div class="tile"><div class="k">This month</div><div class="v" style="font-size:17px;margin-top:10px">{formatBytes(vnstat.month.rx + vnstat.month.tx)}</div><div class="hint mono" style="margin-top:4px">↓ {formatBytes(vnstat.month.rx)} · ↑ {formatBytes(vnstat.month.tx)}</div></div>
-        </div>
+        {#if editingIfaces || (!vnstat.trackedInterfaces.length && vnstat.dbEmpty)}
+          <div class="caution" style="flex-direction:column;align-items:stretch;gap:10px;margin-bottom:16px">
+            <div>
+              <b>{vnstat.trackedInterfaces.length ? 'Monitored interfaces (vnstat2)' : 'vnstat2 is installed — choose interfaces to monitor'}</b>
+              <p class="hint" style="margin:4px 0 0">Select the WAN/LAN interfaces for <span class="mono">vnstatd</span> to track in <span class="mono">/etc/config/vnstat</span>.</p>
+            </div>
+            {#if vnstat.availableInterfaces.length}
+              <div style="display:flex;flex-wrap:wrap;gap:8px">
+                {#each vnstat.availableInterfaces as iface}
+                  <button
+                    type="button"
+                    class="btn sm {pickedIfaces.includes(iface) ? 'primary' : 'ghost'}"
+                    style="min-width:auto"
+                    disabled={vnBusy || $session.readOnly}
+                    on:click={() => togglePickedIface(iface)}
+                  >{iface}</button>
+                {/each}
+              </div>
+              {#if !$session.readOnly}
+                <div style="display:flex;justify-content:flex-end;gap:8px">
+                  <button class="btn sm primary" type="button" disabled={!pickedIfaces.length || vnBusy} on:click={saveVnstatIfaces}>
+                    {vnBusy ? 'Applying…' : (vnstat.trackedInterfaces.length ? 'Save & restart vnstat' : 'Start monitoring')}
+                  </button>
+                </div>
+              {/if}
+            {:else}
+              <p class="hint" style="margin:0">No active network interfaces detected yet.</p>
+            {/if}
+          </div>
+        {/if}
 
-        <div class="seg" role="tablist" style="margin:0 auto 10px">
-          <button class:active={span === 'days'} on:click={() => (span = 'days')}>Daily</button>
-          <button class:active={span === 'months'} on:click={() => (span = 'months')}>Monthly</button>
-        </div>
-        <div class="hint" style="display:flex;justify-content:center;gap:14px;margin-bottom:14px">
-          <span><i class="lg" style="background:var(--accent)"></i> Download</span>
-          <span><i class="lg" style="background:var(--good)"></i> Upload</span>
-        </div>
+        {#if vnstat.dbEmpty || !series.length}
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px">
+            <p class="hint" style="margin:0">
+              {#if vnstat.trackedInterfaces.length}
+                Tracking <span class="mono">{vnstat.trackedInterfaces.join(', ')}</span> — waiting for <span class="mono">vnstatd</span> to record its first sample (updates every few minutes).
+              {:else}
+                Select an interface above and click <b>Start monitoring</b> to initialize the vnStat database.
+              {/if}
+            </p>
+            <button class="btn sm" type="button" on:click={load}>Refresh</button>
+          </div>
+        {:else}
+          <div class="tiles uh-tiles" style="max-width:460px;margin:0 auto 18px">
+            <div class="tile"><div class="k">Today</div><div class="v" style="font-size:17px;margin-top:10px">{formatBytes(vnstat.today.rx + vnstat.today.tx)}</div><div class="hint mono" style="margin-top:4px">↓ {formatBytes(vnstat.today.rx)} · ↑ {formatBytes(vnstat.today.tx)}</div></div>
+            <div class="tile"><div class="k">This month</div><div class="v" style="font-size:17px;margin-top:10px">{formatBytes(vnstat.month.rx + vnstat.month.tx)}</div><div class="hint mono" style="margin-top:4px">↓ {formatBytes(vnstat.month.rx)} · ↑ {formatBytes(vnstat.month.tx)}</div></div>
+          </div>
 
-        {#if series.length}
+          <div class="seg" role="tablist" style="margin:0 auto 10px">
+            <button class:active={span === 'days'} on:click={() => (span = 'days')}>Daily</button>
+            <button class:active={span === 'months'} on:click={() => (span = 'months')}>Monthly</button>
+          </div>
+          <div class="hint" style="display:flex;justify-content:center;gap:14px;margin-bottom:14px">
+            <span><i class="lg" style="background:var(--accent)"></i> Download</span>
+            <span><i class="lg" style="background:var(--good)"></i> Upload</span>
+          </div>
+
           <div class="chart" role="img" aria-label="Usage stacked bar chart">
             {#each series as p, idx}
               <div class="bar-wrap" title={`${p.label}: ${formatBytes(p.rx + p.tx)} (↓${formatBytes(p.rx)} ↑${formatBytes(p.tx)})`}>
@@ -85,8 +171,6 @@
               </div>
             {/each}
           </div>
-        {:else}
-          <p class="hint" style="margin:0">No data recorded yet — check back after some traffic has flowed.</p>
         {/if}
       {/if}
     </div>

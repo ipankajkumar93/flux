@@ -51,6 +51,13 @@ valid_host() {
 	esac
 }
 
+is_dns_only_ip() {
+	case "$1" in
+		1.1.1.1|1.0.0.1|8.8.8.8|8.8.4.4|9.9.9.9) return 0 ;;
+		*) return 1 ;;
+	esac
+}
+
 run_timed() {
 	local sec="$1"
 	shift
@@ -113,6 +120,7 @@ jsonl_to_array_json() {
 		return
 	fi
 	ucode -e '
+		import { stdin } from "fs";
 		let text = "";
 		for (let line = stdin.read("line"); length(line); line = stdin.read("line")) {
 			text += line;
@@ -123,13 +131,13 @@ jsonl_to_array_json() {
 			if (!length(ln)) continue;
 			try { push(rows, json(ln)); } catch (e) {}
 		}
-		reverse(rows);
+		rows = reverse(rows);
 		printf("%s", sprintf("%J", rows));
 	' < "${f}" 2>/dev/null || printf '[]'
 }
 
 json_err_str() {
-	printf '%s' "$1" | ucode -e 'let t=""; for(let l=stdin.read("line");length(l);l=stdin.read("line"))t+=l; printf("%J", trim(t));' 2>/dev/null || printf '"Speed test failed"'
+	printf '%s' "$1" | ucode -e 'import { stdin } from "fs"; let t=""; for(let l=stdin.read("line");length(l);l=stdin.read("line"))t+=l; printf("%J", trim(t));' 2>/dev/null || printf '"Monitor error"'
 }
 
 reap_stale_lock() {
@@ -165,11 +173,12 @@ write_job_state() {
 }
 
 emit_capabilities() {
-	local np ip cli http_bin ping_bin persist probe_en probe_int probe_tgt spd_bk ipf_srv spd_cron
+	local np ip cli http_bin curl_bin ping_bin persist probe_en probe_int probe_tgt spd_bk ipf_srv spd_cron spd_time
 	np="$(find_netperf_bin)"
 	ip="$(find_iperf3_bin)"
 	cli="$(find_cli_bin)"
 	http_bin="$(find_http_bin)"
+	curl_bin="$(command -v curl 2>/dev/null || true)"
 	ping_bin="$(command -v ping 2>/dev/null || true)"
 	persist="$(uci -q get flux.monitor.persist_flash 2>/dev/null || echo 0)"
 	probe_en="$(uci -q get flux.monitor.probe_enabled 2>/dev/null || echo 0)"
@@ -177,26 +186,30 @@ emit_capabilities() {
 	probe_tgt="$(uci -q get flux.monitor.probe_target 2>/dev/null || echo 1.1.1.1)"
 	spd_bk="$(uci -q get flux.monitor.speed_backend 2>/dev/null || echo auto)"
 	ipf_srv="$(uci -q get flux.monitor.iperf_server 2>/dev/null || echo '')"
+	is_dns_only_ip "${ipf_srv}" && ipf_srv=""
 	spd_cron="$(uci -q get flux.monitor.speed_cron 2>/dev/null || echo off)"
+	spd_time="$(uci -q get flux.monitor.speed_cron_time 2>/dev/null || echo 04:15)"
+	printf '%s' "${spd_time}" | grep -Eq '^([01][0-9]|2[0-3]):[0-5][0-9]$' || spd_time="04:15"
 
 	local pref="null"
-	if [ -n "${np}" ]; then pref='"netperf"'
-	elif [ -n "${http_bin}" ]; then pref='"http"'
+	if [ -n "${http_bin}" ]; then pref='"http"'
+	elif [ -n "${np}" ]; then pref='"netperf"'
 	elif [ -n "${ip}" ]; then pref='"iperf3"'
 	elif [ -n "${cli}" ]; then pref='"cli"'
 	fi
 
-	printf '{"available":true,"tools":{"netperf":%s,"iperf3":%s,"cli":%s,"http":%s,"ping":%s},"preferredBackend":%s,"config":{"persistFlash":%s,"probeEnabled":%s,"probeIntervalMin":%s,"probeTarget":"%s","speedBackend":"%s","iperfServer":"%s","speedCron":"%s"}}\n' \
+	printf '{"available":true,"tools":{"netperf":%s,"iperf3":%s,"cli":%s,"http":%s,"curl":%s,"ping":%s},"preferredBackend":%s,"config":{"persistFlash":%s,"probeEnabled":%s,"probeIntervalMin":%s,"probeTarget":"%s","speedBackend":"%s","iperfServer":"%s","speedCron":"%s","speedCronTime":"%s"}}\n' \
 		"$([ -n "$np" ] && echo true || echo false)" \
 		"$([ -n "$ip" ] && echo true || echo false)" \
 		"$([ -n "$cli" ] && echo true || echo false)" \
 		"$([ -n "$http_bin" ] && echo true || echo false)" \
+		"$([ -n "$curl_bin" ] && echo true || echo false)" \
 		"$([ -n "$ping_bin" ] && echo true || echo false)" \
 		"${pref}" \
 		"$([ "$persist" = "1" ] && echo true || echo false)" \
 		"$([ "$probe_en" = "1" ] && echo true || echo false)" \
 		"$(printf '%s' "$probe_int" | grep -Eq '^[0-9]+$' && echo "$probe_int" || echo 5)" \
-		"${probe_tgt}" "${spd_bk}" "${ipf_srv}" "${spd_cron}"
+		"${probe_tgt}" "${spd_bk}" "${ipf_srv}" "${spd_cron}" "${spd_time}"
 }
 
 emit_downtime_log() {
@@ -296,53 +309,67 @@ do_probe_now() {
 run_http_worker() {
 	local http_bin="$1"
 	local srv="speed.cloudflare.com"
-	local scheme="http"
-	if [ -e /lib/libustream-ssl.so ] && [ -n "$(ls -A /etc/ssl/certs 2>/dev/null)" ]; then
-		scheme="https"
+	local tls_ok=0 ca_fetch="" ca_curl=""
+	if [ -e /lib/libustream-ssl.so ] || [ -e /usr/lib/libmbedtls.so ] || "${http_bin}" --version 2>/dev/null | grep -qiE 'https|mbedtls|openssl|wolfssl'; then
+		tls_ok=1
 	fi
-	local dn_url="${scheme}://speed.cloudflare.com/__down?bytes=15000000"
-	local up_url="${scheme}://speed.cloudflare.com/__up"
+	if [ "${tls_ok}" = "1" ]; then
+		if [ -s /etc/ssl/cert.pem ]; then
+			ca_fetch="--ca-certificate=/etc/ssl/cert.pem"
+			ca_curl="/etc/ssl/cert.pem"
+		elif [ -n "$(ls -A /etc/ssl/certs 2>/dev/null)" ]; then
+			ca_fetch=""
+		else
+			tls_ok=0
+		fi
+	fi
+	if [ "${tls_ok}" != "1" ]; then
+		write_job_state false "Failed" false "HTTPS speed test requires TLS + CA certificates (ca-bundle / /lib/libustream-ssl.so). Install flux-full or ca-bundle."
+		return 1
+	fi
+
+	local dn_url="https://speed.cloudflare.com/__down?bytes=10000000"
+	local up_url="https://speed.cloudflare.com/__up"
 	local down_mbps="0" up_mbps="0" ping_ms="0"
 	local up_tmp="/tmp/flux-sp-up.$$"
+	local err_tmp="/tmp/flux-sp-err.$$"
 
 	write_job_state true "Measuring download (${srv})…" true ""
 	if printf '%s' "${http_bin}" | grep -q 'curl'; then
 		local c_dn
-		c_dn="$(run_timed 18 "${http_bin}" -sS --connect-timeout 5 -m 14 -o /dev/null -w '%{speed_download}' "${dn_url}" 2>/tmp/flux-sp-err.$$ || true)"
+		set -- -sS --connect-timeout 6 -m 14 -A "Mozilla/5.0" -o /dev/null -w '%{speed_download}'
+		[ -n "${ca_curl}" ] && set -- --cacert "${ca_curl}" "$@"
+		c_dn="$(run_timed 18 "${http_bin}" "$@" "${dn_url}" 2>"${err_tmp}" || true)"
 		down_mbps="$(awk -v v="${c_dn}" 'BEGIN{if(v+0>0) printf "%.2f", (v*8)/1e6; else print "0"}')"
 	else
 		local t0 t1 bytes
 		t0="$(ucode_now_ms)"
-		bytes="$(run_timed 16 "${http_bin}" -q -T 10 -O - "${dn_url}" 2>/tmp/flux-sp-err.$$ | wc -c || echo 0)"
+		set -- -T 12 -U "Mozilla/5.0" -O -
+		[ -n "${ca_fetch}" ] && set -- "${ca_fetch}" "$@"
+		bytes="$(run_timed 16 "${http_bin}" "$@" "${dn_url}" 2>"${err_tmp}" | wc -c)"
 		t1="$(ucode_now_ms)"
-		down_mbps="$(awk -v b="${bytes}" -v a="${t0}" -v z="${t1}" 'BEGIN{dt=(z-a)/1000.0; if(b+0>50000 && dt>0.05) printf "%.2f", (b*8)/dt/1e6; else print "0"}')"
+		down_mbps="$(awk -v b="${bytes:-0}" -v a="${t0}" -v z="${t1}" 'BEGIN{dt=(z-a)/1000.0; if(b+0>50000 && dt>0.05) printf "%.2f", (b*8)/dt/1e6; else print "0"}')"
 	fi
 
 	if [ "${down_mbps}" = "0" ] || [ "${down_mbps}" = "0.00" ]; then
 		local errmsg
-		errmsg="$(tail -n 1 /tmp/flux-sp-err.$$ 2>/dev/null || true)"
-		rm -f /tmp/flux-sp-err.$$ "${up_tmp}" 2>/dev/null
-		[ -n "${errmsg}" ] || errmsg="Could not reach ${srv} over HTTPS (check internet/DNS)."
+		errmsg="$(grep -viE '^Downloading ' "${err_tmp}" 2>/dev/null | awk 'NF{l=$0} END{print l}' || true)"
+		rm -f "${err_tmp}" "${up_tmp}" 2>/dev/null
+		[ -n "${errmsg}" ] || errmsg="Could not reach ${srv} over HTTPS (check WAN connection, DNS, or install curl)."
 		write_job_state false "Failed" false "${errmsg}"
 		return 1
 	fi
 
-	write_job_state true "Measuring upload (${srv})…" true ""
 	if printf '%s' "${http_bin}" | grep -q 'curl'; then
+		write_job_state true "Measuring upload (${srv})…" true ""
+		dd if=/dev/zero bs=65536 count=32 of="${up_tmp}" 2>/dev/null
 		local c_up
-		c_up="$(dd if=/dev/zero bs=65536 count=64 2>/dev/null | run_timed 18 "${http_bin}" -sS --connect-timeout 5 -m 14 -o /dev/null -T - -w '%{speed_upload}' "${up_url}" 2>/dev/null || true)"
+		set -- -sS --connect-timeout 6 -m 14 -A "Mozilla/5.0" -X POST -H "Expect:" -H "Content-Type: application/octet-stream" --data-binary "@${up_tmp}" -o /dev/null -w '%{speed_upload}'
+		[ -n "${ca_curl}" ] && set -- --cacert "${ca_curl}" "$@"
+		c_up="$(run_timed 18 "${http_bin}" "$@" "${up_url}" 2>/dev/null || true)"
 		up_mbps="$(awk -v v="${c_up}" 'BEGIN{if(v+0>0) printf "%.2f", (v*8)/1e6; else print "0"}')"
-	else
-		dd if=/dev/zero bs=65536 count=48 of="${up_tmp}" 2>/dev/null
-		local u0 u1
-		u0="$(ucode_now_ms)"
-		if run_timed 16 "${http_bin}" -q -T 10 --post-file="${up_tmp}" -O /dev/null "${up_url}" 2>/dev/null; then
-			u1="$(ucode_now_ms)"
-			up_mbps="$(awk -v a="${u0}" -v z="${u1}" 'BEGIN{dt=(z-a)/1000.0; if(dt>0.05) printf "%.2f", (3145728*8)/dt/1e6; else print "0"}')"
-		fi
-		rm -f "${up_tmp}" 2>/dev/null
 	fi
-	rm -f /tmp/flux-sp-err.$$ 2>/dev/null
+	rm -f "${up_tmp}" "${err_tmp}" 2>/dev/null
 
 	write_job_state true "Measuring latency…" true ""
 	ping_ms="$(run_ping 3 3 1.1.1.1 | awk -F'/' '/round-trip|rtt/{print $4}' | awk '{print $1}')"
@@ -365,17 +392,23 @@ speedtest_worker() {
 	now_ts="$(date +%s 2>/dev/null || echo 0)"
 
 	if [ "${chosen}" = "netperf" ]; then
-		local hosts
+		local hosts dur_s="4" lim_s="18"
 		if [ -n "${req_server}" ]; then
 			hosts="${req_server}"
+		elif [ "${auto_mode}" = "1" ]; then
+			hosts="netperf.bufferbloat.net netperf-east.bufferbloat.net"
+			dur_s="3"
+			lim_s="12"
 		else
 			hosts="netperf.bufferbloat.net netperf-east.bufferbloat.net netperf-west.bufferbloat.net netperf-eu.bufferbloat.net"
+			dur_s="4"
+			lim_s="15"
 		fi
 		for host in ${hosts}; do
 			server_lbl="${host}"
 			write_job_state true "Testing via speedtest-netperf (${host})…" true ""
 			local out
-			out="$(run_timed 26 "${np}" -H "${host}" -t 4 -p 1.1.1.1 2>&1 || true)"
+			out="$(run_timed "${lim_s}" "${np}" -H "${host}" -t "${dur_s}" -p 1.1.1.1 2>&1 || true)"
 			down_mbps="$(printf '%s\n' "${out}" | awk '/[Dd]ownload[[:space:]]*:/{for(i=1;i<=NF;i++) if($i~/^[0-9]+(\.[0-9]+)?$/){print $i; exit}}')"
 			up_mbps="$(printf '%s\n' "${out}" | awk '/[Uu]pload[[:space:]]*:/{for(i=1;i<=NF;i++) if($i~/^[0-9]+(\.[0-9]+)?$/){print $i; exit}}')"
 			loaded_ms="$(printf '%s\n' "${out}" | awk '/Avg:/{for(i=1;i<=NF;i++) if($i=="Avg:" && $(i+1)~/^[0-9.]+$/){print $(i+1); exit}}')"
@@ -383,7 +416,7 @@ speedtest_worker() {
 			last_err="$(printf '%s\n' "${out}" | grep -viE '^$|^\.\.\.|^Usage:' | tail -n 1 || true)"
 		done
 		if [ -z "${down_mbps}" ]; then
-			# In Auto mode without a custom host, fall back to built-in HTTPS if community netperf servers are down/capped.
+			# In Auto mode without a custom host, fall back cleanly to built-in HTTPS if community netperf servers are down/capped.
 			if [ "${auto_mode}" = "1" ] && [ -z "${req_server}" ] && [ -n "${http_bin}" ]; then
 				run_http_worker "${http_bin}" && return 0 || return 1
 			fi
@@ -396,14 +429,19 @@ speedtest_worker() {
 	elif [ "${chosen}" = "iperf3" ]; then
 		local cfg_srv
 		cfg_srv="$(uci -q get flux.monitor.iperf_server 2>/dev/null || echo '')"
+		is_dns_only_ip "${cfg_srv}" && cfg_srv=""
 		local host="${req_server:-$cfg_srv}"
 		if [ -z "${host}" ]; then
 			write_job_state false "Failed" false "Enter an iperf3 server host first (DNS IPs like 1.1.1.1 do not run iperf3)."
 			return 1
 		fi
 		server_lbl="${host}"
-		local h_only="${host%%:*}" p_only=""
-		case "${host}" in *:*) p_only="${host##*:}" ;; esac
+		local h_only="${host}" p_only=""
+		case "${host}" in
+			\[*\]:*) h_only="${host#\[}"; h_only="${h_only%%\]:*}"; p_only="${host##*\]:}" ;;
+			*:*:*) h_only="${host}" ;;
+			*:*) h_only="${host%%:*}"; p_only="${host##*:}" ;;
+		esac
 		write_job_state true "Connecting to iperf3 (${host})…" true ""
 		local j_dn j_up err_msg
 		if [ -n "${p_only}" ]; then
@@ -411,9 +449,9 @@ speedtest_worker() {
 		else
 			j_dn="$(run_timed 12 "${ip}" --connect-timeout 4000 -c "${h_only}" -t 4 -R -J 2>&1 || true)"
 		fi
-		down_mbps="$(printf '%s' "${j_dn}" | ucode -e 'let t=""; for(let l=stdin.read("line");length(l);l=stdin.read("line"))t+=l; try{let j=json(t); let b=j.end?.sum_received?.bits_per_second ?? j.end?.sum_sent?.bits_per_second ?? 0; printf("%.2f", b/1e6);}catch(e){printf("0");}' 2>/dev/null || echo 0)"
+		down_mbps="$(printf '%s' "${j_dn}" | ucode -e 'import { stdin } from "fs"; let t=""; for(let l=stdin.read("line");length(l);l=stdin.read("line"))t+=l; try{let j=json(t); let b=j.end?.sum_received?.bits_per_second ?? j.end?.sum_sent?.bits_per_second ?? 0; printf("%.2f", b/1e6);}catch(e){printf("0");}' 2>/dev/null || echo 0)"
 		if [ "${down_mbps}" = "0" ] || [ "${down_mbps}" = "0.00" ]; then
-			err_msg="$(printf '%s' "${j_dn}" | ucode -e 'let t=""; for(let l=stdin.read("line");length(l);l=stdin.read("line"))t+=l; try{let j=json(t); if(j.error){print(j.error); exit(0);}}catch(e){} let ls=split(trim(t),"\n"); print(length(ls)?ls[length(ls)-1]:"");' 2>/dev/null || true)"
+			err_msg="$(printf '%s' "${j_dn}" | ucode -e 'import { stdin } from "fs"; let t=""; for(let l=stdin.read("line");length(l);l=stdin.read("line"))t+=l; try{let j=json(t); if(j.error){print(j.error); exit(0);}}catch(e){} let ls=split(trim(t),"\n"); print(length(ls)?ls[length(ls)-1]:"");' 2>/dev/null || true)"
 			write_job_state false "Failed" false "iperf3 (${host}) failed${err_msg:+: $err_msg}. Make sure the target runs an iperf3 server on port ${p_only:-5201}."
 			return 1
 		fi
@@ -423,7 +461,7 @@ speedtest_worker() {
 		else
 			j_up="$(run_timed 12 "${ip}" --connect-timeout 4000 -c "${h_only}" -t 4 -J 2>/dev/null || true)"
 		fi
-		up_mbps="$(printf '%s' "${j_up}" | ucode -e 'let t=""; for(let l=stdin.read("line");length(l);l=stdin.read("line"))t+=l; try{let j=json(t); let b=j.end?.sum_sent?.bits_per_second ?? 0; printf("%.2f", b/1e6);}catch(e){printf("0");}' 2>/dev/null || echo 0)"
+		up_mbps="$(printf '%s' "${j_up}" | ucode -e 'import { stdin } from "fs"; let t=""; for(let l=stdin.read("line");length(l);l=stdin.read("line"))t+=l; try{let j=json(t); let b=j.end?.sum_sent?.bits_per_second ?? 0; printf("%.2f", b/1e6);}catch(e){printf("0");}' 2>/dev/null || echo 0)"
 		ping_ms="$(run_ping 2 3 "${h_only}" | awk -F'/' '/round-trip|rtt/{print $4}' | awk '{print $1}')"
 		[ -n "${ping_ms}" ] || ping_ms="0"
 
@@ -435,9 +473,9 @@ speedtest_worker() {
 		write_job_state true "Running speedtest CLI…" true ""
 		local out
 		out="$(run_timed 45 "${cli}" --json 2>/dev/null || run_timed 45 "${cli}" --format=json --accept-license --accept-gdpr 2>/dev/null || true)"
-		down_mbps="$(printf '%s' "${out}" | ucode -e 'let t=""; for(let l=stdin.read("line");length(l);l=stdin.read("line"))t+=l; try{let j=json(t); let b=(j.download?.bandwidth ? j.download.bandwidth*8 : j.download) || 0; printf("%.2f", b/1e6);}catch(e){printf("0");}' 2>/dev/null || echo 0)"
-		up_mbps="$(printf '%s' "${out}" | ucode -e 'let t=""; for(let l=stdin.read("line");length(l);l=stdin.read("line"))t+=l; try{let j=json(t); let b=(j.upload?.bandwidth ? j.upload.bandwidth*8 : j.upload) || 0; printf("%.2f", b/1e6);}catch(e){printf("0");}' 2>/dev/null || echo 0)"
-		ping_ms="$(printf '%s' "${out}" | ucode -e 'let t=""; for(let l=stdin.read("line");length(l);l=stdin.read("line"))t+=l; try{let j=json(t); let p=j.ping?.latency ?? j.ping ?? 0; printf("%.1f", +p);}catch(e){printf("0");}' 2>/dev/null || echo 0)"
+		down_mbps="$(printf '%s' "${out}" | ucode -e 'import { stdin } from "fs"; let t=""; for(let l=stdin.read("line");length(l);l=stdin.read("line"))t+=l; try{let j=json(t); let b=(j.download?.bandwidth ? j.download.bandwidth*8 : j.download) || 0; printf("%.2f", b/1e6);}catch(e){printf("0");}' 2>/dev/null || echo 0)"
+		up_mbps="$(printf '%s' "${out}" | ucode -e 'import { stdin } from "fs"; let t=""; for(let l=stdin.read("line");length(l);l=stdin.read("line"))t+=l; try{let j=json(t); let b=(j.upload?.bandwidth ? j.upload.bandwidth*8 : j.upload) || 0; printf("%.2f", b/1e6);}catch(e){printf("0");}' 2>/dev/null || echo 0)"
+		ping_ms="$(printf '%s' "${out}" | ucode -e 'import { stdin } from "fs"; let t=""; for(let l=stdin.read("line");length(l);l=stdin.read("line"))t+=l; try{let j=json(t); let p=j.ping?.latency ?? j.ping ?? 0; printf("%.1f", +p);}catch(e){printf("0");}' 2>/dev/null || echo 0)"
 		if [ "${down_mbps}" = "0" ] || [ "${down_mbps}" = "0.00" ]; then
 			write_job_state false "Failed" false "Speedtest CLI did not return valid measurements."
 			return 1
@@ -468,6 +506,9 @@ do_run_speedtest() {
 	http_bin="$(find_http_bin)"
 	local cfg_srv
 	cfg_srv="$(uci -q get flux.monitor.iperf_server 2>/dev/null || echo '')"
+	if [ -z "${req_backend}" ]; then
+		req_backend="$(uci -q get flux.monitor.speed_backend 2>/dev/null || echo auto)"
+	fi
 
 	case "${req_backend}" in
 		netperf) [ -n "${np}" ] && chosen="netperf" ;;
@@ -476,9 +517,8 @@ do_run_speedtest() {
 		cli) [ -n "${cli}" ] && chosen="cli" ;;
 		""|auto)
 			auto_mode="1"
-			if [ -n "${np}" ]; then chosen="netperf"
-			elif [ -n "${ip}" ] && [ -n "${req_server:-$cfg_srv}" ]; then chosen="iperf3"
-			elif [ -n "${http_bin}" ]; then chosen="http"
+			if [ -n "${http_bin}" ]; then chosen="http"
+			elif [ -n "${np}" ]; then chosen="netperf"
 			elif [ -n "${ip}" ]; then chosen="iperf3"
 			elif [ -n "${cli}" ]; then chosen="cli"
 			fi
