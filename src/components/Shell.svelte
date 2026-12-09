@@ -87,6 +87,7 @@
   const loaders: Record<string, () => Promise<{ default: any }>> = {
     devices: () => import('../screens/Devices.svelte'),
     traffic: () => import('../screens/TrafficMonitor.svelte'),
+    speedlog: () => import('../screens/SpeedUptime.svelte'),
     usage: () => import('../screens/UsageHistory.svelte'),
     log: () => import('../screens/SystemLog.svelte'),
     wireless: () => import('../screens/Wireless.svelte'),

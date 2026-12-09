@@ -491,13 +491,19 @@
   {:else if r}
     <div class="panel" style="max-width:820px">
       <div class="panel-h" style="flex-wrap:wrap">
-        <h2>{r.bandLabel} — Wireless Settings</h2>
-        <label class="toggle" aria-label="Enable {r.bandLabel} radio">
-          <input type="checkbox" checked={!r.disabled} disabled={$session.readOnly} on:change={(e) => { radios[sel].disabled = !e.currentTarget.checked; radios = radios; }} />
-          <span class="track"></span><span class="knob"></span>
-        </label>
-        <Help text="Switches this Wi-Fi band on or off. Turning it off disconnects every device using it." />
-        <span class="sub">{r.disabled ? 'radio off' : 'radio on'} · {r.id}</span>
+        <div style="display:flex;align-items:center;gap:10px">
+          <span class="hcard-ic" style="width:32px;height:32px;border-radius:9px" aria-hidden="true"><Icon name="i-wifi" size={17} /></span>
+          <h2>{r.bandLabel} — Wireless Settings</h2>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap">
+          <span class="statechip {r.disabled ? 'st-paused' : 'st-ok'}">{r.disabled ? 'Radio Off' : 'Radio On'}</span>
+          <span class="sub mono">{r.id}</span>
+          <label class="toggle" aria-label="Enable {r.bandLabel} radio">
+            <input type="checkbox" checked={!r.disabled} disabled={$session.readOnly} on:change={(e) => { radios[sel].disabled = !e.currentTarget.checked; radios = radios; }} />
+            <span class="track"></span><span class="knob"></span>
+          </label>
+          <Help text="Switches this Wi-Fi band on or off. Turning it off disconnects every device using it." />
+        </div>
       </div>
 
       <div class="panel-b">

@@ -55,27 +55,42 @@
     <p class="hint" style="margin:0">Install the <span class="mono">mwan3</span> package (Software screen or <span class="mono">apk add mwan3</span>), then set it up here.</p>
   </div></div>
 {:else}
-  <div class="panel" style="max-width:720px"><div class="panel-b">
-    <div class="form-row"><div class="lbl">Mode<Help text="Failover: use the backup only when the primary goes down. Load balance: use both at once, spreading connections across them. Off: single connection as normal." /></div>
-      <div class="ctl"><select bind:value={state.mode}>
-        <option value="off">Off (single connection)</option>
-        <option value="failover">Failover (backup kicks in)</option>
-        <option value="balance">Load balance (use both)</option>
-      </select></div></div>
+  <div class="panel" style="max-width:720px">
+    <div class="panel-h">
+      <h2>Failover &amp; Load Balancing</h2>
+      <span class="statechip {state.mode === 'off' ? 'st-sched' : 'st-ok'}">
+        {state.mode === 'off' ? 'Off' : state.mode === 'failover' ? 'Failover Active' : 'Load Balance Active'}
+      </span>
+    </div>
+    <div class="panel-b">
+      {#if state.mode !== 'off'}
+        <div class="ro-box" style="margin-bottom:14px">
+          <div class="ro-row"><span class="ro-tag">{state.mode === 'balance' ? 'Uplink A' : 'Primary'}</span><span class="ro-val mono">{state.primary || '—'}</span></div>
+          <div class="ro-row"><span class="ro-tag">{state.mode === 'balance' ? 'Uplink B' : 'Backup'}</span><span class="ro-val mono">{state.backup || '—'}</span></div>
+          <div class="ro-row"><span class="ro-tag">Health check</span><span class="ro-sub">Pings 8.8.8.8 &amp; 1.1.1.1 via mwan3</span></div>
+        </div>
+      {/if}
+      <div class="form-row"><div class="lbl">Mode<Help text="Failover: use the backup only when the primary goes down. Load balance: use both at once, spreading connections across them. Off: single connection as normal." /></div>
+        <div class="ctl"><select bind:value={state.mode}>
+          <option value="off">Off (single connection)</option>
+          <option value="failover">Failover (backup kicks in)</option>
+          <option value="balance">Load balance (use both)</option>
+        </select></div></div>
 
-    {#if state.mode !== 'off'}
-      <div class="form-row"><div class="lbl">{state.mode === 'balance' ? 'First connection' : 'Primary'}<Help text="The connection used first. Health is checked by pinging 8.8.8.8 and 1.1.1.1." /></div>
-        <div class="ctl"><select bind:value={state.primary}>{#each state.candidates as c}<option value={c.name}>{c.name} ({c.proto})</option>{/each}</select></div></div>
-      <div class="form-row"><div class="lbl">{state.mode === 'balance' ? 'Second connection' : 'Backup'}<Help text="The other connection. In failover it's used only when the primary fails; in load balance it carries traffic too." /></div>
-        <div class="ctl"><select bind:value={state.backup}>{#each state.candidates as c}<option value={c.name}>{c.name} ({c.proto})</option>{/each}</select></div></div>
-    {/if}
+      {#if state.mode !== 'off'}
+        <div class="form-row"><div class="lbl">{state.mode === 'balance' ? 'First connection' : 'Primary'}<Help text="The connection used first. Health is checked by pinging 8.8.8.8 and 1.1.1.1." /></div>
+          <div class="ctl"><select bind:value={state.primary}>{#each state.candidates as c}<option value={c.name}>{c.name} ({c.proto})</option>{/each}</select></div></div>
+        <div class="form-row"><div class="lbl">{state.mode === 'balance' ? 'Second connection' : 'Backup'}<Help text="The other connection. In failover it's used only when the primary fails; in load balance it carries traffic too." /></div>
+          <div class="ctl"><select bind:value={state.backup}>{#each state.candidates as c}<option value={c.name}>{c.name} ({c.proto})</option>{/each}</select></div></div>
+      {/if}
 
-    {#if state.candidates.length < 2}
-      <p class="hint" style="margin:0 0 4px">Only one internet-type interface is configured. Add a second WAN (for example a USB modem or a second port) on the Internet screen first.</p>
-    {/if}
+      {#if state.candidates.length < 2}
+        <p class="hint" style="margin:0 0 4px">Only one internet-type interface is configured. Add a second WAN (for example a USB modem or a second port) on the Internet screen first.</p>
+      {/if}
 
-    <div class="form-actions"><button class="btn primary" on:click={apply} disabled={busy}>{busy ? 'Applying…' : 'Apply'}</button></div>
-  </div></div>
+      <div class="form-actions"><button class="btn primary" on:click={apply} disabled={busy}>{busy ? 'Applying…' : 'Apply'}</button></div>
+    </div>
+  </div>
   <details class="adv" style="max-width:720px"><summary>Advanced details</summary><div class="advb">Writes a clean <span class="mono">mwan3</span> config in <span class="mono">/etc/config/mwan3</span>: two tracked <span class="mono">interface</span>s (ping health check), two <span class="mono">member</span>s (equal metric = balance, stepped = failover), one <span class="mono">policy</span> and a catch-all <span class="mono">rule</span>. Applying rewrites these sections.</div></details>
   <LuciMap maxWidth="720px" rows={[
     { what: 'Failover / load-balance mode & primary / backup WAN interfaces', luci: 'Network → MultiWAN Manager (Interfaces / Members / Policies / Rules)', config: '/etc/config/mwan3' }

@@ -4,6 +4,8 @@
   import { login, UbusError } from '../lib/ubus';
   import { theme, toggleTheme } from '../lib/stores';
 
+  const version = __APP_VERSION__;
+
   let username = 'root';
   let password = '';
   let error = '';
@@ -71,13 +73,28 @@
           <small>OpenWrt UI</small>
         </span>
       </div>
-      <h2>Your router,<br />flux.</h2>
-      <p>All the power of your OpenWRT router, in an interface the whole household can use.</p>
+      <h2>Your router,<br />simplified.</h2>
+      <p>Full OpenWrt control in a clean, fast interface built for everyday use.</p>
       <ul class="auth-points">
-        <li><Icon name="i-shield" size={17} /> Signs in with your existing router account</li>
-        <li><Icon name="i-lock" size={17} /> Runs entirely on your router — nothing leaves your network</li>
-        <li><Icon name="i-check" size={17} /> LuCI keeps working, untouched</li>
+        <li>
+          <span class="auth-point-ic" aria-hidden="true"><Icon name="i-shield" size={16} /></span>
+          <span>Signs in with your existing router account</span>
+        </li>
+        <li>
+          <span class="auth-point-ic" aria-hidden="true"><Icon name="i-lock" size={16} /></span>
+          <span>Runs entirely on-device — nothing leaves your LAN</span>
+        </li>
+        <li>
+          <span class="auth-point-ic" aria-hidden="true"><Icon name="i-check" size={16} /></span>
+          <span>Full rollback safety; LuCI stays untouched</span>
+        </li>
       </ul>
+      <div class="auth-pills">
+        <span>Wi-Fi &amp; Mesh</span>
+        <span>Segments</span>
+        <span>Firewall</span>
+        <span>QoS</span>
+      </div>
     </div>
   </aside>
 
@@ -94,7 +111,8 @@
 
     <form bind:this={formEl} class="auth-card" on:submit|preventDefault={submit} novalidate>
       <div class="auth-card-head">
-        <span class="logo logo-lg"><Icon name="i-flux" size={36} /></span>
+        <span class="logo logo-lg"><Icon name="i-flux" size={34} /></span>
+        <div class="auth-mobile-brand">Flux · OpenWrt UI</div>
         <h1>Sign in</h1>
         <p>Use your router's admin credentials to continue.</p>
       </div>
@@ -159,7 +177,7 @@
         {/if}
       </button>
 
-      <p class="auth-foot">Press <kbd>Enter</kbd> to sign in.</p>
+      <p class="auth-foot">Press <kbd>Enter</kbd> to sign in · Flux {version}</p>
     </form>
   </main>
 </div>

@@ -105,7 +105,13 @@
 {#if reviewOpen}
   <div class="overlay" role="presentation" on:click={(e) => { if (e.target === e.currentTarget && !busy) reviewOpen = false; }}>
     <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="chg-title">
-      <h3 id="chg-title">Review pending changes</h3>
+      <div class="chg-head">
+        <span class="hcard-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-edit" /></svg></span>
+        <div>
+          <h3 id="chg-title">Review pending changes</h3>
+          {#if diffs.length}<span class="muted" style="font-size:12.5px">{diffs.length} staged change{diffs.length === 1 ? '' : 's'}</span>{/if}
+        </div>
+      </div>
       {#if loading}
         <p class="hint">Reading staged changes from the router…</p>
       {:else if !diffs.length}
@@ -113,8 +119,11 @@
       {:else}
         <ul class="diff-list">
           {#each diffs as d}
-            <li>
-              <span class="diff-sum">{d.summary}</span>
+            <li class="diff-card">
+              <div class="diff-top">
+                <span class="chip">{d.op}</span>
+                <span class="diff-sum">{d.summary}</span>
+              </div>
               {#if showRaw}
                 <code class="diff-raw">{d.op} {d.config}.{d.section}{d.option ? '.' + d.option : ''}{d.value ? ' = ' + d.value : ''}</code>
               {/if}
@@ -135,10 +144,19 @@
 {/if}
 
 <style>
-  .dlg { width: min(520px, 94vw); background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 24px; box-shadow: 0 30px 80px -20px rgba(0,0,0,.45); }
-  .dlg h3 { margin: 0 0 12px; font-size: 18px; }
-  .diff-list { margin: 0 0 14px; padding-left: 18px; max-height: 45vh; overflow-y: auto; display: grid; gap: 8px; font-size: 14px; }
-  .diff-raw { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+  .dlg { width: min(540px, 94vw); max-height: 92vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; box-shadow: 0 30px 80px -20px rgba(0,0,0,.45); }
+  .chg-head { display: flex; align-items: center; gap: 11px; margin-bottom: 14px; }
+  .chg-head .hcard-ic { width: 32px; height: 32px; border-radius: 9px; flex-shrink: 0; }
+  .dlg h3 { margin: 0; font-size: 17.5px; }
+  .diff-list { list-style: none; margin: 0 0 14px; padding: 0; max-height: 45vh; overflow-y: auto; display: grid; gap: 8px; font-size: 13.5px; }
+  .diff-card { padding: 9px 11px; border-radius: 10px; border: 1px solid var(--line-soft); background: var(--panel-2); }
+  .diff-top { display: flex; align-items: flex-start; gap: 8px; }
+  .diff-raw { display: block; color: var(--muted); font-size: 12px; margin-top: 4px; word-break: break-all; }
   .raw-chk { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); margin-bottom: 14px; cursor: pointer; }
-  .row { display: flex; gap: 10px; justify-content: flex-end; }
+  .row { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+  @media (max-width: 520px) {
+    .dlg { padding: 18px; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; }
+    .row > .btn.primary { grid-column: 1 / -1; }
+  }
 </style>

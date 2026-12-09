@@ -61,6 +61,13 @@
   let vlans: BridgeVlan[] = [];
   let bridges: string[] = ['br-lan'];
   let ifaces: NetInterfaceStatus[] = [];
+  let leaseQuery = '';
+  $: filteredLeases = leaseQuery.trim()
+    ? leases.filter((l) => {
+        const q = leaseQuery.trim().toLowerCase();
+        return (l.hostname || '').toLowerCase().includes(q) || l.ip.toLowerCase().includes(q) || l.mac.toLowerCase().includes(q);
+      })
+    : leases;
 
   let lanConfirmOpen = false;
   let lanConfirmWarnings: string[] = [];
@@ -435,8 +442,8 @@
   </div></div>
 {:else if tab === 'ifaces'}
   <div class="panel">
-    <div class="panel-h"><h2>Network Interfaces</h2><span class="sub">{ifaces.length} interfaces</span></div>
-    <div style="overflow-x:auto"><table class="clients">
+    <div class="panel-h"><h2>Network Interfaces</h2><span class="statechip {ifaces.some((i) => i.up) ? 'st-ok' : 'st-sched'}">{ifaces.filter((i) => i.up).length} / {ifaces.length} up</span></div>
+    <div class="tbl-desktop" style="overflow-x:auto"><table class="clients">
       <thead><tr><th>Interface</th><th>Protocol / Device</th><th>Addresses</th><th>Uptime</th><th style="text-align:right">Actions</th></tr></thead>
       <tbody>
         {#each ifaces as iface}
@@ -472,14 +479,57 @@
         {/if}
       </tbody>
     </table></div>
+    <div class="mcard-list">
+      {#each ifaces as iface}
+        <div class="mcard">
+          <div class="mcard-h">
+            <div>
+              <b>{iface.name}</b>
+              <div class="hint mono">{iface.proto}{iface.device ? ` · ${iface.device}` : ''}</div>
+            </div>
+            <span class="statechip {iface.up ? 'st-ok' : iface.pending ? 'st-paused' : 'st-sched'}">{iface.up ? 'Up' : iface.pending ? 'Connecting' : 'Down'}</span>
+          </div>
+          <div class="mcard-meta mono">
+            {#if iface.ipv4.length || iface.ipv6.length}
+              {#each iface.ipv4 as a}<span>{a}</span>{/each}
+              {#each iface.ipv6 as a}<span class="hint">{a}</span>{/each}
+            {:else}
+              <span>No IP assigned</span>
+            {/if}
+            {#if iface.up}<span>Up {formatUptime(iface.uptimeSec)}</span>{/if}
+          </div>
+          {#if !$session.readOnly}
+            <div class="mcard-actions">
+              {#if iface.up}
+                <button class="btn sm" on:click={() => runIfaceAction(iface.name, 'restart')} disabled={busy}>Restart</button>
+                <button class="btn sm ghost" on:click={() => runIfaceAction(iface.name, 'down')} disabled={busy}>Stop</button>
+              {:else}
+                <button class="btn sm primary" on:click={() => runIfaceAction(iface.name, 'up')} disabled={busy}>Start</button>
+              {/if}
+            </div>
+          {/if}
+        </div>
+      {/each}
+      {#if !ifaces.length}
+        <div class="mcard-empty">No logical network interfaces reported by netifd.</div>
+      {/if}
+    </div>
   </div>
 {:else if tab === 'leases'}
   <div class="panel">
-    <div class="panel-h"><h2>Active DHCP Leases</h2><span class="sub">{leases.length} active</span></div>
-    <div style="overflow-x:auto"><table class="clients">
+    <div class="panel-h">
+      <h2>Active DHCP Leases</h2>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <span class="statechip st-ok">{leases.length} active</span>
+        {#if leases.length > 0}
+          <input class="tsearch" type="search" placeholder="Search host, IP or MAC…" bind:value={leaseQuery} aria-label="Search DHCP leases" />
+        {/if}
+      </div>
+    </div>
+    <div class="tbl-desktop" style="overflow-x:auto"><table class="clients">
       <thead><tr><th>Hostname</th><th>IP Address</th><th>MAC</th><th>Expires</th><th style="text-align:right">Action</th></tr></thead>
       <tbody>
-        {#each leases as l}
+        {#each filteredLeases as l}
           <tr style="cursor:default">
             <td><b>{l.hostname || '(unnamed)'}</b></td>
             <td class="mono">{l.ip}</td>
@@ -492,9 +542,29 @@
             </td>
           </tr>
         {/each}
-        {#if !leases.length}<tr><td colspan="5" style="color:var(--muted);padding:22px">No active DHCP leases.</td></tr>{/if}
+        {#if !filteredLeases.length}<tr><td colspan="5" style="color:var(--muted);padding:22px">{leaseQuery.trim() ? 'No matching DHCP leases.' : 'No active DHCP leases.'}</td></tr>{/if}
       </tbody>
     </table></div>
+    <div class="mcard-list">
+      {#each filteredLeases as l}
+        <div class="mcard">
+          <div class="mcard-h">
+            <b>{l.hostname || '(unnamed)'}</b>
+            <span class="chip mono">{l.ip}</span>
+          </div>
+          <div class="mcard-meta mono">
+            <span>{l.mac}</span>
+            <span>Expires: {l.expiresSec > 0 ? Math.round(l.expiresSec / 60) + 'm' : '—'}</span>
+          </div>
+          {#if !$session.readOnly}
+            <div class="mcard-actions">
+              <button class="btn sm" on:click={() => makeStatic(l)} disabled={busy}>Make static</button>
+            </div>
+          {/if}
+        </div>
+      {/each}
+      {#if !filteredLeases.length}<div class="mcard-empty">{leaseQuery.trim() ? 'No matching DHCP leases.' : 'No active DHCP leases.'}</div>{/if}
+    </div>
   </div>
 {:else if tab === 'dns'}
   {#if dns}
@@ -552,11 +622,15 @@
   {/if}
 
   <div class="panel" style="max-width:760px;margin-bottom:16px">
-    <div class="panel-h"><h2>Local Hostnames</h2><span class="sub">{domains.length}</span></div>
+    <div class="panel-h"><h2>Local Hostnames</h2><span class="statechip {domains.length ? 'st-ok' : 'st-sched'}">{domains.length} configured</span></div>
     <div class="panel-b">
       {#each domains as d}
-        <div class="kv"><span class="l mono"><b>{d.name}</b></span><span class="r mono">{d.ip} {#if !$session.readOnly}<button class="btn icon-only ghost" on:click={() => delDhcp(d.id)}>✕</button>{/if}</span></div>
+        <div class="devrow2">
+          <div><b class="mono">{d.name}</b><small class="mono">{d.ip}</small></div>
+          {#if !$session.readOnly}<button class="btn sm ghost" on:click={() => delDhcp(d.id)} aria-label={`Remove ${d.name}`}>Remove</button>{/if}
+        </div>
       {/each}
+      {#if !domains.length}<p class="hint" style="margin:0 0 8px">No custom local hostnames added yet.</p>{/if}
       {#if !$session.readOnly}
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
           <input type="text" bind:value={domName} placeholder="nas.lan" style="flex:1;min-width:150px" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addDomain(); } }} />
@@ -568,11 +642,15 @@
   </div>
 
   <div class="panel" style="max-width:760px">
-    <div class="panel-h"><h2>CNAME Aliases</h2><span class="sub">{cnames.length}</span></div>
+    <div class="panel-h"><h2>CNAME Aliases</h2><span class="statechip {cnames.length ? 'st-ok' : 'st-sched'}">{cnames.length} configured</span></div>
     <div class="panel-b">
       {#each cnames as c}
-        <div class="kv"><span class="l mono"><b>{c.cname}</b> → {c.target}</span><span class="r">{#if !$session.readOnly}<button class="btn icon-only ghost" on:click={() => delDhcp(c.id)}>✕</button>{/if}</span></div>
+        <div class="devrow2">
+          <div><b class="mono">{c.cname}</b><small class="mono">→ {c.target}</small></div>
+          {#if !$session.readOnly}<button class="btn sm ghost" on:click={() => delDhcp(c.id)} aria-label={`Remove ${c.cname}`}>Remove</button>{/if}
+        </div>
       {/each}
+      {#if !cnames.length}<p class="hint" style="margin:0 0 8px">No CNAME aliases configured yet.</p>{/if}
       {#if !$session.readOnly}
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
           <input type="text" bind:value={cnAlias} placeholder="plex.lan" style="flex:1;min-width:150px" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addCname(); } }} />
@@ -584,10 +662,13 @@
   </div>
 {:else}
   <div class="panel" style="max-width:820px;margin-bottom:16px">
-    <div class="panel-h"><h2>Bridge VLANs (DSA)</h2><span class="sub">{vlans.length}</span></div>
+    <div class="panel-h"><h2>Bridge VLANs (DSA)</h2><span class="statechip {vlans.length ? 'st-ok' : 'st-sched'}">{vlans.length} active</span></div>
     <div class="panel-b">
       {#each vlans as v}
-        <div class="kv"><span class="l mono"><b>{v.device}.{v.vlan}</b></span><span class="r mono">{v.ports.join(', ')} {#if !$session.readOnly}<button class="btn icon-only ghost" on:click={() => delNet(v.id)}>✕</button>{/if}</span></div>
+        <div class="devrow2">
+          <div><b class="mono">{v.device}.{v.vlan}</b><small class="mono">Ports: {v.ports.join(', ') || 'none'}</small></div>
+          {#if !$session.readOnly}<button class="btn sm ghost" on:click={() => delNet(v.id)} aria-label={`Remove ${v.device}.${v.vlan}`}>Remove</button>{/if}
+        </div>
       {/each}
       {#if !vlans.length}<p class="hint" style="margin:0 0 10px">No bridge VLAN filtering sections configured yet.</p>{/if}
       {#if !$session.readOnly}
@@ -604,10 +685,13 @@
   </div>
 
   <div class="panel" style="max-width:820px">
-    <div class="panel-h"><h2>Static Routes</h2><span class="sub">{routes.length}</span></div>
+    <div class="panel-h"><h2>Static Routes</h2><span class="statechip {routes.length ? 'st-ok' : 'st-sched'}">{routes.length} configured</span></div>
     <div class="panel-b">
       {#each routes as r}
-        <div class="kv"><span class="l mono">{r.target} / {r.netmask}</span><span class="r mono">via {r.gateway} ({r.iface}) {#if !$session.readOnly}<button class="btn icon-only ghost" on:click={() => delNet(r.id)}>✕</button>{/if}</span></div>
+        <div class="devrow2">
+          <div><b class="mono">{r.target} / {r.netmask}</b><small class="mono">via {r.gateway} ({r.iface})</small></div>
+          {#if !$session.readOnly}<button class="btn sm ghost" on:click={() => delNet(r.id)} aria-label={`Remove route ${r.target}`}>Remove</button>{/if}
+        </div>
       {/each}
       {#if !routes.length}<p class="hint" style="margin:0 0 10px">No static routes configured.</p>{/if}
       {#if !$session.readOnly}

@@ -2,10 +2,10 @@
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import { paletteOpen, go, toggleTheme } from '../lib/stores';
-  import { QUICK_PAGES, pageMeta, buildPageSearchText, matchesQuery } from '../lib/nav';
+  import { QUICK_PAGES, pageMeta, navToneFor, buildPageSearchText, matchesQuery, type NavTone } from '../lib/nav';
   import { plugins } from '../lib/plugins';
 
-  interface Cmd { label: string; sub?: string; searchText: string; icon: string; cat: string; run: () => void; }
+  interface Cmd { label: string; sub?: string; searchText: string; icon: string; tone: NavTone; cat: string; run: () => void; }
 
   const pages: Cmd[] = QUICK_PAGES.map((p) => {
     const meta = pageMeta(p.id);
@@ -19,12 +19,13 @@
       sub,
       searchText: buildPageSearchText(p),
       icon: p.icon,
+      tone: navToneFor(p.id),
       cat: p.cat,
       run: () => go(p.id)
     };
   });
   const actions: Cmd[] = [
-    { label: 'Toggle dark / light theme', searchText: 'toggle dark light theme appearance', icon: 'i-moon', cat: 'Action', run: toggleTheme }
+    { label: 'Toggle dark / light theme', searchText: 'toggle dark light theme appearance', icon: 'i-moon', tone: 'violet', cat: 'Action', run: toggleTheme }
   ];
   $: pluginPages = $plugins
     .filter((p) => !QUICK_PAGES.some((qp) => qp.id === p.id))
@@ -32,6 +33,7 @@
       label: p.title,
       searchText: `${p.title} plugin`,
       icon: p.icon?.startsWith('i-') ? p.icon : 'i-plugin',
+      tone: 'violet',
       cat: 'Plugin',
       run: () => go(p.id)
     }));
@@ -40,6 +42,7 @@
     sub: p.title,
     searchText: `${c.label} ${p.title} plugin`,
     icon: 'i-plugin',
+    tone: 'violet',
     cat: 'Plugin',
     run: c.run
   })));
@@ -91,14 +94,14 @@
     <div class="cmdbox" role="dialog" aria-modal="true" aria-label="Search Flux">
       <div class="cmd-in">
         <Icon name="i-search" />
-        <input bind:this={input} bind:value={q} placeholder="Search settings, tools and actions…" spellcheck="false" autocomplete="off" />
+        <input type="text" bind:this={input} bind:value={q} placeholder="Search settings, tools and actions…" spellcheck="false" autocomplete="off" />
       </div>
       <div class="cmd-results">
         {#if filtered.length}
           {#each filtered as c, i}
             <button type="button" class="cmd-item" class:active={i === active} aria-current={i === active}
               on:click={() => run(c)} on:mousemove={() => (active = i)}>
-              <span class="ci"><Icon name={c.icon} size={16} /></span>
+              <span class="ci tone-{c.tone}" aria-hidden="true"><Icon name={c.icon} size={16} /></span>
               <span class="ct"><b>{c.label}</b>{#if c.sub}<small class="csub">{c.sub}</small>{/if}</span>
               <span class="cat">{c.cat}</span>
             </button>

@@ -115,7 +115,9 @@
       <div class="form-actions"><button class="btn" on:click={() => (showAdd = false)}>Cancel</button><button class="btn primary" on:click={add} disabled={busy}>{busy ? 'Adding…' : 'Add hostname'}</button></div>
     </div></div>
   {:else}
-    <button class="btn primary" on:click={() => (showAdd = true)}>Add a hostname</button>
+    <div style="max-width:720px;width:100%;margin:0 auto;display:flex;justify-content:center">
+      <button class="btn primary" on:click={() => (showAdd = true)}>+ Add a hostname</button>
+    </div>
   {/if}
 
   <details class="adv" style="max-width:720px;margin-top:16px"><summary>Advanced details</summary><div class="advb">Each hostname is a <span class="mono">config service</span> in <span class="mono">/etc/config/ddns</span> (ddns-scripts), checking the <span class="mono">wan</span> address every 10 minutes over HTTPS and updating the provider when it changes.</div></details>

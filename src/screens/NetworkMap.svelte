@@ -9,11 +9,11 @@
   } from '../lib/net';
   import { loadWireless, type WifiRadio } from '../lib/wireless';
   import { loadDnsAndRecords, type DnsCfg } from '../lib/lan';
-  import {
-    loadBlockedByMac, getDeviceStatusBadges, countDeviceControlFlags
-  } from '../lib/devices';
+  import { loadBlockedByMac, getDeviceStatusBadges, countDeviceControlFlags } from '../lib/devices';
   import { loadParental, type ParentalRule } from '../lib/parental';
   import { loadBandwidthState, type BandwidthLimit } from '../lib/bandwidth';
+  import { summarizeDowntime, type SpeedTestResult, type WanEvent } from '../lib/monitor';
+  import { call } from '../lib/ubus';
   import { formatSubnetRange } from '../lib/validate';
   import { go, inspectedDeviceMac, deviceConfigTick } from '../lib/stores';
   import { toast } from '../lib/toast';
@@ -44,6 +44,8 @@
   let prevPortBytes: Record<string, number> = {};
   let portTrafficActive: Record<string, boolean> = {};
   let selectedPort: string | null = null;
+  let wanEvents: WanEvent[] = [];
+  let latestSpeedTest: SpeedTestResult | null = null;
 
   function updatePortActivity(nextPorts: HardwareTelemetry['ports']) {
     const active: Record<string, boolean> = {};
@@ -137,7 +139,7 @@
 
   async function loadAll() {
     try {
-      const [b, s, w, c, r, h, devs, dnsRes, blk, pMap, bwState] = await Promise.all([
+      const [b, s, w, c, r, h, devs, dnsRes, blk, pMap, bwState, monSt] = await Promise.all([
         getBoard(),
         getSysInfo(),
         getWan(),
@@ -148,10 +150,15 @@
         loadDnsAndRecords().catch(() => null),
         loadBlockedByMac().catch(() => ({} as Record<string, boolean>)),
         loadParental().catch(() => ({} as Record<string, ParentalRule>)),
-        loadBandwidthState().catch(() => ({ limits: {} as Record<string, BandwidthLimit>, flowOffloading: false }))
+        loadBandwidthState().catch(() => ({ limits: {} as Record<string, BandwidthLimit>, flowOffloading: false })),
+        call<any>('flux.monitor', 'status', {}, { retries: 0 }).catch(() => null)
       ]);
       board = b; sys = s; wan = w; clients = c; radios = r; hw = h; diag = wifiDiag;
       blockedByMac = blk; parentalByMac = pMap; bwByMac = bwState.limits;
+      if (monSt?.available) {
+        wanEvents = Array.isArray(monSt.events) ? monSt.events : [];
+        latestSpeedTest = Array.isArray(monSt.results) && monSt.results.length ? monSt.results[0] : null;
+      }
       if (dnsRes) dnsCfg = dnsRes.dns;
       updateWanRate(devs, w.device);
       updatePortActivity(h.ports);
@@ -266,6 +273,7 @@
   $: wifiClientsCount = clients.filter((c) => c.band === '24' || c.band === '5' || c.band === '6').length;
   $: wiredClientsCount = clients.filter((c) => c.band === 'wired').length;
   $: flagSummary = countDeviceControlFlags({ blockedByMac, parentalByMac, bwByMac });
+  $: downtimeSummary = summarizeDowntime(wanEvents);
   $: conntrackPct = hw.conntrackCount != null && hw.conntrackMax ? Math.min(100, Math.round((hw.conntrackCount / hw.conntrackMax) * 100)) : null;
   $: activeDns = (() => {
     const custom = (dnsCfg?.servers ?? []).map((s) => s.trim()).filter((s) => s && !s.startsWith('/'));
@@ -288,6 +296,7 @@
     <p>Everything at a glance — status cards, connected devices, physical ports, and live topology.</p>
   </div>
   <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <button class="btn" on:click={() => go('speedlog')}>Speed &amp; Uptime</button>
     <button class="btn" on:click={() => go('wizard')}>Setup Wizard</button>
     <button class="btn" on:click={() => go('diag')}>Diagnostics</button>
   </div>
@@ -320,7 +329,9 @@
         {#if wan?.proto}<small class="mono">{wan.proto}</small>{/if}
       </div>
       <div class="hcard-foot">
-        <span class="hcard-sub mono">{wan?.gateway ? `GW ${wan.gateway}` : 'WAN link'}{wan?.uptimeSec ? ` · Up ${formatUptime(wan.uptimeSec)}` : ''}</span>
+        <span class="hcard-sub mono">
+          {wan?.gateway ? `GW ${wan.gateway}` : 'WAN link'}{wan?.uptimeSec ? ` · Up ${formatUptime(wan.uptimeSec)}` : ''}{downtimeSummary.outageCount > 0 ? ` · ${downtimeSummary.outageCount} outage${downtimeSummary.outageCount === 1 ? '' : 's'}` : ''}
+        </span>
         <span class="hcard-chev" aria-hidden="true">›</span>
       </div>
     </button>
@@ -373,7 +384,7 @@
       </div>
     </button>
 
-    <button class="hcard" type="button" on:click={() => go('traffic')}>
+    <button class="hcard" type="button" on:click={() => go('speedlog')}>
       <div class="hcard-top">
         <div class="hcard-id">
           <span class="hcard-ic tone-violet"><Icon name="i-qos" size={18} /></span>
@@ -392,7 +403,11 @@
         </div>
       </div>
       <div class="hcard-foot">
-        <span class="hcard-sub">Live WAN throughput &amp; QoS</span>
+        <span class="hcard-sub mono">
+          {latestSpeedTest
+            ? `Last test: ${Math.round(latestSpeedTest.downMbps)}/${Math.round(latestSpeedTest.upMbps)} Mbps`
+            : 'Live throughput · Speed & Uptime log'}
+        </span>
         <span class="hcard-chev" aria-hidden="true">›</span>
       </div>
     </button>
@@ -682,6 +697,9 @@
           {#if isPrivateIp(wan?.ipv4)}
             <div class="hint" style="margin-top:10px">Your ISP puts this router behind carrier-grade NAT. Port forwarding and DMZ cannot be reached from outside; Tailscale or outbound WireGuard still work.</div>
           {/if}
+          <div style="margin-top:12px">
+            <button class="btn sm" type="button" on:click={() => go('speedlog')}>Downtime &amp; Speed Log ›</button>
+          </div>
         {:else if selectedClient()}
           {@const c = selectedClient()}
           {@const macKey = c!.mac.toUpperCase()}

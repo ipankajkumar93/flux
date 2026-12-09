@@ -408,9 +408,12 @@
       {#each leds as led (led.id)}
         {@const rowDirty = origMap[led.id] && snapshot(led) !== origMap[led.id]}
         <div class="panel">
-          <div class="panel-h">
+          <div class="panel-h" style="flex-wrap:wrap">
             <h2>{led.name || led.sysfs || led.id}</h2>
-            {#if led.sysfs}<span class="sub mono">{led.sysfs}</span>{/if}
+            <div style="display:flex;align-items:center;gap:6px;margin-left:auto;flex-wrap:wrap">
+              <span class="statechip {led.trigger === 'none' && !led.defaultOn ? 'st-sched' : 'st-ok'}">{led.trigger === 'none' ? (led.defaultOn ? 'Always On' : 'Off') : led.trigger}</span>
+              {#if led.sysfs}<span class="sub mono">{led.sysfs}</span>{/if}
+            </div>
           </div>
           <div class="panel-b">
             <div class="form-row">
@@ -422,7 +425,7 @@
               <div class="lbl">LED Name<Help text="Physical LED under /sys/class/leds/." /></div>
               <div class="ctl">
                 {#if sysfsChoices.length}
-                  <select class="mono" bind:value={led.sysfs} on:change={() => onLedSysfsChange(led)} disabled={$session.readOnly || busy} style="min-width:200px">
+                  <select class="mono" bind:value={led.sysfs} on:change={() => onLedSysfsChange(led)} disabled={$session.readOnly || busy} style="width:min(280px,100%);min-width:0">
                     {#each Array.from(new Set([...sysfsChoices, ...(led.sysfs ? [led.sysfs] : [])])) as s}
                       <option value={s}>{s}</option>
                     {/each}
@@ -541,7 +544,7 @@
 />
 
 <style>
-  .led-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 16px; }
+  .led-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 16px; }
   .mode-dd { position: relative; width: min(280px, 100%); min-width: 0; }
   .mode-btn {
     width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px;

@@ -27,8 +27,8 @@ export const nav: NavGroup[] = [
       { id: 'hub-wifi', label: 'Wi-Fi & Mesh', icon: 'i-wifi', tone: 'accent', matches: ['hub-wifi', 'wireless', 'guest', 'iot', 'channels', 'extend', 'apmode', 'mesh'] },
       { id: 'hub-wan', label: 'Internet (WAN)', icon: 'i-wan', tone: 'good', matches: ['hub-wan', 'wan', 'dualwan', 'ddns', 'ipv6'] },
       { id: 'lan', label: 'Local Network', icon: 'i-lan', tone: 'cyan', matches: ['lan'] },
-      { id: 'segments', label: 'Network Segments', icon: 'i-lan', tone: 'violet', matches: ['segments'] },
-      { id: 'hub-traffic', label: 'Traffic & QoS', icon: 'i-qos', tone: 'violet', matches: ['hub-traffic', 'traffic', 'usage', 'qos'] },
+      { id: 'segments', label: 'Network Segments', icon: 'i-switch', tone: 'violet', matches: ['segments'] },
+      { id: 'hub-traffic', label: 'Traffic & QoS', icon: 'i-qos', tone: 'violet', matches: ['hub-traffic', 'traffic', 'speedlog', 'usage', 'qos'] },
       { id: 'hub-security', label: 'Security & Firewall', icon: 'i-shield', tone: 'warn', matches: ['hub-security', 'aiprotect', 'parental', 'portfwd', 'dmz', 'upnp', 'firewall'] },
       { id: 'hub-vpn', label: 'VPN', icon: 'i-vpn', tone: 'cyan', matches: ['hub-vpn', 'vpn', 'tailscale'] }
     ]
@@ -71,6 +71,7 @@ export const HUBS: Record<string, { title: string; tabs: HubTab[] }> = {
     title: 'Traffic & QoS',
     tabs: [
       { id: 'traffic', label: 'Live Monitor' },
+      { id: 'speedlog', label: 'Speed & Uptime' },
       { id: 'usage', label: 'Usage History' },
       { id: 'qos', label: 'Smart Queue (QoS)' }
     ]
@@ -144,8 +145,9 @@ export const QUICK_PAGES: QuickPage[] = [
   { id: 'ddns', label: 'Dynamic DNS', icon: 'i-wan', cat: 'Internet' },
   { id: 'ipv6', label: 'IPv6', icon: 'i-ipv6', cat: 'Internet' },
   { id: 'lan', label: 'LAN, DHCP, DNS & VLANs', pageTitle: 'Local Network (LAN)', icon: 'i-lan', cat: 'Network' },
-  { id: 'segments', label: 'Network Segments (VLANs & Wi-Fi)', icon: 'i-lan', cat: 'Network' },
+  { id: 'segments', label: 'Network Segments (VLANs & Wi-Fi)', icon: 'i-switch', cat: 'Network' },
   { id: 'traffic', label: 'Traffic Monitor', pageTitle: 'Live Traffic Monitor', icon: 'i-qos', cat: 'Traffic' },
+  { id: 'speedlog', label: 'Internet Speed & Downtime Log', pageTitle: 'Speed & Uptime', icon: 'i-qos', cat: 'Traffic' },
   { id: 'usage', label: 'Usage History', icon: 'i-qos', cat: 'Traffic' },
   { id: 'qos', label: 'QoS (Smart Queue)', pageTitle: 'Smart Queue (QoS)', icon: 'i-qos', cat: 'Traffic' },
   { id: 'aiprotect', label: 'Network Protection (Adblock)', pageTitle: 'Protection & Adblock', icon: 'i-shield', cat: 'Security' },
@@ -181,6 +183,15 @@ export function pageMeta(id: string): { tabLabel?: string; hubTitle?: string; na
     if (n) return { navLabel: n.label };
   }
   return {};
+}
+
+/** Resolve semantic icon tone matching Overview & Sidebar for any route/tab id. */
+export function navToneFor(id: string): NavTone {
+  for (const g of nav) {
+    const hit = g.items.find((it) => it.id === id || it.matches?.includes(id));
+    if (hit?.tone) return hit.tone;
+  }
+  return 'accent';
 }
 
 export function buildPageSearchText(p: QuickPage): string {

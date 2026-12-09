@@ -18,6 +18,7 @@
         "file": ["read", "stat"],
         "flux.clients": ["get"],
         "flux.mesh": ["info", "status", "nodes"],
+        "flux.monitor": ["status", "downtime_log", "speed_history", "capabilities"],
         "hostapd.*": ["get_clients"]
       },
       "uci": ["*"],
@@ -69,7 +70,8 @@
         "luci": ["setPassword", "setLocaltime"],
         "session": ["destroy"],
         "hostapd.*": ["del_client"],
-        "flux.mesh": ["set_roaming", "set_role", "join", "leave", "apply"]
+        "flux.mesh": ["set_roaming", "set_role", "join", "leave", "apply"],
+        "flux.monitor": ["probe_now", "run_speedtest", "clear_history"]
       },
       "uci": ["*"],
       "file": {
@@ -164,6 +166,7 @@
         "luci-rpc": ["getBoardJSON", "getNetworkDevices", "getHostHints", "getDHCPLeases", "getWirelessDevices"],
         "log": ["read"],
         "flux.clients": ["get"],
+        "flux.monitor": ["status", "downtime_log", "speed_history", "capabilities"],
         "hostapd.*": ["get_clients"]
       },
       "uci": ["system"]

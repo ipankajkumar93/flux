@@ -187,12 +187,16 @@
   {/if}
 
   <div class="panel" style="max-width:860px">
+    <div class="panel-h">
+      <h2>Configured Port Forwards</h2>
+      <span class="statechip {rules.some((r) => r.enabled) ? 'st-ok' : 'st-sched'}">{rules.filter((r) => r.enabled).length} active</span>
+    </div>
     <div class="panel-b" style="padding:12px">
       {#each rules as r}
         <div class="devrow2" style="cursor:default">
           <span class="ic"><Icon name="i-port" size={20} /></span>
           <span class="dn">
-            <b>{r.name || deviceName(r.destIp)}</b>
+            <b>{r.name || deviceName(r.destIp)} <span class="statechip {r.enabled ? 'st-ok' : 'st-paused'}" style="margin-left:6px">{r.enabled ? 'Active' : 'Paused'}</span></b>
             <small>{wanIp || 'wan'}:{r.port} → {deviceName(r.destIp)}{r.destPort && r.destPort !== r.port ? `:${r.destPort}` : ''} · {protoLabel(r.proto)}{r.srcIp ? ` · from ${r.srcIp}` : ''}</small>
           </span>
           {#if !$session.readOnly}

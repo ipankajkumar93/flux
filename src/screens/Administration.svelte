@@ -229,7 +229,8 @@
         <div class="ctl"><select value={cfg.zonename} on:change={onZone} disabled={$session.readOnly}>{#each timezones as t}<option value={t.zonename}>{t.zonename}</option>{/each}</select></div></div>
       {#if routerTime != null}
         <div class="form-row"><div class="lbl">Router clock</div>
-          <div class="ctl"><span class="mono">{new Date(routerTime * 1000).toLocaleString()}</span>
+          <div class="ctl" style="flex-wrap:wrap">
+            <div class="ro-box"><div class="ro-row"><span class="ro-tag">Time</span><span class="ro-val mono">{new Date(routerTime * 1000).toLocaleString()}</span></div></div>
             {#if !$session.readOnly}<button class="btn sm" type="button" on:click={syncTime} disabled={busy}>Sync with browser</button>{/if}
           </div>
         </div>
@@ -239,7 +240,7 @@
   </div>
 
   <div class="panel" style="max-width:740px;margin-bottom:18px">
-    <div class="panel-h"><h2>NTP Time Sync</h2></div>
+    <div class="panel-h"><h2>NTP Time Sync</h2><span class="statechip {ntpEnabled ? 'st-ok' : 'st-sched'}">{ntpEnabled ? 'Active' : 'Off'}</span></div>
     <div class="panel-b">
       <div class="form-row"><div class="lbl">Enable NTP client</div><div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={ntpEnabled} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div></div>
       {#if ntpEnabled}
@@ -273,7 +274,7 @@
 
   {#if ssh?.installed}
     <div class="panel" style="max-width:740px;margin-bottom:18px">
-      <div class="panel-h"><h2>SSH Access (Dropbear)</h2></div>
+      <div class="panel-h"><h2>SSH Access (Dropbear)</h2><span class="statechip st-ok">Port {ssh.port || '22'}</span></div>
       <div class="panel-b">
         <div class="form-row"><div class="lbl">SSH Port</div><div class="ctl"><input type="text" class="mono" bind:value={ssh.port} style="width:100px" disabled={$session.readOnly} /></div></div>
         <div class="form-row"><div class="lbl">Password authentication</div><div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={ssh.passwordAuth} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div></div>
@@ -325,7 +326,7 @@
   {/if}
 
   <div class="panel" style="max-width:740px;margin-bottom:18px">
-    <div class="panel-h"><h2>Scheduled reboot</h2><span class="sub">optional</span></div>
+    <div class="panel-h"><h2>Scheduled reboot</h2><span class="statechip {sched.enabled ? 'st-ok' : 'st-sched'}">{sched.enabled ? 'Active' : 'Optional'}</span></div>
     <div class="panel-b">
       <div class="form-row"><div class="lbl">Reboot automatically<Help text="Restart the router on a schedule. The network drops for about a minute." /></div>
         <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={sched.enabled} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div></div>

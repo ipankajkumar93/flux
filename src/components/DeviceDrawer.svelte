@@ -555,4 +555,7 @@
     opacity: .55;
     cursor: not-allowed;
   }
+  @media (max-width: 400px) {
+    .dr-grid2 { grid-template-columns: 1fr; }
+  }
 </style>

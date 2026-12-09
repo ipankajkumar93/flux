@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
+  import Icon from '../components/Icon.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import { loadUsb, setSmb, setDlna, ejectMount, shareablePath, type UsbState } from '../lib/usb';
   import { toast } from '../lib/toast';
@@ -86,17 +87,17 @@
   <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit);margin:0 0 14px">{error}</p><button class="btn primary" on:click={load}>Retry</button></div></div>
 {:else}
   <div class="panel" style="max-width:720px;margin-bottom:16px">
-    <div class="panel-h"><h2>Attached storage</h2><span class="sub">{state.mounts.length} mounted</span></div>
+    <div class="panel-h"><h2>Attached storage</h2><span class="statechip {state.mounts.length ? 'st-ok' : 'st-sched'}">{state.mounts.length} mounted</span></div>
     <div class="panel-b">
       {#if state.mounts.length}
         {#each state.mounts as m}
-          <div class="kv">
-            <span class="l mono"><b>{m.mountpoint}</b></span>
-            <span class="r mono">{m.device} · {m.fstype}
-              {#if !$session.readOnly && /^\/(mnt|media)\/[a-zA-Z0-9._-]+$/.test(m.mountpoint)}
-                <button class="btn sm" style="margin-left:8px" on:click={() => doEject(m.mountpoint)} disabled={busy}>Safe Eject</button>
-              {/if}
-            </span>
+          <div class="devrow2" style="cursor:default">
+            <span class="ic"><Icon name="i-services" size={18} /></span>
+            <span class="dn"><b class="mono">{m.mountpoint}</b><small class="mono">{m.device} · {m.fstype}</small></span>
+            <span class="statechip st-ok">Mounted</span>
+            {#if !$session.readOnly && /^\/(mnt|media)\/[a-zA-Z0-9._-]+$/.test(m.mountpoint)}
+              <button class="btn sm" on:click={() => doEject(m.mountpoint)} disabled={busy}>Safe Eject</button>
+            {/if}
           </div>
         {/each}
       {:else}
@@ -106,7 +107,10 @@
   </div>
 
   <div class="panel" style="max-width:720px;margin-bottom:16px">
-    <div class="panel-h"><h2>Network file sharing (SMB)</h2></div>
+    <div class="panel-h">
+      <h2>Network file sharing (SMB)</h2>
+      {#if state.smb.installed}<span class="statechip {state.smb.enabled ? 'st-ok' : 'st-sched'}">{state.smb.enabled ? 'Active' : 'Off'}</span>{/if}
+    </div>
     <div class="panel-b">
       {#if !state.smb.installed}
         <p class="hint" style="margin:0">Install <span class="mono">ksmbd-server</span> (or <span class="mono">samba4</span>) to share files with Windows, macOS and phones.</p>
@@ -134,7 +138,10 @@
   </div>
 
   <div class="panel" style="max-width:720px">
-    <div class="panel-h"><h2>Media server (DLNA)</h2></div>
+    <div class="panel-h">
+      <h2>Media server (DLNA)</h2>
+      {#if state.dlna.installed}<span class="statechip {state.dlna.enabled ? 'st-ok' : 'st-sched'}">{state.dlna.enabled ? 'Active' : 'Off'}</span>{/if}
+    </div>
     <div class="panel-b">
       {#if !state.dlna.installed}
         <p class="hint" style="margin:0">Install <span class="mono">minidlna</span> to stream media to TVs and players.</p>

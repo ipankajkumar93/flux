@@ -276,17 +276,21 @@
     </div>
   {/if}
   <div class="panel" style="margin-bottom:18px;max-width:720px">
-    <div class="panel-b" style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap">
-      <div>
-        <div style="font-weight:600;font-size:14px;display:flex;align-items:center">
-          Enable IoT Wi-Fi <Help text="Turns 2.4 GHz IoT Wi-Fi on or turns all IoT bands off. Optional 5 GHz keeps its own switch below." />
+    <div class="panel-h">
+      <div style="display:flex;align-items:center;gap:10px">
+        <span class="hcard-ic tone-warn" style="width:32px;height:32px;border-radius:9px" aria-hidden="true"><Icon name="i-cpu" size={17} /></span>
+        <div>
+          <h2>IoT Wi-Fi <Help text="Turns 2.4 GHz IoT Wi-Fi on or turns all IoT bands off. Optional 5 GHz keeps its own switch below." /></h2>
+          <div class="hint" style="margin-top:2px">{statusSummary(nets)}</div>
         </div>
-        <div class="hint" style="margin-top:2px">{statusSummary(nets)}</div>
       </div>
-      <label class="toggle" aria-label="Enable IoT Wi-Fi">
-        <input type="checkbox" checked={enabledCount > 0} disabled={busy || $session.readOnly} on:change={(e) => { void toggleMaster(e.currentTarget.checked); }} />
-        <span class="track"></span><span class="knob"></span>
-      </label>
+      <div style="display:flex;align-items:center;gap:10px">
+        <span class="statechip {enabledCount > 0 ? 'st-ok' : 'st-sched'}">{enabledCount > 0 ? 'Active' : 'Off'}</span>
+        <label class="toggle" aria-label="Enable IoT Wi-Fi">
+          <input type="checkbox" checked={enabledCount > 0} disabled={busy || $session.readOnly} on:change={(e) => { void toggleMaster(e.currentTarget.checked); }} />
+          <span class="track"></span><span class="knob"></span>
+        </label>
+      </div>
     </div>
   </div>
 

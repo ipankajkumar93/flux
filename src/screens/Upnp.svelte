@@ -59,20 +59,26 @@
     <button class="btn primary" on:click={() => go('software')}>Open Software ›</button>
   </div></div>
 {:else}
-  <div class="panel" style="max-width:740px;margin-bottom:16px"><div class="panel-b">
-    <div class="form-row"><div class="lbl">Allow automatic port opening<Help text="Lets consoles and apps request inbound ports on demand." /></div>
-      <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={state.enabled} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div></div>
-    {#if state.enabled}
-      <div class="form-row"><div class="lbl">Secure mode<Help text="A device may only open ports to itself, not other devices. Keep on." /></div>
-        <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={state.secure} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div></div>
-    {/if}
-    {#if !$session.readOnly}<div class="form-actions"><button class="btn primary" on:click={apply} disabled={busy}>{busy ? 'Applying…' : 'Apply'}</button></div>{/if}
-  </div></div>
+  <div class="panel" style="max-width:740px;margin-bottom:16px">
+    <div class="panel-h">
+      <h2>UPnP Service</h2>
+      <span class="statechip {state.enabled ? 'st-ok' : 'st-sched'}">{state.enabled ? 'Active' : 'Off'}</span>
+    </div>
+    <div class="panel-b">
+      <div class="form-row"><div class="lbl">Allow automatic port opening<Help text="Lets consoles and apps request inbound ports on demand." /></div>
+        <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={state.enabled} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div></div>
+      {#if state.enabled}
+        <div class="form-row"><div class="lbl">Secure mode<Help text="A device may only open ports to itself, not other devices. Keep on." /></div>
+          <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={state.secure} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div></div>
+      {/if}
+      {#if !$session.readOnly}<div class="form-actions"><button class="btn primary" on:click={apply} disabled={busy}>{busy ? 'Applying…' : 'Apply'}</button></div>{/if}
+    </div>
+  </div>
 
   {#if state.enabled}
     <div class="panel" style="max-width:740px">
-      <div class="panel-h"><h2>Active UPnP Port Mappings</h2><span class="sub">{state.leases.length} active</span></div>
-      <div style="overflow-x:auto"><table class="clients">
+      <div class="panel-h"><h2>Active UPnP Port Mappings</h2><span class="statechip {state.leases.length ? 'st-ok' : 'st-sched'}">{state.leases.length} active</span></div>
+      <div class="tbl-desktop" style="overflow-x:auto"><table class="clients">
         <thead><tr><th>App / Description</th><th>External</th><th>Internal</th><th>Proto</th></tr></thead>
         <tbody>
           {#each state.leases as l}
@@ -88,6 +94,22 @@
           {/if}
         </tbody>
       </table></div>
+      <div class="mcard-list">
+        {#each state.leases as l}
+          <div class="mcard">
+            <div class="mcard-h">
+              <b>{l.desc || 'App mapping'}</b>
+              <span class="chip mono">{l.proto}</span>
+            </div>
+            <div class="mcard-meta mono">
+              <span>:{l.extPort} → {l.intIp}:{l.intPort}</span>
+            </div>
+          </div>
+        {/each}
+        {#if !state.leases.length}
+          <div class="mcard-empty">No active UPnP port mappings right now.</div>
+        {/if}
+      </div>
     </div>
   {/if}
 

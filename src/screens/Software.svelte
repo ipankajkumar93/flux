@@ -286,7 +286,7 @@
         </div>
       {/if}
 
-      <div style="overflow-x:auto"><table class="clients">
+      <div class="tbl-desktop" style="overflow-x:auto"><table class="clients">
         <thead><tr><th>Package</th><th>Version</th><th style="text-align:right">Action</th></tr></thead>
         <tbody>
           {#each filtered.slice(0, 200) as p}
@@ -306,6 +306,27 @@
           {#if !filtered.length}<tr><td colspan="3" style="color:var(--muted);padding:22px">No matching packages installed.</td></tr>{/if}
         </tbody>
       </table></div>
+      <div class="mcard-list">
+        {#each filtered.slice(0, 200) as p}
+          <div class="mcard">
+            <div class="mcard-h">
+              <div><b style="font-weight:600">{p.name}</b>{#if p.notable}<span class="appbadge">{p.notable.label}</span>{/if}</div>
+              <span class="chip mono">{p.version}</span>
+            </div>
+            {#if p.notable?.screen || (list.pm && !$session.readOnly)}
+              <div class="mcard-actions">
+                {#if p.notable?.screen}
+                  <button class="btn sm" on:click={() => go(p.notable?.screen ?? 'map')}>Open</button>
+                {/if}
+                {#if list.pm && !$session.readOnly}
+                  <button class="btn sm ghost" on:click={() => (removeTarget = p.name)} disabled={pkgBusy}>Remove</button>
+                {/if}
+              </div>
+            {/if}
+          </div>
+        {/each}
+        {#if !filtered.length}<div class="mcard-empty">No matching packages installed.</div>{/if}
+      </div>
     </div>
   {/if}
 {/if}
@@ -334,7 +355,7 @@
 />
 
 <style>
-  .appgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+  .appgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(225px, 100%), 1fr)); gap: 12px; }
   .appcard { text-align: left; padding: 13px 14px; border: 1px solid var(--line-soft); border-radius: 12px; background: var(--panel-2); display: flex; flex-direction: column; }
   .appname { font-weight: 700; font-size: 14.5px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
   .apphint { color: var(--muted); font-size: 13px; margin-top: 4px; flex: 1; }

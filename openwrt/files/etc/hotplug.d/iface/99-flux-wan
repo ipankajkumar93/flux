@@ -1,0 +1,117 @@
+#!/bin/sh
+# 99-flux-wan — OpenWrt 25.12 netifd interface hotplug logger for Flux.
+# Logs dynamic WAN interface up/down state transitions to RAM (/tmp) without
+# flash wear, and mirrors capped history to /etc/flux/wan-history.json only
+# when flux.monitor.persist_flash='1' and a transition occurs.
+
+[ -n "${INTERFACE}" ] || exit 0
+case "${ACTION}" in
+	ifup|ifdown|ifupdate) ;;
+	*) exit 0 ;;
+esac
+
+RAM_LOG="/tmp/flux-wan-events.jsonl"
+FLASH_LOG="/etc/flux/wan-history.json"
+DOWN_DIR="/tmp/flux-wan-down"
+
+# Reject non-UCI interface names defensively.
+case "${INTERFACE}" in
+	*[!a-zA-Z0-9_]*|lo|lan|guest*|iot*|seg_*) exit 0 ;;
+esac
+
+# Dynamically determine if INTERFACE is a WAN-role interface (never hardcode eth/wan).
+is_wan_iface() {
+	local iface="$1" found=0
+	# 1. Check firewall zones whose name starts with or equals 'wan'
+	for z in $(uci -q show firewall 2>/dev/null | sed -n 's/^firewall\.\([^.]*\)=zone$/\1/p'); do
+		local zname
+		zname="$(uci -q get "firewall.${z}.name" 2>/dev/null)"
+		case "${zname}" in
+			wan|wan*)
+				for net in $(uci -q get "firewall.${z}.network" 2>/dev/null); do
+					[ "${net}" = "${iface}" ] && found=1
+				done
+				;;
+		esac
+	done
+	[ "${found}" = "1" ] && return 0
+
+	# 2. Fallback: mwan3 configured tracked interfaces
+	if uci -q get "mwan3.${iface}" >/dev/null 2>&1; then
+		return 0
+	fi
+
+	# 3. Fallback: standard netifd wan / wwan naming if no firewall config exists
+	case "${iface}" in
+		wan|wan6|wwan|wwan*|wan_*) return 0 ;;
+	esac
+	return 1
+}
+
+is_wan_iface "${INTERFACE}" || exit 0
+
+mkdir -p "${DOWN_DIR}" 2>/dev/null
+now_ts="$(date +%s 2>/dev/null || echo 0)"
+down_stamp="${DOWN_DIR}/${INTERFACE}"
+ip4="$(ip -4 addr show dev "${DEVICE:-$INTERFACE}" 2>/dev/null | awk '/inet /{sub(/\/.*/,"",$2); print $2; exit}')"
+
+# Determine if any interface holds a default route (useful for Dual-WAN resilience).
+any_default=0
+if ip -4 route show default 2>/dev/null | grep -q '^default '; then
+	any_default=1
+elif ip -6 route show default 2>/dev/null | grep -q '^default '; then
+	any_default=1
+fi
+
+write_event() {
+	local ev_type="$1" dur="$2"
+	local line
+	line="$(printf '{"ts":%s,"iface":"%s","action":"%s","ip":"%s","durationSec":%s,"anyWanUp":%s,"source":"hotplug"}' \
+		"${now_ts}" "${INTERFACE}" "${ev_type}" "${ip4}" "${dur}" "${any_default}")"
+	printf '%s\n' "${line}" >> "${RAM_LOG}" 2>/dev/null
+	if [ -f "${RAM_LOG}" ]; then
+		local count
+		count="$(wc -l < "${RAM_LOG}" 2>/dev/null || echo 0)"
+		if [ "${count}" -gt 200 ] 2>/dev/null; then
+			tail -n 200 "${RAM_LOG}" > "${RAM_LOG}.tmp" 2>/dev/null && mv "${RAM_LOG}.tmp" "${RAM_LOG}" 2>/dev/null
+		fi
+	fi
+	if [ "$(uci -q get flux.monitor.persist_flash 2>/dev/null)" = "1" ]; then
+		mkdir -p /etc/flux 2>/dev/null
+		tail -n 50 "${RAM_LOG}" > "${FLASH_LOG}.tmp" 2>/dev/null && mv "${FLASH_LOG}.tmp" "${FLASH_LOG}" 2>/dev/null
+	fi
+}
+
+case "${ACTION}" in
+	ifdown)
+		if [ ! -f "${down_stamp}" ]; then
+			printf '%s\n' "${now_ts}" > "${down_stamp}" 2>/dev/null
+			write_event "down" "0"
+		fi
+		;;
+	ifup)
+		dur=0
+		if [ -f "${down_stamp}" ]; then
+			start_ts="$(cat "${down_stamp}" 2>/dev/null || echo 0)"
+			if [ "${start_ts}" -gt 0 ] 2>/dev/null && [ "${now_ts}" -ge "${start_ts}" ] 2>/dev/null; then
+				dur=$((now_ts - start_ts))
+			fi
+			rm -f "${down_stamp}" 2>/dev/null
+			write_event "up" "${dur}"
+		elif [ ! -f "${RAM_LOG}" ] || ! grep -q "\"iface\":\"${INTERFACE}\"" "${RAM_LOG}" 2>/dev/null; then
+			write_event "up" "0"
+		fi
+		;;
+	ifupdate)
+		# Only record if we were waiting on a down stamp and default route came back.
+		if [ -f "${down_stamp}" ] && [ -n "${ip4}" ]; then
+			start_ts="$(cat "${down_stamp}" 2>/dev/null || echo 0)"
+			dur=0
+			[ "${start_ts}" -gt 0 ] 2>/dev/null && [ "${now_ts}" -ge "${start_ts}" ] 2>/dev/null && dur=$((now_ts - start_ts))
+			rm -f "${down_stamp}" 2>/dev/null
+			write_event "up" "${dur}"
+		fi
+		;;
+esac
+
+exit 0

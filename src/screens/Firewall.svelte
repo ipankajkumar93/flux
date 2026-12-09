@@ -222,8 +222,8 @@
 {:else}
   <!-- Compact Zone Matrix -->
   <div class="panel" style="margin-bottom:18px">
-    <div class="panel-h"><h2>Network Zones</h2><span class="sub">fw4 / nftables</span></div>
-    <div style="overflow-x:auto"><table class="clients">
+    <div class="panel-h"><h2>Network Zones</h2><span class="statechip st-ok">{zones.length} fw4 zones</span></div>
+    <div class="tbl-desktop" style="overflow-x:auto"><table class="clients">
       <thead><tr><th>Zone (Networks)</th><th>Incoming</th><th>Outgoing</th><th>Forward</th><th>NAT (Masq)</th><th style="text-align:right"></th></tr></thead>
       <tbody>
         {#each zones as z, i}
@@ -242,6 +242,26 @@
         {/each}
       </tbody>
     </table></div>
+    <div class="mcard-list">
+      {#each zones as z, i}
+        <div class="mcard">
+          <div class="mcard-h">
+            <div><span class="chip">{z.name}</span> <span class="hint mono">{z.networks.join(', ') || 'none'}</span></div>
+            <label class="toggle" aria-label="NAT masquerading for {z.name}"><input type="checkbox" bind:checked={zones[i].masq} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label>
+          </div>
+          <div class="fw-zgrid">
+            <label class="fw-zf"><span class="hint">Incoming</span><select bind:value={zones[i].input} disabled={$session.readOnly}>{#each POLICIES as p}<option value={p}>{p}</option>{/each}</select></label>
+            <label class="fw-zf"><span class="hint">Outgoing</span><select bind:value={zones[i].output} disabled={$session.readOnly}>{#each POLICIES as p}<option value={p}>{p}</option>{/each}</select></label>
+            <label class="fw-zf"><span class="hint">Forward</span><select bind:value={zones[i].forward} disabled={$session.readOnly}>{#each POLICIES as p}<option value={p}>{p}</option>{/each}</select></label>
+          </div>
+          {#if !$session.readOnly}
+            <div class="mcard-actions" style="justify-content:flex-end">
+              <button class="btn sm primary" on:click={() => applyZone(i)} disabled={!dirty(i) || busy}>Apply {z.name}</button>
+            </div>
+          {/if}
+        </div>
+      {/each}
+    </div>
   </div>
 
   <!-- Editable Zone Forwarding -->
@@ -267,13 +287,15 @@
 
   <!-- Traffic Rules -->
   <div class="panel" style="margin-bottom:18px">
-    <div class="panel-h"><h2>Traffic rules</h2>
+    <div class="panel-h">
+      <h2>Traffic rules</h2>
+      <span class="statechip {rules.some((r) => r.enabled) ? 'st-ok' : 'st-sched'}">{rules.filter((r) => r.enabled).length} active</span>
       {#if !$session.readOnly}
         <button class="btn sm" style="margin-left:auto" on:click={newRule} disabled={busy || !!draft}>+ Add rule</button>
       {/if}
     </div>
     <div class="panel-b" style="padding-top:0">
-      <div style="overflow-x:auto"><table class="clients">
+      <div class="tbl-desktop" style="overflow-x:auto"><table class="clients">
         <thead><tr><th>Name</th><th>From → To</th><th>Match</th><th>Action</th><th style="text-align:right"></th></tr></thead>
         <tbody>
           {#if draft}
@@ -333,6 +355,55 @@
           {/if}
         </tbody>
       </table></div>
+      <div class="mcard-list" style="padding:12px 0 0">
+        {#if draft}
+          <div class="mcard sel">
+            <div class="mcard-h"><b>{editId ? 'Edit Rule' : 'New Traffic Rule'}</b></div>
+            <input type="text" bind:value={draft.name} placeholder="Rule name (e.g. Allow SSH)" />
+            <div class="fw-zgrid">
+              <label class="fw-zf"><span class="hint">From zone</span><select bind:value={draft.src}><option value="">any</option>{#each zones as z}<option value={z.name}>{z.name}</option>{/each}</select></label>
+              <label class="fw-zf"><span class="hint">To zone</span><select bind:value={draft.dest}><option value="">router</option>{#each zones as z}<option value={z.name}>{z.name}</option>{/each}</select></label>
+              <label class="fw-zf"><span class="hint">Action</span><select bind:value={draft.target}>{#each POLICIES as p}<option value={p}>{p}</option>{/each}</select></label>
+            </div>
+            <div class="fw-zgrid">
+              <label class="fw-zf"><span class="hint">Protocol</span><select bind:value={draft.proto}>{#each PROTOS as p}<option value={p.v}>{p.label}</option>{/each}</select></label>
+              <div class="fw-zf" style="grid-column:span 2"><span class="hint">Dest ports</span><TagInput bind:value={draft.destPort} sep=" " placeholder="80, 443" validate={isPortOrRange} compact /></div>
+            </div>
+            <div class="mcard-actions">
+              <button class="btn sm primary" on:click={() => void saveDraft()} disabled={busy}>Save</button>
+              <button class="btn sm ghost" on:click={() => { draft = null; editId = null; }} disabled={busy}>Cancel</button>
+            </div>
+          </div>
+        {/if}
+        {#each rules as r, idx (r.id)}
+          <div class="mcard" style={!r.enabled ? 'opacity:.62' : ''}>
+            <div class="mcard-h">
+              <b>{r.name || '(unnamed)'}</b>
+              <div style="display:flex;align-items:center;gap:6px">
+                <span class="chip">{r.target}</span>
+                <span class="statechip {r.enabled ? 'st-ok' : 'st-paused'}">{r.enabled ? 'On' : 'Off'}</span>
+              </div>
+            </div>
+            <div class="mcard-meta mono">
+              <span>{r.src || 'any'} → {r.dest || 'any'}</span>
+              <span>{r.proto === 'all' ? 'any' : r.proto}{r.destPort ? `:${r.destPort}` : ''}</span>
+              {#if r.srcMac || r.srcIp || r.srcPort}<span>from {[r.srcMac, r.srcIp, r.srcPort && ':' + r.srcPort].filter(Boolean).join(' ')}</span>{/if}
+            </div>
+            {#if !$session.readOnly}
+              <div class="mcard-actions">
+                <button class="btn sm" on:click={() => editRule(r)} disabled={busy}>Edit</button>
+                <button class="btn sm" on:click={() => toggleRule(r)} disabled={busy}>{r.enabled ? 'Disable' : 'Enable'}</button>
+                <button class="btn icon-only ghost" on:click={() => moveRule(idx, -1)} disabled={busy || idx === 0} title="Move up">↑</button>
+                <button class="btn icon-only ghost" on:click={() => moveRule(idx, 1)} disabled={busy || idx === rules.length - 1} title="Move down">↓</button>
+                <button class="btn icon-only ghost" on:click={() => removeRule(r)} disabled={busy} title="Delete">✕</button>
+              </div>
+            {/if}
+          </div>
+        {/each}
+        {#if !rules.length && !draft}
+          <div class="mcard-empty">No custom rules yet. Device blocks and parental schedules are managed on their own screens.</div>
+        {/if}
+      </div>
     </div>
   </div>
 
@@ -377,6 +448,13 @@
   </ul>
   <p class="hint" style="margin:0">If this rule blocks your connection to Flux, OpenWrt will roll back the change automatically.</p>
 </Modal>
+
+<style>
+  .fw-zgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .fw-zf { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .fw-zf select { width: 100%; min-width: 0; }
+  @media (max-width: 420px) { .fw-zgrid { grid-template-columns: 1fr 1fr; } }
+</style>
 
 <style>
   .chip-x { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 0 2px; font-size: 11px; }

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, tick } from 'svelte';
+  import Icon from './Icon.svelte';
   import { portal } from '../lib/uiMotion';
 
   // Reusable accessible confirmation modal (replaces native browser confirm()).
@@ -65,7 +66,10 @@
     on:click={(e) => { if (e.target === e.currentTarget && !busy) onCancel(); }}
   >
     <div bind:this={dlg} class="dlg" role="dialog" aria-modal="true" aria-labelledby="mdl-title">
-      <h3 id="mdl-title">{title}</h3>
+      <div class="mdl-head">
+        <span class="hcard-ic {danger ? 'tone-crit' : ''}" aria-hidden="true"><Icon name={danger ? 'i-warn' : 'i-info'} size={18} /></span>
+        <h3 id="mdl-title">{title}</h3>
+      </div>
       {#if message}<p>{message}</p>{/if}
       <slot />
       {#if requireText}
@@ -88,9 +92,16 @@
 {/if}
 
 <style>
-  .dlg { width: min(460px, 92vw); background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 24px; box-shadow: 0 30px 80px -20px rgba(0,0,0,.45); }
-  .dlg h3 { margin: 0 0 8px; font-size: 18px; }
-  .dlg p { margin: 0 0 16px; color: var(--ink-dim); font-size: 14.5px; line-height: 1.55; }
+  .dlg { width: min(460px, 94vw); max-height: 92vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; box-shadow: 0 30px 80px -20px rgba(0,0,0,.45); }
+  .mdl-head { display: flex; align-items: center; gap: 11px; margin-bottom: 10px; }
+  .mdl-head .hcard-ic { width: 32px; height: 32px; border-radius: 9px; flex-shrink: 0; }
+  .dlg h3 { margin: 0; font-size: 17.5px; }
+  .dlg p { margin: 0 0 16px; color: var(--ink-dim); font-size: 14px; line-height: 1.55; }
   .req-box { margin: 0 0 16px; display: grid; gap: 6px; font-size: 13.5px; color: var(--ink-dim); }
-  .row { display: flex; gap: 10px; justify-content: flex-end; margin-top: 8px; }
+  .row { display: flex; gap: 10px; justify-content: flex-end; margin-top: 12px; flex-wrap: wrap; }
+  @media (max-width: 520px) {
+    .dlg { padding: 18px; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; }
+    .row > :only-child { grid-column: 1 / -1; }
+  }
 </style>

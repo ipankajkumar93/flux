@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
+  import Icon from './Icon.svelte';
   import { portal } from '../lib/uiMotion';
   import {
     unsavedPrompt,
@@ -32,7 +33,10 @@
     on:click={(e) => { if (e.target === e.currentTarget && !$unsavedPrompt.busy) cancelUnsavedPrompt(); }}
   >
     <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="unsaved-title">
-      <h3 id="unsaved-title">Unsaved changes</h3>
+      <div class="un-head">
+        <span class="hcard-ic tone-warn" aria-hidden="true"><Icon name="i-warn" size={18} /></span>
+        <h3 id="unsaved-title">Unsaved changes</h3>
+      </div>
       <p>{labelText}</p>
       <div class="row">
         <button class="btn" type="button" on:click={cancelUnsavedPrompt} disabled={$unsavedPrompt.busy}>Cancel</button>
@@ -47,14 +51,23 @@
 
 <style>
   .dlg {
-    width: min(460px, 92vw);
+    width: min(460px, 94vw);
+    max-height: 92vh;
+    overflow-y: auto;
     background: var(--panel);
     border: 1px solid var(--line);
-    border-radius: 16px;
-    padding: 24px;
+    border-radius: var(--radius);
+    padding: 22px;
     box-shadow: 0 30px 80px -20px rgba(0,0,0,.45);
   }
-  .dlg h3 { margin: 0 0 8px; font-size: 18px; }
-  .dlg p { margin: 0 0 18px; color: var(--ink-dim); font-size: 14.5px; line-height: 1.55; }
+  .un-head { display: flex; align-items: center; gap: 11px; margin-bottom: 10px; }
+  .un-head .hcard-ic { width: 32px; height: 32px; border-radius: 9px; flex-shrink: 0; }
+  .dlg h3 { margin: 0; font-size: 17.5px; }
+  .dlg p { margin: 0 0 18px; color: var(--ink-dim); font-size: 14px; line-height: 1.55; }
   .row { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+  @media (max-width: 520px) {
+    .dlg { padding: 18px; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; }
+    .row > .btn.primary { grid-column: 1 / -1; }
+  }
 </style>

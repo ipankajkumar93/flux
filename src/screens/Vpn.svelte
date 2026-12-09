@@ -216,9 +216,9 @@
         <div class="panel"><div class="panel-b"><p class="hint" style="margin:0">No OpenVPN server instance found in <span class="mono">/etc/config/openvpn</span>.</p></div></div>
       {/if}
       {#each serverOvpn as o}
-        <div class="panel" style="max-width:780px;margin-bottom:16px"><div class="panel-b" style="display:flex;align-items:center;gap:14px">
+        <div class="panel" style="max-width:780px;margin-bottom:16px"><div class="panel-b" style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
           <div class="devicon"><Icon name="i-vpn" size={22} /></div>
-          <div style="flex:1"><b>{o.name}</b><div class="hint">OpenVPN · {o.role}</div></div>
+          <div style="flex:1;min-width:160px"><b>{o.name}</b> <span class="statechip {o.enabled ? 'st-ok' : 'st-sched'}" style="margin-left:6px">{o.enabled ? 'Active' : 'Off'}</span><div class="hint">OpenVPN · {o.role}</div></div>
           <label class="toggle"><input type="checkbox" checked={o.enabled} disabled={$session.readOnly} on:change={(e) => wrap(() => setOvpnEnabled(o.id, e.currentTarget.checked), 'Saved')} /><span class="track"></span><span class="knob"></span></label>
           {#if !$session.readOnly}<button class="btn sm" on:click={() => wrap(() => deleteOvpn(o.id), 'Removed')} disabled={busy}>Remove</button>{/if}
         </div></div>
@@ -228,11 +228,11 @@
     {#each [...clientWg.map((w) => ({ kind: 'wg', id: w.id, name: w.name, sub: 'WireGuard · ' + (w.disabled ? 'off' : 'on'), enabled: !w.disabled })), ...clientOvpn.map((o) => ({ kind: 'ovpn', id: o.id, name: o.name, sub: 'OpenVPN · ' + (o.enabled ? 'on' : 'off'), enabled: o.enabled }))] as c}
       <div class="devrow2" style="cursor:default;max-width:780px">
         <span class="ic"><Icon name="i-vpn" size={18} /></span>
-        <span class="dn"><b>{c.name}</b><small>{c.sub}</small></span>
+        <span class="dn"><b>{c.name} <span class="statechip {c.enabled ? 'st-ok' : 'st-sched'}" style="margin-left:6px">{c.enabled ? 'Connected' : 'Off'}</span></b><small>{c.sub}</small></span>
         <label class="toggle"><input type="checkbox" checked={c.enabled} disabled={$session.readOnly || busy}
           on:change={(e) => wrap(() => c.kind === 'wg' ? setWgEnabled(c.id, e.currentTarget.checked) : setOvpnEnabled(c.id, e.currentTarget.checked), e.currentTarget.checked ? 'Connected' : 'Disconnected')} /><span class="track"></span><span class="knob"></span></label>
         {#if !$session.readOnly}
-          <button class="btn sm" style="margin-left:8px" on:click={() => wrap(() => c.kind === 'wg' ? deleteWgClient(c.id) : deleteOvpn(c.id), 'Removed')} disabled={busy}>Remove</button>
+          <button class="btn sm" style="margin-left:4px" on:click={() => wrap(() => c.kind === 'wg' ? deleteWgClient(c.id) : deleteOvpn(c.id), 'Removed')} disabled={busy}>Remove</button>
         {/if}
       </div>
     {/each}
@@ -261,8 +261,10 @@
         <div class="panel-h"><h2>Device Routing Policies</h2><span class="sub">pbr</span></div>
         <div class="panel-b">
           {#each state.pbrPolicies as p}
-            <div class="kv"><span class="l"><b>{p.name}</b> <span class="mono hint">({p.srcAddr})</span></span>
-              <span class="r mono">→ {p.iface} {#if !$session.readOnly}<button class="btn icon-only ghost" on:click={() => wrap(() => deletePbrPolicy(p.id), 'Removed')}>✕</button>{/if}</span>
+            <div class="devrow2" style="cursor:default">
+              <span class="ic"><Icon name="i-vpn" size={18} /></span>
+              <span class="dn"><b>{p.name}</b><small class="mono">{p.srcAddr} → {p.iface}</small></span>
+              {#if !$session.readOnly}<button class="btn sm ghost" on:click={() => wrap(() => deletePbrPolicy(p.id), 'Removed')}>Remove</button>{/if}
             </div>
           {/each}
           {#if !$session.readOnly}
