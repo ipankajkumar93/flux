@@ -34,7 +34,8 @@ test('wireless pure helpers handle 2.4/5/6 GHz bands, channels, txpower sentinel
   assert.match(txpowerRangeHint({ txpowerOptions: tx, activeTxPower: 20 }), /10–20 dBm/);
 
   assert.deepEqual(bandEncOptions('6').map((o) => o.v), ['sae', 'owe']);
-  assert.match(keyProblem('psk2', 'ValidPass1!', '6') || '', /6 GHz requires/);
+  assert.match(keyProblem('psk2', 'ValidPass12!', '6') || '', /6 GHz requires/);
+  assert.match(keyProblem('sae-mixed', 'Short1A!', '5') || '', /at least 12 characters/);
   assert.equal(pwStrength('ValidPass123!').label, 'Strong');
   assert.equal(pwStrength('Bad$Pass`1').label, 'Invalid char');
 
@@ -59,9 +60,9 @@ test('wireless.ts loads radios, validates and saves SSIDs/shared SSIDs, and reve
     uci: {
       wireless: {
         radio0: { '.type': 'wifi-device', band: '5g', channel: '36', htmode: 'HE80', country: 'US' },
-        default_radio0: { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'lan', ssid: 'Home-5G', encryption: 'sae-mixed', key: 'ValidPass1!', wmm: '1' },
+        default_radio0: { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'lan', ssid: 'Home-5G', encryption: 'sae-mixed', key: 'ValidPass12!', wmm: '1' },
         radio1: { '.type': 'wifi-device', band: '2g', channel: '6', htmode: 'HE20', country: 'US' },
-        default_radio1: { '.type': 'wifi-iface', device: 'radio1', mode: 'ap', network: 'lan', ssid: 'Home-2G', encryption: 'sae-mixed', key: 'ValidPass1!', wmm: '1' }
+        default_radio1: { '.type': 'wifi-iface', device: 'radio1', mode: 'ap', network: 'lan', ssid: 'Home-2G', encryption: 'sae-mixed', key: 'ValidPass12!', wmm: '1' }
       }
     },
     handlers: {
@@ -98,15 +99,15 @@ test('wireless.ts loads radios, validates and saves SSIDs/shared SSIDs, and reve
     assert.equal(router.uci.wireless.default_radio0.key, undefined);
     assert.equal(router.uci.wireless.default_radio0.ieee80211r, '1');
 
-    await addSsidToRadio('radio0', 'Extra-5G', 'sae-mixed', 'ValidPass1!', true, 'lan', '5');
+    await addSsidToRadio('radio0', 'Extra-5G', 'sae-mixed', 'ValidPass12!', true, 'lan', '5');
     assert.ok(router.uci.wireless.wifinet0);
 
     const updated = await loadWireless();
-    await addSharedSsidAcrossRadios(updated, 'SharedWiFi', 'sae-mixed', 'ValidPass1!');
+    await addSharedSsidAcrossRadios(updated, 'SharedWiFi', 'sae-mixed', 'ValidPass12!');
     const afterAdd = await loadWireless();
     assert.equal(afterAdd.every((r) => r.ssids.some((s) => s.ssid === 'SharedWiFi')), true);
 
-    await updateSharedSsidAcrossRadios(afterAdd, 'SharedWiFi', 'SharedWiFi2', 'sae-mixed', 'ValidPass2!');
+    await updateSharedSsidAcrossRadios(afterAdd, 'SharedWiFi', 'SharedWiFi2', 'sae-mixed', 'ValidPass123!');
     await deleteSharedSsidAcrossRadios(await loadWireless(), 'SharedWiFi2');
     assert.equal((await loadWireless()).some((r) => r.ssids.some((s) => s.ssid === 'SharedWiFi2')), false);
 
@@ -212,7 +213,7 @@ test('apMode.ts detects router/wired_ap/WDS modes and transitions safely with 90
       state: st1, lanProto: 'static', lanIp: '192.168.1.2', lanNetmask: '255.255.255.0',
       lanGateway: '192.168.1.1', lanDns: '192.168.1.1', includeWanPort: true,
       disableServices: true, syncWifi: true, wifiSsid: 'Main', wifiEncryption: 'sae-mixed',
-      wifiKey: 'ValidPass1!', fastRoaming: true
+      wifiKey: 'ValidPass12!', fastRoaming: true
     });
     assert.equal(router.uci.network.wan.disabled, '1');
     assert.ok(router.uci.network.cfg_br.ports.includes('eth1'));
@@ -309,7 +310,7 @@ test('segmentsModel, vlanAdapters, and segments snapshot cover DSA, swconfig, si
     slug: 'iot', name: 'IoT', preset: 'iot', vlanId: 20, gatewayIp: '192.168.20.1', netmask: '255.255.255.0',
     dhcpEnabled: true, dhcpStart: 100, dhcpLimit: 100, dhcpLeasetime: '12h', dhcpDns: '1.1.1.3',
     internetAccess: true, interSegment: 'lan_to_seg', routerAdmin: false, wifiIsolate: true,
-    ssids: [{ ssid: 'Home-IoT', encryption: 'psk2', key: 'ValidPass1!', radios: ['radio0'], hidden: false, isolate: true, ieee80211w: '1' }],
+    ssids: [{ ssid: 'Home-IoT', encryption: 'psk2', key: 'ValidPass12!', radios: ['radio0'], hidden: false, isolate: true, ieee80211w: '1' }],
     ports: { lan3: 'untagged' }
   };
 
@@ -478,7 +479,7 @@ test('wireless.ts, guest.ts, and repeater.ts cover rollback/concurrent-edit guar
     // Revert staged wireless changes atomically if apply fails inside syncPrimarySsidAcrossRadios
     router.handlers['uci.apply'] = () => ubusError(7);
     const callsBeforeErr = router.calls.length;
-    await assert.rejects(() => syncPrimarySsidAcrossRadios(loadedRadios, 'Broken', 'sae-mixed', 'ValidPass1!'));
+    await assert.rejects(() => syncPrimarySsidAcrossRadios(loadedRadios, 'Broken', 'sae-mixed', 'ValidPass12!'));
     assert.ok(router.calls.slice(callsBeforeErr).some((c) => c.object === 'uci' && c.method === 'revert' && c.params.config === 'wireless'));
     delete router.handlers['uci.apply'];
 

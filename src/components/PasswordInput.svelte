@@ -7,7 +7,7 @@
   let {
     value = $bindable(''),
     id = undefined,
-    placeholder = undefined,
+    placeholder = 'Minimum 12 characters',
     disabled = false,
     autocomplete = undefined,
     style = undefined,
@@ -31,6 +31,7 @@
   } = $props();
 
   let shown = $state(false);
+  let focused = $state(false);
   let inputEl: HTMLInputElement | undefined = $state();
 
   export function focus() {
@@ -50,7 +51,7 @@
   }
 
   const check = $derived(policy && value.length > 0 ? inspectPassword(value, { maxLen }) : null);
-  const showHint = $derived(Boolean(check && !disabled && !check.valid));
+  const showHint = $derived(Boolean(policy && !disabled && focused && check && !check.valid));
   const hintText = $derived(check?.disallowedHint || check?.problem || '');
 </script>
 
@@ -66,6 +67,8 @@
         {disabled}
         {autocomplete}
         {onkeydown}
+        onfocus={() => { focused = true; }}
+        onblur={() => { focused = false; }}
         oninput={() => oninput?.(value)}
       />
     {:else}
@@ -78,6 +81,8 @@
         {disabled}
         {autocomplete}
         {onkeydown}
+        onfocus={() => { focused = true; }}
+        onblur={() => { focused = false; }}
         oninput={() => oninput?.(value)}
       />
     {/if}
@@ -100,10 +105,10 @@
 
 <style>
   .pw-outer {
+    position: relative;
     display: inline-flex;
     flex-direction: column;
     align-items: stretch;
-    gap: 5px;
     max-width: 100%;
   }
 
@@ -125,11 +130,23 @@
   }
 
   .pw-hint {
-    width: 0;
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    z-index: 60;
     min-width: 100%;
-    font-size: 12.5px;
-    line-height: 1.4;
+    width: max(100%, min(320px, calc(100vw - 48px)));
+    max-width: min(360px, calc(100vw - 40px));
+    padding: 8px 11px;
+    border-radius: 10px;
+    background: var(--panel);
+    border: 1px solid color-mix(in srgb, var(--crit) 45%, var(--line));
+    box-shadow: var(--shadow);
+    font-size: 12px;
+    line-height: 1.45;
     color: var(--crit);
     white-space: normal;
+    pointer-events: none;
+    animation: page-in .14s ease;
   }
 </style>

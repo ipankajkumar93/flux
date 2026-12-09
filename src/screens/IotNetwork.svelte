@@ -276,15 +276,15 @@
     </div>
   {/if}
   <div class="panel" style="margin-bottom:18px;max-width:720px">
-    <div class="panel-h">
-      <div style="display:flex;align-items:center;gap:10px">
-        <span class="hcard-ic tone-warn" style="width:32px;height:32px;border-radius:9px" aria-hidden="true"><Icon name="i-cpu" size={17} /></span>
+    <div class="panel-b master-toggle-card">
+      <div class="master-toggle-info">
+        <span class="hcard-ic tone-warn" style="width:34px;height:34px;border-radius:10px" aria-hidden="true"><Icon name="i-cpu" size={18} /></span>
         <div>
-          <h2>IoT Wi-Fi <Help text="Turns 2.4 GHz IoT Wi-Fi on or turns all IoT bands off. Optional 5 GHz keeps its own switch below." /></h2>
+          <h2 style="margin:0;font-size:15.5px;font-weight:700">IoT Wi-Fi <Help text="Turns 2.4 GHz IoT Wi-Fi on or turns all IoT bands off. Optional 5 GHz keeps its own switch below." /></h2>
           <div class="hint" style="margin-top:2px">{statusSummary(nets)}</div>
         </div>
       </div>
-      <div style="display:flex;align-items:center;gap:10px">
+      <div class="master-toggle-ctl">
         <span class="statechip {enabledCount > 0 ? 'st-ok' : 'st-sched'}">{enabledCount > 0 ? 'Active' : 'Off'}</span>
         <label class="toggle" aria-label="Enable IoT Wi-Fi">
           <input type="checkbox" checked={enabledCount > 0} disabled={busy || $session.readOnly} on:change={(e) => { void toggleMaster(e.currentTarget.checked); }} />
@@ -450,4 +450,9 @@
   {/if}
 </Modal>
 
-<style>.followlbl{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--ink-dim)}</style>
+<style>
+  .followlbl{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--ink-dim)}
+  .master-toggle-card{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:14px 28px;text-align:center;padding:16px 20px}
+  .master-toggle-info{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap}
+  .master-toggle-ctl{display:flex;align-items:center;justify-content:center;gap:14px}
+</style>

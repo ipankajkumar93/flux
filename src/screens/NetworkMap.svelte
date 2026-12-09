@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import Icon from '../components/Icon.svelte';
+  import Help from '../components/Help.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import {
     getBoard, getSysInfo, getWan, getClients, getDevices, getHardwareTelemetry,
@@ -78,6 +79,7 @@
 
   function portTier(up: boolean, speedMbps: number | null): { cls: string; bars: number } {
     if (!up) return { cls: 't-down', bars: 0 };
+    if (speedMbps != null && speedMbps >= 10000) return { cls: 't-10g', bars: 5 };
     if (speedMbps != null && speedMbps >= 2500) return { cls: 't-25g', bars: 5 };
     if (speedMbps != null && speedMbps >= 1000) return { cls: 't-1g', bars: 5 };
     if (speedMbps != null && speedMbps >= 100) return { cls: 't-100m', bars: 3 };
@@ -120,6 +122,18 @@
     if (pct >= 90) return 'crit';
     if (pct >= 75) return 'warn';
     return 'ok';
+  }
+
+  function onSecurityClick(e: MouseEvent) {
+    if (e.target instanceof Element && e.target.closest('.help')) return;
+    go('firewall');
+  }
+
+  function onSecurityKeydown(e: KeyboardEvent) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    if (e.target instanceof Element && e.target.closest('.help')) return;
+    e.preventDefault();
+    go('firewall');
   }
 
   async function refreshControlFlags() {
@@ -324,9 +338,14 @@
         </div>
         <span class="statechip {wan?.up ? 'st-ok' : 'st-paused'}">{wan?.up ? 'Online' : 'Offline'}</span>
       </div>
-      <div class="hcard-hero">
-        <span class="hero-main mono">{wan?.up ? (isPrivateIp(wan?.ipv4) ? (publicIp ?? wan?.ipv4) : (wan?.ipv4 ?? 'Connected')) : 'Disconnected'}</span>
-        {#if wan?.proto}<small class="mono">{wan.proto}</small>{/if}
+      <div>
+        <div class="hcard-hero">
+          <span class="hero-main mono">{wan?.up ? (isPrivateIp(wan?.ipv4) ? (publicIp ?? wan?.ipv4) : (wan?.ipv4 ?? 'Connected')) : 'Disconnected'}</span>
+          {#if wan?.proto}<small class="mono">{wan.proto}</small>{/if}
+        </div>
+        {#if wan?.up && isPrivateIp(wan?.ipv4) && publicIp && wan?.ipv4 && publicIp !== wan.ipv4}
+          <div class="hcard-sub mono" style="margin-top:4px">WAN IP: {wan.ipv4}</div>
+        {/if}
       </div>
       <div class="hcard-foot">
         <span class="hcard-sub mono">
@@ -339,7 +358,7 @@
     <button class="hcard" type="button" on:click={() => go('wireless')}>
       <div class="hcard-top">
         <div class="hcard-id">
-          <span class="hcard-ic"><Icon name="i-wifi" size={18} /></span>
+          <span class="hcard-ic tone-cyan"><Icon name="i-wifi" size={18} /></span>
           <span class="hcard-title">Wi-Fi</span>
         </div>
         <span class="statechip {activeRadios.length ? 'st-ok' : 'st-sched'}">{activeRadios.length}/{radios.length || 0} radios</span>
@@ -363,7 +382,7 @@
     <button class="hcard" type="button" on:click={() => go('devices')}>
       <div class="hcard-top">
         <div class="hcard-id">
-          <span class="hcard-ic tone-good"><Icon name="i-clients" size={18} /></span>
+          <span class="hcard-ic tone-indigo"><Icon name="i-clients" size={18} /></span>
           <span class="hcard-title">Devices</span>
         </div>
         <span class="statechip st-ok">{clients.length} online</span>
@@ -387,7 +406,7 @@
     <button class="hcard" type="button" on:click={() => go('speedlog')}>
       <div class="hcard-top">
         <div class="hcard-id">
-          <span class="hcard-ic tone-violet"><Icon name="i-qos" size={18} /></span>
+          <span class="hcard-ic tone-teal"><Icon name="i-qos" size={18} /></span>
           <span class="hcard-title">Speed</span>
         </div>
         <span class="chip mono" style="margin:0">{wan?.device || 'wan'}</span>
@@ -412,10 +431,16 @@
       </div>
     </button>
 
-    <button class="hcard" type="button" on:click={() => go('firewall')}>
+    <div
+      class="hcard"
+      role="button"
+      tabindex="0"
+      on:click={onSecurityClick}
+      on:keydown={onSecurityKeydown}
+    >
       <div class="hcard-top">
         <div class="hcard-id">
-          <span class="hcard-ic {flagSummary.blocked || flagSummary.paused ? 'tone-warn' : ''}"><Icon name="i-shield" size={18} /></span>
+          <span class="hcard-ic tone-warn"><Icon name="i-shield" size={18} /></span>
           <span class="hcard-title">Security</span>
         </div>
         <span class="statechip st-ok">fw4 active</span>
@@ -424,7 +449,8 @@
         {#if hw.conntrackCount != null}
           <div class="hcard-hero">
             <span class="hero-main">{hw.conntrackCount}</span>
-            <small>{hw.conntrackMax ? `/ ${hw.conntrackMax} conns` : 'active connections'}</small>
+            <small>{hw.conntrackMax ? `/ ${hw.conntrackMax} Sessions` : 'Active Sessions'}</small>
+            <Help text="Active firewall and NAT network sessions currently tracked by the router. One device can open many sessions at once — this is not your connected device count." />
           </div>
           {#if conntrackPct != null}
             <div class="mbar" style="margin-top:8px"><i class={meterTone(conntrackPct)} style="width:{conntrackPct}%"></i></div>
@@ -446,12 +472,12 @@
         </div>
         <span class="hcard-chev" aria-hidden="true">›</span>
       </div>
-    </button>
+    </div>
 
     <button class="hcard" type="button" on:click={() => go('admin')}>
       <div class="hcard-top">
         <div class="hcard-id">
-          <span class="hcard-ic"><Icon name="i-admin" size={18} /></span>
+          <span class="hcard-ic tone-slate"><Icon name="i-admin" size={18} /></span>
           <span class="hcard-title">System</span>
         </div>
         <span class="chip mono" style="margin:0">{hw.tempC != null ? `${hw.tempC}°C · ` : ''}{formatUptime(sys?.uptimeSec ?? 0)}</span>
@@ -544,12 +570,13 @@
         {#if selectedPortInfo}
           {@const sp = selectedPortInfo}
           {@const spSpd = portSpeedLabel(sp.up, sp.speedMbps)}
+          {@const spTier = portTier(sp.up, sp.speedMbps)}
           <div class="port-detail" role="region" aria-label="{formatPortTitle(sp.name)} details">
             <div class="port-detail-head">
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                 <b>{formatPortTitle(sp.name)}</b>
                 <span class="hint mono">({sp.name})</span>
-                <span class="statechip {sp.up ? 'st-ok' : 'st-paused'}">{sp.up ? (spSpd || 'Connected') : 'Disconnected'}</span>
+                <span class="statechip {sp.up ? `port-tier ${spTier.cls}` : 'st-paused'}">{sp.up ? (spSpd ? `${spSpd} · Connected` : 'Connected') : 'Disconnected'}</span>
               </div>
               <button class="btn sm ghost" type="button" style="min-width:auto;height:28px;padding:0 10px" on:click={() => (selectedPort = null)}>Close</button>
             </div>
@@ -633,9 +660,9 @@
               {#each expandedItems as c, i (c.id)}
                 {@const dx = devX(i, expandedItems.length)}
                 {@const dy = devY(i)}
-                <g class="node" class:sel={selected === c.id} role="button" tabindex="0" aria-label={c.name}
-                   on:click={() => { selected = c.id; inspectedDeviceMac.set(c.mac); }}
-                   on:keydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selected = c.id; inspectedDeviceMac.set(c.mac); } }}>
+                <g class="node" class:sel={$inspectedDeviceMac?.toUpperCase() === c.mac.toUpperCase()} role="button" tabindex="0" aria-label={c.name}
+                   on:click={() => { inspectedDeviceMac.set(c.mac); }}
+                   on:keydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); inspectedDeviceMac.set(c.mac); } }}>
                   <circle class="nbg" cx={dx} cy={dy} r="24" />
                   <use href={'#' + c.kind} x={dx - 13} y={dy - 13} width="26" height="26" color={bandStroke[c.band]} />
                   <text class="nlabel" x={dx} y={dy + 38} text-anchor="middle" font-size="10.5">{c.name.split(' ')[0]}</text>
@@ -667,6 +694,9 @@
           <div class="big"><div class="devicon"><Icon name="d-router" size={24} /></div><div style="min-width:0"><b>{board?.model ?? 'Router'}</b><div class="m mono">{board?.hostname ?? 'openwrt'}</div></div></div>
           <div class="ro-box" style="width:100%">
             <div class="ro-row"><span class="ro-tag">Firmware</span><span class="ro-val mono">{board?.firmware ?? '—'}</span></div>
+            {#if wan?.up && isPrivateIp(wan?.ipv4) && publicIp && publicIp !== wan?.ipv4}
+              <div class="ro-row"><span class="ro-tag">Public IP</span><span class="ro-val mono">{publicIp}</span></div>
+            {/if}
             <div class="ro-row"><span class="ro-tag">WAN IP</span><span class="ro-val mono">{wan?.ipv4 ? `${wan.ipv4}${wan.ipv4Mask != null ? `/${wan.ipv4Mask}` : ''}` : '—'}</span></div>
             <div class="ro-row"><span class="ro-tag">Subnet</span><span class="ro-val mono">{wan?.ipv4 ? (formatSubnetRange(wan.ipv4, wan.ipv4Mask ?? 24) || '—') : '—'}</span></div>
             <div class="ro-row"><span class="ro-tag">Gateway</span><span class="ro-val mono">{wan?.gateway ?? '—'}</span></div>
@@ -739,7 +769,7 @@
           {#each filtered as c}
             {@const macKey = c.mac.toUpperCase()}
             {@const badges = getDeviceStatusBadges({ blocked: blockedByMac[macKey], parental: parentalByMac[macKey], bandwidth: bwByMac[macKey] })}
-            <tr class:sel={selected === c.id} on:click={() => { selected = c.id; inspectedDeviceMac.set(c.mac); }}>
+            <tr class:sel={$inspectedDeviceMac?.toUpperCase() === macKey} on:click={() => { inspectedDeviceMac.set(c.mac); }}>
               <td>
                 <div class="cname">
                   <span class="mi"><Icon name={c.kind} size={17} /></span>

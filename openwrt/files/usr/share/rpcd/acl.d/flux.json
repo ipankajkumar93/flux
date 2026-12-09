@@ -18,7 +18,7 @@
         "file": ["read", "stat"],
         "flux.clients": ["get"],
         "flux.mesh": ["info", "status", "nodes"],
-        "flux.monitor": ["status", "downtime_log", "speed_history", "capabilities"],
+        "flux.monitor": ["status", "downtime_log", "speed_history", "speed_job", "capabilities"],
         "hostapd.*": ["get_clients"]
       },
       "uci": ["*"],
@@ -166,7 +166,7 @@
         "luci-rpc": ["getBoardJSON", "getNetworkDevices", "getHostHints", "getDHCPLeases", "getWirelessDevices"],
         "log": ["read"],
         "flux.clients": ["get"],
-        "flux.monitor": ["status", "downtime_log", "speed_history", "capabilities"],
+        "flux.monitor": ["status", "downtime_log", "speed_history", "speed_job", "capabilities"],
         "hostapd.*": ["get_clients"]
       },
       "uci": ["system"]

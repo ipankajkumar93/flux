@@ -474,7 +474,7 @@
                     {#if s.encryption !== 'none' && s.encryption !== 'owe'}
                       <label class="sw-field">
                         <span>Password</span>
-                        <PasswordInput bind:value={s.key} policy={true} placeholder="8+ characters" style="width:100%" />
+                        <PasswordInput bind:value={s.key} policy={true} placeholder="Minimum 12 characters" style="width:100%" />
                       </label>
                     {/if}
                   </div>

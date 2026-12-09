@@ -1,6 +1,7 @@
 // Mock ubus backend for `vite dev` and static GitHub Pages demo (`VITE_MOCK=true`).
 // Tree-shaken from normal router production builds (`npm run build`).
-const MOCK_WAN_IP = (typeof location !== 'undefined' && new URLSearchParams(location.search).get('wan')) || '203.0.113.47';
+const MOCK_WAN_IP = (typeof location !== 'undefined' && new URLSearchParams(location.search).get('wan')) || '192.168.0.210';
+const MOCK_WAN_GW = MOCK_WAN_IP.startsWith('192.168.0.') ? '192.168.0.1' : '203.0.113.1';
 
 export const MOCK_ENABLED =
   typeof import.meta !== 'undefined' && import.meta.env
@@ -53,9 +54,9 @@ const MOCK_UCI: Record<string, Record<string, any>> = {
   },
   wireless: {
     radio0: { '.type': 'wifi-device', band: '5g', channel: '36', htmode: 'HE80', country: 'US' },
-    default_radio0: { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'lan', ssid: 'Home-5G', encryption: 'sae-mixed', key: 'password1234', wmm: '1' },
+    default_radio0: { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'lan', ssid: 'Home-5G', encryption: 'sae-mixed', key: 'FluxRouter1!', wmm: '1' },
     radio1: { '.type': 'wifi-device', band: '2g', channel: '6', htmode: 'HE20', country: 'US' },
-    default_radio1: { '.type': 'wifi-iface', device: 'radio1', mode: 'ap', network: 'lan', ssid: 'Home-2.4G', encryption: 'sae-mixed', key: 'password1234', wmm: '1' }
+    default_radio1: { '.type': 'wifi-iface', device: 'radio1', mode: 'ap', network: 'lan', ssid: 'Home-2.4G', encryption: 'sae-mixed', key: 'FluxRouter1!', wmm: '1' }
   },
   firewall: {
     '@defaults[0]': { '.type': 'defaults', synflood_protect: '1', drop_invalid: '1', flow_offloading: '0' },
@@ -263,7 +264,7 @@ export function mockCall(object: string, method: string, params: Record<string, 
             interface: 'wan', up: true, proto: 'dhcp', l3_device: 'eth1', device: 'eth1', uptime: UPTIME,
             'ipv4-address': [{ address: MOCK_WAN_IP, mask: 24 }],
             'dns-server': ['1.1.1.1', '8.8.8.8'],
-            route: [{ target: '0.0.0.0', mask: 0, nexthop: '203.0.113.1' }]
+            route: [{ target: '0.0.0.0', mask: 0, nexthop: MOCK_WAN_GW }]
           },
           {
             interface: 'lan', up: true, proto: 'static', l3_device: 'br-lan', device: 'br-lan', uptime: UPTIME,
@@ -307,7 +308,7 @@ export function mockCall(object: string, method: string, params: Record<string, 
       return {
         available: true,
         neighbors: [
-          { ip: '203.0.113.1', mac: '02:99:88:77:66:55', dev: 'eth1', nud: 'reachable' },
+          { ip: MOCK_WAN_GW, mac: '02:99:88:77:66:55', dev: 'eth1', nud: 'reachable' },
           ...DEVICES.filter((d) => d.band === 'wired').map((d) => ({
             ip: d.ip, mac: d.mac, dev: 'br-lan', nud: 'reachable'
           })),
@@ -328,7 +329,7 @@ export function mockCall(object: string, method: string, params: Record<string, 
     case 'luci-rpc.getHostHints': {
       const out: Record<string, { name: string; ipv4: string }> = {
         '02:00:00:00:00:01': { name: 'flux-demo.lan', ipv4: '192.168.1.1' },
-        '02:99:88:77:66:55': { name: 'upstream-gw', ipv4: '203.0.113.1' }
+        '02:99:88:77:66:55': { name: 'upstream-gw', ipv4: MOCK_WAN_GW }
       };
       for (const d of DEVICES) out[d.mac] = { name: d.name, ipv4: d.ip };
       return out;
@@ -513,7 +514,7 @@ export function mockCall(object: string, method: string, params: Record<string, 
       const m = MOCK_UCI.flux?.monitor ?? {};
       return {
         available: true,
-        tools: { netperf: true, iperf3: true, cli: false, ping: true },
+        tools: { netperf: true, iperf3: true, cli: false, http: true, ping: true },
         preferredBackend: 'netperf',
         config: {
           persistFlash: m.persist_flash === '1',
@@ -532,8 +533,11 @@ export function mockCall(object: string, method: string, params: Record<string, 
         probeDown: false,
         probeDownSince: 0,
         events: [...mockWanEvents].reverse(),
-        results: [...mockSpeedResults].reverse()
+        results: [...mockSpeedResults].reverse(),
+        job: { running: false }
       };
+    case 'flux.monitor.speed_job':
+      return { running: false };
     case 'flux.monitor.downtime_log':
       return { available: true, events: [...mockWanEvents].reverse() };
     case 'flux.monitor.speed_history':
@@ -545,8 +549,8 @@ export function mockCall(object: string, method: string, params: Record<string, 
     }
     case 'flux.monitor.run_speedtest': {
       const reqBk = String(params.backend || 'auto');
-      const backend = reqBk === 'iperf3' ? 'iperf3' : 'netperf';
-      const server = String(params.server || (backend === 'iperf3' ? 'iperf.he.net' : 'netperf.bufferbloat.net'));
+      const backend = reqBk === 'iperf3' ? 'iperf3' : reqBk === 'http' ? 'http' : 'netperf';
+      const server = String(params.server || (backend === 'iperf3' ? 'iperf.he.net' : backend === 'http' ? 'speed.cloudflare.com' : 'netperf.bufferbloat.net'));
       const entry = {
         ts: Math.floor(Date.now() / 1000),
         backend,
@@ -554,7 +558,7 @@ export function mockCall(object: string, method: string, params: Record<string, 
         downMbps: Number((240 + Math.random() * 45).toFixed(1)),
         upMbps: Number((46 + Math.random() * 14).toFixed(1)),
         pingMs: Number((10.5 + Math.random() * 4).toFixed(1)),
-        loadedPingMs: Number((16 + Math.random() * 8).toFixed(1))
+        loadedPingMs: backend === 'netperf' ? Number((16 + Math.random() * 8).toFixed(1)) : 0
       };
       mockSpeedResults = [...mockSpeedResults, entry].slice(-50);
       return { ok: true, result: entry };

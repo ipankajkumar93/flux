@@ -2,6 +2,7 @@
 // Field shapes follow OpenWrt 25.12+; adjust if your build differs.
 import { get } from 'svelte/store';
 import { call, callBatch, listObjects, type BatchReq } from './ubus';
+import { MOCK_ENABLED } from './mockUbus';
 import { session } from './stores';
 import { formatDhcpPoolRange, formatSubnetRange, isIpv4, maskToPrefix, prefixToMask } from './validate';
 import {
@@ -148,6 +149,10 @@ export function isPrivateIp(ip: string | null | undefined): boolean {
 let publicIpCache: { ip: string | null; at: number } | null = null;
 export async function getPublicIp(): Promise<string | null> {
   if (publicIpCache && Date.now() - publicIpCache.at < 600_000) return publicIpCache.ip;
+  if (MOCK_ENABLED) {
+    publicIpCache = { ip: '203.0.113.47', at: Date.now() };
+    return '203.0.113.47';
+  }
   let ip: string | null = null;
   try {
     const ctl = new AbortController();

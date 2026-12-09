@@ -5,14 +5,24 @@ import { call, findExternalUciChanges, uciAdd, uciApply, uciGet, uciRevert, uciS
 import { getWan } from './net';
 import { isHostnameOrIp, isIntIn } from './validate';
 
-export type SpeedBackend = 'auto' | 'netperf' | 'iperf3' | 'cli';
+export type SpeedBackend = 'auto' | 'netperf' | 'http' | 'iperf3' | 'cli';
 export type SpeedCron = 'off' | 'daily' | 'weekly';
 
 export interface MonitorTools {
   netperf: boolean;
   iperf3: boolean;
   cli: boolean;
+  http: boolean;
   ping: boolean;
+}
+
+export interface SpeedJobState {
+  running: boolean;
+  phase?: string;
+  ok?: boolean;
+  error?: string;
+  result?: SpeedTestResult | null;
+  ts?: number;
 }
 
 export interface MonitorConfig {
@@ -38,7 +48,7 @@ export interface WanEvent {
 
 export interface SpeedTestResult {
   ts: number;
-  backend: 'netperf' | 'iperf3' | 'cli';
+  backend: 'netperf' | 'http' | 'iperf3' | 'cli';
   server: string;
   downMbps: number;
   upMbps: number;
@@ -49,12 +59,13 @@ export interface SpeedTestResult {
 export interface MonitorSnapshot {
   available: boolean;
   tools: MonitorTools;
-  preferredBackend: 'netperf' | 'iperf3' | 'cli' | null;
+  preferredBackend: 'netperf' | 'http' | 'iperf3' | 'cli' | null;
   config: MonitorConfig;
   probeDown: boolean;
   probeDownSince: number;
   events: WanEvent[];
   results: SpeedTestResult[];
+  job: SpeedJobState;
   wanUp: boolean;
   wanIface: string;
   wanUptimeSec: number;
@@ -147,7 +158,7 @@ function normSpeed(raw: any): SpeedTestResult | null {
   const downMbps = Number(raw.downMbps);
   const upMbps = Number(raw.upMbps);
   if (!Number.isFinite(ts) || ts <= 0 || !Number.isFinite(downMbps)) return null;
-  const backend = raw.backend === 'iperf3' || raw.backend === 'cli' ? raw.backend : 'netperf';
+  const backend = raw.backend === 'iperf3' || raw.backend === 'cli' || raw.backend === 'http' ? raw.backend : 'netperf';
   return {
     ts,
     backend,
@@ -257,13 +268,22 @@ export async function loadMonitorSnapshot(): Promise<MonitorSnapshot> {
       probeEnabled: Boolean(cfgRaw.probeEnabled),
       probeIntervalMin: Math.max(1, Math.min(60, Number(cfgRaw.probeIntervalMin) || 5)),
       probeTarget: String(cfgRaw.probeTarget || '1.1.1.1'),
-      speedBackend: (['auto', 'netperf', 'iperf3', 'cli'].includes(cfgRaw.speedBackend) ? cfgRaw.speedBackend : 'auto') as SpeedBackend,
+      speedBackend: (['auto', 'netperf', 'http', 'iperf3', 'cli'].includes(cfgRaw.speedBackend) ? cfgRaw.speedBackend : 'auto') as SpeedBackend,
       iperfServer: String(cfgRaw.iperfServer || ''),
       speedCron: (['off', 'daily', 'weekly'].includes(cfgRaw.speedCron) ? cfgRaw.speedCron : 'off') as SpeedCron
     };
 
     const events = Array.isArray(st?.events) ? st.events.map(normEvent).filter((x: WanEvent | null): x is WanEvent => x !== null) : [];
     const results = Array.isArray(st?.results) ? st.results.map(normSpeed).filter((x: SpeedTestResult | null): x is SpeedTestResult => x !== null) : [];
+    const rawJob = st?.job ?? {};
+    const job: SpeedJobState = {
+      running: Boolean(rawJob.running),
+      phase: typeof rawJob.phase === 'string' ? rawJob.phase : undefined,
+      ok: typeof rawJob.ok === 'boolean' ? rawJob.ok : undefined,
+      error: typeof rawJob.error === 'string' ? rawJob.error : undefined,
+      result: normSpeed(rawJob.result),
+      ts: rawJob.ts != null ? Number(rawJob.ts) : undefined
+    };
 
     return {
       available: true,
@@ -271,6 +291,7 @@ export async function loadMonitorSnapshot(): Promise<MonitorSnapshot> {
         netperf: Boolean(caps.tools?.netperf),
         iperf3: Boolean(caps.tools?.iperf3),
         cli: Boolean(caps.tools?.cli),
+        http: Boolean(caps.tools?.http),
         ping: Boolean(caps.tools?.ping)
       },
       preferredBackend: caps.preferredBackend ?? null,
@@ -279,6 +300,7 @@ export async function loadMonitorSnapshot(): Promise<MonitorSnapshot> {
       probeDownSince: Number(st?.probeDownSince) || 0,
       events,
       results,
+      job,
       wanUp: Boolean(wan?.up),
       wanIface: String((wan as any)?.interface || 'wan'),
       wanUptimeSec: Number((wan as any)?.uptimeSec) || 0
@@ -287,13 +309,14 @@ export async function loadMonitorSnapshot(): Promise<MonitorSnapshot> {
     const wan = await wanPromise;
     return {
       available: false,
-      tools: { netperf: false, iperf3: false, cli: false, ping: false },
+      tools: { netperf: false, iperf3: false, cli: false, http: false, ping: false },
       preferredBackend: null,
       config: { ...DEFAULT_MONITOR_CONFIG },
       probeDown: false,
       probeDownSince: 0,
       events: [],
       results: [],
+      job: { running: false },
       wanUp: Boolean(wan?.up),
       wanIface: String((wan as any)?.interface || 'wan'),
       wanUptimeSec: Number((wan as any)?.uptimeSec) || 0
@@ -373,7 +396,23 @@ export async function runConnectivityProbe(): Promise<{ reachable: boolean; targ
   };
 }
 
-export async function runSpeedTest(backend: SpeedBackend = 'auto', server = ''): Promise<SpeedTestResult> {
+export async function getSpeedJob(): Promise<SpeedJobState> {
+  const r = await call<any>('flux.monitor', 'speed_job', {}, { timeoutMs: 8000, retries: 0 });
+  return {
+    running: Boolean(r?.running),
+    phase: typeof r?.phase === 'string' ? r.phase : undefined,
+    ok: typeof r?.ok === 'boolean' ? r.ok : undefined,
+    error: typeof r?.error === 'string' ? r.error : undefined,
+    result: normSpeed(r?.result),
+    ts: r?.ts != null ? Number(r.ts) : undefined
+  };
+}
+
+export async function runSpeedTest(
+  backend: SpeedBackend = 'auto',
+  server = '',
+  onProgress?: (phase: string) => void
+): Promise<SpeedTestResult> {
   const trimmed = server.trim();
   if (trimmed && !validateServerTarget(trimmed)) {
     throw new Error('Server must be a valid hostname or IP (optionally host:port).');
@@ -382,14 +421,29 @@ export async function runSpeedTest(backend: SpeedBackend = 'auto', server = ''):
     'flux.monitor',
     'run_speedtest',
     { backend, server: trimmed },
-    { timeoutMs: 55_000, retries: 0 }
+    { timeoutMs: 25_000, retries: 0 }
   );
-  if (!r?.ok || !r?.result) {
-    throw new Error(String(r?.error || 'Speed test did not complete.'));
+  if (!r?.ok) {
+    throw new Error(String(r?.error || 'Speed test could not start.'));
   }
-  const parsed = normSpeed(r.result);
-  if (!parsed) throw new Error('Speed test returned invalid measurements.');
-  return parsed;
+  // Synchronous reply compatibility (e.g. direct result mocks)
+  if (r.result) {
+    const parsed = normSpeed(r.result);
+    if (!parsed) throw new Error('Speed test returned invalid measurements.');
+    return parsed;
+  }
+  // Asynchronous background worker polling (prevents rpcd 30s timeout on slow/unreachable servers)
+  const deadline = Date.now() + 65_000;
+  while (Date.now() < deadline) {
+    await new Promise((res) => setTimeout(res, 1200));
+    const job = await getSpeedJob();
+    if (job.phase) onProgress?.(job.phase);
+    if (!job.running) {
+      if (job.ok && job.result) return job.result;
+      throw new Error(job.error || 'Speed test did not complete.');
+    }
+  }
+  throw new Error('Speed test timed out waiting for router measurements.');
 }
 
 export async function clearMonitorHistory(target: 'downtime' | 'speed' | 'all'): Promise<void> {

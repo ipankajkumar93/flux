@@ -115,10 +115,11 @@
 
   /* Install */
   .install-grid{display:grid;grid-template-columns:1fr 1fr;gap:1.15rem}
-  .tab{background:var(--code);color:var(--code-ink);border-radius:14px;padding:1.1rem 1.25rem;border:1px solid #27272e}
+  .tab{background:var(--code);color:var(--code-ink);border-radius:14px;padding:1.1rem 1.25rem;border:1px solid #27272e;min-width:0}
+  .hero .wrap > *,.grid3 > *,.install-grid > *,.gal > *{min-width:0}
   .tab h3{margin:0 0 .6rem;font-size:.98rem;color:#93c5fd;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
   .tab small{color:var(--code-muted);font-weight:500}
-  pre{margin:0;white-space:pre;overflow-x:auto;font:.88rem/1.62 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--code-ink)}
+  pre{margin:0;white-space:pre;overflow-x:auto;max-width:100%;font:.88rem/1.62 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--code-ink)}
   pre .c{color:var(--code-muted)}
   pre .k{color:#60a5fa;font-weight:700}
 
@@ -130,7 +131,8 @@
   .gal figcaption b{color:var(--ink)}
 
   /* Compare */
-  table{width:100%;border-collapse:collapse;background:var(--bg);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+  .table-wrap{width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;background:var(--bg);border:1px solid var(--line);border-radius:16px}
+  table{width:100%;min-width:520px;border-collapse:collapse;background:transparent}
   th,td{padding:.85rem 1rem;text-align:left;border-bottom:1px solid var(--line);vertical-align:top;font-size:.95rem}
   th{background:var(--panel-2);font-weight:700}
   tr:last-child td{border-bottom:0}
@@ -144,9 +146,25 @@
   footer{padding:2.4rem 0 3rem;color:var(--muted);font-size:.9rem;border-top:1px solid var(--line)}
   footer .wrap{display:flex;flex-wrap:wrap;gap:1rem 2rem;justify-content:space-between;align-items:center}
   @media (max-width:900px){
-    .hero .wrap,.grid3,.install-grid,.gal{grid-template-columns:1fr}
+    .hero .wrap,.grid3,.install-grid,.gal{grid-template-columns:minmax(0,1fr)}
     nav ul li.hide{display:none}
-    .hero{padding-top:2.4rem}
+    .hero{padding-top:2.2rem}
+  }
+  @media (max-width:600px){
+    .wrap{padding:0 1rem}
+    nav .wrap{height:auto;min-height:60px;padding:10px 1rem;gap:10px}
+    nav .logo{height:38px}
+    nav ul{gap:.65rem;flex-wrap:wrap;justify-content:flex-end}
+    .hero{padding:1.75rem 0 2.25rem}
+    .hero .wrap{gap:1.5rem}
+    section{padding:2.4rem 0}
+    .cta{display:grid;grid-template-columns:1fr;width:100%}
+    .cta .btn{width:100%}
+    .facts{gap:.45rem 1rem;font-size:.86rem}
+    .tab{padding:.95rem 1rem}
+    pre{font-size:.8rem}
+    th,td{padding:.7rem .75rem;font-size:.88rem}
+    footer{padding:1.8rem 0 2.2rem}
   }
 </style>
 </head>
@@ -265,6 +283,7 @@ apk update &amp;&amp; <span class="k">apk add flux-full</span></pre>
 <section class="alt"><div class="wrap">
   <h2>Flux vs. LuCI</h2>
   <p class="sub">Use both side by side — Flux reads and writes the exact same <code>/etc/config/*</code> and <code>ubus</code> APIs as LuCI.</p>
+  <div class="table-wrap">
   <table>
     <tr><th></th><th>Flux</th><th>LuCI</th></tr>
     <tr><td>Household-friendly UX</td><td class="y">Task-based layout, plain-language labels &amp; <code>?</code> help</td><td>Engineer-oriented</td></tr>
@@ -273,6 +292,7 @@ apk update &amp;&amp; <span class="k">apk add flux-full</span></pre>
     <tr><td>Read-only user support</td><td class="y"><code>flux-readonly</code> ACL badge &amp; gated controls</td><td>ACL-based</td></tr>
     <tr><td>Coexistence on OpenWrt 25.12+</td><td class="y" colspan="2">Runs at <code>/flux/</code> alongside <code>/cgi-bin/luci</code> with clean uninstall</td></tr>
   </table>
+  </div>
 </div></section>
 
 <section><div class="wrap">
@@ -280,7 +300,7 @@ apk update &amp;&amp; <span class="k">apk add flux-full</span></pre>
 </div></section>
 
 <footer><div class="wrap">
-  <div><picture><source srcset="logo-dark.svg" media="(prefers-color-scheme: dark)"><img src="logo.svg" alt="Flux" style="height:40px;margin-bottom:.5rem"></picture><br>Maintained by Pankaj Kumar · Originally created by Krish Paul (<a href="https://github.com/bidhata/untangled">github.com/bidhata/untangled</a>) · GPL-3.0-or-later</div>
+  <div><picture><source srcset="logo-dark.svg" media="(prefers-color-scheme: dark)"><img src="logo.svg" alt="Flux" style="height:40px;margin-bottom:.5rem"></picture><br>Maintained by Pankaj Kumar · GPL-3.0-or-later</div>
   <div><a href="https://github.com/ipankajkumar93/flux">GitHub</a> · <a href="demo/">Live Demo</a> · <a href="https://github.com/ipankajkumar93/flux/releases">Releases</a> · <a href="keys/">Signing keys</a></div>
 </div></footer>
 

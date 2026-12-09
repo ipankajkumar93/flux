@@ -280,10 +280,14 @@ export interface PasswordInspection {
   disallowedHint: string;
 }
 
+export const PASSWORD_MIN_LENGTH = 12;
+export const PASSWORD_POLICY_MESSAGE =
+  'Password requires at least 12 characters, 1 uppercase (A–Z), 1 lowercase (a-z), 1 number (0–9), 1 special char (@ # $ % & + - _ : = !).';
+
 /**
  * Enforce unified router/Wi-Fi password rules:
  * - ASCII only; no spaces, backslashes, quotes, shell/config metacharacters, or non-ASCII chars
- * - 8 to `maxLen` characters
+ * - 12 to `maxLen` characters
  * - At least 1 uppercase letter (A-Z), 1 lowercase letter (a-z), 1 number (0-9), and 1 allowed special character (@ # $ % & + - _ : = !)
  */
 export function inspectPassword(pw: string, opts: { maxLen?: number; label?: string } = {}): PasswordInspection {
@@ -316,17 +320,15 @@ export function inspectPassword(pw: string, opts: { maxLen?: number; label?: str
     return { valid: false, problem: `${label}: ${disallowedHint}`, disallowedHint };
   }
 
-  const missing: string[] = [];
-  if (pw.length < 8) missing.push('at least 8 characters');
-  if (!/[A-Z]/.test(pw)) missing.push('1 uppercase letter (A–Z)');
-  if (!/[a-z]/.test(pw)) missing.push('1 lowercase letter (a–z)');
-  if (!/[0-9]/.test(pw)) missing.push('1 number (0–9)');
-  if (![...pw].some((c) => ALLOWED_SPECIAL_RE.test(c))) {
-    missing.push(`1 special character (${ALLOWED_PASSWORD_SPECIALS_DISPLAY})`);
-  }
+  const meetsPolicy =
+    pw.length >= PASSWORD_MIN_LENGTH &&
+    /[A-Z]/.test(pw) &&
+    /[a-z]/.test(pw) &&
+    /[0-9]/.test(pw) &&
+    [...pw].some((c) => ALLOWED_SPECIAL_RE.test(c));
 
-  if (missing.length) {
-    return { valid: false, problem: `${label} requires ${missing.join(', ')}.`, disallowedHint: '' };
+  if (!meetsPolicy) {
+    return { valid: false, problem: PASSWORD_POLICY_MESSAGE, disallowedHint: '' };
   }
   if (pw.length > maxLen) {
     return { valid: false, problem: `${label} can be at most ${maxLen} characters.`, disallowedHint: '' };

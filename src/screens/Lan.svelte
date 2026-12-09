@@ -355,7 +355,7 @@
 
 <div class="page-head"><div><div class="breadcrumb">Local Network</div><h1>LAN</h1><p>Your home network IP range, active DHCP leases, local DNS names, VLANs, and routes.</p></div></div>
 
-<div class="seg" style="flex-wrap:wrap">
+<div class="seg" role="tablist">
   <button class:active={tab === 'ip'} on:click={() => selectTab('ip')}>IP &amp; DHCP</button>
   <button class:active={tab === 'ifaces'} on:click={() => selectTab('ifaces')}>Interfaces ({ifaces.length})</button>
   <button class:active={tab === 'leases'} on:click={() => selectTab('leases')}>Active Leases ({leases.length})</button>

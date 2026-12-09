@@ -15,15 +15,15 @@
   import PluginHost from './PluginHost.svelte';
   import Icon from './Icon.svelte';
   import { onMount, onDestroy } from 'svelte';
-  import { route, routerReachable, httpWarnDismissed, go } from '../lib/stores';
+  import { route, routeTab, routerReachable, httpWarnDismissed, go } from '../lib/stores';
   import { hasUnsavedChanges } from '../lib/unsaved';
-  import { titles, HUBS } from '../lib/nav';
+  import { titles, HUBS, pageVisual } from '../lib/nav';
   import { plugins, loadPlugins } from '../lib/plugins';
   import { probeCapabilities } from '../lib/capabilities';
   import { startAutoUpdateLoop } from '../lib/update';
   import { startRollbackConfirm } from '../lib/confirm';
   import { call } from '../lib/ubus';
-  import { attachSegGliders } from '../lib/uiMotion';
+  import { attachSegGliders, attachPageHeadIcons } from '../lib/uiMotion';
 
   let sidebarOpen = false;
   let mainEl: HTMLElement | undefined;
@@ -36,7 +36,15 @@
     location.hostname !== '127.0.0.1';
 
   let detachGliders: (() => void) | undefined;
+  let detachPageIcons: (() => void) | undefined;
   let stopAutoUpdate: (() => void) | undefined;
+  function resolvePageVisual(pageId: string): { icon: string; tone: string } {
+    const plug = $plugins.find((p) => p.id === pageId);
+    if (plug) {
+      return { icon: plug.icon?.startsWith('i-') ? plug.icon : 'i-plugin', tone: 'violet' };
+    }
+    return pageVisual(pageId);
+  }
   function onBeforeUnload(e: BeforeUnloadEvent) {
     if (hasUnsavedChanges()) {
       e.preventDefault();
@@ -44,7 +52,10 @@
     }
   }
   onMount(() => {
-    if (mainEl) detachGliders = attachSegGliders(mainEl);
+    if (mainEl) {
+      detachGliders = attachSegGliders(mainEl);
+      detachPageIcons = attachPageHeadIcons(mainEl, resolvePageVisual);
+    }
     window.addEventListener('beforeunload', onBeforeUnload);
     loadPlugins();
     probeCapabilities();
@@ -78,6 +89,7 @@
   onDestroy(() => {
     clearInterval(reachTimer);
     detachGliders?.();
+    detachPageIcons?.();
     stopAutoUpdate?.();
     if (typeof window !== 'undefined') window.removeEventListener('beforeunload', onBeforeUnload);
   });
@@ -125,6 +137,9 @@
   };
 
   $: isHub = $route in HUBS;
+  $: activePageId = isHub
+    ? (HUBS[$route]?.tabs.some((t) => t.id === $routeTab) ? $routeTab : (HUBS[$route]?.tabs[0]?.id ?? $route))
+    : $route;
   $: screenLoader = loaders[$route];
   $: activePlugin = $plugins.find((p) => p.id === $route) || null;
 </script>
@@ -138,7 +153,7 @@
   <Topbar onMenu={() => (sidebarOpen = !sidebarOpen)} />
   <Sidebar open={sidebarOpen} onNavigate={() => (sidebarOpen = false)} />
 
-  <main bind:this={mainEl} class="main">
+  <main bind:this={mainEl} class="main" data-page-id={activePageId}>
     {#if !$routerReachable}
       <div class="top-banner banner-crit" role="alert">
         <Icon name="i-warn" size={18} />

@@ -5,7 +5,7 @@
   import PasswordInput from '../components/PasswordInput.svelte';
   import TagInput from '../components/TagInput.svelte';
   import { findActiveWanConflict, loadWan, saveWan, reconnectWan, testWanPing, getWanLive, type WanCfg } from '../lib/wan';
-  import { formatUptime, getDevices, type WanStatus } from '../lib/net';
+  import { formatUptime, getDevices, getPublicIp, isPrivateIp, type WanStatus } from '../lib/net';
   import { isIpv4, isIpv6, isNetmask, isMac, isIntIn, formatSubnetRange } from '../lib/validate';
   import { toast } from '../lib/toast';
   import { startRollbackConfirm } from '../lib/confirm';
@@ -14,6 +14,7 @@
 
   let cfg: WanCfg | null = null;
   let live: WanStatus | null = null;
+  let publicIp: string | null = null;
   let wanClash = '';
   let wanDevices: string[] = [];
   let orig = '';
@@ -40,6 +41,11 @@
       ]);
       cfg = c;
       live = lv;
+      if (lv?.up && isPrivateIp(lv.ipv4)) {
+        void getPublicIp().then((ip) => { publicIp = ip; });
+      } else {
+        publicIp = null;
+      }
       wanClash = clash;
       wanDevices = Array.from(new Set([
         ...(c.device ? [c.device] : []),
@@ -148,6 +154,12 @@
     {#if live}
       <div class="panel-b">
         <div class="ro-box" style="width:100%">
+          {#if live.up && isPrivateIp(live.ipv4) && publicIp && publicIp !== live.ipv4}
+            <div class="ro-row">
+              <span class="ro-tag">Public IP</span>
+              <span class="ro-val mono">{publicIp}</span>
+            </div>
+          {/if}
           <div class="ro-row">
             <span class="ro-tag">IP address</span>
             <span class="ro-val mono">{live.ipv4 ? `${live.ipv4}${live.ipv4Mask != null ? `/${live.ipv4Mask}` : ''}` : '—'}</span>

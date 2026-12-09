@@ -146,7 +146,7 @@
   {#if step === 1}
     <div class="form-row"><div class="lbl">Router name</div><div class="ctl"><input type="text" bind:value={hostname} /></div></div>
     <div class="form-row"><div class="lbl">Time zone</div><div class="ctl"><select value={zonename} on:change={onTz}>{#each timezones as t}<option value={t.zonename}>{t.zonename}</option>{/each}</select></div></div>
-    <div class="form-row"><div class="lbl">New admin password<small>Leave blank to keep current password</small></div><div class="ctl"><PasswordInput bind:value={newPass} policy={true} maxLen={128} placeholder="At least 8 characters" style="width:min(300px,100%);min-width:0" /></div></div>
+    <div class="form-row"><div class="lbl">New admin password<small>Leave blank to keep current password</small></div><div class="ctl"><PasswordInput bind:value={newPass} policy={true} maxLen={128} placeholder="Minimum 12 characters" style="width:min(300px,100%);min-width:0" /></div></div>
     <div class="form-row"><div class="lbl">Confirm password</div><div class="ctl"><PasswordInput bind:value={newPass2} style="width:min(300px,100%);min-width:0" /></div></div>
     <div class="form-actions"><button class="btn primary" on:click={nextFromStep1} disabled={Boolean(newPass && (Boolean(passwordProblem(newPass, { maxLen: 128, label: 'Admin password' })) || newPass !== newPass2))}>Next: Internet ›</button></div>
   {:else if step === 2}
@@ -216,7 +216,7 @@
         </div>
       </div>
       {#if wifiEnc !== 'none' && wifiEnc !== 'owe'}
-        <div class="form-row"><div class="lbl">Wi-Fi password</div><div class="ctl"><PasswordInput bind:value={wifiKey} policy={true} placeholder="At least 8 characters" style="width:min(300px,100%);min-width:0" /></div></div>
+        <div class="form-row"><div class="lbl">Wi-Fi password</div><div class="ctl"><PasswordInput bind:value={wifiKey} policy={true} placeholder="Minimum 12 characters" style="width:min(300px,100%);min-width:0" /></div></div>
       {/if}
     {/if}
     <div class="form-actions">

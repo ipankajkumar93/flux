@@ -109,3 +109,66 @@ export function portal(node: HTMLElement) {
     }
   };
 }
+
+/** Sync icon badge + semantic background tint beside every `.page-head h1` inside `rootEl`. */
+export function attachPageHeadIcons(
+  rootEl: HTMLElement,
+  resolveVisual: (pageId: string) => { icon: string; tone: string }
+): () => void {
+  const syncHead = () => {
+    const pageId = rootEl.getAttribute('data-page-id') || '';
+    if (!pageId) return;
+    const { icon, tone } = resolveVisual(pageId);
+    const sig = `${pageId}:${icon}:${tone}`;
+
+    rootEl.querySelectorAll<HTMLElement>('.page-head h1').forEach((h1) => {
+      if (h1.dataset.fluxBadge === sig && h1.querySelector(':scope > .page-ic')) return;
+      h1.dataset.fluxBadge = sig;
+
+      let wrap = h1.querySelector<HTMLElement>(':scope > .page-title-txt');
+      if (!wrap) {
+        wrap = document.createElement('span');
+        wrap.className = 'page-title-txt';
+        const nodes = [...h1.childNodes].filter(
+          (n) => !(n instanceof HTMLElement && n.classList.contains('page-ic'))
+        );
+        for (const n of nodes) wrap.appendChild(n);
+        h1.appendChild(wrap);
+      }
+
+      let badge = h1.querySelector<HTMLElement>(':scope > .page-ic');
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.setAttribute('aria-hidden', 'true');
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+        svg.appendChild(use);
+        badge.appendChild(svg);
+        h1.prepend(badge);
+      }
+      badge.className = `page-ic hcard-ic tone-${tone}`;
+      const useEl = badge.querySelector('use');
+      if (useEl) useEl.setAttribute('href', `#${icon}`);
+    });
+  };
+
+  syncHead();
+  const mo = new MutationObserver((records) => {
+    for (const r of records) {
+      if (r.type === 'attributes' && r.target === rootEl && r.attributeName === 'data-page-id') {
+        syncHead();
+        return;
+      }
+      if (r.type === 'childList') {
+        const added = [...r.addedNodes];
+        if (added.some((n) => n instanceof HTMLElement && (n.matches('.page-head, .page-enter') || n.querySelector('.page-head h1')))) {
+          syncHead();
+          return;
+        }
+      }
+    }
+  });
+  mo.observe(rootEl, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-page-id'] });
+
+  return () => mo.disconnect();
+}
