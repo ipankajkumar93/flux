@@ -7,21 +7,26 @@
   import { bandName, bandClass, bandStroke, type Band } from '../lib/net';
   import { loadWireless, type WifiRadio } from '../lib/wireless';
   import {
-    loadDevices, reserveIp, removeReservation, renameDevice, setBlocked, wake, kickClient, type DeviceRow
+    loadDevices, reserveIp, removeReservation, renameDevice, setBlocked, wake, kickClient,
+    getDeviceStatusBadges, type DeviceRow
   } from '../lib/devices';
+  import { loadParental, type ParentalRule } from '../lib/parental';
+  import { loadBandwidthState, type BandwidthLimit } from '../lib/bandwidth';
   import { isIpv4, isMac } from '../lib/validate';
-  import { inspectedDeviceMac, session } from '../lib/stores';
+  import { inspectedDeviceMac, deviceConfigTick, bumpDeviceConfig, session } from '../lib/stores';
   import { toast } from '../lib/toast';
 
-  type Filter = 'all' | 'online' | 'offline' | 'fixed' | 'blocked';
+  type Filter = 'all' | 'online' | 'offline' | 'fixed' | 'parental' | 'limited' | 'blocked';
   type ConnFilter = 'all' | 'wired' | 'wireless' | '24' | '5' | '6';
   const FILTERS: [Filter, string][] = [
-    ['all', 'All'], ['online', 'Online'], ['offline', 'Offline'], ['fixed', 'Fixed IP'], ['blocked', 'Blocked']
+    ['all', 'All'], ['online', 'Online'], ['offline', 'Offline'], ['fixed', 'Static IP'], ['parental', 'Parental'], ['limited', 'Limited'], ['blocked', 'Blocked']
   ];
   const WIFI_BAND_ORDER: ('24' | '5' | '6')[] = ['24', '5', '6'];
 
   let rows: DeviceRow[] = [];
   let radios: WifiRadio[] = [];
+  let parentalByMac: Record<string, ParentalRule> = {};
+  let bwByMac: Record<string, BandwidthLimit> = {};
   let loading = true;
   let error = '';
   let busy = '';
@@ -35,31 +40,56 @@
   let addMac = '';
   let addIp = '';
   let addName = '';
+  let unreserveTarget: DeviceRow | null = null;
 
-  async function load() {
-    loading = true;
+  async function load(silent = false) {
+    if (!silent) loading = true;
     try {
-      const [devs, rads] = await Promise.all([
+      const [devs, rads, pMap, bwState] = await Promise.all([
         loadDevices(),
-        loadWireless().catch(() => [] as WifiRadio[])
+        loadWireless().catch(() => [] as WifiRadio[]),
+        loadParental().catch(() => ({} as Record<string, ParentalRule>)),
+        loadBandwidthState().catch(() => ({ limits: {} as Record<string, BandwidthLimit>, flowOffloading: false }))
       ]);
       rows = devs;
       radios = rads;
+      parentalByMac = pMap;
+      bwByMac = bwState.limits;
       error = '';
     } catch {
-      error = 'Could not read the device list from the router.';
+      if (!silent) error = 'Could not read the device list from the router.';
     } finally {
-      loading = false;
+      if (!silent) loading = false;
     }
   }
-  onMount(load);
+  let mounted = false;
+  let seenTick = $deviceConfigTick;
+  onMount(() => {
+    mounted = true;
+    seenTick = $deviceConfigTick;
+    void load();
+  });
+
+  $: if (mounted && $deviceConfigTick !== seenTick) {
+    seenTick = $deviceConfigTick;
+    void load(true);
+  }
 
   const isWifiBand = (b: string): b is '24' | '5' | '6' => b === '24' || b === '5' || b === '6';
 
   $: statusRows = rows.filter((r) => {
+    const mac = r.mac.toUpperCase();
     if (filter === 'online' && !r.online) return false;
     if (filter === 'offline' && r.online) return false;
     if (filter === 'fixed' && !r.reservedIp) return false;
+    if (filter === 'parental') {
+      const p = parentalByMac[mac];
+      if (!p || p.mode === 'off') return false;
+    }
+    if (filter === 'limited') {
+      const bw = bwByMac[mac];
+      if (!bw?.enabled || (!bw.downMbps && !bw.upMbps)) return false;
+    }
     if (filter === 'blocked' && !r.blocked) return false;
     return true;
   });
@@ -109,20 +139,31 @@
     return r.name.toLowerCase().includes(q) || r.ip.toLowerCase().includes(q) || r.mac.toLowerCase().includes(q);
   });
 
+  function notifyOtherScreens() {
+    seenTick = $deviceConfigTick + 1;
+    bumpDeviceConfig();
+  }
+
   async function doReserve(r: DeviceRow) {
     const ip = (r.reservedIp ? r.draftIp : r.ip).trim();
     if (!isIpv4(ip)) { toast('Enter a valid IP address (e.g. 192.168.1.50)', 'error'); return; }
     busy = r.mac;
-    try { await reserveIp(r.mac, ip, r.name, r.reserveId); toast(`Fixed IP ${ip} set for ${r.name}`); await load(); }
-    catch { toast('Could not set the fixed IP', 'error'); }
+    try { await reserveIp(r.mac, ip, r.name, r.reserveId); toast(`Static IP ${ip} set for ${r.name}`); notifyOtherScreens(); await load(true); }
+    catch { toast('Could not set the static IP', 'error'); }
     finally { busy = ''; }
   }
   async function doUnreserve(r: DeviceRow) {
     if (!r.reserveId) return;
     busy = r.mac;
-    try { await removeReservation(r.reserveId); toast(`Fixed IP removed for ${r.name}`, 'info'); await load(); }
-    catch { toast('Could not remove the fixed IP', 'error'); }
+    try { await removeReservation(r.reserveId); toast(`Static IP removed for ${r.name}`, 'info'); notifyOtherScreens(); await load(true); }
+    catch { toast('Could not remove the static IP', 'error'); }
     finally { busy = ''; }
+  }
+  async function confirmUnreserve() {
+    const r = unreserveTarget;
+    if (!r?.reserveId) { unreserveTarget = null; return; }
+    unreserveTarget = null;
+    await doUnreserve(r);
   }
   async function toggleBlock(r: DeviceRow) {
     busy = r.mac;
@@ -130,7 +171,8 @@
     try {
       await setBlocked(r.mac, r.name, next, r.blockId);
       toast(next ? `${r.name} blocked from the internet` : `${r.name} unblocked`);
-      await load();
+      notifyOtherScreens();
+      await load(true);
     } catch { toast('Could not change the block setting', 'error'); }
     finally { busy = ''; }
   }
@@ -143,14 +185,14 @@
   async function doKick(r: DeviceRow) {
     if (!r.ifname) return;
     busy = r.mac;
-    try { await kickClient(r.ifname, r.mac); toast(`Disconnected ${r.name} from Wi-Fi`); await load(); }
+    try { await kickClient(r.ifname, r.mac); toast(`Disconnected ${r.name} from Wi-Fi`); await load(true); }
     catch { toast('Could not disconnect Wi-Fi client', 'error'); }
     finally { busy = ''; }
   }
   function startRename(r: DeviceRow) { editing = r.mac; draftName = r.name === r.mac ? '' : r.name; }
   async function saveRename(r: DeviceRow) {
     busy = r.mac;
-    try { await renameDevice(r.mac, draftName, r.reserveId); editing = ''; toast('Device renamed'); await load(); }
+    try { await renameDevice(r.mac, draftName, r.reserveId); editing = ''; toast('Device renamed'); notifyOtherScreens(); await load(true); }
     catch { toast('Could not rename the device', 'error'); }
     finally { busy = ''; }
   }
@@ -163,7 +205,8 @@
       await reserveIp(addMac.trim(), addIp.trim(), addName.trim() || addMac.trim(), null);
       toast('Static device added');
       showAdd = false; addMac = ''; addIp = ''; addName = '';
-      await load();
+      notifyOtherScreens();
+      await load(true);
     } catch { toast('Could not add static device', 'error'); }
     finally { busy = ''; }
   }
@@ -173,7 +216,7 @@
   <div>
     <div class="breadcrumb">General</div>
     <h1>Devices</h1>
-    <p>Everything on your network. Give a device a fixed address, block its internet, disconnect it, or wake it up.</p>
+    <p>Everything on your network. Give a device a static IP, block its internet, disconnect it, or wake it up.</p>
   </div>
   {#if !$session.readOnly}
     <button class="btn primary" on:click={() => (showAdd = true)}>+ Add static device</button>
@@ -187,7 +230,7 @@
     <div class="skel" style="height:36px"></div>
   </div></div>
 {:else if error}
-  <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit);margin:0 0 14px">{error}</p><button class="btn primary" on:click={load}>Retry</button></div></div>
+  <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit);margin:0 0 14px">{error}</p><button class="btn primary" on:click={() => { void load(); }}>Retry</button></div></div>
 {:else}
   <div class="seg" role="tablist">
     {#each FILTERS as [id, lbl]}
@@ -227,13 +270,15 @@
           <tr>
             <th>Device</th>
             <th>Connection</th>
-            <th>Fixed IP<Help text="Always give this device the same local address. Useful for port forwarding, printers, servers and NAS." /></th>
+            <th>Static IP<Help text="Always give this device the same local address. Useful for port forwarding, printers, servers and NAS." /></th>
             <th style="text-align:center">Block internet<Help text="Cuts this device off from the internet (it can still reach the router). Toggle back any time." /></th>
             <th style="text-align:right">Actions<Help text="Send Wake-on-LAN or kick a Wi-Fi device off the network." /></th>
           </tr>
         </thead>
         <tbody>
           {#each filtered as r (r.mac)}
+            {@const macKey = r.mac.toUpperCase()}
+            {@const badges = getDeviceStatusBadges({ blocked: r.blocked, parental: parentalByMac[macKey], bandwidth: bwByMac[macKey] })}
             <tr class:offline={!r.online} on:click={() => inspectedDeviceMac.set(r.mac)}>
               <td>
                 <div class="cname">
@@ -255,10 +300,18 @@
                       {/if}
                     {/if}
                     <small class="mono">{r.mac}{#if !r.online} · offline{/if}{#if r.signalDbm != null} · {r.signalDbm} dBm{/if}</small>
+                    {#if badges.length}
+                      <div class="dev-flags">
+                        {#each badges as b}
+                          <span class="statechip {b.cls}" title={b.title}>{b.text}</span>
+                        {/each}
+                      </div>
+                    {/if}
                   </span>
                 </div>
               </td>
-              <td>
+              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+              <td class="dev-td-conn" on:click|stopPropagation>
                 {#if r.online}
                   <span class="bandchip {bandClass[r.band]}">{bandName[r.band]}</span>
                   <div class="hint mono" style="margin-top:3px">{r.ip}</div>
@@ -267,32 +320,53 @@
                 {/if}
               </td>
               <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-              <td on:click|stopPropagation>
+              <td class="dev-td-ip" on:click|stopPropagation>
                 {#if r.reservedIp}
                   <div class="fixip">
-                    <input class="ipin" type="text" bind:value={r.draftIp} spellcheck="false" disabled={$session.readOnly} />
+                    <input
+                      class="ipin"
+                      type="text"
+                      aria-label={`Static IP address for ${r.name}`}
+                      bind:value={r.draftIp}
+                      spellcheck="false"
+                      disabled={$session.readOnly}
+                      on:keydown={(e) => { if (e.key === 'Enter' && r.draftIp.trim() !== r.reservedIp) { e.preventDefault(); void doReserve(r); } }}
+                    />
                     {#if !$session.readOnly}
-                      <button class="btn sm" on:click={() => doReserve(r)} disabled={busy === r.mac}>Save</button>
-                      <button class="btn icon-only ghost" title="Remove fixed IP" on:click={() => doUnreserve(r)} disabled={busy === r.mac}>✕</button>
+                      <button
+                        type="button"
+                        class="btn sm primary fixbtn"
+                        on:click={() => doReserve(r)}
+                        disabled={busy === r.mac || r.draftIp.trim() === r.reservedIp}
+                      >Save</button>
+                      <button
+                        type="button"
+                        class="btn sm danger fixbtn"
+                        on:click={() => (unreserveTarget = r)}
+                        disabled={busy === r.mac}
+                      >Delete static IP</button>
                     {/if}
                   </div>
                 {:else}
-                  <button class="btn sm" on:click={() => doReserve(r)} disabled={$session.readOnly || busy === r.mac || !r.ip}>
+                  <button type="button" class="btn sm fixbtn" on:click={() => doReserve(r)} disabled={$session.readOnly || busy === r.mac || !r.ip}>
                     {r.ip ? `Reserve ${r.ip}` : 'No address yet'}
                   </button>
                 {/if}
               </td>
               <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-              <td style="text-align:center" on:click|stopPropagation>
+              <td class="dev-td-block" style="text-align:center" on:click|stopPropagation>
+                <span class="mob-lbl">Block internet</span>
                 <label class="toggle">
                   <input type="checkbox" checked={r.blocked} on:change={() => toggleBlock(r)} disabled={$session.readOnly || busy === r.mac} />
                   <span class="track"></span><span class="knob"></span>
                 </label>
               </td>
               <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-              <td style="text-align:right;white-space:nowrap" on:click|stopPropagation>
+              <td class="dev-td-act" style="text-align:right;white-space:nowrap" on:click|stopPropagation>
                 {#if r.ifname && !$session.readOnly}
-                  <button class="btn sm" on:click={() => doKick(r)} disabled={busy === r.mac} title="Disconnect from Wi-Fi">Kick</button>
+                  <button class="btn sm" on:click={() => doKick(r)} disabled={busy === r.mac} title="Disconnect from Wi-Fi">
+                    <Icon name="i-wifi" size={14} /> Kick
+                  </button>
                 {/if}
                 <button class="btn sm" on:click={() => doWake(r)} disabled={$session.readOnly || busy === r.mac} title="Wake-on-LAN">
                   <Icon name="i-power" size={14} /> Wake
@@ -312,13 +386,13 @@
 
   <details class="adv" style="max-width:900px"><summary>Advanced details</summary><div class="advb">
     <b>Discovery</b> merges <span class="mono">luci-rpc.getHostHints</span>, <span class="mono">getDHCPLeases</span>, <span class="mono">/proc/net/arp</span>, and <span class="mono">hostapd.*</span>.
-    <b>Fixed IP</b> writes a <span class="mono">config host</span> entry in <span class="mono">/etc/config/dhcp</span>.
+    <b>Static IP</b> writes a <span class="mono">config host</span> entry in <span class="mono">/etc/config/dhcp</span>.
     <b>Block internet</b> writes a <span class="mono">config rule</span> in <span class="mono">/etc/config/firewall</span> (<span class="mono">src lan → dest wan</span>, <span class="mono">src_mac</span>, <span class="mono">REJECT</span>).
     <b>Kick</b> calls <span class="mono">hostapd.&lt;ifname&gt; del_client</span>.
     <b>Wake</b> runs <span class="mono">etherwake</span>.
   </div></details>
   <LuciMap maxWidth="900px" rows={[
-    { what: 'Rename device or reserve / remove Fixed IP lease', luci: 'Network → DHCP and DNS → Static Leases', config: '/etc/config/dhcp' },
+    { what: 'Rename device or reserve / remove Static IP lease', luci: 'Network → DHCP and DNS → Static Leases', config: '/etc/config/dhcp' },
     { what: 'Block or unblock device internet access', luci: 'Network → Firewall → Traffic Rules', config: '/etc/config/firewall' },
     { what: 'Connected clients & signal stats', luci: 'Status → Overview (Associated Stations / Active DHCP Leases)' }
   ]} />
@@ -327,7 +401,7 @@
 <Modal
   open={showAdd}
   title="Add static device"
-  confirmLabel="Save fixed IP"
+  confirmLabel="Save Static device"
   busy={busy === 'manual'}
   onCancel={() => (showAdd = false)}
   onConfirm={saveManual}
@@ -348,11 +422,23 @@
   </div>
 </Modal>
 
+<Modal
+  open={!!unreserveTarget}
+  title={unreserveTarget ? `Delete static IP for ${unreserveTarget.name}?` : 'Delete static IP?'}
+  message={unreserveTarget ? `Removes static DHCP reservation ${unreserveTarget.reservedIp} (${unreserveTarget.mac}) from /etc/config/dhcp. This device stays connected and will switch to a dynamic DHCP address on its next renewal.` : ''}
+  confirmLabel="Delete static IP"
+  danger={true}
+  busy={Boolean(unreserveTarget && busy === unreserveTarget.mac)}
+  onCancel={() => (unreserveTarget = null)}
+  onConfirm={confirmUnreserve}
+/>
+
 <style>
   .devtable td { vertical-align: middle; }
   .devtable tr.offline .cname b { color: var(--muted); }
-  .fixip { display: flex; gap: 6px; align-items: center; }
-  .ipin { min-width: 124px; width: 124px; padding: 6px 8px; font-family: var(--font-body); font-variant-numeric: tabular-nums; font-size: 13px; }
+  .fixip { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .ipin { min-width: 126px; width: 126px; height: 32px; padding: 5px 9px; font-family: var(--font-body); font-variant-numeric: tabular-nums; font-size: 13px; }
+  .btn.sm.fixbtn { min-width: auto; height: 32px; padding: 0 11px; font-size: 13px; }
   .renamebtn { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 2px 5px; opacity: .75; vertical-align: middle; border-radius: 6px; }
   .renamebtn:hover { opacity: 1; color: var(--hover-ink); background: var(--hover-bg); }
   .renamebox { display: inline-flex; gap: 6px; align-items: center; }
@@ -368,4 +454,35 @@
   .cdot { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; }
   .ccnt { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .conn-pill.active .ccnt { color: inherit; opacity: .85; }
+  .mob-lbl { display: none; }
+  @media (max-width: 760px) {
+    .devtable thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .devtable tbody { display: grid; gap: 10px; padding: 12px; }
+    .devtable tbody tr {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 10px 12px;
+      padding: 13px 14px;
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      background: var(--panel);
+      box-shadow: var(--shadow-sm);
+    }
+    .devtable tbody td { padding: 0; border-bottom: 0; }
+    .devtable tbody td:first-child { grid-column: 1 / -1; }
+    .devtable tbody td.dev-td-conn { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .devtable tbody td.dev-td-block {
+      display: flex; align-items: center; gap: 8px; justify-content: flex-end; text-align: left !important;
+    }
+    .mob-lbl { display: inline; font-size: 12.5px; color: var(--muted); font-weight: 600; }
+    .devtable tbody td.dev-td-ip { grid-column: 1 / -1; }
+    .devtable tbody td.dev-td-ip .fixip { width: 100%; }
+    .devtable tbody td.dev-td-ip .ipin { flex: 1 1 130px; width: auto; min-width: 0; }
+    .devtable tbody td.dev-td-act {
+      grid-column: 1 / -1;
+      display: flex; gap: 8px; justify-content: flex-end; text-align: left !important;
+      padding-top: 8px; border-top: 1px solid var(--line-soft);
+    }
+    .devtable tbody td.dev-td-act .btn { flex: 1; min-width: 0; }
+  }
 </style>

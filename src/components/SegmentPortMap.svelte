@@ -240,18 +240,19 @@
     border: 1px solid var(--line);
   }
   .pm-trunk-copy { display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; }
-  .pm-trunk-actions { display: flex; align-items: center; gap: 8px; }
+  .pm-trunk-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .pm-trunk-actions select {
     background: var(--panel);
     color: var(--ink);
     border: 1px solid var(--line);
-    border-radius: 7px;
-    padding: 5px 8px;
+    border-radius: 8px;
+    padding: 5px 10px;
     font-size: 13.5px;
+    max-width: 100%;
   }
   .pm-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
     gap: 10px;
   }
   .pm-port {
@@ -301,7 +302,7 @@
     cursor: pointer;
   }
   .pm-opt:not(.on):not(:disabled):hover { background: var(--hover-bg); color: var(--hover-ink); }
-  .pm-opt.on { background: #2563eb; color: #fff; }
+  .pm-opt.on { background: var(--accent); color: #fff; }
   .pm-opt:disabled { opacity: 0.4; cursor: not-allowed; }
 
   .pm-matrix-wrap { overflow-x: auto; }

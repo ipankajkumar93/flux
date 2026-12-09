@@ -14,7 +14,10 @@
   import { assessLanRisk } from '../lib/mgmtGuard';
   import { getExternalConflictWarning } from '../lib/uciTx';
   import { reserveIp } from '../lib/devices';
-  import { isIpv4, isNetmask, isIntIn, isLeaseTime, isHostnameOrIp, formatSubnetRange, formatDhcpPoolRange } from '../lib/validate';
+  import {
+    isIpv4, isNetmask, isIntIn, isLeaseTime, isHostnameOrIp,
+    formatSubnetRange, formatDhcpPoolRange, ipv4Prefix3, dhcpPoolToOctets, dhcpOctetsToStartLimit
+  } from '../lib/validate';
   import { toast } from '../lib/toast';
   import { startRollbackConfirm } from '../lib/confirm';
   import { session } from '../lib/stores';
@@ -23,8 +26,30 @@
   type Tab = 'ip' | 'ifaces' | 'leases' | 'dns' | 'adv';
   let tab: Tab = 'ip';
 
+  const LEASE_PRESETS = [
+    { label: '1h', value: '1h' },
+    { label: '12h', value: '12h' },
+    { label: '24h', value: '24h' },
+    { label: '7 days', value: '7d' }
+  ] as const;
+
+  function leaseMatches(current: string, presetValue: string): boolean {
+    const v = current.trim().toLowerCase();
+    if (v === presetValue) return true;
+    if (presetValue === '1h') return v === '60m' || v === '3600' || v === '3600s';
+    if (presetValue === '12h') return v === '720m' || v === '43200' || v === '43200s';
+    if (presetValue === '24h') return v === '1d' || v === '86400' || v === '86400s';
+    if (presetValue === '7d') return v === '168h' || v === '1w';
+    return false;
+  }
+
   let cfg: LanCfg | null = null;
   let orig = '';
+  let fromOctet = '100';
+  let toOctet = '249';
+  let origFromOctet = '100';
+  let origToOctet = '249';
+  let lastValidPrefix = '192.168.1.';
   let dns: DnsCfg | null = null;
   let dnsServersTxt = '';
   let dnsMode: 'isp' | 'custom' = 'isp';
@@ -36,6 +61,13 @@
   let vlans: BridgeVlan[] = [];
   let bridges: string[] = ['br-lan'];
   let ifaces: NetInterfaceStatus[] = [];
+  let leaseQuery = '';
+  $: filteredLeases = leaseQuery.trim()
+    ? leases.filter((l) => {
+        const q = leaseQuery.trim().toLowerCase();
+        return (l.hostname || '').toLowerCase().includes(q) || l.ip.toLowerCase().includes(q) || l.mac.toLowerCase().includes(q);
+      })
+    : leases;
 
   let lanConfirmOpen = false;
   let lanConfirmWarnings: string[] = [];
@@ -68,6 +100,7 @@
         loadInterfaces().catch(() => [])
       ]);
       cfg = l; orig = JSON.stringify(l);
+      initPoolOctets(l);
       dns = dr.dns;
       dnsServersTxt = dr.dns ? dr.dns.servers.join(' ') : '';
       dnsMode = dr.dns && dr.dns.servers.length ? 'custom' : 'isp';
@@ -83,14 +116,42 @@
     finally { loading = false; }
   }
   onMount(load);
-  $: dirty = cfg ? JSON.stringify(cfg) !== orig : false;
+  function initPoolOctets(l: LanCfg) {
+    const pool = dhcpPoolToOctets(l.ipaddr, l.netmask, l.start, l.limit);
+    fromOctet = pool?.fromOctet ?? l.start;
+    toOctet = pool?.toOctet ?? '249';
+    origFromOctet = fromOctet;
+    origToOctet = toOctet;
+    if (pool?.prefix) lastValidPrefix = pool.prefix;
+  }
+
+  $: {
+    const nextPrefix = ipv4Prefix3(cfg?.ipaddr ?? '');
+    if (nextPrefix) lastValidPrefix = nextPrefix;
+  }
+  $: poolPrefix = lastValidPrefix;
+  $: poolCheck = cfg && cfg.dhcp && isIpv4(cfg.ipaddr) && isNetmask(cfg.netmask)
+    ? dhcpOctetsToStartLimit(cfg.ipaddr, cfg.netmask, fromOctet, toOctet)
+    : null;
+  $: fromInvalid = Boolean(cfg && cfg.dhcp && isIpv4(cfg.ipaddr) && isNetmask(cfg.netmask) && (!isIntIn(fromOctet, 0, 255) || (poolCheck && !poolCheck.ok && poolCheck.error.startsWith('From'))));
+  $: toInvalid = Boolean(cfg && cfg.dhcp && isIpv4(cfg.ipaddr) && isNetmask(cfg.netmask) && (!isIntIn(toOctet, 0, 255) || (poolCheck && !poolCheck.ok && poolCheck.error.startsWith('To'))));
+
+  function onPoolOctetInput() {
+    if (!cfg) return;
+    const res = dhcpOctetsToStartLimit(cfg.ipaddr, cfg.netmask, fromOctet, toOctet);
+    if (res.ok) cfg = { ...cfg, start: res.start, limit: res.limit };
+  }
+
+  $: dirty = cfg
+    ? JSON.stringify(cfg) !== orig || (cfg.dhcp && (fromOctet !== origFromOctet || toOctet !== origToOctet))
+    : false;
 
   function problem(c: LanCfg): string {
     if (!isIpv4(c.ipaddr)) return 'Enter a valid router address (e.g. 192.168.1.1)';
     if (!isNetmask(c.netmask)) return 'Enter a valid subnet mask (e.g. 255.255.255.0)';
     if (c.dhcp) {
-      if (!isIntIn(c.start, 1, 65534)) return 'The first DHCP address must be a number (e.g. 100)';
-      if (!isIntIn(c.limit, 1, 65534)) return 'The number of DHCP addresses must be a number (e.g. 150)';
+      const pool = dhcpOctetsToStartLimit(c.ipaddr, c.netmask, fromOctet, toOctet);
+      if (!pool.ok) return pool.error;
       if (!isLeaseTime(c.leasetime)) return 'Lease time looks like 12h, 30m or 7d';
     }
     return '';
@@ -105,12 +166,18 @@
       await saveLan(cfg);
       const snap = JSON.stringify(cfg);
       orig = snap;
+      origFromOctet = fromOctet;
+      origToOctet = toOctet;
       lanConfirmOpen = false;
       startRollbackConfirm('LAN settings', {
         timeout: 120,
         newIp: ipChanged ? cfg.ipaddr.trim() : undefined,
         warnings,
-        onKeep: () => (orig = snap),
+        onKeep: () => {
+          orig = snap;
+          origFromOctet = fromOctet;
+          origToOctet = toOctet;
+        },
         onRevert: load
       });
       return true;
@@ -123,6 +190,10 @@
     const bad = problem(cfg);
     if (bad) { toast(bad, 'error'); return false; }
     const prev: LanCfg = orig ? JSON.parse(orig) : cfg;
+    if (cfg.dhcp && (fromOctet !== origFromOctet || toOctet !== origToOctet || prev.ipaddr !== cfg.ipaddr || prev.netmask !== cfg.netmask)) {
+      const synced = dhcpOctetsToStartLimit(cfg.ipaddr, cfg.netmask, fromOctet, toOctet);
+      if (synced.ok) cfg = { ...cfg, start: synced.start, limit: synced.limit };
+    }
     const risk = assessLanRisk({
       prevIp: prev.ipaddr,
       prevMask: prev.netmask,
@@ -197,7 +268,7 @@
   }
 
   function isLanDirty() {
-    return !$session.readOnly && Boolean(cfg && orig && JSON.stringify(cfg) !== orig);
+    return !$session.readOnly && Boolean(cfg && orig && (JSON.stringify(cfg) !== orig || (cfg.dhcp && (fromOctet !== origFromOctet || toOctet !== origToOctet))));
   }
   function isDnsDirty() {
     return !$session.readOnly && Boolean(dns && dnsOrig && JSON.stringify({ dns, dnsServersTxt, dnsMode }) !== dnsOrig);
@@ -214,7 +285,10 @@
       return true;
     },
     discard: () => {
-      if (orig) cfg = JSON.parse(orig);
+      if (orig) {
+        cfg = JSON.parse(orig);
+        if (cfg) initPoolOctets(cfg);
+      }
       if (dnsOrig) {
         const snap = JSON.parse(dnsOrig);
         dns = snap.dns;
@@ -294,23 +368,72 @@
 {:else if error || !cfg}
   <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit);margin:0 0 14px">{error}</p><button class="btn primary" on:click={load}>Retry</button></div></div>
 {:else if tab === 'ip'}
-  <div class="panel" style="max-width:740px"><div class="panel-b">
+  <div class="panel" style="max-width:820px"><div class="panel-b">
     <div class="form-row"><div class="lbl">Router address<Help text="The router's own address on your network. Changing it disconnects you briefly." /></div><div class="ctl"><input type="text" bind:value={cfg.ipaddr} disabled={$session.readOnly} /></div></div>
     <div class="form-row"><div class="lbl">Subnet mask</div><div class="ctl"><input type="text" bind:value={cfg.netmask} disabled={$session.readOnly} /></div></div>
     {#if isIpv4(cfg.ipaddr) && isNetmask(cfg.netmask)}
+      {@const poolText = poolCheck ? (poolCheck.ok ? `${poolCheck.fromIp} – ${poolCheck.toIp}` : '') : formatDhcpPoolRange(cfg.ipaddr, cfg.netmask, cfg.start, cfg.limit)}
       <div class="form-row">
         <div class="lbl">Subnet &amp; DHCP range<Help text="Live IPv4 range and DHCP address pool calculated from your router address and mask." /></div>
-        <div class="ctl" style="flex-direction:column;align-items:flex-start;gap:4px">
-          <span class="mono" style="font-size:12.5px">{formatSubnetRange(cfg.ipaddr, cfg.netmask)}</span>
-          <span class="mono hint">{cfg.dhcp ? `DHCP pool: ${formatDhcpPoolRange(cfg.ipaddr, cfg.netmask, cfg.start, cfg.limit) || '—'}` : 'DHCPv4 & IPv6 RA/DHCPv6 disabled'}</span>
+        <div class="ctl">
+          <div class="ro-box">
+            <div class="ro-row">
+              <span class="ro-tag">Subnet</span>
+              <span class="ro-val mono">{formatSubnetRange(cfg.ipaddr, cfg.netmask)}</span>
+            </div>
+            <div class="ro-row">
+              <span class="ro-tag">DHCP pool</span>
+              {#if !cfg.dhcp}
+                <span class="ro-sub">Disabled (DHCPv4 &amp; IPv6 RA/DHCPv6)</span>
+              {:else if poolCheck && !poolCheck.ok}
+                <span class="ro-val ro-err">Invalid range</span>
+              {:else}
+                <span class="ro-val mono">{poolText || '—'}</span>
+              {/if}
+            </div>
+          </div>
         </div>
       </div>
     {/if}
     <div class="form-row"><div class="lbl">Hand out addresses (DHCP)<Help text="Automatically gives devices IPv4 (DHCP) and IPv6 (RA/DHCPv6) addresses. Turn off on a secondary Access Point." /></div><div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={cfg.dhcp} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div></div>
     {#if cfg.dhcp}
-      <div class="form-row"><div class="lbl">First address<Help text="Offset from the router address where the pool starts (e.g. 100 → .100)." /></div><div class="ctl"><input type="text" bind:value={cfg.start} style="min-width:120px" disabled={$session.readOnly} /></div></div>
-      <div class="form-row"><div class="lbl">Pool size<Help text="How many addresses can be handed out." /></div><div class="ctl"><input type="text" bind:value={cfg.limit} style="min-width:120px" disabled={$session.readOnly} /></div></div>
-      <div class="form-row"><div class="lbl">Lease time<Help text="How long a device keeps its address (e.g. 12h, 1d)." /></div><div class="ctl"><input type="text" bind:value={cfg.leasetime} style="min-width:120px" disabled={$session.readOnly} /></div></div>
+      <div class="form-row">
+        <div class="lbl"><label for="lan-dhcp-from">From</label><Help text="First IPv4 address handed out by DHCP (e.g. 192.168.1.100). The network prefix matches your Router address." /></div>
+        <div class="ctl">
+          <div class="ip-split" class:field-err={fromInvalid} class:disabled={$session.readOnly}>
+            <span class="ip-prefix mono" aria-hidden="true">{poolPrefix}</span>
+            <input id="lan-dhcp-from" type="text" class="mono" inputmode="numeric" maxlength="3" aria-label={`DHCP pool From last octet (${poolPrefix})`} bind:value={fromOctet} on:input={onPoolOctetInput} disabled={$session.readOnly} />
+          </div>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="lbl"><label for="lan-dhcp-to">To</label><Help text="Last IPv4 address handed out by DHCP (e.g. 192.168.1.249). Must be within the same subnet and at or above From." /></div>
+        <div class="ctl">
+          <div class="ip-split" class:field-err={toInvalid} class:disabled={$session.readOnly}>
+            <span class="ip-prefix mono" aria-hidden="true">{poolPrefix}</span>
+            <input id="lan-dhcp-to" type="text" class="mono" inputmode="numeric" maxlength="3" aria-label={`DHCP pool To last octet (${poolPrefix})`} bind:value={toOctet} on:input={onPoolOctetInput} disabled={$session.readOnly} />
+          </div>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="lbl">Lease time<Help text="How long a device keeps its DHCP IP address before renewing (saved to OpenWrt as 1h, 12h, 24h, or 7d)." /></div>
+        <div class="ctl">
+          <div class="seg seg-inline" role="group" aria-label="Lease time">
+            {#each LEASE_PRESETS as p}
+              <button
+                type="button"
+                class:active={leaseMatches(cfg.leasetime, p.value)}
+                aria-pressed={leaseMatches(cfg.leasetime, p.value)}
+                disabled={$session.readOnly}
+                on:click={() => { if (cfg) cfg = { ...cfg, leasetime: p.value }; }}
+              >{p.label}</button>
+            {/each}
+          </div>
+          {#if !LEASE_PRESETS.some((p) => leaseMatches(cfg?.leasetime ?? '', p.value))}
+            <span class="hint">Current custom value: <span class="mono">{cfg.leasetime}</span></span>
+          {/if}
+        </div>
+      </div>
       <div class="form-row"><div class="lbl">Custom DHCP DNS (Option 6)<Help text="Optional: advertise other DNS servers (like Pi-hole) to LAN clients instead of this router." /></div><div class="ctl"><TagInput bind:value={cfg.dhcpDnsOption} sep="," placeholder="192.168.1.50" validate={isIpv4} disabled={$session.readOnly} /></div></div>
     {/if}
     {#if !$session.readOnly}
@@ -319,8 +442,8 @@
   </div></div>
 {:else if tab === 'ifaces'}
   <div class="panel">
-    <div class="panel-h"><h2>Network Interfaces</h2><span class="sub">{ifaces.length} interfaces</span></div>
-    <div style="overflow-x:auto"><table class="clients">
+    <div class="panel-h"><h2>Network Interfaces</h2><span class="statechip {ifaces.some((i) => i.up) ? 'st-ok' : 'st-sched'}">{ifaces.filter((i) => i.up).length} / {ifaces.length} up</span></div>
+    <div class="tbl-desktop" style="overflow-x:auto"><table class="clients">
       <thead><tr><th>Interface</th><th>Protocol / Device</th><th>Addresses</th><th>Uptime</th><th style="text-align:right">Actions</th></tr></thead>
       <tbody>
         {#each ifaces as iface}
@@ -356,14 +479,57 @@
         {/if}
       </tbody>
     </table></div>
+    <div class="mcard-list">
+      {#each ifaces as iface}
+        <div class="mcard">
+          <div class="mcard-h">
+            <div>
+              <b>{iface.name}</b>
+              <div class="hint mono">{iface.proto}{iface.device ? ` · ${iface.device}` : ''}</div>
+            </div>
+            <span class="statechip {iface.up ? 'st-ok' : iface.pending ? 'st-paused' : 'st-sched'}">{iface.up ? 'Up' : iface.pending ? 'Connecting' : 'Down'}</span>
+          </div>
+          <div class="mcard-meta mono">
+            {#if iface.ipv4.length || iface.ipv6.length}
+              {#each iface.ipv4 as a}<span>{a}</span>{/each}
+              {#each iface.ipv6 as a}<span class="hint">{a}</span>{/each}
+            {:else}
+              <span>No IP assigned</span>
+            {/if}
+            {#if iface.up}<span>Up {formatUptime(iface.uptimeSec)}</span>{/if}
+          </div>
+          {#if !$session.readOnly}
+            <div class="mcard-actions">
+              {#if iface.up}
+                <button class="btn sm" on:click={() => runIfaceAction(iface.name, 'restart')} disabled={busy}>Restart</button>
+                <button class="btn sm ghost" on:click={() => runIfaceAction(iface.name, 'down')} disabled={busy}>Stop</button>
+              {:else}
+                <button class="btn sm primary" on:click={() => runIfaceAction(iface.name, 'up')} disabled={busy}>Start</button>
+              {/if}
+            </div>
+          {/if}
+        </div>
+      {/each}
+      {#if !ifaces.length}
+        <div class="mcard-empty">No logical network interfaces reported by netifd.</div>
+      {/if}
+    </div>
   </div>
 {:else if tab === 'leases'}
   <div class="panel">
-    <div class="panel-h"><h2>Active DHCP Leases</h2><span class="sub">{leases.length} active</span></div>
-    <div style="overflow-x:auto"><table class="clients">
+    <div class="panel-h">
+      <h2>Active DHCP Leases</h2>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <span class="statechip st-ok">{leases.length} active</span>
+        {#if leases.length > 0}
+          <input class="tsearch" type="search" placeholder="Search host, IP or MAC…" bind:value={leaseQuery} aria-label="Search DHCP leases" />
+        {/if}
+      </div>
+    </div>
+    <div class="tbl-desktop" style="overflow-x:auto"><table class="clients">
       <thead><tr><th>Hostname</th><th>IP Address</th><th>MAC</th><th>Expires</th><th style="text-align:right">Action</th></tr></thead>
       <tbody>
-        {#each leases as l}
+        {#each filteredLeases as l}
           <tr style="cursor:default">
             <td><b>{l.hostname || '(unnamed)'}</b></td>
             <td class="mono">{l.ip}</td>
@@ -376,9 +542,29 @@
             </td>
           </tr>
         {/each}
-        {#if !leases.length}<tr><td colspan="5" style="color:var(--muted);padding:22px">No active DHCP leases.</td></tr>{/if}
+        {#if !filteredLeases.length}<tr><td colspan="5" style="color:var(--muted);padding:22px">{leaseQuery.trim() ? 'No matching DHCP leases.' : 'No active DHCP leases.'}</td></tr>{/if}
       </tbody>
     </table></div>
+    <div class="mcard-list">
+      {#each filteredLeases as l}
+        <div class="mcard">
+          <div class="mcard-h">
+            <b>{l.hostname || '(unnamed)'}</b>
+            <span class="chip mono">{l.ip}</span>
+          </div>
+          <div class="mcard-meta mono">
+            <span>{l.mac}</span>
+            <span>Expires: {l.expiresSec > 0 ? Math.round(l.expiresSec / 60) + 'm' : '—'}</span>
+          </div>
+          {#if !$session.readOnly}
+            <div class="mcard-actions">
+              <button class="btn sm" on:click={() => makeStatic(l)} disabled={busy}>Make static</button>
+            </div>
+          {/if}
+        </div>
+      {/each}
+      {#if !filteredLeases.length}<div class="mcard-empty">{leaseQuery.trim() ? 'No matching DHCP leases.' : 'No active DHCP leases.'}</div>{/if}
+    </div>
   </div>
 {:else if tab === 'dns'}
   {#if dns}
@@ -436,11 +622,15 @@
   {/if}
 
   <div class="panel" style="max-width:760px;margin-bottom:16px">
-    <div class="panel-h"><h2>Local Hostnames</h2><span class="sub">{domains.length}</span></div>
+    <div class="panel-h"><h2>Local Hostnames</h2><span class="statechip {domains.length ? 'st-ok' : 'st-sched'}">{domains.length} configured</span></div>
     <div class="panel-b">
       {#each domains as d}
-        <div class="kv"><span class="l mono"><b>{d.name}</b></span><span class="r mono">{d.ip} {#if !$session.readOnly}<button class="btn icon-only ghost" on:click={() => delDhcp(d.id)}>✕</button>{/if}</span></div>
+        <div class="devrow2">
+          <div><b class="mono">{d.name}</b><small class="mono">{d.ip}</small></div>
+          {#if !$session.readOnly}<button class="btn sm ghost" on:click={() => delDhcp(d.id)} aria-label={`Remove ${d.name}`}>Remove</button>{/if}
+        </div>
       {/each}
+      {#if !domains.length}<p class="hint" style="margin:0 0 8px">No custom local hostnames added yet.</p>{/if}
       {#if !$session.readOnly}
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
           <input type="text" bind:value={domName} placeholder="nas.lan" style="flex:1;min-width:150px" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addDomain(); } }} />
@@ -452,11 +642,15 @@
   </div>
 
   <div class="panel" style="max-width:760px">
-    <div class="panel-h"><h2>CNAME Aliases</h2><span class="sub">{cnames.length}</span></div>
+    <div class="panel-h"><h2>CNAME Aliases</h2><span class="statechip {cnames.length ? 'st-ok' : 'st-sched'}">{cnames.length} configured</span></div>
     <div class="panel-b">
       {#each cnames as c}
-        <div class="kv"><span class="l mono"><b>{c.cname}</b> → {c.target}</span><span class="r">{#if !$session.readOnly}<button class="btn icon-only ghost" on:click={() => delDhcp(c.id)}>✕</button>{/if}</span></div>
+        <div class="devrow2">
+          <div><b class="mono">{c.cname}</b><small class="mono">→ {c.target}</small></div>
+          {#if !$session.readOnly}<button class="btn sm ghost" on:click={() => delDhcp(c.id)} aria-label={`Remove ${c.cname}`}>Remove</button>{/if}
+        </div>
       {/each}
+      {#if !cnames.length}<p class="hint" style="margin:0 0 8px">No CNAME aliases configured yet.</p>{/if}
       {#if !$session.readOnly}
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
           <input type="text" bind:value={cnAlias} placeholder="plex.lan" style="flex:1;min-width:150px" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addCname(); } }} />
@@ -468,19 +662,22 @@
   </div>
 {:else}
   <div class="panel" style="max-width:820px;margin-bottom:16px">
-    <div class="panel-h"><h2>Bridge VLANs (DSA)</h2><span class="sub">{vlans.length}</span></div>
+    <div class="panel-h"><h2>Bridge VLANs (DSA)</h2><span class="statechip {vlans.length ? 'st-ok' : 'st-sched'}">{vlans.length} active</span></div>
     <div class="panel-b">
       {#each vlans as v}
-        <div class="kv"><span class="l mono"><b>{v.device}.{v.vlan}</b></span><span class="r mono">{v.ports.join(', ')} {#if !$session.readOnly}<button class="btn icon-only ghost" on:click={() => delNet(v.id)}>✕</button>{/if}</span></div>
+        <div class="devrow2">
+          <div><b class="mono">{v.device}.{v.vlan}</b><small class="mono">Ports: {v.ports.join(', ') || 'none'}</small></div>
+          {#if !$session.readOnly}<button class="btn sm ghost" on:click={() => delNet(v.id)} aria-label={`Remove ${v.device}.${v.vlan}`}>Remove</button>{/if}
+        </div>
       {/each}
       {#if !vlans.length}<p class="hint" style="margin:0 0 10px">No bridge VLAN filtering sections configured yet.</p>{/if}
       {#if !$session.readOnly}
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:flex-start">
-          <select bind:value={vlanDevice} style="min-width:110px" aria-label="Bridge device">
+          <select bind:value={vlanDevice} style="flex:0 1 120px;min-width:100px" aria-label="Bridge device">
             {#each bridges as b}<option value={b}>{b}</option>{/each}
           </select>
-          <input type="text" class="mono" bind:value={vlanId} placeholder="VLAN ID (10)" style="width:110px" />
-          <div style="flex:1;min-width:220px"><TagInput bind:value={vlanPorts} sep=" " placeholder="lan1, lan2:t" hint="Add ports (e.g. lan1, lan2:t for tagged)" /></div>
+          <input type="text" class="mono" bind:value={vlanId} placeholder="VLAN ID (10)" style="flex:0 1 120px;min-width:90px" />
+          <div style="flex:1 1 200px;min-width:0"><TagInput bind:value={vlanPorts} sep=" " placeholder="lan1, lan2:t" hint="Add ports (e.g. lan1, lan2:t for tagged)" /></div>
           <button class="btn primary" on:click={addVlan} disabled={busy || !vlanId.trim()}>Add VLAN</button>
         </div>
       {/if}
@@ -488,20 +685,23 @@
   </div>
 
   <div class="panel" style="max-width:820px">
-    <div class="panel-h"><h2>Static Routes</h2><span class="sub">{routes.length}</span></div>
+    <div class="panel-h"><h2>Static Routes</h2><span class="statechip {routes.length ? 'st-ok' : 'st-sched'}">{routes.length} configured</span></div>
     <div class="panel-b">
       {#each routes as r}
-        <div class="kv"><span class="l mono">{r.target} / {r.netmask}</span><span class="r mono">via {r.gateway} ({r.iface}) {#if !$session.readOnly}<button class="btn icon-only ghost" on:click={() => delNet(r.id)}>✕</button>{/if}</span></div>
+        <div class="devrow2">
+          <div><b class="mono">{r.target} / {r.netmask}</b><small class="mono">via {r.gateway} ({r.iface})</small></div>
+          {#if !$session.readOnly}<button class="btn sm ghost" on:click={() => delNet(r.id)} aria-label={`Remove route ${r.target}`}>Remove</button>{/if}
+        </div>
       {/each}
       {#if !routes.length}<p class="hint" style="margin:0 0 10px">No static routes configured.</p>{/if}
       {#if !$session.readOnly}
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
-          <select bind:value={rtIf} style="min-width:110px" aria-label="Route interface">
+          <select bind:value={rtIf} style="flex:0 1 120px;min-width:100px" aria-label="Route interface">
             {#each routeIfOptions as n}<option value={n}>{n}</option>{/each}
           </select>
-          <input type="text" class="mono" bind:value={rtTarget} placeholder="Target IP (10.20.0.0)" style="min-width:140px" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addRoute(); } }} />
-          <input type="text" class="mono" bind:value={rtMask} placeholder="255.255.255.0" style="min-width:130px" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addRoute(); } }} />
-          <input type="text" class="mono" bind:value={rtGw} placeholder="Gateway (192.168.1.2)" style="min-width:140px" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addRoute(); } }} />
+          <input type="text" class="mono" bind:value={rtTarget} placeholder="Target IP (10.20.0.0)" style="flex:1 1 140px;min-width:0" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addRoute(); } }} />
+          <input type="text" class="mono" bind:value={rtMask} placeholder="255.255.255.0" style="flex:1 1 130px;min-width:0" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addRoute(); } }} />
+          <input type="text" class="mono" bind:value={rtGw} placeholder="Gateway (192.168.1.2)" style="flex:1 1 140px;min-width:0" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addRoute(); } }} />
           <button class="btn primary" on:click={addRoute} disabled={busy}>Add route</button>
         </div>
       {/if}
@@ -510,10 +710,10 @@
 {/if}
 
 {#if !loading && !error && cfg}
-<LuciMap maxWidth={tab === 'ip' ? '740px' : tab === 'ifaces' ? 'none' : tab === 'leases' ? '820px' : tab === 'dns' ? '760px' : '820px'} rows={tab === 'ip'
+<LuciMap maxWidth={tab === 'ip' ? '820px' : tab === 'ifaces' ? 'none' : tab === 'leases' ? '820px' : tab === 'dns' ? '760px' : '820px'} rows={tab === 'ip'
   ? [
       { what: 'Router LAN IP address & subnet mask', luci: 'Network → Interfaces → lan → Edit → General Settings', config: '/etc/config/network' },
-      { what: 'DHCP Server toggle, IP pool start/limit, lease time & custom DHCP DNS (Option 6)', luci: 'Network → Interfaces → lan → Edit → DHCP Server', config: '/etc/config/dhcp' }
+      { what: 'DHCP Server toggle, IP pool From/To (start/limit), lease time & custom DHCP DNS (Option 6)', luci: 'Network → Interfaces → lan → Edit → DHCP Server', config: '/etc/config/dhcp' }
     ]
   : tab === 'ifaces'
   ? [
@@ -560,3 +760,60 @@
   onConfirm={() => { const t = stopIfaceTarget; stopIfaceTarget = ''; void runIfaceAction(t, 'down'); }}
   onCancel={() => { stopIfaceTarget = ''; }}
 />
+
+<style>
+  .ip-split {
+    display: inline-flex;
+    align-items: stretch;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--panel);
+    transition: border-color .15s, box-shadow .15s, background-color .15s;
+  }
+  :global(:root[data-theme="dark"]) .ip-split:not(.disabled) {
+    background: #0e1013;
+    border-color: var(--line-strong);
+  }
+  .ip-split:focus-within:not(.disabled) {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .ip-split.field-err {
+    border-color: var(--crit);
+    box-shadow: 0 0 0 3px rgba(248, 113, 113, .16);
+  }
+  .ip-split.disabled {
+    background: var(--panel-2);
+    opacity: .75;
+  }
+  .ip-prefix {
+    display: inline-flex;
+    align-items: center;
+    padding: 10px 8px 10px 12px;
+    background: var(--panel-2);
+    color: var(--muted);
+    border-right: 1px solid var(--line);
+    font-size: 14px;
+    user-select: none;
+  }
+  .ip-split input {
+    width: 72px;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    padding: 10px 12px;
+  }
+  .seg-inline {
+    margin: 0;
+    justify-content: flex-start;
+  }
+  .seg-inline button {
+    padding: 7px 14px;
+  }
+  .seg-inline button:disabled {
+    opacity: .6;
+    cursor: not-allowed;
+  }
+</style>

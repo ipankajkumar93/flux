@@ -276,17 +276,21 @@
     </div>
   {/if}
   <div class="panel" style="margin-bottom:18px;max-width:720px">
-    <div class="panel-b" style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap">
-      <div>
-        <div style="font-weight:600;font-size:14px;display:flex;align-items:center">
-          Enable IoT Wi-Fi <Help text="Turns 2.4 GHz IoT Wi-Fi on or turns all IoT bands off. Optional 5 GHz keeps its own switch below." />
+    <div class="panel-h">
+      <div style="display:flex;align-items:center;gap:10px">
+        <span class="hcard-ic tone-warn" style="width:32px;height:32px;border-radius:9px" aria-hidden="true"><Icon name="i-cpu" size={17} /></span>
+        <div>
+          <h2>IoT Wi-Fi <Help text="Turns 2.4 GHz IoT Wi-Fi on or turns all IoT bands off. Optional 5 GHz keeps its own switch below." /></h2>
+          <div class="hint" style="margin-top:2px">{statusSummary(nets)}</div>
         </div>
-        <div class="hint" style="margin-top:2px">{statusSummary(nets)}</div>
       </div>
-      <label class="toggle" aria-label="Enable IoT Wi-Fi">
-        <input type="checkbox" checked={enabledCount > 0} disabled={busy || $session.readOnly} on:change={(e) => { void toggleMaster(e.currentTarget.checked); }} />
-        <span class="track"></span><span class="knob"></span>
-      </label>
+      <div style="display:flex;align-items:center;gap:10px">
+        <span class="statechip {enabledCount > 0 ? 'st-ok' : 'st-sched'}">{enabledCount > 0 ? 'Active' : 'Off'}</span>
+        <label class="toggle" aria-label="Enable IoT Wi-Fi">
+          <input type="checkbox" checked={enabledCount > 0} disabled={busy || $session.readOnly} on:change={(e) => { void toggleMaster(e.currentTarget.checked); }} />
+          <span class="track"></span><span class="knob"></span>
+        </label>
+      </div>
     </div>
   </div>
 
@@ -395,10 +399,30 @@
   </div>
 
   <div class="panel" style="max-width:720px;margin-top:18px">
-    <div class="panel-b" style="padding:12px 20px">
-      <div class="kv"><span class="l">Router IP</span><span class="r">{policy.subnetIp ? `${policy.subnetIp}/${maskToPrefix(policy.netmask)}` : '—'}</span></div>
-      <div class="kv"><span class="l">Subnet range</span><span class="r">{formatSubnetRange(policy.subnetIp, policy.netmask) || '—'}</span></div>
-      <div class="kv"><span class="l">DHCP IP range</span><span class="r">{policy.dhcpDisabled ? 'Disabled' : (formatDhcpPoolRange(policy.subnetIp, policy.netmask, policy.dhcpStart, policy.dhcpLimit) || '—')}</span></div>
+    <div class="panel-h">
+      <h2>IP &amp; DHCP range</h2>
+      <Help text="Router address, IPv4 subnet, and DHCP pool assigned to devices connecting to IoT Wi-Fi." />
+      <span class="sub mono">{policy.zoneName || 'iot'}</span>
+    </div>
+    <div class="panel-b">
+      <div class="ro-box" style="width:100%">
+        <div class="ro-row">
+          <span class="ro-tag">Router IP</span>
+          <span class="ro-val mono">{policy.subnetIp ? `${policy.subnetIp}/${maskToPrefix(policy.netmask)}` : '—'}</span>
+        </div>
+        <div class="ro-row">
+          <span class="ro-tag">Subnet</span>
+          <span class="ro-val mono">{formatSubnetRange(policy.subnetIp, policy.netmask) || '—'}</span>
+        </div>
+        <div class="ro-row">
+          <span class="ro-tag">DHCP pool</span>
+          {#if policy.dhcpDisabled}
+            <span class="ro-sub">Disabled</span>
+          {:else}
+            <span class="ro-val mono">{formatDhcpPoolRange(policy.subnetIp, policy.netmask, policy.dhcpStart, policy.dhcpLimit) || '—'}</span>
+          {/if}
+        </div>
+      </div>
     </div>
   </div>
 

@@ -47,9 +47,9 @@
 
 <div class="panel" style="max-width:660px"><div class="panel-b">
   {#if step === 'scan'}
-    <div class="ext-head" style="display:flex;align-items:center;gap:13px;margin-bottom:16px">
+    <div class="ext-head" style="display:flex;align-items:center;gap:13px;flex-wrap:wrap;margin-bottom:16px">
       <div class="devicon"><Icon name="i-ext" size={22} /></div>
-      <div><b style="font-size:15px">Choose a network to extend</b><div class="hint">Scan for nearby Wi-Fi the router can see.</div></div>
+      <div style="flex:1 1 180px;min-width:0"><b style="font-size:15px">Choose a network to extend</b><div class="hint">Scan for nearby Wi-Fi the router can see.</div></div>
       <button class="btn" style="margin-left:auto" on:click={doScan} disabled={scanning}>{scanning ? 'Scanning…' : scanned ? 'Rescan' : 'Scan'}</button>
     </div>
     {#if scanError}<p class="hint" style="color:var(--crit)">{scanError}</p>{/if}
@@ -66,7 +66,7 @@
       <div class="devicon"><Icon name="i-wifi" size={22} /></div>
       <div><b style="font-size:15px">Connect to {chosen?.ssid}</b><div class="hint">Enter the password for this network.</div></div>
     </div>
-    <div class="ctl"><PasswordInput bind:value={password} autofocus={true} placeholder="Wi-Fi password" style="min-width:260px" onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void join(); } }} /></div>
+    <div class="ctl"><PasswordInput bind:value={password} autofocus={true} placeholder="Wi-Fi password" style="width:min(320px,100%);min-width:0" onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void join(); } }} /></div>
     <div class="form-actions"><button class="btn" on:click={() => (step = 'scan')}>Back</button><button class="btn primary" on:click={join} disabled={busy}>Connect</button></div>
   {:else}
     <div style="text-align:center;padding:10px 0">

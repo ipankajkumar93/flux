@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import Icon from '../components/Icon.svelte';
   import { runChecks, overall, type Finding, type Severity } from '../lib/doctor';
   import { go } from '../lib/stores';
   import LuciMap from '../components/LuciMap.svelte';
@@ -18,7 +19,10 @@
   onMount(run);
 
   $: status = overall(findings);
-  const dot: Record<Severity, string> = { ok: 'var(--good)', warn: 'var(--warn, #f79009)', crit: 'var(--crit)' };
+  $: issueCount = findings.filter((f) => f.severity !== 'ok').length;
+  const chipClass: Record<Severity, string> = { ok: 'st-ok', warn: 'st-sched', crit: 'st-paused' };
+  const chipLabel: Record<Severity, string> = { ok: 'Healthy', warn: 'Warning', crit: 'Critical' };
+  const iconName: Record<Severity, string> = { ok: 'i-check', warn: 'i-warn', crit: 'i-err' };
   const headline: Record<Severity, string> = {
     ok: 'Everything looks healthy.',
     warn: 'A few things worth a look.',
@@ -37,34 +41,55 @@
 
 <div class="panel">
   <div class="panel-h">
-    <h2><i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:{dot[status]};margin-right:8px"></i>{busy ? 'Checking…' : headline[status]}</h2>
-    <span class="sub">{findings.length} checks</span>
+    <h2>{busy ? 'Checking…' : headline[status]}</h2>
+    {#if !busy && findings.length}
+      <span class="statechip {chipClass[status]}" style="margin-left:auto">
+        {issueCount ? `${issueCount} ${issueCount === 1 ? 'issue' : 'issues'} · ` : ''}{findings.length} checks
+      </span>
+    {:else}
+      <span class="sub">{findings.length} checks</span>
+    {/if}
   </div>
-  <div class="panel-b">
-    <table class="clients">
-      <tbody>
-        {#each findings as f (f.id)}
-          <tr style="cursor:default">
-            <td style="width:14px"><i style="display:inline-block;width:9px;height:9px;border-radius:50%;background:{dot[f.severity]}"></i></td>
-            <td>
-              <b style="font-weight:600">{f.title}</b>
-              {#if f.detail}<div class="mono" style="color:var(--muted);white-space:pre-wrap;margin-top:4px">{f.detail}</div>{/if}
-            </td>
-            <td style="text-align:right">
-              {#if f.screen && f.severity !== 'ok'}
-                <button class="btn" on:click={() => go(f.screen!)}>Open</button>
-              {/if}
-            </td>
-          </tr>
-        {/each}
-        {#if !findings.length && busy}
-          <tr><td colspan="3" style="color:var(--muted);padding:22px">Running checks…</td></tr>
-        {/if}
-      </tbody>
-    </table>
+  <div class="panel-b doc-list">
+    {#if !findings.length && busy}
+      <div style="display:grid;gap:10px">
+        <div class="skel" style="height:52px"></div>
+        <div class="skel" style="height:52px"></div>
+      </div>
+    {:else}
+      {#each findings as f (f.id)}
+        <div class="devrow2 doc-row">
+          <span class="ic doc-ic {chipClass[f.severity]}"><Icon name={iconName[f.severity]} size={18} /></span>
+          <div class="doc-main">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <b>{f.title}</b>
+              <span class="statechip {chipClass[f.severity]}">{chipLabel[f.severity]}</span>
+            </div>
+            {#if f.detail}<div class="hint mono doc-detail">{f.detail}</div>{/if}
+          </div>
+          {#if f.screen && f.severity !== 'ok'}
+            <button class="btn sm doc-open" on:click={() => go(f.screen!)}>Open ›</button>
+          {/if}
+        </div>
+      {/each}
+    {/if}
   </div>
 </div>
 
 <LuciMap maxWidth="none" rows={[
   { what: 'Health checks (read-only) — verify WAN, Wi-Fi, DHCP, DNS, firewall & time in LuCI', luci: 'Status → Overview (or Network → Interfaces / Wireless / Firewall)' }
 ]} />
+
+<style>
+  .doc-list { display: grid; gap: 10px; }
+  .doc-row { margin-bottom: 0; align-items: flex-start; flex-wrap: wrap; }
+  .doc-ic.st-ok { background: var(--good-soft); border-color: color-mix(in srgb, var(--good) 28%, var(--line)); }
+  .doc-ic.st-ok :global(svg) { color: var(--good); }
+  .doc-ic.st-sched { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 28%, var(--line)); }
+  .doc-ic.st-sched :global(svg) { color: var(--warn); }
+  .doc-ic.st-paused { background: var(--crit-soft); border-color: color-mix(in srgb, var(--crit) 28%, var(--line)); }
+  .doc-ic.st-paused :global(svg) { color: var(--crit); }
+  .doc-main { flex: 1 1 220px; min-width: 0; }
+  .doc-detail { margin-top: 4px; white-space: pre-wrap; word-break: break-word; line-height: 1.45; }
+  .doc-open { margin-left: auto; }
+</style>

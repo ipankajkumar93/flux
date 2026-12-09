@@ -185,19 +185,32 @@ export function generatePeerConfig(opts: {
   ].join('\n');
 }
 
+async function bounceWgInterface(ifaceName: string): Promise<void> {
+  if (!ifaceName) return;
+  await call(`network.interface.${ifaceName}`, 'down', {}, { retries: 0 }).catch(() => {});
+  await call(`network.interface.${ifaceName}`, 'up', {}, { retries: 0 }).catch(() => {});
+}
+
 export async function setWgEnabled(id: string, enabled: boolean): Promise<void> {
   await uciSet('network', id, { disabled: enabled ? '0' : '1' });
   await uciApply();
+  await call(`network.interface.${id}`, enabled ? 'up' : 'down', {}, { retries: 0 }).catch(() => {});
 }
 export async function addPeer(ifaceName: string, description: string, publicKey: string, allowedIp: string): Promise<void> {
   await uciAdd('network', `wireguard_${ifaceName}`, undefined, {
     description, public_key: publicKey, allowed_ips: [allowedIp], route_allowed_ips: '1'
   });
   await uciApply();
+  await bounceWgInterface(ifaceName);
 }
 export async function deletePeer(id: string): Promise<void> {
+  const cur = await uciGet('network', id).catch(() => null);
+  const vals = (cur as any)?.values ?? cur ?? {};
+  const secType = typeof vals?.['.type'] === 'string' ? vals['.type'] : '';
+  const ifaceName = secType.startsWith('wireguard_') ? secType.slice('wireguard_'.length) : '';
   await uciDelete('network', id);
   await uciApply();
+  await bounceWgInterface(ifaceName);
 }
 
 export async function setOvpnEnabled(id: string, enabled: boolean): Promise<void> {
@@ -244,6 +257,7 @@ export async function addWgClient(name: string, wgQuick: string): Promise<void> 
   });
   await stageWanZone(ifn, true);
   await firewallApply();
+  await call(`network.interface.${ifn}`, 'up', {}, { retries: 0 }).catch(() => {});
 }
 
 export async function deleteWgClient(id: string): Promise<void> {

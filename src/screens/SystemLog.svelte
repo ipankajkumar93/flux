@@ -138,12 +138,12 @@
   </div>
 {:else}
   <div class="panel">
-    <div class="panel-h" style="flex-wrap:wrap;gap:12px">
+    <div class="panel-h" style="flex-wrap:wrap;gap:10px 12px">
       <h2>{tab === 'syslog' ? 'System Log' : 'Kernel Log'}</h2>
-      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-left:auto">
-        <input type="text" bind:value={query} placeholder="Filter messages…" style="min-width:180px" />
+      <div class="log-tools">
+        <input type="text" bind:value={query} placeholder="Filter messages…" style="flex:1 1 160px;min-width:0" />
         {#if tab === 'syslog'}
-          <select bind:value={maxLevel}>
+          <select bind:value={maxLevel} style="flex:0 1 auto">
             <option value={7}>All levels</option>
             <option value={4}>Warnings &amp; errors</option>
             <option value={3}>Errors only</option>
@@ -191,5 +191,9 @@
   : [{ what: 'ARP neighbor cache & active IPv4 routing table', luci: 'Status → Routes', config: '/proc/net/arp' }]} />
 
 <style>
+  .log-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-left: auto; flex: 1 1 320px; justify-content: flex-end; }
   .followlbl { display:flex; align-items:center; gap:6px; font-size:13.5px; color:var(--ink-dim); }
+  @media (max-width: 640px) {
+    .log-tools { flex: 1 0 100%; margin-left: 0; justify-content: flex-start; }
+  }
 </style>

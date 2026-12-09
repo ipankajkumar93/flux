@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMockRouter, ubusError } from './helpers/mockRouter';
 import {
-  getBoard, getSysInfo, getWan, getClients, getHardwareTelemetry,
+  getBoard, getSysInfo, getWan, getClients, getDevices, loadNetworkRangeMap, getHardwareTelemetry,
   formatPortSpeed, formatBytes, formatUptime, isPrivateIp, logTimeMs, getLog
 } from '../src/lib/net';
-import { loadWan, saveWan, reconnectWan, testWanPing } from '../src/lib/wan';
+import { loadWan, findActiveWanConflict, saveWan, reconnectWan, testWanPing, resolveWanSection } from '../src/lib/wan';
+import { mockCall } from '../src/lib/mockUbus';
 import {
   loadLan, saveLan, loadDnsAndRecords, saveDnsCfg, addLocalDomain, addLocalCname,
   loadActiveLeases, loadRoutesAndVlans, addStaticRoute, addBridgeVlan,
@@ -16,6 +17,7 @@ import { loadIpv6, saveIpv6 } from '../src/lib/ipv6';
 import { loadQos, saveQos } from '../src/lib/qos';
 import { loadDdns, parseDdnsServiceList, setDdnsEnabled, addDdns, deleteDdns } from '../src/lib/ddns';
 import { loadUpnp, saveUpnp } from '../src/lib/upnp';
+import { ipv4Prefix3, dhcpPoolToOctets, dhcpOctetsToStartLimit, isLeaseTime } from '../src/lib/validate';
 
 test('net.ts reads OpenWrt 25.12 board, sysinfo, WAN, clients (with iwinfo fallback), and DSA hardware telemetry', async () => {
   let statCalls = 0;
@@ -319,14 +321,37 @@ test('qos.ts, ddns.ts, and upnp.ts degrade gracefully when absent and configure 
     files: {
       '/usr/share/ddns/list': 'duckdns.org\nno-ip.com\n',
       '/var/run/miniupnpd.leases': 'TCP:25565:192.168.1.50:25565:0:Minecraft\n'
+    },
+    handlers: {
+      'rc.list': () => ({ sqm: { enabled: true, running: true } })
     }
   });
   try {
     const qos = await loadQos();
     assert.equal(qos.installed, true);
+    assert.equal(qos.running, true);
     assert.equal(qos.queue.downMbps, 250);
     await saveQos({ ...qos.queue, downMbps: 300, upMbps: 100 });
     assert.equal(router.uci.sqm.eth1.download, '300000');
+
+    // Fractional Mbps precision + CAKE linklayer/overhead persistence & cleanup
+    router.uci.sqm.eth1.download = '1500';
+    router.uci.sqm.eth1.upload = '700';
+    router.uci.sqm.eth1.linklayer = 'ethernet';
+    router.uci.sqm.eth1.overhead = '44';
+    router.handlers['rc.list'] = () => ({ sqm: { enabled: true, running: false } });
+    const frac = await loadQos();
+    assert.equal(frac.running, false);
+    assert.equal(frac.queue.downMbps, 1.5);
+    assert.equal(frac.queue.upMbps, 0.7);
+    assert.equal(frac.queue.linklayer, 'ethernet');
+    assert.equal(frac.queue.overhead, '44');
+
+    await saveQos({ ...frac.queue, downMbps: 12.5, upMbps: 2.3, linklayer: 'none', overhead: '44' });
+    assert.equal(router.uci.sqm.eth1.download, '12500');
+    assert.equal(router.uci.sqm.eth1.upload, '2300');
+    assert.equal(router.uci.sqm.eth1.linklayer, 'none');
+    assert.equal(router.uci.sqm.eth1.overhead, undefined);
 
     await addDdns({ name: 'home', provider: 'duckdns.org', hostname: 'home.duckdns.org', username: 'nouser', password: 'tok' });
     const ddns = await loadDdns();
@@ -343,5 +368,160 @@ test('qos.ts, ddns.ts, and upnp.ts degrade gracefully when absent and configure 
     assert.equal(router.uci.upnpd.config.enabled, '0');
   } finally {
     router.restore();
+  }
+});
+
+test('validate.ts converts DHCP pool UCI start/limit to read-only prefix + From/To octets and back', () => {
+  assert.equal(ipv4Prefix3('192.168.1.1'), '192.168.1.');
+  assert.equal(ipv4Prefix3('10.20.30.1'), '10.20.30.');
+  assert.equal(ipv4Prefix3('192.168.1'), '');
+
+  // Standard /24 round-trip
+  const octets24 = dhcpPoolToOctets('192.168.1.1', '255.255.255.0', '100', '150');
+  assert.deepEqual(octets24, {
+    prefix: '192.168.1.',
+    fromOctet: '100',
+    toOctet: '249',
+    startIp: '192.168.1.100',
+    endIp: '192.168.1.249'
+  });
+  const back24 = dhcpOctetsToStartLimit('192.168.1.1', '255.255.255.0', '50', '200');
+  assert.deepEqual(back24, {
+    ok: true,
+    start: '50',
+    limit: '151',
+    fromIp: '192.168.1.50',
+    toIp: '192.168.1.200'
+  });
+
+  // Upper /25 subnet round-trip (192.168.1.128/25 -> usable .129..254)
+  const octets25 = dhcpPoolToOctets('192.168.1.129', '255.255.255.128', '12', '101');
+  assert.deepEqual(octets25, {
+    prefix: '192.168.1.',
+    fromOctet: '140',
+    toOctet: '240',
+    startIp: '192.168.1.140',
+    endIp: '192.168.1.240'
+  });
+  assert.deepEqual(dhcpOctetsToStartLimit('192.168.1.129', '255.255.255.128', '140', '240'), {
+    ok: true,
+    start: '12',
+    limit: '101',
+    fromIp: '192.168.1.140',
+    toIp: '192.168.1.240'
+  });
+
+  // Reject inverted range, network/broadcast addresses, out-of-subnet, and out-of-byte values
+  assert.equal(dhcpOctetsToStartLimit('192.168.1.1', '255.255.255.0', '200', '100').ok, false);
+  assert.equal(dhcpOctetsToStartLimit('192.168.1.1', '255.255.255.0', '0', '100').ok, false);
+  assert.equal(dhcpOctetsToStartLimit('192.168.1.1', '255.255.255.0', '100', '255').ok, false);
+  assert.equal(dhcpOctetsToStartLimit('192.168.1.129', '255.255.255.128', '100', '200').ok, false);
+  assert.equal(dhcpOctetsToStartLimit('192.168.1.1', '255.255.255.0', '100', '256').ok, false);
+
+  for (const lt of ['1h', '12h', '24h', '7d']) {
+    assert.equal(isLeaseTime(lt), true);
+  }
+});
+
+test('wan.ts, lan.ts, and net.ts detect WAN/LAN subnet clashes, read kernel FDB/ARP clients, and expose interface ranges', async () => {
+  const router = createMockRouter({
+    uci: {
+      network: {
+        lan: { '.type': 'interface', proto: 'static', device: 'br-lan', ipaddr: '192.168.1.1', netmask: '255.255.255.0' },
+        guest: { '.type': 'interface', proto: 'static', device: 'br-guest', ipaddr: '192.168.3.1', netmask: '255.255.255.0' },
+        wan: { '.type': 'interface', proto: 'dhcp', device: 'eth1' }
+      },
+      dhcp: {
+        lan: { '.type': 'dhcp', interface: 'lan', start: '100', limit: '150' },
+        guest: { '.type': 'dhcp', interface: 'guest', start: '50', limit: '50' }
+      }
+    },
+    handlers: {
+      'network.interface.dump': () => ({
+        interface: [
+          { interface: 'wan', up: true, proto: 'dhcp', device: 'eth1', 'ipv4-address': [{ address: '192.168.1.50', mask: 24 }] },
+          { interface: 'lan', up: true, proto: 'static', device: 'br-lan', 'ipv4-address': [{ address: '192.168.1.1', mask: 24 }] }
+        ]
+      }),
+      'flux.clients.get': () => ({
+        available: true,
+        neighbors: [{ ip: '192.168.1.88', mac: 'aa:bb:cc:11:22:99', dev: 'br-lan', nud: 'reachable' }],
+        fdb: [{ mac: 'aa:bb:cc:11:22:99', dev: 'lan2', master: 'br-lan', local: false }]
+      }),
+      'network.device.status': () => ({
+        eth1: { up: true, statistics: { rx_bytes: 500, tx_bytes: 200 } },
+        'br-lan': { up: true, type: 'bridge', 'bridge-members': ['lan1', 'lan2'], statistics: { rx_bytes: 100, tx_bytes: 50 } }
+      }),
+      'network.wireless.status': () => ({
+        radio0: { up: true, config: { band: '2g' }, interfaces: [{ ifname: 'phy0-ap0', config: { mode: 'ap' } }] }
+      }),
+      'hostapd.phy0-ap0.get_clients': () => ({ clients: {} })
+    }
+  });
+
+  try {
+    // Active WAN overlapping LAN reports warning
+    assert.match(await findActiveWanConflict(), /overlaps interface lan \(192\.168\.1\.1\)/);
+
+    // Saving static WAN or LAN on overlapping subnet rejects before touching UCI
+    await assert.rejects(() => saveWan({
+      proto: 'static', username: '', password: '', ipaddr: '192.168.1.25', netmask: '255.255.255.0', gateway: '192.168.1.1',
+      peerdns: true, dns: '', device: 'eth1', vlanId: '', macaddr: '', mtu: ''
+    }), /overlaps/);
+
+    await assert.rejects(() => saveLan({
+      ipaddr: '192.168.3.1', netmask: '255.255.255.0', dhcp: true, start: '100', limit: '150', leasetime: '12h', dhcpDnsOption: ''
+    }), /overlaps/);
+
+    // loadNetworkRangeMap builds both UCI + DHCP pool summaries
+    const ranges = await loadNetworkRangeMap();
+    assert.equal(ranges.lan.dhcpRange, '192.168.1.100 – 192.168.1.249');
+    assert.equal(ranges.guest.dhcpRange, '192.168.3.50 – 192.168.3.99');
+
+    // Kernel ARP + FDB discovery via flux.clients.get
+    const clients = await getClients();
+    assert.equal(clients.some((c) => c.mac === 'AA:BB:CC:11:22:99' && c.band === 'wired'), true);
+
+    const devs = await getDevices();
+    assert.equal(devs[0].rxBytes, 500);
+  } finally {
+    router.restore();
+  }
+
+  // Dynamic non-'wan' uplink resolution + stale proto option cleanup + mockUbus interface bounce
+  const ispRouter = createMockRouter({
+    uci: {
+      network: {
+        lan: { '.type': 'interface', proto: 'static', device: 'br-lan', ipaddr: '192.168.1.1', netmask: '255.255.255.0' },
+        isp: { '.type': 'interface', proto: 'pppoe', device: 'eth1', username: 'user@isp', password: 'secret' }
+      }
+    },
+    handlers: {
+      'network.interface.dump': () => ({
+        interface: [
+          { interface: 'isp', up: true, proto: 'pppoe', device: 'eth1', 'ipv4-address': [{ address: '192.168.1.40', mask: 24 }], route: [{ target: '0.0.0.0', mask: 0 }] },
+          { interface: 'lan', up: true, proto: 'static', device: 'br-lan', 'ipv4-address': [{ address: '192.168.1.1', mask: 24 }] }
+        ]
+      })
+    }
+  });
+  try {
+    assert.equal(await resolveWanSection(), 'isp');
+    assert.match(await findActiveWanConflict(), /Active isp \(192\.168\.1\.40\) overlaps interface lan/);
+    const wCfg = await loadWan();
+    assert.equal(wCfg.iface, 'isp');
+    assert.equal(wCfg.proto, 'pppoe');
+
+    // Switching pppoe -> dhcp removes stale PPPoE credentials; reconnectWan targets 'isp'
+    await saveWan({ ...wCfg, proto: 'dhcp' });
+    assert.equal(ispRouter.uci.network.isp.proto, 'dhcp');
+    assert.equal(ispRouter.uci.network.isp.username, undefined);
+    assert.equal(ispRouter.uci.network.isp.password, undefined);
+
+    await reconnectWan(wCfg.iface);
+    assert.ok(ispRouter.calls.some((c) => c.object === 'network.interface.isp' && c.method === 'up'));
+    assert.deepEqual(mockCall('network.interface.wg0', 'up', {}), {});
+  } finally {
+    ispRouter.restore();
   }
 });

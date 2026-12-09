@@ -160,16 +160,16 @@
             {/each}
           </div>
         {/if}
-        <div class="form-row"><div class="lbl">Rule name</div><div class="ctl"><input type="text" bind:value={name} style="min-width:200px" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save(); } }} /></div></div>
+        <div class="form-row"><div class="lbl">Rule name</div><div class="ctl"><input type="text" bind:value={name} style="width:min(280px,100%);min-width:0" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save(); } }} /></div></div>
         <div class="form-row"><div class="lbl">Target device<Help text="The local device receiving incoming connections." /></div>
           <div class="ctl"><select bind:value={destIp}><option value="">Choose a device…</option>{#each clients as c}<option value={c.ip}>{c.name} ({c.ip})</option>{/each}</select>
-            <span class="hint">or</span><input type="text" class="mono" bind:value={destIp} placeholder="192.168.1.x" style="min-width:140px" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save(); } }} /></div>
+            <span class="hint">or</span><input type="text" class="mono" bind:value={destIp} placeholder="192.168.1.x" style="width:min(180px,100%);min-width:0" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save(); } }} /></div>
         </div>
         <div class="form-row"><div class="lbl">External → Internal port<Help text="External port is what the internet connects to; internal port is what the device listens on (usually the same)." /></div>
           <div class="ctl">
-            <input type="text" class="mono" bind:value={port} placeholder="External (e.g. 443)" style="width:110px" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save(); } }} />
+            <input type="text" class="mono" bind:value={port} placeholder="External (e.g. 443)" style="flex:0 1 110px;min-width:84px" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save(); } }} />
             <span class="hint">→</span>
-            <input type="text" class="mono" bind:value={destPort} placeholder="Internal" style="width:110px" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save(); } }} />
+            <input type="text" class="mono" bind:value={destPort} placeholder="Internal" style="flex:0 1 110px;min-width:84px" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save(); } }} />
             <select bind:value={proto}><option value="tcp">TCP</option><option value="udp">UDP</option><option value="tcp udp">TCP/UDP</option></select>
           </div>
         </div>
@@ -187,12 +187,16 @@
   {/if}
 
   <div class="panel" style="max-width:860px">
+    <div class="panel-h">
+      <h2>Configured Port Forwards</h2>
+      <span class="statechip {rules.some((r) => r.enabled) ? 'st-ok' : 'st-sched'}">{rules.filter((r) => r.enabled).length} active</span>
+    </div>
     <div class="panel-b" style="padding:12px">
       {#each rules as r}
         <div class="devrow2" style="cursor:default">
           <span class="ic"><Icon name="i-port" size={20} /></span>
           <span class="dn">
-            <b>{r.name || deviceName(r.destIp)}</b>
+            <b>{r.name || deviceName(r.destIp)} <span class="statechip {r.enabled ? 'st-ok' : 'st-paused'}" style="margin-left:6px">{r.enabled ? 'Active' : 'Paused'}</span></b>
             <small>{wanIp || 'wan'}:{r.port} → {deviceName(r.destIp)}{r.destPort && r.destPort !== r.port ? `:${r.destPort}` : ''} · {protoLabel(r.proto)}{r.srcIp ? ` · from ${r.srcIp}` : ''}</small>
           </span>
           {#if !$session.readOnly}

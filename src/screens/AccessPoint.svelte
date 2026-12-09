@@ -8,7 +8,7 @@
   import LuciMap from '../components/LuciMap.svelte';
   import {
     loadApState, applyWiredAp, applyWirelessWds, applyWirelessRepeater, applyRouterMode,
-    type ApState
+    finalizeApServices, defaultRouterRestoreIp, type ApState
   } from '../lib/apMode';
   import { scan, type ScanResult } from '../lib/repeater';
   import { ENC_OPTIONS, keyProblem } from '../lib/wireless';
@@ -53,6 +53,15 @@
   // Restore router mode LAN IP
   let restoreIp = $state('192.168.1.1');
   let restoreMask = $state('255.255.255.0');
+  let wiredOrig = $state('');
+
+  function wiredSnapshot(): string {
+    return JSON.stringify({
+      lanProto, lanIp, lanNetmask, lanGateway, lanDns,
+      includeWanPort, disableServices, syncWifi, wifiSsid, wifiEnc, wifiKey, fastRoaming
+    });
+  }
+  const wiredDirty = $derived(wiredOrig !== '' && wiredSnapshot() !== wiredOrig);
 
   async function load() {
     loading = true;
@@ -78,8 +87,9 @@
         wifiEnc = firstAp.encryption;
         wifiKey = firstAp.key;
       }
-      restoreIp = s.currentMode === 'router' ? s.lanIp : (s.lanGateway || '192.168.1.1');
+      restoreIp = defaultRouterRestoreIp(s);
       restoreMask = s.lanNetmask;
+      wiredOrig = wiredSnapshot();
     } catch (e: any) {
       error = e?.message || 'Could not inspect router operation mode.';
     } finally {
@@ -148,7 +158,16 @@
         fastRoaming
       });
       const newIp = lanProto === 'static' && lanIp.trim() !== st.lanIp ? lanIp.trim() : undefined;
-      startRollbackConfirm('Wired Access Point mode', { timeout: 90, newIp, onKeep: () => void load(), onRevert: () => void load() });
+      const wantDisableSvc = disableServices;
+      startRollbackConfirm('Wired Access Point mode', {
+        timeout: 90,
+        newIp,
+        confirmQuery: wantDisableSvc ? { ap_svc: 'off' } : undefined,
+        onKeep: () => {
+          void finalizeApServices(wantDisableSvc).then(() => load());
+        },
+        onRevert: () => void load()
+      });
     } catch (e: any) {
       toast(e?.message || 'Could not apply Wired Access Point mode.', 'error');
     } finally {
@@ -175,7 +194,16 @@
           disableServices
         });
         const newIp = lanProto === 'static' && lanIp.trim() !== st.lanIp ? lanIp.trim() : undefined;
-        startRollbackConfirm(`Wireless WDS Bridge to ${chosen.ssid}`, { timeout: 90, newIp, onKeep: () => void load(), onRevert: () => void load() });
+        const wantDisableSvc = disableServices;
+        startRollbackConfirm(`Wireless WDS Bridge to ${chosen.ssid}`, {
+          timeout: 90,
+          newIp,
+          confirmQuery: wantDisableSvc ? { ap_svc: 'off' } : undefined,
+          onKeep: () => {
+            void finalizeApServices(wantDisableSvc).then(() => load());
+          },
+          onRevert: () => void load()
+        });
       } else {
         await applyWirelessRepeater(chosen, uplinkKey);
         startRollbackConfirm(`Wireless Repeater to ${chosen.ssid}`, { timeout: 60, onKeep: () => void load(), onRevert: () => void load() });
@@ -231,7 +259,7 @@
   <div class="ap-modes">
     <button type="button" class="ap-mode" class:on={card === 'router'} onclick={() => card = 'router'}>
       <div class="ap-mode-top">
-        <Icon name="i-wan" size={20} />
+        <span class="hcard-ic tone-good" aria-hidden="true"><Icon name="i-wan" size={18} /></span>
         <strong>Main Router</strong>
         {#if st.currentMode === 'router'}<span class="ap-tag">Active</span>{/if}
       </div>
@@ -240,7 +268,7 @@
 
     <button type="button" class="ap-mode" class:on={card === 'wired'} onclick={() => card = 'wired'}>
       <div class="ap-mode-top">
-        <Icon name="i-lan" size={20} />
+        <span class="hcard-ic tone-cyan" aria-hidden="true"><Icon name="i-lan" size={18} /></span>
         <strong>Wired Access Point</strong>
         {#if st.currentMode === 'wired_ap'}<span class="ap-tag">Active</span>{/if}
       </div>
@@ -249,7 +277,7 @@
 
     <button type="button" class="ap-mode" class:on={card === 'wireless'} onclick={() => card = 'wireless'}>
       <div class="ap-mode-top">
-        <Icon name="i-wifi" size={20} />
+        <span class="hcard-ic tone-violet" aria-hidden="true"><Icon name="i-wifi" size={18} /></span>
         <strong>Wireless AP / Bridge</strong>
         {#if st.currentMode === 'wireless_wds' || st.currentMode === 'wireless_repeater'}<span class="ap-tag">Active</span>{/if}
       </div>
@@ -307,7 +335,7 @@
             <div class="form-row"><div class="lbl">Shared Wi-Fi Name</div><div class="ctl"><input type="text" bind:value={wifiSsid} disabled={$session.readOnly} /></div></div>
             <div class="form-row"><div class="lbl">Security</div><div class="ctl"><select bind:value={wifiEnc} disabled={$session.readOnly}>{#each ENC_OPTIONS as o}<option value={o.v}>{o.label}</option>{/each}</select></div></div>
             {#if wifiEnc !== 'none' && wifiEnc !== 'owe'}
-              <div class="form-row"><div class="lbl">Wi-Fi Password</div><div class="ctl"><PasswordInput bind:value={wifiKey} policy={true} style="min-width:240px" disabled={$session.readOnly} /></div></div>
+              <div class="form-row"><div class="lbl">Wi-Fi Password</div><div class="ctl"><PasswordInput bind:value={wifiKey} policy={true} style="width:min(300px,100%);min-width:0" disabled={$session.readOnly} /></div></div>
             {/if}
             <div class="form-row" style="border:0"><div class="lbl">Fast Roaming (802.11r)</div><div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={fastRoaming} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div></div>
           </div>
@@ -323,7 +351,7 @@
               <button type="button" class="btn danger" disabled={busy} onclick={() => (disableApConfirm = true)}>
                 Disable
               </button>
-              <button type="button" class="btn primary" disabled={busy || (syncWifi && Boolean(keyProblem(wifiEnc, wifiKey)))} onclick={() => void submitWired()}>
+              <button type="button" class="btn primary" disabled={busy || !wiredDirty || (syncWifi && Boolean(keyProblem(wifiEnc, wifiKey)))} onclick={() => void submitWired()}>
                 {busy ? 'Updating…' : 'Update'}
               </button>
             {:else}
@@ -397,7 +425,7 @@
         </div>
 
         {#if chosen?.locked}
-          <div class="form-row"><div class="lbl">Password for {chosen.ssid}</div><div class="ctl"><PasswordInput bind:value={uplinkKey} placeholder="Main Wi-Fi password" style="min-width:240px" /></div></div>
+          <div class="form-row"><div class="lbl">Password for {chosen.ssid}</div><div class="ctl"><PasswordInput bind:value={uplinkKey} placeholder="Main Wi-Fi password" style="width:min(300px,100%);min-width:0" /></div></div>
         {/if}
 
         {#if wirelessType === 'wds'}
@@ -442,7 +470,15 @@
         <p style="margin-top:0;font-size:13.5px;color:var(--ink-dim)">
           Restores this device as a full router: turns on DHCP server on LAN, re-enables WAN / IPv6 / Firewall, removes any AP wireless uplink, and detaches any bridged WAN port back to WAN.
         </p>
-        <div class="form-row"><div class="lbl">Router LAN IP</div><div class="ctl"><input type="text" class="mono" bind:value={restoreIp} disabled={$session.readOnly} /></div></div>
+        <div class="form-row">
+          <div class="lbl">Router LAN IP</div>
+          <div class="ctl" style="flex-direction:column;align-items:flex-start;gap:4px">
+            <input type="text" class="mono" bind:value={restoreIp} disabled={$session.readOnly} />
+            {#if st.currentMode !== 'router' && st.lanGateway && restoreIp.trim() === st.lanGateway.trim()}
+              <span class="hint" style="color:var(--warn)">Matches your main router gateway ({st.lanGateway}) — only use this if disconnecting from the main network.</span>
+            {/if}
+          </div>
+        </div>
         <div class="form-row" style="border:0"><div class="lbl">Subnet mask</div><div class="ctl"><input type="text" class="mono" bind:value={restoreMask} disabled={$session.readOnly} /></div></div>
         {#if !$session.readOnly}
           <div class="form-actions">
@@ -493,7 +529,7 @@
 <style>
   .ap-modes {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
     gap: 12px;
     margin: 0 auto 18px;
     max-width: 760px;
@@ -514,7 +550,8 @@
   }
   .ap-mode:not(.on):hover { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--hover-bg); }
   .ap-mode.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-soft); }
-  .ap-mode-top { display: flex; align-items: center; gap: 8px; }
+  .ap-mode-top { display: flex; align-items: center; gap: 10px; }
+  .ap-mode-top .hcard-ic { width: 32px; height: 32px; border-radius: 9px; flex-shrink: 0; }
   .ap-mode-top strong { font-size: 15.5px; }
   .ap-mode p { margin: 0; font-size: 13.5px; color: var(--ink-dim); line-height: 1.45; }
   .ap-tag {
@@ -546,14 +583,17 @@
   .ap-radio {
     display: flex;
     align-items: flex-start;
-    gap: 10px;
-    padding: 10px 12px;
+    gap: 12px;
+    padding: 12px 14px;
     border-radius: 10px;
     border: 1px solid var(--line);
     background: var(--panel-2);
     cursor: pointer;
     font-size: 14px;
+    transition: border-color .14s, background .14s, box-shadow .14s;
   }
-  .ap-radio input { margin-top: 3px; accent-color: var(--accent); }
-  .ap-scan { display: flex; flex-direction: column; margin: 10px 0; }
+  .ap-radio:hover { border-color: var(--accent); background: var(--hover-bg); }
+  .ap-radio:has(input:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-soft); }
+  .ap-radio input { margin-top: 2px; width: 18px; height: 18px; accent-color: var(--accent); flex: 0 0 auto; }
+  .ap-scan { display: flex; flex-direction: column; margin: 10px 0; max-height: 260px; overflow-y: auto; border: 1px solid var(--line-soft); border-radius: 10px; padding: 4px 10px; }
 </style>

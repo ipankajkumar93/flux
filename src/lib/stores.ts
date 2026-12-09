@@ -1,6 +1,7 @@
 import { writable } from 'svelte/store';
 import { guardNavigation, hasUnsavedChanges } from './unsaved';
 import { resolveRoute } from './nav';
+import type { DeviceKind } from './clients';
 
 // ---- Theme (light default, dark = Merlin look) -----------------------------
 export type Theme = 'light' | 'dark';
@@ -129,3 +130,18 @@ export const paletteOpen = writable(false);
 
 // ---- Device Inspector Drawer (global quick-inspect by MAC or client id) ----
 export const inspectedDeviceMac = writable<string | null>(null);
+
+// ---- Parental Controls pre-selection (handed off from Device Inspector) ---
+export interface ParentalTarget {
+  mac: string;
+  name?: string;
+  ip?: string;
+  kind?: DeviceKind;
+}
+export const parentalTarget = writable<ParentalTarget | null>(null);
+
+// ---- Cross-screen refresh tick for per-device rules (block/parental/bw/static) ----
+export const deviceConfigTick = writable<number>(0);
+export function bumpDeviceConfig() {
+  deviceConfigTick.update((n) => n + 1);
+}

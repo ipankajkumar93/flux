@@ -1,5 +1,5 @@
 {
-  "v": 6,
+  "v": 7,
   "plugins": [
     { "id": "mesh", "entry": "mesh/mesh.js" },
     { "id": "ping", "entry": "ping/ping.js" }

@@ -61,7 +61,11 @@ const MOCK_UCI: Record<string, Record<string, any>> = {
     '@defaults[0]': { '.type': 'defaults', synflood_protect: '1', drop_invalid: '1', flow_offloading: '0' },
     lan: { '.type': 'zone', name: 'lan', input: 'ACCEPT', output: 'ACCEPT', forward: 'ACCEPT', network: ['lan'] },
     wan: { '.type': 'zone', name: 'wan', input: 'REJECT', output: 'ACCEPT', forward: 'REJECT', masq: '1', network: ['wan', 'wan6'] },
-    '@forwarding[0]': { '.type': 'forwarding', src: 'lan', dest: 'wan' }
+    '@forwarding[0]': { '.type': 'forwarding', src: 'lan', dest: 'wan' },
+    parental_demo_sched_1: { '.type': 'rule', name: `Parental: ${DEVICES[1].name}`, src: 'lan', dest: 'wan', src_mac: DEVICES[1].mac, proto: 'all', target: 'REJECT', weekdays: 'Mon Tue Wed Thu Fri', start_time: '21:00', stop_time: '23:59:59', enabled: '1' },
+    parental_demo_sched_2: { '.type': 'rule', name: `Parental: ${DEVICES[1].name} (part 2)`, src: 'lan', dest: 'wan', src_mac: DEVICES[1].mac, proto: 'all', target: 'REJECT', weekdays: 'Mon Tue Wed Thu Fri', start_time: '00:00:00', stop_time: '07:00', enabled: '1' },
+    parental_demo_pause: { '.type': 'rule', name: `Parental Pause: ${DEVICES[4].name}`, src: 'lan', dest: 'wan', src_mac: DEVICES[4].mac, proto: 'all', target: 'REJECT', enabled: '1' },
+    block_demo_ps5: { '.type': 'rule', name: `Block: ${DEVICES[5].name}`, src: 'lan', dest: 'wan', src_mac: DEVICES[5].mac, proto: 'all', target: 'REJECT', enabled: '1' }
   },
   dropbear: {
     '@dropbear[0]': { '.type': 'dropbear', Port: '22', PasswordAuth: 'on', RootPasswordAuth: 'on' }
@@ -70,12 +74,33 @@ const MOCK_UCI: Record<string, Record<string, any>> = {
     main: { '.type': 'uhttpd', redirect_https: '0' }
   },
   sqm: {
-    eth1: { '.type': 'queue', interface: 'eth1', enabled: '1', download: '250000', upload: '50000', script: 'piece_of_cake.qos' }
+    eth1: { '.type': 'queue', interface: 'eth1', enabled: '1', download: '250000', upload: '50000', script: 'piece_of_cake.qos', linklayer: 'ethernet', overhead: '22' }
   },
   upnpd: {
     config: { '.type': 'upnpd', enabled: '1', secure_mode: '1' }
   },
   ddns: {},
+  flux: {
+    monitor: {
+      '.type': 'monitor',
+      persist_flash: '0',
+      probe_enabled: '1',
+      probe_interval_min: '5',
+      probe_target: '1.1.1.1',
+      speed_backend: 'auto',
+      iperf_server: '',
+      speed_cron: 'off'
+    },
+    [`bw_${DEVICES[2].mac.replace(/:/g, '').toLowerCase()}`]: {
+      '.type': 'bw_limit',
+      mac: DEVICES[2].mac,
+      ip: DEVICES[2].ip,
+      name: DEVICES[2].name,
+      enabled: '1',
+      down_mbps: '25',
+      up_mbps: '10'
+    }
+  },
   adblock: { global: { '.type': 'adblock', adb_enabled: '1' } },
   banip: { global: { '.type': 'banip', ban_enabled: '0' } }
 };
@@ -86,14 +111,42 @@ const MOCK_STAGED_CHANGES: Record<string, any[][]> = {};
 let mockCpuBusy = 0, mockCpuIdle = 0;
 let rxCounter = 42_000_000, txCounter = 18_000_000;
 let mockFluxVersion = '0.1.0-r1';
+let mockAddSeq = 1;
+let mockWanEvents = [
+  { ts: now - 172800, iface: 'probe', action: 'down', ip: '1.1.1.1', durationSec: 0, latencyMs: 0, anyWanUp: 0, source: 'probe' },
+  { ts: now - 172605, iface: 'probe', action: 'up', ip: '1.1.1.1', durationSec: 195, latencyMs: 12.4, anyWanUp: 1, source: 'probe' },
+  { ts: now - 64800, iface: 'wan', action: 'down', ip: '', durationSec: 0, anyWanUp: 0, source: 'hotplug' },
+  { ts: now - 64758, iface: 'wan', action: 'up', ip: MOCK_WAN_IP, durationSec: 42, anyWanUp: 1, source: 'hotplug' }
+];
+let mockSpeedResults = [
+  { ts: now - 259200, backend: 'netperf', server: 'netperf.bufferbloat.net', downMbps: 241.6, upMbps: 49.8, pingMs: 12.8, loadedPingMs: 21.4 },
+  { ts: now - 172800, backend: 'netperf', server: 'netperf.bufferbloat.net', downMbps: 236.2, upMbps: 47.5, pingMs: 13.4, loadedPingMs: 23.1 },
+  { ts: now - 86400, backend: 'netperf', server: 'netperf.bufferbloat.net', downMbps: 258.4, upMbps: 53.2, pingMs: 11.9, loadedPingMs: 18.7 },
+  { ts: now - 7200, backend: 'netperf', server: 'netperf.bufferbloat.net', downMbps: 264.1, upMbps: 54.6, pingMs: 11.2, loadedPingMs: 17.5 }
+];
+const MOCK_FILES: Record<string, string> = {
+  '/etc/nftables.d/flux-bw.nft': [
+    '# Managed by Flux — per-device bandwidth limits. Do not edit manually.',
+    'chain flux_bw_forward {',
+    '\ttype filter hook forward priority 1; policy accept;',
+    `\tip daddr ${DEVICES[2].ip} limit rate over 3125 kbytes/second burst 313 kbytes drop`,
+    `\tether saddr ${DEVICES[2].mac.toLowerCase()} limit rate over 1250 kbytes/second burst 125 kbytes drop`,
+    '}',
+    ''
+  ].join('\n')
+};
 
 export function mockCall(object: string, method: string, params: Record<string, unknown>): unknown {
   if (object === '__list__') {
     return {
       session: {}, uci: {}, system: {}, file: {}, rc: {}, luci: {}, 'luci-rpc': {},
       'network.interface': {}, 'network.device': {}, 'network.wireless': {},
-      iwinfo: {}, log: {}, 'rpc-sys': {}, 'hostapd.phy0-ap0': {}, 'hostapd.phy1-ap0': {}
+      iwinfo: {}, log: {}, 'rpc-sys': {}, 'hostapd.phy0-ap0': {}, 'hostapd.phy1-ap0': {},
+      'flux.monitor': {}
     };
+  }
+  if (object.startsWith('network.interface.') && (method === 'up' || method === 'down' || method === 'status')) {
+    return method === 'status' ? { up: true } : {};
   }
   const key = `${object}.${method}`;
   switch (key) {
@@ -152,7 +205,7 @@ export function mockCall(object: string, method: string, params: Record<string, 
     case 'uci.add': {
       const { config, type, name, values } = (params ?? {}) as any;
       const cfg = String(config || '');
-      const sec = name ? String(name) : `cfg_${Date.now()}`;
+      const sec = name ? String(name) : `cfg_${mockAddSeq++}`;
       const vals = (values ?? {}) as Record<string, unknown>;
       const tgt = (MOCK_STAGED_UCI[cfg] ??= {});
       tgt[sec] = { '.type': type, ...vals };
@@ -420,7 +473,13 @@ export function mockCall(object: string, method: string, params: Record<string, 
       if (/^\/sys\/class\/leds\/[^/]+\/trigger$/.test(p)) {
         return { data: 'none timer heartbeat [default-on] netdev phy0tpt\n' };
       }
+      if (p in MOCK_FILES) return { data: MOCK_FILES[p] };
       return { data: '' };
+    }
+    case 'file.write': {
+      const p = String(params.path || '');
+      if (p) MOCK_FILES[p] = String(params.data ?? '');
+      return {};
     }
     case 'file.exec': {
       const cmd = String(params.command || '');
@@ -449,6 +508,62 @@ export function mockCall(object: string, method: string, params: Record<string, 
       if (cmd.includes('nslookup')) return { code: 0, stdout: 'Server:  127.0.0.1\nAddress: 127.0.0.1:53\n\nName:    openwrt.org\nAddress: 139.59.209.225' };
       if (cmd.includes('dmesg')) return { code: 0, stdout: '[    0.000000] Booting Linux on physical CPU 0x0\n[    4.210000] mt7986-wmac 18000000.wifi: HW init complete' };
       return { code: 0, stdout: '' };
+    }
+    case 'flux.monitor.capabilities': {
+      const m = MOCK_UCI.flux?.monitor ?? {};
+      return {
+        available: true,
+        tools: { netperf: true, iperf3: true, cli: false, ping: true },
+        preferredBackend: 'netperf',
+        config: {
+          persistFlash: m.persist_flash === '1',
+          probeEnabled: m.probe_enabled === '1',
+          probeIntervalMin: Number(m.probe_interval_min) || 5,
+          probeTarget: String(m.probe_target || '1.1.1.1'),
+          speedBackend: String(m.speed_backend || 'auto'),
+          iperfServer: String(m.iperf_server || ''),
+          speedCron: String(m.speed_cron || 'off')
+        }
+      };
+    }
+    case 'flux.monitor.status':
+      return {
+        available: true,
+        probeDown: false,
+        probeDownSince: 0,
+        events: [...mockWanEvents].reverse(),
+        results: [...mockSpeedResults].reverse()
+      };
+    case 'flux.monitor.downtime_log':
+      return { available: true, events: [...mockWanEvents].reverse() };
+    case 'flux.monitor.speed_history':
+      return { available: true, results: [...mockSpeedResults].reverse() };
+    case 'flux.monitor.probe_now': {
+      const m = MOCK_UCI.flux?.monitor ?? {};
+      const tgt = String(m.probe_target || '1.1.1.1');
+      return { ok: true, reachable: true, target: tgt, latencyMs: 11.4, ts: Math.floor(Date.now() / 1000) };
+    }
+    case 'flux.monitor.run_speedtest': {
+      const reqBk = String(params.backend || 'auto');
+      const backend = reqBk === 'iperf3' ? 'iperf3' : 'netperf';
+      const server = String(params.server || (backend === 'iperf3' ? 'iperf.he.net' : 'netperf.bufferbloat.net'));
+      const entry = {
+        ts: Math.floor(Date.now() / 1000),
+        backend,
+        server,
+        downMbps: Number((240 + Math.random() * 45).toFixed(1)),
+        upMbps: Number((46 + Math.random() * 14).toFixed(1)),
+        pingMs: Number((10.5 + Math.random() * 4).toFixed(1)),
+        loadedPingMs: Number((16 + Math.random() * 8).toFixed(1))
+      };
+      mockSpeedResults = [...mockSpeedResults, entry].slice(-50);
+      return { ok: true, result: entry };
+    }
+    case 'flux.monitor.clear_history': {
+      const tgt = String(params.target || 'all');
+      if (tgt === 'downtime' || tgt === 'all') mockWanEvents = [];
+      if (tgt === 'speed' || tgt === 'all') mockSpeedResults = [];
+      return { ok: true };
     }
     default:
       return {};

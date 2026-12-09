@@ -52,10 +52,19 @@
     if (typeof location !== 'undefined') {
       const sp = new URLSearchParams(location.search);
       if (sp.get('confirm') === '1') {
+        const disableApSvc = sp.get('ap_svc') === 'off';
         sp.delete('confirm');
+        sp.delete('ap_svc');
         const nextSearch = sp.toString();
         history.replaceState(null, '', `${location.pathname}${nextSearch ? `?${nextSearch}` : ''}${location.hash}`);
-        startRollbackConfirm('Recent LAN / AP changes', { timeout: 90 });
+        startRollbackConfirm('Recent LAN / AP changes', {
+          timeout: 90,
+          onKeep: disableApSvc
+            ? () => {
+                void import('../lib/apMode').then((m) => m.finalizeApServices(true));
+              }
+            : undefined
+        });
       }
     }
     reachTimer = setInterval(async () => {
@@ -78,6 +87,7 @@
   const loaders: Record<string, () => Promise<{ default: any }>> = {
     devices: () => import('../screens/Devices.svelte'),
     traffic: () => import('../screens/TrafficMonitor.svelte'),
+    speedlog: () => import('../screens/SpeedUptime.svelte'),
     usage: () => import('../screens/UsageHistory.svelte'),
     log: () => import('../screens/SystemLog.svelte'),
     wireless: () => import('../screens/Wireless.svelte'),
@@ -91,6 +101,7 @@
     extend: () => import('../screens/ExtendWifi.svelte'),
     apmode: () => import('../screens/AccessPoint.svelte'),
     mesh: () => import('../screens/Mesh.svelte'),
+    beacons: () => import('../screens/Beacons.svelte'),
     aiprotect: () => import('../screens/NetworkProtection.svelte'),
     vpn: () => import('../screens/Vpn.svelte'),
     tailscale: () => import('../screens/Tailscale.svelte'),

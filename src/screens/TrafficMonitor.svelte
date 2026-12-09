@@ -200,15 +200,33 @@
   </div>
 
   <div class="panel">
-    <div class="panel-h"><h2>Throughput</h2><span class="sub">{selected || '—'} · last 60 s · Mbps</span></div>
+    <div class="panel-h">
+      <h2>Throughput</h2>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        {#if rows.length}
+          <div class="seg" role="tablist" aria-label="Select interface" style="margin:0">
+            {#each rows.slice(0, 6) as r}
+              <button type="button" class:active={r.name === selected} on:click={() => select(r.name)}>{r.name}</button>
+            {/each}
+          </div>
+        {/if}
+        <span class="sub">last 60 s · Mbps</span>
+      </div>
+    </div>
     <div class="chartwrap">
-      <canvas bind:this={canvas} style="width:100%;height:260px" on:mousemove={onPointerMove} on:mouseleave={() => { hoverIdx = null; draw(); }}></canvas>
+      <canvas
+        bind:this={canvas}
+        style="width:100%;height:260px;touch-action:pan-y"
+        on:pointermove={onPointerMove}
+        on:pointerdown={onPointerMove}
+        on:pointerleave={() => { hoverIdx = null; draw(); }}
+      ></canvas>
     </div>
   </div>
 
   <div class="panel" style="margin-top:18px">
     <div class="panel-h"><h2>Interfaces</h2><span class="sub">totals since boot</span></div>
-    <div style="overflow-x:auto">
+    <div class="tbl-desktop" style="overflow-x:auto">
       <table class="clients">
         <thead><tr><th>Interface</th><th>Received</th><th>Sent</th><th>Total transferred</th></tr></thead>
         <tbody>
@@ -227,6 +245,23 @@
           {/if}
         </tbody>
       </table>
+    </div>
+    <div class="mcard-list">
+      {#each rows as r}
+        {@const rd = fmtRate(r.down)}
+        {@const ru = fmtRate(r.up)}
+        <button type="button" class="mcard" class:sel={r.name === selected} on:click={() => select(r.name)} style="text-align:left;cursor:pointer;font:inherit">
+          <div class="mcard-h">
+            <b class="mono">{r.name}</b>
+            <span class="chip mono">{formatBytes(r.total)}</span>
+          </div>
+          <div class="mcard-meta mono">
+            <span>↓ {rd.val} {rd.unit}</span>
+            <span>↑ {ru.val} {ru.unit}</span>
+          </div>
+        </button>
+      {/each}
+      {#if !rows.length}<div class="mcard-empty">Collecting counters…</div>{/if}
     </div>
   </div>
 {/if}

@@ -44,6 +44,6 @@ Present a concise plan containing all 7 items from `AGENTS.md` §9.1:
 4. **Compatibility note** (supported releases, relevant release-note impacts, runtime feature-detection strategy)
 5. **Failure modes** (what can go wrong)
 6. **Rollback & recovery plan** (apply-with-rollback timer, `uci revert`, failsafe mode, post-apply failure detection)
-7. **Test plan** (unit, contract, target VM/container, failure paths, manual checklist)
+7. **Test & mock plan** (`src/lib/mockUbus.ts` parity update, comprehensive feature/edge-case tests in `tests/*.test.ts`, contract, target VM/container, failure paths, manual checklist)
 
 > **Approval gate**: Stop and wait for explicit user approval before editing code on risky tasks covering **network, wireless, firewall, authentication, or packaging**.

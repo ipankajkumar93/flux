@@ -1,0 +1,222 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createMockRouter, ubusError } from './helpers/mockRouter';
+import {
+  clearMonitorHistory,
+  downtimeCsv,
+  formatDuration,
+  loadMonitorSnapshot,
+  runConnectivityProbe,
+  runSpeedTest,
+  saveMonitorConfig,
+  speedHistoryCsv,
+  summarizeDowntime,
+  validateMonitorConfig,
+  validateServerTarget,
+  DEFAULT_MONITOR_CONFIG,
+  type WanEvent
+} from '../src/lib/monitor';
+import { probeCapabilities } from '../src/lib/capabilities';
+
+test('monitor pure helpers format durations, validate server hosts, and escape CSV formulas', () => {
+  assert.equal(formatDuration(0), '0s');
+  assert.equal(formatDuration(45), '45s');
+  assert.equal(formatDuration(195), '3m 15s');
+  assert.equal(formatDuration(3660), '1h 1m');
+  assert.equal(formatDuration(90000), '1d 1h');
+
+  assert.equal(validateServerTarget('netperf.bufferbloat.net'), true);
+  assert.equal(validateServerTarget('iperf.he.net:5201'), true);
+  assert.equal(validateServerTarget('192.168.1.50:5201'), true);
+  assert.equal(validateServerTarget('bad host; rm -rf /'), false);
+  assert.equal(validateServerTarget('-H evil'), false);
+  assert.equal(validateServerTarget('host:99999'), false);
+
+  assert.equal(validateMonitorConfig(DEFAULT_MONITOR_CONFIG), null);
+  assert.match(validateMonitorConfig({ ...DEFAULT_MONITOR_CONFIG, probeTarget: 'not valid!!' }) || '', /Probe target/);
+  assert.match(validateMonitorConfig({ ...DEFAULT_MONITOR_CONFIG, probeIntervalMin: 120 }) || '', /Probe interval/);
+  assert.match(validateMonitorConfig({ ...DEFAULT_MONITOR_CONFIG, iperfServer: 'host;bad' }) || '', /iperf3 server/);
+
+  const csvD = downtimeCsv([
+    { ts: 1700000000, iface: '=wan', action: 'down', ip: '', durationSec: 0, source: 'hotplug' },
+    { ts: 1700000042, iface: 'wan', action: 'up', ip: '203.0.113.47', durationSec: 42, source: 'hotplug' }
+  ]);
+  assert.match(csvD, /"'=wan"/);
+  assert.match(csvD, /"42"/);
+
+  const csvS = speedHistoryCsv([
+    { ts: 1700000100, backend: 'netperf', server: 'netperf.bufferbloat.net', downMbps: 250.4, upMbps: 50.2, pingMs: 11.2, loadedPingMs: 19.5 }
+  ]);
+  assert.match(csvS, /"250\.40","50\.20","11\.2","19\.5"/);
+});
+
+test('summarizeDowntime tracks completed outages, ongoing downtime, and availability', () => {
+  const base = 1700000000;
+  const events: WanEvent[] = [
+    { ts: base, iface: 'wan', action: 'down', ip: '', durationSec: 0 },
+    { ts: base + 60, iface: 'wan', action: 'up', ip: '203.0.113.10', durationSec: 60 },
+    { ts: base + 300, iface: 'probe', action: 'down', ip: '1.1.1.1', durationSec: 0, source: 'probe' }
+  ];
+  const s = summarizeDowntime(events, base + 360);
+  assert.equal(s.outageCount, 2);
+  assert.equal(s.currentlyDown, true);
+  assert.equal(s.totalDowntimeSec, 120);
+  assert.equal(s.lastOutage?.iface, 'probe');
+  assert.equal(s.lastOutage?.durationSec, 60);
+  assert.ok(s.availabilityPct !== null && s.availabilityPct < 100 && s.availabilityPct > 60);
+});
+
+test('monitor.ts loads flux.monitor capabilities/logs, runs probe & speedtest, saves UCI+cron, and guards concurrent LuCI edits', async () => {
+  let storedCron = '0 4 * * * /sbin/reboot # flux-reboot\n';
+  const router = createMockRouter({
+    uci: {
+      network: {
+        wan: { '.type': 'interface', proto: 'dhcp', device: 'eth1' }
+      },
+      flux: {}
+    },
+    files: {
+      '/etc/crontabs/root': storedCron
+    },
+    objects: {
+      'flux.monitor': { status: {}, downtime_log: {}, speed_history: {}, capabilities: {}, probe_now: {}, run_speedtest: {}, clear_history: {} }
+    },
+    handlers: {
+      'network.interface.dump': () => ({
+        interface: [{ interface: 'wan', up: true, proto: 'dhcp', device: 'eth1', uptime: 1200 }]
+      }),
+      'flux.monitor.capabilities': (_p, { uci }) => {
+        const m = uci.flux?.monitor ?? {};
+        return {
+          available: true,
+          tools: { netperf: true, iperf3: true, cli: false, ping: true },
+          preferredBackend: 'netperf',
+          config: {
+            persistFlash: m.persist_flash === '1',
+            probeEnabled: m.probe_enabled === '1',
+            probeIntervalMin: Number(m.probe_interval_min) || 5,
+            probeTarget: m.probe_target || '1.1.1.1',
+            speedBackend: m.speed_backend || 'auto',
+            iperfServer: m.iperf_server || '',
+            speedCron: m.speed_cron || 'off'
+          }
+        };
+      },
+      'flux.monitor.status': () => ({
+        available: true,
+        probeDown: false,
+        probeDownSince: 0,
+        events: [{ ts: 1700000100, iface: 'wan', action: 'up', ip: '203.0.113.10', durationSec: 30, source: 'hotplug' }],
+        results: [{ ts: 1700000200, backend: 'netperf', server: 'netperf.bufferbloat.net', downMbps: 312.5, upMbps: 61.4, pingMs: 10.2, loadedPingMs: 16.8 }]
+      }),
+      'flux.monitor.probe_now': () => ({ ok: true, reachable: true, target: '1.1.1.1', latencyMs: 9.8, ts: 1700000300 }),
+      'flux.monitor.run_speedtest': (p) => {
+        if (p.backend === 'iperf3' && !p.server) return { ok: false, error: 'Enter an iperf3 server host first' };
+        return {
+          ok: true,
+          result: { ts: 1700000400, backend: 'netperf', server: 'netperf.bufferbloat.net', downMbps: 325.1, upMbps: 62.0, pingMs: 9.5, loadedPingMs: 15.2 }
+        };
+      },
+      'flux.monitor.clear_history': () => ({ ok: true })
+    }
+  });
+
+  try {
+    const caps = await probeCapabilities();
+    assert.equal(caps.hasMonitor, true);
+
+    const snap = await loadMonitorSnapshot();
+    assert.equal(snap.available, true);
+    assert.equal(snap.tools.netperf, true);
+    assert.equal(snap.events.length, 1);
+    assert.equal(snap.results[0].downMbps, 312.5);
+
+    const probe = await runConnectivityProbe();
+    assert.equal(probe.reachable, true);
+    assert.equal(probe.latencyMs, 9.8);
+
+    const sp = await runSpeedTest('netperf', '');
+    assert.equal(sp.downMbps, 325.1);
+
+    await assert.rejects(() => runSpeedTest('iperf3', 'bad;server'), /valid hostname/);
+
+    // Save config writes UCI flux.monitor + preserves existing # flux-reboot cron
+    await saveMonitorConfig({
+      persistFlash: true,
+      probeEnabled: true,
+      probeIntervalMin: 5,
+      probeTarget: '8.8.8.8',
+      speedBackend: 'netperf',
+      iperfServer: '',
+      speedCron: 'daily'
+    });
+    assert.equal(router.uci.flux.monitor.persist_flash, '1');
+    assert.equal(router.uci.flux.monitor.probe_target, '8.8.8.8');
+    const cronTxt = router.files['/etc/crontabs/root'];
+    assert.match(cronTxt, /# flux-reboot/);
+    assert.match(cronTxt, /# flux-wan-probe/);
+    assert.match(cronTxt, /# flux-speedtest/);
+
+    await clearMonitorHistory('speed');
+
+    // Concurrent external UCI edits to /etc/config/flux must block silent overwrite
+    router.stagedChanges.flux = [['set', 'monitor', 'probe_target', '9.9.9.9']];
+    await assert.rejects(
+      () => saveMonitorConfig({ ...DEFAULT_MONITOR_CONFIG, probeEnabled: false }),
+      /Pending LuCI changes/
+    );
+    delete router.stagedChanges.flux;
+  } finally {
+    router.restore();
+  }
+});
+
+test('monitor.ts degrades cleanly when flux.monitor is absent or permission denied / busy', async () => {
+  const router = createMockRouter({
+    handlers: {
+      'network.interface.dump': () => ({
+        interface: [{ interface: 'wan', up: true, proto: 'dhcp', device: 'eth1', uptime: 600 }]
+      }),
+      'flux.monitor.capabilities': () => ubusError(4),
+      'flux.monitor.status': () => ubusError(4),
+      'flux.monitor.run_speedtest': () => ({ ok: false, busy: true, error: 'A speed test is already in progress.' })
+    }
+  });
+
+  try {
+    const snap = await loadMonitorSnapshot();
+    assert.equal(snap.available, false);
+    assert.equal(snap.wanUp, true);
+    assert.equal(snap.wanUptimeSec, 600);
+    assert.deepEqual(snap.events, []);
+    await assert.rejects(() => runSpeedTest('auto', ''), /already in progress/);
+  } finally {
+    router.restore();
+  }
+});
+
+test('OpenWrt packaging, ACLs, hotplug, rpcd helper, and UI wiring stay in sync', () => {
+  const acl = JSON.parse(readFileSync(join(process.cwd(), 'openwrt/files/usr/share/rpcd/acl.d/flux.json'), 'utf8'));
+  assert.ok(acl.flux.read.ubus['flux.monitor'].includes('downtime_log'));
+  assert.ok(acl.flux.write.ubus['flux.monitor'].includes('run_speedtest'));
+  assert.ok(acl['flux-readonly'].read.ubus['flux.monitor'].includes('speed_history'));
+  assert.equal(Object.keys(acl['flux-readonly'].write).length, 0);
+
+  const mk = readFileSync(join(process.cwd(), 'openwrt/Makefile'), 'utf8');
+  assert.match(mk, /flux\.monitor/);
+  assert.match(mk, /99-flux-wan/);
+  assert.match(mk, /flux-wan-events\.jsonl/);
+
+  const hp = readFileSync(join(process.cwd(), 'openwrt/files/etc/hotplug.d/iface/99-flux-wan'), 'utf8');
+  assert.match(hp, /firewall\.\$\{z\}\.network/);
+  assert.match(hp, /\/tmp\/flux-wan-events\.jsonl/);
+
+  const rpcd = readFileSync(join(process.cwd(), 'openwrt/files/usr/libexec/rpcd/flux.monitor'), 'utf8');
+  assert.match(rpcd, /speedtest-netperf\.sh/);
+  assert.match(rpcd, /flux-speedtest\.lock/);
+
+  const ddns = readFileSync(join(process.cwd(), 'src/screens/Ddns.svelte'), 'utf8');
+  assert.match(ddns, /style="max-width:720px;width:100%;margin:0 auto;display:flex;justify-content:center"[\s\S]*Add a hostname/);
+});

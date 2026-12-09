@@ -12,6 +12,7 @@ uci -q commit uhttpd
 # Last-Modified were IDENTICAL across versions: after an upgrade a browser got
 # "304 Not Modified" and kept running the old interface from its cache. This
 # script runs on every install and upgrade, so stamp the un-hashed files now.
+touch /etc/config/flux 2>/dev/null
 touch /www/flux/index.html /www/flux-home.html 2>/dev/null
 touch /www/flux/plugins/index.json /www/flux/plugins/*/*.js 2>/dev/null
 

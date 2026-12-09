@@ -6,7 +6,7 @@ import {
 import { keyProblem } from './wireless';
 import { joinNetwork, type ScanResult } from './repeater';
 import { runServiceAction } from './services';
-import { isSsidValid, prefixToMask } from './validate';
+import { isIpv4, isSsidValid, prefixToMask } from './validate';
 
 export type OpMode = 'router' | 'wired_ap' | 'wireless_wds' | 'wireless_repeater';
 
@@ -182,7 +182,13 @@ export interface WiredApOpts {
   fastRoaming: boolean;
 }
 
-async function applyApCommonServices(disableServices: boolean) {
+/**
+ * Stop and disable router-only services (`odhcpd`, `firewall`) once AP mode
+ * connectivity has been verified via rollback confirmation.
+ * Deferred until confirm so a 90s auto-rollback never leaves Main Router mode
+ * with firewall/DHCP stopped.
+ */
+export async function finalizeApServices(disableServices: boolean): Promise<void> {
   if (!disableServices) return;
   for (const svc of ['odhcpd', 'firewall'] as const) {
     await runServiceAction(svc, 'stop').catch(() => {});
@@ -200,13 +206,14 @@ async function stageOptionalWifiSync(
   if (!isSsidValid(ssid)) throw new Error('Wi-Fi name must be 1–32 bytes.');
   const bad = keyProblem(encryption, key);
   if (bad) throw new Error(bad);
+  const clearKey = encryption === 'none' || encryption === 'owe';
   for (const r of radios) {
     const ap = r.ssids.find((s) => s.mode === 'ap') ?? r.ssids[0];
     if (!ap?.ifaceId) continue;
     const vals: Record<string, unknown> = {
       ssid,
       encryption,
-      key: encryption === 'none' ? '' : key,
+      ...(clearKey ? {} : { key }),
       disabled: '0',
       ieee80211r: fastRoaming ? '1' : '0'
     };
@@ -216,6 +223,7 @@ async function stageOptionalWifiSync(
       vals.ft_psk_generate_local = '1';
     }
     await uciSet('wireless', ap.ifaceId, vals);
+    if (clearKey) await uciDelete('wireless', ap.ifaceId, 'key').catch(() => {});
   }
 }
 
@@ -270,7 +278,6 @@ export async function applyWiredAp(opts: WiredApOpts): Promise<void> {
     await stageOptionalWifiSync(st.radios, opts.wifiSsid.trim(), opts.wifiEncryption, opts.wifiKey, opts.fastRoaming);
   }
 
-  await applyApCommonServices(opts.disableServices);
   const expectIpChange = opts.lanProto === 'dhcp' || opts.lanProto !== st.lanProto || opts.lanIp.trim() !== st.lanIp;
   await uciApplyRollback(90, expectIpChange);
 }
@@ -316,23 +323,23 @@ export async function applyWirelessWds(opts: WirelessWdsOpts): Promise<void> {
   await uciSet('dhcp', 'lan', { ignore: '1', ra: 'disabled', dhcpv6: 'disabled' });
 
   const wifiAll = ((await call<any>('uci', 'get', { config: 'wireless' }))?.values) ?? {};
-  const staCfg = {
+  const staCfg: Record<string, unknown> = {
     device: opts.uplink.radio,
     mode: 'sta',
     wds: '1',
     network: 'lan',
     ssid: opts.uplink.ssid,
     encryption: opts.uplink.locked ? opts.uplink.encryption : 'none',
-    key: opts.uplink.locked ? opts.uplinkKey : '',
+    ...(opts.uplink.locked ? { key: opts.uplinkKey } : {}),
     disabled: '0'
   };
   if (st.staUplink) {
     await uciSet('wireless', st.staUplink.sectionId, staCfg);
+    if (!opts.uplink.locked) await uciDelete('wireless', st.staUplink.sectionId, 'key').catch(() => {});
   } else {
     await uciAdd('wireless', 'wifi-iface', nextWifiName(wifiAll), staCfg);
   }
 
-  await applyApCommonServices(opts.disableServices);
   const expectIpChange = opts.lanProto === 'dhcp' || opts.lanProto !== st.lanProto || opts.lanIp.trim() !== st.lanIp;
   await uciApplyRollback(90, expectIpChange);
 }
@@ -340,6 +347,13 @@ export async function applyWirelessWds(opts: WirelessWdsOpts): Promise<void> {
 /** Connect wireless uplink in Routed Repeater mode (wraps shared `joinNetwork`). */
 export async function applyWirelessRepeater(uplink: ScanResult, key: string): Promise<void> {
   await joinNetwork(uplink, key);
+}
+
+/** Default LAN IP when restoring Main Router mode: keep this router's own IP rather than adopting the upstream gateway. */
+export function defaultRouterRestoreIp(state: Pick<ApState, 'lanIp' | 'lanGateway'>): string {
+  return isIpv4(state.lanIp)
+    ? state.lanIp.trim()
+    : (isIpv4(state.lanGateway) ? state.lanGateway.trim() : '192.168.1.1');
 }
 
 /** Restore standard Main Router Mode (WAN enabled, LAN DHCP + Gateway + Firewall active). */

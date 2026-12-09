@@ -109,10 +109,12 @@
     <div class="panel">
       <div class="panel-h">
         <h2>Init Services</h2>
-        <input class="tsearch" type="search" bind:value={query} placeholder="Filter services…" />
-        <span class="sub">{filtered.length}</span>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <span class="statechip st-ok">{filtered.filter((s) => s.running).length} / {filtered.length} running</span>
+          <input class="tsearch" type="search" bind:value={query} placeholder="Filter services…" />
+        </div>
       </div>
-      <div style="overflow-x:auto"><table class="clients">
+      <div class="tbl-desktop" style="overflow-x:auto"><table class="clients">
         <thead><tr><th>Service</th><th>Status</th><th>Boot</th><th style="text-align:right">Controls</th></tr></thead>
         <tbody>
           {#each filtered as s (s.name)}
@@ -138,20 +140,42 @@
           {/each}
         </tbody>
       </table></div>
+      <div class="mcard-list">
+        {#each filtered as s (s.name)}
+          <div class="mcard">
+            <div class="mcard-h">
+              <div><b>{s.name}</b>{#if s.desc}<div class="hint">{s.desc}</div>{/if}</div>
+              <span class="statechip {s.running ? 'st-ok' : 'st-sched'}">{s.running ? 'Running' : 'Stopped'}</span>
+            </div>
+            <div class="mcard-actions">
+              <button class="btn sm" disabled={$session.readOnly || !!busy} on:click={() => act(s.name, s.enabled ? 'disable' : 'enable')}>
+                Boot: {s.enabled ? 'Enabled' : 'Disabled'}
+              </button>
+              {#if !$session.readOnly}
+                <button class="btn sm" disabled={!!busy} on:click={() => act(s.name, s.running ? 'restart' : 'start')}>
+                  {s.running ? 'Restart' : 'Start'}
+                </button>
+                {#if s.running}
+                  <button class="btn sm ghost" disabled={!!busy} on:click={() => act(s.name, 'stop')}>Stop</button>
+                {/if}
+              {/if}
+            </div>
+          </div>
+        {/each}
+        {#if !filtered.length}<div class="mcard-empty">No matching services found.</div>{/if}
+      </div>
     </div>
   {/if}
 {:else}
   <div class="panel" style="max-width:780px">
-    <div class="panel-h"><h2>Cron Jobs</h2><span class="sub">/etc/crontabs/root</span></div>
+    <div class="panel-h"><h2>Cron Jobs</h2><span class="statechip {tasks.length ? 'st-ok' : 'st-sched'}">{tasks.length} tasks · /etc/crontabs/root</span></div>
     <div class="panel-b">
       {#each tasks as t, i}
-        <div class="kv">
-          <span class="l mono"><b>{t.schedule}</b></span>
-          <span class="r mono">{t.command}
-            {#if !$session.readOnly && !t.isSystemManaged}
-              <button class="btn icon-only ghost" on:click={() => removeTask(i)} disabled={busy === 'cron'}>✕</button>
-            {/if}
-          </span>
+        <div class="devrow2" style="cursor:default">
+          <div><b class="mono">{t.schedule}</b><small class="mono" style="word-break:break-all">{t.command}</small></div>
+          {#if !$session.readOnly && !t.isSystemManaged}
+            <button class="btn sm ghost" on:click={() => removeTask(i)} disabled={busy === 'cron'} aria-label="Remove task">Remove</button>
+          {/if}
         </div>
       {/each}
       {#if !tasks.length}<p class="hint" style="margin:0 0 12px">No scheduled tasks configured.</p>{/if}
@@ -165,8 +189,8 @@
               <option value="0 4 * * 0">Weekly (Sunday 04:00)</option>
               <option value="*/15 * * * *">Every 15 minutes</option>
             </select>
-            <input type="text" class="mono" bind:value={cronPreset} style="width:150px" placeholder="* * * * *" />
-            <input type="text" class="mono" bind:value={cronCmd} placeholder="Command (e.g. /sbin/wifi down)" style="flex:1;min-width:200px" />
+            <input type="text" class="mono" bind:value={cronPreset} style="flex:0 1 140px;min-width:100px" placeholder="* * * * *" />
+            <input type="text" class="mono" bind:value={cronCmd} placeholder="Command (e.g. /sbin/wifi down)" style="flex:1 1 180px;min-width:0" />
             <button class="btn primary" on:click={addTask} disabled={busy === 'cron'}>Add task</button>
           </div>
         </div>

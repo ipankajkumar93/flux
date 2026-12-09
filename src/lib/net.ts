@@ -165,6 +165,7 @@ export async function getWan(): Promise<WanStatus> {
   const dump = await call<any>('network.interface', 'dump');
   const list: any[] = dump?.interface ?? [];
   const w =
+    list.find((i) => !i.dynamic && i.interface !== 'lan' && i.interface !== 'loopback' && Array.isArray(i.route) && i.route.some((r: any) => r.target === '0.0.0.0')) ||
     list.find((i) => i.interface === 'wan') ||
     list.find((i) => Array.isArray(i.route) && i.route.some((r: any) => r.target === '0.0.0.0' || r.target === '::')) ||
     list.find((i) => i.interface !== 'loopback' && i.up);

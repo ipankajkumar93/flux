@@ -77,7 +77,7 @@
 {/if}
 
 <style>
-  .dlg { width: min(440px, 92vw); background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 28px 24px; box-shadow: 0 30px 80px -20px rgba(0,0,0,.45); text-align: center; }
+  .dlg { width: min(440px, 94vw); max-height: 92vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 26px 22px; box-shadow: 0 30px 80px -20px rgba(0,0,0,.45); text-align: center; }
   .rb-spin { width: 56px; height: 56px; margin: 0 auto 14px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; }
   .rb-spin :global(svg) { animation: spin 1.8s linear infinite; }
   .dlg h3 { margin: 0 0 8px; font-size: 19px; }

@@ -1,0 +1,193 @@
+// Per-device bandwidth limiting via native OpenWrt fw4 (/etc/nftables.d/flux-bw.nft)
+// and /etc/config/flux (`config bw_limit` sections). Requires no extra packages.
+import { call, uciGet, uciAdd, uciSet, uciDelete, firewallApply } from './ubus';
+import { isIpv4, isMac } from './validate';
+
+export const BANDWIDTH_NFT_PATH = '/etc/nftables.d/flux-bw.nft';
+
+export interface BandwidthLimit {
+  id: string;
+  mac: string;
+  ip: string;
+  name: string;
+  enabled: boolean;
+  downMbps: number | null;
+  upMbps: number | null;
+}
+
+export interface BandwidthState {
+  limits: Record<string, BandwidthLimit>;
+  flowOffloading: boolean;
+}
+
+const text = (v: unknown): string => (v == null ? '' : String(Array.isArray(v) ? v[0] : v));
+
+function parseMbps(v: unknown): number | null {
+  const s = text(v).trim();
+  if (!s) return null;
+  const n = Number(s);
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 10) / 10 : null;
+}
+
+export function bandwidthSectionId(mac: string): string {
+  const hex = mac.replace(/[^a-fA-F0-9]/g, '').toLowerCase();
+  return `bw_${hex}`;
+}
+
+export function validateBandwidthRate(raw: unknown, label: string): { ok: true; value: number | null } | { ok: false; error: string } {
+  const s = String(raw ?? '').trim();
+  if (!s) return { ok: true, value: null };
+  const n = Number(s);
+  if (!Number.isFinite(n) || n < 0.1 || n > 10_000) {
+    return { ok: false, error: `${label} limit must be between 0.1 and 10000 Mbps (or blank for no limit).` };
+  }
+  return { ok: true, value: Math.round(n * 10) / 10 };
+}
+
+/** Convert Mbps to nftables kbytes/second + 100ms burst window (min 16 kbytes). */
+export function mbpsToNftLimit(mbps: number): { kbytesPerSec: number; burstKbytes: number } {
+  const kbytesPerSec = Math.max(1, Math.round(mbps * 125));
+  const burstKbytes = Math.max(16, Math.round(kbytesPerSec * 0.1));
+  return { kbytesPerSec, burstKbytes };
+}
+
+/** Generate valid inet/fw4 rules included inside `table inet fw4` from /etc/nftables.d/*.nft. */
+export function renderBandwidthNft(limits: BandwidthLimit[]): string {
+  const rules: string[] = [];
+  const sorted = [...limits].sort((a, b) => a.mac.localeCompare(b.mac));
+
+  for (const r of sorted) {
+    if (!r.enabled) continue;
+    const macLower = r.mac.trim().toLowerCase();
+    if (!isMac(macLower)) continue;
+
+    if (r.downMbps != null && r.downMbps > 0 && isIpv4(r.ip)) {
+      const { kbytesPerSec, burstKbytes } = mbpsToNftLimit(r.downMbps);
+      rules.push(`\tip daddr ${r.ip.trim()} limit rate over ${kbytesPerSec} kbytes/second burst ${burstKbytes} kbytes drop`);
+    }
+    if (r.upMbps != null && r.upMbps > 0) {
+      const { kbytesPerSec, burstKbytes } = mbpsToNftLimit(r.upMbps);
+      rules.push(`\tether saddr ${macLower} limit rate over ${kbytesPerSec} kbytes/second burst ${burstKbytes} kbytes drop`);
+    }
+  }
+
+  if (!rules.length) {
+    return '# Managed by Flux — no active per-device bandwidth limits.\n';
+  }
+  return [
+    '# Managed by Flux — per-device bandwidth limits. Do not edit manually.',
+    'chain flux_bw_forward {',
+    '\ttype filter hook forward priority 1; policy accept;',
+    ...rules,
+    '}',
+    ''
+  ].join('\n');
+}
+
+export async function loadBandwidthState(): Promise<BandwidthState> {
+  const [fluxRes, fwRes] = await Promise.all([
+    uciGet('flux').catch(() => ({ values: {} })),
+    uciGet('firewall').catch(() => ({ values: {} }))
+  ]);
+
+  const fluxVals = ((fluxRes as any)?.values ?? fluxRes ?? {}) as Record<string, any>;
+  const fwVals = ((fwRes as any)?.values ?? fwRes ?? {}) as Record<string, any>;
+
+  const limits: Record<string, BandwidthLimit> = {};
+  for (const [id, s] of Object.entries<any>(fluxVals)) {
+    if (s?.['.type'] !== 'bw_limit') continue;
+    const mac = text(s.mac).trim().toUpperCase();
+    if (!isMac(mac)) continue;
+    limits[mac] = {
+      id,
+      mac,
+      ip: text(s.ip).trim(),
+      name: text(s.name).trim(),
+      enabled: text(s.enabled) !== '0',
+      downMbps: parseMbps(s.down_mbps),
+      upMbps: parseMbps(s.up_mbps)
+    };
+  }
+
+  let flowOffloading = false;
+  for (const s of Object.values<any>(fwVals)) {
+    if (s?.['.type'] !== 'defaults') continue;
+    if (text(s.flow_offloading) === '1' || text(s.flow_offloading_hw) === '1') {
+      flowOffloading = true;
+    }
+  }
+
+  return { limits, flowOffloading };
+}
+
+async function syncNftAndFirewall(nextLimits: Record<string, BandwidthLimit>, hasUciChange = true): Promise<void> {
+  const nftData = renderBandwidthNft(Object.values(nextLimits));
+  await call('file', 'write', { path: BANDWIDTH_NFT_PATH, data: nftData });
+  if (hasUciChange) {
+    await firewallApply();
+  } else {
+    await call('file', 'exec', { command: '/etc/init.d/firewall', params: ['reload'] });
+  }
+}
+
+export async function saveBandwidthLimit(opts: {
+  mac: string;
+  ip: string;
+  name: string;
+  enabled: boolean;
+  downMbps: number | null;
+  upMbps: number | null;
+}): Promise<void> {
+  const mac = opts.mac.trim().toUpperCase();
+  if (!isMac(mac)) throw new Error('Invalid device MAC address.');
+  const ip = opts.ip.trim();
+  if (opts.enabled && opts.downMbps != null && opts.downMbps > 0 && !isIpv4(ip)) {
+    throw new Error('Download limit requires a known or Static IPv4 address for this device.');
+  }
+
+  const state = await loadBandwidthState();
+  const existing = state.limits[mac];
+  const sectionId = existing?.id || bandwidthSectionId(mac);
+  const cleanName = opts.name.trim().slice(0, 64);
+
+  const values: Record<string, unknown> = {
+    mac,
+    ip: isIpv4(ip) ? ip : '',
+    name: cleanName,
+    enabled: opts.enabled ? '1' : '0',
+    down_mbps: opts.downMbps != null && opts.downMbps > 0 ? String(opts.downMbps) : '',
+    up_mbps: opts.upMbps != null && opts.upMbps > 0 ? String(opts.upMbps) : ''
+  };
+
+  if (existing) {
+    await uciSet('flux', sectionId, values);
+  } else {
+    await uciAdd('flux', 'bw_limit', sectionId, values);
+  }
+
+  const nextLimits: Record<string, BandwidthLimit> = {
+    ...state.limits,
+    [mac]: {
+      id: sectionId,
+      mac,
+      ip: isIpv4(ip) ? ip : '',
+      name: cleanName,
+      enabled: opts.enabled,
+      downMbps: opts.downMbps,
+      upMbps: opts.upMbps
+    }
+  };
+  await syncNftAndFirewall(nextLimits);
+}
+
+export async function removeBandwidthLimit(mac: string): Promise<void> {
+  const normMac = mac.trim().toUpperCase();
+  if (!isMac(normMac)) throw new Error('Invalid device MAC address.');
+  const state = await loadBandwidthState();
+  const existing = state.limits[normMac];
+  if (existing) {
+    await uciDelete('flux', existing.id);
+    delete state.limits[normMac];
+  }
+  await syncNftAndFirewall(state.limits, Boolean(existing));
+}

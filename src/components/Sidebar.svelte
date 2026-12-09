@@ -53,8 +53,10 @@
     <div class="nav-group">
       {#each group.items as item}
         <button class="nav-item" class:active={isActive(item, $route)} on:click={() => navigate(item.id)}>
-          <Icon name={item.icon} />
-          {item.label}
+          <span class="nav-ic tone-{item.tone ?? 'accent'}" aria-hidden="true">
+            <Icon name={item.icon} size={16} />
+          </span>
+          <span class="nav-txt">{item.label}</span>
           {#if item.soon}<span class="tag">soon</span>{/if}
         </button>
       {/each}

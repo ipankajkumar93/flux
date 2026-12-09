@@ -390,23 +390,25 @@ export async function syncPrimarySsidAcrossRadios(radios: WifiRadio[], ssid: str
   if (!isSsidValid(ssid)) throw new Error('Wi-Fi name must be 1–32 bytes.');
   const bad = keyProblem(encryption, key);
   if (bad) throw new Error(bad);
-  const allocName = await makeWifinetAllocator();
 
-  for (const r of radios) {
-    const bandEnc = bandEncryptionFor(r.band, encryption);
-    const clearKey = bandEnc === 'none' || bandEnc === 'owe';
-    const primary = r.ssids[0];
-    if (primary?.ifaceId) {
-      await uciSet('wireless', primary.ifaceId, {
-        ssid,
-        encryption: bandEnc,
-        key: clearKey ? '' : key
-      });
-    } else {
-      await addWifinetIface(allocName(), r.id, ssid, bandEnc, key);
+  await runWirelessTx(async () => {
+    const allocName = await makeWifinetAllocator();
+    for (const r of radios) {
+      const bandEnc = bandEncryptionFor(r.band, encryption);
+      const clearKey = bandEnc === 'none' || bandEnc === 'owe';
+      const primary = r.ssids[0];
+      if (primary?.ifaceId) {
+        await uciSet('wireless', primary.ifaceId, {
+          ssid,
+          encryption: bandEnc,
+          ...(clearKey ? {} : { key })
+        });
+        if (clearKey) await uciDelete('wireless', primary.ifaceId, 'key').catch(() => {});
+      } else {
+        await addWifinetIface(allocName(), r.id, ssid, bandEnc, key);
+      }
     }
-  }
-  await uciApplyRollback();
+  });
 }
 
 async function makeWifinetAllocator(): Promise<() => string> {
@@ -429,7 +431,7 @@ function addWifinetIface(secName: string, device: string, ssid: string, encrypti
     network: 'lan',
     ssid,
     encryption,
-    key: clearKey ? '' : key,
+    ...(clearKey ? {} : { key }),
     disabled: '0',
     hidden: '0',
     wmm: '1',
@@ -506,6 +508,29 @@ export async function deleteSharedSsidAcrossRadios(radios: WifiRadio[], targetSs
 export async function setRadioChannel(radioId: string, channel: string): Promise<void> {
   await uciSet('wireless', radioId, { channel });
   await uciApplyRollback();
+}
+
+/**
+ * Inspect `network.wireless` status shortly after apply to catch radios that failed
+ * hostapd/driver bring-up (`up: false` and `pending: false` while enabled).
+ */
+export async function checkWirelessRadioHealth(radioIds: string[], waitMs = 1200): Promise<string[]> {
+  if (!radioIds.length) return [];
+  if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+  const st = await wirelessStatus().catch(() => null);
+  if (!st || typeof st !== 'object') return [];
+  const warnings: string[] = [];
+  for (const id of radioIds) {
+    const dev = st[id];
+    if (!dev || typeof dev !== 'object') continue;
+    const cfg = dev.config ?? {};
+    if (truthy(cfg.disabled)) continue;
+    if (dev.up === false && dev.pending === false) {
+      const lbl = BAND_LABEL[normBand(cfg)] || id;
+      warnings.push(`${lbl} (${id}) did not start after apply — check channel, width, or country rules.`);
+    }
+  }
+  return warnings;
 }
 
 export const ENC_OPTIONS = [

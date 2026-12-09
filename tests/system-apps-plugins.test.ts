@@ -21,7 +21,7 @@ import { loadVnstat, loadPerDevice } from '../src/lib/history';
 import { shareablePath, loadUsb, setSmb, setDlna, ejectMount } from '../src/lib/usb';
 import { qrSvgData, wifiQrPayload } from '../src/lib/qr';
 import { buildNav } from '../src/lib/plugins';
-import { nav, HUBS, QUICK_PAGES, titles, resolveRoute } from '../src/lib/nav';
+import { nav, HUBS, QUICK_PAGES, titles, resolveRoute, buildPageSearchText, matchesQuery } from '../src/lib/nav';
 import { capabilities } from '../src/lib/capabilities';
 import { rebootingState } from '../src/lib/stores';
 
@@ -408,4 +408,13 @@ test('qr.ts, plugins.ts, and nav.ts maintain QR payloads, plugin nav merging, an
     }
   }
   assert.equal(QUICK_PAGES.length, Object.keys(titles).length);
+
+  // Global search matches both tab names and full page titles (e.g. "Operation Mode" & "Access Point")
+  const apPage = QUICK_PAGES.find((p) => p.id === 'apmode')!;
+  const apSearch = buildPageSearchText(apPage);
+  assert.equal(matchesQuery(apSearch, 'operation mode'), true);
+  assert.equal(matchesQuery(apSearch, 'access point'), true);
+
+  const wanPage = QUICK_PAGES.find((p) => p.id === 'wan')!;
+  assert.equal(matchesQuery(buildPageSearchText(wanPage), 'connection vlan'), true);
 });

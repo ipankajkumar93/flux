@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte';
   import { confirmState, keepChanges, revertChanges } from '../lib/confirm';
   import { t } from '../lib/i18n';
 
@@ -11,7 +12,10 @@
   <div class="overlay">
     <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="ca-title">
       <div class="ca-head">
-        <h3 id="ca-title">{t('confirm.title')}</h3>
+        <div class="ca-head-l">
+          <span class="hcard-ic tone-warn" aria-hidden="true"><Icon name="i-clock" size={18} /></span>
+          <h3 id="ca-title">{t('confirm.title')}</h3>
+        </div>
         <span class="statechip st-sched">Pending confirm</span>
       </div>
       <p>
@@ -50,16 +54,22 @@
 {/if}
 
 <style>
-  .dlg { width: min(460px, 92vw); background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 24px; box-shadow: 0 30px 80px -20px rgba(0,0,0,.45); }
-  .ca-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
-  .ca-head h3 { margin: 0; font-size: 18px; }
-  .dlg p { margin: 0 0 14px; color: var(--ink-dim); font-size: 14.5px; line-height: 1.55; }
+  .dlg { width: min(460px, 94vw); max-height: 92vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; box-shadow: 0 30px 80px -20px rgba(0,0,0,.45); }
+  .ca-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+  .ca-head-l { display: flex; align-items: center; gap: 10px; }
+  .ca-head-l .hcard-ic { width: 32px; height: 32px; border-radius: 9px; flex-shrink: 0; }
+  .ca-head h3 { margin: 0; font-size: 17.5px; }
+  .dlg p { margin: 0 0 14px; color: var(--ink-dim); font-size: 14px; line-height: 1.55; }
   .ca-warn { margin: 0 0 14px; padding: 10px 12px 10px 26px; border-radius: 10px; background: rgba(247,144,9,.1); border: 1px solid rgba(247,144,9,.32); color: var(--ink); font-size: 13.5px; display: grid; gap: 4px; }
-  .cd-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .cd-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
   .cd { font-size: 14px; color: var(--warn); font-weight: 600; font-variant-numeric: tabular-nums; }
   .probe { font-size: 12.5px; color: var(--good); font-weight: 600; }
   .probe.bad { color: var(--crit); }
   .cd-bar { height: 5px; border-radius: 4px; background: var(--line-soft); overflow: hidden; margin-bottom: 18px; }
   .cd-bar i { display: block; height: 100%; background: var(--warn); transition: width .9s linear; }
-  .row { display: flex; gap: 10px; justify-content: flex-end; }
+  .row { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+  @media (max-width: 520px) {
+    .dlg { padding: 18px; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; }
+  }
 </style>

@@ -70,14 +70,18 @@ export function formatSubnetRange(ip: string, maskOrPrefix: string | number = '2
   return `${intToIp4(net)}/${prefix} (${intToIp4((net + 1) >>> 0)} – ${intToIp4((bcast - 1) >>> 0)})`;
 }
 
-/** Format the active dnsmasq DHCP IPv4 pool (e.g. `10.0.3.100 – 10.0.3.249`). */
-export function formatDhcpPoolRange(
+export function ipv4Prefix3(ip: string): string {
+  if (!isIpv4(ip)) return '';
+  return `${ip.trim().split('.').slice(0, 3).join('.')}.`;
+}
+
+function computeDhcpPoolInts(
   gatewayIp: string,
   maskOrPrefix: string | number = '255.255.255.0',
   start: string | number = '100',
   limit: string | number = '150'
-): string {
-  if (!isIpv4(gatewayIp)) return '';
+): { net: number; bcast: number; maxHost: number; poolStart: number; poolEnd: number } | null {
+  if (!isIpv4(gatewayIp)) return null;
   const mask = resolveMask(maskOrPrefix);
   const maskInt = ip4ToInt(mask);
   const net = (ip4ToInt(gatewayIp) & maskInt) >>> 0;
@@ -87,8 +91,86 @@ export function formatDhcpPoolRange(
   const maxHost = bcast > net ? bcast - 1 : bcast;
   const poolStart = Math.min(maxHost, (net + s) >>> 0);
   const poolEnd = Math.min(maxHost, (net + s + l - 1) >>> 0);
-  if (poolStart > poolEnd) return '';
-  return `${intToIp4(poolStart)} – ${intToIp4(poolEnd)}`;
+  if (poolStart > poolEnd) return null;
+  return { net, bcast, maxHost, poolStart, poolEnd };
+}
+
+/** Format the active dnsmasq DHCP IPv4 pool (e.g. `10.0.3.100 – 10.0.3.249`). */
+export function formatDhcpPoolRange(
+  gatewayIp: string,
+  maskOrPrefix: string | number = '255.255.255.0',
+  start: string | number = '100',
+  limit: string | number = '150'
+): string {
+  const pool = computeDhcpPoolInts(gatewayIp, maskOrPrefix, start, limit);
+  if (!pool) return '';
+  return `${intToIp4(pool.poolStart)} – ${intToIp4(pool.poolEnd)}`;
+}
+
+/** Derive read-only 3-octet prefix and From/To last-octet strings from UCI `start` & `limit`. */
+export function dhcpPoolToOctets(
+  gatewayIp: string,
+  maskOrPrefix: string | number = '255.255.255.0',
+  start: string | number = '100',
+  limit: string | number = '150'
+): { prefix: string; fromOctet: string; toOctet: string; startIp: string; endIp: string } | null {
+  const pool = computeDhcpPoolInts(gatewayIp, maskOrPrefix, start, limit);
+  if (!pool) return null;
+  return {
+    prefix: ipv4Prefix3(gatewayIp),
+    fromOctet: String(pool.poolStart & 255),
+    toOctet: String(pool.poolEnd & 255),
+    startIp: intToIp4(pool.poolStart),
+    endIp: intToIp4(pool.poolEnd)
+  };
+}
+
+/** Convert From/To last-octet inputs (with LAN IP prefix) back to UCI `start` offset and `limit` count. */
+export function dhcpOctetsToStartLimit(
+  gatewayIp: string,
+  maskOrPrefix: string | number,
+  fromOctet: string | number,
+  toOctet: string | number
+): { ok: true; start: string; limit: string; fromIp: string; toIp: string } | { ok: false; error: string } {
+  if (!isIpv4(gatewayIp)) return { ok: false, error: 'Enter a valid router address first' };
+  if (typeof maskOrPrefix === 'string' && !/^\d{1,2}$/.test(maskOrPrefix.trim()) && !isNetmask(maskOrPrefix)) {
+    return { ok: false, error: 'Enter a valid subnet mask first' };
+  }
+  const fromStr = String(fromOctet ?? '').trim();
+  const toStr = String(toOctet ?? '').trim();
+  if (!isIntIn(fromStr, 0, 255)) {
+    return { ok: false, error: 'From address last part must be a number between 0 and 255' };
+  }
+  if (!isIntIn(toStr, 0, 255)) {
+    return { ok: false, error: 'To address last part must be a number between 0 and 255' };
+  }
+  const prefix = ipv4Prefix3(gatewayIp);
+  const fromIp = `${prefix}${Number(fromStr)}`;
+  const toIp = `${prefix}${Number(toStr)}`;
+  const mask = resolveMask(maskOrPrefix);
+  const maskInt = ip4ToInt(mask);
+  const net = (ip4ToInt(gatewayIp) & maskInt) >>> 0;
+  const bcast = (net + (~maskInt >>> 0)) >>> 0;
+  const minHost = bcast > net + 1 ? (net + 1) >>> 0 : net;
+  const maxHost = bcast > net + 1 ? (bcast - 1) >>> 0 : bcast;
+  const fromInt = ip4ToInt(fromIp);
+  const toInt = ip4ToInt(toIp);
+  if (fromInt < minHost || fromInt > maxHost) {
+    return { ok: false, error: `From address (${fromIp}) must be between ${intToIp4(minHost)} and ${intToIp4(maxHost)}` };
+  }
+  if (toInt < minHost || toInt > maxHost) {
+    return { ok: false, error: `To address (${toIp}) must be between ${intToIp4(minHost)} and ${intToIp4(maxHost)}` };
+  }
+  if (toInt < fromInt) {
+    return { ok: false, error: 'To address must be the same as or higher than From address' };
+  }
+  return {
+    ok: true,
+    start: String((fromInt - net) >>> 0),
+    limit: String((toInt - fromInt + 1) >>> 0),
+    fromIp,
+    toIp
+  };
 }
 
 /** True when two IPv4/mask subnets overlap (e.g. LAN vs Guest vs WireGuard). */

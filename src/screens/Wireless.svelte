@@ -11,7 +11,7 @@
     addSharedSsidAcrossRadios, updateSharedSsidAcrossRadios, deleteSharedSsidAcrossRadios,
     loadCountryList, ENC_OPTIONS, bandEncOptions, channelOptions, channelOptionLabel,
     supportedWifiModes, wifiModeFromHtmode, widthOptionsForMode, switchWifiMode,
-    txpowerRangeHint, pwStrength, keyProblem, ssidProblem,
+    txpowerRangeHint, pwStrength, keyProblem, ssidProblem, checkWirelessRadioHealth,
     type WifiRadio, type WifiSsid, type WifiMode
   } from '../lib/wireless';
   import { loadNetworkRangeMap, type NetworkRangeSummary } from '../lib/net';
@@ -149,6 +149,7 @@
 
   async function executeApplyWireless(warnings: string[] = []): Promise<boolean> {
     if (!r) return false;
+    const appliedRadioId = r.id;
     busy = true;
     try {
       await saveWireless(r, origRadio);
@@ -159,6 +160,9 @@
         warnings,
         onKeep: () => { void load({ selectSsidName: keepName }); },
         onRevert: () => { void load(); }
+      });
+      void checkWirelessRadioHealth([appliedRadioId], 1200).then((healthWarns) => {
+        if (healthWarns.length) toast(healthWarns[0], 'error');
       });
       return true;
     } catch (e: any) {
@@ -401,7 +405,7 @@
   {#key tab}
     <div class="page-enter">
   {#if tab === 'all'}
-    <div class="panel" style="max-width:780px;margin-bottom:16px">
+    <div class="panel" style="max-width:820px;margin-bottom:16px">
       <div class="panel-h">
         <h2>Add Unified Wi-Fi (All Bands)</h2>
         <span class="sub">{radios.map((rr) => rr.bandLabel).join(' + ')}</span>
@@ -414,7 +418,7 @@
         <div class="form-row">
           <div class="lbl">Network name (SSID)<Help text="New shared Wi-Fi name broadcast on every band (1–32 bytes)." /></div>
           <div class="ctl" style="flex-direction:column;align-items:flex-start;gap:6px">
-            <input type="text" bind:value={syncSsid} placeholder="e.g. Home-WiFi" style="min-width:240px" disabled={$session.readOnly} />
+            <input type="text" bind:value={syncSsid} placeholder="e.g. Home-WiFi" style="width:min(300px,100%);min-width:0" disabled={$session.readOnly} />
             {#if collidingBands.length}
               <span class="hint" style="color:var(--warn)">
                 "{syncTrim}" already exists on {collidingBands.join(' &amp; ')} — choose another name or edit it below.
@@ -442,7 +446,7 @@
           <div class="form-row">
             <div class="lbl">Password<Help text="Use at least 8 characters (12+ recommended)." /></div>
             <div class="ctl" style="align-items:flex-start">
-              <PasswordInput bind:value={syncKey} policy={true} placeholder="At least 8 characters" style="min-width:240px" disabled={$session.readOnly} />
+              <PasswordInput bind:value={syncKey} policy={true} placeholder="At least 8 characters" style="width:min(300px,100%);min-width:0" disabled={$session.readOnly} />
               {#if syncKey}<span class="strength" style="color:{syncStrength.color};margin-top:10px">{syncStrength.label}</span>{/if}
             </div>
           </div>
@@ -460,7 +464,7 @@
     </div>
 
     {#if sharedSsids.length}
-      <div class="panel" style="max-width:780px">
+      <div class="panel" style="max-width:820px">
         <div class="panel-h">
           <h2>Active on All Bands</h2>
           <span class="sub">{sharedSsids.length}</span>
@@ -485,15 +489,21 @@
       </div>
     {/if}
   {:else if r}
-    <div class="panel" style="max-width:780px">
+    <div class="panel" style="max-width:820px">
       <div class="panel-h" style="flex-wrap:wrap">
-        <h2>{r.bandLabel} — Wireless Settings</h2>
-        <label class="toggle" aria-label="Enable {r.bandLabel} radio">
-          <input type="checkbox" checked={!r.disabled} disabled={$session.readOnly} on:change={(e) => { radios[sel].disabled = !e.currentTarget.checked; radios = radios; }} />
-          <span class="track"></span><span class="knob"></span>
-        </label>
-        <Help text="Switches this Wi-Fi band on or off. Turning it off disconnects every device using it." />
-        <span class="sub">{r.disabled ? 'radio off' : 'radio on'} · {r.id}</span>
+        <div style="display:flex;align-items:center;gap:10px">
+          <span class="hcard-ic" style="width:32px;height:32px;border-radius:9px" aria-hidden="true"><Icon name="i-wifi" size={17} /></span>
+          <h2>{r.bandLabel} — Wireless Settings</h2>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap">
+          <span class="statechip {r.disabled ? 'st-paused' : 'st-ok'}">{r.disabled ? 'Radio Off' : 'Radio On'}</span>
+          <span class="sub mono">{r.id}</span>
+          <label class="toggle" aria-label="Enable {r.bandLabel} radio">
+            <input type="checkbox" checked={!r.disabled} disabled={$session.readOnly} on:change={(e) => { radios[sel].disabled = !e.currentTarget.checked; radios = radios; }} />
+            <span class="track"></span><span class="knob"></span>
+          </label>
+          <Help text="Switches this Wi-Fi band on or off. Turning it off disconnects every device using it." />
+        </div>
       </div>
 
       <div class="panel-b">
@@ -580,20 +590,28 @@
             <div class="page-enter">
               <div class="form-row">
                 <div class="lbl">Network name (SSID)<Help text="The Wi-Fi name devices see when they scan. 1–32 bytes." /></div>
-                <div class="ctl"><input type="text" bind:value={radios[sel].ssids[ssidSel].ssid} style="min-width:240px" disabled={$session.readOnly} /></div>
+                <div class="ctl"><input type="text" bind:value={radios[sel].ssids[ssidSel].ssid} style="width:min(300px,100%);min-width:0" disabled={$session.readOnly} /></div>
               </div>
 
               <div class="form-row">
                 <div class="lbl">IP &amp; DHCP range<Help text="The router interface and IPv4 address pool assigned to devices connecting to this Wi-Fi network." /></div>
-                <div class="ctl" style="flex-direction:column;align-items:flex-start;gap:4px">
-                  <span class="mono" style="font-size:12.5px">
-                    {s.network || 'lan'}{selectedNetInfo ? ` · ${selectedNetInfo.ip}/${selectedNetInfo.prefix}` : ''}
-                  </span>
-                  {#if selectedNetInfo}
-                    <span class="mono hint">
-                      {selectedNetInfo.dhcpRange ? `DHCP range: ${selectedNetInfo.dhcpRange}` : `Subnet: ${selectedNetInfo.subnetRange}`}
-                    </span>
-                  {/if}
+                <div class="ctl">
+                  <div class="ro-box">
+                    <div class="ro-row">
+                      <span class="ro-tag mono">{s.network || 'lan'}</span>
+                      {#if selectedNetInfo}
+                        <span class="ro-val mono">{selectedNetInfo.ip}/{selectedNetInfo.prefix}</span>
+                      {:else}
+                        <span class="ro-sub">Interface address unavailable</span>
+                      {/if}
+                    </div>
+                    {#if selectedNetInfo}
+                      <div class="ro-row">
+                        <span class="ro-tag">{selectedNetInfo.dhcpRange ? 'DHCP range' : 'Subnet'}</span>
+                        <span class="ro-val mono">{selectedNetInfo.dhcpRange || selectedNetInfo.subnetRange}</span>
+                      </div>
+                    {/if}
+                  </div>
                 </div>
               </div>
 
@@ -613,14 +631,14 @@
 
               <div class="form-row">
                 <div class="lbl">Security<Help text="WPA3 is strongest; WPA2/WPA3 keeps older devices working." /></div>
-                <div class="ctl"><select bind:value={radios[sel].ssids[ssidSel].encryption} style="min-width:280px" disabled={$session.readOnly}>{#each bandEncs as o}<option value={o.v}>{o.label}</option>{/each}</select></div>
+                <div class="ctl"><select bind:value={radios[sel].ssids[ssidSel].encryption} style="width:min(320px,100%);min-width:0" disabled={$session.readOnly}>{#each bandEncs as o}<option value={o.v}>{o.label}</option>{/each}</select></div>
               </div>
 
               {#if s.encryption !== 'none' && s.encryption !== 'owe'}
                 <div class="form-row">
                   <div class="lbl">Password<Help text="Use at least 12 characters for a strong network." /></div>
                   <div class="ctl" style="align-items:flex-start">
-                    <PasswordInput bind:value={radios[sel].ssids[ssidSel].key} policy={true} style="min-width:240px" disabled={$session.readOnly} oninput={() => { radios = radios; }} />
+                    <PasswordInput bind:value={radios[sel].ssids[ssidSel].key} policy={true} style="width:min(300px,100%);min-width:0" disabled={$session.readOnly} oninput={() => { radios = radios; }} />
                     <span class="strength" style="color:{strength.color};margin-top:10px">{strength.label}</span>
                   </div>
                 </div>
@@ -822,7 +840,7 @@
 </Modal>
 
 <style>
-  .ssid-subtabs-wrap { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; padding: 0 0 14px; border-bottom: 1px solid var(--line-soft); }
+  .ssid-subtabs-wrap { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; padding: 0 0 8px; }
   .shared-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
   .shared-row:last-child { border-bottom: 0; }
   .wifi-foot { justify-content: space-between; align-items: center; flex-wrap: wrap; }
@@ -832,6 +850,11 @@
   .freq-ctl { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
   .freq-field { display: flex; flex-direction: column; gap: 4px; }
   .freq-field .hint { font-size: 12px; }
-  .ssid-toggles { gap: 72px; }
+  .ssid-toggles { gap: 16px 48px; }
   .ssid-toggle-item { display: inline-flex; align-items: center; gap: 10px; font-size: 13.5px; color: var(--ink-dim); }
+  @media (max-width: 560px) {
+    .ssid-toggles { gap: 12px 24px; }
+    .wifi-foot-left, .wifi-foot-right { width: 100%; margin-left: 0; }
+    .wifi-foot-left .btn, .wifi-foot-right .btn { flex: 1 1 110px; min-width: 0; }
+  }
 </style>

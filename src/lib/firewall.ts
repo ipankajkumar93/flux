@@ -1,5 +1,6 @@
 // Firewall zones, defaults (flow offloading), port forwarding, traffic rules & DMZ (fw4/nftables).
 import { call, uciSet, uciAdd, uciDelete, uciOrder, firewallApply } from './ubus';
+import { resolveWanSection } from './wan';
 
 const truthy = (v: unknown) => v === '1' || v === 1 || v === true;
 function toArr(v: unknown): string[] {
@@ -91,11 +92,39 @@ export async function deleteForwarding(id: string): Promise<void> {
   await firewallApply(true);
 }
 
+function pickZoneForNetwork(fwValues: Record<string, any>, targets: string[], fallback: string): string {
+  const zones = Object.values<any>(fwValues).filter((s) => s?.['.type'] === 'zone');
+  for (const t of targets) {
+    const byNet = zones.find((z) => toArr(z.network).includes(t));
+    if (byNet?.name) return String(byNet.name);
+  }
+  const byName = zones.find((z) => targets.includes(String(z.name ?? '')));
+  if (byName?.name) return String(byName.name);
+  if (fallback === 'wan') {
+    const masqZone = zones.find((z) => truthy(z.masq) && String(z.name ?? '') !== 'lan');
+    if (masqZone?.name) return String(masqZone.name);
+  }
+  return fallback;
+}
+
+/** Resolve the firewall zone covering the router's active WAN uplink (e.g. `wan` or custom ISP zone). */
+export async function resolveWanZoneName(): Promise<string> {
+  const [fwRes, wanIface] = await Promise.all([
+    call<any>('uci', 'get', { config: 'firewall' }).catch(() => ({ values: {} })),
+    resolveWanSection().catch(() => 'wan')
+  ]);
+  const values = fwRes?.values ?? fwRes ?? {};
+  const candidates = Array.from(new Set([wanIface, 'wan', 'wwan'].filter(Boolean)));
+  return pickZoneForNetwork(values, candidates, 'wan');
+}
+
 export async function stageWanZone(iface: string, member: boolean): Promise<boolean> {
   const r = await call<any>('uci', 'get', { config: 'firewall' });
   const values = r?.values ?? r ?? {};
+  const wanIface = await resolveWanSection().catch(() => 'wan');
+  const targetZone = pickZoneForNetwork(values, [wanIface, 'wan', 'wwan'], 'wan');
   for (const [id, s] of Object.entries<any>(values)) {
-    if (s?.['.type'] !== 'zone' || s.name !== 'wan') continue;
+    if (s?.['.type'] !== 'zone' || (s.name ?? id) !== targetZone) continue;
     const cur = toArr(s.network);
     const next = member ? [...new Set([...cur, iface])] : cur.filter((n) => n !== iface);
     if (next.length !== cur.length) await uciSet('firewall', id, { network: next });
@@ -119,12 +148,19 @@ export async function loadDmz(): Promise<DmzState> {
 }
 
 export async function setDmz(host: string): Promise<void> {
-  const cur = await loadDmz();
+  const [cur, fwRes, wanIface] = await Promise.all([
+    loadDmz(),
+    call<any>('uci', 'get', { config: 'firewall' }).catch(() => ({ values: {} })),
+    resolveWanSection().catch(() => 'wan')
+  ]);
+  const fwValues = fwRes?.values ?? fwRes ?? {};
+  const srcZone = pickZoneForNetwork(fwValues, [wanIface, 'wan', 'wwan'], 'wan');
+  const destZone = pickZoneForNetwork(fwValues, ['lan'], 'lan');
   if (cur.redirectId) {
     await uciSet('firewall', cur.redirectId, { dest_ip: host, enabled: '1' });
   } else {
     await uciAdd('firewall', 'redirect', 'dmz', {
-      name: 'DMZ', src: 'wan', dest: 'lan', proto: 'all', target: 'DNAT', dest_ip: host
+      name: 'DMZ', src: srcZone, dest: destZone, proto: 'all', target: 'DNAT', dest_ip: host
     });
   }
   await firewallApply(true);
@@ -188,10 +224,17 @@ export async function loadPortForwards(): Promise<PortFwd[]> {
 }
 
 export async function addPortForward(p: Omit<PortFwd, 'id' | 'enabled'>): Promise<void> {
+  const [fwRes, wanIface] = await Promise.all([
+    call<any>('uci', 'get', { config: 'firewall' }).catch(() => ({ values: {} })),
+    resolveWanSection().catch(() => 'wan')
+  ]);
+  const fwValues = fwRes?.values ?? fwRes ?? {};
+  const srcZone = pickZoneForNetwork(fwValues, [wanIface, 'wan', 'wwan'], 'wan');
+  const destZone = pickZoneForNetwork(fwValues, ['lan'], 'lan');
   const vals: Record<string, unknown> = {
     name: p.name,
-    src: 'wan',
-    dest: 'lan',
+    src: srcZone,
+    dest: destZone,
     target: 'DNAT',
     proto: protoVal(p.proto),
     src_dport: p.port,
@@ -269,9 +312,40 @@ function ruleValues(r: Omit<FwRule, 'id'>): Record<string, unknown> {
   return v;
 }
 
+function touchesMgmtPort(destPort: string): boolean {
+  if (!destPort.trim()) return true;
+  for (const tok of destPort.trim().split(/[\s,;]+/).filter(Boolean)) {
+    const m = tok.match(/^(\d+)(?:-(\d+))?$/);
+    if (!m) continue;
+    const lo = Number(m[1]);
+    const hi = m[2] ? Number(m[2]) : lo;
+    if ((80 >= lo && 80 <= hi) || (443 >= lo && 443 <= hi) || (22 >= lo && 22 <= hi)) return true;
+  }
+  return false;
+}
+
+/** Detect DROP/REJECT rules that could sever router management or block an entire zone. */
+export function assessFirewallRuleRisk(r: Omit<FwRule, 'id'>): string[] {
+  if (!r.enabled || (r.target !== 'DROP' && r.target !== 'REJECT')) return [];
+  const warnings: string[] = [];
+  const hasClientFilter = Boolean(r.srcMac.trim() || r.srcIp.trim());
+  const broadSrc = !r.src || r.src === 'lan' || r.src === '*' || r.src === 'any';
+
+  if (!r.dest && broadSrc && !hasClientFilter && touchesMgmtPort(r.destPort)) {
+    warnings.push(
+      `This ${r.target} rule targets traffic to the router itself (${r.src || 'any zone'} → router) and can block access to Flux or SSH.`
+    );
+  } else if (broadSrc && !hasClientFilter && !r.destPort.trim()) {
+    warnings.push(
+      `Blocking all ${r.src || 'any'} → ${r.dest || 'router'} traffic without a device IP/MAC or port filter will cut off clients on that network.`
+    );
+  }
+  return warnings;
+}
+
 export async function addRule(r: Omit<FwRule, 'id'>): Promise<void> {
   await uciAdd('firewall', 'rule', undefined, ruleValues(r));
-  await firewallApply();
+  await firewallApply(true);
 }
 
 export async function saveRule(r: FwRule): Promise<void> {
@@ -281,15 +355,15 @@ export async function saveRule(r: FwRule): Promise<void> {
   if (!r.srcMac) await uciDelete('firewall', r.id, 'src_mac').catch(() => {});
   if (!r.srcIp) await uciDelete('firewall', r.id, 'src_ip').catch(() => {});
   if (!r.srcPort) await uciDelete('firewall', r.id, 'src_port').catch(() => {});
-  await firewallApply();
+  await firewallApply(true);
 }
 
 export async function deleteRule(id: string): Promise<void> {
   await uciDelete('firewall', id);
-  await firewallApply();
+  await firewallApply(true);
 }
 
 export async function reorderRules(ids: string[]): Promise<void> {
   await uciOrder('firewall', ids);
-  await firewallApply();
+  await firewallApply(true);
 }

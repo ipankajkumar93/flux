@@ -147,7 +147,7 @@
       <h2>Nearby networks ({bandNeighbors.length})</h2>
       {#if scanning}<span class="statechip st-sched" style="margin-left:auto">Updating…</span>{/if}
     </div>
-    <div style="overflow-x:auto"><table class="clients">
+    <div class="tbl-desktop" style="overflow-x:auto"><table class="clients">
       <thead><tr><th>Network</th><th>Channel</th><th>Signal</th><th>BSSID</th></tr></thead>
       <tbody>
         {#each bandNeighbors as n}
@@ -163,6 +163,23 @@
         {/if}
       </tbody>
     </table></div>
+    <div class="mcard-list">
+      {#each bandNeighbors as n}
+        <div class="mcard">
+          <div class="mcard-h">
+            <b>{n.ssid}</b>
+            <span class="chip mono">Ch {n.channel}</span>
+          </div>
+          <div class="mcard-meta mono">
+            <span>{n.signalDbm} dBm</span>
+            <span class="hint">{n.bssid}</span>
+          </div>
+        </div>
+      {/each}
+      {#if !bandNeighbors.length}
+        <div class="mcard-empty">{scanning ? 'Scanning airwaves…' : 'No nearby networks found on this band.'}</div>
+      {/if}
+    </div>
   </div>
 
   <LuciMap maxWidth="none" rows={[

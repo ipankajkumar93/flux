@@ -67,9 +67,13 @@
 {/if}
 
 <style>
-  .dlg { width: min(420px, 92vw); background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 24px; box-shadow: 0 30px 80px -20px rgba(0,0,0,.5); }
+  .dlg { width: min(420px, 94vw); max-height: 92vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; box-shadow: 0 30px 80px -20px rgba(0,0,0,.5); }
   .rl-head { display: flex; gap: 12px; align-items: center; margin-bottom: 16px; }
   .rl-head h3 { margin: 0; font-size: 18px; }
   .rl-lbl { display: block; font-size: 13px; font-weight: 600; color: var(--ink-dim); margin-bottom: 6px; }
-  .row { display: flex; gap: 10px; justify-content: flex-end; }
+  .row { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+  @media (max-width: 520px) {
+    .dlg { padding: 18px; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; }
+  }
 </style>

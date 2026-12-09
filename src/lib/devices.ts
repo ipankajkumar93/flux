@@ -2,6 +2,8 @@
 // Wake-on-LAN, and Wi-Fi client kick.
 import { call, uciGet, uciAdd, uciSet, uciDelete, uciApply, firewallApply } from './ubus';
 import { getClients, kickWifiClient, type Client, type Band, type DeviceKind } from './net';
+import type { ParentalRule } from './parental';
+import type { BandwidthLimit } from './bandwidth';
 import { isMac } from './validate';
 
 const BLOCK_PREFIX = 'Block:';
@@ -54,6 +56,61 @@ async function loadBlocks(): Promise<{ id: string; mac: string; enabled: boolean
   return out;
 }
 
+export async function loadBlockedByMac(): Promise<Record<string, boolean>> {
+  const blocks = await loadBlocks();
+  const out: Record<string, boolean> = {};
+  for (const b of blocks) {
+    if (b.enabled) out[b.mac] = true;
+  }
+  return out;
+}
+
+export interface DeviceControlSummary {
+  blocked: number;
+  paused: number;
+  scheduled: number;
+  limited: number;
+  restrictedDevices: number;
+}
+
+export function countDeviceControlFlags(opts: {
+  blockedByMac: Record<string, boolean>;
+  parentalByMac: Record<string, Pick<ParentalRule, 'mode' | 'paused' | 'scheduled'> | undefined>;
+  bwByMac: Record<string, Pick<BandwidthLimit, 'enabled' | 'downMbps' | 'upMbps'> | undefined>;
+}): DeviceControlSummary {
+  let blocked = 0;
+  let paused = 0;
+  let scheduled = 0;
+  let limited = 0;
+  const restricted = new Set<string>();
+
+  for (const [rawMac, on] of Object.entries(opts.blockedByMac ?? {})) {
+    if (!on) continue;
+    blocked++;
+    restricted.add(rawMac.toUpperCase());
+  }
+  for (const [rawMac, rule] of Object.entries(opts.parentalByMac ?? {})) {
+    if (!rule) continue;
+    const isPaused = rule.paused ?? rule.mode === 'paused';
+    const isSched = rule.scheduled ?? rule.mode === 'scheduled';
+    if (isPaused) {
+      paused++;
+      restricted.add(rawMac.toUpperCase());
+    }
+    if (isSched) {
+      scheduled++;
+      restricted.add(rawMac.toUpperCase());
+    }
+  }
+  for (const [rawMac, bw] of Object.entries(opts.bwByMac ?? {})) {
+    if (!bw?.enabled || (!bw.downMbps && !bw.upMbps)) continue;
+    limited++;
+    restricted.add(rawMac.toUpperCase());
+  }
+
+  return { blocked, paused, scheduled, limited, restrictedDevices: restricted.size };
+}
+
 export async function loadDevices(): Promise<DeviceRow[]> {
   const [clients, reservations, blocks] = await Promise.all([
     getClients().catch(() => [] as Client[]),
@@ -103,11 +160,22 @@ export async function loadDevices(): Promise<DeviceRow[]> {
   );
 }
 
+const hexOnly = (s: string): string => s.replace(/[^A-Fa-f0-9]/g, '').toUpperCase();
+
 export async function reserveIp(mac: string, ip: string, name: string, existingId: string | null): Promise<void> {
-  const v: Record<string, unknown> = { mac: mac.toUpperCase(), ip };
-  const hn = name.trim().replace(/[^A-Za-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
-  if (hn && hn.toUpperCase() !== mac.toUpperCase()) v.name = hn;
-  if (existingId) await uciSet('dhcp', existingId, v);
+  const macUpper = mac.trim().toUpperCase();
+  const rawName = name.trim();
+  const v: Record<string, unknown> = { mac: macUpper, ip: ip.trim() };
+  const nameLooksLikeMac = isMac(macUpper) && hexOnly(rawName) === hexOnly(macUpper);
+  const hn = nameLooksLikeMac ? '' : rawName.replace(/[^A-Za-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
+  if (hn) v.name = hn;
+
+  let targetId = existingId;
+  if (!targetId) {
+    const existing = await loadReservations().catch(() => []);
+    targetId = existing.find((r) => r.mac.toUpperCase() === macUpper)?.id ?? null;
+  }
+  if (targetId) await uciSet('dhcp', targetId, v);
   else await uciAdd('dhcp', 'host', undefined, v);
   await uciApply();
 }
@@ -157,4 +225,44 @@ export async function wake(mac: string, iface = 'br-lan'): Promise<void> {
 
 export async function kickClient(ifname: string, mac: string): Promise<void> {
   await kickWifiClient(ifname, mac);
+}
+
+export interface DeviceStatusBadge {
+  text: string;
+  cls: 'st-paused' | 'st-sched' | 'st-ok';
+  title: string;
+}
+
+export function getDeviceStatusBadges(opts: {
+  blocked?: boolean;
+  parental?: (Pick<ParentalRule, 'mode' | 'from' | 'to'> & Partial<Pick<ParentalRule, 'paused' | 'scheduled'>>) | null;
+  bandwidth?: Pick<BandwidthLimit, 'enabled' | 'downMbps' | 'upMbps'> | null;
+}): DeviceStatusBadge[] {
+  const out: DeviceStatusBadge[] = [];
+  if (opts.blocked) {
+    out.push({ text: 'Blocked', cls: 'st-paused', title: 'Internet blocked by firewall rule' });
+  }
+  const isPaused = opts.parental?.paused ?? opts.parental?.mode === 'paused';
+  const isSched = opts.parental?.scheduled ?? opts.parental?.mode === 'scheduled';
+  if (isPaused) {
+    out.push({ text: 'Internet paused', cls: 'st-paused', title: 'Internet paused via Parental Controls' });
+  }
+  if (isSched && opts.parental) {
+    out.push({
+      text: `Parental · ${opts.parental.from}–${opts.parental.to}`,
+      cls: 'st-sched',
+      title: `Parental schedule active (${opts.parental.from}–${opts.parental.to})`
+    });
+  }
+  const bw = opts.bandwidth;
+  if (bw?.enabled && (bw.downMbps || bw.upMbps)) {
+    const d = bw.downMbps ? `↓${bw.downMbps}` : '↓∞';
+    const u = bw.upMbps ? `↑${bw.upMbps}` : '↑∞';
+    out.push({
+      text: `Limit · ${d}/${u} Mbps`,
+      cls: 'st-sched',
+      title: `Bandwidth limit active (${d} / ${u} Mbps)`
+    });
+  }
+  return out;
 }

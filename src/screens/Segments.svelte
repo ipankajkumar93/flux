@@ -36,13 +36,13 @@
     Boolean(snap && !snap.segments.length && buildDisableVlanModeOps(snap.inventory).length > 0)
   );
 
-  const QUICK_TEMPLATES: { key: SegmentPreset; title: string; tag: string; blurb: string }[] = [
-    { key: 'guest', title: 'Guest', tag: 'VLAN 10', blurb: 'Internet only · isolated' },
-    { key: 'iot', title: 'IoT', tag: 'VLAN 20', blurb: 'Smart home · one-way LAN' },
-    { key: 'kids', title: 'Kids', tag: 'VLAN 30', blurb: 'Safe internet · isolated' },
-    { key: 'cameras', title: 'Cameras', tag: 'VLAN 40', blurb: 'No internet · local only' },
-    { key: 'servers', title: 'Servers', tag: 'VLAN 50', blurb: 'Homelab · NAS access' },
-    { key: 'custom', title: 'Custom', tag: 'Flexible', blurb: 'Custom IP, Wi-Fi & ports' }
+  const QUICK_TEMPLATES: { key: SegmentPreset; title: string; tag: string; blurb: string; icon: string; tone: string }[] = [
+    { key: 'guest', title: 'Guest', tag: 'VLAN 10', blurb: 'Internet only · isolated', icon: 'i-guest', tone: 'tone-good' },
+    { key: 'iot', title: 'IoT', tag: 'VLAN 20', blurb: 'Smart home · one-way LAN', icon: 'i-cpu', tone: 'tone-warn' },
+    { key: 'kids', title: 'Kids', tag: 'VLAN 30', blurb: 'Safe internet · isolated', icon: 'i-kids', tone: 'tone-violet' },
+    { key: 'cameras', title: 'Cameras', tag: 'VLAN 40', blurb: 'No internet · local only', icon: 'i-eye', tone: 'tone-crit' },
+    { key: 'servers', title: 'Servers', tag: 'VLAN 50', blurb: 'Homelab · NAS access', icon: 'i-services', tone: 'tone-cyan' },
+    { key: 'custom', title: 'Custom', tag: 'Flexible', blurb: 'Custom IP, Wi-Fi & ports', icon: 'i-lan', tone: '' }
   ];
 
   async function refresh() {
@@ -206,7 +206,10 @@
           {#each QUICK_TEMPLATES as t}
             <button type="button" class="seg-preset-btn" onclick={() => openCreate(t.key)}>
               <div class="seg-preset-top">
-                <strong>{t.title}</strong>
+                <div class="seg-preset-lbl">
+                  <span class="hcard-ic {t.tone}" aria-hidden="true"><Icon name={t.icon} size={17} /></span>
+                  <strong>{t.title}</strong>
+                </div>
                 <span class="seg-tag">{t.tag}</span>
               </div>
               <span>{t.blurb}</span>
@@ -439,7 +442,7 @@
   .seg-port-head-r { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .seg-presets {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr));
     gap: 10px;
   }
   .seg-preset-btn {
@@ -452,12 +455,14 @@
     cursor: pointer;
     display: flex;
     flex-direction: column;
-    gap: 5px;
+    gap: 8px;
     font: inherit;
     transition: .15s;
   }
   .seg-preset-btn:hover { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--hover-bg); }
   .seg-preset-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .seg-preset-lbl { display: flex; align-items: center; gap: 10px; }
+  .seg-preset-lbl .hcard-ic { width: 32px; height: 32px; border-radius: 9px; }
   .seg-preset-top strong { font-size: 15px; }
   .seg-tag {
     font-size: 11.5px;

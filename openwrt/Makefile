@@ -104,6 +104,9 @@ define Package/flux/install
 	$(INSTALL_DATA) ./files/usr/share/rpcd/acl.d/flux.json $(1)/usr/share/rpcd/acl.d/flux.json
 	$(INSTALL_DIR) $(1)/usr/libexec/rpcd
 	$(INSTALL_BIN) ./files/usr/libexec/rpcd/flux.clients $(1)/usr/libexec/rpcd/flux.clients
+	$(INSTALL_BIN) ./files/usr/libexec/rpcd/flux.monitor $(1)/usr/libexec/rpcd/flux.monitor
+	$(INSTALL_DIR) $(1)/etc/hotplug.d/iface
+	$(INSTALL_BIN) ./files/etc/hotplug.d/iface/99-flux-wan $(1)/etc/hotplug.d/iface/99-flux-wan
 	$(INSTALL_DIR) $(1)/etc/uci-defaults
 	$(INSTALL_BIN) ./files/etc/uci-defaults/90-flux $(1)/etc/uci-defaults/90-flux
 endef
@@ -123,6 +126,18 @@ if [ -z "$${IPKG_INSTROOT}" ] && [ ! -e /www/flux/index.html ]; then
 		uci -q commit uhttpd
 		/etc/init.d/uhttpd reload 2>/dev/null || true
 	fi
+	if [ -f /etc/nftables.d/flux-bw.nft ]; then
+		rm -f /etc/nftables.d/flux-bw.nft 2>/dev/null || true
+		/etc/init.d/firewall reload 2>/dev/null || true
+	fi
+	rm -f /tmp/flux-wan-events.jsonl /tmp/flux-speedtest.jsonl /tmp/flux-wan-probe.state /etc/flux/wan-history.json /etc/flux/speed-history.json 2>/dev/null || true
+	rm -rf /tmp/flux-wan-down /var/lock/flux-speedtest.lock 2>/dev/null || true
+	if [ -f /etc/crontabs/root ]; then
+		grep -v '# flux-wan-probe\|# flux-speedtest' /etc/crontabs/root > /tmp/flux-cron.tmp 2>/dev/null && mv /tmp/flux-cron.tmp /etc/crontabs/root 2>/dev/null || true
+		/etc/init.d/cron restart 2>/dev/null || true
+	fi
+	uci -q delete flux.monitor 2>/dev/null || true
+	uci -q commit flux 2>/dev/null || true
 	/etc/init.d/rpcd reload 2>/dev/null || true
 fi
 exit 0

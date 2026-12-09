@@ -25,6 +25,8 @@ export const FEATURE_APPS: NotableApp[] = [
   { id: 'banip', pkg: 'banip', label: 'Threat IP Blocking', screen: 'aiprotect', hint: 'Block known malicious & abuse IPs.' },
   { id: 'vnstat', pkg: 'vnstat2', label: 'Usage History (vnStat)', screen: 'usage', hint: 'Track daily/monthly internet data totals.' },
   { id: 'nlbwmon', pkg: 'nlbwmon', label: 'Per-Device Usage', screen: 'usage', hint: 'See data used by each household device.' },
+  { id: 'speedtest', pkg: 'speedtest-netperf', label: 'Internet Speed Test', screen: 'speedlog', hint: 'Measure ISP speed & bufferbloat latency on demand.' },
+  { id: 'iperf3', pkg: 'iperf3', label: 'Throughput Benchmark (iperf3)', screen: 'speedlog', hint: 'Test raw bandwidth to an iperf3 server.' },
   { id: 'ksmbd', pkg: 'ksmbd-server', label: 'USB File Sharing (SMB)', screen: 'usb', hint: 'Share USB drives over the LAN.' },
   { id: 'minidlna', pkg: 'minidlna', label: 'Media Server (DLNA)', screen: 'usb', hint: 'Stream USB media to smart TVs.' },
   { id: 'pbr', pkg: 'pbr', label: 'VPN Policy Routing', screen: 'vpn', hint: 'Route specific devices through VPN or ISP.' }
@@ -39,6 +41,7 @@ NOTABLE_MAP['samba4-server'] = NOTABLE_MAP.ksmbd;
 NOTABLE_MAP.samba4 = NOTABLE_MAP.ksmbd;
 NOTABLE_MAP.miniupnpd = NOTABLE_MAP['miniupnpd-nftables'];
 NOTABLE_MAP.wireguard = NOTABLE_MAP['wireguard-tools'];
+NOTABLE_MAP['speedtest-netperf'] = NOTABLE_MAP.speedtest;
 
 function notableFor(name: string): NotableApp | undefined {
   if (NOTABLE_MAP[name]) return NOTABLE_MAP[name];

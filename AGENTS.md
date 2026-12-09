@@ -116,13 +116,14 @@ accessibility and performance on constrained devices.
 
 A task is not done until all of these are true or explicitly reported as not done:
 
-1. Unit tests for validation and state logic.
-2. Contract tests against recorded ubus responses from each supported release.
-3. Integration test on a throwaway OpenWrt target (x86 VM/QEMU or the rootfs container), never first on the production router.
-4. Failure-path tests: ubus error, timeout, expired session, rollback triggered, concurrent LuCI edit.
-5. Manual checklist for network/wireless/firewall changes: can still reach the UI after apply; rollback works.
-6. No regression in existing features; list which existing flows were re-tested.
-7. Docs/changelog updated, including the minimum OpenWrt release and any known limitation.
+1. Comprehensive unit tests (`tests/*.test.ts` via `npm test`) for every new feature, validation rule, edge case, and state logic.
+2. Mock UI parity (`src/lib/mockUbus.ts`): updated with realistic fixtures and stateful handlers for every new/changed UI or backend feature so `npm run build:demo` works end-to-end.
+3. Contract tests against recorded ubus responses from each supported release.
+4. Integration test on a throwaway OpenWrt target (x86 VM/QEMU or the rootfs container), never first on the production router.
+5. Failure-path tests: ubus error, timeout, expired session, rollback triggered, concurrent LuCI edit.
+6. Manual checklist for network/wireless/firewall changes: can still reach the UI after apply; rollback works.
+7. No regression in existing features; list which existing flows were re-tested.
+8. Docs/changelog updated, including the minimum OpenWrt release and any known limitation.
 
 ## 9. How to work
 
@@ -146,8 +147,8 @@ A task is not done until all of these are true or explicitly reported as not don
 - `openwrt-verification-dod` — Run before finishing any task (checks, builds, packaging, DoD report, `VERIFIED` vs `UNVERIFIED` accounting).
 
 ### Key Project Paths & Commands
-- Typecheck & production build: `npm run check` (`svelte-check --tsconfig ./tsconfig.json`), `npm run build`, `npm run build:gz`
+- Typecheck, tests & production build: `npm run check`, `npm test`, `npm run build`, `npm run build:gz`, `npm run build:demo`
 - Live router dev proxy: `ROUTER=192.168.1.1 npm run dev`
-- Core backend client & rollback: `src/lib/ubus.ts`, `src/lib/confirm.ts`, `src/lib/validate.ts`, `src/lib/unsaved.ts`
+- Core backend client, rollback & mock: `src/lib/ubus.ts`, `src/lib/confirm.ts`, `src/lib/validate.ts`, `src/lib/unsaved.ts`, `src/lib/mockUbus.ts`
 - Screens & shared UI: `src/screens/`, `src/components/` (`LuciMap.svelte`, `PasswordInput.svelte`, `Modal.svelte`, `Help.svelte`)
 - OpenWrt packaging & ACL: `openwrt/`, `openwrt/files/usr/share/rpcd/acl.d/flux.json`, `scripts/acl-probe.sh`

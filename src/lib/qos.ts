@@ -4,8 +4,10 @@
 // a little below the result), not the advertised plan — otherwise cake polices
 // the wrong queue. If sqm-scripts isn't installed the read fails and we report
 // it unavailable.
-import { call, uciGet, uciAdd, uciSet, uciApply } from './ubus';
+import { call, uciGet, uciAdd, uciSet, uciDelete, uciApply } from './ubus';
 import { getWan, getDevices } from './net';
+
+export type QosLinklayer = 'none' | 'ethernet' | 'atm';
 
 export interface QosQueue {
   id: string | null;     // null = no queue section yet
@@ -16,18 +18,30 @@ export interface QosQueue {
   downMbps: number;      // 0 = don't limit this direction
   upMbps: number;
   script: string;        // piece_of_cake.qos (simple) | layer_cake.qos (prioritised)
+  linklayer?: QosLinklayer;
+  overhead?: string;     // packet overhead in bytes (e.g. 44 for VDSL/PPPoE, 18 for DOCSIS)
 }
 
 export interface QosState {
   installed: boolean;
+  running: boolean;
   wanDevice: string;     // detected WAN device, used as a default interface
   devices: string[];     // live network devices reported by network.device.status
   queue: QosQueue;
 }
 
 const text = (v: unknown): string => (v == null ? '' : String(Array.isArray(v) ? v[0] : v));
-const kbitToMbps = (k: string): number => Math.round((parseInt(k, 10) || 0) / 1000);
-const mbpsToKbit = (m: number): string => String(Math.max(0, Math.round(m)) * 1000);
+const kbitToMbps = (k: string): number => {
+  const n = parseFloat(k);
+  return Number.isFinite(n) && n > 0 ? Math.round((n / 1000) * 10) / 10 : 0;
+};
+const mbpsToKbit = (m: number): string => String(Number.isFinite(m) && m > 0 ? Math.round(m * 1000) : 0);
+
+function normLinklayer(v: unknown): QosLinklayer {
+  const s = text(v).toLowerCase();
+  if (s === 'ethernet' || s === 'atm') return s;
+  return 'none';
+}
 
 function collectQosDevices(wanDevice: string, current: string, liveNames: string[]): string[] {
   const seen = new Set<string>();
@@ -42,10 +56,12 @@ function collectQosDevices(wanDevice: string, current: string, liveNames: string
 }
 
 export async function loadQos(): Promise<QosState> {
-  const [wanDevice, devList] = await Promise.all([
+  const [wanDevice, devList, rcList] = await Promise.all([
     getWan().then((w) => w.device || 'eth1').catch(() => 'eth1'),
-    getDevices().then((ds) => ds.map((d) => d.name)).catch(() => [] as string[])
+    getDevices().then((ds) => ds.map((d) => d.name)).catch(() => [] as string[]),
+    call<Record<string, any>>('rc', 'list', {}).catch(() => ({} as Record<string, any>))
   ]);
+  const running = Boolean(rcList?.sqm?.running);
 
   let values: Record<string, any>;
   try {
@@ -54,9 +70,13 @@ export async function loadQos(): Promise<QosState> {
   } catch {
     return {
       installed: false,
+      running: false,
       wanDevice,
       devices: collectQosDevices(wanDevice, wanDevice, devList),
-      queue: { id: null, interface: wanDevice, enabled: false, downMbps: 0, upMbps: 0, script: 'piece_of_cake.qos' }
+      queue: {
+        id: null, interface: wanDevice, enabled: false, downMbps: 0, upMbps: 0,
+        script: 'piece_of_cake.qos', linklayer: 'none', overhead: ''
+      }
     };
   }
 
@@ -65,6 +85,7 @@ export async function loadQos(): Promise<QosState> {
     const iface = text(s.interface) || wanDevice;
     return {
       installed: true,
+      running,
       wanDevice,
       devices: collectQosDevices(wanDevice, iface, devList),
       queue: {
@@ -73,20 +94,29 @@ export async function loadQos(): Promise<QosState> {
         enabled: text(s.enabled) === '1',
         downMbps: kbitToMbps(text(s.download)),
         upMbps: kbitToMbps(text(s.upload)),
-        script: text(s.script) || 'piece_of_cake.qos'
+        script: text(s.script) || 'piece_of_cake.qos',
+        linklayer: normLinklayer(s.linklayer),
+        overhead: text(s.overhead)
       }
     };
   }
   // sqm installed but no queue configured yet.
   return {
     installed: true,
+    running,
     wanDevice,
     devices: collectQosDevices(wanDevice, wanDevice, devList),
-    queue: { id: null, interface: wanDevice, enabled: false, downMbps: 0, upMbps: 0, script: 'piece_of_cake.qos' }
+    queue: {
+      id: null, interface: wanDevice, enabled: false, downMbps: 0, upMbps: 0,
+      script: 'piece_of_cake.qos', linklayer: 'none', overhead: ''
+    }
   };
 }
 
 export async function saveQos(q: QosQueue): Promise<void> {
+  const linklayer: QosLinklayer = q.linklayer || 'none';
+  const ohRaw = (q.overhead ?? '').trim();
+  const ohNum = ohRaw && /^\d+$/.test(ohRaw) ? String(Number(ohRaw)) : '';
   const values: Record<string, unknown> = {
     interface: q.interface,
     enabled: q.enabled ? '1' : '0',
@@ -94,10 +124,16 @@ export async function saveQos(q: QosQueue): Promise<void> {
     upload: mbpsToKbit(q.upMbps),
     qdisc: 'cake',
     script: q.script,
-    linklayer: 'none'
+    linklayer
   };
-  if (q.id) await uciSet('sqm', q.id, values);
-  else await uciAdd('sqm', 'queue', undefined, values);
+  if (linklayer !== 'none' && ohNum) values.overhead = ohNum;
+
+  if (q.id) {
+    await uciSet('sqm', q.id, values);
+    if (linklayer === 'none' || !ohNum) await uciDelete('sqm', q.id, 'overhead').catch(() => {});
+  } else {
+    await uciAdd('sqm', 'queue', undefined, values);
+  }
   await uciApply();
   // Restart the shaper so the new rates take effect immediately.
   await call('file', 'exec', { command: '/etc/init.d/sqm', params: ['restart'] }).catch(() => {});

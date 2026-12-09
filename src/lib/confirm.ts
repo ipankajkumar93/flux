@@ -65,7 +65,7 @@ function stopTimer() {
 
 export function startRollbackConfirm(
   label: string,
-  opts: { timeout?: number; warnings?: string[]; newIp?: string; onKeep?: () => void; onRevert?: () => void } = {}
+  opts: { timeout?: number; warnings?: string[]; newIp?: string; confirmQuery?: Record<string, string>; onKeep?: () => void; onRevert?: () => void } = {}
 ) {
   // If a previous confirmation was still open, finish confirming it in the background
   // without clobbering the newly registered confirmation callbacks/state.
@@ -93,8 +93,9 @@ export function startRollbackConfirm(
     typeof location !== 'undefined' &&
     Boolean(location.hostname) &&
     trimmedIp !== location.hostname;
+  const qp = new URLSearchParams({ confirm: '1', ...(opts.confirmQuery ?? {}) });
   const newUrl = hasNewHost
-    ? `${location.protocol}//${trimmedIp}${location.port ? `:${location.port}` : ''}${location.pathname}?confirm=1${location.hash}`
+    ? `${location.protocol}//${trimmedIp}${location.port ? `:${location.port}` : ''}${location.pathname}?${qp.toString()}${location.hash}`
     : undefined;
 
   confirmState.set({

@@ -2,33 +2,57 @@
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import { paletteOpen, go, toggleTheme } from '../lib/stores';
-  import { QUICK_PAGES } from '../lib/nav';
+  import { QUICK_PAGES, pageMeta, navToneFor, buildPageSearchText, matchesQuery, type NavTone } from '../lib/nav';
   import { plugins } from '../lib/plugins';
 
-  interface Cmd { label: string; icon: string; cat: string; run: () => void; }
+  interface Cmd { label: string; sub?: string; searchText: string; icon: string; tone: NavTone; cat: string; run: () => void; }
 
-  const pages: Cmd[] = QUICK_PAGES.map((p) => ({
-    label: p.label,
-    icon: p.icon,
-    cat: p.cat,
-    run: () => go(p.id)
-  }));
+  const pages: Cmd[] = QUICK_PAGES.map((p) => {
+    const meta = pageMeta(p.id);
+    const sub = p.pageTitle && p.pageTitle !== p.label
+      ? p.pageTitle
+      : meta.tabLabel && meta.tabLabel !== p.label
+        ? meta.tabLabel
+        : undefined;
+    return {
+      label: p.label,
+      sub,
+      searchText: buildPageSearchText(p),
+      icon: p.icon,
+      tone: navToneFor(p.id),
+      cat: p.cat,
+      run: () => go(p.id)
+    };
+  });
   const actions: Cmd[] = [
-    { label: 'Toggle dark / light theme', icon: 'i-moon', cat: 'Action', run: toggleTheme }
+    { label: 'Toggle dark / light theme', searchText: 'toggle dark light theme appearance', icon: 'i-moon', tone: 'violet', cat: 'Action', run: toggleTheme }
   ];
   $: pluginPages = $plugins
     .filter((p) => !QUICK_PAGES.some((qp) => qp.id === p.id))
-    .map((p) => ({ label: p.title, icon: p.icon?.startsWith('i-') ? p.icon : 'i-plugin', cat: 'Plugin', run: () => go(p.id) }));
-  $: pluginCmds = $plugins.flatMap((p) => (p.commands ?? []).map((c) => ({ label: c.label, icon: 'i-plugin', cat: 'Plugin', run: c.run })));
-  $: all = [...pages, ...actions, ...pluginPages, ...pluginCmds];
+    .map((p): Cmd => ({
+      label: p.title,
+      searchText: `${p.title} plugin`,
+      icon: p.icon?.startsWith('i-') ? p.icon : 'i-plugin',
+      tone: 'violet',
+      cat: 'Plugin',
+      run: () => go(p.id)
+    }));
+  $: pluginCmds = $plugins.flatMap((p) => (p.commands ?? []).map((c): Cmd => ({
+    label: c.label,
+    sub: p.title,
+    searchText: `${c.label} ${p.title} plugin`,
+    icon: 'i-plugin',
+    tone: 'violet',
+    cat: 'Plugin',
+    run: c.run
+  })));
+  $: all = [...pages, ...actions, ...pluginPages, ...pluginCmds] as Cmd[];
 
   let q = '';
   let active = 0;
   let input: HTMLInputElement | undefined;
 
-  $: filtered = all.filter(
-    (c) => !q || c.label.toLowerCase().includes(q.toLowerCase()) || c.cat.toLowerCase().includes(q.toLowerCase())
-  );
+  $: filtered = all.filter((c) => matchesQuery(c.searchText, q));
   $: if (active >= filtered.length) active = 0;
 
   function run(c: Cmd) {
@@ -70,15 +94,15 @@
     <div class="cmdbox" role="dialog" aria-modal="true" aria-label="Search Flux">
       <div class="cmd-in">
         <Icon name="i-search" />
-        <input bind:this={input} bind:value={q} placeholder="Search settings, tools and actions…" spellcheck="false" autocomplete="off" />
+        <input type="text" bind:this={input} bind:value={q} placeholder="Search settings, tools and actions…" spellcheck="false" autocomplete="off" />
       </div>
       <div class="cmd-results">
         {#if filtered.length}
           {#each filtered as c, i}
             <button type="button" class="cmd-item" class:active={i === active} aria-current={i === active}
               on:click={() => run(c)} on:mousemove={() => (active = i)}>
-              <span class="ci"><Icon name={c.icon} size={16} /></span>
-              <span class="ct"><b>{c.label}</b></span>
+              <span class="ci tone-{c.tone}" aria-hidden="true"><Icon name={c.icon} size={16} /></span>
+              <span class="ct"><b>{c.label}</b>{#if c.sub}<small class="csub">{c.sub}</small>{/if}</span>
               <span class="cat">{c.cat}</span>
             </button>
           {/each}
@@ -90,3 +114,7 @@
     </div>
   </div>
 {/if}
+
+<style>
+  .csub { display: block; font-size: 12px; color: var(--muted); font-weight: 400; margin-top: 1px; }
+</style>

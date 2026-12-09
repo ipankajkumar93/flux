@@ -178,7 +178,11 @@
       {/if}
       {#each serverWg as w}
         <div class="panel" style="max-width:780px;margin-bottom:16px">
-          <div class="panel-h"><h2>{w.name}</h2><span class="sub">{w.addresses.join(', ') || 'no address'} · udp/{w.listenPort || '?'}</span></div>
+          <div class="panel-h">
+            <h2>{w.name}</h2>
+            <span class="statechip {w.disabled ? 'st-paused' : 'st-ok'}">{w.disabled ? 'Disabled' : 'Active'}</span>
+            <span class="sub">{w.addresses.join(', ') || 'no address'} · udp/{w.listenPort || '?'}</span>
+          </div>
           <div class="panel-b">
             <div class="form-row"><div class="lbl">Enabled</div><div class="ctl"><label class="toggle"><input type="checkbox" checked={!w.disabled} disabled={$session.readOnly} on:change={(e) => wrap(() => setWgEnabled(w.id, e.currentTarget.checked), 'Saved')} /><span class="track"></span><span class="knob"></span></label></div></div>
             {#each w.peers as p}
@@ -197,7 +201,7 @@
             {#if addingFor === w.id}
               <div style="border-top:1px solid var(--line-soft);margin-top:12px;padding-top:14px">
                 <div class="form-row"><div class="lbl">Device name</div><div class="ctl"><input type="text" bind:value={pName} placeholder="My phone" /></div></div>
-                <div class="form-row"><div class="lbl">Client public key<Help text="Auto-generated in your browser so we can build a ready-to-scan QR code, or paste your own." /></div><div class="ctl"><input type="text" class="mono" bind:value={pKey} style="min-width:260px" /></div></div>
+                <div class="form-row"><div class="lbl">Client public key<Help text="Auto-generated in your browser so we can build a ready-to-scan QR code, or paste your own." /></div><div class="ctl"><input type="text" class="mono" bind:value={pKey} style="width:min(360px,100%);min-width:0" /></div></div>
                 <div class="form-row"><div class="lbl">Allowed address<Help text="One or more IPv4/IPv6 CIDR subnets routed to this device." /></div><div class="ctl"><TagInput bind:value={pIp} sep=", " placeholder="10.66.66.2/32" /></div></div>
                 <div class="form-actions"><button class="btn" on:click={() => (addingFor = '')}>Cancel</button><button class="btn primary" on:click={() => addWgPeer(w)} disabled={busy}>Add device &amp; get QR</button></div>
               </div>
@@ -212,9 +216,9 @@
         <div class="panel"><div class="panel-b"><p class="hint" style="margin:0">No OpenVPN server instance found in <span class="mono">/etc/config/openvpn</span>.</p></div></div>
       {/if}
       {#each serverOvpn as o}
-        <div class="panel" style="max-width:780px;margin-bottom:16px"><div class="panel-b" style="display:flex;align-items:center;gap:14px">
+        <div class="panel" style="max-width:780px;margin-bottom:16px"><div class="panel-b" style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
           <div class="devicon"><Icon name="i-vpn" size={22} /></div>
-          <div style="flex:1"><b>{o.name}</b><div class="hint">OpenVPN · {o.role}</div></div>
+          <div style="flex:1;min-width:160px"><b>{o.name}</b> <span class="statechip {o.enabled ? 'st-ok' : 'st-sched'}" style="margin-left:6px">{o.enabled ? 'Active' : 'Off'}</span><div class="hint">OpenVPN · {o.role}</div></div>
           <label class="toggle"><input type="checkbox" checked={o.enabled} disabled={$session.readOnly} on:change={(e) => wrap(() => setOvpnEnabled(o.id, e.currentTarget.checked), 'Saved')} /><span class="track"></span><span class="knob"></span></label>
           {#if !$session.readOnly}<button class="btn sm" on:click={() => wrap(() => deleteOvpn(o.id), 'Removed')} disabled={busy}>Remove</button>{/if}
         </div></div>
@@ -224,11 +228,11 @@
     {#each [...clientWg.map((w) => ({ kind: 'wg', id: w.id, name: w.name, sub: 'WireGuard · ' + (w.disabled ? 'off' : 'on'), enabled: !w.disabled })), ...clientOvpn.map((o) => ({ kind: 'ovpn', id: o.id, name: o.name, sub: 'OpenVPN · ' + (o.enabled ? 'on' : 'off'), enabled: o.enabled }))] as c}
       <div class="devrow2" style="cursor:default;max-width:780px">
         <span class="ic"><Icon name="i-vpn" size={18} /></span>
-        <span class="dn"><b>{c.name}</b><small>{c.sub}</small></span>
+        <span class="dn"><b>{c.name} <span class="statechip {c.enabled ? 'st-ok' : 'st-sched'}" style="margin-left:6px">{c.enabled ? 'Connected' : 'Off'}</span></b><small>{c.sub}</small></span>
         <label class="toggle"><input type="checkbox" checked={c.enabled} disabled={$session.readOnly || busy}
           on:change={(e) => wrap(() => c.kind === 'wg' ? setWgEnabled(c.id, e.currentTarget.checked) : setOvpnEnabled(c.id, e.currentTarget.checked), e.currentTarget.checked ? 'Connected' : 'Disconnected')} /><span class="track"></span><span class="knob"></span></label>
         {#if !$session.readOnly}
-          <button class="btn sm" style="margin-left:8px" on:click={() => wrap(() => c.kind === 'wg' ? deleteWgClient(c.id) : deleteOvpn(c.id), 'Removed')} disabled={busy}>Remove</button>
+          <button class="btn sm" style="margin-left:4px" on:click={() => wrap(() => c.kind === 'wg' ? deleteWgClient(c.id) : deleteOvpn(c.id), 'Removed')} disabled={busy}>Remove</button>
         {/if}
       </div>
     {/each}
@@ -257,15 +261,17 @@
         <div class="panel-h"><h2>Device Routing Policies</h2><span class="sub">pbr</span></div>
         <div class="panel-b">
           {#each state.pbrPolicies as p}
-            <div class="kv"><span class="l"><b>{p.name}</b> <span class="mono hint">({p.srcAddr})</span></span>
-              <span class="r mono">→ {p.iface} {#if !$session.readOnly}<button class="btn icon-only ghost" on:click={() => wrap(() => deletePbrPolicy(p.id), 'Removed')}>✕</button>{/if}</span>
+            <div class="devrow2" style="cursor:default">
+              <span class="ic"><Icon name="i-vpn" size={18} /></span>
+              <span class="dn"><b>{p.name}</b><small class="mono">{p.srcAddr} → {p.iface}</small></span>
+              {#if !$session.readOnly}<button class="btn sm ghost" on:click={() => wrap(() => deletePbrPolicy(p.id), 'Removed')}>Remove</button>{/if}
             </div>
           {/each}
           {#if !$session.readOnly}
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
-              <select bind:value={pbrSrc}><option value="">Choose device…</option>{#each clients as c}<option value={c.ip}>{c.name} ({c.ip})</option>{/each}</select>
-              <input type="text" class="mono" bind:value={pbrSrc} placeholder="or IP (192.168.1.50)" style="width:150px" />
-              <select bind:value={pbrIf}>
+              <select bind:value={pbrSrc} style="flex:1 1 160px;min-width:0"><option value="">Choose device…</option>{#each clients as c}<option value={c.ip}>{c.name} ({c.ip})</option>{/each}</select>
+              <input type="text" class="mono" bind:value={pbrSrc} placeholder="or IP (192.168.1.50)" style="flex:1 1 140px;min-width:0" />
+              <select bind:value={pbrIf} style="flex:1 1 150px;min-width:0">
                 <option value="wan">Direct ISP (wan)</option>
                 {#each clientWg as w}<option value={w.name}>VPN: {w.name}</option>{/each}
                 {#each otherPbrIfaces as iface}<option value={iface.name}>{iface.name} ({iface.proto || 'interface'})</option>{/each}

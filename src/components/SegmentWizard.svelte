@@ -1,5 +1,6 @@
 <script lang="ts">
   import Help from './Help.svelte';
+  import Icon from './Icon.svelte';
   import PasswordInput from './PasswordInput.svelte';
   import SegmentPortMap from './SegmentPortMap.svelte';
   import TagInput from './TagInput.svelte';
@@ -30,6 +31,15 @@
   let { open, snapshot, editing, initialPreset = 'iot', onSaved, onClose }: Props = $props();
 
   const STEPS = ['Purpose', 'Network', 'Access', 'Wi-Fi', 'Ports', 'Review'] as const;
+
+  const PRESET_VISUAL: Record<SegmentPreset, { icon: string; tone: string }> = {
+    guest: { icon: 'i-guest', tone: 'tone-good' },
+    iot: { icon: 'i-cpu', tone: 'tone-warn' },
+    kids: { icon: 'i-kids', tone: 'tone-violet' },
+    cameras: { icon: 'i-eye', tone: 'tone-crit' },
+    servers: { icon: 'i-services', tone: 'tone-cyan' },
+    custom: { icon: 'i-lan', tone: '' }
+  };
 
   let step = $state(0);
   let form = $state<Segment>(makeInitial(null, 'iot'));
@@ -246,9 +256,12 @@
       onkeydown={(e) => { if (e.key === 'Escape') void handleCancel(); }}
     >
       <div class="sw-head">
-        <div>
-          <h2>{editing ? `Edit ${editing.name}` : 'Create Network Segment'}</h2>
-          <div class="muted">Step {step + 1} of {STEPS.length} — {STEPS[step]}</div>
+        <div class="sw-head-l">
+          <div class="hcard-ic tone-violet" aria-hidden="true"><Icon name="i-lan" size={19} /></div>
+          <div>
+            <h2>{editing ? `Edit ${editing.name}` : 'Create Network Segment'}</h2>
+            <div class="muted">Step {step + 1} of {STEPS.length} — {STEPS[step]}</div>
+          </div>
         </div>
         <button type="button" class="btn icon-only ghost" aria-label="Close" onclick={() => { void handleCancel(); }}>✕</button>
       </div>
@@ -275,13 +288,17 @@
             <div class="sw-presets">
               {#each (['guest', 'iot', 'kids', 'cameras', 'servers', 'custom'] as SegmentPreset[]) as key}
                 {@const p = PRESET_DEFAULTS[key]}
+                {@const vis = PRESET_VISUAL[key]}
                 <button
                   type="button"
                   class="sw-preset"
                   class:selected={form.preset === key}
                   onclick={() => pickPreset(key)}
                 >
-                  <strong>{p.label}</strong>
+                  <div class="sw-preset-top">
+                    <span class="hcard-ic {vis.tone}" aria-hidden="true"><Icon name={vis.icon} size={17} /></span>
+                    <strong>{p.label}</strong>
+                  </div>
                   <span>{p.desc}</span>
                 </button>
               {/each}
@@ -506,26 +523,42 @@
         {:else}
           <div class="sw-review">
             <div class="sw-summary-card">
-              <h3>{form.name || 'Unnamed Network'}</h3>
-              <ul class="sw-sum-list">
-                <li>
-                  <strong>Network:</strong>
-                  {form.vlanId !== null ? `VLAN ${form.vlanId} · ` : 'Wi-Fi only · '}
-                  <code>{form.gatewayIp}/{maskToPrefix(form.netmask)}</code>
-                  {form.dhcpEnabled ? ` (DHCP pool .${form.dhcpStart}–.${form.dhcpStart + form.dhcpLimit - 1})` : ' (DHCP disabled)'}
-                </li>
-                <li><strong>Internet:</strong> {form.internetAccess ? 'Allowed' : 'Blocked (local only)'}</li>
-                <li><strong>Network isolation:</strong> {interLabel(form.interSegment)}</li>
-                <li><strong>Router admin access:</strong> {form.routerAdmin ? 'Allowed from this network' : 'Blocked (recommended)'}</li>
-                <li>
-                  <strong>Wi-Fi:</strong>
-                  {form.ssids.length ? form.ssids.map((s) => `${s.ssid} (${s.radios.join(', ')})`).join('; ') : 'None (wired only)'}
-                </li>
-                <li>
-                  <strong>Switch ports:</strong>
-                  {Object.entries(form.ports).filter(([, m]) => m !== 'off').map(([p, m]) => `${p} (${m})`).join(', ') || 'None'}
-                </li>
-              </ul>
+              <div class="sw-sum-head">
+                <div class="sw-sum-title">
+                  <span class="hcard-ic {PRESET_VISUAL[form.preset].tone}" aria-hidden="true"><Icon name={PRESET_VISUAL[form.preset].icon} size={18} /></span>
+                  <div>
+                    <h3>{form.name || 'Unnamed Network'}</h3>
+                    <span class="muted">UCI prefix <code>seg_{form.slug}</code></span>
+                  </div>
+                </div>
+                <span class="statechip {form.internetAccess ? 'st-ok' : 'st-sched'}">{form.internetAccess ? 'Internet Allowed' : 'Local Only'}</span>
+              </div>
+              <div class="ro-box">
+                <div class="ro-row">
+                  <span class="ro-tag">Subnet</span>
+                  <span class="ro-val mono">{form.vlanId !== null ? `VLAN ${form.vlanId} · ` : 'Wi-Fi only · '}{form.gatewayIp}/{maskToPrefix(form.netmask)}</span>
+                </div>
+                <div class="ro-row">
+                  <span class="ro-tag">DHCP Pool</span>
+                  <span class="ro-val">{form.dhcpEnabled ? `.${form.dhcpStart}–.${form.dhcpStart + form.dhcpLimit - 1} (${form.dhcpLeasetime})` : 'Disabled'}</span>
+                </div>
+                <div class="ro-row">
+                  <span class="ro-tag">Isolation</span>
+                  <span class="ro-val">{interLabel(form.interSegment)}</span>
+                </div>
+                <div class="ro-row">
+                  <span class="ro-tag">Router Admin</span>
+                  <span class="ro-val">{form.routerAdmin ? 'Allowed from this network' : 'Blocked (recommended)'}</span>
+                </div>
+                <div class="ro-row">
+                  <span class="ro-tag">Wi-Fi</span>
+                  <span class="ro-val">{form.ssids.length ? form.ssids.map((s) => `${s.ssid} (${s.radios.join(', ')})`).join('; ') : 'None (wired only)'}</span>
+                </div>
+                <div class="ro-row">
+                  <span class="ro-tag">Switch Ports</span>
+                  <span class="ro-val">{Object.entries(form.ports).filter(([, m]) => m !== 'off').map(([p, m]) => `${p} (${m})`).join(', ') || 'None'}</span>
+                </div>
+              </div>
             </div>
 
             {#if validation.errors.length}
@@ -615,37 +648,41 @@
     max-height: 92vh;
     background: var(--panel);
     border: 1px solid var(--line);
-    border-radius: 14px;
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
     display: flex;
     flex-direction: column;
     overflow: hidden;
   }
   .sw-head {
-    padding: 14px 18px;
+    padding: 16px 20px;
     border-bottom: 1px solid var(--line-soft);
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
   }
+  .sw-head-l { display: flex; align-items: center; gap: 12px; min-width: 0; }
   .sw-head h2 { margin: 0 0 2px; font-size: 17px; }
   .sw-steps {
-    display: grid;
-    grid-template-columns: repeat(6, 1fr);
-    gap: 4px;
-    padding: 8px 14px;
+    display: flex;
+    gap: 6px;
+    padding: 8px 16px;
     background: var(--panel-2);
     border-bottom: 1px solid var(--line-soft);
     overflow-x: auto;
+    scrollbar-width: none;
   }
+  .sw-steps::-webkit-scrollbar { display: none; }
   .sw-step {
+    flex: 1 0 auto;
     border: 1px solid transparent;
     background: transparent;
     color: var(--muted);
-    border-radius: 8px;
-    padding: 6px 8px;
+    border-radius: 9px;
+    padding: 7px 10px;
     font: inherit;
-    font-size: 12px;
+    font-size: 12.5px;
     font-weight: 600;
     display: flex;
     align-items: center;
@@ -655,23 +692,25 @@
     white-space: nowrap;
   }
   .sw-step.done { color: var(--ink); }
+  .sw-step.done .sw-num { background: var(--good-soft); color: var(--good); }
   .sw-step.active {
     background: var(--panel);
     color: var(--ink);
     border-color: var(--accent);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, .06);
   }
   .sw-num {
-    width: 18px;
-    height: 18px;
+    width: 19px;
+    height: 19px;
     border-radius: 50%;
     background: var(--line);
     color: var(--ink);
     display: inline-grid;
     place-items: center;
     font-size: 11px;
+    font-weight: 700;
   }
   .sw-step.active .sw-num { background: var(--accent); color: #fff; }
-  :global(:root[data-theme="dark"]) .sw-step.active .sw-num { background: #2563eb; }
   .sw-body {
     padding: 16px 18px;
     overflow-y: auto;
@@ -683,28 +722,32 @@
   .sw-label { font-size: 13px; font-weight: 600; }
   .sw-presets {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
-    gap: 8px;
+    grid-template-columns: repeat(auto-fill, minmax(min(185px, 100%), 1fr));
+    gap: 10px;
   }
   .sw-preset {
     text-align: left;
-    padding: 10px 12px;
-    border-radius: 10px;
+    padding: 12px 14px;
+    border-radius: 12px;
     border: 1px solid var(--line);
     background: var(--panel-2);
     color: var(--ink);
     cursor: pointer;
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: 6px;
     font: inherit;
+    transition: border-color .15s, background .15s;
   }
-  .sw-preset.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-  .sw-preset strong { font-size: 13.5px; }
-  .sw-preset span { font-size: 11.5px; color: var(--ink-dim); line-height: 1.35; }
+  .sw-preset:hover { border-color: var(--accent); background: var(--hover-bg); }
+  .sw-preset.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: color-mix(in srgb, var(--accent-soft) 50%, var(--panel-2)); }
+  .sw-preset-top { display: flex; align-items: center; gap: 10px; }
+  .sw-preset-top .hcard-ic { width: 32px; height: 32px; border-radius: 9px; }
+  .sw-preset strong { font-size: 14px; }
+  .sw-preset span { font-size: 12px; color: var(--ink-dim); line-height: 1.35; }
   .sw-field-row {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(175px, 100%), 1fr));
     gap: 10px;
   }
   .sw-field { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; min-width: 0; }
@@ -765,13 +808,18 @@
   .sw-flags label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
   .sw-review { display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
   .sw-summary-card {
-    padding: 12px 14px;
-    border-radius: 10px;
+    padding: 14px;
+    border-radius: 12px;
     border: 1px solid var(--line);
     background: var(--panel-2);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
   }
-  .sw-summary-card h3 { margin: 0 0 8px; font-size: 15px; }
-  .sw-sum-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; }
+  .sw-sum-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .sw-sum-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .sw-sum-title h3 { margin: 0 0 2px; font-size: 15.5px; }
+  .sw-sum-title .hcard-ic { width: 34px; height: 34px; border-radius: 9px; }
   .link-btn {
     align-self: flex-start;
     background: none;
@@ -800,6 +848,16 @@
     justify-content: space-between;
     align-items: center;
     gap: 10px;
+    flex-wrap: wrap;
   }
-  .sw-foot-right { display: flex; gap: 8px; }
+  .sw-foot-right { display: flex; gap: 8px; flex-wrap: wrap; }
+  @media (max-width: 560px) {
+    .sw-backdrop { padding: 8px; align-items: flex-end; }
+    .sw-dialog { max-height: 94vh; border-radius: 16px; }
+    .sw-head, .sw-body, .sw-foot { padding-left: 14px; padding-right: 14px; }
+    .sw-foot { flex-direction: column-reverse; align-items: stretch; }
+    .sw-foot-right { display: grid; grid-template-columns: 1fr 1fr; }
+    .sw-foot-right > :only-child { grid-column: 1 / -1; }
+    .sw-foot > .btn { width: 100%; }
+  }
 </style>

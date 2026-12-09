@@ -59,7 +59,7 @@
       {#if !vnstat?.installed}
         <p class="hint" style="margin:0">Install the <span class="mono">vnstat2</span> (or <span class="mono">vnstat</span>) package to keep a history of internet data use across reboots.</p>
       {:else}
-        <div class="tiles" style="grid-template-columns:repeat(2,1fr);max-width:460px;margin:0 auto 18px">
+        <div class="tiles uh-tiles" style="max-width:460px;margin:0 auto 18px">
           <div class="tile"><div class="k">Today</div><div class="v" style="font-size:17px;margin-top:10px">{formatBytes(vnstat.today.rx + vnstat.today.tx)}</div><div class="hint mono" style="margin-top:4px">↓ {formatBytes(vnstat.today.rx)} · ↑ {formatBytes(vnstat.today.tx)}</div></div>
           <div class="tile"><div class="k">This month</div><div class="v" style="font-size:17px;margin-top:10px">{formatBytes(vnstat.month.rx + vnstat.month.tx)}</div><div class="hint mono" style="margin-top:4px">↓ {formatBytes(vnstat.month.rx)} · ↑ {formatBytes(vnstat.month.tx)}</div></div>
         </div>
@@ -99,7 +99,7 @@
     {:else if !perdev.rows.length}
       <div class="panel-b"><p class="hint" style="margin:0">No per-device usage recorded yet.</p></div>
     {:else}
-      <div style="overflow-x:auto"><table class="clients">
+      <div class="tbl-desktop" style="overflow-x:auto"><table class="clients">
         <thead><tr><th>Device</th><th>Download</th><th>Upload</th><th>Total</th></tr></thead>
         <tbody>
           {#each perdev.rows as r}
@@ -112,6 +112,20 @@
           {/each}
         </tbody>
       </table></div>
+      <div class="mcard-list">
+        {#each perdev.rows as r}
+          <div class="mcard">
+            <div class="mcard-h">
+              <div><b>{r.name}</b><div class="hint mono">{r.ip || r.mac}</div></div>
+              <span class="chip mono"><b>{formatBytes(r.rx + r.tx)}</b></span>
+            </div>
+            <div class="mcard-meta mono">
+              <span>↓ {formatBytes(r.rx)}</span>
+              <span>↑ {formatBytes(r.tx)}</span>
+            </div>
+          </div>
+        {/each}
+      </div>
     {/if}
   </div>
 
@@ -127,5 +141,6 @@
   .bar i { width: 100%; display: block; transition: height .3s; }
   .bar i.tx { background: var(--good); border-radius: 4px 4px 0 0; }
   .bar i.rx { background: linear-gradient(180deg, var(--accent), var(--accent-deep)); border-radius: 2px 2px 0 0; }
+  .uh-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); }
   .bl { font-size: 11px; color: var(--muted); white-space: nowrap; height: 15px; }
 </style>

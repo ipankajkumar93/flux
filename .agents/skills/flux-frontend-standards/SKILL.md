@@ -36,7 +36,8 @@ Follow `AGENTS.md` §5–§6 on every Svelte/CSS/UI change.
 - Ensure every page, tab, and sub-tab includes `<LuciMap>` at the bottom (`src/components/LuciMap.svelte`) mapping its settings accurately to the corresponding LuCI menus and `/etc/config/*` paths so users can verify every change directly in LuCI.
 - Respect `$session.readOnly` (`flux-readonly` ACL) across all write controls.
 
-## 5. Mock UI Demo Parity (`src/lib/mockUbus.ts`)
-- **Mandatory on every feature/UI/backend change**: Whenever adding or modifying a screen, tab, capability probe, `ubus` call, `uci` section/option, `file.read`/`file.exec` path, or UI control, **also update `src/lib/mockUbus.ts`** with realistic OpenWrt 25.12+ fixtures and stateful read/write handlers.
-- Both `npm run dev` (local preview) and `npm run build:demo` (deployed as the static GitHub Pages mock UI at `/demo/`) rely on `mockUbus.ts` so visitors can click through every feature with zero errors or empty/broken screens.
+## 5. Mock UI Demo Parity & Comprehensive Tests (`src/lib/mockUbus.ts` + `tests/*.test.ts`)
+- **Mandatory on every feature/UI/backend change**: Whenever adding or modifying a screen, tab, capability probe, `ubus` call, `uci` section/option, `file.read`/`file.exec` path, or UI control:
+  1. **Update `src/lib/mockUbus.ts`** with realistic OpenWrt 25.12+ fixtures and stateful read/write handlers so `npm run dev` and `npm run build:demo` (deployed as the static GitHub Pages mock UI at `/demo/`) support every flow with zero errors or empty/broken screens.
+  2. **Write comprehensive test cases in `tests/*.test.ts`** covering the new feature's state, validation, rendering helpers, edge cases, and failure paths, and run `npm test`.
 - Keep `MOCK_ENABLED` gated behind `import.meta.env.VITE_MOCK === 'true' || (import.meta.env.DEV && import.meta.env.VITE_MOCK !== 'false')` so `npm run build` / `.apk` router packages keep tree-shaking `mockUbus.ts` out.

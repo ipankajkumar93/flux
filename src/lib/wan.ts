@@ -4,6 +4,7 @@ import { isHostnameOrIp, prefixToMask } from './validate';
 import { findSubnetClash } from './segmentsModel';
 
 export interface WanCfg {
+  iface?: string;
   proto: string;
   username: string;
   password: string;
@@ -20,13 +21,46 @@ export interface WanCfg {
 }
 
 const text = (v: unknown): string => (v == null ? '' : String(Array.isArray(v) ? v[0] : v));
+const WAN_PROTOS = new Set(['dhcp', 'pppoe', 'pppoa', 'static', 'qmi', 'ncm', 'mbim', 'modemmanager', '3g']);
+
+function pickWanSection(netVals: Record<string, any>, ifaceDump: any): string {
+  const isCandidateSection = (name: string) =>
+    Boolean(name && name !== 'lan' && name !== 'loopback' && netVals[name]?.['.type'] === 'interface');
+
+  // Prefer active non-dynamic IPv4 uplink carrying the default route.
+  for (const iface of ifaceDump?.interface ?? []) {
+    const name = String(iface?.interface ?? '');
+    if (!name || iface?.dynamic || name === 'wan6' || name.endsWith('_6')) continue;
+    const hasDefV4 = Array.isArray(iface?.route) && iface.route.some((r: any) => r?.target === '0.0.0.0');
+    if (hasDefV4 && isCandidateSection(name)) return name;
+  }
+
+  if (isCandidateSection('wan')) return 'wan';
+
+  for (const [id, s] of Object.entries<any>(netVals)) {
+    if (id === 'lan' || id === 'loopback' || id === 'wan6' || s?.['.type'] !== 'interface') continue;
+    const p = text(s.proto).toLowerCase();
+    if (p !== 'dhcpv6' && WAN_PROTOS.has(p)) return id;
+  }
+  return 'wan';
+}
+
+export async function resolveWanSection(): Promise<string> {
+  const [netRes, ifaceDump] = await Promise.all([
+    call<any>('uci', 'get', { config: 'network' }).catch(() => ({ values: {} })),
+    call<any>('network.interface', 'dump').catch(() => null)
+  ]);
+  return pickWanSection(netRes?.values ?? netRes ?? {}, ifaceDump);
+}
 
 export async function loadWan(): Promise<WanCfg> {
-  const r = await uciGet('network', 'wan').catch(() => ({ values: {} }));
+  const iface = await resolveWanSection();
+  const r = await uciGet('network', iface).catch(() => ({ values: {} }));
   const v = (r as any)?.values ?? r ?? {};
   const dev = text(v.device || v.ifname);
   const vm = dev.match(/^(.+)\.(\d+)$/);
   return {
+    iface,
     proto: text(v.proto) || 'dhcp',
     username: text(v.username),
     password: text(v.password),
@@ -48,9 +82,10 @@ export async function findActiveWanConflict(): Promise<string> {
     call<any>('network.interface', 'dump').catch(() => null)
   ]);
   const netVals = netRes?.values ?? netRes ?? {};
+  const wanSec = pickWanSection(netVals, ifaceDump);
   for (const iface of ifaceDump?.interface ?? []) {
     const name = String(iface?.interface ?? '');
-    if (name !== 'wan' && name !== 'wwan') continue;
+    if (name !== wanSec && name !== 'wan' && name !== 'wwan') continue;
     for (const a of iface?.['ipv4-address'] ?? []) {
       const ip = String(a?.address ?? '');
       const mask = a?.mask != null ? prefixToMask(Number(a.mask)) : '255.255.255.0';
@@ -62,16 +97,19 @@ export async function findActiveWanConflict(): Promise<string> {
 }
 
 export async function saveWan(c: WanCfg): Promise<void> {
+  const [netRes, ifaceDump] = await Promise.all([
+    call<any>('uci', 'get', { config: 'network' }).catch(() => ({ values: {} })),
+    call<any>('network.interface', 'dump').catch(() => null)
+  ]);
+  const netVals = netRes?.values ?? netRes ?? {};
+  const iface = c.iface?.trim() || pickWanSection(netVals, ifaceDump);
+
   if (c.proto === 'static') {
-    const [netRes, ifaceDump] = await Promise.all([
-      call<any>('uci', 'get', { config: 'network' }).catch(() => ({ values: {} })),
-      call<any>('network.interface', 'dump').catch(() => null)
-    ]);
     const clash = findSubnetClash(
       c.ipaddr,
       c.netmask,
-      { network: netRes?.values ?? netRes ?? {}, dhcp: {}, wireless: {}, firewall: {} },
-      'wan',
+      { network: netVals, dhcp: {}, wireless: {}, firewall: {} },
+      iface,
       ifaceDump
     );
     if (clash) {
@@ -99,17 +137,26 @@ export async function saveWan(c: WanCfg): Promise<void> {
   const customDns = !c.peerdns && c.dns.trim() ? c.dns.trim().split(/[\s,;]+/).filter(Boolean) : null;
   if (customDns && customDns.length) values.dns = customDns;
 
-  await uciSet('network', 'wan', values);
-  if (!customDns || !customDns.length) await uciDelete('network', 'wan', 'dns').catch(() => {});
-  if (!c.macaddr.trim()) await uciDelete('network', 'wan', 'macaddr').catch(() => {});
-  if (!c.mtu.trim()) await uciDelete('network', 'wan', 'mtu').catch(() => {});
+  await uciSet('network', iface, values);
+  if (c.proto !== 'pppoe') {
+    await uciDelete('network', iface, 'username').catch(() => {});
+    await uciDelete('network', iface, 'password').catch(() => {});
+  }
+  if (c.proto !== 'static') {
+    await uciDelete('network', iface, 'ipaddr').catch(() => {});
+    await uciDelete('network', iface, 'netmask').catch(() => {});
+    await uciDelete('network', iface, 'gateway').catch(() => {});
+  }
+  if (!customDns || !customDns.length) await uciDelete('network', iface, 'dns').catch(() => {});
+  if (!c.macaddr.trim()) await uciDelete('network', iface, 'macaddr').catch(() => {});
+  if (!c.mtu.trim()) await uciDelete('network', iface, 'mtu').catch(() => {});
   await uciApplyRollback();
 }
 
-export async function reconnectWan(): Promise<void> {
-  // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","network.interface.wan","down",{}]}'
-  await call('network.interface.wan', 'down', {}).catch(() => {});
-  await call('network.interface.wan', 'up', {});
+export async function reconnectWan(iface?: string): Promise<void> {
+  const target = iface?.trim() || (await resolveWanSection());
+  await call(`network.interface.${target}`, 'down', {}).catch(() => {});
+  await call(`network.interface.${target}`, 'up', {});
 }
 
 export async function testWanPing(host = '1.1.1.1'): Promise<{ ok: boolean; output: string }> {

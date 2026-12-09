@@ -161,23 +161,20 @@
     </div>
   {/if}
   <div class="panel" style="margin-bottom:18px;max-width:720px">
-    <div class="panel-b" style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap">
-      <div>
-        <div style="font-weight:600;font-size:14px;display:flex;align-items:center">
-          Enable Guest Wi-Fi <Help text="Turn all guest Wi-Fi networks on or off together." />
-        </div>
-        <div class="hint" style="margin-top:2px">
-          {enabledCount === 0
-            ? 'All guest networks disabled'
-            : enabledCount === guests.length
-              ? `All ${guests.length} guest ${guests.length === 1 ? 'network' : 'networks'} active`
-              : `${enabledCount} of ${guests.length} guest networks active`}
+    <div class="panel-h">
+      <div style="display:flex;align-items:center;gap:10px">
+        <span class="hcard-ic tone-good" style="width:32px;height:32px;border-radius:9px" aria-hidden="true"><Icon name="i-guest" size={17} /></span>
+        <div>
+          <h2>Guest Wi-Fi <Help text="Turn all guest Wi-Fi networks on or off together." /></h2>
         </div>
       </div>
-      <label class="toggle" aria-label="Enable all guest networks">
-        <input type="checkbox" checked={enabledCount > 0} disabled={busy || $session.readOnly} on:change={(e) => { void toggleAll(e.currentTarget.checked); }} />
-        <span class="track"></span><span class="knob"></span>
-      </label>
+      <div style="display:flex;align-items:center;gap:10px">
+        <span class="statechip {enabledCount > 0 ? 'st-ok' : 'st-sched'}">{enabledCount === 0 ? 'Off' : `${enabledCount}/${guests.length} active`}</span>
+        <label class="toggle" aria-label="Enable all guest networks">
+          <input type="checkbox" checked={enabledCount > 0} disabled={busy || $session.readOnly} on:change={(e) => { void toggleAll(e.currentTarget.checked); }} />
+          <span class="track"></span><span class="knob"></span>
+        </label>
+      </div>
     </div>
   </div>
 
@@ -218,10 +215,30 @@
     {/each}
   </div>
   <div class="panel" style="max-width:720px;margin-top:18px">
-    <div class="panel-b" style="padding:12px 20px">
-      <div class="kv"><span class="l">Router IP</span><span class="r">{subnetIp ? `${subnetIp}/${maskToPrefix(netmask)}` : '—'}</span></div>
-      <div class="kv"><span class="l">Subnet range</span><span class="r">{formatSubnetRange(subnetIp, netmask) || '—'}</span></div>
-      <div class="kv"><span class="l">DHCP IP range</span><span class="r">{dhcpDisabled ? 'Disabled' : (formatDhcpPoolRange(subnetIp, netmask, dhcpStart, dhcpLimit) || '—')}</span></div>
+    <div class="panel-h">
+      <h2>IP &amp; DHCP range</h2>
+      <Help text="Router address, IPv4 subnet, and DHCP pool assigned to devices connecting to Guest Wi-Fi." />
+      <span class="sub mono">guest</span>
+    </div>
+    <div class="panel-b">
+      <div class="ro-box" style="width:100%">
+        <div class="ro-row">
+          <span class="ro-tag">Router IP</span>
+          <span class="ro-val mono">{subnetIp ? `${subnetIp}/${maskToPrefix(netmask)}` : '—'}</span>
+        </div>
+        <div class="ro-row">
+          <span class="ro-tag">Subnet</span>
+          <span class="ro-val mono">{formatSubnetRange(subnetIp, netmask) || '—'}</span>
+        </div>
+        <div class="ro-row">
+          <span class="ro-tag">DHCP pool</span>
+          {#if dhcpDisabled}
+            <span class="ro-sub">Disabled</span>
+          {:else}
+            <span class="ro-val mono">{formatDhcpPoolRange(subnetIp, netmask, dhcpStart, dhcpLimit) || '—'}</span>
+          {/if}
+        </div>
+      </div>
     </div>
   </div>
   <details class="adv" style="max-width:720px;margin-top:18px"><summary>Advanced details</summary><div class="advb">Each guest SSID is a <span class="mono">wifi-iface</span> on bridge <span class="mono">br-guest</span> (<span class="mono">{subnetIp}/24</span>) with client isolation. The <span class="mono">guest</span> firewall zone forwards only to <span class="mono">wan</span>.</div></details>

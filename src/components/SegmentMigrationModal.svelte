@@ -95,12 +95,24 @@
       {/if}
     </p>
 
-    <ul class="seg-mig-list">
-      <li>Creates <code>lan_vlan_1</code> (VLAN 1) with all current ports (<strong>{inventory.mainLanPorts.join(', ') || 'none'}</strong>) kept untagged.</li>
-      <li>Switches interface <code>{inventory.mainLanIface}</code> to <code>{inventory.bridgeDevice}.1</code>.</li>
-      <li>No devices lose access — your Wi-Fi and wired ports stay connected on your main network.</li>
-      <li>Uses a <strong>30-second auto-rollback</strong>: if your browser loses contact, the router undoes this automatically.</li>
-    </ul>
+    <div class="ro-box">
+      <div class="ro-row">
+        <span class="ro-tag">Switch VLAN</span>
+        <span class="ro-val">Creates <code>lan_vlan_1</code> (VLAN 1) keeping ports <b>{inventory.mainLanPorts.join(', ') || 'none'}</b> untagged</span>
+      </div>
+      <div class="ro-row">
+        <span class="ro-tag">LAN Device</span>
+        <span class="ro-val">Switches <code>{inventory.mainLanIface}</code> to <code>{inventory.bridgeDevice}.1</code></span>
+      </div>
+      <div class="ro-row">
+        <span class="ro-tag">Continuity</span>
+        <span class="ro-val">Wi-Fi and wired devices stay connected on your main network</span>
+      </div>
+      <div class="ro-row">
+        <span class="ro-tag">Safety</span>
+        <span class="ro-val">30-second auto-rollback automatically reverts if contact is lost</span>
+      </div>
+    </div>
 
     <button type="button" class="link-btn" onclick={() => showTech = !showTech}>
       {showTech ? 'Hide' : 'Show'} Technical Details ({previewLines.length} planned change{previewLines.length === 1 ? '' : 's'})
@@ -119,7 +131,6 @@
 <style>
   .seg-mig { display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
   .seg-mig-lead { margin: 0; color: var(--ink); line-height: 1.45; }
-  .seg-mig-list { margin: 0; padding-left: 18px; color: var(--ink-dim); display: flex; flex-direction: column; gap: 5px; }
   .link-btn {
     align-self: flex-start;
     background: none;

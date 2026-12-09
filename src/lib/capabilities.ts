@@ -12,6 +12,7 @@ export interface Capabilities {
   hasRc: boolean;         // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"list","params":["SESSION","rc"]}'
   hasRpcSys: boolean;
   hasMesh: boolean;
+  hasMonitor: boolean;
   hasMwan3: boolean;
   hasHostapd: boolean;
   pm: 'apk' | null;
@@ -34,6 +35,7 @@ const EMPTY_CAPS: Capabilities = {
   hasRc: false,
   hasRpcSys: false,
   hasMesh: false,
+  hasMonitor: false,
   hasMwan3: false,
   hasHostapd: false,
   pm: null,
@@ -91,6 +93,7 @@ export async function probeCapabilities(): Promise<Capabilities> {
     hasRc: has('rc'),
     hasRpcSys: has('rpc-sys'),
     hasMesh: has('flux.mesh'),
+    hasMonitor: has('flux.monitor'),
     hasMwan3: has('mwan3'),
     hasHostapd,
     pm: hasApk ? 'apk' : null,
