@@ -13,7 +13,20 @@ All notable changes to Flux will be documented here under `[Unreleased]` and pro
 ### Added
 - **Internet Activity graph** on the dashboard: Live (samples the existing 5 s WAN poll while the page is open), 24h and 7d from `vnstat` 5-minute and hourly series (the same `vnstat --json` call Usage History uses; no new ACL entries), hover readout, and a WAN health bar from the `flux.monitor` outage log.
 
+### Fixed
+Found by running Flux against OpenWrt 25.12.6 (x86/64) rootfs containers; ACL and clock fixes also checked on 24.10.5.
+- **Revert / rollback no longer comes back.** rpcd's `uci rollback` (and its own timer) restores the old files *and* puts the rolled-back edits back into the session's staging area. Flux now discards them after Revert now or an expired countdown, so the screen re-reads the router's real values and the next Apply cannot silently re-apply a reverted change (previously it did, with a warning blaming "LuCI or another session").
+- **Router clock** in Administration: uses `luci.getUnixtime` (25.12) and falls back to `luci.getLocaltime` (24.10); 25.12 removed the old name, so the clock never showed.
+- **rpcd ACL**: `file.stat` is gated by the `list` permission, not `stat`, and rpcd also checks the symlink target, so tool detection was refused for every login limited to the `flux` group. Grants now use `list`, plus `/bin/busybox` for BusyBox applets (`ping`, `nslookup`, `dmesg`, `traceroute`). Added read-only `service list` and `/www/cgi-bin/luci`. No new write or exec grants.
+- **Routers without Wi-Fi** (common on x86): Wireless, Guest, IoT and Channel Scanner show a neutral "no Wi-Fi radios" panel instead of a red read error; Network Doctor reports "wired only" instead of a warning; the dashboard shows "Not available" instead of "0/0 radios".
+- **Services**: scripts with no background process (e.g. `firewall`, `boot`) show "No background task" instead of "Stopped", offer Restart, and no longer count against "running".
+- **Network Doctor** ignores the two routine BusyBox messages logged at error level on every router (`crond … started`, `passwd: password … changed`).
+- **LAN** and **Port Forwarding** show what will change (before → after) before anything is committed; port forward add / edit / pause / remove now use the rollback timer, and ✕ asks before removing.
+- **"Open LuCI" link**: LuCI answers `HEAD` with 403 even when installed, so the link never appeared and a 403 was logged; Flux now checks for `/www/cgi-bin/luci` over ubus.
+- **Dashboard**: long firmware names end with "…" (with the full name on hover) instead of being cut at the start; devices with an unknown connection type are counted under "Other"; dropdown arrows no longer overlap the selected text.
+
 ### Known Limitations
+- Wi-Fi, VLAN/bridge, USB, firmware flashing, backup/restore and package installs were not exercised in the containers (no radios; netifd could not create `br-lan` inside the container).
 - 24h / 7d graphs need `vnstat` 2.x monitoring the WAN interface; without it the graph offers a link to set up usage history. The Live view resets on page reload.
 - No latency line yet: the only latency source is the `flux.monitor` probe, which records outage events, so it is not polled from the page.
 
