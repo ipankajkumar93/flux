@@ -240,7 +240,7 @@
 {#if loading}
   <div class="panel"><div class="panel-b" style="display:grid;gap:12px"><div class="skel" style="height:110px"></div><div class="skel" style="height:160px"></div></div></div>
 {:else if error || !snap}
-  <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit);margin:0 0 14px">{error}</p><button class="btn primary" on:click={() => load()}>Retry</button></div></div>
+  <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit-ink);margin:0 0 14px">{error}</p><button class="btn primary" on:click={() => load()}>Retry</button></div></div>
 {:else if !snap.available}
   <div class="panel" style="max-width:740px">
     <div class="panel-h"><h2>Monitor helper unavailable</h2><span class="statechip st-sched">Not installed</span></div>
@@ -377,7 +377,7 @@
           </div>
         {/if}
         {#if dnsServerWarn}
-          <p class="hint" style="color:var(--crit);margin:6px 0 12px">
+          <p class="hint" style="color:var(--crit-ink);margin:6px 0 12px">
             <b>{cfg.iperfServer.trim()}</b> is a DNS/ping IP and does not run an iperf3/netperf speed server. Clear it or switch Engine to <b>Built-in HTTPS (Cloudflare)</b>.
           </p>
         {/if}

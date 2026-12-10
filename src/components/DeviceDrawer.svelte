@@ -380,7 +380,7 @@
                   <span class="track"></span><span class="knob"></span>
                 </label>
               </div>
-              <div class="hint" style={flowOffloading ? 'color:var(--warn)' : ''}>
+              <div class="hint" style={flowOffloading ? 'color:var(--warn-ink)' : ''}>
                 {flowOffloading
                   ? 'Software Flow Offloading is active in Firewall and may bypass this limit.'
                   : 'Software Flow Offloading may bypass this limit.'}
@@ -443,7 +443,7 @@
 
               <div class="hint" style="line-height:1.45">
                 {#if pRule?.paused}
-                  <span style="color:var(--crit);font-weight:600">Internet is currently paused</span> for this device.{pRule?.scheduled ? ` Saved schedule (${pRule.from}–${pRule.to}) stays active when resumed.` : ''}
+                  <span style="color:var(--crit-ink);font-weight:600">Internet is currently paused</span> for this device.{pRule?.scheduled ? ` Saved schedule (${pRule.from}–${pRule.to}) stays active when resumed.` : ''}
                 {:else}
                   No internet during the selected window (router local time). Pause Internet blocks immediately while preserving your schedule.
                 {/if}

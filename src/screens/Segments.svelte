@@ -493,8 +493,8 @@
   }
   .seg-pill.vlan { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); color: var(--accent-deep); }
   :global(:root[data-theme="dark"]) .seg-pill.vlan { color: #60a5fa; }
-  .seg-pill.good { border-color: color-mix(in srgb, var(--good) 45%, var(--line)); color: var(--good); }
-  .seg-pill.warn { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); color: var(--warn); }
+  .seg-pill.good { border-color: color-mix(in srgb, var(--good) 45%, var(--line)); color: var(--good-ink); }
+  .seg-pill.warn { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); color: var(--warn-ink); }
 
   .seg-meta-grid {
     display: grid;

@@ -84,11 +84,11 @@
   .doc-list { display: grid; gap: 10px; }
   .doc-row { margin-bottom: 0; align-items: flex-start; flex-wrap: wrap; }
   .doc-ic.st-ok { background: var(--good-soft); border-color: color-mix(in srgb, var(--good) 28%, var(--line)); }
-  .doc-ic.st-ok :global(svg) { color: var(--good); }
+  .doc-ic.st-ok :global(svg) { color: var(--good-ink); }
   .doc-ic.st-sched { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 28%, var(--line)); }
-  .doc-ic.st-sched :global(svg) { color: var(--warn); }
+  .doc-ic.st-sched :global(svg) { color: var(--warn-ink); }
   .doc-ic.st-paused { background: var(--crit-soft); border-color: color-mix(in srgb, var(--crit) 28%, var(--line)); }
-  .doc-ic.st-paused :global(svg) { color: var(--crit); }
+  .doc-ic.st-paused :global(svg) { color: var(--crit-ink); }
   .doc-main { flex: 1 1 220px; min-width: 0; }
   .doc-detail { margin-top: 4px; white-space: pre-wrap; word-break: break-word; line-height: 1.45; }
   .doc-open { margin-left: auto; }

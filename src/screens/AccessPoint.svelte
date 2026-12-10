@@ -245,7 +245,7 @@
 {#if loading}
   <div class="panel"><div class="panel-b" style="display:grid;gap:12px"><div class="skel" style="height:80px"></div><div class="skel" style="height:180px"></div></div></div>
 {:else if error || !st}
-  <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit);margin:0 0 14px">{error}</p><button class="btn primary" onclick={() => void load()}>Retry</button></div></div>
+  <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit-ink);margin:0 0 14px">{error}</p><button class="btn primary" onclick={() => void load()}>Retry</button></div></div>
 {:else}
   {#if st.currentMode === 'wireless_repeater' && !st.lanDhcpOff}
     <div class="caution" style="max-width:760px;margin:0 auto 16px">
@@ -403,7 +403,7 @@
               {/if}
             </div>
 
-            {#if scanErr}<p class="hint" style="color:var(--crit);margin:0">{scanErr}</p>{/if}
+            {#if scanErr}<p class="hint" style="color:var(--crit-ink);margin:0">{scanErr}</p>{/if}
 
             {#if results.length}
               <div class="ap-scan devlist" style="margin:0">
@@ -475,7 +475,7 @@
           <div class="ctl" style="flex-direction:column;align-items:flex-start;gap:4px">
             <input type="text" class="mono" bind:value={restoreIp} disabled={$session.readOnly} />
             {#if st.currentMode !== 'router' && st.lanGateway && restoreIp.trim() === st.lanGateway.trim()}
-              <span class="hint" style="color:var(--warn)">Matches your main router gateway ({st.lanGateway}) — only use this if disconnecting from the main network.</span>
+              <span class="hint" style="color:var(--warn-ink)">Matches your main router gateway ({st.lanGateway}) — only use this if disconnecting from the main network.</span>
             {/if}
           </div>
         </div>
@@ -554,6 +554,7 @@
   .ap-mode-top .hcard-ic { width: 32px; height: 32px; border-radius: 9px; flex-shrink: 0; }
   .ap-mode-top strong { font-size: 15.5px; }
   .ap-mode p { margin: 0; font-size: 13.5px; color: var(--ink-dim); line-height: 1.45; }
+  .ap-mode.on p { color: color-mix(in srgb, var(--accent) 22%, var(--ink)); }
   .ap-tag {
     margin-left: auto;
     font-size: 11.5px;
@@ -561,7 +562,7 @@
     padding: 2px 8px;
     border-radius: 999px;
     background: var(--panel);
-    color: var(--good);
+    color: var(--good-ink);
     border: 1px solid color-mix(in srgb, var(--good) 40%, var(--line));
   }
   .ap-subbox {

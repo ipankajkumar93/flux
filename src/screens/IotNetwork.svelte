@@ -233,7 +233,7 @@
 {#if loading}
   <div class="panel"><div class="panel-b" style="display:grid;gap:12px"><div class="skel" style="height:140px"></div></div></div>
 {:else if error}
-  <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit);margin:0 0 14px">{error}</p><button class="btn primary" on:click={load}>Retry</button></div></div>
+  <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit-ink);margin:0 0 14px">{error}</p><button class="btn primary" on:click={load}>Retry</button></div></div>
 {:else if !nets.length}
   <div class="panel" style="max-width:720px"><div class="panel-b" style="padding:28px 24px">
     <p style="margin:0 0 6px;font-weight:700;font-size:15px">No IoT Wi-Fi network yet</p>

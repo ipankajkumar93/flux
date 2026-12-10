@@ -324,7 +324,7 @@
   </div>
 {:else if error}
   <div class="panel"><div class="panel-b" style="text-align:center;padding:40px">
-    <p style="color:var(--crit);margin:0 0 14px">{error}</p>
+    <p style="color:var(--crit-ink);margin:0 0 14px">{error}</p>
     <button class="btn primary" on:click={() => { loading = true; loadAll(); }}>Retry</button>
   </div></div>
 {:else}
@@ -675,7 +675,7 @@
           <span><i class="lg" style="background:var(--accent)"></i> 5 GHz</span>
           <span><i class="lg" style="background:#f59e0b"></i> 2.4 GHz</span>
           <span><i class="lg" style="background:#16a34a"></i> Wired</span>
-          <span style="opacity:.8">{expandedBand ? 'Tap a hub to collapse' : 'Tap a hub to expand'}</span>
+          <span>{expandedBand ? 'Tap a hub to collapse' : 'Tap a hub to expand'}</span>
         </div>
       </div>
     </div>

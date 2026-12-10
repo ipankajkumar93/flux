@@ -230,7 +230,7 @@
     <div class="skel" style="height:36px"></div>
   </div></div>
 {:else if error}
-  <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit);margin:0 0 14px">{error}</p><button class="btn primary" on:click={() => { void load(); }}>Retry</button></div></div>
+  <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit-ink);margin:0 0 14px">{error}</p><button class="btn primary" on:click={() => { void load(); }}>Retry</button></div></div>
 {:else}
   <div class="seg" role="tablist">
     {#each FILTERS as [id, lbl]}
@@ -453,7 +453,7 @@
   .conn-pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .cdot { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; }
   .ccnt { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .conn-pill.active .ccnt { color: inherit; opacity: .85; }
+  .conn-pill.active .ccnt { color: inherit; }
   .mob-lbl { display: none; }
   @media (max-width: 760px) {
     .devtable thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }

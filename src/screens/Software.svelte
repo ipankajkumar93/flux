@@ -184,7 +184,7 @@
         <p style="margin:0;font-weight:600">{updStep || 'Updating…'}</p>
         <p class="hint" style="margin:6px 0 0">Keep this page open. It reloads automatically when finished.</p>
       {:else if updPhase === 'done'}
-        <p style="margin:0;font-weight:600;color:var(--good)">Updated. Reloading…</p>
+        <p style="margin:0;font-weight:600;color:var(--good-ink)">Updated. Reloading…</p>
       {:else if upd?.problem}
         <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
           <div class="caution" style="margin:0;flex:1;min-width:220px"><Icon name="i-pkg" size={20} /><span>{upd.problem}</span></div>
@@ -210,7 +210,7 @@
         <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
           <div style="flex:1;min-width:220px">
             {#if upd}
-              <div style="font-weight:600;color:var(--good)">Flux is up to date.</div>
+              <div style="font-weight:600;color:var(--good-ink)">Flux is up to date.</div>
             {:else}
               <span class="hint">Check the package feed for a newer version of Flux.</span>
             {/if}
@@ -221,7 +221,7 @@
           </button>
         </div>
       {/if}
-      {#if updError}<p class="hint" style="color:var(--crit);margin:10px 0 0">{updError}</p>{/if}
+      {#if updError}<p class="hint" style="color:var(--crit-ink);margin:10px 0 0">{updError}</p>{/if}
     </div>
   </div>
 

@@ -391,7 +391,7 @@
 {#if loading}
   <div class="panel"><div class="panel-b" style="display:grid;gap:12px"><div class="skel" style="height:40px"></div><div class="skel" style="height:180px"></div></div></div>
 {:else if error}
-  <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit);margin:0 0 14px">{error}</p><button class="btn primary" on:click={() => { void load(); }}>Retry</button></div></div>
+  <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit-ink);margin:0 0 14px">{error}</p><button class="btn primary" on:click={() => { void load(); }}>Retry</button></div></div>
 {:else}
   <div class="seg" role="tablist">
     {#each radios as rr, i}
@@ -420,7 +420,7 @@
           <div class="ctl" style="flex-direction:column;align-items:flex-start;gap:6px">
             <input type="text" bind:value={syncSsid} placeholder="e.g. Home-WiFi" style="width:min(300px,100%);min-width:0" disabled={$session.readOnly} />
             {#if collidingBands.length}
-              <span class="hint" style="color:var(--warn)">
+              <span class="hint" style="color:var(--warn-ink)">
                 "{syncTrim}" already exists on {collidingBands.join(' &amp; ')} — choose another name or edit it below.
               </span>
             {/if}

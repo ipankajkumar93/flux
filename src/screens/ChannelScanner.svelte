@@ -111,7 +111,7 @@
 </div>
 
 {#if error}
-  <div class="panel"><div class="panel-b" style="color:var(--crit)">{error}</div></div>
+  <div class="panel"><div class="panel-b" style="color:var(--crit-ink)">{error}</div></div>
 {:else}
   <div class="seg">
     {#each radios as r}

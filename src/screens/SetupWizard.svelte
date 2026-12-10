@@ -195,7 +195,7 @@
                 {/each}
               </div>
             {/if}
-            {#if !selectedRadios.length}<span class="hint" style="color:var(--crit)">Choose at least one band to continue.</span>{/if}
+            {#if !selectedRadios.length}<span class="hint" style="color:var(--crit-ink)">Choose at least one band to continue.</span>{/if}
           </div>
         </div>
       {/if}
