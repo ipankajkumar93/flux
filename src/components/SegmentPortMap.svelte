@@ -268,7 +268,7 @@
   .pm-port-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
   .pm-port-name { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 14px; }
   .pm-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--line); display: inline-block; }
-  .pm-dot.up { background: var(--dot-good); box-shadow: 0 0 0 2px color-mix(in srgb, var(--dot-good) 24%, transparent), 0 0 6px color-mix(in srgb, var(--dot-good) 55%, transparent); }
+  .pm-dot.up { background: var(--dot-good); }
   .pm-spd { font-size: 12px; color: var(--muted); font-weight: 500; }
   .pm-badge {
     font-size: 12px;

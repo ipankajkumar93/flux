@@ -240,7 +240,7 @@
     <p class="hint" style="margin:0 0 18px">
       Creates a 2.4 GHz WPA2 network for maximum smart-home compatibility (5 GHz stays off unless you enable it). Router admin access, UPnP, and IoT → Main LAN connections are blocked automatically.
     </p>
-    <div style="display:grid;gap:10px;margin-bottom:18px;padding:12px 14px;border:1px solid var(--line);border-radius:10px">
+    <div style="display:grid;gap:10px;margin-bottom:18px;padding:12px 14px;border-radius:10px;background:var(--panel-2)">
       <label class="followlbl">
         <input type="checkbox" bind:checked={setupAllowLan} disabled={busy || $session.readOnly} />
         <span>Allow Main LAN → IoT (one-way)</span>

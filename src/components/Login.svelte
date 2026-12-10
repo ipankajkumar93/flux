@@ -64,7 +64,6 @@
 <div class="auth">
   <!-- Brand / value panel (hidden on small screens) -->
   <aside class="auth-hero" aria-hidden="true">
-    <div class="auth-hero-glow"></div>
     <div class="auth-hero-body">
       <div class="auth-brand">
         <span class="logo"><Icon name="i-flux" size={28} /></span>
