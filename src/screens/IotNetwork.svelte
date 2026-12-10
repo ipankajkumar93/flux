@@ -24,6 +24,8 @@
   import { toast } from '../lib/toast';
   import { session } from '../lib/stores';
   import { registerUnsavedGuard } from '../lib/unsaved';
+  import { wifiHardwareAbsent } from '../lib/net';
+  import NoWifi from '../components/NoWifi.svelte';
 
   let nets: IotNet[] = [];
   let origNets: IotNet[] = [];
@@ -50,6 +52,7 @@
 
   let loading = true;
   let error = '';
+  let noWifi = false;
   let busy = false;
   let qrNet: IotNet | null = null;
 
@@ -65,8 +68,10 @@
       hasMissing5gRadio = snap.hasMissing5gRadio;
       missing5gDeviceId = snap.missing5gDeviceId;
       error = '';
+      noWifi = false;
     } catch {
-      error = 'Could not read the IoT Wi-Fi configuration.';
+      noWifi = await wifiHardwareAbsent();
+      error = noWifi ? '' : 'Could not read the IoT Wi-Fi configuration.';
     } finally {
       loading = false;
     }
@@ -232,6 +237,8 @@
 
 {#if loading}
   <div class="panel"><div class="panel-b" style="display:grid;gap:12px"><div class="skel" style="height:140px"></div></div></div>
+{:else if noWifi}
+  <NoWifi what="IoT Wi-Fi networks" />
 {:else if error}
   <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit-ink);margin:0 0 14px">{error}</p><button class="btn primary" on:click={load}>Retry</button></div></div>
 {:else if !nets.length}

@@ -7,7 +7,7 @@
   import {
     loadLan, saveLan, loadDnsAndRecords, saveDnsCfg, addLocalDomain, addLocalCname, deleteDhcpSection,
     loadActiveLeases, loadRoutesAndVlans, addStaticRoute, deleteNetworkSection, addBridgeVlan,
-    loadInterfaces, interfaceAction,
+    loadInterfaces, interfaceAction, describeLanChanges,
     DNS_PRESETS, type LanCfg, type DnsCfg, type LocalDomain, type LocalCname, type ActiveLease, type StaticRoute, type BridgeVlan, type NetInterfaceStatus
   } from '../lib/lan';
   import { formatUptime } from '../lib/net';
@@ -71,6 +71,7 @@
 
   let lanConfirmOpen = false;
   let lanConfirmWarnings: string[] = [];
+  let lanConfirmChanges: string[] = [];
   let stopIfaceTarget = '';
 
   let loading = true;
@@ -204,7 +205,10 @@
     });
     const extWarn = await getExternalConflictWarning(['network', 'dhcp']);
     const warnings = [...risk.warnings, ...(extWarn ? [extWarn] : [])];
-    if (!skipPrompt && warnings.length) {
+    // Always show what will change before committing (AGENTS.md §4: diff before apply).
+    if (!skipPrompt) {
+      const base = cfg.ipaddr.trim().split('.').slice(0, 3).join('.') + '.';
+      lanConfirmChanges = describeLanChanges(prev, cfg, isIpv4(cfg.ipaddr.trim()) ? base : '');
       lanConfirmWarnings = warnings;
       lanConfirmOpen = true;
       return false;
@@ -737,17 +741,24 @@
 
 <Modal
   open={lanConfirmOpen}
-  title="Confirm LAN connection change"
+  title={lanConfirmWarnings.length ? 'Confirm LAN connection change' : 'Review LAN changes'}
   confirmLabel="Apply with rollback timer"
-  danger={true}
+  danger={lanConfirmWarnings.length > 0}
   {busy}
   onConfirm={async () => { await executeApplyLan(lanConfirmWarnings); }}
   onCancel={() => { lanConfirmOpen = false; }}
 >
-  <ul style="margin:0 0 8px;padding-left:18px;display:grid;gap:6px;font-size:13px;line-height:1.45">
-    {#each lanConfirmWarnings as w}<li>{w}</li>{/each}
-  </ul>
-  <p class="hint" style="margin:0">Auto-rollback will restore your previous settings if you cannot confirm within 90 seconds.</p>
+  {#if lanConfirmChanges.length}
+    <ul class="mono" aria-label="Changes to apply" style="margin:0 0 10px;padding-left:18px;display:grid;gap:4px;font-size:12.5px;line-height:1.45">
+      {#each lanConfirmChanges as c}<li>{c}</li>{/each}
+    </ul>
+  {/if}
+  {#if lanConfirmWarnings.length}
+    <ul style="margin:0 0 8px;padding-left:18px;display:grid;gap:6px;font-size:13px;line-height:1.45">
+      {#each lanConfirmWarnings as w}<li>{w}</li>{/each}
+    </ul>
+  {/if}
+  <p class="hint" style="margin:0">Auto-rollback will restore your previous settings if you cannot confirm within 120 seconds.</p>
 </Modal>
 
 <Modal

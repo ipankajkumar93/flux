@@ -244,7 +244,9 @@ export async function addPortForward(p: Omit<PortFwd, 'id' | 'enabled'>): Promis
   };
   if (p.srcIp.trim()) vals.src_ip = p.srcIp.trim();
   await uciAdd('firewall', 'redirect', undefined, vals);
-  await firewallApply();
+  // Firewall changes go through apply-with-rollback (AGENTS.md §4); the caller opens
+  // the Keep/Revert countdown with startRollbackConfirm().
+  await firewallApply(true);
 }
 
 export async function savePortForward(p: PortFwd): Promise<void> {
@@ -260,12 +262,20 @@ export async function savePortForward(p: PortFwd): Promise<void> {
   if (p.srcIp.trim()) vals.src_ip = p.srcIp.trim();
   await uciSet('firewall', p.id, vals);
   if (!p.srcIp.trim()) await uciDelete('firewall', p.id, 'src_ip').catch(() => {});
-  await firewallApply();
+  await firewallApply(true);
 }
 
 export async function deletePortForward(id: string): Promise<void> {
   await uciDelete('firewall', id);
-  await firewallApply();
+  await firewallApply(true);
+}
+
+/** One-line plain description of what a port forward exposes. */
+export function describePortForward(p: Pick<PortFwd, 'proto' | 'port' | 'destPort' | 'destIp' | 'srcIp'>, wanIp = '', destName = ''): string {
+  const proto = p.proto === 'tcp udp' ? 'TCP/UDP' : String(p.proto || '').toUpperCase();
+  const to = `${destName && destName !== p.destIp ? `${destName} (${p.destIp})` : p.destIp}:${p.destPort || p.port}`;
+  const from = p.srcIp?.trim() ? `only from ${p.srcIp.trim()}` : 'from anywhere on the internet';
+  return `${proto} port ${p.port} on ${wanIp || 'the WAN address'} → ${to}, reachable ${from}`;
 }
 
 // ---- Traffic rules ---------------------------------------------------------

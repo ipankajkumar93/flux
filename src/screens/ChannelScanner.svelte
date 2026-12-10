@@ -3,7 +3,8 @@
   import Icon from '../components/Icon.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import { call } from '../lib/ubus';
-  import { wirelessStatus } from '../lib/net';
+  import { wirelessStatus, wifiHardwareAbsent } from '../lib/net';
+  import NoWifi from '../components/NoWifi.svelte';
   import { loadWireless, setRadioChannel, type WifiRadio } from '../lib/wireless';
   import { startRollbackConfirm } from '../lib/confirm';
   import { toast } from '../lib/toast';
@@ -23,6 +24,7 @@
   let neighbors: Neighbor[] = [];
   let scanning = false;
   let error = '';
+  let noWifi = false;
   let selBand = '24';
 
   async function scan() {
@@ -34,6 +36,7 @@
         wirelessStatus().catch(() => ({} as Record<string, any>))
       ]);
       radios = rList;
+      noWifi = !radios.length && await wifiHardwareAbsent();
       if (!radios.some((r) => r.band === selBand) && radios[0]) selBand = radios[0].band;
 
       const found: Neighbor[] = [];
@@ -56,7 +59,8 @@
       }
       neighbors = found.sort((a, b) => b.signalDbm - a.signalDbm);
     } catch {
-      error = 'Could not scan nearby Wi-Fi channels (requires rpcd-mod-iwinfo).';
+      noWifi = await wifiHardwareAbsent();
+      error = noWifi ? '' : 'Could not scan nearby Wi-Fi channels. The radio may not support scanning, or rpcd-mod-iwinfo is missing.';
     } finally {
       scanning = false;
     }
@@ -107,10 +111,12 @@
     <h1>Channel Scanner</h1>
     <p>See nearby Wi-Fi interference and switch to the clearest channel.</p>
   </div>
-  <button class="btn primary" on:click={scan} disabled={scanning}>{scanning ? 'Scanning…' : 'Rescan'}</button>
+  {#if !noWifi}<button class="btn primary" on:click={scan} disabled={scanning}>{scanning ? 'Scanning…' : 'Rescan'}</button>{/if}
 </div>
 
-{#if error}
+{#if noWifi}
+  <NoWifi what="Nearby networks and channel choices" />
+{:else if error}
   <div class="panel"><div class="panel-b" style="color:var(--crit-ink)">{error}</div></div>
 {:else}
   <div class="seg">

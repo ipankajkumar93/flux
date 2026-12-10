@@ -14,6 +14,8 @@
   import { toast } from '../lib/toast';
   import { session } from '../lib/stores';
   import { registerUnsavedGuard } from '../lib/unsaved';
+  import { wifiHardwareAbsent } from '../lib/net';
+  import NoWifi from '../components/NoWifi.svelte';
 
   let guests: GuestNet[] = [];
   let originals: GuestNet[] = [];
@@ -26,6 +28,7 @@
   let suggestedFreeIp = '';
   let loading = true;
   let error = '';
+  let noWifi = false;
   let busy = false;
   let qrGuest: GuestNet | null = null;
 
@@ -43,8 +46,10 @@
       suggestedFreeIp = state.suggestedFreeIp;
       originals = guests.map((g) => ({ ...g }));
       error = '';
+      noWifi = false;
     } catch {
-      error = 'Could not read the wireless configuration.';
+      noWifi = await wifiHardwareAbsent();
+      error = noWifi ? '' : 'Could not read the wireless configuration.';
     } finally {
       loading = false;
     }
@@ -142,6 +147,8 @@
 
 {#if loading}
   <div class="panel"><div class="panel-b" style="display:grid;gap:12px"><div class="skel" style="height:140px"></div></div></div>
+{:else if noWifi}
+  <NoWifi what="Guest Wi-Fi networks" />
 {:else if error}
   <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit-ink);margin:0 0 14px">{error}</p><button class="btn primary" on:click={load}>Retry</button></div></div>
 {:else if !guests.length}

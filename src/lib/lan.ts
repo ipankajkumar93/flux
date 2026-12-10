@@ -12,6 +12,27 @@ export interface LanCfg {
   dhcpDnsOption: string; // e.g. DHCP option 6 (custom DNS pushed to LAN clients)
 }
 
+/** Plain-language before/after list of what an Apply on the LAN page will change,
+ *  shown in the review dialog before anything is committed. */
+export function describeLanChanges(prev: LanCfg, next: LanCfg, ipBase = ''): string[] {
+  const out: string[] = [];
+  const pool = (c: LanCfg) => {
+    const start = Number(c.start), limit = Number(c.limit);
+    if (!Number.isFinite(start) || !Number.isFinite(limit) || limit < 1) return `start ${c.start}, size ${c.limit}`;
+    return ipBase ? `${ipBase}${start} – ${ipBase}${start + limit - 1}` : `${start} – ${start + limit - 1}`;
+  };
+  const row = (label: string, a: string, b: string) => { if (a !== b) out.push(`${label}: ${a || '(none)'} → ${b || '(none)'}`); };
+  row('Router address', prev.ipaddr.trim(), next.ipaddr.trim());
+  row('Subnet mask', prev.netmask.trim(), next.netmask.trim());
+  row('Hand out addresses (DHCP)', prev.dhcp ? 'on' : 'off', next.dhcp ? 'on' : 'off');
+  if (next.dhcp) {
+    row('DHCP pool', prev.dhcp ? pool(prev) : '(off)', pool(next));
+    row('Lease time', prev.leasetime, next.leasetime);
+    row('Custom DHCP DNS', prev.dhcpDnsOption.trim(), next.dhcpDnsOption.trim());
+  }
+  return out;
+}
+
 export interface DnsCfg {
   id: string;
   domain: string;

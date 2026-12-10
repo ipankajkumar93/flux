@@ -293,6 +293,7 @@
   $: extraSsidsCount = Math.max(0, new Set(activeRadios.map((r) => r.ssid).filter(Boolean)).size - 1);
   $: wifiClientsCount = clients.filter((c) => c.band === '24' || c.band === '5' || c.band === '6').length;
   $: wiredClientsCount = clients.filter((c) => c.band === 'wired').length;
+  $: otherClientsCount = Math.max(0, clients.length - wifiClientsCount - wiredClientsCount);
   $: flagSummary = countDeviceControlFlags({ blockedByMac, parentalByMac, bwByMac });
   $: downtimeSummary = summarizeDowntime(wanEvents);
   $: lanPortsUp = sortedPorts.filter((p) => p.up && !isWanPort(p.name)).length;
@@ -352,7 +353,7 @@
       <Icon name="i-clients" size={15} /><b class="mono">{clients.length}</b>
     </div>
     <dl class="gw-kv">
-      <dt>Firmware</dt><dd>{board?.firmware || '—'}</dd>
+      <dt>Firmware</dt><dd title={board?.firmware || ''}>{board?.firmware || '—'}</dd>
       <dt>System Uptime</dt><dd class="mono">{formatUptime(sys?.uptimeSec ?? 0)}</dd>
       {#if hw.tempC != null}<dt>Temperature</dt><dd class="mono">{hw.tempC} °C</dd>{/if}
       <dt>CPU</dt><dd class="mono {meterTone(sys?.cpuUsedPct)}">{sys?.cpuUsedPct != null ? `${sys.cpuUsedPct}%` : sys?.load1 != null ? `load ${sys.load1.toFixed(2)}` : '—'}</dd>
@@ -387,11 +388,15 @@
   <section class="gw-panel" aria-label="Network summary">
     <button class="gw-sec first" type="button" on:click={() => go('wireless')}>
       <span>Wi-Fi</span>
-      <span class="gw-state {activeRadios.length ? 'ok' : 'warn'}"><i></i>{activeRadios.length}/{radios.length || 0} radios</span>
+      {#if radios.length}
+        <span class="gw-state {activeRadios.length ? 'ok' : 'warn'}"><i></i>{activeRadios.length}/{radios.length} radios</span>
+      {:else}
+        <span class="gw-state"><i></i>Not available</span>
+      {/if}
     </button>
     <dl class="gw-kv">
       {#each activeRadios as r}<dt>{r.bandLabel}</dt><dd>{r.ssid || '—'} <span class="u mono">ch {r.channel}</span></dd>{/each}
-      {#if !activeRadios.length}<dt>Radios</dt><dd>None active</dd>{/if}
+      {#if !radios.length}<dt>Radios</dt><dd>No Wi-Fi hardware</dd>{:else if !activeRadios.length}<dt>Radios</dt><dd>None active</dd>{/if}
     </dl>
 
     <button class="gw-sec" type="button" on:click={() => go('devices')}>
@@ -401,6 +406,7 @@
     <dl class="gw-kv">
       <dt>Wi-Fi</dt><dd class="mono">{wifiClientsCount}</dd>
       <dt>Wired</dt><dd class="mono">{wiredClientsCount}</dd>
+      {#if otherClientsCount > 0}<dt>Other <Help text="Devices seen on the network (DHCP lease or ARP entry) whose connection type the router could not tell: no Wi-Fi association and no switch/bridge port match." /></dt><dd class="mono">{otherClientsCount}</dd>{/if}
       {#if flagSummary.restrictedDevices > 0}<dt>With rules</dt><dd class="mono">{flagSummary.restrictedDevices}</dd>{/if}
     </dl>
 
