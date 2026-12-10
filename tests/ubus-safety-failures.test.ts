@@ -233,3 +233,38 @@ test('capabilities.ts & mockUbus.ts detect absent subsystems and simulate native
   assert.match((mockCall('file', 'read', { path: '/etc/nftables.d/flux-bw.nft' }) as any).data, /flux_bw_forward/);
   assert.equal((mockCall('uci', 'get', { config: 'flux' }) as any).values.bw_1.down_mbps, '10');
 });
+
+test('reverting a rollback-protected apply discards the edits rpcd restores into the session', async () => {
+  // rpcd's `uci rollback` (and its own timer) restores the old files AND puts the
+  // rolled-back edits back into the session's staging area. Verified on OpenWrt
+  // 25.12.6: after Revert now, `uci changes` in that session listed the reverted values.
+  const router = createMockRouter();
+  try {
+    router.handlers['uci.rollback'] = () => {
+      router.stagedChanges.dhcp = [['set', 'lan', 'start', '150'], ['set', 'lan', 'limit', '91']];
+      return {};
+    };
+    let reloadedWith: unknown = 'not-called';
+    startRollbackConfirm('LAN change', {
+      timeout: 30,
+      onRevert: () => { reloadedWith = structuredClone(router.stagedChanges); }
+    });
+    await revertChanges();
+    assert.equal(get(confirmState).lifecycle, 'rolled-back');
+    assert.ok(router.calls.some((c) => c.object === 'uci' && c.method === 'revert' && c.params.config === 'dhcp'),
+      'the restored dhcp edits are reverted');
+    assert.deepEqual(router.stagedChanges, {}, 'nothing left staged for the next Apply to re-commit');
+    assert.deepEqual(reloadedWith, {}, 'the screen reloads only after the leftovers are gone');
+
+    // Router unreachable: rollback and revert both fail, the flow still ends cleanly.
+    router.handlers['uci.rollback'] = () => ubusError(-1);
+    router.handlers['uci.changes'] = () => ubusError(-1);
+    let reverted = 0;
+    startRollbackConfirm('Move IP', { timeout: 30, onRevert: () => reverted++ });
+    await revertChanges();
+    assert.equal(reverted, 1);
+    assert.equal(get(confirmState).lifecycle, 'rolled-back');
+  } finally {
+    router.restore();
+  }
+});

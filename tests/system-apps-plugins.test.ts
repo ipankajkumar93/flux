@@ -50,6 +50,8 @@ test('system.ts handles hostname/timezone/NTP, SSH, uhttpd HTTPS/default-page, L
         'Asia/Singapore': { tzstring: '<+08>-8' },
         'Europe/Berlin': { tzstring: 'CET-1CEST,M3.5.0,M10.5.0/3' }
       }),
+      // 24.10 luci-base: only getLocaltime exists (getUnixtime is METHOD_NOT_FOUND).
+      'luci.getUnixtime': () => ubusError(3),
       'luci.getLocaltime': () => ({ result: 1733300000 }),
       'luci.getLEDs': () => ({
         'blue:status': { triggers: ['default-on', 'heartbeat', 'netdev', 'none', 'timer', 'pattern', 'phy0rx', 'phy0tpt'], active_trigger: 'default-on' },

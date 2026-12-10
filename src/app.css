@@ -836,6 +836,8 @@ body{font-size:13px;font-feature-settings:"tnum","zero";letter-spacing:0}
 
 /* Inputs: filled, borderless until focus. */
 input[type=text],input[type=password],input[type=number],input[type=time],input[type=search],input[type=email],input[type=url],select,textarea{border-radius:4px;font-size:13px;padding:7px 10px}
+/* keep room for the dropdown arrow (the compact padding above would otherwise put text under it) */
+select{padding-right:28px;background-position:calc(100% - 15px) 50%,calc(100% - 10px) 50%}
 :root[data-theme="dark"] input:not([type=checkbox]):not([type=radio]):not(:disabled),
 :root[data-theme="dark"] select:not(:disabled),
 :root[data-theme="dark"] textarea:not(:disabled){background-color:var(--panel-2);border-color:var(--panel-2)}
@@ -1041,13 +1043,13 @@ input[type=checkbox],input[type=radio]{width:15px;height:15px}
 .gw-chain i.solid{border-top:1px solid var(--faint)}
 .gw-kv{display:grid;grid-template-columns:auto minmax(0,1fr);margin:0;font-size:13px}
 .gw-kv dt{color:var(--ink);height:28px;display:flex;align-items:center;gap:2px;white-space:nowrap}
-.gw-kv dd{margin:0;color:var(--muted);height:28px;display:flex;align-items:center;justify-content:flex-end;gap:6px;text-align:right;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.gw-kv dd{margin:0;color:var(--muted);height:28px;line-height:28px;display:block;text-align:right;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding-left:12px}
 .gw-kv dd.warn{color:var(--warn-ink)}
 .gw-kv dd.crit{color:var(--crit-ink)}
 .gw-kv .rx{color:var(--rx)}
 .gw-kv .tx{color:var(--tx)}
 .gw-kv .u{color:var(--faint);font-size:12px}
-.gw-tag{font-size:10.5px;color:var(--warn-ink);border:1px solid color-mix(in srgb,var(--warn) 45%,transparent);border-radius:3px;padding:0 4px;line-height:16px}
+.gw-tag{display:inline-block;vertical-align:1px;margin-right:6px;font-size:10.5px;color:var(--warn-ink);border:1px solid color-mix(in srgb,var(--warn) 45%,transparent);border-radius:3px;padding:0 4px;line-height:16px}
 .gw-sec{all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;padding:10px 0 4px;border-top:1px solid var(--line-soft);font-size:13px;font-weight:500;color:var(--ink);cursor:pointer}
 .gw-sec.first{margin-top:0;padding-top:2px;border-top:0}
 .gw-sec:hover > span:first-child{color:var(--accent)}

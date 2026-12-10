@@ -85,6 +85,15 @@
       busy = '';
     }
   }
+  const NO_DAEMON_HINT = 'This service has no background process: it applies its settings when started (at boot or on Restart) and then exits. Not running is normal.';
+  function statusLabel(s: RcService): string {
+    if (s.running) return 'Running';
+    return s.daemon ? 'Stopped' : 'No background task';
+  }
+  function statusClass(s: RcService): string {
+    if (s.running) return 'st-ok';
+    return s.daemon ? 'st-sched' : '';
+  }
 </script>
 
 <div class="page-head">
@@ -110,7 +119,7 @@
       <div class="panel-h">
         <h2>Init Services</h2>
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-          <span class="statechip st-ok">{filtered.filter((s) => s.running).length} / {filtered.length} running</span>
+          <span class="statechip st-ok">{filtered.filter((s) => s.running).length} / {filtered.filter((s) => s.daemon).length} running</span>
           <input class="tsearch" type="search" bind:value={query} placeholder="Filter services…" />
         </div>
       </div>
@@ -120,7 +129,7 @@
           {#each filtered as s (s.name)}
             <tr style="cursor:default">
               <td><b>{s.name}</b>{#if s.desc}<div class="hint">{s.desc}</div>{/if}</td>
-              <td><span class="statechip {s.running ? 'st-ok' : 'st-sched'}">{s.running ? 'Running' : 'Stopped'}</span></td>
+              <td><span class="statechip {statusClass(s)}" title={s.daemon ? '' : NO_DAEMON_HINT}>{statusLabel(s)}</span></td>
               <td>
                 <button class="btn sm" disabled={$session.readOnly || !!busy} on:click={() => act(s.name, s.enabled ? 'disable' : 'enable')}>
                   {s.enabled ? 'Enabled' : 'Disabled'}
@@ -128,8 +137,8 @@
               </td>
               <td style="text-align:right;white-space:nowrap">
                 {#if !$session.readOnly}
-                  <button class="btn sm" disabled={!!busy} on:click={() => act(s.name, s.running ? 'restart' : 'start')}>
-                    {s.running ? 'Restart' : 'Start'}
+                  <button class="btn sm" disabled={!!busy} on:click={() => act(s.name, s.running || !s.daemon ? 'restart' : 'start')}>
+                    {s.running || !s.daemon ? 'Restart' : 'Start'}
                   </button>
                   {#if s.running}
                     <button class="btn sm ghost" disabled={!!busy} on:click={() => act(s.name, 'stop')}>Stop</button>
@@ -145,15 +154,15 @@
           <div class="mcard">
             <div class="mcard-h">
               <div><b>{s.name}</b>{#if s.desc}<div class="hint">{s.desc}</div>{/if}</div>
-              <span class="statechip {s.running ? 'st-ok' : 'st-sched'}">{s.running ? 'Running' : 'Stopped'}</span>
+              <span class="statechip {statusClass(s)}" title={s.daemon ? '' : NO_DAEMON_HINT}>{statusLabel(s)}</span>
             </div>
             <div class="mcard-actions">
               <button class="btn sm" disabled={$session.readOnly || !!busy} on:click={() => act(s.name, s.enabled ? 'disable' : 'enable')}>
                 Boot: {s.enabled ? 'Enabled' : 'Disabled'}
               </button>
               {#if !$session.readOnly}
-                <button class="btn sm" disabled={!!busy} on:click={() => act(s.name, s.running ? 'restart' : 'start')}>
-                  {s.running ? 'Restart' : 'Start'}
+                <button class="btn sm" disabled={!!busy} on:click={() => act(s.name, s.running || !s.daemon ? 'restart' : 'start')}>
+                  {s.running || !s.daemon ? 'Restart' : 'Start'}
                 </button>
                 {#if s.running}
                   <button class="btn sm ghost" disabled={!!busy} on:click={() => act(s.name, 'stop')}>Stop</button>

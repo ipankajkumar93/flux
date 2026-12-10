@@ -53,6 +53,8 @@ expect ALLOW "exec etherwake (absent -> NOT_FOUND ok)"   $SID file exec '{"comma
 expect ALLOW "read /etc/crontabs/root"                   $SID file read '{"path":"/etc/crontabs/root"}'
 expect ALLOW "read /proc/mounts"                         $SID file read '{"path":"/proc/mounts"}'
 expect ALLOW "read /proc/stat"                           $SID file read '{"path":"/proc/stat"}'
+expect ALLOW "stat /bin/ping (tool detection; rpcd checks 'list')" $SID file stat '{"path":"/bin/ping"}'
+expect ALLOW "stat /usr/bin/wg (absent -> NOT_FOUND ok)"  $SID file stat '{"path":"/usr/bin/wg"}'
 expect ALLOW "write /etc/crontabs/root"                  $SID file write '{"path":"/etc/crontabs/root","data":"# flux test\n","mode":384}'
 expect ALLOW "write /etc/openvpn/x.ovpn"                 $SID file write '{"path":"/etc/openvpn/x.ovpn","data":"client\n","mode":384}'
 expect ALLOW "uci get dhcp"                              $SID uci get '{"config":"dhcp"}'
@@ -61,7 +63,7 @@ expect ALLOW "luci getLEDs"                                $SID luci getLEDs '{}
 echo "[admin: things an attacker would try]"
 expect DENY  "exec /bin/sh -c id"                        $SID file exec '{"command":"/bin/sh","params":["-c","id"]}'
 expect DENY  "exec sh via PATH"                          $SID file exec '{"command":"sh","params":["-c","id"]}'
-expect DENY  "exec /etc/init.d/samba4 stop (not granted)"     $SID file exec '{"command":"/etc/init.d/samba4","params":["stop"]}'
+expect DENY  "exec /etc/init.d/cron stop (not granted)"       $SID file exec '{"command":"/etc/init.d/cron","params":["stop"]}'
 expect DENY  "exec /etc/init.d/dropbear stop"            $SID file exec '{"command":"/etc/init.d/dropbear","params":["stop"]}'
 expect DENY  "exec /sbin/sysupgrade -n /tmp/evil.bin"    $SID file exec '{"command":"sysupgrade","params":["-n","/tmp/evil.bin"]}'
 expect DENY  "exec ping with flag-injection target"      $SID file exec '{"command":"ping","params":["-c","3","-w","5","-f"]}'

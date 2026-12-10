@@ -14,7 +14,8 @@
     txpowerRangeHint, pwStrength, keyProblem, ssidProblem, checkWirelessRadioHealth,
     type WifiRadio, type WifiSsid, type WifiMode
   } from '../lib/wireless';
-  import { loadNetworkRangeMap, type NetworkRangeSummary } from '../lib/net';
+  import { loadNetworkRangeMap, wifiHardwareAbsent, type NetworkRangeSummary } from '../lib/net';
+  import NoWifi from '../components/NoWifi.svelte';
   import { isSsidValid, isMac } from '../lib/validate';
   import { wifiQrPayload } from '../lib/qr';
   import { toast } from '../lib/toast';
@@ -33,6 +34,7 @@
   let ssidSel = 0;
   let loading = true;
   let error = '';
+  let noWifi = false;
   let busy = false;
 
   let qrOpen = false;
@@ -103,9 +105,11 @@
       } else if (next[sel] && ssidSel >= next[sel].ssids.length) {
         ssidSel = 0;
       }
-      error = next.length ? '' : 'No Wi-Fi radios found on this device.';
+      noWifi = !next.length && await wifiHardwareAbsent();
+      error = next.length || noWifi ? '' : 'No Wi-Fi radios found on this device.';
     } catch {
-      error = 'Could not read the wireless configuration.';
+      noWifi = await wifiHardwareAbsent();
+      error = noWifi ? '' : 'Could not read the wireless configuration.';
     } finally {
       loading = false;
     }
@@ -390,6 +394,8 @@
 
 {#if loading}
   <div class="panel"><div class="panel-b" style="display:grid;gap:12px"><div class="skel" style="height:40px"></div><div class="skel" style="height:180px"></div></div></div>
+{:else if noWifi}
+  <NoWifi what="Wi-Fi networks, channels and sharing" />
 {:else if error}
   <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit-ink);margin:0 0 14px">{error}</p><button class="btn primary" on:click={() => { void load(); }}>Retry</button></div></div>
 {:else}

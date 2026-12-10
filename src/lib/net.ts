@@ -263,15 +263,38 @@ function dbmToBars(dbm: number): number {
 export let wifiDiag = '';
 export let wifiAbsent = false;
 
+/** "This object/thing does not exist" answers, as opposed to timeouts or ACL denials. */
+function isMissingError(e: any): boolean {
+  if (e?.code === 4) return true; // UBUS_STATUS_NOT_FOUND
+  // uhttpd-mod-ubus answers a call to an unregistered object with JSON-RPC -32000 "Object not found".
+  return e?.code === -32000 && /not found/i.test(String(e?.message ?? ''));
+}
+
 export async function wirelessStatus(): Promise<Record<string, any>> {
   try {
     return (await call<any>('network.wireless', 'status')) ?? {};
   } catch (e) {
     try {
       return (await call<any>('luci-rpc', 'getWirelessDevices')) ?? {};
-    } catch {
+    } catch (e2) {
+      // A wired-only router has no wireless subsystem: netifd registers no
+      // network.wireless object and luci-rpc.getWirelessDevices answers NOT_FOUND
+      // (verified on an OpenWrt 25.12.6 x86/64 image without Wi-Fi). That is
+      // "no radios", not a failure.
+      if (isMissingError(e) && isMissingError(e2)) return {};
       throw e;
     }
+  }
+}
+
+/** True only when the router positively reports no Wi-Fi radios (wired-only). Any
+ *  error that could hide existing radios (timeout, ACL denial) answers false. */
+export async function wifiHardwareAbsent(): Promise<boolean> {
+  try {
+    const st = await wirelessStatus();
+    return !Object.keys(st ?? {}).length;
+  } catch {
+    return false;
   }
 }
 
