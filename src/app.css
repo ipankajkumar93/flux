@@ -1,44 +1,48 @@
-/* Flux design system — Cool-slate light default (blue-tinted ground and rail, white panels) + deep slate dark theme.
-   Offline only: system font stack, no web fonts. Everything is token-driven. */
+/* Flux design system — console style: dark-first, flat, dense, hairline borders, colour for meaning.
+   Offline: Inter (Latin subset, OFL) is bundled locally; no network fonts. Everything is token-driven. */
+@font-face{font-family:"Inter";font-style:normal;font-weight:100 900;font-display:swap;src:url("./assets/fonts/inter-latin-wght.woff2") format("woff2")}
+/* Console theme (light). Same variable names as before: screens keep working unchanged. */
 :root{
-  --bg:#eef2f7; --panel:#ffffff; --panel-2:#f2f5f9; --rail:#e8edf5; --topbar:#f8fafd;
-  --line:#d9e0ea; --line-soft:#e6ebf2; --line-strong:#c3ccd9;
-  --ink:#121926; --ink-dim:#3e4859; --muted:#525d70; --faint:#7f8899;
-  --accent:#2e6be6; --accent-deep:#1f56c9; --accent-soft:#e6eefc; --on-accent:#ffffff;
-  --hover-bg:rgba(46,107,230,.08); --hover-ink:#1f56c9;
-  --good:#1f9d55; --warn:#c77414; --crit:#c84040;
-  --good-ink:#147040; --warn-ink:#8f4f07; --crit-ink:#a83232; --cyan-ink:#0369a1; --placeholder:#636d7e;
-  --good-soft:#e3f4ea; --warn-soft:#fbf0dd; --crit-soft:#fbe7e7; --violet:#7c3aed; --violet-soft:#efe9fe;
+  --bg:#f4f5f7; --panel:#ffffff; --panel-2:#eef0f3; --rail:#ffffff; --topbar:#ffffff;
+  --line:#e1e4e8; --line-soft:#eceef1; --line-strong:#cfd3d9;
+  --ink:#1d1f23; --ink-dim:#3c4047; --muted:#5c6169; --faint:#8d929a;
+  --accent:#0a62e6; --accent-deep:#0a55c7; --accent-soft:#e7f0fe; --on-accent:#ffffff;
+  --hover-bg:rgba(10,98,230,.07); --hover-ink:#0a55c7;
+  --good:#1f9d55; --warn:#c77414; --crit:#c8383c;
+  --good-ink:#147040; --warn-ink:#8f4f07; --crit-ink:#b42a2e; --cyan-ink:#0369a1; --placeholder:#656a73;
+  --good-soft:#e5f4eb; --warn-soft:#fbf0dd; --crit-soft:#fbe8e8; --violet:#7b3fe4; --violet-soft:#f0e9fd;
   --cyan:#0284c7; --cyan-soft:#e0f2fe;
   --indigo:#4f46e5; --indigo-soft:#e8e7fd;
   --teal:#0d9488; --teal-soft:#dcf5f2;
-  --slate:#475569; --slate-soft:#e9edf2;
-  --dot-good:#1f9d55; --dot-crit:#c84040;
-  --nav-active-bg:#ffffff; --nav-active-shadow:0 1px 2px rgba(16,24,40,.08),0 2px 6px -2px rgba(16,24,40,.10);
-  --shadow:0 1px 2px rgba(16,24,40,.05),0 8px 20px -8px rgba(16,24,40,.12);
-  --shadow-sm:0 1px 2px rgba(16,24,40,.05);
+  --slate:#475569; --slate-soft:#eceef1;
+  --dot-good:#1f9d55; --dot-crit:#c8383c;
+  --nav-active-bg:var(--accent-soft); --nav-active-shadow:none;
+  --shadow:0 1px 2px rgba(16,24,40,.06),0 10px 28px -10px rgba(16,24,40,.22);
+  --shadow-sm:none;
+  --rx:#0a62e6; --tx:#7b3fe4;
   color-scheme:light;
-  --font-body:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --font-body:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
   --font-sans:var(--font-body);
   --font-mono:var(--font-body);
-  --radius:14px; --radius-sm:10px;
+  --radius:6px; --radius-sm:4px;
 }
 :root[data-theme="dark"]{
-  --bg:#0e1013; --panel:#16191e; --panel-2:#1e2229; --rail:#16191e; --topbar:#16191e;
-  --line:#262b33; --line-soft:#1e2229; --line-strong:#333a45;
-  --ink:#e9ecf1; --ink-dim:#b8c0cc; --muted:#98a1af; --faint:#6b7482;
-  --accent:#5b8def; --accent-deep:#3b6fd8; --accent-soft:#1c2a45; --on-accent:#0f1522;
-  --hover-bg:rgba(91,141,239,.14); --hover-ink:#7aa3f2;
-  --good:#3fb97f; --warn:#e5a44b; --crit:#e46868;
-  --good-ink:#3fb97f; --warn-ink:#e5a44b; --crit-ink:#e46868; --cyan-ink:#38bdf8; --placeholder:#8a929e;
-  --good-soft:#14301f; --warn-soft:#3a2a12; --crit-soft:#3a1b1b; --violet:#a78bfa; --violet-soft:#26223d;
+  --bg:#131416; --panel:#17181a; --panel-2:#1f2023; --rail:#131416; --topbar:#1b1c1f;
+  --line:#242629; --line-soft:#1e1f22; --line-strong:#2e3034;
+  --ink:#dcdee1; --ink-dim:#b9bcc1; --muted:#8e9196; --faint:#6f7277;
+  --accent:#4797ff; --accent-deep:#1d6ae0; --accent-soft:#16263f; --on-accent:#ffffff;
+  --hover-bg:rgba(71,151,255,.10); --hover-ink:#7ab4ff;
+  --good:#38c172; --warn:#f5a623; --crit:#ef5b5f;
+  --good-ink:#38c172; --warn-ink:#f5a623; --crit-ink:#ef5b5f; --cyan-ink:#38bdf8; --placeholder:#8a8d93;
+  --good-soft:#13261b; --warn-soft:#2b2112; --crit-soft:#2d1517; --violet:#b47cff; --violet-soft:#241a35;
   --cyan:#38bdf8; --cyan-soft:#122b3d;
   --indigo:#818cf8; --indigo-soft:#1e2246;
   --teal:#2dd4bf; --teal-soft:#112e2c;
-  --slate:#94a3b8; --slate-soft:#232933;
-  --dot-good:#3fb97f; --dot-crit:#e46868;
-  --nav-active-bg:var(--accent-soft); --nav-active-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 55%,transparent);
-  --shadow:0 8px 24px #00000073; --shadow-sm:0 1px 2px #00000059;
+  --slate:#a9acb1; --slate-soft:#1f2023;
+  --dot-good:#38c172; --dot-crit:#ef5b5f;
+  --nav-active-bg:#1f2023; --nav-active-shadow:none;
+  --shadow:0 12px 32px -8px #000000b3; --shadow-sm:none;
+  --rx:#4797ff; --tx:#b47cff;
   color-scheme:dark;
 }
 *{box-sizing:border-box}
@@ -757,3 +761,305 @@ input:disabled,select:disabled,textarea:disabled{background-color:var(--panel-2)
   .tbl-desktop{display:none !important}
   .mcard-list{display:flex;flex-direction:column;gap:10px;padding:12px 16px}
 }
+
+/* ======================================================================
+   Console layer (UniFi-pattern direction). Appearance only: no control is
+   removed or hidden. Delete this block to return to the previous look.
+   ====================================================================== */
+body{font-size:13px;font-feature-settings:"tnum","zero";letter-spacing:0}
+.mono,.kv .r,code,pre,kbd,samp{font-feature-settings:"tnum","zero"}
+
+/* Frame: 44px top bar across, 52px icon rail. */
+.app{grid-template-columns:52px 1fr;grid-template-rows:44px 1fr}
+.topbar,.brandbar{background:var(--topbar);-webkit-backdrop-filter:none;backdrop-filter:none}
+.sidebar{background:var(--rail);-webkit-backdrop-filter:none;backdrop-filter:none}
+.brandbar{padding:0;justify-content:center;border-right:1px solid var(--line)}
+.brandbar .brand-txt{display:none}
+.logo{width:28px;height:28px;border-radius:7px;box-shadow:none;background:var(--ink)}
+.logo svg{color:var(--bg);width:20px;height:20px}
+.main{padding:16px 20px 24px}
+
+/* Top bar */
+.topbar{gap:10px;padding:0 14px 0 0;border-bottom:1px solid var(--line)}
+.model{display:flex;align-items:center;gap:10px;height:44px;padding:0 16px;font-size:13px;font-weight:500;border-right:1px solid var(--line);white-space:nowrap}
+.model small{display:inline;font-size:12px;color:var(--muted)}
+.topbar .pill{order:-1;height:auto;min-width:0;padding:0 0 0 16px;border:0;background:none!important;gap:7px;font-size:12px;font-weight:500;color:var(--muted)!important}
+.topbar .pill .dot{width:7px;height:7px}
+.pill.up .dot{background:var(--good);color:var(--good)}
+.tbtn{height:30px;padding:0 10px;border-radius:4px;font-size:13px;background:transparent;border:1px solid var(--line);color:var(--ink-dim)}
+.tbtn:hover,.tbtn:focus-visible{box-shadow:none;border-color:var(--line-strong);background:var(--panel-2);color:var(--ink)}
+.icbtn{width:30px;border-radius:50%}
+.kbd{border-radius:3px;font-size:11px;padding:0 5px;background:var(--panel-2)}
+
+/* Rail: icons only on desktop; full labels in the phone drawer. */
+.sidebar{padding:10px 0;overflow-x:hidden}
+.nav-label{height:1px;margin:8px 14px;padding:0;background:var(--line);font-size:0;overflow:hidden}
+.nav-label:first-of-type{display:none}
+.nav-group{padding:0 8px;display:flex;flex-direction:column;align-items:stretch;gap:4px}
+.nav-item{justify-content:center;padding:0;height:36px;border-radius:6px;color:var(--muted);gap:0}
+.nav-item .nav-txt,.nav-item .tag{display:none}
+.nav-ic{width:auto;height:auto;background:none!important;border:0!important;color:inherit!important;box-shadow:none!important}
+.nav-ic svg{width:19px;height:19px}
+.nav-item:not(.active):hover{background:var(--panel-2);color:var(--ink)}
+.nav-item:hover .nav-ic{transform:none}
+.nav-item.active{background:var(--nav-active-bg);box-shadow:none;color:var(--accent)}
+.nav-foot{display:none}
+.rail-tip{position:fixed;left:58px;transform:translateY(-50%);z-index:80;pointer-events:none;background:var(--ink);color:var(--bg);font-size:12px;font-weight:500;padding:5px 9px;border-radius:4px;white-space:nowrap}
+
+/* Page heading: compact, no decorative tiles or eyebrows. */
+.page-head{margin-bottom:14px;align-items:center}
+.page-head h1{font-size:18px;font-weight:600;letter-spacing:-.1px;gap:0}
+.page-ic{display:none}
+.breadcrumb{display:none}
+.page-head p{font-size:13px;margin-top:3px}
+
+/* Panels: flat, hairline, small radius. */
+.panel{border-radius:var(--radius);box-shadow:none}
+.panel-h{padding:11px 16px;border-bottom:1px solid var(--line-soft)}
+.panel-h h2{font-size:13px;font-weight:600;letter-spacing:0}
+.panel-h .sub{font-size:12px}
+.panel-b{padding:16px}
+.hint{font-size:12px}
+
+/* Buttons: neutral filled, primary blue, compact. */
+.btn,.btn.sm{height:32px;min-width:0;padding:0 14px;border-radius:4px;font-size:13px;font-weight:500;background:var(--panel-2);border:1px solid transparent;color:var(--ink)}
+.btn:hover:not(:disabled){background:color-mix(in srgb,var(--panel-2) 80%,var(--ink));border-color:transparent;box-shadow:none;color:var(--ink)}
+.btn.icon-only{width:32px;height:32px}
+.btn.ghost{background:transparent;color:var(--accent)}
+.btn.ghost:hover:not(:disabled){background:var(--hover-bg);color:var(--hover-ink)}
+.btn.primary{background:var(--accent-deep);color:#ffffff}
+.btn.primary:hover:not(:disabled),:root[data-theme="dark"] .btn.primary:hover:not(:disabled){background:color-mix(in srgb,var(--accent-deep) 85%,#ffffff);color:#ffffff;box-shadow:none}
+.btn.danger,:root[data-theme="dark"] .btn.danger{background:transparent;border-color:color-mix(in srgb,var(--crit) 55%,transparent);color:var(--crit-ink)}
+.btn.danger:hover:not(:disabled),:root[data-theme="dark"] .btn.danger:hover:not(:disabled){background:var(--crit-soft);border-color:var(--crit);color:var(--crit-ink);box-shadow:none}
+.btn.good,:root[data-theme="dark"] .btn.good{background:transparent;border-color:var(--accent);color:var(--accent)}
+.btn.good:hover:not(:disabled),:root[data-theme="dark"] .btn.good:hover:not(:disabled){background:var(--hover-bg);border-color:var(--accent);color:var(--hover-ink);box-shadow:none}
+
+/* Inputs: filled, borderless until focus. */
+input[type=text],input[type=password],input[type=number],input[type=time],input[type=search],input[type=email],input[type=url],select,textarea{border-radius:4px;font-size:13px;padding:7px 10px}
+:root[data-theme="dark"] input:not([type=checkbox]):not([type=radio]):not(:disabled),
+:root[data-theme="dark"] select:not(:disabled),
+:root[data-theme="dark"] textarea:not(:disabled){background-color:var(--panel-2);border-color:var(--panel-2)}
+input:focus,select:focus,textarea:focus{box-shadow:none;border-color:var(--accent)}
+input[type=checkbox],input[type=radio]{width:15px;height:15px}
+.tsearch{border-radius:4px;font-size:13px;padding:6px 10px;background:var(--panel-2);border-color:transparent}
+
+/* Tabs: hairline segmented control, blue active label. */
+.seg{justify-content:flex-start;margin:0 0 14px;padding:2px;gap:0;border-radius:4px;background:transparent;border:1px solid var(--line)}
+.seg button{padding:5px 12px;border-radius:3px;font-size:13px;font-weight:500;color:var(--muted)}
+.seg button:not(.active):not(:disabled):hover{background:var(--panel-2);color:var(--ink)}
+.seg button.active,:root[data-theme="dark"] .seg button.active{background:var(--panel-2);box-shadow:none;color:var(--accent)}
+.seg.has-glider button.active{background:transparent}
+.seg-glider{border-radius:3px;background:var(--panel-2);box-shadow:none}
+.seg-inline{border:1px solid var(--line)}
+
+/* Forms */
+.form-row{padding:12px 0;grid-template-columns:260px minmax(0,1fr)}
+.form-row .lbl{font-size:13px}
+.ro-box{border-radius:4px;padding:8px 11px}
+.ro-row{font-size:13px}
+.help{width:15px;height:15px;font-size:10.5px;background:transparent;color:var(--accent);border:1px solid currentColor;box-shadow:none}
+.help:hover,.help:focus-visible{background:var(--accent);color:var(--on-accent)}
+.adv{border-radius:var(--radius)}
+.adv summary{font-size:13px;font-weight:500}
+
+/* Tables: dense rows, plain headers. */
+.clients{font-size:13px}
+.clients th{font-size:12.5px;letter-spacing:0;text-transform:none;font-weight:500;color:var(--ink);padding:9px 12px}
+.clients td{padding:7px 12px;height:33px}
+.clients tbody tr:not(.sel):hover{background:var(--panel-2)}
+.cname .mi{width:26px;height:26px;border-radius:4px;border:0;background:transparent}
+.cname .mi svg{width:17px;height:17px}
+.cname b{font-weight:500}
+
+/* Status chips and band chips: smaller, squarer. */
+.statechip,.bandchip{border-radius:3px;font-size:11.5px;font-weight:500;letter-spacing:0;padding:2px 6px}
+
+/* Dashboard cards: flat readouts. */
+.hcard{background:var(--panel);border-radius:var(--radius);padding:14px 16px;box-shadow:none}
+.hcard:hover{transform:none;box-shadow:none;border-color:var(--line-strong);background:color-mix(in srgb,var(--panel) 92%,var(--ink))}
+.hcard-ic,.hcard-ic[class*="tone-"]{width:auto;height:auto;background:none!important;border:0!important;color:var(--muted)!important}
+.hcard-title{font-size:13px;font-weight:500;color:var(--ink)}
+.hcard-hero{font-size:20px;font-weight:500;letter-spacing:-.2px}
+.hcard-stat{border-radius:4px}
+.hcard-stat .sk{font-size:11px;letter-spacing:0;text-transform:none;font-weight:500}
+.hcard-stat.down .sv{color:var(--rx)}
+.hcard-stat.up .sv,:root[data-theme="dark"] .hcard-stat.up .sv{color:var(--tx)}
+.tile{border-radius:var(--radius);box-shadow:none}
+.tile .k{text-transform:none;letter-spacing:0;font-weight:500}
+.tile .v{font-size:20px;font-weight:500}
+.tile .meter{height:3px}
+.tile .meter i{background:var(--ink-dim)}
+
+/* Overlays */
+.cmdbox,.modal,.drawer{border-radius:var(--radius)}
+.cmd-item .ci,.cmd-item .ci[class*="tone-"]{background:none!important;border:0!important;color:var(--muted)!important}
+.cmd-item.active{background:var(--panel-2)}
+.toast{border-radius:var(--radius);font-size:13.5px}
+.auth-card{border-radius:8px;box-shadow:none}
+.auth-hero{background:#0d1a33}
+:root[data-theme="dark"] .auth-hero{background:#0f1012}
+.auth-points li,.auth-pills span{border-radius:6px}
+
+/* Phone: the rail becomes the labelled drawer it was before (same 820px breakpoint as the drawer). */
+@media (max-width:820px){
+  /* Restate the phone rules this layer would otherwise override (minmax keeps the page inside a phone's edge). */
+  .app{grid-template-columns:minmax(0,1fr);grid-template-rows:44px 1fr}
+  .main{padding:16px 14px 24px}
+  .form-row{grid-template-columns:minmax(0,1fr);gap:8px}
+  .model small{display:none}
+  .topbar{gap:8px;padding:0 12px}
+  .model{min-width:0;overflow:hidden;text-overflow:ellipsis;display:block;line-height:44px}
+  .sidebar{width:264px;padding:16px 0}
+  .nav-label{height:auto;margin:0;background:none;font-size:11px;padding:10px 20px 4px;color:var(--muted)}
+  .nav-label:first-of-type{display:block}
+  .nav-group{padding:0 12px}
+  .nav-item{justify-content:flex-start;gap:11px;padding:0 10px;height:38px}
+  .nav-item .nav-txt{display:block}
+  .nav-item .tag{display:inline-block}
+  .nav-foot{display:block}
+  .rail-tip{display:none}
+  .model{padding:0 4px;border-right:0}
+  .topbar .pill{display:none}
+}
+
+/* Console dashboard: summary column + main area (two wrappers only; all panels unchanged). */
+.dash{display:grid;grid-template-columns:300px minmax(0,1fr);gap:12px;align-items:start}
+.dash-side .home-cards{grid-template-columns:1fr;gap:8px;margin:0}
+.dash-side .hcard{padding:12px 14px;gap:10px}
+.dash-main{min-width:0;display:flex;flex-direction:column;gap:12px}
+.dash-main > .panel,.dash-main > .grid{margin:0!important}
+.dash-main .map-grid{gap:12px}
+@media (max-width:1400px){.dash-main .map-grid{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:1100px){
+  .dash{grid-template-columns:minmax(0,1fr)}
+  .dash-side .home-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:600px){.dash-side .home-cards{grid-template-columns:minmax(0,1fr)}}
+
+/* Console dashboard summary column: one quiet panel, colour only for meaning (status, download, upload). */
+.dash-side .home-cards{gap:0;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+.dash-side .hcard{border:0;border-radius:0;background:transparent;border-bottom:1px solid var(--line-soft);padding:12px 14px;gap:8px}
+.dash-side .hcard:last-child{border-bottom:0}
+.dash-side .hcard:hover{background:var(--panel-2);border-color:var(--line-soft)}
+.dash-side .hcard-title{font-weight:500}
+.dash-side .hcard-hero{font-size:17px;color:var(--ink)}
+.dash-side .hcard-hero small{color:var(--muted);font-weight:400}
+.dash-side .hcard-foot{border-top:0;padding-top:0}
+.dash-side .hcard-chev{color:var(--faint)}
+/* Header status: coloured text only, no chip. */
+.dash-side .hcard-top .statechip{background:none;border:0;padding:0;font-size:12px;font-weight:500}
+.dash-side .hcard-top .statechip.st-ok{color:var(--good-ink)}
+.dash-side .hcard-top .statechip.st-sched{color:var(--warn-ink)}
+.dash-side .hcard-top .statechip.st-paused{color:var(--crit-ink)}
+.dash-side .hcard-top .chip{background:none;border:0;padding:0;margin:0;color:var(--muted);font-size:12px}
+/* Counts and bands: plain grey text. */
+.dash-side .hcard-chips{gap:4px 12px}
+.dash-side .hcard-chips .statechip,.dash-side .hcard-chips .bandchip,.dash-side .hcard-chips .chip{background:none!important;border:0;padding:0;margin:0;color:var(--muted)!important;font-size:12px;font-weight:400}
+/* Speed: values keep download blue / upload purple, boxes go flat. */
+.dash-side .hcard-split{gap:16px}
+.dash-side .hcard-stat{background:none;padding:0}
+.dash-side .hcard-stat .sk{color:var(--muted)}
+.dash-side .hcard-stat .sv{font-size:16px;font-weight:500}
+/* Meters: grey unless a threshold is crossed. */
+.dash-side .mbar{height:4px;border:0;background:var(--line)}
+.dash-side .mbar i,.dash-side .mbar i.ok{background:var(--ink-dim)}
+.dash-side .mbar i.warn{background:var(--warn)}
+.dash-side .mbar i.crit{background:var(--crit)}
+.dash-side .hmeter .ml{font-weight:400}
+.dash-side .hmeter .mv{font-weight:500;color:var(--ink)}
+
+/* ======================================================================
+   Quiet pass (UniFi restraint): fills off, colour only in text that carries
+   meaning, medium weights, hairlines. Appearance only.
+   ====================================================================== */
+/* Headings: medium, not bold. */
+.page-head h1{font-size:17px;font-weight:500}
+.page-head p{color:var(--muted)}
+.panel-h h2,.hcard-title,.form-row .lbl{font-weight:500}
+.cname b{font-weight:400}
+/* Page-header actions: hairline, not filled blocks. */
+.page-head .btn:not(.primary):not(.danger){background:transparent;border-color:var(--line-strong);color:var(--ink-dim);height:30px;padding:0 12px}
+.page-head .btn:not(.primary):not(.danger):hover:not(:disabled){background:var(--panel-2);color:var(--ink)}
+/* Status chips: coloured text, no fill. Band chips and plain chips: grey text. */
+.statechip{background:none!important;border:0!important;padding:0!important;font-weight:500}
+.st-ok{color:var(--good-ink)}
+.st-paused{color:var(--crit-ink)}
+.st-sched{color:var(--warn-ink)}
+.statechip.port-tier{color:var(--ink-dim)}
+.bandchip,.b5,.b24,.b6,.bwired,.bunk,
+:root[data-theme="dark"] .b5,:root[data-theme="dark"] .b24,:root[data-theme="dark"] .b6,:root[data-theme="dark"] .bwired{background:none;color:var(--ink-dim);padding:0;font-weight:400}
+.chip{background:transparent;border-color:var(--line);border-radius:3px;color:var(--ink-dim)}
+/* Help: a quiet outline that lights up on hover. */
+.help{color:var(--faint);border-color:var(--line-strong);background:transparent}
+.help:hover,.help:focus-visible{color:var(--on-accent);background:var(--accent);border-color:var(--accent)}
+/* Read-only labels: plain grey labels, not boxes. */
+.ro-tag{background:none!important;border:0!important;color:var(--muted)!important;font-weight:400;letter-spacing:0;justify-content:flex-start;padding:0;min-width:84px}
+/* Toggle: flat accent, smaller. */
+.toggle{width:38px;height:22px}
+.toggle .knob{width:16px;height:16px;box-shadow:none}
+.toggle input:checked + .track{background:var(--accent)}
+.toggle input:checked ~ .knob{left:19px}
+/* Topology: neutral nodes, thin links; colour stays only on the band links. */
+.topo .nbg-router{fill:var(--panel-2);stroke:var(--line-strong);stroke-width:1.5}
+.topo .router-ic{color:var(--ink)}
+.topo .nbg.hub{fill:var(--panel);stroke-width:1.5}
+.node:hover .nbg,.node.sel .nbg,.node:focus-visible .nbg,.node:hover .nbg-router,.node.sel .nbg-router,.node:focus-visible .nbg-router{stroke:var(--accent);stroke-width:1.5}
+.node:hover .nbg.hub,.node.sel .nbg.hub,.node:focus-visible .nbg.hub{stroke-width:2}
+.link{opacity:.45}
+.devicon{border-radius:6px;border:0}
+.devicon svg{color:var(--ink-dim)}
+/* Ports: white labels; the tier colour stays on the small link bars. */
+.port-lbl{font-weight:500;letter-spacing:0}
+.port-lbl .pname,.port-lbl .pname.is-wan{color:var(--muted)}
+.port-lbl .pspd{color:var(--ink)}
+/* Meters across the app: flat. */
+.mbar{border:0;background:var(--line)}
+.mbar i,.mbar i.ok{background:var(--ink-dim)}
+.mbar i.warn{background:var(--warn)}
+.mbar i.crit{background:var(--crit)}
+.tile .meter i{background:var(--ink-dim)}
+/* Cards on hub pages: same flat treatment as panels. */
+.hcard{border-color:var(--line)}
+.hcard-hero{font-weight:500}
+/* Row actions inside tables: hairline buttons so repeated actions don't shout. */
+.clients .btn:not(.primary):not(.danger),.mcard .btn:not(.primary):not(.danger){background:transparent;border-color:var(--line);color:var(--ink-dim);height:28px;padding:0 10px}
+.clients .btn:not(.primary):not(.danger):hover:not(:disabled),.mcard .btn:not(.primary):not(.danger):hover:not(:disabled){background:var(--panel-2);color:var(--ink);border-color:var(--line-strong)}
+
+/* Dashboard gateway summary (UniFi-style left column). */
+.dash-side{display:flex;flex-direction:column;gap:12px}
+.gw-panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px 14px}
+.gw-head{display:flex;align-items:center;gap:10px;height:30px}
+.gw-dev rect{fill:var(--ink)}
+.gw-dev .slot{fill:var(--accent)}
+.gw-name{font-size:14px;font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gw-icbtn{margin-left:auto;width:28px;height:28px;display:grid;place-items:center;border:0;border-radius:4px;background:none;color:var(--muted);cursor:pointer}
+.gw-icbtn:hover{background:var(--panel-2);color:var(--ink)}
+.gw-icbtn:focus-visible,.gw-sec:focus-visible,.gw-out:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.gw-chain{display:flex;align-items:center;gap:5px;height:28px;margin:2px 0 4px;color:var(--accent)}
+.gw-chain b{color:var(--ink);font-weight:500;font-size:12.5px}
+.gw-chain i{flex:1 1 auto;min-width:8px;border-top:1px dotted var(--faint)}
+.gw-chain i.solid{border-top:1px solid var(--faint)}
+.gw-kv{display:grid;grid-template-columns:auto minmax(0,1fr);margin:0;font-size:13px}
+.gw-kv dt{color:var(--ink);height:28px;display:flex;align-items:center;gap:2px;white-space:nowrap}
+.gw-kv dd{margin:0;color:var(--muted);height:28px;display:flex;align-items:center;justify-content:flex-end;gap:6px;text-align:right;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.gw-kv dd.warn{color:var(--warn-ink)}
+.gw-kv dd.crit{color:var(--crit-ink)}
+.gw-kv .rx{color:var(--rx)}
+.gw-kv .tx{color:var(--tx)}
+.gw-kv .u{color:var(--faint);font-size:12px}
+.gw-tag{font-size:10.5px;color:var(--warn-ink);border:1px solid color-mix(in srgb,var(--warn) 45%,transparent);border-radius:3px;padding:0 4px;line-height:16px}
+.gw-sec{all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;padding:10px 0 4px;border-top:1px solid var(--line-soft);font-size:13px;font-weight:500;color:var(--ink);cursor:pointer}
+.gw-sec.first{margin-top:0;padding-top:2px;border-top:0}
+.gw-sec:hover > span:first-child{color:var(--accent)}
+.gw-sec > span:first-child::after{content:"›";margin-left:6px;color:var(--faint)}
+.gw-state{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:400;color:var(--muted)}
+.gw-state i{width:6px;height:6px;border-radius:50%;background:var(--faint)}
+.gw-state.ok i{background:var(--good)}
+.gw-state.warn i{background:var(--warn)}
+.gw-state.bad i{background:var(--crit)}
+.gw-state.bad{color:var(--crit-ink)}
+.gw-actions{display:grid;gap:8px;margin-top:12px}
+.gw-out{all:unset;box-sizing:border-box;height:32px;display:flex;align-items:center;justify-content:center;gap:7px;border:1px solid var(--accent);border-radius:4px;color:var(--accent);font-size:13px;cursor:pointer}
+.gw-out:hover{background:var(--hover-bg)}
+@media (max-width:1100px){.dash-side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}}
+@media (max-width:600px){.dash-side{grid-template-columns:minmax(0,1fr)}}

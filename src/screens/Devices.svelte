@@ -443,13 +443,12 @@
   .renamebtn:hover { opacity: 1; color: var(--hover-ink); background: var(--hover-bg); }
   .renamebox { display: inline-flex; gap: 6px; align-items: center; }
   .nameden { min-width: 140px; padding: 5px 8px; font-size: 14px; }
-  .conn-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 11px 20px; border-bottom: 1px solid var(--line-soft); background: color-mix(in srgb, var(--panel-2) 45%, var(--panel)); }
-  .conn-lbl { font-size: 11.5px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; color: var(--muted); }
-  .conn-pills { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
-  .conn-pill { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--ink-dim); font-size: 13px; font-weight: 600; cursor: pointer; transition: .14s; }
-  .conn-pill:hover:not(.active) { background: var(--hover-bg); border-color: var(--accent); color: var(--hover-ink); }
-  .conn-pill.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-deep); box-shadow: inset 0 0 0 1px var(--accent); }
-  :global(:root[data-theme="dark"]) .conn-pill.active { color: #7aa3f2; }
+  .conn-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 9px 16px; border-bottom: 1px solid var(--line-soft); background: transparent; }
+  .conn-lbl { font-size: 12px; font-weight: 500; color: var(--muted); }
+  .conn-pills { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .conn-pill { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px; border-radius: 4px; border: 1px solid transparent; background: var(--panel-2); color: var(--ink-dim); font-size: 12.5px; font-weight: 500; cursor: pointer; transition: .14s; }
+  .conn-pill:hover:not(.active) { color: var(--ink); border-color: var(--line-strong); }
+  .conn-pill.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
   .conn-pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .cdot { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; }
   .ccnt { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -464,9 +463,9 @@
       gap: 10px 12px;
       padding: 13px 14px;
       border: 1px solid var(--line);
-      border-radius: 13px;
+      border-radius: var(--radius);
       background: var(--panel);
-      box-shadow: var(--shadow-sm);
+      box-shadow: none;
     }
     .devtable tbody td { padding: 0; border-bottom: 0; }
     .devtable tbody td:first-child { grid-column: 1 / -1; }

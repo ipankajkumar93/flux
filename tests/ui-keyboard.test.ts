@@ -150,12 +150,14 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.doesNotMatch(mapSrc, /selected\s*=\s*c\.id/);
   assert.match(mapSrc, /port-tier \$\{spTier\.cls\}/);
   assert.match(mapSrc, /`\$\{spSpd\} · Connected`/);
-  assert.match(mapSrc, /tone-indigo/);
-  assert.match(mapSrc, /tone-teal/);
-  assert.match(mapSrc, /tone-slate/);
+  // Console-style gateway summary replaced the six tinted cards; the same facts and links must remain.
+  assert.match(mapSrc, /class="gw-panel"/);
+  for (const dest of ['wan', 'wireless', 'devices', 'firewall', 'admin', 'speedlog', 'doctor']) {
+    assert.match(mapSrc, new RegExp(`go\\('${dest}'\\)`));
+  }
   assert.match(mapSrc, /Sessions/);
   assert.match(mapSrc, /Active firewall and NAT network sessions/);
-  assert.match(mapSrc, /WAN IP: \{wan\.ipv4\}/);
+  assert.match(mapSrc, /<dt>WAN IP<\/dt>/);
   assert.match(read('src/screens/Wan.svelte'), /<span class="ro-tag">Public IP<\/span>/);
   assert.match(read('src/lib/mockUbus.ts'), /'192\.168\.0\.210'/);
   assert.match(read('src/components/Help.svelte'), /use:portal/);
