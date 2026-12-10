@@ -82,7 +82,7 @@ export async function runChecks(): Promise<Finding[]> {
   //    alert/emerg; getLog strips the syslog facility). Catches things like a flapping STA uplink (BEACON-LOSS).
   try {
     const log = await getLog(200);
-    const errs = log.filter((e) => e.priority <= 3);
+    const errs = log.filter((e) => e.priority <= 3 && !isRoutineErrLevelMessage(e.msg));
     if (errs.length) {
       out.push({
         id: 'log',
@@ -117,4 +117,16 @@ export function _selfCheck(): void {
   console.assert(overall([S('ok'), S('ok')]) === 'ok', 'all ok -> ok');
   console.assert(overall([S('ok'), S('warn')]) === 'warn', 'any warn -> warn');
   console.assert(overall([S('warn'), S('crit')]) === 'crit', 'any crit -> crit');
+}
+
+/** BusyBox logs some routine events at err level (LOG_ERR), so every OpenWrt router
+ *  has them. Seen on 25.12.6: "crond[915]: crond (busybox 1.37.0) started, log level 7"
+ *  and "passwd: password for root changed by root". They are not problems. */
+const ROUTINE_ERR_LEVEL = [
+  /^crond\[\d+\]: crond \(busybox [^)]*\) started, log level \d+/,
+  /^passwd: password for \S+ changed by \S+/
+];
+export function isRoutineErrLevelMessage(msg: string): boolean {
+  const m = String(msg ?? '').trim();
+  return ROUTINE_ERR_LEVEL.some((re) => re.test(m));
 }

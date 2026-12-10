@@ -16,6 +16,7 @@
   import { toast } from '../lib/toast';
   import { session, go } from '../lib/stores';
   import { registerUnsavedGuard } from '../lib/unsaved';
+  import { call } from '../lib/ubus';
 
   let cfg: SysCfg | null = null;
   let orig = '';
@@ -57,7 +58,12 @@
   let home = false;
   let homeBusy = false;
   let hasLuci = false;
-  if (typeof fetch !== 'undefined') fetch('/cgi-bin/luci', { method: 'HEAD' }).then((r) => (hasLuci = r.ok)).catch(() => {});
+  // LuCI's ucode dispatcher answers HEAD with 403 even when installed (seen on 25.12.6),
+  // so probing over HTTP both misses LuCI and logs an error. Check for its CGI entry instead.
+  // VERIFY: ubus call file stat '{"path":"/www/cgi-bin/luci"}'
+  call<any>('file', 'stat', { path: '/www/cgi-bin/luci' }, { retries: 0 })
+    .then((r) => (hasLuci = !!r?.type))
+    .catch(() => (hasLuci = false));
 
   async function load() {
     loading = true;

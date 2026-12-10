@@ -6,6 +6,10 @@ export interface RcService {
   desc: string;
   enabled: boolean;
   running: boolean;
+  /** false when the script leaves no background process behind (e.g. firewall:
+   *  fw4 loads nftables rules and exits; boot/done run once at startup). For those
+   *  "not running" is normal and must not read as "Stopped". */
+  daemon: boolean;
   startOrder?: number;
 }
 
@@ -38,6 +42,11 @@ export async function listServices(): Promise<{ available: boolean; services: Rc
   try {
     // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","rc","list",{}]}'
     const r = await call<Record<string, any>>('rc', 'list', {});
+    // procd's view tells a stopped daemon from a script with no daemon at all:
+    // rc.list reports `running: false` for both, but service.list shows the former
+    // with an `instances` table and the latter (e.g. firewall) without one.
+    // VERIFY: ubus call service list '{"name":"firewall"}'  -> { "firewall": {} } (25.12.6)
+    const procd = await call<Record<string, any>>('service', 'list', {}, { retries: 0 }).catch(() => null);
     const out: RcService[] = [];
     for (const [name, info] of Object.entries<any>(r ?? {})) {
       if (!info || typeof info !== 'object') continue;
@@ -46,6 +55,7 @@ export async function listServices(): Promise<{ available: boolean; services: Rc
         desc: FRIENDLY_DESC[name] ?? '',
         enabled: !!info.enabled,
         running: !!info.running,
+        daemon: isDaemon(info, procd?.[name], procd != null),
         startOrder: typeof info.start === 'number' ? info.start : undefined
       });
     }
@@ -54,6 +64,17 @@ export async function listServices(): Promise<{ available: boolean; services: Rc
   } catch {
     return { available: false, services: [] };
   }
+}
+
+/** Whether an init script normally keeps a background process running. */
+export function isDaemon(rcInfo: any, procdEntry: any, procdKnown: boolean): boolean {
+  if (rcInfo?.running === true) return true;
+  // rpcd only reports `running` for procd-style scripts; plain scripts (boot, done)
+  // run once and exit.
+  if (!rcInfo || !('running' in rcInfo)) return false;
+  // procd-style script with no instances registered: it applies config and exits.
+  if (procdKnown && procdEntry && typeof procdEntry === 'object' && !procdEntry.instances) return false;
+  return true;
 }
 
 export type RcAction = 'start' | 'stop' | 'restart' | 'enable' | 'disable';

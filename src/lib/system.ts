@@ -99,12 +99,21 @@ export function normalizeTimezoneChoice(list: TzEntry[], cfg: Pick<SysCfg, 'zone
   };
 }
 
+/** Router clock as a Unix timestamp. luci-base renamed the method between releases:
+ *  25.12 has `luci.getUnixtime` (verified 25.12.6), 24.10 has `luci.getLocaltime`
+ *  (verified 24.10.5); both return { result: <epoch seconds> }. */
 export async function getLocalTime(): Promise<number | null> {
-  try {
-    // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","luci","getLocaltime",{}]}'
-    const r = await call<{ result?: number }>('luci', 'getLocaltime', {});
-    return typeof r?.result === 'number' ? r.result : null;
-  } catch { return null; }
+  for (const method of ['getUnixtime', 'getLocaltime']) {
+    try {
+      // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","luci","getUnixtime",{}]}'
+      const r = await call<{ result?: number }>('luci', method, {}, { retries: 0 });
+      return typeof r?.result === 'number' ? r.result : null;
+    } catch (e: any) {
+      // METHOD_NOT_FOUND (3): older/newer luci-base, try the other name.
+      if (e?.code !== 3) return null;
+    }
+  }
+  return null;
 }
 
 export async function syncTimeWithBrowser(): Promise<void> {

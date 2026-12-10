@@ -132,6 +132,7 @@ const MOCK_STAGED_CHANGES: Record<string, any[][]> = {};
 let mockCpuBusy = 0, mockCpuIdle = 0;
 let rxCounter = 42_000_000, txCounter = 18_000_000;
 let mockFluxVersion = '0.1.0-r1';
+let mockPendingRollback: { uci: Record<string, any>; changes: Record<string, unknown[][]> } | null = null;
 let mockAddSeq = 1;
 let mockWanEvents = [
   { ts: now - 172800, iface: 'probe', action: 'down', ip: '1.1.1.1', durationSec: 0, latencyMs: 0, anyWanUp: 0, source: 'probe' },
@@ -265,13 +266,29 @@ export function mockCall(object: string, method: string, params: Record<string, 
       if (!hasChanges) {
         throw Object.assign(new Error('NO_DATA'), { code: 5 });
       }
+      // Like rpcd: a rollback-protected apply keeps the old config and the applied
+      // edits so `uci rollback` can restore both.
+      mockPendingRollback = params?.rollback
+        ? { uci: structuredClone(MOCK_UCI), changes: structuredClone(MOCK_STAGED_CHANGES) }
+        : null;
       Object.assign(MOCK_UCI, structuredClone(MOCK_STAGED_UCI));
       for (const k of Object.keys(MOCK_STAGED_CHANGES)) delete MOCK_STAGED_CHANGES[k];
       return {};
     }
     case 'uci.confirm':
-    case 'uci.rollback':
+      if (!mockPendingRollback) throw Object.assign(new Error('NO_DATA'), { code: 5 });
+      mockPendingRollback = null;
       return {};
+    case 'uci.rollback': {
+      if (!mockPendingRollback) throw Object.assign(new Error('NO_DATA'), { code: 5 });
+      // rpcd restores the files and puts the rolled-back edits back into the session's
+      // staging area (verified on OpenWrt 25.12.6).
+      for (const k of Object.keys(MOCK_UCI)) delete MOCK_UCI[k];
+      Object.assign(MOCK_UCI, mockPendingRollback.uci);
+      Object.assign(MOCK_STAGED_CHANGES, mockPendingRollback.changes);
+      mockPendingRollback = null;
+      return {};
+    }
     case 'uci.revert': {
       const { config } = (params ?? {}) as any;
       const cfg = String(config || '');
@@ -447,7 +464,10 @@ export function mockCall(object: string, method: string, params: Record<string, 
       return {
         dnsmasq: { enabled: true, running: true },
         odhcpd: { enabled: true, running: true },
-        firewall: { enabled: true, running: true },
+        // Real 25.12.6: fw4 loads nftables rules and exits, so rc reports running:false
+        // and service.list has no instances for it; plain scripts carry no `running`.
+        firewall: { enabled: true, running: false, start: 19 },
+        boot: { enabled: true, start: 10, stop: 90 },
         dropbear: { enabled: true, running: true },
         uhttpd: { enabled: true, running: true },
         sqm: { enabled: true, running: true },
@@ -455,8 +475,15 @@ export function mockCall(object: string, method: string, params: Record<string, 
         usteer: { enabled: true, running: true },
         umdns: { enabled: true, running: true }
       };
+    case 'service.list': {
+      const daemons = ['dnsmasq', 'odhcpd', 'dropbear', 'uhttpd', 'sqm', 'vnstat', 'usteer', 'umdns'];
+      const out: Record<string, unknown> = { firewall: {} };
+      for (const d of daemons) out[d] = { instances: { instance1: { running: true, pid: 1000 + d.length } } };
+      return out;
+    }
     case 'rc.init':
       return {};
+    case 'luci.getUnixtime':
     case 'luci.getLocaltime':
       return { result: Math.floor(Date.now() / 1000) };
     case 'luci.getLEDs':

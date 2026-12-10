@@ -3,7 +3,7 @@
 // startRollbackConfirm(): verifies router reachability and calls uciConfirm,
 // or the router auto-reverts if the browser cannot reach it in time.
 import { writable } from 'svelte/store';
-import { call, uciConfirm, uciRollback } from './ubus';
+import { call, uciConfirm, uciRevert, uciRollback } from './ubus';
 import { isIpv4 } from './validate';
 import { toast } from './toast';
 
@@ -176,5 +176,22 @@ async function doRevert(runId = activeRunId) {
   } catch {
     /* router auto-reverts on its own timer */
   }
+  // rpcd's rollback restores the old config files AND puts the rolled-back edits
+  // back into this session's staging area (as LuCI's "unsaved changes"). Flux
+  // already applied everything it had staged, so whatever is staged now is exactly
+  // what was just reverted: drop it, or the screen re-reads the reverted values
+  // and the next Apply silently re-applies them.
+  // VERIFY: ubus call uci changes '{"ubus_rpc_session":"SID"}'  -> {} after revert
+  await discardRolledBackChanges();
   cb?.();
+}
+
+async function discardRolledBackChanges(): Promise<void> {
+  try {
+    await uciRevert();
+  } catch {
+    /* Router unreachable (e.g. LAN IP moved): its own timer still restores the files.
+       Any leftovers stay staged and the pre-apply check reports them before the next
+       Apply commits anything. */
+  }
 }
