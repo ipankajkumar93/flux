@@ -268,7 +268,7 @@
   .pm-port-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
   .pm-port-name { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 14px; }
   .pm-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--line); display: inline-block; }
-  .pm-dot.up { background: var(--dot-good); box-shadow: 0 0 0 2px color-mix(in srgb, var(--dot-good) 24%, transparent), 0 0 6px color-mix(in srgb, var(--dot-good) 55%, transparent); }
+  .pm-dot.up { background: var(--dot-good); }
   .pm-spd { font-size: 12px; color: var(--muted); font-weight: 500; }
   .pm-badge {
     font-size: 12px;
@@ -278,7 +278,7 @@
     border: 1px solid var(--line);
     color: var(--muted);
   }
-  .pm-badge.good { color: var(--good); border-color: color-mix(in srgb, var(--good) 45%, var(--line)); }
+  .pm-badge.good { color: var(--good-ink); border-color: color-mix(in srgb, var(--good) 45%, var(--line)); }
   .pm-badge.accent { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
   .pm-owner { font-size: 12.5px; color: var(--ink-dim); min-height: 18px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
   .pm-segbtns {
@@ -330,7 +330,7 @@
     padding: 2px 8px;
     border-radius: 999px;
   }
-  .pm-pill.direct { background: color-mix(in srgb, var(--good) 16%, transparent); color: var(--good); }
+  .pm-pill.direct { background: color-mix(in srgb, var(--good) 16%, transparent); color: var(--good-ink); }
   .pm-pill.trunk { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
   .pm-dash { color: var(--muted); }
 </style>

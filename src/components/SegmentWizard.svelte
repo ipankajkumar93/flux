@@ -692,7 +692,7 @@
     white-space: nowrap;
   }
   .sw-step.done { color: var(--ink); }
-  .sw-step.done .sw-num { background: var(--good-soft); color: var(--good); }
+  .sw-step.done .sw-num { background: var(--good-soft); color: var(--good-ink); }
   .sw-step.active {
     background: var(--panel);
     color: var(--ink);
@@ -803,7 +803,7 @@
   }
   .sw-band-chip.on { border-color: var(--accent); }
   .sw-band-chip small { color: var(--muted); }
-  .sw-band-chip small.over { color: var(--crit); font-weight: 700; }
+  .sw-band-chip small.over { color: var(--crit-ink); font-weight: 700; }
   .sw-flags { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12.5px; color: var(--ink-dim); }
   .sw-flags label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
   .sw-review { display: flex; flex-direction: column; gap: 10px; font-size: 13px; }

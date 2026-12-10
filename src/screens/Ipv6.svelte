@@ -57,7 +57,7 @@
 {#if loading}
   <div class="panel"><div class="panel-b" style="color:var(--muted);text-align:center;padding:44px">Reading configuration…</div></div>
 {:else if error || !cfg}
-  <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit);margin:0 0 14px">{error}</p><button class="btn primary" on:click={load}>Retry</button></div></div>
+  <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit-ink);margin:0 0 14px">{error}</p><button class="btn primary" on:click={load}>Retry</button></div></div>
 {:else}
   <div class="panel" style="max-width:720px">
     <div class="panel-h">
@@ -95,7 +95,7 @@
                      style="flex:1;min-width:160px" />
               <button class="btn sm" type="button" on:click={addDns}>Add</button>
             </div>
-            {#if dnsErr}<p class="hint" style="margin:0;color:var(--crit)">{dnsErr}</p>{/if}
+            {#if dnsErr}<p class="hint" style="margin:0;color:var(--crit-ink)">{dnsErr}</p>{/if}
           </div>
         </div>
       {/if}

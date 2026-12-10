@@ -158,7 +158,7 @@
     {#if loading}
       <div class="panel-b" style="color:var(--muted);text-align:center;padding:40px">Reading log…</div>
     {:else if error}
-      <div class="panel-b" style="color:var(--crit)">{error}</div>
+      <div class="panel-b" style="color:var(--crit-ink)">{error}</div>
     {:else if tab === 'syslog'}
       <div class="logbox" bind:this={listEl}>
         {#each filtered as e}

@@ -35,6 +35,6 @@
   .boot-splash {
     position: fixed;
     inset: 0;
-    background: var(--bg, #f6f3ec);
+    background: var(--bg, #eef2f7);
   }
 </style>

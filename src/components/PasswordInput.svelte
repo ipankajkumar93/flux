@@ -144,7 +144,7 @@
     box-shadow: var(--shadow);
     font-size: 12px;
     line-height: 1.45;
-    color: var(--crit);
+    color: var(--crit-ink);
     white-space: normal;
     pointer-events: none;
     animation: page-in .14s ease;

@@ -1,28 +1,25 @@
 <script lang="ts">
-  import { onDestroy, onMount, tick } from 'svelte';
+  import { onDestroy } from 'svelte';
   import Icon from './Icon.svelte';
   import { nav, type NavItem } from '../lib/nav';
   import { plugins, buildNav } from '../lib/plugins';
   import { route, go } from '../lib/stores';
-  import { syncNavGlider } from '../lib/uiMotion';
 
   export let open: boolean = false;
   export let onNavigate: () => void = () => {};
 
   const version = __APP_VERSION__;
-  let navEl: HTMLElement | undefined;
-  let gliderEl: HTMLElement | undefined;
 
   $: groups = buildNav(nav, $plugins);
-  $: if (navEl && gliderEl && ($route || groups)) {
-    tick().then(() => syncNavGlider(navEl, gliderEl));
+
+  // Desktop rail shows icons only, so each item gets a tooltip on hover/focus.
+  let tip: { label: string; y: number } | null = null;
+  function showTip(e: Event, label: string) {
+    const el = e.currentTarget as HTMLElement;
+    const r = el.getBoundingClientRect();
+    tip = { label, y: r.top + r.height / 2 };
   }
-  onMount(() => {
-    tick().then(() => syncNavGlider(navEl, gliderEl, true));
-    const onResize = () => syncNavGlider(navEl, gliderEl, true);
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  });
+  function hideTip() { tip = null; }
 
   function isActive(item: NavItem, cur: string): boolean {
     if (item.id === cur) return true;
@@ -30,6 +27,7 @@
   }
 
   function navigate(id: string) {
+    hideTip();
     go(id);
     onNavigate();
   }
@@ -46,13 +44,22 @@
   <div class="nav-backdrop" role="presentation" on:click={onNavigate}></div>
 {/if}
 
-<nav bind:this={navEl} class="sidebar has-glider" class:open aria-label="Main navigation">
-  <span bind:this={gliderEl} class="nav-glider" aria-hidden="true"></span>
+<nav class="sidebar" class:open aria-label="Main navigation" on:scroll={hideTip}>
   {#each groups as group}
     <div class="nav-label">{group.label}</div>
     <div class="nav-group">
       {#each group.items as item}
-        <button class="nav-item" class:active={isActive(item, $route)} on:click={() => navigate(item.id)}>
+        <button
+          class="nav-item"
+          class:active={isActive(item, $route)}
+          aria-label={item.label}
+          aria-current={isActive(item, $route) ? 'page' : undefined}
+          on:click={() => navigate(item.id)}
+          on:mouseenter={(e) => showTip(e, item.label)}
+          on:mouseleave={hideTip}
+          on:focus={(e) => showTip(e, item.label)}
+          on:blur={hideTip}
+        >
           <span class="nav-ic tone-{item.tone ?? 'accent'}" aria-hidden="true">
             <Icon name={item.icon} size={16} />
           </span>
@@ -69,3 +76,6 @@
     <a class="gh" href="https://github.com/ipankajkumar93/flux" target="_blank" rel="noopener"><svg><use href="#i-github" /></svg> GitHub</a>
   </div>
 </nav>
+{#if tip && !open}
+  <div class="rail-tip" role="presentation" style="top:{tip.y}px">{tip.label}</div>
+{/if}

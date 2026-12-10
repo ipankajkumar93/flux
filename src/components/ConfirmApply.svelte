@@ -62,9 +62,9 @@
   .dlg p { margin: 0 0 14px; color: var(--ink-dim); font-size: 14px; line-height: 1.55; }
   .ca-warn { margin: 0 0 14px; padding: 10px 12px 10px 26px; border-radius: 10px; background: rgba(247,144,9,.1); border: 1px solid rgba(247,144,9,.32); color: var(--ink); font-size: 13.5px; display: grid; gap: 4px; }
   .cd-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
-  .cd { font-size: 14px; color: var(--warn); font-weight: 600; font-variant-numeric: tabular-nums; }
-  .probe { font-size: 12.5px; color: var(--good); font-weight: 600; }
-  .probe.bad { color: var(--crit); }
+  .cd { font-size: 14px; color: var(--warn-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .probe { font-size: 12.5px; color: var(--good-ink); font-weight: 600; }
+  .probe.bad { color: var(--crit-ink); }
   .cd-bar { height: 5px; border-radius: 4px; background: var(--line-soft); overflow: hidden; margin-bottom: 18px; }
   .cd-bar i { display: block; height: 100%; background: var(--warn); transition: width .9s linear; }
   .row { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }

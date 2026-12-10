@@ -154,7 +154,7 @@
   :global(:root[data-theme="dark"]) .ti-chip { color: #93c5fd; }
   .ti-chip.bad {
     background: rgba(220, 38, 38, .12);
-    color: var(--crit);
+    color: var(--crit-ink);
     border-color: color-mix(in srgb, var(--crit) 45%, transparent);
   }
   .ti-x {

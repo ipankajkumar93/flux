@@ -737,8 +737,8 @@ export function keyProblem(encryption: string, key: string, band: WBand = '?', e
 
 export function pwStrength(k: string): { label: string; color: string } {
   const chk = inspectPassword(k, { maxLen: 63 });
-  if (chk.disallowedHint) return { label: 'Invalid char', color: 'var(--crit)' };
-  if (!chk.valid) return { label: 'Weak', color: 'var(--crit)' };
-  if (k.length < 12) return { label: 'Fair', color: 'var(--warn)' };
-  return { label: 'Strong', color: 'var(--good)' };
+  if (chk.disallowedHint) return { label: 'Invalid char', color: 'var(--crit-ink)' };
+  if (!chk.valid) return { label: 'Weak', color: 'var(--crit-ink)' };
+  if (k.length < 12) return { label: 'Fair', color: 'var(--warn-ink)' };
+  return { label: 'Strong', color: 'var(--good-ink)' };
 }

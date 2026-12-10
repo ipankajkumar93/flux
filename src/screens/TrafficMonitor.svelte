@@ -190,7 +190,7 @@
 </div>
 
 {#if error}
-  <div class="panel"><div class="panel-b" style="color:var(--crit)">{error}</div></div>
+  <div class="panel"><div class="panel-b" style="color:var(--crit-ink)">{error}</div></div>
 {:else}
   <div class="traffic-big">
     <div class="tbox"><div class="k"><i style="background:var(--accent)"></i> {isWan ? 'Download' : 'Received'}</div><div class="v">{dFmt.val}<small> {dFmt.unit}</small></div></div>

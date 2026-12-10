@@ -19,7 +19,7 @@
       cleanup = p.mount(container, api);
     } catch (e) {
       container.innerHTML =
-        '<div class="panel"><div class="panel-b" style="color:var(--crit)">This plugin failed to render.</div></div>';
+        '<div class="panel"><div class="panel-b" style="color:var(--crit-ink)">This plugin failed to render.</div></div>';
       console.warn('[flux] plugin mount error:', p.id, e);
     }
   }

@@ -3,18 +3,15 @@ import { guardNavigation, hasUnsavedChanges } from './unsaved';
 import { resolveRoute } from './nav';
 import type { DeviceKind } from './clients';
 
-// ---- Theme (light default, dark = Merlin look) -----------------------------
+// ---- Theme (console style: dark default; a saved choice always wins) ------
 export type Theme = 'light' | 'dark';
 
 function readTheme(): Theme {
   try {
     const t = localStorage.getItem('flux-theme');
     if (t === 'light' || t === 'dark') return t;
-    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches) {
-      return 'dark';
-    }
   } catch { /* storage may be unavailable (Node shims in lib-checks, etc.) */ }
-  return 'light';
+  return 'dark';
 }
 
 export const theme = writable<Theme>(readTheme());

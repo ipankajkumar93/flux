@@ -52,7 +52,7 @@
       <div style="flex:1 1 180px;min-width:0"><b style="font-size:15px">Choose a network to extend</b><div class="hint">Scan for nearby Wi-Fi the router can see.</div></div>
       <button class="btn" style="margin-left:auto" on:click={doScan} disabled={scanning}>{scanning ? 'Scanning…' : scanned ? 'Rescan' : 'Scan'}</button>
     </div>
-    {#if scanError}<p class="hint" style="color:var(--crit)">{scanError}</p>{/if}
+    {#if scanError}<p class="hint" style="color:var(--crit-ink)">{scanError}</p>{/if}
     {#each results as n}
       <button class="devrow2 devlist-row" style="width:100%;text-align:left;cursor:pointer" on:click={() => pick(n)}>
         <span class="sig" style="color:var(--accent)">{#each bars(n.signal) as on, i}<i class:on style="height:{(i + 1) * 3 + 2}px"></i>{/each}</span>

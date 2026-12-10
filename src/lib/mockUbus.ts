@@ -549,6 +549,23 @@ export function mockCall(object: string, method: string, params: Record<string, 
             interfaces: ifaces.map((name: string, idx: number) => ({
               name,
               traffic: {
+                // Demo-only 5-minute (24 h) and hourly (7 d) buckets with an evening peak.
+                fiveminute: Array.from({ length: 288 }, (_, i) => {
+                  const ts = Math.floor(Date.now() / 300000) * 300 - (287 - i) * 300;
+                  const h = new Date(ts * 1000).getHours() + new Date(ts * 1000).getMinutes() / 60;
+                  const base = 1.5 + 6 * Math.max(0, Math.sin(((h - 7) / 16) * Math.PI)) + (h >= 19 && h <= 23 ? 9 : 0);
+                  const wob = 0.6 + 0.4 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.37));
+                  const spike = i % 97 === 40 ? 4 : 1;
+                  const rxMbps = base * wob * spike * (idx === 0 ? 1 : 0.4);
+                  return { timestamp: ts, rx: Math.round((rxMbps * 1e6 * 300) / 8), tx: Math.round((rxMbps * 0.22 * 1e6 * 300) / 8) };
+                }),
+                hour: Array.from({ length: 168 }, (_, i) => {
+                  const ts = Math.floor(Date.now() / 3600000) * 3600 - (167 - i) * 3600;
+                  const h = new Date(ts * 1000).getHours();
+                  const base = 1.2 + 5 * Math.max(0, Math.sin(((h - 7) / 16) * Math.PI)) + (h >= 19 && h <= 23 ? 7 : 0);
+                  const rxMbps = base * (0.7 + 0.3 * Math.abs(Math.sin(i * 0.9))) * (idx === 0 ? 1 : 0.4);
+                  return { timestamp: ts, rx: Math.round((rxMbps * 1e6 * 3600) / 8), tx: Math.round((rxMbps * 0.22 * 1e6 * 3600) / 8) };
+                }),
                 day: Array.from({ length: 7 }, (_, d) => ({
                   date: { year: 2026, month: 12, day: 3 + d },
                   rx: (idx === 0 ? 4_200_000_000 : 1_800_000_000) + d * 650_000_000,

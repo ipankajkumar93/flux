@@ -184,7 +184,7 @@
         <p style="margin:0;font-weight:600">{updStep || 'Updating…'}</p>
         <p class="hint" style="margin:6px 0 0">Keep this page open. It reloads automatically when finished.</p>
       {:else if updPhase === 'done'}
-        <p style="margin:0;font-weight:600;color:var(--good)">Updated. Reloading…</p>
+        <p style="margin:0;font-weight:600;color:var(--good-ink)">Updated. Reloading…</p>
       {:else if upd?.problem}
         <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
           <div class="caution" style="margin:0;flex:1;min-width:220px"><Icon name="i-pkg" size={20} /><span>{upd.problem}</span></div>
@@ -210,7 +210,7 @@
         <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
           <div style="flex:1;min-width:220px">
             {#if upd}
-              <div style="font-weight:600;color:var(--good)">Flux is up to date.</div>
+              <div style="font-weight:600;color:var(--good-ink)">Flux is up to date.</div>
             {:else}
               <span class="hint">Check the package feed for a newer version of Flux.</span>
             {/if}
@@ -221,7 +221,7 @@
           </button>
         </div>
       {/if}
-      {#if updError}<p class="hint" style="color:var(--crit);margin:10px 0 0">{updError}</p>{/if}
+      {#if updError}<p class="hint" style="color:var(--crit-ink);margin:10px 0 0">{updError}</p>{/if}
     </div>
   </div>
 
@@ -356,7 +356,7 @@
 
 <style>
   .appgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(225px, 100%), 1fr)); gap: 12px; }
-  .appcard { text-align: left; padding: 13px 14px; border: 1px solid var(--line-soft); border-radius: 12px; background: var(--panel-2); display: flex; flex-direction: column; }
+  .appcard { text-align: left; padding: 13px 14px; border-radius: 12px; background: var(--panel-2); display: flex; flex-direction: column; }
   .appname { font-weight: 700; font-size: 14.5px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
   .apphint { color: var(--muted); font-size: 13px; margin-top: 4px; flex: 1; }
   .appbadge { margin-left: 7px; font-size: 11px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase; color: var(--accent-deep); background: var(--accent-soft); padding: 2px 7px; border-radius: 999px; vertical-align: middle; }

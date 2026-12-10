@@ -19,15 +19,16 @@
 <meta name="twitter:image" content="https://ipankajkumar93.github.io/flux/og.png">
 <style>
   :root{
-    --bg:#f6f3ec; --panel:#fcfbf8; --panel-2:#efeae0;
-    --line:#e3ddd2; --line-soft:#ece7dd;
-    --ink:#1f1d1a; --ink-dim:#565149; --muted:#6b655b;
-    --accent:#2e6be6; --accent-deep:#1f56c9; --accent-soft:#e8effc;
+    --bg:#eef2f7; --panel:#ffffff; --panel-2:#f2f5f9;
+    --line:#d9e0ea; --line-soft:#e6ebf2;
+    --ink:#121926; --ink-dim:#3e4859; --muted:#525d70;
+    --accent:#2e6be6; --accent-deep:#1f56c9; --accent-soft:#e6eefc;
     --good:#1f9d55; --warn:#c77414; --crit:#c84040;
+    --good-ink:#147040; --violet-ink:#6d28d9;
     --violet:#7c3aed; --cyan:#0284c7; --indigo:#4f46e5; --teal:#0d9488;
     --code:#111318; --code-ink:#f1f4f9; --code-muted:#8b93a6;
-    --shadow:0 4px 18px rgba(31,29,26,.08),0 1px 3px rgba(31,29,26,.05);
-    --shadow-lg:0 22px 52px -22px rgba(31,29,26,.22);
+    --shadow:0 1px 2px rgba(16,24,40,.05);
+    --shadow-lg:0 1px 2px rgba(16,24,40,.06),0 24px 48px -20px rgba(16,24,40,.28);
     color-scheme:light dark;
   }
   @media (prefers-color-scheme:dark){
@@ -37,9 +38,10 @@
       --ink:#e9ecf1; --ink-dim:#b8c0cc; --muted:#919aa8;
       --accent:#5b8def; --accent-deep:#7aa3f2; --accent-soft:#1c2a45;
       --good:#3fb97f; --warn:#e5a44b; --crit:#e46868;
+      --good-ink:#3fb97f; --violet-ink:#a78bfa;
       --violet:#a78bfa; --cyan:#38bdf8; --indigo:#818cf8; --teal:#2dd4bf;
       --code:#0b0d11; --code-ink:#e9ecf1; --code-muted:#828b9c;
-      --shadow:0 8px 26px rgba(0,0,0,.45);
+      --shadow:0 1px 2px rgba(0,0,0,.5);
       --shadow-lg:0 26px 60px -22px rgba(0,0,0,.78);
     }
   }
@@ -49,14 +51,13 @@
     margin:0;
     font:15.5px/1.62 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
     color:var(--ink);
-    background:
-      radial-gradient(960px 540px at 92% -8%, color-mix(in srgb,var(--accent) 11%,transparent), transparent 58%),
-      radial-gradient(640px 420px at 8% 12%, color-mix(in srgb,var(--cyan) 7%,transparent), transparent 60%),
-      var(--bg);
-    background-attachment:fixed;
+    background:var(--bg);
     -webkit-font-smoothing:antialiased;
   }
-  a{color:var(--accent-deep)}
+  a{color:var(--accent-deep);text-underline-offset:.18em}
+  ::selection{background:color-mix(in srgb,var(--accent) 24%,transparent)}
+  h1,h2,h3{text-wrap:balance}
+  p,li,figcaption{text-wrap:pretty}
   img{max-width:100%;height:auto;display:block}
   code{
     font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
@@ -91,12 +92,12 @@
     text-decoration:none;border:1px solid var(--line);transition:.15s;white-space:nowrap;cursor:pointer;
   }
   .btn-primary{
-    background:linear-gradient(180deg,#2e6be6,#1f56c9);border-color:transparent;color:#fff;
-    box-shadow:0 8px 22px -10px color-mix(in srgb,var(--accent) 65%,transparent);
+    background:#1f56c9;border-color:transparent;color:#fff;
+    box-shadow:0 1px 2px rgba(16,24,40,.12);
   }
   .btn-primary:hover{
-    color:#fff;filter:brightness(1.07);
-    box-shadow:0 10px 26px -8px color-mix(in srgb,var(--accent) 70%,transparent);
+    color:#fff;background:#1847aa;
+    box-shadow:0 1px 2px rgba(16,24,40,.12),0 6px 14px -6px rgba(16,24,40,.35);
     transform:translateY(-1px);
   }
   .btn-ghost{background:var(--panel);color:var(--ink)}
@@ -107,19 +108,8 @@
   .hero{padding:3.4rem 0 3.2rem}
   .hero .wrap{display:grid;grid-template-columns:minmax(0,0.94fr) minmax(0,1.36fr);gap:2.25rem;align-items:center}
   .hero .wrap > *,.grid3 > *,.install-grid > *,.gal > *,.pkg-grid > *{min-width:0}
-  .eyebrow{
-    display:inline-flex;align-items:center;gap:8px;padding:5px 12px;border-radius:999px;
-    background:color-mix(in srgb,var(--good) 12%,var(--panel));
-    border:1px solid color-mix(in srgb,var(--good) 28%,var(--line));
-    color:var(--ink-dim);font-weight:700;letter-spacing:.03em;font-size:.78rem;
-  }
-  .pulse{
-    width:8px;height:8px;border-radius:50%;background:var(--good);
-    box-shadow:0 0 0 3px color-mix(in srgb,var(--good) 24%,transparent);
-    flex:0 0 auto;
-  }
-  h1{font-size:clamp(2.15rem,4.3vw,3.3rem);line-height:1.07;letter-spacing:-.03em;margin:.85rem 0 1rem}
-  h1 em{font-style:normal;color:var(--accent)}
+  h1{font-size:clamp(2.15rem,4.3vw,3.3rem);line-height:1.07;letter-spacing:-.03em;margin:0 0 1rem}
+  h1 em{font-style:normal;color:var(--accent-deep)}
   .lead{font-size:1.08rem;color:var(--ink-dim);margin:0 0 1.45rem;max-width:54ch}
   .cta{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.6rem;align-items:stretch}
   .cta .btn{width:100%;padding:.72rem .5rem;font-size:.89rem;min-height:44px}
@@ -130,39 +120,23 @@
   .shot img{width:100%;border-radius:13px}
   .facts{display:flex;flex-wrap:wrap;gap:.55rem 1.25rem;margin-top:1.45rem;color:var(--muted);font-size:.88rem}
   .facts span{display:inline-flex;align-items:center;gap:5px}
-  .facts span::before{content:"✓";color:var(--good);font-weight:700}
+  .facts span::before{content:"";width:8px;height:4px;margin:0 3px 3px 1px;border-left:2px solid var(--good-ink);border-bottom:2px solid var(--good-ink);transform:rotate(-45deg)}
 
   /* Sections & cards */
   section{padding:3.6rem 0}
   section.alt{background:var(--panel);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
-  .sec-k{font-size:.76rem;font-weight:700;text-transform:uppercase;letter-spacing:1.4px;color:var(--accent-deep);margin-bottom:.35rem}
   h2{font-size:clamp(1.55rem,2.9vw,2.15rem);letter-spacing:-.025em;margin:0 0 .45rem}
   .sub{color:var(--ink-dim);margin:0 0 2rem;font-size:1.02rem;max-width:70ch}
-  .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.15rem}
-  .card{
-    background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:1.35rem;
-    box-shadow:var(--shadow);transition:border-color .16s,transform .16s;
-  }
-  section.alt .card{background:var(--bg)}
-  .card:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--line));transform:translateY(-2px)}
-  .card h3{margin:.15rem 0 .45rem;font-size:1.05rem}
-  .card p{margin:0;color:var(--ink-dim);font-size:.93rem}
+  .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 2.5rem}
+  .feat{display:grid;grid-template-columns:auto 1fr;column-gap:.85rem;align-items:start;padding:1.5rem 0;border-top:1px solid var(--line)}
+  .feat h3{margin:.3rem 0 .4rem;font-size:1.2rem;letter-spacing:-.01em}
+  .feat p{grid-column:2;margin:0;color:var(--ink-dim);font-size:.94rem}
 
-  /* Semantic Icon Badges matching Flux App */
-  .ic{
-    width:40px;height:40px;border-radius:11px;margin-bottom:.8rem;
-    background:color-mix(in srgb,var(--accent) 14%,transparent);
-    color:var(--accent-deep);
-    border:1px solid color-mix(in srgb,var(--accent) 24%,transparent);
-    display:grid;place-items:center;
-  }
-  .ic svg{width:20px;height:20px}
-  .ic.tone-cyan{background:color-mix(in srgb,var(--cyan) 14%,transparent);color:var(--cyan);border-color:color-mix(in srgb,var(--cyan) 26%,transparent)}
-  .ic.tone-good{background:color-mix(in srgb,var(--good) 14%,transparent);color:var(--good);border-color:color-mix(in srgb,var(--good) 26%,transparent)}
-  .ic.tone-violet{background:color-mix(in srgb,var(--violet) 14%,transparent);color:var(--violet);border-color:color-mix(in srgb,var(--violet) 26%,transparent)}
-  .ic.tone-indigo{background:color-mix(in srgb,var(--indigo) 14%,transparent);color:var(--indigo);border-color:color-mix(in srgb,var(--indigo) 26%,transparent)}
-  .ic.tone-warn{background:color-mix(in srgb,var(--warn) 15%,transparent);color:var(--warn);border-color:color-mix(in srgb,var(--warn) 28%,transparent)}
-  .ic.tone-teal{background:color-mix(in srgb,var(--teal) 14%,transparent);color:var(--teal);border-color:color-mix(in srgb,var(--teal) 26%,transparent)}
+  /* Feature icons: a coloured leading glyph, aligned to the heading */
+  .ic{width:22px;height:22px;margin-top:.45rem;color:var(--accent-deep);display:grid;place-items:center}
+  .ic svg{width:22px;height:22px}
+  .ic.tone-cyan{color:var(--cyan)} .ic.tone-good{color:var(--good-ink)} .ic.tone-violet{color:var(--violet)}
+  .ic.tone-indigo{color:var(--indigo)} .ic.tone-warn{color:var(--warn)} .ic.tone-teal{color:var(--teal)}
 
   /* Install & Packages */
   .install-grid{display:grid;grid-template-columns:1fr 1fr;gap:1.15rem}
@@ -184,12 +158,12 @@
   pre .k{color:#60a5fa;font-weight:700}
 
   .pkg-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem;margin-top:1.35rem}
-  .pkg{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:1.05rem 1.15rem}
+  .pkg{background:var(--bg);border-radius:14px;padding:1.05rem 1.15rem}
   .pkg-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:.35rem}
   .pkg b{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.95rem}
   .badge{font-size:.72rem;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent-deep)}
-  .badge.good{background:color-mix(in srgb,var(--good) 14%,transparent);color:var(--good)}
-  .badge.violet{background:color-mix(in srgb,var(--violet) 14%,transparent);color:var(--violet)}
+  .badge.good{background:color-mix(in srgb,var(--good) 14%,transparent);color:var(--good-ink)}
+  .badge.violet{background:color-mix(in srgb,var(--violet) 14%,transparent);color:var(--violet-ink)}
   .pkg p{margin:0;font-size:.89rem;color:var(--ink-dim)}
 
   /* Gallery */
@@ -215,18 +189,20 @@
   .more-shots[open] summary{margin-bottom:1.25rem}
 
   /* Compare */
-  .table-wrap{width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;background:var(--bg);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}
+  .table-wrap{width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
   table{width:100%;min-width:540px;border-collapse:collapse;background:transparent}
   th,td{padding:.9rem 1.05rem;text-align:left;border-bottom:1px solid var(--line);vertical-align:top;font-size:.94rem}
-  th{background:var(--panel-2);font-weight:700}
+  th{font-weight:700;font-size:.82rem;color:var(--muted);border-bottom:1.5px solid var(--line)}
+  td:first-child{font-weight:600;color:var(--ink)}
+  td{color:var(--ink-dim)}
   tr:last-child td{border-bottom:0}
-  td.y{color:var(--good);font-weight:600}
+  td.y{color:var(--ink);font-weight:600}
 
   .callout{
-    border-left:4px solid var(--accent);background:var(--panel);border-top:1px solid var(--line);
-    border-right:1px solid var(--line);border-bottom:1px solid var(--line);
-    padding:1.05rem 1.3rem;border-radius:12px;color:var(--ink-dim);box-shadow:var(--shadow);
+    background:var(--accent-soft);border:1px solid color-mix(in srgb,var(--accent) 22%,transparent);
+    padding:1.05rem 1.3rem;border-radius:12px;color:var(--ink-dim);
   }
+  .callout b{color:var(--ink)}
   footer{
     background:var(--panel);border-top:1px solid var(--line);
     padding:3rem 0 2.2rem;color:var(--muted);font-size:.9rem;
@@ -301,7 +277,6 @@
 
 <header class="hero"><div class="wrap">
   <div>
-    <div class="eyebrow"><span class="pulse" aria-hidden="true"></span> OpenWrt 25.12+ · Runs alongside LuCI</div>
     <h1>Router control, <em>without the maze.</em></h1>
     <p class="lead">Flux gives OpenWrt 25.12+ routers an offline-first visual UI with plain-language workflows, VLAN Segments, Speed &amp; Uptime monitoring, LED Config, and timed anti-lockout rollback over native <code>ubus</code>, <code>rpcd</code>, and UCI.</p>
     <div class="cta">
@@ -314,41 +289,40 @@
     </div>
   </div>
   <div class="shot">
-    <img src="screenshots/network-map.png?v=20261209" alt="Flux Network Map — live status cards, physical port speeds, topology and router info">
+    <img src="screenshots/network-map.png?v=20261210" alt="Flux Network Map — live status cards, physical port speeds, topology and router info">
   </div>
 </div></header>
 
 <section id="features"><div class="wrap">
-  <div class="sec-k">Capabilities</div>
   <h2>Everything OpenWrt offers, organized clearly</h2>
   <p class="sub">Self-explanatory screens with inline <b>?</b> help, collapsible advanced options, and <b>Where to verify in LuCI</b> breadcrumbs on every page.</p>
   <div class="grid3">
-    <div class="card">
+    <div class="feat">
       <div class="ic tone-cyan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3"/></svg></div>
       <h3>Overview &amp; Physical Ports</h3>
       <p>Public + private WAN IP status, color-coded <code>100M</code>/<code>1G</code>/<code>2.5G</code>/<code>10G</code> port links with learned MACs, active firewall Sessions, and live topology.</p>
     </div>
-    <div class="card">
+    <div class="feat">
       <div class="ic tone-good"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l8 3v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5z"/><path d="M9 12l2 2 4-4"/></svg></div>
       <h3>Anti-Lockout Safety</h3>
       <p>Risky LAN, WAN, Wi-Fi, VLAN Segment, and Firewall edits apply with timed rollback confirmation, management-path checks, and concurrent LuCI edit guards.</p>
     </div>
-    <div class="card">
+    <div class="feat">
       <div class="ic tone-violet"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="3" width="8" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-2h12v2"/></svg></div>
       <h3>Segments, Guest &amp; IoT VLANs</h3>
       <p>Provision isolated Guest, IoT, Kids, or Camera VLANs across DSA ports and SSIDs, with automatic subnet clash detection and flat-bridge migration.</p>
     </div>
-    <div class="card">
+    <div class="feat">
       <div class="ic tone-indigo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8.8a16 16 0 0120 0M5 12.3a11 11 0 0114 0M8.5 15.8a6 6 0 017 0"/><circle cx="12" cy="19.5" r="1.2" fill="currentColor"/></svg></div>
       <h3>Wi-Fi, Mesh &amp; Operation Mode</h3>
       <p>Per-band and All-Bands SSIDs, 6 GHz WPA3, Channel Scanner, Wired Dumb AP, Wireless WDS/Repeater mode, QR sharing, and <code>flux-mesh</code>.</p>
     </div>
-    <div class="card">
+    <div class="feat">
       <div class="ic tone-warn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/></svg></div>
       <h3>Devices, Parental &amp; Firewall</h3>
       <p>Independent Pause Internet, overnight Parental Schedules, per-device Bandwidth Limits, Block/Kick/Wake, <code>fw4</code> zones, WireGuard, OpenVPN, Tailscale, and Adblock.</p>
     </div>
-    <div class="card">
+    <div class="feat">
       <div class="ic tone-teal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l5-5 4 4 7-8"/><path d="M16 8h4v4"/></svg></div>
       <h3>Speed, Uptime &amp; System Tools</h3>
       <p>RAM-friendly WAN outage &amp; speed tests (<code>speedtest-netperf</code> / <code>iperf3</code>), CAKE SQM, LED Night Mode, USB SMB/DLNA, <code>apk</code> updates, and kernel/system logs.</p>
@@ -357,7 +331,6 @@
 </div></section>
 
 <section class="alt" id="install"><div class="wrap">
-  <div class="sec-k">Installation</div>
   <h2>Install in 60 seconds</h2>
   <p class="sub">Built for <b>OpenWrt 25.12+</b> (<code>apk</code>). Run on your router via SSH or <b>LuCI → System → Custom Commands</b>.</p>
   <div class="install-grid">
@@ -406,43 +379,41 @@ apk update &amp;&amp; <span class="k">apk add flux-full</span></pre>
 </div></section>
 
 <section id="tour"><div class="wrap">
-  <div class="sec-k">Visual Tour</div>
   <h2>Screenshots</h2>
   <p class="sub">Captured directly from Flux — or launch the <a href="demo/">Interactive Live Demo</a> to test every screen and drawer in your browser.</p>
   <div class="gal">
-    <figure><img loading="lazy" src="screenshots/login.png?v=20261209" alt="Flux Login Screen"><figcaption><b>Sign-In.</b> Clean offline authentication talking directly to OpenWrt <code>ubus</code> sessions.</figcaption></figure>
-    <figure><img loading="lazy" src="screenshots/network-map.png?v=20261209" alt="Overview — Network Map"><figcaption><b>Network Map.</b> Public + WAN IP status cards, active Sessions, and color-coded 100M/1G/2.5G/10G physical ports.</figcaption></figure>
-    <figure><img loading="lazy" src="screenshots/topology-devices.png?v=20261209" alt="Topology, This Router and Connected Devices"><figcaption><b>Topology &amp; Connected Devices.</b> Live 5 GHz, 2.4 GHz, and Wired device tree paired with double-NAT aware WAN details and inline status badges.</figcaption></figure>
-    <figure><img loading="lazy" src="screenshots/wireless.png?v=20261209" alt="Main Wi-Fi settings"><figcaption><b>Main Wi-Fi.</b> Multi-band / All-Bands SSIDs, operating frequency mode, channel, width, and WPA2/WPA3 security.</figcaption></figure>
-    <figure><img loading="lazy" src="screenshots/devices.png?v=20261209" alt="Devices screen"><figcaption><b>Devices.</b> Filter by Parental, Limited, or Blocked status, kick Wi-Fi clients, and send Wake-on-LAN packets in one row.</figcaption></figure>
-    <figure><img loading="lazy" src="screenshots/device-drawer.png?v=20261209" alt="Device Inspector Drawer"><figcaption><b>Per-Device Controls Drawer.</b> Set fixed IP reservations, per-device Mbps caps, Pause Internet, Block Internet, and Wake-on-LAN.</figcaption></figure>
-    <figure><img loading="lazy" src="screenshots/guest-wifi.png?v=20261209" alt="Guest Wi-Fi"><figcaption><b>Guest Wi-Fi.</b> Master on/off toggle, separate 2.4 &amp; 5 GHz SSIDs, client isolation, and QR code sharing.</figcaption></figure>
-    <figure><img loading="lazy" src="screenshots/iot-wifi.png?v=20261209" alt="IoT Wi-Fi"><figcaption><b>IoT Wi-Fi.</b> Dedicated 2.4 GHz smart-home SSID (optional 5 GHz off) with one-way LAN firewall isolation.</figcaption></figure>
-    <figure><img loading="lazy" src="screenshots/channel-scanner.png?v=20261209" alt="Channel Scanner"><figcaption><b>Channel Scanner.</b> Nearby AP congestion bars and 1-click switch to the clearest channel.</figcaption></figure>
-    <figure><img loading="lazy" src="screenshots/operation-mode.png?v=20261209" alt="Operation Mode"><figcaption><b>Operation Mode.</b> Switch cleanly between Main Router, Wired Access Point, and Wireless AP / Bridge.</figcaption></figure>
+    <figure><img loading="lazy" src="screenshots/login.png?v=20261210" alt="Flux Login Screen"><figcaption><b>Sign-In.</b> Clean offline authentication talking directly to OpenWrt <code>ubus</code> sessions.</figcaption></figure>
+    <figure><img loading="lazy" src="screenshots/network-map.png?v=20261210" alt="Overview — Network Map"><figcaption><b>Network Map.</b> Public + WAN IP status cards, active Sessions, and color-coded 100M/1G/2.5G/10G physical ports.</figcaption></figure>
+    <figure><img loading="lazy" src="screenshots/topology-devices.png?v=20261210" alt="Topology, This Router and Connected Devices"><figcaption><b>Topology &amp; Connected Devices.</b> Live 5 GHz, 2.4 GHz, and Wired device tree paired with double-NAT aware WAN details and inline status badges.</figcaption></figure>
+    <figure><img loading="lazy" src="screenshots/wireless.png?v=20261210" alt="Main Wi-Fi settings"><figcaption><b>Main Wi-Fi.</b> Multi-band / All-Bands SSIDs, operating frequency mode, channel, width, and WPA2/WPA3 security.</figcaption></figure>
+    <figure><img loading="lazy" src="screenshots/devices.png?v=20261210" alt="Devices screen"><figcaption><b>Devices.</b> Filter by Parental, Limited, or Blocked status, kick Wi-Fi clients, and send Wake-on-LAN packets in one row.</figcaption></figure>
+    <figure><img loading="lazy" src="screenshots/device-drawer.png?v=20261210" alt="Device Inspector Drawer"><figcaption><b>Per-Device Controls Drawer.</b> Set fixed IP reservations, per-device Mbps caps, Pause Internet, Block Internet, and Wake-on-LAN.</figcaption></figure>
+    <figure><img loading="lazy" src="screenshots/guest-wifi.png?v=20261210" alt="Guest Wi-Fi"><figcaption><b>Guest Wi-Fi.</b> Master on/off toggle, separate 2.4 &amp; 5 GHz SSIDs, client isolation, and QR code sharing.</figcaption></figure>
+    <figure><img loading="lazy" src="screenshots/iot-wifi.png?v=20261210" alt="IoT Wi-Fi"><figcaption><b>IoT Wi-Fi.</b> Dedicated 2.4 GHz smart-home SSID (optional 5 GHz off) with one-way LAN firewall isolation.</figcaption></figure>
+    <figure><img loading="lazy" src="screenshots/channel-scanner.png?v=20261210" alt="Channel Scanner"><figcaption><b>Channel Scanner.</b> Nearby AP congestion bars and 1-click switch to the clearest channel.</figcaption></figure>
+    <figure><img loading="lazy" src="screenshots/operation-mode.png?v=20261210" alt="Operation Mode"><figcaption><b>Operation Mode.</b> Switch cleanly between Main Router, Wired Access Point, and Wireless AP / Bridge.</figcaption></figure>
   </div>
   <details class="more-shots">
     <summary>Show 13 more screenshots (Mesh, WAN, LAN, Segments, Speed, QoS, Parental, VPN, Doctor, Software, LEDs &amp; Setup)</summary>
     <div class="gal">
-      <figure><img loading="lazy" src="screenshots/mesh.png?v=20261209" alt="Mesh Wi-Fi"><figcaption><b>Mesh Wi-Fi.</b> Seamless 802.11r/k/v roaming and multi-node mesh controller or satellite onboarding.</figcaption></figure>
-      <figure><img loading="lazy" src="screenshots/wan.png?v=20261209" alt="Internet WAN status and config"><figcaption><b>Internet (WAN).</b> Live Public IP + WAN IP, subnet, gateway, active DNS, connectivity test, and DHCP/PPPoE/VLAN config.</figcaption></figure>
-      <figure><img loading="lazy" src="screenshots/lan.png?v=20261209" alt="Local Network IP and DHCP"><figcaption><b>Local Network (LAN).</b> Router IP, subnet mask, From/To DHCP pool range, lease duration, and custom Option 6 DNS.</figcaption></figure>
-      <figure><img loading="lazy" src="screenshots/dns-local-names.png?v=20261209" alt="DNS and Local Names"><figcaption><b>DNS &amp; Local Names.</b> Cloudflare, Quad9, Google &amp; AdGuard DNS presets, rebind protection, and local hostnames.</figcaption></figure>
-      <figure><img loading="lazy" src="screenshots/segments.png?v=20261209" alt="Network Segments"><figcaption><b>Network Segments.</b> Isolated Guest, IoT, Kids, Cameras, and Servers VLAN templates with DSA port mapping.</figcaption></figure>
-      <figure><img loading="lazy" src="screenshots/speed-uptime.png?v=20261209" alt="Speed and Uptime monitor"><figcaption><b>Speed &amp; Uptime.</b> WAN availability percentage, outage log, and <code>speedtest-netperf</code> / <code>iperf3</code> speed history.</figcaption></figure>
-      <figure><img loading="lazy" src="screenshots/qos.png?v=20261209" alt="Smart Queue QoS"><figcaption><b>QoS (Smart Queue).</b> CAKE SQM download and upload shaping to keep calls and gaming responsive.</figcaption></figure>
-      <figure><img loading="lazy" src="screenshots/parental.png?v=20261209" alt="Parental Controls"><figcaption><b>Parental Controls.</b> Simultaneous Pause Internet, Block Internet, overnight schedules, and bandwidth limits per device.</figcaption></figure>
-      <figure><img loading="lazy" src="screenshots/vpn.png?v=20261209" alt="VPN settings"><figcaption><b>VPN.</b> WireGuard server/client setup, OpenVPN, policy routing, and Tailscale.</figcaption></figure>
-      <figure><img loading="lazy" src="screenshots/doctor.png?v=20261209" alt="Network Doctor"><figcaption><b>Network Doctor.</b> Read-only checks for WAN reachability, CGNAT detection, memory health, Wi-Fi, and system log errors.</figcaption></figure>
-      <figure><img loading="lazy" src="screenshots/software.png?v=20261209" alt="Software and updates"><figcaption><b>Software &amp; Updates.</b> Flux self-updates, 1-click Feature Apps, and OpenWrt <code>apk</code> package management.</figcaption></figure>
-      <figure><img loading="lazy" src="screenshots/leds.png?v=20261209" alt="LED Configuration"><figcaption><b>LED Configuration.</b> Master LED controls, triggers, interval timers, and LuCI-style network device picker.</figcaption></figure>
-      <figure><img loading="lazy" src="screenshots/wizard.png?v=20261209" alt="Guided Setup Wizard"><figcaption><b>Guided Setup Wizard.</b> 4-step router onboarding with hostname, timezone, WAN, and 12+ character password validation.</figcaption></figure>
+      <figure><img loading="lazy" src="screenshots/mesh.png?v=20261210" alt="Mesh Wi-Fi"><figcaption><b>Mesh Wi-Fi.</b> Seamless 802.11r/k/v roaming and multi-node mesh controller or satellite onboarding.</figcaption></figure>
+      <figure><img loading="lazy" src="screenshots/wan.png?v=20261210" alt="Internet WAN status and config"><figcaption><b>Internet (WAN).</b> Live Public IP + WAN IP, subnet, gateway, active DNS, connectivity test, and DHCP/PPPoE/VLAN config.</figcaption></figure>
+      <figure><img loading="lazy" src="screenshots/lan.png?v=20261210" alt="Local Network IP and DHCP"><figcaption><b>Local Network (LAN).</b> Router IP, subnet mask, From/To DHCP pool range, lease duration, and custom Option 6 DNS.</figcaption></figure>
+      <figure><img loading="lazy" src="screenshots/dns-local-names.png?v=20261210" alt="DNS and Local Names"><figcaption><b>DNS &amp; Local Names.</b> Cloudflare, Quad9, Google &amp; AdGuard DNS presets, rebind protection, and local hostnames.</figcaption></figure>
+      <figure><img loading="lazy" src="screenshots/segments.png?v=20261210" alt="Network Segments"><figcaption><b>Network Segments.</b> Isolated Guest, IoT, Kids, Cameras, and Servers VLAN templates with DSA port mapping.</figcaption></figure>
+      <figure><img loading="lazy" src="screenshots/speed-uptime.png?v=20261210" alt="Speed and Uptime monitor"><figcaption><b>Speed &amp; Uptime.</b> WAN availability percentage, outage log, and <code>speedtest-netperf</code> / <code>iperf3</code> speed history.</figcaption></figure>
+      <figure><img loading="lazy" src="screenshots/qos.png?v=20261210" alt="Smart Queue QoS"><figcaption><b>QoS (Smart Queue).</b> CAKE SQM download and upload shaping to keep calls and gaming responsive.</figcaption></figure>
+      <figure><img loading="lazy" src="screenshots/parental.png?v=20261210" alt="Parental Controls"><figcaption><b>Parental Controls.</b> Simultaneous Pause Internet, Block Internet, overnight schedules, and bandwidth limits per device.</figcaption></figure>
+      <figure><img loading="lazy" src="screenshots/vpn.png?v=20261210" alt="VPN settings"><figcaption><b>VPN.</b> WireGuard server/client setup, OpenVPN, policy routing, and Tailscale.</figcaption></figure>
+      <figure><img loading="lazy" src="screenshots/doctor.png?v=20261210" alt="Network Doctor"><figcaption><b>Network Doctor.</b> Read-only checks for WAN reachability, CGNAT detection, memory health, Wi-Fi, and system log errors.</figcaption></figure>
+      <figure><img loading="lazy" src="screenshots/software.png?v=20261210" alt="Software and updates"><figcaption><b>Software &amp; Updates.</b> Flux self-updates, 1-click Feature Apps, and OpenWrt <code>apk</code> package management.</figcaption></figure>
+      <figure><img loading="lazy" src="screenshots/leds.png?v=20261210" alt="LED Configuration"><figcaption><b>LED Configuration.</b> Master LED controls, triggers, interval timers, and LuCI-style network device picker.</figcaption></figure>
+      <figure><img loading="lazy" src="screenshots/wizard.png?v=20261210" alt="Guided Setup Wizard"><figcaption><b>Guided Setup Wizard.</b> 4-step router onboarding with hostname, timezone, WAN, and 12+ character password validation.</figcaption></figure>
     </div>
   </details>
 </div></section>
 
 <section class="alt"><div class="wrap">
-  <div class="sec-k">Side by Side</div>
   <h2>Flux vs. LuCI</h2>
   <p class="sub">Use both seamlessly — Flux reads and writes the exact same <code>/etc/config/*</code> files and <code>ubus</code> APIs as LuCI.</p>
   <div class="table-wrap">

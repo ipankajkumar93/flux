@@ -4,6 +4,19 @@ All notable changes to Flux will be documented here under `[Unreleased]` and pro
 
 ## [Unreleased]
 
+### Changed
+- **Console UI** (inspired by UniFi's console patterns): dark-first theme with a matching light theme (a saved light choice is respected), 44px top bar, 52px icon rail with tooltips (the phone drawer keeps its labels), flat hairline panels, medium-weight type, and colour reserved for meaning (status text, download blue, upload purple). Inter (Latin subset, 48 KB, SIL OFL) is bundled locally; no network fonts.
+- **Dashboard**: the six summary cards became one gateway summary column (router, link counts, system rows, Internet block, Speed Test and Network Doctor shortcuts, Wi-Fi / Devices / Security), with the same data and destinations.
+- **Accessibility**: WCAG AA text contrast fixed across both themes (status text, placeholders, buttons, sign-in panel).
+- **Website**: same palette, simpler feature list and comparison table; gallery screenshots regenerated from the demo build.
+
+### Added
+- **Internet Activity graph** on the dashboard: Live (samples the existing 5 s WAN poll while the page is open), 24h and 7d from `vnstat` 5-minute and hourly series (the same `vnstat --json` call Usage History uses; no new ACL entries), hover readout, and a WAN health bar from the `flux.monitor` outage log.
+
+### Known Limitations
+- 24h / 7d graphs need `vnstat` 2.x monitoring the WAN interface; without it the graph offers a link to set up usage history. The Live view resets on page reload.
+- No latency line yet: the only latency source is the `flux.monitor` probe, which records outage events, so it is not polled from the page.
+
 ## [0.1.0] - 2026-12-07
 
 ### Supported OpenWrt Release

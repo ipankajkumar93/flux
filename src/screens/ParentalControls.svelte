@@ -349,7 +349,7 @@
 {#if loading}
   <div class="panel"><div class="panel-b" style="display:grid;gap:12px"><div class="skel" style="height:120px"></div></div></div>
 {:else if error}
-  <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit);margin:0 0 14px">{error}</p><button class="btn primary" on:click={loadAll}>Retry</button></div></div>
+  <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit-ink);margin:0 0 14px">{error}</p><button class="btn primary" on:click={loadAll}>Retry</button></div></div>
 {:else}
   <div class="pc-grid">
     <div class="panel">
@@ -439,7 +439,7 @@
               </div>
             </div>
           </div>
-          {#if schedEnabled && days.length === 0}<p class="hint" style="color:var(--warn);margin:4px 0 0">Select at least one day.</p>{/if}
+          {#if schedEnabled && days.length === 0}<p class="hint" style="color:var(--warn-ink);margin:4px 0 0">Select at least one day.</p>{/if}
           {#if !$session.readOnly}
             <div class="form-actions">
               {#if selRule}<button class="btn" on:click={removeLimits} disabled={busy}>Remove all limits</button>{/if}
@@ -451,7 +451,7 @@
             <div class="pc-bw-head">
               <div>
                 <b>Bandwidth limit</b>
-                <div class="hint" style={flowOffloading ? 'color:var(--warn);margin-top:2px' : 'margin-top:2px'}>
+                <div class="hint" style={flowOffloading ? 'color:var(--warn-ink);margin-top:2px' : 'margin-top:2px'}>
                   {flowOffloading
                     ? 'Software Flow Offloading is active in Firewall and may bypass this limit.'
                     : 'Software Flow Offloading may bypass this limit.'}
