@@ -1,11 +1,11 @@
-import { call, callBatch, uciGet, uciSet, uciAdd, uciDelete, uciApply, UbusError } from './ubus';
+import { call, callBatch, defaultUbusClient, setVolatileGatewayPassword, uciGet, uciSet, uciAdd, uciDelete, uciApply, UbusError, type UbusClient } from './ubus';
 import { rebootingState } from './stores';
 
 export interface SysCfg { id: string; hostname: string; timezone: string; zonename: string; }
 export interface TzEntry { zonename: string; timezone: string; }
 
-export async function loadSystem(): Promise<SysCfg> {
-  const r = await call<any>('uci', 'get', { config: 'system' });
+export async function loadSystem(client: UbusClient = defaultUbusClient): Promise<SysCfg> {
+  const r = await client.call<any>('uci', 'get', { config: 'system' });
   const values = r?.values ?? {};
   for (const [id, s] of Object.entries<any>(values)) {
     if (s?.['.type'] === 'system') {
@@ -15,22 +15,23 @@ export async function loadSystem(): Promise<SysCfg> {
   return { id: '@system[0]', hostname: 'OpenWrt', timezone: 'UTC', zonename: 'UTC' };
 }
 
-export async function saveSystem(c: SysCfg): Promise<void> {
-  await uciSet('system', c.id, { hostname: c.hostname, timezone: c.timezone, zonename: c.zonename });
-  await uciApply();
+export async function saveSystem(c: SysCfg, client: UbusClient = defaultUbusClient): Promise<void> {
+  await client.uciSet('system', c.id, { hostname: c.hostname, timezone: c.timezone, zonename: c.zonename });
+  await client.uciApply();
 }
 
-export async function setPassword(password: string): Promise<void> {
-  await call('luci', 'setPassword', { username: 'root', password });
+export async function setPassword(password: string, client: UbusClient = defaultUbusClient): Promise<void> {
+  await client.call('luci', 'setPassword', { username: 'root', password });
+  if (client === defaultUbusClient) setVolatileGatewayPassword(password);
 }
 
-export async function reboot(reason = 'Rebooting router…'): Promise<void> {
-  rebootingState.set({ active: true, startedAt: Date.now(), reason });
+export async function reboot(reason = 'Rebooting router…', client: UbusClient = defaultUbusClient): Promise<void> {
+  if (!client.targetIp) rebootingState.set({ active: true, startedAt: Date.now(), reason });
   try {
     // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","system","reboot",{}]}'
-    await call('system', 'reboot', {}, { retries: 0 });
+    await client.call('system', 'reboot', {}, { retries: 0 });
   } catch {
-    await call('file', 'exec', { command: '/sbin/reboot' }, { retries: 0 });
+    await client.call('file', 'exec', { command: '/sbin/reboot' }, { retries: 0 });
   }
 }
 
@@ -99,22 +100,26 @@ export function normalizeTimezoneChoice(list: TzEntry[], cfg: Pick<SysCfg, 'zone
   };
 }
 
-export async function getLocalTime(): Promise<number | null> {
+export async function getLocalTime(client: UbusClient = defaultUbusClient): Promise<number | null> {
   try {
-    // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","luci","getLocaltime",{}]}'
-    const r = await call<{ result?: number }>('luci', 'getLocaltime', {});
-    return typeof r?.result === 'number' ? r.result : null;
+    const u = await client.call<{ result?: number; unixtime?: number }>('luci', 'getUnixtime', {}, { retries: 0 }).catch(() => null);
+    const val = u?.unixtime ?? u?.result;
+    if (typeof val === 'number') return val;
+    const r = await client.call<{ result?: number }>('luci', 'getLocaltime', {}, { retries: 0 }).catch(() => null);
+    if (typeof r?.result === 'number') return r.result;
+    const info = await client.call<{ localtime?: number }>('system', 'info', {}, { retries: 0 }).catch(() => null);
+    return typeof info?.localtime === 'number' ? info.localtime : null;
   } catch { return null; }
 }
 
-export async function syncTimeWithBrowser(): Promise<void> {
+export async function syncTimeWithBrowser(client: UbusClient = defaultUbusClient): Promise<void> {
   const unixtime = Math.floor(Date.now() / 1000);
   // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","luci","setLocaltime",{"localtime":1733300000}]}'
-  await call('luci', 'setLocaltime', { localtime: unixtime }, { retries: 0 });
+  await client.call('luci', 'setLocaltime', { localtime: unixtime }, { retries: 0 });
 }
 
-export async function loadNtp(): Promise<{ enabled: boolean; servers: string[] }> {
-  const r = await uciGet('system', 'ntp').catch(() => ({ values: {} }));
+export async function loadNtp(client: UbusClient = defaultUbusClient): Promise<{ enabled: boolean; servers: string[] }> {
+  const r = await client.uciGet('system', 'ntp').catch(() => ({ values: {} }));
   const v = (r as any)?.values ?? {};
   const servers = Array.isArray(v.server) ? v.server.map(String) : v.server ? String(v.server).split(/\s+/) : [];
   return { enabled: v.enabled !== '0', servers };

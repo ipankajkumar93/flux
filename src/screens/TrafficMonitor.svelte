@@ -9,6 +9,12 @@
   const history = new Map<string, History>();
   let down: number[] = Array(N).fill(0);
   let up: number[] = Array(N).fill(0);
+  let dispDown: number[] = Array(N).fill(0);
+  let dispUp: number[] = Array(N).fill(0);
+  let startDown: number[] = Array(N).fill(0);
+  let startUp: number[] = Array(N).fill(0);
+  let tweenRaf = 0;
+  let hasDrawnInitial = false;
   let curDown = 0, curUp = 0, peak = 0;
   let wanDev = '';
   let selected = '';
@@ -37,10 +43,12 @@
     if (sampling) return;
     sampling = true;
     try {
+      const tReqStart = performance.now();
       if (!wanDev) wanDev = (await getWan()).device || '';
       const devs = await getDevices();
-      const now = performance.now();
+      const now = (tReqStart + performance.now()) / 2;
       const dt = prevTs ? (now - prevTs) / 1000 : 0;
+      if (prevTs && dt < 0.35) return;
 
       const next = new Map<string, { rx: number; tx: number }>();
       const table: typeof rows = [];
@@ -56,9 +64,11 @@
         table.push({ name: d.name, down: dMbps, up: uMbps, total: d.rxBytes + d.txBytes });
 
         const h = history.get(d.name) ?? { down: Array(N).fill(0), up: Array(N).fill(0), peak: 0 };
-        h.down = [...h.down.slice(1), dMbps];
-        h.up = [...h.up.slice(1), uMbps];
-        h.peak = Math.max(h.peak, dMbps);
+        if (p) {
+          h.down = [...h.down.slice(1), dMbps];
+          h.up = [...h.up.slice(1), uMbps];
+          h.peak = Math.max(h.peak, dMbps);
+        }
         history.set(d.name, h);
       }
       prev = next; prevTs = now;
@@ -66,7 +76,7 @@
       if (!selected) selected = wanDev || table[0]?.name || '';
       rows = table.filter((r) => r.total > 0).sort((a, b) => b.total - a.total).slice(0, 10);
       error = '';
-      showSelected();
+      showSelected(false);
     } catch {
       error = 'Could not read traffic counters from the router.';
     } finally {
@@ -74,16 +84,59 @@
     }
   }
 
-  function showSelected() {
+  function animateGraph() {
+    if (tweenRaf) cancelAnimationFrame(tweenRaf);
+    const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduced || typeof requestAnimationFrame === 'undefined') {
+      dispDown = [...down];
+      dispUp = [...up];
+      draw();
+      return;
+    }
+    startDown = [...dispDown];
+    startUp = [...dispUp];
+    const t0 = performance.now();
+    const DUR = 420;
+    const step = (now: number) => {
+      const p = Math.min(1, (now - t0) / DUR);
+      const e = 1 - Math.pow(1 - p, 3);
+      dispDown = down.map((v, i) => startDown[i] + (v - startDown[i]) * e);
+      dispUp = up.map((v, i) => startUp[i] + (v - startUp[i]) * e);
+      draw();
+      if (p < 1) tweenRaf = requestAnimationFrame(step);
+      else tweenRaf = 0;
+    };
+    tweenRaf = requestAnimationFrame(step);
+  }
+
+  function showSelected(instant = false) {
     const h = history.get(selected);
+    const prevD = dispDown.length === N ? dispDown : Array(N).fill(0);
+    const prevU = dispUp.length === N ? dispUp : Array(N).fill(0);
     if (h) {
       down = h.down; up = h.up; peak = h.peak;
       curDown = h.down[N - 1]; curUp = h.up[N - 1];
+      const hasData = h.down.some((v) => v > 0) || h.up.some((v) => v > 0);
+      if (instant || !hasDrawnInitial || !hasData) {
+        if (tweenRaf && typeof cancelAnimationFrame !== 'undefined') cancelAnimationFrame(tweenRaf);
+        tweenRaf = 0;
+        dispDown = [...down];
+        dispUp = [...up];
+        hasDrawnInitial = hasData;
+        draw();
+        return;
+      }
+      // Shift previous displayed points left by 1 so the 60s scroll glides forward smoothly
+      dispDown = [...prevD.slice(1), prevD[N - 1]];
+      dispUp = [...prevU.slice(1), prevU[N - 1]];
     } else {
       down = Array(N).fill(0); up = Array(N).fill(0);
+      dispDown = Array(N).fill(0); dispUp = Array(N).fill(0);
       peak = 0; curDown = 0; curUp = 0;
+      draw();
+      return;
     }
-    draw();
+    animateGraph();
   }
 
   $: isWan = !!selected && selected === wanDev;
@@ -91,7 +144,7 @@
 
   function select(name: string) {
     selected = name;
-    showSelected();
+    showSelected(true);
   }
 
   function draw() {
@@ -111,7 +164,7 @@
     const padL = 52, padB = 22, padT = 12, padR = 12;
     const gw = W - padL - padR, gh = H - padT - padB;
     ctx.clearRect(0, 0, W, H);
-    const rawMax = Math.max(...down, ...up, 0.5);
+    const rawMax = Math.max(...dispDown, ...dispUp, 0.5);
     const maxV = rawMax < 5 ? Math.max(1, Math.ceil(rawMax)) : Math.ceil(rawMax / 5) * 5;
     ctx.font = '11.5px ui-monospace,Menlo,Consolas,monospace';
     ctx.textBaseline = 'middle';
@@ -130,22 +183,32 @@
     ctx.fillText('-60s', padL + 14, H - 8);
 
     const X = (i: number) => padL + gw * (i / (N - 1));
-    const Y = (v: number) => padT + gh * (1 - v / maxV);
+    const Y = (v: number) => Math.max(padT, Math.min(padT + gh, padT + gh * (1 - v / maxV)));
 
-    const series = (arr: number[], stroke: string, fill: string) => {
-      ctx.beginPath(); ctx.moveTo(X(0), Y(arr[0]));
-      for (let i = 1; i < N; i++) ctx.lineTo(X(i), Y(arr[i]));
+    const traceSmooth = (arr: number[]) => {
+      ctx.moveTo(X(0), Y(arr[0]));
+      for (let i = 1; i < N - 1; i++) {
+        const xc = (X(i) + X(i + 1)) / 2;
+        const yc = (Y(arr[i]) + Y(arr[i + 1])) / 2;
+        ctx.quadraticCurveTo(X(i), Y(arr[i]), xc, yc);
+      }
+      ctx.quadraticCurveTo(X(N - 2), Y(arr[N - 2]), X(N - 1), Y(arr[N - 1]));
+    };
+
+    const series = (arr: number[], stroke: string, fillTop: string, fillBottom: string) => {
+      ctx.beginPath();
+      traceSmooth(arr);
       ctx.lineTo(X(N - 1), padT + gh); ctx.lineTo(X(0), padT + gh); ctx.closePath();
       const g = ctx.createLinearGradient(0, padT, 0, padT + gh);
-      g.addColorStop(0, fill); g.addColorStop(1, 'transparent');
+      g.addColorStop(0, fillTop); g.addColorStop(1, fillBottom);
       ctx.fillStyle = g; ctx.fill();
-      ctx.beginPath(); ctx.moveTo(X(0), Y(arr[0]));
-      for (let i = 1; i < N; i++) ctx.lineTo(X(i), Y(arr[i]));
-      ctx.strokeStyle = stroke; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.stroke();
+      ctx.beginPath();
+      traceSmooth(arr);
+      ctx.strokeStyle = stroke; ctx.lineWidth = 2.25; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.stroke();
       ctx.beginPath(); ctx.arc(X(N - 1), Y(arr[N - 1]), 3.5, 0, 7); ctx.fillStyle = stroke; ctx.fill();
     };
-    series(down, css('--accent') || '#2563eb', 'rgba(37,99,235,.22)');
-    series(up, css('--good') || '#16a34a', 'rgba(22,163,74,.18)');
+    series(dispDown, css('--accent') || '#2563eb', 'rgba(37,99,235,.48)', 'rgba(37,99,235,.16)');
+    series(dispUp, css('--good') || '#16a34a', 'rgba(22,163,74,.40)', 'rgba(22,163,74,.12)');
 
     if (hoverIdx !== null && hoverIdx >= 0 && hoverIdx < N) {
       const hx = X(hoverIdx);
@@ -174,7 +237,10 @@
     if (ro && canvas) ro.observe(canvas);
     return () => { ro?.disconnect(); };
   });
-  onDestroy(() => clearInterval(timer));
+  onDestroy(() => {
+    clearInterval(timer);
+    if (tweenRaf && typeof cancelAnimationFrame !== 'undefined') cancelAnimationFrame(tweenRaf);
+  });
 
   $: dFmt = fmtRate(curDown);
   $: uFmt = fmtRate(curUp);
@@ -225,7 +291,7 @@
   </div>
 
   <div class="panel" style="margin-top:18px">
-    <div class="panel-h"><h2>Interfaces</h2><span class="sub">totals since boot</span></div>
+    <div class="panel-h"><h2>Interfaces <span class="cnt-pill">{rows.length}</span></h2><span class="sub">totals since boot</span></div>
     <div class="tbl-desktop" style="overflow-x:auto">
       <table class="clients">
         <thead><tr><th>Interface</th><th>Received</th><th>Sent</th><th>Total transferred</th></tr></thead>

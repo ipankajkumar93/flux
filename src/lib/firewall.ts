@@ -1,5 +1,5 @@
 // Firewall zones, defaults (flow offloading), port forwarding, traffic rules & DMZ (fw4/nftables).
-import { call, uciSet, uciAdd, uciDelete, uciOrder, firewallApply } from './ubus';
+import { defaultUbusClient, firewallApply, type UbusClient } from './ubus';
 import { resolveWanSection } from './wan';
 
 const truthy = (v: unknown) => v === '1' || v === 1 || v === true;
@@ -30,8 +30,10 @@ export interface FwZone {
 }
 export interface FwForward { id: string; src: string; dest: string; }
 
-export async function loadFirewall(): Promise<{ defaults: FwDefaults | null; zones: FwZone[]; forwards: FwForward[] }> {
-  const r = await call<any>('uci', 'get', { config: 'firewall' });
+export async function loadFirewall(
+  client: UbusClient = defaultUbusClient
+): Promise<{ defaults: FwDefaults | null; zones: FwZone[]; forwards: FwForward[] }> {
+  const r = await client.call<any>('uci', 'get', { config: 'firewall' });
   const values = r?.values ?? r ?? {};
   let defaults: FwDefaults | null = null;
   const zones: FwZone[] = [];
@@ -62,34 +64,34 @@ export async function loadFirewall(): Promise<{ defaults: FwDefaults | null; zon
   return { defaults, zones, forwards };
 }
 
-export async function saveDefaults(d: FwDefaults): Promise<void> {
-  await uciSet('firewall', d.id, {
+export async function saveDefaults(d: FwDefaults, client: UbusClient = defaultUbusClient): Promise<void> {
+  await client.uciSet('firewall', d.id, {
     synflood_protect: d.synFlood ? '1' : '0',
     drop_invalid: d.dropInvalid ? '1' : '0',
     flow_offloading: d.flowOffload ? '1' : '0',
     flow_offloading_hw: d.flowOffload && d.hwOffload ? '1' : '0'
   });
-  await firewallApply();
+  await firewallApply(false, 120, client);
 }
 
-export async function saveZone(z: FwZone): Promise<void> {
-  await uciSet('firewall', z.id, {
+export async function saveZone(z: FwZone, client: UbusClient = defaultUbusClient): Promise<void> {
+  await client.uciSet('firewall', z.id, {
     input: z.input,
     output: z.output,
     forward: z.forward,
     masq: z.masq ? '1' : '0'
   });
-  await firewallApply(true);
+  await firewallApply(true, 120, client);
 }
 
-export async function addForwarding(src: string, dest: string): Promise<void> {
-  await uciAdd('firewall', 'forwarding', undefined, { src, dest });
-  await firewallApply(true);
+export async function addForwarding(src: string, dest: string, client: UbusClient = defaultUbusClient): Promise<void> {
+  await client.uciAdd('firewall', 'forwarding', undefined, { src, dest });
+  await firewallApply(true, 120, client);
 }
 
-export async function deleteForwarding(id: string): Promise<void> {
-  await uciDelete('firewall', id);
-  await firewallApply(true);
+export async function deleteForwarding(id: string, client: UbusClient = defaultUbusClient): Promise<void> {
+  await client.uciDelete('firewall', id);
+  await firewallApply(true, 120, client);
 }
 
 function pickZoneForNetwork(fwValues: Record<string, any>, targets: string[], fallback: string): string {
@@ -108,26 +110,26 @@ function pickZoneForNetwork(fwValues: Record<string, any>, targets: string[], fa
 }
 
 /** Resolve the firewall zone covering the router's active WAN uplink (e.g. `wan` or custom ISP zone). */
-export async function resolveWanZoneName(): Promise<string> {
+export async function resolveWanZoneName(client: UbusClient = defaultUbusClient): Promise<string> {
   const [fwRes, wanIface] = await Promise.all([
-    call<any>('uci', 'get', { config: 'firewall' }).catch(() => ({ values: {} })),
-    resolveWanSection().catch(() => 'wan')
+    client.call<any>('uci', 'get', { config: 'firewall' }).catch(() => ({ values: {} })),
+    resolveWanSection(client).catch(() => 'wan')
   ]);
   const values = fwRes?.values ?? fwRes ?? {};
   const candidates = Array.from(new Set([wanIface, 'wan', 'wwan'].filter(Boolean)));
   return pickZoneForNetwork(values, candidates, 'wan');
 }
 
-export async function stageWanZone(iface: string, member: boolean): Promise<boolean> {
-  const r = await call<any>('uci', 'get', { config: 'firewall' });
+export async function stageWanZone(iface: string, member: boolean, client: UbusClient = defaultUbusClient): Promise<boolean> {
+  const r = await client.call<any>('uci', 'get', { config: 'firewall' });
   const values = r?.values ?? r ?? {};
-  const wanIface = await resolveWanSection().catch(() => 'wan');
+  const wanIface = await resolveWanSection(client).catch(() => 'wan');
   const targetZone = pickZoneForNetwork(values, [wanIface, 'wan', 'wwan'], 'wan');
   for (const [id, s] of Object.entries<any>(values)) {
     if (s?.['.type'] !== 'zone' || (s.name ?? id) !== targetZone) continue;
     const cur = toArr(s.network);
     const next = member ? [...new Set([...cur, iface])] : cur.filter((n) => n !== iface);
-    if (next.length !== cur.length) await uciSet('firewall', id, { network: next });
+    if (next.length !== cur.length) await client.uciSet('firewall', id, { network: next });
     return true;
   }
   return false;
@@ -136,8 +138,8 @@ export async function stageWanZone(iface: string, member: boolean): Promise<bool
 // ---- DMZ -------------------------------------------------------------------
 export interface DmzState { enabled: boolean; host: string; redirectId: string | null; }
 
-export async function loadDmz(): Promise<DmzState> {
-  const r = await call<any>('uci', 'get', { config: 'firewall' });
+export async function loadDmz(client: UbusClient = defaultUbusClient): Promise<DmzState> {
+  const r = await client.call<any>('uci', 'get', { config: 'firewall' });
   const values = r?.values ?? r ?? {};
   for (const [id, s] of Object.entries<any>(values)) {
     if (s?.['.type'] === 'redirect' && (s.name === 'DMZ' || s.name === 'dmz' || id === 'dmz')) {
@@ -147,30 +149,30 @@ export async function loadDmz(): Promise<DmzState> {
   return { enabled: false, host: '', redirectId: null };
 }
 
-export async function setDmz(host: string): Promise<void> {
+export async function setDmz(host: string, client: UbusClient = defaultUbusClient): Promise<void> {
   const [cur, fwRes, wanIface] = await Promise.all([
-    loadDmz(),
-    call<any>('uci', 'get', { config: 'firewall' }).catch(() => ({ values: {} })),
-    resolveWanSection().catch(() => 'wan')
+    loadDmz(client),
+    client.call<any>('uci', 'get', { config: 'firewall' }).catch(() => ({ values: {} })),
+    resolveWanSection(client).catch(() => 'wan')
   ]);
   const fwValues = fwRes?.values ?? fwRes ?? {};
   const srcZone = pickZoneForNetwork(fwValues, [wanIface, 'wan', 'wwan'], 'wan');
   const destZone = pickZoneForNetwork(fwValues, ['lan'], 'lan');
   if (cur.redirectId) {
-    await uciSet('firewall', cur.redirectId, { dest_ip: host, enabled: '1' });
+    await client.uciSet('firewall', cur.redirectId, { dest_ip: host, enabled: '1' });
   } else {
-    await uciAdd('firewall', 'redirect', 'dmz', {
+    await client.uciAdd('firewall', 'redirect', 'dmz', {
       name: 'DMZ', src: srcZone, dest: destZone, proto: 'all', target: 'DNAT', dest_ip: host
     });
   }
-  await firewallApply(true);
+  await firewallApply(true, 120, client);
 }
 
-export async function clearDmz(): Promise<void> {
-  const cur = await loadDmz();
+export async function clearDmz(client: UbusClient = defaultUbusClient): Promise<void> {
+  const cur = await loadDmz(client);
   if (cur.redirectId) {
-    await uciDelete('firewall', cur.redirectId);
-    await firewallApply();
+    await client.uciDelete('firewall', cur.redirectId);
+    await firewallApply(false, 120, client);
   }
 }
 
@@ -200,8 +202,8 @@ function isDmzLike(s: any, id: string): boolean {
   return s.name === 'DMZ' || s.name === 'dmz' || id === 'dmz' || (String(s.proto) === 'all' && !s.src_dport);
 }
 
-export async function loadPortForwards(): Promise<PortFwd[]> {
-  const r = await call<any>('uci', 'get', { config: 'firewall' });
+export async function loadPortForwards(client: UbusClient = defaultUbusClient): Promise<PortFwd[]> {
+  const r = await client.call<any>('uci', 'get', { config: 'firewall' });
   const values = r?.values ?? r ?? {};
   const out: PortFwd[] = [];
   for (const [id, s] of Object.entries<any>(values)) {
@@ -223,10 +225,13 @@ export async function loadPortForwards(): Promise<PortFwd[]> {
   return out;
 }
 
-export async function addPortForward(p: Omit<PortFwd, 'id' | 'enabled'>): Promise<void> {
+export async function addPortForward(
+  p: Omit<PortFwd, 'id' | 'enabled'>,
+  client: UbusClient = defaultUbusClient
+): Promise<void> {
   const [fwRes, wanIface] = await Promise.all([
-    call<any>('uci', 'get', { config: 'firewall' }).catch(() => ({ values: {} })),
-    resolveWanSection().catch(() => 'wan')
+    client.call<any>('uci', 'get', { config: 'firewall' }).catch(() => ({ values: {} })),
+    resolveWanSection(client).catch(() => 'wan')
   ]);
   const fwValues = fwRes?.values ?? fwRes ?? {};
   const srcZone = pickZoneForNetwork(fwValues, [wanIface, 'wan', 'wwan'], 'wan');
@@ -243,11 +248,11 @@ export async function addPortForward(p: Omit<PortFwd, 'id' | 'enabled'>): Promis
     reflection: p.reflection ? '1' : '0'
   };
   if (p.srcIp.trim()) vals.src_ip = p.srcIp.trim();
-  await uciAdd('firewall', 'redirect', undefined, vals);
-  await firewallApply();
+  await client.uciAdd('firewall', 'redirect', undefined, vals);
+  await firewallApply(false, 120, client);
 }
 
-export async function savePortForward(p: PortFwd): Promise<void> {
+export async function savePortForward(p: PortFwd, client: UbusClient = defaultUbusClient): Promise<void> {
   const vals: Record<string, unknown> = {
     name: p.name,
     proto: protoVal(p.proto),
@@ -258,14 +263,14 @@ export async function savePortForward(p: PortFwd): Promise<void> {
     enabled: p.enabled ? '1' : '0'
   };
   if (p.srcIp.trim()) vals.src_ip = p.srcIp.trim();
-  await uciSet('firewall', p.id, vals);
-  if (!p.srcIp.trim()) await uciDelete('firewall', p.id, 'src_ip').catch(() => {});
-  await firewallApply();
+  await client.uciSet('firewall', p.id, vals);
+  if (!p.srcIp.trim()) await client.uciDelete('firewall', p.id, 'src_ip').catch(() => {});
+  await firewallApply(false, 120, client);
 }
 
-export async function deletePortForward(id: string): Promise<void> {
-  await uciDelete('firewall', id);
-  await firewallApply();
+export async function deletePortForward(id: string, client: UbusClient = defaultUbusClient): Promise<void> {
+  await client.uciDelete('firewall', id);
+  await firewallApply(false, 120, client);
 }
 
 // ---- Traffic rules ---------------------------------------------------------
@@ -279,8 +284,8 @@ function ownedElsewhere(name: string): boolean {
   return name.startsWith('Block:') || name.startsWith('Parental:');
 }
 
-export async function loadRules(): Promise<FwRule[]> {
-  const r = await call<any>('uci', 'get', { config: 'firewall' });
+export async function loadRules(client: UbusClient = defaultUbusClient): Promise<FwRule[]> {
+  const r = await client.call<any>('uci', 'get', { config: 'firewall' });
   const values = r?.values ?? r ?? {};
   const out: FwRule[] = [];
   for (const [id, s] of Object.entries<any>(values)) {
@@ -343,27 +348,27 @@ export function assessFirewallRuleRisk(r: Omit<FwRule, 'id'>): string[] {
   return warnings;
 }
 
-export async function addRule(r: Omit<FwRule, 'id'>): Promise<void> {
-  await uciAdd('firewall', 'rule', undefined, ruleValues(r));
-  await firewallApply(true);
+export async function addRule(r: Omit<FwRule, 'id'>, client: UbusClient = defaultUbusClient): Promise<void> {
+  await client.uciAdd('firewall', 'rule', undefined, ruleValues(r));
+  await firewallApply(true, 120, client);
 }
 
-export async function saveRule(r: FwRule): Promise<void> {
-  await uciSet('firewall', r.id, ruleValues(r));
-  if (!r.proto || r.proto === 'all' || r.proto === 'any') await uciDelete('firewall', r.id, 'proto').catch(() => {});
-  if (!r.destPort) await uciDelete('firewall', r.id, 'dest_port').catch(() => {});
-  if (!r.srcMac) await uciDelete('firewall', r.id, 'src_mac').catch(() => {});
-  if (!r.srcIp) await uciDelete('firewall', r.id, 'src_ip').catch(() => {});
-  if (!r.srcPort) await uciDelete('firewall', r.id, 'src_port').catch(() => {});
-  await firewallApply(true);
+export async function saveRule(r: FwRule, client: UbusClient = defaultUbusClient): Promise<void> {
+  await client.uciSet('firewall', r.id, ruleValues(r));
+  if (!r.proto || r.proto === 'all' || r.proto === 'any') await client.uciDelete('firewall', r.id, 'proto').catch(() => {});
+  if (!r.destPort) await client.uciDelete('firewall', r.id, 'dest_port').catch(() => {});
+  if (!r.srcMac) await client.uciDelete('firewall', r.id, 'src_mac').catch(() => {});
+  if (!r.srcIp) await client.uciDelete('firewall', r.id, 'src_ip').catch(() => {});
+  if (!r.srcPort) await client.uciDelete('firewall', r.id, 'src_port').catch(() => {});
+  await firewallApply(true, 120, client);
 }
 
-export async function deleteRule(id: string): Promise<void> {
-  await uciDelete('firewall', id);
-  await firewallApply(true);
+export async function deleteRule(id: string, client: UbusClient = defaultUbusClient): Promise<void> {
+  await client.uciDelete('firewall', id);
+  await firewallApply(true, 120, client);
 }
 
-export async function reorderRules(ids: string[]): Promise<void> {
-  await uciOrder('firewall', ids);
-  await firewallApply(true);
+export async function reorderRules(ids: string[], client: UbusClient = defaultUbusClient): Promise<void> {
+  await client.uciOrder('firewall', ids);
+  await firewallApply(true, 120, client);
 }

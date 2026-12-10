@@ -24,7 +24,7 @@ Plain-language workflows, visual network & VLAN maps, and anti-lockout auto-roll
 
 ## Install on OpenWrt 25.12+ (`apk`)
 
-Run on your router via SSH (or **LuCI → System → Custom Commands**). LuCI stays untouched at `/cgi-bin/luci`.
+Run on your router via SSH (or **LuCI → System → Custom Commands**). One command installs **Flux + Flux Mesh** together (UI, HTTPS, WAN probes, `usteer` roaming, and `umdns` discovery) without touching LuCI at `/cgi-bin/luci`.
 
 ### One-line install (recommended)
 
@@ -32,39 +32,40 @@ Run on your router via SSH (or **LuCI → System → Custom Commands**). LuCI st
 wget -qO- https://ipankajkumar93.github.io/flux/install.sh | sh
 ```
 
-Optional flags: `--core` (minimal HTTP-only `flux`) or `--with-mesh` (`flux-full` + `flux-mesh`).
-
 ### Manual signed feed install
 
 ```sh
 mkdir -p /etc/apk/keys /etc/apk/repositories.d
 wget -O /etc/apk/keys/flux.pem https://ipankajkumar93.github.io/flux/keys/flux.pem
 echo 'https://ipankajkumar93.github.io/flux/apk/packages.adb' > /etc/apk/repositories.d/flux.list
-apk update && apk add flux-full
+apk update && apk add --upgrade flux-full flux-mesh
 ```
 
 ### Offline `.apk` install
 
-Download `flux-*.apk` / `flux-full-*.apk` from [Releases](https://github.com/ipankajkumar93/flux/releases) and install on the router (`PKGARCH:=all` — works on every architecture):
+Download `flux-*.apk`, `flux-full-*.apk`, and `flux-mesh-*.apk` from [Releases](https://github.com/ipankajkumar93/flux/releases) and install on the router (`PKGARCH:=all` — works on every architecture):
 
 ```sh
-apk add ./flux-full-*.apk
+apk add ./flux-*.apk ./flux-full-*.apk ./flux-mesh-*.apk
 ```
 
-Open **`https://<router-ip>/flux/`** (or `http://` for core `flux`) and sign in with your router `root` password.
+Open **`https://<router-ip>/flux/`** and sign in with your router `root` password.
 
-### Upgrade & Uninstall
+### Upgrade & Complete Uninstall
 
 - **Browser upgrade:** **System & Diagnostics → Software → Check for updates → Update now**
-- **CLI upgrade:** `apk update && apk add --upgrade flux-full`
-- **Clean uninstall:** `apk del flux-mesh flux-full flux`
+- **CLI upgrade (idempotent, preserves router config):** `apk update && apk add --upgrade flux-full flux-mesh`
+- **Complete uninstall (removes Flux + Flux Mesh files, ACLs, `/etc/umdns/flux.json`, and `/etc/config/flux` entries; preserves unrelated OpenWrt configs & LuCI):**
+  ```sh
+  apk del flux flux-full flux-mesh
+  ```
 
 ---
 
 ## What Flux Includes
 
 - **Overview & Devices:** Network Map, physical link speeds (`100M`, `1GbE`, `2.5GbE`, `10GbE`), connected clients drawer, static DHCP leases, per-device blocking, Wake-on-LAN, and `⌘K` command palette.
-- **Wi-Fi & Mesh:** Multi-band / All-Bands SSID management (WPA2/WPA3/OWE/6 GHz), guest network wizard, channel congestion scanner, AP/Repeater mode switcher, Wi-Fi QR codes, and `flux-mesh` (`dawn` + `umdns`).
+- **Wi-Fi, Beacons & Mesh:** Multi-band / All-Bands SSID management (802.11r fast roaming on by default, WPA2/WPA3/OWE/6 GHz), guest network wizard, channel congestion scanner, AP/Repeater mode switcher, Wi-Fi QR codes, and unified `flux-mesh` (`usteer` + `umdns`).
 - **Network, VLANs & WAN:** WAN (`DHCP`/`PPPoE`/`Static`/VLAN), Dual-WAN (`mwan3`), DDNS, IPv6, LAN/DHCP/DNS (`dnsmasq` + static hosts/CNAMEs), interface controls, DSA `bridge-vlan`, and isolated VLAN + Wi-Fi **Network Segments**.
 - **Security & Traffic:** Live throughput chart, `vnstat2` + `nlbwmon` history, CAKE SQM QoS, `fw4` zones/rules & hardware offloading, port forwarding, DMZ, UPnP, Adblock/BanIP, and weekly Parental Controls.
 - **VPN:** WireGuard server (browser keygen, QR + `.conf`), WireGuard/OpenVPN clients, policy routing (`pbr`), and Tailscale.
@@ -94,7 +95,7 @@ Open **`https://<router-ip>/flux/`** (or `http://` for core `flux`) and sign in 
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/channel-scanner.png" alt="Channel Scanner"><br><b>Channel Scanner.</b> Nearby congestion chart and 1-click clearest channel selection.</td>
-    <td width="50%"><img src="docs/screenshots/operation-mode.png" alt="Operation Mode"><br><b>Operation Mode.</b> Guided switching between Main Router, Wired AP, and Wireless AP / Bridge.</td>
+    <td width="50%"><img src="docs/screenshots/operation-mode.png" alt="Operation Mode"><br><b>Operation Mode.</b> Guided switching between Gateway, Wired AP, and Wireless AP / Bridge.</td>
   </tr>
 </table>
 

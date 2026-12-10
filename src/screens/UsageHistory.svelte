@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Help from '../components/Help.svelte';
+  import Icon from '../components/Icon.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import { configureVnstatInterfaces, loadVnstat, loadPerDevice, type VnstatData, type PerDeviceData, type UsagePoint } from '../lib/history';
   import { formatBytes } from '../lib/net';
@@ -143,7 +144,7 @@
                 Select an interface above and click <b>Start monitoring</b> to initialize the vnStat database.
               {/if}
             </p>
-            <button class="btn sm" type="button" on:click={load}>Refresh</button>
+            <button class="btn sm" type="button" on:click={load}><Icon name="i-refresh" size={14} /> Refresh</button>
           </div>
         {:else}
           <div class="tiles uh-tiles" style="max-width:460px;margin:0 auto 18px">

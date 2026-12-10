@@ -1,5 +1,5 @@
 // Wireless config read/write via uci + iwinfo freqlist/countrylist.
-import { call, uciSet, uciAdd, uciDelete, uciRevert, uciApplyRollback } from './ubus';
+import { call, defaultUbusClient, uciAdd, uciDelete, uciSet, type UbusClient } from './ubus';
 import { wirelessStatus } from './net';
 import { isSsidValid, passwordProblem, inspectPassword } from './validate';
 
@@ -94,10 +94,10 @@ function guessChannelMhz(band: WBand, channel: string): number | null {
   return null;
 }
 
-async function fetchFreqlist(ifnameOrDev: string): Promise<ChannelOption[]> {
+async function fetchFreqlist(ifnameOrDev: string, client: UbusClient = defaultUbusClient): Promise<ChannelOption[]> {
   try {
     // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","iwinfo","freqlist",{"device":"phy0-ap0"}]}'
-    const r = await call<any>('iwinfo', 'freqlist', { device: ifnameOrDev }, { retries: 0 });
+    const r = await client.call<any>('iwinfo', 'freqlist', { device: ifnameOrDev }, { retries: 0 });
     const byChannel = new Map<string, ChannelOption>();
     for (const f of r?.results ?? []) {
       if (f?.restricted) continue;
@@ -131,12 +131,12 @@ export function parseTxpowerList(results: unknown): TxPowerOption[] {
   return [...byDbm.values()].sort((a, b) => a.dbm - b.dbm);
 }
 
-async function fetchRadioCaps(ifnameOrDev: string): Promise<{ options: TxPowerOption[]; activeDbm: number | null; hwmodes: string[]; htmodes: string[] }> {
+async function fetchRadioCaps(ifnameOrDev: string, client: UbusClient = defaultUbusClient): Promise<{ options: TxPowerOption[]; activeDbm: number | null; hwmodes: string[]; htmodes: string[] }> {
   const [listRes, infoRes, htRes, hwRes] = await Promise.all([
-    call<any>('iwinfo', 'txpowerlist', { device: ifnameOrDev }, { retries: 0 }).catch(() => null),
-    call<any>('iwinfo', 'info', { device: ifnameOrDev }, { retries: 0 }).catch(() => null),
-    call<any>('iwinfo', 'htmodes', { device: ifnameOrDev }, { retries: 0 }).catch(() => null),
-    call<any>('iwinfo', 'hwmodes', { device: ifnameOrDev }, { retries: 0 }).catch(() => null)
+    client.call<any>('iwinfo', 'txpowerlist', { device: ifnameOrDev }, { retries: 0 }).catch(() => null),
+    client.call<any>('iwinfo', 'info', { device: ifnameOrDev }, { retries: 0 }).catch(() => null),
+    client.call<any>('iwinfo', 'htmodes', { device: ifnameOrDev }, { retries: 0 }).catch(() => null),
+    client.call<any>('iwinfo', 'hwmodes', { device: ifnameOrDev }, { retries: 0 }).catch(() => null)
   ]);
   const options = parseTxpowerList(listRes?.results);
   const activeFromList = options.find((o) => o.active)?.dbm ?? null;
@@ -160,10 +160,10 @@ export function txpowerRangeHint(radio: Pick<WifiRadio, 'txpowerOptions' | 'acti
   return `0–30 dBm (blank = Driver default / regulatory max${activeNote}). Common steps: 10 dBm (low), 15 dBm (medium), 20 dBm (high / 100 mW).`;
 }
 
-export async function loadCountryList(device = 'radio0'): Promise<{ code: string; name: string }[]> {
+export async function loadCountryList(device = 'radio0', client: UbusClient = defaultUbusClient): Promise<{ code: string; name: string }[]> {
   try {
     // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","iwinfo","countrylist",{"device":"radio0"}]}'
-    const r = await call<any>('iwinfo', 'countrylist', { device }, { retries: 0 });
+    const r = await client.call<any>('iwinfo', 'countrylist', { device }, { retries: 0 });
     const list = (r?.results ?? [])
       .filter((c: any) => c?.iso3166 && c?.country)
       .map((c: any) => ({ code: String(c.iso3166), name: String(c.country) }));
@@ -182,10 +182,10 @@ export async function loadCountryList(device = 'radio0'): Promise<{ code: string
   ];
 }
 
-export async function loadWireless(): Promise<WifiRadio[]> {
+export async function loadWireless(client: UbusClient = defaultUbusClient): Promise<WifiRadio[]> {
   const [r, wst] = await Promise.all([
-    call<any>('uci', 'get', { config: 'wireless' }),
-    wirelessStatus().catch(() => ({} as Record<string, any>))
+    client.call<any>('uci', 'get', { config: 'wireless' }),
+    wirelessStatus(client).catch(() => ({} as Record<string, any>))
   ]);
   const values = r?.values ?? r ?? {};
   const devices: any[] = [];
@@ -224,8 +224,8 @@ export async function loadWireless(): Promise<WifiRadio[]> {
     const liveIf = runtimeIfs.map((x: any) => x?.ifname).find(Boolean);
     const targetDev = liveIf || dev.__name;
     const [legalChannels, caps] = await Promise.all([
-      fetchFreqlist(targetDev),
-      fetchRadioCaps(targetDev)
+      fetchFreqlist(targetDev, client),
+      fetchRadioCaps(targetDev, client)
     ]);
 
     return {
@@ -274,12 +274,12 @@ function validateSsidSection(s: WifiSsid, band: WBand, orig?: WifiSsid) {
 }
 
 /** Run wireless UCI mutations atomically: revert partial staged edits if any step fails. */
-async function runWirelessTx(fn: () => Promise<void>): Promise<void> {
+async function runWirelessTx(fn: () => Promise<void>, client: UbusClient = defaultUbusClient): Promise<void> {
   try {
     await fn();
-    await uciApplyRollback();
+    await client.uciApplyRollback();
   } catch (e) {
-    await uciRevert('wireless').catch(() => {});
+    await client.uciRevert('wireless').catch(() => {});
     throw e;
   }
 }
@@ -291,7 +291,20 @@ function bandEncryptionFor(band: WBand, encryption: string): string {
   return encryption;
 }
 
-async function saveSsidSection(s: WifiSsid) {
+/** Canonical OpenWrt 802.11r Fast Transition options for encrypted Main LAN SSIDs. */
+export function fastRoamingOptions(encryption: string, enable = true): Record<string, string> {
+  if (enable && encryption !== 'none' && encryption !== 'owe') {
+    return {
+      ieee80211r: '1',
+      mobility_domain: '4f57',
+      ft_over_ds: '0',
+      ft_psk_generate_local: '1'
+    };
+  }
+  return { ieee80211r: '0' };
+}
+
+async function saveSsidSection(s: WifiSsid, client: UbusClient = defaultUbusClient) {
   const clearKey = s.encryption === 'none' || s.encryption === 'owe';
   const vals: Record<string, unknown> = {
     ssid: s.ssid,
@@ -300,25 +313,21 @@ async function saveSsidSection(s: WifiSsid) {
     hidden: s.hidden ? '1' : '0',
     wmm: s.wmm ? '1' : '0',
     isolate: s.isolate ? '1' : '0',
-    ieee80211r: s.roaming ? '1' : '0'
+    ...fastRoamingOptions(s.encryption, s.roaming)
   };
+  if (clearKey && s.roaming) vals.ieee80211r = '1';
   if (!clearKey) vals.key = s.key;
-  if (s.roaming) {
-    vals.mobility_domain = '4f57';
-    vals.ft_over_ds = '0';
-    vals.ft_psk_generate_local = '1';
-  }
   if (s.macfilter) {
     vals.macfilter = s.macfilter;
     if (s.maclist.length) vals.maclist = s.maclist;
   }
-  await uciSet('wireless', s.ifaceId, vals);
-  if (clearKey) await uciDelete('wireless', s.ifaceId, 'key').catch(() => {});
-  if (!s.macfilter) await uciDelete('wireless', s.ifaceId, 'macfilter').catch(() => {});
-  if (!s.macfilter || !s.maclist.length) await uciDelete('wireless', s.ifaceId, 'maclist').catch(() => {});
+  await client.uciSet('wireless', s.ifaceId, vals);
+  if (clearKey) await client.uciDelete('wireless', s.ifaceId, 'key').catch(() => {});
+  if (!s.macfilter) await client.uciDelete('wireless', s.ifaceId, 'macfilter').catch(() => {});
+  if (!s.macfilter || !s.maclist.length) await client.uciDelete('wireless', s.ifaceId, 'maclist').catch(() => {});
 }
 
-export async function saveWireless(r: WifiRadio, origRadio?: WifiRadio): Promise<void> {
+export async function saveWireless(r: WifiRadio, origRadio?: WifiRadio, client: UbusClient = defaultUbusClient): Promise<void> {
   const tp = r.txpower.trim();
   const maxAllowed = r.txpowerOptions.length ? r.txpowerOptions[r.txpowerOptions.length - 1].dbm : 30;
   if (tp && (!/^\d+$/.test(tp) || Number(tp) > maxAllowed)) {
@@ -332,20 +341,20 @@ export async function saveWireless(r: WifiRadio, origRadio?: WifiRadio): Promise
   }
   await runWirelessTx(async () => {
     for (const s of r.ssids) {
-      if (s.ifaceId) await saveSsidSection(s);
+      if (s.ifaceId) await saveSsidSection(s, client);
     }
     const dev: Record<string, unknown> = { disabled: r.disabled ? '1' : '0', channel: r.channel };
     if (r.htmode) dev.htmode = r.htmode;
     if (r.country.trim()) dev.country = r.country.trim().toUpperCase();
-    await uciSet('wireless', r.id, dev);
-    if (!r.country.trim()) await uciDelete('wireless', r.id, 'country').catch(() => {});
-    if (tp) await uciSet('wireless', r.id, { txpower: tp });
-    else await uciDelete('wireless', r.id, 'txpower').catch(() => {});
-  });
+    await client.uciSet('wireless', r.id, dev);
+    if (!r.country.trim()) await client.uciDelete('wireless', r.id, 'country').catch(() => {});
+    if (tp) await client.uciSet('wireless', r.id, { txpower: tp });
+    else await client.uciDelete('wireless', r.id, 'txpower').catch(() => {});
+  }, client);
 }
 
-async function nextWifiIfaceName(): Promise<string> {
-  const r = await call<any>('uci', 'get', { config: 'wireless' }).catch(() => ({}));
+async function nextWifiIfaceName(client: UbusClient = defaultUbusClient): Promise<string> {
+  const r = await client.call<any>('uci', 'get', { config: 'wireless' }).catch(() => ({}));
   const existing = new Set(Object.keys(r?.values ?? r ?? {}));
   let i = 0;
   while (existing.has(`wifinet${i}`)) i++;
@@ -359,14 +368,15 @@ export async function addSsidToRadio(
   key: string,
   isolate = false,
   network = 'lan',
-  band: WBand = '?'
+  band: WBand = '?',
+  client: UbusClient = defaultUbusClient
 ): Promise<void> {
   if (!isSsidValid(ssid)) throw new Error('Wi-Fi name must be 1–32 bytes.');
   const bad = keyProblem(encryption, key, band);
   if (bad) throw new Error(bad);
   const clearKey = encryption === 'none' || encryption === 'owe';
-  const secName = await nextWifiIfaceName();
-  await uciAdd('wireless', 'wifi-iface', secName, {
+  const secName = await nextWifiIfaceName(client);
+  await client.uciAdd('wireless', 'wifi-iface', secName, {
     device: radioId,
     mode: 'ap',
     network,
@@ -376,14 +386,15 @@ export async function addSsidToRadio(
     disabled: '0',
     hidden: '0',
     wmm: '1',
-    isolate: isolate ? '1' : '0'
+    isolate: isolate ? '1' : '0',
+    ...(network === 'lan' ? fastRoamingOptions(encryption, true) : {})
   });
-  await uciApplyRollback();
+  await client.uciApplyRollback();
 }
 
-export async function deleteSsid(ifaceId: string): Promise<void> {
-  await uciDelete('wireless', ifaceId);
-  await uciApplyRollback();
+export async function deleteSsid(ifaceId: string, client: UbusClient = defaultUbusClient): Promise<void> {
+  await client.uciDelete('wireless', ifaceId);
+  await client.uciApplyRollback();
 }
 
 export async function syncPrimarySsidAcrossRadios(radios: WifiRadio[], ssid: string, encryption: string, key: string): Promise<void> {
@@ -401,7 +412,8 @@ export async function syncPrimarySsidAcrossRadios(radios: WifiRadio[], ssid: str
         await uciSet('wireless', primary.ifaceId, {
           ssid,
           encryption: bandEnc,
-          ...(clearKey ? {} : { key })
+          ...(clearKey ? {} : { key }),
+          ...(clearKey ? {} : fastRoamingOptions(bandEnc, true))
         });
         if (clearKey) await uciDelete('wireless', primary.ifaceId, 'key').catch(() => {});
       } else {
@@ -435,7 +447,8 @@ function addWifinetIface(secName: string, device: string, ssid: string, encrypti
     disabled: '0',
     hidden: '0',
     wmm: '1',
-    isolate: '0'
+    isolate: '0',
+    ...fastRoamingOptions(encryption, true)
   });
 }
 
@@ -482,7 +495,8 @@ export async function updateSharedSsidAcrossRadios(
         await uciSet('wireless', target.ifaceId, {
           ssid,
           encryption: bandEnc,
-          ...(clearKey ? {} : { key })
+          ...(clearKey ? {} : { key }),
+          ...fastRoamingOptions(bandEnc, target.roaming || !clearKey)
         });
         if (clearKey) await uciDelete('wireless', target.ifaceId, 'key').catch(() => {});
       } else {
@@ -505,19 +519,19 @@ export async function deleteSharedSsidAcrossRadios(radios: WifiRadio[], targetSs
   });
 }
 
-export async function setRadioChannel(radioId: string, channel: string): Promise<void> {
-  await uciSet('wireless', radioId, { channel });
-  await uciApplyRollback();
+export async function setRadioChannel(radioId: string, channel: string, client: UbusClient = defaultUbusClient): Promise<void> {
+  await client.uciSet('wireless', radioId, { channel });
+  await client.uciApplyRollback();
 }
 
 /**
  * Inspect `network.wireless` status shortly after apply to catch radios that failed
  * hostapd/driver bring-up (`up: false` and `pending: false` while enabled).
  */
-export async function checkWirelessRadioHealth(radioIds: string[], waitMs = 1200): Promise<string[]> {
+export async function checkWirelessRadioHealth(radioIds: string[], waitMs = 1200, client: UbusClient = defaultUbusClient): Promise<string[]> {
   if (!radioIds.length) return [];
   if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
-  const st = await wirelessStatus().catch(() => null);
+  const st = await wirelessStatus(client).catch(() => null);
   if (!st || typeof st !== 'object') return [];
   const warnings: string[] = [];
   for (const id of radioIds) {

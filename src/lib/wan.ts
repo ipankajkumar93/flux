@@ -1,4 +1,4 @@
-import { call, uciGet, uciSet, uciDelete, uciApplyRollback } from './ubus';
+import { defaultUbusClient, type UbusClient } from './ubus';
 import { getWan, type WanStatus } from './net';
 import { isHostnameOrIp, prefixToMask } from './validate';
 import { findSubnetClash } from './segmentsModel';
@@ -45,17 +45,17 @@ function pickWanSection(netVals: Record<string, any>, ifaceDump: any): string {
   return 'wan';
 }
 
-export async function resolveWanSection(): Promise<string> {
+export async function resolveWanSection(client: UbusClient = defaultUbusClient): Promise<string> {
   const [netRes, ifaceDump] = await Promise.all([
-    call<any>('uci', 'get', { config: 'network' }).catch(() => ({ values: {} })),
-    call<any>('network.interface', 'dump').catch(() => null)
+    client.call<any>('uci', 'get', { config: 'network' }).catch(() => ({ values: {} })),
+    client.call<any>('network.interface', 'dump').catch(() => null)
   ]);
   return pickWanSection(netRes?.values ?? netRes ?? {}, ifaceDump);
 }
 
-export async function loadWan(): Promise<WanCfg> {
-  const iface = await resolveWanSection();
-  const r = await uciGet('network', iface).catch(() => ({ values: {} }));
+export async function loadWan(client: UbusClient = defaultUbusClient): Promise<WanCfg> {
+  const iface = await resolveWanSection(client);
+  const r = await client.uciGet('network', iface).catch(() => ({ values: {} }));
   const v = (r as any)?.values ?? r ?? {};
   const dev = text(v.device || v.ifname);
   const vm = dev.match(/^(.+)\.(\d+)$/);
@@ -76,10 +76,10 @@ export async function loadWan(): Promise<WanCfg> {
   };
 }
 
-export async function findActiveWanConflict(): Promise<string> {
+export async function findActiveWanConflict(client: UbusClient = defaultUbusClient): Promise<string> {
   const [netRes, ifaceDump] = await Promise.all([
-    call<any>('uci', 'get', { config: 'network' }).catch(() => ({ values: {} })),
-    call<any>('network.interface', 'dump').catch(() => null)
+    client.call<any>('uci', 'get', { config: 'network' }).catch(() => ({ values: {} })),
+    client.call<any>('network.interface', 'dump').catch(() => null)
   ]);
   const netVals = netRes?.values ?? netRes ?? {};
   const wanSec = pickWanSection(netVals, ifaceDump);
@@ -96,10 +96,10 @@ export async function findActiveWanConflict(): Promise<string> {
   return '';
 }
 
-export async function saveWan(c: WanCfg): Promise<void> {
+export async function saveWan(c: WanCfg, client: UbusClient = defaultUbusClient): Promise<void> {
   const [netRes, ifaceDump] = await Promise.all([
-    call<any>('uci', 'get', { config: 'network' }).catch(() => ({ values: {} })),
-    call<any>('network.interface', 'dump').catch(() => null)
+    client.call<any>('uci', 'get', { config: 'network' }).catch(() => ({ values: {} })),
+    client.call<any>('network.interface', 'dump').catch(() => null)
   ]);
   const netVals = netRes?.values ?? netRes ?? {};
   const iface = c.iface?.trim() || pickWanSection(netVals, ifaceDump);
@@ -137,35 +137,35 @@ export async function saveWan(c: WanCfg): Promise<void> {
   const customDns = !c.peerdns && c.dns.trim() ? c.dns.trim().split(/[\s,;]+/).filter(Boolean) : null;
   if (customDns && customDns.length) values.dns = customDns;
 
-  await uciSet('network', iface, values);
+  await client.uciSet('network', iface, values);
   if (c.proto !== 'pppoe') {
-    await uciDelete('network', iface, 'username').catch(() => {});
-    await uciDelete('network', iface, 'password').catch(() => {});
+    await client.uciDelete('network', iface, 'username').catch(() => {});
+    await client.uciDelete('network', iface, 'password').catch(() => {});
   }
   if (c.proto !== 'static') {
-    await uciDelete('network', iface, 'ipaddr').catch(() => {});
-    await uciDelete('network', iface, 'netmask').catch(() => {});
-    await uciDelete('network', iface, 'gateway').catch(() => {});
+    await client.uciDelete('network', iface, 'ipaddr').catch(() => {});
+    await client.uciDelete('network', iface, 'netmask').catch(() => {});
+    await client.uciDelete('network', iface, 'gateway').catch(() => {});
   }
-  if (!customDns || !customDns.length) await uciDelete('network', iface, 'dns').catch(() => {});
-  if (!c.macaddr.trim()) await uciDelete('network', iface, 'macaddr').catch(() => {});
-  if (!c.mtu.trim()) await uciDelete('network', iface, 'mtu').catch(() => {});
-  await uciApplyRollback();
+  if (!customDns || !customDns.length) await client.uciDelete('network', iface, 'dns').catch(() => {});
+  if (!c.macaddr.trim()) await client.uciDelete('network', iface, 'macaddr').catch(() => {});
+  if (!c.mtu.trim()) await client.uciDelete('network', iface, 'mtu').catch(() => {});
+  await client.uciApplyRollback();
 }
 
-export async function reconnectWan(iface?: string): Promise<void> {
-  const target = iface?.trim() || (await resolveWanSection());
-  await call(`network.interface.${target}`, 'down', {}).catch(() => {});
-  await call(`network.interface.${target}`, 'up', {});
+export async function reconnectWan(iface?: string, client: UbusClient = defaultUbusClient): Promise<void> {
+  const target = iface?.trim() || (await resolveWanSection(client));
+  await client.call(`network.interface.${target}`, 'down', {}).catch(() => {});
+  await client.call(`network.interface.${target}`, 'up', {});
 }
 
-export async function testWanPing(host = '1.1.1.1'): Promise<{ ok: boolean; output: string }> {
+export async function testWanPing(host = '1.1.1.1', client: UbusClient = defaultUbusClient): Promise<{ ok: boolean; output: string }> {
   if (!isHostnameOrIp(host)) throw new Error('Invalid host or IP');
-  const r = await call<any>('file', 'exec', { command: 'ping', params: ['-c', '3', '-w', '5', host.trim()] }, { timeoutMs: 12_000, retries: 0 });
+  const r = await client.call<any>('file', 'exec', { command: 'ping', params: ['-c', '3', '-w', '5', host.trim()] }, { timeoutMs: 12_000, retries: 0 });
   const output = String(r?.stdout || r?.stderr || '').trim();
   return { ok: r?.code === 0, output };
 }
 
-export async function getWanLive(): Promise<WanStatus> {
-  return getWan();
+export async function getWanLive(client: UbusClient = defaultUbusClient): Promise<WanStatus> {
+  return getWan(client);
 }

@@ -21,8 +21,12 @@
   import { plugins, loadPlugins } from '../lib/plugins';
   import { probeCapabilities } from '../lib/capabilities';
   import { startAutoUpdateLoop } from '../lib/update';
+  import { runFleetConfigAudit } from '../lib/audit';
   import { startRollbackConfirm } from '../lib/confirm';
+  import { ensureRouterClockSynced } from '../lib/timeSync';
   import { call } from '../lib/ubus';
+  import { toast } from '../lib/toast';
+  import { session } from '../lib/stores';
   import { attachSegGliders, attachPageHeadIcons } from '../lib/uiMotion';
 
   let sidebarOpen = false;
@@ -60,6 +64,11 @@
     loadPlugins();
     probeCapabilities();
     stopAutoUpdate = startAutoUpdateLoop();
+    void ensureRouterClockSynced({ readOnly: Boolean($session.readOnly) }).then((res) => {
+      if (res.status === 'corrected') toast(res.message, 'info');
+      else if (res.status === 'clock_suspect') toast(res.message, 'warning');
+    });
+    void runFleetConfigAudit().catch(() => {});
     if (typeof location !== 'undefined') {
       const sp = new URLSearchParams(location.search);
       if (sp.get('confirm') === '1') {
@@ -132,6 +141,7 @@
     leds: () => import('../screens/Leds.svelte'),
     software: () => import('../screens/Software.svelte'),
     doctor: () => import('../screens/Doctor.svelte'),
+    health: () => import('../screens/ConfigHealth.svelte'),
     diag: () => import('../screens/Diagnostics.svelte'),
     wizard: () => import('../screens/SetupWizard.svelte')
   };

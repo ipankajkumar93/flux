@@ -1,4 +1,18 @@
-export type NavTone = 'accent' | 'good' | 'warn' | 'crit' | 'violet' | 'cyan' | 'indigo' | 'teal' | 'slate';
+export type NavTone =
+  | 'accent'
+  | 'good'
+  | 'warn'
+  | 'crit'
+  | 'violet'
+  | 'cyan'
+  | 'indigo'
+  | 'teal'
+  | 'sky'
+  | 'orange'
+  | 'fuchsia'
+  | 'rose'
+  | 'lime'
+  | 'slate';
 
 export interface NavItem {
   id: string;
@@ -26,19 +40,19 @@ export const nav: NavGroup[] = [
     items: [
       { id: 'hub-wifi', label: 'Wi-Fi & Mesh', icon: 'i-wifi', tone: 'cyan', matches: ['hub-wifi', 'wireless', 'guest', 'iot', 'channels', 'extend', 'apmode', 'mesh'] },
       { id: 'hub-wan', label: 'Internet (WAN)', icon: 'i-wan', tone: 'good', matches: ['hub-wan', 'wan', 'dualwan', 'ddns', 'ipv6'] },
-      { id: 'lan', label: 'Local Network', icon: 'i-lan', tone: 'accent', matches: ['lan'] },
+      { id: 'lan', label: 'Local Network', icon: 'i-lan', tone: 'sky', matches: ['lan'] },
       { id: 'segments', label: 'Network Segments', icon: 'i-switch', tone: 'violet', matches: ['segments'] },
       { id: 'hub-traffic', label: 'Traffic & QoS', icon: 'i-qos', tone: 'teal', matches: ['hub-traffic', 'traffic', 'speedlog', 'usage', 'qos'] },
       { id: 'hub-security', label: 'Security & Firewall', icon: 'i-shield', tone: 'warn', matches: ['hub-security', 'aiprotect', 'parental', 'portfwd', 'dmz', 'upnp', 'firewall'] },
-      { id: 'beacons', label: 'Beacons', icon: 'i-beacon', tone: 'cyan', matches: ['beacons'] },
-      { id: 'hub-vpn', label: 'VPN', icon: 'i-vpn', tone: 'indigo', matches: ['hub-vpn', 'vpn', 'tailscale'] }
+      { id: 'beacons', label: 'Beacons', icon: 'i-beacon', tone: 'orange', matches: ['beacons'] },
+      { id: 'hub-vpn', label: 'VPN', icon: 'i-vpn', tone: 'fuchsia', matches: ['hub-vpn', 'vpn', 'tailscale'] }
     ]
   },
   {
     label: 'System',
     items: [
-      { id: 'hub-storage', label: 'Storage & Services', icon: 'i-services', tone: 'slate', matches: ['hub-storage', 'usb', 'services'] },
-      { id: 'hub-diag', label: 'Diagnostics & Logs', icon: 'i-diag', tone: 'teal', matches: ['hub-diag', 'doctor', 'diag', 'log'] },
+      { id: 'hub-storage', label: 'Storage & Services', icon: 'i-services', tone: 'rose', matches: ['hub-storage', 'usb', 'services'] },
+      { id: 'hub-diag', label: 'Diagnostics & Logs', icon: 'i-diag', tone: 'lime', matches: ['hub-diag', 'doctor', 'health', 'diag', 'log'] },
       { id: 'hub-system', label: 'System & Admin', icon: 'i-admin', tone: 'slate', matches: ['hub-system', 'firmware', 'software', 'admin', 'leds', 'wizard'] }
     ]
   }
@@ -106,6 +120,7 @@ export const HUBS: Record<string, { title: string; tabs: HubTab[] }> = {
     title: 'Diagnostics & Logs',
     tabs: [
       { id: 'doctor', label: 'Network Doctor' },
+      { id: 'health', label: 'Config Health' },
       { id: 'diag', label: 'Diagnostics' },
       { id: 'log', label: 'System Log' }
     ]
@@ -163,6 +178,7 @@ export const QUICK_PAGES: QuickPage[] = [
   { id: 'usb', label: 'USB Storage & Sharing', pageTitle: 'USB Storage', icon: 'i-pkg', cat: 'Storage' },
   { id: 'services', label: 'Startup Services & Cron', pageTitle: 'Services & Cron', icon: 'i-services', cat: 'Storage' },
   { id: 'doctor', label: 'Network Doctor', icon: 'i-shield', cat: 'System' },
+  { id: 'health', label: 'Config Health', pageTitle: 'Config Health', icon: 'i-shield', cat: 'System' },
   { id: 'diag', label: 'Diagnostics (Ping / Traceroute / DNS)', pageTitle: 'Diagnostics', icon: 'i-diag', cat: 'System' },
   { id: 'firmware', label: 'Firmware, Backup & Reset', pageTitle: 'Firmware & Backup', icon: 'i-power', cat: 'System' },
   { id: 'software', label: 'Software & Packages', pageTitle: 'Software & Flux Updates', icon: 'i-pkg', cat: 'System' },

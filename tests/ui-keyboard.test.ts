@@ -47,6 +47,10 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(css, /\.seg:not\(\.seg-inline\)\{justify-content:flex-start;flex-wrap:nowrap;overflow-x:auto/);
   assert.match(css, /\.unsaved-bar\{[^}]*max-width:calc\(100vw - 24px\)/);
   assert.match(css, /minmax\(min\(280px,100%\),1fr\)/);
+  assert.match(css, /\.nav-ic\{[^}]*#fcfbf8[^}]*color:#1f56c9/);
+  assert.match(css, /\.hcard-ic\.tone-good[^}]*#fcfbf8[^}]*color:#1f9d55/);
+  assert.match(css, /\.devicon\{[^}]*background:#efeae0/);
+  assert.match(css, /\.cname \.mi\{[^}]*background:#efeae0/);
 
   const tsSrc = read('src/screens/Tailscale.svelte');
   assert.match(tsSrc, /running:\s*'st-ok'/);
@@ -123,7 +127,7 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(navSrc, /id:\s*'lan'[^}]*icon:\s*'i-lan'/);
   assert.match(navSrc, /id:\s*'segments'[^}]*icon:\s*'i-switch'/);
   assert.match(navSrc, /id:\s*'beacons'[^}]*icon:\s*'i-beacon'/);
-  assert.match(read('src/screens/Beacons.svelte'), /Access Point Fleet Control/);
+  assert.match(read('src/screens/Beacons.svelte'), /Beacons in network/);
   assert.match(css, /\.sidebar\{[^}]*padding:8px 0 14px/);
   assert.match(css, /\.cmd-in input\{[^}]*min-height:44px/);
   assert.match(read('src/components/Login.svelte'), /auth-mobile-brand/);
@@ -173,4 +177,112 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.doesNotMatch(read('src/screens/Wireless.svelte'), /At least 8 characters/);
   assert.doesNotMatch(read('src/screens/SetupWizard.svelte'), /At least 8 characters/);
   assert.doesNotMatch(read('src/components/SegmentWizard.svelte'), /8\+ characters/);
+
+  // UI Consistency & Multi-AP UX Polish contracts
+  const toneMatches = [...navSrc.matchAll(/\{\s*id:\s*'[^']+',\s*label:[^}]*tone:\s*'([^']+)'/g)].map((m) => m[1]);
+  assert.equal(toneMatches.length, 13, 'Expected 13 top-level sidebar items');
+  assert.equal(new Set(toneMatches).size, 13, 'Every top-level sidebar menu item must have a unique tone color');
+  assert.match(css, /:root\[data-theme="dark"\] \.logo\{/);
+  assert.match(css, /\.btn\.warn\{/);
+  assert.match(css, /\.cnt-pill\{/);
+  assert.match(css, /\.topo text\.beacon-cnt\{fill:#f8fafc/);
+
+  const devSrc = read('src/screens/Devices.svelte');
+  assert.match(devSrc, /apFilters\.includes/);
+  assert.match(devSrc, /connFilters\.includes/);
+  assert.match(devSrc, /!loading && apFilters\.length/);
+  assert.match(devSrc, /name="i-refresh"[^>]*\/>[\s\S]*Refresh/);
+  assert.match(devSrc, /ap-adopt/);
+  assert.match(devSrc, /ap-monitor/);
+
+  const drawerSrc = read('src/components/DeviceDrawer.svelte');
+  assert.match(drawerSrc, /collectFleetSnapshot/);
+  assert.match(drawerSrc, /getBeaconClient/);
+  assert.match(drawerSrc, /AP \/ Node/);
+  assert.match(drawerSrc, /getDeviceStatusBadges/);
+  assert.match(drawerSrc, /apRoleClass/);
+
+  const pcSrc = read('src/screens/ParentalControls.svelte');
+  assert.match(pcSrc, /collectFleetSnapshot/);
+  assert.match(pcSrc, /apByMac\[macKey\]/);
+  assert.match(pcSrc, /apRoleClass/);
+
+  const tmSrc = read('src/screens/TrafficMonitor.svelte');
+  assert.match(tmSrc, /rgba\(37,99,235,\.48\)/);
+  assert.match(tmSrc, /rgba\(22,163,74,\.40\)/);
+
+  const beaconsSrc = read('src/screens/Beacons.svelte');
+  assert.match(beaconsSrc, /beacons-master/);
+  assert.match(beaconsSrc, /beacon-side/);
+  assert.match(beaconsSrc, /showAddRouter/);
+  assert.match(beaconsSrc, /beacon-join-pin[\s\S]*i-eye/);
+  assert.match(beaconsSrc, /class="btn sm primary"[\s\S]*?Sync now[\s\S]*?>Manage</);
+
+  const detailSrc = read('src/components/ApDetailPage.svelte');
+  assert.match(detailSrc, /class="btn sm warn"[\s\S]*?>Reboot</);
+  assert.match(detailSrc, /class="btn sm danger"[\s\S]*?>Disconnect</);
+  assert.match(detailSrc, /tab === 'admin'/);
+  assert.match(detailSrc, /Sync password with Gateway/);
+  assert.match(detailSrc, /\.ap-tabs\s*\{[\s\S]*flex-wrap:\s*nowrap/);
+  assert.match(detailSrc, /\.ap-tabs\s*\{[\s\S]*width:\s*100%/);
+  assert.match(detailSrc, /Check and Update/);
+  assert.match(detailSrc, /Router Features &amp; Apps/);
+
+  const chSrc = read('src/screens/ConfigHealth.svelte');
+  assert.match(chSrc, /Fix All/);
+  assert.match(chSrc, /Sign In All/);
+  assert.match(chSrc, /Sign in failed/);
+  assert.match(chSrc, /← Back to \{originBeaconName\}/);
+
+  // Dark-mode subtle icon square backgrounds, fixed notif popover footer, smooth Traffic graph, and hub-cnt fill
+  assert.match(css, /:root\[data-theme="dark"\] \.hcard-ic,:root\[data-theme="dark"\] \.nav-ic/);
+  assert.match(css, /color-mix\(in srgb,currentColor 14%,#141821\)/);
+  const topSrc = read('src/components/Topbar.svelte');
+  assert.match(topSrc, /notif-scroll/);
+  assert.match(topSrc, /notif-foot/);
+  assert.match(tmSrc, /quadraticCurveTo/);
+  assert.match(tmSrc, /rgba\(37,99,235,\.48\)/);
+  assert.match(mapSrc, /class="hub-cnt"[\s\S]*style="fill:\{h\.color\}"/);
+  assert.match(mapSrc, /lg lg-dash[^>]*><\/i> Wireless/);
+  assert.match(mapSrc, /\$: selBeacon =/);
+  assert.doesNotMatch(mapSrc, /selectedBeacon\(\)/);
+  assert.match(mapSrc, /refreshLight[\s\S]*?applyFleetSnap\(fleetSnap\)/);
+  assert.match(mapSrc, /apRoleCls/);
+
+  // Fleet Flux updates (Topbar dynamic Bell footer, Sidebar badge, Hub tab badge, Beacons chips, Software Fleet table) + TrafficMonitor stability
+  assert.match(topSrc, /pendingUpdateSummary/);
+  assert.match(topSrc, /Open Software Updates/);
+  assert.match(topSrc, /Open Config Health/);
+  assert.match(topSrc, /Fleet Updates/);
+  assert.match(sidebarSrc, /item\.id === 'hub-system' && \$pendingUpdateSummary\.totalCount > 0/);
+  assert.match(read('src/screens/Hub.svelte'), /hubId === 'hub-system' && t\.id === 'software' && \$pendingUpdateSummary\.totalCount > 0/);
+  assert.match(beaconsSrc, /Update Beacons \(/);
+  assert.match(beaconsSrc, /updateByIp\.get\(/);
+  const swPageSrc = read('src/screens/Software.svelte');
+  assert.match(swPageSrc, /Fleet Flux updates/);
+  assert.match(swPageSrc, /Update All Selected/);
+  assert.match(swPageSrc, /class="btn primary"[\s\S]*?>Update Gateway only</);
+  assert.match(swPageSrc, /toggleAllPending/);
+  assert.match(swPageSrc, /Uncheck all/);
+  assert.match(swPageSrc, /Check all/);
+  assert.match(swPageSrc, /Update Gateway only/);
+  assert.match(swPageSrc, /Skip unsigned-in &amp; Update Reachable/);
+  assert.match(tmSrc, /dt < 0\.35/);
+  assert.match(tmSrc, /hasDrawnInitial = hasData/);
+
+  // Consistent blue Gateway pill across CSS, Devices, NetworkMap, Software, ConfigHealth, Beacons & Mesh plugin
+  assert.match(css, /\.st-gw\{background:var\(--accent-soft\);color:var\(--accent-deep\)\}/);
+  assert.match(css, /\.chip\.ap-gw\{border-color:var\(--accent\);background:var\(--accent-soft\);color:var\(--accent-deep\)\}/);
+  assert.match(devSrc, /\.conn-pill\.ap-gw/);
+  assert.match(devSrc, /cls:\s*'ap-gw'/);
+  assert.match(mapSrc, /return 'ap-gw'/);
+  assert.match(swPageSrc, /r\.role === 'gateway' \? 'st-gw'/);
+  assert.match(chSrc, /r\.role === 'gateway' \? 'st-gw'/);
+  assert.match(beaconsSrc, /node\.role === 'controller' \? 'st-gw'/);
+  assert.match(read('public/plugins/mesh/mesh.js'), /statechip st-gw/);
+
+  // Entire device rows in Devices and Overview Connected Devices open DeviceDrawer unless clicking controls
+  assert.match(devSrc, /handleDeviceRowClick/);
+  assert.doesNotMatch(devSrc, /<td[^>]*dev-td-(ap|conn|ip|block|act)[^>]*stopPropagation/);
+  assert.match(mapSrc, /<tr class:sel=\{\$inspectedDeviceMac\?\.toUpperCase\(\) === macKey\} on:click=\{\(\) => \{ inspectedDeviceMac\.set\(c\.mac\); \}\}>/);
 });

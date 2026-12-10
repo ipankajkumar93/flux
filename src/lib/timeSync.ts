@@ -1,0 +1,235 @@
+// Mandatory router clock verification, browser clock sanity guard, and Gateway NTP/timezone alignment.
+import { call, callBatch, defaultUbusClient, uciApplyRollback, uciSet, type UbusClient, type UbusError } from './ubus';
+
+export interface RouterTimeState {
+  routerEpochSec: number;
+  browserEpochSec: number;
+  buildDateSec: number;
+  driftSec: number;
+  beforeBuildDate: boolean;
+  needsSync: boolean;
+  zonename: string;
+  timezone: string;
+}
+
+export interface ClockSyncResult {
+  status: 'ok' | 'corrected' | 'clock_suspect' | 'readonly_blocked' | 'mismatch' | 'error';
+  state?: RouterTimeState;
+  previousEpochSec?: number;
+  currentEpochSec?: number;
+  driftSec?: number;
+  message: string;
+}
+
+export function formatClockOffset(diffSec: number): string {
+  const s = Math.max(0, Math.round(Math.abs(diffSec)));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  if (h >= 24) {
+    const d = Math.floor(h / 24);
+    const rh = h % 24;
+    return rh ? `${d}d ${rh}h` : `${d}d`;
+  }
+  if (h > 0) return m ? `${h}h ${m}m` : `${h}h`;
+  if (m > 0) return `${m}m`;
+  return `${rem}s`;
+}
+
+export function classifyJoinTimeError(iatSec: number, routerEpochSec: number): string {
+  if (!iatSec || !routerEpochSec) return 'Join code timestamp could not be verified.';
+  if (routerEpochSec - iatSec > 600) {
+    return 'Code expired (valid for 10 minutes). Copy a fresh Join code from the Gateway.';
+  }
+  if (iatSec - routerEpochSec > 120) {
+    return "Code is from the future — check the Gateway's clock.";
+  }
+  return '';
+}
+
+function parseUnixtime(res: any, sysInfo: any): number {
+  const cand = res?.unixtime ?? res?.result ?? res?.localtime ?? sysInfo?.localtime;
+  const n = Number(cand);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+
+type CallFn = <T = any>(obj: string, method: string, args?: Record<string, unknown>, opts?: any) => Promise<T>;
+
+export async function readRouterTimeState(callFn: CallFn = call): Promise<RouterTimeState> {
+  const [unixRes, localRes, sysRes, boardRes, sysUciRes] = await Promise.all([
+    callFn<any>('luci', 'getUnixtime', {}, { retries: 0 }).catch(() => null),
+    callFn<any>('luci', 'getLocaltime', {}, { retries: 0 }).catch(() => null),
+    callFn<any>('system', 'info', {}, { retries: 0 }).catch(() => null),
+    callFn<any>('system', 'board', {}, { retries: 0 }).catch(() => null),
+    callFn<any>('uci', 'get', { config: 'system' }, { retries: 0 }).catch(() => null)
+  ]);
+
+  const routerEpochSec = parseUnixtime(unixRes ?? localRes, sysRes);
+  const browserEpochSec = Math.floor(Date.now() / 1000);
+  const buildDateRaw = Number(boardRes?.release?.builddate ?? 0);
+  const buildDateSec = Number.isFinite(buildDateRaw) && buildDateRaw > 1_500_000_000 ? buildDateRaw : 0;
+  const driftSec = routerEpochSec > 0 ? Math.abs(browserEpochSec - routerEpochSec) : browserEpochSec;
+  const beforeBuildDate = Boolean(buildDateSec > 0 && routerEpochSec > 0 && routerEpochSec < buildDateSec);
+  const needsSync = routerEpochSec === 0 || beforeBuildDate || driftSec > 60;
+
+  let zonename = 'UTC';
+  let timezone = 'UTC';
+  const vals = sysUciRes?.values ?? {};
+  for (const s of Object.values<any>(vals)) {
+    if (s?.['.type'] === 'system') {
+      if (s.zonename) zonename = String(s.zonename);
+      if (s.timezone) timezone = String(s.timezone);
+      break;
+    }
+  }
+
+  return { routerEpochSec, browserEpochSec, buildDateSec, driftSec, beforeBuildDate, needsSync, zonename, timezone };
+}
+
+export interface EnsureClockOptions {
+  readOnly?: boolean;
+  referenceEpochSec?: number;
+  callFn?: CallFn;
+}
+
+/**
+ * Mandatory first step of Login / Beacons / Join: verify router clock via `luci.getUnixtime` / `system.info`,
+ * check browser clock sanity against firmware build date and optional Gateway/IAT reference, sync via
+ * `luci.setLocaltime`, and verify by reading the time back.
+ */
+export async function ensureRouterClockSynced(opts: EnsureClockOptions = {}): Promise<ClockSyncResult> {
+  const callFn = opts.callFn ?? call;
+  let state: RouterTimeState;
+  try {
+    state = await readRouterTimeState(callFn);
+  } catch (e: any) {
+    return { status: 'error', message: e?.message || 'Could not read router clock.' };
+  }
+
+  if (!state.needsSync && !opts.referenceEpochSec) {
+    return { status: 'ok', state, driftSec: state.driftSec, message: 'Router clock is in sync.' };
+  }
+
+  // Sanity guard against a wrong browser clock before pushing browser time to the router.
+  if (state.buildDateSec > 0 && state.browserEpochSec < state.buildDateSec) {
+    return {
+      status: 'clock_suspect',
+      state,
+      driftSec: state.driftSec,
+      message: "This computer's clock looks wrong (earlier than firmware build date). Confirm which time to use."
+    };
+  }
+  if (opts.referenceEpochSec && Math.abs(state.browserEpochSec - opts.referenceEpochSec) > 300) {
+    return {
+      status: 'clock_suspect',
+      state,
+      driftSec: Math.abs(state.browserEpochSec - opts.referenceEpochSec),
+      message: "This computer's clock disagrees with the Gateway by more than 5 minutes. Choose which clock to trust."
+    };
+  }
+
+  if (!state.needsSync) {
+    return { status: 'ok', state, driftSec: state.driftSec, message: 'Router clock is in sync.' };
+  }
+  if (opts.readOnly) {
+    return {
+      status: 'readonly_blocked',
+      state,
+      driftSec: state.driftSec,
+      message: `Router clock is off by ${formatClockOffset(state.driftSec)} (read-only session cannot adjust time).`
+    };
+  }
+
+  const prev = state.routerEpochSec;
+  const target = opts.referenceEpochSec || Math.floor(Date.now() / 1000);
+  try {
+    await callFn('luci', 'setLocaltime', { localtime: target }, { retries: 0 });
+  } catch (e: any) {
+    return {
+      status: 'error',
+      state,
+      message: (e as UbusError)?.message || 'Failed to update router clock. Run `date -s` over SSH if needed.'
+    };
+  }
+
+  const after = await readRouterTimeState(callFn).catch(() => null);
+  if (!after || Math.abs(after.routerEpochSec - target) > 30) {
+    return {
+      status: 'mismatch',
+      state: after ?? state,
+      previousEpochSec: prev,
+      currentEpochSec: after?.routerEpochSec,
+      message: 'Router clock read-back did not match after sync. Run `date -s YYYY-MM-DD\\ HH:MM:SS` over SSH.'
+    };
+  }
+
+  const diffLabel = prev > 0 ? formatClockOffset(target - prev) : 'unset';
+  return {
+    status: 'corrected',
+    state: after,
+    previousEpochSec: prev,
+    currentEpochSec: after.routerEpochSec,
+    driftSec: state.driftSec,
+    message: `Router clock corrected (was off by ${diffLabel}).`
+  };
+}
+
+/** Enable Gateway's built-in sysntpd LAN server (`system.ntp.enable_server='1'`) safely with rollback. */
+export async function enableGatewayNtpServer(readOnly = false): Promise<void> {
+  if (readOnly) throw new Error('Read-only session cannot change NTP settings.');
+  const ch = await call<any>('uci', 'changes', {}, { retries: 0 }).catch(() => ({}));
+  if (Array.isArray(ch?.changes?.system) && ch.changes.system.length) {
+    throw new Error('Pending edits exist in System settings (e.g. from LuCI). Apply or revert them first.');
+  }
+  await uciSet('system', 'ntp', { enabled: '1', enable_server: '1' });
+  await uciApplyRollback();
+  await callBatch([{ object: 'rc', method: 'init', params: { name: 'sysntpd', action: 'restart' } }]).catch(() => {});
+}
+
+export async function configureBeaconTimeAndCountry(opts: {
+  gatewayIp: string;
+  zonename?: string;
+  timezone?: string;
+  country?: string;
+  applyTimezone: boolean;
+  applyCountry: boolean;
+}, client: UbusClient = defaultUbusClient): Promise<void> {
+  const ch = await client.call<any>('uci', 'changes', {}, { retries: 0 }).catch(() => ({}));
+  for (const cfg of ['system', 'wireless']) {
+    if (Array.isArray(ch?.changes?.[cfg]) && ch.changes[cfg].length) {
+      throw new Error(`Uncommitted changes exist in ${cfg} (e.g. from LuCI). Commit or discard them first.`);
+    }
+  }
+  const sysUci = await client.call<any>('uci', 'get', { config: 'system' }).catch(() => ({}));
+  const sysVals = sysUci?.values ?? {};
+  const sysSec = Object.entries<any>(sysVals).find(([, v]) => v?.['.type'] === 'system')?.[0] || '@system[0]';
+  const ntpSec = sysVals.ntp ? 'ntp' : (Object.entries<any>(sysVals).find(([, v]) => v?.['.type'] === 'timeserver')?.[0] || 'ntp');
+  const existingServers: string[] = Array.isArray(sysVals?.[ntpSec]?.server) ? sysVals[ntpSec].server.map(String) : [];
+  const nextServers = [opts.gatewayIp, ...existingServers.filter((s) => s !== opts.gatewayIp)].filter(Boolean);
+  if (nextServers.length <= 1) {
+    nextServers.push('0.openwrt.pool.ntp.org', '1.openwrt.pool.ntp.org');
+  }
+  await client.uciSet('system', ntpSec, { enabled: '1', server: nextServers });
+
+  if (opts.applyTimezone && (opts.zonename || opts.timezone)) {
+    const patch: Record<string, string> = {};
+    if (opts.zonename) patch.zonename = opts.zonename;
+    if (opts.timezone) patch.timezone = opts.timezone;
+    await client.uciSet('system', sysSec, patch);
+  }
+
+  let wifiChanged = false;
+  if (opts.applyCountry && opts.country) {
+    const wUci = await client.call<any>('uci', 'get', { config: 'wireless' }).catch(() => ({}));
+    for (const [sec, val] of Object.entries<any>(wUci?.values ?? {})) {
+      if (val?.['.type'] === 'wifi-device' && String(val.country || '').toUpperCase() !== opts.country.toUpperCase()) {
+        await client.uciSet('wireless', sec, { country: opts.country.toUpperCase() });
+        wifiChanged = true;
+      }
+    }
+  }
+
+  await client.uciApplyRollback();
+  await client.call('rc', 'init', { name: 'sysntpd', action: 'restart' }, { retries: 0 }).catch(() => {});
+  if (wifiChanged) await client.call('network', 'reload', {}, { retries: 0 }).catch(() => {});
+}

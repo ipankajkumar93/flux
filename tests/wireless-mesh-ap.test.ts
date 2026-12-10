@@ -101,11 +101,17 @@ test('wireless.ts loads radios, validates and saves SSIDs/shared SSIDs, and reve
 
     await addSsidToRadio('radio0', 'Extra-5G', 'sae-mixed', 'ValidPass12!', true, 'lan', '5');
     assert.ok(router.uci.wireless.wifinet0);
+    assert.equal(router.uci.wireless.wifinet0.ieee80211r, '1');
+    assert.equal(router.uci.wireless.wifinet0.ft_over_ds, '0');
 
     const updated = await loadWireless();
     await addSharedSsidAcrossRadios(updated, 'SharedWiFi', 'sae-mixed', 'ValidPass12!');
     const afterAdd = await loadWireless();
-    assert.equal(afterAdd.every((r) => r.ssids.some((s) => s.ssid === 'SharedWiFi')), true);
+    assert.equal(afterAdd.every((r) => r.ssids.some((s) => s.ssid === 'SharedWiFi' && s.roaming)), true);
+
+    await addSsidToRadio('radio0', 'OpenLobby', 'none', '', false, 'lan', '5');
+    const openSec = Object.values(router.uci.wireless).find((s: any) => s?.ssid === 'OpenLobby') as any;
+    assert.equal(openSec.ieee80211r, '0');
 
     await updateSharedSsidAcrossRadios(afterAdd, 'SharedWiFi', 'SharedWiFi2', 'sae-mixed', 'ValidPass123!');
     await deleteSharedSsidAcrossRadios(await loadWireless(), 'SharedWiFi2');

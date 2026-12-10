@@ -126,7 +126,7 @@
     if (lanProto !== 'static') return '';
     if (!isIpv4(lanIp)) return 'Enter a valid IPv4 address for this Access Point (e.g. 192.168.1.2).';
     if (!isNetmask(lanNetmask)) return 'Enter a valid subnet mask (e.g. 255.255.255.0).';
-    if (lanGateway.trim() && !isIpv4(lanGateway)) return 'Main router gateway must be a valid IPv4 address.';
+    if (lanGateway.trim() && !isIpv4(lanGateway)) return 'Gateway IP must be a valid IPv4 address.';
     const badDns = lanDns.trim().split(/[\s,;]+/).filter(Boolean).find((d) => !isIpv4(d) && !isIpv6(d));
     if (badDns) return `"${badDns}" is not a valid DNS IP.`;
     return '';
@@ -225,9 +225,9 @@
     try {
       await applyRouterMode(st, restoreIp, restoreMask);
       const newIp = restoreIp.trim() !== st.lanIp ? restoreIp.trim() : undefined;
-      startRollbackConfirm('Main Router mode', { timeout: 90, newIp, onKeep: () => void load(), onRevert: () => void load() });
+      startRollbackConfirm('Gateway mode', { timeout: 90, newIp, onKeep: () => void load(), onRevert: () => void load() });
     } catch (e: any) {
-      toast(e?.message || 'Could not restore Main Router mode.', 'error');
+      toast(e?.message || 'Could not restore Gateway mode.', 'error');
     } finally {
       busy = false;
     }
@@ -251,7 +251,7 @@
     <div class="caution" style="max-width:760px;margin:0 auto 16px">
       <Icon name="i-wifi" size={18} />
       <div>
-        This router is currently using <b>Wi-Fi ({st.staUplink?.ssid || st.staUplink?.network || 'wwan'})</b> as its upstream internet connection while running DHCP and NAT on LAN (set up via <b>Extend Wi-Fi</b> / Repeater). If it is your primary router, keep it here — or click <b>Main Router</b> if you switch back to a wired Ethernet WAN cable.
+        This router is currently using <b>Wi-Fi ({st.staUplink?.ssid || st.staUplink?.network || 'wwan'})</b> as its upstream internet connection while running DHCP and NAT on LAN (set up via <b>Extend Wi-Fi</b> / Repeater). If it is your primary router, keep it here — or click <b>Gateway</b> if you switch back to a wired Ethernet WAN cable.
       </div>
     </div>
   {/if}
@@ -260,7 +260,7 @@
     <button type="button" class="ap-mode" class:on={card === 'router'} onclick={() => card = 'router'}>
       <div class="ap-mode-top">
         <span class="hcard-ic tone-good" aria-hidden="true"><Icon name="i-wan" size={18} /></span>
-        <strong>Main Router</strong>
+        <strong>Gateway</strong>
         {#if st.currentMode === 'router'}<span class="ap-tag">Active</span>{/if}
       </div>
       <p>Handles your internet connection, gives IP addresses (DHCP), and runs the firewall.</p>
@@ -272,7 +272,7 @@
         <strong>Wired Access Point</strong>
         {#if st.currentMode === 'wired_ap'}<span class="ap-tag">Active</span>{/if}
       </div>
-      <p>Connect by Ethernet cable to your main router. Extends Wi-Fi &amp; LAN ports on the same network.</p>
+      <p>Connect by Ethernet cable to your Gateway. Extends Wi-Fi &amp; LAN ports on the same network.</p>
     </button>
 
     <button type="button" class="ap-mode" class:on={card === 'wireless'} onclick={() => card = 'wireless'}>
@@ -281,7 +281,7 @@
         <strong>Wireless AP / Bridge</strong>
         {#if st.currentMode === 'wireless_wds' || st.currentMode === 'wireless_repeater'}<span class="ap-tag">Active</span>{/if}
       </div>
-      <p>Connect wirelessly to your main router (same-network WDS bridge or universal routed repeater).</p>
+      <p>Connect wirelessly to your Gateway (same-network WDS bridge or universal routed repeater).</p>
     </button>
   </div>
 
@@ -292,19 +292,19 @@
       <div class="panel-h"><h2>Wired Access Point Settings</h2><span class="sub">Dumb AP</span></div>
       <div class="panel-b">
         <div class="form-row">
-          <div class="lbl">IP address on main network<Help text="Fixed IP is easiest so you always know which URL opens Flux. Automatic uses DHCP from your main router." /></div>
+          <div class="lbl">IP address on main network<Help text="Fixed IP is easiest so you always know which URL opens Flux. Automatic uses DHCP from your Gateway." /></div>
           <div class="ctl">
             <select bind:value={lanProto} disabled={$session.readOnly}>
               <option value="static">Fixed IP (Recommended)</option>
-              <option value="dhcp">Automatic from main router (DHCP)</option>
+              <option value="dhcp">Automatic from Gateway (DHCP)</option>
             </select>
           </div>
         </div>
 
         {#if lanProto === 'static'}
-          <div class="form-row"><div class="lbl">AP IP address</div><div class="ctl"><input type="text" class="mono" bind:value={lanIp} placeholder="192.168.1.2" disabled={$session.readOnly} /><span class="hint">Pick an unused IP on your main router’s subnet</span></div></div>
+          <div class="form-row"><div class="lbl">AP IP address</div><div class="ctl"><input type="text" class="mono" bind:value={lanIp} placeholder="192.168.1.2" disabled={$session.readOnly} /><span class="hint">Pick an unused IP on your Gateway’s subnet</span></div></div>
           <div class="form-row"><div class="lbl">Subnet mask</div><div class="ctl"><input type="text" class="mono" bind:value={lanNetmask} disabled={$session.readOnly} /></div></div>
-          <div class="form-row"><div class="lbl">Main router gateway</div><div class="ctl"><input type="text" class="mono" bind:value={lanGateway} placeholder="192.168.1.1" disabled={$session.readOnly} /></div></div>
+          <div class="form-row"><div class="lbl">Gateway IP</div><div class="ctl"><input type="text" class="mono" bind:value={lanGateway} placeholder="192.168.1.1" disabled={$session.readOnly} /></div></div>
           <div class="form-row"><div class="lbl">DNS server(s)</div><div class="ctl"><TagInput bind:value={lanDns} sep=", " placeholder="192.168.1.1" validate={(v) => isIpv4(v) || isIpv6(v)} disabled={$session.readOnly} /></div></div>
         {/if}
 
@@ -315,18 +315,18 @@
               <label class="toggle"><input type="checkbox" bind:checked={includeWanPort} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label>
               <span class="hint">Bridges port <code class="mono">{st.wanDevice}</code> into <code class="mono">{st.bridgeSection}</code></span>
             {:else}
-              <span class="hint">Not applicable on this hardware — plug the cable from your main router into any <b>LAN</b> port.</span>
+              <span class="hint">Not applicable on this hardware — plug the cable from your Gateway into any <b>LAN</b> port.</span>
             {/if}
           </div>
         </div>
 
         <div class="form-row">
-          <div class="lbl">Turn off DHCP &amp; firewall<Help text="Turns off DHCPv4, DHCPv6 (odhcpd), and firewall on this AP so your main router handles all IP addresses." /></div>
+          <div class="lbl">Turn off DHCP &amp; firewall<Help text="Turns off DHCPv4, DHCPv6 (odhcpd), and firewall on this AP so your Gateway handles all IP addresses." /></div>
           <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={disableServices} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div>
         </div>
 
         <div class="form-row" style="border:0">
-          <div class="lbl">Match main Wi-Fi &amp; Fast <span style="white-space:nowrap">Roaming<Help text="Uses your main router's SSID/password with 802.11r enabled so devices switch smoothly between rooms." /></span></div>
+          <div class="lbl">Match Gateway Wi-Fi &amp; Fast <span style="white-space:nowrap">Roaming<Help text="Uses your Gateway's SSID/password with 802.11r enabled so devices switch smoothly between rooms." /></span></div>
           <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={syncWifi} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div>
         </div>
 
@@ -342,7 +342,7 @@
         {/if}
 
         <div class="ap-note">
-          After applying, open Flux at <b>{lanProto === 'static' ? `http://${lanIp}/flux/` : 'the IP assigned by your main router'}</b> and plug the Ethernet cable from your main router into {includeWanPort && st.canBridgeWanPort ? 'any Ethernet port' : 'a LAN port'}.
+          After applying, open Flux at <b>{lanProto === 'static' ? `http://${lanIp}/flux/` : 'the IP assigned by your Gateway'}</b> and plug the Ethernet cable from your Gateway into {includeWanPort && st.canBridgeWanPort ? 'any Ethernet port' : 'a LAN port'}.
         </div>
 
         {#if !$session.readOnly}
@@ -378,7 +378,7 @@
               <input type="radio" name="wtype" value="wds" bind:group={wirelessType} />
               <div>
                 <strong>Same-Network Bridge (WDS — Recommended for OpenWrt APs)</strong>
-                <div class="hint">Bridges devices straight onto your main router’s LAN (same subnet, zero double-NAT). Both routers must support WDS.</div>
+                <div class="hint">Bridges devices straight onto your Gateway’s LAN (same subnet, zero double-NAT). Both routers must support WDS.</div>
               </div>
             </label>
             <label class="ap-radio">
@@ -465,7 +465,7 @@
 
   {:else}
     <div class="panel" style="max-width:760px">
-      <div class="panel-h"><h2>Main Router Mode</h2><span class="sub">Gateway + Firewall</span></div>
+      <div class="panel-h"><h2>Gateway Mode</h2><span class="sub">Router + Firewall</span></div>
       <div class="panel-b">
         <p style="margin-top:0;font-size:13.5px;color:var(--ink-dim)">
           Restores this device as a full router: turns on DHCP server on LAN, re-enables WAN / IPv6 / Firewall, removes any AP wireless uplink, and detaches any bridged WAN port back to WAN.
@@ -475,7 +475,7 @@
           <div class="ctl" style="flex-direction:column;align-items:flex-start;gap:4px">
             <input type="text" class="mono" bind:value={restoreIp} disabled={$session.readOnly} />
             {#if st.currentMode !== 'router' && st.lanGateway && restoreIp.trim() === st.lanGateway.trim()}
-              <span class="hint" style="color:var(--warn)">Matches your main router gateway ({st.lanGateway}) — only use this if disconnecting from the main network.</span>
+              <span class="hint" style="color:var(--warn)">Matches your Gateway ({st.lanGateway}) — only use this if disconnecting from the main network.</span>
             {/if}
           </div>
         </div>
@@ -483,7 +483,7 @@
         {#if !$session.readOnly}
           <div class="form-actions">
             <button type="button" class="btn primary" disabled={busy} onclick={() => void submitRouter()}>
-              {busy ? 'Restoring…' : 'Switch to Main Router Mode'}
+              {busy ? 'Restoring…' : 'Switch to Gateway Mode'}
             </button>
           </div>
         {/if}
@@ -512,14 +512,14 @@
 <Modal
   open={disableApConfirm}
   title="Disable Access Point mode?"
-  confirmLabel="Disable & switch to Main Router"
+  confirmLabel="Disable & switch to Gateway"
   danger={true}
   {busy}
   onCancel={() => (disableApConfirm = false)}
   onConfirm={() => { disableApConfirm = false; void submitRouter(); }}
 >
   <p style="margin:0 0 8px">
-    This restores <b>Main Router mode</b> on <b class="mono">{restoreIp}</b>: turns on LAN DHCP, WAN/WAN6, and the firewall, and removes any wireless bridge uplink.
+    This restores <b>Gateway mode</b> on <b class="mono">{restoreIp}</b>: turns on LAN DHCP, WAN/WAN6, and the firewall, and removes any wireless bridge uplink.
   </p>
   <p class="hint" style="margin:0">
     If this device stays plugged LAN-to-LAN into another router, its DHCP server can conflict with your main network unless unplugged or moved to another subnet.

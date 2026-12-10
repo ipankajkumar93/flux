@@ -22,6 +22,7 @@
   import { session } from '../lib/stores';
   import { registerUnsavedGuard, guardNavigation, type UnsavedGuard } from '../lib/unsaved';
   import { assessWirelessRisk, getAssociatedCountsByIfname } from '../lib/mgmtGuard';
+  import { syncAdoptedBeacons } from '../lib/meshSync';
   import { getExternalConflictWarning } from '../lib/uciTx';
 
   let radios: WifiRadio[] = [];
@@ -147,6 +148,21 @@
     : [];
   $: syncCanCreate = isSsidValid(syncTrim) && !keyProblem(syncEnc, syncKey) && collidingBands.length === 0;
 
+  async function autoSyncGatewayMesh() {
+    try {
+      const res = await syncAdoptedBeacons();
+      if (res.attempted === 0) return;
+      if (res.outOfSyncIps.length > 0) {
+        toast(
+          `${res.syncedIps.length}/${res.attempted} Adopted APs synced. ${res.outOfSyncIps.length} marked Out of sync (open Beacons to sync).`,
+          'info'
+        );
+      } else if (res.syncedIps.length > 0) {
+        toast(`Main Wi-Fi synced to ${res.syncedIps.length} Adopted AP${res.syncedIps.length === 1 ? '' : 's'}.`, 'success');
+      }
+    } catch { /* ignore when flux-mesh is not installed */ }
+  }
+
   async function executeApplyWireless(warnings: string[] = []): Promise<boolean> {
     if (!r) return false;
     const appliedRadioId = r.id;
@@ -158,7 +174,7 @@
       await load({ selectSsidName: keepName });
       startRollbackConfirm('Wireless settings for ' + r.bandLabel, {
         warnings,
-        onKeep: () => { void load({ selectSsidName: keepName }); },
+        onKeep: () => { void load({ selectSsidName: keepName }); void autoSyncGatewayMesh(); },
         onRevert: () => { void load(); }
       });
       void checkWirelessRadioHealth([appliedRadioId], 1200).then((healthWarns) => {
@@ -267,7 +283,7 @@
       newSsid = ''; newKey = ''; newIso = false;
       await load({ selectSsidName: trimmed });
       startRollbackConfirm('New Wi-Fi network on ' + r.bandLabel, {
-        onKeep: () => { void load(); },
+        onKeep: () => { void load(); void autoSyncGatewayMesh(); },
         onRevert: () => { void load(); }
       });
     } catch (e: any) {
@@ -283,7 +299,7 @@
       deleteTarget = '';
       ssidSel = 0;
       await load();
-      startRollbackConfirm('Removed Wi-Fi network', { onKeep: () => { void load(); }, onRevert: () => { void load(); } });
+      startRollbackConfirm('Removed Wi-Fi network', { onKeep: () => { void load(); void autoSyncGatewayMesh(); }, onRevert: () => { void load(); } });
     } catch { toast('Could not remove Wi-Fi network', 'error'); }
     finally { busy = false; }
   }
@@ -320,7 +336,7 @@
       const createdName = syncTrim;
       resetCreateShared();
       await load();
-      startRollbackConfirm(`Created "${createdName}" on all bands`, { onKeep: () => { void load(); }, onRevert: () => { void load(); } });
+      startRollbackConfirm(`Created "${createdName}" on all bands`, { onKeep: () => { void load(); void autoSyncGatewayMesh(); }, onRevert: () => { void load(); } });
       return true;
     } catch (e: any) {
       toast(e?.message || 'Could not create Wi-Fi across all bands', 'error');
@@ -343,7 +359,7 @@
       await updateSharedSsidAcrossRadios(radios, editSharedOrig, nextName, editSharedEnc, editSharedKey);
       editSharedOrig = '';
       await load();
-      startRollbackConfirm(`Updated "${nextName}" on all bands`, { onKeep: () => { void load(); }, onRevert: () => { void load(); } });
+      startRollbackConfirm(`Updated "${nextName}" on all bands`, { onKeep: () => { void load(); void autoSyncGatewayMesh(); }, onRevert: () => { void load(); } });
     } catch (e: any) {
       toast(e?.message || 'Could not update shared Wi-Fi', 'error');
     } finally { busy = false; }
@@ -355,7 +371,7 @@
       await deleteSharedSsidAcrossRadios(radios, deleteSharedTarget);
       deleteSharedTarget = '';
       await load();
-      startRollbackConfirm('Removed shared Wi-Fi from all bands', { onKeep: () => { void load(); }, onRevert: () => { void load(); } });
+      startRollbackConfirm('Removed shared Wi-Fi from all bands', { onKeep: () => { void load(); void autoSyncGatewayMesh(); }, onRevert: () => { void load(); } });
     } catch {
       toast('Could not remove shared Wi-Fi network', 'error');
     } finally {

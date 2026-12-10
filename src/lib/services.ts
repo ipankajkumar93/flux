@@ -1,5 +1,5 @@
 // Router startup services via ubus `rc` (rc.list / rc.init) + Cron tasks.
-import { call, UbusError } from './ubus';
+import { call, defaultUbusClient, UbusError, type UbusClient } from './ubus';
 
 export interface RcService {
   name: string;
@@ -34,10 +34,10 @@ const FRIENDLY_DESC: Record<string, string> = {
   umdns: 'mDNS / local service discovery'
 };
 
-export async function listServices(): Promise<{ available: boolean; services: RcService[] }> {
+export async function listServices(client: UbusClient = defaultUbusClient): Promise<{ available: boolean; services: RcService[] }> {
   try {
     // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","rc","list",{}]}'
-    const r = await call<Record<string, any>>('rc', 'list', {});
+    const r = await client.call<Record<string, any>>('rc', 'list', {});
     const out: RcService[] = [];
     for (const [name, info] of Object.entries<any>(r ?? {})) {
       if (!info || typeof info !== 'object') continue;
@@ -58,10 +58,10 @@ export async function listServices(): Promise<{ available: boolean; services: Rc
 
 export type RcAction = 'start' | 'stop' | 'restart' | 'enable' | 'disable';
 
-export async function runServiceAction(name: string, action: RcAction): Promise<void> {
+export async function runServiceAction(name: string, action: RcAction, client: UbusClient = defaultUbusClient): Promise<void> {
   if (!/^[a-zA-Z0-9._-]+$/.test(name)) throw new Error('Invalid service name');
   // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","rc","init",{"name":"dnsmasq","action":"restart"}]}'
-  await call('rc', 'init', { name, action }, { retries: 0 });
+  await client.call('rc', 'init', { name, action }, { retries: 0 });
 }
 
 // ---- Cron tasks (/etc/crontabs/root) ---------------------------------------
@@ -74,9 +74,9 @@ export interface CronTask {
   isSystemManaged: boolean;
 }
 
-export async function loadCronTasks(): Promise<CronTask[]> {
+export async function loadCronTasks(client: UbusClient = defaultUbusClient): Promise<CronTask[]> {
   try {
-    const r = await call<any>('file', 'read', { path: CRON_PATH });
+    const r = await client.call<any>('file', 'read', { path: CRON_PATH });
     const text = String(r?.data ?? '');
     const out: CronTask[] = [];
     for (const line of text.split('\n')) {

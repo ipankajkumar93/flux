@@ -1,0 +1,668 @@
+// Multi-AP Fleet Telemetry Collector & Topology/Clients Normalizer.
+// Tier 1: Gateway-only (flux.mesh, bridge FDB, luci-rpc, optional usteer) — works with 0 beacon logins.
+// Tier 2: One batched `flux.ap` JSON-RPC request per signed-in beacon per cycle (default 10s, pauses on hidden tab).
+import { autoAuthenticateBeacons, getBeaconAuthState, getBeaconClient, signInAllBeacons } from './beaconSession';
+import { buildTopologyScope, resolveClients, type Client, type DeviceKind, type Band, MAC_RE } from './clients';
+import { loadBlockedByMac, loadDevices, type DeviceRow } from './devices';
+import { isIpInNetmask } from './meshCrypto';
+import { getBoard, getWan, formatBytes, type BoardInfo } from './net';
+import { call, callBatch, defaultUbusClient, type BatchReq } from './ubus';
+import { isIpv4 } from './validate';
+
+export const FLEET_DEFAULT_POLL_MS = 10_000;
+export const FLEET_FAST_POLL_MS = 5_000;
+
+export interface FleetBeaconNode {
+  ip: string;
+  name: string;
+  role: 'controller' | 'agent' | 'standalone';
+  mode: 'adopt' | 'monitor';
+  backhaul: 'wired' | 'wireless';
+  port: string;
+  linkSpeedMbps: number | null;
+  signal: number | null;
+  profileRev: string;
+  fluxVersion: string;
+  model: string;
+  authenticated: boolean;
+  reachable: boolean;
+  clientCount: number;
+  self?: boolean;
+  unmanagedSwitchBehind?: boolean;
+}
+
+export interface FleetDeviceRow extends DeviceRow {
+  apIp: string;       // Gateway LAN IP or Beacon IP owning this device ('offline' if none)
+  apName: string;     // Human label e.g. 'Gateway (OpenWrt)' or 'office-beacon'
+  vlanId: string;     // Resolved VLAN ID or '—'
+  portLabel: string;  // Edge port name (e.g. 'lan2') when wired/attributable
+  linkSpeedMbps: number | null;
+  downMbps: number | null;
+  upMbps: number | null;
+  rxBytes: number | null;
+  txBytes: number | null;
+}
+
+export interface FleetSnapshot {
+  gatewayIp: string;
+  gatewayName: string;
+  gatewayModel: string;
+  gatewayProfileRev: string;
+  meshRole: string;
+  beacons: FleetBeaconNode[];
+  devices: FleetDeviceRow[];
+  hasUnauthenticatedBeacons: boolean;
+  unauthenticatedIps: string[];
+  collectedAt: number;
+}
+
+export interface ByteRateSample {
+  rxBytes: number;
+  txBytes: number;
+  tsMs: number;
+}
+
+/** Compute positive throughput Mbps between two snapshots; returns null on first sample or counter wrap/reset. */
+export function computeByteRateMbps(
+  prev: ByteRateSample | undefined,
+  curRx: number | null | undefined,
+  curTx: number | null | undefined,
+  nowMs: number
+): { downMbps: number | null; upMbps: number | null; nextSample?: ByteRateSample } {
+  if (curRx == null || curTx == null || !Number.isFinite(curRx) || !Number.isFinite(curTx) || curRx < 0 || curTx < 0) {
+    return { downMbps: null, upMbps: null };
+  }
+  const nextSample: ByteRateSample = { rxBytes: curRx, txBytes: curTx, tsMs: nowMs };
+  if (!prev || nowMs <= prev.tsMs) return { downMbps: null, upMbps: null, nextSample };
+  if (curRx < prev.rxBytes || curTx < prev.txBytes) {
+    // Counter wrapped or radio/device restarted — skip rate emission cleanly
+    return { downMbps: null, upMbps: null, nextSample };
+  }
+  const dtSec = (nowMs - prev.tsMs) / 1000;
+  if (dtSec < 0.2) return { downMbps: null, upMbps: null, nextSample: prev };
+  // For AP->client Wi-Fi (`hostapd get_clients`): txBytes is AP->client (download), rxBytes is client->AP (upload)
+  const downMbps = Math.max(0, Number((((curTx - prev.txBytes) * 8) / dtSec / 1e6).toFixed(2)));
+  const upMbps = Math.max(0, Number((((curRx - prev.rxBytes) * 8) / dtSec / 1e6).toFixed(2)));
+  return { downMbps, upMbps, nextSample };
+}
+
+/** Resolve client VLAN ID via hostapd/network interface -> bridge-vlan -> IPv4 subnet -> '—'. */
+export function resolveClientVlanId(opts: {
+  ifname?: string;
+  ip?: string;
+  ssidToNetwork?: Record<string, string>;
+  ssid?: string;
+  bridgeVlans?: { device: string; vlan: string; ports: string[] }[];
+  ifaceSubnets?: { iface: string; ipaddr: string; netmask: string; vlan?: string }[];
+  port?: string;
+}): string {
+  // 1. Direct network/device name suffix (.10, vlan20)
+  const netName = (opts.ssid && opts.ssidToNetwork?.[opts.ssid]) || '';
+  for (const cand of [opts.ifname || '', netName]) {
+    const m = cand.match(/(?:\.|vlan)(\d{1,4})\b/i);
+    if (m) return m[1];
+  }
+  // 2. Match bridge-vlan port membership if port known
+  if (opts.port && opts.bridgeVlans?.length) {
+    const hit = opts.bridgeVlans.find((bv) =>
+      bv.ports.some((p) => p.replace(/:[ut*]+$/i, '').trim() === opts.port)
+    );
+    if (hit?.vlan) return hit.vlan;
+  }
+  // 3. Match IPv4 against secondary/VLAN subnets
+  if (opts.ip && isIpv4(opts.ip) && opts.ifaceSubnets?.length) {
+    for (const sub of opts.ifaceSubnets) {
+      if (sub.vlan && sub.ipaddr && sub.netmask && isIpInNetmask(opts.ip, sub.ipaddr, sub.netmask)) {
+        return sub.vlan;
+      }
+    }
+  }
+  return '—';
+}
+
+export interface PortTopologyClassification {
+  uplinkPorts: Set<string>;
+  portToBeacons: Map<string, string[]>;
+  unmanagedSwitchPorts: Set<string>;
+}
+
+/** Detect which Gateway ports carry downstream Beacons vs direct edge clients vs unmanaged switches. */
+export function classifyGatewayPortTopology(
+  beacons: (Pick<FleetBeaconNode, 'ip' | 'port' | 'backhaul'> & { mac?: string })[],
+  gatewayFdb: { mac?: string; dev?: string; local?: boolean }[]
+): PortTopologyClassification {
+  const macToBeaconIp = new Map<string, string>();
+  const portToBeacons = new Map<string, string[]>();
+
+  for (const b of beacons as (Pick<FleetBeaconNode, 'ip' | 'port' | 'backhaul'> & { mac?: string })[]) {
+    if (b.mac && MAC_RE.test(b.mac)) macToBeaconIp.set(b.mac.toUpperCase(), b.ip);
+    if (b.port && b.backhaul !== 'wireless') {
+      const list = portToBeacons.get(b.port) ?? [];
+      if (!list.includes(b.ip)) list.push(b.ip);
+      portToBeacons.set(b.port, list);
+    }
+  }
+
+  for (const entry of gatewayFdb || []) {
+    if (!entry?.mac || !entry?.dev || entry.local) continue;
+    const mac = String(entry.mac).toUpperCase();
+    const bIp = macToBeaconIp.get(mac);
+    if (bIp) {
+      const dev = String(entry.dev);
+      const list = portToBeacons.get(dev) ?? [];
+      if (!list.includes(bIp)) list.push(bIp);
+      portToBeacons.set(dev, list);
+    }
+  }
+
+  const uplinkPorts = new Set<string>();
+  const unmanagedSwitchPorts = new Set<string>();
+  for (const [port, ips] of portToBeacons.entries()) {
+    uplinkPorts.add(port);
+    if (ips.length > 1) unmanagedSwitchPorts.add(port);
+  }
+  return { uplinkPorts, portToBeacons, unmanagedSwitchPorts };
+}
+
+export interface ClientObservation {
+  mac: string;
+  nodeIp: string;
+  nodeName: string;
+  isGateway: boolean;
+  band: Band;
+  signal: number;
+  signalDbm?: number;
+  ifname?: string;
+  portLabel?: string;
+  linkSpeedMbps?: number | null;
+  rxBytes?: number | null;
+  txBytes?: number | null;
+  isWifiAssociated: boolean;
+  vlanId?: string;
+  ip?: string;
+  name?: string;
+  kind?: DeviceKind;
+}
+
+/** Dedupe the same MAC across multiple APs in a single cycle (roaming hysteresis: prefer active Wi-Fi association + stronger RSSI). */
+export function dedupeRoamingClients(observations: ClientObservation[]): Map<string, ClientObservation> {
+  const winners = new Map<string, ClientObservation>();
+  for (const obs of observations) {
+    const mac = obs.mac.toUpperCase();
+    const prev = winners.get(mac);
+    if (!prev) {
+      winners.set(mac, obs);
+      continue;
+    }
+    // Priority 1: Live Wi-Fi association beats wired FDB/ARP echo from upstream Gateway
+    if (obs.isWifiAssociated !== prev.isWifiAssociated) {
+      if (obs.isWifiAssociated) winners.set(mac, obs);
+      continue;
+    }
+    // Priority 2: Both Wi-Fi associated -> stronger signalDbm wins
+    if (obs.isWifiAssociated && prev.isWifiAssociated) {
+      const obsSig = obs.signalDbm ?? -95;
+      const prevSig = prev.signalDbm ?? -95;
+      if (obsSig > prevSig + 3) {
+        winners.set(mac, obs);
+      } else if (Math.abs(obsSig - prevSig) <= 3 && !obs.isGateway && prev.isGateway) {
+        winners.set(mac, obs);
+      }
+      continue;
+    }
+    // Priority 3: Both non-Wi-Fi -> edge port on non-Gateway beacon beats Gateway uplink trunk
+    if (!obs.isGateway && prev.isGateway && obs.portLabel) {
+      winners.set(mac, obs);
+    }
+  }
+  return winners;
+}
+
+const rateHistory = new Map<string, ByteRateSample>();
+
+export function resetFleetRateHistory() {
+  rateHistory.clear();
+}
+
+export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowMs?: number }): Promise<FleetSnapshot> {
+  const nowMs = opts?.nowMs ?? Date.now();
+  const [
+    gwBoard,
+    gwDevices,
+    gwLanRes,
+    gwMeshSt,
+    gwNodesRes,
+    gwFdbRes,
+    gwDevStatus,
+    gwWireRes,
+    gwNetRes
+  ] = await Promise.all([
+    getBoard().catch((): BoardInfo => ({ model: 'Router', hostname: 'Gateway', firmware: '' })),
+    loadDevices().catch(() => [] as DeviceRow[]),
+    defaultUbusClient.call<any>('uci', 'get', { config: 'network', section: 'lan' }).catch(() => ({})),
+    call<any>('flux.mesh', 'status', {}, { retries: 0 }).catch(() => ({})),
+    call<{ nodes?: any[] }>('flux.mesh', 'nodes', opts?.refreshNodes ? { refresh: true } : {}, { retries: 0 }).catch(() => ({ nodes: [] })),
+    call<any>('flux.clients', 'get', {}, { retries: 0 }).catch(() => null),
+    call<any>('network.device', 'status', {}, { retries: 0 }).catch(() => ({})),
+    call<any>('uci', 'get', { config: 'wireless' }, { retries: 0 }).catch(() => ({})),
+    call<any>('uci', 'get', { config: 'network' }, { retries: 0 }).catch(() => ({}))
+  ]);
+
+  const lanRawIp = String(gwLanRes?.values?.ipaddr || '192.168.1.1').split('/')[0];
+  const gwIp = isIpv4(lanRawIp) ? lanRawIp : '192.168.1.1';
+  const gwName = gwBoard.hostname || 'Gateway';
+  const gwProfileRev = String(gwMeshSt?.profile_rev || '');
+
+  // Parse Gateway bridge-vlan & subnet map for VLAN resolution
+  const netVals = (gwNetRes?.values ?? {}) as Record<string, any>;
+  const bridgeVlans: { device: string; vlan: string; ports: string[] }[] = [];
+  const ifaceSubnets: { iface: string; ipaddr: string; netmask: string; vlan?: string }[] = [];
+  for (const [id, s] of Object.entries<any>(netVals)) {
+    if (s?.['.type'] === 'bridge-vlan' && s.vlan) {
+      const ports = Array.isArray(s.ports) ? s.ports.map(String) : (typeof s.ports === 'string' ? s.ports.split(/\s+/) : []);
+      bridgeVlans.push({ device: String(s.device || ''), vlan: String(s.vlan), ports });
+    } else if (s?.['.type'] === 'interface' && id !== 'loopback' && typeof s.ipaddr === 'string') {
+      const ipPart = s.ipaddr.split('/')[0];
+      const vlanMatch = String(s.device || id).match(/(?:\.|vlan)(\d{1,4})\b/i);
+      if (vlanMatch && isIpv4(ipPart)) {
+        ifaceSubnets.push({ iface: id, ipaddr: ipPart, netmask: String(s.netmask || '255.255.255.0'), vlan: vlanMatch[1] });
+      }
+    }
+  }
+
+  const rawNodes = Array.isArray(gwNodesRes?.nodes) ? gwNodesRes.nodes : [];
+  const remoteNodes = rawNodes.filter((n) => n && !n.self && n.role !== 'controller' && n.ip);
+
+  // Classify Gateway bridge ports vs beacons
+  const gwFdb: any[] = Array.isArray(gwFdbRes?.fdb) ? gwFdbRes.fdb : [];
+  const gwDevMap = (gwDevStatus ?? {}) as Record<string, any>;
+  const topoClass = classifyGatewayPortTopology(
+    remoteNodes.map((n) => ({
+      ip: String(n.ip),
+      mac: n.mac ? String(n.mac) : undefined,
+      port: String(n.port || ''),
+      backhaul: (n.backhaul === 'wireless' ? 'wireless' : 'wired') as 'wireless' | 'wired'
+    })),
+    gwFdb
+  );
+
+  const macPortOnGw = new Map<string, string>();
+  for (const f of gwFdb) {
+    if (f?.mac && f?.dev && !f.local) macPortOnGw.set(String(f.mac).toUpperCase(), String(f.dev));
+  }
+
+  // Tier 2: Single batched flux.ap RPC per authenticated beacon
+  const beacons: FleetBeaconNode[] = [];
+  const unauthenticatedIps: string[] = [];
+  const allObs: ClientObservation[] = [];
+
+  // Map beacon MACs & IPs so they don't appear as stray client rows in Fleet Devices
+  const infrastructureMacs = new Set<string>();
+  for (const n of rawNodes) {
+    if (n?.mac) infrastructureMacs.add(String(n.mac).toUpperCase());
+  }
+
+  // Record Gateway self wireless/edge wired observations first
+  const gwWVals = (gwWireRes?.values ?? {}) as Record<string, any>;
+  const gwIfaceNetwork: Record<string, string> = {};
+  for (const s of Object.values<any>(gwWVals)) {
+    if (s?.['.type'] === 'wifi-iface' && s.ssid && s.network) {
+      gwIfaceNetwork[String(s.ssid)] = String(Array.isArray(s.network) ? s.network[0] : s.network);
+    }
+  }
+
+  for (const d of gwDevices) {
+    const mac = d.mac.toUpperCase();
+    if (!d.online || infrastructureMacs.has(mac)) continue;
+    const port = macPortOnGw.get(mac) || '';
+    const isWifi = d.band === '24' || d.band === '5' || d.band === '6';
+    const isBehindUplink = Boolean(!isWifi && port && topoClass.uplinkPorts.has(port));
+    const singleBeaconIp = port && !topoClass.unmanagedSwitchPorts.has(port) ? topoClass.portToBeacons.get(port)?.[0] : '';
+
+    // Attribute behind-single-unauth-beacon wired device or Gateway local client cleanly
+    if (isWifi || !isBehindUplink) {
+      const portSpeedRaw = port ? String(gwDevMap[port]?.speed || '') : '';
+      const spdMatch = portSpeedRaw.match(/(\d+)/);
+      allObs.push({
+        mac,
+        nodeIp: gwIp,
+        nodeName: `Gateway (${gwName})`,
+        isGateway: true,
+        band: d.band,
+        signal: d.signal,
+        signalDbm: d.signalDbm,
+        ifname: d.ifname,
+        portLabel: isWifi ? '' : port,
+        linkSpeedMbps: !isWifi && spdMatch ? Number(spdMatch[1]) : null,
+        isWifiAssociated: isWifi,
+        vlanId: resolveClientVlanId({ ifname: d.ifname, ip: d.ip, port, bridgeVlans, ifaceSubnets }),
+        ip: d.ip,
+        name: d.name,
+        kind: d.kind
+      });
+    } else if (singleBeaconIp && !getBeaconAuthState(singleBeaconIp).authenticated) {
+      // Tier 1 deterministic fallback when exactly 1 wired beacon sits behind that port and isn't signed in
+      const bNode = remoteNodes.find((n) => String(n.ip) === singleBeaconIp);
+      allObs.push({
+        mac,
+        nodeIp: singleBeaconIp,
+        nodeName: String(bNode?.name || singleBeaconIp),
+        isGateway: false,
+        band: d.band,
+        signal: d.signal,
+        signalDbm: d.signalDbm,
+        ifname: d.ifname,
+        portLabel: port,
+        isWifiAssociated: false,
+        vlanId: resolveClientVlanId({ ip: d.ip, port, bridgeVlans, ifaceSubnets }),
+        ip: d.ip,
+        name: d.name,
+        kind: d.kind
+      });
+    }
+  }
+
+  // Consumer-mesh auto-auth (volatile JS memory Gateway password) before reading per-beacon telemetry
+  const remoteIps = remoteNodes.map((n) => String(n.ip || '').trim()).filter(Boolean);
+  if (remoteIps.length) {
+    await autoAuthenticateBeacons(remoteIps).catch(() => {});
+  }
+
+  await Promise.all(
+    remoteNodes.map(async (n) => {
+      const ip = String(n.ip || '').trim();
+      const name = String(n.name || ip);
+      const mode: 'adopt' | 'monitor' = n.mode === 'monitor' ? 'monitor' : 'adopt';
+      const backhaul: 'wired' | 'wireless' = n.backhaul === 'wireless' ? 'wireless' : 'wired';
+      const port = String(n.port || (topoClass.portToBeacons.size ? ([...topoClass.portToBeacons.entries()].find(([, ips]) => ips.includes(ip))?.[0] ?? '') : ''));
+      const portSpdStr = port ? String(gwDevMap[port]?.speed || '') : '';
+      const portSpdMatch = portSpdStr.match(/(\d+)/);
+      const linkSpeedMbps = backhaul === 'wired' && portSpdMatch ? Number(portSpdMatch[1]) : null;
+      const auth = getBeaconAuthState(ip);
+
+      const nodeRecord: FleetBeaconNode = {
+        ip,
+        name,
+        role: 'agent',
+        mode,
+        backhaul,
+        port,
+        linkSpeedMbps,
+        signal: n.signal != null && n.signal !== '' ? Number(n.signal) : null,
+        profileRev: String(n.profile_rev || ''),
+        fluxVersion: String(n.flux_version || ''),
+        model: '',
+        authenticated: auth.authenticated,
+        reachable: true,
+        clientCount: 0,
+        unmanagedSwitchBehind: Boolean(port && topoClass.unmanagedSwitchPorts.has(port))
+      };
+
+      if (!auth.authenticated) {
+        unauthenticatedIps.push(ip);
+        beacons.push(nodeRecord);
+        return;
+      }
+
+      try {
+        const bClient = getBeaconClient(ip);
+        const batchReqs: BatchReq[] = [
+          { object: 'system', method: 'board' },
+          { object: 'network.wireless', method: 'status' },
+          { object: 'network.device', method: 'status' },
+          { object: 'flux.clients', method: 'get' },
+          { object: 'luci-rpc', method: 'getHostHints' },
+          { object: 'luci-rpc', method: 'getDHCPLeases' }
+        ];
+        const batch = await bClient.callBatch(batchReqs, 10_000);
+        const bBoard = batch[0]?.ok ? (batch[0].data as any) : null;
+        if (bBoard?.model) nodeRecord.model = String(bBoard.model);
+        if (bBoard?.hostname) nodeRecord.name = String(bBoard.hostname);
+
+        const bWifiStatus = batch[1]?.ok ? (batch[1].data as any) : {};
+        const bDevStatus = batch[2]?.ok ? (batch[2].data as any) : {};
+        const bKernel = batch[3]?.ok ? (batch[3].data as any) : null;
+        const bHints = batch[4]?.ok ? (batch[4].data as any) : {};
+        const bLeases = batch[5]?.ok ? (batch[5].data as any) : { dhcp_leases: [] };
+
+        // Determine AP's uplink bridge port towards Gateway MAC so we exclude trunk traffic
+        const gwMacCandidates = new Set<string>(
+          Object.values<any>(gwDevMap).map((d) => String(d?.macaddr || '').toUpperCase()).filter((m) => MAC_RE.test(m))
+        );
+        const apUplinkPorts = new Set<string>(['eth0', 'wan']);
+        const apFdbByMac = new Map<string, string>();
+        for (const f of bKernel?.fdb ?? []) {
+          if (!f?.mac || !f?.dev || f.local) continue;
+          const m = String(f.mac).toUpperCase();
+          apFdbByMac.set(m, String(f.dev));
+          if (gwMacCandidates.has(m)) apUplinkPorts.add(String(f.dev));
+        }
+
+        // Gather wireless interfaces on beacon and inspect hostapd clients for signal & byte counters
+        const wifiIfaces: { ifname: string; band: Band }[] = [];
+        for (const radio of Object.values<any>(bWifiStatus ?? {})) {
+          const rBand: Band = String(radio?.config?.band || '').includes('6')
+            ? '6'
+            : String(radio?.config?.band || '').includes('5')
+              ? '5'
+              : '24';
+          for (const iface of radio?.interfaces ?? []) {
+            const ifname = iface?.ifname || iface?.config?.ifname;
+            if (ifname && (iface?.config?.mode || 'ap') === 'ap') wifiIfaces.push({ ifname: String(ifname), band: rBand });
+          }
+        }
+
+        const assoc: Record<string, { band: Band; signal: number; signalDbm?: number; ifname: string; rxBytes?: number; txBytes?: number }> = {};
+        if (wifiIfaces.length) {
+          const hBatch = await bClient.callBatch(
+            wifiIfaces.map((w) => ({ object: `hostapd.${w.ifname}`, method: 'get_clients' })),
+            8_000
+          ).catch(() => []);
+          wifiIfaces.forEach((wf, idx) => {
+            const res = hBatch[idx]?.ok ? (hBatch[idx].data as any) : null;
+            for (const [mKey, cVal] of Object.entries<any>(res?.clients ?? {})) {
+              if (cVal?.assoc === false) continue;
+              const macU = mKey.toUpperCase();
+              const dbm = cVal?.signal != null ? Number(cVal.signal) : undefined;
+              assoc[macU] = {
+                band: wf.band,
+                signal: dbm != null ? (dbm >= -55 ? 4 : dbm >= -66 ? 3 : dbm >= -77 ? 2 : 1) : 3,
+                signalDbm: dbm,
+                ifname: wf.ifname,
+                rxBytes: cVal?.bytes?.rx != null ? Number(cVal.bytes.rx) : undefined,
+                txBytes: cVal?.bytes?.tx != null ? Number(cVal.bytes.tx) : undefined
+              };
+            }
+          });
+        }
+
+        const resolvedBeaconClients = resolveClients({
+          hints: bHints,
+          leases: bLeases,
+          assoc,
+          wifiOk: wifiIfaces.length > 0,
+          arp: [],
+          arpOk: false,
+          kernelClients: bKernel,
+          localDomain: 'lan',
+          scope: buildTopologyScope({
+            devStatus: bDevStatus,
+            ifaceDump: null,
+            firewallValues: null,
+            staIfaces: [],
+            wifiIfaces: wifiIfaces.map((w) => w.ifname)
+          })
+        });
+
+        for (const c of resolvedBeaconClients) {
+          const macU = c.mac.toUpperCase();
+          if (infrastructureMacs.has(macU)) continue;
+          const a = assoc[macU];
+          const isWifi = Boolean(a);
+          const edgePort = !isWifi ? (apFdbByMac.get(macU) || '') : '';
+          // Skip upstream trunk echoes on wired ports belonging to Gateway uplink
+          if (!isWifi && edgePort && apUplinkPorts.has(edgePort)) continue;
+
+          const portSpdRaw = edgePort ? String(bDevStatus?.[edgePort]?.speed || '') : '';
+          const pMatch = portSpdRaw.match(/(\d+)/);
+          allObs.push({
+            mac: macU,
+            nodeIp: ip,
+            nodeName: nodeRecord.name,
+            isGateway: false,
+            band: a ? a.band : c.band,
+            signal: a ? a.signal : c.signal,
+            signalDbm: a?.signalDbm ?? c.signalDbm,
+            ifname: a?.ifname ?? c.ifname,
+            portLabel: edgePort,
+            linkSpeedMbps: !isWifi && pMatch ? Number(pMatch[1]) : null,
+            rxBytes: a?.rxBytes ?? null,
+            txBytes: a?.txBytes ?? null,
+            isWifiAssociated: isWifi,
+            vlanId: resolveClientVlanId({ ifname: a?.ifname ?? c.ifname, ip: c.ip, port: edgePort, bridgeVlans, ifaceSubnets }),
+            ip: c.ip,
+            name: c.name,
+            kind: c.kind
+          });
+        }
+      } catch {
+        nodeRecord.reachable = false;
+      }
+
+      beacons.push(nodeRecord);
+    })
+  );
+
+  // Dedupe roamed devices & assign final per-beacon counts
+  const winners = dedupeRoamingClients(allObs);
+  const countByNodeIp = new Map<string, number>();
+  for (const w of winners.values()) {
+    countByNodeIp.set(w.nodeIp, (countByNodeIp.get(w.nodeIp) ?? 0) + 1);
+  }
+  for (const b of beacons) {
+    b.clientCount = countByNodeIp.get(b.ip) ?? 0;
+  }
+
+  // Merge Fleet attributes onto Gateway's canonical DeviceRow list (preserving static/parental/bw/blocked fields)
+  const deviceByMac = new Map<string, FleetDeviceRow>();
+  for (const row of gwDevices) {
+    const macU = row.mac.toUpperCase();
+    if (infrastructureMacs.has(macU)) continue;
+    const w = winners.get(macU);
+    const rateKey = `${w?.nodeIp || gwIp}|${macU}`;
+    const rate = w ? computeByteRateMbps(rateHistory.get(rateKey), w.rxBytes, w.txBytes, nowMs) : { downMbps: null, upMbps: null };
+    if (rate.nextSample) rateHistory.set(rateKey, rate.nextSample);
+
+    deviceByMac.set(macU, {
+      ...row,
+      band: w?.band ?? row.band,
+      signal: w?.signal ?? row.signal,
+      signalDbm: w?.signalDbm ?? row.signalDbm,
+      ifname: w?.ifname ?? row.ifname,
+      apIp: row.online ? (w?.nodeIp || gwIp) : 'offline',
+      apName: row.online ? (w?.nodeName || `Gateway (${gwName})`) : 'Offline',
+      vlanId: w?.vlanId || '—',
+      portLabel: w?.portLabel || '',
+      linkSpeedMbps: w?.linkSpeedMbps ?? null,
+      downMbps: rate.downMbps,
+      upMbps: rate.upMbps,
+      rxBytes: w?.rxBytes ?? null,
+      txBytes: w?.txBytes ?? null
+    });
+  }
+
+  // Ensure any client discovered solely via signed-in Beacon appears in Fleet Devices even if Gateway missed ARP
+  for (const [macU, w] of winners.entries()) {
+    if (deviceByMac.has(macU)) continue;
+    const rateKey = `${w.nodeIp}|${macU}`;
+    const rate = computeByteRateMbps(rateHistory.get(rateKey), w.rxBytes, w.txBytes, nowMs);
+    if (rate.nextSample) rateHistory.set(rateKey, rate.nextSample);
+
+    deviceByMac.set(macU, {
+      mac: macU,
+      name: w.name || w.ip || macU,
+      ip: w.ip || '',
+      online: true,
+      band: w.band,
+      signal: w.signal,
+      signalDbm: w.signalDbm,
+      ifname: w.ifname,
+      kind: w.kind || 'd-generic',
+      reservedIp: null,
+      reserveId: null,
+      draftIp: w.ip || '',
+      blocked: false,
+      blockId: null,
+      apIp: w.nodeIp,
+      apName: w.nodeName,
+      vlanId: w.vlanId || '—',
+      portLabel: w.portLabel || '',
+      linkSpeedMbps: w.linkSpeedMbps ?? null,
+      downMbps: rate.downMbps,
+      upMbps: rate.upMbps,
+      rxBytes: w.rxBytes ?? null,
+      txBytes: w.txBytes ?? null
+    });
+  }
+
+  return {
+    gatewayIp: gwIp,
+    gatewayName: gwName,
+    gatewayModel: gwBoard.model,
+    gatewayProfileRev: gwProfileRev,
+    meshRole: String(gwMeshSt?.role || 'standalone'),
+    beacons: beacons.sort((a, b) => a.name.localeCompare(b.name)),
+    devices: [...deviceByMac.values()].sort(
+      (a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name)
+    ),
+    hasUnauthenticatedBeacons: unauthenticatedIps.length > 0,
+    unauthenticatedIps,
+    collectedAt: nowMs
+  };
+}
+
+export async function unlockAllBeacons(ips: string[], user: string, pass: string) {
+  return signInAllBeacons(ips, user, pass);
+}
+
+function csvCell(v: unknown): string {
+  const s = String(v ?? '');
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+export function exportFleetDevicesCsv(rows: FleetDeviceRow[]): string {
+  const header = ['Name', 'MAC', 'IP', 'AP / Node', 'VLAN', 'Connection', 'Signal / Port', 'Down Mbps', 'Up Mbps', 'Online', 'Blocked', 'Static IP'];
+  const lines = [header.join(',')];
+  for (const r of rows) {
+    lines.push(
+      [
+        r.name,
+        r.mac,
+        r.ip || '',
+        r.apName,
+        r.vlanId,
+        r.band === 'wired' ? 'Wired' : r.band === '?' ? 'Unknown' : `${r.band} GHz`,
+        r.portLabel || (r.signalDbm != null ? `${r.signalDbm} dBm` : ''),
+        r.downMbps != null ? r.downMbps.toFixed(2) : '',
+        r.upMbps != null ? r.upMbps.toFixed(2) : '',
+        r.online ? 'online' : 'offline',
+        r.blocked ? 'yes' : 'no',
+        r.reservedIp || ''
+      ].map(csvCell).join(',')
+    );
+  }
+  return lines.join('\n');
+}
+
+export function exportFleetDevicesJson(rows: FleetDeviceRow[]): string {
+  return JSON.stringify(rows, null, 2);
+}
+
+export function apRoleClass(beacons: Pick<FleetBeaconNode, 'ip' | 'mode'>[], ip?: string | null): string {
+  if (!ip || ip === 'offline') return '';
+  const b = beacons.find((x) => x.ip === ip);
+  if (!b) return 'ap-gw';
+  return b.mode === 'monitor' ? 'ap-monitor' : 'ap-adopt';
+}
+
+export { getWan, loadBlockedByMac, formatBytes };

@@ -145,3 +145,10 @@ export const deviceConfigTick = writable<number>(0);
 export function bumpDeviceConfig() {
   deviceConfigTick.update((n) => n + 1);
 }
+
+// ---- Multi-AP deep-link state (Overview Topology / Bell -> Beacons / Devices) ----
+export const pendingManageBeaconIp = writable<string | null>(null);
+export const pendingDevicesApFilter = writable<string | null>(null);
+export const pendingHealthTargetIp = writable<string | null>(null);
+export const pendingHealthOrigin = writable<{ route: string; tab?: string; beaconIp?: string } | null>(null);
+export const pendingHealthAuthReturnIp = writable<string | null>(null);

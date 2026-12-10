@@ -340,8 +340,8 @@
     </div>
     <div class="card">
       <div class="ic tone-indigo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8.8a16 16 0 0120 0M5 12.3a11 11 0 0114 0M8.5 15.8a6 6 0 017 0"/><circle cx="12" cy="19.5" r="1.2" fill="currentColor"/></svg></div>
-      <h3>Wi-Fi, Mesh &amp; Operation Mode</h3>
-      <p>Per-band and All-Bands SSIDs, 6 GHz WPA3, Channel Scanner, Wired Dumb AP, Wireless WDS/Repeater mode, QR sharing, and <code>flux-mesh</code>.</p>
+      <h3>Wi-Fi, Beacons &amp; Mesh</h3>
+      <p>Per-band and All-Bands SSIDs with 802.11r fast roaming, 6 GHz WPA3, Channel Scanner, Wired Dumb AP, Wireless WDS/Repeater, QR sharing, and Multi-AP Beacons.</p>
     </div>
     <div class="card">
       <div class="ic tone-warn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/></svg></div>
@@ -358,51 +358,51 @@
 
 <section class="alt" id="install"><div class="wrap">
   <div class="sec-k">Installation</div>
-  <h2>Install in 60 seconds</h2>
-  <p class="sub">Built for <b>OpenWrt 25.12+</b> (<code>apk</code>). Run on your router via SSH or <b>LuCI → System → Custom Commands</b>.</p>
+  <h2>Install Flux + Mesh in 60 seconds</h2>
+  <p class="sub">Built for <b>OpenWrt 25.12+</b> (<code>apk</code>). Installs Flux UI, HTTPS, WAN speed/uptime probes, and Mesh/Beacons support in one step — run via SSH or <b>LuCI → System → Custom Commands</b>.</p>
   <div class="install-grid">
     <div class="tab">
       <div class="tab-head">
-        <h3>One-line installer <small>recommended</small></h3>
+        <h3>One-line installer <small>recommended · installs Flux + Mesh</small></h3>
         <button class="copy-btn" type="button" data-copy="wget -qO- https://ipankajkumar93.github.io/flux/install.sh | sh">Copy</button>
       </div>
-<pre><span class="c"># installs key + feed idempotently and adds flux-full</span>
-<span class="k">wget -qO- https://ipankajkumar93.github.io/flux/install.sh | sh</span>
-
-<span class="c"># optional variants:</span>
-<span class="c"># wget -qO- .../install.sh | sh -s -- --core</span>
-<span class="c"># wget -qO- .../install.sh | sh -s -- --with-mesh</span></pre>
+<pre><span class="c"># installs key + feed idempotently and adds flux-full + flux-mesh</span>
+<span class="k">wget -qO- https://ipankajkumar93.github.io/flux/install.sh | sh</span></pre>
     </div>
     <div class="tab">
       <div class="tab-head">
-        <h3>Manual feed setup <small>OpenWrt 25.12+ apk</small></h3>
-        <button class="copy-btn" type="button" data-copy="mkdir -p /etc/apk/keys /etc/apk/repositories.d &amp;&amp; wget -O /etc/apk/keys/flux.pem https://ipankajkumar93.github.io/flux/keys/flux.pem &amp;&amp; echo 'https://ipankajkumar93.github.io/flux/apk/packages.adb' > /etc/apk/repositories.d/flux.list &amp;&amp; apk update &amp;&amp; apk add flux-full">Copy</button>
+        <h3>Manual feed install <small>OpenWrt 25.12+ apk</small></h3>
+        <button class="copy-btn" type="button" data-copy="mkdir -p /etc/apk/keys /etc/apk/repositories.d &amp;&amp; wget -O /etc/apk/keys/flux.pem https://ipankajkumar93.github.io/flux/keys/flux.pem &amp;&amp; echo 'https://ipankajkumar93.github.io/flux/apk/packages.adb' > /etc/apk/repositories.d/flux.list &amp;&amp; apk update &amp;&amp; apk add --upgrade flux-full flux-mesh">Copy</button>
       </div>
 <pre>mkdir -p /etc/apk/keys /etc/apk/repositories.d
 wget -O /etc/apk/keys/flux.pem \
   https://ipankajkumar93.github.io/flux/keys/flux.pem
 echo 'https://ipankajkumar93.github.io/flux/apk/packages.adb' \
   &gt; /etc/apk/repositories.d/flux.list
-apk update &amp;&amp; <span class="k">apk add flux-full</span></pre>
+apk update &amp;&amp; <span class="k">apk add --upgrade flux-full flux-mesh</span></pre>
     </div>
   </div>
 
-  <div class="pkg-grid">
-    <div class="pkg">
-      <div class="pkg-top"><b>flux</b><span class="badge">Core UI</span></div>
-      <p>Lightweight offline static UI + least-privilege <code>rpcd</code> ACLs, served over HTTP alongside LuCI.</p>
+  <div class="install-grid" style="margin-top:1.15rem">
+    <div class="tab">
+      <div class="tab-head">
+        <h3>Upgrade anytime <small>safe over existing config</small></h3>
+        <button class="copy-btn" type="button" data-copy="apk update &amp;&amp; apk add --upgrade flux-full flux-mesh">Copy</button>
+      </div>
+<pre><span class="c"># upgrades Flux UI + Mesh backend without erasing router settings</span>
+<span class="k">apk update &amp;&amp; apk add --upgrade flux-full flux-mesh</span></pre>
     </div>
-    <div class="pkg">
-      <div class="pkg-top"><b>flux-full</b><span class="badge good">Recommended</span></div>
-      <p>Adds TLS/HTTPS redirect support, kernel FDB/ARP client accuracy (<code>flux.clients</code>), and WAN Uptime &amp; Speed probes.</p>
-    </div>
-    <div class="pkg">
-      <div class="pkg-top"><b>flux-mesh</b><span class="badge violet">Add-on</span></div>
-      <p>Optional controller/agent plugin inside Wi-Fi &amp; Mesh for managing multi-node OpenWrt mesh networks.</p>
+    <div class="tab">
+      <div class="tab-head">
+        <h3>Complete uninstall <small>LuCI &amp; Wi-Fi configs untouched</small></h3>
+        <button class="copy-btn" type="button" data-copy="apk del flux flux-full flux-mesh">Copy</button>
+      </div>
+<pre><span class="c"># removes Flux UI, Flux Mesh, /etc/umdns/flux.json &amp; /etc/config/flux entries</span>
+<span class="k">apk del flux flux-full flux-mesh</span></pre>
     </div>
   </div>
 
-  <p style="margin-top:1.15rem;color:var(--ink-dim)">Open <code>https://&lt;router-ip&gt;/flux/</code> (or <code>http://</code> for core <code>flux</code>) and sign in with your router's <code>root</code> password. Prefer offline <code>.apk</code> files? Grab them from <a href="https://github.com/ipankajkumar93/flux/releases">GitHub Releases</a>. Uninstall cleanly anytime with <code>apk del flux-mesh flux-full flux</code> — LuCI remains untouched at <code>/cgi-bin/luci</code>.</p>
+  <p style="margin-top:1.15rem;color:var(--ink-dim)">Open <code>https://&lt;router-ip&gt;/flux/</code> and sign in with your router's <code>root</code> password. Prefer offline <code>.apk</code> files? Grab <code>flux-*.apk</code>, <code>flux-full-*.apk</code>, and <code>flux-mesh-*.apk</code> from <a href="https://github.com/ipankajkumar93/flux/releases">GitHub Releases</a>. LuCI stays completely untouched at <code>/cgi-bin/luci</code>.</p>
 </div></section>
 
 <section id="tour"><div class="wrap">
@@ -419,7 +419,7 @@ apk update &amp;&amp; <span class="k">apk add flux-full</span></pre>
     <figure><img loading="lazy" src="screenshots/guest-wifi.png?v=20261209" alt="Guest Wi-Fi"><figcaption><b>Guest Wi-Fi.</b> Master on/off toggle, separate 2.4 &amp; 5 GHz SSIDs, client isolation, and QR code sharing.</figcaption></figure>
     <figure><img loading="lazy" src="screenshots/iot-wifi.png?v=20261209" alt="IoT Wi-Fi"><figcaption><b>IoT Wi-Fi.</b> Dedicated 2.4 GHz smart-home SSID (optional 5 GHz off) with one-way LAN firewall isolation.</figcaption></figure>
     <figure><img loading="lazy" src="screenshots/channel-scanner.png?v=20261209" alt="Channel Scanner"><figcaption><b>Channel Scanner.</b> Nearby AP congestion bars and 1-click switch to the clearest channel.</figcaption></figure>
-    <figure><img loading="lazy" src="screenshots/operation-mode.png?v=20261209" alt="Operation Mode"><figcaption><b>Operation Mode.</b> Switch cleanly between Main Router, Wired Access Point, and Wireless AP / Bridge.</figcaption></figure>
+    <figure><img loading="lazy" src="screenshots/operation-mode.png?v=20261209" alt="Operation Mode"><figcaption><b>Operation Mode.</b> Switch cleanly between Gateway, Wired Access Point, and Wireless AP / Bridge.</figcaption></figure>
   </div>
   <details class="more-shots">
     <summary>Show 13 more screenshots (Mesh, WAN, LAN, Segments, Speed, QoS, Parental, VPN, Doctor, Software, LEDs &amp; Setup)</summary>

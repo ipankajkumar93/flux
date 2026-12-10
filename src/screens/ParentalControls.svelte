@@ -5,6 +5,7 @@
   import LuciMap from '../components/LuciMap.svelte';
   import { getClients, type Client } from '../lib/net';
   import { loadDevices, setBlocked, getDeviceStatusBadges, type DeviceRow } from '../lib/devices';
+  import { collectFleetSnapshot, apRoleClass, type FleetBeaconNode } from '../lib/fleet';
   import { loadParental, pauseDevice, scheduleDevice, clearDevice, WEEKDAYS, type ParentalRule } from '../lib/parental';
   import {
     loadBandwidthState, saveBandwidthLimit, removeBandwidthLimit, validateBandwidthRate,
@@ -18,6 +19,9 @@
   let clients: Client[] = [];
   let rules: Record<string, ParentalRule> = {};
   let devByMac: Record<string, DeviceRow> = {};
+  let apByMac: Record<string, string> = {};
+  let apIpByMac: Record<string, string> = {};
+  let fleetBeacons: FleetBeaconNode[] = [];
   let bwLimits: Record<string, BandwidthLimit> = {};
   let flowOffloading = false;
   let loading = true;
@@ -87,17 +91,33 @@
   async function loadAll() {
     loading = true;
     try {
-      const [cList, devs, pRules, bwState] = await Promise.all([
+      const [cList, snap, devs, pRules, bwState] = await Promise.all([
         getClients().catch(() => [] as Client[]),
+        collectFleetSnapshot().catch(() => null),
         loadDevices().catch(() => [] as DeviceRow[]),
         loadParental(),
         loadBandwidthState().catch(() => ({ limits: {} as Record<string, BandwidthLimit>, flowOffloading: false }))
       ]);
-      devByMac = Object.fromEntries(devs.map((d) => [d.mac.toUpperCase(), d]));
+      const baseDevs = snap?.devices.length ? snap.devices : devs;
+      devByMac = Object.fromEntries(baseDevs.map((d) => [d.mac.toUpperCase(), d]));
+      fleetBeacons = snap?.beacons ?? [];
+      apByMac = snap ? Object.fromEntries(snap.devices.map((d) => [d.mac.toUpperCase(), d.apName])) : {};
+      apIpByMac = snap ? Object.fromEntries(snap.devices.map((d) => [d.mac.toUpperCase(), d.apIp])) : {};
       rules = pRules;
       bwLimits = bwState.limits;
       flowOffloading = bwState.flowOffloading;
-      clients = mergeKnownClients(cList, devs, pRules, bwState.limits);
+      const mergedOnline: Client[] = snap?.devices.length
+        ? snap.devices.filter((d) => d.online).map((d) => ({
+            id: d.mac,
+            name: d.name,
+            mac: d.mac,
+            ip: d.ip || '—',
+            kind: d.kind,
+            band: d.band,
+            signal: d.signal
+          }))
+        : cList;
+      clients = mergeKnownClients(mergedOnline, baseDevs, pRules, bwState.limits);
       if ($parentalTarget) consumeParentalTarget($parentalTarget);
       else if (!selId && clients[0]) applySelect(clients[0]);
       error = '';
@@ -105,12 +125,19 @@
     finally { loading = false; }
   }
   async function refresh() {
-    const [devs, pRules, bwState] = await Promise.all([
+    const [snap, devs, pRules, bwState] = await Promise.all([
+      collectFleetSnapshot().catch(() => null),
       loadDevices().catch(() => [] as DeviceRow[]),
       loadParental(),
       loadBandwidthState().catch(() => ({ limits: bwLimits, flowOffloading }))
     ]);
-    if (devs.length) devByMac = Object.fromEntries(devs.map((d) => [d.mac.toUpperCase(), d]));
+    const baseDevs = snap?.devices.length ? snap.devices : devs;
+    if (baseDevs.length) devByMac = Object.fromEntries(baseDevs.map((d) => [d.mac.toUpperCase(), d]));
+    if (snap) {
+      fleetBeacons = snap.beacons;
+      apByMac = Object.fromEntries(snap.devices.map((d) => [d.mac.toUpperCase(), d.apName]));
+      apIpByMac = Object.fromEntries(snap.devices.map((d) => [d.mac.toUpperCase(), d.apIp]));
+    }
     rules = pRules;
     bwLimits = bwState.limits;
     flowOffloading = bwState.flowOffloading;
@@ -353,7 +380,7 @@
 {:else}
   <div class="pc-grid">
     <div class="panel">
-      <div class="panel-h"><h2>Devices</h2><span class="sub">{filteredClients.length} of {clients.length}</span></div>
+      <div class="panel-h"><h2>Devices <span class="cnt-pill">{filteredClients.length}{#if filteredClients.length !== clients.length} / {clients.length}{/if}</span></h2></div>
       {#if clients.length > 5}
         <div style="padding:10px 14px 0">
           <input class="tsearch" style="width:100%;max-width:100%;margin:0" type="search" bind:value={devQuery} placeholder="Search device, IP, or MAC…" aria-label="Search devices" />
@@ -362,14 +389,18 @@
       <div class="panel-b devlist pc-devlist">
         {#each filteredClients as c}
           {@const macKey = c.mac.toUpperCase()}
+          {@const rowAp = apByMac[macKey] || ''}
           {@const rowBadges = getDeviceStatusBadges({ blocked: devByMac[macKey]?.blocked, parental: rules[macKey], bandwidth: bwLimits[macKey] })}
           <button class="devrow2" class:sel={c.id === selId} on:click={() => select(c)}>
             <span class="ic"><Icon name={c.kind} size={18} /></span>
             <span class="dn">
               <b>{c.name}</b>
               <small>{c.ip}</small>
-              {#if rowBadges.length}
+              {#if rowAp || rowBadges.length}
                 <span class="dev-flags">
+                  {#if rowAp}
+                    <span class="chip {apRoleClass(fleetBeacons, apIpByMac[macKey])}" style="margin:0;font-size:11px;padding:1px 7px">{rowAp}</span>
+                  {/if}
                   {#each rowBadges as b}
                     <span class="statechip {b.cls}" title={b.title}>{b.text}</span>
                   {/each}
@@ -389,14 +420,19 @@
     <div class="panel">
       <div class="panel-b">
         {#if sel}
-          {@const selBadges = getDeviceStatusBadges({ blocked: devByMac[sel.mac.toUpperCase()]?.blocked, parental: selRule, bandwidth: selBw })}
+          {@const selMacU = sel.mac.toUpperCase()}
+          {@const selAp = apByMac[selMacU] || ''}
+          {@const selBadges = getDeviceStatusBadges({ blocked: devByMac[selMacU]?.blocked, parental: selRule, bandwidth: selBw })}
           <div class="detail big" style="display:flex;gap:13px;align-items:center;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--line-soft);margin-bottom:6px">
             <div class="devicon"><Icon name={sel.kind} size={24} /></div>
             <div style="min-width:0;flex:1 1 200px">
               <b style="font-size:15px">{sel.name}</b>
               <div class="hint mono">{sel.mac} · {sel.ip}</div>
-              {#if selBadges.length}
+              {#if selAp || selBadges.length}
                 <div class="dev-flags">
+                  {#if selAp}
+                    <span class="chip {apRoleClass(fleetBeacons, apIpByMac[selMacU])}" style="margin:0;font-size:11px;padding:2px 8px">{selAp}</span>
+                  {/if}
                   {#each selBadges as b}
                     <span class="statechip {b.cls}" title={b.title}>{b.text}</span>
                   {/each}
