@@ -36,7 +36,9 @@ const OPTION_LABELS: Record<string, string> = {
   trigger: 'LED trigger'
 };
 
-const RISKY_CONFIGS = new Set(['network', 'wireless', 'firewall']);
+// AGENTS.md section 4: network, wireless, firewall, DHCP and the uhttpd/rpcd config can all cut
+// the management connection, so they all get an apply-with-rollback window.
+const RISKY_CONFIGS = new Set(['network', 'wireless', 'firewall', 'dhcp', 'uhttpd', 'rpcd']);
 
 export function summarizeUciChanges(changes: Record<string, unknown[][]>): DiffLine[] {
   const lines: DiffLine[] = [];
@@ -86,7 +88,13 @@ export async function fetchPendingDiffs(): Promise<DiffLine[]> {
 }
 
 export async function getExternalConflictWarning(configs: string[]): Promise<string | null> {
-  const ext = await findExternalUciChanges(configs);
+  let ext: Record<string, unknown[][]>;
+  try {
+    ext = await findExternalUciChanges(configs);
+  } catch {
+    // Fail closed: an unreadable `uci changes` is not the same as "nothing pending".
+    return 'Could not check whether LuCI or another session has uncommitted changes. Applying here would also commit any such edits.';
+  }
   const names = Object.keys(ext);
   if (!names.length) return null;
   const count = Object.values(ext).reduce((sum, list) => sum + list.length, 0);
@@ -97,8 +105,11 @@ export async function applyPendingChanges(diffs: DiffLine[]): Promise<{ rollback
   const risky = diffs.some((d) => RISKY_CONFIGS.has(d.config));
   externalUciConfigs.set([]);
   if (risky) {
-    await uciApplyRollback(90);
-    startRollbackConfirm('Staged configuration changes', { timeout: 60 });
+    await uciApplyRollback(60);
+    startRollbackConfirm('Staged configuration changes', {
+      timeout: 60,
+      configs: [...new Set(diffs.map((d) => d.config))]
+    });
     return { rollback: true };
   }
   await uciApply();

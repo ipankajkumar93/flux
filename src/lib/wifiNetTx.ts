@@ -29,7 +29,12 @@ export async function runWifiNetTx(
   fn: () => Promise<void>,
   client: UbusClient = defaultUbusClient
 ): Promise<void> {
-  const external = await client.findExternalUciChanges(configs);
+  let external: Record<string, unknown[][]>;
+  try {
+    external = await client.findExternalUciChanges(configs);
+  } catch {
+    throw new Error(`Could not check for uncommitted changes made outside Flux, so ${label} settings were not changed. Try again.`);
+  }
   const dirty = Object.keys(external);
   if (dirty.length) {
     throw new Error(

@@ -16,7 +16,7 @@
   import { reserveIp } from '../lib/devices';
   import {
     isIpv4, isNetmask, isIntIn, isLeaseTime, isHostnameOrIp,
-    formatSubnetRange, formatDhcpPoolRange, ipv4Prefix3, dhcpPoolToOctets, dhcpOctetsToStartLimit
+    formatSubnetRange, formatDhcpPoolRange, dhcpPoolBlock, dhcpPoolPrefix, dhcpPoolToOctets, dhcpOctetsToStartLimit
   } from '../lib/validate';
   import { toast } from '../lib/toast';
   import { startRollbackConfirm } from '../lib/confirm';
@@ -50,6 +50,9 @@
   let origFromOctet = '100';
   let origToOctet = '249';
   let lastValidPrefix = '192.168.1.';
+  // Which 256-address block of the LAN the DHCP pool sits in. 0 on /24 and narrower networks; on
+  // /16 or /23 the pool can be elsewhere, and From/To only edit the last octet within that block.
+  let poolBlock = 0;
   let dns: DnsCfg | null = null;
   let dnsServersTxt = '';
   let dnsMode: 'isp' | 'custom' = 'isp';
@@ -123,23 +126,24 @@
     toOctet = pool?.toOctet ?? '249';
     origFromOctet = fromOctet;
     origToOctet = toOctet;
+    poolBlock = dhcpPoolBlock(l.start);
     if (pool?.prefix) lastValidPrefix = pool.prefix;
   }
 
   $: {
-    const nextPrefix = ipv4Prefix3(cfg?.ipaddr ?? '');
+    const nextPrefix = dhcpPoolPrefix(cfg?.ipaddr ?? '', cfg?.netmask ?? '', poolBlock);
     if (nextPrefix) lastValidPrefix = nextPrefix;
   }
   $: poolPrefix = lastValidPrefix;
   $: poolCheck = cfg && cfg.dhcp && isIpv4(cfg.ipaddr) && isNetmask(cfg.netmask)
-    ? dhcpOctetsToStartLimit(cfg.ipaddr, cfg.netmask, fromOctet, toOctet)
+    ? dhcpOctetsToStartLimit(cfg.ipaddr, cfg.netmask, fromOctet, toOctet, poolPrefix)
     : null;
   $: fromInvalid = Boolean(cfg && cfg.dhcp && isIpv4(cfg.ipaddr) && isNetmask(cfg.netmask) && (!isIntIn(fromOctet, 0, 255) || (poolCheck && !poolCheck.ok && poolCheck.error.startsWith('From'))));
   $: toInvalid = Boolean(cfg && cfg.dhcp && isIpv4(cfg.ipaddr) && isNetmask(cfg.netmask) && (!isIntIn(toOctet, 0, 255) || (poolCheck && !poolCheck.ok && poolCheck.error.startsWith('To'))));
 
   function onPoolOctetInput() {
     if (!cfg) return;
-    const res = dhcpOctetsToStartLimit(cfg.ipaddr, cfg.netmask, fromOctet, toOctet);
+    const res = dhcpOctetsToStartLimit(cfg.ipaddr, cfg.netmask, fromOctet, toOctet, poolPrefix);
     if (res.ok) cfg = { ...cfg, start: res.start, limit: res.limit };
   }
 
@@ -151,7 +155,7 @@
     if (!isIpv4(c.ipaddr)) return 'Enter a valid router address (e.g. 192.168.1.1)';
     if (!isNetmask(c.netmask)) return 'Enter a valid subnet mask (e.g. 255.255.255.0)';
     if (c.dhcp) {
-      const pool = dhcpOctetsToStartLimit(c.ipaddr, c.netmask, fromOctet, toOctet);
+      const pool = dhcpOctetsToStartLimit(c.ipaddr, c.netmask, fromOctet, toOctet, poolPrefix);
       if (!pool.ok) return pool.error;
       if (!isLeaseTime(c.leasetime)) return 'Lease time looks like 12h, 30m or 7d';
     }
@@ -193,7 +197,7 @@
     if (bad) { toast(bad, 'error'); return false; }
     const prev: LanCfg = orig ? JSON.parse(orig) : cfg;
     if (cfg.dhcp && (fromOctet !== origFromOctet || toOctet !== origToOctet || prev.ipaddr !== cfg.ipaddr || prev.netmask !== cfg.netmask)) {
-      const synced = dhcpOctetsToStartLimit(cfg.ipaddr, cfg.netmask, fromOctet, toOctet);
+      const synced = dhcpOctetsToStartLimit(cfg.ipaddr, cfg.netmask, fromOctet, toOctet, poolPrefix);
       if (synced.ok) cfg = { ...cfg, start: synced.start, limit: synced.limit };
     }
     const diffs: { label: string; before: string; after: string }[] = [];

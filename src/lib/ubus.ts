@@ -292,14 +292,45 @@ export async function callBatch(reqs: BatchReq[], timeoutMs = DEFAULT_TIMEOUT_MS
  * When expired while signed in, keep Shell mounted and open Re-Login Modal
  * so unsaved form edits are never lost.
  */
+const SESSION_EXPIRED_MSG = 'Your session expired. Please sign in again.';
+
+/**
+ * One in-flight `session access` probe shared by every concurrent denial. Polling screens
+ * routinely have several requests in flight when a session expires; each used to probe and
+ * handle expiry on its own, and the second handler saw `hadActiveSession` already cleared
+ * by the first and logged the user out (unmounting the Shell and losing unsaved edits).
+ */
+let sessionProbe: Promise<boolean> | null = null;
+
+function sessionStillValid(): Promise<boolean> {
+  if (!sessionProbe) {
+    sessionProbe = (async () => {
+      try {
+        await call('session', 'access', {}, { retries: 0 });
+        return true;
+      } catch {
+        return false;
+      }
+    })().finally(() => { sessionProbe = null; });
+  }
+  return sessionProbe;
+}
+
 async function denied(err: UbusError, object: string): Promise<UbusError> {
   const isDenial = err.code === 6 || err.code === -32002;
-  if (!isDenial || object === 'session' || sessionId === NULL_SESSION) return err;
+  if (!isDenial || object === 'session') return err;
+  if (sessionId === NULL_SESSION) {
+    // A sibling request already handled the expiry; report it the same way.
+    return get(reloginRequired) ? new UbusError(err.code, SESSION_EXPIRED_MSG) : err;
+  }
   if (get(rebootingState).active) return err;
-  try {
-    await call('session', 'access', {}, { retries: 0 });
-    return err; // session is fine: a real ACL denial
-  } catch {
+
+  const sidAtDenial = sessionId;
+  if (await sessionStillValid()) return err; // session is fine: a real ACL denial
+
+  // Expired. Exactly one continuation (the first to resume) clears the session and picks
+  // relogin-vs-login; the rest find the session already changed and only report the error.
+  if (sessionId === sidAtDenial) {
     const wasActive = hadActiveSession;
     setSession(NULL_SESSION);
     if (wasActive) {
@@ -307,8 +338,8 @@ async function denied(err: UbusError, object: string): Promise<UbusError> {
     } else {
       session.set({ username: null, readOnly: false });
     }
-    return new UbusError(err.code, 'Your session expired. Please sign in again.');
   }
+  return new UbusError(err.code, SESSION_EXPIRED_MSG);
 }
 
 /** `ubus list <pattern>` over JSON-RPC: object name -> its methods. */
@@ -409,29 +440,40 @@ export function getStagedConfigs(): string[] {
  * (e.g. pending LuCI or SSH edits) so we never silently commit another user's work.
  */
 export async function findExternalUciChanges(targetConfigs?: string[]): Promise<Record<string, unknown[][]>> {
-  try {
-    const r = await uciChanges();
-    const all = r?.changes ?? {};
-    const external: Record<string, unknown[][]> = {};
-    for (const [cfg, ops] of Object.entries(all)) {
-      if (targetConfigs && !targetConfigs.includes(cfg)) continue;
-      if (!staged.has(cfg) && Array.isArray(ops) && ops.length) {
-        external[cfg] = ops;
-      }
+  // Throws when `uci changes` cannot be read. Callers must treat that as "unknown" and refuse
+  // or warn; returning {} here used to make an unreadable router look like "nothing pending".
+  const r = await uciChanges();
+  const all = r?.changes ?? {};
+  const external: Record<string, unknown[][]> = {};
+  for (const [cfg, ops] of Object.entries(all)) {
+    if (targetConfigs && !targetConfigs.includes(cfg)) continue;
+    if (!staged.has(cfg) && Array.isArray(ops) && ops.length) {
+      external[cfg] = ops;
     }
-    if (!targetConfigs) {
-      externalUciConfigs.set(Object.keys(external));
-    }
-    return external;
-  } catch {
-    return {};
   }
+  if (!targetConfigs) {
+    externalUciConfigs.set(Object.keys(external));
+  }
+  return external;
 }
 
-async function discardStaged(): Promise<void> {
-  const configs = [...staged];
-  staged.clear();
-  mutationOps = 0;
+/** Configs Flux staged and has not yet applied/discarded in the current burst of edits. */
+let flowConfigs = new Set<string>();
+let lastStageSettledAt = 0;
+/** Staged edits that follow each other within this gap belong to one logical flow. */
+const FLOW_GAP_MS = 10_000;
+/** Configs included in the most recent successful apply (used to scope a later rollback). */
+let lastApplied: string[] = [];
+
+export function getLastAppliedConfigs(): string[] {
+  return [...lastApplied];
+}
+
+async function discardStaged(only?: string[]): Promise<void> {
+  const configs = only ? [...new Set(only)].filter((c) => staged.has(c)) : [...staged];
+  for (const c of configs) staged.delete(c);
+  for (const c of configs) flowConfigs.delete(c);
+  if (!staged.size) mutationOps = 0;
   updateStagedStore();
   for (const config of configs) {
     try { await call('uci', 'revert', { config }); } catch { /* best effort */ }
@@ -449,8 +491,12 @@ async function stage<T>(
   op: Promise<T>,
   opts: { ignoreMissing?: boolean } = {}
 ): Promise<T> {
+  // A new flow starts when the previous staging settled long ago; edits left pending since
+  // then (e.g. Segments awaiting review in the ChangesBar) must survive this flow failing.
+  if (Date.now() - lastStageSettledAt > FLOW_GAP_MS) flowConfigs = new Set();
   const hadConfig = staged.has(config);
   staged.add(config);
+  flowConfigs.add(config);
   mutationOps++;
   updateStagedStore();
   try {
@@ -460,26 +506,34 @@ async function stage<T>(
     // OpenWrt rpcd returns NOT_FOUND (4) or NO_DATA (5) when deleting an absent UCI option;
     // treat optional option deletion as a no-op so prior staged edits in the tx are not reverted.
     if (opts.ignoreMissing && (code === 4 || code === 5)) {
-      if (!hadConfig) staged.delete(config);
+      if (!hadConfig) { staged.delete(config); flowConfigs.delete(config); }
       mutationOps = Math.max(0, mutationOps - 1);
       updateStagedStore();
       return undefined as T;
     }
-    await discardStaged();
+    // Revert only what this flow staged, not unrelated edits another screen left pending.
+    await discardStaged([...flowConfigs, config]);
     throw e;
+  } finally {
+    lastStageSettledAt = Date.now();
   }
 }
 
 async function applyStaged<T>(op: Promise<T>, skipDiscardOnNetErr = false): Promise<T> {
+  const appliedNow = [...staged];
   try {
     const r = await op;
+    lastApplied = appliedNow;
     staged.clear();
+    flowConfigs.clear();
     mutationOps = 0;
     updateStagedStore();
     return r;
   } catch (e) {
     if (skipDiscardOnNetErr && (errorCode(e) === -1 || errorCode(e) === 7)) {
+      lastApplied = appliedNow;
       staged.clear();
+      flowConfigs.clear();
       mutationOps = 0;
       updateStagedStore();
       return undefined as T;
@@ -537,12 +591,44 @@ export function uciCommit(config: string) {
 export function uciApply() {
   return applyStaged(call('uci', 'apply', { rollback: false }));
 }
-/** Apply with a rollback timer (keep timeout > UI countdown so "Keep" beats router revert). */
-export function uciApplyRollback(timeout = 120, expectIpChange = false) {
-  return applyStaged(
-    call('uci', 'apply', { rollback: true, timeout }, expectIpChange ? { timeoutMs: 8000 } : {}),
-    expectIpChange
+/**
+ * Extra seconds the router waits beyond the countdown the UI shows. The UI countdown and the
+ * router's rollback timer start at slightly different moments and a "Keep" click needs a few
+ * seconds to arrive, so equal values let the router revert just before a valid confirm lands.
+ */
+export const ROLLBACK_MARGIN_S = 20;
+
+/** `timeout` is the time the user is given to confirm; the router timer is `timeout` + margin. */
+export function routerRollbackTimeout(timeout: number): number {
+  return Math.max(1, Math.trunc(timeout)) + ROLLBACK_MARGIN_S;
+}
+
+/**
+ * A transport failure or timeout on `uci apply` leaves the outcome unknown: the router may
+ * have applied the change and started its rollback timer. Say so, rather than a bare
+ * "timed out", so the user does not retry blindly or assume nothing happened.
+ */
+export function explainUnknownApply(e: unknown, routerTimeoutS: number): unknown {
+  const code = errorCode(e);
+  if (code !== -1 && code !== 7) return e;
+  return new UbusError(
+    code,
+    `The router did not answer in time, so it is unclear whether the change was applied. ` +
+    `If it was, the router undoes it by itself in about ${routerTimeoutS} seconds. Check the router, then try again.`
   );
+}
+
+/** Apply with a rollback timer. The router waits `timeout` + ROLLBACK_MARGIN_S before reverting. */
+export async function uciApplyRollback(timeout = 120, expectIpChange = false) {
+  const routerTimeout = routerRollbackTimeout(timeout);
+  try {
+    return await applyStaged(
+      call('uci', 'apply', { rollback: true, timeout: routerTimeout }, expectIpChange ? { timeoutMs: 8000 } : {}),
+      expectIpChange
+    );
+  } catch (e) {
+    throw explainUnknownApply(e, routerTimeout);
+  }
 }
 export function uciConfirm() {
   return call('uci', 'confirm', {});
@@ -576,6 +662,8 @@ export interface UbusClient {
   uciConfirm: () => Promise<unknown>;
   uciRollback: () => Promise<unknown>;
   findExternalUciChanges: (targetConfigs?: string[]) => Promise<Record<string, unknown[][]>>;
+  /** Configs included in this client's most recent apply, so a rollback can revert just those. */
+  lastAppliedConfigs?: () => string[];
 }
 
 export const defaultUbusClient: UbusClient = {
@@ -602,7 +690,8 @@ export const defaultUbusClient: UbusClient = {
   uciApplyRollback,
   uciConfirm,
   uciRollback,
-  findExternalUciChanges
+  findExternalUciChanges,
+  lastAppliedConfigs: getLastAppliedConfigs
 };
 
 export interface CreateUbusClientOptions {
@@ -741,13 +830,18 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
     }
   }
 
+  let remoteLastApplied: string[] = [];
+
   async function rApply<T>(op: Promise<T>, skipDiscardOnNetErr = false): Promise<T> {
+    const appliedNow = [...remoteStaged];
     try {
       const res = await op;
+      remoteLastApplied = appliedNow;
       remoteStaged.clear();
       return res;
     } catch (e) {
       if (skipDiscardOnNetErr && (errorCode(e) === -1 || errorCode(e) === 7)) {
+        remoteLastApplied = appliedNow;
         remoteStaged.clear();
         return undefined as T;
       }
@@ -813,23 +907,27 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
     },
     uciCommit: (config: string) => rApply(rCall('uci', 'commit', { config })),
     uciApply: () => rApply(rCall('uci', 'apply', { rollback: false })),
-    uciApplyRollback: (timeout = 90, expectIpChange = false) =>
-      rApply(rCall('uci', 'apply', { rollback: true, timeout }, expectIpChange ? { timeoutMs: 8000 } : {}), expectIpChange),
+    uciApplyRollback: async (timeout = 90, expectIpChange = false) => {
+      const routerTimeout = routerRollbackTimeout(timeout);
+      try {
+        return await rApply(rCall('uci', 'apply', { rollback: true, timeout: routerTimeout }, expectIpChange ? { timeoutMs: 8000 } : {}), expectIpChange);
+      } catch (e) {
+        throw explainUnknownApply(e, routerTimeout);
+      }
+    },
+    lastAppliedConfigs: () => [...remoteLastApplied],
     uciConfirm: () => rCall('uci', 'confirm', {}),
     uciRollback: () => rCall('uci', 'rollback', {}),
     findExternalUciChanges: async (targetConfigs?: string[]) => {
-      try {
-        const r = await rCall<{ changes?: Record<string, unknown[][]> }>('uci', 'changes', {});
-        const all = r?.changes ?? {};
-        const external: Record<string, unknown[][]> = {};
-        for (const [cfg, ops] of Object.entries(all)) {
-          if (targetConfigs && !targetConfigs.includes(cfg)) continue;
-          if (!remoteStaged.has(cfg) && Array.isArray(ops) && ops.length) external[cfg] = ops;
-        }
-        return external;
-      } catch {
-        return {};
+      // Throws when `uci changes` cannot be read (fail closed; see the local version).
+      const r = await rCall<{ changes?: Record<string, unknown[][]> }>('uci', 'changes', {});
+      const all = r?.changes ?? {};
+      const external: Record<string, unknown[][]> = {};
+      for (const [cfg, ops] of Object.entries(all)) {
+        if (targetConfigs && !targetConfigs.includes(cfg)) continue;
+        if (!remoteStaged.has(cfg) && Array.isArray(ops) && ops.length) external[cfg] = ops;
       }
+      return external;
     }
   };
 }

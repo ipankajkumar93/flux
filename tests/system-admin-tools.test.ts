@@ -30,7 +30,7 @@ test('system.ts handles timezones, NTP, Dropbear SSH + keys, cron reboot schedul
         '@dropbear[0]': { '.type': 'dropbear', Port: '2222', PasswordAuth: 'on', RootPasswordAuth: 'off' }
       },
       uhttpd: {
-        main: { '.type': 'uhttpd', redirect_https: '0', index_page: ['index.html'] }
+        main: { '.type': 'uhttpd', redirect_https: '0', listen_https: ['0.0.0.0:443'], index_page: ['index.html'] }
       }
     },
     files: {

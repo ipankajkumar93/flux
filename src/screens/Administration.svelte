@@ -14,6 +14,7 @@
   } from '../lib/system';
   import { isIntIn, passwordProblem } from '../lib/validate';
   import { toast } from '../lib/toast';
+  import { startRollbackConfirm } from '../lib/confirm';
   import { session, go, bumpDeviceConfig } from '../lib/stores';
   import { call } from '../lib/ubus';
   import { registerUnsavedGuard } from '../lib/unsaved';
@@ -159,8 +160,23 @@
   async function toggleHttps(e: Event) {
     const el = e.target as HTMLInputElement;
     busy = true;
-    try { await setHttpsRedirect(el.checked); httpsRedirect = el.checked; toast(el.checked ? 'HTTPS redirect enabled' : 'HTTPS redirect disabled'); }
-    catch { el.checked = httpsRedirect; toast('Could not update HTTPS redirect', 'error'); }
+    const turnOn = el.checked;
+    try {
+      await setHttpsRedirect(turnOn);
+      httpsRedirect = turnOn;
+      if (turnOn) {
+        // Enabling applies with a rollback timer; keep it only if the page still works.
+        startRollbackConfirm('HTTPS redirect', {
+          timeout: 60,
+          configs: ['uhttpd'],
+          onKeep: () => toast('HTTPS redirect enabled'),
+          onRevert: () => { void loadHttpsRedirect().then((v) => { httpsRedirect = v; }).catch(() => {}); }
+        });
+      } else {
+        toast('HTTPS redirect disabled');
+      }
+    }
+    catch (err: any) { el.checked = httpsRedirect; toast(err?.message || 'Could not update HTTPS redirect', 'error'); }
     finally { busy = false; }
   }
   async function changePassword(): Promise<boolean> {
@@ -177,7 +193,7 @@
     if (!isIntIn(ssh.port, 1, 65535)) { toast('SSH port must be between 1 and 65535', 'error'); return false; }
     busy = true;
     try { await saveSsh(ssh); sshOrig = JSON.stringify(ssh); toast('SSH settings saved'); return true; }
-    catch { toast('Could not save SSH settings', 'error'); return false; }
+    catch (err: any) { toast(err?.message || 'Could not save SSH settings', 'error'); return false; }
     finally { busy = false; }
   }
   async function toggleLeds(on: boolean) {

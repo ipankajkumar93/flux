@@ -37,7 +37,9 @@
 
   onMount(() => {
     window.addEventListener('keydown', onKey);
-    void findExternalUciChanges();
+    // Indicator only: if `uci changes` is unreadable the bar simply shows no external flag;
+    // the apply paths check again and fail closed.
+    void findExternalUciChanges().catch(() => {});
     return () => window.removeEventListener('keydown', onKey);
   });
 

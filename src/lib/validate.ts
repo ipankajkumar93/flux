@@ -88,8 +88,14 @@ function computeDhcpPoolInts(
   const maskInt = ip4ToInt(mask);
   const net = (ip4ToInt(gatewayIp) & maskInt) >>> 0;
   const bcast = (net + (~maskInt >>> 0)) >>> 0;
-  const s = Math.max(1, Math.trunc(Number(start)) || 100);
-  const l = Math.max(1, Math.trunc(Number(limit)) || 150);
+  // Only a missing / non-numeric value falls back to the OpenWrt defaults (100 / 150); an explicit
+  // 0 used to be silently shown as 100 / 150 too.
+  const num = (v: string | number, dflt: number) => {
+    const n = typeof v === 'string' && v.trim() === '' ? NaN : Math.trunc(Number(v));
+    return Number.isFinite(n) ? n : dflt;
+  };
+  const s = Math.max(1, num(start, 100));
+  const l = Math.max(1, num(limit, 150));
   const maxHost = bcast > net ? bcast - 1 : bcast;
   const poolStart = Math.min(maxHost, (net + s) >>> 0);
   const poolEnd = Math.min(maxHost, (net + s + l - 1) >>> 0);
@@ -119,7 +125,9 @@ export function dhcpPoolToOctets(
   const pool = computeDhcpPoolInts(gatewayIp, maskOrPrefix, start, limit);
   if (!pool) return null;
   return {
-    prefix: ipv4Prefix3(gatewayIp),
+    // The /24 block the pool actually sits in. It equals the router address's block only on
+    // /24 and narrower networks; on /16 or /23 the pool can sit in a different block.
+    prefix: ipv4Prefix3(intToIp4(pool.poolStart)),
     fromOctet: String(pool.poolStart & 255),
     toOctet: String(pool.poolEnd & 255),
     startIp: intToIp4(pool.poolStart),
@@ -127,12 +135,27 @@ export function dhcpPoolToOctets(
   };
 }
 
+/** Which 256-address block of the network a UCI DHCP `start` offset falls in (0 for /24 and narrower). */
+export function dhcpPoolBlock(start: string | number): number {
+  const n = Math.trunc(Number(start));
+  return Number.isFinite(n) && n > 0 ? Math.floor(n / 256) : 0;
+}
+
+/** The "a.b.c." prefix of the 256-address `block` of the network that gatewayIp/mask belong to. */
+export function dhcpPoolPrefix(gatewayIp: string, maskOrPrefix: string | number, block: number): string {
+  if (!isIpv4(gatewayIp)) return '';
+  const net = (ip4ToInt(gatewayIp) & ip4ToInt(resolveMask(maskOrPrefix))) >>> 0;
+  return ipv4Prefix3(intToIp4((net + block * 256) >>> 0));
+}
+
 /** Convert From/To last-octet inputs (with LAN IP prefix) back to UCI `start` offset and `limit` count. */
 export function dhcpOctetsToStartLimit(
   gatewayIp: string,
   maskOrPrefix: string | number,
   fromOctet: string | number,
-  toOctet: string | number
+  toOctet: string | number,
+  /** First three octets the From/To values belong to (e.g. "10.0.1."). Defaults to the router's own block. */
+  poolPrefix?: string
 ): { ok: true; start: string; limit: string; fromIp: string; toIp: string } | { ok: false; error: string } {
   if (!isIpv4(gatewayIp)) return { ok: false, error: 'Enter a valid router address first' };
   if (typeof maskOrPrefix === 'string' && !/^\d{1,2}$/.test(maskOrPrefix.trim()) && !isNetmask(maskOrPrefix)) {
@@ -146,7 +169,7 @@ export function dhcpOctetsToStartLimit(
   if (!isIntIn(toStr, 0, 255)) {
     return { ok: false, error: 'To address last part must be a number between 0 and 255' };
   }
-  const prefix = ipv4Prefix3(gatewayIp);
+  const prefix = poolPrefix && isIpv4(`${poolPrefix}0`) ? poolPrefix : ipv4Prefix3(gatewayIp);
   const fromIp = `${prefix}${Number(fromStr)}`;
   const toIp = `${prefix}${Number(toStr)}`;
   const mask = resolveMask(maskOrPrefix);
