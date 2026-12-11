@@ -6,6 +6,7 @@
   import { toast } from '../lib/toast';
   import { go, session } from '../lib/stores';
   import { registerUnsavedGuard } from '../lib/unsaved';
+  import Icon from '../components/Icon.svelte';
   import LuciMap from '../components/LuciMap.svelte';
 
   let features: Feature[] = [];
@@ -101,7 +102,7 @@
         {#if !f.installed}
           <div class="gc-meta"><button class="btn sm" on:click={() => go('software')}>Install {f.pkg} ›</button></div>
         {:else if (f.id === 'adblock' || f.id === 'banip') && f.enabled && !$session.readOnly}
-          <div class="gc-meta"><button class="btn sm" on:click={() => reload(f.id as 'adblock' | 'banip')} disabled={busy}>Refresh lists</button></div>
+          <div class="gc-meta"><button class="btn sm" on:click={() => reload(f.id as 'adblock' | 'banip')} disabled={busy}><Icon name="i-refresh" size={14} /> Refresh lists</button></div>
         {/if}
       </div>
     {/each}

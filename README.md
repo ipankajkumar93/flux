@@ -4,7 +4,7 @@
 
 ### A modern, offline-first web UI for OpenWrt 25.12+
 
-Plain-language workflows, visual network & VLAN maps, and anti-lockout auto-rollback over standard OpenWrt `ubus` / `rpcd` / UCI — running alongside LuCI without touching it.
+Plain-language workflows, visual network & VLAN maps, multi-router **Beacons** fleet control, and anti-lockout auto-rollback over standard OpenWrt `ubus` / `rpcd` / UCI — running alongside LuCI without touching it.
 
 [![Website](https://img.shields.io/badge/website-ipankajkumar93.github.io%2Fflux-0fb5c4)](https://ipankajkumar93.github.io/flux/)
 [![Live Demo](https://img.shields.io/badge/live%20demo-try%20mock%20UI-17b26a)](https://ipankajkumar93.github.io/flux/demo/)
@@ -24,7 +24,7 @@ Plain-language workflows, visual network & VLAN maps, and anti-lockout auto-roll
 
 ## Install on OpenWrt 25.12+ (`apk`)
 
-Run on your router via SSH (or **LuCI → System → Custom Commands**). LuCI stays untouched at `/cgi-bin/luci`.
+Run on your router via SSH (or **LuCI → System → Custom Commands**). One command installs **Flux + Flux Mesh** together (UI, HTTPS, WAN probes, `usteer` roaming, and `umdns` discovery) without touching LuCI at `/cgi-bin/luci`.
 
 ### One-line install (recommended)
 
@@ -32,44 +32,59 @@ Run on your router via SSH (or **LuCI → System → Custom Commands**). LuCI st
 wget -qO- https://ipankajkumar93.github.io/flux/install.sh | sh
 ```
 
-Optional flags: `--core` (minimal HTTP-only `flux`) or `--with-mesh` (`flux-full` + `flux-mesh`).
-
 ### Manual signed feed install
 
 ```sh
 mkdir -p /etc/apk/keys /etc/apk/repositories.d
 wget -O /etc/apk/keys/flux.pem https://ipankajkumar93.github.io/flux/keys/flux.pem
 echo 'https://ipankajkumar93.github.io/flux/apk/packages.adb' > /etc/apk/repositories.d/flux.list
-apk update && apk add flux-full
+apk update && apk add --upgrade flux-full flux-mesh
 ```
 
 ### Offline `.apk` install
 
-Download `flux-*.apk` / `flux-full-*.apk` from [Releases](https://github.com/ipankajkumar93/flux/releases) and install on the router (`PKGARCH:=all` — works on every architecture):
+Download `flux-*.apk`, `flux-full-*.apk`, and `flux-mesh-*.apk` from [Releases](https://github.com/ipankajkumar93/flux/releases) and install on the router (`PKGARCH:=all` — works on every architecture):
 
 ```sh
-apk add ./flux-full-*.apk
+apk add ./flux-*.apk ./flux-full-*.apk ./flux-mesh-*.apk
 ```
 
-Open **`https://<router-ip>/flux/`** (or `http://` for core `flux`) and sign in with your router `root` password.
+Open **`https://<router-ip>/flux/`** and sign in with your router `root` password.
 
-### Upgrade & Uninstall
+### Upgrade & Complete Uninstall
 
 - **Browser upgrade:** **System & Diagnostics → Software → Check for updates → Update now**
-- **CLI upgrade:** `apk update && apk add --upgrade flux-full`
-- **Clean uninstall:** `apk del flux-mesh flux-full flux`
+- **CLI upgrade (idempotent, preserves router config):** `apk update && apk add --upgrade flux-full flux-mesh`
+- **Complete uninstall (removes Flux + Flux Mesh files, ACLs, `/etc/umdns/flux.json`, and `/etc/config/flux` entries; preserves unrelated OpenWrt configs & LuCI):**
+  ```sh
+  apk del flux flux-full flux-mesh
+  ```
 
 ---
 
 ## What Flux Includes
 
-- **Overview & Devices:** Network Map, physical link speeds (`100M`, `1GbE`, `2.5GbE`, `10GbE`), connected clients drawer, static DHCP leases, per-device blocking, Wake-on-LAN, and `⌘K` command palette.
-- **Wi-Fi & Mesh:** Multi-band / All-Bands SSID management (WPA2/WPA3/OWE/6 GHz), guest network wizard, channel congestion scanner, AP/Repeater mode switcher, Wi-Fi QR codes, and `flux-mesh` (`dawn` + `umdns`).
+- **Overview & Devices:** Network Map, physical link speeds (`100M`, `1GbE`, `2.5GbE`, `10GbE`), expandable Beacons topology hub, per-AP multi-select device filters, unified connected-clients drawer, static DHCP leases, per-device blocking, Wake-on-LAN, and `⌘K` command palette.
+- **Wi-Fi, Beacons & Mesh:** Multi-band / All-Bands SSID management (`802.11r` fast roaming on by default, WPA2/WPA3/OWE/6 GHz), guest & IoT network wizards, channel congestion scanner, AP/Repeater mode switcher, Wi-Fi QR codes, and multi-router **Beacons** powered by `flux-mesh` (`usteer` + `umdns`).
 - **Network, VLANs & WAN:** WAN (`DHCP`/`PPPoE`/`Static`/VLAN), Dual-WAN (`mwan3`), DDNS, IPv6, LAN/DHCP/DNS (`dnsmasq` + static hosts/CNAMEs), interface controls, DSA `bridge-vlan`, and isolated VLAN + Wi-Fi **Network Segments**.
-- **Security & Traffic:** Live throughput chart, `vnstat2` + `nlbwmon` history, CAKE SQM QoS, `fw4` zones/rules & hardware offloading, port forwarding, DMZ, UPnP, Adblock/BanIP, and weekly Parental Controls.
+- **Security & Traffic:** Live throughput chart, `vnstat2` + `nlbwmon` history, CAKE SQM QoS, `fw4` zones/rules & hardware offloading, port forwarding, DMZ, UPnP, Adblock/BanIP, and weekly Parental Controls with per-AP attribution.
 - **VPN:** WireGuard server (browser keygen, QR + `.conf`), WireGuard/OpenVPN clients, policy routing (`pbr`), and Tailscale.
-- **System & Diagnostics:** **LED Configuration** (Night Mode, triggers, `netdev` interval/modes + LuCI Device picker), USB SMB/DLNA, Startup Services & Cron, Network Doctor, Ping/Traceroute/DNS, Firmware sysupgrade & backups, Software manager (`apk`), System/Kernel logs, and read-only (`flux-readonly`) support.
-- **Safety & Footprint:** Timed anti-lockout auto-rollback (`uci apply` + `uci confirm`), management-subnet/radio warnings, pending LuCI change detection, `Where to verify in LuCI` breadcrumbs on every screen, and **276.5 KB gzipped** (`765.5 KB` raw) across all code-split screens.
+- **System, Health & Fleet Updates:** Proactive **Config Health** audits & Bell notifications, **LED Configuration** (Night Mode, triggers, `netdev` interval/modes + LuCI Device picker), USB SMB/DLNA, Startup Services & Cron, Network Doctor, Ping/Traceroute/DNS, Firmware sysupgrade & backups, fleet-wide **Software** manager (`apk` updates across Gateway + Beacons), System/Kernel logs, and read-only (`flux-readonly`) support.
+- **Safety & Footprint:** Timed anti-lockout auto-rollback (`uci apply` + `uci confirm`), management-subnet/radio warnings, pending LuCI change detection, `Where to verify in LuCI` breadcrumbs on every screen, and a lightweight code-split static bundle built for low-flash routers.
+
+---
+
+## Beacons & Multi-AP Fleet
+
+Add extra OpenWrt routers to your home network from the **Beacons** screen and manage the entire fleet directly from your **Gateway**:
+
+- **PIN-Protected Pairing (`30s` Rotating Join Codes):** The Gateway generates a 30-second rotating AES-GCM encrypted Join Code paired with an 8-digit Pairing PIN (`10`-minute validity), automatic clock sync, and pre-plug LAN IP/subnet conflict resolution before connecting cables.
+- **Choose Adopted AP or Monitored AP:**
+  - **Adopted AP** *(green pill)* — Converts the router into a Wired Access Point, copies all Gateway Main LAN Wi-Fi SSIDs, country, timezone, Gateway `sysntpd` clock, `usteer` steering/roaming rules, and `802.11r` fast roaming, and automatically pushes future Main Wi-Fi updates (`Sync now` flags any out-of-sync node).
+  - **Monitored AP** *(amber pill)* — Joins the Gateway's network inventory without overwriting the router's own Wi-Fi, DHCP, or firewall config, with optional Gateway clock & Wi-Fi country sync.
+  - **Gateway** *(blue pill)* — Displays consistent **Gateway** (blue), **Adopted AP** (green), and **Monitored AP** (amber) pills across Overview Topology, Devices multi-select filters, Parental Controls, Device Drawer, Config Health, and Fleet Updates.
+- **Manage Any Beacon In Place (`flux.ap` Proxy):** Click **Manage** on any beacon (or select it in Overview Topology) to inspect and configure its **Overview, Clients, Wi-Fi, LAN & WAN, Firewall, VPN, Updates & Software, Admin** (hostname, password, and 1-click *Sync password with Gateway*), and **Logs & Clock** through the Gateway's hardened `flux.ap` relay — plus **Reboot** and safe **Disconnect / Remove** (with optional non-conflicting pre-Adopt settings restore).
+- **Config Health & Fleet Updates:** **Diagnostics & Logs → Config Health** audits your Gateway and every Beacon for risky exposures, offloading/SQM conflicts, clock/country drift, and Wi-Fi drift with 1-click fixes, while **System & Admin → Software** checks `_flux._tcp` versions across the fleet and upgrades **selected Beacons first, Gateway last** cleanly without losing `/etc/config/*` settings.
 
 ---
 
@@ -94,7 +109,7 @@ Open **`https://<router-ip>/flux/`** (or `http://` for core `flux`) and sign in 
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/channel-scanner.png" alt="Channel Scanner"><br><b>Channel Scanner.</b> Nearby congestion chart and 1-click clearest channel selection.</td>
-    <td width="50%"><img src="docs/screenshots/operation-mode.png" alt="Operation Mode"><br><b>Operation Mode.</b> Guided switching between Main Router, Wired AP, and Wireless AP / Bridge.</td>
+    <td width="50%"><img src="docs/screenshots/operation-mode.png" alt="Operation Mode"><br><b>Operation Mode.</b> Guided switching between Gateway, Wired AP, and Wireless AP / Bridge.</td>
   </tr>
 </table>
 

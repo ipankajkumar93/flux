@@ -19,6 +19,7 @@ import {
   type WanEvent
 } from '../src/lib/monitor';
 import { probeCapabilities } from '../src/lib/capabilities';
+import { getWan } from '../src/lib/net';
 import { FEATURE_APPS } from '../src/lib/software';
 
 test('monitor pure helpers format durations, validate server hosts, and escape CSV formulas', () => {
@@ -184,6 +185,11 @@ test('monitor.ts loads flux.monitor capabilities/logs, runs probe & speedtest, s
     assert.equal(router.uci.flux.monitor.speed_cron_time, '22:30');
     await saveMonitorConfig({ ...DEFAULT_MONITOR_CONFIG, speedCron: 'weekly', speedCronTime: '09:05' });
     assert.match(router.files['/etc/crontabs/root'], /5 9 \* \* 0 .* # flux-speedtest/);
+    assert.match(router.files['/etc/crontabs/root'], /\*\/5 \* \* \* \* .* # flux-wan-probe/);
+
+    await saveMonitorConfig({ ...DEFAULT_MONITOR_CONFIG, probeEnabled: false });
+    assert.equal(router.uci.flux.monitor.probe_enabled, '0');
+    assert.ok(!router.files['/etc/crontabs/root'].includes('# flux-wan-probe'));
 
     await clearMonitorHistory('speed');
 
@@ -324,4 +330,76 @@ test('monitor.ts surfaces backend speed_job errors and validates iperf3 empty se
   } finally {
     router.restore();
   }
+});
+
+test('summarizeDowntime ignores duplicate closing up events, getWan handles bridge AP lan default route, and flux.monitor closes stale down logs', async () => {
+  const base = 1700001000;
+  const deduped = summarizeDowntime(
+    [
+      { ts: base, iface: 'wan', action: 'down', ip: '', durationSec: 0, source: 'hotplug' },
+      { ts: base + 40, iface: 'probe', action: 'up', ip: '1.1.1.1', durationSec: 40, source: 'probe' },
+      { ts: base + 55, iface: 'wan', action: 'up', ip: '203.0.113.5', durationSec: 55, source: 'hotplug' }
+    ],
+    base + 100
+  );
+  assert.equal(deduped.outageCount, 1);
+  assert.equal(deduped.currentlyDown, false);
+  assert.equal(deduped.totalDowntimeSec, 40);
+
+  // Wired/Adopted AP: wan port unplugged (up:false), lan bridge holds default route (up:true) -> up:true
+  const apRouter = createMockRouter({
+    handlers: {
+      'network.interface.dump': () => ({
+        interface: [
+          { interface: 'loopback', up: true },
+          { interface: 'wan', up: false, proto: 'dhcp' },
+          { interface: 'lan', up: true, proto: 'static', uptime: 900, 'ipv4-address': [{ address: '192.168.1.2', mask: 24 }], route: [{ target: '0.0.0.0', nexthop: '192.168.1.1' }] }
+        ]
+      })
+    }
+  });
+  try {
+    const wanAp = await getWan();
+    assert.equal(wanAp.up, true);
+    assert.equal(wanAp.gateway, '192.168.1.1');
+  } finally {
+    apRouter.restore();
+  }
+
+  // Disconnected Gateway: wan up:false, lan has NO default route -> up:false
+  const offlineGw = createMockRouter({
+    handlers: {
+      'network.interface.dump': () => ({
+        interface: [
+          { interface: 'loopback', up: true },
+          { interface: 'lan', up: true, proto: 'static', 'ipv4-address': [{ address: '192.168.1.1', mask: 24 }], route: [] },
+          { interface: 'wan', up: false, proto: 'dhcp' }
+        ]
+      })
+    }
+  });
+  try {
+    const wanGw = await getWan();
+    assert.equal(wanGw.up, false);
+  } finally {
+    offlineGw.restore();
+  }
+
+  const rpcd = readFileSync(join(process.cwd(), 'openwrt/files/usr/libexec/rpcd/flux.monitor'), 'utf8');
+  assert.match(rpcd, /_record_probe_up_if_open\(\)/);
+  assert.match(rpcd, /last_action.*=.*"down"/);
+  assert.match(rpcd, /rm -f \/tmp\/flux-wan-down\/\*/);
+  assert.match(rpcd, /uci -q get flux\.monitor\.probe_enabled 2>\/dev\/null \|\| echo 1/);
+
+  // Active connectivity probe is enabled by default (5 min -> 1.1.1.1) while auto speed test stays off
+  assert.equal(DEFAULT_MONITOR_CONFIG.probeEnabled, true);
+  assert.equal(DEFAULT_MONITOR_CONFIG.probeIntervalMin, 5);
+  assert.equal(DEFAULT_MONITOR_CONFIG.probeTarget, '1.1.1.1');
+  assert.equal(DEFAULT_MONITOR_CONFIG.speedCron, 'off');
+
+  const uciDefaults = readFileSync(join(process.cwd(), 'openwrt/files/etc/uci-defaults/90-flux'), 'utf8');
+  assert.match(uciDefaults, /set flux\.monitor\.probe_enabled='1'/);
+  assert.match(uciDefaults, /set flux\.monitor\.probe_interval_min='5'/);
+  assert.match(uciDefaults, /set flux\.monitor\.probe_target='1\.1\.1\.1'/);
+  assert.match(uciDefaults, /# flux-wan-probe/);
 });

@@ -104,13 +104,13 @@ define Package/flux-mesh
   SUBMENU:=Web Servers/Proxies
   TITLE:=Flux Mesh Wi-Fi (backend)
   URL:=https://github.com/ipankajkumar93/flux
-  DEPENDS:=+flux +dawn +umdns +ucode +ucode-mod-fs
+  DEPENDS:=+flux +usteer +umdns +ucode +ucode-mod-fs
   PKGARCH:=all
 endef
 
 define Package/flux-mesh/description
   Backend for Flux Mesh Wi-Fi: an rpcd helper (flux.mesh) plus the
-  roaming (dawn) and discovery (umdns) daemons. The mesh UI is part of the core
+  roaming/steering (usteer) and discovery (umdns) daemons. The mesh UI is part of the core
   package and appears as soon as this helper is present. For a wireless 802.11s
   backhaul also install a mesh-capable wpad (e.g. wpad-mesh-mbedtls); a wired
   backhaul needs nothing extra.

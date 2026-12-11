@@ -4,7 +4,7 @@
 # Three packages from one source:
 #   flux       - minimal core: serve the UI + ubus/auth (HTTP). Tiny.
 #   flux-full  - core + Wi-Fi scan, firmware/backup, WoL, HTTPS by default.
-#   flux-mesh  - mesh backend (rpcd helper + dawn/umdns); payload in files-mesh/.
+#   flux-mesh  - mesh backend (rpcd helper + usteer/umdns); payload in files-mesh/.
 # Payload dirs: files/ (core), files-full/ (uci-defaults for -full), files-mesh/.
 include $(TOPDIR)/rules.mk
 
@@ -160,7 +160,8 @@ endef
 define Package/flux-mesh/postrm
 #!/bin/sh
 if [ -z "$${IPKG_INSTROOT}" ] && [ ! -e /usr/libexec/rpcd/flux.mesh ]; then
-	rm -f /etc/umdns/flux.json 2>/dev/null || true
+	rm -f /etc/umdns/flux.json /tmp/flux-mesh-flush 2>/dev/null || true
+	rm -rf /etc/flux/pre-adopt 2>/dev/null || true
 	uci -q delete flux.mesh 2>/dev/null || true
 	uci -q commit flux 2>/dev/null || true
 	/etc/init.d/rpcd restart 2>/dev/null || true
@@ -169,11 +170,12 @@ fi
 exit 0
 endef
 
-# Mesh backend: rpcd helper + first-boot defaults. (/etc/umdns/flux.json is created
+# Mesh backend: rpcd helpers + first-boot defaults. (/etc/umdns/flux.json is created
 # dynamically from UCI by 92-flux-mesh / flux.mesh so upgrades never overwrite router role.)
 define Package/flux-mesh/install
 	$(INSTALL_DIR) $(1)/usr/libexec/rpcd
 	$(INSTALL_BIN) ./files-mesh/usr/libexec/rpcd/flux.mesh $(1)/usr/libexec/rpcd/flux.mesh
+	$(INSTALL_BIN) ./files-mesh/usr/libexec/rpcd/flux.ap $(1)/usr/libexec/rpcd/flux.ap
 	$(INSTALL_DIR) $(1)/etc/umdns
 	$(INSTALL_DIR) $(1)/etc/uci-defaults
 	$(INSTALL_BIN) ./files-mesh/etc/uci-defaults/92-flux-mesh $(1)/etc/uci-defaults/92-flux-mesh

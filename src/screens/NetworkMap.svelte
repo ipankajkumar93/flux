@@ -1,11 +1,12 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import Icon from '../components/Icon.svelte';
+  import AutoRefreshBadge from '../components/AutoRefreshBadge.svelte';
   import Help from '../components/Help.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import {
     getBoard, getSysInfo, getWan, getClients, getDevices, getHardwareTelemetry,
-    formatUptime, formatBytes, isPrivateIp, getPublicIp, wifiDiag, bandName, bandStroke, bandClass,
+    formatUptime, formatBytes, formatPortSpeed, isPrivateIp, getPublicIp, wifiDiag, bandName, bandStroke, bandClass,
     type BoardInfo, type SysInfo, type WanStatus, type Client, type Band, type HardwareTelemetry
   } from '../lib/net';
   import { loadWireless, type WifiRadio } from '../lib/wireless';
@@ -14,13 +15,16 @@
   import { loadParental, type ParentalRule } from '../lib/parental';
   import { loadBandwidthState, type BandwidthLimit } from '../lib/bandwidth';
   import { summarizeDowntime, type SpeedTestResult, type WanEvent } from '../lib/monitor';
+  import { apRoleClass, collectFleetSnapshot, type FleetBeaconNode } from '../lib/fleet';
   import { call } from '../lib/ubus';
   import { formatSubnetRange } from '../lib/validate';
-  import { go, inspectedDeviceMac, deviceConfigTick } from '../lib/stores';
+  import { go, inspectedDeviceMac, deviceConfigTick, pendingDevicesApFilter, pendingManageBeaconIp } from '../lib/stores';
   import { toast } from '../lib/toast';
 
   let loading = true;
   let refreshing = false;
+  let lightRefreshing = false;
+  let lastTopoUpdatedAt = 0;
   let error = '';
   let board: BoardInfo | null = null;
   let sys: SysInfo | null = null;
@@ -35,7 +39,7 @@
   let publicIp: string | null = null;
   let diag = '';
   let selected: string = 'router';
-  let expandedBand: Band | null = null;
+  let expandedBand: Band | 'beacons' | null = null;
   let query = '';
   let timer: ReturnType<typeof setInterval> | undefined;
 
@@ -47,6 +51,75 @@
   let selectedPort: string | null = null;
   let wanEvents: WanEvent[] = [];
   let latestSpeedTest: SpeedTestResult | null = null;
+  let fleetBeacons: FleetBeaconNode[] = [];
+  let gatewayApLabel = 'Gateway';
+  let fleetApByMac: Record<string, { apName: string; apIp: string; vlanId: string; portLabel: string; linkSpeedMbps: number | null }> = {};
+  let lastFleetSnap: Awaited<ReturnType<typeof collectFleetSnapshot>> | null = null;
+
+  function apRoleCls(ip: string): string {
+    return apRoleClass(fleetBeacons, ip, {
+      ip: lastFleetSnap?.gatewayIp,
+      role: lastFleetSnap?.meshRole,
+      mode: lastFleetSnap?.meshMode,
+      controllerIp: lastFleetSnap?.controllerIp
+    });
+  }
+
+  function applyFleetSnap(snap: Awaited<ReturnType<typeof collectFleetSnapshot>> | null) {
+    if (!snap) return;
+    lastFleetSnap = snap;
+    fleetBeacons = snap.beacons;
+    gatewayApLabel = snap.selfLabel;
+    const nextMap: typeof fleetApByMac = {};
+    for (const d of snap.devices) {
+      nextMap[d.mac.toUpperCase()] = {
+        apName: d.apName || gatewayApLabel,
+        apIp: d.apIp || snap.gatewayIp,
+        vlanId: d.vlanId || '—',
+        portLabel: d.portLabel || '',
+        linkSpeedMbps: d.linkSpeedMbps ?? null
+      };
+    }
+    fleetApByMac = nextMap;
+    if (snap.meshRole === 'agent') {
+      clients = snap.devices
+        .filter((d) => d.online && d.apIp === snap.gatewayIp)
+        .map((d) => ({
+          id: d.mac.toUpperCase(),
+          mac: d.mac.toUpperCase(),
+          name: d.name,
+          ip: d.ip,
+          band: d.band,
+          signal: d.signal,
+          signalDbm: d.signalDbm,
+          ifname: d.ifname,
+          kind: d.kind
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      return;
+    }
+    // Merge any Tier-2 beacon-discovered online client absent from Gateway's ARP list and sort cleanly so nodes mix naturally
+    const known = new Set(clients.map((c) => c.mac.toUpperCase()));
+    const merged = [...clients];
+    for (const d of snap.devices) {
+      const m = d.mac.toUpperCase();
+      if (!d.online || known.has(m)) continue;
+      known.add(m);
+      merged.push({
+        id: m,
+        mac: m,
+        name: d.name,
+        ip: d.ip,
+        band: d.band,
+        signal: d.signal,
+        signalDbm: d.signalDbm,
+        ifname: d.ifname,
+        kind: d.kind
+      });
+    }
+    merged.sort((a, b) => a.name.localeCompare(b.name));
+    clients = merged;
+  }
 
   function updatePortActivity(nextPorts: HardwareTelemetry['ports']) {
     const active: Record<string, boolean> = {};
@@ -138,22 +211,24 @@
 
   async function refreshControlFlags() {
     try {
-      const [c, blk, pMap, bwState] = await Promise.all([
+      const [c, blk, pMap, bwState, fleetSnap] = await Promise.all([
         getClients().catch(() => clients),
         loadBlockedByMac().catch(() => ({} as Record<string, boolean>)),
         loadParental().catch(() => ({} as Record<string, ParentalRule>)),
-        loadBandwidthState().catch(() => ({ limits: {} as Record<string, BandwidthLimit>, flowOffloading: false }))
+        loadBandwidthState().catch(() => ({ limits: {} as Record<string, BandwidthLimit>, flowOffloading: false })),
+        collectFleetSnapshot().catch(() => lastFleetSnap)
       ]);
       clients = c;
       blockedByMac = blk;
       parentalByMac = pMap;
       bwByMac = bwState.limits;
+      applyFleetSnap(fleetSnap);
     } catch { /* ignore */ }
   }
 
   async function loadAll() {
     try {
-      const [b, s, w, c, r, h, devs, dnsRes, blk, pMap, bwState, monSt] = await Promise.all([
+      const [b, s, w, c, r, h, devs, dnsRes, blk, pMap, bwState, monSt, fleetSnap] = await Promise.all([
         getBoard(),
         getSysInfo(),
         getWan(),
@@ -165,10 +240,12 @@
         loadBlockedByMac().catch(() => ({} as Record<string, boolean>)),
         loadParental().catch(() => ({} as Record<string, ParentalRule>)),
         loadBandwidthState().catch(() => ({ limits: {} as Record<string, BandwidthLimit>, flowOffloading: false })),
-        call<any>('flux.monitor', 'status', {}, { retries: 0 }).catch(() => null)
+        call<any>('flux.monitor', 'status', {}, { retries: 0 }).catch(() => null),
+        collectFleetSnapshot().catch(() => null)
       ]);
       board = b; sys = s; wan = w; clients = c; radios = r; hw = h; diag = wifiDiag;
       blockedByMac = blk; parentalByMac = pMap; bwByMac = bwState.limits;
+      applyFleetSnap(fleetSnap);
       if (monSt?.available) {
         wanEvents = Array.isArray(monSt.events) ? monSt.events : [];
         latestSpeedTest = Array.isArray(monSt.results) && monSt.results.length ? monSt.results[0] : null;
@@ -176,6 +253,7 @@
       if (dnsRes) dnsCfg = dnsRes.dns;
       updateWanRate(devs, w.device);
       updatePortActivity(h.ports);
+      lastTopoUpdatedAt = Date.now();
       error = '';
       if (isPrivateIp(w.ipv4)) publicIp = await getPublicIp();
     } catch {
@@ -185,10 +263,16 @@
     }
   }
 
+  let lightPollCount = 0;
+
   async function refreshLight() {
     if (typeof document !== 'undefined' && document.hidden) return;
+    lightPollCount++;
+    const fullNodeScan = lightPollCount % 12 === 0;
+    lightRefreshing = true;
     try {
-      const [s, w, c, devs, h, dnsRes, blk, pMap, bwState] = await Promise.all([
+      const [b, s, w, c, devs, h, dnsRes, blk, pMap, bwState, fleetSnap] = await Promise.all([
+        fullNodeScan ? getBoard().catch(() => board) : Promise.resolve(board),
         getSysInfo(),
         getWan(),
         getClients(),
@@ -197,21 +281,26 @@
         loadDnsAndRecords().catch(() => null),
         loadBlockedByMac().catch(() => blockedByMac),
         loadParental().catch(() => parentalByMac),
-        loadBandwidthState().catch(() => ({ limits: bwByMac, flowOffloading: false }))
+        loadBandwidthState().catch(() => ({ limits: bwByMac, flowOffloading: false })),
+        collectFleetSnapshot({ refreshNodes: fullNodeScan }).catch(() => lastFleetSnap)
       ]);
-      sys = s; wan = w; clients = c; hw = h; diag = wifiDiag;
+      board = b; sys = s; wan = w; clients = c; hw = h; diag = wifiDiag;
       blockedByMac = blk; parentalByMac = pMap; bwByMac = bwState.limits;
+      applyFleetSnap(fleetSnap);
       if (dnsRes) dnsCfg = dnsRes.dns;
       updateWanRate(devs, w.device);
       updatePortActivity(h.ports);
+      lastTopoUpdatedAt = Date.now();
     } catch { /* keep last good values */ }
+    finally { lightRefreshing = false; }
   }
 
   async function manualRefresh() {
     if (refreshing) return;
     refreshing = true;
     try {
-      const [s, w, c, r, h, devs, dnsRes, blk, pMap, bwState] = await Promise.all([
+      const [b, s, w, c, r, h, devs, dnsRes, blk, pMap, bwState, fleetSnap] = await Promise.all([
+        getBoard().catch(() => board),
         getSysInfo(),
         getWan(),
         getClients(),
@@ -221,14 +310,17 @@
         loadDnsAndRecords().catch(() => null),
         loadBlockedByMac().catch(() => blockedByMac),
         loadParental().catch(() => parentalByMac),
-        loadBandwidthState().catch(() => ({ limits: bwByMac, flowOffloading: false }))
+        loadBandwidthState().catch(() => ({ limits: bwByMac, flowOffloading: false })),
+        collectFleetSnapshot({ refreshNodes: true }).catch(() => null)
       ]);
-      sys = s; wan = w; clients = c; radios = r; hw = h; diag = wifiDiag;
+      board = b; sys = s; wan = w; clients = c; radios = r; hw = h; diag = wifiDiag;
       blockedByMac = blk; parentalByMac = pMap; bwByMac = bwState.limits;
+      applyFleetSnap(fleetSnap);
       if (dnsRes) dnsCfg = dnsRes.dns;
       updateWanRate(devs, w.device);
       updatePortActivity(h.ports);
-      if (expandedBand && !clients.some((x) => x.band === expandedBand)) expandedBand = null;
+      lastTopoUpdatedAt = Date.now();
+      if (expandedBand && expandedBand !== 'beacons' && !clients.some((x) => x.band === expandedBand)) expandedBand = null;
     } catch {
       toast('Could not refresh topology', 'error');
     } finally {
@@ -248,23 +340,39 @@
 
   $: if (mounted && $deviceConfigTick !== seenTick) {
     seenTick = $deviceConfigTick;
-    void refreshControlFlags();
+    void Promise.all([getBoard().then((b) => { board = b; }).catch(() => {}), refreshControlFlags()]);
   }
 
   // ---- topology geometry ----
   const VW = 800, RX = 400, Y = 355;
   const BAND_ORDER: Band[] = ['5', '24', '6', 'wired', '?'];
-  const HUB_SPREAD = 660, DEV_SPREAD = 720, DEV_PER_ROW = 8, ROW_GAP = 100;
+  const HUB_SPREAD = 660, DEV_SPREAD = 680, DEV_PER_ROW = 8;
 
   $: groups = BAND_ORDER
     .map((band) => ({ band, items: clients.filter((c) => c.band === band) }))
     .filter((g) => g.items.length > 0);
-  $: if (expandedBand && !groups.some((g) => g.band === expandedBand)) expandedBand = null;
-  $: expandedItems = expandedBand ? clients.filter((c) => c.band === expandedBand) : [];
-  $: expandedHubIdx = expandedBand ? groups.findIndex((g) => g.band === expandedBand) : -1;
-  $: expandedHubX = expandedHubIdx >= 0 ? hubX(expandedHubIdx, groups.length) : RX;
-  $: expandedRows = Math.ceil(expandedItems.length / DEV_PER_ROW) || 0;
-  $: svgH = 425 + (expandedBand ? 135 + Math.max(0, expandedRows - 1) * ROW_GAP : 0);
+  $: topoHubs = [
+    ...groups.map((g) => ({
+      kind: 'band' as const,
+      key: g.band as Band | 'beacons',
+      label: bandName[g.band],
+      color: bandStroke[g.band],
+      count: g.items.length
+    })),
+    ...(fleetBeacons.length
+      ? [{ kind: 'beacons' as const, key: 'beacons' as Band | 'beacons', label: 'Beacons', color: '#0284c7', count: fleetBeacons.length }]
+      : [])
+  ];
+  $: if (expandedBand && expandedBand !== 'beacons' && !groups.some((g) => g.band === expandedBand)) expandedBand = null;
+  $: if (expandedBand === 'beacons' && !fleetBeacons.length) expandedBand = null;
+  $: expandedItems = expandedBand && expandedBand !== 'beacons' ? clients.filter((c) => c.band === expandedBand) : [];
+  $: expandedBeacons = expandedBand === 'beacons' ? fleetBeacons : [];
+  $: expandedCount = expandedBand === 'beacons' ? expandedBeacons.length : expandedItems.length;
+  $: expandedHubIdx = expandedBand ? topoHubs.findIndex((h) => h.key === expandedBand) : -1;
+  $: expandedHubX = expandedHubIdx >= 0 ? hubX(expandedHubIdx, topoHubs.length) : RX;
+  $: rowGap = expandedBand === 'beacons' ? 114 : 100;
+  $: expandedRows = Math.ceil(expandedCount / DEV_PER_ROW) || 0;
+  $: svgH = Y + 70 + (expandedBand ? 145 + Math.max(0, expandedRows - 1) * rowGap : 0);
 
   function spreadX(i: number, n: number, spread: number) {
     return n <= 1 ? RX : RX - spread / 2 + (spread / (n - 1)) * i;
@@ -276,10 +384,12 @@
     const len = Math.min(DEV_PER_ROW, total - row * DEV_PER_ROW);
     return spreadX(col, len, DEV_SPREAD);
   }
-  function devY(i: number) { return Y + 150 + Math.floor(i / DEV_PER_ROW) * ROW_GAP; }
-  function toggleBand(b: Band) { expandedBand = expandedBand === b ? null : b; }
+  function devY(i: number) { return Y + 150 + Math.floor(i / DEV_PER_ROW) * rowGap; }
+  function toggleBand(b: Band | 'beacons') { expandedBand = expandedBand === b ? null : b; }
   function bars(sig: number) { return [1, 2, 3, 4].map((n) => n <= sig); }
-  const selectedClient = () => clients.find((c) => c.id === selected) || null;
+  $: selClient = clients.find((c) => c.id === selected) || null;
+  $: selBeacon = selected.startsWith('beacon:') ? fleetBeacons.find((b) => b.ip === selected.slice(7)) || null : null;
+  const apInfoFor = (mac: string) => fleetApByMac[mac.toUpperCase()] || null;
 
   $: activeRadios = radios.filter((r) => !r.disabled);
   $: primarySsid = activeRadios[0]?.ssid || radios[0]?.ssid || 'Not configured';
@@ -298,7 +408,8 @@
   $: filtered = query.trim()
     ? clients.filter((c) => {
         const q = query.toLowerCase();
-        return c.name.toLowerCase().includes(q) || c.ip.toLowerCase().includes(q) || c.mac.toLowerCase().includes(q);
+        const ap = apInfoFor(c.mac)?.apName || gatewayApLabel;
+        return c.name.toLowerCase().includes(q) || c.ip.toLowerCase().includes(q) || c.mac.toLowerCase().includes(q) || ap.toLowerCase().includes(q);
       })
     : clients;
 </script>
@@ -525,7 +636,7 @@
   <!-- Hardware & Port Strip -->
   {#if sortedPorts.length}
     <div class="panel" style="margin-bottom:18px">
-      <div class="panel-h"><h2>Physical Ports</h2><span class="sub">{sortedPorts.filter((p) => p.up).length} active</span></div>
+      <div class="panel-h"><h2>Physical Ports <span class="cnt-pill">{sortedPorts.filter((p) => p.up).length} / {sortedPorts.length}</span></h2></div>
       <div class="panel-b" style="padding:16px 20px">
         <div class="port-rack">
           {#each sortedPorts as p}
@@ -601,29 +712,52 @@
 
   <div class="grid map-grid">
     <div class="panel">
-      <div class="panel-h">
+      <div class="panel-h" style="flex-wrap:wrap;gap:8px">
         <h2>Topology</h2>
         <span class="sub">{wan?.device || 'wan'}</span>
-        <button
-          class="btn icon-only ghost"
-          type="button"
-          aria-label="Refresh topology"
-          title="Refresh topology"
-          disabled={refreshing}
-          on:click={manualRefresh}
-        >
-          <span class="topo-refresh-ic" class:spinning={refreshing}>
-            <Icon name="i-refresh" size={16} />
-          </span>
-        </button>
+        <div style="display:flex;align-items:center;gap:8px;margin-left:auto">
+          <AutoRefreshBadge
+            intervalLabel="5s"
+            active={true}
+            refreshing={refreshing || lightRefreshing}
+            updatedAt={lastTopoUpdatedAt}
+          />
+          <button
+            class="btn sm"
+            type="button"
+            aria-label="Refresh topology"
+            title="Refresh topology"
+            disabled={refreshing}
+            on:click={manualRefresh}
+          >
+            <span class="topo-refresh-ic" class:spinning={refreshing}>
+              <Icon name="i-refresh" size={14} />
+            </span>
+            Refresh
+          </button>
+        </div>
       </div>
       <div class="mapwrap">
         <svg class="topo" viewBox="0 0 {VW} {svgH}" role="img" aria-label="Network topology">
           <line class="link ilink" x1="400" y1="94" x2="400" y2="165" stroke-width="2.5" />
-          {#each groups as g, i (g.band)}
-            <path class="link" d={`M400,245 C400,295 ${hubX(i, groups.length)},295 ${hubX(i, groups.length)},${Y - 30}`} stroke={bandStroke[g.band]} stroke-width="2.5" />
+          {#each topoHubs as h, i (h.key)}
+            <path class="link" d={`M400,245 C400,${Y - 60} ${hubX(i, topoHubs.length)},${Y - 60} ${hubX(i, topoHubs.length)},${Y - 30}`} stroke={h.color} stroke-width="2.5" />
           {/each}
-          {#if expandedBand && expandedHubIdx >= 0}
+          {#if expandedBand === 'beacons' && expandedHubIdx >= 0}
+            {#each expandedBeacons as b, i (b.ip)}
+              {@const dx = devX(i, expandedBeacons.length)}
+              {@const dy = devY(i)}
+              {@const isWifiBackhaul = b.backhaul === 'wireless'}
+              <path
+                class="link"
+                d={`M${expandedHubX},${Y + 58} C${expandedHubX},${Y + 100} ${dx},${dy - 58} ${dx},${dy - 24}`}
+                stroke={isWifiBackhaul ? '#f59e0b' : '#16a34a'}
+                stroke-width="2"
+                stroke-dasharray={isWifiBackhaul ? '5 4' : undefined}
+                opacity="0.85"
+              />
+            {/each}
+          {:else if expandedBand && expandedHubIdx >= 0}
             {#key expandedBand}
               {#each expandedItems as c, i (c.id)}
                 {@const dx = devX(i, expandedItems.length)}
@@ -645,17 +779,35 @@
             <use class="router-ic" href="#d-router" x="378" y="183" width="44" height="44" />
             <text x="454" y="209" text-anchor="start" font-size="12.5" font-weight="700">{board?.model ?? 'Router'}</text>
           </g>
-          {#each groups as g, i (g.band)}
-            <g class="node" class:sel={expandedBand === g.band} role="button" tabindex="0"
-               aria-label={`${bandName[g.band]} — ${g.items.length} devices`} aria-pressed={expandedBand === g.band}
-               on:click={() => toggleBand(g.band)}
-               on:keydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleBand(g.band); } }}>
-              <circle class="nbg hub" cx={hubX(i, groups.length)} cy={Y} r="30" style="--band:{bandStroke[g.band]}" />
-              <text x={hubX(i, groups.length)} y={Y + 6} text-anchor="middle" font-size="18" font-weight="700" fill={bandStroke[g.band]}>{g.items.length}</text>
-              <text class="nlabel" x={hubX(i, groups.length)} y={Y + 47} text-anchor="middle" font-size="11">{bandName[g.band]}</text>
+          {#each topoHubs as h, i (h.key)}
+            <g class="node" class:sel={expandedBand === h.key} role="button" tabindex="0"
+               aria-label={`${h.label} — ${h.count}`} aria-pressed={expandedBand === h.key}
+               on:click={() => toggleBand(h.key)}
+               on:keydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleBand(h.key); } }}>
+              <circle class="nbg hub" cx={hubX(i, topoHubs.length)} cy={Y} r="30" style="--band:{h.color}" />
+              <text class="hub-cnt" x={hubX(i, topoHubs.length)} y={Y + 6} text-anchor="middle" font-size="18" font-weight="700" style="fill:{h.color}">{h.count}</text>
+              <text class="nlabel" x={hubX(i, topoHubs.length)} y={Y + 47} text-anchor="middle" font-size="11">{h.label}</text>
             </g>
           {/each}
-          {#if expandedBand}
+          {#if expandedBand === 'beacons'}
+            {#each expandedBeacons as b, i (b.ip)}
+              {@const dx = devX(i, expandedBeacons.length)}
+              {@const dy = devY(i)}
+              {@const bColor = b.mode === 'monitor' ? '#c77414' : '#1f9d55'}
+              {@const bLink = b.backhaul === 'wireless' ? (b.signal != null ? `Wireless (${b.signal} dBm)` : 'Wireless') : (formatPortSpeed(b.linkSpeedMbps) || 'Wired')}
+              <g class="node" class:sel={selected === `beacon:${b.ip}`} role="button" tabindex="0"
+                 aria-label={`${b.name} (${b.mode === 'monitor' ? 'Monitored AP' : 'Adopted AP'}) — ${b.clientCount} devices`}
+                 on:click={() => { selected = `beacon:${b.ip}`; }}
+                 on:keydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selected = `beacon:${b.ip}`; } }}>
+                <circle class="nbg" cx={dx} cy={dy} r="24" style="stroke:{bColor}" />
+                <use href="#d-router" x={dx - 13} y={dy - 13} width="26" height="26" color={bColor} />
+                <circle cx={dx + 18} cy={dy - 17} r="10" fill="#2e6be6" />
+                <text class="beacon-cnt" x={dx + 18} y={dy - 13.5} text-anchor="middle" font-size="10" font-weight="700">{b.clientCount}</text>
+                <text class="nlabel" x={dx} y={dy + 38} text-anchor="middle" font-size="10.5" font-weight="600">{b.name}</text>
+                <text x={dx} y={dy + 51} text-anchor="middle" font-size="9.5" fill="var(--muted)">{b.mode === 'monitor' ? 'Monitored' : 'Adopted'} · {bLink}</text>
+              </g>
+            {/each}
+          {:else if expandedBand}
             {#key expandedBand}
               {#each expandedItems as c, i (c.id)}
                 {@const dx = devX(i, expandedItems.length)}
@@ -675,6 +827,10 @@
           <span><i class="lg" style="background:var(--accent)"></i> 5 GHz</span>
           <span><i class="lg" style="background:#f59e0b"></i> 2.4 GHz</span>
           <span><i class="lg" style="background:#16a34a"></i> Wired</span>
+          {#if fleetBeacons.length}
+            <span><i class="lg" style="background:#0284c7"></i> Beacons</span>
+            <span><i class="lg lg-dash" aria-hidden="true"></i> Wireless</span>
+          {/if}
           <span style="opacity:.8">{expandedBand ? 'Tap a hub to collapse' : 'Tap a hub to expand'}</span>
         </div>
       </div>
@@ -682,10 +838,12 @@
 
     <div class="panel detail">
       <div class="panel-h">
-        <h2>{selected === 'router' ? 'This Router' : selected === 'internet' ? 'Internet' : 'Device'}</h2>
+        <h2>{selected === 'router' ? 'This Router' : selected === 'internet' ? 'Internet' : selBeacon ? (selBeacon.name || 'Beacon') : 'Device'}</h2>
         {#if selected === 'router' || selected === 'internet'}
           <span class="statechip {wan?.up ? 'st-ok' : 'st-paused'}" style="margin-left:auto">{wan?.up ? 'Connected' : 'Disconnected'}</span>
-        {:else if selectedClient()}
+        {:else if selBeacon}
+          <span class="statechip {selBeacon.mode === 'monitor' ? 'st-sched' : 'st-ok'}" style="margin-left:auto">{selBeacon.mode === 'monitor' ? 'Monitored AP' : 'Adopted AP'}</span>
+        {:else if selClient}
           <span class="statechip st-ok" style="margin-left:auto">Online</span>
         {/if}
       </div>
@@ -693,7 +851,7 @@
         {#if selected === 'router'}
           <div class="big"><div class="devicon"><Icon name="d-router" size={24} /></div><div style="min-width:0"><b>{board?.model ?? 'Router'}</b><div class="m mono">{board?.hostname ?? 'openwrt'}</div></div></div>
           <div class="ro-box" style="width:100%">
-            <div class="ro-row"><span class="ro-tag">Firmware</span><span class="ro-val mono">{board?.firmware ?? '—'}</span></div>
+            <div class="ro-row"><span class="ro-tag">Firmware</span><span class="ro-val mono fw-ellipsis" title={board?.firmware ?? ''}>{board?.firmware ?? '—'}</span></div>
             {#if wan?.up && isPrivateIp(wan?.ipv4) && publicIp && publicIp !== wan?.ipv4}
               <div class="ro-row"><span class="ro-tag">Public IP</span><span class="ro-val mono">{publicIp}</span></div>
             {/if}
@@ -730,15 +888,16 @@
           <div style="margin-top:12px">
             <button class="btn sm" type="button" on:click={() => go('speedlog')}>Downtime &amp; Speed Log ›</button>
           </div>
-        {:else if selectedClient()}
-          {@const c = selectedClient()}
-          {@const macKey = c!.mac.toUpperCase()}
+        {:else if selClient}
+          {@const macKey = selClient.mac.toUpperCase()}
+          {@const ap = apInfoFor(selClient.mac)}
           {@const badges = getDeviceStatusBadges({ blocked: blockedByMac[macKey], parental: parentalByMac[macKey], bandwidth: bwByMac[macKey] })}
-          <div class="big"><div class="devicon"><Icon name={c!.kind} size={24} /></div><div><b>{c!.name}</b><div class="m mono">{c!.mac}</div></div></div>
+          <div class="big"><div class="devicon"><Icon name={selClient.kind} size={24} /></div><div><b>{selClient.name}</b><div class="m mono">{selClient.mac}</div></div></div>
           <div class="ro-box" style="width:100%">
-            <div class="ro-row"><span class="ro-tag">Connection</span><span class="ro-val"><span class="bandchip {bandClass[c!.band]}">{bandName[c!.band]}</span></span></div>
-            <div class="ro-row"><span class="ro-tag">IP address</span><span class="ro-val mono">{c!.ip}</span></div>
-            <div class="ro-row"><span class="ro-tag">Signal</span><span class="ro-val"><span class="sig">{#each bars(c!.signal) as on, bi}<i class:on style="height:{(bi + 1) * 3 + 2}px"></i>{/each}</span></span></div>
+            <div class="ro-row"><span class="ro-tag">AP / Node</span><span class="ro-val">{ap?.apName || gatewayApLabel}</span></div>
+            <div class="ro-row"><span class="ro-tag">Connection</span><span class="ro-val"><span class="bandchip {bandClass[selClient.band]}">{bandName[selClient.band]}</span></span></div>
+            <div class="ro-row"><span class="ro-tag">IP address</span><span class="ro-val mono">{selClient.ip}</span></div>
+            <div class="ro-row"><span class="ro-tag">Signal</span><span class="ro-val"><span class="sig">{#each bars(selClient.signal) as on, bi}<i class:on style="height:{(bi + 1) * 3 + 2}px"></i>{/each}</span></span></div>
             {#if badges.length}
               <div class="ro-row">
                 <span class="ro-tag">Controls</span>
@@ -748,7 +907,19 @@
               </div>
             {/if}
           </div>
-          <button class="btn primary" style="width:100%;justify-content:center;margin-top:12px" on:click={() => inspectedDeviceMac.set(c!.mac)}>Manage device</button>
+          <button class="btn primary" style="width:100%;justify-content:center;margin-top:12px" on:click={() => selClient && inspectedDeviceMac.set(selClient.mac)}>Manage device</button>
+        {:else if selBeacon}
+          <div class="big"><div class="devicon"><Icon name="d-router" size={24} /></div><div style="min-width:0"><b>{selBeacon.name}</b><div class="m mono">{selBeacon.ip}</div></div></div>
+          <div class="ro-box" style="width:100%">
+            <div class="ro-row"><span class="ro-tag">Mode</span><span class="ro-val">{selBeacon.mode === 'monitor' ? 'Monitored AP' : 'Adopted AP'}</span></div>
+            <div class="ro-row"><span class="ro-tag">Backhaul</span><span class="ro-val">{selBeacon.backhaul === 'wireless' ? (selBeacon.signal != null ? `Wireless (${selBeacon.signal} dBm)` : 'Wireless') : (`Wired${selBeacon.port ? ` · ${selBeacon.port}` : ''}${selBeacon.linkSpeedMbps ? ` (${formatPortSpeed(selBeacon.linkSpeedMbps)})` : ''}`)}</span></div>
+            <div class="ro-row"><span class="ro-tag">Devices</span><span class="ro-val mono">{selBeacon.clientCount} {selBeacon.authenticated ? 'verified on AP' : 'estimated'}</span></div>
+            <div class="ro-row"><span class="ro-tag">Beacon session</span><span class="ro-val">{selBeacon.authenticated ? 'Signed in' : 'Not signed in'}</span></div>
+          </div>
+          <div style="display:flex;gap:8px;margin-top:12px">
+            <button class="btn primary" style="flex:1;justify-content:center" on:click={() => { if (selBeacon) { pendingManageBeaconIp.set(selBeacon.ip); go('beacons'); } }}>Manage Beacon</button>
+            <button class="btn" style="flex:1;justify-content:center" on:click={() => { if (selBeacon) { pendingDevicesApFilter.set(selBeacon.ip); go('devices'); } }}>View Devices</button>
+          </div>
         {:else}
           <p class="hint">Select a device on the map.</p>
         {/if}
@@ -758,16 +929,16 @@
 
   <div class="panel" style="margin-top:18px">
     <div class="panel-h">
-      <h2>Connected Devices</h2>
+      <h2>Connected Devices <span class="cnt-pill">{filtered.length}{#if filtered.length !== clients.length} / {clients.length}{/if}</span></h2>
       <input class="tsearch" type="search" placeholder="Search name, IP, or MAC…" bind:value={query} aria-label="Search connected devices" />
-      <span class="sub">{filtered.length} of {clients.length} devices</span>
     </div>
     <div style="overflow-x:auto">
       <table class="clients">
-        <thead><tr><th>Device</th><th>IP Address</th><th>Connection</th><th>Signal</th></tr></thead>
+        <thead><tr><th>Device</th><th>AP / Node</th><th>IP Address</th><th>Connection</th><th>Signal</th></tr></thead>
         <tbody>
           {#each filtered as c}
             {@const macKey = c.mac.toUpperCase()}
+            {@const ap = apInfoFor(c.mac)}
             {@const badges = getDeviceStatusBadges({ blocked: blockedByMac[macKey], parental: parentalByMac[macKey], bandwidth: bwByMac[macKey] })}
             <tr class:sel={$inspectedDeviceMac?.toUpperCase() === macKey} on:click={() => { inspectedDeviceMac.set(c.mac); }}>
               <td>
@@ -786,15 +957,24 @@
                   </span>
                 </div>
               </td>
+              <td>
+                <span class="chip {apRoleCls(ap?.apIp || lastFleetSnap?.gatewayIp || 'gateway')}" style="margin:0">{ap?.apName || gatewayApLabel}</span>
+                {#if ap && ap.vlanId !== '—'}
+                  <span class="statechip st-sched" style="margin-left:4px">VLAN {ap.vlanId}</span>
+                {/if}
+                {#if ap?.portLabel}
+                  <div class="hint mono" style="font-size:11.5px;margin-top:3px">{ap.portLabel}{ap.linkSpeedMbps ? ` · ${formatPortSpeed(ap.linkSpeedMbps)}` : ''}</div>
+                {/if}
+              </td>
               <td class="mono">{c.ip}</td>
               <td><span class="bandchip {bandClass[c.band]}">{bandName[c.band]}</span></td>
               <td><span class="sig">{#each bars(c.signal) as on, bi}<i class:on style="height:{(bi + 1) * 3 + 2}px"></i>{/each}</span></td>
             </tr>
           {/each}
           {#if !clients.length}
-            <tr><td colspan="4" style="color:var(--muted);padding:22px">No connected devices seen yet.</td></tr>
+            <tr><td colspan="5" style="color:var(--muted);padding:22px">No connected devices seen yet.</td></tr>
           {:else if !filtered.length}
-            <tr><td colspan="4" style="color:var(--muted);padding:22px">No devices match “{query}”.</td></tr>
+            <tr><td colspan="5" style="color:var(--muted);padding:22px">No devices match “{query}”.</td></tr>
           {/if}
         </tbody>
       </table>

@@ -312,12 +312,29 @@ export interface LoginResult {
   data: { username: string };
 }
 
+let volatileCreds: { username: string; password: string } | null = null;
+const logoutHooks: (() => void)[] = [];
+
+/** Volatile JS-memory-only login credentials (never persisted to storage or flash) for Option A multi-AP auto-auth. */
+export function getVolatileAuthCreds(): { username: string; password: string } | null {
+  return volatileCreds ? { ...volatileCreds } : null;
+}
+
+export function setVolatileGatewayPassword(password: string): void {
+  if (volatileCreds) volatileCreds = { ...volatileCreds, password };
+}
+
+export function registerLogoutHook(fn: () => void): void {
+  if (!logoutHooks.includes(fn)) logoutHooks.push(fn);
+}
+
 export async function login(username: string, password: string): Promise<LoginResult> {
   const prev = sessionId;
   sessionId = NULL_SESSION;
   try {
     const data = await call<LoginResult>('session', 'login', { username, password, timeout: 1800 }, { retries: 0 });
     setSession(data.ubus_rpc_session);
+    volatileCreds = { username: data.data?.username ?? username, password };
     reloginRequired.set(false);
     rebootingState.set({ active: false, startedAt: 0, reason: '' });
     const readOnly = detectReadOnly(data.acls as Record<string, any>);
@@ -331,6 +348,10 @@ export async function login(username: string, password: string): Promise<LoginRe
 
 export async function logout(): Promise<void> {
   hadActiveSession = false;
+  volatileCreds = null;
+  for (const fn of logoutHooks) {
+    try { fn(); } catch { /* ignore */ }
+  }
   reloginRequired.set(false);
   rebootingState.set({ active: false, startedAt: 0, reason: '' });
   try {
@@ -510,10 +531,293 @@ export function uciRollback() {
   return call('uci', 'rollback', {});
 }
 
-export async function firewallApply(rollback = false, timeout = 120) {
-  await (rollback ? uciApplyRollback(timeout) : uciApply());
+export interface UbusClient {
+  targetIp: string;
+  getSession: () => string;
+  setSession: (id: string) => void;
+  getTransportScheme: () => 'https' | 'http' | '';
+  isReadOnly: () => boolean;
+  call: <T = unknown>(object: string, method: string, params?: Record<string, unknown>, opts?: CallOptions) => Promise<T>;
+  callBatch: (reqs: BatchReq[], timeoutMs?: number) => Promise<BatchResult[]>;
+  listObjects: (pattern?: string) => Promise<Record<string, Record<string, unknown>>>;
+  login: (username: string, password: string) => Promise<LoginResult>;
+  logout: () => Promise<void>;
+  uciGet: (config: string, section?: string, option?: string) => Promise<Record<string, unknown>>;
+  uciSet: (config: string, section: string, values: Record<string, unknown>) => Promise<unknown>;
+  uciAdd: (config: string, type: string, name: string | undefined, values?: Record<string, unknown>) => Promise<{ section: string }>;
+  uciDelete: (config: string, section: string, option?: string) => Promise<unknown>;
+  uciRename: (config: string, section: string, name: string) => Promise<unknown>;
+  uciOrder: (config: string, sections: string[]) => Promise<unknown>;
+  uciChanges: (config?: string) => Promise<{ changes?: Record<string, unknown[][]> }>;
+  uciRevert: (config?: string) => Promise<void>;
+  uciCommit: (config: string) => Promise<unknown>;
+  uciApply: () => Promise<unknown>;
+  uciApplyRollback: (timeout?: number, expectIpChange?: boolean) => Promise<unknown>;
+  uciConfirm: () => Promise<unknown>;
+  uciRollback: () => Promise<unknown>;
+  findExternalUciChanges: (targetConfigs?: string[]) => Promise<Record<string, unknown[][]>>;
+}
+
+export const defaultUbusClient: UbusClient = {
+  targetIp: '',
+  getSession,
+  setSession,
+  getTransportScheme: () => (typeof location !== 'undefined' && location.protocol === 'https:' ? 'https' : 'http'),
+  isReadOnly: () => Boolean(get(session).readOnly),
+  call,
+  callBatch,
+  listObjects,
+  login,
+  logout,
+  uciGet,
+  uciSet,
+  uciAdd,
+  uciDelete,
+  uciRename,
+  uciOrder,
+  uciChanges,
+  uciRevert,
+  uciCommit,
+  uciApply,
+  uciApplyRollback,
+  uciConfirm,
+  uciRollback,
+  findExternalUciChanges
+};
+
+export interface CreateUbusClientOptions {
+  targetIp?: string;
+  preferredScheme?: 'https' | 'http' | '';
+  initialSession?: {
+    token: string;
+    readOnly?: boolean;
+    scheme?: 'https' | 'http' | '';
+  };
+  onSessionExpired?: (ip: string) => void;
+}
+
+/**
+ * Create a scoped UbusClient targeting either the local Gateway (`targetIp` empty)
+ * or a remote LAN beacon proxied strictly via the hardened `flux.ap` rpcd relay.
+ * Passwords stay strictly in volatile JS memory (never written to web storage).
+ */
+export function createUbusClient(options: CreateUbusClientOptions = {}): UbusClient {
+  const targetIp = (options.targetIp || '').trim();
+  if (!targetIp) return defaultUbusClient;
+
+  const initTok = options.initialSession?.token && /^[0-9a-f]{32}$/.test(options.initialSession.token)
+    ? options.initialSession.token
+    : NULL_SESSION;
+  let remoteSession = initTok;
+  let remoteReadOnly = initTok !== NULL_SESSION && Boolean(options.initialSession?.readOnly);
+  let remoteScheme: 'https' | 'http' | '' = options.initialSession?.scheme ?? options.preferredScheme ?? '';
+  let remoteRpcId = 1;
+  const remoteStaged = new Set<string>();
+
+  async function relayRpc(payload: unknown, timeoutMs = 10_000): Promise<any> {
+    const res = await call<{
+      ok?: boolean;
+      scheme?: 'https' | 'http';
+      error?: string;
+      response?: any;
+    }>(
+      'flux.ap',
+      'call',
+      {
+        ip: targetIp,
+        body: payload,
+        ...(remoteScheme ? { scheme: remoteScheme } : {}),
+        timeout_ms: timeoutMs
+      },
+      { retries: 0, timeoutMs: timeoutMs + 2500 }
+    );
+    if (!res?.ok) {
+      throw new UbusError(-1, res?.error || `Beacon ${targetIp} unreachable`);
+    }
+    if (res.scheme === 'https' || res.scheme === 'http') {
+      remoteScheme = res.scheme;
+    }
+    return res.response;
+  }
+
+  async function rCall<T = unknown>(
+    object: string,
+    method: string,
+    params: Record<string, unknown> = {},
+    opts: CallOptions = {}
+  ): Promise<T> {
+    const body = {
+      jsonrpc: '2.0',
+      id: remoteRpcId++,
+      method: 'call',
+      params: [remoteSession, object, method, params]
+    };
+    const raw = await relayRpc(body, opts.timeoutMs ?? 10_000);
+    try {
+      return unwrapRpcReply(raw) as T;
+    } catch (err) {
+      if (err instanceof UbusError && (err.code === 6 || err.code === -32002) && object !== 'session' && remoteSession !== NULL_SESSION) {
+        try {
+          await rCall('session', 'access', {}, { retries: 0 });
+          throw err;
+        } catch (accErr) {
+          if (accErr === err) throw err;
+          remoteSession = NULL_SESSION;
+          options.onSessionExpired?.(targetIp);
+          throw new UbusError(err.code, `Beacon ${targetIp} session expired. Sign in again.`);
+        }
+      }
+      throw err;
+    }
+  }
+
+  async function rBatch(reqs: BatchReq[], timeoutMs = 10_000): Promise<BatchResult[]> {
+    if (!reqs.length) return [];
+    const ids = reqs.map(() => remoteRpcId++);
+    const payload = reqs.map((r, i) => ({
+      jsonrpc: '2.0',
+      id: ids[i],
+      method: 'call',
+      params: [remoteSession, r.object, r.method, r.params ?? {}]
+    }));
+    const raw = await relayRpc(payload, timeoutMs);
+    const arr = Array.isArray(raw) ? raw : [raw];
+    const byId = new Map<number, any>();
+    for (const item of arr) {
+      if (item && typeof item.id === 'number') byId.set(item.id, item);
+    }
+    return reqs.map((req, i) => {
+      const item = byId.get(ids[i]) ?? arr[i];
+      try {
+        return { ok: true, data: unwrapRpcReply(item) };
+      } catch (e: any) {
+        const uerr = e instanceof UbusError ? e : new UbusError(-1, String(e?.message || e));
+        if ((uerr.code === 6 || uerr.code === -32002) && req.object !== 'session' && remoteSession !== NULL_SESSION) {
+          remoteSession = NULL_SESSION;
+          options.onSessionExpired?.(targetIp);
+        }
+        return { ok: false, error: uerr };
+      }
+    });
+  }
+
+  async function rDiscardStaged() {
+    const cfgs = [...remoteStaged];
+    remoteStaged.clear();
+    for (const cfg of cfgs) {
+      await rCall('uci', 'revert', { config: cfg }).catch(() => {});
+    }
+  }
+
+  async function rStage<T>(config: string, op: Promise<T>, ignoreMissing = false): Promise<T> {
+    remoteStaged.add(config);
+    try {
+      return await op;
+    } catch (e) {
+      const code = errorCode(e);
+      if (ignoreMissing && (code === 4 || code === 5)) return undefined as T;
+      await rDiscardStaged();
+      throw e;
+    }
+  }
+
+  async function rApply<T>(op: Promise<T>, skipDiscardOnNetErr = false): Promise<T> {
+    try {
+      const res = await op;
+      remoteStaged.clear();
+      return res;
+    } catch (e) {
+      if (skipDiscardOnNetErr && (errorCode(e) === -1 || errorCode(e) === 7)) {
+        remoteStaged.clear();
+        return undefined as T;
+      }
+      await rDiscardStaged();
+      throw e;
+    }
+  }
+
+  return {
+    targetIp,
+    getSession: () => remoteSession,
+    setSession: (id: string) => { remoteSession = id || NULL_SESSION; },
+    getTransportScheme: () => remoteScheme,
+    isReadOnly: () => remoteReadOnly,
+    call: rCall,
+    callBatch: rBatch,
+    listObjects: async (pattern = '*') => {
+      const json = await relayRpc({ jsonrpc: '2.0', id: remoteRpcId++, method: 'list', params: [remoteSession, pattern] });
+      if (json?.error) throw new UbusError(json.error.code ?? -1, json.error.message ?? 'RPC error');
+      return (json?.result && typeof json.result === 'object' ? json.result : {}) as Record<string, Record<string, unknown>>;
+    },
+    login: async (username: string, password: string) => {
+      const prev = remoteSession;
+      remoteSession = NULL_SESSION;
+      try {
+        const data = await rCall<LoginResult>('session', 'login', { username, password, timeout: 1800 }, { retries: 0 });
+        remoteSession = data.ubus_rpc_session;
+        remoteReadOnly = detectReadOnly(data.acls as Record<string, any>);
+        return data;
+      } catch (e) {
+        remoteSession = prev;
+        throw e;
+      }
+    },
+    logout: async () => {
+      try { await rCall('session', 'destroy', {}, { retries: 0 }); } catch { /* ignore */ }
+      finally { remoteSession = NULL_SESSION; remoteReadOnly = false; }
+    },
+    uciGet: (config: string, section?: string, option?: string) => {
+      const args: Record<string, unknown> = { config };
+      if (section) args.section = section;
+      if (option) args.option = option;
+      return rCall<Record<string, unknown>>('uci', 'get', args);
+    },
+    uciSet: (config: string, section: string, values: Record<string, unknown>) =>
+      rStage(config, rCall('uci', 'set', { config, section, values })),
+    uciAdd: (config: string, type: string, name: string | undefined, values: Record<string, unknown> = {}) =>
+      rStage(config, rCall<{ section: string }>('uci', 'add', name ? { config, type, name, values } : { config, type, values })),
+    uciDelete: (config: string, section: string, option?: string) =>
+      rStage(config, rCall('uci', 'delete', option ? { config, section, option } : { config, section }), option !== undefined),
+    uciRename: (config: string, section: string, name: string) =>
+      rStage(config, rCall('uci', 'rename', { config, section, name })),
+    uciOrder: (config: string, sections: string[]) =>
+      rStage(config, rCall('uci', 'order', { config, sections })),
+    uciChanges: (config?: string) => rCall<{ changes?: Record<string, unknown[][]> }>('uci', 'changes', config ? { config } : {}),
+    uciRevert: async (config?: string) => {
+      if (config) {
+        await rCall('uci', 'revert', { config });
+        remoteStaged.delete(config);
+        return;
+      }
+      await rDiscardStaged();
+    },
+    uciCommit: (config: string) => rApply(rCall('uci', 'commit', { config })),
+    uciApply: () => rApply(rCall('uci', 'apply', { rollback: false })),
+    uciApplyRollback: (timeout = 90, expectIpChange = false) =>
+      rApply(rCall('uci', 'apply', { rollback: true, timeout }, expectIpChange ? { timeoutMs: 8000 } : {}), expectIpChange),
+    uciConfirm: () => rCall('uci', 'confirm', {}),
+    uciRollback: () => rCall('uci', 'rollback', {}),
+    findExternalUciChanges: async (targetConfigs?: string[]) => {
+      try {
+        const r = await rCall<{ changes?: Record<string, unknown[][]> }>('uci', 'changes', {});
+        const all = r?.changes ?? {};
+        const external: Record<string, unknown[][]> = {};
+        for (const [cfg, ops] of Object.entries(all)) {
+          if (targetConfigs && !targetConfigs.includes(cfg)) continue;
+          if (!remoteStaged.has(cfg) && Array.isArray(ops) && ops.length) external[cfg] = ops;
+        }
+        return external;
+      } catch {
+        return {};
+      }
+    }
+  };
+}
+
+export async function firewallApply(rollback = false, timeout = 120, client: UbusClient = defaultUbusClient) {
+  await (rollback ? client.uciApplyRollback(timeout) : client.uciApply());
   try {
-    await call('file', 'exec', { command: '/etc/init.d/firewall', params: ['reload'] });
+    await client.call('file', 'exec', { command: '/etc/init.d/firewall', params: ['reload'] });
   } catch (e) {
     throw new Error(`Settings saved, but the firewall service did not reload: ${(e as Error).message}`);
   }

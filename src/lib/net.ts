@@ -1,9 +1,7 @@
 // Network data layer: fetch from ubus/luci-rpc and normalize into UI shapes.
 // Field shapes follow OpenWrt 25.12+; adjust if your build differs.
-import { get } from 'svelte/store';
-import { call, callBatch, listObjects, type BatchReq } from './ubus';
+import { defaultUbusClient, type BatchReq, type UbusClient } from './ubus';
 import { MOCK_ENABLED } from './mockUbus';
-import { session } from './stores';
 import { formatDhcpPoolRange, formatSubnetRange, isIpv4, maskToPrefix, prefixToMask } from './validate';
 import {
   type DeviceKind,
@@ -59,8 +57,8 @@ export interface HardwareTelemetry {
 
 const num = (x: unknown): number => (typeof x === 'number' ? x : 0);
 
-export async function getBoard(): Promise<BoardInfo> {
-  const b = await call<any>('system', 'board');
+export async function getBoard(client: UbusClient = defaultUbusClient): Promise<BoardInfo> {
+  const b = await client.call<any>('system', 'board');
   const rel = b?.release ?? {};
   const firmware =
     rel.description ||
@@ -74,8 +72,8 @@ export async function getBoard(): Promise<BoardInfo> {
   };
 }
 
-export async function getSysInfo(): Promise<SysInfo> {
-  const [s, cpuUsedPct] = await Promise.all([call<any>('system', 'info'), getCpuUsedPct()]);
+export async function getSysInfo(client: UbusClient = defaultUbusClient): Promise<SysInfo> {
+  const [s, cpuUsedPct] = await Promise.all([client.call<any>('system', 'info'), client.targetIp ? Promise.resolve(null) : getCpuUsedPct()]);
   const mem = s?.memory ?? {};
   const total = num(mem.total);
   const avail = num(mem.available ?? mem.free);
@@ -110,11 +108,11 @@ let prevCpu: CpuSample | null = null;
 
 async function readCpuSample(): Promise<CpuSample | null> {
   try {
-    const r = await call<{ data?: string }>('file', 'read', { path: '/proc/stat' });
-    const cpuLine = (r?.data ?? '').split('\n').find((line) => line.startsWith('cpu '));
+    const r = await defaultUbusClient.call<{ data?: string }>('file', 'read', { path: '/proc/stat' });
+    const cpuLine = (r?.data ?? '').split('\n').find((line: string) => line.startsWith('cpu '));
     if (!cpuLine) return null;
     const times = cpuLine.trim().split(/\s+/).slice(1, 9).map(Number);
-    const total = times.reduce((sum, t) => sum + t, 0);
+    const total = times.reduce((sum: number, t: number) => sum + t, 0);
     const idle = times[3] + (times[4] ?? 0);
     return { busy: total - idle, total };
   } catch {
@@ -166,11 +164,12 @@ export async function getPublicIp(): Promise<string | null> {
   return ip;
 }
 
-export async function getWan(): Promise<WanStatus> {
-  const dump = await call<any>('network.interface', 'dump');
+export async function getWan(client: UbusClient = defaultUbusClient): Promise<WanStatus> {
+  const dump = await client.call<any>('network.interface', 'dump');
   const list: any[] = dump?.interface ?? [];
   const w =
     list.find((i) => !i.dynamic && i.interface !== 'lan' && i.interface !== 'loopback' && Array.isArray(i.route) && i.route.some((r: any) => r.target === '0.0.0.0')) ||
+    list.find((i) => i.up && Array.isArray(i.route) && i.route.some((r: any) => r.target === '0.0.0.0' || r.target === '::')) ||
     list.find((i) => i.interface === 'wan') ||
     list.find((i) => Array.isArray(i.route) && i.route.some((r: any) => r.target === '0.0.0.0' || r.target === '::')) ||
     list.find((i) => i.interface !== 'loopback' && i.up);
@@ -189,11 +188,11 @@ export async function getWan(): Promise<WanStatus> {
 }
 
 /** Build a lookup of router IP, CIDR, subnet range, and DHCP pool range keyed by logical interface name. */
-export async function loadNetworkRangeMap(): Promise<Record<string, NetworkRangeSummary>> {
+export async function loadNetworkRangeMap(client: UbusClient = defaultUbusClient): Promise<Record<string, NetworkRangeSummary>> {
   const [netRes, dhcpRes, dumpRes] = await Promise.all([
-    call<any>('uci', 'get', { config: 'network' }).catch(() => ({})),
-    call<any>('uci', 'get', { config: 'dhcp' }).catch(() => ({})),
-    call<any>('network.interface', 'dump').catch(() => null)
+    client.call<any>('uci', 'get', { config: 'network' }).catch(() => ({})),
+    client.call<any>('uci', 'get', { config: 'dhcp' }).catch(() => ({})),
+    client.call<any>('network.interface', 'dump').catch(() => null)
   ]);
   const netVals = netRes?.values ?? netRes ?? {};
   const dhcpVals = dhcpRes?.values ?? dhcpRes ?? {};
@@ -263,12 +262,12 @@ function dbmToBars(dbm: number): number {
 export let wifiDiag = '';
 export let wifiAbsent = false;
 
-export async function wirelessStatus(): Promise<Record<string, any>> {
+export async function wirelessStatus(client: UbusClient = defaultUbusClient): Promise<Record<string, any>> {
   try {
-    return (await call<any>('network.wireless', 'status')) ?? {};
+    return (await client.call<any>('network.wireless', 'status')) ?? {};
   } catch (e) {
     try {
-      return (await call<any>('luci-rpc', 'getWirelessDevices')) ?? {};
+      return (await client.call<any>('luci-rpc', 'getWirelessDevices')) ?? {};
     } catch {
       throw e;
     }
@@ -282,12 +281,13 @@ function bandFromFreq(mhz: number): Band {
   return '?';
 }
 
-async function getWirelessAssoc(): Promise<{
+async function getWirelessAssoc(client: UbusClient = defaultUbusClient): Promise<{
   map: Record<string, WirelessAssocEntry>;
   staIfaces: string[];
   wifiIfaces: string[];
   ok: boolean;
 }> {
+  const isLocal = client === defaultUbusClient;
   const map: Record<string, WirelessAssocEntry> = {};
   const ifaces: { ifname: string; band: Band }[] = [];
   const staIfaces: string[] = [];
@@ -295,8 +295,9 @@ async function getWirelessAssoc(): Promise<{
   const problems: string[] = [];
 
   try {
-    const status = await wirelessStatus();
-    wifiAbsent = !Object.keys(status ?? {}).length;
+    const status = await wirelessStatus(client);
+    const absent = !Object.keys(status ?? {}).length;
+    if (isLocal) wifiAbsent = absent;
     let aps = 0;
     for (const radio of Object.values<any>(status ?? {})) {
       const band = radioBand(radio);
@@ -312,14 +313,14 @@ async function getWirelessAssoc(): Promise<{
         if (ifname) ifaces.push({ ifname: String(ifname), band });
       }
     }
-    if (!wifiAbsent && aps === 0) { wifiDiag = ''; return { map, staIfaces, wifiIfaces, ok: true }; }
+    if (!absent && aps === 0) { if (isLocal) wifiDiag = ''; return { map, staIfaces, wifiIfaces, ok: true }; }
     if (!ifaces.length) problems.push('network.wireless reported no radio interfaces');
   } catch (e) {
     problems.push(`network.wireless status: ${(e as Error).message}`);
   }
   if (!ifaces.length) {
     try {
-      for (const name of Object.keys(await listObjects('hostapd.*'))) {
+      for (const name of Object.keys(await client.listObjects('hostapd.*'))) {
         const ifn = name.slice('hostapd.'.length);
         ifaces.push({ ifname: ifn, band: '?' });
         wifiIfaces.push(ifn);
@@ -332,7 +333,7 @@ async function getWirelessAssoc(): Promise<{
   let answered = 0;
   await Promise.all(ifaces.map(async ({ ifname, band }) => {
     try {
-      const r = await call<any>('hostapd.' + ifname, 'get_clients');
+      const r = await client.call<any>('hostapd.' + ifname, 'get_clients');
       if (!r || typeof r.clients !== 'object') throw new Error('no clients field');
       const b: Band = band !== '?' ? band : bandFromFreq(num(r?.freq));
       for (const [mac, c] of Object.entries<any>(r?.clients ?? {})) {
@@ -346,7 +347,7 @@ async function getWirelessAssoc(): Promise<{
       problems.push(`hostapd.${ifname}: ${(e as Error).message}`);
     }
     try {
-      const al = await call<any>('iwinfo', 'assoclist', { device: ifname });
+      const al = await client.call<any>('iwinfo', 'assoclist', { device: ifname });
       for (const r of al?.results ?? []) {
         if (r?.mac) {
           const dbm = num(r.signal);
@@ -360,22 +361,22 @@ async function getWirelessAssoc(): Promise<{
   }));
 
   const ok = answered > 0;
-  wifiDiag = ok ? '' : (problems[0] ?? 'no wireless interfaces found');
+  if (isLocal) wifiDiag = ok ? '' : (problems[0] ?? 'no wireless interfaces found');
   return { map, staIfaces, wifiIfaces, ok };
 }
 
 /** Kick/disconnect a Wi-Fi client via hostapd.<ifname> del_client. */
-export async function kickWifiClient(ifname: string, mac: string): Promise<void> {
+export async function kickWifiClient(ifname: string, mac: string, client: UbusClient = defaultUbusClient): Promise<void> {
   const m = mac.trim().toUpperCase();
   if (!MAC_RE.test(m)) throw new Error('Invalid MAC address');
   // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","hostapd.phy0-ap0","del_client",{"addr":"AA:BB:CC:DD:EE:FF","reason":5,"deauth":true,"ban_time":5000}]}'
-  await call(`hostapd.${ifname}`, 'del_client', { addr: m, reason: 5, deauth: true, ban_time: 5000 });
+  await client.call(`hostapd.${ifname}`, 'del_client', { addr: m, reason: 5, deauth: true, ban_time: 5000 });
 }
 
 /** Parse /proc/net/arp so static-IP devices without DHCP leases are still discovered. */
-async function readArpTable(): Promise<{ entries: ArpEntry[]; ok: boolean }> {
+async function readArpTable(client: UbusClient = defaultUbusClient): Promise<{ entries: ArpEntry[]; ok: boolean }> {
   try {
-    const r = await call<{ data?: string }>('file', 'read', { path: '/proc/net/arp' });
+    const r = await client.call<{ data?: string }>('file', 'read', { path: '/proc/net/arp' });
     const data = typeof r?.data === 'string' ? r.data : '';
     return { entries: parseArpTable(data), ok: data.trim().length > 0 };
   } catch {
@@ -392,7 +393,7 @@ function extractDnsmasqDomain(dhcpValues: Record<string, any> | null): string {
   return 'lan';
 }
 
-export async function getClients(): Promise<Client[]> {
+export async function getClients(client: UbusClient = defaultUbusClient): Promise<Client[]> {
   const reqs: BatchReq[] = [
     { object: 'luci-rpc', method: 'getHostHints' },
     { object: 'luci-rpc', method: 'getDHCPLeases' },
@@ -400,15 +401,15 @@ export async function getClients(): Promise<Client[]> {
     { object: 'network.interface', method: 'dump' },
     { object: 'flux.clients', method: 'get' }
   ];
-  const readOnly = get(session).readOnly;
+  const readOnly = client.isReadOnly();
   if (!readOnly) {
     reqs.push({ object: 'uci', method: 'get', params: { config: 'firewall' } });
     reqs.push({ object: 'uci', method: 'get', params: { config: 'dhcp' } });
   }
 
   const [batch, wifi] = await Promise.all([
-    callBatch(reqs).catch(() => reqs.map(() => ({ ok: false as const, error: new Error('fail') }))),
-    getWirelessAssoc().catch(
+    client.callBatch(reqs).catch(() => reqs.map(() => ({ ok: false as const, error: new Error('fail') }))),
+    getWirelessAssoc(client).catch(
       () => ({ map: {} as Record<string, WirelessAssocEntry>, staIfaces: [] as string[], wifiIfaces: [] as string[], ok: false })
     )
   ]);
@@ -424,7 +425,7 @@ export async function getClients(): Promise<Client[]> {
   const arp =
     kernelClients?.available && kernelClients.neighbors?.length
       ? { entries: [], ok: false }
-      : await readArpTable();
+      : await readArpTable(client);
 
   const scope = buildTopologyScope({
     devStatus,
@@ -447,18 +448,18 @@ export async function getClients(): Promise<Client[]> {
   });
 }
 
-export async function getHardwareTelemetry(): Promise<HardwareTelemetry> {
+export async function getHardwareTelemetry(client: UbusClient = defaultUbusClient): Promise<HardwareTelemetry> {
   const ports: PortStatus[] = [];
   let conntrackCount: number | null = null;
   let conntrackMax: number | null = null;
   let tempC: number | null = null;
 
   const [devRes, ctRes, ctMaxRes, tempRes, kernelRes] = await Promise.all([
-    call<any>('network.device', 'status').catch(() => ({})),
-    call<any>('file', 'read', { path: '/proc/sys/net/netfilter/nf_conntrack_count' }).catch(() => null),
-    call<any>('file', 'read', { path: '/proc/sys/net/netfilter/nf_conntrack_max' }).catch(() => null),
-    call<any>('file', 'read', { path: '/sys/class/thermal/thermal_zone0/temp' }).catch(() => null),
-    call<any>('flux.clients', 'get').catch(() => null)
+    client.call<any>('network.device', 'status').catch(() => ({})),
+    client.call<any>('file', 'read', { path: '/proc/sys/net/netfilter/nf_conntrack_count' }).catch(() => null),
+    client.call<any>('file', 'read', { path: '/proc/sys/net/netfilter/nf_conntrack_max' }).catch(() => null),
+    client.call<any>('file', 'read', { path: '/sys/class/thermal/thermal_zone0/temp' }).catch(() => null),
+    client.call<any>('flux.clients', 'get').catch(() => null)
   ]);
 
   const learnedByDev = new Map<string, string[]>();
@@ -544,7 +545,7 @@ export function formatPortSpeed(speed: number | string | null | undefined): stri
   return `${Math.round(mbps)}M`;
 }
 
-export const bandName: Record<Band, string> = { '5': '5 GHz', '24': '2.4 GHz', '6': '6 GHz', wired: 'Wired', '?': 'Unknown' };
+export const bandName: Record<Band, string> = { '5': '5 GHz', '24': '2.4 GHz', '6': '6 GHz', wired: 'Wired', '?': 'Other' };
 export const bandStroke: Record<Band, string> = { '5': '#2563eb', '24': '#f59e0b', '6': '#7c3aed', wired: '#16a34a', '?': '#718096' };
 export const bandClass: Record<Band, string> = { '5': 'b5', '24': 'b24', '6': 'b6', wired: 'bwired', '?': 'bunk' };
 
@@ -553,8 +554,8 @@ export interface DevStat {
   name: string; up: boolean;
   rxBytes: number; txBytes: number;
 }
-export async function getDevices(): Promise<DevStat[]> {
-  const st = await call<any>('network.device', 'status');
+export async function getDevices(client: UbusClient = defaultUbusClient): Promise<DevStat[]> {
+  const st = await client.call<any>('network.device', 'status');
   const out: DevStat[] = [];
   for (const [name, d] of Object.entries<any>(st ?? {})) {
     const s = d?.statistics ?? {};
@@ -576,8 +577,8 @@ export interface LogEntry { time: number; priority: number; source: number; msg:
 
 export const LOG_LEVELS = ['emerg', 'alert', 'crit', 'err', 'warning', 'notice', 'info', 'debug'];
 
-export async function getLog(lines = 200): Promise<LogEntry[]> {
-  const r = await call<any>('log', 'read', { lines, stream: false, oneshot: true });
+export async function getLog(lines = 200, client: UbusClient = defaultUbusClient): Promise<LogEntry[]> {
+  const r = await client.call<any>('log', 'read', { lines, stream: false, oneshot: true });
   const arr = Array.isArray(r?.log) ? r.log : [];
   return arr.map((e: any) => ({
     time: num(e.time),

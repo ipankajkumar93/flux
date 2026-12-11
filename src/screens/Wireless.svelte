@@ -19,9 +19,11 @@
   import { wifiQrPayload } from '../lib/qr';
   import { toast } from '../lib/toast';
   import { startRollbackConfirm } from '../lib/confirm';
-  import { session } from '../lib/stores';
+  import { deviceConfigTick, session } from '../lib/stores';
+  import { call, defaultUbusClient } from '../lib/ubus';
   import { registerUnsavedGuard, guardNavigation, type UnsavedGuard } from '../lib/unsaved';
   import { assessWirelessRisk, getAssociatedCountsByIfname } from '../lib/mgmtGuard';
+  import { syncAdoptedBeacons } from '../lib/meshSync';
   import { getExternalConflictWarning } from '../lib/uciTx';
 
   let radios: WifiRadio[] = [];
@@ -34,6 +36,7 @@
   let loading = true;
   let error = '';
   let busy = false;
+  let managedByGateway = false;
 
   let qrOpen = false;
   let addOpen = false;
@@ -83,10 +86,12 @@
   async function load(opts: { selectSsidName?: string } = {}) {
     if (!radios.length) loading = true;
     try {
-      const [next, ranges] = await Promise.all([
+      const [next, ranges, meshSt] = await Promise.all([
         loadWireless(),
-        loadNetworkRangeMap().catch(() => ({} as Record<string, NetworkRangeSummary>))
+        loadNetworkRangeMap().catch(() => ({} as Record<string, NetworkRangeSummary>)),
+        call<{ role?: string; mode?: string }>('flux.mesh', 'status', {}, { retries: 0 }).catch(() => null)
       ]);
+      managedByGateway = Boolean(meshSt && meshSt.role === 'agent' && meshSt.mode !== 'monitor');
       radios = next;
       netRanges = ranges;
       if (!countries.length) {
@@ -110,7 +115,17 @@
       loading = false;
     }
   }
-  onMount(() => { void load(); });
+  let wifiMounted = false;
+  let seenTick = $deviceConfigTick;
+  onMount(() => {
+    wifiMounted = true;
+    seenTick = $deviceConfigTick;
+    void load();
+  });
+  $: if (wifiMounted && $deviceConfigTick !== seenTick) {
+    seenTick = $deviceConfigTick;
+    void load();
+  }
 
   $: sel = typeof tab === 'number' ? tab : 0;
   $: r = typeof tab === 'number' ? radios[sel] : undefined;
@@ -118,12 +133,14 @@
   $: selectedNetInfo = s ? netRanges[s.network || 'lan'] : undefined;
   $: origRadio = typeof tab === 'number' && originals[sel] ? (JSON.parse(originals[sel]) as WifiRadio) : undefined;
   $: dirty = typeof tab === 'number' && radios[sel] && originals[sel] ? (void s, JSON.stringify(radios[sel]) !== originals[sel]) : false;
-  $: bandInvalid = r
-    ? (void s, r.ssids.some((ap) => {
-        const origAp = origRadio?.ssids.find((x) => x.ifaceId === ap.ifaceId);
-        return Boolean(ssidProblem(ap, r.band, origAp));
-      }))
-    : false;
+  $: bandInvalid = managedByGateway
+    ? false
+    : r
+      ? (void s, r.ssids.some((ap) => {
+          const origAp = origRadio?.ssids.find((x) => x.ifaceId === ap.ifaceId);
+          return Boolean(ssidProblem(ap, r.band, origAp));
+        }))
+      : false;
   $: addInvalid = !isSsidValid(newSsid.trim()) || Boolean(keyProblem(newEnc, newKey, r?.band ?? '?'));
   $: editSharedInvalid = !isSsidValid(editSharedSsid.trim()) || Boolean(keyProblem(editSharedEnc, editSharedKey));
   $: strength = s ? pwStrength(s.key) : { label: '', color: '' };
@@ -147,18 +164,36 @@
     : [];
   $: syncCanCreate = isSsidValid(syncTrim) && !keyProblem(syncEnc, syncKey) && collidingBands.length === 0;
 
+  async function autoSyncGatewayMesh() {
+    try {
+      const res = await syncAdoptedBeacons();
+      if (res.attempted === 0) return;
+      if (res.outOfSyncIps.length > 0) {
+        toast(
+          `${res.syncedIps.length}/${res.attempted} Adopted APs synced. ${res.outOfSyncIps.length} marked Out of sync (open Beacons to sync).`,
+          'info'
+        );
+      } else if (res.syncedIps.length > 0) {
+        toast(`Main Wi-Fi synced to ${res.syncedIps.length} Adopted AP${res.syncedIps.length === 1 ? '' : 's'}.`, 'success');
+      }
+    } catch { /* ignore when flux-mesh is not installed */ }
+  }
+
   async function executeApplyWireless(warnings: string[] = []): Promise<boolean> {
     if (!r) return false;
     const appliedRadioId = r.id;
     busy = true;
     try {
-      await saveWireless(r, origRadio);
+      await saveWireless(r, origRadio, defaultUbusClient, { radioOnly: managedByGateway });
       const keepName = s?.ssid;
       wifiConfirmOpen = false;
       await load({ selectSsidName: keepName });
       startRollbackConfirm('Wireless settings for ' + r.bandLabel, {
         warnings,
-        onKeep: () => { void load({ selectSsidName: keepName }); },
+        onKeep: () => {
+          void load({ selectSsidName: keepName });
+          if (!managedByGateway) void autoSyncGatewayMesh();
+        },
         onRevert: () => { void load(); }
       });
       void checkWirelessRadioHealth([appliedRadioId], 1200).then((healthWarns) => {
@@ -267,7 +302,7 @@
       newSsid = ''; newKey = ''; newIso = false;
       await load({ selectSsidName: trimmed });
       startRollbackConfirm('New Wi-Fi network on ' + r.bandLabel, {
-        onKeep: () => { void load(); },
+        onKeep: () => { void load(); void autoSyncGatewayMesh(); },
         onRevert: () => { void load(); }
       });
     } catch (e: any) {
@@ -283,7 +318,7 @@
       deleteTarget = '';
       ssidSel = 0;
       await load();
-      startRollbackConfirm('Removed Wi-Fi network', { onKeep: () => { void load(); }, onRevert: () => { void load(); } });
+      startRollbackConfirm('Removed Wi-Fi network', { onKeep: () => { void load(); void autoSyncGatewayMesh(); }, onRevert: () => { void load(); } });
     } catch { toast('Could not remove Wi-Fi network', 'error'); }
     finally { busy = false; }
   }
@@ -320,7 +355,7 @@
       const createdName = syncTrim;
       resetCreateShared();
       await load();
-      startRollbackConfirm(`Created "${createdName}" on all bands`, { onKeep: () => { void load(); }, onRevert: () => { void load(); } });
+      startRollbackConfirm(`Created "${createdName}" on all bands`, { onKeep: () => { void load(); void autoSyncGatewayMesh(); }, onRevert: () => { void load(); } });
       return true;
     } catch (e: any) {
       toast(e?.message || 'Could not create Wi-Fi across all bands', 'error');
@@ -343,7 +378,7 @@
       await updateSharedSsidAcrossRadios(radios, editSharedOrig, nextName, editSharedEnc, editSharedKey);
       editSharedOrig = '';
       await load();
-      startRollbackConfirm(`Updated "${nextName}" on all bands`, { onKeep: () => { void load(); }, onRevert: () => { void load(); } });
+      startRollbackConfirm(`Updated "${nextName}" on all bands`, { onKeep: () => { void load(); void autoSyncGatewayMesh(); }, onRevert: () => { void load(); } });
     } catch (e: any) {
       toast(e?.message || 'Could not update shared Wi-Fi', 'error');
     } finally { busy = false; }
@@ -355,7 +390,7 @@
       await deleteSharedSsidAcrossRadios(radios, deleteSharedTarget);
       deleteSharedTarget = '';
       await load();
-      startRollbackConfirm('Removed shared Wi-Fi from all bands', { onKeep: () => { void load(); }, onRevert: () => { void load(); } });
+      startRollbackConfirm('Removed shared Wi-Fi from all bands', { onKeep: () => { void load(); void autoSyncGatewayMesh(); }, onRevert: () => { void load(); } });
     } catch {
       toast('Could not remove shared Wi-Fi network', 'error');
     } finally {
@@ -385,8 +420,26 @@
 </script>
 
 <div class="page-head">
-  <div><div class="breadcrumb">Wi-Fi &amp; Mesh</div><h1>Wireless</h1><p>Configure your Wi-Fi networks, channels, and sharing QR code.</p></div>
+  <div>
+    <div class="breadcrumb">Wi-Fi &amp; Mesh</div>
+    <h1>
+      Wireless
+      {#if managedByGateway}
+        <span class="statechip st-ok" style="vertical-align:middle;margin-left:8px">Managed by Gateway</span>
+      {/if}
+    </h1>
+    <p>Configure your Wi-Fi networks, channels, and sharing QR code.</p>
+  </div>
 </div>
+
+{#if managedByGateway}
+  <div class="caution" style="margin-bottom:14px;background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 30%,transparent);color:var(--ink)">
+    <Icon name="i-wifi" size={18} />
+    <span>
+      <b>Managed by Gateway:</b> This Adopted AP syncs Wi-Fi names, passwords, security, and Country / region from the Gateway. Only <b>Radio On/Off</b>, <b>Mode</b>, <b>Channel</b>, <b>Width</b>, and <b>Transmit power</b> are editable here.
+    </span>
+  </div>
+{/if}
 
 {#if loading}
   <div class="panel"><div class="panel-b" style="display:grid;gap:12px"><div class="skel" style="height:40px"></div><div class="skel" style="height:180px"></div></div></div>
@@ -405,6 +458,7 @@
   {#key tab}
     <div class="page-enter">
   {#if tab === 'all'}
+    {#if !managedByGateway}
     <div class="panel" style="max-width:820px;margin-bottom:16px">
       <div class="panel-h">
         <h2>Add Unified Wi-Fi (All Bands)</h2>
@@ -462,12 +516,13 @@
         {/if}
       </div>
     </div>
+    {/if}
 
     {#if sharedSsids.length}
       <div class="panel" style="max-width:820px">
         <div class="panel-h">
-          <h2>Active on All Bands</h2>
-          <span class="sub">{sharedSsids.length}</span>
+          <h2>Active on All Bands <span class="cnt-pill">{sharedSsids.length}</span></h2>
+          {#if managedByGateway}<span class="statechip st-ok">Managed by Gateway</span>{/if}
         </div>
         <div class="panel-b">
           {#each sharedSsids as sh}
@@ -478,7 +533,7 @@
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap">
                 <button class="btn sm" type="button" on:click={() => (syncQrTarget = sh)}><Icon name="i-qr" size={14} /> Share QR</button>
-                {#if !$session.readOnly}
+                {#if !$session.readOnly && !managedByGateway}
                   <button class="btn sm" type="button" on:click={() => openEditShared(sh)}>Edit</button>
                   <button class="btn sm danger" type="button" on:click={() => (deleteSharedTarget = sh.ssid)}>Delete</button>
                 {/if}
@@ -517,7 +572,7 @@
               {/each}
             </div>
           {/if}
-          {#if !$session.readOnly}
+          {#if !$session.readOnly && !managedByGateway}
             <button class="btn sm" type="button" on:click={openAddSsid}>+ Add SSID</button>
           {/if}
         </div>
@@ -552,11 +607,12 @@
             <div class="advb">
               <div class="form-row">
                 <div class="lbl">Country / region<Help text="Sets legal channels and transmit power limits for your country." /></div>
-                <div class="ctl">
-                  <select bind:value={radios[sel].country} disabled={$session.readOnly}>
+                <div class="ctl" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                  <select bind:value={radios[sel].country} disabled={$session.readOnly || managedByGateway}>
                     <option value="">Driver default</option>
                     {#each countries as c}<option value={c.code}>{c.code} — {c.name}</option>{/each}
                   </select>
+                  {#if managedByGateway}<span class="statechip st-ok">Managed by Gateway</span>{/if}
                 </div>
               </div>
               <div class="form-row" style="border:0">
@@ -589,8 +645,11 @@
           {#key s.ifaceId || ssidSel}
             <div class="page-enter">
               <div class="form-row">
-                <div class="lbl">Network name (SSID)<Help text="The Wi-Fi name devices see when they scan. 1–32 bytes." /></div>
-                <div class="ctl"><input type="text" bind:value={radios[sel].ssids[ssidSel].ssid} style="width:min(300px,100%);min-width:0" disabled={$session.readOnly} /></div>
+                <div class="lbl">
+                  Network name (SSID)<Help text="The Wi-Fi name devices see when they scan. 1–32 bytes." />
+                  {#if managedByGateway}<span class="statechip st-ok" style="margin-left:6px">Managed by Gateway</span>{/if}
+                </div>
+                <div class="ctl"><input type="text" bind:value={radios[sel].ssids[ssidSel].ssid} style="width:min(300px,100%);min-width:0" disabled={$session.readOnly || managedByGateway} /></div>
               </div>
 
               <div class="form-row">
@@ -620,25 +679,25 @@
                 <div class="ctl ssid-toggles">
                   <div class="ssid-toggle-item">
                     <span>Enable this SSID</span>
-                    <label class="toggle"><input type="checkbox" aria-label="Enable this SSID" checked={!s.disabled} disabled={$session.readOnly} on:change={(e) => { radios[sel].ssids[ssidSel].disabled = !e.currentTarget.checked; radios = radios; }} /><span class="track"></span><span class="knob"></span></label>
+                    <label class="toggle"><input type="checkbox" aria-label="Enable this SSID" checked={!s.disabled} disabled={$session.readOnly || managedByGateway} on:change={(e) => { radios[sel].ssids[ssidSel].disabled = !e.currentTarget.checked; radios = radios; }} /><span class="track"></span><span class="knob"></span></label>
                   </div>
                   <div class="ssid-toggle-item">
                     <span>Hide SSID <Help text="Stops the name being broadcast, so devices must type it to join. Minor privacy only — not real security." /></span>
-                    <label class="toggle"><input type="checkbox" aria-label="Hide SSID" bind:checked={radios[sel].ssids[ssidSel].hidden} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label>
+                    <label class="toggle"><input type="checkbox" aria-label="Hide SSID" bind:checked={radios[sel].ssids[ssidSel].hidden} disabled={$session.readOnly || managedByGateway} /><span class="track"></span><span class="knob"></span></label>
                   </div>
                 </div>
               </div>
 
               <div class="form-row">
                 <div class="lbl">Security<Help text="WPA3 is strongest; WPA2/WPA3 keeps older devices working." /></div>
-                <div class="ctl"><select bind:value={radios[sel].ssids[ssidSel].encryption} style="width:min(320px,100%);min-width:0" disabled={$session.readOnly}>{#each bandEncs as o}<option value={o.v}>{o.label}</option>{/each}</select></div>
+                <div class="ctl"><select bind:value={radios[sel].ssids[ssidSel].encryption} style="width:min(320px,100%);min-width:0" disabled={$session.readOnly || managedByGateway}>{#each bandEncs as o}<option value={o.v}>{o.label}</option>{/each}</select></div>
               </div>
 
               {#if s.encryption !== 'none' && s.encryption !== 'owe'}
                 <div class="form-row">
                   <div class="lbl">Password<Help text="Use at least 12 characters for a strong network." /></div>
                   <div class="ctl" style="align-items:flex-start">
-                    <PasswordInput bind:value={radios[sel].ssids[ssidSel].key} policy={true} style="width:min(300px,100%);min-width:0" disabled={$session.readOnly} oninput={() => { radios = radios; }} />
+                    <PasswordInput bind:value={radios[sel].ssids[ssidSel].key} policy={true} style="width:min(300px,100%);min-width:0" disabled={$session.readOnly || managedByGateway} oninput={() => { radios = radios; }} />
                     <span class="strength" style="color:{strength.color};margin-top:10px">{strength.label}</span>
                   </div>
                 </div>
@@ -673,11 +732,12 @@
                 <div class="advb">
                   <div class="form-row">
                     <div class="lbl">Country / region<Help text="Sets legal channels and transmit power limits for your country." /></div>
-                    <div class="ctl">
-                      <select bind:value={radios[sel].country} disabled={$session.readOnly}>
+                    <div class="ctl" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                      <select bind:value={radios[sel].country} disabled={$session.readOnly || managedByGateway}>
                         <option value="">Driver default</option>
                         {#each countries as c}<option value={c.code}>{c.code} — {c.name}</option>{/each}
                       </select>
+                      {#if managedByGateway}<span class="statechip st-ok">Managed by Gateway</span>{/if}
                     </div>
                   </div>
                   <div class="form-row">
@@ -706,34 +766,36 @@
                   </div>
                   <div class="form-row">
                     <div class="lbl">Fast roaming (802.11r)<Help text="Smoother handoff across multiple APs with the same SSID." /></div>
-                    <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={radios[sel].ssids[ssidSel].roaming} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div>
+                    <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={radios[sel].ssids[ssidSel].roaming} disabled={$session.readOnly || managedByGateway} /><span class="track"></span><span class="knob"></span></label></div>
                   </div>
                   <div class="form-row">
                     <div class="lbl">WMM / Wi-Fi QoS<Help text="Required for 802.11n/ac/ax/be speeds." /></div>
-                    <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={radios[sel].ssids[ssidSel].wmm} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div>
+                    <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={radios[sel].ssids[ssidSel].wmm} disabled={$session.readOnly || managedByGateway} /><span class="track"></span><span class="knob"></span></label></div>
                   </div>
                   <div class="form-row">
                     <div class="lbl">Client isolation<Help text="Blocks wireless devices on this SSID from reaching each other." /></div>
-                    <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={radios[sel].ssids[ssidSel].isolate} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div>
+                    <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={radios[sel].ssids[ssidSel].isolate} disabled={$session.readOnly || managedByGateway} /><span class="track"></span><span class="knob"></span></label></div>
                   </div>
                   <div class="form-row" style="border:0;align-items:flex-start">
                     <div class="lbl">MAC filter<Help text="Allow only listed MACs, or block specific MACs from joining this SSID." /></div>
                     <div class="ctl" style="flex-direction:column;align-items:stretch;gap:8px;max-width:340px">
-                      <select bind:value={radios[sel].ssids[ssidSel].macfilter} disabled={$session.readOnly}>
+                      <select bind:value={radios[sel].ssids[ssidSel].macfilter} disabled={$session.readOnly || managedByGateway}>
                         <option value="">Off (any device with password)</option>
                         <option value="deny">Block listed MACs</option>
                         <option value="allow">Allow only listed MACs</option>
                       </select>
                       {#if s.macfilter}
-                        <div style="display:flex;gap:6px">
-                          <input type="text" class="mono" bind:value={newMac} placeholder="AA:BB:CC:DD:EE:FF" style="flex:1"
-                            on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addMacFilter(); } }} />
-                          <button class="btn sm" type="button" on:click={addMacFilter}>Add</button>
-                        </div>
-                        <span class="hint" style="font-size:11px">Add one or multiple MACs separated by comma or space</span>
+                        {#if !managedByGateway}
+                          <div style="display:flex;gap:6px">
+                            <input type="text" class="mono" bind:value={newMac} placeholder="AA:BB:CC:DD:EE:FF" style="flex:1"
+                              on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addMacFilter(); } }} />
+                            <button class="btn sm" type="button" on:click={addMacFilter}>Add</button>
+                          </div>
+                          <span class="hint" style="font-size:11px">Add one or multiple MACs separated by comma or space</span>
+                        {/if}
                         <div>
                           {#each s.maclist as m}
-                            <span class="chip">{m} <button type="button" class="chip-x" on:click={() => removeMacFilter(m)}>✕</button></span>
+                            <span class="chip">{m} {#if !managedByGateway}<button type="button" class="chip-x" on:click={() => removeMacFilter(m)}>✕</button>{/if}</span>
                           {/each}
                         </div>
                       {/if}
@@ -750,7 +812,7 @@
             {#if s}
               <div class="wifi-foot-left">
                 <button class="btn" type="button" on:click={() => (qrOpen = true)}><Icon name="i-qr" size={14} /> Share QR</button>
-                {#if !$session.readOnly}
+                {#if !$session.readOnly && !managedByGateway}
                   <button class="btn danger" type="button" on:click={() => (deleteTarget = s.ifaceId)}>Delete SSID</button>
                 {/if}
               </div>

@@ -1,19 +1,35 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
   import Icon from '../components/Icon.svelte';
+  import AutoRefreshBadge from '../components/AutoRefreshBadge.svelte';
   import Modal from '../components/Modal.svelte';
+  import PasswordInput from '../components/PasswordInput.svelte';
   import LuciMap from '../components/LuciMap.svelte';
-  import { bandName, bandClass, bandStroke, type Band } from '../lib/net';
+  import { bandName, bandClass, bandStroke, formatPortSpeed, type Band } from '../lib/net';
   import { loadWireless, type WifiRadio } from '../lib/wireless';
   import {
-    loadDevices, reserveIp, removeReservation, renameDevice, setBlocked, wake, kickClient,
+    reserveIp, removeReservation, renameDevice, setBlocked, wake, kickClient,
     getDeviceStatusBadges, type DeviceRow
   } from '../lib/devices';
+  import {
+    apRoleClass,
+    collectFleetSnapshot,
+    exportFleetDevicesCsv,
+    exportFleetDevicesJson,
+    FLEET_DEFAULT_POLL_MS,
+    FLEET_FAST_POLL_MS,
+    unlockAllBeacons,
+    type FleetBeaconNode,
+    type FleetDeviceRow
+  } from '../lib/fleet';
   import { loadParental, type ParentalRule } from '../lib/parental';
   import { loadBandwidthState, type BandwidthLimit } from '../lib/bandwidth';
   import { isIpv4, isMac } from '../lib/validate';
-  import { inspectedDeviceMac, deviceConfigTick, bumpDeviceConfig, session } from '../lib/stores';
+  import {
+    inspectedDeviceMac, deviceConfigTick, bumpDeviceConfig,
+    pendingDevicesApFilter, session
+  } from '../lib/stores';
   import { toast } from '../lib/toast';
 
   type Filter = 'all' | 'online' | 'offline' | 'fixed' | 'parental' | 'limited' | 'blocked';
@@ -23,18 +39,42 @@
   ];
   const WIFI_BAND_ORDER: ('24' | '5' | '6')[] = ['24', '5', '6'];
 
-  let rows: DeviceRow[] = [];
+  function handleDeviceRowClick(e: MouseEvent, mac: string) {
+    const el = e.target as HTMLElement | null;
+    if (el?.closest('button, input, label, select, textarea, a, .renamebox')) return;
+    inspectedDeviceMac.set(mac);
+  }
+
+  let rows: FleetDeviceRow[] = [];
+  let beacons: FleetBeaconNode[] = [];
+  let gatewayIp = '192.168.1.1';
+  let selfLabel = 'Gateway';
+  let meshRole = 'standalone';
+  let meshMode = '';
+  let controllerIp = '';
+  let controllerLabel = '';
+  let unauthenticatedIps: string[] = [];
   let radios: WifiRadio[] = [];
   let parentalByMac: Record<string, ParentalRule> = {};
   let bwByMac: Record<string, BandwidthLimit> = {};
   let loading = true;
+  let refreshing = false;
   let error = '';
   let busy = '';
   let editing = '';
   let draftName = '';
   let query = '';
   let filter: Filter = 'all';
-  let connFilter: ConnFilter = 'all';
+  let connFilters: Exclude<ConnFilter, 'all'>[] = [];
+  let apFilters: string[] = [];
+  let fastPoll = false;
+  let pollTimer: ReturnType<typeof setInterval> | undefined;
+  let lastUpdatedAt = 0;
+
+  let unlockModalOpen = false;
+  let unlockUser = 'root';
+  let unlockPass = '';
+  let unlockingBeacons = false;
 
   let showAdd = false;
   let addMac = '';
@@ -43,32 +83,65 @@
   let unreserveTarget: DeviceRow | null = null;
 
   async function load(silent = false) {
+    if (silent && (loading || refreshing)) return;
     if (!silent) loading = true;
+    else refreshing = true;
     try {
-      const [devs, rads, pMap, bwState] = await Promise.all([
-        loadDevices(),
+      const [snap, rads, pMap, bwState] = await Promise.all([
+        collectFleetSnapshot(),
         loadWireless().catch(() => [] as WifiRadio[]),
         loadParental().catch(() => ({} as Record<string, ParentalRule>)),
         loadBandwidthState().catch(() => ({ limits: {} as Record<string, BandwidthLimit>, flowOffloading: false }))
       ]);
-      rows = devs;
+      rows = snap.devices;
+      beacons = snap.beacons;
+      gatewayIp = snap.gatewayIp;
+      selfLabel = snap.selfLabel;
+      meshRole = snap.meshRole;
+      meshMode = snap.meshMode;
+      controllerIp = snap.controllerIp;
+      controllerLabel = snap.controllerLabel;
+      unauthenticatedIps = snap.unauthenticatedIps;
       radios = rads;
       parentalByMac = pMap;
       bwByMac = bwState.limits;
+      lastUpdatedAt = Date.now();
       error = '';
     } catch {
       if (!silent) error = 'Could not read the device list from the router.';
     } finally {
       if (!silent) loading = false;
+      refreshing = false;
     }
   }
+
+  function resetPollTimer(triggerImmediate = false) {
+    if (pollTimer) clearInterval(pollTimer);
+    if (triggerImmediate && fastPoll) void load(true);
+    pollTimer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      void load(true);
+    }, fastPoll ? FLEET_FAST_POLL_MS : FLEET_DEFAULT_POLL_MS);
+  }
+
   let mounted = false;
   let seenTick = $deviceConfigTick;
   onMount(() => {
     mounted = true;
     seenTick = $deviceConfigTick;
+    if ($pendingDevicesApFilter) {
+      apFilters = [$pendingDevicesApFilter];
+      pendingDevicesApFilter.set(null);
+    }
     void load();
+    resetPollTimer();
   });
+  onDestroy(() => { clearInterval(pollTimer); });
+
+  $: if ($pendingDevicesApFilter) {
+    apFilters = [$pendingDevicesApFilter];
+    pendingDevicesApFilter.set(null);
+  }
 
   $: if (mounted && $deviceConfigTick !== seenTick) {
     seenTick = $deviceConfigTick;
@@ -128,16 +201,118 @@
     return opts;
   })();
 
-  $: if (filter === 'offline' || !connOptions.some((o) => o.id === connFilter)) connFilter = 'all';
+  function apRoleCls(ip: string): string {
+    return apRoleClass(beacons, ip, { ip: gatewayIp, role: meshRole, mode: meshMode, controllerIp });
+  }
+
+  $: apOptions = (() => {
+    const opts: { id: string; label: string; count: number; cls?: string }[] = [
+      { id: 'all', label: 'All APs', count: statusRows.length }
+    ];
+    if (controllerIp && controllerLabel && statusRows.some((r) => r.online && r.apIp === controllerIp)) {
+      opts.push({
+        id: controllerIp,
+        label: controllerLabel,
+        count: statusRows.filter((r) => r.online && r.apIp === controllerIp).length,
+        cls: 'ap-gw'
+      });
+    }
+    opts.push({
+      id: gatewayIp,
+      label: selfLabel,
+      count: statusRows.filter((r) => r.online && r.apIp === gatewayIp).length,
+      cls: meshRole === 'agent' ? (meshMode === 'monitor' ? 'ap-monitor' : 'ap-adopt') : 'ap-gw'
+    });
+    for (const b of beacons) {
+      opts.push({
+        id: b.ip,
+        label: b.name,
+        count: statusRows.filter((r) => r.online && r.apIp === b.ip).length,
+        cls: b.mode === 'monitor' ? 'ap-monitor' : 'ap-adopt'
+      });
+    }
+    return opts;
+  })();
+
+  function toggleApFilter(id: string) {
+    if (id === 'all') {
+      apFilters = [];
+      return;
+    }
+    apFilters = apFilters.includes(id) ? apFilters.filter((x) => x !== id) : [...apFilters, id];
+  }
+
+  function toggleConnFilter(id: ConnFilter) {
+    if (id === 'all') {
+      connFilters = [];
+      return;
+    }
+    connFilters = connFilters.includes(id) ? connFilters.filter((x) => x !== id) : [...connFilters, id];
+  }
+
+  // Wait until fleet beacons have loaded before pruning unknown AP filters so deep links persist
+  $: if (!loading && apFilters.length) {
+    const valid = new Set(apOptions.filter((o) => o.id !== 'all').map((o) => o.id));
+    const kept = apFilters.filter((id) => valid.has(id));
+    if (kept.length !== apFilters.length) apFilters = kept;
+  }
+
+  $: if (filter === 'offline') {
+    if (connFilters.length) connFilters = [];
+  } else if (connFilters.length) {
+    const valid = new Set(connOptions.filter((o) => o.id !== 'all').map((o) => o.id));
+    const kept = connFilters.filter((id) => valid.has(id));
+    if (kept.length !== connFilters.length) connFilters = kept;
+  }
 
   $: filtered = statusRows.filter((r) => {
-    if (connFilter === 'wired' && !(r.online && r.band === 'wired')) return false;
-    if (connFilter === 'wireless' && !(r.online && isWifiBand(r.band))) return false;
-    if (isWifiBand(connFilter) && !(r.online && r.band === connFilter)) return false;
+    if (apFilters.length && !apFilters.includes(r.apIp)) return false;
+    if (connFilters.length) {
+      if (!r.online) return false;
+      const matchesConn = connFilters.some((cf) => {
+        if (cf === 'wired') return r.band === 'wired';
+        if (cf === 'wireless') return isWifiBand(r.band);
+        return r.band === cf;
+      });
+      if (!matchesConn) return false;
+    }
     const q = query.trim().toLowerCase();
     if (!q) return true;
-    return r.name.toLowerCase().includes(q) || r.ip.toLowerCase().includes(q) || r.mac.toLowerCase().includes(q);
+    return (
+      r.name.toLowerCase().includes(q) ||
+      r.ip.toLowerCase().includes(q) ||
+      r.mac.toLowerCase().includes(q) ||
+      r.apName.toLowerCase().includes(q)
+    );
   });
+
+  function downloadText(filename: string, content: string, mime: string) {
+    if (typeof document === 'undefined') return;
+    const a = document.createElement('a');
+    a.href = `data:${mime};charset=utf-8,${encodeURIComponent(content)}`;
+    a.download = filename;
+    document.body.appendChild?.(a);
+    a.click();
+    a.remove?.();
+  }
+
+  async function doUnlockAll() {
+    if (!unlockUser.trim() || !unlockPass || unlockingBeacons) return;
+    unlockingBeacons = true;
+    try {
+      const res = await unlockAllBeacons(unauthenticatedIps, unlockUser.trim(), unlockPass);
+      unlockPass = '';
+      unlockModalOpen = false;
+      if (res.failed.length) {
+        toast(`Signed in to ${res.succeeded.length} beacons; ${res.failed.length} failed (check password in Beacons).`, 'info');
+      } else {
+        toast(`Connected to all ${res.succeeded.length} beacons.`, 'success');
+      }
+      await load(true);
+    } finally {
+      unlockingBeacons = false;
+    }
+  }
 
   function notifyOtherScreens() {
     seenTick = $deviceConfigTick + 1;
@@ -239,22 +414,68 @@
   </div>
 
   <div class="panel">
-    <div class="panel-h">
-      <h2>Connected &amp; known devices</h2>
-      <input class="tsearch" type="search" bind:value={query} placeholder="Search name, IP, or MAC…" aria-label="Search devices" />
-      <span class="sub" style="margin-left:12px">{filtered.length} of {rows.length}</span>
+    <div class="panel-h" style="flex-wrap:wrap;gap:10px">
+      <h2>
+        Connected &amp; known devices
+        <span class="cnt-pill">{filtered.length}{#if filtered.length !== rows.length} / {rows.length}{/if}</span>
+      </h2>
+      <input class="tsearch" type="search" bind:value={query} placeholder="Search name, IP, MAC, AP…" aria-label="Search devices" />
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <button class="btn sm" type="button" disabled={refreshing} on:click={() => load(true)}>
+          <span class="spin-ic" class:spinning={refreshing}><Icon name="i-refresh" size={14} /></span> Refresh
+        </button>
+        <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);cursor:pointer">
+          <input type="checkbox" bind:checked={fastPoll} on:change={() => resetPollTimer(true)} />
+          5s poll
+        </label>
+        <AutoRefreshBadge
+          intervalLabel={fastPoll ? '5s' : '10s'}
+          active={true}
+          refreshing={refreshing}
+          updatedAt={lastUpdatedAt}
+        />
+        <button class="btn sm ghost" type="button" style="min-width:auto;height:36px;padding:0 10px" on:click={() => downloadText('flux-devices.csv', exportFleetDevicesCsv(filtered), 'text/csv')}>CSV</button>
+        <button class="btn sm ghost" type="button" style="min-width:auto;height:36px;padding:0 10px" on:click={() => downloadText('flux-devices.json', exportFleetDevicesJson(filtered), 'application/json')}>JSON</button>
+      </div>
     </div>
+    {#if unauthenticatedIps.length > 0 && !$session.readOnly}
+      <div class="caution" style="margin:12px 18px 0;justify-content:space-between;flex-wrap:wrap;gap:8px">
+        <span><b>{unauthenticatedIps.length} beacon{unauthenticatedIps.length === 1 ? '' : 's'} not signed in:</b> Sign in to view exact per-AP clients, VLANs &amp; live rates.</span>
+        <button class="btn sm primary" type="button" on:click={() => (unlockModalOpen = true)}>Sign in to all beacons</button>
+      </div>
+    {/if}
+    {#if beacons.length > 0 && filter !== 'offline'}
+      <div class="conn-bar" role="group" aria-label="Filter by AP / Node">
+        <span class="conn-lbl">AP / Node</span>
+        <div class="conn-pills">
+          {#each apOptions as opt (opt.id)}
+            {@const isSel = opt.id === 'all' ? apFilters.length === 0 : apFilters.includes(opt.id)}
+            <button
+              type="button"
+              class="conn-pill {opt.cls || ''}"
+              class:active={isSel}
+              aria-pressed={isSel}
+              on:click={() => toggleApFilter(opt.id)}
+            >
+              <span>{opt.label}</span>
+              <span class="ccnt">{opt.count}</span>
+            </button>
+          {/each}
+        </div>
+      </div>
+    {/if}
     {#if filter !== 'offline' && connOptions.length > 1}
       <div class="conn-bar" role="group" aria-label="Filter by connection">
         <span class="conn-lbl">Connection</span>
         <div class="conn-pills">
           {#each connOptions as opt (opt.id)}
+            {@const isSel = opt.id === 'all' ? connFilters.length === 0 : connFilters.includes(opt.id)}
             <button
               type="button"
               class="conn-pill"
-              class:active={connFilter === opt.id}
-              aria-pressed={connFilter === opt.id}
-              on:click={() => (connFilter = opt.id)}
+              class:active={isSel}
+              aria-pressed={isSel}
+              on:click={() => toggleConnFilter(opt.id)}
             >
               {#if opt.dot}<i class="cdot" style="background:{opt.dot}" aria-hidden="true"></i>{/if}
               <span>{opt.label}</span>
@@ -269,6 +490,7 @@
         <thead>
           <tr>
             <th>Device</th>
+            <th>AP / Node</th>
             <th>Connection</th>
             <th>Static IP<Help text="Always give this device the same local address. Useful for port forwarding, printers, servers and NAS." /></th>
             <th style="text-align:center">Block internet<Help text="Cuts this device off from the internet (it can still reach the router). Toggle back any time." /></th>
@@ -279,7 +501,7 @@
           {#each filtered as r (r.mac)}
             {@const macKey = r.mac.toUpperCase()}
             {@const badges = getDeviceStatusBadges({ blocked: r.blocked, parental: parentalByMac[macKey], bandwidth: bwByMac[macKey] })}
-            <tr class:offline={!r.online} on:click={() => inspectedDeviceMac.set(r.mac)}>
+            <tr class:offline={!r.online} class:sel={$inspectedDeviceMac?.toUpperCase() === macKey} on:click={(e) => handleDeviceRowClick(e, r.mac)}>
               <td>
                 <div class="cname">
                   <span class="mi"><Icon name={r.kind} size={17} /></span>
@@ -310,8 +532,18 @@
                   </span>
                 </div>
               </td>
-              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-              <td class="dev-td-conn" on:click|stopPropagation>
+              <td class="dev-td-ap">
+                <span class="chip {apRoleCls(r.apIp)}" style="margin:0">{r.apName}</span>
+                {#if r.vlanId !== '—'}
+                  <span class="statechip st-sched" style="margin-left:4px">VLAN {r.vlanId}</span>
+                {/if}
+                {#if r.portLabel}
+                  <div class="hint mono" style="font-size:11.5px;margin-top:3px">{r.portLabel}{r.linkSpeedMbps ? ` · ${formatPortSpeed(r.linkSpeedMbps)}` : ''}</div>
+                {:else if r.downMbps != null || r.upMbps != null}
+                  <div class="hint mono" style="font-size:11.5px;margin-top:3px">↓ {r.downMbps ?? 0} · ↑ {r.upMbps ?? 0} Mbps</div>
+                {/if}
+              </td>
+              <td class="dev-td-conn">
                 {#if r.online}
                   <span class="bandchip {bandClass[r.band]}">{bandName[r.band]}</span>
                   <div class="hint mono" style="margin-top:3px">{r.ip}</div>
@@ -319,8 +551,7 @@
                   <span class="hint">{r.ip || '—'}</span>
                 {/if}
               </td>
-              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-              <td class="dev-td-ip" on:click|stopPropagation>
+              <td class="dev-td-ip">
                 {#if r.reservedIp}
                   <div class="fixip">
                     <input
@@ -353,16 +584,14 @@
                   </button>
                 {/if}
               </td>
-              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-              <td class="dev-td-block" style="text-align:center" on:click|stopPropagation>
+              <td class="dev-td-block" style="text-align:center">
                 <span class="mob-lbl">Block internet</span>
                 <label class="toggle">
                   <input type="checkbox" checked={r.blocked} on:change={() => toggleBlock(r)} disabled={$session.readOnly || busy === r.mac} />
                   <span class="track"></span><span class="knob"></span>
                 </label>
               </td>
-              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-              <td class="dev-td-act" style="text-align:right;white-space:nowrap" on:click|stopPropagation>
+              <td class="dev-td-act" style="text-align:right;white-space:nowrap">
                 {#if r.ifname && !$session.readOnly}
                   <button class="btn sm" on:click={() => doKick(r)} disabled={busy === r.mac} title="Disconnect from Wi-Fi">
                     <Icon name="i-wifi" size={14} /> Kick
@@ -375,9 +604,9 @@
             </tr>
           {/each}
           {#if !rows.length}
-            <tr><td colspan="5" style="color:var(--muted);padding:22px">No devices seen yet.</td></tr>
+            <tr><td colspan="6" style="color:var(--muted);padding:22px">No devices seen yet.</td></tr>
           {:else if !filtered.length}
-            <tr><td colspan="5" style="color:var(--muted);padding:22px">No devices match this filter.</td></tr>
+            <tr><td colspan="6" style="color:var(--muted);padding:22px">No devices match this filter.</td></tr>
           {/if}
         </tbody>
       </table>
@@ -397,6 +626,29 @@
     { what: 'Connected clients & signal stats', luci: 'Status → Overview (Associated Stations / Active DHCP Leases)' }
   ]} />
 {/if}
+
+<Modal
+  open={unlockModalOpen}
+  title="Sign in to all beacons"
+  confirmLabel={unlockingBeacons ? 'Connecting…' : 'Connect'}
+  busy={unlockingBeacons}
+  onCancel={() => { if (!unlockingBeacons) unlockModalOpen = false; }}
+  onConfirm={doUnlockAll}
+>
+  <p class="hint" style="margin:0 0 12px">
+    Enter the shared router credentials used by your {unauthenticatedIps.length} beacon{unauthenticatedIps.length === 1 ? '' : 's'} to unlock per-AP device counts, VLAN tags, and live throughput.
+  </p>
+  <div style="display:grid;gap:10px">
+    <div>
+      <label class="hint" for="un-user" style="display:block;margin-bottom:4px">Username</label>
+      <input id="un-user" type="text" bind:value={unlockUser} autocomplete="username" style="width:100%" />
+    </div>
+    <div>
+      <label class="hint" for="un-pass" style="display:block;margin-bottom:4px">Password</label>
+      <PasswordInput id="un-pass" bind:value={unlockPass} placeholder="Router password" autocomplete="current-password" />
+    </div>
+  </div>
+</Modal>
 
 <Modal
   open={showAdd}
@@ -450,6 +702,19 @@
   .conn-pill:hover:not(.active) { background: var(--hover-bg); border-color: var(--accent); color: var(--hover-ink); }
   .conn-pill.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-deep); box-shadow: inset 0 0 0 1px var(--accent); }
   :global(:root[data-theme="dark"]) .conn-pill.active { color: #7aa3f2; }
+  .conn-pill.ap-adopt { border-color: #1f9d55; }
+  .conn-pill.ap-adopt:hover:not(.active) { border-color: #1f9d55; box-shadow: inset 0 0 0 1px rgba(31,157,85,.35); }
+  .conn-pill.ap-adopt.active { background: color-mix(in srgb, #1f9d55 15%, var(--panel)); border-color: #1f9d55; color: #15803d; box-shadow: inset 0 0 0 1px #1f9d55; }
+  :global(:root[data-theme="dark"]) .conn-pill.ap-adopt.active { color: #34d399; }
+  .conn-pill.ap-monitor { border-color: #c77414; }
+  .conn-pill.ap-monitor:hover:not(.active) { border-color: #c77414; box-shadow: inset 0 0 0 1px rgba(199,116,20,.35); }
+  .conn-pill.ap-monitor.active { background: color-mix(in srgb, #c77414 15%, var(--panel)); border-color: #c77414; color: #b45309; box-shadow: inset 0 0 0 1px #c77414; }
+  :global(:root[data-theme="dark"]) .conn-pill.ap-monitor.active { color: #fbbf24; }
+  .conn-pill.ap-gw { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--panel)); color: var(--accent-deep); }
+  :global(:root[data-theme="dark"]) .conn-pill.ap-gw { color: #7aa3f2; }
+  .conn-pill.ap-gw:hover:not(.active) { border-color: var(--accent); box-shadow: inset 0 0 0 1px rgba(46,107,230,.35); }
+  .conn-pill.ap-gw.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-deep); box-shadow: inset 0 0 0 1px var(--accent); }
+  :global(:root[data-theme="dark"]) .conn-pill.ap-gw.active { color: #7aa3f2; }
   .conn-pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .cdot { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; }
   .ccnt { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }

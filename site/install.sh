@@ -1,13 +1,11 @@
 #!/bin/sh
-# One-line Flux installer for OpenWrt 25.12+ and future releases (apk).
+# One-line Flux + Flux Mesh installer for OpenWrt 25.12+ and future releases (apk).
 # Usage:
 #   wget -qO- https://ipankajkumar93.github.io/flux/install.sh | sh
-#   wget -qO- https://ipankajkumar93.github.io/flux/install.sh | sh -s -- --core
-#   wget -qO- https://ipankajkumar93.github.io/flux/install.sh | sh -s -- --with-mesh
 set -eu
 
 BASE_URL="https://ipankajkumar93.github.io/flux"
-PKGS="flux-full"
+PKGS="flux-full flux-mesh"
 
 for arg in "$@"; do
   case "$arg" in
@@ -15,10 +13,8 @@ for arg in "$@"; do
     --with-mesh|--mesh) PKGS="flux-full flux-mesh" ;;
     -h|--help)
       cat <<EOF
-Install Flux web UI for OpenWrt 25.12+ (alongside LuCI).
-Options:
-  --core        Install minimal HTTP-only 'flux' instead of 'flux-full'
-  --with-mesh   Install 'flux-full' and 'flux-mesh' (dawn + umdns helper)
+Install Flux + Flux Mesh web UI for OpenWrt 25.12+ (alongside LuCI).
+Default installs both 'flux-full' and 'flux-mesh' automatically.
 EOF
       exit 0
       ;;

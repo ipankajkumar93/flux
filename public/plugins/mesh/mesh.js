@@ -193,9 +193,9 @@ export default {
         <p>Blanket your home in one Wi-Fi name, with devices roaming smoothly between routers.</p></div></div>
       <div class="panel" style="max-width:720px"><div class="panel-b">
         <p style="margin:0 0 6px"><b>Mesh isn't set up on this router yet.</b></p>
-        <p class="hint" style="margin:0 0 10px">Install the <span class="mono">flux-mesh</span> package to enable it. It adds seamless roaming
+        <p class="hint" style="margin:0 0 10px">Install Flux with the <span class="mono">flux-mesh</span> package to enable it. It adds seamless roaming
           (<span class="mono">usteer</span>) and mesh discovery (<span class="mono">umdns</span>), and a small helper this screen talks to.</p>
-        <p class="hint" style="margin:0">On each router you want in the mesh: <span class="mono">apk add flux-mesh</span>, then reopen this screen.</p>
+        <p class="hint" style="margin:0">On each router in your mesh: <span class="mono">apk add flux-full flux-mesh</span>, then reopen this screen.</p>
       </div></div>`;
 
     const loading = (msg) => `
@@ -203,20 +203,27 @@ export default {
         <p>Blanket your home in one Wi-Fi name, with devices roaming smoothly between routers.</p></div></div>
       <div class="panel" style="max-width:720px"><div class="panel-b" style="color:var(--muted);text-align:center;padding:44px">${esc(msg)}</div></div>`;
 
-    const roleLabel = (r) => r === 'controller' ? 'Main router' : r === 'agent' ? 'Mesh point' : 'Standalone';
+    const roleLabel = (r, m) => (r === 'controller' ? 'Gateway' : m === 'monitor' ? 'Monitored AP' : r === 'agent' ? 'Adopted AP' : 'Standalone');
 
     const view = (info, status, nodes, steer) => {
-      const n = Array.isArray(nodes) ? nodes : [];
+      const n = (Array.isArray(nodes) ? nodes : []).filter((x) => x.mode !== 'monitor');
       const rows = n.length ? n.map((x) => {
         const rowCls = x.self ? 'mx-row-self' : x.role === 'controller' ? 'mx-row-main' : '';
+        const roleTxt = roleLabel(x.role, x.mode);
         const roleHtml = x.role === 'controller'
-          ? `<span class="statechip st-ok">${esc(roleLabel(x.role))}</span>`
-          : esc(roleLabel(x.role));
-        const linkHtml = x.signal != null && x.signal !== ''
-          ? `<span class="mono">${esc(x.signal)} dBm</span>`
+          ? `<span class="statechip st-gw">${esc(roleTxt)}</span>`
+          : x.mode === 'monitor'
+            ? `<span class="statechip st-sched">${esc(roleTxt)}</span>`
+            : x.role === 'agent'
+              ? `<span class="statechip st-ok">${esc(roleTxt)}</span>`
+              : esc(roleTxt);
+        const linkHtml = x.online === false
+          ? '<span class="statechip st-paused">Offline</span>'
           : x.self
             ? '<span class="statechip st-sched">This router</span>'
-            : `<span class="chip" style="margin:0">${esc(x.backhaul === 'wireless' ? 'Wireless' : 'Wired')}</span>`;
+            : x.signal != null && x.signal !== ''
+              ? `<span class="chip" style="margin:0">Wireless (${esc(x.signal)}dBm)</span>`
+              : `<span class="chip" style="margin:0">${esc(x.backhaul === 'wireless' ? 'Wireless' : 'Wired')}</span>`;
         return `
         <tr class="${rowCls}">
           <td><div class="cname"><span class="mi"><svg width="17" height="17" aria-hidden="true"><use href="#d-router"/></svg></span>
@@ -250,7 +257,7 @@ export default {
         <p>Blanket your home in one Wi-Fi name, with devices roaming smoothly between routers.</p></div></div>
 
       <div class="tiles" style="grid-template-columns:repeat(3,1fr);max-width:720px;margin:0 auto 18px">
-        <div class="tile"><div class="k">This router</div><div class="v" style="font-size:16px;margin-top:11px">${esc(roleLabel(status.role))}</div></div>
+        <div class="tile"><div class="k">This router</div><div class="v" style="font-size:16px;margin-top:11px">${esc(roleLabel(status.role, status.mode))}</div></div>
         <div class="tile"><div class="k">Backhaul</div><div class="v" style="font-size:16px;margin-top:11px">${esc(status.backhaul || 'wired')}</div></div>
         <div class="tile"><div class="k">Routers</div><div class="v">${n.length || 1}</div></div>
       </div>
@@ -287,9 +294,8 @@ export default {
 
       <div class="panel" style="max-width:720px">
         <div class="panel-h">
-          <h2>Routers in this mesh</h2>
-          <span class="sub">${n.length || 1}</span>
-          <button class="btn sm ghost mx-refresh" type="button" style="min-width:auto;height:30px;padding:0 10px">Refresh</button>
+          <h2>Routers in this mesh <span class="cnt-pill">${n.length || 1}</span></h2>
+          <button class="btn sm mx-refresh" type="button" style="min-width:auto;height:30px;padding:0 10px;margin-left:auto"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 11-2.64-6.36"/><path d="M21 3v6h-6"/></svg> Refresh</button>
           ${inMesh ? '<button class="btn sm danger mx-leave" type="button" style="min-width:auto;height:30px;padding:0 12px">Leave Mesh</button>' : ''}
         </div>
         <div style="overflow-x:auto"><table class="clients">
@@ -429,13 +435,47 @@ export default {
 
       const leave = container.querySelector('.mx-leave');
       if (leave) leave.addEventListener('click', async () => {
-        leave.disabled = true;
-        try { await api.ubus.call('flux.mesh', 'leave', {}); api.toast('Left the mesh'); render(); }
-        catch { leave.disabled = false; api.toast('Could not leave the mesh'); }
+        const activeAdopted = (Array.isArray(nodes) ? nodes : []).filter(
+          (x) => !x.self && x.role !== 'controller' && x.mode !== 'monitor'
+        );
+        const doLeave = async () => {
+          leave.disabled = true;
+          try { await api.ubus.call('flux.mesh', 'leave', {}); api.toast('Left the mesh'); render(); }
+          catch { leave.disabled = false; api.toast('Could not leave the mesh'); }
+        };
+        if (status.role === 'controller' && activeAdopted.length > 0) {
+          let warn = container.querySelector('.mx-leave-warn');
+          if (!warn) {
+            warn = document.createElement('div');
+            warn.className = 'caution mx-leave-warn';
+            warn.style.cssText = 'margin:12px 16px;justify-content:space-between;flex-wrap:wrap;gap:10px';
+            const list = activeAdopted.map((x) => esc(x.name || x.ip || 'Beacon')).join(', ');
+            warn.innerHTML = `
+              <span><b>${activeAdopted.length} Adopted AP${activeAdopted.length === 1 ? '' : 's'} still online:</b> ${list}. They will become orphaned and stop receiving Wi-Fi syncs if this Gateway leaves.</span>
+              <span style="display:flex;gap:8px">
+                <button type="button" class="btn sm mx-leave-cancel">Cancel</button>
+                <button type="button" class="btn sm danger mx-leave-confirm">Leave anyway</button>
+              </span>`;
+            const tbl = container.querySelector('.panel:last-of-type .panel-h');
+            if (tbl && tbl.parentNode) tbl.parentNode.insertBefore(warn, tbl.nextSibling);
+            warn.querySelector('.mx-leave-cancel')?.addEventListener('click', () => warn?.remove());
+            warn.querySelector('.mx-leave-confirm')?.addEventListener('click', () => { warn?.remove(); void doLeave(); });
+          }
+          return;
+        }
+        await doLeave();
       });
     }
 
+    let refreshTimer = null;
     render();
-    return () => { alive = false; };
+    refreshTimer = setInterval(() => {
+      if (!alive || (typeof document !== 'undefined' && document.hidden)) return;
+      void render(true);
+    }, 60000);
+    return () => {
+      alive = false;
+      if (refreshTimer) clearInterval(refreshTimer);
+    };
   }
 };

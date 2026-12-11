@@ -6,8 +6,10 @@
   import { bandName, bandClass } from '../lib/net';
   import {
     loadDevices, reserveIp, removeReservation, renameDevice, setBlocked, wake, kickClient,
-    type DeviceRow
+    getDeviceStatusBadges, type DeviceRow
   } from '../lib/devices';
+  import { collectFleetSnapshot, apRoleClass, type FleetBeaconNode, type FleetDeviceRow } from '../lib/fleet';
+  import { getBeaconClient } from '../lib/beaconSession';
   import {
     loadBandwidthState, saveBandwidthLimit, removeBandwidthLimit, validateBandwidthRate,
     type BandwidthLimit
@@ -29,7 +31,10 @@
     { id: 'Sat', label: 'Sa' }
   ] as const;
 
-  let row: DeviceRow | null = null;
+  let row: FleetDeviceRow | null = null;
+  let fleetBeacons: FleetBeaconNode[] = [];
+  let gatewayIp = '';
+  let fleetSelf: { ip?: string; role?: string; mode?: string; controllerIp?: string } = {};
   let loading = false;
   let busy = false;
   let draftName = '';
@@ -75,12 +80,47 @@
     confirmUnreserve = false;
     try {
       const normMac = mac.toUpperCase();
-      const [list, bwState, parentalMap] = await Promise.all([
-        loadDevices(),
+      const [snap, list, bwState, parentalMap] = await Promise.all([
+        collectFleetSnapshot().catch(() => null),
+        loadDevices().catch(() => [] as DeviceRow[]),
         loadBandwidthState().catch(() => ({ limits: {} as Record<string, BandwidthLimit>, flowOffloading: false })),
         loadParental().catch(() => ({} as Record<string, ParentalRule>))
       ]);
-      row = list.find((d) => d.mac.toUpperCase() === normMac) ?? null;
+      gatewayIp = snap?.gatewayIp || '';
+      fleetBeacons = snap?.beacons ?? [];
+      fleetSelf = {
+        ip: snap?.gatewayIp,
+        role: snap?.meshRole,
+        mode: snap?.meshMode,
+        controllerIp: snap?.controllerIp
+      };
+      const fleetRow = snap?.devices.find((d) => d.mac.toUpperCase() === normMac) ?? null;
+      const baseRow = list.find((d) => d.mac.toUpperCase() === normMac) ?? null;
+      if (fleetRow) {
+        row = {
+          ...fleetRow,
+          name: baseRow?.name || fleetRow.name,
+          reservedIp: baseRow?.reservedIp ?? fleetRow.reservedIp,
+          reserveId: baseRow?.reserveId ?? fleetRow.reserveId,
+          blocked: baseRow?.blocked ?? fleetRow.blocked,
+          blockId: baseRow?.blockId ?? fleetRow.blockId
+        };
+      } else if (baseRow) {
+        row = {
+          ...baseRow,
+          apIp: baseRow.online ? (snap?.gatewayIp || '') : 'offline',
+          apName: baseRow.online ? (snap?.selfLabel || 'Router') : 'Offline',
+          vlanId: '—',
+          portLabel: '',
+          linkSpeedMbps: null,
+          downMbps: null,
+          upMbps: null,
+          rxBytes: null,
+          txBytes: null
+        };
+      } else {
+        row = null;
+      }
       if (row) {
         draftName = row.name === row.mac ? '' : row.name;
         draftIp = row.reservedIp || row.ip || '';
@@ -280,7 +320,9 @@
     if (!row?.ifname) return;
     busy = true;
     try {
-      await kickClient(row.ifname, row.mac);
+      const remote = row.apIp && gatewayIp && row.apIp !== gatewayIp && row.apIp !== 'offline';
+      const targetClient = remote ? getBeaconClient(row.apIp) : undefined;
+      await kickClient(row.ifname, row.mac, targetClient);
       toast(`Disconnected ${row.name} from Wi-Fi`);
       await loadTarget(row.mac);
     } catch { toast('Could not disconnect Wi-Fi client', 'error'); }
@@ -311,16 +353,26 @@
       {:else if !row}
         <p class="hint">Device details not found.</p>
       {:else}
+        {@const statusBadges = getDeviceStatusBadges({ blocked: row.blocked, parental: pRule, bandwidth: bwRule })}
         <div style="display:flex;gap:12px;align-items:center;padding-bottom:14px;border-bottom:1px solid var(--line-soft)">
           <div class="devicon"><Icon name={row.kind} size={24} /></div>
-          <div style="min-width:0">
+          <div style="min-width:0;flex:1">
             <b style="font-size:15px;display:block;overflow:hidden;text-overflow:ellipsis">{row.name}</b>
             <div class="hint mono">{row.mac}</div>
+            <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px">
+              {#if row.apName}
+                <span class="chip {apRoleClass(fleetBeacons, row.apIp, fleetSelf)}" style="margin:0;font-size:11px;padding:2px 8px">{row.apName}</span>
+              {/if}
+              {#each statusBadges as b}
+                <span class="statechip {b.cls}" title={b.title}>{b.text}</span>
+              {/each}
+            </div>
           </div>
-          <span class="statechip {row.online ? 'st-ok' : 'st-sched'}" style="margin-left:auto">{row.online ? 'Online' : 'Offline'}</span>
+          <span class="statechip {row.online ? 'st-ok' : 'st-sched'}" style="margin-left:auto;align-self:flex-start">{row.online ? 'Online' : 'Offline'}</span>
         </div>
 
         <div>
+          <div class="kv"><span class="l">AP / Node</span><span class="r"><span class="chip {apRoleClass(fleetBeacons, row.apIp, fleetSelf)}" style="margin:0;font-size:12px">{row.apName || 'Gateway'}</span></span></div>
           <div class="kv"><span class="l">IP address</span><span class="r">{row.ip || '—'}</span></div>
           <div class="kv"><span class="l">Connection</span><span class="r"><span class="bandchip {bandClass[row.band]}">{bandName[row.band]}</span></span></div>
           {#if row.signalDbm != null}
@@ -328,6 +380,12 @@
           {/if}
           {#if row.ifname}
             <div class="kv"><span class="l">Wi-Fi radio iface</span><span class="r">{row.ifname}</span></div>
+          {/if}
+          {#if row.portLabel}
+            <div class="kv"><span class="l">Switch port</span><span class="r mono">{row.portLabel}</span></div>
+          {/if}
+          {#if row.vlanId && row.vlanId !== '—'}
+            <div class="kv"><span class="l">VLAN</span><span class="r mono">{row.vlanId}</span></div>
           {/if}
           <div class="kv"><span class="l">Static IP</span><span class="r">{row.reservedIp || 'Dynamic (DHCP)'}</span></div>
           {#if row.blocked}

@@ -217,6 +217,22 @@ test('software.ts, services.ts, and usb.ts validate names/paths and handle apk/r
     await assert.rejects(() => runServiceAction('bad;svc', 'restart'), /Invalid service name/);
     await runServiceAction('dnsmasq', 'restart');
 
+    // service.list distinguishes oneshot init scripts ('No background task') from stopped daemons
+    router.handlers['rc.list'] = () => ({
+      dnsmasq: { enabled: true, running: true },
+      firewall: { enabled: true, running: false },
+      boot: { enabled: true, running: false },
+      banip: { enabled: false, running: false }
+    });
+    router.handlers['service.list'] = () => ({
+      dnsmasq: { instances: { cfg01: {} } },
+      firewall: { triggers: [] }
+    });
+    const svcClassified = await listServices();
+    assert.equal(svcClassified.services.find((s) => s.name === 'firewall')?.noBackgroundTask, true);
+    assert.equal(svcClassified.services.find((s) => s.name === 'boot')?.noBackgroundTask, true);
+    assert.equal(svcClassified.services.find((s) => s.name === 'banip')?.noBackgroundTask, false);
+
     const crons = await loadCronTasks();
     assert.equal(crons.length, 2);
     assert.equal(crons[1].isSystemManaged, true);
@@ -324,6 +340,16 @@ test('doctor.ts, history.ts, and qr.ts detect CGNAT/RAM/log alerts, vnstat/nlbw 
     assert.equal(findings.find((f) => f.id === 'wifi')?.severity, 'ok'); // wired-only ok
     assert.equal(findings.find((f) => f.id === 'log')?.severity, 'crit'); // >= 10 errors
     assert.equal(overall(findings), 'crit');
+
+    // Routine BusyBox crond started / passwd changed err-level messages must not trigger Doctor error alerts
+    router.handlers['log.read'] = () => ({
+      log: [
+        { time: Date.now(), priority: 3, source: 1, msg: 'cron.err crond[1234]: crond (busybox 1.37.0) started, log level 8' },
+        { time: Date.now(), priority: 3, source: 1, msg: 'auth.err passwd: password for root changed by root' }
+      ]
+    });
+    const cleanLogFindings = await runChecks();
+    assert.equal(cleanLogFindings.find((f) => f.id === 'log')?.severity, 'ok');
 
     const vn = await loadVnstat();
     assert.equal(vn.installed, true);

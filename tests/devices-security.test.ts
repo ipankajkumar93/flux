@@ -489,7 +489,8 @@ test('Overview status aggregation: loadBlockedByMac, countDeviceControlFlags, Ne
 
   // Overview screen contract checks
   const mapSrc = readFileSync('src/screens/NetworkMap.svelte', 'utf8');
-  assert.ok(mapSrc.includes('<h2>Connected Devices</h2>'));
+  assert.ok(mapSrc.includes('<h2>Connected Devices'));
+  assert.ok(mapSrc.includes('class="cnt-pill"'));
   assert.ok(!mapSrc.includes('Connected Clients'));
   assert.ok(mapSrc.includes('getDeviceStatusBadges'));
   assert.ok(mapSrc.includes('$deviceConfigTick'));

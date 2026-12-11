@@ -3,7 +3,7 @@
 // startRollbackConfirm(): verifies router reachability and calls uciConfirm,
 // or the router auto-reverts if the browser cannot reach it in time.
 import { writable } from 'svelte/store';
-import { call, uciConfirm, uciRollback } from './ubus';
+import { defaultUbusClient, type UbusClient } from './ubus';
 import { isIpv4 } from './validate';
 import { toast } from './toast';
 
@@ -44,12 +44,14 @@ export const confirmState = writable<ConfirmState>({ ...IDLE_STATE });
 let timer: ReturnType<typeof setInterval> | undefined;
 let onKeepCb: (() => void) | null = null;
 let onRevertCb: (() => void) | null = null;
+let activeClient: UbusClient = defaultUbusClient;
+let activeConfigs: string[] = [];
 let activeRunId = 0;
 let curSeconds = 0;
 
-async function verifyReachable(): Promise<boolean> {
+async function verifyReachable(client: UbusClient = activeClient): Promise<boolean> {
   try {
-    await call('session', 'access', {}, { timeoutMs: 4000, retries: 0 });
+    await client.call('session', 'access', {}, { timeoutMs: 4000, retries: 0 });
     return true;
   } catch {
     return false;
@@ -65,16 +67,17 @@ function stopTimer() {
 
 export function startRollbackConfirm(
   label: string,
-  opts: { timeout?: number; warnings?: string[]; newIp?: string; confirmQuery?: Record<string, string>; onKeep?: () => void; onRevert?: () => void } = {}
+  opts: { timeout?: number; warnings?: string[]; newIp?: string; confirmQuery?: Record<string, string>; client?: UbusClient; configs?: string[]; onKeep?: () => void; onRevert?: () => void } = {}
 ) {
   // If a previous confirmation was still open, finish confirming it in the background
   // without clobbering the newly registered confirmation callbacks/state.
   if (onKeepCb || onRevertCb) {
     const prevKeep = onKeepCb;
+    const prevClient = activeClient;
     onKeepCb = null;
     onRevertCb = null;
     void (async () => {
-      try { await uciConfirm(); } catch { /* ignore */ }
+      try { await prevClient.uciConfirm(); } catch { /* ignore */ }
       prevKeep?.();
     })();
   }
@@ -83,6 +86,8 @@ export function startRollbackConfirm(
   const runId = ++activeRunId;
   const timeout = Math.max(5, Math.trunc(opts.timeout ?? 90));
   curSeconds = timeout;
+  activeClient = opts.client ?? defaultUbusClient;
+  activeConfigs = opts.configs ? [...opts.configs] : [];
   onKeepCb = opts.onKeep ?? null;
   onRevertCb = opts.onRevert ?? null;
 
@@ -139,8 +144,9 @@ function resetToIdle(lifecycle: ConfirmLifecycle = 'idle') {
 
 export async function keepChanges() {
   const runId = activeRunId;
+  const client = activeClient;
   confirmState.update((s) => ({ ...s, probing: true }));
-  const ok = await verifyReachable();
+  const ok = await verifyReachable(client);
   if (runId !== activeRunId) return;
   if (!ok) {
     confirmState.update((s) => ({ ...s, probing: false, reachable: false }));
@@ -151,7 +157,7 @@ export async function keepChanges() {
   onRevertCb = null;
   resetToIdle('confirmed');
   try {
-    await uciConfirm();
+    await client.uciConfirm();
   } catch (e: any) {
     if (e?.code !== 4 && e?.code !== 5) {
       confirmState.update((s) => ({ ...s, lifecycle: 'failed' }));
@@ -167,14 +173,28 @@ export async function revertChanges() {
 
 async function doRevert(runId = activeRunId) {
   if (runId !== activeRunId) return;
+  const client = activeClient;
+  const configs = activeConfigs;
   const cb = onRevertCb;
+  activeConfigs = [];
   onKeepCb = null;
   onRevertCb = null;
   resetToIdle('rolled-back');
   try {
-    await uciRollback();
+    await client.uciRollback();
   } catch {
     /* router auto-reverts on its own timer */
+  }
+  // rpcd rollback restores config files AND re-populates session staging; clear restored
+  // staged edits before reloading UI state so they don't re-apply on the next save.
+  try {
+    if (configs.length) {
+      for (const cfg of configs) await client.uciRevert(cfg).catch(() => {});
+    } else {
+      await client.uciRevert();
+    }
+  } catch {
+    /* ignore */
   }
   cb?.();
 }

@@ -1,5 +1,5 @@
 // Package + firmware + flash space + install/remove/upgrade via apk (OpenWrt 25.12+).
-import { call } from './ubus';
+import { defaultUbusClient, type UbusClient } from './ubus';
 import { isPkgName } from './validate';
 
 export interface FwInfo { firmware: string; kernel: string; target: string; }
@@ -51,8 +51,8 @@ function notableFor(name: string): NotableApp | undefined {
   return undefined;
 }
 
-export async function getFirmware(): Promise<FwInfo> {
-  const b = await call<any>('system', 'board');
+export async function getFirmware(client: UbusClient = defaultUbusClient): Promise<FwInfo> {
+  const b = await client.call<any>('system', 'board');
   const rel = b?.release ?? {};
   return {
     firmware: rel.description || [rel.distribution, rel.version].filter(Boolean).join(' ') || 'OpenWRT',
@@ -62,9 +62,9 @@ export async function getFirmware(): Promise<FwInfo> {
 }
 
 /** Read free overlay/root space via system.info `root` (procd reports KiB) or `storage` fallback. */
-export async function getFreeFlashKb(): Promise<number | null> {
+export async function getFreeFlashKb(client: UbusClient = defaultUbusClient): Promise<number | null> {
   try {
-    const info = await call<any>('system', 'info');
+    const info = await client.call<any>('system', 'info');
     if (info?.root?.avail != null || info?.root?.free != null) {
       return Math.round(Number(info.root.avail ?? info.root.free));
     }
@@ -73,9 +73,9 @@ export async function getFreeFlashKb(): Promise<number | null> {
   return null;
 }
 
-async function exec(command: string, params: string[], timeoutMs = 45_000): Promise<{ ok: boolean; out: string }> {
+async function exec(command: string, params: string[], timeoutMs = 45_000, client: UbusClient = defaultUbusClient): Promise<{ ok: boolean; out: string }> {
   try {
-    const r = await call<any>('file', 'exec', { command, params }, { timeoutMs, retries: 0 });
+    const r = await client.call<any>('file', 'exec', { command, params }, { timeoutMs, retries: 0 });
     const ok = r?.code === 0 || r?.code === undefined;
     const out = [r?.stdout, r?.stderr].filter(Boolean).join('\n').trim();
     return { ok, out };
@@ -94,9 +94,9 @@ function parseApk(out: string, installed = true): Pkg[] {
   return pkgs;
 }
 
-async function tryListApk(): Promise<{ pm: 'apk'; pkgs: Pkg[] } | null> {
+async function tryListApk(client: UbusClient = defaultUbusClient): Promise<{ pm: 'apk'; pkgs: Pkg[] } | null> {
   for (const args of [['list', '--installed'], ['list', '-I']]) {
-    const r = await exec('apk', args, 15_000);
+    const r = await exec('apk', args, 15_000, client);
     if (r.ok && r.out) {
       const pkgs = parseApk(r.out, true);
       if (pkgs.length) return { pm: 'apk', pkgs };
@@ -105,12 +105,12 @@ async function tryListApk(): Promise<{ pm: 'apk'; pkgs: Pkg[] } | null> {
   return null;
 }
 
-async function detectAndList(): Promise<{ pm: 'apk' | null; pkgs: Pkg[] }> {
-  return (await tryListApk()) ?? { pm: null, pkgs: [] };
+async function detectAndList(client: UbusClient = defaultUbusClient): Promise<{ pm: 'apk' | null; pkgs: Pkg[] }> {
+  return (await tryListApk(client)) ?? { pm: null, pkgs: [] };
 }
 
-export async function listPackages(): Promise<SoftwareList> {
-  const { pm, pkgs } = await detectAndList();
+export async function listPackages(client: UbusClient = defaultUbusClient): Promise<SoftwareList> {
+  const { pm, pkgs } = await detectAndList(client);
   if (pm) {
     pkgs.sort((a, b) => {
       if (!!a.notable !== !!b.notable) return a.notable ? -1 : 1;
@@ -132,29 +132,29 @@ export async function listPackages(): Promise<SoftwareList> {
   };
 }
 
-export async function refreshPackageFeed(_pm: 'apk' = 'apk'): Promise<{ ok: boolean; log: string }> {
-  const r = await exec('apk', ['update'], 45_000);
+export async function refreshPackageFeed(_pm: 'apk' = 'apk', client: UbusClient = defaultUbusClient): Promise<{ ok: boolean; log: string }> {
+  const r = await exec('apk', ['update'], 45_000, client);
   return { ok: r.ok, log: r.out };
 }
 
-export async function searchAvailablePackages(_pm: 'apk' = 'apk', query: string): Promise<Pkg[]> {
+export async function searchAvailablePackages(_pm: 'apk' = 'apk', query: string, client: UbusClient = defaultUbusClient): Promise<Pkg[]> {
   const q = query.trim();
   if (!isPkgName(q)) return [];
-  const r = await exec('apk', ['search', q], 20_000);
+  const r = await exec('apk', ['search', q], 20_000, client);
   if (!r.out) return [];
   return parseApk(r.out, false);
 }
 
-export async function installPackage(_pm: 'apk' = 'apk', name: string): Promise<{ ok: boolean; log: string }> {
+export async function installPackage(_pm: 'apk' = 'apk', name: string, client: UbusClient = defaultUbusClient): Promise<{ ok: boolean; log: string }> {
   const clean = name.trim();
   if (!isPkgName(clean)) throw new Error('Invalid package name');
-  const r = await exec('apk', ['add', clean], 60_000);
+  const r = await exec('apk', ['add', clean], 60_000, client);
   return { ok: r.ok, log: r.out };
 }
 
-export async function removePackage(_pm: 'apk' = 'apk', name: string): Promise<{ ok: boolean; log: string }> {
+export async function removePackage(_pm: 'apk' = 'apk', name: string, client: UbusClient = defaultUbusClient): Promise<{ ok: boolean; log: string }> {
   const clean = name.trim();
   if (!isPkgName(clean)) throw new Error('Invalid package name');
-  const r = await exec('apk', ['del', clean], 45_000);
+  const r = await exec('apk', ['del', clean], 45_000, client);
   return { ok: r.ok, log: r.out };
 }

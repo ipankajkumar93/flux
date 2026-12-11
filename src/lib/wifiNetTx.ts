@@ -1,5 +1,5 @@
 // Shared UCI transaction guards and helpers for isolated Wi-Fi networks (Guest Wi-Fi & IoT Wi-Fi).
-import { findExternalUciChanges, uciApplyRollback, uciRevert } from './ubus';
+import { defaultUbusClient, type UbusClient } from './ubus';
 
 export function asStringArray(v: unknown): string[] {
   if (Array.isArray(v)) return v.map(String).filter(Boolean);
@@ -23,8 +23,13 @@ export function generateWifiPassphrase(): string {
   ].join('');
 }
 
-export async function runWifiNetTx(label: string, configs: string[], fn: () => Promise<void>): Promise<void> {
-  const external = await findExternalUciChanges(configs);
+export async function runWifiNetTx(
+  label: string,
+  configs: string[],
+  fn: () => Promise<void>,
+  client: UbusClient = defaultUbusClient
+): Promise<void> {
+  const external = await client.findExternalUciChanges(configs);
   const dirty = Object.keys(external);
   if (dirty.length) {
     throw new Error(
@@ -33,9 +38,9 @@ export async function runWifiNetTx(label: string, configs: string[], fn: () => P
   }
   try {
     await fn();
-    await uciApplyRollback();
+    await client.uciApplyRollback();
   } catch (e) {
-    for (const c of configs) await uciRevert(c).catch(() => {});
+    for (const c of configs) await client.uciRevert(c).catch(() => {});
     throw e;
   }
 }

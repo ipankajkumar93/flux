@@ -59,7 +59,7 @@ async function main() {
       );
       return;
     }
-    process.stdout.write('{}');
+    process.stdout.write(JSON.stringify({ decision: 'ask' }));
     return;
   }
 

@@ -1,4 +1,4 @@
-import { call, uciGet, uciSet, uciAdd, uciDelete, uciApply, uciApplyRollback } from './ubus';
+import { call, defaultUbusClient, uciGet, uciSet, uciAdd, uciDelete, uciApply, uciApplyRollback, type UbusClient } from './ubus';
 import { isIfname, prefixToMask, subnetsOverlap } from './validate';
 import { collectExistingSubnets } from './segmentsModel';
 
@@ -83,10 +83,10 @@ function toArr(v: unknown): string[] {
   return [];
 }
 
-export async function loadLan(): Promise<LanCfg> {
+export async function loadLan(client: UbusClient = defaultUbusClient): Promise<LanCfg> {
   const [n, d] = await Promise.all([
-    call<any>('uci', 'get', { config: 'network', section: 'lan' }).catch(() => ({ values: {} })),
-    call<any>('uci', 'get', { config: 'dhcp', section: 'lan' }).catch(() => ({ values: {} }))
+    client.call<any>('uci', 'get', { config: 'network', section: 'lan' }).catch(() => ({ values: {} })),
+    client.call<any>('uci', 'get', { config: 'dhcp', section: 'lan' }).catch(() => ({ values: {} }))
   ]);
   const nv = n?.values ?? {};
   const dv = d?.values ?? {};
@@ -105,10 +105,10 @@ export async function loadLan(): Promise<LanCfg> {
   };
 }
 
-export async function saveLan(c: LanCfg): Promise<void> {
+export async function saveLan(c: LanCfg, client: UbusClient = defaultUbusClient): Promise<void> {
   const [netRes, ifaceDump] = await Promise.all([
-    call<any>('uci', 'get', { config: 'network' }).catch(() => ({ values: {} })),
-    call<any>('network.interface', 'dump').catch(() => null)
+    client.call<any>('uci', 'get', { config: 'network' }).catch(() => ({ values: {} })),
+    client.call<any>('network.interface', 'dump').catch(() => null)
   ]);
   const netVals = netRes?.values ?? netRes ?? {};
   const existing = collectExistingSubnets(
@@ -125,7 +125,7 @@ export async function saveLan(c: LanCfg): Promise<void> {
   const prevMask = prevRaw.includes('/') ? prefixToMask(+prevRaw.split('/')[1]) : (text(netVals.lan?.netmask) || '255.255.255.0');
   const expectIpChange = Boolean(prevIp && (prevIp !== c.ipaddr.trim() || prevMask !== c.netmask.trim()));
 
-  await uciSet('network', 'lan', { proto: 'static', ipaddr: c.ipaddr.trim(), netmask: c.netmask.trim() });
+  await client.uciSet('network', 'lan', { proto: 'static', ipaddr: c.ipaddr.trim(), netmask: c.netmask.trim() });
   const dv: Record<string, unknown> = c.dhcp
     ? {
         ignore: '0',
@@ -144,11 +144,11 @@ export async function saveLan(c: LanCfg): Promise<void> {
     const dnsList = c.dhcpDnsOption.trim().split(/[\s,;]+/).filter(Boolean);
     if (dnsList.length) dv.dhcp_option = [`6,${dnsList.join(',')}`];
   }
-  await uciSet('dhcp', 'lan', dv);
+  await client.uciSet('dhcp', 'lan', dv);
   if (!c.dhcp || !c.dhcpDnsOption || !c.dhcpDnsOption.trim().split(/[\s,;]+/).filter(Boolean).length) {
-    await uciDelete('dhcp', 'lan', 'dhcp_option').catch(() => {});
+    await client.uciDelete('dhcp', 'lan', 'dhcp_option').catch(() => {});
   }
-  await uciApplyRollback(120, expectIpChange);
+  await client.uciApplyRollback(120, expectIpChange);
 }
 
 export async function loadDnsAndRecords(): Promise<{
@@ -289,8 +289,8 @@ export async function addBridgeVlan(device: string, vlan: string, ports: string[
   await uciApplyRollback();
 }
 
-export async function loadInterfaces(): Promise<NetInterfaceStatus[]> {
-  const r = await call<{ interface?: any[] }>('network.interface', 'dump', {});
+export async function loadInterfaces(client: UbusClient = defaultUbusClient): Promise<NetInterfaceStatus[]> {
+  const r = await client.call<{ interface?: any[] }>('network.interface', 'dump', {});
   const list = Array.isArray(r?.interface) ? r.interface : [];
   return list.map((iface) => {
     const v4 = Array.isArray(iface['ipv4-address'])
@@ -312,12 +312,12 @@ export async function loadInterfaces(): Promise<NetInterfaceStatus[]> {
   }).filter((x) => x.name);
 }
 
-export async function interfaceAction(name: string, action: 'up' | 'down' | 'restart'): Promise<void> {
+export async function interfaceAction(name: string, action: 'up' | 'down' | 'restart', client: UbusClient = defaultUbusClient): Promise<void> {
   if (!isIfname(name)) throw new Error('Invalid interface name');
   if (action === 'restart') {
-    await call(`network.interface.${name}`, 'down', {}, { retries: 0 });
-    await call(`network.interface.${name}`, 'up', {}, { retries: 0 });
+    await client.call(`network.interface.${name}`, 'down', {}, { retries: 0 });
+    await client.call(`network.interface.${name}`, 'up', {}, { retries: 0 });
   } else {
-    await call(`network.interface.${name}`, action, {}, { retries: 0 });
+    await client.call(`network.interface.${name}`, action, {}, { retries: 0 });
   }
 }

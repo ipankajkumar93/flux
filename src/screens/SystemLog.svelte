@@ -2,6 +2,8 @@
   import { onMount, onDestroy, tick } from 'svelte';
   import { call } from '../lib/ubus';
   import { getLog, LOG_LEVELS, logLevelClass, logTimeMs, formatClock, type LogEntry } from '../lib/net';
+  import Icon from '../components/Icon.svelte';
+  import AutoRefreshBadge from '../components/AutoRefreshBadge.svelte';
   import LuciMap from '../components/LuciMap.svelte';
 
   type Tab = 'syslog' | 'dmesg' | 'net';
@@ -18,12 +20,14 @@
   let maxLevel = 7;
   let follow = true;
   let copied = false;
+  let lastLogAt = 0;
   let listEl: HTMLDivElement;
   let timer: ReturnType<typeof setInterval> | undefined;
 
   async function loadSyslog() {
     try {
       entries = await getLog(300);
+      lastLogAt = Date.now();
       error = '';
       if (follow) { await tick(); listEl?.scrollTo({ top: listEl.scrollHeight }); }
     } catch { error = 'Could not read the system log from the router.'; }
@@ -117,7 +121,7 @@
 
 {#if tab === 'net'}
   <div class="panel" style="margin-bottom:16px">
-    <div class="panel-h"><h2>Active Routes</h2><span class="sub">{routes.length}</span></div>
+    <div class="panel-h"><h2>Active Routes <span class="cnt-pill">{routes.length}</span></h2></div>
     <div style="overflow-x:auto"><table class="clients">
       <thead><tr><th>Interface</th><th>Destination</th><th>Gateway</th></tr></thead>
       <tbody>
@@ -127,7 +131,7 @@
     </table></div>
   </div>
   <div class="panel">
-    <div class="panel-h"><h2>ARP Neighbor Table</h2><span class="sub">{arpRows.length}</span></div>
+    <div class="panel-h"><h2>ARP Neighbor Table <span class="cnt-pill">{arpRows.length}</span></h2></div>
     <div style="overflow-x:auto"><table class="clients">
       <thead><tr><th>IP Address</th><th>MAC Address</th><th>Interface</th><th>State</th></tr></thead>
       <tbody>
@@ -149,8 +153,9 @@
             <option value={3}>Errors only</option>
           </select>
           <label class="followlbl"><input type="checkbox" bind:checked={follow} /> Follow</label>
+          <AutoRefreshBadge intervalLabel="3s" active={follow} updatedAt={lastLogAt} />
         {/if}
-        <button class="btn sm" on:click={() => (tab === 'syslog' ? loadSyslog() : loadDmesg())}>Refresh</button>
+        <button class="btn sm" on:click={() => (tab === 'syslog' ? loadSyslog() : loadDmesg())}><Icon name="i-refresh" size={14} /> Refresh</button>
         <button class="btn sm" on:click={copyVisible}>{copied ? 'Copied' : 'Copy'}</button>
       </div>
     </div>

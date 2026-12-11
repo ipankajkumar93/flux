@@ -1,5 +1,5 @@
 // Guest Wi-Fi: manage guest wifi-ifaces, and provision isolated dual/single-band guest stack.
-import { call, uciAdd, uciDelete, uciSet } from './ubus';
+import { defaultUbusClient, type UbusClient } from './ubus';
 import { loadWireless, type WBand } from './wireless';
 import { findSubnetClash, suggestFreeSubnet } from './segmentsModel';
 import { generateWifiPassphrase, runWifiNetTx } from './wifiNetTx';
@@ -29,13 +29,13 @@ export interface GuestState {
   suggestedFreeIp: string;
 }
 
-export async function loadGuestState(): Promise<GuestState> {
+export async function loadGuestState(client: UbusClient = defaultUbusClient): Promise<GuestState> {
   const [wl, netRes, dhcpRes, ifaceDump, radios] = await Promise.all([
-    call<any>('uci', 'get', { config: 'wireless' }),
-    call<any>('uci', 'get', { config: 'network' }).catch(() => ({})),
-    call<any>('uci', 'get', { config: 'dhcp' }).catch(() => ({})),
-    call<any>('network.interface', 'dump').catch(() => null),
-    loadWireless()
+    client.call<any>('uci', 'get', { config: 'wireless' }),
+    client.call<any>('uci', 'get', { config: 'network' }).catch(() => ({})),
+    client.call<any>('uci', 'get', { config: 'dhcp' }).catch(() => ({})),
+    client.call<any>('network.interface', 'dump').catch(() => null),
+    loadWireless(client)
   ]);
   const bandByDev: Record<string, { band: WBand; label: string }> = {};
   for (const r of radios) bandByDev[r.id] = { band: r.band, label: r.bandLabel };
@@ -82,26 +82,26 @@ export async function loadGuestState(): Promise<GuestState> {
   };
 }
 
-export async function renumberGuestSubnet(targetIp?: string): Promise<string> {
+export async function renumberGuestSubnet(targetIp?: string, client: UbusClient = defaultUbusClient): Promise<string> {
   let chosen = targetIp?.trim() || '';
   await runWifiNetTx('Guest Wi-Fi', ['network'], async () => {
     const [netRes, ifaceDump] = await Promise.all([
-      call<any>('uci', 'get', { config: 'network' }).catch(() => ({})),
-      call<any>('network.interface', 'dump').catch(() => null)
+      client.call<any>('uci', 'get', { config: 'network' }).catch(() => ({})),
+      client.call<any>('network.interface', 'dump').catch(() => null)
     ]);
     const netVals = netRes?.values ?? netRes ?? {};
     const ip = chosen || suggestFreeSubnet({ network: netVals, dhcp: {}, wireless: {}, firewall: {} }, 2, ifaceDump);
     chosen = ip;
-    await uciSet('network', 'guest', { ipaddr: ip, netmask: '255.255.255.0' });
-  });
+    await client.uciSet('network', 'guest', { ipaddr: ip, netmask: '255.255.255.0' });
+  }, client);
   return chosen;
 }
 
-export async function loadGuests(): Promise<GuestNet[]> {
-  return (await loadGuestState()).guests;
+export async function loadGuests(client: UbusClient = defaultUbusClient): Promise<GuestNet[]> {
+  return (await loadGuestState(client)).guests;
 }
 
-export async function saveGuest(g: GuestNet): Promise<void> {
+export async function saveGuest(g: GuestNet, client: UbusClient = defaultUbusClient): Promise<void> {
   const clearKey = g.encryption === 'none' || g.encryption === 'owe';
   await runWifiNetTx('Guest Wi-Fi', ['wireless'], async () => {
     const vals: Record<string, unknown> = {
@@ -111,29 +111,34 @@ export async function saveGuest(g: GuestNet): Promise<void> {
       isolate: g.isolate ? '1' : '0'
     };
     if (!clearKey) vals.key = g.key;
-    await uciSet('wireless', g.ifaceId, vals);
-    if (clearKey) await uciDelete('wireless', g.ifaceId, 'key').catch(() => {});
-  });
+    await client.uciSet('wireless', g.ifaceId, vals);
+    if (clearKey) await client.uciDelete('wireless', g.ifaceId, 'key').catch(() => {});
+  }, client);
 }
 
-export async function setAllGuestsEnabled(list: GuestNet[], enabled: boolean): Promise<void> {
+export async function setAllGuestsEnabled(list: GuestNet[], enabled: boolean, client: UbusClient = defaultUbusClient): Promise<void> {
   const disabled = enabled ? '0' : '1';
   await runWifiNetTx('Guest Wi-Fi', ['wireless'], async () => {
     for (const g of list) {
-      await uciSet('wireless', g.ifaceId, { disabled });
+      await client.uciSet('wireless', g.ifaceId, { disabled });
     }
-  });
+  }, client);
 }
 
-export async function createGuest(ssid = 'OpenWrt-Guest', key = generateWifiPassphrase(), encryption = 'sae-mixed'): Promise<void> {
+export async function createGuest(
+  ssid = 'OpenWrt-Guest',
+  key = generateWifiPassphrase(),
+  encryption = 'sae-mixed',
+  client: UbusClient = defaultUbusClient
+): Promise<void> {
   await runWifiNetTx('Guest Wi-Fi', ['network', 'dhcp', 'firewall', 'wireless'], async () => {
     const [netRes, dhcpRes, fwRes, wlRes, ifaceDump, radios] = await Promise.all([
-      call<any>('uci', 'get', { config: 'network' }).catch(() => ({})),
-      call<any>('uci', 'get', { config: 'dhcp' }).catch(() => ({})),
-      call<any>('uci', 'get', { config: 'firewall' }).catch(() => ({})),
-      call<any>('uci', 'get', { config: 'wireless' }).catch(() => ({})),
-      call<any>('network.interface', 'dump').catch(() => null),
-      loadWireless()
+      client.call<any>('uci', 'get', { config: 'network' }).catch(() => ({})),
+      client.call<any>('uci', 'get', { config: 'dhcp' }).catch(() => ({})),
+      client.call<any>('uci', 'get', { config: 'firewall' }).catch(() => ({})),
+      client.call<any>('uci', 'get', { config: 'wireless' }).catch(() => ({})),
+      client.call<any>('network.interface', 'dump').catch(() => null),
+      loadWireless(client)
     ]);
 
     const netVals = netRes?.values ?? netRes ?? {};
@@ -142,7 +147,7 @@ export async function createGuest(ssid = 'OpenWrt-Guest', key = generateWifiPass
     const wlVals = wlRes?.values ?? wlRes ?? {};
 
     if (!netVals.br_guest) {
-      await uciAdd('network', 'device', 'br_guest', {
+      await client.uciAdd('network', 'device', 'br_guest', {
         name: 'br-guest',
         type: 'bridge',
         bridge_empty: '1'
@@ -150,7 +155,7 @@ export async function createGuest(ssid = 'OpenWrt-Guest', key = generateWifiPass
     }
     if (!netVals.guest) {
       const ipaddr = suggestFreeSubnet({ network: netVals, dhcp: {}, wireless: {}, firewall: {} }, 2, ifaceDump);
-      await uciAdd('network', 'interface', 'guest', {
+      await client.uciAdd('network', 'interface', 'guest', {
         proto: 'static',
         device: 'br-guest',
         ipaddr,
@@ -158,7 +163,7 @@ export async function createGuest(ssid = 'OpenWrt-Guest', key = generateWifiPass
       });
     }
     if (!dhcpVals.guest) {
-      await uciAdd('dhcp', 'dhcp', 'guest', {
+      await client.uciAdd('dhcp', 'dhcp', 'guest', {
         interface: 'guest',
         start: '100',
         limit: '150',
@@ -166,7 +171,7 @@ export async function createGuest(ssid = 'OpenWrt-Guest', key = generateWifiPass
       });
     }
     if (!fwVals.guest) {
-      await uciAdd('firewall', 'zone', 'guest', {
+      await client.uciAdd('firewall', 'zone', 'guest', {
         name: 'guest',
         network: ['guest'],
         input: 'REJECT',
@@ -178,13 +183,13 @@ export async function createGuest(ssid = 'OpenWrt-Guest', key = generateWifiPass
       (s) => s?.['.type'] === 'forwarding' && String(s.src ?? '') === 'guest' && String(s.dest ?? '') === 'wan'
     );
     if (!hasWanFwd) {
-      await uciAdd('firewall', 'forwarding', fwVals.guest_wan ? undefined : 'guest_wan', {
+      await client.uciAdd('firewall', 'forwarding', fwVals.guest_wan ? undefined : 'guest_wan', {
         src: 'guest',
         dest: 'wan'
       });
     }
     if (!fwVals.guest_dhcp_dns) {
-      await uciAdd('firewall', 'rule', 'guest_dhcp_dns', {
+      await client.uciAdd('firewall', 'rule', 'guest_dhcp_dns', {
         name: 'Guest-DHCP-DNS',
         src: 'guest',
         proto: ['tcp', 'udp'],
@@ -207,7 +212,7 @@ export async function createGuest(ssid = 'OpenWrt-Guest', key = generateWifiPass
       while (existing.has(`wifinet${idx}`)) idx++;
       const secName = `wifinet${idx}`;
       existing.add(secName);
-      await uciAdd('wireless', 'wifi-iface', secName, {
+      await client.uciAdd('wireless', 'wifi-iface', secName, {
         device: rad.id,
         mode: 'ap',
         network: 'guest',
@@ -220,5 +225,5 @@ export async function createGuest(ssid = 'OpenWrt-Guest', key = generateWifiPass
         isolate: '1'
       });
     }
-  });
+  }, client);
 }

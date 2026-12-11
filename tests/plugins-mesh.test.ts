@@ -136,7 +136,7 @@ test('mesh.js plugin renders controller/standalone views, handles join validatio
   await new Promise((r) => setTimeout(r, 20));
   assert.doesNotMatch(html, /<h2>Role<\/h2>/);
   assert.doesNotMatch(html, /Add another router/);
-  assert.doesNotMatch(html, /Make this the main router/);
+  assert.doesNotMatch(html, /Make this the (main router|Gateway)/);
   assert.doesNotMatch(html, /Join an existing mesh/);
   assert.doesNotMatch(html, /mx-copy/);
   assert.doesNotMatch(html, /mx-code/);
@@ -145,7 +145,7 @@ test('mesh.js plugin renders controller/standalone views, handles join validatio
   assert.equal(leftMeshCalls, 1);
   if (typeof cleanup === 'function') cleanup();
 
-  // 4. Agent (mesh point) node omits Role card, "Make this the main router", and "Join an existing mesh", keeping red Leave Mesh
+  // 4. Agent (mesh point) node omits Role card, "Make this the Gateway", and "Join an existing mesh", keeping red Leave Mesh
   cleanup = meshPlugin.mount(ctrlContainer, {
     ubus: {
       call: async (obj: string, method: string) => {
@@ -157,7 +157,9 @@ test('mesh.js plugin renders controller/standalone views, handles join validatio
           return {
             nodes: [
               { name: 'main', ip: '192.168.1.1', role: 'controller', self: false },
-              { name: 'sat', ip: '192.168.1.2', role: 'agent', self: true }
+              { name: 'sat', ip: '192.168.1.2', role: 'agent', self: true },
+              { name: 'loft-ap', ip: '192.168.1.5', role: 'agent', backhaul: 'wireless', signal: -60, self: false },
+              { name: 'mon-ap', ip: '192.168.1.3', role: 'agent', mode: 'monitor', self: false }
             ]
           };
         }
@@ -167,10 +169,13 @@ test('mesh.js plugin renders controller/standalone views, handles join validatio
     toast: (m: string) => toasts.push(m)
   });
   await new Promise((r) => setTimeout(r, 20));
-  assert.match(html, /Mesh point/);
+  assert.match(html, /Adopted AP/);
+  assert.match(html, /Wireless \(-60dBm\)/);
+  assert.doesNotMatch(html, /mon-ap/);
+  assert.doesNotMatch(html, /Monitored AP/);
   assert.doesNotMatch(html, /<h2>Role<\/h2>/);
   assert.match(html, /class="btn sm danger mx-leave"[^>]*>Leave Mesh<\/button>/);
-  assert.doesNotMatch(html, /Make this the main router/);
+  assert.doesNotMatch(html, /Make this the (main router|Gateway)/);
   assert.doesNotMatch(html, /mx-makemain/);
   assert.doesNotMatch(html, /Join an existing mesh/);
   assert.doesNotMatch(html, /mx-join/);
@@ -178,32 +183,37 @@ test('mesh.js plugin renders controller/standalone views, handles join validatio
   if (typeof cleanup === 'function') cleanup();
 });
 
-test('Beacons.svelte hosts two-step Adopt/Monitor modal, Added routers list, and mockUbus monitor mode', async () => {
+test('Beacons.svelte hosts two-step Adopt/Monitor modal, Beacons in network list, and mockUbus monitor mode', async () => {
   const beaconsSrc = readFileSync(join(process.cwd(), 'src/screens/Beacons.svelte'), 'utf8');
   assert.match(beaconsSrc, /Add another router/);
   assert.doesNotMatch(beaconsSrc, /Add or join a router/);
   assert.doesNotMatch(beaconsSrc, /Switch to Wired Access Point mode/);
-  assert.match(beaconsSrc, /Make this the main router/);
+  assert.match(beaconsSrc, /Make this the Gateway/);
   assert.match(beaconsSrc, /makeMainRouter/);
   assert.match(beaconsSrc, /'flux\.mesh', 'set_role'/);
-  assert.match(beaconsSrc, /Open Beacons → <b>Join an existing mesh<\/b>/);
+  assert.match(beaconsSrc, /Beacons → Join an existing mesh/);
   assert.match(beaconsSrc, /Join an existing mesh/);
   assert.match(beaconsSrc, /call<MeshStatus>\('flux\.mesh', 'status'/);
   assert.match(beaconsSrc, /meshStatus\?\.role === 'controller'/);
   assert.match(beaconsSrc, /meshStatus\?\.role === 'agent'/);
   assert.match(beaconsSrc, /beacon-join-code/);
   assert.match(beaconsSrc, /beacon-join-input/);
-  assert.match(beaconsSrc, /copyJoinCode/);
+  assert.match(beaconsSrc, /beacon-join-pin/);
+  assert.match(beaconsSrc, /copyText/);
   assert.match(beaconsSrc, /openJoinModal/);
   assert.match(beaconsSrc, /cancelJoinModal/);
   assert.match(beaconsSrc, /runMonitorJoin/);
   assert.match(beaconsSrc, /runAdoptJoin/);
   assert.match(beaconsSrc, /joinStep = 'choose'/);
   assert.match(beaconsSrc, /joinStep = 'adopt'/);
-  assert.match(beaconsSrc, />Adopt</);
-  assert.match(beaconsSrc, />Monitor</);
+  // Button order: Adopt | Monitor | Cancel
+  const adoptIdx = beaconsSrc.indexOf('>Adopt</button>');
+  const monIdx = beaconsSrc.indexOf("joining ? 'Adding…' : 'Monitor'");
+  const cancelIdx = beaconsSrc.indexOf('>Cancel</button>');
+  assert.ok(adoptIdx > 0 && monIdx > adoptIdx && cancelIdx > monIdx, 'Modal button order should be Adopt | Monitor | Cancel');
   assert.match(beaconsSrc, /Add to Mesh/);
-  assert.match(beaconsSrc, /Added routers/);
+  assert.match(beaconsSrc, /Beacons in network/);
+  assert.match(beaconsSrc, /Monitored AP/);
   assert.match(beaconsSrc, />Manage</);
   assert.match(beaconsSrc, />Remove</);
   assert.match(beaconsSrc, /monitor_join/);
@@ -212,23 +222,41 @@ test('Beacons.svelte hosts two-step Adopt/Monitor modal, Added routers list, and
   assert.match(beaconsSrc, /isIpv4/);
   assert.match(beaconsSrc, /\$session\.readOnly/);
   assert.match(beaconsSrc, /<LuciMap/);
+  assert.doesNotMatch(beaconsSrc, /Access Point Fleet Control/);
+  assert.ok(
+    beaconsSrc.indexOf('<h2>Add another router</h2>') < beaconsSrc.indexOf('Beacons in network'),
+    'Add another router card should appear at top before Beacons in network'
+  );
+  assert.equal((beaconsSrc.match(/on:click=\{rotatePinAndCode\}/g) || []).length, 2, 'PIN and Join code should both have reload buttons');
+
+  const mapSrc = readFileSync(join(process.cwd(), 'src/screens/NetworkMap.svelte'), 'utf8');
+  assert.match(mapSrc, /label: 'Beacons'/);
+  assert.match(mapSrc, /<th>AP \/ Node<\/th>/);
+  assert.match(mapSrc, /expandedBand === 'beacons'/);
 
   const status0 = mockCall('flux.mesh', 'status', {}) as Record<string, any>;
   assert.equal(status0.role, 'controller');
-  assert.ok(typeof status0.join_code === 'string' && status0.join_code.length > 10);
+  assert.match(String(status0.pin || ''), /^\d{8}$/);
+  assert.ok(typeof status0.join_code === 'string' && status0.join_code.startsWith('FM3.'));
   const nodesCtrl = (mockCall('flux.mesh', 'nodes', {}) as Record<string, any>).nodes as any[];
   assert.ok(nodesCtrl.some((n) => !n.self && n.mode === 'adopt'));
   assert.ok(nodesCtrl.some((n) => !n.self && n.mode === 'monitor'));
 
+  const rotated = mockCall('flux.mesh', 'rotate_pin', {}) as Record<string, any>;
+  assert.equal(rotated.ok, true);
+  assert.notEqual(rotated.pin, status0.pin);
+
   mockCall('flux.mesh', 'leave', {});
   assert.equal((mockCall('flux.mesh', 'status', {}) as Record<string, any>).role, 'standalone');
-  const badJoin = mockCall('flux.mesh', 'join', { code: '' }) as Record<string, any>;
+  const badJoin = mockCall('flux.mesh', 'join', { code: '', pin: rotated.pin }) as Record<string, any>;
   assert.equal(badJoin.ok, false);
-  const monJoin = mockCall('flux.mesh', 'join', { code: status0.join_code, monitor: true }) as Record<string, any>;
+  const wrongPinJoin = mockCall('flux.mesh', 'join', { code: rotated.join_code, pin: '00000000' }) as Record<string, any>;
+  assert.equal(wrongPinJoin.ok, false);
+  const monJoin = mockCall('flux.mesh', 'join', { code: rotated.join_code, pin: rotated.pin, monitor: true }) as Record<string, any>;
   assert.equal(monJoin.ok, true);
   assert.equal(monJoin.mode, 'monitor');
   assert.equal((mockCall('flux.mesh', 'status', {}) as Record<string, any>).mode, 'monitor');
-  const adoptJoin = mockCall('flux.mesh', 'join', { code: status0.join_code, monitor: false }) as Record<string, any>;
+  const adoptJoin = mockCall('flux.mesh', 'join', { code: rotated.join_code, pin: rotated.pin, monitor: false }) as Record<string, any>;
   assert.equal(adoptJoin.ok, true);
   assert.equal(adoptJoin.mode, 'adopt');
   assert.equal((mockCall('flux.mesh', 'status', {}) as Record<string, any>).role, 'agent');
@@ -243,6 +271,17 @@ test('Beacons.svelte hosts two-step Adopt/Monitor modal, Added routers list, and
   assert.equal((mockCall('flux.mesh', 'status', {}) as Record<string, any>).roaming, false);
   mockCall('flux.mesh', 'set_roaming', { enable: true });
   assert.equal((mockCall('flux.mesh', 'status', {}) as Record<string, any>).roaming, true);
+
+  // Gateway hostname updates reflect dynamically across system.board & flux.mesh.nodes
+  mockCall('uci', 'set', { config: 'system', section: '@system[0]', values: { hostname: 'Home-Gateway' } });
+  mockCall('uci', 'apply', {});
+  assert.equal((mockCall('system', 'board', {}) as Record<string, any>).hostname, 'Home-Gateway');
+  const postNodes = (mockCall('flux.mesh', 'nodes', {}) as Record<string, any>).nodes as any[];
+  assert.equal(postNodes.find((n) => n.self)?.name, 'Home-Gateway');
+
+  const meshPluginSrc = readFileSync(join(process.cwd(), 'public/plugins/mesh/mesh.js'), 'utf8');
+  assert.match(meshPluginSrc, /Offline/);
+  assert.match(meshPluginSrc, /60000/);
 });
 
 test('mesh.js Smart Wi-Fi & Roaming configures usteer (primary), falls back to dawn, enforces bss_transition, and reverts on errors', async () => {

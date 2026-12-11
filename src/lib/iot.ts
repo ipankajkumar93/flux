@@ -1,5 +1,5 @@
 // IoT Wi-Fi: manage isolated 2.4 GHz (+ optional 5 GHz) IoT SSIDs, subnet, and firewall rules.
-import { call, uciAdd, uciDelete, uciSet } from './ubus';
+import { defaultUbusClient, type UbusClient } from './ubus';
 import { loadWireless } from './wireless';
 import { collectExistingSubnets } from './segmentsModel';
 import { isIpv4, subnetsOverlap } from './validate';
@@ -15,14 +15,14 @@ import {
 
 export type { IotNet, IotPolicy, IotSnapshot };
 
-export async function loadIot(): Promise<IotSnapshot> {
+export async function loadIot(client: UbusClient = defaultUbusClient): Promise<IotSnapshot> {
   const [wlRes, netRes, dhcpRes, fwRes, ifaceDump, radios] = await Promise.all([
-    call<any>('uci', 'get', { config: 'wireless' }),
-    call<any>('uci', 'get', { config: 'network' }),
-    call<any>('uci', 'get', { config: 'dhcp' }).catch(() => ({})),
-    call<any>('uci', 'get', { config: 'firewall' }),
-    call<any>('network.interface', 'dump').catch(() => null),
-    loadWireless()
+    client.call<any>('uci', 'get', { config: 'wireless' }),
+    client.call<any>('uci', 'get', { config: 'network' }),
+    client.call<any>('uci', 'get', { config: 'dhcp' }).catch(() => ({})),
+    client.call<any>('uci', 'get', { config: 'firewall' }),
+    client.call<any>('network.interface', 'dump').catch(() => null),
+    loadWireless(client)
   ]);
 
   return parseIotSnapshot({
@@ -35,7 +35,7 @@ export async function loadIot(): Promise<IotSnapshot> {
   });
 }
 
-export async function saveIotWifi(n: IotNet): Promise<void> {
+export async function saveIotWifi(n: IotNet, client: UbusClient = defaultUbusClient): Promise<void> {
   const clearKey = n.encryption === 'none' || n.encryption === 'owe';
   await runWifiNetTx('IoT Wi-Fi', ['wireless'], async () => {
     const vals: Record<string, unknown> = {
@@ -45,26 +45,27 @@ export async function saveIotWifi(n: IotNet): Promise<void> {
       isolate: n.isolate ? '1' : '0'
     };
     if (!clearKey) vals.key = n.key;
-    await uciSet('wireless', n.ifaceId, vals);
-    if (clearKey) await uciDelete('wireless', n.ifaceId, 'key').catch(() => {});
-  });
+    await client.uciSet('wireless', n.ifaceId, vals);
+    if (clearKey) await client.uciDelete('wireless', n.ifaceId, 'key').catch(() => {});
+  }, client);
 }
 
-export async function setAllIotEnabled(list: IotNet[], enabled: boolean): Promise<void> {
+export async function setAllIotEnabled(list: IotNet[], enabled: boolean, client: UbusClient = defaultUbusClient): Promise<void> {
   const targets = selectMasterToggleTargets(list, enabled);
   if (!targets.length) return;
   await runWifiNetTx('IoT Wi-Fi', ['wireless'], async () => {
     for (const t of targets) {
-      await uciSet('wireless', t.ifaceId, { disabled: t.disabled });
+      await client.uciSet('wireless', t.ifaceId, { disabled: t.disabled });
     }
-  });
+  }, client);
 }
 
 async function syncForwardings(
   fwValues: Record<string, any>,
   zoneName: string,
   allowWan: boolean,
-  allowLanToIot: boolean
+  allowLanToIot: boolean,
+  client: UbusClient = defaultUbusClient
 ): Promise<void> {
   const wanFwds: string[] = [];
   const lanFwds: string[] = [];
@@ -76,42 +77,45 @@ async function syncForwardings(
 
   if (allowWan) {
     if (!wanFwds.length) {
-      await uciAdd('firewall', 'forwarding', fwValues.iot_wan ? undefined : 'iot_wan', {
+      await client.uciAdd('firewall', 'forwarding', fwValues.iot_wan ? undefined : 'iot_wan', {
         src: zoneName,
         dest: 'wan'
       });
     } else {
       for (const id of wanFwds) {
         if (fwValues[id]?.enabled === '0' || fwValues[id]?.enabled === 0) {
-          await uciDelete('firewall', id, 'enabled').catch(() => {});
+          await client.uciDelete('firewall', id, 'enabled').catch(() => {});
         }
       }
     }
   } else {
-    for (const id of wanFwds) await uciDelete('firewall', id);
+    for (const id of wanFwds) await client.uciDelete('firewall', id);
   }
 
   if (allowLanToIot) {
     if (!lanFwds.length) {
-      await uciAdd('firewall', 'forwarding', fwValues.lan_iot ? undefined : 'lan_iot', {
+      await client.uciAdd('firewall', 'forwarding', fwValues.lan_iot ? undefined : 'lan_iot', {
         src: 'lan',
         dest: zoneName
       });
     } else {
       for (const id of lanFwds) {
         if (fwValues[id]?.enabled === '0' || fwValues[id]?.enabled === 0) {
-          await uciDelete('firewall', id, 'enabled').catch(() => {});
+          await client.uciDelete('firewall', id, 'enabled').catch(() => {});
         }
       }
     }
   } else {
-    for (const id of lanFwds) await uciDelete('firewall', id);
+    for (const id of lanFwds) await client.uciDelete('firewall', id);
   }
 }
 
-export async function saveIotPolicy(policy: Pick<IotPolicy, 'allowWan' | 'allowLanToIot'>): Promise<void> {
+export async function saveIotPolicy(
+  policy: Pick<IotPolicy, 'allowWan' | 'allowLanToIot'>,
+  client: UbusClient = defaultUbusClient
+): Promise<void> {
   await runWifiNetTx('IoT Wi-Fi', ['firewall'], async () => {
-    const fwRes = await call<any>('uci', 'get', { config: 'firewall' });
+    const fwRes = await client.call<any>('uci', 'get', { config: 'firewall' });
     const fw = fwRes?.values ?? fwRes ?? {};
 
     let zoneId = 'iot';
@@ -129,7 +133,7 @@ export async function saveIotPolicy(policy: Pick<IotPolicy, 'allowWan' | 'allowL
     }
 
     if (!foundZone) {
-      await uciAdd('firewall', 'zone', 'iot', {
+      await client.uciAdd('firewall', 'zone', 'iot', {
         name: 'iot',
         network: ['iot'],
         input: 'REJECT',
@@ -137,7 +141,7 @@ export async function saveIotPolicy(policy: Pick<IotPolicy, 'allowWan' | 'allowL
         forward: 'REJECT'
       });
     } else {
-      await uciSet('firewall', zoneId, {
+      await client.uciSet('firewall', zoneId, {
         input: 'REJECT',
         output: 'ACCEPT',
         forward: 'REJECT'
@@ -148,7 +152,7 @@ export async function saveIotPolicy(policy: Pick<IotPolicy, 'allowWan' | 'allowL
       (s) => s?.['.type'] === 'rule' && String(s.src ?? '') === zoneName && String(s.target ?? '') === 'ACCEPT'
     );
     if (!hasDhcpDnsRule) {
-      await uciAdd('firewall', 'rule', fw.iot_dhcp_dns ? undefined : 'iot_dhcp_dns', {
+      await client.uciAdd('firewall', 'rule', fw.iot_dhcp_dns ? undefined : 'iot_dhcp_dns', {
         name: 'IoT-DHCP-DNS',
         src: zoneName,
         proto: ['tcp', 'udp'],
@@ -157,16 +161,16 @@ export async function saveIotPolicy(policy: Pick<IotPolicy, 'allowWan' | 'allowL
       });
     }
 
-    await syncForwardings(fw, zoneName, policy.allowWan, policy.allowLanToIot);
-  });
+    await syncForwardings(fw, zoneName, policy.allowWan, policy.allowLanToIot, client);
+  }, client);
 }
 
-export async function renumberIotSubnet(targetIp?: string): Promise<string> {
+export async function renumberIotSubnet(targetIp?: string, client: UbusClient = defaultUbusClient): Promise<string> {
   let chosen = targetIp?.trim() || '';
   await runWifiNetTx('IoT Wi-Fi', ['network'], async () => {
     const [netRes, ifaceDump] = await Promise.all([
-      call<any>('uci', 'get', { config: 'network' }).catch(() => ({})),
-      call<any>('network.interface', 'dump').catch(() => null)
+      client.call<any>('uci', 'get', { config: 'network' }).catch(() => ({})),
+      client.call<any>('network.interface', 'dump').catch(() => null)
     ]);
     const netVals = netRes?.values ?? netRes ?? {};
     const existing = collectExistingSubnets({ network: netVals, dhcp: {}, wireless: {}, firewall: {} }, 'iot', ifaceDump);
@@ -177,19 +181,19 @@ export async function renumberIotSubnet(targetIp?: string): Promise<string> {
     } else {
       chosen = pickFreeIotSubnet(netVals, ifaceDump);
     }
-    await uciSet('network', 'iot', { ipaddr: chosen, netmask: '255.255.255.0' });
-  });
+    await client.uciSet('network', 'iot', { ipaddr: chosen, netmask: '255.255.255.0' });
+  }, client);
   return chosen;
 }
 
-export async function addOptional5gIot(referenceNet: IotNet, deviceId: string): Promise<void> {
+export async function addOptional5gIot(referenceNet: IotNet, deviceId: string, client: UbusClient = defaultUbusClient): Promise<void> {
   const clearKey = referenceNet.encryption === 'none' || referenceNet.encryption === 'owe';
   await runWifiNetTx('IoT Wi-Fi', ['wireless'], async () => {
-    const wlRes = await call<any>('uci', 'get', { config: 'wireless' }).catch(() => ({}));
+    const wlRes = await client.call<any>('uci', 'get', { config: 'wireless' }).catch(() => ({}));
     const existing = new Set(Object.keys(wlRes?.values ?? wlRes ?? {}));
     let idx = 0;
     while (existing.has(`wifinet${idx}`)) idx++;
-    await uciAdd('wireless', 'wifi-iface', `wifinet${idx}`, {
+    await client.uciAdd('wireless', 'wifi-iface', `wifinet${idx}`, {
       device: deviceId,
       mode: 'ap',
       network: 'iot',
@@ -203,7 +207,7 @@ export async function addOptional5gIot(referenceNet: IotNet, deviceId: string): 
       ieee80211r: '0',
       ieee80211w: '0'
     });
-  });
+  }, client);
 }
 
 export async function createIot(opts: {
@@ -214,7 +218,7 @@ export async function createIot(opts: {
   enable5g?: boolean;
   allowWan?: boolean;
   allowLanToIot?: boolean;
-} = {}): Promise<void> {
+} = {}, client: UbusClient = defaultUbusClient): Promise<void> {
   const ssid = opts.ssid ?? 'OpenWrt-IoT';
   const encryption = opts.encryption ?? 'psk2';
   const key = opts.key ?? generateWifiPassphrase();
@@ -223,12 +227,12 @@ export async function createIot(opts: {
 
   await runWifiNetTx('IoT Wi-Fi', ['network', 'dhcp', 'firewall', 'wireless'], async () => {
     const [netRes, dhcpRes, fwRes, wlRes, ifaceDump, radios] = await Promise.all([
-      call<any>('uci', 'get', { config: 'network' }).catch(() => ({})),
-      call<any>('uci', 'get', { config: 'dhcp' }).catch(() => ({})),
-      call<any>('uci', 'get', { config: 'firewall' }).catch(() => ({})),
-      call<any>('uci', 'get', { config: 'wireless' }).catch(() => ({})),
-      call<any>('network.interface', 'dump').catch(() => null),
-      loadWireless()
+      client.call<any>('uci', 'get', { config: 'network' }).catch(() => ({})),
+      client.call<any>('uci', 'get', { config: 'dhcp' }).catch(() => ({})),
+      client.call<any>('uci', 'get', { config: 'firewall' }).catch(() => ({})),
+      client.call<any>('uci', 'get', { config: 'wireless' }).catch(() => ({})),
+      client.call<any>('network.interface', 'dump').catch(() => null),
+      loadWireless(client)
     ]);
 
     const netVals = netRes?.values ?? netRes ?? {};
@@ -237,7 +241,7 @@ export async function createIot(opts: {
     const wlVals = wlRes?.values ?? wlRes ?? {};
 
     if (!netVals.br_iot) {
-      await uciAdd('network', 'device', 'br_iot', {
+      await client.uciAdd('network', 'device', 'br_iot', {
         name: 'br-iot',
         type: 'bridge',
         bridge_empty: '1'
@@ -253,7 +257,7 @@ export async function createIot(opts: {
         if (clash) throw new Error(`IoT subnet ${customIp}/24 overlaps ${clash.source} (${clash.ip}).`);
         ipaddr = customIp;
       }
-      await uciAdd('network', 'interface', 'iot', {
+      await client.uciAdd('network', 'interface', 'iot', {
         proto: 'static',
         device: 'br-iot',
         ipaddr,
@@ -261,7 +265,7 @@ export async function createIot(opts: {
       });
     }
     if (!dhcpVals.iot) {
-      await uciAdd('dhcp', 'dhcp', 'iot', {
+      await client.uciAdd('dhcp', 'dhcp', 'iot', {
         interface: 'iot',
         start: '100',
         limit: '150',
@@ -281,7 +285,7 @@ export async function createIot(opts: {
       }
     }
     if (!hasZone) {
-      await uciAdd('firewall', 'zone', 'iot', {
+      await client.uciAdd('firewall', 'zone', 'iot', {
         name: 'iot',
         network: ['iot'],
         input: 'REJECT',
@@ -290,7 +294,7 @@ export async function createIot(opts: {
       });
     }
     if (!fwVals.iot_dhcp_dns) {
-      await uciAdd('firewall', 'rule', 'iot_dhcp_dns', {
+      await client.uciAdd('firewall', 'rule', 'iot_dhcp_dns', {
         name: 'IoT-DHCP-DNS',
         src: zoneName,
         proto: ['tcp', 'udp'],
@@ -298,7 +302,7 @@ export async function createIot(opts: {
         target: 'ACCEPT'
       });
     }
-    await syncForwardings(fwVals, zoneName, allowWan, allowLanToIot);
+    await syncForwardings(fwVals, zoneName, allowWan, allowLanToIot, client);
 
     const existingWl = new Set(Object.keys(wlVals));
     const hasExisting24 = Object.values<any>(wlVals).some(
@@ -317,7 +321,7 @@ export async function createIot(opts: {
       const secName = `wifinet${idx}`;
       existingWl.add(secName);
       const is5g = rad.band === '5';
-      await uciAdd('wireless', 'wifi-iface', secName, {
+      await client.uciAdd('wireless', 'wifi-iface', secName, {
         device: rad.id,
         mode: 'ap',
         network: 'iot',
@@ -333,5 +337,5 @@ export async function createIot(opts: {
         ieee80211w: '0'
       });
     }
-  });
+  }, client);
 }

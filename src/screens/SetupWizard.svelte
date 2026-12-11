@@ -6,7 +6,8 @@
   import LuciMap from '../components/LuciMap.svelte';
   import { loadSystem, saveSystem, setPassword, loadTimezones, normalizeTimezoneChoice, TIMEZONES, type TzEntry } from '../lib/system';
   import { loadWan, saveWan, type WanCfg } from '../lib/wan';
-  import { loadWireless, syncPrimarySsidAcrossRadios, bandEncOptions, keyProblem, type WifiRadio } from '../lib/wireless';
+  import { loadCountryList, loadWireless, saveRadiosCountry, syncPrimarySsidAcrossRadios, bandEncOptions, keyProblem, type WifiRadio } from '../lib/wireless';
+  import { syncAdoptedBeacons } from '../lib/meshSync';
   import { isIpv4, isNetmask, isSsidValid, passwordProblem } from '../lib/validate';
   import { wifiQrPayload } from '../lib/qr';
   import { startRollbackConfirm } from '../lib/confirm';
@@ -19,6 +20,8 @@
   let timezones: TzEntry[] = TIMEZONES;
   let zonename = 'UTC';
   let timezone = 'UTC';
+  let countries: { code: string; name: string }[] = [];
+  let country = '';
   let newPass = '';
   let newPass2 = '';
 
@@ -68,6 +71,9 @@
       if (w) wan = w;
       radios = r;
       selectedRadioIds = r.map((x) => x.id);
+      country = r.find((x) => x.country)?.country || '';
+      const countryDev = r[0]?.ssids?.[0]?.ifname || r[0]?.id || 'radio0';
+      countries = await loadCountryList(countryDev).catch(() => []);
       if (r[0]?.ssid) ssid = r[0].ssid;
       if (r[0]?.key) wifiKey = r[0].key;
       if (r[0]?.encryption && r[0].encryption !== 'none') wifiEnc = r[0].encryption;
@@ -107,6 +113,12 @@
     step = 4;
   }
 
+  function countryLabel(code: string): string {
+    if (!code) return 'Driver default';
+    const hit = countries.find((c) => c.code === code);
+    return hit ? `${hit.code} — ${hit.name}` : code;
+  }
+
   async function finishWizard() {
     busy = true;
     try {
@@ -114,9 +126,13 @@
       await saveSystem({ ...sys, hostname: hostname.trim() || 'OpenWrt', zonename, timezone });
       if (newPass) await setPassword(newPass);
       await saveWan(wan);
-      if (selectedRadios.length) await syncPrimarySsidAcrossRadios(selectedRadios, ssid.trim(), wifiEnc, wifiKey);
+      if (selectedRadios.length) {
+        await syncPrimarySsidAcrossRadios(selectedRadios, ssid.trim(), wifiEnc, wifiKey, country, radios);
+      } else if (radios.length) {
+        await saveRadiosCountry(radios, country);
+      }
       startRollbackConfirm('Setup Wizard settings', {
-        onKeep: () => { toast('Router setup complete!'); go('map'); },
+        onKeep: () => { toast('Router setup complete!'); void syncAdoptedBeacons().catch(() => {}); go('map'); },
         onRevert: () => toast('Settings reverted', 'warning')
       });
     } catch {
@@ -146,6 +162,15 @@
   {#if step === 1}
     <div class="form-row"><div class="lbl">Hostname<small>Shown on your network and title bar (not the login username)</small></div><div class="ctl"><input type="text" bind:value={hostname} /></div></div>
     <div class="form-row"><div class="lbl">Time zone</div><div class="ctl"><select value={zonename} on:change={onTz}>{#each timezones as t}<option value={t.zonename}>{t.zonename}</option>{/each}</select></div></div>
+    <div class="form-row">
+      <div class="lbl">Country / region<small>Sets legal Wi-Fi channels and transmit power limits</small></div>
+      <div class="ctl">
+        <select bind:value={country}>
+          <option value="">Driver default</option>
+          {#each countries as c}<option value={c.code}>{c.code} — {c.name}</option>{/each}
+        </select>
+      </div>
+    </div>
     <div class="form-row"><div class="lbl">New admin password<small>Leave blank to keep current password</small></div><div class="ctl"><PasswordInput bind:value={newPass} policy={true} maxLen={128} placeholder="Minimum 12 characters" style="width:min(300px,100%);min-width:0" /></div></div>
     <div class="form-row"><div class="lbl">Confirm password</div><div class="ctl"><PasswordInput bind:value={newPass2} style="width:min(300px,100%);min-width:0" /></div></div>
     <div class="form-actions"><button class="btn primary" on:click={nextFromStep1} disabled={Boolean(newPass && (Boolean(passwordProblem(newPass, { maxLen: 128, label: 'Admin password' })) || newPass !== newPass2))}>Next: Internet ›</button></div>
@@ -228,6 +253,7 @@
       <div class="ro-box" style="width:100%">
         <div class="ro-row"><span class="ro-tag">Hostname</span><span class="ro-val mono">{hostname}</span></div>
         <div class="ro-row"><span class="ro-tag">Time zone</span><span class="ro-val">{zonename}</span></div>
+        <div class="ro-row"><span class="ro-tag">Country / region</span><span class="ro-val">{countryLabel(country)}</span></div>
         <div class="ro-row"><span class="ro-tag">Internet</span><span class="ro-val mono">{wan.proto.toUpperCase()}</span></div>
         {#if radios.length}
           <div class="ro-row"><span class="ro-tag">Wi-Fi bands</span><span class="ro-val">{selectedRadios.map((x) => x.bandLabel).join(' + ') || '—'}</span></div>

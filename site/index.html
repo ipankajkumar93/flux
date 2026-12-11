@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Flux — Modern web UI for OpenWrt 25.12+</title>
-<meta name="description" content="Flux gives OpenWrt 25.12+ routers a clean, offline-first web UI: live Network Map, 1G/2.5G/10G Physical Ports, VLAN Segments, Speed &amp; Uptime log, Parental Controls, WireGuard VPN, and anti-lockout rollback alongside LuCI.">
+<meta name="description" content="Flux gives OpenWrt 25.12+ routers a clean, offline-first web UI: live Network Map, Multi-AP Beacons fleet management, 1G/2.5G/10G Physical Ports, VLAN Segments, Speed &amp; Uptime log, Parental Controls, WireGuard VPN, and anti-lockout rollback alongside LuCI.">
 <link rel="canonical" href="https://ipankajkumar93.github.io/flux/">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
 <meta name="theme-color" content="#2e6be6">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://ipankajkumar93.github.io/flux/">
 <meta property="og:title" content="Flux — Modern OpenWrt Web UI">
-<meta property="og:description" content="Offline-first OpenWrt 25.12+ UI running alongside LuCI: visual Network Map, VLAN Segments, Speed &amp; Uptime monitoring, Parental &amp; Bandwidth controls, VPN, and timed anti-lockout rollback.">
+<meta property="og:description" content="Offline-first OpenWrt 25.12+ UI running alongside LuCI: visual Network Map, Multi-AP Beacons fleet control, VLAN Segments, Speed &amp; Uptime monitoring, Parental &amp; Bandwidth controls, VPN, and timed anti-lockout rollback.">
 <meta property="og:image" content="https://ipankajkumar93.github.io/flux/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Flux — Modern OpenWrt Web UI">
@@ -292,6 +292,7 @@
   <a href="./" aria-label="Flux home"><picture><source srcset="logo-dark.svg" media="(prefers-color-scheme: dark)"><img class="logo" src="logo.svg" alt="Flux — OpenWrt UI"></picture></a>
   <ul>
     <li class="hide"><a href="#features"><svg class="nav-ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Features</a></li>
+    <li class="hide"><a href="#beacons"><svg class="nav-ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2.5"/><path d="M8.5 8.5a5 5 0 017 0M5.5 5.5a9.5 9.5 0 0113 0M12 14.5V21"/></svg>Beacons</a></li>
     <li class="hide"><a href="#tour"><svg class="nav-ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5-4 4-3-3-6 6"/></svg>Screenshots</a></li>
     <li><a href="demo/"><svg class="nav-ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polygon points="10 8.5 16 12 10 15.5 10 8.5" fill="currentColor" stroke="none"/></svg>Live Demo</a></li>
     <li><a href="#install"><svg class="nav-ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>Install</a></li>
@@ -303,14 +304,14 @@
   <div>
     <div class="eyebrow"><span class="pulse" aria-hidden="true"></span> OpenWrt 25.12+ · Runs alongside LuCI</div>
     <h1>Router control, <em>without the maze.</em></h1>
-    <p class="lead">Flux gives OpenWrt 25.12+ routers an offline-first visual UI with plain-language workflows, VLAN Segments, Speed &amp; Uptime monitoring, LED Config, and timed anti-lockout rollback over native <code>ubus</code>, <code>rpcd</code>, and UCI.</p>
+    <p class="lead">Flux gives OpenWrt 25.12+ routers an offline-first visual UI with Multi-AP <b>Beacons</b> fleet control, plain-language workflows, VLAN Segments, Speed &amp; Uptime monitoring, Config Health checks, and timed anti-lockout rollback over native <code>ubus</code>, <code>rpcd</code>, and UCI.</p>
     <div class="cta">
       <a class="btn btn-primary" href="demo/">Try Live Demo →</a>
       <a class="btn btn-ghost" href="#install">Install on Router</a>
       <a class="btn btn-ghost" href="#tour">Screenshots</a>
     </div>
     <div class="facts">
-      <span>OpenWrt 25.12+ (apk)</span><span>Zero cloud / offline-first</span><span>LuCI stays untouched</span><span>Auto-rollback safety</span><span>Mobile-friendly UI</span><span>GPL-3.0</span>
+      <span>OpenWrt 25.12+ (apk)</span><span>Beacons multi-AP fleet</span><span>Zero cloud / offline-first</span><span>LuCI stays untouched</span><span>Auto-rollback safety</span><span>GPL-3.0</span>
     </div>
   </div>
   <div class="shot">
@@ -340,72 +341,95 @@
     </div>
     <div class="card">
       <div class="ic tone-indigo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8.8a16 16 0 0120 0M5 12.3a11 11 0 0114 0M8.5 15.8a6 6 0 017 0"/><circle cx="12" cy="19.5" r="1.2" fill="currentColor"/></svg></div>
-      <h3>Wi-Fi, Mesh &amp; Operation Mode</h3>
-      <p>Per-band and All-Bands SSIDs, 6 GHz WPA3, Channel Scanner, Wired Dumb AP, Wireless WDS/Repeater mode, QR sharing, and <code>flux-mesh</code>.</p>
+      <h3>Wi-Fi, Beacons &amp; Mesh</h3>
+      <p>Per-band &amp; All-Bands SSIDs with <code>802.11r</code> roaming and <code>usteer</code>, 6 GHz WPA3, Channel Scanner, and Multi-AP <b>Beacons</b> with Adopted mesh sync or Monitored oversight.</p>
     </div>
     <div class="card">
       <div class="ic tone-warn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/></svg></div>
       <h3>Devices, Parental &amp; Firewall</h3>
-      <p>Independent Pause Internet, overnight Parental Schedules, per-device Bandwidth Limits, Block/Kick/Wake, <code>fw4</code> zones, WireGuard, OpenVPN, Tailscale, and Adblock.</p>
+      <p>Per-AP device filters &amp; row controls across Gateway and Beacons, Pause Internet, overnight Parental Schedules, Bandwidth Caps, <code>fw4</code>, WireGuard, OpenVPN, Tailscale &amp; Adblock.</p>
     </div>
     <div class="card">
       <div class="ic tone-teal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l5-5 4 4 7-8"/><path d="M16 8h4v4"/></svg></div>
-      <h3>Speed, Uptime &amp; System Tools</h3>
-      <p>RAM-friendly WAN outage &amp; speed tests (<code>speedtest-netperf</code> / <code>iperf3</code>), CAKE SQM, LED Night Mode, USB SMB/DLNA, <code>apk</code> updates, and kernel/system logs.</p>
+      <h3>Health, Speed &amp; Fleet Updates</h3>
+      <p>Proactive Config Health checks, WAN outage &amp; speed tests (<code>speedtest-netperf</code> / <code>iperf3</code>), CAKE SQM, LED Night Mode, and Beacons-first <code>apk</code> updates.</p>
     </div>
   </div>
 </div></section>
 
-<section class="alt" id="install"><div class="wrap">
+<section class="alt" id="beacons"><div class="wrap">
+  <div class="sec-k">Multi-Router Networks</div>
+  <h2>Beacons: Whole-home fleet control from your Gateway</h2>
+  <p class="sub">Add extra OpenWrt routers safely in under a minute. Pair with rotating PIN-encrypted codes, choose <b>Adopted AP</b> or <b>Monitored AP</b> mode, and manage Wi-Fi, clients, health checks, and updates in one place.</p>
+  <div class="grid3">
+    <div class="card">
+      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/><circle cx="12" cy="16" r="1.2" fill="currentColor"/></svg></div>
+      <h3>PIN-Protected Pairing &amp; Roles</h3>
+      <p><b>30s rotating AES-GCM Join Codes</b> paired with an <b>8-digit PIN</b> (10-minute window) verify router clocks and resolve LAN IP conflicts offline before you connect cables. Choose <b>Adopted AP</b> (Wired AP + synced Main Wi-Fi + <code>usteer</code>/802.11r) or <b>Monitored AP</b> (keeps standalone routing/Wi-Fi intact).</p>
+    </div>
+    <div class="card">
+      <div class="ic tone-good"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="14" width="20" height="6" rx="2"/><path d="M6 14V9M18 14V9M9 6.5a4.5 4.5 0 016 0M6.5 4a8 8 0 0111 0"/></svg></div>
+      <h3>In-Place Management &amp; Visibility</h3>
+      <p>Consistent <b>Gateway</b>, <b>Adopted AP</b>, and <b>Monitored AP</b> pills track where every client connects across Topology, multi-select Device filters, Parental Controls, and Drawer controls. Open <b>Manage</b> on any beacon to edit its Wi-Fi, LAN/WAN, Firewall, VPN, Hostname &amp; Password through the Gateway's <code>flux.ap</code> proxy.</p>
+    </div>
+    <div class="card">
+      <div class="ic tone-warn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M10.3 21a1.94 1.94 0 003.4 0"/></svg></div>
+      <h3>Config Health &amp; Fleet Updates</h3>
+      <p>Automatic Bell alerts flag weak Wi-Fi keys, exposed ports, SQM/offloading clashes, clock/country drift, and out-of-sync beacons with 1-click fixes in <b>Config Health</b>. Software updates detect <code>_flux._tcp</code> versions and safely upgrade selected <b>Beacons first, Gateway last</b>.</p>
+    </div>
+  </div>
+</div></section>
+
+<section id="install"><div class="wrap">
   <div class="sec-k">Installation</div>
-  <h2>Install in 60 seconds</h2>
-  <p class="sub">Built for <b>OpenWrt 25.12+</b> (<code>apk</code>). Run on your router via SSH or <b>LuCI → System → Custom Commands</b>.</p>
+  <h2>Install Flux + Mesh in 60 seconds</h2>
+  <p class="sub">Built for <b>OpenWrt 25.12+</b> (<code>apk</code>). Installs Flux UI, HTTPS, WAN speed/uptime probes, and Mesh/Beacons support in one step — run via SSH or <b>LuCI → System → Custom Commands</b>.</p>
   <div class="install-grid">
     <div class="tab">
       <div class="tab-head">
-        <h3>One-line installer <small>recommended</small></h3>
+        <h3>One-line installer <small>recommended · installs Flux + Mesh</small></h3>
         <button class="copy-btn" type="button" data-copy="wget -qO- https://ipankajkumar93.github.io/flux/install.sh | sh">Copy</button>
       </div>
-<pre><span class="c"># installs key + feed idempotently and adds flux-full</span>
-<span class="k">wget -qO- https://ipankajkumar93.github.io/flux/install.sh | sh</span>
-
-<span class="c"># optional variants:</span>
-<span class="c"># wget -qO- .../install.sh | sh -s -- --core</span>
-<span class="c"># wget -qO- .../install.sh | sh -s -- --with-mesh</span></pre>
+<pre><span class="c"># installs key + feed idempotently and adds flux-full + flux-mesh</span>
+<span class="k">wget -qO- https://ipankajkumar93.github.io/flux/install.sh | sh</span></pre>
     </div>
     <div class="tab">
       <div class="tab-head">
-        <h3>Manual feed setup <small>OpenWrt 25.12+ apk</small></h3>
-        <button class="copy-btn" type="button" data-copy="mkdir -p /etc/apk/keys /etc/apk/repositories.d &amp;&amp; wget -O /etc/apk/keys/flux.pem https://ipankajkumar93.github.io/flux/keys/flux.pem &amp;&amp; echo 'https://ipankajkumar93.github.io/flux/apk/packages.adb' > /etc/apk/repositories.d/flux.list &amp;&amp; apk update &amp;&amp; apk add flux-full">Copy</button>
+        <h3>Manual feed install <small>OpenWrt 25.12+ apk</small></h3>
+        <button class="copy-btn" type="button" data-copy="mkdir -p /etc/apk/keys /etc/apk/repositories.d &amp;&amp; wget -O /etc/apk/keys/flux.pem https://ipankajkumar93.github.io/flux/keys/flux.pem &amp;&amp; echo 'https://ipankajkumar93.github.io/flux/apk/packages.adb' > /etc/apk/repositories.d/flux.list &amp;&amp; apk update &amp;&amp; apk add --upgrade flux-full flux-mesh">Copy</button>
       </div>
 <pre>mkdir -p /etc/apk/keys /etc/apk/repositories.d
 wget -O /etc/apk/keys/flux.pem \
   https://ipankajkumar93.github.io/flux/keys/flux.pem
 echo 'https://ipankajkumar93.github.io/flux/apk/packages.adb' \
   &gt; /etc/apk/repositories.d/flux.list
-apk update &amp;&amp; <span class="k">apk add flux-full</span></pre>
+apk update &amp;&amp; <span class="k">apk add --upgrade flux-full flux-mesh</span></pre>
     </div>
   </div>
 
-  <div class="pkg-grid">
-    <div class="pkg">
-      <div class="pkg-top"><b>flux</b><span class="badge">Core UI</span></div>
-      <p>Lightweight offline static UI + least-privilege <code>rpcd</code> ACLs, served over HTTP alongside LuCI.</p>
+  <div class="install-grid" style="margin-top:1.15rem">
+    <div class="tab">
+      <div class="tab-head">
+        <h3>Upgrade anytime <small>safe over existing config</small></h3>
+        <button class="copy-btn" type="button" data-copy="apk update &amp;&amp; apk add --upgrade flux-full flux-mesh">Copy</button>
+      </div>
+<pre><span class="c"># upgrades Flux UI + Mesh backend without erasing router settings</span>
+<span class="k">apk update &amp;&amp; apk add --upgrade flux-full flux-mesh</span></pre>
     </div>
-    <div class="pkg">
-      <div class="pkg-top"><b>flux-full</b><span class="badge good">Recommended</span></div>
-      <p>Adds TLS/HTTPS redirect support, kernel FDB/ARP client accuracy (<code>flux.clients</code>), and WAN Uptime &amp; Speed probes.</p>
-    </div>
-    <div class="pkg">
-      <div class="pkg-top"><b>flux-mesh</b><span class="badge violet">Add-on</span></div>
-      <p>Optional controller/agent plugin inside Wi-Fi &amp; Mesh for managing multi-node OpenWrt mesh networks.</p>
+    <div class="tab">
+      <div class="tab-head">
+        <h3>Complete uninstall <small>LuCI &amp; Wi-Fi configs untouched</small></h3>
+        <button class="copy-btn" type="button" data-copy="apk del flux flux-full flux-mesh">Copy</button>
+      </div>
+<pre><span class="c"># removes Flux UI, Flux Mesh, /etc/umdns/flux.json &amp; /etc/config/flux entries</span>
+<span class="k">apk del flux flux-full flux-mesh</span></pre>
     </div>
   </div>
 
-  <p style="margin-top:1.15rem;color:var(--ink-dim)">Open <code>https://&lt;router-ip&gt;/flux/</code> (or <code>http://</code> for core <code>flux</code>) and sign in with your router's <code>root</code> password. Prefer offline <code>.apk</code> files? Grab them from <a href="https://github.com/ipankajkumar93/flux/releases">GitHub Releases</a>. Uninstall cleanly anytime with <code>apk del flux-mesh flux-full flux</code> — LuCI remains untouched at <code>/cgi-bin/luci</code>.</p>
+  <p style="margin-top:1.15rem;color:var(--ink-dim)">Open <code>https://&lt;router-ip&gt;/flux/</code> and sign in with your router's <code>root</code> password. Prefer offline <code>.apk</code> files? Grab <code>flux-*.apk</code>, <code>flux-full-*.apk</code>, and <code>flux-mesh-*.apk</code> from <a href="https://github.com/ipankajkumar93/flux/releases">GitHub Releases</a>. LuCI stays completely untouched at <code>/cgi-bin/luci</code>.</p>
 </div></section>
 
-<section id="tour"><div class="wrap">
+<section class="alt" id="tour"><div class="wrap">
   <div class="sec-k">Visual Tour</div>
   <h2>Screenshots</h2>
   <p class="sub">Captured directly from Flux — or launch the <a href="demo/">Interactive Live Demo</a> to test every screen and drawer in your browser.</p>
@@ -419,7 +443,7 @@ apk update &amp;&amp; <span class="k">apk add flux-full</span></pre>
     <figure><img loading="lazy" src="screenshots/guest-wifi.png?v=20261209" alt="Guest Wi-Fi"><figcaption><b>Guest Wi-Fi.</b> Master on/off toggle, separate 2.4 &amp; 5 GHz SSIDs, client isolation, and QR code sharing.</figcaption></figure>
     <figure><img loading="lazy" src="screenshots/iot-wifi.png?v=20261209" alt="IoT Wi-Fi"><figcaption><b>IoT Wi-Fi.</b> Dedicated 2.4 GHz smart-home SSID (optional 5 GHz off) with one-way LAN firewall isolation.</figcaption></figure>
     <figure><img loading="lazy" src="screenshots/channel-scanner.png?v=20261209" alt="Channel Scanner"><figcaption><b>Channel Scanner.</b> Nearby AP congestion bars and 1-click switch to the clearest channel.</figcaption></figure>
-    <figure><img loading="lazy" src="screenshots/operation-mode.png?v=20261209" alt="Operation Mode"><figcaption><b>Operation Mode.</b> Switch cleanly between Main Router, Wired Access Point, and Wireless AP / Bridge.</figcaption></figure>
+    <figure><img loading="lazy" src="screenshots/operation-mode.png?v=20261209" alt="Operation Mode"><figcaption><b>Operation Mode.</b> Switch cleanly between Gateway, Wired Access Point, and Wireless AP / Bridge.</figcaption></figure>
   </div>
   <details class="more-shots">
     <summary>Show 13 more screenshots (Mesh, WAN, LAN, Segments, Speed, QoS, Parental, VPN, Doctor, Software, LEDs &amp; Setup)</summary>
@@ -441,7 +465,7 @@ apk update &amp;&amp; <span class="k">apk add flux-full</span></pre>
   </details>
 </div></section>
 
-<section class="alt"><div class="wrap">
+<section><div class="wrap">
   <div class="sec-k">Side by Side</div>
   <h2>Flux vs. LuCI</h2>
   <p class="sub">Use both seamlessly — Flux reads and writes the exact same <code>/etc/config/*</code> files and <code>ubus</code> APIs as LuCI.</p>
@@ -450,6 +474,7 @@ apk update &amp;&amp; <span class="k">apk add flux-full</span></pre>
     <tr><th></th><th>Flux</th><th>LuCI</th></tr>
     <tr><td>Household-friendly UX</td><td class="y">Task-based layout, plain-language labels &amp; <code>?</code> tooltips</td><td>Engineer-oriented</td></tr>
     <tr><td>Overview, Ports &amp; Double-NAT</td><td class="y">100M/1G/2.5G/10G port links, Sessions, Public + private WAN IP</td><td>Separate status pages</td></tr>
+    <tr><td>Beacons &amp; Multi-AP Fleet</td><td class="y">PIN-encrypted pairing, Adopted/Monitored modes, Config Health &amp; Fleet updates</td><td>Single-router login per AP</td></tr>
     <tr><td>Parental, Pause &amp; Bandwidth Caps</td><td class="y">Unified per-device drawer + simultaneous pause &amp; schedule</td><td>Manual firewall / nftables rules</td></tr>
     <tr><td>Anti-lockout rollback</td><td class="y">Timed countdown + reachability probe + external LuCI edit guard</td><td>Manual confirm dialog</td></tr>
     <tr><td>Read-only user support</td><td class="y"><code>flux-readonly</code> ACL badge &amp; gated controls</td><td>ACL-based</td></tr>
@@ -458,7 +483,7 @@ apk update &amp;&amp; <span class="k">apk add flux-full</span></pre>
   </div>
 </div></section>
 
-<section><div class="wrap">
+<section class="alt"><div class="wrap">
   <div class="callout"><b>OpenWrt 25.12+ Native:</b> Flux talks strictly to documented OpenWrt UCI, <code>ubus</code>, <code>fw4</code>, and <code>iwinfo</code> APIs with least-privilege ACLs. Hardware reports and issues are welcome on <a href="https://github.com/ipankajkumar93/flux/issues">GitHub Issues</a>.</div>
 </div></section>
 
@@ -478,6 +503,7 @@ apk update &amp;&amp; <span class="k">apk add flux-full</span></pre>
       <ul>
         <li><a href="demo/">Interactive Live Demo</a></li>
         <li><a href="#features">Capabilities</a></li>
+        <li><a href="#beacons">Beacons &amp; Multi-AP</a></li>
         <li><a href="#tour">Screenshots</a></li>
         <li><a href="#install">60-Second Install</a></li>
       </ul>

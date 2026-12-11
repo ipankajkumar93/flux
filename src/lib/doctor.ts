@@ -79,10 +79,16 @@ export async function runChecks(): Promise<Finding[]> {
   }
 
   // 6. Error-level events in the recent system log (level <= 3 = err/crit/
-  //    alert/emerg; getLog strips the syslog facility). Catches things like a flapping STA uplink (BEACON-LOSS).
+  //    alert/emerg; getLog strips the syslog facility). Ignore routine BusyBox notices
+  //    that log at error priority on every boot/password change.
   try {
     const log = await getLog(200);
-    const errs = log.filter((e) => e.priority <= 3);
+    const errs = log.filter(
+      (e) =>
+        e.priority <= 3 &&
+        !/\bcrond(?:\[\d+\])?:\s.*\bstarted\b/i.test(e.msg) &&
+        !/\bpasswd:\s+password\b.*\bchanged\b/i.test(e.msg)
+    );
     if (errs.length) {
       out.push({
         id: 'log',

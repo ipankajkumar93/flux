@@ -4,6 +4,7 @@
   import { nav, type NavItem } from '../lib/nav';
   import { plugins, buildNav } from '../lib/plugins';
   import { route, go } from '../lib/stores';
+  import { pendingUpdateSummary } from '../lib/update';
   import { syncNavGlider } from '../lib/uiMotion';
 
   export let open: boolean = false;
@@ -57,7 +58,11 @@
             <Icon name={item.icon} size={16} />
           </span>
           <span class="nav-txt">{item.label}</span>
-          {#if item.soon}<span class="tag">soon</span>{/if}
+          {#if item.id === 'hub-system' && $pendingUpdateSummary.totalCount > 0}
+            <span class="statechip st-sched" style="margin-left:auto;font-size:11px;padding:1px 7px">{$pendingUpdateSummary.totalCount}</span>
+          {:else if item.soon}
+            <span class="tag">soon</span>
+          {/if}
         </button>
       {/each}
     </div>

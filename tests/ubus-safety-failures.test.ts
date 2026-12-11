@@ -153,13 +153,15 @@ test('confirm.ts & unsaved.ts manage rollback timers, unreachable keep attempts,
     assert.equal(get(confirmState).lifecycle, 'confirmed');
     assert.ok(router.calls.some((c) => c.object === 'uci' && c.method === 'confirm'));
 
-    // Cross-IP confirmation URL generation & explicit rollback
-    startRollbackConfirm('Move IP', { timeout: 60, newIp: '192.168.50.1', onRevert: () => reverted++ });
+    // Cross-IP confirmation URL generation & explicit rollback also reverts restored staged edits
+    startRollbackConfirm('Move IP', { timeout: 60, newIp: '192.168.50.1', configs: ['network'], onRevert: () => reverted++ });
     assert.match(get(confirmState).newUrl || '', /^https:\/\/192\.168\.50\.1\/flux\/\?confirm=1/);
+    const beforeRevertIdx = router.calls.length;
     await revertChanges();
     assert.equal(reverted, 1);
     assert.equal(get(confirmState).lifecycle, 'rolled-back');
-    assert.ok(router.calls.some((c) => c.object === 'uci' && c.method === 'rollback'));
+    assert.ok(router.calls.slice(beforeRevertIdx).some((c) => c.object === 'uci' && c.method === 'rollback'));
+    assert.ok(router.calls.slice(beforeRevertIdx).some((c) => c.object === 'uci' && c.method === 'revert' && c.params?.config === 'network'));
 
     // Unsaved guard workflow: clean -> immediate; dirty -> prompt -> save fails -> stays blocked; save succeeds -> proceeds; discard -> resets
     let dirty = false, discarded = 0, proceeded = 0, allowSave = false;

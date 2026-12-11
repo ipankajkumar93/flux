@@ -87,7 +87,7 @@ const CRON_SPEED_MARK = '# flux-speedtest';
 
 export const DEFAULT_MONITOR_CONFIG: MonitorConfig = {
   persistFlash: false,
-  probeEnabled: false,
+  probeEnabled: true,
   probeIntervalMin: 5,
   probeTarget: '1.1.1.1',
   speedBackend: 'auto',
@@ -191,23 +191,30 @@ export function summarizeDowntime(events: WanEvent[], nowSec = Math.floor(Date.n
   let outageCount = 0;
   let totalDowntimeSec = 0;
   let openDownTs: number | null = null;
+  let sawDownOrInitialUp = false;
   let lastOutage: WanEvent | null = null;
 
   for (const ev of ordered) {
     if (ev.action === 'down') {
       outageCount++;
       openDownTs = ev.ts;
+      sawDownOrInitialUp = true;
       lastOutage = { ...ev };
     } else if (ev.action === 'up') {
-      if (ev.durationSec > 0) {
+      if (openDownTs !== null) {
+        if (ev.durationSec > 0) {
+          totalDowntimeSec += ev.durationSec;
+          if (lastOutage) lastOutage.durationSec = ev.durationSec;
+        } else if (ev.ts > openDownTs) {
+          const d = ev.ts - openDownTs;
+          totalDowntimeSec += d;
+          if (lastOutage) lastOutage.durationSec = d;
+        }
+        openDownTs = null;
+      } else if (!sawDownOrInitialUp && ev.durationSec > 0) {
         totalDowntimeSec += ev.durationSec;
-        if (lastOutage) lastOutage.durationSec = ev.durationSec;
-      } else if (openDownTs !== null && ev.ts > openDownTs) {
-        const d = ev.ts - openDownTs;
-        totalDowntimeSec += d;
-        if (lastOutage) lastOutage.durationSec = d;
+        sawDownOrInitialUp = true;
       }
-      openDownTs = null;
     }
   }
 
@@ -282,7 +289,7 @@ export async function loadMonitorSnapshot(): Promise<MonitorSnapshot> {
     const rawSrv = String(cfgRaw.iperfServer || '').trim();
     const config: MonitorConfig = {
       persistFlash: Boolean(cfgRaw.persistFlash),
-      probeEnabled: Boolean(cfgRaw.probeEnabled),
+      probeEnabled: cfgRaw.probeEnabled == null ? true : Boolean(cfgRaw.probeEnabled),
       probeIntervalMin: Math.max(1, Math.min(60, Number(cfgRaw.probeIntervalMin) || 5)),
       probeTarget: String(cfgRaw.probeTarget || '1.1.1.1'),
       speedBackend: (['auto', 'netperf', 'http', 'iperf3', 'cli'].includes(cfgRaw.speedBackend) ? cfgRaw.speedBackend : 'auto') as SpeedBackend,

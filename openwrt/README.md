@@ -7,7 +7,7 @@ Three packages are built from one source:
 |---|---|---|
 | **`flux`** | Core: serve the UI + `/ubus`, session auth, file ops. **HTTP only.** | 765.5 KB plain SPA assets (`276.5 KB` gzipped across 72 files, smaller on SquashFS/UBIFS flash) + core `uhttpd`/`rpcd` deps |
 | **`flux-full`** | Core **+** Wi-Fi scan, firmware/backup, WoL, **HTTPS by default** | + TLS/cert & utility deps (`px5g`, `rpcd-mod-iwinfo`, `rpcd-mod-rpcsys`, `cgi-io`, `etherwake`) |
-| **`flux-mesh`** | Core **+** Mesh Wi-Fi (`flux.mesh` rpcd helper, `dawn`, `umdns`, `ucode`) | + mesh roaming/discovery daemons & script (`flux.mesh`) |
+| **`flux-mesh`** | Core **+** Mesh Wi-Fi (`flux.mesh` rpcd helper, `usteer`, `umdns`, `ucode`) | + mesh roaming/discovery daemons & script (`flux.mesh`) |
 
 \* Raw asset sizes shown for `dist/` before SquashFS/UBIFS filesystem compression on router flash. Don't pre-gzip into the package — stock `uhttpd` won't serve precompressed files and the overlay/SquashFS filesystem already compresses them.
 
@@ -55,7 +55,7 @@ Produces `flux-*.apk` (core), `flux-full-*.apk`, and `flux-mesh-*.apk` for **Ope
 
 ## 4. Install & Uninstall
 
-Quick one-line installer (recommended):
+Quick one-line installer (recommended — installs Flux + Flux Mesh together):
 
 ```sh
 wget -qO- https://ipankajkumar93.github.io/flux/install.sh | sh
@@ -64,15 +64,13 @@ wget -qO- https://ipankajkumar93.github.io/flux/install.sh | sh
 Or manual `apk` commands (OpenWrt 25.12+):
 
 ```sh
-apk add flux               # minimal HTTP-only
-apk add flux-full          # full feature set (HTTPS, Wi-Fi scan, firmware/backup, WoL)
-apk add flux-mesh          # optional Mesh Wi-Fi backend (adds dawn + umdns + flux.mesh)
+apk update && apk add --upgrade flux-full flux-mesh
 ```
 
-Clean uninstall (leaves LuCI untouched):
+Complete uninstall (leaves LuCI & unrelated OpenWrt configs untouched):
 
 ```sh
-apk del flux-mesh flux-full flux
+apk del flux flux-full flux-mesh
 ```
 
 Package `postrm` hooks clean up Flux-owned settings (`flux-home.html` in `uhttpd.main.index_page`, Flux-enabled `redirect_https`, and `/etc/config/flux` entries) on removal without touching LuCI or pre-existing HTTPS settings.

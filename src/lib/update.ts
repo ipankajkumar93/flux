@@ -8,12 +8,14 @@
 //     apk add --upgrade <name>   for <name> = flux | flux-full | flux-mesh
 // so this can never upgrade an arbitrary package. The feed itself is signed
 // and the router verifies it, exactly as on the command line.
-import { get, writable } from 'svelte/store';
-import { call } from './ubus';
+import { derived, get, writable } from 'svelte/store';
+import { defaultUbusClient, type UbusClient } from './ubus';
+import { autoAuthenticateBeacons, getBeaconAuthState, getBeaconClient } from './beaconSession';
 import { rebootingState, session } from './stores';
 
 export const AUTO_UPDATE_INTERVAL_MS = 12 * 60 * 60 * 1000;
 const UPDATE_CACHE_KEY = 'flux-update-check-v1';
+const FLEET_UPDATE_CACHE_KEY = 'flux-fleet-updates-v1';
 
 export type PackageManager = 'apk';
 const OURS = ['flux', 'flux-full', 'flux-mesh'];
@@ -30,8 +32,8 @@ export interface UpdateCheck {
 }
 
 interface Exec { code: number; stdout: string; stderr: string; }
-async function run(command: string, params: string[], timeoutMs = 15_000): Promise<Exec> {
-  const r = await call<any>('file', 'exec', { command, params }, { timeoutMs });
+async function run(command: string, params: string[], timeoutMs = 15_000, client: UbusClient = defaultUbusClient): Promise<Exec> {
+  const r = await client.call<any>('file', 'exec', { command, params }, { timeoutMs });
   return { code: typeof r?.code === 'number' ? r.code : 0, stdout: String(r?.stdout ?? ''), stderr: String(r?.stderr ?? '') };
 }
 
@@ -50,10 +52,10 @@ export function parseApkUpgradable(out: string): UpdateItem[] {
   return items;
 }
 
-async function installed(): Promise<{ pm: PackageManager | null; list: { name: string; version: string }[] }> {
+async function installed(client: UbusClient = defaultUbusClient): Promise<{ pm: PackageManager | null; list: { name: string; version: string }[] }> {
   for (const args of [['list', '--installed'], ['list', '-I']]) {
     try {
-      const a = await run('apk', args);
+      const a = await run('apk', args, 15_000, client);
       if (a.code === 0 && a.stdout.trim()) return { pm: 'apk', list: parseApkInstalled(a.stdout) };
     } catch { /* try the next form */ }
   }
@@ -61,13 +63,13 @@ async function installed(): Promise<{ pm: PackageManager | null; list: { name: s
 }
 
 /** Whether the Flux feed is set up (the README's install steps add it). */
-async function feedConfigured(): Promise<boolean | null> {
+async function feedConfigured(client: UbusClient = defaultUbusClient): Promise<boolean | null> {
   const paths = ['/etc/apk/repositories.d/flux.list', '/etc/apk/repositories'];
   let sawReadable = false;
   let allAbsent = true;
   for (const path of paths) {
     try {
-      const r = await call<any>('file', 'read', { path });
+      const r = await client.call<any>('file', 'read', { path });
       sawReadable = true;
       allAbsent = false;
       const lines = String(r?.data ?? '').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
@@ -83,17 +85,17 @@ async function feedConfigured(): Promise<boolean | null> {
  * Refresh the package lists (this contacts the internet, so it only runs when
  * the person asks) and report which Flux packages have a newer version.
  */
-export async function checkForUpdate(): Promise<UpdateCheck> {
-  const { pm, list } = await installed();
+export async function checkForUpdate(client: UbusClient = defaultUbusClient): Promise<UpdateCheck> {
+  const { pm, list } = await installed(client);
   const base: UpdateCheck = { pm, feed: null, installed: list, items: [], problem: '' };
   if (!pm) return { ...base, problem: 'Could not find apk on the router (OpenWrt 25.12+ is required).' };
 
-  base.feed = await feedConfigured();
+  base.feed = await feedConfigured(client);
   if (base.feed === false) return base;
 
   let refreshed: Exec;
   try {
-    refreshed = await run(pm, ['update'], 45_000);
+    refreshed = await run(pm, ['update'], 45_000, client);
   } catch (e: any) {
     const why = e?.code === 6
       ? 'This router does not allow updating from the web interface yet. Update once from the command line; later updates can be done here.'
@@ -103,7 +105,7 @@ export async function checkForUpdate(): Promise<UpdateCheck> {
     return { ...base, problem: why };
   }
 
-  const up = await run(pm, ['list', '--upgradable']);
+  const up = await run(pm, ['list', '--upgradable'], 15_000, client);
   base.items = parseApkUpgradable(up.stdout).filter((i) => list.some((p) => p.name === i.name));
   // A failed refresh with nothing to offer is "could not check", not "up to date".
   if (!base.items.length && refreshed.code !== 0) {
@@ -129,7 +131,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * very call that started them, so each step is judged by reading the installed
  * version back, not by the call's result.
  */
-export async function applyUpdate(check: UpdateCheck, onStep: (msg: string) => void = () => {}): Promise<void> {
+export async function applyUpdate(
+  check: UpdateCheck,
+  onStep: (msg: string) => void = () => {},
+  client: UbusClient = defaultUbusClient
+): Promise<void> {
   const pm = check.pm;
   if (!pm) throw new Error('No package manager');
   const order = [...check.items].sort((a, b) => Number(a.name === 'flux') - Number(b.name === 'flux'));
@@ -138,7 +144,7 @@ export async function applyUpdate(check: UpdateCheck, onStep: (msg: string) => v
     // Start the upgrade but do not wait on its reply: when the package's install
     // script reloads rpcd, uhttpd can leave this request hanging forever.
     let finished: Exec | 'lost' | null = null;
-    run(pm, upgradeArgs(item.name)).then((r) => (finished = r), () => (finished = 'lost'));
+    run(pm, upgradeArgs(item.name), 15_000, client).then((r) => (finished = r), () => (finished = 'lost'));
 
     // Watch the installed version instead. Give up ~10 s after the command has
     // reported back without the version changing, or after ~90 s in any case.
@@ -148,7 +154,7 @@ export async function applyUpdate(check: UpdateCheck, onStep: (msg: string) => v
       await sleep(2000);
       try {
         // A read sent while rpcd is reloading can hang as well; never wait on one for long.
-        const state = await Promise.race([installed(), sleep(6000).then(() => null)]);
+        const state = await Promise.race([installed(client), sleep(6000).then(() => null)]);
         const now = state?.list.find((p) => p.name === item.name);
         done = !!now && now.version === item.to;
       } catch { /* rpcd still coming back */ }
@@ -233,6 +239,7 @@ export async function refreshFluxUpdateCheck(): Promise<UpdateCheck> {
       }
       fluxUpdateState.set({ check, checkedAt: check.problem ? null : now, checking: false, error: '' });
       autoScheduleHook?.();
+      void syncFleetCheckSnapshots({ forceRefresh: false }).catch(() => {});
       return check;
     } catch {
       backoffUntil = Date.now() + 30 * 60 * 1000;
@@ -318,11 +325,14 @@ export function startAutoUpdateLoop(): () => void {
 
   autoScheduleHook = scheduleNext;
 
-  // Immediate check when nothing is in localStorage (or cached entry is ≥12h old); otherwise schedule countdown.
+  // Immediate check when nothing is in localStorage (or cached entry is ≥12h old); otherwise hydrate fleet & schedule countdown.
   if (shouldAutoCheckUpdate(loadCachedCheck().checkedAt)) {
     maybeRun();
   } else {
     scheduleNext();
+    if (!get(session).readOnly && !get(rebootingState).active) {
+      void syncFleetCheckSnapshots({ forceRefresh: false }).catch(() => {});
+    }
   }
 
   const onVis = () => { if (!document.hidden) maybeRun(); };
@@ -333,3 +343,343 @@ export function startAutoUpdateLoop(): () => void {
     document.removeEventListener('visibilitychange', onVis);
   };
 }
+
+// ---- Multi-AP Fleet Flux Updates -------------------------------------------
+
+export interface FleetRouterUpdateStatus {
+  ip: string;
+  name: string;
+  role: 'gateway' | 'adopt' | 'monitor';
+  authenticated: boolean;
+  installedVersion: string;
+  availableVersion: string;
+  hasUpdate: boolean;
+  feedMissing: boolean;
+  check: UpdateCheck | null;
+  checkedAt: number | null;
+  problem: string;
+  mdnsHint: boolean;
+}
+
+export interface FleetUpdateState {
+  routers: FleetRouterUpdateStatus[];
+  checking: boolean;
+  checkedAt: number | null;
+  updating: boolean;
+  progressMsg: string;
+  error: string;
+}
+
+export interface FleetApplyResult {
+  beaconSucceeded: string[];
+  beaconFailed: { ip: string; name: string; error: string }[];
+  gatewayUpdated: boolean;
+  gatewayError?: string;
+}
+
+/** Compare OpenWrt/apk version strings numerically (e.g. '0.1.4-r1' vs '0.1.0-r1'). */
+export function compareApkVersions(a: string, b: string): number {
+  const parse = (s: string) => {
+    const clean = String(s || '').trim().replace(/^v/i, '');
+    const [verPart = '', relPart = '0'] = clean.split(/-r?/);
+    const nums = verPart.split('.').map((x) => Number.parseInt(x, 10) || 0);
+    const rel = Number.parseInt(relPart, 10) || 0;
+    return [...nums, rel];
+  };
+  const pa = parse(a);
+  const pb = parse(b);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i++) {
+    const va = pa[i] ?? 0;
+    const vb = pb[i] ?? 0;
+    if (va !== vb) return va > vb ? 1 : -1;
+  }
+  return 0;
+}
+
+function loadBeaconUpdateCache(): Record<string, { check: UpdateCheck; checkedAt: number }> {
+  try {
+    const raw = localStorage.getItem(FLEET_UPDATE_CACHE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveBeaconUpdateCache(cache: Record<string, { check: UpdateCheck; checkedAt: number }>) {
+  try {
+    localStorage.setItem(FLEET_UPDATE_CACHE_KEY, JSON.stringify(cache));
+  } catch { /* storage unavailable */ }
+}
+
+export const fleetUpdateState = writable<FleetUpdateState>({
+  routers: [],
+  checking: false,
+  checkedAt: null,
+  updating: false,
+  progressMsg: '',
+  error: ''
+});
+
+function buildGatewayStatus(st: FluxUpdateStore): FleetRouterUpdateStatus {
+  const gwTarget = st.check?.items.find((i) => i.name === 'flux') ?? st.check?.items[0] ?? null;
+  const inst = st.check?.installed.find((i) => i.name === 'flux')?.version || st.check?.installed[0]?.version || currentAppVersion();
+  return {
+    ip: 'gateway',
+    name: 'Gateway',
+    role: 'gateway',
+    authenticated: true,
+    installedVersion: inst || currentAppVersion(),
+    availableVersion: gwTarget?.to || '',
+    hasUpdate: Boolean(gwTarget),
+    feedMissing: st.check?.feed === false,
+    check: st.check,
+    checkedAt: st.checkedAt,
+    problem: st.check?.problem || '',
+    mdnsHint: false
+  };
+}
+
+let inFlightFleetCheck: Promise<FleetUpdateState> | null = null;
+
+async function syncFleetCheckSnapshots(opts: { forceRefresh?: boolean } = {}): Promise<FleetUpdateState> {
+  const forceRefresh = Boolean(opts.forceRefresh);
+  fleetUpdateState.update((s) => ({ ...s, checking: true, error: '' }));
+  const now = Date.now();
+  const cache = typeof localStorage !== 'undefined' ? loadBeaconUpdateCache() : {};
+
+  let gwRes: FluxUpdateStore = get(fluxUpdateState);
+  let gwHostname = 'Gateway';
+  let gwIp = '192.168.1.1';
+  let rawNodes: any[] = [];
+
+  try {
+    const [boardRes, lanRes, nodesRes] = await Promise.all([
+      defaultUbusClient.call<any>('system', 'board').catch(() => ({})),
+      defaultUbusClient.call<any>('uci', 'get', { config: 'network', section: 'lan' }).catch(() => ({})),
+      defaultUbusClient.call<{ nodes?: any[] }>('flux.mesh', 'nodes', { refresh: false }).catch(() => ({ nodes: [] }))
+    ]);
+    if (boardRes?.hostname) gwHostname = String(boardRes.hostname);
+    if (lanRes?.values?.ipaddr) gwIp = String(lanRes.values.ipaddr).split('/')[0];
+    rawNodes = Array.isArray(nodesRes?.nodes) ? nodesRes.nodes : [];
+  } catch { /* non-mesh standalone or unreachable */ }
+
+  const remoteNodes = rawNodes.filter((n) => n && !n.self && n.role !== 'controller' && n.ip);
+  const remoteIps = remoteNodes.map((n) => String(n.ip).trim()).filter(Boolean);
+  if (remoteIps.length) {
+    await autoAuthenticateBeacons(remoteIps).catch(() => {});
+  }
+
+  gwRes = get(fluxUpdateState);
+  const gwRow = buildGatewayStatus(gwRes);
+  gwRow.ip = gwIp;
+  gwRow.name = gwHostname;
+
+  const latestKnownVer = gwRow.availableVersion || gwRow.installedVersion || currentAppVersion();
+  const beaconRows: FleetRouterUpdateStatus[] = [];
+
+  await Promise.all(
+    remoteNodes.map(async (n) => {
+      const ip = String(n.ip).trim();
+      const name = String(n.name || ip);
+      const role: 'adopt' | 'monitor' = n.mode === 'monitor' ? 'monitor' : 'adopt';
+      const mdnsVer = String(n.flux_version || '').trim();
+      const auth = getBeaconAuthState(ip);
+
+      const cachedEntry = cache[ip];
+      let check: UpdateCheck | null = cachedEntry?.check ?? null;
+      let checkedAt: number | null = cachedEntry?.checkedAt ?? null;
+
+      if (auth.authenticated && (forceRefresh || shouldAutoCheckUpdate(checkedAt, now))) {
+        try {
+          check = await checkForUpdate(getBeaconClient(ip));
+          checkedAt = check.problem ? checkedAt : Date.now();
+          if (!check.problem) cache[ip] = { check, checkedAt };
+        } catch {
+          /* keep cached or mdns hint */
+        }
+      }
+
+      const bTarget = check?.items.find((i) => i.name === 'flux') ?? check?.items[0] ?? null;
+      const bInst = check?.installed.find((i) => i.name === 'flux')?.version || check?.installed[0]?.version || mdnsVer;
+      const hintNewer = !bTarget && Boolean(mdnsVer && latestKnownVer && compareApkVersions(latestKnownVer, mdnsVer) > 0);
+      const hasUpdate = Boolean(bTarget) || hintNewer;
+
+      beaconRows.push({
+        ip,
+        name,
+        role,
+        authenticated: auth.authenticated,
+        installedVersion: bInst,
+        availableVersion: bTarget?.to || (hintNewer ? latestKnownVer : ''),
+        hasUpdate,
+        feedMissing: check?.feed === false,
+        check,
+        checkedAt,
+        problem: check?.problem || '',
+        mdnsHint: hintNewer
+      });
+    })
+  );
+
+  saveBeaconUpdateCache(cache);
+  beaconRows.sort((a, b) => a.name.localeCompare(b.name));
+  const nextState: FleetUpdateState = {
+    routers: [gwRow, ...beaconRows],
+    checking: false,
+    checkedAt: Date.now(),
+    updating: get(fleetUpdateState).updating,
+    progressMsg: get(fleetUpdateState).progressMsg,
+    error: ''
+  };
+  fleetUpdateState.set(nextState);
+  return nextState;
+}
+
+/** Check Gateway + all discovered Adopted/Monitored APs (using 12h cache unless forceRefresh). */
+export async function refreshFleetUpdateChecks(opts: { forceRefresh?: boolean } = {}): Promise<FleetUpdateState> {
+  if (inFlightFleetCheck && !opts.forceRefresh) return inFlightFleetCheck;
+  inFlightFleetCheck = (async () => {
+    try {
+      if (opts.forceRefresh || shouldAutoCheckUpdate(get(fluxUpdateState).checkedAt)) {
+        await refreshFluxUpdateCheck().catch(() => {});
+      }
+      return await syncFleetCheckSnapshots(opts);
+    } finally {
+      inFlightFleetCheck = null;
+    }
+  })();
+  return inFlightFleetCheck;
+}
+
+/**
+ * Update selected fleet routers safely in rollout order:
+ * 1. Update all selected Beacons (Adopted AP + Monitored AP) first in parallel.
+ * 2. Update Gateway LAST so its page reload never interrupts in-progress Beacon upgrades.
+ */
+export async function applyFleetUpdates(
+  targets: { ip: string; name: string; role: 'gateway' | 'adopt' | 'monitor' }[],
+  onStep: (msg: string) => void = () => {}
+): Promise<FleetApplyResult> {
+  const beaconTargets = targets.filter((t) => t.role !== 'gateway');
+  const gwTarget = targets.find((t) => t.role === 'gateway');
+
+  fleetUpdateState.update((s) => ({ ...s, updating: true, progressMsg: 'Preparing updates…', error: '' }));
+  const cache = typeof localStorage !== 'undefined' ? loadBeaconUpdateCache() : {};
+  const beaconSucceeded: string[] = [];
+  const beaconFailed: { ip: string; name: string; error: string }[] = [];
+
+  try {
+    if (beaconTargets.length) {
+      const msg = `Updating ${beaconTargets.length} beacon${beaconTargets.length === 1 ? '' : 's'} first…`;
+      onStep(msg);
+      fleetUpdateState.update((s) => ({ ...s, progressMsg: msg }));
+
+      await Promise.all(
+        beaconTargets.map(async (b) => {
+          if (!getBeaconAuthState(b.ip).authenticated) {
+            beaconFailed.push({ ip: b.ip, name: b.name, error: 'Sign in required' });
+            return;
+          }
+          const bClient = getBeaconClient(b.ip);
+          try {
+            onStep(`${b.name}: Checking package feed…`);
+            const fresh = await checkForUpdate(bClient);
+            if (fresh.problem) {
+              beaconFailed.push({ ip: b.ip, name: b.name, error: fresh.problem });
+              return;
+            }
+            if (fresh.feed === false) {
+              beaconFailed.push({ ip: b.ip, name: b.name, error: 'Feed not configured (/etc/apk/repositories.d/flux.list)' });
+              return;
+            }
+            if (!fresh.items.length) {
+              cache[b.ip] = { check: fresh, checkedAt: Date.now() };
+              beaconSucceeded.push(b.ip);
+              return;
+            }
+            await applyUpdate(fresh, (stepMsg) => {
+              const full = `${b.name}: ${stepMsg}`;
+              onStep(full);
+              fleetUpdateState.update((s) => ({ ...s, progressMsg: full }));
+            }, bClient);
+            const doneCheck: UpdateCheck = {
+              ...fresh,
+              installed: fresh.installed.map((p) => {
+                const hit = fresh.items.find((it) => it.name === p.name);
+                return hit ? { ...p, version: hit.to } : p;
+              }),
+              items: []
+            };
+            cache[b.ip] = { check: doneCheck, checkedAt: Date.now() };
+            beaconSucceeded.push(b.ip);
+          } catch (e: any) {
+            beaconFailed.push({ ip: b.ip, name: b.name, error: e?.message || 'Update failed' });
+          }
+        })
+      );
+      saveBeaconUpdateCache(cache);
+    }
+
+    let gatewayUpdated = false;
+    let gatewayError: string | undefined;
+    if (gwTarget) {
+      const gwMsg = 'Updating Gateway last…';
+      onStep(gwMsg);
+      fleetUpdateState.update((s) => ({ ...s, progressMsg: gwMsg }));
+      try {
+        const res = await checkAndApplyLatestUpdate((stepMsg) => {
+          const full = `Gateway: ${stepMsg}`;
+          onStep(full);
+          fleetUpdateState.update((s) => ({ ...s, progressMsg: full }));
+        });
+        gatewayUpdated = res.updated;
+      } catch (e: any) {
+        gatewayError = e?.message || 'Gateway update failed';
+      }
+    }
+
+    await syncFleetCheckSnapshots({ forceRefresh: false }).catch(() => {});
+    return { beaconSucceeded, beaconFailed, gatewayUpdated, gatewayError };
+  } finally {
+    fleetUpdateState.update((s) => ({ ...s, updating: false, progressMsg: '' }));
+  }
+}
+
+/** Combined live update count across Gateway + all known Beacons for Topbar, Sidebar, Software & Beacons. */
+export const pendingUpdateSummary = derived([fluxUpdateState, fleetUpdateState], ([$gw, $fleet]) => {
+  const gwHasUpdate = Boolean($gw.check && $gw.check.items.length > 0);
+  const gwTarget = $gw.check?.items.find((i) => i.name === 'flux') ?? $gw.check?.items[0] ?? null;
+  const beaconRouters = $fleet.routers.filter((r) => r.role !== 'gateway' && r.hasUpdate);
+  const count = (gwHasUpdate ? 1 : 0) + beaconRouters.length;
+  const latestVersion = gwTarget?.to || beaconRouters.find((b) => b.availableVersion)?.availableVersion || '';
+  return {
+    gwHasUpdate,
+    beaconCount: beaconRouters.length,
+    totalCount: count,
+    latestVersion,
+    pendingRouters: [
+      ...(gwHasUpdate
+        ? ($fleet.routers.find((r) => r.role === 'gateway')
+          ? [$fleet.routers.find((r) => r.role === 'gateway')!]
+          : [{
+              ip: 'gateway',
+              name: 'Gateway',
+              role: 'gateway' as const,
+              authenticated: true,
+              installedVersion: currentAppVersion(),
+              availableVersion: gwTarget?.to || '',
+              hasUpdate: true,
+              feedMissing: false,
+              check: $gw.check,
+              checkedAt: $gw.checkedAt,
+              problem: '',
+              mdnsHint: false
+            }])
+        : []),
+      ...beaconRouters
+    ]
+  };
+});
