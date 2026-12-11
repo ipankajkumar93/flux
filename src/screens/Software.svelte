@@ -382,6 +382,7 @@
                   <input
                     type="checkbox"
                     aria-label={allPendingSelected ? 'Uncheck all pending routers' : 'Check all pending routers'}
+                    title={!pendingRouters.length ? 'No routers currently have a newer version in the package feed' : (allPendingSelected ? 'Uncheck all' : 'Check all')}
                     checked={allPendingSelected}
                     indeterminate={somePendingSelected}
                     disabled={!pendingRouters.length || $session.readOnly}
@@ -401,6 +402,7 @@
                     <input
                       type="checkbox"
                       aria-label={`Select ${r.name} for update`}
+                      title={!r.hasUpdate ? 'Already on latest package feed version' : $session.readOnly ? 'Read-only session' : `Select ${r.name}`}
                       checked={selectedIps.has(r.ip) && r.hasUpdate}
                       disabled={!r.hasUpdate || $session.readOnly}
                       on:change={() => toggleRouterSelect(r.ip)}
@@ -453,6 +455,7 @@
                 <label style="display:flex;align-items:center;gap:8px;min-width:0;cursor:pointer">
                   <input
                     type="checkbox"
+                    title={!r.hasUpdate ? 'Already on latest package feed version' : $session.readOnly ? 'Read-only session' : `Select ${r.name}`}
                     checked={selectedIps.has(r.ip) && r.hasUpdate}
                     disabled={!r.hasUpdate || $session.readOnly}
                     on:change={() => toggleRouterSelect(r.ip)}

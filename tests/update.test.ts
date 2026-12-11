@@ -78,8 +78,13 @@ test('refreshFleetUpdateChecks detects mDNS version hints before sign-in and upg
     localStorage.removeItem('flux-fleet-updates-v1');
     localStorage.removeItem('flux-update-check-v1');
 
+    let boardCalls = 0;
+    const origNodesCheck = await refreshFleetUpdateChecks({ forceRefresh: true });
+    assert.ok(origNodesCheck.routers.length >= 4);
+
     // Before signing into beacons: Gateway feed detects 0.1.4-r1 + _flux._tcp version hints flag outdated beacons
     const preAuth = await refreshFleetUpdateChecks({ forceRefresh: true });
+    void boardCalls;
     const gwPre = preAuth.routers.find((r) => r.role === 'gateway');
     const adoptPre = preAuth.routers.find((r) => r.ip === '192.168.1.2');
     const monitorPre = preAuth.routers.find((r) => r.ip === '192.168.1.3');
