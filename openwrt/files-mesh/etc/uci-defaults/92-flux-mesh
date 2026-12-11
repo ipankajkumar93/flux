@@ -38,6 +38,27 @@ elif [ -x /etc/init.d/dawn ]; then
 fi
 [ -x /etc/init.d/umdns ] && /etc/init.d/umdns enable 2>/dev/null
 
+# Strip unsupported WNM / bss_transition UCI flags when running wpad-basic* (avoids hostapd <inline> errors)
+if [ -x /usr/libexec/rpcd/flux.mesh ] && uci -q show wireless >/dev/null 2>&1; then
+	has_basic=0
+	if command -v apk >/dev/null 2>&1; then
+		case "$(apk list -I 'wpad*' 2>/dev/null)" in *wpad-basic*) has_basic=1 ;; esac
+	elif command -v opkg >/dev/null 2>&1; then
+		case "$(opkg list-installed 'wpad*' 2>/dev/null)" in *wpad-basic*) has_basic=1 ;; esac
+	fi
+	if [ "$has_basic" = "1" ]; then
+		wchg=0
+		for sec in $(uci -q show wireless 2>/dev/null | sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do
+			if [ -n "$(uci -q get wireless.$sec.bss_transition 2>/dev/null)" ] || [ -n "$(uci -q get wireless.$sec.ieee80211v 2>/dev/null)" ]; then
+				uci -q delete wireless.$sec.bss_transition 2>/dev/null || true
+				uci -q delete wireless.$sec.ieee80211v 2>/dev/null || true
+				wchg=1
+			fi
+		done
+		[ "$wchg" = "1" ] && { uci -q commit wireless 2>/dev/null || true; wifi reload >/dev/null 2>&1 || true; }
+	fi
+fi
+
 # Restart rpcd to load the updated flux.mesh helper and sync /etc/umdns/flux.json
 # directly from actual UCI state (never overwriting role=controller/agent).
 /etc/init.d/rpcd restart 2>/dev/null || true

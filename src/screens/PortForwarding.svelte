@@ -2,11 +2,14 @@
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
   import Icon from '../components/Icon.svelte';
+  import Modal from '../components/Modal.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import {
     loadPortForwards, addPortForward, savePortForward, deletePortForward, type PortFwd
   } from '../lib/firewall';
   import { getWan, getClients, type Client } from '../lib/net';
+  import { startRollbackConfirm } from '../lib/confirm';
+  import { defaultUbusClient } from '../lib/ubus';
   import { isIpv4, isPortOrRange } from '../lib/validate';
   import { toast } from '../lib/toast';
   import { session } from '../lib/stores';
@@ -20,6 +23,10 @@
   let busy = false;
   let formOpen = false;
   let editId: string | null = null;
+  let pfReviewOpen = false;
+  let pfReviewDiffs: { label: string; before: string; after: string }[] = [];
+  let pfPendingPayload: Omit<PortFwd, 'id' | 'enabled'> | null = null;
+  let removeTarget: PortFwd | null = null;
 
   const PRESETS = [
     { id: 'mc', label: 'Minecraft', port: '25565', proto: 'tcp' },
@@ -82,56 +89,117 @@
   const protoLabel = (p: string) => (p === 'tcp udp' ? 'TCP/UDP' : p.toUpperCase());
   const deviceName = (ip: string) => clients.find((c) => c.ip === ip)?.name ?? ip;
 
-  async function save(): Promise<boolean> {
+  async function executeSave(payload: Omit<PortFwd, 'id' | 'enabled'>): Promise<boolean> {
+    busy = true;
+    try {
+      if (editId) {
+        const cur = rules.find((x) => x.id === editId);
+        await savePortForward({ ...payload, id: editId, enabled: cur?.enabled ?? true }, defaultUbusClient, true);
+        toast('Port forward updated — confirm to keep');
+      } else {
+        await addPortForward(payload, defaultUbusClient, true);
+        toast('Opened access to ' + deviceName(payload.destIp) + ' — confirm to keep');
+      }
+      pfReviewOpen = false;
+      pfPendingPayload = null;
+      formOpen = false; editId = null; formOrig = '';
+      startRollbackConfirm('Port Forwarding rules', {
+        timeout: 90,
+        configs: ['firewall'],
+        onKeep: load,
+        onRevert: load
+      });
+      await load();
+      return true;
+    } catch { toast('Could not save port forward', 'error'); return false; }
+    finally { busy = false; }
+  }
+
+  async function save(skipReview = false): Promise<boolean> {
     if (!destIp) { toast('Choose a device', 'error'); return false; }
     if (!isPortOrRange(port)) { toast('Enter a valid external port (1–65535 or a-b)', 'error'); return false; }
     if (destPort.trim() && !isPortOrRange(destPort)) { toast('Enter a valid internal port', 'error'); return false; }
     if (!isIpv4(destIp)) { toast('Device address must be a valid IPv4 address', 'error'); return false; }
     if (srcIp.trim() && !isIpv4(srcIp.split('/')[0])) { toast('Source IP must be a valid IPv4 address', 'error'); return false; }
 
-    busy = true;
-    try {
-      const payload = {
-        name: name.trim() || 'Service',
-        proto,
-        port: port.trim(),
-        destPort: destPort.trim() || port.trim(),
-        destIp: destIp.trim(),
-        srcIp: srcIp.trim(),
-        reflection
-      };
-      if (editId) {
-        const cur = rules.find((x) => x.id === editId);
-        await savePortForward({ ...payload, id: editId, enabled: cur?.enabled ?? true });
-        toast('Port forward updated');
-      } else {
-        await addPortForward(payload);
-        toast('Opened access to ' + deviceName(destIp));
-      }
-      formOpen = false; editId = null; formOrig = '';
-      await load();
-      return true;
-    } catch { toast('Could not save port forward', 'error'); return false; }
-    finally { busy = false; }
+    const payload = {
+      name: name.trim() || 'Service',
+      proto,
+      port: port.trim(),
+      destPort: destPort.trim() || port.trim(),
+      destIp: destIp.trim(),
+      srcIp: srcIp.trim(),
+      reflection
+    };
+    if (skipReview) {
+      return executeSave(payload);
+    }
+
+    const prev = editId ? rules.find((x) => x.id === editId) : null;
+    const diffs: { label: string; before: string; after: string }[] = [];
+    const fmtPorts = (ext: string, intr: string) => (intr && intr !== ext ? `${ext} → ${intr}` : ext);
+    if (!prev) {
+      diffs.push(
+        { label: 'Rule name', before: 'New rule', after: payload.name },
+        { label: 'Target device', before: '—', after: `${deviceName(payload.destIp)} (${payload.destIp})` },
+        { label: 'Ports', before: '—', after: `${fmtPorts(payload.port, payload.destPort)} (${protoLabel(payload.proto)})` }
+      );
+      if (payload.srcIp) diffs.push({ label: 'Allowed source', before: '—', after: payload.srcIp });
+      if (payload.reflection) diffs.push({ label: 'NAT loopback', before: '—', after: 'Enabled' });
+    } else {
+      if (prev.name !== payload.name) diffs.push({ label: 'Rule name', before: prev.name, after: payload.name });
+      if (prev.destIp !== payload.destIp) diffs.push({ label: 'Target device', before: prev.destIp, after: payload.destIp });
+      const prevP = `${fmtPorts(prev.port, prev.destPort)} (${protoLabel(prev.proto)})`;
+      const nextP = `${fmtPorts(payload.port, payload.destPort)} (${protoLabel(payload.proto)})`;
+      if (prevP !== nextP) diffs.push({ label: 'Ports', before: prevP, after: nextP });
+      if ((prev.srcIp || '') !== payload.srcIp) diffs.push({ label: 'Allowed source', before: prev.srcIp || 'Anyone', after: payload.srcIp || 'Anyone' });
+      if (prev.reflection !== payload.reflection) diffs.push({ label: 'NAT loopback', before: prev.reflection ? 'On' : 'Off', after: payload.reflection ? 'On' : 'Off' });
+    }
+    pfPendingPayload = payload;
+    pfReviewDiffs = diffs.length ? diffs : [{ label: 'Rule', before: prev?.name || '—', after: payload.name }];
+    pfReviewOpen = true;
+    return false;
   }
   onDestroy(registerUnsavedGuard({
     label: 'Port Forwarding rule',
     isDirty: () => !$session.readOnly && formOpen && Boolean(formOrig && formSnap() !== formOrig),
-    save,
+    save: () => save(true),
     discard: () => { formOpen = false; editId = null; formOrig = ''; }
   }));
 
   async function toggle(r: PortFwd) {
     busy = true;
     const want = !r.enabled;
-    try { r.enabled = want; await savePortForward(r); rules = rules; toast(want ? 'Access opened' : 'Access paused'); }
-    catch { r.enabled = !want; rules = rules; toast('Could not change access', 'error'); }
+    try {
+      r.enabled = want;
+      await savePortForward(r, defaultUbusClient, true);
+      rules = rules;
+      toast(want ? 'Access opened — confirm to keep' : 'Access paused — confirm to keep');
+      startRollbackConfirm('Port Forwarding rules', {
+        timeout: 90,
+        configs: ['firewall'],
+        onKeep: load,
+        onRevert: load
+      });
+    } catch { r.enabled = !want; rules = rules; toast('Could not change access', 'error'); }
     finally { busy = false; }
   }
-  async function remove(r: PortFwd) {
+  async function confirmRemove() {
+    if (!removeTarget) return;
+    const tgt = removeTarget;
     busy = true;
-    try { await deletePortForward(r.id); toast('Access removed', 'info'); await load(); }
-    catch { toast('Could not remove', 'error'); }
+    try {
+      await deletePortForward(tgt.id, defaultUbusClient, true);
+      removeTarget = null;
+      toast('Access removed — confirm to keep', 'info');
+      startRollbackConfirm('Remove Port Forward rule', {
+        timeout: 90,
+        configs: ['firewall'],
+        onKeep: load,
+        onRevert: load
+      });
+      await load();
+    } catch { toast('Could not remove', 'error'); }
     finally { busy = false; }
   }
 </script>
@@ -181,7 +249,7 @@
               <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={reflection} /><span class="track"></span><span class="knob"></span></label></div></div>
           </div>
         </details>
-        <div class="form-actions"><button class="btn" on:click={() => (formOpen = false)}>Cancel</button><button class="btn primary" on:click={save} disabled={busy}>{editId ? 'Save changes' : 'Open access'}</button></div>
+        <div class="form-actions"><button class="btn" on:click={() => (formOpen = false)}>Cancel</button><button class="btn primary" on:click={() => save(false)} disabled={busy}>{editId ? 'Save changes' : 'Open access'}</button></div>
       </div>
     </div>
   {/if}
@@ -202,7 +270,7 @@
           {#if !$session.readOnly}
             <label class="toggle"><input type="checkbox" checked={r.enabled} on:change={() => toggle(r)} /><span class="track"></span><span class="knob"></span></label>
             <button class="btn sm" on:click={() => openEdit(r)} disabled={busy}>Edit</button>
-            <button class="btn icon-only ghost" on:click={() => remove(r)} disabled={busy} title="Remove">✕</button>
+            <button class="btn icon-only ghost" on:click={() => (removeTarget = r)} disabled={busy} title="Remove" aria-label="Remove {r.name || deviceName(r.destIp)}">✕</button>
           {/if}
         </div>
       {/each}
@@ -216,3 +284,33 @@
     { what: 'Add, edit, toggle, or remove port forwards & NAT loopback', luci: 'Network → Firewall → Port Forwards', config: '/etc/config/firewall' }
   ]} />
 {/if}
+
+<Modal
+  open={pfReviewOpen}
+  title={editId ? 'Review port forward changes' : 'Review new port forward'}
+  confirmLabel="Apply with rollback timer"
+  {busy}
+  onConfirm={async () => { if (pfPendingPayload) await executeSave(pfPendingPayload); }}
+  onCancel={() => { pfReviewOpen = false; pfPendingPayload = null; }}
+>
+  <div class="ro-box" style="width:100%;margin-bottom:10px">
+    {#each pfReviewDiffs as d}
+      <div class="ro-row">
+        <span class="ro-tag">{d.label}</span>
+        <span class="ro-val mono">{d.before} → {d.after}</span>
+      </div>
+    {/each}
+  </div>
+  <p class="hint" style="margin:0">Applied with a 90-second auto-rollback timer so firewall mistakes revert safely.</p>
+</Modal>
+
+<Modal
+  open={!!removeTarget}
+  title="Remove port forward?"
+  message={removeTarget ? `Remove "${removeTarget.name || deviceName(removeTarget.destIp)}" (${removeTarget.port} → ${removeTarget.destIp})?` : ''}
+  confirmLabel="Remove rule"
+  danger={true}
+  {busy}
+  onConfirm={confirmRemove}
+  onCancel={() => { removeTarget = null; }}
+/>

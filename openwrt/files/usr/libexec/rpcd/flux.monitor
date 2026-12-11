@@ -181,7 +181,7 @@ emit_capabilities() {
 	curl_bin="$(command -v curl 2>/dev/null || true)"
 	ping_bin="$(command -v ping 2>/dev/null || true)"
 	persist="$(uci -q get flux.monitor.persist_flash 2>/dev/null || echo 0)"
-	probe_en="$(uci -q get flux.monitor.probe_enabled 2>/dev/null || echo 0)"
+	probe_en="$(uci -q get flux.monitor.probe_enabled 2>/dev/null || echo 1)"
 	probe_int="$(uci -q get flux.monitor.probe_interval_min 2>/dev/null || echo 5)"
 	probe_tgt="$(uci -q get flux.monitor.probe_target 2>/dev/null || echo 1.1.1.1)"
 	spd_bk="$(uci -q get flux.monitor.speed_backend 2>/dev/null || echo auto)"
@@ -264,6 +264,59 @@ emit_status() {
 		"${is_down}" "${down_since}" "${wan_arr}" "${spd_arr}" "${job_json}"
 }
 
+_last_wan_event_info() {
+	prime_from_flash "${RAM_WAN}" "${FLASH_WAN}"
+	[ -f "${RAM_WAN}" ] && [ -s "${RAM_WAN}" ] || return 0
+	RAM_WAN_FILE="${RAM_WAN}" ucode -e '
+		import { open } from "fs";
+		let f = open(getenv("RAM_WAN_FILE"), "r");
+		if (!f) exit(0);
+		let last = "";
+		for (let line = f.read("line"); length(line); line = f.read("line")) {
+			let s = trim(line);
+			if (length(s)) last = s;
+		}
+		f.close();
+		if (!length(last)) exit(0);
+		try {
+			let j = json(last);
+			if (type(j) == "object" && j.action) {
+				printf("%s %d", j.action, +(j.ts || 0));
+			}
+		} catch (e) {}
+	' 2>/dev/null || true
+}
+
+_record_probe_up_if_open() {
+	local tgt="$1" now_ts="$2" rtt="${3:-0}"
+	local prev_state="up" prev_ts=0
+	if [ -f "${PROBE_STATE}" ]; then
+		prev_state="$(cut -d' ' -f1 < "${PROBE_STATE}" 2>/dev/null || echo up)"
+		prev_ts="$(cut -d' ' -f2 < "${PROBE_STATE}" 2>/dev/null || echo 0)"
+	fi
+	local last_info last_action="" last_ts=0
+	last_info="$(_last_wan_event_info)"
+	if [ -n "${last_info}" ]; then
+		last_action="$(printf '%s' "${last_info}" | cut -d' ' -f1)"
+		last_ts="$(printf '%s' "${last_info}" | cut -d' ' -f2)"
+	fi
+
+	printf 'up %s\n' "${now_ts}" > "${PROBE_STATE}" 2>/dev/null
+	rm -f /tmp/flux-wan-down/* 2>/dev/null || true
+
+	if [ "${prev_state}" = "down" ] || [ "${last_action}" = "down" ]; then
+		local ref_ts="${prev_ts:-0}"
+		[ "${last_action}" = "down" ] && [ "${last_ts:-0}" -gt 0 ] 2>/dev/null && ref_ts="${last_ts}"
+		[ "${prev_state}" = "down" ] && [ "${prev_ts:-0}" -gt "${ref_ts:-0}" ] 2>/dev/null && ref_ts="${prev_ts}"
+		local dur=0
+		[ "${ref_ts:-0}" -gt 0 ] 2>/dev/null && [ "${now_ts}" -ge "${ref_ts}" ] 2>/dev/null && dur=$((now_ts - ref_ts))
+		local line
+		line="$(printf '{"ts":%s,"iface":"probe","action":"up","ip":"%s","durationSec":%s,"latencyMs":%s,"anyWanUp":1,"source":"probe"}' \
+			"${now_ts}" "${tgt}" "${dur}" "${rtt}")"
+		append_capped_jsonl "${RAM_WAN}" "${FLASH_WAN}" "${line}" 200 50
+	fi
+}
+
 do_probe_now() {
 	local tgt
 	tgt="$(uci -q get flux.monitor.probe_target 2>/dev/null || echo 1.1.1.1)"
@@ -277,22 +330,11 @@ do_probe_now() {
 		[ -n "${rtt}" ] || rtt=0
 	fi
 
-	local prev_state="up" prev_ts=0
-	if [ -f "${PROBE_STATE}" ]; then
-		prev_state="$(cut -d' ' -f1 < "${PROBE_STATE}" 2>/dev/null || echo up)"
-		prev_ts="$(cut -d' ' -f2 < "${PROBE_STATE}" 2>/dev/null || echo 0)"
-	fi
+	local prev_state="up"
+	[ -f "${PROBE_STATE}" ] && prev_state="$(cut -d' ' -f1 < "${PROBE_STATE}" 2>/dev/null || echo up)"
 
 	if [ "${ok}" = "1" ]; then
-		printf 'up %s\n' "${now_ts}" > "${PROBE_STATE}" 2>/dev/null
-		if [ "${prev_state}" = "down" ]; then
-			local dur=0
-			[ "${prev_ts}" -gt 0 ] 2>/dev/null && [ "${now_ts}" -ge "${prev_ts}" ] 2>/dev/null && dur=$((now_ts - prev_ts))
-			local line
-			line="$(printf '{"ts":%s,"iface":"probe","action":"up","ip":"%s","durationSec":%s,"latencyMs":%s,"anyWanUp":1,"source":"probe"}' \
-				"${now_ts}" "${tgt}" "${dur}" "${rtt}")"
-			append_capped_jsonl "${RAM_WAN}" "${FLASH_WAN}" "${line}" 200 50
-		fi
+		_record_probe_up_if_open "${tgt}" "${now_ts}" "${rtt}"
 		printf '{"ok":true,"reachable":true,"target":"%s","latencyMs":%s,"ts":%s}\n' "${tgt}" "${rtt}" "${now_ts}"
 	else
 		if [ "${prev_state}" != "down" ]; then
@@ -380,6 +422,7 @@ run_http_worker() {
 	line="$(printf '{"ts":%s,"backend":"http","server":"%s","downMbps":%s,"upMbps":%s,"pingMs":%s,"loadedPingMs":0}' \
 		"${now_ts}" "${srv}" "${down_mbps}" "${up_mbps}" "${ping_ms}")"
 	append_capped_jsonl "${RAM_SPEED}" "${FLASH_SPEED}" "${line}" 50 50
+	_record_probe_up_if_open "${srv}" "${now_ts}" "${ping_ms:-0}"
 	write_job_state false "Complete" true "" "${line}"
 	return 0
 }
@@ -486,6 +529,7 @@ speedtest_worker() {
 	line="$(printf '{"ts":%s,"backend":"%s","server":"%s","downMbps":%s,"upMbps":%s,"pingMs":%s,"loadedPingMs":%s}' \
 		"${now_ts}" "${chosen}" "${server_lbl}" "${down_mbps}" "${up_mbps}" "${ping_ms}" "${loaded_ms}")"
 	append_capped_jsonl "${RAM_SPEED}" "${FLASH_SPEED}" "${line}" 50 50
+	_record_probe_up_if_open "${server_lbl}" "${now_ts}" "${ping_ms:-0}"
 	write_job_state false "Complete" true "" "${line}"
 	return 0
 }

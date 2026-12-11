@@ -14,7 +14,8 @@
   } from '../lib/system';
   import { isIntIn, passwordProblem } from '../lib/validate';
   import { toast } from '../lib/toast';
-  import { session, go } from '../lib/stores';
+  import { session, go, bumpDeviceConfig } from '../lib/stores';
+  import { call } from '../lib/ubus';
   import { registerUnsavedGuard } from '../lib/unsaved';
 
   let cfg: SysCfg | null = null;
@@ -57,7 +58,18 @@
   let home = false;
   let homeBusy = false;
   let hasLuci = false;
-  if (typeof fetch !== 'undefined') fetch('/cgi-bin/luci', { method: 'HEAD' }).then((r) => (hasLuci = r.ok)).catch(() => {});
+  async function checkLuciInstalled() {
+    try {
+      const r = await call<any>('file', 'stat', { path: '/www/cgi-bin/luci' }, { retries: 0 });
+      if (r && (r.type || r.size != null || r.inode != null)) {
+        hasLuci = true;
+        return;
+      }
+    } catch { /* fall back below */ }
+    if (typeof fetch !== 'undefined') {
+      fetch('/cgi-bin/luci', { method: 'HEAD' }).then((res) => { if (res.ok || res.status === 403) hasLuci = true; }).catch(() => {});
+    }
+  }
 
   async function load() {
     loading = true;
@@ -96,7 +108,10 @@
     } catch { error = 'Could not read the system configuration.'; }
     finally { loading = false; }
   }
-  onMount(load);
+  onMount(() => {
+    void load();
+    void checkLuciInstalled();
+  });
 
   $: dirty = cfg ? JSON.stringify(cfg) !== orig : false;
 
@@ -107,7 +122,14 @@
   }
   async function applySystem(): Promise<boolean> {
     if (!cfg) return false; busy = true;
-    try { await saveSystem(cfg); orig = JSON.stringify(cfg); toast('System settings applied'); return true; }
+    try {
+      await saveSystem(cfg);
+      orig = JSON.stringify(cfg);
+      await call('flux.mesh', 'status', {}, { retries: 0 }).catch(() => {});
+      bumpDeviceConfig();
+      toast('System settings applied');
+      return true;
+    }
     catch { toast('Could not apply changes', 'error'); return false; }
     finally { busy = false; }
   }

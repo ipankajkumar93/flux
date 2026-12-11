@@ -11,7 +11,9 @@ import {
   wifiModeFromHtmode, supportedWifiModes, widthOptionsForMode, switchWifiMode,
   keyProblem, pwStrength, ssidProblem
 } from '../src/lib/wireless';
+import { defaultUbusClient } from '../src/lib/ubus';
 import { loadGuests, loadGuestState, renumberGuestSubnet, saveGuest, setAllGuestsEnabled, createGuest } from '../src/lib/guest';
+import { loadIot } from '../src/lib/iot';
 import { scan, joinNetwork } from '../src/lib/repeater';
 import { loadApState, applyWiredAp, applyWirelessWds, applyRouterMode, finalizeApServices, defaultRouterRestoreIp } from '../src/lib/apMode';
 import {
@@ -496,6 +498,61 @@ test('wireless.ts, guest.ts, and repeater.ts cover rollback/concurrent-edit guar
     const healthWarns = await checkWirelessRadioHealth(['radio0', 'radio1'], 0);
     assert.equal(healthWarns.length, 1);
     assert.match(healthWarns[0], /5 GHz \(radio0\)/);
+  } finally {
+    router.restore();
+  }
+});
+
+test('saveWireless with radioOnly updates channel/width/txpower/disabled without touching SSIDs or country', async () => {
+  const router = createMockRouter({
+    uci: {
+      wireless: {
+        radio0: { '.type': 'wifi-device', band: '5g', channel: '36', htmode: 'HE80', country: 'US', txpower: '20', disabled: '0' },
+        ap0: { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'lan', ssid: 'GatewayMain', encryption: 'sae-mixed', key: 'SecretPass12!' }
+      },
+      network: {
+        guest: { '.type': 'interface', proto: 'static', ipaddr: '192.168.5.1', netmask: '255.255.255.0' },
+        iot: { '.type': 'interface', proto: 'static', ipaddr: '192.168.6.1', netmask: '255.255.255.0' }
+      },
+      firewall: {
+        iot: { '.type': 'zone', name: 'iot', network: ['iot'], input: 'REJECT', output: 'ACCEPT', forward: 'REJECT' }
+      }
+    },
+    handlers: {
+      'network.wireless.status': () => ({ radio0: { up: true, config: { band: '5g', channel: '36', htmode: 'HE80' } } })
+    }
+  });
+  try {
+    const origList = await loadWireless(defaultUbusClient);
+    const orig = origList[0];
+    const modified = {
+      ...orig,
+      channel: '149',
+      htmode: 'HE160',
+      txpower: '17',
+      country: 'GB',
+      disabled: true,
+      ssids: orig.ssids.map((s) => ({ ...s, ssid: 'HijackedSSID', key: 'WrongKey99!' }))
+    };
+    await saveWireless(modified, orig, defaultUbusClient, { radioOnly: true });
+    assert.equal(router.uci.wireless.radio0.channel, '149');
+    assert.equal(router.uci.wireless.radio0.htmode, 'HE160');
+    assert.equal(router.uci.wireless.radio0.txpower, '17');
+    assert.equal(router.uci.wireless.radio0.disabled, '1');
+    // Country and SSID credentials MUST remain untouched when radioOnly=true
+    assert.equal(router.uci.wireless.radio0.country, 'US');
+    assert.equal(router.uci.wireless.ap0.ssid, 'GatewayMain');
+    assert.equal(router.uci.wireless.ap0.key, 'SecretPass12!');
+    // Exactly one uci.apply call (no stacked second apply call)
+    assert.equal(router.calls.filter((c) => c.object === 'uci' && c.method === 'apply').length, 1);
+
+    // Parameterized Guest & IoT loaders accept explicit client for Monitored APs
+    router.uci.wireless.guest0 = { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'guest', ssid: 'Remote-Guest', encryption: 'sae-mixed', key: 'Guest1234!', isolate: '1' };
+    router.uci.wireless.iot0 = { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'iot', ssid: 'Remote-IoT', encryption: 'psk2', key: 'Iot12345!', isolate: '1' };
+    const gs = await loadGuestState(defaultUbusClient);
+    assert.equal(gs.guests[0].ssid, 'Remote-Guest');
+    const iot = await loadIot(defaultUbusClient);
+    assert.equal(iot.nets[0].ssid, 'Remote-IoT');
   } finally {
     router.restore();
   }

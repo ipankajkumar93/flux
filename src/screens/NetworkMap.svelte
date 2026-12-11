@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import Icon from '../components/Icon.svelte';
+  import AutoRefreshBadge from '../components/AutoRefreshBadge.svelte';
   import Help from '../components/Help.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import {
@@ -14,7 +15,7 @@
   import { loadParental, type ParentalRule } from '../lib/parental';
   import { loadBandwidthState, type BandwidthLimit } from '../lib/bandwidth';
   import { summarizeDowntime, type SpeedTestResult, type WanEvent } from '../lib/monitor';
-  import { collectFleetSnapshot, type FleetBeaconNode } from '../lib/fleet';
+  import { apRoleClass, collectFleetSnapshot, type FleetBeaconNode } from '../lib/fleet';
   import { call } from '../lib/ubus';
   import { formatSubnetRange } from '../lib/validate';
   import { go, inspectedDeviceMac, deviceConfigTick, pendingDevicesApFilter, pendingManageBeaconIp } from '../lib/stores';
@@ -22,6 +23,8 @@
 
   let loading = true;
   let refreshing = false;
+  let lightRefreshing = false;
+  let lastTopoUpdatedAt = 0;
   let error = '';
   let board: BoardInfo | null = null;
   let sys: SysInfo | null = null;
@@ -54,17 +57,19 @@
   let lastFleetSnap: Awaited<ReturnType<typeof collectFleetSnapshot>> | null = null;
 
   function apRoleCls(ip: string): string {
-    if (!ip || ip === 'offline') return '';
-    const b = fleetBeacons.find((x) => x.ip === ip);
-    if (!b) return 'ap-gw';
-    return b.mode === 'monitor' ? 'ap-monitor' : 'ap-adopt';
+    return apRoleClass(fleetBeacons, ip, {
+      ip: lastFleetSnap?.gatewayIp,
+      role: lastFleetSnap?.meshRole,
+      mode: lastFleetSnap?.meshMode,
+      controllerIp: lastFleetSnap?.controllerIp
+    });
   }
 
   function applyFleetSnap(snap: Awaited<ReturnType<typeof collectFleetSnapshot>> | null) {
     if (!snap) return;
     lastFleetSnap = snap;
     fleetBeacons = snap.beacons;
-    gatewayApLabel = `Gateway (${snap.gatewayName || 'Router'})`;
+    gatewayApLabel = snap.selfLabel;
     const nextMap: typeof fleetApByMac = {};
     for (const d of snap.devices) {
       nextMap[d.mac.toUpperCase()] = {
@@ -76,6 +81,23 @@
       };
     }
     fleetApByMac = nextMap;
+    if (snap.meshRole === 'agent') {
+      clients = snap.devices
+        .filter((d) => d.online && d.apIp === snap.gatewayIp)
+        .map((d) => ({
+          id: d.mac.toUpperCase(),
+          mac: d.mac.toUpperCase(),
+          name: d.name,
+          ip: d.ip,
+          band: d.band,
+          signal: d.signal,
+          signalDbm: d.signalDbm,
+          ifname: d.ifname,
+          kind: d.kind
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      return;
+    }
     // Merge any Tier-2 beacon-discovered online client absent from Gateway's ARP list and sort cleanly so nodes mix naturally
     const known = new Set(clients.map((c) => c.mac.toUpperCase()));
     const merged = [...clients];
@@ -231,6 +253,7 @@
       if (dnsRes) dnsCfg = dnsRes.dns;
       updateWanRate(devs, w.device);
       updatePortActivity(h.ports);
+      lastTopoUpdatedAt = Date.now();
       error = '';
       if (isPrivateIp(w.ipv4)) publicIp = await getPublicIp();
     } catch {
@@ -240,10 +263,16 @@
     }
   }
 
+  let lightPollCount = 0;
+
   async function refreshLight() {
     if (typeof document !== 'undefined' && document.hidden) return;
+    lightPollCount++;
+    const fullNodeScan = lightPollCount % 12 === 0;
+    lightRefreshing = true;
     try {
-      const [s, w, c, devs, h, dnsRes, blk, pMap, bwState, fleetSnap] = await Promise.all([
+      const [b, s, w, c, devs, h, dnsRes, blk, pMap, bwState, fleetSnap] = await Promise.all([
+        fullNodeScan ? getBoard().catch(() => board) : Promise.resolve(board),
         getSysInfo(),
         getWan(),
         getClients(),
@@ -253,22 +282,25 @@
         loadBlockedByMac().catch(() => blockedByMac),
         loadParental().catch(() => parentalByMac),
         loadBandwidthState().catch(() => ({ limits: bwByMac, flowOffloading: false })),
-        collectFleetSnapshot().catch(() => lastFleetSnap)
+        collectFleetSnapshot({ refreshNodes: fullNodeScan }).catch(() => lastFleetSnap)
       ]);
-      sys = s; wan = w; clients = c; hw = h; diag = wifiDiag;
+      board = b; sys = s; wan = w; clients = c; hw = h; diag = wifiDiag;
       blockedByMac = blk; parentalByMac = pMap; bwByMac = bwState.limits;
       applyFleetSnap(fleetSnap);
       if (dnsRes) dnsCfg = dnsRes.dns;
       updateWanRate(devs, w.device);
       updatePortActivity(h.ports);
+      lastTopoUpdatedAt = Date.now();
     } catch { /* keep last good values */ }
+    finally { lightRefreshing = false; }
   }
 
   async function manualRefresh() {
     if (refreshing) return;
     refreshing = true;
     try {
-      const [s, w, c, r, h, devs, dnsRes, blk, pMap, bwState, fleetSnap] = await Promise.all([
+      const [b, s, w, c, r, h, devs, dnsRes, blk, pMap, bwState, fleetSnap] = await Promise.all([
+        getBoard().catch(() => board),
         getSysInfo(),
         getWan(),
         getClients(),
@@ -281,12 +313,13 @@
         loadBandwidthState().catch(() => ({ limits: bwByMac, flowOffloading: false })),
         collectFleetSnapshot({ refreshNodes: true }).catch(() => null)
       ]);
-      sys = s; wan = w; clients = c; radios = r; hw = h; diag = wifiDiag;
+      board = b; sys = s; wan = w; clients = c; radios = r; hw = h; diag = wifiDiag;
       blockedByMac = blk; parentalByMac = pMap; bwByMac = bwState.limits;
       applyFleetSnap(fleetSnap);
       if (dnsRes) dnsCfg = dnsRes.dns;
       updateWanRate(devs, w.device);
       updatePortActivity(h.ports);
+      lastTopoUpdatedAt = Date.now();
       if (expandedBand && expandedBand !== 'beacons' && !clients.some((x) => x.band === expandedBand)) expandedBand = null;
     } catch {
       toast('Could not refresh topology', 'error');
@@ -307,7 +340,7 @@
 
   $: if (mounted && $deviceConfigTick !== seenTick) {
     seenTick = $deviceConfigTick;
-    void refreshControlFlags();
+    void Promise.all([getBoard().then((b) => { board = b; }).catch(() => {}), refreshControlFlags()]);
   }
 
   // ---- topology geometry ----
@@ -679,22 +712,30 @@
 
   <div class="grid map-grid">
     <div class="panel">
-      <div class="panel-h">
+      <div class="panel-h" style="flex-wrap:wrap;gap:8px">
         <h2>Topology</h2>
         <span class="sub">{wan?.device || 'wan'}</span>
-        <button
-          class="btn sm"
-          type="button"
-          aria-label="Refresh topology"
-          title="Refresh topology"
-          disabled={refreshing}
-          on:click={manualRefresh}
-        >
-          <span class="topo-refresh-ic" class:spinning={refreshing}>
-            <Icon name="i-refresh" size={14} />
-          </span>
-          {refreshing ? 'Refreshing…' : 'Refresh'}
-        </button>
+        <div style="display:flex;align-items:center;gap:8px;margin-left:auto">
+          <AutoRefreshBadge
+            intervalLabel="5s"
+            active={true}
+            refreshing={refreshing || lightRefreshing}
+            updatedAt={lastTopoUpdatedAt}
+          />
+          <button
+            class="btn sm"
+            type="button"
+            aria-label="Refresh topology"
+            title="Refresh topology"
+            disabled={refreshing}
+            on:click={manualRefresh}
+          >
+            <span class="topo-refresh-ic" class:spinning={refreshing}>
+              <Icon name="i-refresh" size={14} />
+            </span>
+            Refresh
+          </button>
+        </div>
       </div>
       <div class="mapwrap">
         <svg class="topo" viewBox="0 0 {VW} {svgH}" role="img" aria-label="Network topology">
@@ -810,7 +851,7 @@
         {#if selected === 'router'}
           <div class="big"><div class="devicon"><Icon name="d-router" size={24} /></div><div style="min-width:0"><b>{board?.model ?? 'Router'}</b><div class="m mono">{board?.hostname ?? 'openwrt'}</div></div></div>
           <div class="ro-box" style="width:100%">
-            <div class="ro-row"><span class="ro-tag">Firmware</span><span class="ro-val mono">{board?.firmware ?? '—'}</span></div>
+            <div class="ro-row"><span class="ro-tag">Firmware</span><span class="ro-val mono fw-ellipsis" title={board?.firmware ?? ''}>{board?.firmware ?? '—'}</span></div>
             {#if wan?.up && isPrivateIp(wan?.ipv4) && publicIp && publicIp !== wan?.ipv4}
               <div class="ro-row"><span class="ro-tag">Public IP</span><span class="ro-val mono">{publicIp}</span></div>
             {/if}
@@ -917,7 +958,7 @@
                 </div>
               </td>
               <td>
-                <span class="chip {apRoleCls(ap?.apIp || 'gateway')}" style="margin:0">{ap?.apName || gatewayApLabel}</span>
+                <span class="chip {apRoleCls(ap?.apIp || lastFleetSnap?.gatewayIp || 'gateway')}" style="margin:0">{ap?.apName || gatewayApLabel}</span>
                 {#if ap && ap.vlanId !== '—'}
                   <span class="statechip st-sched" style="margin-left:4px">VLAN {ap.vlanId}</span>
                 {/if}

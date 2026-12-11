@@ -6,8 +6,11 @@ export interface RcService {
   desc: string;
   enabled: boolean;
   running: boolean;
+  noBackgroundTask?: boolean;
   startOrder?: number;
 }
+
+const KNOWN_ONESHOT_SERVICES = new Set(['boot', 'done', 'firewall', 'sysctl', 'umount', 'urandom_seed', 'gpio_switch', 'led', 'system']);
 
 const FRIENDLY_DESC: Record<string, string> = {
   dnsmasq: 'DHCP & local DNS server',
@@ -37,15 +40,29 @@ const FRIENDLY_DESC: Record<string, string> = {
 export async function listServices(client: UbusClient = defaultUbusClient): Promise<{ available: boolean; services: RcService[] }> {
   try {
     // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","rc","list",{}]}'
-    const r = await client.call<Record<string, any>>('rc', 'list', {});
+    const [r, svcList] = await Promise.all([
+      client.call<Record<string, any>>('rc', 'list', {}),
+      client.call<Record<string, any>>('service', 'list', {}, { retries: 0 }).catch(() => null)
+    ]);
     const out: RcService[] = [];
     for (const [name, info] of Object.entries<any>(r ?? {})) {
       if (!info || typeof info !== 'object') continue;
+      const running = !!info.running;
+      let noBackgroundTask = false;
+      if (!running) {
+        if (svcList && Object.prototype.hasOwnProperty.call(svcList, name)) {
+          const instances = svcList[name]?.instances;
+          noBackgroundTask = !instances || Object.keys(instances).length === 0;
+        } else if (svcList && KNOWN_ONESHOT_SERVICES.has(name)) {
+          noBackgroundTask = true;
+        }
+      }
       out.push({
         name,
         desc: FRIENDLY_DESC[name] ?? '',
         enabled: !!info.enabled,
-        running: !!info.running,
+        running,
+        noBackgroundTask,
         startOrder: typeof info.start === 'number' ? info.start : undefined
       });
     }

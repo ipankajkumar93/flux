@@ -7,6 +7,7 @@ import {
   autoAuthenticateBeacons,
   getBeaconAuthState,
   getBeaconClient,
+  invalidateBeaconSession,
   resetAllBeaconSessions,
   signInAllBeacons,
   signInBeacon,
@@ -135,6 +136,13 @@ test('Option A volatile auto-auth unlocks matching beacons, flags mismatch clean
     const boardAfter = await getBoard(bClient);
     assert.equal(boardAfter.hostname, 'office-beacon-v2');
     await setPassword('NewBeaconPass!123', bClient);
+
+    // Simulating a beacon reboot drops the token & allows Option A seamless re-auth without prompting
+    invalidateBeaconSession('192.168.1.2');
+    assert.equal(getBeaconAuthState('192.168.1.2').authenticated, false);
+    const resReauth = await autoAuthenticateBeacons(['192.168.1.2']);
+    assert.deepEqual(resReauth.succeeded, ['192.168.1.2']);
+    assert.equal(getBeaconAuthState('192.168.1.2').authenticated, true);
 
     // Gateway logout wipes volatile creds and every cached beacon session
     await logout();

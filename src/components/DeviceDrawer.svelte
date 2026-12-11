@@ -34,6 +34,7 @@
   let row: FleetDeviceRow | null = null;
   let fleetBeacons: FleetBeaconNode[] = [];
   let gatewayIp = '';
+  let fleetSelf: { ip?: string; role?: string; mode?: string; controllerIp?: string } = {};
   let loading = false;
   let busy = false;
   let draftName = '';
@@ -87,6 +88,12 @@
       ]);
       gatewayIp = snap?.gatewayIp || '';
       fleetBeacons = snap?.beacons ?? [];
+      fleetSelf = {
+        ip: snap?.gatewayIp,
+        role: snap?.meshRole,
+        mode: snap?.meshMode,
+        controllerIp: snap?.controllerIp
+      };
       const fleetRow = snap?.devices.find((d) => d.mac.toUpperCase() === normMac) ?? null;
       const baseRow = list.find((d) => d.mac.toUpperCase() === normMac) ?? null;
       if (fleetRow) {
@@ -102,7 +109,7 @@
         row = {
           ...baseRow,
           apIp: baseRow.online ? (snap?.gatewayIp || '') : 'offline',
-          apName: baseRow.online ? (snap?.gatewayName ? `Gateway (${snap.gatewayName})` : 'Gateway') : 'Offline',
+          apName: baseRow.online ? (snap?.selfLabel || 'Router') : 'Offline',
           vlanId: '—',
           portLabel: '',
           linkSpeedMbps: null,
@@ -354,7 +361,7 @@
             <div class="hint mono">{row.mac}</div>
             <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px">
               {#if row.apName}
-                <span class="chip {apRoleClass(fleetBeacons, row.apIp)}" style="margin:0;font-size:11px;padding:2px 8px">{row.apName}</span>
+                <span class="chip {apRoleClass(fleetBeacons, row.apIp, fleetSelf)}" style="margin:0;font-size:11px;padding:2px 8px">{row.apName}</span>
               {/if}
               {#each statusBadges as b}
                 <span class="statechip {b.cls}" title={b.title}>{b.text}</span>
@@ -365,7 +372,7 @@
         </div>
 
         <div>
-          <div class="kv"><span class="l">AP / Node</span><span class="r"><span class="chip {apRoleClass(fleetBeacons, row.apIp)}" style="margin:0;font-size:12px">{row.apName || 'Gateway'}</span></span></div>
+          <div class="kv"><span class="l">AP / Node</span><span class="r"><span class="chip {apRoleClass(fleetBeacons, row.apIp, fleetSelf)}" style="margin:0;font-size:12px">{row.apName || 'Gateway'}</span></span></div>
           <div class="kv"><span class="l">IP address</span><span class="r">{row.ip || '—'}</span></div>
           <div class="kv"><span class="l">Connection</span><span class="r"><span class="bandchip {bandClass[row.band]}">{bandName[row.band]}</span></span></div>
           {#if row.signalDbm != null}

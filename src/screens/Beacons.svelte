@@ -2,12 +2,15 @@
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
   import Icon from '../components/Icon.svelte';
+  import AutoRefreshBadge from '../components/AutoRefreshBadge.svelte';
   import Modal from '../components/Modal.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import ApDetailPage from '../components/ApDetailPage.svelte';
+  import PasswordInput from '../components/PasswordInput.svelte';
   import { applyWiredAp, finalizeApServices, loadApState, type ApState } from '../lib/apMode';
+  import { autoAuthenticateBeacons, getBeaconAuthState, getBeaconClient } from '../lib/beaconSession';
   import { startRollbackConfirm } from '../lib/confirm';
-  import { checkBeaconIpConflict, isValidPairingPin, pickNextFreeMeshIp } from '../lib/meshCrypto';
+  import { checkBeaconIpConflict, isValidPairingPin, pickNextFreeMeshIp, unwrapJoinCodeEnvelope, wrapJoinCodeWithGatewayPw } from '../lib/meshCrypto';
   import {
     meshSyncState,
     reconcileOutOfSyncNodes,
@@ -15,8 +18,11 @@
     syncSingleAdoptedBeacon,
     type ManagedBeacon
   } from '../lib/meshSync';
+  import { getBoard } from '../lib/net';
+  import { setPassword } from '../lib/system';
   import { enableGatewayNtpServer, ensureRouterClockSynced, type ClockSyncResult } from '../lib/timeSync';
   import {
+    bumpDeviceConfig,
     go,
     pendingHealthAuthReturnIp,
     pendingHealthOrigin,
@@ -25,7 +31,7 @@
     session
   } from '../lib/stores';
   import { toast } from '../lib/toast';
-  import { call } from '../lib/ubus';
+  import { call, getVolatileAuthCreds } from '../lib/ubus';
   import { isIpv4 } from '../lib/validate';
   import { fleetUpdateState, pendingUpdateSummary, refreshFleetUpdateChecks } from '../lib/update';
 
@@ -41,6 +47,7 @@
     join_code_iat?: number;
     profile_rev?: string;
     ntp_server_ready?: boolean;
+    gateway_ip?: string;
   }
 
   interface MeshInfo {
@@ -61,6 +68,7 @@
     signal?: string | number;
     profile_rev?: string;
     clientCount?: number;
+    online?: boolean;
     self?: boolean;
   }
 
@@ -89,7 +97,10 @@
   }
 
   let loading = true;
+  let hasLoadedOnce = false;
   let refreshingNodes = false;
+  let autoPollingNodes = false;
+  let lastBeaconsUpdatedAt = 0;
   let joining = false;
   let promoting = false;
   let rotatingPin = false;
@@ -107,6 +118,7 @@
 
   let codeCountdown = 30;
   let rotateTimer: ReturnType<typeof setInterval> | undefined;
+  let beaconsPollTimer: ReturnType<typeof setInterval> | undefined;
 
   let managedBeacon: ManagedBeacon | null = null;
   let syncingIp = '';
@@ -116,6 +128,8 @@
 
   let joinCodeInput = '';
   let joinPinInput = '';
+  let joinInputEl: HTMLInputElement | null = null;
+  let joinPinEl: HTMLInputElement | null = null;
   let joinPreview: JoinPreview | null = null;
   let previewingJoin = false;
   let joinModalOpen = false;
@@ -129,11 +143,29 @@
   let editApGw = false;
   let allowForeignGw = false;
 
-  // Monitor IP conflict + default-ON clock/country sync state (§0.B2 & §0.E)
+  // Monitor IP conflict + default-ON clock/country & password sync state
   let monitorIp = '192.168.1.2';
   let monitorSyncTimeAndCountry = true;
+  let syncGatewayPassword = true;
+  let gatewaySyncPasswordInput = '';
 
+  $: isAgent = meshStatus?.role === 'agent';
+  $: gatewayAuthPw = $session ? (getVolatileAuthCreds()?.password || '') : '';
+  $: displayedJoinCode =
+    meshStatus?.join_code && meshStatus?.pin && gatewayAuthPw
+      ? wrapJoinCodeWithGatewayPw(meshStatus.join_code, meshStatus.pin, gatewayAuthPw)
+      : (meshStatus?.join_code || '');
   $: addedRouters = meshNodes.filter((n) => !n.self);
+  $: visibleRouters = isAgent
+    ? (() => {
+        const gws = addedRouters.filter((n) => n.role === 'controller');
+        if (gws.length > 0) return [gws[0]];
+        const gwIp = meshStatus?.gateway_ip || apState?.lanGateway || '';
+        return gwIp
+          ? [{ name: 'Gateway', ip: gwIp, role: 'controller', mode: 'adopt', backhaul: meshStatus?.backhaul || 'wired', online: true }]
+          : [];
+      })()
+    : addedRouters;
   $: gatewayRev = meshStatus?.role === 'controller' ? (meshStatus?.profile_rev || '') : (addedRouters.find((n) => n.role === 'controller')?.profile_rev || '');
 
   $: adoptIpConflict = joinPreview && apProto === 'static'
@@ -186,6 +218,7 @@
   }
 
   function openManage(n: MeshNode) {
+    if (isAgent) { toast('Only the Gateway can manage other routers in the network.', 'info'); return; }
     if (!n.ip) { toast('Beacon has no IP address yet', 'error'); return; }
     managedBeacon = {
       ip: n.ip,
@@ -200,13 +233,23 @@
 
   function openRemoveModal(n: MeshNode) {
     removeTarget = n;
-    removeRestoreSnapshot = n.mode !== 'monitor';
+    removeRestoreSnapshot = false;
   }
 
   async function confirmRemoveBeacon() {
-    if (!removeTarget?.ip || removingBeacon) return;
+    if (!removeTarget || removingBeacon) return;
     removingBeacon = true;
     try {
+      if (isAgent) {
+        const restore = meshStatus?.mode !== 'monitor' && removeRestoreSnapshot;
+        await call('flux.mesh', 'leave', { restore_snapshot: restore }, { retries: 0 });
+        toast(restore ? 'Removed from mesh and restored previous router settings' : 'Removed from mesh network', 'success');
+        managedBeacon = null;
+        removeTarget = null;
+        await load(true);
+        return;
+      }
+      if (!removeTarget.ip) return;
       const res = await removeBeaconFromNetwork({
         ip: removeTarget.ip,
         name: removeTarget.name,
@@ -259,32 +302,119 @@
     }, 1000);
   }
 
-  async function load(forceRefresh = false) {
-    if (forceRefresh) {
+  let lastNodesSig = '';
+  let didInitialDeepScan = false;
+
+  function nodesSignature(nodes: MeshNode[]): string {
+    return nodes
+      .map((n) => `${n.ip || ''}|${n.name || ''}|${n.role || ''}|${n.mode || ''}|${n.backhaul || ''}|${n.signal ?? ''}|${n.online !== false}|${n.profile_rev || ''}`)
+      .sort()
+      .join(';');
+  }
+
+  async function enrichLivePeerHostnames(nodes: MeshNode[]): Promise<MeshNode[]> {
+    const peerIps = nodes.filter((n) => !n.self && n.ip && n.online !== false).map((n) => String(n.ip));
+    if (!peerIps.length) return nodes;
+    await autoAuthenticateBeacons(peerIps).catch(() => {});
+    const liveByIp = new Map<string, { name?: string; mode?: string; profile_rev?: string; backhaul?: string }>();
+    await Promise.all(
+      peerIps.map(async (ip) => {
+        if (!getBeaconAuthState(ip).authenticated) return;
+        try {
+          const bClient = getBeaconClient(ip);
+          const [b, st] = await Promise.all([
+            getBoard(bClient).catch(() => null),
+            bClient.call<MeshStatus>('flux.mesh', 'status', {}, { retries: 0 }).catch(() => null)
+          ]);
+          const entry: { name?: string; mode?: string; profile_rev?: string; backhaul?: string } = {};
+          if (b?.hostname) entry.name = String(b.hostname);
+          if (st?.mode) entry.mode = String(st.mode);
+          if (st?.profile_rev !== undefined) entry.profile_rev = String(st.profile_rev || '');
+          if (st?.backhaul) entry.backhaul = String(st.backhaul);
+          if (Object.keys(entry).length) liveByIp.set(ip, entry);
+        } catch {
+          /* keep mDNS discovery fields */
+        }
+      })
+    );
+    if (!liveByIp.size) return nodes;
+    return nodes.map((n) => (n.ip && liveByIp.has(n.ip) ? { ...n, ...liveByIp.get(n.ip) } : n));
+  }
+
+  async function load(forceRefresh = false, silent = false) {
+    if (forceRefresh && !silent) {
       refreshingNodes = true;
-    } else {
+    } else if (forceRefresh && silent) {
+      autoPollingNodes = true;
+    } else if (!hasLoadedOnce && !silent) {
       loading = true;
     }
+    let needInitialDeepScan = false;
     try {
       const clk = await ensureRouterClockSynced({ readOnly: Boolean($session.readOnly) });
       clockBanner = clk.status === 'ok' || clk.status === 'corrected' ? null : clk;
-      if (clk.status === 'corrected') toast(clk.message, 'info');
+      if (clk.status === 'corrected' && !silent) toast(clk.message, 'info');
 
       const res = await call<MeshStatus>('flux.mesh', 'status', {}, { retries: 0 });
       meshInstalled = true;
       meshStatus = res ?? {};
       const [infoRes, nodesRes, apRes] = await Promise.all([
         call<MeshInfo>('flux.mesh', 'info', {}, { retries: 0 }).catch(() => ({})),
-        call<{ nodes?: MeshNode[] }>('flux.mesh', 'nodes', forceRefresh ? { refresh: true } : {}, { retries: 0 }).catch(() => ({ nodes: [] })),
+        call<{ nodes?: MeshNode[] }>(
+          'flux.mesh',
+          'nodes',
+          forceRefresh ? { refresh: true } : {},
+          { retries: 0, timeoutMs: forceRefresh ? 25_000 : 20_000 }
+        ).catch(() => null),
         loadApState().catch(() => null)
       ]);
       meshInfo = infoRes ?? {};
-      meshNodes = Array.isArray(nodesRes?.nodes) ? nodesRes.nodes : [];
+      let nextNodes = Array.isArray(nodesRes?.nodes) ? nodesRes.nodes : (hasLoadedOnce ? meshNodes : []);
+      if (nodesRes === null && forceRefresh && !silent) {
+        toast('Beacon scan timed out — keeping previous list', 'info');
+      }
+      if (forceRefresh && meshStatus?.role !== 'agent' && nextNodes.length > 0) {
+        nextNodes = await enrichLivePeerHostnames(nextNodes);
+      }
+      const nextSig = nodesSignature(nextNodes);
+      const changed = Boolean(lastNodesSig && nextSig !== lastNodesSig);
+      lastNodesSig = nextSig;
+      meshNodes = nextNodes;
       apState = apRes;
-      reconcileOutOfSyncNodes(meshNodes, String(meshStatus?.profile_rev || ''));
+      lastBeaconsUpdatedAt = Date.now();
+
+      if (
+        !forceRefresh &&
+        !didInitialDeepScan &&
+        (meshStatus?.role === 'controller' || meshStatus?.role === 'agent')
+      ) {
+        didInitialDeepScan = true;
+        needInitialDeepScan = true;
+      }
+
+      if (managedBeacon?.ip) {
+        const refreshed = meshNodes.find((n) => n.ip === managedBeacon?.ip && !n.self);
+        if (refreshed) {
+          managedBeacon = {
+            ip: refreshed.ip || managedBeacon.ip,
+            name: refreshed.name,
+            role: refreshed.role,
+            mode: refreshed.mode,
+            backhaul: refreshed.backhaul,
+            signal: refreshed.signal,
+            profile_rev: refreshed.profile_rev
+          };
+        }
+      }
+
+      if (changed) bumpDeviceConfig();
+
+      if (meshStatus?.role !== 'agent') {
+        reconcileOutOfSyncNodes(meshNodes, String(meshStatus?.profile_rev || ''));
+      }
       const deepIp = $pendingManageBeaconIp;
       if (deepIp) {
-        const hit = meshNodes.find((n) => n.ip === deepIp && !n.self && n.role !== 'controller');
+        const hit = meshStatus?.role !== 'agent' ? meshNodes.find((n) => n.ip === deepIp && !n.self && n.role !== 'controller') : undefined;
         pendingManageBeaconIp.set(null);
         if (hit) openManage(hit);
       }
@@ -294,23 +424,42 @@
         apGw = apState.lanGateway || suggestGw(apIp);
       }
       startRotationTicker();
-      if (!$session.readOnly) {
-        void refreshFleetUpdateChecks({ forceRefresh: forceRefresh }).catch(() => {});
+      if (!$session.readOnly && meshStatus?.role !== 'agent') {
+        void refreshFleetUpdateChecks({ forceRefresh: forceRefresh && !silent }).catch(() => {});
       }
     } catch {
-      meshInstalled = false;
-      meshStatus = null;
-      meshInfo = {};
-      meshNodes = [];
-      apState = null;
+      if (!silent && !hasLoadedOnce) {
+        meshInstalled = false;
+        meshStatus = null;
+        meshInfo = {};
+        meshNodes = [];
+        apState = null;
+      }
     } finally {
+      hasLoadedOnce = true;
       loading = false;
       refreshingNodes = false;
+      autoPollingNodes = false;
+    }
+    if (needInitialDeepScan && !joinModalOpen && !removeTarget) {
+      void load(true, true);
     }
   }
 
-  onMount(() => { void load(false); });
-  onDestroy(() => { clearInterval(rotateTimer); });
+  onMount(() => {
+    void load(false);
+    beaconsPollTimer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if (meshStatus?.role === 'standalone') return;
+      if (!joinModalOpen && !removeTarget && !refreshingNodes && !loading) {
+        void load(true, true);
+      }
+    }, 30_000);
+  });
+  onDestroy(() => {
+    clearInterval(rotateTimer);
+    clearInterval(beaconsPollTimer);
+  });
 
   async function copyText(val: string, label: string) {
     const clean = val.trim();
@@ -340,6 +489,48 @@
       // Ignore fallback error
     }
     toast(`Select and copy the ${label.toLowerCase()}`, 'info');
+  }
+
+  function applyPastedValue(which: 'code' | 'pin', raw: string) {
+    const clean = raw.trim();
+    if (!clean) {
+      toast('Clipboard is empty', 'info');
+      return;
+    }
+    if (which === 'code') {
+      joinCodeInput = clean.replace(/\s+/g, '');
+      toast('Pasted Join code', 'success');
+    } else {
+      const digits = clean.replace(/\D+/g, '').slice(0, 8);
+      joinPinInput = digits || clean.slice(0, 8);
+      toast('Pasted 8-digit PIN', 'success');
+    }
+  }
+
+  async function pasteFromClipboard(which: 'code' | 'pin') {
+    if ($session.readOnly || joining || promoting || previewingJoin) return;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
+        const txt = await navigator.clipboard.readText();
+        applyPastedValue(which, txt);
+        return;
+      }
+    } catch {
+      // Clipboard API requires HTTPS/permission; focus and select so Ctrl+V/Cmd+V replaces cleanly
+    }
+    const el = which === 'code' ? joinInputEl : joinPinEl;
+    if (el) {
+      el.focus();
+      el.select();
+    }
+    toast('Clipboard blocked over HTTP — press Ctrl+V (or Cmd+V) to replace', 'info');
+  }
+
+  function onPasteEvent(which: 'code' | 'pin', e: ClipboardEvent) {
+    const txt = e.clipboardData?.getData('text');
+    if (txt == null) return;
+    e.preventDefault();
+    applyPastedValue(which, txt);
   }
 
   async function rotatePinAndCode() {
@@ -408,7 +599,13 @@
         return;
       }
 
-      const p = await call<JoinPreview>('flux.mesh', 'preview_join', { code: codeVal, pin: pinVal }, { retries: 0 }).catch(() => null);
+      const unwrapped = unwrapJoinCodeEnvelope(codeVal, pinVal);
+      if (!unwrapped.ok) {
+        toast(unwrapped.message || "That join code or PIN isn't valid", 'error');
+        return;
+      }
+
+      const p = await call<JoinPreview>('flux.mesh', 'preview_join', { code: unwrapped.joinCode, pin: pinVal }, { retries: 0 }).catch(() => null);
       if (p && p.ok) {
         joinPreview = p;
         const alreadyAp = Boolean(p.already_ap_mode || apState?.currentMode === 'wired_ap');
@@ -435,6 +632,8 @@
       }
 
       monitorSyncTimeAndCountry = true;
+      syncGatewayPassword = true;
+      gatewaySyncPasswordInput = unwrapped.gwPassword || getVolatileAuthCreds()?.password || '';
       joinStep = 'choose';
       joinModalOpen = true;
     } finally {
@@ -479,13 +678,16 @@
       return;
     }
 
+    const unwrapped = unwrapJoinCodeEnvelope(codeVal, pinVal);
+    if (!unwrapped.ok) { toast(unwrapped.message || "That join code or PIN isn't valid", 'error'); return; }
+
     joining = true;
     try {
       const r = await call<{ ok?: boolean; message?: string }>(
         'flux.mesh',
         'join',
         {
-          code: codeVal,
+          code: unwrapped.joinCode,
           pin: pinVal,
           monitor: true,
           ntp_sync: monitorSyncTimeAndCountry,
@@ -497,6 +699,13 @@
         toast(r?.message || "That join code isn't valid", 'error');
         return;
       }
+      if (syncGatewayPassword && gatewaySyncPasswordInput.length > 0) {
+        try {
+          await setPassword(gatewaySyncPasswordInput);
+        } catch (pwErr: any) {
+          toast(`Joined, but password sync failed: ${pwErr?.message || 'error'}`, 'error');
+        }
+      }
 
       if (changingIp && joinPreview) {
         await call('uci', 'set', { config: 'network', section: 'lan', values: { ipaddr: nextIp, netmask: joinPreview.mask || '255.255.255.0' } });
@@ -504,7 +713,15 @@
         joinModalOpen = false;
         joinCodeInput = '';
         joinPinInput = '';
-        startRollbackConfirm('Monitored AP LAN IP change', { timeout: 90, newIp: nextIp, onKeep: load, onRevert: load });
+        startRollbackConfirm('Monitored AP LAN IP change', {
+          timeout: 90,
+          newIp: nextIp,
+          onKeep: () => {
+            void call('flux.mesh', 'status', {}, { retries: 0 }).catch(() => {});
+            void load(true);
+          },
+          onRevert: load
+        });
         return;
       }
 
@@ -540,17 +757,27 @@
       if (cleanGw && !isIpv4(cleanGw)) { toast('Enter a valid Gateway IP address', 'error'); return; }
     }
 
+    const unwrapped = unwrapJoinCodeEnvelope(codeVal, pinVal);
+    if (!unwrapped.ok) { toast(unwrapped.message || "That join code or PIN isn't valid", 'error'); return; }
+
     joining = true;
     try {
       const r = await call<{ ok?: boolean; ssid?: string; message?: string }>(
         'flux.mesh',
         'join',
-        { code: codeVal, pin: pinVal, monitor: false, ntp_sync: true, country_sync: true },
+        { code: unwrapped.joinCode, pin: pinVal, monitor: false, ntp_sync: true, country_sync: true },
         { retries: 0 }
       );
       if (!r || !r.ok) {
         toast(r?.message || "That join code isn't valid", 'error');
         return;
+      }
+      if (syncGatewayPassword && gatewaySyncPasswordInput.length > 0) {
+        try {
+          await setPassword(gatewaySyncPasswordInput);
+        } catch (pwErr: any) {
+          toast(`Adopted, but password sync failed: ${pwErr?.message || 'error'}`, 'error');
+        }
       }
       joinModalOpen = false;
       joinCodeInput = '';
@@ -607,10 +834,10 @@
   <div class="beacons-master">
     <aside class="panel beacon-side" aria-label="Beacons list">
       <div class="panel-h">
-        <h2>Beacons <span class="cnt-pill">{addedRouters.length}</span></h2>
+        <h2>Beacons <span class="cnt-pill">{visibleRouters.length}</span></h2>
       </div>
       <div class="panel-b devlist" style="padding:10px;gap:6px">
-        {#each addedRouters as node}
+        {#each visibleRouters as node}
           {@const active = node.ip && managedBeacon.ip === node.ip}
           <button
             type="button"
@@ -624,6 +851,9 @@
               <small class="mono">{node.ip || '—'}</small>
               <span class="dev-flags">
                 <span class="statechip {node.role === 'controller' ? 'st-gw' : node.mode === 'monitor' ? 'st-sched' : 'st-ok'}">{routerModeLabel(node)}</span>
+                {#if node.online === false}
+                  <span class="statechip st-paused">Offline</span>
+                {/if}
                 {#if isOutOfSync(node)}
                   <span class="statechip st-paused">Out of sync</span>
                 {/if}
@@ -639,7 +869,7 @@
         gatewayIp={apState?.lanIp || ''}
         gatewayProfileRev={gatewayRev}
         onClose={() => { managedBeacon = null; }}
-        onRefreshBeacons={() => { void load(true); }}
+        onRefreshBeacons={() => load(true, true)}
         onOpenHealth={(ip) => {
           pendingHealthOrigin.set({ route: 'beacons', beaconIp: ip });
           pendingHealthTargetIp.set(ip);
@@ -651,6 +881,15 @@
             pendingHealthTargetIp.set(ip);
             go('hub-diag', 'health');
           }
+        }}
+        onRemoveBeacon={() => {
+          if (!managedBeacon) return;
+          const match = addedRouters.find((n) => n.ip === managedBeacon?.ip) || {
+            ip: managedBeacon.ip,
+            name: managedBeacon.name,
+            mode: managedBeacon.mode
+          };
+          openRemoveModal(match);
         }}
       />
     </div>
@@ -683,7 +922,10 @@
   <div class="panel" style="margin-bottom:16px">
     <div class="panel-h">
       <h2>Add another router</h2>
-      <span class="sub">extend coverage{#if showAddRouter} · rotates in {codeCountdown}s{/if}</span>
+      <span class="sub">extend coverage</span>
+      {#if showAddRouter}
+        <AutoRefreshBadge prefix="Code rotates" intervalLabel="{codeCountdown}s" active={true} />
+      {/if}
       <button
         class="btn sm {showAddRouter ? '' : 'primary'}"
         type="button"
@@ -700,6 +942,37 @@
       </ol>
 
       <div class="form-row">
+        <label class="lbl" for="beacon-join-code">Join code<small>encrypted · rotates every 30s</small></label>
+        <div class="ctl" style="flex-wrap:nowrap;gap:8px;width:100%">
+          <input
+            id="beacon-join-code"
+            bind:this={joinCodeEl}
+            type="text"
+            class="mono"
+            readonly
+            value={displayedJoinCode}
+            style="flex:1 1 0;min-width:0"
+          />
+          <button
+            class="btn icon-only"
+            type="button"
+            title="Generate fresh Join code &amp; Pairing PIN"
+            aria-label="Generate fresh Join code and Pairing PIN"
+            disabled={rotatingPin || $session.readOnly}
+            on:click={rotatePinAndCode}
+          >
+            <Icon name="i-refresh" size={15} />
+          </button>
+          <button
+            class="btn"
+            type="button"
+            style="min-width:86px;justify-content:center;flex:0 0 auto"
+            on:click={() => copyText(displayedJoinCode, 'Join code')}
+          >Copy</button>
+        </div>
+      </div>
+
+      <div class="form-row" style="border:0;padding-bottom:0">
         <label class="lbl" for="beacon-pair-pin">8-digit Pairing PIN<small>required to decrypt join codes</small></label>
         <div class="ctl" style="flex-wrap:nowrap;gap:8px;width:100%">
           <div style="position:relative;flex:1 1 0;min-width:0;display:flex;align-items:center">
@@ -736,37 +1009,6 @@
             type="button"
             style="min-width:86px;justify-content:center;flex:0 0 auto"
             on:click={() => copyText(meshStatus?.pin || '', 'Pairing PIN')}
-          >Copy</button>
-        </div>
-      </div>
-
-      <div class="form-row" style="border:0;padding-bottom:0">
-        <label class="lbl" for="beacon-join-code">Join code<small>encrypted · rotates every 30s</small></label>
-        <div class="ctl" style="flex-wrap:nowrap;gap:8px;width:100%">
-          <input
-            id="beacon-join-code"
-            bind:this={joinCodeEl}
-            type="text"
-            class="mono"
-            readonly
-            value={meshStatus?.join_code || ''}
-            style="flex:1 1 0;min-width:0"
-          />
-          <button
-            class="btn icon-only"
-            type="button"
-            title="Generate fresh Pairing PIN &amp; Join code"
-            aria-label="Generate fresh Join code and Pairing PIN"
-            disabled={rotatingPin || $session.readOnly}
-            on:click={rotatePinAndCode}
-          >
-            <Icon name="i-refresh" size={15} />
-          </button>
-          <button
-            class="btn"
-            type="button"
-            style="min-width:86px;justify-content:center;flex:0 0 auto"
-            on:click={() => copyText(meshStatus?.join_code || '', 'Join code')}
           >Copy</button>
         </div>
       </div>
@@ -835,16 +1077,28 @@
     <div class="panel-b">
       <div class="form-row" style="padding-bottom:8px">
         <label class="lbl" for="beacon-join-input">Join code<small>from the Gateway’s Beacons page</small></label>
-        <div class="ctl" style="flex-wrap:nowrap">
+        <div class="ctl" style="flex-wrap:nowrap;gap:8px;width:100%">
           <input
             id="beacon-join-input"
+            bind:this={joinInputEl}
             type="text"
             class="mono"
             bind:value={joinCodeInput}
-            placeholder="paste FM3 join code"
+            placeholder="Paste FM3 join code"
             disabled={joining || promoting || previewingJoin || $session.readOnly}
+            on:paste={(e) => onPasteEvent('code', e)}
             style="flex:1 1 0;min-width:0"
           />
+          <button
+            class="btn icon-only"
+            type="button"
+            title="Paste Join code (replaces current value)"
+            aria-label="Paste Join code"
+            disabled={joining || promoting || previewingJoin || $session.readOnly}
+            on:click={() => void pasteFromClipboard('code')}
+          >
+            <Icon name="i-paste" size={15} />
+          </button>
         </div>
       </div>
 
@@ -854,6 +1108,7 @@
           <div style="position:relative;flex:1 1 0;min-width:0;max-width:260px;display:flex;align-items:center">
             <input
               id="beacon-join-pin"
+              bind:this={joinPinEl}
               type={showJoinPin ? 'text' : 'password'}
               inputmode="numeric"
               maxlength="8"
@@ -861,6 +1116,7 @@
               bind:value={joinPinInput}
               placeholder="8-digit PIN"
               disabled={joining || promoting || previewingJoin || $session.readOnly}
+              on:paste={(e) => onPasteEvent('pin', e)}
               style="width:100%;padding-right:38px"
             />
             <button
@@ -873,6 +1129,16 @@
               <Icon name={showJoinPin ? 'i-eye-off' : 'i-eye'} size={16} />
             </button>
           </div>
+          <button
+            class="btn icon-only"
+            type="button"
+            title="Paste 8-digit Pairing PIN (replaces current value)"
+            aria-label="Paste 8-digit Pairing PIN"
+            disabled={joining || promoting || previewingJoin || $session.readOnly}
+            on:click={() => void pasteFromClipboard('pin')}
+          >
+            <Icon name="i-paste" size={15} />
+          </button>
           <button
             class="btn primary"
             type="button"
@@ -893,9 +1159,17 @@
 {#if !loading && meshInstalled}
   <div class="panel" style="margin-bottom:16px">
     <div class="panel-h">
-      <h2>Beacons in network <span class="cnt-pill">{addedRouters.length}</span></h2>
+      <h2>Beacons in network <span class="cnt-pill">{visibleRouters.length}</span></h2>
       <div style="margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        {#if $pendingUpdateSummary.beaconCount > 0 && !$session.readOnly}
+        {#if meshStatus?.role !== 'standalone'}
+          <AutoRefreshBadge
+            intervalLabel="30s"
+            active={true}
+            refreshing={refreshingNodes || autoPollingNodes}
+            updatedAt={lastBeaconsUpdatedAt}
+          />
+        {/if}
+        {#if !isAgent && $pendingUpdateSummary.beaconCount > 0 && !$session.readOnly}
           <button
             class="btn sm primary"
             type="button"
@@ -907,10 +1181,10 @@
           type="button"
           disabled={refreshingNodes}
           on:click={() => load(true)}
-        ><Icon name="i-refresh" size={14} /> {refreshingNodes ? 'Refreshing…' : 'Refresh'}</button>
+        ><span class="spin-ic" class:spinning={refreshingNodes}><Icon name="i-refresh" size={14} /></span> Refresh</button>
       </div>
     </div>
-    {#if !addedRouters.length}
+    {#if !visibleRouters.length}
       <div class="panel-b">
         <p class="hint" style="margin:0">No beacons in network discovered yet.</p>
       </div>
@@ -921,7 +1195,7 @@
             <tr><th>Router</th><th>Mode</th><th>Link</th><th style="text-align:right">Actions</th></tr>
           </thead>
           <tbody>
-            {#each addedRouters as node}
+            {#each visibleRouters as node}
               <tr>
                 <td>
                   <div class="cname">
@@ -931,10 +1205,13 @@
                 </td>
                 <td>
                   <span class="statechip {node.role === 'controller' ? 'st-gw' : node.mode === 'monitor' ? 'st-sched' : 'st-ok'}">{routerModeLabel(node)}</span>
-                  {#if isOutOfSync(node)}
+                  {#if node.online === false}
+                    <span class="statechip st-paused" style="margin-left:6px">Offline</span>
+                  {/if}
+                  {#if !isAgent && isOutOfSync(node)}
                     <span class="statechip st-paused" style="margin-left:6px">Out of sync</span>
                   {/if}
-                  {#if node.ip && updateByIp.get(node.ip)?.hasUpdate}
+                  {#if !isAgent && node.ip && updateByIp.get(node.ip)?.hasUpdate}
                     <span class="statechip st-sched" style="margin-left:6px">Update {updateByIp.get(node.ip)?.availableVersion.replace(/-r?\d+$/, '')}</span>
                   {/if}
                 </td>
@@ -947,22 +1224,24 @@
                 </td>
                 <td style="text-align:right">
                   <div style="display:inline-flex;gap:8px;align-items:center">
-                    {#if isOutOfSync(node) && !$session.readOnly && node.ip}
+                    {#if !isAgent && isOutOfSync(node) && !$session.readOnly && node.ip}
                       <button
                         class="btn sm primary"
                         type="button"
                         style="min-width:auto;height:30px;padding:0 11px"
-                        disabled={syncingIp === node.ip}
+                        disabled={syncingIp === node.ip || node.online === false}
                         on:click={() => void syncRowNow(node)}
                       >{syncingIp === node.ip ? 'Syncing…' : 'Sync now'}</button>
                     {/if}
-                    <button
-                      class="btn sm"
-                      type="button"
-                      style="min-width:auto;height:30px;padding:0 11px"
-                      disabled={$session.readOnly}
-                      on:click={() => openManage(node)}
-                    >Manage</button>
+                    {#if !isAgent}
+                      <button
+                        class="btn sm"
+                        type="button"
+                        style="min-width:auto;height:30px;padding:0 11px"
+                        disabled={$session.readOnly}
+                        on:click={() => openManage(node)}
+                      >Manage</button>
+                    {/if}
                     <button
                       class="btn sm danger"
                       type="button"
@@ -978,7 +1257,7 @@
         </table>
       </div>
       <div class="mcard-list">
-        {#each addedRouters as node}
+        {#each visibleRouters as node}
           <div class="mcard">
             <div class="mcard-h">
               <div class="cname" style="min-width:0">
@@ -989,25 +1268,30 @@
             </div>
             <div class="mcard-meta">
               <span>Link: {node.signal != null && node.signal !== '' ? `Wireless (${node.signal} dBm)` : (node.backhaul === 'wireless' ? 'Wireless' : 'Wired')}</span>
-              {#if isOutOfSync(node)}
+              {#if node.online === false}
+                <span class="statechip st-paused">Offline</span>
+              {/if}
+              {#if !isAgent && isOutOfSync(node)}
                 <span class="statechip st-paused">Out of sync</span>
               {/if}
-              {#if node.ip && updateByIp.get(node.ip)?.hasUpdate}
+              {#if !isAgent && node.ip && updateByIp.get(node.ip)?.hasUpdate}
                 <span class="statechip st-sched">Update {updateByIp.get(node.ip)?.availableVersion.replace(/-r?\d+$/, '')}</span>
               {/if}
             </div>
             <div class="mcard-actions">
-              {#if isOutOfSync(node) && !$session.readOnly && node.ip}
-                <button class="btn sm primary" type="button" disabled={syncingIp === node.ip} on:click={() => void syncRowNow(node)}>
+              {#if !isAgent && isOutOfSync(node) && !$session.readOnly && node.ip}
+                <button class="btn sm primary" type="button" disabled={syncingIp === node.ip || node.online === false} on:click={() => void syncRowNow(node)}>
                   {syncingIp === node.ip ? 'Syncing…' : 'Sync now'}
                 </button>
               {/if}
-              <button
-                class="btn sm"
-                type="button"
-                disabled={$session.readOnly}
-                on:click={() => openManage(node)}
-              >Manage</button>
+              {#if !isAgent}
+                <button
+                  class="btn sm"
+                  type="button"
+                  disabled={$session.readOnly}
+                  on:click={() => openManage(node)}
+                >Manage</button>
+              {/if}
               <button
                 class="btn sm danger"
                 type="button"
@@ -1041,12 +1325,31 @@
         <span class="ro-sub">Adds this router as a Monitored AP without changing its routing, Wi-Fi SSIDs, or firewall settings.</span>
       </div>
     </div>
-    <label style="display:flex;align-items:flex-start;gap:9px;font-size:13px;color:var(--ink-dim);cursor:pointer">
+    <label style="display:flex;align-items:flex-start;gap:9px;font-size:13px;color:var(--ink-dim);cursor:pointer;margin-bottom:10px">
       <input type="checkbox" bind:checked={monitorSyncTimeAndCountry} style="margin-top:2px" />
       <span>
-        <b>For Monitored AP:</b> Auto-sync clock (Gateway NTP) &amp; Wi-Fi country (<span class="mono">{joinPreview?.country || 'Gateway'}</span>) with the Gateway
+        <b>For Monitored AP:</b> Auto-sync clock (Gateway NTP) &amp; Wi-Fi country (<span class="mono">{joinPreview?.country || 'Driver default'}</span>) with the Gateway
       </span>
     </label>
+    <div style="border-top:1px solid var(--line);padding-top:10px">
+      <label style="display:flex;align-items:flex-start;gap:9px;font-size:13px;color:var(--ink-dim);cursor:pointer">
+        <input type="checkbox" bind:checked={syncGatewayPassword} style="margin-top:2px" />
+        <span>
+          <b>Sync router login password with Gateway</b>
+          <span style="display:block;font-size:12px;color:var(--muted)">Uses the same root password so the Gateway signs in automatically from Beacons.</span>
+        </span>
+      </label>
+      {#if syncGatewayPassword}
+        <div style="margin-top:8px;padding-left:24px">
+          <PasswordInput
+            id="beacon-join-sync-pw"
+            bind:value={gatewaySyncPasswordInput}
+            placeholder="Gateway password (leave blank to keep current)"
+            disabled={joining}
+          />
+        </div>
+      {/if}
+    </div>
   {:else if joinStep === 'monitor_conflict'}
     <div class="caution" style="margin-bottom:12px">
       <Icon name="i-warn" size={18} />
@@ -1132,7 +1435,7 @@
       </div>
       <div class="ro-row">
         <span class="ro-tag">⚙ Will sync</span>
-        <span class="ro-sub">Wi-Fi ({(joinPreview?.ssid_names || []).join(', ') || 'Main SSID'}), country ({joinPreview?.country || 'auto'}), 802.11r, usteer, Gateway NTP &amp; timezone</span>
+        <span class="ro-sub">Wi-Fi ({(joinPreview?.ssid_names || []).join(', ') || 'Main SSID'}), country ({joinPreview?.country || 'Driver default'}), 802.11r, usteer, Gateway NTP &amp; timezone</span>
       </div>
       <div class="ro-row">
         <span class="ro-tag">Pre-Adopt</span>
@@ -1201,25 +1504,27 @@
 
 <Modal
   open={Boolean(removeTarget)}
-  title={removeTarget ? `Remove ${removeTarget.name || removeTarget.ip}?` : 'Remove beacon?'}
+  title={removeTarget ? (isAgent ? 'Leave mesh network?' : `Remove ${removeTarget.name || removeTarget.ip}?`) : 'Remove beacon?'}
   busy={removingBeacon}
   danger={true}
-  confirmLabel={removingBeacon ? 'Removing…' : 'Remove Beacon'}
+  confirmLabel={removingBeacon ? 'Removing…' : isAgent ? 'Remove from Mesh' : 'Remove Beacon'}
   onConfirm={confirmRemoveBeacon}
   onCancel={() => { if (!removingBeacon) removeTarget = null; }}
 >
   {#if removeTarget}
     <p class="hint" style="margin:0 0 12px">
-      {#if removeTarget.mode === 'monitor'}
+      {#if isAgent}
+        Removes this router from the Gateway (<b class="mono">{removeTarget.ip || '192.168.1.1'}</b>) Beacons and Wi-Fi mesh networks while keeping your current Wi-Fi settings and operating mode intact.
+      {:else if removeTarget.mode === 'monitor'}
         Clears mesh monitoring membership for <b class="mono">{removeTarget.ip}</b> while keeping its standalone router/Wi-Fi settings untouched.
       {:else}
-        Leaves the mesh on <b class="mono">{removeTarget.ip}</b> and stops advertising mesh membership. If unreachable, Gateway drops its stale entry immediately.
+        Removes <b class="mono">{removeTarget.ip}</b> from Beacons and the Wi-Fi mesh while keeping its current Wi-Fi SSIDs, passwords, and Wired AP mode. If unreachable, Gateway drops its stale entry immediately.
       {/if}
     </p>
-    {#if removeTarget.mode !== 'monitor'}
+    {#if (isAgent ? meshStatus?.mode !== 'monitor' : removeTarget.mode !== 'monitor')}
       <label class="followlbl" style="display:flex;align-items:flex-start;gap:8px;font-size:13.5px">
         <input type="checkbox" bind:checked={removeRestoreSnapshot} style="margin-top:3px" />
-        <span>Restore pre-Adopt router settings (firewall, DHCP &amp; Wi-Fi) — always preserves a non-conflicting LAN IP if connected to Gateway.</span>
+        <span>Also reset to pre-Adopt backup settings (overwrites current Wi-Fi, firewall &amp; DHCP — keeps a non-conflicting LAN IP).</span>
       </label>
     {/if}
   {/if}

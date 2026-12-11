@@ -8,11 +8,15 @@ import {
   dedupeRoamingClients,
   exportFleetDevicesCsv,
   exportFleetDevicesJson,
+  fetchIsolatedBeaconClients,
+  formatGatewayLabel,
+  formatSelfRouterLabel,
   resetFleetRateHistory,
   resolveClientVlanId,
   type ClientObservation
 } from '../src/lib/fleet';
 import { resetAllBeaconSessions, signInAllBeacons } from '../src/lib/beaconSession';
+import { defaultUbusClient } from '../src/lib/ubus';
 import { mockCall } from '../src/lib/mockUbus';
 import { createMockRouter } from './helpers/mockRouter';
 
@@ -203,4 +207,120 @@ test('apRoleClass maps Gateway, Adopted AP, Monitored AP, and Offline consistent
   assert.equal(apRoleClass(beacons, '192.168.1.3'), 'ap-monitor');
   assert.equal(apRoleClass(beacons, 'offline'), '');
   assert.equal(apRoleClass(beacons, ''), '');
+  assert.equal(formatGatewayLabel('gateway'), 'Gateway');
+  assert.equal(formatGatewayLabel('Gateway'), 'Gateway');
+  assert.equal(formatGatewayLabel(''), 'Gateway');
+  assert.equal(formatGatewayLabel('OpenWrt'), 'Gateway (OpenWrt)');
+  assert.equal(formatSelfRouterLabel('node1-adopted', 'agent'), 'node1-adopted');
+  assert.equal(formatSelfRouterLabel('OpenWrt', 'controller'), 'Gateway (OpenWrt)');
+  assert.equal(
+    apRoleClass([], '192.168.1.2', { ip: '192.168.1.2', role: 'agent', mode: 'adopt', controllerIp: '192.168.1.1' }),
+    'ap-adopt'
+  );
+  assert.equal(
+    apRoleClass([], '192.168.1.1', { ip: '192.168.1.2', role: 'agent', mode: 'adopt', controllerIp: '192.168.1.1' }),
+    'ap-gw'
+  );
+});
+
+test('collectFleetSnapshot on an Adopted AP never labels itself Gateway and attributes Gateway-trunk wired clients upstream', async () => {
+  const router = createMockRouter({
+    uci: {
+      network: { lan: { '.type': 'interface', ipaddr: '192.168.1.2', netmask: '255.255.255.0' } },
+      wireless: {
+        radio0: { '.type': 'wifi-device', band: '5g' },
+        default_radio0: { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'lan', ssid: 'Home-5G' }
+      }
+    },
+    handlers: {
+      'system.board': () => ({ model: 'JioRouter AX6000', hostname: 'node1-adopted' }),
+      'flux.mesh.status': () => ({ role: 'agent', mode: 'adopt', backhaul: 'wired', gateway_ip: '192.168.1.1' }),
+      'flux.mesh.nodes': () => ({
+        nodes: [
+          { name: 'MainGw', ip: '192.168.1.1', mac: '02:11:22:33:44:01', port: 'lan1', role: 'controller', mode: 'adopt', online: true },
+          { name: 'node1-adopted', ip: '192.168.1.2', mac: '02:11:22:33:44:02', port: '', role: 'agent', mode: 'adopt', online: true, self: true }
+        ]
+      }),
+      'flux.clients.get': () => ({
+        available: true,
+        neighbors: [
+          { ip: '192.168.1.222', mac: '80:CA:52:FD:54:6B', dev: 'br-lan', nud: 'reachable' },
+          { ip: '192.168.1.50', mac: 'AA:BB:CC:DD:EE:01', dev: 'br-lan', nud: 'reachable' }
+        ],
+        fdb: [
+          { mac: '02:11:22:33:44:01', dev: 'lan1', master: 'br-lan', local: false },
+          { mac: '80:CA:52:FD:54:6B', dev: 'lan1', master: 'br-lan', local: false }
+        ]
+      }),
+      'network.device.status': () => ({ lan1: { speed: '1000F' } }),
+      'network.wireless.status': () => ({
+        radio0: { up: true, config: { band: '5g' }, interfaces: [{ section: 'default_radio0', ifname: 'phy0-ap0', config: { mode: 'ap', network: ['lan'], ssid: 'Home-5G' } }] }
+      }),
+      'iwinfo.assoclist': (p) =>
+        (p as any).device === 'phy0-ap0'
+          ? { results: [{ mac: 'AA:BB:CC:DD:EE:01', signal: -52 }] }
+          : { results: [] },
+      'hostapd.phy0-ap0.get_clients': () => ({
+        freq: 5220,
+        clients: { 'aa:bb:cc:dd:ee:01': { assoc: true, signal: -52 } }
+      }),
+      'luci-rpc.getHostHints': () => ({
+        '80:CA:52:FD:54:6B': { name: 'laptop', ipaddrs: ['192.168.1.222'] },
+        'AA:BB:CC:DD:EE:01': { name: 'phone', ipaddrs: ['192.168.1.50'] }
+      })
+    }
+  });
+  resetFleetRateHistory();
+  try {
+    const snap = await collectFleetSnapshot();
+    assert.equal(snap.selfLabel, 'node1-adopted');
+    assert.equal(snap.beacons.length, 0);
+    const laptop = snap.devices.find((d) => d.ip === '192.168.1.222');
+    const phone = snap.devices.find((d) => d.ip === '192.168.1.50');
+    assert.equal(laptop, undefined, 'Adopted AP must strictly exclude upstream Gateway-trunk wired devices');
+    assert.equal(phone?.apIp, '192.168.1.2');
+    assert.equal(phone?.apName, 'node1-adopted');
+  } finally {
+    resetFleetRateHistory();
+    router.restore();
+  }
+
+  // fetchIsolatedBeaconClients isolates Manage -> Clients from Gateway & upstream trunk wired echoes
+  const isoRouter = createMockRouter({
+    uci: {
+      network: { lan: { '.type': 'interface', ipaddr: '192.168.1.2', gateway: '192.168.1.1' } }
+    },
+    handlers: {
+      'flux.mesh.nodes': () => ({
+        nodes: [{ name: 'MainGw', ip: '192.168.1.1', mac: '02:11:22:33:44:01', role: 'controller' }]
+      }),
+      'network.device.status': () => ({ br_lan: { macaddr: '02:11:22:33:44:01' } }),
+      'flux.clients.get': () => ({
+        available: true,
+        neighbors: [
+          { ip: '192.168.1.1', mac: '02:11:22:33:44:01', dev: 'br-lan', nud: 'reachable' },
+          { ip: '192.168.1.222', mac: '80:CA:52:FD:54:6B', dev: 'br-lan', nud: 'reachable' },
+          { ip: '192.168.1.50', mac: 'AA:BB:CC:DD:EE:01', dev: 'br-lan', nud: 'reachable' }
+        ],
+        fdb: [
+          { mac: '02:11:22:33:44:01', dev: 'lan1', master: 'br-lan', local: false },
+          { mac: '80:CA:52:FD:54:6B', dev: 'lan1', master: 'br-lan', local: false },
+          { mac: 'AA:BB:CC:DD:EE:01', dev: 'lan2', master: 'br-lan', local: false }
+        ]
+      }),
+      'network.wireless.status': () => ({}),
+      'luci-rpc.getHostHints': () => ({
+        '02:11:22:33:44:01': { name: 'Gateway', ipaddrs: ['192.168.1.1'] },
+        '80:CA:52:FD:54:6B': { name: 'GwLaptop', ipaddrs: ['192.168.1.222'] },
+        'AA:BB:CC:DD:EE:01': { name: 'ApDesk', ipaddrs: ['192.168.1.50'] }
+      }),
+      'luci-rpc.getDHCPLeases': () => ({ dhcp_leases: [] })
+    }
+  });
+  try {
+    const isolated = await fetchIsolatedBeaconClients(defaultUbusClient, { gatewayIp: '192.168.1.1', excludeIps: ['192.168.1.1'] });
+    assert.deepEqual(isolated.map((c) => c.ip), ['192.168.1.50']);
+  } finally {
+    isoRouter.restore();
+  }
 });

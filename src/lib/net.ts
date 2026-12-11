@@ -169,6 +169,7 @@ export async function getWan(client: UbusClient = defaultUbusClient): Promise<Wa
   const list: any[] = dump?.interface ?? [];
   const w =
     list.find((i) => !i.dynamic && i.interface !== 'lan' && i.interface !== 'loopback' && Array.isArray(i.route) && i.route.some((r: any) => r.target === '0.0.0.0')) ||
+    list.find((i) => i.up && Array.isArray(i.route) && i.route.some((r: any) => r.target === '0.0.0.0' || r.target === '::')) ||
     list.find((i) => i.interface === 'wan') ||
     list.find((i) => Array.isArray(i.route) && i.route.some((r: any) => r.target === '0.0.0.0' || r.target === '::')) ||
     list.find((i) => i.interface !== 'loopback' && i.up);
@@ -544,7 +545,7 @@ export function formatPortSpeed(speed: number | string | null | undefined): stri
   return `${Math.round(mbps)}M`;
 }
 
-export const bandName: Record<Band, string> = { '5': '5 GHz', '24': '2.4 GHz', '6': '6 GHz', wired: 'Wired', '?': 'Unknown' };
+export const bandName: Record<Band, string> = { '5': '5 GHz', '24': '2.4 GHz', '6': '6 GHz', wired: 'Wired', '?': 'Other' };
 export const bandStroke: Record<Band, string> = { '5': '#2563eb', '24': '#f59e0b', '6': '#7c3aed', wired: '#16a34a', '?': '#718096' };
 export const bandClass: Record<Band, string> = { '5': 'b5', '24': 'b24', '6': 'b6', wired: 'bwired', '?': 'bunk' };
 

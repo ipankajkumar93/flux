@@ -85,11 +85,16 @@
           <span>Runs entirely on-device — nothing leaves your LAN</span>
         </li>
         <li>
+          <span class="auth-point-ic" aria-hidden="true"><Icon name="i-beacon" size={16} /></span>
+          <span><b>Beacons:</b> Entire AP fleet control from your Gateway</span>
+        </li>
+        <li>
           <span class="auth-point-ic" aria-hidden="true"><Icon name="i-check" size={16} /></span>
           <span>Full rollback safety; LuCI stays untouched</span>
         </li>
       </ul>
       <div class="auth-pills">
+        <span>Beacons Fleet</span>
         <span>Wi-Fi &amp; Mesh</span>
         <span>Segments</span>
         <span>Firewall</span>

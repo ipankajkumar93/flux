@@ -227,7 +227,8 @@ export async function loadPortForwards(client: UbusClient = defaultUbusClient): 
 
 export async function addPortForward(
   p: Omit<PortFwd, 'id' | 'enabled'>,
-  client: UbusClient = defaultUbusClient
+  client: UbusClient = defaultUbusClient,
+  rollback = false
 ): Promise<void> {
   const [fwRes, wanIface] = await Promise.all([
     client.call<any>('uci', 'get', { config: 'firewall' }).catch(() => ({ values: {} })),
@@ -249,10 +250,14 @@ export async function addPortForward(
   };
   if (p.srcIp.trim()) vals.src_ip = p.srcIp.trim();
   await client.uciAdd('firewall', 'redirect', undefined, vals);
-  await firewallApply(false, 120, client);
+  await firewallApply(rollback, rollback ? 90 : 120, client);
 }
 
-export async function savePortForward(p: PortFwd, client: UbusClient = defaultUbusClient): Promise<void> {
+export async function savePortForward(
+  p: PortFwd,
+  client: UbusClient = defaultUbusClient,
+  rollback = false
+): Promise<void> {
   const vals: Record<string, unknown> = {
     name: p.name,
     proto: protoVal(p.proto),
@@ -265,12 +270,16 @@ export async function savePortForward(p: PortFwd, client: UbusClient = defaultUb
   if (p.srcIp.trim()) vals.src_ip = p.srcIp.trim();
   await client.uciSet('firewall', p.id, vals);
   if (!p.srcIp.trim()) await client.uciDelete('firewall', p.id, 'src_ip').catch(() => {});
-  await firewallApply(false, 120, client);
+  await firewallApply(rollback, rollback ? 90 : 120, client);
 }
 
-export async function deletePortForward(id: string, client: UbusClient = defaultUbusClient): Promise<void> {
+export async function deletePortForward(
+  id: string,
+  client: UbusClient = defaultUbusClient,
+  rollback = false
+): Promise<void> {
   await client.uciDelete('firewall', id);
-  await firewallApply(false, 120, client);
+  await firewallApply(rollback, rollback ? 90 : 120, client);
 }
 
 // ---- Traffic rules ---------------------------------------------------------

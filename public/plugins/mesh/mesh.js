@@ -217,11 +217,13 @@ export default {
             : x.role === 'agent'
               ? `<span class="statechip st-ok">${esc(roleTxt)}</span>`
               : esc(roleTxt);
-        const linkHtml = x.self
-          ? '<span class="statechip st-sched">This router</span>'
-          : x.signal != null && x.signal !== ''
-            ? `<span class="chip" style="margin:0">Wireless (${esc(x.signal)}dBm)</span>`
-            : `<span class="chip" style="margin:0">${esc(x.backhaul === 'wireless' ? 'Wireless' : 'Wired')}</span>`;
+        const linkHtml = x.online === false
+          ? '<span class="statechip st-paused">Offline</span>'
+          : x.self
+            ? '<span class="statechip st-sched">This router</span>'
+            : x.signal != null && x.signal !== ''
+              ? `<span class="chip" style="margin:0">Wireless (${esc(x.signal)}dBm)</span>`
+              : `<span class="chip" style="margin:0">${esc(x.backhaul === 'wireless' ? 'Wireless' : 'Wired')}</span>`;
         return `
         <tr class="${rowCls}">
           <td><div class="cname"><span class="mi"><svg width="17" height="17" aria-hidden="true"><use href="#d-router"/></svg></span>
@@ -465,7 +467,15 @@ export default {
       });
     }
 
+    let refreshTimer = null;
     render();
-    return () => { alive = false; };
+    refreshTimer = setInterval(() => {
+      if (!alive || (typeof document !== 'undefined' && document.hidden)) return;
+      void render(true);
+    }, 60000);
+    return () => {
+      alive = false;
+      if (refreshTimer) clearInterval(refreshTimer);
+    };
   }
 };

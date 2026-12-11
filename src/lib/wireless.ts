@@ -327,27 +327,37 @@ async function saveSsidSection(s: WifiSsid, client: UbusClient = defaultUbusClie
   if (!s.macfilter || !s.maclist.length) await client.uciDelete('wireless', s.ifaceId, 'maclist').catch(() => {});
 }
 
-export async function saveWireless(r: WifiRadio, origRadio?: WifiRadio, client: UbusClient = defaultUbusClient): Promise<void> {
+export async function saveWireless(
+  r: WifiRadio,
+  origRadio?: WifiRadio,
+  client: UbusClient = defaultUbusClient,
+  opts: { radioOnly?: boolean } = {}
+): Promise<void> {
   const tp = r.txpower.trim();
   const maxAllowed = r.txpowerOptions.length ? r.txpowerOptions[r.txpowerOptions.length - 1].dbm : 30;
   if (tp && (!/^\d+$/.test(tp) || Number(tp) > maxAllowed)) {
     throw new Error(`Transmit power must be a whole number from 0 to ${maxAllowed} dBm (or Driver default).`);
   }
-  for (const s of r.ssids) {
-    if (s.ifaceId) {
-      const origS = origRadio?.ssids.find((x) => x.ifaceId === s.ifaceId);
-      validateSsidSection(s, r.band, origS);
+  const radioOnly = Boolean(opts.radioOnly);
+  if (!radioOnly) {
+    for (const s of r.ssids) {
+      if (s.ifaceId) {
+        const origS = origRadio?.ssids.find((x) => x.ifaceId === s.ifaceId);
+        validateSsidSection(s, r.band, origS);
+      }
     }
   }
   await runWirelessTx(async () => {
-    for (const s of r.ssids) {
-      if (s.ifaceId) await saveSsidSection(s, client);
+    if (!radioOnly) {
+      for (const s of r.ssids) {
+        if (s.ifaceId) await saveSsidSection(s, client);
+      }
     }
     const dev: Record<string, unknown> = { disabled: r.disabled ? '1' : '0', channel: r.channel };
     if (r.htmode) dev.htmode = r.htmode;
-    if (r.country.trim()) dev.country = r.country.trim().toUpperCase();
+    if (!radioOnly && r.country.trim()) dev.country = r.country.trim().toUpperCase();
     await client.uciSet('wireless', r.id, dev);
-    if (!r.country.trim()) await client.uciDelete('wireless', r.id, 'country').catch(() => {});
+    if (!radioOnly && !r.country.trim()) await client.uciDelete('wireless', r.id, 'country').catch(() => {});
     if (tp) await client.uciSet('wireless', r.id, { txpower: tp });
     else await client.uciDelete('wireless', r.id, 'txpower').catch(() => {});
   }, client);
@@ -397,34 +407,60 @@ export async function deleteSsid(ifaceId: string, client: UbusClient = defaultUb
   await client.uciApplyRollback();
 }
 
-export async function syncPrimarySsidAcrossRadios(radios: WifiRadio[], ssid: string, encryption: string, key: string): Promise<void> {
+export async function saveRadiosCountry(radios: WifiRadio[], country: string, client: UbusClient = defaultUbusClient): Promise<void> {
+  if (!radios.length) return;
+  const clean = country.trim().toUpperCase();
+  await runWirelessTx(async () => {
+    for (const r of radios) {
+      if (clean) await client.uciSet('wireless', r.id, { country: clean });
+      else await client.uciDelete('wireless', r.id, 'country').catch(() => {});
+    }
+  }, client);
+}
+
+export async function syncPrimarySsidAcrossRadios(
+  radios: WifiRadio[],
+  ssid: string,
+  encryption: string,
+  key: string,
+  country?: string,
+  allRadios?: WifiRadio[],
+  client: UbusClient = defaultUbusClient
+): Promise<void> {
   if (!isSsidValid(ssid)) throw new Error('Wi-Fi name must be 1–32 bytes.');
   const bad = keyProblem(encryption, key);
   if (bad) throw new Error(bad);
 
   await runWirelessTx(async () => {
-    const allocName = await makeWifinetAllocator();
+    const allocName = await makeWifinetAllocator(client);
+    if (country !== undefined) {
+      const cleanCountry = country.trim().toUpperCase();
+      for (const r of (allRadios && allRadios.length ? allRadios : radios)) {
+        if (cleanCountry) await client.uciSet('wireless', r.id, { country: cleanCountry });
+        else await client.uciDelete('wireless', r.id, 'country').catch(() => {});
+      }
+    }
     for (const r of radios) {
       const bandEnc = bandEncryptionFor(r.band, encryption);
       const clearKey = bandEnc === 'none' || bandEnc === 'owe';
       const primary = r.ssids[0];
       if (primary?.ifaceId) {
-        await uciSet('wireless', primary.ifaceId, {
+        await client.uciSet('wireless', primary.ifaceId, {
           ssid,
           encryption: bandEnc,
           ...(clearKey ? {} : { key }),
           ...(clearKey ? {} : fastRoamingOptions(bandEnc, true))
         });
-        if (clearKey) await uciDelete('wireless', primary.ifaceId, 'key').catch(() => {});
+        if (clearKey) await client.uciDelete('wireless', primary.ifaceId, 'key').catch(() => {});
       } else {
-        await addWifinetIface(allocName(), r.id, ssid, bandEnc, key);
+        await addWifinetIface(allocName(), r.id, ssid, bandEnc, key, client);
       }
     }
-  });
+  }, client);
 }
 
-async function makeWifinetAllocator(): Promise<() => string> {
-  const existingCfg = await call<any>('uci', 'get', { config: 'wireless' }).catch(() => ({}));
+async function makeWifinetAllocator(client: UbusClient = defaultUbusClient): Promise<() => string> {
+  const existingCfg = await client.call<any>('uci', 'get', { config: 'wireless' }).catch(() => ({}));
   const taken = new Set(Object.keys(existingCfg?.values ?? existingCfg ?? {}));
   let nextIdx = 0;
   return () => {
@@ -435,9 +471,16 @@ async function makeWifinetAllocator(): Promise<() => string> {
   };
 }
 
-function addWifinetIface(secName: string, device: string, ssid: string, encryption: string, key: string) {
+function addWifinetIface(
+  secName: string,
+  device: string,
+  ssid: string,
+  encryption: string,
+  key: string,
+  client: UbusClient = defaultUbusClient
+) {
   const clearKey = encryption === 'none' || encryption === 'owe';
-  return uciAdd('wireless', 'wifi-iface', secName, {
+  return client.uciAdd('wireless', 'wifi-iface', secName, {
     device,
     mode: 'ap',
     network: 'lan',
@@ -457,7 +500,8 @@ export async function addSharedSsidAcrossRadios(
   radios: WifiRadio[],
   ssid: string,
   encryption: string,
-  key: string
+  key: string,
+  client: UbusClient = defaultUbusClient
 ): Promise<void> {
   if (!isSsidValid(ssid)) throw new Error('Wi-Fi name must be 1–32 bytes.');
   const bad = keyProblem(encryption, key);
@@ -467,11 +511,11 @@ export async function addSharedSsidAcrossRadios(
     throw new Error(`A Wi-Fi network named "${ssid}" already exists on ${collision.bandLabel}. Choose a different name or edit it below.`);
   }
   await runWirelessTx(async () => {
-    const allocName = await makeWifinetAllocator();
+    const allocName = await makeWifinetAllocator(client);
     for (const r of radios) {
-      await addWifinetIface(allocName(), r.id, ssid, bandEncryptionFor(r.band, encryption), key);
+      await addWifinetIface(allocName(), r.id, ssid, bandEncryptionFor(r.band, encryption), key, client);
     }
-  });
+  }, client);
 }
 
 /** Explicitly edit/rename an existing shared SSID (`originalSsid`) across all radios. */
@@ -480,43 +524,48 @@ export async function updateSharedSsidAcrossRadios(
   originalSsid: string,
   ssid: string,
   encryption: string,
-  key: string
+  key: string,
+  client: UbusClient = defaultUbusClient
 ): Promise<void> {
   if (!isSsidValid(ssid)) throw new Error('Wi-Fi name must be 1–32 bytes.');
   const bad = keyProblem(encryption, key);
   if (bad) throw new Error(bad);
   await runWirelessTx(async () => {
-    const allocName = await makeWifinetAllocator();
+    const allocName = await makeWifinetAllocator(client);
     for (const r of radios) {
       const bandEnc = bandEncryptionFor(r.band, encryption);
       const clearKey = bandEnc === 'none' || bandEnc === 'owe';
       const target = r.ssids.find((x) => x.ssid === originalSsid);
       if (target?.ifaceId) {
-        await uciSet('wireless', target.ifaceId, {
+        await client.uciSet('wireless', target.ifaceId, {
           ssid,
           encryption: bandEnc,
           ...(clearKey ? {} : { key }),
           ...fastRoamingOptions(bandEnc, target.roaming || !clearKey)
         });
-        if (clearKey) await uciDelete('wireless', target.ifaceId, 'key').catch(() => {});
+        if (clearKey) await client.uciDelete('wireless', target.ifaceId, 'key').catch(() => {});
       } else {
-        await addWifinetIface(allocName(), r.id, ssid, bandEnc, key);
+        await addWifinetIface(allocName(), r.id, ssid, bandEnc, key, client);
       }
     }
-  });
+  }, client);
 }
 
 /** Delete all radio instances of a shared SSID across bands without touching other SSIDs. */
-export async function deleteSharedSsidAcrossRadios(radios: WifiRadio[], targetSsid: string): Promise<void> {
+export async function deleteSharedSsidAcrossRadios(
+  radios: WifiRadio[],
+  targetSsid: string,
+  client: UbusClient = defaultUbusClient
+): Promise<void> {
   await runWirelessTx(async () => {
     for (const r of radios) {
       for (const s of r.ssids) {
         if (s.ssid === targetSsid && s.ifaceId) {
-          await uciDelete('wireless', s.ifaceId);
+          await client.uciDelete('wireless', s.ifaceId);
         }
       }
     }
-  });
+  }, client);
 }
 
 export async function setRadioChannel(radioId: string, channel: string, client: UbusClient = defaultUbusClient): Promise<void> {

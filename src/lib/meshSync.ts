@@ -2,8 +2,8 @@
 // Syncs Gateway Main LAN Wi-Fi SSIDs + country + profile_rev sequentially (leaf-first)
 // to signed-in Adopted APs via flux.ap, flagging offline/unsigned Adopted APs as Out of sync (Option B).
 import { get, writable } from 'svelte/store';
-import { getBeaconAuthState, getBeaconClient, signOutBeacon } from './beaconSession';
-import { checkBeaconIpConflict, computeProfileRev, type JoinV3Ssid } from './meshCrypto';
+import { autoAuthenticateBeacons, getBeaconAuthState, getBeaconClient, signOutBeacon } from './beaconSession';
+import { checkBeaconIpConflict, computeProfileRev, inferMeshRadioBand, type JoinV3Ssid } from './meshCrypto';
 import { call, defaultUbusClient, type UbusClient } from './ubus';
 
 export interface GatewayWifiProfile {
@@ -111,38 +111,62 @@ export function reconcileOutOfSyncNodes(nodes: MeshNodeLite[], gatewayProfileRev
 
 /** Read Gateway active Main LAN Wi-Fi SSIDs + country + profile_rev directly from UCI/flux.mesh. */
 export async function readGatewayMainWifiProfile(client: UbusClient = defaultUbusClient): Promise<GatewayWifiProfile> {
-  const [stRes, wRes] = await Promise.all([
+  const [stRes, wRes, wstRes] = await Promise.all([
     client.call<any>('flux.mesh', 'status').catch(() => ({})),
-    client.uciGet('wireless').catch(() => ({ values: {} }))
+    client.uciGet('wireless').catch(() => ({ values: {} })),
+    client.call<Record<string, any>>('network.wireless', 'status').catch(() => ({}))
   ]);
   const wVals = ((wRes as any)?.values ?? wRes ?? {}) as Record<string, any>;
+  const wst = (wstRes ?? {}) as Record<string, any>;
   let country = '';
+  const devBand: Record<string, string> = {};
+  const disabledDevs = new Set<string>();
   const ssids: JoinV3Ssid[] = [];
 
-  for (const s of Object.values(wVals)) {
-    if (s?.['.type'] === 'wifi-device' && !country && typeof s.country === 'string' && s.country.trim()) {
+  for (const [id, s] of Object.entries<any>(wVals)) {
+    if (s?.['.type'] !== 'wifi-device') continue;
+    if (!country && typeof s.country === 'string' && s.country.trim()) {
       country = s.country.trim().toUpperCase();
     }
-  }
-  for (const s of Object.values(wVals)) {
-    if (s?.['.type'] !== 'wifi-iface') continue;
-    if ((s.mode || 'ap') !== 'ap' || !isNetworkLan(s.network)) continue;
-    if (truthy(s.disabled)) continue;
-    const ssid = String(s.ssid || '').trim();
-    if (!ssid) continue;
-    const enc = String(s.encryption || 'none');
-    ssids.push({
-      ssid,
-      enc,
-      key: String(s.key || ''),
-      hidden: truthy(s.hidden),
-      isolate: truthy(s.isolate),
-      roaming: enc !== 'none' && enc !== 'owe' ? s.ieee80211r !== '0' : truthy(s.ieee80211r)
-    });
+    if (truthy(s.disabled)) disabledDevs.add(id);
+    const band = inferMeshRadioBand(s, wst[id]?.config);
+    if (band) devBand[id] = band;
   }
 
-  const countryFinal = country || 'US';
-  const profileRev = computeProfileRev(countryFinal, ssids);
+  const collect = (includeDisabled: boolean): JoinV3Ssid[] => {
+    const out: JoinV3Ssid[] = [];
+    const seen = new Set<string>();
+    for (const s of Object.values(wVals)) {
+      if (s?.['.type'] !== 'wifi-iface') continue;
+      if ((s.mode || 'ap') !== 'ap' || !isNetworkLan(s.network)) continue;
+      const devId = String(s.device || '');
+      if (!includeDisabled && (truthy(s.disabled) || disabledDevs.has(devId))) continue;
+      const ssid = String(s.ssid || '').trim();
+      if (!ssid) continue;
+      const enc = String(s.encryption || 'none');
+      const key = enc === 'none' || enc === 'owe' ? '' : String(s.key || '');
+      const band = devBand[devId] || '';
+      const sig = `${band}|${ssid}|${enc}|${key}`;
+      if (seen.has(sig)) continue;
+      seen.add(sig);
+      out.push({
+        ssid,
+        enc,
+        key,
+        band,
+        hidden: truthy(s.hidden),
+        isolate: truthy(s.isolate),
+        roaming: enc !== 'none' && enc !== 'owe' ? s.ieee80211r !== '0' : truthy(s.ieee80211r)
+      });
+    }
+    return out;
+  };
+
+  ssids.push(...collect(false));
+  if (!ssids.length) ssids.push(...collect(true));
+
+  const countryFinal = country;
+  const profileRev = String(stRes?.profile_rev || '').trim() || computeProfileRev(countryFinal, ssids);
   return {
     meshId: String(stRes?.mesh_id || 'flux'),
     role: String(stRes?.role || 'standalone'),
@@ -186,7 +210,7 @@ export async function syncSingleAdoptedBeacon(
           ssids: gw.ssids
         }
       },
-      { retries: 0, timeoutMs: 12_000 }
+      { retries: 0, timeoutMs: 30_000 }
     );
     if (res?.ok === false) {
       const msg = res.message || 'Beacon rejected Wi-Fi sync.';
@@ -232,6 +256,10 @@ export async function syncAdoptedBeacons(opts?: {
       const ip = String(n.ip || '').trim();
       return Boolean(ip && !n.self && n.role !== 'controller' && n.mode !== 'monitor');
     });
+
+    if (adopted.length > 0) {
+      await autoAuthenticateBeacons(adopted.map((n) => String(n.ip || '').trim()).filter(Boolean)).catch(() => {});
+    }
 
     // Leaf-first ordering: wireless backhaul nodes sync before wired backhaul nodes.
     adopted.sort((a, b) => Number(b.backhaul === 'wireless') - Number(a.backhaul === 'wireless'));
@@ -302,6 +330,10 @@ export async function removeBeaconFromNetwork(opts: RemoveBeaconOptions): Promis
   let remoteCleared = false;
   let snapshotRestored = false;
 
+  if (!getBeaconAuthState(ip).authenticated) {
+    await autoAuthenticateBeacons([ip]).catch(() => {});
+  }
+
   if (getBeaconAuthState(ip).authenticated) {
     try {
       const client = getBeaconClient(ip);
@@ -313,7 +345,7 @@ export async function removeBeaconFromNetwork(opts: RemoveBeaconOptions): Promis
         'flux.mesh',
         'leave',
         { restore_snapshot: wantRestore && !safeHint ? true : wantRestore },
-        { retries: 0, timeoutMs: 12_000 }
+        { retries: 0, timeoutMs: 30_000 }
       );
       if (r?.ok !== false) {
         remoteCleared = true;

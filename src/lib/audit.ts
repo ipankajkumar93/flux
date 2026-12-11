@@ -2,7 +2,7 @@
 // and Role-Aware Normalized Config Drift Analyzer (never exposing secrets).
 import { get, writable } from 'svelte/store';
 import { getBeaconAuthState, getBeaconClient } from './beaconSession';
-import { isIpInNetmask, sha256Hex } from './meshCrypto';
+import { inferMeshRadioBand, isIpInNetmask, sha256Hex } from './meshCrypto';
 import { meshSyncState, readGatewayMainWifiProfile, syncAdoptedBeacons, syncSingleAdoptedBeacon } from './meshSync';
 import { readRouterTimeState, configureBeaconTimeAndCountry } from './timeSync';
 import { defaultUbusClient, type BatchReq, type UbusClient } from './ubus';
@@ -58,6 +58,7 @@ export interface RouterAuditSummary {
 
 export interface FleetAuditReport {
   generatedAt: number;
+  localIp?: string;
   gatewayIp: string;
   gatewayName: string;
   gatewayProfileRev: string;
@@ -100,6 +101,8 @@ export interface RouterRawSnapshot {
   wanDump?: any;
   usteerPresent?: boolean;
   dawnPresent?: boolean;
+  usteerActive?: boolean;
+  dawnActive?: boolean;
 }
 
 const truthy = (v: unknown) => v === '1' || v === 1 || v === true;
@@ -129,14 +132,16 @@ function getCountry(wireless: Record<string, any> | undefined): string {
 }
 
 function extractMainLanSsids(wireless: Record<string, any> | undefined) {
-  const out: { section: string; ssid: string; enc: string; key: string; roaming: boolean; wps: boolean }[] = [];
+  const out: { section: string; band: string; ssid: string; enc: string; key: string; roaming: boolean; wps: boolean }[] = [];
   for (const [id, s] of Object.entries<any>(wireless ?? {})) {
     if (s?.['.type'] !== 'wifi-iface') continue;
     if ((s.mode || 'ap') !== 'ap') continue;
     if (!toArr(s.network).includes('lan')) continue;
     if (truthy(s.disabled)) continue;
+    const dev = s.device ? wireless?.[String(s.device)] : undefined;
     out.push({
       section: id,
+      band: dev ? inferMeshRadioBand(dev) : '',
       ssid: String(s.ssid || '').trim(),
       enc: String(s.encryption || 'none'),
       key: String(s.key || ''),
@@ -159,10 +164,16 @@ export function auditRouterSnapshot(
   }
 ): RouterAuditSummary {
   const findings: AuditFinding[] = [];
+  const usedIds = new Set<string>();
   const add = (f: Omit<AuditFinding, 'id' | 'routerIp' | 'routerName' | 'routerRole'>, subject = 'global') => {
+    const base = `${snap.ip}:${f.ruleId}:${subject}`;
+    let id = base;
+    let idx = 2;
+    while (usedIds.has(id)) { id = `${base}#${idx++}`; }
+    usedIds.add(id);
     findings.push({
       ...f,
-      id: `${snap.ip}:${f.ruleId}:${subject}`,
+      id,
       routerIp: snap.ip,
       routerName: snap.name,
       routerRole: snap.role
@@ -178,7 +189,9 @@ export function auditRouterSnapshot(
   const flux = snap.flux ?? {};
   const sys = snap.system ?? {};
 
-  // 1. Services open to internet (WAN zone input ACCEPT or unrestricted admin port rule)
+  // 1. Services open to internet (WAN zone input ACCEPT or unrestricted TCP/UDP/all admin port rule)
+  const SAFE_WAN_PROTOS = new Set(['icmp', 'icmpv6', 'ipv6-icmp', 'igmp', 'esp', 'ah']);
+  const STOCK_SAFE_RULES = new Set(['Allow-Ping', 'Allow-IGMP', 'Allow-ICMPv6-Input']);
   for (const [id, s] of Object.entries<any>(fw)) {
     if (s?.['.type'] === 'zone' && String(s.name || id) === 'wan' && String(s.input || 'REJECT').toUpperCase() === 'ACCEPT') {
       add({
@@ -192,7 +205,25 @@ export function auditRouterSnapshot(
         meta: { section: id }
       }, id);
     }
-    if (s?.['.type'] === 'rule' && s.enabled !== '0' && String(s.src || '') === 'wan' && !s.dest && String(s.target || '').toUpperCase() === 'ACCEPT') {
+    if (s?.['.type'] === 'rule' && String(s.src || '') === 'wan' && !s.dest && String(s.target || '').toUpperCase() === 'ACCEPT') {
+      const protos = toArr(s.proto).map((p) => p.toLowerCase());
+      const isSafeProto = protos.length > 0 && protos.every((p) => SAFE_WAN_PROTOS.has(p));
+      if (s.enabled === '0') {
+        if (isSafeProto && STOCK_SAFE_RULES.has(String(s.name || ''))) {
+          add({
+            ruleId: 'restore-stock-icmp-rule',
+            severity: 'info',
+            category: 'misconfig',
+            title: `Stock WAN rule "${s.name}" is disabled`,
+            description: 'OpenWrt relies on standard ICMP/IGMP input rules (especially Allow-ICMPv6-Input for IPv6). Re-enable to restore standard WAN diagnostics & IPv6.',
+            fixable: true,
+            fixLabel: `Re-enable ${s.name}`,
+            meta: { section: id }
+          }, id);
+        }
+        continue;
+      }
+      if (isSafeProto) continue;
       const dp = String(s.dest_port || '');
       if (!s.src_ip && (!dp || /\b(22|23|80|443)\b/.test(dp))) {
         add({
@@ -372,15 +403,17 @@ export function auditRouterSnapshot(
 
   // 8. Quiet Bug: Wi-Fi regulatory country mismatch vs Gateway
   const rCountry = getCountry(w);
-  if (snap.role !== 'gateway' && ctx.gatewayCountry && rCountry && rCountry !== ctx.gatewayCountry) {
+  if (snap.role !== 'gateway' && typeof ctx.gatewayCountry === 'string' && rCountry !== ctx.gatewayCountry) {
+    const gwLabel = ctx.gatewayCountry || 'Driver default';
+    const rLabel = rCountry || 'Driver default';
     add({
       ruleId: 'country-mismatch',
       severity: 'warning',
       category: 'misconfig',
-      title: `Wi-Fi country (${rCountry}) differs from Gateway (${ctx.gatewayCountry})`,
+      title: `Wi-Fi country (${rLabel}) differs from Gateway (${gwLabel})`,
       description: 'Mismatched regulatory domains cause incompatible 5/6 GHz channels and prevent clients from roaming cleanly.',
       fixable: true,
-      fixLabel: `Set Wi-Fi country to ${ctx.gatewayCountry}`,
+      fixLabel: `Set Wi-Fi country to ${gwLabel}`,
       meta: { country: ctx.gatewayCountry }
     });
   }
@@ -416,16 +449,20 @@ export function auditRouterSnapshot(
         fixLabel: 'Disable AP DHCPv4 & IPv6 RA'
       });
     }
-    if (snap.usteerPresent && snap.dawnPresent) {
-      add({
-        ruleId: 'dual-steering-daemons',
-        severity: 'warning',
-        category: 'misconfig',
-        title: 'Both usteer and dawn are installed/active',
-        description: 'Running dawn alongside usteer causes conflicting roaming kicks; Flux recommends usteer only.',
-        fixable: false
-      });
-    }
+  }
+
+  // Dual roaming steering daemons (applies identically to Gateway, Adopted APs, and Monitored APs)
+  const dawnConflict = snap.dawnActive !== undefined ? snap.dawnActive : Boolean(snap.dawnPresent);
+  if (snap.usteerPresent && dawnConflict) {
+    add({
+      ruleId: 'dual-steering-daemons',
+      severity: 'warning',
+      category: 'misconfig',
+      title: 'Both usteer and dawn are installed/active',
+      description: 'Running dawn alongside usteer causes conflicting roaming kicks; Flux recommends usteer only.',
+      fixable: true,
+      fixLabel: 'Stop & disable dawn'
+    });
   }
 
   // 10. WAN / LAN subnet overlap check
@@ -508,44 +545,67 @@ export function computeConfigDrift(gateway: RouterRawSnapshot, beacon: RouterRaw
     const gwSsids = extractMainLanSsids(gateway.wireless);
     const bSsids = extractMainLanSsids(beacon.wireless);
     const matchedBeaconIdx = new Set<number>();
+    const usedDriftKeys = new Set(entries.map((e) => e.key));
+    const pushDrift = (entry: DriftEntry, hint?: string) => {
+      let key = entry.key;
+      if (usedDriftKeys.has(key) && hint) key = `${entry.key}:${hint}`;
+      let idx = 2;
+      const base = key;
+      while (usedDriftKeys.has(key)) key = `${base}#${idx++}`;
+      usedDriftKeys.add(key);
+      entries.push({ ...entry, key });
+    };
+    const bandTag = (b: string) => (b === '2g' ? '2.4 GHz' : b === '5g' ? '5 GHz' : b === '6g' ? '6 GHz' : '');
 
     for (const g of gwSsids) {
-      const bIdx = bSsids.findIndex((b, idx) => !matchedBeaconIdx.has(idx) && b.ssid === g.ssid && b.enc === g.enc);
-      const exactIdx = bIdx >= 0 ? bIdx : bSsids.findIndex((b, idx) => !matchedBeaconIdx.has(idx) && b.ssid === g.ssid);
+      let exactIdx = g.band
+        ? bSsids.findIndex((b, idx) => !matchedBeaconIdx.has(idx) && b.band === g.band && b.ssid === g.ssid && b.enc === g.enc)
+        : -1;
+      if (exactIdx < 0 && g.band) {
+        exactIdx = bSsids.findIndex((b, idx) => !matchedBeaconIdx.has(idx) && b.band === g.band && b.ssid === g.ssid);
+      }
+      if (exactIdx < 0) {
+        exactIdx = bSsids.findIndex((b, idx) => !matchedBeaconIdx.has(idx) && b.ssid === g.ssid && b.enc === g.enc);
+      }
+      if (exactIdx < 0) {
+        exactIdx = bSsids.findIndex((b, idx) => !matchedBeaconIdx.has(idx) && b.ssid === g.ssid);
+      }
       if (exactIdx >= 0) matchedBeaconIdx.add(exactIdx);
       const b = exactIdx >= 0 ? bSsids[exactIdx] : null;
+      const bLbl = bandTag(g.band);
 
-      entries.push({
+      pushDrift({
         key: `ssid:${g.ssid}:${g.enc}`,
-        label: `Main SSID "${g.ssid}"`,
+        label: `Main SSID "${g.ssid}"${bLbl ? ` (${bLbl})` : ''}`,
         gatewayVal: g.enc + (g.roaming ? ' · 802.11r' : ''),
         beaconVal: b ? b.enc + (b.roaming ? ' · 802.11r' : '') : 'Missing',
         status: b && b.enc === g.enc && b.roaming === g.roaming ? 'match' : 'differs'
-      });
+      }, g.band || g.section);
 
       if (g.enc !== 'none' && g.enc !== 'owe') {
         const gwHash = sha256Hex(g.key).slice(0, 8);
         const bHash = b ? sha256Hex(b.key).slice(0, 8) : '';
-        entries.push({
+        pushDrift({
           key: `psk:${g.ssid}`,
-          label: `Passphrase "${g.ssid}"`,
+          label: `Passphrase "${g.ssid}"${bLbl ? ` (${bLbl})` : ''}`,
           gatewayVal: 'Configured (hidden)',
           beaconVal: !b ? 'Missing' : bHash === gwHash ? 'Matches Gateway' : 'Differs',
           status: b && bHash === gwHash ? 'match' : 'differs',
           isSecret: true
-        });
+        }, g.band || g.section);
       }
     }
 
     for (let i = 0; i < bSsids.length; i++) {
       if (matchedBeaconIdx.has(i)) continue;
-      entries.push({
+      const bLbl = bandTag(bSsids[i].band);
+      pushDrift({
         key: `extra-ssid:${bSsids[i].ssid}`,
-        label: `Extra SSID "${bSsids[i].ssid}"`,
+        label: `Extra SSID "${bSsids[i].ssid}"${bLbl ? ` (${bLbl})` : ''}`,
         gatewayVal: 'Not on Gateway',
         beaconVal: bSsids[i].enc,
         status: 'differs'
-      });
+      }, bSsids[i].band || bSsids[i].section);
     }
 
     const bDhcpIgnored = beacon.dhcp?.lan?.ignore === '1';
@@ -597,7 +657,8 @@ async function fetchRouterRawSnapshot(
     { object: 'uci', method: 'get', params: { config: 'flux' } },
     { object: 'system', method: 'info' },
     { object: 'network.interface', method: 'dump' },
-    { object: 'flux.mesh', method: 'info' }
+    { object: 'flux.mesh', method: 'info' },
+    { object: 'rc', method: 'list' }
   ];
   const [batch, timeSt] = await Promise.all([
     client.callBatch(reqs, 10_000),
@@ -607,6 +668,21 @@ async function fetchRouterRawSnapshot(
   const ifaceList: any[] = batch[9]?.ok ? ((batch[9].data as any)?.interface ?? []) : [];
   const wanDump = ifaceList.find((x) => x.interface === 'wan' || x.interface === 'wwan') ?? null;
   const meshInfo = batch[10]?.ok ? (batch[10].data as any) : {};
+  const rcList = batch[11]?.ok ? (batch[11].data as any) : null;
+  const usteerPresent = Boolean(meshInfo?.usteer);
+  const dawnPresent = Boolean(meshInfo?.dawn);
+  const usteerActive =
+    typeof meshInfo?.usteer_active === 'boolean'
+      ? meshInfo.usteer_active
+      : rcList?.usteer
+        ? Boolean(rcList.usteer.running || rcList.usteer.enabled)
+        : usteerPresent;
+  const dawnActive =
+    typeof meshInfo?.dawn_active === 'boolean'
+      ? meshInfo.dawn_active
+      : rcList?.dawn
+        ? Boolean(rcList.dawn.running || rcList.dawn.enabled)
+        : dawnPresent;
 
   return {
     ip,
@@ -623,8 +699,10 @@ async function fetchRouterRawSnapshot(
     flux: vals(7),
     sysInfo: batch[8]?.ok ? batch[8].data : null,
     wanDump,
-    usteerPresent: Boolean(meshInfo?.usteer),
-    dawnPresent: Boolean(meshInfo?.dawn),
+    usteerPresent,
+    dawnPresent,
+    usteerActive,
+    dawnActive,
     timeDriftSec: timeSt?.driftSec,
     routerEpochSec: timeSt?.routerEpochSec,
     buildDateSec: timeSt?.buildDateSec
@@ -635,16 +713,31 @@ async function fetchRouterRawSnapshot(
 export async function runFleetConfigAudit(): Promise<FleetAuditReport> {
   fleetAuditState.update((s) => ({ ...s, loading: true, lastError: '' }));
   try {
-    const [gwProfile, boardRes, lanRes, nodesRes] = await Promise.all([
+    const [gwProfile, boardRes, lanRes, localMeshRes, nodesRes] = await Promise.all([
       readGatewayMainWifiProfile(),
       defaultUbusClient.call<any>('system', 'board').catch(() => ({})),
       defaultUbusClient.call<any>('uci', 'get', { config: 'network', section: 'lan' }).catch(() => ({})),
+      defaultUbusClient.call<any>('flux.mesh', 'status', {}).catch(() => ({})),
       defaultUbusClient.call<{ nodes?: any[] }>('flux.mesh', 'nodes', { refresh: false }).catch(() => ({ nodes: [] }))
     ]);
-    const gwIp = String(lanRes?.values?.ipaddr || '192.168.1.1').split('/')[0];
-    const gwName = String(boardRes?.hostname || 'Gateway');
+    const localIp = String(lanRes?.values?.ipaddr || '192.168.1.1').split('/')[0];
+    const localName = String(boardRes?.hostname || 'Gateway');
+    const localIsAgent = localMeshRes?.role === 'agent';
+    const localRole: 'gateway' | 'adopt' | 'monitor' = localIsAgent
+      ? (localMeshRes?.mode === 'monitor' ? 'monitor' : 'adopt')
+      : 'gateway';
+    const gwIp = localIsAgent && localMeshRes?.gateway_ip ? String(localMeshRes.gateway_ip).trim() : localIp;
+    const gwName = localIsAgent ? gwIp : localName;
     const rawNodes = Array.isArray(nodesRes?.nodes) ? nodesRes.nodes : [];
-    const remoteNodes = rawNodes.filter((n) => n && !n.self && n.role !== 'controller' && n.ip);
+    const seenRemoteIps = new Set<string>([localIp, gwIp]);
+    const remoteNodes = localIsAgent
+      ? []
+      : rawNodes.filter((n) => {
+          const ip = String(n?.ip || '').trim();
+          if (!n || n.self || n.role === 'controller' || !ip || seenRemoteIps.has(ip)) return false;
+          seenRemoteIps.add(ip);
+          return true;
+        });
     const hasAdoptedBeacons = remoteNodes.some((n) => n.mode !== 'monitor');
 
     const remoteIps = remoteNodes.map((n) => String(n.ip).trim()).filter(Boolean);
@@ -652,12 +745,13 @@ export async function runFleetConfigAudit(): Promise<FleetAuditReport> {
       await import('./beaconSession').then(({ autoAuthenticateBeacons }) => autoAuthenticateBeacons(remoteIps)).catch(() => {});
     }
 
-    const gwRaw = await fetchRouterRawSnapshot(gwIp, gwName, 'gateway', gwProfile.profileRev, defaultUbusClient);
-    const gwCountry = getCountry(gwRaw.wireless) || gwProfile.country;
-    const gwSummary = auditRouterSnapshot(gwRaw, {
+    const localRev = localIsAgent ? String(localMeshRes?.profile_rev || '') : gwProfile.profileRev;
+    const localRaw = await fetchRouterRawSnapshot(localIp, localName, localRole, localRev, defaultUbusClient);
+    const gwCountry = localIsAgent ? undefined : (getCountry(localRaw.wireless) || gwProfile.country);
+    const gwSummary = auditRouterSnapshot(localRaw, {
       gatewayIp: gwIp,
       gatewayCountry: gwCountry,
-      gatewayProfileRev: gwProfile.profileRev,
+      gatewayProfileRev: localIsAgent ? '' : gwProfile.profileRev,
       hasAdoptedBeacons
     });
 
@@ -710,7 +804,7 @@ export async function runFleetConfigAudit(): Promise<FleetAuditReport> {
               gatewayCountry: gwCountry,
               gatewayProfileRev: gwProfile.profileRev,
               hasAdoptedBeacons,
-              gatewaySnapshot: gwRaw
+              gatewaySnapshot: localIsAgent ? undefined : localRaw
             })
           );
         } catch {
@@ -745,6 +839,7 @@ export async function runFleetConfigAudit(): Promise<FleetAuditReport> {
     const allFindings = summaries.flatMap((r) => r.findings);
     const report: FleetAuditReport = {
       generatedAt: Date.now(),
+      localIp,
       gatewayIp: gwIp,
       gatewayName: gwName,
       gatewayProfileRev: gwProfile.profileRev,
@@ -776,6 +871,7 @@ export async function applyAuditFixes(
   findings: AuditFinding[],
   opts: {
     gatewayIp: string;
+    localIp?: string;
     choices?: Record<string, string>;
     passphrases?: Record<string, string>;
   }
@@ -793,8 +889,9 @@ export async function applyAuditFixes(
   const failed: { findingId: string; error: string }[] = [];
 
   for (const [routerIp, list] of byRouter.entries()) {
+    const isLocal = Boolean(opts.localIp && routerIp === opts.localIp);
     const isGw = routerIp === opts.gatewayIp || list[0]?.routerRole === 'gateway';
-    const client = isGw ? defaultUbusClient : getBeaconClient(routerIp);
+    const client = isLocal || isGw ? defaultUbusClient : getBeaconClient(routerIp);
 
     // Execute special non-UCI / sync fixes directly first
     const uciFixes: AuditFinding[] = [];
@@ -812,6 +909,15 @@ export async function applyAuditFixes(
           applied++;
         } catch (e: any) {
           failed.push({ findingId: f.id, error: e?.message || 'Clock sync failed' });
+        }
+      } else if (f.ruleId === 'dual-steering-daemons') {
+        try {
+          await client.call('rc', 'init', { name: 'dawn', action: 'stop' }, { retries: 0 }).catch(() => {});
+          await client.call('rc', 'init', { name: 'dawn', action: 'disable' }, { retries: 0 });
+          await client.call('rc', 'init', { name: 'usteer', action: 'enable' }, { retries: 0 }).catch(() => {});
+          applied++;
+        } catch (e: any) {
+          failed.push({ findingId: f.id, error: e?.message || 'Could not disable dawn' });
         }
       } else {
         uciFixes.push(f);
@@ -849,6 +955,11 @@ export async function applyAuditFixes(
             break;
           case 'wan-open-admin-rule':
             await client.uciSet('firewall', sec, { enabled: '0' });
+            reloadFw = true;
+            routerUciCount++;
+            break;
+          case 'restore-stock-icmp-rule':
+            await client.uciSet('firewall', sec, { enabled: '1' });
             reloadFw = true;
             routerUciCount++;
             break;
@@ -909,10 +1020,12 @@ export async function applyAuditFixes(
             routerUciCount++;
             break;
           case 'country-mismatch': {
-            const country = f.meta?.country || 'US';
+            const country = String(f.meta?.country ?? '').trim().toUpperCase();
             const wUci = await client.uciGet('wireless').catch(() => ({ values: {} }));
             for (const [wid, wv] of Object.entries<any>((wUci as any)?.values ?? {})) {
-              if (wv?.['.type'] === 'wifi-device') await client.uciSet('wireless', wid, { country });
+              if (wv?.['.type'] !== 'wifi-device') continue;
+              if (country) await client.uciSet('wireless', wid, { country });
+              else await client.uciDelete('wireless', wid, 'country').catch(() => {});
             }
             routerUciCount++;
             break;

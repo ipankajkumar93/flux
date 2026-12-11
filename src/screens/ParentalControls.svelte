@@ -22,6 +22,7 @@
   let apByMac: Record<string, string> = {};
   let apIpByMac: Record<string, string> = {};
   let fleetBeacons: FleetBeaconNode[] = [];
+  let fleetSelf: { ip?: string; role?: string; mode?: string; controllerIp?: string } = {};
   let bwLimits: Record<string, BandwidthLimit> = {};
   let flowOffloading = false;
   let loading = true;
@@ -98,15 +99,17 @@
         loadParental(),
         loadBandwidthState().catch(() => ({ limits: {} as Record<string, BandwidthLimit>, flowOffloading: false }))
       ]);
-      const baseDevs = snap?.devices.length ? snap.devices : devs;
+      const isAgent = snap?.meshRole === 'agent';
+      const baseDevs = snap !== null ? snap.devices : isAgent ? [] : devs;
       devByMac = Object.fromEntries(baseDevs.map((d) => [d.mac.toUpperCase(), d]));
       fleetBeacons = snap?.beacons ?? [];
+      fleetSelf = snap ? { ip: snap.gatewayIp, role: snap.meshRole, mode: snap.meshMode, controllerIp: snap.controllerIp } : {};
       apByMac = snap ? Object.fromEntries(snap.devices.map((d) => [d.mac.toUpperCase(), d.apName])) : {};
       apIpByMac = snap ? Object.fromEntries(snap.devices.map((d) => [d.mac.toUpperCase(), d.apIp])) : {};
       rules = pRules;
       bwLimits = bwState.limits;
       flowOffloading = bwState.flowOffloading;
-      const mergedOnline: Client[] = snap?.devices.length
+      const mergedOnline: Client[] = snap !== null
         ? snap.devices.filter((d) => d.online).map((d) => ({
             id: d.mac,
             name: d.name,
@@ -131,10 +134,12 @@
       loadParental(),
       loadBandwidthState().catch(() => ({ limits: bwLimits, flowOffloading }))
     ]);
-    const baseDevs = snap?.devices.length ? snap.devices : devs;
-    if (baseDevs.length) devByMac = Object.fromEntries(baseDevs.map((d) => [d.mac.toUpperCase(), d]));
+    const baseDevs = snap !== null ? snap.devices : devs;
+    if (snap !== null) devByMac = Object.fromEntries(baseDevs.map((d) => [d.mac.toUpperCase(), d]));
+    else if (baseDevs.length) devByMac = Object.fromEntries(baseDevs.map((d) => [d.mac.toUpperCase(), d]));
     if (snap) {
       fleetBeacons = snap.beacons;
+      fleetSelf = { ip: snap.gatewayIp, role: snap.meshRole, mode: snap.meshMode, controllerIp: snap.controllerIp };
       apByMac = Object.fromEntries(snap.devices.map((d) => [d.mac.toUpperCase(), d.apName]));
       apIpByMac = Object.fromEntries(snap.devices.map((d) => [d.mac.toUpperCase(), d.apIp]));
     }
@@ -399,7 +404,7 @@
               {#if rowAp || rowBadges.length}
                 <span class="dev-flags">
                   {#if rowAp}
-                    <span class="chip {apRoleClass(fleetBeacons, apIpByMac[macKey])}" style="margin:0;font-size:11px;padding:1px 7px">{rowAp}</span>
+                    <span class="chip {apRoleClass(fleetBeacons, apIpByMac[macKey], fleetSelf)}" style="margin:0;font-size:11px;padding:1px 7px">{rowAp}</span>
                   {/if}
                   {#each rowBadges as b}
                     <span class="statechip {b.cls}" title={b.title}>{b.text}</span>
@@ -431,7 +436,7 @@
               {#if selAp || selBadges.length}
                 <div class="dev-flags">
                   {#if selAp}
-                    <span class="chip {apRoleClass(fleetBeacons, apIpByMac[selMacU])}" style="margin:0;font-size:11px;padding:2px 8px">{selAp}</span>
+                    <span class="chip {apRoleClass(fleetBeacons, apIpByMac[selMacU], fleetSelf)}" style="margin:0;font-size:11px;padding:2px 8px">{selAp}</span>
                   {/if}
                   {#each selBadges as b}
                     <span class="statechip {b.cls}" title={b.title}>{b.text}</span>

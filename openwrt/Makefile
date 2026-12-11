@@ -4,7 +4,7 @@
 # Three packages from one source:
 #   flux       - minimal core: serve the UI + ubus/auth (HTTP). Tiny.
 #   flux-full  - core + Wi-Fi scan, firmware/backup, WoL, HTTPS by default.
-#   flux-mesh  - mesh backend (rpcd helper + dawn/umdns); payload in files-mesh/.
+#   flux-mesh  - mesh backend (rpcd helper + usteer/umdns); payload in files-mesh/.
 # Payload dirs: files/ (core), files-full/ (uci-defaults for -full), files-mesh/.
 include $(TOPDIR)/rules.mk
 

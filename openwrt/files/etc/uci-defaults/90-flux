@@ -16,6 +16,28 @@ touch /etc/config/flux 2>/dev/null
 touch /www/flux/index.html /www/flux-home.html 2>/dev/null
 touch /www/flux/plugins/index.json /www/flux/plugins/*/*.js 2>/dev/null
 
+# Enable lightweight Active Connectivity Probe (5 min -> 1.1.1.1) by default if unset,
+# while respecting explicit opt-out (probe_enabled='0') and custom interval/target edits.
+if [ -z "$(uci -q get flux.monitor.probe_enabled 2>/dev/null)" ]; then
+	uci -q get flux.monitor >/dev/null 2>&1 || uci -q set flux.monitor=monitor
+	uci -q set flux.monitor.probe_enabled='1'
+	[ -n "$(uci -q get flux.monitor.probe_interval_min 2>/dev/null)" ] || uci -q set flux.monitor.probe_interval_min='5'
+	[ -n "$(uci -q get flux.monitor.probe_target 2>/dev/null)" ] || uci -q set flux.monitor.probe_target='1.1.1.1'
+	uci -q commit flux 2>/dev/null
+	if [ -x /usr/libexec/rpcd/flux.monitor ]; then
+		mkdir -p /etc/crontabs 2>/dev/null
+		touch /etc/crontabs/root 2>/dev/null
+		if ! grep -q '# flux-wan-probe' /etc/crontabs/root 2>/dev/null; then
+			_p_int="$(uci -q get flux.monitor.probe_interval_min 2>/dev/null || echo 5)"
+			_p_expr="*/${_p_int} * * * *"
+			[ "${_p_int}" = "60" ] && _p_expr="0 * * * *"
+			printf '%s\n' "${_p_expr} /usr/libexec/rpcd/flux.monitor call probe_now </dev/null >/dev/null 2>&1 # flux-wan-probe" >> /etc/crontabs/root
+			/etc/init.d/cron enable 2>/dev/null || true
+			/etc/init.d/cron restart 2>/dev/null || true
+		fi
+	fi
+fi
+
 # rpcd ACL groups (flux, flux-readonly) are installed under
 # /usr/share/rpcd/acl.d/. Assign them to a login in /etc/config/rpcd, e.g.:
 #   config login

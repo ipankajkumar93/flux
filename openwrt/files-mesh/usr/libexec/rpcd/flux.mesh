@@ -20,6 +20,7 @@ _lan_ip() {
 	ip="$(uci -q get network.lan.ipaddr 2>/dev/null | cut -d/ -f1)"
 	if [ -z "$ip" ]; then
 		ip="$(ubus -t 2 call network.interface.lan status 2>/dev/null | ucode -e '
+			import { stdin } from "fs";
 			let d = {};
 			try { d = json(stdin.read("all") || "{}"); } catch (e) {}
 			let a = d["ipv4-address"];
@@ -37,6 +38,7 @@ _lan_mask() {
 	fi
 	raw="$(uci -q get network.lan.ipaddr 2>/dev/null)"
 	printf '%s' "$raw" | ucode -e '
+		import { stdin } from "fs";
 		let s = trim(stdin.read("all") || "");
 		let m = match(s, /\/(\d+)$/);
 		if (m) {
@@ -52,6 +54,14 @@ _lan_gw() {
 	uci -q get network.lan.gateway 2>/dev/null || echo ""
 }
 _installed() { [ -x "$1" ] || [ -f "$1" ]; }
+_daemon_active() {
+	local name="$1"
+	[ -x "/etc/init.d/$name" ] || return 1
+	"/etc/init.d/$name" enabled >/dev/null 2>&1 && return 0
+	pgrep -x "$name" >/dev/null 2>&1 && return 0
+	ubus -t 1 list "$name" >/dev/null 2>&1 && return 0
+	return 1
+}
 
 _wifi_devices() {
 	uci -q show wireless 2>/dev/null | sed -n 's/^wireless\.\([^.]*\)=wifi-device/\1/p'
@@ -87,6 +97,47 @@ _enforce_usteer_only() {
 		/etc/init.d/dawn stop >/dev/null 2>&1 || true
 		/etc/init.d/dawn disable >/dev/null 2>&1 || true
 		/etc/init.d/usteer enable >/dev/null 2>&1 || true
+	fi
+	if [ -x /etc/init.d/usteer ]; then
+		local sec="$(_usteer_section)"
+		if [ -n "$sec" ]; then
+			uci -q set usteer.$sec.local_mode='0'
+			uci -q commit usteer
+		fi
+	fi
+}
+
+_clear_mesh_roaming() {
+	local skip_wifi="${1:-0}" sec u_sec changed=0 opt
+	if [ "$skip_wifi" != "1" ]; then
+		for sec in $(_ap_ifaces); do
+			for opt in ieee80211r mobility_domain ft_over_ds ft_psk_generate_local ieee80211k ieee80211v bss_transition; do
+				if [ -n "$(uci -q get wireless.$sec.$opt 2>/dev/null)" ]; then
+					uci -q delete wireless.$sec.$opt 2>/dev/null || true
+					changed=1
+				fi
+			done
+		done
+		if [ "$changed" = "1" ]; then
+			uci -q commit wireless
+			wifi reload >/dev/null 2>&1 || ubus call network reload >/dev/null 2>&1 || true
+		fi
+	fi
+	if [ -x /etc/init.d/usteer ]; then
+		u_sec="$(_usteer_section)"
+		if [ -n "$u_sec" ]; then
+			uci -q batch <<-EOF
+				set usteer.$u_sec.local_mode='1'
+				set usteer.$u_sec.assoc_steering='0'
+				set usteer.$u_sec.load_balancing_threshold='0'
+				set usteer.$u_sec.band_steering_threshold='0'
+				set usteer.$u_sec.min_snr='0'
+				set usteer.$u_sec.roam_scan_snr='0'
+				set usteer.$u_sec.roam_trigger_snr='0'
+			EOF
+			uci -q commit usteer
+			/etc/init.d/usteer restart >/dev/null 2>&1 || true
+		fi
 	fi
 }
 
@@ -136,8 +187,8 @@ _ensure_pin() {
 			let b = f ? f.read(4) : null;
 			if (f) f.close();
 			let v = b && length(b) == 4
-				? ((ord(substr(b, 0, 1)) << 24) | (ord(substr(b, 1, 1)) << 16) | (ord(substr(b, 2, 1)) << 8) | ord(substr(b, 3, 1))) >>> 0
-				: ((time() * 2654435761) >>> 0);
+				? (((ord(substr(b, 0, 1)) << 24) | (ord(substr(b, 1, 1)) << 16) | (ord(substr(b, 2, 1)) << 8) | ord(substr(b, 3, 1))) & 0xffffffff)
+				: ((time() * 2654435761) & 0xffffffff);
 			printf("%08d", v % 100000000);
 		' 2>/dev/null)"
 		[ -n "$pin" ] || pin="48291037"
@@ -154,19 +205,52 @@ _rotate_pin() {
 	_ensure_pin
 }
 
+# Shared ucode band normalization + inference helper (handles routers omitting option band in UCI).
+_UC_BAND_HELPER='
+	let normBandStr = (v) => {
+		let b = uc("" + (v || ""));
+		if (index(b, "6") >= 0) return "6g";
+		if (index(b, "5") >= 0) return "5g";
+		if (index(b, "2") >= 0) return "2g";
+		return "";
+	};
+	let inferBand = (dev, rst) => {
+		let rc = (type(rst) == "object" && type(rst.config) == "object") ? rst.config : {};
+		let b = normBandStr(rc.band != null ? rc.band : (dev ? dev.band : ""));
+		if (b) return b;
+		let hw = uc("" + (dev ? (dev.hwmode || "") : ""));
+		if (index(hw, "A") >= 0) return "5g";
+		if (index(hw, "G") >= 0 || index(hw, "B") >= 0) return "2g";
+		let chStr = "" + (rc.channel || (dev ? dev.channel : "") || "");
+		if (match(chStr, /^\d+$/)) {
+			let ch = +chStr;
+			if (ch >= 36) return "5g";
+			if (ch > 0) return "2g";
+		}
+		return "";
+	};
+'
+
 # Build canonical Main LAN SSID summary JSON + profile_rev hash via ucode.
 _main_wifi_json() {
-	ucode -e '
+	local wst
+	wst="$(ubus -t 3 call network.wireless status 2>/dev/null || printf '{}')"
+	FLUX_WST="$wst" ucode -e '
 		import { sha256 } from "digest";
 		import { cursor } from "uci";
+		'"$_UC_BAND_HELPER"'
 		let c = cursor();
 		let w = c.get_all("wireless") || {};
+		let wst = {};
+		try { wst = json(getenv("FLUX_WST") || "{}"); } catch (e) {}
 		let country = "";
 		let disabledDevs = {};
+		let devBand = {};
 		for (let k, s in w) {
 			if (type(s) != "object" || s[".type"] != "wifi-device") continue;
 			if (!country && s.country) country = uc("" + s.country);
 			if (s.disabled == "1") disabledDevs[k] = true;
+			devBand[k] = inferBand(s, wst[k]);
 		}
 		let collect = (includeDisabled) => {
 			let out = [];
@@ -175,19 +259,21 @@ _main_wifi_json() {
 				if (type(s) != "object" || s[".type"] != "wifi-iface") continue;
 				if (s.mode && s.mode != "ap") continue;
 				let net = type(s.network) == "array" ? join(" ", s.network) : ("" + (s.network || "lan"));
-				if (net && !match(" " + net + " ", /\slan\s/)) continue;
+				if (net && !match(" " + net + " ", /[ \t]lan[ \t]/)) continue;
 				if (!includeDisabled && (s.disabled == "1" || disabledDevs[s.device])) continue;
 				let ssid = "" + (s.ssid || "");
 				if (!ssid) continue;
 				let enc = "" + (s.encryption || "none");
 				let key = (enc == "none" || enc == "owe") ? "" : ("" + (s.key || ""));
-				let sig = ssid + "|" + enc + "|" + key;
+				let band = devBand["" + (s.device || "")] || "";
+				let sig = band + "|" + ssid + "|" + enc + "|" + key;
 				if (seen[sig]) continue;
 				seen[sig] = true;
 				push(out, {
 					ssid: ssid,
 					enc: enc,
 					key: key,
+					band: band,
 					hidden: s.hidden == "1",
 					isolate: s.isolate == "1",
 					roaming: (enc == "none" || enc == "owe") ? false : (s.ieee80211r == "1")
@@ -198,6 +284,7 @@ _main_wifi_json() {
 		let ssids = collect(false);
 		if (!length(ssids)) ssids = collect(true);
 		let norm = map(ssids, (s) => ({
+			band: "" + (s.band || ""),
 			ssid: s.ssid,
 			enc: s.enc,
 			keyHash: substr(sha256(s.key || ""), 0, 16),
@@ -205,7 +292,7 @@ _main_wifi_json() {
 			isolate: s.isolate,
 			roaming: s.roaming && s.enc != "none" && s.enc != "owe"
 		}));
-		norm = sort(norm, (a, b) => (a.ssid + a.enc) < (b.ssid + b.enc) ? -1 : ((a.ssid + a.enc) > (b.ssid + b.enc) ? 1 : 0));
+		norm = sort(norm, (a, b) => (a.band + a.ssid + a.enc) < (b.band + b.ssid + b.enc) ? -1 : ((a.band + a.ssid + a.enc) > (b.band + b.ssid + b.enc) ? 1 : 0));
 		let profile_rev = substr(sha256(sprintf("%J", { country: country, ssids: norm })), 0, 12);
 		print(sprintf("%J", { country: country, ssids: ssids, profile_rev: profile_rev }));
 	' 2>/dev/null || printf '{"country":"","ssids":[],"profile_rev":""}'
@@ -244,11 +331,15 @@ _sync_ntp_and_tz() {
 
 _apply_country_only() {
 	local country="$1" d cur changed=0
-	[ -n "$country" ] || return 0
 	for d in $(_wifi_devices); do
 		cur="$(uci -q get wireless.$d.country 2>/dev/null)"
-		if [ "$cur" != "$country" ]; then
-			uci -q set wireless.$d.country="$country"
+		if [ -n "$country" ]; then
+			if [ "$cur" != "$country" ]; then
+				uci -q set wireless.$d.country="$country"
+				changed=1
+			fi
+		elif [ -n "$cur" ]; then
+			uci -q delete wireless.$d.country 2>/dev/null || true
 			changed=1
 		fi
 	done
@@ -258,15 +349,32 @@ _apply_country_only() {
 	fi
 }
 
-# Sync full Main LAN SSID list + country + 802.11r/k/v onto every radio, disabling unknown extra AP SSIDs.
+_wpad_has_wnm() {
+	[ -x /usr/sbin/wpad ] || return 1
+	# OpenWrt's default wpad-basic* builds omit CONFIG_WNM_AP (hostapd bss_transition),
+	# even when client-side strings exist in the binary. Reject wpad-basic* explicitly.
+	if command -v apk >/dev/null 2>&1; then
+		case "$(apk list -I 'wpad*' 2>/dev/null)" in *wpad-basic*) return 1 ;; esac
+	elif command -v opkg >/dev/null 2>&1; then
+		case "$(opkg list-installed 'wpad*' 2>/dev/null)" in *wpad-basic*) return 1 ;; esac
+	fi
+	grep -Fqs 'wnm_bss_tm' /usr/sbin/wpad 2>/dev/null || grep -Fqs 'bss_transition' /usr/sbin/wpad 2>/dev/null
+}
+
+# Sync full Main LAN SSID list + country + 802.11r/k/v onto every radio, removing deleted/extra AP SSIDs.
 _match_wifi_profile() {
-	local payload_json="$1" fallback_ssid="$2" fallback_key="$3" fallback_enc="$4" fallback_country="$5"
-	FLUX_PAYLOAD="$payload_json" FLUX_FSSID="$fallback_ssid" FLUX_FKEY="$fallback_key" FLUX_FENC="$fallback_enc" FLUX_FCTRY="$fallback_country" \
+	local payload_json="$1" fallback_ssid="$2" fallback_key="$3" fallback_enc="$4" fallback_country="$5" wst wnm=0
+	wst="$(ubus -t 3 call network.wireless status 2>/dev/null || printf '{}')"
+	_wpad_has_wnm && wnm=1
+	FLUX_PAYLOAD="$payload_json" FLUX_FSSID="$fallback_ssid" FLUX_FKEY="$fallback_key" FLUX_FENC="$fallback_enc" FLUX_FCTRY="$fallback_country" FLUX_WST="$wst" FLUX_WNM="$wnm" \
 	ucode -e '
 		import { cursor } from "uci";
+		'"$_UC_BAND_HELPER"'
 		let c = cursor();
 		let p = {};
+		let wst = {};
 		try { p = json(getenv("FLUX_PAYLOAD") || "{}"); } catch (e) {}
+		try { wst = json(getenv("FLUX_WST") || "{}"); } catch (e) {}
 		let ssids = type(p.ssids) == "array" ? p.ssids : [];
 		if (!length(ssids) && getenv("FLUX_FSSID")) {
 			ssids = [{
@@ -278,14 +386,15 @@ _match_wifi_profile() {
 				roaming: true
 			}];
 		}
-		let country = "" + (p.country || getenv("FLUX_FCTRY") || "");
+		let country = trim("" + (p.country != null ? p.country : (getenv("FLUX_FCTRY") || "")));
 		let w = c.get_all("wireless") || {};
 		let radios = [];
 		for (let k, s in w) {
 			if (type(s) != "object" || s[".type"] != "wifi-device") continue;
-			push(radios, { id: k, band: "" + (s.band || "") });
+			push(radios, { id: k, band: inferBand(s, wst[k]) });
 			c.set("wireless", k, "disabled", "0");
 			if (country) c.set("wireless", k, "country", uc(country));
+			else c.delete("wireless", k, "country");
 		}
 		let existingByRadio = {};
 		let matchedSections = {};
@@ -294,7 +403,7 @@ _match_wifi_profile() {
 			if (type(s) != "object" || s[".type"] != "wifi-iface") continue;
 			if (s.mode && s.mode != "ap") continue;
 			let net = type(s.network) == "array" ? join(" ", s.network) : ("" + (s.network || "lan"));
-			if (net && !match(" " + net + " ", /\slan\s/)) continue;
+			if (net && !match(" " + net + " ", /[ \t]lan[ \t]/)) continue;
 			if (s.device && existingByRadio[s.device]) push(existingByRadio[s.device], { id: k, data: s });
 		}
 		let allocSec = (base) => {
@@ -306,8 +415,19 @@ _match_wifi_profile() {
 		};
 		for (let r in radios) {
 			let list = existingByRadio[r.id] || [];
-			for (let si = 0; si < length(ssids); si++) {
-				let spec = ssids[si];
+			let bandSsids = [];
+			let seenBandSsid = {};
+			for (let spec in ssids) {
+				let sb = normBandStr(spec.band);
+				if (!sb || !r.band || sb == r.band) {
+					let sname = "" + (spec.ssid || "");
+					if (!sname || seenBandSsid[sname]) continue;
+					seenBandSsid[sname] = true;
+					push(bandSsids, spec);
+				}
+			}
+			for (let si = 0; si < length(bandSsids); si++) {
+				let spec = bandSsids[si];
 				let enc = "" + (spec.enc || "psk2");
 				if (r.band == "6g" && enc != "none" && enc != "owe" && enc != "sae") enc = "sae";
 				let isOpen = (enc == "none" || enc == "owe");
@@ -337,6 +457,7 @@ _match_wifi_profile() {
 				} else {
 					c.set("wireless", targetSec, "key", "" + (spec.key || ""));
 					let roamOn = (spec.roaming === false) ? false : true;
+					let hasWnm = getenv("FLUX_WNM") == "1";
 					c.set("wireless", targetSec, "ieee80211r", roamOn ? "1" : "0");
 					if (roamOn) {
 						c.set("wireless", targetSec, "mobility_domain", "4f57");
@@ -344,13 +465,18 @@ _match_wifi_profile() {
 						c.set("wireless", targetSec, "ft_psk_generate_local", "1");
 					}
 					c.set("wireless", targetSec, "ieee80211k", "1");
-					c.set("wireless", targetSec, "ieee80211v", "1");
-					c.set("wireless", targetSec, "bss_transition", "1");
+					if (hasWnm) {
+						c.set("wireless", targetSec, "ieee80211v", "1");
+						c.set("wireless", targetSec, "bss_transition", "1");
+					} else {
+						c.delete("wireless", targetSec, "ieee80211v");
+						c.delete("wireless", targetSec, "bss_transition");
+					}
 				}
 			}
-			// Disable unrecognized pre-existing AP SSIDs instead of deleting them silently.
+			// Remove stale LAN AP SSIDs that no longer exist on the Gateway (snapshot is saved in /etc/flux/pre-adopt).
 			for (let e in list) {
-				if (!matchedSections[e.id]) c.set("wireless", e.id, "disabled", "1");
+				if (!matchedSections[e.id]) c.delete("wireless", e.id);
 			}
 		}
 		c.commit("wireless");
@@ -415,28 +541,30 @@ _sync_umdns() {
 	fi
 	rev="$(uci -q get $CFG.mesh.profile_rev 2>/dev/null)"
 	if [ "$role" = "controller" ]; then
-		rev="$(_main_wifi_json | ucode -e 'let p = json(stdin.read("all") || "{}"); print(p.profile_rev || "");' 2>/dev/null)"
+		rev="$(_main_wifi_json | ucode -e 'import { stdin } from "fs"; let p = json(stdin.read("all") || "{}"); print(p.profile_rev || "");' 2>/dev/null)"
 	fi
 	lan_ip="$(_lan_ip)"
 	host="$(_hostname)"
 	fver="$(_flux_ver)"
+	joined_at="$(uci -q get $CFG.mesh.joined_at 2>/dev/null)"
 
 	if [ -d /etc/umdns ]; then
-		FLUX_ROLE="$role" FLUX_MESH_ID="$mesh_id" FLUX_BH="$backhaul" FLUX_MODE="$mode" FLUX_HOST="$host" FLUX_IP="$lan_ip" FLUX_REV="$rev" FLUX_VER="$fver" \
+		FLUX_ROLE="$role" FLUX_MESH_ID="$mesh_id" FLUX_BH="$backhaul" FLUX_MODE="$mode" FLUX_HOST="$host" FLUX_IP="$lan_ip" FLUX_REV="$rev" FLUX_VER="$fver" FLUX_JOINED="$joined_at" \
 		ucode -e '
 			import { writefile } from "fs";
 			let idPart = replace(getenv("FLUX_IP") || getenv("FLUX_HOST") || "node", /[^a-zA-Z0-9-]/g, "-");
 			let svcName = "flux-" + idPart;
 			let clean = (s) => replace("" + (s || ""), /[;=\r\n]/g, " ");
 			let txtStr = sprintf(
-				"role=%s;mesh_id=%s;backhaul=%s;mode=%s;name=%s;rev=%s;ver=%s",
+				"role=%s;mesh_id=%s;backhaul=%s;mode=%s;name=%s;rev=%s;ver=%s;joined=%s",
 				clean(getenv("FLUX_ROLE") || "standalone"),
 				clean(getenv("FLUX_MESH_ID") || "flux"),
 				clean(getenv("FLUX_BH") || "wired"),
 				clean(getenv("FLUX_MODE") || "adopt"),
 				clean(getenv("FLUX_HOST") || "OpenWrt"),
 				clean(getenv("FLUX_REV") || ""),
-				clean(getenv("FLUX_VER") || "")
+				clean(getenv("FLUX_VER") || ""),
+				clean(getenv("FLUX_JOINED") || "")
 			);
 			let doc = {};
 			doc[svcName] = {
@@ -464,18 +592,21 @@ _set_state() {
 		uci -q delete flux.mesh.mode 2>/dev/null || true
 		uci -q delete flux.mesh.profile_rev 2>/dev/null || true
 		uci -q delete flux.mesh.gateway_ip 2>/dev/null || true
+		uci -q delete flux.mesh.joined_at 2>/dev/null || true
 		uci -q delete flux.mesh.pin 2>/dev/null || true
+		rm -f /tmp/flux-mesh-peers.json /etc/flux/mesh-peers.json 2>/dev/null || true
 	else
 		[ -n "$next_mode" ] && uci -q set flux.mesh.mode="$next_mode" || uci -q set flux.mesh.mode='adopt'
 		[ -n "$next_rev" ] && uci -q set flux.mesh.profile_rev="$next_rev"
 		[ -n "$gw_ip" ] && uci -q set flux.mesh.gateway_ip="$gw_ip"
+		uci -q set flux.mesh.joined_at="$(date +%s 2>/dev/null || echo 0)"
 	fi
 	uci -q commit flux
 	_sync_umdns
 }
 
 _ensure_umdns() {
-	local role mesh_id backhaul mode lan_ip id_part
+	local role mesh_id backhaul mode lan_ip host_clean id_part
 	role="$(uci -q get $CFG.mesh.role 2>/dev/null)"; [ -n "$role" ] || role="standalone"
 	mesh_id="$(uci -q get $CFG.mesh.mesh_id 2>/dev/null)"; [ -n "$mesh_id" ] || mesh_id="flux"
 	backhaul="$(uci -q get $CFG.mesh.backhaul 2>/dev/null)"; [ -n "$backhaul" ] || backhaul="wired"
@@ -484,21 +615,84 @@ _ensure_umdns() {
 		[ "$role" = "standalone" ] && mode="standalone" || mode="adopt"
 	fi
 	lan_ip="$(_lan_ip)"
-	id_part="$(printf '%s' "${lan_ip:-$(_hostname)}" | sed 's/[^a-zA-Z0-9-]/-/g')"
-	if [ ! -f "$UMDNS_SVC" ] || ! grep -q "flux-${id_part}" "$UMDNS_SVC" 2>/dev/null || ! grep -q "role=${role};mesh_id=${mesh_id};backhaul=${backhaul};mode=${mode}" "$UMDNS_SVC" 2>/dev/null; then
+	host_clean="$(_hostname | sed 's/[;=\r\n]/ /g')"
+	id_part="$(printf '%s' "${lan_ip:-$host_clean}" | sed 's/[^a-zA-Z0-9-]/-/g')"
+	if [ ! -f "$UMDNS_SVC" ] || ! grep -q "flux-${id_part}" "$UMDNS_SVC" 2>/dev/null || ! grep -q "role=${role};mesh_id=${mesh_id};backhaul=${backhaul};mode=${mode};name=${host_clean};" "$UMDNS_SVC" 2>/dev/null; then
 		_sync_umdns
 	fi
 }
 
-_collect_used_ips() {
-	local self_ip raw
+_probe_online_ips() {
+	local ips="$1" tmpdir pip out=""
+	[ -n "$ips" ] || return 0
+	tmpdir="/tmp/flux-ping-$$"
+	mkdir -p "$tmpdir" 2>/dev/null || return 0
+	for pip in $ips; do
+		( ping -c 1 -W 1 "$pip" >/dev/null 2>&1 && touch "$tmpdir/$pip" ) &
+	done
+	wait
+	for pip in $ips; do
+		[ -f "$tmpdir/$pip" ] && out="${out:+$out }$pip"
+	done
+	rm -rf "$tmpdir" 2>/dev/null || true
+	printf '%s' "$out"
+}
+
+_collect_used_peers() {
+	local self_ip self_mesh_id removed raw arp_raw
 	self_ip="$(_lan_ip)"
+	self_mesh_id="$(uci -q get $CFG.mesh.mesh_id 2>/dev/null)"; [ -n "$self_mesh_id" ] || self_mesh_id="flux"
+	removed="$(uci -q get $CFG.mesh.removed_nodes 2>/dev/null || echo '')"
+	ubus -t 2 call umdns update >/dev/null 2>&1 || true
 	raw="$(ubus -t 2 call umdns browse 2>/dev/null || echo '{}')"
-	SELF_IP="$self_ip" UMDNS_RAW="$raw" ucode -e '
+	SELF_IP="$self_ip" SELF_MESH_ID="$self_mesh_id" REMOVED_LIST="$removed" UMDNS_RAW="$raw" ucode -e '
+		import { readfile } from "fs";
 		let ips = [];
+		let macs = {};
 		let seen = {};
 		let self = getenv("SELF_IP");
-		if (self) { push(ips, self); seen[self] = true; }
+		let selfMeshId = getenv("SELF_MESH_ID") || "flux";
+		let removedSet = {};
+		for (let rip in split(trim(getenv("REMOVED_LIST") || ""), /\s+/)) {
+			if (rip) removedSet[rip] = true;
+		}
+		let parseTxt = (rawTxt) => {
+			let m = {};
+			let items = type(rawTxt) == "array" ? rawTxt : (type(rawTxt) == "string" ? [ rawTxt ] : []);
+			for (let entry in items) {
+				for (let part in split("" + entry, ";")) {
+					let s = trim(part);
+					let eq = index(s, "=");
+					if (eq > 0) m[substr(s, 0, eq)] = substr(s, eq + 1);
+				}
+			}
+			return m;
+		};
+		let macByIp = {};
+		let arpRaw = readfile("/proc/net/arp") || "";
+		for (let line in split(arpRaw, "\n")) {
+			let cols = split(trim(line), /\s+/);
+			if (length(cols) >= 4 && match(cols[0], /^\d+\.\d+\.\d+\.\d+$/) && cols[3] != "00:00:00:00:00:00") {
+				macByIp[cols[0]] = uc(cols[3]);
+			}
+		}
+		if (self) {
+			push(ips, self);
+			seen[self] = true;
+			let selfMac = trim(readfile("/sys/class/net/br-lan/address") || "");
+			if (selfMac) macs[self] = uc(selfMac);
+		}
+		let peersCache = {};
+		try { peersCache = json(readfile("/tmp/flux-mesh-peers.json") || readfile("/etc/flux/mesh-peers.json") || "{}"); } catch (e) {}
+		if (type(peersCache) == "object") {
+			for (let pip, pinfo in peersCache) {
+				if (!pip || seen[pip] || removedSet[pip]) continue;
+				push(ips, pip);
+				seen[pip] = true;
+				let pm = (type(pinfo) == "object" && pinfo.mac) ? uc("" + pinfo.mac) : (macByIp[pip] || "");
+				if (pm) macs[pip] = pm;
+			}
+		}
 		let d = {};
 		try { d = json(getenv("UMDNS_RAW") || "{}"); } catch (e) {}
 		let svc = d["_flux._tcp"] || d["_flux._tcp.local"];
@@ -506,20 +700,29 @@ _collect_used_ips() {
 			for (let _, info in svc) {
 				if (type(info) != "object") continue;
 				let ip = "" + (info.ipv4 || "");
-				if (ip && !seen[ip]) { push(ips, ip); seen[ip] = true; }
+				if (!ip || seen[ip] || removedSet[ip]) continue;
+				let txt = parseTxt(info.txt);
+				let pRole = txt.role || "";
+				if (pRole == "standalone" || !pRole) continue;
+				if (txt.mesh_id && txt.mesh_id != selfMeshId) continue;
+				push(ips, ip);
+				seen[ip] = true;
+				if (macByIp[ip]) macs[ip] = macByIp[ip];
 			}
 		}
-		print(sprintf("%J", ips));
-	' 2>/dev/null || printf '[]'
+		print(sprintf("%J", { ips: ips, macs: macs }));
+	' 2>/dev/null || printf '{"ips":[],"macs":{}}'
 }
 
 # PIN-encrypted FM3 Join Code v3 with 30s rotation metadata & full Main LAN SSID array.
 _join_code_v3() {
-	local pin mesh_id wifi_json used_ips main_ip mask zonename timezone ntp_ready
+	local pin mesh_id wifi_json peers_json used_ips used_macs main_ip mask zonename timezone ntp_ready
 	pin="$(_ensure_pin)"
 	mesh_id="$(uci -q get $CFG.mesh.mesh_id 2>/dev/null)"; [ -n "$mesh_id" ] || mesh_id="flux"
 	wifi_json="$(_main_wifi_json)"
-	used_ips="$(_collect_used_ips)"
+	peers_json="$(_collect_used_peers)"
+	used_ips="$(printf '%s' "$peers_json" | ucode -e 'import { stdin } from "fs"; let d=json(stdin.read("all")||"{}"); print(sprintf("%J", d.ips||[]));' 2>/dev/null || printf '[]')"
+	used_macs="$(printf '%s' "$peers_json" | ucode -e 'import { stdin } from "fs"; let d=json(stdin.read("all")||"{}"); print(sprintf("%J", d.macs||{}));' 2>/dev/null || printf '{}')"
 	main_ip="$(_lan_ip)"
 	mask="$(_lan_mask)"
 	zonename="$(uci -q get system.@system[0].zonename 2>/dev/null || echo UTC)"
@@ -527,7 +730,7 @@ _join_code_v3() {
 	[ "$(uci -q get system.ntp.enable_server 2>/dev/null)" = "1" ] && ntp_ready=1 || ntp_ready=0
 
 	FLUX_PIN="$pin" FLUX_MESH_ID="$mesh_id" FLUX_MAIN_IP="$main_ip" FLUX_MASK="$mask" \
-	FLUX_ZN="$zonename" FLUX_TZ="$timezone" FLUX_NTP="$ntp_ready" FLUX_WIFI="$wifi_json" FLUX_USED="$used_ips" \
+	FLUX_ZN="$zonename" FLUX_TZ="$timezone" FLUX_NTP="$ntp_ready" FLUX_WIFI="$wifi_json" FLUX_USED="$used_ips" FLUX_USED_MACS="$used_macs" \
 	ucode -e '
 		import { sha256 } from "digest";
 		import { open } from "fs";
@@ -574,6 +777,8 @@ _join_code_v3() {
 		try { w = json(getenv("FLUX_WIFI") || "{}"); } catch (e) {}
 		let used = [];
 		try { used = json(getenv("FLUX_USED") || "[]"); } catch (e) {}
+		let usedMacs = {};
+		try { usedMacs = json(getenv("FLUX_USED_MACS") || "{}"); } catch (e) {}
 		let pin = getenv("FLUX_PIN") || "";
 		let salt = rand_hex(16);
 		let payload = {
@@ -588,6 +793,7 @@ _join_code_v3() {
 			ntp_server_ready: getenv("FLUX_NTP") == "1",
 			profile_rev: w.profile_rev || "",
 			used_ips: used,
+			used_macs: usedMacs,
 			ssids: type(w.ssids) == "array" ? w.ssids : [],
 			iat: time(),
 			nonce: rand_hex(8)
@@ -681,7 +887,7 @@ _decode_join() {
 			country: "" + (parsed.country || ""),
 			zonename: "" + (parsed.zonename || "UTC"),
 			timezone: "" + (parsed.timezone || "UTC"),
-			ntp_server_ready: Boolean(parsed.ntp_server_ready),
+			ntp_server_ready: !!parsed.ntp_server_ready,
 			profile_rev: "" + (parsed.profile_rev || ""),
 			used_ips: type(parsed.used_ips) == "array" ? parsed.used_ips : [],
 			iat: iat,
@@ -701,6 +907,7 @@ case "$1" in
   "preview_join": { "code": "", "pin": "" },
   "set_roaming": { "enable": true },
   "set_role": { "role": "", "backhaul": "" },
+  "set_mode": { "mode": "", "restore_snapshot": false, "payload": {} },
   "join": { "code": "", "pin": "", "monitor": false, "ntp_sync": true, "country_sync": true },
   "leave": { "restore_snapshot": false },
   "restore_snapshot": {},
@@ -717,9 +924,12 @@ EOF
 				json_init
 				json_add_boolean usteer "$(_installed /etc/init.d/usteer && echo 1 || echo 0)"
 				json_add_boolean dawn "$(_installed /etc/init.d/dawn && echo 1 || echo 0)"
+				json_add_boolean usteer_active "$(_daemon_active usteer && echo 1 || echo 0)"
+				json_add_boolean dawn_active "$(_daemon_active dawn && echo 1 || echo 0)"
 				json_add_string engine "$(_steering_engine)"
 				json_add_boolean umdns "$(_installed /etc/init.d/umdns && echo 1 || echo 0)"
 				json_add_boolean wpad_mesh "$(_installed /usr/sbin/wpad && echo 1 || echo 0)"
+				json_add_boolean wnm "$(_wpad_has_wnm && echo 1 || echo 0)"
 				json_add_boolean monitor_join 1
 				json_add_boolean pin_crypto 1
 				json_add_boolean snapshot_available "$([ -d "$SNAP_DIR" ] && [ -f "$SNAP_DIR/wireless" ] && echo 1 || echo 0)"
@@ -737,7 +947,7 @@ EOF
 					[ "$role" = "standalone" ] && mode="standalone" || mode="adopt"
 				fi
 				rev="$(uci -q get $CFG.mesh.profile_rev 2>/dev/null)"
-				[ "$role" = "controller" ] && rev="$(_main_wifi_json | ucode -e 'let p = json(stdin.read("all") || "{}"); print(p.profile_rev || "");' 2>/dev/null)"
+				[ "$role" = "controller" ] && rev="$(_main_wifi_json | ucode -e 'import { stdin } from "fs"; let p = json(stdin.read("all") || "{}"); print(p.profile_rev || "");' 2>/dev/null)"
 				[ "$(uci -q get system.ntp.enable_server 2>/dev/null)" = "1" ] && ntp_ready=1 || ntp_ready=0
 
 				json_init
@@ -747,6 +957,7 @@ EOF
 				json_add_string mode "$mode"
 				json_add_boolean roaming "$(_roaming_on)"
 				json_add_string profile_rev "${rev:-}"
+				json_add_string gateway_ip "$(uci -q get $CFG.mesh.gateway_ip 2>/dev/null)"
 				json_add_boolean ntp_server_ready "$ntp_ready"
 				if [ "$role" = "controller" ]; then
 					json_add_string pin "$(_ensure_pin)"
@@ -777,6 +988,7 @@ EOF
 				json_get_var pin pin 2>/dev/null
 				dec="$(_decode_join "$code" "$pin")"
 				SELF_IP="$(_lan_ip)" SELF_MASK="$(_lan_mask)" SELF_GW="$(_lan_gw)" \
+				SELF_MAC="$(cat /sys/class/net/br-lan/address 2>/dev/null | tr a-z A-Z)" \
 				SELF_DHCP_OFF="$(uci -q get dhcp.lan.ignore 2>/dev/null)" \
 				SELF_WAN_EXISTS="$(uci -q get network.wan 2>/dev/null)" \
 				SELF_WAN_DIS="$(uci -q get network.wan.disabled 2>/dev/null)" \
@@ -789,24 +1001,32 @@ EOF
 					function ip2n(ip) {
 						let parts = split(trim("" + (ip || "")), ".");
 						if (length(parts) != 4) return 0;
-						return (((+parts[0] << 24) | (+parts[1] << 16) | (+parts[2] << 8) | +parts[3]) >>> 0);
+						return (((+parts[0] << 24) | (+parts[1] << 16) | (+parts[2] << 8) | +parts[3]) & 0xffffffff);
 					}
 					function n2ip(n) {
-						return sprintf("%d.%d.%d.%d", (n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255);
+						return sprintf("%d.%d.%d.%d", (n >> 24) & 255, (n >> 16) & 255, (n >> 8) & 255, n & 255);
 					}
 					let curIp = getenv("SELF_IP") || "192.168.1.1";
+					let selfMac = uc(trim(getenv("SELF_MAC") || ""));
 					let mainIp = "" + p.main_ip;
 					let mask = "" + (p.mask || "255.255.255.0");
 					let m = ip2n(mask) || 0xffffff00;
-					let net = (ip2n(mainIp) & m) >>> 0;
-					let bcast = (net | (~m >>> 0)) >>> 0;
-					let used = type(p.used_ips) == "array" ? p.used_ips : [];
+					let net = (ip2n(mainIp) & m) & 0xffffffff;
+					let bcast = (net | ((~m) & 0xffffffff)) & 0xffffffff;
+					let usedMacs = type(p.used_macs) == "object" ? p.used_macs : {};
+					let rawUsed = type(p.used_ips) == "array" ? p.used_ips : [];
+					let used = [];
+					for (let u in rawUsed) {
+						let us = "" + u;
+						if (selfMac && usedMacs[us] && uc("" + usedMacs[us]) == selfMac && us != mainIp) continue;
+						push(used, us);
+					}
 					let taken = {};
 					taken[ip2n(mainIp)] = true;
 					for (let u in used) { let un = ip2n(u); if (un) taken[un] = true; }
 					let suggestedIp = curIp;
 					let curNum = ip2n(curIp);
-					let inSubnet = ((curNum & m) >>> 0) == net;
+					let inSubnet = ((curNum & m) & 0xffffffff) == net;
 					let conflict = "ok";
 					if (!inSubnet) conflict = "outside_subnet";
 					else if (curIp == mainIp) conflict = "gateway";
@@ -814,7 +1034,7 @@ EOF
 						for (let u in used) { if ("" + u == curIp) { conflict = "peer"; break; } }
 					}
 					if (conflict != "ok") {
-						for (let cand = (net + 2) >>> 0; cand < bcast; cand = (cand + 1) >>> 0) {
+						for (let cand = (net + 2) & 0xffffffff; cand < bcast; cand = (cand + 1) & 0xffffffff) {
 							if (!taken[cand]) { suggestedIp = n2ip(cand); break; }
 						}
 					}
@@ -853,7 +1073,7 @@ EOF
 				SELF_MODE="$(uci -q get $CFG.mesh.mode 2>/dev/null)"
 				[ -n "$SELF_MODE" ] || { [ "$SELF_ROLE" = "standalone" ] && SELF_MODE="standalone" || SELF_MODE="adopt"; }
 				SELF_REV="$(uci -q get $CFG.mesh.profile_rev 2>/dev/null)"
-				[ "$SELF_ROLE" = "controller" ] && SELF_REV="$(_main_wifi_json | ucode -e 'let p = json(stdin.read("all") || "{}"); print(p.profile_rev || "");' 2>/dev/null)"
+				[ "$SELF_ROLE" = "controller" ] && SELF_REV="$(_main_wifi_json | ucode -e 'import { stdin } from "fs"; let p = json(stdin.read("all") || "{}"); print(p.profile_rev || "");' 2>/dev/null)"
 				SELF_VER="$(_flux_ver)"
 				if [ -n "$SELF_VER" ] && [ -f /etc/umdns/flux.json ] && ! grep -q "ver=$SELF_VER" /etc/umdns/flux.json 2>/dev/null; then
 					_sync_umdns >/dev/null 2>&1 || true
@@ -863,27 +1083,30 @@ EOF
 				input="$(cat)"; json_load "$input" 2>/dev/null
 				json_get_var refresh refresh 2>/dev/null
 
+				if [ "$SELF_ROLE" = "controller" ]; then
+					mkdir -p /etc/flux 2>/dev/null || true
+					chmod 700 /etc/flux 2>/dev/null || true
+				fi
+
 				if [ "$SELF_ROLE" != "standalone" ]; then
+					want_role="role=controller"
+					[ "$SELF_ROLE" = "controller" ] && want_role="role=agent"
+					ubus -t 2 call umdns update >/dev/null 2>&1 || true
 					if [ "$refresh" = "1" ] || [ "$refresh" = "true" ]; then
-						[ -x /etc/init.d/umdns ] && /etc/init.d/umdns restart >/dev/null 2>&1 || true
-						sleep 2
-						ubus -t 2 call umdns update >/dev/null 2>&1 || true
 						sleep 1
 						UMDNS_RAW="$(ubus -t 2 call umdns browse 2>/dev/null || echo '{}')"
-					else
-						ubus -t 2 call umdns update >/dev/null 2>&1 || true
-						UMDNS_RAW="$(ubus -t 2 call umdns browse 2>/dev/null || echo '{}')"
-						want_role="role=controller"
-						[ "$SELF_ROLE" = "controller" ] && want_role="role=agent"
 						if ! printf '%s' "$UMDNS_RAW" | grep -q "$want_role"; then
-							now_ts="$(date +%s 2>/dev/null || echo 0)"
-							last_flush="$(cat /tmp/flux-mesh-flush 2>/dev/null || echo 0)"
-							if [ "$((now_ts - last_flush))" -ge 8 ] && [ -x /etc/init.d/umdns ]; then
-								printf '%s' "$now_ts" > /tmp/flux-mesh-flush 2>/dev/null || true
-								/etc/init.d/umdns restart >/dev/null 2>&1 || true
-								sleep 2
-								ubus -t 2 call umdns update >/dev/null 2>&1 || true
-							fi
+							[ -x /etc/init.d/umdns ] && /etc/init.d/umdns restart >/dev/null 2>&1 || true
+							sleep 1
+							ubus -t 2 call umdns update >/dev/null 2>&1 || true
+							sleep 1
+							UMDNS_RAW="$(ubus -t 2 call umdns browse 2>/dev/null || echo '{}')"
+						fi
+					else
+						UMDNS_RAW="$(ubus -t 2 call umdns browse 2>/dev/null || echo '{}')"
+						if ! printf '%s' "$UMDNS_RAW" | grep -q "$want_role"; then
+							sleep 1
+							ubus -t 2 call umdns update >/dev/null 2>&1 || true
 							sleep 1
 							UMDNS_RAW="$(ubus -t 2 call umdns browse 2>/dev/null || echo '{}')"
 						fi
@@ -892,22 +1115,123 @@ EOF
 					UMDNS_RAW="{}"
 				fi
 
+				REMOVED_LIST="$(uci -q get $CFG.mesh.removed_nodes 2>/dev/null || echo '')"
+				if [ "$SELF_ROLE" = "controller" ] && [ -n "$REMOVED_LIST" ]; then
+					UNBLOCK_IPS="$(SELF_MESH_ID="$SELF_MESH_ID" REMOVED_LIST="$REMOVED_LIST" UMDNS_RAW="$UMDNS_RAW" ucode -e '
+						import { readfile } from "fs";
+						let selfMeshId = getenv("SELF_MESH_ID") || "flux";
+						let removedSet = {};
+						for (let rip in split(trim(getenv("REMOVED_LIST") || ""), /\s+/)) { if (rip) removedSet[rip] = true; }
+						let removedTs = {};
+						try { removedTs = json(readfile("/tmp/flux-mesh-removed.json") || "{}"); } catch (e) {}
+						if (type(removedTs) != "object") removedTs = {};
+						let parseTxt = (rawTxt) => {
+							let m = {};
+							let items = type(rawTxt) == "array" ? rawTxt : (type(rawTxt) == "string" ? [ rawTxt ] : []);
+							for (let entry in items) {
+								for (let part in split("" + entry, ";")) {
+									let s = trim(part);
+									let eq = index(s, "=");
+									if (eq > 0) m[substr(s, 0, eq)] = substr(s, eq + 1);
+								}
+							}
+							return m;
+						};
+						let umdns = {};
+						try { umdns = json(getenv("UMDNS_RAW") || "{}"); } catch (e) {}
+						let fluxSvc = umdns["_flux._tcp"] || umdns["_flux._tcp.local"];
+						let unblock = [];
+						if (type(fluxSvc) == "object") {
+							for (let _, info in fluxSvc) {
+								if (type(info) != "object") continue;
+								let ip = "" + (info.ipv4 || "");
+								if (!ip || !removedSet[ip]) continue;
+								let txt = parseTxt(info.txt);
+								let remAt = +(removedTs[ip] || 0);
+								let joinedAt = +(txt.joined || 0);
+								let reJoinedAfterRemove = (txt.role == "agent" && (!txt.mesh_id || txt.mesh_id == selfMeshId) && joinedAt > remAt);
+								if ((txt.role || "") == "standalone" || reJoinedAfterRemove) push(unblock, ip);
+							}
+						}
+						print(join(" ", unblock));
+					' 2>/dev/null)"
+					if [ -n "$UNBLOCK_IPS" ]; then
+						for uip in $UNBLOCK_IPS; do
+							uci -q del_list $CFG.mesh.removed_nodes="$uip" 2>/dev/null || true
+						done
+						uci -q commit flux 2>/dev/null || true
+						REMOVED_LIST="$(uci -q get $CFG.mesh.removed_nodes 2>/dev/null || echo '')"
+					fi
+				fi
+
+				SELF_GW_VAL="$(uci -q get $CFG.mesh.gateway_ip 2>/dev/null)"; [ -n "$SELF_GW_VAL" ] || SELF_GW_VAL="$(_lan_gw)"
+				PEER_IPS="$(SELF_ROLE="$SELF_ROLE" SELF_MESH_ID="$SELF_MESH_ID" SELF_IP="$(_lan_ip)" SELF_GW="$SELF_GW_VAL" REMOVED_LIST="$REMOVED_LIST" UMDNS_RAW="$UMDNS_RAW" ucode -e '
+					import { readfile } from "fs";
+					let selfRole = getenv("SELF_ROLE") || "standalone";
+					if (selfRole == "standalone") exit(0);
+					let selfIp = getenv("SELF_IP") || "";
+					let selfGw = getenv("SELF_GW") || "";
+					let selfMeshId = getenv("SELF_MESH_ID") || "flux";
+					let removedSet = {};
+					for (let rip in split(trim(getenv("REMOVED_LIST") || ""), /\s+/)) { if (rip) removedSet[rip] = true; }
+					let parseTxt = (rawTxt) => {
+						let m = {};
+						let items = type(rawTxt) == "array" ? rawTxt : (type(rawTxt) == "string" ? [ rawTxt ] : []);
+						for (let entry in items) {
+							for (let part in split("" + entry, ";")) {
+								let s = trim(part);
+								let eq = index(s, "=");
+								if (eq > 0) m[substr(s, 0, eq)] = substr(s, eq + 1);
+							}
+						}
+						return m;
+					};
+					let ips = {};
+					let umdns = {};
+					try { umdns = json(getenv("UMDNS_RAW") || "{}"); } catch (e) {}
+					let fluxSvc = umdns["_flux._tcp"] || umdns["_flux._tcp.local"];
+					let standaloneIps = {};
+					if (type(fluxSvc) == "object") {
+						for (let _, info in fluxSvc) {
+							if (type(info) != "object") continue;
+							let ip = "" + (info.ipv4 || "");
+							if (!ip || ip == selfIp || removedSet[ip]) continue;
+							let txt = parseTxt(info.txt);
+							let pRole = txt.role || "";
+							if (pRole == "standalone") { standaloneIps[ip] = true; continue; }
+							if (!pRole) continue;
+							if (txt.mesh_id && txt.mesh_id != selfMeshId) continue;
+							ips[ip] = true;
+						}
+					}
+					if (selfRole == "controller") {
+						let cache = {};
+						try { cache = json(readfile("/tmp/flux-mesh-peers.json") || readfile("/etc/flux/mesh-peers.json") || "{}"); } catch (e) {}
+						if (type(cache) == "object") {
+							for (let k, _ in cache) { if (k && k != selfIp && !removedSet[k] && !standaloneIps[k]) ips[k] = true; }
+						}
+					} else if (selfRole == "agent" && selfGw && selfGw != selfIp) {
+						ips[selfGw] = true;
+					}
+					print(join(" ", keys(ips)));
+				' 2>/dev/null)"
+				ONLINE_IPS="$(_probe_online_ips "$PEER_IPS")"
+
 				SELF_NAME="$(_hostname)" \
 				SELF_IP="$(_lan_ip)" \
-				SELF_GW="$(_lan_gw)" \
+				SELF_GW="$SELF_GW_VAL" \
 				SELF_ROLE="$SELF_ROLE" \
 				SELF_MESH_ID="$SELF_MESH_ID" \
 				SELF_BACKHAUL="$SELF_BACKHAUL" \
 				SELF_MODE="$SELF_MODE" \
 				SELF_REV="$SELF_REV" \
-				REMOVED_LIST="$(uci -q get $CFG.mesh.removed_nodes 2>/dev/null || echo '')" \
+				REMOVED_LIST="$REMOVED_LIST" \
 				CLIENTS_RAW="$(ubus -t 2 call flux.clients get 2>/dev/null || echo '{}')" \
-				STEER_RAW="$(ubus -t 2 call usteer remote_info 2>/dev/null || echo '{}')" \
-				STEER_CLIENTS="$(ubus -t 2 call usteer connected_clients 2>/dev/null || echo '{}')" \
 				UMDNS_RAW="$UMDNS_RAW" \
+				ONLINE_IPS="$ONLINE_IPS" \
 				SELF_VER="$SELF_VER" \
 				ucode -e '
-					import { readfile } from "fs";
+					import { readfile, writefile, unlink } from "fs";
 					let selfName = getenv("SELF_NAME") || "OpenWrt";
 					let selfIp = getenv("SELF_IP") || "";
 					let selfGw = getenv("SELF_GW") || "";
@@ -920,6 +1244,10 @@ EOF
 					let removedSet = {};
 					for (let rip in split(trim(getenv("REMOVED_LIST") || ""), /\s+/)) {
 						if (rip) removedSet[rip] = true;
+					}
+					let onlineSet = {};
+					for (let oip in split(trim(getenv("ONLINE_IPS") || ""), /\s+/)) {
+						if (oip) onlineSet[oip] = true;
 					}
 
 					let cliData = {}; try { cliData = json(getenv("CLIENTS_RAW") || "{}"); } catch (e) {}
@@ -949,10 +1277,13 @@ EOF
 						mode: selfMode,
 						profile_rev: selfRev,
 						flux_version: selfVer,
+						online: true,
 						self: true
 					}];
 
 					if (selfRole == "standalone") {
+						unlink("/tmp/flux-mesh-peers.json");
+						unlink("/etc/flux/mesh-peers.json");
 						print(sprintf("%J", { nodes: nodes }));
 						exit(0);
 					}
@@ -973,6 +1304,17 @@ EOF
 						return m;
 					};
 
+					let peersCache = {};
+					let prevCacheStr = "";
+					if (selfRole == "controller") {
+						try {
+							prevCacheStr = readfile("/etc/flux/mesh-peers.json") || "";
+							peersCache = json(readfile("/tmp/flux-mesh-peers.json") || prevCacheStr || "{}");
+						} catch (e) {}
+						if (type(peersCache) != "object") peersCache = {};
+						for (let rip, _ in removedSet) delete peersCache[rip];
+					}
+
 					let umdns = {};
 					try { umdns = json(getenv("UMDNS_RAW") || "{}"); } catch (e) {}
 					let fluxSvc = umdns["_flux._tcp"] || umdns["_flux._tcp.local"];
@@ -985,14 +1327,18 @@ EOF
 
 							let txt = parseTxt(info.txt);
 							let pRole = txt.role || "";
-							if (pRole == "standalone" || !pRole) continue;
+							if (pRole == "standalone") {
+								delete peersCache[ip];
+								continue;
+							}
+							if (!pRole) continue;
 							if (txt.mesh_id && txt.mesh_id != selfMeshId) continue;
 
 							seenIps[ip] = true;
-							let peerMac = macByIp[ip] || "";
-							let peerPort = peerMac ? (portByMac[peerMac] || "") : "";
+							let peerMac = macByIp[ip] || (peersCache[ip]?.mac || "");
+							let peerPort = peerMac ? (portByMac[peerMac] || (peersCache[ip]?.port || "")) : "";
 							let peerName = txt.name || replace("" + (info.host || inst || ip), /\.local\.?$/, "");
-							nodes[length(nodes)] = {
+							let rec = {
 								name: peerName,
 								ip: ip,
 								mac: peerMac,
@@ -1004,6 +1350,55 @@ EOF
 								mode: txt.mode || "adopt",
 								profile_rev: txt.rev || "",
 								flux_version: txt.ver || "",
+								online: !!onlineSet[ip],
+								self: false
+							};
+							nodes[length(nodes)] = rec;
+							if (selfRole == "controller" && rec.role != "controller") peersCache[ip] = rec;
+						}
+					}
+
+					if (selfRole == "controller") {
+						for (let ip, old in peersCache) {
+							if (!ip || seenIps[ip] || removedSet[ip] || type(old) != "object") continue;
+							seenIps[ip] = true;
+							let isOnline = !!onlineSet[ip];
+							let rec = {
+								name: "" + (old.name || ip),
+								ip: ip,
+								mac: macByIp[ip] || ("" + (old.mac || "")),
+								port: (macByIp[ip] && portByMac[macByIp[ip]]) ? portByMac[macByIp[ip]] : ("" + (old.port || "")),
+								role: "" + (old.role || "agent"),
+								backhaul: "" + (old.backhaul || "wired"),
+								mode: "" + (old.mode || "adopt"),
+								profile_rev: "" + (old.profile_rev || ""),
+								flux_version: "" + (old.flux_version || ""),
+								online: isOnline,
+								self: false
+							};
+							nodes[length(nodes)] = rec;
+						}
+						let nextCacheStr = sprintf("%J\n", peersCache);
+						writefile("/tmp/flux-mesh-peers.json", nextCacheStr);
+						if (nextCacheStr != prevCacheStr) {
+							writefile("/etc/flux/mesh-peers.json", nextCacheStr);
+						}
+					} else if (selfRole == "agent" && selfGw && !seenIps[selfGw]) {
+						let hasCtrl = false;
+						for (let n in nodes) { if (n.role == "controller") { hasCtrl = true; break; } }
+						if (!hasCtrl) {
+							let gwMac = macByIp[selfGw] || "";
+							nodes[length(nodes)] = {
+								name: "Gateway",
+								ip: selfGw,
+								mac: gwMac,
+								port: gwMac ? (portByMac[gwMac] || "") : "",
+								role: "controller",
+								backhaul: selfBackhaul,
+								mode: "adopt",
+								profile_rev: "",
+								flux_version: "",
+								online: !!onlineSet[selfGw],
 								self: false
 							};
 						}
@@ -1019,12 +1414,19 @@ EOF
 				json_get_var enable enable 2>/dev/null
 				keep_kv=0
 				_kv_needed_by_steering && keep_kv=1
+				has_wnm=0
+				_wpad_has_wnm && has_wnm=1
 				for s in $(_ap_ifaces); do
 					if [ "$enable" = "1" ] || [ "$enable" = "true" ]; then
 						uci -q set wireless.$s.ieee80211r='1'
 						uci -q set wireless.$s.ieee80211k='1'
-						uci -q set wireless.$s.ieee80211v='1'
-						uci -q set wireless.$s.bss_transition='1'
+						if [ "$has_wnm" = "1" ]; then
+							uci -q set wireless.$s.ieee80211v='1'
+							uci -q set wireless.$s.bss_transition='1'
+						else
+							uci -q delete wireless.$s.ieee80211v 2>/dev/null || true
+							uci -q delete wireless.$s.bss_transition 2>/dev/null || true
+						fi
 						uci -q set wireless.$s.mobility_domain='4f57'
 						uci -q set wireless.$s.ft_over_ds='0'
 						uci -q set wireless.$s.ft_psk_generate_local='1'
@@ -1034,6 +1436,9 @@ EOF
 							uci -q delete wireless.$s.ieee80211k 2>/dev/null
 							uci -q delete wireless.$s.ieee80211v 2>/dev/null
 							uci -q delete wireless.$s.bss_transition 2>/dev/null
+						elif [ "$has_wnm" = "0" ]; then
+							uci -q delete wireless.$s.ieee80211v 2>/dev/null || true
+							uci -q delete wireless.$s.bss_transition 2>/dev/null || true
 						fi
 					fi
 					changed=1
@@ -1055,6 +1460,40 @@ EOF
 				[ "$role" = "controller" ] && _ensure_pin >/dev/null
 				_set_state "$role" "$backhaul" "" "" "" ""
 				json_init; json_add_boolean ok 1; json_add_string role "$role"; json_dump
+				;;
+
+			set_mode)
+				input="$(cat)"
+				json_load "$input" 2>/dev/null
+				json_get_var next_mode mode 2>/dev/null
+				json_get_var restore_snap restore_snapshot 2>/dev/null
+				cur_role="$(uci -q get $CFG.mesh.role 2>/dev/null)"; [ -n "$cur_role" ] || cur_role="standalone"
+				cur_bh="$(uci -q get $CFG.mesh.backhaul 2>/dev/null)"; [ -n "$cur_bh" ] || cur_bh="wired"
+				cur_mid="$(uci -q get $CFG.mesh.mesh_id 2>/dev/null)"; [ -n "$cur_mid" ] || cur_mid="flux"
+				cur_gw="$(uci -q get $CFG.mesh.gateway_ip 2>/dev/null)"
+				if [ "$cur_role" = "controller" ] || [ "$cur_role" = "standalone" ]; then
+					json_init; json_add_boolean ok 0; json_add_string message "Only Gateway-joined Beacons can switch between Adopted and Monitored mode."; json_dump
+				elif [ "$next_mode" = "monitor" ]; then
+					if [ "$restore_snap" = "1" ] || [ "$restore_snap" = "true" ]; then
+						_restore_pre_adopt_snapshot || true
+						_clear_mesh_roaming 1
+					else
+						_clear_mesh_roaming 0
+					fi
+					_set_state "agent" "$cur_bh" "$cur_mid" "monitor" "" "$cur_gw"
+					json_init; json_add_boolean ok 1; json_add_string mode monitor; json_dump
+				elif [ "$next_mode" = "adopt" ]; then
+					_save_pre_adopt_snapshot
+					_enforce_usteer_only
+					pjson="$(printf '%s' "$input" | ucode -e 'import { stdin } from "fs"; let d=json(stdin.read("all")||"{}"); print(sprintf("%J", d.payload||{}));' 2>/dev/null)"
+					has_ssids="$(printf '%s' "$pjson" | ucode -e 'import { stdin } from "fs"; let p=json(stdin.read("all")||"{}"); print(type(p.ssids)=="array" && length(p.ssids)>0 ? "1" : "0");' 2>/dev/null)"
+					rev="$(printf '%s' "$pjson" | ucode -e 'import { stdin } from "fs"; let p=json(stdin.read("all")||"{}"); print(p.profile_rev||"");' 2>/dev/null)"
+					[ "$has_ssids" = "1" ] && _match_wifi_profile "$pjson" "" "" "" ""
+					_set_state "agent" "$cur_bh" "$cur_mid" "adopt" "$rev" "$cur_gw"
+					json_init; json_add_boolean ok 1; json_add_string mode adopt; json_add_string profile_rev "${rev:-}"; json_dump
+				else
+					json_init; json_add_boolean ok 0; json_add_string message "Invalid beacon mode requested."; json_dump
+				fi
 				;;
 
 			join)
@@ -1103,7 +1542,7 @@ EOF
 					_save_pre_adopt_snapshot
 					_enforce_usteer_only
 					_sync_ntp_and_tz "$main_ip" "$zonename" "$timezone" "1"
-					payload_only="$(printf '%s' "$dec" | ucode -e 'let d=json(stdin.read("all")||"{}"); print(sprintf("%J", d.payload||{}));' 2>/dev/null)"
+					payload_only="$(printf '%s' "$dec" | ucode -e 'import { stdin } from "fs"; let d=json(stdin.read("all")||"{}"); print(sprintf("%J", d.payload||{}));' 2>/dev/null)"
 					_match_wifi_profile "$payload_only" "$ssid" "$key" "$enc" "$country"
 					_set_state "agent" "wired" "$mesh_id" "adopt" "$profile_rev" "$main_ip"
 					json_init
@@ -1125,8 +1564,8 @@ EOF
 					json_init; json_add_boolean ok 0; json_add_string message "Sync WiFi only applies to Adopted AP nodes."; json_dump
 				else
 					input="$(cat)"
-					pjson="$(printf '%s' "$input" | ucode -e 'let d=json(stdin.read("all")||"{}"); print(sprintf("%J", d.payload||d));' 2>/dev/null)"
-					rev="$(printf '%s' "$pjson" | ucode -e 'let p=json(stdin.read("all")||"{}"); print(p.profile_rev||"");' 2>/dev/null)"
+					pjson="$(printf '%s' "$input" | ucode -e 'import { stdin } from "fs"; let d=json(stdin.read("all")||"{}"); print(sprintf("%J", d.payload||d));' 2>/dev/null)"
+					rev="$(printf '%s' "$pjson" | ucode -e 'import { stdin } from "fs"; let p=json(stdin.read("all")||"{}"); print(p.profile_rev||"");' 2>/dev/null)"
 					_match_wifi_profile "$pjson" "" "" "" ""
 					[ -n "$rev" ] && { uci -q set flux.mesh.profile_rev="$rev"; uci -q commit flux; }
 					_sync_umdns
@@ -1136,9 +1575,15 @@ EOF
 
 			leave)
 				restore=0
+				was_mode="$(uci -q get $CFG.mesh.mode 2>/dev/null)"
 				input="$(cat)"; json_load "$input" 2>/dev/null
 				json_get_var restore restore_snapshot 2>/dev/null
-				[ "$restore" = "1" ] || [ "$restore" = "true" ] && _restore_pre_adopt_snapshot || true
+				if [ "$restore" = "1" ] || [ "$restore" = "true" ]; then
+					_restore_pre_adopt_snapshot || true
+					_clear_mesh_roaming 1
+				else
+					[ "$was_mode" = "monitor" ] || _clear_mesh_roaming 0
+				fi
 				_set_state "standalone" "" "" "" "" ""
 				json_init; json_add_boolean ok 1; json_add_string role standalone; json_dump
 				;;
@@ -1160,6 +1605,24 @@ EOF
 					uci -q del_list flux.mesh.removed_nodes="$target_ip" 2>/dev/null || true
 					uci -q add_list flux.mesh.removed_nodes="$target_ip"
 					uci -q commit flux
+					FLUX_DEL_IP="$target_ip" FLUX_DEL_TS="$(date +%s 2>/dev/null || echo 0)" ucode -e '
+						import { readfile, writefile } from "fs";
+						let delIp = getenv("FLUX_DEL_IP") || "";
+						let delTs = +(getenv("FLUX_DEL_TS") || 0);
+						for (let path in ["/tmp/flux-mesh-peers.json", "/etc/flux/mesh-peers.json"]) {
+							let cache = {};
+							try { cache = json(readfile(path) || "{}"); } catch (e) {}
+							if (type(cache) == "object" && cache[delIp] != null) {
+								delete cache[delIp];
+								writefile(path, sprintf("%J\n", cache));
+							}
+						}
+						let remMap = {};
+						try { remMap = json(readfile("/tmp/flux-mesh-removed.json") || "{}"); } catch (e) {}
+						if (type(remMap) != "object") remMap = {};
+						if (delIp) remMap[delIp] = delTs;
+						writefile("/tmp/flux-mesh-removed.json", sprintf("%J\n", remMap));
+					' 2>/dev/null || true
 				fi
 				json_init; json_add_boolean ok 1; json_dump
 				;;

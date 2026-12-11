@@ -43,6 +43,17 @@
   $: authStates = $beaconAuthStates;
   $: routers = report?.routers ?? [];
   $: findings = report?.findings ?? [];
+  $: if (findings.length) {
+    let addedPass = false;
+    const nextPass = { ...passphraseById };
+    for (const f of findings) {
+      if (f.allowPassphraseInput && nextPass[f.id] === undefined) {
+        nextPass[f.id] = '';
+        addedPass = true;
+      }
+    }
+    if (addedPass) passphraseById = nextPass;
+  }
   $: unauthenticatedIps = routers.filter((r) => r.role !== 'gateway' && !r.authenticated).map((r) => r.ip);
   $: safeFixableFindings = findings.filter((f) => f.fixable && !f.allowPassphraseInput);
   $: fixableCount = findings.filter((f) => f.fixable).length;
@@ -56,10 +67,13 @@
     try {
       const r = await runFleetConfigAudit();
       const nextChoice: Record<string, string> = { ...choiceById };
+      const nextPass: Record<string, string> = { ...passphraseById };
       for (const f of r.findings) {
         if (f.defaultOption && !nextChoice[f.id]) nextChoice[f.id] = f.defaultOption;
+        if (f.allowPassphraseInput && nextPass[f.id] === undefined) nextPass[f.id] = '';
       }
       choiceById = nextChoice;
+      passphraseById = nextPass;
       selectedIds = {};
     } catch (e: any) {
       toast(e?.message || 'Config Health scan failed', 'error');
@@ -117,6 +131,7 @@
     try {
       const res = await applyAuditFixes(allToRun, {
         gatewayIp: report.gatewayIp,
+        localIp: report.localIp,
         choices: choiceById,
         passphrases: passphraseById
       });
@@ -191,6 +206,7 @@
     try {
       const res = await applyAuditFixes([f], {
         gatewayIp: report.gatewayIp,
+        localIp: report.localIp,
         choices: choiceById,
         passphrases: passphraseById
       });
@@ -217,6 +233,7 @@
     try {
       const res = await applyAuditFixes(selectedList, {
         gatewayIp: report.gatewayIp,
+        localIp: report.localIp,
         choices: choiceById,
         passphrases: passphraseById
       });
@@ -266,7 +283,7 @@
   </div>
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
     <button class="btn" type="button" disabled={scanning || fixing} on:click={scan}>
-      <Icon name="i-refresh" size={14} /> {scanning ? 'Scanning…' : 'Rescan Fleet'}
+      <Icon name="i-refresh" size={14} /> {scanning ? 'Scanning…' : (routers.length > 1 ? 'Rescan Fleet' : 'Rescan')}
     </button>
     {#if unauthenticatedIps.length > 0 && !$session.readOnly}
       <button class="btn" type="button" disabled={scanning || fixing} on:click={() => openSignInAllModal(false)}>
@@ -406,9 +423,14 @@
                 {#if f.allowPassphraseInput && !$session.readOnly}
                   <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                     <div style="flex:1 1 240px;min-width:200px;max-width:340px">
-                      <PasswordInput bind:value={passphraseById[f.id]} policy={true} placeholder="New 12+ character password" />
+                      <PasswordInput
+                        value={passphraseById[f.id] ?? ''}
+                        oninput={(v) => { passphraseById = { ...passphraseById, [f.id]: v }; }}
+                        policy={true}
+                        placeholder="New 12+ character password"
+                      />
                     </div>
-                    <button class="btn sm ghost" type="button" on:click={() => { passphraseById[f.id] = generateWifiPassphrase(); }}>
+                    <button class="btn sm ghost" type="button" on:click={() => { passphraseById = { ...passphraseById, [f.id]: generateWifiPassphrase() }; }}>
                       Generate strong password
                     </button>
                   </div>

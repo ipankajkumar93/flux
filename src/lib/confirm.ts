@@ -45,6 +45,7 @@ let timer: ReturnType<typeof setInterval> | undefined;
 let onKeepCb: (() => void) | null = null;
 let onRevertCb: (() => void) | null = null;
 let activeClient: UbusClient = defaultUbusClient;
+let activeConfigs: string[] = [];
 let activeRunId = 0;
 let curSeconds = 0;
 
@@ -66,7 +67,7 @@ function stopTimer() {
 
 export function startRollbackConfirm(
   label: string,
-  opts: { timeout?: number; warnings?: string[]; newIp?: string; confirmQuery?: Record<string, string>; client?: UbusClient; onKeep?: () => void; onRevert?: () => void } = {}
+  opts: { timeout?: number; warnings?: string[]; newIp?: string; confirmQuery?: Record<string, string>; client?: UbusClient; configs?: string[]; onKeep?: () => void; onRevert?: () => void } = {}
 ) {
   // If a previous confirmation was still open, finish confirming it in the background
   // without clobbering the newly registered confirmation callbacks/state.
@@ -86,6 +87,7 @@ export function startRollbackConfirm(
   const timeout = Math.max(5, Math.trunc(opts.timeout ?? 90));
   curSeconds = timeout;
   activeClient = opts.client ?? defaultUbusClient;
+  activeConfigs = opts.configs ? [...opts.configs] : [];
   onKeepCb = opts.onKeep ?? null;
   onRevertCb = opts.onRevert ?? null;
 
@@ -172,7 +174,9 @@ export async function revertChanges() {
 async function doRevert(runId = activeRunId) {
   if (runId !== activeRunId) return;
   const client = activeClient;
+  const configs = activeConfigs;
   const cb = onRevertCb;
+  activeConfigs = [];
   onKeepCb = null;
   onRevertCb = null;
   resetToIdle('rolled-back');
@@ -180,6 +184,17 @@ async function doRevert(runId = activeRunId) {
     await client.uciRollback();
   } catch {
     /* router auto-reverts on its own timer */
+  }
+  // rpcd rollback restores config files AND re-populates session staging; clear restored
+  // staged edits before reloading UI state so they don't re-apply on the next save.
+  try {
+    if (configs.length) {
+      for (const cfg of configs) await client.uciRevert(cfg).catch(() => {});
+    } else {
+      await client.uciRevert();
+    }
+  } catch {
+    /* ignore */
   }
   cb?.();
 }

@@ -271,6 +271,17 @@ test('Beacons.svelte hosts two-step Adopt/Monitor modal, Beacons in network list
   assert.equal((mockCall('flux.mesh', 'status', {}) as Record<string, any>).roaming, false);
   mockCall('flux.mesh', 'set_roaming', { enable: true });
   assert.equal((mockCall('flux.mesh', 'status', {}) as Record<string, any>).roaming, true);
+
+  // Gateway hostname updates reflect dynamically across system.board & flux.mesh.nodes
+  mockCall('uci', 'set', { config: 'system', section: '@system[0]', values: { hostname: 'Home-Gateway' } });
+  mockCall('uci', 'apply', {});
+  assert.equal((mockCall('system', 'board', {}) as Record<string, any>).hostname, 'Home-Gateway');
+  const postNodes = (mockCall('flux.mesh', 'nodes', {}) as Record<string, any>).nodes as any[];
+  assert.equal(postNodes.find((n) => n.self)?.name, 'Home-Gateway');
+
+  const meshPluginSrc = readFileSync(join(process.cwd(), 'public/plugins/mesh/mesh.js'), 'utf8');
+  assert.match(meshPluginSrc, /Offline/);
+  assert.match(meshPluginSrc, /60000/);
 });
 
 test('mesh.js Smart Wi-Fi & Roaming configures usteer (primary), falls back to dawn, enforces bss_transition, and reverts on errors', async () => {

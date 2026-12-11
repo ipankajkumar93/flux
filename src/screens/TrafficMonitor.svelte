@@ -3,6 +3,7 @@
   import { getDevices, getWan, formatBytes } from '../lib/net';
   import { theme } from '../lib/stores';
   import LuciMap from '../components/LuciMap.svelte';
+  import AutoRefreshBadge from '../components/AutoRefreshBadge.svelte';
 
   const N = 60;
   type History = { down: number[]; up: number[]; peak: number };
@@ -23,6 +24,7 @@
 
   let prev = new Map<string, { rx: number; tx: number }>();
   let prevTs = 0;
+  let lastSampleAt = 0;
   let canvas: HTMLCanvasElement;
   let timer: ReturnType<typeof setInterval> | undefined;
   let hoverIdx: number | null = null;
@@ -76,6 +78,7 @@
       if (!selected) selected = wanDev || table[0]?.name || '';
       rows = table.filter((r) => r.total > 0).sort((a, b) => b.total - a.total).slice(0, 10);
       error = '';
+      lastSampleAt = now;
       showSelected(false);
     } catch {
       error = 'Could not read traffic counters from the router.';
@@ -277,6 +280,7 @@
           </div>
         {/if}
         <span class="sub">last 60 s · Mbps</span>
+        <AutoRefreshBadge intervalLabel="1s" active={true} updatedAt={lastSampleAt} />
       </div>
     </div>
     <div class="chartwrap">

@@ -67,7 +67,11 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(docSrc, /doc-row/);
 
   assert.match(read('src/screens/Firmware.svelte'), /ro-box/);
-  assert.match(read('src/screens/SetupWizard.svelte'), /ro-box/);
+  const wizSrc = read('src/screens/SetupWizard.svelte');
+  assert.match(wizSrc, /ro-box/);
+  assert.match(wizSrc, /loadCountryList/);
+  assert.match(wizSrc, /<option value="">Driver default<\/option>/);
+  assert.match(wizSrc, /syncPrimarySsidAcrossRadios\([\s\S]*country,\s*radios\)/);
   assert.match(read('src/screens/Devices.svelte'), /@media \(max-width: 760px\)/);
   assert.match(read('src/screens/ParentalControls.svelte'), /pc-devlist/);
   assert.match(read('src/screens/Ddns.svelte'), /devrow2/);
@@ -220,7 +224,7 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
 
   const detailSrc = read('src/components/ApDetailPage.svelte');
   assert.match(detailSrc, /class="btn sm warn"[\s\S]*?>Reboot</);
-  assert.match(detailSrc, /class="btn sm danger"[\s\S]*?>Disconnect</);
+  assert.match(detailSrc, /class="btn sm danger"[\s\S]*?>Remove</);
   assert.match(detailSrc, /tab === 'admin'/);
   assert.match(detailSrc, /Sync password with Gateway/);
   assert.match(detailSrc, /\.ap-tabs\s*\{[\s\S]*flex-wrap:\s*nowrap/);
@@ -275,7 +279,8 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(css, /\.chip\.ap-gw\{border-color:var\(--accent\);background:var\(--accent-soft\);color:var\(--accent-deep\)\}/);
   assert.match(devSrc, /\.conn-pill\.ap-gw/);
   assert.match(devSrc, /cls:\s*'ap-gw'/);
-  assert.match(mapSrc, /return 'ap-gw'/);
+  assert.match(mapSrc, /apRoleClass\(/);
+  assert.match(read('src/lib/fleet.ts'), /return 'ap-gw'/);
   assert.match(swPageSrc, /r\.role === 'gateway' \? 'st-gw'/);
   assert.match(chSrc, /r\.role === 'gateway' \? 'st-gw'/);
   assert.match(beaconsSrc, /node\.role === 'controller' \? 'st-gw'/);
@@ -285,4 +290,80 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(devSrc, /handleDeviceRowClick/);
   assert.doesNotMatch(devSrc, /<td[^>]*dev-td-(ap|conn|ip|block|act)[^>]*stopPropagation/);
   assert.match(mapSrc, /<tr class:sel=\{\$inspectedDeviceMac\?\.toUpperCase\(\) === macKey\} on:click=\{\(\) => \{ inspectedDeviceMac\.set\(c\.mac\); \}\}>/);
+
+  // Beacons documentation in README & marketing landing page
+  const readmeSrc = read('README.md');
+  assert.match(readmeSrc, /## Beacons & Multi-AP Fleet/);
+  assert.match(readmeSrc, /Adopted AP/);
+  assert.match(readmeSrc, /Monitored AP/);
+  assert.match(siteSrc, /id="beacons"/);
+  assert.match(siteSrc, /Config Health &amp; Fleet Updates/);
+
+  // Beacons Add another router ordering (Join code above PIN, both readonly) & Join an existing mesh side-by-side Paste buttons + agent/offline/password sync
+  const addCodeIdx = beaconsSrc.indexOf('id="beacon-join-code"');
+  const addPinIdx = beaconsSrc.indexOf('id="beacon-pair-pin"');
+  assert.ok(addCodeIdx > 0 && addPinIdx > addCodeIdx, 'Join code should be above Pairing PIN in Add another router');
+  assert.doesNotMatch(beaconsSrc, /paste-box/);
+  assert.match(beaconsSrc, /id="beacon-join-input"[\s\S]*?pasteFromClipboard\('code'\)/);
+  assert.match(beaconsSrc, /id="beacon-join-pin"[\s\S]*?pasteFromClipboard\('pin'\)/);
+  assert.match(beaconsSrc, /\$: isAgent = meshStatus\?\.role === 'agent'/);
+  assert.match(beaconsSrc, /node\.online === false[\s\S]*?>Offline</);
+  assert.match(beaconsSrc, /30_000/);
+  assert.match(beaconsSrc, /load\(true,\s*true\)/);
+  assert.match(beaconsSrc, /enrichLivePeerHostnames/);
+  assert.match(beaconsSrc, /didInitialDeepScan/);
+  assert.match(mapSrc, /collectFleetSnapshot\(\{\s*refreshNodes:\s*fullNodeScan\s*\}\)/);
+  assert.match(beaconsSrc, /Sync router login password with Gateway/);
+  assert.match(beaconsSrc, /removeRestoreSnapshot = false/);
+
+  // Login Beacons copy + ConfigHealth Svelte 5 safe PasswordInput prop + beaconSession crisp auth error
+  assert.match(read('src/components/Login.svelte'), /Beacons:<\/b>\s*Entire AP fleet control from your Gateway/);
+  assert.doesNotMatch(chSrc, /bind:value=\{passphraseById\[/);
+  assert.match(chSrc, /value=\{passphraseById\[f\.id\] \?\? ''\}/);
+  assert.match(read('src/lib/beaconSession.ts'), /Invalid username or password\./);
+
+  // Bugfix & isolation behavior contracts
+  const apDetailSrc = read('src/components/ApDetailPage.svelte');
+  assert.doesNotMatch(apDetailSrc, /setRadioChannel\(/, 'ApDetailPage must not stack setRadioChannel() before saveWireless()');
+  assert.match(apDetailSrc, /radioOnly:\s*true/);
+  assert.match(apDetailSrc, /Managed by Gateway/);
+  assert.match(apDetailSrc, /Guest Wi-Fi/);
+  assert.match(apDetailSrc, /IoT Wi-Fi/);
+  assert.match(apDetailSrc, /flux\.mesh', 'set_mode'/);
+
+  const wlSrc = read('src/screens/Wireless.svelte');
+  assert.match(wlSrc, /managedByGateway/);
+  assert.match(wlSrc, /Managed by Gateway/);
+
+  const apScreenSrc = read('src/screens/AccessPoint.svelte');
+  assert.doesNotMatch(apScreenSrc, /Match Gateway Wi-Fi/, 'Wired Access Point screen should not expose Wi-Fi details card');
+
+  assert.match(chSrc, /routers\.length > 1 \? 'Rescan Fleet' : 'Rescan'/);
+  assert.doesNotMatch(devSrc, /Refreshing…/);
+  assert.match(devSrc, /class:spinning=\{refreshing\}/);
+
+  // Additional bugfix & 25.12.6 PR port contracts
+  assert.match(apDetailSrc, /fetchIsolatedBeaconClients/);
+  assert.match(apDetailSrc, /All Bands/);
+  assert.match(apDetailSrc, /addSharedSsidAcrossRadios/);
+  assert.match(apDetailSrc, /Checking package feed for Flux updates/);
+  assert.match(apDetailSrc, /applyWiredAp\([\s\S]*startRollbackConfirm/);
+  assert.match(read('src/screens/ParentalControls.svelte'), /const baseDevs = snap !== null \? snap\.devices/);
+  assert.match(beaconsSrc, /wrapJoinCodeWithGatewayPw/);
+  assert.match(beaconsSrc, /unwrapJoinCodeEnvelope/);
+  assert.match(read('src/screens/Lan.svelte'), /Review LAN changes/);
+  assert.match(read('src/screens/PortForwarding.svelte'), /Review port forward changes/);
+  assert.match(read('src/screens/PortForwarding.svelte'), /Remove port forward\?/);
+  assert.match(read('src/screens/Administration.svelte'), /\/www\/cgi-bin\/luci/);
+  assert.match(read('src/screens/Services.svelte'), /No background task/);
+  assert.match(mapSrc, /fw-ellipsis/);
+
+  // 30s Beacons poll & unified AutoRefreshBadge indicator across all auto-refreshing views
+  assert.match(css, /\.ar-pill/);
+  assert.match(css, /\.ar-dot/);
+  assert.match(read('src/components/AutoRefreshBadge.svelte'), /-refreshes every/);
+  for (const rel of ['src/screens/Beacons.svelte', 'src/screens/NetworkMap.svelte', 'src/screens/Devices.svelte', 'src/screens/TrafficMonitor.svelte', 'src/screens/SystemLog.svelte']) {
+    assert.match(read(rel), /AutoRefreshBadge/, `${rel} must render unified AutoRefreshBadge indicator`);
+  }
+  assert.match(read('src/components/Topbar.svelte'), /auto-refreshes every 5s/);
 });

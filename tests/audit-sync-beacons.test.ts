@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { get } from 'svelte/store';
 import {
   applyAuditFixes,
@@ -13,11 +15,14 @@ import { resetAllBeaconSessions, signInBeacon } from '../src/lib/beaconSession';
 import {
   clearBeaconOutOfSync,
   meshSyncState,
+  readGatewayMainWifiProfile,
   removeBeaconFromNetwork,
-  syncAdoptedBeacons
+  syncAdoptedBeacons,
+  syncSingleAdoptedBeacon
 } from '../src/lib/meshSync';
 import { HUBS, resolveRoute } from '../src/lib/nav';
 import { mockCall } from '../src/lib/mockUbus';
+import { login, logout } from '../src/lib/ubus';
 import { createMockRouter } from './helpers/mockRouter';
 
 test('isWeakWifiPassphrase rejects short & dictionary keys and accepts 12+ random keys', () => {
@@ -71,6 +76,41 @@ test('auditRouterSnapshot catches security exposures, quiet offloading/clock/cou
   assert.ok(ids.has('clock-drift'));
   assert.ok(ids.has('wan-lan-overlap'));
   assert.ok(ids.has('critical-flash'));
+
+  // Driver default ('') on Gateway catches mismatch when a beacon still has an explicit country
+  const apMismatch = auditRouterSnapshot(
+    {
+      ip: '192.168.1.2',
+      name: 'office-beacon',
+      role: 'adopt',
+      wireless: { radio0: { '.type': 'wifi-device', band: '5g', country: 'US' } }
+    },
+    { gatewayIp: '192.168.1.1', gatewayCountry: '', gatewayProfileRev: '', hasAdoptedBeacons: true }
+  );
+  const countryFinding = apMismatch.findings.find((f) => f.ruleId === 'country-mismatch');
+  assert.ok(countryFinding);
+  assert.match(countryFinding!.fixLabel || '', /Driver default/);
+  assert.equal(countryFinding!.meta?.country, '');
+
+  // Stock OpenWrt ICMP / IGMP / ICMPv6 WAN rules must NEVER be flagged as wan-open-admin-rule,
+  // and disabled stock rules surface restore-stock-icmp-rule info fix.
+  const stockFw = auditRouterSnapshot(
+    {
+      ip: '192.168.1.1',
+      name: 'Gateway',
+      role: 'gateway',
+      firewall: {
+        ping: { '.type': 'rule', name: 'Allow-Ping', src: 'wan', proto: 'icmp', target: 'ACCEPT' },
+        igmp: { '.type': 'rule', name: 'Allow-IGMP', src: 'wan', proto: 'igmp', target: 'ACCEPT' },
+        icmpv6: { '.type': 'rule', name: 'Allow-ICMPv6-Input', src: 'wan', proto: 'icmp', family: 'ipv6', target: 'ACCEPT', enabled: '0' },
+        sshOpen: { '.type': 'rule', name: 'Allow-SSH', src: 'wan', proto: 'tcp', dest_port: '22', target: 'ACCEPT' }
+      }
+    },
+    { gatewayIp: '192.168.1.1' }
+  );
+  assert.equal(stockFw.findings.filter((f) => f.ruleId === 'wan-open-admin-rule').length, 1);
+  assert.equal(stockFw.findings.find((f) => f.ruleId === 'wan-open-admin-rule')?.meta?.section, 'sshOpen');
+  assert.equal(stockFw.findings.find((f) => f.ruleId === 'restore-stock-icmp-rule')?.meta?.section, 'icmpv6');
 });
 
 test('computeConfigDrift matches SSIDs semantically across mismatched cfg IDs, respects roles, and never exposes secrets', () => {
@@ -101,6 +141,37 @@ test('computeConfigDrift matches SSIDs semantically across mismatched cfg IDs, r
   const pskEntry = driftMatch.find((d) => d.key === 'psk:FluxNet');
   assert.equal(pskEntry?.status, 'match');
   assert.equal(JSON.stringify(driftMatch).includes(secretKey), false, 'Secrets must never appear in drift output');
+
+  // Dual-band / All-band SSID + duplicate stale sections on Adopted AP must always yield strictly unique drift keys
+  const gwDual: RouterRawSnapshot = {
+    ip: '192.168.1.1',
+    name: 'Gateway',
+    role: 'gateway',
+    profileRev: 'revDual',
+    wireless: {
+      radio0: { '.type': 'wifi-device', band: '2g', country: 'IN' },
+      radio1: { '.type': 'wifi-device', band: '5g', country: 'IN' },
+      if0: { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'lan', ssid: 'DualBand', encryption: 'sae-mixed', key: secretKey, ieee80211r: '1' },
+      if1: { '.type': 'wifi-iface', device: 'radio1', mode: 'ap', network: 'lan', ssid: 'DualBand', encryption: 'sae-mixed', key: secretKey, ieee80211r: '1' }
+    }
+  };
+  const apDualDupes: RouterRawSnapshot = {
+    ip: '192.168.1.2',
+    name: 'child-ap',
+    role: 'adopt',
+    profileRev: 'revDual',
+    dhcp: { lan: { '.type': 'dhcp', ignore: '1' } },
+    wireless: {
+      radio0: { '.type': 'wifi-device', band: '2g', country: 'IN' },
+      radio1: { '.type': 'wifi-device', band: '5g', country: 'IN' },
+      a0: { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'lan', ssid: 'DualBand', encryption: 'sae-mixed', key: secretKey, ieee80211r: '1' },
+      a1: { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'lan', ssid: 'DualBand', encryption: 'sae-mixed', key: secretKey, ieee80211r: '1' },
+      a2: { '.type': 'wifi-iface', device: 'radio1', mode: 'ap', network: 'lan', ssid: 'DualBand', encryption: 'sae-mixed', key: secretKey, ieee80211r: '1' },
+      a3: { '.type': 'wifi-iface', device: 'radio1', mode: 'ap', network: 'lan', ssid: 'DualBand', encryption: 'sae-mixed', key: secretKey, ieee80211r: '1' }
+    }
+  };
+  const driftDual = computeConfigDrift(gwDual, apDualDupes);
+  assert.equal(new Set(driftDual.map((d) => d.key)).size, driftDual.length, 'Config drift keys must stay unique for All-band & duplicate SSIDs');
 
   const monitoredDiffCountry: RouterRawSnapshot = {
     ip: '192.168.1.3',
@@ -207,6 +278,11 @@ test('removeBeaconFromNetwork removes beacon, triggers leave w/ safe snapshot re
   let removedIp = '';
   const router = createMockRouter({
     handlers: {
+      'session.login': () => ({
+        ubus_rpc_session: 'mockgw_sess',
+        data: { username: 'root' },
+        acls: { 'access-group': { flux: ['read', 'write'] } }
+      }),
       'flux.ap.probe': () => ({ ok: true, scheme: 'https', tls: true }),
       'flux.ap.call': (p: any) => {
         const method = p?.body?.params?.[2];
@@ -242,7 +318,27 @@ test('removeBeaconFromNetwork removes beacon, triggers leave w/ safe snapshot re
     assert.equal(out.gatewayRemoved, true);
     assert.equal(removedIp, '192.168.1.2');
     assert.equal(leaveParams?.restore_snapshot, true);
+
+    // Without prior beacon sign-in, Option A volatile creds authenticate and send leave(restore_snapshot=false)
+    resetAllBeaconSessions();
+    await login('root', 'secret');
+    leaveParams = null;
+    removedIp = '';
+    const outPreserve = await removeBeaconFromNetwork({
+      ip: '192.168.1.2',
+      name: 'office-beacon',
+      mode: 'adopt',
+      restoreSnapshot: false,
+      gatewayIp: '192.168.1.1',
+      gatewayMask: '255.255.255.0',
+      usedIps: ['192.168.1.2']
+    });
+    assert.equal(outPreserve.remoteCleared, true);
+    assert.equal(outPreserve.snapshotRestored, false);
+    assert.equal(outPreserve.gatewayRemoved, true);
+    assert.equal(leaveParams?.restore_snapshot, false);
   } finally {
+    await logout().catch(() => {});
     resetAllBeaconSessions();
     router.restore();
   }
@@ -252,4 +348,207 @@ test('Navigation maps Config Health inside hub-diag without adding a Config Drif
   const diagTabs = HUBS['hub-diag'].tabs.map((t) => t.id);
   assert.deepEqual(diagTabs, ['doctor', 'health', 'diag', 'log']);
   assert.deepEqual(resolveRoute('health'), { id: 'hub-diag', tab: 'health' });
+});
+
+test('readGatewayMainWifiProfile tracks per-band SSIDs and sync_wifi deletes removed LAN SSIDs without band bleeding', async () => {
+  const gwWireless: Record<string, any> = {
+    radio0: { '.type': 'wifi-device', band: '5g', country: 'IN' },
+    radio1: { '.type': 'wifi-device', band: '2g', country: 'IN' },
+    default_radio0: { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'lan', ssid: 'Mest_Test', encryption: 'sae-mixed', key: 'StrongPass12!', ieee80211r: '1' },
+    default_radio1: { '.type': 'wifi-iface', device: 'radio1', mode: 'ap', network: 'lan', ssid: '2.4Ghz Wifi', encryption: 'sae-mixed', key: 'StrongPass12!', ieee80211r: '1' },
+    guest_radio1: { '.type': 'wifi-iface', device: 'radio1', mode: 'ap', network: 'guest', ssid: 'GuestNet', encryption: 'none' }
+  };
+
+  const router = createMockRouter({
+    uci: { wireless: gwWireless },
+    handlers: {
+      'flux.mesh.status': () => ({ role: 'controller', mesh_id: 'flux' })
+    }
+  });
+  try {
+    const profile = await readGatewayMainWifiProfile();
+    assert.equal(profile.country, 'IN');
+    assert.deepEqual(
+      profile.ssids.map((s) => `${s.band}:${s.ssid}`).sort(),
+      ['2g:2.4Ghz Wifi', '5g:Mest_Test']
+    );
+  } finally {
+    router.restore();
+  }
+
+  // Now simulate Gateway deleting the 2.4 GHz SSID and syncing to an Adopted AP (.2) that previously had both
+  delete gwWireless.default_radio1;
+  const beaconWireless = mockCall('flux.ap', 'call', {
+    ip: '192.168.1.2',
+    body: { id: 1, method: 'call', params: ['mockbeacon_192_168_1_2', 'uci', 'get', { config: 'wireless' }] }
+  }) as any;
+  const beforeVals = beaconWireless?.response?.result?.[1]?.values ?? {};
+  const snapshotBefore = structuredClone(beforeVals);
+  // Seed dual-band radios + separate 2.4GHz and 5GHz LAN sections + Guest section on the mock beacon
+  beforeVals.radio1 = { '.type': 'wifi-device', band: '2g', channel: '6', htmode: 'HE20', country: 'IN' };
+  beforeVals.default_radio0 = { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'lan', ssid: 'Mest_Test', encryption: 'sae-mixed', key: 'StrongPass12!', ieee80211r: '1' };
+  beforeVals.default_radio1 = { '.type': 'wifi-iface', device: 'radio1', mode: 'ap', network: 'lan', ssid: '2.4Ghz Wifi', encryption: 'sae-mixed', key: 'StrongPass12!', ieee80211r: '1' };
+  beforeVals.guest_radio1 = { '.type': 'wifi-iface', device: 'radio1', mode: 'ap', network: 'guest', ssid: 'BeaconGuest', encryption: 'none' };
+
+  const syncRouter = createMockRouter({
+    uci: { wireless: gwWireless },
+    handlers: {
+      'flux.mesh.status': () => ({ role: 'controller', mesh_id: 'flux' }),
+      'flux.mesh.nodes': (p) => mockCall('flux.mesh', 'nodes', p),
+      'flux.ap.probe': (p) => mockCall('flux.ap', 'probe', p),
+      'flux.ap.call': (p) => mockCall('flux.ap', 'call', p)
+    }
+  });
+  resetAllBeaconSessions();
+  try {
+    await signInBeacon('192.168.1.2', 'root', 'secret');
+    const out = await syncSingleAdoptedBeacon('192.168.1.2');
+    assert.equal(out.ok, true);
+
+    const afterCall = mockCall('flux.ap', 'call', {
+      ip: '192.168.1.2',
+      body: { id: 2, method: 'call', params: ['mockbeacon_192_168_1_2', 'uci', 'get', { config: 'wireless' }] }
+    }) as any;
+    const afterVals = afterCall?.response?.result?.[1]?.values ?? {};
+    // 5 GHz SSID kept on radio0 only; deleted 2.4 GHz LAN SSID removed completely; Guest untouched
+    assert.equal(afterVals.default_radio0?.ssid, 'Mest_Test');
+    assert.equal(afterVals.default_radio0?.device, 'radio0');
+    assert.equal(afterVals.default_radio1, undefined);
+    assert.equal(afterVals.guest_radio1?.ssid, 'BeaconGuest');
+  } finally {
+    for (const k of Object.keys(beforeVals)) delete beforeVals[k];
+    Object.assign(beforeVals, snapshotBefore);
+    resetAllBeaconSessions();
+    syncRouter.restore();
+  }
+
+  // Test All-band SSID + band inference fallback (e.g. radio lacks option band in UCI, only hwmode/channel set)
+  // AND verify stale duplicate DualNet sections on both radios are cleaned up to exactly 1 per band.
+  const gwNoBandOpt: Record<string, any> = {
+    radio0: { '.type': 'wifi-device', hwmode: '11a', channel: '36', country: 'IN' },
+    radio1: { '.type': 'wifi-device', hwmode: '11g', channel: '6', country: 'IN' },
+    default_radio0: { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'lan', ssid: 'DualNet', encryption: 'sae-mixed', key: 'StrongPass12!', ieee80211r: '1' },
+    default_radio1: { '.type': 'wifi-iface', device: 'radio1', mode: 'ap', network: 'lan', ssid: 'DualNet', encryption: 'sae-mixed', key: 'StrongPass12!', ieee80211r: '1' }
+  };
+  beforeVals.radio0 = { '.type': 'wifi-device', hwmode: '11a', channel: '44', country: 'US' };
+  beforeVals.radio1 = { '.type': 'wifi-device', hwmode: '11g', channel: '1', country: 'US' };
+  beforeVals.default_radio0 = { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'lan', ssid: 'DualNet', encryption: 'sae-mixed', key: 'StrongPass12!' };
+  beforeVals.flux_radio0 = { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'lan', ssid: 'DualNet', encryption: 'sae-mixed', key: 'StrongPass12!' };
+  beforeVals.default_radio1 = { '.type': 'wifi-iface', device: 'radio1', mode: 'ap', network: 'lan', ssid: 'DualNet', encryption: 'sae-mixed', key: 'StrongPass12!' };
+  beforeVals.flux_radio1 = { '.type': 'wifi-iface', device: 'radio1', mode: 'ap', network: 'lan', ssid: 'DualNet', encryption: 'sae-mixed', key: 'StrongPass12!' };
+
+  const noBandRouter = createMockRouter({
+    uci: { wireless: gwNoBandOpt },
+    handlers: {
+      'flux.mesh.status': () => ({ role: 'controller', mesh_id: 'flux' }),
+      'flux.mesh.nodes': (p) => mockCall('flux.mesh', 'nodes', p),
+      'flux.ap.probe': (p) => mockCall('flux.ap', 'probe', p),
+      'flux.ap.call': (p) => mockCall('flux.ap', 'call', p),
+      'network.wireless.status': () => ({})
+    }
+  });
+  resetAllBeaconSessions();
+  try {
+    const profile = await readGatewayMainWifiProfile();
+    assert.deepEqual(
+      profile.ssids.map((s) => `${s.band}:${s.ssid}`).sort(),
+      ['2g:DualNet', '5g:DualNet']
+    );
+    await signInBeacon('192.168.1.2', 'root', 'secret');
+    const out = await syncSingleAdoptedBeacon('192.168.1.2');
+    assert.equal(out.ok, true);
+    const afterCall = mockCall('flux.ap', 'call', {
+      ip: '192.168.1.2',
+      body: { id: 3, method: 'call', params: ['mockbeacon_192_168_1_2', 'uci', 'get', { config: 'wireless' }] }
+    }) as any;
+    const afterVals = afterCall?.response?.result?.[1]?.values ?? {};
+    const lanIfaces = Object.values<any>(afterVals).filter((s) => s?.['.type'] === 'wifi-iface' && s.network === 'lan');
+    assert.equal(lanIfaces.filter((s) => s.device === 'radio0').length, 1);
+    assert.equal(lanIfaces.filter((s) => s.device === 'radio1').length, 1);
+
+    // Switching Adopted <-> Monitored AP mode via flux.mesh.set_mode updates remote beacon state cleanly
+    const toMon = mockCall('flux.ap', 'call', {
+      ip: '192.168.1.2',
+      body: { id: 4, method: 'call', params: ['mockbeacon_192_168_1_2', 'flux.mesh', 'set_mode', { mode: 'monitor', restore_snapshot: false }] }
+    }) as any;
+    assert.equal(toMon?.response?.result?.[1]?.ok, true);
+    assert.equal(toMon?.response?.result?.[1]?.mode, 'monitor');
+
+    const toAdopt = mockCall('flux.ap', 'call', {
+      ip: '192.168.1.2',
+      body: { id: 5, method: 'call', params: ['mockbeacon_192_168_1_2', 'flux.mesh', 'set_mode', { mode: 'adopt', payload: { profile_rev: 'revAdopted1', ssids: profile.ssids } }] }
+    }) as any;
+    assert.equal(toAdopt?.response?.result?.[1]?.ok, true);
+    assert.equal(toAdopt?.response?.result?.[1]?.mode, 'adopt');
+  } finally {
+    for (const k of Object.keys(beforeVals)) delete beforeVals[k];
+    Object.assign(beforeVals, snapshotBefore);
+    resetAllBeaconSessions();
+    noBandRouter.restore();
+  }
+});
+
+test('dual-steering-daemons applies consistently on Gateway & Adopted AP UI, ignores stopped dawn, and fixes via rc.init', async () => {
+  // Active dawn + usteer flags on Gateway AND Adopted AP; disabled dawn clears warning
+  for (const role of ['gateway', 'adopt', 'monitor'] as const) {
+    const active = auditRouterSnapshot(
+      { ip: '192.168.1.2', name: 'ap1', role, usteerPresent: true, dawnPresent: true, dawnActive: true },
+      { gatewayIp: '192.168.1.1' }
+    );
+    const f = active.findings.find((x) => x.ruleId === 'dual-steering-daemons');
+    assert.ok(f, `Expected dual-steering-daemons on role=${role}`);
+    assert.equal(f!.fixable, true);
+
+    const stopped = auditRouterSnapshot(
+      { ip: '192.168.1.2', name: 'ap1', role, usteerPresent: true, dawnPresent: true, dawnActive: false },
+      { gatewayIp: '192.168.1.1' }
+    );
+    assert.equal(stopped.findings.some((x) => x.ruleId === 'dual-steering-daemons'), false);
+  }
+
+  // Opening Config Health directly on an Adopted AP's own UI sees role='adopt' and fixes locally via rc.init
+  const rcCalls: { name: string; action: string }[] = [];
+  let dawnStopped = false;
+  const apSelfRouter = createMockRouter({
+    uci: {
+      network: { lan: { '.type': 'interface', ipaddr: '192.168.1.2' } }
+    },
+    handlers: {
+      'flux.mesh.status': () => ({ role: 'agent', mode: 'adopt', gateway_ip: '192.168.1.1', profile_rev: 'rev1' }),
+      'flux.mesh.nodes': () => ({ nodes: [{ name: 'Gateway', ip: '192.168.1.1', role: 'controller', online: true }] }),
+      'flux.mesh.info': () => ({ usteer: true, dawn: true, usteer_active: true, dawn_active: !dawnStopped }),
+      'rc.list': () => ({ usteer: { enabled: true, running: true }, dawn: { enabled: !dawnStopped, running: !dawnStopped } }),
+      'rc.init': (p: any) => {
+        rcCalls.push({ name: String(p.name || ''), action: String(p.action || '') });
+        if (p.name === 'dawn' && (p.action === 'stop' || p.action === 'disable')) dawnStopped = true;
+        return {};
+      },
+      'luci.getUnixtime': () => ({ result: Math.floor(Date.now() / 1000) }),
+      'system.info': () => ({ localtime: Math.floor(Date.now() / 1000) }),
+      'system.board': () => ({ hostname: 'adopted-node1', release: { builddate: '1792273538' } })
+    }
+  });
+  try {
+    const report = await runFleetConfigAudit();
+    assert.equal(report.localIp, '192.168.1.2');
+    assert.equal(report.gatewayIp, '192.168.1.1');
+    assert.equal(report.routers[0]?.role, 'adopt');
+    const dual = report.findings.find((f) => f.ruleId === 'dual-steering-daemons');
+    assert.ok(dual, 'Adopted AP UI must surface dual-steering-daemons directly');
+
+    const fixRes = await applyAuditFixes([dual!], { gatewayIp: report.gatewayIp, localIp: report.localIp });
+    assert.equal(fixRes.applied, 1);
+    assert.equal(fixRes.failed.length, 0);
+    assert.ok(rcCalls.some((c) => c.name === 'dawn' && c.action === 'stop'));
+    assert.ok(rcCalls.some((c) => c.name === 'dawn' && c.action === 'disable'));
+
+    const rescan = await runFleetConfigAudit();
+    assert.equal(rescan.findings.some((f) => f.ruleId === 'dual-steering-daemons'), false);
+  } finally {
+    apSelfRouter.restore();
+  }
+
+  const meshSh = readFileSync(join(process.cwd(), 'openwrt/files-mesh/usr/libexec/rpcd/flux.mesh'), 'utf8');
+  assert.match(meshSh, /_daemon_active\(\)/);
+  assert.match(meshSh, /json_add_boolean dawn_active/);
 });

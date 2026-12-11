@@ -22,9 +22,22 @@ case "$2" in
 		;;
 esac
 
-export FLUX_AP_METHOD="$2"
-exec ucode -e '
-import { stdin, popen } from "fs";
+umask 077
+AP_TMP="$(mktemp -d /tmp/flux-ap.XXXXXX)" || {
+	printf '{"ok":false,"error":"Could not allocate temporary relay directory"}\n'
+	exit 0
+}
+trap 'rm -rf "$AP_TMP"' EXIT INT TERM
+
+FLUX_HAS_CURL=0
+[ -x /usr/bin/curl ] && FLUX_HAS_CURL=1
+
+FLUX_AP_METHOD="$2" \
+FLUX_AP_REQ="$AP_TMP/req.json" \
+FLUX_AP_RES="$AP_TMP/res.json" \
+FLUX_HAS_CURL="$FLUX_HAS_CURL" \
+ucode -e '
+import { stdin, popen, writefile, readfile, unlink } from "fs";
 
 function out(obj) {
 	print(sprintf("%J\n", obj));
@@ -35,31 +48,42 @@ let rawIn = stdin.read("all") || "{}";
 let args = {};
 try { args = json(rawIn); } catch (e) { out({ ok: false, error: "Invalid JSON arguments" }); }
 
+function validIpv4(ip) {
+	let parts = split(ip, ".");
+	if (length(parts) != 4) return false;
+	for (let seg in parts) {
+		if (!match(seg, /^[0-9]+$/) || length(seg) > 3) return false;
+		if (+seg < 0 || +seg > 255) return false;
+		if (length(seg) > 1 && substr(seg, 0, 1) == "0") return false;
+	}
+	return true;
+}
+
 let targetIp = trim("" + (args.ip || ""));
-if (!match(targetIp, /^(?:25[0-5]|2[0-4]\d|1?\d\d?)(?:\.(?:25[0-5]|2[0-4]\d|1?\d\d?)){3}$/)) {
+if (!validIpv4(targetIp)) {
 	out({ ok: false, error: "Invalid IPv4 target address" });
 }
 
 function ip2n(ip) {
 	let p = split(ip, ".");
-	return (((+p[0] << 24) | (+p[1] << 16) | (+p[2] << 8) | +p[3]) >>> 0);
+	return (((+p[0] << 24) | (+p[1] << 16) | (+p[2] << 8) | +p[3]) & 0xffffffff);
 }
 function prefix2mask(bits) {
 	let b = +bits;
 	if (b <= 0) return 0;
 	if (b >= 32) return 0xffffffff;
-	return ((-1 << (32 - b)) & 0xffffffff) >>> 0;
+	return ((-1 << (32 - b)) & 0xffffffff);
 }
 
 let tgtNum = ip2n(targetIp);
 // Block loopback (127/8), unspecified (0/8), link-local metadata (169.254/16), multicast/reserved (>=224/4)
-let firstOct = (tgtNum >>> 24) & 255;
-if (firstOct == 0 || firstOct == 127 || ((tgtNum >>> 16) == 0xa9fe) || firstOct >= 224) {
+let firstOct = (tgtNum >> 24) & 255;
+if (firstOct == 0 || firstOct == 127 || (((tgtNum >> 16) & 65535) == 0xa9fe) || firstOct >= 224) {
 	out({ ok: false, error: "Blocked reserved IPv4 target" });
 }
 
 // SSRF guard: verify target IP sits inside an active local non-WAN IPv4 subnet (and is not self)
-let p = popen("ubus -t 3 call network.interface dump 2>/dev/null", "r");
+let p = popen("ubus -t 3 call network.interface dump </dev/null 2>/dev/null", "r");
 let dumpRaw = p ? (p.read("all") || "{}") : "{}";
 if (p) p.close();
 let dump = {};
@@ -82,7 +106,7 @@ for (let ifc in ifaces) {
 		let aNum = ip2n("" + a.address);
 		if (aNum == tgtNum) isSelf = true;
 		let m = prefix2mask(a.mask);
-		if (((aNum & m) >>> 0) == ((tgtNum & m) >>> 0)) allowed = true;
+		if (((aNum & m) & 0xffffffff) == ((tgtNum & m) & 0xffffffff)) allowed = true;
 	}
 }
 
@@ -98,62 +122,68 @@ let rpcBody = method == "probe"
 if (rpcBody == null) out({ ok: false, error: "Missing RPC body" });
 let bodyStr = type(rpcBody) == "string" ? rpcBody : sprintf("%J", rpcBody);
 
-let uloop = null;
-let uclient = null;
-try { uloop = require("uloop"); uclient = require("uclient"); } catch (e) {}
-if (!uloop || !uclient) {
-	out({ ok: false, error: "ucode uloop/uclient modules unavailable on this router" });
-}
+let reqPath = getenv("FLUX_AP_REQ") || "/tmp/flux-ap-req.json";
+let resPath = getenv("FLUX_AP_RES") || "/tmp/flux-ap-res.json";
+let hasCurl = getenv("FLUX_HAS_CURL") == "1";
 
 function sendViaScheme(scheme) {
 	let url = sprintf("%s://%s/ubus", scheme, targetIp);
-	let status = 0;
-	let chunks = [];
-	let errCode = 0;
-	let timedOut = false;
+	let timeoutSec = max(1, +sprintf("%d", (timeoutMs + 999) / 1000));
+	unlink(reqPath);
+	unlink(resPath);
 
-	uloop.init();
-	let tmr = uloop.timer(timeoutMs, () => {
-		timedOut = true;
-		uloop.end();
-	});
-	let uc = uclient.new(url, null, {
-		header_done: () => { status = uc.status(); },
-		data_read: () => {
-			let c;
-			while (length(c = uc.read()) > 0) push(chunks, c);
-		},
-		data_eof: () => { uloop.end(); },
-		error: (cb, code) => { errCode = code || -1; uloop.end(); }
-	});
-	if (!uc) { tmr.cancel(); return { ok: false, error: "Could not allocate HTTP client" }; }
-	if (scheme == "https" && !uc.ssl_init({ verify: false })) {
-		tmr.cancel(); uc.free();
-		return { ok: false, error: "TLS initialization failed" };
-	}
-	if (!uc.connect()) {
-		tmr.cancel(); uc.free();
-		return { ok: false, error: "Connection refused" };
-	}
-	uc.set_header("Content-Type", "application/json");
-	uc.set_header("Accept", "application/json");
-	if (!uc.request("POST")) {
-		tmr.cancel(); uc.free();
-		return { ok: false, error: "HTTP POST request failed" };
-	}
-	uc.write(bodyStr);
-	uloop.run();
-	tmr.cancel();
-	uc.free();
+	try {
+		writefile(reqPath, bodyStr);
+		let text = "";
+		let status = 0;
 
-	if (timedOut) return { ok: false, status: 0, error: "Beacon request timed out" };
-	if (errCode != 0 || status <= 0) return { ok: false, status: status, error: "Beacon unreachable" };
-	if (status < 200 || status >= 300) return { ok: false, status: status, error: sprintf("HTTP %d", status) };
-	let text = join("", chunks);
-	let parsed = null;
-	try { parsed = json(text); } catch (e) {}
-	if (parsed == null) return { ok: false, status: status, error: "Invalid JSON response from beacon" };
-	return { ok: true, status: status, scheme: scheme, tls: scheme == "https", response: parsed };
+		if (hasCurl) {
+			let cmd = "/usr/bin/curl -sS -k --connect-timeout 3 -m " + timeoutSec
+				+ " -X POST -H '\''Content-Type: application/json'\'' -H '\''Accept: application/json'\''"
+				+ " --data-binary '\''@" + reqPath + "'\'' -o '\''" + resPath + "'\'' -w '\''%{http_code}'\'' '\''" + url + "'\'' </dev/null 2>/dev/null";
+			let cp = popen(cmd, "r");
+			let codeStr = cp ? trim(cp.read("all") || "") : "";
+			if (cp) cp.close();
+			status = +codeStr || 0;
+			text = readfile(resPath) || "";
+			if (status == 0) {
+				unlink(reqPath);
+				unlink(resPath);
+				return { ok: false, status: 0, error: scheme == "https" ? "HTTPS unreachable" : "Beacon unreachable" };
+			}
+		} else {
+			let noCert = scheme == "https" ? "--no-check-certificate " : "";
+			let cmd = "/bin/uclient-fetch -q -T " + timeoutSec + " " + noCert
+				+ "--header='\''Content-Type: application/json'\'' --header='\''Accept: application/json'\''"
+				+ " --post-file='\''" + reqPath + "'\'' -O '\''" + resPath + "'\'' '\''" + url + "'\'' </dev/null 2>/dev/null; printf '\''%d'\'' $?";
+			let cp = popen(cmd, "r");
+			let rcStr = cp ? trim(cp.read("all") || "") : "1";
+			if (cp) cp.close();
+			text = readfile(resPath) || "";
+			if (rcStr != "0" && !length(text)) {
+				unlink(reqPath);
+				unlink(resPath);
+				return { ok: false, status: 0, error: scheme == "https" ? "HTTPS unreachable" : "Beacon unreachable" };
+			}
+			status = 200;
+		}
+
+		unlink(reqPath);
+		unlink(resPath);
+		if (status < 200 || status >= 300) {
+			return { ok: false, status: status, error: status > 0 ? sprintf("HTTP %d", status) : "Beacon unreachable" };
+		}
+		let parsed = null;
+		try { parsed = json(text); } catch (e) {}
+		if (parsed == null) {
+			return { ok: false, status: status, error: "Invalid JSON response from beacon" };
+		}
+		return { ok: true, status: status, scheme: scheme, tls: scheme == "https", response: parsed };
+	} catch (e) {
+		unlink(reqPath);
+		unlink(resPath);
+		return { ok: false, status: 0, error: "Relay error: " + e };
+	}
 }
 
 let schemes = prefScheme == "http" ? ["http"] : (prefScheme == "https" ? ["https"] : ["https", "http"]);
@@ -168,4 +198,4 @@ for (let s in schemes) {
 	}
 }
 out(lastRes);
-'
+' || printf '{"ok":false,"error":"flux.ap helper failed to start"}\n'

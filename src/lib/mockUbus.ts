@@ -5,8 +5,10 @@ import {
   computeProfileRev,
   decryptJoinV3,
   encryptJoinV3,
+  inferMeshRadioBand,
   pickNextFreeMeshIp,
-  type JoinV3Payload
+  type JoinV3Payload,
+  type JoinV3Ssid
 } from './meshCrypto';
 const MOCK_WAN_IP = (typeof location !== 'undefined' && new URLSearchParams(location.search).get('wan')) || '192.168.0.210';
 const MOCK_WAN_GW = MOCK_WAN_IP.startsWith('192.168.0.') ? '192.168.0.1' : '203.0.113.1';
@@ -166,25 +168,32 @@ let mockMesh = {
   profile_rev: ''
 };
 
-function currentMockSsids() {
-  const out: { ssid: string; enc: string; key: string; hidden: boolean; isolate: boolean; roaming: boolean }[] = [];
-  const seen = new Set<string>();
+function currentMockSsids(): JoinV3Ssid[] {
   const w = MOCK_UCI.wireless ?? {};
+  const devBand: Record<string, string> = {};
+  for (const [id, sec] of Object.entries<any>(w)) {
+    if (sec?.['.type'] === 'wifi-device') devBand[id] = inferMeshRadioBand(sec);
+  }
+  const out: JoinV3Ssid[] = [];
+  const seen = new Set<string>();
   for (const s of Object.values<any>(w)) {
     if (s?.['.type'] !== 'wifi-iface' || (s.mode && s.mode !== 'ap')) continue;
     const net = String(s.network || 'lan');
     if (net !== 'lan') continue;
+    if (s.disabled === '1') continue;
     const ssid = String(s.ssid || '');
     if (!ssid) continue;
     const enc = String(s.encryption || 'sae-mixed');
     const key = enc === 'none' || enc === 'owe' ? '' : String(s.key || '');
-    const sig = `${ssid}|${enc}|${key}`;
+    const band = devBand[String(s.device || '')] || '';
+    const sig = `${band}|${ssid}|${enc}|${key}`;
     if (seen.has(sig)) continue;
     seen.add(sig);
     out.push({
       ssid,
       enc,
       key,
+      band,
       hidden: s.hidden === '1',
       isolate: s.isolate === '1',
       roaming: s.ieee80211r === '1'
@@ -260,7 +269,7 @@ export function mockCall(object: string, method: string, params: Record<string, 
       return {
         model: 'Flux Demo Router (mock)',
         board_name: 'generic/demo',
-        hostname: 'flux-demo',
+        hostname: String(MOCK_UCI.system?.['@system[0]']?.hostname || 'flux-demo'),
         release: { distribution: 'OpenWRT', version: '25.12.6', target: 'mediatek/filogic', description: 'OpenWRT 25.12.6 (mock)', builddate: '1792273538' }
       };
     case 'system.info': {
@@ -513,13 +522,25 @@ export function mockCall(object: string, method: string, params: Record<string, 
       return {
         dnsmasq: { enabled: true, running: true },
         odhcpd: { enabled: true, running: true },
-        firewall: { enabled: true, running: true },
+        firewall: { enabled: true, running: false },
+        boot: { enabled: true, running: false },
+        sysctl: { enabled: true, running: false },
         dropbear: { enabled: true, running: true },
         uhttpd: { enabled: true, running: true },
         sqm: { enabled: true, running: true },
         vnstat: { enabled: true, running: true },
         usteer: { enabled: true, running: true },
         umdns: { enabled: true, running: true }
+      };
+    case 'service.list':
+      return {
+        dnsmasq: { instances: { instance1: { running: true } } },
+        odhcpd: { instances: { instance1: { running: true } } },
+        firewall: { triggers: [] },
+        dropbear: { instances: { instance1: { running: true } } },
+        uhttpd: { instances: { instance1: { running: true } } },
+        usteer: { instances: { instance1: { running: true } } },
+        umdns: { instances: { instance1: { running: true } } }
       };
     case 'rc.init':
       return {};
@@ -673,7 +694,15 @@ export function mockCall(object: string, method: string, params: Record<string, 
     case 'flux.monitor.probe_now': {
       const m = MOCK_UCI.flux?.monitor ?? {};
       const tgt = String(m.probe_target || '1.1.1.1');
-      return { ok: true, reachable: true, target: tgt, latencyMs: 11.4, ts: Math.floor(Date.now() / 1000) };
+      const nowSec = Math.floor(Date.now() / 1000);
+      const last = mockWanEvents[mockWanEvents.length - 1];
+      if (last && last.action === 'down') {
+        mockWanEvents = [
+          ...mockWanEvents,
+          { ts: nowSec, iface: 'probe', action: 'up', ip: tgt, durationSec: Math.max(0, nowSec - last.ts), latencyMs: 11.4, anyWanUp: 1, source: 'probe' }
+        ].slice(-200);
+      }
+      return { ok: true, reachable: true, target: tgt, latencyMs: 11.4, ts: nowSec };
     }
     case 'flux.monitor.run_speedtest': {
       const reqBk = String(params.backend || 'auto');
@@ -702,7 +731,7 @@ export function mockCall(object: string, method: string, params: Record<string, 
       return { ok: true };
     }
     case 'flux.mesh.info':
-      return { usteer: true, dawn: false, engine: 'usteer', umdns: true, wpad_mesh: true, monitor_join: true, pin_crypto: true, snapshot_available: mockMeshSnapshotSaved, version: '3' };
+      return { usteer: true, dawn: false, usteer_active: true, dawn_active: false, engine: 'usteer', umdns: true, wpad_mesh: true, wnm: true, monitor_join: true, pin_crypto: true, snapshot_available: mockMeshSnapshotSaved, version: '3' };
     case 'flux.mesh.status': {
       const payload = buildMockJoinPayload();
       const rev = mockMesh.role === 'controller' ? payload.profile_rev : (mockMesh.profile_rev || payload.profile_rev);
@@ -759,9 +788,10 @@ export function mockCall(object: string, method: string, params: Record<string, 
     case 'flux.mesh.nodes': {
       const payload = buildMockJoinPayload();
       const ctrlRev = payload.profile_rev;
+      const selfHost = String(MOCK_UCI.system?.['@system[0]']?.hostname || 'flux-demo');
       return {
         nodes: [
-          { name: 'flux-demo', ip: '192.168.1.1', mac: '02:11:22:33:44:01', port: '', role: mockMesh.role, mode: mockMesh.mode, backhaul: mockMesh.backhaul, profile_rev: ctrlRev, flux_version: mockFluxVersion, clientCount: 6, self: true },
+          { name: selfHost, ip: '192.168.1.1', mac: '02:11:22:33:44:01', port: '', role: mockMesh.role, mode: mockMesh.mode, backhaul: mockMesh.backhaul, profile_rev: ctrlRev, flux_version: mockFluxVersion, online: true, clientCount: 6, self: true },
           ...(mockMesh.role === 'controller'
             ? MOCK_BEACONS
                 .filter((b) => !mockRemovedBeacons.has(b.ip))
@@ -796,6 +826,16 @@ export function mockCall(object: string, method: string, params: Record<string, 
         mode: String(params.role || 'controller') === 'standalone' ? 'standalone' : 'adopt'
       };
       return { ok: true };
+    case 'flux.mesh.set_mode': {
+      const nextMode = String(params.mode || '');
+      if (nextMode !== 'monitor' && nextMode !== 'adopt') return { ok: false, message: 'Invalid beacon mode requested.' };
+      mockMesh = {
+        ...mockMesh,
+        mode: nextMode,
+        profile_rev: nextMode === 'monitor' ? '' : buildMockJoinPayload().profile_rev
+      };
+      return { ok: true, mode: nextMode, profile_rev: mockMesh.profile_rev };
+    }
     case 'flux.mesh.join': {
       const nowSec = Math.floor(Date.now() / 1000) + mockRouterClockOffsetSec;
       const dec = decryptJoinV3(String(params.code || ''), String(params.pin || ''), nowSec);
@@ -826,7 +866,7 @@ export function mockCall(object: string, method: string, params: Record<string, 
       };
     }
     case 'flux.mesh.leave':
-      mockMesh = { ...mockMesh, role: 'standalone', mode: 'standalone', gateway_ip: '', profile_rev: '' };
+      mockMesh = { ...mockMesh, role: 'standalone', mode: 'standalone', gateway_ip: '', profile_rev: '', roaming: mockMesh.mode === 'monitor' ? mockMesh.roaming : false };
       return { ok: true };
     case 'flux.mesh.restore_snapshot':
       if (!mockMeshSnapshotSaved) return { ok: false, message: 'No pre-Adopt snapshot found.' };
@@ -938,7 +978,10 @@ const MOCK_BEACONS: MockBeaconState[] = [
       },
       wireless: {
         radio0: { '.type': 'wifi-device', band: '5g', channel: '36', htmode: 'HE80', country: 'IN' },
-        default_radio0: { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'lan', ssid: 'Upstairs-WiFi', encryption: 'psk2', key: 'short', wps_pushbutton: '1', ieee80211r: '0' }
+        radio1: { '.type': 'wifi-device', band: '2g', channel: '1', htmode: 'HE20', country: 'IN' },
+        default_radio0: { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'lan', ssid: 'Upstairs-WiFi', encryption: 'psk2', key: 'short', wps_pushbutton: '1', ieee80211r: '0' },
+        guest_radio0: { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'guest', ssid: 'Upstairs-Guest', encryption: 'sae-mixed', key: 'GuestPass1!', isolate: '1', disabled: '0' },
+        iot_radio1: { '.type': 'wifi-iface', device: 'radio1', mode: 'ap', network: 'iot', ssid: 'Upstairs-IoT', encryption: 'psk2', key: 'IotPass12!', isolate: '1', disabled: '0' }
       },
       sqm: { eth1: { '.type': 'queue', enabled: '1', download: '200000', upload: '50000' } },
       uhttpd: { main: { '.type': 'uhttpd', redirect_https: '0' } }
@@ -1111,14 +1154,30 @@ function mockBeaconCall(ip: string, object: string, method: string, params: Reco
         lan1: { up: true, speed: '1000F', carrier: true, macaddr: b.mac, statistics: { rx_bytes: 80_000_000, tx_bytes: 60_000_000 } },
         lan2: { up: b.clients.some((c) => c.band === 'wired'), speed: '1000F', carrier: true, statistics: { rx_bytes: 40_000_000, tx_bytes: 35_000_000 } }
       };
-    case 'network.wireless.status':
-      return {
-        radio0: {
+    case 'network.wireless.status': {
+      const w = b.uci.wireless ?? {};
+      const out: Record<string, any> = {};
+      for (const [id, sec] of Object.entries<any>(w)) {
+        if (sec?.['.type'] !== 'wifi-device') continue;
+        const ifaces = Object.entries<any>(w)
+          .filter(([, iface]) => iface?.['.type'] === 'wifi-iface' && iface.device === id && iface.disabled !== '1')
+          .map(([secId, iface], idx) => ({
+            section: secId,
+            ifname: `${id === 'radio0' ? 'phy0' : 'phy1'}-ap${idx}`,
+            config: {
+              mode: iface.mode || 'ap',
+              network: Array.isArray(iface.network) ? iface.network : [iface.network || 'lan'],
+              ssid: iface.ssid || ''
+            }
+          }));
+        out[id] = {
           up: true,
-          config: { band: '5g', channel: '100', htmode: 'HE80' },
-          interfaces: [{ ifname: 'phy0-ap0', config: { mode: 'ap', network: ['lan'], ssid: b.uci.wireless?.default_radio0?.ssid || 'Home-5G' } }]
-        }
-      };
+          config: { band: sec.band || '5g', channel: sec.channel || 'auto', htmode: sec.htmode || 'HE80' },
+          interfaces: ifaces
+        };
+      }
+      return out;
+    }
     case 'luci-rpc.getHostHints': {
       const hints: Record<string, any> = {};
       for (const c of b.clients) hints[c.mac] = { name: c.name, ipaddrs: [c.ip] };
@@ -1127,7 +1186,7 @@ function mockBeaconCall(ip: string, object: string, method: string, params: Reco
     case 'luci-rpc.getDHCPLeases':
       return { dhcp_leases: b.clients.map((c) => ({ hostname: c.name, ipaddr: c.ip, macaddr: c.mac, expires: 43200 })) };
     case 'flux.mesh.info':
-      return { monitor_join: true, pin_crypto: true, snapshot_available: b.mode === 'adopt', engine: 'usteer', usteer: true, dawn: false };
+      return { monitor_join: true, pin_crypto: true, wnm: true, snapshot_available: b.mode === 'adopt', engine: 'usteer', usteer: true, dawn: false, usteer_active: true, dawn_active: false };
     case 'flux.mesh.status':
       return { role: 'agent', mode: b.mode, backhaul: b.backhaul, profile_rev: b.profile_rev === '__MATCH__' ? buildMockJoinPayload().profile_rev : b.profile_rev };
     case 'hostapd.phy0-ap0.get_clients': {
@@ -1149,23 +1208,88 @@ function mockBeaconCall(ip: string, object: string, method: string, params: Reco
       const payload = (params.payload && typeof params.payload === 'object' ? params.payload : params) as Record<string, any>;
       const rev = typeof payload.profile_rev === 'string' && payload.profile_rev ? payload.profile_rev : buildMockJoinPayload().profile_rev;
       b.profile_rev = rev;
-      const incoming = Array.isArray(payload.ssids) ? payload.ssids : [];
-      if (incoming.length && b.uci.wireless) {
+      const incoming: JoinV3Ssid[] = Array.isArray(payload.ssids) ? payload.ssids : [];
+      if (b.uci.wireless) {
         const w = b.uci.wireless;
-        const firstIfaceKey = Object.keys(w).find((k) => w[k]?.['.type'] === 'wifi-iface');
-        if (firstIfaceKey && incoming[0]) {
-          w[firstIfaceKey].ssid = String(incoming[0].ssid || w[firstIfaceKey].ssid);
-          w[firstIfaceKey].encryption = String(incoming[0].enc || w[firstIfaceKey].encryption);
-          w[firstIfaceKey].key = String(incoming[0].key ?? w[firstIfaceKey].key);
-          w[firstIfaceKey].ieee80211r = incoming[0].roaming === false ? '0' : '1';
-        }
-        if (typeof payload.country === 'string' && payload.country) {
+        if (typeof payload.country === 'string') {
+          const c = payload.country.trim().toUpperCase();
           for (const sec of Object.values<any>(w)) {
-            if (sec?.['.type'] === 'wifi-device') sec.country = payload.country;
+            if (sec?.['.type'] === 'wifi-device') {
+              if (c) sec.country = c;
+              else delete sec.country;
+            }
+          }
+        }
+        const radios = Object.entries<any>(w)
+          .filter(([, sec]) => sec?.['.type'] === 'wifi-device')
+          .map(([id, sec]) => ({ id, band: inferMeshRadioBand(sec) }));
+        const matched = new Set<string>();
+        const lanApEntries = Object.entries<any>(w).filter(([, sec]) => {
+          if (sec?.['.type'] !== 'wifi-iface') return false;
+          if (sec.mode && sec.mode !== 'ap') return false;
+          const net = Array.isArray(sec.network) ? sec.network.join(' ') : String(sec.network || 'lan');
+          return net.split(/\s+/).includes('lan');
+        });
+        for (const r of radios) {
+          const existing = lanApEntries.filter(([, sec]) => sec.device === r.id);
+          const seenSsid = new Set<string>();
+          const bandSsids = incoming.filter((spec) => {
+            const sb = spec.band ? inferMeshRadioBand({ band: spec.band }) : '';
+            if (sb && r.band && sb !== r.band) return false;
+            const sname = String(spec.ssid || '');
+            if (!sname || seenSsid.has(sname)) return false;
+            seenSsid.add(sname);
+            return true;
+          });
+          bandSsids.forEach((spec, si) => {
+            let targetKey = existing.find(([id, sec]) => !matched.has(id) && sec.ssid === spec.ssid)?.[0];
+            if (!targetKey && si === 0 && existing[0] && !matched.has(existing[0][0])) targetKey = existing[0][0];
+            if (!targetKey) {
+              let idx = 0;
+              targetKey = `flux_${r.id}`;
+              while (w[targetKey]) { targetKey = `flux_${r.id}_${idx++}`; }
+            }
+            matched.add(targetKey);
+            const enc = String(spec.enc || 'psk2');
+            const isOpen = enc === 'none' || enc === 'owe';
+            w[targetKey] = {
+              '.type': 'wifi-iface',
+              device: r.id,
+              mode: 'ap',
+              network: 'lan',
+              ssid: String(spec.ssid || ''),
+              encryption: enc,
+              disabled: '0',
+              hidden: spec.hidden ? '1' : '0',
+              isolate: spec.isolate ? '1' : '0',
+              ...(isOpen ? { ieee80211r: '0' } : {
+                key: String(spec.key || ''),
+                ieee80211r: spec.roaming === false ? '0' : '1'
+              })
+            };
+          });
+          for (const [id] of existing) {
+            if (!matched.has(id)) delete w[id];
           }
         }
       }
       return { ok: true, profile_rev: rev };
+    }
+    case 'flux.mesh.set_mode': {
+      const nextMode = String(params.mode || '');
+      if (nextMode !== 'monitor' && nextMode !== 'adopt') return { ok: false, message: 'Invalid beacon mode requested.' };
+      b.mode = nextMode;
+      if (nextMode === 'monitor') {
+        b.profile_rev = '';
+        return { ok: true, mode: 'monitor' };
+      }
+      const payload = (params.payload && typeof params.payload === 'object' ? params.payload : {}) as Record<string, any>;
+      const rev = typeof payload.profile_rev === 'string' && payload.profile_rev ? payload.profile_rev : buildMockJoinPayload().profile_rev;
+      b.profile_rev = rev;
+      if (Array.isArray(payload.ssids) && payload.ssids.length) {
+        mockBeaconCall(ip, 'flux.mesh', 'sync_wifi', { payload });
+      }
+      return { ok: true, mode: 'adopt', profile_rev: rev };
     }
     case 'flux.mesh.leave':
       mockRemovedBeacons.add(b.ip);

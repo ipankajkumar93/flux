@@ -71,6 +71,7 @@
 
   let lanConfirmOpen = false;
   let lanConfirmWarnings: string[] = [];
+  let lanConfirmDiffs: { label: string; before: string; after: string }[] = [];
   let stopIfaceTarget = '';
 
   let loading = true;
@@ -173,6 +174,7 @@
         timeout: 120,
         newIp: ipChanged ? cfg.ipaddr.trim() : undefined,
         warnings,
+        configs: ['network', 'dhcp'],
         onKeep: () => {
           orig = snap;
           origFromOctet = fromOctet;
@@ -194,6 +196,18 @@
       const synced = dhcpOctetsToStartLimit(cfg.ipaddr, cfg.netmask, fromOctet, toOctet);
       if (synced.ok) cfg = { ...cfg, start: synced.start, limit: synced.limit };
     }
+    const diffs: { label: string; before: string; after: string }[] = [];
+    if (prev.ipaddr !== cfg.ipaddr) diffs.push({ label: 'Router IP', before: prev.ipaddr || '—', after: cfg.ipaddr });
+    if (prev.netmask !== cfg.netmask) diffs.push({ label: 'Subnet mask', before: prev.netmask || '—', after: cfg.netmask });
+    if (prev.dhcp !== cfg.dhcp) diffs.push({ label: 'DHCP server', before: prev.dhcp ? 'Enabled' : 'Disabled', after: cfg.dhcp ? 'Enabled' : 'Disabled' });
+    const prevPool = prev.dhcp ? formatDhcpPoolRange(prev.ipaddr, prev.netmask, prev.start, prev.limit) || `${prev.start}+${prev.limit}` : 'Off';
+    const nextPool = cfg.dhcp ? formatDhcpPoolRange(cfg.ipaddr, cfg.netmask, cfg.start, cfg.limit) || `${cfg.start}+${cfg.limit}` : 'Off';
+    if (prevPool !== nextPool) diffs.push({ label: 'DHCP pool', before: prevPool, after: nextPool });
+    if (cfg.dhcp && prev.leasetime !== cfg.leasetime) diffs.push({ label: 'Lease time', before: prev.leasetime || '12h', after: cfg.leasetime });
+    const prevDns = (prev.dhcpDnsOption || '').trim() || 'Router IP';
+    const nextDns = (cfg.dhcpDnsOption || '').trim() || 'Router IP';
+    if (prevDns !== nextDns) diffs.push({ label: 'Custom DNS', before: prevDns, after: nextDns });
+
     const risk = assessLanRisk({
       prevIp: prev.ipaddr,
       prevMask: prev.netmask,
@@ -204,8 +218,9 @@
     });
     const extWarn = await getExternalConflictWarning(['network', 'dhcp']);
     const warnings = [...risk.warnings, ...(extWarn ? [extWarn] : [])];
-    if (!skipPrompt && warnings.length) {
+    if (!skipPrompt && (warnings.length || diffs.length)) {
       lanConfirmWarnings = warnings;
+      lanConfirmDiffs = diffs;
       lanConfirmOpen = true;
       return false;
     }
@@ -737,17 +752,29 @@
 
 <Modal
   open={lanConfirmOpen}
-  title="Confirm LAN connection change"
+  title={lanConfirmWarnings.length ? 'Confirm LAN connection change' : 'Review LAN changes'}
   confirmLabel="Apply with rollback timer"
-  danger={true}
+  danger={lanConfirmWarnings.length > 0}
   {busy}
   onConfirm={async () => { await executeApplyLan(lanConfirmWarnings); }}
   onCancel={() => { lanConfirmOpen = false; }}
 >
-  <ul style="margin:0 0 8px;padding-left:18px;display:grid;gap:6px;font-size:13px;line-height:1.45">
-    {#each lanConfirmWarnings as w}<li>{w}</li>{/each}
-  </ul>
-  <p class="hint" style="margin:0">Auto-rollback will restore your previous settings if you cannot confirm within 90 seconds.</p>
+  {#if lanConfirmDiffs.length}
+    <div class="ro-box" style="width:100%;margin-bottom:10px">
+      {#each lanConfirmDiffs as d}
+        <div class="ro-row">
+          <span class="ro-tag">{d.label}</span>
+          <span class="ro-val mono">{d.before} → {d.after}</span>
+        </div>
+      {/each}
+    </div>
+  {/if}
+  {#if lanConfirmWarnings.length}
+    <ul style="margin:0 0 8px;padding-left:18px;display:grid;gap:6px;font-size:13px;line-height:1.45">
+      {#each lanConfirmWarnings as w}<li>{w}</li>{/each}
+    </ul>
+  {/if}
+  <p class="hint" style="margin:0">Auto-rollback will restore your previous settings if you cannot confirm within 120 seconds.</p>
 </Modal>
 
 <Modal

@@ -28,5 +28,5 @@
 
 <LuciMap maxWidth="720px" rows={[
   { what: 'Shared Mesh SSID, password & 802.11r/k/v fast-roaming flags', luci: 'Network → Wireless → [Radio] → [SSID] → Edit', config: '/etc/config/wireless' },
-  { what: 'Steering daemon & discovery (DAWN / uMDNS)', luci: 'System → Startup (dawn / umdns)', config: '/etc/config/dawn · /etc/config/flux' }
+  { what: 'Steering daemon & discovery (usteer / uMDNS)', luci: 'System → Startup (usteer / umdns)', config: '/etc/config/usteer · /etc/config/flux' }
 ]} />

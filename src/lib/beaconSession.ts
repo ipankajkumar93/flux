@@ -1,5 +1,6 @@
-// In-memory per-beacon authenticated UbusClient registry + batch sign-in helper.
-// Session tokens live strictly in memory for the current browser tab and are never persisted.
+// Per-beacon authenticated UbusClient registry + batch sign-in helper.
+// Passwords live strictly in volatile JS memory; only non-secret ephemeral rpcd session tokens
+// mirror Gateway's `flux-session` inside tab-scoped `sessionStorage` so F5 reload preserves sessions.
 import { writable } from 'svelte/store';
 import { createUbusClient, getVolatileAuthCreds, registerLogoutHook, type UbusClient } from './ubus';
 
@@ -12,11 +13,67 @@ export interface BeaconAuthState {
   lastError: string;
 }
 
+interface StoredBeaconSession {
+  token: string;
+  readOnly: boolean;
+  scheme: 'https' | 'http' | '';
+  username: string;
+}
+
+const BEACON_SESSIONS_KEY = 'flux-beacon-sessions';
 const clients = new Map<string, UbusClient>();
 const states = new Map<string, BeaconAuthState>();
 const autoAuthAttempted = new Set<string>();
 
-export const beaconAuthStates = writable<Record<string, BeaconAuthState>>({});
+function readStoredSessions(): Record<string, StoredBeaconSession> {
+  try {
+    if (typeof sessionStorage === 'undefined') return {};
+    const raw = sessionStorage.getItem(BEACON_SESSIONS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeStoredSessions(map: Record<string, StoredBeaconSession>): void {
+  try {
+    if (typeof sessionStorage === 'undefined') return;
+    if (!Object.keys(map).length) sessionStorage.removeItem(BEACON_SESSIONS_KEY);
+    else sessionStorage.setItem(BEACON_SESSIONS_KEY, JSON.stringify(map));
+  } catch { /* storage unavailable */ }
+}
+
+function saveStoredSession(ip: string, rec: StoredBeaconSession | null): void {
+  const map = readStoredSessions();
+  if (!rec) delete map[ip];
+  else map[ip] = rec;
+  writeStoredSessions(map);
+}
+
+function hydrateStoredSessions(): void {
+  const stored = readStoredSessions();
+  for (const [ip, rec] of Object.entries(stored)) {
+    if (!rec?.token || !/^[0-9a-f]{32}$/.test(rec.token)) continue;
+    if (!states.has(ip)) {
+      states.set(ip, {
+        ip,
+        authenticated: true,
+        readOnly: Boolean(rec.readOnly),
+        scheme: rec.scheme || '',
+        username: rec.username || 'root',
+        lastError: ''
+      });
+    }
+  }
+}
+
+hydrateStoredSessions();
+
+export const beaconAuthStates = writable<Record<string, BeaconAuthState>>(
+  Object.fromEntries([...states.entries()].map(([k, v]) => [k, { ...v }]))
+);
 
 function publish() {
   const snap: Record<string, BeaconAuthState> = {};
@@ -28,9 +85,15 @@ export function getBeaconClient(ip: string): UbusClient {
   const clean = ip.trim();
   let c = clients.get(clean);
   if (!c) {
+    const stored = readStoredSessions()[clean];
     c = createUbusClient({
       targetIp: clean,
+      ...(stored?.token
+        ? { initialSession: { token: stored.token, readOnly: stored.readOnly, scheme: stored.scheme } }
+        : {}),
       onSessionExpired: (expiredIp) => {
+        saveStoredSession(expiredIp, null);
+        autoAuthAttempted.delete(expiredIp);
         const cur = states.get(expiredIp);
         if (cur) {
           states.set(expiredIp, { ...cur, authenticated: false, lastError: 'Session expired. Sign in again.' });
@@ -60,6 +123,7 @@ export async function signInBeacon(ip: string, username: string, password: strin
   const c = getBeaconClient(clean);
   try {
     await c.login(username, password);
+    const tok = c.getSession();
     const next: BeaconAuthState = {
       ip: clean,
       authenticated: true,
@@ -68,27 +132,43 @@ export async function signInBeacon(ip: string, username: string, password: strin
       username,
       lastError: ''
     };
+    saveStoredSession(clean, {
+      token: tok,
+      readOnly: next.readOnly,
+      scheme: next.scheme,
+      username
+    });
     states.set(clean, next);
     publish();
     return next;
   } catch (e: any) {
+    const rawMsg = String(e?.message || 'Sign-in failed');
+    const isAuthFail = e?.code === 6 || e?.code === -32002 || /PERMISSION_DENIED/i.test(rawMsg);
+    const isNoData = e?.code === 5 || /^NO_DATA$/i.test(rawMsg);
+    const friendlyErr = isAuthFail
+      ? 'Invalid username or password.'
+      : isNoData
+        ? 'Beacon proxy returned no data (verify flux-mesh / flux.ap on Gateway).'
+        : rawMsg;
     const next: BeaconAuthState = {
       ip: clean,
       authenticated: false,
       readOnly: false,
       scheme: c.getTransportScheme(),
       username,
-      lastError: e?.message || 'Sign-in failed'
+      lastError: friendlyErr
     };
     states.set(clean, next);
     publish();
-    throw e;
+    throw new Error(friendlyErr);
   }
 }
 
 export async function signOutBeacon(ip: string): Promise<void> {
   const clean = ip.trim();
   const c = clients.get(clean);
+  saveStoredSession(clean, null);
+  autoAuthAttempted.delete(clean);
   if (c) await c.logout().catch(() => {});
   states.set(clean, {
     ip: clean,
@@ -99,6 +179,19 @@ export async function signOutBeacon(ip: string): Promise<void> {
     lastError: ''
   });
   publish();
+}
+
+export function invalidateBeaconSession(ip: string): void {
+  const clean = ip.trim();
+  saveStoredSession(clean, null);
+  autoAuthAttempted.delete(clean);
+  const c = clients.get(clean);
+  c?.setSession('');
+  const cur = states.get(clean);
+  if (cur) {
+    states.set(clean, { ...cur, authenticated: false, lastError: '' });
+    publish();
+  }
 }
 
 export async function signInAllBeacons(
@@ -159,8 +252,10 @@ export async function autoAuthenticateBeacons(
       try {
         await signInBeacon(ip, creds.username, creds.password);
         succeeded.push(ip);
-      } catch {
-        const msg = 'Sign in failed (password differs from Gateway)';
+      } catch (err: any) {
+        const errMsg = String(err?.message || '');
+        const isAuthErr = /Invalid username or password|PERMISSION_DENIED/i.test(errMsg);
+        const msg = isAuthErr ? 'Sign in failed (password differs from Gateway)' : (errMsg || 'Sign in failed');
         const prev = states.get(ip);
         if (prev) {
           states.set(ip, { ...prev, lastError: msg });
@@ -177,6 +272,7 @@ export function resetAllBeaconSessions(): void {
   clients.clear();
   states.clear();
   autoAuthAttempted.clear();
+  writeStoredSessions({});
   publish();
 }
 

@@ -588,21 +588,29 @@ export const defaultUbusClient: UbusClient = {
 export interface CreateUbusClientOptions {
   targetIp?: string;
   preferredScheme?: 'https' | 'http' | '';
+  initialSession?: {
+    token: string;
+    readOnly?: boolean;
+    scheme?: 'https' | 'http' | '';
+  };
   onSessionExpired?: (ip: string) => void;
 }
 
 /**
  * Create a scoped UbusClient targeting either the local Gateway (`targetIp` empty)
  * or a remote LAN beacon proxied strictly via the hardened `flux.ap` rpcd relay.
- * Remote session tokens stay strictly in memory (never written to web storage).
+ * Passwords stay strictly in volatile JS memory (never written to web storage).
  */
 export function createUbusClient(options: CreateUbusClientOptions = {}): UbusClient {
   const targetIp = (options.targetIp || '').trim();
   if (!targetIp) return defaultUbusClient;
 
-  let remoteSession = NULL_SESSION;
-  let remoteReadOnly = false;
-  let remoteScheme: 'https' | 'http' | '' = options.preferredScheme ?? '';
+  const initTok = options.initialSession?.token && /^[0-9a-f]{32}$/.test(options.initialSession.token)
+    ? options.initialSession.token
+    : NULL_SESSION;
+  let remoteSession = initTok;
+  let remoteReadOnly = initTok !== NULL_SESSION && Boolean(options.initialSession?.readOnly);
+  let remoteScheme: 'https' | 'http' | '' = options.initialSession?.scheme ?? options.preferredScheme ?? '';
   let remoteRpcId = 1;
   const remoteStaged = new Set<string>();
 

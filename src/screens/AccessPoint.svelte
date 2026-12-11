@@ -11,7 +11,6 @@
     finalizeApServices, defaultRouterRestoreIp, type ApState
   } from '../lib/apMode';
   import { scan, type ScanResult } from '../lib/repeater';
-  import { ENC_OPTIONS, keyProblem } from '../lib/wireless';
   import { isIpv4, isIpv6, isNetmask } from '../lib/validate';
   import { startRollbackConfirm } from '../lib/confirm';
   import { toast } from '../lib/toast';
@@ -36,13 +35,6 @@
   let includeWanPort = $state(true);
   let disableServices = $state(true);
 
-  // Optional Wi-Fi sync for AP mode
-  let syncWifi = $state(false);
-  let wifiSsid = $state('');
-  let wifiEnc = $state('sae-mixed');
-  let wifiKey = $state('');
-  let fastRoaming = $state(true);
-
   // Wireless scan state
   let results = $state<ScanResult[]>([]);
   let scanning = $state(false);
@@ -58,7 +50,7 @@
   function wiredSnapshot(): string {
     return JSON.stringify({
       lanProto, lanIp, lanNetmask, lanGateway, lanDns,
-      includeWanPort, disableServices, syncWifi, wifiSsid, wifiEnc, wifiKey, fastRoaming
+      includeWanPort, disableServices
     });
   }
   const wiredDirty = $derived(wiredOrig !== '' && wiredSnapshot() !== wiredOrig);
@@ -79,14 +71,6 @@
       includeWanPort = s.canBridgeWanPort ? (s.currentMode === 'router' ? true : s.wanInLanBridge) : false;
       disableServices = !s.firewallEnabled || !s.odhcpdEnabled || s.currentMode === 'router';
 
-      const firstAp = s.radios.flatMap((r) => r.ssids).find((x) => x.ssid) ?? s.radios[0]?.ssids[0];
-      syncWifi = s.currentMode === 'wired_ap' && s.radios.some((r) => r.ssids.some((x) => x.roaming));
-      fastRoaming = s.radios.some((r) => r.ssids.some((x) => x.roaming)) || s.currentMode !== 'wired_ap';
-      if (firstAp) {
-        wifiSsid = firstAp.ssid;
-        wifiEnc = firstAp.encryption;
-        wifiKey = firstAp.key;
-      }
       restoreIp = defaultRouterRestoreIp(s);
       restoreMask = s.lanNetmask;
       wiredOrig = wiredSnapshot();
@@ -136,10 +120,6 @@
     if (!st) return;
     const bad = validateStaticLan();
     if (bad) { toast(bad, 'error'); return; }
-    if (syncWifi) {
-      const kbad = keyProblem(wifiEnc, wifiKey);
-      if (kbad) { toast(kbad, 'error'); return; }
-    }
     busy = true;
     try {
       await applyWiredAp({
@@ -151,11 +131,11 @@
         lanDns,
         includeWanPort,
         disableServices,
-        syncWifi,
-        wifiSsid,
-        wifiEncryption: wifiEnc,
-        wifiKey,
-        fastRoaming
+        syncWifi: false,
+        wifiSsid: '',
+        wifiEncryption: 'sae-mixed',
+        wifiKey: '',
+        fastRoaming: false
       });
       const newIp = lanProto === 'static' && lanIp.trim() !== st.lanIp ? lanIp.trim() : undefined;
       const wantDisableSvc = disableServices;
@@ -320,26 +300,10 @@
           </div>
         </div>
 
-        <div class="form-row">
+        <div class="form-row" style="border:0">
           <div class="lbl">Turn off DHCP &amp; firewall<Help text="Turns off DHCPv4, DHCPv6 (odhcpd), and firewall on this AP so your Gateway handles all IP addresses." /></div>
           <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={disableServices} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div>
         </div>
-
-        <div class="form-row" style="border:0">
-          <div class="lbl">Match Gateway Wi-Fi &amp; Fast <span style="white-space:nowrap">Roaming<Help text="Uses your Gateway's SSID/password with 802.11r enabled so devices switch smoothly between rooms." /></span></div>
-          <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={syncWifi} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div>
-        </div>
-
-        {#if syncWifi}
-          <div class="ap-subbox">
-            <div class="form-row"><div class="lbl">Shared Wi-Fi Name</div><div class="ctl"><input type="text" bind:value={wifiSsid} disabled={$session.readOnly} /></div></div>
-            <div class="form-row"><div class="lbl">Security</div><div class="ctl"><select bind:value={wifiEnc} disabled={$session.readOnly}>{#each ENC_OPTIONS as o}<option value={o.v}>{o.label}</option>{/each}</select></div></div>
-            {#if wifiEnc !== 'none' && wifiEnc !== 'owe'}
-              <div class="form-row"><div class="lbl">Wi-Fi Password</div><div class="ctl"><PasswordInput bind:value={wifiKey} policy={true} style="width:min(300px,100%);min-width:0" disabled={$session.readOnly} /></div></div>
-            {/if}
-            <div class="form-row" style="border:0"><div class="lbl">Fast Roaming (802.11r)</div><div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={fastRoaming} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div></div>
-          </div>
-        {/if}
 
         <div class="ap-note">
           After applying, open Flux at <b>{lanProto === 'static' ? `http://${lanIp}/flux/` : 'the IP assigned by your Gateway'}</b> and plug the Ethernet cable from your Gateway into {includeWanPort && st.canBridgeWanPort ? 'any Ethernet port' : 'a LAN port'}.
@@ -351,11 +315,11 @@
               <button type="button" class="btn danger" disabled={busy} onclick={() => (disableApConfirm = true)}>
                 Disable
               </button>
-              <button type="button" class="btn primary" disabled={busy || !wiredDirty || (syncWifi && Boolean(keyProblem(wifiEnc, wifiKey)))} onclick={() => void submitWired()}>
+              <button type="button" class="btn primary" disabled={busy || !wiredDirty} onclick={() => void submitWired()}>
                 {busy ? 'Updating…' : 'Update'}
               </button>
             {:else}
-              <button type="button" class="btn primary" disabled={busy || (syncWifi && Boolean(keyProblem(wifiEnc, wifiKey)))} onclick={() => void submitWired()}>
+              <button type="button" class="btn primary" disabled={busy} onclick={() => void submitWired()}>
                 {busy ? 'Switching…' : 'Enable Wired Access Point Mode'}
               </button>
             {/if}
@@ -563,13 +527,6 @@
     background: var(--panel);
     color: var(--good);
     border: 1px solid color-mix(in srgb, var(--good) 40%, var(--line));
-  }
-  .ap-subbox {
-    margin: 10px 0;
-    padding: 4px 14px;
-    border-radius: 12px;
-    background: var(--panel-2);
-    border: 1px solid var(--line);
   }
   .ap-note {
     margin-top: 14px;

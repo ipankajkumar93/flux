@@ -6,9 +6,25 @@ export interface JoinV3Ssid {
   ssid: string;
   enc: string;
   key: string;
+  band?: string;
   hidden?: boolean;
   isolate?: boolean;
   roaming?: boolean;
+}
+
+/** Infer canonical OpenWrt band (`2g`/`5g`/`6g`) from UCI wifi-device fields + optional runtime wireless status config. */
+export function inferMeshRadioBand(dev: any, statusCfg?: any): string {
+  const b = String(statusCfg?.band ?? dev?.band ?? '').toLowerCase();
+  if (b.includes('6')) return '6g';
+  if (b.includes('5')) return '5g';
+  if (b.includes('2')) return '2g';
+  const hw = String(dev?.hwmode ?? '').toLowerCase();
+  if (hw.includes('a')) return '5g';
+  if (hw.includes('g') || hw.includes('b')) return '2g';
+  const ch = parseInt(String(statusCfg?.channel ?? dev?.channel ?? '0'), 10);
+  if (ch >= 36) return '5g';
+  if (ch > 0) return '2g';
+  return '';
 }
 
 export interface JoinV3Payload {
@@ -175,6 +191,7 @@ export function isValidPairingPin(pin: string): boolean {
 export function computeProfileRev(country: string, ssids: JoinV3Ssid[]): string {
   const norm = ssids
     .map((s) => ({
+      band: String(s.band || ''),
       ssid: String(s.ssid || ''),
       enc: String(s.enc || 'none'),
       keyHash: sha256Hex(String(s.key || '')).slice(0, 16),
@@ -182,7 +199,7 @@ export function computeProfileRev(country: string, ssids: JoinV3Ssid[]): string 
       isolate: Boolean(s.isolate),
       roaming: s.roaming !== false && s.enc !== 'none' && s.enc !== 'owe'
     }))
-    .sort((a, b) => (a.ssid + a.enc).localeCompare(b.ssid + b.enc));
+    .sort((a, b) => (a.band + a.ssid + a.enc).localeCompare(b.band + b.ssid + b.enc));
   return sha256Hex(JSON.stringify({ country: String(country || '').toUpperCase(), ssids: norm })).slice(0, 12);
 }
 
@@ -305,4 +322,75 @@ export function checkBeaconIpConflict(ip: string, mainIp: string, mask: string, 
   if (ip.trim() === mainIp.trim()) return 'gateway';
   if (usedIps.some((u) => u.trim() === ip.trim())) return 'peer';
   return 'ok';
+}
+
+/**
+ * Wrap an `FM3.` join code plus Gateway's volatile login password (never stored on flash/UCI)
+ * inside a PIN-authenticated `FM3P.<b64>` envelope so the child router pre-fills password sync.
+ */
+export function wrapJoinCodeWithGatewayPw(
+  joinCode: string,
+  pin: string,
+  gwPassword: string,
+  saltHex = randomHex(16)
+): string {
+  const cleanCode = String(joinCode || '').replace(/\s+/g, '');
+  const cleanPin = String(pin || '').trim();
+  if (!cleanCode || !gwPassword || !isValidPairingPin(cleanPin)) return cleanCode;
+  const { kEnc, kMac } = deriveKeys(cleanPin, saltHex);
+  const plainBytes = utf8Bytes(JSON.stringify({ code: cleanCode, gw_pw: gwPassword }));
+  const ctB64 = b64EncBytes(xorStream(plainBytes, kEnc, saltHex));
+  const tag = hmacSha256Hex(kMac, `FM3P:${saltHex}:${ctB64}`);
+  const envB64 = b64EncBytes(utf8Bytes(JSON.stringify({ salt: saltHex, ct: ctB64, tag })));
+  return `FM3P.${envB64}`;
+}
+
+export interface UnwrapJoinEnvelopeResult {
+  ok: boolean;
+  joinCode: string;
+  gwPassword?: string;
+  message?: string;
+}
+
+/** Unwrap `FM3P.<b64>` (extracting `FM3.` code + Gateway password) or pass plain `FM3.` codes through. */
+export function unwrapJoinCodeEnvelope(rawCode: string, pin: string): UnwrapJoinEnvelopeResult {
+  const cleaned = String(rawCode || '').replace(/\s+/g, '');
+  if (!cleaned) return { ok: false, joinCode: '', message: 'Paste the join code first.' };
+  if (!cleaned.startsWith('FM3P.')) return { ok: true, joinCode: cleaned };
+  const cleanPin = String(pin || '').trim();
+  if (!isValidPairingPin(cleanPin)) {
+    return { ok: false, joinCode: '', message: 'Enter the 8-digit pairing PIN from the Gateway.' };
+  }
+  const envBytes = b64DecBytes(cleaned.slice(5));
+  if (!envBytes) return { ok: false, joinCode: '', message: 'Join code is malformed.' };
+  let env: { salt?: string; ct?: string; tag?: string };
+  try {
+    env = JSON.parse(new TextDecoder().decode(envBytes));
+  } catch {
+    return { ok: false, joinCode: '', message: 'Join code is malformed.' };
+  }
+  if (!env?.salt || !env?.ct || !env?.tag) {
+    return { ok: false, joinCode: '', message: 'Join code is incomplete.' };
+  }
+  const { kEnc, kMac } = deriveKeys(cleanPin, env.salt);
+  const expectTag = hmacSha256Hex(kMac, `FM3P:${env.salt}:${env.ct}`);
+  let diff = expectTag.length ^ env.tag.length;
+  const len = Math.min(expectTag.length, env.tag.length);
+  for (let i = 0; i < len; i++) diff |= expectTag.charCodeAt(i) ^ env.tag.charCodeAt(i);
+  if (diff !== 0) {
+    return { ok: false, joinCode: '', message: 'Wrong 8-digit pairing PIN or tampered join code.' };
+  }
+  const ctBytes = b64DecBytes(env.ct);
+  if (!ctBytes) return { ok: false, joinCode: '', message: 'Join code is malformed.' };
+  try {
+    const plain = JSON.parse(new TextDecoder().decode(xorStream(ctBytes, kEnc, env.salt)));
+    if (!plain?.code) return { ok: false, joinCode: '', message: 'Join code is incomplete.' };
+    return {
+      ok: true,
+      joinCode: String(plain.code),
+      gwPassword: typeof plain.gw_pw === 'string' ? plain.gw_pw : undefined
+    };
+  } catch {
+    return { ok: false, joinCode: '', message: 'Wrong 8-digit pairing PIN or corrupted join code.' };
+  }
 }

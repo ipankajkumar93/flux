@@ -3,6 +3,7 @@
   import { call } from '../lib/ubus';
   import { getLog, LOG_LEVELS, logLevelClass, logTimeMs, formatClock, type LogEntry } from '../lib/net';
   import Icon from '../components/Icon.svelte';
+  import AutoRefreshBadge from '../components/AutoRefreshBadge.svelte';
   import LuciMap from '../components/LuciMap.svelte';
 
   type Tab = 'syslog' | 'dmesg' | 'net';
@@ -19,12 +20,14 @@
   let maxLevel = 7;
   let follow = true;
   let copied = false;
+  let lastLogAt = 0;
   let listEl: HTMLDivElement;
   let timer: ReturnType<typeof setInterval> | undefined;
 
   async function loadSyslog() {
     try {
       entries = await getLog(300);
+      lastLogAt = Date.now();
       error = '';
       if (follow) { await tick(); listEl?.scrollTo({ top: listEl.scrollHeight }); }
     } catch { error = 'Could not read the system log from the router.'; }
@@ -150,6 +153,7 @@
             <option value={3}>Errors only</option>
           </select>
           <label class="followlbl"><input type="checkbox" bind:checked={follow} /> Follow</label>
+          <AutoRefreshBadge intervalLabel="3s" active={follow} updatedAt={lastLogAt} />
         {/if}
         <button class="btn sm" on:click={() => (tab === 'syslog' ? loadSyslog() : loadDmesg())}><Icon name="i-refresh" size={14} /> Refresh</button>
         <button class="btn sm" on:click={copyVisible}>{copied ? 'Copied' : 'Copy'}</button>

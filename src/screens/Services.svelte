@@ -120,7 +120,7 @@
           {#each filtered as s (s.name)}
             <tr style="cursor:default">
               <td><b>{s.name}</b>{#if s.desc}<div class="hint">{s.desc}</div>{/if}</td>
-              <td><span class="statechip {s.running ? 'st-ok' : 'st-sched'}">{s.running ? 'Running' : 'Stopped'}</span></td>
+              <td><span class="statechip {s.running ? 'st-ok' : s.noBackgroundTask ? 'st-paused' : 'st-sched'}">{s.running ? 'Running' : s.noBackgroundTask ? 'No background task' : 'Stopped'}</span></td>
               <td>
                 <button class="btn sm" disabled={$session.readOnly || !!busy} on:click={() => act(s.name, s.enabled ? 'disable' : 'enable')}>
                   {s.enabled ? 'Enabled' : 'Disabled'}
@@ -145,7 +145,7 @@
           <div class="mcard">
             <div class="mcard-h">
               <div><b>{s.name}</b>{#if s.desc}<div class="hint">{s.desc}</div>{/if}</div>
-              <span class="statechip {s.running ? 'st-ok' : 'st-sched'}">{s.running ? 'Running' : 'Stopped'}</span>
+              <span class="statechip {s.running ? 'st-ok' : s.noBackgroundTask ? 'st-paused' : 'st-sched'}">{s.running ? 'Running' : s.noBackgroundTask ? 'No background task' : 'Stopped'}</span>
             </div>
             <div class="mcard-actions">
               <button class="btn sm" disabled={$session.readOnly || !!busy} on:click={() => act(s.name, s.enabled ? 'disable' : 'enable')}>

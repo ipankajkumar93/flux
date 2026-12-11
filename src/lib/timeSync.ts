@@ -1,5 +1,5 @@
 // Mandatory router clock verification, browser clock sanity guard, and Gateway NTP/timezone alignment.
-import { call, callBatch, defaultUbusClient, uciApplyRollback, uciSet, type UbusClient, type UbusError } from './ubus';
+import { call, callBatch, defaultUbusClient, uciApplyRollback, uciCommit, uciSet, type UbusClient, type UbusError } from './ubus';
 
 export interface RouterTimeState {
   routerEpochSec: number;
@@ -182,7 +182,7 @@ export async function enableGatewayNtpServer(readOnly = false): Promise<void> {
     throw new Error('Pending edits exist in System settings (e.g. from LuCI). Apply or revert them first.');
   }
   await uciSet('system', 'ntp', { enabled: '1', enable_server: '1' });
-  await uciApplyRollback();
+  await uciCommit('system');
   await callBatch([{ object: 'rc', method: 'init', params: { name: 'sysntpd', action: 'restart' } }]).catch(() => {});
 }
 
@@ -219,11 +219,17 @@ export async function configureBeaconTimeAndCountry(opts: {
   }
 
   let wifiChanged = false;
-  if (opts.applyCountry && opts.country) {
+  if (opts.applyCountry) {
+    const wantCountry = (opts.country || '').trim().toUpperCase();
     const wUci = await client.call<any>('uci', 'get', { config: 'wireless' }).catch(() => ({}));
     for (const [sec, val] of Object.entries<any>(wUci?.values ?? {})) {
-      if (val?.['.type'] === 'wifi-device' && String(val.country || '').toUpperCase() !== opts.country.toUpperCase()) {
-        await client.uciSet('wireless', sec, { country: opts.country.toUpperCase() });
+      if (val?.['.type'] !== 'wifi-device') continue;
+      const curCountry = String(val.country || '').trim().toUpperCase();
+      if (wantCountry && curCountry !== wantCountry) {
+        await client.uciSet('wireless', sec, { country: wantCountry });
+        wifiChanged = true;
+      } else if (!wantCountry && curCountry) {
+        await client.uciDelete('wireless', sec, 'country').catch(() => {});
         wifiChanged = true;
       }
     }

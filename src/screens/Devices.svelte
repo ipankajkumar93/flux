@@ -2,6 +2,7 @@
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
   import Icon from '../components/Icon.svelte';
+  import AutoRefreshBadge from '../components/AutoRefreshBadge.svelte';
   import Modal from '../components/Modal.svelte';
   import PasswordInput from '../components/PasswordInput.svelte';
   import LuciMap from '../components/LuciMap.svelte';
@@ -12,6 +13,7 @@
     getDeviceStatusBadges, type DeviceRow
   } from '../lib/devices';
   import {
+    apRoleClass,
     collectFleetSnapshot,
     exportFleetDevicesCsv,
     exportFleetDevicesJson,
@@ -46,7 +48,11 @@
   let rows: FleetDeviceRow[] = [];
   let beacons: FleetBeaconNode[] = [];
   let gatewayIp = '192.168.1.1';
-  let gatewayName = 'Gateway';
+  let selfLabel = 'Gateway';
+  let meshRole = 'standalone';
+  let meshMode = '';
+  let controllerIp = '';
+  let controllerLabel = '';
   let unauthenticatedIps: string[] = [];
   let radios: WifiRadio[] = [];
   let parentalByMac: Record<string, ParentalRule> = {};
@@ -63,6 +69,7 @@
   let apFilters: string[] = [];
   let fastPoll = false;
   let pollTimer: ReturnType<typeof setInterval> | undefined;
+  let lastUpdatedAt = 0;
 
   let unlockModalOpen = false;
   let unlockUser = 'root';
@@ -76,6 +83,7 @@
   let unreserveTarget: DeviceRow | null = null;
 
   async function load(silent = false) {
+    if (silent && (loading || refreshing)) return;
     if (!silent) loading = true;
     else refreshing = true;
     try {
@@ -88,11 +96,16 @@
       rows = snap.devices;
       beacons = snap.beacons;
       gatewayIp = snap.gatewayIp;
-      gatewayName = snap.gatewayName;
+      selfLabel = snap.selfLabel;
+      meshRole = snap.meshRole;
+      meshMode = snap.meshMode;
+      controllerIp = snap.controllerIp;
+      controllerLabel = snap.controllerLabel;
       unauthenticatedIps = snap.unauthenticatedIps;
       radios = rads;
       parentalByMac = pMap;
       bwByMac = bwState.limits;
+      lastUpdatedAt = Date.now();
       error = '';
     } catch {
       if (!silent) error = 'Could not read the device list from the router.';
@@ -102,8 +115,9 @@
     }
   }
 
-  function resetPollTimer() {
+  function resetPollTimer(triggerImmediate = false) {
     if (pollTimer) clearInterval(pollTimer);
+    if (triggerImmediate && fastPoll) void load(true);
     pollTimer = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       void load(true);
@@ -187,25 +201,28 @@
     return opts;
   })();
 
-  $: beaconModeByIp = Object.fromEntries(beacons.map((b) => [b.ip, b.mode]));
   function apRoleCls(ip: string): string {
-    if (!ip || ip === 'offline') return '';
-    const mode = beaconModeByIp[ip];
-    if (mode === 'adopt') return 'ap-adopt';
-    if (mode === 'monitor') return 'ap-monitor';
-    return 'ap-gw';
+    return apRoleClass(beacons, ip, { ip: gatewayIp, role: meshRole, mode: meshMode, controllerIp });
   }
 
   $: apOptions = (() => {
     const opts: { id: string; label: string; count: number; cls?: string }[] = [
-      { id: 'all', label: 'All APs', count: statusRows.length },
-      {
-        id: gatewayIp,
-        label: `Gateway (${gatewayName})`,
-        count: statusRows.filter((r) => r.online && r.apIp === gatewayIp).length,
-        cls: 'ap-gw'
-      }
+      { id: 'all', label: 'All APs', count: statusRows.length }
     ];
+    if (controllerIp && controllerLabel && statusRows.some((r) => r.online && r.apIp === controllerIp)) {
+      opts.push({
+        id: controllerIp,
+        label: controllerLabel,
+        count: statusRows.filter((r) => r.online && r.apIp === controllerIp).length,
+        cls: 'ap-gw'
+      });
+    }
+    opts.push({
+      id: gatewayIp,
+      label: selfLabel,
+      count: statusRows.filter((r) => r.online && r.apIp === gatewayIp).length,
+      cls: meshRole === 'agent' ? (meshMode === 'monitor' ? 'ap-monitor' : 'ap-adopt') : 'ap-gw'
+    });
     for (const b of beacons) {
       opts.push({
         id: b.ip,
@@ -403,14 +420,20 @@
         <span class="cnt-pill">{filtered.length}{#if filtered.length !== rows.length} / {rows.length}{/if}</span>
       </h2>
       <input class="tsearch" type="search" bind:value={query} placeholder="Search name, IP, MAC, AP…" aria-label="Search devices" />
-      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         <button class="btn sm" type="button" disabled={refreshing} on:click={() => load(true)}>
-          <Icon name="i-refresh" size={14} /> {refreshing ? 'Refreshing…' : 'Refresh'}
+          <span class="spin-ic" class:spinning={refreshing}><Icon name="i-refresh" size={14} /></span> Refresh
         </button>
         <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);cursor:pointer">
-          <input type="checkbox" bind:checked={fastPoll} on:change={resetPollTimer} />
+          <input type="checkbox" bind:checked={fastPoll} on:change={() => resetPollTimer(true)} />
           5s poll
         </label>
+        <AutoRefreshBadge
+          intervalLabel={fastPoll ? '5s' : '10s'}
+          active={true}
+          refreshing={refreshing}
+          updatedAt={lastUpdatedAt}
+        />
         <button class="btn sm ghost" type="button" style="min-width:auto;height:36px;padding:0 10px" on:click={() => downloadText('flux-devices.csv', exportFleetDevicesCsv(filtered), 'text/csv')}>CSV</button>
         <button class="btn sm ghost" type="button" style="min-width:auto;height:36px;padding:0 10px" on:click={() => downloadText('flux-devices.json', exportFleetDevicesJson(filtered), 'application/json')}>JSON</button>
       </div>

@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   checkBeaconIpConflict,
   computeProfileRev,
@@ -7,10 +9,13 @@ import {
   encryptJoinV3,
   isValidPairingPin,
   pickNextFreeMeshIp,
+  unwrapJoinCodeEnvelope,
+  wrapJoinCodeWithGatewayPw,
   type JoinV3Payload
 } from '../src/lib/meshCrypto';
 import {
   classifyJoinTimeError,
+  enableGatewayNtpServer,
   ensureRouterClockSynced,
   formatClockOffset,
   readRouterTimeState,
@@ -153,7 +158,72 @@ test('timeSync reads luci.getUnixtime, corrects uninitialized RTC, guards suspec
     assert.deepEqual(router.uci.system.ntp.server, ['192.168.1.1', '0.openwrt.pool.ntp.org']);
     assert.equal(router.uci.system['@system[0]'].zonename, 'Asia/Kolkata');
     assert.equal(router.uci.wireless.radio0.country, 'IN');
+
+    // Enabling Gateway NTP server commits system UCI immediately without a 90s auto-revert rollback timer
+    const preCalls = router.calls.length;
+    await enableGatewayNtpServer(false);
+    const ntpCalls = router.calls.slice(preCalls);
+    assert.equal(router.uci.system.ntp.enable_server, '1');
+    assert.equal(ntpCalls.some((c) => c.object === 'uci' && c.method === 'apply'), false);
+    assert.equal(ntpCalls.some((c) => c.object === 'uci' && c.method === 'commit' && (c.params as any)?.config === 'system'), true);
   } finally {
     router.restore();
   }
+});
+
+test('rpcd ucode blocks in flux.mesh and flux.ap avoid JS-only syntax (>>> / Boolean / unimported stdin)', () => {
+  for (const rel of ['openwrt/files-mesh/usr/libexec/rpcd/flux.mesh', 'openwrt/files-mesh/usr/libexec/rpcd/flux.ap']) {
+    const src = readFileSync(join(process.cwd(), rel), 'utf8');
+    assert.doesNotMatch(src, />>>/, `${rel} must not use JS-only >>> operator in ucode`);
+    assert.doesNotMatch(src, /\bBoolean\(/, `${rel} must not use JS Boolean() in ucode`);
+  }
+  const apSrc = readFileSync(join(process.cwd(), 'openwrt/files-mesh/usr/libexec/rpcd/flux.ap'), 'utf8');
+  assert.doesNotMatch(apSrc, /require\("uclient"\)/, 'flux.ap must not rely on uclient callback plumbing that fails with NO_DATA');
+  assert.doesNotMatch(apSrc, /\bfinally\b|\bgetpid\(|\bmkstemp\(|\bsystem\(|\bint\(/, 'flux.ap must not use unsupported ucode keywords/builtins');
+  assert.doesNotMatch(apSrc, /\(\?:/, 'flux.ap must use POSIX ERE regexes supported by OpenWrt ucode');
+  assert.match(apSrc, /uclient-fetch/);
+
+  const meshSrc = readFileSync(join(process.cwd(), 'openwrt/files-mesh/usr/libexec/rpcd/flux.mesh'), 'utf8');
+  assert.match(meshSrc, /_collect_used_peers/);
+  assert.match(meshSrc, /used_macs/);
+  assert.match(meshSrc, /name=\$\{host_clean\};/);
+  assert.match(meshSrc, /_probe_online_ips/);
+  assert.match(meshSrc, /_clear_mesh_roaming/);
+  assert.match(meshSrc, /delete peersCache\[ip\]/);
+  assert.match(meshSrc, /json_add_string gateway_ip/);
+  assert.match(meshSrc, /\/etc\/flux\/mesh-peers\.json/);
+  assert.match(meshSrc, /c\.delete\("wireless", k, "country"\)/);
+  assert.match(meshSrc, /let bandSsids = \[\]/);
+  assert.match(meshSrc, /let normBandStr = \(v\) =>/);
+  assert.match(meshSrc, /if \(!sb \|\| !r\.band \|\| sb == r\.band\)/);
+  assert.match(meshSrc, /if \(!sname \|\| seenBandSsid\[sname\]\) continue/);
+  assert.match(meshSrc, /if \(!matchedSections\[e\.id\]\) c\.delete\("wireless", e\.id\)/);
+  assert.match(meshSrc, /_wpad_has_wnm/);
+  assert.match(meshSrc, /wpad-basic/);
+  assert.match(meshSrc, /reJoinedAfterRemove/);
+  assert.match(meshSrc, /flux\.mesh\.joined_at/);
+  assert.match(meshSrc, /flux-mesh-removed\.json/);
+  assert.match(meshSrc, /set_mode\)/);
+  assert.match(meshSrc, /has_wnm/);
+  assert.doesNotMatch(meshSrc, /STEER_RAW|STEER_CLIENTS/);
+
+  const defaultsSrc = readFileSync(join(process.cwd(), 'openwrt/files-mesh/etc/uci-defaults/92-flux-mesh'), 'utf8');
+  assert.match(defaultsSrc, /bss_transition/);
+  assert.match(defaultsSrc, /wpad-basic/);
+
+  const aclSrc = readFileSync(join(process.cwd(), 'openwrt/files/usr/share/rpcd/acl.d/flux.json'), 'utf8');
+  assert.match(aclSrc, /"set_mode"/);
+  assert.match(aclSrc, /"service":\s*\["list"\]/);
+  assert.match(aclSrc, /"\/bin\/busybox":\s*\["list"\]/);
+  assert.match(aclSrc, /"\/www\/cgi-bin\/luci":\s*\["list"\]/);
+  assert.match(aclSrc, /"\/bin\/ping":\s*\["list"\]/);
+  assert.doesNotMatch(aclSrc, /\["stat"\]/);
+
+  // FM3P PIN-protected password envelope unwraps Gateway password accurately & keeps plain FM3 compatible
+  const unwrapped = unwrapJoinCodeEnvelope(wrapJoinCodeWithGatewayPw('FM3.abc', '48291037', 'GwSecret!9'), '48291037');
+  assert.equal(unwrapped.ok, true);
+  assert.equal(unwrapped.joinCode, 'FM3.abc');
+  assert.equal(unwrapped.gwPassword, 'GwSecret!9');
+  assert.equal(unwrapJoinCodeEnvelope('FM3P.tampered', '00000000').ok, false);
+  assert.deepEqual(unwrapJoinCodeEnvelope('FM3.plain', '48291037'), { ok: true, joinCode: 'FM3.plain' });
 });
