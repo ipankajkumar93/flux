@@ -224,7 +224,7 @@ let autoScheduleHook: (() => void) | null = null;
 let backoffUntil = 0;
 
 /** Run `checkForUpdate()`, deduplicating concurrent callers and starting a fresh 12h cache countdown. */
-export async function refreshFluxUpdateCheck(): Promise<UpdateCheck> {
+export async function refreshFluxUpdateCheck(opts: { skipFleetSync?: boolean } = {}): Promise<UpdateCheck> {
   if (inFlightCheck) return inFlightCheck;
   fluxUpdateState.update((s) => ({ ...s, checking: true, error: '' }));
   inFlightCheck = (async () => {
@@ -239,7 +239,9 @@ export async function refreshFluxUpdateCheck(): Promise<UpdateCheck> {
       }
       fluxUpdateState.set({ check, checkedAt: check.problem ? null : now, checking: false, error: '' });
       autoScheduleHook?.();
-      void syncFleetCheckSnapshots({ forceRefresh: false }).catch(() => {});
+      if (!opts.skipFleetSync) {
+        void syncFleetCheckSnapshots({ forceRefresh: false }).catch(() => {});
+      }
       return check;
     } catch {
       backoffUntil = Date.now() + 30 * 60 * 1000;
@@ -443,10 +445,13 @@ function buildGatewayStatus(st: FluxUpdateStore): FleetRouterUpdateStatus {
 }
 
 let inFlightFleetCheck: Promise<FleetUpdateState> | null = null;
+let inFlightFleetSync: Promise<FleetUpdateState> | null = null;
 
 async function syncFleetCheckSnapshots(opts: { forceRefresh?: boolean } = {}): Promise<FleetUpdateState> {
-  const forceRefresh = Boolean(opts.forceRefresh);
-  fleetUpdateState.update((s) => ({ ...s, checking: true, error: '' }));
+  if (inFlightFleetSync && !opts.forceRefresh) return inFlightFleetSync;
+  const runSync = (async () => {
+    const forceRefresh = Boolean(opts.forceRefresh);
+    fleetUpdateState.update((s) => ({ ...s, checking: true, error: '' }));
   const now = Date.now();
   const cache = typeof localStorage !== 'undefined' ? loadBeaconUpdateCache() : {};
 
@@ -536,6 +541,13 @@ async function syncFleetCheckSnapshots(opts: { forceRefresh?: boolean } = {}): P
   };
   fleetUpdateState.set(nextState);
   return nextState;
+  })();
+  inFlightFleetSync = runSync;
+  try {
+    return await runSync;
+  } finally {
+    if (inFlightFleetSync === runSync) inFlightFleetSync = null;
+  }
 }
 
 /** Check Gateway + all discovered Adopted/Monitored APs (using 12h cache unless forceRefresh). */
@@ -544,7 +556,7 @@ export async function refreshFleetUpdateChecks(opts: { forceRefresh?: boolean } 
   inFlightFleetCheck = (async () => {
     try {
       if (opts.forceRefresh || shouldAutoCheckUpdate(get(fluxUpdateState).checkedAt)) {
-        await refreshFluxUpdateCheck().catch(() => {});
+        await refreshFluxUpdateCheck({ skipFleetSync: true }).catch(() => {});
       }
       return await syncFleetCheckSnapshots(opts);
     } finally {
