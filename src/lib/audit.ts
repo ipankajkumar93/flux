@@ -928,12 +928,21 @@ export async function applyAuditFixes(
 
     // Abort safely if external uncommitted changes exist outside Flux
     const configsNeeded = ['firewall', 'wireless', 'uhttpd', 'dhcp', 'sqm'];
-    const ext = await client.findExternalUciChanges(configsNeeded).catch(() => ({}));
-    if (Object.keys(ext).length > 0) {
+    let ext: Record<string, unknown[][]> = {};
+    let extReadError = '';
+    try {
+      ext = await client.findExternalUciChanges(configsNeeded);
+    } catch (e: any) {
+      extReadError = e?.message || 'unreadable';
+    }
+    if (extReadError || Object.keys(ext).length > 0) {
+      // Fail closed: if pending edits cannot be read we cannot prove none exist.
       for (const f of uciFixes) {
         failed.push({
           findingId: f.id,
-          error: `Uncommitted changes exist outside Flux (${Object.keys(ext).join(', ')}) on ${f.routerName}.`
+          error: extReadError
+            ? `Could not check ${f.routerName} for uncommitted changes outside Flux (${extReadError}); nothing was changed.`
+            : `Uncommitted changes exist outside Flux (${Object.keys(ext).join(', ')}) on ${f.routerName}.`
         });
       }
       continue;

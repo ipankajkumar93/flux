@@ -1,4 +1,5 @@
-import { call, callBatch, defaultUbusClient, setVolatileGatewayPassword, uciGet, uciSet, uciAdd, uciDelete, uciApply, UbusError, type UbusClient } from './ubus';
+import { call, callBatch, defaultUbusClient, setVolatileGatewayPassword, uciGet, uciSet, uciAdd, uciDelete, uciApply, uciApplyRollback, UbusError, type UbusClient } from './ubus';
+import { MOCK_ENABLED } from './mockUbus';
 import { rebootingState } from './stores';
 
 export interface SysCfg { id: string; hostname: string; timezone: string; zonename: string; }
@@ -162,15 +163,34 @@ export async function loadSsh(): Promise<SshCfg> {
   }
 }
 
+/** Non-empty, non-comment lines of an authorized_keys file. */
+export function countAuthorizedKeys(keys: string): number {
+  return keys.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).length;
+}
+
 export async function saveSsh(c: SshCfg): Promise<void> {
+  // Turning password login off without a key to log in with locks you out of SSH.
+  if ((!c.passwordAuth || !c.rootPasswordAuth) && countAuthorizedKeys(c.keys) === 0) {
+    throw new Error('Add at least one authorized SSH key before turning off password login, or you would be locked out of SSH.');
+  }
+  // Write the keys FIRST and let a failure abort the save. They used to be written after the
+  // config was applied, with errors swallowed, so "password login off" could be live with no key.
+  try {
+    await call('file', 'write', { path: '/etc/dropbear/authorized_keys', data: c.keys, mode: 0o600 });
+  } catch (e: any) {
+    throw new Error(`Could not save the authorized keys (${e?.message || 'write failed'}); SSH settings were not changed.`);
+  }
   await uciSet('dropbear', c.id, {
     Port: c.port.trim() || '22',
     PasswordAuth: c.passwordAuth ? 'on' : 'off',
     RootPasswordAuth: c.rootPasswordAuth ? 'on' : 'off'
   });
   await uciApply();
-  await call('file', 'write', { path: '/etc/dropbear/authorized_keys', data: c.keys, mode: 0o600 }).catch(() => {});
-  await call('rc', 'init', { name: 'dropbear', action: 'restart' }).catch(() => {});
+  try {
+    await call('rc', 'init', { name: 'dropbear', action: 'restart' });
+  } catch (e: any) {
+    throw new Error(`SSH settings were saved, but the SSH service did not restart (${e?.message || 'restart failed'}).`);
+  }
 }
 
 // ---- HTTPS redirect (uhttpd) & LEDs ----------------------------------------
@@ -179,9 +199,31 @@ export async function loadHttpsRedirect(): Promise<boolean> {
   return (r as any)?.value === '1';
 }
 
+/** True when uhttpd is configured to listen for HTTPS (listen_https set, or a cert present). */
+async function uhttpdHasHttps(): Promise<boolean> {
+  const r = await uciGet('uhttpd', 'main').catch(() => null);
+  const v: any = (r as any)?.values ?? {};
+  const listen = Array.isArray(v.listen_https) ? v.listen_https.length : v.listen_https;
+  return Boolean(listen || v.cert);
+}
+
 export async function setHttpsRedirect(on: boolean): Promise<void> {
+  if (on && !MOCK_ENABLED) {
+    // Redirecting HTTP to a non-working HTTPS endpoint locks you out of the web interface.
+    if (typeof location !== 'undefined' && location.protocol !== 'https:') {
+      throw new Error('Open this page over https:// first. Turning the redirect on from a plain-HTTP page could lock you out if HTTPS is not working.');
+    }
+    if (!(await uhttpdHasHttps())) {
+      throw new Error('HTTPS is not set up on this router (uhttpd has no HTTPS listener), so the redirect was not turned on.');
+    }
+  }
   await uciSet('uhttpd', 'main', { redirect_https: on ? '1' : '0' });
-  await uciApply();
+  if (on) {
+    // Rollback window: the caller starts the Keep/Revert countdown.
+    await uciApplyRollback(60);
+  } else {
+    await uciApply();
+  }
   await call('file', 'exec', { command: '/etc/init.d/uhttpd', params: ['reload'] }).catch(() => {});
 }
 

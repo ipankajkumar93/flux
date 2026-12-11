@@ -34,7 +34,7 @@ test('system.ts handles hostname/timezone/NTP, SSH, uhttpd HTTPS/default-page, L
         led_wan: { '.type': 'led', name: 'WAN', sysfs: 'green:wan', trigger: 'netdev', dev: 'eth1', interval: '50', mode: ['link', 'tx', 'rx'], default: '1' }
       },
       dropbear: { '@dropbear[0]': { '.type': 'dropbear', Port: '22', PasswordAuth: 'on', RootPasswordAuth: 'on' } },
-      uhttpd: { main: { '.type': 'uhttpd', redirect_https: '0', index_page: ['index.html'] } }
+      uhttpd: { main: { '.type': 'uhttpd', redirect_https: '0', listen_https: ['0.0.0.0:443'], index_page: ['index.html'] } }
     },
     files: {
       '/etc/dropbear/authorized_keys': 'ssh-ed25519 AAAA test\n',
