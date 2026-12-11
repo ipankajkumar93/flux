@@ -150,7 +150,14 @@ async function fetchJson(payload: unknown, timeoutMs = DEFAULT_TIMEOUT_MS): Prom
     });
     routerReachable.set(true);
     if (!res.ok) throw new UbusError(-1, `HTTP ${res.status}`);
-    return await res.json();
+    try {
+      return await res.json();
+    } catch (parseErr: any) {
+      if (parseErr?.name === 'AbortError') throw parseErr;
+      // The router answered, but not with JSON (captive portal, proxy error page, uhttpd
+      // serving HTML for /ubus). It is reachable, so don't flip routerReachable to false.
+      throw new UbusError(-1, 'The router returned an unexpected (non-JSON) response.');
+    }
   } catch (e: any) {
     if (e instanceof UbusError) throw e;
     const isAbort = e?.name === 'AbortError';
@@ -253,11 +260,24 @@ export async function callBatch(reqs: BatchReq[], timeoutMs = DEFAULT_TIMEOUT_MS
   for (const item of arr) {
     if (item && typeof item.id === 'number') byId.set(item.id, item);
   }
+  // A non-array reply carrying `error` (e.g. "Parse error") answers the whole batch.
+  const batchError = !Array.isArray(raw) && raw?.error ? raw : null;
 
   const out: BatchResult[] = [];
   for (let i = 0; i < reqs.length; i++) {
-    const item = byId.get(ids[i]) ?? arr[i];
+    // Correlate strictly by id. Positional matching is only allowed for a reply that
+    // carries no numeric id at all; otherwise a missing reply would silently be given
+    // another call's data.
+    let item = byId.get(ids[i]);
+    if (item === undefined && Array.isArray(raw) && raw.length === reqs.length) {
+      const positional = raw[i];
+      if (positional && typeof positional.id !== 'number') item = positional;
+    }
     try {
+      if (item === undefined) {
+        if (batchError) unwrapRpcReply(batchError); // throws the router's error
+        throw new UbusError(-1, 'The router sent no reply for this request.');
+      }
       out.push({ ok: true, data: unwrapRpcReply(item) });
     } catch (err) {
       const uerr = err instanceof UbusError ? await denied(err, reqs[i].object) : new UbusError(-1, String(err));

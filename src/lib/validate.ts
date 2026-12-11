@@ -2,7 +2,9 @@
 // decides the wording. The router accepts almost anything into UCI and only
 // fails later (or silently skips the rule), so check before saving.
 
-const OCTET = '(25[0-5]|2[0-4]\\d|1?\\d?\\d)';
+// No leading zeros ("01", "008"): different parsers read them as octal or reject them, so an
+// address that looks valid here could be interpreted as a different host on the router.
+const OCTET = '(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)';
 const IPV4_RE = new RegExp(`^(${OCTET}\\.){3}${OCTET}$`);
 const CIDR4_RE = new RegExp(`^(${OCTET}\\.){3}${OCTET}/(3[0-2]|[12]?\\d)$`);
 const MAC_RE = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i;
