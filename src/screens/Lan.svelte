@@ -5,6 +5,7 @@
   import Help from '../components/Help.svelte';
   import Modal from '../components/Modal.svelte';
   import TagInput from '../components/TagInput.svelte';
+  import DnsPresetPicker from '../components/DnsPresetPicker.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import SegmentPortMap from '../components/SegmentPortMap.svelte';
   import { loadSegmentsSnapshot, type SegmentsSnapshot } from '../lib/segments';
@@ -12,7 +13,7 @@
     loadLan, saveLan, loadDnsAndRecords, saveDnsCfg, addLocalDomain, addLocalCname, deleteDhcpSection,
     loadActiveLeases, loadRoutesAndVlans, addStaticRoute, deleteNetworkSection,
     loadInterfaces, interfaceAction,
-    DNS_PRESETS, type LanCfg, type DnsCfg, type LocalDomain, type LocalCname, type ActiveLease, type StaticRoute, type NetInterfaceStatus
+    splitDnsServers, type LanCfg, type DnsCfg, type LocalDomain, type LocalCname, type ActiveLease, type StaticRoute, type NetInterfaceStatus
   } from '../lib/lan';
   import { formatUptime } from '../lib/net';
   import { assessLanRisk } from '../lib/mgmtGuard';
@@ -20,7 +21,7 @@
   import { reserveIp } from '../lib/devices';
   import {
     isIpv4, isNetmask, isIntIn, isLeaseTime, isHostnameOrIp,
-    formatSubnetRange, formatDhcpPoolRange, ipv4Prefix3, dhcpPoolToOctets, dhcpOctetsToStartLimit
+    formatSubnetRange, formatDhcpPoolRange, dhcpPoolBlock, dhcpPoolToOctets, dhcpOctetsToStartLimit
   } from '../lib/validate';
   import { toast } from '../lib/toast';
   import { startRollbackConfirm } from '../lib/confirm';
@@ -56,7 +57,7 @@
   let lastValidPrefix = '192.168.1.';
   let dns: DnsCfg | null = null;
   let dnsServersTxt = '';
-  let dnsMode: 'isp' | 'custom' = 'isp';
+  let dnsUseIsp = true;
   let dnsOrig = '';
   let domains: LocalDomain[] = [];
   let cnames: LocalCname[] = [];
@@ -117,8 +118,8 @@
       initPoolOctets(l);
       dns = dr.dns;
       dnsServersTxt = dr.dns ? dr.dns.servers.join(' ') : '';
-      dnsMode = dr.dns && dr.dns.servers.length ? 'custom' : 'isp';
-      dnsOrig = JSON.stringify({ dns, dnsServersTxt, dnsMode });
+      dnsUseIsp = !(dr.dns && dr.dns.servers.length);
+      dnsOrig = JSON.stringify({ dns, dnsServersTxt, dnsUseIsp });
       domains = dr.domains; cnames = dr.cnames;
       leases = ls; routes = rv.routes;
       ifaces = ifs;
@@ -134,23 +135,28 @@
     toOctet = pool?.toOctet ?? '249';
     origFromOctet = fromOctet;
     origToOctet = toOctet;
+    poolBlock = pool?.prefix ?? '';
+    poolCrossesBlock = Boolean(pool?.crossesBlock);
     if (pool?.prefix) lastValidPrefix = pool.prefix;
   }
 
+  /** The /24 block the pool was read in (a LAN wider than /24 may keep it outside the router's own). */
+  let poolBlock = '';
+  let poolCrossesBlock = false;
   $: {
-    const nextPrefix = ipv4Prefix3(cfg?.ipaddr ?? '');
+    const nextPrefix = cfg && isIpv4(cfg.ipaddr) ? dhcpPoolBlock(cfg.ipaddr, isNetmask(cfg.netmask) ? cfg.netmask : 24, poolBlock) : '';
     if (nextPrefix) lastValidPrefix = nextPrefix;
   }
   $: poolPrefix = lastValidPrefix;
   $: poolCheck = cfg && cfg.dhcp && isIpv4(cfg.ipaddr) && isNetmask(cfg.netmask)
-    ? dhcpOctetsToStartLimit(cfg.ipaddr, cfg.netmask, fromOctet, toOctet)
+    ? dhcpOctetsToStartLimit(cfg.ipaddr, cfg.netmask, fromOctet, toOctet, poolBlock)
     : null;
   $: fromInvalid = Boolean(cfg && cfg.dhcp && isIpv4(cfg.ipaddr) && isNetmask(cfg.netmask) && (!isIntIn(fromOctet, 0, 255) || (poolCheck && !poolCheck.ok && poolCheck.error.startsWith('From'))));
   $: toInvalid = Boolean(cfg && cfg.dhcp && isIpv4(cfg.ipaddr) && isNetmask(cfg.netmask) && (!isIntIn(toOctet, 0, 255) || (poolCheck && !poolCheck.ok && poolCheck.error.startsWith('To'))));
 
   function onPoolOctetInput() {
     if (!cfg) return;
-    const res = dhcpOctetsToStartLimit(cfg.ipaddr, cfg.netmask, fromOctet, toOctet);
+    const res = dhcpOctetsToStartLimit(cfg.ipaddr, cfg.netmask, fromOctet, toOctet, poolBlock);
     if (res.ok) cfg = { ...cfg, start: res.start, limit: res.limit };
   }
 
@@ -162,8 +168,8 @@
     if (!isIpv4(c.ipaddr)) return 'Enter a valid router address (e.g. 192.168.1.1)';
     if (!isNetmask(c.netmask)) return 'Enter a valid subnet mask (e.g. 255.255.255.0)';
     if (c.dhcp) {
-      const pool = dhcpOctetsToStartLimit(c.ipaddr, c.netmask, fromOctet, toOctet);
-      if (!pool.ok) return pool.error;
+      const pool = dhcpOctetsToStartLimit(c.ipaddr, c.netmask, fromOctet, toOctet, poolBlock);
+      if (!poolCrossesBlock && !pool.ok) return pool.error;
       if (!isLeaseTime(c.leasetime)) return 'Lease time looks like 12h, 30m or 7d';
     }
     return '';
@@ -203,20 +209,20 @@
     const bad = problem(cfg);
     if (bad) { toast(bad, 'error'); return false; }
     const prev: LanCfg = orig ? JSON.parse(orig) : cfg;
-    if (cfg.dhcp && (fromOctet !== origFromOctet || toOctet !== origToOctet || prev.ipaddr !== cfg.ipaddr || prev.netmask !== cfg.netmask)) {
-      const synced = dhcpOctetsToStartLimit(cfg.ipaddr, cfg.netmask, fromOctet, toOctet);
+    if (cfg.dhcp && !poolCrossesBlock && (fromOctet !== origFromOctet || toOctet !== origToOctet || prev.ipaddr !== cfg.ipaddr || prev.netmask !== cfg.netmask)) {
+      const synced = dhcpOctetsToStartLimit(cfg.ipaddr, cfg.netmask, fromOctet, toOctet, poolBlock);
       if (synced.ok) cfg = { ...cfg, start: synced.start, limit: synced.limit };
     }
     const diffs: { label: string; before: string; after: string }[] = [];
-    if (prev.ipaddr !== cfg.ipaddr) diffs.push({ label: 'Router IP', before: prev.ipaddr || '—', after: cfg.ipaddr });
+    if (prev.ipaddr !== cfg.ipaddr) diffs.push({ label: 'Router address', before: prev.ipaddr || '—', after: cfg.ipaddr });
     if (prev.netmask !== cfg.netmask) diffs.push({ label: 'Subnet mask', before: prev.netmask || '—', after: cfg.netmask });
     if (prev.dhcp !== cfg.dhcp) diffs.push({ label: 'DHCP server', before: prev.dhcp ? 'Enabled' : 'Disabled', after: cfg.dhcp ? 'Enabled' : 'Disabled' });
     const prevPool = prev.dhcp ? formatDhcpPoolRange(prev.ipaddr, prev.netmask, prev.start, prev.limit) || `${prev.start}+${prev.limit}` : 'Off';
     const nextPool = cfg.dhcp ? formatDhcpPoolRange(cfg.ipaddr, cfg.netmask, cfg.start, cfg.limit) || `${cfg.start}+${cfg.limit}` : 'Off';
     if (prevPool !== nextPool) diffs.push({ label: 'DHCP pool', before: prevPool, after: nextPool });
     if (cfg.dhcp && prev.leasetime !== cfg.leasetime) diffs.push({ label: 'Lease time', before: prev.leasetime || '12h', after: cfg.leasetime });
-    const prevDns = (prev.dhcpDnsOption || '').trim() || 'Router IP';
-    const nextDns = (cfg.dhcpDnsOption || '').trim() || 'Router IP';
+    const prevDns = (prev.dhcpDnsOption || '').trim() || 'Router address';
+    const nextDns = (cfg.dhcpDnsOption || '').trim() || 'Router address';
     if (prevDns !== nextDns) diffs.push({ label: 'Custom DNS', before: prevDns, after: nextDns });
 
     const risk = assessLanRisk({
@@ -263,24 +269,9 @@
     finally { busy = false; }
   }
 
-  $: normalizedDns = dnsServersTxt.trim().split(/[\s,;]+/).filter(Boolean).join(' ');
-  $: activeDnsPreset = dnsMode === 'isp'
-    ? 'isp'
-    : (DNS_PRESETS.find((p) => p.id !== 'isp' && p.servers.join(' ') === normalizedDns)?.id ?? 'custom');
-
-  function selectDnsPreset(p: { id: string; servers: string[] }) {
-    if (p.id === 'isp') {
-      dnsMode = 'isp';
-      dnsServersTxt = '';
-    } else {
-      dnsMode = 'custom';
-      dnsServersTxt = p.servers.join(' ');
-    }
-  }
-
   async function saveDns(): Promise<boolean> {
     if (!dns) return false;
-    const servers = dnsMode === 'isp' ? [] : dnsServersTxt.trim().split(/[\s,;]+/).filter(Boolean);
+    const servers = dnsUseIsp ? [] : splitDnsServers(dnsServersTxt);
     if (servers.some((s) => !isIpv4(s))) { toast('Upstream DNS servers must be IPv4 addresses', 'error'); return false; }
     busy = true;
     try {
@@ -297,7 +288,7 @@
     return !$session.readOnly && Boolean(cfg && orig && (JSON.stringify(cfg) !== orig || (cfg.dhcp && (fromOctet !== origFromOctet || toOctet !== origToOctet))));
   }
   function isDnsDirty() {
-    return !$session.readOnly && Boolean(dns && dnsOrig && JSON.stringify({ dns, dnsServersTxt, dnsMode }) !== dnsOrig);
+    return !$session.readOnly && Boolean(dns && dnsOrig && JSON.stringify({ dns, dnsServersTxt, dnsUseIsp }) !== dnsOrig);
   }
   const lanGuard: UnsavedGuard = {
     get label() {
@@ -319,7 +310,7 @@
         const snap = JSON.parse(dnsOrig);
         dns = snap.dns;
         dnsServersTxt = snap.dnsServersTxt;
-        dnsMode = snap.dnsMode;
+        dnsUseIsp = snap.dnsUseIsp;
       }
     }
   };
@@ -420,7 +411,7 @@
         <div class="ctl">
           <div class="ip-split" class:field-err={fromInvalid} class:disabled={$session.readOnly}>
             <span class="ip-prefix mono" aria-hidden="true">{poolPrefix}</span>
-            <input id="lan-dhcp-from" type="text" class="mono" inputmode="numeric" maxlength="3" aria-label={`DHCP pool From last octet (${poolPrefix})`} bind:value={fromOctet} on:input={onPoolOctetInput} disabled={$session.readOnly} />
+            <input id="lan-dhcp-from" type="text" class="mono" inputmode="numeric" maxlength="3" aria-label={`DHCP pool From last octet (${poolPrefix})`} bind:value={fromOctet} on:input={onPoolOctetInput} disabled={$session.readOnly || poolCrossesBlock} />
           </div>
         </div>
       </div>
@@ -429,10 +420,13 @@
         <div class="ctl">
           <div class="ip-split" class:field-err={toInvalid} class:disabled={$session.readOnly}>
             <span class="ip-prefix mono" aria-hidden="true">{poolPrefix}</span>
-            <input id="lan-dhcp-to" type="text" class="mono" inputmode="numeric" maxlength="3" aria-label={`DHCP pool To last octet (${poolPrefix})`} bind:value={toOctet} on:input={onPoolOctetInput} disabled={$session.readOnly} />
+            <input id="lan-dhcp-to" type="text" class="mono" inputmode="numeric" maxlength="3" aria-label={`DHCP pool To last octet (${poolPrefix})`} bind:value={toOctet} on:input={onPoolOctetInput} disabled={$session.readOnly || poolCrossesBlock} />
           </div>
         </div>
       </div>
+      {#if poolCrossesBlock}
+        <div class="top-banner banner-warn" role="note" style="margin:0 0 12px">This address pool spans more than one block of 256 addresses ({formatDhcpPoolRange(cfg.ipaddr, cfg.netmask, cfg.start, cfg.limit)}), so it is kept as it is here. Change it in LuCI (Network → Interfaces → LAN → DHCP Server).</div>
+      {/if}
       <div class="form-row">
         <div class="lbl">Lease time<Help text="How long a device keeps its DHCP IP address before renewing (saved to OpenWrt as 1h, 12h, 24h, or 7d)." /></div>
         <div class="ctl">
@@ -590,38 +584,7 @@
       <div class="panel-h"><h2>DNS Resolver (dnsmasq)</h2></div>
       <div class="panel-b">
         <div class="form-row"><div class="lbl">Local domain suffix<Help text="Allows reaching local devices by name, e.g. nas.lan." /></div><div class="ctl"><input type="text" bind:value={dns.domain} disabled={$session.readOnly} /></div></div>
-        <div class="form-row"><div class="lbl">Upstream DNS preset<Help text="Choose who resolves internet domain names for your home." /></div>
-          <div class="ctl" style="flex-wrap:wrap;gap:6px">
-            {#each DNS_PRESETS as p}
-              <button
-                class="btn sm {activeDnsPreset === p.id ? 'primary' : ''}"
-                type="button"
-                aria-pressed={activeDnsPreset === p.id}
-                on:click={() => selectDnsPreset(p)}
-                disabled={$session.readOnly}
-              >{p.label}</button>
-            {/each}
-            <button
-              class="btn sm {activeDnsPreset === 'custom' ? 'primary' : ''}"
-              type="button"
-              aria-pressed={activeDnsPreset === 'custom'}
-              on:click={() => (dnsMode = 'custom')}
-              disabled={$session.readOnly}
-            >Custom</button>
-          </div>
-        </div>
-        <div class="form-row"><div class="lbl">Custom DNS forwarders<Help text="Disabled when using ISP / Upstream DNS. Pick Custom or a provider above to enter custom servers." /></div>
-          <div class="ctl">
-            <TagInput
-              bind:value={dnsServersTxt}
-              sep=" "
-              placeholder={dnsMode === 'isp' ? 'Using ISP / Upstream DNS automatically' : '1.1.1.1'}
-              hint={dnsMode === 'isp' ? 'Select Custom or a DNS provider above to enter forwarders' : 'Press Enter, comma, or space to add multiple values'}
-              validate={isIpv4}
-              disabled={dnsMode === 'isp' || $session.readOnly}
-            />
-          </div>
-        </div>
+        <DnsPresetPicker bind:useIsp={dnsUseIsp} bind:servers={dnsServersTxt} validate={isIpv4} disabled={$session.readOnly} />
         <div class="form-row"><div class="lbl">DNS rebind protection<Help text="Blocks upstream DNS replies pointing to private LAN IPs (protects against DNS rebinding attacks)." /></div><div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={dns.rebindProtection} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div></div>
         <details class="adv" style="margin-top:8px">
           <summary>Advanced DNS &amp; DHCP daemon options</summary>

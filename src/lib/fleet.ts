@@ -2,7 +2,7 @@
 // Tier 1: Gateway-only (flux.mesh, bridge FDB, luci-rpc, optional usteer) — works with 0 beacon logins.
 // Tier 2: One batched `flux.ap` JSON-RPC request per signed-in beacon per cycle (default 10s, pauses on hidden tab).
 import { autoAuthenticateBeacons, getBeaconAuthState, getBeaconClient, signInAllBeacons } from './beaconSession';
-import { buildTopologyScope, resolveClients, type Client, type DeviceKind, type Band, MAC_RE } from './clients';
+import { buildTopologyScope, resolveClients, type Client, type DeviceKind, type Band, type TopologyScope, MAC_RE } from './clients';
 import { loadBlockedByMac, loadDevices, type DeviceRow } from './devices';
 import { isIpInNetmask } from './meshCrypto';
 import { getBoard, getWan, formatBytes, pickWirelessStatus, WIRELESS_STATUS_REQS, type BoardInfo } from './net';
@@ -12,7 +12,6 @@ import { parseAddressing, resolveControlTarget, type ControlTarget } from './con
 import { noteNodeName, noteSelfIp } from './nodeNames';
 
 export const FLEET_DEFAULT_POLL_MS = 10_000;
-export const FLEET_FAST_POLL_MS = 5_000;
 
 export function formatGatewayLabel(hostname?: string): string {
   const clean = String(hostname || '').trim();
@@ -235,6 +234,41 @@ export function dedupeRoamingClients(observations: ClientObservation[]): Map<str
     }
   }
   return winners;
+}
+
+/**
+ * A node's own access-point interfaces and the scope for resolving its clients from its
+ * neighbour/FDB tables. Its client-mode (sta) uplink and its WAN-zone / default-route interfaces
+ * are upstream, so the network it joins as a client (the main router, DNS servers on it) is never
+ * listed as that node's devices. Hardware: a Monitored AP with a Wi-Fi uplink listed 192.168.0.x
+ * hosts as its clients, appearing and vanishing as their neighbour entries aged.
+ */
+export function nodeClientScope(input: {
+  devStatus: Record<string, any> | null;
+  wifiStatus: Record<string, any> | null;
+  ifaceDump: { interface?: any[] } | null;
+}): { apIfaces: { ifname: string; band: Band }[]; scope: TopologyScope } {
+  const apIfaces: { ifname: string; band: Band }[] = [];
+  const staIfaces: string[] = [];
+  for (const radio of Object.values<any>(input.wifiStatus ?? {})) {
+    const b = String(radio?.config?.band || '');
+    const band: Band = b.includes('6') ? '6' : b.includes('5') ? '5' : '24';
+    for (const iface of radio?.interfaces ?? []) {
+      const ifname = String(iface?.ifname || iface?.config?.ifname || '');
+      if (!ifname) continue;
+      const mode = iface?.config?.mode || 'ap';
+      if (mode === 'ap') apIfaces.push({ ifname, band });
+      else if (mode === 'sta') staIfaces.push(ifname);
+    }
+  }
+  const scope = buildTopologyScope({
+    devStatus: input.devStatus,
+    ifaceDump: input.ifaceDump,
+    firewallValues: null,
+    staIfaces,
+    wifiIfaces: apIfaces.map((w) => w.ifname)
+  });
+  return { apIfaces, scope };
 }
 
 const rateHistory = new Map<string, ByteRateSample>();
@@ -466,7 +500,8 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
           { object: 'flux.clients', method: 'get' },
           { object: 'luci-rpc', method: 'getHostHints' },
           { object: 'luci-rpc', method: 'getDHCPLeases' },
-          ...WIRELESS_STATUS_REQS
+          ...WIRELESS_STATUS_REQS,
+          { object: 'network.interface', method: 'dump' }
         ];
         const batch = await bClient.callBatch(batchReqs, 10_000);
         const bBoard = batch[0]?.ok ? (batch[0].data as any) : null;
@@ -485,6 +520,8 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
         const bHints = batch[3]?.ok ? (batch[3].data as any) : {};
         const bLeases = batch[4]?.ok ? (batch[4].data as any) : { dhcp_leases: [] };
         const bWifiStatus = pickWirelessStatus(batch.slice(5, 7));
+        const bIfaceDump = batch[7]?.ok ? (batch[7].data as any) : null;
+        const { apIfaces: wifiIfaces, scope: nodeScope } = nodeClientScope({ devStatus: bDevStatus, wifiStatus: bWifiStatus, ifaceDump: bIfaceDump });
 
         // Determine AP's uplink bridge port towards Gateway MAC/IP so we exclude trunk traffic
         const gwMacCandidates = new Set<string>(
@@ -506,20 +543,7 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
           if (gwMacCandidates.has(m)) apUplinkPorts.add(String(f.dev));
         }
 
-        // Gather wireless interfaces on beacon and inspect hostapd clients for signal & byte counters
-        const wifiIfaces: { ifname: string; band: Band }[] = [];
-        for (const radio of Object.values<any>(bWifiStatus ?? {})) {
-          const rBand: Band = String(radio?.config?.band || '').includes('6')
-            ? '6'
-            : String(radio?.config?.band || '').includes('5')
-              ? '5'
-              : '24';
-          for (const iface of radio?.interfaces ?? []) {
-            const ifname = iface?.ifname || iface?.config?.ifname;
-            if (ifname && (iface?.config?.mode || 'ap') === 'ap') wifiIfaces.push({ ifname: String(ifname), band: rBand });
-          }
-        }
-
+        // Inspect hostapd clients on the beacon's access points for signal & byte counters
         const assoc: Record<string, { band: Band; signal: number; signalDbm?: number; ifname: string; rxBytes?: number; txBytes?: number }> = {};
         if (wifiIfaces.length) {
           const hBatch = await bClient.callBatch(
@@ -553,13 +577,7 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
           arpOk: false,
           kernelClients: bKernel,
           localDomain: 'lan',
-          scope: buildTopologyScope({
-            devStatus: bDevStatus,
-            ifaceDump: null,
-            firewallValues: null,
-            staIfaces: [],
-            wifiIfaces: wifiIfaces.map((w) => w.ifname)
-          })
+          scope: nodeScope
         });
 
         // An access-point node usually knows no IP for its Wi-Fi clients (DHCP and ARP live on the
@@ -738,7 +756,8 @@ export async function fetchIsolatedBeaconClients(
         { object: 'luci-rpc', method: 'getHostHints' },
         { object: 'luci-rpc', method: 'getDHCPLeases' },
         { object: 'uci', method: 'get', params: { config: 'network', section: 'lan' } },
-        ...WIRELESS_STATUS_REQS
+        ...WIRELESS_STATUS_REQS,
+        { object: 'network.interface', method: 'dump' }
       ],
       10_000
     )
@@ -749,6 +768,8 @@ export async function fetchIsolatedBeaconClients(
   const bHints = batch[2]?.ok ? (batch[2].data as any) : {};
   const bLeases = batch[3]?.ok ? (batch[3].data as any) : { dhcp_leases: [] };
   const bWifiStatus = pickWirelessStatus(batch.slice(5, 7));
+  const bIfaceDump = batch[7]?.ok ? (batch[7].data as any) : null;
+  const { apIfaces: wifiIfaces, scope: nodeScope } = nodeClientScope({ devStatus: bDevStatus, wifiStatus: bWifiStatus, ifaceDump: bIfaceDump });
   const bLanGw = String(batch[4]?.ok ? (batch[4].data as any)?.values?.gateway || '' : '').trim();
   const gwIp = (opts?.gatewayIp || bLanGw || '').trim();
 
@@ -784,19 +805,6 @@ export async function fetchIsolatedBeaconClients(
     if (gwMacCandidates.has(m)) apUplinkPorts.add(String(f.dev));
   }
 
-  const wifiIfaces: { ifname: string; band: Band }[] = [];
-  for (const radio of Object.values<any>(bWifiStatus ?? {})) {
-    const rBand: Band = String(radio?.config?.band || '').includes('6')
-      ? '6'
-      : String(radio?.config?.band || '').includes('5')
-        ? '5'
-        : '24';
-    for (const iface of radio?.interfaces ?? []) {
-      const ifname = iface?.ifname || iface?.config?.ifname;
-      if (ifname && (iface?.config?.mode || 'ap') === 'ap') wifiIfaces.push({ ifname: String(ifname), band: rBand });
-    }
-  }
-
   const assoc: Record<string, { band: Band; signal: number; signalDbm?: number; ifname: string }> = {};
   if (wifiIfaces.length) {
     const hBatch = await bClient.callBatch(
@@ -828,13 +836,7 @@ export async function fetchIsolatedBeaconClients(
     arpOk: false,
     kernelClients: bKernel,
     localDomain: 'lan',
-    scope: buildTopologyScope({
-      devStatus: bDevStatus,
-      ifaceDump: null,
-      firewallValues: null,
-      staIfaces: [],
-      wifiIfaces: wifiIfaces.map((w) => w.ifname)
-    })
+    scope: nodeScope
   });
 
   return rawClients.filter((c) => {

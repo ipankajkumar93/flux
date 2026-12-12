@@ -14,13 +14,14 @@
   import { pauseDevice, scheduleDevice, clearDevice, WEEKDAYS, type ParentalRule } from '../lib/parental';
   import { targetOwner, type ControlTarget } from '../lib/controlPlacement';
   import {
-    changeLimits, clientForAp, deviceGate, deviceTarget, limitsAt, loadFleetControls, type DeviceLimits, type FleetControls
+    changeLimits, clientForAp, clientForTarget, deviceGate, deviceTarget, limitsAt, loadFleetControls, offlineReservationRow, withNodeReservations,
+    type DeviceLimits, type FleetControls
   } from '../lib/fleetControls';
   import { nodeNameOf } from '../lib/nodeNames';
   import { signInNodeOrOpenManage } from '../lib/nodeSignIn';
   import type { UbusClient } from '../lib/ubus';
   import { isIpv4 } from '../lib/validate';
-  import { toast } from '../lib/toast';
+  import { failText, toast } from '../lib/toast';
 
   const DAY_PILLS = [
     { id: 'Sun', label: 'Su' },
@@ -121,8 +122,12 @@
           controlAt: { kind: 'self' }
         };
       } else {
-        row = null;
+        // Known only from a Monitored AP's reservation (offline): show and edit it there.
+        const res = Object.values(controls).find((r) => r.owner !== gatewayIp && r.reservations?.[normMac]);
+        row = res ? offlineReservationRow(res.reservations[normMac], res.owner) : null;
       }
+      // A device a Monitored AP routes takes its static IP + name from that AP's DHCP.
+      if (row) row = withNodeReservations([row], controls, gatewayIp)[0];
       if (row) {
         draftName = row.name === row.mac ? '' : row.name;
         draftIp = row.reservedIp || row.ip || '';
@@ -171,39 +176,37 @@
     if (typeof window !== 'undefined') window.removeEventListener('keydown', onKey);
   });
 
-  async function doRename() {
+  /** Runs a DHCP-reservation change (name / static IP) on the router that hands out this device's address. */
+  async function onDeviceRouter(change: (client: UbusClient) => Promise<void>, okMsg: string, failMsg: string, info = false) {
     if (!row) return;
+    if (!gate.ok) { toast(gate.reason, 'error'); return; }
+    const mac = row.mac;
     busy = true;
     try {
-      await renameDevice(row.mac, draftName, row.reserveId);
-      toast('Device renamed');
+      await change(clientForTarget(target));
+      toast(okMsg, info ? 'info' : 'success');
       bumpDeviceConfig();
-      await loadTarget(row.mac);
-    } catch { toast('Could not rename device', 'error'); }
+      await loadTarget(mac);
+    } catch (e) { toast(failText(failMsg, e), 'error'); }
     finally { busy = false; }
   }
-  async function doReserve() {
+  function doRename() {
+    if (!row) return;
+    const { mac, reserveId } = row;
+    const name = draftName;
+    void onDeviceRouter((c) => renameDevice(mac, name, reserveId, c), 'Device renamed', 'Could not rename device');
+  }
+  function doReserve() {
     if (!row) return;
     if (!isIpv4(draftIp)) { toast('Enter a valid IPv4 address', 'error'); return; }
-    busy = true;
-    try {
-      await reserveIp(row.mac, draftIp.trim(), row.name, row.reserveId);
-      toast(`Static IP ${draftIp.trim()} saved`);
-      bumpDeviceConfig();
-      await loadTarget(row.mac);
-    } catch { toast('Could not save static IP', 'error'); }
-    finally { busy = false; }
+    const { mac, name, reserveId } = row;
+    const ip = draftIp.trim();
+    void onDeviceRouter((c) => reserveIp(mac, ip, name, reserveId, c), `Static IP ${ip} saved`, 'Could not save static IP');
   }
-  async function doUnreserve() {
+  function doUnreserve() {
     if (!row?.reserveId) return;
-    busy = true;
-    try {
-      await removeReservation(row.reserveId);
-      toast('Static IP removed', 'info');
-      bumpDeviceConfig();
-      await loadTarget(row.mac);
-    } catch { toast('Could not remove static IP', 'error'); }
-    finally { busy = false; }
+    const id = row.reserveId;
+    void onDeviceRouter((c) => removeReservation(id, c), 'Static IP removed', 'Could not remove static IP', true);
   }
 
   /** One change on the router that owns this device's limits; success only once it is re-read there. */
@@ -388,31 +391,6 @@
         </div>
 
         {#if !$session.readOnly}
-          <div class="panel" style="box-shadow:none">
-            <div class="panel-b" style="padding:14px;display:grid;gap:12px">
-              <div>
-                <label class="hint" for="dr-name" style="display:block;margin-bottom:5px">Friendly name</label>
-                <div style="display:flex;gap:6px">
-                  <input id="dr-name" type="text" bind:value={draftName} placeholder="Device name" style="flex:1;min-width:0" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void doRename(); } }} />
-                  <button class="btn sm" type="button" on:click={doRename} disabled={busy}>Save</button>
-                </div>
-              </div>
-
-              <div>
-                <label class="hint" for="dr-ip" style="display:block;margin-bottom:5px">Static IP address</label>
-                <div style="display:flex;gap:6px">
-                  <input id="dr-ip" type="text" class="mono" bind:value={draftIp} placeholder="192.168.1.50" style="flex:1;min-width:0" on:keydown={(e) => { if (e.key === 'Enter' && draftIp.trim() !== (row?.reservedIp || '')) { e.preventDefault(); void doReserve(); } }} />
-                  <button class="btn sm primary" style="min-width:auto;padding:0 12px" type="button" on:click={doReserve} disabled={busy || draftIp.trim() === (row.reservedIp || '')}>Save</button>
-                </div>
-                {#if row.reserveId}
-                  <button class="btn sm danger" style="width:100%;margin-top:8px" type="button" on:click={() => (confirmUnreserve = true)} disabled={busy}>
-                    Delete static IP ({row.reservedIp})
-                  </button>
-                {/if}
-              </div>
-            </div>
-          </div>
-
           {#if !gate.ok}
             <div class="dr-note" role="status">
               <span>{gate.reason}</span>
@@ -421,8 +399,33 @@
               {/if}
             </div>
           {:else if target.kind === 'node'}
-            <p class="dr-note" role="note">Limits for this device are kept on <b>{$nodeNameOf(target.ip, target.ip)}</b>, the router that gives it its network.</p>
+            <p class="dr-note" role="note"><span>Its name, static IP and limits are kept on <b>{$nodeNameOf(target.ip, target.ip)}</b>: that router gives it its network.</span></p>
           {/if}
+
+          <div class="panel" style="box-shadow:none">
+            <div class="panel-b" style="padding:14px;display:grid;gap:12px">
+              <div>
+                <label class="hint" for="dr-name" style="display:block;margin-bottom:5px">Friendly name</label>
+                <div style="display:flex;gap:6px">
+                  <input id="dr-name" type="text" bind:value={draftName} placeholder="Device name" style="flex:1;min-width:0" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void doRename(); } }} />
+                  <button class="btn sm" type="button" on:click={doRename} disabled={busy || !gate.ok}>Save</button>
+                </div>
+              </div>
+
+              <div>
+                <label class="hint" for="dr-ip" style="display:block;margin-bottom:5px">Static IP address</label>
+                <div style="display:flex;gap:6px">
+                  <input id="dr-ip" type="text" class="mono" bind:value={draftIp} placeholder="192.168.1.50" style="flex:1;min-width:0" on:keydown={(e) => { if (e.key === 'Enter' && draftIp.trim() !== (row?.reservedIp || '')) { e.preventDefault(); void doReserve(); } }} />
+                  <button class="btn sm primary" style="min-width:auto;padding:0 12px" type="button" on:click={doReserve} disabled={busy || !gate.ok || draftIp.trim() === (row.reservedIp || '')}>Save</button>
+                </div>
+                {#if row.reserveId}
+                  <button class="btn sm danger" style="width:100%;margin-top:8px" type="button" on:click={() => (confirmUnreserve = true)} disabled={busy || !gate.ok}>
+                    Delete static IP ({row.reservedIp})
+                  </button>
+                {/if}
+              </div>
+            </div>
+          </div>
 
           <!-- Bandwidth limit -->
           <div class="panel" style="box-shadow:none">

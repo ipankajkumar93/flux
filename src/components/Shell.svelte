@@ -10,6 +10,7 @@
   import UnsavedModal from './UnsavedModal.svelte';
   import ChangesBar from './ChangesBar.svelte';
   import ReloginModal from './ReloginModal.svelte';
+  import AskHost from './AskHost.svelte';
   import RebootWait from './RebootWait.svelte';
   import DeviceDrawer from './DeviceDrawer.svelte';
   import PluginHost from './PluginHost.svelte';
@@ -244,5 +245,6 @@
 <Toasts />
 <ConfirmApply />
 <UnsavedModal />
+<AskHost />
 <ReloginModal />
 <RebootWait />

@@ -77,6 +77,21 @@ export const DNS_PRESETS = [
   { id: 'adguard', label: 'AdGuard DNS (94.140.14.14)', servers: ['94.140.14.14', '94.140.15.15'] }
 ];
 
+/** DNS server list typed into a TagInput ("1.1.1.1 1.0.0.1", commas or semicolons allowed). */
+export function splitDnsServers(text: string): string[] {
+  return String(text || '').trim().split(/[\s,;]+/).filter(Boolean);
+}
+
+/**
+ * Which DNS preset button is lit: 'isp' while the provider's DNS is used, a provider whose exact
+ * servers are entered, otherwise 'custom'. Shared by LAN (dnsmasq forwarders) and WAN (peerdns/dns).
+ */
+export function dnsPresetId(useIsp: boolean, servers: string): string {
+  if (useIsp) return 'isp';
+  const typed = splitDnsServers(servers).join(' ');
+  return DNS_PRESETS.find((p) => p.id !== 'isp' && p.servers.join(' ') === typed)?.id ?? 'custom';
+}
+
 const text = (v: unknown): string => (v == null ? '' : String(Array.isArray(v) ? v[0] : v));
 function toArr(v: unknown): string[] {
   if (Array.isArray(v)) return v.map(String).filter(Boolean);

@@ -34,7 +34,6 @@
     exportFleetDevicesJson,
     FLEET_DEFAULT_POLL_MS,
     formatSelfRouterLabel,
-    FLEET_FAST_POLL_MS,
     unlockAllBeacons,
     type FleetBeaconNode,
     type FleetDeviceRow
@@ -42,7 +41,7 @@
   import type { ParentalRule } from '../lib/parental';
   import type { BandwidthLimit } from '../lib/bandwidth';
   import {
-    changeLimits, clientForAp, deviceGate, deviceTarget, limitMaps, limitsAt, loadFleetControls,
+    changeLimits, clientForAp, deviceGate, deviceRouter, deviceTarget, limitMaps, limitsAt, loadFleetControls, withNodeReservations,
     type FleetControls
   } from '../lib/fleetControls';
   import { targetOwner } from '../lib/controlPlacement';
@@ -52,7 +51,7 @@
     inspectedDeviceMac, deviceConfigTick, bumpDeviceConfig,
     pendingDevicesApFilter, session
   } from '../lib/stores';
-  import { toast } from '../lib/toast';
+  import { failText, toast } from '../lib/toast';
   import { nodeNameOf } from '../lib/nodeNames';
 
   type Filter = 'all' | 'online' | 'offline' | 'fixed' | 'parental' | 'limited' | 'blocked';
@@ -91,7 +90,6 @@
   let filter: Filter = 'all';
   let connFilters: Exclude<ConnFilter, 'all'>[] = [];
   let apFilters: string[] = [];
-  let fastPoll = false;
   let pollTimer: ReturnType<typeof setInterval> | undefined;
   let lastUpdatedAt = 0;
 
@@ -118,7 +116,8 @@
       // Limits live on whichever router forwards each device (lib/controlPlacement.ts): read them all.
       controls = await loadFleetControls(snap.gatewayIp, snap.beacons).catch(() => controls);
       const maps = limitMaps(controls);
-      rows = snap.devices.map((d) => ({ ...d, blocked: Boolean(maps.blockedByMac[d.mac.toUpperCase()]) }));
+      // Devices a Monitored AP routes take their static IP + name from that AP's DHCP.
+      rows = withNodeReservations(snap.devices, controls, snap.gatewayIp).map((d) => ({ ...d, blocked: Boolean(maps.blockedByMac[d.mac.toUpperCase()]) }));
       beacons = snap.beacons;
       gatewayIp = snap.gatewayIp;
       selfLabel = snap.selfLabel;
@@ -144,13 +143,12 @@
     }
   }
 
-  function resetPollTimer(triggerImmediate = false) {
+  function resetPollTimer() {
     if (pollTimer) clearInterval(pollTimer);
-    if (triggerImmediate && fastPoll) void load(true);
     pollTimer = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       void load(true);
-    }, fastPoll ? FLEET_FAST_POLL_MS : FLEET_DEFAULT_POLL_MS);
+    }, FLEET_DEFAULT_POLL_MS);
   }
 
   let mounted = false;
@@ -362,19 +360,29 @@
     bumpDeviceConfig();
   }
 
+  /** Router holding this device's DHCP reservation; toasts the reason when it cannot be changed now. */
+  function writableRouter(r: DeviceRow) {
+    const d = deviceRouter(r.mac, controls, r as FleetDeviceRow, gatewayIp, { nodes: beacons, auth: $beaconAuthStates, nameOf: $nodeNameOf });
+    if (!d.gate.ok) { toast(d.gate.reason, 'error'); return null; }
+    return d.client;
+  }
   async function doReserve(r: DeviceRow) {
     const ip = (r.reservedIp ? r.draftIp : r.ip).trim();
     if (!isIpv4(ip)) { toast('Enter a valid IP address (e.g. 192.168.1.50)', 'error'); return; }
+    const client = writableRouter(r);
+    if (!client) return;
     busy = r.mac;
-    try { await reserveIp(r.mac, ip, r.name, r.reserveId); toast(`Static IP ${ip} set for ${r.name}`); notifyOtherScreens(); await load(true); }
-    catch { toast('Could not set the static IP', 'error'); }
+    try { await reserveIp(r.mac, ip, r.name, r.reserveId, client); toast(`Static IP ${ip} set for ${r.name}`); notifyOtherScreens(); await load(true); }
+    catch (e) { toast(failText('Could not set the static IP', e), 'error'); }
     finally { busy = ''; }
   }
   async function doUnreserve(r: DeviceRow) {
     if (!r.reserveId) return;
+    const client = writableRouter(r);
+    if (!client) return;
     busy = r.mac;
-    try { await removeReservation(r.reserveId); toast(`Static IP removed for ${r.name}`, 'info'); notifyOtherScreens(); await load(true); }
-    catch { toast('Could not remove the static IP', 'error'); }
+    try { await removeReservation(r.reserveId, client); toast(`Static IP removed for ${r.name}`, 'info'); notifyOtherScreens(); await load(true); }
+    catch (e) { toast(failText('Could not remove the static IP', e), 'error'); }
     finally { busy = ''; }
   }
   async function confirmUnreserve() {
@@ -414,8 +422,10 @@
   function startRename(r: DeviceRow) { editing = r.mac; draftName = r.name === r.mac ? '' : r.name; }
   async function saveRename(r: DeviceRow) {
     busy = r.mac;
-    try { await renameDevice(r.mac, draftName, r.reserveId); editing = ''; toast('Device renamed'); notifyOtherScreens(); await load(true); }
-    catch { toast('Could not rename the device', 'error'); }
+    const client = writableRouter(r);
+    if (!client) { busy = ''; return; }
+    try { await renameDevice(r.mac, draftName, r.reserveId, client); editing = ''; toast('Device renamed'); notifyOtherScreens(); await load(true); }
+    catch (e) { toast(failText('Could not rename the device', e), 'error'); }
     finally { busy = ''; }
   }
 
@@ -471,12 +481,8 @@
         <button class="btn sm" type="button" disabled={refreshing} on:click={() => load(true)}>
           <span class="spin-ic" class:spinning={refreshing}><Icon name="i-refresh" size={14} /></span> Refresh
         </button>
-        <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);cursor:pointer">
-          <input type="checkbox" bind:checked={fastPoll} on:change={() => resetPollTimer(true)} />
-          5s poll
-        </label>
         <AutoRefreshBadge
-          intervalMs={fastPoll ? FLEET_FAST_POLL_MS : FLEET_DEFAULT_POLL_MS}
+          intervalMs={FLEET_DEFAULT_POLL_MS}
           active={true}
           refreshing={refreshing}
           updatedAt={lastUpdatedAt}
@@ -486,7 +492,7 @@
       </div>
     </div>
     {#if unauthenticatedIps.length > 0 && !$session.readOnly}
-      <div class="caution" style="margin:12px 18px 0;justify-content:space-between;flex-wrap:wrap;gap:8px">
+      <div class="caution" style="margin:12px 18px 0;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
         <span><b>{unauthenticatedIps.length} beacon{unauthenticatedIps.length === 1 ? '' : 's'} not signed in:</b> Sign in to view exact per-AP clients, VLANs &amp; live rates.</span>
         <button class="btn sm primary" type="button" on:click={() => (unlockModalOpen = true)}>Sign in to all beacons</button>
       </div>

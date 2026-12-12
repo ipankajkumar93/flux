@@ -206,6 +206,7 @@ export default {
     const AUTO_MS = 60000;
     let lastUpdatedAt = 0;
     let busy = 0; // steering/roaming saves or a leave in progress
+    let asking = false; // the Leave confirmation popup is open
     let rendering = false;
 
     // Same section as the core <LuciMap> (styles in app.css). OpenWrt 25.12 menus, verified on 25.12.6.
@@ -238,10 +239,10 @@ export default {
     };
 
     // Never swap the card out from under the user: skip a background refresh while they are
-    // interacting (focus inside the card, a save running, or the leave confirmation open).
+    // interacting (focus inside the card, a save running, or the Leave popup open).
     const isInteracting = () => {
       if (busy > 0) return true;
-      if (container.querySelector && container.querySelector('.mx-leave-warn')) return true;
+      if (asking) return true;
       const ae = typeof document !== 'undefined' ? document.activeElement : null;
       return Boolean(ae && ae !== document.body && container.contains && container.contains(ae));
     };
@@ -264,7 +265,10 @@ export default {
     const roleLabel = (r, m) => (r === 'controller' ? 'Gateway' : m === 'monitor' ? 'Monitored AP' : r === 'agent' ? 'Adopted AP' : 'Standalone');
 
     const view = (info, status, nodes, steer) => {
-      const n = (Array.isArray(nodes) ? nodes : []).filter((x) => x.mode !== 'monitor');
+      // A Monitored AP keeps its own Wi-Fi: the Gateway only watches it, so it is not part of the
+      // mesh. List no mesh routers and offer no "Leave Mesh" here; it leaves the network from Beacons.
+      const monitored = status.role === 'agent' && status.mode === 'monitor';
+      const n = monitored ? [] : (Array.isArray(nodes) ? nodes : []).filter((x) => x.mode !== 'monitor');
       const rows = n.length ? n.map((x) => {
         const rowCls = x.self ? 'mx-row-self' : x.role === 'controller' ? 'mx-row-main' : '';
         const roleTxt = roleLabel(x.role, x.mode);
@@ -287,7 +291,7 @@ export default {
         </tr>`;
       }).join('') : `<tr><td colspan="3" style="color:var(--muted);padding:18px">Only this router so far.</td></tr>`;
 
-      const inMesh = status.role === 'controller' || status.role === 'agent';
+      const inMesh = status.role === 'controller' || (status.role === 'agent' && !monitored);
       const engLabel = steer.engine === 'usteer'
         ? ' · usteer'
         : steer.engine === 'dawn'
@@ -346,6 +350,15 @@ export default {
         </div>
       </div>
 
+      ${monitored ? `
+      <div class="panel" style="max-width:720px">
+        <div class="panel-h"><h2>Not part of Mesh Wi-Fi</h2></div>
+        <div class="panel-b">
+          <p style="margin:0 0 6px"><b>This router is a Monitored AP.</b></p>
+          <p class="hint" style="margin:0 0 14px">The Gateway only watches it: it keeps its own Wi-Fi names and settings, so it is not part of the mesh. To leave the Gateway's network, use Beacons on this router or on the Gateway.</p>
+          <button class="btn primary mx-open-beacons" type="button">Open Beacons ›</button>
+        </div>
+      </div>` : `
       <div class="panel" style="max-width:720px">
         <div class="panel-h">
           <h2>Routers in this mesh <span class="cnt-pill">${n.length || 1}</span></h2>
@@ -357,7 +370,7 @@ export default {
           <thead><tr><th>Router</th><th>Role</th><th>Link</th></tr></thead>
           <tbody>${rows}</tbody>
         </table></div>
-      </div>`;
+      </div>`}`;
     };
 
     const setHTML = (html) => { if (alive) container.innerHTML = html; };
@@ -505,6 +518,9 @@ export default {
         });
       }
 
+      const openBeacons = container.querySelector('.mx-open-beacons');
+      if (openBeacons) openBeacons.addEventListener('click', () => { location.hash = 'beacons'; });
+
       const refreshBtn = container.querySelector('.mx-refresh');
       if (refreshBtn) refreshBtn.addEventListener('click', () => { void render(true); });
 
@@ -513,54 +529,43 @@ export default {
         const activeAdopted = (Array.isArray(nodes) ? nodes : []).filter(
           (x) => !x.self && x.role !== 'controller' && x.mode !== 'monitor'
         );
+        const L = api.copy && api.copy.leaveNetwork;
         // `restore`: same choice as the Leave dialog on Beacons (go back to the pre-Adopt backup).
         const doLeave = async (restore) => {
           leave.disabled = true;
           busy++;
           try {
             const r = await api.ubus.call('flux.mesh', 'leave', { restore_snapshot: restore });
-            api.toast(restore ? `Left the mesh and restored pre-Adopt settings.${r && r.note ? ' ' + r.note : ''}` : 'Left the mesh');
+            const done = status.role === 'agent' && L ? L.left(restore) : restore ? 'Left the mesh and restored pre-Adopt settings.' : 'Left the mesh';
+            api.toast(`${done}${r && r.note ? ' ' + r.note : ''}`);
             busy--; render();
           }
-          catch { busy = Math.max(0, busy - 1); leave.disabled = false; api.toast('Could not leave the mesh'); }
+          catch { busy = Math.max(0, busy - 1); leave.disabled = false; api.toast(status.role === 'agent' ? 'Could not leave the network' : 'Could not leave the mesh'); }
         };
-        // Every leave states its consequence first (AGENTS.md §6: destructive actions need confirmation).
+        // Every leave states its consequence first (AGENTS.md §6), in the same popup as Beacons.
         const gwOrphans = status.role === 'controller' && activeAdopted.length > 0;
         const canRestore = status.role === 'agent' && status.mode !== 'monitor' && Boolean(info && info.snapshot_available);
-        const list = activeAdopted.map((x) => esc(x.name || x.ip || 'Beacon')).join(', ');
-        const msg = gwOrphans
-          ? `<b>${activeAdopted.length} Adopted AP${activeAdopted.length === 1 ? '' : 's'} still online:</b> ${list}. They will become orphaned and stop receiving Wi-Fi syncs if this Gateway leaves.`
-          : status.role === 'agent'
-            ? '<b>Leave the mesh?</b> This router keeps its current Wi-Fi names, passwords and IP address, but stops receiving Wi-Fi updates from the Gateway and fast roaming between routers is turned off. The Gateway drops it from Beacons.'
-            : '<b>Leave the mesh?</b> Fast roaming between routers is turned off on this router.';
-        let warn = container.querySelector('.mx-leave-warn');
-        if (!warn) {
-          warn = document.createElement('div');
-          warn.className = 'caution mx-leave-warn';
-          warn.setAttribute('role', 'alert');
-          warn.style.cssText = 'margin:12px 16px;justify-content:space-between;flex-wrap:wrap;gap:10px';
-          warn.innerHTML = `
-            <span>${msg}${canRestore ? `
-              <label style="display:flex;gap:8px;align-items:flex-start;margin-top:8px;font-weight:400">
-                <input type="checkbox" class="mx-leave-restore" style="margin-top:3px" />
-                <span>Also reset to pre-Adopt backup settings (overwrites current Wi-Fi, firewall &amp; DHCP — keeps a non-conflicting LAN IP).</span>
-              </label>` : ''}</span>
-            <span style="display:flex;gap:8px">
-              <button type="button" class="btn sm mx-leave-cancel">Cancel</button>
-              <button type="button" class="btn sm danger mx-leave-confirm">${gwOrphans ? 'Leave anyway' : 'Leave mesh'}</button>
-            </span>`;
-          const tbl = container.querySelector('.panel:last-of-type .panel-h');
-          if (tbl && tbl.parentNode) tbl.parentNode.insertBefore(warn, tbl.nextSibling);
-          else container.prepend(warn);
-          warn.querySelector('.mx-leave-cancel')?.addEventListener('click', () => warn?.remove());
-          warn.querySelector('.mx-leave-confirm')?.addEventListener('click', () => {
-            // Read the choice before the panel (and its checkbox) is removed.
-            const restore = Boolean(warn?.querySelector('.mx-leave-restore')?.checked);
-            warn?.remove();
-            void doLeave(restore);
-          });
-          warn.querySelector('.mx-leave-confirm')?.focus();
-        }
+        const list = activeAdopted.map((x) => x.name || x.ip || 'Beacon').join(', ');
+        const opts = status.role === 'agent' && L
+          ? {
+              title: L.title,
+              confirmLabel: L.confirmLabel,
+              paragraphs: [L.adopted(status.gateway_ip || '192.168.1.1'), L.limitsNote],
+              checkbox: canRestore ? L.restoreLabel : '',
+              checkboxHint: canRestore ? L.restoreHint : ''
+            }
+          : {
+              title: 'Leave the mesh?',
+              confirmLabel: gwOrphans ? 'Leave anyway' : 'Leave mesh',
+              paragraphs: gwOrphans
+                ? [`${activeAdopted.length} Adopted AP${activeAdopted.length === 1 ? '' : 's'} still online: ${list}. They will become orphaned and stop receiving Wi-Fi syncs if this Gateway leaves.`]
+                : ['Fast roaming between routers is turned off on this router.']
+            };
+        if (typeof api.ask !== 'function') { api.toast('Update Flux to leave from this page, or use Beacons.'); return; }
+        asking = true;
+        let res;
+        try { res = await api.ask({ ...opts, danger: true }); } finally { asking = false; }
+        if (res && res.confirmed) void doLeave(Boolean(res.checked));
       });
     }
 

@@ -1125,6 +1125,7 @@ case "$1" in
   "join": { "code": "", "pin": "", "monitor": false, "ntp_sync": true, "country_sync": true },
   "leave": { "restore_snapshot": false },
   "restore_snapshot": {},
+  "save_snapshot": {},
   "remove_node": { "ip": "" },
   "sync_wifi": { "payload": {} },
   "apply": {}
@@ -1973,6 +1974,26 @@ EOF
 				json_init; json_add_boolean ok 1; json_add_string role standalone
 				[ -n "$RESTORE_NOTE" ] && json_add_string note "$RESTORE_NOTE"
 				json_dump
+				;;
+
+			save_snapshot)
+				# Take the pre-Adopt backup now, before the UI converts a Monitored AP's network for
+				# Adopted mode (set_mode adopt runs only after that conversion is kept, too late to
+				# capture the original WAN/DHCP/firewall setup). Replaces an older backup: outside
+				# Adopted mode the current settings are the ones to return to. Refused while Adopted,
+				# so the real pre-Adopt backup is never overwritten with Adopted-era settings.
+				cur_role="$(uci -q get $CFG.mesh.role 2>/dev/null)"
+				cur_mode="$(uci -q get $CFG.mesh.mode 2>/dev/null)"
+				if [ "$cur_role" = "agent" ] && [ "$cur_mode" != "monitor" ]; then
+					json_init; json_add_boolean ok 0; json_add_string message "This router is an Adopted AP; its pre-Adopt backup is kept as it is."; json_dump
+				else
+					rm -rf "$SNAP_DIR" 2>/dev/null || true
+					if _save_pre_adopt_snapshot && [ -f "$SNAP_DIR/network" ]; then
+						json_init; json_add_boolean ok 1; json_dump
+					else
+						json_init; json_add_boolean ok 0; json_add_string message "Could not save the router's current settings as a backup."; json_dump
+					fi
+				fi
 				;;
 
 			restore_snapshot)

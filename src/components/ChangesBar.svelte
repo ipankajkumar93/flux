@@ -37,7 +37,7 @@
 
   onMount(() => {
     window.addEventListener('keydown', onKey);
-    void findExternalUciChanges();
+    void findExternalUciChanges().catch(() => { /* indicator only; applies check again and fail closed */ });
     return () => window.removeEventListener('keydown', onKey);
   });
 

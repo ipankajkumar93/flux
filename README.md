@@ -114,7 +114,7 @@ Add extra OpenWrt routers to your home network from the **Beacons** screen and m
 </table>
 
 <details>
-<summary><b>More screenshots in tab order (Mesh, WAN, LAN, Segments, Speed, QoS, Parental, VPN, Doctor, Software, LEDs &amp; Setup)</b></summary>
+<summary><b>More screenshots in tab order (Mesh, WAN, LAN, Segments, Speed, QoS, Parental, VPN, Doctor, Software, LEDs, Setup &amp; Beacons)</b></summary>
 
 <table>
   <tr>
@@ -143,7 +143,7 @@ Add extra OpenWrt routers to your home network from the **Beacons** screen and m
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/wizard.png" alt="Guided Setup Wizard"><br><b>Guided Setup Wizard.</b> 4-step router onboarding for hostname, timezone, WAN, and Wi-Fi.</td>
-    <td width="50%"></td>
+    <td width="50%"><img src="docs/screenshots/beacons.png" alt="Beacons"><br><b>Beacons.</b> Every access point from the Gateway: Adopted and Monitored APs, sync and update status, and per-router management.</td>
   </tr>
 </table>
 

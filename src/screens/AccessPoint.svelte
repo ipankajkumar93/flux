@@ -111,7 +111,7 @@
     if (lanProto !== 'static') return '';
     if (!isIpv4(lanIp)) return 'Enter a valid IPv4 address for this Access Point (e.g. 192.168.1.2).';
     if (!isNetmask(lanNetmask)) return 'Enter a valid subnet mask (e.g. 255.255.255.0).';
-    if (lanGateway.trim() && !isIpv4(lanGateway)) return 'Gateway IP must be a valid IPv4 address.';
+    if (lanGateway.trim() && !isIpv4(lanGateway)) return 'Gateway address must be a valid IPv4 address.';
     const badDns = lanDns.trim().split(/[\s,;]+/).filter(Boolean).find((d) => !isIpv4(d) && !isIpv6(d));
     if (badDns) return `"${badDns}" is not a valid DNS IP.`;
     return '';
@@ -199,7 +199,7 @@
   async function submitRouter() {
     if (!st) return;
     if (!isIpv4(restoreIp) || !isNetmask(restoreMask)) {
-      toast('Enter a valid Router IP and Subnet mask.', 'error');
+      toast('Enter a valid router address and subnet mask.', 'error');
       return;
     }
     busy = true;
@@ -273,7 +273,7 @@
       <div class="panel-h"><h2>Wired Access Point Settings</h2><span class="sub">Dumb AP</span></div>
       <div class="panel-b">
         <div class="form-row">
-          <div class="lbl">IP address on main network<Help text="Fixed IP is easiest so you always know which URL opens Flux. Automatic uses DHCP from your Gateway." /></div>
+          <div class="lbl">Router address on main network<Help text="Fixed IP is easiest so you always know which URL opens Flux. Automatic uses DHCP from your Gateway." /></div>
           <div class="ctl">
             <select bind:value={lanProto} disabled={$session.readOnly}>
               <option value="static">Fixed IP (Recommended)</option>
@@ -283,9 +283,9 @@
         </div>
 
         {#if lanProto === 'static'}
-          <div class="form-row"><div class="lbl">AP IP address</div><div class="ctl"><input type="text" class="mono" bind:value={lanIp} placeholder="192.168.1.2" disabled={$session.readOnly} /><span class="hint">Pick an unused IP on your Gateway’s subnet</span></div></div>
+          <div class="form-row"><div class="lbl">Router address</div><div class="ctl"><input type="text" class="mono" bind:value={lanIp} placeholder="192.168.1.2" disabled={$session.readOnly} /><span class="hint">Pick an unused IP on your Gateway’s subnet</span></div></div>
           <div class="form-row"><div class="lbl">Subnet mask</div><div class="ctl"><input type="text" class="mono" bind:value={lanNetmask} disabled={$session.readOnly} /></div></div>
-          <div class="form-row"><div class="lbl">Gateway IP</div><div class="ctl"><input type="text" class="mono" bind:value={lanGateway} placeholder="192.168.1.1" disabled={$session.readOnly} /></div></div>
+          <div class="form-row"><div class="lbl">Gateway address</div><div class="ctl"><input type="text" class="mono" bind:value={lanGateway} placeholder="192.168.1.1" disabled={$session.readOnly} /></div></div>
           <div class="form-row"><div class="lbl">DNS server(s)</div><div class="ctl"><TagInput bind:value={lanDns} sep=", " placeholder="192.168.1.1" validate={(v) => isIpv4(v) || isIpv6(v)} disabled={$session.readOnly} /></div></div>
         {/if}
 
@@ -395,7 +395,7 @@
 
         {#if wirelessType === 'wds'}
           <div class="form-row">
-            <div class="lbl">AP IP address mode</div>
+            <div class="lbl">Router address on main network</div>
             <div class="ctl">
               <select bind:value={lanProto} disabled={$session.readOnly}>
                 <option value="static">Fixed IP (Recommended)</option>
@@ -404,8 +404,8 @@
             </div>
           </div>
           {#if lanProto === 'static'}
-            <div class="form-row"><div class="lbl">AP IP address</div><div class="ctl"><input type="text" class="mono" bind:value={lanIp} placeholder="192.168.1.2" /></div></div>
-            <div class="form-row"><div class="lbl">Gateway</div><div class="ctl"><input type="text" class="mono" bind:value={lanGateway} placeholder="192.168.1.1" /></div></div>
+            <div class="form-row"><div class="lbl">Router address</div><div class="ctl"><input type="text" class="mono" bind:value={lanIp} placeholder="192.168.1.2" /></div></div>
+            <div class="form-row"><div class="lbl">Gateway address</div><div class="ctl"><input type="text" class="mono" bind:value={lanGateway} placeholder="192.168.1.1" /></div></div>
           {/if}
         {/if}
 
@@ -436,7 +436,7 @@
           Restores this device as a full router: turns on DHCP server on LAN, re-enables WAN / IPv6 / Firewall, removes any AP wireless uplink, and detaches any bridged WAN port back to WAN.
         </p>
         <div class="form-row">
-          <div class="lbl">Router LAN IP</div>
+          <div class="lbl">Router address</div>
           <div class="ctl" style="flex-direction:column;align-items:flex-start;gap:4px">
             <input type="text" class="mono" bind:value={restoreIp} disabled={$session.readOnly} />
             {#if st.currentMode !== 'router' && st.lanGateway && restoreIp.trim() === st.lanGateway.trim()}

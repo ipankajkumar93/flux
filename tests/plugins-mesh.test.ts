@@ -112,19 +112,12 @@ test('mesh.js plugin renders controller/standalone views, handles join validatio
     get innerHTML() { return html; },
     set innerHTML(v: string) { html = v; },
     querySelector: (sel: string) => ctrlEls[sel] ?? null,
-    prepend: (el: any) => { ctrlEls['.mx-leave-warn'] = el; }
   };
-  // Minimal DOM for the leave confirmation strip (mesh.js builds it with document.createElement).
-  const warnBtns = new Map<string, (...args: any[]) => any>();
-  let warnHtml = '';
-  (globalThis as any).document = {
-    hidden: false,
-    createElement: () => ({
-      style: {}, setAttribute: () => {}, remove: () => { delete ctrlEls['.mx-leave-warn']; },
-      set innerHTML(v: string) { warnHtml = v; }, get innerHTML() { return warnHtml; },
-      querySelector: (sel: string) => ({ focus: () => {}, addEventListener: (_e: string, fn: any) => warnBtns.set(sel, fn) })
-    })
-  };
+  // Leave asks through the host popup (api.ask); record what it was asked and answer "confirm".
+  const asked: any[] = [];
+  let answerConfirm = false;
+  const ask = async (o: any) => { asked.push(o); return { confirmed: answerConfirm, checked: false }; };
+  (globalThis as any).document = { hidden: false };
   let leftMeshCalls = 0;
   cleanup = meshPlugin.mount(ctrlContainer, {
     ubus: {
@@ -143,7 +136,8 @@ test('mesh.js plugin renders controller/standalone views, handles join validatio
         return {};
       }
     },
-    toast: (m: string) => toasts.push(m)
+    toast: (m: string) => toasts.push(m),
+    ask
   });
   await new Promise((r) => setTimeout(r, 20));
   assert.doesNotMatch(html, /<h2>Role<\/h2>/);
@@ -154,9 +148,11 @@ test('mesh.js plugin renders controller/standalone views, handles join validatio
   assert.doesNotMatch(html, /mx-code/);
   assert.match(html, /class="btn sm danger mx-leave"[^>]*>Leave Mesh<\/button>/);
   await ctrlHandlers.get('.mx-leave')?.();
-  assert.equal(leftMeshCalls, 0, 'Leave must ask for confirmation first');
-  assert.match(warnHtml, /Leave the mesh\?|Leave mesh/);
-  await warnBtns.get('.mx-leave-confirm')?.();
+  assert.equal(leftMeshCalls, 0, 'Cancel in the popup leaves nothing');
+  assert.equal(asked[0]?.title, 'Leave the mesh?');
+  assert.equal(asked[0]?.danger, true);
+  answerConfirm = true;
+  await ctrlHandlers.get('.mx-leave')?.();
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(leftMeshCalls, 1);
   if (typeof cleanup === 'function') cleanup();
@@ -231,7 +227,7 @@ test('Beacons.svelte hosts two-step Adopt/Monitor modal, Beacons in network list
   assert.match(beaconsSrc, /Beacons in network/);
   assert.match(beaconsSrc, /Monitored AP/);
   assert.match(beaconsSrc, />Manage</);
-  assert.match(beaconsSrc, />Remove</);
+  assert.match(beaconsSrc, /\{isAgent \? 'Leave' : 'Remove'\}/, 'Gateway rows say Remove; on a joined router the same button leaves');
   assert.match(beaconsSrc, /monitor_join/);
   assert.match(beaconsSrc, /applyWiredAp/);
   assert.match(beaconsSrc, /startRollbackConfirm/);
@@ -559,10 +555,41 @@ test('Mesh Wi-Fi page shows one "Where to verify in LuCI" section', () => {
   assert.match(readFileSync(join(process.cwd(), 'public/plugins/mesh/mesh.js'), 'utf8'), /luciMap\(\)/);
 });
 
-test('Mesh Wi-Fi Leave offers the same pre-Adopt restore as the Beacons Leave dialog', () => {
+test('Mesh Wi-Fi Leave on an Adopted AP uses the Beacons popup: same wording, same pre-Adopt restore', async () => {
   const src = readFileSync(join(process.cwd(), 'public/plugins/mesh/mesh.js'), 'utf8');
-  assert.match(src, /canRestore = status\.role === 'agent' && status\.mode !== 'monitor' && Boolean\(info && info\.snapshot_available\)/);
-  assert.match(src, /'leave', \{ restore_snapshot: restore \}/);
-  // The choice is read before the confirmation panel (holding the checkbox) is removed.
-  assert.match(src, /const restore = Boolean\(warn\?\.querySelector\('\.mx-leave-restore'\)\?\.checked\);\s*warn\?\.remove\(\);/);
+  assert.doesNotMatch(src, /mx-leave-warn|createElement/, 'no inline confirmation card');
+  const { LEAVE_NETWORK } = await import('../src/lib/leaveNetwork');
+  const { default: meshPlugin } = await import('../public/plugins/mesh/mesh.js' as any);
+  const handlers = new Map<string, any>();
+  const els: Record<string, any> = {};
+  for (const sel of ['.mx-roam', '.mx-refresh', '.mx-leave']) els[sel] = { style: {}, disabled: false, addEventListener: (_e: string, fn: any) => handlers.set(sel, fn) };
+  let html = '';
+  const container: any = { get innerHTML() { return html; }, set innerHTML(v: string) { html = v; }, querySelector: (sel: string) => els[sel] ?? null };
+  (globalThis as any).document = { hidden: false };
+  const asked: any[] = [];
+  const leaves: any[] = [];
+  const toasts: string[] = [];
+  const cleanup = meshPlugin.mount(container, {
+    ubus: { call: async (obj: string, method: string, args: any) => {
+      if (obj === 'flux.mesh' && method === 'status') return { role: 'agent', mode: 'adopt', gateway_ip: '192.168.1.1' };
+      if (obj === 'flux.mesh' && method === 'info') return { snapshot_available: true };
+      if (obj === 'flux.mesh' && method === 'nodes') return { nodes: [] };
+      if (obj === 'flux.mesh' && method === 'leave') { leaves.push(args); return { ok: true }; }
+      return {};
+    } },
+    toast: (m: string) => toasts.push(m),
+    ask: async (o: any) => { asked.push(o); return { confirmed: true, checked: true }; },
+    copy: { leaveNetwork: LEAVE_NETWORK }
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  await handlers.get('.mx-leave')?.();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(asked[0].title, LEAVE_NETWORK.title);
+  assert.equal(asked[0].confirmLabel, LEAVE_NETWORK.confirmLabel);
+  assert.deepEqual(asked[0].paragraphs, [LEAVE_NETWORK.adopted('192.168.1.1'), LEAVE_NETWORK.limitsNote]);
+  assert.equal(asked[0].checkboxHint, LEAVE_NETWORK.restoreHint, 'hint under the checkbox, as on Beacons');
+  assert.equal(asked[0].checkbox, LEAVE_NETWORK.restoreLabel);
+  assert.deepEqual(leaves, [{ restore_snapshot: true }]);
+  assert.equal(toasts.at(-1), LEAVE_NETWORK.left(true));
+  if (typeof cleanup === 'function') cleanup();
 });

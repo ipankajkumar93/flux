@@ -4,7 +4,8 @@
 import { defaultUbusClient, type UbusClient } from './ubus';
 import { getBeaconClient } from './beaconSession';
 import { clearDevice, loadParental, type ParentalRule } from './parental';
-import { loadBlockRules, type BlockRule } from './devices';
+import { loadBlockRules, loadReservations, type BlockRule, type Reservation } from './devices';
+import type { FleetDeviceRow } from './fleet';
 import { loadBandwidthState, removeBandwidthLimit, type BandwidthLimit } from './bandwidth';
 import {
   controlGate, targetOwner, withExistingOwner, type ControlGate, type ControlTarget
@@ -17,6 +18,8 @@ export interface RouterControls {
   blocks: Record<string, BlockRule>;
   bw: Record<string, BandwidthLimit>;
   flowOffloading: boolean;
+  /** Static IPs + friendly names (DHCP hosts) this router hands out. */
+  reservations: Record<string, Reservation>;
 }
 
 /** Limits keyed by owner router IP. */
@@ -45,17 +48,19 @@ export function clientForTarget(target: ControlTarget): UbusClient {
 }
 
 export async function loadRouterControls(owner: string, client: UbusClient): Promise<RouterControls> {
-  const [parental, blocks, bwState] = await Promise.all([
+  const [parental, blocks, bwState, reservations] = await Promise.all([
     loadParental(client),
     loadBlockRules(client),
-    loadBandwidthState(client)
+    loadBandwidthState(client),
+    loadReservations(client).catch(() => [] as Reservation[])
   ]);
   return {
     owner,
     parental,
     blocks: Object.fromEntries(blocks.map((b) => [b.mac, b])),
     bw: bwState.limits,
-    flowOffloading: bwState.flowOffloading
+    flowOffloading: bwState.flowOffloading,
+    reservations: Object.fromEntries(reservations.map((r) => [r.mac, r]))
   };
 }
 
@@ -149,7 +154,9 @@ export function deviceTarget(
   row: { online: boolean; controlAt?: ControlTarget } | undefined,
   selfIp: string
 ): ControlTarget {
-  return withExistingOwner(row?.controlAt ?? { kind: 'self' }, Boolean(row?.online), ownersOf(controls, mac), selfIp);
+  const m = mac.toUpperCase();
+  const reservedOn = Object.values(controls).filter((r) => r.reservations?.[m]).map((r) => r.owner);
+  return withExistingOwner(row?.controlAt ?? { kind: 'self' }, Boolean(row?.online), [...new Set([...ownersOf(controls, mac), ...reservedOn])], selfIp);
 }
 
 /** Whether the owner router can be changed now (names, reachability and sign-in passed in explicitly). */
@@ -213,4 +220,58 @@ export async function loadLimitMaps(
   nodes: { ip: string; authenticated: boolean; reachable: boolean }[]
 ): Promise<LimitMaps> {
   return limitMaps(await loadFleetControls(selfIp, nodes));
+}
+
+/**
+ * Friendly name + static IP for devices a node routes come from that node's DHCP (it hands out
+ * their addresses; the Gateway's reservations do nothing for them). Pure: returns new rows.
+ * Rows the Gateway serves keep the Gateway's reservation; node reservations for devices that are
+ * offline are added as offline rows so they can still be edited or removed.
+ */
+export function withNodeReservations(rows: FleetDeviceRow[], controls: FleetControls, selfIp: string): FleetDeviceRow[] {
+  const seen = new Set(rows.map((r) => r.mac.toUpperCase()));
+  const looksAuto = (name: string, row: FleetDeviceRow) => !name || name === row.mac || name === row.ip;
+  const out = rows.map((row) => {
+    const owner = targetOwner(deviceTarget(row.mac, controls, row, selfIp), selfIp);
+    if (owner === selfIp) return row;
+    const res = controls[owner]?.reservations?.[row.mac.toUpperCase()];
+    return {
+      ...row,
+      reservedIp: res?.ip || null,
+      reserveId: res?.id || null,
+      draftIp: res?.ip || row.ip,
+      name: res?.name && looksAuto(row.name, row) ? res.name : row.name
+    };
+  });
+  for (const r of Object.values(controls)) {
+    if (r.owner === selfIp) continue;
+    for (const res of Object.values(r.reservations ?? {})) {
+      if (seen.has(res.mac)) continue;
+      seen.add(res.mac);
+      out.push(offlineReservationRow(res, r.owner));
+    }
+  }
+  return out;
+}
+
+/** A device known only from a node's reservation (not connected right now). */
+export function offlineReservationRow(res: Reservation, owner: string): FleetDeviceRow {
+  return {
+    mac: res.mac, name: res.name || res.mac, ip: res.ip, online: false, band: '?', signal: 0, kind: 'd-generic',
+    reservedIp: res.ip || null, reserveId: res.id, draftIp: res.ip, blocked: false, blockId: null,
+    apIp: 'offline', apName: 'Offline', vlanId: '—', portLabel: '', linkSpeedMbps: null,
+    downMbps: null, upMbps: null, rxBytes: null, txBytes: null, controlAt: { kind: 'node', ip: owner }
+  };
+}
+
+/** Where a device's per-device settings (limits, static IP, name) live, the client for it, and whether it can be changed now. */
+export function deviceRouter(
+  mac: string,
+  controls: FleetControls,
+  row: { online: boolean; controlAt?: ControlTarget } | undefined,
+  selfIp: string,
+  gateCtx: Parameters<typeof deviceGate>[1]
+): { target: ControlTarget; client: UbusClient; gate: ControlGate } {
+  const target = deviceTarget(mac, controls, row, selfIp);
+  return { target, client: clientForTarget(target), gate: deviceGate(target, gateCtx) };
 }

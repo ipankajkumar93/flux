@@ -57,7 +57,8 @@ test('Shell defers background work and uses LazyScreen; nav + hub tabs prefetch 
   }
   const lazy = read('src/components/LazyScreen.svelte');
   assert.match(lazy, /setTimeout\(\(\) => \{ if \(run === seq && !comp\) showSkeleton = true; \}, 150\)/, 'no skeleton flicker under 150 ms');
-  assert.match(lazy, />Retry<\/button>/);
+  assert.match(lazy, /failure === 'updated' \? 'Reload' : 'Retry'/);
+  assert.match(lazy, /guardNavigation\(\(\) => location\.reload\(\)\)/, 'Retry after a failed module reloads (unsaved edits guarded)');
 });
 
 test('Overview and Devices render their last session snapshot instantly, cleared on logout', () => {

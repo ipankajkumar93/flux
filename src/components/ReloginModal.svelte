@@ -38,7 +38,7 @@
 </script>
 
 {#if $reloginRequired}
-  <div class="overlay">
+  <div class="overlay rl-overlay">
     <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="rl-title">
       <form on:submit|preventDefault={submit}>
         <div class="rl-head">
@@ -67,6 +67,8 @@
 {/if}
 
 <style>
+  /* Above every other dialog (unsaved-changes prompt, wizards): nothing else works until the session is back. */
+  .rl-overlay { z-index: 130; }
   .dlg { width: min(420px, 94vw); max-height: 92vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; box-shadow: 0 30px 80px -20px rgba(0,0,0,.5); }
   .rl-head { display: flex; gap: 12px; align-items: center; margin-bottom: 16px; }
   .rl-head h3 { margin: 0; font-size: 18px; }

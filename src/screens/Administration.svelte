@@ -10,12 +10,12 @@
   import LedDeviceSelect from '../components/LedDeviceSelect.svelte';
   import {
     loadSystem, saveSystem, setPassword, reboot, loadTimezones, getLocalTime, syncTimeWithBrowser,
-    loadNtp, saveNtp, loadSsh, saveSsh, loadHttpsRedirect, setHttpsRedirect, loadLeds, loadLedNetDevices, setAllLeds, saveLed,
+    loadNtp, saveNtp, loadSsh, saveSsh, sshLockoutProblem, loadHttpsRedirect, setHttpsRedirect, loadLeds, loadLedNetDevices, setAllLeds, saveLed,
     TIMEZONES, normalizeTimezoneChoice, loadRebootSchedule, saveRebootSchedule, loadDefaultPage, setDefaultPage,
     type SysCfg, type TzEntry, type SshCfg, type LedCfg, type LedNetDeviceOption, type RebootSchedule
   } from '../lib/system';
   import { isIntIn, passwordProblem } from '../lib/validate';
-  import { toast } from '../lib/toast';
+  import { failText, toast } from '../lib/toast';
   import { startRollbackConfirm } from '../lib/confirm';
   import { session, go, bumpDeviceConfig } from '../lib/stores';
   import { call } from '../lib/ubus';
@@ -134,13 +134,13 @@
       toast('System settings applied');
       return true;
     }
-    catch { toast('Could not apply changes', 'error'); return false; }
+    catch (e) { toast(failText('Could not apply changes', e), 'error'); return false; }
     finally { busy = false; }
   }
   async function syncTime() {
     busy = true;
     try { await syncTimeWithBrowser(); routerTime = await getLocalTime(); toast('Router clock synced'); }
-    catch { toast('Could not sync router time', 'error'); }
+    catch (e) { toast(failText('Could not sync router time', e), 'error'); }
     finally { busy = false; }
   }
   async function applyNtp(): Promise<boolean> {
@@ -150,14 +150,14 @@
       ntpOrig = JSON.stringify({ enabled: ntpEnabled, servers: ntpServers });
       toast('NTP time servers updated');
       return true;
-    } catch { toast('Could not update NTP settings', 'error'); return false; }
+    } catch (e) { toast(failText('Could not update NTP settings', e), 'error'); return false; }
     finally { busy = false; }
   }
   async function toggleHome(e: Event) {
     const el = e.target as HTMLInputElement;
     homeBusy = true;
     try { await setDefaultPage(el.checked); home = el.checked; toast(home ? 'Flux is now the default page' : 'Default page restored'); }
-    catch { el.checked = home; toast('Could not change default page', 'error'); }
+    catch (e) { el.checked = home; toast(failText('Could not change default page', e), 'error'); }
     finally { homeBusy = false; }
   }
   async function toggleHttps(e: Event) {
@@ -189,7 +189,7 @@
     if (pw1 !== pw2) { toast('Passwords do not match', 'error'); return false; }
     busy = true;
     try { await setPassword(pw1); pw1 = pw2 = ''; toast('Router password changed'); return true; }
-    catch { toast('Could not change password (needs rpcd-mod-luci)', 'error'); return false; }
+    catch (e) { toast(failText('Could not change password', e), 'error'); return false; }
     finally { busy = false; }
   }
   async function applySsh(): Promise<boolean> {
@@ -197,19 +197,19 @@
     if (!isIntIn(ssh.port, 1, 65535)) { toast('SSH port must be between 1 and 65535', 'error'); return false; }
     busy = true;
     try { await saveSsh(ssh); sshOrig = JSON.stringify(ssh); toast('SSH settings saved'); return true; }
-    catch { toast('Could not save SSH settings', 'error'); return false; }
+    catch (e) { toast(failText('Could not save SSH settings', e), 'error'); return false; }
     finally { busy = false; }
   }
   async function toggleLeds(on: boolean) {
     busy = true;
     try { await setAllLeds(on); toast(on ? 'Status LEDs turned on' : 'Status LEDs turned off (Night mode)'); await load(); }
-    catch { toast('Could not update LEDs', 'error'); }
+    catch (e) { toast(failText('Could not update LEDs', e), 'error'); }
     finally { busy = false; }
   }
   async function saveSingleLed(led: LedCfg) {
     busy = true;
     try { await saveLed(led); toast(`LED "${led.name}" updated`); await load(); }
-    catch { toast(`Could not save LED "${led.name}"`, 'error'); }
+    catch (e) { toast(failText(`Could not save LED "${led.name}"`, e), 'error'); }
     finally { busy = false; }
   }
   async function applySchedule(): Promise<boolean> {
@@ -219,7 +219,7 @@
       schedOrig = JSON.stringify(sched);
       toast(sched.enabled ? 'Scheduled reboot saved' : 'Scheduled reboot turned off');
       return true;
-    } catch { toast('Could not save schedule', 'error'); return false; }
+    } catch (e) { toast(failText('Could not save schedule', e), 'error'); return false; }
     finally { schedBusy = false; }
   }
   onDestroy(registerUnsavedGuard({
@@ -251,7 +251,7 @@
   async function doReboot() {
     confirmReboot = false; busy = true;
     try { await reboot(); }
-    catch { toast('Could not reboot router', 'error'); }
+    catch (e) { toast(failText('Could not reboot router', e), 'error'); }
     finally { busy = false; }
   }
 </script>
@@ -325,7 +325,8 @@
           <div class="lbl">Authorized SSH Keys<Help text="Public keys (~/.ssh/id_ed25519.pub) allowed to log in without a password." /></div>
           <div class="ctl" style="flex:1"><textarea rows="3" bind:value={ssh.keys} placeholder="ssh-ed25519 AAAA…" disabled={$session.readOnly}></textarea></div>
         </div>
-        {#if !$session.readOnly}<div class="form-actions"><button class="btn primary" on:click={applySsh} disabled={busy}>Save SSH</button></div>{/if}
+        {#if sshLockoutProblem(ssh)}<div class="top-banner banner-warn" role="alert" style="margin:0 0 12px">{sshLockoutProblem(ssh)}</div>{/if}
+        {#if !$session.readOnly}<div class="form-actions"><button class="btn primary" on:click={applySsh} disabled={busy || Boolean(sshLockoutProblem(ssh))}>Save SSH</button></div>{/if}
       </div>
     </div>
   {/if}

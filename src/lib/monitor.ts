@@ -367,7 +367,7 @@ export async function saveMonitorConfig(cfg: MonitorConfig): Promise<void> {
   const err = validateMonitorConfig(cfg);
   if (err) throw new Error(err);
 
-  const ext = await findExternalUciChanges(['flux']).catch(() => ({}));
+  const ext = await findExternalUciChanges(['flux']);
   if (Object.keys(ext).length > 0) {
     throw new Error('Pending LuCI changes exist in /etc/config/flux. Review or discard them before modifying monitoring settings.');
   }

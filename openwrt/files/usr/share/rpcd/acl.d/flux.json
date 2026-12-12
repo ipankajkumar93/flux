@@ -77,7 +77,7 @@
         "luci": ["setPassword", "setLocaltime"],
         "session": ["destroy"],
         "hostapd.*": ["del_client"],
-        "flux.mesh": ["set_roaming", "set_role", "set_mode", "join", "leave", "apply", "rotate_pin", "sync_wifi", "restore_snapshot", "remove_node"],
+        "flux.mesh": ["set_roaming", "set_role", "set_mode", "join", "leave", "apply", "rotate_pin", "sync_wifi", "restore_snapshot", "save_snapshot", "remove_node"],
         "flux.ap": ["probe", "call"],
         "flux.monitor": ["probe_now", "run_speedtest", "clear_history"]
       },

@@ -4,7 +4,8 @@
   //  * loading        -> skeleton, but only if it takes longer than 150 ms (no flicker on fast loads);
   //  * failed         -> plain-language error with Retry (e.g. router rebooted mid-navigation).
   import { onDestroy } from 'svelte';
-  import { cachedScreen, loadScreen, type ScreenLoader } from '../lib/screenCache';
+  import { cachedScreen, isModuleLoadError, loadScreen, routerServesFlux, type ScreenLoader } from '../lib/screenCache';
+  import { guardNavigation } from '../lib/unsaved';
   import { GATEWAY_ONLY_PAGES } from '../lib/nav';
   import { isAdoptedAp } from '../lib/meshMembership';
   import ManagedByGateway from './ManagedByGateway.svelte';
@@ -15,6 +16,9 @@
   let comp: any = null;
   let showSkeleton = false;
   let failed = false;
+  /** 'updated': the router serves a newer Flux build (reload needed); 'offline': router not answering. */
+  let failure: 'updated' | 'offline' | 'other' = 'other';
+  let retrying = false;
   let seq = 0;
   let skelTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -33,11 +37,31 @@
     skelTimer = setTimeout(() => { if (run === seq && !comp) showSkeleton = true; }, 150);
     loadScreen(target, loader)
       .then((c) => { if (run === seq) { comp = c; showSkeleton = false; } })
-      .catch(() => { if (run === seq) { failed = true; showSkeleton = false; } })
+      .catch(async (e) => {
+        if (run !== seq) return;
+        failure = isModuleLoadError(e) ? ((await routerServesFlux()) ? 'updated' : 'offline') : 'other';
+        if (run === seq) { failed = true; showSkeleton = false; }
+      })
       .finally(() => clearTimeout(skelTimer));
   }
 
   $: load(id);
+
+  /**
+   * A failed module stays failed in this tab (the browser caches it), so once the router answers
+   * again the page is reloaded; while it does not answer, say so instead of doing nothing.
+   */
+  async function retry() {
+    if (retrying) return;
+    retrying = true;
+    try {
+      if (failure === 'other') { load(id); return; }
+      if (!(await routerServesFlux())) { failure = 'offline'; return; }
+      guardNavigation(() => location.reload());
+    } finally {
+      retrying = false;
+    }
+  }
   onDestroy(() => { seq++; clearTimeout(skelTimer); });
 </script>
 
@@ -48,8 +72,18 @@
 {:else if failed}
   <div class="panel" role="alert">
     <div class="panel-b" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-      <span>This page could not be loaded. The router may be restarting or the connection dropped.</span>
-      <button class="btn sm" type="button" on:click={() => load(id)}>Retry</button>
+      <span>
+        {#if failure === 'updated'}
+          Flux was updated on this router. Reload the page to use the new version.
+        {:else if failure === 'offline'}
+          The router is not answering. It may be restarting, or the connection dropped.
+        {:else}
+          This page could not be loaded.
+        {/if}
+      </span>
+      <button class="btn sm {failure === 'updated' ? 'primary' : ''}" type="button" disabled={retrying} on:click={retry}>
+        {retrying ? 'Checking…' : failure === 'updated' ? 'Reload' : 'Retry'}
+      </button>
     </div>
   </div>
 {:else if showSkeleton}

@@ -4,11 +4,12 @@
   import Help from '../components/Help.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import PasswordInput from '../components/PasswordInput.svelte';
-  import TagInput from '../components/TagInput.svelte';
+  import DnsPresetPicker from '../components/DnsPresetPicker.svelte';
   import Modal from '../components/Modal.svelte';
   import { findActiveWanConflict, loadWan, saveWan, reconnectWan, testWanPing, getWanLive, type WanCfg } from '../lib/wan';
   import { cachedPublicIp, formatUptime, getDevices, getPublicIp, isPrivateIp, type WanStatus } from '../lib/net';
   import { isIpv4, isIpv6, isNetmask, isMac, isIntIn, formatSubnetRange } from '../lib/validate';
+  import { splitDnsServers } from '../lib/lan';
   import { toast } from '../lib/toast';
   import { startRollbackConfirm } from '../lib/confirm';
   import { go, session } from '../lib/stores';
@@ -104,7 +105,9 @@
     }
     if (c.proto === 'pppoe' && !c.username.trim()) return 'Enter the PPPoE username from your provider';
     if (!c.peerdns) {
-      const bad = c.dns.trim().split(/[\s,;]+/).filter(Boolean).find((d) => !isIpv4(d) && !isIpv6(d));
+      const servers = splitDnsServers(c.dns);
+      if (!servers.length) return "Add at least one DNS server, or use your ISP's DNS";
+      const bad = servers.find((d) => !isIpv4(d) && !isIpv6(d));
       if (bad) return `"${bad}" is not a valid DNS server address`;
     }
     if (c.vlanId.trim() && !isIntIn(c.vlanId, 1, 4094)) return 'ISP VLAN ID must be between 1 and 4094';
@@ -266,14 +269,19 @@
       {#if isIpv4(cfg.ipaddr) && isNetmask(cfg.netmask)}
         <div class="form-row"><div class="lbl">Subnet range</div><div class="ctl"><span class="mono hint">{formatSubnetRange(cfg.ipaddr, cfg.netmask)}</span></div></div>
       {/if}
-      <div class="form-row"><div class="lbl">Gateway</div><div class="ctl"><input type="text" bind:value={cfg.gateway} placeholder="203.0.113.1" disabled={$session.readOnly} /></div></div>
+      <div class="form-row"><div class="lbl">Gateway address</div><div class="ctl"><input type="text" bind:value={cfg.gateway} placeholder="203.0.113.1" disabled={$session.readOnly} /></div></div>
     {/if}
 
-    <div class="form-row"><div class="lbl">Use ISP's DNS<Help text="On: use your ISP's DNS. Off: enter your own (e.g. 1.1.1.1 9.9.9.9)." /></div>
-      <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={cfg.peerdns} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div></div>
-    {#if !cfg.peerdns}
-      <div class="form-row"><div class="lbl">DNS servers<Help text="Add one or more IPv4 or IPv6 DNS servers (e.g. 1.1.1.1, 9.9.9.9)." /></div><div class="ctl"><TagInput bind:value={cfg.dns} sep=" " placeholder="1.1.1.1" validate={(d) => isIpv4(d) || isIpv6(d)} disabled={$session.readOnly} /></div></div>
-    {/if}
+    <DnsPresetPicker
+      bind:useIsp={cfg.peerdns}
+      bind:servers={cfg.dns}
+      ispLabel="Use ISP's DNS"
+      presetHelp="Which DNS servers this router itself asks: the ones your ISP hands out, or a provider you choose."
+      serversLabel="Custom DNS servers"
+      serversHelp="Disabled while using your ISP's DNS. Pick Custom or a provider above to enter IPv4 or IPv6 servers."
+      validate={(d) => isIpv4(d) || isIpv6(d)}
+      disabled={$session.readOnly}
+    />
 
     <details class="adv" style="margin-top:8px">
       <summary>{cfg.wifiUplink ? 'Advanced WAN (MTU)' : 'Advanced WAN (ISP VLAN, MAC Clone, MTU)'}</summary>

@@ -1,5 +1,6 @@
 // USB apps: attached storage, safe eject, SMB (ksmbd/samba4), and DLNA (minidlna).
-import { call, uciGet, uciSet, uciAdd, uciDelete, uciApply } from './ubus';
+import { call, uciGet, uciSet, uciAdd, uciDelete } from './ubus';
+import { applyWithVerifiedConfirm } from './confirm';
 
 export interface UsbMount { device: string; mountpoint: string; fstype: string; }
 
@@ -97,7 +98,7 @@ export async function setSmb(on: boolean, path: string, id: string | null, serve
   } else if (id) {
     await uciDelete(config, id);
   }
-  await uciApply();
+  await applyWithVerifiedConfirm({ configs: [config] });
   await call('file', 'exec', { command: init, params: [on ? 'restart' : 'reload'] }).catch(() => {});
   if (on) await call('file', 'exec', { command: init, params: ['enable'] }).catch(() => {});
 }
@@ -108,7 +109,7 @@ export async function setDlna(on: boolean, path: string, id: string | null): Pro
   if (on && path) values.media_dir = [path];
   if (id) await uciSet('minidlna', sid, values);
   else await uciAdd('minidlna', 'minidlna', 'config', { enabled: on ? '1' : '0', media_dir: on && path ? [path] : [], friendly_name: 'Flux' });
-  await uciApply();
+  await applyWithVerifiedConfirm({ configs: ['minidlna'] });
   await call('file', 'exec', { command: '/etc/init.d/minidlna', params: [on ? 'restart' : 'stop'] }).catch(() => {});
   if (on) await call('file', 'exec', { command: '/etc/init.d/minidlna', params: ['enable'] }).catch(() => {});
 }

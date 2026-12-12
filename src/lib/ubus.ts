@@ -53,6 +53,7 @@ let keepAliveTimer: ReturnType<typeof setInterval> | undefined;
 
 export function setSession(id: string) {
   sessionId = id;
+  if (id && id !== NULL_SESSION) expiredSid = null;
   hadActiveSession = !!id && id !== NULL_SESSION;
   try {
     if (id && id !== NULL_SESSION) sessionStorage.setItem(SESSION_KEY, id);
@@ -173,7 +174,13 @@ async function fetchJson(payload: unknown, timeoutMs = DEFAULT_TIMEOUT_MS): Prom
     });
     routerReachable.set(true);
     if (!res.ok) throw new UbusError(-1, `HTTP ${res.status}`);
-    return await res.json();
+    const body = await res.text();
+    try {
+      return JSON.parse(body);
+    } catch {
+      // Something answered, just not rpcd (captive portal, proxy login page): not "unreachable".
+      throw new UbusError(-1, 'Unexpected (non-JSON) response from the router. A captive portal or proxy may be in the way.');
+    }
   } catch (e: any) {
     if (e instanceof UbusError) throw e;
     const isAbort = e?.name === 'AbortError';
@@ -272,14 +279,18 @@ export async function callBatch(reqs: BatchReq[], timeoutMs = DEFAULT_TIMEOUT_MS
 
   const raw = await fetchJson(payload, timeoutMs);
   const arr = Array.isArray(raw) ? raw : [raw];
-  const byId = new Map<number, any>();
-  for (const item of arr) {
-    if (item && typeof item.id === 'number') byId.set(item.id, item);
+  // A single error object for the whole batch (e.g. parse error) fails every call in it.
+  if (!Array.isArray(raw) && raw?.error && reqs.length > 1) {
+    const e = new UbusError(raw.error.code ?? -1, raw.error.message ?? 'RPC error');
+    return reqs.map(() => ({ ok: false, error: e }));
   }
-
   const out: BatchResult[] = [];
   for (let i = 0; i < reqs.length; i++) {
-    const item = byId.get(ids[i]) ?? arr[i];
+    const item = matchBatchReply(arr, ids[i], i);
+    if (item === undefined) {
+      out.push({ ok: false, error: new UbusError(-1, 'No reply from the router for this request') });
+      continue;
+    }
     try {
       out.push({ ok: true, data: unwrapRpcReply(item) });
     } catch (err) {
@@ -291,27 +302,60 @@ export async function callBatch(reqs: BatchReq[], timeoutMs = DEFAULT_TIMEOUT_MS
 }
 
 /**
+ * Reply for request `id` (position `i`) in a JSON-RPC batch. Matched by id; a reply is taken by
+ * position only when it carries no id at all, so a dropped reply can never hand one call another
+ * call's data. Exported for tests.
+ */
+export function matchBatchReply(arr: any[], id: number, i: number): any {
+  const hit = arr.find((r) => r && typeof r.id === 'number' && r.id === id);
+  if (hit) return hit;
+  const pos = arr[i];
+  return pos && typeof pos === 'object' && !('id' in pos && pos.id != null) ? pos : undefined;
+}
+
+/**
  * Distinguish ACL denial from expired session via `session access`.
  * When expired while signed in, keep Shell mounted and open Re-Login Modal
  * so unsaved form edits are never lost.
  */
 async function denied(err: UbusError, object: string): Promise<UbusError> {
   const isDenial = err.code === 6 || err.code === -32002;
-  if (!isDenial || object === 'session' || sessionId === NULL_SESSION) return err;
+  if (!isDenial || object === 'session') return err;
   if (get(rebootingState).active) return err;
-  try {
-    await call('session', 'access', {}, { retries: 0 });
-    return err; // session is fine: a real ACL denial
-  } catch {
-    const wasActive = hadActiveSession;
-    setSession(NULL_SESSION);
-    if (wasActive) {
-      reloginRequired.set(true);
-    } else {
-      session.set({ username: null, readOnly: false });
+  const sid = sessionId;
+  // A request that was in flight when the session expired lands after it was cleared.
+  if (sid === NULL_SESSION) return expiredSid ? sessionExpiredError(err) : err;
+  if (!(await sessionStillValid(sid))) {
+    if (sessionId === sid) {
+      // Exactly one expiry per session, however many requests were denied at once.
+      expiredSid = sid;
+      const wasActive = hadActiveSession;
+      setSession(NULL_SESSION);
+      if (wasActive) {
+        reloginRequired.set(true);
+      } else {
+        session.set({ username: null, readOnly: false });
+      }
     }
-    return new UbusError(err.code, 'Your session expired. Please sign in again.');
+    return sessionExpiredError(err);
   }
+  return err; // session is fine: a real ACL denial
+}
+
+/** Session that expired (cleared on the next sign-in), so late denials still read as "expired". */
+let expiredSid: string | null = null;
+let accessProbe: { sid: string; p: Promise<boolean> } | null = null;
+
+const sessionExpiredError = (err: UbusError) => new UbusError(err.code, 'Your session expired. Please sign in again.');
+
+/** One `session access` probe shared by every request denied at the same moment. */
+function sessionStillValid(sid: string): Promise<boolean> {
+  if (accessProbe?.sid === sid) return accessProbe.p;
+  const p = call('session', 'access', {}, { retries: 0 })
+    .then(() => true, () => false)
+    .finally(() => { if (accessProbe?.p === p) accessProbe = null; });
+  accessProbe = { sid, p };
+  return p;
 }
 
 /** `ubus list <pattern>` over JSON-RPC: object name -> its methods. */
@@ -531,14 +575,56 @@ export async function findExternalUciChanges(targetConfigs?: string[]): Promise<
       externalUciConfigs.set(Object.keys(external));
     }
     return external;
-  } catch {
-    return {};
+  } catch (e) {
+    // Fail closed: "could not check" must never read as "nothing pending".
+    throw new ExternalChangesUnknownError(e);
   }
+}
+
+/** `uci changes` could not be read, so edits staged by LuCI or another session may exist. */
+export class ExternalChangesUnknownError extends Error {
+  constructor(cause?: unknown) {
+    super(`Could not check for pending changes from LuCI or another session (${(cause as any)?.message || 'router did not answer'}). Try again.`);
+    this.name = 'ExternalChangesUnknownError';
+  }
+}
+
+/** When each Flux-staged config was last edited (for scoping a failed edit's cleanup). */
+const stagedAt = new Map<string, number>();
+const BURST_GAP_MS = 10_000;
+
+/**
+ * The configs edited in the same burst as the most recent edit: walking back from now, edits
+ * no more than `gapMs` apart. A flow stages its configs back to back; edits another screen left
+ * pending in the Changes bar are older and stay. Pure, exported for tests.
+ */
+export function burstConfigs(times: Map<string, number>, now: number, gapMs = BURST_GAP_MS): string[] {
+  const out: string[] = [];
+  let edge = now;
+  for (const [cfg, t] of [...times].sort((a, b) => b[1] - a[1])) {
+    if (edge - t > gapMs) break;
+    out.push(cfg);
+    edge = t;
+  }
+  return out;
+}
+
+/** A failed edit: revert only its own burst, not unrelated edits waiting in the Changes bar. */
+async function discardBurst(): Promise<void> {
+  const configs = burstConfigs(stagedAt, Date.now());
+  for (const config of configs) {
+    staged.delete(config);
+    stagedAt.delete(config);
+    try { await call('uci', 'revert', { config }); } catch { /* best effort */ }
+  }
+  if (!staged.size) mutationOps = 0;
+  updateStagedStore();
 }
 
 async function discardStaged(): Promise<void> {
   const configs = [...staged];
   staged.clear();
+  stagedAt.clear();
   mutationOps = 0;
   updateStagedStore();
   for (const config of configs) {
@@ -559,6 +645,7 @@ async function stage<T>(
 ): Promise<T> {
   const hadConfig = staged.has(config);
   staged.add(config);
+  stagedAt.set(config, Date.now());
   mutationOps++;
   updateStagedStore();
   try {
@@ -568,26 +655,37 @@ async function stage<T>(
     // OpenWrt rpcd returns NOT_FOUND (4) or NO_DATA (5) when deleting an absent UCI option;
     // treat optional option deletion as a no-op so prior staged edits in the tx are not reverted.
     if (opts.ignoreMissing && (code === 4 || code === 5)) {
-      if (!hadConfig) staged.delete(config);
+      if (!hadConfig) { staged.delete(config); stagedAt.delete(config); }
       mutationOps = Math.max(0, mutationOps - 1);
       updateStagedStore();
       return undefined as T;
     }
-    await discardStaged();
+    await discardBurst();
     throw e;
   }
 }
 
+/** Configs the last successful apply on the local router covered (what a rollback restores). */
+let lastApplied: string[] = [];
+export function getLastAppliedConfigs(): string[] {
+  return [...lastApplied];
+}
+
 async function applyStaged<T>(op: Promise<T>, skipDiscardOnNetErr = false): Promise<T> {
+  const applying = [...staged];
   try {
     const r = await op;
+    lastApplied = applying;
     staged.clear();
+    stagedAt.clear();
     mutationOps = 0;
     updateStagedStore();
     return r;
   } catch (e) {
     if (skipDiscardOnNetErr && (errorCode(e) === -1 || errorCode(e) === 7)) {
+      lastApplied = applying;
       staged.clear();
+      stagedAt.clear();
       mutationOps = 0;
       updateStagedStore();
       return undefined as T;
@@ -631,6 +729,7 @@ export async function uciRevert(config?: string) {
   if (config) {
     await call('uci', 'revert', { config });
     staged.delete(config);
+    stagedAt.delete(config);
     if (!staged.size) mutationOps = 0;
     updateStagedStore();
     return;
@@ -651,14 +750,36 @@ export function uciApply() {
   return applyStaged(guarded(localRollback, () => call('uci', 'apply', { rollback: false })));
 }
 /** Apply with a rollback timer (keep timeout > UI countdown so "Keep" beats router revert). */
+/**
+ * Extra seconds the router's own rollback timer runs past the countdown the UI shows, so a Keep
+ * pressed in the last second (or delayed by a slow link) still reaches the router in time.
+ */
+export const ROLLBACK_MARGIN_S = 20;
+
+/**
+ * A rollback-protected apply whose reply never arrived (timeout / dropped link): the router may or
+ * may not have applied it. If it did, its own timer undoes it, because nothing will confirm it.
+ */
+export function explainUnknownApply(e: unknown, routerTimeoutS: number): unknown {
+  const code = errorCode(e);
+  if (code !== 7 && code !== -1) return e;
+  return new UbusError(code, `No answer from the router while applying, so it is unclear whether the change was applied. If it was, the router undoes it by itself within ${routerTimeoutS} seconds; reload this page after that and check.`);
+}
+
 export async function uciApplyRollback(timeout = 120, expectIpChange = false) {
-  const r = await applyStaged(
-    guarded(localRollback, () =>
-      call('uci', 'apply', { rollback: true, timeout }, expectIpChange ? { timeoutMs: 8000 } : {})
-    ),
-    expectIpChange
-  );
-  localRollback.arm(timeout);
+  const routerTimeout = timeout + ROLLBACK_MARGIN_S;
+  let r;
+  try {
+    r = await applyStaged(
+      guarded(localRollback, () =>
+        call('uci', 'apply', { rollback: true, timeout: routerTimeout }, expectIpChange ? { timeoutMs: 8000 } : {})
+      ),
+      expectIpChange
+    );
+  } catch (e) {
+    throw explainUnknownApply(e, routerTimeout);
+  }
+  localRollback.arm(routerTimeout);
   return r;
 }
 /** Settle the rollback window bookkeeping after `uci confirm` / `uci rollback`. */
@@ -704,6 +825,8 @@ export interface UbusClient {
   uciConfirm: () => Promise<unknown>;
   uciRollback: () => Promise<unknown>;
   findExternalUciChanges: (targetConfigs?: string[]) => Promise<Record<string, unknown[][]>>;
+  /** Configs the last successful apply through this client covered (what a rollback restores). */
+  lastAppliedConfigs?: () => string[];
 }
 
 export const defaultUbusClient: UbusClient = {
@@ -730,7 +853,8 @@ export const defaultUbusClient: UbusClient = {
   uciApplyRollback,
   uciConfirm,
   uciRollback,
-  findExternalUciChanges
+  findExternalUciChanges,
+  lastAppliedConfigs: getLastAppliedConfigs
 };
 
 export interface CreateUbusClientOptions {
@@ -847,12 +971,13 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
     }));
     const raw = await relayRpc(payload, timeoutMs);
     const arr = Array.isArray(raw) ? raw : [raw];
-    const byId = new Map<number, any>();
-    for (const item of arr) {
-      if (item && typeof item.id === 'number') byId.set(item.id, item);
+    if (!Array.isArray(raw) && raw?.error && reqs.length > 1) {
+      const e = new UbusError(raw.error.code ?? -1, raw.error.message ?? 'RPC error');
+      return reqs.map(() => ({ ok: false, error: e }));
     }
     return reqs.map((req, i) => {
-      const item = byId.get(ids[i]) ?? arr[i];
+      const item = matchBatchReply(arr, ids[i], i);
+      if (item === undefined) return { ok: false, error: new UbusError(-1, 'No reply from the router for this request') };
       try {
         return { ok: true, data: unwrapRpcReply(item) };
       } catch (e: any) {
@@ -886,13 +1011,17 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
     }
   }
 
+  let remoteLastApplied: string[] = [];
   async function rApply<T>(op: Promise<T>, skipDiscardOnNetErr = false): Promise<T> {
+    const applying = [...remoteStaged];
     try {
       const res = await op;
+      remoteLastApplied = applying;
       remoteStaged.clear();
       return res;
     } catch (e) {
       if (skipDiscardOnNetErr && (errorCode(e) === -1 || errorCode(e) === 7)) {
+        remoteLastApplied = applying;
         remoteStaged.clear();
         return undefined as T;
       }
@@ -959,15 +1088,22 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
     uciCommit: (config: string) => rApply(guarded(remoteRollback, () => rCall('uci', 'commit', { config }))),
     uciApply: () => rApply(guarded(remoteRollback, () => rCall('uci', 'apply', { rollback: false }))),
     uciApplyRollback: async (timeout = 90, expectIpChange = false) => {
-      const r = await rApply(
-        guarded(remoteRollback, () =>
-          rCall('uci', 'apply', { rollback: true, timeout }, expectIpChange ? { timeoutMs: 8000 } : {})
-        ),
-        expectIpChange
-      );
-      remoteRollback.arm(timeout);
+      const routerTimeout = timeout + ROLLBACK_MARGIN_S;
+      let r;
+      try {
+        r = await rApply(
+          guarded(remoteRollback, () =>
+            rCall('uci', 'apply', { rollback: true, timeout: routerTimeout }, expectIpChange ? { timeoutMs: 8000 } : {})
+          ),
+          expectIpChange
+        );
+      } catch (e) {
+        throw explainUnknownApply(e, routerTimeout);
+      }
+      remoteRollback.arm(routerTimeout);
       return r;
     },
+    lastAppliedConfigs: () => [...remoteLastApplied],
     uciConfirm: () => settleRollback(remoteRollback, rCall('uci', 'confirm', {})),
     uciRollback: () => settleRollback(remoteRollback, rCall('uci', 'rollback', {})),
     findExternalUciChanges: async (targetConfigs?: string[]) => {
@@ -980,8 +1116,8 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
           if (!remoteStaged.has(cfg) && Array.isArray(ops) && ops.length) external[cfg] = ops;
         }
         return external;
-      } catch {
-        return {};
+      } catch (e) {
+        throw new ExternalChangesUnknownError(e);
       }
     }
   };

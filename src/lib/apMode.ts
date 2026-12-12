@@ -228,6 +228,23 @@ async function stageOptionalWifiSync(
   }
 }
 
+/**
+ * Save the router's current settings as its pre-Adopt backup BEFORE a Monitored AP is converted for
+ * Adopted mode, so "reset to pre-Adopt backup" (switch to Monitored / Leave) can undo the conversion,
+ * WAN-port bridge included. Throws (nothing changed yet) when the router cannot save it.
+ */
+export async function savePreAdoptBackup(client: UbusClient = defaultUbusClient): Promise<void> {
+  let r: any;
+  try {
+    r = await client.call<any>('flux.mesh', 'save_snapshot', {}, { retries: 0 });
+  } catch (e: any) {
+    throw new Error(`Could not save a backup of this router's settings (${e?.message || 'no answer'}); nothing was changed.`);
+  }
+  if (!r || r.ok === false || r.ok === 0) {
+    throw new Error(`${r?.message || "Could not save a backup of this router's settings"} Nothing was changed.`);
+  }
+}
+
 /** Configure the router as a Wired Access Point ("Dumb AP") with 90s rollback safety. */
 export async function applyWiredAp(opts: WiredApOpts, client: UbusClient = defaultUbusClient): Promise<void> {
   const st = opts.state;

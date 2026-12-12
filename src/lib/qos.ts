@@ -4,7 +4,8 @@
 // a little below the result), not the advertised plan — otherwise cake polices
 // the wrong queue. If sqm-scripts isn't installed the read fails and we report
 // it unavailable.
-import { call, uciGet, uciAdd, uciSet, uciDelete, uciApply } from './ubus';
+import { call, uciGet, uciAdd, uciSet, uciDelete } from './ubus';
+import { applyWithVerifiedConfirm } from './confirm';
 import { getWan, getDevices } from './net';
 
 export type QosLinklayer = 'none' | 'ethernet' | 'atm';
@@ -134,7 +135,7 @@ export async function saveQos(q: QosQueue): Promise<void> {
   } else {
     await uciAdd('sqm', 'queue', undefined, values);
   }
-  await uciApply();
+  await applyWithVerifiedConfirm({ configs: ['sqm'] });
   // Restart the shaper so the new rates take effect immediately.
   await call('file', 'exec', { command: '/etc/init.d/sqm', params: ['restart'] }).catch(() => {});
 }
