@@ -1,0 +1,73 @@
+<script lang="ts">
+  // Shown on an Adopted/Monitored AP when its Gateway no longer counts it as a mesh member
+  // (removed while this router was offline) or the Gateway itself left the mesh. Without this the
+  // router stays "Managed by Gateway" forever and never receives another sync (seen on hardware).
+  import { onMount } from 'svelte';
+  import Icon from './Icon.svelte';
+  import Modal from './Modal.svelte';
+  import { call } from '../lib/ubus';
+  import { session } from '../lib/stores';
+  import { toast } from '../lib/toast';
+
+  export let onLeft: () => void = () => {};
+
+  let state: '' | 'removed' | 'gateway_left' = '';
+  let gatewayIp = '';
+  let confirmOpen = false;
+  let busy = false;
+
+  onMount(() => {
+    void call<{ state?: string; gateway_ip?: string }>('flux.mesh', 'check_gateway', {}, { retries: 0, timeoutMs: 15_000 })
+      .then((r) => {
+        gatewayIp = String(r?.gateway_ip || '');
+        state = r?.state === 'removed' || r?.state === 'gateway_left' ? r.state : '';
+      })
+      .catch(() => { /* older flux-mesh without check_gateway, or no permission: show nothing */ });
+  });
+
+  async function leave() {
+    busy = true;
+    try {
+      const r = await call<{ ok?: boolean; role?: string }>('flux.mesh', 'leave', { restore_snapshot: false }, { retries: 0, timeoutMs: 30_000 });
+      if (r?.ok === false) throw new Error('The router refused to leave the mesh.');
+      const st = await call<{ role?: string }>('flux.mesh', 'status', {}, { retries: 0 });
+      if (st?.role !== 'standalone') throw new Error('Leave did not complete; the router still reports it is in the mesh.');
+      confirmOpen = false;
+      state = '';
+      toast('This router left the mesh and can be managed on its own again.', 'success');
+      onLeft();
+    } catch (e: any) {
+      toast(e?.message || 'Could not leave the mesh', 'error');
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+{#if state}
+  <div class="caution" role="alert" style="margin-bottom:14px;flex-wrap:wrap;gap:10px">
+    <Icon name="i-warn" size={18} />
+    <span style="flex:1 1 260px">
+      {#if state === 'removed'}
+        <b>Removed from the mesh:</b> the Gateway ({gatewayIp}) no longer includes this router, probably because it was removed while this router was offline. It keeps its Wi-Fi but will not receive any more updates.
+      {:else}
+        <b>Gateway left the mesh:</b> {gatewayIp} is no longer a mesh Gateway, so this router will not receive any more Wi-Fi updates.
+      {/if}
+      Leave the mesh to manage this router on its own again.
+    </span>
+    {#if !$session.readOnly}
+      <button class="btn sm danger" type="button" on:click={() => (confirmOpen = true)}>Leave mesh</button>
+    {/if}
+  </div>
+{/if}
+
+<Modal
+  open={confirmOpen}
+  title="Leave the mesh?"
+  message="This router keeps its current Wi-Fi names, passwords and IP address. Fast roaming between routers is turned off and its Wi-Fi becomes editable here again."
+  confirmLabel="Leave mesh"
+  danger={true}
+  {busy}
+  onConfirm={leave}
+  onCancel={() => (confirmOpen = false)}
+/>

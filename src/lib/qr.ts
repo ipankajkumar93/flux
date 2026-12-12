@@ -142,9 +142,14 @@ function buildMatrix(text: string): { size: number; grid: Uint8Array } | null {
   }
   set(8, size - 8, 1);
 
+  // Skip only the three alignment positions that overlap a finder pattern. From version 7 some
+  // positions sit on the timing line (row/column 6): checking "already fixed" wrongly skipped them
+  // and every QR code of version 7+ (> ~134 bytes, e.g. WireGuard configs) failed to scan.
+  const last = align[align.length - 1];
+  const onFinder = (ax: number, ay: number) => (ax === 6 && (ay === 6 || ay === last)) || (ay === 6 && ax === last);
   for (const ay of align) {
     for (const ax of align) {
-      if (fixed[ay * size + ax]) continue;
+      if (onFinder(ax, ay)) continue;
       for (let dy = -2; dy <= 2; dy++) {
         for (let dx = -2; dx <= 2; dx++) {
           const m = Math.max(Math.abs(dx), Math.abs(dy));

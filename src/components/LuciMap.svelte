@@ -23,43 +23,4 @@
     </div>
   </details>
 {/if}
-
-<style>
-  .luci-map {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-  .luci-intro {
-    font-size: 13px;
-    opacity: 0.78;
-    margin-bottom: 2px;
-  }
-  .luci-row {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 6px 14px;
-    padding-top: 6px;
-    border-top: 1px solid rgba(128, 128, 128, 0.16);
-  }
-  .luci-what {
-    font-weight: 500;
-    font-size: 13.5px;
-  }
-  .luci-dest {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 6px 10px;
-  }
-  .luci-path {
-    font-size: 13.5px;
-    font-weight: 600;
-  }
-  .luci-cfg {
-    font-size: 12px;
-    opacity: 0.72;
-  }
-</style>
+<!-- Styles live in app.css (.luci-map …) so the Mesh plugin can render the same section. -->

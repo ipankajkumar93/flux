@@ -5,9 +5,11 @@ import { autoAuthenticateBeacons, getBeaconAuthState, getBeaconClient, signInAll
 import { buildTopologyScope, resolveClients, type Client, type DeviceKind, type Band, MAC_RE } from './clients';
 import { loadBlockedByMac, loadDevices, type DeviceRow } from './devices';
 import { isIpInNetmask } from './meshCrypto';
-import { getBoard, getWan, formatBytes, type BoardInfo } from './net';
-import { call, callBatch, defaultUbusClient, type BatchReq, type UbusClient } from './ubus';
+import { getBoard, getWan, formatBytes, pickWirelessStatus, WIRELESS_STATUS_REQS, type BoardInfo } from './net';
+import { call, defaultUbusClient, type BatchReq, type UbusClient } from './ubus';
 import { isIpv4 } from './validate';
+import { parseAddressing, resolveControlTarget, type ControlTarget } from './controlPlacement';
+import { noteNodeName, noteSelfIp } from './nodeNames';
 
 export const FLEET_DEFAULT_POLL_MS = 10_000;
 export const FLEET_FAST_POLL_MS = 5_000;
@@ -52,6 +54,8 @@ export interface FleetDeviceRow extends DeviceRow {
   upMbps: number | null;
   rxBytes: number | null;
   txBytes: number | null;
+  /** Router whose firewall must hold this device's internet limits (lib/controlPlacement.ts). */
+  controlAt: ControlTarget;
 }
 
 export interface FleetSnapshot {
@@ -250,7 +254,8 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
     gwFdbRes,
     gwDevStatus,
     gwWireRes,
-    gwNetRes
+    gwNetRes,
+    gwIfaceDump
   ] = await Promise.all([
     getBoard().catch((): BoardInfo => ({ model: 'Router', hostname: 'Gateway', firmware: '' })),
     loadDevices().catch(() => [] as DeviceRow[]),
@@ -260,17 +265,21 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
     call<any>('flux.clients', 'get', {}, { retries: 0 }).catch(() => null),
     call<any>('network.device', 'status', {}, { retries: 0 }).catch(() => ({})),
     call<any>('uci', 'get', { config: 'wireless' }, { retries: 0 }).catch(() => ({})),
-    call<any>('uci', 'get', { config: 'network' }, { retries: 0 }).catch(() => ({}))
+    call<any>('uci', 'get', { config: 'network' }, { retries: 0 }).catch(() => ({})),
+    call<any>('network.interface', 'dump', {}, { retries: 0 }).catch(() => null)
   ]);
 
   const lanRawIp = String(gwLanRes?.values?.ipaddr || '192.168.1.1').split('/')[0];
   const gwIp = isIpv4(lanRawIp) ? lanRawIp : '192.168.1.1';
   const gwName = gwBoard.hostname || 'Gateway';
+  noteSelfIp(gwIp);
+  if (gwBoard.hostname) noteNodeName(gwIp, gwBoard.hostname);
   const meshRole = String(gwMeshSt?.role || 'standalone');
   const meshMode = String(gwMeshSt?.mode || '');
   const isAgent = meshRole === 'agent';
   const selfLabel = formatSelfRouterLabel(gwName, meshRole);
   const gwProfileRev = String(gwMeshSt?.profile_rev || '');
+  const selfAddressing = gwIfaceDump ? parseAddressing(gwIfaceDump) : null;
 
   // Parse Gateway bridge-vlan & subnet map for VLAN resolution
   const netVals = (gwNetRes?.values ?? {}) as Record<string, any>;
@@ -293,6 +302,7 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
   const ctrlNode = isAgent ? rawNodes.find((n) => n && !n.self && n.role === 'controller' && n.ip) : undefined;
   const ctrlIp = ctrlNode?.ip ? String(ctrlNode.ip) : '';
   const ctrlLabel = ctrlNode ? formatGatewayLabel(ctrlNode.name || ctrlIp) : '';
+  if (ctrlNode?.name) noteNodeName(ctrlIp, ctrlNode.name);
   const remoteNodes = rawNodes.filter((n) => n && !n.self && n.role !== 'controller' && n.ip);
 
   // Classify Gateway bridge ports vs beacons
@@ -452,11 +462,11 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
         const bClient = getBeaconClient(ip);
         const batchReqs: BatchReq[] = [
           { object: 'system', method: 'board' },
-          { object: 'network.wireless', method: 'status' },
           { object: 'network.device', method: 'status' },
           { object: 'flux.clients', method: 'get' },
           { object: 'luci-rpc', method: 'getHostHints' },
-          { object: 'luci-rpc', method: 'getDHCPLeases' }
+          { object: 'luci-rpc', method: 'getDHCPLeases' },
+          ...WIRELESS_STATUS_REQS
         ];
         const batch = await bClient.callBatch(batchReqs, 10_000);
         const bBoard = batch[0]?.ok ? (batch[0].data as any) : null;
@@ -467,13 +477,14 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
             void bClient.call('flux.mesh', 'status', {}).catch(() => {});
           }
           nodeRecord.name = liveHost;
+          noteNodeName(ip, liveHost);
         }
 
-        const bWifiStatus = batch[1]?.ok ? (batch[1].data as any) : {};
-        const bDevStatus = batch[2]?.ok ? (batch[2].data as any) : {};
-        const bKernel = batch[3]?.ok ? (batch[3].data as any) : null;
-        const bHints = batch[4]?.ok ? (batch[4].data as any) : {};
-        const bLeases = batch[5]?.ok ? (batch[5].data as any) : { dhcp_leases: [] };
+        const bDevStatus = batch[1]?.ok ? (batch[1].data as any) : {};
+        const bKernel = batch[2]?.ok ? (batch[2].data as any) : null;
+        const bHints = batch[3]?.ok ? (batch[3].data as any) : {};
+        const bLeases = batch[4]?.ok ? (batch[4].data as any) : { dhcp_leases: [] };
+        const bWifiStatus = pickWirelessStatus(batch.slice(5, 7));
 
         // Determine AP's uplink bridge port towards Gateway MAC/IP so we exclude trunk traffic
         const gwMacCandidates = new Set<string>(
@@ -551,7 +562,16 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
           })
         });
 
-        for (const c of resolvedBeaconClients) {
+        // An access-point node usually knows no IP for its Wi-Fi clients (DHCP and ARP live on the
+        // Gateway), and resolveClients drops IP-less entries. Keep every associated client so it is
+        // attributed to this AP; the Gateway's own row supplies the IP. (Hardware: a laptop on the
+        // Adopted AP's 5 GHz showed as "Gateway · Wired" before this.)
+        const resolvedMacs = new Set(resolvedBeaconClients.map((c) => c.mac.toUpperCase()));
+        const ipLessWifi: Client[] = Object.entries(assoc)
+          .filter(([m]) => !resolvedMacs.has(m))
+          .map(([m, a]) => ({ id: m.replace(/:/g, ''), name: '', mac: m, ip: '', kind: 'd-generic', band: a.band, signal: a.signal }));
+
+        for (const c of [...resolvedBeaconClients, ...ipLessWifi]) {
           const macU = c.mac.toUpperCase();
           if (infrastructureMacs.has(macU)) continue;
           if (c.ip && (c.ip === gwIp || infrastructureIps.has(c.ip.trim()))) continue;
@@ -601,6 +621,9 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
     b.clientCount = countByNodeIp.get(b.ip) ?? 0;
   }
 
+  const controlTargetOf = (deviceIp: string, apIp: string): ControlTarget =>
+    resolveControlTarget({ deviceIp, apIp, selfIp: gwIp, isAgent, controllerIp: ctrlIp, self: selfAddressing });
+
   // Merge Fleet attributes onto Gateway's canonical DeviceRow list (preserving static/parental/bw/blocked fields)
   const deviceByMac = new Map<string, FleetDeviceRow>();
   for (const row of gwDevices) {
@@ -613,21 +636,28 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
     const rate = w ? computeByteRateMbps(rateHistory.get(rateKey), w.rxBytes, w.txBytes, nowMs) : { downMbps: null, upMbps: null };
     if (rate.nextSample) rateHistory.set(rateKey, rate.nextSample);
 
+    // Online if the Gateway or any signed-in node sees it: a device that moved from Gateway Wi-Fi to a
+    // router-mode Monitored AP is invisible to the Gateway but still connected.
+    const online = row.online || Boolean(w);
+    const apIp = online ? (w?.nodeIp || gwIp) : 'offline';
     deviceByMac.set(macU, {
       ...row,
+      online,
+      ip: w?.ip || row.ip,
       band: w?.band ?? row.band,
       signal: w?.signal ?? row.signal,
       signalDbm: w?.signalDbm ?? row.signalDbm,
       ifname: w?.ifname ?? row.ifname,
-      apIp: row.online ? (w?.nodeIp || gwIp) : 'offline',
-      apName: row.online ? (w?.nodeName || selfLabel) : 'Offline',
+      apIp,
+      apName: online ? (w?.nodeName || selfLabel) : 'Offline',
       vlanId: w?.vlanId || '—',
       portLabel: w?.portLabel || '',
       linkSpeedMbps: w?.linkSpeedMbps ?? null,
       downMbps: rate.downMbps,
       upMbps: rate.upMbps,
       rxBytes: w?.rxBytes ?? null,
-      txBytes: w?.txBytes ?? null
+      txBytes: w?.txBytes ?? null,
+      controlAt: controlTargetOf(w?.ip || row.ip, apIp)
     });
   }
 
@@ -661,7 +691,8 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
       downMbps: rate.downMbps,
       upMbps: rate.upMbps,
       rxBytes: w.rxBytes ?? null,
-      txBytes: w.txBytes ?? null
+      txBytes: w.txBytes ?? null,
+      controlAt: controlTargetOf(w.ip || '', w.nodeIp)
     });
   }
 
@@ -702,23 +733,23 @@ export async function fetchIsolatedBeaconClients(
     defaultUbusClient.call<{ nodes?: any[] }>('flux.mesh', 'nodes', {}, { retries: 0 }).catch(() => ({ nodes: [] })),
     bClient.callBatch(
       [
-        { object: 'network.wireless', method: 'status' },
         { object: 'network.device', method: 'status' },
         { object: 'flux.clients', method: 'get' },
         { object: 'luci-rpc', method: 'getHostHints' },
         { object: 'luci-rpc', method: 'getDHCPLeases' },
-        { object: 'uci', method: 'get', params: { config: 'network', section: 'lan' } }
+        { object: 'uci', method: 'get', params: { config: 'network', section: 'lan' } },
+        ...WIRELESS_STATUS_REQS
       ],
       10_000
     )
   ]);
 
-  const bWifiStatus = batch[0]?.ok ? (batch[0].data as any) : {};
-  const bDevStatus = batch[1]?.ok ? (batch[1].data as any) : {};
-  const bKernel = batch[2]?.ok ? (batch[2].data as any) : null;
-  const bHints = batch[3]?.ok ? (batch[3].data as any) : {};
-  const bLeases = batch[4]?.ok ? (batch[4].data as any) : { dhcp_leases: [] };
-  const bLanGw = String(batch[5]?.ok ? (batch[5].data as any)?.values?.gateway || '' : '').trim();
+  const bDevStatus = batch[0]?.ok ? (batch[0].data as any) : {};
+  const bKernel = batch[1]?.ok ? (batch[1].data as any) : null;
+  const bHints = batch[2]?.ok ? (batch[2].data as any) : {};
+  const bLeases = batch[3]?.ok ? (batch[3].data as any) : { dhcp_leases: [] };
+  const bWifiStatus = pickWirelessStatus(batch.slice(5, 7));
+  const bLanGw = String(batch[4]?.ok ? (batch[4].data as any)?.values?.gateway || '' : '').trim();
   const gwIp = (opts?.gatewayIp || bLanGw || '').trim();
 
   const excludeMacs = new Set<string>(
@@ -851,19 +882,32 @@ export function exportFleetDevicesJson(rows: FleetDeviceRow[]): string {
   return JSON.stringify(rows, null, 2);
 }
 
+/** Which kind of router a device hangs off: Gateway, Adopted AP, Monitored AP, or nowhere (offline). */
+export type NodeKind = 'gw' | 'adopt' | 'mon' | 'off';
+
+/** Kind from a mesh role + mode. Controller/standalone/"gateway" = Gateway; an agent is Adopted or Monitored. */
+export function nodeKindOf(role?: string, mode?: string): NodeKind {
+  if (role === 'monitor' || ((role === 'agent' || role === 'adopt') && mode === 'monitor')) return 'mon';
+  if (role === 'agent' || role === 'adopt') return 'adopt';
+  return 'gw';
+}
+
+/** The one badge style for a router's kind, used on every page (app.css `.node-badge`). */
+export function nodeBadge(kind: NodeKind): string {
+  return `node-badge node-${kind}`;
+}
+
+/** Badge class for the router at `ip`, seen from this router (`self`). */
 export function apRoleClass(
   beacons: Pick<FleetBeaconNode, 'ip' | 'mode'>[],
   ip?: string | null,
   self?: { ip?: string; role?: string; mode?: string; controllerIp?: string }
 ): string {
-  if (!ip || ip === 'offline') return '';
-  if (self?.controllerIp && ip === self.controllerIp) return 'ap-gw';
-  if (self?.ip && ip === self.ip && self.role === 'agent') {
-    return self.mode === 'monitor' ? 'ap-monitor' : 'ap-adopt';
-  }
+  if (!ip || ip === 'offline') return nodeBadge('off');
+  if (self?.controllerIp && ip === self.controllerIp) return nodeBadge('gw');
+  if (self?.ip && ip === self.ip && self.role === 'agent') return nodeBadge(nodeKindOf('agent', self.mode));
   const b = beacons.find((x) => x.ip === ip);
-  if (!b) return 'ap-gw';
-  return b.mode === 'monitor' ? 'ap-monitor' : 'ap-adopt';
+  return nodeBadge(b ? nodeKindOf('agent', b.mode) : 'gw');
 }
 
 export { getWan, loadBlockedByMac, formatBytes };

@@ -49,6 +49,9 @@ export interface WifiRadio {
   txpowerOptions: TxPowerOption[];
   activeTxPower: number | null;
   ssids: WifiSsid[];
+  /** Wi-Fi client (sta) uplinks on this radio, e.g. the Gateway's internet over Wi-Fi. Any change
+   *  that reloads this radio briefly drops them (verified on hardware: the WAN reconnects). */
+  uplinks: string[];
   // Backwards-compatible primary AP fields (mirrors ssids[0])
   ifaceId: string;
   ssid: string;
@@ -199,6 +202,9 @@ export async function loadWireless(client: UbusClient = defaultUbusClient): Prom
   const list = await Promise.all(devices.map(async (dev) => {
     const runtimeIfs: any[] = wst?.[dev.__name]?.interfaces ?? [];
     const devIfaces = ifaces.filter((i) => i.device === dev.__name && (i.mode === 'ap' || !i.mode));
+    const uplinks = ifaces
+      .filter((i) => i.device === dev.__name && i.mode === 'sta' && !truthy(i.disabled))
+      .map((i) => String(i.ssid ?? i.__name));
     const ssids: WifiSsid[] = devIfaces.map((ap) => {
       const rt = runtimeIfs.find((x: any) => x?.section === ap.__name);
       return {
@@ -243,6 +249,7 @@ export async function loadWireless(client: UbusClient = defaultUbusClient): Prom
       txpowerOptions: caps.options,
       activeTxPower: caps.activeDbm,
       ssids,
+      uplinks,
       ifaceId: ap?.ifaceId ?? '',
       ssid: ap?.ssid ?? '',
       encryption: ap?.encryption ?? 'none',
@@ -409,16 +416,32 @@ export async function deleteSsid(ifaceId: string, client: UbusClient = defaultUb
 
 export async function saveRadiosCountry(radios: WifiRadio[], country: string, client: UbusClient = defaultUbusClient): Promise<void> {
   if (!radios.length) return;
+  await runWirelessTx(() => stageRadiosCountry(radios, country, client), client);
+}
+
+/** Stages the regulatory country on every radio without applying. */
+export async function stageRadiosCountry(radios: WifiRadio[], country: string, client: UbusClient = defaultUbusClient): Promise<void> {
   const clean = country.trim().toUpperCase();
-  await runWirelessTx(async () => {
-    for (const r of radios) {
-      if (clean) await client.uciSet('wireless', r.id, { country: clean });
-      else await client.uciDelete('wireless', r.id, 'country').catch(() => {});
-    }
-  }, client);
+  for (const r of radios) {
+    if (clean) await client.uciSet('wireless', r.id, { country: clean });
+    else await client.uciDelete('wireless', r.id, 'country').catch(() => {});
+  }
 }
 
 export async function syncPrimarySsidAcrossRadios(
+  radios: WifiRadio[],
+  ssid: string,
+  encryption: string,
+  key: string,
+  country?: string,
+  allRadios?: WifiRadio[],
+  client: UbusClient = defaultUbusClient
+): Promise<void> {
+  await runWirelessTx(() => stagePrimarySsidAcrossRadios(radios, ssid, encryption, key, country, allRadios, client), client);
+}
+
+/** Validates and stages one primary SSID (and country) on the given radios without applying. */
+export async function stagePrimarySsidAcrossRadios(
   radios: WifiRadio[],
   ssid: string,
   encryption: string,
@@ -431,32 +454,30 @@ export async function syncPrimarySsidAcrossRadios(
   const bad = keyProblem(encryption, key);
   if (bad) throw new Error(bad);
 
-  await runWirelessTx(async () => {
-    const allocName = await makeWifinetAllocator(client);
-    if (country !== undefined) {
-      const cleanCountry = country.trim().toUpperCase();
-      for (const r of (allRadios && allRadios.length ? allRadios : radios)) {
-        if (cleanCountry) await client.uciSet('wireless', r.id, { country: cleanCountry });
-        else await client.uciDelete('wireless', r.id, 'country').catch(() => {});
-      }
+  const allocName = await makeWifinetAllocator(client);
+  if (country !== undefined) {
+    const cleanCountry = country.trim().toUpperCase();
+    for (const r of (allRadios && allRadios.length ? allRadios : radios)) {
+      if (cleanCountry) await client.uciSet('wireless', r.id, { country: cleanCountry });
+      else await client.uciDelete('wireless', r.id, 'country').catch(() => {});
     }
-    for (const r of radios) {
-      const bandEnc = bandEncryptionFor(r.band, encryption);
-      const clearKey = bandEnc === 'none' || bandEnc === 'owe';
-      const primary = r.ssids[0];
-      if (primary?.ifaceId) {
-        await client.uciSet('wireless', primary.ifaceId, {
-          ssid,
-          encryption: bandEnc,
-          ...(clearKey ? {} : { key }),
-          ...(clearKey ? {} : fastRoamingOptions(bandEnc, true))
-        });
-        if (clearKey) await client.uciDelete('wireless', primary.ifaceId, 'key').catch(() => {});
-      } else {
-        await addWifinetIface(allocName(), r.id, ssid, bandEnc, key, client);
-      }
+  }
+  for (const r of radios) {
+    const bandEnc = bandEncryptionFor(r.band, encryption);
+    const clearKey = bandEnc === 'none' || bandEnc === 'owe';
+    const primary = r.ssids[0];
+    if (primary?.ifaceId) {
+      await client.uciSet('wireless', primary.ifaceId, {
+        ssid,
+        encryption: bandEnc,
+        ...(clearKey ? {} : { key }),
+        ...(clearKey ? {} : fastRoamingOptions(bandEnc, true))
+      });
+      if (clearKey) await client.uciDelete('wireless', primary.ifaceId, 'key').catch(() => {});
+    } else {
+      await addWifinetIface(allocName(), r.id, ssid, bandEnc, key, client);
     }
-  }, client);
+  }
 }
 
 async function makeWifinetAllocator(client: UbusClient = defaultUbusClient): Promise<() => string> {
@@ -577,23 +598,78 @@ export async function setRadioChannel(radioId: string, channel: string, client: 
  * Inspect `network.wireless` status shortly after apply to catch radios that failed
  * hostapd/driver bring-up (`up: false` and `pending: false` while enabled).
  */
+/**
+ * After a Wi-Fi apply, confirm the radios actually broadcast. netifd can report a radio as "up"
+ * while hostapd failed to start every SSID on it (verified on 25.12.6: world regulatory domain +
+ * 5 GHz channel 149 -> "Could not set channel for kernel driver"), so each AP interface is checked
+ * with iwinfo: missing, or channel 0, means it is not on the air.
+ */
 export async function checkWirelessRadioHealth(radioIds: string[], waitMs = 1200, client: UbusClient = defaultUbusClient): Promise<string[]> {
   if (!radioIds.length) return [];
   if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
   const st = await wirelessStatus(client).catch(() => null);
   if (!st || typeof st !== 'object') return [];
+  const wUci = await client.call<any>('uci', 'get', { config: 'wireless' }).catch(() => null);
   const warnings: string[] = [];
   for (const id of radioIds) {
     const dev = st[id];
     if (!dev || typeof dev !== 'object') continue;
     const cfg = dev.config ?? {};
     if (truthy(cfg.disabled)) continue;
+    const lbl = BAND_LABEL[normBand(cfg)] || id;
+    const uciDev = wUci?.values?.[id] ?? {};
+    const noCountry = !String(uciDev.country ?? cfg.country ?? '').trim();
+    const hint = noCountry
+      ? ` No Wi-Fi country is set, so channel ${cfg.channel ?? uciDev.channel ?? '?'} may not be allowed here: set your country.`
+      : ' Check the channel, width, or country rules.';
     if (dev.up === false && dev.pending === false) {
-      const lbl = BAND_LABEL[normBand(cfg)] || id;
-      warnings.push(`${lbl} (${id}) did not start after apply — check channel, width, or country rules.`);
+      warnings.push(`${lbl} (${id}) did not start after apply.${hint}`);
+      continue;
+    }
+    const aps = (Array.isArray(dev.interfaces) ? dev.interfaces : []).filter(
+      (i: any) => (i?.config?.mode ?? 'ap') === 'ap' && !truthy(i?.config?.disabled)
+    );
+    if (!aps.length) continue;
+    const down: string[] = [];
+    await Promise.all(aps.map(async (i: any) => {
+      const ssid = String(i?.config?.ssid ?? i?.section ?? 'Wi-Fi');
+      if (!i?.ifname) { down.push(ssid); return; }
+      const info = await client.call<any>('iwinfo', 'info', { device: i.ifname }, { retries: 0 }).catch(() => null);
+      if (!info || !Number(info.channel)) down.push(ssid);
+    }));
+    if (down.length) {
+      warnings.push(`${lbl}: ${down.length} of ${aps.length} Wi-Fi network${aps.length === 1 ? '' : 's'} not broadcasting (${down.join(', ')}).${hint}`);
     }
   }
   return warnings;
+}
+
+/**
+ * hostapd needs several seconds after a Wi-Fi reload to bring SSIDs up, so a single early check
+ * either misses failures or reports SSIDs that are still starting. Re-check until healthy or timeout.
+ */
+export async function waitForRadiosHealthy(
+  radioIds: string[],
+  client: UbusClient = defaultUbusClient,
+  timeoutMs = 20_000,
+  intervalMs = 3_000
+): Promise<string[]> {
+  const deadline = Date.now() + timeoutMs;
+  await new Promise((r) => setTimeout(r, Math.min(intervalMs, timeoutMs)));
+  let last: string[] = [];
+  for (;;) {
+    last = await checkWirelessRadioHealth(radioIds, 0, client).catch(() => []);
+    if (!last.length || Date.now() >= deadline) return last;
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
+}
+
+/** All enabled radio section ids of a router (for post-apply broadcast checks). */
+export async function radioIdsOf(client: UbusClient = defaultUbusClient): Promise<string[]> {
+  const w = await client.call<any>('uci', 'get', { config: 'wireless' }).catch(() => null);
+  return Object.entries<any>(w?.values ?? {})
+    .filter(([, v]) => v?.['.type'] === 'wifi-device' && !truthy(v.disabled))
+    .map(([k]) => k);
 }
 
 export const ENC_OPTIONS = [
@@ -804,4 +880,21 @@ export function pwStrength(k: string): { label: string; color: string } {
   if (!chk.valid) return { label: 'Weak', color: 'var(--crit)' };
   if (k.length < 12) return { label: 'Fair', color: 'var(--warn)' };
   return { label: 'Strong', color: 'var(--good)' };
+}
+
+/**
+ * One-line band status for a family of SSIDs (Guest / IoT): "Active on 2.4 GHz · 5 GHz off".
+ * Bands listed in `optionalBands` read "… optional off" when switched off.
+ */
+export function bandActivitySummary(
+  nets: { band: WBand; bandLabel: string; disabled: boolean }[],
+  what: string,
+  optionalBands: WBand[] = []
+): string {
+  const uniq = (xs: string[]) => [...new Set(xs)];
+  const on = uniq(nets.filter((n) => !n.disabled).map((n) => n.bandLabel));
+  if (!on.length) return `All ${what} bands off`;
+  const off = uniq(nets.filter((n) => n.disabled && !on.includes(n.bandLabel))
+    .map((n) => `${n.bandLabel}${optionalBands.includes(n.band) ? ' optional' : ''} off`));
+  return [`Active on ${on.join(' · ')}`, ...off].join(' · ');
 }

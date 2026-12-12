@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { get } from 'svelte/store';
 import { stagedCount } from '../src/lib/stores';
-import { uciSet, uciDelete, uciApplyRollback, setSession, getStagedConfigs } from '../src/lib/ubus';
+import { uciSet, uciDelete, uciApplyRollback, setSession, getStagedConfigs, resetRollbackGuard } from '../src/lib/ubus';
 
 function installMockFetch(handler: (object: string, method: string, params: Record<string, unknown>) => [number, unknown?]) {
+  resetRollbackGuard(false); // each test models one apply; the guard is covered in security-hardening.test.ts
   const calls: { object: string; method: string; params: Record<string, unknown> }[] = [];
   const prevFetch = globalThis.fetch;
 

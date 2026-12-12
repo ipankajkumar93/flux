@@ -1,13 +1,16 @@
 // Self-update: bring the Flux packages (and only those) up to the version
 // in the signed package feed, from the browser.
 //
-// Deliberately narrow. The rpcd ACL grants exactly these command lines and no
-// others for apk (OpenWrt 25.12+):
+// This module only ever runs these apk command lines (OpenWrt 25.12+):
 //     apk update
 //     apk list --upgradable
 //     apk add --upgrade <name>   for <name> = flux | flux-full | flux-mesh
-// so this can never upgrade an arbitrary package. The feed itself is signed
-// and the router verifies it, exactly as on the command line.
+// NOTE: the rpcd ACL is wider than this module. It also grants `apk add [!-]*` /
+// `apk del [!-]*` for the Software screen, and rpcd matches exec ACLs with fnmatch,
+// where `*` also matches spaces and dashes. The `flux` admin group is therefore
+// root-equivalent (as is its crontab write access); see openwrt/README.md.
+// The feed itself is signed and the router verifies it, exactly as on the command line.
+import { pollUntil } from './poll';
 import { derived, get, writable } from 'svelte/store';
 import { defaultUbusClient, type UbusClient } from './ubus';
 import { autoAuthenticateBeacons, getBeaconAuthState, getBeaconClient } from './beaconSession';
@@ -571,9 +574,20 @@ export async function refreshFleetUpdateChecks(opts: { forceRefresh?: boolean } 
  * 1. Update all selected Beacons (Adopted AP + Monitored AP) first in parallel.
  * 2. Update Gateway LAST so its page reload never interrupts in-progress Beacon upgrades.
  */
+/** A node is back once its mesh service answers again after the update reloaded rpcd. */
+function waitForBeaconBack(client: UbusClient, budgetMs = 120_000): Promise<boolean> {
+  return pollUntil(async () => Boolean(await client.call('flux.mesh', 'status', {}, { retries: 0, timeoutMs: 8_000 })), budgetMs);
+}
+
+/**
+ * Updates every node first, then the Gateway last, and only once every node that was updated is
+ * answering again: a Gateway on a newer Flux than a node that never came back could no longer be
+ * used to repair that node.
+ */
 export async function applyFleetUpdates(
   targets: { ip: string; name: string; role: 'gateway' | 'adopt' | 'monitor' }[],
-  onStep: (msg: string) => void = () => {}
+  onStep: (msg: string) => void = () => {},
+  opts: { backOnlineMs?: number } = {}
 ): Promise<FleetApplyResult> {
   const beaconTargets = targets.filter((t) => t.role !== 'gateway');
   const gwTarget = targets.find((t) => t.role === 'gateway');
@@ -582,6 +596,7 @@ export async function applyFleetUpdates(
   const cache = typeof localStorage !== 'undefined' ? loadBeaconUpdateCache() : {};
   const beaconSucceeded: string[] = [];
   const beaconFailed: { ip: string; name: string; error: string }[] = [];
+  const notBack: string[] = [];
 
   try {
     if (beaconTargets.length) {
@@ -617,6 +632,12 @@ export async function applyFleetUpdates(
               onStep(full);
               fleetUpdateState.update((s) => ({ ...s, progressMsg: full }));
             }, bClient);
+            onStep(`${b.name}: Waiting for it to come back online…`);
+            if (!(await waitForBeaconBack(bClient, opts.backOnlineMs))) {
+              notBack.push(b.name);
+              beaconFailed.push({ ip: b.ip, name: b.name, error: 'Updated, but it has not come back online yet' });
+              return;
+            }
             const doneCheck: UpdateCheck = {
               ...fresh,
               installed: fresh.installed.map((p) => {
@@ -637,7 +658,10 @@ export async function applyFleetUpdates(
 
     let gatewayUpdated = false;
     let gatewayError: string | undefined;
-    if (gwTarget) {
+    if (gwTarget && notBack.length) {
+      gatewayError = `Gateway not updated: waiting for ${notBack.join(', ')} to come back online. Update the Gateway once ${notBack.length === 1 ? 'it is' : 'they are'} back.`;
+      onStep(gatewayError);
+    } else if (gwTarget) {
       const gwMsg = 'Updating Gateway last…';
       onStep(gwMsg);
       fleetUpdateState.update((s) => ({ ...s, progressMsg: gwMsg }));

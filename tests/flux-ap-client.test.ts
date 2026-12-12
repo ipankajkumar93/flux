@@ -12,7 +12,8 @@ import {
   signInAllBeacons,
   signInBeacon,
   signOutBeacon,
-  beaconAuthStates
+  beaconAuthStates,
+  setBeaconHttpAllowed
 } from '../src/lib/beaconSession';
 import { loadWireless } from '../src/lib/wireless';
 import { loadLan } from '../src/lib/lan';
@@ -70,9 +71,17 @@ test('createUbusClient & beaconSession isolate per-beacon memory sessions and pa
   assert.equal(updAfter.items.length, 0);
 
   // Batch sign-in across multiple beacons without persisting secrets
+  // 192.168.1.4 (garage-ap) has no HTTPS: it must not be signed in over HTTP without the opt-in.
   const batch = await signInAllBeacons(['192.168.1.2', '192.168.1.3', '192.168.1.4'], 'root', 'secret');
-  assert.equal(batch.succeeded.length, 3);
-  assert.equal(batch.failed.length, 0);
+  assert.equal(batch.succeeded.length, 2);
+  assert.equal(batch.failed.length, 1);
+  assert.equal(batch.failed[0].ip, '192.168.1.4');
+  assert.match(batch.failed[0].error, /no working HTTPS/);
+  assert.equal(getBeaconAuthState('192.168.1.4').httpsRequired, true);
+  setBeaconHttpAllowed('192.168.1.4', true);
+  await signInBeacon('192.168.1.4', 'root', 'secret');
+  assert.equal(getBeaconAuthState('192.168.1.4').authenticated, true);
+  assert.equal(getBeaconAuthState('192.168.1.4').scheme, 'http');
   assert.equal(getBeaconAuthState('192.168.1.3').authenticated, true);
   assert.equal(Object.keys(get(beaconAuthStates)).length, 3);
 

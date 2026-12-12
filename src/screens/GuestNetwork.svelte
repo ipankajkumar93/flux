@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
   import Icon from '../components/Icon.svelte';
@@ -7,13 +8,14 @@
   import QrCode from '../components/QrCode.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import { loadGuestState, renumberGuestSubnet, saveGuest, setAllGuestsEnabled, createGuest, type GuestNet } from '../lib/guest';
-  import { bandEncOptions, keyProblem, pwStrength } from '../lib/wireless';
+  import { bandActivitySummary, bandEncOptions, keyProblem, pwStrength } from '../lib/wireless';
   import { isSsidValid, maskToPrefix, formatSubnetRange, formatDhcpPoolRange } from '../lib/validate';
   import { wifiQrPayload } from '../lib/qr';
   import { startRollbackConfirm } from '../lib/confirm';
   import { toast } from '../lib/toast';
   import { session } from '../lib/stores';
   import { registerUnsavedGuard } from '../lib/unsaved';
+  import { removeIsolatedWifiNetwork } from '../lib/wifiNetTx';
 
   let guests: GuestNet[] = [];
   let originals: GuestNet[] = [];
@@ -28,6 +30,21 @@
   let error = '';
   let busy = false;
   let qrGuest: GuestNet | null = null;
+  let removeOpen = false;
+  let removeAll = false;
+
+  async function removeGuest() {
+    busy = true;
+    try {
+      const r = await removeIsolatedWifiNetwork('Guest Wi-Fi', 'guest', { alsoNetwork: removeAll });
+      removeOpen = false;
+      startRollbackConfirm(removeAll ? 'Removed guest network' : `Removed ${r.ssidsRemoved} guest Wi-Fi name${r.ssidsRemoved === 1 ? '' : 's'}`, { onKeep: load, onRevert: load });
+    } catch (e: any) {
+      toast(e?.message || 'Could not remove the guest network', 'error');
+    } finally {
+      busy = false;
+    }
+  }
 
   async function load() {
     loading = true;
@@ -137,7 +154,7 @@
 </script>
 
 <div class="page-head">
-  <div><div class="breadcrumb">Wi-Fi &amp; Mesh</div><h1>Guest Wi-Fi</h1><p>Give visitors internet access without sharing your main password or exposing your devices.</p></div>
+  <div><div class="breadcrumb">{$pageMeta.crumb}</div><h1>{$pageMeta.title}</h1><p>Give visitors internet access without sharing your main password or exposing your devices.</p></div>
 </div>
 
 {#if loading}
@@ -145,7 +162,7 @@
 {:else if error}
   <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit);margin:0 0 14px">{error}</p><button class="btn primary" on:click={load}>Retry</button></div></div>
 {:else if !guests.length}
-  <div class="panel"><div class="panel-b" style="text-align:center;padding:40px">
+  <div class="panel" style="max-width:720px"><div class="panel-b" style="text-align:center;padding:40px">
     <p style="margin:0 0 6px;font-weight:600">No guest network yet</p>
     <p class="hint" style="max-width:440px;margin:0 auto 18px">Create an isolated guest Wi-Fi across your radios: visitors get internet, but can't reach your own devices or your main password.</p>
     <button class="btn primary" on:click={setup} disabled={busy || $session.readOnly}>{busy ? 'Creating…' : 'Create guest network'}</button>
@@ -164,7 +181,10 @@
     <div class="panel-b master-toggle-card">
       <div class="master-toggle-info">
         <span class="hcard-ic tone-good" style="width:34px;height:34px;border-radius:10px" aria-hidden="true"><Icon name="i-guest" size={18} /></span>
-        <h2 style="margin:0;font-size:15.5px;font-weight:700">Guest Wi-Fi <Help text="Turn all guest Wi-Fi networks on or off together." /></h2>
+        <div>
+          <h2 style="margin:0;font-size:15.5px;font-weight:700">Guest Wi-Fi <Help text="Turn all guest Wi-Fi networks on or off together." /></h2>
+          <div class="hint" style="margin-top:2px">{bandActivitySummary(originals.length ? originals : guests, 'guest Wi-Fi')}</div>
+        </div>
       </div>
       <div class="master-toggle-ctl">
         <span class="statechip {enabledCount > 0 ? 'st-ok' : 'st-sched'}">{enabledCount === 0 ? 'Off' : `${enabledCount}/${guests.length} active`}</span>
@@ -172,6 +192,9 @@
           <input type="checkbox" checked={enabledCount > 0} disabled={busy || $session.readOnly} on:change={(e) => { void toggleAll(e.currentTarget.checked); }} />
           <span class="track"></span><span class="knob"></span>
         </label>
+        {#if !$session.readOnly}
+          <button class="btn sm danger" type="button" disabled={busy} on:click={() => { removeAll = false; removeOpen = true; }}>Delete SSID</button>
+        {/if}
       </div>
     </div>
   </div>
@@ -243,7 +266,7 @@
   <LuciMap maxWidth="720px" rows={[
     { what: 'Create, toggle, rename, or set password/security/isolation on guest Wi-Fi SSIDs', luci: 'Network → Wireless → [Radio] → [Guest SSID] → Edit', config: '/etc/config/wireless' },
     { what: `Guest bridge (br-guest), subnet (${subnetIp}/24) & DHCP pool`, luci: 'Network → Interfaces → guest / Devices → br-guest', config: '/etc/config/network · /etc/config/dhcp' },
-    { what: 'Guest isolation & WAN-only forwarding rule', luci: 'Network → Firewall → Zones (guest) & Traffic Rules', config: '/etc/config/firewall' }
+    { what: 'Guest isolation & WAN-only forwarding rule', luci: 'Network → Firewall → General Settings (Zones: guest) & Traffic Rules', config: '/etc/config/firewall' }
   ]} />
 {/if}
 
@@ -263,3 +286,19 @@
   .master-toggle-info{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap}
   .master-toggle-ctl{display:flex;align-items:center;justify-content:center;gap:14px}
 </style>
+
+<Modal
+  open={removeOpen}
+  title="Delete guest Wi-Fi?"
+  confirmLabel={removeAll ? 'Delete guest network' : 'Delete SSID'}
+  danger={true}
+  {busy}
+  onConfirm={removeGuest}
+  onCancel={() => { removeOpen = false; }}
+>
+  <p style="margin:0 0 10px">Devices connected to the guest Wi-Fi are disconnected and the guest Wi-Fi names stop broadcasting.</p>
+  <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px">
+    <input type="checkbox" bind:checked={removeAll} style="margin-top:2px" />
+    <span>Also delete the guest IP range, DHCP and firewall rules ({subnetIp || 'guest'}/{maskToPrefix(netmask)}). Leave this off to keep them for later.</span>
+  </label>
+</Modal>

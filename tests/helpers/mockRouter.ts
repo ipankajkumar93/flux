@@ -1,6 +1,7 @@
 // Shared OpenWrt /ubus + cgi-io mock harness for unit, contract, and failure-path tests.
 // Lives in tests/helpers/ so scripts/run-tests.mjs only executes top-level tests/*.test.ts.
-import { setSession } from '../../src/lib/ubus';
+import { resetRollbackGuard, setSession } from '../../src/lib/ubus';
+import { setVerifiedConfirmTiming } from '../../src/lib/confirm';
 
 export interface RpcCall {
   object: string;
@@ -70,10 +71,15 @@ export interface MockRouterOptions {
   }>;
   fetchRoutes?: FetchRoute[];
   sessionId?: string;
+  /** Enforce the client-side pending-rollback guard (off by default for legacy multi-apply tests). */
+  rollbackGuard?: boolean;
 }
 
 export function createMockRouter(opts: MockRouterOptions = {}) {
   ensureBrowserShims();
+  // Apply-with-verified-confirm waits for services to settle on a real router; not in unit tests.
+  setVerifiedConfirmTiming({ settleMs: 0, intervalMs: 0, budgetMs: 50 });
+  resetRollbackGuard(opts.rollbackGuard ?? false);
 
   const uci: Record<string, Record<string, any>> = structuredClone(opts.uci ?? {});
   const stagedChanges: Record<string, unknown[][]> = structuredClone(opts.changes ?? {});
@@ -190,10 +196,13 @@ export function createMockRouter(opts: MockRouterOptions = {}) {
             const sec = String(params.section ?? '');
             const opt = params.option ? String(params.option) : '';
             const tbl = uci[cfg];
-            if (tbl?.[sec]) {
-              if (opt) delete tbl[sec][opt];
-              else delete tbl[sec];
+            // Real rpcd (verified 25.12.6): deleting a missing section/option -> UBUS_STATUS_NOT_FOUND.
+            if (!tbl?.[sec] || (opt && tbl[sec][opt] === undefined)) {
+              res = ubusError(4);
+              break;
             }
+            if (opt) delete tbl[sec][opt];
+            else delete tbl[sec];
             (stagedChanges[cfg] ??= []).push(['remove', sec, ...(opt ? [opt] : [])]);
             res = {};
             break;

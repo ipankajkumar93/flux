@@ -10,8 +10,9 @@
 
 {#if qr}
   <div class="qr-frame" style="width:{size}px;height:{size}px">
-    <svg viewBox="-2 -2 {qr.size + 4} {qr.size + 4}" width={size} height={size} role="img" aria-label={label}>
-      <rect x="-2" y="-2" width={qr.size + 4} height={qr.size + 4} fill="#ffffff" />
+    <!-- 4-module white margin ("quiet zone") as the QR spec requires; 2 made some cameras miss it. -->
+    <svg viewBox="-4 -4 {qr.size + 8} {qr.size + 8}" width={size} height={size} role="img" aria-label={label}>
+      <rect x="-4" y="-4" width={qr.size + 8} height={qr.size + 8} fill="#ffffff" />
       <path d={qr.path} fill="#111827" />
     </svg>
   </div>

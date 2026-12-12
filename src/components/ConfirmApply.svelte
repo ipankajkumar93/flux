@@ -6,11 +6,16 @@
   $: pct = $confirmState.totalSeconds > 0
     ? Math.max(0, Math.min(100, ($confirmState.seconds / $confirmState.totalSeconds) * 100))
     : 0;
+
+  // Move keyboard focus into the dialog when it opens (the page behind it is inert).
+  function focusOnOpen(node: HTMLElement) {
+    node.focus();
+  }
 </script>
 
 {#if $confirmState.active}
   <div class="overlay">
-    <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="ca-title">
+    <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="ca-title" tabindex="-1" use:focusOnOpen>
       <div class="ca-head">
         <div class="ca-head-l">
           <span class="hcard-ic tone-warn" aria-hidden="true"><Icon name="i-clock" size={18} /></span>
@@ -20,7 +25,7 @@
       </div>
       <p>
         {#if $confirmState.newUrl}
-          {$confirmState.label} applied and the router moved to <b class="mono">{$confirmState.newIp}</b>. Open Flux at the new address and confirm before the countdown ends, or it automatically restores previous settings.
+          {$confirmState.label} applied and Flux continues at <b class="mono">{$confirmState.newOrigin}</b>. Open Flux there and confirm before the countdown ends, or it automatically restores previous settings.
         {:else}
           {$confirmState.label} applied. If you can still reach the router, press <b>{t('confirm.keep')}</b>. If something broke, wait or press Revert — the router automatically restores previous settings.
         {/if}
@@ -42,7 +47,7 @@
       <div class="row">
         <button class="btn" on:click={revertChanges} disabled={$confirmState.probing}>{t('confirm.revertNow')}</button>
         {#if $confirmState.newUrl}
-          <a class="btn primary" style="text-decoration:none" href={$confirmState.newUrl}>Open {$confirmState.newIp}</a>
+          <a class="btn primary" style="text-decoration:none" href={$confirmState.newUrl}>Open {$confirmState.newOrigin}</a>
         {:else}
           <button class="btn primary" on:click={keepChanges} disabled={$confirmState.probing}>
             {$confirmState.probing ? t('confirm.probing') : t('confirm.keep')}

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import NotInstalled from '../components/NotInstalled.svelte';
+  import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
   import Icon from '../components/Icon.svelte';
@@ -74,18 +76,15 @@
 </script>
 
 <div class="page-head"><div>
-  <div class="breadcrumb">VPN</div>
-  <h1>Tailscale</h1>
+  <div class="breadcrumb">{$pageMeta.crumb}</div>
+  <h1>{$pageMeta.title}</h1>
   <p>A private mesh VPN. Reach your home devices from anywhere with no port forwarding.</p>
 </div></div>
 
 {#if loading}
   <div class="panel"><div class="panel-b" style="display:grid;gap:12px"><div class="skel" style="height:80px"></div></div></div>
 {:else if !st.installed}
-  <div class="panel"><div class="panel-b">
-    <div class="caution"><Icon name="i-vpn" size={20} /><span>Tailscale isn't available on this router. Install the <span class="mono">tailscale</span> package from Software.</span></div>
-    {#if st.reason}<div class="hint mono" style="margin-top:10px;white-space:pre-wrap">{st.reason}</div>{/if}
-  </div></div>
+  <NotInstalled feature="Tailscale" pkg="tailscale" then="then come back here to sign in." detail={st.reason || ''} />
 {:else}
   <div class="panel" style="margin-bottom:18px"><div class="panel-b" style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
     <div class="devicon" style="width:52px;height:52px"><Icon name="i-vpn" size={24} /></div>
@@ -150,6 +149,6 @@
   </div>
 
   <LuciMap maxWidth="none" rows={[
-    { what: 'Tailscale daemon status, subnet router, exit node & tailnet peers', luci: 'System → Startup (tailscale) & Status → Overview (tailscale0 interface)', config: '/etc/config/tailscale · tailscale CLI' }
+    { what: 'Tailscale daemon status, subnet router, exit node & tailnet peers', luci: 'Services → Tailscale (luci-app-tailscale-community) · System → Startup (tailscale)', config: '/etc/config/tailscale · tailscale CLI' }
   ]} />
 {/if}

@@ -2,7 +2,8 @@
 // balancing. This is a *simplified* front-end — saving rewrites a clean,
 // known-good mwan3 config for the two chosen interfaces. Degrades to "not
 // installed" when mwan3 is absent.
-import { call, uciGet, uciSet, uciAdd, uciDelete, uciApply } from './ubus';
+import { call, uciGet, uciSet, uciAdd, uciDelete } from './ubus';
+import { applyWithVerifiedConfirm } from './confirm';
 
 export type DualMode = 'off' | 'failover' | 'balance';
 
@@ -119,6 +120,6 @@ export async function saveDualWan(mode: DualMode, primary: string, backup: strin
     });
   }
 
-  await uciApply();
+  await applyWithVerifiedConfirm({ configs: ['mwan3', 'network'] });
   await call('file', 'exec', { command: '/etc/init.d/mwan3', params: ['restart'] }).catch(() => {});
 }

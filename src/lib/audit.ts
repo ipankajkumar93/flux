@@ -5,7 +5,9 @@ import { getBeaconAuthState, getBeaconClient } from './beaconSession';
 import { inferMeshRadioBand, isIpInNetmask, sha256Hex } from './meshCrypto';
 import { meshSyncState, readGatewayMainWifiProfile, syncAdoptedBeacons, syncSingleAdoptedBeacon } from './meshSync';
 import { readRouterTimeState, configureBeaconTimeAndCountry } from './timeSync';
-import { defaultUbusClient, type BatchReq, type UbusClient } from './ubus';
+import { defaultUbusClient, registerLogoutHook, type BatchReq, type UbusClient } from './ubus';
+import { applyWithVerifiedConfirm } from './confirm';
+import { httpsRedirectProblem } from './system';
 import { isIpv4, prefixToMask } from './validate';
 import { fastRoamingOptions } from './wireless';
 
@@ -80,6 +82,15 @@ export const fleetAuditState = writable<AuditStoreState>({
   lastError: ''
 });
 
+// The report holds per-router config findings for the signed-in session: drop it on logout so
+// the next user (or the login screen's notifications) never sees the previous session's data.
+// A scan still in flight at logout must not write its result back afterwards.
+let auditGeneration = 0;
+registerLogoutHook(() => {
+  auditGeneration++;
+  fleetAuditState.set({ loading: false, lastRunAt: 0, report: null, lastError: '' });
+});
+
 export interface RouterRawSnapshot {
   ip: string;
   name: string;
@@ -150,6 +161,30 @@ function extractMainLanSsids(wireless: Record<string, any> | undefined) {
     });
   }
   return out;
+}
+
+// ---- Wi-Fi regulatory country -------------------------------------------------------------
+// Without a country the driver uses the world domain (00), where 5 GHz 5250-5835 MHz (ch 52-165)
+// is DFS/PASSIVE-SCAN: an access point cannot start there (verified on 25.12.6 mt7986: "Could not
+// set channel for kernel driver"), so every 5 GHz SSID silently stays off the air.
+const ZONE_COUNTRY: Record<string, string> = {
+  'Asia/Kolkata': 'IN', 'Asia/Calcutta': 'IN', 'Asia/Dubai': 'AE', 'Asia/Dhaka': 'BD', 'Asia/Bangkok': 'TH',
+  'Asia/Singapore': 'SG', 'Asia/Tokyo': 'JP', 'Asia/Seoul': 'KR', 'Australia/Sydney': 'AU', 'Pacific/Auckland': 'NZ',
+  'Europe/London': 'GB', 'Europe/Paris': 'FR', 'Europe/Berlin': 'DE', 'Europe/Amsterdam': 'NL', 'Europe/Warsaw': 'PL',
+  'America/New_York': 'US', 'America/Chicago': 'US', 'America/Denver': 'US', 'America/Los_Angeles': 'US',
+  'America/Toronto': 'CA', 'America/Sao_Paulo': 'BR'
+};
+const COMMON_COUNTRIES = ['US', 'GB', 'DE', 'FR', 'IN', 'AU', 'CA', 'JP'];
+
+/** Best-guess ISO country for a router from its time zone (empty when unknown). */
+export function countryFromZone(zonename: string | undefined): string {
+  return ZONE_COUNTRY[String(zonename || '').trim()] ?? '';
+}
+
+/** 5 GHz channels an AP may not start on under the world regulatory domain (DFS + passive-scan). */
+export function isWorldBlocked5gChannel(channel: unknown): boolean {
+  const ch = Number(channel);
+  return Number.isFinite(ch) && ch >= 52 && ch <= 177;
 }
 
 /** Pure single-router auditor — usable both in live router runs and deterministic unit tests. */
@@ -401,8 +436,34 @@ export function auditRouterSnapshot(
     });
   }
 
-  // 8. Quiet Bug: Wi-Fi regulatory country mismatch vs Gateway
+  // 8a. Wi-Fi country not set at all (world rules). Skipped for Beacons when the Gateway has a
+  //     country: the mismatch rule below already offers the Gateway's country for them.
   const rCountry = getCountry(w);
+  const radios = Object.values<any>(w ?? {}).filter((s) => s?.['.type'] === 'wifi-device' && String(s.disabled ?? '0') !== '1');
+  const gatewayHasCountry = typeof ctx.gatewayCountry === 'string' && Boolean(ctx.gatewayCountry);
+  if (radios.length && !rCountry && (snap.role === 'gateway' || !gatewayHasCountry)) {
+    const blocked = radios.filter((r) => String(r.band || '').startsWith('5') && isWorldBlocked5gChannel(r.channel));
+    const zone = Object.values<any>(snap.system ?? {}).find((s) => s?.['.type'] === 'system')?.zonename;
+    const suggested = countryFromZone(zone) || 'US';
+    const choices = [suggested, ...COMMON_COUNTRIES.filter((c) => c !== suggested)];
+    add({
+      ruleId: 'country-unset',
+      severity: blocked.length ? 'critical' : 'warning',
+      category: 'misconfig',
+      title: blocked.length
+        ? `5 GHz Wi-Fi cannot broadcast: no Wi-Fi country set (channel ${blocked.map((r) => r.channel).join(', ')})`
+        : 'Wi-Fi country is not set',
+      description: blocked.length
+        ? 'Without a country the radio follows world rules, which forbid starting a 5 GHz network on this channel, so its Wi-Fi names stay off the air. Set the country where the router is used.'
+        : 'Without a country the radio follows restrictive world rules (lower power, fewer 5 GHz channels). Set the country where the router is used.',
+      fixable: true,
+      fixLabel: 'Set Wi-Fi country',
+      options: choices.map((c) => ({ value: c, label: c === suggested && countryFromZone(zone) ? `${c} (from this router's time zone)` : c })),
+      defaultOption: suggested
+    });
+  }
+
+  // 8. Quiet Bug: Wi-Fi regulatory country mismatch vs Gateway
   if (snap.role !== 'gateway' && typeof ctx.gatewayCountry === 'string' && rCountry !== ctx.gatewayCountry) {
     const gwLabel = ctx.gatewayCountry || 'Driver default';
     const rLabel = rCountry || 'Driver default';
@@ -419,7 +480,13 @@ export function auditRouterSnapshot(
   }
 
   // 9. Adopted AP Out-of-Sync or AP Bridge Misconfigurations
-  const outOfSync = Boolean(
+  // profile_rev only records what the Gateway last pushed; a local/LuCI edit on the AP keeps the
+  // old stamp (verified on hardware: renamed SSID went unreported). Compare the actual Wi-Fi too.
+  const drift = ctx.gatewaySnapshot ? computeConfigDrift(ctx.gatewaySnapshot, snap) : [];
+  const wifiDrift = snap.role === 'adopt'
+    ? drift.filter((d) => d.status === 'differs' && /^(ssid|psk|extra-ssid):/.test(d.key))
+    : [];
+  const outOfSync = wifiDrift.length > 0 || Boolean(
     snap.role === 'adopt' &&
     ctx.gatewayProfileRev &&
     snap.profileRev &&
@@ -432,7 +499,9 @@ export function auditRouterSnapshot(
         severity: 'warning',
         category: 'sync',
         title: 'Adopted AP Wi-Fi profile is out of sync',
-        description: 'This beacon missed a Gateway Wi-Fi update or password/country change.',
+        description: wifiDrift.length
+          ? `Its Wi-Fi differs from the Gateway (${wifiDrift.slice(0, 3).map((d) => d.label).join('; ')}${wifiDrift.length > 3 ? `; +${wifiDrift.length - 3} more` : ''}), e.g. after a local or LuCI edit. Syncing replaces it with the Gateway's Wi-Fi.`
+          : 'This beacon missed a Gateway Wi-Fi update or password/country change.',
         fixable: true,
         fixLabel: 'Sync WiFi now'
       });
@@ -483,7 +552,7 @@ export function auditRouterSnapshot(
     }
   }
 
-  // 11. Critical flash storage (> 90%)
+  // 11. Critical storage (> 90%). ruleId kept as 'critical-flash' so existing dismissals still match.
   const rootDisk = snap.sysInfo?.root;
   if (rootDisk && Number(rootDisk.total) > 0) {
     const pct = Math.round(((Number(rootDisk.total) - Number(rootDisk.free)) / Number(rootDisk.total)) * 100);
@@ -492,14 +561,12 @@ export function auditRouterSnapshot(
         ruleId: 'critical-flash',
         severity: pct >= 95 ? 'critical' : 'warning',
         category: 'misconfig',
-        title: `Flash storage ${pct}% full`,
-        description: 'Very low flash space can prevent saving UCI settings or installing updates cleanly.',
+        title: `Storage ${pct}% full`,
+        description: 'Very low storage space can prevent saving UCI settings or installing updates cleanly.',
         fixable: false
       });
     }
   }
-
-  const drift = ctx.gatewaySnapshot ? computeConfigDrift(ctx.gatewaySnapshot, snap) : [];
 
   return {
     ip: snap.ip,
@@ -711,6 +778,7 @@ async function fetchRouterRawSnapshot(
 
 /** Run full Config Health & Drift audit across Gateway and all Mesh/Monitored beacons. */
 export async function runFleetConfigAudit(): Promise<FleetAuditReport> {
+  const gen = auditGeneration;
   fleetAuditState.update((s) => ({ ...s, loading: true, lastError: '' }));
   try {
     const [gwProfile, boardRes, lanRes, localMeshRes, nodesRes] = await Promise.all([
@@ -846,11 +914,11 @@ export async function runFleetConfigAudit(): Promise<FleetAuditReport> {
       routers: summaries,
       findings: allFindings
     };
-    fleetAuditState.set({ loading: false, lastRunAt: report.generatedAt, report, lastError: '' });
+    if (gen === auditGeneration) fleetAuditState.set({ loading: false, lastRunAt: report.generatedAt, report, lastError: '' });
     return report;
   } catch (e: any) {
     const msg = e?.message || 'Could not complete Config Health scan.';
-    fleetAuditState.update((s) => ({ ...s, loading: false, lastError: msg }));
+    if (gen === auditGeneration) fleetAuditState.update((s) => ({ ...s, loading: false, lastError: msg }));
     throw e;
   }
 }
@@ -998,10 +1066,24 @@ export async function applyAuditFixes(
             if (isGw) gatewayWifiTouched = true;
             routerUciCount++;
             break;
-          case 'plain-http-ui':
+          case 'plain-http-ui': {
+            // The redirect would break a plain-HTTP management path mid-apply; require HTTPS to already work.
+            const viaHttp = client === defaultUbusClient
+              ? typeof location !== 'undefined' && location.protocol === 'http:'
+              : client.getTransportScheme() !== 'https';
+            if (viaHttp) {
+              throw new Error(
+                client === defaultUbusClient
+                  ? 'Turn on the HTTPS redirect from Administration so the page can move to https:// safely.'
+                  : `Sign in to ${f.routerName} over HTTPS before enabling its HTTPS redirect.`
+              );
+            }
+            const problem = await httpsRedirectProblem(client);
+            if (problem) throw new Error(problem);
             await client.uciSet('uhttpd', sec, { redirect_https: '1' });
             routerUciCount++;
             break;
+          }
           case 'offload-bypasses-sqm':
             if (chosen === 'disable_sqm') {
               const sqUci = await client.uciGet('sqm').catch(() => ({ values: {} }));
@@ -1019,6 +1101,18 @@ export async function applyAuditFixes(
             await client.uciSet('dhcp', sec, { rebind_protection: '1' });
             routerUciCount++;
             break;
+          case 'country-unset': {
+            const country = String(chosen || '').trim().toUpperCase();
+            if (!/^[A-Z]{2}$/.test(country)) throw new Error('Choose a valid two-letter country code.');
+            const wUci = await client.uciGet('wireless').catch(() => ({ values: {} }));
+            for (const [wid, wv] of Object.entries<any>((wUci as any)?.values ?? {})) {
+              if (wv?.['.type'] === 'wifi-device') await client.uciSet('wireless', wid, { country });
+            }
+            // The Gateway's country is part of the Wi-Fi profile synced to Adopted APs.
+            if (isGw) gatewayWifiTouched = true;
+            routerUciCount++;
+            break;
+          }
           case 'country-mismatch': {
             const country = String(f.meta?.country ?? '').trim().toUpperCase();
             const wUci = await client.uciGet('wireless').catch(() => ({ values: {} }));
@@ -1042,8 +1136,8 @@ export async function applyAuditFixes(
 
     if (routerUciCount > 0) {
       try {
-        await client.uciApplyRollback(90);
-        await client.uciConfirm().catch(() => {});
+        // Confirm only after the router keeps answering; otherwise rpcd rolls the fixes back.
+        await applyWithVerifiedConfirm({ client, configs: configsNeeded, timeout: 90 });
         if (reloadFw) await client.call('file', 'exec', { command: '/etc/init.d/firewall', params: ['reload'] }, { retries: 0 }).catch(() => {});
         if (reloadSqm) await client.call('rc', 'init', { name: 'sqm', action: 'restart' }, { retries: 0 }).catch(() => {});
         applied += routerUciCount;

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   apRoleClass,
+  nodeKindOf,
   classifyGatewayPortTopology,
   collectFleetSnapshot,
   computeByteRateMbps,
@@ -15,9 +16,10 @@ import {
   resolveClientVlanId,
   type ClientObservation
 } from '../src/lib/fleet';
-import { resetAllBeaconSessions, signInAllBeacons } from '../src/lib/beaconSession';
+import { resetAllBeaconSessions, setBeaconHttpAllowed, signInAllBeacons } from '../src/lib/beaconSession';
 import { defaultUbusClient } from '../src/lib/ubus';
 import { mockCall } from '../src/lib/mockUbus';
+import { pickWirelessStatus } from '../src/lib/net';
 import { createMockRouter } from './helpers/mockRouter';
 
 test('dedupeRoamingClients prefers active Wi-Fi association & stronger RSSI over trunk echoes', () => {
@@ -148,12 +150,20 @@ test('collectFleetSnapshot discovers Tier 1 Gateway + Tier 2 authenticated beaco
     assert.equal(tier1.beacons.length, 4);
     assert.equal(tier1.unauthenticatedIps.length, 4);
 
-    // Tier 2: Batch sign in to all beacons
+    // Tier 2: Batch sign in to all beacons (192.168.1.4 is HTTP-only in the mock: needs the opt-in)
+    setBeaconHttpAllowed('192.168.1.4', true);
     await signInAllBeacons(['192.168.1.2', '192.168.1.3', '192.168.1.4', '192.168.1.5'], 'root', 'secret');
     const tier2 = await collectFleetSnapshot({ nowMs: 110_000 });
     assert.equal(tier2.unauthenticatedIps.length, 0);
     assert.ok(tier2.devices.some((d) => d.apIp === '192.168.1.2' && d.name === 'Studio Work Laptop'));
     assert.ok(tier2.devices.some((d) => d.apIp === '192.168.1.5' && d.name === 'Loft Smart TV'));
+    // A Wi-Fi client the AP knows no IP for still belongs to that AP (hardware: it showed as Gateway · Wired).
+    const visitor = tier2.devices.find((d) => d.mac === 'AA:BB:CC:11:22:03');
+    assert.equal(visitor?.apIp, '192.168.1.2');
+    assert.equal(visitor?.band, '5');
+    // Limits: bridged devices stay on the Gateway; devices a router-mode Monitored AP routes go to it.
+    assert.deepEqual(tier2.devices.find((d) => d.name === 'Studio Work Laptop')?.controlAt, { kind: 'self' });
+    assert.deepEqual(tier2.devices.find((d) => d.name === 'Upstairs Tablet')?.controlAt, { kind: 'node', ip: '192.168.1.3' });
 
     const csv = exportFleetDevicesCsv(tier2.devices);
     assert.ok(csv.includes('AP / Node'));
@@ -202,11 +212,18 @@ test('apRoleClass maps Gateway, Adopted AP, Monitored AP, and Offline consistent
     { ip: '192.168.1.2', mode: 'adopt' as const },
     { ip: '192.168.1.3', mode: 'monitor' as const }
   ];
-  assert.equal(apRoleClass(beacons, '192.168.1.1'), 'ap-gw');
-  assert.equal(apRoleClass(beacons, '192.168.1.2'), 'ap-adopt');
-  assert.equal(apRoleClass(beacons, '192.168.1.3'), 'ap-monitor');
-  assert.equal(apRoleClass(beacons, 'offline'), '');
-  assert.equal(apRoleClass(beacons, ''), '');
+  // One badge style everywhere (Devices, drawer, Parental Controls, Beacons, Health, Software, Mesh).
+  assert.equal(apRoleClass(beacons, '192.168.1.1'), 'node-badge node-gw');
+  assert.equal(apRoleClass(beacons, '192.168.1.2'), 'node-badge node-adopt');
+  assert.equal(apRoleClass(beacons, '192.168.1.3'), 'node-badge node-mon');
+  assert.equal(apRoleClass(beacons, 'offline'), 'node-badge node-off');
+  assert.equal(apRoleClass(beacons, ''), 'node-badge node-off');
+  assert.equal(nodeKindOf('controller', 'monitor'), 'gw');
+  assert.equal(nodeKindOf('gateway', 'gateway'), 'gw');
+  assert.equal(nodeKindOf('adopt', 'adopt'), 'adopt');
+  assert.equal(nodeKindOf('monitor', 'monitor'), 'mon');
+  assert.equal(nodeKindOf('agent', 'monitor'), 'mon');
+  assert.equal(nodeKindOf('standalone', ''), 'gw');
   assert.equal(formatGatewayLabel('gateway'), 'Gateway');
   assert.equal(formatGatewayLabel('Gateway'), 'Gateway');
   assert.equal(formatGatewayLabel(''), 'Gateway');
@@ -215,11 +232,11 @@ test('apRoleClass maps Gateway, Adopted AP, Monitored AP, and Offline consistent
   assert.equal(formatSelfRouterLabel('OpenWrt', 'controller'), 'Gateway (OpenWrt)');
   assert.equal(
     apRoleClass([], '192.168.1.2', { ip: '192.168.1.2', role: 'agent', mode: 'adopt', controllerIp: '192.168.1.1' }),
-    'ap-adopt'
+    'node-badge node-adopt'
   );
   assert.equal(
     apRoleClass([], '192.168.1.1', { ip: '192.168.1.2', role: 'agent', mode: 'adopt', controllerIp: '192.168.1.1' }),
-    'ap-gw'
+    'node-badge node-gw'
   );
 });
 
@@ -323,4 +340,12 @@ test('collectFleetSnapshot on an Adopted AP never labels itself Gateway and attr
   } finally {
     isoRouter.restore();
   }
+});
+
+test('pickWirelessStatus falls back to luci-rpc when 25.12 netifd rejects network.wireless status', () => {
+  const radios = { radio0: { up: true, interfaces: [{ ifname: 'phy0-ap0', config: { mode: 'ap' } }] } };
+  // Hardware (25.12.6): /ubus network.wireless status -> result [2] (INVALID_ARGUMENT) on every call.
+  assert.deepEqual(pickWirelessStatus([{ ok: false, error: 'Invalid argument' } as any, { ok: true, data: radios }]), radios);
+  assert.deepEqual(pickWirelessStatus([{ ok: true, data: radios }, { ok: false } as any]), radios);
+  assert.deepEqual(pickWirelessStatus([undefined, undefined]), {});
 });

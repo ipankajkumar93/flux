@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { pageMeta } from '../lib/stores';
   import Help from '../components/Help.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import { call } from '../lib/ubus';
@@ -100,8 +101,8 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">Diagnostics &amp; Logs</div>
-    <h1>Network Diagnostics</h1>
+    <div class="breadcrumb">{$pageMeta.crumb}</div>
+    <h1>{$pageMeta.title}</h1>
     <p>Test internet reachability, trace network hops, and check DNS resolution directly from your router.</p>
   </div>
 </div>

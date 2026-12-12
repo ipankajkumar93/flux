@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { pageMeta } from '../lib/stores';
   import { onMount } from 'svelte';
   import Help from '../components/Help.svelte';
   import Icon from '../components/Icon.svelte';
@@ -145,7 +146,7 @@
   }
 </script>
 
-<div class="page-head"><div><div class="breadcrumb">VPN</div><h1>VPN</h1><p>Host a WireGuard server with QR code sharing, connect out to a VPN provider, or route specific devices.</p></div></div>
+<div class="page-head"><div><div class="breadcrumb">{$pageMeta.crumb}</div><h1>{$pageMeta.title}</h1><p>Host a WireGuard server with QR code sharing, connect out to a VPN provider, or route specific devices.</p></div></div>
 
 {#if loading}
   <div class="panel"><div class="panel-b" style="display:grid;gap:12px"><div class="skel" style="height:40px"></div><div class="skel" style="height:140px"></div></div></div>
@@ -288,15 +289,15 @@
     ? (serverProto === 'wireguard'
       ? [
           { what: 'WireGuard server interface, listen port & client peers', luci: 'Network → Interfaces → wg0 → Edit (Peers tab)', config: '/etc/config/network' },
-          { what: 'VPN firewall zone & UDP port rule', luci: 'Network → Firewall → Zones / Traffic Rules', config: '/etc/config/firewall' }
+          { what: 'VPN firewall zone & UDP port rule', luci: 'Network → Firewall → General Settings (Zones) / Traffic Rules', config: '/etc/config/firewall' }
         ]
       : [
-          { what: 'OpenVPN server instances & toggles', luci: 'Services → OpenVPN', config: '/etc/config/openvpn' }
+          { what: 'OpenVPN server instances & toggles', luci: 'VPN → OpenVPN', config: '/etc/config/openvpn' }
         ])
     : section === 'client'
     ? [
         { what: 'WireGuard client tunnel interfaces & peers', luci: 'Network → Interfaces → [WireGuard iface] → Edit', config: '/etc/config/network' },
-        { what: 'OpenVPN client profiles & toggles', luci: 'Services → OpenVPN', config: '/etc/config/openvpn · /etc/openvpn/*.ovpn' }
+        { what: 'OpenVPN client profiles & toggles', luci: 'VPN → OpenVPN', config: '/etc/config/openvpn · /etc/openvpn/*.ovpn' }
       ]
     : [
         { what: 'Per-device VPN policy routing (VPN Director)', luci: 'Services → Policy Routing', config: '/etc/config/pbr' }

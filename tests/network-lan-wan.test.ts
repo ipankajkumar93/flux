@@ -9,7 +9,7 @@ import { loadWan, findActiveWanConflict, saveWan, reconnectWan, testWanPing, res
 import { mockCall } from '../src/lib/mockUbus';
 import {
   loadLan, saveLan, loadDnsAndRecords, saveDnsCfg, addLocalDomain, addLocalCname,
-  loadActiveLeases, loadRoutesAndVlans, addStaticRoute, addBridgeVlan,
+  loadActiveLeases, loadRoutesAndVlans, addStaticRoute,
   loadInterfaces, interfaceAction
 } from '../src/lib/lan';
 import { loadDualWan, saveDualWan } from '../src/lib/dualwan';
@@ -47,7 +47,9 @@ test('net.ts reads OpenWrt 25.12 board, sysinfo, WAN, clients (with iwinfo fallb
         uptime: 90061,
         load: [32768, 16384, 8192],
         memory: { total: 1000, available: 250 },
-        root: { total: 65536, avail: 49152, used: 16384 }
+        root: { total: 65536, avail: 49152, used: 16384 },
+        tmp: { total: 1000, free: 900, used: 100 },
+        localtime: Math.floor(Date.now() / 1000) + 3600
       }),
       'network.interface.dump': () => ({
         interface: [
@@ -99,6 +101,9 @@ test('net.ts reads OpenWrt 25.12 board, sysinfo, WAN, clients (with iwinfo fallb
     assert.equal(sys.memUsedPct, 75);
     assert.equal(sys.storageUsedPct, 25);
     assert.equal(sys.cpuUsedPct, 25);
+    assert.equal(sys.tmpTotalKb, 1000);
+    assert.equal(sys.tmpUsedPct, 10);
+    assert.ok(Math.abs((sys.routerClockOffsetSec ?? 0) - 3600) <= 1);
 
     const wan = await getWan();
     assert.equal(wan.up, true);
@@ -151,6 +156,7 @@ test('wan.ts handles PPPoE, static, VLAN device tagging, clearing optional field
     assert.equal(router.uci.network.wan.proto, 'pppoe');
     assert.equal(router.uci.network.wan.device, 'eth1');
     assert.equal(router.uci.network.wan.dns, undefined);
+    assert.equal(router.uci.network.wan.peerdns, undefined, "ISP DNS = default: option removed, not written as '1'");
     assert.equal(router.uci.network.wan.macaddr, undefined);
     assert.equal(router.uci.network.wan.mtu, undefined);
     assert.ok(router.calls.some((c) => c.object === 'uci' && c.method === 'apply' && c.params.rollback === true));
@@ -208,7 +214,8 @@ test('lan.ts manages LAN IP/DHCP, DNS records, leases, DSA bridge-vlans, static 
     const callsBeforeDrop = router.calls.length;
     router.handlers['uci.apply'] = () => ubusError(-1);
     await saveLan({ ...lan, ipaddr: '192.168.1.2', dhcp: false });
-    assert.equal(router.uci.network.lan.ipaddr, '192.168.1.2');
+    // CIDR-style config keeps its CIDR form (25.12 default) instead of being flattened.
+    assert.deepEqual(router.uci.network.lan.ipaddr, ['192.168.1.2/24']);
     assert.equal(router.uci.dhcp.lan.ignore, '1');
     assert.equal(router.uci.dhcp.lan.ra, 'disabled');
     assert.equal(router.calls.slice(callsBeforeDrop).some((c) => c.object === 'uci' && c.method === 'revert'), false);
@@ -222,11 +229,12 @@ test('lan.ts manages LAN IP/DHCP, DNS records, leases, DSA bridge-vlans, static 
     await addLocalDomain('nas.lan', '192.168.1.50');
     await addLocalCname('plex.lan', 'nas.lan');
     await addStaticRoute({ iface: 'lan', target: '10.20.0.0', netmask: '255.255.255.0', gateway: '192.168.1.2' });
-    await addBridgeVlan('br-lan', '10', ['lan1', 'lan2:t']);
+    // Raw bridge-vlan editing was removed from lan.ts (could cut LAN ports off); VLANs go through Segments.
+    assert.equal('addBridgeVlan' in (await import('../src/lib/lan')), false);
 
     const rv = await loadRoutesAndVlans();
     assert.equal(rv.routes.length, 1);
-    assert.equal(rv.vlans.length, 1);
+    assert.equal(rv.vlans.length, 0);
     assert.equal((await loadActiveLeases())[0].hostname, 'nas');
     assert.equal((await loadInterfaces())[0].name, 'lan');
 
@@ -524,4 +532,97 @@ test('wan.ts, lan.ts, and net.ts detect WAN/LAN subnet clashes, read kernel FDB/
   } finally {
     ispRouter.restore();
   }
+});
+
+test('saveLan leaves network.lan untouched when only DHCP changes, and keeps extra CIDR addresses', async () => {
+  const router = createMockRouter({
+    uci: {
+      network: { lan: { '.type': 'interface', proto: 'static', device: 'br-lan', ipaddr: ['192.168.1.1/24', '10.9.9.1/24'] } },
+      dhcp: { lan: { '.type': 'dhcp', interface: 'lan', start: '100', limit: '150', leasetime: '12h' } }
+    }
+  });
+  try {
+    const lan = await loadLan();
+    const before = router.calls.length;
+    await saveLan({ ...lan, limit: '100' });
+    assert.equal(router.uci.dhcp.lan.limit, '100');
+    assert.deepEqual(router.uci.network.lan.ipaddr, ['192.168.1.1/24', '10.9.9.1/24']);
+    assert.equal(router.uci.network.lan.netmask, undefined);
+    assert.equal(router.calls.slice(before).some((c) => c.object === 'uci' && c.method === 'set' && c.params?.config === 'network'), false);
+
+    router.handlers['uci.apply'] = () => ubusError(-1); // LAN IP move drops the reply
+    await saveLan({ ...lan, ipaddr: '192.168.5.1', netmask: '255.255.254.0' });
+    assert.deepEqual(router.uci.network.lan.ipaddr, ['192.168.5.1/23', '10.9.9.1/24']);
+  } finally {
+    router.restore();
+  }
+});
+
+test('addStaticRoute stores the network address the kernel actually installs', async () => {
+  const { routeNetwork } = await import('../src/lib/lan');
+  assert.equal(routeNetwork('10.20.0.5', '255.255.255.0'), '10.20.0.0');
+  assert.equal(routeNetwork('172.16.9.200', '255.255.240.0'), '172.16.0.0');
+  assert.equal(routeNetwork('8.8.8.8', '255.255.255.255'), '8.8.8.8');
+  const router = createMockRouter({ uci: { network: {} } });
+  try {
+    const stored = await addStaticRoute({ iface: 'lan', target: '10.20.0.5', netmask: '255.255.255.0', gateway: '192.168.1.2' });
+    assert.equal(stored, '10.20.0.0');
+    const r = Object.values<any>(router.uci.network).find((x) => x['.type'] === 'route');
+    assert.equal(r.target, '10.20.0.0');
+  } finally {
+    router.restore();
+  }
+});
+
+test('WAN over a Wi-Fi uplink: detected; VLAN / MAC clone / PPPoE refused instead of silently ignored', async () => {
+  const { findWifiUplink } = await import('../src/lib/wan');
+  const wireless = {
+    radio1: { '.type': 'wifi-device', band: '5g' },
+    up: { '.type': 'wifi-iface', device: 'radio1', mode: 'sta', network: 'wwan', ssid: 'Upstream' },
+    ap: { '.type': 'wifi-iface', device: 'radio1', mode: 'ap', network: 'lan', ssid: 'Home' }
+  };
+  assert.equal(findWifiUplink(wireless, 'wwan'), 'Upstream');
+  assert.equal(findWifiUplink(wireless, 'wan'), '');
+  assert.equal(findWifiUplink({ ...wireless, up: { ...wireless.up, disabled: '1' } }, 'wwan'), '');
+
+  // Shape recorded on 25.12.6: wwan has no device (wireless attaches to it) and carries the default route.
+  const router = createMockRouter({
+    uci: {
+      network: { wwan: { '.type': 'interface', proto: 'dhcp' }, wan: { '.type': 'interface', proto: 'dhcp', device: 'wan' } },
+      wireless
+    },
+    handlers: {
+      'network.interface.dump': () => ({ interface: [{ interface: 'wwan', up: true, route: [{ target: '0.0.0.0', mask: 0 }] }] })
+    }
+  });
+  try {
+    const cfg = await loadWan();
+    assert.equal(cfg.iface, 'wwan');
+    assert.equal(cfg.wifiUplink, 'Upstream');
+    await assert.rejects(() => saveWan({ ...cfg, vlanId: '10' }), /VLAN cannot be used on a Wi-Fi/);
+    await assert.rejects(() => saveWan({ ...cfg, macaddr: '02:00:00:00:00:01' }), /MAC cloning/);
+    await assert.rejects(() => saveWan({ ...cfg, proto: 'pppoe' }), /PPPoE is not available/);
+    assert.equal(router.calls.some((c) => c.object === 'uci' && c.method === 'set' && c.params?.config === 'network'), false);
+  } finally {
+    router.restore();
+  }
+});
+
+test('WAN on an access point (WAN disabled) is reported as such, not as a connected WAN', async () => {
+  // Recorded on the Adopted AP (25.12.6): wan/wan6 disabled, default route via br-lan.
+  const router = createMockRouter({
+    uci: { network: { wan: { '.type': 'interface', device: 'wan', proto: 'dhcp', disabled: '1' } } },
+    handlers: { 'network.interface.dump': () => ({ interface: [{ interface: 'lan', up: true, route: [{ target: '0.0.0.0', mask: 0, nexthop: '192.168.1.1' }] }] }) }
+  });
+  try {
+    const cfg = await loadWan();
+    assert.equal(cfg.iface, 'wan');
+    assert.equal(cfg.wanDisabled, true);
+  } finally {
+    router.restore();
+  }
+  const { readFileSync } = await import('node:fs');
+  const ui = readFileSync(new URL('../src/screens/Wan.svelte', import.meta.url), 'utf8');
+  assert.match(ui, /The WAN port is turned off on this router/);
+  assert.match(ui, /Review internet changes/);
 });

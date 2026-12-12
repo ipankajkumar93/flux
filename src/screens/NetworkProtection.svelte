@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
   import {
     loadProtection, setFeature, refreshProtection, loadAdblockLists, saveAdblockLists, type Feature
@@ -72,7 +73,7 @@
   }));
 </script>
 
-<div class="page-head"><div><div class="breadcrumb">Security &amp; Firewall</div><h1>Network Protection</h1><p>Network-wide ad blocking, malicious IP protection, and custom domain allow/block lists.</p></div></div>
+<div class="page-head"><div><div class="breadcrumb">{$pageMeta.crumb}</div><h1>{$pageMeta.title}</h1><p>Network-wide ad blocking, malicious IP protection, and custom domain allow/block lists.</p></div></div>
 
 {#if loading}
   <div class="panel"><div class="panel-b" style="display:grid;gap:12px"><div class="skel" style="height:90px"></div></div></div>

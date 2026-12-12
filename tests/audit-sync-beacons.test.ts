@@ -17,6 +17,7 @@ import {
   meshSyncState,
   readGatewayMainWifiProfile,
   removeBeaconFromNetwork,
+  waitForStandalone,
   syncAdoptedBeacons,
   syncSingleAdoptedBeacon
 } from '../src/lib/meshSync';
@@ -551,4 +552,63 @@ test('dual-steering-daemons applies consistently on Gateway & Adopted AP UI, ign
   const meshSh = readFileSync(join(process.cwd(), 'openwrt/files-mesh/usr/libexec/rpcd/flux.mesh'), 'utf8');
   assert.match(meshSh, /_daemon_active\(\)/);
   assert.match(meshSh, /json_add_boolean dawn_active/);
+});
+
+test('Adopted AP is out of sync when its actual Wi-Fi differs, even with a matching profile_rev', () => {
+  const wifi = (ssid: string, country = 'IN') => ({
+    radio0: { '.type': 'wifi-device', band: '2g', channel: '1', country },
+    radio1: { '.type': 'wifi-device', band: '5g', channel: '36', country },
+    a: { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'lan', ssid, encryption: 'sae-mixed', key: 'k3y-K3y-k3y', ieee80211r: '1' }
+  });
+  const gw: RouterRawSnapshot = { ip: '192.168.1.1', name: 'gw', role: 'gateway', profileRev: 'r1', wireless: wifi('Home') };
+  const ap = (ssid: string): RouterRawSnapshot => ({
+    ip: '192.168.1.2', name: 'ap', role: 'adopt', profileRev: 'r1',
+    dhcp: { lan: { '.type': 'dhcp', ignore: '1', ra: 'disabled', dhcpv6: 'disabled' } }, wireless: wifi(ssid)
+  });
+  const ctx = { gatewayProfileRev: 'r1', gatewayCountry: 'IN', gatewaySnapshot: gw };
+  const ok = auditRouterSnapshot(ap('Home'), ctx);
+  assert.equal(ok.outOfSync, false);
+  assert.equal(ok.findings.some((f) => f.ruleId === 'adopted-out-of-sync'), false);
+
+  const drifted = auditRouterSnapshot(ap('LocalEdit'), ctx); // renamed locally (LuCI/SSH), stamp unchanged
+  assert.equal(drifted.outOfSync, true);
+  const f = drifted.findings.find((x) => x.ruleId === 'adopted-out-of-sync');
+  assert.ok(f?.fixable);
+  assert.match(f!.description, /differs from the Gateway/);
+  assert.equal(f!.description.includes('k3y-K3y-k3y'), false);
+});
+
+test('country-unset: critical when a 5 GHz radio sits on a world-blocked channel, suggests country from time zone', async () => {
+  const { countryFromZone, isWorldBlocked5gChannel } = await import('../src/lib/audit');
+  assert.equal(countryFromZone('Asia/Kolkata'), 'IN');
+  assert.equal(countryFromZone('Mars/Base'), '');
+  assert.equal(isWorldBlocked5gChannel('149'), true);
+  assert.equal(isWorldBlocked5gChannel('36'), false);
+  assert.equal(isWorldBlocked5gChannel('auto'), false);
+  const snap = (ch: string, country?: string): RouterRawSnapshot => ({
+    ip: '192.168.1.1', name: 'gw', role: 'gateway',
+    system: { s: { '.type': 'system', zonename: 'Asia/Kolkata' } },
+    wireless: {
+      radio0: { '.type': 'wifi-device', band: '2g', channel: '1', ...(country ? { country } : {}) },
+      radio1: { '.type': 'wifi-device', band: '5g', channel: ch, ...(country ? { country } : {}) }
+    }
+  });
+  const blocked = auditRouterSnapshot(snap('149'), {}).findings.find((f) => f.ruleId === 'country-unset');
+  assert.equal(blocked?.severity, 'critical');
+  assert.equal(blocked?.defaultOption, 'IN');
+  assert.equal(auditRouterSnapshot(snap('36'), {}).findings.find((f) => f.ruleId === 'country-unset')?.severity, 'warning');
+  assert.equal(auditRouterSnapshot(snap('149', 'IN'), {}).findings.some((f) => f.ruleId === 'country-unset'), false);
+  // An Adopted AP whose Gateway has a country is covered by country-mismatch instead (no duplicate finding).
+  const ap = { ...snap('149'), ip: '192.168.1.2', role: 'adopt' as const };
+  assert.equal(auditRouterSnapshot(ap, { gatewayCountry: 'IN' }).findings.some((f) => f.ruleId === 'country-unset'), false);
+});
+
+test('removal trusts the beacon\'s own status when a restore cut the leave reply (hardware: reply lost mid-reload)', async () => {
+  const replies = ['agent', 'agent', 'standalone'];
+  const fake = { call: async () => { const r = replies.shift(); if (!r) throw new Error('down'); return { role: r }; } } as any;
+  assert.equal(await waitForStandalone(fake, 1_000, 1), true);
+  const stuck = { call: async () => ({ role: 'agent' }) } as any;
+  assert.equal(await waitForStandalone(stuck, 5, 1), false);
+  const down = { call: async () => { throw new Error('unreachable'); } } as any;
+  assert.equal(await waitForStandalone(down, 5, 1), false);
 });

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import NotInstalled from '../components/NotInstalled.svelte';
+  import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
   import LuciMap from '../components/LuciMap.svelte';
@@ -44,17 +46,14 @@
   }));
 </script>
 
-<div class="page-head"><div><div class="breadcrumb">Advanced Settings</div><h1>QoS (Smart Queue)</h1><p>Keep video calls, gaming and browsing smooth when the connection is busy, by taming bufferbloat.</p></div></div>
+<div class="page-head"><div><div class="breadcrumb">{$pageMeta.crumb}</div><h1>{$pageMeta.title}</h1><p>Keep video calls, gaming and browsing smooth when the connection is busy, by taming bufferbloat.</p></div></div>
 
 {#if loading}
   <div class="panel"><div class="panel-b" style="color:var(--muted);text-align:center;padding:44px">Reading configuration…</div></div>
 {:else if error || !state}
   <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit);margin:0 0 14px">{error}</p><button class="btn primary" on:click={load}>Retry</button></div></div>
 {:else if !state.installed}
-  <div class="panel" style="max-width:720px"><div class="panel-b">
-    <p style="margin:0 0 6px"><b>Smart Queue isn't installed yet.</b></p>
-    <p class="hint" style="margin:0">Install the <span class="mono">sqm-scripts</span> package (Software screen or <span class="mono">apk add sqm-scripts</span>), then come back to set your speeds.</p>
-  </div></div>
+  <NotInstalled feature="Smart Queue" pkg="sqm-scripts" then="then come back here to set your speeds." />
 {:else}
   <div class="panel" style="max-width:720px">
     <div class="panel-h">

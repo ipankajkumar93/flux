@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { confirmState } from '../lib/confirm';
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import { paletteOpen, go, toggleTheme } from '../lib/stores';
@@ -60,7 +61,11 @@
     c.run();
   }
 
+  // No navigation or commands while a change is waiting for Keep/Revert (see ConfirmApply).
+  $: if ($confirmState.active && $paletteOpen) paletteOpen.set(false);
+
   function onKey(e: KeyboardEvent) {
+    if ($confirmState.active) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       paletteOpen.update((v) => !v);
@@ -116,5 +121,5 @@
 {/if}
 
 <style>
-  .csub { display: block; font-size: 12px; color: var(--muted); font-weight: 400; margin-top: 1px; }
+  .csub { display: block; font-size: 12px; color: var(--muted); font-weight: 500; margin-top: 1px; }
 </style>

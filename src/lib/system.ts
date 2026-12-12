@@ -1,5 +1,6 @@
-import { call, callBatch, defaultUbusClient, setVolatileGatewayPassword, uciGet, uciSet, uciAdd, uciDelete, uciApply, UbusError, type UbusClient } from './ubus';
+import { call, callBatch, defaultUbusClient, setVolatileGatewayPassword, uciGet, uciSet, uciAdd, uciDelete, uciApply, uciApplyRollback, UbusError, type UbusClient } from './ubus';
 import { rebootingState } from './stores';
+import { applyWithVerifiedConfirm } from './confirm';
 
 export interface SysCfg { id: string; hostname: string; timezone: string; zonename: string; }
 export interface TzEntry { zonename: string; timezone: string; }
@@ -16,8 +17,13 @@ export async function loadSystem(client: UbusClient = defaultUbusClient): Promis
 }
 
 export async function saveSystem(c: SysCfg, client: UbusClient = defaultUbusClient): Promise<void> {
-  await client.uciSet('system', c.id, { hostname: c.hostname, timezone: c.timezone, zonename: c.zonename });
+  await stageSystem(c, client);
   await client.uciApply();
+}
+
+/** Stages hostname and time zone without applying (callers batch them into one apply). */
+export async function stageSystem(c: SysCfg, client: UbusClient = defaultUbusClient): Promise<void> {
+  await client.uciSet('system', c.id, { hostname: c.hostname, timezone: c.timezone, zonename: c.zonename });
 }
 
 export async function setPassword(password: string, client: UbusClient = defaultUbusClient): Promise<void> {
@@ -107,7 +113,9 @@ export async function getLocalTime(client: UbusClient = defaultUbusClient): Prom
     if (typeof val === 'number') return val;
     const r = await client.call<{ result?: number }>('luci', 'getLocaltime', {}, { retries: 0 }).catch(() => null);
     if (typeof r?.result === 'number') return r.result;
-    const info = await client.call<{ localtime?: number }>('system', 'info', {}, { retries: 0 }).catch(() => null);
+    const info = await client.call<{ unixtime?: number; localtime?: number }>('system', 'info', {}, { retries: 0 }).catch(() => null);
+    // Prefer the true epoch; `localtime` is shifted by the router's UTC offset (procd system.c).
+    if (typeof info?.unixtime === 'number') return info.unixtime;
     return typeof info?.localtime === 'number' ? info.localtime : null;
   } catch { return null; }
 }
@@ -179,9 +187,35 @@ export async function loadHttpsRedirect(): Promise<boolean> {
   return (r as any)?.value === '1';
 }
 
+/**
+ * Why turning on the HTTP->HTTPS redirect would strand the browser, or '' when it is safe.
+ * Mirrors the 91-flux-https guard: an HTTPS listener must be configured AND a TLS library
+ * (any libustream-* variant ships /lib/libustream-ssl.so) must be installed.
+ */
+export async function httpsRedirectProblem(client: UbusClient = defaultUbusClient): Promise<string> {
+  const r = await client.call<any>('uci', 'get', { config: 'uhttpd', section: 'main', option: 'listen_https' }).catch(() => null);
+  const listen = ([] as unknown[]).concat(r?.value ?? []).filter((v) => String(v ?? '').trim());
+  if (!listen.length) {
+    return 'uhttpd has no HTTPS listener (uhttpd.main.listen_https is empty). Install flux-full or configure HTTPS first.';
+  }
+  const tls = await client.call<any>('file', 'stat', { path: '/lib/libustream-ssl.so' }, { retries: 0 }).catch(() => null);
+  if (!tls || !(tls.type || tls.size != null || tls.inode != null)) {
+    return 'No TLS library is installed (/lib/libustream-ssl.so is missing), so uhttpd cannot serve HTTPS.';
+  }
+  return '';
+}
+
+/**
+ * Toggle the uhttpd HTTP->HTTPS redirect with apply-with-rollback. The caller must start
+ * the interactive confirm (with an https:// hand-off when the page is on plain HTTP).
+ */
 export async function setHttpsRedirect(on: boolean): Promise<void> {
+  if (on) {
+    const problem = await httpsRedirectProblem();
+    if (problem) throw new Error(problem);
+  }
   await uciSet('uhttpd', 'main', { redirect_https: on ? '1' : '0' });
-  await uciApply();
+  await uciApplyRollback(120);
   await call('file', 'exec', { command: '/etc/init.d/uhttpd', params: ['reload'] }).catch(() => {});
 }
 
@@ -749,8 +783,8 @@ export async function setDefaultPage(on: boolean): Promise<void> {
   if (list.length && !(list.length === 1 && list[0] === 'index.html')) {
     await uciSet('uhttpd', 'main', { index_page: list });
   } else {
-    await call('uci', 'delete', { config: 'uhttpd', section: 'main', option: 'index_page' }).catch(() => {});
+    await uciDelete('uhttpd', 'main', 'index_page').catch(() => {});
   }
-  await uciApply();
+  await applyWithVerifiedConfirm({ configs: ['uhttpd'] });
   await call('file', 'exec', { command: '/etc/init.d/uhttpd', params: ['reload'] }).catch(() => {});
 }

@@ -1,5 +1,6 @@
 // Mandatory router clock verification, browser clock sanity guard, and Gateway NTP/timezone alignment.
-import { call, callBatch, defaultUbusClient, uciApplyRollback, uciCommit, uciSet, type UbusClient, type UbusError } from './ubus';
+import { call, callBatch, defaultUbusClient, uciCommit, uciSet, type UbusClient, type UbusError } from './ubus';
+import { applyWithVerifiedConfirm } from './confirm';
 
 export interface RouterTimeState {
   routerEpochSec: number;
@@ -13,7 +14,7 @@ export interface RouterTimeState {
 }
 
 export interface ClockSyncResult {
-  status: 'ok' | 'corrected' | 'clock_suspect' | 'readonly_blocked' | 'mismatch' | 'error';
+  status: 'ok' | 'corrected' | 'needs_sync' | 'clock_suspect' | 'readonly_blocked' | 'mismatch' | 'error';
   state?: RouterTimeState;
   previousEpochSec?: number;
   currentEpochSec?: number;
@@ -48,7 +49,9 @@ export function classifyJoinTimeError(iatSec: number, routerEpochSec: number): s
 }
 
 function parseUnixtime(res: any, sysInfo: any): number {
-  const cand = res?.unixtime ?? res?.result ?? res?.localtime ?? sysInfo?.localtime;
+  // procd `system info`.localtime is epoch + the router's UTC offset (procd system.c:
+  // `now + tm->tm_gmtoff`), so it is only a last resort; `unixtime` is the true epoch.
+  const cand = res?.unixtime ?? res?.result ?? sysInfo?.unixtime ?? res?.localtime ?? sysInfo?.localtime;
   const n = Number(cand);
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
 }
@@ -90,6 +93,8 @@ export interface EnsureClockOptions {
   readOnly?: boolean;
   referenceEpochSec?: number;
   callFn?: CallFn;
+  /** Only report drift (status 'needs_sync'); never write the router clock. Used on login. */
+  detectOnly?: boolean;
 }
 
 /**
@@ -130,6 +135,14 @@ export async function ensureRouterClockSynced(opts: EnsureClockOptions = {}): Pr
 
   if (!state.needsSync) {
     return { status: 'ok', state, driftSec: state.driftSec, message: 'Router clock is in sync.' };
+  }
+  if (opts.detectOnly) {
+    return {
+      status: 'needs_sync',
+      state,
+      driftSec: state.driftSec,
+      message: `Router clock is off by ${formatClockOffset(state.driftSec)}. Fix it in System & Admin › Administration with “Sync with browser”.`
+    };
   }
   if (opts.readOnly) {
     return {
@@ -235,7 +248,9 @@ export async function configureBeaconTimeAndCountry(opts: {
     }
   }
 
-  await client.uciApplyRollback();
+  // Apply with rollback and confirm only once the router keeps answering (a wireless country
+  // change reloads radios). Without the confirm rpcd would silently revert this after its timer.
+  await applyWithVerifiedConfirm({ client, configs: wifiChanged ? ['system', 'wireless'] : ['system'], timeout: 90 });
   await client.call('rc', 'init', { name: 'sysntpd', action: 'restart' }, { retries: 0 }).catch(() => {});
   if (wifiChanged) await client.call('network', 'reload', {}, { retries: 0 }).catch(() => {});
 }

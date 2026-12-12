@@ -1,14 +1,18 @@
 <script lang="ts">
+  import { isAdoptedAp } from '../lib/meshMembership';
+  import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
   import Modal from '../components/Modal.svelte';
   import TagInput from '../components/TagInput.svelte';
   import LuciMap from '../components/LuciMap.svelte';
+  import SegmentPortMap from '../components/SegmentPortMap.svelte';
+  import { loadSegmentsSnapshot, type SegmentsSnapshot } from '../lib/segments';
   import {
     loadLan, saveLan, loadDnsAndRecords, saveDnsCfg, addLocalDomain, addLocalCname, deleteDhcpSection,
-    loadActiveLeases, loadRoutesAndVlans, addStaticRoute, deleteNetworkSection, addBridgeVlan,
+    loadActiveLeases, loadRoutesAndVlans, addStaticRoute, deleteNetworkSection,
     loadInterfaces, interfaceAction,
-    DNS_PRESETS, type LanCfg, type DnsCfg, type LocalDomain, type LocalCname, type ActiveLease, type StaticRoute, type BridgeVlan, type NetInterfaceStatus
+    DNS_PRESETS, type LanCfg, type DnsCfg, type LocalDomain, type LocalCname, type ActiveLease, type StaticRoute, type NetInterfaceStatus
   } from '../lib/lan';
   import { formatUptime } from '../lib/net';
   import { assessLanRisk } from '../lib/mgmtGuard';
@@ -20,7 +24,7 @@
   } from '../lib/validate';
   import { toast } from '../lib/toast';
   import { startRollbackConfirm } from '../lib/confirm';
-  import { session } from '../lib/stores';
+  import { session, go } from '../lib/stores';
   import { registerUnsavedGuard, guardNavigation, type UnsavedGuard } from '../lib/unsaved';
 
   type Tab = 'ip' | 'ifaces' | 'leases' | 'dns' | 'adv';
@@ -58,8 +62,18 @@
   let cnames: LocalCname[] = [];
   let leases: ActiveLease[] = [];
   let routes: StaticRoute[] = [];
-  let vlans: BridgeVlan[] = [];
-  let bridges: string[] = ['br-lan'];
+  // Read-only port map (VLAN editing lives in Network Segments, the one validated VLAN engine).
+  let portSnap: SegmentsSnapshot | null = null;
+  let portSnapLoading = false;
+  let portSnapErr = '';
+  async function loadPortSnap() {
+    portSnapLoading = true;
+    portSnapErr = '';
+    try { portSnap = await loadSegmentsSnapshot(); }
+    catch { portSnapErr = 'Could not read the switch port layout from the router.'; }
+    finally { portSnapLoading = false; }
+  }
+  $: if (tab === 'adv' && !portSnap && !portSnapLoading && !portSnapErr) void loadPortSnap();
   let ifaces: NetInterfaceStatus[] = [];
   let leaseQuery = '';
   $: filteredLeases = leaseQuery.trim()
@@ -82,7 +96,6 @@
   let domName = '', domIp = '';
   let cnAlias = '', cnTarget = '';
   let rtTarget = '', rtMask = '255.255.255.0', rtGw = '', rtIf = 'lan';
-  let vlanDevice = 'br-lan', vlanId = '10', vlanPorts = 'lan1 lan2';
 
   $: routeIfOptions = Array.from(new Set([
     ...ifaces.map((i) => i.name).filter(Boolean),
@@ -107,9 +120,7 @@
       dnsMode = dr.dns && dr.dns.servers.length ? 'custom' : 'isp';
       dnsOrig = JSON.stringify({ dns, dnsServersTxt, dnsMode });
       domains = dr.domains; cnames = dr.cnames;
-      leases = ls; routes = rv.routes; vlans = rv.vlans;
-      bridges = rv.bridges?.length ? rv.bridges : ['br-lan'];
-      if (!bridges.includes(vlanDevice)) vlanDevice = bridges[0];
+      leases = ls; routes = rv.routes;
       ifaces = ifs;
       if (ifaces.length && !ifaces.some((i) => i.name === rtIf)) rtIf = ifaces[0].name;
       error = '';
@@ -343,21 +354,12 @@
     if (!isIpv4(rtTarget) || !isNetmask(rtMask) || !isIpv4(rtGw)) { toast('Enter valid target, netmask, and gateway IPs', 'error'); return; }
     busy = true;
     try {
-      await addStaticRoute({ iface: rtIf, target: rtTarget, netmask: rtMask, gateway: rtGw });
+      const typed = rtTarget.trim();
+      const stored = await addStaticRoute({ iface: rtIf, target: typed, netmask: rtMask, gateway: rtGw });
+      if (stored !== typed) toast(`Route saved as network ${stored} (${typed} with mask ${rtMask.trim()} covers the whole ${stored} network).`, 'info');
       rtTarget = ''; rtGw = '';
       startRollbackConfirm('Static route', { onKeep: load, onRevert: load });
     } catch { toast('Could not add route', 'error'); }
-    finally { busy = false; }
-  }
-  async function addVlan() {
-    if (!isIntIn(vlanId, 1, 4094)) { toast('VLAN ID must be 1–4094', 'error'); return; }
-    const ports = vlanPorts.trim().split(/[\s,;]+/).filter(Boolean);
-    if (!ports.length) { toast('Enter at least one port (e.g. lan1 lan2)', 'error'); return; }
-    busy = true;
-    try {
-      await addBridgeVlan(vlanDevice, vlanId, ports);
-      startRollbackConfirm(`Bridge VLAN ${vlanId}`, { onKeep: load, onRevert: load });
-    } catch { toast('Could not add bridge VLAN', 'error'); }
     finally { busy = false; }
   }
   async function delNet(id: string) {
@@ -368,14 +370,14 @@
   }
 </script>
 
-<div class="page-head"><div><div class="breadcrumb">Local Network</div><h1>LAN</h1><p>Your home network IP range, active DHCP leases, local DNS names, VLANs, and routes.</p></div></div>
+<div class="page-head"><div><div class="breadcrumb">{$pageMeta.crumb}</div><h1>{$pageMeta.title}</h1><p>Your home network IP range, active DHCP leases, local DNS names, VLANs, and routes.</p></div></div>
 
 <div class="seg" role="tablist">
   <button class:active={tab === 'ip'} on:click={() => selectTab('ip')}>IP &amp; DHCP</button>
   <button class:active={tab === 'ifaces'} on:click={() => selectTab('ifaces')}>Interfaces ({ifaces.length})</button>
   <button class:active={tab === 'leases'} on:click={() => selectTab('leases')}>Active Leases ({leases.length})</button>
   <button class:active={tab === 'dns'} on:click={() => selectTab('dns')}>DNS &amp; Local Names</button>
-  <button class:active={tab === 'adv'} on:click={() => selectTab('adv')}>Ports, VLANs &amp; Routes</button>
+  <button class:active={tab === 'adv'} on:click={() => selectTab('adv')}>Ports &amp; Routes</button>
 </div>
 
 {#if loading}
@@ -410,7 +412,8 @@
         </div>
       </div>
     {/if}
-    <div class="form-row"><div class="lbl">Hand out addresses (DHCP)<Help text="Automatically gives devices IPv4 (DHCP) and IPv6 (RA/DHCPv6) addresses. Turn off on a secondary Access Point." /></div><div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={cfg.dhcp} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div></div>
+    <div class="form-row"><div class="lbl">Hand out addresses (DHCP)<Help text="Automatically gives devices IPv4 (DHCP) and IPv6 (RA/DHCPv6) addresses. Turn off on a secondary Access Point." /></div><div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={cfg.dhcp} disabled={$session.readOnly || ($isAdoptedAp && !cfg.dhcp)} /><span class="track"></span><span class="knob"></span></label>
+      {#if $isAdoptedAp && !cfg.dhcp}<span class="statechip st-ok" title="The Gateway hands out addresses on this network.">Managed by Gateway</span>{/if}</div></div>
     {#if cfg.dhcp}
       <div class="form-row">
         <div class="lbl"><label for="lan-dhcp-from">From</label><Help text="First IPv4 address handed out by DHCP (e.g. 192.168.1.100). The network prefix matches your Router address." /></div>
@@ -677,24 +680,30 @@
   </div>
 {:else}
   <div class="panel" style="max-width:820px;margin-bottom:16px">
-    <div class="panel-h"><h2>Bridge VLANs (DSA)</h2><span class="statechip {vlans.length ? 'st-ok' : 'st-sched'}">{vlans.length} active</span></div>
+    <div class="panel-h">
+      <h2>Ports &amp; VLANs</h2>
+      <button class="btn sm" type="button" style="margin-left:auto" on:click={() => go('segments')}>Manage in Network Segments ›</button>
+    </div>
     <div class="panel-b">
-      {#each vlans as v}
-        <div class="devrow2">
-          <div><b class="mono">{v.device}.{v.vlan}</b><small class="mono">Ports: {v.ports.join(', ') || 'none'}</small></div>
-          {#if !$session.readOnly}<button class="btn sm ghost" on:click={() => delNet(v.id)} aria-label={`Remove ${v.device}.${v.vlan}`}>Remove</button>{/if}
-        </div>
-      {/each}
-      {#if !vlans.length}<p class="hint" style="margin:0 0 10px">No bridge VLAN filtering sections configured yet.</p>{/if}
-      {#if !$session.readOnly}
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:flex-start">
-          <select bind:value={vlanDevice} style="flex:0 1 120px;min-width:100px" aria-label="Bridge device">
-            {#each bridges as b}<option value={b}>{b}</option>{/each}
-          </select>
-          <input type="text" class="mono" bind:value={vlanId} placeholder="VLAN ID (10)" style="flex:0 1 120px;min-width:90px" />
-          <div style="flex:1 1 200px;min-width:0"><TagInput bind:value={vlanPorts} sep=" " placeholder="lan1, lan2:t" hint="Add ports (e.g. lan1, lan2:t for tagged)" /></div>
-          <button class="btn primary" on:click={addVlan} disabled={busy || !vlanId.trim()}>Add VLAN</button>
-        </div>
+      <p class="hint" style="margin:0 0 12px">
+        Which network each wired port belongs to. To put ports on a separate VLAN (IoT, cameras, guests),
+        use <b>Network Segments</b>: it keeps your main network and the port you are connected through working.
+      </p>
+      {#if portSnapLoading && !portSnap}
+        <div class="skel" style="height:120px"></div>
+      {:else if portSnapErr}
+        <p style="color:var(--crit);margin:0">{portSnapErr} <button class="link-btn" type="button" on:click={() => void loadPortSnap()}>Retry</button></p>
+      {:else if portSnap && portSnap.inventory.model === 'none'}
+        <p class="hint" style="margin:0">This router has no configurable switch ports (single port or no VLAN-capable switch).</p>
+      {:else if portSnap}
+        <SegmentPortMap
+          mode="matrix"
+          inventory={portSnap.inventory}
+          segments={portSnap.segments}
+          portStates={portSnap.portStates}
+          mgmtVlanId={portSnap.mgmtVlanId}
+          mgmtUntaggedPorts={portSnap.mgmtUntaggedPorts}
+        />
       {/if}
     </div>
   </div>
@@ -736,16 +745,16 @@
     ]
   : tab === 'leases'
   ? [
-      { what: 'Active DHCP leases list', luci: 'Status → Overview (Active DHCP Leases)', config: '/tmp/dhcp.leases' },
-      { what: 'Reserve / pin a device IP statically', luci: 'Network → DHCP and DNS → Static Leases', config: '/etc/config/dhcp' }
+      { what: 'Active DHCP leases list', luci: 'Network → DHCP → Leases (also Status → Overview → Active DHCPv4 Leases)', config: '/tmp/dhcp.leases' },
+      { what: 'Reserve / pin a device IP statically', luci: 'Network → DHCP → Leases', config: '/etc/config/dhcp' }
     ]
   : tab === 'dns'
   ? [
-      { what: 'Upstream DNS forwarders, rebind protection, boguspriv, authoritative DHCP & query logging', luci: 'Network → DHCP and DNS → General / Filter / Resolv & Hosts Files', config: '/etc/config/dhcp (dnsmasq)' },
-      { what: 'Local Hostnames & CNAME aliases', luci: 'Network → DHCP and DNS → Hostnames / CNAME', config: '/etc/config/dhcp' }
+      { what: 'Upstream DNS forwarders, rebind protection, boguspriv, authoritative DHCP & query logging', luci: 'Network → DNS → Forwards / Filter / Resolv & Hosts Files / Log (authoritative: Network → DHCP → General)', config: '/etc/config/dhcp (dnsmasq)' },
+      { what: 'Local Hostnames & CNAME aliases', luci: 'Network → DNS → Hostnames / CNAME', config: '/etc/config/dhcp' }
     ]
   : [
-      { what: 'Bridge VLANs (DSA port memberships & tagged/untagged VLAN IDs)', luci: 'Network → Interfaces → Devices → br-lan → Configure → Bridge VLAN filtering', config: '/etc/config/network' },
+      { what: 'Port → network map (read-only; edit VLANs in Network Segments)', luci: 'Network → Interfaces → Devices → br-lan → Configure → Bridge VLAN filtering (DSA) / Network → Switch (swconfig)', config: '/etc/config/network' },
       { what: 'Static IPv4 routes', luci: 'Network → Routing → Static IPv4 Routes', config: '/etc/config/network' }
     ]} />
 {/if}

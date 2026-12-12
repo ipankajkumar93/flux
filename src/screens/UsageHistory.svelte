@@ -1,9 +1,12 @@
 <script lang="ts">
+  import { pageMeta } from '../lib/stores';
   import { onMount } from 'svelte';
   import Help from '../components/Help.svelte';
   import Icon from '../components/Icon.svelte';
   import LuciMap from '../components/LuciMap.svelte';
-  import { configureVnstatInterfaces, loadVnstat, loadPerDevice, type VnstatData, type PerDeviceData, type UsagePoint } from '../lib/history';
+  import BarTip from '../components/BarTip.svelte';
+  import { tipAlign } from '../lib/chartTip';
+  import { configureVnstatInterfaces, EMPTY_VNSTAT, loadVnstat, loadPerDevice, type VnstatData, type PerDeviceData, type UsagePoint } from '../lib/history';
   import { formatBytes } from '../lib/net';
   import { go, session } from '../lib/stores';
   import { toast } from '../lib/toast';
@@ -12,7 +15,15 @@
   let perdev: PerDeviceData | null = null;
   let loading = true;
   let error = '';
-  let span: 'days' | 'months' = 'days';
+  /** Chart period; weeks are built from the daily totals, years come from vnstat (lib/history.ts). */
+  const SPANS = [
+    { id: 'days', label: 'Daily' },
+    { id: 'weeks', label: 'Weekly' },
+    { id: 'months', label: 'Monthly' },
+    { id: 'years', label: 'Yearly' }
+  ] as const;
+  type Span = (typeof SPANS)[number]['id'];
+  let span: Span = 'days';
   let editingIfaces = false;
   let pickedIfaces: string[] = [];
   let vnBusy = false;
@@ -21,7 +32,7 @@
     loading = true;
     try {
       [vnstat, perdev] = await Promise.all([
-        loadVnstat().catch(() => ({ installed: false, dbEmpty: false, iface: '', trackedInterfaces: [], availableInterfaces: [], today: { rx: 0, tx: 0 }, month: { rx: 0, tx: 0 }, days: [], months: [] } as VnstatData)),
+        loadVnstat().catch(() => EMPTY_VNSTAT),
         loadPerDevice().catch(() => ({ installed: false, rows: [] } as PerDeviceData))
       ]);
       if (vnstat?.installed) {
@@ -56,7 +67,18 @@
     }
   }
 
-  $: series = (span === 'days' ? vnstat?.days : vnstat?.months) ?? [];
+  $: series = vnstat?.[span] ?? [];
+  // Cards for the same four periods as the chart: the current day/week/month/year (latest entry).
+  const card = (label: string, p: { rx: number; tx: number } | undefined) => ({ label, rx: p?.rx ?? 0, tx: p?.tx ?? 0 });
+  const latest = (list: UsagePoint[]) => list[list.length - 1];
+  $: periodTotals = vnstat
+    ? [
+        card('Today', vnstat.today),
+        card('This week', latest(vnstat.weeks)),
+        card('This month', vnstat.month),
+        card('This year', latest(vnstat.years))
+      ]
+    : [];
   $: peak = series.reduce((m: number, p: UsagePoint) => Math.max(m, p.rx + p.tx), 0) || 1;
   const pct = (v: number) => Math.max(0, Math.round((v / peak) * 100));
 
@@ -74,7 +96,7 @@
 </script>
 
 <div class="page-head">
-  <div><div class="breadcrumb">Traffic &amp; QoS</div><h1>Usage History</h1><p>How much data your internet and your devices have used over time.</p></div>
+  <div><div class="breadcrumb">{$pageMeta.crumb}</div><h1>{$pageMeta.title}</h1><p>How much data your internet and your devices have used over time.</p></div>
   {#if vnstat?.installed && series.length}
     <button class="btn" on:click={exportCsv}>Export CSV</button>
   {/if}
@@ -147,29 +169,39 @@
             <button class="btn sm" type="button" on:click={load}><Icon name="i-refresh" size={14} /> Refresh</button>
           </div>
         {:else}
-          <div class="tiles uh-tiles" style="max-width:460px;margin:0 auto 18px">
-            <div class="tile"><div class="k">Today</div><div class="v" style="font-size:17px;margin-top:10px">{formatBytes(vnstat.today.rx + vnstat.today.tx)}</div><div class="hint mono" style="margin-top:4px">↓ {formatBytes(vnstat.today.rx)} · ↑ {formatBytes(vnstat.today.tx)}</div></div>
-            <div class="tile"><div class="k">This month</div><div class="v" style="font-size:17px;margin-top:10px">{formatBytes(vnstat.month.rx + vnstat.month.tx)}</div><div class="hint mono" style="margin-top:4px">↓ {formatBytes(vnstat.month.rx)} · ↑ {formatBytes(vnstat.month.tx)}</div></div>
+          <div class="tiles uh-tiles" style="max-width:960px;margin:0 auto 18px">
+            {#each periodTotals as t (t.label)}
+              <div class="tile">
+                <div class="k">{t.label}</div>
+                <div class="v" style="font-size:17px;margin-top:10px">{formatBytes(t.rx + t.tx)}</div>
+                <div class="hint mono" style="margin-top:4px"><span class="uh-dn">↓ {formatBytes(t.rx)}</span> · <span class="uh-up">↑ {formatBytes(t.tx)}</span></div>
+              </div>
+            {/each}
           </div>
 
           <div class="seg" role="tablist" style="margin:0 auto 10px">
-            <button class:active={span === 'days'} on:click={() => (span = 'days')}>Daily</button>
-            <button class:active={span === 'months'} on:click={() => (span = 'months')}>Monthly</button>
+            {#each SPANS as sp}
+              <button role="tab" aria-selected={span === sp.id} class:active={span === sp.id} on:click={() => (span = sp.id)}>{sp.label}</button>
+            {/each}
           </div>
           <div class="hint" style="display:flex;justify-content:center;gap:14px;margin-bottom:14px">
-            <span><i class="lg" style="background:var(--accent)"></i> Download</span>
-            <span><i class="lg" style="background:var(--good)"></i> Upload</span>
+            <span><i class="lg" style="background:var(--rate-down)"></i> Download</span>
+            <span><i class="lg" style="background:var(--rate-up)"></i> Upload</span>
           </div>
 
-          <div class="chart" role="img" aria-label="Usage stacked bar chart">
+          {#if !series.length}
+            <p class="hint" style="text-align:center;margin:20px 0">No {SPANS.find((x) => x.id === span)?.label.toLowerCase()} totals recorded yet.</p>
+          {/if}
+          <div class="chart" role="group" aria-label="Data used per period">
             {#each series as p, idx}
-              <div class="bar-wrap" title={`${p.label}: ${formatBytes(p.rx + p.tx)} (↓${formatBytes(p.rx)} ↑${formatBytes(p.tx)})`}>
+              <button type="button" class="bar-wrap has-tip" aria-label={`${p.label}: download ${formatBytes(p.rx)}, upload ${formatBytes(p.tx)}`}>
+                <BarTip label={`${p.label} · ${formatBytes(p.rx + p.tx)}`} down={formatBytes(p.rx)} up={formatBytes(p.tx)} align={tipAlign(idx, series.length)} />
                 <div class="bar">
                   <i class="tx" style="height:{pct(p.tx)}%"></i>
                   <i class="rx" style="height:{Math.max(1, pct(p.rx))}%"></i>
                 </div>
                 <span class="bl">{series.length > 14 && idx % 2 === 1 ? '' : p.label}</span>
-              </div>
+              </button>
             {/each}
           </div>
         {/if}
@@ -189,7 +221,7 @@
         <tbody>
           {#each perdev.rows as r}
             <tr>
-              <td><div class="cname"><span><b>{r.name}</b><small class="mono">{r.ip || r.mac}</small></span></div></td>
+              <td><div class="cname"><span><b>{r.name}</b>{#if (r.ip || r.mac) !== r.name}<small class="mono">{r.ip || r.mac}</small>{/if}</span></div></td>
               <td class="mono">{formatBytes(r.rx)}</td>
               <td class="mono">{formatBytes(r.tx)}</td>
               <td class="mono"><b>{formatBytes(r.rx + r.tx)}</b></td>
@@ -201,7 +233,7 @@
         {#each perdev.rows as r}
           <div class="mcard">
             <div class="mcard-h">
-              <div><b>{r.name}</b><div class="hint mono">{r.ip || r.mac}</div></div>
+              <div><b>{r.name}</b>{#if (r.ip || r.mac) !== r.name}<div class="hint mono">{r.ip || r.mac}</div>{/if}</div>
               <span class="chip mono"><b>{formatBytes(r.rx + r.tx)}</b></span>
             </div>
             <div class="mcard-meta mono">
@@ -215,17 +247,19 @@
   </div>
 
   <LuciMap maxWidth="none" rows={[
-    { what: 'Monthly / daily WAN usage (vnstat) & per-device traffic totals (nlbwmon) (read-only)', luci: 'Status → Traffic Monitor / Bandwidth Monitor', config: '/etc/config/vnstat · /etc/config/nlbwmon' }
+    { what: 'Monthly / daily WAN usage (vnstat) & per-device traffic totals (nlbwmon) (read-only)', luci: 'Status → Traffic Monitor → Graphs (vnstat, luci-app-vnstat2) · Services → Bandwidth Monitor (nlbwmon)', config: '/etc/config/vnstat · /etc/config/nlbwmon' }
   ]} />
 {/if}
 
 <style>
   .chart { display: flex; align-items: flex-end; gap: 5px; height: 170px; padding: 8px 2px 0; overflow-x: auto; }
-  .bar-wrap { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 22px; flex: 1; }
+  .bar-wrap { all: unset; position: relative; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 22px; flex: 1; }
   .bar { width: 100%; max-width: 28px; height: 135px; display: flex; flex-direction: column; justify-content: flex-end; }
   .bar i { width: 100%; display: block; transition: height .3s; }
-  .bar i.tx { background: var(--good); border-radius: 4px 4px 0 0; }
-  .bar i.rx { background: linear-gradient(180deg, var(--accent), var(--accent-deep)); border-radius: 2px 2px 0 0; }
-  .uh-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); }
+  .bar i.tx { background: var(--rate-up); border-radius: 4px 4px 0 0; }
+  .bar i.rx { background: var(--rate-down); border-radius: 2px 2px 0 0; }
+  .uh-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .uh-dn { color: var(--rate-down); }
+  .uh-up { color: var(--rate-up); }
   .bl { font-size: 11px; color: var(--muted); white-space: nowrap; height: 15px; }
 </style>

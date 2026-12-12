@@ -5,6 +5,8 @@ import { get, writable } from 'svelte/store';
 import { autoAuthenticateBeacons, getBeaconAuthState, getBeaconClient, signOutBeacon } from './beaconSession';
 import { checkBeaconIpConflict, computeProfileRev, inferMeshRadioBand, type JoinV3Ssid } from './meshCrypto';
 import { call, defaultUbusClient, type UbusClient } from './ubus';
+import { wirelessStatus } from './net';
+import { pollUntil } from './poll';
 
 export interface GatewayWifiProfile {
   meshId: string;
@@ -114,7 +116,7 @@ export async function readGatewayMainWifiProfile(client: UbusClient = defaultUbu
   const [stRes, wRes, wstRes] = await Promise.all([
     client.call<any>('flux.mesh', 'status').catch(() => ({})),
     client.uciGet('wireless').catch(() => ({ values: {} })),
-    client.call<Record<string, any>>('network.wireless', 'status').catch(() => ({}))
+    wirelessStatus(client).catch(() => ({}))
   ]);
   const wVals = ((wRes as any)?.values ?? wRes ?? {}) as Record<string, any>;
   const wst = (wstRes ?? {}) as Record<string, any>;
@@ -226,6 +228,14 @@ export async function syncSingleAdoptedBeacon(
   }
 }
 
+/** After a sync, confirm the Beacon's radios actually broadcast (sync_wifi reloads its Wi-Fi). */
+export async function checkBeaconRadios(ip: string): Promise<string[]> {
+  const { radioIdsOf, waitForRadiosHealthy } = await import('./wireless');
+  const client = getBeaconClient(ip.trim());
+  const ids = await radioIdsOf(client);
+  return ids.length ? waitForRadiosHealthy(ids, client) : [];
+}
+
 export interface FleetSyncResult {
   attempted: number;
   syncedIps: string[];
@@ -309,6 +319,8 @@ export interface RemoveBeaconOptions {
   gatewayIp?: string;
   gatewayMask?: string;
   usedIps?: string[];
+  /** How long to keep asking a beacon whether it left when its reply was lost (tests pass 0). */
+  verifyLeaveMs?: number;
 }
 
 export interface RemoveBeaconResult {
@@ -316,6 +328,14 @@ export interface RemoveBeaconResult {
   snapshotRestored: boolean;
   gatewayRemoved: boolean;
   message: string;
+}
+
+/** Polls a beacon until it reports it left the mesh (role standalone); false on timeout. */
+export function waitForStandalone(client: UbusClient, budgetMs: number, stepMs = 3_000): Promise<boolean> {
+  return pollUntil(async () => {
+    const st = await client.call<{ role?: string }>('flux.mesh', 'status', {}, { retries: 0, timeoutMs: 8_000 });
+    return st?.role === 'standalone';
+  }, budgetMs, stepMs);
 }
 
 /**
@@ -328,6 +348,7 @@ export async function removeBeaconFromNetwork(opts: RemoveBeaconOptions): Promis
   if (!ip) throw new Error('Beacon IP address is required.');
   const wantRestore = Boolean(opts.restoreSnapshot && opts.mode !== 'monitor');
   let remoteCleared = false;
+  let restoreNote = '';
   let snapshotRestored = false;
 
   if (!getBeaconAuthState(ip).authenticated) {
@@ -341,7 +362,7 @@ export async function removeBeaconFromNetwork(opts: RemoveBeaconOptions): Promis
       const safeHint =
         opts.gatewayIp &&
         checkBeaconIpConflict(ip, opts.gatewayIp, opts.gatewayMask || '255.255.255.0', (opts.usedIps || []).filter((x) => x !== ip)) !== 'ok';
-      const r = await client.call<{ ok?: boolean }>(
+      const r = await client.call<{ ok?: boolean; note?: string }>(
         'flux.mesh',
         'leave',
         { restore_snapshot: wantRestore && !safeHint ? true : wantRestore },
@@ -350,9 +371,16 @@ export async function removeBeaconFromNetwork(opts: RemoveBeaconOptions): Promis
       if (r?.ok !== false) {
         remoteCleared = true;
         snapshotRestored = wantRestore;
+        restoreNote = typeof r?.note === 'string' ? r.note : '';
       }
     } catch {
-      /* Beacon may be unplugged/offline — still drop stale Gateway entry below */
+      // A restore reloads the beacon's network and Wi-Fi inside the call, so the reply is often lost
+      // even though the leave happened (hardware, 25.12.6). Ask the beacon what it is now.
+      if (await waitForStandalone(getBeaconClient(ip), opts.verifyLeaveMs ?? 45_000)) {
+        remoteCleared = true;
+        snapshotRestored = wantRestore;
+      }
+      /* Otherwise the beacon may be unplugged/offline — still drop the stale Gateway entry below */
     }
   }
 
@@ -370,7 +398,7 @@ export async function removeBeaconFromNetwork(opts: RemoveBeaconOptions): Promis
   const label = opts.name || ip;
   const message = remoteCleared
     ? snapshotRestored
-      ? `Removed ${label} and restored pre-Adopt settings (keeping non-conflicting IP).`
+      ? `Removed ${label} and restored pre-Adopt settings (keeping non-conflicting IP).${restoreNote ? ` ${restoreNote}` : ''}`
       : `Removed ${label} from network.`
     : `Dropped ${label} from Gateway beacon list.`;
 

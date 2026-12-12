@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { pageMeta } from '../lib/stores';
   import Icon from '../components/Icon.svelte';
   import Modal from '../components/Modal.svelte';
   import SegmentMigrationModal from '../components/SegmentMigrationModal.svelte';
@@ -13,7 +14,9 @@
     buildSegmentDeleteOps, collectOwnedSections,
     type Segment, type SegmentPreset
   } from '../lib/segmentsModel';
-  import { buildDisableVlanModeOps } from '../lib/vlanAdapters';
+  import { buildDisableVlanModeOps, buildOrphanPortsReturnOps, buildReturnPortsOps, buildSegmentVlanAndPortOps, findOrphanPorts } from '../lib/vlanAdapters';
+  import { buildSegmentWriteOps } from '../lib/segmentsModel';
+  import { session } from '../lib/stores';
   import { maskToPrefix } from '../lib/validate';
   import { toast } from '../lib/toast';
 
@@ -84,13 +87,64 @@
       .map(([p, m]) => `${p.toUpperCase()} (${m === 'tagged' ? 'Trunk' : 'Direct'})`);
   }
 
+  let repairingSlug = $state('');
+  let returningPorts = $state(false);
+  const orphanPorts = $derived(snap ? findOrphanPorts(snap.inventory) : []);
+
+  /** Put ports that belong to no network back on the main LAN (rollback-protected). */
+  async function returnOrphanPorts() {
+    if (!snap || returningPorts) return;
+    const ops = buildOrphanPortsReturnOps(snap.inventory, snap.mgmtVlanId ?? null);
+    if (!ops.length) { toast.error('Could not find the main LAN VLAN to return these ports to.'); return; }
+    returningPorts = true;
+    try {
+      await discardSegmentStagedChanges();
+      await stageUciOps(ops);
+      await applyWithRollback('Return unused ports to Main LAN', 60, {
+        onKeep: () => { void refresh(); },
+        onRevert: () => { toast.warn('Port change reverted automatically.'); void refresh(); }
+      });
+    } catch (e: any) {
+      await discardSegmentStagedChanges();
+      toast.error(e?.message || 'Could not return the ports to the main LAN.');
+    } finally {
+      returningPorts = false;
+    }
+  }
+
+  /** Rewrite a broken segment exactly as it is (fixes invalid zone names / missing bridge). */
+  async function repairSegment(seg: Segment) {
+    if (!snap || repairingSlug) return;
+    repairingSlug = seg.slug;
+    try {
+      await discardSegmentStagedChanges();
+      const vlanOps = buildSegmentVlanAndPortOps(seg.slug, seg.vlanId, seg.ports, snap.inventory, snap.mgmtVlanId ?? null);
+      await stageUciOps(buildSegmentWriteOps(seg, snap.uci, vlanOps, snap.inventory.bridgeDevice));
+      await applyWithRollback(`Repair ${seg.name}`, 60, {
+        onKeep: () => { void refresh(); },
+        onRevert: () => { toast.warn('Repair reverted automatically.'); void refresh(); }
+      });
+    } catch (e: any) {
+      await discardSegmentStagedChanges();
+      toast.error(e?.message || 'Could not repair this network.');
+    } finally {
+      repairingSlug = '';
+    }
+  }
+
   async function confirmDelete() {
     if (!deleteTarget || !snap) return;
     deleteBusy = true;
     try {
-      const ops = buildSegmentDeleteOps(deleteTarget.slug, snap.uci);
+      await discardSegmentStagedChanges();
+      // Delete the segment AND give its untagged ports back to the main LAN (else they end up in
+      // no VLAN at all and stop working).
+      const ops = [
+        ...buildReturnPortsOps(deleteTarget.slug, snap.inventory, snap.mgmtVlanId),
+        ...buildSegmentDeleteOps(deleteTarget.slug, snap.uci)
+      ];
       await stageUciOps(ops);
-      await applyWithRollback(`Remove ${deleteTarget.name} network`, 30, {
+      await applyWithRollback(`Remove ${deleteTarget.name} network`, 60, {
         onKeep: () => { void refresh(); },
         onRevert: () => toast.warn('Segment removal reverted automatically.')
       });
@@ -98,6 +152,7 @@
       deleteTarget = null;
       await refresh();
     } catch (e: any) {
+      await discardSegmentStagedChanges();
       toast.error(e?.message || 'Failed to delete network segment.');
     } finally {
       deleteBusy = false;
@@ -114,7 +169,7 @@
     disableVlanBusy = true;
     try {
       await stageUciOps(ops);
-      await applyWithRollback('Disable VLAN mode', 30, {
+      await applyWithRollback('Disable VLAN mode', 60, {
         onKeep: () => { void refresh(); },
         onRevert: () => {
           toast.warn('VLAN mode disable reverted automatically.');
@@ -135,8 +190,8 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">Network</div>
-    <h1>Network Segments</h1>
+    <div class="breadcrumb">{$pageMeta.crumb}</div>
+    <h1>{$pageMeta.title}</h1>
     <p>Isolated Wi-Fi and wired networks with separate IPs, DHCP, and firewall rules.</p>
   </div>
   <div class="seg-head-actions">
@@ -145,7 +200,7 @@
         VLAN Mode: Active{snap.mgmtVlanId ? ` (VLAN ${snap.mgmtVlanId})` : ''}
       </span>
     {/if}
-    <button type="button" class="btn primary" disabled={!snap} onclick={() => openCreate('iot')}>
+    <button type="button" class="btn primary" disabled={!snap || $session.readOnly} onclick={() => openCreate('iot')}>
       + New Segment
     </button>
   </div>
@@ -189,7 +244,7 @@
       <span>
         <b>Switch ports need VLAN mode enabled</b> ({snap.inventory.bridgeDevice} -> VLAN 1) before assigning wired ports. Wi-Fi segments work immediately.
       </span>
-      <button type="button" class="btn sm primary" onclick={() => migrateOpen = true}>
+      <button type="button" class="btn sm primary" disabled={$session.readOnly} onclick={() => migrateOpen = true}>
         Enable VLAN Mode
       </button>
     </div>
@@ -204,7 +259,7 @@
       <div class="panel-b">
         <div class="seg-presets">
           {#each QUICK_TEMPLATES as t}
-            <button type="button" class="seg-preset-btn" onclick={() => openCreate(t.key)}>
+            <button type="button" class="seg-preset-btn" disabled={$session.readOnly} onclick={() => openCreate(t.key)}>
               <div class="seg-preset-top">
                 <div class="seg-preset-lbl">
                   <span class="hcard-ic {t.tone}" aria-hidden="true"><Icon name={t.icon} size={17} /></span>
@@ -239,11 +294,24 @@
                 <span class="seg-pill">{policySummary(seg)}</span>
               </div>
             </div>
-            <div class="seg-card-actions">
-              <button type="button" class="btn sm" onclick={() => openEdit(seg)}>Edit</button>
-              <button type="button" class="btn sm danger" onclick={() => deleteTarget = seg}>Delete</button>
-            </div>
+            {#if !$session.readOnly}
+              <div class="seg-card-actions">
+                <button type="button" class="btn sm" onclick={() => openEdit(seg)}>Edit</button>
+                <button type="button" class="btn sm danger" onclick={() => deleteTarget = seg}>Delete</button>
+              </div>
+            {/if}
           </div>
+
+          {#if seg.needsRepair}
+            <div class="top-banner banner-crit seg-repair" role="alert">
+              <span><b>Not working:</b> {seg.needsRepair}</span>
+              {#if !$session.readOnly}
+                <button type="button" class="btn sm" disabled={repairingSlug !== ''} onclick={() => { void repairSegment(seg); }}>
+                  {repairingSlug === seg.slug ? 'Repairing…' : 'Repair'}
+                </button>
+              {/if}
+            </div>
+          {/if}
 
           <div class="panel-b seg-card-b">
             <div class="seg-meta-grid">
@@ -322,13 +390,23 @@
               : `${snap.inventory.model.toUpperCase()} · ${snap.inventory.mainLanDevice} · VLAN Mode Active${snap.mgmtVlanId ? ` (VLAN ${snap.mgmtVlanId})` : ''}`}
           </span>
           {#if canDisableVlanMode}
-            <button type="button" class="btn sm" onclick={() => disableVlanOpen = true}>
+            <button type="button" class="btn sm" disabled={$session.readOnly} onclick={() => disableVlanOpen = true}>
               {snap.inventory.needsVlanMigration ? `Reset to ${snap.inventory.bridgeDevice}` : 'Disable VLAN Mode'}
             </button>
           {/if}
         </div>
       </div>
       <div class="panel-b" style="padding:14px 20px">
+        {#if orphanPorts.length}
+          <div class="top-banner banner-warn" role="alert" style="margin:0 0 12px;flex-wrap:wrap;gap:10px">
+            <span style="flex:1 1 240px"><b>{orphanPorts.map((p) => p.toUpperCase()).join(', ')} {orphanPorts.length === 1 ? 'is' : 'are'} not on any network.</b> Devices plugged in there get no connection.</span>
+            {#if !$session.readOnly}
+              <button type="button" class="btn sm primary" disabled={returningPorts} onclick={() => { void returnOrphanPorts(); }}>
+                {returningPorts ? 'Applying…' : 'Return to Main LAN'}
+              </button>
+            {/if}
+          </div>
+        {/if}
         <SegmentPortMap
           mode="matrix"
           inventory={snap.inventory}
@@ -343,7 +421,7 @@
 
   <LuciMap maxWidth="none" rows={[
     { what: 'Segment bridge VLANs, subnet interfaces & DHCP pools', luci: 'Network → Interfaces & Interfaces → Devices → br-lan → Bridge VLAN filtering', config: '/etc/config/network · /etc/config/dhcp' },
-    { what: 'Segment Wi-Fi SSIDs & firewall zones / isolation rules', luci: 'Network → Wireless & Network → Firewall → Zones / Traffic Rules', config: '/etc/config/wireless · /etc/config/firewall' }
+    { what: 'Segment Wi-Fi SSIDs & firewall zones / isolation rules', luci: 'Network → Wireless & Network → Firewall → General Settings (Zones) / Traffic Rules', config: '/etc/config/wireless · /etc/config/firewall' }
   ]} />
 {/if}
 
@@ -376,7 +454,7 @@
 <Modal
   open={disableVlanOpen}
   title="Disable VLAN Mode on {snap?.inventory.bridgeDevice ?? 'br-lan'}"
-  confirmLabel="Disable with 30s Rollback"
+  confirmLabel="Disable with 60s Rollback"
   danger
   busy={disableVlanBusy}
   onConfirm={() => { void confirmDisableVlan(); }}
@@ -393,7 +471,7 @@
       </p>
       <p class="muted" style="margin:0">
         Disabling VLAN mode switches <code>{snap.inventory.mainLanIface}</code> back to flat
-        <code>{snap.inventory.bridgeDevice}</code> with a 30-second auto-rollback guard.
+        <code>{snap.inventory.bridgeDevice}</code> with a 60-second auto-rollback guard.
       </p>
     </div>
   {/if}
@@ -402,7 +480,7 @@
 <Modal
   open={deleteTarget !== null}
   title="Delete Network Segment?"
-  confirmLabel="Delete & Apply (30s Rollback)"
+  confirmLabel="Delete & Apply (60s Rollback)"
   danger
   busy={deleteBusy}
   onConfirm={() => { void confirmDelete(); }}
@@ -437,6 +515,7 @@
 </Modal>
 
 <style>
+  .seg-repair { margin: 0 16px 12px; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
   .seg-gap { margin-bottom: 18px; }
   .seg-head-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .seg-port-head-r { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

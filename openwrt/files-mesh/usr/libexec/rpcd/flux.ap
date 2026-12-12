@@ -5,7 +5,7 @@
 # network.interface dump, HTTPS-first transport, and zero credential storage.
 
 if [ "$1" = "list" ]; then
-	printf '{"probe":{"ip":""},"call":{"ip":"","body":{},"scheme":"","timeout_ms":10000}}\n'
+	printf '{"probe":{"ip":""},"call":{"ip":"","body":{},"scheme":"","timeout_ms":10000,"allow_http":false}}\n'
 	exit 0
 fi
 
@@ -38,6 +38,7 @@ FLUX_AP_RES="$AP_TMP/res.json" \
 FLUX_HAS_CURL="$FLUX_HAS_CURL" \
 ucode -e '
 import { stdin, popen, writefile, readfile, unlink } from "fs";
+import { cursor } from "uci";
 
 function out(obj) {
 	print(sprintf("%J\n", obj));
@@ -89,18 +90,37 @@ if (p) p.close();
 let dump = {};
 try { dump = json(dumpRaw); } catch (e) {}
 
+// Classify networks by firewall zone instead of by name: a masquerading zone is the WAN side.
+let wanNets = {};
+let lanNets = {};
+try {
+	let cur = cursor();
+	cur.foreach("firewall", "zone", (z) => {
+		let nets = z.network;
+		if (type(nets) == "string") nets = split(nets, /\s+/);
+		if (type(nets) != "array") return;
+		for (let n in nets) {
+			if (!length(n)) continue;
+			if (z.masq == "1") wanNets[n] = true;
+			else lanNets[n] = true;
+		}
+	});
+} catch (e) {}
+
 let allowed = false;
 let isSelf = false;
 let ifaces = type(dump.interface) == "array" ? dump.interface : [];
 for (let ifc in ifaces) {
 	if (type(ifc) != "object" || !ifc.up) continue;
 	let name = "" + (ifc.interface || "");
-	if (name == "loopback" || name == "wan" || name == "wan6" || ifc.proto == "pppoe") continue;
+	if (name == "loopback" || wanNets[name] || ifc.proto == "pppoe") continue;
 	let hasDefaultRoute = false;
 	for (let rt in (type(ifc.route) == "array" ? ifc.route : [])) {
 		if (rt && rt.target == "0.0.0.0" && +rt.mask == 0) { hasDefaultRoute = true; break; }
 	}
-	if (hasDefaultRoute && name != "lan") continue;
+	// An upstream-facing interface without a firewall zone is never a relay target; a LAN-zone
+	// interface keeps working when it carries the default route (wired access point mode).
+	if (hasDefaultRoute && !lanNets[name]) continue;
 	for (let a in (type(ifc["ipv4-address"]) == "array" ? ifc["ipv4-address"] : [])) {
 		if (!a || !a.address || a.mask == null) continue;
 		let aNum = ip2n("" + a.address);
@@ -186,7 +206,13 @@ function sendViaScheme(scheme) {
 	}
 }
 
+// Plain HTTP would expose rpcd credentials/session tokens on the LAN. `probe` only sends an
+// unauthenticated null-session `list`, so it may test HTTP; `call` needs an explicit per-beacon
+// opt-in (allow_http) from the UI before falling back to, or pinning, plain HTTP.
+let allowHttp = method == "probe" || args.allow_http === true;
 let schemes = prefScheme == "http" ? ["http"] : (prefScheme == "https" ? ["https"] : ["https", "http"]);
+if (!allowHttp) schemes = filter(schemes, (sch) => sch != "http");
+if (!length(schemes)) schemes = ["https"]; // HTTP was pinned but not allowed: try HTTPS instead
 let lastRes = { ok: false, error: "Beacon unreachable" };
 for (let s in schemes) {
 	lastRes = sendViaScheme(s);
@@ -196,6 +222,10 @@ for (let s in schemes) {
 		}
 		out(lastRes);
 	}
+}
+if (!allowHttp) {
+	lastRes.https_required = true;
+	lastRes.error = "Beacon is not reachable over HTTPS (" + (lastRes.error || "unreachable") + "). Allow unencrypted HTTP for this beacon to continue.";
 }
 out(lastRes);
 ' || printf '{"ok":false,"error":"flux.ap helper failed to start"}\n'

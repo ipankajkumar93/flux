@@ -1,5 +1,15 @@
 /* Flux design system — Clean cool-slate light default + deep slate dark theme.
-   Offline only: system font stack, no web fonts. Everything is token-driven. */
+   Offline only: Inter is bundled from src/assets/fonts (no network font requests). Everything is token-driven. */
+
+/* Inter (variable weight 100–900, Latin subset), SIL OFL 1.1 — see src/assets/fonts/Inter-OFL.txt.
+   Vite bundles the file into dist/assets, served by the router like every other asset. */
+@font-face{
+  font-family:'Inter';
+  font-style:normal;
+  font-weight:100 900;
+  font-display:swap;
+  src:url('./assets/fonts/inter-latin-wght-normal.woff2') format('woff2');
+}
 :root{
   --bg:#f6f3ec; --panel:#fcfbf8; --panel-2:#efeae0; --rail:#faf8f3; --topbar:#faf8f3;
   --line:#e3ddd2; --line-soft:#ece7dd; --line-strong:#d4cdc0;
@@ -7,6 +17,8 @@
   --accent:#2e6be6; --accent-deep:#1f56c9; --accent-soft:#e8effc; --on-accent:#ffffff;
   --hover-bg:rgba(46,107,230,.08); --hover-ink:#1f56c9;
   --good:#1f9d55; --warn:#c77414; --crit:#c84040;
+  /* Throughput convention (Overview Speed card + Live Monitor): download green, upload blue. */
+  --rate-down:var(--good); --rate-up:var(--accent);
   --good-soft:#e3f4ea; --warn-soft:#fbf0dd; --crit-soft:#fbe7e7; --violet:#7c3aed; --violet-soft:#efe9fe;
   --cyan:#0284c7; --cyan-soft:#e0f2fe;
   --indigo:#4f46e5; --indigo-soft:#e8e7fd;
@@ -16,7 +28,7 @@
   --shadow:0 4px 16px rgba(31,29,26,.09),0 1px 3px rgba(31,29,26,.05);
   --shadow-sm:0 1px 2px rgba(31,29,26,.05);
   color-scheme:light;
-  --font-body:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --font-body:'Inter',sans-serif;
   --font-sans:var(--font-body);
   --font-mono:var(--font-body);
   --radius:18px; --radius-sm:11px;
@@ -40,7 +52,7 @@
 *{box-sizing:border-box}
 html,body,#app{height:100%}
 body{
-  margin:0; font-family:var(--font-body); font-size:14px; color:var(--ink);
+  margin:0; font-family:var(--font-body); font-weight:500; font-size:14px; color:var(--ink);
   background:radial-gradient(1100px 620px at 92% -8%, rgba(46,107,230,.05), transparent 55%), var(--bg);
   background-attachment:fixed; -webkit-font-smoothing:antialiased;
 }
@@ -48,7 +60,7 @@ body{
   background:radial-gradient(960px 540px at 92% -8%, rgba(91,141,239,.05), transparent 55%), var(--bg);
   background-attachment:fixed;
 }
-button,input,select,textarea{font-family:inherit}
+button,input,select,textarea{font-family:inherit;font-weight:500}
 .mono{font-family:var(--font-body);font-variant-numeric:tabular-nums}
 code,pre,kbd,samp{font-family:var(--font-body);font-size:.95em}
 
@@ -69,7 +81,7 @@ code,pre,kbd,samp{font-family:var(--font-body);font-size:.95em}
 
 .hamburger{display:none;background:none;border:1px solid var(--line);color:var(--ink-dim);width:38px;height:36px;border-radius:10px;cursor:pointer;align-items:center;justify-content:center}
 .model{font-weight:600;font-size:15px}
-.model small{display:block;font-weight:400;font-size:12px;color:var(--muted);font-family:var(--font-body)}
+.model small{display:block;font-weight:500;font-size:12px;color:var(--muted);font-family:var(--font-body)}
 .top-spacer{flex:1}
 .pill{display:inline-flex;align-items:center;justify-content:center;gap:13px;height:36px;min-width:108px;padding:0 22px;border:1px solid var(--line);border-radius:10px;font-size:13.5px;font-weight:600;color:var(--ink-dim);background:var(--panel)}
 .pill.up{background:color-mix(in srgb,var(--good) 6%,var(--panel));border-color:color-mix(in srgb,var(--good) 28%,var(--line));color:color-mix(in srgb,var(--good) 58%,var(--ink))}
@@ -99,7 +111,7 @@ code,pre,kbd,samp{font-family:var(--font-body);font-size:.95em}
 .tbtn{display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 13px;border:1px solid var(--line);background:var(--panel);color:var(--ink-dim);border-radius:10px;font-size:13.5px;cursor:pointer;transition:.15s}
 .tbtn:hover,.tbtn:focus-visible{background:var(--hover-bg);border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);color:var(--hover-ink)}
 .tbtn svg{width:15px;height:15px}
-.icbtn{width:36px;padding:0;justify-content:center}
+.icbtn{width:36px;padding:0;justify-content:center;flex:0 0 36px}
 .kbd{font-family:var(--font-body);font-size:11.5px;background:var(--panel-2);border:1px solid var(--line);border-radius:5px;padding:1px 6px;color:var(--muted);margin-left:2px}
 
 /* ---- Nav ---- */
@@ -138,6 +150,9 @@ code,pre,kbd,samp{font-family:var(--font-body);font-size:.95em}
 .breadcrumb{font-size:12px;color:var(--muted);letter-spacing:1.3px;text-transform:uppercase;margin-bottom:4px;font-weight:600}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
 .panel-h{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;padding:16px 20px;border-bottom:1px solid var(--line-soft)}
+/* A header with no body below it (collapsed card) must not draw its divider on the card's rounded
+   bottom edge: the straight line overhangs both corners. */
+.panel-h:last-child{border-bottom:0}
 .panel-h h2{margin:0;font-size:15px;font-weight:700;letter-spacing:.2px;display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
 .cnt-pill{display:inline-flex;align-items:center;justify-content:center;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:700;line-height:1.25;background:var(--panel-2);border:1px solid var(--line);color:var(--muted);font-variant-numeric:tabular-nums}
 .panel-h .sub{font-size:12.5px;color:var(--muted);margin-left:auto;font-family:var(--font-body)}
@@ -163,6 +178,12 @@ code,pre,kbd,samp{font-family:var(--font-body);font-size:.95em}
 .btn.good:hover:not(:disabled){background:#198245;color:#ffffff;border-color:transparent;box-shadow:0 0 16px 0 rgba(31,157,85,.32)}
 :root[data-theme="dark"] .btn.good{background:#228b57;border-color:#2ea469;color:#eef7f1}
 :root[data-theme="dark"] .btn.good:hover:not(:disabled){background:#299d63;border-color:#3fb97f;color:#f4fbf7;box-shadow:0 0 16px 0 rgba(63,185,127,.28)}
+/* Wake-on-LAN: its own soft green so it reads as "power on", never as Update (.good) or Kick (.danger). */
+a.btn{text-decoration:none}
+.btn.wake{background:#e7f6ec;border-color:#9fd8b4;color:#17663a}
+.btn.wake:hover:not(:disabled){background:#d4efdd;border-color:#5fbf86;color:#11542f;box-shadow:0 0 12px 0 rgba(31,157,85,.22)}
+:root[data-theme="dark"] .btn.wake{background:#16301f;border-color:#2f6b45;color:#8fe0ae}
+:root[data-theme="dark"] .btn.wake:hover:not(:disabled){background:#1c3d28;border-color:#3f8d5c;color:#b4efc9}
 .btn.warn{background:#d97706;border-color:transparent;color:#ffffff}
 .btn.warn:hover:not(:disabled){background:#b45309;color:#ffffff;border-color:transparent;box-shadow:0 0 16px 0 rgba(217,119,6,.32)}
 :root[data-theme="dark"] .btn.warn{background:#b45309;border-color:#d97706;color:#fef3c7}
@@ -196,7 +217,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);
 /* ---- Per-field help (the ? tooltip) ---- */
 .help{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;border:0;color:#fff;font-size:12px;font-weight:700;cursor:help;margin-left:6px;vertical-align:middle;position:relative;flex:0 0 auto;background:var(--accent);box-shadow:0 1px 2px rgba(0,0,0,.2);padding:0;line-height:1;font-family:var(--font-body);text-transform:none;letter-spacing:0}
 .help:hover,.help:focus-visible{background:var(--accent-deep);color:#fff;outline:none}
-.help-float{position:fixed;transform:translate(-50%,-100%);width:min(280px,calc(100vw - 24px));background:var(--ink);color:var(--bg);border-radius:10px;padding:10px 12px;font-family:var(--font-body);font-size:13px;font-weight:400;font-style:normal;line-height:1.5;letter-spacing:normal;text-transform:none;text-align:left;white-space:normal;box-shadow:var(--shadow);z-index:200;pointer-events:none}
+.help-float{position:fixed;transform:translate(-50%,-100%);width:min(280px,calc(100vw - 24px));background:var(--ink);color:var(--bg);border-radius:10px;padding:10px 12px;font-family:var(--font-body);font-size:13px;font-weight:500;font-style:normal;line-height:1.5;letter-spacing:normal;text-transform:none;text-align:left;white-space:normal;box-shadow:var(--shadow);z-index:200;pointer-events:none}
 .help-float.below{transform:translate(-50%,0)}
 
 /* ---- Overlays & command palette ---- */
@@ -336,10 +357,10 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);
 .legend span{display:inline-flex;align-items:center;gap:6px}
 .lg{width:14px;height:4px;border-radius:3px;display:inline-block}
 .lg.lg-dash{width:16px;height:0;border-top:3px dashed #f59e0b;background:transparent;border-radius:0}
-.chip.ap-adopt{border-color:#1f9d55}
-.chip.ap-monitor{border-color:#c77414}
-.chip.ap-gw{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-deep)}
-:root[data-theme="dark"] .chip.ap-gw{color:#7aa3f2}
+/* Router kind badge (lib/fleet.ts nodeBadge): the same look on every page. */
+:root{--node-gw:var(--accent);--node-adopt:#1f9d55;--node-mon:#c77414;--node-off:#8a8f98}
+.node-gw{--nb:var(--node-gw)}.node-adopt{--nb:var(--node-adopt)}.node-mon{--nb:var(--node-mon)}.node-off{--nb:var(--node-off)}
+.node-badge{display:inline-flex;align-items:center;height:22px;padding:0 9px;margin:0;border-radius:999px;font-size:11.5px;font-weight:600;line-height:1;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;border:1px solid color-mix(in srgb,var(--nb) 50%,transparent);background:color-mix(in srgb,var(--nb) 12%,var(--panel));color:color-mix(in srgb,var(--nb) 78%,var(--ink))}
 
 .detail .big{display:flex;gap:12px;align-items:center;margin-bottom:12px}
 .devicon{width:48px;height:48px;border-radius:14px;background:#efeae0;display:grid;place-items:center;flex:0 0 auto;border:1px solid #e3ddd2}
@@ -414,7 +435,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);
 .form-row:has(+ .devrow2),
 .form-row:has(+ [style*="border-top"]){border-bottom:0}
 .form-row .lbl{font-size:14px;color:var(--ink);font-weight:500}
-.form-row .lbl small{display:block;color:var(--muted);font-size:12px;margin-top:3px;font-weight:400}
+.form-row .lbl small{display:block;color:var(--muted);font-size:12px;margin-top:3px;font-weight:500}
 .ctl{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0;max-width:100%}
 .ctl select,.ctl input{max-width:100%;min-width:0}
 .ro-box{display:grid;gap:7px;width:fit-content;min-width:min(360px,100%);max-width:100%;padding:10px 13px;border-radius:10px;border:1px solid var(--line);background:var(--panel-2)}
@@ -569,13 +590,83 @@ input:disabled,select:disabled,textarea:disabled{background-color:var(--panel-2)
 .hcard-stat .sk{font-size:11px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:var(--muted)}
 .hcard-stat .sv{font-size:16.5px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hcard-stat .sv small{font-size:11.5px;font-weight:600;color:var(--muted);margin-left:2px}
-.hcard-stat.down .sv{color:var(--good)}
+.hcard-stat.down .sv{color:var(--rate-down)}
 .hcard-stat.up .sv{color:var(--accent-deep)}
 :root[data-theme="dark"] .hcard-stat.up .sv{color:#7aa3f2}
+/* Overview Speed card: compact arrow readings (download green, upload blue) leave room for the graph. */
+.rate-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;min-width:0}
+.rate{display:flex;align-items:center;gap:8px;min-width:0;padding:5px 10px 5px 5px;border-radius:999px;border:1px solid color-mix(in srgb,var(--rc) 24%,var(--line-soft));background:color-mix(in srgb,var(--rc) 7%,var(--panel))}
+.rate.down{--rc:var(--rate-down)}
+.rate.up{--rc:var(--rate-up)}
+.rate-ic{flex:0 0 auto;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:var(--rc);color:#fff;font-size:14px;font-weight:800;line-height:1}
+.rate-v{font-size:17px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums;letter-spacing:-.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.rate-u{font-size:11px;font-weight:600;color:var(--muted);margin-left:-4px;flex:0 0 auto}
+/* "Last test" footer: tag + coloured arrow readings + ping/age. */
+.lt{display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;white-space:nowrap;font-size:12px}
+.lt-tag{flex:0 0 auto;font-size:10px;font-weight:700;letter-spacing:.3px;text-transform:uppercase;color:var(--muted);padding:2px 6px;border-radius:6px;background:var(--panel-2);border:1px solid var(--line-soft)}
+.lt-v{flex:0 0 auto;font-weight:700;font-variant-numeric:tabular-nums;color:var(--ink)}
+.lt-v .lt-ar{font-weight:800;margin-right:2px}
+.lt-v.down .lt-ar{color:var(--rate-down)}
+.lt-v.up .lt-ar{color:var(--rate-up)}
+.lt-meta{color:var(--muted);min-width:0;overflow:hidden;text-overflow:ellipsis}
+.ar-badge{flex:0 0 auto;width:20px;height:20px;border-radius:50%;display:inline-grid;place-items:center;color:#fff;font-size:12.5px;font-weight:800;line-height:1}
+.ar-badge.down{background:var(--rate-down)}
+.ar-badge.up{background:var(--rate-up)}
+.ar-badge.ghost{background:color-mix(in srgb,var(--rate-down) 16%,var(--panel));color:var(--rate-down)}
+.ar{font-weight:800}
+.ar.down{color:var(--rate-down)}
+.ar.up{color:var(--rate-up)}
+.sr-only{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+/* Security + Health: two half-width cards sharing one .home-cards cell. */
+.hcard-pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;min-width:0}
+.hcard-half{padding:14px;gap:10px;justify-content:flex-start}
+.hcard-half .hcard-ic{width:30px;height:30px;border-radius:9px}
+.hcard-half .hcard-id{gap:8px}
+.hcard-half .hcard-title{font-size:14px}
+.hcard-half .hcard-hero{font-size:20px;gap:5px}
+.hcard-half .hcard-hero small{font-size:12px}
+.sec-body{display:grid;gap:7px;min-width:0;margin:auto 0}
+.half-k{display:flex;align-items:center;gap:4px;font-size:12px;font-weight:600;color:var(--muted);min-width:0}
+.half-flags{display:grid;gap:8px;padding-top:10px;border-top:1px solid var(--line-soft);min-width:0}
+.half-flags-h{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0}
+.half-flags-h .half-k{font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.half-flags .statechip{font-size:11px;padding:2px 8px}
+.flag-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 6px}
+/* Count in a small tinted box; the label sits below it. */
+.flag{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:10.5px;font-weight:600;color:var(--ink-dim);white-space:nowrap;min-width:0}
+.flag b{flex:0 0 auto;min-width:20px;height:20px;padding:0 5px;box-sizing:border-box;display:inline-grid;place-items:center;border-radius:6px;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;border:1px solid var(--line-soft);background:var(--panel-2);color:var(--muted)}
+.flag.crit b{color:var(--crit);background:color-mix(in srgb,var(--crit) 10%,var(--panel));border-color:color-mix(in srgb,var(--crit) 28%,var(--line-soft))}
+.flag.warn b{color:var(--warn);background:color-mix(in srgb,var(--warn) 10%,var(--panel));border-color:color-mix(in srgb,var(--warn) 28%,var(--line-soft))}
+.flag.zero{color:var(--muted)}
+.flag.zero b{color:var(--muted);background:var(--panel-2);border-color:var(--line-soft)}
+.hcard-static{cursor:default}
+.hcard-static:hover{background:linear-gradient(180deg,color-mix(in srgb,var(--panel-2) 26%,var(--panel)),var(--panel));border-color:var(--line);box-shadow:var(--shadow-sm);transform:none}
+.hl-link{all:unset;box-sizing:border-box;cursor:pointer;border-radius:10px;min-width:0;transition:background .15s,border-color .15s}
+.hl-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.hl-list{display:grid;gap:2px;flex:1 1 auto;align-content:center;padding:4px;margin:0 -4px}
+.hl-list:hover{background:var(--panel-2)}
+.hl-row{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 6px;border-radius:7px;font-size:12px;font-weight:700;color:var(--ink-dim);min-width:0}
+.hl-row span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.hl-row b{font-size:14px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums;flex:0 0 auto}
+.hl-row.warn b{color:var(--warn)}
+.hl-row.crit{background:color-mix(in srgb,var(--crit) 9%,transparent)}
+.hl-row.crit b,.hl-row.crit span{color:var(--crit)}
+.hl-wait{grid-column:1/-1;font-size:12.5px;color:var(--muted);padding:10px 2px}
+.hl-doc{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 4px 2px;border-top:1px solid var(--line-soft);border-radius:0;font-size:13px}
+.hl-doc-k{font-size:13px;font-weight:700;color:var(--ink-dim);white-space:nowrap}
+.hl-doc .statechip{font-size:12px;padding:3px 10px}
+.hl-doc .hcard-chev{margin-left:auto}
+.hl-doc:hover .hcard-chev{transform:translateX(2px);color:var(--accent)}
+.hl-doc:hover .hl-doc-k{color:var(--accent)}
+.hl-doc .hcard-sub{font-size:12.5px}
+@media (max-width:380px){.hcard-pair{grid-template-columns:1fr}}
 .hcard-meters{display:grid;gap:7px}
-.hmeter{display:grid;grid-template-columns:46px 1fr 38px;align-items:center;gap:8px;font-size:12px}
-.hmeter .ml{color:var(--muted);font-weight:600}
+.hmeter{display:grid;grid-template-columns:62px 1fr 38px;align-items:center;gap:8px;font-size:12px}
+.hmeter .ml{color:var(--muted);font-weight:600;white-space:nowrap}
 .hmeter .mv{text-align:right;font-weight:700;font-variant-numeric:tabular-nums;color:var(--ink-dim)}
+.hclock{padding-bottom:7px;margin-bottom:1px;border-bottom:1px solid var(--line-soft)}
+.hclock-v{grid-column:2 / 4;display:flex;align-items:center;gap:6px;min-width:0;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hclock-v b{font-weight:700;font-variant-numeric:tabular-nums;color:var(--ink-dim)}
 .mbar{height:6px;border-radius:999px;background:var(--panel-2);border:1px solid var(--line-soft);overflow:hidden}
 .mbar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--accent-deep),var(--accent));transition:width .4s ease}
 .mbar i.ok{background:linear-gradient(90deg,#168646,var(--good))}
@@ -610,10 +701,23 @@ input:disabled,select:disabled,textarea:disabled{background-color:var(--panel-2)
 .port-leds{display:flex;align-items:center;justify-content:space-between;width:28px;padding:0 1px}
 .pled{width:5.5px;height:5.5px;border-radius:50%;background:var(--line-strong);transition:background .2s,box-shadow .2s}
 .port-jack.up .pled-link{background:#f59e0b;box-shadow:0 0 6px 1px rgba(245,158,11,.68)}
-.port-jack.up .pled-act{background:color-mix(in srgb,#22c55e 78%,transparent);box-shadow:0 0 5px rgba(34,197,94,.62);animation:port-idle 2.4s ease-in-out infinite}
-.port-jack.up.active .pled-act{background:#22c55e;box-shadow:0 0 7px 1px rgba(34,197,94,.78);animation:port-blink .55s steps(2,start) infinite}
-@keyframes port-idle{0%,100%{opacity:.95}50%{opacity:.45}}
-@keyframes port-blink{0%{opacity:1;filter:brightness(1.15)}100%{opacity:.28}}
+/* Link (amber): blinks 2×, then 4×, then 3×, and repeats. Each port gets a random phase and a
+   slightly different cycle length (--amber-delay / --amber-dur, set in NetworkMap) so the ports
+   drift apart instead of blinking in lock-step. steps(1,end) = crisp on/off like a real LED. */
+.port-jack.up .pled-link{animation:pled-amber var(--amber-dur,6s) steps(1,end) var(--amber-delay,0s) infinite}
+@keyframes pled-amber{0%{opacity:.15}2.5%{opacity:1}5%{opacity:.15}7.5%{opacity:1}28.33%{opacity:.15}30.83%{opacity:1}33.33%{opacity:.15}35.83%{opacity:1}38.33%{opacity:.15}40.83%{opacity:1}43.33%{opacity:.15}45.83%{opacity:1}66.67%{opacity:.15}69.17%{opacity:1}71.67%{opacity:.15}74.17%{opacity:1}76.67%{opacity:.15}79.17%{opacity:1}100%{opacity:1}}
+/* Activity (green): one of four patterns per port, picked at random in NetworkMap.
+   Idle link → calm patterns (g-double, g-heart); traffic seen → busy patterns (g-chatter, g-burst). */
+.port-jack.up .pled-act{background:color-mix(in srgb,#22c55e 78%,transparent);box-shadow:0 0 5px rgba(34,197,94,.62)}
+.port-jack.up.active .pled-act{background:#22c55e;box-shadow:0 0 7px 1px rgba(34,197,94,.78)}
+.port-jack.up .pled-act.g-heart{animation:pled-g-heart var(--green-dur,3.8s) ease-in-out var(--green-delay,0s) infinite}
+.port-jack.up .pled-act.g-double{animation:pled-g-double var(--green-dur,3.4s) steps(1,end) var(--green-delay,0s) infinite}
+.port-jack.up .pled-act.g-chatter{animation:pled-g-chatter var(--green-dur,1.3s) steps(1,end) var(--green-delay,0s) infinite}
+.port-jack.up .pled-act.g-burst{animation:pled-g-burst var(--green-dur,1.9s) steps(1,end) var(--green-delay,0s) infinite}
+@keyframes pled-g-heart{0%,100%{opacity:.95}50%{opacity:.4}}
+@keyframes pled-g-double{0%{opacity:.2}5%{opacity:1}10%{opacity:.2}15%{opacity:1}100%{opacity:1}}
+@keyframes pled-g-chatter{0%{opacity:1}8%{opacity:.2}14%{opacity:1}27%{opacity:.2}31%{opacity:1}46%{opacity:.2}55%{opacity:1}61%{opacity:.2}66%{opacity:1}83%{opacity:.2}90%{opacity:1}100%{opacity:1}}
+@keyframes pled-g-burst{0%{opacity:.2}6%{opacity:1}12%{opacity:.2}18%{opacity:1}24%{opacity:.2}30%{opacity:1}48%{opacity:.2}54%{opacity:1}60%{opacity:.2}66%{opacity:1}100%{opacity:1}}
 .port-socket{width:34px;height:30px;display:block;color:var(--line-strong)}
 .port-jack.up .port-socket{color:var(--line-strong)}
 .port-bars{display:flex;align-items:flex-end;justify-content:space-between;width:26px;height:10px;margin-top:1px}
@@ -699,6 +803,10 @@ input:disabled,select:disabled,textarea:disabled{background-color:var(--panel-2)
   .logrow .lm{flex:1 0 100%;font-size:13px}
   .topbar .tbtn{padding:0 10px;font-size:13px}
   .topbar .icbtn{width:36px;padding:0}
+  .topbar{gap:8px;padding:0 12px}
+  /* Icon-only Logout on phones (label stays available to screen readers via aria-label). */
+  .topbar .tb-logout{width:36px;padding:0;justify-content:center;flex:0 0 36px}
+  .topbar .tb-logout .tb-label{display:none}
 }
 @media (prefers-reduced-motion:reduce){*{animation-duration:.001ms!important;transition-duration:.001ms!important}}
 
@@ -815,4 +923,38 @@ input:disabled,select:disabled,textarea:disabled{background-color:var(--panel-2)
 }
 @media (prefers-reduced-motion:reduce){
   .ar-pill.active .ar-dot,.ar-pill.syncing .ar-dot,.pill.up .dot{animation:none}
+}
+/* "Where to verify in LuCI" (LuciMap.svelte and plugin pages share it) */
+.luci-map{display: flex;flex-direction: column;gap: 8px;}
+.luci-intro{font-size: 13px;opacity: 0.78;margin-bottom: 2px;}
+.luci-row{display: flex;flex-wrap: wrap;justify-content: space-between;align-items: baseline;gap: 6px 14px;padding-top: 6px;border-top: 1px solid rgba(128, 128, 128, 0.16);}
+.luci-what{font-weight: 500;font-size: 13.5px;}
+.luci-dest{display: flex;flex-wrap: wrap;align-items: baseline;gap: 6px 10px;}
+.luci-path{font-size: 13.5px;font-weight: 600;}
+.luci-cfg{font-size: 12px;opacity: 0.72;}
+
+/* Chart bar tooltips (components/BarTip.svelte): instant, only while the bar is hovered/focused. */
+.has-tip{position:relative;outline:none}
+.has-tip:focus-visible{box-shadow:0 0 0 2px var(--accent);border-radius:6px}
+.bartip{display:none;position:absolute;top:0;left:50%;transform:translateX(-50%);z-index:5;min-width:max-content;padding:7px 10px;border-radius:9px;background:var(--panel);border:1px solid var(--line);box-shadow:0 6px 18px rgba(0,0,0,.14);font-size:12px;line-height:1.5;pointer-events:none;text-align:left;gap:1px}
+.bartip.start{left:0;transform:none}
+.bartip.end{left:auto;right:0;transform:none}
+.has-tip:hover>.bartip,.has-tip:focus>.bartip{display:grid}
+.bartip .bt-row{display:flex;align-items:center;gap:6px;color:var(--muted)}
+.bartip .bt-row b{color:var(--ink)}
+.bartip .bt-dot{width:9px;height:9px;border-radius:3px;display:inline-block}
+.bartip .bt-dot.dn{background:var(--rate-down)}
+.bartip .bt-dot.up{background:var(--rate-up)}
+
+/* Wi-Fi card layout shared by Main Wi-Fi and Beacons > Manage > Wi-Fi (same look in both). */
+.ssid-subtabs-wrap{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;padding:0 0 8px}
+.wifi-foot{justify-content:space-between;align-items:center;flex-wrap:wrap}
+.ssid-toggles{gap:16px 48px}
+.ssid-toggle-item{display:inline-flex;align-items:center;gap:10px;font-size:13.5px;color:var(--ink-dim)}
+.wifi-foot-left{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.wifi-foot-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-left:auto}
+@media (max-width:560px){
+  .ssid-toggles{gap:12px 24px}
+  .wifi-foot-left,.wifi-foot-right{width:100%;margin-left:0}
+  .wifi-foot-left .btn,.wifi-foot-right .btn{flex:1 1 110px;min-width:0}
 }

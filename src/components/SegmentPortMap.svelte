@@ -313,8 +313,17 @@
     text-align: center;
   }
   .pm-table th:first-child, .pm-row-lbl { text-align: left; }
+  /* Phones: keep the network-name column readable and let the port columns scroll sideways
+     (inside .pm-matrix-wrap) instead of squeezing the name to one word per line. */
+  .pm-row-lbl { min-width: 150px; }
+  @media (max-width: 520px) {
+    .pm-table { width: max-content; min-width: 100%; }
+    .pm-row-lbl { position: sticky; left: 0; background: var(--panel); z-index: 1; }
+  }
   .pm-th { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
-  .pm-row-lbl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  /* Keep the <td> a real table cell (display:flex on it broke the column width on phones). */
+  .pm-row-lbl > * + * { margin-left: 8px; }
+  .pm-row-lbl .pm-vlan-tag { display: inline-block; white-space: nowrap; }
   .pm-vlan-tag {
     font-size: 12px;
     padding: 1px 6px;

@@ -1,18 +1,23 @@
 <script lang="ts">
+  import { isAdoptedAp } from '../lib/meshMembership';
+  import { nodeBadge, nodeKindOf } from '../lib/fleet';
+  import { pageMeta } from '../lib/stores';
   import { onMount } from 'svelte';
   import Help from '../components/Help.svelte';
   import Icon from '../components/Icon.svelte';
+  import AutoRefreshBadge from '../components/AutoRefreshBadge.svelte';
   import Modal from '../components/Modal.svelte';
   import PasswordInput from '../components/PasswordInput.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import {
-    getFirmware, listPackages, getFreeFlashKb, refreshPackageFeed, searchAvailablePackages,
-    installPackage, removePackage, FEATURE_APPS, type FwInfo, type SoftwareList, type Pkg
+    getFirmware, listPackages, getFreeStorageKb, refreshPackageFeed, searchAvailablePackages,
+    installPackage, removePackage, featureAppsFor, type FwInfo, type SoftwareList, type Pkg
   } from '../lib/software';
   import { toast } from '../lib/toast';
   import { go, session } from '../lib/stores';
   import { signInAllBeacons } from '../lib/beaconSession';
   import {
+    AUTO_UPDATE_INTERVAL_MS,
     applyFleetUpdates,
     checkAndApplyLatestUpdate,
     fleetUpdateState,
@@ -40,7 +45,7 @@
       [fw, list, freeKb] = await Promise.all([
         getFirmware().catch(() => null),
         listPackages(),
-        getFreeFlashKb()
+        getFreeStorageKb()
       ]);
     } finally { loading = false; }
   }
@@ -74,7 +79,7 @@
   async function doInstall(pkgName: string) {
     if (!list.pm) return;
     if (freeKb !== null && freeKb < 256) {
-      toast(`Very low flash space (${freeKb} KB free) — installation skipped`, 'error');
+      toast(`Very low storage space (${freeKb} KB free) — installation skipped`, 'error');
       return;
     }
     pkgBusy = true; pkgLog = `Installing ${pkgName}…`;
@@ -328,7 +333,7 @@
 </script>
 
 <div class="page-head">
-  <div><div class="breadcrumb">System &amp; Admin</div><h1>Software</h1><p>Install router features, manage packages, and update Flux.</p></div>
+  <div><div class="breadcrumb">{$pageMeta.crumb}</div><h1>{$pageMeta.title}</h1><p>Install router features, manage packages, and update Flux.</p></div>
   {#if list.pm && !$session.readOnly}
     <button class="btn" on:click={doFeedUpdate} disabled={pkgBusy}><Icon name="i-refresh" size={14} /> Refresh package feed ({list.pm})</button>
   {/if}
@@ -340,8 +345,8 @@
   <div class="panel" style="margin-bottom:18px"><div class="panel-b" style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
     <div class="devicon" style="width:52px;height:52px"><Icon name="i-pkg" size={24} /></div>
     <div style="flex:1;min-width:200px">
-      <div style="font-size:15px;font-weight:700">Firmware · {fw?.firmware ?? 'OpenWRT'}</div>
-      <div class="hint mono">{fw?.target ?? ''} · {fw?.kernel ?? ''}{freeKb !== null ? ` · ${(freeKb / 1024).toFixed(1)} MB free flash` : ''}</div>
+      <div style="font-size:15px;font-weight:700">Firmware · {fw?.firmware ?? 'OpenWrt'}</div>
+      <div class="hint mono">{fw?.target ?? ''} · {fw?.kernel ?? ''}{freeKb !== null ? ` · ${(freeKb / 1024).toFixed(1)} MB free storage` : ''}</div>
     </div>
   </div></div>
 
@@ -360,6 +365,8 @@
       {/if}
       <div style="margin-left:auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
         <span class="sub" style="margin-left:0">installed {appVersion}</span>
+        <!-- startAutoUpdateLoop (Shell) re-checks the signed feed every 12 h while Flux is open. -->
+        <AutoRefreshBadge prefix="Auto-check" intervalMs={AUTO_UPDATE_INTERVAL_MS} active={true} refreshing={checkingNow} updatedAt={checkedAt ?? 0} />
         {#if hasFleet}
           <button class="btn sm" type="button" on:click={check} disabled={checkingNow || updPhase === 'updating'}>
             <Icon name="i-refresh" size={14} /> {checkingNow ? 'Checking…' : 'Check for updates'}
@@ -415,7 +422,7 @@
                     </div>
                   </td>
                   <td>
-                    <span class="statechip {r.role === 'gateway' ? 'st-gw' : r.role === 'monitor' ? 'st-sched' : 'st-ok'}">{roleLabel(r.role)}</span>
+                    <span class={nodeBadge(nodeKindOf(r.role, r.role))}>{roleLabel(r.role)}</span>
                   </td>
                   <td>
                     {#if r.feedMissing}
@@ -462,7 +469,7 @@
                   />
                   <span><b>{r.name}</b><small class="mono" style="display:block">{r.ip}</small></span>
                 </label>
-                <span class="statechip {r.role === 'gateway' ? 'st-gw' : r.role === 'monitor' ? 'st-sched' : 'st-ok'}">{roleLabel(r.role)}</span>
+                <span class={nodeBadge(nodeKindOf(r.role, r.role))}>{roleLabel(r.role)}</span>
               </div>
               <div class="mcard-meta">
                 {#if r.feedMissing}
@@ -571,7 +578,7 @@
   <div class="panel" style="margin-bottom:18px">
     <div class="panel-h"><h2>Router Features &amp; Apps</h2><span class="sub">1-click install</span></div>
     <div class="panel-b appgrid">
-      {#each FEATURE_APPS as a}
+      {#each featureAppsFor($isAdoptedAp) as a}
         {@const inst = installedNames.has(a.pkg) || installedFeatureIds.has(a.id)}
         <div class="appcard">
           <div class="appname">
@@ -604,7 +611,7 @@
     <div class="panel">
       <div class="panel-h"><h2>All Packages <span class="cnt-pill">{list.packages.length}</span></h2><span class="sub">{list.pm}</span></div>
       <div class="panel-b" style="padding-bottom:0;display:flex;gap:8px;flex-wrap:wrap">
-        <input type="search" bind:value={q} placeholder="Search installed or available packages…" style="flex:1;min-width:200px;margin-bottom:12px" />
+        <input type="search" aria-label="Search packages" bind:value={q} placeholder="Search installed or available packages…" style="flex:1;min-width:200px;margin-bottom:12px" />
         {#if list.pm && !$session.readOnly}
           <button class="btn" style="margin-bottom:12px" on:click={doSearchAvailable} disabled={pkgBusy || !q.trim()}>Search feed</button>
         {/if}

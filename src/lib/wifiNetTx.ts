@@ -44,3 +44,59 @@ export async function runWifiNetTx(
     throw e;
   }
 }
+
+const asList = (v: unknown): string[] =>
+  Array.isArray(v) ? v.map(String) : typeof v === 'string' && v.trim() ? v.trim().split(/\s+/) : [];
+
+/**
+ * Remove an isolated Wi-Fi network (Guest / IoT) with rollback. Always deletes the Wi-Fi names
+ * (wifi-ifaces) attached to `net`. With `alsoNetwork`, also deletes its interface, its bridge
+ * device (only when no other interface uses it), its DHCP pool, the firewall zone that covers
+ * ONLY this network, and the forwardings/rules that reference that zone. Never touches a zone
+ * shared with other networks.
+ */
+export async function removeIsolatedWifiNetwork(
+  label: string,
+  net: string,
+  opts: { alsoNetwork?: boolean } = {},
+  client: UbusClient = defaultUbusClient
+): Promise<{ ssidsRemoved: number; sectionsRemoved: string[] }> {
+  if (!/^[a-z0-9_]+$/.test(net) || net === 'lan' || net === 'wan') throw new Error('Refusing to remove this network.');
+  const removed: string[] = [];
+  let ssids = 0;
+  await runWifiNetTx(label, ['wireless', 'network', 'dhcp', 'firewall'], async () => {
+    const [w, n, d, f] = await Promise.all(['wireless', 'network', 'dhcp', 'firewall'].map((config) =>
+      client.call<any>('uci', 'get', { config }).then((r) => r?.values ?? {}).catch(() => ({}))
+    ));
+    for (const [id, s] of Object.entries<any>(w)) {
+      if (s?.['.type'] === 'wifi-iface' && asList(s.network).includes(net)) {
+        await client.uciDelete('wireless', id); ssids++;
+      }
+    }
+    if (!opts.alsoNetwork) return;
+    const iface = n[net];
+    if (iface?.['.type'] === 'interface') {
+      const dev = String(iface.device ?? '');
+      await client.uciDelete('network', net); removed.push(`network.${net}`);
+      const devUsedElsewhere = Object.entries<any>(n).some(([id, s]) => id !== net && s?.['.type'] === 'interface' && String(s.device ?? '') === dev);
+      for (const [id, s] of Object.entries<any>(n)) {
+        if (s?.['.type'] === 'device' && dev && s.name === dev && !devUsedElsewhere) { await client.uciDelete('network', id); removed.push(`network.${id}`); }
+      }
+    }
+    for (const [id, s] of Object.entries<any>(d)) {
+      if (s?.['.type'] === 'dhcp' && s.interface === net) { await client.uciDelete('dhcp', id); removed.push(`dhcp.${id}`); }
+    }
+    const zones = Object.entries<any>(f).filter(([, s]) => s?.['.type'] === 'zone' && asList(s.network).length === 1 && asList(s.network)[0] === net);
+    for (const [zid, z] of zones) {
+      const zname = String(z.name ?? zid);
+      await client.uciDelete('firewall', zid); removed.push(`firewall.${zid}`);
+      for (const [id, s] of Object.entries<any>(f)) {
+        const t = s?.['.type'];
+        if ((t === 'forwarding' || t === 'rule' || t === 'redirect') && (s.src === zname || s.dest === zname)) {
+          await client.uciDelete('firewall', id); removed.push(`firewall.${id}`);
+        }
+      }
+    }
+  }, client);
+  return { ssidsRemoved: ssids, sectionsRemoved: removed };
+}

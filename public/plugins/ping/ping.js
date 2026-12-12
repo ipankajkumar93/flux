@@ -13,7 +13,7 @@ export default {
   mount(container, api) {
     container.innerHTML = `
       <div class="page-head"><div>
-        <div class="breadcrumb">Plugins · Tools</div>
+        <div class="breadcrumb">Tools</div>
         <h1>Ping Test</h1>
         <p>Check whether the router can reach a host, and how fast.</p>
       </div></div>

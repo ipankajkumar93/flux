@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
   import Icon from '../components/Icon.svelte';
@@ -17,13 +18,14 @@
     type IotNet,
     type IotPolicy
   } from '../lib/iot';
-  import { bandEncOptions, keyProblem, pwStrength } from '../lib/wireless';
+  import { bandActivitySummary, bandEncOptions, keyProblem, pwStrength } from '../lib/wireless';
   import { isIpv4, isSsidValid, maskToPrefix, formatSubnetRange, formatDhcpPoolRange } from '../lib/validate';
   import { wifiQrPayload } from '../lib/qr';
   import { startRollbackConfirm } from '../lib/confirm';
   import { toast } from '../lib/toast';
   import { session } from '../lib/stores';
   import { registerUnsavedGuard } from '../lib/unsaved';
+  import { removeIsolatedWifiNetwork } from '../lib/wifiNetTx';
 
   let nets: IotNet[] = [];
   let origNets: IotNet[] = [];
@@ -51,6 +53,21 @@
   let loading = true;
   let error = '';
   let busy = false;
+  let removeOpen = false;
+  let removeAll = false;
+
+  async function removeIot() {
+    busy = true;
+    try {
+      const r = await removeIsolatedWifiNetwork('IoT Wi-Fi', 'iot', { alsoNetwork: removeAll });
+      removeOpen = false;
+      startRollbackConfirm(removeAll ? 'Removed IoT network' : `Removed ${r.ssidsRemoved} IoT Wi-Fi name${r.ssidsRemoved === 1 ? '' : 's'}`, { onKeep: load, onRevert: load });
+    } catch (e: any) {
+      toast(e?.message || 'Could not remove the IoT network', 'error');
+    } finally {
+      busy = false;
+    }
+  }
   let qrNet: IotNet | null = null;
 
   async function load() {
@@ -213,19 +230,12 @@
     }
   }
 
-  function statusSummary(list: IotNet[]): string {
-    const active = list.filter((n) => !n.disabled);
-    if (!active.length) return 'All IoT Wi-Fi bands disabled';
-    const labels = active.map((n) => n.bandLabel);
-    const opt5gOff = list.some((n) => n.band === '5' && n.disabled);
-    return `Active on ${labels.join(' · ')}${opt5gOff ? ' · 5 GHz optional off' : ''}`;
-  }
 </script>
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">Wi-Fi &amp; Mesh</div>
-    <h1>IoT Wi-Fi</h1>
+    <div class="breadcrumb">{$pageMeta.crumb}</div>
+    <h1>{$pageMeta.title}</h1>
     <p>Dedicated 2.4 GHz network for smart plugs, cameras, and sensors — isolated from your router admin and personal devices.</p>
   </div>
 </div>
@@ -281,7 +291,7 @@
         <span class="hcard-ic tone-warn" style="width:34px;height:34px;border-radius:10px" aria-hidden="true"><Icon name="i-cpu" size={18} /></span>
         <div>
           <h2 style="margin:0;font-size:15.5px;font-weight:700">IoT Wi-Fi <Help text="Turns 2.4 GHz IoT Wi-Fi on or turns all IoT bands off. Optional 5 GHz keeps its own switch below." /></h2>
-          <div class="hint" style="margin-top:2px">{statusSummary(nets)}</div>
+          <div class="hint" style="margin-top:2px">{bandActivitySummary(origNets.length ? origNets : nets, 'IoT Wi-Fi', ['5'])}</div>
         </div>
       </div>
       <div class="master-toggle-ctl">
@@ -290,6 +300,9 @@
           <input type="checkbox" checked={enabledCount > 0} disabled={busy || $session.readOnly} on:change={(e) => { void toggleMaster(e.currentTarget.checked); }} />
           <span class="track"></span><span class="knob"></span>
         </label>
+        {#if !$session.readOnly}
+          <button class="btn sm danger" type="button" disabled={busy} on:click={() => { removeAll = false; removeOpen = true; }}>Delete SSID</button>
+        {/if}
       </div>
     </div>
   </div>
@@ -436,7 +449,7 @@
   <LuciMap maxWidth="720px" rows={[
     { what: 'Toggle 2.4 GHz / optional 5 GHz IoT SSIDs, security & client isolation', luci: 'Network → Wireless → [Radio] → [IoT SSID] → Edit', config: '/etc/config/wireless' },
     { what: `IoT bridge (br-iot), subnet (${policy.subnetIp}/24) & DHCP pool`, luci: 'Network → Interfaces → iot / Devices → br-iot', config: '/etc/config/network · /etc/config/dhcp' },
-    { what: 'IoT isolation, one-way LAN → IoT, and internet/local-only policy', luci: 'Network → Firewall → Zones (iot) & Traffic Rules', config: '/etc/config/firewall' }
+    { what: 'IoT isolation, one-way LAN → IoT, and internet/local-only policy', luci: 'Network → Firewall → General Settings (Zones: iot) & Traffic Rules', config: '/etc/config/firewall' }
   ]} />
 {/if}
 
@@ -456,3 +469,19 @@
   .master-toggle-info{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap}
   .master-toggle-ctl{display:flex;align-items:center;justify-content:center;gap:14px}
 </style>
+
+<Modal
+  open={removeOpen}
+  title="Delete IoT Wi-Fi?"
+  confirmLabel={removeAll ? 'Delete IoT network' : 'Delete SSID'}
+  danger={true}
+  {busy}
+  onConfirm={removeIot}
+  onCancel={() => { removeOpen = false; }}
+>
+  <p style="margin:0 0 10px">Smart devices on the IoT Wi-Fi are disconnected and the IoT Wi-Fi names stop broadcasting.</p>
+  <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px">
+    <input type="checkbox" bind:checked={removeAll} style="margin-top:2px" />
+    <span>Also delete the IoT IP range, DHCP and firewall rules ({policy.subnetIp || 'iot'}/{maskToPrefix(policy.netmask)}). Leave this off to keep them for later.</span>
+  </label>
+</Modal>

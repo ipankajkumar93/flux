@@ -75,7 +75,7 @@ async function loadSteeringState(info, api) {
     const sec = (usteerEntry ? usteerEntry[1] : {}) || {};
     const bandSteering = Number(sec.load_balancing_threshold || 0) > 0 && Number(sec.band_steering_threshold || 0) > 0;
     const roamAssist = normalizeRoamAssist(sec.min_snr ?? sec.roam_trigger_snr ?? '0');
-    return { engine, usteerSection: secName, dawnVals, bandSteering, roamAssist };
+    return { engine, usteerSection: secName, dawnVals, bandSteering, roamAssist, wnm: Boolean(info?.wnm) };
   }
 
   if (engine === 'dawn') {
@@ -85,10 +85,10 @@ async function loadSteeringState(info, api) {
     const bandSteering = Number(secA.initial_score || 0) > Number(secG.initial_score || 0);
     const kicking = String(secGlobal.kicking || '0') !== '0';
     const roamAssist = kicking ? normalizeRoamAssist(secA.low_rssi_val ?? secG.low_rssi_val ?? '-80') : 'off';
-    return { engine, usteerSection: '', dawnVals, bandSteering, roamAssist };
+    return { engine, usteerSection: '', dawnVals, bandSteering, roamAssist, wnm: Boolean(info?.wnm) };
   }
 
-  return { engine: 'none', usteerSection: '', dawnVals: {}, bandSteering: false, roamAssist: 'off' };
+  return { wnm: Boolean(info?.wnm), engine: 'none', usteerSection: '', dawnVals: {}, bandSteering: false, roamAssist: 'off' };
 }
 
 async function saveSteeringState(api, state, next) {
@@ -157,8 +157,16 @@ async function saveSteeringState(api, state, next) {
     if (needKv) {
       const patch = {};
       if (String(val.ieee80211k || '') !== '1') patch.ieee80211k = '1';
-      if (String(val.ieee80211v || '') !== '1') patch.ieee80211v = '1';
-      if (String(val.bss_transition || '') !== '1') patch.bss_transition = '1';
+      // 802.11v only where hostapd supports it (flux.mesh info.wnm; wpad-basic builds do not),
+      // matching what flux.mesh itself writes. Elsewhere remove stale v settings.
+      if (state.wnm) {
+        if (String(val.ieee80211v || '') !== '1') patch.ieee80211v = '1';
+        if (String(val.bss_transition || '') !== '1') patch.bss_transition = '1';
+      } else {
+        for (const opt of ['ieee80211v', 'bss_transition']) {
+          if (val[opt] !== undefined) { await api.ubus.uciDelete('wireless', sec, opt); stagedAny = true; }
+        }
+      }
       if (Object.keys(patch).length) {
         await api.ubus.uciSet('wireless', sec, patch);
         stagedAny = true;
@@ -173,7 +181,15 @@ async function saveSteeringState(api, state, next) {
     }
   }
 
-  if (stagedAny) await api.ubus.uciApply();
+  if (stagedAny) {
+    // wireless (802.11k/v) changes can drop clients: apply with rollback + verified confirm
+    // (AGENTS.md §4). Older Flux cores without applyVerified fall back to a plain apply.
+    if (typeof api.ubus.applyVerified === 'function') {
+      await api.ubus.applyVerified({ configs: [state.engine, 'wireless'] });
+    } else {
+      await api.ubus.uciApply();
+    }
+  }
   await api.ubus.call('rc', 'init', { name: state.engine, action: 'restart' }).catch(() => {});
 }
 
@@ -187,6 +203,48 @@ export default {
 
   mount(container, api) {
     let alive = true;
+    const AUTO_MS = 60000;
+    let lastUpdatedAt = 0;
+    let busy = 0; // steering/roaming saves or a leave in progress
+    let rendering = false;
+
+    // Same section as the core <LuciMap> (styles in app.css). OpenWrt 25.12 menus, verified on 25.12.6.
+    const LUCI_ROWS = [
+      { what: 'Fast roaming (802.11r/k/v) per Wi-Fi network', luci: 'Network → Wireless → [Radio] → [SSID] → Edit → WLAN roaming', config: '/etc/config/wireless' },
+      { what: 'Band Steering & Roaming Assistant (usteer)', luci: 'Network → Usteer (luci-app-usteer)', config: '/etc/config/usteer' },
+      { what: 'Mesh role, Gateway, join code & removed routers', luci: 'No LuCI page (Flux only)', config: '/etc/config/flux' },
+      { what: 'Mesh discovery (umdns) & steering service', luci: 'System → Startup (umdns / usteer)' }
+    ];
+    const luciMap = () => `
+      <details class="adv" style="max-width:720px;margin-top:16px"><summary>Where to verify in LuCI</summary>
+        <div class="advb luci-map">
+          <div class="luci-intro">Modifying, adding, or deleting settings on this page updates the following LuCI sections:</div>
+          ${LUCI_ROWS.map((r) => `<div class="luci-row"><div class="luci-what">${esc(r.what)}</div><div class="luci-dest"><span class="luci-path">${esc(r.luci)}</span>${r.config ? `<code class="mono luci-cfg">${esc(r.config)}</code>` : ''}</div></div>`).join('')}
+        </div>
+      </details>`;
+
+    // Same look as the core <AutoRefreshBadge> (.ar-pill classes live in app.css).
+    const autoBadge = () => {
+      const t = lastUpdatedAt
+        ? new Date(lastUpdatedAt).toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })
+        : '';
+      const tip = `Auto-refreshes every ${AUTO_MS / 1000}s${t ? ` · Last updated ${t}` : ''}`;
+      return `<span class="ar-pill active mx-ar" style="margin-left:auto" title="${esc(tip)}" aria-label="${esc(tip)}"><i class="ar-dot" aria-hidden="true"></i><span class="mx-ar-t" aria-hidden="true" style="font-variant-numeric:tabular-nums">Auto · ${countdownText()}</span></span>`;
+    };
+    // Same countdown as the core badge: from AUTO_MS down to 0, restarting at each refresh.
+    const countdownText = () => {
+      const s = lastUpdatedAt ? Math.max(0, Math.ceil((lastUpdatedAt + AUTO_MS - Date.now()) / 1000)) : AUTO_MS / 1000;
+      return s <= 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`;
+    };
+
+    // Never swap the card out from under the user: skip a background refresh while they are
+    // interacting (focus inside the card, a save running, or the leave confirmation open).
+    const isInteracting = () => {
+      if (busy > 0) return true;
+      if (container.querySelector && container.querySelector('.mx-leave-warn')) return true;
+      const ae = typeof document !== 'undefined' ? document.activeElement : null;
+      return Boolean(ae && ae !== document.body && container.contains && container.contains(ae));
+    };
 
     const notInstalled = () => `
       <div class="page-head"><div><div class="breadcrumb">Wi-Fi &amp; Mesh</div><h1>Mesh Wi-Fi</h1>
@@ -210,13 +268,9 @@ export default {
       const rows = n.length ? n.map((x) => {
         const rowCls = x.self ? 'mx-row-self' : x.role === 'controller' ? 'mx-row-main' : '';
         const roleTxt = roleLabel(x.role, x.mode);
-        const roleHtml = x.role === 'controller'
-          ? `<span class="statechip st-gw">${esc(roleTxt)}</span>`
-          : x.mode === 'monitor'
-            ? `<span class="statechip st-sched">${esc(roleTxt)}</span>`
-            : x.role === 'agent'
-              ? `<span class="statechip st-ok">${esc(roleTxt)}</span>`
-              : esc(roleTxt);
+        // Same router-kind badge as every core page (app.css .node-badge / lib/fleet.ts nodeBadge).
+        const kind = x.role === 'controller' ? 'gw' : x.role === 'agent' ? (x.mode === 'monitor' ? 'mon' : 'adopt') : '';
+        const roleHtml = kind ? `<span class="node-badge node-${kind}">${esc(roleTxt)}</span>` : esc(roleTxt);
         const linkHtml = x.online === false
           ? '<span class="statechip st-paused">Offline</span>'
           : x.self
@@ -263,7 +317,7 @@ export default {
       </div>
 
       <div class="panel" style="max-width:720px;margin-bottom:16px">
-        <div class="panel-h"><h2>Smart Wi-Fi &amp; Roaming</h2><span class="sub">802.11r / k / v${engLabel}</span></div>
+        <div class="panel-h"><h2>Smart Wi-Fi &amp; Roaming</h2><span class="sub" title="${steer.wnm ? '' : 'This router\'s Wi-Fi driver package (wpad-basic) has no 802.11v; install a full wpad build for BSS-transition steering.'}">${steer.wnm ? '802.11r / k / v' : '802.11r / k (no 802.11v on this wpad)'}${engLabel}</span></div>
         <div class="panel-b">
           <div class="form-row">
             <div class="lbl">Seamless roaming
@@ -295,7 +349,8 @@ export default {
       <div class="panel" style="max-width:720px">
         <div class="panel-h">
           <h2>Routers in this mesh <span class="cnt-pill">${n.length || 1}</span></h2>
-          <button class="btn sm mx-refresh" type="button" style="min-width:auto;height:30px;padding:0 10px;margin-left:auto"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 11-2.64-6.36"/><path d="M21 3v6h-6"/></svg> Refresh</button>
+          ${autoBadge()}
+          <button class="btn sm mx-refresh" type="button" style="min-width:auto;height:30px;padding:0 10px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 11-2.64-6.36"/><path d="M21 3v6h-6"/></svg> Refresh</button>
           ${inMesh ? '<button class="btn sm danger mx-leave" type="button" style="min-width:auto;height:30px;padding:0 12px">Leave Mesh</button>' : ''}
         </div>
         <div style="overflow-x:auto"><table class="clients">
@@ -307,13 +362,26 @@ export default {
 
     const setHTML = (html) => { if (alive) container.innerHTML = html; };
 
-    async function render(forceRefresh = false) {
-      setHTML(loading(forceRefresh ? 'Refreshing mesh routers…' : 'Checking mesh status…'));
+    async function render(forceRefresh = false, background = false) {
+      if (rendering) return;
+      rendering = true;
+      const badge = background && container.querySelector ? container.querySelector('.mx-ar') : null;
+      if (badge && badge.classList) badge.classList.add('syncing');
+      if (!background) setHTML(loading(forceRefresh ? 'Refreshing mesh routers…' : 'Checking mesh status…'));
+      try {
+        await renderInner(forceRefresh, background);
+      } finally {
+        rendering = false;
+        if (badge && badge.classList) badge.classList.remove('syncing');
+      }
+    }
+
+    async function renderInner(forceRefresh, background) {
       let info, status, nodes, steerState;
       try {
         status = await api.ubus.call('flux.mesh', 'status', {});
       } catch (e) {
-        setHTML(notInstalled());
+        if (!background) setHTML(notInstalled());
         return;
       }
       const [infoRes, nodesRes] = await Promise.all([
@@ -324,8 +392,11 @@ export default {
       nodes = nodesRes && nodesRes.nodes;
       steerState = await loadSteeringState(info, api);
       if (!alive) return;
+      // The user started interacting while we were fetching: keep their screen, try next cycle.
+      if (background && isInteracting()) return;
 
-      setHTML(view(info, status || {}, nodes || [], steerState));
+      lastUpdatedAt = Date.now();
+      setHTML(view(info, status || {}, nodes || [], steerState) + luciMap());
 
       const roam = container.querySelector('.mx-roam');
       const bandSteer = container.querySelector('.mx-bandsteer');
@@ -358,6 +429,7 @@ export default {
 
       if (roam) roam.addEventListener('change', async () => {
         roam.disabled = true;
+        busy++;
         try {
           await api.ubus.call('flux.mesh', 'set_roaming', { enable: roam.checked });
           api.toast(roam.checked ? 'Seamless roaming turned on' : 'Seamless roaming turned off');
@@ -365,12 +437,14 @@ export default {
           roam.checked = !roam.checked;
           api.toast('Could not change roaming');
         } finally {
+          busy = Math.max(0, busy - 1);
           roam.disabled = false;
         }
       });
 
       const enqueueSteerSave = (revertFn, okMsg, lockEl) => {
         if (lockEl) lockEl.disabled = true;
+        busy++;
         const run = steerQueue.then(async () => {
           const next = {
             roamingOn: Boolean(roam && roam.checked),
@@ -385,6 +459,7 @@ export default {
           revertFn();
           api.toast((err && err.message) || 'Could not update steering settings');
         }).finally(() => {
+          busy = Math.max(0, busy - 1);
           if (lockEl && steerState.engine !== 'none') lockEl.disabled = false;
         });
         steerQueue = run;
@@ -438,32 +513,54 @@ export default {
         const activeAdopted = (Array.isArray(nodes) ? nodes : []).filter(
           (x) => !x.self && x.role !== 'controller' && x.mode !== 'monitor'
         );
-        const doLeave = async () => {
+        // `restore`: same choice as the Leave dialog on Beacons (go back to the pre-Adopt backup).
+        const doLeave = async (restore) => {
           leave.disabled = true;
-          try { await api.ubus.call('flux.mesh', 'leave', {}); api.toast('Left the mesh'); render(); }
-          catch { leave.disabled = false; api.toast('Could not leave the mesh'); }
-        };
-        if (status.role === 'controller' && activeAdopted.length > 0) {
-          let warn = container.querySelector('.mx-leave-warn');
-          if (!warn) {
-            warn = document.createElement('div');
-            warn.className = 'caution mx-leave-warn';
-            warn.style.cssText = 'margin:12px 16px;justify-content:space-between;flex-wrap:wrap;gap:10px';
-            const list = activeAdopted.map((x) => esc(x.name || x.ip || 'Beacon')).join(', ');
-            warn.innerHTML = `
-              <span><b>${activeAdopted.length} Adopted AP${activeAdopted.length === 1 ? '' : 's'} still online:</b> ${list}. They will become orphaned and stop receiving Wi-Fi syncs if this Gateway leaves.</span>
-              <span style="display:flex;gap:8px">
-                <button type="button" class="btn sm mx-leave-cancel">Cancel</button>
-                <button type="button" class="btn sm danger mx-leave-confirm">Leave anyway</button>
-              </span>`;
-            const tbl = container.querySelector('.panel:last-of-type .panel-h');
-            if (tbl && tbl.parentNode) tbl.parentNode.insertBefore(warn, tbl.nextSibling);
-            warn.querySelector('.mx-leave-cancel')?.addEventListener('click', () => warn?.remove());
-            warn.querySelector('.mx-leave-confirm')?.addEventListener('click', () => { warn?.remove(); void doLeave(); });
+          busy++;
+          try {
+            const r = await api.ubus.call('flux.mesh', 'leave', { restore_snapshot: restore });
+            api.toast(restore ? `Left the mesh and restored pre-Adopt settings.${r && r.note ? ' ' + r.note : ''}` : 'Left the mesh');
+            busy--; render();
           }
-          return;
+          catch { busy = Math.max(0, busy - 1); leave.disabled = false; api.toast('Could not leave the mesh'); }
+        };
+        // Every leave states its consequence first (AGENTS.md §6: destructive actions need confirmation).
+        const gwOrphans = status.role === 'controller' && activeAdopted.length > 0;
+        const canRestore = status.role === 'agent' && status.mode !== 'monitor' && Boolean(info && info.snapshot_available);
+        const list = activeAdopted.map((x) => esc(x.name || x.ip || 'Beacon')).join(', ');
+        const msg = gwOrphans
+          ? `<b>${activeAdopted.length} Adopted AP${activeAdopted.length === 1 ? '' : 's'} still online:</b> ${list}. They will become orphaned and stop receiving Wi-Fi syncs if this Gateway leaves.`
+          : status.role === 'agent'
+            ? '<b>Leave the mesh?</b> This router keeps its current Wi-Fi names, passwords and IP address, but stops receiving Wi-Fi updates from the Gateway and fast roaming between routers is turned off. The Gateway drops it from Beacons.'
+            : '<b>Leave the mesh?</b> Fast roaming between routers is turned off on this router.';
+        let warn = container.querySelector('.mx-leave-warn');
+        if (!warn) {
+          warn = document.createElement('div');
+          warn.className = 'caution mx-leave-warn';
+          warn.setAttribute('role', 'alert');
+          warn.style.cssText = 'margin:12px 16px;justify-content:space-between;flex-wrap:wrap;gap:10px';
+          warn.innerHTML = `
+            <span>${msg}${canRestore ? `
+              <label style="display:flex;gap:8px;align-items:flex-start;margin-top:8px;font-weight:400">
+                <input type="checkbox" class="mx-leave-restore" style="margin-top:3px" />
+                <span>Also reset to pre-Adopt backup settings (overwrites current Wi-Fi, firewall &amp; DHCP — keeps a non-conflicting LAN IP).</span>
+              </label>` : ''}</span>
+            <span style="display:flex;gap:8px">
+              <button type="button" class="btn sm mx-leave-cancel">Cancel</button>
+              <button type="button" class="btn sm danger mx-leave-confirm">${gwOrphans ? 'Leave anyway' : 'Leave mesh'}</button>
+            </span>`;
+          const tbl = container.querySelector('.panel:last-of-type .panel-h');
+          if (tbl && tbl.parentNode) tbl.parentNode.insertBefore(warn, tbl.nextSibling);
+          else container.prepend(warn);
+          warn.querySelector('.mx-leave-cancel')?.addEventListener('click', () => warn?.remove());
+          warn.querySelector('.mx-leave-confirm')?.addEventListener('click', () => {
+            // Read the choice before the panel (and its checkbox) is removed.
+            const restore = Boolean(warn?.querySelector('.mx-leave-restore')?.checked);
+            warn?.remove();
+            void doLeave(restore);
+          });
+          warn.querySelector('.mx-leave-confirm')?.focus();
         }
-        await doLeave();
       });
     }
 
@@ -471,11 +568,18 @@ export default {
     render();
     refreshTimer = setInterval(() => {
       if (!alive || (typeof document !== 'undefined' && document.hidden)) return;
-      void render(true);
-    }, 60000);
+      if (isInteracting()) return;
+      void render(true, true);
+    }, AUTO_MS);
+    // Tick the badge text only (no re-render): cheap and does not disturb the user.
+    const countdownTimer = setInterval(() => {
+      const el = container.querySelector('.mx-ar-t');
+      if (el) el.textContent = `Auto · ${countdownText()}`;
+    }, 1000);
     return () => {
       alive = false;
       if (refreshTimer) clearInterval(refreshTimer);
+      clearInterval(countdownTimer);
     };
   }
 };

@@ -6,6 +6,7 @@
   import { route, go } from '../lib/stores';
   import { pendingUpdateSummary } from '../lib/update';
   import { syncNavGlider } from '../lib/uiMotion';
+  import { prefetchRoute } from '../lib/screenCache';
 
   export let open: boolean = false;
   export let onNavigate: () => void = () => {};
@@ -53,7 +54,14 @@
     <div class="nav-label">{group.label}</div>
     <div class="nav-group">
       {#each group.items as item}
-        <button class="nav-item" class:active={isActive(item, $route)} on:click={() => navigate(item.id)}>
+        <button
+          class="nav-item"
+          class:active={isActive(item, $route)}
+          on:click={() => navigate(item.id)}
+          on:pointerenter={() => prefetchRoute(item.id)}
+          on:focus={() => prefetchRoute(item.id)}
+          on:touchstart|passive={() => prefetchRoute(item.id)}
+        >
           <span class="nav-ic tone-{item.tone ?? 'accent'}" aria-hidden="true">
             <Icon name={item.icon} size={16} />
           </span>

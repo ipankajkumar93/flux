@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { nodeBadge, nodeKindOf } from '../lib/fleet';
+  import { pageMeta } from '../lib/stores';
   import { onMount, tick } from 'svelte';
   import Help from '../components/Help.svelte';
   import Icon from '../components/Icon.svelte';
@@ -15,7 +17,7 @@
   import { syncSingleAdoptedBeacon } from '../lib/meshSync';
   import { generateWifiPassphrase } from '../lib/wifiNetTx';
   import {
-    pendingHealthAuthReturnIp,
+    openManageForSignIn,
     pendingHealthOrigin,
     pendingHealthTargetIp,
     pendingManageBeaconIp,
@@ -23,6 +25,7 @@
     session
   } from '../lib/stores';
   import { toast } from '../lib/toast';
+  import { nodeNameOf } from '../lib/nodeNames';
 
   let scanning = false;
   let fixing = false;
@@ -41,7 +44,8 @@
 
   $: report = $fleetAuditState.report;
   $: authStates = $beaconAuthStates;
-  $: routers = report?.routers ?? [];
+  // Router names render through the shared store, so a rename shows up without a rescan.
+  $: routers = (report?.routers ?? []).map((r) => ({ ...r, name: $nodeNameOf(r.ip, r.name) }));
   $: findings = report?.findings ?? [];
   $: if (findings.length) {
     let addedPass = false;
@@ -277,8 +281,8 @@
         <button class="btn sm" type="button" on:click={returnToOriginBeacon}>← Back to {originBeaconName}</button>
       </div>
     {/if}
-    <div class="breadcrumb">Diagnostics &amp; Logs</div>
-    <h1>Config Health</h1>
+    <div class="breadcrumb">{$pageMeta.crumb}</div>
+    <h1>{$pageMeta.title}</h1>
     <p>Checks your Gateway and Beacons for security exposures, quiet misconfigurations, and Wi-Fi drift — with safe 1-click fixes.</p>
   </div>
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
@@ -341,7 +345,7 @@
             <h2 style="margin:0;font-size:15px">{r.name} <span class="cnt-pill">{r.findings.length}</span></h2>
             <span class="mono hint" style="font-size:12px">{r.ip}</span>
           </div>
-          <span class="statechip {r.role === 'gateway' ? 'st-gw' : r.role === 'monitor' ? 'st-sched' : 'st-ok'}">
+          <span class={nodeBadge(nodeKindOf(r.role, r.role))}>
             {r.role === 'gateway' ? 'Gateway' : r.role === 'monitor' ? 'Monitored AP' : 'Adopted AP'}
           </span>
           {#if r.outOfSync}
@@ -360,7 +364,12 @@
               class="btn sm ghost"
               type="button"
               on:click={() => {
-                if (!r.authenticated) pendingHealthAuthReturnIp.set(r.ip);
+                if (!r.authenticated) {
+                  // Come back to this router's Health card once signed in.
+                  pendingHealthTargetIp.set(r.ip);
+                  openManageForSignIn(r.ip);
+                  return;
+                }
                 pendingManageBeaconIp.set(r.ip);
                 go('beacons');
               }}
@@ -487,8 +496,8 @@
   rows={[
     { what: 'WAN firewall zones, offloading & traffic rules', luci: 'Network → Firewall', config: '/etc/config/firewall' },
     { what: 'Wi-Fi security, passphrases, 802.11r & country', luci: 'Network → Wireless', config: '/etc/config/wireless' },
-    { what: 'DNS rebinding & DHCP AP suppression', luci: 'Network → DHCP and DNS', config: '/etc/config/dhcp' },
-    { what: 'HTTPS redirect & system time/NTP', luci: 'System → System / HTTP Server', config: '/etc/config/system · /etc/config/uhttpd' }
+    { what: 'DNS rebinding & DHCP AP suppression', luci: 'Network → DNS → Filter (rebind) · Network → Interfaces → lan → Edit → DHCP Server (ignore)', config: '/etc/config/dhcp' },
+    { what: 'HTTPS redirect & system time/NTP', luci: 'System → Administration → HTTP(S) Access · System → System → Time Synchronization', config: '/etc/config/system · /etc/config/uhttpd' }
   ]}
 />
 

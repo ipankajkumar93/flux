@@ -1,6 +1,7 @@
 // Per-device bandwidth limiting via native OpenWrt fw4 (/etc/nftables.d/flux-bw.nft)
-// and /etc/config/flux (`config bw_limit` sections). Requires no extra packages.
-import { call, uciGet, uciAdd, uciSet, uciDelete, firewallApply } from './ubus';
+// and /etc/config/flux (`config bw_limit` sections) on the router that forwards the device's
+// traffic (lib/controlPlacement.ts). Requires no extra packages.
+import { defaultUbusClient, firewallApply, type UbusClient } from './ubus';
 import { isIpv4, isMac } from './validate';
 
 export const BANDWIDTH_NFT_PATH = '/etc/nftables.d/flux-bw.nft';
@@ -84,10 +85,10 @@ export function renderBandwidthNft(limits: BandwidthLimit[]): string {
   ].join('\n');
 }
 
-export async function loadBandwidthState(): Promise<BandwidthState> {
+export async function loadBandwidthState(client: UbusClient = defaultUbusClient): Promise<BandwidthState> {
   const [fluxRes, fwRes] = await Promise.all([
-    uciGet('flux').catch(() => ({ values: {} })),
-    uciGet('firewall').catch(() => ({ values: {} }))
+    client.uciGet('flux').catch(() => ({ values: {} })),
+    client.uciGet('firewall').catch(() => ({ values: {} }))
   ]);
 
   const fluxVals = ((fluxRes as any)?.values ?? fluxRes ?? {}) as Record<string, any>;
@@ -120,13 +121,15 @@ export async function loadBandwidthState(): Promise<BandwidthState> {
   return { limits, flowOffloading };
 }
 
-async function syncNftAndFirewall(nextLimits: Record<string, BandwidthLimit>, hasUciChange = true): Promise<void> {
+async function syncNftAndFirewall(
+  nextLimits: Record<string, BandwidthLimit>, hasUciChange: boolean, client: UbusClient
+): Promise<void> {
   const nftData = renderBandwidthNft(Object.values(nextLimits));
-  await call('file', 'write', { path: BANDWIDTH_NFT_PATH, data: nftData });
+  await client.call('file', 'write', { path: BANDWIDTH_NFT_PATH, data: nftData });
   if (hasUciChange) {
-    await firewallApply();
+    await firewallApply(false, 120, client);
   } else {
-    await call('file', 'exec', { command: '/etc/init.d/firewall', params: ['reload'] });
+    await client.call('file', 'exec', { command: '/etc/init.d/firewall', params: ['reload'] });
   }
 }
 
@@ -137,7 +140,7 @@ export async function saveBandwidthLimit(opts: {
   enabled: boolean;
   downMbps: number | null;
   upMbps: number | null;
-}): Promise<void> {
+}, client: UbusClient = defaultUbusClient): Promise<void> {
   const mac = opts.mac.trim().toUpperCase();
   if (!isMac(mac)) throw new Error('Invalid device MAC address.');
   const ip = opts.ip.trim();
@@ -145,7 +148,7 @@ export async function saveBandwidthLimit(opts: {
     throw new Error('Download limit requires a known or Static IPv4 address for this device.');
   }
 
-  const state = await loadBandwidthState();
+  const state = await loadBandwidthState(client);
   const existing = state.limits[mac];
   const sectionId = existing?.id || bandwidthSectionId(mac);
   const cleanName = opts.name.trim().slice(0, 64);
@@ -160,9 +163,9 @@ export async function saveBandwidthLimit(opts: {
   };
 
   if (existing) {
-    await uciSet('flux', sectionId, values);
+    await client.uciSet('flux', sectionId, values);
   } else {
-    await uciAdd('flux', 'bw_limit', sectionId, values);
+    await client.uciAdd('flux', 'bw_limit', sectionId, values);
   }
 
   const nextLimits: Record<string, BandwidthLimit> = {
@@ -177,17 +180,17 @@ export async function saveBandwidthLimit(opts: {
       upMbps: opts.upMbps
     }
   };
-  await syncNftAndFirewall(nextLimits);
+  await syncNftAndFirewall(nextLimits, true, client);
 }
 
-export async function removeBandwidthLimit(mac: string): Promise<void> {
+export async function removeBandwidthLimit(mac: string, client: UbusClient = defaultUbusClient): Promise<void> {
   const normMac = mac.trim().toUpperCase();
   if (!isMac(normMac)) throw new Error('Invalid device MAC address.');
-  const state = await loadBandwidthState();
+  const state = await loadBandwidthState(client);
   const existing = state.limits[normMac];
   if (existing) {
-    await uciDelete('flux', existing.id);
+    await client.uciDelete('flux', existing.id);
     delete state.limits[normMac];
   }
-  await syncNftAndFirewall(state.limits, Boolean(existing));
+  await syncNftAndFirewall(state.limits, Boolean(existing), client);
 }

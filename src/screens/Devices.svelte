@@ -1,4 +1,18 @@
+<script lang="ts" context="module">
+  // Last good device list for this tab session: a revisit renders it instantly and refreshes in
+  // the background (silent load). Cleared on logout; ignored when older than 5 minutes.
+  import { registerLogoutHook as _registerLogoutHook } from '../lib/ubus';
+  let devicesSnapshot: Record<string, any> | null = null;
+  _registerLogoutHook(() => { devicesSnapshot = null; });
+  const SNAPSHOT_MAX_AGE_MS = 5 * 60_000;
+  function saveDevicesSnapshot(data: Record<string, any>) { devicesSnapshot = data; }
+  function readDevicesSnapshot(): Record<string, any> | null {
+    return devicesSnapshot && Date.now() - devicesSnapshot.at < SNAPSHOT_MAX_AGE_MS ? devicesSnapshot : null;
+  }
+</script>
+
 <script lang="ts">
+  import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
   import Icon from '../components/Icon.svelte';
@@ -6,7 +20,7 @@
   import Modal from '../components/Modal.svelte';
   import PasswordInput from '../components/PasswordInput.svelte';
   import LuciMap from '../components/LuciMap.svelte';
-  import { bandName, bandClass, bandStroke, formatPortSpeed, type Band } from '../lib/net';
+  import { bandName, bandClass, bandStroke, formatPortSpeed } from '../lib/net';
   import { loadWireless, type WifiRadio } from '../lib/wireless';
   import {
     reserveIp, removeReservation, renameDevice, setBlocked, wake, kickClient,
@@ -14,23 +28,32 @@
   } from '../lib/devices';
   import {
     apRoleClass,
+    nodeKindOf,
     collectFleetSnapshot,
     exportFleetDevicesCsv,
     exportFleetDevicesJson,
     FLEET_DEFAULT_POLL_MS,
+    formatSelfRouterLabel,
     FLEET_FAST_POLL_MS,
     unlockAllBeacons,
     type FleetBeaconNode,
     type FleetDeviceRow
   } from '../lib/fleet';
-  import { loadParental, type ParentalRule } from '../lib/parental';
-  import { loadBandwidthState, type BandwidthLimit } from '../lib/bandwidth';
+  import type { ParentalRule } from '../lib/parental';
+  import type { BandwidthLimit } from '../lib/bandwidth';
+  import {
+    changeLimits, clientForAp, deviceGate, deviceTarget, limitMaps, limitsAt, loadFleetControls,
+    type FleetControls
+  } from '../lib/fleetControls';
+  import { targetOwner } from '../lib/controlPlacement';
+  import { beaconAuthStates } from '../lib/beaconSession';
   import { isIpv4, isMac } from '../lib/validate';
   import {
     inspectedDeviceMac, deviceConfigTick, bumpDeviceConfig,
     pendingDevicesApFilter, session
   } from '../lib/stores';
   import { toast } from '../lib/toast';
+  import { nodeNameOf } from '../lib/nodeNames';
 
   type Filter = 'all' | 'online' | 'offline' | 'fixed' | 'parental' | 'limited' | 'blocked';
   type ConnFilter = 'all' | 'wired' | 'wireless' | '24' | '5' | '6';
@@ -57,6 +80,7 @@
   let radios: WifiRadio[] = [];
   let parentalByMac: Record<string, ParentalRule> = {};
   let bwByMac: Record<string, BandwidthLimit> = {};
+  let controls: FleetControls = {};
   let loading = true;
   let refreshing = false;
   let error = '';
@@ -87,13 +111,14 @@
     if (!silent) loading = true;
     else refreshing = true;
     try {
-      const [snap, rads, pMap, bwState] = await Promise.all([
+      const [snap, rads] = await Promise.all([
         collectFleetSnapshot(),
-        loadWireless().catch(() => [] as WifiRadio[]),
-        loadParental().catch(() => ({} as Record<string, ParentalRule>)),
-        loadBandwidthState().catch(() => ({ limits: {} as Record<string, BandwidthLimit>, flowOffloading: false }))
+        loadWireless().catch(() => [] as WifiRadio[])
       ]);
-      rows = snap.devices;
+      // Limits live on whichever router forwards each device (lib/controlPlacement.ts): read them all.
+      controls = await loadFleetControls(snap.gatewayIp, snap.beacons).catch(() => controls);
+      const maps = limitMaps(controls);
+      rows = snap.devices.map((d) => ({ ...d, blocked: Boolean(maps.blockedByMac[d.mac.toUpperCase()]) }));
       beacons = snap.beacons;
       gatewayIp = snap.gatewayIp;
       selfLabel = snap.selfLabel;
@@ -103,10 +128,14 @@
       controllerLabel = snap.controllerLabel;
       unauthenticatedIps = snap.unauthenticatedIps;
       radios = rads;
-      parentalByMac = pMap;
-      bwByMac = bwState.limits;
+      parentalByMac = maps.parentalByMac;
+      bwByMac = maps.bwByMac;
       lastUpdatedAt = Date.now();
       error = '';
+      saveDevicesSnapshot({
+        at: lastUpdatedAt, rows, beacons, gatewayIp, selfLabel, meshRole, meshMode, controllerIp,
+        controllerLabel, unauthenticatedIps, radios, parentalByMac, bwByMac
+      });
     } catch {
       if (!silent) error = 'Could not read the device list from the router.';
     } finally {
@@ -133,7 +162,16 @@
       apFilters = [$pendingDevicesApFilter];
       pendingDevicesApFilter.set(null);
     }
-    void load();
+    // Instant revisit: render the session snapshot, then refresh silently.
+    const sn = readDevicesSnapshot();
+    if (sn) {
+      ({ rows, beacons, gatewayIp, selfLabel, meshRole, meshMode, controllerIp, controllerLabel, unauthenticatedIps, radios, parentalByMac, bwByMac } = sn);
+      lastUpdatedAt = sn.at;
+      loading = false;
+      void load(true);
+    } else {
+      void load();
+    }
     resetPollTimer();
   });
   onDestroy(() => { clearInterval(pollTimer); });
@@ -150,7 +188,12 @@
 
   const isWifiBand = (b: string): b is '24' | '5' | '6' => b === '24' || b === '5' || b === '6';
 
-  $: statusRows = rows.filter((r) => {
+  // AP names render through the shared store (renames show without waiting for the next poll).
+  $: selfName = $nodeNameOf(gatewayIp, '');
+  $: liveSelfLabel = selfName ? formatSelfRouterLabel(selfName, meshRole) : selfLabel;
+  $: namedRows = rows.map((r) => (!r.apIp || !r.online ? r
+    : { ...r, apName: r.apIp === gatewayIp ? liveSelfLabel : $nodeNameOf(r.apIp, r.apName) }));
+  $: statusRows = namedRows.filter((r) => {
     const mac = r.mac.toUpperCase();
     if (filter === 'online' && !r.online) return false;
     if (filter === 'offline' && r.online) return false;
@@ -214,21 +257,21 @@
         id: controllerIp,
         label: controllerLabel,
         count: statusRows.filter((r) => r.online && r.apIp === controllerIp).length,
-        cls: 'ap-gw'
+        cls: 'node-gw'
       });
     }
     opts.push({
       id: gatewayIp,
-      label: selfLabel,
+      label: liveSelfLabel,
       count: statusRows.filter((r) => r.online && r.apIp === gatewayIp).length,
-      cls: meshRole === 'agent' ? (meshMode === 'monitor' ? 'ap-monitor' : 'ap-adopt') : 'ap-gw'
+      cls: `node-${nodeKindOf(meshRole, meshMode)}`
     });
     for (const b of beacons) {
       opts.push({
         id: b.ip,
-        label: b.name,
+        label: $nodeNameOf(b.ip, b.name),
         count: statusRows.filter((r) => r.online && r.apIp === b.ip).length,
-        cls: b.mode === 'monitor' ? 'ap-monitor' : 'ap-adopt'
+        cls: `node-${nodeKindOf('agent', b.mode)}`
       });
     }
     return opts;
@@ -340,16 +383,20 @@
     unreserveTarget = null;
     await doUnreserve(r);
   }
-  async function toggleBlock(r: DeviceRow) {
+  async function toggleBlock(r: FleetDeviceRow) {
+    const mac = r.mac.toUpperCase();
+    const target = deviceTarget(mac, controls, r, gatewayIp);
+    const gate = deviceGate(target, { nodes: beacons, auth: $beaconAuthStates, nameOf: $nodeNameOf });
+    if (!gate.ok) { toast(gate.reason, 'error'); await load(true); return; }
+    const current = limitsAt(controls, targetOwner(target, gatewayIp), mac);
+    const next = !current.blocked;
     busy = r.mac;
-    const next = !r.blocked;
     try {
-      await setBlocked(r.mac, r.name, next, r.blockId);
+      await changeLimits(target, gatewayIp, mac, (c) => setBlocked(mac, r.name, next, current.blockId, c), (l) => l.blocked === next);
       toast(next ? `${r.name} blocked from the internet` : `${r.name} unblocked`);
       notifyOtherScreens();
-      await load(true);
-    } catch { toast('Could not change the block setting', 'error'); }
-    finally { busy = ''; }
+    } catch (e: any) { toast(e?.message ? `Could not change the block setting: ${e.message}` : 'Could not change the block setting', 'error'); }
+    finally { busy = ''; await load(true); }
   }
   async function doWake(r: DeviceRow) {
     busy = r.mac;
@@ -357,10 +404,10 @@
     catch { toast('Could not wake device — install the "etherwake" package', 'error'); }
     finally { busy = ''; }
   }
-  async function doKick(r: DeviceRow) {
+  async function doKick(r: FleetDeviceRow) {
     if (!r.ifname) return;
     busy = r.mac;
-    try { await kickClient(r.ifname, r.mac); toast(`Disconnected ${r.name} from Wi-Fi`); await load(true); }
+    try { await kickClient(r.ifname, r.mac, clientForAp(r.apIp, gatewayIp)); toast(`Disconnected ${r.name} from Wi-Fi`); await load(true); }
     catch { toast('Could not disconnect Wi-Fi client', 'error'); }
     finally { busy = ''; }
   }
@@ -389,8 +436,8 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">General</div>
-    <h1>Devices</h1>
+    <div class="breadcrumb">{$pageMeta.crumb}</div>
+    <h1>{$pageMeta.title}</h1>
     <p>Everything on your network. Give a device a static IP, block its internet, disconnect it, or wake it up.</p>
   </div>
   {#if !$session.readOnly}
@@ -429,7 +476,7 @@
           5s poll
         </label>
         <AutoRefreshBadge
-          intervalLabel={fastPoll ? '5s' : '10s'}
+          intervalMs={fastPoll ? FLEET_FAST_POLL_MS : FLEET_DEFAULT_POLL_MS}
           active={true}
           refreshing={refreshing}
           updatedAt={lastUpdatedAt}
@@ -533,7 +580,7 @@
                 </div>
               </td>
               <td class="dev-td-ap">
-                <span class="chip {apRoleCls(r.apIp)}" style="margin:0">{r.apName}</span>
+                <span class={apRoleCls(r.apIp)}>{r.apName}</span>
                 {#if r.vlanId !== '—'}
                   <span class="statechip st-sched" style="margin-left:4px">VLAN {r.vlanId}</span>
                 {/if}
@@ -593,11 +640,11 @@
               </td>
               <td class="dev-td-act" style="text-align:right;white-space:nowrap">
                 {#if r.ifname && !$session.readOnly}
-                  <button class="btn sm" on:click={() => doKick(r)} disabled={busy === r.mac} title="Disconnect from Wi-Fi">
+                  <button class="btn sm danger" on:click={() => doKick(r)} disabled={busy === r.mac} title="Disconnect from Wi-Fi">
                     <Icon name="i-wifi" size={14} /> Kick
                   </button>
                 {/if}
-                <button class="btn sm" on:click={() => doWake(r)} disabled={$session.readOnly || busy === r.mac} title="Wake-on-LAN">
+                <button class="btn sm wake" on:click={() => doWake(r)} disabled={$session.readOnly || busy === r.mac} title="Wake-on-LAN">
                   <Icon name="i-power" size={14} /> Wake
                 </button>
               </td>
@@ -621,9 +668,9 @@
     <b>Wake</b> runs <span class="mono">etherwake</span>.
   </div></details>
   <LuciMap maxWidth="900px" rows={[
-    { what: 'Rename device or reserve / remove Static IP lease', luci: 'Network → DHCP and DNS → Static Leases', config: '/etc/config/dhcp' },
+    { what: 'Rename device or reserve / remove Static IP lease', luci: 'Network → DHCP → Leases', config: '/etc/config/dhcp' },
     { what: 'Block or unblock device internet access', luci: 'Network → Firewall → Traffic Rules', config: '/etc/config/firewall' },
-    { what: 'Connected clients & signal stats', luci: 'Status → Overview (Associated Stations / Active DHCP Leases)' }
+    { what: 'Connected clients & signal stats', luci: 'Status → Overview → Associated Stations / Active DHCPv4 Leases' }
   ]} />
 {/if}
 
@@ -702,19 +749,10 @@
   .conn-pill:hover:not(.active) { background: var(--hover-bg); border-color: var(--accent); color: var(--hover-ink); }
   .conn-pill.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-deep); box-shadow: inset 0 0 0 1px var(--accent); }
   :global(:root[data-theme="dark"]) .conn-pill.active { color: #7aa3f2; }
-  .conn-pill.ap-adopt { border-color: #1f9d55; }
-  .conn-pill.ap-adopt:hover:not(.active) { border-color: #1f9d55; box-shadow: inset 0 0 0 1px rgba(31,157,85,.35); }
-  .conn-pill.ap-adopt.active { background: color-mix(in srgb, #1f9d55 15%, var(--panel)); border-color: #1f9d55; color: #15803d; box-shadow: inset 0 0 0 1px #1f9d55; }
-  :global(:root[data-theme="dark"]) .conn-pill.ap-adopt.active { color: #34d399; }
-  .conn-pill.ap-monitor { border-color: #c77414; }
-  .conn-pill.ap-monitor:hover:not(.active) { border-color: #c77414; box-shadow: inset 0 0 0 1px rgba(199,116,20,.35); }
-  .conn-pill.ap-monitor.active { background: color-mix(in srgb, #c77414 15%, var(--panel)); border-color: #c77414; color: #b45309; box-shadow: inset 0 0 0 1px #c77414; }
-  :global(:root[data-theme="dark"]) .conn-pill.ap-monitor.active { color: #fbbf24; }
-  .conn-pill.ap-gw { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--panel)); color: var(--accent-deep); }
-  :global(:root[data-theme="dark"]) .conn-pill.ap-gw { color: #7aa3f2; }
-  .conn-pill.ap-gw:hover:not(.active) { border-color: var(--accent); box-shadow: inset 0 0 0 1px rgba(46,107,230,.35); }
-  .conn-pill.ap-gw.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-deep); box-shadow: inset 0 0 0 1px var(--accent); }
-  :global(:root[data-theme="dark"]) .conn-pill.ap-gw.active { color: #7aa3f2; }
+  /* Router-kind pills share the badge colours (app.css --node-*, set via the node-* class). */
+  .conn-pill[class*='node-'] { border-color: var(--nb); }
+  .conn-pill[class*='node-']:hover:not(.active) { border-color: var(--nb); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--nb) 35%, transparent); }
+  .conn-pill[class*='node-'].active { background: color-mix(in srgb, var(--nb) 14%, var(--panel)); border-color: var(--nb); color: color-mix(in srgb, var(--nb) 78%, var(--ink)); box-shadow: inset 0 0 0 1px var(--nb); }
   .conn-pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .cdot { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; }
   .ccnt { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
