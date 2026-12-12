@@ -7,6 +7,7 @@
   import MeshMembershipBanner from '../components/MeshMembershipBanner.svelte';
   import PasswordInput from '../components/PasswordInput.svelte';
   import QrCode from '../components/QrCode.svelte';
+  import IpDhcpRow from '../components/IpDhcpRow.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import {
     loadWireless, saveWireless, addSsidToRadio, deleteSsid,
@@ -681,27 +682,7 @@
                 <div class="ctl"><input type="text" bind:value={radios[sel].ssids[ssidSel].ssid} style="width:min(300px,100%);min-width:0" disabled={$session.readOnly || managedByGateway} /></div>
               </div>
 
-              <div class="form-row">
-                <div class="lbl">IP &amp; DHCP range<Help text="The router interface and IPv4 address pool assigned to devices connecting to this Wi-Fi network." /></div>
-                <div class="ctl">
-                  <div class="ro-box">
-                    <div class="ro-row">
-                      <span class="ro-tag mono">{s.network || 'lan'}</span>
-                      {#if selectedNetInfo}
-                        <span class="ro-val mono">{selectedNetInfo.ip}/{selectedNetInfo.prefix}</span>
-                      {:else}
-                        <span class="ro-sub">Interface address unavailable</span>
-                      {/if}
-                    </div>
-                    {#if selectedNetInfo}
-                      <div class="ro-row">
-                        <span class="ro-tag">{selectedNetInfo.dhcpRange ? 'DHCP range' : 'Subnet'}</span>
-                        <span class="ro-val mono">{selectedNetInfo.dhcpRange || selectedNetInfo.subnetRange}</span>
-                      </div>
-                    {/if}
-                  </div>
-                </div>
-              </div>
+              <IpDhcpRow network={s.network || 'lan'} info={selectedNetInfo} />
 
               <div class="form-row">
                 <div class="lbl">SSID status &amp; visibility</div>

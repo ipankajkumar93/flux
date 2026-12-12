@@ -1,5 +1,6 @@
 // UPnP / NAT-PMP (miniupnpd) + active lease table.
-import { call, uciGet, uciSet, uciAdd, uciApply } from './ubus';
+import { call, uciGet, uciSet, uciAdd } from './ubus';
+import { applyWithVerifiedConfirm } from './confirm';
 
 export interface UpnpLease {
   proto: string;
@@ -84,7 +85,7 @@ export async function saveUpnp(state: UpnpState): Promise<void> {
     enable_natpmp: state.enabled ? '1' : '0',
     secure_mode: state.secure ? '1' : '0'
   });
-  await uciApply();
+  await applyWithVerifiedConfirm({ configs: ['upnpd'] });
   await call('file', 'exec', { command: '/etc/init.d/miniupnpd', params: [state.enabled ? 'restart' : 'stop'] }).catch(() => {});
   if (state.enabled) await call('file', 'exec', { command: '/etc/init.d/miniupnpd', params: ['enable'] }).catch(() => {});
 }

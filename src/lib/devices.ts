@@ -33,9 +33,12 @@ function values(r: unknown): Record<string, any> {
   return ((r as any)?.values ?? r ?? {}) as Record<string, any>;
 }
 
-async function loadReservations(client: UbusClient = defaultUbusClient): Promise<{ id: string; mac: string; ip: string; name: string }[]> {
+/** A DHCP reservation (static IP + friendly name) on one router. */
+export interface Reservation { id: string; mac: string; ip: string; name: string }
+
+export async function loadReservations(client: UbusClient = defaultUbusClient): Promise<Reservation[]> {
   const v = values(await client.uciGet('dhcp'));
-  const out: { id: string; mac: string; ip: string; name: string }[] = [];
+  const out: Reservation[] = [];
   for (const [id, s] of Object.entries<any>(v)) {
     if (s?.['.type'] !== 'host') continue;
     const mac = text(s.mac).toUpperCase();

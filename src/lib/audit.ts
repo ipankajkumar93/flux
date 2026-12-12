@@ -996,7 +996,13 @@ export async function applyAuditFixes(
 
     // Abort safely if external uncommitted changes exist outside Flux
     const configsNeeded = ['firewall', 'wireless', 'uhttpd', 'dhcp', 'sqm'];
-    const ext = await client.findExternalUciChanges(configsNeeded).catch(() => ({}));
+    let ext: Record<string, unknown[][]>;
+    try {
+      ext = await client.findExternalUciChanges(configsNeeded);
+    } catch (e: any) {
+      for (const f of uciFixes) failed.push({ findingId: f.id, error: `${e?.message || 'Could not check for pending changes'} (${f.routerName}). Nothing was changed.` });
+      continue;
+    }
     if (Object.keys(ext).length > 0) {
       for (const f of uciFixes) {
         failed.push({

@@ -36,7 +36,8 @@ const OPTION_LABELS: Record<string, string> = {
   trigger: 'LED trigger'
 };
 
-const RISKY_CONFIGS = new Set(['network', 'wireless', 'firewall']);
+/** Configs whose apply can cut the management path (AGENTS.md §4): applied with rollback. */
+export const RISKY_CONFIGS = new Set(['network', 'wireless', 'firewall', 'dhcp', 'uhttpd', 'rpcd']);
 
 export function summarizeUciChanges(changes: Record<string, unknown[][]>): DiffLine[] {
   const lines: DiffLine[] = [];
@@ -86,7 +87,12 @@ export async function fetchPendingDiffs(): Promise<DiffLine[]> {
 }
 
 export async function getExternalConflictWarning(configs: string[]): Promise<string | null> {
-  const ext = await findExternalUciChanges(configs);
+  let ext: Record<string, unknown[][]>;
+  try {
+    ext = await findExternalUciChanges(configs);
+  } catch (e: any) {
+    return `${e?.message || 'Could not check for pending changes from LuCI or another session.'} Applying here could also commit edits someone else staged.`;
+  }
   const names = Object.keys(ext);
   if (!names.length) return null;
   const count = Object.values(ext).reduce((sum, list) => sum + list.length, 0);
@@ -97,8 +103,8 @@ export async function applyPendingChanges(diffs: DiffLine[]): Promise<{ rollback
   const risky = diffs.some((d) => RISKY_CONFIGS.has(d.config));
   externalUciConfigs.set([]);
   if (risky) {
-    await uciApplyRollback(90);
-    startRollbackConfirm('Staged configuration changes', { timeout: 60 });
+    await uciApplyRollback(60);
+    startRollbackConfirm('Staged configuration changes', { timeout: 60, configs: [...new Set(diffs.map((d) => d.config))] });
     return { rollback: true };
   }
   await uciApply();

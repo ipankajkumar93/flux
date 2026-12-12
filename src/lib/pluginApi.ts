@@ -5,6 +5,8 @@ import { call, uciGet, uciSet, uciAdd, uciDelete, uciApply, uciApplyRollback } f
 import { applyWithVerifiedConfirm, startRollbackConfirm } from './confirm';
 import { loadApState, applyWiredAp } from './apMode';
 import { toast } from './toast';
+import { ask } from './ask';
+import { LEAVE_NETWORK } from './leaveNetwork';
 import { go, theme } from './stores';
 import { get } from 'svelte/store';
 
@@ -36,6 +38,13 @@ export interface PluginAPI {
   confirm: typeof startRollbackConfirm;
   /** Show a toast notification. */
   toast: (msg: string) => void;
+  /**
+   * Ask for confirmation in Flux's own popup (never native confirm()). Added in API v1
+   * (backwards-compatible): feature-detect before use.
+   */
+  ask: typeof ask;
+  /** Shared wording for a joined router leaving the network (same as the Beacons dialog). */
+  copy: { leaveNetwork: typeof LEAVE_NETWORK };
   /** Navigate to a screen/plugin by id. */
   navigate: (id: string) => void;
   /** Current theme, for plugins that draw their own charts. */
@@ -52,6 +61,8 @@ export function makeApi(): PluginAPI {
     ap: { loadState: loadApState, applyWired: applyWiredAp },
     confirm: startRollbackConfirm,
     toast,
+    ask,
+    copy: { leaveNetwork: LEAVE_NETWORK },
     navigate: go,
     getTheme: () => get(theme)
   };

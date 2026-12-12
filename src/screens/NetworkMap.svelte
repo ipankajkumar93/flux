@@ -805,7 +805,6 @@
     <div class="panel">
       <div class="panel-h" style="flex-wrap:wrap;gap:8px">
         <h2>Topology</h2>
-        <span class="sub">{wan?.device || 'wan'}</span>
         <div style="display:flex;align-items:center;gap:8px;margin-left:auto">
           <AutoRefreshBadge
             intervalMs={TOPOLOGY_POLL_MS}

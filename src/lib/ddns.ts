@@ -1,7 +1,8 @@
 // Dynamic DNS (ddns-scripts). Keeps a hostname pointed at your changing public
 // IP. Each entry is a `config service` in /etc/config/ddns. If ddns-scripts
 // isn't installed the config read fails and we report it as unavailable.
-import { call, uciGet, uciAdd, uciSet, uciDelete, uciApply } from './ubus';
+import { call, uciGet, uciAdd, uciSet, uciDelete } from './ubus';
+import { applyWithVerifiedConfirm } from './confirm';
 
 export interface DdnsService {
   id: string;
@@ -89,7 +90,7 @@ async function reload(): Promise<void> {
 
 export async function setDdnsEnabled(id: string, on: boolean): Promise<void> {
   await uciSet('ddns', id, { enabled: on ? '1' : '0' });
-  await uciApply();
+  await applyWithVerifiedConfirm({ configs: ['ddns'] });
   await reload();
 }
 
@@ -118,12 +119,12 @@ export async function addDdns(d: NewDdns): Promise<void> {
     check_unit: 'minutes'
   };
   await uciAdd('ddns', 'service', name, values);
-  await uciApply();
+  await applyWithVerifiedConfirm({ configs: ['ddns'] });
   await reload();
 }
 
 export async function deleteDdns(id: string): Promise<void> {
   await uciDelete('ddns', id);
-  await uciApply();
+  await applyWithVerifiedConfirm({ configs: ['ddns'] });
   await reload();
 }

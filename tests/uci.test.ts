@@ -16,7 +16,7 @@ function installMockFetch(handler: (object: string, method: string, params: Reco
     const [status, data] = handler(object, method, params);
     return {
       ok: true,
-      json: async () => ({ jsonrpc: '2.0', id: body.id, result: data !== undefined ? [status, data] : [status] })
+      text: async () => JSON.stringify({ jsonrpc: '2.0', id: body.id, result: data !== undefined ? [status, data] : [status] })
     } as Response;
   }) as typeof fetch;
 

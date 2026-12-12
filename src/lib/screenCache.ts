@@ -39,6 +39,31 @@ export function prefetchRoute(id: string): void {
   void loadScreen(target).catch(() => {});
 }
 
+/**
+ * A screen module that failed to load. Browsers cache a failed dynamic import, so retrying the
+ * same file can never succeed; the usual cause is that Flux was updated on the router while this
+ * tab was open, and the old build's files are gone. Only a page reload fixes that.
+ */
+export function isModuleLoadError(e: unknown): boolean {
+  const msg = e instanceof Error ? e.message : String(e ?? '');
+  return /dynamically imported module|Importing a module script failed|error loading dynamically imported module|Failed to fetch|Unable to preload CSS/i.test(msg);
+}
+
+/** Whether the router is serving Flux right now (fresh request, never from cache). */
+export async function routerServesFlux(timeoutMs = 5000): Promise<boolean> {
+  if (typeof fetch === 'undefined') return false;
+  const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const t = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : null;
+  try {
+    const r = await fetch(`./index.html?probe=${Date.now()}`, { cache: 'no-store', signal: ctl?.signal });
+    return r.ok;
+  } catch {
+    return false;
+  } finally {
+    if (t) clearTimeout(t);
+  }
+}
+
 /** Test hook. */
 export function _resetScreenCache(): void {
   loaded.clear();

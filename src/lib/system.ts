@@ -170,15 +170,41 @@ export async function loadSsh(): Promise<SshCfg> {
   }
 }
 
+const SSH_KEY_LINE = /^(?:[^\s]+\s+)?(ssh-(?:rsa|ed25519|dss)|ecdsa-sha2-nistp\d+|sk-(?:ssh-ed25519|ecdsa-sha2-nistp256)@openssh\.com)\s+[A-Za-z0-9+/=]+/;
+
+/** Public keys in an authorized_keys text (comments and blank lines ignored). */
+export function sshKeyCount(keys: string): number {
+  return String(keys ?? '').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#') && SSH_KEY_LINE.test(l)).length;
+}
+
+/** Why these SSH settings would lock everyone out of SSH, or '' when safe. */
+export function sshLockoutProblem(c: Pick<SshCfg, 'passwordAuth' | 'rootPasswordAuth' | 'keys'>): string {
+  if ((!c.passwordAuth || !c.rootPasswordAuth) && sshKeyCount(c.keys) === 0) {
+    return 'Add at least one SSH public key before turning off password login, or nobody could sign in over SSH.';
+  }
+  return '';
+}
+
 export async function saveSsh(c: SshCfg): Promise<void> {
+  const problem = sshLockoutProblem(c);
+  if (problem) throw new Error(problem);
+  // Keys first: password login is only switched off once the keys that replace it are on disk.
+  try {
+    await call('file', 'write', { path: '/etc/dropbear/authorized_keys', data: c.keys, mode: 0o600 });
+  } catch (e: any) {
+    throw new Error(`Could not write the SSH keys (${e?.message || 'router error'}); nothing was changed.`);
+  }
   await uciSet('dropbear', c.id, {
     Port: c.port.trim() || '22',
     PasswordAuth: c.passwordAuth ? 'on' : 'off',
     RootPasswordAuth: c.rootPasswordAuth ? 'on' : 'off'
   });
   await uciApply();
-  await call('file', 'write', { path: '/etc/dropbear/authorized_keys', data: c.keys, mode: 0o600 }).catch(() => {});
-  await call('rc', 'init', { name: 'dropbear', action: 'restart' }).catch(() => {});
+  try {
+    await call('rc', 'init', { name: 'dropbear', action: 'restart' });
+  } catch (e: any) {
+    throw new Error(`Settings saved, but the SSH server did not restart (${e?.message || 'router error'}). The new settings apply after its next restart.`);
+  }
 }
 
 // ---- HTTPS redirect (uhttpd) & LEDs ----------------------------------------

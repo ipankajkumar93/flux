@@ -223,7 +223,7 @@ export async function configureVnstatInterfaces(interfaces: string[]): Promise<v
     }
   }
 
-  const ext = await findExternalUciChanges(['vnstat']).catch(() => ({}));
+  const ext = await findExternalUciChanges(['vnstat']);
   if (Object.keys(ext).length > 0) {
     throw new Error('Pending LuCI changes exist in /etc/config/vnstat. Review or discard them before updating monitoring.');
   }

@@ -133,7 +133,7 @@ test('segment applies: router rollback timer outlasts the on-screen countdown', 
   try {
     await applyWithRollback('Create Kids segment', 60);
     const apply = router.calls.find((c) => c.object === 'uci' && c.method === 'apply');
-    assert.deepEqual(apply?.params, { rollback: true, timeout: 60 });
+    assert.deepEqual(apply?.params, { rollback: true, timeout: 80 });
     assert.equal(get(confirmState).totalSeconds, 50);
     await revertChanges();
   } finally {

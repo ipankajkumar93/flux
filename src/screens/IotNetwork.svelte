@@ -266,7 +266,7 @@
       <summary>Custom IoT subnet (optional · auto: {policy.subnetIp}/24)</summary>
       <div class="advb">
         <div class="form-row" style="border:0;padding:4px 0">
-          <div class="lbl">IoT router IP (/24)
+          <div class="lbl">IoT router address (/24)
             <small>Automatically chosen so it never overlaps your main LAN, WAN, VPN, or Guest subnets.</small>
           </div>
           <div class="ctl"><input type="text" class="mono" bind:value={setupSubnetIp} placeholder={policy.subnetIp} disabled={busy || $session.readOnly} /></div>
@@ -420,7 +420,7 @@
     <div class="panel-b">
       <div class="ro-box" style="width:100%">
         <div class="ro-row">
-          <span class="ro-tag">Router IP</span>
+          <span class="ro-tag">Router address</span>
           <span class="ro-val mono">{policy.subnetIp ? `${policy.subnetIp}/${maskToPrefix(policy.netmask)}` : '—'}</span>
         </div>
         <div class="ro-row">

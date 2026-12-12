@@ -388,6 +388,7 @@ test('validate.ts converts DHCP pool UCI start/limit to read-only prefix + From/
   const octets24 = dhcpPoolToOctets('192.168.1.1', '255.255.255.0', '100', '150');
   assert.deepEqual(octets24, {
     prefix: '192.168.1.',
+    crossesBlock: false,
     fromOctet: '100',
     toOctet: '249',
     startIp: '192.168.1.100',
@@ -406,6 +407,7 @@ test('validate.ts converts DHCP pool UCI start/limit to read-only prefix + From/
   const octets25 = dhcpPoolToOctets('192.168.1.129', '255.255.255.128', '12', '101');
   assert.deepEqual(octets25, {
     prefix: '192.168.1.',
+    crossesBlock: false,
     fromOctet: '140',
     toOctet: '240',
     startIp: '192.168.1.140',

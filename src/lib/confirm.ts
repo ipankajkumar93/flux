@@ -3,7 +3,7 @@
 // startRollbackConfirm(): verifies router reachability and calls uciConfirm,
 // or the router auto-reverts if the browser cannot reach it in time.
 import { writable } from 'svelte/store';
-import { defaultUbusClient, type UbusClient } from './ubus';
+import { defaultUbusClient, ROLLBACK_MARGIN_S, type UbusClient } from './ubus';
 import { isIpv4 } from './validate';
 import { toast } from './toast';
 import { MOCK_ENABLED } from './mockUbus';
@@ -53,6 +53,9 @@ let activeRunId = 0;
 /** When the current rollback window was armed (Keep must not confirm before services settle). */
 let activeStartedAt = 0;
 let curSeconds = 0;
+let deadlineAt = 0;
+/** A Keep is talking to the router: the countdown must not roll back underneath it. */
+let keepInFlight = false;
 let currentLabel = '';
 
 interface PendingConfirm {
@@ -79,9 +82,22 @@ async function clearRestoredStaging(client: UbusClient, configs: string[]): Prom
   }
 }
 
-/** `uci confirm` answered NO_DATA: nothing pending, i.e. the rollback timer already restored the old config. */
-function isAlreadyRolledBack(e: any): boolean {
-  return e?.code === 5;
+/**
+ * `uci confirm` found nothing pending, i.e. the router's rollback timer already restored the old
+ * config. 25.12.6 answers NO_DATA (5), verified on hardware; NOT_FOUND (4) is accepted too.
+ */
+export function isAlreadyRolledBack(e: any): boolean {
+  return e?.code === 5 || e?.code === 4;
+}
+
+/** Configs a rollback window covers: the caller's list, else what the client last applied. */
+export function rollbackScope(client: UbusClient, explicit?: string[]): string[] {
+  return explicit?.length ? [...explicit] : (client.lastAppliedConfigs?.() ?? []);
+}
+
+/** Whole seconds left before `deadlineMs`, from the wall clock (a throttled tab skips ticks). */
+export function secondsLeft(deadlineMs: number, now = Date.now()): number {
+  return Math.max(0, Math.ceil((deadlineMs - now) / 1000));
 }
 
 async function settlePreviousConfirm(prev: PendingConfirm): Promise<void> {
@@ -159,8 +175,10 @@ export function startRollbackConfirm(
   activeStartedAt = Date.now();
   const timeout = Math.max(5, Math.trunc(opts.timeout ?? 90));
   curSeconds = timeout;
+  deadlineAt = activeStartedAt + timeout * 1000;
+  keepInFlight = false;
   activeClient = opts.client ?? defaultUbusClient;
-  activeConfigs = opts.configs ? [...opts.configs] : [];
+  activeConfigs = rollbackScope(activeClient, opts.configs);
   onKeepCb = opts.onKeep ?? null;
   onRevertCb = opts.onRevert ?? null;
   currentLabel = label;
@@ -198,15 +216,17 @@ export function startRollbackConfirm(
 
   timer = setInterval(() => {
     if (runId !== activeRunId) return;
-    curSeconds = Math.max(0, curSeconds - 1);
+    const prevSeconds = curSeconds;
+    curSeconds = secondsLeft(deadlineAt);
     if (curSeconds <= 0) {
-      void doRevert(runId);
+      // A Keep in flight decides; the router's own timer runs ROLLBACK_MARGIN_S longer.
+      if (!keepInFlight) void doRevert(runId);
       return;
     }
     confirmState.update((s) => (s.active ? { ...s, seconds: curSeconds } : s));
 
     // Probe reachability every 5 seconds unless router moved to a different origin IP.
-    if (!newUrl && curSeconds % 5 === 0) {
+    if (!newUrl && Math.floor(prevSeconds / 5) !== Math.floor(curSeconds / 5)) {
       void verifyReachable().then((ok) => {
         if (runId !== activeRunId) return;
         confirmState.update((s) => (s.active ? { ...s, reachable: ok } : s));
@@ -217,6 +237,7 @@ export function startRollbackConfirm(
 
 function resetToIdle(lifecycle: ConfirmLifecycle = 'idle') {
   stopTimer();
+  keepInFlight = false;
   activeRunId++;
   curSeconds = 0;
   confirmState.set({ ...IDLE_STATE, lifecycle });
@@ -224,6 +245,20 @@ function resetToIdle(lifecycle: ConfirmLifecycle = 'idle') {
 
 export async function keepChanges() {
   const runId = activeRunId;
+  if (keepInFlight) return;
+  keepInFlight = true;
+  try {
+    await keepRun(runId);
+  } finally {
+    if (runId === activeRunId) {
+      keepInFlight = false;
+      // The window ran out while Keep was failing: roll back now (the router does it anyway).
+      if (secondsLeft(deadlineAt) <= 0) void doRevert(runId);
+    }
+  }
+}
+
+async function keepRun(runId: number) {
   const client = activeClient;
   confirmState.update((s) => ({ ...s, probing: true }));
   // rpcd reloads services asynchronously after `uci apply`: a Keep pressed right away probed the
@@ -349,6 +384,7 @@ export async function applyWithVerifiedConfirm(
   const client = opts.client ?? defaultUbusClient;
   const timeout = Math.max(30, Math.trunc(opts.timeout ?? 90));
   await client.uciApplyRollback(timeout);
+  const configs = rollbackScope(client, opts.configs);
 
   await sleep(VERIFY_TIMING.settleMs);
   const deadline = Date.now() + VERIFY_TIMING.budgetMs;
@@ -359,9 +395,9 @@ export async function applyWithVerifiedConfirm(
     if (Date.now() >= deadline) {
       // Do not confirm: rpcd reverts automatically. Best-effort immediate rollback + clear restored staging.
       await client.uciRollback().catch(() => {});
-      for (const cfg of opts.configs ?? []) await client.uciRevert(cfg).catch(() => {});
+      for (const cfg of configs) await client.uciRevert(cfg).catch(() => {});
       throw new RollbackPendingError(
-        `The router stopped answering after the change, so it was not confirmed. It reverts automatically within ${timeout} seconds.`
+        `The router stopped answering after the change, so it was not confirmed. It reverts automatically within ${timeout + ROLLBACK_MARGIN_S} seconds.`
       );
     }
     await sleep(VERIFY_TIMING.intervalMs);
@@ -371,7 +407,7 @@ export async function applyWithVerifiedConfirm(
     await client.uciConfirm();
   } catch (e: any) {
     // NO_DATA (5): rollback already expired/was not armed. Anything else: surface it.
-    if (e?.code === 5) {
+    if (isAlreadyRolledBack(e)) {
       throw new RollbackPendingError('The change could not be confirmed in time and was rolled back.');
     }
     throw e;

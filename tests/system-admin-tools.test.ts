@@ -78,7 +78,7 @@ test('system.ts handles timezones, NTP, Dropbear SSH + keys, cron reboot schedul
     await setHttpsRedirect(true);
     assert.equal(await loadHttpsRedirect(), true);
     const httpsApply = router.calls.filter((c) => c.object === 'uci' && c.method === 'apply').pop();
-    assert.deepEqual(httpsApply?.params, { rollback: true, timeout: 120 });
+    assert.deepEqual(httpsApply?.params, { rollback: true, timeout: 140 });
 
     await setDefaultPage(true);
     assert.equal(await loadDefaultPage(), true);
@@ -530,12 +530,12 @@ test('doctor: routine BusyBox crond job lines and hostapd rmdir notices are not 
   } finally { router.restore(); }
 });
 
-test('serviceState reads one service from rc list (node Firewall tab warns when it is off)', async () => {
-  const { serviceState } = await import('../src/lib/services');
+test('serviceBootState reads whether a service starts at boot (node Firewall tab: fw4 never reports running)', async () => {
+  const { serviceBootState } = await import('../src/lib/services');
   const mk = (r: unknown) => ({ call: async () => r }) as any;
   // Hardware: an Adopted/Monitored access point reports firewall {enabled:false, running:false}.
-  assert.equal(await serviceState('firewall', mk({ firewall: { enabled: false, running: false } })), 'stopped');
-  assert.equal(await serviceState('firewall', mk({ firewall: { enabled: true, running: true } })), 'running');
-  assert.equal(await serviceState('firewall', mk({})), 'unknown');
-  assert.equal(await serviceState('firewall', { call: async () => { throw new Error('denied'); } } as any), 'unknown');
+  assert.equal(await serviceBootState('firewall', mk({ firewall: { enabled: false, running: false } })), 'disabled');
+  assert.equal(await serviceBootState('firewall', mk({ firewall: { enabled: true, running: false } })), 'enabled', 'fw4 loaded its rules and exited');
+  assert.equal(await serviceBootState('firewall', mk({})), 'unknown');
+  assert.equal(await serviceBootState('firewall', { call: async () => { throw new Error('denied'); } } as any), 'unknown');
 });

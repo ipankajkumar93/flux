@@ -101,7 +101,10 @@ test('Beacons screen builds FM4P (not FM3P) codes and sends the PIN from inside 
   assert.doesNotMatch(src, /wrapJoinCodeWithGatewayPw\(/);
   assert.match(src, /pin: unwrapped\.pin \|\| pinVal/);
   assert.equal((src.match(/pin: pinVal\b/g) || []).length, 0, 'no flux.mesh call may send the raw typed secret as the PIN');
-  assert.match(src, /bind:checked=\{includeAdminPw\}/);
+  // The password is only included after the user explicitly picks "Automatically" (no default).
+  assert.match(src, /let pairMode: '' \| 'auto' \| 'pin' = '';/);
+  assert.match(src, /\$: includeAdminPw = pairMode === 'auto';/);
+  assert.match(src, /\{#if codesReady\}/, 'no join code is shown before a sign-in choice is made');
 });
 
 // ---------------------------------------------------------------- 2/3. verified confirm
@@ -110,7 +113,7 @@ test('applyWithVerifiedConfirm confirms only after the router answers, and never
   try {
     await applyWithVerifiedConfirm({ configs: ['dhcp'] });
     assert.deepEqual(applies(router.calls).map((c) => c.method), ['apply', 'confirm']);
-    assert.deepEqual(applies(router.calls)[0].params, { rollback: true, timeout: 90 });
+    assert.deepEqual(applies(router.calls)[0].params, { rollback: true, timeout: 110 });
     const confirmIdx = router.calls.findIndex((c) => c.method === 'confirm');
     const accessBefore = router.calls.slice(0, confirmIdx).filter((c) => c.object === 'session' && c.method === 'access').length;
     assert.ok(accessBefore >= 2, 'two successful probes before confirm');
@@ -502,10 +505,10 @@ test('while a rollback window is open, plain apply / commit / another rollback-a
     await assert.rejects(() => uciConfirm());
     assert.ok(pendingRollbackSeconds() > 0);
 
-    // The window expires on its own after the rollback timeout
+    // The window expires on its own after the router timeout (UI timeout + ROLLBACK_MARGIN_S)
     const realNow = Date.now;
     try {
-      Date.now = () => realNow() + 70_000;
+      Date.now = () => realNow() + 90_000;
       assert.equal(pendingRollbackSeconds(), 0);
       await uciSet('system', 's', { hostname: 'later' });
       await uciApply();

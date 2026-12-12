@@ -9,9 +9,10 @@
   import { sortPorts } from '../lib/portView';
   import { shortFirmware } from '../lib/firmwareLabel';
   import QrCode from './QrCode.svelte';
+  import IpDhcpRow from './IpDhcpRow.svelte';
   import { wifiQrPayload } from '../lib/qr';
   import PasswordInput from './PasswordInput.svelte';
-  import { getBoard, getHardwareTelemetry, getLog, formatBytes, formatPortSpeed, formatUptime, LOG_LEVELS, logLevelClass, logTimeMs, formatClock, type BoardInfo, type Client, type HardwareTelemetry, type LogEntry } from '../lib/net';
+  import { bandName, getBoard, getHardwareTelemetry, getLog, loadNetworkRangeMap, type NetworkRangeSummary, formatBytes, formatPortSpeed, formatUptime, LOG_LEVELS, logLevelClass, logTimeMs, formatClock, type BoardInfo, type Client, type HardwareTelemetry, type LogEntry } from '../lib/net';
   import { fetchIsolatedBeaconClients } from '../lib/fleet';
   import { kickClient, wake } from '../lib/devices';
   import {
@@ -22,11 +23,12 @@
   } from '../lib/wireless';
   import { loadGuestState, saveGuest, setAllGuestsEnabled, createGuest, renumberGuestSubnet, type GuestNet, type GuestState } from '../lib/guest';
   import { loadIot, saveIotWifi, setAllIotEnabled, saveIotPolicy, renumberIotSubnet, addOptional5gIot, createIot, type IotNet, type IotSnapshot } from '../lib/iot';
-  import { applyWiredAp, finalizeApServices, loadApState, type ApState } from '../lib/apMode';
+  import { applyWiredAp, finalizeApServices, loadApState, savePreAdoptBackup, type ApState } from '../lib/apMode';
+  import { LEAVE_NETWORK } from '../lib/leaveNetwork';
   import { loadLan, saveLan, type LanCfg } from '../lib/lan';
   import { loadWan, reconnectWan, type WanCfg } from '../lib/wan';
   import { loadFirewall, saveDefaults, type FwDefaults, type FwZone } from '../lib/firewall';
-  import { serviceState, type ServiceState } from '../lib/services';
+  import { serviceBootState, type ServiceBootState } from '../lib/services';
   import { loadProtection, setFeature, type Feature } from '../lib/protection';
   import { loadVpn, setWgEnabled, setOvpnEnabled, type VpnState } from '../lib/vpn';
   import { listPackages, refreshPackageFeed, searchAvailablePackages, installPackage, removePackage, getFirmware, getFreeStorageKb, featureAppsFor, type FwInfo, type SoftwareList, type Pkg } from '../lib/software';
@@ -105,6 +107,8 @@
   let loadingClients = false;
 
   let radios: WifiRadio[] = [];
+  /** The node's own interfaces and DHCP pools (for the "IP & DHCP range" row, as on Main Wi-Fi). */
+  let netRanges: Record<string, NetworkRangeSummary> = {};
   let radioOrigs: string[] = [];
   let countries: { code: string; name: string }[] = [];
   let selectedRadio = 0;
@@ -180,7 +184,7 @@
   let fwDefaults: FwDefaults | null = null;
   let fwZones: FwZone[] = [];
   /** An access-point router often runs without its firewall; its zones then protect nothing. */
-  let fwService: ServiceState = 'unknown';
+  let fwBoot: ServiceBootState = 'unknown';
   let protectionFeatures: Feature[] = [];
   let loadingFw = false;
 
@@ -311,7 +315,11 @@
     loadingWifi = true;
     try {
       const c = client();
-      const loaded = await loadWireless(c);
+      const [loaded, ranges] = await Promise.all([
+        loadWireless(c),
+        loadNetworkRangeMap(c).catch(() => ({} as Record<string, NetworkRangeSummary>))
+      ]);
+      netRanges = ranges;
       radios = loaded;
       radioOrigs = loaded.map((r) => JSON.stringify(r));
       selectedRadio = Math.min(selectedRadio, Math.max(0, loaded.length - 1));
@@ -754,9 +762,9 @@
       const [fw, prot, svc] = await Promise.all([
         loadFirewall(c).catch(() => null),
         loadProtection(c).catch(() => []),
-        serviceState('firewall', c)
+        serviceBootState('firewall', c)
       ]);
-      fwService = svc;
+      fwBoot = svc;
       fwDefaults = fw?.defaults ?? null;
       fwZones = fw?.zones ?? [];
       protectionFeatures = prot;
@@ -1117,9 +1125,12 @@
         );
       } else {
         if (modeApIp.trim() && !isIpv4(modeApIp.trim())) {
-          throw new Error('Enter a valid static LAN IPv4 address.');
+          throw new Error('Enter a valid router address.');
         }
         const gw = await readGatewayMainWifiProfile();
+        // Back up the current (pre-Adopt) settings first: set_mode adopt saves one only after the
+        // network below was converted, which is too late to undo the WAN-port bridge later.
+        await savePreAdoptBackup(c);
         const resolvedGwIp = modeApGw.trim() || gatewayIp || '192.168.1.1';
         const resolvedDnsIp = modeApDns.trim() || resolvedGwIp;
         const payload = {
@@ -1400,7 +1411,7 @@
                   <tr>
                     <td><b>{c.name || c.mac}</b></td>
                     <td class="mono" style="font-size:12px">{c.ip || '—'} · {c.mac}</td>
-                    <td>{c.band === 'wired' ? 'Wired' : `${c.band} GHz`}{c.signalDbm ? ` (${c.signalDbm} dBm)` : ''}</td>
+                    <td>{bandName[c.band] ?? bandName['?']}{c.signalDbm ? ` (${c.signalDbm} dBm)` : ''}</td>
                     <td style="text-align:right">
                       <div style="display:inline-flex;gap:6px">
                         <!-- Same Kick/Wake buttons as the Devices page and device drawer. -->
@@ -1856,6 +1867,7 @@
                         <label class="lbl" for="ap-ssid">Network name (SSID)<Help text="The Wi-Fi name devices see when scanning (1–32 bytes)." /></label>
                         <div class="ctl"><input id="ap-ssid" type="text" bind:value={ss.ssid} style="width:min(320px,100%);min-width:0" disabled={$session.readOnly} /></div>
                       </div>
+                      <IpDhcpRow network={ss.network || 'lan'} info={netRanges[ss.network || 'lan']} />
                       <div class="form-row">
                         <div class="lbl">SSID status &amp; visibility</div>
                         <div class="ctl ssid-toggles">
@@ -2012,11 +2024,11 @@
           {#if lanCfg}
             <h3 style="margin:0 0 8px;font-size:14px">LAN Address &amp; DHCP</h3>
             <div class="form-row">
-              <label class="lbl" for="ap-lan-ip">LAN IPv4</label>
+              <label class="lbl" for="ap-lan-ip">Router address</label>
               <div class="ctl"><input id="ap-lan-ip" type="text" class="mono" bind:value={lanCfg.ipaddr} disabled={$session.readOnly} /></div>
             </div>
             <div class="form-row">
-              <label class="lbl" for="ap-lan-mask">Netmask</label>
+              <label class="lbl" for="ap-lan-mask">Subnet mask</label>
               <div class="ctl"><input id="ap-lan-mask" type="text" class="mono" bind:value={lanCfg.netmask} disabled={$session.readOnly} /></div>
             </div>
             <div style="display:flex;justify-content:flex-end;margin:10px 0 16px">
@@ -2027,7 +2039,7 @@
           {/if}
           {#if wanCfg}
             <div class="form-row" style="border:0">
-              <div class="lbl">WAN Protocol<small class="mono">{wanCfg.proto}</small></div>
+              <div class="lbl">Connection type<small class="mono">{wanCfg.proto}</small></div>
               <div class="ctl">
                 <button class="btn sm" type="button" disabled={$session.readOnly} on:click={() => { void reconnectWan(undefined, client()).then(() => toast('Reconnected WAN', 'info')); }}>Reconnect WAN</button>
               </div>
@@ -2039,10 +2051,11 @@
         {#if loadingFw}
           <div class="skel" style="height:100px"></div>
         {:else}
-          {#if fwService === 'stopped'}
+          {#if fwBoot === 'disabled'}
             <div class="caution" role="status" style="margin-bottom:12px">
-              The firewall service is off on {beaconLabel}: it works as an access point, so the Gateway's firewall
-              protects its devices. The zones and settings below only take effect if the firewall is started.
+              The firewall is turned off on {beaconLabel} (it does not start with the router): it works as an access
+              point, so the Gateway's firewall protects its devices. The zones and settings below only take effect if
+              the firewall is turned on.
             </div>
           {/if}
           {#if fwDefaults}
@@ -2057,10 +2070,17 @@
             </div>
           {/if}
           {#if fwZones.length}
-            <div class="form-row">
-              <div class="lbl">Firewall Zones</div>
-              <div class="ctl" style="flex-wrap:wrap;gap:6px">
-                {#each fwZones as z}<span class="chip">{z.name}: {z.input}/{z.forward}</span>{/each}
+            <div class="form-row" style="display:block">
+              <div class="lbl" style="margin-bottom:8px">Firewall Zones</div>
+              <div style="overflow-x:auto">
+                <table class="clients">
+                  <thead><tr><th>Zone</th><th>Incoming</th><th>Outgoing</th><th>Forward</th></tr></thead>
+                  <tbody>
+                    {#each fwZones as z}
+                      <tr><td><b>{z.name}</b></td><td class="mono">{z.input}</td><td class="mono">{z.output}</td><td class="mono">{z.forward}</td></tr>
+                    {/each}
+                  </tbody>
+                </table>
               </div>
             </div>
           {/if}
@@ -2164,7 +2184,7 @@
                     <div>
                       <div>{updCheck.problem}</div>
                       {#if isMonitored}
-                        <div class="hint" style="margin-top:4px">On a Monitored AP, verify its WAN port has Internet access or set LAN Gateway &amp; DNS to your Gateway IP ({gatewayIp || '192.168.1.1'}) under <b>LAN &amp; WAN</b>.</div>
+                        <div class="hint" style="margin-top:4px">On a Monitored AP, verify its WAN port has Internet access or set LAN Gateway &amp; DNS to your Gateway address ({gatewayIp || '192.168.1.1'}) under <b>LAN &amp; WAN</b>.</div>
                       {/if}
                     </div>
                   </div>
@@ -2432,20 +2452,21 @@
   onCancel={() => (modeModal = false)}
 >
   {#if !isMonitored}
-    <label class="followlbl" style="margin-bottom:12px">
+    <label class="followlbl" style="margin-bottom:6px">
       <input type="checkbox" bind:checked={modeRestoreSnapshot} />
-      <span>Restore pre-Adopt router settings (firewall, DHCP &amp; WAN, keeping current non-conflicting IP {beacon.ip})</span>
+      <span>{LEAVE_NETWORK.restoreLabel}</span>
     </label>
+    <p class="hint" style="margin:0 0 12px">{LEAVE_NETWORK.restoreHint}</p>
   {:else if modeLoading}
     <div class="skel" style="height:80px;margin-bottom:10px"></div>
   {:else if modeApState && modeApState.currentMode !== 'wired_ap'}
     <div style="display:grid;gap:10px;margin-bottom:12px">
       <div class="form-row" style="padding:6px 0">
-        <label class="lbl" for="mode-ap-ip">AP IPv4</label>
+        <label class="lbl" for="mode-ap-ip">Router address</label>
         <div class="ctl"><input id="mode-ap-ip" type="text" class="mono" bind:value={modeApIp} /></div>
       </div>
       <div class="form-row" style="padding:6px 0">
-        <label class="lbl" for="mode-ap-gw">Gateway &amp; DNS</label>
+        <label class="lbl" for="mode-ap-gw">Gateway address &amp; DNS</label>
         <div class="ctl"><input id="mode-ap-gw" type="text" class="mono" bind:value={modeApGw} /></div>
       </div>
       {#if modeApState.canBridgeWanPort}

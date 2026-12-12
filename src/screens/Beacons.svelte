@@ -7,6 +7,7 @@
   import AutoRefreshBadge from '../components/AutoRefreshBadge.svelte';
   import MeshMembershipBanner from '../components/MeshMembershipBanner.svelte';
   import Modal from '../components/Modal.svelte';
+  import { LEAVE_NETWORK } from '../lib/leaveNetwork';
   import LuciMap from '../components/LuciMap.svelte';
   import ApDetailPage from '../components/ApDetailPage.svelte';
   import PasswordInput from '../components/PasswordInput.svelte';
@@ -164,6 +165,8 @@
   let gatewaySyncPasswordInput = '';
 
   $: isAgent = meshStatus?.role === 'agent';
+  /** A Monitored AP is only watched by the Gateway: it is in the Gateway's network, not in its mesh. */
+  $: isMonitoredAgent = isAgent && meshStatus?.mode === 'monitor';
   // Memory-only: after a page reload the session survives but the password does not.
   let credsTick = 0;
   $: gatewayAuthPw = $session && credsTick >= 0 ? (getVolatileAuthCreds()?.password || '') : '';
@@ -181,7 +184,11 @@
   }
   // Password-sync join codes (FM4P) are locked with a random sync key held only in this tab's
   // memory; the 8-digit PIN travels inside the envelope. Without the password: plain FM3 + PIN.
-  let includeAdminPw = true;
+  /** How the new router signs in: chosen first, so the card never opens on an unexplained checkbox. */
+  let pairMode: '' | 'auto' | 'pin' = '';
+  $: includeAdminPw = pairMode === 'auto';
+  /** The auto mode needs the admin password in memory; until then no code is shown for it. */
+  $: codesReady = pairMode === 'pin' || (pairMode === 'auto' && Boolean(gatewayAuthPw));
   let syncKey = '';
   let showSyncKey = false;
   function freshSyncKey() {
@@ -255,7 +262,7 @@
 
   function conflictText(kind: string): string {
     if (kind === 'outside_subnet') return 'Different network — the Gateway cannot reach this IP directly.';
-    if (kind === 'gateway') return 'Matches the Gateway IP — will cause an immediate network conflict.';
+    if (kind === 'gateway') return 'Matches the Gateway address — will cause an immediate network conflict.';
     if (kind === 'peer') return 'Already used by another beacon on this network.';
     return '';
   }
@@ -341,7 +348,7 @@
       if (isAgent) {
         const restore = meshStatus?.mode !== 'monitor' && removeRestoreSnapshot;
         await call('flux.mesh', 'leave', { restore_snapshot: restore }, { retries: 0 });
-        toast(restore ? 'Removed from mesh and restored previous router settings' : 'Removed from mesh network', 'success');
+        toast(LEAVE_NETWORK.left(restore), 'success');
         managedBeacon = null;
         removeTarget = null;
         await load(true);
@@ -870,8 +877,8 @@
     const netChanged = !alreadyAp || (apState && (cleanIp !== apState.lanIp || cleanGw !== apState.lanGateway || apProto !== apState.lanProto));
 
     if (apProto === 'static') {
-      if (!isIpv4(cleanIp)) { toast('Enter a valid AP IP address', 'error'); return; }
-      if (cleanGw && !isIpv4(cleanGw)) { toast('Enter a valid Gateway IP address', 'error'); return; }
+      if (!isIpv4(cleanIp)) { toast('Enter a valid router address', 'error'); return; }
+      if (cleanGw && !isIpv4(cleanGw)) { toast('Enter a valid Gateway address', 'error'); return; }
     }
 
     const unwrapped = unwrapJoinCodeEnvelope(codeVal, pinVal);
@@ -1039,7 +1046,7 @@
     <div class="panel-h">
       <h2>Add another router</h2>
       <span class="sub">extend coverage</span>
-      {#if showAddRouter}
+      {#if showAddRouter && codesReady}
         <AutoRefreshBadge prefix="Code rotates" intervalLabel="{codeCountdown}s" active={true} />
       {/if}
       <button
@@ -1051,12 +1058,40 @@
     </div>
     {#if showAddRouter}
       <div class="panel-b">
-      <ol style="margin:0 0 10px;padding-left:20px;line-height:1.9">
+      <ol style="margin:0 0 14px;padding-left:20px;line-height:1.9">
         <li>Install Flux + <span class="mono">flux-mesh</span> on the second router.</li>
-        <li>Open <b>Beacons → Join an existing mesh</b> on the second router and enter the <b>Join code</b> and the {useFm4 ? 'Sync key' : '8-digit Pairing PIN'} (codes expire after 10 minutes).</li>
+        <li>Choose below how it should sign in, then open <b>Beacons → Join an existing mesh</b> on it and enter the <b>Join code</b> and the {pairMode === 'pin' ? '8-digit Pairing PIN' : pairMode === 'auto' ? 'Sync key' : 'Sync key or PIN'} (codes expire after 10 minutes).</li>
         <li>Connect an Ethernet cable from any LAN port on this Gateway to the second router.</li>
       </ol>
 
+      <fieldset class="pair-modes">
+        <legend class="lbl">How should the new router sign in?</legend>
+        <label class="pair-mode" class:sel={pairMode === 'auto'}>
+          <input type="radio" name="pair-mode" value="auto" bind:group={pairMode} />
+          <span><b>Automatically <span class="statechip st-ok">Recommended</span></b>
+            <small>The join code carries this Gateway's admin password, locked with a one-time sync key, so the Gateway can manage the new router straight away.</small></span>
+        </label>
+        <label class="pair-mode" class:sel={pairMode === 'pin'}>
+          <input type="radio" name="pair-mode" value="pin" bind:group={pairMode} />
+          <span><b>With a Pairing PIN</b>
+            <small>The code carries no password. Use this if the new router has a different password; sign in to it from Beacons afterwards.</small></span>
+        </label>
+      </fieldset>
+
+      {#if pairMode === 'auto' && !gatewayAuthPw}
+        <div class="form-row">
+          <span class="lbl">Admin password<small>kept in this tab's memory only</small></span>
+          <div class="ctl" style="display:grid;gap:6px">
+            <span class="hint">For safety the password is not stored and is gone after a page reload. Enter it to make the code.</span>
+            <form class="reauth" on:submit|preventDefault={useAdminPassword}>
+              <PasswordInput id="beacon-reauth-pw" bind:value={reauthPw} placeholder="Gateway admin password" autocomplete="current-password" />
+              <button class="btn primary" type="submit" disabled={!reauthPw || reauthBusy}>{reauthBusy ? 'Checking…' : 'Use password'}</button>
+            </form>
+          </div>
+        </div>
+      {/if}
+
+      {#if codesReady}
       <div class="form-row">
         <label class="lbl" for="beacon-join-code">Join code<small>encrypted · rotates every 30s</small></label>
         <div class="ctl" style="flex-wrap:nowrap;gap:8px;width:100%">
@@ -1085,25 +1120,6 @@
             style="min-width:86px;justify-content:center;flex:0 0 auto"
             on:click={() => copyText(displayedJoinCode, 'Join code')}
           >Copy</button>
-        </div>
-      </div>
-
-      <div class="form-row">
-        <span class="lbl">Admin password<small>for automatic sign-in on the new router</small></span>
-        <div class="ctl" style="display:grid;gap:6px">
-          <label style="display:flex;gap:8px;align-items:flex-start">
-            <input type="checkbox" bind:checked={includeAdminPw} style="margin-top:2px" />
-            <span>Include this Gateway's admin password in the join code</span>
-          </label>
-          {#if includeAdminPw && !gatewayAuthPw}
-            <span class="hint">For safety the admin password is kept only in memory and is gone after a page reload. Enter it again to include it (until then the code is made without it and uses the Pairing PIN).</span>
-            <form class="reauth" on:submit|preventDefault={useAdminPassword}>
-              <PasswordInput id="beacon-reauth-pw" bind:value={reauthPw} placeholder="Gateway admin password" autocomplete="current-password" />
-              <button class="btn primary" type="submit" disabled={!reauthPw || reauthBusy}>{reauthBusy ? 'Checking…' : 'Use password'}</button>
-            </form>
-          {:else if includeAdminPw}
-            <span class="hint">The password is locked with the one-time sync key below. The code alone reveals nothing, so share the code and the key separately where you can.</span>
-          {/if}
         </div>
       </div>
 
@@ -1197,6 +1213,11 @@
         </div>
       {/if}
 
+        {#if pairMode === 'auto'}
+          <p class="hint" style="margin:10px 0 0">Share the code and the sync key separately where you can: the code alone reveals nothing.</p>
+        {/if}
+      {/if}
+
       {#if meshStatus?.ntp_server_ready === false && !$session.readOnly}
         <div class="caution" style="margin-top:12px;justify-content:space-between;flex-wrap:wrap;gap:10px">
           <span><b>Clock server off:</b> Enable Gateway NTP server so beacons stay time-synced automatically without an open browser tab.</span>
@@ -1211,16 +1232,23 @@
 {:else if meshStatus?.role === 'agent'}
   <div class="panel" style="margin-bottom:16px">
     <div class="panel-h">
-      <h2>Joined to mesh</h2>
-      <span class="sub">{meshStatus?.mode === 'monitor' ? 'Monitored AP' : 'Adopted AP'}</span>
+      <h2>{isMonitoredAgent ? 'Joined to network' : 'Joined to mesh'}</h2>
+      <span class="sub">{isMonitoredAgent ? 'Monitored AP' : 'Adopted AP'}</span>
     </div>
     <div class="panel-b">
       <MeshMembershipBanner onLeft={() => { void load(true); }} />
-      <p style="margin:0 0 6px"><b>This router is already part of a mesh network.</b></p>
-      <p class="hint" style="margin:0 0 14px">
-        Manage roaming settings, inspect mesh routers, or leave this mesh from Mesh Wi-Fi.
-      </p>
-      <button class="btn primary" type="button" on:click={() => go('hub-wifi', 'mesh')}>Open Mesh Wi-Fi ›</button>
+      {#if isMonitoredAgent}
+        <p style="margin:0 0 6px"><b>This router is already part of a network.</b></p>
+        <p class="hint" style="margin:0">
+          The Gateway monitors this router; it keeps its own Wi-Fi and settings. To leave the network, press Leave next to the Gateway below.
+        </p>
+      {:else}
+        <p style="margin:0 0 6px"><b>This router is already part of a mesh network.</b></p>
+        <p class="hint" style="margin:0 0 14px">
+          Manage roaming settings, inspect mesh routers, or leave this mesh from Mesh Wi-Fi.
+        </p>
+        <button class="btn primary" type="button" on:click={() => go('hub-wifi', 'mesh')}>Open Mesh Wi-Fi ›</button>
+      {/if}
     </div>
   </div>
 {:else}
@@ -1431,7 +1459,7 @@
                       style="min-width:auto;height:30px;padding:0 11px"
                       disabled={$session.readOnly}
                       on:click={() => openRemoveModal(node)}
-                    >Remove</button>
+                    >{isAgent ? 'Leave' : 'Remove'}</button>
                   </div>
                 </td>
               </tr>
@@ -1472,7 +1500,7 @@
                 type="button"
                 disabled={$session.readOnly}
                 on:click={() => openRemoveModal(node)}
-              >Remove</button>
+              >{isAgent ? 'Leave' : 'Remove'}</button>
             </div>
           </div>
         {/each}
@@ -1588,9 +1616,9 @@
 
       <div class="form-row" style="grid-template-columns:1fr;gap:6px;padding:8px 0">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-          <label class="lbl" for="beacon-ap-gw">Gateway IP</label>
+          <label class="lbl" for="beacon-ap-gw">Gateway address</label>
           {#if !editApGw}
-            <button class="btn sm ghost" type="button" on:click={() => (editApGw = true)} title="Edit Gateway IP">✎ Edit</button>
+            <button class="btn sm ghost" type="button" on:click={() => (editApGw = true)} title="Edit Gateway address">✎ Edit</button>
           {/if}
         </div>
         <input id="beacon-ap-gw" type="text" class="mono" bind:value={apGw} readonly={!editApGw} disabled={joining} style="width:100%" />
@@ -1652,6 +1680,12 @@
 
 <style>
   .node-status { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pair-modes { border: 0; margin: 0 0 6px; padding: 0; display: grid; gap: 8px; }
+  .pair-modes legend { margin-bottom: 8px; padding: 0; }
+  .pair-mode { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; background: var(--panel); }
+  .pair-mode.sel { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-soft); }
+  .pair-mode input { margin-top: 3px; }
+  .pair-mode small { display: block; margin-top: 3px; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
   .reauth { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .reauth :global(.pw-outer) { flex: 1 1 220px; min-width: 0; }
   .beacons-master {
@@ -1682,17 +1716,19 @@
 
 <Modal
   open={Boolean(removeTarget)}
-  title={removeTarget ? (isAgent ? 'Leave mesh network?' : `Remove ${removeTarget.name || removeTarget.ip}?`) : 'Remove beacon?'}
+  title={removeTarget ? (isAgent ? LEAVE_NETWORK.title : `Remove ${removeTarget.name || removeTarget.ip}?`) : 'Remove beacon?'}
   busy={removingBeacon}
   danger={true}
-  confirmLabel={removingBeacon ? 'Removing…' : isAgent ? 'Remove from Mesh' : 'Remove Beacon'}
+  confirmLabel={removingBeacon ? (isAgent ? LEAVE_NETWORK.busyLabel : 'Removing…') : isAgent ? LEAVE_NETWORK.confirmLabel : 'Remove Beacon'}
   onConfirm={confirmRemoveBeacon}
   onCancel={() => { if (!removingBeacon) removeTarget = null; }}
 >
   {#if removeTarget}
     <p class="hint" style="margin:0 0 12px">
-      {#if isAgent}
-        Removes this router from the Gateway (<b class="mono">{removeTarget.ip || '192.168.1.1'}</b>) Beacons and Wi-Fi mesh networks while keeping your current Wi-Fi settings and operating mode intact.
+      {#if isMonitoredAgent}
+        {LEAVE_NETWORK.monitored(removeTarget.ip || '192.168.1.1')}
+      {:else if isAgent}
+        {LEAVE_NETWORK.adopted(removeTarget.ip || '192.168.1.1')}
       {:else if removeTarget.mode === 'monitor'}
         Clears mesh monitoring membership for <b class="mono">{removeTarget.ip}</b> while keeping its standalone router/Wi-Fi settings untouched.
       {:else}
@@ -1700,7 +1736,7 @@
       {/if}
     </p>
     {#if isAgent}
-      <p class="hint" style="margin:0 0 12px">Internet limits set on this router (parental pause, schedules, blocks, bandwidth) stay active and can still be changed here.</p>
+      <p class="hint" style="margin:0 0 12px">{LEAVE_NETWORK.limitsNote}</p>
     {:else if removeLimits.state === 'loading'}
       <p class="hint" style="margin:0 0 12px">Checking for internet limits on this router…</p>
     {:else if removeLimits.state === 'unknown'}
@@ -1718,8 +1754,9 @@
     {#if (isAgent ? meshStatus?.mode !== 'monitor' : removeTarget.mode !== 'monitor')}
       <label class="followlbl" style="display:flex;align-items:flex-start;gap:8px;font-size:13.5px">
         <input type="checkbox" bind:checked={removeRestoreSnapshot} style="margin-top:3px" />
-        <span>Also reset to pre-Adopt backup settings (overwrites current Wi-Fi, firewall &amp; DHCP — keeps a non-conflicting LAN IP).</span>
+        <span>{LEAVE_NETWORK.restoreLabel}</span>
       </label>
+      {#if isAgent}<p class="hint" style="margin:6px 0 0">{LEAVE_NETWORK.restoreHint}</p>{/if}
     {/if}
   {/if}
 </Modal>

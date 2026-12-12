@@ -945,6 +945,10 @@ export function mockCall(object: string, method: string, params: Record<string, 
       if (mockMesh.mode !== 'monitor') mockSetSteering(MOCK_UCI, MOCK_STEER_OFF);
       mockMesh = { ...mockMesh, join_id: '', role: 'standalone', mode: 'standalone', gateway_ip: '', profile_rev: '', roaming: mockMesh.mode === 'monitor' ? mockMesh.roaming : false };
       return { ok: true };
+    case 'flux.mesh.save_snapshot':
+      if (mockMesh.role === 'agent' && mockMesh.mode !== 'monitor') return { ok: false, message: 'This router is an Adopted AP; its pre-Adopt backup is kept as it is.' };
+      mockMeshSnapshotSaved = true;
+      return { ok: true };
     case 'flux.mesh.restore_snapshot':
       if (!mockMeshSnapshotSaved) return { ok: false, message: 'No pre-Adopt snapshot found.' };
       mockMeshSnapshotSaved = false;
@@ -1089,7 +1093,8 @@ const MOCK_BEACONS: MockBeaconState[] = [
         home: { '.type': 'interface', proto: 'static', ipaddr: '10.20.30.1', netmask: '255.255.255.0' },
         wan: { '.type': 'interface', proto: 'dhcp', device: 'wan' }
       },
-      dhcp: { '@dnsmasq[0]': { '.type': 'dnsmasq', rebind_protection: '0' }, lan: { '.type': 'dhcp', interface: 'lan', ignore: '0' } },
+      // Static IP + name for its own Wi-Fi client: lives on this AP (it hands out 10.20.30.x).
+      dhcp: { '@dnsmasq[0]': { '.type': 'dnsmasq', rebind_protection: '0' }, lan: { '.type': 'dhcp', interface: 'lan', ignore: '0' }, tablet_res: { '.type': 'host', mac: 'AA:BB:CC:11:33:01', ip: '10.20.30.130', name: 'Upstairs-Tablet' } },
       firewall: {
         '@defaults[0]': { '.type': 'defaults', flow_offloading: '1' },
         lan: { '.type': 'zone', name: 'lan', network: ['lan'], masq: '1' },
@@ -1410,6 +1415,10 @@ function mockBeaconCall(ip: string, object: string, method: string, params: Reco
       }
       return { ok: true, profile_rev: rev };
     }
+    case 'flux.mesh.save_snapshot':
+      // Same rule as the router: refused while Adopted (the real pre-Adopt backup is kept).
+      if (b.mode === 'adopt') return { ok: false, message: 'This router is an Adopted AP; its pre-Adopt backup is kept as it is.' };
+      return { ok: true };
     case 'flux.mesh.set_mode': {
       const nextMode = String(params.mode || '');
       if (nextMode !== 'monitor' && nextMode !== 'adopt') return { ok: false, message: 'Invalid beacon mode requested.' };

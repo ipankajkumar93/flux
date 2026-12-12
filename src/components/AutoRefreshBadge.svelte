@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
-  import { formatCountdown, remainingMs } from '../lib/countdown';
+  import { formatCountdown, refreshCountdownLabel } from '../lib/countdown';
 
   /** Fallback label when no interval is known (e.g. "Code rotates · 12s" passes its own text). */
   export let intervalLabel = '';
@@ -18,7 +18,7 @@
   onDestroy(() => { if (tick) clearInterval(tick); });
 
   $: counting = active && intervalMs > 0 && updatedAt > 0;
-  $: left = counting ? formatCountdown(remainingMs(updatedAt, intervalMs, now)) : '';
+  $: left = counting ? refreshCountdownLabel(updatedAt, intervalMs, now) : '';
   $: label = !active ? 'Off' : refreshing && counting ? 'now' : left || intervalLabel || formatCountdown(intervalMs);
   $: every = intervalLabel || formatCountdown(intervalMs);
   $: formattedTime = updatedAt

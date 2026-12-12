@@ -244,7 +244,7 @@
     <div class="panel-b">
       <div class="ro-box" style="width:100%">
         <div class="ro-row">
-          <span class="ro-tag">Router IP</span>
+          <span class="ro-tag">Router address</span>
           <span class="ro-val mono">{subnetIp ? `${subnetIp}/${maskToPrefix(netmask)}` : '—'}</span>
         </div>
         <div class="ro-row">

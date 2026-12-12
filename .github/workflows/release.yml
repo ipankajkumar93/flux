@@ -17,7 +17,7 @@ on:
     tags:
       - 'v*'
   pull_request:
-    branches: [main]
+    branches: [master]  # default branch; main never existed
   workflow_dispatch:
 
 permissions:

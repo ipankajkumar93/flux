@@ -73,13 +73,17 @@ export async function listServices(client: UbusClient = defaultUbusClient): Prom
   }
 }
 
-/** One service's state from `rc list {name}`; 'unknown' when the router does not say. */
-export type ServiceState = 'running' | 'stopped' | 'unknown';
-export async function serviceState(name: string, client: UbusClient = defaultUbusClient): Promise<ServiceState> {
+/**
+ * Whether a service starts at boot, from `rc list {name}`; 'unknown' when the router does not say.
+ * Use this, not `running`, for set-up-and-exit services such as fw4 `firewall`: rc reports them as
+ * not running even while their rules are loaded (verified on 25.12.6 with `inet fw4` active).
+ */
+export type ServiceBootState = 'enabled' | 'disabled' | 'unknown';
+export async function serviceBootState(name: string, client: UbusClient = defaultUbusClient): Promise<ServiceBootState> {
   const r = await client.call<Record<string, any>>('rc', 'list', { name }, { retries: 0 }).catch(() => null);
   const info = r?.[name];
-  if (!info || typeof info !== 'object') return 'unknown';
-  return info.running ? 'running' : 'stopped';
+  if (!info || typeof info !== 'object' || typeof info.enabled !== 'boolean') return 'unknown';
+  return info.enabled ? 'enabled' : 'disabled';
 }
 
 export type RcAction = 'start' | 'stop' | 'restart' | 'enable' | 'disable';

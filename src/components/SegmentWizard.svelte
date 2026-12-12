@@ -480,12 +480,12 @@
             {/if}
 
             <label class="sw-field">
-              <span>Router IP for this network</span>
+              <span>Router address for this network</span>
               <input type="text" bind:value={form.gatewayIp} placeholder="192.168.20.1" />
             </label>
 
             <label class="sw-field">
-              <span>Subnet Mask</span>
+              <span>Subnet mask</span>
               <input type="text" bind:value={form.netmask} placeholder="255.255.255.0" />
             </label>
           </div>
