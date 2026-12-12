@@ -6,6 +6,7 @@ import { writable } from 'svelte/store';
 import { defaultUbusClient, type UbusClient } from './ubus';
 import { isIpv4 } from './validate';
 import { toast } from './toast';
+import { MOCK_ENABLED } from './mockUbus';
 
 export type ConfirmLifecycle =
   | 'idle'
@@ -26,6 +27,8 @@ export interface ConfirmState {
   warnings: string[];
   newIp?: string;
   newUrl?: string;
+  /** Human-readable target origin of a hand-off, e.g. https://192.168.1.1 */
+  newOrigin?: string;
 }
 
 const IDLE_STATE: ConfirmState = {
@@ -47,7 +50,61 @@ let onRevertCb: (() => void) | null = null;
 let activeClient: UbusClient = defaultUbusClient;
 let activeConfigs: string[] = [];
 let activeRunId = 0;
+/** When the current rollback window was armed (Keep must not confirm before services settle). */
+let activeStartedAt = 0;
 let curSeconds = 0;
+let currentLabel = '';
+
+interface PendingConfirm {
+  client: UbusClient;
+  configs: string[];
+  keep: (() => void) | null;
+  revert: (() => void) | null;
+  label: string;
+}
+
+/**
+ * rpcd's rollback restores the config files AND re-populates the session's staged deltas;
+ * clear them so the reverted edits are not re-applied by the next save.
+ */
+async function clearRestoredStaging(client: UbusClient, configs: string[]): Promise<void> {
+  try {
+    if (configs.length) {
+      for (const cfg of configs) await client.uciRevert(cfg).catch(() => {});
+    } else {
+      await client.uciRevert();
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+/** `uci confirm` answered NO_DATA: nothing pending, i.e. the rollback timer already restored the old config. */
+function isAlreadyRolledBack(e: any): boolean {
+  return e?.code === 5;
+}
+
+async function settlePreviousConfirm(prev: PendingConfirm): Promise<void> {
+  const name = prev.label ? `"${prev.label}"` : 'The previous change';
+  if (!(await verifyReachable(prev.client))) {
+    toast(`${name} could not be verified (router not answering), so it was not kept. The router restores the previous settings automatically.`, 'warning', 6000);
+    return;
+  }
+  try {
+    await prev.client.uciConfirm();
+  } catch (e: any) {
+    if (isAlreadyRolledBack(e)) {
+      await clearRestoredStaging(prev.client, prev.configs);
+      toast(`${name} was not kept: its confirmation window had already run out and the router restored the previous settings.`, 'warning', 6000);
+      prev.revert?.();
+      return;
+    }
+    toast.error(`${name} could not be confirmed (${e?.message || 'router error'}); the router will restore the previous settings.`);
+    return;
+  }
+  toast(`${name} kept: the router was still reachable when you started another change.`, 'info', 5000);
+  prev.keep?.();
+}
 
 async function verifyReachable(client: UbusClient = activeClient): Promise<boolean> {
   try {
@@ -67,40 +124,62 @@ function stopTimer() {
 
 export function startRollbackConfirm(
   label: string,
-  opts: { timeout?: number; warnings?: string[]; newIp?: string; confirmQuery?: Record<string, string>; client?: UbusClient; configs?: string[]; onKeep?: () => void; onRevert?: () => void } = {}
+  opts: {
+    timeout?: number;
+    warnings?: string[];
+    newIp?: string;
+    /** Force a scheme change on hand-off (e.g. 'https:' after enabling the uhttpd HTTPS redirect). */
+    newProtocol?: 'https:' | 'http:';
+    confirmQuery?: Record<string, string>;
+    client?: UbusClient;
+    configs?: string[];
+    onKeep?: () => void;
+    onRevert?: () => void;
+  } = {}
 ) {
-  // If a previous confirmation was still open, finish confirming it in the background
-  // without clobbering the newly registered confirmation callbacks/state.
-  if (onKeepCb || onRevertCb) {
-    const prevKeep = onKeepCb;
-    const prevClient = activeClient;
+  // A previous confirmation is still open. rpcd refuses a second rollback-apply on the same
+  // router while one is pending, so this happens when the new change targets ANOTHER router
+  // (Gateway vs beacon) or the old window already ran out. Settle the old one in the background,
+  // but only confirm it after its own router answers; otherwise leave it to roll back.
+  if (timer) {
+    const prev: PendingConfirm = {
+      client: activeClient,
+      configs: activeConfigs,
+      keep: onKeepCb,
+      revert: onRevertCb,
+      label: currentLabel
+    };
     onKeepCb = null;
     onRevertCb = null;
-    void (async () => {
-      try { await prevClient.uciConfirm(); } catch { /* ignore */ }
-      prevKeep?.();
-    })();
+    void settlePreviousConfirm(prev);
   }
 
   stopTimer();
   const runId = ++activeRunId;
+  activeStartedAt = Date.now();
   const timeout = Math.max(5, Math.trunc(opts.timeout ?? 90));
   curSeconds = timeout;
   activeClient = opts.client ?? defaultUbusClient;
   activeConfigs = opts.configs ? [...opts.configs] : [];
   onKeepCb = opts.onKeep ?? null;
   onRevertCb = opts.onRevert ?? null;
+  currentLabel = label;
 
   const trimmedIp = opts.newIp?.trim() || '';
-  const hasNewHost =
-    Boolean(trimmedIp) &&
-    isIpv4(trimmedIp) &&
-    typeof location !== 'undefined' &&
-    Boolean(location.hostname) &&
-    trimmedIp !== location.hostname;
-  const qp = new URLSearchParams({ confirm: '1', ...(opts.confirmQuery ?? {}) });
-  const newUrl = hasNewHost
-    ? `${location.protocol}//${trimmedIp}${location.port ? `:${location.port}` : ''}${location.pathname}?${qp.toString()}${location.hash}`
+  const hasLocation = typeof location !== 'undefined' && Boolean(location.hostname);
+  const hasNewHost = Boolean(trimmedIp) && isIpv4(trimmedIp) && hasLocation && trimmedIp !== location.hostname;
+  const hasNewScheme = Boolean(opts.newProtocol) && hasLocation && opts.newProtocol !== location.protocol;
+  const newUrl = hasNewHost || hasNewScheme
+    ? buildHandoffUrl({
+        host: hasNewHost ? trimmedIp : location.hostname,
+        protocol: hasNewScheme ? opts.newProtocol! : location.protocol,
+        // A scheme change also changes the default port; only keep a custom port on same-scheme moves.
+        port: hasNewScheme ? '' : location.port,
+        query: { confirm: '1', ...(opts.confirmQuery ?? {}) },
+        // rpcd only accepts `uci confirm` from the session that called `uci apply`, and
+        // sessionStorage is per-origin, so the new origin must reuse this session token.
+        handoffSession: activeClient === defaultUbusClient ? activeClient.getSession() : ''
+      })
     : undefined;
 
   confirmState.set({
@@ -109,11 +188,12 @@ export function startRollbackConfirm(
     totalSeconds: timeout,
     label,
     probing: false,
-    reachable: !hasNewHost,
+    reachable: !newUrl,
     lifecycle: 'applied-pending-confirm',
     warnings: opts.warnings ?? [],
-    newIp: hasNewHost ? trimmedIp : undefined,
-    newUrl
+    newIp: newUrl ? (hasNewHost ? trimmedIp : location.hostname) : undefined,
+    newUrl,
+    newOrigin: newUrl ? newUrl.replace(/^(https?:\/\/[^/]+).*$/, '$1') : undefined
   });
 
   timer = setInterval(() => {
@@ -146,25 +226,53 @@ export async function keepChanges() {
   const runId = activeRunId;
   const client = activeClient;
   confirmState.update((s) => ({ ...s, probing: true }));
-  const ok = await verifyReachable(client);
+  // rpcd reloads services asynchronously after `uci apply`: a Keep pressed right away probed the
+  // router BEFORE the new network config took effect (seen on hardware: Keep 0.9 s after enabling
+  // VLAN mode), which would confirm a change that later cuts access. Wait for the settle time,
+  // then require the same consecutive successful probes as the automatic path.
+  await sleep(VERIFY_TIMING.settleMs - (Date.now() - activeStartedAt));
+  if (runId !== activeRunId) return;
+  let ok = true;
+  for (let i = 0; i < VERIFY_TIMING.requiredOk && ok; i++) {
+    if (i > 0) await sleep(VERIFY_TIMING.intervalMs);
+    if (runId !== activeRunId) return;
+    ok = await verifyReachable(client);
+  }
   if (runId !== activeRunId) return;
   if (!ok) {
     confirmState.update((s) => ({ ...s, probing: false, reachable: false }));
     return;
   }
-  const cb = onKeepCb;
-  onKeepCb = null;
-  onRevertCb = null;
-  resetToIdle('confirmed');
+  const keep = onKeepCb;
+  const revert = onRevertCb;
+  const configs = activeConfigs;
   try {
     await client.uciConfirm();
   } catch (e: any) {
-    if (e?.code !== 4 && e?.code !== 5) {
-      confirmState.update((s) => ({ ...s, lifecycle: 'failed' }));
-      toast.error(e?.message || 'Could not confirm configuration changes with the router.');
+    if (runId !== activeRunId) return;
+    if (isAlreadyRolledBack(e)) {
+      // Never report "kept" for a change the router already reverted.
+      onKeepCb = null;
+      onRevertCb = null;
+      activeConfigs = [];
+      resetToIdle('rolled-back');
+      await clearRestoredStaging(client, configs);
+      toast('Your changes were not kept: the confirmation window ran out and the router restored the previous settings.', 'warning', 6000);
+      revert?.();
+      return;
     }
+    // Still pending on the router: keep the dialog (and its countdown) open so the user can
+    // retry Keep or press Revert; the router auto-reverts if nothing else happens.
+    confirmState.update((s) => ({ ...s, probing: false, lifecycle: 'failed' }));
+    toast.error(e?.message || 'Could not confirm configuration changes with the router. Try Keep again or Revert.');
+    return;
   }
-  cb?.();
+  if (runId !== activeRunId) return;
+  onKeepCb = null;
+  onRevertCb = null;
+  activeConfigs = [];
+  resetToIdle('confirmed');
+  keep?.();
 }
 
 export async function revertChanges() {
@@ -185,16 +293,87 @@ async function doRevert(runId = activeRunId) {
   } catch {
     /* router auto-reverts on its own timer */
   }
-  // rpcd rollback restores config files AND re-populates session staging; clear restored
-  // staged edits before reloading UI state so they don't re-apply on the next save.
-  try {
-    if (configs.length) {
-      for (const cfg of configs) await client.uciRevert(cfg).catch(() => {});
-    } else {
-      await client.uciRevert();
-    }
-  } catch {
-    /* ignore */
-  }
+  await clearRestoredStaging(client, configs);
   cb?.();
+}
+
+/** Query parameter carrying a one-time session hand-off to a new origin (consumed by ubus.ts on boot). */
+export const HANDOFF_PARAM = 'flux_sid';
+
+export function buildHandoffUrl(p: {
+  host: string;
+  protocol: string;
+  port?: string;
+  query?: Record<string, string>;
+  handoffSession?: string;
+}): string {
+  const qp = new URLSearchParams(p.query ?? {});
+  if (p.handoffSession && /^[0-9a-f]{32}$/.test(p.handoffSession) && !/^0+$/.test(p.handoffSession)) {
+    qp.set(HANDOFF_PARAM, p.handoffSession);
+  }
+  const path = typeof location !== 'undefined' ? location.pathname : '/flux/';
+  const hash = typeof location !== 'undefined' ? location.hash : '';
+  const qs = qp.toString();
+  return `${p.protocol}//${p.host}${p.port ? `:${p.port}` : ''}${path}${qs ? `?${qs}` : ''}${hash}`;
+}
+
+// ---- Non-interactive apply-with-rollback ------------------------------------
+// For changes that keep the management path (DHCP leases, firewall rules, VPN
+// peers, IPv6, mwan3, Config Health fixes, beacon clock/country sync): apply with
+// a rollback timer, let services settle, then confirm ONLY after the router
+// answers repeatedly over the same client. If it never answers, nothing is
+// confirmed and rpcd restores the previous configuration on its own.
+
+// The demo build (VITE_MOCK) has no real services to settle, so it waits only briefly.
+const VERIFY_TIMING = MOCK_ENABLED
+  ? { settleMs: 300, intervalMs: 200, budgetMs: 5_000, requiredOk: 2 }
+  : { settleMs: 5000, intervalMs: 2000, budgetMs: 30_000, requiredOk: 2 };
+
+/** Test/demo hook: shrink the settle/probe delays (never used by production screens). */
+export function setVerifiedConfirmTiming(t: Partial<typeof VERIFY_TIMING>): void {
+  Object.assign(VERIFY_TIMING, t);
+}
+
+const sleep = (ms: number) => (ms > 0 ? new Promise<void>((r) => setTimeout(r, ms)) : Promise.resolve());
+
+export class RollbackPendingError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'RollbackPendingError';
+  }
+}
+
+export async function applyWithVerifiedConfirm(
+  opts: { client?: UbusClient; configs?: string[]; timeout?: number } = {}
+): Promise<void> {
+  const client = opts.client ?? defaultUbusClient;
+  const timeout = Math.max(30, Math.trunc(opts.timeout ?? 90));
+  await client.uciApplyRollback(timeout);
+
+  await sleep(VERIFY_TIMING.settleMs);
+  const deadline = Date.now() + VERIFY_TIMING.budgetMs;
+  let okStreak = 0;
+  for (;;) {
+    okStreak = (await verifyReachable(client)) ? okStreak + 1 : 0;
+    if (okStreak >= VERIFY_TIMING.requiredOk) break;
+    if (Date.now() >= deadline) {
+      // Do not confirm: rpcd reverts automatically. Best-effort immediate rollback + clear restored staging.
+      await client.uciRollback().catch(() => {});
+      for (const cfg of opts.configs ?? []) await client.uciRevert(cfg).catch(() => {});
+      throw new RollbackPendingError(
+        `The router stopped answering after the change, so it was not confirmed. It reverts automatically within ${timeout} seconds.`
+      );
+    }
+    await sleep(VERIFY_TIMING.intervalMs);
+  }
+
+  try {
+    await client.uciConfirm();
+  } catch (e: any) {
+    // NO_DATA (5): rollback already expired/was not armed. Anything else: surface it.
+    if (e?.code === 5) {
+      throw new RollbackPendingError('The change could not be confirmed in time and was rolled back.');
+    }
+    throw e;
+  }
 }

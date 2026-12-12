@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
   import Icon from '../components/Icon.svelte';
@@ -122,8 +123,13 @@
     if (!isIpv4(destIp)) { toast('Device address must be a valid IPv4 address', 'error'); return false; }
     if (srcIp.trim() && !isIpv4(srcIp.split('/')[0])) { toast('Source IP must be a valid IPv4 address', 'error'); return false; }
 
+    // A preset's label only describes its own ports: if the ports or protocol were changed but the
+    // name was left as the preset label, don't save "Minecraft" for e.g. 18443 -> 443.
+    const pre = PRESETS.find((x) => x.id === preset);
+    const presetEdited = !!pre && pre.id !== 'custom' && name.trim() === pre.label &&
+      (port.trim() !== pre.port || (destPort.trim() || port.trim()) !== pre.port || proto !== pre.proto);
     const payload = {
-      name: name.trim() || 'Service',
+      name: presetEdited ? `Port ${port.trim()}` : (name.trim() || 'Service'),
       proto,
       port: port.trim(),
       destPort: destPort.trim() || port.trim(),
@@ -205,7 +211,7 @@
 </script>
 
 <div class="page-head">
-  <div><div class="breadcrumb">Security &amp; Firewall</div><h1>Port Forwarding</h1><p>Let people on the internet reach a game server, camera, or app in your home.</p></div>
+  <div><div class="breadcrumb">{$pageMeta.crumb}</div><h1>{$pageMeta.title}</h1><p>Let people on the internet reach a game server, camera, or app in your home.</p></div>
   {#if !$session.readOnly}
     <button class="btn primary" on:click={() => (formOpen ? (formOpen = false) : openNew())}>+ Open access</button>
   {/if}
@@ -228,25 +234,25 @@
             {/each}
           </div>
         {/if}
-        <div class="form-row"><div class="lbl">Rule name</div><div class="ctl"><input type="text" bind:value={name} style="width:min(280px,100%);min-width:0" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save(); } }} /></div></div>
+        <div class="form-row"><div class="lbl">Rule name</div><div class="ctl"><input type="text" aria-label="Rule name" bind:value={name} style="width:min(280px,100%);min-width:0" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save(); } }} /></div></div>
         <div class="form-row"><div class="lbl">Target device<Help text="The local device receiving incoming connections." /></div>
-          <div class="ctl"><select bind:value={destIp}><option value="">Choose a device…</option>{#each clients as c}<option value={c.ip}>{c.name} ({c.ip})</option>{/each}</select>
-            <span class="hint">or</span><input type="text" class="mono" bind:value={destIp} placeholder="192.168.1.x" style="width:min(180px,100%);min-width:0" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save(); } }} /></div>
+          <div class="ctl"><select aria-label="Target device" bind:value={destIp}><option value="">Choose a device…</option>{#each clients as c}<option value={c.ip}>{c.name} ({c.ip})</option>{/each}</select>
+            <span class="hint">or</span><input type="text" class="mono" aria-label="Target device IP" bind:value={destIp} placeholder="192.168.1.x" style="width:min(180px,100%);min-width:0" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save(); } }} /></div>
         </div>
         <div class="form-row"><div class="lbl">External → Internal port<Help text="External port is what the internet connects to; internal port is what the device listens on (usually the same)." /></div>
           <div class="ctl">
-            <input type="text" class="mono" bind:value={port} placeholder="External (e.g. 443)" style="flex:0 1 110px;min-width:84px" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save(); } }} />
+            <input type="text" class="mono" aria-label="External port" bind:value={port} placeholder="External (e.g. 443)" style="flex:0 1 110px;min-width:84px" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save(); } }} />
             <span class="hint">→</span>
-            <input type="text" class="mono" bind:value={destPort} placeholder="Internal" style="flex:0 1 110px;min-width:84px" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save(); } }} />
-            <select bind:value={proto}><option value="tcp">TCP</option><option value="udp">UDP</option><option value="tcp udp">TCP/UDP</option></select>
+            <input type="text" class="mono" aria-label="Internal port" bind:value={destPort} placeholder="Internal" style="flex:0 1 110px;min-width:84px" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save(); } }} />
+            <select aria-label="Protocol" bind:value={proto}><option value="tcp">TCP</option><option value="udp">UDP</option><option value="tcp udp">TCP/UDP</option></select>
           </div>
         </div>
         <details class="adv" style="margin-top:4px">
           <summary>Advanced options</summary>
           <div class="advb">
-            <div class="form-row"><div class="lbl">Allow only from IP<Help text="Optional: restrict access so only a specific remote IP can connect." /></div><div class="ctl"><input type="text" class="mono" bind:value={srcIp} placeholder="Anyone (optional)" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save(); } }} /></div></div>
+            <div class="form-row"><div class="lbl">Allow only from IP<Help text="Optional: restrict access so only a specific remote IP can connect." /></div><div class="ctl"><input type="text" aria-label="Allow only from IP" class="mono" bind:value={srcIp} placeholder="Anyone (optional)" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save(); } }} /></div></div>
             <div class="form-row" style="border:0"><div class="lbl">NAT Loopback (Reflection)<Help text="Lets devices inside your home reach your public IP/domain using this forward." /></div>
-              <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={reflection} /><span class="track"></span><span class="knob"></span></label></div></div>
+              <div class="ctl"><label class="toggle"><input type="checkbox" aria-label="NAT loopback" bind:checked={reflection} /><span class="track"></span><span class="knob"></span></label></div></div>
           </div>
         </details>
         <div class="form-actions"><button class="btn" on:click={() => (formOpen = false)}>Cancel</button><button class="btn primary" on:click={() => save(false)} disabled={busy}>{editId ? 'Save changes' : 'Open access'}</button></div>
@@ -270,7 +276,7 @@
           {#if !$session.readOnly}
             <label class="toggle"><input type="checkbox" checked={r.enabled} on:change={() => toggle(r)} /><span class="track"></span><span class="knob"></span></label>
             <button class="btn sm" on:click={() => openEdit(r)} disabled={busy}>Edit</button>
-            <button class="btn icon-only ghost" on:click={() => (removeTarget = r)} disabled={busy} title="Remove" aria-label="Remove {r.name || deviceName(r.destIp)}">✕</button>
+            <button class="btn icon-only ghost" on:click={() => (removeTarget = r)} disabled={busy} title="Delete" aria-label="Delete {r.name || deviceName(r.destIp)}">✕</button>
           {/if}
         </div>
       {/each}
@@ -306,9 +312,9 @@
 
 <Modal
   open={!!removeTarget}
-  title="Remove port forward?"
-  message={removeTarget ? `Remove "${removeTarget.name || deviceName(removeTarget.destIp)}" (${removeTarget.port} → ${removeTarget.destIp})?` : ''}
-  confirmLabel="Remove rule"
+  title="Delete port forward?"
+  message={removeTarget ? `Delete "${removeTarget.name || deviceName(removeTarget.destIp)}" (${removeTarget.port} → ${removeTarget.destIp})?` : ''}
+  confirmLabel="Delete rule"
   danger={true}
   {busy}
   onConfirm={confirmRemove}

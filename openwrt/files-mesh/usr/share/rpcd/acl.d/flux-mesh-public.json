@@ -1,0 +1,10 @@
+{
+  "unauthenticated": {
+    "description": "Flux Mesh: lets the Gateway check a router's live mesh role without signing in. Read-only; returns only what mDNS already broadcasts (role, mode, mesh id, name, version) plus a random join id. No secrets.",
+    "read": {
+      "ubus": {
+        "flux.mesh": ["identity"]
+      }
+    }
+  }
+}

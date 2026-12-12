@@ -1,9 +1,19 @@
 <script lang="ts">
   import IconSprite from './components/IconSprite.svelte';
-  import Shell from './components/Shell.svelte';
   import Login from './components/Login.svelte';
   import { session } from './lib/stores';
   import { restoreSession } from './lib/ubus';
+
+  // The signed-in app (Shell + Overview + fleet/audit/update libs) is a separate chunk, so the
+  // login screen only needs the small entry bundle. It is prefetched in the background as soon
+  // as the browser is idle, so it is normally ready by the time the user presses Sign in.
+  let shellPromise: Promise<{ default: any }> | null = null;
+  const loadShell = () => (shellPromise ??= import('./components/Shell.svelte'));
+  const prefetchShell = () => {
+    const ric = (globalThis as any).requestIdleCallback as ((cb: () => void, o?: { timeout: number }) => void) | undefined;
+    if (ric) ric(() => void loadShell(), { timeout: 1500 });
+    else setTimeout(() => void loadShell(), 300);
+  };
 
   // Restore a persisted session token (sessionStorage) on boot and revalidate
   // it against the router before showing the Shell. This is what keeps the user
@@ -13,6 +23,7 @@
   // already-signed-in user.
   const booting = restoreSession().then((username) => {
     if (username) session.set({ username });
+    else prefetchShell();
   });
 </script>
 
@@ -22,7 +33,15 @@
   <div class="boot-splash" aria-hidden="true"></div>
 {:then}
   {#if $session.username}
-    <Shell />
+    {#await loadShell()}
+      <div class="boot-splash" aria-hidden="true"></div>
+    {:then mod}
+      <svelte:component this={mod.default} />
+    {:catch}
+      <div class="boot-error" role="alert">
+        Flux could not load. Check the connection to the router and <button type="button" on:click={() => location.reload()}>reload</button>.
+      </div>
+    {/await}
   {:else}
     <Login />
   {/if}
@@ -32,6 +51,22 @@
   /* Neutral splash while the stored session is revalidated on boot. Uses the
      app background so there is no flash of the login screen for a signed-in
      user, and no flash of the shell for a signed-out one. */
+  .boot-error {
+    max-width: 420px;
+    margin: 20vh auto 0;
+    padding: 0 20px;
+    text-align: center;
+    color: var(--ink, #222);
+  }
+  .boot-error button {
+    font: inherit;
+    color: var(--accent, #2e6be6);
+    background: none;
+    border: 0;
+    padding: 0;
+    text-decoration: underline;
+    cursor: pointer;
+  }
   .boot-splash {
     position: fixed;
     inset: 0;

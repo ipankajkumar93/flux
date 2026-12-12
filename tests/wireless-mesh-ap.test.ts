@@ -557,3 +557,99 @@ test('saveWireless with radioOnly updates channel/width/txpower/disabled without
     router.restore();
   }
 });
+
+test('radio health: an "up" radio whose SSIDs are not on the air is reported, with a country hint', async () => {
+  const router = createMockRouter({
+    uci: {
+      wireless: {
+        radio0: { '.type': 'wifi-device', band: '2g', channel: '1', country: 'IN' },
+        radio1: { '.type': 'wifi-device', band: '5g', channel: '149' }
+      }
+    },
+    handlers: {
+      // Seen on 25.12.6 with no country: netifd says up, hostapd could not set ch149, iwinfo channel 0.
+      'network.wireless.status': () => ({
+        radio0: { up: true, pending: false, config: { band: '2g' }, interfaces: [{ section: 'a', ifname: 'phy0-ap0', config: { mode: 'ap', ssid: 'Home' } }] },
+        radio1: { up: true, pending: false, config: { band: '5g', channel: '149' }, interfaces: [
+          { section: 'b', ifname: 'phy1-ap0', config: { mode: 'ap', ssid: 'Home' } },
+          { section: 'c', ifname: 'phy1-sta0', config: { mode: 'sta', ssid: 'Uplink' } }
+        ] }
+      }),
+      'iwinfo.info': (p: any) => ({ channel: p.device === 'phy1-ap0' ? 0 : 1 })
+    }
+  });
+  try {
+    const warns = await checkWirelessRadioHealth(['radio0', 'radio1'], 0);
+    assert.equal(warns.length, 1);
+    assert.match(warns[0], /5 GHz: 1 of 1 Wi-Fi network not broadcasting \(Home\)/);
+    assert.match(warns[0], /No Wi-Fi country is set/);
+    router.uci.wireless.radio1.country = 'IN';
+    const withCountry = await checkWirelessRadioHealth(['radio1'], 0);
+    assert.doesNotMatch(withCountry[0], /No Wi-Fi country/);
+  } finally {
+    router.restore();
+  }
+});
+
+test('removeIsolatedWifiNetwork: SSIDs only by default; full removal never touches shared zones or bridges', async () => {
+  const { removeIsolatedWifiNetwork } = await import('../src/lib/wifiNetTx');
+  const fresh = () => ({
+    wireless: {
+      g1: { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'guest', ssid: 'G' },
+      g2: { '.type': 'wifi-iface', device: 'radio1', mode: 'ap', network: 'guest', ssid: 'G' },
+      m: { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'lan', ssid: 'Home' }
+    },
+    network: {
+      lan: { '.type': 'interface', device: 'br-lan' },
+      guest: { '.type': 'interface', device: 'br-guest', proto: 'static' },
+      br_guest: { '.type': 'device', name: 'br-guest', type: 'bridge' }
+    },
+    dhcp: { lan: { '.type': 'dhcp', interface: 'lan' }, guest: { '.type': 'dhcp', interface: 'guest' } },
+    firewall: {
+      lanz: { '.type': 'zone', name: 'lan', network: ['lan'] },
+      guest: { '.type': 'zone', name: 'guest', network: ['guest'] },
+      guest_wan: { '.type': 'forwarding', src: 'guest', dest: 'wan' },
+      guest_dns: { '.type': 'rule', src: 'guest', dest_port: '53' },
+      lan_wan: { '.type': 'forwarding', src: 'lan', dest: 'wan' }
+    }
+  });
+  let router = createMockRouter({ uci: fresh() as any });
+  try {
+    const r = await removeIsolatedWifiNetwork('Guest', 'guest');
+    assert.equal(r.ssidsRemoved, 2);
+    assert.deepEqual(Object.keys(router.uci.wireless), ['m']);
+    assert.ok(router.uci.network.guest && router.uci.firewall.guest, 'network kept by default');
+    assert.ok(router.calls.some((c) => c.object === 'uci' && c.method === 'apply' && c.params.rollback === true));
+  } finally { router.restore(); }
+
+  router = createMockRouter({ uci: fresh() as any });
+  try {
+    await removeIsolatedWifiNetwork('Guest', 'guest', { alsoNetwork: true });
+    assert.equal(router.uci.network.guest, undefined);
+    assert.equal(router.uci.network.br_guest, undefined);
+    assert.equal(router.uci.dhcp.guest, undefined);
+    assert.deepEqual(Object.keys(router.uci.firewall).sort(), ['lan_wan', 'lanz']);
+    assert.ok(router.uci.network.lan && router.uci.dhcp.lan);
+  } finally { router.restore(); }
+
+  // A zone covering guest AND another network, or a bridge shared by another interface, stays.
+  const shared = fresh() as any;
+  shared.firewall.guest.network = ['guest', 'iot'];
+  shared.network.iot = { '.type': 'interface', device: 'br-guest' };
+  router = createMockRouter({ uci: shared });
+  try {
+    await removeIsolatedWifiNetwork('Guest', 'guest', { alsoNetwork: true });
+    assert.ok(router.uci.firewall.guest && router.uci.firewall.guest_wan, 'shared zone untouched');
+    assert.ok(router.uci.network.br_guest, 'bridge still used by iot');
+  } finally { router.restore(); }
+  await assert.rejects(() => removeIsolatedWifiNetwork('x', 'lan'), /Refusing/);
+});
+
+test('bandActivitySummary: same status line for Guest and IoT Wi-Fi', async () => {
+  const { bandActivitySummary } = await import('../src/lib/wireless');
+  const n = (band: any, bandLabel: string, disabled: boolean) => ({ band, bandLabel, disabled });
+  assert.equal(bandActivitySummary([n('24', '2.4 GHz', false), n('5', '5 GHz', true)], 'IoT Wi-Fi', ['5']), 'Active on 2.4 GHz · 5 GHz optional off');
+  assert.equal(bandActivitySummary([n('24', '2.4 GHz', false), n('5', '5 GHz', true)], 'guest Wi-Fi'), 'Active on 2.4 GHz · 5 GHz off');
+  assert.equal(bandActivitySummary([n('24', '2.4 GHz', false), n('5', '5 GHz', false)], 'guest Wi-Fi'), 'Active on 2.4 GHz · 5 GHz');
+  assert.equal(bandActivitySummary([n('24', '2.4 GHz', true)], 'guest Wi-Fi'), 'All guest Wi-Fi bands off');
+});

@@ -71,7 +71,7 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(wizSrc, /ro-box/);
   assert.match(wizSrc, /loadCountryList/);
   assert.match(wizSrc, /<option value="">Driver default<\/option>/);
-  assert.match(wizSrc, /syncPrimarySsidAcrossRadios\([\s\S]*country,\s*radios\)/);
+  assert.match(wizSrc, /stagePrimarySsidAcrossRadios\([\s\S]*country,\s*radios\)/);
   assert.match(read('src/screens/Devices.svelte'), /@media \(max-width: 760px\)/);
   assert.match(read('src/screens/ParentalControls.svelte'), /pc-devlist/);
   assert.match(read('src/screens/Ddns.svelte'), /devrow2/);
@@ -156,12 +156,13 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   // Overview device clicks preserve "This Router" panel and open drawer only; ports carry speed tier color + Connected
   const mapSrc = read('src/screens/NetworkMap.svelte');
   assert.doesNotMatch(mapSrc, /selected\s*=\s*c\.id/);
-  assert.match(mapSrc, /port-tier \$\{spTier\.cls\}/);
-  assert.match(mapSrc, /`\$\{spSpd\} · Connected`/);
+  const rackSrc = read('src/components/PortRack.svelte');
+  assert.match(rackSrc, /port-tier \$\{spTier\.cls\}/);
+  assert.match(rackSrc, /`\$\{spSpd\} · Connected`/);
   assert.match(mapSrc, /tone-indigo/);
   assert.match(mapSrc, /tone-teal/);
   assert.match(mapSrc, /tone-slate/);
-  assert.match(mapSrc, /Sessions/);
+  assert.match(mapSrc, /Active sessions/);
   assert.match(mapSrc, /Active firewall and NAT network sessions/);
   assert.match(mapSrc, /WAN IP: \{wan\.ipv4\}/);
   assert.match(read('src/screens/Wan.svelte'), /<span class="ro-tag">Public IP<\/span>/);
@@ -196,12 +197,13 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(devSrc, /connFilters\.includes/);
   assert.match(devSrc, /!loading && apFilters\.length/);
   assert.match(devSrc, /name="i-refresh"[^>]*\/>[\s\S]*Refresh/);
-  assert.match(devSrc, /ap-adopt/);
-  assert.match(devSrc, /ap-monitor/);
+  assert.match(devSrc, /nodeKindOf\(/);
 
   const drawerSrc = read('src/components/DeviceDrawer.svelte');
   assert.match(drawerSrc, /collectFleetSnapshot/);
-  assert.match(drawerSrc, /getBeaconClient/);
+  // Kick goes to the AP hosting the device, from the drawer and from the Devices table.
+  assert.match(drawerSrc, /kickClient\(row\.ifname, row\.mac, clientForAp\(row\.apIp, gatewayIp\)\)/);
+  assert.match(devSrc, /kickClient\(r\.ifname, r\.mac, clientForAp\(r\.apIp, gatewayIp\)\)/);
   assert.match(drawerSrc, /AP \/ Node/);
   assert.match(drawerSrc, /getDeviceStatusBadges/);
   assert.match(drawerSrc, /apRoleClass/);
@@ -212,8 +214,8 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(pcSrc, /apRoleClass/);
 
   const tmSrc = read('src/screens/TrafficMonitor.svelte');
-  assert.match(tmSrc, /rgba\(37,99,235,\.48\)/);
-  assert.match(tmSrc, /rgba\(22,163,74,\.40\)/);
+  assert.match(tmSrc, /rgba\(22,163,74,\.44\)/); // download fill (green)
+  assert.match(tmSrc, /rgba\(37,99,235,\.42\)/); // upload fill (blue)
 
   const beaconsSrc = read('src/screens/Beacons.svelte');
   assert.match(beaconsSrc, /beacons-master/);
@@ -245,7 +247,7 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(topSrc, /notif-scroll/);
   assert.match(topSrc, /notif-foot/);
   assert.match(tmSrc, /quadraticCurveTo/);
-  assert.match(tmSrc, /rgba\(37,99,235,\.48\)/);
+  assert.match(tmSrc, /rgba\(22,163,74,\.44\)/); // download fill (green)
   assert.match(mapSrc, /class="hub-cnt"[\s\S]*style="fill:\{h\.color\}"/);
   assert.match(mapSrc, /lg lg-dash[^>]*><\/i> Wireless/);
   assert.match(mapSrc, /\$: selBeacon =/);
@@ -261,7 +263,9 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(sidebarSrc, /item\.id === 'hub-system' && \$pendingUpdateSummary\.totalCount > 0/);
   assert.match(read('src/screens/Hub.svelte'), /hubId === 'hub-system' && t\.id === 'software' && \$pendingUpdateSummary\.totalCount > 0/);
   assert.match(beaconsSrc, /Update Beacons \(/);
-  assert.match(beaconsSrc, /updateByIp\.get\(/);
+  // Update chips come from the per-router update map, passed explicitly into the Status column.
+  assert.match(beaconsSrc, /updates: updateByIp/);
+  assert.match(beaconsSrc, /ctx\.updates\.get\(n\.ip\)/);
   const swPageSrc = read('src/screens/Software.svelte');
   assert.match(swPageSrc, /Fleet Flux updates/);
   assert.match(swPageSrc, /Update All Selected/);
@@ -274,17 +278,15 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(tmSrc, /dt < 0\.35/);
   assert.match(tmSrc, /hasDrawnInitial = hasData/);
 
-  // Consistent blue Gateway pill across CSS, Devices, NetworkMap, Software, ConfigHealth, Beacons & Mesh plugin
-  assert.match(css, /\.st-gw\{background:var\(--accent-soft\);color:var\(--accent-deep\)\}/);
-  assert.match(css, /\.chip\.ap-gw\{border-color:var\(--accent\);background:var\(--accent-soft\);color:var\(--accent-deep\)\}/);
-  assert.match(devSrc, /\.conn-pill\.ap-gw/);
-  assert.match(devSrc, /cls:\s*'ap-gw'/);
+  // One router-kind badge across Devices, drawer, Parental, Overview, Software, Health, Beacons & Mesh plugin
+  assert.match(css, /\.node-badge\{/);
+  assert.match(css, /--node-gw:var\(--accent\);--node-adopt:#1f9d55;--node-mon:#c77414/);
+  assert.match(devSrc, /\.conn-pill\[class\*='node-'\]/);
   assert.match(mapSrc, /apRoleClass\(/);
-  assert.match(read('src/lib/fleet.ts'), /return 'ap-gw'/);
-  assert.match(swPageSrc, /r\.role === 'gateway' \? 'st-gw'/);
-  assert.match(chSrc, /r\.role === 'gateway' \? 'st-gw'/);
-  assert.match(beaconsSrc, /node\.role === 'controller' \? 'st-gw'/);
-  assert.match(read('public/plugins/mesh/mesh.js'), /statechip st-gw/);
+  assert.match(swPageSrc, /nodeBadge\(nodeKindOf\(r\.role, r\.role\)\)/);
+  assert.match(chSrc, /nodeBadge\(nodeKindOf\(r\.role, r\.role\)\)/);
+  assert.match(beaconsSrc, /nodeBadge\(nodeKindOf\(node\.role, node\.mode\)\)/);
+  assert.match(read('public/plugins/mesh/mesh.js'), /class="node-badge node-\$\{kind\}"/);
 
   // Entire device rows in Devices and Overview Connected Devices open DeviceDrawer unless clicking controls
   assert.match(devSrc, /handleDeviceRowClick/);
@@ -348,14 +350,16 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(apDetailSrc, /addSharedSsidAcrossRadios/);
   assert.match(apDetailSrc, /Checking package feed for Flux updates/);
   assert.match(apDetailSrc, /applyWiredAp\([\s\S]*startRollbackConfirm/);
-  assert.match(read('src/screens/ParentalControls.svelte'), /const baseDevs = snap !== null \? snap\.devices/);
-  assert.match(beaconsSrc, /wrapJoinCodeWithGatewayPw/);
+  // Parental Controls lists the fleet's devices (every AP) whenever the fleet snapshot is available.
+  assert.match(read('src/screens/ParentalControls.svelte'), /const \[cList, devs\] = snap\s*\?\s*\[snap\.devices\.filter/);
+  assert.match(beaconsSrc, /wrapJoinCodeFm4/);
+  assert.doesNotMatch(beaconsSrc, /wrapJoinCodeWithGatewayPw\(/);
   assert.match(beaconsSrc, /unwrapJoinCodeEnvelope/);
   assert.match(read('src/screens/Lan.svelte'), /Review LAN changes/);
   assert.match(read('src/screens/PortForwarding.svelte'), /Review port forward changes/);
-  assert.match(read('src/screens/PortForwarding.svelte'), /Remove port forward\?/);
+  assert.match(read('src/screens/PortForwarding.svelte'), /Delete port forward\?/);
   assert.match(read('src/screens/Administration.svelte'), /\/www\/cgi-bin\/luci/);
-  assert.match(read('src/screens/Services.svelte'), /No background task/);
+  assert.match(read('src/screens/Services.svelte'), /s\.noBackgroundTask \? 'Applied'/);
   assert.match(mapSrc, /fw-ellipsis/);
 
   // 30s Beacons poll & unified AutoRefreshBadge indicator across all auto-refreshing views

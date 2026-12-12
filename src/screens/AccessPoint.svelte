@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { pageMeta } from '../lib/stores';
   import { onMount } from 'svelte';
   import Help from '../components/Help.svelte';
   import Icon from '../components/Icon.svelte';
@@ -216,8 +217,8 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">Wi-Fi &amp; Mesh</div>
-    <h1>Access Point &amp; Operation Mode</h1>
+    <div class="breadcrumb">{$pageMeta.crumb}</div>
+    <h1>{$pageMeta.title}</h1>
     <p>Run this router as your primary router, a wired Ethernet Access Point ("Dumb AP"), or a wireless bridge/extender.</p>
   </div>
 </div>

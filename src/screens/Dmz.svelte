@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
   import Icon from '../components/Icon.svelte';
@@ -69,7 +70,7 @@
 </script>
 
 <div class="page-head">
-  <div><div class="breadcrumb">Advanced Settings</div><h1>DMZ</h1><p>Expose a single device directly to the internet. Use only when you understand the risk.</p></div>
+  <div><div class="breadcrumb">{$pageMeta.crumb}</div><h1>{$pageMeta.title}</h1><p>Expose a single device directly to the internet. Use only when you understand the risk.</p></div>
 </div>
 
 {#if loading}

@@ -111,7 +111,19 @@ test('mesh.js plugin renders controller/standalone views, handles join validatio
   const ctrlContainer: any = {
     get innerHTML() { return html; },
     set innerHTML(v: string) { html = v; },
-    querySelector: (sel: string) => ctrlEls[sel] ?? null
+    querySelector: (sel: string) => ctrlEls[sel] ?? null,
+    prepend: (el: any) => { ctrlEls['.mx-leave-warn'] = el; }
+  };
+  // Minimal DOM for the leave confirmation strip (mesh.js builds it with document.createElement).
+  const warnBtns = new Map<string, (...args: any[]) => any>();
+  let warnHtml = '';
+  (globalThis as any).document = {
+    hidden: false,
+    createElement: () => ({
+      style: {}, setAttribute: () => {}, remove: () => { delete ctrlEls['.mx-leave-warn']; },
+      set innerHTML(v: string) { warnHtml = v; }, get innerHTML() { return warnHtml; },
+      querySelector: (sel: string) => ({ focus: () => {}, addEventListener: (_e: string, fn: any) => warnBtns.set(sel, fn) })
+    })
   };
   let leftMeshCalls = 0;
   cleanup = meshPlugin.mount(ctrlContainer, {
@@ -142,6 +154,10 @@ test('mesh.js plugin renders controller/standalone views, handles join validatio
   assert.doesNotMatch(html, /mx-code/);
   assert.match(html, /class="btn sm danger mx-leave"[^>]*>Leave Mesh<\/button>/);
   await ctrlHandlers.get('.mx-leave')?.();
+  assert.equal(leftMeshCalls, 0, 'Leave must ask for confirmation first');
+  assert.match(warnHtml, /Leave the mesh\?|Leave mesh/);
+  await warnBtns.get('.mx-leave-confirm')?.();
+  await new Promise((r) => setTimeout(r, 10));
   assert.equal(leftMeshCalls, 1);
   if (typeof cleanup === 'function') cleanup();
 
@@ -227,7 +243,8 @@ test('Beacons.svelte hosts two-step Adopt/Monitor modal, Beacons in network list
     beaconsSrc.indexOf('<h2>Add another router</h2>') < beaconsSrc.indexOf('Beacons in network'),
     'Add another router card should appear at top before Beacons in network'
   );
-  assert.equal((beaconsSrc.match(/on:click=\{rotatePinAndCode\}/g) || []).length, 2, 'PIN and Join code should both have reload buttons');
+  // Join code + (PIN or sync key, one rendered at a time) each have a reload button
+  assert.equal((beaconsSrc.match(/on:click=\{rotatePinAndCode\}/g) || []).length, 3, 'Join code, PIN and sync key rows should each have reload buttons');
 
   const mapSrc = readFileSync(join(process.cwd(), 'src/screens/NetworkMap.svelte'), 'utf8');
   assert.match(mapSrc, /label: 'Beacons'/);
@@ -343,7 +360,7 @@ test('mesh.js Smart Wi-Fi & Roaming configures usteer (primary), falls back to d
     ubus: {
       call: async (obj: string, method: string, params: any = {}) => {
         if (obj === 'flux.mesh' && method === 'status') return { role: 'controller', backhaul: 'wired', roaming: true };
-        if (obj === 'flux.mesh' && method === 'info') return { usteer: true, dawn: true, engine: 'usteer' };
+        if (obj === 'flux.mesh' && method === 'info') return { usteer: true, dawn: true, engine: 'usteer', wnm: true };
         if (obj === 'flux.mesh' && method === 'nodes') return { nodes: [] };
         if (obj === 'rc' && method === 'list') return { usteer: { enabled: true, running: true }, dawn: { enabled: false, running: false } };
         if (obj === 'rc' && method === 'init') { rcCalls.push(params); return {}; }
@@ -530,4 +547,22 @@ test('mesh.js Smart Wi-Fi & Roaming configures usteer (primary), falls back to d
   assert.match(rpcdMesh, /_steering_engine/);
   assert.match(rpcdMesh, /monitor_join 1/);
   assert.match(rpcdMesh, /_set_state "agent" "wired" "\$mesh_id" "monitor"/);
+});
+
+test('Mesh Wi-Fi page shows one "Where to verify in LuCI" section', () => {
+  // The plugin renders its own section; the host page's only appears when the plugin is not loaded.
+  const src = readFileSync(join(process.cwd(), 'src/screens/Mesh.svelte'), 'utf8');
+  const elseAt = src.indexOf('{:else}');
+  const endAt = src.indexOf('{/if}');
+  const mapAt = src.indexOf('<LuciMap ');
+  assert.ok(elseAt > 0 && mapAt > elseAt && mapAt < endAt, 'LuciMap must sit in the no-plugin branch');
+  assert.match(readFileSync(join(process.cwd(), 'public/plugins/mesh/mesh.js'), 'utf8'), /luciMap\(\)/);
+});
+
+test('Mesh Wi-Fi Leave offers the same pre-Adopt restore as the Beacons Leave dialog', () => {
+  const src = readFileSync(join(process.cwd(), 'public/plugins/mesh/mesh.js'), 'utf8');
+  assert.match(src, /canRestore = status\.role === 'agent' && status\.mode !== 'monitor' && Boolean\(info && info\.snapshot_available\)/);
+  assert.match(src, /'leave', \{ restore_snapshot: restore \}/);
+  // The choice is read before the confirmation panel (holding the checkbox) is removed.
+  assert.match(src, /const restore = Boolean\(warn\?\.querySelector\('\.mx-leave-restore'\)\?\.checked\);\s*warn\?\.remove\(\);/);
 });

@@ -289,27 +289,87 @@ export function buildSegmentVlanAndPortOps(
   slug: string,
   vlanId: number | null,
   ports: Record<string, PortMode>,
-  inv: SwitchInventory
+  inv: SwitchInventory,
+  mgmtVlanId: number | null = null
 ): UciOp[] {
   if (inv.model === 'none' || vlanId === null) return [];
   const adapter = getVlanAdapter(inv.model);
   const mySection = segVlanSection(slug);
   const ops: UciOp[] = [];
 
-  // If a physical port is chosen as untagged in this segment, remove its untagged entry from any existing VLAN
-  // (e.g. VLAN 1) so the PVID invariant (only 1 untagged VLAN per port) holds.
+  // Collect every change per existing VLAN row first and write each row ONCE: two writes to the
+  // same bridge-vlan section would overwrite each other's port list.
+  const updates = new Map<string, { row: (typeof inv.vlanRows)[number]; ports: Record<string, PortMode> }>();
+  const entry = (row: (typeof inv.vlanRows)[number]) => {
+    let e = updates.get(row.sectionId);
+    if (!e) { e = { row, ports: { ...row.ports } }; updates.set(row.sectionId, e); }
+    return e;
+  };
+
+  // A port chosen as untagged here leaves any other VLAN it is untagged in (e.g. VLAN 1), so the
+  // PVID invariant (one untagged VLAN per port) holds.
   const myUntagged = Object.entries(ports).filter(([, m]) => m === 'untagged').map(([p]) => p);
-  if (myUntagged.length) {
-    for (const row of inv.vlanRows) {
-      if (row.sectionId === mySection) continue;
-      const changed = myUntagged.some((p) => row.ports[p] === 'untagged');
-      if (!changed) continue;
-      const updatedPorts: Record<string, PortMode> = { ...row.ports };
-      for (const p of myUntagged) if (updatedPorts[p] === 'untagged') delete updatedPorts[p];
-      ops.push(...adapter.writeVlanOps(row.sectionId, row.vlan, updatedPorts, inv));
+  for (const row of inv.vlanRows) {
+    if (row.sectionId === mySection) continue;
+    for (const p of myUntagged) if (row.ports[p] === 'untagged') delete entry(row).ports[p];
+  }
+
+  // Editing: a port that WAS untagged in this segment but no longer is (Off / Trunk) would end up
+  // in no untagged VLAN at all (dead port, seen on hardware). Give it back to the main LAN.
+  const mine = inv.vlanRows.find((r) => r.sectionId === mySection);
+  const mgmt = mgmtVlanId === null ? undefined : inv.vlanRows.find((r) => r.vlan === mgmtVlanId && r.sectionId !== mySection);
+  if (mine && mgmt) {
+    for (const [p, m] of Object.entries(mine.ports)) {
+      if (m !== 'untagged' || p === inv.cpuPort || ports[p] === 'untagged') continue;
+      if (inv.vlanRows.some((r) => r.sectionId !== mySection && r.ports[p] === 'untagged')) continue;
+      entry(mgmt).ports[p] = 'untagged';
     }
   }
 
+  for (const { row, ports: next } of updates.values()) {
+    if (JSON.stringify(next) === JSON.stringify(row.ports)) continue;
+    ops.push(...adapter.writeVlanOps(row.sectionId, row.vlan, next, inv));
+  }
   ops.push(...adapter.writeVlanOps(mySection, vlanId, ports, inv));
   return ops;
+}
+
+/**
+ * Ports that belong to NO VLAN at all in VLAN mode (neither direct nor trunk): anything plugged
+ * into them gets no network. Left behind by older Flux edits (seen on hardware) or by hand edits.
+ */
+export function findOrphanPorts(inv: SwitchInventory): string[] {
+  if (inv.model === 'none' || inv.needsVlanMigration || !inv.vlanRows.length) return [];
+  return inv.lanPorts.filter((p) => p !== inv.cpuPort && !inv.vlanRows.some((r) => r.ports[p] && r.ports[p] !== 'off'));
+}
+
+/** Give orphan ports back to the management VLAN as direct (untagged) members. */
+export function buildOrphanPortsReturnOps(inv: SwitchInventory, mgmtVlanId: number | null): UciOp[] {
+  const orphans = findOrphanPorts(inv);
+  const mgmt = mgmtVlanId === null ? undefined : inv.vlanRows.find((r) => r.vlan === mgmtVlanId);
+  if (!orphans.length || !mgmt) return [];
+  const ports: Record<string, PortMode> = { ...mgmt.ports };
+  for (const p of orphans) ports[p] = 'untagged';
+  return getVlanAdapter(inv.model).writeVlanOps(mgmt.sectionId, mgmt.vlan, ports, inv);
+}
+
+/**
+ * When a segment is deleted, its VLAN section goes away. Ports that were UNTAGGED in it were taken
+ * off the main LAN VLAN when the segment was created, so without this they would end up in no
+ * VLAN at all (dead ports). Give them back to the management VLAN as untagged members.
+ */
+export function buildReturnPortsOps(slug: string, inv: SwitchInventory, mgmtVlanId: number | null): UciOp[] {
+  if (inv.model === 'none' || mgmtVlanId === null) return [];
+  const mine = inv.vlanRows.find((r) => r.sectionId === segVlanSection(slug));
+  const mgmt = inv.vlanRows.find((r) => r.vlan === mgmtVlanId && r.sectionId !== segVlanSection(slug));
+  if (!mine || !mgmt) return [];
+  const freed = Object.entries(mine.ports)
+    .filter(([p, m]) => m === 'untagged' && p !== inv.cpuPort)
+    // Only ports that are not untagged anywhere else (a port has at most one untagged VLAN).
+    .filter(([p]) => !inv.vlanRows.some((r) => r.sectionId !== mine.sectionId && r.ports[p] === 'untagged'))
+    .map(([p]) => p);
+  if (!freed.length) return [];
+  const ports: Record<string, PortMode> = { ...mgmt.ports };
+  for (const p of freed) ports[p] = 'untagged';
+  return getVlanAdapter(inv.model).writeVlanOps(mgmt.sectionId, mgmt.vlan, ports, inv);
 }

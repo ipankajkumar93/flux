@@ -13,6 +13,8 @@
   import RebootWait from './RebootWait.svelte';
   import DeviceDrawer from './DeviceDrawer.svelte';
   import PluginHost from './PluginHost.svelte';
+  import LazyScreen from './LazyScreen.svelte';
+  import { registerScreens } from '../lib/screenCache';
   import Icon from './Icon.svelte';
   import { onMount, onDestroy } from 'svelte';
   import { route, routeTab, routerReachable, httpWarnDismissed, go } from '../lib/stores';
@@ -22,12 +24,14 @@
   import { probeCapabilities } from '../lib/capabilities';
   import { startAutoUpdateLoop } from '../lib/update';
   import { runFleetConfigAudit } from '../lib/audit';
-  import { startRollbackConfirm } from '../lib/confirm';
+  import { confirmState, startRollbackConfirm } from '../lib/confirm';
   import { ensureRouterClockSynced } from '../lib/timeSync';
   import { call } from '../lib/ubus';
   import { toast } from '../lib/toast';
   import { session } from '../lib/stores';
   import { attachSegGliders, attachPageHeadIcons } from '../lib/uiMotion';
+  import { autoLabelFormRows } from '../lib/a11y';
+  import { refreshMeshMembership } from '../lib/meshMembership';
 
   let sidebarOpen = false;
   let mainEl: HTMLElement | undefined;
@@ -42,6 +46,21 @@
   let detachGliders: (() => void) | undefined;
   let detachPageIcons: (() => void) | undefined;
   let stopAutoUpdate: (() => void) | undefined;
+  let deferredStart: (() => void) | undefined;
+  /** Run `fn` ~2.5 s after mount, once the browser is idle; returns a cancel function. */
+  function whenSettled(fn: () => void): () => void {
+    let idleId: number | undefined;
+    const t = setTimeout(() => {
+      const ric = (globalThis as any).requestIdleCallback as ((cb: () => void, o?: { timeout: number }) => number) | undefined;
+      if (ric) idleId = ric(fn, { timeout: 3000 });
+      else fn();
+    }, 2500);
+    return () => {
+      clearTimeout(t);
+      const cic = (globalThis as any).cancelIdleCallback as ((id: number) => void) | undefined;
+      if (idleId !== undefined && cic) cic(idleId);
+    };
+  }
   function resolvePageVisual(pageId: string): { icon: string; tone: string } {
     const plug = $plugins.find((p) => p.id === pageId);
     if (plug) {
@@ -55,6 +74,9 @@
       e.returnValue = '';
     }
   }
+  // Pick up a join/leave/mode change made on another page (throttled inside).
+  $: if ($route) void refreshMeshMembership();
+
   onMount(() => {
     if (mainEl) {
       detachGliders = attachSegGliders(mainEl);
@@ -63,12 +85,18 @@
     window.addEventListener('beforeunload', onBeforeUnload);
     loadPlugins();
     probeCapabilities();
-    stopAutoUpdate = startAutoUpdateLoop();
-    void ensureRouterClockSynced({ readOnly: Boolean($session.readOnly) }).then((res) => {
-      if (res.status === 'corrected') toast(res.message, 'info');
-      else if (res.status === 'clock_suspect') toast(res.message, 'warning');
+    void refreshMeshMembership(true);
+    // Background work (12 h update check, clock check, fleet config audit) waits until the first
+    // screen has loaded and the browser is idle, so it does not compete with the page's own
+    // requests on the router's single rpcd.
+    deferredStart = whenSettled(() => {
+      stopAutoUpdate = startAutoUpdateLoop();
+      // Detect only: never change the router clock without an explicit user action.
+      void ensureRouterClockSynced({ readOnly: Boolean($session.readOnly), detectOnly: true }).then((res) => {
+        if (res.status === 'needs_sync' || res.status === 'clock_suspect') toast(res.message, 'warning');
+      });
+      void runFleetConfigAudit().catch(() => {});
     });
-    void runFleetConfigAudit().catch(() => {});
     if (typeof location !== 'undefined') {
       const sp = new URLSearchParams(location.search);
       if (sp.get('confirm') === '1') {
@@ -99,6 +127,7 @@
     clearInterval(reachTimer);
     detachGliders?.();
     detachPageIcons?.();
+    deferredStart?.();
     stopAutoUpdate?.();
     if (typeof window !== 'undefined') window.removeEventListener('beforeunload', onBeforeUnload);
   });
@@ -146,6 +175,11 @@
     wizard: () => import('../screens/SetupWizard.svelte')
   };
 
+  // Close the phone drawer whenever the route changes (back button, card links, palette).
+  $: $route, (sidebarOpen = false);
+
+  registerScreens(loaders);
+
   $: isHub = $route in HUBS;
   $: activePageId = isHub
     ? (HUBS[$route]?.tabs.some((t) => t.id === $routeTab) ? $routeTab : (HUBS[$route]?.tabs[0]?.id ?? $route))
@@ -154,7 +188,9 @@
   $: activePlugin = $plugins.find((p) => p.id === $route) || null;
 </script>
 
-<div class="app">
+<!-- While a change awaits Keep/Revert the page behind the dialog is inert: no clicks, no keyboard
+     focus, so nothing can trigger another save that would cancel the router's safety rollback. -->
+<div class="app" inert={$confirmState.active}>
   <div class="brandbar">
     <div class="logo"><svg width="22" height="22" aria-hidden="true"><use href="#i-flux" /></svg></div>
     <div class="brand-txt"><b>Flux</b><span>OpenWrt&nbsp;UI</span></div>
@@ -163,7 +199,7 @@
   <Topbar onMenu={() => (sidebarOpen = !sidebarOpen)} />
   <Sidebar open={sidebarOpen} onNavigate={() => (sidebarOpen = false)} />
 
-  <main bind:this={mainEl} class="main" data-page-id={activePageId}>
+  <main bind:this={mainEl} class="main" data-page-id={activePageId} use:autoLabelFormRows>
     {#if !$routerReachable}
       <div class="top-banner banner-crit" role="alert">
         <Icon name="i-warn" size={18} />
@@ -191,11 +227,7 @@
         {:else if isHub}
           <Hub hubId={$route} {loaders} />
         {:else if screenLoader}
-          {#await screenLoader()}
-            <div class="panel"><div class="panel-b" style="display:grid;gap:12px"><div class="skel" style="height:40px"></div><div class="skel" style="height:160px"></div></div></div>
-          {:then mod}
-            <svelte:component this={mod.default} />
-          {/await}
+          <LazyScreen id={$route} loader={screenLoader} />
         {:else if activePlugin}
           <PluginHost plugin={activePlugin} />
         {:else}

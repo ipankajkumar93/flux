@@ -18,6 +18,21 @@ export interface WanCfg {
   vlanId: string;
   macaddr: string;
   mtu: string;
+  /** Set when this WAN is a Wi-Fi client (sta) uplink: SSID it connects to. ISP VLAN, MAC clone
+   *  and PPPoE do not apply to it (the network section has no device; wireless owns the link). */
+  wifiUplink?: string;
+  /** The WAN section is disabled (access-point modes): internet arrives through the LAN instead. */
+  wanDisabled?: boolean;
+}
+
+/** SSID of the enabled Wi-Fi client (sta) interface attached to network `iface`, if any. */
+export function findWifiUplink(wirelessVals: Record<string, any>, iface: string): string {
+  for (const s of Object.values<any>(wirelessVals ?? {})) {
+    if (s?.['.type'] !== 'wifi-iface' || s.mode !== 'sta' || String(s.disabled ?? '0') === '1') continue;
+    const nets = Array.isArray(s.network) ? s.network.map(String) : String(s.network ?? '').split(/\s+/);
+    if (nets.includes(iface)) return String(s.ssid || 'Wi-Fi');
+  }
+  return '';
 }
 
 const text = (v: unknown): string => (v == null ? '' : String(Array.isArray(v) ? v[0] : v));
@@ -55,8 +70,12 @@ export async function resolveWanSection(client: UbusClient = defaultUbusClient):
 
 export async function loadWan(client: UbusClient = defaultUbusClient): Promise<WanCfg> {
   const iface = await resolveWanSection(client);
-  const r = await client.uciGet('network', iface).catch(() => ({ values: {} }));
+  const [r, w] = await Promise.all([
+    client.uciGet('network', iface).catch(() => ({ values: {} })),
+    client.call<any>('uci', 'get', { config: 'wireless' }).catch(() => null)
+  ]);
   const v = (r as any)?.values ?? r ?? {};
+  const wifiUplink = findWifiUplink(w?.values ?? {}, iface);
   const dev = text(v.device || v.ifname);
   const vm = dev.match(/^(.+)\.(\d+)$/);
   return {
@@ -72,7 +91,9 @@ export async function loadWan(client: UbusClient = defaultUbusClient): Promise<W
     device: vm ? vm[1] : dev,
     vlanId: vm ? vm[2] : '',
     macaddr: text(v.macaddr),
-    mtu: text(v.mtu)
+    mtu: text(v.mtu),
+    ...(wifiUplink ? { wifiUplink } : {}),
+    ...(text(v.disabled) === '1' ? { wanDisabled: true } : {})
   };
 }
 
@@ -97,12 +118,25 @@ export async function findActiveWanConflict(client: UbusClient = defaultUbusClie
 }
 
 export async function saveWan(c: WanCfg, client: UbusClient = defaultUbusClient): Promise<void> {
+  await stageWan(c, client);
+  await client.uciApplyRollback();
+}
+
+/** Validates and stages the WAN settings without applying (callers batch them into one apply). */
+export async function stageWan(c: WanCfg, client: UbusClient = defaultUbusClient): Promise<void> {
   const [netRes, ifaceDump] = await Promise.all([
     client.call<any>('uci', 'get', { config: 'network' }).catch(() => ({ values: {} })),
     client.call<any>('network.interface', 'dump').catch(() => null)
   ]);
   const netVals = netRes?.values ?? netRes ?? {};
   const iface = c.iface?.trim() || pickWanSection(netVals, ifaceDump);
+  const wl = await client.call<any>('uci', 'get', { config: 'wireless' }).catch(() => null);
+  if (findWifiUplink(wl?.values ?? {}, iface)) {
+    // Re-checked here (not only in the UI): these settings would be silently ignored on a Wi-Fi uplink.
+    if (c.vlanId.trim()) throw new Error('An ISP VLAN cannot be used on a Wi-Fi internet connection.');
+    if (c.macaddr.trim()) throw new Error('MAC cloning for a Wi-Fi internet connection is set in the Wi-Fi client settings, not here.');
+    if (c.proto === 'pppoe') throw new Error('PPPoE is not available on a Wi-Fi internet connection.');
+  }
 
   if (c.proto === 'static') {
     const clash = findSubnetClash(
@@ -116,7 +150,8 @@ export async function saveWan(c: WanCfg, client: UbusClient = defaultUbusClient)
       throw new Error(`WAN subnet ${c.ipaddr} overlaps ${clash.source} (${clash.ip}). Choose a different WAN IP or renumber ${clash.source}.`);
     }
   }
-  const values: Record<string, unknown> = { proto: c.proto, peerdns: c.peerdns ? '1' : '0' };
+  // peerdns defaults to on: write only the non-default, so Flux does not add noise to the config.
+  const values: Record<string, unknown> = { proto: c.proto, ...(c.peerdns ? {} : { peerdns: '0' }) };
   if (c.proto === 'pppoe') {
     values.username = c.username;
     values.password = c.password;
@@ -148,9 +183,9 @@ export async function saveWan(c: WanCfg, client: UbusClient = defaultUbusClient)
     await client.uciDelete('network', iface, 'gateway').catch(() => {});
   }
   if (!customDns || !customDns.length) await client.uciDelete('network', iface, 'dns').catch(() => {});
+  if (c.peerdns) await client.uciDelete('network', iface, 'peerdns').catch(() => {});
   if (!c.macaddr.trim()) await client.uciDelete('network', iface, 'macaddr').catch(() => {});
   if (!c.mtu.trim()) await client.uciDelete('network', iface, 'mtu').catch(() => {});
-  await client.uciApplyRollback();
 }
 
 export async function reconnectWan(iface?: string, client: UbusClient = defaultUbusClient): Promise<void> {

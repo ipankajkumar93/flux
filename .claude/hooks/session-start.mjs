@@ -28,7 +28,8 @@ const additionalContext = [
   '   - `openwrt-device-agnostic` to target standard OpenWrt + LuCI APIs dynamically (never device/vendor-specific logic).',
   '   - `openwrt-ubus-safety` for `src/lib/*`, ubus/UCI, rollback, validation, and `openwrt/files/usr/share/rpcd/acl.d/flux.json`.',
   '   - `flux-frontend-standards` for `src/screens/*`, `src/components/*`, CSS, accessibility, CSP/offline safety, and `<LuciMap>`.',
-  '   - `openwrt-verification-dod` before wrapping up (run `npm run check && npm run build:gz`, verify Definition of Done, label VERIFIED vs UNVERIFIED honestly).'
+  '   - `openwrt-verification-dod` before wrapping up (run `npm run check && npm run build:gz`, verify Definition of Done, label VERIFIED vs UNVERIFIED honestly).',
+  '   - `flux-code-quality` on every code edit: top priority for new AND touched existing code (single source of truth, explicit reactivity, tested pure helpers, no duplication).'
 ].join('\n');
 
 process.stdout.write(

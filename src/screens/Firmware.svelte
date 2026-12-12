@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
   import Modal from '../components/Modal.svelte';
@@ -134,7 +135,7 @@
   }
 </script>
 
-<div class="page-head"><div><div class="breadcrumb">System</div><h1>Firmware &amp; Backup</h1><p>Back up settings, upgrade OpenWRT firmware, or reset to factory defaults.</p></div></div>
+<div class="page-head"><div><div class="breadcrumb">{$pageMeta.crumb}</div><h1>{$pageMeta.title}</h1><p>Back up settings, upgrade OpenWrt firmware, or reset to factory defaults.</p></div></div>
 
 {#if loading}
   <div class="panel"><div class="panel-b" style="display:grid;gap:12px"><div class="skel" style="height:80px"></div><div class="skel" style="height:120px"></div></div></div>
@@ -164,11 +165,11 @@
         <div class="ctl"><button class="btn" on:click={doBackup} disabled={backupBusy}>{backupBusy ? 'Preparing…' : 'Download backup'}</button></div></div>
       {#if !$session.readOnly}
         <div class="form-row"><div class="lbl">Restore settings<Help text="Uploads a backup archive and applies it, then reboots." /></div>
-          <div class="ctl"><label class="btn" style="cursor:pointer">{restoreBusy ? 'Restoring…' : 'Choose backup…'}<input type="file" accept=".tar.gz,.tgz,.tar" on:change={pickRestore} disabled={restoreBusy} style="display:none" /></label></div></div>
+          <div class="ctl"><label class="btn" style="cursor:pointer">{restoreBusy ? 'Restoring…' : 'Choose backup…'}<input type="file" aria-label="Backup file" accept=".tar.gz,.tgz,.tar" on:change={pickRestore} disabled={restoreBusy} style="display:none" /></label></div></div>
         <details class="adv" style="margin-top:8px">
           <summary>Files preserved across backups &amp; upgrades (/etc/sysupgrade.conf)</summary>
           <div class="advb">
-            <textarea rows="4" bind:value={keepList} placeholder="/etc/custom/"></textarea>
+            <textarea rows="4" aria-label="Extra files and folders to keep" bind:value={keepList} placeholder="/etc/custom/"></textarea>
             <div class="form-actions"><button class="btn sm primary" on:click={saveKeep} disabled={busy}>Save keep-list</button></div>
           </div>
         </details>
@@ -189,7 +190,7 @@
         <p class="hint" style="margin:6px 0 0">The router is writing the image and will reboot.</p>
       {:else}
         <div class="form-row"><div class="lbl">Firmware image<Help text="The sysupgrade image for your exact model (*-sysupgrade.bin / .itb)." /></div>
-          <div class="ctl"><label class="btn" style="cursor:pointer">Choose file<input type="file" accept=".bin,.img,.gz,.itb" on:change={onFile} style="display:none" /></label>
+          <div class="ctl"><label class="btn" style="cursor:pointer">Choose file<input type="file" aria-label="Firmware image" accept=".bin,.img,.gz,.itb" on:change={onFile} style="display:none" /></label>
             <span class="hint" style="overflow-wrap:anywhere">{file ? file.name + (sizeStr ? ` · ${sizeStr}` : '') : 'No file chosen'}</span></div></div>
 
         {#if validMsg}
@@ -221,7 +222,7 @@
     <div class="panel" style="max-width:740px">
       <div class="panel-h"><h2>Factory Reset</h2></div>
       <div class="panel-b" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-        <span class="hint">Erase all custom settings, Wi-Fi names, and packages, restoring clean OpenWRT defaults.</span>
+        <span class="hint">Erase all custom settings, Wi-Fi names, and packages, restoring clean OpenWrt defaults.</span>
         <button class="btn danger" on:click={() => (resetOpen = true)}>Factory reset…</button>
       </div>
     </div>

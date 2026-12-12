@@ -70,7 +70,7 @@ Open **`https://<router-ip>/flux/`** and sign in with your router `root` passwor
 - **Security & Traffic:** Live throughput chart, `vnstat2` + `nlbwmon` history, CAKE SQM QoS, `fw4` zones/rules & hardware offloading, port forwarding, DMZ, UPnP, Adblock/BanIP, and weekly Parental Controls with per-AP attribution.
 - **VPN:** WireGuard server (browser keygen, QR + `.conf`), WireGuard/OpenVPN clients, policy routing (`pbr`), and Tailscale.
 - **System, Health & Fleet Updates:** Proactive **Config Health** audits & Bell notifications, **LED Configuration** (Night Mode, triggers, `netdev` interval/modes + LuCI Device picker), USB SMB/DLNA, Startup Services & Cron, Network Doctor, Ping/Traceroute/DNS, Firmware sysupgrade & backups, fleet-wide **Software** manager (`apk` updates across Gateway + Beacons), System/Kernel logs, and read-only (`flux-readonly`) support.
-- **Safety & Footprint:** Timed anti-lockout auto-rollback (`uci apply` + `uci confirm`), management-subnet/radio warnings, pending LuCI change detection, `Where to verify in LuCI` breadcrumbs on every screen, and a lightweight code-split static bundle built for low-flash routers.
+- **Safety & Footprint:** Timed anti-lockout auto-rollback (`uci apply` + `uci confirm`), management-subnet/radio warnings, pending LuCI change detection, `Where to verify in LuCI` breadcrumbs on every screen, and a lightweight code-split static bundle built for low-storage routers.
 
 ---
 

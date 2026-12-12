@@ -1,10 +1,14 @@
 <script lang="ts">
+  import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy, tick } from 'svelte';
   import { call } from '../lib/ubus';
   import { getLog, LOG_LEVELS, logLevelClass, logTimeMs, formatClock, type LogEntry } from '../lib/net';
   import Icon from '../components/Icon.svelte';
   import AutoRefreshBadge from '../components/AutoRefreshBadge.svelte';
   import LuciMap from '../components/LuciMap.svelte';
+
+  /** Poll period, shared by the timer and its <AutoRefreshBadge> countdown. */
+  const LOG_FOLLOW_MS = 3000;
 
   type Tab = 'syslog' | 'dmesg' | 'net';
   let tab: Tab = 'syslog';
@@ -100,15 +104,15 @@
     loadSyslog();
     timer = setInterval(() => {
       if (tab === 'syslog' && follow && (typeof document === 'undefined' || !document.hidden)) loadSyslog();
-    }, 3000);
+    }, LOG_FOLLOW_MS);
   });
   onDestroy(() => clearInterval(timer));
 </script>
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">Diagnostics &amp; Logs</div>
-    <h1>System Log</h1>
+    <div class="breadcrumb">{$pageMeta.crumb}</div>
+    <h1>{$pageMeta.title}</h1>
     <p>Live router messages, kernel log (dmesg), and ARP/routing tables.</p>
   </div>
 </div>
@@ -145,15 +149,15 @@
     <div class="panel-h" style="flex-wrap:wrap;gap:10px 12px">
       <h2>{tab === 'syslog' ? 'System Log' : 'Kernel Log'}</h2>
       <div class="log-tools">
-        <input type="text" bind:value={query} placeholder="Filter messages…" style="flex:1 1 160px;min-width:0" />
+        <input type="text" aria-label="Filter messages" bind:value={query} placeholder="Filter messages…" style="flex:1 1 160px;min-width:0" />
         {#if tab === 'syslog'}
-          <select bind:value={maxLevel} style="flex:0 1 auto">
+          <select aria-label="Log level" bind:value={maxLevel} style="flex:0 1 auto">
             <option value={7}>All levels</option>
             <option value={4}>Warnings &amp; errors</option>
             <option value={3}>Errors only</option>
           </select>
           <label class="followlbl"><input type="checkbox" bind:checked={follow} /> Follow</label>
-          <AutoRefreshBadge intervalLabel="3s" active={follow} updatedAt={lastLogAt} />
+          <AutoRefreshBadge intervalMs={LOG_FOLLOW_MS} active={follow} updatedAt={lastLogAt} />
         {/if}
         <button class="btn sm" on:click={() => (tab === 'syslog' ? loadSyslog() : loadDmesg())}><Icon name="i-refresh" size={14} /> Refresh</button>
         <button class="btn sm" on:click={copyVisible}>{copied ? 'Copied' : 'Copy'}</button>
@@ -192,8 +196,8 @@
 <LuciMap maxWidth="none" rows={tab === 'syslog'
   ? [{ what: 'System daemon logs (logread)', luci: 'Status → System Log' }]
   : tab === 'dmesg'
-  ? [{ what: 'Linux kernel ring buffer messages (dmesg)', luci: 'Status → Kernel Log' }]
-  : [{ what: 'ARP neighbor cache & active IPv4 routing table', luci: 'Status → Routes', config: '/proc/net/arp' }]} />
+  ? [{ what: 'Linux kernel ring buffer messages (dmesg)', luci: 'Status → System Log → Kernel Log' }]
+  : [{ what: 'ARP neighbor cache & active IPv4 routing table', luci: 'Status → Routing', config: '/proc/net/arp' }]} />
 
 <style>
   .log-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-left: auto; flex: 1 1 320px; justify-content: flex-end; }

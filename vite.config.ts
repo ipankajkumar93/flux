@@ -6,6 +6,9 @@ import { Agent } from 'node:https';
 // During `npm run dev`, forward /ubus to a real router so you can develop
 // against live data. Point it at your router:  ROUTER=192.168.1.1 npm run dev
 const ROUTER = process.env.ROUTER || '192.168.1.1';
+// `npm run dev` alone uses the built-in mock router. Naming a ROUTER means "use that router":
+// switch the mock off (Vite exposes process.env VITE_* to import.meta.env), unless VITE_MOCK is set.
+if (process.env.ROUTER && process.env.VITE_MOCK === undefined) process.env.VITE_MOCK = 'false';
 
 // Without an agent the proxy sends "Connection: close", so every ubus call
 // costs the router a full TLS handshake (~150 ms CPU on a small single-core

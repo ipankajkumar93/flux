@@ -1,22 +1,25 @@
 <script lang="ts">
+  import { pageMeta } from '../lib/stores';
   import { onMount } from 'svelte';
   import Icon from '../components/Icon.svelte';
-  import { runChecks, overall, type Finding, type Severity } from '../lib/doctor';
+  import { runDoctor, overall, type Finding, type Severity } from '../lib/doctor';
   import { go } from '../lib/stores';
   import LuciMap from '../components/LuciMap.svelte';
 
   let findings: Finding[] = [];
   let busy = true;
 
-  async function run() {
+  // Opening the page runs the checks without the third-party public-IP lookup (CGNAT check
+  // uses an IP you already looked up); pressing "Re-run" is the explicit action that allows it.
+  async function run(allowPublicIpLookup = false) {
     busy = true;
     try {
-      findings = await runChecks();
+      findings = await runDoctor(0, { allowPublicIpLookup });
     } finally {
       busy = false;
     }
   }
-  onMount(run);
+  onMount(() => run(false));
 
   $: status = overall(findings);
   $: issueCount = findings.filter((f) => f.severity !== 'ok').length;
@@ -32,11 +35,11 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">Diagnostics &amp; Logs</div>
-    <h1>Network Doctor</h1>
+    <div class="breadcrumb">{$pageMeta.crumb}</div>
+    <h1>{$pageMeta.title}</h1>
     <p>A quick, read-only health check of your router. Nothing is changed.</p>
   </div>
-  <button class="btn" on:click={run} disabled={busy}>{busy ? 'Checking…' : 'Re-run'}</button>
+  <button class="btn" on:click={() => run(true)} disabled={busy}>{busy ? 'Checking…' : 'Re-run'}</button>
 </div>
 
 <div class="panel">

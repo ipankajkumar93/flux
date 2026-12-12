@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { pageMeta } from '../lib/stores';
   import Help from '../components/Help.svelte';
   import Icon from '../components/Icon.svelte';
   import PasswordInput from '../components/PasswordInput.svelte';
@@ -43,7 +44,7 @@
   function bars(n: number) { return [1, 2, 3, 4].map((i) => i <= n); }
 </script>
 
-<div class="page-head"><div><div class="breadcrumb">General</div><h1>Extend Wi-Fi</h1><p>Connect this router to a Wi-Fi network you already have, to extend its reach.</p></div></div>
+<div class="page-head"><div><div class="breadcrumb">{$pageMeta.crumb}</div><h1>{$pageMeta.title}</h1><p>Connect this router to a Wi-Fi network you already have, to extend its reach.</p></div></div>
 
 <div class="panel" style="max-width:660px"><div class="panel-b">
   {#if step === 'scan'}
@@ -83,7 +84,7 @@
 
 <LuciMap maxWidth="660px" rows={[
   { what: 'Wireless uplink client (STA) interface', luci: 'Network → Wireless → [Radio] → [Client SSID] → Edit', config: '/etc/config/wireless' },
-  { what: 'WWAN DHCP uplink interface & WAN firewall zone assignment', luci: 'Network → Interfaces → wwan & Network → Firewall → Zones (wan)', config: '/etc/config/network · /etc/config/firewall' }
+  { what: 'WWAN DHCP uplink interface & WAN firewall zone assignment', luci: 'Network → Interfaces → wwan & Network → Firewall → General Settings (Zones: wan)', config: '/etc/config/network · /etc/config/firewall' }
 ]} />
 
 <style>.big-ic{width:70px;height:70px;border-radius:50%;background:rgba(23,178,106,.14);display:grid;place-items:center}</style>

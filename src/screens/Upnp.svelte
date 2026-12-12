@@ -1,10 +1,12 @@
 <script lang="ts">
+  import NotInstalled from '../components/NotInstalled.svelte';
+  import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import { loadUpnp, saveUpnp, type UpnpState } from '../lib/upnp';
   import { toast } from '../lib/toast';
-  import { go, session } from '../lib/stores';
+  import { session } from '../lib/stores';
   import { registerUnsavedGuard } from '../lib/unsaved';
 
   let state: UpnpState | null = null;
@@ -46,18 +48,14 @@
   }));
 </script>
 
-<div class="page-head"><div><div class="breadcrumb">Security &amp; Firewall</div><h1>UPnP</h1><p>Let games and apps open ports automatically, and inspect active leases.</p></div></div>
+<div class="page-head"><div><div class="breadcrumb">{$pageMeta.crumb}</div><h1>{$pageMeta.title}</h1><p>Let games and apps open ports automatically, and inspect active leases.</p></div></div>
 
 {#if loading}
   <div class="panel"><div class="panel-b" style="display:grid;gap:12px"><div class="skel" style="height:80px"></div></div></div>
 {:else if error || !state}
   <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit);margin:0 0 14px">{error}</p><button class="btn primary" on:click={load}>Retry</button></div></div>
 {:else if !state.installed}
-  <div class="panel" style="max-width:720px"><div class="panel-b">
-    <p style="margin:0 0 6px"><b>UPnP isn't installed yet.</b></p>
-    <p class="hint" style="margin:0 0 14px">Install <span class="mono">miniupnpd-nftables</span> from Software to enable automatic port opening.</p>
-    <button class="btn primary" on:click={() => go('software')}>Open Software ›</button>
-  </div></div>
+  <NotInstalled feature="UPnP" pkg="miniupnpd-nftables" then="then come back here to turn on automatic port opening." />
 {:else}
   <div class="panel" style="max-width:740px;margin-bottom:16px">
     <div class="panel-h">
@@ -114,6 +112,6 @@
   {/if}
 
   <LuciMap maxWidth="740px" rows={[
-    { what: 'Automatic UPnP port mapping, secure mode & active leases', luci: 'Services → UPnP', config: '/etc/config/upnpd' }
+    { what: 'Automatic UPnP port mapping, secure mode & active leases', luci: 'Services → UPnP IGD & PCP', config: '/etc/config/upnpd' }
   ]} />
 {/if}

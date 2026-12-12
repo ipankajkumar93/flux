@@ -113,7 +113,7 @@ export const HUBS: Record<string, { title: string; tabs: HubTab[] }> = {
     title: 'Storage & Services',
     tabs: [
       { id: 'usb', label: 'USB Storage' },
-      { id: 'services', label: 'Services & Cron' }
+      { id: 'services', label: 'Services & Tasks' }
     ]
   },
   'hub-diag': {
@@ -176,7 +176,7 @@ export const QUICK_PAGES: QuickPage[] = [
   { id: 'vpn', label: 'VPN (WireGuard & OpenVPN)', pageTitle: 'WireGuard & OpenVPN', icon: 'i-vpn', cat: 'VPN' },
   { id: 'tailscale', label: 'Tailscale', icon: 'i-vpn', cat: 'VPN' },
   { id: 'usb', label: 'USB Storage & Sharing', pageTitle: 'USB Storage', icon: 'i-pkg', cat: 'Storage' },
-  { id: 'services', label: 'Startup Services & Cron', pageTitle: 'Services & Cron', icon: 'i-services', cat: 'Storage' },
+  { id: 'services', label: 'Startup Services & Scheduled Tasks', pageTitle: 'Services & Tasks', icon: 'i-services', cat: 'Storage' },
   { id: 'doctor', label: 'Network Doctor', icon: 'i-shield', cat: 'System' },
   { id: 'health', label: 'Config Health', pageTitle: 'Config Health', icon: 'i-shield', cat: 'System' },
   { id: 'diag', label: 'Diagnostics (Ping / Traceroute / DNS)', pageTitle: 'Diagnostics', icon: 'i-diag', cat: 'System' },
@@ -260,3 +260,42 @@ export function resolveRoute(id: string, tab = ''): { id: string; tab: string } 
   }
   return { id, tab };
 }
+
+/**
+ * Breadcrumb and page title for a route, taken from the navigation itself so every page names
+ * itself exactly as the sidebar/tab the user clicked (one source of truth, never hand-typed).
+ * Hub tabs: breadcrumb = the hub, title = the tab. Other pages: breadcrumb = sidebar group.
+ */
+export function pageMetaFor(route: string, tab = ''): { crumb: string; title: string } {
+  const hub = HUBS[route];
+  if (hub) {
+    const t = hub.tabs.find((x) => x.id === tab) ?? hub.tabs[0];
+    return { crumb: hub.title, title: t?.label ?? hub.title };
+  }
+  for (const g of nav) {
+    const it = g.items.find((i) => i.id === route);
+    if (it) return { crumb: g.label, title: it.label };
+  }
+  return { crumb: '', title: '' };
+}
+
+/**
+ * Pages that only do something on the router that routes the network. On an Adopted AP (DHCP and
+ * firewall off, bridged to the Gateway) they show "Managed by Gateway" with the reason instead of
+ * settings that would be ignored or would break the mesh (e.g. a second Guest network with no DHCP).
+ */
+export const GATEWAY_ONLY_PAGES: Record<string, string> = {
+  guest: 'Guest Wi-Fi is created on the Gateway and synced to this access point.',
+  iot: 'IoT Wi-Fi is created on the Gateway and synced to this access point.',
+  extend: 'This router is wired to the Gateway as an access point, so it does not extend another Wi-Fi.',
+  apmode: "This router's mode is set from the Gateway (Beacons, then Manage). To use it on its own, leave the mesh in Mesh Wi-Fi first.",
+  segments: 'Network segments (VLANs) are created on the Gateway; this access point only carries them.',
+  dualwan: 'Internet connections are handled by the Gateway.',
+  ddns: 'Dynamic DNS runs on the Gateway, which holds the internet connection.',
+  qos: 'Smart Queue runs on the Gateway, where the internet connection is.',
+  portfwd: 'Port forwarding is done by the Gateway, which faces the internet.',
+  dmz: 'DMZ is set on the Gateway, which faces the internet.',
+  upnp: 'UPnP runs on the Gateway, which faces the internet.',
+  firewall: "This access point's firewall is off; the Gateway's firewall protects every device.",
+  aiprotect: 'Ad and threat blocking runs on the Gateway, which answers DNS for every device.'
+};

@@ -51,7 +51,7 @@
     busy = true;
     try {
       await stageUciOps(ops);
-      await applyWithRollback('Enable VLAN mode', 30, {
+      await applyWithRollback('Enable VLAN mode', 60, {
         onKeep: () => onDone(),
         onRevert: () => {
           toast.warn('VLAN mode change reverted automatically to keep router reachable.');
@@ -76,7 +76,7 @@
 <Modal
   {open}
   title="Enable VLAN Mode on {inventory.bridgeDevice}"
-  confirmLabel="Enable with 30s Rollback"
+  confirmLabel="Enable with 60s Rollback"
   cancelLabel="Cancel"
   {busy}
   onConfirm={() => { void handleConfirm(); }}
@@ -110,7 +110,7 @@
       </div>
       <div class="ro-row">
         <span class="ro-tag">Safety</span>
-        <span class="ro-val">30-second auto-rollback automatically reverts if contact is lost</span>
+        <span class="ro-val">60-second auto-rollback automatically reverts if contact is lost</span>
       </div>
     </div>
 

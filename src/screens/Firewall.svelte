@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
   import Modal from '../components/Modal.svelte';
@@ -10,7 +11,7 @@
     type FwDefaults, type FwZone, type FwForward, type FwRule, type Policy
   } from '../lib/firewall';
   import { isIpv4, isMac, isPortOrRange } from '../lib/validate';
-  import { toast } from '../lib/toast';
+  import { failText, toast } from '../lib/toast';
   import { startRollbackConfirm } from '../lib/confirm';
   import { session } from '../lib/stores';
   import { registerUnsavedGuard } from '../lib/unsaved';
@@ -24,6 +25,7 @@
   let loading = true;
   let error = '';
   let busy = false;
+  let removeTarget: FwRule | null = null;
   const POLICIES: Policy[] = ['ACCEPT', 'REJECT', 'DROP'];
   const PROTOS = [
     { v: 'all', label: 'Any' },
@@ -86,7 +88,7 @@
         onRevert: load
       });
       return true;
-    } catch { toast('Could not apply changes', 'error'); return false; }
+    } catch (e) { toast(failText('Could not apply changes', e), 'error'); return false; }
     finally { busy = false; }
   }
   async function applyDefaults(): Promise<boolean> {
@@ -98,7 +100,7 @@
       toast('Firewall performance & hardening updated');
       return true;
     }
-    catch { toast('Could not update firewall defaults', 'error'); return false; }
+    catch (e) { toast(failText('Could not update firewall defaults', e), 'error'); return false; }
     finally { busy = false; }
   }
   async function addFwd() {
@@ -107,7 +109,7 @@
     try {
       await addForwarding(fwdSrc, fwdDest);
       startRollbackConfirm(`Zone forwarding ${fwdSrc} → ${fwdDest}`, { onKeep: load, onRevert: load });
-    } catch { toast('Could not add zone forwarding', 'error'); }
+    } catch (e) { toast(failText('Could not add zone forwarding', e), 'error'); }
     finally { busy = false; }
   }
   async function delFwd(id: string) {
@@ -115,7 +117,7 @@
     try {
       await deleteForwarding(id);
       startRollbackConfirm('Removed zone forwarding', { onKeep: load, onRevert: load });
-    } catch { toast('Could not remove forwarding', 'error'); }
+    } catch (e) { toast(failText('Could not remove forwarding', e), 'error'); }
     finally { busy = false; }
   }
 
@@ -131,7 +133,7 @@
       await load();
       startRollbackConfirm(`Firewall rule "${label}"`, { warnings, onKeep: load, onRevert: load });
       return true;
-    } catch { toast('Could not save the rule', 'error'); return false; }
+    } catch (e) { toast(failText('Could not save the rule', e), 'error'); return false; }
     finally { busy = false; }
   }
   async function saveDraft(skipPrompt = false): Promise<boolean> {
@@ -182,17 +184,18 @@
       await load();
       startRollbackConfirm(`Firewall rule "${r.name || 'Unnamed'}"`, { warnings: warns, onKeep: load, onRevert: load });
     }
-    catch { toast('Could not update rule', 'error'); }
+    catch (e) { toast(failText('Could not update rule', e), 'error'); }
     finally { busy = false; }
   }
   async function removeRule(r: FwRule) {
     busy = true;
     try {
       await deleteRule(r.id);
+      removeTarget = null;
       await load();
       startRollbackConfirm(`Removed rule "${r.name || 'Unnamed'}"`, { onKeep: load, onRevert: load });
     }
-    catch { toast('Could not remove rule', 'error'); }
+    catch (e) { toast(failText('Could not remove rule', e), 'error'); }
     finally { busy = false; }
   }
   async function moveRule(idx: number, dir: -1 | 1) {
@@ -206,13 +209,13 @@
       await load();
       startRollbackConfirm('Traffic rule order', { onKeep: load, onRevert: load });
     }
-    catch { toast('Could not reorder rules', 'error'); }
+    catch (e) { toast(failText('Could not reorder rules', e), 'error'); }
     finally { busy = false; }
   }
 </script>
 
 <div class="page-head">
-  <div><div class="breadcrumb">Security &amp; Firewall</div><h1>Firewall</h1><p>Control traffic between your networks and the internet, plus hardware/software flow offloading.</p></div>
+  <div><div class="breadcrumb">{$pageMeta.crumb}</div><h1>{$pageMeta.title}</h1><p>Control traffic between your networks and the internet, plus hardware/software flow offloading.</p></div>
 </div>
 
 {#if loading}
@@ -222,17 +225,17 @@
 {:else}
   <!-- Compact Zone Matrix -->
   <div class="panel" style="margin-bottom:18px">
-    <div class="panel-h"><h2>Network Zones</h2><span class="statechip st-ok">{zones.length} fw4 zones</span></div>
+    <div class="panel-h"><h2>Network Zones</h2><span class="statechip st-ok">{zones.length} {zones.length === 1 ? 'zone' : 'zones'}</span></div>
     <div class="tbl-desktop" style="overflow-x:auto"><table class="clients">
       <thead><tr><th>Zone (Networks)</th><th>Incoming</th><th>Outgoing</th><th>Forward</th><th>NAT (Masq)</th><th style="text-align:right"></th></tr></thead>
       <tbody>
         {#each zones as z, i}
           <tr style="cursor:default">
             <td><span class="chip">{z.name}</span><div class="hint mono">{z.networks.join(', ') || 'none'}</div></td>
-            <td><select bind:value={zones[i].input} disabled={$session.readOnly}>{#each POLICIES as p}<option value={p}>{p}</option>{/each}</select></td>
-            <td><select bind:value={zones[i].output} disabled={$session.readOnly}>{#each POLICIES as p}<option value={p}>{p}</option>{/each}</select></td>
-            <td><select bind:value={zones[i].forward} disabled={$session.readOnly}>{#each POLICIES as p}<option value={p}>{p}</option>{/each}</select></td>
-            <td><label class="toggle"><input type="checkbox" bind:checked={zones[i].masq} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></td>
+            <td><select aria-label="{z.name} incoming" bind:value={zones[i].input} disabled={$session.readOnly}>{#each POLICIES as p}<option value={p}>{p}</option>{/each}</select></td>
+            <td><select aria-label="{z.name} outgoing" bind:value={zones[i].output} disabled={$session.readOnly}>{#each POLICIES as p}<option value={p}>{p}</option>{/each}</select></td>
+            <td><select aria-label="{z.name} forward" bind:value={zones[i].forward} disabled={$session.readOnly}>{#each POLICIES as p}<option value={p}>{p}</option>{/each}</select></td>
+            <td><label class="toggle"><input type="checkbox" aria-label="{z.name} NAT (masquerade)" bind:checked={zones[i].masq} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></td>
             <td style="text-align:right">
               {#if !$session.readOnly}
                 <button class="btn sm primary" on:click={() => applyZone(i)} disabled={!dirty(i) || busy}>Apply</button>
@@ -276,9 +279,9 @@
       </div>
       {#if !$session.readOnly && zones.length >= 2}
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <select bind:value={fwdSrc}>{#each zones as z}<option value={z.name}>{z.name}</option>{/each}</select>
+          <select aria-label="Forward from zone" bind:value={fwdSrc}>{#each zones as z}<option value={z.name}>{z.name}</option>{/each}</select>
           <span class="hint">→</span>
-          <select bind:value={fwdDest}>{#each zones as z}<option value={z.name}>{z.name}</option>{/each}</select>
+          <select aria-label="Forward to zone" bind:value={fwdDest}>{#each zones as z}<option value={z.name}>{z.name}</option>{/each}</select>
           <button class="btn sm" on:click={addFwd} disabled={busy}>+ Allow forwarding</button>
         </div>
       {/if}
@@ -300,20 +303,20 @@
         <tbody>
           {#if draft}
             <tr>
-              <td><input type="text" bind:value={draft.name} placeholder="e.g. Allow SSH" style="min-width:130px" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void saveDraft(); } }} /></td>
+              <td><input type="text" aria-label="Rule name" bind:value={draft.name} placeholder="e.g. Allow SSH" style="min-width:130px" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void saveDraft(); } }} /></td>
               <td>
-                <select bind:value={draft.src}><option value="">any (all zones)</option>{#each zones as z}<option value={z.name}>{z.name}</option>{/each}</select>
+                <select aria-label="From zone" bind:value={draft.src}><option value="">any (all zones)</option>{#each zones as z}<option value={z.name}>{z.name}</option>{/each}</select>
                 →
-                <select bind:value={draft.dest}><option value="">router (this device)</option>{#each zones as z}<option value={z.name}>{z.name}</option>{/each}</select>
+                <select aria-label="To zone" bind:value={draft.dest}><option value="">router (this device)</option>{#each zones as z}<option value={z.name}>{z.name}</option>{/each}</select>
               </td>
               <td>
-                <select bind:value={draft.proto}>
+                <select aria-label="Protocol" bind:value={draft.proto}>
                   {#each PROTOS as p}<option value={p.v}>{p.label}</option>{/each}
                   {#if draft.proto && !PROTOS.some((p) => p.v === draft?.proto)}<option value={draft.proto}>{draft.proto}</option>{/if}
                 </select>
                 <div style="margin-top:6px"><TagInput bind:value={draft.destPort} sep=" " placeholder="Ports (e.g. 80, 443)" validate={isPortOrRange} compact /></div>
               </td>
-              <td><select bind:value={draft.target}>{#each POLICIES as p}<option value={p}>{p}</option>{/each}</select></td>
+              <td><select aria-label="Action" bind:value={draft.target}>{#each POLICIES as p}<option value={p}>{p}</option>{/each}</select></td>
               <td style="text-align:right;white-space:nowrap">
                 <button class="btn sm primary" on:click={() => void saveDraft()} disabled={busy}>Save</button>
                 <button class="btn icon-only ghost" on:click={() => { draft = null; editId = null; }} disabled={busy}>✕</button>
@@ -323,8 +326,8 @@
               <td class="hint">Limit source</td>
               <td colspan="4">
                 <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start">
-                  <input type="text" class="mono" bind:value={draft.srcMac} placeholder="MAC (AA:BB:CC:DD:EE:FF)" style="flex:1 1 160px;min-width:0" spellcheck="false" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void saveDraft(); } }} />
-                  <input type="text" class="mono" bind:value={draft.srcIp} placeholder="IP or CIDR" style="flex:1 1 130px;min-width:0" spellcheck="false" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void saveDraft(); } }} />
+                  <input type="text" class="mono" bind:value={draft.srcMac} aria-label="Source MAC" placeholder="MAC (AA:BB:CC:DD:EE:FF)" style="flex:1 1 160px;min-width:0" spellcheck="false" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void saveDraft(); } }} />
+                  <input type="text" class="mono" bind:value={draft.srcIp} aria-label="Source IP or CIDR" placeholder="IP or CIDR" style="flex:1 1 130px;min-width:0" spellcheck="false" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void saveDraft(); } }} />
                   <TagInput bind:value={draft.srcPort} sep=" " placeholder="Source ports (e.g. 1024-65535)" validate={isPortOrRange} compact />
                 </div>
               </td>
@@ -345,7 +348,7 @@
                   <button class="btn icon-only ghost" on:click={() => moveRule(idx, 1)} disabled={busy || idx === rules.length - 1} title="Move down">↓</button>
                   <button class="btn sm" on:click={() => editRule(r)} disabled={busy}>Edit</button>
                   <button class="btn sm" on:click={() => toggleRule(r)} disabled={busy}>{r.enabled ? 'Disable' : 'Enable'}</button>
-                  <button class="btn icon-only ghost" on:click={() => removeRule(r)} disabled={busy} title="Delete">✕</button>
+                  <button class="btn icon-only ghost" on:click={() => (removeTarget = r)} disabled={busy} title="Delete" aria-label="Delete rule {r.name || 'Unnamed'}">✕</button>
                 {/if}
               </td>
             </tr>
@@ -359,14 +362,14 @@
         {#if draft}
           <div class="mcard sel">
             <div class="mcard-h"><b>{editId ? 'Edit Rule' : 'New Traffic Rule'}</b></div>
-            <input type="text" bind:value={draft.name} placeholder="Rule name (e.g. Allow SSH)" />
+            <input type="text" aria-label="Rule name" bind:value={draft.name} placeholder="Rule name (e.g. Allow SSH)" />
             <div class="fw-zgrid">
               <label class="fw-zf"><span class="hint">From zone</span><select bind:value={draft.src}><option value="">any</option>{#each zones as z}<option value={z.name}>{z.name}</option>{/each}</select></label>
               <label class="fw-zf"><span class="hint">To zone</span><select bind:value={draft.dest}><option value="">router</option>{#each zones as z}<option value={z.name}>{z.name}</option>{/each}</select></label>
               <label class="fw-zf"><span class="hint">Action</span><select bind:value={draft.target}>{#each POLICIES as p}<option value={p}>{p}</option>{/each}</select></label>
             </div>
             <div class="fw-zgrid">
-              <label class="fw-zf"><span class="hint">Protocol</span><select bind:value={draft.proto}>{#each PROTOS as p}<option value={p.v}>{p.label}</option>{/each}</select></label>
+              <label class="fw-zf"><span class="hint">Protocol</span><select aria-label="Protocol" bind:value={draft.proto}>{#each PROTOS as p}<option value={p.v}>{p.label}</option>{/each}</select></label>
               <div class="fw-zf" style="grid-column:span 2"><span class="hint">Dest ports</span><TagInput bind:value={draft.destPort} sep=" " placeholder="80, 443" validate={isPortOrRange} compact /></div>
             </div>
             <div class="mcard-actions">
@@ -395,7 +398,7 @@
                 <button class="btn sm" on:click={() => toggleRule(r)} disabled={busy}>{r.enabled ? 'Disable' : 'Enable'}</button>
                 <button class="btn icon-only ghost" on:click={() => moveRule(idx, -1)} disabled={busy || idx === 0} title="Move up">↑</button>
                 <button class="btn icon-only ghost" on:click={() => moveRule(idx, 1)} disabled={busy || idx === rules.length - 1} title="Move down">↓</button>
-                <button class="btn icon-only ghost" on:click={() => removeRule(r)} disabled={busy} title="Delete">✕</button>
+                <button class="btn icon-only ghost" on:click={() => (removeTarget = r)} disabled={busy} title="Delete" aria-label="Delete rule {r.name || 'Unnamed'}">✕</button>
               </div>
             {/if}
           </div>
@@ -428,7 +431,7 @@
   {/if}
 
   <LuciMap maxWidth="none" rows={[
-    { what: 'Zone policies, masquerading & inter-zone forwarding', luci: 'Network → Firewall → Zones', config: '/etc/config/firewall' },
+    { what: 'Zone policies, masquerading & inter-zone forwarding', luci: 'Network → Firewall → General Settings (Zones)', config: '/etc/config/firewall' },
     { what: 'Custom traffic rules (allow/reject/drop, reorder, delete)', luci: 'Network → Firewall → Traffic Rules', config: '/etc/config/firewall' },
     { what: 'Flow offloading, SYN-flood protection & drop invalid packets', luci: 'Network → Firewall → General Settings', config: '/etc/config/firewall' }
   ]} />
@@ -459,3 +462,14 @@
   tr.srcrow td { border-top: 0; padding-top: 0; }
   tr.srcrow input { margin-right: 6px; }
 </style>
+
+<Modal
+  open={!!removeTarget}
+  title="Delete firewall rule?"
+  message={removeTarget ? `Delete "${removeTarget.name || 'Unnamed'}"? Traffic it ${removeTarget.target === 'ACCEPT' ? 'allowed will fall back to the zone defaults (often blocked)' : 'blocked will be allowed again by the zone defaults'}. You can undo it from the rollback timer.` : ''}
+  confirmLabel="Delete rule"
+  danger={true}
+  {busy}
+  onConfirm={async () => { if (removeTarget) await removeRule(removeTarget); }}
+  onCancel={() => { removeTarget = null; }}
+/>

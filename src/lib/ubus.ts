@@ -15,7 +15,30 @@ import { session, reloginRequired, routerReachable, stagedCount, externalUciConf
 const SESSION_KEY = 'flux-session';
 const DEFAULT_TIMEOUT_MS = 15_000;
 
+/**
+ * One-time session hand-off after a move to a new origin (HTTP->HTTPS redirect, LAN IP change).
+ * rpcd only accepts `uci confirm` from the session that applied, and sessionStorage is
+ * per-origin, so confirm.ts appends the token as `?flux_sid=`. Strip it from the URL at once.
+ */
+function consumeHandoffSession(): string | null {
+  try {
+    if (typeof location === 'undefined' || !location.search) return null;
+    const sp = new URLSearchParams(location.search);
+    const sid = sp.get('flux_sid');
+    if (sid === null) return null;
+    sp.delete('flux_sid');
+    const qs = sp.toString();
+    history.replaceState(null, '', `${location.pathname}${qs ? `?${qs}` : ''}${location.hash}`);
+    if (!/^[0-9a-f]{32}$/.test(sid) || /^0+$/.test(sid)) return null;
+    sessionStorage.setItem(SESSION_KEY, sid);
+    return sid;
+  } catch {
+    return null;
+  }
+}
+
 function loadSession(): string {
+  if (!MOCK_ENABLED) consumeHandoffSession();
   try {
     const id = sessionStorage.getItem(SESSION_KEY);
     if (id && /^[0-9a-f]{32}$/.test(id)) return id;
@@ -324,6 +347,29 @@ export function setVolatileGatewayPassword(password: string): void {
   if (volatileCreds) volatileCreds = { ...volatileCreds, password };
 }
 
+/**
+ * Check the signed-in user's password WITHOUT touching the current session (a separate, short-lived
+ * probe login), then keep it in memory like a fresh sign-in does. Used after a page reload, when
+ * the session survives but the memory-only password does not (e.g. to build a password-sync join
+ * code). Never stored anywhere else.
+ */
+export async function confirmAdminPassword(password: string): Promise<boolean> {
+  if (!password) return false;
+  const username = get(session)?.username || volatileCreds?.username || 'root';
+  if (MOCK_ENABLED) {
+    volatileCreds = { username, password };
+    return true;
+  }
+  const json = await fetchJson(
+    { jsonrpc: '2.0', id: rpcId++, method: 'call', params: [NULL_SESSION, 'session', 'login', { username, password, timeout: 10 }] },
+    DEFAULT_TIMEOUT_MS
+  ).catch(() => null);
+  let ok = false;
+  try { ok = Boolean((unwrapRpcReply(json) as LoginResult)?.ubus_rpc_session); } catch { ok = false; }
+  if (ok) volatileCreds = { username, password };
+  return ok;
+}
+
 export function registerLogoutHook(fn: () => void): void {
   if (!logoutHooks.includes(fn)) logoutHooks.push(fn);
 }
@@ -375,6 +421,88 @@ export function uciGet(config: string, section?: string, option?: string) {
 
 const staged = new Set<string>();
 let mutationOps = 0;
+
+// ---- Pending-rollback guard -------------------------------------------------
+// rpcd keeps ONE rollback window per router. While it is open:
+//   * a plain `uci apply` (no rollback) purges the rollback snapshot and applies nothing, so the
+//     pending change (often network/firewall) can no longer roll back;
+//   * a `uci commit` is silently overwritten when the rollback fires;
+//   * another rollback-apply is refused with PERMISSION_DENIED.
+// Each client therefore remembers the window it armed and refuses those writes until the
+// window is confirmed, rolled back, or has expired. (Windows armed by LuCI or another browser
+// session cannot be seen from here: rpcd has no read-only "is a rollback pending" query.)
+export const ROLLBACK_PENDING_CODE = -2;
+
+export function rollbackPendingError(remainingSec: number): UbusError {
+  return new UbusError(
+    ROLLBACK_PENDING_CODE,
+    `Another change is still waiting for you to press Keep or Revert${remainingSec > 0 ? ` (about ${remainingSec}s left)` : ''}. ` +
+      'Finish that first, then save again: saving now would cancel its automatic safety rollback.'
+  );
+}
+
+interface RollbackTracker {
+  arm(timeoutSec: number): void;
+  clear(): void;
+  remainingSec(): number;
+  assertNone(): void;
+}
+
+function createRollbackTracker(storageKey?: string): RollbackTracker {
+  let until = 0;
+  const persist = () => {
+    if (!storageKey) return;
+    try {
+      if (until) sessionStorage.setItem(storageKey, String(until));
+      else sessionStorage.removeItem(storageKey);
+    } catch { /* storage unavailable */ }
+  };
+  if (storageKey) {
+    try {
+      const v = Number(sessionStorage.getItem(storageKey));
+      if (Number.isFinite(v) && v > Date.now()) until = v;
+    } catch { /* storage unavailable */ }
+  }
+  const t: RollbackTracker = {
+    // Small grace period: rpcd's timer starts when it receives the call, slightly after we send it.
+    arm(timeoutSec) { until = Date.now() + Math.max(1, timeoutSec) * 1000 + 3000; persist(); },
+    clear() { until = 0; persist(); },
+    remainingSec() {
+      if (until && Date.now() >= until) t.clear();
+      return until ? Math.ceil((until - Date.now()) / 1000) : 0;
+    },
+    assertNone() {
+      const left = t.remainingSec();
+      if (left > 0) throw rollbackPendingError(left);
+    }
+  };
+  return t;
+}
+
+const localRollback = createRollbackTracker(MOCK_ENABLED ? undefined : 'flux-rollback-pending');
+
+/** Seconds left on a rollback window armed by this browser tab on the local router (0 = none). */
+export function pendingRollbackSeconds(): number {
+  return localRollback.remainingSec();
+}
+
+let rollbackGuardEnabled = true;
+
+/**
+ * Test hook: forget the local rollback window and optionally switch the guard off. Legacy unit
+ * tests chain several rollback-applies without confirming (real rpcd would refuse that too);
+ * the guard's own tests turn it back on.
+ */
+export function resetRollbackGuard(enabled = true): void {
+  rollbackGuardEnabled = enabled;
+  localRollback.clear();
+}
+
+/** Run `fn` only when no rollback window is open, inside the staged-transaction error handling. */
+async function guarded<T>(tracker: RollbackTracker, fn: () => Promise<T>): Promise<T> {
+  if (rollbackGuardEnabled) tracker.assertNone();
+  return fn();
+}
 
 function updateStagedStore() {
   stagedCount.set(staged.size ? Math.max(mutationOps, staged.size) : 0);
@@ -468,6 +596,11 @@ async function applyStaged<T>(op: Promise<T>, skipDiscardOnNetErr = false): Prom
     if (errorCode(e) === 5) {
       throw new UbusError(5, 'No pending configuration changes to apply.');
     }
+    if (errorCode(e) === 6) {
+      // rpcd allows one rollback-protected apply at a time per router; another session's change
+      // (another tab, LuCI) still waiting for Keep/Revert refuses ours (seen on hardware, 25.12.6).
+      throw new UbusError(6, 'The router is still waiting for an earlier change to be kept or reverted (maybe in another tab). Try again in up to 2 minutes.');
+    }
     throw e;
   }
 }
@@ -511,24 +644,39 @@ export async function uciRevert(config?: string) {
   } catch { /* ignore */ }
 }
 export function uciCommit(config: string) {
-  return applyStaged(call('uci', 'commit', { config }));
+  return applyStaged(guarded(localRollback, () => call('uci', 'commit', { config })));
 }
 /** Commit staged changes and reload affected services (no rollback window). */
 export function uciApply() {
-  return applyStaged(call('uci', 'apply', { rollback: false }));
+  return applyStaged(guarded(localRollback, () => call('uci', 'apply', { rollback: false })));
 }
 /** Apply with a rollback timer (keep timeout > UI countdown so "Keep" beats router revert). */
-export function uciApplyRollback(timeout = 120, expectIpChange = false) {
-  return applyStaged(
-    call('uci', 'apply', { rollback: true, timeout }, expectIpChange ? { timeoutMs: 8000 } : {}),
+export async function uciApplyRollback(timeout = 120, expectIpChange = false) {
+  const r = await applyStaged(
+    guarded(localRollback, () =>
+      call('uci', 'apply', { rollback: true, timeout }, expectIpChange ? { timeoutMs: 8000 } : {})
+    ),
     expectIpChange
+  );
+  localRollback.arm(timeout);
+  return r;
+}
+/** Settle the rollback window bookkeeping after `uci confirm` / `uci rollback`. */
+function settleRollback<T>(tracker: RollbackTracker, op: Promise<T>): Promise<T> {
+  return op.then(
+    (r) => { tracker.clear(); return r; },
+    (e) => {
+      // NO_DATA (5) / NOT_FOUND (4): nothing pending any more. PERMISSION_DENIED: still pending (other session).
+      if (errorCode(e) === 5 || errorCode(e) === 4) tracker.clear();
+      throw e;
+    }
   );
 }
 export function uciConfirm() {
-  return call('uci', 'confirm', {});
+  return settleRollback(localRollback, call('uci', 'confirm', {}));
 }
 export function uciRollback() {
-  return call('uci', 'rollback', {});
+  return settleRollback(localRollback, call('uci', 'rollback', {}));
 }
 
 export interface UbusClient {
@@ -594,6 +742,17 @@ export interface CreateUbusClientOptions {
     scheme?: 'https' | 'http' | '';
   };
   onSessionExpired?: (ip: string) => void;
+  /** Per-beacon opt-in: may the flux.ap relay fall back to plain HTTP (credentials in clear text)? */
+  allowHttp?: () => boolean;
+}
+
+/** Thrown by a beacon client when flux.ap refuses plain HTTP without the per-beacon opt-in. */
+export class HttpsRequiredError extends UbusError {
+  readonly httpsRequired = true;
+  constructor(message: string) {
+    super(-1, message);
+    this.name = 'HttpsRequiredError';
+  }
 }
 
 /**
@@ -613,12 +772,14 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
   let remoteScheme: 'https' | 'http' | '' = options.initialSession?.scheme ?? options.preferredScheme ?? '';
   let remoteRpcId = 1;
   const remoteStaged = new Set<string>();
+  const remoteRollback = createRollbackTracker();
 
   async function relayRpc(payload: unknown, timeoutMs = 10_000): Promise<any> {
     const res = await call<{
       ok?: boolean;
       scheme?: 'https' | 'http';
       error?: string;
+      https_required?: boolean;
       response?: any;
     }>(
       'flux.ap',
@@ -627,11 +788,15 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
         ip: targetIp,
         body: payload,
         ...(remoteScheme ? { scheme: remoteScheme } : {}),
-        timeout_ms: timeoutMs
+        timeout_ms: timeoutMs,
+        allow_http: Boolean(options.allowHttp?.())
       },
       { retries: 0, timeoutMs: timeoutMs + 2500 }
     );
     if (!res?.ok) {
+      if (res?.https_required) {
+        throw new HttpsRequiredError(res.error || `Beacon ${targetIp} is not reachable over HTTPS.`);
+      }
       throw new UbusError(-1, res?.error || `Beacon ${targetIp} unreachable`);
     }
     if (res.scheme === 'https' || res.scheme === 'http') {
@@ -791,12 +956,20 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
       }
       await rDiscardStaged();
     },
-    uciCommit: (config: string) => rApply(rCall('uci', 'commit', { config })),
-    uciApply: () => rApply(rCall('uci', 'apply', { rollback: false })),
-    uciApplyRollback: (timeout = 90, expectIpChange = false) =>
-      rApply(rCall('uci', 'apply', { rollback: true, timeout }, expectIpChange ? { timeoutMs: 8000 } : {}), expectIpChange),
-    uciConfirm: () => rCall('uci', 'confirm', {}),
-    uciRollback: () => rCall('uci', 'rollback', {}),
+    uciCommit: (config: string) => rApply(guarded(remoteRollback, () => rCall('uci', 'commit', { config }))),
+    uciApply: () => rApply(guarded(remoteRollback, () => rCall('uci', 'apply', { rollback: false }))),
+    uciApplyRollback: async (timeout = 90, expectIpChange = false) => {
+      const r = await rApply(
+        guarded(remoteRollback, () =>
+          rCall('uci', 'apply', { rollback: true, timeout }, expectIpChange ? { timeoutMs: 8000 } : {})
+        ),
+        expectIpChange
+      );
+      remoteRollback.arm(timeout);
+      return r;
+    },
+    uciConfirm: () => settleRollback(remoteRollback, rCall('uci', 'confirm', {})),
+    uciRollback: () => settleRollback(remoteRollback, rCall('uci', 'rollback', {})),
     findExternalUciChanges: async (targetConfigs?: string[]) => {
       try {
         const r = await rCall<{ changes?: Record<string, unknown[][]> }>('uci', 'changes', {});
@@ -814,8 +987,19 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
   };
 }
 
+/**
+ * Apply staged firewall changes. `rollback: true` arms the rollback timer and leaves the
+ * interactive Keep/Revert confirm to the caller; otherwise the change is still applied with a
+ * rollback timer but confirmed automatically once the router keeps answering (AGENTS.md §4).
+ */
 export async function firewallApply(rollback = false, timeout = 120, client: UbusClient = defaultUbusClient) {
-  await (rollback ? client.uciApplyRollback(timeout) : client.uciApply());
+  if (rollback) {
+    await client.uciApplyRollback(timeout);
+  } else {
+    // Lazy import: confirm.ts depends on this module at load time.
+    const { applyWithVerifiedConfirm } = await import('./confirm');
+    await applyWithVerifiedConfirm({ client, configs: ['firewall', 'network', 'dhcp'], timeout: Math.min(timeout, 90) });
+  }
   try {
     await client.call('file', 'exec', { command: '/etc/init.d/firewall', params: ['reload'] });
   } catch (e) {

@@ -235,3 +235,54 @@ test('capabilities.ts & mockUbus.ts detect absent subsystems and simulate native
   assert.match((mockCall('file', 'read', { path: '/etc/nftables.d/flux-bw.nft' }) as any).data, /flux_bw_forward/);
   assert.equal((mockCall('uci', 'get', { config: 'flux' }) as any).values.bw_1.down_mbps, '10');
 });
+
+test('Keep never confirms before the post-apply settle time and needs consecutive successful probes', async () => {
+  const { setVerifiedConfirmTiming } = await import('../src/lib/confirm');
+  const router = createMockRouter(); // (zeroes the timing for speed; set it after)
+  setVerifiedConfirmTiming({ settleMs: 300, intervalMs: 80, requiredOk: 2 });
+  try {
+    if (get(confirmState).active) await revertChanges(); // a window left by an earlier test
+    await new Promise((r) => setTimeout(r, 20));
+    const mark = router.calls.length;
+    const t0 = Date.now();
+    startRollbackConfirm('VLAN mode', { timeout: 50 });
+    await keepChanges(); // pressed immediately after apply
+    const calls = router.calls.slice(mark);
+    const confirm = calls.findIndex((c) => c.object === 'uci' && c.method === 'confirm');
+    assert.ok(confirm >= 0);
+    assert.ok(Date.now() - t0 >= 300, 'waited for services to settle before confirming');
+    const probes = calls.slice(0, confirm).filter((c) => c.object === 'session' && c.method === 'access');
+    assert.ok(probes.length >= 2, 'two reachability probes before confirm');
+
+    // A probe failing after the settle keeps the window open (no confirm).
+    startRollbackConfirm('VLAN mode', { timeout: 50 });
+    let n = 0;
+    router.handlers['session.access'] = () => (++n === 2 ? ubusError(-1) : {});
+    const before = router.calls.length;
+    await keepChanges();
+    assert.equal(router.calls.slice(before).some((c) => c.object === 'uci' && c.method === 'confirm'), false);
+    assert.equal(get(confirmState).reachable, false);
+    delete router.handlers['session.access'];
+    await revertChanges();
+  } finally {
+    setVerifiedConfirmTiming({ settleMs: 0, intervalMs: 0, requiredOk: 2 });
+    router.restore();
+  }
+});
+
+test('a rollback-apply refused because another change awaits Keep/Revert explains itself and drops our staging', async () => {
+  const { uciApplyRollback, uciSet, getStagedConfigs } = await import('../src/lib/ubus');
+  const { failText } = await import('../src/lib/toast');
+  // Hardware (25.12.6): a second session's `uci apply {rollback:true}` returns UBUS_STATUS_PERMISSION_DENIED (6).
+  const r = createMockRouter({ uci: { firewall: { x: { '.type': 'rule', name: 'a' } } }, handlers: { 'uci.apply': () => ubusError(6) } });
+  try {
+    await uciSet('firewall', 'x', { enabled: '0' });
+    let err: unknown = null;
+    try { await uciApplyRollback(120); } catch (e) { err = e; }
+    assert.match(failText('Could not update rule', err), /^Could not update rule: The router is still waiting for an earlier change/);
+    assert.deepEqual(getStagedConfigs(), [], 'our staged edit is discarded, never applied later by accident');
+  } finally {
+    r.restore();
+  }
+  assert.equal(failText('Could not save', null), 'Could not save');
+});

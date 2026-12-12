@@ -1,5 +1,6 @@
-import { call, defaultUbusClient, uciGet, uciSet, uciAdd, uciDelete, uciApply, uciApplyRollback, type UbusClient } from './ubus';
-import { isIfname, prefixToMask, subnetsOverlap } from './validate';
+import { call, defaultUbusClient, uciGet, uciSet, uciAdd, uciDelete, uciApplyRollback, type UbusClient } from './ubus';
+import { applyWithVerifiedConfirm } from './confirm';
+import { ip4ToInt, isIfname, maskToPrefix, prefixToMask, subnetsOverlap } from './validate';
 import { collectExistingSubnets } from './segmentsModel';
 
 export interface LanCfg {
@@ -106,10 +107,18 @@ export async function loadLan(client: UbusClient = defaultUbusClient): Promise<L
 }
 
 export async function saveLan(c: LanCfg, client: UbusClient = defaultUbusClient): Promise<void> {
-  const [netRes, ifaceDump] = await Promise.all([
+  const [netRes, ifaceDump, mesh, dhcpRes] = await Promise.all([
     client.call<any>('uci', 'get', { config: 'network' }).catch(() => ({ values: {} })),
-    client.call<any>('network.interface', 'dump').catch(() => null)
+    client.call<any>('network.interface', 'dump').catch(() => null),
+    client.call<any>('flux.mesh', 'status', {}, { retries: 0 }).catch(() => null),
+    client.call<any>('uci', 'get', { config: 'dhcp', section: 'lan' }).catch(() => null)
   ]);
+  // An Adopted AP sits on the Gateway's network: turning its DHCP server on would hand out a
+  // second set of addresses there. Enforced here too, not only by the disabled toggle.
+  const dhcpWasOn = text(dhcpRes?.values?.ignore) !== '1';
+  if (c.dhcp && !dhcpWasOn && mesh?.role === 'agent' && mesh?.mode !== 'monitor') {
+    throw new Error("This router is an Adopted AP: the Gateway hands out addresses on this network, so DHCP stays off here.");
+  }
   const netVals = netRes?.values ?? netRes ?? {};
   const existing = collectExistingSubnets(
     { network: netVals, dhcp: {}, wireless: {}, firewall: {} },
@@ -125,7 +134,20 @@ export async function saveLan(c: LanCfg, client: UbusClient = defaultUbusClient)
   const prevMask = prevRaw.includes('/') ? prefixToMask(+prevRaw.split('/')[1]) : (text(netVals.lan?.netmask) || '255.255.255.0');
   const expectIpChange = Boolean(prevIp && (prevIp !== c.ipaddr.trim() || prevMask !== c.netmask.trim()));
 
-  await client.uciSet('network', 'lan', { proto: 'static', ipaddr: c.ipaddr.trim(), netmask: c.netmask.trim() });
+  // Touch network.lan only when the address really changes: rewriting it reloads netifd and, on
+  // 25.12 where ipaddr is a CIDR list ('192.168.1.1/24'), used to flatten it to ipaddr+netmask and
+  // drop any extra LAN addresses in that list (verified on hardware).
+  const ipChanged = !prevIp || expectIpChange || text(netVals.lan?.proto) !== 'static';
+  if (ipChanged) {
+    const curList = netVals.lan?.ipaddr;
+    if (Array.isArray(curList) || prevRaw.includes('/')) {
+      const rest = (Array.isArray(curList) ? curList.slice(1) : []).map(String);
+      await client.uciSet('network', 'lan', { proto: 'static', ipaddr: [`${c.ipaddr.trim()}/${maskToPrefix(c.netmask.trim())}`, ...rest] });
+      if (netVals.lan?.netmask !== undefined) await client.uciDelete('network', 'lan', 'netmask').catch(() => {});
+    } else {
+      await client.uciSet('network', 'lan', { proto: 'static', ipaddr: c.ipaddr.trim(), netmask: c.netmask.trim() });
+    }
+  }
   const dv: Record<string, unknown> = c.dhcp
     ? {
         ignore: '0',
@@ -204,20 +226,20 @@ export async function saveDnsCfg(d: DnsCfg): Promise<void> {
   if (d.servers.length) vals.server = d.servers;
   await uciSet('dhcp', d.id, vals);
   if (!d.servers.length) await uciDelete('dhcp', d.id, 'server').catch(() => {});
-  await uciApply();
+  await applyWithVerifiedConfirm({ configs: ['dhcp'] });
 }
 
 export async function addLocalDomain(name: string, ip: string): Promise<void> {
   await uciAdd('dhcp', 'domain', undefined, { name: name.trim(), ip: ip.trim() });
-  await uciApply();
+  await applyWithVerifiedConfirm({ configs: ['dhcp'] });
 }
 export async function deleteDhcpSection(id: string): Promise<void> {
   await uciDelete('dhcp', id);
-  await uciApply();
+  await applyWithVerifiedConfirm({ configs: ['dhcp'] });
 }
 export async function addLocalCname(cname: string, target: string): Promise<void> {
   await uciAdd('dhcp', 'cname', undefined, { cname: cname.trim(), target: target.trim() });
-  await uciApply();
+  await applyWithVerifiedConfirm({ configs: ['dhcp'] });
 }
 
 export async function loadActiveLeases(): Promise<ActiveLease[]> {
@@ -271,23 +293,34 @@ export async function loadRoutesAndVlans(): Promise<{ routes: StaticRoute[]; vla
   return { routes, vlans, bridges: Array.from(bridgeSet) };
 }
 
-export async function addStaticRoute(rt: Omit<StaticRoute, 'id'>): Promise<void> {
+/** Network address of `ip`/`mask` (e.g. 10.20.0.5/255.255.255.0 -> 10.20.0.0). */
+export function routeNetwork(ip: string, mask: string): string {
+  const n = (ip4ToInt(ip) & ip4ToInt(mask)) >>> 0;
+  return [24, 16, 8, 0].map((s) => (n >>> s) & 255).join('.');
+}
+
+/**
+ * Add a static route. The target is stored as the NETWORK address: the kernel installs
+ * 10.20.0.0/24 for "10.20.0.5 / 255.255.255.0" (verified on 25.12.6), so storing the host form
+ * made Flux show a route that does not match the live routing table. Returns the stored target.
+ */
+export async function addStaticRoute(rt: Omit<StaticRoute, 'id'>): Promise<string> {
+  const target = routeNetwork(rt.target.trim(), rt.netmask.trim());
   await uciAdd('network', 'route', undefined, {
     interface: rt.iface,
-    target: rt.target.trim(),
+    target,
     netmask: rt.netmask.trim(),
     gateway: rt.gateway.trim()
   });
   await uciApplyRollback();
+  return target;
 }
 export async function deleteNetworkSection(id: string): Promise<void> {
   await uciDelete('network', id);
   await uciApplyRollback();
 }
-export async function addBridgeVlan(device: string, vlan: string, ports: string[]): Promise<void> {
-  await uciAdd('network', 'bridge-vlan', undefined, { device, vlan, ports });
-  await uciApplyRollback();
-}
+// Raw bridge-vlan editing was removed (it could switch br-lan into VLAN filtering and cut every
+// unlisted LAN port off, verified on 25.12.6). VLANs are managed only through Network Segments.
 
 export async function loadInterfaces(client: UbusClient = defaultUbusClient): Promise<NetInterfaceStatus[]> {
   const r = await client.call<{ interface?: any[] }>('network.interface', 'dump', {});

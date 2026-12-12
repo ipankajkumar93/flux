@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
   import Modal from '../components/Modal.svelte';
@@ -255,8 +256,8 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">System</div>
-    <h1>LED Configuration</h1>
+    <div class="breadcrumb">{$pageMeta.crumb}</div>
+    <h1>{$pageMeta.title}</h1>
     <p>Control router indicator LEDs, Night Mode, network activity triggers, and blink timers.</p>
   </div>
   {#if !$session.readOnly}
@@ -393,12 +394,12 @@
   {#if !leds.length}
     <div class="panel" style="max-width:820px">
       <div class="panel-b">
-        <p style="margin:0 0 8px;font-weight:600">No LED rules configured in <code>/etc/config/system</code>.</p>
+        <p style="margin:0 0 8px;font-weight:600">No LED rules yet: the router's lights follow their factory behaviour.</p>
         <p class="hint" style="margin:0">
           {#if $session.readOnly}
             Switch to an administrator account to add or modify LED triggers.
           {:else}
-            Click <b>+ Add LED rule</b> above to assign a sysfs indicator LED to Always On, Off (Night Mode), Heartbeat, Blink Timer, or Network Activity.
+            Press <b>+ Add LED rule</b> to set a light to Always on, Off (Night Mode), Heartbeat, Blink, or Network activity.
           {/if}
         </p>
       </div>

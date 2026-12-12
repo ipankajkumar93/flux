@@ -47,7 +47,9 @@ const BACKUP_PATH = '/tmp/flux-backup.tar.gz';
 function triggerDownload(blob: Blob, hostname: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  const stamp = new Date().toISOString().slice(0, 10);
+  // Local calendar date (toISOString is UTC: a backup taken after local midnight got yesterday's date).
+  const d = new Date();
+  const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   a.href = url;
   a.download = `backup-${hostname || 'router'}-${stamp}.tar.gz`;
   a.click();

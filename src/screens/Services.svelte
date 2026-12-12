@@ -1,9 +1,13 @@
 <script lang="ts">
+  // Services like firewall/network set things up and exit: nothing stays running, which is normal.
+  const ONE_SHOT_HELP = 'Sets things up when started, then exits; no process keeps running. This is normal.';
+  import { pageMeta } from '../lib/stores';
   import { onMount } from 'svelte';
   import {
-    listServices, runServiceAction, loadCronTasks, saveCronTasks,
+    listServices, runServiceAction, loadCronTasks, saveCronTasks, serviceActionRisk,
     type RcService, type RcAction, type CronTask
   } from '../lib/services';
+  import Modal from '../components/Modal.svelte';
   import { toast } from '../lib/toast';
   import { session } from '../lib/stores';
   import LuciMap from '../components/LuciMap.svelte';
@@ -14,6 +18,7 @@
   let tasks: CronTask[] = [];
   let loading = true;
   let busy = '';
+  let pending: { name: string; action: RcAction; message: string } | null = null;
   let query = '';
 
   // Cron builder draft
@@ -40,14 +45,25 @@
     !query || s.name.toLowerCase().includes(query.toLowerCase()) || s.desc.toLowerCase().includes(query.toLowerCase())
   );
 
+  /** Ask first when the action has a real consequence; refuse lifeline stops/disables. */
+  function request(name: string, action: RcAction) {
+    const risk = serviceActionRisk(name, action);
+    if (risk.blocked) { toast(risk.blocked, 'error'); return; }
+    if (risk.confirm) { pending = { name, action, message: risk.confirm }; return; }
+    void act(name, action);
+  }
+  const canStop = (name: string) => !serviceActionRisk(name, 'stop').blocked;
+  const canDisable = (name: string) => !serviceActionRisk(name, 'disable').blocked;
+
   async function act(name: string, action: RcAction) {
+    pending = null;
     busy = `${name}:${action}`;
     try {
       await runServiceAction(name, action);
       toast(`${name}: ${action} done`);
       await load();
-    } catch {
-      toast(`Could not ${action} ${name}`, 'error');
+    } catch (e: any) {
+      toast(e?.message && /cannot be/.test(e.message) ? e.message : `Could not ${action} ${name}`, 'error');
     } finally {
       busy = '';
     }
@@ -89,8 +105,8 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">Storage &amp; Services</div>
-    <h1>Services &amp; Tasks</h1>
+    <div class="breadcrumb">{$pageMeta.crumb}</div>
+    <h1>{$pageMeta.title}</h1>
     <p>Start, stop, or auto-start router services and manage scheduled tasks.</p>
   </div>
 </div>
@@ -111,7 +127,7 @@
         <h2>Init Services</h2>
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
           <span class="statechip st-ok">{filtered.filter((s) => s.running).length} / {filtered.length} running</span>
-          <input class="tsearch" type="search" bind:value={query} placeholder="Filter services…" />
+          <input class="tsearch" type="search" aria-label="Filter services" bind:value={query} placeholder="Filter services…" />
         </div>
       </div>
       <div class="tbl-desktop" style="overflow-x:auto"><table class="clients">
@@ -120,20 +136,25 @@
           {#each filtered as s (s.name)}
             <tr style="cursor:default">
               <td><b>{s.name}</b>{#if s.desc}<div class="hint">{s.desc}</div>{/if}</td>
-              <td><span class="statechip {s.running ? 'st-ok' : s.noBackgroundTask ? 'st-paused' : 'st-sched'}">{s.running ? 'Running' : s.noBackgroundTask ? 'No background task' : 'Stopped'}</span></td>
+              <td><span class="statechip {s.running ? 'st-ok' : s.noBackgroundTask ? 'st-gw' : 'st-sched'}" title={s.noBackgroundTask ? ONE_SHOT_HELP : ''}>{s.running ? 'Running' : s.noBackgroundTask ? 'Applied' : 'Stopped'}</span></td>
               <td>
-                <button class="btn sm" disabled={$session.readOnly || !!busy} on:click={() => act(s.name, s.enabled ? 'disable' : 'enable')}>
+                <button class="btn sm" disabled={$session.readOnly || !!busy || (s.enabled && !canDisable(s.name))}
+                  title={s.enabled && !canDisable(s.name) ? serviceActionRisk(s.name, 'disable').blocked : ''}
+                  on:click={() => request(s.name, s.enabled ? 'disable' : 'enable')}>
                   {s.enabled ? 'Enabled' : 'Disabled'}
                 </button>
               </td>
               <td style="text-align:right;white-space:nowrap">
                 {#if !$session.readOnly}
-                  <button class="btn sm" disabled={!!busy} on:click={() => act(s.name, s.running ? 'restart' : 'start')}>
-                    {s.running ? 'Restart' : 'Start'}
-                  </button>
-                  {#if s.running}
-                    <button class="btn sm ghost" disabled={!!busy} on:click={() => act(s.name, 'stop')}>Stop</button>
-                  {/if}
+                  <!-- Fixed slots so Restart/Start line up whether or not the row can be stopped. -->
+                  <span class="svc-ctl">
+                    <button class="btn sm" disabled={!!busy} on:click={() => request(s.name, s.running ? 'restart' : 'start')}>
+                      {s.running ? 'Restart' : 'Start'}
+                    </button>
+                    {#if s.running && canStop(s.name)}
+                      <button class="btn sm ghost" disabled={!!busy} on:click={() => request(s.name, 'stop')}>Stop</button>
+                    {/if}
+                  </span>
                 {/if}
               </td>
             </tr>
@@ -145,18 +166,20 @@
           <div class="mcard">
             <div class="mcard-h">
               <div><b>{s.name}</b>{#if s.desc}<div class="hint">{s.desc}</div>{/if}</div>
-              <span class="statechip {s.running ? 'st-ok' : s.noBackgroundTask ? 'st-paused' : 'st-sched'}">{s.running ? 'Running' : s.noBackgroundTask ? 'No background task' : 'Stopped'}</span>
+              <span class="statechip {s.running ? 'st-ok' : s.noBackgroundTask ? 'st-gw' : 'st-sched'}" title={s.noBackgroundTask ? ONE_SHOT_HELP : ''}>{s.running ? 'Running' : s.noBackgroundTask ? 'Applied' : 'Stopped'}</span>
             </div>
             <div class="mcard-actions">
-              <button class="btn sm" disabled={$session.readOnly || !!busy} on:click={() => act(s.name, s.enabled ? 'disable' : 'enable')}>
+              <button class="btn sm" disabled={$session.readOnly || !!busy || (s.enabled && !canDisable(s.name))}
+                title={s.enabled && !canDisable(s.name) ? serviceActionRisk(s.name, 'disable').blocked : ''}
+                on:click={() => request(s.name, s.enabled ? 'disable' : 'enable')}>
                 Boot: {s.enabled ? 'Enabled' : 'Disabled'}
               </button>
               {#if !$session.readOnly}
-                <button class="btn sm" disabled={!!busy} on:click={() => act(s.name, s.running ? 'restart' : 'start')}>
+                <button class="btn sm" disabled={!!busy} on:click={() => request(s.name, s.running ? 'restart' : 'start')}>
                   {s.running ? 'Restart' : 'Start'}
                 </button>
-                {#if s.running}
-                  <button class="btn sm ghost" disabled={!!busy} on:click={() => act(s.name, 'stop')}>Stop</button>
+                {#if s.running && canStop(s.name)}
+                  <button class="btn sm ghost" disabled={!!busy} on:click={() => request(s.name, 'stop')}>Stop</button>
                 {/if}
               {/if}
             </div>
@@ -183,14 +206,14 @@
       {#if !$session.readOnly}
         <div style="border-top:1px solid var(--line-soft);margin-top:14px;padding-top:14px;display:grid;gap:10px">
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <select bind:value={cronPreset}>
+            <select aria-label="Schedule preset" bind:value={cronPreset}>
               <option value="0 * * * *">Every hour</option>
               <option value="0 4 * * *">Daily at 04:00</option>
               <option value="0 4 * * 0">Weekly (Sunday 04:00)</option>
               <option value="*/15 * * * *">Every 15 minutes</option>
             </select>
-            <input type="text" class="mono" bind:value={cronPreset} style="flex:0 1 140px;min-width:100px" placeholder="* * * * *" />
-            <input type="text" class="mono" bind:value={cronCmd} placeholder="Command (e.g. /sbin/wifi down)" style="flex:1 1 180px;min-width:0" />
+            <input type="text" class="mono" bind:value={cronPreset} aria-label="Schedule (cron syntax)" style="flex:0 1 140px;min-width:100px" placeholder="* * * * *" />
+            <input type="text" class="mono" bind:value={cronCmd} aria-label="Command" placeholder="Command (e.g. /sbin/wifi down)" style="flex:1 1 180px;min-width:0" />
             <button class="btn primary" on:click={addTask} disabled={busy === 'cron'}>Add task</button>
           </div>
         </div>
@@ -208,3 +231,19 @@
       { what: 'Add or delete scheduled cron jobs', luci: 'System → Scheduled Tasks', config: '/etc/crontabs/root' }
     ]} />
 {/if}
+
+<Modal
+  open={!!pending}
+  title={pending ? `${pending.action[0].toUpperCase()}${pending.action.slice(1)} ${pending.name}?` : ''}
+  message={pending?.message || ''}
+  confirmLabel={pending ? `${pending.action[0].toUpperCase()}${pending.action.slice(1)}` : 'Confirm'}
+  danger={pending?.action === 'stop' || pending?.action === 'disable'}
+  busy={!!busy}
+  onConfirm={async () => { if (pending) await act(pending.name, pending.action); }}
+  onCancel={() => { pending = null; }}
+/>
+
+<style>
+  .svc-ctl { display: inline-grid; grid-template-columns: 92px 64px; gap: 6px; justify-items: stretch; }
+  .svc-ctl > .btn { min-width: 0; }
+</style>

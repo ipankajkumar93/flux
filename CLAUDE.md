@@ -14,10 +14,11 @@ Every time a session or task starts:
    - `openwrt-ubus-safety`: Backend `ubus`/UCI (`src/lib/*`), rollback (`confirm.ts`), validation (`validate.ts`), ACL (`openwrt/files/usr/share/rpcd/acl.d/flux.json`).
    - `flux-frontend-standards`: Svelte UI (`src/screens/*`, `src/components/*`), accessibility, CSP/offline safety, LuCI coexistence & `<LuciMap>`.
    - `openwrt-verification-dod`: Verification commands, packaging (`apk`/`opkg`), 7-item Definition of Done, and honest `VERIFIED` / `UNVERIFIED` reporting.
+   - `flux-code-quality`: Code quality is top priority for new AND touched existing code (single source of truth, explicit reactivity, pure tested helpers, no duplication); apply before writing and before finishing.
 3. Also observe modular guardrails in `.claude/rules/`.
 
 ## Common Commands & Key Files
 - Check & build: `npm run check && npm run build:gz` (plain `dist/*` used in `openwrt/files/www/flux`)
-- Dev against router: `ROUTER=192.168.1.1 npm run dev`
+- Dev with the built-in mock router: `npm run dev`; against a real router: `ROUTER=192.168.1.1 npm run dev` (setting ROUTER turns the mock off)
 - ACL probe (container): `scripts/acl-probe.sh <container>`
 - Key paths: `src/lib/ubus.ts`, `src/lib/confirm.ts`, `openwrt/files/usr/share/rpcd/acl.d/flux.json`

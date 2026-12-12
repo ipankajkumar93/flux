@@ -1,9 +1,12 @@
 <script lang="ts">
+  import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
   import Icon from '../components/Icon.svelte';
   import Modal from '../components/Modal.svelte';
   import LuciMap from '../components/LuciMap.svelte';
+  import BarTip from '../components/BarTip.svelte';
+  import { tipAlign } from '../lib/chartTip';
   import {
     loadMonitorSnapshot,
     saveMonitorConfig,
@@ -221,8 +224,8 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">Traffic &amp; QoS</div>
-    <h1>Speed &amp; Uptime</h1>
+    <div class="breadcrumb">{$pageMeta.crumb}</div>
+    <h1>{$pageMeta.title}</h1>
     <p>Log internet connection drops and measure ISP download, upload, and bufferbloat latency.</p>
   </div>
   <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -409,19 +412,20 @@
 
       {#if chartRuns.length}
         <div class="sp-legend hint">
-          <span><i class="lg" style="background:var(--accent)"></i> Download (Mbps)</span>
-          <span><i class="lg" style="background:var(--good)"></i> Upload (Mbps)</span>
+          <span><i class="lg" style="background:var(--rate-down)"></i> Download (Mbps)</span>
+          <span><i class="lg" style="background:var(--rate-up)"></i> Upload (Mbps)</span>
         </div>
-        <div class="sp-chart" role="img" aria-label="Speed test history bars">
-          {#each chartRuns as r}
-            <div class="sp-col" title={`${fmtTs(r.ts)}: ↓ ${r.downMbps.toFixed(1)} Mbps, ↑ ${r.upMbps.toFixed(1)} Mbps`}>
+        <div class="sp-chart" role="group" aria-label="Speed test history">
+          {#each chartRuns as r, idx}
+            <button type="button" class="sp-col has-tip" aria-label={`${fmtTs(r.ts)}: download ${r.downMbps.toFixed(1)} Mbps, upload ${r.upMbps.toFixed(1)} Mbps`}>
+              <BarTip label={fmtTs(r.ts)} down={`${r.downMbps.toFixed(1)} Mbps`} up={`${r.upMbps.toFixed(1)} Mbps`} align={tipAlign(idx, chartRuns.length)} />
               <div class="sp-bars">
                 <i class="dn" style="height:{Math.max(6, Math.round((r.downMbps / chartPeak) * 100))}%"></i>
                 <i class="up" style="height:{Math.max(6, Math.round((r.upMbps / chartPeak) * 100))}%"></i>
               </div>
               <b>{Math.round(r.downMbps)}</b>
               <span class="hint">{new Date(r.ts * 1000).toLocaleDateString(undefined, { month: 'numeric', day: 'numeric' })}</span>
-            </div>
+            </button>
           {/each}
         </div>
       {/if}
@@ -467,7 +471,7 @@
     <div class="panel-h">
       <h2>Internet Downtime Log <Help text="Records netifd WAN interface drops/recoveries automatically plus upstream outages if Active Connectivity Probe is enabled below." /></h2>
       <div style="display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap">
-        <span class="statechip {summary.outageCount > 0 ? 'st-paused' : 'st-ok'}">{snap.events.length} events</span>
+        <span class="statechip {summary.outageCount > 0 ? 'st-paused' : 'st-ok'}">{snap.events.length} {snap.events.length === 1 ? 'event' : 'events'}</span>
         {#if snap.events.length}
           <button class="btn sm" type="button" on:click={() => downloadCsv('flux-downtime-log.csv', downtimeCsv(snap?.events ?? []))}>Export CSV</button>
           {#if !$session.readOnly}
@@ -520,8 +524,8 @@
     <div class="panel-h">
       <h2>Monitoring &amp; Storage Options</h2>
       <div style="display:flex;align-items:center;gap:10px;margin-left:auto;flex-wrap:wrap">
-        <span class="hint" style="font-size:12.5px">Save across reboots <Help text="Off (default): logs stay in RAM (/tmp) with zero flash wear. On: mirrors the latest 50 downtime &amp; speed entries to /etc/flux/ when states change." /></span>
-        <span class="statechip {cfg.persistFlash ? 'st-sched' : 'st-ok'}">{cfg.persistFlash ? 'Flash saved' : 'RAM-only'}</span>
+        <span class="hint" style="font-size:12.5px">Save across reboots <Help text="Off (default): logs stay in RAM (/tmp) with zero storage wear. On: mirrors the latest 50 downtime &amp; speed entries to /etc/flux/ when states change." /></span>
+        <span class="statechip {cfg.persistFlash ? 'st-sched' : 'st-ok'}">{cfg.persistFlash ? 'Saved to storage' : 'RAM-only'}</span>
         <label class="toggle" aria-label="Save logs across reboots"><input type="checkbox" bind:checked={cfg.persistFlash} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label>
       </div>
     </div>
@@ -613,9 +617,9 @@
   .sp-presets { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
   .sp-legend { display: flex; justify-content: flex-end; gap: 14px; margin-bottom: 10px; font-size: 12px; }
   .sp-chart { display: flex; align-items: flex-end; gap: 10px; height: 150px; padding: 6px 2px 0; overflow-x: auto; }
-  .sp-col { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 34px; flex: 1; font-size: 11.5px; }
+  .sp-col { all: unset; position: relative; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 34px; flex: 1; font-size: 11.5px; }
   .sp-bars { width: 100%; max-width: 30px; height: 104px; display: flex; align-items: flex-end; gap: 3px; padding: 3px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line-soft); }
   .sp-bars i { flex: 1; display: block; border-radius: 3px 3px 0 0; transition: height .3s; }
-  .sp-bars i.dn { background: var(--accent); }
-  .sp-bars i.up { background: var(--good); }
+  .sp-bars i.dn { background: var(--rate-down); }
+  .sp-bars i.up { background: var(--rate-up); }
 </style>

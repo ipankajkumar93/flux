@@ -1,9 +1,13 @@
 <script lang="ts">
+  import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
   import { getDevices, getWan, formatBytes } from '../lib/net';
   import { theme } from '../lib/stores';
   import LuciMap from '../components/LuciMap.svelte';
   import AutoRefreshBadge from '../components/AutoRefreshBadge.svelte';
+
+  /** Poll period, shared by the timer and its <AutoRefreshBadge> countdown. */
+  const SAMPLE_MS = 1000;
 
   const N = 60;
   type History = { down: number[]; up: number[]; peak: number };
@@ -78,7 +82,7 @@
       if (!selected) selected = wanDev || table[0]?.name || '';
       rows = table.filter((r) => r.total > 0).sort((a, b) => b.total - a.total).slice(0, 10);
       error = '';
-      lastSampleAt = now;
+      lastSampleAt = Date.now(); // wall-clock for the badge's "Last updated" (now is performance.now())
       showSelected(false);
     } catch {
       error = 'Could not read traffic counters from the router.';
@@ -169,7 +173,7 @@
     ctx.clearRect(0, 0, W, H);
     const rawMax = Math.max(...dispDown, ...dispUp, 0.5);
     const maxV = rawMax < 5 ? Math.max(1, Math.ceil(rawMax)) : Math.ceil(rawMax / 5) * 5;
-    ctx.font = '11.5px ui-monospace,Menlo,Consolas,monospace';
+    ctx.font = "11.5px 'Inter', sans-serif";
     ctx.textBaseline = 'middle';
     const line = css('--line'), muted = css('--muted'), ink = css('--ink');
 
@@ -210,8 +214,8 @@
       ctx.strokeStyle = stroke; ctx.lineWidth = 2.25; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.stroke();
       ctx.beginPath(); ctx.arc(X(N - 1), Y(arr[N - 1]), 3.5, 0, 7); ctx.fillStyle = stroke; ctx.fill();
     };
-    series(dispDown, css('--accent') || '#2563eb', 'rgba(37,99,235,.48)', 'rgba(37,99,235,.16)');
-    series(dispUp, css('--good') || '#16a34a', 'rgba(22,163,74,.40)', 'rgba(22,163,74,.12)');
+    series(dispDown, css('--rate-down') || '#16a34a', 'rgba(22,163,74,.44)', 'rgba(22,163,74,.14)');
+    series(dispUp, css('--rate-up') || '#2563eb', 'rgba(37,99,235,.42)', 'rgba(37,99,235,.12)');
 
     if (hoverIdx !== null && hoverIdx >= 0 && hoverIdx < N) {
       const hx = X(hoverIdx);
@@ -235,7 +239,7 @@
 
   onMount(() => {
     sample();
-    timer = setInterval(sample, 1000);
+    timer = setInterval(sample, SAMPLE_MS);
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => draw()) : null;
     if (ro && canvas) ro.observe(canvas);
     return () => { ro?.disconnect(); };
@@ -252,9 +256,9 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">Traffic &amp; QoS</div>
-    <h1>Traffic Monitor</h1>
-    <p>Live HiDPI throughput per interface, updated every second. Hover the chart for exact readings.</p>
+    <div class="breadcrumb">{$pageMeta.crumb}</div>
+    <h1>{$pageMeta.title}</h1>
+    <p>Live speed of each network interface, updated every second. Hover the chart for exact readings.</p>
   </div>
 </div>
 
@@ -262,9 +266,9 @@
   <div class="panel"><div class="panel-b" style="color:var(--crit)">{error}</div></div>
 {:else}
   <div class="traffic-big">
-    <div class="tbox"><div class="k"><i style="background:var(--accent)"></i> {isWan ? 'Download' : 'Received'}</div><div class="v">{dFmt.val}<small> {dFmt.unit}</small></div></div>
-    <div class="tbox"><div class="k"><i style="background:var(--good)"></i> {isWan ? 'Upload' : 'Sent'}</div><div class="v">{uFmt.val}<small> {uFmt.unit}</small></div></div>
-    <div class="tbox"><div class="k">{isWan ? 'Peak download' : 'Peak received'}</div><div class="v">{pFmt.val}<small> {pFmt.unit}</small></div></div>
+    <div class="tbox"><div class="k"><span class="ar-badge down" aria-hidden="true">↓</span> {isWan ? 'Download' : 'Received'}</div><div class="v">{dFmt.val}&nbsp;<small>{dFmt.unit}</small></div></div>
+    <div class="tbox"><div class="k"><span class="ar-badge up" aria-hidden="true">↑</span> {isWan ? 'Upload' : 'Sent'}</div><div class="v">{uFmt.val}&nbsp;<small>{uFmt.unit}</small></div></div>
+    <div class="tbox"><div class="k"><span class="ar-badge down ghost" aria-hidden="true">↓</span> {isWan ? 'Peak download' : 'Peak received'}</div><div class="v">{pFmt.val}&nbsp;<small>{pFmt.unit}</small></div></div>
     <div class="tbox"><div class="k">Interface</div><div class="v" style="font-size:18px">{selected || '—'}</div></div>
   </div>
 
@@ -280,7 +284,7 @@
           </div>
         {/if}
         <span class="sub">last 60 s · Mbps</span>
-        <AutoRefreshBadge intervalLabel="1s" active={true} updatedAt={lastSampleAt} />
+        <AutoRefreshBadge intervalMs={SAMPLE_MS} active={true} updatedAt={lastSampleAt} />
       </div>
     </div>
     <div class="chartwrap">
@@ -298,7 +302,7 @@
     <div class="panel-h"><h2>Interfaces <span class="cnt-pill">{rows.length}</span></h2><span class="sub">totals since boot</span></div>
     <div class="tbl-desktop" style="overflow-x:auto">
       <table class="clients">
-        <thead><tr><th>Interface</th><th>Received</th><th>Sent</th><th>Total transferred</th></tr></thead>
+        <thead><tr><th>Interface</th><th><span class="ar down" aria-hidden="true">↓</span> Received</th><th><span class="ar up" aria-hidden="true">↑</span> Sent</th><th>Total transferred</th></tr></thead>
         <tbody>
           {#each rows as r}
             {@const rd = fmtRate(r.down)}
@@ -326,8 +330,8 @@
             <span class="chip mono">{formatBytes(r.total)}</span>
           </div>
           <div class="mcard-meta mono">
-            <span>↓ {rd.val} {rd.unit}</span>
-            <span>↑ {ru.val} {ru.unit}</span>
+            <span><span class="ar down" aria-hidden="true">↓</span><span class="sr-only">Received</span> {rd.val} {rd.unit}</span>
+            <span><span class="ar up" aria-hidden="true">↑</span><span class="sr-only">Sent</span> {ru.val} {ru.unit}</span>
           </div>
         </button>
       {/each}
@@ -337,7 +341,7 @@
 {/if}
 
 <LuciMap maxWidth="none" rows={[
-  { what: 'Realtime interface throughput & packet counters (read-only)', luci: 'Status → Realtime Graphs → Traffic' }
+  { what: 'Realtime interface throughput & packet counters (read-only)', luci: 'Status → Realtime Graphs → Bandwidth' }
 ]} />
 
 <style>

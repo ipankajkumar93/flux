@@ -1,0 +1,112 @@
+// UI loading & polish: lazy Shell, screen cache + prefetch, deferred startup work,
+// session snapshots, Speed card colour convention (download green / upload blue), phone notification sheet.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { cachedScreen, loadScreen, prefetchRoute, registerScreens, _resetScreenCache } from '../src/lib/screenCache';
+
+const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+
+test('screen cache: one load per screen, synchronous hits afterwards, hub ids prefetch their first tab', async () => {
+  _resetScreenCache();
+  let loads = 0;
+  const A = { name: 'A' };
+  const W = { name: 'Wireless' };
+  registerScreens({
+    devices: async () => { loads++; return { default: A }; },
+    wireless: async () => { loads++; return { default: W }; }
+  });
+  assert.equal(cachedScreen('devices'), null);
+  const [x, y] = await Promise.all([loadScreen('devices'), loadScreen('devices')]);
+  assert.equal(x, A);
+  assert.equal(y, A);
+  assert.equal(loads, 1, 'concurrent loads are de-duplicated');
+  assert.equal(cachedScreen('devices'), A, 'revisit renders synchronously');
+  prefetchRoute('hub-wifi'); // first tab of the Wi-Fi hub is "wireless"
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(cachedScreen('wireless'), W);
+  prefetchRoute('nope');
+  await assert.rejects(() => loadScreen('missing'));
+  // A failed load is not cached, so Retry can succeed later.
+  let fail = true;
+  registerScreens({ flaky: async () => { if (fail) throw new Error('offline'); return { default: A }; } });
+  await assert.rejects(() => loadScreen('flaky'));
+  fail = false;
+  assert.equal(await loadScreen('flaky'), A);
+});
+
+test('login only needs the small entry; Shell is lazy and prefetched while the form is shown', () => {
+  const app = read('src/App.svelte');
+  assert.doesNotMatch(app, /import Shell from/);
+  assert.match(app, /import\('\.\/components\/Shell\.svelte'\)/);
+  assert.match(app, /else prefetchShell\(\);/);
+  assert.match(app, /\{:catch\}[\s\S]*could not load/i, 'chunk failure shows a recoverable message');
+});
+
+test('Shell defers background work and uses LazyScreen; nav + hub tabs prefetch on intent', () => {
+  const shell = read('src/components/Shell.svelte');
+  assert.match(shell, /deferredStart = whenSettled\(\(\) => \{[\s\S]*startAutoUpdateLoop\(\)[\s\S]*runFleetConfigAudit\(\)/);
+  assert.match(shell, /deferredStart\?\.\(\);/, 'cancelled on destroy');
+  assert.match(shell, /<LazyScreen id=\{\$route\} loader=\{screenLoader\} \/>/);
+  assert.match(shell, /\$: \$route, \(sidebarOpen = false\);/, 'drawer closes on navigation');
+  assert.match(read('src/screens/Hub.svelte'), /<LazyScreen id=\{activeTab\} \{loader\} \/>/);
+  for (const f of ['src/components/Sidebar.svelte', 'src/screens/Hub.svelte']) {
+    const s = read(f);
+    assert.match(s, /on:pointerenter=\{\(\) => prefetchRoute\(/, f);
+    assert.match(s, /on:touchstart\|passive=\{\(\) => prefetchRoute\(/, f);
+  }
+  const lazy = read('src/components/LazyScreen.svelte');
+  assert.match(lazy, /setTimeout\(\(\) => \{ if \(run === seq && !comp\) showSkeleton = true; \}, 150\)/, 'no skeleton flicker under 150 ms');
+  assert.match(lazy, />Retry<\/button>/);
+});
+
+test('Overview and Devices render their last session snapshot instantly, cleared on logout', () => {
+  for (const f of ['src/screens/NetworkMap.svelte', 'src/screens/Devices.svelte']) {
+    const s = read(f);
+    assert.match(s, /<script lang="ts" context="module">/, f);
+    assert.match(s, /_registerLogoutHook\(\(\) => \{ \w+Snapshot = null; \}\)/, f);
+    assert.match(s, /SNAPSHOT_MAX_AGE_MS = 5 \* 60_000/, f);
+  }
+  assert.match(read('src/screens/Devices.svelte'), /loading = false;\s*void load\(true\);/, 'silent background refresh');
+});
+
+test('Speed card: download green / upload blue everywhere, arrow readings, larger series drawn behind', () => {
+  const css = read('src/app.css');
+  assert.match(css, /--rate-down:var\(--good\); --rate-up:var\(--accent\);/, 'one shared colour convention');
+  assert.match(css, /\.hcard-stat\.down \.sv\{color:var\(--rate-down\)\}/);
+  assert.match(css, /\.rate\.down\{--rc:var\(--rate-down\)\}/);
+  assert.match(css, /\.rate\.up\{--rc:var\(--rate-up\)\}/);
+  assert.match(css, /\.sr-only\{/);
+  const nm = read('src/screens/NetworkMap.svelte');
+  assert.match(nm, /<span class="rate-ic" aria-hidden="true">↓<\/span>\s*<span class="sr-only">Download<\/span>/, 'arrow + screen-reader label');
+  assert.match(nm, /<span class="rate-ic" aria-hidden="true">↑<\/span>\s*<span class="sr-only">Upload<\/span>/);
+  assert.doesNotMatch(nm, /class="hcard-split"/, 'word-label stat boxes replaced on Overview');
+  assert.match(nm, /<span class="lt-tag">Last test<\/span>/);
+  assert.match(nm, /function speedTestAgo\(ts: number\)/);
+  const g = read('src/components/WanSpeedGraph.svelte');
+  assert.match(g, /down: cs\.getPropertyValue\('--rate-down'\)/);
+  assert.match(g, /up: cs\.getPropertyValue\('--rate-up'\)/);
+  assert.match(g, /const H = 92;/, 'graph got the reclaimed height');
+  assert.match(g, /height: 92px;/, 'CSS box matches canvas height');
+  assert.match(g, /if \(sumU > sumD\) \{ ul\(\); dl\(\); \} else \{ dl\(\); ul\(\); \}/);
+  const tm = read('src/screens/TrafficMonitor.svelte');
+  assert.match(tm, /series\(dispDown, css\('--rate-down'\)/, 'Live Monitor download green');
+  assert.match(tm, /series\(dispUp, css\('--rate-up'\)/, 'Live Monitor upload blue');
+  assert.match(tm, /<span class="ar-badge down" aria-hidden="true">↓<\/span> \{isWan \? 'Download'/, 'Live Monitor green down arrow');
+  assert.match(tm, /<span class="ar-badge up" aria-hidden="true">↑<\/span> \{isWan \? 'Upload'/, 'Live Monitor blue up arrow');
+  assert.match(tm, /<span class="ar down" aria-hidden="true">↓<\/span><span class="sr-only">Received<\/span>/);
+  assert.match(css, /\.ar-badge\.down\{background:var\(--rate-down\)\}/);
+  assert.match(css, /\.ar-badge\.up\{background:var\(--rate-up\)\}/);
+  const su = read('src/screens/SpeedUptime.svelte');
+  assert.match(su, /\.sp-bars i\.dn \{ background: var\(--rate-down\); \}/);
+  assert.match(su, /\.sp-bars i\.up \{ background: var\(--rate-up\); \}/);
+});
+
+test('phone: notification panel is a full-width sheet; top-bar icon buttons cannot shrink', () => {
+  const tb = read('src/components/Topbar.svelte');
+  assert.match(tb, /@media \(max-width: 640px\) \{\s*\.notif-pop \{\s*position: fixed;[\s\S]*?left: 10px;\s*right: 10px;/);
+  assert.match(tb, /class="tbtn tb-logout"[^>]*aria-label="Logout"/);
+  const css = read('src/app.css');
+  assert.match(css, /\.icbtn\{width:36px;padding:0;justify-content:center;flex:0 0 36px\}/);
+  assert.match(css, /\.topbar \.tb-logout \.tb-label\{display:none\}/);
+});

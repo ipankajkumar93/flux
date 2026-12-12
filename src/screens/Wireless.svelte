@@ -1,14 +1,16 @@
 <script lang="ts">
+  import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
   import Icon from '../components/Icon.svelte';
   import Modal from '../components/Modal.svelte';
+  import MeshMembershipBanner from '../components/MeshMembershipBanner.svelte';
   import PasswordInput from '../components/PasswordInput.svelte';
   import QrCode from '../components/QrCode.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import {
     loadWireless, saveWireless, addSsidToRadio, deleteSsid,
-    addSharedSsidAcrossRadios, updateSharedSsidAcrossRadios, deleteSharedSsidAcrossRadios,
+    addSharedSsidAcrossRadios, updateSharedSsidAcrossRadios, deleteSharedSsidAcrossRadios, waitForRadiosHealthy,
     loadCountryList, ENC_OPTIONS, bandEncOptions, channelOptions, channelOptionLabel,
     supportedWifiModes, wifiModeFromHtmode, widthOptionsForMode, switchWifiMode,
     txpowerRangeHint, pwStrength, keyProblem, ssidProblem, checkWirelessRadioHealth,
@@ -23,7 +25,7 @@
   import { call, defaultUbusClient } from '../lib/ubus';
   import { registerUnsavedGuard, guardNavigation, type UnsavedGuard } from '../lib/unsaved';
   import { assessWirelessRisk, getAssociatedCountsByIfname } from '../lib/mgmtGuard';
-  import { syncAdoptedBeacons } from '../lib/meshSync';
+  import { checkBeaconRadios, syncAdoptedBeacons } from '../lib/meshSync';
   import { getExternalConflictWarning } from '../lib/uciTx';
 
   let radios: WifiRadio[] = [];
@@ -164,10 +166,30 @@
     : [];
   $: syncCanCreate = isSsidValid(syncTrim) && !keyProblem(syncEnc, syncKey) && collidingBands.length === 0;
 
+  // A Wi-Fi client uplink (e.g. the Gateway's internet over Wi-Fi) shares the radio: any change
+  // that reloads that radio briefly disconnects it. Say so before the user applies anything.
+  $: uplinkRadios = tab === 'all' ? radios.filter((x) => x.uplinks?.length) : (r?.uplinks?.length ? [r] : []);
+  $: uplinkWarning = uplinkRadios.length
+    ? `Your internet connection also uses ${uplinkRadios.map((x) => `${x.bandLabel} (Wi-Fi uplink "${x.uplinks.join('", "')}")`).join(' and ')}. Saving changes on ${uplinkRadios.length > 1 || tab === 'all' ? 'these bands' : 'this band'} restarts the radio and drops the internet for a few seconds.`
+    : '';
+
+  /** Report any radio on this router whose Wi-Fi networks did not come up after an apply. */
+  function verifyBroadcast(radioIds: string[]) {
+    void waitForRadiosHealthy(radioIds).then((warns) => {
+      for (const w of warns) toast(w, 'error');
+    });
+  }
+
   async function autoSyncGatewayMesh() {
     try {
       const res = await syncAdoptedBeacons();
       if (res.attempted === 0) return;
+      // "Synced" only means the Beacon accepted the profile; confirm its radios really broadcast.
+      for (const ip of res.syncedIps) {
+        void checkBeaconRadios(ip).then((warns) => {
+          for (const w of warns) toast(`Adopted AP ${ip}: ${w}`, 'error');
+        }).catch(() => {});
+      }
       if (res.outOfSyncIps.length > 0) {
         toast(
           `${res.syncedIps.length}/${res.attempted} Adopted APs synced. ${res.outOfSyncIps.length} marked Out of sync (open Beacons to sync).`,
@@ -196,9 +218,7 @@
         },
         onRevert: () => { void load(); }
       });
-      void checkWirelessRadioHealth([appliedRadioId], 1200).then((healthWarns) => {
-        if (healthWarns.length) toast(healthWarns[0], 'error');
-      });
+      verifyBroadcast([appliedRadioId]);
       return true;
     } catch (e: any) {
       toast(e?.message || 'Could not apply changes', 'error');
@@ -301,6 +321,7 @@
       addOpen = false;
       newSsid = ''; newKey = ''; newIso = false;
       await load({ selectSsidName: trimmed });
+      verifyBroadcast([r.id]);
       startRollbackConfirm('New Wi-Fi network on ' + r.bandLabel, {
         onKeep: () => { void load(); void autoSyncGatewayMesh(); },
         onRevert: () => { void load(); }
@@ -355,6 +376,7 @@
       const createdName = syncTrim;
       resetCreateShared();
       await load();
+      verifyBroadcast(radios.map((x) => x.id));
       startRollbackConfirm(`Created "${createdName}" on all bands`, { onKeep: () => { void load(); void autoSyncGatewayMesh(); }, onRevert: () => { void load(); } });
       return true;
     } catch (e: any) {
@@ -378,6 +400,7 @@
       await updateSharedSsidAcrossRadios(radios, editSharedOrig, nextName, editSharedEnc, editSharedKey);
       editSharedOrig = '';
       await load();
+      verifyBroadcast(radios.map((x) => x.id));
       startRollbackConfirm(`Updated "${nextName}" on all bands`, { onKeep: () => { void load(); void autoSyncGatewayMesh(); }, onRevert: () => { void load(); } });
     } catch (e: any) {
       toast(e?.message || 'Could not update shared Wi-Fi', 'error');
@@ -421,9 +444,9 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">Wi-Fi &amp; Mesh</div>
+    <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>
-      Wireless
+      {$pageMeta.title}
       {#if managedByGateway}
         <span class="statechip st-ok" style="vertical-align:middle;margin-left:8px">Managed by Gateway</span>
       {/if}
@@ -433,6 +456,7 @@
 </div>
 
 {#if managedByGateway}
+  <MeshMembershipBanner onLeft={() => { void load(); }} />
   <div class="caution" style="margin-bottom:14px;background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 30%,transparent);color:var(--ink)">
     <Icon name="i-wifi" size={18} />
     <span>
@@ -454,6 +478,12 @@
       <button class:active={tab === 'all'} on:click={selectAllBandsTab}>All Bands</button>
     {/if}
   </div>
+
+  {#if uplinkWarning}
+    <div class="top-banner banner-warn" role="status" style="margin:0 0 14px">
+      <span>{uplinkWarning}</span>
+    </div>
+  {/if}
 
   {#key tab}
     <div class="page-enter">
@@ -535,7 +565,7 @@
                 <button class="btn sm" type="button" on:click={() => (syncQrTarget = sh)}><Icon name="i-qr" size={14} /> Share QR</button>
                 {#if !$session.readOnly && !managedByGateway}
                   <button class="btn sm" type="button" on:click={() => openEditShared(sh)}>Edit</button>
-                  <button class="btn sm danger" type="button" on:click={() => (deleteSharedTarget = sh.ssid)}>Delete</button>
+                  <button class="btn sm danger" type="button" on:click={() => (deleteSharedTarget = sh.ssid)}>Delete SSID</button>
                 {/if}
               </div>
             </div>
@@ -552,7 +582,6 @@
         </div>
         <div style="display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap">
           <span class="statechip {r.disabled ? 'st-paused' : 'st-ok'}">{r.disabled ? 'Radio Off' : 'Radio On'}</span>
-          <span class="sub mono">{r.id}</span>
           <label class="toggle" aria-label="Enable {r.bandLabel} radio">
             <input type="checkbox" checked={!r.disabled} disabled={$session.readOnly} on:change={(e) => { radios[sel].disabled = !e.currentTarget.checked; radios = radios; }} />
             <span class="track"></span><span class="knob"></span>
@@ -837,7 +866,7 @@
       ]
     : [
         { what: 'Add, rename, toggle, change security/password, or delete this SSID (hidden SSID, 802.11r, WMM, client isolation & MAC filter)', luci: 'Network → Wireless → [Selected Radio] → [SSID] → Edit', config: '/etc/config/wireless (wifi-iface)' },
-        { what: 'Radio enable/disable, channel, channel width, transmit power & country code', luci: 'Network → Wireless → [Selected Radio] → Edit → General / Advanced Settings', config: '/etc/config/wireless (wifi-device)' }
+        { what: 'Radio enable/disable, channel, channel width, transmit power & country code', luci: 'Network → Wireless → [Selected Radio] → Edit → General Setup / Advanced Settings', config: '/etc/config/wireless (wifi-device)' }
       ]} />
 {/if}
 
@@ -902,21 +931,12 @@
 </Modal>
 
 <style>
-  .ssid-subtabs-wrap { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; padding: 0 0 8px; }
   .shared-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
   .shared-row:last-child { border-bottom: 0; }
-  .wifi-foot { justify-content: space-between; align-items: center; flex-wrap: wrap; }
-  .wifi-foot-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .wifi-foot-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-left: auto; }
   .chip-x { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 0 2px; font-size: 11px; }
   .freq-ctl { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
   .freq-field { display: flex; flex-direction: column; gap: 4px; }
   .freq-field .hint { font-size: 12px; }
-  .ssid-toggles { gap: 16px 48px; }
-  .ssid-toggle-item { display: inline-flex; align-items: center; gap: 10px; font-size: 13.5px; color: var(--ink-dim); }
   @media (max-width: 560px) {
-    .ssid-toggles { gap: 12px 24px; }
-    .wifi-foot-left, .wifi-foot-right { width: 100%; margin-left: 0; }
-    .wifi-foot-left .btn, .wifi-foot-right .btn { flex: 1 1 110px; min-width: 0; }
   }
 </style>

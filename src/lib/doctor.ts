@@ -2,7 +2,9 @@
 // app already fetches (net.ts). Runs in the browser; the router only answers a
 // handful of cheap ubus reads, once per run. No writes, no polling — diagnosis
 // only. Each check returns one Finding; the UI renders one line per finding.
-import { getWan, getSysInfo, getPublicIp, isPrivateIp, getClients, getLog, wifiDiag, wifiAbsent } from './net';
+import { writable, get } from 'svelte/store';
+import { registerLogoutHook } from './ubus';
+import { getWan, getSysInfo, getPublicIp, cachedPublicIp, isPrivateIp, isCgnatIp, getClients, getLog, wifiDiag, wifiAbsent } from './net';
 
 export type Severity = 'ok' | 'warn' | 'crit';
 
@@ -18,13 +20,25 @@ export interface Finding {
 // cache" via net.ts (total-available), so only flag when genuinely high.
 const MEM_WARN = 90;
 
-export async function runChecks(): Promise<Finding[]> {
+export interface CheckOptions {
+  /**
+   * The CGNAT check asks api.ipify.org for the public IP (a third-party request). Background
+   * runs (Overview) pass false and only use an IP the user already looked up (AGENTS.md §5).
+   */
+  allowPublicIpLookup?: boolean;
+}
+
+export async function runChecks(opts: CheckOptions = {}): Promise<Finding[]> {
+  const allowLookup = opts.allowPublicIpLookup !== false;
   const out: Finding[] = [];
 
   // 1–3. WAN reachability, DNS, and CGNAT/double-NAT — all from one dump.
   try {
     const wan = await getWan();
-    if (!wan.up) {
+    if (wan.iface === 'lan') {
+      // Access point: no WAN of its own; internet arrives through the LAN from another router.
+      out.push({ id: 'wan', title: wan.up && wan.gateway ? `Internet comes through the LAN from ${wan.gateway} (access point).` : 'This router is an access point; its LAN has no internet route.', severity: wan.up && wan.gateway ? 'ok' : 'warn' });
+    } else if (!wan.up) {
       out.push({ id: 'wan', title: 'Internet connection (WAN) is down.', severity: 'crit', screen: 'wan' });
     } else if (!wan.ipv4) {
       out.push({ id: 'wan', title: 'WAN is up but has no IP address yet.', severity: 'crit', screen: 'wan' });
@@ -33,16 +47,25 @@ export async function runChecks(): Promise<Finding[]> {
       if (!wan.dns.length) {
         out.push({ id: 'dns', title: 'No DNS servers on the WAN — names may not resolve.', severity: 'warn', screen: 'wan' });
       }
-      // CGNAT: WAN IP is private AND the public echo returns a different, public IP.
+      // A private WAN address means another NAT in front of this router. 100.64/10 is the ISP's
+      // carrier-grade NAT; an RFC 1918 address is another router/modem on your side (double NAT,
+      // seen on hardware: 192.168.0.x was wrongly reported as CGNAT). The fixes differ.
       if (isPrivateIp(wan.ipv4)) {
-        const pub = await getPublicIp();
+        const pub = allowLookup ? await getPublicIp() : cachedPublicIp();
         if (pub && !isPrivateIp(pub)) {
-          out.push({
-            id: 'cgnat',
-            title: 'Your ISP puts you behind carrier-grade NAT.',
-            severity: 'warn',
-            detail: `WAN address ${wan.ipv4} is private; the internet sees ${pub}. Port forwarding and inbound VPN will not work.`
-          });
+          out.push(isCgnatIp(wan.ipv4)
+            ? {
+                id: 'cgnat',
+                title: 'Your ISP puts you behind carrier-grade NAT.',
+                severity: 'warn',
+                detail: `WAN address ${wan.ipv4} is in the ISP's shared range; the internet sees ${pub}. Port forwarding and inbound VPN will not work unless your ISP gives you a public IP.`
+              }
+            : {
+                id: 'double-nat',
+                title: 'This router is behind another router (double NAT).',
+                severity: 'warn',
+                detail: `WAN address ${wan.ipv4} comes from ${wan.gateway || 'another router or modem'}; the internet sees ${pub}. For port forwarding or inbound VPN, forward the ports on that device too, or put it in bridge / IP-passthrough mode.`
+              });
         }
       }
     }
@@ -87,6 +110,11 @@ export async function runChecks(): Promise<Finding[]> {
       (e) =>
         e.priority <= 3 &&
         !/\bcrond(?:\[\d+\])?:\s.*\bstarted\b/i.test(e.msg) &&
+        // BusyBox crond logs EVERY job start at err level ("USER root pid N cmd ..."), incl.
+        // Flux's own 5-minute WAN probe: that alone raised a false "critical" (seen on 25.12.6).
+        !/\bcrond(?:\[\d+\])?:\s+USER\s+\S+\s+pid\s+\d+\s+cmd\b/.test(e.msg) &&
+        // hostapd on every Wi-Fi reload (25.12.6): harmless cleanup of its control directory.
+        !/\bhostapd:\s+rmdir\[ctrl_interface=[^\]]*\]:\s+Permission denied\b/.test(e.msg) &&
         !/\bpasswd:\s+password\b.*\bchanged\b/i.test(e.msg)
     );
     if (errs.length) {
@@ -112,6 +140,63 @@ export function overall(findings: Finding[]): Severity {
   if (findings.some((f) => f.severity === 'crit')) return 'crit';
   if (findings.some((f) => f.severity === 'warn')) return 'warn';
   return 'ok';
+}
+
+// --- shared last result (Network Doctor page + Overview "Health" card) -----
+export interface DoctorState {
+  loading: boolean;
+  lastRunAt: number; // epoch ms of the last completed run, 0 = never
+  findings: Finding[];
+}
+
+export const doctorState = writable<DoctorState>({ loading: false, lastRunAt: 0, findings: [] });
+
+/** Overview re-uses a recent result instead of re-running the checks on every visit. */
+export const DOCTOR_CACHE_MS = 5 * 60_000;
+
+let inflight: Promise<Finding[]> | null = null;
+
+// Results belong to the signed-in session; never show them to the next user.
+let doctorGeneration = 0;
+registerLogoutHook(() => {
+  doctorGeneration++;
+  inflight = null;
+  doctorState.set({ loading: false, lastRunAt: 0, findings: [] });
+});
+
+/**
+ * Runs the checks and publishes them to `doctorState`. Concurrent callers share one run.
+ * With `maxAgeMs`, a result younger than that is returned as-is (no router calls).
+ */
+export function runDoctor(maxAgeMs = 0, opts: CheckOptions = {}): Promise<Finding[]> {
+  const cur = get(doctorState);
+  if (maxAgeMs > 0 && cur.lastRunAt && Date.now() - cur.lastRunAt < maxAgeMs) return Promise.resolve(cur.findings);
+  if (inflight) return inflight;
+  const gen = doctorGeneration;
+  doctorState.update((s) => ({ ...s, loading: true }));
+  const run: Promise<Finding[]> = runChecks(opts)
+    .then((findings) => {
+      // Logged out meanwhile: hand the result to the caller but keep it out of the shared store.
+      if (gen === doctorGeneration) doctorState.set({ loading: false, lastRunAt: Date.now(), findings });
+      return findings;
+    })
+    .catch((e) => {
+      if (gen === doctorGeneration) doctorState.update((s) => ({ ...s, loading: false }));
+      throw e;
+    })
+    .finally(() => { if (inflight === run) inflight = null; });
+  inflight = run;
+  return run;
+}
+
+/** Counts of non-ok findings, for compact summaries. */
+export function issueCounts(findings: Finding[]): { warn: number; crit: number } {
+  let warn = 0, crit = 0;
+  for (const f of findings) {
+    if (f.severity === 'crit') crit++;
+    else if (f.severity === 'warn') warn++;
+  }
+  return { warn, crit };
 }
 
 // --- self-check (assert-based; runs only when explicitly invoked) -----------

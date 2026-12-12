@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { pageMeta } from '../lib/stores';
   import { onMount } from 'svelte';
   import Icon from '../components/Icon.svelte';
   import LuciMap from '../components/LuciMap.svelte';
@@ -103,8 +104,8 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">Wi-Fi &amp; Mesh</div>
-    <h1>Channel Scanner</h1>
+    <div class="breadcrumb">{$pageMeta.crumb}</div>
+    <h1>{$pageMeta.title}</h1>
     <p>See nearby Wi-Fi interference and switch to the clearest channel.</p>
   </div>
   <button class="btn primary" on:click={scan} disabled={scanning}>{scanning ? 'Scanning…' : 'Rescan'}</button>
@@ -124,9 +125,13 @@
       <h2>Channel congestion</h2>
       {#if scanning}<span class="statechip st-sched">Updating…</span>{/if}
       {#if clearest && activeRadio && !$session.readOnly}
-        <button class="btn sm primary" style="margin-left:auto" on:click={() => applyChannel(clearest.ch)} disabled={scanning}>
-          Use clearest (Ch {clearest.ch})
-        </button>
+        {#if String(activeRadio.channel) === String(clearest.ch)}
+          <span class="statechip st-ok" style="margin-left:auto">Already on the clearest channel ({clearest.ch})</span>
+        {:else}
+          <button class="btn sm primary" style="margin-left:auto" on:click={() => applyChannel(clearest.ch)} disabled={scanning}>
+            Use clearest (Ch {clearest.ch})
+          </button>
+        {/if}
       {/if}
     </div>
     <div class="panel-b">
@@ -183,7 +188,7 @@
   </div>
 
   <LuciMap maxWidth="none" rows={[
-    { what: `Selected band (${selBand === '24' ? '2.4 GHz' : selBand === '5' ? '5 GHz' : '6 GHz'}) channel assignment & nearby scan`, luci: 'Network → Wireless → [Selected Radio] → Edit / Scan', config: '/etc/config/wireless (wifi-device)' }
+    { what: `Selected band (${selBand === '24' ? '2.4 GHz' : selBand === '5' ? '5 GHz' : '6 GHz'}) channel assignment & nearby scan`, luci: 'Network → Wireless → [Selected Radio] → Edit → General Setup (channel) / Scan', config: '/etc/config/wireless (wifi-device)' }
   ]} />
 {/if}
 

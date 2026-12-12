@@ -324,9 +324,91 @@ export function checkBeaconIpConflict(ip: string, mainIp: string, mask: string, 
   return 'ok';
 }
 
+// ---- FM4P: join code + PIN + Gateway password, locked with a high-entropy sync key ----------
+// The legacy FM3P envelope was keyed by the 8-digit PIN (~26.6 bits), so anyone holding the code
+// could brute-force the PIN offline and recover the Gateway root password. FM4P is keyed by a
+// random 20-character sync key (~99 bits) that is generated in browser memory, shown only on the
+// Gateway screen, and never stored or embedded. The PIN travels INSIDE the envelope, so joining
+// needs just the code + sync key. Browser-only: router-side flux.mesh still receives FM3 + PIN.
+
+/** Sync-key alphabet: no 0/O/1/I/L to avoid transcription mistakes (31 symbols ≈ 4.95 bits each). */
+export const SYNC_KEY_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export const SYNC_KEY_LENGTH = 20;
+
+/** Generate a fresh sync key, formatted `XXXX-XXXX-XXXX-XXXX-XXXX`. Requires crypto.getRandomValues. */
+export function generateSyncKey(): string {
+  if (typeof crypto === 'undefined' || typeof crypto.getRandomValues !== 'function') {
+    throw new Error('This browser has no secure random generator; cannot create a sync key.');
+  }
+  const n = SYNC_KEY_ALPHABET.length;
+  const limit = 256 - (256 % n); // rejection sampling: no modulo bias
+  let out = '';
+  const buf = new Uint8Array(32);
+  while (out.length < SYNC_KEY_LENGTH) {
+    crypto.getRandomValues(buf);
+    for (let i = 0; i < buf.length && out.length < SYNC_KEY_LENGTH; i++) {
+      if (buf[i] < limit) out += SYNC_KEY_ALPHABET[buf[i] % n];
+    }
+  }
+  return out.match(/.{1,4}/g)!.join('-');
+}
+
+/** Upper-case and drop separators/spaces; returns '' unless it is a well-formed sync key. */
+export function normalizeSyncKey(raw: string): string {
+  const k = String(raw || '').toUpperCase().replace(/[\s-]+/g, '');
+  if (k.length !== SYNC_KEY_LENGTH) return '';
+  for (const ch of k) if (!SYNC_KEY_ALPHABET.includes(ch)) return '';
+  return k;
+}
+
+export function isValidSyncKey(raw: string): boolean {
+  return normalizeSyncKey(raw) !== '';
+}
+
+function deriveSyncKeys(normKey: string, salt: string): { kEnc: string; kMac: string } {
+  // The key already carries ~99 bits of entropy, so an HMAC-based derivation is sufficient.
+  const master = hmacSha256Hex(normKey, `FM4P:${salt}`);
+  return { kEnc: sha256Hex(`enc:${master}`), kMac: sha256Hex(`mac:${master}`) };
+}
+
+function constTimeEq(a: string, b: string): boolean {
+  let diff = a.length ^ b.length;
+  const len = Math.min(a.length, b.length);
+  for (let i = 0; i < len; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+/** Wrap FM3 code + 8-digit PIN + Gateway password into `FM4P.<b64>`, locked with `syncKey`. */
+export function wrapJoinCodeFm4(
+  joinCode: string,
+  pin: string,
+  gwPassword: string,
+  syncKey: string,
+  nowSec = Math.floor(Date.now() / 1000),
+  saltHex = randomHex(16)
+): string {
+  const cleanCode = String(joinCode || '').replace(/\s+/g, '');
+  const cleanPin = String(pin || '').trim();
+  const normKey = normalizeSyncKey(syncKey);
+  if (!cleanCode || !gwPassword || !normKey || !isValidPairingPin(cleanPin)) {
+    throw new Error('Cannot build a password-sync join code: missing code, PIN, password, or sync key.');
+  }
+  const { kEnc, kMac } = deriveSyncKeys(normKey, saltHex);
+  const plainBytes = utf8Bytes(JSON.stringify({ v: 4, code: cleanCode, pin: cleanPin, gw_pw: gwPassword, iat: nowSec }));
+  const ctB64 = b64EncBytes(xorStream(plainBytes, kEnc, saltHex));
+  const tag = hmacSha256Hex(kMac, `FM4P:${saltHex}:${ctB64}`);
+  const envB64 = b64EncBytes(utf8Bytes(JSON.stringify({ salt: saltHex, ct: ctB64, tag })));
+  return `FM4P.${envB64}`;
+}
+
+/** What the joining router must type: FM4P codes need the sync key; FM3/FM3P codes need the PIN. */
+export function joinSecretKind(rawCode: string): 'sync_key' | 'pin' {
+  return String(rawCode || '').replace(/\s+/g, '').startsWith('FM4P.') ? 'sync_key' : 'pin';
+}
+
 /**
- * Wrap an `FM3.` join code plus Gateway's volatile login password (never stored on flash/UCI)
- * inside a PIN-authenticated `FM3P.<b64>` envelope so the child router pre-fills password sync.
+ * @deprecated Legacy FM3P envelope keyed by the 8-digit PIN (offline brute-forceable).
+ * No longer produced by the UI; kept only so tests/old fixtures can build FM3P codes.
  */
 export function wrapJoinCodeWithGatewayPw(
   joinCode: string,
@@ -348,36 +430,84 @@ export function wrapJoinCodeWithGatewayPw(
 export interface UnwrapJoinEnvelopeResult {
   ok: boolean;
   joinCode: string;
+  /** The 8-digit PIN to send to flux.mesh (from inside FM4P, else the value the user typed). */
+  pin?: string;
   gwPassword?: string;
   message?: string;
 }
 
-/** Unwrap `FM3P.<b64>` (extracting `FM3.` code + Gateway password) or pass plain `FM3.` codes through. */
-export function unwrapJoinCodeEnvelope(rawCode: string, pin: string): UnwrapJoinEnvelopeResult {
+function decodeEnvelope(b64: string): { salt: string; ct: string; tag: string } | null {
+  const envBytes = b64DecBytes(b64);
+  if (!envBytes) return null;
+  try {
+    const env = JSON.parse(new TextDecoder().decode(envBytes));
+    if (!env?.salt || !env?.ct || !env?.tag) return null;
+    return { salt: String(env.salt), ct: String(env.ct), tag: String(env.tag) };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Unwrap a join code for the joining router.
+ *  - `FM4P.` : `secret` is the sync key; returns inner FM3 code + PIN + Gateway password.
+ *  - `FM3P.` : legacy, `secret` is the 8-digit PIN.
+ *  - `FM3.`  : passed through; `secret` is the PIN.
+ */
+export function unwrapJoinCodeEnvelope(
+  rawCode: string,
+  secret: string,
+  nowSec = Math.floor(Date.now() / 1000)
+): UnwrapJoinEnvelopeResult {
   const cleaned = String(rawCode || '').replace(/\s+/g, '');
   if (!cleaned) return { ok: false, joinCode: '', message: 'Paste the join code first.' };
-  if (!cleaned.startsWith('FM3P.')) return { ok: true, joinCode: cleaned };
-  const cleanPin = String(pin || '').trim();
+
+  if (cleaned.startsWith('FM4P.')) {
+    const normKey = normalizeSyncKey(secret);
+    if (!normKey) {
+      return { ok: false, joinCode: '', message: 'Enter the 20-character sync key shown on the Gateway (e.g. K7QM-2XPA-9RTD-4WNB-HC3E).' };
+    }
+    const env = decodeEnvelope(cleaned.slice(5));
+    if (!env) return { ok: false, joinCode: '', message: 'Join code is malformed.' };
+    const { kEnc, kMac } = deriveSyncKeys(normKey, env.salt);
+    if (!constTimeEq(hmacSha256Hex(kMac, `FM4P:${env.salt}:${env.ct}`), env.tag)) {
+      return { ok: false, joinCode: '', message: 'Wrong sync key or tampered join code.' };
+    }
+    const ctBytes = b64DecBytes(env.ct);
+    if (!ctBytes) return { ok: false, joinCode: '', message: 'Join code is malformed.' };
+    let plain: any;
+    try {
+      plain = JSON.parse(new TextDecoder().decode(xorStream(ctBytes, kEnc, env.salt)));
+    } catch {
+      return { ok: false, joinCode: '', message: 'Wrong sync key or corrupted join code.' };
+    }
+    if (plain?.v !== 4 || !plain?.code || !isValidPairingPin(String(plain.pin ?? ''))) {
+      return { ok: false, joinCode: '', message: 'Join code is incomplete.' };
+    }
+    const iat = Number(plain.iat) || 0;
+    if (nowSec - iat > JOIN_CODE_TTL_SEC) {
+      return { ok: false, joinCode: '', message: 'Code expired (valid for 10 minutes). Copy a fresh join code and sync key from the Gateway.' };
+    }
+    if (iat - nowSec > JOIN_FUTURE_SKEW_SEC) {
+      return { ok: false, joinCode: '', message: "Code is from the future — check this computer's clock and the Gateway's." };
+    }
+    return {
+      ok: true,
+      joinCode: String(plain.code),
+      pin: String(plain.pin),
+      gwPassword: typeof plain.gw_pw === 'string' ? plain.gw_pw : undefined
+    };
+  }
+
+  const cleanPin = String(secret || '').trim();
+  if (!cleaned.startsWith('FM3P.')) return { ok: true, joinCode: cleaned, pin: cleanPin };
   if (!isValidPairingPin(cleanPin)) {
     return { ok: false, joinCode: '', message: 'Enter the 8-digit pairing PIN from the Gateway.' };
   }
-  const envBytes = b64DecBytes(cleaned.slice(5));
-  if (!envBytes) return { ok: false, joinCode: '', message: 'Join code is malformed.' };
-  let env: { salt?: string; ct?: string; tag?: string };
-  try {
-    env = JSON.parse(new TextDecoder().decode(envBytes));
-  } catch {
-    return { ok: false, joinCode: '', message: 'Join code is malformed.' };
-  }
-  if (!env?.salt || !env?.ct || !env?.tag) {
-    return { ok: false, joinCode: '', message: 'Join code is incomplete.' };
-  }
+  const env = decodeEnvelope(cleaned.slice(5));
+  if (!env) return { ok: false, joinCode: '', message: 'Join code is malformed.' };
   const { kEnc, kMac } = deriveKeys(cleanPin, env.salt);
-  const expectTag = hmacSha256Hex(kMac, `FM3P:${env.salt}:${env.ct}`);
-  let diff = expectTag.length ^ env.tag.length;
-  const len = Math.min(expectTag.length, env.tag.length);
-  for (let i = 0; i < len; i++) diff |= expectTag.charCodeAt(i) ^ env.tag.charCodeAt(i);
-  if (diff !== 0) {
+  if (!constTimeEq(hmacSha256Hex(kMac, `FM3P:${env.salt}:${env.ct}`), env.tag)) {
     return { ok: false, joinCode: '', message: 'Wrong 8-digit pairing PIN or tampered join code.' };
   }
   const ctBytes = b64DecBytes(env.ct);
@@ -388,6 +518,7 @@ export function unwrapJoinCodeEnvelope(rawCode: string, pin: string): UnwrapJoin
     return {
       ok: true,
       joinCode: String(plain.code),
+      pin: cleanPin,
       gwPassword: typeof plain.gw_pw === 'string' ? plain.gw_pw : undefined
     };
   } catch {

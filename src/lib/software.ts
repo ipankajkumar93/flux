@@ -1,6 +1,7 @@
-// Package + firmware + flash space + install/remove/upgrade via apk (OpenWrt 25.12+).
+// Package + firmware + storage space + install/remove/upgrade via apk (OpenWrt 25.12+).
 import { defaultUbusClient, type UbusClient } from './ubus';
 import { isPkgName } from './validate';
+import { GATEWAY_ONLY_PAGES } from './nav';
 
 export interface FwInfo { firmware: string; kernel: string; target: string; }
 export interface Pkg { name: string; version: string; installed: boolean; notable?: NotableApp; }
@@ -33,6 +34,14 @@ export const FEATURE_APPS: NotableApp[] = [
   { id: 'pbr', pkg: 'pbr', label: 'VPN Policy Routing', screen: 'vpn', hint: 'Route specific devices through VPN or ISP.' }
 ];
 
+/**
+ * Apps worth offering on this router: an Adopted AP leaves routing, DNS and the firewall to the
+ * Gateway, so apps for those pages (nav.GATEWAY_ONLY_PAGES) are not offered there.
+ */
+export function featureAppsFor(adoptedAp: boolean): NotableApp[] {
+  return adoptedAp ? FEATURE_APPS.filter((a) => !(a.screen && GATEWAY_ONLY_PAGES[a.screen])) : FEATURE_APPS;
+}
+
 const NOTABLE_MAP: Record<string, NotableApp> = Object.fromEntries(
   FEATURE_APPS.flatMap((a) => [[a.pkg, a], [a.id, a]])
 );
@@ -55,14 +64,14 @@ export async function getFirmware(client: UbusClient = defaultUbusClient): Promi
   const b = await client.call<any>('system', 'board');
   const rel = b?.release ?? {};
   return {
-    firmware: rel.description || [rel.distribution, rel.version].filter(Boolean).join(' ') || 'OpenWRT',
+    firmware: rel.description || [rel.distribution, rel.version].filter(Boolean).join(' ') || 'OpenWrt',
     kernel: b?.kernel ?? '',
     target: rel.target ?? ''
   };
 }
 
 /** Read free overlay/root space via system.info `root` (procd reports KiB) or `storage` fallback. */
-export async function getFreeFlashKb(client: UbusClient = defaultUbusClient): Promise<number | null> {
+export async function getFreeStorageKb(client: UbusClient = defaultUbusClient): Promise<number | null> {
   try {
     const info = await client.call<any>('system', 'info');
     if (info?.root?.avail != null || info?.root?.free != null) {

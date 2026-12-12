@@ -1,4 +1,6 @@
 <script lang="ts">
+  import NotInstalled from '../components/NotInstalled.svelte';
+  import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
   import LuciMap from '../components/LuciMap.svelte';
@@ -43,17 +45,14 @@
   }));
 </script>
 
-<div class="page-head"><div><div class="breadcrumb">Advanced Settings</div><h1>Dual WAN</h1><p>Use a second internet connection for automatic backup, or share the load across both.</p></div></div>
+<div class="page-head"><div><div class="breadcrumb">{$pageMeta.crumb}</div><h1>{$pageMeta.title}</h1><p>Use a second internet connection for automatic backup, or share the load across both.</p></div></div>
 
 {#if loading}
   <div class="panel"><div class="panel-b" style="color:var(--muted);text-align:center;padding:44px">Reading configuration…</div></div>
 {:else if error || !state}
   <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit);margin:0 0 14px">{error}</p><button class="btn primary" on:click={load}>Retry</button></div></div>
 {:else if !state.installed}
-  <div class="panel" style="max-width:720px"><div class="panel-b">
-    <p style="margin:0 0 6px"><b>Dual WAN isn't installed yet.</b></p>
-    <p class="hint" style="margin:0">Install the <span class="mono">mwan3</span> package (Software screen or <span class="mono">apk add mwan3</span>), then set it up here.</p>
-  </div></div>
+  <NotInstalled feature="Dual WAN" pkg="mwan3" />
 {:else}
   <div class="panel" style="max-width:720px">
     <div class="panel-h">
@@ -93,6 +92,6 @@
   </div>
   <details class="adv" style="max-width:720px"><summary>Advanced details</summary><div class="advb">Writes a clean <span class="mono">mwan3</span> config in <span class="mono">/etc/config/mwan3</span>: two tracked <span class="mono">interface</span>s (ping health check), two <span class="mono">member</span>s (equal metric = balance, stepped = failover), one <span class="mono">policy</span> and a catch-all <span class="mono">rule</span>. Applying rewrites these sections.</div></details>
   <LuciMap maxWidth="720px" rows={[
-    { what: 'Failover / load-balance mode & primary / backup WAN interfaces', luci: 'Network → MultiWAN Manager (Interfaces / Members / Policies / Rules)', config: '/etc/config/mwan3' }
+    { what: 'Failover / load-balance mode & primary / backup WAN interfaces', luci: 'Network → MultiWAN Manager → Interface / Member / Policy / Rule (status: Status → MultiWAN Manager)', config: '/etc/config/mwan3' }
   ]} />
 {/if}

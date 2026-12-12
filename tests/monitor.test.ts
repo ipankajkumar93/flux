@@ -255,7 +255,10 @@ test('OpenWrt packaging, ACLs, hotplug, rpcd helper, and UI wiring stay in sync'
   assert.match(rpcd, /\/etc\/ssl\/cert\.pem/);
   assert.match(rpcd, /--ca-certificate=\/etc\/ssl\/cert\.pem/);
   assert.match(rpcd, /-X POST -H "Expect:" -H "Content-Type: application\/octet-stream" --data-binary "@\$\{up_tmp\}"/);
-  assert.match(rpcd, /"curl":%s/);
+  // capabilities JSON is built with jshn so UCI strings are escaped (no printf-built JSON)
+  assert.match(rpcd, /json_add_boolean curl /);
+  assert.match(rpcd, /json_add_string probeTarget "\$\{probe_tgt\}"/);
+  assert.doesNotMatch(rpcd, /"probeTarget":"%s"/);
   assert.match(rpcd, /rows\s*=\s*reverse\(rows\);/);
   assert.match(rpcd, /is_dns_only_ip/);
   assert.ok(!/json_err_str[\s\S]{0,200}"Speed test failed"/.test(rpcd), 'json_err_str fallback must not mask errors as "Speed test failed"');

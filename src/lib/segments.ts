@@ -41,11 +41,47 @@ export interface SegmentsSnapshot {
   mgmtUntaggedPorts: string[];
   mgmtIp: string;
   devicesBySeg: Record<string, ConnectedHost[]>;
+  /** Wired devices the bridge currently sees behind each physical port (from flux.clients). */
+  portDevices: Record<string, PortDevice[]>;
   hasStagedVlanMigration: boolean;
   warnings: string[];
 }
 
 const text = (v: unknown): string => (v == null ? '' : String(Array.isArray(v) ? v[0] : v));
+
+export interface PortDevice { mac: string; ip: string; name: string }
+
+/**
+ * Map the bridge FDB (learned, non-local MACs) to physical ports, with IP from the neighbour
+ * table and a name from host hints. The browser's own address is not visible through ubus, so
+ * the UI warns about every device on a port it is about to move instead of guessing which is "you".
+ */
+export function mapPortDevices(
+  clients: any,
+  bridgeDevice: string,
+  ports: string[],
+  hostHints: Record<string, any> = {}
+): Record<string, PortDevice[]> {
+  const out: Record<string, PortDevice[]> = {};
+  if (!clients || clients.available === false) return out;
+  const ipByMac: Record<string, string> = {};
+  for (const n of Array.isArray(clients.neighbors) ? clients.neighbors : []) {
+    const mac = String(n?.mac || '').toLowerCase();
+    if (mac && n?.ip && String(n.ip).includes('.') && !ipByMac[mac]) ipByMac[mac] = String(n.ip);
+  }
+  const portSet = new Set(ports);
+  for (const f of Array.isArray(clients.fdb) ? clients.fdb : []) {
+    const dev = String(f?.dev || '');
+    if (f?.local || !portSet.has(dev) || (f?.master && f.master !== bridgeDevice)) continue;
+    const mac = String(f?.mac || '').toLowerCase();
+    if (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(mac)) continue;
+    const list = (out[dev] ??= []);
+    if (list.some((d) => d.mac === mac)) continue;
+    const hint = hostHints[mac] ?? hostHints[mac.toUpperCase()] ?? {};
+    list.push({ mac, ip: ipByMac[mac] || '', name: String(hint?.name || '') });
+  }
+  return out;
+}
 
 function parseNetworkDevicesPorts(netDevs: any): Record<string, PortLinkState> {
   const out: Record<string, PortLinkState> = {};
@@ -98,7 +134,8 @@ export async function loadSegmentsSnapshot(editingSlug?: string): Promise<Segmen
     { object: 'network.interface', method: 'dump', params: {} },
     { object: 'network.wireless', method: 'status', params: {} },
     { object: 'luci-rpc', method: 'getWirelessDevices', params: {} },
-    { object: 'uci', method: 'changes', params: {} }
+    { object: 'uci', method: 'changes', params: {} },
+    { object: 'flux.clients', method: 'get', params: {} }
   ];
   if (hasIwinfo) {
     batch.push({ object: 'iwinfo', method: 'devices', params: {} });
@@ -121,7 +158,8 @@ export async function loadSegmentsSnapshot(editingSlug?: string): Promise<Segmen
   const wirelessStatus = val(9) ?? val(10) ?? {};
   const rawChanges = val(11)?.changes;
   const netChanges: unknown[][] = Array.isArray(rawChanges) ? rawChanges : (rawChanges?.network ?? []);
-  const iwDevices: string[] = hasIwinfo ? (val(12)?.devices ?? []) : [];
+  const fluxClients = val(12);
+  const iwDevices: string[] = hasIwinfo ? (val(13)?.devices ?? []) : [];
 
   // Clean up orphaned Enable-VLAN-Mode preview stages left by modal interruption/HMR
   let hasStagedVlanMigration = false;
@@ -210,7 +248,8 @@ export async function loadSegmentsSnapshot(editingSlug?: string): Promise<Segmen
 
   // Collect wireless radios + current SSID usage outside the edited segment
   const radios: RadioInfo[] = [];
-  const editPrefix = editingSlug ? `${SEG_PREFIX}${editingSlug}_` : '';
+  // SSIDs of the edited segment = wifi-ifaces attached to its interface (exact, not a name prefix).
+  const editIface = editingSlug ? `${SEG_PREFIX}${editingSlug}` : '';
   const ifacesEntries = Object.entries<any>(uci.wireless ?? {}).filter(([, s]) => s?.['.type'] === 'wifi-iface');
 
   for (const [rid, rs] of Object.entries<any>(uci.wireless ?? {})) {
@@ -224,7 +263,7 @@ export async function loadSegmentsSnapshot(editingSlug?: string): Promise<Segmen
     const maxSsids = detectedMax >= 2 && detectedMax <= 16 ? detectedMax : 4;
     const existingOtherSsids = ifacesEntries.filter(([wid, ws]) => {
       if (text(ws?.device) !== rid) return false;
-      if (editPrefix && wid.startsWith(editPrefix)) return false;
+      if (editIface && String(ws?.network ?? '').split(/\s+/).includes(editIface)) return false;
       return true;
     }).length;
     radios.push({ id: rid, bandLabel: label, band, maxSsids, existingOtherSsids });
@@ -276,6 +315,7 @@ export async function loadSegmentsSnapshot(editingSlug?: string): Promise<Segmen
     mgmtUntaggedPorts,
     mgmtIp,
     devicesBySeg,
+    portDevices: mapPortDevices(fluxClients, inventory.bridgeDevice, inventory.lanPorts, hostHints),
     hasStagedVlanMigration,
     warnings
   };
@@ -307,7 +347,9 @@ export async function stageUciOps(ops: UciOp[]): Promise<void> {
   });
 
   const results = await callBatch(reqs);
-  const failed = results.find((r) => !r.ok);
+  // rpcd answers UBUS_STATUS_NOT_FOUND (4) when deleting an option/section that is already gone
+  // (verified on 25.12.6). For a delete that is the desired end state, not a failure.
+  const failed = results.find((r, i) => !r.ok && !(ops[i].op === 'delete' && r.error?.code === 4));
   if (failed && !failed.ok) {
     throw failed.error;
   }
@@ -326,14 +368,24 @@ export async function previewStagedChanges(): Promise<{ raw: Record<string, any[
   return { raw: rawRes?.changes ?? {}, lines };
 }
 
-/** Apply staged network/firewall/wireless/dhcp changes with auto-rollback protection. */
+/**
+ * Apply staged network/firewall/wireless/dhcp changes with auto-rollback protection.
+ * The router's rollback timer must outlast the on-screen countdown, otherwise pressing Keep in the
+ * last seconds races the router's own revert. Router: timeoutSec; UI: timeoutSec - 10.
+ */
 export async function applyWithRollback(
   label = 'Network Segments update',
-  timeoutSec = 30,
-  opts: { onKeep?: () => void; onRevert?: () => void } = {}
+  timeoutSec = 60,
+  opts: { onKeep?: () => void; onRevert?: () => void; configs?: string[] } = {}
 ): Promise<void> {
-  await uciApplyRollback(timeoutSec);
-  startRollbackConfirm(label, { timeout: timeoutSec, onKeep: opts.onKeep, onRevert: opts.onRevert });
+  const routerSec = Math.max(30, timeoutSec);
+  await uciApplyRollback(routerSec);
+  startRollbackConfirm(label, {
+    timeout: routerSec - 10,
+    configs: opts.configs ?? ['network', 'dhcp', 'wireless', 'firewall'],
+    onKeep: opts.onKeep,
+    onRevert: opts.onRevert
+  });
 }
 
 /** Stage flat `br-lan` -> `br-lan.1` VLAN-mode migration ops and return diff preview. */

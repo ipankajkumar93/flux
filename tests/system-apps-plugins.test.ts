@@ -8,7 +8,7 @@ import {
   loadRebootSchedule, saveRebootSchedule, loadDefaultPage, setDefaultPage
 } from '../src/lib/system';
 import {
-  getFirmware, getFreeFlashKb, listPackages, refreshPackageFeed,
+  getFirmware, getFreeStorageKb, listPackages, refreshPackageFeed,
   searchAvailablePackages, installPackage, removePackage
 } from '../src/lib/software';
 import { parseApkUpgradable, checkForUpdate, applyUpdate } from '../src/lib/update';
@@ -34,8 +34,9 @@ test('system.ts handles hostname/timezone/NTP, SSH, uhttpd HTTPS/default-page, L
         led_wan: { '.type': 'led', name: 'WAN', sysfs: 'green:wan', trigger: 'netdev', dev: 'eth1', interval: '50', mode: ['link', 'tx', 'rx'], default: '1' }
       },
       dropbear: { '@dropbear[0]': { '.type': 'dropbear', Port: '22', PasswordAuth: 'on', RootPasswordAuth: 'on' } },
-      uhttpd: { main: { '.type': 'uhttpd', redirect_https: '0', index_page: ['index.html'] } }
+      uhttpd: { main: { '.type': 'uhttpd', redirect_https: '0', index_page: ['index.html'], listen_https: ['0.0.0.0:443'] } }
     },
+    stats: { '/lib/libustream-ssl.so': { type: 'file', size: 1024 } },
     files: {
       '/etc/dropbear/authorized_keys': 'ssh-ed25519 AAAA test\n',
       '/sys/class/leds/green:wan/trigger': 'none default-on [netdev] heartbeat\n',
@@ -212,7 +213,7 @@ test('software.ts and update.ts support OpenWrt 25.12+ (apk) packages + self-upd
   const origSetTimeout = globalThis.setTimeout;
   try {
     assert.equal((await getFirmware()).kernel, '6.6.60');
-    assert.equal(await getFreeFlashKb(), 8192);
+    assert.equal(await getFreeStorageKb(), 8192);
 
     const list = await listPackages();
     assert.equal(list.pm, 'apk');

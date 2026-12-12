@@ -1,9 +1,15 @@
 <script lang="ts">
+  import { nodeNameOf, noteNodeName } from '../lib/nodeNames';
   import { onMount } from 'svelte';
   import Help from './Help.svelte';
   import Icon from './Icon.svelte';
   import LuciMap from './LuciMap.svelte';
   import Modal from './Modal.svelte';
+  import PortRack from './PortRack.svelte';
+  import { sortPorts } from '../lib/portView';
+  import { shortFirmware } from '../lib/firmwareLabel';
+  import QrCode from './QrCode.svelte';
+  import { wifiQrPayload } from '../lib/qr';
   import PasswordInput from './PasswordInput.svelte';
   import { getBoard, getHardwareTelemetry, getLog, formatBytes, formatPortSpeed, formatUptime, LOG_LEVELS, logLevelClass, logTimeMs, formatClock, type BoardInfo, type Client, type HardwareTelemetry, type LogEntry } from '../lib/net';
   import { fetchIsolatedBeaconClients } from '../lib/fleet';
@@ -20,9 +26,10 @@
   import { loadLan, saveLan, type LanCfg } from '../lib/lan';
   import { loadWan, reconnectWan, type WanCfg } from '../lib/wan';
   import { loadFirewall, saveDefaults, type FwDefaults, type FwZone } from '../lib/firewall';
+  import { serviceState, type ServiceState } from '../lib/services';
   import { loadProtection, setFeature, type Feature } from '../lib/protection';
   import { loadVpn, setWgEnabled, setOvpnEnabled, type VpnState } from '../lib/vpn';
-  import { listPackages, refreshPackageFeed, searchAvailablePackages, installPackage, removePackage, getFirmware, getFreeFlashKb, FEATURE_APPS, type FwInfo, type SoftwareList, type Pkg } from '../lib/software';
+  import { listPackages, refreshPackageFeed, searchAvailablePackages, installPackage, removePackage, getFirmware, getFreeStorageKb, featureAppsFor, type FwInfo, type SoftwareList, type Pkg } from '../lib/software';
   import { checkForUpdate, applyUpdate, type UpdateCheck } from '../lib/update';
   import { loadSystem, reboot, saveSystem, setPassword, type SysCfg } from '../lib/system';
   import { configureBeaconTimeAndCountry, readRouterTimeState, type RouterTimeState } from '../lib/timeSync';
@@ -31,13 +38,17 @@
   import { toast } from '../lib/toast';
   import { getVolatileAuthCreds } from '../lib/ubus';
   import { isIpv4, isSsidValid, passwordProblem } from '../lib/validate';
-  import { autoAuthenticateBeacons, beaconAuthStates, signInBeacon, invalidateBeaconSession, getBeaconClient, getBeaconAuthState } from '../lib/beaconSession';
+  import { autoAuthenticateBeacons, beaconAuthStates, signInBeacon, invalidateBeaconSession, getBeaconClient, getBeaconAuthState, isBeaconHttpAllowed, setBeaconHttpAllowed } from '../lib/beaconSession';
   import { bumpDeviceConfig, session } from '../lib/stores';
 
   export let beacon: ManagedBeacon;
+  // Shared live name (renames from anywhere show here at once); IP as the last resort.
+  $: beaconLabel = $nodeNameOf(beacon.ip, beacon.name) || beacon.ip;
   export let gatewayIp = '';
   export let gatewayProfileRev = '';
   export let onClose: () => void;
+  /** Label of the back button: "Back" when it returns to the page that asked for a sign-in. */
+  export let backLabel = 'Beacons';
   export let onRefreshBeacons: () => void | Promise<void> = () => {};
   export let onOpenHealth: ((ip: string) => void) | null = null;
   export let onAuthSuccess: ((ip: string) => void) | null = null;
@@ -51,6 +62,33 @@
   $: isOutOfSync = Boolean(!isMonitored && gatewayProfileRev && beacon.profile_rev && beacon.profile_rev !== gatewayProfileRev);
 
   let tab: DetailTab = 'overview';
+  // Where each Manage tab's settings live in LuCI on the BEACON (OpenWrt 25.12 menus, verified on 25.12.6).
+  const TAB_LUCI: Record<DetailTab, { what: string; luci: string; config?: string }[]> = {
+    overview: [{ what: 'Router status, interfaces & memory', luci: 'Status → Overview' }],
+    clients: [
+      { what: 'Wi-Fi clients & DHCP leases', luci: 'Status → Overview → Associated Stations / Active DHCPv4 Leases' },
+      { what: 'Static IP reservations', luci: 'Network → DHCP → Leases', config: '/etc/config/dhcp' }
+    ],
+    wifi: [
+      { what: 'Radios, channels, width & power', luci: 'Network → Wireless → [Radio] → Edit → General Setup / Advanced Settings', config: '/etc/config/wireless' },
+      { what: 'SSIDs, security & roaming (802.11r/k/v)', luci: 'Network → Wireless → [Radio] → [SSID] → Edit → Wireless Security / WLAN roaming', config: '/etc/config/wireless' }
+    ],
+    network: [
+      { what: 'LAN / WAN interfaces & bridge', luci: 'Network → Interfaces (Devices tab for br-lan)', config: '/etc/config/network' },
+      { what: 'DHCP server on the LAN', luci: 'Network → Interfaces → lan → Edit → DHCP Server', config: '/etc/config/dhcp' }
+    ],
+    firewall: [{ what: 'Zones, port forwards & traffic rules', luci: 'Network → Firewall → General Settings / Port Forwards / Traffic Rules', config: '/etc/config/firewall' }],
+    vpn: [{ what: 'WireGuard interfaces & OpenVPN', luci: 'Network → Interfaces → [WireGuard iface] · VPN → OpenVPN', config: '/etc/config/network · /etc/config/openvpn' }],
+    software: [{ what: 'Installed packages', luci: 'System → Software' }],
+    admin: [
+      { what: 'Hostname & time zone', luci: 'System → System → General Settings', config: '/etc/config/system' },
+      { what: 'Login password', luci: 'System → Administration → Router Password' }
+    ],
+    diag: [
+      { what: 'System & kernel log', luci: 'Status → System Log → System Log / Kernel Log' },
+      { what: 'Clock & NTP', luci: 'System → System → Time Synchronization', config: '/etc/config/system' }
+    ]
+  };
   let loginUser = 'root';
   let loginPass = '';
   let signingIn = false;
@@ -141,6 +179,8 @@
 
   let fwDefaults: FwDefaults | null = null;
   let fwZones: FwZone[] = [];
+  /** An access-point router often runs without its firewall; its zones then protect nothing. */
+  let fwService: ServiceState = 'unknown';
   let protectionFeatures: Feature[] = [];
   let loadingFw = false;
 
@@ -209,7 +249,7 @@
     try {
       await signInBeacon(beacon.ip, loginUser.trim(), loginPass);
       loginPass = '';
-      toast(`Connected to ${beacon.name || beacon.ip}`, 'success');
+      toast(`Connected to ${beaconLabel}`, 'success');
       onAuthSuccess?.(beacon.ip);
       await loadTabData(tab);
     } catch (e: any) {
@@ -307,7 +347,7 @@
       await addSharedSsidAcrossRadios(radios, s, allEncNew, allKeyNew, client());
       allSsidNew = '';
       allKeyNew = '';
-      startRollbackConfirm(`Add shared Wi-Fi "${s}" on ${beacon.name || beacon.ip}`, {
+      startRollbackConfirm(`Add shared Wi-Fi "${s}" on ${beaconLabel}`, {
         client: client(),
         onKeep: () => { void syncBackAfterMutation(true); },
         onRevert: () => { void syncBackAfterMutation(true); }
@@ -336,7 +376,7 @@
     try {
       await updateSharedSsidAcrossRadios(radios, editSharedOrig, next, editSharedEnc, editSharedKey, client());
       editSharedOrig = '';
-      startRollbackConfirm(`Update shared Wi-Fi "${next}" on ${beacon.name || beacon.ip}`, {
+      startRollbackConfirm(`Update shared Wi-Fi "${next}" on ${beaconLabel}`, {
         client: client(),
         onKeep: () => { void syncBackAfterMutation(true); },
         onRevert: () => { void syncBackAfterMutation(true); }
@@ -353,7 +393,7 @@
     savingWifi = true;
     try {
       await deleteSharedSsidAcrossRadios(radios, targetSsid, client());
-      startRollbackConfirm(`Remove "${targetSsid}" on ${beacon.name || beacon.ip}`, {
+      startRollbackConfirm(`Remove "${targetSsid}" on ${beaconLabel}`, {
         client: client(),
         onKeep: () => { void syncBackAfterMutation(true); },
         onRevert: () => { void syncBackAfterMutation(true); }
@@ -377,7 +417,7 @@
       perBandNewSsid = '';
       perBandNewKey = '';
       showAddPerBand = false;
-      startRollbackConfirm(`Add SSID "${s}" on ${beacon.name || beacon.ip}`, {
+      startRollbackConfirm(`Add SSID "${s}" on ${beaconLabel}`, {
         client: client(),
         onKeep: () => { void syncBackAfterMutation(true); },
         onRevert: () => { void syncBackAfterMutation(true); }
@@ -395,7 +435,7 @@
     try {
       await deleteSsid(ss.ifaceId, client());
       selectedSsid = 0;
-      startRollbackConfirm(`Remove SSID "${ss.ssid}" on ${beacon.name || beacon.ip}`, {
+      startRollbackConfirm(`Delete SSID "${ss.ssid}" on ${beaconLabel}`, {
         client: client(),
         onKeep: () => { void syncBackAfterMutation(true); },
         onRevert: () => { void syncBackAfterMutation(true); }
@@ -448,7 +488,7 @@
     savingGuestId = g.ifaceId;
     try {
       await saveGuest(g, client());
-      startRollbackConfirm(`Guest Wi-Fi changes on ${beacon.name || beacon.ip}`, {
+      startRollbackConfirm(`Guest Wi-Fi changes on ${beaconLabel}`, {
         client: client(),
         onKeep: () => { void syncBackAfterMutation(true); },
         onRevert: () => { void syncBackAfterMutation(true); }
@@ -465,7 +505,7 @@
     guestBusyAll = true;
     try {
       await setAllGuestsEnabled(guestState.guests, enabled, client());
-      startRollbackConfirm(`Toggle Guest Wi-Fi on ${beacon.name || beacon.ip}`, {
+      startRollbackConfirm(`Toggle Guest Wi-Fi on ${beaconLabel}`, {
         client: client(),
         onKeep: () => { void syncBackAfterMutation(true); },
         onRevert: () => { void syncBackAfterMutation(true); }
@@ -487,7 +527,7 @@
     creatingGuest = true;
     try {
       await createGuest(newGuestSsid.trim(), newGuestKey.trim() || undefined, newGuestEnc, client());
-      startRollbackConfirm(`Create Guest Wi-Fi on ${beacon.name || beacon.ip}`, {
+      startRollbackConfirm(`Create Guest Wi-Fi on ${beaconLabel}`, {
         client: client(),
         onKeep: () => { void syncBackAfterMutation(true); },
         onRevert: () => { void syncBackAfterMutation(true); }
@@ -503,7 +543,7 @@
     if ($session.readOnly) return;
     try {
       const nextIp = await renumberGuestSubnet(guestState?.suggestedFreeIp || undefined, client());
-      startRollbackConfirm(`Guest subnet ${nextIp} on ${beacon.name || beacon.ip}`, {
+      startRollbackConfirm(`Guest subnet ${nextIp} on ${beaconLabel}`, {
         client: client(),
         onKeep: () => { void syncBackAfterMutation(true); },
         onRevert: () => { void syncBackAfterMutation(true); }
@@ -521,7 +561,7 @@
     savingIotId = n.ifaceId;
     try {
       await saveIotWifi(n, client());
-      startRollbackConfirm(`IoT Wi-Fi changes on ${beacon.name || beacon.ip}`, {
+      startRollbackConfirm(`IoT Wi-Fi changes on ${beaconLabel}`, {
         client: client(),
         onKeep: () => { void syncBackAfterMutation(true); },
         onRevert: () => { void syncBackAfterMutation(true); }
@@ -538,7 +578,7 @@
     iotBusyAll = true;
     try {
       await setAllIotEnabled(iotSnap.nets, enabled, client());
-      startRollbackConfirm(`Toggle IoT Wi-Fi on ${beacon.name || beacon.ip}`, {
+      startRollbackConfirm(`Toggle IoT Wi-Fi on ${beaconLabel}`, {
         client: client(),
         onKeep: () => { void syncBackAfterMutation(true); },
         onRevert: () => { void syncBackAfterMutation(true); }
@@ -555,7 +595,7 @@
     savingIotPolicy = true;
     try {
       await saveIotPolicy({ allowWan: iotAllowWan, allowLanToIot: iotAllowLanToIot }, client());
-      startRollbackConfirm(`IoT isolation policy on ${beacon.name || beacon.ip}`, {
+      startRollbackConfirm(`IoT isolation policy on ${beaconLabel}`, {
         client: client(),
         onKeep: () => { void syncBackAfterMutation(true); },
         onRevert: () => { void syncBackAfterMutation(true); }
@@ -571,7 +611,7 @@
     if ($session.readOnly) return;
     try {
       const nextIp = await renumberIotSubnet(undefined, client());
-      startRollbackConfirm(`IoT subnet ${nextIp} on ${beacon.name || beacon.ip}`, {
+      startRollbackConfirm(`IoT subnet ${nextIp} on ${beaconLabel}`, {
         client: client(),
         onKeep: () => { void syncBackAfterMutation(true); },
         onRevert: () => { void syncBackAfterMutation(true); }
@@ -585,7 +625,7 @@
     if (!iotSnap?.nets[0] || $session.readOnly) return;
     try {
       await addOptional5gIot(iotSnap.nets[0], devId, client());
-      startRollbackConfirm(`Add 5 GHz IoT on ${beacon.name || beacon.ip}`, {
+      startRollbackConfirm(`Add 5 GHz IoT on ${beaconLabel}`, {
         client: client(),
         onKeep: () => { void syncBackAfterMutation(true); },
         onRevert: () => { void syncBackAfterMutation(true); }
@@ -616,7 +656,7 @@
         client()
       );
       iotShowCreate = false;
-      startRollbackConfirm(`Create IoT Wi-Fi on ${beacon.name || beacon.ip}`, {
+      startRollbackConfirm(`Create IoT Wi-Fi on ${beaconLabel}`, {
         client: client(),
         onKeep: () => { void syncBackAfterMutation(true); },
         onRevert: () => { void syncBackAfterMutation(true); }
@@ -632,7 +672,7 @@
     loadingAdmin = true;
     try {
       adminSys = await loadSystem(client());
-      adminHostname = adminSys.hostname || beacon.name || 'OpenWrt';
+      adminHostname = adminSys.hostname || beaconLabel || 'OpenWrt';
       adminOrigHostname = adminHostname;
     } catch (e: any) {
       toast(e?.message || 'Could not load beacon system settings', 'error');
@@ -653,7 +693,7 @@
       await saveSystem({ ...adminSys, hostname: h }, client());
       adminSys.hostname = h;
       adminOrigHostname = h;
-      beacon.name = h;
+      noteNodeName(beacon.ip, h); // every screen shows the new name now
       // Trigger beacon's _ensure_umdns immediately so Gateway discovers the new hostname
       await client().call('flux.mesh', 'status', {}, { retries: 0 }).catch(() => {});
       bumpDeviceConfig();
@@ -687,7 +727,7 @@
       adminPw2 = '';
       // Refresh in-memory session immediately with the new password
       await signInBeacon(beacon.ip, loginUser.trim() || 'root', targetPw).catch(() => {});
-      toast(syncWithGateway ? `Synced login password with Gateway on ${beacon.name || beacon.ip}` : `Login password updated on ${beacon.name || beacon.ip}`, 'success');
+      toast(syncWithGateway ? `Synced login password with Gateway on ${beaconLabel}` : `Login password updated on ${beaconLabel}`, 'success');
     } catch (e: any) {
       toast(e?.message || 'Could not change beacon password', 'error');
     } finally {
@@ -711,7 +751,12 @@
     loadingFw = true;
     try {
       const c = client();
-      const [fw, prot] = await Promise.all([loadFirewall(c).catch(() => null), loadProtection(c).catch(() => [])]);
+      const [fw, prot, svc] = await Promise.all([
+        loadFirewall(c).catch(() => null),
+        loadProtection(c).catch(() => []),
+        serviceState('firewall', c)
+      ]);
+      fwService = svc;
       fwDefaults = fw?.defaults ?? null;
       fwZones = fw?.zones ?? [];
       protectionFeatures = prot;
@@ -738,7 +783,7 @@
       const [fw, list, free] = await Promise.all([
         getFirmware(c).catch(() => null),
         listPackages(c).catch(() => null),
-        getFreeFlashKb(c).catch(() => null)
+        getFreeStorageKb(c).catch(() => null)
       ]);
       swFw = fw;
       swList = list;
@@ -853,7 +898,7 @@
         return;
       }
       beacon = { ...beacon, profile_rev: res.profileRev || gatewayProfileRev };
-      toast(`Synced Gateway Wi-Fi to ${beacon.name || beacon.ip}`, 'success');
+      toast(`Synced Gateway Wi-Fi to ${beaconLabel}`, 'success');
       await syncBackAfterMutation(true);
     } finally {
       syncingWifi = false;
@@ -885,6 +930,17 @@
     }
   }
 
+  /** Wi-Fi network shown in the "Share QR" dialog (same dialog as Main Wi-Fi). */
+  let qrSsid: WifiRadio['ssids'][number] | null = null;
+  /** Unsaved edits on a radio (inputs passed explicitly so the template re-evaluates). */
+  const radioDirty = (r: WifiRadio, orig: string | undefined) => Boolean(orig) && JSON.stringify(r) !== orig;
+  /** Discards unsaved edits on one radio (Main Wi-Fi's Revert). */
+  function revertRadio(idx: number) {
+    if (!radioOrigs[idx]) return;
+    radios[idx] = JSON.parse(radioOrigs[idx]) as WifiRadio;
+    radios = radios;
+  }
+
   async function saveRadioTuning(r: WifiRadio, idx: number) {
     if ($session.readOnly || savingWifi) return;
     savingWifi = true;
@@ -901,7 +957,7 @@
         }
         await saveWireless(r, orig, client());
       }
-      startRollbackConfirm(`Wi-Fi changes on ${beacon.name || beacon.ip}`, {
+      startRollbackConfirm(`Wi-Fi changes on ${beaconLabel}`, {
         client: client(),
         onKeep: () => { void syncBackAfterMutation(true); },
         onRevert: () => { void syncBackAfterMutation(true); }
@@ -919,7 +975,7 @@
     savingNet = true;
     try {
       await saveLan(lanCfg, client());
-      startRollbackConfirm(`LAN IP update on ${beacon.name || beacon.ip}`, {
+      startRollbackConfirm(`LAN IP update on ${beaconLabel}`, {
         client: client(),
         onKeep: () => { void syncBackAfterMutation(true); },
         onRevert: () => { void syncBackAfterMutation(true); }
@@ -941,11 +997,11 @@
       updCheck = fresh;
       updCheckedAt = Date.now();
       if (!fresh.items.length) {
-        toast(`${beacon.name || beacon.ip} is already up to date.`, 'info');
+        toast(`${beaconLabel} is already up to date.`, 'info');
         return;
       }
       await applyUpdate(fresh, (s) => { updStepMsg = s; }, client());
-      toast(`Updated Flux on ${beacon.name || beacon.ip}`, 'success');
+      toast(`Updated Flux on ${beaconLabel}`, 'success');
       await loadSoftwareTab();
     } catch (e: any) {
       toast(e?.message || 'Beacon update failed', 'error');
@@ -969,7 +1025,7 @@
     const pm = swList?.pm || 'apk';
     if ($session.readOnly || swBusy) return;
     if (swFreeKb !== null && swFreeKb < 256) {
-      toast(`Very low flash space (${swFreeKb} KB free) — installation skipped`, 'error');
+      toast(`Very low storage space (${swFreeKb} KB free) — installation skipped`, 'error');
       return;
     }
     swBusy = true;
@@ -977,7 +1033,7 @@
     try {
       const r = await installPackage(pm, pkgName, client());
       swLog = r.log || (r.ok ? `${pkgName} installed.` : `Failed to install ${pkgName}.`);
-      toast(r.ok ? `Installed ${pkgName} on ${beacon.name || beacon.ip}` : 'Install failed', r.ok ? 'success' : 'error');
+      toast(r.ok ? `Installed ${pkgName} on ${beaconLabel}` : 'Install failed', r.ok ? 'success' : 'error');
       if (r.ok) await loadSoftwareTab();
     } finally {
       swBusy = false;
@@ -1007,7 +1063,7 @@
       await reboot('Reboot triggered from Gateway Beacons UI', client());
       invalidateBeaconSession(beacon.ip);
       rebootModal = false;
-      toast(`${beacon.name || beacon.ip} is rebooting (~60s).`, 'success');
+      toast(`${beaconLabel} is rebooting (~60s).`, 'success');
     } catch (e: any) {
       toast(e?.message || 'Reboot failed', 'error');
     } finally {
@@ -1055,8 +1111,8 @@
         await syncBackAfterMutation(true);
         toast(
           modeRestoreSnapshot
-            ? `Switched ${beacon.name || beacon.ip} to Monitored AP and restored pre-Adopt settings.`
-            : `Switched ${beacon.name || beacon.ip} to Monitored AP.`,
+            ? `Switched ${beaconLabel} to Monitored AP and restored pre-Adopt settings.`
+            : `Switched ${beaconLabel} to Monitored AP.`,
           'success'
         );
       } else {
@@ -1093,7 +1149,7 @@
           wifiSubTab = 'main';
           mainBandMode = 0;
           await syncBackAfterMutation(true);
-          toast(`Upgraded ${beacon.name || beacon.ip} to Adopted AP and synced Gateway Wi-Fi.`, 'success');
+          toast(`Upgraded ${beaconLabel} to Adopted AP and synced Gateway Wi-Fi.`, 'success');
         };
 
         if (modeApState && modeApState.currentMode !== 'wired_ap') {
@@ -1116,7 +1172,7 @@
             c
           );
           modeModal = false;
-          startRollbackConfirm(`Upgrade ${beacon.name || beacon.ip} to Adopted AP`, {
+          startRollbackConfirm(`Upgrade ${beaconLabel} to Adopted AP`, {
             client: c,
             timeout: 90,
             onKeep: () => { void finishAdoptAfterNetworkReady().catch((err: any) => toast(err?.message || 'Could not finish Adopted AP setup', 'error')); },
@@ -1183,20 +1239,20 @@
 <div class="panel" style="margin-bottom:18px">
   <div class="panel-h" style="flex-wrap:wrap;gap:12px">
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0">
-      <button class="btn sm" type="button" style="min-width:auto;height:32px;padding:0 12px" on:click={onClose}>← Beacons</button>
+      <button class="btn sm" type="button" style="min-width:auto;height:32px;padding:0 12px" on:click={onClose}>← {backLabel}</button>
       <span class="hcard-ic tone-good" style="width:34px;height:34px;border-radius:9px" aria-hidden="true">
         <Icon name="d-router" size={17} />
       </span>
       <div style="min-width:0">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-          <h2 style="margin:0;font-size:16px">{beacon.name || beacon.ip}</h2>
+          <h2 style="margin:0;font-size:16px">{beaconLabel}</h2>
           <span class="statechip {isMonitored ? 'st-sched' : 'st-ok'}">{isMonitored ? 'Monitored AP' : 'Adopted AP'}</span>
           <span class="chip" style="margin:0">{beacon.backhaul === 'wireless' ? (beacon.signal != null && beacon.signal !== '' ? `Wireless (${beacon.signal} dBm)` : 'Wireless backhaul') : 'Wired backhaul'}</span>
           {#if isOutOfSync}
             <span class="statechip st-paused">Out of sync</span>
           {/if}
         </div>
-        <div class="mono hint" style="font-size:12px">{beacon.ip}{auth.authenticated ? ` · signed in (${auth.scheme || 'https'})` : ''}</div>
+        <div class="mono hint" style="font-size:12px">{beacon.ip}{auth.authenticated ? ` · signed in (${auth.scheme === 'http' ? 'http — unencrypted' : auth.scheme || 'https'})` : ''}</div>
       </div>
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-left:auto">
@@ -1208,7 +1264,7 @@
           disabled={syncingWifi || $session.readOnly || !auth.authenticated}
           title="Push Gateway Wi-Fi name, password and security settings to this Adopted AP"
           on:click={doSyncWifi}
-        >{syncingWifi ? 'Syncing…' : 'Sync WiFi'}</button>
+        >{syncingWifi ? 'Syncing…' : 'Sync Wi-Fi'}</button>
       {/if}
       <button
         class="btn sm warn"
@@ -1234,7 +1290,7 @@
     <div class="panel-b" style="max-width:480px;margin:8px auto">
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
         <span class="hcard-ic" style="width:32px;height:32px;border-radius:9px" aria-hidden="true"><Icon name="i-lock" size={16} /></span>
-        <h3 style="margin:0;font-size:15.5px">Sign in to {beacon.name || beacon.ip}</h3>
+        <h3 style="margin:0;font-size:15.5px">Sign in to {beaconLabel}</h3>
       </div>
       <p class="hint" style="margin:0 0 18px;line-height:1.5">
         Enter this router's OpenWrt credentials to inspect live stats, manage packages, sync Wi-Fi, or reboot it through the Gateway.
@@ -1255,7 +1311,13 @@
             autocomplete="current-password"
           />
         </div>
-        {#if loginErr}<p style="color:var(--crit);font-size:13px;margin:0">{loginErr}</p>{/if}
+        {#if loginErr}<p style="color:var(--crit);font-size:13px;margin:0" role="alert">{loginErr}</p>{/if}
+        {#if auth.httpsRequired && !isBeaconHttpAllowed(beacon.ip)}
+          <div class="hint" style="display:grid;gap:8px;margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:10px">
+            <span><b>Unencrypted sign-in?</b> This router does not answer over HTTPS. Signing in over plain HTTP sends your password across the local network unencrypted. Install <span class="mono">flux-full</span> on it for HTTPS, or allow HTTP for this router only (until you close this tab).</span>
+            <div><button class="btn sm" type="button" disabled={signingIn} on:click={() => { setBeaconHttpAllowed(beacon.ip, true); void doLogin(); }}>Allow HTTP for {beacon.ip} and connect</button></div>
+          </div>
+        {/if}
         <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:4px">
           <button class="btn" type="button" on:click={onClose}>Cancel</button>
           <button class="btn primary" type="submit" disabled={signingIn} style="min-width:120px;justify-content:center">
@@ -1288,28 +1350,15 @@
         {:else}
           <div class="tiles" style="grid-template-columns:repeat(auto-fit,minmax(145px,1fr));margin-bottom:16px">
             <div class="tile"><div class="k">Model</div><div class="v" style="font-size:14px">{board?.model || '—'}</div></div>
-            <div class="tile"><div class="k">Firmware</div><div class="v" style="font-size:13px">{board?.firmware || '—'}</div></div>
+            <div class="tile"><div class="k">Firmware</div><div class="v" style="font-size:15px" title={board?.firmware || ''}>{board?.firmware ? shortFirmware(board.firmware) : '—'}</div></div>
             <div class="tile"><div class="k">Uptime</div><div class="v" style="font-size:15px">{formatUptime(uptimeSec)}</div></div>
             <div class="tile"><div class="k">CPU / RAM</div><div class="v" style="font-size:15px">{cpuUsedPct ?? '—'}% / {memUsedPct}%</div></div>
           </div>
 
           {#if hw?.ports?.length}
             <h3 style="margin:0 0 8px;font-size:14px">Physical Ports</h3>
-            <div class="mcard-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:10px;margin-bottom:16px">
-              {#each hw.ports as p}
-                <div class="mcard" style="padding:10px 12px">
-                  <div style="display:flex;justify-content:space-between;align-items:center">
-                    <b class="mono">{p.name}</b>
-                    <span class="statechip {p.up ? 'st-ok' : 'st-sched'}">{p.up ? (formatPortSpeed(p.speedMbps) || 'Connected') : 'Disconnected'}</span>
-                  </div>
-                  {#if p.up}
-                    <div class="hint mono" style="font-size:11.5px;margin-top:4px">
-                      ↓ {formatBytes(p.rxBytes)} · ↑ {formatBytes(p.txBytes)}
-                    </div>
-                  {/if}
-                </div>
-              {/each}
-            </div>
+            <!-- Same port graphic as the Overview page (components/PortRack.svelte). -->
+            <div style="margin-bottom:16px"><PortRack ports={sortPorts(hw.ports)} /></div>
           {/if}
 
           <div class="form-row" style="border:0;padding-top:6px">
@@ -1322,7 +1371,7 @@
                 {isMonitored ? 'Upgrade to Adopted AP' : 'Switch to Monitored AP'}
               </button>
               {#if onOpenHealth}
-                <button class="btn sm ghost" type="button" on:click={() => onOpenHealth?.(beacon.ip)}>Inspect Config Health</button>
+                <button class="btn sm" type="button" on:click={() => onOpenHealth?.(beacon.ip)}>Open Config Health</button>
               {/if}
             </div>
           </div>
@@ -1341,7 +1390,7 @@
         {#if loadingClients}
           <div class="skel" style="height:100px"></div>
         {:else if !clients.length}
-          <p class="hint">No active clients currently associated with this beacon.</p>
+          <p class="hint">No devices are connected to this router right now.</p>
         {:else}
           <div style="overflow-x:auto">
             <table class="clients">
@@ -1354,10 +1403,11 @@
                     <td>{c.band === 'wired' ? 'Wired' : `${c.band} GHz`}{c.signalDbm ? ` (${c.signalDbm} dBm)` : ''}</td>
                     <td style="text-align:right">
                       <div style="display:inline-flex;gap:6px">
-                        <button class="btn sm ghost" type="button" on:click={() => doWake(c)}>Wake</button>
+                        <!-- Same Kick/Wake buttons as the Devices page and device drawer. -->
                         {#if c.ifname}
-                          <button class="btn sm danger" type="button" disabled={$session.readOnly} on:click={() => doKick(c)}>Kick</button>
+                          <button class="btn sm danger" type="button" disabled={$session.readOnly} on:click={() => doKick(c)} title="Disconnect from Wi-Fi"><Icon name="i-wifi" size={14} /> Kick</button>
                         {/if}
+                        <button class="btn sm wake" type="button" disabled={$session.readOnly} on:click={() => doWake(c)} title="Wake-on-LAN"><Icon name="i-power" size={14} /> Wake</button>
                       </div>
                     </td>
                   </tr>
@@ -1376,7 +1426,7 @@
                 <span class="spin-ic" class:spinning={loadingWifi}><Icon name="i-refresh" size={14} /></span> Refresh
               </button>
               <button class="btn sm primary" type="button" disabled={syncingWifi || $session.readOnly} on:click={doSyncWifi}>
-                {syncingWifi ? 'Syncing…' : 'Sync WiFi from Gateway'}
+                {syncingWifi ? 'Syncing…' : 'Sync Wi-Fi'}
               </button>
             </div>
           </div>
@@ -1406,7 +1456,7 @@
             <div class="panel" style="box-shadow:none">
               <div class="panel-h"><h2>Guest Wi-Fi</h2><span class="statechip st-paused">Not set up</span></div>
               <div class="panel-b">
-                <p class="hint" style="margin:0 0 12px">Set up an isolated Guest Wi-Fi network on {beacon.name || beacon.ip} with its own subnet, DHCP pool, and firewall zone.</p>
+                <p class="hint" style="margin:0 0 12px">Set up an isolated Guest Wi-Fi network on {beaconLabel} with its own subnet, DHCP pool, and firewall zone.</p>
                 <div class="form-row">
                   <label class="lbl" for="ap-g-new-ssid">Guest SSID</label>
                   <div class="ctl"><input id="ap-g-new-ssid" type="text" bind:value={newGuestSsid} style="width:min(320px,100%)" disabled={$session.readOnly} /></div>
@@ -1510,7 +1560,7 @@
             <div class="panel" style="box-shadow:none">
               <div class="panel-h"><h2>IoT Wi-Fi</h2><span class="statechip st-paused">Not set up</span></div>
               <div class="panel-b">
-                <p class="hint" style="margin:0 0 12px">Create a dedicated 2.4 GHz (plus optional 5 GHz) isolated IoT network for smart-home devices on {beacon.name || beacon.ip}.</p>
+                <p class="hint" style="margin:0 0 12px">Create a dedicated 2.4 GHz (plus optional 5 GHz) isolated IoT network for smart-home devices on {beaconLabel}.</p>
                 <div class="form-row">
                   <label class="lbl" for="ap-iot-new-ssid">IoT SSID</label>
                   <div class="ctl"><input id="ap-iot-new-ssid" type="text" bind:value={iotCreateSsid} style="width:min(320px,100%)" disabled={$session.readOnly} /></div>
@@ -1749,13 +1799,7 @@
                   <h2>{rr.bandLabel} — Wireless Settings <span class="cnt-pill">{rr.ssids.length}</span></h2>
                 </div>
                 <div style="display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap">
-                  {#if isMonitored && !$session.readOnly}
-                    <button class="btn sm" type="button" on:click={() => (showAddPerBand = !showAddPerBand)}>
-                      {showAddPerBand ? 'Close' : '+ Add SSID'}
-                    </button>
-                  {/if}
                   <span class="statechip {rr.disabled ? 'st-paused' : 'st-ok'}">{rr.disabled ? 'Radio Off' : 'Radio On'}</span>
-                  <span class="sub mono">{rr.id}</span>
                   <label class="toggle" aria-label="Enable {rr.bandLabel} radio">
                     <input type="checkbox" checked={!rr.disabled} disabled={$session.readOnly} on:change={(e) => { radios[selectedRadio].disabled = !e.currentTarget.checked; radios = radios; }} />
                     <span class="track"></span><span class="knob"></span>
@@ -1792,6 +1836,75 @@
                     </div>
                   </div>
                 {/if}
+                {#if isMonitored && rr.ssids.length}
+                  {@const ss = rr.ssids[selectedSsid]}
+                  <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line-soft)">
+                    <!-- Same layout as Main Wi-Fi: network tabs + "Add SSID" here, Delete in the footer. -->
+                    <div class="ssid-subtabs-wrap" style="margin-bottom:6px">
+                      <div class="seg" role="tablist" aria-label="Wi-Fi networks (SSIDs)" style="margin:0">
+                        {#each rr.ssids as ssItem, sIdx}
+                          <button type="button" role="tab" aria-selected={selectedSsid === sIdx} class:active={selectedSsid === sIdx} on:click={() => (selectedSsid = sIdx)}>{ssItem.ssid || `Network ${sIdx + 1}`}</button>
+                        {/each}
+                      </div>
+                      {#if !$session.readOnly}
+                        <button class="btn sm" type="button" on:click={() => (showAddPerBand = !showAddPerBand)}>{showAddPerBand ? 'Close' : '+ Add SSID'}</button>
+                      {/if}
+                    </div>
+                    {#if ss}
+                      {@const st = pwStrength(ss.key)}
+                      <div class="form-row">
+                        <label class="lbl" for="ap-ssid">Network name (SSID)<Help text="The Wi-Fi name devices see when scanning (1–32 bytes)." /></label>
+                        <div class="ctl"><input id="ap-ssid" type="text" bind:value={ss.ssid} style="width:min(320px,100%);min-width:0" disabled={$session.readOnly} /></div>
+                      </div>
+                      <div class="form-row">
+                        <div class="lbl">SSID status &amp; visibility</div>
+                        <div class="ctl ssid-toggles">
+                          <div class="ssid-toggle-item">
+                            <span>Enable this SSID</span>
+                            <label class="toggle"><input type="checkbox" aria-label="Enable this SSID" checked={!ss.disabled} disabled={$session.readOnly} on:change={(e) => { ss.disabled = !e.currentTarget.checked; radios = radios; }} /><span class="track"></span><span class="knob"></span></label>
+                          </div>
+                          <div class="ssid-toggle-item">
+                            <span>Hide SSID <Help text="Stops the name being broadcast, so devices must type it to join. Minor privacy only — not real security." /></span>
+                            <label class="toggle"><input type="checkbox" aria-label="Hide SSID" bind:checked={ss.hidden} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label>
+                          </div>
+                        </div>
+                      </div>
+                      <div class="form-row">
+                        <label class="lbl" for="ap-enc">Security<Help text="WPA3 is strongest; WPA2/WPA3 keeps older devices working." /></label>
+                        <div class="ctl">
+                          <select id="ap-enc" bind:value={ss.encryption} disabled={$session.readOnly}>
+                            {#each bandEncOptions(rr.band, ss.encryption) as o}<option value={o.v}>{o.label}</option>{/each}
+                          </select>
+                        </div>
+                      </div>
+                      {#if ss.encryption !== 'none' && ss.encryption !== 'owe'}
+                        <div class="form-row">
+                          <div class="lbl">
+                            Password<Help text="Use at least 12 characters for a strong network." />
+                            {#if ss.key}<span class="strength" style="color:{st.color};margin-left:6px">{st.label}</span>{/if}
+                          </div>
+                          <div class="ctl"><PasswordInput id="ap-key" bind:value={ss.key} policy={true} style="width:min(320px,100%);min-width:0" disabled={$session.readOnly} /></div>
+                        </div>
+                      {/if}
+
+                    {/if}
+                  </div>
+                {:else if rr.ssids.length}
+                  <div class="form-row">
+                    <div class="lbl">Synced Wi-Fi Networks<small>Managed by Gateway</small></div>
+                    <div class="ctl" style="width:100%">
+                      <div class="ro-box" style="width:100%">
+                        {#each rr.ssids as x}
+                          <div class="ro-row">
+                            <span class="ro-tag">{x.ssid || 'SSID'}</span>
+                            <span class="ro-val mono">{x.encryption}{x.disabled ? ' · off' : ''}</span>
+                          </div>
+                        {/each}
+                      </div>
+                    </div>
+                  </div>
+                {/if}
+
                 <div class="form-row">
                   <div class="lbl">Operating frequency<Help text="Mode, channel (frequency), and channel width. Auto picks the clearest legal channel." /></div>
                   <div class="ctl" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;width:100%">
@@ -1824,72 +1937,15 @@
                   </div>
                 </div>
 
-                {#if isMonitored && rr.ssids.length}
-                  {@const ss = rr.ssids[selectedSsid]}
-                  <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line-soft)">
-                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:14px;flex-wrap:wrap">
-                      {#if rr.ssids.length > 1}
-                        <div class="seg" role="tablist" aria-label="Wi-Fi networks (SSIDs)" style="margin:0">
-                          {#each rr.ssids as ssItem, sIdx}
-                            <button type="button" class:active={selectedSsid === sIdx} on:click={() => (selectedSsid = sIdx)}>{ssItem.ssid || `Network ${sIdx + 1}`}</button>
-                          {/each}
-                        </div>
-                      {/if}
-                      {#if ss && !$session.readOnly}
-                        <button class="btn sm danger" type="button" disabled={savingWifi} on:click={() => deletePerBandBeaconSsid(ss)}>Remove SSID</button>
-                      {/if}
-                    </div>
-                    {#if ss}
-                      {@const st = pwStrength(ss.key)}
+                <details class="adv" style="margin-top:10px">
+                  <summary>Advanced radio &amp; access settings</summary>
+                  <div class="advb">
+                    {#if isMonitored && rr.ssids[selectedSsid]}
                       <div class="form-row">
-                        <label class="lbl" for="ap-ssid">Network name (SSID)<Help text="The Wi-Fi name devices see when scanning (1–32 bytes)." /></label>
-                        <div class="ctl"><input id="ap-ssid" type="text" bind:value={ss.ssid} style="width:min(320px,100%);min-width:0" disabled={$session.readOnly} /></div>
-                      </div>
-                      <div class="form-row">
-                        <label class="lbl" for="ap-enc">Security</label>
-                        <div class="ctl">
-                          <select id="ap-enc" bind:value={ss.encryption} disabled={$session.readOnly}>
-                            {#each bandEncOptions(rr.band, ss.encryption) as o}<option value={o.v}>{o.label}</option>{/each}
-                          </select>
-                        </div>
-                      </div>
-                      {#if ss.encryption !== 'none' && ss.encryption !== 'owe'}
-                        <div class="form-row">
-                          <div class="lbl">
-                            Password
-                            {#if ss.key}<span class="strength" style="color:{st.color};margin-left:6px">{st.label}</span>{/if}
-                          </div>
-                          <div class="ctl"><PasswordInput id="ap-key" bind:value={ss.key} policy={true} style="width:min(320px,100%);min-width:0" disabled={$session.readOnly} /></div>
-                        </div>
-                      {/if}
-                      <div class="form-row">
-                        <div class="lbl">Client privacy</div>
-                        <div class="ctl" style="display:flex;gap:16px;flex-wrap:wrap">
-                          <label class="followlbl"><input type="checkbox" bind:checked={ss.isolate} disabled={$session.readOnly} /> Client isolation</label>
-                          <label class="followlbl"><input type="checkbox" bind:checked={ss.hidden} disabled={$session.readOnly} /> Hide SSID</label>
-                        </div>
+                        <div class="lbl">Client isolation<Help text="Blocks wireless devices on this SSID from reaching each other." /></div>
+                        <div class="ctl"><label class="toggle"><input type="checkbox" aria-label="Client isolation" bind:checked={rr.ssids[selectedSsid].isolate} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div>
                       </div>
                     {/if}
-                  </div>
-                {:else if rr.ssids.length}
-                  <div class="form-row">
-                    <div class="lbl">Synced Wi-Fi Networks<small>Managed by Gateway</small></div>
-                    <div class="ctl" style="width:100%">
-                      <div class="ro-box" style="width:100%">
-                        {#each rr.ssids as x}
-                          <div class="ro-row">
-                            <span class="ro-tag">{x.ssid || 'SSID'}</span>
-                            <span class="ro-val mono">{x.encryption}{x.disabled ? ' · off' : ''}</span>
-                          </div>
-                        {/each}
-                      </div>
-                    </div>
-                  </div>
-                {/if}
-
-                <details class="adv" style="margin-top:10px">
-                  <summary>Advanced radio settings</summary>
-                  <div class="advb">
                     <div class="form-row">
                       <div class="lbl">
                         Country / region
@@ -1925,13 +1981,25 @@
                   </div>
                 </details>
 
-                {#if !$session.readOnly}
-                  <div class="form-actions">
-                    <button class="btn primary" type="button" disabled={savingWifi} on:click={() => saveRadioTuning(rr, selectedRadio)}>
-                      {savingWifi ? 'Applying…' : 'Apply Wi-Fi Changes'}
-                    </button>
-                  </div>
-                {/if}
+                <!-- Same footer as Main Wi-Fi: Share QR + Delete SSID left, Revert + Apply right. -->
+                <div class="form-actions wifi-foot">
+                  {#if rr.ssids[selectedSsid]}
+                    <div class="wifi-foot-left">
+                      <button class="btn" type="button" on:click={() => (qrSsid = rr.ssids[selectedSsid])}><Icon name="i-qr" size={14} /> Share QR</button>
+                      {#if isMonitored && !$session.readOnly}
+                        <button class="btn danger" type="button" disabled={savingWifi} on:click={() => deletePerBandBeaconSsid(rr.ssids[selectedSsid])}>Delete SSID</button>
+                      {/if}
+                    </div>
+                  {/if}
+                  {#if !$session.readOnly}
+                    <div class="wifi-foot-right">
+                      <button class="btn" type="button" disabled={!radioDirty(rr, radioOrigs[selectedRadio]) || savingWifi} on:click={() => revertRadio(selectedRadio)}>Revert</button>
+                      <button class="btn primary" type="button" disabled={!radioDirty(rr, radioOrigs[selectedRadio]) || savingWifi} on:click={() => saveRadioTuning(rr, selectedRadio)}>
+                        {savingWifi ? 'Applying…' : 'Apply'}
+                      </button>
+                    </div>
+                  {/if}
+                </div>
               </div>
             </div>
           {/if}
@@ -1953,7 +2021,7 @@
             </div>
             <div style="display:flex;justify-content:flex-end;margin:10px 0 16px">
               <button class="btn primary" type="button" disabled={savingNet || $session.readOnly} on:click={saveBeaconLan}>
-                {savingNet ? 'Applying…' : 'Save LAN Settings'}
+                {savingNet ? 'Applying…' : 'Apply'}
               </button>
             </div>
           {/if}
@@ -1971,6 +2039,12 @@
         {#if loadingFw}
           <div class="skel" style="height:100px"></div>
         {:else}
+          {#if fwService === 'stopped'}
+            <div class="caution" role="status" style="margin-bottom:12px">
+              The firewall service is off on {beaconLabel}: it works as an access point, so the Gateway's firewall
+              protects its devices. The zones and settings below only take effect if the firewall is started.
+            </div>
+          {/if}
           {#if fwDefaults}
             <div class="form-row">
               <div class="lbl">Software Flow Offloading<small>Fast-path NAT (bypasses SQM / Smart Queues)</small></div>
@@ -2046,8 +2120,8 @@
             <div style="display:flex;align-items:center;gap:14px;flex:1;min-width:220px">
               <div class="devicon" style="width:46px;height:46px"><Icon name="i-pkg" size={22} /></div>
               <div style="min-width:0">
-                <div style="font-size:15px;font-weight:700">Firmware · {swFw?.firmware ?? board?.firmware ?? 'OpenWRT'}</div>
-                <div class="hint mono">{swFw?.target ?? ''} · {swFw?.kernel ?? ''}{swFreeKb !== null ? ` · ${(swFreeKb / 1024).toFixed(1)} MB free flash` : ''}</div>
+                <div style="font-size:15px;font-weight:700">Firmware · {swFw?.firmware ?? board?.firmware ?? 'OpenWrt'}</div>
+                <div class="hint mono">{swFw?.target ?? ''} · {swFw?.kernel ?? ''}{swFreeKb !== null ? ` · ${(swFreeKb / 1024).toFixed(1)} MB free storage` : ''}</div>
               </div>
             </div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
@@ -2130,7 +2204,7 @@
           <div class="panel" style="box-shadow:none;margin-bottom:16px">
             <div class="panel-h"><h2>Router Features &amp; Apps</h2><span class="sub">1-click install</span></div>
             <div class="panel-b ap-appgrid">
-              {#each FEATURE_APPS as a}
+              {#each featureAppsFor(!isMonitored) as a}
                 {@const inst = swInstalledNames.has(a.pkg) || swInstalledFeatureIds.has(a.id)}
                 <div class="ap-appcard">
                   <div class="ap-appname">
@@ -2240,7 +2314,7 @@
                     type="button"
                     disabled={$session.readOnly || savingAdmin || !adminHostname.trim() || adminHostname.trim() === adminOrigHostname}
                     on:click={saveAdminHostname}
-                  >{savingAdmin ? 'Saving…' : 'Save Hostname'}</button>
+                  >{savingAdmin ? 'Applying…' : 'Apply'}</button>
                 </div>
               </div>
             </div>
@@ -2261,7 +2335,7 @@
             </div>
             <div class="panel-b">
               <p class="hint" style="margin:0 0 12px">
-                Changes the <span class="mono">root</span> Web UI &amp; SSH password on {beacon.name || beacon.ip}. Keeping it identical to your Gateway password enables automatic seamless sign-in across your mesh.
+                Changes the <span class="mono">root</span> Web UI &amp; SSH password on {beaconLabel}. Keeping it identical to your Gateway password enables automatic seamless sign-in across your mesh.
               </p>
               <div class="form-row">
                 <label class="lbl" for="ap-pw1">New password</label>
@@ -2308,7 +2382,7 @@
           </div>
 
           <h3 style="margin:12px 0 8px;font-size:14px">Recent System Log</h3>
-          <div class="logbox" style="max-height:240px;overflow:auto;font-family:var(--mono);font-size:12px;padding:10px;border:1px solid var(--line);border-radius:10px">
+          <div class="logbox" style="max-height:240px;overflow:auto;font-family:var(--font-mono);font-size:12px;padding:10px;border:1px solid var(--line);border-radius:10px">
             {#if !logs.length}
               <span class="hint">No recent log lines.</span>
             {:else}
@@ -2328,14 +2402,15 @@
 <LuciMap
   maxWidth="none"
   rows={[
-    { what: 'Remote beacon LuCI interface', luci: `${luciUrl()}` },
+    { what: `LuCI on ${beaconLabel} (open it there to verify)`, luci: `${luciUrl()}` },
+    ...TAB_LUCI[tab],
     { what: 'Beacon mesh role & profile revision', luci: 'Flux → Beacons · flux.ap relay', config: '/etc/config/flux' }
   ]}
 />
 
 <Modal
   open={rebootModal}
-  title={`Reboot ${beacon.name || beacon.ip}?`}
+  title={`Reboot ${beaconLabel}?`}
   message="Connected clients on this access point will drop briefly (~60 seconds) while it restarts."
   confirmLabel={rebooting ? 'Rebooting…' : 'Reboot'}
   danger={true}
@@ -2348,8 +2423,8 @@
   open={modeModal}
   title={isMonitored ? 'Upgrade to Adopted AP?' : 'Switch to Monitored AP?'}
   message={isMonitored
-    ? `Configure ${beacon.name || beacon.ip} as a Wired Access Point (DHCP off, firewall off) and push all Gateway Main LAN Wi-Fi SSIDs, security, country, and 802.11r roaming.`
-    : `${beacon.name || beacon.ip} will stop following Gateway Wi-Fi syncs and return to independent Wi-Fi management.`}
+    ? `Configure ${beaconLabel} as a Wired Access Point (DHCP off, firewall off) and push all Gateway Main LAN Wi-Fi SSIDs, security, country, and 802.11r roaming.`
+    : `${beaconLabel} will stop following Gateway Wi-Fi syncs and return to independent Wi-Fi management.`}
   confirmLabel={switchingMode ? 'Switching…' : (isMonitored ? 'Adopt & Sync Wi-Fi' : 'Switch to Monitored AP')}
   confirmDisabled={modeLoading}
   busy={switchingMode}
@@ -2383,7 +2458,7 @@
 
 <Modal
   open={confirmSelfUpdateModal}
-  title={`Check and update Flux on ${beacon.name || beacon.ip}?`}
+  title={`Check and update Flux on ${beaconLabel}?`}
   message="Flux will check the feed for the latest release and install it on this beacon. Your router settings stay untouched."
   confirmLabel="Check and Update"
   busy={updApplying}
@@ -2394,13 +2469,24 @@
 <Modal
   open={!!removePkgTarget}
   title="Remove package?"
-  message={`Remove "${removePkgTarget}" from ${beacon.name || beacon.ip}?`}
+  message={`Remove "${removePkgTarget}" from ${beaconLabel}?`}
   confirmLabel="Remove"
   danger={true}
   busy={swBusy}
   onCancel={() => (removePkgTarget = '')}
   onConfirm={() => doRemovePkg(removePkgTarget)}
 />
+
+
+<Modal open={!!qrSsid} title="Join Wi-Fi via QR Code" confirmLabel="Done" onConfirm={() => { qrSsid = null; }} onCancel={() => { qrSsid = null; }}>
+  {#if qrSsid}
+    <div style="display:grid;justify-items:center;gap:12px;padding:6px 0 10px">
+      <QrCode value={wifiQrPayload(qrSsid.ssid, qrSsid.key, qrSsid.encryption, qrSsid.hidden)} label={`Wi-Fi QR code for ${qrSsid.ssid}`} />
+      <div class="mono" style="font-size:13px;font-weight:700">{qrSsid.ssid}</div>
+      <div class="hint">Point a phone camera at this code to connect automatically.</div>
+    </div>
+  {/if}
+</Modal>
 
 <style>
   .ap-tabs {

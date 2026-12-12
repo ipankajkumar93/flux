@@ -1,4 +1,6 @@
 <script lang="ts">
+  import NotInstalled from '../components/NotInstalled.svelte';
+  import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
   import Icon from '../components/Icon.svelte';
@@ -69,17 +71,14 @@
   const providerLabel = (v: string) => state.providers.find((p) => p.value === v)?.label || DDNS_PROVIDERS.find((p) => p.value === v)?.label || v;
 </script>
 
-<div class="page-head"><div><div class="breadcrumb">Advanced Settings</div><h1>Dynamic DNS</h1><p>Reach your router by name even when your internet provider changes its IP address.</p></div></div>
+<div class="page-head"><div><div class="breadcrumb">{$pageMeta.crumb}</div><h1>{$pageMeta.title}</h1><p>Reach your router by name even when your internet provider changes its IP address.</p></div></div>
 
 {#if loading}
   <div class="panel"><div class="panel-b" style="color:var(--muted);text-align:center;padding:44px">Reading configuration…</div></div>
 {:else if error}
   <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit);margin:0 0 14px">{error}</p><button class="btn primary" on:click={load}>Retry</button></div></div>
 {:else if !state.installed}
-  <div class="panel" style="max-width:720px"><div class="panel-b">
-    <p style="margin:0 0 6px"><b>Dynamic DNS isn't installed yet.</b></p>
-    <p class="hint" style="margin:0">Install the <span class="mono">ddns-scripts</span> package (Software screen or <span class="mono">apk add ddns-scripts</span>), then add a hostname here.</p>
-  </div></div>
+  <NotInstalled feature="Dynamic DNS" pkg="ddns-scripts" then="then come back here to add a hostname." />
 {:else}
   <div class="panel" style="max-width:720px;margin-bottom:16px">
     <div class="panel-h"><h2>Hostnames</h2><span class="sub">{state.services.length} configured</span></div>

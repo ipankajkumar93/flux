@@ -145,6 +145,7 @@ A task is not done until all of these are true or explicitly reported as not don
 - `openwrt-ubus-safety` — Use for any `src/lib/*`, ubus/UCI, anti-lockout/rollback, or `rpcd` ACL (`openwrt/files/usr/share/rpcd/acl.d/flux.json`) work.
 - `flux-frontend-standards` — Use for any Svelte screen/component/CSS work in `src/`.
 - `openwrt-verification-dod` — Run before finishing any task (checks, builds, packaging, DoD report, `VERIFIED` vs `UNVERIFIED` accounting).
+- `flux-code-quality` — Run on every task that edits code: quality is the top priority for new code and for existing code you touch (see the skill).
 
 ### Key Project Paths & Commands
 - Typecheck, tests & production build: `npm run check`, `npm test`, `npm run build`, `npm run build:gz`, `npm run build:demo`

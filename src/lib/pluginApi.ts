@@ -2,7 +2,7 @@
 // compatible — plugins depend on it, so additions are fine but don't break
 // existing shapes. Bump PLUGIN_API_VERSION only on a breaking change.
 import { call, uciGet, uciSet, uciAdd, uciDelete, uciApply, uciApplyRollback } from './ubus';
-import { startRollbackConfirm } from './confirm';
+import { applyWithVerifiedConfirm, startRollbackConfirm } from './confirm';
 import { loadApState, applyWiredAp } from './apMode';
 import { toast } from './toast';
 import { go, theme } from './stores';
@@ -21,6 +21,11 @@ export interface PluginAPI {
     uciDelete: typeof uciDelete;
     uciApply: typeof uciApply;
     uciApplyRollback: typeof uciApplyRollback;
+    /**
+     * Apply staged changes with a rollback timer and confirm automatically once the router keeps
+     * answering (AGENTS.md §4). Added in API v1 (backwards-compatible): feature-detect before use.
+     */
+    applyVerified: (opts?: { configs?: string[]; timeout?: number }) => Promise<void>;
   };
   /** Operation mode helpers for Access Point / Mesh onboarding. */
   ap: {
@@ -40,7 +45,10 @@ export interface PluginAPI {
 export function makeApi(): PluginAPI {
   return {
     version: PLUGIN_API_VERSION,
-    ubus: { call, uciGet, uciSet, uciAdd, uciDelete, uciApply, uciApplyRollback },
+    ubus: {
+      call, uciGet, uciSet, uciAdd, uciDelete, uciApply, uciApplyRollback,
+      applyVerified: (opts = {}) => applyWithVerifiedConfirm({ configs: opts.configs, timeout: opts.timeout })
+    },
     ap: { loadState: loadApState, applyWired: applyWiredAp },
     confirm: startRollbackConfirm,
     toast,

@@ -1,6 +1,8 @@
 // Parental controls: independent immediate Pause/Resume and timed Schedule rules
-// (supporting overnight schedules, e.g. 21:00 -> 07:00) in /etc/config/firewall.
-import { call, uciAdd, uciDelete, firewallApply } from './ubus';
+// (supporting overnight schedules, e.g. 21:00 -> 07:00) in /etc/config/firewall of the router that
+// forwards the device's traffic (see lib/controlPlacement.ts for which router that is).
+import { defaultUbusClient, firewallApply, type UbusClient } from './ubus';
+import { internetRule, loadUpstreamZone } from './controlPlacement';
 
 export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -26,8 +28,8 @@ export interface ParentalRule {
   to: string;
 }
 
-export async function loadParental(): Promise<Record<string, ParentalRule>> {
-  const r = await call<any>('uci', 'get', { config: 'firewall' });
+export async function loadParental(client: UbusClient = defaultUbusClient): Promise<Record<string, ParentalRule>> {
+  const r = await client.uciGet('firewall');
   const values = r?.values ?? r ?? {};
   const map: Record<string, ParentalRule> = {};
   const sawPart2 = new Set<string>();
@@ -78,52 +80,45 @@ export async function loadParental(): Promise<Record<string, ParentalRule>> {
   return map;
 }
 
-async function clearRuleIds(ids: string[]) {
-  for (const id of ids) await uciDelete('firewall', id).catch(() => {});
+async function clearRuleIds(ids: string[], client: UbusClient) {
+  // rpcd answers NOT_FOUND for a rule someone already removed; that is the state we want.
+  for (const id of ids) await client.uciDelete('firewall', id).catch(() => {});
 }
 
-export async function pauseDevice(mac: string, name: string, existingPauseIds: string[] = []): Promise<void> {
-  await clearRuleIds(existingPauseIds);
-  await uciAdd('firewall', 'rule', undefined, {
-    name: `Parental Pause: ${name}`, src: 'lan', dest: 'wan', src_mac: mac, proto: 'all', target: 'REJECT', enabled: '1'
-  });
-  await firewallApply();
+export async function pauseDevice(
+  mac: string, name: string, existingPauseIds: string[] = [], client: UbusClient = defaultUbusClient
+): Promise<void> {
+  const dest = await loadUpstreamZone(client);
+  await clearRuleIds(existingPauseIds, client);
+  await client.uciAdd('firewall', 'rule', undefined, internetRule(`Parental Pause: ${name}`, mac, dest));
+  await firewallApply(false, 120, client);
 }
 
 export async function scheduleDevice(
-  mac: string, name: string, days: string[], from: string, to: string, existingScheduleIds: string[] = []
+  mac: string, name: string, days: string[], from: string, to: string,
+  existingScheduleIds: string[] = [], client: UbusClient = defaultUbusClient
 ): Promise<void> {
-  await clearRuleIds(existingScheduleIds);
-  const overnight = from > to;
-  const wk = days.length && days.length < 7 ? days.join(' ') : undefined;
-
-  if (!overnight) {
-    const values: Record<string, unknown> = {
-      name: `Parental: ${name}`, src: 'lan', dest: 'wan', src_mac: mac, proto: 'all', target: 'REJECT', enabled: '1',
-      start_time: from, stop_time: to
-    };
-    if (wk) values.weekdays = wk;
-    await uciAdd('firewall', 'rule', undefined, values);
-  } else {
-    // Overnight window (e.g. 22:00 -> 07:00) splits cleanly into 22:00-23:59 and 00:00-07:00.
-    const r1: Record<string, unknown> = {
-      name: `Parental: ${name}`, src: 'lan', dest: 'wan', src_mac: mac, proto: 'all', target: 'REJECT', enabled: '1',
-      start_time: from, stop_time: '23:59:59'
-    };
-    const r2: Record<string, unknown> = {
-      name: `Parental: ${name} (part 2)`, src: 'lan', dest: 'wan', src_mac: mac, proto: 'all', target: 'REJECT', enabled: '1',
-      start_time: '00:00:00', stop_time: to
-    };
-    if (wk) { r1.weekdays = wk; r2.weekdays = wk; }
-    await uciAdd('firewall', 'rule', undefined, r1);
-    await uciAdd('firewall', 'rule', undefined, r2);
+  const dest = await loadUpstreamZone(client);
+  await clearRuleIds(existingScheduleIds, client);
+  const wk = days.length && days.length < 7 ? { weekdays: days.join(' ') } : {};
+  // An overnight window (e.g. 22:00 -> 07:00) is two rules: 22:00-23:59:59 and 00:00-07:00.
+  const windows = from > to
+    ? [
+        { label: `Parental: ${name}`, start: from, stop: '23:59:59' },
+        { label: `Parental: ${name} (part 2)`, start: '00:00:00', stop: to }
+      ]
+    : [{ label: `Parental: ${name}`, start: from, stop: to }];
+  for (const w of windows) {
+    await client.uciAdd('firewall', 'rule', undefined, {
+      ...internetRule(w.label, mac, dest), start_time: w.start, stop_time: w.stop, ...wk
+    });
   }
-  await firewallApply();
+  await firewallApply(false, 120, client);
 }
 
-export async function clearDevice(ids: string[] | string): Promise<void> {
+export async function clearDevice(ids: string[] | string, client: UbusClient = defaultUbusClient): Promise<void> {
   const arr = Array.isArray(ids) ? ids : [ids];
   if (!arr.length) return;
-  await clearRuleIds(arr);
-  await firewallApply();
+  await clearRuleIds(arr, client);
+  await firewallApply(false, 120, client);
 }

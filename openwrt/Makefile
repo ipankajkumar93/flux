@@ -133,7 +133,10 @@ if [ -z "$${IPKG_INSTROOT}" ] && [ ! -e /www/flux/index.html ]; then
 	rm -f /tmp/flux-wan-events.jsonl /tmp/flux-speedtest.jsonl /tmp/flux-wan-probe.state /etc/flux/wan-history.json /etc/flux/speed-history.json 2>/dev/null || true
 	rm -rf /tmp/flux-wan-down /var/lock/flux-speedtest.lock 2>/dev/null || true
 	if [ -f /etc/crontabs/root ]; then
-		grep -v '# flux-wan-probe\|# flux-speedtest' /etc/crontabs/root > /tmp/flux-cron.tmp 2>/dev/null && mv /tmp/flux-cron.tmp /etc/crontabs/root 2>/dev/null || true
+		# grep -v exits 1 when no lines remain (crontab held only Flux entries); 2 = real error.
+		# Flux-owned entries only: connectivity probe, scheduled speed test, scheduled reboot.
+		grep -v '# flux-wan-probe\|# flux-speedtest\|# flux-reboot' /etc/crontabs/root > /tmp/flux-cron.tmp 2>/dev/null
+		if [ $$? -le 1 ]; then mv /tmp/flux-cron.tmp /etc/crontabs/root 2>/dev/null || true; else rm -f /tmp/flux-cron.tmp; fi
 		/etc/init.d/cron restart 2>/dev/null || true
 	fi
 	uci -q delete flux.monitor 2>/dev/null || true
@@ -162,6 +165,7 @@ define Package/flux-mesh/postrm
 if [ -z "$${IPKG_INSTROOT}" ] && [ ! -e /usr/libexec/rpcd/flux.mesh ]; then
 	rm -f /etc/umdns/flux.json /tmp/flux-mesh-flush 2>/dev/null || true
 	rm -rf /etc/flux/pre-adopt 2>/dev/null || true
+	rm -f /etc/flux/mesh-removed.json /etc/flux/mesh-peers.json /tmp/flux-mesh-removed.json /tmp/flux-mesh-peers.json 2>/dev/null || true
 	uci -q delete flux.mesh 2>/dev/null || true
 	uci -q commit flux 2>/dev/null || true
 	/etc/init.d/rpcd restart 2>/dev/null || true
@@ -176,6 +180,9 @@ define Package/flux-mesh/install
 	$(INSTALL_DIR) $(1)/usr/libexec/rpcd
 	$(INSTALL_BIN) ./files-mesh/usr/libexec/rpcd/flux.mesh $(1)/usr/libexec/rpcd/flux.mesh
 	$(INSTALL_BIN) ./files-mesh/usr/libexec/rpcd/flux.ap $(1)/usr/libexec/rpcd/flux.ap
+	# Login-free `flux.mesh identity` only (live leave/re-join detection by the Gateway).
+	$(INSTALL_DIR) $(1)/usr/share/rpcd/acl.d
+	$(INSTALL_DATA) ./files-mesh/usr/share/rpcd/acl.d/flux-mesh-public.json $(1)/usr/share/rpcd/acl.d/flux-mesh-public.json
 	$(INSTALL_DIR) $(1)/etc/umdns
 	$(INSTALL_DIR) $(1)/etc/uci-defaults
 	$(INSTALL_BIN) ./files-mesh/etc/uci-defaults/92-flux-mesh $(1)/etc/uci-defaults/92-flux-mesh

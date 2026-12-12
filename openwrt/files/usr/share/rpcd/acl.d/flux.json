@@ -1,6 +1,6 @@
 {
   "flux": {
-    "description": "Flux web interface - administrative access. Path-scoped file/exec allowlist; no shell access.",
+    "description": "Flux web interface - administrative access. Explicit UCI config list (no rpcd/luci); path-scoped file/exec allowlist. NOTE: write access to /etc/crontabs/root, authorized_keys and apk makes this group root-equivalent - assign it only to the router administrator.",
     "read": {
       "ubus": {
         "session": ["access", "get", "list"],
@@ -20,12 +20,12 @@
         "umdns": ["update", "browse", "hosts"],
         "usteer": ["local_info", "remote_hosts", "remote_info", "connected_clients"],
         "flux.clients": ["get"],
-        "flux.mesh": ["info", "status", "nodes", "preview_join"],
+        "flux.mesh": ["info", "status", "nodes", "preview_join", "check_gateway"],
         "flux.ap": ["probe"],
         "flux.monitor": ["status", "downtime_log", "speed_history", "speed_job", "capabilities"],
         "hostapd.*": ["get_clients"]
       },
-      "uci": ["*"],
+      "uci": ["network", "wireless", "firewall", "dhcp", "system", "flux", "uhttpd", "dropbear", "mwan3", "sqm", "vnstat", "nlbwmon", "upnpd", "openvpn", "pbr", "ddns", "minidlna", "ksmbd", "samba4", "adblock", "banip", "adguardhome", "usteer", "dawn"],
       "file": {
         "/etc/crontabs/root": ["read"],
         "/etc/dropbear/authorized_keys": ["read"],
@@ -46,6 +46,7 @@
         "/etc/apk/repositories": ["read"],
         "/etc/apk/repositories.d/flux.list": ["read"],
         "/usr/share/ddns/list": ["read"],
+        "/lib/libustream-ssl.so": ["list"],
         "/sys/class/leds/*/trigger": ["read"],
         "/bin/busybox": ["list"],
         "/www/cgi-bin/luci": ["list"],
@@ -80,7 +81,7 @@
         "flux.ap": ["probe", "call"],
         "flux.monitor": ["probe_now", "run_speedtest", "clear_history"]
       },
-      "uci": ["*"],
+      "uci": ["network", "wireless", "firewall", "dhcp", "system", "flux", "uhttpd", "dropbear", "mwan3", "sqm", "vnstat", "nlbwmon", "upnpd", "openvpn", "pbr", "ddns", "minidlna", "ksmbd", "samba4", "adblock", "banip", "adguardhome", "usteer", "dawn"],
       "file": {
         "/etc/crontabs/root": ["write"],
         "/etc/dropbear/authorized_keys": ["write"],

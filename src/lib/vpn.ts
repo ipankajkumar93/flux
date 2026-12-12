@@ -1,5 +1,6 @@
 // VPN: WireGuard (server wizard, peer QR/keys, live telemetry, client), OpenVPN, and PBR policy routing.
 import { defaultUbusClient, firewallApply, type UbusClient } from './ubus';
+import { applyWithVerifiedConfirm } from './confirm';
 import { stageWanZone } from './firewall';
 import { generateWgKeypair } from './wgKeys';
 
@@ -197,7 +198,7 @@ async function bounceWgInterface(ifaceName: string, client: UbusClient = default
 
 export async function setWgEnabled(id: string, enabled: boolean, client: UbusClient = defaultUbusClient): Promise<void> {
   await client.uciSet('network', id, { disabled: enabled ? '0' : '1' });
-  await client.uciApply();
+  await applyWithVerifiedConfirm({ client, configs: ['network', 'firewall', 'openvpn', 'pbr'] });
   await client.call(`network.interface.${id}`, enabled ? 'up' : 'down', {}, { retries: 0 }).catch(() => {});
 }
 export async function addPeer(
@@ -210,7 +211,7 @@ export async function addPeer(
   await client.uciAdd('network', `wireguard_${ifaceName}`, undefined, {
     description, public_key: publicKey, allowed_ips: [allowedIp], route_allowed_ips: '1'
   });
-  await client.uciApply();
+  await applyWithVerifiedConfirm({ client, configs: ['network', 'firewall', 'openvpn', 'pbr'] });
   await bounceWgInterface(ifaceName, client);
 }
 export async function deletePeer(id: string, client: UbusClient = defaultUbusClient): Promise<void> {
@@ -219,24 +220,24 @@ export async function deletePeer(id: string, client: UbusClient = defaultUbusCli
   const secType = typeof vals?.['.type'] === 'string' ? vals['.type'] : '';
   const ifaceName = secType.startsWith('wireguard_') ? secType.slice('wireguard_'.length) : '';
   await client.uciDelete('network', id);
-  await client.uciApply();
+  await applyWithVerifiedConfirm({ client, configs: ['network', 'firewall', 'openvpn', 'pbr'] });
   await bounceWgInterface(ifaceName, client);
 }
 
 export async function setOvpnEnabled(id: string, enabled: boolean, client: UbusClient = defaultUbusClient): Promise<void> {
   await client.uciSet('openvpn', id, { enabled: enabled ? '1' : '0' });
-  await client.uciApply();
+  await applyWithVerifiedConfirm({ client, configs: ['network', 'firewall', 'openvpn', 'pbr'] });
 }
 export async function deleteOvpn(id: string, client: UbusClient = defaultUbusClient): Promise<void> {
   await client.uciDelete('openvpn', id);
-  await client.uciApply();
+  await applyWithVerifiedConfirm({ client, configs: ['network', 'firewall', 'openvpn', 'pbr'] });
 }
 
 export async function addOvpnClient(name: string, ovpnText: string, client: UbusClient = defaultUbusClient): Promise<void> {
   const file = `/etc/openvpn/${slug(name)}.ovpn`;
   await client.call('file', 'write', { path: file, data: ovpnText, mode: 384 });
   await client.uciAdd('openvpn', 'openvpn', slug(name), { enabled: '1', config: file });
-  await client.uciApply();
+  await applyWithVerifiedConfirm({ client, configs: ['network', 'firewall', 'openvpn', 'pbr'] });
 }
 
 export async function addWgClient(name: string, wgQuick: string, client: UbusClient = defaultUbusClient): Promise<void> {
@@ -288,12 +289,12 @@ export async function addPbrPolicy(
   client: UbusClient = defaultUbusClient
 ): Promise<void> {
   await client.uciAdd('pbr', 'policy', undefined, { name, src_addr: srcAddr, interface: iface, enabled: '1' });
-  await client.uciApply();
+  await applyWithVerifiedConfirm({ client, configs: ['network', 'firewall', 'openvpn', 'pbr'] });
   await client.call('rc', 'init', { name: 'pbr', action: 'restart' }).catch(() => {});
 }
 
 export async function deletePbrPolicy(id: string, client: UbusClient = defaultUbusClient): Promise<void> {
   await client.uciDelete('pbr', id);
-  await client.uciApply();
+  await applyWithVerifiedConfirm({ client, configs: ['network', 'firewall', 'openvpn', 'pbr'] });
   await client.call('rc', 'init', { name: 'pbr', action: 'restart' }).catch(() => {});
 }

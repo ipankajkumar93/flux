@@ -1,18 +1,20 @@
 <script lang="ts">
+  import { pageMeta } from '../lib/stores';
   import { onMount } from 'svelte';
   import Icon from '../components/Icon.svelte';
   import PasswordInput from '../components/PasswordInput.svelte';
   import QrCode from '../components/QrCode.svelte';
   import LuciMap from '../components/LuciMap.svelte';
-  import { loadSystem, saveSystem, setPassword, loadTimezones, normalizeTimezoneChoice, TIMEZONES, type TzEntry } from '../lib/system';
-  import { loadWan, saveWan, type WanCfg } from '../lib/wan';
-  import { loadCountryList, loadWireless, saveRadiosCountry, syncPrimarySsidAcrossRadios, bandEncOptions, keyProblem, type WifiRadio } from '../lib/wireless';
+  import { loadSystem, stageSystem, setPassword, loadTimezones, normalizeTimezoneChoice, TIMEZONES, type TzEntry } from '../lib/system';
+  import { loadWan, stageWan, type WanCfg } from '../lib/wan';
+  import { loadCountryList, loadWireless, stageRadiosCountry, stagePrimarySsidAcrossRadios, bandEncOptions, keyProblem, type WifiRadio } from '../lib/wireless';
   import { syncAdoptedBeacons } from '../lib/meshSync';
   import { isIpv4, isNetmask, isSsidValid, passwordProblem } from '../lib/validate';
   import { wifiQrPayload } from '../lib/qr';
   import { startRollbackConfirm } from '../lib/confirm';
-  import { toast } from '../lib/toast';
+  import { failText, toast } from '../lib/toast';
   import { go } from '../lib/stores';
+  import { UbusError, uciApplyRollback, uciRevert } from '../lib/ubus';
 
   let step = 1;
   let busy = false;
@@ -119,24 +121,44 @@
     return hit ? `${hit.code} — ${hit.name}` : code;
   }
 
+  /**
+   * Stages every step, then applies ONCE with rollback and asks for one Keep. Separate applies per
+   * step cannot work: rpcd allows a single pending rollback, so the Wi-Fi apply was refused after the
+   * WAN one. Re-running the wizard with unchanged settings is "nothing to change", not an error.
+   */
   async function finishWizard() {
     busy = true;
     try {
       const sys = await loadSystem();
-      await saveSystem({ ...sys, hostname: hostname.trim() || 'OpenWrt', zonename, timezone });
+      try {
+        await stageSystem({ ...sys, hostname: hostname.trim() || 'OpenWrt', zonename, timezone });
+        await stageWan(wan);
+        if (selectedRadios.length) await stagePrimarySsidAcrossRadios(selectedRadios, ssid.trim(), wifiEnc, wifiKey, country, radios);
+        else if (radios.length) await stageRadiosCountry(radios, country);
+      } catch (e) {
+        await uciRevert().catch(() => {});
+        throw e;
+      }
+      let applied = true;
+      try {
+        await uciApplyRollback();
+      } catch (e) {
+        if (!(e instanceof UbusError && e.code === 5)) throw e;
+        applied = false;
+      }
+      // The password is not part of the rollback, so change it only once the rest went through.
       if (newPass) await setPassword(newPass);
-      await saveWan(wan);
-      if (selectedRadios.length) {
-        await syncPrimarySsidAcrossRadios(selectedRadios, ssid.trim(), wifiEnc, wifiKey, country, radios);
-      } else if (radios.length) {
-        await saveRadiosCountry(radios, country);
+      if (!applied) {
+        toast(newPass ? 'Password changed. Everything else already matched your choices.' : 'Nothing to change: your router already has these settings.', 'info');
+        go('map');
+        return;
       }
       startRollbackConfirm('Setup Wizard settings', {
         onKeep: () => { toast('Router setup complete!'); void syncAdoptedBeacons().catch(() => {}); go('map'); },
         onRevert: () => toast('Settings reverted', 'warning')
       });
-    } catch {
-      toast('Could not finish setup — check settings and try again', 'error');
+    } catch (e) {
+      toast(failText('Could not finish setup', e), 'error');
     } finally {
       busy = false;
     }
@@ -145,8 +167,8 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">Overview</div>
-    <h1>Guided Setup Wizard</h1>
+    <div class="breadcrumb">{$pageMeta.crumb}</div>
+    <h1>{$pageMeta.title}</h1>
     <p>Configure your router's essentials in 4 simple steps.</p>
   </div>
 </div>

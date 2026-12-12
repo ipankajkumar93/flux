@@ -191,25 +191,38 @@ emit_capabilities() {
 	spd_time="$(uci -q get flux.monitor.speed_cron_time 2>/dev/null || echo 04:15)"
 	printf '%s' "${spd_time}" | grep -Eq '^([01][0-9]|2[0-3]):[0-5][0-9]$' || spd_time="04:15"
 
-	local pref="null"
-	if [ -n "${http_bin}" ]; then pref='"http"'
-	elif [ -n "${np}" ]; then pref='"netperf"'
-	elif [ -n "${ip}" ]; then pref='"iperf3"'
-	elif [ -n "${cli}" ]; then pref='"cli"'
+	local pref=""
+	if [ -n "${http_bin}" ]; then pref="http"
+	elif [ -n "${np}" ]; then pref="netperf"
+	elif [ -n "${ip}" ]; then pref="iperf3"
+	elif [ -n "${cli}" ]; then pref="cli"
 	fi
+	printf '%s' "$probe_int" | grep -Eq '^[0-9]+$' || probe_int=5
 
-	printf '{"available":true,"tools":{"netperf":%s,"iperf3":%s,"cli":%s,"http":%s,"curl":%s,"ping":%s},"preferredBackend":%s,"config":{"persistFlash":%s,"probeEnabled":%s,"probeIntervalMin":%s,"probeTarget":"%s","speedBackend":"%s","iperfServer":"%s","speedCron":"%s","speedCronTime":"%s"}}\n' \
-		"$([ -n "$np" ] && echo true || echo false)" \
-		"$([ -n "$ip" ] && echo true || echo false)" \
-		"$([ -n "$cli" ] && echo true || echo false)" \
-		"$([ -n "$http_bin" ] && echo true || echo false)" \
-		"$([ -n "$curl_bin" ] && echo true || echo false)" \
-		"$([ -n "$ping_bin" ] && echo true || echo false)" \
-		"${pref}" \
-		"$([ "$persist" = "1" ] && echo true || echo false)" \
-		"$([ "$probe_en" = "1" ] && echo true || echo false)" \
-		"$(printf '%s' "$probe_int" | grep -Eq '^[0-9]+$' && echo "$probe_int" || echo 5)" \
-		"${probe_tgt}" "${spd_bk}" "${ipf_srv}" "${spd_cron}" "${spd_time}"
+	# jshn escapes every string: probe_target / iperf_server / speed_backend come from UCI and
+	# may contain quotes or backslashes that would otherwise break (or inject into) the JSON.
+	json_init
+	json_add_boolean available 1
+	json_add_object tools
+	json_add_boolean netperf "$([ -n "$np" ] && echo 1 || echo 0)"
+	json_add_boolean iperf3 "$([ -n "$ip" ] && echo 1 || echo 0)"
+	json_add_boolean cli "$([ -n "$cli" ] && echo 1 || echo 0)"
+	json_add_boolean http "$([ -n "$http_bin" ] && echo 1 || echo 0)"
+	json_add_boolean curl "$([ -n "$curl_bin" ] && echo 1 || echo 0)"
+	json_add_boolean ping "$([ -n "$ping_bin" ] && echo 1 || echo 0)"
+	json_close_object
+	if [ -n "${pref}" ]; then json_add_string preferredBackend "${pref}"; else json_add_null preferredBackend; fi
+	json_add_object config
+	json_add_boolean persistFlash "$([ "$persist" = "1" ] && echo 1 || echo 0)"
+	json_add_boolean probeEnabled "$([ "$probe_en" = "1" ] && echo 1 || echo 0)"
+	json_add_int probeIntervalMin "${probe_int}"
+	json_add_string probeTarget "${probe_tgt}"
+	json_add_string speedBackend "${spd_bk}"
+	json_add_string iperfServer "${ipf_srv}"
+	json_add_string speedCron "${spd_cron}"
+	json_add_string speedCronTime "${spd_time}"
+	json_close_object
+	json_dump
 }
 
 emit_downtime_log() {

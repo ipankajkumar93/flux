@@ -1,6 +1,6 @@
 // Network data layer: fetch from ubus/luci-rpc and normalize into UI shapes.
 // Field shapes follow OpenWrt 25.12+; adjust if your build differs.
-import { defaultUbusClient, type BatchReq, type UbusClient } from './ubus';
+import { defaultUbusClient, type BatchReq, type BatchResult, type UbusClient } from './ubus';
 import { MOCK_ENABLED } from './mockUbus';
 import { formatDhcpPoolRange, formatSubnetRange, isIpv4, maskToPrefix, prefixToMask } from './validate';
 import {
@@ -28,10 +28,28 @@ export interface SysInfo {
   storageUsedKb: number | null;
   storageFreeKb: number | null;
   storageUsedPct: number | null;
+  /** /tmp tmpfs (RAM disk) from `system info`.tmp (KiB); absent on builds that do not report it. */
+  tmpTotalKb?: number | null;
+  tmpUsedKb?: number | null;
+  tmpUsedPct?: number | null;
+  /**
+   * Router wall clock minus browser epoch, in seconds. procd's `system info`.localtime is
+   * epoch + the router's UTC offset, so (Date.now()/1000 + this) formatted as UTC is the router's
+   * local time. Null when `localtime` is missing.
+   */
+  routerClockOffsetSec?: number | null;
 }
 export interface WanStatus {
   up: boolean; proto: string; device: string;
   ipv4: string | null; ipv4Mask?: number; gateway: string | null; dns: string[]; uptimeSec: number;
+  /** netifd interface carrying the default route ('lan' on an access point). */
+  iface?: string;
+}
+
+/** Carrier-grade NAT space (RFC 6598), as opposed to ordinary private (RFC 1918) addresses. */
+export function isCgnatIp(ip: string | null | undefined): boolean {
+  const m = String(ip || '').match(/^(\d+)\.(\d+)\./);
+  return Boolean(m && +m[1] === 100 && +m[2] >= 64 && +m[2] <= 127);
 }
 export interface NetworkRangeSummary {
   ip: string;
@@ -63,7 +81,7 @@ export async function getBoard(client: UbusClient = defaultUbusClient): Promise<
   const firmware =
     rel.description ||
     [rel.distribution, rel.version].filter(Boolean).join(' ') ||
-    b?.kernel || 'OpenWRT';
+    b?.kernel || 'OpenWrt';
   return {
     model: b?.model || b?.board_name || 'Router',
     hostname: b?.hostname || 'openwrt',
@@ -90,6 +108,17 @@ export async function getSysInfo(client: UbusClient = defaultUbusClient): Promis
   const storageUsedPct = storageTotalKb && storageUsedKb != null
     ? Math.min(100, Math.max(0, Math.round((storageUsedKb / storageTotalKb) * 100)))
     : null;
+  const tmp = s?.tmp ?? {};
+  const tmpTotalKb = typeof tmp.total === 'number' && tmp.total > 0 ? tmp.total : null;
+  const tmpUsedKb = tmpTotalKb != null
+    ? (typeof tmp.used === 'number' ? tmp.used : Math.max(0, tmpTotalKb - num(tmp.avail ?? tmp.free ?? 0)))
+    : null;
+  const tmpUsedPct = tmpTotalKb && tmpUsedKb != null
+    ? Math.min(100, Math.max(0, Math.round((tmpUsedKb / tmpTotalKb) * 100)))
+    : null;
+  const routerClockOffsetSec = typeof s?.localtime === 'number' && s.localtime > 0
+    ? s.localtime - Math.floor(Date.now() / 1000)
+    : null;
 
   return {
     uptimeSec: num(s?.uptime),
@@ -99,7 +128,11 @@ export async function getSysInfo(client: UbusClient = defaultUbusClient): Promis
     storageTotalKb,
     storageUsedKb,
     storageFreeKb,
-    storageUsedPct
+    storageUsedPct,
+    tmpTotalKb,
+    tmpUsedKb,
+    tmpUsedPct,
+    routerClockOffsetSec
   };
 }
 
@@ -145,6 +178,16 @@ export function isPrivateIp(ip: string | null | undefined): boolean {
 }
 
 let publicIpCache: { ip: string | null; at: number } | null = null;
+
+/** Last explicitly looked-up public IP (no network request). */
+export function cachedPublicIp(): string | null {
+  return publicIpCache && Date.now() - publicIpCache.at < 600_000 ? publicIpCache.ip : null;
+}
+
+/**
+ * Ask a third-party service (api.ipify.org) for this network's public IP. This sends a request
+ * from the browser to the internet, so only call it from an explicit user action (AGENTS.md §5).
+ */
 export async function getPublicIp(): Promise<string | null> {
   if (publicIpCache && Date.now() - publicIpCache.at < 600_000) return publicIpCache.ip;
   if (MOCK_ENABLED) {
@@ -176,6 +219,7 @@ export async function getWan(client: UbusClient = defaultUbusClient): Promise<Wa
   if (!w) return { up: false, proto: '?', device: '', ipv4: null, gateway: null, dns: [], uptimeSec: 0 };
   const firstV4 = w['ipv4-address']?.[0];
   return {
+    iface: String(w.interface || ''),
     up: !!w.up,
     proto: w.proto || '?',
     device: w.l3_device || w.device || '',
@@ -259,9 +303,25 @@ function dbmToBars(dbm: number): number {
   return dbm ? 1 : 0;
 }
 
+/** Batch form of `wirelessStatus`: put both requests in a batch, then `pickWirelessStatus` the replies. */
+export const WIRELESS_STATUS_REQS: BatchReq[] = [
+  { object: 'network.wireless', method: 'status' },
+  { object: 'luci-rpc', method: 'getWirelessDevices' }
+];
+export function pickWirelessStatus(replies: (BatchResult | undefined)[]): Record<string, any> {
+  const [native, luci] = replies;
+  if (native?.ok) return (native.data as Record<string, any>) ?? {};
+  return luci?.ok ? ((luci.data as Record<string, any>) ?? {}) : {};
+}
+
 export let wifiDiag = '';
 export let wifiAbsent = false;
 
+/**
+ * Radio + interface status. On OpenWrt 25.12 netifd's `network.wireless status` rejects any unknown
+ * argument (INVALID_ARGUMENT), and calls through /ubus always carry `ubus_rpc_session`, so it fails
+ * there every time (verified on 25.12.6); LuCI's `luci-rpc getWirelessDevices` returns the same shape.
+ */
 export async function wirelessStatus(client: UbusClient = defaultUbusClient): Promise<Record<string, any>> {
   try {
     return (await client.call<any>('network.wireless', 'status')) ?? {};
@@ -562,6 +622,21 @@ export async function getDevices(client: UbusClient = defaultUbusClient): Promis
     out.push({ name, up: !!d?.up, rxBytes: num(s.rx_bytes), txBytes: num(s.tx_bytes) });
   }
   return out;
+}
+
+/**
+ * Byte counters of ONE device (`network.device status {name}` → that device's object). Much
+ * cheaper than dumping every device, so it is safe to poll every second for a live graph.
+ */
+export async function getDeviceCounters(
+  name: string,
+  client: UbusClient = defaultUbusClient
+): Promise<{ rxBytes: number; txBytes: number } | null> {
+  if (!name) return null;
+  const d = await client.call<any>('network.device', 'status', { name }, { retries: 0, timeoutMs: 4000 });
+  const s = d?.statistics;
+  if (!s || typeof s !== 'object') return null;
+  return { rxBytes: num(s.rx_bytes), txBytes: num(s.tx_bytes) };
 }
 
 export function formatBytes(b: number): string {

@@ -8,12 +8,23 @@
   import { guardNavigation } from '../lib/unsaved';
   import { logout } from '../lib/ubus';
   import { getBoard, getWan } from '../lib/net';
+  import { shortFirmware } from '../lib/firmwareLabel';
 
   export let onMenu: () => void = () => {};
 
   const version = __APP_VERSION__;
   let model = '';
   let firmware = '';
+  // Collapsed to the version by default; a click shows the full build string for 15 s.
+  const FIRMWARE_EXPAND_MS = 15_000;
+  let firmwareExpanded = false;
+  let firmwareTimer: ReturnType<typeof setTimeout> | null = null;
+  $: firmwareShort = shortFirmware(firmware);
+  function toggleFirmware() {
+    if (firmwareTimer) clearTimeout(firmwareTimer);
+    firmwareExpanded = !firmwareExpanded;
+    firmwareTimer = firmwareExpanded ? setTimeout(() => { firmwareExpanded = false; firmwareTimer = null; }, FIRMWARE_EXPAND_MS) : null;
+  }
   let wanUp: boolean | null = null;
   let timer: ReturnType<typeof setInterval> | undefined;
   let notifOpen = false;
@@ -87,6 +98,7 @@
     }
   });
   onDestroy(() => {
+    if (firmwareTimer) clearTimeout(firmwareTimer);
     clearInterval(timer);
     if (typeof document !== 'undefined') {
       document.removeEventListener('click', onDocClick);
@@ -122,7 +134,12 @@
 
 <header class="topbar">
   <button class="hamburger" on:click={onMenu} aria-label="Open menu"><Icon name="i-menu" size={20} /></button>
-  <div class="model">{model || 'Router'} <small>{[firmware, `Flux ${version}`].filter(Boolean).join(' · ')}</small></div>
+  <div class="model">{model || 'Router'} <small>
+    {#if firmware}
+      {#if firmwareShort !== firmware}
+        <button type="button" class="fw-toggle" aria-expanded={firmwareExpanded} title={firmwareExpanded ? 'Show the short version' : 'Show the full firmware build'} on:click={toggleFirmware}>{firmwareExpanded ? firmware : firmwareShort}</button>
+      {:else}{firmware}{/if}{' · '}
+    {/if}Flux {version}</small></div>
   <div class="top-spacer"></div>
   {#if $session.readOnly}
     <span class="statechip st-sched" title="Signed in with a read-only account">Read-only</span>
@@ -242,7 +259,7 @@
   <button class="tbtn icbtn" on:click={toggleTheme} aria-label="Toggle theme">
     <Icon name={$theme === 'dark' ? 'i-sun' : 'i-moon'} />
   </button>
-  <button class="tbtn" on:click={doLogout} title={$session.username ? `Signed in as ${$session.username}` : 'Logout'}><Icon name="i-logout" /> Logout</button>
+  <button class="tbtn tb-logout" on:click={doLogout} aria-label="Logout" title={$session.username ? `Signed in as ${$session.username} · Logout` : 'Logout'}><Icon name="i-logout" /> <span class="tb-label">Logout</span></button>
 </header>
 
 <style>
@@ -273,6 +290,18 @@
     overflow: hidden;
     z-index: 60;
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+  }
+  /* Phones: the bell is not at the screen edge (WAN pill, theme, logout follow it), so a panel
+     anchored to it ran off the left side. Pin it as a full-width sheet under the top bar. */
+  @media (max-width: 640px) {
+    .notif-pop {
+      position: fixed;
+      top: calc(env(safe-area-inset-top, 0px) + 64px);
+      left: 10px;
+      right: 10px;
+      width: auto;
+      max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 84px);
+    }
   }
   .notif-scroll {
     flex: 1 1 auto;
@@ -312,4 +341,10 @@
     color: var(--ink-dim);
     margin-top: 2px;
   }
+  .fw-toggle {
+    all: unset;
+    cursor: pointer;
+    border-bottom: 1px dotted currentColor;
+  }
+  .fw-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 </style>

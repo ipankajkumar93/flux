@@ -5,11 +5,11 @@ Three packages are built from one source:
 
 | Package | What it adds | Typical footprint* |
 |---|---|---|
-| **`flux`** | Core: serve the UI + `/ubus`, session auth, file ops. **HTTP only.** | 765.5 KB plain SPA assets (`276.5 KB` gzipped across 72 files, smaller on SquashFS/UBIFS flash) + core `uhttpd`/`rpcd` deps |
+| **`flux`** | Core: serve the UI + `/ubus`, session auth, file ops. **HTTP only.** | 765.5 KB plain SPA assets (`276.5 KB` gzipped across 72 files, smaller on SquashFS/UBIFS storage) + core `uhttpd`/`rpcd` deps |
 | **`flux-full`** | Core **+** Wi-Fi scan, firmware/backup, WoL, **HTTPS by default** | + TLS/cert & utility deps (`px5g`, `rpcd-mod-iwinfo`, `rpcd-mod-rpcsys`, `cgi-io`, `etherwake`) |
 | **`flux-mesh`** | Core **+** Mesh Wi-Fi (`flux.mesh` rpcd helper, `usteer`, `umdns`, `ucode`) | + mesh roaming/discovery daemons & script (`flux.mesh`) |
 
-\* Raw asset sizes shown for `dist/` before SquashFS/UBIFS filesystem compression on router flash. Don't pre-gzip into the package — stock `uhttpd` won't serve precompressed files and the overlay/SquashFS filesystem already compresses them.
+\* Raw asset sizes shown for `dist/` before SquashFS/UBIFS filesystem compression on router storage. Don't pre-gzip into the package — stock `uhttpd` won't serve precompressed files and the overlay/SquashFS filesystem already compresses them.
 
 ## 1. Build the SPA
 
@@ -96,9 +96,17 @@ config login
 
 Then `/etc/init.d/rpcd restart`.
 
-The `flux` group grants unrestricted UCI (it is an admin UI) but only an
-allow-list of exact files and command lines (a few narrow globs) — no shell, no `file.list`/`remove`, no
-`rpc-sys factory`. `flux-readonly` gets dashboards/logs only and cannot read
+The `flux` group grants UCI access to an explicit list of configs (network,
+wireless, firewall, dhcp, system, uhttpd, dropbear, flux and the optional
+feature packages; never `rpcd` or `luci`) and an allow-list of exact files and
+command lines (a few narrow globs) — no shell, no `file.list`/`remove`, no
+`rpc-sys factory`.
+
+**The `flux` group is root-equivalent.** It can write root's crontab and
+`authorized_keys` and run `apk add/del`. rpcd matches exec grants with
+`fnmatch`, where `*` also matches spaces and dashes, so a pattern such as
+`/usr/bin/apk add [!-]*` only constrains the first argument. Assign `flux`
+only to the router administrator; use `flux-readonly` for everyone else. `flux-readonly` gets dashboards/logs only and cannot read
 configs that hold credentials (see [`files/usr/share/rpcd/acl.d/flux.json`](files/usr/share/rpcd/acl.d/flux.json)).
 
 ## Coexisting with LuCI

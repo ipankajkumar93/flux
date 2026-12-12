@@ -61,6 +61,10 @@ expect ALLOW "write /etc/crontabs/root"                  $SID file write '{"path
 expect ALLOW "write /etc/openvpn/x.ovpn"                 $SID file write '{"path":"/etc/openvpn/x.ovpn","data":"client\n","mode":384}'
 expect ALLOW "uci get dhcp"                              $SID uci get '{"config":"dhcp"}'
 expect ALLOW "uci get network"                           $SID uci get '{"config":"network"}'
+expect DENY  "uci get rpcd (login hashes; not in Flux list)" $SID uci get '{"config":"rpcd"}'
+expect DENY  "uci set rpcd (no ACL self-escalation)"     $SID uci set '{"config":"rpcd","section":"ut","values":{"read":"*"}}'
+expect DENY  "uci get luci (LuCI config untouched)"      $SID uci get '{"config":"luci"}'
+expect ALLOW "file stat libustream (HTTPS precheck)"     $SID file stat '{"path":"/lib/libustream-ssl.so"}'
 expect ALLOW "luci getLEDs"                                $SID luci getLEDs '{}'
 echo "[admin: things an attacker would try]"
 expect DENY  "exec /bin/sh -c id"                        $SID file exec '{"command":"/bin/sh","params":["-c","id"]}'

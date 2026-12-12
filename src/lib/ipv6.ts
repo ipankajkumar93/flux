@@ -1,4 +1,5 @@
-import { call, uciSet, uciAdd, uciDelete, uciApply } from './ubus';
+import { call, uciSet, uciAdd, uciDelete } from './ubus';
+import { applyWithVerifiedConfirm } from './confirm';
 
 // Simplified IPv6 control: enable/disable the IPv6 WAN, and choose how the LAN
 // hands out IPv6 (off / server / relay). Maps to network.wan6 + dhcp.lan ra/dhcpv6.
@@ -60,5 +61,5 @@ export async function saveIpv6(c: Ipv6Cfg): Promise<void> {
       await uciDelete('dhcp', 'wan6', opt).catch(() => {});
     }
   }
-  await uciApply();
+  await applyWithVerifiedConfirm({ configs: ['network', 'dhcp'] });
 }

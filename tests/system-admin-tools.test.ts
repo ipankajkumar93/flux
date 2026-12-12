@@ -9,7 +9,7 @@ import {
   parseLedTriggers, buildLedTriggerOptions, parseLuciGetLeds, buildLedNetDevices,
   loadLeds, saveLed, addLed, deleteLed, setAllLeds
 } from '../src/lib/system';
-import { getFirmware, getFreeFlashKb, listPackages, refreshPackageFeed, searchAvailablePackages, installPackage, removePackage } from '../src/lib/software';
+import { getFirmware, getFreeStorageKb, listPackages, refreshPackageFeed, searchAvailablePackages, installPackage, removePackage } from '../src/lib/software';
 import { listServices, runServiceAction, loadCronTasks, saveCronTasks } from '../src/lib/services';
 import { shareablePath, loadUsb, setSmb, setDlna, ejectMount } from '../src/lib/usb';
 import { loadKeepList, saveKeepList, downloadBackup, uploadFirmware, restoreBackup, factoryReset } from '../src/lib/firmware';
@@ -69,8 +69,16 @@ test('system.ts handles timezones, NTP, Dropbear SSH + keys, cron reboot schedul
     await saveSsh({ ...ssh, port: '22', keys: 'ssh-ed25519 BBBBnew\n' });
     assert.equal(router.files['/etc/dropbear/authorized_keys'], 'ssh-ed25519 BBBBnew\n');
 
+    // Refuses to enable the redirect while HTTPS cannot actually be served (anti-lockout).
+    await assert.rejects(() => setHttpsRedirect(true), /no HTTPS listener/);
+    router.uci.uhttpd.main.listen_https = ['0.0.0.0:443'];
+    await assert.rejects(() => setHttpsRedirect(true), /No TLS library/);
+    assert.equal(await loadHttpsRedirect(), false);
+    router.stats['/lib/libustream-ssl.so'] = { type: 'file', size: 1024 };
     await setHttpsRedirect(true);
     assert.equal(await loadHttpsRedirect(), true);
+    const httpsApply = router.calls.filter((c) => c.object === 'uci' && c.method === 'apply').pop();
+    assert.deepEqual(httpsApply?.params, { rollback: true, timeout: 120 });
 
     await setDefaultPage(true);
     assert.equal(await loadDefaultPage(), true);
@@ -198,7 +206,7 @@ test('software.ts, services.ts, and usb.ts validate names/paths and handle apk/r
   try {
     const fw = await getFirmware();
     assert.equal(fw.firmware, 'OpenWrt 25.12.6');
-    assert.equal(await getFreeFlashKb(), 2048);
+    assert.equal(await getFreeStorageKb(), 2048);
 
     const sw = await listPackages();
     assert.equal(sw.pm, 'apk');
@@ -408,4 +416,126 @@ test('update.ts checks apk availability, flux feed configuration, ACL/timeout er
   } finally {
     router.restore();
   }
+});
+
+test('services: lifeline services cannot be stopped/disabled; risky actions state their consequence', async () => {
+  const { serviceActionRisk, runServiceAction } = await import('../src/lib/services');
+  for (const name of ['uhttpd', 'rpcd', 'network', 'dropbear']) {
+    assert.ok(serviceActionRisk(name, 'stop').blocked, `${name} stop blocked`);
+    assert.ok(serviceActionRisk(name, 'disable').blocked, `${name} disable blocked`);
+    assert.equal(serviceActionRisk(name, 'enable').blocked, undefined);
+  }
+  assert.match(serviceActionRisk('rpcd', 'restart').confirm ?? '', /signs everyone out/);
+  assert.match(serviceActionRisk('network', 'restart').confirm ?? '', /drops every connection/);
+  assert.match(serviceActionRisk('dnsmasq', 'stop').confirm ?? '', /IP addresses/);
+  assert.match(serviceActionRisk('vnstat', 'disable').confirm ?? '', /next reboot/);
+  assert.deepEqual(serviceActionRisk('vnstat', 'restart'), {});
+  assert.deepEqual(serviceActionRisk('vnstat', 'start'), {});
+  const router = createMockRouter();
+  try {
+    await assert.rejects(() => runServiceAction('uhttpd', 'stop'), /cannot be stopped/);
+    assert.equal(router.calls.some((c) => c.object === 'rc'), false, 'blocked before any rc call');
+    await runServiceAction('vnstat', 'restart');
+    assert.ok(router.calls.some((c) => c.object === 'rc' && c.params?.name === 'vnstat'));
+  } finally {
+    router.restore();
+  }
+  const { readFileSync } = await import('node:fs');
+  const ui = readFileSync(new URL('../src/screens/Services.svelte', import.meta.url), 'utf8');
+  assert.doesNotMatch(ui, /on:click=\{\(\) => act\(/, 'every button goes through request() (risk check)');
+});
+
+test('cron: saving keeps comments, VAR= lines and @reboot entries; only Flux markers are protected', async () => {
+  const { mergeCrontab, loadCronTasks } = await import('../src/lib/services');
+  const cur = [
+    'MAILTO=""',
+    '# nightly backup (LuCI)',
+    '0 2 * * * /usr/bin/backup.sh',
+    '@reboot /usr/bin/warmup',
+    '',
+    '*/5 * * * * /usr/libexec/rpcd/flux.monitor call probe_now # flux-wan-probe',
+    '30   4 * * *   /bin/old-task'
+  ].join('\n') + '\n';
+  // Remove /bin/old-task, add a new one, keep the rest.
+  const next = mergeCrontab(cur, [
+    { schedule: '0 2 * * *', command: '/usr/bin/backup.sh' },
+    { schedule: '@reboot', command: '/usr/bin/warmup' },
+    { schedule: '*/5 * * * *', command: '/usr/libexec/rpcd/flux.monitor call probe_now # flux-wan-probe' },
+    { schedule: '17 3 * * *', command: '/bin/true' }
+  ]);
+  assert.equal(next, [
+    'MAILTO=""', '# nightly backup (LuCI)', '0 2 * * * /usr/bin/backup.sh', '@reboot /usr/bin/warmup', '',
+    '*/5 * * * * /usr/libexec/rpcd/flux.monitor call probe_now # flux-wan-probe', '17 3 * * * /bin/true'
+  ].join('\n') + '\n');
+  assert.equal(mergeCrontab('', []), '');
+
+  const router = createMockRouter({ files: { '/etc/crontabs/root': cur + '9 9 * * * /bin/x # flux-qa\n' } });
+  try {
+    const tasks = await loadCronTasks();
+    assert.deepEqual(tasks.map((t) => t.schedule), ['0 2 * * *', '@reboot', '*/5 * * * *', '30   4 * * *', '9 9 * * *']);
+    assert.equal(tasks.find((t) => t.schedule === '*/5 * * * *')?.isSystemManaged, true);
+    assert.equal(tasks.find((t) => t.schedule === '9 9 * * *')?.isSystemManaged, false, 'a user "# flux-qa" comment is not Flux-managed');
+  } finally {
+    router.restore();
+  }
+});
+
+test('doctor: RFC 1918 WAN is double NAT (not CGNAT); an access point is not flagged at all', async () => {
+  const mk = (iface: any) => createMockRouter({
+    files: { '/proc/net/arp': '' },
+    fetchRoutes: [{ match: (u) => u.includes('api.ipify.org'), respond: () => new Response(JSON.stringify({ ip: '198.51.100.42' }), { status: 200, headers: { 'Content-Type': 'application/json' } }) }],
+    handlers: { 'network.interface.dump': () => ({ interface: [iface] }), 'network.wireless.status': () => ({}), 'log.read': () => ({ log: [] }) }
+  });
+  // Recorded on hardware: Gateway's Wi-Fi uplink gets 192.168.0.x from the home router.
+  let router = mk({ interface: 'wwan', up: true, proto: 'dhcp', 'ipv4-address': [{ address: '192.168.0.149', mask: 24 }], 'dns-server': ['192.168.0.12'], route: [{ target: '0.0.0.0', mask: 0, nexthop: '192.168.0.1' }] });
+  try {
+    const f = await runChecks({ allowLookup: true } as any);
+    assert.equal(f.some((x) => x.id === 'cgnat'), false, 'not carrier-grade NAT');
+    const dn = f.find((x) => x.id === 'double-nat');
+    assert.equal(dn?.severity, 'warn');
+    assert.match(dn!.detail!, /192\.168\.0\.1/);
+    assert.match(dn!.detail!, /bridge \/ IP-passthrough/);
+  } finally { router.restore(); }
+
+  // Adopted AP: default route via the LAN; no WAN warnings.
+  router = mk({ interface: 'lan', up: true, proto: 'static', 'ipv4-address': [{ address: '192.168.1.2', mask: 24 }], 'dns-server': ['192.168.1.1'], route: [{ target: '0.0.0.0', mask: 0, nexthop: '192.168.1.1' }] });
+  try {
+    const f = await runChecks({ allowLookup: true } as any);
+    assert.equal(f.find((x) => x.id === 'wan')?.severity, 'ok');
+    assert.match(f.find((x) => x.id === 'wan')!.title, /through the LAN from 192\.168\.1\.1/);
+    assert.equal(f.some((x) => x.id === 'cgnat' || x.id === 'double-nat'), false);
+  } finally { router.restore(); }
+});
+
+test('doctor: routine BusyBox crond job lines and hostapd rmdir notices are not "errors"', async () => {
+  const noise = [
+    'crond[6582]: USER root pid 18830 cmd /usr/libexec/rpcd/flux.monitor call probe_now </dev/null >/dev/null 2>&1',
+    'hostapd: rmdir[ctrl_interface=/var/run/hostapd]: Permission denied'
+  ];
+  const real = 'kernel: mt7915e 0000:01:00.0: Message 00000010 (seq 3) timeout';
+  const log = [...noise, ...noise, real].map((msg, i) => ({ time: 1700000000 + i, priority: 3, source: 1, msg }));
+  const router = createMockRouter({
+    files: { '/proc/net/arp': '' },
+    handlers: {
+      'network.interface.dump': () => ({ interface: [{ interface: 'wan', up: true, proto: 'dhcp', 'ipv4-address': [{ address: '203.0.113.5', mask: 24 }], 'dns-server': ['1.1.1.1'], route: [{ target: '0.0.0.0', mask: 0 }] }] }),
+      'network.wireless.status': () => ({}),
+      'log.read': () => ({ log })
+    }
+  });
+  try {
+    const f = (await runChecks()).find((x) => x.id === 'log');
+    assert.equal(f?.severity, 'warn');
+    assert.match(f!.title, /^1 error-level event/);
+    assert.match(f!.detail!, /mt7915e/);
+  } finally { router.restore(); }
+});
+
+test('serviceState reads one service from rc list (node Firewall tab warns when it is off)', async () => {
+  const { serviceState } = await import('../src/lib/services');
+  const mk = (r: unknown) => ({ call: async () => r }) as any;
+  // Hardware: an Adopted/Monitored access point reports firewall {enabled:false, running:false}.
+  assert.equal(await serviceState('firewall', mk({ firewall: { enabled: false, running: false } })), 'stopped');
+  assert.equal(await serviceState('firewall', mk({ firewall: { enabled: true, running: true } })), 'running');
+  assert.equal(await serviceState('firewall', mk({})), 'unknown');
+  assert.equal(await serviceState('firewall', { call: async () => { throw new Error('denied'); } } as any), 'unknown');
 });

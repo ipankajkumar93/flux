@@ -29,3 +29,9 @@ toast.success = (msg: string) => toast(msg, 'success');
 toast.error = (msg: string) => toast(msg, 'error');
 toast.warn = (msg: string) => toast(msg, 'warning');
 toast.info = (msg: string) => toast(msg, 'info');
+
+/** "What failed: why" for an error toast; just "What failed" when the error says nothing useful. */
+export function failText(what: string, e: unknown): string {
+  const why = e instanceof Error ? e.message : typeof e === 'string' ? e : '';
+  return why ? `${what}: ${why}` : what;
+}

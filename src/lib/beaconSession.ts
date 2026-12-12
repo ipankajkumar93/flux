@@ -11,6 +11,8 @@ export interface BeaconAuthState {
   scheme: 'https' | 'http' | '';
   username: string;
   lastError: string;
+  /** Last sign-in failed only because the beacon has no working HTTPS and HTTP was not allowed. */
+  httpsRequired?: boolean;
 }
 
 interface StoredBeaconSession {
@@ -21,6 +23,33 @@ interface StoredBeaconSession {
 }
 
 const BEACON_SESSIONS_KEY = 'flux-beacon-sessions';
+const BEACON_ALLOW_HTTP_KEY = 'flux-beacon-allow-http';
+
+// ---- Per-beacon "allow unencrypted HTTP" opt-in (tab-scoped, never persisted to flash) ----
+function readAllowHttp(): Set<string> {
+  try {
+    if (typeof sessionStorage === 'undefined') return new Set();
+    const raw = JSON.parse(sessionStorage.getItem(BEACON_ALLOW_HTTP_KEY) || '[]');
+    return new Set(Array.isArray(raw) ? raw.map(String) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function isBeaconHttpAllowed(ip: string): boolean {
+  return readAllowHttp().has(ip.trim());
+}
+
+export function setBeaconHttpAllowed(ip: string, allowed: boolean): void {
+  const set = readAllowHttp();
+  if (allowed) set.add(ip.trim());
+  else set.delete(ip.trim());
+  try {
+    if (typeof sessionStorage === 'undefined') return;
+    if (set.size) sessionStorage.setItem(BEACON_ALLOW_HTTP_KEY, JSON.stringify([...set]));
+    else sessionStorage.removeItem(BEACON_ALLOW_HTTP_KEY);
+  } catch { /* storage unavailable */ }
+}
 const clients = new Map<string, UbusClient>();
 const states = new Map<string, BeaconAuthState>();
 const autoAuthAttempted = new Set<string>();
@@ -91,6 +120,7 @@ export function getBeaconClient(ip: string): UbusClient {
       ...(stored?.token
         ? { initialSession: { token: stored.token, readOnly: stored.readOnly, scheme: stored.scheme } }
         : {}),
+      allowHttp: () => isBeaconHttpAllowed(clean),
       onSessionExpired: (expiredIp) => {
         saveStoredSession(expiredIp, null);
         autoAuthAttempted.delete(expiredIp);
@@ -145,7 +175,10 @@ export async function signInBeacon(ip: string, username: string, password: strin
     const rawMsg = String(e?.message || 'Sign-in failed');
     const isAuthFail = e?.code === 6 || e?.code === -32002 || /PERMISSION_DENIED/i.test(rawMsg);
     const isNoData = e?.code === 5 || /^NO_DATA$/i.test(rawMsg);
-    const friendlyErr = isAuthFail
+    const httpsRequired = Boolean(e?.httpsRequired);
+    const friendlyErr = httpsRequired
+      ? `${clean} has no working HTTPS. Allow an unencrypted (HTTP) sign-in for this router to continue — your password would cross the local network unencrypted.`
+      : isAuthFail
       ? 'Invalid username or password.'
       : isNoData
         ? 'Beacon proxy returned no data (verify flux-mesh / flux.ap on Gateway).'
@@ -156,7 +189,8 @@ export async function signInBeacon(ip: string, username: string, password: strin
       readOnly: false,
       scheme: c.getTransportScheme(),
       username,
-      lastError: friendlyErr
+      lastError: friendlyErr,
+      httpsRequired
     };
     states.set(clean, next);
     publish();
@@ -270,6 +304,7 @@ export async function autoAuthenticateBeacons(
 
 export function resetAllBeaconSessions(): void {
   clients.clear();
+  try { sessionStorage.removeItem(BEACON_ALLOW_HTTP_KEY); } catch { /* ignore */ }
   states.clear();
   autoAuthAttempted.clear();
   writeStoredSessions({});

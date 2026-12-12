@@ -1,10 +1,12 @@
 // Device management: fixed IP (static DHCP lease), block internet (fw4 rule),
 // Wake-on-LAN, and Wi-Fi client kick.
 import { defaultUbusClient, firewallApply, type UbusClient } from './ubus';
+import { applyWithVerifiedConfirm } from './confirm';
 import { getClients, kickWifiClient, type Client, type Band, type DeviceKind } from './net';
 import type { ParentalRule } from './parental';
 import type { BandwidthLimit } from './bandwidth';
 import { isMac } from './validate';
+import { internetRule, loadUpstreamZone } from './controlPlacement';
 
 const BLOCK_PREFIX = 'Block:';
 
@@ -43,9 +45,11 @@ async function loadReservations(client: UbusClient = defaultUbusClient): Promise
   return out;
 }
 
-async function loadBlocks(client: UbusClient = defaultUbusClient): Promise<{ id: string; mac: string; enabled: boolean }[]> {
+export interface BlockRule { id: string; mac: string; enabled: boolean }
+
+export async function loadBlockRules(client: UbusClient = defaultUbusClient): Promise<BlockRule[]> {
   const v = values(await client.uciGet('firewall'));
-  const out: { id: string; mac: string; enabled: boolean }[] = [];
+  const out: BlockRule[] = [];
   for (const [id, s] of Object.entries<any>(v)) {
     if (s?.['.type'] !== 'rule') continue;
     if (!text(s.name).startsWith(BLOCK_PREFIX)) continue;
@@ -57,7 +61,7 @@ async function loadBlocks(client: UbusClient = defaultUbusClient): Promise<{ id:
 }
 
 export async function loadBlockedByMac(client: UbusClient = defaultUbusClient): Promise<Record<string, boolean>> {
-  const blocks = await loadBlocks(client);
+  const blocks = await loadBlockRules(client);
   const out: Record<string, boolean> = {};
   for (const b of blocks) {
     if (b.enabled) out[b.mac] = true;
@@ -115,7 +119,7 @@ export async function loadDevices(client: UbusClient = defaultUbusClient): Promi
   const [clients, reservations, blocks] = await Promise.all([
     getClients(client).catch(() => [] as Client[]),
     loadReservations(client).catch(() => []),
-    loadBlocks(client).catch(() => [])
+    loadBlockRules(client).catch(() => [])
   ]);
 
   const byMac = new Map<string, DeviceRow>();
@@ -183,12 +187,12 @@ export async function reserveIp(
   }
   if (targetId) await client.uciSet('dhcp', targetId, v);
   else await client.uciAdd('dhcp', 'host', undefined, v);
-  await client.uciApply();
+  await applyWithVerifiedConfirm({ client, configs: ['dhcp'] });
 }
 
 export async function removeReservation(id: string, client: UbusClient = defaultUbusClient): Promise<void> {
   await client.uciDelete('dhcp', id);
-  await client.uciApply();
+  await applyWithVerifiedConfirm({ client, configs: ['dhcp'] });
 }
 
 export async function renameDevice(
@@ -200,7 +204,7 @@ export async function renameDevice(
   const hn = name.trim().replace(/[^A-Za-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
   if (existingId) await client.uciSet('dhcp', existingId, { name: hn });
   else if (hn) await client.uciAdd('dhcp', 'host', undefined, { mac: mac.toUpperCase(), name: hn });
-  await client.uciApply();
+  await applyWithVerifiedConfirm({ client, configs: ['dhcp'] });
 }
 
 export async function setBlocked(
@@ -211,10 +215,7 @@ export async function setBlocked(
   client: UbusClient = defaultUbusClient
 ): Promise<void> {
   if (blocked) {
-    const v = {
-      name: `${BLOCK_PREFIX} ${name}`, src: 'lan', dest: 'wan',
-      src_mac: mac.toUpperCase(), proto: 'all', target: 'REJECT', enabled: '1'
-    };
+    const v = internetRule(`${BLOCK_PREFIX} ${name}`, mac, await loadUpstreamZone(client));
     if (existingId) await client.uciSet('firewall', existingId, v);
     else await client.uciAdd('firewall', 'rule', undefined, v);
   } else if (existingId) {

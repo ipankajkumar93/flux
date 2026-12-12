@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { pageMeta } from '../lib/stores';
+  import { noteSelfName } from '../lib/nodeNames';
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
   import Modal from '../components/Modal.svelte';
@@ -14,6 +16,7 @@
   } from '../lib/system';
   import { isIntIn, passwordProblem } from '../lib/validate';
   import { toast } from '../lib/toast';
+  import { startRollbackConfirm } from '../lib/confirm';
   import { session, go, bumpDeviceConfig } from '../lib/stores';
   import { call } from '../lib/ubus';
   import { registerUnsavedGuard } from '../lib/unsaved';
@@ -124,6 +127,7 @@
     if (!cfg) return false; busy = true;
     try {
       await saveSystem(cfg);
+      noteSelfName(cfg.hostname); // every screen shows the new name now
       orig = JSON.stringify(cfg);
       await call('flux.mesh', 'status', {}, { retries: 0 }).catch(() => {});
       bumpDeviceConfig();
@@ -159,9 +163,25 @@
   async function toggleHttps(e: Event) {
     const el = e.target as HTMLInputElement;
     busy = true;
-    try { await setHttpsRedirect(el.checked); httpsRedirect = el.checked; toast(el.checked ? 'HTTPS redirect enabled' : 'HTTPS redirect disabled'); }
-    catch { el.checked = httpsRedirect; toast('Could not update HTTPS redirect', 'error'); }
-    finally { busy = false; }
+    const want = el.checked;
+    try {
+      await setHttpsRedirect(want);
+      const prev = httpsRedirect;
+      httpsRedirect = want;
+      const toHttps = want && typeof location !== 'undefined' && location.protocol === 'http:';
+      startRollbackConfirm(want ? 'HTTPS redirect on' : 'HTTPS redirect off', {
+        timeout: 120,
+        configs: ['uhttpd'],
+        newProtocol: toHttps ? 'https:' : undefined,
+        warnings: toHttps
+          ? ['This page moves to https://. If your browser warns about the router\'s self-signed certificate, accept it, then press Keep before the timer ends.']
+          : [],
+        onRevert: () => { httpsRedirect = prev; el.checked = prev; }
+      });
+    } catch (err: any) {
+      el.checked = httpsRedirect;
+      toast(err?.message || 'Could not update HTTPS redirect', 'error');
+    } finally { busy = false; }
   }
   async function changePassword(): Promise<boolean> {
     const bad = passwordProblem(pw1, { maxLen: 128, label: 'Admin password' });
@@ -236,7 +256,7 @@
   }
 </script>
 
-<div class="page-head"><div><div class="breadcrumb">System</div><h1>Administration</h1><p>Hostname, clock &amp; NTP, password, SSH keys, HTTPS access, LEDs, and power.</p></div></div>
+<div class="page-head"><div><div class="breadcrumb">{$pageMeta.crumb}</div><h1>{$pageMeta.title}</h1><p>Hostname, clock &amp; NTP, password, SSH keys, HTTPS access, LEDs, and power.</p></div></div>
 
 {#if loading}
   <div class="panel"><div class="panel-b" style="display:grid;gap:12px"><div class="skel" style="height:100px"></div><div class="skel" style="height:100px"></div></div></div>
@@ -377,7 +397,7 @@
   <LuciMap maxWidth="740px" rows={[
     { what: 'Hostname, timezone & NTP time servers', luci: 'System → System (General Settings & Time Synchronization)', config: '/etc/config/system' },
     { what: 'Router root password & SSH (Dropbear) port / password login / key access', luci: 'System → Administration (Router Password & SSH Access)', config: '/etc/config/dropbear' },
-    { what: 'HTTPS redirect for web admin interface', luci: 'Network / uHTTPd configuration', config: '/etc/config/uhttpd' },
+    { what: 'HTTPS redirect for web admin interface', luci: 'System → Administration → HTTP(S) Access', config: '/etc/config/uhttpd' },
     { what: 'Status LEDs (Night Mode)', luci: 'System → LED Configuration', config: '/etc/config/system' },
     { what: 'Scheduled reboot', luci: 'System → Scheduled Tasks', config: '/etc/crontabs/root' },
     { what: 'Manual router reboot', luci: 'System → Reboot' }

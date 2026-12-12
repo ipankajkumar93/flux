@@ -200,7 +200,7 @@ test('rpcd ucode blocks in flux.mesh and flux.ap avoid JS-only syntax (>>> / Boo
   assert.match(meshSrc, /if \(!matchedSections\[e\.id\]\) c\.delete\("wireless", e\.id\)/);
   assert.match(meshSrc, /_wpad_has_wnm/);
   assert.match(meshSrc, /wpad-basic/);
-  assert.match(meshSrc, /reJoinedAfterRemove/);
+  assert.match(meshSrc, /reJoined/);
   assert.match(meshSrc, /flux\.mesh\.joined_at/);
   assert.match(meshSrc, /flux-mesh-removed\.json/);
   assert.match(meshSrc, /set_mode\)/);
@@ -225,5 +225,20 @@ test('rpcd ucode blocks in flux.mesh and flux.ap avoid JS-only syntax (>>> / Boo
   assert.equal(unwrapped.joinCode, 'FM3.abc');
   assert.equal(unwrapped.gwPassword, 'GwSecret!9');
   assert.equal(unwrapJoinCodeEnvelope('FM3P.tampered', '00000000').ok, false);
-  assert.deepEqual(unwrapJoinCodeEnvelope('FM3.plain', '48291037'), { ok: true, joinCode: 'FM3.plain' });
+  assert.deepEqual(unwrapJoinCodeEnvelope('FM3.plain', '48291037'), { ok: true, joinCode: 'FM3.plain', pin: '48291037' });
+});
+
+test('timeSync falls back to system info unixtime, not the UTC-offset-shifted localtime, when luci time methods are unavailable', async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const fakeCall = async (obj: string, method: string) => {
+    if (obj === 'luci') throw new Error('Access denied');
+    // Router in UTC+5:30: procd reports localtime = epoch + 19800, unixtime = epoch.
+    if (obj === 'system' && method === 'info') return { localtime: now + 19800, unixtime: now };
+    if (obj === 'system' && method === 'board') return { release: { builddate: '1700000000' } };
+    if (obj === 'uci' && method === 'get') return { values: {} };
+    return {};
+  };
+  const st = await readRouterTimeState(fakeCall as any);
+  assert.ok(Math.abs(st.routerEpochSec - now) <= 1);
+  assert.equal(st.needsSync, false);
 });

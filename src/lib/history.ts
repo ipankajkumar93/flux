@@ -18,8 +18,16 @@ export interface VnstatData {
   today: { rx: number; tx: number };
   month: { rx: number; tx: number };
   days: UsagePoint[];   // most recent last
+  weeks: UsagePoint[];  // Monday-based weeks built from the daily totals
   months: UsagePoint[];
+  years: UsagePoint[];
 }
+
+/** vnstat state before anything is known (also the fallback when reading it fails). */
+export const EMPTY_VNSTAT: VnstatData = {
+  installed: false, dbEmpty: false, iface: '', trackedInterfaces: [], availableInterfaces: [],
+  today: { rx: 0, tx: 0 }, month: { rx: 0, tx: 0 }, days: [], weeks: [], months: [], years: []
+};
 
 export interface DeviceUsage { name: string; ip: string; mac: string; rx: number; tx: number; }
 export interface PerDeviceData { installed: boolean; rows: DeviceUsage[]; }
@@ -59,6 +67,35 @@ function monthLabel(m: any): string {
   return '';
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/**
+ * Weekly totals from vnstat's daily entries: each day is added to the week starting on its Monday
+ * (labelled "Dec 8"). Pure; entries without a date are skipped. Most recent week last.
+ */
+export function weeklyUsage(dayEntries: any[]): UsagePoint[] {
+  const weeks = new Map<number, UsagePoint>();
+  for (const d of dayEntries) {
+    const dt = d?.date;
+    if (!dt?.year || !dt?.month || !dt?.day) continue;
+    const day = new Date(Date.UTC(dt.year, dt.month - 1, dt.day));
+    const monday = new Date(day.getTime() - ((day.getUTCDay() + 6) % 7) * 86_400_000);
+    const key = monday.getTime();
+    const w = weeks.get(key) ?? { label: `${MONTHS[monday.getUTCMonth()]} ${monday.getUTCDate()}`, rx: 0, tx: 0 };
+    w.rx += num(d.rx);
+    w.tx += num(d.tx);
+    weeks.set(key, w);
+  }
+  return [...weeks.entries()].sort((a, b) => a[0] - b[0]).map(([, w]) => w);
+}
+
+/** Yearly totals as vnstat reports them (`traffic.year`), most recent last. */
+export function yearlyUsage(yearEntries: any[]): UsagePoint[] {
+  return yearEntries
+    .filter((y) => y?.date?.year)
+    .map((y) => ({ label: String(y.date.year), rx: num(y.rx), tx: num(y.tx) }));
+}
+
 function parseVnstatConfig(values: Record<string, any> | undefined): { section: string | null; tracked: string[] } {
   if (!values || typeof values !== 'object') return { section: null, tracked: [] };
   const entries = Object.entries(values);
@@ -96,7 +133,9 @@ export async function loadVnstat(): Promise<VnstatData> {
     today: { rx: 0, tx: 0 },
     month: { rx: 0, tx: 0 },
     days: [],
-    months: []
+    weeks: [],
+    months: [],
+    years: []
   };
 
   const [vnRes, rcRes, vnUci, netDump, wan] = await Promise.all([
@@ -153,6 +192,8 @@ export async function loadVnstat(): Promise<VnstatData> {
 
   const days: UsagePoint[] = dayArr.map((d) => ({ label: dayLabel(d), rx: num(d.rx), tx: num(d.tx) })).slice(-30);
   const months: UsagePoint[] = monthArr.map((m) => ({ label: monthLabel(m), rx: num(m.rx), tx: num(m.tx) })).slice(-12);
+  const weeks = weeklyUsage(dayArr).slice(-12);
+  const years = yearlyUsage(Array.isArray(t.year) ? t.year : (Array.isArray(t.years) ? t.years : []));
   const lastDay = dayArr[dayArr.length - 1] ?? {};
   const lastMonth = monthArr[monthArr.length - 1] ?? {};
 
@@ -165,7 +206,9 @@ export async function loadVnstat(): Promise<VnstatData> {
     today: { rx: num(lastDay.rx), tx: num(lastDay.tx) },
     month: { rx: num(lastMonth.rx), tx: num(lastMonth.tx) },
     days,
-    months
+    weeks,
+    months,
+    years
   };
 }
 
