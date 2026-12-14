@@ -10,3 +10,9 @@
 - **Why:** user asked to stop approving Bash commands one by one.
 - **Verified:** `jq -e` parses the settings; the existing hook still returns `ask` for `ssh root@r reboot`.
 - **Suggested commit:** `chore(claude): auto-approve Bash commands in project settings`
+
+## U-SITE1: Redesign marketing landing page
+- **Files:** site/index.html (backup: AUDIT/.backup/U-SITE1/site/index.html)
+- **What/why:** replaced the generic icon-card layout with an editorial design: big headline + framed product shot, "speaks native OpenWrt" band, a rollback timeline explaining the 90 s safety net, 4 alternating tour chapters, a spec sheet, a Flux-vs-LuCI table, a 3-step install with collapsible manual/upgrade/uninstall, and a 24-screen gallery. Copy rewritten in plain language. Light and dark themes, skip link, focus rings, 44px targets, reduced motion, width/height on all images.
+- **Verified:** rendered with headless Chrome at 1440px (light and dark) and 375px; no external resources; 90 s default from src/lib/confirm.ts:176; static WAN, port forwards and the HTTP warning exist in src.
+- **Suggested commit:** `feat(site): redesign landing page with editorial layout and rollback explainer`
