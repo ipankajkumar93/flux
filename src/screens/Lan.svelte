@@ -123,7 +123,7 @@
       domains = dr.domains; cnames = dr.cnames;
       leases = ls; routes = rv.routes;
       ifaces = ifs;
-      if (ifaces.length && !ifaces.some((i) => i.name === rtIf)) rtIf = ifaces[0].name;
+      if (ifaces.length && !ifaces.some((i) => i.name === rtIf)) rtIf = ifaces[0]!.name; // length checked in the same condition
       error = '';
     } catch { error = 'Could not read the LAN configuration.'; }
     finally { loading = false; }
@@ -189,7 +189,7 @@
       lanConfirmOpen = false;
       startRollbackConfirm('LAN settings', {
         timeout: 120,
-        newIp: ipChanged ? cfg.ipaddr.trim() : undefined,
+        ...(ipChanged ? { newIp: cfg.ipaddr.trim() } : {}),
         warnings,
         configs: ['network', 'dhcp'],
         onKeep: () => {
@@ -446,7 +446,7 @@
           {/if}
         </div>
       </div>
-      <div class="form-row"><div class="lbl">Custom DHCP DNS (Option 6)<Help text="Optional: advertise other DNS servers (like Pi-hole) to LAN clients instead of this router." /></div><div class="ctl"><TagInput bind:value={cfg.dhcpDnsOption} sep="," placeholder="192.168.1.50" validate={isIpv4} disabled={$session.readOnly} /></div></div>
+      <div class="form-row"><div class="lbl">Custom DHCP DNS (Option 6)<Help text="Optional: advertise other DNS servers (like Pi-hole) to LAN clients instead of this router." /></div><div class="ctl"><TagInput bind:value={cfg.dhcpDnsOption} sep="," placeholder="192.168.1.50" validate={isIpv4} disabled={$session.readOnly ?? false} /></div></div>
     {/if}
     {#if !$session.readOnly}
       <div class="form-actions"><button class="btn primary" on:click={() => applyLan()} disabled={!dirty || busy}>{busy ? 'Applying…' : 'Apply'}</button></div>

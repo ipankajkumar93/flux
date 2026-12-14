@@ -93,29 +93,30 @@
   function dirty(i: number) {
     return origNets[i] && JSON.stringify(nets[i]) !== JSON.stringify(origNets[i]);
   }
+  // Indices i come from the {#each nets} rows or the bounded loops below, so nets[i] exists (origNets[i] is checked via !o).
   function keyDirty(i: number): boolean {
     const o = origNets[i];
-    return !o || nets[i].key !== o.key || o.encryption === 'none' || o.encryption === 'owe';
+    return !o || nets[i]!.key !== o.key || o.encryption === 'none' || o.encryption === 'owe';
   }
   $: policyDirty = Boolean(nets.length) && (policy.allowWan !== origPolicy.allowWan || policy.allowLanToIot !== origPolicy.allowLanToIot);
 
   async function applyWifi(i: number): Promise<boolean> {
-    if (!isSsidValid(nets[i].ssid)) {
+    if (!isSsidValid(nets[i]!.ssid)) {
       toast('IoT Wi-Fi name must be 1–32 bytes', 'error');
       return false;
     }
-    const bad = keyProblem(nets[i].encryption, nets[i].key, nets[i].band, keyDirty(i));
+    const bad = keyProblem(nets[i]!.encryption, nets[i]!.key, nets[i]!.band, keyDirty(i));
     if (bad) {
       toast(bad, 'error');
       return false;
     }
     busy = true;
     try {
-      await saveIotWifi(nets[i]);
-      const snap = { ...nets[i] };
+      await saveIotWifi(nets[i]!);
+      const snap = { ...nets[i]! };
       origNets[i] = snap;
       origNets = origNets;
-      startRollbackConfirm('IoT Wi-Fi ' + nets[i].bandLabel, {
+      startRollbackConfirm('IoT Wi-Fi ' + nets[i]!.bandLabel, {
         onKeep: load,
         onRevert: load
       });
@@ -192,7 +193,7 @@
     try {
       await createIot({
         enable5g: false,
-        subnetIp: customIp || undefined,
+        ...(customIp ? { subnetIp: customIp } : {}),
         allowLanToIot: setupAllowLan,
         allowWan: setupAllowWan
       });
@@ -205,10 +206,10 @@
   }
 
   async function enableMissing5g() {
-    if (!nets.length || !missing5gDeviceId || busy) return;
+    if (!nets.length || !missing5gDeviceId || busy) return; // nets[0] exists: length checked
     busy = true;
     try {
-      await addOptional5gIot(nets[0], missing5gDeviceId);
+      await addOptional5gIot(nets[0]!, missing5gDeviceId);
       startRollbackConfirm('Add optional 5 GHz IoT Wi-Fi', { onKeep: load, onRevert: load });
     } catch (e: any) {
       toast(e?.message || 'Could not add optional 5 GHz IoT Wi-Fi', 'error');
@@ -320,7 +321,7 @@
           </div>
           <div style="display:flex;align-items:center;gap:8px">
             <button class="btn icon-only" type="button" on:click={() => (qrNet = n)} title="Share QR Code"><Icon name="i-qr" size={14} /></button>
-            <label class="toggle"><input type="checkbox" checked={!n.disabled} disabled={$session.readOnly} on:change={(e) => { nets[i].disabled = !e.currentTarget.checked; nets = nets; }} /><span class="track"></span><span class="knob"></span></label>
+            <label class="toggle"><input type="checkbox" checked={!n.disabled} disabled={$session.readOnly} on:change={(e) => { nets[i]!.disabled = !e.currentTarget.checked; nets = nets; }} /><span class="track"></span><span class="knob"></span></label>
           </div>
         </div>
         {#if n.band === '5'}
@@ -328,22 +329,22 @@
         {/if}
         <div class="form-row" style="grid-template-columns:1fr;padding:6px 0;border:0;gap:6px">
           <div class="lbl">Network name (SSID)<Help text="Wi-Fi name broadcast for smart devices. Visible SSID + WPA2-PSK gives the best IoT compatibility." /></div>
-          <input type="text" bind:value={nets[i].ssid} disabled={$session.readOnly} />
+          <input type="text" bind:value={nets[i]!.ssid} disabled={$session.readOnly} />
         </div>
         <div class="form-row" style="grid-template-columns:1fr;padding:6px 0;border:0;gap:6px">
           <div class="lbl">Security <Help text="WPA2-PSK works with almost all smart plugs, bulbs, and legacy IoT chips." /></div>
-          <select bind:value={nets[i].encryption} disabled={$session.readOnly}>
+          <select bind:value={nets[i]!.encryption} disabled={$session.readOnly}>
             {#each bandEncOptions(n.band, n.encryption) as o}<option value={o.v}>{o.label}</option>{/each}
           </select>
         </div>
         {#if n.encryption !== 'none' && n.encryption !== 'owe'}
           <div class="form-row" style="grid-template-columns:1fr;padding:6px 0;border:0;gap:6px">
             <div class="lbl">Password <span class="strength" style="color:{st.color};margin-left:6px">{st.label}</span></div>
-            <PasswordInput bind:value={nets[i].key} policy={true} style="width:100%" disabled={$session.readOnly} oninput={() => { nets = nets; }} />
+            <PasswordInput bind:value={nets[i]!.key} policy={true} style="width:100%" disabled={$session.readOnly ?? false} oninput={() => { nets = nets; }} />
           </div>
         {/if}
         <div class="gc-meta">
-          <label class="followlbl"><input type="checkbox" bind:checked={nets[i].isolate} disabled={$session.readOnly} /> Client isolation (block IoT ↔ IoT)</label>
+          <label class="followlbl"><input type="checkbox" bind:checked={nets[i]!.isolate} disabled={$session.readOnly} /> Client isolation (block IoT ↔ IoT)</label>
           <Help text="Keeps IoT devices from talking directly to one another over Wi-Fi. Uncheck only if a local hub needs direct Wi-Fi access to devices on this same SSID." />
         </div>
         {#if !$session.readOnly}

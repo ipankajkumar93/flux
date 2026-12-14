@@ -553,7 +553,7 @@
         <tbody>
           {#each filtered as r (r.mac)}
             {@const macKey = r.mac.toUpperCase()}
-            {@const badges = getDeviceStatusBadges({ blocked: r.blocked, parental: parentalByMac[macKey], bandwidth: bwByMac[macKey] })}
+            {@const badges = getDeviceStatusBadges({ blocked: r.blocked, parental: parentalByMac[macKey] ?? null, bandwidth: bwByMac[macKey] ?? null })}
             <tr class:offline={!r.online} class:sel={$inspectedDeviceMac?.toUpperCase() === macKey} on:click={(e) => handleDeviceRowClick(e, r.mac)}>
               <td>
                 <div class="cname">

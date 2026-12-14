@@ -215,7 +215,7 @@ const QUICK_BY_ID: Record<string, QuickPage> = Object.fromEntries(QUICK_PAGES.ma
 
 /** Resolve semantic icon tone matching Overview & Sidebar for any route/tab id. */
 export function navToneFor(id: string): NavTone {
-  if (id in PAGE_TONES) return PAGE_TONES[id];
+  if (id in PAGE_TONES) return PAGE_TONES[id]!; // key presence checked above
   for (const g of nav) {
     const hit = g.items.find((it) => it.id === id || it.matches?.includes(id));
     if (hit?.tone) return hit.tone;
@@ -256,7 +256,7 @@ const TAB_TO_HUB: Record<string, string> = Object.fromEntries(
 /** Resolve a bare Hub tab route (e.g. "wireless") to its parent Hub route ("hub-wifi", "wireless"). */
 export function resolveRoute(id: string, tab = ''): { id: string; tab: string } {
   if (!tab && id in TAB_TO_HUB) {
-    return { id: TAB_TO_HUB[id], tab: id };
+    return { id: TAB_TO_HUB[id]!, tab: id }; // key presence checked above
   }
   return { id, tab };
 }

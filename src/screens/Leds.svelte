@@ -69,19 +69,19 @@
       origMap = Object.fromEntries(list.map((l) => [l.id, snapshot(l)]));
       boardHints = hints;
       netDevices = devs;
-      if (netDevices.length && !netDevices.some((d) => d.value === newDev)) newDev = netDevices[0].value;
+      if (netDevices.length && !netDevices.some((d) => d.value === newDev)) newDev = netDevices[0]!.value; // length checked just before
       const firstChoices = Array.from(new Set([
         ...hwList.map((h) => h.sysfs),
         ...hints.map((h) => h.sysfs),
         ...list.map((l) => l.sysfs).filter(Boolean)
       ])).sort((a, b) => a.localeCompare(b));
       if (!newSysfs && firstChoices.length) {
-        newSysfs = firstChoices[0];
+        newSysfs = firstChoices[0]!; // length checked just before
         const firstHw = hwList.find((h) => h.sysfs === newSysfs);
         if (firstHw?.triggers.length && !firstHw.triggers.some((t) => t.value === newTrigger)) {
           newTrigger = firstHw.triggers.some((t) => t.value === firstHw.activeTrigger)
             ? firstHw.activeTrigger
-            : firstHw.triggers[0].value;
+            : firstHw.triggers[0]!.value; // triggers.length checked above
         }
       }
       error = '';
@@ -107,7 +107,7 @@
     const hw = hwMap.get(sysfs);
     const opts = hw?.triggers;
     if (opts?.length && !opts.some((t) => t.value === newTrigger)) {
-      newTrigger = opts.some((t) => t.value === hw?.activeTrigger) ? hw!.activeTrigger : opts[0].value;
+      newTrigger = opts.some((t) => t.value === hw?.activeTrigger) ? hw!.activeTrigger : opts[0]!.value; // opts.length checked above
     }
   }
 

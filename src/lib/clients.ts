@@ -15,8 +15,8 @@ export interface Client {
   kind: DeviceKind;
   band: Band;
   signal: number;
-  signalDbm?: number;
-  ifname?: string;
+  signalDbm?: number | undefined;
+  ifname?: string | undefined;
 }
 
 export interface ArpEntry {
@@ -28,7 +28,7 @@ export interface ArpEntry {
 export interface WirelessAssocEntry {
   band: Band;
   signal: number;
-  signalDbm?: number;
+  signalDbm?: number | undefined;
   ifname: string;
 }
 
@@ -119,7 +119,7 @@ function inSubnets(ip: string, subnets: Ipv4Subnet[]): boolean {
 export function pickIpv6(addrs: unknown[]): string {
   const clean = addrs
     .filter((a): a is string => typeof a === 'string')
-    .map((a) => a.split('/')[0].trim())
+    .map((a) => a.split('/')[0]!.trim())
     .filter((a) => a.includes(':') && a !== '::');
   return clean.find((a) => !/^fe[89ab]/i.test(a)) ?? clean[0] ?? '';
 }
@@ -144,6 +144,7 @@ export function parseArpTable(text: string): ArpEntry[] {
     const cols = line.trim().split(/\s+/);
     if (cols.length < 4) continue;
     const [ip, , flags, mac, , dev = ''] = cols;
+    if (ip === undefined || mac === undefined) continue; // unreachable: cols.length >= 4
     // flags 0x0 = incomplete ARP entry
     if (flags === '0x0' || !MAC_RE.test(mac) || mac === '00:00:00:00:00:00') continue;
     if (dev === 'lo') continue;
@@ -362,7 +363,7 @@ export function resolveClients(input: {
     const confirmedLocal = Boolean(assoc[mac]) || leaseMacs.has(mac) || lanArpMacs.has(mac);
     if (!confirmedLocal) {
       if (hintIps.some((x) => selfIps.has(x))) continue;
-      if (hintIp6s.some((x) => typeof x === 'string' && selfIps.has(x.split('/')[0]))) continue;
+      if (hintIp6s.some((x) => typeof x === 'string' && selfIps.has(x.split('/')[0]!))) continue;
       if (upstreamArpMacs.has(mac)) continue;
       if (hintIps.length && hintIps.every((x) => isUpstreamIp(x))) continue;
     }

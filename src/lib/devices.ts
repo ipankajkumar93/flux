@@ -17,8 +17,8 @@ export interface DeviceRow {
   online: boolean;
   band: Band;
   signal: number;
-  signalDbm?: number;
-  ifname?: string;
+  signalDbm?: number | undefined;
+  ifname?: string | undefined;
   kind: DeviceKind;
   reservedIp: string | null;
   reserveId: string | null;

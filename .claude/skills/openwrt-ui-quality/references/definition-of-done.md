@@ -6,6 +6,7 @@ Mark each item ✅ VERIFIED (with the command/source), ⚠️ UNVERIFIED (with t
 - [ ] Scope: only task lines changed (forward-not-backward). Out-of-scope findings logged in `AUDIT/TECH_DEBT.md`.
 - [ ] No git used. Backups exist in `AUDIT/.backup/U-xxx/`. STATE.md updated.
 - [ ] `npm run check`: 0 errors, 0 warnings (run after the final edit).
+- [ ] `npm run lint:changed -- --backup AUDIT/.backup/U-xxx <changed files>` passes (new files clean + formatted; changed files no new problems).
 - [ ] `npm test`: full suite passes.
 - [ ] `npm run build:gz` succeeds, and the gzip size is within budget (report the size and the delta).
 - [ ] `npm run build:demo` succeeds (mock UI parity).

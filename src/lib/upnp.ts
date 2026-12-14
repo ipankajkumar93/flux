@@ -36,8 +36,8 @@ async function readLeases(leasePath = '/var/run/miniupnpd.leases'): Promise<Upnp
       for (const line of text.split('\n')) {
         // format: PROTO:EXTPORT:INTIP:INTPORT:EXPIRES:DESC
         const parts = line.trim().split(':');
-        if (parts.length >= 6) {
-          out.push({ proto: parts[0], extPort: parts[1], intIp: parts[2], intPort: parts[3], desc: parts.slice(5).join(':') });
+        if (parts.length >= 6) { // indexes 0-3 are in range
+          out.push({ proto: parts[0]!, extPort: parts[1]!, intIp: parts[2]!, intPort: parts[3]!, desc: parts.slice(5).join(':') });
         }
       }
       if (out.length) return out;

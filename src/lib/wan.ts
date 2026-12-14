@@ -88,8 +88,8 @@ export async function loadWan(client: UbusClient = defaultUbusClient): Promise<W
     gateway: text(v.gateway),
     peerdns: v.peerdns !== '0',
     dns: Array.isArray(v.dns) ? v.dns.join(' ') : text(v.dns),
-    device: vm ? vm[1] : dev,
-    vlanId: vm ? vm[2] : '',
+    device: vm ? vm[1]! : dev, // both groups are mandatory in the regex
+    vlanId: vm ? vm[2]! : '',
     macaddr: text(v.macaddr),
     mtu: text(v.mtu),
     ...(wifiUplink ? { wifiUplink } : {}),

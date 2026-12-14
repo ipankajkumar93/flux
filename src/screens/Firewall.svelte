@@ -66,24 +66,25 @@
       forwards = r.forwards;
       rules = rl;
       originals = zones.map((z) => ({ ...z }));
-      if (zones.length && !zones.some((z) => z.name === fwdSrc)) fwdSrc = zones[0].name;
+      if (zones.length && !zones.some((z) => z.name === fwdSrc)) fwdSrc = zones[0]!.name;
       error = '';
     } catch { error = 'Could not read the firewall configuration.'; }
     finally { loading = false; }
   }
   onMount(load);
 
+  // Indices i come from the {#each zones} rows (or zones[0] after a length check), so zones[i] exists.
   function dirty(i: number) {
     return originals[i] && JSON.stringify(zones[i]) !== JSON.stringify(originals[i]);
   }
   async function applyZone(i: number): Promise<boolean> {
     busy = true;
     try {
-      await saveZone(zones[i]);
-      const snap = { ...zones[i] };
+      await saveZone(zones[i]!);
+      const snap = { ...zones[i]! };
       originals[i] = snap;
       originals = originals;
-      startRollbackConfirm('Firewall zone "' + zones[i].name + '"', {
+      startRollbackConfirm('Firewall zone "' + zones[i]!.name + '"', {
         onKeep: () => { originals[i] = snap; originals = originals; },
         onRevert: load
       });
@@ -142,7 +143,7 @@
     if ([...ports(draft.destPort), ...ports(draft.srcPort)].some((p) => !isPortOrRange(p))) {
       toast('Ports are numbers 1–65535 or a range like 5000-5010', 'error'); return false;
     }
-    if (draft.srcIp && !isIpv4(draft.srcIp.split('/')[0])) { toast('Source address must be an IPv4 address', 'error'); return false; }
+    if (draft.srcIp && !isIpv4(draft.srcIp.split('/')[0]!)) { toast('Source address must be an IPv4 address', 'error'); return false; }
     if (draft.srcMac && !isMac(draft.srcMac)) { toast('MAC address looks like AA:BB:CC:DD:EE:FF', 'error'); return false; }
     const warns = assessFirewallRuleRisk(draft);
     if (!skipPrompt && warns.length) {
@@ -202,7 +203,7 @@
     const j = idx + dir;
     if (j < 0 || j >= rules.length) return;
     const copy = [...rules];
-    [copy[idx], copy[j]] = [copy[j], copy[idx]];
+    [copy[idx], copy[j]] = [copy[j]!, copy[idx]!]; // idx is a row index and j was range-checked above
     busy = true;
     try {
       await reorderRules(copy.map((r) => r.id));
@@ -232,10 +233,10 @@
         {#each zones as z, i}
           <tr style="cursor:default">
             <td><span class="chip">{z.name}</span><div class="hint mono">{z.networks.join(', ') || 'none'}</div></td>
-            <td><select aria-label="{z.name} incoming" bind:value={zones[i].input} disabled={$session.readOnly}>{#each POLICIES as p}<option value={p}>{p}</option>{/each}</select></td>
-            <td><select aria-label="{z.name} outgoing" bind:value={zones[i].output} disabled={$session.readOnly}>{#each POLICIES as p}<option value={p}>{p}</option>{/each}</select></td>
-            <td><select aria-label="{z.name} forward" bind:value={zones[i].forward} disabled={$session.readOnly}>{#each POLICIES as p}<option value={p}>{p}</option>{/each}</select></td>
-            <td><label class="toggle"><input type="checkbox" aria-label="{z.name} NAT (masquerade)" bind:checked={zones[i].masq} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></td>
+            <td><select aria-label="{z.name} incoming" bind:value={zones[i]!.input} disabled={$session.readOnly}>{#each POLICIES as p}<option value={p}>{p}</option>{/each}</select></td>
+            <td><select aria-label="{z.name} outgoing" bind:value={zones[i]!.output} disabled={$session.readOnly}>{#each POLICIES as p}<option value={p}>{p}</option>{/each}</select></td>
+            <td><select aria-label="{z.name} forward" bind:value={zones[i]!.forward} disabled={$session.readOnly}>{#each POLICIES as p}<option value={p}>{p}</option>{/each}</select></td>
+            <td><label class="toggle"><input type="checkbox" aria-label="{z.name} NAT (masquerade)" bind:checked={zones[i]!.masq} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></td>
             <td style="text-align:right">
               {#if !$session.readOnly}
                 <button class="btn sm primary" on:click={() => applyZone(i)} disabled={!dirty(i) || busy}>Apply</button>
@@ -250,12 +251,12 @@
         <div class="mcard">
           <div class="mcard-h">
             <div><span class="chip">{z.name}</span> <span class="hint mono">{z.networks.join(', ') || 'none'}</span></div>
-            <label class="toggle" aria-label="NAT masquerading for {z.name}"><input type="checkbox" bind:checked={zones[i].masq} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label>
+            <label class="toggle" aria-label="NAT masquerading for {z.name}"><input type="checkbox" bind:checked={zones[i]!.masq} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label>
           </div>
           <div class="fw-zgrid">
-            <label class="fw-zf"><span class="hint">Incoming</span><select bind:value={zones[i].input} disabled={$session.readOnly}>{#each POLICIES as p}<option value={p}>{p}</option>{/each}</select></label>
-            <label class="fw-zf"><span class="hint">Outgoing</span><select bind:value={zones[i].output} disabled={$session.readOnly}>{#each POLICIES as p}<option value={p}>{p}</option>{/each}</select></label>
-            <label class="fw-zf"><span class="hint">Forward</span><select bind:value={zones[i].forward} disabled={$session.readOnly}>{#each POLICIES as p}<option value={p}>{p}</option>{/each}</select></label>
+            <label class="fw-zf"><span class="hint">Incoming</span><select bind:value={zones[i]!.input} disabled={$session.readOnly}>{#each POLICIES as p}<option value={p}>{p}</option>{/each}</select></label>
+            <label class="fw-zf"><span class="hint">Outgoing</span><select bind:value={zones[i]!.output} disabled={$session.readOnly}>{#each POLICIES as p}<option value={p}>{p}</option>{/each}</select></label>
+            <label class="fw-zf"><span class="hint">Forward</span><select bind:value={zones[i]!.forward} disabled={$session.readOnly}>{#each POLICIES as p}<option value={p}>{p}</option>{/each}</select></label>
           </div>
           {#if !$session.readOnly}
             <div class="mcard-actions" style="justify-content:flex-end">

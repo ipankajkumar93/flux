@@ -106,9 +106,9 @@ export interface RouterRawSnapshot {
   sqm?: Record<string, any>;
   flux?: Record<string, any>;
   sysInfo?: any;
-  timeDriftSec?: number;
-  routerEpochSec?: number;
-  buildDateSec?: number;
+  timeDriftSec?: number | undefined;
+  routerEpochSec?: number | undefined;
+  buildDateSec?: number | undefined;
   wanDump?: any;
   usteerPresent?: boolean;
   dawnPresent?: boolean;
@@ -192,10 +192,10 @@ export function auditRouterSnapshot(
   snap: RouterRawSnapshot,
   ctx: {
     gatewayIp: string;
-    gatewayCountry?: string;
+    gatewayCountry?: string | undefined;
     gatewayProfileRev?: string;
     hasAdoptedBeacons?: boolean;
-    gatewaySnapshot?: RouterRawSnapshot;
+    gatewaySnapshot?: RouterRawSnapshot | undefined;
   }
 ): RouterAuditSummary {
   const findings: AuditFinding[] = [];
@@ -535,7 +535,7 @@ export function auditRouterSnapshot(
   }
 
   // 10. WAN / LAN subnet overlap check
-  const lanIp = String(net?.lan?.ipaddr || '').split('/')[0];
+  const lanIp = String(net?.lan?.ipaddr || '').split('/')[0]!; // split() always yields at least one element
   const lanMask = String(net?.lan?.netmask || '255.255.255.0');
   const wanV4 = (snap.wanDump?.['ipv4-address'] ?? [])[0];
   if (isIpv4(lanIp) && wanV4?.address && isIpv4(wanV4.address)) {
@@ -664,15 +664,15 @@ export function computeConfigDrift(gateway: RouterRawSnapshot, beacon: RouterRaw
     }
 
     for (let i = 0; i < bSsids.length; i++) {
-      if (matchedBeaconIdx.has(i)) continue;
-      const bLbl = bandTag(bSsids[i].band);
+      if (matchedBeaconIdx.has(i)) continue; // i < bSsids.length
+      const bLbl = bandTag(bSsids[i]!.band);
       pushDrift({
-        key: `extra-ssid:${bSsids[i].ssid}`,
-        label: `Extra SSID "${bSsids[i].ssid}"${bLbl ? ` (${bLbl})` : ''}`,
+        key: `extra-ssid:${bSsids[i]!.ssid}`,
+        label: `Extra SSID "${bSsids[i]!.ssid}"${bLbl ? ` (${bLbl})` : ''}`,
         gatewayVal: 'Not on Gateway',
-        beaconVal: bSsids[i].enc,
+        beaconVal: bSsids[i]!.enc,
         status: 'differs'
-      }, bSsids[i].band || bSsids[i].section);
+      }, bSsids[i]!.band || bSsids[i]!.section);
     }
 
     const bDhcpIgnored = beacon.dhcp?.lan?.ignore === '1';
@@ -788,7 +788,7 @@ export async function runFleetConfigAudit(): Promise<FleetAuditReport> {
       defaultUbusClient.call<any>('flux.mesh', 'status', {}).catch(() => ({})),
       defaultUbusClient.call<{ nodes?: any[] }>('flux.mesh', 'nodes', { refresh: false }).catch(() => ({ nodes: [] }))
     ]);
-    const localIp = String(lanRes?.values?.ipaddr || '192.168.1.1').split('/')[0];
+    const localIp = String(lanRes?.values?.ipaddr || '192.168.1.1').split('/')[0]!; // split() always yields at least one element
     const localName = String(boardRes?.hostname || 'Gateway');
     const localIsAgent = localMeshRes?.role === 'agent';
     const localRole: 'gateway' | 'adopt' | 'monitor' = localIsAgent

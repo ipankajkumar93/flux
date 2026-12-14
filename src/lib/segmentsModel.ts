@@ -36,9 +36,9 @@ export interface Segment {
   ssids: SegmentSsid[];
   ports: Record<string, PortMode>;
   /** fw4 zone name in use (kept for legacy segments whose valid zone name predates seg_<slug>). */
-  zoneName?: string;
+  zoneName?: string | undefined;
   /** Set when the router config for this segment is broken and Repair would rewrite it. */
-  needsRepair?: string;
+  needsRepair?: string | undefined;
 }
 
 export interface UciBundle {
@@ -218,7 +218,7 @@ function resolveLanSubnet(
   if (lan?.['.type'] === 'interface') {
     const raw = text(lan.ipaddr);
     if (raw) {
-      const [ip, pfx] = raw.split('/');
+      const [ip = '', pfx] = raw.split('/');
       const mask = pfx ? prefixToNetmask(+pfx) : (text(lan.netmask) || '255.255.255.0');
       if (isIpv4(ip) && isNetmask(mask)) return { ip, mask };
     }
@@ -318,7 +318,7 @@ export function collectExistingSubnets(
     if (s?.['.type'] === 'interface') {
       const raw = text(s.ipaddr);
       if (!raw) continue;
-      const [ip, pfx] = raw.split('/');
+      const [ip = '', pfx] = raw.split('/');
       const mask = pfx ? prefixToNetmask(+pfx) : (text(s.netmask) || '255.255.255.0');
       if (isIpv4(ip) && isNetmask(mask)) out.push({ source: `interface ${id}`, ip, mask });
     } else if (s?.['.type'] === 'route') {
@@ -487,7 +487,7 @@ export function extractSegmentsFromUci(uci: UciBundle, vlanRows: VlanRowLike[]):
     const slug = id.slice(SEG_PREFIX.length);
     const dev = text(netSec.device || netSec.ifname);
     const vm = dev.match(/\.(\d+)$/);
-    const vlanId = vm ? +vm[1] : null;
+    const vlanId = vm?.[1] ? +vm[1] : null;
 
     const dhcpSec = uci.dhcp?.[id];
     const dnsOpt = toArr(dhcpSec?.dhcp_option).find((o) => o.startsWith('6,'));

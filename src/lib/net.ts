@@ -23,15 +23,15 @@ export interface SysInfo {
   uptimeSec: number;
   cpuUsedPct: number | null;
   memUsedPct: number;
-  load1?: number;
+  load1?: number | undefined;
   storageTotalKb: number | null;
   storageUsedKb: number | null;
   storageFreeKb: number | null;
   storageUsedPct: number | null;
   /** /tmp tmpfs (RAM disk) from `system info`.tmp (KiB); absent on builds that do not report it. */
-  tmpTotalKb?: number | null;
-  tmpUsedKb?: number | null;
-  tmpUsedPct?: number | null;
+  tmpTotalKb?: number | null | undefined;
+  tmpUsedKb?: number | null | undefined;
+  tmpUsedPct?: number | null | undefined;
   /**
    * Router wall clock minus browser epoch, in seconds. procd's `system info`.localtime is
    * epoch + the router's UTC offset, so (Date.now()/1000 + this) formatted as UTC is the router's
@@ -41,15 +41,15 @@ export interface SysInfo {
 }
 export interface WanStatus {
   up: boolean; proto: string; device: string;
-  ipv4: string | null; ipv4Mask?: number; gateway: string | null; dns: string[]; uptimeSec: number;
+  ipv4: string | null; ipv4Mask?: number | undefined; gateway: string | null; dns: string[]; uptimeSec: number;
   /** netifd interface carrying the default route ('lan' on an access point). */
-  iface?: string;
+  iface?: string | undefined;
 }
 
 /** Carrier-grade NAT space (RFC 6598), as opposed to ordinary private (RFC 1918) addresses. */
 export function isCgnatIp(ip: string | null | undefined): boolean {
-  const m = String(ip || '').match(/^(\d+)\.(\d+)\./);
-  return Boolean(m && +m[1] === 100 && +m[2] >= 64 && +m[2] <= 127);
+  const m = String(ip || '').match(/^(\d+)\.(\d+)\./); // both capture groups are mandatory
+  return Boolean(m && +m[1]! === 100 && +m[2]! >= 64 && +m[2]! <= 127);
 }
 export interface NetworkRangeSummary {
   ip: string;
@@ -146,7 +146,9 @@ async function readCpuSample(): Promise<CpuSample | null> {
     if (!cpuLine) return null;
     const times = cpuLine.trim().split(/\s+/).slice(1, 9).map(Number);
     const total = times.reduce((sum: number, t: number) => sum + t, 0);
-    const idle = times[3] + (times[4] ?? 0);
+    const t3 = times[3];
+    if (t3 === undefined) return null; // truncated cpu line
+    const idle = t3 + (times[4] ?? 0);
     return { busy: total - idle, total };
   } catch {
     return null;
@@ -173,7 +175,7 @@ export function isPrivateIp(ip: string | null | undefined): boolean {
   if (!ip) return false;
   const m = ip.match(/^(\d+)\.(\d+)\./);
   if (!m) return false;
-  const a = +m[1], b = +m[2];
+  const a = +m[1]!, b = +m[2]!; // both capture groups are mandatory
   return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
 }
 

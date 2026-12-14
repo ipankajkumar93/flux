@@ -107,8 +107,9 @@
     const step = (now: number) => {
       const p = Math.min(1, (now - t0) / DUR);
       const e = 1 - Math.pow(1 - p, 3);
-      dispDown = down.map((v, i) => startDown[i] + (v - startDown[i]) * e);
-      dispUp = up.map((v, i) => startUp[i] + (v - startUp[i]) * e);
+      // startDown/startUp are copies of dispDown/dispUp, which hold N entries like down/up, so index i is in range.
+      dispDown = down.map((v, i) => startDown[i]! + (v - startDown[i]!) * e);
+      dispUp = up.map((v, i) => startUp[i]! + (v - startUp[i]!) * e);
       draw();
       if (p < 1) tweenRaf = requestAnimationFrame(step);
       else tweenRaf = 0;
@@ -122,7 +123,8 @@
     const prevU = dispUp.length === N ? dispUp : Array(N).fill(0);
     if (h) {
       down = h.down; up = h.up; peak = h.peak;
-      curDown = h.down[N - 1]; curUp = h.up[N - 1];
+      // History series always hold N samples, so index N - 1 exists.
+      curDown = h.down[N - 1]!; curUp = h.up[N - 1]!;
       const hasData = h.down.some((v) => v > 0) || h.up.some((v) => v > 0);
       if (instant || !hasDrawnInitial || !hasData) {
         if (tweenRaf && typeof cancelAnimationFrame !== 'undefined') cancelAnimationFrame(tweenRaf);
@@ -192,14 +194,15 @@
     const X = (i: number) => padL + gw * (i / (N - 1));
     const Y = (v: number) => Math.max(padT, Math.min(padT + gh, padT + gh * (1 - v / maxV)));
 
+    // Series passed in hold N entries, so every index used below is in range.
     const traceSmooth = (arr: number[]) => {
-      ctx.moveTo(X(0), Y(arr[0]));
+      ctx.moveTo(X(0), Y(arr[0]!));
       for (let i = 1; i < N - 1; i++) {
         const xc = (X(i) + X(i + 1)) / 2;
-        const yc = (Y(arr[i]) + Y(arr[i + 1])) / 2;
-        ctx.quadraticCurveTo(X(i), Y(arr[i]), xc, yc);
+        const yc = (Y(arr[i]!) + Y(arr[i + 1]!)) / 2;
+        ctx.quadraticCurveTo(X(i), Y(arr[i]!), xc, yc);
       }
-      ctx.quadraticCurveTo(X(N - 2), Y(arr[N - 2]), X(N - 1), Y(arr[N - 1]));
+      ctx.quadraticCurveTo(X(N - 2), Y(arr[N - 2]!), X(N - 1), Y(arr[N - 1]!));
     };
 
     const series = (arr: number[], stroke: string, fillTop: string, fillBottom: string) => {
@@ -212,7 +215,7 @@
       ctx.beginPath();
       traceSmooth(arr);
       ctx.strokeStyle = stroke; ctx.lineWidth = 2.25; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.stroke();
-      ctx.beginPath(); ctx.arc(X(N - 1), Y(arr[N - 1]), 3.5, 0, 7); ctx.fillStyle = stroke; ctx.fill();
+      ctx.beginPath(); ctx.arc(X(N - 1), Y(arr[N - 1]!), 3.5, 0, 7); ctx.fillStyle = stroke; ctx.fill();
     };
     series(dispDown, css('--rate-down') || '#16a34a', 'rgba(22,163,74,.44)', 'rgba(22,163,74,.14)');
     series(dispUp, css('--rate-up') || '#2563eb', 'rgba(37,99,235,.42)', 'rgba(37,99,235,.12)');
@@ -222,7 +225,8 @@
       ctx.strokeStyle = muted; ctx.setLineDash([3, 3]); ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(hx, padT); ctx.lineTo(hx, padT + gh); ctx.stroke();
       ctx.setLineDash([]);
-      const d = fmtRate(down[hoverIdx]), u = fmtRate(up[hoverIdx]);
+      // hoverIdx is bounded to 0..N-1 above and down/up hold N entries.
+      const d = fmtRate(down[hoverIdx]!), u = fmtRate(up[hoverIdx]!);
       ctx.fillStyle = ink; ctx.textAlign = hoverIdx > N * 0.6 ? 'right' : 'left';
       ctx.fillText(`-${N - 1 - hoverIdx}s  ↓ ${d.val} ${d.unit}  ↑ ${u.val} ${u.unit}`, hoverIdx > N * 0.6 ? hx - 8 : hx + 8, padT + 10);
     }

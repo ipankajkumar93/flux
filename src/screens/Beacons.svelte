@@ -49,9 +49,9 @@
     backhaul?: string;
     roaming?: boolean;
     mode?: string;
-    pin?: string;
-    join_code?: string;
-    join_code_iat?: number;
+    pin?: string | undefined;
+    join_code?: string | undefined;
+    join_code_iat?: number | undefined;
     pin_missing?: boolean;
     profile_rev?: string;
     ntp_server_ready?: boolean;
@@ -216,7 +216,7 @@
   $: visibleRouters = isAgent
     ? (() => {
         const gws = addedRouters.filter((n) => n.role === 'controller');
-        if (gws.length > 0) return [gws[0]];
+        if (gws.length > 0) return [gws[0]!]; // length checked on the line above
         const gwIp = meshStatus?.gateway_ip || apState?.lanGateway || '';
         return gwIp
           ? [{ name: $nodeNameOf(gwIp, 'Gateway'), ip: gwIp, role: 'controller', mode: 'adopt', backhaul: meshStatus?.backhaul || 'wired', online: true }]
@@ -312,12 +312,12 @@
     if (!n.ip) { toast('Beacon has no IP address yet', 'error'); return; }
     managedBeacon = {
       ip: n.ip,
-      name: n.name,
-      role: n.role,
-      mode: n.mode,
-      backhaul: n.backhaul,
-      signal: n.signal,
-      profile_rev: n.profile_rev
+      ...(n.name !== undefined ? { name: n.name } : {}),
+      ...(n.role !== undefined ? { role: n.role } : {}),
+      ...(n.mode !== undefined ? { mode: n.mode } : {}),
+      ...(n.backhaul !== undefined ? { backhaul: n.backhaul } : {}),
+      ...(n.signal !== undefined ? { signal: n.signal } : {}),
+      ...(n.profile_rev !== undefined ? { profile_rev: n.profile_rev } : {})
     };
   }
 
@@ -363,8 +363,8 @@
       }
       const res = await removeBeaconFromNetwork({
         ip: removeTarget.ip,
-        name: removeTarget.name,
-        mode: removeTarget.mode,
+        ...(removeTarget.name !== undefined ? { name: removeTarget.name } : {}),
+        ...(removeTarget.mode !== undefined ? { mode: removeTarget.mode } : {}),
         restoreSnapshot: removeRestoreSnapshot,
         gatewayIp: apState?.lanIp || '',
         gatewayMask: apState?.lanNetmask || '255.255.255.0',
@@ -509,12 +509,12 @@
         if (refreshed) {
           managedBeacon = {
             ip: refreshed.ip || managedBeacon.ip,
-            name: refreshed.name,
-            role: refreshed.role,
-            mode: refreshed.mode,
-            backhaul: refreshed.backhaul,
-            signal: refreshed.signal,
-            profile_rev: refreshed.profile_rev
+            ...(refreshed.name !== undefined ? { name: refreshed.name } : {}),
+            ...(refreshed.role !== undefined ? { role: refreshed.role } : {}),
+            ...(refreshed.mode !== undefined ? { mode: refreshed.mode } : {}),
+            ...(refreshed.backhaul !== undefined ? { backhaul: refreshed.backhaul } : {}),
+            ...(refreshed.signal !== undefined ? { signal: refreshed.signal } : {}),
+            ...(refreshed.profile_rev !== undefined ? { profile_rev: refreshed.profile_rev } : {})
           };
         }
       }
@@ -927,7 +927,7 @@
         const newIp = apProto === 'static' && cleanIp !== apState.lanIp ? cleanIp : undefined;
         startRollbackConfirm('Wired Access Point & Mesh Join', {
           timeout: 90,
-          newIp,
+          ...(newIp !== undefined ? { newIp } : {}),
           onKeep: async () => {
             await finalizeApServices(true);
             await load();
@@ -1009,8 +1009,8 @@
           if (!managedBeacon) return;
           const match = addedRouters.find((n) => n.ip === managedBeacon?.ip) || {
             ip: managedBeacon.ip,
-            name: managedBeacon.name,
-            mode: managedBeacon.mode
+            ...(managedBeacon.name !== undefined ? { name: managedBeacon.name } : {}),
+            ...(managedBeacon.mode !== undefined ? { mode: managedBeacon.mode } : {})
           };
           openRemoveModal(match);
         }}

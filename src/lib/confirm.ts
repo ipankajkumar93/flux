@@ -27,10 +27,10 @@ export interface ConfirmState {
   reachable: boolean;
   lifecycle: ConfirmLifecycle;
   warnings: string[];
-  newIp?: string;
-  newUrl?: string;
+  newIp?: string | undefined;
+  newUrl?: string | undefined;
   /** Human-readable target origin of a hand-off, e.g. https://192.168.1.1 */
-  newOrigin?: string;
+  newOrigin?: string | undefined;
 }
 
 const IDLE_STATE: ConfirmState = {

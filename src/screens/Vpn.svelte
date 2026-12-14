@@ -140,7 +140,7 @@
   }
 
   async function savePbr() {
-    if (!pbrSrc.trim() || !isIpv4(pbrSrc.split('/')[0])) { toast('Choose a valid device IP', 'error'); return; }
+    if (!pbrSrc.trim() || !isIpv4(pbrSrc.split('/')[0]!)) { toast('Choose a valid device IP', 'error'); return; }
     await wrap(() => addPbrPolicy(pbrName.trim() || pbrSrc, pbrSrc.trim(), pbrIf), 'Routing rule saved');
     pbrName = ''; pbrSrc = '';
   }

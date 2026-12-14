@@ -21,11 +21,12 @@ function modPow(base: bigint, exp: bigint): bigint {
 
 function clampAndInt(priv: Uint8Array): bigint {
   const k = new Uint8Array(priv);
-  k[0] &= 248;
-  k[31] &= 127;
-  k[31] |= 64;
+  // k is a 32-byte copy: in range
+  k[0]! &= 248;
+  k[31]! &= 127;
+  k[31]! |= 64;
   let n = 0n;
-  for (let i = 31; i >= 0; i--) n = (n << 8n) | BigInt(k[i]);
+  for (let i = 31; i >= 0; i--) n = (n << 8n) | BigInt(k[i]!);
   return n;
 }
 
@@ -70,9 +71,10 @@ function toB64(bytes: Uint8Array): string {
 
 export function generateWgKeypair(): { privateKey: string; publicKey: string } {
   const priv = crypto.getRandomValues(new Uint8Array(32));
-  priv[0] &= 248;
-  priv[31] &= 127;
-  priv[31] |= 64;
+  // priv is 32 bytes: in range
+  priv[0]! &= 248;
+  priv[31]! &= 127;
+  priv[31]! |= 64;
   const pub = scalarMultBase(priv);
   return { privateKey: toB64(priv), publicKey: toB64(pub) };
 }

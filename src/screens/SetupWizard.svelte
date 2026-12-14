@@ -36,14 +36,14 @@
 
   $: selectedRadios = radios.filter((x) => selectedRadioIds.includes(x.id));
   $: allBandsSelected = radios.length > 0 && selectedRadios.length === radios.length;
-  $: selectedBandScope = selectedRadios.length === 1 ? selectedRadios[0].band : '?';
+  $: selectedBandScope = selectedRadios.length === 1 ? selectedRadios[0]!.band : '?'; // length === 1 checked
   $: encOptions = bandEncOptions(selectedBandScope, wifiEnc);
   $: has6GhzSelected = selectedRadios.some((x) => x.band === '6');
 
   function setBandIds(ids: string[]) {
     selectedRadioIds = ids;
     const nextSel = radios.filter((x) => ids.includes(x.id));
-    if (nextSel.length === 1 && nextSel[0].band === '6' && wifiEnc !== 'sae' && wifiEnc !== 'owe') {
+    if (nextSel.length === 1 && nextSel[0]!.band === '6' && wifiEnc !== 'sae' && wifiEnc !== 'owe') {
       wifiEnc = wifiEnc === 'none' ? 'owe' : 'sae';
     }
   }

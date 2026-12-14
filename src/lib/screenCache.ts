@@ -55,7 +55,7 @@ export async function routerServesFlux(timeoutMs = 5000): Promise<boolean> {
   const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const t = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : null;
   try {
-    const r = await fetch(`./index.html?probe=${Date.now()}`, { cache: 'no-store', signal: ctl?.signal });
+    const r = await fetch(`./index.html?probe=${Date.now()}`, { cache: 'no-store', signal: ctl?.signal ?? null });
     return r.ok;
   } catch {
     return false;

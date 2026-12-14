@@ -32,7 +32,7 @@
 
   $effect(() => {
     if (!quickTrunkPort && inventory.lanPorts.length) {
-      quickTrunkPort = inventory.lanPorts[inventory.lanPorts.length - 1];
+      quickTrunkPort = inventory.lanPorts[inventory.lanPorts.length - 1]!; // length checked in the condition
     }
   });
 

@@ -16,14 +16,14 @@
     presetHelp?: string;
     serversLabel?: string;
     serversHelp?: string;
-    validate?: (item: string) => boolean;
-    disabled?: boolean;
+    validate?: ((item: string) => boolean) | undefined;
+    disabled?: boolean | undefined;
   }
 
   let {
     useIsp = $bindable(true),
     servers = $bindable(''),
-    ispLabel = DNS_PRESETS[0].label,
+    ispLabel = DNS_PRESETS[0]!.label, // DNS_PRESETS is a fixed non-empty table
     presetLabel = 'Upstream DNS preset',
     presetHelp = 'Choose who resolves internet domain names for your home.',
     serversLabel = 'Custom DNS forwarders',
@@ -67,7 +67,7 @@
       sep=" "
       placeholder={useIsp ? 'Using ISP / Upstream DNS automatically' : '1.1.1.1'}
       hint={useIsp ? 'Select Custom or a DNS provider above to enter servers' : 'Press Enter, comma, or space to add multiple values'}
-      {validate}
+      {...(validate !== undefined ? { validate } : {})}
       disabled={useIsp || disabled}
     />
   </div>

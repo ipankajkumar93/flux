@@ -63,3 +63,43 @@
 - **What/why:** the plain-http hand-off is kept (U-R1), but when a signed-in session is handed to an `http://` address, the Keep/Revert dialog now says the session travels unencrypted and suggests HTTPS. It reuses the dialog's existing warnings list; no new UI.
 - **Verified:** new test failed first; it covers http → warns, https → no warning, http→https → no warning, same origin → no warning. `npm test` 277/277; `npm run check` 0/0; build:gz + build:demo OK. **UNVERIFIED:** seen in a real browser during a live LAN IP change (needs a router).
 - **Suggested commit:** fold into U-R1, or `feat(security): warn when the session hand-off uses plain http`
+
+## U-T1: Vite 8 toolchain (Phase 1)
+- **Files:** package.json, package-lock.json (regenerated; old lockfile pinned Vite 5's inspector plugin and blocked re-resolution). vite.config.ts and svelte.config.js unchanged.
+- **Versions:** vite 5.4.21 → 8.4.3, @sveltejs/vite-plugin-svelte 4.0.4 → 7.3.3, svelte 5.57.3 → 5.61.0, svelte-check 4.7.7 → 4.8.0, @types/node 22.20.5 → 22.20.8 (CI builds on Node 22), **esbuild 0.28.2 added as a direct devDependency**: scripts/run-tests.mjs imports it, and Vite 8 (rolldown) no longer brings it in.
+- **Results:** `npm audit` 4 → **0** vulnerabilities; gzip bundle 491.9 → **476.0 KB**; dist/index.html identical apart from hashes (no inline script, CSP intact); no output syntax beyond es2020; chunking changed slightly (apMode, beaconSession and wireless shared chunks added, select removed).
+- **Verified:** `npm test` 277/277; `npm run check` 0/0 (381 files); build:gz + build:demo; demo booted in headless Chrome, signed in to the mock and **all 47 nav routes** rendered their heading with no exceptions, console errors or failed chunk loads (only a pre-existing /favicon.ico 404, logged in TECH_DEBT); the user's running `npm run dev` serves and transforms on Vite 8.4.3.
+- **Notes:** npm now holds back esbuild's postinstall until approved (`npm install-scripts approve esbuild`). It isn't needed: the binary ships as an optional dependency and esbuild 0.28.2 runs. **UNVERIFIED:** CI on GitHub (Node 22), and the router build served from /www/flux.
+- **Suggested commit:** `build: upgrade to Vite 8, vite-plugin-svelte 7 and pin esbuild for the test runner`
+
+## U-T2: TypeScript 6.0.3 (Phase 1)
+- **Files:** package.json, package-lock.json. tsconfig.json unchanged.
+- **Why 6.0.3 and not 7.0.2 (latest):** svelte-check 4.8.0 accepts `typescript ^5 || ^6 || ^7.1.0`, and typescript-eslint 8.76 (planned in U-T4) requires `<6.1.0`.
+- **Verified:** `tsc --noEmit` 0 errors, no deprecation notices; `npm run check` 0/0; `npm test` 277/277; build:gz 476.0 KB (unchanged); build:demo OK.
+- **Suggested commit:** `build: upgrade TypeScript to 6.0.3`
+
+## U-T3a: strict TS flags clean in src/lib (Phase 1)
+- **Files:** 35 src/lib/*.ts files (list = AUDIT/.backup/U-T3a). Done by three cheaper-model agents on disjoint file groups under written behaviour-preserving rules; every diff reviewed here.
+- **What:** 210 → 0 errors under noUncheckedIndexedAccess, exactOptionalPropertyTypes, noImplicitOverride and noFallthroughCasesInSwitch. Intentionally-undefined optional fields widened to `?: T | undefined`; provably in-range indexes (crypto/QR/WireGuard loops, mandatory regex groups, `split()[0]`) use `!` with a short "why in range" comment; real guards where data can be missing. No new `any`, `@ts-*` or eslint-disable.
+- **Behaviour notes (reviewed):** net.ts CPU sample returns `null` (the existing "no sample" path) for a truncated `/proc/stat` cpu line instead of producing NaN; segments.ts failure scan counts a misaligned result as failed instead of throwing; `signal: ctl?.signal ?? null` in fetch calls (identical); unused-undefined callbacks/options omitted via conditional spread (consumers already default with `??`).
+- **Verified:** strict tsc 0 errors (.ts); normal tsc 0; `npm run check` 0/0; `npm test` 277/277; build:gz 476.2 KB; build:demo OK.
+- **Suggested commit:** `refactor(types): make src/lib pass noUncheckedIndexedAccess and exactOptionalPropertyTypes`
+
+## U-T3b: strict TS flags clean in Svelte components (Phase 1)
+- **Files:** 31 .svelte files (list = AUDIT/.backup/U-T3b). Five cheaper-model agents on disjoint files under written behaviour-preserving rules; every runtime-visible change reviewed here. Type fixes only: no runes migration in this unit.
+- **What:** 323 → 0 errors. Mostly `!` on indexes guarded in the same branch or block (type-only: erased at compile time, no runtime change), `?: T | undefined` on types declared in the component, and conditional spreads so optional keys are omitted instead of passed as `undefined`.
+- **Runtime-visible edits, each checked against its consumer:** omitted-vs-undefined option keys (`startRollbackConfirm`, `removeBeaconFromNetwork`, `createIot.subnetIp`, `applyAuditFixes`, `assessWirelessRisk.connectedClients`): consumers only do plain reads/`?.`/`??`, never `in`/`Object.keys`/spread; `disabled={readOnly ?? false}` on PasswordInput/TagInput (prop default is false); `SegmentWizard.toggleRadio` out-of-range index now a no-op instead of a throw (unreachable).
+- **Verified:** whole-project strict svelte-check 0 errors; all 31 files compile with Svelte 5 with identical warning and two-way-binding counts before/after (incl. `bind:value={x[i]!.y}`); 0 new `any`/`@ts-*`/`svelte-ignore`; `npm test` 277/277; build:gz 477.9 KB; build:demo; headless Chrome signed in to the demo and **47/47 routes** rendered with no exceptions (only the pre-existing favicon 404).
+- **Suggested commit:** `refactor(types): make Svelte components pass the strict TS flags`
+
+## U-T3c: strict flags on in tsconfig (Phase 1)
+- **Files:** tsconfig.json (`noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noFallthroughCasesInSwitch`).
+- **Verified:** `npm run check` 0 errors / 0 warnings (381 files); `tsc --noEmit` 0. tests/*.ts are still not type-checked by any config (logged in TECH_DEBT).
+- **Suggested commit:** `build(ts): enable noUncheckedIndexedAccess, exactOptionalPropertyTypes and friends`
+
+## U-T4: ESLint 10 + Prettier 3 with a forward-only ratchet (Phase 1)
+- **Files:** package.json/package-lock.json (eslint 10.17.0, @eslint/js 10.0.1, typescript-eslint 8.76.0, eslint-plugin-svelte 3.24.1, globals 17.15.0, eslint-config-prettier 10.2.0, prettier 3.10.3, prettier-plugin-svelte 4.2.0; scripts `lint`, `lint:changed`, `format:check`), eslint.config.js (new), .prettierrc.json (new; matches existing style: single quotes, semicolons, 2 spaces, no trailing commas, 120 cols), .prettierignore (new), scripts/lint-changed.mjs (new), skills: openwrt-ui-quality SKILL.md §6 + references/definition-of-done.md, flux-testing SKILL.md.
+- **What/why:** recommended JS/TS/Svelte rules plus security rules (`svelte/no-at-html-tags`, `no-eval`, `no-implied-eval`, `no-new-func` as errors). Legacy baseline recorded (309 errors / 980 warnings, mostly `any` and missing `{#each}` keys) rather than fixed or reformatted. `lint:changed` enforces: new files lint-clean and Prettier-formatted; changed files gain no problems per rule versus their unit backup.
+- **Verified:** ratchet self-tests (new files pass; injected `any` + `eval` fails naming both rules; untouched legacy file passes); Phase 1's own U-T3a/U-T3b changes pass the ratchet against their backups; `npm audit` 0; `npm test` 277/277; `npm run check` 0/0; build:gz 477.9 KB; build:demo OK; 0 runtime dependencies.
+- **Found:** `.gemini/hooks/session-start.mjs` (missed in the skills inventory) still names retired skills → proposal P5 in TECH_DEBT (needs approval). 39 `svelte/infinite-reactive-loop` findings logged for review when touched.
+- **Suggested commit:** `build(lint): add ESLint 10 and Prettier 3 with a forward-only lint ratchet`

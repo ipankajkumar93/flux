@@ -7,7 +7,7 @@ export interface DiffLine {
   config: string;
   op: string;
   section: string;
-  option?: string;
+  option?: string | undefined;
   value?: string;
   summary: string;
 }

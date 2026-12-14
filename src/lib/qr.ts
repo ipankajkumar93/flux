@@ -11,11 +11,13 @@ const GF_LOG = new Uint8Array(256);
     x <<= 1;
     if (x & 0x100) x ^= 0x11d;
   }
-  for (let i = 255; i < 512; i++) GF_EXP[i] = GF_EXP[i - 255];
+  // i - 255 in 0..256: in range
+  for (let i = 255; i < 512; i++) GF_EXP[i] = GF_EXP[i - 255]!;
 })();
 
 function gfMul(a: number, b: number): number {
-  return a && b ? GF_EXP[GF_LOG[a] + GF_LOG[b]] : 0;
+  // a, b in 1..255 so log sum < 510: in range
+  return a && b ? GF_EXP[GF_LOG[a]! + GF_LOG[b]!]! : 0;
 }
 
 function rsGenerator(deg: number): Uint8Array {
@@ -24,8 +26,9 @@ function rsGenerator(deg: number): Uint8Array {
     const next = new Uint8Array(g.length + 1);
     const root = GF_EXP[i];
     for (let j = 0; j < g.length; j++) {
-      next[j] ^= g[j];
-      next[j + 1] ^= gfMul(g[j], root);
+      // j < g.length, i < deg: in range
+      next[j]! ^= g[j]!;
+      next[j + 1]! ^= gfMul(g[j]!, root!);
     }
     g = next;
   }
@@ -38,7 +41,8 @@ function rsEncode(data: Uint8Array, ecCount: number): Uint8Array {
   res.set(data);
   for (let i = 0; i < data.length; i++) {
     const c = res[i];
-    if (c) for (let j = 0; j < gen.length; j++) res[i + j] ^= gfMul(gen[j], c);
+    // i < data.length, j < gen.length: in range
+    if (c) for (let j = 0; j < gen.length; j++) res[i + j]! ^= gfMul(gen[j]!, c);
   }
   return res.slice(data.length);
 }
@@ -67,13 +71,15 @@ function buildMatrix(text: string): { size: number; grid: Uint8Array } | null {
   const bytes = new TextEncoder().encode(text);
   let ver = -1;
   for (let i = 0; i < VERSIONS.length; i++) {
-    const cap = VERSIONS[i][0];
+    // i < VERSIONS.length: in range
+    const cap = VERSIONS[i]![0];
     const headerBytes = i + 1 >= 10 ? 3 : 2;
     if (bytes.length + headerBytes <= cap) { ver = i + 1; break; }
   }
   if (ver < 1) return null;
 
-  const [dataCap, ecPerBlock, b1, d1, b2, d2, align] = VERSIONS[ver - 1];
+  // ver in 1..VERSIONS.length: in range
+  const [dataCap, ecPerBlock, b1, d1, b2, d2, align] = VERSIONS[ver - 1]!;
   const bits: number[] = [];
   const push = (val: number, len: number) => {
     for (let i = len - 1; i >= 0; i--) bits.push((val >> i) & 1);
@@ -87,11 +93,13 @@ function buildMatrix(text: string): { size: number; grid: Uint8Array } | null {
   const cw = new Uint8Array(dataCap);
   for (let i = 0; i < bits.length / 8; i++) {
     let v = 0;
-    for (let j = 0; j < 8; j++) v = (v << 1) | bits[i * 8 + j];
+    // i * 8 + j < bits.length: in range
+    for (let j = 0; j < 8; j++) v = (v << 1) | bits[i * 8 + j]!;
     cw[i] = v;
   }
   const pads = [0xec, 0x11];
-  for (let i = bits.length / 8, p = 0; i < dataCap; i++, p++) cw[i] = pads[p & 1];
+  // p & 1 is 0 or 1: in range
+  for (let i = bits.length / 8, p = 0; i < dataCap; i++, p++) cw[i] = pads[p & 1]!;
 
   const blocks: Uint8Array[] = [];
   const ecBlocks: Uint8Array[] = [];
@@ -111,8 +119,9 @@ function buildMatrix(text: string): { size: number; grid: Uint8Array } | null {
 
   const finalBytes: number[] = [];
   const maxD = Math.max(d1, d2);
-  for (let i = 0; i < maxD; i++) for (const b of blocks) if (i < b.length) finalBytes.push(b[i]);
-  for (let i = 0; i < ecPerBlock; i++) for (const e of ecBlocks) finalBytes.push(e[i]);
+  // i < every block length / ecPerBlock: in range
+  for (let i = 0; i < maxD; i++) for (const b of blocks) if (i < b.length) finalBytes.push(b[i]!);
+  for (let i = 0; i < ecPerBlock; i++) for (const e of ecBlocks) finalBytes.push(e[i]!);
 
   const size = ver * 4 + 17;
   const grid = new Uint8Array(size * size);
@@ -186,7 +195,8 @@ function buildMatrix(text: string): { size: number; grid: Uint8Array } | null {
       for (const x of [right, right - 1]) {
         if (fixed[y * size + x]) continue;
         let b = 0;
-        if (bitIdx < totalBits) b = (finalBytes[bitIdx >> 3] >> (7 - (bitIdx & 7))) & 1;
+        // bitIdx < totalBits guard above: in range
+        if (bitIdx < totalBits) b = (finalBytes[bitIdx >> 3]! >> (7 - (bitIdx & 7))) & 1;
         bitIdx++;
         if ((x + y) % 2 === 0) b ^= 1; // mask 0
         grid[y * size + x] = b;

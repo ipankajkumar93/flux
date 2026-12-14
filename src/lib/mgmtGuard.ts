@@ -6,7 +6,7 @@ import { isIpv4, isNetmask, ip4ToInt, maskToPrefix } from './validate';
 export interface MgmtRiskReport {
   hasRisk: boolean;
   warnings: string[];
-  newUrl?: string;
+  newUrl?: string | undefined;
 }
 
 export function isSameSubnet(ipA: string, maskA: string, ipB: string): boolean {

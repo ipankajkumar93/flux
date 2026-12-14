@@ -44,7 +44,8 @@ function anim(cls: string, base: number, rand: () => number): LedAnim {
 }
 
 export function makePortLedSeed(rand: () => number = Math.random): PortLedSeed {
-  const pick = (pool: readonly GreenPattern[]) => pool[Math.min(pool.length - 1, Math.floor(rand() * pool.length))];
+  // index clamped to 0..pool.length-1 and pools are non-empty constants: in range
+  const pick = (pool: readonly GreenPattern[]) => pool[Math.min(pool.length - 1, Math.floor(rand() * pool.length))]!;
   const idle = pick(IDLE_PATTERNS);
   const busy = pick(BUSY_PATTERNS);
   return {

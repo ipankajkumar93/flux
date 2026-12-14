@@ -66,7 +66,7 @@
 </script>
 
 {#if $isAdoptedAp && GATEWAY_ONLY_PAGES[id]}
-  <ManagedByGateway reason={GATEWAY_ONLY_PAGES[id]} />
+  <ManagedByGateway reason={GATEWAY_ONLY_PAGES[id] ?? ''} />
 {:else if comp}
   <svelte:component this={comp} />
 {:else if failed}

@@ -4,7 +4,7 @@ import { isPkgName } from './validate';
 import { GATEWAY_ONLY_PAGES } from './nav';
 
 export interface FwInfo { firmware: string; kernel: string; target: string; }
-export interface Pkg { name: string; version: string; installed: boolean; notable?: NotableApp; }
+export interface Pkg { name: string; version: string; installed: boolean; notable?: NotableApp | undefined; }
 export interface NotableApp { id: string; label: string; screen?: string; hint: string; pkg: string; }
 
 export interface SoftwareList {
@@ -42,7 +42,7 @@ export function featureAppsFor(adoptedAp: boolean): NotableApp[] {
   return adoptedAp ? FEATURE_APPS.filter((a) => !(a.screen && GATEWAY_ONLY_PAGES[a.screen])) : FEATURE_APPS;
 }
 
-const NOTABLE_MAP: Record<string, NotableApp> = Object.fromEntries(
+const NOTABLE_MAP: Record<string, NotableApp | undefined> = Object.fromEntries(
   FEATURE_APPS.flatMap((a) => [[a.pkg, a], [a.id, a]])
 );
 NOTABLE_MAP.vnstat = NOTABLE_MAP.vnstat2;
@@ -97,8 +97,8 @@ function parseApk(out: string, installed = true): Pkg[] {
   const pkgs: Pkg[] = [];
   for (const line of out.split('\n')) {
     const m = line.trim().match(/^([a-z0-9][a-z0-9._+-]*?)-(\d[^ ]*)(?:\s|$)/i);
-    if (!m) continue;
-    pkgs.push({ name: m[1], version: m[2], installed, notable: notableFor(m[1]) });
+    if (!m) continue; // both capture groups are mandatory
+    pkgs.push({ name: m[1]!, version: m[2]!, installed, notable: notableFor(m[1]!) });
   }
   return pkgs;
 }

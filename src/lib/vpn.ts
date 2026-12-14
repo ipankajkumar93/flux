@@ -22,9 +22,9 @@ export interface WgPeer {
   publicKey: string;
   endpoint: string;
   allowedIps: string[];
-  lastHandshake?: number;
-  rxBytes?: number;
-  txBytes?: number;
+  lastHandshake?: number | undefined;
+  rxBytes?: number | undefined;
+  txBytes?: number | undefined;
 }
 export interface WgIface {
   id: string;
@@ -33,7 +33,7 @@ export interface WgIface {
   disabled: boolean;
   addresses: string[];
   listenPort: string;
-  publicKey?: string;
+  publicKey?: string | undefined;
   peers: WgPeer[];
 }
 export interface OvpnInstance { id: string; name: string; role: Role; enabled: boolean; }
@@ -59,15 +59,16 @@ async function readWgDump(client: UbusClient = defaultUbusClient): Promise<Map<s
     for (const line of out.split('\n')) {
       const cols = line.split('\t');
       if (cols.length === 5) {
+        // cols.length is checked (5 or >=8) in each branch below, so the indexes used are in range.
         // interface line: iface, priv, pub, port, fwmark
-        const cur: WgDumpIface = map.get(cols[0]) ?? { peers: new Map() };
-        cur.ifacePub = cols[2];
-        map.set(cols[0], cur);
+        const cur: WgDumpIface = map.get(cols[0]!) ?? { peers: new Map() };
+        cur.ifacePub = cols[2]!;
+        map.set(cols[0]!, cur);
       } else if (cols.length >= 8) {
         // peer line: iface, pub, psk, endpoint, allowed, latest_hs, rx, tx
-        const cur: WgDumpIface = map.get(cols[0]) ?? { peers: new Map() };
-        cur.peers.set(cols[1], { hs: Number(cols[5]) || 0, rx: Number(cols[6]) || 0, tx: Number(cols[7]) || 0 });
-        map.set(cols[0], cur);
+        const cur: WgDumpIface = map.get(cols[0]!) ?? { peers: new Map() };
+        cur.peers.set(cols[1]!, { hs: Number(cols[5]!) || 0, rx: Number(cols[6]!) || 0, tx: Number(cols[7]!) || 0 });
+        map.set(cols[0]!, cur);
       }
     }
   } catch { /* wg dump optional */ }

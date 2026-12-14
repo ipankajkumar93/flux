@@ -1,12 +1,12 @@
 # AUDIT STATE
-- **Phase:** 1 (Toolchain upgrade) PLANNED, not started. Waiting for "committed up to U-R1B" (backups cleared then).
-- **Current unit:** none (U-R1B DONE).
-- **Exact next step:** on commit confirmation → clear committed backups → start U-T1. 25.12.6 release notes: user to paste the text (fetching via mirrors was refused as circumventing the site's bot block).
+- **Phase:** 1 (Toolchain upgrade) DONE, at CHECKPOINT. Waiting for the user to commit, then Phase 2 (Security).
+- **Current unit:** none (U-T4 DONE).
+- **Exact next step:** user commits U-T1…U-T4 ("committed up to U-T4") → clear backups → user decides on P5 (.gemini hook) → Phase 2 starts with THREAT_MODEL.md. 25.12.6 release notes still wanted (paste).
 - **Open questions:** add HIL rows for LAN-IP hand-off (U-R1) and fresh/upgrade install probe default (U-R8) when a lab router exists.
 - **Decisions:** characterization tests not duplicated (all 7 critical paths already have behaviour tests; mapping in INVENTORY §5). Inventory script saved at AUDIT/tools/inventory.mjs. R1 → fragment hand-off, HTTP hand-off kept. R7 → keep swconfig (baseline updated). R8 → probe opt-in for new installs. P1–P4 applied. Phase 1 (2026-12-14): Svelte legacy syntax migrates when touched (no repo-wide migrator); strict TS flags enabled now and all 210 errors fixed in per-folder units; ESLint/Prettier config added, enforced only on files a unit changes (no repo-wide reformat).
-- **Done, not committed:** U-SA1, U-SA2, U-SITE1 (+follow-up), U-BUG1, U-P0, U-HOOKS, U-R1, U-R1B, U-R8 (see CHANGELOG_AUDIT.md).
+- **Done, not committed:** U-T1, U-T2, U-T3a, U-T3b, U-T3c, U-T4 (see CHANGELOG_AUDIT.md).
 - **Risky in progress:** none.
-- **Backups:** AUDIT/.backup/{skills-alignment,skills-retired,U-SITE1,U-BUG1,U-HOOKS,U-R1,U-R1B,U-R8}.
+- **Backups:** AUDIT/.backup/{skills-retired,U-T1,U-T2,U-T3a,U-T3b,U-T3c,U-T4}.
 
 
 ## Phase 1 plan (toolchain), one logical change per unit

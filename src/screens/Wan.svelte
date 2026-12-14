@@ -262,7 +262,7 @@
 
     {#if cfg.proto === 'pppoe'}
       <div class="form-row"><div class="lbl">Username<Help text="The PPPoE sign-in name from your ISP." /></div><div class="ctl"><input type="text" bind:value={cfg.username} style="width:min(300px,100%);min-width:0" disabled={$session.readOnly} /></div></div>
-      <div class="form-row"><div class="lbl">Password</div><div class="ctl"><PasswordInput bind:value={cfg.password} style="width:min(300px,100%);min-width:0" disabled={$session.readOnly} /></div></div>
+      <div class="form-row"><div class="lbl">Password</div><div class="ctl"><PasswordInput bind:value={cfg.password} style="width:min(300px,100%);min-width:0" disabled={$session.readOnly ?? false} /></div></div>
     {:else if cfg.proto === 'static'}
       <div class="form-row"><div class="lbl">IP address</div><div class="ctl"><input type="text" bind:value={cfg.ipaddr} placeholder="203.0.113.42" disabled={$session.readOnly} /></div></div>
       <div class="form-row"><div class="lbl">Subnet mask</div><div class="ctl"><input type="text" bind:value={cfg.netmask} disabled={$session.readOnly} /></div></div>

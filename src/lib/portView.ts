@@ -50,7 +50,8 @@ export function portActivity(
   for (const p of ports) {
     const total = (p.rxBytes ?? 0) + (p.txBytes ?? 0);
     totals[p.name] = total;
-    active[p.name] = p.up && prevTotals[p.name] != null && total > prevTotals[p.name];
+    const prev = prevTotals[p.name];
+    active[p.name] = p.up && prev != null && total > prev;
   }
   return { active, totals };
 }

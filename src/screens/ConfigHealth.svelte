@@ -121,7 +121,7 @@
   async function applyAllSafeFixes() {
     if (!report || $session.readOnly) return;
     const targets = findings.filter((f) => f.fixable && !f.allowPassphraseInput);
-    const passReady = findings.filter((f) => f.fixable && f.allowPassphraseInput && passphraseById[f.id]?.trim().length >= 12);
+    const passReady = findings.filter((f) => f.fixable && f.allowPassphraseInput && (passphraseById[f.id]?.trim().length ?? 0) >= 12);
     const allToRun = [...targets, ...passReady];
     if (!allToRun.length) {
       if (findings.some((f) => f.allowPassphraseInput)) {
@@ -135,16 +135,16 @@
     try {
       const res = await applyAuditFixes(allToRun, {
         gatewayIp: report.gatewayIp,
-        localIp: report.localIp,
+        ...(report.localIp !== undefined ? { localIp: report.localIp } : {}),
         choices: choiceById,
         passphrases: passphraseById
       });
       if (res.applied > 0 && res.failed.length === 0) {
         toast(`Applied ${res.applied} fix${res.applied === 1 ? '' : 'es'} across your network.`, 'success');
       } else if (res.applied > 0 && res.failed.length > 0) {
-        toast(`Applied ${res.applied}; ${res.failed.length} failed (${res.failed[0].error}).`, 'info');
+        toast(`Applied ${res.applied}; ${res.failed.length} failed (${res.failed[0]!.error}).`, 'info');
       } else if (res.failed.length > 0) {
-        toast(res.failed[0].error, 'error');
+        toast(res.failed[0]!.error, 'error');
       }
       await scan();
     } finally {
@@ -201,7 +201,7 @@
 
   async function runSingleFix(f: AuditFinding) {
     if (!report || $session.readOnly || fixing) return;
-    if (f.allowPassphraseInput && (!passphraseById[f.id] || passphraseById[f.id].trim().length < 12)) {
+    if (f.allowPassphraseInput && (!passphraseById[f.id] || passphraseById[f.id]!.trim().length < 12)) {
       toast('Enter or generate a passphrase of at least 12 characters first.', 'error');
       return;
     }
@@ -210,12 +210,12 @@
     try {
       const res = await applyAuditFixes([f], {
         gatewayIp: report.gatewayIp,
-        localIp: report.localIp,
+        ...(report.localIp !== undefined ? { localIp: report.localIp } : {}),
         choices: choiceById,
         passphrases: passphraseById
       });
       if (res.failed.length) {
-        toast(res.failed[0].error, 'error');
+        toast(res.failed[0]!.error, 'error');
       } else {
         const extra = res.outOfSyncIps.length
           ? ` (${res.outOfSyncIps.length} Adopted AP marked Out of sync)`
@@ -237,16 +237,16 @@
     try {
       const res = await applyAuditFixes(selectedList, {
         gatewayIp: report.gatewayIp,
-        localIp: report.localIp,
+        ...(report.localIp !== undefined ? { localIp: report.localIp } : {}),
         choices: choiceById,
         passphrases: passphraseById
       });
       if (res.applied > 0 && res.failed.length === 0) {
         toast(`Applied ${res.applied} fix${res.applied === 1 ? '' : 'es'} cleanly.`, 'success');
       } else if (res.applied > 0 && res.failed.length > 0) {
-        toast(`Applied ${res.applied}; ${res.failed.length} failed (${res.failed[0].error}).`, 'info');
+        toast(`Applied ${res.applied}; ${res.failed.length} failed (${res.failed[0]!.error}).`, 'info');
       } else if (res.failed.length > 0) {
-        toast(res.failed[0].error, 'error');
+        toast(res.failed[0]!.error, 'error');
       }
       await scan();
     } finally {

@@ -41,16 +41,16 @@ async function run(command: string, params: string[], timeoutMs = 15_000, client
 }
 
 // `apk list --installed` -> "flux-full-0.1.16-r1 noarch {flux} (GPL-3.0-or-later) [installed]"
-function parseApkInstalled(out: string) {
-  return out.split('\n').map((l) => l.trim().match(/^(flux(?:-full|-mesh)?)-(\d\S*)\s/)).filter((m): m is RegExpMatchArray => !!m && OURS.includes(m[1]))
-    .map((m) => ({ name: m[1], version: m[2] }));
+function parseApkInstalled(out: string) { // capture groups 1 and 2 are mandatory
+  return out.split('\n').map((l) => l.trim().match(/^(flux(?:-full|-mesh)?)-(\d\S*)\s/)).filter((m): m is RegExpMatchArray => !!m && OURS.includes(m[1]!))
+    .map((m) => ({ name: m[1]!, version: m[2]! }));
 }
 // `apk list --upgradable` -> "flux-0.1.17-r1 noarch {…} (…) [upgradable from: flux-0.1.16-r1]"
 export function parseApkUpgradable(out: string): UpdateItem[] {
   const items: UpdateItem[] = [];
   for (const line of out.split('\n')) {
-    const m = line.trim().match(/^(flux(?:-full|-mesh)?)-(\d\S*)\s.*\[upgradable from:\s*(\S+?)\]/);
-    if (m && m[3].startsWith(m[1] + '-')) items.push({ name: m[1], to: m[2], from: m[3].slice(m[1].length + 1) });
+    const m = line.trim().match(/^(flux(?:-full|-mesh)?)-(\d\S*)\s.*\[upgradable from:\s*(\S+?)\]/); // groups 1-3 are mandatory when the regex matches
+    if (m && m[3]!.startsWith(m[1]! + '-')) items.push({ name: m[1]!, to: m[2]!, from: m[3]!.slice(m[1]!.length + 1) });
   }
   return items;
 }
@@ -379,7 +379,7 @@ export interface FleetApplyResult {
   beaconSucceeded: string[];
   beaconFailed: { ip: string; name: string; error: string }[];
   gatewayUpdated: boolean;
-  gatewayError?: string;
+  gatewayError?: string | undefined;
 }
 
 /** Compare OpenWrt/apk version strings numerically (e.g. '0.1.4-r1' vs '0.1.0-r1'). */
@@ -470,7 +470,7 @@ async function syncFleetCheckSnapshots(opts: { forceRefresh?: boolean } = {}): P
       defaultUbusClient.call<{ nodes?: any[] }>('flux.mesh', 'nodes', { refresh: false }).catch(() => ({ nodes: [] }))
     ]);
     if (boardRes?.hostname) gwHostname = String(boardRes.hostname);
-    if (lanRes?.values?.ipaddr) gwIp = String(lanRes.values.ipaddr).split('/')[0];
+    if (lanRes?.values?.ipaddr) gwIp = String(lanRes.values.ipaddr).split('/')[0]!; // split() always yields at least one element
     rawNodes = Array.isArray(nodesRes?.nodes) ? nodesRes.nodes : [];
   } catch { /* non-mesh standalone or unreachable */ }
 
@@ -504,7 +504,7 @@ async function syncFleetCheckSnapshots(opts: { forceRefresh?: boolean } = {}): P
         try {
           check = await checkForUpdate(getBeaconClient(ip));
           checkedAt = check.problem ? checkedAt : Date.now();
-          if (!check.problem) cache[ip] = { check, checkedAt };
+          if (!check.problem) cache[ip] = { check, checkedAt: checkedAt! }; // set to Date.now() on the previous line when no problem
         } catch {
           /* keep cached or mdns hint */
         }

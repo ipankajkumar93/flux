@@ -107,7 +107,7 @@ export async function loadLan(client: UbusClient = defaultUbusClient): Promise<L
   const nv = n?.values ?? {};
   const dv = d?.values ?? {};
   const raw = String((Array.isArray(nv.ipaddr) ? nv.ipaddr[0] : nv.ipaddr) ?? '192.168.1.1');
-  const [addr, prefix] = raw.split('/');
+  const [addr, prefix] = raw.split('/') as [string, string | undefined]; // split always yields >=1 part
   const opts = toArr(dv.dhcp_option);
   const opt6 = opts.find((o) => o.startsWith('6,'));
   return {
@@ -145,8 +145,8 @@ export async function saveLan(c: LanCfg, client: UbusClient = defaultUbusClient)
     throw new Error(`LAN subnet ${c.ipaddr} overlaps ${clash.source} (${clash.ip}). Choose a non-overlapping subnet.`);
   }
   const prevRaw = text(netVals.lan?.ipaddr);
-  const prevIp = prevRaw.split('/')[0].trim();
-  const prevMask = prevRaw.includes('/') ? prefixToMask(+prevRaw.split('/')[1]) : (text(netVals.lan?.netmask) || '255.255.255.0');
+  const prevIp = prevRaw.split('/')[0]!.trim(); // split always yields >=1 part
+  const prevMask = prevRaw.includes('/') ? prefixToMask(+prevRaw.split('/')[1]!) : (text(netVals.lan?.netmask) || '255.255.255.0');
   const expectIpChange = Boolean(prevIp && (prevIp !== c.ipaddr.trim() || prevMask !== c.netmask.trim()));
 
   // Touch network.lan only when the address really changes: rewriting it reloads netifd and, on

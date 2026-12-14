@@ -23,7 +23,7 @@
           method: 'call',
           params: [getSession(), 'system', 'board', {}]
         }),
-        signal: ctl?.signal
+        signal: ctl?.signal ?? null
       });
       if (!res.ok) return false;
       const json = await res.json();

@@ -142,8 +142,8 @@
       const wantDisableSvc = disableServices;
       startRollbackConfirm('Wired Access Point mode', {
         timeout: 90,
-        newIp,
-        confirmQuery: wantDisableSvc ? { ap_svc: 'off' } : undefined,
+        ...(newIp !== undefined ? { newIp } : {}),
+        ...(wantDisableSvc ? { confirmQuery: { ap_svc: 'off' } } : {}),
         onKeep: () => {
           void finalizeApServices(wantDisableSvc).then(() => load());
         },
@@ -178,8 +178,8 @@
         const wantDisableSvc = disableServices;
         startRollbackConfirm(`Wireless WDS Bridge to ${chosen.ssid}`, {
           timeout: 90,
-          newIp,
-          confirmQuery: wantDisableSvc ? { ap_svc: 'off' } : undefined,
+          ...(newIp !== undefined ? { newIp } : {}),
+          ...(wantDisableSvc ? { confirmQuery: { ap_svc: 'off' } } : {}),
           onKeep: () => {
             void finalizeApServices(wantDisableSvc).then(() => load());
           },
@@ -206,7 +206,7 @@
     try {
       await applyRouterMode(st, restoreIp, restoreMask);
       const newIp = restoreIp.trim() !== st.lanIp ? restoreIp.trim() : undefined;
-      startRollbackConfirm('Gateway mode', { timeout: 90, newIp, onKeep: () => void load(), onRevert: () => void load() });
+      startRollbackConfirm('Gateway mode', { timeout: 90, ...(newIp !== undefined ? { newIp } : {}), onKeep: () => void load(), onRevert: () => void load() });
     } catch (e: any) {
       toast(e?.message || 'Could not restore Gateway mode.', 'error');
     } finally {
@@ -286,7 +286,7 @@
           <div class="form-row"><div class="lbl">Router address</div><div class="ctl"><input type="text" class="mono" bind:value={lanIp} placeholder="192.168.1.2" disabled={$session.readOnly} /><span class="hint">Pick an unused IP on your Gateway’s subnet</span></div></div>
           <div class="form-row"><div class="lbl">Subnet mask</div><div class="ctl"><input type="text" class="mono" bind:value={lanNetmask} disabled={$session.readOnly} /></div></div>
           <div class="form-row"><div class="lbl">Gateway address</div><div class="ctl"><input type="text" class="mono" bind:value={lanGateway} placeholder="192.168.1.1" disabled={$session.readOnly} /></div></div>
-          <div class="form-row"><div class="lbl">DNS server(s)</div><div class="ctl"><TagInput bind:value={lanDns} sep=", " placeholder="192.168.1.1" validate={(v) => isIpv4(v) || isIpv6(v)} disabled={$session.readOnly} /></div></div>
+          <div class="form-row"><div class="lbl">DNS server(s)</div><div class="ctl"><TagInput bind:value={lanDns} sep=", " placeholder="192.168.1.1" validate={(v) => isIpv4(v) || isIpv6(v)} disabled={$session.readOnly ?? false} /></div></div>
         {/if}
 
         <div class="form-row">

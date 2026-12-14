@@ -6,7 +6,7 @@
   import { QUICK_PAGES, pageMeta, navToneFor, buildPageSearchText, matchesQuery, type NavTone } from '../lib/nav';
   import { plugins } from '../lib/plugins';
 
-  interface Cmd { label: string; sub?: string; searchText: string; icon: string; tone: NavTone; cat: string; run: () => void; }
+  interface Cmd { label: string; sub?: string | undefined; searchText: string; icon: string; tone: NavTone; cat: string; run: () => void; }
 
   const pages: Cmd[] = QUICK_PAGES.map((p) => {
     const meta = pageMeta(p.id);
@@ -75,7 +75,7 @@
     if (e.key === 'Escape') paletteOpen.set(false);
     else if (e.key === 'ArrowDown') { e.preventDefault(); active = Math.min(filtered.length - 1, active + 1); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(0, active - 1); }
-    else if (e.key === 'Enter') { e.preventDefault(); if (filtered[active]) run(filtered[active]); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (filtered[active]) run(filtered[active]!); } // truthiness checked just before
   }
 
   onMount(() => {

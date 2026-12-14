@@ -19,7 +19,7 @@
   let busy = false;
 
   let showAdd = false;
-  let nProvider = DDNS_PROVIDERS[0].value;
+  let nProvider = DDNS_PROVIDERS[0]!.value;
   let nHost = '';
   let nUser = '';
   let nPass = '';
@@ -29,7 +29,7 @@
     try {
       state = await loadDdns();
       if (state.providers.length && !state.providers.some((p) => p.value === nProvider)) {
-        nProvider = state.providers[0].value;
+        nProvider = state.providers[0]!.value;
       }
       error = '';
     }

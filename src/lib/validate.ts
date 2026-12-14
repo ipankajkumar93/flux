@@ -273,7 +273,7 @@ export function isSsidValid(s: string): boolean {
 export function isPortOrRange(s: string): boolean {
   const m = s.trim().match(/^(\d{1,5})(?:[-:](\d{1,5}))?$/);
   if (!m) return false;
-  const a = +m[1], b = m[2] === undefined ? a : +m[2];
+  const a = +m[1]!, b = m[2] === undefined ? a : +m[2]; // group 1 is mandatory in the regex
   return a >= 1 && b <= 65535 && a <= b;
 }
 

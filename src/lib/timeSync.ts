@@ -17,7 +17,7 @@ export interface ClockSyncResult {
   status: 'ok' | 'corrected' | 'needs_sync' | 'clock_suspect' | 'readonly_blocked' | 'mismatch' | 'error';
   state?: RouterTimeState;
   previousEpochSec?: number;
-  currentEpochSec?: number;
+  currentEpochSec?: number | undefined;
   driftSec?: number;
   message: string;
 }

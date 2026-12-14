@@ -148,6 +148,7 @@
 
   function toggleRadio(ssidIdx: number, radioId: string) {
     const target = form.ssids[ssidIdx];
+    if (!target) return;
     const has = target.radios.includes(radioId);
     const next = has ? target.radios.filter((r) => r !== radioId) : [...target.radios, radioId];
     form.ssids = form.ssids.map((s, i) => (i === ssidIdx ? { ...s, radios: next } : s));
@@ -234,7 +235,7 @@
 
   async function handleApply() {
     if (validation.errors.length) {
-      toast.error(validation.errors[0]);
+      toast.error(validation.errors[0]!); // errors.length checked just before
       return;
     }
     busy = true;

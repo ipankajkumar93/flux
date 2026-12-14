@@ -71,21 +71,22 @@
   function dirty(i: number) {
     return originals[i] && JSON.stringify(guests[i]) !== JSON.stringify(originals[i]);
   }
+  // Indices i come from the {#each guests} rows or the bounded loops below, so guests[i] exists (originals[i] is checked via !o).
   function keyDirty(i: number): boolean {
     const o = originals[i];
-    return !o || guests[i].key !== o.key || o.encryption === 'none' || o.encryption === 'owe';
+    return !o || guests[i]!.key !== o.key || o.encryption === 'none' || o.encryption === 'owe';
   }
   async function apply(i: number): Promise<boolean> {
-    if (!isSsidValid(guests[i].ssid)) { toast('Guest Wi-Fi name must be 1–32 bytes', 'error'); return false; }
-    const bad = keyProblem(guests[i].encryption, guests[i].key, guests[i].band, keyDirty(i));
+    if (!isSsidValid(guests[i]!.ssid)) { toast('Guest Wi-Fi name must be 1–32 bytes', 'error'); return false; }
+    const bad = keyProblem(guests[i]!.encryption, guests[i]!.key, guests[i]!.band, keyDirty(i));
     if (bad) { toast(bad, 'error'); return false; }
     busy = true;
     try {
-      await saveGuest(guests[i]);
-      const snap = { ...guests[i] };
+      await saveGuest(guests[i]!);
+      const snap = { ...guests[i]! };
       originals[i] = snap;
       originals = originals;
-      startRollbackConfirm('Guest network ' + guests[i].bandLabel, {
+      startRollbackConfirm('Guest network ' + guests[i]!.bandLabel, {
         onKeep: () => { originals[i] = snap; originals = originals; },
         onRevert: load
       });
@@ -122,7 +123,7 @@
         onRevert: load
       });
     } catch (e: any) {
-      guests = guests.map((g, i) => ({ ...g, disabled: prev[i] }));
+      guests = guests.map((g, i) => ({ ...g, disabled: prev[i]! })) // prev was mapped from guests, same length;
       toast(e?.message || 'Could not update guest networks', 'error');
     } finally {
       busy = false;
@@ -206,27 +207,27 @@
         <div class="gc-top"><b>{g.ssid || 'Guest'} · {g.bandLabel}</b>
           <div style="display:flex;align-items:center;gap:8px">
             <button class="btn icon-only" type="button" on:click={() => (qrGuest = g)} title="Share QR Code"><Icon name="i-qr" size={14} /></button>
-            <label class="toggle"><input type="checkbox" checked={!g.disabled} disabled={$session.readOnly} on:change={(e) => { guests[i].disabled = !e.currentTarget.checked; guests = guests; }} /><span class="track"></span><span class="knob"></span></label>
+            <label class="toggle"><input type="checkbox" checked={!g.disabled} disabled={$session.readOnly} on:change={(e) => { guests[i]!.disabled = !e.currentTarget.checked; guests = guests; }} /><span class="track"></span><span class="knob"></span></label>
           </div>
         </div>
         <div class="form-row" style="grid-template-columns:1fr;padding:6px 0;border:0;gap:6px">
           <div class="lbl">Network name (SSID)<Help text="The guest Wi-Fi name visitors see and join." /></div>
-          <input type="text" bind:value={guests[i].ssid} disabled={$session.readOnly} />
+          <input type="text" bind:value={guests[i]!.ssid} disabled={$session.readOnly} />
         </div>
         <div class="form-row" style="grid-template-columns:1fr;padding:6px 0;border:0;gap:6px">
           <div class="lbl">Security</div>
-          <select bind:value={guests[i].encryption} disabled={$session.readOnly}>
+          <select bind:value={guests[i]!.encryption} disabled={$session.readOnly}>
             {#each bandEncOptions(g.band, g.encryption) as o}<option value={o.v}>{o.label}</option>{/each}
           </select>
         </div>
         {#if g.encryption !== 'none' && g.encryption !== 'owe'}
           <div class="form-row" style="grid-template-columns:1fr;padding:6px 0;border:0;gap:6px">
             <div class="lbl">Password <span class="strength" style="color:{st.color};margin-left:6px">{st.label}</span></div>
-            <PasswordInput bind:value={guests[i].key} policy={true} style="width:100%" disabled={$session.readOnly} oninput={() => { guests = guests; }} />
+            <PasswordInput bind:value={guests[i]!.key} policy={true} style="width:100%" disabled={$session.readOnly ?? false} oninput={() => { guests = guests; }} />
           </div>
         {/if}
         <div class="gc-meta">
-          <label class="followlbl"><input type="checkbox" bind:checked={guests[i].isolate} disabled={$session.readOnly} /> Client isolation</label>
+          <label class="followlbl"><input type="checkbox" bind:checked={guests[i]!.isolate} disabled={$session.readOnly} /> Client isolation</label>
           <Help text="When on, guest devices can't see or talk to each other — only the internet." />
         </div>
         {#if !$session.readOnly}

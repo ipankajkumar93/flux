@@ -93,10 +93,10 @@
 
   function apRoleCls(ip: string): string {
     return apRoleClass(fleetBeacons, ip, {
-      ip: lastFleetSnap?.gatewayIp,
-      role: lastFleetSnap?.meshRole,
-      mode: lastFleetSnap?.meshMode,
-      controllerIp: lastFleetSnap?.controllerIp
+      ...(lastFleetSnap?.gatewayIp !== undefined ? { ip: lastFleetSnap.gatewayIp } : {}),
+      ...(lastFleetSnap?.meshRole !== undefined ? { role: lastFleetSnap.meshRole } : {}),
+      ...(lastFleetSnap?.meshMode !== undefined ? { mode: lastFleetSnap.meshMode } : {}),
+      ...(lastFleetSnap?.controllerIp !== undefined ? { controllerIp: lastFleetSnap.controllerIp } : {})
     });
   }
 
@@ -787,11 +787,11 @@
             {:else if np.state === 'locked'}
               <div class="pp-msg">
                 <span>Sign in to <b>{portPage?.name}</b> to see its ports.</span>
-                <button type="button" class="btn sm primary" on:click={() => signInNode(portPage.ip)}>Sign in</button>
+                <button type="button" class="btn sm primary" on:click={() => signInNode(portPage!.ip)}>Sign in</button>
               </div>
             {:else if np.state === 'error' || !np.ports.length}
               <div class="pp-msg"><span>{np.state === 'error' ? `Could not read the ports of ${portPage?.name}.` : `${portPage?.name} reports no physical ports.`}</span>
-                <button type="button" class="btn sm" on:click={() => loadNodePorts(portPage.ip, true)}>Retry</button></div>
+                <button type="button" class="btn sm" on:click={() => loadNodePorts(portPage!.ip, true)}>Retry</button></div>
             {:else}
               <PortRack ports={np.ports} active={np.active} labelForMac={clientLabelForMac} />
             {/if}
@@ -993,7 +993,7 @@
         {:else if selClient}
           {@const macKey = selClient.mac.toUpperCase()}
           {@const ap = apInfoFor(selClient.mac)}
-          {@const badges = getDeviceStatusBadges({ blocked: blockedByMac[macKey], parental: parentalByMac[macKey], bandwidth: bwByMac[macKey] })}
+          {@const badges = getDeviceStatusBadges({ blocked: blockedByMac[macKey] ?? false, parental: parentalByMac[macKey] ?? null, bandwidth: bwByMac[macKey] ?? null })}
           <div class="big"><div class="devicon"><Icon name={selClient.kind} size={24} /></div><div><b>{selClient.name}</b><div class="m mono">{selClient.mac}</div></div></div>
           <div class="ro-box" style="width:100%">
             <div class="ro-row"><span class="ro-tag">AP / Node</span><span class="ro-val">{ap?.apName || gatewayApLabel}</span></div>
@@ -1041,7 +1041,7 @@
           {#each filtered as c}
             {@const macKey = c.mac.toUpperCase()}
             {@const ap = apInfoFor(c.mac)}
-            {@const badges = getDeviceStatusBadges({ blocked: blockedByMac[macKey], parental: parentalByMac[macKey], bandwidth: bwByMac[macKey] })}
+            {@const badges = getDeviceStatusBadges({ blocked: blockedByMac[macKey] ?? false, parental: parentalByMac[macKey] ?? null, bandwidth: bwByMac[macKey] ?? null })}
             <tr class:sel={$inspectedDeviceMac?.toUpperCase() === macKey} on:click={() => { inspectedDeviceMac.set(c.mac); }}>
               <td>
                 <div class="cname">

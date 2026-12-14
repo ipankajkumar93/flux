@@ -24,7 +24,7 @@ export interface ConnectedHost {
 
 export interface PortLinkState {
   link: boolean;
-  speed?: string;
+  speed?: string | undefined;
 }
 
 export interface SegmentsSnapshot {
@@ -240,7 +240,7 @@ export async function loadSegmentsSnapshot(editingSlug?: string): Promise<Segmen
   // Recompute mgmtVlanId from the detected mgmt interface if it differs from 'lan'
   const mgmtNetDev = text(uci.network?.[mgmtIfaceName]?.device || uci.network?.[mgmtIfaceName]?.ifname);
   const mgmtVm = mgmtNetDev.match(/\.(\d+)$/);
-  const mgmtVlanId = mgmtVm ? +mgmtVm[1] : inventory.mgmtVlanId;
+  const mgmtVlanId = mgmtVm?.[1] ? +mgmtVm[1] : inventory.mgmtVlanId;
   const mgmtRow = inventory.vlanRows.find((r) => mgmtVlanId !== null && r.vlan === mgmtVlanId);
   const mgmtUntaggedPorts = mgmtRow
     ? Object.entries(mgmtRow.ports).filter(([, m]) => m === 'untagged').map(([p]) => p)
@@ -349,7 +349,7 @@ export async function stageUciOps(ops: UciOp[]): Promise<void> {
   const results = await callBatch(reqs);
   // rpcd answers UBUS_STATUS_NOT_FOUND (4) when deleting an option/section that is already gone
   // (verified on 25.12.6). For a delete that is the desired end state, not a failure.
-  const failed = results.find((r, i) => !r.ok && !(ops[i].op === 'delete' && r.error?.code === 4));
+  const failed = results.find((r, i) => !r.ok && !(ops[i]?.op === 'delete' && r.error?.code === 4));
   if (failed && !failed.ok) {
     throw failed.error;
   }
@@ -383,8 +383,8 @@ export async function applyWithRollback(
   startRollbackConfirm(label, {
     timeout: routerSec - 10,
     configs: opts.configs ?? ['network', 'dhcp', 'wireless', 'firewall'],
-    onKeep: opts.onKeep,
-    onRevert: opts.onRevert
+    ...(opts.onKeep && { onKeep: opts.onKeep }),
+    ...(opts.onRevert && { onRevert: opts.onRevert })
   });
 }
 

@@ -5,7 +5,7 @@ import { getBoard } from './net';
 import { capabilities, hasUbusMethod } from './capabilities';
 import { rebootingState } from './stores';
 
-export interface FwInfo { model: string; firmware: string; target?: string; }
+export interface FwInfo { model: string; firmware: string; target?: string | undefined; }
 
 export async function firmwareInfo(): Promise<FwInfo> {
   const b = await getBoard();

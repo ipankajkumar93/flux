@@ -16,7 +16,8 @@ Baseline and Definition of Done: `openwrt-ui-quality` (`references/definition-of
   Not Vitest. Don't add a test framework without the user's approval.
 - Tests: `tests/*.test.ts`. Mock router for tests: `tests/helpers/mockRouter.ts`. Dev/demo mock:
   `src/lib/mockUbus.ts` (stateful, gated by `VITE_MOCK`, tree-shaken from router builds).
-- Not set up yet (log needs in `AUDIT/TECH_DEBT.md`, don't silently add them): ESLint, Playwright E2E,
+- Lint: ESLint 10 flat config + Prettier 3 (`npm run lint:changed`, ratchet; see openwrt-ui-quality §6).
+- Not set up yet (log needs in `AUDIT/TECH_DEBT.md`, don't silently add them): Playwright E2E,
   component tests, coverage gate, `tests/hil/` harness.
 
 ## Writing tests

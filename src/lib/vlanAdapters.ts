@@ -90,7 +90,7 @@ export const SwconfigVlanAdapter: VlanAdapter = {
       const ports: Record<string, PortMode> = {};
       for (const entry of toArr(s.ports)) {
         const m = entry.match(/^(\d+)(t?)$/);
-        if (!m) continue;
+        if (!m?.[1]) continue;
         ports[m[1]] = m[2] === 't' ? 'tagged' : 'untagged';
       }
       out.push({
@@ -198,7 +198,7 @@ export function detectSwitchInventory(
       mainLanIface,
       mainLanDevice,
       mainLanPorts,
-      mgmtVlanId: vm ? +vm[1] : null
+      mgmtVlanId: vm?.[1] ? +vm[1] : null
     };
   }
 
@@ -221,7 +221,7 @@ export function detectSwitchInventory(
       mainLanIface,
       mainLanDevice,
       mainLanPorts,
-      mgmtVlanId: vm ? +vm[1] : (dsaVlans[0]?.vlan ?? null)
+      mgmtVlanId: vm?.[1] ? +vm[1] : (dsaVlans[0]?.vlan ?? null)
     };
   }
 

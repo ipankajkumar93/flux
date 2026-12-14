@@ -204,8 +204,9 @@
     return 2;
   }
   $: mergedByMac = Object.fromEntries(clients.map((c) => [c.mac.toUpperCase(), mergedLimits(controls, c.mac)]));
+  // mergedByMac has an entry for every client mac (built from the same list), so the lookups are defined.
   $: sortedClients = [...clients].sort(
-    (a, b) => ruleRank(mergedByMac[a.mac.toUpperCase()]) - ruleRank(mergedByMac[b.mac.toUpperCase()]) || a.name.localeCompare(b.name)
+    (a, b) => ruleRank(mergedByMac[a.mac.toUpperCase()]!) - ruleRank(mergedByMac[b.mac.toUpperCase()]!) || a.name.localeCompare(b.name)
   );
   $: filteredClients = !devQuery.trim()
     ? sortedClients
@@ -387,7 +388,7 @@
           {@const macKey = c.mac.toUpperCase()}
           {@const rowAp = apByMac[macKey] || ''}
           {@const merged = mergedByMac[macKey]}
-          {@const rowBadges = getDeviceStatusBadges({ blocked: merged?.blocked, parental: merged?.parental, bandwidth: merged?.bw })}
+          {@const rowBadges = getDeviceStatusBadges({ blocked: merged?.blocked ?? false, parental: merged?.parental ?? null, bandwidth: merged?.bw ?? null })}
           <button class="devrow2" class:sel={c.id === selId} on:click={() => select(c)}>
             <span class="ic"><Icon name={c.kind} size={18} /></span>
             <span class="dn">
@@ -421,7 +422,7 @@
           {@const flowOffloading = Boolean(controls[selOwner]?.flowOffloading)}
           {@const selAp = apByMac[selMacU] || ''}
           {@const selMerged = mergedByMac[selMacU]}
-          {@const selBadges = getDeviceStatusBadges({ blocked: selMerged?.blocked, parental: selMerged?.parental, bandwidth: selMerged?.bw })}
+          {@const selBadges = getDeviceStatusBadges({ blocked: selMerged?.blocked ?? false, parental: selMerged?.parental ?? null, bandwidth: selMerged?.bw ?? null })}
           <div class="detail big" style="display:flex;gap:13px;align-items:center;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--line-soft);margin-bottom:6px">
             <div class="devicon"><Icon name={sel.kind} size={24} /></div>
             <div style="min-width:0;flex:1 1 200px">

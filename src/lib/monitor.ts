@@ -13,7 +13,7 @@ export interface MonitorTools {
   iperf3: boolean;
   cli: boolean;
   http: boolean;
-  curl?: boolean;
+  curl?: boolean | undefined;
   ping: boolean;
 }
 
@@ -23,7 +23,7 @@ export interface SpeedJobState {
   ok?: boolean;
   error?: string;
   result?: SpeedTestResult | null;
-  ts?: number;
+  ts?: number | undefined;
 }
 
 export interface MonitorConfig {
@@ -43,7 +43,7 @@ export interface WanEvent {
   action: 'down' | 'up';
   ip: string;
   durationSec: number;
-  latencyMs?: number;
+  latencyMs?: number | undefined;
   anyWanUp?: number | boolean;
   source?: 'hotplug' | 'probe';
 }
@@ -228,7 +228,7 @@ export function summarizeDowntime(events: WanEvent[], nowSec = Math.floor(Date.n
 
   let availabilityPct: number | null = null;
   if (ordered.length > 0) {
-    const windowStart = Math.min(ordered[0].ts, nowSec - 60);
+    const windowStart = Math.min(ordered[0]!.ts, nowSec - 60);
     const span = Math.max(1, nowSec - windowStart);
     availabilityPct = Math.max(0, Math.min(100, ((span - totalDowntimeSec) / span) * 100));
   }

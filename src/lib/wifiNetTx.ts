@@ -14,11 +14,12 @@ export function generateWifiPassphrase(): string {
   const special = '@#$%&+-_:=!';
   const all = lower + upper + digits;
   const b = crypto.getRandomValues(new Uint8Array(12));
+  // b holds 12 bytes, so indexes 0-3 are in range.
   return [
-    upper[b[0] % upper.length],
-    lower[b[1] % lower.length],
-    digits[b[2] % digits.length],
-    special[b[3] % special.length],
+    upper[b[0]! % upper.length],
+    lower[b[1]! % lower.length],
+    digits[b[2]! % digits.length],
+    special[b[3]! % special.length],
     ...Array.from(b.slice(4), (v) => all[v % all.length])
   ].join('');
 }

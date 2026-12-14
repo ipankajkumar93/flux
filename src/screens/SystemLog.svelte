@@ -61,7 +61,8 @@
       const arp: typeof arpRows = [];
       for (const line of String(arpRes?.data || '').split('\n').slice(1)) {
         const c = line.trim().split(/\s+/);
-        if (c.length >= 6) arp.push({ ip: c[0], flags: c[2], mac: c[3].toUpperCase(), dev: c[5] });
+        // c.length >= 6 guarantees indexes 0..5 exist.
+        if (c.length >= 6) arp.push({ ip: c[0]!, flags: c[2]!, mac: c[3]!.toUpperCase(), dev: c[5]! });
       }
       arpRows = arp;
       const rts: typeof routes = [];

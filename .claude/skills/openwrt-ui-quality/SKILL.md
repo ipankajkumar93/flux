@@ -61,7 +61,9 @@ other skills point here and do not repeat these rules.
 
 ## 6. Code quality (examples: `references/code-quality.md`)
 - Strict TS. No new `any`/`@ts-ignore` without a one-line written justification. 0 errors and
-  0 warnings from `npm run check`. ESLint is not set up yet; once it is, 0 lint warnings too.
+  0 warnings from `npm run check` (strict flags incl. noUncheckedIndexedAccess and exactOptionalPropertyTypes).
+  Lint ratchet: new files lint-clean and Prettier-formatted; changed files gain no ESLint problems
+  (`npm run lint:changed -- --backup AUDIT/.backup/U-xxx <files>`). Never reformat existing files.
 - Components under ~300 lines; logic in pure, tested `src/lib` helpers, not in components.
 - No dead code, unused imports or commented-out code in what you write or touch.
 - New Svelte code uses runes. When editing legacy `$:` code, follow its existing pattern within the file.

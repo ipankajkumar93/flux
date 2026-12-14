@@ -87,16 +87,18 @@ export function sha256Bytes(data: Uint8Array | string): Uint8Array {
 
   for (let off = 0; off < padLen; off += 64) {
     for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4, false);
+    // i - 16..i - 2 >= 0 and i < 64 = w.length: in range
     for (let i = 16; i < 64; i++) {
-      const s0 = ((w[i - 15] >>> 7) | (w[i - 15] << 25)) ^ ((w[i - 15] >>> 18) | (w[i - 15] << 14)) ^ (w[i - 15] >>> 3);
-      const s1 = ((w[i - 2] >>> 17) | (w[i - 2] << 15)) ^ ((w[i - 2] >>> 19) | (w[i - 2] << 13)) ^ (w[i - 2] >>> 10);
-      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+      const s0 = ((w[i - 15]! >>> 7) | (w[i - 15]! << 25)) ^ ((w[i - 15]! >>> 18) | (w[i - 15]! << 14)) ^ (w[i - 15]! >>> 3);
+      const s1 = ((w[i - 2]! >>> 17) | (w[i - 2]! << 15)) ^ ((w[i - 2]! >>> 19) | (w[i - 2]! << 13)) ^ (w[i - 2]! >>> 10);
+      w[i] = (w[i - 16]! + s0 + w[i - 7]! + s1) >>> 0;
     }
     let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
     for (let i = 0; i < 64; i++) {
       const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+      // i < 64 = K.length = w.length: in range
       const ch = (e & f) ^ (~e & g);
-      const temp1 = (h + S1 + ch + K[i] + w[i]) >>> 0;
+      const temp1 = (h + S1 + ch + K[i]! + w[i]!) >>> 0;
       const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
       const maj = (a & b) ^ (a & c) ^ (b & c);
       const temp2 = (S0 + maj) >>> 0;
@@ -117,7 +119,8 @@ export function sha256Bytes(data: Uint8Array | string): Uint8Array {
 export function sha256Hex(data: Uint8Array | string): string {
   const bytes = sha256Bytes(data);
   let hex = '';
-  for (let i = 0; i < bytes.length; i++) hex += bytes[i].toString(16).padStart(2, '0');
+  // i < bytes.length: in range
+  for (let i = 0; i < bytes.length; i++) hex += bytes[i]!.toString(16).padStart(2, '0');
   return hex;
 }
 
@@ -127,7 +130,8 @@ export function hmacSha256Hex(keyStr: string, msg: string): string {
   const ipad = new Uint8Array(64);
   const opad = new Uint8Array(64);
   for (let i = 0; i < 64; i++) {
-    const kb = i < k.length ? k[i] : 0;
+    // i < k.length checked in the ternary: in range
+    const kb = i < k.length ? k[i]! : 0;
     ipad[i] = kb ^ 0x36;
     opad[i] = kb ^ 0x5c;
   }
@@ -144,7 +148,8 @@ export function hmacSha256Hex(keyStr: string, msg: string): string {
 
 function b64EncBytes(bytes: Uint8Array): string {
   let bin = '';
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  // i < bytes.length: in range
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]!);
   return btoa(bin);
 }
 
@@ -178,7 +183,8 @@ function xorStream(bytes: Uint8Array, kEnc: string, salt: string): Uint8Array {
       block = sha256Bytes(`${kEnc}:${salt}:${blkIdx}`);
       blkIdx++;
     }
-    out[i] = bytes[i] ^ block[off];
+    // i < bytes.length, off < 32 = block length: in range
+    out[i] = bytes[i]! ^ block[off]!;
   }
   return out;
 }
@@ -211,7 +217,8 @@ export function randomHex(byteCount = 16): string {
     for (let i = 0; i < byteCount; i++) arr[i] = Math.floor(Math.random() * 256);
   }
   let hex = '';
-  for (let i = 0; i < arr.length; i++) hex += arr[i].toString(16).padStart(2, '0');
+  // i < arr.length: in range
+  for (let i = 0; i < arr.length; i++) hex += arr[i]!.toString(16).padStart(2, '0');
   return hex;
 }
 
@@ -281,7 +288,8 @@ export function decryptJoinV3(rawCode: string, pin: string, nowSec: number): Joi
 export function ipv4ToNum(ip: string): number {
   const p = String(ip || '').trim().split('.').map(Number);
   if (p.length !== 4 || p.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return 0;
-  return (((p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3]) >>> 0);
+  // p.length === 4 checked above: in range
+  return (((p[0]! << 24) | (p[1]! << 16) | (p[2]! << 8) | p[3]!) >>> 0);
 }
 
 export function numToIpv4(n: number): string {
@@ -346,8 +354,9 @@ export function generateSyncKey(): string {
   const buf = new Uint8Array(32);
   while (out.length < SYNC_KEY_LENGTH) {
     crypto.getRandomValues(buf);
+    // i < buf.length: in range
     for (let i = 0; i < buf.length && out.length < SYNC_KEY_LENGTH; i++) {
-      if (buf[i] < limit) out += SYNC_KEY_ALPHABET[buf[i] % n];
+      if (buf[i]! < limit) out += SYNC_KEY_ALPHABET[buf[i]! % n];
     }
   }
   return out.match(/.{1,4}/g)!.join('-');

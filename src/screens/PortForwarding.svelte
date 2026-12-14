@@ -74,7 +74,7 @@
   }
   function openNew() {
     editId = null;
-    pickPreset(PRESETS[0]);
+    pickPreset(PRESETS[0]!); // PRESETS is a fixed non-empty table
     destIp = ''; srcIp = ''; reflection = true;
     formOpen = true;
     formOrig = formSnap();
@@ -121,7 +121,7 @@
     if (!isPortOrRange(port)) { toast('Enter a valid external port (1–65535 or a-b)', 'error'); return false; }
     if (destPort.trim() && !isPortOrRange(destPort)) { toast('Enter a valid internal port', 'error'); return false; }
     if (!isIpv4(destIp)) { toast('Device address must be a valid IPv4 address', 'error'); return false; }
-    if (srcIp.trim() && !isIpv4(srcIp.split('/')[0])) { toast('Source IP must be a valid IPv4 address', 'error'); return false; }
+    if (srcIp.trim() && !isIpv4(srcIp.split('/')[0]!)) { toast('Source IP must be a valid IPv4 address', 'error'); return false; }
 
     // A preset's label only describes its own ports: if the ports or protocol were changed but the
     // name was left as the preset label, don't save "Minecraft" for e.g. 18443 -> 443.

@@ -93,10 +93,10 @@
       controls = await loadFleetControls(gatewayIp, snap?.beacons ?? []).catch(() => ({}));
       fleetBeacons = snap?.beacons ?? [];
       fleetSelf = {
-        ip: snap?.gatewayIp,
-        role: snap?.meshRole,
-        mode: snap?.meshMode,
-        controllerIp: snap?.controllerIp
+        ...(snap?.gatewayIp !== undefined ? { ip: snap.gatewayIp } : {}),
+        ...(snap?.meshRole !== undefined ? { role: snap.meshRole } : {}),
+        ...(snap?.meshMode !== undefined ? { mode: snap.meshMode } : {}),
+        ...(snap?.controllerIp !== undefined ? { controllerIp: snap.controllerIp } : {})
       };
       const fleetRow = snap?.devices.find((d) => d.mac.toUpperCase() === normMac) ?? null;
       const baseRow = list.find((d) => d.mac.toUpperCase() === normMac) ?? null;
@@ -124,10 +124,11 @@
       } else {
         // Known only from a Monitored AP's reservation (offline): show and edit it there.
         const res = Object.values(controls).find((r) => r.owner !== gatewayIp && r.reservations?.[normMac]);
-        row = res ? offlineReservationRow(res.reservations[normMac], res.owner) : null;
+        // find() above only matches a controls entry whose reservations[normMac] is truthy.
+        row = res ? offlineReservationRow(res.reservations[normMac]!, res.owner) : null;
       }
       // A device a Monitored AP routes takes its static IP + name from that AP's DHCP.
-      if (row) row = withNodeReservations([row], controls, gatewayIp)[0];
+      if (row) row = withNodeReservations([row], controls, gatewayIp)[0] ?? null;
       if (row) {
         draftName = row.name === row.mac ? '' : row.name;
         // Static reservations are IPv4 (dhcp host ip); an IPv6-only device starts with an empty field.

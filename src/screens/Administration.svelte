@@ -50,8 +50,8 @@
   $: schedTime = String(sched.hour).padStart(2, '0') + ':' + String(sched.minute).padStart(2, '0');
   function onSchedTime(e: Event) {
     const [h, m] = (e.target as HTMLInputElement).value.split(':');
-    sched.hour = Math.min(23, Math.max(0, +h || 0));
-    sched.minute = Math.min(59, Math.max(0, +m || 0));
+    sched.hour = Math.min(23, Math.max(0, +(h ?? '') || 0));
+    sched.minute = Math.min(59, Math.max(0, +(m ?? '') || 0));
   }
 
   let ntpOrig = '';
@@ -172,7 +172,7 @@
       startRollbackConfirm(want ? 'HTTPS redirect on' : 'HTTPS redirect off', {
         timeout: 120,
         configs: ['uhttpd'],
-        newProtocol: toHttps ? 'https:' : undefined,
+        ...(toHttps ? { newProtocol: 'https:' as const } : {}),
         warnings: toHttps
           ? ['This page moves to https://. If your browser warns about the router\'s self-signed certificate, accept it, then press Keep before the timer ends.']
           : [],
@@ -286,7 +286,7 @@
     <div class="panel-b">
       <div class="form-row"><div class="lbl">Enable NTP client</div><div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={ntpEnabled} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div></div>
       {#if ntpEnabled}
-        <div class="form-row"><div class="lbl">NTP servers<Help text="Time servers used to keep the router clock accurate." /></div><div class="ctl"><TagInput bind:value={ntpServers} sep=" " placeholder="0.openwrt.pool.ntp.org" disabled={$session.readOnly} /></div></div>
+        <div class="form-row"><div class="lbl">NTP servers<Help text="Time servers used to keep the router clock accurate." /></div><div class="ctl"><TagInput bind:value={ntpServers} sep=" " placeholder="0.openwrt.pool.ntp.org" disabled={$session.readOnly ?? false} /></div></div>
       {/if}
       {#if !$session.readOnly}<div class="form-actions"><button class="btn primary" on:click={applyNtp} disabled={busy}>Save NTP</button></div>{/if}
     </div>

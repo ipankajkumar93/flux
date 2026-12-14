@@ -108,11 +108,13 @@
         history.replaceState(null, '', `${location.pathname}${nextSearch ? `?${nextSearch}` : ''}${location.hash}`);
         startRollbackConfirm('Recent LAN / AP changes', {
           timeout: 90,
-          onKeep: disableApSvc
-            ? () => {
-                void import('../lib/apMode').then((m) => m.finalizeApServices(true));
+          ...(disableApSvc
+            ? {
+                onKeep: () => {
+                  void import('../lib/apMode').then((m) => m.finalizeApServices(true));
+                }
               }
-            : undefined
+            : {})
         });
       }
     }

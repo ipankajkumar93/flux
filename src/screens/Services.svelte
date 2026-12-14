@@ -234,9 +234,9 @@
 
 <Modal
   open={!!pending}
-  title={pending ? `${pending.action[0].toUpperCase()}${pending.action.slice(1)} ${pending.name}?` : ''}
+  title={pending ? `${pending.action.charAt(0).toUpperCase()}${pending.action.slice(1)} ${pending.name}?` : ''}
   message={pending?.message || ''}
-  confirmLabel={pending ? `${pending.action[0].toUpperCase()}${pending.action.slice(1)}` : 'Confirm'}
+  confirmLabel={pending ? `${pending.action.charAt(0).toUpperCase()}${pending.action.slice(1)}` : 'Confirm'}
   danger={pending?.action === 'stop' || pending?.action === 'disable'}
   busy={!!busy}
   onConfirm={async () => { if (pending) await act(pending.name, pending.action); }}

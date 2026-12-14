@@ -162,7 +162,7 @@ function parseCronLine(line: string): { schedule: string; command: string } | nu
   const t = line.trim();
   if (!t || t.startsWith('#') || /^[A-Za-z_][A-Za-z0-9_]*=/.test(t)) return null; // comment / VAR=value
   const m = t.match(CRON_LINE);
-  return m ? { schedule: m[1], command: m[2] } : null;
+  return m ? { schedule: m[1]!, command: m[2]! } : null; // both groups are mandatory in CRON_LINE
 }
 
 export async function loadCronTasks(client: UbusClient = defaultUbusClient): Promise<CronTask[]> {
@@ -199,7 +199,7 @@ export function mergeCrontab(current: string, tasks: Pick<CronTask, 'schedule' |
     const i = remaining.indexOf(normCron(`${p.schedule} ${p.command}`));
     if (i >= 0) { out.push(line); remaining.splice(i, 1); }
   }
-  while (out.length && !out[out.length - 1].trim()) out.pop();
+  while (out.length && !out[out.length - 1]!.trim()) out.pop(); // length checked just before
   out.push(...remaining);
   return out.length ? out.join('\n') + '\n' : '';
 }

@@ -19,7 +19,7 @@ export interface TxPowerOption {
 
 export interface WifiSsid {
   ifaceId: string;
-  ifname?: string;
+  ifname?: string | undefined;
   mode: string;
   network: string;
   ssid: string;
@@ -154,8 +154,8 @@ async function fetchRadioCaps(ifnameOrDev: string, client: UbusClient = defaultU
 
 export function txpowerRangeHint(radio: Pick<WifiRadio, 'txpowerOptions' | 'activeTxPower'>): string {
   if (radio.txpowerOptions.length) {
-    const min = radio.txpowerOptions[0].dbm;
-    const max = radio.txpowerOptions[radio.txpowerOptions.length - 1].dbm;
+    const min = radio.txpowerOptions[0]!.dbm; // length checked above
+    const max = radio.txpowerOptions[radio.txpowerOptions.length - 1]!.dbm;
     const activeNote = radio.activeTxPower != null ? ` · active: ${radio.activeTxPower} dBm` : '';
     return `Allowed by driver & region: ${min}–${max} dBm${activeNote}. Driver default uses the regulatory maximum.`;
   }
@@ -341,7 +341,7 @@ export async function saveWireless(
   opts: { radioOnly?: boolean } = {}
 ): Promise<void> {
   const tp = r.txpower.trim();
-  const maxAllowed = r.txpowerOptions.length ? r.txpowerOptions[r.txpowerOptions.length - 1].dbm : 30;
+  const maxAllowed = r.txpowerOptions.length ? r.txpowerOptions[r.txpowerOptions.length - 1]!.dbm : 30 /* length checked */;
   if (tp && (!/^\d+$/.test(tp) || Number(tp) > maxAllowed)) {
     throw new Error(`Transmit power must be a whole number from 0 to ${maxAllowed} dBm (or Driver default).`);
   }

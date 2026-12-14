@@ -1483,7 +1483,7 @@
                 {#if newGuestEnc !== 'none' && newGuestEnc !== 'owe'}
                   <div class="form-row">
                     <div class="lbl">Password<small>Leave blank to auto-generate</small></div>
-                    <div class="ctl"><PasswordInput id="ap-g-new-key" bind:value={newGuestKey} placeholder="Auto-generated strong password" policy={true} style="width:min(320px,100%)" disabled={$session.readOnly} /></div>
+                    <div class="ctl"><PasswordInput id="ap-g-new-key" bind:value={newGuestKey} placeholder="Auto-generated strong password" policy={true} style="width:min(320px,100%)" disabled={!!$session.readOnly} /></div>
                   </div>
                 {/if}
                 <div class="form-actions">
@@ -1545,7 +1545,7 @@
                   {#if g.encryption !== 'none' && g.encryption !== 'owe'}
                     <div class="form-row">
                       <div class="lbl">Password</div>
-                      <div class="ctl"><PasswordInput id="ap-g-key-{g.ifaceId}" bind:value={g.key} policy={true} style="width:min(320px,100%)" disabled={$session.readOnly} /></div>
+                      <div class="ctl"><PasswordInput id="ap-g-key-{g.ifaceId}" bind:value={g.key} policy={true} style="width:min(320px,100%)" disabled={!!$session.readOnly} /></div>
                     </div>
                   {/if}
                   <div class="form-row" style="border:0">
@@ -1587,7 +1587,7 @@
                 {#if iotCreateEnc !== 'none' && iotCreateEnc !== 'owe'}
                   <div class="form-row">
                     <div class="lbl">Password<small>Leave blank to auto-generate</small></div>
-                    <div class="ctl"><PasswordInput id="ap-iot-new-key" bind:value={iotCreateKey} placeholder="Auto-generated strong password" policy={true} style="width:min(320px,100%)" disabled={$session.readOnly} /></div>
+                    <div class="ctl"><PasswordInput id="ap-iot-new-key" bind:value={iotCreateKey} placeholder="Auto-generated strong password" policy={true} style="width:min(320px,100%)" disabled={!!$session.readOnly} /></div>
                   </div>
                 {/if}
                 <div class="form-row" style="border:0">
@@ -1674,7 +1674,7 @@
                   {#if n.encryption !== 'none' && n.encryption !== 'owe'}
                     <div class="form-row">
                       <div class="lbl">Password</div>
-                      <div class="ctl"><PasswordInput id="ap-iot-key-{n.ifaceId}" bind:value={n.key} policy={true} style="width:min(320px,100%)" disabled={$session.readOnly} /></div>
+                      <div class="ctl"><PasswordInput id="ap-iot-key-{n.ifaceId}" bind:value={n.key} policy={true} style="width:min(320px,100%)" disabled={!!$session.readOnly} /></div>
                     </div>
                   {/if}
                   <div class="form-row" style="border:0">
@@ -1738,7 +1738,7 @@
                 {#if allEncNew !== 'none' && allEncNew !== 'owe'}
                   <div class="form-row" style="border:0">
                     <div class="lbl">Password</div>
-                    <div class="ctl"><PasswordInput id="ap-all-key" bind:value={allKeyNew} placeholder="Minimum 12 characters" policy={true} style="width:min(320px,100%)" disabled={$session.readOnly} /></div>
+                    <div class="ctl"><PasswordInput id="ap-all-key" bind:value={allKeyNew} placeholder="Minimum 12 characters" policy={true} style="width:min(320px,100%)" disabled={!!$session.readOnly} /></div>
                   </div>
                 {/if}
                 {#if !$session.readOnly}
@@ -1773,7 +1773,7 @@
                         {#if editSharedEnc !== 'none' && editSharedEnc !== 'owe'}
                           <div class="form-row" style="padding:4px 0;border:0">
                             <div class="lbl">Password</div>
-                            <div class="ctl"><PasswordInput id="ap-es-key" bind:value={editSharedKey} policy={true} style="width:min(300px,100%)" disabled={$session.readOnly} /></div>
+                            <div class="ctl"><PasswordInput id="ap-es-key" bind:value={editSharedKey} policy={true} style="width:min(300px,100%)" disabled={!!$session.readOnly} /></div>
                           </div>
                         {/if}
                         <div style="display:flex;justify-content:flex-end;gap:8px">
@@ -1801,7 +1801,7 @@
               <p class="hint">No SSIDs are shared across every band yet. Create one above to broadcast seamlessly on all radios.</p>
             {/if}
           {:else}
-            {@const rr = radios[selectedRadio]}
+            {@const rr = radios[selectedRadio]!}<!-- radios is non-empty here and selectedRadio is clamped on load -->
             {@const rMode = wifiModeFromHtmode(rr.htmode)}
             <div class="panel" style="box-shadow:none">
               <div class="panel-h" style="flex-wrap:wrap">
@@ -1812,7 +1812,7 @@
                 <div style="display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap">
                   <span class="statechip {rr.disabled ? 'st-paused' : 'st-ok'}">{rr.disabled ? 'Radio Off' : 'Radio On'}</span>
                   <label class="toggle" aria-label="Enable {rr.bandLabel} radio">
-                    <input type="checkbox" checked={!rr.disabled} disabled={$session.readOnly} on:change={(e) => { radios[selectedRadio].disabled = !e.currentTarget.checked; radios = radios; }} />
+                    <input type="checkbox" checked={!rr.disabled} disabled={$session.readOnly} on:change={(e) => { radios[selectedRadio]!.disabled = !e.currentTarget.checked; radios = radios; }} />
                     <span class="track"></span><span class="knob"></span>
                   </label>
                 </div>
@@ -1895,7 +1895,7 @@
                             Password<Help text="Use at least 12 characters for a strong network." />
                             {#if ss.key}<span class="strength" style="color:{st.color};margin-left:6px">{st.label}</span>{/if}
                           </div>
-                          <div class="ctl"><PasswordInput id="ap-key" bind:value={ss.key} policy={true} style="width:min(320px,100%);min-width:0" disabled={$session.readOnly} /></div>
+                          <div class="ctl"><PasswordInput id="ap-key" bind:value={ss.key} policy={true} style="width:min(320px,100%);min-width:0" disabled={!!$session.readOnly} /></div>
                         </div>
                       {/if}
 
@@ -1955,7 +1955,7 @@
                     {#if isMonitored && rr.ssids[selectedSsid]}
                       <div class="form-row">
                         <div class="lbl">Client isolation<Help text="Blocks wireless devices on this SSID from reaching each other." /></div>
-                        <div class="ctl"><label class="toggle"><input type="checkbox" aria-label="Client isolation" bind:checked={rr.ssids[selectedSsid].isolate} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div>
+                        <div class="ctl"><label class="toggle"><input type="checkbox" aria-label="Client isolation" bind:checked={rr.ssids[selectedSsid]!.isolate} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div>
                       </div>
                     {/if}
                     <div class="form-row">
@@ -1966,7 +1966,7 @@
                         {/if}
                       </div>
                       <div class="ctl">
-                        <select bind:value={radios[selectedRadio].country} disabled={$session.readOnly || !isMonitored}>
+                        <select bind:value={radios[selectedRadio]!.country} disabled={$session.readOnly || !isMonitored}>
                           <option value="">Driver default</option>
                           {#each countries as c}<option value={c.code}>{c.code} — {c.name}</option>{/each}
                         </select>
@@ -1976,7 +1976,7 @@
                       <label class="lbl" for="ap-wifi-tx">Transmit power (dBm)<small>{txpowerRangeHint(rr)}</small></label>
                       <div class="ctl" style="flex-direction:column;align-items:flex-start;gap:6px">
                         {#if rr.txpowerOptions?.length}
-                          <select id="ap-wifi-tx" bind:value={radios[selectedRadio].txpower} disabled={$session.readOnly}>
+                          <select id="ap-wifi-tx" bind:value={radios[selectedRadio]!.txpower} disabled={$session.readOnly}>
                             <option value="">Driver default (auto / max)</option>
                             {#each rr.txpowerOptions as tp}
                               <option value={String(tp.dbm)}>{tp.dbm} dBm ({tp.mw} mW){tp.active ? ' · active' : ''}</option>
@@ -1986,7 +1986,7 @@
                             {/if}
                           </select>
                         {:else}
-                          <input id="ap-wifi-tx" type="text" class="mono" bind:value={radios[selectedRadio].txpower} placeholder="Auto" style="width:140px" disabled={$session.readOnly} />
+                          <input id="ap-wifi-tx" type="text" class="mono" bind:value={radios[selectedRadio]!.txpower} placeholder="Auto" style="width:140px" disabled={$session.readOnly} />
                         {/if}
                       </div>
                     </div>
@@ -1997,9 +1997,9 @@
                 <div class="form-actions wifi-foot">
                   {#if rr.ssids[selectedSsid]}
                     <div class="wifi-foot-left">
-                      <button class="btn" type="button" on:click={() => (qrSsid = rr.ssids[selectedSsid])}><Icon name="i-qr" size={14} /> Share QR</button>
+                      <button class="btn" type="button" on:click={() => (qrSsid = rr.ssids[selectedSsid] ?? null)}><Icon name="i-qr" size={14} /> Share QR</button>
                       {#if isMonitored && !$session.readOnly}
-                        <button class="btn danger" type="button" disabled={savingWifi} on:click={() => deletePerBandBeaconSsid(rr.ssids[selectedSsid])}>Delete SSID</button>
+                        <button class="btn danger" type="button" disabled={savingWifi} on:click={() => deletePerBandBeaconSsid(rr.ssids[selectedSsid]!)}>Delete SSID</button>
                       {/if}
                     </div>
                   {/if}

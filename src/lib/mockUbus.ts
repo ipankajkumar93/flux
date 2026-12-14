@@ -78,10 +78,11 @@ const MOCK_UCI: Record<string, Record<string, any>> = {
     lan: { '.type': 'zone', name: 'lan', input: 'ACCEPT', output: 'ACCEPT', forward: 'ACCEPT', network: ['lan'] },
     wan: { '.type': 'zone', name: 'wan', input: 'REJECT', output: 'ACCEPT', forward: 'REJECT', masq: '1', network: ['wan', 'wan6'] },
     '@forwarding[0]': { '.type': 'forwarding', src: 'lan', dest: 'wan' },
-    parental_demo_sched_1: { '.type': 'rule', name: `Parental: ${DEVICES[1].name}`, src: 'lan', dest: 'wan', src_mac: DEVICES[1].mac, proto: 'all', target: 'REJECT', weekdays: 'Mon Tue Wed Thu Fri', start_time: '21:00', stop_time: '23:59:59', enabled: '1' },
-    parental_demo_sched_2: { '.type': 'rule', name: `Parental: ${DEVICES[1].name} (part 2)`, src: 'lan', dest: 'wan', src_mac: DEVICES[1].mac, proto: 'all', target: 'REJECT', weekdays: 'Mon Tue Wed Thu Fri', start_time: '00:00:00', stop_time: '07:00', enabled: '1' },
-    parental_demo_pause: { '.type': 'rule', name: `Parental Pause: ${DEVICES[4].name}`, src: 'lan', dest: 'wan', src_mac: DEVICES[4].mac, proto: 'all', target: 'REJECT', enabled: '1' },
-    block_demo_ps5: { '.type': 'rule', name: `Block: ${DEVICES[5].name}`, src: 'lan', dest: 'wan', src_mac: DEVICES[5].mac, proto: 'all', target: 'REJECT', enabled: '1' }
+    // DEVICES is a fixed 10-entry table built from SEED, so the indexes used below are in range.
+    parental_demo_sched_1: { '.type': 'rule', name: `Parental: ${DEVICES[1]!.name}`, src: 'lan', dest: 'wan', src_mac: DEVICES[1]!.mac, proto: 'all', target: 'REJECT', weekdays: 'Mon Tue Wed Thu Fri', start_time: '21:00', stop_time: '23:59:59', enabled: '1' },
+    parental_demo_sched_2: { '.type': 'rule', name: `Parental: ${DEVICES[1]!.name} (part 2)`, src: 'lan', dest: 'wan', src_mac: DEVICES[1]!.mac, proto: 'all', target: 'REJECT', weekdays: 'Mon Tue Wed Thu Fri', start_time: '00:00:00', stop_time: '07:00', enabled: '1' },
+    parental_demo_pause: { '.type': 'rule', name: `Parental Pause: ${DEVICES[4]!.name}`, src: 'lan', dest: 'wan', src_mac: DEVICES[4]!.mac, proto: 'all', target: 'REJECT', enabled: '1' },
+    block_demo_ps5: { '.type': 'rule', name: `Block: ${DEVICES[5]!.name}`, src: 'lan', dest: 'wan', src_mac: DEVICES[5]!.mac, proto: 'all', target: 'REJECT', enabled: '1' }
   },
   dropbear: {
     '@dropbear[0]': { '.type': 'dropbear', Port: '22', PasswordAuth: 'on', RootPasswordAuth: 'on' }
@@ -107,11 +108,11 @@ const MOCK_UCI: Record<string, Record<string, any>> = {
       iperf_server: '',
       speed_cron: 'off'
     },
-    [`bw_${DEVICES[2].mac.replace(/:/g, '').toLowerCase()}`]: {
+    [`bw_${DEVICES[2]!.mac.replace(/:/g, '').toLowerCase()}`]: {
       '.type': 'bw_limit',
-      mac: DEVICES[2].mac,
-      ip: DEVICES[2].ip,
-      name: DEVICES[2].name,
+      mac: DEVICES[2]!.mac,
+      ip: DEVICES[2]!.ip,
+      name: DEVICES[2]!.name,
       enabled: '1',
       down_mbps: '25',
       up_mbps: '10'
@@ -232,9 +233,9 @@ function buildMockJoinPayload(): JoinV3Payload {
   return {
     v: 3,
     mesh_id: mockMesh.mesh_id || 'flux',
-    main_ip: String(MOCK_UCI.network?.lan?.ipaddr || '192.168.1.1').split('/')[0],
+    main_ip: String(MOCK_UCI.network?.lan?.ipaddr || '192.168.1.1').split('/')[0]!,
     mask: String(MOCK_UCI.network?.lan?.netmask || '255.255.255.0'),
-    gw_ip: String(MOCK_UCI.network?.lan?.ipaddr || '192.168.1.1').split('/')[0],
+    gw_ip: String(MOCK_UCI.network?.lan?.ipaddr || '192.168.1.1').split('/')[0]!,
     country,
     zonename: String(sys.zonename || 'UTC'),
     timezone: String(sys.timezone || 'UTC'),
@@ -251,8 +252,8 @@ const MOCK_FILES: Record<string, string> = {
     '# Managed by Flux — per-device bandwidth limits. Do not edit manually.',
     'chain flux_bw_forward {',
     '\ttype filter hook forward priority 1; policy accept;',
-    `\tip daddr ${DEVICES[2].ip} limit rate over 3125 kbytes/second burst 313 kbytes drop`,
-    `\tether saddr ${DEVICES[2].mac.toLowerCase()} limit rate over 1250 kbytes/second burst 125 kbytes drop`,
+    `\tip daddr ${DEVICES[2]!.ip} limit rate over 3125 kbytes/second burst 313 kbytes drop`,
+    `\tether saddr ${DEVICES[2]!.mac.toLowerCase()} limit rate over 1250 kbytes/second burst 125 kbytes drop`,
     '}',
     ''
   ].join('\n')
@@ -273,12 +274,13 @@ function mockBandOf(radio: string): '2g' | '5g' | '6g' {
   return b === '2g' || b === '6g' ? b : '5g';
 }
 function mockWirelessStatus(): Record<string, any> {
+  // mockRadioIds() only yields radios found in MOCK_UCI.wireless, so it is defined inside the loop.
   const out: Record<string, any> = {};
   for (const radio of mockRadioIds()) {
-    const dev = MOCK_UCI.wireless[radio];
+    const dev = MOCK_UCI.wireless![radio];
     const idx = radio.replace(/^radio/, '');
     let k = 0;
-    const interfaces = Object.entries<any>(MOCK_UCI.wireless)
+    const interfaces = Object.entries<any>(MOCK_UCI.wireless!)
       .filter(([, v]) => v?.['.type'] === 'wifi-iface' && v.device === radio && String(v.disabled ?? '0') !== '1')
       .map(([section, v]) => ({
         section,
@@ -534,7 +536,7 @@ export function mockCall(object: string, method: string, params: Record<string, 
         mbssid_support: 1,
         country: String(MOCK_UCI.wireless?.[radio]?.country || 'US'),
         txpower: 20,
-        channel: Number(MOCK_UCI.wireless?.[radio]?.channel) || MOCK_FREQ[band][0].channel,
+        channel: Number(MOCK_UCI.wireless?.[radio]?.channel) || MOCK_FREQ[band][0]!.channel,
         hwmodes: band === '2g' ? ['b', 'g', 'n', 'ax'] : band === '6g' ? ['ax'] : ['a', 'n', 'ac', 'ax'],
         htmodes: MOCK_HTMODES[band]
       };
@@ -829,7 +831,7 @@ export function mockCall(object: string, method: string, params: Record<string, 
       const dec = decryptJoinV3(String(params.code || ''), String(params.pin || ''), nowSec);
       if (!dec.ok || !dec.payload) return { ok: false, message: dec.message || 'Invalid join code or PIN.' };
       const p = dec.payload;
-      const curIp = String(MOCK_UCI.network?.lan?.ipaddr || '192.168.1.1').split('/')[0];
+      const curIp = String(MOCK_UCI.network?.lan?.ipaddr || '192.168.1.1').split('/')[0]!; // split always yields >=1 part
       const conflict = checkBeaconIpConflict(curIp, p.main_ip, p.mask, p.used_ips);
       const suggested = conflict === 'ok' ? curIp : pickNextFreeMeshIp(p.main_ip, p.mask, p.used_ips);
       return {
@@ -1191,7 +1193,7 @@ const MOCK_BEACONS: MockBeaconState[] = [
 function checkMockApSsrf(ip: string): string {
   if (!/^(?:25[0-5]|2[0-4]\d|1?\d\d?)(?:\.(?:25[0-5]|2[0-4]\d|1?\d\d?)){3}$/.test(ip)) return 'Invalid IPv4 target address';
   const p = ip.split('.').map(Number);
-  if (p[0] === 0 || p[0] === 127 || (p[0] === 169 && p[1] === 254) || p[0] >= 224) return 'Blocked reserved IPv4 target';
+  if (p[0]! === 0 || p[0]! === 127 || (p[0]! === 169 && p[1]! === 254) || p[0]! >= 224) return 'Blocked reserved IPv4 target'; // regex above guarantees 4 numeric parts
   const lanIp = String(MOCK_UCI.network?.lan?.ipaddr || '192.168.1.1').split('/')[0];
   if (ip === lanIp) return 'Target IP belongs to this router; use local /ubus instead';
   if (p[0] !== 192 || p[1] !== 168 || p[2] !== 1) return 'Target IP is outside local LAN subnets (blocked by SSRF guard)';

@@ -169,7 +169,7 @@ async function fetchJson(payload: unknown, timeoutMs = DEFAULT_TIMEOUT_MS): Prom
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
-      signal: ctl?.signal
+      signal: ctl?.signal ?? null
     });
     routerReachable.set(true);
     if (!res.ok) throw new UbusError(-1, `HTTP ${res.status}`);
@@ -284,8 +284,8 @@ export async function callBatch(reqs: BatchReq[], timeoutMs = DEFAULT_TIMEOUT_MS
     return reqs.map(() => ({ ok: false, error: e }));
   }
   const out: BatchResult[] = [];
-  for (let i = 0; i < reqs.length; i++) {
-    const item = matchBatchReply(arr, ids[i], i);
+  for (let i = 0; i < reqs.length; i++) { // ids and reqs have equal length; i < reqs.length
+    const item = matchBatchReply(arr, ids[i]!, i);
     if (item === undefined) {
       out.push({ ok: false, error: new UbusError(-1, 'No reply from the router for this request') });
       continue;
@@ -293,7 +293,7 @@ export async function callBatch(reqs: BatchReq[], timeoutMs = DEFAULT_TIMEOUT_MS
     try {
       out.push({ ok: true, data: unwrapRpcReply(item) });
     } catch (err) {
-      const uerr = err instanceof UbusError ? await denied(err, reqs[i].object) : new UbusError(-1, String(err));
+      const uerr = err instanceof UbusError ? await denied(err, reqs[i]!.object) : new UbusError(-1, String(err));
       out.push({ ok: false, error: uerr });
     }
   }
@@ -974,8 +974,8 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
       const e = new UbusError(raw.error.code ?? -1, raw.error.message ?? 'RPC error');
       return reqs.map(() => ({ ok: false, error: e }));
     }
-    return reqs.map((req, i) => {
-      const item = matchBatchReply(arr, ids[i], i);
+    return reqs.map((req, i) => { // ids and reqs have equal length
+      const item = matchBatchReply(arr, ids[i]!, i);
       if (item === undefined) return { ok: false, error: new UbusError(-1, 'No reply from the router for this request') };
       try {
         return { ok: true, data: unwrapRpcReply(item) };

@@ -86,7 +86,7 @@
     syncKey = '';
   }
 
-  async function load(opts: { selectSsidName?: string } = {}) {
+  async function load(opts: { selectSsidName?: string | undefined } = {}) {
     if (!radios.length) loading = true;
     try {
       const [next, ranges, meshSt] = await Promise.all([
@@ -106,9 +106,10 @@
       if (tab === 'all' && next.length <= 1) tab = 0;
       sel = typeof tab === 'number' ? tab : 0;
       if (opts.selectSsidName && next[sel]) {
-        const idx = next[sel].ssids.findIndex((x) => x.ssid === opts.selectSsidName);
+        // next[sel] truthiness checked on the line above
+        const idx = next[sel]!.ssids.findIndex((x) => x.ssid === opts.selectSsidName);
         ssidSel = idx >= 0 ? idx : 0;
-      } else if (next[sel] && ssidSel >= next[sel].ssids.length) {
+      } else if (next[sel] && ssidSel >= next[sel]!.ssids.length) {
         ssidSel = 0;
       }
       error = next.length ? '' : 'No Wi-Fi radios found on this device.';
@@ -134,7 +135,8 @@
   $: r = typeof tab === 'number' ? radios[sel] : undefined;
   $: s = r?.ssids[ssidSel];
   $: selectedNetInfo = s ? netRanges[s.network || 'lan'] : undefined;
-  $: origRadio = typeof tab === 'number' && originals[sel] ? (JSON.parse(originals[sel]) as WifiRadio) : undefined;
+  // `!` below: originals[sel] / radios[sel] truthiness is checked in the same expression; template `radios[sel]!`/`ssids[ssidSel]!` sit inside {:else if r} / {#if s}
+  $: origRadio = typeof tab === 'number' && originals[sel] ? (JSON.parse(originals[sel]!) as WifiRadio) : undefined;
   $: dirty = typeof tab === 'number' && radios[sel] && originals[sel] ? (void s, JSON.stringify(radios[sel]) !== originals[sel]) : false;
   $: bandInvalid = managedByGateway
     ? false
@@ -154,7 +156,8 @@
   $: widthChoices = r ? widthOptionsForMode(selectedMode, r.band, r.supportedHtmodes, r.htmode) : [];
   function onModeChange(nextMode: WifiMode) {
     if (!radios[sel]) return;
-    radios[sel].htmode = switchWifiMode(radios[sel].htmode, nextMode, radios[sel].band, radios[sel].supportedHtmodes);
+    // radios[sel] checked on the line above
+    radios[sel]!.htmode = switchWifiMode(radios[sel]!.htmode, nextMode, radios[sel]!.band, radios[sel]!.supportedHtmodes);
     radios = radios;
   }
 
@@ -237,7 +240,8 @@
       if (err) { toast(err, 'error'); return false; }
     }
     const tp = r.txpower.trim();
-    const maxTp = r.txpowerOptions.length ? r.txpowerOptions[r.txpowerOptions.length - 1].dbm : 30;
+    // length checked in the same expression
+    const maxTp = r.txpowerOptions.length ? r.txpowerOptions[r.txpowerOptions.length - 1]!.dbm : 30;
     if (tp && (!/^\d+$/.test(tp) || Number(tp) > maxTp)) {
       toast(`Transmit power must be 0–${maxTp} dBm (or Driver default)`, 'error');
       return false;
@@ -260,7 +264,7 @@
             network: ap.network,
             disabled: ap.disabled,
             prevDisabled: Boolean(origAp?.disabled),
-            connectedClients: ap.ifname ? counts[ap.ifname] : undefined
+            ...(ap.ifname && counts[ap.ifname] !== undefined ? { connectedClients: counts[ap.ifname]! } : {})
           };
         })
       });
@@ -424,13 +428,14 @@
 
   function addMacFilter() {
     if (!radios[sel]?.ssids[ssidSel]) return;
+    // radios[sel].ssids[ssidSel] checked on the first line
     const parts = newMac.trim().split(/[\s,;]+/).map((x) => x.toUpperCase()).filter(Boolean);
     if (!parts.length) return;
     const bad = parts.find((m) => !isMac(m));
     if (bad) { toast(`Invalid MAC "${bad}" — use AA:BB:CC:DD:EE:FF`, 'error'); return; }
     for (const m of parts) {
-      if (!radios[sel].ssids[ssidSel].maclist.includes(m)) {
-        radios[sel].ssids[ssidSel].maclist = [...radios[sel].ssids[ssidSel].maclist, m];
+      if (!radios[sel]!.ssids[ssidSel]!.maclist.includes(m)) {
+        radios[sel]!.ssids[ssidSel]!.maclist = [...radios[sel]!.ssids[ssidSel]!.maclist, m];
       }
     }
     radios = radios;
@@ -438,7 +443,7 @@
   }
   function removeMacFilter(m: string) {
     if (!radios[sel]?.ssids[ssidSel]) return;
-    radios[sel].ssids[ssidSel].maclist = radios[sel].ssids[ssidSel].maclist.filter((x) => x !== m);
+    radios[sel]!.ssids[ssidSel]!.maclist = radios[sel]!.ssids[ssidSel]!.maclist.filter((x) => x !== m);
     radios = radios;
   }
 </script>
@@ -531,7 +536,7 @@
           <div class="form-row">
             <div class="lbl">Password<Help text="Use at least 12 characters with uppercase, lowercase, number, and special character." /></div>
             <div class="ctl" style="align-items:flex-start">
-              <PasswordInput bind:value={syncKey} policy={true} placeholder="Minimum 12 characters" style="width:min(300px,100%);min-width:0" disabled={$session.readOnly} />
+              <PasswordInput bind:value={syncKey} policy={true} placeholder="Minimum 12 characters" style="width:min(300px,100%);min-width:0" disabled={Boolean($session.readOnly)} />
               {#if syncKey}<span class="strength" style="color:{syncStrength.color};margin-top:10px">{syncStrength.label}</span>{/if}
             </div>
           </div>
@@ -584,7 +589,7 @@
         <div style="display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap">
           <span class="statechip {r.disabled ? 'st-paused' : 'st-ok'}">{r.disabled ? 'Radio Off' : 'Radio On'}</span>
           <label class="toggle" aria-label="Enable {r.bandLabel} radio">
-            <input type="checkbox" checked={!r.disabled} disabled={$session.readOnly} on:change={(e) => { radios[sel].disabled = !e.currentTarget.checked; radios = radios; }} />
+            <input type="checkbox" checked={!r.disabled} disabled={$session.readOnly} on:change={(e) => { radios[sel]!.disabled = !e.currentTarget.checked; radios = radios; }} />
             <span class="track"></span><span class="knob"></span>
           </label>
           <Help text="Switches this Wi-Fi band on or off. Turning it off disconnects every device using it." />
@@ -620,13 +625,13 @@
               </label>
               <label class="freq-field">
                 <span class="hint">Channel</span>
-                <select bind:value={radios[sel].channel} disabled={$session.readOnly}>
+                <select bind:value={radios[sel]!.channel} disabled={$session.readOnly}>
                   {#each channelOptions(r.band, r.channel, r.legalChannels) as c}<option value={c.channel}>{channelOptionLabel(c)}</option>{/each}
                 </select>
               </label>
               <label class="freq-field">
                 <span class="hint">Width</span>
-                <select bind:value={radios[sel].htmode} disabled={$session.readOnly}>
+                <select bind:value={radios[sel]!.htmode} disabled={$session.readOnly}>
                   {#each widthChoices as w}<option value={w.value}>{w.label}</option>{/each}
                 </select>
               </label>
@@ -638,7 +643,7 @@
               <div class="form-row">
                 <div class="lbl">Country / region<Help text="Sets legal channels and transmit power limits for your country." /></div>
                 <div class="ctl" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                  <select bind:value={radios[sel].country} disabled={$session.readOnly || managedByGateway}>
+                  <select bind:value={radios[sel]!.country} disabled={$session.readOnly || managedByGateway}>
                     <option value="">Driver default</option>
                     {#each countries as c}<option value={c.code}>{c.code} — {c.name}</option>{/each}
                   </select>
@@ -649,7 +654,7 @@
                 <div class="lbl">Transmit power<Help text="Radio output power in dBm. Higher values extend range; lower values cut neighbor interference and overlap. Hardware & country regulations cap the maximum." /></div>
                 <div class="ctl" style="flex-direction:column;align-items:flex-start;gap:6px">
                   {#if r.txpowerOptions.length}
-                    <select bind:value={radios[sel].txpower} disabled={$session.readOnly}>
+                    <select bind:value={radios[sel]!.txpower} disabled={$session.readOnly}>
                       <option value="">Driver default (auto / max)</option>
                       {#each r.txpowerOptions as tp}
                         <option value={String(tp.dbm)}>
@@ -662,7 +667,7 @@
                     </select>
                   {:else}
                     <div style="display:flex;align-items:center;gap:8px">
-                      <input type="number" min="0" max="30" step="1" bind:value={radios[sel].txpower} placeholder="Auto (max)" style="width:120px" disabled={$session.readOnly} />
+                      <input type="number" min="0" max="30" step="1" bind:value={radios[sel]!.txpower} placeholder="Auto (max)" style="width:120px" disabled={$session.readOnly} />
                       <span class="hint">dBm (0–30)</span>
                     </div>
                   {/if}
@@ -679,7 +684,7 @@
                   Network name (SSID)<Help text="The Wi-Fi name devices see when they scan. 1–32 bytes." />
                   {#if managedByGateway}<span class="statechip st-ok" style="margin-left:6px">Managed by Gateway</span>{/if}
                 </div>
-                <div class="ctl"><input type="text" bind:value={radios[sel].ssids[ssidSel].ssid} style="width:min(300px,100%);min-width:0" disabled={$session.readOnly || managedByGateway} /></div>
+                <div class="ctl"><input type="text" bind:value={radios[sel]!.ssids[ssidSel]!.ssid} style="width:min(300px,100%);min-width:0" disabled={$session.readOnly || managedByGateway} /></div>
               </div>
 
               <IpDhcpRow network={s.network || 'lan'} info={selectedNetInfo} />
@@ -689,25 +694,25 @@
                 <div class="ctl ssid-toggles">
                   <div class="ssid-toggle-item">
                     <span>Enable this SSID</span>
-                    <label class="toggle"><input type="checkbox" aria-label="Enable this SSID" checked={!s.disabled} disabled={$session.readOnly || managedByGateway} on:change={(e) => { radios[sel].ssids[ssidSel].disabled = !e.currentTarget.checked; radios = radios; }} /><span class="track"></span><span class="knob"></span></label>
+                    <label class="toggle"><input type="checkbox" aria-label="Enable this SSID" checked={!s.disabled} disabled={$session.readOnly || managedByGateway} on:change={(e) => { radios[sel]!.ssids[ssidSel]!.disabled = !e.currentTarget.checked; radios = radios; }} /><span class="track"></span><span class="knob"></span></label>
                   </div>
                   <div class="ssid-toggle-item">
                     <span>Hide SSID <Help text="Stops the name being broadcast, so devices must type it to join. Minor privacy only — not real security." /></span>
-                    <label class="toggle"><input type="checkbox" aria-label="Hide SSID" bind:checked={radios[sel].ssids[ssidSel].hidden} disabled={$session.readOnly || managedByGateway} /><span class="track"></span><span class="knob"></span></label>
+                    <label class="toggle"><input type="checkbox" aria-label="Hide SSID" bind:checked={radios[sel]!.ssids[ssidSel]!.hidden} disabled={$session.readOnly || managedByGateway} /><span class="track"></span><span class="knob"></span></label>
                   </div>
                 </div>
               </div>
 
               <div class="form-row">
                 <div class="lbl">Security<Help text="WPA3 is strongest; WPA2/WPA3 keeps older devices working." /></div>
-                <div class="ctl"><select bind:value={radios[sel].ssids[ssidSel].encryption} style="width:min(320px,100%);min-width:0" disabled={$session.readOnly || managedByGateway}>{#each bandEncs as o}<option value={o.v}>{o.label}</option>{/each}</select></div>
+                <div class="ctl"><select bind:value={radios[sel]!.ssids[ssidSel]!.encryption} style="width:min(320px,100%);min-width:0" disabled={$session.readOnly || managedByGateway}>{#each bandEncs as o}<option value={o.v}>{o.label}</option>{/each}</select></div>
               </div>
 
               {#if s.encryption !== 'none' && s.encryption !== 'owe'}
                 <div class="form-row">
                   <div class="lbl">Password<Help text="Use at least 12 characters for a strong network." /></div>
                   <div class="ctl" style="align-items:flex-start">
-                    <PasswordInput bind:value={radios[sel].ssids[ssidSel].key} policy={true} style="width:min(300px,100%);min-width:0" disabled={$session.readOnly || managedByGateway} oninput={() => { radios = radios; }} />
+                    <PasswordInput bind:value={radios[sel]!.ssids[ssidSel]!.key} policy={true} style="width:min(300px,100%);min-width:0" disabled={$session.readOnly || managedByGateway} oninput={() => { radios = radios; }} />
                     <span class="strength" style="color:{strength.color};margin-top:10px">{strength.label}</span>
                   </div>
                 </div>
@@ -724,13 +729,13 @@
                   </label>
                   <label class="freq-field">
                     <span class="hint">Channel</span>
-                    <select bind:value={radios[sel].channel} disabled={$session.readOnly}>
+                    <select bind:value={radios[sel]!.channel} disabled={$session.readOnly}>
                       {#each channelOptions(r.band, r.channel, r.legalChannels) as c}<option value={c.channel}>{channelOptionLabel(c)}</option>{/each}
                     </select>
                   </label>
                   <label class="freq-field">
                     <span class="hint">Width</span>
-                    <select bind:value={radios[sel].htmode} disabled={$session.readOnly}>
+                    <select bind:value={radios[sel]!.htmode} disabled={$session.readOnly}>
                       {#each widthChoices as w}<option value={w.value}>{w.label}</option>{/each}
                     </select>
                   </label>
@@ -743,7 +748,7 @@
                   <div class="form-row">
                     <div class="lbl">Country / region<Help text="Sets legal channels and transmit power limits for your country." /></div>
                     <div class="ctl" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                      <select bind:value={radios[sel].country} disabled={$session.readOnly || managedByGateway}>
+                      <select bind:value={radios[sel]!.country} disabled={$session.readOnly || managedByGateway}>
                         <option value="">Driver default</option>
                         {#each countries as c}<option value={c.code}>{c.code} — {c.name}</option>{/each}
                       </select>
@@ -754,7 +759,7 @@
                     <div class="lbl">Transmit power<Help text="Radio output power in dBm. Higher values extend range; lower values cut neighbor interference and overlap. Hardware & country regulations cap the maximum." /></div>
                     <div class="ctl" style="flex-direction:column;align-items:flex-start;gap:6px">
                       {#if r.txpowerOptions.length}
-                        <select bind:value={radios[sel].txpower} disabled={$session.readOnly}>
+                        <select bind:value={radios[sel]!.txpower} disabled={$session.readOnly}>
                           <option value="">Driver default (auto / max)</option>
                           {#each r.txpowerOptions as tp}
                             <option value={String(tp.dbm)}>
@@ -767,7 +772,7 @@
                         </select>
                       {:else}
                         <div style="display:flex;align-items:center;gap:8px">
-                          <input type="number" min="0" max="30" step="1" bind:value={radios[sel].txpower} placeholder="Auto (max)" style="width:120px" disabled={$session.readOnly} />
+                          <input type="number" min="0" max="30" step="1" bind:value={radios[sel]!.txpower} placeholder="Auto (max)" style="width:120px" disabled={$session.readOnly} />
                           <span class="hint">dBm (0–30)</span>
                         </div>
                       {/if}
@@ -776,20 +781,20 @@
                   </div>
                   <div class="form-row">
                     <div class="lbl">Fast roaming (802.11r)<Help text="Smoother handoff across multiple APs with the same SSID." /></div>
-                    <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={radios[sel].ssids[ssidSel].roaming} disabled={$session.readOnly || managedByGateway} /><span class="track"></span><span class="knob"></span></label></div>
+                    <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={radios[sel]!.ssids[ssidSel]!.roaming} disabled={$session.readOnly || managedByGateway} /><span class="track"></span><span class="knob"></span></label></div>
                   </div>
                   <div class="form-row">
                     <div class="lbl">WMM / Wi-Fi QoS<Help text="Required for 802.11n/ac/ax/be speeds." /></div>
-                    <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={radios[sel].ssids[ssidSel].wmm} disabled={$session.readOnly || managedByGateway} /><span class="track"></span><span class="knob"></span></label></div>
+                    <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={radios[sel]!.ssids[ssidSel]!.wmm} disabled={$session.readOnly || managedByGateway} /><span class="track"></span><span class="knob"></span></label></div>
                   </div>
                   <div class="form-row">
                     <div class="lbl">Client isolation<Help text="Blocks wireless devices on this SSID from reaching each other." /></div>
-                    <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={radios[sel].ssids[ssidSel].isolate} disabled={$session.readOnly || managedByGateway} /><span class="track"></span><span class="knob"></span></label></div>
+                    <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={radios[sel]!.ssids[ssidSel]!.isolate} disabled={$session.readOnly || managedByGateway} /><span class="track"></span><span class="knob"></span></label></div>
                   </div>
                   <div class="form-row" style="border:0;align-items:flex-start">
                     <div class="lbl">MAC filter<Help text="Allow only listed MACs, or block specific MACs from joining this SSID." /></div>
                     <div class="ctl" style="flex-direction:column;align-items:stretch;gap:8px;max-width:340px">
-                      <select bind:value={radios[sel].ssids[ssidSel].macfilter} disabled={$session.readOnly || managedByGateway}>
+                      <select bind:value={radios[sel]!.ssids[ssidSel]!.macfilter} disabled={$session.readOnly || managedByGateway}>
                         <option value="">Off (any device with password)</option>
                         <option value="deny">Block listed MACs</option>
                         <option value="allow">Allow only listed MACs</option>

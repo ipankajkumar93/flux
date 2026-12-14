@@ -56,7 +56,10 @@ export function makeApi(): PluginAPI {
     version: PLUGIN_API_VERSION,
     ubus: {
       call, uciGet, uciSet, uciAdd, uciDelete, uciApply, uciApplyRollback,
-      applyVerified: (opts = {}) => applyWithVerifiedConfirm({ configs: opts.configs, timeout: opts.timeout })
+      applyVerified: (opts = {}) => applyWithVerifiedConfirm({
+        ...(opts.configs !== undefined ? { configs: opts.configs } : {}),
+        ...(opts.timeout !== undefined ? { timeout: opts.timeout } : {})
+      })
     },
     ap: { loadState: loadApState, applyWired: applyWiredAp },
     confirm: startRollbackConfirm,

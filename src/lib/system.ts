@@ -773,7 +773,7 @@ export async function loadRebootSchedule(): Promise<RebootSchedule> {
   if (!line) return def;
   const m = line.trim().match(/^(\d+)\s+(\d+)\s+\S+\s+\S+\s+(\S+)/);
   if (!m) return { ...def, enabled: true };
-  return { enabled: true, minute: +m[1], hour: +m[2], day: m[3] };
+  return { enabled: true, minute: +m[1]!, hour: +m[2]!, day: m[3]! }; // all three groups are mandatory in the regex above
 }
 
 export async function saveRebootSchedule(s: RebootSchedule): Promise<void> {

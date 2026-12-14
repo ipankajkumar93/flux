@@ -106,7 +106,7 @@ export function computeByteRateMbps(
 
 /** Resolve client VLAN ID via hostapd/network interface -> bridge-vlan -> IPv4 subnet -> '—'. */
 export function resolveClientVlanId(opts: {
-  ifname?: string;
+  ifname?: string | undefined;
   ip?: string;
   ssidToNetwork?: Record<string, string>;
   ssid?: string;
@@ -118,7 +118,7 @@ export function resolveClientVlanId(opts: {
   const netName = (opts.ssid && opts.ssidToNetwork?.[opts.ssid]) || '';
   for (const cand of [opts.ifname || '', netName]) {
     const m = cand.match(/(?:\.|vlan)(\d{1,4})\b/i);
-    if (m) return m[1];
+    if (m) return m[1]!; // capture group 1 is mandatory in the regex
   }
   // 2. Match bridge-vlan port membership if port known
   if (opts.port && opts.bridgeVlans?.length) {
@@ -146,13 +146,13 @@ export interface PortTopologyClassification {
 
 /** Detect which Gateway ports carry downstream Beacons vs direct edge clients vs unmanaged switches. */
 export function classifyGatewayPortTopology(
-  beacons: (Pick<FleetBeaconNode, 'ip' | 'port' | 'backhaul'> & { mac?: string })[],
+  beacons: (Pick<FleetBeaconNode, 'ip' | 'port' | 'backhaul'> & { mac?: string | undefined })[],
   gatewayFdb: { mac?: string; dev?: string; local?: boolean }[]
 ): PortTopologyClassification {
   const macToBeaconIp = new Map<string, string>();
   const portToBeacons = new Map<string, string[]>();
 
-  for (const b of beacons as (Pick<FleetBeaconNode, 'ip' | 'port' | 'backhaul'> & { mac?: string })[]) {
+  for (const b of beacons as (Pick<FleetBeaconNode, 'ip' | 'port' | 'backhaul'> & { mac?: string | undefined })[]) {
     if (b.mac && MAC_RE.test(b.mac)) macToBeaconIp.set(b.mac.toUpperCase(), b.ip);
     if (b.port && b.backhaul !== 'wireless') {
       const list = portToBeacons.get(b.port) ?? [];
@@ -189,8 +189,8 @@ export interface ClientObservation {
   isGateway: boolean;
   band: Band;
   signal: number;
-  signalDbm?: number;
-  ifname?: string;
+  signalDbm?: number | undefined;
+  ifname?: string | undefined;
   portLabel?: string;
   linkSpeedMbps?: number | null;
   rxBytes?: number | null;
@@ -303,7 +303,7 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
     call<any>('network.interface', 'dump', {}, { retries: 0 }).catch(() => null)
   ]);
 
-  const lanRawIp = String(gwLanRes?.values?.ipaddr || '192.168.1.1').split('/')[0];
+  const lanRawIp = String(gwLanRes?.values?.ipaddr || '192.168.1.1').split('/')[0]!; // split() always yields at least one element
   const gwIp = isIpv4(lanRawIp) ? lanRawIp : '192.168.1.1';
   const gwName = gwBoard.hostname || 'Gateway';
   noteSelfIp(gwIp);
@@ -327,7 +327,7 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
       const ipPart = s.ipaddr.split('/')[0];
       const vlanMatch = String(s.device || id).match(/(?:\.|vlan)(\d{1,4})\b/i);
       if (vlanMatch && isIpv4(ipPart)) {
-        ifaceSubnets.push({ iface: id, ipaddr: ipPart, netmask: String(s.netmask || '255.255.255.0'), vlan: vlanMatch[1] });
+        ifaceSubnets.push({ iface: id, ipaddr: ipPart, netmask: String(s.netmask || '255.255.255.0'), vlan: vlanMatch[1]! });
       }
     }
   }
@@ -544,7 +544,7 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
         }
 
         // Inspect hostapd clients on the beacon's access points for signal & byte counters
-        const assoc: Record<string, { band: Band; signal: number; signalDbm?: number; ifname: string; rxBytes?: number; txBytes?: number }> = {};
+        const assoc: Record<string, { band: Band; signal: number; signalDbm?: number | undefined; ifname: string; rxBytes?: number | undefined; txBytes?: number | undefined }> = {};
         if (wifiIfaces.length) {
           const hBatch = await bClient.callBatch(
             wifiIfaces.map((w) => ({ object: `hostapd.${w.ifname}`, method: 'get_clients' })),
@@ -805,7 +805,7 @@ export async function fetchIsolatedBeaconClients(
     if (gwMacCandidates.has(m)) apUplinkPorts.add(String(f.dev));
   }
 
-  const assoc: Record<string, { band: Band; signal: number; signalDbm?: number; ifname: string }> = {};
+  const assoc: Record<string, { band: Band; signal: number; signalDbm?: number | undefined; ifname: string }> = {};
   if (wifiIfaces.length) {
     const hBatch = await bClient.callBatch(
       wifiIfaces.map((w) => ({ object: `hostapd.${w.ifname}`, method: 'get_clients' })),

@@ -127,8 +127,9 @@
     down = d;
     up = u;
     // Shift what is on screen one slot left, then ease towards the new values.
-    dispDown = [...dispDown.slice(1), dispDown[N - 1]];
-    dispUp = [...dispUp.slice(1), dispUp[N - 1]];
+    // dispDown/dispUp always hold N entries, so index N - 1 exists.
+    dispDown = [...dispDown.slice(1), dispDown[N - 1]!];
+    dispUp = [...dispUp.slice(1), dispUp[N - 1]!];
     tween();
   }
 
@@ -157,9 +158,10 @@
       if (destroyed) return;
       const p = Math.min(1, (now - t0) / DUR);
       const e = 1 - Math.pow(1 - p, 3);
+      // All four arrays hold N entries and i < N.
       for (let i = 0; i < N; i++) {
-        dispDown[i] = fromD[i] + (downHist[i] - fromD[i]) * e;
-        dispUp[i] = fromU[i] + (upHist[i] - fromU[i]) * e;
+        dispDown[i] = fromD[i]! + (downHist[i]! - fromD[i]!) * e;
+        dispUp[i] = fromU[i]! + (upHist[i]! - fromU[i]!) * e;
       }
       draw();
       tweenRaf = p < 1 ? requestAnimationFrame(step) : 0;
@@ -190,8 +192,9 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
 
+    // dispDown/dispUp always hold N entries (and arr below is one of them), so every index used in this function is in range.
     let rawMax = 0.5;
-    for (let i = 0; i < N; i++) rawMax = Math.max(rawMax, dispDown[i], dispUp[i]);
+    for (let i = 0; i < N; i++) rawMax = Math.max(rawMax, dispDown[i]!, dispUp[i]!);
     const maxV = rawMax < 5 ? Math.max(1, Math.ceil(rawMax)) : Math.ceil(rawMax / 5) * 5;
     const padT = 4, padB = 2;
     const gh = H - padT - padB;
@@ -207,13 +210,13 @@
     ctx.stroke();
 
     const trace = (arr: number[]) => {
-      ctx.moveTo(X(0), Y(arr[0]));
+      ctx.moveTo(X(0), Y(arr[0]!));
       for (let i = 1; i < N - 1; i++) {
         const xc = (X(i) + X(i + 1)) / 2;
-        const yc = (Y(arr[i]) + Y(arr[i + 1])) / 2;
-        ctx.quadraticCurveTo(X(i), Y(arr[i]), xc, yc);
+        const yc = (Y(arr[i]!) + Y(arr[i + 1]!)) / 2;
+        ctx.quadraticCurveTo(X(i), Y(arr[i]!), xc, yc);
       }
-      ctx.quadraticCurveTo(X(N - 2), Y(arr[N - 2]), X(N - 1), Y(arr[N - 1]));
+      ctx.quadraticCurveTo(X(N - 2), Y(arr[N - 2]!), X(N - 1), Y(arr[N - 1]!));
     };
     const series = (arr: number[], stroke: string, fillTop: string, fillBottom: string) => {
       ctx.beginPath();
@@ -234,13 +237,13 @@
       ctx.lineJoin = 'round';
       ctx.stroke();
       ctx.beginPath();
-      ctx.arc(X(N - 1) - 2, Y(arr[N - 1]), 2.5, 0, 7);
+      ctx.arc(X(N - 1) - 2, Y(arr[N - 1]!), 2.5, 0, 7);
       ctx.fillStyle = stroke;
       ctx.fill();
     };
     // Larger series behind, smaller in front, so neither area hides the other's line.
     let sumD = 0, sumU = 0;
-    for (let i = 0; i < N; i++) { sumD += dispDown[i]; sumU += dispUp[i]; }
+    for (let i = 0; i < N; i++) { sumD += dispDown[i]!; sumU += dispUp[i]!; }
     const dl = () => series(dispDown, colors.down, 'rgba(22,163,74,.36)', 'rgba(22,163,74,.05)');
     const ul = () => series(dispUp, colors.up, 'rgba(37,99,235,.34)', 'rgba(37,99,235,.06)');
     if (sumU > sumD) { ul(); dl(); } else { dl(); ul(); }
