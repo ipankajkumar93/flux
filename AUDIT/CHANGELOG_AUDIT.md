@@ -103,3 +103,9 @@
 - **Verified:** ratchet self-tests (new files pass; injected `any` + `eval` fails naming both rules; untouched legacy file passes); Phase 1's own U-T3a/U-T3b changes pass the ratchet against their backups; `npm audit` 0; `npm test` 277/277; `npm run check` 0/0; build:gz 477.9 KB; build:demo OK; 0 runtime dependencies.
 - **Found:** `.gemini/hooks/session-start.mjs` (missed in the skills inventory) still names retired skills → proposal P5 in TECH_DEBT (needs approval). 39 `svelte/infinite-reactive-loop` findings logged for review when touched.
 - **Suggested commit:** `build(lint): add ESLint 10 and Prettier 3 with a forward-only lint ratchet`
+
+## U-P5: Gemini CLI session hook points to the current baseline (user-approved P5)
+- **Files:** .gemini/hooks/session-start.mjs (message text only; .gemini/settings.json and the hook trigger unchanged)
+- **Why:** the hook still sent Gemini CLI to retired skills (`openwrt-task-bootstrap`, AGENTS.md "Sections 0-10") and said nothing about no-git. Now it shows the same session text as the Claude and Antigravity hooks.
+- **Verified:** `node --check`; hook output checked; ESLint clean; lint ratchet passes. **UNVERIFIED:** whether Gemini CLI can block commands, so no-git is a reminder there, not enforced.
+- **Suggested commit:** `chore(agents): point the Gemini CLI session hook at the engineering baseline` (user reports it is already committed)
