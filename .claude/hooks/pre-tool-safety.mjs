@@ -1,36 +1,27 @@
-async function readStdin() {
-  let data = '';
-  for await (const chunk of process.stdin) data += chunk;
-  return data;
-}
+// PreToolUse guard (Baseline v1): deny git + hook installers, ask before destructive router commands,
+// deny any Edit/Write inside .git/. Rules live in ./safety-rules.mjs (shared with the Gemini hook).
+import { decideCommand, decideWritePath } from './safety-rules.mjs';
 
-const DESTRUCTIVE_OPENWRT_RE =
-  /\b(firstboot|sysupgrade)\b|\buci\s+revert\b|\brm\s+[^\n]*\/etc\/config\/|\bubus\s+call\s+system\s+reboot\b|(?:^|[;&|]\s*|ssh\s+[^\n]*\s)(?:\/sbin\/)?reboot\b/;
+export function decide(payload) {
+  const tool = String(payload?.tool_name || '');
+  const input = payload?.tool_input || {};
+  if (tool === 'Bash') return decideCommand(String(input.command || ''));
+  if (['Edit', 'Write', 'NotebookEdit'].includes(tool)) {
+    return decideWritePath(String(input.file_path || input.notebook_path || ''));
+  }
+  return null;
+}
 
 async function main() {
-  const raw = await readStdin().catch(() => '');
-  if (!raw.trim()) return;
-
-  let payload = {};
-  try {
-    payload = JSON.parse(raw);
-  } catch {
-    return;
-  }
-
-  const cmd = String(payload?.tool_input?.command || '');
-  if (cmd && DESTRUCTIVE_OPENWRT_RE.test(cmd)) {
-    process.stdout.write(
-      JSON.stringify({
-        hookSpecificOutput: {
-          hookEventName: 'PreToolUse',
-          permissionDecision: 'ask',
-          permissionDecisionReason:
-            'AGENTS.md §1.5: Potentially destructive OpenWrt router command requires explicit user confirmation.'
-        }
-      })
-    );
-  }
+  let raw = '';
+  for await (const chunk of process.stdin) raw += chunk;
+  let payload;
+  try { payload = JSON.parse(raw); } catch { return; }
+  const d = decide(payload);
+  if (!d) return;
+  process.stdout.write(JSON.stringify({
+    hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: d[0], permissionDecisionReason: d[1] }
+  }));
 }
 
-await main();
+if (!process.env.FLUX_HOOK_TEST) await main();

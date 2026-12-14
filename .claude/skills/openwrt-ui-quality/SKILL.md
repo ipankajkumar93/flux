@@ -14,8 +14,10 @@ description: >-
 other skills point here and do not repeat these rules.
 
 ## 1. Platform
-- OpenWrt **25.12+ only**, package manager **apk only**. Never add opkg, swconfig, fw3/iptables
-  or pre-25.12 code paths. Old ones you touch go to `AUDIT/TECH_DEBT.md`; remove them only when asked.
+- OpenWrt **25.12+ only**, package manager **apk only**. Never add opkg, fw3/iptables or other
+  pre-25.12 code paths. Old ones you touch go to `AUDIT/TECH_DEBT.md`; remove them only when asked.
+- Switches: support **both DSA and swconfig** (decision 2026-12-14, R7: 25.12 still ships swconfig
+  targets). Detect the model at runtime (`src/lib/vlanAdapters.ts`); never assume one.
 - Never trust memory for ubus/UCI/rpcd APIs. Verify against the target device, installed schema
   (`ubus -v list`, `/usr/share/rpcd/acl.d/`), or official docs for the release. Otherwise write `UNVERIFIED`.
 - The release check runs at session start: see `openwrt-release-check`.

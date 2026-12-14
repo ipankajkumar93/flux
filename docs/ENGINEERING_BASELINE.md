@@ -134,7 +134,7 @@ website via CSRF/DNS rebinding, supply chain). Audit and fix:
   firewall zones, the admin's own Wi-Fi, password, HTTPS) MUST use apply-with-rollback (auto-revert
   unless confirmed in time), like LuCI.
 - Supply chain: audit, install scripts (including any that call git or install hooks), provenance.
-Fix Critical/High now, each with a test. Put Medium/Low in SECURITY_FINDINGS.md.
+Fix Critical/High/Medium now, each with a test. Put Low in SECURITY_FINDINGS.md.
 CHECKPOINT: wait for me to commit.
 
 # PHASE 3 — Correctness

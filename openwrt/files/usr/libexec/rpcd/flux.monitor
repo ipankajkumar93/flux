@@ -181,7 +181,7 @@ emit_capabilities() {
 	curl_bin="$(command -v curl 2>/dev/null || true)"
 	ping_bin="$(command -v ping 2>/dev/null || true)"
 	persist="$(uci -q get flux.monitor.persist_flash 2>/dev/null || echo 0)"
-	probe_en="$(uci -q get flux.monitor.probe_enabled 2>/dev/null || echo 1)"
+	probe_en="$(uci -q get flux.monitor.probe_enabled 2>/dev/null || echo 0)"
 	probe_int="$(uci -q get flux.monitor.probe_interval_min 2>/dev/null || echo 5)"
 	probe_tgt="$(uci -q get flux.monitor.probe_target 2>/dev/null || echo 1.1.1.1)"
 	spd_bk="$(uci -q get flux.monitor.speed_backend 2>/dev/null || echo auto)"

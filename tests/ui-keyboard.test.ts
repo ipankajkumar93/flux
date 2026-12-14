@@ -146,11 +146,12 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
 
   // Landing page mobile responsiveness & credit cleanup
   const siteSrc = read('site/index.html');
-  assert.match(siteSrc, /class="table-wrap"/);
-  assert.match(siteSrc, /@media \(max-width:600px\)/);
-  assert.match(siteSrc, /min-width:0/);
-  assert.match(siteSrc, /ic tone-cyan/);
-  assert.match(siteSrc, /pkg-grid/);
+  // (redesigned 2026-12-14, U-SITE1): comparison table scrolls horizontally, a phone breakpoint
+  // exists, grid tracks can shrink below content width, and no personal name leaks.
+  assert.match(siteSrc, /class="table-scroll"/);
+  assert.match(siteSrc, /\.table-scroll\{overflow-x:auto/);
+  assert.match(siteSrc, /@media \(max-width:760px\)/);
+  assert.match(siteSrc, /minmax\(0,1fr\)/);
   assert.doesNotMatch(siteSrc, /Krish Paul/i);
 
   // Overview device clicks preserve "This Router" panel and open drawer only; ports carry speed tier color + Connected
@@ -299,7 +300,9 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(readmeSrc, /Adopted AP/);
   assert.match(readmeSrc, /Monitored AP/);
   assert.match(siteSrc, /id="beacons"/);
-  assert.match(siteSrc, /Config Health &amp; Fleet Updates/);
+  assert.match(siteSrc, /Adopted<\/b> access points/);
+  assert.match(siteSrc, /Monitored<\/b> routers/);
+  assert.match(siteSrc, /Config Health/);
 
   // Beacons Add another router ordering (Join code above PIN, both readonly) & Join an existing mesh side-by-side Paste buttons + agent/offline/password sync
   const addCodeIdx = beaconsSrc.indexOf('id="beacon-join-code"');

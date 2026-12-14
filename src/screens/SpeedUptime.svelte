@@ -7,6 +7,7 @@
   import LuciMap from '../components/LuciMap.svelte';
   import BarTip from '../components/BarTip.svelte';
   import { tipAlign } from '../lib/chartTip';
+  import { t } from '../lib/i18n';
   import {
     loadMonitorSnapshot,
     saveMonitorConfig,
@@ -532,7 +533,10 @@
     <div class="panel-b">
       <div class="form-row">
         <div class="lbl">Active connectivity probe<Help text="Pings an upstream target on a cron schedule to detect ISP outages even when your Ethernet/fiber link stays physically up. Logs state changes only." /></div>
-        <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={cfg.probeEnabled} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div>
+        <div class="ctl">
+          <label class="toggle"><input type="checkbox" bind:checked={cfg.probeEnabled} disabled={$session.readOnly} aria-describedby="probe-optin" /><span class="track"></span><span class="knob"></span></label>
+          <div class="hint" id="probe-optin">{t('monitor.probeOptIn', { target: cfg.probeTarget, minutes: cfg.probeIntervalMin })}</div>
+        </div>
       </div>
 
       {#if cfg.probeEnabled}

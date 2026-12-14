@@ -176,14 +176,16 @@ test('monitor.ts loads flux.monitor capabilities/logs, runs probe & speedtest, s
     assert.match(cronTxt, /# flux-wan-probe/);
     assert.match(cronTxt, /15 \*\/6 \* \* \* .* # flux-speedtest/);
 
-    await saveMonitorConfig({ ...DEFAULT_MONITOR_CONFIG, speedCron: 'hourly' });
+    // These saves keep the probe on explicitly: the default is off since R8.
+    const PROBE_ON = { ...DEFAULT_MONITOR_CONFIG, probeEnabled: true };
+    await saveMonitorConfig({ ...PROBE_ON, speedCron: 'hourly' });
     assert.match(router.files['/etc/crontabs/root'], /15 \* \* \* \* .* # flux-speedtest/);
-    await saveMonitorConfig({ ...DEFAULT_MONITOR_CONFIG, speedCron: 'every12h' });
+    await saveMonitorConfig({ ...PROBE_ON, speedCron: 'every12h' });
     assert.match(router.files['/etc/crontabs/root'], /15 \*\/12 \* \* \* .* # flux-speedtest/);
-    await saveMonitorConfig({ ...DEFAULT_MONITOR_CONFIG, speedCron: 'daily', speedCronTime: '22:30' });
+    await saveMonitorConfig({ ...PROBE_ON, speedCron: 'daily', speedCronTime: '22:30' });
     assert.match(router.files['/etc/crontabs/root'], /30 22 \* \* \* .* # flux-speedtest/);
     assert.equal(router.uci.flux.monitor.speed_cron_time, '22:30');
-    await saveMonitorConfig({ ...DEFAULT_MONITOR_CONFIG, speedCron: 'weekly', speedCronTime: '09:05' });
+    await saveMonitorConfig({ ...PROBE_ON, speedCron: 'weekly', speedCronTime: '09:05' });
     assert.match(router.files['/etc/crontabs/root'], /5 9 \* \* 0 .* # flux-speedtest/);
     assert.match(router.files['/etc/crontabs/root'], /\*\/5 \* \* \* \* .* # flux-wan-probe/);
 
@@ -392,17 +394,18 @@ test('summarizeDowntime ignores duplicate closing up events, getWan handles brid
   assert.match(rpcd, /_record_probe_up_if_open\(\)/);
   assert.match(rpcd, /last_action.*=.*"down"/);
   assert.match(rpcd, /rm -f \/tmp\/flux-wan-down\/\*/);
-  assert.match(rpcd, /uci -q get flux\.monitor\.probe_enabled 2>\/dev\/null \|\| echo 1/);
-
-  // Active connectivity probe is enabled by default (5 min -> 1.1.1.1) while auto speed test stays off
-  assert.equal(DEFAULT_MONITOR_CONFIG.probeEnabled, true);
+  // R8 (2026-12-14): the connectivity probe contacts a third party, so it is opt-in. The rpcd helper,
+  // the UI defaults and a fresh install all agree on "off"; an existing explicit setting is kept.
+  assert.match(rpcd, /uci -q get flux\.monitor\.probe_enabled 2>\/dev\/null \|\| echo 0/);
+  assert.equal(DEFAULT_MONITOR_CONFIG.probeEnabled, false);
   assert.equal(DEFAULT_MONITOR_CONFIG.probeIntervalMin, 5);
   assert.equal(DEFAULT_MONITOR_CONFIG.probeTarget, '1.1.1.1');
   assert.equal(DEFAULT_MONITOR_CONFIG.speedCron, 'off');
 
   const uciDefaults = readFileSync(join(process.cwd(), 'openwrt/files/etc/uci-defaults/90-flux'), 'utf8');
-  assert.match(uciDefaults, /set flux\.monitor\.probe_enabled='1'/);
+  assert.match(uciDefaults, /if \[ -z "\$\(uci -q get flux\.monitor\.probe_enabled[^\n]*\n[\s\S]*?set flux\.monitor\.probe_enabled='0'/);
+  assert.doesNotMatch(uciDefaults, /probe_enabled='1'/);
   assert.match(uciDefaults, /set flux\.monitor\.probe_interval_min='5'/);
   assert.match(uciDefaults, /set flux\.monitor\.probe_target='1\.1\.1\.1'/);
-  assert.match(uciDefaults, /# flux-wan-probe/);
+  assert.doesNotMatch(uciDefaults, /# flux-wan-probe/, 'a fresh install must not schedule the probe');
 });

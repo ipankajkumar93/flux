@@ -7,6 +7,8 @@ import { defaultUbusClient, ROLLBACK_MARGIN_S, type UbusClient } from './ubus';
 import { isIpv4 } from './validate';
 import { toast } from './toast';
 import { MOCK_ENABLED } from './mockUbus';
+import { splitHandoff, withHandoff } from './handoff';
+import { t } from './i18n';
 
 export type ConfirmLifecycle =
   | 'idle'
@@ -199,6 +201,9 @@ export function startRollbackConfirm(
         handoffSession: activeClient === defaultUbusClient ? activeClient.getSession() : ''
       })
     : undefined;
+  // The hand-off still happens over http:// (only the new page can press Keep), but say so plainly.
+  const warnings = [...(opts.warnings ?? [])];
+  if (newUrl?.startsWith('http:') && splitHandoff(new URL(newUrl).hash).sid) warnings.push(t('confirm.httpHandoff'));
 
   confirmState.set({
     active: true,
@@ -208,7 +213,7 @@ export function startRollbackConfirm(
     probing: false,
     reachable: !newUrl,
     lifecycle: 'applied-pending-confirm',
-    warnings: opts.warnings ?? [],
+    warnings,
     newIp: newUrl ? (hasNewHost ? trimmedIp : location.hostname) : undefined,
     newUrl,
     newOrigin: newUrl ? newUrl.replace(/^(https?:\/\/[^/]+).*$/, '$1') : undefined
@@ -332,9 +337,7 @@ async function doRevert(runId = activeRunId) {
   cb?.();
 }
 
-/** Query parameter carrying a one-time session hand-off to a new origin (consumed by ubus.ts on boot). */
-export const HANDOFF_PARAM = 'flux_sid';
-
+/** URL of this page at a new origin; the session rides in the fragment (see handoff.ts), never the query. */
 export function buildHandoffUrl(p: {
   host: string;
   protocol: string;
@@ -342,13 +345,10 @@ export function buildHandoffUrl(p: {
   query?: Record<string, string>;
   handoffSession?: string;
 }): string {
-  const qp = new URLSearchParams(p.query ?? {});
-  if (p.handoffSession && /^[0-9a-f]{32}$/.test(p.handoffSession) && !/^0+$/.test(p.handoffSession)) {
-    qp.set(HANDOFF_PARAM, p.handoffSession);
-  }
+  const qs = new URLSearchParams(p.query ?? {}).toString();
   const path = typeof location !== 'undefined' ? location.pathname : '/flux/';
-  const hash = typeof location !== 'undefined' ? location.hash : '';
-  const qs = qp.toString();
+  const routeHash = splitHandoff(typeof location !== 'undefined' ? location.hash : '').hash;
+  const hash = withHandoff(routeHash, p.handoffSession ?? '');
   return `${p.protocol}//${p.host}${p.port ? `:${p.port}` : ''}${path}${qs ? `?${qs}` : ''}${hash}`;
 }
 

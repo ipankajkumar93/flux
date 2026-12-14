@@ -24,7 +24,7 @@ Plain-language workflows, visual network & VLAN maps, multi-router **Beacons** f
 
 ## Install on OpenWrt 25.12+ (`apk`)
 
-Run on your router via SSH (or **LuCI → System → Custom Commands**). One command installs **Flux + Flux Mesh** together (UI, HTTPS, WAN probes, `usteer` roaming, and `umdns` discovery) without touching LuCI at `/cgi-bin/luci`.
+Run on your router via SSH (or **LuCI → System → Custom Commands**). One command installs **Flux + Flux Mesh** together (UI, HTTPS, the WAN outage probe (off until you turn it on in Speed & Uptime), `usteer` roaming, and `umdns` discovery) without touching LuCI at `/cgi-bin/luci`.
 
 ### One-line install (recommended)
 

@@ -43,6 +43,9 @@ function ip(i: number): string {
 }
 
 const DEVICES = SEED.map((s, i) => ({ ...s, mac: mac(i + 1), ip: ip(i + 1) }));
+// IPv6-only Wi-Fi station: no IPv4 lease, ARP or neighbor entry, like the 2026-12-14 user report.
+// Shapes follow luci-rpc (openwrt-25.12 rpcd-mod-luci): hints ip6addrs[], dhcp6_leases ip6addr/ip6addrs (with /prefix).
+const V6_ONLY_DEVICE = { name: 'Garden Sensor Hub', mac: 'DE:AD:BE:00:60:01', band: '5' as const, dbm: -63, ip6: 'fd00:f1ac::60' };
 const now = Math.floor(Date.now() / 1000);
 const UPTIME = 6 * 86400 + 4 * 3600 + 23 * 60;
 
@@ -502,15 +505,22 @@ export function mockCall(object: string, method: string, params: Record<string, 
         ]
       };
     case 'luci-rpc.getHostHints': {
-      const out: Record<string, { name: string; ipv4: string }> = {
+      const out: Record<string, Record<string, unknown>> = {
         '02:00:00:00:00:01': { name: 'flux-demo.lan', ipv4: '192.168.1.1' },
         '02:99:88:77:66:55': { name: 'upstream-gw', ipv4: MOCK_WAN_GW }
       };
       for (const d of DEVICES) out[d.mac] = { name: d.name, ipv4: d.ip };
+      out[V6_ONLY_DEVICE.mac] = { name: V6_ONLY_DEVICE.name, ipaddrs: [], ip6addrs: ['fe80::60', V6_ONLY_DEVICE.ip6] };
       return out;
     }
     case 'luci-rpc.getDHCPLeases':
-      return { dhcp_leases: DEVICES.map((d) => ({ macaddr: d.mac, ipaddr: d.ip, hostname: d.name, expires: 43200 })) };
+      return {
+        dhcp_leases: DEVICES.map((d) => ({ macaddr: d.mac, ipaddr: d.ip, hostname: d.name, expires: 43200 })),
+        dhcp6_leases: [{
+          macaddr: V6_ONLY_DEVICE.mac, hostname: V6_ONLY_DEVICE.name, duid: '00030001deadbe006001', iaid: '1',
+          ip6addr: `${V6_ONLY_DEVICE.ip6}/128`, ip6addrs: [`${V6_ONLY_DEVICE.ip6}/128`], expires: 43200
+        }]
+      };
     case 'luci-rpc.getWirelessDevices':
     case 'network.wireless.status':
       return mockWirelessStatus();
@@ -560,7 +570,8 @@ export function mockCall(object: string, method: string, params: Record<string, 
     case 'iwinfo.assoclist': {
       const b = mockBandOf(mockRadioOf(params.device));
       const band = b === '2g' ? '24' : b === '6g' ? '6' : '5';
-      return { results: DEVICES.filter((d) => d.band === band).map((d) => ({ mac: d.mac, signal: d.dbm ?? -60 })) };
+      const stations = [...DEVICES, V6_ONLY_DEVICE].filter((d) => d.band === band);
+      return { results: stations.map((d) => ({ mac: d.mac, signal: d.dbm ?? -60 })) };
     }
     case 'iwinfo.scan':
       return {

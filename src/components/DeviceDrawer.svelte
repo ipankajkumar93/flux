@@ -130,7 +130,8 @@
       if (row) row = withNodeReservations([row], controls, gatewayIp)[0];
       if (row) {
         draftName = row.name === row.mac ? '' : row.name;
-        draftIp = row.reservedIp || row.ip || '';
+        // Static reservations are IPv4 (dhcp host ip); an IPv6-only device starts with an empty field.
+        draftIp = row.reservedIp || (isIpv4(row.ip) ? row.ip : '');
 
         target = deviceTarget(normMac, controls, row, gatewayIp);
         const owner = targetOwner(target, gatewayIp);

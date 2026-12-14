@@ -16,3 +16,50 @@
 - **What/why:** replaced the generic icon-card layout with an editorial design: big headline + framed product shot, "speaks native OpenWrt" band, a rollback timeline explaining the 90 s safety net, 4 alternating tour chapters, a spec sheet, a Flux-vs-LuCI table, a 3-step install with collapsible manual/upgrade/uninstall, and a 24-screen gallery. Copy rewritten in plain language. Light and dark themes, skip link, focus rings, 44px targets, reduced motion, width/height on all images.
 - **Verified:** rendered with headless Chrome at 1440px (light and dark) and 375px; no external resources; 90 s default from src/lib/confirm.ts:176; static WAN, port forwards and the HTTP warning exist in src.
 - **Suggested commit:** `feat(site): redesign landing page with editorial layout and rollback explainer`
+
+## U-BUG1: IPv6-only Wi-Fi clients missing from Devices (user report)
+- **Files:** src/lib/clients.ts, src/lib/mockUbus.ts, src/components/DeviceDrawer.svelte, tests/clients.test.ts
+- **Root cause:** every address source in `resolveClients` was IPv4-only (kernel neighbors AF_INET, /proc/net/arp, `dhcp_leases`, hint `ipv4`/`ipaddrs`), and clients with an empty `ip` were dropped, even when associated on Wi-Fi. LuCI's station list keys on association, so it showed all of them.
+- **Fix:** new pure helper `pickIpv6` (routable before link-local, strips `/prefix`). `resolveClients` now reads `dhcp6_leases` (when `macaddr` is present) and hint `ip6addrs` as a **fallback** address. IPv4 stays the displayed address for dual-stack devices. The router's own IPv6 addresses stay excluded. The drawer no longer pre-fills an IPv6 address into the IPv4-only static-IP field.
+- **API shapes verified:** openwrt-25.12 `libs/rpcd-mod-luci/src/luci.c` (getHostHints → `ipaddrs[]`/`ip6addrs[]`/`name`; getDHCPLeases → `dhcp6_leases[]` with `ip6addr`, `ip6addrs[]` + `/prefix`, optional `macaddr`).
+- **Verified:** regression test failed first ("expected 5 Wi-Fi clients, got dual-tablet, v4-laptop, v4-phone"), now passes; `npm test` 272/272; `npm run check` 0/0; `build:gz` and `build:demo` OK; mock not in prod bundle; real `getClients()` against the mock lists the IPv6-only station. **UNVERIFIED on hardware** (no router/HIL harness in this session).
+- **Suggested commit:** `fix(devices): list Wi-Fi clients that only have an IPv6 address`
+
+## U-SITE1 follow-up: landing-page test pinned old markup
+- **Files:** tests/ui-keyboard.test.ts (backup: AUDIT/.backup/U-SITE1/tests/)
+- **What/why:** U-SITE1 was marked DONE without running `npm test`. `ui-keyboard.test.ts` asserted old class names (`tone-cyan`, `pkg-grid`, `table-wrap`, the 600px breakpoint). Rewrote them as behaviour checks against the new page (scrolling comparison table, phone breakpoint, shrinkable grid tracks, Beacons modes, Config Health, no personal name).
+- **Suggested commit:** fold into U-SITE1's commit: `feat(site): redesign landing page with editorial layout and rollback explainer`
+
+## U-P0: Phase 0 baseline & inventory (no code changes)
+- **Files (new):** AUDIT/INVENTORY.md, AUDIT/OPENWRT_NOTES.md, AUDIT/tools/inventory.mjs, AUDIT/tools/README.md; AUDIT/STATE.md rewritten.
+- **What:** build/type/test/audit/bundle baseline; routes→LuCI map; 81 ubus methods, 21 UCI configs, 37 file ops with file:line; ACL, auth flow, state and packaging summary; critical-path test mapping; 10 red flags (R1–R10).
+- **Verified:** commands listed in INVENTORY §1 run this session; release state from downloads.openwrt.org. **UNVERIFIED:** 25.12.6 release notes (openwrt.org blocks automated fetch).
+- **Suggested commit:** `docs(audit): phase 0 baseline, inventory and red flags`
+
+## U-HOOKS: apply hook/settings proposals P1–P4 + R7 decision (user-approved 2026-12-14)
+- **Files:** .claude/hooks/safety-rules.mjs (new, shared rules), .claude/hooks/pre-tool-safety.mjs, .claude/hooks/session-start.mjs, .claude/settings.json (PreToolUse matcher `Bash|Edit|Write|NotebookEdit`; UserPromptSubmit removed), .claude/hooks/user-prompt-submit.mjs (moved to AUDIT/.backup/skills-retired/), .agents/scripts/agy-hook.mjs, .agents/hooks.json (safety gate enabled), .claude/skills/openwrt-ui-quality/SKILL.md + openwrt-release-check/SKILL.md (R7: DSA **and** swconfig supported).
+- **Why:** P1 blocks version-control commands anywhere in compound commands, hook installers and writes to .git/; P2 session start shows STATE.md + last OPENWRT_NOTES entry; P3 drops the per-prompt hook naming retired skills; P4 gives Gemini the same rules (one shared module) without prompting on every command.
+- **Verified:** 16/16 decision cases; the live Claude hook blocked real commands; Gemini hook returns force_ask for VCS/reboot and `{}` for npm; both SessionStart outputs checked.
+- **Known limitation:** matching is textual, so a heredoc or quoted string that *mentions* a VCS command after `&&`/`;` is also blocked (false positive, safe direction).
+- **UNVERIFIED:** Gemini/Antigravity hook schema (no docs in repo; only the `force_ask` value the old hook already used).
+- **Suggested commit:** `chore(agents): enforce no-git and router safety rules in Claude and Gemini hooks`
+
+## U-R1: session hand-off moves from ?query to #fragment (R1, user-approved option)
+- **Files:** src/lib/handoff.ts (new, pure), src/lib/confirm.ts, src/lib/ubus.ts, src/lib/stores.ts, tests/handoff.test.ts (new), tests/security-hardening.test.ts (pinned URL format)
+- **What/why:** after a LAN IP or http↔https change, the page at the new address must reuse the same rpcd session (only it may `uci confirm`). The session ID now travels as `#<route>;flux_sid=<sid>` instead of `?flux_sid=`, so it never reaches the HTTP request line, uhttpd/proxy logs or Referer headers. It is stripped on arrival as before, and the route parser ignores it (stores.ts loads before ubus.ts). The old query form is no longer accepted. The comment that called it "one-time" is corrected.
+- **Deviation from the approved option (reported to user):** "refuse hand-off on plain http://" was NOT implemented. The old address is gone after a LAN IP change, so the new page is the only one that can press Keep. Refusing the hand-off would roll back every LAN IP change made over HTTP, and on HTTP the session already crosses the wire in every ubus call.
+- **Verified:** regression test failed first (session in query string), now passes; consumeHandoffSession behaviour test; `npm test` 276/276; `npm run check` 0/0. **UNVERIFIED on hardware:** a real LAN IP change + Keep from the new address (needs a router; HIL row to add).
+- **Suggested commit:** `fix(security): carry the session hand-off in the URL fragment instead of the query string`
+
+## U-R8: connectivity probe becomes opt-in for new installs (R8, user-approved)
+- **Files:** README.md, openwrt/files/etc/uci-defaults/90-flux, openwrt/files/usr/libexec/rpcd/flux.monitor, src/lib/monitor.ts, src/lib/i18n.ts, src/screens/SpeedUptime.svelte, tests/monitor.test.ts
+- **What/why:** a fresh install no longer pings 1.1.1.1 every 5 min. uci-defaults sets `probe_enabled='0'` only when unset (an existing install keeps its choice) and no longer adds the probe cron line; the rpcd helper and the UI also default to off when unset; Speed & Uptime explains under the toggle what the probe contacts (i18n key `monitor.probeOptIn`).
+- **Process slip:** flux.monitor and i18n.ts were edited before being backed up; the backups were rebuilt by reversing the single substitution and verified to differ only by it.
+- **Verified:** rewritten regression assertions fail on all three originals (rpcd `echo 1`, uci-defaults `'1'`, lib `true`); cron tests now enable the probe explicitly; `npm test` 276/276; `npm run check` 0/0; `sh -n` both scripts; build:gz (491.6 KB gz) + build:demo OK. **UNVERIFIED on hardware:** fresh apk install and upgrade-over-existing on a router.
+- **Suggested commit:** `feat(monitor): make the WAN connectivity probe opt-in for new installs`
+
+## U-R1B: warn in the confirm dialog when the session hand-off goes over http://
+- **Files:** src/lib/confirm.ts, src/lib/i18n.ts (key `confirm.httpHandoff`), tests/handoff.test.ts
+- **What/why:** the plain-http hand-off is kept (U-R1), but when a signed-in session is handed to an `http://` address, the Keep/Revert dialog now says the session travels unencrypted and suggests HTTPS. It reuses the dialog's existing warnings list; no new UI.
+- **Verified:** new test failed first; it covers http → warns, https → no warning, http→https → no warning, same origin → no warning. `npm test` 277/277; `npm run check` 0/0; build:gz + build:demo OK. **UNVERIFIED:** seen in a real browser during a live LAN IP change (needs a router).
+- **Suggested commit:** fold into U-R1, or `feat(security): warn when the session hand-off uses plain http`

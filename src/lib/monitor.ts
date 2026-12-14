@@ -87,7 +87,7 @@ const CRON_SPEED_MARK = '# flux-speedtest';
 
 export const DEFAULT_MONITOR_CONFIG: MonitorConfig = {
   persistFlash: false,
-  probeEnabled: true,
+  probeEnabled: false, // opt-in: contacts a third party (R8)
   probeIntervalMin: 5,
   probeTarget: '1.1.1.1',
   speedBackend: 'auto',
@@ -289,7 +289,7 @@ export async function loadMonitorSnapshot(): Promise<MonitorSnapshot> {
     const rawSrv = String(cfgRaw.iperfServer || '').trim();
     const config: MonitorConfig = {
       persistFlash: Boolean(cfgRaw.persistFlash),
-      probeEnabled: cfgRaw.probeEnabled == null ? true : Boolean(cfgRaw.probeEnabled),
+      probeEnabled: Boolean(cfgRaw.probeEnabled),
       probeIntervalMin: Math.max(1, Math.min(60, Number(cfgRaw.probeIntervalMin) || 5)),
       probeTarget: String(cfgRaw.probeTarget || '1.1.1.1'),
       speedBackend: (['auto', 'netperf', 'http', 'iperf3', 'cli'].includes(cfgRaw.speedBackend) ? cfgRaw.speedBackend : 'auto') as SpeedBackend,

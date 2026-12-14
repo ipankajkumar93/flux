@@ -2,6 +2,7 @@ import { derived, get, writable } from 'svelte/store';
 import { guardNavigation, hasUnsavedChanges } from './unsaved';
 import { pageMetaFor, resolveRoute } from './nav';
 import type { DeviceKind } from './clients';
+import { splitHandoff } from './handoff';
 
 // ---- Theme (light default, dark = Merlin look) -----------------------------
 export type Theme = 'light' | 'dark';
@@ -59,7 +60,8 @@ export const rebootingState = writable<{ active: boolean; startedAt: number; rea
 // ---- Hash routing (#screen-id or #screen-id/tab) ---------------------------
 function parseHash(): { id: string; tab: string } {
   try {
-    const raw = (location.hash || '').replace(/^#/, '');
+    // This module loads before ubus.ts strips a session hand-off from the fragment.
+    const raw = splitHandoff(location.hash || '').hash.replace(/^#/, '');
     if (!raw) return { id: 'map', tab: '' };
     const [id, tab = ''] = raw.split('/');
     return resolveRoute(id || 'map', tab);

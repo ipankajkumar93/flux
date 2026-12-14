@@ -9,7 +9,7 @@
     ]
   },
   "openwrt-safety-gate": {
-    "enabled": false,
+    "enabled": true,
     "PreToolUse": [
       {
         "matcher": "run_command",

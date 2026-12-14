@@ -28,7 +28,8 @@ surface anyone else's pending edits (e.g. LuCI) instead of committing them.
 ## 3. Runtime detection (within 25.12+)
 Detect at runtime, never by version string: available ubus objects/methods (`ubus -v list`,
 `capabilities.ts`), the installed `wpad` variant (SAE/802.11r), optional packages.
-DSA `config device`/`bridge-vlan` is the network model. fw4/nftables is the only firewall.
+Switch model: DSA (`config device`/`bridge-vlan`) or swconfig (`switch_vlan`), detected at runtime
+(both are supported on 25.12). fw4/nftables is the only firewall.
 
 ## 4. Plan First (output before code)
 Goal (smallest change) · files to change · ubus calls + UCI sections touched · compatibility note ·

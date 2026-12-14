@@ -19,7 +19,9 @@ const en: Dict = {
   'confirm.keep': 'Keep changes',
   'confirm.revertNow': 'Revert now',
   'uci.externalWarning': 'Uncommitted changes from LuCI or another session exist in: {configs}. Review or discard them before applying.',
-  'mgmt.title': 'Management connection check'
+  'mgmt.title': 'Management connection check',
+  'confirm.httpHandoff': 'Flux continues at a plain http:// address, so your sign-in session travels unencrypted over your network to get there, as on every http:// page. Turn on HTTPS to protect it.',
+  'monitor.probeOptIn': 'Off by default. When on, the router pings {target} every {minutes} min to log internet outages.'
 };
 
 const catalogs: Record<string, Dict> = { en };

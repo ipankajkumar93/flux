@@ -10,6 +10,7 @@ const NULL_SESSION = '00000000000000000000000000000000';
 // Dev-only mock backend (tree-shaken from production builds).
 import { get } from 'svelte/store';
 import { MOCK_ENABLED, mockCall } from './mockUbus';
+import { splitHandoff } from './handoff';
 import { session, reloginRequired, routerReachable, stagedCount, externalUciConfigs, rebootingState } from './stores';
 
 const SESSION_KEY = 'flux-session';
@@ -20,16 +21,14 @@ const DEFAULT_TIMEOUT_MS = 15_000;
  * rpcd only accepts `uci confirm` from the session that applied, and sessionStorage is
  * per-origin, so confirm.ts appends the token as `?flux_sid=`. Strip it from the URL at once.
  */
-function consumeHandoffSession(): string | null {
+/** Take a session hand-off from the URL fragment (see handoff.ts) and remove it from the URL. */
+export function consumeHandoffSession(): string | null {
   try {
-    if (typeof location === 'undefined' || !location.search) return null;
-    const sp = new URLSearchParams(location.search);
-    const sid = sp.get('flux_sid');
-    if (sid === null) return null;
-    sp.delete('flux_sid');
-    const qs = sp.toString();
-    history.replaceState(null, '', `${location.pathname}${qs ? `?${qs}` : ''}${location.hash}`);
-    if (!/^[0-9a-f]{32}$/.test(sid) || /^0+$/.test(sid)) return null;
+    if (typeof location === 'undefined' || !location.hash) return null;
+    const { hash, sid } = splitHandoff(location.hash);
+    if (hash === location.hash) return null; // no hand-off part present
+    history.replaceState(null, '', `${location.pathname}${location.search}${hash}`);
+    if (!sid) return null;
     sessionStorage.setItem(SESSION_KEY, sid);
     return sid;
   } catch {

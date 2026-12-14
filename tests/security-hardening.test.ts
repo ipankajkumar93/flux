@@ -240,7 +240,7 @@ test('HTTPS redirect precheck and https:// hand-off carry the rpcd session to th
     const sid = 'deadbeef000000000000000000000001';
     assert.equal(
       buildHandoffUrl({ host: '192.168.1.1', protocol: 'https:', query: { confirm: '1' }, handoffSession: sid }),
-      `https://192.168.1.1/flux/?confirm=1&flux_sid=${sid}`
+      `https://192.168.1.1/flux/?confirm=1#flux_sid=${sid}`
     );
     assert.doesNotMatch(buildHandoffUrl({ host: 'h', protocol: 'https:', handoffSession: '0'.repeat(32) }), /flux_sid/);
 
@@ -248,7 +248,7 @@ test('HTTPS redirect precheck and https:// hand-off carry the rpcd session to th
     startRollbackConfirm('HTTPS redirect on', { timeout: 120, newProtocol: 'https:' });
     const st = get(confirmState);
     assert.equal(st.newOrigin, 'https://192.168.1.1');
-    assert.match(st.newUrl ?? '', /^https:\/\/192\.168\.1\.1\/flux\/\?confirm=1&flux_sid=deadbeef0+1$/);
+    assert.match(st.newUrl ?? '', /^https:\/\/192\.168\.1\.1\/flux\/\?confirm=1#flux_sid=deadbeef0+1$/);
     await revertChanges();
   } finally {
     (globalThis as any).location.protocol = 'https:';
