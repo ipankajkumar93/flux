@@ -1,4 +1,8 @@
 {
+  "permissions": {
+    "allow": ["Bash"],
+    "deny": ["Bash(git *)"]
+  },
   "hooks": {
     "SessionStart": [
       {

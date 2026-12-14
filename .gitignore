@@ -57,3 +57,5 @@ docs/CODEBASE_MEMORY.md
 
 # EGM review reports (AI-generated review artifacts). Local only.
 docs/egm/
+
+AUDIT/.backup/

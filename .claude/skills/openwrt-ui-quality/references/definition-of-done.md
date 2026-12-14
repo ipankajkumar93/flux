@@ -1,0 +1,34 @@
+# Definition of Done (go through every line before saying "done")
+
+Mark each item ✅ VERIFIED (with the command/source), ⚠️ UNVERIFIED (with the reason), or N/A.
+
+## Always
+- [ ] Scope: only task lines changed (forward-not-backward). Out-of-scope findings logged in `AUDIT/TECH_DEBT.md`.
+- [ ] No git used. Backups exist in `AUDIT/.backup/U-xxx/`. STATE.md updated.
+- [ ] `npm run check`: 0 errors, 0 warnings (run after the final edit).
+- [ ] `npm test`: full suite passes.
+- [ ] `npm run build:gz` succeeds, and the gzip size is within budget (report the size and the delta).
+- [ ] `npm run build:demo` succeeds (mock UI parity).
+- [ ] `sh -n` for every edited shell/rpcd file. `node --check` for every edited plugin JS file.
+- [ ] Re-read your own diff (`diff -u` vs backup) for duplication, naming, stale comments, unused code.
+- [ ] `AUDIT/CHANGELOG_AUDIT.md` entry with files, what/why, how verified, and a suggested commit message.
+
+## When code changed
+- [ ] Bug fix → regression test that fails on the old code.
+- [ ] New feature → tests for behavior, edge cases and failure paths (ubus error, timeout,
+      expired session, rollback, concurrent LuCI edit).
+- [ ] `src/lib/mockUbus.ts` updated for new or changed ubus/UCI/file behavior, matching real router error codes.
+- [ ] New strings go through `src/lib/i18n.ts`. No hardcoded IPs/ifnames/colors/timeouts.
+- [ ] No new `any`/`@ts-ignore` without a justification comment. New components are under ~300 lines.
+
+## When backend behavior, ACLs or packaging changed
+- [ ] ubus/UCI names confirmed on 25.12+ (device, schema or docs). Otherwise marked UNVERIFIED.
+- [ ] ACL change verified with `scripts/acl-probe.sh <container>` (allow + deny).
+- [ ] Integration on a throwaway target (QEMU/x86 VM/rootfs container), never first on a production router.
+- [ ] Relevant HIL matrix rows added or re-run (`flux-testing`). If no harness exists, say UNVERIFIED.
+- [ ] Lockout-capable change: still reachable after apply, and rollback restores access when not confirmed.
+- [ ] Packaging: clean apk install/upgrade/uninstall, LuCI left untouched, uci-defaults idempotent.
+
+## Final report
+List VERIFIED vs UNVERIFIED, the existing flows re-tested, residual risks, and docs/changelog
+updates (minimum OpenWrt release 25.12, known limitations). Never "should work".
