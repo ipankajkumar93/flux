@@ -11,7 +11,7 @@ import {
   runFleetConfigAudit,
   type RouterRawSnapshot
 } from '../src/lib/audit';
-import { resetAllBeaconSessions, signInBeacon } from '../src/lib/beaconSession';
+import { isBeaconTrusted, resetAllBeaconSessions, signInBeacon, signInBeaconWithGatewayPassword, signOutBeacon } from '../src/lib/beaconSession';
 import {
   clearBeaconOutOfSync,
   meshSyncState,
@@ -320,9 +320,28 @@ test('removeBeaconFromNetwork removes beacon, triggers leave w/ safe snapshot re
     assert.equal(removedIp, '192.168.1.2');
     assert.equal(leaveParams?.restore_snapshot, true);
 
-    // Without prior beacon sign-in, Option A volatile creds authenticate and send leave(restore_snapshot=false)
+    // S-10: removing a node the admin never confirmed must NOT send it the Gateway password
+    // (a rogue announcer is exactly what you would click Remove on): gateway-side removal only.
     resetAllBeaconSessions();
     await login('root', 'secret');
+    leaveParams = null;
+    removedIp = '';
+    const outUnconfirmed = await removeBeaconFromNetwork({
+      ip: '192.168.1.2',
+      name: 'office-beacon',
+      mode: 'adopt',
+      restoreSnapshot: false,
+      gatewayIp: '192.168.1.1',
+      gatewayMask: '255.255.255.0',
+      usedIps: ['192.168.1.2']
+    });
+    assert.equal(outUnconfirmed.remoteCleared, false);
+    assert.equal(outUnconfirmed.gatewayRemoved, true);
+    assert.equal(leaveParams, null, 'no leave call: the node was never signed in');
+
+    // Once confirmed (explicit "use my Gateway password"), the Gateway login signs it in for a clean leave.
+    await signInBeaconWithGatewayPassword('192.168.1.2');
+    await signOutBeacon('192.168.1.2');
     leaveParams = null;
     removedIp = '';
     const outPreserve = await removeBeaconFromNetwork({
@@ -335,6 +354,7 @@ test('removeBeaconFromNetwork removes beacon, triggers leave w/ safe snapshot re
       usedIps: ['192.168.1.2']
     });
     assert.equal(outPreserve.remoteCleared, true);
+    assert.equal(isBeaconTrusted('192.168.1.2'), false, 'a removed beacon is no longer confirmed');
     assert.equal(outPreserve.snapshotRestored, false);
     assert.equal(outPreserve.gatewayRemoved, true);
     assert.equal(leaveParams?.restore_snapshot, false);

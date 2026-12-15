@@ -239,8 +239,10 @@ test('lan.ts manages LAN IP/DHCP, DNS records, leases, DSA bridge-vlans, static 
     assert.equal((await loadInterfaces())[0].name, 'lan');
 
     await assert.rejects(() => interfaceAction('bad iface name!', 'up'), /Invalid interface/);
-    await interfaceAction('lan', 'restart');
-    assert.ok(router.calls.some((c) => c.object === 'network.interface.lan' && c.method === 'up'));
+    // S-25: the session arrives through lan (192.168.1.1), so a restart is refused and a stop needs consent.
+    await assert.rejects(() => interfaceAction('lan', 'restart'), /connected through/);
+    await interfaceAction('lan', 'down', { confirmedLosingAccess: true });
+    assert.ok(router.calls.some((c) => c.object === 'network.interface.lan' && c.method === 'down'));
   } finally {
     router.restore();
   }

@@ -40,7 +40,8 @@
   import { toast } from '../lib/toast';
   import { getVolatileAuthCreds } from '../lib/ubus';
   import { isIpv4, isSsidValid, passwordProblem } from '../lib/validate';
-  import { autoAuthenticateBeacons, beaconAuthStates, signInBeacon, invalidateBeaconSession, getBeaconClient, getBeaconAuthState, isBeaconHttpAllowed, setBeaconHttpAllowed } from '../lib/beaconSession';
+  import { t } from '../lib/i18n';
+  import { autoAuthenticateBeacons, beaconAuthStates, signInBeacon, signInBeaconWithGatewayPassword, invalidateBeaconSession, getBeaconClient, getBeaconAuthState, isBeaconHttpAllowed, setBeaconHttpAllowed } from '../lib/beaconSession';
   import { bumpDeviceConfig, session } from '../lib/stores';
 
   export let beacon: ManagedBeacon;
@@ -241,6 +242,22 @@
   function luciUrl(): string {
     const scheme = auth.scheme || 'http';
     return `${scheme}://${beacon.ip}/cgi-bin/luci`;
+  }
+
+  // Explicit consent (S-10): the Gateway's own password is only sent to a router the admin picks here.
+  async function doLoginWithGatewayPassword() {
+    signingIn = true;
+    loginErr = '';
+    try {
+      await signInBeaconWithGatewayPassword(beacon.ip);
+      toast(`Connected to ${beaconLabel}`, 'success');
+      onAuthSuccess?.(beacon.ip);
+      await loadTabData(tab);
+    } catch (e) {
+      loginErr = (e instanceof Error && e.message) || 'Sign-in failed — check password or reachability.';
+    } finally {
+      signingIn = false;
+    }
   }
 
   async function doLogin() {
@@ -1329,6 +1346,10 @@
             <div><button class="btn sm" type="button" disabled={signingIn} on:click={() => { setBeaconHttpAllowed(beacon.ip, true); void doLogin(); }}>Allow HTTP for {beacon.ip} and connect</button></div>
           </div>
         {/if}
+        <div class="hint" style="display:grid;gap:8px;margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:10px">
+          <span>{t('beacon.useGatewayPasswordHint', { ip: beacon.ip })}</span>
+          <div><button class="btn sm" type="button" disabled={signingIn} on:click={() => void doLoginWithGatewayPassword()}>{t('beacon.useGatewayPassword')}</button></div>
+        </div>
         <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:4px">
           <button class="btn" type="button" on:click={onClose}>Cancel</button>
           <button class="btn primary" type="submit" disabled={signingIn} style="min-width:120px;justify-content:center">

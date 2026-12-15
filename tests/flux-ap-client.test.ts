@@ -12,6 +12,7 @@ import {
   signInAllBeacons,
   signInBeacon,
   signOutBeacon,
+  signInBeaconWithGatewayPassword,
   beaconAuthStates,
   setBeaconHttpAllowed
 } from '../src/lib/beaconSession';
@@ -119,12 +120,15 @@ test('Option A volatile auto-auth unlocks matching beacons, flags mismatch clean
     await login('root', 'gw-pass-1234!');
     assert.deepEqual(getVolatileAuthCreds(), { username: 'root', password: 'gw-pass-1234!' });
 
-    // 192.168.1.2 succeeds via Gateway in-memory creds; 192.168.1.3 fails cleanly with "Sign in failed"
+    // S-10: nothing is sent until the admin confirms a beacon. Confirming 192.168.1.2 with the Gateway
+    // password works; 192.168.1.3 rejects it, stays unconfirmed and is flagged "sign in needed".
+    await signInBeaconWithGatewayPassword('192.168.1.2');
+    await assert.rejects(() => signInBeaconWithGatewayPassword('192.168.1.3'), /Invalid username or password/);
     const res1 = await autoAuthenticateBeacons(['192.168.1.2', '192.168.1.3']);
     assert.deepEqual(res1.succeeded, ['192.168.1.2']);
     assert.equal(res1.failed.length, 1);
     assert.equal(res1.failed[0].ip, '192.168.1.3');
-    assert.match(getBeaconAuthState('192.168.1.3').lastError, /Sign in failed/);
+    assert.match(getBeaconAuthState('192.168.1.3').lastError, /Sign in needed/);
 
     // Subsequent poll without forceRetry does NOT hammer rejected beacon again
     let loginCallsToRejected = 0;

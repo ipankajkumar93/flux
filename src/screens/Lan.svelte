@@ -16,7 +16,8 @@
     splitDnsServers, type LanCfg, type DnsCfg, type LocalDomain, type LocalCname, type ActiveLease, type StaticRoute, type NetInterfaceStatus
   } from '../lib/lan';
   import { formatUptime } from '../lib/net';
-  import { assessLanRisk } from '../lib/mgmtGuard';
+  import { assessLanRisk, carriesManagementPath } from '../lib/mgmtGuard';
+  import { t } from '../lib/i18n';
   import { getExternalConflictWarning } from '../lib/uciTx';
   import { reserveIp } from '../lib/devices';
   import {
@@ -244,14 +245,20 @@
     return executeApplyLan(warnings);
   }
 
-  async function runIfaceAction(name: string, action: 'up' | 'down' | 'restart') {
-    if (action === 'down' && name === 'lan' && !stopIfaceTarget) {
+  async function runIfaceAction(name: string, action: 'up' | 'down' | 'restart', confirmedLosingAccess = false) {
+    const iface = ifaces.find((i) => i.name === name);
+    const path = iface ? carriesManagementPath(iface, location.hostname) : 'unknown';
+    if (action === 'restart' && path === 'yes') {
+      toast(t('iface.restartMgmtBlocked', { name }), 'error');
+      return;
+    }
+    if (action === 'down' && path !== 'no' && !confirmedLosingAccess) {
       stopIfaceTarget = name;
       return;
     }
     busy = true;
     try {
-      await interfaceAction(name, action);
+      await interfaceAction(name, action, { confirmedLosingAccess });
       stopIfaceTarget = '';
       ifaces = await loadInterfaces().catch(() => ifaces);
       toast(`Interface "${name}" updated`);
@@ -752,11 +759,11 @@
 <Modal
   open={!!stopIfaceTarget}
   title="Stop '{stopIfaceTarget}' interface?"
-  message="Stopping the LAN management interface can immediately disconnect you from this router until restored."
+  message={t('iface.stopMgmtNeedsConfirm', { name: stopIfaceTarget })}
   confirmLabel="Stop interface"
   danger={true}
   {busy}
-  onConfirm={() => { const t = stopIfaceTarget; stopIfaceTarget = ''; void runIfaceAction(t, 'down'); }}
+  onConfirm={() => { const target = stopIfaceTarget; stopIfaceTarget = ''; void runIfaceAction(target, 'down', true); }}
   onCancel={() => { stopIfaceTarget = ''; }}
 />
 

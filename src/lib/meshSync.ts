@@ -2,7 +2,7 @@
 // Syncs Gateway Main LAN Wi-Fi SSIDs + country + profile_rev sequentially (leaf-first)
 // to signed-in Adopted APs via flux.ap, flagging offline/unsigned Adopted APs as Out of sync (Option B).
 import { get, writable } from 'svelte/store';
-import { autoAuthenticateBeacons, getBeaconAuthState, getBeaconClient, signOutBeacon } from './beaconSession';
+import { autoAuthenticateBeacons, forgetBeaconTrust, getBeaconAuthState, getBeaconClient, signOutBeacon } from './beaconSession';
 import { checkBeaconIpConflict, computeProfileRev, inferMeshRadioBand, type JoinV3Ssid } from './meshCrypto';
 import { call, defaultUbusClient, type UbusClient } from './ubus';
 import { wirelessStatus } from './net';
@@ -394,6 +394,7 @@ export async function removeBeaconFromNetwork(opts: RemoveBeaconOptions): Promis
 
   clearBeaconOutOfSync(ip);
   await signOutBeacon(ip).catch(() => {});
+  forgetBeaconTrust(ip);
 
   const label = opts.name || ip;
   const message = remoteCleared

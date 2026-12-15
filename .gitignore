@@ -59,3 +59,6 @@ docs/CODEBASE_MEMORY.md
 docs/egm/
 
 AUDIT/.backup/
+
+# Personal Claude Code settings (not shared)
+.claude/settings.local.json

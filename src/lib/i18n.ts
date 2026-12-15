@@ -21,6 +21,12 @@ const en: Dict = {
   'uci.externalWarning': 'Uncommitted changes from LuCI or another session exist in: {configs}. Review or discard them before applying.',
   'mgmt.title': 'Management connection check',
   'confirm.httpHandoff': 'Flux continues at a plain http:// address, so your sign-in session travels unencrypted over your network to get there, as on every http:// page. Turn on HTTPS to protect it.',
+  'beacon.confirmNeeded': 'Sign in needed: confirm this router before Flux uses your Gateway password on it.',
+  'beacon.gatewayPasswordUnavailable': 'Your Gateway password is not available in this tab. Sign in to this router with its own password.',
+  'beacon.useGatewayPassword': 'Use my Gateway password',
+  'beacon.useGatewayPasswordHint': 'Only for a router you set up yourself: Flux sends your Gateway admin password to {ip}.',
+  'iface.restartMgmtBlocked': 'You are connected through "{name}". Restarting it from here would cut you off before it comes back. Restart it from a different connection, or reboot the router.',
+  'iface.stopMgmtNeedsConfirm': 'You may be connected through "{name}". Stopping it can disconnect you from this router until it is started again from another connection or the router is rebooted.',
   'monitor.probeOptIn': 'Off by default. When on, the router pings {target} every {minutes} min to log internet outages.'
 };
 

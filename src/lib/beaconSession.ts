@@ -3,6 +3,7 @@
 // mirror Gateway's `flux-session` inside tab-scoped `sessionStorage` so F5 reload preserves sessions.
 import { writable } from 'svelte/store';
 import { createUbusClient, getVolatileAuthCreds, registerLogoutHook, type UbusClient } from './ubus';
+import { t } from './i18n';
 
 export interface BeaconAuthState {
   ip: string;
@@ -24,31 +25,51 @@ interface StoredBeaconSession {
 
 const BEACON_SESSIONS_KEY = 'flux-beacon-sessions';
 const BEACON_ALLOW_HTTP_KEY = 'flux-beacon-allow-http';
+const BEACON_TRUSTED_KEY = 'flux-beacon-trusted';
 
-// ---- Per-beacon "allow unencrypted HTTP" opt-in (tab-scoped, never persisted to flash) ----
-function readAllowHttp(): Set<string> {
+// ---- Tab-scoped per-beacon IP sets (sessionStorage; never persisted to flash) ----
+function readIpSet(key: string): Set<string> {
   try {
     if (typeof sessionStorage === 'undefined') return new Set();
-    const raw = JSON.parse(sessionStorage.getItem(BEACON_ALLOW_HTTP_KEY) || '[]');
+    const raw = JSON.parse(sessionStorage.getItem(key) || '[]');
     return new Set(Array.isArray(raw) ? raw.map(String) : []);
   } catch {
     return new Set();
   }
 }
 
-export function isBeaconHttpAllowed(ip: string): boolean {
-  return readAllowHttp().has(ip.trim());
-}
-
-export function setBeaconHttpAllowed(ip: string, allowed: boolean): void {
-  const set = readAllowHttp();
-  if (allowed) set.add(ip.trim());
+function setIpInSet(key: string, ip: string, member: boolean): void {
+  const set = readIpSet(key);
+  if (member) set.add(ip.trim());
   else set.delete(ip.trim());
   try {
     if (typeof sessionStorage === 'undefined') return;
-    if (set.size) sessionStorage.setItem(BEACON_ALLOW_HTTP_KEY, JSON.stringify([...set]));
-    else sessionStorage.removeItem(BEACON_ALLOW_HTTP_KEY);
+    if (set.size) sessionStorage.setItem(key, JSON.stringify([...set]));
+    else sessionStorage.removeItem(key);
   } catch { /* storage unavailable */ }
+}
+
+/** Per-beacon "allow unencrypted HTTP" opt-in. */
+export function isBeaconHttpAllowed(ip: string): boolean {
+  return readIpSet(BEACON_ALLOW_HTTP_KEY).has(ip.trim());
+}
+
+export function setBeaconHttpAllowed(ip: string, allowed: boolean): void {
+  setIpInSet(BEACON_ALLOW_HTTP_KEY, ip, allowed);
+}
+
+/**
+ * Beacons the admin confirmed in this tab (typed credentials, or "use my Gateway password").
+ * Only these may receive the Gateway's own admin password: any LAN host can announce itself
+ * as a mesh node, so being listed proves nothing (S-10).
+ */
+export function isBeaconTrusted(ip: string): boolean {
+  return readIpSet(BEACON_TRUSTED_KEY).has(ip.trim());
+}
+
+/** Forget a confirmation (beacon removed: its IP may later belong to another device). */
+export function forgetBeaconTrust(ip: string): void {
+  setIpInSet(BEACON_TRUSTED_KEY, ip, false);
 }
 const clients = new Map<string, UbusClient>();
 const states = new Map<string, BeaconAuthState>();
@@ -169,6 +190,7 @@ export async function signInBeacon(ip: string, username: string, password: strin
       username
     });
     states.set(clean, next);
+    setIpInSet(BEACON_TRUSTED_KEY, clean, true); // credentials worked for this router: confirmed
     publish();
     return next;
   } catch (e: any) {
@@ -256,9 +278,10 @@ export async function signInAllBeacons(
 }
 
 /**
- * Option A Consumer-Mesh Auto-Auth: silently unlock beacons using the Gateway's volatile
- * JS-memory login credentials (never persisted to disk). Tracks attempted IPs per session so
- * mismatched passwords flag `Sign in failed` cleanly once without hammering remote RPCs.
+ * Re-sign-in to CONFIRMED beacons (isBeaconTrusted) using the Gateway's volatile JS-memory login
+ * (never persisted). Unconfirmed nodes are skipped and flagged "sign in needed" instead of
+ * receiving the Gateway password (S-10). Attempted IPs are tracked per session so a mismatched
+ * password is flagged once without hammering remote RPCs.
  */
 export async function autoAuthenticateBeacons(
   ips: string[],
@@ -276,6 +299,13 @@ export async function autoAuthenticateBeacons(
       const cur = getBeaconAuthState(ip);
       if (cur.authenticated) {
         succeeded.push(ip);
+        return;
+      }
+      if (!isBeaconTrusted(ip)) {
+        const msg = t('beacon.confirmNeeded');
+        states.set(ip, { ...(states.get(ip) ?? { ip, authenticated: false, readOnly: false, scheme: '', username: '' }), lastError: msg });
+        publish();
+        failed.push({ ip, error: msg });
         return;
       }
       if (!forceRetry && autoAuthAttempted.has(ip)) {
@@ -302,9 +332,19 @@ export async function autoAuthenticateBeacons(
   return { succeeded, failed };
 }
 
+/** Explicit consent from the admin: sign this beacon in with the Gateway's own login (and confirm it). */
+export async function signInBeaconWithGatewayPassword(ip: string): Promise<BeaconAuthState> {
+  const creds = getVolatileAuthCreds();
+  if (!creds) throw new Error(t('beacon.gatewayPasswordUnavailable'));
+  return signInBeacon(ip, creds.username, creds.password);
+}
+
 export function resetAllBeaconSessions(): void {
   clients.clear();
-  try { sessionStorage.removeItem(BEACON_ALLOW_HTTP_KEY); } catch { /* ignore */ }
+  try {
+    sessionStorage.removeItem(BEACON_ALLOW_HTTP_KEY);
+    sessionStorage.removeItem(BEACON_TRUSTED_KEY);
+  } catch { /* ignore */ }
   states.clear();
   autoAuthAttempted.clear();
   writeStoredSessions({});

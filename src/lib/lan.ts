@@ -2,6 +2,8 @@ import { call, defaultUbusClient, uciGet, uciSet, uciAdd, uciDelete, uciApplyRol
 import { applyWithVerifiedConfirm } from './confirm';
 import { ip4ToInt, isIfname, maskToPrefix, prefixToMask, subnetsOverlap } from './validate';
 import { collectExistingSubnets } from './segmentsModel';
+import { carriesManagementPath } from './mgmtGuard';
+import { t } from './i18n';
 
 export interface LanCfg {
   ipaddr: string;
@@ -360,8 +362,24 @@ export async function loadInterfaces(client: UbusClient = defaultUbusClient): Pr
   }).filter((x) => x.name);
 }
 
-export async function interfaceAction(name: string, action: 'up' | 'down' | 'restart', client: UbusClient = defaultUbusClient): Promise<void> {
+export async function interfaceAction(
+  name: string,
+  action: 'up' | 'down' | 'restart',
+  opts: { confirmedLosingAccess?: boolean } = {},
+  client: UbusClient = defaultUbusClient
+): Promise<void> {
   if (!isIfname(name)) throw new Error('Invalid interface name');
+  if (action !== 'up') {
+    // Enforced here, not only in the UI (S-25): restart is two calls (`down`, then `up`), and on the
+    // interface carrying this session the `up` can never arrive.
+    const iface = (await loadInterfaces(client)).find((i) => i.name === name);
+    const host = typeof location !== 'undefined' ? location.hostname : '';
+    const path = iface ? carriesManagementPath(iface, host) : 'unknown';
+    if (action === 'restart' && path === 'yes') throw new Error(t('iface.restartMgmtBlocked', { name }));
+    if (action === 'down' && path !== 'no' && !opts.confirmedLosingAccess) {
+      throw new Error(t('iface.stopMgmtNeedsConfirm', { name }));
+    }
+  }
   if (action === 'restart') {
     await client.call(`network.interface.${name}`, 'down', {}, { retries: 0 });
     await client.call(`network.interface.${name}`, 'up', {}, { retries: 0 });

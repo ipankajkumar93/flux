@@ -1,7 +1,7 @@
 // Management-path detection & anti-lockout risk assessment (AGENTS.md §4).
 import { call } from './ubus';
 import { wirelessStatus } from './net';
-import { isIpv4, isNetmask, ip4ToInt, maskToPrefix } from './validate';
+import { isIpv4, isIpv6, isNetmask, ip4ToInt, maskToPrefix, prefixToMask } from './validate';
 
 export interface MgmtRiskReport {
   hasRisk: boolean;
@@ -14,6 +14,29 @@ export function isSameSubnet(ipA: string, maskA: string, ipB: string): boolean {
   const p = maskToPrefix(maskA);
   const netMask = p === 0 ? 0 : (0xffffffff << (32 - p)) >>> 0;
   return (ip4ToInt(ipA) & netMask) === (ip4ToInt(ipB) & netMask);
+}
+
+export type ManagementPath = 'yes' | 'no' | 'unknown';
+
+/**
+ * Does this interface carry the browser's own connection? `host` is `location.hostname`.
+ * IPv4: any interface address on the same subnet. IPv6: exact address match (a miss cannot rule it
+ * out). A host name cannot be mapped to an interface, so it is 'unknown': callers must ask first.
+ */
+export function carriesManagementPath(iface: { ipv4: string[]; ipv6: string[] }, host: string): ManagementPath {
+  const h = host.replace(/^\[|\]$/g, '');
+  if (isIpv4(h)) {
+    const onSubnet = iface.ipv4.some((cidr) => {
+      const [addr = '', prefix = '32'] = cidr.split('/');
+      return isSameSubnet(addr, prefixToMask(Number(prefix)), h);
+    });
+    return onSubnet ? 'yes' : 'no';
+  }
+  if (isIpv6(h)) {
+    if (iface.ipv6.some((cidr) => (cidr.split('/')[0] ?? '').toLowerCase() === h.toLowerCase())) return 'yes';
+    return iface.ipv6.length || iface.ipv4.length ? 'unknown' : 'no';
+  }
+  return 'unknown';
 }
 
 export function assessLanRisk(params: {
