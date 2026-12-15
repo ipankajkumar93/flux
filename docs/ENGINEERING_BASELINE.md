@@ -166,7 +166,7 @@ hostnames, SSID bytes, WPA key rules, VLAN IDs, MTU, lease times.
 - Target browsers: Chrome, Firefox, Safari/iOS, Samsung Internet.
 
 # PHASE 6 — Automated tests
-- Coverage of at least 90% on the API layer, validators and stores. Focus on behavior, not the number.
+- Coverage of at least 95% on the API layer, validators and stores. Focus on behavior, not the number.
 - Unit tests (Vitest), with property-based tests (fast-check) for parsers/validators. Component tests
   (Testing Library). Integration tests against mocked ubus with injected errors (timeouts, 403s,
   malformed data, expiry mid-flow, partial apply failure). E2E (Playwright) at desktop and mobile
