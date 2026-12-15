@@ -1,12 +1,12 @@
 # AUDIT STATE
 - **Phase:** 4 (Refactor) IN PROGRESS (plan approved 2026-12-15; plan table below).
-- **Current unit:** none (U-R3a done 2026-12-15). Next: U-R3b.
-- **Exact next step:** U-R3b: typed reads in the next lib by `call<any>` count (wireless, then wan, system, fleet, firewall, lan, iot, monitor, guest, apMode), one lib per unit, same pattern as net.ts (schemas.ts helpers, tests that fail on the backup). Then U-R4, U-R5 (27 component splits + runes), U-R6, U-R7.
+- **Current unit:** none (U-R3b done 2026-12-15). Next: U-R3c.
+- **Exact next step:** U-R3c: typed reads in wan.ts (then system, fleet, firewall, lan, iot, monitor, guest, apMode by `call<any>` count), one lib per unit, same pattern as net.ts/wireless.ts (schemas.ts helpers, tests that fail on the backup). Then U-R4, U-R5 (27 component splits + runes), U-R6, U-R7.
 - **Open questions:** add HIL rows for LAN-IP hand-off (U-R1) and fresh/upgrade install probe default (U-R8) when a lab router exists.
 - **Decisions:** characterization tests not duplicated (all 7 critical paths already have behaviour tests; mapping in INVENTORY §5). Inventory script saved at AUDIT/tools/inventory.mjs. R1 → fragment hand-off, HTTP hand-off kept. R7 → keep swconfig (baseline updated). R8 → probe opt-in for new installs. P1–P4 applied. Phase 1 (2026-12-14): Svelte legacy syntax migrates when touched (no repo-wide migrator); strict TS flags enabled now and all 210 errors fixed in per-folder units; ESLint/Prettier config added, enforced only on files a unit changes (no repo-wide reformat). S-11/S-12 deferred to a dedicated mesh unit after Phase 3 (2026-12-15). Phase 4 (2026-12-15): valibot; lenient schemas (require only what code uses, wrong overall shape = UbusError MALFORMED); split all 27 components >300 lines, largest first; migrate each split file to runes in the same unit.
-- **Done, not committed:** U-R1, U-R2a, U-R2b, U-R3a (see CHANGELOG_AUDIT.md).
+- **Done, not committed:** U-R3b (see CHANGELOG_AUDIT.md).
 - **Risky in progress:** none.
-- **Backups:** AUDIT/.backup/{skills-retired,U-R1,U-R2a,U-R2b,U-R3a}.
+- **Backups:** AUDIT/.backup/{skills-retired,U-R1,U-R2a,U-R2b,U-R3a,U-R3b}.
 
 
 ## Phase 4 plan (refactor), behaviour-preserving, one revertible unit each

@@ -176,6 +176,32 @@ export const HostapdClients = reply({
     })
   )
 });
+/** Number, or a string that is one (rpcd builds differ); anything else reads as undefined. */
+export const numish = lenient((x) => {
+  const n = typeof x === 'number' ? x : typeof x === 'string' && x.trim() ? Number(x) : NaN;
+  return Number.isFinite(n) ? n : undefined;
+});
+/** `iwinfo freqlist`. `restricted` is left unknown: callers test it for truthiness, as before. */
+export const IwinfoFreqlist = reply({
+  results: list(
+    v.looseObject({ channel: v.fallback(v.optional(v.union([v.string(), v.number()])), undefined), mhz: numish })
+  )
+});
+/** `iwinfo txpowerlist`: rows stay raw; `parseTxpowerList` checks each one. */
+export const IwinfoTxpowerList = reply({ results: list(v.unknown()) });
+/** `iwinfo info` (only the fields Flux reads). */
+export const IwinfoInfo = reply({
+  channel: numish,
+  txpower: numish,
+  hwmodes: list(v.string()),
+  htmodes: list(v.string())
+});
+/** `iwinfo htmodes`. */
+export const IwinfoHtmodes = reply({ htmodes: list(v.string()) });
+/** `iwinfo hwmodes`. */
+export const IwinfoHwmodes = reply({ hwmodes: list(v.string()) });
+/** `iwinfo countrylist`. */
+export const IwinfoCountrylist = reply({ results: list(v.looseObject({ iso3166: str, country: str })) });
 /** `iwinfo assoclist`. */
 export const IwinfoAssoclist = reply({
   results: list(v.looseObject({ mac: str, signal: num, inactive: num, rx: obj({ rate: num }), tx: obj({ rate: num }) }))
