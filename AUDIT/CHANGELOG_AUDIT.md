@@ -209,3 +209,46 @@
 
 ## Note (2026-12-15): dev-server login failure was a stale module, not a code bug
 - My edit scripts truncate-then-write files; the user's running `npm run dev` (Vite 8) cached `src/lib/lan.ts` as empty, breaking login with "does not provide an export named loadDnsAndRecords". The demo build signed in fine. `touch src/lib/lan.ts` made Vite re-read it; dev sign-in verified to reach Overview. A browser hard-reload clears the stale module URL. Future edits should use in-place tools to avoid this.
+
+## U-C11 (High, C-07): Dual WAN replaces a non-Flux mwan3 setup only after explicit consent
+- **Files:** src/lib/dualwan.ts (`DualWanReplaceNeeded`, `foreignMwan3Sections`, consent option on `saveDualWan`), src/screens/DualWan.svelte (confirmation dialog), src/lib/i18n.ts, tests/dualwan-replace.test.ts (new)
+- **What/why:** saving deleted every mwan3 member/policy/rule (incl. a stock or hand-made setup) and disabled every interface, with no confirmation or diff. Flux keeps owning the whole mwan3 setup (a stock catch-all rule would otherwise shadow its failover rule), but if any section it didn't create exists, save now stops and the screen lists those sections with the consequence; they're only replaced after "Replace and apply". A failed mwan3 read now throws instead of carrying on with an empty guess; swallowed deletes removed.
+- **Also fixed:** `on:click={apply}` would have passed the click event as `replaceForeign` (truthy) once apply took a parameter; svelte-check caught it, handlers now call `apply()` explicitly.
+- **Verified:** new tests failed first; `npm test` 306/306; `npm run check` 0/0; lint ratchet clean; build:gz 478.2 KB; build:demo.
+- **Suggested commit:** `fix(dualwan): ask before replacing an mwan3 setup Flux did not create`
+
+## U-C12 (High, C-24/C-25): Extend Wi-Fi always reaches Keep/Revert after applying, and only reuses its own client interface
+- **Files:** src/lib/repeater.ts (`joinNetwork` returns `{ warning }`), src/screens/ExtendWifi.svelte, tests/extend-wifi-join.test.ts (new)
+- **What/why:** (C-24) `firewallApply(true)` opened the rollback window, then a failing firewall reload made `joinNetwork` throw, so the screen showed "Could not join" and never started Keep/Revert: the uplink stayed live, unconfirmed, then reverted silently. Now the apply opens the window and a reload failure becomes a warning shown in the Keep/Revert dialog; the screen also shows the real error text. (C-25) the first `mode=sta` interface was reused with stale `disabled=1`/`bssid` (uplink stays off or locked to an old BSSID), and could take over another station such as a mesh backhaul. Now only the `wwan` client is reused, with `disabled=0` and `bssid` removed; other stations are untouched.
+- **Verified:** new tests failed first; `npm test` 308/308; `npm run check` 0/0; lint ratchet clean; build:gz. **UNVERIFIED on hardware:** association with a real upstream network.
+- **Suggested commit:** `fix(extend-wifi): always offer Keep/Revert after joining and reuse only the uplink client`
+
+## U-C13 (High, C-42): a segment can't take every untagged management port at once
+- **Files:** src/lib/segmentsModel.ts (`validateSegment`), tests/segments-mgmt-ports.test.ts (new)
+- **What/why:** the "last management port" check ran per port against the original list, so moving lan1 and lan2 together (the only untagged management ports) passed and left no wired management port. All ports moved off the management VLAN are now checked together; one port keeps the old message, several get "would leave no wired port".
+- **Verified:** new test failed first; `npm test` 309/309; `npm run check` 0/0; lint ratchet clean.
+- **Suggested commit:** `fix(segments): stop a segment from taking every wired management port at once`
+
+## U-C14 (High, C-43 + C-45 wizard part): the segment wizard discards a failed batch and refreshes after a rollback
+- **Files:** src/components/SegmentWizard.svelte, tests/segment-wizard-failure.test.ts (new; source guard, no component-test setup yet)
+- **What/why:** (C-43) when staging or applying failed, the catch only toasted, leaving a partial batch staged for the next apply from any screen to commit (U-S3 already refuses a plain apply over it; the rollback apply would still take it). It's now discarded, and the real error text is shown. (C-45) after an automatic rollback, `onRevert` only toasted, so the list kept showing the reverted segment; it now re-reads.
+- **Verified:** new test failed first; `npm test` 310/310; `npm run check` 0/0; lint ratchet clean; build:gz; build:demo.
+- **Suggested commit:** `fix(segments): discard a failed wizard batch and refresh after an automatic rollback`
+
+## U-C15 (High, C-41): DSA inventory only uses the managed bridge's VLAN rows
+- **Files:** src/lib/vlanAdapters.ts (`detectSwitchInventory`), tests/dsa-multibridge.test.ts (new)
+- **What/why:** bridge-vlan rows were read for every bridge while writes always go to the managed bridge (`br-lan`). A row on another bridge made a flat br-lan look already migrated (first segment then dropped VLAN 1 on br-lan, cutting the LAN; rollback the only protection), added that bridge's ports, and could be rewritten onto br-lan. Rows are now filtered to the managed bridge in the one place they're read; everything downstream uses `inv.vlanRows`.
+- **Verified:** new test failed first; `npm test` 311/311; `npm run check` 0/0; lint ratchet clean; build:gz. **UNVERIFIED on hardware** (multi-bridge DSA board).
+- **Suggested commit:** `fix(segments): ignore VLAN rows of other bridges when managing br-lan`
+
+## U-C16 (High, C-01 leftovers): no swallowed UCI staging errors in the network libs
+- **Files:** src/lib/ipv6.ts (4), src/lib/lan.ts (1, saveDnsCfg), src/lib/apMode.ts (11), tests/c01-staging-errors.test.ts (new)
+- **What/why:** `uciDelete/uciSet(...).catch(() => {})` hid real failures. An absent option is already a no-op (`ignoreMissing` in both the local and the beacon client), so anything reaching the catch was real, and `stage()` had already reverted the batch: later steps staged on a reverted config and the apply committed a partial change. The two whole-section deletes in apMode.ts target sections just read from the router, so they're not caught either (catching NOT_FOUND there would continue after the batch was already reverted). Together with U-C6/U-C7/U-C11, C-01 is closed for wan.ts, lan.ts, ipv6.ts, dualwan.ts and apMode.ts; a source scan in the new test keeps it that way.
+- **Verified:** new tests failed first; `npm test` 314/314 (incl. existing AP-mode/IPv6 flows); `npm run check` 0/0; lint ratchet clean; build:gz; build:demo. **UNVERIFIED on hardware.**
+- **Suggested commit:** `fix(network): stop on real UCI staging errors instead of applying a partial change`
+
+## U-C17 (High, C-38/C-39/C-40, best effort without swconfig hardware): segments on the swconfig 25.12 layout
+- **Files:** src/lib/vlanAdapters.ts (`SwitchInventory.vlanNetdev` + `cpuPorts`, swconfig detection, `writeVlanOps`), src/components/SegmentWizard.svelte, src/screens/Segments.svelte, tests/swconfig-2512-layout.test.ts (new), tests/segments-overhaul.test.ts (pinned pattern updated)
+- **What/why:** on the 25.12 swconfig layout (`lan.device br-lan`, bridge port `eth0.1`): (C-38) segment interfaces were written as `br-lan.N` instead of the CPU VLAN netdev `eth0.N`, so wired ports never reached the segment; interfaces and the 15-char name check now use `vlanNetdev` (`br-lan` on DSA, the CPU netdev on swconfig). (C-39) the management VLAN was null, blocking port moves and leaving deleted segments' ports dead; it's now resolved through `lan.device`/`ifname` (legacy) or the bridge port (25.12). (C-40) WAN-VLAN ports were offered as LAN ports and a rewritten row got the management CPU tag (e.g. `0t` instead of `6t`), breaking WAN; WAN VLANs (`wan*` interfaces on the CPU netdev, board.json `role: wan`) are excluded, CPU ports come from board.json, swconfig features or the "tagged in every row" rule, and a row keeps its own CPU tag.
+- **Verified:** new tests failed first; existing legacy-layout swconfig test still passes; `npm test` 318/318; `npm run check` 0/0; lint ratchet clean; build:gz 478.7 KB; build:demo. **UNVERIFIED on hardware** (user has no swconfig device; fixture built from the standard OpenWrt layout; not covered by Phase 7 HIL by user decision).
+- **Suggested commit:** `fix(segments): support the 25.12 swconfig layout (CPU VLAN netdev, management VLAN, WAN ports)`

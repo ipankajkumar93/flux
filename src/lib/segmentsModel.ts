@@ -426,6 +426,7 @@ export function validateSegment(seg: Segment, ctx: ValidationContext): Validatio
 
     // Single PVID (untagged) per physical port across all non-self VLANs
     const myUntagged = Object.entries(seg.ports).filter(([, m]) => m === 'untagged').map(([p]) => p);
+    const movedFromMgmt: string[] = [];
     for (const port of myUntagged) {
       const owner = ctx.vlanRows.find(
         (r) => r.sectionId !== segVlanSection(seg.slug) && r.ports[port] === 'untagged'
@@ -433,13 +434,20 @@ export function validateSegment(seg: Segment, ctx: ValidationContext): Validatio
       if (owner && owner.vlan !== ctx.mgmtVlanId) {
         errors.push(`Port ${port} is already untagged in VLAN ${owner.vlan}. Only one untagged network per port is allowed.`);
       } else if (owner && owner.vlan === ctx.mgmtVlanId) {
-        // Reassigning a port from management VLAN is only allowed if >=1 untagged mgmt port stays
-        const remainingMgmt = ctx.mgmtUntaggedPorts.filter((p) => p !== port);
-        if (remainingMgmt.length === 0) {
-          errors.push(`Cannot move port ${port} — it is the last untagged port on your management network (${ctx.mgmtIfaceName}).`);
-        } else {
-          warnings.push(`Port ${port} will be moved from your main network to ${seg.name}.`);
-        }
+        movedFromMgmt.push(port);
+      }
+    }
+    // Checked for all moved ports together (C-42): per port, moving two of the last two passed.
+    if (movedFromMgmt.length) {
+      const remainingMgmt = ctx.mgmtUntaggedPorts.filter((p) => !movedFromMgmt.includes(p));
+      if (remainingMgmt.length === 0) {
+        errors.push(
+          movedFromMgmt.length === 1
+            ? `Cannot move port ${movedFromMgmt[0]} — it is the last untagged port on your management network (${ctx.mgmtIfaceName}).`
+            : `Cannot move ports ${movedFromMgmt.join(', ')} — that would leave no wired port on your management network (${ctx.mgmtIfaceName}).`
+        );
+      } else {
+        for (const port of movedFromMgmt) warnings.push(`Port ${port} will be moved from your main network to ${seg.name}.`);
       }
     }
   }

@@ -29,15 +29,16 @@
     if (!chosen) return;
     busy = true;
     try {
-      await joinNetwork(chosen, password);
+      const { warning } = await joinNetwork(chosen, password);
       // Joining can move or drop this router's own Wi-Fi; keep it only if the
       // person can still reach this page, otherwise the router reverts.
       startRollbackConfirm('Wi-Fi uplink to ' + chosen.ssid, {
+        warnings: warning ? [warning] : [],
         onKeep: () => { step = 'done'; },
         onRevert: () => { step = 'scan'; toast('Previous Wi-Fi settings restored'); }
       });
     } catch (e) {
-      toast(e instanceof Error && /password/i.test(e.message) ? e.message : 'Could not join the network');
+      toast((e instanceof Error && e.message) || 'Could not join the network', 'error');
     }
     finally { busy = false; }
   }

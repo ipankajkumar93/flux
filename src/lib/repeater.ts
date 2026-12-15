@@ -1,7 +1,7 @@
 // Extend Wi-Fi: scan for upstream networks and join one as a client ("routed
 // client"): the router connects to that Wi-Fi on a `wwan` network (DHCP) and
 // shares it with everything behind it through NAT, exactly like a wired WAN.
-import { call, uciGet, uciSet, uciAdd, firewallApply } from './ubus';
+import { call, uciGet, uciSet, uciAdd, uciDelete, uciApplyRollback } from './ubus';
 import { loadWireless, keyProblem } from './wireless';
 import { wirelessStatus } from './net';
 import { stageWanZone } from './firewall';
@@ -69,20 +69,21 @@ export async function scan(): Promise<ScanResult[]> {
  * out of range can take this router's own Wi-Fi down. If the user cannot
  * confirm, the router restores the previous settings by itself.
  */
-export async function joinNetwork(n: ScanResult, key: string): Promise<void> {
+export async function joinNetwork(n: ScanResult, key: string): Promise<{ warning: string }> {
   const bad = n.locked ? keyProblem(n.encryption, key, '?', false) : '';
   if (bad) throw new Error(bad);
 
   const net = ((await uciGet('network')) as any)?.values ?? {};
   if (!net.wwan) await uciAdd('network', 'interface', 'wwan', { proto: 'dhcp' });
 
-  // Reuse an existing client interface instead of stacking a new one per join.
-  const wv = ((await uciGet('wireless')) as any)?.values ?? {};
+  // Reuse only the uplink client on `wwan` (C-25): any other station (e.g. a mesh backhaul) is not ours.
+  const wv = ((await uciGet('wireless')) as { values?: Record<string, Record<string, unknown>> })?.values ?? {};
   let staId: string | null = null;
-  for (const [id, s] of Object.entries<any>(wv)) {
-    if (s?.['.type'] === 'wifi-iface' && s.mode === 'sta') { staId = id; break; }
+  for (const [id, s] of Object.entries(wv)) {
+    if (s?.['.type'] === 'wifi-iface' && s.mode === 'sta' && s.network === 'wwan') { staId = id; break; }
   }
   const cfg = {
+    disabled: '0',
     device: n.radio,
     mode: 'sta',
     network: 'wwan',
@@ -90,11 +91,22 @@ export async function joinNetwork(n: ScanResult, key: string): Promise<void> {
     encryption: n.locked ? n.encryption : 'none',
     key: n.locked ? key : ''
   };
-  if (staId) await uciSet('wireless', staId, cfg);
-  else await uciAdd('wireless', 'wifi-iface', undefined, cfg);
+  if (staId) {
+    await uciSet('wireless', staId, cfg);
+    await uciDelete('wireless', staId, 'bssid'); // a stale BSSID would lock onto the old network
+  } else {
+    await uciAdd('wireless', 'wifi-iface', undefined, cfg);
+  }
 
   // The uplink must sit in the masqueraded `wan` zone or nothing behind this
   // router can get out through it.
   await stageWanZone('wwan', true);
-  await firewallApply(true);
+  await uciApplyRollback(120);
+  // The rollback window is open now, so the caller MUST start the Keep/Revert prompt: a reload
+  // failure is reported as a warning there instead of throwing past it (C-24).
+  const warning = await call('file', 'exec', { command: '/etc/init.d/firewall', params: ['reload'] }).then(
+    () => '',
+    (e: unknown) => `Joined, but the firewall did not reload (${e instanceof Error ? e.message : String(e)}). Clients may not reach the internet until it does.`
+  );
+  return { warning };
 }

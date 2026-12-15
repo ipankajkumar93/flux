@@ -79,14 +79,44 @@ function ifaceSection() {
   };
 }
 
-export async function saveDualWan(mode: DualMode, primary: string, backup: string): Promise<void> {
-  // Clear any sections we might have written before (idempotent rewrite).
-  const r = await uciGet('mwan3').catch(() => ({} as any));
-  const v = (r as any)?.values ?? r ?? {};
-  for (const [id, s] of Object.entries<any>(v)) {
+/** Raised when mwan3 holds members/policies/rules Flux did not create: replacing them needs consent. */
+export class DualWanReplaceNeeded extends Error {
+  constructor(public sections: string[]) {
+    super(`These mwan3 sections were not made by Flux and would be removed: ${sections.join(', ')}`);
+    this.name = 'DualWanReplaceNeeded';
+  }
+}
+
+/** Sections Flux writes: members `<iface>_m`, `flux_policy`, `flux_default`. */
+function isFluxMwan3Section(id: string, s: Record<string, unknown>): boolean {
+  if (s['.type'] === 'member') return id === `${text(s.interface)}_m`;
+  return id === 'flux_policy' || id === 'flux_default';
+}
+
+/** Members, policies and rules in mwan3 that Flux did not create (shown before replacing them). */
+export function foreignMwan3Sections(values: Record<string, Record<string, unknown>>): string[] {
+  return Object.entries(values)
+    .filter(([id, s]) => ['member', 'policy', 'rule'].includes(String(s?.['.type'])) && !isFluxMwan3Section(id, s))
+    .map(([id]) => id);
+}
+
+export async function saveDualWan(
+  mode: DualMode,
+  primary: string,
+  backup: string,
+  opts: { replaceForeign?: boolean } = {}
+): Promise<void> {
+  // Flux owns the whole mwan3 setup (a stock catch-all rule would otherwise shadow its own), so a
+  // setup it didn't create is only replaced after the user confirmed the listed sections (C-07).
+  // The read must succeed: deciding what to remove from an empty guess would be wrong.
+  const r = (await uciGet('mwan3')) as { values?: Record<string, Record<string, unknown>> };
+  const v = r?.values ?? {};
+  const foreign = foreignMwan3Sections(v);
+  if (foreign.length && !opts.replaceForeign) throw new DualWanReplaceNeeded(foreign);
+  for (const [id, s] of Object.entries(v)) {
     const t = s?.['.type'];
-    if (t === 'member' || t === 'policy' || t === 'rule') await uciDelete('mwan3', id).catch(() => {});
-    if (t === 'interface') await uciSet('mwan3', id, { enabled: '0' }).catch(() => {});
+    if (t === 'member' || t === 'policy' || t === 'rule') await uciDelete('mwan3', id);
+    if (t === 'interface') await uciSet('mwan3', id, { enabled: '0' });
   }
 
   if (mode !== 'off' && primary && backup) {
@@ -94,7 +124,7 @@ export async function saveDualWan(mode: DualMode, primary: string, backup: strin
     // always produces a well-formed, correctly-typed section (a plain uciSet
     // on a missing named section can leave it untyped on some uci builds).
     for (const name of [primary, backup]) {
-      await uciDelete('mwan3', name).catch(() => {});
+      if (v[name]) await uciDelete('mwan3', name);
       await uciAdd('mwan3', 'interface', name, ifaceSection());
     }
     // mwan3 only manages an interface whose network section carries its own

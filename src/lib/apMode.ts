@@ -224,7 +224,7 @@ async function stageOptionalWifiSync(
       vals.ft_psk_generate_local = '1';
     }
     await client.uciSet('wireless', ap.ifaceId, vals);
-    if (clearKey) await client.uciDelete('wireless', ap.ifaceId, 'key').catch(() => {});
+    if (clearKey) await client.uciDelete('wireless', ap.ifaceId, 'key');
   }
 }
 
@@ -253,7 +253,7 @@ export async function applyWiredAp(opts: WiredApOpts, client: UbusClient = defau
   if (opts.lanProto === 'dhcp') {
     await client.uciSet('network', 'lan', { proto: 'dhcp' });
     for (const opt of ['ipaddr', 'netmask', 'gateway', 'dns'] as const) {
-      await client.uciDelete('network', 'lan', opt).catch(() => {});
+      await client.uciDelete('network', 'lan', opt);
     }
   } else {
     const vals: Record<string, unknown> = {
@@ -264,8 +264,8 @@ export async function applyWiredAp(opts: WiredApOpts, client: UbusClient = defau
     if (opts.lanGateway.trim()) vals.gateway = opts.lanGateway.trim();
     if (dnsList.length) vals.dns = dnsList;
     await client.uciSet('network', 'lan', vals);
-    if (!opts.lanGateway.trim()) await client.uciDelete('network', 'lan', 'gateway').catch(() => {});
-    if (!dnsList.length) await client.uciDelete('network', 'lan', 'dns').catch(() => {});
+    if (!opts.lanGateway.trim()) await client.uciDelete('network', 'lan', 'gateway');
+    if (!dnsList.length) await client.uciDelete('network', 'lan', 'dns');
   }
 
   // Disable WAN/WAN6 interfaces so they do not run DHCP/NAT clients
@@ -282,7 +282,7 @@ export async function applyWiredAp(opts: WiredApOpts, client: UbusClient = defau
   }
 
   // Clear prefix assignment on LAN so only the Gateway routes IPv6 prefixes
-  await client.uciDelete('network', 'lan', 'ip6assign').catch(() => {});
+  await client.uciDelete('network', 'lan', 'ip6assign');
 
   // Disable DHCPv4 & IPv6 RA/DHCPv6/NDP servers on LAN
   await client.uciSet('dhcp', 'lan', { ignore: '1', ra: 'disabled', dhcpv6: 'disabled', ndp: 'disabled' });
@@ -291,7 +291,7 @@ export async function applyWiredAp(opts: WiredApOpts, client: UbusClient = defau
   const wifiAll = ((await client.call<any>('uci', 'get', { config: 'wireless' }))?.values) ?? {};
   for (const [id, s] of Object.entries<any>(wifiAll)) {
     if (s?.['.type'] === 'wifi-iface' && text(s.mode) === 'sta') {
-      await client.uciDelete('wireless', id).catch(() => {});
+      await client.uciDelete('wireless', id);
     }
   }
 
@@ -325,7 +325,7 @@ export async function applyWirelessWds(opts: WirelessWdsOpts): Promise<void> {
   if (opts.lanProto === 'dhcp') {
     await uciSet('network', 'lan', { proto: 'dhcp' });
     for (const opt of ['ipaddr', 'netmask', 'gateway', 'dns'] as const) {
-      await uciDelete('network', 'lan', opt).catch(() => {});
+      await uciDelete('network', 'lan', opt);
     }
   } else {
     const vals: Record<string, unknown> = {
@@ -356,7 +356,7 @@ export async function applyWirelessWds(opts: WirelessWdsOpts): Promise<void> {
   };
   if (st.staUplink) {
     await uciSet('wireless', st.staUplink.sectionId, staCfg);
-    if (!opts.uplink.locked) await uciDelete('wireless', st.staUplink.sectionId, 'key').catch(() => {});
+    if (!opts.uplink.locked) await uciDelete('wireless', st.staUplink.sectionId, 'key');
   } else {
     await uciAdd('wireless', 'wifi-iface', nextWifiName(wifiAll), staCfg);
   }
@@ -389,8 +389,8 @@ export async function applyRouterMode(
     ipaddr: lanIp.trim(),
     netmask: lanNetmask.trim()
   });
-  await client.uciDelete('network', 'lan', 'gateway').catch(() => {});
-  await client.uciDelete('network', 'lan', 'dns').catch(() => {});
+  await client.uciDelete('network', 'lan', 'gateway');
+  await client.uciDelete('network', 'lan', 'dns');
 
   // Restore WAN port out of br-lan bridge if previously bridged
   if (state.bridgeSection && state.wanDevice && state.bridgePorts.includes(state.wanDevice)) {
@@ -405,7 +405,7 @@ export async function applyRouterMode(
   await client.uciSet('dhcp', 'lan', { ignore: '0', ra: 'server', dhcpv6: 'server' });
 
   if (state.staUplink) {
-    await client.uciDelete('wireless', state.staUplink.sectionId).catch(() => {});
+    await client.uciDelete('wireless', state.staUplink.sectionId);
   }
 
   for (const svc of ['firewall', 'odhcpd', 'dnsmasq'] as const) {

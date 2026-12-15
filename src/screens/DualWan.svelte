@@ -4,7 +4,9 @@
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
   import LuciMap from '../components/LuciMap.svelte';
-  import { loadDualWan, saveDualWan, type DualWanState, type DualMode } from '../lib/dualwan';
+  import Modal from '../components/Modal.svelte';
+  import { loadDualWan, saveDualWan, DualWanReplaceNeeded, type DualWanState, type DualMode } from '../lib/dualwan';
+  import { t } from '../lib/i18n';
   import { toast } from '../lib/toast';
   import { registerUnsavedGuard } from '../lib/unsaved';
 
@@ -13,6 +15,8 @@
   let loading = true;
   let error = '';
   let busy = false;
+  // Sections of an mwan3 setup Flux did not create; non-empty = waiting for the user to confirm (C-07).
+  let replaceSections: string[] = [];
 
   async function load() {
     loading = true;
@@ -22,7 +26,7 @@
   }
   onMount(load);
 
-  async function apply(): Promise<boolean> {
+  async function apply(replaceForeign = false): Promise<boolean> {
     if (!state) return false;
     if (state.mode !== 'off') {
       if (!state.primary || !state.backup) { toast('Pick both a primary and a backup connection'); return false; }
@@ -30,17 +34,21 @@
     }
     busy = true;
     try {
-      await saveDualWan(state.mode, state.primary, state.backup);
+      await saveDualWan(state.mode, state.primary, state.backup, { replaceForeign });
       toast(state.mode === 'off' ? 'Dual WAN turned off' : 'Dual WAN applied');
       await load();
       return true;
-    } catch { toast('Could not apply Dual WAN settings'); return false; }
+    } catch (e) {
+      if (e instanceof DualWanReplaceNeeded) { replaceSections = e.sections; return false; }
+      toast((e instanceof Error && e.message) || 'Could not apply Dual WAN settings', 'error');
+      return false;
+    }
     finally { busy = false; }
   }
   onDestroy(registerUnsavedGuard({
     label: 'Dual WAN settings',
     isDirty: () => Boolean(state?.installed && orig && JSON.stringify(state) !== orig),
-    save: apply,
+    save: () => apply(),
     discard: () => { if (orig) state = JSON.parse(orig); }
   }));
 </script>
@@ -87,7 +95,7 @@
         <p class="hint" style="margin:0 0 4px">Only one internet-type interface is configured. Add a second WAN (for example a USB modem or a second port) on the Internet screen first.</p>
       {/if}
 
-      <div class="form-actions"><button class="btn primary" on:click={apply} disabled={busy}>{busy ? 'Applying…' : 'Apply'}</button></div>
+      <div class="form-actions"><button class="btn primary" on:click={() => apply()} disabled={busy}>{busy ? 'Applying…' : 'Apply'}</button></div>
     </div>
   </div>
   <details class="adv" style="max-width:720px"><summary>Advanced details</summary><div class="advb">Writes a clean <span class="mono">mwan3</span> config in <span class="mono">/etc/config/mwan3</span>: two tracked <span class="mono">interface</span>s (ping health check), two <span class="mono">member</span>s (equal metric = balance, stepped = failover), one <span class="mono">policy</span> and a catch-all <span class="mono">rule</span>. Applying rewrites these sections.</div></details>
@@ -95,3 +103,14 @@
     { what: 'Failover / load-balance mode & primary / backup WAN interfaces', luci: 'Network → MultiWAN Manager → Interface / Member / Policy / Rule (status: Status → MultiWAN Manager)', config: '/etc/config/mwan3' }
   ]} />
 {/if}
+
+<Modal
+  open={replaceSections.length > 0}
+  title={t('dualwan.replaceTitle')}
+  message={t('dualwan.replaceMessage', { sections: replaceSections.join(', ') })}
+  confirmLabel={t('dualwan.replaceConfirm')}
+  danger={true}
+  {busy}
+  onConfirm={() => { replaceSections = []; void apply(true); }}
+  onCancel={() => { replaceSections = []; }}
+/>

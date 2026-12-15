@@ -162,7 +162,7 @@ test('wizard: 3 steps, no discard on backdrop tap, Next blocked by the current s
   assert.match(w, /things to fix/);
   assert.match(w, /<summary>Network settings \(VLAN, IP range, DHCP\)/);
   assert.match(w, /<summary>Access rules/);
-  assert.match(w, /bridgeDevice: snapshot\.inventory\.bridgeDevice/);
+  assert.match(w, /bridgeDevice: snapshot\.inventory\.vlanNetdev/);
   assert.doesNotMatch(w, /Advanced: internal ID/, 'internal ID is not shown');
   assert.match(w, /maxlength=\{SEGMENT_NAME_MAX\}/);
   assert.match(w, /Maximum \{SEGMENT_NAME_MAX\} characters reached/);

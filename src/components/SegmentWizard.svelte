@@ -183,7 +183,7 @@
       mgmtUntaggedPorts: snapshot.mgmtUntaggedPorts,
       isEdit: Boolean(editing),
       existingSegments: snapshot.segments,
-      bridgeDevice: snapshot.inventory.bridgeDevice
+      bridgeDevice: snapshot.inventory.vlanNetdev
     })
   );
 
@@ -212,7 +212,7 @@
 
   function buildAllOps() {
     const vlanOps = buildSegmentVlanAndPortOps(form.slug, form.vlanId, form.ports, snapshot.inventory, snapshot.mgmtVlanId ?? null);
-    return buildSegmentWriteOps(form, snapshot.uci, vlanOps, snapshot.inventory.bridgeDevice);
+    return buildSegmentWriteOps(form, snapshot.uci, vlanOps, snapshot.inventory.vlanNetdev);
   }
 
   async function toggleTechnicalPreview() {
@@ -245,12 +245,17 @@
       const verb = editing ? 'Update' : 'Create';
       await applyWithRollback(`${verb} ${form.name} segment`, 60, {
         onKeep: () => onSaved(),
-        onRevert: () => toast.warn(`${form.name} changes reverted automatically to protect connectivity.`)
+        onRevert: () => {
+          toast.warn(`${form.name} changes reverted automatically to protect connectivity.`);
+          onSaved(); // re-read: the list must not keep showing the reverted segment (C-45)
+        }
       });
       toast.info(`${form.name} applied — confirming router connectivity…`);
       onSaved();
-    } catch (e: any) {
-      toast.error(e?.message || 'Failed to apply network segment.');
+    } catch (e: unknown) {
+      // Never leave a partial batch staged: the next apply from any screen would commit it (C-43).
+      await discardSegmentStagedChanges().catch(() => {});
+      toast.error((e instanceof Error && e.message) || 'Failed to apply network segment.');
     } finally {
       busy = false;
     }

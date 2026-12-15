@@ -30,7 +30,7 @@ export async function loadIpv6(): Promise<Ipv6Cfg> {
 }
 
 export async function saveIpv6(c: Ipv6Cfg): Promise<void> {
-  if (c.hasWan6) await uciSet('network', 'wan6', { disabled: c.wanEnabled ? '0' : '1' }).catch(() => {});
+  if (c.hasWan6) await uciSet('network', 'wan6', { disabled: c.wanEnabled ? '0' : '1' });
   const mode = c.lanMode; // 'server' | 'relay' | 'disabled'
   // Announced IPv6 DNS servers only apply in server mode; clear the list
   // otherwise so a mode switch doesn't leave stale entries behind.
@@ -41,7 +41,7 @@ export async function saveIpv6(c: Ipv6Cfg): Promise<void> {
     // Writing an empty list leaves a bogus empty element, so set the modes and
     // remove the option entirely instead (same pattern as the WAN DNS field).
     await uciSet('dhcp', 'lan', { ra: mode, dhcpv6: mode });
-    await uciDelete('dhcp', 'lan', 'dns').catch(() => {});
+    await uciDelete('dhcp', 'lan', 'dns');
   }
   // Relay only works as a pair: the LAN relays, and the upstream interface is
   // the "master" it relays from (odhcpd needs ra/dhcpv6/ndp relay + master on
@@ -56,9 +56,9 @@ export async function saveIpv6(c: Ipv6Cfg): Promise<void> {
       else await uciAdd('dhcp', 'dhcp', 'wan6', master);
     }
   } else {
-    await uciDelete('dhcp', 'lan', 'ndp').catch(() => {});
+    await uciDelete('dhcp', 'lan', 'ndp');
     for (const opt of ['master', 'ra', 'dhcpv6', 'ndp']) {
-      await uciDelete('dhcp', 'wan6', opt).catch(() => {});
+      await uciDelete('dhcp', 'wan6', opt);
     }
   }
   await applyWithVerifiedConfirm({ configs: ['network', 'dhcp'] });

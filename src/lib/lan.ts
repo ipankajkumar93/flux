@@ -239,7 +239,7 @@ export async function saveDnsCfg(d: DnsCfg): Promise<void> {
   };
   if (d.servers.length) vals.server = d.servers;
   await uciSet('dhcp', d.id, vals);
-  if (!d.servers.length) await uciDelete('dhcp', d.id, 'server').catch(() => {});
+  if (!d.servers.length) await uciDelete('dhcp', d.id, 'server');
   await applyWithVerifiedConfirm({ configs: ['dhcp'] });
 }
 

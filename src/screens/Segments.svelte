@@ -119,7 +119,7 @@
     try {
       await discardSegmentStagedChanges();
       const vlanOps = buildSegmentVlanAndPortOps(seg.slug, seg.vlanId, seg.ports, snap.inventory, snap.mgmtVlanId ?? null);
-      await stageUciOps(buildSegmentWriteOps(seg, snap.uci, vlanOps, snap.inventory.bridgeDevice));
+      await stageUciOps(buildSegmentWriteOps(seg, snap.uci, vlanOps, snap.inventory.vlanNetdev));
       await applyWithRollback(`Repair ${seg.name}`, 60, {
         onKeep: () => { void refresh(); },
         onRevert: () => { toast.warn('Repair reverted automatically.'); void refresh(); }
