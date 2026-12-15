@@ -4,7 +4,7 @@
   import { pageMeta } from '../lib/stores';
   import { onMount } from 'svelte';
   import {
-    listServices, runServiceAction, loadCronTasks, saveCronTasks, serviceActionRisk,
+    listServices, runServiceAction, loadCronTasks, addCronTask, removeCronTask, serviceActionRisk,
     type RcService, type RcAction, type CronTask
   } from '../lib/services';
   import Modal from '../components/Modal.svelte';
@@ -76,8 +76,7 @@
     }
     busy = 'cron';
     try {
-      const next = [...tasks, { raw: `${cronPreset.trim()} ${cronCmd.trim()}`, schedule: cronPreset.trim(), command: cronCmd.trim(), isSystemManaged: false }];
-      await saveCronTasks(next);
+      await addCronTask({ schedule: cronPreset.trim(), command: cronCmd.trim() });
       cronCmd = '';
       toast('Scheduled task saved');
       await load();
@@ -91,8 +90,9 @@
   async function removeTask(idx: number) {
     busy = 'cron';
     try {
-      const next = tasks.filter((_, i) => i !== idx);
-      await saveCronTasks(next);
+      const task = tasks[idx];
+      if (!task) return;
+      await removeCronTask(task);
       toast('Scheduled task removed', 'info');
       await load();
     } catch {

@@ -1,12 +1,12 @@
 # AUDIT STATE
-- **Phase:** 2 (Security) at CHECKPOINT: confirmed Critical/High fixed (U-S1…U-S5); S-11/S-12 (mesh membership + TLS pinning) need a design decision; Medium/Low recorded in SECURITY_FINDINGS.md.
-- **Current unit:** none.
-- **Exact next step:** user commits U-S0…U-S5 → user decides S-11/S-12 approach → either implement (pairing token + TLS fingerprint pinning, needs HIL) or defer to a dedicated mesh phase → Phase 3 (correctness).
+- **Phase:** 3 (Correctness) IN PROGRESS, paused for usage limit.
+- **Current unit:** none (U-C10 DONE).
+- **Exact next step:** user commits U-C1…U-C10. Then remaining Phase 3 Highs (AUDIT/CORRECTNESS_FINDINGS.md "to verify"): C-07 Dual WAN wipes mwan3; C-24/C-25 Extend Wi-Fi; C-38…C-43 Segments (C-38…C-40 swconfig need a device); C-01 remaining swallowed staging errors (ipv6/dualwan/apMode/lan other fns). Then Medium/Low triage. After Phase 3: mesh unit S-11/S-12 on hardware.
 - **Open questions:** add HIL rows for LAN-IP hand-off (U-R1) and fresh/upgrade install probe default (U-R8) when a lab router exists.
-- **Decisions:** characterization tests not duplicated (all 7 critical paths already have behaviour tests; mapping in INVENTORY §5). Inventory script saved at AUDIT/tools/inventory.mjs. R1 → fragment hand-off, HTTP hand-off kept. R7 → keep swconfig (baseline updated). R8 → probe opt-in for new installs. P1–P4 applied. Phase 1 (2026-12-14): Svelte legacy syntax migrates when touched (no repo-wide migrator); strict TS flags enabled now and all 210 errors fixed in per-folder units; ESLint/Prettier config added, enforced only on files a unit changes (no repo-wide reformat).
-- **Done, not committed:** U-S0, U-S1, U-S2, U-S3, U-S4, U-S5 (see CHANGELOG_AUDIT.md).
+- **Decisions:** characterization tests not duplicated (all 7 critical paths already have behaviour tests; mapping in INVENTORY §5). Inventory script saved at AUDIT/tools/inventory.mjs. R1 → fragment hand-off, HTTP hand-off kept. R7 → keep swconfig (baseline updated). R8 → probe opt-in for new installs. P1–P4 applied. Phase 1 (2026-12-14): Svelte legacy syntax migrates when touched (no repo-wide migrator); strict TS flags enabled now and all 210 errors fixed in per-folder units; ESLint/Prettier config added, enforced only on files a unit changes (no repo-wide reformat). S-11/S-12 deferred to a dedicated mesh unit after Phase 3 (2026-12-15).
+- **Done, not committed:** U-C1…U-C10 (see CHANGELOG_AUDIT.md).
 - **Risky in progress:** none.
-- **Backups:** AUDIT/.backup/{skills-retired,U-S1,U-S2,U-S3,U-S4,U-S5}.
+- **Backups:** AUDIT/.backup/{skills-retired,U-C1,U-C2,U-C3,U-C4,U-C5,U-C6,U-C7,U-C8,U-C9,U-C10}.
 
 
 ## Phase 1 plan (toolchain), one logical change per unit

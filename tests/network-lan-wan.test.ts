@@ -197,8 +197,9 @@ test('lan.ts manages LAN IP/DHCP, DNS records, leases, DSA bridge-vlans, static 
 
     await saveLan({ ...lan, dhcpDnsOption: '' });
     assert.equal(router.uci.dhcp.lan.dhcp_option, undefined);
-    assert.equal(router.uci.dhcp.lan.ra, 'server');
-    assert.equal(router.uci.dhcp.lan.dhcpv6, 'server');
+    // C-02: DHCP was not switched, so the IPv6 RA/DHCPv6 mode is left as it was (unset here).
+    assert.equal(router.uci.dhcp.lan.ra, undefined);
+    assert.equal(router.uci.dhcp.lan.dhcpv6, undefined);
 
     await saveLan({ ...lan, dhcp: false });
     assert.equal(router.uci.dhcp.lan.ignore, '1');

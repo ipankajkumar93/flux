@@ -1952,10 +1952,16 @@ EOF
 					input="$(cat)"
 					pjson="$(printf '%s' "$input" | ucode -e 'import { stdin } from "fs"; let d=json(stdin.read("all")||"{}"); print(sprintf("%J", d.payload||d));' 2>/dev/null)"
 					rev="$(printf '%s' "$pjson" | ucode -e 'import { stdin } from "fs"; let p=json(stdin.read("all")||"{}"); print(p.profile_rev||"");' 2>/dev/null)"
-					_match_wifi_profile "$pjson" "" "" "" ""
-					[ -n "$rev" ] && { uci -q set flux.mesh.profile_rev="$rev"; uci -q commit flux; }
-					_sync_umdns
-					json_init; json_add_boolean ok 1; json_add_string profile_rev "$rev"; json_dump
+					# An empty profile would delete every LAN AP on this beacon (C-52): refuse it.
+					has_ssids="$(printf '%s' "$pjson" | ucode -e 'import { stdin } from "fs"; let p=json(stdin.read("all")||"{}"); print(type(p.ssids)=="array" && length(p.ssids)>0 ? "1" : "0");' 2>/dev/null)"
+					if [ "$has_ssids" = "1" ]; then
+						_match_wifi_profile "$pjson" "" "" "" ""
+						[ -n "$rev" ] && { uci -q set flux.mesh.profile_rev="$rev"; uci -q commit flux; }
+						_sync_umdns
+						json_init; json_add_boolean ok 1; json_add_string profile_rev "$rev"; json_dump
+					else
+						json_init; json_add_boolean ok 0; json_add_string message "Refused: the Wi-Fi profile has no networks, so nothing was changed."; json_dump
+					fi
 				fi
 				;;
 

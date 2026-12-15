@@ -4,9 +4,12 @@
 import { get, writable } from 'svelte/store';
 import { autoAuthenticateBeacons, forgetBeaconTrust, getBeaconAuthState, getBeaconClient, signOutBeacon } from './beaconSession';
 import { checkBeaconIpConflict, computeProfileRev, inferMeshRadioBand, type JoinV3Ssid } from './meshCrypto';
-import { call, defaultUbusClient, type UbusClient } from './ubus';
+import { call, defaultUbusClient, UbusError, type UbusClient } from './ubus';
+
+const UBUS_NOT_FOUND = 4;
 import { wirelessStatus } from './net';
 import { pollUntil } from './poll';
+import { t } from './i18n';
 
 export interface GatewayWifiProfile {
   meshId: string;
@@ -115,7 +118,12 @@ export function reconcileOutOfSyncNodes(nodes: MeshNodeLite[], gatewayProfileRev
 export async function readGatewayMainWifiProfile(client: UbusClient = defaultUbusClient): Promise<GatewayWifiProfile> {
   const [stRes, wRes, wstRes] = await Promise.all([
     client.call<any>('flux.mesh', 'status').catch(() => ({})),
-    client.uciGet('wireless').catch(() => ({ values: {} })),
+    // Only "no wireless config" (NOT_FOUND: a router without Wi-Fi) means an empty profile. Any other
+    // failure throws (C-52): an empty profile would make every beacon delete its LAN Wi-Fi.
+    client.uciGet('wireless').catch((e: unknown) => {
+      if (e instanceof UbusError && e.code === UBUS_NOT_FOUND) return { values: {} };
+      throw e;
+    }),
     wirelessStatus(client).catch(() => ({}))
   ]);
   const wVals = ((wRes as any)?.values ?? wRes ?? {}) as Record<string, any>;
@@ -135,14 +143,16 @@ export async function readGatewayMainWifiProfile(client: UbusClient = defaultUbu
     if (band) devBand[id] = band;
   }
 
-  const collect = (includeDisabled: boolean): JoinV3Ssid[] => {
+  // Only SSIDs the Gateway actually broadcasts: pushing disabled ones would make beacons broadcast
+  // networks the Gateway turned off (C-54). With none, sync refuses rather than wiping beacons (C-52).
+  const collect = (): JoinV3Ssid[] => {
     const out: JoinV3Ssid[] = [];
     const seen = new Set<string>();
     for (const s of Object.values(wVals)) {
       if (s?.['.type'] !== 'wifi-iface') continue;
       if ((s.mode || 'ap') !== 'ap' || !isNetworkLan(s.network)) continue;
       const devId = String(s.device || '');
-      if (!includeDisabled && (truthy(s.disabled) || disabledDevs.has(devId))) continue;
+      if (truthy(s.disabled) || disabledDevs.has(devId)) continue;
       const ssid = String(s.ssid || '').trim();
       if (!ssid) continue;
       const enc = String(s.encryption || 'none');
@@ -158,14 +168,13 @@ export async function readGatewayMainWifiProfile(client: UbusClient = defaultUbu
         band,
         hidden: truthy(s.hidden),
         isolate: truthy(s.isolate),
-        roaming: enc !== 'none' && enc !== 'owe' ? s.ieee80211r !== '0' : truthy(s.ieee80211r)
+        roaming: truthy(s.ieee80211r) // unset means off in OpenWrt (C-54)
       });
     }
     return out;
   };
 
-  ssids.push(...collect(false));
-  if (!ssids.length) ssids.push(...collect(true));
+  ssids.push(...collect());
 
   const countryFinal = country;
   const profileRev = String(stRes?.profile_rev || '').trim() || computeProfileRev(countryFinal, ssids);
@@ -198,7 +207,19 @@ export async function syncSingleAdoptedBeacon(
     markBeaconOutOfSync(targetIp, undefined, err);
     return { ok: false, ip: targetIp, error: err };
   }
-  const gw = profile ?? (await readGatewayMainWifiProfile());
+  let gw: GatewayWifiProfile;
+  try {
+    gw = profile ?? (await readGatewayMainWifiProfile());
+  } catch {
+    const err = t('mesh.syncProfileUnreadable');
+    markBeaconOutOfSync(targetIp, undefined, err);
+    return { ok: false, ip: targetIp, error: err };
+  }
+  if (!gw.ssids.length) {
+    const err = t('mesh.syncProfileEmpty');
+    markBeaconOutOfSync(targetIp, undefined, err);
+    return { ok: false, ip: targetIp, error: err };
+  }
   try {
     const client = getBeaconClient(targetIp);
     const res = await client.call<{ ok?: boolean; message?: string; profile_rev?: string }>(
@@ -214,13 +235,20 @@ export async function syncSingleAdoptedBeacon(
       },
       { retries: 0, timeoutMs: 30_000 }
     );
-    if (res?.ok === false) {
-      const msg = res.message || 'Beacon rejected Wi-Fi sync.';
+    if (res?.ok !== true) {
+      const msg = res?.message || t('mesh.syncNotConfirmed');
+      markBeaconOutOfSync(targetIp, undefined, msg);
+      return { ok: false, ip: targetIp, error: msg };
+    }
+    // Success only once the beacon reports the new revision, which it stores after applying (C-53).
+    const st = await client.call<{ profile_rev?: string }>('flux.mesh', 'status', {}, { retries: 0, timeoutMs: 10_000 });
+    if (String(st?.profile_rev || '') !== gw.profileRev) {
+      const msg = t('mesh.syncNotConfirmed');
       markBeaconOutOfSync(targetIp, undefined, msg);
       return { ok: false, ip: targetIp, error: msg };
     }
     clearBeaconOutOfSync(targetIp);
-    return { ok: true, ip: targetIp, profileRev: res?.profile_rev || gw.profileRev };
+    return { ok: true, ip: targetIp, profileRev: gw.profileRev };
   } catch (e: any) {
     const msg = e?.message || 'Could not reach beacon';
     markBeaconOutOfSync(targetIp, undefined, msg);

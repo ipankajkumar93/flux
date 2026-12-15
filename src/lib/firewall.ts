@@ -301,17 +301,28 @@ export async function loadRules(client: UbusClient = defaultUbusClient): Promise
     if (s?.['.type'] !== 'rule') continue;
     const name = String(s.name ?? '');
     if (ownedElsewhere(name)) continue;
-    out.push({
-      id, name,
-      src: String(s.src ?? ''), dest: String(s.dest ?? ''),
-      proto: protoCanon(s.proto, 'all'), destPort: String(s.dest_port ?? ''),
-      target: (s.target ?? 'ACCEPT') as Policy,
-      enabled: s.enabled !== '0',
-      srcMac: String(s.src_mac ?? ''), srcIp: String(s.src_ip ?? ''), srcPort: String(s.src_port ?? '')
-    });
+    out.push(sectionToRule(id, s));
   }
   return out;
 }
+
+/** One mapping from a UCI rule section to the form model, shared by load and save. */
+function sectionToRule(id: string, s: Record<string, unknown>): FwRule {
+  return {
+    id, name: String(s.name ?? ''),
+    src: String(s.src ?? ''), dest: String(s.dest ?? ''),
+    proto: protoCanon(s.proto, 'all'), destPort: String(s.dest_port ?? ''),
+    target: (s.target ?? 'ACCEPT') as Policy,
+    enabled: s.enabled !== '0',
+    srcMac: String(s.src_mac ?? ''), srcIp: String(s.src_ip ?? ''), srcPort: String(s.src_port ?? '')
+  };
+}
+
+// Fields the form shows in a simplified form (protocol lists, multi-value MAC/IP): written back only
+// when the user changed them, otherwise the stored value stays exactly as it was (C-62).
+const MATCH_FIELDS: [keyof FwRule, string][] = [
+  ['proto', 'proto'], ['destPort', 'dest_port'], ['srcMac', 'src_mac'], ['srcIp', 'src_ip'], ['srcPort', 'src_port']
+];
 
 function ruleValues(r: Omit<FwRule, 'id'>): Record<string, unknown> {
   const v: Record<string, unknown> = {
@@ -363,12 +374,17 @@ export async function addRule(r: Omit<FwRule, 'id'>, client: UbusClient = defaul
 }
 
 export async function saveRule(r: FwRule, client: UbusClient = defaultUbusClient): Promise<void> {
-  await client.uciSet('firewall', r.id, ruleValues(r));
-  if (!r.proto || r.proto === 'all' || r.proto === 'any') await client.uciDelete('firewall', r.id, 'proto').catch(() => {});
-  if (!r.destPort) await client.uciDelete('firewall', r.id, 'dest_port').catch(() => {});
-  if (!r.srcMac) await client.uciDelete('firewall', r.id, 'src_mac').catch(() => {});
-  if (!r.srcIp) await client.uciDelete('firewall', r.id, 'src_ip').catch(() => {});
-  if (!r.srcPort) await client.uciDelete('firewall', r.id, 'src_port').catch(() => {});
+  const cur = await client.call<{ values?: Record<string, unknown> }>('uci', 'get', { config: 'firewall', section: r.id });
+  const stored = sectionToRule(r.id, cur?.values ?? {});
+  const values = ruleValues(r);
+  const cleared: string[] = [];
+  for (const [field, option] of MATCH_FIELDS) {
+    if (r[field] === stored[field]) delete values[option]; // unchanged: keep the stored value as is
+    else if (!(option in values)) cleared.push(option); // changed to empty/"all": remove it
+  }
+  await client.uciSet('firewall', r.id, values);
+  // Absent options are no-ops (ignoreMissing); any other failure stops the save.
+  for (const option of cleared) await client.uciDelete('firewall', r.id, option);
   await firewallApply(true, 120, client);
 }
 

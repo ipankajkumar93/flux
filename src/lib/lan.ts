@@ -102,13 +102,15 @@ function toArr(v: unknown): string[] {
 }
 
 export async function loadLan(client: UbusClient = defaultUbusClient): Promise<LanCfg> {
+  // No fallback values on a failed read (C-04): the form must not show invented settings that a
+  // save would then really apply. The screen shows its error state instead.
   const [n, d] = await Promise.all([
-    client.call<any>('uci', 'get', { config: 'network', section: 'lan' }).catch(() => ({ values: {} })),
-    client.call<any>('uci', 'get', { config: 'dhcp', section: 'lan' }).catch(() => ({ values: {} }))
+    client.call<any>('uci', 'get', { config: 'network', section: 'lan' }),
+    client.call<any>('uci', 'get', { config: 'dhcp', section: 'lan' })
   ]);
   const nv = n?.values ?? {};
   const dv = d?.values ?? {};
-  const raw = String((Array.isArray(nv.ipaddr) ? nv.ipaddr[0] : nv.ipaddr) ?? '192.168.1.1');
+  const raw = String((Array.isArray(nv.ipaddr) ? nv.ipaddr[0] : nv.ipaddr) ?? '');
   const [addr, prefix] = raw.split('/') as [string, string | undefined]; // split always yields >=1 part
   const opts = toArr(dv.dhcp_option);
   const opt6 = opts.find((o) => o.startsWith('6,'));
@@ -125,10 +127,10 @@ export async function loadLan(client: UbusClient = defaultUbusClient): Promise<L
 
 export async function saveLan(c: LanCfg, client: UbusClient = defaultUbusClient): Promise<void> {
   const [netRes, ifaceDump, mesh, dhcpRes] = await Promise.all([
-    client.call<any>('uci', 'get', { config: 'network' }).catch(() => ({ values: {} })),
+    client.call<any>('uci', 'get', { config: 'network' }), // must succeed: decides what to write (C-04)
     client.call<any>('network.interface', 'dump').catch(() => null),
     client.call<any>('flux.mesh', 'status', {}, { retries: 0 }).catch(() => null),
-    client.call<any>('uci', 'get', { config: 'dhcp', section: 'lan' }).catch(() => null)
+    client.call<any>('uci', 'get', { config: 'dhcp', section: 'lan' })
   ]);
   // An Adopted AP sits on the Gateway's network: turning its DHCP server on would hand out a
   // second set of addresses there. Enforced here too, not only by the disabled toggle.
@@ -160,33 +162,28 @@ export async function saveLan(c: LanCfg, client: UbusClient = defaultUbusClient)
     if (Array.isArray(curList) || prevRaw.includes('/')) {
       const rest = (Array.isArray(curList) ? curList.slice(1) : []).map(String);
       await client.uciSet('network', 'lan', { proto: 'static', ipaddr: [`${c.ipaddr.trim()}/${maskToPrefix(c.netmask.trim())}`, ...rest] });
-      if (netVals.lan?.netmask !== undefined) await client.uciDelete('network', 'lan', 'netmask').catch(() => {});
+      if (netVals.lan?.netmask !== undefined) await client.uciDelete('network', 'lan', 'netmask');
     } else {
       await client.uciSet('network', 'lan', { proto: 'static', ipaddr: c.ipaddr.trim(), netmask: c.netmask.trim() });
     }
   }
   const dv: Record<string, unknown> = c.dhcp
-    ? {
-        ignore: '0',
-        ra: 'server',
-        dhcpv6: 'server',
-        start: c.start,
-        limit: c.limit,
-        leasetime: c.leasetime
-      }
-    : {
-        ignore: '1',
-        ra: 'disabled',
-        dhcpv6: 'disabled'
-      };
-  if (c.dhcp && c.dhcpDnsOption && c.dhcpDnsOption.trim()) {
-    const dnsList = c.dhcpDnsOption.trim().split(/[\s,;]+/).filter(Boolean);
-    if (dnsList.length) dv.dhcp_option = [`6,${dnsList.join(',')}`];
+    ? { ignore: '0', start: c.start, limit: c.limit, leasetime: c.leasetime }
+    : { ignore: '1' };
+  // RA/DHCPv6 follow only the DHCP on/off switch (C-02): otherwise every LAN save would undo a
+  // relay/hybrid mode chosen on the IPv6 screen.
+  if (c.dhcp !== dhcpWasOn) {
+    dv.ra = c.dhcp ? 'server' : 'disabled';
+    dv.dhcpv6 = c.dhcp ? 'server' : 'disabled';
   }
+  // Change only the DNS (option 6) entry and keep every other DHCP option (C-03).
+  const curOpts = toArr(dhcpRes?.values?.dhcp_option);
+  const dnsList = c.dhcp ? (c.dhcpDnsOption || '').trim().split(/[\s,;]+/).filter(Boolean) : [];
+  const nextOpts = [...curOpts.filter((o) => !o.startsWith('6,')), ...(dnsList.length ? [`6,${dnsList.join(',')}`] : [])];
+  const optsChanged = nextOpts.join('\u0000') !== curOpts.join('\u0000');
+  if (optsChanged && nextOpts.length) dv.dhcp_option = nextOpts;
   await client.uciSet('dhcp', 'lan', dv);
-  if (!c.dhcp || !c.dhcpDnsOption || !c.dhcpDnsOption.trim().split(/[\s,;]+/).filter(Boolean).length) {
-    await client.uciDelete('dhcp', 'lan', 'dhcp_option').catch(() => {});
-  }
+  if (optsChanged && !nextOpts.length) await client.uciDelete('dhcp', 'lan', 'dhcp_option');
   await client.uciApplyRollback(120, expectIpChange);
 }
 

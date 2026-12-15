@@ -971,8 +971,11 @@ export function mockCall(object: string, method: string, params: Record<string, 
       if (ipStr) mockRemovedBeacons.add(ipStr);
       return { ok: true };
     }
-    case 'flux.mesh.sync_wifi':
+    case 'flux.mesh.sync_wifi': {
+      const pl = (params.payload && typeof params.payload === 'object' ? params.payload : params) as Record<string, unknown>;
+      if (!Array.isArray(pl.ssids) || !pl.ssids.length) return { ok: false, message: 'Refused: the Wi-Fi profile has no networks, so nothing was changed.' };
       return { ok: true, profile_rev: buildMockJoinPayload().profile_rev };
+    }
     case 'flux.ap.probe':
     case 'flux.ap.call': {
       const targetIp = String(params.ip || '').trim();
@@ -1362,6 +1365,7 @@ function mockBeaconCall(ip: string, object: string, method: string, params: Reco
       const rev = typeof payload.profile_rev === 'string' && payload.profile_rev ? payload.profile_rev : buildMockJoinPayload().profile_rev;
       b.profile_rev = rev;
       const incoming: JoinV3Ssid[] = Array.isArray(payload.ssids) ? payload.ssids : [];
+      if (!incoming.length) return { ok: false, message: 'Refused: the Wi-Fi profile has no networks, so nothing was changed.' };
       if (b.uci.wireless) {
         const w = b.uci.wireless;
         if (typeof payload.country === 'string') {

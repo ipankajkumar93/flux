@@ -71,10 +71,11 @@
     (i) => i.name && i.name !== 'loopback' && i.name !== 'lan' && i.name !== 'wan' && !clientWg.some((w) => w.name === i.name)
   );
 
-  async function wrap(fn: () => Promise<void>, ok: string) {
+  // Returns whether the action succeeded, so callers never show a QR or clear a form after a failure (C-63).
+  async function wrap(fn: () => Promise<void>, ok: string): Promise<boolean> {
     busy = true;
-    try { await fn(); toast(ok); await load(); }
-    catch { toast('Something went wrong', 'error'); }
+    try { await fn(); toast(ok); await load(); return true; }
+    catch (e) { toast((e instanceof Error && e.message) || 'Could not complete the change.', 'error'); return false; }
     finally { busy = false; }
   }
 
@@ -105,7 +106,7 @@
           listenPort: w.listenPort || '51820'
         })
       : '';
-    await wrap(() => addPeer(w.name, pName || 'Device', pKey, pIp || '10.66.66.2/32'), 'Device added');
+    if (!(await wrap(() => addPeer(w.name, pName || 'Device', pKey, pIp || '10.66.66.2/32'), 'Device added'))) return;
     if (conf) qrConfig = conf;
     addingFor = ''; pName = pKey = pIp = generatedPriv = '';
   }
@@ -113,7 +114,7 @@
   async function addClient() {
     if (!cConfig.trim()) { toast('Paste or import a config', 'error'); return; }
     const name = cName || 'VPN connection';
-    await wrap(() => (cType === 'ovpn' ? addOvpnClient(name, cConfig) : addWgClient(name, cConfig)), 'Connection added');
+    if (!(await wrap(() => (cType === 'ovpn' ? addOvpnClient(name, cConfig) : addWgClient(name, cConfig)), 'Connection added'))) return;
     cName = ''; cConfig = '';
   }
 

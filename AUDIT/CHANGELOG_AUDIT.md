@@ -144,3 +144,68 @@
 - **Impact on read-only users:** Wi-Fi client discovery falls back to `hostapd.*` + `iwinfo` (still granted, key-free); band labels may show "?" for some clients.
 - **Verified:** new test failed first; `npm test` 285/285; `npm run check` 0/0; lint ratchet clean; ACL JSON valid; admin group unchanged. **UNVERIFIED:** `scripts/acl-probe.sh` on a 25.12 container (not available here).
 - **Suggested commit:** `fix(security): stop the read-only role from reading Wi-Fi passwords`
+
+## U-C1 (High, C-52): never push an empty Wi-Fi profile to beacons
+- **Files:** src/lib/meshSync.ts, openwrt/files-mesh/usr/libexec/rpcd/flux.mesh (sync_wifi), src/lib/mockUbus.ts (both sync_wifi mocks), src/lib/i18n.ts, tests/sync-empty-profile.test.ts (new)
+- **Problem (verified in code):** `readGatewayMainWifiProfile` turned a failed `uci get wireless` into `ssids: []`, `country: ''`. The beacon's `sync_wifi` calls `_match_wifi_profile` with no fallback SSID; with an empty list it re-enables every radio and deletes every LAN AP interface (flux.mesh:545), then reloads Wi-Fi. One expired session or timeout on the Gateway could wipe Wi-Fi on every Adopted AP.
+- **Fix:** Gateway: a failed wireless read now throws; NOT_FOUND (a router with no Wi-Fi) still means an empty profile; `syncSingleAdoptedBeacon` refuses to send an unreadable or empty profile and explains why. Beacon: `sync_wifi` refuses an empty payload (same `has_ssids` check the adopt path already used), so an older Gateway can't trigger it either. Mocks behave the same.
+- **Verified:** 4 new tests (3 failed first); `npm test` 289/289; `npm run check` 0/0; lint ratchet clean; `sh -n` flux.mesh; build:gz 477.2 KB; build:demo; 47/47 demo routes. **UNVERIFIED on hardware:** the beacon-side refusal on a real Adopted AP.
+- **Suggested commit:** `fix(mesh): never push an empty Wi-Fi profile that would wipe beacon Wi-Fi`
+
+## U-C2 (High, C-53/C-54): Wi-Fi sync reports success only when the beacon confirms, and pushes the right profile
+- **Files:** src/lib/meshSync.ts, src/lib/i18n.ts (`mesh.syncNotConfirmed`), tests/sync-verify.test.ts (new)
+- **What/why:** (C-54) encrypted SSIDs were pushed with roaming on when `ieee80211r` was unset (off in OpenWrt), and when every Gateway SSID was disabled they were pushed anyway without a disabled flag, so beacons broadcast networks the Gateway had turned off. Now `roaming = truthy(ieee80211r)` and only broadcasting SSIDs are pushed (none → the U-C1 refusal explains it). (C-53) any reply except `ok:false`, even `{}`, counted as success and cleared "out of sync"; now success needs `ok === true` and a re-read of the beacon's `flux.mesh status` showing the new `profile_rev` (stored by the beacon only after it applies the profile).
+- **Behaviour change:** beacons no longer get 802.11r for Gateway SSIDs that don't have it set explicitly.
+- **Verified:** new tests failed first; `npm test` 291/291; `npm run check` 0/0; lint ratchet clean; build:gz; build:demo. **UNVERIFIED on hardware.**
+- **Suggested commit:** `fix(mesh): confirm Wi-Fi sync on the beacon and stop pushing disabled SSIDs or unset roaming`
+
+## U-C3 (High, C-73 + C-74 firmware part): firmware image check fails closed; overlay only after the flash starts
+- **Files:** src/lib/firmware.ts, tests/firmware-check.test.ts (new)
+- **What/why:** `testFirmware` returned `code: Number(r?.code ?? 0)`, so a reply without a code counted as "image valid" and enabled Flash. Now only a numeric 0 is valid; anything else is invalid with an explanation. `flashFirmware` set the rebooting overlay before `upgrade_start` and never cleared it, so a failed start was hidden by the auto-reload; the overlay now appears only after the call succeeds.
+- **Verified:** new tests failed first; `npm test` 293/293; `npm run check` 0/0; lint ratchet clean.
+- **Suggested commit:** `fix(firmware): fail closed on an unclear image check and keep flash errors visible`
+
+## U-C4 (High, C-72): scheduled-task edits change one crontab line against a fresh read
+- **Files:** src/lib/services.ts (`addCronLine`, `removeCronLine`, `addCronTask`, `removeCronTask`, shared `editCrontab`; `saveCronTasks` kept on top of it), src/screens/Services.svelte, tests/crontab-delta.test.ts (new)
+- **What/why:** a failed task-list load became `[]`, and adding a task rewrote the crontab from that list, deleting every other task (incl. Flux's flux-reboot/flux-wan-probe lines); a stale list also deleted tasks added since. The screen now adds or removes exactly one line in the file re-read just before writing; an unknown task is a no-op; duplicates are not added.
+- **Verified:** new tests failed first; `npm test` 295/295; `npm run check` 0/0; lint ratchet clean.
+- **Suggested commit:** `fix(services): add and remove scheduled tasks one line at a time so other tasks are never lost`
+
+## U-C5 (High, C-71): only the "Flux" SMB share is ever managed
+- **Files:** src/lib/usb.ts, tests/smb-share-ownership.test.ts (new)
+- **What/why:** with no share named Flux, the first share found (e.g. made in LuCI) was adopted: turning sharing off deleted it, turning it on overwrote it with name=Flux and guest write access. Now only the Flux share is read as "sharing on", turning it on adds a new Flux share, and `setSmb` re-reads and refuses to overwrite or delete any section not named Flux.
+- **Verified:** new test failed first; `npm test` 296/296; `npm run check` 0/0; lint ratchet clean. Guest-write defaults (C-78) unchanged.
+- **Suggested commit:** `fix(usb): never adopt, overwrite or delete SMB shares Flux did not create`
+
+## U-C6 (High, C-02/C-03/C-04 + C-01 in saveLan): LAN saves keep IPv6 mode and DHCP options, and never act on failed reads
+- **Files:** src/lib/lan.ts, tests/lan-preserve.test.ts (new), tests/network-lan-wan.test.ts (one assertion updated to the new contract)
+- **What/why:** (C-04) `loadLan`/`saveLan` swallowed failed reads into empty values, so the form showed invented defaults (192.168.1.1, pool 100/150/12h) that a save then applied; reads now throw (the screen already shows its error state) and the hardcoded IP is gone. (C-02) every save rewrote `ra`/`dhcpv6`, undoing relay/hybrid set on the IPv6 screen; they now change only when DHCP is switched on/off. (C-03) `dhcp_option` was replaced by just the `6,` entry; now only that entry changes and the rest are kept. (C-01) two swallowed deletes on these lines now propagate.
+- **Verified:** new tests failed first; `npm test` 299/299; `npm run check` 0/0; lint ratchet clean; build:gz; build:demo.
+- **Suggested commit:** `fix(lan): keep IPv6 mode and other DHCP options on save, and never save after a failed read`
+
+## U-C7 (High, C-05/C-06 + C-01 in wan.ts): WAN never saves after a failed read and keeps other protocols' credentials
+- **Files:** src/lib/wan.ts, tests/wan-preserve.test.ts (new)
+- **What/why:** (C-05) a failed read showed proto "dhcp" and Apply wrote it, deleting static/PPPoE settings; `loadWan` and `stageWan` now throw on a failed network read (the clash check also ran on an empty config before). (C-06) username/password were deleted for every proto except pppoe, wiping pppoa/3g/qmi/ncm/mbim/modemmanager credentials on any save; they're now removed only when switching to dhcp/static. (C-01) the `.catch(() => {})` on every delete is gone: absent options are already no-ops in both the local and the beacon client (`ignoreMissing`), so only real failures now stop the save.
+- **Verified:** new tests failed first; `npm test` 301/301; `npm run check` 0/0; lint ratchet clean; build:gz.
+- **Suggested commit:** `fix(wan): keep mobile/PPPoA credentials and never save after a failed read`
+
+## U-C8 (High, C-61): overnight parental schedules block the right mornings
+- **Files:** src/lib/parental.ts, tests/parental-overnight.test.ts (new)
+- **What/why:** an overnight window is two fw4 rules; the after-midnight part got the same weekdays as the evening part, so "Mon–Fri 22:00–07:00" blocked Monday morning (no Sunday night before it) and left Saturday morning open. Part 2 now uses the following days (Sun wraps to Mon); every-day schedules stay without `weekdays`. The screen still shows the chosen evenings (read from part 1). Existing schedules are corrected the next time they're saved.
+- **Verified:** new test failed first; `npm test` 302/302; `npm run check` 0/0; lint ratchet clean. **UNVERIFIED:** fw4 local-time handling of start_time/weekdays on a device.
+- **Suggested commit:** `fix(parental): run the after-midnight part of an overnight schedule on the following days`
+
+## U-C9 (High, C-62): saving a firewall rule only writes the fields you changed
+- **Files:** src/lib/firewall.ts (`sectionToRule` shared by load/save, `saveRule` read-modify-write), tests/firewall-rule-preserve.test.ts (new)
+- **What/why:** the form shows protocol lists and multi-value MAC/IP in simplified form (`udp icmp` → `udp`, MAC list joined into one string), and `saveRule` wrote everything back, so toggling or editing a LuCI rule silently changed what it matched. `saveRule` now re-reads the rule and writes proto/dest_port/src_mac/src_ip/src_port only when the user changed them; a field cleared by the user is deleted. Swallowed deletes removed (absent options are no-ops).
+- **Verified:** new test failed first; `npm test` 303/303; `npm run check` 0/0; lint ratchet clean; build:gz.
+- **Suggested commit:** `fix(firewall): keep protocol and address lists of rules unless you change them`
+
+## U-C10 (High, C-63): VPN screen never shows a QR or clears a form after a failed add
+- **Files:** src/screens/Vpn.svelte, tests/vpn-screen-errors.test.ts (new; source guard, no component-test setup yet)
+- **What/why:** `wrap()` swallowed errors ("Something went wrong") and returned nothing, so a WireGuard QR/config was shown for a peer that was never added, and a pasted client config was cleared after a failed import. `wrap()` now returns success and shows the real error; both callers stop on failure.
+- **Verified:** new test failed first; `npm test` 304/304; `npm run check` 0/0; lint ratchet clean.
+- **Suggested commit:** `fix(vpn): show the peer QR and clear forms only after a successful add`
+
+## Note (2026-12-15): dev-server login failure was a stale module, not a code bug
+- My edit scripts truncate-then-write files; the user's running `npm run dev` (Vite 8) cached `src/lib/lan.ts` as empty, breaking login with "does not provide an export named loadDnsAndRecords". The demo build signed in fine. `touch src/lib/lan.ts` made Vite re-read it; dev sign-in verified to reach Overview. A browser hard-reload clears the stale module URL. Future edits should use in-place tools to avoid this.

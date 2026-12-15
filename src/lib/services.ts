@@ -204,7 +204,38 @@ export function mergeCrontab(current: string, tasks: Pick<CronTask, 'schedule' |
   return out.length ? out.join('\n') + '\n' : '';
 }
 
-export async function saveCronTasks(tasks: CronTask[]): Promise<void> {
+type CronEntry = Pick<CronTask, 'schedule' | 'command'>;
+
+/** Append one task line unless an equivalent line already exists. Everything else stays as is. */
+export function addCronLine(current: string, task: CronEntry): string {
+  const want = normCron(`${task.schedule} ${task.command}`);
+  const exists = current.split('\n').some((l) => {
+    const p = parseCronLine(l);
+    return p !== null && normCron(`${p.schedule} ${p.command}`) === want;
+  });
+  if (exists) return current;
+  const base = current.replace(/\n*$/, '');
+  return `${base ? `${base}\n` : ''}${task.schedule.trim()} ${task.command.trim()}\n`;
+}
+
+/** Remove the first line matching this task. Unknown task: unchanged. */
+export function removeCronLine(current: string, task: CronEntry): string {
+  const want = normCron(`${task.schedule} ${task.command}`);
+  const lines = current.split('\n');
+  const i = lines.findIndex((l) => {
+    const p = parseCronLine(l);
+    return p !== null && normCron(`${p.schedule} ${p.command}`) === want;
+  });
+  if (i < 0) return current;
+  lines.splice(i, 1);
+  return lines.join('\n');
+}
+
+/**
+ * Re-read the crontab, apply one change, write it back (C-72): the change never depends on a task
+ * list loaded earlier, so a failed or stale load can't drop other lines (incl. Flux's own markers).
+ */
+async function editCrontab(edit: (current: string) => string): Promise<void> {
   let current = '';
   try {
     const r = await call<any>('file', 'read', { path: CRON_PATH });
@@ -212,8 +243,14 @@ export async function saveCronTasks(tasks: CronTask[]): Promise<void> {
   } catch (e) {
     if (!(e instanceof UbusError && e.code === 4)) throw e; // no crontab yet is fine; other errors are not
   }
-  const content = mergeCrontab(current, tasks);
+  const content = edit(current);
   await call('file', 'write', { path: CRON_PATH, data: content, mode: 0o600 });
   await call('file', 'exec', { command: '/etc/init.d/cron', params: ['enable'] }).catch(() => {});
   await call('file', 'exec', { command: '/etc/init.d/cron', params: ['restart'] }).catch(() => {});
 }
+
+export const addCronTask = (task: CronEntry) => editCrontab((c) => addCronLine(c, task));
+export const removeCronTask = (task: CronEntry) => editCrontab((c) => removeCronLine(c, task));
+
+/** Replace the whole task set. Only for a list read moments ago; the UI uses addCronTask/removeCronTask. */
+export const saveCronTasks = (tasks: CronEntry[]) => editCrontab((c) => mergeCrontab(c, tasks));

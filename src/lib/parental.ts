@@ -100,17 +100,20 @@ export async function scheduleDevice(
 ): Promise<void> {
   const dest = await loadUpstreamZone(client);
   await clearRuleIds(existingScheduleIds, client);
-  const wk = days.length && days.length < 7 ? { weekdays: days.join(' ') } : {};
-  // An overnight window (e.g. 22:00 -> 07:00) is two rules: 22:00-23:59:59 and 00:00-07:00.
+  const limited = days.length > 0 && days.length < 7;
+  const nextDay = (d: string) => WEEKDAYS[(WEEKDAYS.indexOf(d) + 1) % WEEKDAYS.length] ?? d;
+  const wkOf = (list: string[]) => (limited ? { weekdays: list.join(' ') } : {});
+  // An overnight window (e.g. 22:00 -> 07:00) is two rules: 22:00-23:59:59 on the chosen days and
+  // 00:00-07:00 on the FOLLOWING days (C-61: Mon-Fri evenings end on Tue-Sat mornings).
   const windows = from > to
     ? [
-        { label: `Parental: ${name}`, start: from, stop: '23:59:59' },
-        { label: `Parental: ${name} (part 2)`, start: '00:00:00', stop: to }
+        { label: `Parental: ${name}`, start: from, stop: '23:59:59', wk: wkOf(days) },
+        { label: `Parental: ${name} (part 2)`, start: '00:00:00', stop: to, wk: wkOf(days.map(nextDay)) }
       ]
-    : [{ label: `Parental: ${name}`, start: from, stop: to }];
+    : [{ label: `Parental: ${name}`, start: from, stop: to, wk: wkOf(days) }];
   for (const w of windows) {
     await client.uciAdd('firewall', 'rule', undefined, {
-      ...internetRule(w.label, mac, dest), start_time: w.start, stop_time: w.stop, ...wk
+      ...internetRule(w.label, mac, dest), start_time: w.start, stop_time: w.stop, ...w.wk
     });
   }
   await firewallApply(false, 120, client);

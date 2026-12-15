@@ -71,7 +71,7 @@ export async function resolveWanSection(client: UbusClient = defaultUbusClient):
 export async function loadWan(client: UbusClient = defaultUbusClient): Promise<WanCfg> {
   const iface = await resolveWanSection(client);
   const [r, w] = await Promise.all([
-    client.uciGet('network', iface).catch(() => ({ values: {} })),
+    client.uciGet('network', iface), // no fallback (C-05): a guessed "dhcp" would be saved as real
     client.call<any>('uci', 'get', { config: 'wireless' }).catch(() => null)
   ]);
   const v = (r as any)?.values ?? r ?? {};
@@ -125,7 +125,7 @@ export async function saveWan(c: WanCfg, client: UbusClient = defaultUbusClient)
 /** Validates and stages the WAN settings without applying (callers batch them into one apply). */
 export async function stageWan(c: WanCfg, client: UbusClient = defaultUbusClient): Promise<void> {
   const [netRes, ifaceDump] = await Promise.all([
-    client.call<any>('uci', 'get', { config: 'network' }).catch(() => ({ values: {} })),
+    client.call<any>('uci', 'get', { config: 'network' }), // must succeed: clash check + section pick
     client.call<any>('network.interface', 'dump').catch(() => null)
   ]);
   const netVals = netRes?.values ?? netRes ?? {};
@@ -172,20 +172,23 @@ export async function stageWan(c: WanCfg, client: UbusClient = defaultUbusClient
   const customDns = !c.peerdns && c.dns.trim() ? c.dns.trim().split(/[\s,;]+/).filter(Boolean) : null;
   if (customDns && customDns.length) values.dns = customDns;
 
+  // Deletes of absent options are already no-ops (ignoreMissing in stage()); anything else is a real
+  // failure and must stop the save instead of committing a half-staged config (C-01).
   await client.uciSet('network', iface, values);
-  if (c.proto !== 'pppoe') {
-    await client.uciDelete('network', iface, 'username').catch(() => {});
-    await client.uciDelete('network', iface, 'password').catch(() => {});
+  // Only DHCP and static never use credentials: pppoa/3g/qmi/ncm/mbim/modemmanager keep theirs (C-06).
+  if (c.proto === 'dhcp' || c.proto === 'static') {
+    await client.uciDelete('network', iface, 'username');
+    await client.uciDelete('network', iface, 'password');
   }
   if (c.proto !== 'static') {
-    await client.uciDelete('network', iface, 'ipaddr').catch(() => {});
-    await client.uciDelete('network', iface, 'netmask').catch(() => {});
-    await client.uciDelete('network', iface, 'gateway').catch(() => {});
+    await client.uciDelete('network', iface, 'ipaddr');
+    await client.uciDelete('network', iface, 'netmask');
+    await client.uciDelete('network', iface, 'gateway');
   }
-  if (!customDns || !customDns.length) await client.uciDelete('network', iface, 'dns').catch(() => {});
-  if (c.peerdns) await client.uciDelete('network', iface, 'peerdns').catch(() => {});
-  if (!c.macaddr.trim()) await client.uciDelete('network', iface, 'macaddr').catch(() => {});
-  if (!c.mtu.trim()) await client.uciDelete('network', iface, 'mtu').catch(() => {});
+  if (!customDns || !customDns.length) await client.uciDelete('network', iface, 'dns');
+  if (c.peerdns) await client.uciDelete('network', iface, 'peerdns');
+  if (!c.macaddr.trim()) await client.uciDelete('network', iface, 'macaddr');
+  if (!c.mtu.trim()) await client.uciDelete('network', iface, 'mtu');
 }
 
 export async function reconnectWan(iface?: string, client: UbusClient = defaultUbusClient): Promise<void> {

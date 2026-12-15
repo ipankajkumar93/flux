@@ -30,12 +30,16 @@ export interface TestResult { code: number; stdout: string; stderr: string }
 
 export async function testFirmware(): Promise<TestResult> {
   const r = await call<any>('rpc-sys', 'upgrade_test', {});
-  return { code: Number(r?.code ?? 0), stdout: String(r?.stdout ?? ''), stderr: String(r?.stderr ?? '') };
+  // Fail closed (C-73): only an explicit numeric 0 from the router means "image valid".
+  const code = typeof r?.code === 'number' ? r.code : -1;
+  const stderr = String(r?.stderr ?? '') || (code === -1 ? 'The router did not report a result for the image check.' : '');
+  return { code, stdout: String(r?.stdout ?? ''), stderr };
 }
 
 export async function flashFirmware(keepSettings: boolean): Promise<void> {
-  rebootingState.set({ active: true, startedAt: Date.now(), reason: 'Flashing firmware & rebooting…' });
   await call('rpc-sys', 'upgrade_start', { keep: keepSettings });
+  // Only once the flash has started (C-74): a failed start must stay visible, not be hidden by the reload.
+  rebootingState.set({ active: true, startedAt: Date.now(), reason: 'Flashing firmware & rebooting…' });
 }
 
 export async function cleanFirmware(): Promise<void> {

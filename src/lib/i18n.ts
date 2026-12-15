@@ -29,6 +29,9 @@ const en: Dict = {
   'iface.stopMgmtNeedsConfirm': 'You may be connected through "{name}". Stopping it can disconnect you from this router until it is started again from another connection or the router is rebooted.',
   'uci.plainApplyRisky': 'Not saved: unapplied changes to {configs} are waiting. Apply or discard them first (they need the safe apply with automatic undo).',
   'pkg.essential': '"{name}" keeps this router reachable or working, so Flux will not remove it.',
+  'mesh.syncProfileUnreadable': 'Could not read this router\'s Wi-Fi settings, so nothing was sent to the access point. Try again.',
+  'mesh.syncProfileEmpty': 'This router has no main Wi-Fi networks turned on, so nothing was sent: syncing would remove the access point\'s Wi-Fi.',
+  'mesh.syncNotConfirmed': 'The access point did not confirm the new Wi-Fi settings. It is marked out of sync; try Sync again.',
   'monitor.probeOptIn': 'Off by default. When on, the router pings {target} every {minutes} min to log internet outages.'
 };
 

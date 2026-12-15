@@ -57,8 +57,8 @@ async function loadSmbFrom(server: SmbServer): Promise<ShareSvc | null> {
     let id: string | null = null, path = '', enabled = false;
     for (const [sid, s] of Object.entries<any>(v)) {
       if (s?.['.type'] !== SMB[server].type) continue;
+      // Only Flux's own share (C-71): other shares (e.g. made in LuCI) are never adopted.
       if (text(s.name) === SHARE_NAME) { id = sid; path = text(s.path); enabled = true; break; }
-      if (!id) { id = sid; path = text(s.path); enabled = true; }
     }
     return { installed: true, enabled, path, id, server };
   } catch { return null; }
@@ -91,6 +91,12 @@ export async function loadUsb(): Promise<UsbState> {
 
 export async function setSmb(on: boolean, path: string, id: string | null, server: SmbServer = 'ksmbd'): Promise<void> {
   const { config, type, init } = SMB[server];
+  if (id) {
+    // Enforced here too: never overwrite or delete a share Flux didn't create (C-71).
+    const r = (await uciGet(config)) as { values?: Record<string, { name?: unknown }> };
+    const sec = r?.values?.[id];
+    if (!sec || text(sec.name) !== SHARE_NAME) throw new Error(`Share "${id}" is not Flux's own share; manage it in LuCI.`);
+  }
   if (on) {
     const values = { name: SHARE_NAME, path, read_only: 'no', guest_ok: 'yes', browseable: 'yes', create_mask: '0666', dir_mask: '0777' };
     if (id) await uciSet(config, id, values);
