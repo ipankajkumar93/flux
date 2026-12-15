@@ -36,8 +36,9 @@ const OPTION_LABELS: Record<string, string> = {
   trigger: 'LED trigger'
 };
 
-/** Configs whose apply can cut the management path (AGENTS.md §4): applied with rollback. */
-export const RISKY_CONFIGS = new Set(['network', 'wireless', 'firewall', 'dhcp', 'uhttpd', 'rpcd']);
+import { RISKY_CONFIGS } from './ubus';
+
+export { RISKY_CONFIGS }; // single source: ubus.ts guards plain applies with it too
 
 export function summarizeUciChanges(changes: Record<string, unknown[][]>): DiffLine[] {
   const lines: DiffLine[] = [];

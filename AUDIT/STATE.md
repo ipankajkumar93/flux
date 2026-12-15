@@ -1,12 +1,12 @@
 # AUDIT STATE
-- **Phase:** 2 (Security) IN PROGRESS.
-- **Current unit:** none (U-S2 DONE; build:demo + 47-route tour not yet re-run for it).
-- **Exact next step:** run build:demo + browser tour for U-S2; then U-S3 (plain uciApply must refuse when network/wireless/firewall/dhcp changes are staged), U-S4 (block apk del of rpcd/uhttpd/dropbear/apk-tools/base-files/flux), U-S5 (verify netifd `network.wireless status` exposes `key`; if so drop it + luci-rpc getWirelessDevices from flux-readonly). Then record all remaining audit findings (injection #1-11, mesh #4-15, session #2-13, lockout #3-16, ACL #3-13) in SECURITY_FINDINGS.md; mesh TLS pinning + cryptographic membership need a design decision from the user.
+- **Phase:** 2 (Security) at CHECKPOINT: confirmed Critical/High fixed (U-S1…U-S5); S-11/S-12 (mesh membership + TLS pinning) need a design decision; Medium/Low recorded in SECURITY_FINDINGS.md.
+- **Current unit:** none.
+- **Exact next step:** user commits U-S0…U-S5 → user decides S-11/S-12 approach → either implement (pairing token + TLS fingerprint pinning, needs HIL) or defer to a dedicated mesh phase → Phase 3 (correctness).
 - **Open questions:** add HIL rows for LAN-IP hand-off (U-R1) and fresh/upgrade install probe default (U-R8) when a lab router exists.
 - **Decisions:** characterization tests not duplicated (all 7 critical paths already have behaviour tests; mapping in INVENTORY §5). Inventory script saved at AUDIT/tools/inventory.mjs. R1 → fragment hand-off, HTTP hand-off kept. R7 → keep swconfig (baseline updated). R8 → probe opt-in for new installs. P1–P4 applied. Phase 1 (2026-12-14): Svelte legacy syntax migrates when touched (no repo-wide migrator); strict TS flags enabled now and all 210 errors fixed in per-folder units; ESLint/Prettier config added, enforced only on files a unit changes (no repo-wide reformat).
-- **Done, not committed:** U-S0 (THREAT_MODEL, SECURITY_FINDINGS), U-S1, U-S2 (see CHANGELOG_AUDIT.md).
+- **Done, not committed:** U-S0, U-S1, U-S2, U-S3, U-S4, U-S5 (see CHANGELOG_AUDIT.md).
 - **Risky in progress:** none.
-- **Backups:** AUDIT/.backup/{skills-retired,U-S1,U-S2}.
+- **Backups:** AUDIT/.backup/{skills-retired,U-S1,U-S2,U-S3,U-S4,U-S5}.
 
 
 ## Phase 1 plan (toolchain), one logical change per unit

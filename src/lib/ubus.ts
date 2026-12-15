@@ -11,6 +11,7 @@ const NULL_SESSION = '00000000000000000000000000000000';
 import { get } from 'svelte/store';
 import { MOCK_ENABLED, mockCall } from './mockUbus';
 import { splitHandoff } from './handoff';
+import { t } from './i18n';
 import { session, reloginRequired, routerReachable, stagedCount, externalUciConfigs, rebootingState } from './stores';
 
 const SESSION_KEY = 'flux-session';
@@ -744,8 +745,25 @@ export async function uciRevert(config?: string) {
 export function uciCommit(config: string) {
   return applyStaged(guarded(localRollback, () => call('uci', 'commit', { config })));
 }
+/** Configs whose apply can cut the management path (AGENTS.md §4): applied with rollback. */
+export const RISKY_CONFIGS = new Set(['network', 'wireless', 'firewall', 'dhcp', 'uhttpd', 'rpcd']);
+
+/** Staged configs that a plain (no-rollback) apply must not commit (S-26). */
+export function riskyStagedConfigs(changes: Record<string, unknown> | undefined): string[] {
+  return Object.keys(changes ?? {}).filter((c) => RISKY_CONFIGS.has(c));
+}
+
+// `uci apply {rollback:false}` commits what is staged in the session, so a plain apply (hostname,
+// LEDs, monitor…) could also commit leftover network/firewall/wireless/dhcp edits with no rollback.
+// Refuse instead and keep them staged. If `uci changes` can't be read, behave as before.
+function refusePlainApplyOverRisky(changes: Record<string, unknown> | undefined): void {
+  const risky = riskyStagedConfigs(changes);
+  if (risky.length) throw new Error(t('uci.plainApplyRisky', { configs: risky.join(', ') }));
+}
+
 /** Commit staged changes and reload affected services (no rollback window). */
-export function uciApply() {
+export async function uciApply() {
+  refusePlainApplyOverRisky((await uciChanges().catch(() => null))?.changes);
   return applyStaged(guarded(localRollback, () => call('uci', 'apply', { rollback: false })));
 }
 /** Apply with a rollback timer (keep timeout > UI countdown so "Keep" beats router revert). */
@@ -1085,7 +1103,11 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
       await rDiscardStaged();
     },
     uciCommit: (config: string) => rApply(guarded(remoteRollback, () => rCall('uci', 'commit', { config }))),
-    uciApply: () => rApply(guarded(remoteRollback, () => rCall('uci', 'apply', { rollback: false }))),
+    uciApply: async () => {
+      const pending = await rCall<{ changes?: Record<string, unknown[][]> }>('uci', 'changes', {}).catch(() => null);
+      refusePlainApplyOverRisky(pending?.changes);
+      return rApply(guarded(remoteRollback, () => rCall('uci', 'apply', { rollback: false })));
+    },
     uciApplyRollback: async (timeout = 90, expectIpChange = false) => {
       const routerTimeout = timeout + ROLLBACK_MARGIN_S;
       let r;

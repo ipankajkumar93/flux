@@ -4,7 +4,7 @@ import { get } from 'svelte/store';
 import { createMockRouter, ubusError } from './helpers/mockRouter';
 import {
   login, logout, restoreSession, getSession, setSession, call, callBatch,
-  uciSet, uciDelete, uciApply, findExternalUciChanges, firewallApply, UbusError
+  uciSet, uciDelete, uciApply, uciRevert, findExternalUciChanges, firewallApply, UbusError
 } from '../src/lib/ubus';
 import { confirmState, startRollbackConfirm, keepChanges, revertChanges } from '../src/lib/confirm';
 import {
@@ -107,7 +107,9 @@ test('ubus.ts handles admin vs read-only login, expired sessions vs real ACL den
     assert.deepEqual(Object.keys(ext), ['firewall']);
     assert.deepEqual(get(externalUciConfigs), ['firewall']);
     delete router.handlers['uci.changes'];
-    await uciApply();
+    // S-26: Flux's own staged dhcp edit must go through the rollback apply, never a plain apply.
+    await assert.rejects(() => uciApply(), /dhcp/);
+    await uciRevert();
 
     // callBatch correlates out-of-order IDs and captures per-item errors
     const batchRes = await callBatch([

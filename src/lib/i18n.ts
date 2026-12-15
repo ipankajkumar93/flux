@@ -27,6 +27,8 @@ const en: Dict = {
   'beacon.useGatewayPasswordHint': 'Only for a router you set up yourself: Flux sends your Gateway admin password to {ip}.',
   'iface.restartMgmtBlocked': 'You are connected through "{name}". Restarting it from here would cut you off before it comes back. Restart it from a different connection, or reboot the router.',
   'iface.stopMgmtNeedsConfirm': 'You may be connected through "{name}". Stopping it can disconnect you from this router until it is started again from another connection or the router is rebooted.',
+  'uci.plainApplyRisky': 'Not saved: unapplied changes to {configs} are waiting. Apply or discard them first (they need the safe apply with automatic undo).',
+  'pkg.essential': '"{name}" keeps this router reachable or working, so Flux will not remove it.',
   'monitor.probeOptIn': 'Off by default. When on, the router pings {target} every {minutes} min to log internet outages.'
 };
 

@@ -188,7 +188,9 @@ test('UCI staging reverts on apply error and detects concurrent external LuCI ed
     const warn = await getExternalConflictWarning(['firewall', 'network']);
     assert.match(warn ?? '', /LuCI or another session has 1 uncommitted change/);
 
-    // Stage system edit in Flux, then simulate apply failure -> auto-reverts only Flux-staged configs
+    // Stage system edit in Flux, then simulate apply failure -> auto-reverts only Flux-staged configs.
+    // (LuCI's firewall change is discarded first: with it pending, a plain apply is refused, S-26.)
+    router.handlers['uci.changes'] = () => ({ changes: { system: [['set', '@system[0]', 'hostname', 'flux-next']] } });
     await uciSet('system', '@system[0]', { hostname: 'flux-next' });
     assert.ok(get(stagedCount) >= 1);
     router.handlers['uci.apply'] = () => ubusError(9);

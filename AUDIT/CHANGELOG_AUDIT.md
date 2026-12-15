@@ -121,5 +121,26 @@
 ## U-S2 (High, S-25): no silent lockout from stopping/restarting the management interface
 - **Files:** src/lib/mgmtGuard.ts (`carriesManagementPath`), src/lib/lan.ts (`interfaceAction` enforces it), src/screens/Lan.svelte, src/lib/i18n.ts, tests/mgmt-iface.test.ts (new), tests/network-lan-wan.test.ts
 - **What:** restart = two HTTP calls (down, then up), so on the interface carrying the session the `up` never arrived. Now: restart of that interface is refused with an explanation; stop needs explicit confirmation (also when the host is a name and can't be mapped). Detection uses the browser's address instead of a literal `'lan'`. Also fixed: the old stop dialog re-opened itself instead of stopping.
-- **Verified:** new tests failed first; `npm test` 280/280; `npm run check` 0/0; lint ratchet clean; build:gz 478.5 KB. **Not run:** build:demo + browser tour for this unit; hardware test.
+- **Verified:** new tests failed first; `npm test` 280/280; `npm run check` 0/0; lint ratchet clean; build:gz 478.5 KB; build:demo + 47/47 demo routes. **Not run:** hardware test.
 - **Suggested commit:** `fix(security): refuse to restart, and confirm before stopping, the interface you are connected through`
+
+## U-S3 (High, S-26): plain uciApply refuses while risky configs are staged
+- **Files:** src/lib/ubus.ts (`RISKY_CONFIGS` moved here as the single source, `riskyStagedConfigs`, guard in both the local and the beacon-client `uciApply`), src/lib/uciTx.ts (re-exports `RISKY_CONFIGS`), src/lib/i18n.ts (`uci.plainApplyRisky`), tests/plain-apply-guard.test.ts (new), tests/ubus-safety-failures.test.ts, tests/ubus-auth-tx.test.ts
+- **What/why:** `uci apply {rollback:false}` commits what is staged in the session (rpcd semantics UNVERIFIED; the guard is harmless either way), so saving a hostname/LED/monitor setting could also commit leftover network/wireless/firewall/dhcp/uhttpd/rpcd edits with no rollback. A plain apply now refuses, names the configs, and keeps them staged. If `uci changes` cannot be read, behaviour is as before. Production callers only plain-apply system, dropbear, flux, adguardhome and vnstat, so no feature is blocked.
+- **Tests:** new test failed first. Two old tests updated: one had Flux plain-apply its own staged dhcp change (now correctly refused, then reverted); one now clears a simulated LuCI firewall change before its apply-failure step.
+- **Verified:** `npm test` 282/282; `npm run check` 0/0; lint ratchet clean; build:gz; build:demo.
+- **Suggested commit:** `fix(security): refuse a no-rollback apply while network, Wi-Fi, firewall or DHCP changes are staged`
+
+## U-S4 (High, S-27): Flux refuses to remove packages that keep the router reachable
+- **Files:** src/lib/software.ts (`isEssentialPackage`, guard in `removePackage`), src/screens/Software.svelte (Remove disabled with a reason), src/lib/i18n.ts (`pkg.essential`), tests/essential-packages.test.ts (new)
+- **What/why:** `removePackage` only checked the name's format, so one confirm could `apk del` rpcd, uhttpd, dropbear, the DHCP servers or apk itself and cut off every way to manage the router. Now refused in the lib (no apk call) and the button is disabled with an explanation. Protected: base-files, busybox, procd, ubus(d), uci, netifd, firewall4, dropbear, rpcd(-mod-*), uhttpd(-mod-*), apk(-*), dnsmasq(-*), odhcpd(-*), flux, flux-full, flux-mesh. LuCI can still remove them if really needed.
+- **Not changed (logged S-28):** the ACL glob `/usr/bin/apk del [!-]*` itself; needs an acl-probe run on a 25.12 container.
+- **Verified:** new tests failed first; `npm test` 284/284; `npm run check` 0/0; lint ratchet clean; build:gz; build:demo.
+- **Suggested commit:** `fix(security): never remove packages that keep the router reachable`
+
+## U-S5 (High, S-29): read-only logins can no longer read Wi-Fi passwords
+- **Files:** openwrt/files/usr/share/rpcd/acl.d/flux.json (flux-readonly: removed `network.wireless status` and `luci-rpc getWirelessDevices`), tests/readonly-acl-secrets.test.ts (new)
+- **Verified at the source (openwrt-25.12):** wifi-scripts `netifd-wireless.sh:391` declares `config_add_string mode ssid encryption 'key:wpakey'`; `wireless-device.uc:561` returns `config: vif.config` unfiltered in the status reply; rpcd-mod-luci `getWirelessDevices` forwards it, dropping only `iwinfo`. So both calls returned every SSID's PSK to a role documented as "no credential reads". (I read the shell-script handler; the attribute schema of the ucode handler variant was not traced.)
+- **Impact on read-only users:** Wi-Fi client discovery falls back to `hostapd.*` + `iwinfo` (still granted, key-free); band labels may show "?" for some clients.
+- **Verified:** new test failed first; `npm test` 285/285; `npm run check` 0/0; lint ratchet clean; ACL JSON valid; admin group unchanged. **UNVERIFIED:** `scripts/acl-probe.sh` on a 25.12 container (not available here).
+- **Suggested commit:** `fix(security): stop the read-only role from reading Wi-Fi passwords`

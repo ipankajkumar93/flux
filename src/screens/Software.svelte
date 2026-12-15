@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t as tr } from '../lib/i18n';
   import { isAdoptedAp } from '../lib/meshMembership';
   import { nodeBadge, nodeKindOf } from '../lib/fleet';
   import { pageMeta } from '../lib/stores';
@@ -11,7 +12,7 @@
   import LuciMap from '../components/LuciMap.svelte';
   import {
     getFirmware, listPackages, getFreeStorageKb, refreshPackageFeed, searchAvailablePackages,
-    installPackage, removePackage, featureAppsFor, type FwInfo, type SoftwareList, type Pkg
+    installPackage, removePackage, isEssentialPackage, featureAppsFor, type FwInfo, type SoftwareList, type Pkg
   } from '../lib/software';
   import { toast } from '../lib/toast';
   import { go, session } from '../lib/stores';
@@ -647,7 +648,7 @@
                   <button class="btn sm" on:click={() => go(p.notable?.screen ?? 'map')}>Open</button>
                 {/if}
                 {#if list.pm && !$session.readOnly}
-                  <button class="btn sm ghost" on:click={() => (removeTarget = p.name)} disabled={pkgBusy}>Remove</button>
+                  <button class="btn sm ghost" on:click={() => (removeTarget = p.name)} disabled={pkgBusy || isEssentialPackage(p.name)} title={isEssentialPackage(p.name) ? tr('pkg.essential', { name: p.name }) : undefined}>Remove</button>
                 {/if}
               </td>
             </tr>
@@ -668,7 +669,7 @@
                   <button class="btn sm" on:click={() => go(p.notable?.screen ?? 'map')}>Open</button>
                 {/if}
                 {#if list.pm && !$session.readOnly}
-                  <button class="btn sm ghost" on:click={() => (removeTarget = p.name)} disabled={pkgBusy}>Remove</button>
+                  <button class="btn sm ghost" on:click={() => (removeTarget = p.name)} disabled={pkgBusy || isEssentialPackage(p.name)} title={isEssentialPackage(p.name) ? tr('pkg.essential', { name: p.name }) : undefined}>Remove</button>
                 {/if}
               </div>
             {/if}

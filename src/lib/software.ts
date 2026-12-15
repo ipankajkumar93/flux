@@ -1,6 +1,7 @@
 // Package + firmware + storage space + install/remove/upgrade via apk (OpenWrt 25.12+).
 import { defaultUbusClient, type UbusClient } from './ubus';
 import { isPkgName } from './validate';
+import { t } from './i18n';
 import { GATEWAY_ONLY_PAGES } from './nav';
 
 export interface FwInfo { firmware: string; kernel: string; target: string; }
@@ -161,9 +162,19 @@ export async function installPackage(_pm: 'apk' = 'apk', name: string, client: U
   return { ok: r.ok, log: r.out };
 }
 
+// Removing any of these cuts off management (web UI/API, SSH, DHCP, firewall, the package manager)
+// or breaks the base system, so Flux refuses (S-27). LuCI can still remove them if really needed.
+const ESSENTIAL_PACKAGE_RE =
+  /^(?:base-files|busybox|procd|ubus|ubusd|uci|netifd|firewall4|dropbear|rpcd|rpcd-mod-.+|uhttpd|uhttpd-mod-.+|apk|apk-.+|dnsmasq|dnsmasq-.+|odhcpd|odhcpd-.+|flux|flux-full|flux-mesh)$/;
+
+export function isEssentialPackage(name: string): boolean {
+  return ESSENTIAL_PACKAGE_RE.test(name.trim());
+}
+
 export async function removePackage(_pm: 'apk' = 'apk', name: string, client: UbusClient = defaultUbusClient): Promise<{ ok: boolean; log: string }> {
   const clean = name.trim();
   if (!isPkgName(clean)) throw new Error('Invalid package name');
+  if (isEssentialPackage(clean)) throw new Error(t('pkg.essential', { name: clean }));
   const r = await exec('apk', ['del', clean], 45_000, client);
   return { ok: r.ok, log: r.out };
 }
