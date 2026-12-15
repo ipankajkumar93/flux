@@ -335,7 +335,7 @@ test('vpn.ts & tailscale.ts cover WireGuard server/client, OpenVPN, PBR, and Tai
         if (String(p.command).includes('wg')) {
           return {
             code: 0,
-            stdout: 'wg0\tPRIV\tSERVERPUBKEY\t51820\toff\nwg0\tPEERPUB1\t(none)\t1.2.3.4:1111\t10.66.66.2/32\t1700000000\t1024\t2048\n'
+            stdout: 'wg0\tPRIV\tSERVERPUBKEY\t51820\toff\nwg0\txTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=\t(none)\t1.2.3.4:1111\t10.66.66.2/32\t1700000000\t1024\t2048\n'
           };
         }
         return { code: 0, stdout: '' };
@@ -348,7 +348,7 @@ test('vpn.ts & tailscale.ts cover WireGuard server/client, OpenVPN, PBR, and Tai
     assert.ok(srv.publicKey);
     assert.ok(router.uci.firewall.lan.network.includes('wg0'));
 
-    await addPeer('wg0', 'Phone', 'PEERPUB1', '10.66.66.2/32');
+    await addPeer('wg0', 'Phone', 'xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=', '10.66.66.2/32');
     assert.ok(router.calls.some((c) => c.object === 'network.interface.wg0' && c.method === 'down'));
     assert.ok(router.calls.some((c) => c.object === 'network.interface.wg0' && c.method === 'up'));
     const st1 = await loadVpn();

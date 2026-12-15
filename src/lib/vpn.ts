@@ -3,6 +3,7 @@ import { defaultUbusClient, firewallApply, type UbusClient } from './ubus';
 import { applyWithVerifiedConfirm } from './confirm';
 import { stageWanZone } from './firewall';
 import { generateWgKeypair } from './wgKeys';
+import { ip4ToInt, isCidr4, isIfname } from './validate';
 
 const truthy = (v: unknown) => v === '1' || v === 1 || v === true;
 function toArr(v: unknown): string[] {
@@ -202,6 +203,29 @@ export async function setWgEnabled(id: string, enabled: boolean, client: UbusCli
   await applyWithVerifiedConfirm({ client, configs: ['network', 'firewall', 'openvpn', 'pbr'] });
   await client.call(`network.interface.${id}`, enabled ? 'up' : 'down', {}, { retries: 0 }).catch(() => {});
 }
+const WG_KEY_RE = /^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$/;
+const intToIp4 = (n: number) => [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.');
+
+/**
+ * Lowest host address in the server's subnet that neither the server nor any peer uses, as a /32
+ * (C-65: `peers.length + 2` reused a live peer's address after a deletion). '' when the subnet is full.
+ */
+export function nextFreePeerIp(serverCidr: string, peers: Pick<WgPeer, 'allowedIps'>[]): string {
+  if (!isCidr4(serverCidr)) return '';
+  const [addr = '', bits = '32'] = serverCidr.split('/');
+  const prefix = Number(bits);
+  const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
+  const net = (ip4ToInt(addr) & mask) >>> 0;
+  const broadcast = (net | (~mask >>> 0)) >>> 0;
+  const used = new Set<number>([ip4ToInt(addr)]);
+  for (const p of peers) for (const a of p.allowedIps) {
+    const [ip = '', b = '32'] = a.split('/');
+    if (b === '32' && isCidr4(`${ip}/32`)) used.add(ip4ToInt(ip));
+  }
+  for (let n = net + 1; n < broadcast; n++) if (!used.has(n)) return `${intToIp4(n)}/32`;
+  return '';
+}
+
 export async function addPeer(
   ifaceName: string,
   description: string,
@@ -209,6 +233,15 @@ export async function addPeer(
   allowedIp: string,
   client: UbusClient = defaultUbusClient
 ): Promise<void> {
+  // Validated here, not only in the screen (C-65).
+  if (!isIfname(ifaceName)) throw new Error('Invalid WireGuard interface name.');
+  if (!WG_KEY_RE.test(publicKey.trim())) throw new Error('That is not a valid WireGuard public key (44 characters, base64).');
+  if (!isCidr4(allowedIp.trim())) throw new Error('Enter the device address as IPv4 with a prefix, e.g. 10.66.66.2/32.');
+  const net = await client.call<{ values?: Record<string, { '.type'?: string; allowed_ips?: unknown }> }>('uci', 'get', { config: 'network' });
+  const taken = Object.values(net?.values ?? {}).some(
+    (s) => s?.['.type'] === `wireguard_${ifaceName}` && (Array.isArray(s.allowed_ips) ? s.allowed_ips : [s.allowed_ips]).map(String).includes(allowedIp.trim())
+  );
+  if (taken) throw new Error(`${allowedIp.trim()} is already used by another device on this VPN.`);
   await client.uciAdd('network', `wireguard_${ifaceName}`, undefined, {
     description, public_key: publicKey, allowed_ips: [allowedIp], route_allowed_ips: '1'
   });

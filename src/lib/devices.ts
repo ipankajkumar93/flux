@@ -219,7 +219,9 @@ export async function setBlocked(
 ): Promise<void> {
   if (blocked) {
     const v = internetRule(`${BLOCK_PREFIX} ${name}`, mac, await loadUpstreamZone(client));
-    if (existingId) await client.uciSet('firewall', existingId, v);
+    // Re-check the router: a stale or failed device list must not add a second Block rule (C-67).
+    const current = existingId ?? (await loadBlockRules(client)).find((r) => r.mac === mac.toUpperCase())?.id ?? null;
+    if (current) await client.uciSet('firewall', current, v);
     else await client.uciAdd('firewall', 'rule', undefined, v);
   } else if (existingId) {
     await client.uciDelete('firewall', existingId);

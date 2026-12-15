@@ -81,8 +81,11 @@ export async function loadParental(client: UbusClient = defaultUbusClient): Prom
 }
 
 async function clearRuleIds(ids: string[], client: UbusClient) {
-  // rpcd answers NOT_FOUND for a rule someone already removed; that is the state we want.
-  for (const id of ids) await client.uciDelete('firewall', id).catch(() => {});
+  // Delete only rules that still exist (someone may have removed one already) and let any real
+  // failure stop the change: swallowing it used to add the new rules next to the old ones (C-67).
+  const fw = await client.call<{ values?: Record<string, unknown> }>('uci', 'get', { config: 'firewall' });
+  const present = fw?.values ?? {};
+  for (const id of ids) if (id in present) await client.uciDelete('firewall', id);
 }
 
 export async function pauseDevice(

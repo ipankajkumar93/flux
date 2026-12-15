@@ -186,7 +186,7 @@ test('wgKeys + vpn.ts generate RFC7748 keys, manage WG server/client/peers, Open
         match: (cmd) => cmd.endsWith('wg'),
         reply: () => ({
           code: 0,
-          stdout: `wg0\tpriv\t${kp.publicKey}\t51820\toff\nwg0\tPEERPUBKEY=\t(none)\t1.2.3.4:555\t10.66.66.2/32\t1700000000\t1024\t2048\n`
+          stdout: `wg0\tpriv\t${kp.publicKey}\t51820\toff\nwg0\txTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=\t(none)\t1.2.3.4:555\t10.66.66.2/32\t1700000000\t1024\t2048\n`
         })
       }
     ]
@@ -196,7 +196,7 @@ test('wgKeys + vpn.ts generate RFC7748 keys, manage WG server/client/peers, Open
     assert.equal(Buffer.from(srv.publicKey, 'base64').length, 32);
     assert.ok(router.uci.firewall.lan.network.includes('wg0'));
 
-    await addPeer('wg0', 'Phone', 'PEERPUBKEY=', '10.66.66.2/32');
+    await addPeer('wg0', 'Phone', 'xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=', '10.66.66.2/32');
     const st = await loadVpn();
     assert.equal(st.wg[0].role, 'server');
     assert.equal(st.wg[0].peers[0].rxBytes, 1024);

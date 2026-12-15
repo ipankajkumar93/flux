@@ -252,3 +252,35 @@
 - **What/why:** on the 25.12 swconfig layout (`lan.device br-lan`, bridge port `eth0.1`): (C-38) segment interfaces were written as `br-lan.N` instead of the CPU VLAN netdev `eth0.N`, so wired ports never reached the segment; interfaces and the 15-char name check now use `vlanNetdev` (`br-lan` on DSA, the CPU netdev on swconfig). (C-39) the management VLAN was null, blocking port moves and leaving deleted segments' ports dead; it's now resolved through `lan.device`/`ifname` (legacy) or the bridge port (25.12). (C-40) WAN-VLAN ports were offered as LAN ports and a rewritten row got the management CPU tag (e.g. `0t` instead of `6t`), breaking WAN; WAN VLANs (`wan*` interfaces on the CPU netdev, board.json `role: wan`) are excluded, CPU ports come from board.json, swconfig features or the "tagged in every row" rule, and a row keeps its own CPU tag.
 - **Verified:** new tests failed first; existing legacy-layout swconfig test still passes; `npm test` 318/318; `npm run check` 0/0; lint ratchet clean; build:gz 478.7 KB; build:demo. **UNVERIFIED on hardware** (user has no swconfig device; fixture built from the standard OpenWrt layout; not covered by Phase 7 HIL by user decision).
 - **Suggested commit:** `fix(segments): support the 25.12 swconfig layout (CPU VLAN netdev, management VLAN, WAN ports)`
+
+## U-M1 (Medium, C-68): SYN-flood protection shows what was saved
+- **Files:** src/lib/firewall.ts, tests/firewall-synflood.test.ts (new)
+- **What/why:** load preferred the old `syn_flood` alias (present in stock configs) while save wrote only `synflood_protect`, so turning protection off still showed ON. Load now prefers `synflood_protect`; save removes `syn_flood` so only one value exists. (Which alias fw4 reads when both exist: UNVERIFIED; removing it avoids the question.)
+- **Verified:** new test failed first; `npm test` 319/319; `npm run check` 0/0; lint ratchet clean.
+- **Suggested commit:** `fix(firewall): keep one SYN-flood setting so the screen shows what was saved`
+
+## U-M2 (Medium, C-29): Wi-Fi saves keep the 802.11r settings of SSIDs you didn't change
+- **Files:** src/lib/wireless.ts (`saveSsidSection` takes the load-time SSID; shared-SSID update path), tests/wifi-ft-preserve.test.ts (new)
+- **What/why:** every save rewrote `ieee80211r`, `mobility_domain '4f57'`, `ft_over_ds` and `ft_psk_generate_local` on every SSID of the radio, clobbering LuCI-set values on untouched SSIDs; the shared-SSID edit forced roaming on for every encrypted SSID. FT options are now written only when that SSID's roaming or open/encrypted state changed; the shared-SSID edit keeps each SSID's choice and only switches 802.11r off when the network becomes open. Creating new SSIDs still defaults roaming on (deliberate).
+- **Verified:** new test failed first; `npm test` 320/320; `npm run check` 0/0; lint ratchet clean.
+- **Suggested commit:** `fix(wireless): keep fast-roaming settings of SSIDs that were not changed`
+
+## U-M3 (Medium, C-30): a raw 64-hex WPA key is accepted
+- **Files:** src/lib/wireless.ts (`keyProblem`), tests/wifi-hex-psk.test.ts (new)
+- **What/why:** a raw 64-hex-digit PSK (valid WPA, often set in LuCI) failed the 63-character limit even when unchanged, so nothing could be saved on that radio (not even a channel change), and a newly typed raw key was rejected by the passphrase policy. Exactly 64 hex digits is now accepted for every WPA mode (it's a full-strength key, so the passphrase policy doesn't apply). Shared by main, Guest, IoT and Extend Wi-Fi.
+- **Verified:** new test failed first; `npm test` 321/321; `npm run check` 0/0; lint ratchet clean. **UNVERIFIED:** hostapd's handling of a 64-hex string under pure `sae` (treated as a passphrase there).
+- **Suggested commit:** `fix(wireless): accept a raw 64-hex WPA key so radios with one can be saved`
+
+## U-M4 (Medium, C-65 peer part): new WireGuard peers never take a live peer's address; addPeer validates input
+- **Files:** src/lib/vpn.ts (`nextFreePeerIp`, validation in `addPeer`), src/screens/Vpn.svelte, tests/wg-peer-ip.test.ts (new), tests/security-devices-vpn.test.ts + tests/devices-security.test.ts (placeholder keys replaced with a valid-format key)
+- **What/why:** the suggested peer address was `peers.length + 2`; after a deletion it could equal a live peer's /32, and WireGuard then moved that address to the new peer, cutting the old one off. The screen now suggests the lowest free address in the server subnet (none when full). `addPeer` validates the interface name, the 44-char base64 public key and the IPv4 CIDR, and refuses an address another peer on that interface already uses.
+- **Still open in C-65:** PresharedKey/DNS/extra peers ignored on client import, slug-name collisions, server rule hardcoding `wan`/`lan` zones.
+- **Verified:** new tests failed first; `npm test` 323/323; `npm run check` 0/0; lint ratchet clean; build:gz.
+- **Suggested commit:** `fix(vpn): never give a new WireGuard peer an address another peer uses`
+
+## U-M5 (Medium, C-67 rules part): no duplicate Block or parental rules
+- **Files:** src/lib/parental.ts (`clearRuleIds`), src/lib/devices.ts (`setBlocked`), tests/no-duplicate-rules.test.ts (new)
+- **What/why:** `clearRuleIds` swallowed every delete error (timeouts, permission) and then added the new rules, leaving the old ones too; it also relied on catching NOT_FOUND after `stage()` had already undone the earlier deletes. It now re-reads the firewall and deletes only rules that still exist, with no catch, so a real failure stops the change. `setBlocked` re-checks the router for an existing Block rule on that MAC before adding, so a stale or failed device list (the screen's load keeps its fallback for the read-only role) can't create a second one.
+- **Still open in C-67:** multi-MAC host lists flattened by `reserveIp`, post-save reload skipped / poll wiping drafts, bare `etherwake` vs ACL path, hardcoded br-lan.
+- **Verified:** new tests failed first; `npm test` 325/325; `npm run check` 0/0; lint ratchet clean; build:gz; build:demo.
+- **Suggested commit:** `fix(parental): never leave duplicate Block or schedule rules behind`

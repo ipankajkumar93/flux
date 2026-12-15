@@ -8,7 +8,7 @@
   import TagInput from '../components/TagInput.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import {
-    loadVpn, createWgServer, generatePeerConfig, setWgEnabled, addPeer, deletePeer,
+    loadVpn, createWgServer, generatePeerConfig, setWgEnabled, addPeer, deletePeer, nextFreePeerIp,
     setOvpnEnabled, deleteOvpn, addOvpnClient, addWgClient, deleteWgClient,
     addPbrPolicy, deletePbrPolicy, type VpnState, type WgIface
   } from '../lib/vpn';
@@ -87,9 +87,7 @@
   function startAddPeer(w: WgIface) {
     addingFor = w.id;
     pName = '';
-    const nextOctet = w.peers.length + 2;
-    const prefix = (w.addresses[0] || '10.66.66.1/24').split('.').slice(0, 3).join('.');
-    pIp = `${prefix}.${nextOctet}/32`;
+    pIp = nextFreePeerIp(w.addresses[0] || '10.66.66.1/24', w.peers); // never a live peer's address (C-65)
     const kp = generateWgKeypair();
     generatedPriv = kp.privateKey;
     pKey = kp.publicKey;

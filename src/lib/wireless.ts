@@ -311,8 +311,12 @@ export function fastRoamingOptions(encryption: string, enable = true): Record<st
   return { ieee80211r: '0' };
 }
 
-async function saveSsidSection(s: WifiSsid, client: UbusClient = defaultUbusClient) {
+async function saveSsidSection(s: WifiSsid, orig: WifiSsid | undefined, client: UbusClient = defaultUbusClient) {
   const clearKey = s.encryption === 'none' || s.encryption === 'owe';
+  // 802.11r options are written only when roaming (or open/encrypted) actually changed, so an SSID
+  // the user didn't touch keeps its own values, e.g. a mobility_domain set in LuCI (C-29).
+  const wasOpen = orig ? orig.encryption === 'none' || orig.encryption === 'owe' : undefined;
+  const roamingChanged = !orig || orig.roaming !== s.roaming || wasOpen !== clearKey;
   const vals: Record<string, unknown> = {
     ssid: s.ssid,
     encryption: s.encryption,
@@ -320,9 +324,9 @@ async function saveSsidSection(s: WifiSsid, client: UbusClient = defaultUbusClie
     hidden: s.hidden ? '1' : '0',
     wmm: s.wmm ? '1' : '0',
     isolate: s.isolate ? '1' : '0',
-    ...fastRoamingOptions(s.encryption, s.roaming)
+    ...(roamingChanged ? fastRoamingOptions(s.encryption, s.roaming) : {})
   };
-  if (clearKey && s.roaming) vals.ieee80211r = '1';
+  if (roamingChanged && clearKey && s.roaming) vals.ieee80211r = '1';
   if (!clearKey) vals.key = s.key;
   if (s.macfilter) {
     vals.macfilter = s.macfilter;
@@ -357,7 +361,7 @@ export async function saveWireless(
   await runWirelessTx(async () => {
     if (!radioOnly) {
       for (const s of r.ssids) {
-        if (s.ifaceId) await saveSsidSection(s, client);
+        if (s.ifaceId) await saveSsidSection(s, origRadio?.ssids.find((x) => x.ifaceId === s.ifaceId), client);
       }
     }
     const dev: Record<string, unknown> = { disabled: r.disabled ? '1' : '0', channel: r.channel };
@@ -562,7 +566,8 @@ export async function updateSharedSsidAcrossRadios(
           ssid,
           encryption: bandEnc,
           ...(clearKey ? {} : { key }),
-          ...fastRoamingOptions(bandEnc, target.roaming || !clearKey)
+          // Keep the SSID's own roaming choice (C-29); an open network can't use 802.11r.
+          ...(clearKey ? { ieee80211r: '0' } : {})
         });
         if (clearKey) await client.uciDelete('wireless', target.ifaceId, 'key').catch(() => {});
       } else {
@@ -868,6 +873,9 @@ export function keyProblem(encryption: string, key: string, band: WBand = '?', e
     return '6 GHz requires WPA3-SAE or OWE (open network).';
   }
   if (encryption === 'none' || encryption === 'owe') return '';
+  // A raw 256-bit key (exactly 64 hex digits) is valid WPA and full strength, so neither the length
+  // limit nor the passphrase policy applies (C-30: a LuCI-set raw key blocked saving the radio).
+  if (/^[0-9a-fA-F]{64}$/.test(key)) return '';
   if (enforcePolicy) return passwordProblem(key, { maxLen: 63, label: 'Wi-Fi password' });
   if (key.length < 8) return 'The Wi-Fi password needs at least 8 characters.';
   if (key.length > 63) return 'The Wi-Fi password can be at most 63 characters.';

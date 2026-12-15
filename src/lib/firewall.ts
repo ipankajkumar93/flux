@@ -42,7 +42,8 @@ export async function loadFirewall(
     if (s?.['.type'] === 'defaults') {
       defaults = {
         id,
-        synFlood: truthy(s.syn_flood ?? s.synflood_protect ?? '1'),
+        // `synflood_protect` is what Flux writes; `syn_flood` is the older alias (C-68).
+        synFlood: truthy(s.synflood_protect ?? s.syn_flood ?? '1'),
         dropInvalid: truthy(s.drop_invalid),
         flowOffload: truthy(s.flow_offloading),
         hwOffload: truthy(s.flow_offloading_hw)
@@ -71,6 +72,7 @@ export async function saveDefaults(d: FwDefaults, client: UbusClient = defaultUb
     flow_offloading: d.flowOffload ? '1' : '0',
     flow_offloading_hw: d.flowOffload && d.hwOffload ? '1' : '0'
   });
+  await client.uciDelete('firewall', d.id, 'syn_flood'); // one value, not two that can disagree
   await firewallApply(false, 120, client);
 }
 
