@@ -9,7 +9,7 @@
   import { loadWan, stageWan, type WanCfg } from '../lib/wan';
   import { loadCountryList, loadWireless, stageRadiosCountry, stagePrimarySsidAcrossRadios, bandEncOptions, keyProblem, type WifiRadio } from '../lib/wireless';
   import { syncAdoptedBeacons } from '../lib/meshSync';
-  import { isIpv4, isNetmask, isSsidValid, passwordProblem } from '../lib/validate';
+  import { hostnameProblem, isIpv4, isNetmask, isSsidValid, passwordProblem } from '../lib/validate';
   import { wifiQrPayload } from '../lib/qr';
   import { startRollbackConfirm } from '../lib/confirm';
   import { failText, toast } from '../lib/toast';
@@ -89,6 +89,8 @@
   }
 
   function nextFromStep1() {
+    const badHost = hostname.trim() ? hostnameProblem(hostname) : '';
+    if (badHost) { toast(badHost, 'error'); return; }
     if (newPass) {
       const bad = passwordProblem(newPass, { maxLen: 128, label: 'Admin password' });
       if (bad) { toast(bad, 'error'); return; }
@@ -127,6 +129,8 @@
    * WAN one. Re-running the wizard with unchanged settings is "nothing to change", not an error.
    */
   async function finishWizard() {
+    const badHost = hostname.trim() ? hostnameProblem(hostname) : '';
+    if (badHost) { step = 1; toast(badHost, 'error'); return; }
     busy = true;
     try {
       const sys = await loadSystem();

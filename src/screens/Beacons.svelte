@@ -370,8 +370,8 @@
         gatewayMask: apState?.lanNetmask || '255.255.255.0',
         usedIps: meshNodes.map((x) => x.ip || '').filter(Boolean)
       });
-      toast(res.message, 'success');
-      if (managedBeacon?.ip === removeTarget.ip) managedBeacon = null;
+      toast(res.message, res.gatewayRemoved ? (res.remoteCleared ? 'success' : 'info') : 'error');
+      if (managedBeacon?.ip === removeTarget.ip && res.gatewayRemoved) managedBeacon = null;
       removeTarget = null;
       await load(true);
     } catch (e: any) {

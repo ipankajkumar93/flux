@@ -7,7 +7,7 @@
   import { loadDmz, setDmz, clearDmz, type DmzState } from '../lib/firewall';
   import { getClients, type Client } from '../lib/net';
   import { isIpv4 } from '../lib/validate';
-  import { toast } from '../lib/toast';
+  import { failText, toast } from '../lib/toast';
   import { startRollbackConfirm } from '../lib/confirm';
   import { registerUnsavedGuard } from '../lib/unsaved';
 
@@ -42,8 +42,8 @@
       hostOrig = host;
       startRollbackConfirm('DMZ for ' + host, { onKeep: load, onRevert: load });
       return true;
-    } catch {
-      toast('Could not enable DMZ');
+    } catch (e) {
+      toast(failText('Could not enable DMZ', e), 'error');
       return false;
     } finally {
       busy = false;
@@ -61,8 +61,8 @@
       await clearDmz();
       toast('DMZ disabled');
       await load();
-    } catch {
-      toast('Could not disable DMZ');
+    } catch (e) {
+      toast(failText('Could not disable DMZ', e), 'error');
     } finally {
       busy = false;
     }

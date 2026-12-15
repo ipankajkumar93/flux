@@ -65,14 +65,15 @@ export async function downloadBackup(): Promise<void> {
   const b = await getBoard().catch(() => ({ hostname: 'router' } as any));
 
   // Prefer LuCI's native /cgi-bin/cgi-backup when present; fallback to sysupgrade + cgi-download.
+  let made = false;
   try {
     const r = await call<any>('file', 'exec', { command: 'sysupgrade', params: ['-b', BACKUP_PATH] });
-    if (!r || typeof r.code !== 'number' || r.code === 0) {
+    made = !r || typeof r.code !== 'number' || r.code === 0;
+    if (made) {
       const body = new URLSearchParams({ sessionid: getSession(), path: BACKUP_PATH, filename: 'backup.tar.gz' });
       const res = await fetch('/cgi-bin/cgi-download', { method: 'POST', body });
       if (res.ok) {
         triggerDownload(await res.blob(), b.hostname);
-        await call('file', 'exec', { command: 'rm', params: ['-f', BACKUP_PATH] }).catch(() => {});
         return;
       }
       if (res.status === 404) {
@@ -89,6 +90,9 @@ export async function downloadBackup(): Promise<void> {
     }
   } catch (e: any) {
     if (e?.message === 'cgi-io missing') throw e;
+  } finally {
+    // The archive holds the router's secrets (keys, Wi-Fi passwords): never leave it in /tmp (C-74).
+    if (made) await call('file', 'exec', { command: 'rm', params: ['-f', BACKUP_PATH] }).catch(() => {});
   }
   throw new Error('Could not create backup');
 }

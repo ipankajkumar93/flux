@@ -5,7 +5,7 @@
   import LuciMap from '../components/LuciMap.svelte';
   import { call } from '../lib/ubus';
   import { wirelessStatus } from '../lib/net';
-  import { loadWireless, setRadioChannel, type WifiRadio } from '../lib/wireless';
+  import { loadWireless, setRadioChannel, waitForRadiosHealthy, channelsOverlap, htmodeWidthMhz, type WifiRadio } from '../lib/wireless';
   import { startRollbackConfirm } from '../lib/confirm';
   import { toast } from '../lib/toast';
   import { session } from '../lib/stores';
@@ -76,28 +76,36 @@
     if (selBand === '6') {
       return legalNums.length ? legalNums.slice(0, 10) : [1, 5, 21, 37, 53, 69, 85];
     }
-    const pref5 = [36, 40, 44, 48, 149, 153, 157, 161];
+    // Without a country (world regulatory domain) only the always-allowed lower 5 GHz channels are
+    // safe to offer: 149+ fails to start on a world domain (C-35).
+    const pref5 = legalNums.length || activeRadio?.country ? [36, 40, 44, 48, 149, 153, 157, 161] : [36, 40, 44, 48];
     const filtered = legalNums.length ? pref5.filter((c) => legalNums.includes(c)) : pref5;
     return filtered.length ? filtered : (legalNums.length ? legalNums.slice(0, 10) : pref5);
   })();
   $: channelMhz = new Map((activeRadio?.legalChannels ?? []).map((c) => [Number(c.channel), c.mhz]));
+  $: chWidth = htmodeWidthMhz(activeRadio?.htmode ?? '');
   $: channelLoad = candidateChannels.map((ch) => {
-    const hits = bandNeighbors.filter((n) =>
-      selBand === '24' ? Math.abs(n.channel - ch) <= 2 : n.channel === ch
-    );
+    const hits = bandNeighbors.filter((n) => channelsOverlap(selBand === '24' ? '24' : '5', ch, n.channel, chWidth));
     const score = hits.reduce((s, n) => s + Math.max(5, 100 + n.signalDbm), 0);
     return { ch, mhz: channelMhz.get(ch) ?? null, count: hits.length, score };
   });
   $: clearest = [...channelLoad].sort((a, b) => a.score - b.score || a.count - b.count)[0];
   $: maxScore = Math.max(40, ...channelLoad.map((c) => c.score));
 
+  let applying = false;
   async function applyChannel(ch: number) {
-    if (!activeRadio) return;
+    if (!activeRadio || applying) return;
+    applying = true;
+    const radioId = activeRadio.id;
     try {
-      await setRadioChannel(activeRadio.id, String(ch));
+      await setRadioChannel(radioId, String(ch));
       startRollbackConfirm(`Switch ${activeRadio.bandLabel} to channel ${ch}`, { onKeep: scan, onRevert: scan });
-    } catch {
-      toast('Could not switch channel', 'error');
+      // Confirm the radio really broadcasts on the new channel (some channels fail to start).
+      void waitForRadiosHealthy([radioId]).then((warns) => { for (const w of warns) toast(w, 'error'); });
+    } catch (e) {
+      toast((e instanceof Error && e.message) || 'Could not switch channel', 'error');
+    } finally {
+      applying = false;
     }
   }
 </script>
@@ -128,7 +136,7 @@
         {#if String(activeRadio.channel) === String(clearest.ch)}
           <span class="statechip st-ok" style="margin-left:auto">Already on the clearest channel ({clearest.ch})</span>
         {:else}
-          <button class="btn sm primary" style="margin-left:auto" on:click={() => applyChannel(clearest.ch)} disabled={scanning}>
+          <button class="btn sm primary" style="margin-left:auto" on:click={() => applyChannel(clearest.ch)} disabled={scanning || applying}>
             Use clearest (Ch {clearest.ch})
           </button>
         {/if}

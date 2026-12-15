@@ -10,6 +10,8 @@ export interface ShareSvc {
   path: string;
   id: string | null;
   server?: SmbServer;
+  /** SMB only: the share lets clients write (default is read-only). */
+  writable?: boolean;
 }
 
 export type SmbServer = 'ksmbd' | 'samba4';
@@ -54,13 +56,13 @@ async function loadSmbFrom(server: SmbServer): Promise<ShareSvc | null> {
   try {
     const r = await uciGet(SMB[server].config);
     const v = (r as any)?.values ?? r ?? {};
-    let id: string | null = null, path = '', enabled = false;
+    let id: string | null = null, path = '', enabled = false, writable = false;
     for (const [sid, s] of Object.entries<any>(v)) {
       if (s?.['.type'] !== SMB[server].type) continue;
       // Only Flux's own share (C-71): other shares (e.g. made in LuCI) are never adopted.
-      if (text(s.name) === SHARE_NAME) { id = sid; path = text(s.path); enabled = true; break; }
+      if (text(s.name) === SHARE_NAME) { id = sid; path = text(s.path); enabled = true; writable = text(s.read_only) === 'no'; break; }
     }
-    return { installed: true, enabled, path, id, server };
+    return { installed: true, enabled, path, id, server, writable };
   } catch { return null; }
 }
 
@@ -89,7 +91,7 @@ export async function loadUsb(): Promise<UsbState> {
   return { mounts, smb, dlna };
 }
 
-export async function setSmb(on: boolean, path: string, id: string | null, server: SmbServer = 'ksmbd'): Promise<void> {
+export async function setSmb(on: boolean, path: string, id: string | null, server: SmbServer = 'ksmbd', writable = false): Promise<void> {
   const { config, type, init } = SMB[server];
   if (id) {
     // Enforced here too: never overwrite or delete a share Flux didn't create (C-71).
@@ -98,7 +100,11 @@ export async function setSmb(on: boolean, path: string, id: string | null, serve
     if (!sec || text(sec.name) !== SHARE_NAME) throw new Error(`Share "${id}" is not Flux's own share; manage it in LuCI.`);
   }
   if (on) {
-    const values = { name: SHARE_NAME, path, read_only: 'no', guest_ok: 'yes', browseable: 'yes', create_mask: '0666', dir_mask: '0777' };
+    // Read-only by default (C-78): the share has no password, so write access means any device on the
+    // LAN or guest network can change or delete the drive's files. Writing is an explicit opt-in.
+    const values = writable
+      ? { name: SHARE_NAME, path, read_only: 'no', guest_ok: 'yes', browseable: 'yes', create_mask: '0666', dir_mask: '0777' }
+      : { name: SHARE_NAME, path, read_only: 'yes', guest_ok: 'yes', browseable: 'yes', create_mask: '0644', dir_mask: '0755' };
     if (id) await uciSet(config, id, values);
     else await uciAdd(config, type, undefined, values);
   } else if (id) {

@@ -9,7 +9,7 @@
   import LuciMap from '../components/LuciMap.svelte';
   import {
     loadApState, applyWiredAp, applyWirelessWds, applyWirelessRepeater, applyRouterMode,
-    finalizeApServices, defaultRouterRestoreIp, type ApState
+    finalizeApServices, defaultRouterRestoreIp, wiredApAddressProblem, type ApState
   } from '../lib/apMode';
   import { scan, type ScanResult } from '../lib/repeater';
   import { isIpv4, isIpv6, isNetmask } from '../lib/validate';
@@ -119,6 +119,8 @@
 
   async function submitWired() {
     if (!st) return;
+    const blocked = wiredApAddressProblem(lanProto);
+    if (blocked) { toast(blocked, 'error'); return; }
     const bad = validateStaticLan();
     if (bad) { toast(bad, 'error'); return; }
     busy = true;
@@ -145,7 +147,7 @@
         ...(newIp !== undefined ? { newIp } : {}),
         ...(wantDisableSvc ? { confirmQuery: { ap_svc: 'off' } } : {}),
         onKeep: () => {
-          void finalizeApServices(wantDisableSvc).then(() => load());
+          void finalizeApServices(wantDisableSvc).then((w) => { w.forEach((m) => toast(m, 'error')); return load(); });
         },
         onRevert: () => void load()
       });
@@ -181,7 +183,7 @@
           ...(newIp !== undefined ? { newIp } : {}),
           ...(wantDisableSvc ? { confirmQuery: { ap_svc: 'off' } } : {}),
           onKeep: () => {
-            void finalizeApServices(wantDisableSvc).then(() => load());
+            void finalizeApServices(wantDisableSvc).then((w) => { w.forEach((m) => toast(m, 'error')); return load(); });
           },
           onRevert: () => void load()
         });
@@ -204,7 +206,8 @@
     }
     busy = true;
     try {
-      await applyRouterMode(st, restoreIp, restoreMask);
+      const warnings = await applyRouterMode(st, restoreIp, restoreMask);
+      warnings.forEach((m) => toast(m, 'error'));
       const newIp = restoreIp.trim() !== st.lanIp ? restoreIp.trim() : undefined;
       startRollbackConfirm('Gateway mode', { timeout: 90, ...(newIp !== undefined ? { newIp } : {}), onKeep: () => void load(), onRevert: () => void load() });
     } catch (e: any) {
@@ -277,7 +280,7 @@
           <div class="ctl">
             <select bind:value={lanProto} disabled={$session.readOnly}>
               <option value="static">Fixed IP (Recommended)</option>
-              <option value="dhcp">Automatic from Gateway (DHCP)</option>
+              <option value="dhcp" disabled>Automatic from Gateway (DHCP) - not available</option>
             </select>
           </div>
         </div>

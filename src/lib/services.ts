@@ -135,6 +135,19 @@ export function serviceActionRisk(name: string, action: RcAction): ServiceAction
   return {};
 }
 
+/** Did the service end up in the state the action asked for? (re-checked after the action, C-79) */
+export function serviceActionTookEffect(action: RcAction, svc: RcService | undefined): boolean {
+  if (!svc) return false;
+  switch (action) {
+    case 'start':
+    case 'restart': return svc.running || Boolean(svc.noBackgroundTask);
+    case 'stop': return !svc.running;
+    case 'enable': return svc.enabled;
+    case 'disable': return !svc.enabled;
+    default: return true;
+  }
+}
+
 export async function runServiceAction(name: string, action: RcAction, client: UbusClient = defaultUbusClient): Promise<void> {
   if (!/^[a-zA-Z0-9._-]+$/.test(name)) throw new Error('Invalid service name');
   const risk = serviceActionRisk(name, action);
@@ -235,7 +248,7 @@ export function removeCronLine(current: string, task: CronEntry): string {
  * Re-read the crontab, apply one change, write it back (C-72): the change never depends on a task
  * list loaded earlier, so a failed or stale load can't drop other lines (incl. Flux's own markers).
  */
-async function editCrontab(edit: (current: string) => string): Promise<void> {
+export async function editCrontab(edit: (current: string) => string): Promise<void> {
   let current = '';
   try {
     const r = await call<any>('file', 'read', { path: CRON_PATH });
@@ -247,6 +260,15 @@ async function editCrontab(edit: (current: string) => string): Promise<void> {
   await call('file', 'write', { path: CRON_PATH, data: content, mode: 0o600 });
   await call('file', 'exec', { command: '/etc/init.d/cron', params: ['enable'] }).catch(() => {});
   await call('file', 'exec', { command: '/etc/init.d/cron', params: ['restart'] }).catch(() => {});
+}
+
+/**
+ * Replace every line carrying one of these markers with the given lines (C-79: the one writer used
+ * by the reboot schedule and the monitor probe/speed-test lines). All other lines stay untouched.
+ */
+export function replaceMarkedCronLines(current: string, markers: string[], lines: string[]): string {
+  const kept = current.split('\n').filter((l) => l.trim() && !markers.some((m) => l.includes(m)));
+  return [...kept, ...lines].join('\n') + (kept.length || lines.length ? '\n' : '');
 }
 
 export const addCronTask = (task: CronEntry) => editCrontab((c) => addCronLine(c, task));

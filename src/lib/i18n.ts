@@ -35,7 +35,23 @@ const en: Dict = {
   'dualwan.replaceTitle': 'Replace the existing Dual WAN setup?',
   'dualwan.replaceMessage': 'This router already has load-balancing settings that Flux did not create ({sections}). Applying removes them and replaces them with Flux\'s setup. To keep them, cancel and manage Dual WAN in LuCI.',
   'dualwan.replaceConfirm': 'Replace and apply',
-  'monitor.probeOptIn': 'Off by default. When on, the router pings {target} every {minutes} min to log internet outages.'
+  'monitor.probeOptIn': 'Off by default. When on, the router pings {target} every {minutes} min to log internet outages.',
+  'segments.loadFailed': 'Could not read the {config} configuration from the router. Try again.',
+  'segments.stagedElsewhere': 'Other changes are waiting to be applied ({configs}). Apply or discard them in Review changes first, then try again.',
+  'segments.gone': '{name} no longer exists on the router.',
+  'devices.bw.needReservation': 'A download limit needs a static IP reservation for this device. Reserve its IP address first.',
+  'ap.serviceFailed': 'Could not {action} {service}: {error}',
+  'ap.dhcpBlocked': "An automatic address can't be confirmed from here, because the new address isn't known until the Gateway hands it out. Use a fixed IP address for this Access Point.",
+  'lan.dnsServerInvalid': 'Upstream DNS entries must be an IP address, IP#port, or /domain/IP',
+  'extend.notConnected': 'The router has not got an address from that network yet. The password may be wrong. Choose Revert to restore the previous settings.',
+  'extend.keptNotConnected': 'Kept, but the router is not connected to that network. Check the password and try again.',
+  'extend.hiddenNetwork': '(hidden network)',
+  'extend.unsupported': 'not supported',
+  'extend.hiddenName': 'Enter the name of this network.',
+  'extend.hiddenNamePh': 'Network name (SSID)',
+  'usb.smbWrite': 'Allow changes from the network',
+  'usb.smbWriteHelp': 'The share has no password. When this is on, any device on your network (including guests) can add, change or delete files on the drive. Leave it off for read-only sharing.',
+  'usb.smbWriteWarn': 'Anyone on your network can change or delete these files, with no password.'
 };
 
 const catalogs: Record<string, Dict> = { en };

@@ -4,9 +4,10 @@
   import Icon from '../components/Icon.svelte';
   import PasswordInput from '../components/PasswordInput.svelte';
   import LuciMap from '../components/LuciMap.svelte';
-  import { scan, joinNetwork, type ScanResult } from '../lib/repeater';
+  import { scan, joinNetwork, waitForUplink, type ScanResult } from '../lib/repeater';
   import { toast } from '../lib/toast';
   import { startRollbackConfirm } from '../lib/confirm';
+  import { t } from '../lib/i18n';
 
   type Step = 'scan' | 'pass' | 'done';
   let step: Step = 'scan';
@@ -24,17 +25,36 @@
     catch { scanError = 'Could not scan. Your radio may not support scanning while hosting Wi-Fi.'; }
     finally { scanning = false; }
   }
-  function pick(n: ScanResult) { chosen = n; password = ''; if (n.locked) step = 'pass'; else join(); }
+  let hiddenName = '';
+  function pick(n: ScanResult) {
+    if (n.unsupported) { toast(n.unsupported, 'error'); return; }
+    chosen = n; password = ''; hiddenName = '';
+    if (n.locked || n.hidden) step = 'pass'; else join();
+  }
   async function join() {
-    if (!chosen) return;
+    if (!chosen || busy) return;
     busy = true;
     try {
-      const { warning } = await joinNetwork(chosen, password);
+      // A hidden network does not announce its name: the person types it.
+      const target = chosen.hidden ? { ...chosen, ssid: hiddenName.trim() } : chosen;
+      const { warning } = await joinNetwork(target, password);
+      chosen = target;
+      // Did the uplink really come up? A wrong password leaves it down (C-26).
+      const up = await waitForUplink();
+      const warnings = [
+        ...(warning ? [warning] : []),
+        ...(up ? [] : [t('extend.notConnected', {}, 'The router has not got an address from that network yet. The password may be wrong. Choose Revert to restore the previous settings.')])
+      ];
       // Joining can move or drop this router's own Wi-Fi; keep it only if the
       // person can still reach this page, otherwise the router reverts.
-      startRollbackConfirm('Wi-Fi uplink to ' + chosen.ssid, {
-        warnings: warning ? [warning] : [],
-        onKeep: () => { step = 'done'; },
+      startRollbackConfirm('Wi-Fi uplink to ' + target.ssid, {
+        warnings,
+        onKeep: () => {
+          void waitForUplink(up ? 8_000 : 20_000).then((ok) => {
+            if (ok) step = 'done';
+            else toast(t('extend.keptNotConnected', {}, 'Kept, but the router is not connected to that network. Check the password and try again.'), 'error');
+          });
+        },
         onRevert: () => { step = 'scan'; toast('Previous Wi-Fi settings restored'); }
       });
     } catch (e) {
@@ -58,7 +78,7 @@
     {#each results as n}
       <button class="devrow2 devlist-row" style="width:100%;text-align:left;cursor:pointer" on:click={() => pick(n)}>
         <span class="sig" style="color:var(--accent)">{#each bars(n.signal) as on, i}<i class:on style="height:{(i + 1) * 3 + 2}px"></i>{/each}</span>
-        <span class="dn" style="margin-left:8px"><b>{n.ssid}</b><small>{n.bandLabel}</small></span>
+        <span class="dn" style="margin-left:8px"><b>{n.ssid || t('extend.hiddenNetwork', {}, '(hidden network)')}</b><small>{n.bandLabel}{n.unsupported ? ' · ' + t('extend.unsupported', {}, 'not supported') : ''}</small></span>
         {#if n.locked}<Icon name="i-vpn" size={15} />{:else}<span class="hint">open</span>{/if}
       </button>
     {/each}
@@ -66,9 +86,14 @@
   {:else if step === 'pass'}
     <div class="ext-head" style="display:flex;align-items:center;gap:13px;margin-bottom:16px">
       <div class="devicon"><Icon name="i-wifi" size={22} /></div>
-      <div><b style="font-size:15px">Connect to {chosen?.ssid}</b><div class="hint">Enter the password for this network.</div></div>
+      <div><b style="font-size:15px">Connect to {chosen?.hidden ? t('extend.hiddenNetwork', {}, '(hidden network)') : chosen?.ssid}</b><div class="hint">{chosen?.locked ? 'Enter the password for this network.' : t('extend.hiddenName', {}, 'Enter the name of this network.')}</div></div>
     </div>
+    {#if chosen?.hidden}
+      <div class="ctl"><input class="input" type="text" bind:value={hiddenName} placeholder={t('extend.hiddenNamePh', {}, 'Network name (SSID)')} maxlength="32" style="width:min(320px,100%);min-width:0;margin-bottom:10px" /></div>
+    {/if}
+    {#if chosen?.locked}
     <div class="ctl"><PasswordInput bind:value={password} autofocus={true} placeholder="Wi-Fi password" style="width:min(320px,100%);min-width:0" onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void join(); } }} /></div>
+    {/if}
     <div class="form-actions"><button class="btn" on:click={() => (step = 'scan')}>Back</button><button class="btn primary" on:click={join} disabled={busy}>Connect</button></div>
   {:else}
     <div style="text-align:center;padding:10px 0">

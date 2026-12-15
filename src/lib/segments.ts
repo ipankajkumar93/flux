@@ -7,6 +7,7 @@ import { fetchPendingDiffs, type DiffLine } from './uciTx';
 import { startRollbackConfirm } from './confirm';
 import { isIpv4, isNetmask, ip4ToInt } from './validate';
 import { formatPortSpeed } from './net';
+import { t } from './i18n';
 import {
   SEG_PREFIX, extractSegmentsFromUci,
   type RadioInfo, type Segment, type UciBundle, type UciOp
@@ -44,6 +45,8 @@ export interface SegmentsSnapshot {
   /** Wired devices the bridge currently sees behind each physical port (from flux.clients). */
   portDevices: Record<string, PortDevice[]>;
   hasStagedVlanMigration: boolean;
+  /** Runtime `network.interface dump` (DHCP WAN / WWAN / VPN subnets) for overlap checks (C-46). */
+  ifaceDump: { interface: unknown[] };
   warnings: string[];
 }
 
@@ -143,6 +146,15 @@ export async function loadSegmentsSnapshot(editingSlug?: string): Promise<Segmen
 
   const res = await callBatch(batch);
   const val = (i: number): any => (res[i]?.ok ? res[i].data : null);
+  // A failed read must not look like "no segments": editing from that picture would add duplicates
+  // (C-50). Only a missing config file (ubus NOT_FOUND = 4, e.g. no wireless) counts as empty.
+  [0, 1, 2, 3].forEach((i) => {
+    const r = res[i];
+    if (r && !r.ok && (i === 0 || r.error?.code !== 4)) {
+      throw new Error(t('segments.loadFailed', { config: ['network', 'dhcp', 'wireless', 'firewall'][i] ?? '' },
+        'Could not read the {config} configuration from the router. Try again.'));
+    }
+  });
 
   const uci: UciBundle = {
     network: val(0)?.values ?? {},
@@ -317,6 +329,7 @@ export async function loadSegmentsSnapshot(editingSlug?: string): Promise<Segmen
     devicesBySeg,
     portDevices: mapPortDevices(fluxClients, inventory.bridgeDevice, inventory.lanPorts, hostHints),
     hasStagedVlanMigration,
+    ifaceDump: { interface: Array.isArray(ifaceDump) ? ifaceDump : [] },
     warnings
   };
 }
@@ -362,6 +375,22 @@ export async function discardSegmentStagedChanges(): Promise<void> {
   }
 }
 
+/**
+ * Refuse to start a segment change while ANY edit is staged (from another screen or LuCI): the
+ * discard that used to follow would silently drop those edits (C-44). Throws a clear message.
+ */
+export async function ensureNoOtherStagedChanges(): Promise<void> {
+  const res = await uciChanges();
+  const raw: unknown = res?.changes;
+  const cfgs = Array.isArray(raw)
+    ? (raw.length ? ['?'] : [])
+    : Object.entries((raw ?? {}) as Record<string, unknown>).filter(([, v]) => Array.isArray(v) && v.length).map(([k]) => k);
+  if (cfgs.length) {
+    throw new Error(t('segments.stagedElsewhere', { configs: cfgs.join(', ') },
+      'Other changes are waiting to be applied ({configs}). Apply or discard them in Review changes first, then try again.'));
+  }
+}
+
 /** Fetch current raw uci.changes map and formatted DiffLine list. */
 export async function previewStagedChanges(): Promise<{ raw: Record<string, any[][]>; lines: DiffLine[] }> {
   const [rawRes, lines] = await Promise.all([uciChanges().catch(() => ({ changes: {} })), fetchPendingDiffs()]);
@@ -393,10 +422,4 @@ export async function stageVlanMigration(inv: SwitchInventory): Promise<DiffLine
   const ops = buildEnableVlanModeOps(inv);
   await stageUciOps(ops);
   return fetchPendingDiffs();
-}
-
-/** Quick count of non-empty wired/wireless radios ready for segments (used in status badges). */
-export async function reloadFirewallOnly(): Promise<void> {
-  // VERIFY: Some builds expose service reload via uci.apply; firewall.reload may exist on fw4.
-  await call('network', 'reload', {}).catch(() => {});
 }

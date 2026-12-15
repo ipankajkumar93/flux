@@ -28,14 +28,17 @@
   let listEl: HTMLDivElement;
   let timer: ReturnType<typeof setInterval> | undefined;
 
+  let logInFlight = false; // the follow timer must not stack requests on a slow router (C-79)
   async function loadSyslog() {
+    if (logInFlight) return;
+    logInFlight = true;
     try {
       entries = await getLog(300);
       lastLogAt = Date.now();
       error = '';
       if (follow) { await tick(); listEl?.scrollTo({ top: listEl.scrollHeight }); }
     } catch { error = 'Could not read the system log from the router.'; }
-    finally { loading = false; }
+    finally { loading = false; logInFlight = false; }
   }
 
   async function loadDmesg() {

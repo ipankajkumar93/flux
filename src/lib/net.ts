@@ -510,6 +510,21 @@ export async function getClients(client: UbusClient = defaultUbusClient): Promis
   });
 }
 
+/**
+ * Is this `network.device status` entry a wired port? Names like eth0/lan1/wan/sfp0 always count;
+ * other names (port1, swp1, ...) count when netifd reports a plain network device with a carrier flag
+ * and the name is not a known virtual/wireless prefix. (UNVERIFIED on hardware: netifd `type`/`devtype` values.)
+ */
+export function isPhysicalPortCandidate(name: string, d: Record<string, unknown> | null | undefined): boolean {
+  if (/^(eth|lan|wan|sfp)/i.test(name)) return true;
+  if (/^(lo$|br-|wlan|phy|ifb|veth|tun|tap|wg|gre|sit|ip6|bond|dummy|teql|pppoe|6in4|vxlan|macvlan|docker)/i.test(name)) return false;
+  const kind = String(d?.type ?? '');
+  const devtype = String(d?.devtype ?? '');
+  if (kind && kind !== 'Network device') return false;
+  if (devtype && devtype !== 'dsa' && devtype !== 'ethernet') return false;
+  return typeof d?.carrier === 'boolean' && typeof d?.macaddr === 'string';
+}
+
 export async function getHardwareTelemetry(client: UbusClient = defaultUbusClient): Promise<HardwareTelemetry> {
   const ports: PortStatus[] = [];
   let conntrackCount: number | null = null;
@@ -517,7 +532,8 @@ export async function getHardwareTelemetry(client: UbusClient = defaultUbusClien
   let tempC: number | null = null;
 
   const [devRes, ctRes, ctMaxRes, tempRes, kernelRes] = await Promise.all([
-    client.call<any>('network.device', 'status').catch(() => ({})),
+    // Not swallowed: a failed read must not look like a router with no ports.
+    client.call<any>('network.device', 'status'),
     client.call<any>('file', 'read', { path: '/proc/sys/net/netfilter/nf_conntrack_count' }).catch(() => null),
     client.call<any>('file', 'read', { path: '/proc/sys/net/netfilter/nf_conntrack_max' }).catch(() => null),
     client.call<any>('file', 'read', { path: '/sys/class/thermal/thermal_zone0/temp' }).catch(() => null),
@@ -541,7 +557,7 @@ export async function getHardwareTelemetry(client: UbusClient = defaultUbusClien
   }
 
   for (const [name, d] of Object.entries<any>(devRes ?? {})) {
-    if (!/^(eth|lan|wan|sfp)/i.test(name) || name.includes('.') || conduits.has(name)) continue;
+    if (!isPhysicalPortCandidate(name, d) || name.includes('.') || conduits.has(name)) continue;
     const spdStr = String(d?.speed ?? '');
     const m = spdStr.match(/(\d+)/);
     const up = typeof d?.carrier === 'boolean' ? d.carrier : !!d?.up;

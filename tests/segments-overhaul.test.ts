@@ -162,13 +162,13 @@ test('wizard: 3 steps, no discard on backdrop tap, Next blocked by the current s
   assert.match(w, /things to fix/);
   assert.match(w, /<summary>Network settings \(VLAN, IP range, DHCP\)/);
   assert.match(w, /<summary>Access rules/);
-  assert.match(w, /bridgeDevice: snapshot\.inventory\.vlanNetdev/);
+  assert.match(w, /bridgeDevice: \w+\.inventory\.vlanNetdev/);
   assert.doesNotMatch(w, /Advanced: internal ID/, 'internal ID is not shown');
   assert.match(w, /maxlength=\{SEGMENT_NAME_MAX\}/);
   assert.match(w, /Maximum \{SEGMENT_NAME_MAX\} characters reached/);
   assert.match(w, /form\.name = val\.slice\(0, SEGMENT_NAME_MAX\);/, 'paste is capped too');
   const segs = read('src/screens/Segments.svelte');
-  assert.match(segs, /buildReturnPortsOps\(deleteTarget\.slug, snap\.inventory, snap\.mgmtVlanId\)/);
+  assert.match(segs, /buildReturnPortsOps\(deleteTarget\.slug, (\w+)\.inventory, \1\.mgmtVlanId\)/);
   assert.match(segs, /async function repairSegment/);
   assert.match(segs, /\{#if !\$session\.readOnly\}\s*<div class="seg-card-actions">/);
 });

@@ -10,7 +10,7 @@
     loadRules, addRule, saveRule, deleteRule, reorderRules, assessFirewallRuleRisk,
     type FwDefaults, type FwZone, type FwForward, type FwRule, type Policy
   } from '../lib/firewall';
-  import { isIpv4, isMac, isPortOrRange } from '../lib/validate';
+  import { isCidr4, isCidr6, isIpv4, isIpv6, isMac, isPortOrRange } from '../lib/validate';
   import { failText, toast } from '../lib/toast';
   import { startRollbackConfirm } from '../lib/confirm';
   import { session } from '../lib/stores';
@@ -143,7 +143,8 @@
     if ([...ports(draft.destPort), ...ports(draft.srcPort)].some((p) => !isPortOrRange(p))) {
       toast('Ports are numbers 1–65535 or a range like 5000-5010', 'error'); return false;
     }
-    if (draft.srcIp && !isIpv4(draft.srcIp.split('/')[0]!)) { toast('Source address must be an IPv4 address', 'error'); return false; }
+    const srcIpOk = (v: string) => isIpv4(v) || isCidr4(v) || isIpv6(v) || isCidr6(v);
+    if (draft.srcIp && !draft.srcIp.split(/[\s,]+/).filter(Boolean).every(srcIpOk)) { toast('Source address must be an IP address or network such as 192.168.1.0/24', 'error'); return false; }
     if (draft.srcMac && !isMac(draft.srcMac)) { toast('MAC address looks like AA:BB:CC:DD:EE:FF', 'error'); return false; }
     const warns = assessFirewallRuleRisk(draft);
     if (!skipPrompt && warns.length) {

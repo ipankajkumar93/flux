@@ -287,8 +287,14 @@
 
   let lightPollCount = 0;
 
+  /** Bumped by every full/manual refresh so an older poll result never overwrites a newer one. */
+  let refreshSeq = 0;
+
   async function refreshLight() {
     if (typeof document !== 'undefined' && document.hidden) return;
+    // Single-flight: a beacon batch can outlast the poll interval; never overlap two polls.
+    if (lightRefreshing || refreshing || !mounted) return;
+    const seq = refreshSeq;
     lightPollCount++;
     const fullNodeScan = lightPollCount % 12 === 0;
     // Keep the visible node's port page live too (only that one: no polling of hidden pages).
@@ -305,6 +311,7 @@
         loadLimits(),
         collectFleetSnapshot({ refreshNodes: fullNodeScan }).catch(() => lastFleetSnap)
       ]);
+      if (!mounted || seq !== refreshSeq) return; // left the page, or a newer refresh already applied
       board = b; sys = s; wan = w; clients = c; hw = h; diag = wifiDiag;
       applyLimits(lim);
       applyFleetSnap(fleetSnap);
@@ -318,6 +325,7 @@
   async function manualRefresh() {
     if (refreshing) return;
     refreshing = true;
+    refreshSeq++;
     try {
       const [b, s, w, c, r, h, dnsRes, lim, fleetSnap] = await Promise.all([
         getBoard().catch(() => board),
@@ -365,12 +373,13 @@
   }
 
   let mounted = false;
+  let firstPollTimer: ReturnType<typeof setTimeout> | undefined;
   let seenTick = $deviceConfigTick;
   onMount(() => {
     mounted = true;
     seenTick = $deviceConfigTick;
     loadAll().then(() => {
-      setTimeout(refreshLight, 1100);
+      firstPollTimer = setTimeout(refreshLight, 1100);
       // Read-only checks; cached so revisiting Overview does not re-query the router. No
       // automatic third-party public-IP lookup from here (AGENTS.md §5).
       setTimeout(() => { if (mounted) void runDoctor(DOCTOR_CACHE_MS, { allowPublicIpLookup: false }).catch(() => {}); }, 2500);
@@ -380,7 +389,7 @@
   // Router wall clock: ticks locally from the last `system info` offset, no extra ubus calls.
   let nowMs = Date.now();
   const clockTimer = setInterval(() => { nowMs = Date.now(); }, 1000);
-  onDestroy(() => { mounted = false; clearInterval(timer); clearInterval(clockTimer); });
+  onDestroy(() => { mounted = false; clearInterval(timer); if (firstPollTimer) clearTimeout(firstPollTimer); clearInterval(clockTimer); });
   // localtime already includes the router's UTC offset, so format it as UTC to get router-local time.
   $: routerClock = sys?.routerClockOffsetSec != null ? new Date(nowMs + sys.routerClockOffsetSec * 1000) : null;
   $: routerTimeText = routerClock ? routerClock.toLocaleTimeString([], { timeZone: 'UTC', hour: '2-digit', minute: '2-digit' }) : '';

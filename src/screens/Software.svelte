@@ -101,11 +101,15 @@
     const name = removeTarget;
     removeTarget = '';
     pkgBusy = true; pkgLog = `Removing ${name}…`;
-    const r = await removePackage(list.pm, name);
-    pkgLog = r.log || (r.ok ? `${name} removed.` : `Failed to remove ${name}.`);
-    toast(r.ok ? `Removed ${name}` : 'Remove failed', r.ok ? 'info' : 'error');
-    if (r.ok) await load();
-    pkgBusy = false;
+    try {
+      const r = await removePackage(list.pm, name);
+      pkgLog = r.log || (r.ok ? `${name} removed.` : `Failed to remove ${name}.`);
+      toast(r.ok ? `Removed ${name}` : 'Remove failed', r.ok ? 'info' : 'error');
+      if (r.ok) await load();
+    } catch (e) {
+      pkgLog = e instanceof Error ? e.message : 'Error';
+      toast('Remove failed', 'error');
+    } finally { pkgBusy = false; }
   }
 
   // ---- Flux self-update & Fleet updates
@@ -115,6 +119,8 @@
   let updLocalError = '';
   let confirmSelfUpdate = false;
   let fleetBatchNotes: string[] = [];
+  /** Gateway held back because a node's update failed (C-55); the user may update it anyway. */
+  let heldGateway: FleetRouterUpdateStatus | null = null;
 
   // Fleet selection tracking (pre-checks pending Adopted + Monitored APs + Gateway unless user unchecked)
   let selectedIps = new Set<string>();
@@ -292,9 +298,16 @@
     }
   }
 
-  async function executeFleetUpdate() {
+  function updateGatewayAnyway() {
+    if (!heldGateway) return;
+    confirmTargets = [heldGateway]; // the Gateway only: the failed nodes are not retried
+    void executeFleetUpdate(true);
+  }
+
+  async function executeFleetUpdate(overrideHold = false) {
     const targets = confirmTargets ?? [];
     confirmTargets = null;
+    heldGateway = null;
     if (!targets.length) return;
     updPhase = 'updating';
     updStep = 'Starting fleet update…';
@@ -303,8 +316,11 @@
     try {
       const res = await applyFleetUpdates(
         targets.map((r) => ({ ip: r.ip, name: r.name, role: r.role })),
-        (msg) => (updStep = msg)
+        (msg) => (updStep = msg),
+        { overrideHold }
       );
+      const gw = targets.find((t) => t.role === 'gateway');
+      if (gw && !res.gatewayUpdated && res.beaconFailed.length > 0 && !overrideHold) heldGateway = gw;
       const notes: string[] = [];
       for (const s of res.beaconSucceeded) notes.push(`${s}: updated cleanly`);
       for (const f of res.beaconFailed) notes.push(`${f.name}: ${f.error}`);
@@ -531,6 +547,14 @@
             {/each}
           </ul>
         {/if}
+        {#if heldGateway && !$session.readOnly}
+          <button
+            class="btn"
+            type="button"
+            style="margin-top:10px"
+            on:click={updateGatewayAnyway}
+          >Update Gateway anyway</button>
+        {/if}
       {:else if upd?.problem}
         <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
           <div class="caution" style="margin:0;flex:1;min-width:220px"><Icon name="i-pkg" size={20} /><span>{upd.problem}</span></div>
@@ -699,7 +723,7 @@
   title={confirmTargets && confirmTargets.length > 1 ? `Update Flux on ${confirmTargets.length} routers?` : `Update Flux on ${confirmTargets?.[0]?.name || 'router'}?`}
   confirmLabel="Update Now"
   onCancel={() => (confirmTargets = null)}
-  onConfirm={executeFleetUpdate}
+  onConfirm={() => executeFleetUpdate()}
 >
   {#if confirmTargets}
     <p style="margin:0 0 8px">

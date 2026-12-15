@@ -213,14 +213,24 @@ export async function configureBeaconTimeAndCountry(opts: {
       throw new Error(`Uncommitted changes exist in ${cfg} (e.g. from LuCI). Commit or discard them first.`);
     }
   }
-  const sysUci = await client.call<any>('uci', 'get', { config: 'system' }).catch(() => ({}));
+  // A failed read must abort: treating it as "no servers" would overwrite the beacon's own NTP list.
+  const sysUci = await client.call<{ values?: Record<string, Record<string, unknown>> }>('uci', 'get', { config: 'system' }).catch((e: unknown) => {
+    throw new Error(`Could not read the system settings on the beacon${e instanceof Error && e.message ? `: ${e.message}` : ''}. Nothing was changed.`);
+  });
   const sysVals = sysUci?.values ?? {};
-  const sysSec = Object.entries<any>(sysVals).find(([, v]) => v?.['.type'] === 'system')?.[0] || '@system[0]';
-  const ntpSec = sysVals.ntp ? 'ntp' : (Object.entries<any>(sysVals).find(([, v]) => v?.['.type'] === 'timeserver')?.[0] || 'ntp');
-  const existingServers: string[] = Array.isArray(sysVals?.[ntpSec]?.server) ? sysVals[ntpSec].server.map(String) : [];
+  const sysSec = Object.entries(sysVals).find(([, v]) => v?.['.type'] === 'system')?.[0] || '@system[0]';
+  const ntpSec = sysVals.ntp ? 'ntp' : (Object.entries(sysVals).find(([, v]) => v?.['.type'] === 'timeserver')?.[0] || 'ntp');
+  const existingServers: string[] = Array.isArray(sysVals?.[ntpSec]?.server) ? (sysVals[ntpSec]!.server as unknown[]).map(String) : [];
   const nextServers = [opts.gatewayIp, ...existingServers.filter((s) => s !== opts.gatewayIp)].filter(Boolean);
   if (nextServers.length <= 1) {
     nextServers.push('0.openwrt.pool.ntp.org', '1.openwrt.pool.ntp.org');
+  }
+  // Read everything first so a failed read leaves nothing staged.
+  let wUci: any = {};
+  if (opts.applyCountry) {
+    wUci = await client.call<any>('uci', 'get', { config: 'wireless' }).catch((e: unknown) => {
+      throw new Error(`Could not read the Wi-Fi settings on the beacon${e instanceof Error && e.message ? `: ${e.message}` : ''}. Nothing was changed.`);
+    });
   }
   await client.uciSet('system', ntpSec, { enabled: '1', server: nextServers });
 
@@ -234,7 +244,6 @@ export async function configureBeaconTimeAndCountry(opts: {
   let wifiChanged = false;
   if (opts.applyCountry) {
     const wantCountry = (opts.country || '').trim().toUpperCase();
-    const wUci = await client.call<any>('uci', 'get', { config: 'wireless' }).catch(() => ({}));
     for (const [sec, val] of Object.entries<any>(wUci?.values ?? {})) {
       if (val?.['.type'] !== 'wifi-device') continue;
       const curCountry = String(val.country || '').trim().toUpperCase();

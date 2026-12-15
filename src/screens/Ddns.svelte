@@ -40,20 +40,26 @@
 
   async function toggle(id: string, on: boolean) {
     busy = true;
-    try { await setDdnsEnabled(id, on); toast(on ? 'DDNS enabled' : 'DDNS disabled'); await load(); }
-    catch { toast('Could not change the DDNS entry'); await load(); }
+    try {
+      const warnings = await setDdnsEnabled(id, on);
+      await load(); // show what the router now holds before saying it worked (C-13)
+      if (!error) { toast(on ? 'DDNS enabled' : 'DDNS disabled'); warnings.forEach((w) => toast(w, 'error')); }
+    }
+    catch (e) { toast((e instanceof Error && e.message) || 'Could not change the DDNS entry', 'error'); await load(); }
     finally { busy = false; }
   }
   async function add(): Promise<boolean> {
     if (!nHost.trim()) { toast('Enter the hostname to keep updated'); return false; }
     busy = true;
     try {
-      await addDdns({ name: nHost, provider: nProvider, hostname: nHost.trim(), username: nUser.trim(), password: nPass });
-      toast('DDNS entry added');
+      const warnings = await addDdns({ name: nHost, provider: nProvider, hostname: nHost.trim(), username: nUser.trim(), password: nPass });
       nHost = nUser = nPass = ''; showAdd = false;
       await load();
+      if (error) return false;
+      toast('DDNS entry added');
+      warnings.forEach((w) => toast(w, 'error'));
       return true;
-    } catch { toast('Could not add the DDNS entry'); return false; }
+    } catch (e) { toast((e instanceof Error && e.message) || 'Could not add the DDNS entry', 'error'); return false; }
     finally { busy = false; }
   }
   onDestroy(registerUnsavedGuard({
@@ -64,8 +70,12 @@
   }));
   async function remove(id: string) {
     busy = true;
-    try { await deleteDdns(id); toast('DDNS entry removed'); await load(); }
-    catch { toast('Could not remove the entry'); }
+    try {
+      const warnings = await deleteDdns(id);
+      await load();
+      if (!error) { toast('DDNS entry removed'); warnings.forEach((w) => toast(w, 'error')); }
+    }
+    catch (e) { toast((e instanceof Error && e.message) || 'Could not remove the entry', 'error'); }
     finally { busy = false; }
   }
   const providerLabel = (v: string) => state.providers.find((p) => p.value === v)?.label || DDNS_PROVIDERS.find((p) => p.value === v)?.label || v;
@@ -119,7 +129,7 @@
     </div>
   {/if}
 
-  <details class="adv" style="max-width:720px;margin-top:16px"><summary>Advanced details</summary><div class="advb">Each hostname is a <span class="mono">config service</span> in <span class="mono">/etc/config/ddns</span> (ddns-scripts), checking the <span class="mono">wan</span> address every 10 minutes over HTTPS and updating the provider when it changes.</div></details>
+  <details class="adv" style="max-width:720px;margin-top:16px"><summary>Advanced details</summary><div class="advb">Each hostname is a <span class="mono">config service</span> in <span class="mono">/etc/config/ddns</span> (ddns-scripts), checking the internet connection's address every 10 minutes over HTTPS and updating the provider when it changes.</div></details>
   <LuciMap maxWidth="720px" rows={[
     { what: 'Add, enable/disable, or delete DDNS hostnames & provider credentials', luci: 'Services → Dynamic DNS', config: '/etc/config/ddns' }
   ]} />

@@ -24,6 +24,21 @@ export function generateWifiPassphrase(): string {
   ].join('');
 }
 
+/**
+ * Read a whole UCI config for use INSIDE a write transaction (C-34). Only "config does not exist"
+ * (ubus code 4) counts as empty; any other failure throws so the transaction reverts, instead of
+ * a failed read being taken for "nothing there yet" and re-adding sections or clashing subnets.
+ */
+export async function readUciValues(client: UbusClient, config: string): Promise<Record<string, Record<string, unknown>>> {
+  try {
+    const r = await client.call<{ values?: Record<string, Record<string, unknown>> }>('uci', 'get', { config });
+    return r?.values ?? (r as Record<string, Record<string, unknown>> | null) ?? {};
+  } catch (e) {
+    if ((e as { code?: number } | null)?.code === 4) return {};
+    throw e;
+  }
+}
+
 export async function runWifiNetTx(
   label: string,
   configs: string[],

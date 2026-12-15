@@ -6,10 +6,10 @@
   import PasswordInput from '../components/PasswordInput.svelte';
   import DnsPresetPicker from '../components/DnsPresetPicker.svelte';
   import Modal from '../components/Modal.svelte';
-  import { findActiveWanConflict, loadWan, saveWan, reconnectWan, testWanPing, getWanLive, type WanCfg } from '../lib/wan';
+  import { findActiveWanConflict, loadWan, loadWanDeviceChoices, saveWan, wanProblem, reconnectWan, testWanPing, getWanLive, type WanCfg } from '../lib/wan';
   import { cachedPublicIp, formatUptime, getDevices, getPublicIp, isPrivateIp, type WanStatus } from '../lib/net';
-  import { isIpv4, isIpv6, isNetmask, isMac, isIntIn, formatSubnetRange } from '../lib/validate';
-  import { splitDnsServers } from '../lib/lan';
+  import { isIpv4, isIpv6, isNetmask, formatSubnetRange } from '../lib/validate';
+  import { getExternalConflictWarning } from '../lib/uciTx';
   import { toast } from '../lib/toast';
   import { startRollbackConfirm } from '../lib/confirm';
   import { go, session } from '../lib/stores';
@@ -48,11 +48,14 @@
     add('Cloned MAC', v(a.macaddr), v(b.macaddr)); add('MTU', v(a.mtu), v(b.mtu));
     return rows;
   }
-  function openReview() {
+  let reviewWarning = '';
+  async function openReview() {
     if (!cfg) return;
     const bad = problem(cfg);
     if (bad) { toast(bad, 'error'); return; }
     reviewRows = orig ? wanDiff(JSON.parse(orig), cfg) : [];
+    // LuCI or another session may have staged edits in network: applying here would commit them too (C-19).
+    reviewWarning = (await getExternalConflictWarning(['network'])) ?? '';
     reviewOpen = true;
   }
   const WAN_PROTOS = [
@@ -85,10 +88,7 @@
         publicIp = null;
       }
       wanClash = clash;
-      wanDevices = Array.from(new Set([
-        ...(c.device ? [c.device] : []),
-        ...devs.map((d) => d.name).filter((n) => n && n !== 'lo')
-      ]));
+      wanDevices = await loadWanDeviceChoices(devs.map((d) => d.name).filter((n) => n && n !== 'lo'), c.device);
       orig = JSON.stringify(cfg);
       error = '';
     } catch { error = 'Could not read the internet configuration.'; }
@@ -97,24 +97,8 @@
   onMount(load);
   $: dirty = cfg ? JSON.stringify(cfg) !== orig : false;
 
-  function problem(c: WanCfg): string {
-    if (c.proto === 'static') {
-      if (!isIpv4(c.ipaddr)) return 'Enter a valid IP address from your provider';
-      if (!isNetmask(c.netmask)) return 'Enter a valid subnet mask (e.g. 255.255.255.0)';
-      if (!isIpv4(c.gateway)) return 'Enter a valid gateway address';
-    }
-    if (c.proto === 'pppoe' && !c.username.trim()) return 'Enter the PPPoE username from your provider';
-    if (!c.peerdns) {
-      const servers = splitDnsServers(c.dns);
-      if (!servers.length) return "Add at least one DNS server, or use your ISP's DNS";
-      const bad = servers.find((d) => !isIpv4(d) && !isIpv6(d));
-      if (bad) return `"${bad}" is not a valid DNS server address`;
-    }
-    if (c.vlanId.trim() && !isIntIn(c.vlanId, 1, 4094)) return 'ISP VLAN ID must be between 1 and 4094';
-    if (c.macaddr.trim() && !isMac(c.macaddr)) return 'Cloned MAC must look like AA:BB:CC:DD:EE:FF';
-    if (c.mtu.trim() && !isIntIn(c.mtu, 576, 9000)) return 'MTU must be between 576 and 9000';
-    return '';
-  }
+  // The checks live in the lib (wanProblem), which saveWan runs again: they cannot be bypassed here (C-15).
+  const problem = wanProblem;
 
   async function apply(): Promise<boolean> {
     if (!cfg) return false;
@@ -138,12 +122,16 @@
     discard: () => { if (orig) cfg = JSON.parse(orig); }
   }));
 
+  let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => clearTimeout(reconnectTimer));
   async function doReconnect() {
     busy = true;
     try {
       await reconnectWan(cfg?.iface);
       toast(`Reconnecting ${cfg?.iface || 'WAN'}…`, 'info');
-      setTimeout(load, 2500);
+      clearTimeout(reconnectTimer);
+      // Skip the refresh while there are unsaved edits: it would overwrite them (C-21).
+      reconnectTimer = setTimeout(() => { if (!dirty) void load(); }, 2500);
     } catch { toast('Could not reconnect WAN', 'error'); }
     finally { busy = false; }
   }
@@ -332,5 +320,6 @@
       <div class="ro-row"><span class="ro-tag">{d.label}</span><span class="ro-val mono">{d.before} → {d.after}</span></div>
     {/each}
   </div>
+  {#if reviewWarning}<div class="caution" style="margin-bottom:10px"><span>{reviewWarning}</span></div>{/if}
   <p class="hint" style="margin:0">The internet connection restarts. If the router becomes unreachable, it restores the previous settings automatically.</p>
 </Modal>

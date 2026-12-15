@@ -80,16 +80,14 @@
     if (!isSsidValid(guests[i]!.ssid)) { toast('Guest Wi-Fi name must be 1–32 bytes', 'error'); return false; }
     const bad = keyProblem(guests[i]!.encryption, guests[i]!.key, guests[i]!.band, keyDirty(i));
     if (bad) { toast(bad, 'error'); return false; }
+    if (busy) return false;
     busy = true;
     try {
+      const label = 'Guest network ' + guests[i]!.bandLabel;
       await saveGuest(guests[i]!);
-      const snap = { ...guests[i]! };
-      originals[i] = snap;
-      originals = originals;
-      startRollbackConfirm('Guest network ' + guests[i]!.bandLabel, {
-        onKeep: () => { originals[i] = snap; originals = originals; },
-        onRevert: load
-      });
+      // Show what the router now has, not the local edit (C-33).
+      await load();
+      startRollbackConfirm(label, { onKeep: load, onRevert: load });
       return true;
     } catch (e: any) {
       toast(e?.message || 'Could not apply changes', 'error');
@@ -117,9 +115,9 @@
     busy = true;
     try {
       await setAllGuestsEnabled(guests, enabled);
-      originals = originals.map((o) => ({ ...o, disabled: nextDisabled }));
+      await load(); // re-read instead of trusting the local snapshot (C-33)
       startRollbackConfirm(enabled ? 'Enabled all guest networks' : 'Disabled all guest networks', {
-        onKeep: () => { originals = originals.map((o) => ({ ...o, disabled: nextDisabled })); },
+        onKeep: load,
         onRevert: load
       });
     } catch (e: any) {

@@ -62,14 +62,14 @@ export function pickFreeIotSubnet(
   return suggestFreeSubnet(bundle, 3, ifaceDump);
 }
 
-/** True when a wifi-iface section belongs to the `iot` network or clearly represents an IoT SSID. */
+/** True when a wifi-iface section belongs to the `iot` network. */
 export function isIotWifiIface(section: Record<string, any> | null | undefined): boolean {
   if (!section || section['.type'] !== 'wifi-iface') return false;
   const mode = String(section.mode ?? 'ap');
   if (mode && mode !== 'ap') return false;
   const nets = asArray(section.network);
-  if (nets.some((n) => n === 'iot' || n.startsWith('iot_'))) return true;
-  return /\biot\b/i.test(String(section.ssid ?? ''));
+  // By network only (C-32): an SSID that merely has "IoT" in its name may sit on the main LAN.
+  return nets.some((n) => n === 'iot' || n.startsWith('iot_'));
 }
 
 /** Parse current `iot` Wi-Fi interfaces and firewall policy from UCI bundles. */

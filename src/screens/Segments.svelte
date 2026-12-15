@@ -7,7 +7,7 @@
   import SegmentWizard from '../components/SegmentWizard.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import {
-    applyWithRollback, discardSegmentStagedChanges, loadSegmentsSnapshot, stageUciOps,
+    applyWithRollback, discardSegmentStagedChanges, ensureNoOtherStagedChanges, loadSegmentsSnapshot, stageUciOps,
     type SegmentsSnapshot
   } from '../lib/segments';
   import {
@@ -19,6 +19,7 @@
   import { session } from '../lib/stores';
   import { maskToPrefix } from '../lib/validate';
   import { toast } from '../lib/toast';
+  import { t } from '../lib/i18n';
 
   let snap = $state<SegmentsSnapshot | null>(null);
   let loading = $state(true);
@@ -94,18 +95,22 @@
   /** Put ports that belong to no network back on the main LAN (rollback-protected). */
   async function returnOrphanPorts() {
     if (!snap || returningPorts) return;
-    const ops = buildOrphanPortsReturnOps(snap.inventory, snap.mgmtVlanId ?? null);
-    if (!ops.length) { toast.error('Could not find the main LAN VLAN to return these ports to.'); return; }
     returningPorts = true;
+    let staged = false;
     try {
-      await discardSegmentStagedChanges();
+      await ensureNoOtherStagedChanges();
+      // Re-read so the port lists are current, not the page-open snapshot (C-48).
+      const fresh = await loadSegmentsSnapshot();
+      const ops = buildOrphanPortsReturnOps(fresh.inventory, fresh.mgmtVlanId ?? null);
+      if (!ops.length) { toast.error('Could not find the main LAN VLAN to return these ports to.'); return; }
+      staged = true;
       await stageUciOps(ops);
       await applyWithRollback('Return unused ports to Main LAN', 60, {
         onKeep: () => { void refresh(); },
         onRevert: () => { toast.warn('Port change reverted automatically.'); void refresh(); }
       });
     } catch (e: any) {
-      await discardSegmentStagedChanges();
+      if (staged) await discardSegmentStagedChanges();
       toast.error(e?.message || 'Could not return the ports to the main LAN.');
     } finally {
       returningPorts = false;
@@ -116,16 +121,22 @@
   async function repairSegment(seg: Segment) {
     if (!snap || repairingSlug) return;
     repairingSlug = seg.slug;
+    let staged = false;
     try {
-      await discardSegmentStagedChanges();
-      const vlanOps = buildSegmentVlanAndPortOps(seg.slug, seg.vlanId, seg.ports, snap.inventory, snap.mgmtVlanId ?? null);
-      await stageUciOps(buildSegmentWriteOps(seg, snap.uci, vlanOps, snap.inventory.vlanNetdev));
+      await ensureNoOtherStagedChanges();
+      // Re-read so the rewrite starts from the router's current state (C-48).
+      const fresh = await loadSegmentsSnapshot();
+      const cur = fresh.segments.find((x) => x.slug === seg.slug);
+      if (!cur) throw new Error(t('segments.gone', { name: seg.name }, '{name} no longer exists on the router.'));
+      const vlanOps = buildSegmentVlanAndPortOps(cur.slug, cur.vlanId, cur.ports, fresh.inventory, fresh.mgmtVlanId ?? null);
+      staged = true;
+      await stageUciOps(buildSegmentWriteOps(cur, fresh.uci, vlanOps, fresh.inventory.vlanNetdev));
       await applyWithRollback(`Repair ${seg.name}`, 60, {
         onKeep: () => { void refresh(); },
         onRevert: () => { toast.warn('Repair reverted automatically.'); void refresh(); }
       });
     } catch (e: any) {
-      await discardSegmentStagedChanges();
+      if (staged) await discardSegmentStagedChanges();
       toast.error(e?.message || 'Could not repair this network.');
     } finally {
       repairingSlug = '';
@@ -135,24 +146,28 @@
   async function confirmDelete() {
     if (!deleteTarget || !snap) return;
     deleteBusy = true;
+    let staged = false;
     try {
-      await discardSegmentStagedChanges();
+      await ensureNoOtherStagedChanges();
+      // Re-read so the port lists are current, not the page-open snapshot (C-48).
+      const fresh = await loadSegmentsSnapshot();
       // Delete the segment AND give its untagged ports back to the main LAN (else they end up in
       // no VLAN at all and stop working).
       const ops = [
-        ...buildReturnPortsOps(deleteTarget.slug, snap.inventory, snap.mgmtVlanId),
-        ...buildSegmentDeleteOps(deleteTarget.slug, snap.uci)
+        ...buildReturnPortsOps(deleteTarget.slug, fresh.inventory, fresh.mgmtVlanId),
+        ...buildSegmentDeleteOps(deleteTarget.slug, fresh.uci)
       ];
+      staged = true;
       await stageUciOps(ops);
       await applyWithRollback(`Remove ${deleteTarget.name} network`, 60, {
         onKeep: () => { void refresh(); },
-        onRevert: () => toast.warn('Segment removal reverted automatically.')
+        onRevert: () => { toast.warn('Segment removal reverted automatically.'); void refresh(); }
       });
       toast.info(`Removing ${deleteTarget.name} — confirming connectivity…`);
       deleteTarget = null;
       await refresh();
     } catch (e: any) {
-      await discardSegmentStagedChanges();
+      if (staged) await discardSegmentStagedChanges();
       toast.error(e?.message || 'Failed to delete network segment.');
     } finally {
       deleteBusy = false;
@@ -167,7 +182,10 @@
       return;
     }
     disableVlanBusy = true;
+    let staged = false;
     try {
+      await ensureNoOtherStagedChanges();
+      staged = true;
       await stageUciOps(ops);
       await applyWithRollback('Disable VLAN mode', 60, {
         onKeep: () => { void refresh(); },
@@ -180,7 +198,7 @@
       disableVlanOpen = false;
       await refresh();
     } catch (e: any) {
-      await discardSegmentStagedChanges();
+      if (staged) await discardSegmentStagedChanges();
       toast.error(e?.message || 'Failed to disable VLAN mode.');
     } finally {
       disableVlanBusy = false;

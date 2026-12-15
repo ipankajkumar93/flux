@@ -292,7 +292,7 @@ export interface FwRule {
 }
 
 function ownedElsewhere(name: string): boolean {
-  return name.startsWith('Block:') || name.startsWith('Parental:');
+  return name.startsWith('Block:') || name.startsWith('Parental');
 }
 
 export async function loadRules(client: UbusClient = defaultUbusClient): Promise<FwRule[]> {
@@ -395,7 +395,23 @@ export async function deleteRule(id: string, client: UbusClient = defaultUbusCli
   await firewallApply(true, 120, client);
 }
 
+/**
+ * Full firewall section order with the given rule ids rearranged inside the slots the visible rules
+ * already occupy. Rules owned by Block/Parental and every non-rule section keep their position (C-64:
+ * `uci order` positions each listed section by index, so a subset would move them ahead of everything).
+ */
+export function fullSectionOrder(values: Record<string, Record<string, unknown> | undefined>, ids: string[]): string[] {
+  const all = Object.entries(values)
+    .map(([id, s], i) => ({ id, idx: typeof s?.['.index'] === 'number' ? (s['.index'] as number) : i }))
+    .sort((a, b) => a.idx - b.idx)
+    .map((e) => e.id);
+  const wanted = new Set(ids);
+  const queue = ids.filter((id) => id in values);
+  return all.map((id) => (wanted.has(id) && queue.length ? queue.shift()! : id));
+}
+
 export async function reorderRules(ids: string[], client: UbusClient = defaultUbusClient): Promise<void> {
-  await client.uciOrder('firewall', ids);
+  const r = await client.call<{ values?: Record<string, Record<string, unknown>> }>('uci', 'get', { config: 'firewall' });
+  await client.uciOrder('firewall', fullSectionOrder(r?.values ?? {}, ids));
   await firewallApply(true, 120, client);
 }

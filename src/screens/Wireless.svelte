@@ -206,7 +206,7 @@
   }
 
   async function executeApplyWireless(warnings: string[] = []): Promise<boolean> {
-    if (!r) return false;
+    if (!r || busy) return false;
     const appliedRadioId = r.id;
     busy = true;
     try {
@@ -318,7 +318,7 @@
     }, [wirelessGuard]);
   }
   async function createSsid() {
-    if (!r) return;
+    if (!r || busy) return;
     const trimmed = newSsid.trim();
     busy = true;
     try {
@@ -337,7 +337,7 @@
   }
 
   async function confirmDeleteSsid() {
-    if (!deleteTarget) return;
+    if (!deleteTarget || busy) return;
     busy = true;
     try {
       await deleteSsid(deleteTarget);

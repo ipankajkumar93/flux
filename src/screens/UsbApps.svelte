@@ -6,6 +6,7 @@
   import LuciMap from '../components/LuciMap.svelte';
   import { loadUsb, setSmb, setDlna, ejectMount, shareablePath, type UsbState } from '../lib/usb';
   import { toast } from '../lib/toast';
+  import { t } from '../lib/i18n';
   import { session } from '../lib/stores';
   import { registerUnsavedGuard } from '../lib/unsaved';
 
@@ -39,7 +40,7 @@
     const path = state.smb.path || defPath;
     if (state.smb.enabled && !shareablePath(path, state.mounts)) { toast(NEED_DRIVE, 'error'); return false; }
     busy = true;
-    try { await setSmb(state.smb.enabled, path, state.smb.id, state.smb.server); toast(state.smb.enabled ? 'File sharing on' : 'File sharing off'); await load(); return true; }
+    try { await setSmb(state.smb.enabled, path, state.smb.id, state.smb.server, Boolean(state.smb.writable)); toast(state.smb.enabled ? 'File sharing on' : 'File sharing off'); await load(); return true; }
     catch { toast('Could not update file sharing', 'error'); return false; }
     finally { busy = false; }
   }
@@ -133,7 +134,10 @@
             {/if}
             <input type="text" bind:value={state.smb.path} placeholder={defPath || "/mnt/usb"} spellcheck="false" style="width:min(260px,100%);min-width:0" disabled={$session.readOnly} />
           </div></div>
-        {#if !$session.readOnly}<div class="form-actions"><button class="btn primary" on:click={applySmb} disabled={busy}>Apply</button></div>{/if}
+                <div class="form-row"><div class="lbl">{t('usb.smbWrite', {}, 'Allow changes from the network')}<Help text={t('usb.smbWriteHelp', {}, 'The share has no password. When this is on, any device on your network (including guests) can add, change or delete files on the drive. Leave it off for read-only sharing.')} /></div>
+          <div class="ctl"><label class="toggle"><input type="checkbox" checked={Boolean(state.smb.writable)} on:change={(e) => { if (state) state.smb.writable = e.currentTarget.checked; }} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div></div>
+        {#if state.smb.writable}<p class="hint" style="margin:0 0 8px;color:var(--warn, inherit)">{t('usb.smbWriteWarn', {}, 'Anyone on your network can change or delete these files, with no password.')}</p>{/if}
+{#if !$session.readOnly}<div class="form-actions"><button class="btn primary" on:click={applySmb} disabled={busy}>Apply</button></div>{/if}
       {/if}
     </div>
   </div>

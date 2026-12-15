@@ -425,7 +425,11 @@ export async function removeBeaconFromNetwork(opts: RemoveBeaconOptions): Promis
   forgetBeaconTrust(ip);
 
   const label = opts.name || ip;
-  const message = remoteCleared
+  const message = !gatewayRemoved
+    ? remoteCleared
+      ? `${label} left the mesh, but it could not be removed from the Gateway beacon list. Try Remove again.`
+      : `Could not remove ${label}: it did not leave the mesh and the Gateway could not drop it. Check the Gateway and try again.`
+    : remoteCleared
     ? snapshotRestored
       ? `Removed ${label} and restored pre-Adopt settings (keeping non-conflicting IP).${restoreNote ? ` ${restoreNote}` : ''}`
       : `Removed ${label} from network.`

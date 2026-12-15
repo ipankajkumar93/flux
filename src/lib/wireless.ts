@@ -282,6 +282,12 @@ function validateSsidSection(s: WifiSsid, band: WBand, orig?: WifiSsid) {
 
 /** Run wireless UCI mutations atomically: revert partial staged edits if any step fails. */
 async function runWirelessTx(fn: () => Promise<void>, client: UbusClient = defaultUbusClient): Promise<void> {
+  // Never stage on top of (or revert) edits someone else left pending in LuCI/SSH (C-28). Checked
+  // before the try so a refusal does not revert those foreign edits.
+  const external = await client.findExternalUciChanges(['wireless']);
+  if (Object.keys(external).length) {
+    throw new Error('Pending uncommitted Wi-Fi changes exist outside Flux. Review or revert them in LuCI before applying Wi-Fi settings.');
+  }
   try {
     await fn();
     await client.uciApplyRollback();
@@ -338,6 +344,17 @@ async function saveSsidSection(s: WifiSsid, orig: WifiSsid | undefined, client: 
   if (!s.macfilter || !s.maclist.length) await client.uciDelete('wireless', s.ifaceId, 'maclist').catch(() => {});
 }
 
+/** Validate the radio-level fields before they reach UCI (C-36). Empty string means OK. */
+export function radioProblem(r: Pick<WifiRadio, 'channel' | 'htmode' | 'country'>): string {
+  const ch = String(r.channel ?? '').trim();
+  if (ch !== 'auto' && !(/^\d{1,3}$/.test(ch) && Number(ch) >= 1)) return `Wi-Fi channel "${ch}" must be "auto" or a channel number.`;
+  const ht = String(r.htmode ?? '').trim();
+  if (ht && !/^(NOHT|(HT|VHT|HE|EHT)\d{2,3}([+-]|\+80)?)$/.test(ht)) return `Channel width "${ht}" is not a valid Wi-Fi mode.`;
+  const cc = String(r.country ?? '').trim();
+  if (cc && !/^([A-Za-z]{2}|00)$/.test(cc)) return `Country code "${cc}" must be two letters.`;
+  return '';
+}
+
 export async function saveWireless(
   r: WifiRadio,
   origRadio?: WifiRadio,
@@ -349,6 +366,8 @@ export async function saveWireless(
   if (tp && (!/^\d+$/.test(tp) || Number(tp) > maxAllowed)) {
     throw new Error(`Transmit power must be a whole number from 0 to ${maxAllowed} dBm (or Driver default).`);
   }
+  const radioBad = radioProblem(r);
+  if (radioBad) throw new Error(radioBad);
   const radioOnly = Boolean(opts.radioOnly);
   if (!radioOnly) {
     for (const s of r.ssids) {
@@ -359,18 +378,29 @@ export async function saveWireless(
     }
   }
   await runWirelessTx(async () => {
+    // Re-read right before staging (C-36): the radio may have been changed or removed since this
+    // page loaded. With a baseline, only the fields the user actually changed are written, so a
+    // value committed meanwhile (e.g. in LuCI) is not overwritten by the stale load-time snapshot.
+    const fresh = await client.call<{ values?: Record<string, Record<string, unknown> | undefined> }>('uci', 'get', { config: 'wireless' });
+    if (fresh?.values?.[r.id]?.['.type'] !== 'wifi-device') throw new Error(`Radio ${r.id} no longer exists. Reload the page.`);
+    const changed = (k: 'disabled' | 'channel' | 'htmode' | 'country' | 'txpower'): boolean =>
+      !origRadio || String(r[k]).trim() !== String(origRadio[k]).trim();
     if (!radioOnly) {
       for (const s of r.ssids) {
         if (s.ifaceId) await saveSsidSection(s, origRadio?.ssids.find((x) => x.ifaceId === s.ifaceId), client);
       }
     }
-    const dev: Record<string, unknown> = { disabled: r.disabled ? '1' : '0', channel: r.channel };
-    if (r.htmode) dev.htmode = r.htmode;
-    if (!radioOnly && r.country.trim()) dev.country = r.country.trim().toUpperCase();
-    await client.uciSet('wireless', r.id, dev);
-    if (!radioOnly && !r.country.trim()) await client.uciDelete('wireless', r.id, 'country').catch(() => {});
-    if (tp) await client.uciSet('wireless', r.id, { txpower: tp });
-    else await client.uciDelete('wireless', r.id, 'txpower').catch(() => {});
+    const dev: Record<string, unknown> = {};
+    if (changed('disabled')) dev.disabled = r.disabled ? '1' : '0';
+    if (changed('channel')) dev.channel = r.channel;
+    if (r.htmode && changed('htmode')) dev.htmode = r.htmode;
+    if (!radioOnly && r.country.trim() && changed('country')) dev.country = r.country.trim().toUpperCase();
+    if (Object.keys(dev).length) await client.uciSet('wireless', r.id, dev);
+    if (!radioOnly && !r.country.trim() && changed('country')) await client.uciDelete('wireless', r.id, 'country').catch(() => {});
+    if (changed('txpower')) {
+      if (tp) await client.uciSet('wireless', r.id, { txpower: tp });
+      else await client.uciDelete('wireless', r.id, 'txpower').catch(() => {});
+    }
   }, client);
 }
 
@@ -396,26 +426,28 @@ export async function addSsidToRadio(
   const bad = keyProblem(encryption, key, band);
   if (bad) throw new Error(bad);
   const clearKey = encryption === 'none' || encryption === 'owe';
-  const secName = await nextWifiIfaceName(client);
-  await client.uciAdd('wireless', 'wifi-iface', secName, {
-    device: radioId,
-    mode: 'ap',
-    network,
-    ssid,
-    encryption,
-    ...(clearKey ? {} : { key }),
-    disabled: '0',
-    hidden: '0',
-    wmm: '1',
-    isolate: isolate ? '1' : '0',
-    ...(network === 'lan' ? fastRoamingOptions(encryption, true) : {})
-  });
-  await client.uciApplyRollback();
+  await runWirelessTx(async () => {
+    const secName = await nextWifiIfaceName(client);
+    await client.uciAdd('wireless', 'wifi-iface', secName, {
+      device: radioId,
+      mode: 'ap',
+      network,
+      ssid,
+      encryption,
+      ...(clearKey ? {} : { key }),
+      disabled: '0',
+      hidden: '0',
+      wmm: '1',
+      isolate: isolate ? '1' : '0',
+      ...(network === 'lan' ? fastRoamingOptions(encryption, true) : {})
+    });
+  }, client);
 }
 
 export async function deleteSsid(ifaceId: string, client: UbusClient = defaultUbusClient): Promise<void> {
-  await client.uciDelete('wireless', ifaceId);
-  await client.uciApplyRollback();
+  await runWirelessTx(async () => {
+    await client.uciDelete('wireless', ifaceId);
+  }, client);
 }
 
 export async function saveRadiosCountry(radios: WifiRadio[], country: string, client: UbusClient = defaultUbusClient): Promise<void> {
@@ -595,8 +627,11 @@ export async function deleteSharedSsidAcrossRadios(
 }
 
 export async function setRadioChannel(radioId: string, channel: string, client: UbusClient = defaultUbusClient): Promise<void> {
-  await client.uciSet('wireless', radioId, { channel });
-  await client.uciApplyRollback();
+  const bad = radioProblem({ channel, htmode: '', country: '' });
+  if (bad) throw new Error(bad);
+  await runWirelessTx(async () => {
+    await client.uciSet('wireless', radioId, { channel });
+  }, client);
 }
 
 /**
@@ -825,11 +860,12 @@ export function widthOptionsForMode(
     if (supSet.size) return supSet.has(d.value.toUpperCase());
     if (d.value === 'HT40-' || d.value === 'HT40+' || d.value === 'VHT80+80') return false;
     if (band === '24' && d.bw > 40) return false;
+    if (band === '5' && d.bw > 160) return false; // 320 MHz exists only in 6 GHz
     return true;
   });
   if (!opts.length) {
     // Fallback to standard base widths for this mode if driver omits prefix variants
-    opts = defs.filter((d) => d.value !== 'HT40-' && d.value !== 'HT40+' && d.value !== 'VHT80+80' && (band !== '24' || d.bw <= 40));
+    opts = defs.filter((d) => d.value !== 'HT40-' && d.value !== 'HT40+' && d.value !== 'VHT80+80' && (band !== '24' || d.bw <= 40) && (band !== '5' || d.bw <= 160));
   }
   if (currentHtmode && wifiModeFromHtmode(currentHtmode) === mode && !opts.some((o) => o.value === currentHtmode)) {
     const bwMatch = /(\d+)/.exec(currentHtmode);
@@ -863,7 +899,7 @@ export function htmodeOptions(current: string, band: WBand = '?', supported: str
       ? ['HT20', 'HT40', 'HE20', 'HE40']
       : band === '6'
         ? ['HE20', 'HE40', 'HE80', 'HE160', 'EHT80', 'EHT160', 'EHT320']
-        : ['HT20', 'HT40', 'VHT20', 'VHT40', 'VHT80', 'VHT160', 'HE20', 'HE40', 'HE80', 'HE160', 'EHT80', 'EHT160', 'EHT320'];
+        : ['HT20', 'HT40', 'VHT20', 'VHT40', 'VHT80', 'VHT160', 'HE20', 'HE40', 'HE80', 'HE160', 'EHT80', 'EHT160'];
   if (current && !base.includes(current)) base.unshift(current);
   return base;
 }
@@ -905,4 +941,25 @@ export function bandActivitySummary(
   const off = uniq(nets.filter((n) => n.disabled && !on.includes(n.bandLabel))
     .map((n) => `${n.bandLabel}${optionalBands.includes(n.band) ? ' optional' : ''} off`));
   return [`Active on ${on.join(' · ')}`, ...off].join(' · ');
+}
+
+/** Channel width in MHz from an htmode such as VHT80 / HE40 / HT40+ (20 when unknown). */
+export function htmodeWidthMhz(htmode: string): number {
+  const m = /(\d+)/.exec(htmode || '');
+  const bw = m ? Number(m[1]) : 20;
+  return bw >= 20 && bw <= 320 ? bw : 20;
+}
+
+/**
+ * Does a neighbouring 20 MHz network on `neighbor` collide with a transmission on `candidate` at
+ * `widthMhz`? Width-aware (C-35): an 80 MHz channel is hit by neighbours on any 20 MHz channel it
+ * spans, not only on its centre. 2.4 GHz channels are 5 MHz apart, 5/6 GHz channel numbers also.
+ */
+export function channelsOverlap(band: WBand, candidate: number, neighbor: number, widthMhz = 20): boolean {
+  if (!Number.isFinite(candidate) || !Number.isFinite(neighbor)) return false;
+  const distMhz = Math.abs(candidate - neighbor) * 5;
+  // Overlap when the centres are closer than half of each width. 2.4 GHz keeps the long-standing
+  // +/-2 channel rule for 20 MHz (neighbours are not always 20 MHz wide there).
+  if (band === '24') return distMhz <= (widthMhz > 20 ? 10 + (widthMhz - 20) / 2 : 10);
+  return distMhz < (widthMhz + 20) / 2;
 }

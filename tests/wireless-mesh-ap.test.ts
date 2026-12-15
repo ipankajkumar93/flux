@@ -179,7 +179,8 @@ test('repeater.ts scans across radios, maps encryption, and joins upstream netwo
   });
   try {
     const res = await scan();
-    assert.equal(res.length, 1);
+    // C-27: one result per SSID and radio, strongest first (the radio decides which band you join on).
+    assert.equal(res.length, 2);
     assert.equal(res[0].radio, 'radio0');
     assert.equal(res[0].encryption, 'sae-mixed');
 

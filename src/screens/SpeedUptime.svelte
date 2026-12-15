@@ -75,6 +75,8 @@
           break;
         }
       }
+    } catch {
+      speedError = 'Lost contact with the router while the speed test was running. Reload to see the result.';
     } finally {
       speedBusy = false;
       speedPhase = '';

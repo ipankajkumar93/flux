@@ -3,7 +3,7 @@ import { defaultUbusClient, type UbusClient } from './ubus';
 import { loadWireless } from './wireless';
 import { collectExistingSubnets } from './segmentsModel';
 import { isIpv4, subnetsOverlap } from './validate';
-import { asStringArray, generateWifiPassphrase, runWifiNetTx } from './wifiNetTx';
+import { asStringArray, generateWifiPassphrase, readUciValues, runWifiNetTx } from './wifiNetTx';
 import {
   parseIotSnapshot,
   pickFreeIotSubnet,
@@ -14,6 +14,17 @@ import {
 } from './iotModel';
 
 export type { IotNet, IotPolicy, IotSnapshot };
+
+/**
+ * 802.11w (management frame protection) for an encryption (C-31). WPA3 (sae) and OWE require PMF,
+ * WPA2/WPA3 mixed needs it optional; older modes keep it off. UNVERIFIED on hardware: the values
+ * follow hostapd's ieee80211w (0 off, 1 optional, 2 required).
+ */
+export function pmfFor(encryption: string): '0' | '1' | '2' {
+  if (encryption === 'sae' || encryption === 'owe') return '2';
+  if (encryption === 'sae-mixed') return '1';
+  return '0';
+}
 
 export async function loadIot(client: UbusClient = defaultUbusClient): Promise<IotSnapshot> {
   const [wlRes, netRes, dhcpRes, fwRes, ifaceDump, radios] = await Promise.all([
@@ -45,6 +56,8 @@ export async function saveIotWifi(n: IotNet, client: UbusClient = defaultUbusCli
       isolate: n.isolate ? '1' : '0'
     };
     if (!clearKey) vals.key = n.key;
+    // Switching to a WPA3/OWE mode needs PMF; other modes keep whatever the SSID already has.
+    if (pmfFor(n.encryption) !== '0') vals.ieee80211w = pmfFor(n.encryption);
     await client.uciSet('wireless', n.ifaceId, vals);
     if (clearKey) await client.uciDelete('wireless', n.ifaceId, 'key').catch(() => {});
   }, client);
@@ -115,8 +128,7 @@ export async function saveIotPolicy(
   client: UbusClient = defaultUbusClient
 ): Promise<void> {
   await runWifiNetTx('IoT Wi-Fi', ['firewall'], async () => {
-    const fwRes = await client.call<any>('uci', 'get', { config: 'firewall' });
-    const fw = fwRes?.values ?? fwRes ?? {};
+    const fw = await readUciValues(client, 'firewall');
 
     let zoneId = 'iot';
     let zoneName = 'iot';
@@ -168,11 +180,10 @@ export async function saveIotPolicy(
 export async function renumberIotSubnet(targetIp?: string, client: UbusClient = defaultUbusClient): Promise<string> {
   let chosen = targetIp?.trim() || '';
   await runWifiNetTx('IoT Wi-Fi', ['network'], async () => {
-    const [netRes, ifaceDump] = await Promise.all([
-      client.call<any>('uci', 'get', { config: 'network' }).catch(() => ({})),
+    const [netVals, ifaceDump] = await Promise.all([
+      readUciValues(client, 'network'),
       client.call<any>('network.interface', 'dump').catch(() => null)
     ]);
-    const netVals = netRes?.values ?? netRes ?? {};
     const existing = collectExistingSubnets({ network: netVals, dhcp: {}, wireless: {}, firewall: {} }, 'iot', ifaceDump);
     if (chosen) {
       if (!isIpv4(chosen)) throw new Error('Enter a valid IPv4 gateway address for IoT Wi-Fi.');
@@ -189,8 +200,7 @@ export async function renumberIotSubnet(targetIp?: string, client: UbusClient = 
 export async function addOptional5gIot(referenceNet: IotNet, deviceId: string, client: UbusClient = defaultUbusClient): Promise<void> {
   const clearKey = referenceNet.encryption === 'none' || referenceNet.encryption === 'owe';
   await runWifiNetTx('IoT Wi-Fi', ['wireless'], async () => {
-    const wlRes = await client.call<any>('uci', 'get', { config: 'wireless' }).catch(() => ({}));
-    const existing = new Set(Object.keys(wlRes?.values ?? wlRes ?? {}));
+    const existing = new Set(Object.keys(await readUciValues(client, 'wireless')));
     let idx = 0;
     while (existing.has(`wifinet${idx}`)) idx++;
     await client.uciAdd('wireless', 'wifi-iface', `wifinet${idx}`, {
@@ -205,7 +215,7 @@ export async function addOptional5gIot(referenceNet: IotNet, deviceId: string, c
       wmm: '1',
       isolate: referenceNet.isolate ? '1' : '0',
       ieee80211r: '0',
-      ieee80211w: '0'
+      ieee80211w: pmfFor(referenceNet.encryption || 'psk2')
     });
   }, client);
 }
@@ -226,19 +236,15 @@ export async function createIot(opts: {
   const allowLanToIot = opts.allowLanToIot ?? true;
 
   await runWifiNetTx('IoT Wi-Fi', ['network', 'dhcp', 'firewall', 'wireless'], async () => {
-    const [netRes, dhcpRes, fwRes, wlRes, ifaceDump, radios] = await Promise.all([
-      client.call<any>('uci', 'get', { config: 'network' }).catch(() => ({})),
-      client.call<any>('uci', 'get', { config: 'dhcp' }).catch(() => ({})),
-      client.call<any>('uci', 'get', { config: 'firewall' }).catch(() => ({})),
-      client.call<any>('uci', 'get', { config: 'wireless' }).catch(() => ({})),
+    // A failed read must abort (and revert) the transaction, not look like an empty config (C-34).
+    const [netVals, dhcpVals, fwVals, wlVals, ifaceDump, radios] = await Promise.all([
+      readUciValues(client, 'network'),
+      readUciValues(client, 'dhcp'),
+      readUciValues(client, 'firewall'),
+      readUciValues(client, 'wireless'),
       client.call<any>('network.interface', 'dump').catch(() => null),
       loadWireless(client)
     ]);
-
-    const netVals = netRes?.values ?? netRes ?? {};
-    const dhcpVals = dhcpRes?.values ?? dhcpRes ?? {};
-    const fwVals = fwRes?.values ?? fwRes ?? {};
-    const wlVals = wlRes?.values ?? wlRes ?? {};
 
     if (!netVals.br_iot) {
       await client.uciAdd('network', 'device', 'br_iot', {
@@ -334,7 +340,7 @@ export async function createIot(opts: {
         wmm: '1',
         isolate: '1',
         ieee80211r: '0',
-        ieee80211w: '0'
+        ieee80211w: pmfFor(encryption)
       });
     }
   }, client);

@@ -34,9 +34,15 @@
     }
     busy = true;
     try {
-      await saveDualWan(state.mode, state.primary, state.backup, { replaceForeign });
-      toast(state.mode === 'off' ? 'Dual WAN turned off' : 'Dual WAN applied');
-      await load();
+      const mode = state.mode;
+      const warnings = await saveDualWan(state.mode, state.primary, state.backup, {
+        replaceForeign,
+        trackIps: state.trackIps.trim().split(/[\s,;]+/).filter(Boolean)
+      });
+      await load(); // show what the router now holds before saying it worked (C-13)
+      if (error) return false;
+      toast(mode === 'off' ? 'Dual WAN turned off' : 'Dual WAN applied');
+      for (const w of warnings) toast(w, 'error');
       return true;
     } catch (e) {
       if (e instanceof DualWanReplaceNeeded) { replaceSections = e.sections; return false; }
@@ -74,7 +80,7 @@
         <div class="ro-box" style="margin-bottom:14px">
           <div class="ro-row"><span class="ro-tag">{state.mode === 'balance' ? 'Uplink A' : 'Primary'}</span><span class="ro-val mono">{state.primary || '—'}</span></div>
           <div class="ro-row"><span class="ro-tag">{state.mode === 'balance' ? 'Uplink B' : 'Backup'}</span><span class="ro-val mono">{state.backup || '—'}</span></div>
-          <div class="ro-row"><span class="ro-tag">Health check</span><span class="ro-sub">Pings 8.8.8.8 &amp; 1.1.1.1 via mwan3</span></div>
+          <div class="ro-row"><span class="ro-tag">Health check</span><span class="ro-sub">Pings {state.trackIps.split(/\s+/).filter(Boolean).join(' & ')} via mwan3</span></div>
         </div>
       {/if}
       <div class="form-row"><div class="lbl">Mode<Help text="Failover: use the backup only when the primary goes down. Load balance: use both at once, spreading connections across them. Off: single connection as normal." /></div>
@@ -85,10 +91,12 @@
         </select></div></div>
 
       {#if state.mode !== 'off'}
-        <div class="form-row"><div class="lbl">{state.mode === 'balance' ? 'First connection' : 'Primary'}<Help text="The connection used first. Health is checked by pinging 8.8.8.8 and 1.1.1.1." /></div>
+        <div class="form-row"><div class="lbl">{state.mode === 'balance' ? 'First connection' : 'Primary'}<Help text="The connection used first. Health is checked by pinging the addresses below." /></div>
           <div class="ctl"><select bind:value={state.primary}>{#each state.candidates as c}<option value={c.name}>{c.name} ({c.proto})</option>{/each}</select></div></div>
         <div class="form-row"><div class="lbl">{state.mode === 'balance' ? 'Second connection' : 'Backup'}<Help text="The other connection. In failover it's used only when the primary fails; in load balance it carries traffic too." /></div>
           <div class="ctl"><select bind:value={state.backup}>{#each state.candidates as c}<option value={c.name}>{c.name} ({c.proto})</option>{/each}</select></div></div>
+        <div class="form-row"><div class="lbl">Health-check addresses<Help text="Public addresses pinged through each connection to decide whether it is up. Separate several with spaces." /></div>
+          <div class="ctl"><input type="text" class="mono" bind:value={state.trackIps} spellcheck="false" style="width:min(280px,100%);min-width:0" /></div></div>
       {/if}
 
       {#if state.candidates.length < 2}

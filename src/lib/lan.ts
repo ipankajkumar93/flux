@@ -1,6 +1,9 @@
 import { call, defaultUbusClient, uciGet, uciSet, uciAdd, uciDelete, uciApplyRollback, type UbusClient } from './ubus';
 import { applyWithVerifiedConfirm } from './confirm';
-import { ip4ToInt, isIfname, maskToPrefix, prefixToMask, subnetsOverlap } from './validate';
+import {
+  ip4ToInt, isDnsmasqServer, isHostnameOrIp, isIfname, isIntIn, isIpv4, isLeaseTime, isNetmask, maskToPrefix, prefixToMask,
+  subnetsOverlap
+} from './validate';
 import { collectExistingSubnets } from './segmentsModel';
 import { carriesManagementPath } from './mgmtGuard';
 import { t } from './i18n';
@@ -94,6 +97,8 @@ export function dnsPresetId(useIsp: boolean, servers: string): string {
   return DNS_PRESETS.find((p) => p.id !== 'isp' && p.servers.join(' ') === typed)?.id ?? 'custom';
 }
 
+const DEFAULT_NETMASK = '255.255.255.0';
+
 const text = (v: unknown): string => (v == null ? '' : String(Array.isArray(v) ? v[0] : v));
 function toArr(v: unknown): string[] {
   if (Array.isArray(v)) return v.map(String).filter(Boolean);
@@ -116,7 +121,7 @@ export async function loadLan(client: UbusClient = defaultUbusClient): Promise<L
   const opt6 = opts.find((o) => o.startsWith('6,'));
   return {
     ipaddr: addr,
-    netmask: prefix ? prefixToMask(+prefix) : (nv.netmask ?? '255.255.255.0'),
+    netmask: prefix ? prefixToMask(+prefix) : (nv.netmask ?? DEFAULT_NETMASK),
     dhcp: dv.ignore !== '1',
     start: String(dv.start ?? '100'),
     limit: String(dv.limit ?? '150'),
@@ -125,7 +130,44 @@ export async function loadLan(client: UbusClient = defaultUbusClient): Promise<L
   };
 }
 
+/**
+ * Problem with the LAN address / DHCP fields, '' when valid. Checked by saveLan itself (C-15), so a
+ * caller that skips the screen's checks cannot write an invalid address or pool.
+ */
+export function lanProblem(c: LanCfg): string {
+  if (!isIpv4(c.ipaddr)) return 'Enter a valid router address (e.g. 192.168.1.1)';
+  if (!isNetmask(c.netmask)) return 'Enter a valid subnet mask (e.g. 255.255.255.0)';
+  if (c.dhcp) {
+    if (!isIntIn(c.start, 0, 65535) || !isIntIn(c.limit, 1, 65535)) return 'The DHCP address pool is not valid';
+    if (!isLeaseTime(c.leasetime)) return 'Lease time looks like 12h, 30m or 7d';
+  }
+  return '';
+}
+
+/**
+ * What to write to network.lan for a new address. On 25.12 `ipaddr` is a CIDR list
+ * ('192.168.1.1/24'); rewriting it as ipaddr+netmask would flatten it and drop extra LAN addresses
+ * (verified on hardware), so the list form is kept (shared by saveLan and Router mode, C-09).
+ */
+export function lanAddressWrite(
+  curLan: Record<string, unknown> | undefined,
+  ip: string,
+  netmask: string
+): { values: Record<string, unknown>; dropNetmask: boolean } {
+  const curList = curLan?.ipaddr;
+  if (Array.isArray(curList) || text(curList).includes('/')) {
+    const rest = (Array.isArray(curList) ? curList.slice(1) : []).map(String);
+    return {
+      values: { proto: 'static', ipaddr: [`${ip.trim()}/${maskToPrefix(netmask.trim())}`, ...rest] },
+      dropNetmask: curLan?.netmask !== undefined
+    };
+  }
+  return { values: { proto: 'static', ipaddr: ip.trim(), netmask: netmask.trim() }, dropNetmask: false };
+}
+
 export async function saveLan(c: LanCfg, client: UbusClient = defaultUbusClient): Promise<void> {
+  const bad = lanProblem(c);
+  if (bad) throw new Error(bad);
   const [netRes, ifaceDump, mesh, dhcpRes] = await Promise.all([
     client.call<any>('uci', 'get', { config: 'network' }), // must succeed: decides what to write (C-04)
     client.call<any>('network.interface', 'dump').catch(() => null),
@@ -150,7 +192,7 @@ export async function saveLan(c: LanCfg, client: UbusClient = defaultUbusClient)
   }
   const prevRaw = text(netVals.lan?.ipaddr);
   const prevIp = prevRaw.split('/')[0]!.trim(); // split always yields >=1 part
-  const prevMask = prevRaw.includes('/') ? prefixToMask(+prevRaw.split('/')[1]!) : (text(netVals.lan?.netmask) || '255.255.255.0');
+  const prevMask = prevRaw.includes('/') ? prefixToMask(+prevRaw.split('/')[1]!) : (text(netVals.lan?.netmask) || DEFAULT_NETMASK);
   const expectIpChange = Boolean(prevIp && (prevIp !== c.ipaddr.trim() || prevMask !== c.netmask.trim()));
 
   // Touch network.lan only when the address really changes: rewriting it reloads netifd and, on
@@ -158,14 +200,9 @@ export async function saveLan(c: LanCfg, client: UbusClient = defaultUbusClient)
   // drop any extra LAN addresses in that list (verified on hardware).
   const ipChanged = !prevIp || expectIpChange || text(netVals.lan?.proto) !== 'static';
   if (ipChanged) {
-    const curList = netVals.lan?.ipaddr;
-    if (Array.isArray(curList) || prevRaw.includes('/')) {
-      const rest = (Array.isArray(curList) ? curList.slice(1) : []).map(String);
-      await client.uciSet('network', 'lan', { proto: 'static', ipaddr: [`${c.ipaddr.trim()}/${maskToPrefix(c.netmask.trim())}`, ...rest] });
-      if (netVals.lan?.netmask !== undefined) await client.uciDelete('network', 'lan', 'netmask');
-    } else {
-      await client.uciSet('network', 'lan', { proto: 'static', ipaddr: c.ipaddr.trim(), netmask: c.netmask.trim() });
-    }
+    const w = lanAddressWrite(netVals.lan, c.ipaddr, c.netmask);
+    await client.uciSet('network', 'lan', w.values);
+    if (w.dropNetmask) await client.uciDelete('network', 'lan', 'netmask');
   }
   const dv: Record<string, unknown> = c.dhcp
     ? { ignore: '0', start: c.start, limit: c.limit, leasetime: c.leasetime }
@@ -229,13 +266,16 @@ export async function loadDnsAndRecords(): Promise<{
 }
 
 export async function saveDnsCfg(d: DnsCfg): Promise<void> {
+  const badServer = d.servers.find((x) => !isDnsmasqServer(x));
+  if (badServer) throw new Error(`"${badServer}" is not a valid DNS server entry.`);
   const vals: Record<string, unknown> = {
     domain: d.domain.trim() || 'lan',
     rebind_protection: d.rebindProtection ? '1' : '0',
     boguspriv: d.boguspriv ? '1' : '0',
     authoritative: d.authoritative ? '1' : '0',
     logqueries: d.logqueries ? '1' : '0',
-    noresolv: d.servers.length ? '1' : '0'
+    // Keep the loaded value (C-11): forcing it on dropped the ISP/auto-DNS fallback the user had set up.
+    noresolv: d.noresolv ? '1' : '0'
   };
   if (d.servers.length) vals.server = d.servers;
   await uciSet('dhcp', d.id, vals);
@@ -244,6 +284,7 @@ export async function saveDnsCfg(d: DnsCfg): Promise<void> {
 }
 
 export async function addLocalDomain(name: string, ip: string): Promise<void> {
+  if (!isHostnameOrIp(name) || !isIpv4(ip)) throw new Error('Enter a valid hostname and IPv4 address');
   await uciAdd('dhcp', 'domain', undefined, { name: name.trim(), ip: ip.trim() });
   await applyWithVerifiedConfirm({ configs: ['dhcp'] });
 }
@@ -252,6 +293,7 @@ export async function deleteDhcpSection(id: string): Promise<void> {
   await applyWithVerifiedConfirm({ configs: ['dhcp'] });
 }
 export async function addLocalCname(cname: string, target: string): Promise<void> {
+  if (!isHostnameOrIp(cname) || !isHostnameOrIp(target)) throw new Error('Enter valid alias and target hostnames');
   await uciAdd('dhcp', 'cname', undefined, { cname: cname.trim(), target: target.trim() });
   await applyWithVerifiedConfirm({ configs: ['dhcp'] });
 }
@@ -319,6 +361,9 @@ export function routeNetwork(ip: string, mask: string): string {
  * made Flux show a route that does not match the live routing table. Returns the stored target.
  */
 export async function addStaticRoute(rt: Omit<StaticRoute, 'id'>): Promise<string> {
+  if (!isIfname(rt.iface) || !isIpv4(rt.target) || !isNetmask(rt.netmask) || !isIpv4(rt.gateway)) {
+    throw new Error('Enter valid target, netmask, and gateway IPs');
+  }
   const target = routeNetwork(rt.target.trim(), rt.netmask.trim());
   await uciAdd('network', 'route', undefined, {
     interface: rt.iface,

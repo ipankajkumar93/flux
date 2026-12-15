@@ -692,11 +692,13 @@ input:disabled,select:disabled,textarea:disabled{background-color:var(--panel-2)
 .port-jack.t-1g{--pcol:var(--good); --pglow:rgba(63,185,127,.68)}
 .port-jack.t-100m{--pcol:var(--warn); --pglow:rgba(229,164,75,.68)}
 .port-jack.t-10m{--pcol:var(--crit); --pglow:rgba(228,104,104,.65)}
+.port-jack.t-unknown{--pcol:var(--muted); --pglow:transparent}
 .statechip.port-tier.t-10g{--pcol:var(--violet)}
 .statechip.port-tier.t-25g{--pcol:var(--cyan)}
 .statechip.port-tier.t-1g{--pcol:var(--good)}
 .statechip.port-tier.t-100m{--pcol:var(--warn)}
 .statechip.port-tier.t-10m{--pcol:var(--crit)}
+.statechip.port-tier.t-unknown{--pcol:var(--muted)}
 .statechip.port-tier{background:color-mix(in srgb,var(--pcol,var(--good)) 15%,transparent);color:var(--pcol,var(--good));border:1px solid color-mix(in srgb,var(--pcol,var(--good)) 28%,transparent)}
 .port-leds{display:flex;align-items:center;justify-content:space-between;width:28px;padding:0 1px}
 .pled{width:5.5px;height:5.5px;border-radius:50%;background:var(--line-strong);transition:background .2s,box-shadow .2s}

@@ -103,7 +103,8 @@ test('LAN and WAN pick upstream DNS with the same preset picker', () => {
   assert.match(read('src/screens/Lan.svelte'), /<DnsPresetPicker bind:useIsp=\{dnsUseIsp\} bind:servers=\{dnsServersTxt\}/);
   const wan = read('src/screens/Wan.svelte');
   assert.match(wan, /bind:useIsp=\{cfg\.peerdns\}/);
-  assert.match(wan, /Add at least one DNS server, or use your ISP's DNS/);
+  // C-15 moved the WAN checks into the lib; the screen uses them.
+  assert.match(read('src/lib/wan.ts'), /Add at least one DNS server, or use your ISP's DNS/);
 });
 
 test('CI builds pull requests to master only', () => {

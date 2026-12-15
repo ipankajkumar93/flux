@@ -9,6 +9,7 @@
   import PasswordInput from '../components/PasswordInput.svelte';
   import {
     applyAuditFixes,
+    fixChangeSummary,
     fleetAuditState,
     runFleetConfigAudit,
     type AuditFinding
@@ -118,7 +119,39 @@
     signInModalOpen = true;
   }
 
-  async function applyAllSafeFixes() {
+  /** Per-finding failures from the last fix run, so one toast never hides which beacon failed. */
+  let fixFailures: { findingId: string; title: string; router: string; error: string }[] = [];
+  /** Fixes waiting for the user's confirmation (diff / consequence list). */
+  let fixPlan: AuditFinding[] | null = null;
+
+  async function runFixes(list: AuditFinding[], okWord: string) {
+    if (!report) return;
+    fixing = true;
+    try {
+      const res = await applyAuditFixes(list, {
+        gatewayIp: report.gatewayIp,
+        ...(report.localIp !== undefined ? { localIp: report.localIp } : {}),
+        choices: choiceById,
+        passphrases: passphraseById
+      });
+      fixFailures = res.failed.map((x) => {
+        const f = list.find((l) => l.id === x.findingId);
+        return { findingId: x.findingId, title: f?.title ?? x.findingId, router: f?.routerName ?? '', error: x.error };
+      });
+      if (res.applied > 0 && res.failed.length === 0) {
+        toast(`Applied ${res.applied} fix${res.applied === 1 ? '' : 'es'} ${okWord}.`, 'success');
+      } else if (res.applied > 0 && res.failed.length > 0) {
+        toast(`Applied ${res.applied}; ${res.failed.length} failed. See the list below.`, 'info');
+      } else if (res.failed.length > 0) {
+        toast(res.failed.length === 1 ? res.failed[0]!.error : `${res.failed.length} fixes failed. See the list below.`, 'error');
+      }
+      await scan();
+    } finally {
+      fixing = false;
+    }
+  }
+
+  function applyAllSafeFixes() {
     if (!report || $session.readOnly) return;
     const targets = findings.filter((f) => f.fixable && !f.allowPassphraseInput);
     const passReady = findings.filter((f) => f.fixable && f.allowPassphraseInput && (passphraseById[f.id]?.trim().length ?? 0) >= 12);
@@ -131,25 +164,13 @@
       }
       return;
     }
-    fixing = true;
-    try {
-      const res = await applyAuditFixes(allToRun, {
-        gatewayIp: report.gatewayIp,
-        ...(report.localIp !== undefined ? { localIp: report.localIp } : {}),
-        choices: choiceById,
-        passphrases: passphraseById
-      });
-      if (res.applied > 0 && res.failed.length === 0) {
-        toast(`Applied ${res.applied} fix${res.applied === 1 ? '' : 'es'} across your network.`, 'success');
-      } else if (res.applied > 0 && res.failed.length > 0) {
-        toast(`Applied ${res.applied}; ${res.failed.length} failed (${res.failed[0]!.error}).`, 'info');
-      } else if (res.failed.length > 0) {
-        toast(res.failed[0]!.error, 'error');
-      }
-      await scan();
-    } finally {
-      fixing = false;
-    }
+    fixPlan = allToRun;
+  }
+
+  async function confirmFixPlan() {
+    const list = fixPlan;
+    fixPlan = null;
+    if (list?.length) await runFixes(list, 'across your network');
   }
 
   async function handleFixAllClick() {
@@ -158,7 +179,7 @@
       openSignInAllModal(true);
       return;
     }
-    await applyAllSafeFixes();
+    applyAllSafeFixes();
   }
 
   async function submitSignInAll() {
@@ -180,7 +201,7 @@
       }
       await scan();
       if (signInAndFixAfter) {
-        await applyAllSafeFixes();
+        applyAllSafeFixes();
       }
     } finally {
       signingInAll = false;
@@ -214,6 +235,7 @@
         choices: choiceById,
         passphrases: passphraseById
       });
+      fixFailures = res.failed.map((x) => ({ findingId: x.findingId, title: f.title, router: f.routerName, error: x.error }));
       if (res.failed.length) {
         toast(res.failed[0]!.error, 'error');
       } else {
@@ -231,27 +253,9 @@
     }
   }
 
-  async function runBatchFix() {
+  function runBatchFix() {
     if (!report || $session.readOnly || fixing || !selectedList.length) return;
-    fixing = true;
-    try {
-      const res = await applyAuditFixes(selectedList, {
-        gatewayIp: report.gatewayIp,
-        ...(report.localIp !== undefined ? { localIp: report.localIp } : {}),
-        choices: choiceById,
-        passphrases: passphraseById
-      });
-      if (res.applied > 0 && res.failed.length === 0) {
-        toast(`Applied ${res.applied} fix${res.applied === 1 ? '' : 'es'} cleanly.`, 'success');
-      } else if (res.applied > 0 && res.failed.length > 0) {
-        toast(`Applied ${res.applied}; ${res.failed.length} failed (${res.failed[0]!.error}).`, 'info');
-      } else if (res.failed.length > 0) {
-        toast(res.failed[0]!.error, 'error');
-      }
-      await scan();
-    } finally {
-      fixing = false;
-    }
+    fixPlan = [...selectedList];
   }
 
   async function syncAp(ip: string, name: string) {
@@ -311,6 +315,19 @@
     <div class="tile"><div class="k">Critical</div><div class="v" style="color:var(--crit)">{findings.filter((f) => f.severity === 'critical').length}</div></div>
     <div class="tile"><div class="k">Out-of-Sync APs</div><div class="v">{routers.filter((r) => r.outOfSync).length}</div></div>
   </div>
+
+  {#if fixFailures.length}
+    <div class="panel" style="margin-bottom:16px" role="alert">
+      <div class="panel-b" style="padding:12px 18px">
+        <div style="font-size:13.5px;font-weight:600;margin-bottom:6px">{fixFailures.length} fix{fixFailures.length === 1 ? '' : 'es'} did not apply</div>
+        <ul style="margin:0;padding-left:18px;display:grid;gap:4px">
+          {#each fixFailures as x (x.findingId)}
+            <li class="hint"><b>{x.router}</b>: {x.title}: {x.error}</li>
+          {/each}
+        </ul>
+      </div>
+    </div>
+  {/if}
 
   {#if safeFixableFindings.length > 0 && !$session.readOnly}
     <div class="panel" style="margin-bottom:16px">
@@ -534,4 +551,21 @@
       {signingInAll ? 'Signing in…' : (signInAndFixAfter ? 'Sign In & Fix All' : 'Sign In All')}
     </button>
   </div>
+</Modal>
+
+<Modal
+  open={fixPlan !== null}
+  title={`Apply ${fixPlan?.length ?? 0} fix${fixPlan?.length === 1 ? '' : 'es'}?`}
+  confirmLabel="Apply fixes"
+  danger={fixPlan?.some((f) => f.ruleId === 'guest-iot-lan-leak' || f.ruleId === 'weak-wifi-key' || f.requiresRestart) ?? false}
+  busy={fixing}
+  onConfirm={confirmFixPlan}
+  onCancel={() => { fixPlan = null; }}
+>
+  <p class="hint" style="margin:0 0 10px">These changes will be written to your routers. Rules removed or Wi-Fi keys changed can disconnect devices until they are updated.</p>
+  <ul style="margin:0;padding-left:18px;display:grid;gap:6px;max-height:50vh;overflow:auto">
+    {#each fixPlan ?? [] as f (f.id)}
+      <li><b>{f.routerName}</b>: {f.title}<span class="hint"> {fixChangeSummary(f)}</span></li>
+    {/each}
+  </ul>
 </Modal>

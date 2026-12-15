@@ -225,7 +225,8 @@ test('lan.ts manages LAN IP/DHCP, DNS records, leases, DSA bridge-vlans, static 
     const dr = await loadDnsAndRecords();
     assert.equal(dr.dns.domain, 'lan');
     await saveDnsCfg({ ...dr.dns, servers: ['1.1.1.1'] });
-    assert.equal(router.uci.dhcp['@dnsmasq[0]'].noresolv, '1');
+    // C-11: the loaded noresolv is kept (it used to be forced on, dropping the ISP DNS fallback).
+    assert.equal(router.uci.dhcp['@dnsmasq[0]'].noresolv, dr.dns.noresolv ? '1' : '0');
 
     await addLocalDomain('nas.lan', '192.168.1.50');
     await addLocalCname('plex.lan', 'nas.lan');

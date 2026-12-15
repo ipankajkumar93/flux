@@ -1,6 +1,6 @@
 import { defaultUbusClient, type UbusClient } from './ubus';
 import { getWan, type WanStatus } from './net';
-import { isHostnameOrIp, prefixToMask } from './validate';
+import { isHostnameOrIp, isIfname, isIntIn, isIpv4, isIpv6, isMac, isNetmask, prefixToMask } from './validate';
 import { findSubnetClash } from './segmentsModel';
 
 export interface WanCfg {
@@ -117,6 +117,48 @@ export async function findActiveWanConflict(client: UbusClient = defaultUbusClie
   return '';
 }
 
+/** Problem with the WAN form fields, '' when valid. Also enforced by stageWan (C-15). */
+export function wanProblem(c: WanCfg): string {
+  if (c.proto === 'static') {
+    if (!isIpv4(c.ipaddr)) return 'Enter a valid IP address from your provider';
+    if (!isNetmask(c.netmask)) return 'Enter a valid subnet mask (e.g. 255.255.255.0)';
+    if (!isIpv4(c.gateway)) return 'Enter a valid gateway address';
+  }
+  if (c.proto === 'pppoe' && !c.username.trim()) return 'Enter the PPPoE username from your provider';
+  if (!c.peerdns) {
+    const servers = c.dns.trim().split(/[\s,;]+/).filter(Boolean);
+    if (!servers.length) return "Add at least one DNS server, or use your ISP's DNS";
+    const bad = servers.find((d) => !isIpv4(d) && !isIpv6(d));
+    if (bad) return `"${bad}" is not a valid DNS server address`;
+  }
+  if (c.vlanId.trim() && !isIntIn(c.vlanId, 1, 4094)) return 'ISP VLAN ID must be between 1 and 4094';
+  if (c.macaddr.trim() && !isMac(c.macaddr)) return 'Cloned MAC must look like AA:BB:CC:DD:EE:FF';
+  if (c.mtu.trim() && !isIntIn(c.mtu, 576, 9000)) return 'MTU must be between 576 and 9000';
+  if (c.device.trim() && !isIfname(c.device)) return 'The WAN device name is not valid';
+  return '';
+}
+
+/**
+ * Devices the WAN may use: the live device list minus the LAN bridge and its ports (C-19), so the
+ * picker cannot put the WAN on the network this session arrives through. The current device stays.
+ */
+export function wanDeviceChoices(names: string[], netVals: Record<string, Record<string, unknown>>, current: string): string[] {
+  const lanDev = text(netVals?.lan?.device || netVals?.lan?.ifname).split('.')[0] || 'br-lan';
+  const blocked = new Set<string>([lanDev]);
+  for (const s of Object.values(netVals ?? {})) {
+    if (s?.['.type'] === 'device' && text(s.name) === lanDev) {
+      const ports = Array.isArray(s.ports) ? s.ports : text(s.ports).split(/\s+/);
+      for (const p of ports) if (p) blocked.add(String(p));
+    }
+  }
+  return Array.from(new Set([...(current ? [current] : []), ...names])).filter((n) => n === current || !blocked.has(n));
+}
+
+export async function loadWanDeviceChoices(names: string[], current: string, client: UbusClient = defaultUbusClient): Promise<string[]> {
+  const r = await client.call<{ values?: Record<string, Record<string, unknown>> }>('uci', 'get', { config: 'network' }).catch(() => null);
+  return wanDeviceChoices(names, r?.values ?? {}, current);
+}
+
 export async function saveWan(c: WanCfg, client: UbusClient = defaultUbusClient): Promise<void> {
   await stageWan(c, client);
   await client.uciApplyRollback();
@@ -137,6 +179,9 @@ export async function stageWan(c: WanCfg, client: UbusClient = defaultUbusClient
     if (c.macaddr.trim()) throw new Error('MAC cloning for a Wi-Fi internet connection is set in the Wi-Fi client settings, not here.');
     if (c.proto === 'pppoe') throw new Error('PPPoE is not available on a Wi-Fi internet connection.');
   }
+
+  const invalid = wanProblem(c); // after the Wi-Fi checks, whose messages are more specific
+  if (invalid) throw new Error(invalid);
 
   if (c.proto === 'static') {
     const clash = findSubnetClash(

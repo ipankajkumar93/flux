@@ -5,11 +5,14 @@ import { getBeaconAuthState, getBeaconClient } from './beaconSession';
 import { inferMeshRadioBand, isIpInNetmask, sha256Hex } from './meshCrypto';
 import { meshSyncState, readGatewayMainWifiProfile, syncAdoptedBeacons, syncSingleAdoptedBeacon } from './meshSync';
 import { readRouterTimeState, configureBeaconTimeAndCountry } from './timeSync';
-import { defaultUbusClient, registerLogoutHook, type BatchReq, type UbusClient } from './ubus';
+import { defaultUbusClient, registerLogoutHook, UbusError, type BatchReq, type UbusClient } from './ubus';
+
 import { applyWithVerifiedConfirm } from './confirm';
 import { httpsRedirectProblem } from './system';
 import { isIpv4, prefixToMask } from './validate';
 import { fastRoamingOptions } from './wireless';
+
+const UBUS_NOT_FOUND = 4;
 
 export type AuditSeverity = 'critical' | 'warning' | 'info';
 
@@ -930,6 +933,16 @@ export interface FixExecutionResult {
   outOfSyncIps: string[];
 }
 
+/** One line saying what applying this fix changes (shown before Fix all / Fix selected). */
+export function fixChangeSummary(f: AuditFinding): string {
+  const what = f.fixLabel || f.description;
+  const bits = [what];
+  if (f.ruleId === 'guest-iot-lan-leak') bits.push('Deletes the firewall rule.');
+  if (f.ruleId === 'weak-wifi-key') bits.push('Changes the Wi-Fi password; devices must reconnect with the new one.');
+  if (f.requiresRestart) bits.push('Wi-Fi or services restart briefly.');
+  return bits.filter(Boolean).join(' ');
+}
+
 /**
  * Apply one or multiple selected Config Health fixes cleanly via UCI + rollback-safety,
  * respecting concurrent LuCI edits (`findExternalUciChanges`) and auto-syncing Adopted APs
@@ -1092,7 +1105,11 @@ export async function applyAuditFixes(
           }
           case 'offload-bypasses-sqm':
             if (chosen === 'disable_sqm') {
-              const sqUci = await client.uciGet('sqm').catch(() => ({ values: {} }));
+              // Only "no sqm config" means nothing to disable; any other failed read must not report "Applied".
+              const sqUci = await client.uciGet('sqm').catch((e: unknown) => {
+                if (e instanceof UbusError && e.code === UBUS_NOT_FOUND) return { values: {} };
+                throw e;
+              });
               for (const [qid, qv] of Object.entries<any>((sqUci as any)?.values ?? {})) {
                 if (qv?.['.type'] === 'queue') await client.uciSet('sqm', qid, { enabled: '0' });
               }
@@ -1110,10 +1127,12 @@ export async function applyAuditFixes(
           case 'country-unset': {
             const country = String(chosen || '').trim().toUpperCase();
             if (!/^[A-Z]{2}$/.test(country)) throw new Error('Choose a valid two-letter country code.');
-            const wUci = await client.uciGet('wireless').catch(() => ({ values: {} }));
+            const wUci = await client.uciGet('wireless');
+            let wrote = false;
             for (const [wid, wv] of Object.entries<any>((wUci as any)?.values ?? {})) {
-              if (wv?.['.type'] === 'wifi-device') await client.uciSet('wireless', wid, { country });
+              if (wv?.['.type'] === 'wifi-device') { await client.uciSet('wireless', wid, { country }); wrote = true; }
             }
+            if (!wrote) throw new Error(`No Wi-Fi radio found on ${f.routerName}. Nothing was changed.`);
             // The Gateway's country is part of the Wi-Fi profile synced to Adopted APs.
             if (isGw) gatewayWifiTouched = true;
             routerUciCount++;
@@ -1121,12 +1140,15 @@ export async function applyAuditFixes(
           }
           case 'country-mismatch': {
             const country = String(f.meta?.country ?? '').trim().toUpperCase();
-            const wUci = await client.uciGet('wireless').catch(() => ({ values: {} }));
+            const wUci = await client.uciGet('wireless');
+            let wrote = false;
             for (const [wid, wv] of Object.entries<any>((wUci as any)?.values ?? {})) {
               if (wv?.['.type'] !== 'wifi-device') continue;
               if (country) await client.uciSet('wireless', wid, { country });
-              else await client.uciDelete('wireless', wid, 'country').catch(() => {});
+              else await client.uciDelete('wireless', wid, 'country');
+              wrote = true;
             }
+            if (!wrote) throw new Error(`No Wi-Fi radio found on ${f.routerName}. Nothing was changed.`);
             routerUciCount++;
             break;
           }
@@ -1144,12 +1166,19 @@ export async function applyAuditFixes(
       try {
         // Confirm only after the router keeps answering; otherwise rpcd rolls the fixes back.
         await applyWithVerifiedConfirm({ client, configs: configsNeeded, timeout: 90 });
-        if (reloadFw) await client.call('file', 'exec', { command: '/etc/init.d/firewall', params: ['reload'] }, { retries: 0 }).catch(() => {});
-        if (reloadSqm) await client.call('rc', 'init', { name: 'sqm', action: 'restart' }, { retries: 0 }).catch(() => {});
         applied += routerUciCount;
+        // The settings are saved at this point; a failed reload is reported, not hidden.
+        const reloadErrors: string[] = [];
+        if (reloadFw) await client.call('rc', 'init', { name: 'firewall', action: 'reload' }, { retries: 0 }).catch((e: unknown) => { reloadErrors.push(`firewall: ${e instanceof Error && e.message ? e.message : 'reload failed'}`); });
+        if (reloadSqm) await client.call('rc', 'init', { name: 'sqm', action: 'restart' }, { retries: 0 }).catch((e: unknown) => { reloadErrors.push(`sqm: ${e instanceof Error && e.message ? e.message : 'restart failed'}`); });
+        if (reloadErrors.length) {
+          failed.push({ findingId: uciFixes[0]!.id, error: `Saved on ${uciFixes[0]!.routerName}, but the service did not reload (${reloadErrors.join('; ')}). Reload it or reboot the router.` });
+        }
       } catch (e: any) {
         for (const c of configsNeeded) await client.uciRevert(c).catch(() => {});
-        for (const f of uciFixes) failed.push({ findingId: f.id, error: e?.message || 'Apply failed' });
+        // Findings that already failed while staging are not counted a second time.
+        const already = new Set(failed.map((x) => x.findingId));
+        for (const f of uciFixes) if (!already.has(f.id)) failed.push({ findingId: f.id, error: e?.message || 'Apply failed' });
       }
     }
   }

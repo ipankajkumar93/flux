@@ -63,23 +63,46 @@ async function loadAdGuard(client: UbusClient = defaultUbusClient): Promise<Feat
 export async function setFeature(f: Feature, on: boolean, client: UbusClient = defaultUbusClient): Promise<void> {
   await client.uciSet(f.config, f.section, { [f.option]: on ? '1' : '0' });
   await client.uciApply();
-  await client.call('rc', 'init', { name: f.id, action: 'restart' }).catch(() => {});
+  await restartService(f.id, 'restart', client);
+}
+
+/** A failed service restart is reported, not swallowed: the setting is saved but not active (C-69). */
+async function restartService(name: string, action: 'restart' | 'reload', client: UbusClient): Promise<void> {
+  try {
+    await client.call('rc', 'init', { name, action });
+  } catch (e) {
+    throw Object.assign(new Error(`Settings saved, but ${name} did not ${action}: ${e instanceof Error ? e.message : String(e)}`), { cause: e });
+  }
 }
 
 export async function refreshProtection(id: 'adblock' | 'banip', client: UbusClient = defaultUbusClient): Promise<void> {
-  await client.call('rc', 'init', { name: id, action: 'reload' }).catch(() => {});
+  await restartService(id, 'reload', client);
+}
+
+// adblock 4.x names the user block list `adblock.blocklist`, older releases `adblock.blacklist`
+// (UNVERIFIED which one a given release reads): use whichever file exists, preferring the ACL-granted legacy name.
+const ADBLOCK_BLOCK_FILES = ['/etc/adblock/adblock.blacklist', '/etc/adblock/adblock.blocklist'];
+
+async function adblockBlockFile(client: UbusClient): Promise<string> {
+  for (const path of ADBLOCK_BLOCK_FILES) {
+    const ok = await client.call('file', 'stat', { path }).then(() => true, () => false);
+    if (ok) return path;
+  }
+  return ADBLOCK_BLOCK_FILES[0]!;
 }
 
 export async function loadAdblockLists(client: UbusClient = defaultUbusClient): Promise<{ allow: string; block: string }> {
+  const blockFile = await adblockBlockFile(client);
   const [a, b] = await Promise.all([
     client.call<any>('file', 'read', { path: '/etc/adblock/adblock.allowlist' }).catch(() => ({ data: '' })),
-    client.call<any>('file', 'read', { path: '/etc/adblock/adblock.blacklist' }).catch(() => ({ data: '' }))
+    client.call<any>('file', 'read', { path: blockFile }).catch(() => ({ data: '' }))
   ]);
   return { allow: String(a?.data ?? ''), block: String(b?.data ?? '') };
 }
 
 export async function saveAdblockLists(allow: string, block: string, client: UbusClient = defaultUbusClient): Promise<void> {
+  const blockFile = await adblockBlockFile(client);
   await client.call('file', 'write', { path: '/etc/adblock/adblock.allowlist', data: allow, mode: 0o644 });
-  await client.call('file', 'write', { path: '/etc/adblock/adblock.blacklist', data: block, mode: 0o644 });
+  await client.call('file', 'write', { path: blockFile, data: block, mode: 0o644 });
   await refreshProtection('adblock', client);
 }

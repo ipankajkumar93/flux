@@ -5,7 +5,7 @@
   import SegmentPortMap from './SegmentPortMap.svelte';
   import TagInput from './TagInput.svelte';
   import {
-    applyWithRollback, discardSegmentStagedChanges, previewStagedChanges, stageUciOps,
+    applyWithRollback, discardSegmentStagedChanges, ensureNoOtherStagedChanges, loadSegmentsSnapshot, previewStagedChanges, stageUciOps,
     type SegmentsSnapshot
   } from '../lib/segments';
   import {
@@ -64,7 +64,7 @@
     const hasSwitch = snapshot.inventory.model !== 'none' && !snapshot.inventory.needsVlanMigration;
     const vlanId = hasSwitch ? suggestFreeVlan(usedVlans, p.suggestedVlan) : null;
     const oct = vlanId ? Math.min(250, vlanId) : 10;
-    const gw = suggestFreeSubnet(snapshot.uci, oct);
+    const gw = suggestFreeSubnet(snapshot.uci, oct, snapshot.ifaceDump);
     const defaultSsid = preset === 'cameras' || preset === 'servers' ? [] : [{
       ssid: `Home-${p.label}`,
       encryption: preset === 'iot' ? ('psk2' as const) : ('sae-mixed' as const),
@@ -116,7 +116,7 @@
     form.name = p.label;
     if (!slugEdited) form.slug = toSlug(p.label);
     form.vlanId = vlanId;
-    form.gatewayIp = suggestFreeSubnet(snapshot.uci, vlanId ?? p.suggestedVlan);
+    form.gatewayIp = suggestFreeSubnet(snapshot.uci, vlanId ?? p.suggestedVlan, snapshot.ifaceDump);
     form.internetAccess = p.internetAccess;
     form.interSegment = p.interSegment;
     form.routerAdmin = p.routerAdmin;
@@ -172,20 +172,22 @@
     })
   );
 
-  const validation = $derived(
+  // Same rules on the open snapshot and on a fresh read before applying (C-48).
+  const validateAgainst = (s: SegmentsSnapshot) =>
     validateSegment(form, {
-      uci: snapshot.uci,
-      vlanRows: snapshot.inventory.vlanRows,
+      uci: s.uci,
+      vlanRows: s.inventory.vlanRows,
       radios: editRadioList,
-      hasSwitchVlan: snapshot.inventory.model !== 'none' && !snapshot.inventory.needsVlanMigration,
-      mgmtVlanId: snapshot.mgmtVlanId,
-      mgmtIfaceName: snapshot.mgmtIfaceName,
-      mgmtUntaggedPorts: snapshot.mgmtUntaggedPorts,
+      hasSwitchVlan: s.inventory.model !== 'none' && !s.inventory.needsVlanMigration,
+      mgmtVlanId: s.mgmtVlanId,
+      mgmtIfaceName: s.mgmtIfaceName,
+      mgmtUntaggedPorts: s.mgmtUntaggedPorts,
       isEdit: Boolean(editing),
-      existingSegments: snapshot.segments,
-      bridgeDevice: snapshot.inventory.vlanNetdev
-    })
-  );
+      existingSegments: s.segments,
+      bridgeDevice: s.inventory.vlanNetdev,
+      ifaceDump: s.ifaceDump
+    });
+  const validation = $derived(validateAgainst(snapshot));
 
   // Errors that belong to the current step (Next stays disabled until they are fixed).
   const NAME_ERR = /network name|Internal network ID|already exists/i;
@@ -210,9 +212,9 @@
       .flatMap(([p]) => (snapshot.portDevices?.[p] ?? []).map((d) => ({ port: p, label: devLabel(d) })))
   );
 
-  function buildAllOps() {
-    const vlanOps = buildSegmentVlanAndPortOps(form.slug, form.vlanId, form.ports, snapshot.inventory, snapshot.mgmtVlanId ?? null);
-    return buildSegmentWriteOps(form, snapshot.uci, vlanOps, snapshot.inventory.vlanNetdev);
+  function buildAllOps(snap: SegmentsSnapshot = snapshot) {
+    const vlanOps = buildSegmentVlanAndPortOps(form.slug, form.vlanId, form.ports, snap.inventory, snap.mgmtVlanId ?? null);
+    return buildSegmentWriteOps(form, snap.uci, vlanOps, snap.inventory.vlanNetdev);
   }
 
   async function toggleTechnicalPreview() {
@@ -220,7 +222,7 @@
     if (showTech && !stagedPreview) {
       busy = true;
       try {
-        await discardSegmentStagedChanges();
+        await ensureNoOtherStagedChanges();
         await stageUciOps(buildAllOps());
         const res = await previewStagedChanges();
         diffLines = res.lines;
@@ -239,9 +241,18 @@
       return;
     }
     busy = true;
+    let staged = false;
     try {
-      await discardSegmentStagedChanges();
-      await stageUciOps(buildAllOps());
+      // Our own technical-preview stage is replaced; anything else staged is never dropped (C-44).
+      if (stagedPreview) staged = true;
+      else await ensureNoOtherStagedChanges();
+      if (stagedPreview) await discardSegmentStagedChanges();
+      // Build from the router's current state, not the snapshot from when the wizard opened (C-48).
+      const fresh = await loadSegmentsSnapshot(editing?.slug);
+      const freshErrors = validateAgainst(fresh).errors;
+      if (freshErrors.length) throw new Error(freshErrors[0]);
+      staged = true;
+      await stageUciOps(buildAllOps(fresh));
       const verb = editing ? 'Update' : 'Create';
       await applyWithRollback(`${verb} ${form.name} segment`, 60, {
         onKeep: () => onSaved(),
@@ -254,7 +265,7 @@
       onSaved();
     } catch (e: unknown) {
       // Never leave a partial batch staged: the next apply from any screen would commit it (C-43).
-      await discardSegmentStagedChanges().catch(() => {});
+      if (staged) await discardSegmentStagedChanges().catch(() => {});
       toast.error((e instanceof Error && e.message) || 'Failed to apply network segment.');
     } finally {
       busy = false;

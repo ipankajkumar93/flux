@@ -232,6 +232,56 @@ export function isIpv6(s: string): boolean {
   return groups.length === 8 && groups.every((g) => /^[0-9a-fA-F]{1,4}$/.test(g));
 }
 
+/** IPv6 CIDR (address/0..128). */
+export function isCidr6(s: string): boolean {
+  const [addr = '', bits, ...rest] = s.trim().split('/');
+  if (rest.length || bits === undefined || !/^\d{1,3}$/.test(bits) || Number(bits) > 128) return false;
+  return isIpv6(addr);
+}
+
+/** Router hostname (RFC 1123 label): 1-63 letters, digits or hyphens, not starting/ending with '-'. '' when valid. */
+export function hostnameProblem(name: string): string {
+  const v = name.trim();
+  if (!v) return 'Enter a name.';
+  if (v.length > 63) return 'The name can be at most 63 characters.';
+  if (!/^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$/.test(v)) {
+    return 'Use only letters, numbers and hyphens (no spaces or underscores), not starting or ending with a hyphen.';
+  }
+  return '';
+}
+
+/**
+ * One dnsmasq `server` entry: `IP`, `IP#port`, `/domain/` (local only) or `/domain/IP[#port]`
+ * with IPv4 or IPv6. Rejects anything else (spaces, shell characters, newlines).
+ */
+export function isDnsmasqServer(s: string): boolean {
+  const v = s.trim();
+  if (!v || /[\s;'"`$\\]/.test(v)) return false;
+  const target = (t: string) => {
+    const [ip = '', port, ...rest] = t.split('#');
+    if (rest.length) return false;
+    if (port !== undefined && !(/^\d{1,5}$/.test(port) && Number(port) >= 1 && Number(port) <= 65535)) return false;
+    return isIpv4(ip) || isIpv6(ip);
+  };
+  const dm = v.match(/^\/([^/]+)\/(.*)$/);
+  if (dm) {
+    const domains = (dm[1] ?? '').split('/');
+    if (!domains.every((d) => HOST_RE.test(d))) return false;
+    return dm[2] === '' || target(dm[2] ?? '');
+  }
+  return target(v);
+}
+
+/** Free text safe to store in a UCI option: no control characters (newlines break the config), ≤255 chars. */
+export function isSafeUciText(s: string): boolean {
+  if (s.length > 255) return false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 0x20 || c === 0x7f) return false;
+  }
+  return true;
+}
+
 /** Valid UCI config/section identifier per AGENTS.md §3 ([a-z0-9_] only). */
 export function isUciSectionName(s: string): boolean {
   return /^[a-z0-9_]+$/.test(s.trim());

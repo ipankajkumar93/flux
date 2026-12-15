@@ -4,7 +4,7 @@
   import { pageMeta } from '../lib/stores';
   import { onMount } from 'svelte';
   import {
-    listServices, runServiceAction, loadCronTasks, addCronTask, removeCronTask, serviceActionRisk,
+    listServices, runServiceAction, serviceActionTookEffect, loadCronTasks, addCronTask, removeCronTask, serviceActionRisk,
     type RcService, type RcAction, type CronTask
   } from '../lib/services';
   import Modal from '../components/Modal.svelte';
@@ -60,8 +60,9 @@
     busy = `${name}:${action}`;
     try {
       await runServiceAction(name, action);
-      toast(`${name}: ${action} done`);
       await load();
+      if (serviceActionTookEffect(action, services.find((x) => x.name === name))) toast(`${name}: ${action} done`);
+      else toast(`${name}: ${action} was sent, but the service does not show the expected state`, 'error');
     } catch (e: any) {
       toast(e?.message && /cannot be/.test(e.message) ? e.message : `Could not ${action} ${name}`, 'error');
     } finally {

@@ -55,7 +55,7 @@ test('devices.ts merges online/offline/static/blocked devices, sanitizes hostnam
     execHandlers: [
       {
         match: (cmd, params) => {
-          if (cmd !== 'etherwake') return false;
+          if (cmd !== '/usr/bin/etherwake') return false;
           execLog.push({ command: cmd, params });
           return true;
         },
@@ -63,7 +63,7 @@ test('devices.ts merges online/offline/static/blocked devices, sanitizes hostnam
       },
       {
         match: (cmd, params) => {
-          if (cmd !== 'ether-wake') return false;
+          if (cmd !== '/usr/bin/ether-wake') return false;
           execLog.push({ command: cmd, params });
           return true;
         },
@@ -126,11 +126,11 @@ test('devices.ts merges online/offline/static/blocked devices, sanitizes hostnam
     // Wake validation + etherwake -> ether-wake fallback + non-zero exit handling
     await assert.rejects(() => wake('not-a-mac'), /Invalid MAC/);
     await wake('aa:bb:cc:00:00:01');
-    assert.equal(execLog[0].command, 'etherwake');
-    assert.equal(execLog[1].command, 'ether-wake');
+    assert.equal(execLog[0].command, '/usr/bin/etherwake');
+    assert.equal(execLog[1].command, '/usr/bin/ether-wake');
 
     router.execHandlers.unshift({
-      match: (cmd) => cmd === 'ether-wake',
+      match: (cmd) => cmd === '/usr/bin/ether-wake',
       reply: () => ({ code: 1, stderr: 'interface down' })
     });
     await assert.rejects(() => wake('AA:BB:CC:00:00:01'), /interface down/);

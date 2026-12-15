@@ -1,9 +1,10 @@
 // Internet downtime logging, connectivity probe scheduling, and speed test client.
 // Communicates cleanly with rpcd helper `flux.monitor` and `/etc/config/flux`.
 // Degrades gracefully when `flux.monitor` is not installed on the target router.
-import { call, findExternalUciChanges, uciAdd, uciApply, uciGet, uciRevert, uciSet, UbusError } from './ubus';
+import { call, findExternalUciChanges, uciAdd, uciApply, uciGet, uciRevert, uciSet } from './ubus';
 import { getWan } from './net';
 import { isHostnameOrIp, isIntIn } from './validate';
+import { editCrontab, replaceMarkedCronLines } from './services';
 
 export type SpeedBackend = 'auto' | 'netperf' | 'http' | 'iperf3' | 'cli';
 export type SpeedCron = 'off' | 'hourly' | 'every6h' | 'every12h' | 'daily' | 'weekly';
@@ -81,7 +82,6 @@ export interface DowntimeSummary {
   availabilityPct: number | null;
 }
 
-const CRON_PATH = '/etc/crontabs/root';
 const CRON_PROBE_MARK = '# flux-wan-probe';
 const CRON_SPEED_MARK = '# flux-speedtest';
 
@@ -352,17 +352,6 @@ export async function loadMonitorSnapshot(): Promise<MonitorSnapshot> {
   }
 }
 
-async function readCronLines(): Promise<string[]> {
-  try {
-    const r = await call<any>('file', 'read', { path: CRON_PATH });
-    const text = typeof r?.data === 'string' ? r.data : '';
-    return text.split('\n').filter((l: string) => l.trim().length > 0);
-  } catch (e) {
-    if (e instanceof UbusError && e.code === 4) return [];
-    throw e;
-  }
-}
-
 export async function saveMonitorConfig(cfg: MonitorConfig): Promise<void> {
   const err = validateMonitorConfig(cfg);
   if (err) throw new Error(err);
@@ -398,9 +387,7 @@ export async function saveMonitorConfig(cfg: MonitorConfig): Promise<void> {
   }
 
   // Synchronize BusyBox cron lines without touching user or other Flux cron jobs.
-  const kept = (await readCronLines()).filter(
-    (l) => !l.includes(CRON_PROBE_MARK) && !l.includes(CRON_SPEED_MARK)
-  );
+  const kept: string[] = [];
   if (cfg.probeEnabled) {
     const mins = Math.max(1, Math.min(60, Math.round(cfg.probeIntervalMin)));
     const expr = mins === 60 ? '0 * * * *' : `*/${mins} * * * *`;
@@ -421,9 +408,8 @@ export async function saveMonitorConfig(cfg: MonitorConfig): Promise<void> {
     const expr = cronExpr[cfg.speedCron] || `${m} ${h} * * *`;
     kept.push(`${expr} /usr/libexec/rpcd/flux.monitor call run_speedtest </dev/null >/dev/null 2>&1 ${CRON_SPEED_MARK}`);
   }
-  await call('file', 'write', { path: CRON_PATH, data: kept.length ? kept.join('\n') + '\n' : '', mode: 0o600 });
-  await call('file', 'exec', { command: '/etc/init.d/cron', params: ['enable'] }).catch(() => {});
-  await call('file', 'exec', { command: '/etc/init.d/cron', params: ['restart'] }).catch(() => {});
+  // Shared crontab writer (C-79): re-reads the file and swaps only the two Flux marker lines.
+  await editCrontab((cur) => replaceMarkedCronLines(cur, [CRON_PROBE_MARK, CRON_SPEED_MARK], kept));
 }
 
 export async function runConnectivityProbe(): Promise<{ reachable: boolean; target: string; latencyMs: number | null; ts: number }> {

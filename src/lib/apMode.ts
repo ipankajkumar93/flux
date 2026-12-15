@@ -7,12 +7,21 @@ import { keyProblem } from './wireless';
 import { joinNetwork, type ScanResult } from './repeater';
 import { runServiceAction } from './services';
 import { isIpv4, isSsidValid, prefixToMask } from './validate';
+import { lanAddressWrite } from './lan';
+import { t } from './i18n';
+
+/** Stock 25.12 LAN address, used only when nothing else is known. */
+export const DEFAULT_LAN_IP = '192.168.1.1';
+/** Fast-roaming mobility domain used when no radio already has one (any 2-byte hex value works). */
+export const DEFAULT_MOBILITY_DOMAIN = '4f57';
+/** Stock 25.12 LAN IPv6 prefix size, restored when leaving AP mode if the router's own value is unknown. */
+const DEFAULT_IP6ASSIGN = '60';
 
 export type OpMode = 'router' | 'wired_ap' | 'wireless_wds' | 'wireless_repeater';
 
 export interface ApRadioSummary {
   id: string;
-  ssids: { ifaceId: string; mode: string; ssid: string; encryption: string; key: string; roaming: boolean }[];
+  ssids: { ifaceId: string; mode: string; ssid: string; encryption: string; key: string; roaming: boolean; mobilityDomain?: string }[];
 }
 
 export interface ApState {
@@ -29,6 +38,8 @@ export interface ApState {
   bridgeSection: string;
   bridgePorts: string[];
   lanDhcpOff: boolean;
+  /** network.lan ip6assign as loaded (AP mode removes it; Router mode restores it). */
+  lanIp6assign?: string;
   firewallEnabled: boolean;
   odhcpdEnabled: boolean;
   staUplink: { sectionId: string; ssid: string; wds: boolean; network: string } | null;
@@ -73,7 +84,7 @@ export async function loadApState(client: UbusClient = defaultUbusClient): Promi
   const lanProto = (text(lanSec.proto) === 'dhcp' ? 'dhcp' : 'static') as 'static' | 'dhcp';
   const liveLan = ifaceDump.find((i) => i?.interface === 'lan');
   const [ipPart, cidrPrefix] = text(lanSec.ipaddr).split('/');
-  const rawIp = ipPart || String(liveLan?.['ipv4-address']?.[0]?.address || '192.168.1.1');
+  const rawIp = ipPart || String(liveLan?.['ipv4-address']?.[0]?.address || DEFAULT_LAN_IP);
   const lanNetmask = text(lanSec.netmask) || (cidrPrefix && /^\d+$/.test(cidrPrefix) ? prefixToMask(+cidrPrefix) : '255.255.255.0');
   const lanGateway = text(lanSec.gateway);
   const lanDns = toArr(lanSec.dns).join(', ');
@@ -141,7 +152,8 @@ export async function loadApState(client: UbusClient = defaultUbusClient): Promi
         ssid: text(s.ssid),
         encryption: text(s.encryption) || 'none',
         key: text(s.key),
-        roaming: text(s.ieee80211r) === '1'
+        roaming: text(s.ieee80211r) === '1',
+        mobilityDomain: text(s.mobility_domain)
       }))
   }));
 
@@ -159,6 +171,7 @@ export async function loadApState(client: UbusClient = defaultUbusClient): Promi
     bridgeSection,
     bridgePorts,
     lanDhcpOff,
+    lanIp6assign: text(lanSec.ip6assign),
     firewallEnabled,
     odhcpdEnabled,
     staUplink,
@@ -188,12 +201,29 @@ export interface WiredApOpts {
  * Deferred until confirm so a 90s auto-rollback never leaves Main Router mode
  * with firewall/DHCP stopped.
  */
-export async function finalizeApServices(disableServices: boolean, client: UbusClient = defaultUbusClient): Promise<void> {
-  if (!disableServices) return;
+export async function finalizeApServices(disableServices: boolean, client: UbusClient = defaultUbusClient): Promise<string[]> {
+  if (!disableServices) return [];
+  // Failures are returned (C-20): swallowing them left odhcpd/firewall running while the UI said AP mode.
+  const warnings: string[] = [];
   for (const svc of ['odhcpd', 'firewall'] as const) {
-    await runServiceAction(svc, 'stop', client).catch(() => {});
-    await runServiceAction(svc, 'disable', client).catch(() => {});
+    for (const action of ['stop', 'disable'] as const) {
+      await runServiceAction(svc, action, client).catch((e) => {
+        warnings.push(t('ap.serviceFailed', { service: svc, action, error: (e as Error)?.message || 'no answer' }, 'Could not {action} {service}: {error}'));
+      });
+    }
   }
+  return warnings;
+}
+
+/**
+ * Wired AP with an automatic (DHCP) address: the address the Gateway hands out is unknown until it
+ * is applied, so the rollback confirmation cannot reach it and would likely time out (UNVERIFIED on
+ * hardware). The screen blocks this option instead of guessing; '' when the choice is fine (C-10).
+ */
+export function wiredApAddressProblem(lanProto: 'static' | 'dhcp'): string {
+  return lanProto === 'dhcp'
+    ? t('ap.dhcpBlocked', {}, "An automatic address can't be confirmed from here, because the new address isn't known until the Gateway hands it out. Use a fixed IP address for this Access Point.")
+    : '';
 }
 
 async function stageOptionalWifiSync(
@@ -219,7 +249,7 @@ async function stageOptionalWifiSync(
       ieee80211r: fastRoaming ? '1' : '0'
     };
     if (fastRoaming) {
-      vals.mobility_domain = '4f57';
+      vals.mobility_domain = ap.mobilityDomain || DEFAULT_MOBILITY_DOMAIN;
       vals.ft_over_ds = '0';
       vals.ft_psk_generate_local = '1';
     }
@@ -374,21 +404,21 @@ export async function applyWirelessRepeater(uplink: ScanResult, key: string): Pr
 export function defaultRouterRestoreIp(state: Pick<ApState, 'lanIp' | 'lanGateway'>): string {
   return isIpv4(state.lanIp)
     ? state.lanIp.trim()
-    : (isIpv4(state.lanGateway) ? state.lanGateway.trim() : '192.168.1.1');
+    : (isIpv4(state.lanGateway) ? state.lanGateway.trim() : DEFAULT_LAN_IP);
 }
 
-/** Restore standard Main Router Mode (WAN enabled, LAN DHCP + Gateway + Firewall active). */
+/** Restore standard Main Router Mode (WAN enabled, LAN DHCP + Gateway + Firewall active). Returns warnings for services that did not start. */
 export async function applyRouterMode(
   state: ApState,
   lanIp: string,
   lanNetmask: string,
   client: UbusClient = defaultUbusClient
-): Promise<void> {
-  await client.uciSet('network', 'lan', {
-    proto: 'static',
-    ipaddr: lanIp.trim(),
-    netmask: lanNetmask.trim()
-  });
+): Promise<string[]> {
+  const netAll = ((await client.call<any>('uci', 'get', { config: 'network' }))?.values) ?? {};
+  // Keep a CIDR address list as a list (C-09); saveLan uses the same helper.
+  const w = lanAddressWrite(netAll.lan, lanIp, lanNetmask);
+  await client.uciSet('network', 'lan', { ...w.values, ip6assign: state.lanIp6assign || DEFAULT_IP6ASSIGN });
+  if (w.dropNetmask) await client.uciDelete('network', 'lan', 'netmask');
   await client.uciDelete('network', 'lan', 'gateway');
   await client.uciDelete('network', 'lan', 'dns');
 
@@ -398,20 +428,26 @@ export async function applyRouterMode(
     await client.uciSet('network', state.bridgeSection, { ports: cleanPorts });
   }
 
-  const netAll = ((await client.call<any>('uci', 'get', { config: 'network' }))?.values) ?? {};
   if (netAll.wan) await client.uciSet('network', 'wan', { disabled: '0' });
   if (netAll.wan6) await client.uciSet('network', 'wan6', { disabled: '0' });
 
+  // AP mode set ndp=disabled and removed ip6assign: bring the router defaults back (C-08).
   await client.uciSet('dhcp', 'lan', { ignore: '0', ra: 'server', dhcpv6: 'server' });
+  await client.uciDelete('dhcp', 'lan', 'ndp');
 
   if (state.staUplink) {
     await client.uciDelete('wireless', state.staUplink.sectionId);
   }
 
+  const warnings: string[] = [];
   for (const svc of ['firewall', 'odhcpd', 'dnsmasq'] as const) {
-    await runServiceAction(svc, 'enable', client).catch(() => {});
-    await runServiceAction(svc, 'start', client).catch(() => {});
+    for (const action of ['enable', 'start'] as const) {
+      await runServiceAction(svc, action, client).catch((e) => {
+        warnings.push(t('ap.serviceFailed', { service: svc, action, error: (e as Error)?.message || 'no answer' }, 'Could not {action} {service}: {error}'));
+      });
+    }
   }
   const expectIpChange = state.lanProto === 'dhcp' || lanIp.trim() !== state.lanIp;
   await client.uciApplyRollback(90, expectIpChange);
+  return warnings;
 }

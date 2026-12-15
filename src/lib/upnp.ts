@@ -1,6 +1,7 @@
 // UPnP / NAT-PMP (miniupnpd) + active lease table.
 import { call, uciGet, uciSet, uciAdd } from './ubus';
 import { applyWithVerifiedConfirm } from './confirm';
+import { resolveWanSection } from './wan';
 
 export interface UpnpLease {
   proto: string;
@@ -70,9 +71,10 @@ async function ensureSection(state: UpnpState): Promise<string> {
   const r = await uciGet('upnpd').catch(() => ({} as any));
   const v = (r as any)?.values ?? r ?? {};
   if (findCfg(v)) return state.id;
+  const wan = await resolveWanSection().catch(() => 'wan'); // not a hardcoded `wan` (C-70)
   await uciAdd('upnpd', 'upnpd', 'config', {
     enabled: '0', secure_mode: '1', enable_natpmp: '1', enable_upnp: '1',
-    internal_iface: 'lan', external_iface: 'wan', log_output: '0'
+    internal_iface: 'lan', external_iface: wan, log_output: '0'
   });
   return 'config';
 }
@@ -86,6 +88,12 @@ export async function saveUpnp(state: UpnpState): Promise<void> {
     secure_mode: state.secure ? '1' : '0'
   });
   await applyWithVerifiedConfirm({ configs: ['upnpd'] });
-  await call('file', 'exec', { command: '/etc/init.d/miniupnpd', params: [state.enabled ? 'restart' : 'stop'] }).catch(() => {});
-  if (state.enabled) await call('file', 'exec', { command: '/etc/init.d/miniupnpd', params: ['enable'] }).catch(() => {});
+  try {
+    for (const action of state.enabled ? ['restart', 'enable'] : ['stop']) {
+      const r = await call<{ code?: number }>('file', 'exec', { command: '/etc/init.d/miniupnpd', params: [action] });
+      if (r && typeof r.code === 'number' && r.code !== 0) throw new Error(`${action} exited with ${r.code}`);
+    }
+  } catch (e) {
+    throw Object.assign(new Error(`Settings saved, but the UPnP service could not be ${state.enabled ? 'started' : 'stopped'}: ${e instanceof Error ? e.message : String(e)}`), { cause: e });
+  }
 }

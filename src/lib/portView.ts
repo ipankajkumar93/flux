@@ -25,7 +25,8 @@ export function portTier(up: boolean, speedMbps: number | null): { cls: string; 
   if (speedMbps != null && speedMbps >= 1000) return { cls: 't-1g', bars: 5 };
   if (speedMbps != null && speedMbps >= 100) return { cls: 't-100m', bars: 3 };
   if (speedMbps != null && speedMbps > 0) return { cls: 't-10m', bars: 1 };
-  return { cls: 't-1g', bars: 3 };
+  // Link up but the speed is unknown: neutral, never painted as 1G.
+  return { cls: 't-unknown', bars: 0 };
 }
 
 /** WAN first, then LAN ports in natural order (lan2 before lan10). */

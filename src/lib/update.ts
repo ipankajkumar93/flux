@@ -37,7 +37,8 @@ export interface UpdateCheck {
 interface Exec { code: number; stdout: string; stderr: string; }
 async function run(command: string, params: string[], timeoutMs = 15_000, client: UbusClient = defaultUbusClient): Promise<Exec> {
   const r = await client.call<any>('file', 'exec', { command, params }, { timeoutMs });
-  return { code: typeof r?.code === 'number' ? r.code : 0, stdout: String(r?.stdout ?? ''), stderr: String(r?.stderr ?? '') };
+  // A reply without a numeric code is not a success.
+  return { code: typeof r?.code === 'number' ? r.code : -1, stdout: String(r?.stdout ?? ''), stderr: String(r?.stderr ?? '') };
 }
 
 // `apk list --installed` -> "flux-full-0.1.16-r1 noarch {flux} (GPL-3.0-or-later) [installed]"
@@ -268,7 +269,14 @@ export async function checkAndApplyLatestUpdate(
   if (latest.feed === false) throw new Error('The Flux package feed is not configured on this router yet.');
   if (!latest.items.length) return { updated: false, check: latest };
   await applyUpdate(latest, onStep);
-  const doneCheck: UpdateCheck = { ...latest, items: [] };
+  const doneCheck: UpdateCheck = {
+    ...latest,
+    installed: latest.installed.map((p) => {
+      const hit = latest.items.find((it) => it.name === p.name);
+      return hit ? { ...p, version: hit.to } : p;
+    }),
+    items: []
+  };
   const now = Date.now();
   backoffUntil = 0;
   saveCachedCheck(now, doneCheck);
@@ -587,7 +595,7 @@ function waitForBeaconBack(client: UbusClient, budgetMs = 120_000): Promise<bool
 export async function applyFleetUpdates(
   targets: { ip: string; name: string; role: 'gateway' | 'adopt' | 'monitor' }[],
   onStep: (msg: string) => void = () => {},
-  opts: { backOnlineMs?: number } = {}
+  opts: { backOnlineMs?: number; /** Update the Gateway even though a node's update was attempted and failed. */ overrideHold?: boolean } = {}
 ): Promise<FleetApplyResult> {
   const beaconTargets = targets.filter((t) => t.role !== 'gateway');
   const gwTarget = targets.find((t) => t.role === 'gateway');
@@ -597,6 +605,7 @@ export async function applyFleetUpdates(
   const beaconSucceeded: string[] = [];
   const beaconFailed: { ip: string; name: string; error: string }[] = [];
   const notBack: string[] = [];
+  const attemptedFailed: string[] = [];
 
   try {
     if (beaconTargets.length) {
@@ -611,6 +620,7 @@ export async function applyFleetUpdates(
             return;
           }
           const bClient = getBeaconClient(b.ip);
+          let attempted = false;
           try {
             onStep(`${b.name}: Checking package feed…`);
             const fresh = await checkForUpdate(bClient);
@@ -627,6 +637,7 @@ export async function applyFleetUpdates(
               beaconSucceeded.push(b.ip);
               return;
             }
+            attempted = true;
             await applyUpdate(fresh, (stepMsg) => {
               const full = `${b.name}: ${stepMsg}`;
               onStep(full);
@@ -635,6 +646,7 @@ export async function applyFleetUpdates(
             onStep(`${b.name}: Waiting for it to come back online…`);
             if (!(await waitForBeaconBack(bClient, opts.backOnlineMs))) {
               notBack.push(b.name);
+              attemptedFailed.push(b.name);
               beaconFailed.push({ ip: b.ip, name: b.name, error: 'Updated, but it has not come back online yet' });
               return;
             }
@@ -649,6 +661,7 @@ export async function applyFleetUpdates(
             cache[b.ip] = { check: doneCheck, checkedAt: Date.now() };
             beaconSucceeded.push(b.ip);
           } catch (e: any) {
+            if (attempted) attemptedFailed.push(b.name);
             beaconFailed.push({ ip: b.ip, name: b.name, error: e?.message || 'Update failed' });
           }
         })
@@ -660,6 +673,9 @@ export async function applyFleetUpdates(
     let gatewayError: string | undefined;
     if (gwTarget && notBack.length) {
       gatewayError = `Gateway not updated: waiting for ${notBack.join(', ')} to come back online. Update the Gateway once ${notBack.length === 1 ? 'it is' : 'they are'} back.`;
+      onStep(gatewayError);
+    } else if (gwTarget && attemptedFailed.length && !opts.overrideHold) {
+      gatewayError = `Gateway not updated: the update failed on ${attemptedFailed.join(', ')}. Fix that first, or update the Gateway anyway.`;
       onStep(gatewayError);
     } else if (gwTarget) {
       const gwMsg = 'Updating Gateway last…';

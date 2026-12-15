@@ -14,7 +14,7 @@
     TIMEZONES, normalizeTimezoneChoice, loadRebootSchedule, saveRebootSchedule, loadDefaultPage, setDefaultPage,
     type SysCfg, type TzEntry, type SshCfg, type LedCfg, type LedNetDeviceOption, type RebootSchedule
   } from '../lib/system';
-  import { isIntIn, passwordProblem } from '../lib/validate';
+  import { hostnameProblem, isHostnameOrIp, isIntIn, passwordProblem } from '../lib/validate';
   import { failText, toast } from '../lib/toast';
   import { startRollbackConfirm } from '../lib/confirm';
   import { session, go, bumpDeviceConfig } from '../lib/stores';
@@ -124,7 +124,11 @@
     if (cfg && tz) { cfg.zonename = tz.zonename; cfg.timezone = tz.timezone; }
   }
   async function applySystem(): Promise<boolean> {
-    if (!cfg) return false; busy = true;
+    if (!cfg) return false;
+    const origHost = orig ? (JSON.parse(orig) as SysCfg).hostname : '';
+    const badHost = cfg.hostname === origHost ? '' : hostnameProblem(cfg.hostname); // unchanged LuCI name is fine
+    if (badHost) { toast(badHost, 'error'); return false; }
+    busy = true;
     try {
       await saveSystem(cfg);
       noteSelfName(cfg.hostname); // every screen shows the new name now
@@ -144,9 +148,12 @@
     finally { busy = false; }
   }
   async function applyNtp(): Promise<boolean> {
+    const servers = ntpServers.trim().split(/[\s,;]+/).filter(Boolean);
+    const badNtp = servers.find((v) => !isHostnameOrIp(v));
+    if (badNtp !== undefined) { toast(`"${badNtp}" is not a valid NTP server name or address`, 'error'); return false; }
     busy = true;
     try {
-      await saveNtp(ntpEnabled, ntpServers.trim().split(/[\s,;]+/).filter(Boolean));
+      await saveNtp(ntpEnabled, servers);
       ntpOrig = JSON.stringify({ enabled: ntpEnabled, servers: ntpServers });
       toast('NTP time servers updated');
       return true;
@@ -202,13 +209,13 @@
   }
   async function toggleLeds(on: boolean) {
     busy = true;
-    try { await setAllLeds(on); toast(on ? 'Status LEDs turned on' : 'Status LEDs turned off (Night mode)'); await load(); }
+    try { await setAllLeds(on); toast(on ? 'Status LEDs turned on' : 'Status LEDs turned off (Night mode)'); leds = await loadLeds().catch(() => leds); }
     catch (e) { toast(failText('Could not update LEDs', e), 'error'); }
     finally { busy = false; }
   }
   async function saveSingleLed(led: LedCfg) {
     busy = true;
-    try { await saveLed(led); toast(`LED "${led.name}" updated`); await load(); }
+    try { await saveLed(led); toast(`LED "${led.name}" updated`); leds = await loadLeds().catch(() => leds); }
     catch (e) { toast(failText(`Could not save LED "${led.name}"`, e), 'error'); }
     finally { busy = false; }
   }

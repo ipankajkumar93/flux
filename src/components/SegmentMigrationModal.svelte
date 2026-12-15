@@ -1,6 +1,6 @@
 <script lang="ts">
   import Modal from './Modal.svelte';
-  import { applyWithRollback, discardSegmentStagedChanges, stageUciOps } from '../lib/segments';
+  import { applyWithRollback, discardSegmentStagedChanges, ensureNoOtherStagedChanges, stageUciOps } from '../lib/segments';
   import { buildEnableVlanModeOps, type SwitchInventory } from '../lib/vlanAdapters';
   import { toast } from '../lib/toast';
 
@@ -49,7 +49,10 @@
       return;
     }
     busy = true;
+    let staged = false;
     try {
+      await ensureNoOtherStagedChanges();
+      staged = true;
       await stageUciOps(ops);
       await applyWithRollback('Enable VLAN mode', 60, {
         onKeep: () => onDone(),
@@ -61,7 +64,7 @@
       toast.info('VLAN mode applied — confirming connectivity…');
       onDone();
     } catch (e: any) {
-      await discardSegmentStagedChanges();
+      if (staged) await discardSegmentStagedChanges();
       toast.error(e?.message || 'Failed to enable VLAN mode.');
     } finally {
       busy = false;

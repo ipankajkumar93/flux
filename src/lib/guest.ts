@@ -2,7 +2,7 @@
 import { defaultUbusClient, type UbusClient } from './ubus';
 import { loadWireless, type WBand } from './wireless';
 import { findSubnetClash, suggestFreeSubnet } from './segmentsModel';
-import { generateWifiPassphrase, runWifiNetTx } from './wifiNetTx';
+import { generateWifiPassphrase, readUciValues, runWifiNetTx } from './wifiNetTx';
 
 const truthy = (v: unknown) => v === '1' || v === 1 || v === true;
 
@@ -44,8 +44,9 @@ export async function loadGuestState(client: UbusClient = defaultUbusClient): Pr
   for (const [name, s] of Object.entries<any>(values)) {
     if (s?.['.type'] !== 'wifi-iface') continue;
     const net = String(s.network ?? '');
-    const isGuest = net.startsWith('guest') || /guest/i.test(String(s.ssid ?? ''));
-    if (!isGuest) continue;
+    // Classified by the network the SSID is attached to, never by its name (C-32): a main-LAN
+    // SSID called "Guestroom" must not show up here and be switchable from this page.
+    if (!net.startsWith('guest')) continue;
     const dev = String(s.device ?? '');
     out.push({
       ifaceId: name,
@@ -85,11 +86,10 @@ export async function loadGuestState(client: UbusClient = defaultUbusClient): Pr
 export async function renumberGuestSubnet(targetIp?: string, client: UbusClient = defaultUbusClient): Promise<string> {
   let chosen = targetIp?.trim() || '';
   await runWifiNetTx('Guest Wi-Fi', ['network'], async () => {
-    const [netRes, ifaceDump] = await Promise.all([
-      client.call<any>('uci', 'get', { config: 'network' }).catch(() => ({})),
+    const [netVals, ifaceDump] = await Promise.all([
+      readUciValues(client, 'network'),
       client.call<any>('network.interface', 'dump').catch(() => null)
     ]);
-    const netVals = netRes?.values ?? netRes ?? {};
     const ip = chosen || suggestFreeSubnet({ network: netVals, dhcp: {}, wireless: {}, firewall: {} }, 2, ifaceDump);
     chosen = ip;
     await client.uciSet('network', 'guest', { ipaddr: ip, netmask: '255.255.255.0' });
@@ -132,19 +132,15 @@ export async function createGuest(
   client: UbusClient = defaultUbusClient
 ): Promise<void> {
   await runWifiNetTx('Guest Wi-Fi', ['network', 'dhcp', 'firewall', 'wireless'], async () => {
-    const [netRes, dhcpRes, fwRes, wlRes, ifaceDump, radios] = await Promise.all([
-      client.call<any>('uci', 'get', { config: 'network' }).catch(() => ({})),
-      client.call<any>('uci', 'get', { config: 'dhcp' }).catch(() => ({})),
-      client.call<any>('uci', 'get', { config: 'firewall' }).catch(() => ({})),
-      client.call<any>('uci', 'get', { config: 'wireless' }).catch(() => ({})),
+    // A failed read must abort (and revert) the transaction, not look like an empty config (C-34).
+    const [netVals, dhcpVals, fwVals, wlVals, ifaceDump, radios] = await Promise.all([
+      readUciValues(client, 'network'),
+      readUciValues(client, 'dhcp'),
+      readUciValues(client, 'firewall'),
+      readUciValues(client, 'wireless'),
       client.call<any>('network.interface', 'dump').catch(() => null),
       loadWireless(client)
     ]);
-
-    const netVals = netRes?.values ?? netRes ?? {};
-    const dhcpVals = dhcpRes?.values ?? dhcpRes ?? {};
-    const fwVals = fwRes?.values ?? fwRes ?? {};
-    const wlVals = wlRes?.values ?? wlRes ?? {};
 
     if (!netVals.br_guest) {
       await client.uciAdd('network', 'device', 'br_guest', {

@@ -1,12 +1,12 @@
 # AUDIT STATE
-- **Phase:** 3 (Correctness) IN PROGRESS: Medium/Low findings.
-- **Current unit:** none (U-M5 DONE).
-- **Exact next step:** user commits U-M1…U-M5. Continue Medium/Low in harm order: C-47 (segment edit loses LuCI options), C-08/C-09 (AP→Router loses IPv6/CIDR), C-11 (DNS upstream syntax), C-66 (bandwidth limit follows DHCP IP), C-77 + C-56 (beacon NTP/country overwritten), C-34 (Guest/IoT failed read), C-55 (Gateway updated after failed beacon), C-75 (apk name parsing), C-78 (SMB guest write default), then wrong-state/UX items and Lows.
+- **Phase:** 3 (Correctness) COMPLETE 2026-12-15: all 79 findings FIXED or PARTIAL with residuals in TECH_DEBT.md. Next: Phase 4.
+- **Current unit:** none (U-M6…U-M13 DONE).
+- **Exact next step:** user commits U-M6…U-M13. Then start Phase 4 per docs/ENGINEERING_BASELINE.md (plan first, wait for approval). After Phase 3: mesh unit S-11/S-12 on hardware (deferred).
 - **Open questions:** add HIL rows for LAN-IP hand-off (U-R1) and fresh/upgrade install probe default (U-R8) when a lab router exists.
 - **Decisions:** characterization tests not duplicated (all 7 critical paths already have behaviour tests; mapping in INVENTORY §5). Inventory script saved at AUDIT/tools/inventory.mjs. R1 → fragment hand-off, HTTP hand-off kept. R7 → keep swconfig (baseline updated). R8 → probe opt-in for new installs. P1–P4 applied. Phase 1 (2026-12-14): Svelte legacy syntax migrates when touched (no repo-wide migrator); strict TS flags enabled now and all 210 errors fixed in per-folder units; ESLint/Prettier config added, enforced only on files a unit changes (no repo-wide reformat). S-11/S-12 deferred to a dedicated mesh unit after Phase 3 (2026-12-15).
-- **Done, not committed:** U-M1…U-M5 (see CHANGELOG_AUDIT.md).
+- **Done, not committed:** U-M6…U-M13 (see CHANGELOG_AUDIT.md).
 - **Risky in progress:** none.
-- **Backups:** AUDIT/.backup/{skills-retired,U-M1,U-M2,U-M3,U-M4,U-M5}.
+- **Backups:** AUDIT/.backup/{skills-retired,U-M6,U-M7,U-M8,U-M9,U-M10,U-M11,U-M12,U-M13}.
 
 
 ## Phase 1 plan (toolchain), one logical change per unit

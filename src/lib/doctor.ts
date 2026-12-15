@@ -155,6 +155,8 @@ export const doctorState = writable<DoctorState>({ loading: false, lastRunAt: 0,
 export const DOCTOR_CACHE_MS = 5 * 60_000;
 
 let inflight: Promise<Finding[]> | null = null;
+/** Whether the in-flight run may use the third-party public-IP lookup; a run with a different setting is not shared. */
+let inflightLookup = true;
 
 // Results belong to the signed-in session; never show them to the next user.
 let doctorGeneration = 0;
@@ -171,7 +173,8 @@ registerLogoutHook(() => {
 export function runDoctor(maxAgeMs = 0, opts: CheckOptions = {}): Promise<Finding[]> {
   const cur = get(doctorState);
   if (maxAgeMs > 0 && cur.lastRunAt && Date.now() - cur.lastRunAt < maxAgeMs) return Promise.resolve(cur.findings);
-  if (inflight) return inflight;
+  const wantLookup = opts.allowPublicIpLookup !== false;
+  if (inflight && inflightLookup === wantLookup) return inflight;
   const gen = doctorGeneration;
   doctorState.update((s) => ({ ...s, loading: true }));
   const run: Promise<Finding[]> = runChecks(opts)
@@ -186,6 +189,7 @@ export function runDoctor(maxAgeMs = 0, opts: CheckOptions = {}): Promise<Findin
     })
     .finally(() => { if (inflight === run) inflight = null; });
   inflight = run;
+  inflightLookup = wantLookup;
   return run;
 }
 

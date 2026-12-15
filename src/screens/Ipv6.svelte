@@ -41,8 +41,14 @@
 
   async function apply(): Promise<boolean> {
     if (!cfg) return false; busy = true;
-    try { await saveIpv6(cfg); orig = JSON.stringify(cfg); toast('IPv6 settings applied'); return true; }
-    catch { toast('Could not apply changes'); return false; }
+    try {
+      await saveIpv6(cfg);
+      await load(); // show what the router now holds before saying it worked (C-13)
+      if (error) return false;
+      toast('IPv6 settings applied');
+      return true;
+    }
+    catch (e) { toast((e instanceof Error && e.message) || 'Could not apply changes', 'error'); return false; }
     finally { busy = false; }
   }
   onDestroy(registerUnsavedGuard({
@@ -64,7 +70,7 @@
     <div class="panel-h">
       <h2>IPv6 Addressing &amp; DNS</h2>
       <span class="statechip {cfg.lanMode === 'disabled' && !cfg.wanEnabled ? 'st-sched' : 'st-ok'}">
-        {cfg.lanMode === 'disabled' ? 'LAN Off' : cfg.lanMode === 'relay' ? 'Relay' : 'Server Active'}
+        {cfg.lanMode === 'disabled' ? 'LAN Off' : cfg.lanMode === 'relay' ? 'Relay' : cfg.lanMode === 'custom' ? 'Custom' : 'Server Active'}
       </span>
     </div>
     <div class="panel-b">
@@ -74,7 +80,7 @@
         <p class="hint" style="margin:0 0 14px">No IPv6 WAN interface (<span class="mono">wan6</span>) is configured, so there's nothing to enable on the internet side here.</p>
       {/if}
       <div class="form-row"><div class="lbl">Hand out IPv6 to devices<Help text="Server: the router advertises IPv6 and runs DHCPv6. Relay: pass the ISP's IPv6 straight through. Off: no IPv6 on the LAN." /></div>
-        <div class="ctl"><select bind:value={cfg.lanMode}><option value="server">Server (recommended)</option><option value="relay">Relay</option><option value="disabled">Off</option></select></div></div>
+        <div class="ctl"><select bind:value={cfg.lanMode}><option value="server">Server (recommended)</option><option value="relay">Relay</option><option value="disabled">Off</option>{#if cfg.lanMode === 'custom'}<option value="custom">Custom (router advertisements and DHCPv6 differ; unchanged)</option>{/if}</select></div></div>
 
       {#if cfg.lanMode === 'server'}
         <div class="form-row" style="align-items:flex-start">

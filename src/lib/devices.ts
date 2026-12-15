@@ -41,9 +41,9 @@ export async function loadReservations(client: UbusClient = defaultUbusClient): 
   const out: Reservation[] = [];
   for (const [id, s] of Object.entries<any>(v)) {
     if (s?.['.type'] !== 'host') continue;
-    const mac = text(s.mac).toUpperCase();
-    if (!mac) continue;
-    out.push({ id, mac, ip: text(s.ip), name: text(s.name) });
+    // `option mac` or `list mac`: one entry per address, all pointing at the same section (C-67).
+    const macs = (Array.isArray(s.mac) ? s.mac : String(s.mac ?? '').split(/\s+/)).map((m: unknown) => String(m).toUpperCase()).filter(Boolean);
+    for (const mac of macs) out.push({ id, mac, ip: text(s.ip), name: text(s.name) });
   }
   return out;
 }
@@ -188,8 +188,11 @@ export async function reserveIp(
     const existing = await loadReservations(client).catch(() => []);
     targetId = existing.find((r) => r.mac.toUpperCase() === macUpper)?.id ?? null;
   }
-  if (targetId) await client.uciSet('dhcp', targetId, v);
-  else await client.uciAdd('dhcp', 'host', undefined, v);
+  if (targetId) {
+    // Updating an existing host: leave `mac` alone, it may be a list of several addresses (C-67).
+    delete v.mac;
+    await client.uciSet('dhcp', targetId, v);
+  } else await client.uciAdd('dhcp', 'host', undefined, v);
   await applyWithVerifiedConfirm({ client, configs: ['dhcp'] });
 }
 
@@ -236,13 +239,25 @@ async function execOnce(command: string, params: string[], client: UbusClient = 
   }
 }
 
-export async function wake(mac: string, iface = 'br-lan', client: UbusClient = defaultUbusClient): Promise<void> {
+/** Bridge device of the LAN interface (`br-lan` unless the user renamed/moved it). */
+async function lanDevice(client: UbusClient): Promise<string> {
+  try {
+    const st = await client.call<{ l3_device?: string; device?: string }>('network.interface.lan', 'status', {}, { retries: 0 });
+    const dev = text(st?.l3_device || st?.device);
+    if (/^[A-Za-z0-9_.:-]{1,15}$/.test(dev)) return dev;
+  } catch { /* fall back */ }
+  return 'br-lan';
+}
+
+export async function wake(mac: string, iface = '', client: UbusClient = defaultUbusClient): Promise<void> {
   const m = mac.trim().toUpperCase();
   if (!isMac(m)) throw new Error('Invalid MAC address');
+  const dev = iface || (await lanDevice(client));
+  // Absolute paths: the rpcd ACL only grants exec for /usr/bin/etherwake and /usr/bin/ether-wake (C-67).
   try {
-    await execOnce('etherwake', ['-i', iface, m], client);
+    await execOnce('/usr/bin/etherwake', ['-i', dev, m], client);
   } catch {
-    await execOnce('ether-wake', ['-i', iface, m], client);
+    await execOnce('/usr/bin/ether-wake', ['-i', dev, m], client);
   }
 }
 

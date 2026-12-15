@@ -21,6 +21,7 @@
   import { signInNodeOrOpenManage } from '../lib/nodeSignIn';
   import type { UbusClient } from '../lib/ubus';
   import { isIpv4 } from '../lib/validate';
+  import { t } from '../lib/i18n';
   import { failText, toast } from '../lib/toast';
 
   const DAY_PILLS = [
@@ -243,9 +244,10 @@
       toast('Enter a Download or Upload Mbps limit, or turn off Bandwidth limit.', 'error');
       return;
     }
-    const targetIp = (row.reservedIp || row.ip || '').trim();
+    // Keyed on the static reservation only: a DHCP lease can move to another device (C-66).
+    const targetIp = (row.reservedIp || '').trim();
     if (bwEnabled && dRes.value != null && !isIpv4(targetIp)) {
-      toast('Download limit requires a known or Static IPv4 address.', 'error');
+      toast(t('devices.bw.needReservation', {}, 'A download limit needs a static IP reservation for this device. Reserve its IP address first.'), 'error');
       return;
     }
     const enabled = bwEnabled;

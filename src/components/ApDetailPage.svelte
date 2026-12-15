@@ -935,6 +935,8 @@
     syncingClock = true;
     try {
       const gw = await readGatewayMainWifiProfile().catch(() => null);
+      // Without the Gateway profile the country would read as empty and be deleted from the beacon's radios.
+      if (!gw) throw new Error('Could not read the Gateway Wi-Fi settings, so nothing was changed.');
       const sysGw = await loadLan().catch(() => null);
       const gwIp = gatewayIp || sysGw?.ipaddr || '';
       await configureBeaconTimeAndCountry(
@@ -1021,6 +1023,8 @@
       const fresh = await checkForUpdate(client());
       updCheck = fresh;
       updCheckedAt = Date.now();
+      if (fresh.problem) throw new Error(fresh.problem);
+      if (fresh.feed === false) throw new Error('The Flux package feed is not configured on this router yet.');
       if (!fresh.items.length) {
         toast(`${beaconLabel} is already up to date.`, 'info');
         return;

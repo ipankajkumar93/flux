@@ -284,3 +284,50 @@
 - **Still open in C-67:** multi-MAC host lists flattened by `reserveIp`, post-save reload skipped / poll wiping drafts, bare `etherwake` vs ACL path, hardcoded br-lan.
 - **Verified:** new tests failed first; `npm test` 325/325; `npm run check` 0/0; lint ratchet clean; build:gz; build:demo.
 - **Suggested commit:** `fix(parental): never leave duplicate Block or schedule rules behind`
+
+## U-M6: shared validators for the remaining Medium/Low fixes
+- **Files:** src/lib/validate.ts (`hostnameProblem`, `isDnsmasqServer`, `isCidr6`, `isSafeUciText`), tests/validate-shared.test.ts (new)
+- **Why:** several findings (C-11 DNS upstreams, C-15 lib validation, C-76 hostname/NTP, S-32 free text) need the same checks; added once here before the per-area fixes so no two changes edit validate.ts at the same time.
+- **Verified:** tests cover valid/invalid cases; `npm test` 328/328; lint ratchet clean.
+- **Suggested commit:** `feat(validate): add hostname, dnsmasq server, IPv6 CIDR and safe UCI text validators`
+
+## U-M7 (Medium/Low, C-08…C-23): network screens and libs
+- **Files:** src/lib/{apMode,lan,ipv6,wan,ddns,dualwan}.ts; src/screens/{AccessPoint,Lan,Ipv6,Wan,Ddns,DualWan}.svelte; tests/g1-network.test.ts (new)
+- **What/why:** AP→Router restores IPv6 (`ip6assign`, ndp) and keeps a CIDR address list (shared `lanAddressWrite`); wired AP with DHCP blocked (the new address can't be confirmed); upstream DNS accepts dnsmasq syntax and keeps the loaded `noresolv`; IPv6 resolves wan6/LAN sections at runtime and shows a Custom mode instead of overwriting mixed RA/DHCPv6; screens re-read before success; validation moved into the libs (`lanProblem`, `wanProblem`, `ddnsProblem`, Dual WAN checks); unique lowercase DDNS names on the real WAN section; "not installed" only on NOT_FOUND; Dual WAN skips dhcpv6 ifaces and has configurable track IPs; WAN warns about external edits and hides LAN ports from the device list; swallowed service errors returned as warnings; WAN reconnect timer cleared.
+- **UNVERIFIED:** `ip6assign` default 60; DHCP wired-AP confirm failing.
+- **Suggested commit:** `fix(network): keep IPv6, address lists and DNS syntax intact; validate in the libs`
+
+## U-M8 (Medium/Low, C-26…C-37): Wi-Fi, Guest, IoT, Extend Wi-Fi, channel scanner
+- **Files:** src/lib/{repeater,wireless,guest,iot,iotModel,wifiNetTx}.ts; src/screens/{ExtendWifi,Wireless,GuestNetwork,IotNetwork,ChannelScanner}.svelte; tests/g2-wifi.test.ts (new)
+- **What/why:** Extend Wi-Fi checks the uplink got an address before "Done"; explicit encryption mapping (802.1X/WEP refused), hidden networks, per-radio results; every wireless tx refuses foreign pending edits; PMF follows encryption; Guest/IoT classified by network; failed reads throw instead of looking empty; width-aware channel scoring and country-gated high channels; radio re-read and changed-fields-only save; EHT320 off on 5 GHz; double-click guards.
+- **UNVERIFIED:** PMF values per encryption.
+- **Suggested commit:** `fix(wifi): honest uplink status, safe classification and no stacking on foreign edits`
+
+## U-M9 (Medium/Low, C-44…C-51): segments and ports
+- **Files:** src/lib/{segments,segmentsModel,vlanAdapters,portView}.ts; src/screens/Segments.svelte; src/components/{SegmentWizard,SegmentMigrationModal,PortRack}.svelte; tests/g3-segments.test.ts (new)
+- **What/why:** segment actions refuse to start while other edits are staged (they used to be discarded); owned sections are set in place so LuCI options survive; fresh re-read before building ops; WAN/VPN subnets in overlap checks; mgmt-VLAN check only on change; DHCP range vs subnet size; failed reads throw; unknown link speed no longer shown as 1G; forward zones resolved; dead code removed.
+- **UNVERIFIED:** shape of `uci changes`; netifd on `set` of a zone network list.
+- **Suggested commit:** `fix(segments): never drop other staged edits and keep LuCI options on edit`
+
+## U-M10 (Medium/Low, C-55…C-60, C-77, parts of C-51/C-75): overview, fleet, health
+- **Files:** src/lib/{update,timeSync,audit,fleet,meshSync,net,doctor}.ts; src/components/ApDetailPage.svelte; src/screens/{ConfigHealth,NetworkMap,Beacons}.svelte; tests/g4-fleet-health.test.ts (new)
+- **What/why:** Gateway update held after a failed node update (override available); beacon clock/country sync aborts on failed reads; Config Health confirms what each fix changes and reports per-fix failures; Network Map poll single-flight with stale results dropped; failed beacon batch shown as unreachable; beacon removal reports a failed Gateway side; physical ports found by netifd type, not name; exec reply without a code is not success.
+- **UNVERIFIED:** netifd `type`/`devtype` values; `rc init firewall reload`.
+- **Suggested commit:** `fix(fleet): hold the Gateway after failed node updates and stop reporting failures as success`
+
+## U-M11 (Medium/Low, C-64…C-70): firewall, VPN, bandwidth, devices, services
+- **Files:** src/lib/{firewall,vpn,bandwidth,devices,parental,upnp,protection,qos}.ts; src/screens/{Firewall,PortForwarding,Dmz,Vpn,Devices}.svelte; src/components/DeviceDrawer.svelte; tests/g5-security-traffic.test.ts (new)
+- **What/why:** rule reorder sends the full section order so Block/Parental rules keep their place; WireGuard import keeps PSK/DNS/all peers and never overwrites existing names; server rule uses real zones; download limits need a reservation and the .nft file is written only after the apply is confirmed; multi-MAC hosts survive; Wake-on-LAN uses the ACL'd absolute paths and the real LAN device; post-save reloads forced; service errors surfaced; QoS no `eth1` guess; adblock file name detected.
+- **UNVERIFIED:** `.index` in `uci get`; `preshared_key`/`dns` option names; `uci order` semantics; adblock file name.
+- **Suggested commit:** `fix(security): keep rule order, stop VPN overwrites and duplicate hosts, surface service errors`
+
+## U-M12 (Medium/Low, C-74…C-79): system, software, USB, services
+- **Files:** src/lib/{firmware,system,software,services,usb,monitor}.ts; src/screens/{Services,Software,Administration,SetupWizard,UsbApps,SystemLog,SpeedUptime}.svelte; tests/g6-system.test.ts (new)
+- **What/why:** reboot overlay only after the call succeeds, fallback only when denied/missing; backup archive always removed from /tmp; apk names like `kmod-8021q` parsed correctly, a timed-out install confirmed from the package list; hostname/NTP/SSH port validated in the lib, SSH changes applied with rollback; LED night mode restores triggers; SMB share read-only by default with an explicit opt-in to writes; one crontab writer; log poll guard; service actions re-checked.
+- **UNVERIFIED:** SSH confirm checks the web UI, not the SSH port; `flux_prev_*` LED options ignored by LuCI.
+- **Suggested commit:** `fix(system): safe reboot/backup, correct apk parsing, validated system settings, read-only SMB by default`
+
+## U-M13: integration of U-M7…U-M12
+- **Files:** src/lib/i18n.ts (16 keys), src/app.css (`t-unknown` port tier), openwrt/files/usr/share/rpcd/acl.d/flux.json (`/etc/adblock/adblock.blocklist` read+write, **approved by the user 2026-12-15**), src/lib/system.ts + src/screens/Administration.svelte (hostname checked only when changed, so a LuCI name with `_` doesn't block a time-zone save), src/screens/Software.svelte ("Update Gateway anyway", Gateway only), src/components/SegmentWizard.svelte + src/screens/Segments.svelte (shadowed names removed), tests updated to the new contract: network-lan-wan (noresolv kept), user-fixes-1213 (WAN checks in lib), wireless-mesh-ap (per-radio scan results), devices-security + security-devices-vpn (absolute etherwake paths), segments-overhaul + g3 (pattern), g4 C-60 test rewritten (it could not fail), g6 + g4 tests added.
+- **Verified (all units together):** every new test run against the pre-fix code in a scratch copy: all fail except 3 safety-net tests (C-28 revert x2, C-47 deletes still happen) whose fixes are covered by other tests; `npm test` 406/406; `npm run check` 0/0; lint ratchet clean for U-M7…U-M13 and the new test files; build:gz 489.3 KB; build:demo; headless tour 47/47 screens, no errors.
+- **Suggested commit:** `chore(audit): integrate Phase 3 Medium/Low fixes (i18n, ACL, tests)`

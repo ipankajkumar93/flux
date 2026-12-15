@@ -1,0 +1,344 @@
+// Phase 3 correctness fixes for the network group (C-08 ... C-22): AP mode, LAN/DNS, IPv6, WAN, DDNS, Dual WAN.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createMockRouter, ubusError } from './helpers/mockRouter';
+import {
+  applyRouterMode,
+  applyWiredAp,
+  finalizeApServices,
+  loadApState,
+  wiredApAddressProblem
+} from '../src/lib/apMode';
+import { saveDnsCfg, saveLan, addLocalDomain, lanProblem, type DnsCfg } from '../src/lib/lan';
+import { loadIpv6, saveIpv6 } from '../src/lib/ipv6';
+import { stageWan, wanDeviceChoices, wanProblem, type WanCfg } from '../src/lib/wan';
+import { addDdns, loadDdns, setDdnsEnabled, ddnsProblem } from '../src/lib/ddns';
+import { loadDualWan, saveDualWan } from '../src/lib/dualwan';
+
+const src = (f: string) => readFileSync(f, 'utf8');
+
+const apNetwork = (lan: Record<string, unknown>) => ({
+  cfg_br: { '.type': 'device', name: 'br-lan', type: 'bridge', ports: ['lan1', 'lan2'] },
+  lan: { '.type': 'interface', proto: 'static', device: 'br-lan', ...lan },
+  wan: { '.type': 'interface', proto: 'dhcp', device: 'eth1' },
+  wan6: { '.type': 'interface', proto: 'dhcpv6' }
+});
+
+// C-08: AP mode removed ip6assign and set ndp=disabled; Router mode never put them back.
+test('C-08 Router mode restores ip6assign and clears ndp that AP mode changed', async () => {
+  const router = createMockRouter({
+    uci: {
+      network: apNetwork({ ipaddr: '192.168.1.2', netmask: '255.255.255.0' }),
+      dhcp: { lan: { '.type': 'dhcp', ignore: '1', ra: 'disabled', dhcpv6: 'disabled', ndp: 'disabled' } }
+    },
+    handlers: { 'rc.list': () => ({}), 'network.interface.dump': () => ({ interface: [] }) }
+  });
+  try {
+    const st = await loadApState();
+    await applyRouterMode(st, '192.168.1.1', '255.255.255.0');
+    assert.equal(router.uci.network.lan.ip6assign, '60');
+    assert.equal(router.uci.dhcp.lan.ndp, undefined);
+    assert.equal(router.uci.dhcp.lan.ra, 'server');
+  } finally {
+    router.restore();
+  }
+});
+
+// C-09: Router mode flattened the 25.12 CIDR list to ipaddr+netmask.
+test('C-09 Router mode keeps the CIDR address list (extra LAN addresses survive)', async () => {
+  const router = createMockRouter({
+    uci: {
+      network: apNetwork({ ipaddr: ['192.168.1.2/24', '10.9.9.1/24'] }),
+      dhcp: { lan: { '.type': 'dhcp', ignore: '1' } }
+    },
+    handlers: { 'rc.list': () => ({}), 'network.interface.dump': () => ({ interface: [] }) }
+  });
+  try {
+    const st = await loadApState();
+    await applyRouterMode(st, '192.168.1.1', '255.255.255.0');
+    assert.deepEqual(router.uci.network.lan.ipaddr, ['192.168.1.1/24', '10.9.9.1/24']);
+    assert.equal(router.uci.network.lan.netmask, undefined);
+  } finally {
+    router.restore();
+  }
+});
+
+// C-10: a wired-AP change to an automatic address cannot be confirmed.
+test('C-10 Wired AP with an automatic address is blocked with a message', () => {
+  assert.match(wiredApAddressProblem('dhcp'), /fixed IP/i);
+  assert.equal(wiredApAddressProblem('static'), '');
+  const ap = src('src/screens/AccessPoint.svelte');
+  assert.ok(
+    /async function submitWired\(\)[\s\S]*?wiredApAddressProblem\(lanProto\)[\s\S]*?await applyWiredAp\(/.test(ap)
+  );
+});
+
+// C-11: noresolv was forced on and only plain IPv4 servers were accepted.
+test('C-11 saveDnsCfg keeps the loaded noresolv and accepts dnsmasq server syntax', async () => {
+  const router = createMockRouter({ uci: { dhcp: { cfg01: { '.type': 'dnsmasq', noresolv: '0' } } } });
+  const base: DnsCfg = {
+    id: 'cfg01',
+    domain: 'lan',
+    rebindProtection: true,
+    boguspriv: true,
+    authoritative: false,
+    logqueries: false,
+    servers: ['127.0.0.1#5053', '/corp.example/10.0.0.53', '2606:4700:4700::1111'],
+    noresolv: false
+  };
+  try {
+    await saveDnsCfg(base);
+    assert.equal(router.uci.dhcp.cfg01.noresolv, '0');
+    assert.deepEqual(router.uci.dhcp.cfg01.server, base.servers);
+    await saveDnsCfg({ ...base, noresolv: true, servers: ['1.1.1.1'] });
+    assert.equal(router.uci.dhcp.cfg01.noresolv, '1');
+    await assert.rejects(() => saveDnsCfg({ ...base, servers: ['1.1.1.1; reboot'] }), /not a valid DNS/);
+    const lan = src('src/screens/Lan.svelte');
+    assert.ok(lan.includes('validate={isDnsmasqServer}') && lan.includes('!isDnsmasqServer(s)'));
+  } finally {
+    router.restore();
+  }
+});
+
+// C-12: hardcoded section names, guessed defaults on a failed read, RA and DHCPv6 merged.
+test('C-12 IPv6 resolves its sections, fails on a read error and keeps RA/DHCPv6 separate', async () => {
+  const router = createMockRouter({
+    uci: {
+      network: { wan_v6: { '.type': 'interface', proto: 'dhcpv6' } },
+      dhcp: { lan_dhcp: { '.type': 'dhcp', interface: 'lan', ra: 'server', dhcpv6: 'hybrid' } }
+    }
+  });
+  try {
+    const cfg = await loadIpv6();
+    assert.equal(cfg.hasWan6, true);
+    assert.equal(cfg.lanMode, 'custom');
+    await saveIpv6({ ...cfg, wanEnabled: false });
+    assert.equal(router.uci.network.wan_v6.disabled, '1');
+    assert.equal(router.uci.dhcp.lan_dhcp.dhcpv6, 'hybrid'); // untouched
+    assert.equal(router.uci.dhcp.lan_dhcp.ra, 'server');
+    await saveIpv6({ ...cfg, lanMode: 'relay' });
+    assert.equal(router.uci.dhcp.lan_dhcp.ra, 'relay');
+    assert.equal(router.uci.dhcp.wan_v6.master, '1');
+    router.handlers['uci.get'] = () => ubusError(7);
+    await assert.rejects(() => loadIpv6());
+    await assert.rejects(() => saveIpv6({ ...cfg, lanMode: 'server' }));
+  } finally {
+    router.restore();
+  }
+});
+
+// C-13 / C-14 / C-21: screens (no component test setup, source-level checks).
+test('C-13/C-14/C-21 screens re-read before success, show the real error and clean up', () => {
+  const ipv6 = src('src/screens/Ipv6.svelte');
+  assert.ok(/await saveIpv6\(cfg\);\s*await load\(\)/.test(ipv6) && ipv6.includes('e.message'));
+  const dual = src('src/screens/DualWan.svelte');
+  assert.ok(dual.indexOf('await load()') < dual.indexOf("toast(mode === 'off'"));
+  const ddns = src('src/screens/Ddns.svelte');
+  assert.ok(ddns.indexOf('await load()') < ddns.indexOf("toast('DDNS entry added')"));
+  assert.ok(/onKeep: \(\) => \{[\s\S]*?void load\(\)/.test(src('src/screens/Lan.svelte')));
+  const wan = src('src/screens/Wan.svelte');
+  assert.ok(wan.includes('clearTimeout(reconnectTimer)') && wan.includes('if (!dirty) void load()'));
+  assert.ok(wan.includes("getExternalConflictWarning(['network'])"));
+});
+
+// C-15: the checks were only in the screens.
+test('C-15 libs reject invalid input themselves', async () => {
+  const router = createMockRouter({
+    uci: {
+      network: {
+        lan: { '.type': 'interface', proto: 'static', ipaddr: '192.168.1.1', netmask: '255.255.255.0' },
+        wan: { '.type': 'interface', proto: 'dhcp' }
+      },
+      dhcp: { lan: { '.type': 'dhcp', start: '100', limit: '150', leasetime: '12h' } },
+      ddns: {},
+      mwan3: {}
+    },
+    handlers: {
+      'network.interface.dump': () => ({ interface: [] }),
+      'flux.mesh.status': () => ({ role: 'standalone' })
+    }
+  });
+  const lan = {
+    ipaddr: '192.168.9.1',
+    netmask: '255.255.255.0',
+    dhcp: true,
+    start: '100',
+    limit: '150',
+    leasetime: '12h',
+    dhcpDnsOption: ''
+  };
+  const wan: WanCfg = {
+    proto: 'static',
+    username: '',
+    password: '',
+    ipaddr: 'x',
+    netmask: '255.255.255.0',
+    gateway: '1.2.3.4',
+    peerdns: true,
+    dns: '',
+    device: 'eth1',
+    vlanId: '',
+    macaddr: '',
+    mtu: ''
+  };
+  try {
+    assert.ok(lanProblem({ ...lan, ipaddr: 'nope' }));
+    await assert.rejects(() => saveLan({ ...lan, leasetime: '12 hours' }), /Lease time/);
+    await assert.rejects(() => addLocalDomain('bad host!', '1.2.3.4'));
+    assert.ok(wanProblem(wan));
+    await assert.rejects(() => stageWan(wan), /valid IP address/);
+    await assert.rejects(() => stageWan({ ...wan, proto: 'dhcp', mtu: '12' }), /MTU/);
+    assert.ok(ddnsProblem({ name: '', provider: 'duckdns.org', hostname: 'not a host', username: '', password: '' }));
+    await assert.rejects(() =>
+      addDdns({ name: '', provider: 'duckdns.org', hostname: 'host;rm', username: '', password: '' })
+    );
+    await assert.rejects(() => setDdnsEnabled('bad id!', true));
+    await assert.rejects(() => saveDualWan('failover', 'wan', 'wan'), /different/);
+    await assert.rejects(() => saveDualWan('failover', 'wan', 'b ad'), /Invalid interface/);
+    await assert.rejects(
+      () => saveDualWan('failover', 'wan', 'wanb', { trackIps: ['8.8.8.8', 'zzz'] }),
+      /health-check/
+    );
+    assert.ok(!router.calls.some((c) => c.object === 'uci' && c.method === 'apply'));
+  } finally {
+    router.restore();
+  }
+});
+
+// C-16: section name from the hostname could be uppercase or a duplicate; interface hardcoded to wan.
+test('C-16 addDdns lowercases, never overwrites, and uses the resolved WAN section', async () => {
+  const router = createMockRouter({
+    uci: {
+      network: { lan: { '.type': 'interface', proto: 'static' }, uplink: { '.type': 'interface', proto: 'dhcp' } },
+      ddns: {}
+    },
+    handlers: { 'network.interface.dump': () => ({ interface: [] }) }
+  });
+  try {
+    const d = { name: '', provider: 'duckdns.org', hostname: 'Home.DuckDNS.org', username: 'u', password: 'p' };
+    await addDdns(d);
+    await addDdns(d);
+    assert.deepEqual(Object.keys(router.uci.ddns).sort(), ['home_duckdns_org', 'home_duckdns_org_2']);
+    assert.equal(router.uci.ddns.home_duckdns_org.interface, 'uplink');
+    assert.equal(router.uci.ddns.home_duckdns_org.ip_network, 'uplink');
+  } finally {
+    router.restore();
+  }
+});
+
+// C-17: any read error was reported as "not installed".
+test('C-17 DDNS / Dual WAN report real read errors instead of "not installed"', async () => {
+  const router = createMockRouter({ uci: { network: { wan: { '.type': 'interface', proto: 'dhcp' } } } });
+  try {
+    assert.equal((await loadDdns()).installed, false);
+    assert.equal((await loadDualWan()).installed, false);
+    router.handlers['uci.get'] = () => ubusError(6);
+    await assert.rejects(() => loadDdns());
+    await assert.rejects(() => loadDualWan());
+  } finally {
+    router.restore();
+  }
+});
+
+// C-18: dhcpv6 interfaces offered with family ipv4; track IPs fixed.
+test('C-18 Dual WAN excludes IPv6 interfaces and uses configurable health-check addresses', async () => {
+  const router = createMockRouter({
+    uci: {
+      network: {
+        wan: { '.type': 'interface', proto: 'dhcp' },
+        wanb: { '.type': 'interface', proto: 'dhcp' },
+        wan6: { '.type': 'interface', proto: 'dhcpv6' }
+      },
+      mwan3: {}
+    }
+  });
+  try {
+    const st = await loadDualWan();
+    assert.deepEqual(
+      st.candidates.map((c) => c.name),
+      ['wan', 'wanb']
+    );
+    await saveDualWan('failover', 'wan', 'wanb', { trackIps: ['9.9.9.9', '2606:4700:4700::1111'] });
+    assert.deepEqual(router.uci.mwan3.wan.track_ip, ['9.9.9.9', '2606:4700:4700::1111']);
+    assert.equal((await loadDualWan()).trackIps, '9.9.9.9 2606:4700:4700::1111');
+  } finally {
+    router.restore();
+  }
+});
+
+// C-19: device picker allowed the LAN bridge and its ports.
+test('C-19 WAN device choices exclude the LAN bridge and its ports', () => {
+  const net = {
+    lan: { '.type': 'interface', device: 'br-lan' },
+    br: { '.type': 'device', name: 'br-lan', ports: ['lan1', 'lan2'] }
+  };
+  assert.deepEqual(wanDeviceChoices(['br-lan', 'lan1', 'eth1', 'eth2'], net, 'eth1'), ['eth1', 'eth2']);
+  assert.deepEqual(wanDeviceChoices(['lan1'], net, 'lan1'), ['lan1']); // the current device is never hidden
+});
+
+// C-20: service failures were swallowed.
+test('C-20 service and restart failures come back as warnings', async () => {
+  const router = createMockRouter({
+    uci: {
+      network: { wan: { '.type': 'interface', proto: 'dhcp' }, wanb: { '.type': 'interface', proto: 'dhcp' } },
+      mwan3: {}
+    }
+  });
+  try {
+    router.handlers['rc.init'] = () => ubusError(6);
+    const w = await finalizeApServices(true);
+    assert.equal(w.length, 4);
+    assert.match(w[0]!, /odhcpd/);
+    assert.deepEqual(await finalizeApServices(false), []);
+    router.handlers['file.exec'] = () => ubusError(6);
+    const dw = await saveDualWan('failover', 'wan', 'wanb');
+    assert.match(dw[0]!, /mwan3 did not restart/);
+  } finally {
+    router.restore();
+  }
+});
+
+// C-22: hardcoded mobility domain.
+test('C-22 fast roaming reuses the mobility domain a radio already has', async () => {
+  const router = createMockRouter({
+    uci: {
+      network: apNetwork({ ipaddr: '192.168.1.1', netmask: '255.255.255.0' }),
+      dhcp: { lan: { '.type': 'dhcp' } },
+      wireless: {
+        radio0: { '.type': 'wifi-device' },
+        w0: {
+          '.type': 'wifi-iface',
+          device: 'radio0',
+          mode: 'ap',
+          ssid: 'Main',
+          encryption: 'sae-mixed',
+          key: 'x',
+          mobility_domain: 'abcd'
+        }
+      }
+    },
+    handlers: { 'rc.list': () => ({}), 'network.interface.dump': () => ({ interface: [] }) }
+  });
+  try {
+    const st = await loadApState();
+    await applyWiredAp({
+      state: st,
+      lanProto: 'static',
+      lanIp: '192.168.1.2',
+      lanNetmask: '255.255.255.0',
+      lanGateway: '',
+      lanDns: '',
+      includeWanPort: false,
+      disableServices: false,
+      syncWifi: true,
+      wifiSsid: 'Main',
+      wifiEncryption: 'sae-mixed',
+      wifiKey: 'ValidPass12!',
+      fastRoaming: true
+    });
+    assert.equal(router.uci.wireless.w0.mobility_domain, 'abcd');
+  } finally {
+    router.restore();
+  }
+});

@@ -58,7 +58,7 @@ function collectQosDevices(wanDevice: string, current: string, liveNames: string
 
 export async function loadQos(): Promise<QosState> {
   const [wanDevice, devList, rcList] = await Promise.all([
-    getWan().then((w) => w.device || 'eth1').catch(() => 'eth1'),
+    getWan().then((w) => w.device || '').catch(() => ''),
     getDevices().then((ds) => ds.map((d) => d.name)).catch(() => [] as string[]),
     call<Record<string, any>>('rc', 'list', {}).catch(() => ({} as Record<string, any>))
   ]);
@@ -123,19 +123,24 @@ export async function saveQos(q: QosQueue): Promise<void> {
     enabled: q.enabled ? '1' : '0',
     download: mbpsToKbit(q.downMbps),
     upload: mbpsToKbit(q.upMbps),
-    qdisc: 'cake',
     script: q.script,
     linklayer
   };
   if (linklayer !== 'none' && ohNum) values.overhead = ohNum;
+  if (!q.interface.trim()) throw new Error('Choose the WAN interface to shape first.');
 
   if (q.id) {
     await uciSet('sqm', q.id, values);
-    if (linklayer === 'none' || !ohNum) await uciDelete('sqm', q.id, 'overhead').catch(() => {});
+    if (linklayer === 'none' || !ohNum) await uciDelete('sqm', q.id, 'overhead');
   } else {
-    await uciAdd('sqm', 'queue', undefined, values);
+    await uciAdd('sqm', 'queue', undefined, { ...values, qdisc: 'cake' }); // an existing queue keeps its own qdisc
   }
   await applyWithVerifiedConfirm({ configs: ['sqm'] });
   // Restart the shaper so the new rates take effect immediately.
-  await call('file', 'exec', { command: '/etc/init.d/sqm', params: ['restart'] }).catch(() => {});
+  try {
+    const r = await call<{ code?: number }>('file', 'exec', { command: '/etc/init.d/sqm', params: ['restart'] });
+    if (r && typeof r.code === 'number' && r.code !== 0) throw new Error(`exit ${r.code}`);
+  } catch (e) {
+    throw Object.assign(new Error(`Settings saved, but the sqm service did not restart: ${e instanceof Error ? e.message : String(e)}`), { cause: e });
+  }
 }

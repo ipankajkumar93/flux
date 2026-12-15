@@ -1,6 +1,8 @@
 import { call, callBatch, defaultUbusClient, setVolatileGatewayPassword, uciGet, uciSet, uciAdd, uciDelete, uciApply, uciApplyRollback, UbusError, type UbusClient } from './ubus';
 import { rebootingState } from './stores';
 import { applyWithVerifiedConfirm } from './confirm';
+import { editCrontab, replaceMarkedCronLines } from './services';
+import { hostnameProblem, isHostnameOrIp, isIntIn } from './validate';
 
 export interface SysCfg { id: string; hostname: string; timezone: string; zonename: string; }
 export interface TzEntry { zonename: string; timezone: string; }
@@ -23,6 +25,12 @@ export async function saveSystem(c: SysCfg, client: UbusClient = defaultUbusClie
 
 /** Stages hostname and time zone without applying (callers batch them into one apply). */
 export async function stageSystem(c: SysCfg, client: UbusClient = defaultUbusClient): Promise<void> {
+  // Check the name only when it changes: a name set in LuCI (e.g. with '_') must not block a time-zone save.
+  const cur = await client
+    .call<{ values?: { hostname?: unknown } }>('uci', 'get', { config: 'system', section: c.id })
+    .catch(() => null); // unreadable: validate as if new
+  const bad = cur?.values?.hostname === c.hostname ? '' : hostnameProblem(c.hostname);
+  if (bad) throw new Error(bad);
   await client.uciSet('system', c.id, { hostname: c.hostname, timezone: c.timezone, zonename: c.zonename });
 }
 
@@ -32,12 +40,22 @@ export async function setPassword(password: string, client: UbusClient = default
 }
 
 export async function reboot(reason = 'Rebooting router…', client: UbusClient = defaultUbusClient): Promise<void> {
-  if (!client.targetIp) rebootingState.set({ active: true, startedAt: Date.now(), reason });
+  const showOverlay = () => { if (!client.targetIp) rebootingState.set({ active: true, startedAt: Date.now(), reason }); };
   try {
     // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","system","reboot",{}]}'
     await client.call('system', 'reboot', {}, { retries: 0 });
-  } catch {
-    await client.call('file', 'exec', { command: '/sbin/reboot' }, { retries: 0 });
+    showOverlay();
+    return;
+  } catch (e) {
+    // Fallback only when system.reboot itself is missing or denied (3 method not found, 4 not found, 6 denied).
+    if (e instanceof UbusError && [3, 4, 6].includes(e.code)) {
+      await client.call('file', 'exec', { command: '/sbin/reboot' }, { retries: 0 });
+      showOverlay();
+      return;
+    }
+    // No answer (-1) or timeout (7): the router may already be going down, so show the overlay.
+    if (e instanceof UbusError && (e.code === -1 || e.code === 7)) { showOverlay(); return; }
+    throw e; // a real refusal stays visible (no overlay was set)
   }
 }
 
@@ -134,6 +152,8 @@ export async function loadNtp(client: UbusClient = defaultUbusClient): Promise<{
 }
 
 export async function saveNtp(enabled: boolean, servers: string[]): Promise<void> {
+  const bad = servers.find((v) => !isHostnameOrIp(v));
+  if (bad !== undefined) throw new Error(`"${bad}" is not a valid NTP server name or address.`);
   await uciSet('system', 'ntp', { enabled: enabled ? '1' : '0', server: servers });
   await uciApply();
 }
@@ -188,6 +208,8 @@ export function sshLockoutProblem(c: Pick<SshCfg, 'passwordAuth' | 'rootPassword
 export async function saveSsh(c: SshCfg): Promise<void> {
   const problem = sshLockoutProblem(c);
   if (problem) throw new Error(problem);
+  const port = c.port.trim() || '22';
+  if (!isIntIn(port, 1, 65535)) throw new Error('SSH port must be between 1 and 65535.');
   // Keys first: password login is only switched off once the keys that replace it are on disk.
   try {
     await call('file', 'write', { path: '/etc/dropbear/authorized_keys', data: c.keys, mode: 0o600 });
@@ -195,11 +217,12 @@ export async function saveSsh(c: SshCfg): Promise<void> {
     throw new Error(`Could not write the SSH keys (${e?.message || 'router error'}); nothing was changed.`);
   }
   await uciSet('dropbear', c.id, {
-    Port: c.port.trim() || '22',
+    Port: port,
     PasswordAuth: c.passwordAuth ? 'on' : 'off',
     RootPasswordAuth: c.rootPasswordAuth ? 'on' : 'off'
   });
-  await uciApply();
+  // Rollback-protected (C-76): a bad port/auth change reverts by itself if the router stops answering.
+  await applyWithVerifiedConfirm({ configs: ['dropbear'] });
   try {
     await call('rc', 'init', { name: 'dropbear', action: 'restart' });
   } catch (e: any) {
@@ -716,6 +739,8 @@ export async function saveLed(led: LedCfg): Promise<void> {
     await uciDelete('system', led.id, 'delayon').catch(() => {});
     await uciDelete('system', led.id, 'delayoff').catch(() => {});
   }
+  await uciDelete('system', led.id, LED_PREV_TRIGGER);
+  await uciDelete('system', led.id, LED_PREV_DEFAULT);
   await uciApply();
   await restartLedService();
 }
@@ -735,12 +760,35 @@ export async function deleteLed(id: string): Promise<void> {
   await restartLedService();
 }
 
+// Night mode remembers each LED's trigger in these options so turning the LEDs back on restores it.
+const LED_PREV_TRIGGER = 'flux_prev_trigger';
+const LED_PREV_DEFAULT = 'flux_prev_default';
+
 export async function setAllLeds(on: boolean): Promise<void> {
-  const leds = await loadLeds();
-  for (const l of leds) {
-    await uciSet('system', l.id, { trigger: on ? 'default-on' : 'none', default: on ? '1' : '0' });
+  const r = await uciGet('system').catch(() => ({ values: {} }));
+  const values = ((r as { values?: Record<string, Record<string, unknown>> })?.values ?? {});
+  let changed = false;
+  for (const [id, s] of Object.entries(values)) {
+    if (s?.['.type'] !== 'led') continue;
+    const trigger = String(s.trigger || 'default-on');
+    if (on) {
+      const prev = String(s[LED_PREV_TRIGGER] ?? '');
+      if (prev) {
+        await uciSet('system', id, { trigger: prev, default: s[LED_PREV_DEFAULT] === '0' ? '0' : '1' });
+        await uciDelete('system', id, LED_PREV_TRIGGER);
+        await uciDelete('system', id, LED_PREV_DEFAULT);
+      } else {
+        await uciSet('system', id, { trigger: 'default-on', default: '1' }); // nothing remembered (older night mode)
+      }
+    } else {
+      if (trigger !== 'none' && !s[LED_PREV_TRIGGER]) {
+        await uciSet('system', id, { [LED_PREV_TRIGGER]: trigger, [LED_PREV_DEFAULT]: s.default === '0' ? '0' : '1' });
+      }
+      await uciSet('system', id, { trigger: 'none', default: '0' });
+    }
+    changed = true;
   }
-  if (leds.length) {
+  if (changed) {
     await uciApply();
     await restartLedService();
   }
@@ -777,18 +825,15 @@ export async function loadRebootSchedule(): Promise<RebootSchedule> {
 }
 
 export async function saveRebootSchedule(s: RebootSchedule): Promise<void> {
-  const kept = (await readCron())
-    .split('\n')
-    .filter((l) => l.trim() && !l.includes(CRON_MARK));
+  const lines: string[] = [];
   if (s.enabled) {
     const min = Math.min(59, Math.max(0, Math.trunc(Number(s.minute) || 0)));
     const hr = Math.min(23, Math.max(0, Math.trunc(Number(s.hour) || 0)));
     const dow = /^[0-6]$/.test(String(s.day)) ? String(s.day) : '*';
-    kept.push(`${min} ${hr} * * ${dow} /sbin/reboot ${CRON_MARK}`);
+    lines.push(`${min} ${hr} * * ${dow} /sbin/reboot ${CRON_MARK}`);
   }
-  await call('file', 'write', { path: CRON_PATH, data: kept.join('\n') + '\n', mode: 0o600 });
-  await call('file', 'exec', { command: '/etc/init.d/cron', params: ['enable'] }).catch(() => {});
-  await call('file', 'exec', { command: '/etc/init.d/cron', params: ['restart'] }).catch(() => {});
+  // Shared crontab writer (C-79): one re-read, only the marker line changes.
+  await editCrontab((cur) => replaceMarkedCronLines(cur, [CRON_MARK], lines));
 }
 
 // ---- Default page: make http://router/ open Flux ----------------------

@@ -104,8 +104,12 @@
   let addName = '';
   let unreserveTarget: DeviceRow | null = null;
 
-  async function load(silent = false) {
-    if (silent && (loading || refreshing)) return;
+  // A poll skips while a load is running, but a reload after a save (force) must not be skipped, and only
+  // the newest load may write the screen so an older poll cannot show stale rows (C-67).
+  let loadSeq = 0;
+  async function load(silent = false, force = false) {
+    if (silent && !force && (loading || refreshing)) return;
+    const seq = ++loadSeq;
     if (!silent) loading = true;
     else refreshing = true;
     try {
@@ -115,9 +119,17 @@
       ]);
       // Limits live on whichever router forwards each device (lib/controlPlacement.ts): read them all.
       controls = await loadFleetControls(snap.gatewayIp, snap.beacons).catch(() => controls);
+      if (seq !== loadSeq) return;
       const maps = limitMaps(controls);
+      const prevRows = rows;
       // Devices a Monitored AP routes take their static IP + name from that AP's DHCP.
-      rows = withNodeReservations(snap.devices, controls, snap.gatewayIp).map((d) => ({ ...d, blocked: Boolean(maps.blockedByMac[d.mac.toUpperCase()]) }));
+      rows = withNodeReservations(snap.devices, controls, snap.gatewayIp).map((d) => {
+        const row = { ...d, blocked: Boolean(maps.blockedByMac[d.mac.toUpperCase()]) };
+        // A poll must not wipe a static IP the user is typing; a forced (post-save) reload takes fresh data.
+        const old = force ? undefined : prevRows.find((p) => p.mac === row.mac);
+        if (old && old.draftIp !== (old.reservedIp ?? old.ip) && old.reservedIp === row.reservedIp) row.draftIp = old.draftIp;
+        return row;
+      });
       beacons = snap.beacons;
       gatewayIp = snap.gatewayIp;
       selfLabel = snap.selfLabel;
@@ -372,7 +384,7 @@
     const client = writableRouter(r);
     if (!client) return;
     busy = r.mac;
-    try { await reserveIp(r.mac, ip, r.name, r.reserveId, client); toast(`Static IP ${ip} set for ${r.name}`); notifyOtherScreens(); await load(true); }
+    try { await reserveIp(r.mac, ip, r.name, r.reserveId, client); toast(`Static IP ${ip} set for ${r.name}`); notifyOtherScreens(); await load(true, true); }
     catch (e) { toast(failText('Could not set the static IP', e), 'error'); }
     finally { busy = ''; }
   }
@@ -381,7 +393,7 @@
     const client = writableRouter(r);
     if (!client) return;
     busy = r.mac;
-    try { await removeReservation(r.reserveId, client); toast(`Static IP removed for ${r.name}`, 'info'); notifyOtherScreens(); await load(true); }
+    try { await removeReservation(r.reserveId, client); toast(`Static IP removed for ${r.name}`, 'info'); notifyOtherScreens(); await load(true, true); }
     catch (e) { toast(failText('Could not remove the static IP', e), 'error'); }
     finally { busy = ''; }
   }
@@ -395,7 +407,7 @@
     const mac = r.mac.toUpperCase();
     const target = deviceTarget(mac, controls, r, gatewayIp);
     const gate = deviceGate(target, { nodes: beacons, auth: $beaconAuthStates, nameOf: $nodeNameOf });
-    if (!gate.ok) { toast(gate.reason, 'error'); await load(true); return; }
+    if (!gate.ok) { toast(gate.reason, 'error'); await load(true, true); return; }
     const current = limitsAt(controls, targetOwner(target, gatewayIp), mac);
     const next = !current.blocked;
     busy = r.mac;
@@ -404,18 +416,18 @@
       toast(next ? `${r.name} blocked from the internet` : `${r.name} unblocked`);
       notifyOtherScreens();
     } catch (e: any) { toast(e?.message ? `Could not change the block setting: ${e.message}` : 'Could not change the block setting', 'error'); }
-    finally { busy = ''; await load(true); }
+    finally { busy = ''; await load(true, true); }
   }
   async function doWake(r: DeviceRow) {
     busy = r.mac;
     try { await wake(r.mac); toast(`Wake signal sent to ${r.name}`); }
-    catch { toast('Could not wake device — install the "etherwake" package', 'error'); }
+    catch (e) { toast(failText('Could not wake the device (the "etherwake" package must be installed)', e), 'error'); }
     finally { busy = ''; }
   }
   async function doKick(r: FleetDeviceRow) {
     if (!r.ifname) return;
     busy = r.mac;
-    try { await kickClient(r.ifname, r.mac, clientForAp(r.apIp, gatewayIp)); toast(`Disconnected ${r.name} from Wi-Fi`); await load(true); }
+    try { await kickClient(r.ifname, r.mac, clientForAp(r.apIp, gatewayIp)); toast(`Disconnected ${r.name} from Wi-Fi`); await load(true, true); }
     catch { toast('Could not disconnect Wi-Fi client', 'error'); }
     finally { busy = ''; }
   }
@@ -424,7 +436,7 @@
     busy = r.mac;
     const client = writableRouter(r);
     if (!client) { busy = ''; return; }
-    try { await renameDevice(r.mac, draftName, r.reserveId, client); editing = ''; toast('Device renamed'); notifyOtherScreens(); await load(true); }
+    try { await renameDevice(r.mac, draftName, r.reserveId, client); editing = ''; toast('Device renamed'); notifyOtherScreens(); await load(true, true); }
     catch (e) { toast(failText('Could not rename the device', e), 'error'); }
     finally { busy = ''; }
   }
@@ -438,7 +450,7 @@
       toast('Static device added');
       showAdd = false; addMac = ''; addIp = ''; addName = '';
       notifyOtherScreens();
-      await load(true);
+      await load(true, true);
     } catch { toast('Could not add static device', 'error'); }
     finally { busy = ''; }
   }

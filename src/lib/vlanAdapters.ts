@@ -24,6 +24,8 @@ export interface SwitchInventory {
   mainLanDevice: string;   // current device on main LAN (e.g. 'br-lan' or 'br-lan.1')
   mainLanPorts: string[];  // physical ports on main bridge
   mgmtVlanId: number | null;
+  /** DSA: other interfaces sitting directly on the flat bridge; they move with the migration (C-50). */
+  otherBridgeIfaces?: string[];
 }
 
 const text = (v: unknown): string => (v == null ? '' : String(Array.isArray(v) ? v[0] : v));
@@ -262,7 +264,11 @@ export function detectSwitchInventory(
       mainLanIface,
       mainLanDevice,
       mainLanPorts,
-      mgmtVlanId: vm?.[1] ? +vm[1] : (dsaVlans[0]?.vlan ?? null)
+      mgmtVlanId: vm?.[1] ? +vm[1] : (dsaVlans[0]?.vlan ?? null),
+      otherBridgeIfaces: (Object.entries(networkUci ?? {}) as [string, Record<string, unknown> | undefined][])
+        .filter(([id, s]) => s?.['.type'] === 'interface' && id !== mainLanIface && !id.startsWith(SEG_PREFIX)
+          && text(s.device || s.ifname) === bridgeDevice)
+        .map(([id]) => id)
     };
   }
 
@@ -304,6 +310,10 @@ export function buildEnableVlanModeOps(inv: SwitchInventory): UciOp[] {
       section: inv.mainLanIface,
       values: { device: targetDev }
     });
+    // Anything else on the flat bridge would lose its traffic once filtering is on (C-50).
+    for (const other of inv.otherBridgeIfaces ?? []) {
+      ops.push({ op: 'set', config: 'network', section: other, values: { device: targetDev } });
+    }
   }
   return ops;
 }

@@ -186,6 +186,23 @@ export function collectOwnedSections(slug: string, uci: UciBundle): Record<keyof
   return { network: netIds, dhcp: dhcpIds, wireless: wifiIds, firewall: fwIds };
 }
 
+/**
+ * The firewall zones segments forward to/from: the zone that holds the main `lan` interface and the
+ * masquerading (WAN) zone, so renamed zones keep working. Falls back to the OpenWrt defaults.
+ */
+export function resolveForwardZones(uci: UciBundle): { lan: string; wan: string } {
+  let lan = '';
+  let wan = '';
+  for (const [id, z] of Object.entries(uci.firewall ?? {}) as [string, Record<string, unknown> | undefined][]) {
+    if (z?.['.type'] !== 'zone' || isOwnedSection(id)) continue;
+    const name = text(z.name);
+    if (!name) continue;
+    if (!wan && text(z.masq) === '1') wan = name;
+    if (!lan && toArr(z.network).includes('lan')) lan = name;
+  }
+  return { lan: lan || 'lan', wan: wan || 'wan' };
+}
+
 /** The zone name a segment should use: keep a valid legacy name, otherwise seg_<slug>. */
 export function resolveZoneName(seg: Pick<Segment, 'slug' | 'zoneName'>): string {
   return seg.zoneName && isValidZoneName(seg.zoneName) ? seg.zoneName : segZoneName(seg.slug);
@@ -361,6 +378,8 @@ export interface ValidationContext {
   existingSegments: Segment[];
   /** Bridge the segment VLAN device hangs off (e.g. br-lan) for the 15-char name check. */
   bridgeDevice?: string;
+  /** Runtime `network.interface dump`, so DHCP WAN/WWAN/VPN subnets count for overlaps (C-46). */
+  ifaceDump?: { interface?: unknown[] } | null;
 }
 
 export interface ValidationResult {
@@ -388,7 +407,7 @@ export function validateSegment(seg: Segment, ctx: ValidationContext): Validatio
   if (!isNetmask(seg.netmask)) errors.push('Subnet mask must be a valid contiguous IPv4 mask.');
   if (isIpv4(seg.gatewayIp) && isNetmask(seg.netmask)) {
     const myIface = segIfaceName(seg.slug);
-    for (const ex of ctx.collectSubnets ?? collectExistingSubnets(ctx.uci, myIface)) {
+    for (const ex of ctx.collectSubnets ?? collectExistingSubnets(ctx.uci, myIface, ctx.ifaceDump)) {
       if (subnetsOverlap(seg.gatewayIp, seg.netmask, ex.ip, ex.mask)) {
         errors.push(`Subnet ${seg.gatewayIp}/${maskToPrefix(seg.netmask)} overlaps with ${ex.source} (${ex.ip}).`);
       }
@@ -399,6 +418,11 @@ export function validateSegment(seg: Segment, ctx: ValidationContext): Validatio
     const hostOffset = gwInt & ((1 << hostBits) - 1);
     if (hostOffset === 0 || hostOffset === (1 << hostBits) - 1) {
       errors.push('Gateway IP cannot be the network or broadcast address.');
+    }
+    // The pool (offset start .. start+limit-1) must stay inside the usable hosts of the subnet (C-50).
+    if (seg.dhcpEnabled && isIntIn(seg.dhcpStart, 2, 253) && isIntIn(seg.dhcpLimit, 1, 250)
+      && seg.dhcpStart + seg.dhcpLimit - 1 > 2 ** hostBits - 2) {
+      errors.push(`The DHCP range (offset ${seg.dhcpStart}, ${seg.dhcpLimit} addresses) does not fit in the ${seg.gatewayIp}/${pfx} subnet.`);
     }
   }
 
@@ -419,7 +443,9 @@ export function validateSegment(seg: Segment, ctx: ValidationContext): Validatio
       );
       if (dup) errors.push(`VLAN ${seg.vlanId} is already in use (${dup.sectionId}).`);
       if (seg.vlanId === 1) warnings.push('VLAN 1 is typically reserved for your main network.');
-      if (ctx.mgmtVlanId !== null && seg.vlanId === ctx.mgmtVlanId) {
+      // Editing the segment you are connected through is fine while its VLAN stays the same (C-49).
+      const unchangedOnEdit = ctx.isEdit && ctx.existingSegments.some((s) => s.slug === seg.slug && s.vlanId === seg.vlanId);
+      if (ctx.mgmtVlanId !== null && seg.vlanId === ctx.mgmtVlanId && !unchangedOnEdit) {
         errors.push(`VLAN ${seg.vlanId} is used by your current management session.`);
       }
     }
@@ -512,14 +538,15 @@ export function extractSegmentsFromUci(uci: UciBundle, vlanRows: VlanRowLike[]):
           ? `Bridge device ${dev} does not exist, so this network never comes up.`
           : undefined;
     const fwVals = Object.entries<any>(uci.firewall ?? {});
+    const fz = resolveForwardZones(uci);
     const internetAccess = fwVals.some(
-      ([fid, fs]) => fs?.['.type'] === 'forwarding' && (fid === segFwdWanName(slug) || (text(fs.src) === zoneName && text(fs.dest) === 'wan'))
+      ([fid, fs]) => fs?.['.type'] === 'forwarding' && (fid === segFwdWanName(slug) || (text(fs.src) === zoneName && text(fs.dest) === fz.wan))
     );
     const lanToSeg = fwVals.some(
-      ([fid, fs]) => fs?.['.type'] === 'forwarding' && (fid === segFwdLanName(slug) || (text(fs.src) === 'lan' && text(fs.dest) === zoneName))
+      ([fid, fs]) => fs?.['.type'] === 'forwarding' && (fid === segFwdLanName(slug) || (text(fs.src) === fz.lan && text(fs.dest) === zoneName))
     );
     const segToLan = fwVals.some(
-      ([fid, fs]) => fs?.['.type'] === 'forwarding' && (fid === segFwdBothName(slug) || (text(fs.src) === zoneName && text(fs.dest) === 'lan'))
+      ([fid, fs]) => fs?.['.type'] === 'forwarding' && (fid === segFwdBothName(slug) || (text(fs.src) === zoneName && text(fs.dest) === fz.lan))
     );
     const interSegment: InterSegmentPolicy = lanToSeg && segToLan ? 'full' : lanToSeg ? 'lan_to_seg' : 'none';
     const routerAdmin = Boolean(uci.firewall?.[segRuleAdminName(slug)]);
@@ -637,10 +664,9 @@ export function buildSegmentWriteOps(
     ops.push({ op: 'delete', config: 'dhcp', section: iface });
   }
 
-  // 4. Wireless SSIDs (replace owned wifi-ifaces cleanly so deleted/changed radios stay tidy)
-  for (const oldW of owned.wireless) {
-    ops.push({ op: 'delete', config: 'wireless', section: oldW });
-  }
+  // 4. Wireless SSIDs. Existing owned wifi-ifaces are `set` (not deleted and re-added) so options
+  //    set elsewhere (LuCI, e.g. 802.11r, MAC filters) survive; only unwanted ones are deleted (C-47).
+  const wantedWifi = new Set<string>();
   let ssidCounter = 0;
   for (const s of seg.ssids) {
     ssidCounter++;
@@ -658,57 +684,54 @@ export function buildSegmentWriteOps(
       if (s.encryption !== 'none' && s.encryption !== 'owe') wVals.key = s.key;
       if (s.encryption === 'sae' || s.encryption === 'owe') wVals.ieee80211w = '2';
       else if (s.encryption === 'sae-mixed') wVals.ieee80211w = s.ieee80211w || '1';
-      ops.push({ op: 'add', config: 'wireless', type: 'wifi-iface', name: wName, values: wVals });
+      wantedWifi.add(wName);
+      if (owned.wireless.includes(wName)) {
+        ops.push({ op: 'set', config: 'wireless', section: wName, values: wVals });
+        // Options this SSID no longer uses must not linger (an open network keeping its old key).
+        for (const opt of ['key', 'ieee80211w']) {
+          if (!(opt in wVals) && uci.wireless?.[wName]?.[opt] !== undefined) {
+            ops.push({ op: 'delete', config: 'wireless', section: wName, option: opt });
+          }
+        }
+      } else {
+        ops.push({ op: 'add', config: 'wireless', type: 'wifi-iface', name: wName, values: wVals });
+      }
     }
+  }
+  for (const oldW of owned.wireless) {
+    if (!wantedWifi.has(oldW)) ops.push({ op: 'delete', config: 'wireless', section: oldW });
   }
 
-  // 5. Firewall (replace owned seg_<slug>* firewall sections cleanly). The zone NAME must be an
-  //    identifier: fw4 silently skips a zone named e.g. "Kids Room" and the segment loses isolation.
-  for (const oldF of owned.firewall) {
-    ops.push({ op: 'delete', config: 'firewall', section: oldF });
-  }
+  // 5. Firewall. The zone NAME must be an identifier: fw4 silently skips a zone named e.g. "Kids Room"
+  //    and the segment loses isolation. Owned sections are `set` in place (C-47), unwanted ones deleted.
   const zone = resolveZoneName(seg);
-  ops.push({
-    op: 'add', config: 'firewall', type: 'zone', name: segZoneName(seg.slug),
-    values: {
-      name: zone,
-      network: [iface],
-      input: 'REJECT',
-      output: 'ACCEPT',
-      forward: 'REJECT'
-    }
+  const fz = resolveForwardZones(uci);
+  const wantedFw = new Set<string>();
+  const fw = (type: string, name: string, values: Record<string, unknown>) => {
+    wantedFw.add(name);
+    ops.push(owned.firewall.includes(name)
+      ? { op: 'set', config: 'firewall', section: name, values }
+      : { op: 'add', config: 'firewall', type, name, values });
+  };
+  fw('zone', segZoneName(seg.slug), {
+    name: zone,
+    network: [iface],
+    input: 'REJECT',
+    output: 'ACCEPT',
+    forward: 'REJECT'
   });
-  if (seg.internetAccess) {
-    ops.push({
-      op: 'add', config: 'firewall', type: 'forwarding', name: segFwdWanName(seg.slug),
-      values: { src: zone, dest: 'wan' }
-    });
-  }
+  if (seg.internetAccess) fw('forwarding', segFwdWanName(seg.slug), { src: zone, dest: fz.wan });
   if (seg.interSegment === 'lan_to_seg' || seg.interSegment === 'full') {
-    ops.push({
-      op: 'add', config: 'firewall', type: 'forwarding', name: segFwdLanName(seg.slug),
-      values: { src: 'lan', dest: zone }
-    });
+    fw('forwarding', segFwdLanName(seg.slug), { src: fz.lan, dest: zone });
   }
-  if (seg.interSegment === 'full') {
-    ops.push({
-      op: 'add', config: 'firewall', type: 'forwarding', name: segFwdBothName(seg.slug),
-      values: { src: zone, dest: 'lan' }
-    });
-  }
-  ops.push({
-    op: 'add', config: 'firewall', type: 'rule', name: segRuleDhcpName(seg.slug),
-    values: { name: `${seg.name.trim()} DHCP`, src: zone, proto: 'udp', dest_port: '67-68', target: 'ACCEPT' }
-  });
-  ops.push({
-    op: 'add', config: 'firewall', type: 'rule', name: segRuleDnsName(seg.slug),
-    values: { name: `${seg.name.trim()} DNS`, src: zone, proto: ['tcp', 'udp'], dest_port: '53', target: 'ACCEPT' }
-  });
+  if (seg.interSegment === 'full') fw('forwarding', segFwdBothName(seg.slug), { src: zone, dest: fz.lan });
+  fw('rule', segRuleDhcpName(seg.slug), { name: `${seg.name.trim()} DHCP`, src: zone, proto: 'udp', dest_port: '67-68', target: 'ACCEPT' });
+  fw('rule', segRuleDnsName(seg.slug), { name: `${seg.name.trim()} DNS`, src: zone, proto: ['tcp', 'udp'], dest_port: '53', target: 'ACCEPT' });
   if (seg.routerAdmin) {
-    ops.push({
-      op: 'add', config: 'firewall', type: 'rule', name: segRuleAdminName(seg.slug),
-      values: { name: `${seg.name.trim()} Admin`, src: zone, proto: 'tcp', dest_port: '22 80 443', target: 'ACCEPT' }
-    });
+    fw('rule', segRuleAdminName(seg.slug), { name: `${seg.name.trim()} Admin`, src: zone, proto: 'tcp', dest_port: '22 80 443', target: 'ACCEPT' });
+  }
+  for (const oldF of owned.firewall) {
+    if (!wantedFw.has(oldF)) ops.push({ op: 'delete', config: 'firewall', section: oldF });
   }
 
   return ops;

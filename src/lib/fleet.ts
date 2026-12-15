@@ -504,6 +504,8 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
           { object: 'network.interface', method: 'dump' }
         ];
         const batch = await bClient.callBatch(batchReqs, 10_000);
+        // Every read failed: the node is not answering, so do not present "0 clients" as live data.
+        if (!batch.length || batch.every((r) => !r?.ok)) throw new Error('No reply from beacon');
         const bBoard = batch[0]?.ok ? (batch[0].data as any) : null;
         if (bBoard?.model) nodeRecord.model = String(bBoard.model);
         if (bBoard?.hostname) {

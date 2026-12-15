@@ -11,8 +11,8 @@
   import { getWan, getClients, type Client } from '../lib/net';
   import { startRollbackConfirm } from '../lib/confirm';
   import { defaultUbusClient } from '../lib/ubus';
-  import { isIpv4, isPortOrRange } from '../lib/validate';
-  import { toast } from '../lib/toast';
+  import { isCidr4, isIpv4, isPortOrRange } from '../lib/validate';
+  import { failText, toast } from '../lib/toast';
   import { session } from '../lib/stores';
   import { registerUnsavedGuard } from '../lib/unsaved';
 
@@ -112,7 +112,7 @@
       });
       await load();
       return true;
-    } catch { toast('Could not save port forward', 'error'); return false; }
+    } catch (e) { toast(failText('Could not save port forward', e), 'error'); return false; }
     finally { busy = false; }
   }
 
@@ -121,7 +121,7 @@
     if (!isPortOrRange(port)) { toast('Enter a valid external port (1–65535 or a-b)', 'error'); return false; }
     if (destPort.trim() && !isPortOrRange(destPort)) { toast('Enter a valid internal port', 'error'); return false; }
     if (!isIpv4(destIp)) { toast('Device address must be a valid IPv4 address', 'error'); return false; }
-    if (srcIp.trim() && !isIpv4(srcIp.split('/')[0]!)) { toast('Source IP must be a valid IPv4 address', 'error'); return false; }
+    if (srcIp.trim() && !isIpv4(srcIp.trim()) && !isCidr4(srcIp.trim())) { toast('Source must be an IPv4 address or network such as 203.0.113.0/24', 'error'); return false; }
 
     // A preset's label only describes its own ports: if the ports or protocol were changed but the
     // name was left as the preset label, don't save "Minecraft" for e.g. 18443 -> 443.
@@ -187,7 +187,7 @@
         onKeep: load,
         onRevert: load
       });
-    } catch { r.enabled = !want; rules = rules; toast('Could not change access', 'error'); }
+    } catch (e) { r.enabled = !want; rules = rules; toast(failText('Could not change access', e), 'error'); }
     finally { busy = false; }
   }
   async function confirmRemove() {
@@ -205,7 +205,7 @@
         onRevert: load
       });
       await load();
-    } catch { toast('Could not remove', 'error'); }
+    } catch (e) { toast(failText('Could not remove', e), 'error'); }
     finally { busy = false; }
   }
 </script>

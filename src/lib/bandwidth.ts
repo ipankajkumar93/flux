@@ -125,11 +125,15 @@ async function syncNftAndFirewall(
   nextLimits: Record<string, BandwidthLimit>, hasUciChange: boolean, client: UbusClient
 ): Promise<void> {
   const nftData = renderBandwidthNft(Object.values(nextLimits));
+  // The .nft file is written only after the UCI apply is confirmed: written first, it stayed active
+  // after a rolled-back change (C-66). firewallApply reloads the firewall once; reload again after
+  // the file is in place so fw4 picks it up.
+  if (hasUciChange) await firewallApply(false, 120, client);
   await client.call('file', 'write', { path: BANDWIDTH_NFT_PATH, data: nftData });
-  if (hasUciChange) {
-    await firewallApply(false, 120, client);
-  } else {
+  try {
     await client.call('file', 'exec', { command: '/etc/init.d/firewall', params: ['reload'] });
+  } catch (e) {
+    throw Object.assign(new Error(`Limit saved, but the firewall service did not reload: ${(e as Error).message}`), { cause: e });
   }
 }
 

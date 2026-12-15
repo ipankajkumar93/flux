@@ -31,8 +31,8 @@ test('devices.ts merges online/offline/reserved/blocked clients and executes res
       'hostapd.phy0-ap0.get_clients': () => ({ clients: { 'AA:BB:CC:DD:EE:02': { signal: -58 } } })
     },
     execHandlers: [
-      { match: (c) => c === 'etherwake', reply: () => ({ code: 1, stderr: 'not found' }) },
-      { match: (c) => c === 'ether-wake', reply: () => ({ code: 0, stdout: '' }) }
+      { match: (c) => c === '/usr/bin/etherwake', reply: () => ({ code: 1, stderr: 'not found' }) },
+      { match: (c) => c === '/usr/bin/ether-wake', reply: () => ({ code: 0, stdout: '' }) }
     ]
   });
   try {
@@ -49,7 +49,7 @@ test('devices.ts merges online/offline/reserved/blocked clients and executes res
 
     await assert.rejects(() => wake('bad-mac'), /Invalid MAC/);
     await wake('aa:bb:cc:dd:ee:02');
-    assert.ok(router.calls.some((c) => c.object === 'file' && c.method === 'exec' && c.params.command === 'ether-wake'));
+    assert.ok(router.calls.some((c) => c.object === 'file' && c.method === 'exec' && c.params.command === '/usr/bin/ether-wake'));
 
     await kickClient('phy0-ap0', 'aa:bb:cc:dd:ee:02');
     assert.ok(router.calls.some((c) => c.object === 'hostapd.phy0-ap0' && c.method === 'del_client'));

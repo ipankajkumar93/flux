@@ -1,5 +1,5 @@
 // Package + firmware + storage space + install/remove/upgrade via apk (OpenWrt 25.12+).
-import { defaultUbusClient, type UbusClient } from './ubus';
+import { defaultUbusClient, UbusError, type UbusClient } from './ubus';
 import { isPkgName } from './validate';
 import { t } from './i18n';
 import { GATEWAY_ONLY_PAGES } from './nav';
@@ -83,21 +83,26 @@ export async function getFreeStorageKb(client: UbusClient = defaultUbusClient): 
   return null;
 }
 
-async function exec(command: string, params: string[], timeoutMs = 45_000, client: UbusClient = defaultUbusClient): Promise<{ ok: boolean; out: string }> {
+type ExecResult = { ok: boolean; out: string; unknown?: boolean };
+
+async function exec(command: string, params: string[], timeoutMs = 45_000, client: UbusClient = defaultUbusClient): Promise<ExecResult> {
   try {
     const r = await client.call<any>('file', 'exec', { command, params }, { timeoutMs, retries: 0 });
-    const ok = r?.code === 0 || r?.code === undefined;
+    const ok = r?.code === 0; // a reply without a numeric code is not a success (C-75)
     const out = [r?.stdout, r?.stderr].filter(Boolean).join('\n').trim();
     return { ok, out };
   } catch (e: any) {
-    return { ok: false, out: e?.message || 'Execution failed' };
+    // No answer / timeout: apk may still be running on the router, so the outcome is unknown, not failed.
+    const unknown = e instanceof UbusError && (e.code === 7 || e.code === -1);
+    return { ok: false, out: e?.message || 'Execution failed', ...(unknown ? { unknown } : {}) };
   }
 }
 
 function parseApk(out: string, installed = true): Pkg[] {
   const pkgs: Pkg[] = [];
   for (const line of out.split('\n')) {
-    const m = line.trim().match(/^([a-z0-9][a-z0-9._+-]*?)-(\d[^ ]*)(?:\s|$)/i);
+    // apk versions have no hyphen except the "-rN" release, so "kmod-8021q-6.12.1-r1" splits as kmod-8021q + 6.12.1-r1.
+    const m = line.trim().match(/^([a-z0-9][a-z0-9._+-]*?)-(\d[^\s-]*(?:-r\d+)?)(?:\s|$)/i);
     if (!m) continue; // both capture groups are mandatory
     pkgs.push({ name: m[1]!, version: m[2]!, installed, notable: notableFor(m[1]!) });
   }
@@ -155,10 +160,25 @@ export async function searchAvailablePackages(_pm: 'apk' = 'apk', query: string,
   return parseApk(r.out, false);
 }
 
-export async function installPackage(_pm: 'apk' = 'apk', name: string, client: UbusClient = defaultUbusClient): Promise<{ ok: boolean; log: string }> {
+export interface PollOpts { polls?: number; pollMs?: number }
+
+/** After an apk call that timed out, wait for the installed list to show the wanted state. */
+async function settleInstalled(name: string, wantInstalled: boolean, opts: PollOpts, client: UbusClient): Promise<boolean> {
+  const polls = opts.polls ?? 12;
+  const pollMs = opts.pollMs ?? 5_000;
+  for (let i = 0; i < polls; i++) {
+    await new Promise((res) => setTimeout(res, pollMs));
+    const l = await tryListApk(client);
+    if (l && l.pkgs.some((p) => p.name === name) === wantInstalled) return true;
+  }
+  return false;
+}
+
+export async function installPackage(_pm: 'apk' = 'apk', name: string, client: UbusClient = defaultUbusClient, opts: PollOpts = {}): Promise<{ ok: boolean; log: string }> {
   const clean = name.trim();
   if (!isPkgName(clean)) throw new Error('Invalid package name');
   const r = await exec('apk', ['add', clean], 60_000, client);
+  if (r.unknown && await settleInstalled(clean, true, opts, client)) return { ok: true, log: `${clean} installed.` };
   return { ok: r.ok, log: r.out };
 }
 
@@ -171,10 +191,11 @@ export function isEssentialPackage(name: string): boolean {
   return ESSENTIAL_PACKAGE_RE.test(name.trim());
 }
 
-export async function removePackage(_pm: 'apk' = 'apk', name: string, client: UbusClient = defaultUbusClient): Promise<{ ok: boolean; log: string }> {
+export async function removePackage(_pm: 'apk' = 'apk', name: string, client: UbusClient = defaultUbusClient, opts: PollOpts = {}): Promise<{ ok: boolean; log: string }> {
   const clean = name.trim();
   if (!isPkgName(clean)) throw new Error('Invalid package name');
   if (isEssentialPackage(clean)) throw new Error(t('pkg.essential', { name: clean }));
   const r = await exec('apk', ['del', clean], 45_000, client);
+  if (r.unknown && await settleInstalled(clean, false, opts, client)) return { ok: true, log: `${clean} removed.` };
   return { ok: r.ok, log: r.out };
 }

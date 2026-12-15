@@ -21,7 +21,7 @@
   import { getExternalConflictWarning } from '../lib/uciTx';
   import { reserveIp } from '../lib/devices';
   import {
-    isIpv4, isNetmask, isIntIn, isLeaseTime, isHostnameOrIp,
+    isIpv4, isNetmask, isIntIn, isLeaseTime, isHostnameOrIp, isDnsmasqServer,
     formatSubnetRange, formatDhcpPoolRange, dhcpPoolBlock, dhcpPoolToOctets, dhcpOctetsToStartLimit
   } from '../lib/validate';
   import { toast } from '../lib/toast';
@@ -197,6 +197,7 @@
           orig = snap;
           origFromOctet = fromOctet;
           origToOctet = toOctet;
+          void load(); // show the confirmed state, not the form's copy of it (C-14)
         },
         onRevert: load
       });
@@ -279,7 +280,7 @@
   async function saveDns(): Promise<boolean> {
     if (!dns) return false;
     const servers = dnsUseIsp ? [] : splitDnsServers(dnsServersTxt);
-    if (servers.some((s) => !isIpv4(s))) { toast('Upstream DNS servers must be IPv4 addresses', 'error'); return false; }
+    if (servers.some((s) => !isDnsmasqServer(s))) { toast(t('lan.dnsServerInvalid', {}, 'Upstream DNS entries must be an IP address, IP#port, or /domain/IP'), 'error'); return false; }
     busy = true;
     try {
       await saveDnsCfg({ ...dns, servers });
@@ -591,7 +592,7 @@
       <div class="panel-h"><h2>DNS Resolver (dnsmasq)</h2></div>
       <div class="panel-b">
         <div class="form-row"><div class="lbl">Local domain suffix<Help text="Allows reaching local devices by name, e.g. nas.lan." /></div><div class="ctl"><input type="text" bind:value={dns.domain} disabled={$session.readOnly} /></div></div>
-        <DnsPresetPicker bind:useIsp={dnsUseIsp} bind:servers={dnsServersTxt} validate={isIpv4} disabled={$session.readOnly} />
+        <DnsPresetPicker bind:useIsp={dnsUseIsp} bind:servers={dnsServersTxt} validate={isDnsmasqServer} disabled={$session.readOnly} />
         <div class="form-row"><div class="lbl">DNS rebind protection<Help text="Blocks upstream DNS replies pointing to private LAN IPs (protects against DNS rebinding attacks)." /></div><div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={dns.rebindProtection} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div></div>
         <details class="adv" style="margin-top:8px">
           <summary>Advanced DNS &amp; DHCP daemon options</summary>

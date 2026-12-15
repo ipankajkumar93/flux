@@ -45,7 +45,7 @@
       <svg class="port-socket" viewBox="0 0 46 40" aria-hidden="true">
         <rect x="2" y="2" width="42" height="36" rx="7" fill="var(--bg)" stroke="currentColor" stroke-width="2" />
         {#each [11, 15.8, 20.6, 25.4, 30.2, 35] as px}
-          <rect x={px} y="6" width="2.2" height="8" rx="1" fill={p.up ? '#c89b4b' : 'var(--line)'} />
+          <rect x={px} y="6" width="2.2" height="8" rx="1" fill={p.up ? 'var(--warn)' : 'var(--line)'} />
         {/each}
         <rect x="11" y="21" width="24" height="11" rx="2.5" fill="var(--panel-2)" stroke="var(--line)" stroke-width="1" />
       </svg>
