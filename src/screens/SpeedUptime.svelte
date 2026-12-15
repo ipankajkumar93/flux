@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { POLL_MS, PROBE_HOST } from '../lib/defaults';
   import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
@@ -61,7 +62,7 @@
     try {
       const deadline = Date.now() + 65_000;
       while (!destroyed && Date.now() < deadline) {
-        await new Promise((res) => setTimeout(res, 1200));
+        await new Promise((res) => setTimeout(res, POLL_MS.speedJob));
         const job = await getSpeedJob();
         if (job.phase) speedPhase = job.phase;
         if (!job.running) {
@@ -555,7 +556,7 @@
         </div>
         <div class="form-row">
           <div class="lbl">Probe target<Help text="Public IP or hostname pinged by the router to verify internet reachability." /></div>
-          <div class="ctl"><input type="text" class="mono" bind:value={cfg.probeTarget} placeholder="1.1.1.1" disabled={$session.readOnly} /></div>
+          <div class="ctl"><input type="text" class="mono" bind:value={cfg.probeTarget} placeholder={PROBE_HOST} disabled={$session.readOnly} /></div>
         </div>
       {/if}
 

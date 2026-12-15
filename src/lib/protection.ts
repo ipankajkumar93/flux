@@ -1,4 +1,6 @@
+import { OPENWRT_LAN_IP } from './defaults';
 import { defaultUbusClient, type UbusClient } from './ubus';
+import { getUciConfig, readFileText, type UciSection } from './schemas';
 
 export interface Feature {
   id: string;
@@ -18,9 +20,9 @@ const DEFS: Omit<Feature, 'installed' | 'enabled'>[] = [
   { id: 'banip', label: 'Block dangerous sites', desc: 'Blocks known malicious and abuse IPs using threat feeds.', pkg: 'banip', config: 'banip', section: 'global', option: 'ban_enabled' }
 ];
 
-function findGlobal(values: any, type: string): { id: string; s: any } | null {
-  for (const [id, s] of Object.entries<any>(values ?? {})) {
-    if (s?.['.type'] === type) return { id, s };
+function findGlobal(values: Record<string, UciSection>, type: string): { id: string; s: UciSection } | null {
+  for (const [id, s] of Object.entries(values)) {
+    if (s['.type'] === type) return { id, s };
   }
   return null;
 }
@@ -29,10 +31,9 @@ export async function loadProtection(client: UbusClient = defaultUbusClient): Pr
   const out: Feature[] = [];
   for (const d of DEFS) {
     try {
-      const r = await client.call<any>('uci', 'get', { config: d.config });
-      const g = findGlobal(r?.values, d.config);
+      const g = findGlobal(await getUciConfig(d.config, client), d.config);
       const section = g?.id ?? d.section;
-      const enabled = (g?.s?.[d.option] ?? '0') === '1';
+      const enabled = (g?.s[d.option] ?? '0') === '1';
       out.push({ ...d, section, installed: true, enabled });
     } catch {
       out.push({ ...d, installed: false, enabled: false });
@@ -43,7 +44,7 @@ export async function loadProtection(client: UbusClient = defaultUbusClient): Pr
 }
 
 async function loadAdGuard(client: UbusClient = defaultUbusClient): Promise<Feature> {
-  const baseHost = client.targetIp || (typeof location !== 'undefined' ? location.hostname : '192.168.1.1');
+  const baseHost = client.targetIp || (typeof location !== 'undefined' ? location.hostname : OPENWRT_LAN_IP);
   const proto = typeof location !== 'undefined' ? location.protocol : 'http:';
   const base: Omit<Feature, 'installed' | 'enabled'> = {
     id: 'adguardhome', label: 'AdGuard Home', pkg: 'adguardhome',
@@ -52,9 +53,8 @@ async function loadAdGuard(client: UbusClient = defaultUbusClient): Promise<Feat
     link: `${proto}//${baseHost}:3000/`
   };
   try {
-    const r = await client.call<any>('uci', 'get', { config: 'adguardhome' });
-    const g = findGlobal(r?.values, 'adguardhome');
-    return { ...base, installed: true, enabled: (g?.s?.enabled ?? '1') === '1' };
+    const g = findGlobal(await getUciConfig('adguardhome', client), 'adguardhome');
+    return { ...base, installed: true, enabled: (g?.s.enabled ?? '1') === '1' };
   } catch {
     return { ...base, installed: false, enabled: false };
   }
@@ -94,10 +94,10 @@ async function adblockBlockFile(client: UbusClient): Promise<string> {
 export async function loadAdblockLists(client: UbusClient = defaultUbusClient): Promise<{ allow: string; block: string }> {
   const blockFile = await adblockBlockFile(client);
   const [a, b] = await Promise.all([
-    client.call<any>('file', 'read', { path: '/etc/adblock/adblock.allowlist' }).catch(() => ({ data: '' })),
-    client.call<any>('file', 'read', { path: blockFile }).catch(() => ({ data: '' }))
+    readFileText('/etc/adblock/adblock.allowlist', client).catch(() => ''),
+    readFileText(blockFile, client).catch(() => '')
   ]);
-  return { allow: String(a?.data ?? ''), block: String(b?.data ?? '') };
+  return { allow: a, block: b };
 }
 
 export async function saveAdblockLists(allow: string, block: string, client: UbusClient = defaultUbusClient): Promise<void> {

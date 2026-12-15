@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { WG_DEFAULT_PEER_IP, WG_DEFAULT_SUBNET } from '../lib/defaults';
   import { pageMeta } from '../lib/stores';
   import { onMount } from 'svelte';
   import Help from '../components/Help.svelte';
@@ -31,7 +32,7 @@
   let serverProto: 'wireguard' | 'openvpn' = 'wireguard';
 
   // WireGuard server wizard
-  let srvSubnet = '10.66.66.1/24';
+  let srvSubnet = WG_DEFAULT_SUBNET;
   let srvPort = '51820';
 
   // Add WireGuard peer (with auto keygen + QR export)
@@ -87,7 +88,7 @@
   function startAddPeer(w: WgIface) {
     addingFor = w.id;
     pName = '';
-    pIp = nextFreePeerIp(w.addresses[0] || '10.66.66.1/24', w.peers); // never a live peer's address (C-65)
+    pIp = nextFreePeerIp(w.addresses[0] || WG_DEFAULT_SUBNET, w.peers); // never a live peer's address (C-65)
     const kp = generateWgKeypair();
     generatedPriv = kp.privateKey;
     pKey = kp.publicKey;
@@ -98,13 +99,13 @@
     const conf = generatedPriv && w.publicKey
       ? generatePeerConfig({
           clientPrivateKey: generatedPriv,
-          clientIp: pIp || '10.66.66.2/32',
+          clientIp: pIp || WG_DEFAULT_PEER_IP,
           serverPublicKey: w.publicKey,
           endpointHost: wanIp || 'your-router-ip-or-ddns',
           listenPort: w.listenPort || '51820'
         })
       : '';
-    if (!(await wrap(() => addPeer(w.name, pName || 'Device', pKey, pIp || '10.66.66.2/32'), 'Device added'))) return;
+    if (!(await wrap(() => addPeer(w.name, pName || 'Device', pKey, pIp || WG_DEFAULT_PEER_IP), 'Device added'))) return;
     if (conf) qrConfig = conf;
     addingFor = ''; pName = pKey = pIp = generatedPriv = '';
   }
@@ -202,7 +203,7 @@
               <div style="border-top:1px solid var(--line-soft);margin-top:12px;padding-top:14px">
                 <div class="form-row"><div class="lbl">Device name</div><div class="ctl"><input type="text" bind:value={pName} placeholder="My phone" /></div></div>
                 <div class="form-row"><div class="lbl">Client public key<Help text="Auto-generated in your browser so we can build a ready-to-scan QR code, or paste your own." /></div><div class="ctl"><input type="text" class="mono" bind:value={pKey} style="width:min(360px,100%);min-width:0" /></div></div>
-                <div class="form-row"><div class="lbl">Allowed address<Help text="One or more IPv4/IPv6 CIDR subnets routed to this device." /></div><div class="ctl"><TagInput bind:value={pIp} sep=", " placeholder="10.66.66.2/32" /></div></div>
+                <div class="form-row"><div class="lbl">Allowed address<Help text="One or more IPv4/IPv6 CIDR subnets routed to this device." /></div><div class="ctl"><TagInput bind:value={pIp} sep=", " placeholder={WG_DEFAULT_PEER_IP} /></div></div>
                 <div class="form-actions"><button class="btn" on:click={() => (addingFor = '')}>Cancel</button><button class="btn primary" on:click={() => addWgPeer(w)} disabled={busy}>Add device &amp; get QR</button></div>
               </div>
             {:else if !$session.readOnly}

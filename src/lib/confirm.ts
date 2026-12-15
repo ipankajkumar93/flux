@@ -2,6 +2,7 @@
 // A screen stages + applies with uciApplyRollback, then calls
 // startRollbackConfirm(): verifies router reachability and calls uciConfirm,
 // or the router auto-reverts if the browser cannot reach it in time.
+import { TIMEOUT_MS } from './defaults';
 import { writable } from 'svelte/store';
 import { defaultUbusClient, ROLLBACK_MARGIN_S, type UbusClient } from './ubus';
 import { isIpv4 } from './validate';
@@ -126,7 +127,7 @@ async function settlePreviousConfirm(prev: PendingConfirm): Promise<void> {
 
 async function verifyReachable(client: UbusClient = activeClient): Promise<boolean> {
   try {
-    await client.call('session', 'access', {}, { timeoutMs: 4000, retries: 0 });
+    await client.call('session', 'access', {}, { timeoutMs: TIMEOUT_MS.confirmProbe, retries: 0 });
     return true;
   } catch {
     return false;

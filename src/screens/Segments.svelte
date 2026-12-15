@@ -570,7 +570,7 @@
     padding: 2px 7px;
     border-radius: 999px;
   }
-  :global(:root[data-theme="dark"]) .seg-tag { color: #60a5fa; }
+  :global(:root[data-theme="dark"]) .seg-tag { color: var(--accent-text); }
   .seg-preset-btn > span { font-size: 13px; color: var(--muted); }
 
   .seg-cards { display: flex; flex-direction: column; gap: 14px; }
@@ -589,7 +589,7 @@
     color: var(--ink-dim);
   }
   .seg-pill.vlan { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); color: var(--accent-deep); }
-  :global(:root[data-theme="dark"]) .seg-pill.vlan { color: #60a5fa; }
+  :global(:root[data-theme="dark"]) .seg-pill.vlan { color: var(--accent-text); }
   .seg-pill.good { border-color: color-mix(in srgb, var(--good) 45%, var(--line)); color: var(--good); }
   .seg-pill.warn { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); color: var(--warn); }
 

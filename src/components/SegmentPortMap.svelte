@@ -302,7 +302,7 @@
     cursor: pointer;
   }
   .pm-opt:not(.on):not(:disabled):hover { background: var(--hover-bg); color: var(--hover-ink); }
-  .pm-opt.on { background: var(--accent); color: #fff; }
+  .pm-opt.on { background: var(--accent); color: var(--on-accent); }
   .pm-opt:disabled { opacity: 0.4; cursor: not-allowed; }
 
   .pm-matrix-wrap { overflow-x: auto; }

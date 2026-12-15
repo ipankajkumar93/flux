@@ -217,8 +217,8 @@
       ctx.strokeStyle = stroke; ctx.lineWidth = 2.25; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.stroke();
       ctx.beginPath(); ctx.arc(X(N - 1), Y(arr[N - 1]!), 3.5, 0, 7); ctx.fillStyle = stroke; ctx.fill();
     };
-    series(dispDown, css('--rate-down') || '#16a34a', 'rgba(22,163,74,.44)', 'rgba(22,163,74,.14)');
-    series(dispUp, css('--rate-up') || '#2563eb', 'rgba(37,99,235,.42)', 'rgba(37,99,235,.12)');
+    series(dispDown, css('--rate-down'), 'rgba(22,163,74,.44)', 'rgba(22,163,74,.14)');
+    series(dispUp, css('--rate-up'), 'rgba(37,99,235,.42)', 'rgba(37,99,235,.12)');
 
     if (hoverIdx !== null && hoverIdx >= 0 && hoverIdx < N) {
       const hx = X(hoverIdx);

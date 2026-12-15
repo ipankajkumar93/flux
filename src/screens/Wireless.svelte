@@ -98,7 +98,7 @@
       radios = next;
       netRanges = ranges;
       if (!countries.length) {
-        const countryDev = next[0]?.ssids?.[0]?.ifname || next[0]?.id || 'radio0';
+        const countryDev = next[0]?.ssids?.[0]?.ifname || next[0]?.id || '';
         countries = await loadCountryList(countryDev);
       }
       originals = next.map((x) => JSON.stringify(x));

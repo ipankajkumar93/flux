@@ -56,11 +56,11 @@
     margin: 20vh auto 0;
     padding: 0 20px;
     text-align: center;
-    color: var(--ink, #222);
+    color: var(--ink);
   }
   .boot-error button {
     font: inherit;
-    color: var(--accent, #2e6be6);
+    color: var(--accent);
     background: none;
     border: 0;
     padding: 0;
@@ -70,6 +70,6 @@
   .boot-splash {
     position: fixed;
     inset: 0;
-    background: var(--bg, #f6f3ec);
+    background: var(--bg);
   }
 </style>

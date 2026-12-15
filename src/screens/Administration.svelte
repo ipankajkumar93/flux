@@ -19,6 +19,7 @@
   import { startRollbackConfirm } from '../lib/confirm';
   import { session, go, bumpDeviceConfig } from '../lib/stores';
   import { call } from '../lib/ubus';
+  import { FileStat, callChecked } from '../lib/schemas';
   import { registerUnsavedGuard } from '../lib/unsaved';
 
   let cfg: SysCfg | null = null;
@@ -63,8 +64,8 @@
   let hasLuci = false;
   async function checkLuciInstalled() {
     try {
-      const r = await call<any>('file', 'stat', { path: '/www/cgi-bin/luci' }, { retries: 0 });
-      if (r && (r.type || r.size != null || r.inode != null)) {
+      const r = await callChecked(FileStat, 'file', 'stat', { path: '/www/cgi-bin/luci' }, { retries: 0 });
+      if (r.type || r.size != null || r.inode != null) {
         hasLuci = true;
         return;
       }

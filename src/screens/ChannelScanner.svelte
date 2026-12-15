@@ -1,9 +1,10 @@
 <script lang="ts">
+  import { TIMEOUT_MS } from '../lib/defaults';
   import { pageMeta } from '../lib/stores';
   import { onMount } from 'svelte';
   import Icon from '../components/Icon.svelte';
   import LuciMap from '../components/LuciMap.svelte';
-  import { call } from '../lib/ubus';
+  import { IwinfoScan, callChecked, type WirelessRadio } from '../lib/schemas';
   import { wirelessStatus } from '../lib/net';
   import { loadWireless, setRadioChannel, waitForRadiosHealthy, channelsOverlap, htmodeWidthMhz, type WifiRadio } from '../lib/wireless';
   import { startRollbackConfirm } from '../lib/confirm';
@@ -32,22 +33,22 @@
     try {
       const [rList, wst] = await Promise.all([
         loadWireless(),
-        wirelessStatus().catch(() => ({} as Record<string, any>))
+        wirelessStatus().catch(() => ({}) as Record<string, WirelessRadio>)
       ]);
       radios = rList;
       if (!radios.some((r) => r.band === selBand) && radios[0]) selBand = radios[0].band;
 
       const found: Neighbor[] = [];
       for (const radio of radios) {
-        const ifname = (wst?.[radio.id]?.interfaces ?? []).map((x: any) => x?.ifname).find(Boolean);
+        const ifname = (wst?.[radio.id]?.interfaces ?? []).map((x) => x.ifname).find(Boolean);
         try {
-          const res = await call<any>('iwinfo', 'scan', { device: ifname || radio.id }, { timeoutMs: 20_000, retries: 0 });
-          for (const x of res?.results ?? []) {
+          const res = await callChecked(IwinfoScan, 'iwinfo', 'scan', { device: ifname || radio.id }, { timeoutMs: TIMEOUT_MS.wifiScan, retries: 0 });
+          for (const x of res.results) {
             found.push({
               ssid: x.ssid || '(hidden)',
               bssid: x.bssid || '',
-              channel: Number(x.channel || 0),
-              signalDbm: Number(x.signal || -90),
+              channel: x.channel || 0,
+              signalDbm: x.signal || -90,
               radioId: radio.id,
               bandLabel: radio.bandLabel,
               band: radio.band

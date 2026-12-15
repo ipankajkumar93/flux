@@ -8,6 +8,7 @@ import { startRollbackConfirm } from './confirm';
 import { isIpv4, isNetmask, ip4ToInt } from './validate';
 import { formatPortSpeed } from './net';
 import { t } from './i18n';
+import { UciConfigReply, parseReply } from './schemas';
 import {
   SEG_PREFIX, extractSegmentsFromUci,
   type RadioInfo, type Segment, type UciBundle, type UciOp
@@ -156,12 +157,9 @@ export async function loadSegmentsSnapshot(editingSlug?: string): Promise<Segmen
     }
   });
 
-  const uci: UciBundle = {
-    network: val(0)?.values ?? {},
-    dhcp: val(1)?.values ?? {},
-    wireless: val(2)?.values ?? {},
-    firewall: val(3)?.values ?? {}
-  };
+  // A garbled reply fails too (C-50); only a missing config (checked above) reads as empty.
+  const uciOf = (i: number) => (res[i]?.ok ? parseReply(UciConfigReply, res[i].data, 'uci.get').values : {});
+  const uci: UciBundle = { network: uciOf(0), dhcp: uciOf(1), wireless: uciOf(2), firewall: uciOf(3) };
   const boardJson = val(4) ?? {};
   const netDevs = val(5) ?? {};
   const leasesRaw = val(6)?.dhcp_leases ?? val(6)?.leases ?? [];

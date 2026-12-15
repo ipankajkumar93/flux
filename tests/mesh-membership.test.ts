@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { mockCall } from '../src/lib/mockUbus';
 import { makeApi } from '../src/lib/pluginApi';
 import { createMockRouter } from './helpers/mockRouter';
+import { readSource } from './helpers/source';
 
 const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const mesh = read('openwrt/files-mesh/usr/libexec/rpcd/flux.mesh');
@@ -146,7 +147,7 @@ test('AP can ask its Gateway whether it was removed (no stuck "Managed by Gatewa
   assert.match(banner, /'check_gateway'/);
   assert.match(banner, /\$session\.readOnly/);
   assert.match(read('src/screens/Wireless.svelte'), /<MeshMembershipBanner/);
-  assert.match(read('src/screens/Beacons.svelte'), /<MeshMembershipBanner/);
+  assert.match(readSource('src/screens/Beacons.svelte'), /<MeshMembershipBanner/);
 });
 
 test('802.11v is written only where hostapd supports it (detected from its ubus methods)', () => {

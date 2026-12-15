@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { POLL_MS, TIMEOUT_MS } from '../lib/defaults';
   import Topbar from './Topbar.svelte';
   import Sidebar from './Sidebar.svelte';
   import CommandPalette from './CommandPalette.svelte';
@@ -121,10 +122,10 @@
     reachTimer = setInterval(async () => {
       if ($routerReachable) return;
       try {
-        await call('session', 'access', {}, { timeoutMs: 3500, retries: 0 });
+        await call('session', 'access', {}, { timeoutMs: TIMEOUT_MS.sessionProbe, retries: 0 });
         routerReachable.set(true);
       } catch { /* still unreachable */ }
-    }, 4000);
+    }, POLL_MS.reachability);
   });
   onDestroy(() => {
     clearInterval(reachTimer);

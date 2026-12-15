@@ -1,5 +1,6 @@
 // Pure domain model, seg_ ownership helpers, validators, and UCI <-> Segment mappers.
 // Zero ubus I/O here so every rule and mapper is 100% unit-testable.
+import { DEFAULT_NETMASK, OPENWRT_LAN_IP, SEGMENT_DEFAULT_GW, SEGMENT_FALLBACK_GW } from './defaults';
 import { isIpv4, isNetmask, isIntIn, isSsidValid, passwordProblem, subnetsOverlap, ip4ToInt, maskToPrefix } from './validate';
 
 export type SegmentPreset = 'guest' | 'iot' | 'kids' | 'cameras' | 'servers' | 'custom';
@@ -236,7 +237,7 @@ function resolveLanSubnet(
     const raw = text(lan.ipaddr);
     if (raw) {
       const [ip = '', pfx] = raw.split('/');
-      const mask = pfx ? prefixToNetmask(+pfx) : (text(lan.netmask) || '255.255.255.0');
+      const mask = pfx ? prefixToNetmask(+pfx) : (text(lan.netmask) || DEFAULT_NETMASK);
       if (isIpv4(ip) && isNetmask(mask)) return { ip, mask };
     }
   }
@@ -245,10 +246,10 @@ function resolveLanSubnet(
   if (firstV4?.address && isIpv4(text(firstV4.address))) {
     return {
       ip: text(firstV4.address),
-      mask: firstV4.mask != null ? prefixToNetmask(Number(firstV4.mask)) : '255.255.255.0'
+      mask: firstV4.mask != null ? prefixToNetmask(Number(firstV4.mask)) : DEFAULT_NETMASK
     };
   }
-  return { ip: '192.168.1.1', mask: '255.255.255.0' };
+  return { ip: OPENWRT_LAN_IP, mask: DEFAULT_NETMASK };
 }
 
 /** Check if a candidate IP/mask overlaps any existing UCI or runtime interface/route. */
@@ -274,7 +275,7 @@ export function suggestFreeSubnet(
   ifaceDump?: { interface?: any[] } | null
 ): string {
   const existing = collectExistingSubnets(uci, undefined, ifaceDump);
-  const fitsIp = (ip: string) => !existing.some((s) => subnetsOverlap(ip, '255.255.255.0', s.ip, s.mask));
+  const fitsIp = (ip: string) => !existing.some((s) => subnetsOverlap(ip, DEFAULT_NETMASK, s.ip, s.mask));
   const rangeCovered = (start: number, end: number) =>
     existing.some((s) => {
       const m = ip4ToInt(s.mask);
@@ -321,7 +322,7 @@ export function suggestFreeSubnet(
       if (fitsIp(gwIp)) return gwIp;
     }
   }
-  return '10.99.0.1';
+  return SEGMENT_FALLBACK_GW;
 }
 
 export function collectExistingSubnets(
@@ -336,11 +337,11 @@ export function collectExistingSubnets(
       const raw = text(s.ipaddr);
       if (!raw) continue;
       const [ip = '', pfx] = raw.split('/');
-      const mask = pfx ? prefixToNetmask(+pfx) : (text(s.netmask) || '255.255.255.0');
+      const mask = pfx ? prefixToNetmask(+pfx) : (text(s.netmask) || DEFAULT_NETMASK);
       if (isIpv4(ip) && isNetmask(mask)) out.push({ source: `interface ${id}`, ip, mask });
     } else if (s?.['.type'] === 'route') {
       const ip = text(s.target);
-      const mask = text(s.netmask) || '255.255.255.0';
+      const mask = text(s.netmask) || DEFAULT_NETMASK;
       if (isIpv4(ip) && isNetmask(mask)) out.push({ source: `route ${id}`, ip, mask });
     }
   }
@@ -349,7 +350,7 @@ export function collectExistingSubnets(
     if (!name || name === 'loopback' || name === ignoreIface) continue;
     for (const a of iface?.['ipv4-address'] ?? []) {
       const ip = text(a?.address);
-      const mask = a?.mask != null ? prefixToNetmask(Number(a.mask)) : '255.255.255.0';
+      const mask = a?.mask != null ? prefixToNetmask(Number(a.mask)) : DEFAULT_NETMASK;
       if (isIpv4(ip) && isNetmask(mask)) out.push({ source: `active interface ${name}`, ip, mask });
     }
   }
@@ -580,8 +581,8 @@ export function extractSegmentsFromUci(uci: UciBundle, vlanRows: VlanRowLike[]):
       name: displayName,
       preset: 'custom',
       vlanId,
-      gatewayIp: text(netSec.ipaddr) || '192.168.10.1',
-      netmask: text(netSec.netmask) || '255.255.255.0',
+      gatewayIp: text(netSec.ipaddr) || SEGMENT_DEFAULT_GW,
+      netmask: text(netSec.netmask) || DEFAULT_NETMASK,
       dhcpEnabled: Boolean(dhcpSec) && text(dhcpSec?.ignore) !== '1',
       dhcpStart: parseInt(text(dhcpSec?.start) || '100', 10) || 100,
       dhcpLimit: parseInt(text(dhcpSec?.limit) || '150', 10) || 150,

@@ -45,6 +45,7 @@ import { cachedPublicIp } from '../src/lib/net';
 import { applyAuditFixes, type AuditFinding } from '../src/lib/audit';
 import { get } from 'svelte/store';
 import { createMockRouter, ubusError } from './helpers/mockRouter';
+import { readSource } from './helpers/source';
 
 const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
@@ -96,14 +97,14 @@ test('FM4P: sync key format, round trip with PIN inside, wrong key / PIN-only / 
 });
 
 test('Beacons screen builds FM4P (not FM3P) codes and sends the PIN from inside the envelope', () => {
-  const src = read('src/screens/Beacons.svelte');
+  const src = readSource('src/screens/Beacons.svelte');
   assert.match(src, /wrapJoinCodeFm4\(/);
   assert.doesNotMatch(src, /wrapJoinCodeWithGatewayPw\(/);
-  assert.match(src, /pin: unwrapped\.pin \|\| pinVal/);
-  assert.equal((src.match(/pin: pinVal\b/g) || []).length, 0, 'no flux.mesh call may send the raw typed secret as the PIN');
+  assert.match(src, /pin: unwrapped\.pin \|\| secret/);
+  assert.equal((src.match(/pin: (pinVal|secret)\b/g) || []).length, 0, 'no flux.mesh call may send the raw typed secret as the PIN');
   // The password is only included after the user explicitly picks "Automatically" (no default).
-  assert.match(src, /let pairMode: '' \| 'auto' \| 'pin' = '';/);
-  assert.match(src, /\$: includeAdminPw = pairMode === 'auto';/);
+  assert.match(src, /let pairMode = \$state<'' \| 'auto' \| 'pin'>\(''\);/);
+  assert.match(src, /let includeAdminPw = \$derived\(pairMode === 'auto'\);/);
   assert.match(src, /\{#if codesReady\}/, 'no join code is shown before a sign-in choice is made');
 });
 

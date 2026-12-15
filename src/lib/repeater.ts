@@ -1,12 +1,13 @@
 // Extend Wi-Fi: scan for upstream networks and join one as a client ("routed
 // client"): the router connects to that Wi-Fi on a `wwan` network (DHCP) and
 // shares it with everything behind it through NAT, exactly like a wired WAN.
-import { call, uciGet, uciSet, uciAdd, uciDelete, uciApplyRollback, uciRevert, findExternalUciChanges } from './ubus';
+import { uciSet, uciAdd, uciDelete, uciApplyRollback, uciRevert, findExternalUciChanges } from './ubus';
 import { execOk } from './exec';
 import { loadWireless, keyProblem } from './wireless';
 import { wirelessStatus } from './net';
 import { stageWanZone } from './firewall';
 import { isSsidValid } from './validate';
+import { InterfaceStatus, IwinfoScan, callChecked, getUciConfig, type WirelessRadio } from './schemas';
 
 export interface ScanResult {
   ssid: string;
@@ -54,21 +55,21 @@ export function uciEncryption(e: any): { encryption: string; unsupported?: strin
 /** Scan on every radio, so a 5 GHz-only network is found and later joined on the 5 GHz radio. */
 export async function scan(): Promise<ScanResult[]> {
   const radios = await loadWireless();
-  const st = await wirelessStatus().catch(() => ({} as Record<string, any>));
+  const st = await wirelessStatus().catch(() => ({}) as Record<string, WirelessRadio>);
   const map = new Map<string, ScanResult>();
   let answered = 0;
   let firstError: unknown = null;
   for (const radio of radios) {
     // iwinfo scans through a live interface name when the radio has one.
-    const ifname = (st?.[radio.id]?.interfaces ?? []).map((i: any) => i?.ifname).find(Boolean);
+    const ifname = (st[radio.id]?.interfaces ?? []).map((i) => i.ifname).find(Boolean);
     try {
-      const r = await call<any>('iwinfo', 'scan', { device: ifname || radio.id });
+      const r = await callChecked(IwinfoScan, 'iwinfo', 'scan', { device: ifname || radio.id });
       answered++;
-      for (const x of r?.results ?? []) {
-        const ssid = String(x.ssid ?? '');
+      for (const x of r.results) {
+        const ssid = x.ssid ?? '';
         const enc = uciEncryption(x.encryption);
         const res: ScanResult = {
-          ssid, signal: dbmToBars(x.signal ?? 0), locked: !!x?.encryption?.enabled, bssid: x.bssid || '',
+          ssid, signal: dbmToBars(x.signal ?? 0), locked: !!x.encryption.enabled, bssid: x.bssid || '',
           radio: radio.id, bandLabel: radio.bandLabel, encryption: enc.encryption,
           ...(ssid ? {} : { hidden: true }),
           ...(enc.unsupported ? { unsupported: enc.unsupported } : {})
@@ -122,14 +123,14 @@ export async function joinNetwork(n: ScanResult, key: string): Promise<{ warning
 
 async function stageAndApplyJoin(n: ScanResult, key: string): Promise<void> {
 
-  const net = ((await uciGet('network')) as any)?.values ?? {};
+  const net = await getUciConfig('network');
   if (!net.wwan) await uciAdd('network', 'interface', 'wwan', { proto: 'dhcp' });
 
   // Reuse only the uplink client on `wwan` (C-25): any other station (e.g. a mesh backhaul) is not ours.
-  const wv = ((await uciGet('wireless')) as { values?: Record<string, Record<string, unknown>> })?.values ?? {};
+  const wv = await getUciConfig('wireless');
   let staId: string | null = null;
   for (const [id, s] of Object.entries(wv)) {
-    if (s?.['.type'] === 'wifi-iface' && s.mode === 'sta' && s.network === 'wwan') { staId = id; break; }
+    if (s['.type'] === 'wifi-iface' && s.mode === 'sta' && s.network === 'wwan') { staId = id; break; }
   }
   const cfg = {
     disabled: '0',
@@ -161,9 +162,8 @@ export async function waitForUplink(timeoutMs = 25_000, intervalMs = 2_000): Pro
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     try {
-      const st = await call<{ up?: boolean; 'ipv4-address'?: unknown[] }>('network.interface.wwan', 'status', {}, { retries: 0 });
-      const addrs = st?.['ipv4-address'];
-      if (st?.up && Array.isArray(addrs) && addrs.length) return true;
+      const st = await callChecked(InterfaceStatus, 'network.interface.wwan', 'status', {}, { retries: 0 });
+      if (st.up && st['ipv4-address'].length) return true;
     } catch { /* the router may be mid-reload; keep polling */ }
     if (Date.now() + intervalMs > deadline) return false;
     await new Promise((r) => setTimeout(r, intervalMs));

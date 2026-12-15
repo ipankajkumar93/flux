@@ -175,13 +175,16 @@ export function txpowerRangeHint(radio: Pick<WifiRadio, 'txpowerOptions' | 'acti
   return `0–30 dBm (blank = Driver default / regulatory max${activeNote}). Common steps: 10 dBm (low), 15 dBm (medium), 20 dBm (high / 100 mW).`;
 }
 
-export async function loadCountryList(device = 'radio0', client: UbusClient = defaultUbusClient): Promise<{ code: string; name: string }[]> {
-  try {
-    // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","iwinfo","countrylist",{"device":"radio0"}]}'
-    const r = await callChecked(IwinfoCountrylist, 'iwinfo', 'countrylist', { device }, { retries: 0 }, client);
-    const list = r.results.flatMap((c) => (c.iso3166 && c.country ? [{ code: c.iso3166, name: c.country }] : []));
-    if (list.length) return list;
-  } catch { /* fallback below */ }
+/** Countries the radio accepts; `device` is a radio or Wi-Fi interface name. With no radio, the built-in short list. */
+export async function loadCountryList(device: string, client: UbusClient = defaultUbusClient): Promise<{ code: string; name: string }[]> {
+  if (device) {
+    try {
+      // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","iwinfo","countrylist",{"device":"radio0"}]}'
+      const r = await callChecked(IwinfoCountrylist, 'iwinfo', 'countrylist', { device }, { retries: 0 }, client);
+      const list = r.results.flatMap((c) => (c.iso3166 && c.country ? [{ code: c.iso3166, name: c.country }] : []));
+      if (list.length) return list;
+    } catch { /* fallback below */ }
+  }
   return [
     { code: 'US', name: 'United States' },
     { code: 'GB', name: 'United Kingdom' },

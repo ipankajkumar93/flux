@@ -1,7 +1,8 @@
 // Router Operation Mode: switch cleanly between Main Router, Wired Access Point (Dumb AP),
 // Wireless WDS Bridge, and Wireless Routed Repeater across DSA, swconfig, and single-NIC devices.
+import { DEFAULT_NETMASK, OPENWRT_LAN_IP } from './defaults';
 import {
-  call, defaultUbusClient, uciAdd, uciApplyRollback, uciDelete, uciSet, type BatchReq, type UbusClient
+  defaultUbusClient, uciAdd, uciApplyRollback, uciDelete, uciSet, type BatchReq, type UbusClient
 } from './ubus';
 import { keyProblem } from './wireless';
 import { joinNetwork, type ScanResult } from './repeater';
@@ -9,9 +10,21 @@ import { runServiceAction } from './services';
 import { isIpv4, isSsidValid, prefixToMask } from './validate';
 import { lanAddressWrite } from './lan';
 import { t } from './i18n';
+import type * as v from 'valibot';
+import {
+  BoardJson,
+  InterfaceDump,
+  MeshSnapshotReply,
+  RcList,
+  UciConfigReply,
+  batchReply,
+  callChecked,
+  getUciConfig,
+  type UciSection
+} from './schemas';
 
 /** Stock 25.12 LAN address, used only when nothing else is known. */
-export const DEFAULT_LAN_IP = '192.168.1.1';
+export const DEFAULT_LAN_IP = OPENWRT_LAN_IP;
 /** Fast-roaming mobility domain used when no radio already has one (any 2-byte hex value works). */
 export const DEFAULT_MOBILITY_DOMAIN = '4f57';
 /** Stock 25.12 LAN IPv6 prefix size, restored when leaving AP mode if the router's own value is unknown. */
@@ -50,7 +63,7 @@ const text = (v: unknown): string => (v == null ? '' : String(Array.isArray(v) ?
 const toArr = (v: unknown): string[] =>
   Array.isArray(v) ? v.map(String).filter(Boolean) : typeof v === 'string' && v.trim() ? v.trim().split(/\s+/) : [];
 
-function nextWifiName(wirelessUci: Record<string, any>): string {
+function nextWifiName(wirelessUci: Record<string, UciSection>): string {
   const used = new Set(Object.keys(wirelessUci ?? {}));
   let i = 0;
   while (used.has(`wifinet${i}`)) i++;
@@ -68,59 +81,59 @@ export async function loadApState(client: UbusClient = defaultUbusClient): Promi
     { object: 'network.interface', method: 'dump', params: {} }
   ];
   const [res] = await Promise.all([client.callBatch(reqs)]);
-  const val = (i: number): any => (res[i]?.ok ? res[i].data : {});
+  // A failed or malformed entry reads as "no data", as before.
+  const uciOf = (i: number) => batchReply(res[i], UciConfigReply, 'uci.get')?.values ?? {};
+  const netUci = uciOf(0);
+  const dhcpUci = uciOf(1);
+  const wifiUci = uciOf(2);
+  const board = batchReply(res[3], BoardJson, 'luci-rpc.getBoardJSON');
+  const rcList = batchReply(res[4], RcList, 'rc.list') ?? {};
+  const ifaceDump = batchReply(res[5], InterfaceDump, 'network.interface.dump')?.interface ?? [];
 
-  const netUci: Record<string, any> = val(0)?.values ?? {};
-  const dhcpUci: Record<string, any> = val(1)?.values ?? {};
-  const wifiUci: Record<string, any> = val(2)?.values ?? {};
-  const board: any = val(3) ?? {};
-  const rcList: Record<string, any> = val(4) ?? {};
-  const ifaceDump: any[] = val(5)?.interface ?? [];
-
-  const lanSec = netUci.lan ?? {};
-  const wanSec = netUci.wan ?? {};
-  const dhcpLan = dhcpUci.lan ?? {};
+  const lanSec: UciSection = netUci.lan ?? {};
+  const wanSec: UciSection = netUci.wan ?? {};
+  const dhcpLan: UciSection = dhcpUci.lan ?? {};
 
   const lanProto = (text(lanSec.proto) === 'dhcp' ? 'dhcp' : 'static') as 'static' | 'dhcp';
-  const liveLan = ifaceDump.find((i) => i?.interface === 'lan');
+  const liveLan = ifaceDump.find((i) => i.interface === 'lan');
   const [ipPart, cidrPrefix] = text(lanSec.ipaddr).split('/');
-  const rawIp = ipPart || String(liveLan?.['ipv4-address']?.[0]?.address || DEFAULT_LAN_IP);
-  const lanNetmask = text(lanSec.netmask) || (cidrPrefix && /^\d+$/.test(cidrPrefix) ? prefixToMask(+cidrPrefix) : '255.255.255.0');
+  const rawIp = ipPart || liveLan?.['ipv4-address'][0]?.address || DEFAULT_LAN_IP;
+  const lanNetmask = text(lanSec.netmask) || (cidrPrefix && /^\d+$/.test(cidrPrefix) ? prefixToMask(+cidrPrefix) : DEFAULT_NETMASK);
   const lanGateway = text(lanSec.gateway);
   const lanDns = toArr(lanSec.dns).join(', ');
 
   const lanDevName = (text(lanSec.device || lanSec.ifname) || 'br-lan').split('.')[0];
   let bridgeSection = '';
   let bridgePorts: string[] = [];
-  for (const [secId, sec] of Object.entries<any>(netUci)) {
-    if (sec?.['.type'] === 'device' && text(sec.name) === lanDevName) {
+  for (const [secId, sec] of Object.entries(netUci)) {
+    if (sec['.type'] === 'device' && text(sec.name) === lanDevName) {
       bridgeSection = secId;
       bridgePorts = toArr(sec.ports);
       break;
     }
   }
 
-  const wanDevice = text(wanSec.device || wanSec.ifname) || text(board?.network?.wan?.device);
+  const wanDevice = text(wanSec.device || wanSec.ifname) || text(board?.network.wan.device);
   const wanDisabled = text(wanSec.disabled) === '1';
   // Only offer bridging WAN port into `br-lan` when a DSA bridge device section exists and wanDevice is a plain physical port (not VLAN-tagged like eth0.2)
   const canBridgeWanPort = Boolean(bridgeSection && wanDevice && !wanDevice.includes('.') && !wanDevice.includes('@'));
   const wanInLanBridge = Boolean(wanDevice && bridgePorts.includes(wanDevice));
 
   const lanDhcpOff = text(dhcpLan.ignore) === '1';
-  const firewallEnabled = rcList?.firewall ? Boolean(rcList.firewall.enabled) : true;
-  const odhcpdEnabled = rcList?.odhcpd ? Boolean(rcList.odhcpd.enabled) : true;
+  const firewallEnabled = rcList.firewall ? Boolean(rcList.firewall.enabled) : true;
+  const odhcpdEnabled = rcList.odhcpd ? Boolean(rcList.odhcpd.enabled) : true;
 
   let staUplink: ApState['staUplink'] = null;
-  const wanLiveUp = Boolean(ifaceDump.find((i) => i?.interface === 'wan')?.up);
-  for (const [id, s] of Object.entries<any>(wifiUci)) {
-    if (s?.['.type'] !== 'wifi-iface' || text(s.mode) !== 'sta' || text(s.disabled) === '1') continue;
+  const wanLiveUp = Boolean(ifaceDump.find((i) => i.interface === 'wan')?.up);
+  for (const [id, s] of Object.entries(wifiUci)) {
+    if (s['.type'] !== 'wifi-iface' || text(s.mode) !== 'sta' || text(s.disabled) === '1') continue;
     const dev = text(s.device);
     if (dev && text(wifiUci[dev]?.disabled) === '1') continue;
     const net = text(s.network) || 'lan';
     const wds = text(s.wds) === '1';
     if (net !== 'lan') {
       if (text(netUci[net]?.disabled) === '1') continue;
-      const netLiveUp = Boolean(ifaceDump.find((i) => i?.interface === net)?.up);
+      const netLiveUp = Boolean(ifaceDump.find((i) => i.interface === net)?.up);
       if (wanLiveUp && !netLiveUp && !wds) continue;
     }
     staUplink = {
@@ -140,8 +153,8 @@ export async function loadApState(client: UbusClient = defaultUbusClient): Promi
   }
 
   // Extract AP SSIDs directly from the already-fetched wireless UCI config (avoids slow iwinfo.freqlist calls)
-  const devIds = Object.entries<any>(wifiUci).filter(([, s]) => s?.['.type'] === 'wifi-device').map(([id]) => id);
-  const ifaceEntries = Object.entries<any>(wifiUci).filter(([, s]) => s?.['.type'] === 'wifi-iface');
+  const devIds = Object.entries(wifiUci).filter(([, s]) => s['.type'] === 'wifi-device').map(([id]) => id);
+  const ifaceEntries = Object.entries(wifiUci).filter(([, s]) => s['.type'] === 'wifi-iface');
   const radios: ApRadioSummary[] = devIds.map((rid) => ({
     id: rid,
     ssids: ifaceEntries
@@ -264,14 +277,15 @@ async function stageOptionalWifiSync(
  * WAN-port bridge included. Throws (nothing changed yet) when the router cannot save it.
  */
 export async function savePreAdoptBackup(client: UbusClient = defaultUbusClient): Promise<void> {
-  let r: any;
+  let r: v.InferOutput<typeof MeshSnapshotReply>;
   try {
-    r = await client.call<any>('flux.mesh', 'save_snapshot', {}, { retries: 0 });
-  } catch (e: any) {
-    throw new Error(`Could not save a backup of this router's settings (${e?.message || 'no answer'}); nothing was changed.`);
+    r = await callChecked(MeshSnapshotReply, 'flux.mesh', 'save_snapshot', {}, { retries: 0 }, client);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : '';
+    throw new Error(`Could not save a backup of this router's settings (${msg || 'no answer'}); nothing was changed.`);
   }
-  if (!r || r.ok === false || r.ok === 0) {
-    throw new Error(`${r?.message || "Could not save a backup of this router's settings"} Nothing was changed.`);
+  if (r.ok === false || r.ok === 0) {
+    throw new Error(`${r.message || "Could not save a backup of this router's settings"} Nothing was changed.`);
   }
 }
 
@@ -299,7 +313,7 @@ export async function applyWiredAp(opts: WiredApOpts, client: UbusClient = defau
   }
 
   // Disable WAN/WAN6 interfaces so they do not run DHCP/NAT clients
-  const netAll = ((await client.call<any>('uci', 'get', { config: 'network' }))?.values) ?? {};
+  const netAll = await getUciConfig('network', client);
   if (netAll.wan) await client.uciSet('network', 'wan', { disabled: '1' });
   if (netAll.wan6) await client.uciSet('network', 'wan6', { disabled: '1' });
 
@@ -318,9 +332,9 @@ export async function applyWiredAp(opts: WiredApOpts, client: UbusClient = defau
   await client.uciSet('dhcp', 'lan', { ignore: '1', ra: 'disabled', dhcpv6: 'disabled', ndp: 'disabled' });
 
   // Remove any wireless sta uplinks when switching to wired backhaul
-  const wifiAll = ((await client.call<any>('uci', 'get', { config: 'wireless' }))?.values) ?? {};
-  for (const [id, s] of Object.entries<any>(wifiAll)) {
-    if (s?.['.type'] === 'wifi-iface' && text(s.mode) === 'sta') {
+  const wifiAll = await getUciConfig('wireless', client);
+  for (const [id, s] of Object.entries(wifiAll)) {
+    if (s['.type'] === 'wifi-iface' && text(s.mode) === 'sta') {
       await client.uciDelete('wireless', id);
     }
   }
@@ -368,12 +382,12 @@ export async function applyWirelessWds(opts: WirelessWdsOpts): Promise<void> {
     await uciSet('network', 'lan', vals);
   }
 
-  const netAll = ((await call<any>('uci', 'get', { config: 'network' }))?.values) ?? {};
+  const netAll = await getUciConfig('network');
   if (netAll.wan) await uciSet('network', 'wan', { disabled: '1' });
   if (netAll.wan6) await uciSet('network', 'wan6', { disabled: '1' });
   await uciSet('dhcp', 'lan', { ignore: '1', ra: 'disabled', dhcpv6: 'disabled' });
 
-  const wifiAll = ((await call<any>('uci', 'get', { config: 'wireless' }))?.values) ?? {};
+  const wifiAll = await getUciConfig('wireless');
   const staCfg: Record<string, unknown> = {
     device: opts.uplink.radio,
     mode: 'sta',
@@ -414,7 +428,7 @@ export async function applyRouterMode(
   lanNetmask: string,
   client: UbusClient = defaultUbusClient
 ): Promise<string[]> {
-  const netAll = ((await client.call<any>('uci', 'get', { config: 'network' }))?.values) ?? {};
+  const netAll = await getUciConfig('network', client);
   // Keep a CIDR address list as a list (C-09); saveLan uses the same helper.
   const w = lanAddressWrite(netAll.lan, lanIp, lanNetmask);
   await client.uciSet('network', 'lan', { ...w.values, ip6assign: state.lanIp6assign || DEFAULT_IP6ASSIGN });

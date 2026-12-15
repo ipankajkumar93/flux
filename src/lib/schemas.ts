@@ -5,7 +5,7 @@
 //   screen. This is no stricter than the old `?.`/`typeof` code it replaces;
 // - unknown fields are kept (looseObject).
 import * as v from 'valibot';
-import { UbusError, UBUS_MALFORMED, defaultUbusClient, type CallOptions, type UbusClient } from './ubus';
+import { UbusError, UBUS_MALFORMED, defaultUbusClient, type BatchResult, type CallOptions, type UbusClient } from './ubus';
 
 // ---- Lenient field helpers ---------------------------------------------------------------------
 const isPlain = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -29,6 +29,11 @@ function entriesOf<S extends v.GenericSchema>(item: S, m: Record<string, unknown
   }
   return out;
 }
+/** Number, or a string that is one (rpcd builds differ); anything else reads as undefined. */
+export const numish = lenient((x) => {
+  const n = typeof x === 'number' ? x : typeof x === 'string' && x.trim() ? Number(x) : NaN;
+  return Number.isFinite(n) ? n : undefined;
+});
 /** Nested object (unknown fields kept); a missing or wrong-typed value reads as {} (all fields defaulted). */
 export function obj<E extends v.ObjectEntries>(entries: E) {
   const schema = v.looseObject(entries);
@@ -48,6 +53,11 @@ export function list<S extends v.GenericSchema>(item: S) {
         })
       : []
   );
+}
+/** List whose presence matters (e.g. `bridge-members` marks a bridge): missing or wrong-typed reads as undefined. */
+export function optList<S extends v.GenericSchema>(item: S) {
+  const inner = list(item);
+  return lenient((x) => (Array.isArray(x) ? v.parse(inner, x) : undefined));
 }
 /** Map keyed by name (e.g. device or radio name); a missing value reads as {}, bad entries are dropped. */
 export function dict<S extends v.GenericSchema>(item: S) {
@@ -71,6 +81,12 @@ export const UciSection = v.looseObject({ '.type': str, '.name': str, '.anonymou
 export type UciSection = v.InferOutput<typeof UciSection>;
 /** `uci get {config}`: all sections by name. */
 export const UciConfigReply = reply({ values: dict(UciSection) });
+/** `uci get {config, section, option}`: string or list, left unknown (read it with optStr/optList). */
+export const UciOptionReply = reply({ value: v.optional(v.unknown()) });
+/** `uci get {config, section}`: that section's options ({} when the reply carries none). */
+export const UciSectionReply = reply({
+  values: obj({ '.type': str, '.name': str, '.anonymous': bool, '.index': num })
+});
 
 /** A UCI option as a string ('' when missing; a list reads as its first item). */
 export function uciStr(s: UciSection | undefined, key: string): string {
@@ -79,6 +95,10 @@ export function uciStr(s: UciSection | undefined, key: string): string {
   if (typeof x === 'number' || typeof x === 'boolean') return String(x);
   if (Array.isArray(x) && typeof x[0] === 'string') return x[0];
   return '';
+}
+/** A raw option value as text, or `def` when it is not set (null/undefined). */
+export function optStr(x: unknown, def = ''): string {
+  return x == null ? def : String(x);
 }
 /** A UCI option as a list (a single value reads as a one-item list). */
 export function uciList(s: UciSection | undefined, key: string): string[] {
@@ -107,6 +127,7 @@ export const InterfaceStatus = v.looseObject({
 });
 export type InterfaceStatus = v.InferOutput<typeof InterfaceStatus>;
 export const InterfaceDump = reply({ interface: list(InterfaceStatus) });
+export type InterfaceDump = v.InferOutput<typeof InterfaceDump>;
 
 const Stats = obj({ rx_bytes: num, tx_bytes: num, rx_packets: num, tx_packets: num, rx_errors: num, tx_errors: num });
 export const DeviceStatus = v.looseObject({
@@ -118,7 +139,7 @@ export const DeviceStatus = v.looseObject({
   macaddr: str,
   mtu: num,
   present: bool,
-  'bridge-members': list(v.string()),
+  'bridge-members': optList(v.string()),
   statistics: Stats
 });
 export type DeviceStatus = v.InferOutput<typeof DeviceStatus>;
@@ -131,7 +152,7 @@ export const BoardInfo = reply({
   board_name: str,
   hostname: str,
   kernel: str,
-  release: obj({ version: str, target: str, distribution: str, description: str, revision: str })
+  release: obj({ version: str, target: str, distribution: str, description: str, revision: str, builddate: numish })
 });
 const Space = obj({ total: num, used: num, free: num, avail: num });
 export const SystemInfo = reply({
@@ -140,7 +161,8 @@ export const SystemInfo = reply({
   load: list(v.number()),
   memory: obj({ total: num, free: num, available: num, shared: num, buffered: num, cached: num }),
   root: Space,
-  tmp: Space
+  tmp: Space,
+  storage: obj({ free: num })
 });
 
 // ---- Wi-Fi ---------------------------------------------------------------------------------------
@@ -176,11 +198,6 @@ export const HostapdClients = reply({
     })
   )
 });
-/** Number, or a string that is one (rpcd builds differ); anything else reads as undefined. */
-export const numish = lenient((x) => {
-  const n = typeof x === 'number' ? x : typeof x === 'string' && x.trim() ? Number(x) : NaN;
-  return Number.isFinite(n) ? n : undefined;
-});
 /** `iwinfo freqlist`. `restricted` is left unknown: callers test it for truthiness, as before. */
 export const IwinfoFreqlist = reply({
   results: list(
@@ -202,9 +219,104 @@ export const IwinfoHtmodes = reply({ htmodes: list(v.string()) });
 export const IwinfoHwmodes = reply({ hwmodes: list(v.string()) });
 /** `iwinfo countrylist`. */
 export const IwinfoCountrylist = reply({ results: list(v.looseObject({ iso3166: str, country: str })) });
+/** `iwinfo scan`: `encryption` keeps its other fields (authentication, ciphers) for the caller. */
+export const IwinfoScan = reply({
+  results: list(
+    v.looseObject({ ssid: str, bssid: str, channel: numish, signal: numish, encryption: obj({}) })
+  )
+});
 /** `iwinfo assoclist`. */
 export const IwinfoAssoclist = reply({
   results: list(v.looseObject({ mac: str, signal: num, inactive: num, rx: obj({ rate: num }), tx: obj({ rate: num }) }))
+});
+
+// ---- Flux mesh ----------------------------------------------------------------------------------
+/** `flux.mesh status` (fields Flux reads; the rest stay unknown). */
+export const MeshStatus = reply({
+  role: str,
+  mode: str,
+  mesh_id: str,
+  profile_rev: str,
+  gateway_ip: str,
+  hostname: str
+});
+/** `flux.mesh info`: steering daemons present (`usteer`/`dawn` truthy) and running. */
+export const MeshInfo = reply({ usteer_active: bool, dawn_active: bool });
+/** `flux.mesh sync_wifi` / `leave` and similar actions: `ok` stays unknown (callers test it exactly). */
+export const MeshActionReply = reply({ message: str, note: str, profile_rev: str });
+/** `flux.mesh save_snapshot`: `ok` stays unknown (false or 0 both mean failure). */
+export const MeshSnapshotReply = reply({ message: str });
+/** `flux.mesh nodes` (fields Flux reads; the rest stay unknown). */
+export const MeshNode = v.looseObject({
+  ip: str,
+  name: str,
+  hostname: str,
+  mac: str,
+  role: str,
+  mode: str,
+  self: bool,
+  flux_version: str,
+  backhaul: str,
+  signal: v.fallback(v.optional(v.union([v.string(), v.number()])), undefined),
+  profile_rev: str
+});
+export type MeshNode = v.InferOutput<typeof MeshNode>;
+export const MeshNodes = reply({ nodes: list(MeshNode) });
+
+// ---- luci-rpc / rc -----------------------------------------------------------------------------
+/** `luci-rpc getBoardJSON` (board.json; only the WAN device is read here). */
+export const BoardJson = reply({
+  network: obj({ wan: obj({ device: str }) }),
+  led: dict(v.looseObject({ sysfs: str, name: str }))
+});
+/** `luci getTimezones`: zones by name. */
+export const Timezones = dictReply(v.looseObject({ tzstring: str }));
+/** `rc list`: init scripts by name. */
+export const RcList = dictReply(v.looseObject({ enabled: bool, running: bool, start: num }));
+/** `service list`: procd services by name (only whether they have instances is read). */
+export const ServiceList = dictReply(v.looseObject({ instances: dict(v.unknown()) }));
+
+// ---- flux.monitor (openwrt/files/usr/libexec/rpcd/flux.monitor) --------------------------------
+// Flags (persistFlash, tools.*, running, reachable, probeDown) stay unknown: the UI reads them by
+// truthiness, as it always did. Speed results and events are checked by normSpeed/normEvent.
+const MonitorJob = obj({ phase: str, ok: bool, error: str, ts: numish });
+export const MonitorCapabilities = reply({
+  available: v.optional(v.unknown()),
+  tools: obj({}),
+  preferredBackend: v.fallback(v.nullable(v.picklist(['netperf', 'http', 'iperf3', 'cli'])), null),
+  config: obj({
+    probeIntervalMin: numish,
+    probeTarget: str,
+    speedBackend: v.fallback(v.picklist(['auto', 'netperf', 'http', 'iperf3', 'cli']), 'auto'),
+    iperfServer: str,
+    speedCron: v.fallback(v.picklist(['off', 'hourly', 'every6h', 'every12h', 'daily', 'weekly']), 'off'),
+    speedCronTime: str
+  })
+});
+export const MonitorStatus = reply({
+  available: v.optional(v.unknown()),
+  events: list(v.unknown()),
+  results: list(v.unknown()),
+  job: MonitorJob,
+  probeDownSince: numish
+});
+export const MonitorSpeedJob = reply({ phase: str, ok: bool, error: str, ts: numish });
+export const MonitorProbe = reply({ target: str, latencyMs: numish, ts: numish });
+export const MonitorAction = reply({ error: str });
+
+// ---- flux.clients -----------------------------------------------------------------------------
+/** `flux.clients get` (openwrt/files/usr/libexec/rpcd/flux.clients): netlink neighbours and bridge FDB. */
+export const FluxClients = reply({
+  available: v.fallback(v.optional(v.boolean(), false), false),
+  neighbors: list(
+    v.object({
+      ip: v.string(),
+      mac: v.string(),
+      dev: v.fallback(v.optional(v.string(), ''), ''),
+      nud: v.fallback(v.optional(v.picklist(['reachable', 'stale', 'permanent', 'other']), 'other'), 'other')
+    })
+  ),
+  fdb: list(v.object({ mac: v.string(), dev: v.fallback(v.optional(v.string(), ''), ''), master: str, local: bool }))
 });
 
 // ---- Hosts, leases, files, logs, exec -----------------------------------------------------------
@@ -218,6 +330,12 @@ export const DhcpLeases = reply({
 });
 /** `file.read`. */
 export const FileReadReply = reply({ data: v.fallback(v.optional(v.string(), ''), '') });
+/** `file.stat` (only presence fields are read). */
+export const FileStat = reply({ type: str, size: num, inode: num });
+/** `luci getUnixtime` / `getLocaltime` / `system info`: whichever clock fields are present. */
+export const ClockReply = reply({ unixtime: numish, result: numish, localtime: numish });
+/** `uci changes`: staged changes by config. */
+export const UciChanges = reply({ changes: dict(list(v.unknown())) });
 /** `log.read`. */
 export const LogRead = reply({ log: list(v.looseObject({ msg: str, time: num, priority: num, source: num })) });
 /** `file.exec`: `code` stays optional on purpose; a reply without a numeric code is not success (C-75). */
@@ -241,6 +359,26 @@ export function parseReply<S extends v.GenericSchema>(schema: S, raw: unknown, w
   );
 }
 
+/** A reply checked against a schema, or null when it has the wrong shape (for "no data" fallbacks). */
+export function parseOrNull<S extends v.GenericSchema>(schema: S, raw: unknown): v.InferOutput<S> | null {
+  const r = v.safeParse(schema, raw ?? {});
+  return r.success ? r.output : null;
+}
+
+/** One `callBatch` entry checked against a schema: null when the call failed or the reply has the wrong shape. */
+export function batchReply<S extends v.GenericSchema>(
+  r: BatchResult | undefined,
+  schema: S,
+  what: string
+): v.InferOutput<S> | null {
+  if (!r?.ok) return null;
+  try {
+    return parseReply(schema, r.data, what);
+  } catch {
+    return null;
+  }
+}
+
 /** `client.call` plus a schema check of the reply. */
 export async function callChecked<S extends v.GenericSchema>(
   schema: S,
@@ -252,6 +390,37 @@ export async function callChecked<S extends v.GenericSchema>(
 ): Promise<v.InferOutput<S>> {
   return parseReply(schema, await client.call<unknown>(object, method, params, opts), `${object}.${method}`);
 }
+
+/** Checked `uci get {config, section}`: the section's options. NOT_FOUND (missing section) still throws. */
+export async function getUciSection(
+  config: string,
+  section: string,
+  client: UbusClient = defaultUbusClient
+): Promise<UciSection> {
+  return (await callChecked(UciSectionReply, 'uci', 'get', { config, section }, {}, client)).values;
+}
+
+/** Checked `uci get {config, section, option}`: the raw value (undefined when unset). Errors still throw. */
+export async function getUciOption(
+  config: string,
+  section: string,
+  option: string,
+  client: UbusClient = defaultUbusClient
+): Promise<unknown> {
+  return (await callChecked(UciOptionReply, 'uci', 'get', { config, section, option }, {}, client)).value;
+}
+
+/** Checked `file.read`: the file text ('' when the reply carries none). Errors (e.g. NOT_FOUND) still throw. */
+export async function readFileText(
+  path: string,
+  client: UbusClient = defaultUbusClient,
+  opts: CallOptions = {}
+): Promise<string> {
+  return (await callChecked(FileReadReply, 'file', 'read', { path }, opts, client)).data;
+}
+
+/** Empty config, for `.catch(noUci)` where a failed read means "no sections". */
+export const noUci = (): Record<string, UciSection> => ({});
 
 /** Checked `uci get {config}`: sections by name. NOT_FOUND (missing config) still throws; callers decide. */
 export async function getUciConfig(

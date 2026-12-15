@@ -1,6 +1,7 @@
 // Device management: fixed IP (static DHCP lease), block internet (fw4 rule),
 // Wake-on-LAN, and Wi-Fi client kick.
 import { defaultUbusClient, firewallApply, type UbusClient } from './ubus';
+import { getUciConfig } from './schemas';
 import { applyWithVerifiedConfirm } from './confirm';
 import { getClients, kickWifiClient, type Client, type Band, type DeviceKind } from './net';
 import type { ParentalRule } from './parental';
@@ -30,15 +31,12 @@ export interface DeviceRow {
 
 const text = (v: unknown): string => (v == null ? '' : String(Array.isArray(v) ? v[0] : v));
 
-function values(r: unknown): Record<string, any> {
-  return ((r as any)?.values ?? r ?? {}) as Record<string, any>;
-}
 
 /** A DHCP reservation (static IP + friendly name) on one router. */
 export interface Reservation { id: string; mac: string; ip: string; name: string }
 
 export async function loadReservations(client: UbusClient = defaultUbusClient): Promise<Reservation[]> {
-  const v = values(await client.uciGet('dhcp'));
+  const v = await getUciConfig('dhcp', client);
   const out: Reservation[] = [];
   for (const [id, s] of Object.entries<any>(v)) {
     if (s?.['.type'] !== 'host') continue;
@@ -52,7 +50,7 @@ export async function loadReservations(client: UbusClient = defaultUbusClient): 
 export interface BlockRule { id: string; mac: string; enabled: boolean }
 
 export async function loadBlockRules(client: UbusClient = defaultUbusClient): Promise<BlockRule[]> {
-  const v = values(await client.uciGet('firewall'));
+  const v = await getUciConfig('firewall', client);
   const out: BlockRule[] = [];
   for (const [id, s] of Object.entries<any>(v)) {
     if (s?.['.type'] !== 'rule') continue;

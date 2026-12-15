@@ -1,6 +1,8 @@
 // Pure SHA-256, HMAC-SHA256, and authenticated FM3 Join Code v3 codec + subnet conflict helpers.
 // Mirrors the exact crypto algorithm in `openwrt/files-mesh/usr/libexec/rpcd/flux.mesh` (ucode digest.sha256)
 // so router-side encryption and mock/test environments interoperate identically with zero external deps.
+import { AP_SUGGESTED_IP, AP_SUGGESTED_IP_ALT, DEFAULT_NETMASK } from './defaults';
+
 
 export interface JoinV3Ssid {
   ssid: string;
@@ -299,14 +301,14 @@ export function numToIpv4(n: number): string {
 export function isIpInNetmask(ip: string, netIp: string, mask: string): boolean {
   const a = ipv4ToNum(ip);
   const b = ipv4ToNum(netIp);
-  const m = ipv4ToNum(mask || '255.255.255.0');
+  const m = ipv4ToNum(mask || DEFAULT_NETMASK);
   if (!a || !b || !m) return false;
   return (a & m) === (b & m);
 }
 
 /** Pick next unused host IP inside `mainIp/mask`, avoiding `mainIp` and all `usedIps`. */
 export function pickNextFreeMeshIp(mainIp: string, mask: string, usedIps: string[]): string {
-  const m = ipv4ToNum(mask || '255.255.255.0') || 0xffffff00;
+  const m = ipv4ToNum(mask || DEFAULT_NETMASK) || 0xffffff00;
   const net = (ipv4ToNum(mainIp) & m) >>> 0;
   const bcast = (net | (~m >>> 0)) >>> 0;
   const taken = new Set<number>([ipv4ToNum(mainIp), net, bcast]);
@@ -320,7 +322,7 @@ export function pickNextFreeMeshIp(mainIp: string, mask: string, usedIps: string
   for (let cand = (net + 1) >>> 0; cand < bcast; cand = (cand + 1) >>> 0) {
     if (!taken.has(cand)) return numToIpv4(cand);
   }
-  return mainIp === '192.168.1.2' ? '192.168.1.3' : '192.168.1.2';
+  return mainIp === AP_SUGGESTED_IP ? AP_SUGGESTED_IP_ALT : AP_SUGGESTED_IP;
 }
 
 export type IpConflictKind = 'ok' | 'gateway' | 'peer' | 'outside_subnet';

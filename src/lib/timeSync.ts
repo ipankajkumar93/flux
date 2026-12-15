@@ -1,6 +1,8 @@
 // Mandatory router clock verification, browser clock sanity guard, and Gateway NTP/timezone alignment.
 import { call, callBatch, defaultUbusClient, uciCommit, uciSet, type UbusClient, type UbusError } from './ubus';
 import { applyWithVerifiedConfirm } from './confirm';
+import { BoardInfo, ClockReply, UciChanges, UciConfigReply, callChecked, getUciConfig, parseOrNull, type UciSection } from './schemas';
+import type * as v from 'valibot';
 
 export interface RouterTimeState {
   routerEpochSec: number;
@@ -48,38 +50,40 @@ export function classifyJoinTimeError(iatSec: number, routerEpochSec: number): s
   return '';
 }
 
-function parseUnixtime(res: any, sysInfo: any): number {
+type Clock = v.InferOutput<typeof ClockReply>;
+function parseUnixtime(res: Clock | null, sysInfo: Clock | null): number {
   // procd `system info`.localtime is epoch + the router's UTC offset (procd system.c:
   // `now + tm->tm_gmtoff`), so it is only a last resort; `unixtime` is the true epoch.
-  const cand = res?.unixtime ?? res?.result ?? sysInfo?.unixtime ?? res?.localtime ?? sysInfo?.localtime;
-  const n = Number(cand);
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  const n = res?.unixtime ?? res?.result ?? sysInfo?.unixtime ?? res?.localtime ?? sysInfo?.localtime ?? 0;
+  return n > 0 ? Math.floor(n) : 0;
 }
 
 type CallFn = <T = any>(obj: string, method: string, args?: Record<string, unknown>, opts?: any) => Promise<T>;
 
 export async function readRouterTimeState(callFn: CallFn = call): Promise<RouterTimeState> {
   const [unixRes, localRes, sysRes, boardRes, sysUciRes] = await Promise.all([
-    callFn<any>('luci', 'getUnixtime', {}, { retries: 0 }).catch(() => null),
-    callFn<any>('luci', 'getLocaltime', {}, { retries: 0 }).catch(() => null),
-    callFn<any>('system', 'info', {}, { retries: 0 }).catch(() => null),
-    callFn<any>('system', 'board', {}, { retries: 0 }).catch(() => null),
-    callFn<any>('uci', 'get', { config: 'system' }, { retries: 0 }).catch(() => null)
+    callFn<unknown>('luci', 'getUnixtime', {}, { retries: 0 }).catch(() => null),
+    callFn<unknown>('luci', 'getLocaltime', {}, { retries: 0 }).catch(() => null),
+    callFn<unknown>('system', 'info', {}, { retries: 0 }).catch(() => null),
+    callFn<unknown>('system', 'board', {}, { retries: 0 }).catch(() => null),
+    callFn<unknown>('uci', 'get', { config: 'system' }, { retries: 0 }).catch(() => null)
   ]);
+  // A failed call or a reply with the wrong shape reads as "no data" (null), as before.
+  const clock = (x: unknown) => (x == null ? null : parseOrNull(ClockReply, x));
 
-  const routerEpochSec = parseUnixtime(unixRes ?? localRes, sysRes);
+  const routerEpochSec = parseUnixtime(clock(unixRes) ?? clock(localRes), clock(sysRes));
   const browserEpochSec = Math.floor(Date.now() / 1000);
-  const buildDateRaw = Number(boardRes?.release?.builddate ?? 0);
-  const buildDateSec = Number.isFinite(buildDateRaw) && buildDateRaw > 1_500_000_000 ? buildDateRaw : 0;
+  const buildDateRaw = (boardRes == null ? null : parseOrNull(BoardInfo, boardRes))?.release.builddate ?? 0;
+  const buildDateSec = buildDateRaw > 1_500_000_000 ? buildDateRaw : 0;
   const driftSec = routerEpochSec > 0 ? Math.abs(browserEpochSec - routerEpochSec) : browserEpochSec;
   const beforeBuildDate = Boolean(buildDateSec > 0 && routerEpochSec > 0 && routerEpochSec < buildDateSec);
   const needsSync = routerEpochSec === 0 || beforeBuildDate || driftSec > 60;
 
   let zonename = 'UTC';
   let timezone = 'UTC';
-  const vals = sysUciRes?.values ?? {};
-  for (const s of Object.values<any>(vals)) {
-    if (s?.['.type'] === 'system') {
+  const vals = (sysUciRes == null ? null : parseOrNull(UciConfigReply, sysUciRes))?.values ?? {};
+  for (const s of Object.values(vals)) {
+    if (s['.type'] === 'system') {
       if (s.zonename) zonename = String(s.zonename);
       if (s.timezone) timezone = String(s.timezone);
       break;
@@ -190,8 +194,8 @@ export async function ensureRouterClockSynced(opts: EnsureClockOptions = {}): Pr
 /** Enable Gateway's built-in sysntpd LAN server (`system.ntp.enable_server='1'`) safely with rollback. */
 export async function enableGatewayNtpServer(readOnly = false): Promise<void> {
   if (readOnly) throw new Error('Read-only session cannot change NTP settings.');
-  const ch = await call<any>('uci', 'changes', {}, { retries: 0 }).catch(() => ({}));
-  if (Array.isArray(ch?.changes?.system) && ch.changes.system.length) {
+  const ch = await callChecked(UciChanges, 'uci', 'changes', {}, { retries: 0 }).catch(() => ({ changes: {} as Record<string, unknown[]> }));
+  if (ch.changes.system?.length) {
     throw new Error('Pending edits exist in System settings (e.g. from LuCI). Apply or revert them first.');
   }
   await uciSet('system', 'ntp', { enabled: '1', enable_server: '1' });
@@ -207,28 +211,27 @@ export async function configureBeaconTimeAndCountry(opts: {
   applyTimezone: boolean;
   applyCountry: boolean;
 }, client: UbusClient = defaultUbusClient): Promise<void> {
-  const ch = await client.call<any>('uci', 'changes', {}, { retries: 0 }).catch(() => ({}));
+  const ch = await callChecked(UciChanges, 'uci', 'changes', {}, { retries: 0 }, client).catch(() => ({ changes: {} as Record<string, unknown[]> }));
   for (const cfg of ['system', 'wireless']) {
-    if (Array.isArray(ch?.changes?.[cfg]) && ch.changes[cfg].length) {
+    if (ch.changes[cfg]?.length) {
       throw new Error(`Uncommitted changes exist in ${cfg} (e.g. from LuCI). Commit or discard them first.`);
     }
   }
   // A failed read must abort: treating it as "no servers" would overwrite the beacon's own NTP list.
-  const sysUci = await client.call<{ values?: Record<string, Record<string, unknown>> }>('uci', 'get', { config: 'system' }).catch((e: unknown) => {
+  const sysVals = await getUciConfig('system', client).catch((e: unknown) => {
     throw new Error(`Could not read the system settings on the beacon${e instanceof Error && e.message ? `: ${e.message}` : ''}. Nothing was changed.`);
   });
-  const sysVals = sysUci?.values ?? {};
-  const sysSec = Object.entries(sysVals).find(([, v]) => v?.['.type'] === 'system')?.[0] || '@system[0]';
-  const ntpSec = sysVals.ntp ? 'ntp' : (Object.entries(sysVals).find(([, v]) => v?.['.type'] === 'timeserver')?.[0] || 'ntp');
+  const sysSec = Object.entries(sysVals).find(([, s]) => s['.type'] === 'system')?.[0] || '@system[0]';
+  const ntpSec = sysVals.ntp ? 'ntp' : (Object.entries(sysVals).find(([, s]) => s['.type'] === 'timeserver')?.[0] || 'ntp');
   const existingServers: string[] = Array.isArray(sysVals?.[ntpSec]?.server) ? (sysVals[ntpSec]!.server as unknown[]).map(String) : [];
   const nextServers = [opts.gatewayIp, ...existingServers.filter((s) => s !== opts.gatewayIp)].filter(Boolean);
   if (nextServers.length <= 1) {
     nextServers.push('0.openwrt.pool.ntp.org', '1.openwrt.pool.ntp.org');
   }
   // Read everything first so a failed read leaves nothing staged.
-  let wUci: any = {};
+  let wUci: Record<string, UciSection> = {};
   if (opts.applyCountry) {
-    wUci = await client.call<any>('uci', 'get', { config: 'wireless' }).catch((e: unknown) => {
+    wUci = await getUciConfig('wireless', client).catch((e: unknown) => {
       throw new Error(`Could not read the Wi-Fi settings on the beacon${e instanceof Error && e.message ? `: ${e.message}` : ''}. Nothing was changed.`);
     });
   }
@@ -244,8 +247,8 @@ export async function configureBeaconTimeAndCountry(opts: {
   let wifiChanged = false;
   if (opts.applyCountry) {
     const wantCountry = (opts.country || '').trim().toUpperCase();
-    for (const [sec, val] of Object.entries<any>(wUci?.values ?? {})) {
-      if (val?.['.type'] !== 'wifi-device') continue;
+    for (const [sec, val] of Object.entries(wUci)) {
+      if (val['.type'] !== 'wifi-device') continue;
       const curCountry = String(val.country || '').trim().toUpperCase();
       if (wantCountry && curCountry !== wantCountry) {
         await client.uciSet('wireless', sec, { country: wantCountry });

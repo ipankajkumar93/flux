@@ -1,6 +1,7 @@
 // Multi-AP Wi-Fi profile replication & safe beacon removal helpers.
 // Syncs Gateway Main LAN Wi-Fi SSIDs + country + profile_rev sequentially (leaf-first)
 // to signed-in Adopted APs via flux.ap, flagging offline/unsigned Adopted APs as Out of sync (Option B).
+import { DEFAULT_NETMASK, TIMEOUT_MS } from './defaults';
 import { get, writable } from 'svelte/store';
 import { autoAuthenticateBeacons, forgetBeaconTrust, getBeaconAuthState, getBeaconClient, signOutBeacon } from './beaconSession';
 import { checkBeaconIpConflict, computeProfileRev, inferMeshRadioBand, type JoinV3Ssid } from './meshCrypto';
@@ -10,6 +11,7 @@ const UBUS_NOT_FOUND = 4;
 import { wirelessStatus } from './net';
 import { pollUntil } from './poll';
 import { t } from './i18n';
+import { MeshActionReply, MeshNodes, MeshStatus, callChecked, getUciConfig, noUci, optStr, type WirelessRadio } from './schemas';
 
 export interface GatewayWifiProfile {
   meshId: string;
@@ -38,14 +40,14 @@ export const meshSyncState = writable<MeshSyncState>({
 });
 
 export interface MeshNodeLite {
-  ip?: string;
-  name?: string;
-  role?: string;
-  mode?: string;
-  backhaul?: string;
-  signal?: string | number;
-  profile_rev?: string;
-  self?: boolean;
+  ip?: string | undefined;
+  name?: string | undefined;
+  role?: string | undefined;
+  mode?: string | undefined;
+  backhaul?: string | undefined;
+  signal?: string | number | undefined;
+  profile_rev?: string | undefined;
+  self?: boolean | undefined;
 }
 
 export interface ManagedBeacon {
@@ -117,24 +119,25 @@ export function reconcileOutOfSyncNodes(nodes: MeshNodeLite[], gatewayProfileRev
 /** Read Gateway active Main LAN Wi-Fi SSIDs + country + profile_rev directly from UCI/flux.mesh. */
 export async function readGatewayMainWifiProfile(client: UbusClient = defaultUbusClient): Promise<GatewayWifiProfile> {
   const [stRes, wRes, wstRes] = await Promise.all([
-    client.call<any>('flux.mesh', 'status').catch(() => ({})),
+    callChecked(MeshStatus, 'flux.mesh', 'status', {}, {}, client).catch(() => null),
     // Only "no wireless config" (NOT_FOUND: a router without Wi-Fi) means an empty profile. Any other
-    // failure throws (C-52): an empty profile would make every beacon delete its LAN Wi-Fi.
-    client.uciGet('wireless').catch((e: unknown) => {
-      if (e instanceof UbusError && e.code === UBUS_NOT_FOUND) return { values: {} };
+    // failure, a garbled reply included, throws (C-52): an empty profile would make every beacon
+    // delete its LAN Wi-Fi.
+    getUciConfig('wireless', client).catch((e: unknown) => {
+      if (e instanceof UbusError && e.code === UBUS_NOT_FOUND) return noUci();
       throw e;
     }),
-    wirelessStatus(client).catch(() => ({}))
+    wirelessStatus(client).catch(() => ({}) as Record<string, WirelessRadio>)
   ]);
-  const wVals = ((wRes as any)?.values ?? wRes ?? {}) as Record<string, any>;
-  const wst = (wstRes ?? {}) as Record<string, any>;
+  const wVals = wRes;
+  const wst = wstRes;
   let country = '';
   const devBand: Record<string, string> = {};
   const disabledDevs = new Set<string>();
   const ssids: JoinV3Ssid[] = [];
 
-  for (const [id, s] of Object.entries<any>(wVals)) {
-    if (s?.['.type'] !== 'wifi-device') continue;
+  for (const [id, s] of Object.entries(wVals)) {
+    if (s['.type'] !== 'wifi-device') continue;
     if (!country && typeof s.country === 'string' && s.country.trim()) {
       country = s.country.trim().toUpperCase();
     }
@@ -149,14 +152,14 @@ export async function readGatewayMainWifiProfile(client: UbusClient = defaultUbu
     const out: JoinV3Ssid[] = [];
     const seen = new Set<string>();
     for (const s of Object.values(wVals)) {
-      if (s?.['.type'] !== 'wifi-iface') continue;
-      if ((s.mode || 'ap') !== 'ap' || !isNetworkLan(s.network)) continue;
-      const devId = String(s.device || '');
+      if (s['.type'] !== 'wifi-iface') continue;
+      if ((optStr(s.mode) || 'ap') !== 'ap' || !isNetworkLan(s.network)) continue;
+      const devId = optStr(s.device);
       if (truthy(s.disabled) || disabledDevs.has(devId)) continue;
-      const ssid = String(s.ssid || '').trim();
+      const ssid = optStr(s.ssid).trim();
       if (!ssid) continue;
-      const enc = String(s.encryption || 'none');
-      const key = enc === 'none' || enc === 'owe' ? '' : String(s.key || '');
+      const enc = optStr(s.encryption) || 'none';
+      const key = enc === 'none' || enc === 'owe' ? '' : optStr(s.key);
       const band = devBand[devId] || '';
       const sig = `${band}|${ssid}|${enc}|${key}`;
       if (seen.has(sig)) continue;
@@ -222,7 +225,8 @@ export async function syncSingleAdoptedBeacon(
   }
   try {
     const client = getBeaconClient(targetIp);
-    const res = await client.call<{ ok?: boolean; message?: string; profile_rev?: string }>(
+    const res = await callChecked(
+      MeshActionReply,
       'flux.mesh',
       'sync_wifi',
       {
@@ -233,16 +237,17 @@ export async function syncSingleAdoptedBeacon(
           ssids: gw.ssids
         }
       },
-      { retries: 0, timeoutMs: 30_000 }
+      { retries: 0, timeoutMs: TIMEOUT_MS.meshAction },
+      client
     );
-    if (res?.ok !== true) {
-      const msg = res?.message || t('mesh.syncNotConfirmed');
+    if (res.ok !== true) {
+      const msg = res.message || t('mesh.syncNotConfirmed');
       markBeaconOutOfSync(targetIp, undefined, msg);
       return { ok: false, ip: targetIp, error: msg };
     }
     // Success only once the beacon reports the new revision, which it stores after applying (C-53).
-    const st = await client.call<{ profile_rev?: string }>('flux.mesh', 'status', {}, { retries: 0, timeoutMs: 10_000 });
-    if (String(st?.profile_rev || '') !== gw.profileRev) {
+    const st = await callChecked(MeshStatus, 'flux.mesh', 'status', {}, { retries: 0, timeoutMs: TIMEOUT_MS.meshStatusConfirm }, client);
+    if ((st.profile_rev || '') !== gw.profileRev) {
       const msg = t('mesh.syncNotConfirmed');
       markBeaconOutOfSync(targetIp, undefined, msg);
       return { ok: false, ip: targetIp, error: msg };
@@ -286,8 +291,8 @@ export async function syncAdoptedBeacons(opts?: {
     const gw = opts?.profile ?? (await readGatewayMainWifiProfile());
     let nodes = opts?.nodes;
     if (!nodes) {
-      const res = await call<{ nodes?: MeshNodeLite[] }>('flux.mesh', 'nodes', { refresh: false }).catch(() => ({ nodes: [] }));
-      nodes = res?.nodes ?? [];
+      const res = await callChecked(MeshNodes, 'flux.mesh', 'nodes', { refresh: false }).catch(() => ({ nodes: [] }));
+      nodes = res.nodes;
     }
 
     const adopted = (nodes || []).filter((n) => {
@@ -361,8 +366,8 @@ export interface RemoveBeaconResult {
 /** Polls a beacon until it reports it left the mesh (role standalone); false on timeout. */
 export function waitForStandalone(client: UbusClient, budgetMs: number, stepMs = 3_000): Promise<boolean> {
   return pollUntil(async () => {
-    const st = await client.call<{ role?: string }>('flux.mesh', 'status', {}, { retries: 0, timeoutMs: 8_000 });
-    return st?.role === 'standalone';
+    const st = await callChecked(MeshStatus, 'flux.mesh', 'status', {}, { retries: 0, timeoutMs: TIMEOUT_MS.meshStatus }, client);
+    return st.role === 'standalone';
   }, budgetMs, stepMs);
 }
 
@@ -389,14 +394,16 @@ export async function removeBeaconFromNetwork(opts: RemoveBeaconOptions): Promis
       // Verify current IP conflict safety before asking the remote script to restore non-conflicting IP
       const safeHint =
         opts.gatewayIp &&
-        checkBeaconIpConflict(ip, opts.gatewayIp, opts.gatewayMask || '255.255.255.0', (opts.usedIps || []).filter((x) => x !== ip)) !== 'ok';
-      const r = await client.call<{ ok?: boolean; note?: string }>(
+        checkBeaconIpConflict(ip, opts.gatewayIp, opts.gatewayMask || DEFAULT_NETMASK, (opts.usedIps || []).filter((x) => x !== ip)) !== 'ok';
+      const r = await callChecked(
+        MeshActionReply,
         'flux.mesh',
         'leave',
         { restore_snapshot: wantRestore && !safeHint ? true : wantRestore },
-        { retries: 0, timeoutMs: 30_000 }
+        { retries: 0, timeoutMs: TIMEOUT_MS.meshAction },
+        client
       );
-      if (r?.ok !== false) {
+      if (r.ok !== false) {
         remoteCleared = true;
         snapshotRestored = wantRestore;
         restoreNote = typeof r?.note === 'string' ? r.note : '';

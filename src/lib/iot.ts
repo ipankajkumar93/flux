@@ -1,5 +1,7 @@
 // IoT Wi-Fi: manage isolated 2.4 GHz (+ optional 5 GHz) IoT SSIDs, subnet, and firewall rules.
+import { DEFAULT_NETMASK } from './defaults';
 import { defaultUbusClient, type UbusClient } from './ubus';
+import { InterfaceDump, callChecked, getUciConfig, noUci } from './schemas';
 import { loadWireless } from './wireless';
 import { collectExistingSubnets } from './segmentsModel';
 import { isIpv4, subnetsOverlap } from './validate';
@@ -28,19 +30,19 @@ export function pmfFor(encryption: string): '0' | '1' | '2' {
 
 export async function loadIot(client: UbusClient = defaultUbusClient): Promise<IotSnapshot> {
   const [wlRes, netRes, dhcpRes, fwRes, ifaceDump, radios] = await Promise.all([
-    client.call<any>('uci', 'get', { config: 'wireless' }),
-    client.call<any>('uci', 'get', { config: 'network' }),
-    client.call<any>('uci', 'get', { config: 'dhcp' }).catch(() => ({})),
-    client.call<any>('uci', 'get', { config: 'firewall' }),
-    client.call<any>('network.interface', 'dump').catch(() => null),
+    getUciConfig('wireless', client),
+    getUciConfig('network', client),
+    getUciConfig('dhcp', client).catch(noUci),
+    getUciConfig('firewall', client),
+    callChecked(InterfaceDump, 'network.interface', 'dump', {}, {}, client).catch(() => null),
     loadWireless(client)
   ]);
 
   return parseIotSnapshot({
-    wirelessValues: wlRes?.values ?? wlRes ?? {},
-    networkValues: netRes?.values ?? netRes ?? {},
-    dhcpValues: dhcpRes?.values ?? dhcpRes ?? {},
-    firewallValues: fwRes?.values ?? fwRes ?? {},
+    wirelessValues: wlRes,
+    networkValues: netRes,
+    dhcpValues: dhcpRes,
+    firewallValues: fwRes,
     ifaceDump,
     radios: radios.map((r) => ({ id: r.id, band: r.band, bandLabel: r.bandLabel }))
   });
@@ -82,7 +84,7 @@ async function syncForwardings(
 ): Promise<void> {
   const wanFwds: string[] = [];
   const lanFwds: string[] = [];
-  for (const [id, s] of Object.entries<any>(fwValues ?? {})) {
+  for (const [id, s] of Object.entries(fwValues ?? {})) {
     if (s?.['.type'] !== 'forwarding') continue;
     if (String(s.src ?? '') === zoneName && String(s.dest ?? '') === 'wan') wanFwds.push(id);
     if (String(s.src ?? '') === 'lan' && String(s.dest ?? '') === zoneName) lanFwds.push(id);
@@ -133,7 +135,7 @@ export async function saveIotPolicy(
     let zoneId = 'iot';
     let zoneName = 'iot';
     let foundZone = false;
-    for (const [id, s] of Object.entries<any>(fw)) {
+    for (const [id, s] of Object.entries(fw)) {
       if (s?.['.type'] !== 'zone') continue;
       const zn = String(s.name ?? id);
       if (id === 'iot' || zn === 'iot' || asStringArray(s.network).includes('iot')) {
@@ -160,7 +162,7 @@ export async function saveIotPolicy(
       });
     }
 
-    const hasDhcpDnsRule = Object.values<any>(fw).some(
+    const hasDhcpDnsRule = Object.values(fw).some(
       (s) => s?.['.type'] === 'rule' && String(s.src ?? '') === zoneName && String(s.target ?? '') === 'ACCEPT'
     );
     if (!hasDhcpDnsRule) {
@@ -182,17 +184,17 @@ export async function renumberIotSubnet(targetIp?: string, client: UbusClient = 
   await runWifiNetTx('IoT Wi-Fi', ['network'], async () => {
     const [netVals, ifaceDump] = await Promise.all([
       readUciValues(client, 'network'),
-      client.call<any>('network.interface', 'dump').catch(() => null)
+      callChecked(InterfaceDump, 'network.interface', 'dump', {}, {}, client).catch(() => null)
     ]);
     const existing = collectExistingSubnets({ network: netVals, dhcp: {}, wireless: {}, firewall: {} }, 'iot', ifaceDump);
     if (chosen) {
       if (!isIpv4(chosen)) throw new Error('Enter a valid IPv4 gateway address for IoT Wi-Fi.');
-      const clash = existing.find((s) => subnetsOverlap(chosen, '255.255.255.0', s.ip, s.mask));
+      const clash = existing.find((s) => subnetsOverlap(chosen, DEFAULT_NETMASK, s.ip, s.mask));
       if (clash) throw new Error(`IoT subnet ${chosen}/24 overlaps ${clash.source} (${clash.ip}).`);
     } else {
       chosen = pickFreeIotSubnet(netVals, ifaceDump);
     }
-    await client.uciSet('network', 'iot', { ipaddr: chosen, netmask: '255.255.255.0' });
+    await client.uciSet('network', 'iot', { ipaddr: chosen, netmask: DEFAULT_NETMASK });
   }, client);
   return chosen;
 }
@@ -242,7 +244,7 @@ export async function createIot(opts: {
       readUciValues(client, 'dhcp'),
       readUciValues(client, 'firewall'),
       readUciValues(client, 'wireless'),
-      client.call<any>('network.interface', 'dump').catch(() => null),
+      callChecked(InterfaceDump, 'network.interface', 'dump', {}, {}, client).catch(() => null),
       loadWireless(client)
     ]);
 
@@ -259,7 +261,7 @@ export async function createIot(opts: {
       if (customIp) {
         if (!isIpv4(customIp)) throw new Error('Enter a valid IPv4 gateway address for IoT Wi-Fi (e.g. 10.10.20.1).');
         const existing = collectExistingSubnets({ network: netVals, dhcp: {}, wireless: {}, firewall: {} }, 'iot', ifaceDump);
-        const clash = existing.find((s) => subnetsOverlap(customIp, '255.255.255.0', s.ip, s.mask));
+        const clash = existing.find((s) => subnetsOverlap(customIp, DEFAULT_NETMASK, s.ip, s.mask));
         if (clash) throw new Error(`IoT subnet ${customIp}/24 overlaps ${clash.source} (${clash.ip}).`);
         ipaddr = customIp;
       }
@@ -267,7 +269,7 @@ export async function createIot(opts: {
         proto: 'static',
         device: 'br-iot',
         ipaddr,
-        netmask: '255.255.255.0'
+        netmask: DEFAULT_NETMASK
       });
     }
     if (!dhcpVals.iot) {
@@ -281,7 +283,7 @@ export async function createIot(opts: {
 
     let zoneName = 'iot';
     let hasZone = false;
-    for (const [id, s] of Object.entries<any>(fwVals)) {
+    for (const [id, s] of Object.entries(fwVals)) {
       if (s?.['.type'] !== 'zone') continue;
       const zn = String(s.name ?? id);
       if (id === 'iot' || zn === 'iot' || asStringArray(s.network).includes('iot')) {
@@ -311,10 +313,10 @@ export async function createIot(opts: {
     await syncForwardings(fwVals, zoneName, allowWan, allowLanToIot, client);
 
     const existingWl = new Set(Object.keys(wlVals));
-    const hasExisting24 = Object.values<any>(wlVals).some(
+    const hasExisting24 = Object.values(wlVals).some(
       (s) => s?.['.type'] === 'wifi-iface' && asStringArray(s.network).includes('iot') && radios.find((r) => r.id === s.device)?.band === '24'
     );
-    const hasExisting5 = Object.values<any>(wlVals).some(
+    const hasExisting5 = Object.values(wlVals).some(
       (s) => s?.['.type'] === 'wifi-iface' && asStringArray(s.network).includes('iot') && radios.find((r) => r.id === s.device)?.band === '5'
     );
 

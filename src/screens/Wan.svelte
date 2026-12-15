@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { EXAMPLE, POLL_MS, PROBE_HOST } from '../lib/defaults';
   import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
@@ -131,7 +132,7 @@
       toast(`Reconnecting ${cfg?.iface || 'WAN'}…`, 'info');
       clearTimeout(reconnectTimer);
       // Skip the refresh while there are unsaved edits: it would overwrite them (C-21).
-      reconnectTimer = setTimeout(() => { if (!dirty) void load(); }, 2500);
+      reconnectTimer = setTimeout(() => { if (!dirty) void load(); }, POLL_MS.wanReconnect);
     } catch { toast('Could not reconnect WAN', 'error'); }
     finally { busy = false; }
   }
@@ -141,7 +142,7 @@
     pingResult = '';
     pingOk = null;
     try {
-      const res = await testWanPing('1.1.1.1');
+      const res = await testWanPing(PROBE_HOST);
       pingOk = res.ok;
       pingResult = res.output || (res.ok ? 'Internet reachable (1.1.1.1)' : 'No response');
     } catch {
@@ -252,12 +253,12 @@
       <div class="form-row"><div class="lbl">Username<Help text="The PPPoE sign-in name from your ISP." /></div><div class="ctl"><input type="text" bind:value={cfg.username} style="width:min(300px,100%);min-width:0" disabled={$session.readOnly} /></div></div>
       <div class="form-row"><div class="lbl">Password</div><div class="ctl"><PasswordInput bind:value={cfg.password} style="width:min(300px,100%);min-width:0" disabled={$session.readOnly ?? false} /></div></div>
     {:else if cfg.proto === 'static'}
-      <div class="form-row"><div class="lbl">IP address</div><div class="ctl"><input type="text" bind:value={cfg.ipaddr} placeholder="203.0.113.42" disabled={$session.readOnly} /></div></div>
+      <div class="form-row"><div class="lbl">IP address</div><div class="ctl"><input type="text" bind:value={cfg.ipaddr} placeholder={EXAMPLE.wanIp} disabled={$session.readOnly} /></div></div>
       <div class="form-row"><div class="lbl">Subnet mask</div><div class="ctl"><input type="text" bind:value={cfg.netmask} disabled={$session.readOnly} /></div></div>
       {#if isIpv4(cfg.ipaddr) && isNetmask(cfg.netmask)}
         <div class="form-row"><div class="lbl">Subnet range</div><div class="ctl"><span class="mono hint">{formatSubnetRange(cfg.ipaddr, cfg.netmask)}</span></div></div>
       {/if}
-      <div class="form-row"><div class="lbl">Gateway address</div><div class="ctl"><input type="text" bind:value={cfg.gateway} placeholder="203.0.113.1" disabled={$session.readOnly} /></div></div>
+      <div class="form-row"><div class="lbl">Gateway address</div><div class="ctl"><input type="text" bind:value={cfg.gateway} placeholder={EXAMPLE.wanGw} disabled={$session.readOnly} /></div></div>
     {/if}
 
     <DnsPresetPicker

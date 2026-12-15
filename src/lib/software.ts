@@ -2,6 +2,7 @@
 import { defaultUbusClient, UbusError, type UbusClient } from './ubus';
 import { isPkgName } from './validate';
 import { execFile } from './exec';
+import { BoardInfo, SystemInfo, callChecked } from './schemas';
 import { t } from './i18n';
 import { GATEWAY_ONLY_PAGES } from './nav';
 
@@ -63,11 +64,11 @@ function notableFor(name: string): NotableApp | undefined {
 }
 
 export async function getFirmware(client: UbusClient = defaultUbusClient): Promise<FwInfo> {
-  const b = await client.call<any>('system', 'board');
-  const rel = b?.release ?? {};
+  const b = await callChecked(BoardInfo, 'system', 'board', {}, {}, client);
+  const rel = b.release;
   return {
     firmware: rel.description || [rel.distribution, rel.version].filter(Boolean).join(' ') || 'OpenWrt',
-    kernel: b?.kernel ?? '',
+    kernel: b.kernel ?? '',
     target: rel.target ?? ''
   };
 }
@@ -75,11 +76,10 @@ export async function getFirmware(client: UbusClient = defaultUbusClient): Promi
 /** Read free overlay/root space via system.info `root` (procd reports KiB) or `storage` fallback. */
 export async function getFreeStorageKb(client: UbusClient = defaultUbusClient): Promise<number | null> {
   try {
-    const info = await client.call<any>('system', 'info');
-    if (info?.root?.avail != null || info?.root?.free != null) {
-      return Math.round(Number(info.root.avail ?? info.root.free));
-    }
-    if (info?.storage?.free != null) return Math.round(Number(info.storage.free) / 1024);
+    const info = await callChecked(SystemInfo, 'system', 'info', {}, {}, client);
+    const avail = info.root.avail ?? info.root.free;
+    if (avail != null) return Math.round(avail);
+    if (info.storage.free != null) return Math.round(info.storage.free / 1024);
   } catch { /* ignore */ }
   return null;
 }

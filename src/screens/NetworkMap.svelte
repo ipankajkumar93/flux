@@ -29,10 +29,10 @@
   import type { ParentalRule } from '../lib/parental';
   import type { BandwidthLimit } from '../lib/bandwidth';
   import { loadLimitMaps, type LimitMaps } from '../lib/fleetControls';
-  import { summarizeDowntime, type SpeedTestResult, type WanEvent } from '../lib/monitor';
+  import { normEvent, normSpeed, summarizeDowntime, type SpeedTestResult, type WanEvent } from '../lib/monitor';
+  import { MonitorStatus, callChecked } from '../lib/schemas';
   import { apRoleClass, collectFleetSnapshot, formatSelfRouterLabel, type FleetBeaconNode } from '../lib/fleet';
   import { nodeNameOf } from '../lib/nodeNames';
-  import { call } from '../lib/ubus';
   import { fleetAuditState } from '../lib/audit';
   import PortRack from '../components/PortRack.svelte';
   import { portActivity, sortPorts } from '../lib/portView';
@@ -262,15 +262,15 @@
         getHardwareTelemetry().catch(() => ({ ports: [], conntrackCount: null, conntrackMax: null, tempC: null })),
         loadDnsAndRecords().catch(() => null),
         loadLimits(),
-        call<any>('flux.monitor', 'status', {}, { retries: 0 }).catch(() => null),
+        callChecked(MonitorStatus, 'flux.monitor', 'status', {}, { retries: 0 }).catch(() => null),
         collectFleetSnapshot().catch(() => null)
       ]);
       board = b; sys = s; wan = w; clients = c; radios = r; hw = h; diag = wifiDiag;
       applyLimits(lim);
       applyFleetSnap(fleetSnap);
       if (monSt?.available) {
-        wanEvents = Array.isArray(monSt.events) ? monSt.events : [];
-        latestSpeedTest = Array.isArray(monSt.results) && monSt.results.length ? monSt.results[0] : null;
+        wanEvents = monSt.events.map(normEvent).filter((x): x is WanEvent => x !== null);
+        latestSpeedTest = monSt.results.length ? normSpeed(monSt.results[0]) : null;
       }
       if (dnsRes) dnsCfg = dnsRes.dns;
       updatePortActivity(h.ports);
@@ -417,7 +417,7 @@
       count: g.items.length
     })),
     ...(fleetBeacons.length
-      ? [{ kind: 'beacons' as const, key: 'beacons' as Band | 'beacons', label: 'Beacons', color: '#0284c7', count: fleetBeacons.length }]
+      ? [{ kind: 'beacons' as const, key: 'beacons' as Band | 'beacons', label: 'Beacons', color: 'var(--band-beacon)', count: fleetBeacons.length }]
       : [])
   ];
   $: if (expandedBand && expandedBand !== 'beacons' && !groups.some((g) => g.band === expandedBand)) expandedBand = null;
@@ -850,7 +850,7 @@
               <path
                 class="link"
                 d={`M${expandedHubX},${Y + 58} C${expandedHubX},${Y + 100} ${dx},${dy - 58} ${dx},${dy - 24}`}
-                stroke={isWifiBackhaul ? '#f59e0b' : '#16a34a'}
+                stroke={isWifiBackhaul ? 'var(--band-24)' : 'var(--band-wired)'}
                 stroke-width="2"
                 stroke-dasharray={isWifiBackhaul ? '5 4' : undefined}
                 opacity="0.85"
@@ -892,7 +892,7 @@
             {#each expandedBeacons as b, i (b.ip)}
               {@const dx = devX(i, expandedBeacons.length)}
               {@const dy = devY(i)}
-              {@const bColor = b.mode === 'monitor' ? '#c77414' : '#1f9d55'}
+              {@const bColor = b.mode === 'monitor' ? 'var(--warn)' : 'var(--good)'}
               {@const bLink = b.backhaul === 'wireless' ? (b.signal != null ? `Wireless (${b.signal} dBm)` : 'Wireless') : (formatPortSpeed(b.linkSpeedMbps) || 'Wired')}
               <g class="node" class:sel={selected === `beacon:${b.ip}`} role="button" tabindex="0"
                  aria-label={`${b.name} (${b.mode === 'monitor' ? 'Monitored AP' : 'Adopted AP'}) — ${b.clientCount} devices`}
@@ -900,7 +900,7 @@
                  on:keydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selected = `beacon:${b.ip}`; } }}>
                 <circle class="nbg" cx={dx} cy={dy} r="24" style="stroke:{bColor}" />
                 <use href="#d-router" x={dx - 13} y={dy - 13} width="26" height="26" color={bColor} />
-                <circle cx={dx + 18} cy={dy - 17} r="10" fill="#2e6be6" />
+                <circle cx={dx + 18} cy={dy - 17} r="10" fill="var(--accent)" />
                 <text class="beacon-cnt" x={dx + 18} y={dy - 13.5} text-anchor="middle" font-size="10" font-weight="700">{b.clientCount}</text>
                 <text class="nlabel" x={dx} y={dy + 38} text-anchor="middle" font-size="10.5" font-weight="600">{b.name}</text>
                 <text x={dx} y={dy + 51} text-anchor="middle" font-size="9.5" fill="var(--muted)">{b.mode === 'monitor' ? 'Monitored' : 'Adopted'} · {bLink}</text>
@@ -924,10 +924,10 @@
         </svg>
         <div class="legend">
           <span><i class="lg" style="background:var(--accent)"></i> 5 GHz</span>
-          <span><i class="lg" style="background:#f59e0b"></i> 2.4 GHz</span>
-          <span><i class="lg" style="background:#16a34a"></i> Wired</span>
+          <span><i class="lg" style="background:var(--band-24)"></i> 2.4 GHz</span>
+          <span><i class="lg" style="background:var(--band-wired)"></i> Wired</span>
           {#if fleetBeacons.length}
-            <span><i class="lg" style="background:#0284c7"></i> Beacons</span>
+            <span><i class="lg" style="background:var(--band-beacon)"></i> Beacons</span>
             <span><i class="lg lg-dash" aria-hidden="true"></i> Wireless</span>
           {/if}
           <span style="opacity:.8">{expandedBand ? 'Tap a hub to collapse' : 'Tap a hub to expand'}</span>
@@ -997,7 +997,7 @@
             <div class="hint" style="margin-top:10px">Your ISP puts this router behind carrier-grade NAT. Port forwarding and DMZ cannot be reached from outside; Tailscale or outbound WireGuard still work.</div>
           {/if}
           <div style="margin-top:12px">
-            <button class="btn sm" type="button" on:click={() => go('speedlog')}>Downtime &amp; Speed Log ›</button>
+            <button class="btn sm" type="button" on:click={() => go('speedlog')}>Speed &amp; Uptime ›</button>
           </div>
         {:else if selClient}
           {@const macKey = selClient.mac.toUpperCase()}

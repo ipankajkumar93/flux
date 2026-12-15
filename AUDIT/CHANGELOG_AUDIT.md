@@ -361,3 +361,98 @@
 - **What/why:** every `uci get wireless` and iwinfo read in wireless.ts goes through `getUciConfig`/`callChecked` (no `any` left in the file). Numbers that come as numeric strings (txpower, channel, mhz) are still read. Non-string hw/ht modes and country entries are dropped, where before they reached the UI as "5" or "7". A `uci get wireless` reply that is not an object is now UbusError MALFORMED instead of an empty radio list. iwinfo failures still fall back exactly as before (freqlist → [], caps → empty, health check → "not broadcasting").
 - **Verified:** 3 of the 5 new tests fail on the pre-unit code (the other 2 pin existing behaviour); `npm test` 427/427; `npm run check` 0/0; lint ratchet clean; build:gz 492.5 KB; build:demo.
 - **Suggested commit:** `refactor(wireless): validate uci and iwinfo replies with lenient valibot schemas`
+
+## U-R3c (Phase 4): schema-checked reads in wan.ts, lan.ts, apMode.ts
+- **Files:** src/lib/schemas.ts (UciSectionReply/getUciSection, InterfaceDump type, MeshStatus, MeshSnapshotReply, BoardJson, RcList, batchReply), src/lib/{wan,lan,apMode}.ts, tests/network-schemas.test.ts (new)
+- **What/why:** no `call<any>` or `any` left in the three files. Fixed along the way:
+  - A garbled `uci get network <wan>` or `network/dhcp lan` reply used to read as an empty section, so the WAN form showed a guessed "dhcp" and the LAN form showed invented defaults that a save would write (the C-04/C-05 rule). It now fails with MALFORMED.
+  - `save_snapshot` answering with a non-object counted as a successful pre-Adopt backup. It now counts as a failed backup and nothing is changed.
+  - A non-object entry in the DHCP lease list crashed the Active leases list. It is now skipped.
+  - In loadApState, a malformed board.json or rc entry reads as "no data" (the default), not as "service disabled".
+  - Mid-apply re-reads in the AP mode flows (network, wireless) now fail on a garbled reply instead of skipping their WAN-disable or uplink cleanup silently.
+- **Verified:** 5 of the 8 new tests fail on the pre-unit code; `npm test` 435/435; `npm run check` 0/0; lint ratchet clean; build:gz 492.7 KB; build:demo.
+- **Suggested commit:** `refactor(network): validate replies in wan, lan and apMode with lenient schemas`
+
+## U-R3d (Phase 4): schema-checked reads in the system group (+ U-R3a regression fix)
+- **Files:** src/lib/schemas.ts (numish moved up, optList, UciOptionReply/getUciOption, readFileText, FileStat, Timezones, ClockReply, UciChanges, ServiceList, MeshNode(s), parseOrNull, BoardJson.led, BoardInfo builddate, SystemInfo storage, RcList start), src/lib/{system,update,firmware,software,services,timeSync,history,usb,upnp,capabilities}.ts, src/lib/lan.ts (one line), tests/system-schemas.test.ts (new)
+- **What/why:** no `call<any>` left in these files. Plain-code `any` (catch clauses, vnstat/nlbw JSON, LED tree builders) is left for U-R6.
+- **Fix of a U-R3a regression:** the device-status schema filled a missing `bridge-members` with `[]`, so the client topology scope (clients.ts) counted every device as a bridge, and the LED device list labelled every port "Bridge". Now `optList` keeps a missing field missing. Not caught by the existing suite; the new test fails on the pre-unit schemas.
+- **Fixed along the way:** editCrontab used to treat a garbled crontab read as an empty file and then overwrote the crontab with only the edited lines. It now aborts. In readRouterTimeState, a non-numeric clock field falls through to the next clock source instead of reading as "clock unset".
+- **Verified:** 3 of the 5 new tests fail on the pre-unit code; `npm test` 440/440; `npm run check` 0/0; lint ratchet clean; build:gz 492.8 KB; build:demo.
+- **Suggested commit:** `refactor(system): validate replies in system-group libraries; fix bridge detection from device status`
+
+## U-R3e (Phase 4): schema-checked reads in firewall, VPN, protection, guest, IoT
+- **Files:** src/lib/schemas.ts (noUci, optStr), src/lib/{firewall,vpn,protection,guest,iot,wifiNetTx}.ts, tests/security-schemas.test.ts (new)
+- **What/why:** every `uci get`, interface dump and file read in these files is checked (no `call<any>` left, and `Object.entries<any>` is gone from the touched loops). UCI options shown as text are now always strings (a numeric option used to reach the UI as a number). A garbled firewall reply used to show as "no rules / no port forwards" and now fails with MALFORMED. A file-read reply without text no longer shows as "[object Object]" in the adblock lists. `readUciValues` (wifiNetTx) keeps its NOT_FOUND → {} rule.
+- **Verified:** all 4 new tests fail on the pre-unit code; `npm test` 444/444; `npm run check` 0/0; lint ratchet clean; build:gz 492.8 KB; build:demo.
+- **Suggested commit:** `refactor(security): validate replies in firewall, vpn, protection, guest and iot`
+
+## U-R3f (Phase 4): schema-checked reads in fleet, mesh, monitor, audit, repeater
+- **Files:** src/lib/schemas.ts (MeshStatus fields, MeshInfo, MeshActionReply, MeshNode fields, FluxClients, Monitor* schemas, IwinfoScan), src/lib/{fleet,monitor,audit,controlPlacement,repeater,meshSync,meshMembership,net,clients}.ts, tests/fleet-schemas.test.ts (new), AUDIT/TECH_DEBT.md (1 row)
+- **What/why:** every flux.mesh, flux.monitor, flux.clients, iwinfo scan, uci and interface read in these files is checked (no `call<any>` or untyped `.data as` casts left). net.ts no longer casts the flux.clients batch entry (a U-R3a leftover).
+- **Fixed along the way:**
+  - A garbled `uci get wireless` in readGatewayMainWifiProfile used to yield an empty profile. It now fails (the C-52 rule: never sync an empty profile).
+  - A garbled `flux.mesh leave` reply used to count as "left". It now falls back to polling the beacon's role, as a lost reply already did.
+  - An unknown preferredBackend from flux.monitor reads as null instead of leaking through the type.
+  - A non-numeric probe latency reads as null, not NaN.
+  - One malformed iwinfo scan entry used to abort that radio's whole scan. Now only that entry is skipped.
+- **Verified:** all 4 new tests fail on the pre-unit code; `npm test` 448/448; `npm run check` 0/0; lint ratchet clean; build:gz 493.1 KB; build:demo.
+- **Suggested commit:** `refactor(mesh): validate fleet, mesh, monitor and scan replies with lenient schemas`
+
+## U-R3g (Phase 4): last unchecked reply reads + guard test
+- **Files:** src/lib/schemas.ts (optional unknown keys, MonitorStatus.available, MeshActionReply.profile_rev), src/lib/{qos,dualwan,ddns,ipv6,segments,parental,bandwidth,devices,net,fleet,monitor}.ts, src/screens/{SystemLog,ChannelScanner,NetworkMap,Administration}.svelte, src/components/ApDetailPage.svelte, tests/screens-schemas.test.ts + tests/typed-replies-guard.test.ts (new), tests/fleet-devices.test.ts (one assertion)
+- **What/why:** the last raw reply reads are gone: `call<any>` 150 → 0, and no `.data as any` / `(r as any)?.values` remain outside the mock. A new guard test fails on any new one. `normEvent`/`normSpeed` are exported so NetworkMap no longer renders raw monitor events. Fixed along the way:
+  - A garbled config reply in the Segments loader used to read as "no segments" (C-50). It now fails.
+  - A garbled mwan3 reply used to show as an empty Dual WAN setup (C-17). It now fails.
+  - `pickWirelessStatus` passed a non-object reply through as a radio map. It now reads as "no radios".
+  - Keys typed `v.unknown()` were required by valibot, so a monitor status without `available` failed to parse. They are now optional.
+  - set_mode answering with a non-object no longer counts as success.
+- **Test change:** fleet-devices' pickWirelessStatus test compared the raw object. Parsed replies add defaulted fields, so it now asserts the fields callers read (same fallback behaviour).
+- **Verified:** all 4 new behaviour tests and the guard fail on the pre-unit code; `npm test` 453/453; `npm run check` 0/0; lint ratchet clean; build:gz 493.1 KB; build:demo.
+- **Suggested commit:** `refactor(api): remove the last unchecked router reply reads; add a guard test`
+
+## U-R4a (Phase 4): one defaults module for addresses and timeouts
+- **Files:** src/lib/defaults.ts (new), tests/defaults-guard.test.ts (new), 9 files switched to it (list = files under AUDIT/.backup/U-R4a).
+- **What/why:** fallback and example addresses (OpenWrt factory LAN 192.168.1.1, AP suggestions, the /24 netmask, segment and WireGuard defaults, public resolvers, RFC 5737 placeholders) and router-call timeouts/poll intervals now come from one module, with **identical values** (no behaviour change). `DEFAULT_TRACK_IPS`, `DNS_ONLY_IPS`, `DEFAULT_LAN_IP` and `DNS_PRESETS` keep their old exports.
+- **Not moved, by decision:** protocol constants (0.0.0.0, 0.0.0.0/0, 127.0.0.1, port/VLAN ranges), cosmetic UI delays (clock ticks, "copied" flags, object-URL revokes, toast durations), user-facing labels such as "Cloudflare (1.1.1.1)" (i18n, Phase 5).
+- **Guard:** the new test fails on any quoted IPv4 literal (comments and protocol constants excepted) or numeric `timeoutMs`/callBatch timeout outside defaults.ts. Before this unit: 111 IP literal lines and 23 numeric timeouts.
+- **Verified:** `npm test` 456/456; `npm run check` 0/0; lint ratchet clean; build:gz 495.2 KB (+2.1 KB: shared-chunk imports); build:demo.
+- **Suggested commit:** `refactor: move fallback addresses and router timeouts into src/lib/defaults.ts`
+
+## U-R4b (Phase 4): hex colours → design tokens
+- **Files:** src/app.css (tokens: --band-5/24/6/wired/other/beacon, --qr-bg/--qr-ink, --on-crit, --accent-text/--accent-text-soft), src/lib/net.ts (bandStroke → var(--band-*)), src/App.svelte, src/components/{WanSpeedGraph,QrCode,Topbar,TagInput,SegmentPortMap,SegmentWizard,ApDetailPage}.svelte, src/screens/{Segments,Devices,TrafficMonitor,Lan,Software,NetworkMap}.svelte, tests/colour-tokens-guard.test.ts (new)
+- **What/why:** 27 hex colours in components/screens/lib → 0. Light theme renders identically (every new token has the old value). Dead `var(--x, #hex)` and `|| '#hex'` fallbacks removed (app.css loads first in main.ts and always defines them).
+- **Intended visual change, dark theme only:** five spots used light-theme hex values in dark mode too, and now follow the dark tokens like the rest of the app:
+  - Network Map beacon ring/icon: --warn/--good.
+  - Network Map client-count dot: --accent.
+  - Segment port-map "on" option and wizard step number: --on-accent, same as .btn.primary.
+- **Guard:** the new test fails on any hex colour outside app.css, and checks that every band colour is a defined token.
+- **Verified:** `npm test` 458/458; `npm run check` 0/0; lint ratchet clean; build:gz 495.3 KB; build:demo. **UNVERIFIED:** dark-theme screenshots of Network Map/Segments not taken. Check them in the U-R5 tour.
+- **Suggested commit:** `refactor(ui): replace hardcoded hex colours with app.css tokens`
+
+## U-R4c (Phase 4): no assumed radio name; lockout-path names kept on purpose
+- **Files:** src/lib/wireless.ts (loadCountryList: `device` required, no iwinfo call without a radio), src/screens/{Wireless,SetupWizard}.svelte (no `'radio0'` fallback), tests/radio-name-fallback.test.ts (new), AUDIT/TECH_DEBT.md (C-22/C-37/C-51/C-60 rows updated)
+- **What/why:** the country list no longer asks iwinfo about a `radio0` that may not exist. With no radio it returns the built-in list straight away (the same list as before).
+- **Deliberately not changed:** `wan`/`wan6` in the AP-mode switch (C-22) and `lan` as the management interface for VLAN migration (C-51). Both are lockout paths: changing the names they resolve to changes which interfaces get disabled or migrated. That needs HIL rows (Phase 7), so they stay as TECH_DEBT with a concrete fix. The `eth0`/`wan` uplink seeds in the fleet client scope (C-60) are also left; the fix is in TECH_DEBT. OpenWrt's standard section/zone names (`lan`, `wan`, `br-lan`, ~200 sites) are configuration conventions, not fallbacks, and are out of U-R4's scope.
+- **Verified:** the new test fails on the pre-unit code; `npm test` 460/460; `npm run check` 0/0; lint ratchet clean; build:gz 495.2 KB; build:demo.
+- **Suggested commit:** `fix(wireless): do not assume radio0 when no radio is configured`
+
+## U-R5a (Phase 4): split ApDetailPage (2562 lines) into 25 runes components
+- **Files:** src/components/ApDetailPage.svelte (runes, 277 lines); new src/components/apDetail/*.svelte (24 parts: header, login form, mode switch, Overview/Clients/Wi-Fi/LAN & WAN/Firewall/VPN/Software/Admin/Logs tabs, radio panel + band SSIDs + advanced settings, shared SSIDs, Guest and IoT panels with their create forms, self-update, package list; largest 298 lines), src/components/WifiQrModal.svelte (reusable QR modal); new src/lib/apDetailTabs.ts (tab list, `tabForMode`, LuCI map), src/lib/apWifi.ts (`ssidProblem`, `radioSsidsProblem`, `radioDirty`, `ssidsOnEveryRadio`), src/lib/errors.ts (`errorText`); tests/ap-detail-helpers.test.ts (new), tests/helpers/source.ts (new: source-scan tests read a split component plus its parts); tests/{node-names,action-buttons,g4-fleet-health,user-fixes-1213,ui-keyboard}.test.ts read through it, and three regexes allow Prettier's line wrapping (same assertions). Backup: AUDIT/.backup/U-R5a.
+- **What/why:** components under ~300 lines; logic in tested lib helpers. Tabs load themselves on mount and on a reload token the page bumps after mutations or a re-click of the active tab; tab content is keyed by beacon ip|mode. All `catch (e: any)` → `errorText(e, …)`; every `{#each}` keyed; no `any` left in the page.
+- **Behaviour notes:** the login form is keyed by beacon, so switching beacons also clears a typed password (small improvement). After a mutation the busy flag clears before the background reload finishes (before, it waited). The update check still runs after the package list (apk lock).
+- **Verified:** tour of 18 views (adopted/monitored × each tab, dark, mobile) and 11 interactions (Add SSID, 5 GHz, All Bands, Advanced, Share QR, Guest, IoT, mode modal, package search, reboot modal, adopted 5 GHz) against a build of the pre-unit file: identical page text, pixel differences only in clock times and a blurred topbar behind modals; 0 console problems. `npm test` 468/468; `npm run check` 0/0; ESLint 0 on all new files, ratchet clean; build:gz 497.3 KB; build:demo.
+- **Suggested commit:** `refactor(beacons): split ApDetailPage into runes tab components with tested helpers`
+
+## U-UI-speedlabel: Overview Internet card says "Speed & Uptime" (user request)
+- **Files:** src/screens/NetworkMap.svelte:1000, tests/speed-uptime-label.test.ts (new). Backup: AUDIT/.backup/U-UI-speedlabel.
+- **What/why:** the Internet card's link read "Downtime & Speed Log"; it now uses the screen's name, "Speed & Uptime", like the nav and the other links (uniform naming).
+- **Verified:** the test fails on the backup and passes now; lint ratchet clean; full suite above.
+- **Suggested commit:** `fix(overview): name the Internet card link "Speed & Uptime"`
+
+## U-R5b (Phase 4): split Beacons.svelte (1763 lines) into runes components and tested lib helpers
+- **Files:** src/screens/Beacons.svelte (runes, 312 lines); new src/components/beacons/: BeaconsManageView (side list + ApDetailPage), BeaconsAddRouter + BeaconsPairingCodes (Gateway: pairing mode, Join code, PIN / sync key, NTP), BeaconsStandalone (become Gateway, join panel), BeaconsJoinModal (313 lines) + BeaconsJoinChoose / BeaconsMonitorIp / BeaconsAdoptForm / BeaconsJoinActions, BeaconsList, BeaconsRemoveModal, BeaconsInfoPanel; new src/lib/beaconsView.ts (reply types, IP suggestions, labels, sync state, status chips, node signature, join prefill, pasted-secret cleanup, `BEACONS_POLL_MS`), src/lib/beaconsJoin.ts (pure join checks: secret, Monitored-AP IP plan, Adopt review/address/network-change), src/lib/beaconsJoinRun.ts (preview, Monitor join, Adopt join; injectable deps), src/lib/beaconsLive.ts (live names from signed-in peers; injectable deps); tests/beacons-helpers.test.ts (new, 18 tests); tests/helpers/source.ts (a split component reads with its parts folder and the lib files that took its code); tests/{mesh-membership,plugins-mesh,security-hardening,ui-keyboard,user-fixes-1213}.test.ts read through it, and regexes for `$:`/`on:click` and Prettier-wrapped markup now match the runes form (same assertions). Backup: AUDIT/.backup/U-R5b.
+- **What/why:** components ~300 lines or less, logic in tested lib helpers. The lockout-capable steps (Monitored-AP LAN move with `uci apply` rollback 90 s; Wired-AP conversion under rollback) moved unchanged into beaconsJoinRun.ts and are now covered by tests that record every ubus call, the rollback timer and the confirm address. No `any`, every `{#each}` keyed.
+- **Behaviour notes:** state that must survive opening Manage (Add expanded, pairing mode, sync key, code countdown/ticker) stays in the page. The Show PIN / Show sync key toggles and the admin-password field now reset to hidden/empty after Manage → back (they persisted before; safer). `load()` no longer pre-fills the Adopt form: the join dialog always re-fills it from the preview or this router's LAN before opening, so the old pre-fill was never shown. The join dialog is rendered only on a standalone router (the only place it can open).
+- **Verified:** tours on four demo builds (mock started as Gateway, standalone, Adopted AP, Monitored AP: 16 views incl. Add/PIN, Remove, Update, Leave, dark, mobile) plus 11 interactions (Manage, switching beacons in Manage, Automatic pairing, Sync now, join dialog with a real FM3 code: choose / Adopt / Adopt with a conflicting IP / Monitor IP conflict / Cancel back, wrong PIN) against builds of the pre-unit file: identical page text; pixel differences only in the per-build random Join code (also blurred behind dialogs) and the topbar clock; 0 console problems. `npm test` 488/488; `npm run check` 0/0; ESLint 0 on new files, ratchet clean; build:gz 499.7 KB; build:demo. New lib tests cannot run on the pre-unit code (modules did not exist).
+- **Suggested commit:** `refactor(beacons): split Beacons screen into runes components; join steps into tested lib`

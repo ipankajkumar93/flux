@@ -47,8 +47,8 @@ export interface KernelNeighbor {
 export interface KernelFdbEntry {
   mac: string;
   dev: string;
-  master?: string;
-  local?: boolean;
+  master?: string | undefined;
+  local?: boolean | undefined;
 }
 
 export interface KernelClientsData {

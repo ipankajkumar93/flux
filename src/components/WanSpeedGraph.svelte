@@ -51,15 +51,16 @@
 
   let drawRaf = 0;
   let tweenRaf = 0;
-  let colors = { down: '#16a34a', up: '#2563eb', line: 'rgba(127,127,127,.25)' };
+  // Canvas needs resolved colours: read the theme tokens (app.css always defines them).
+  let colors = { down: '', up: '', line: '' };
 
   function readColors() {
     if (typeof document === 'undefined') return;
     const cs = getComputedStyle(document.documentElement);
     colors = {
-      down: cs.getPropertyValue('--rate-down').trim() || '#16a34a',
-      up: cs.getPropertyValue('--rate-up').trim() || '#2563eb',
-      line: cs.getPropertyValue('--line').trim() || 'rgba(127,127,127,.25)'
+      down: cs.getPropertyValue('--rate-down').trim(),
+      up: cs.getPropertyValue('--rate-up').trim(),
+      line: cs.getPropertyValue('--line').trim()
     };
   }
 

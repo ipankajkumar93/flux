@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { DIAG_TARGETS, TIMEOUT_MS } from '../lib/defaults';
   import { pageMeta } from '../lib/stores';
   import Help from '../components/Help.svelte';
   import LuciMap from '../components/LuciMap.svelte';
@@ -25,17 +26,17 @@
       title: 'Ping Test',
       desc: 'Sends 4 echo packets from your router to check reachability and latency (ms).',
       label: 'Target host or IP',
-      placeholder: '1.1.1.1 or openwrt.org',
+      placeholder: `${DIAG_TARGETS.ip[0]} or ${DIAG_TARGETS.host}`,
       cta: 'Run Ping',
-      presets: ['1.1.1.1', '8.8.8.8', 'openwrt.org']
+      presets: [...DIAG_TARGETS.ip, DIAG_TARGETS.host]
     },
     traceroute: {
       title: 'Traceroute Path',
       desc: 'Maps every router hop between your router and the destination (up to 15 hops).',
       label: 'Destination host or IP',
-      placeholder: 'openwrt.org or 8.8.8.8',
+      placeholder: `${DIAG_TARGETS.host} or ${DIAG_TARGETS.ip[1]}`,
       cta: 'Run Traceroute',
-      presets: ['openwrt.org', '1.1.1.1', '8.8.8.8']
+      presets: [DIAG_TARGETS.host, ...DIAG_TARGETS.ip]
     },
     nslookup: {
       title: 'DNS Lookup',
@@ -80,7 +81,7 @@
       for (const cmd of spec.cmds) {
         try {
           // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","file","exec",{"command":"/bin/ping","params":["-c","4","-w","6","openwrt.org"]}]}'
-          r = await execFile(cmd, spec.params, { timeoutMs: 25_000, retries: 0 });
+          r = await execFile(cmd, spec.params, { timeoutMs: TIMEOUT_MS.diagnostics, retries: 0 });
           break;
         } catch (err) {
           lastErr = err;

@@ -1,4 +1,5 @@
-import { call, uciSet, uciAdd, uciDelete } from './ubus';
+import { uciSet, uciAdd, uciDelete } from './ubus';
+import { getUciConfig } from './schemas';
 import { isIpv6 } from './validate';
 import { applyWithVerifiedConfirm } from './confirm';
 
@@ -38,11 +39,8 @@ export function findLanDhcpSection(dhcpVals: Sections): string {
 
 /** Reads both configs; a failed read throws (C-12): the form must not show a guessed "server" mode. */
 async function readConfigs(): Promise<{ net: Sections; dhcp: Sections }> {
-  const [n, d] = await Promise.all([
-    call<{ values?: Sections }>('uci', 'get', { config: 'network' }),
-    call<{ values?: Sections }>('uci', 'get', { config: 'dhcp' })
-  ]);
-  return { net: n?.values ?? {}, dhcp: d?.values ?? {} };
+  const [net, dhcp] = await Promise.all([getUciConfig('network'), getUciConfig('dhcp')]);
+  return { net, dhcp };
 }
 
 export async function loadIpv6(): Promise<Ipv6Cfg> {

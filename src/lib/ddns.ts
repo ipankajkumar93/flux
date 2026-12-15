@@ -1,7 +1,8 @@
 // Dynamic DNS (ddns-scripts). Keeps a hostname pointed at your changing public
 // IP. Each entry is a `config service` in /etc/config/ddns. If ddns-scripts
 // isn't installed the config read fails and we report it as unavailable.
-import { call, uciGet, uciAdd, uciSet, uciDelete, UbusError } from './ubus';
+import { call, uciAdd, uciSet, uciDelete, UbusError } from './ubus';
+import { getUciConfig } from './schemas';
 import { execOk } from './exec';
 import { applyWithVerifiedConfirm } from './confirm';
 import { resolveWanSection } from './wan';
@@ -70,8 +71,7 @@ async function loadDdnsProviders(): Promise<DdnsProvider[]> {
 export async function loadDdns(): Promise<DdnsState> {
   let values: Record<string, any>;
   try {
-    const r = await uciGet('ddns');
-    values = ((r as any)?.values ?? r ?? {}) as Record<string, any>;
+    values = await getUciConfig('ddns');
   } catch (e) {
     // Only "no ddns config" means ddns-scripts is missing; any other failure must surface as an error (C-17).
     if (e instanceof UbusError && e.code === UBUS_NOT_FOUND) return { installed: false, services: [], providers: DDNS_PROVIDERS };
@@ -131,7 +131,7 @@ export async function addDdns(d: NewDdns): Promise<string[]> {
   const bad = ddnsProblem(d);
   if (bad) throw new Error(bad);
   // Lowercase and unique, so a second entry never overwrites an existing section (C-16).
-  const existing = Object.keys(((await uciGet('ddns')) as { values?: Record<string, unknown> })?.values ?? {});
+  const existing = Object.keys((await getUciConfig('ddns')));
   const base = (d.name || d.hostname).trim().replace(/[^A-Za-z0-9_]+/g, '_').replace(/^_+|_+$/g, '').toLowerCase() || 'ddns';
   const taken = new Set(existing.map((x) => x.toLowerCase()));
   let name = base;

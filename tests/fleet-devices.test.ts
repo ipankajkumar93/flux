@@ -345,7 +345,11 @@ test('collectFleetSnapshot on an Adopted AP never labels itself Gateway and attr
 test('pickWirelessStatus falls back to luci-rpc when 25.12 netifd rejects network.wireless status', () => {
   const radios = { radio0: { up: true, interfaces: [{ ifname: 'phy0-ap0', config: { mode: 'ap' } }] } };
   // Hardware (25.12.6): /ubus network.wireless status -> result [2] (INVALID_ARGUMENT) on every call.
-  assert.deepEqual(pickWirelessStatus([{ ok: false, error: 'Invalid argument' } as any, { ok: true, data: radios }]), radios);
-  assert.deepEqual(pickWirelessStatus([{ ok: true, data: radios }, { ok: false } as any]), radios);
+  // Replies are schema-checked (U-R3g), so compare what callers read rather than object identity.
+  const ifnames = (r: ReturnType<typeof pickWirelessStatus>) => r.radio0?.interfaces.map((i) => i.ifname);
+  const fromLuci = pickWirelessStatus([{ ok: false, error: 'Invalid argument' } as any, { ok: true, data: radios }]);
+  assert.equal(fromLuci.radio0?.up, true);
+  assert.deepEqual(ifnames(fromLuci), ['phy0-ap0']);
+  assert.deepEqual(ifnames(pickWirelessStatus([{ ok: true, data: radios }, { ok: false } as any])), ['phy0-ap0']);
   assert.deepEqual(pickWirelessStatus([undefined, undefined]), {});
 });

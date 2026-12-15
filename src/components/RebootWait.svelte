@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { POLL_MS, TIMEOUT_MS } from '../lib/defaults';
   import { onDestroy } from 'svelte';
   import Icon from './Icon.svelte';
   import { rebootingState } from '../lib/stores';
@@ -12,7 +13,7 @@
   async function probeRouterUp(): Promise<boolean> {
     if (MOCK_ENABLED) return elapsed >= 4;
     const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const t = ctl ? setTimeout(() => ctl.abort(), 3000) : null;
+    const t = ctl ? setTimeout(() => ctl.abort(), TIMEOUT_MS.rebootProbe) : null;
     try {
       const res = await fetch(UBUS_URL, {
         method: 'POST',
@@ -54,7 +55,7 @@
       } finally {
         probing = false;
       }
-    }, 2500);
+    }, POLL_MS.rebootProbe);
   } else if (!$rebootingState.active && timer) {
     stop();
   }

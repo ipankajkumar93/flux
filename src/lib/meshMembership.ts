@@ -1,7 +1,8 @@
 // This router's mesh membership (role/mode/Gateway), shared by every screen that behaves differently
 // on an Adopted AP, so each page does not ask flux.mesh on its own.
 import { derived, writable } from 'svelte/store';
-import { call, registerLogoutHook } from './ubus';
+import { registerLogoutHook } from './ubus';
+import { MeshStatus, callChecked } from './schemas';
 
 export interface MeshMembership { role: string; mode: string; gatewayIp: string; loaded: boolean }
 
@@ -17,8 +18,8 @@ export async function refreshMeshMembership(force = false): Promise<void> {
   if (!force && Date.now() - lastLoad < 15_000) return;
   lastLoad = Date.now();
   try {
-    const st = await call<any>('flux.mesh', 'status', {}, { retries: 0 });
-    meshMembership.set({ role: String(st?.role || 'standalone'), mode: String(st?.mode || ''), gatewayIp: String(st?.gateway_ip || ''), loaded: true });
+    const st = await callChecked(MeshStatus, 'flux.mesh', 'status', {}, { retries: 0 });
+    meshMembership.set({ role: st.role || 'standalone', mode: st.mode || '', gatewayIp: st.gateway_ip || '', loaded: true });
   } catch {
     meshMembership.update((m) => ({ ...m, loaded: true }));
   }

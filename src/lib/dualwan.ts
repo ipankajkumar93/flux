@@ -2,7 +2,9 @@
 // balancing. This is a *simplified* front-end — saving rewrites a clean,
 // known-good mwan3 config for the two chosen interfaces. Degrades to "not
 // installed" when mwan3 is absent.
-import { uciGet, uciSet, uciAdd, uciDelete, UbusError } from './ubus';
+import { DEFAULT_TRACK_IPS } from './defaults';
+import { uciSet, uciAdd, uciDelete, UbusError } from './ubus';
+import { getUciConfig, noUci } from './schemas';
 import { execOk } from './exec';
 import { isIpv4, isIpv6 } from './validate';
 import { applyWithVerifiedConfirm } from './confirm';
@@ -22,7 +24,7 @@ export interface DualWanState {
 }
 
 const UBUS_NOT_FOUND = 4;
-export const DEFAULT_TRACK_IPS = ['8.8.8.8', '1.1.1.1'];
+export { DEFAULT_TRACK_IPS };
 const IFACE_NAME_RE = /^[A-Za-z0-9_]+$/;
 
 /** Addresses for the mwan3 health check typed as text; '' when valid, else the first bad entry's message. */
@@ -35,8 +37,7 @@ export function trackIpsProblem(list: string[]): string {
 const text = (v: unknown): string => (v == null ? '' : String(Array.isArray(v) ? v[0] : v));
 
 async function wanCandidates(): Promise<WanIf[]> {
-  const r = await uciGet('network').catch(() => ({} as any));
-  const v = (r as any)?.values ?? r ?? {};
+  const v = await getUciConfig('network').catch(noUci);
   const out: WanIf[] = [];
   for (const [id, s] of Object.entries<any>(v)) {
     if (s?.['.type'] !== 'interface') continue;
@@ -58,8 +59,7 @@ export async function loadDualWan(): Promise<DualWanState> {
 
   let values: Record<string, any>;
   try {
-    const r = await uciGet('mwan3');
-    values = ((r as any)?.values ?? r ?? {}) as Record<string, any>;
+    values = await getUciConfig('mwan3');
   } catch (e) {
     // Only "no mwan3 config" means not installed; any other failure must show as an error (C-17).
     if (e instanceof UbusError && e.code === UBUS_NOT_FOUND) {
@@ -145,8 +145,7 @@ export async function saveDualWan(
   // Flux owns the whole mwan3 setup (a stock catch-all rule would otherwise shadow its own), so a
   // setup it didn't create is only replaced after the user confirmed the listed sections (C-07).
   // The read must succeed: deciding what to remove from an empty guess would be wrong.
-  const r = (await uciGet('mwan3')) as { values?: Record<string, Record<string, unknown>> };
-  const v = r?.values ?? {};
+  const v = await getUciConfig('mwan3');
   const foreign = foreignMwan3Sections(v);
   if (foreign.length && !opts.replaceForeign) throw new DualWanReplaceNeeded(foreign);
   for (const [id, s] of Object.entries(v)) {
@@ -167,7 +166,7 @@ export async function saveDualWan(
     // route metric (it needs both default routes present side by side); without
     // one it logs "no metric" and ignores the interface. Keep existing distinct
     // metrics, otherwise assign primary 10 / backup 20.
-    const net = ((await uciGet('network')) as any)?.values ?? {};
+    const net = (await getUciConfig('network'));
     const mp = text(net[primary]?.metric), mb = text(net[backup]?.metric);
     if (!mp || !mb || mp === mb) {
       await uciSet('network', primary, { metric: '10' });

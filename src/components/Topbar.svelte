@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { POLL_MS } from '../lib/defaults';
   import { onMount, onDestroy } from 'svelte';
   import Icon from './Icon.svelte';
   import { theme, toggleTheme, paletteOpen, session, rebootingState, go, pendingHealthTargetIp } from '../lib/stores';
@@ -91,7 +92,7 @@
       .then((b) => { model = b.model; firmware = b.firmware; })
       .catch(() => { /* leave blank until ubus is reachable */ });
     refreshWan();
-    timer = setInterval(refreshWan, 5000);
+    timer = setInterval(refreshWan, POLL_MS.wanStatus);
     if (typeof document !== 'undefined') {
       document.addEventListener('click', onDocClick);
       document.addEventListener('keydown', onDocKeydown);
@@ -272,7 +273,7 @@
     padding: 0 4px;
     border-radius: 999px;
     background: var(--crit);
-    color: #fff;
+    color: var(--on-crit);
     font-size: 10px;
     font-weight: 700;
     line-height: 17px;

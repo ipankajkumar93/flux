@@ -1,8 +1,13 @@
+import { DEFAULT_NETMASK, PROBE_HOST, TIMEOUT_MS } from './defaults';
 import { defaultUbusClient, type UbusClient } from './ubus';
 import { execFile } from './exec';
 import { getWan, type WanStatus } from './net';
 import { isHostnameOrIp, isIfname, isIntIn, isIpv4, isIpv6, isMac, isNetmask, prefixToMask } from './validate';
 import { findSubnetClash } from './segmentsModel';
+import { InterfaceDump, callChecked, getUciConfig, getUciSection, type UciSection } from './schemas';
+
+const readDump = (client: UbusClient) =>
+  callChecked(InterfaceDump, 'network.interface', 'dump', {}, {}, client).catch(() => null);
 
 export interface WanCfg {
   iface?: string;
@@ -27,8 +32,8 @@ export interface WanCfg {
 }
 
 /** SSID of the enabled Wi-Fi client (sta) interface attached to network `iface`, if any. */
-export function findWifiUplink(wirelessVals: Record<string, any>, iface: string): string {
-  for (const s of Object.values<any>(wirelessVals ?? {})) {
+export function findWifiUplink(wirelessVals: Record<string, Record<string, unknown>>, iface: string): string {
+  for (const s of Object.values(wirelessVals ?? {})) {
     if (s?.['.type'] !== 'wifi-iface' || s.mode !== 'sta' || String(s.disabled ?? '0') === '1') continue;
     const nets = Array.isArray(s.network) ? s.network.map(String) : String(s.network ?? '').split(/\s+/);
     if (nets.includes(iface)) return String(s.ssid || 'Wi-Fi');
@@ -39,22 +44,22 @@ export function findWifiUplink(wirelessVals: Record<string, any>, iface: string)
 const text = (v: unknown): string => (v == null ? '' : String(Array.isArray(v) ? v[0] : v));
 const WAN_PROTOS = new Set(['dhcp', 'pppoe', 'pppoa', 'static', 'qmi', 'ncm', 'mbim', 'modemmanager', '3g']);
 
-function pickWanSection(netVals: Record<string, any>, ifaceDump: any): string {
+function pickWanSection(netVals: Record<string, UciSection>, ifaceDump: InterfaceDump | null): string {
   const isCandidateSection = (name: string) =>
     Boolean(name && name !== 'lan' && name !== 'loopback' && netVals[name]?.['.type'] === 'interface');
 
   // Prefer active non-dynamic IPv4 uplink carrying the default route.
   for (const iface of ifaceDump?.interface ?? []) {
-    const name = String(iface?.interface ?? '');
-    if (!name || iface?.dynamic || name === 'wan6' || name.endsWith('_6')) continue;
-    const hasDefV4 = Array.isArray(iface?.route) && iface.route.some((r: any) => r?.target === '0.0.0.0');
+    const name = iface.interface ?? '';
+    if (!name || iface.dynamic || name === 'wan6' || name.endsWith('_6')) continue;
+    const hasDefV4 = iface.route.some((r) => r.target === '0.0.0.0');
     if (hasDefV4 && isCandidateSection(name)) return name;
   }
 
   if (isCandidateSection('wan')) return 'wan';
 
-  for (const [id, s] of Object.entries<any>(netVals)) {
-    if (id === 'lan' || id === 'loopback' || id === 'wan6' || s?.['.type'] !== 'interface') continue;
+  for (const [id, s] of Object.entries(netVals)) {
+    if (id === 'lan' || id === 'loopback' || id === 'wan6' || s['.type'] !== 'interface') continue;
     const p = text(s.proto).toLowerCase();
     if (p !== 'dhcpv6' && WAN_PROTOS.has(p)) return id;
   }
@@ -62,21 +67,20 @@ function pickWanSection(netVals: Record<string, any>, ifaceDump: any): string {
 }
 
 export async function resolveWanSection(client: UbusClient = defaultUbusClient): Promise<string> {
-  const [netRes, ifaceDump] = await Promise.all([
-    client.call<any>('uci', 'get', { config: 'network' }).catch(() => ({ values: {} })),
-    client.call<any>('network.interface', 'dump').catch(() => null)
+  const [netVals, ifaceDump] = await Promise.all([
+    getUciConfig('network', client).catch(() => ({})),
+    readDump(client)
   ]);
-  return pickWanSection(netRes?.values ?? netRes ?? {}, ifaceDump);
+  return pickWanSection(netVals, ifaceDump);
 }
 
 export async function loadWan(client: UbusClient = defaultUbusClient): Promise<WanCfg> {
   const iface = await resolveWanSection(client);
-  const [r, w] = await Promise.all([
-    client.uciGet('network', iface), // no fallback (C-05): a guessed "dhcp" would be saved as real
-    client.call<any>('uci', 'get', { config: 'wireless' }).catch(() => null)
+  const [v, w] = await Promise.all([
+    getUciSection('network', iface, client), // no fallback (C-05): a guessed "dhcp" would be saved as real
+    getUciConfig('wireless', client).catch(() => ({}))
   ]);
-  const v = (r as any)?.values ?? r ?? {};
-  const wifiUplink = findWifiUplink(w?.values ?? {}, iface);
+  const wifiUplink = findWifiUplink(w, iface);
   const dev = text(v.device || v.ifname);
   const vm = dev.match(/^(.+)\.(\d+)$/);
   return {
@@ -85,7 +89,7 @@ export async function loadWan(client: UbusClient = defaultUbusClient): Promise<W
     username: text(v.username),
     password: text(v.password),
     ipaddr: text(v.ipaddr),
-    netmask: text(v.netmask) || '255.255.255.0',
+    netmask: text(v.netmask) || DEFAULT_NETMASK,
     gateway: text(v.gateway),
     peerdns: v.peerdns !== '0',
     dns: Array.isArray(v.dns) ? v.dns.join(' ') : text(v.dns),
@@ -99,18 +103,17 @@ export async function loadWan(client: UbusClient = defaultUbusClient): Promise<W
 }
 
 export async function findActiveWanConflict(client: UbusClient = defaultUbusClient): Promise<string> {
-  const [netRes, ifaceDump] = await Promise.all([
-    client.call<any>('uci', 'get', { config: 'network' }).catch(() => ({ values: {} })),
-    client.call<any>('network.interface', 'dump').catch(() => null)
+  const [netVals, ifaceDump] = await Promise.all([
+    getUciConfig('network', client).catch(() => ({})),
+    readDump(client)
   ]);
-  const netVals = netRes?.values ?? netRes ?? {};
   const wanSec = pickWanSection(netVals, ifaceDump);
   for (const iface of ifaceDump?.interface ?? []) {
-    const name = String(iface?.interface ?? '');
+    const name = iface.interface ?? '';
     if (name !== wanSec && name !== 'wan' && name !== 'wwan') continue;
-    for (const a of iface?.['ipv4-address'] ?? []) {
-      const ip = String(a?.address ?? '');
-      const mask = a?.mask != null ? prefixToMask(Number(a.mask)) : '255.255.255.0';
+    for (const a of iface['ipv4-address']) {
+      const ip = a.address ?? '';
+      const mask = a.mask != null ? prefixToMask(a.mask) : DEFAULT_NETMASK;
       const clash = findSubnetClash(ip, mask, { network: netVals, dhcp: {}, wireless: {}, firewall: {} }, name, ifaceDump);
       if (clash) return `Active ${name} (${ip}) overlaps ${clash.source} (${clash.ip}). Move the affected local subnet to avoid routing conflicts.`;
     }
@@ -156,8 +159,8 @@ export function wanDeviceChoices(names: string[], netVals: Record<string, Record
 }
 
 export async function loadWanDeviceChoices(names: string[], current: string, client: UbusClient = defaultUbusClient): Promise<string[]> {
-  const r = await client.call<{ values?: Record<string, Record<string, unknown>> }>('uci', 'get', { config: 'network' }).catch(() => null);
-  return wanDeviceChoices(names, r?.values ?? {}, current);
+  const netVals = await getUciConfig('network', client).catch(() => ({}));
+  return wanDeviceChoices(names, netVals, current);
 }
 
 export async function saveWan(c: WanCfg, client: UbusClient = defaultUbusClient): Promise<void> {
@@ -167,14 +170,13 @@ export async function saveWan(c: WanCfg, client: UbusClient = defaultUbusClient)
 
 /** Validates and stages the WAN settings without applying (callers batch them into one apply). */
 export async function stageWan(c: WanCfg, client: UbusClient = defaultUbusClient): Promise<void> {
-  const [netRes, ifaceDump] = await Promise.all([
-    client.call<any>('uci', 'get', { config: 'network' }), // must succeed: clash check + section pick
-    client.call<any>('network.interface', 'dump').catch(() => null)
+  const [netVals, ifaceDump] = await Promise.all([
+    getUciConfig('network', client), // must succeed: clash check + section pick
+    readDump(client)
   ]);
-  const netVals = netRes?.values ?? netRes ?? {};
   const iface = c.iface?.trim() || pickWanSection(netVals, ifaceDump);
-  const wl = await client.call<any>('uci', 'get', { config: 'wireless' }).catch(() => null);
-  if (findWifiUplink(wl?.values ?? {}, iface)) {
+  const wl = await getUciConfig('wireless', client).catch(() => ({}));
+  if (findWifiUplink(wl, iface)) {
     // Re-checked here (not only in the UI): these settings would be silently ignored on a Wi-Fi uplink.
     if (c.vlanId.trim()) throw new Error('An ISP VLAN cannot be used on a Wi-Fi internet connection.');
     if (c.macaddr.trim()) throw new Error('MAC cloning for a Wi-Fi internet connection is set in the Wi-Fi client settings, not here.');
@@ -243,9 +245,9 @@ export async function reconnectWan(iface?: string, client: UbusClient = defaultU
   await client.call(`network.interface.${target}`, 'up', {});
 }
 
-export async function testWanPing(host = '1.1.1.1', client: UbusClient = defaultUbusClient): Promise<{ ok: boolean; output: string }> {
+export async function testWanPing(host = PROBE_HOST, client: UbusClient = defaultUbusClient): Promise<{ ok: boolean; output: string }> {
   if (!isHostnameOrIp(host)) throw new Error('Invalid host or IP');
-  const r = await execFile('ping', ['-c', '3', '-w', '5', host.trim()], { timeoutMs: 12_000, retries: 0 }, client);
+  const r = await execFile('ping', ['-c', '3', '-w', '5', host.trim()], { timeoutMs: TIMEOUT_MS.wanPing, retries: 0 }, client);
   return { ok: r.ok, output: (r.stdout || r.stderr).trim() };
 }
 

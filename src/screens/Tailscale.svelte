@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { EXAMPLE } from '../lib/defaults';
   import NotInstalled from '../components/NotInstalled.svelte';
   import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
@@ -121,7 +122,7 @@
       <div class="panel-h"><h2>Subnet Router &amp; Exit Node</h2></div>
       <div class="panel-b">
         <div class="form-row"><div class="lbl">Advertise LAN subnet<Help text="Expose your home LAN (e.g. 192.168.1.0/24) to your Tailscale devices." /></div>
-          <div class="ctl"><input type="text" class="mono" bind:value={advertiseSubnet} placeholder="192.168.1.0/24" /></div></div>
+          <div class="ctl"><input type="text" class="mono" bind:value={advertiseSubnet} placeholder={EXAMPLE.lanSubnet} /></div></div>
         <div class="form-row"><div class="lbl">Act as Exit Node<Help text="Let remote Tailscale devices route all their internet traffic through your home router." /></div>
           <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={exitNode} /><span class="track"></span><span class="knob"></span></label></div></div>
         <div class="form-actions"><button class="btn primary" on:click={applyOptions} disabled={busy}>Apply options</button></div>

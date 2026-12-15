@@ -11,8 +11,9 @@ import { runDoctor } from '../src/lib/doctor';
 import { mockCall } from '../src/lib/mockUbus';
 import type { UbusClient } from '../src/lib/ubus';
 import { createMockRouter } from './helpers/mockRouter';
+import { readSource } from './helpers/source';
 
-const src = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const src = (p: string) => readSource(p);
 
 test('C-75 update: a file.exec reply without a numeric code is not a success', async () => {
   const client = {

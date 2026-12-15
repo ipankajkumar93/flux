@@ -4,7 +4,8 @@
 // a little below the result), not the advertised plan — otherwise cake polices
 // the wrong queue. If sqm-scripts isn't installed the read fails and we report
 // it unavailable.
-import { call, uciGet, uciAdd, uciSet, uciDelete } from './ubus';
+import { uciAdd, uciSet, uciDelete } from './ubus';
+import { RcList, callChecked, getUciConfig, type UciSection } from './schemas';
 import { execOk } from './exec';
 import { applyWithVerifiedConfirm } from './confirm';
 import { getWan, getDevices } from './net';
@@ -61,14 +62,13 @@ export async function loadQos(): Promise<QosState> {
   const [wanDevice, devList, rcList] = await Promise.all([
     getWan().then((w) => w.device || '').catch(() => ''),
     getDevices().then((ds) => ds.map((d) => d.name)).catch(() => [] as string[]),
-    call<Record<string, any>>('rc', 'list', {}).catch(() => ({} as Record<string, any>))
+    callChecked(RcList, 'rc', 'list', {}).catch(() => null)
   ]);
   const running = Boolean(rcList?.sqm?.running);
 
-  let values: Record<string, any>;
+  let values: Record<string, UciSection>;
   try {
-    const r = await uciGet('sqm');
-    values = ((r as any)?.values ?? r ?? {}) as Record<string, any>;
+    values = await getUciConfig('sqm');
   } catch {
     return {
       installed: false,
@@ -82,8 +82,8 @@ export async function loadQos(): Promise<QosState> {
     };
   }
 
-  for (const [id, s] of Object.entries<any>(values)) {
-    if (s?.['.type'] !== 'queue') continue;
+  for (const [id, s] of Object.entries(values)) {
+    if (s['.type'] !== 'queue') continue;
     const iface = text(s.interface) || wanDevice;
     return {
       installed: true,

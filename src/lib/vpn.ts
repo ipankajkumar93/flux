@@ -1,5 +1,7 @@
 // VPN: WireGuard (server wizard, peer QR/keys, live telemetry, client), OpenVPN, and PBR policy routing.
+import { DEFAULT_CLIENT_DNS, WG_DEFAULT_SUBNET } from './defaults';
 import { defaultUbusClient, firewallApply, type UbusClient } from './ubus';
+import { getUciConfig, getUciSection, noUci, optStr, type UciSection } from './schemas';
 import { execFile } from './exec';
 import { applyWithVerifiedConfirm } from './confirm';
 import { stageWanZone, resolveWanZoneName } from './firewall';
@@ -77,14 +79,13 @@ async function readWgDump(client: UbusClient = defaultUbusClient): Promise<Map<s
 }
 
 export async function loadVpn(client: UbusClient = defaultUbusClient): Promise<VpnState> {
-  const [net, dump] = await Promise.all([
-    client.call<any>('uci', 'get', { config: 'network' }),
+  const [values, dump] = await Promise.all([
+    getUciConfig('network', client),
     readWgDump(client)
   ]);
-  const values = net?.values ?? net ?? {};
   const wg: WgIface[] = [];
-  for (const [id, s] of Object.entries<any>(values)) {
-    if (s?.['.type'] === 'interface' && s.proto === 'wireguard') {
+  for (const [id, s] of Object.entries(values)) {
+    if (s['.type'] === 'interface' && s.proto === 'wireguard') {
       wg.push({
         id, name: id, role: 'server', disabled: truthy(s.disabled),
         addresses: toArr(s.addresses), listenPort: String(s.listen_port ?? ''),
@@ -92,15 +93,15 @@ export async function loadVpn(client: UbusClient = defaultUbusClient): Promise<V
       });
     }
   }
-  for (const [id, s] of Object.entries<any>(values)) {
-    const t = String(s?.['.type'] ?? '');
+  for (const [id, s] of Object.entries(values)) {
+    const t = String(s['.type'] ?? '');
     if (!t.startsWith('wireguard_')) continue;
     const parent = wg.find((w) => w.name === t.slice('wireguard_'.length));
     if (parent) {
-      const endpoint = s.endpoint_host ? `${s.endpoint_host}:${s.endpoint_port ?? '51820'}` : '';
+      const endpoint = s.endpoint_host ? `${optStr(s.endpoint_host)}:${optStr(s.endpoint_port, '51820')}` : '';
       const live = dump.get(parent.name)?.peers.get(String(s.public_key ?? ''));
       parent.peers.push({
-        id, description: s.description ?? '', publicKey: s.public_key ?? '',
+        id, description: optStr(s.description), publicKey: optStr(s.public_key),
         endpoint, allowedIps: toArr(s.allowed_ips),
         lastHandshake: live?.hs, rxBytes: live?.rx, txBytes: live?.tx
       });
@@ -110,26 +111,24 @@ export async function loadVpn(client: UbusClient = defaultUbusClient): Promise<V
 
   let ovpn: OvpnInstance[] = [];
   try {
-    const o = await client.call<any>('uci', 'get', { config: 'openvpn' });
-    const ov = o?.values ?? {};
-    for (const [id, s] of Object.entries<any>(ov)) {
-      if (s?.['.type'] !== 'openvpn') continue;
+    const ov = await getUciConfig('openvpn', client);
+    for (const [id, s] of Object.entries(ov)) {
+      if (s['.type'] !== 'openvpn') continue;
       const role: Role = truthy(s.client) || s.config ? 'client' : s.server || s.server_bridge ? 'server' : 'unknown';
-      ovpn.push({ id, name: s.name || id, role, enabled: s.enabled !== '0' });
+      ovpn.push({ id, name: optStr(s.name) || id, role, enabled: s.enabled !== '0' });
     }
   } catch { /* openvpn not installed */ }
 
   let pbrInstalled = false;
   const pbrPolicies: PbrPolicy[] = [];
   try {
-    const p = await client.uciGet('pbr');
+    const pv = await getUciConfig('pbr', client);
     pbrInstalled = true;
-    const pv = (p as any)?.values ?? {};
-    for (const [id, s] of Object.entries<any>(pv)) {
-      if (s?.['.type'] !== 'policy') continue;
+    for (const [id, s] of Object.entries(pv)) {
+      if (s['.type'] !== 'policy') continue;
       pbrPolicies.push({
-        id, name: String(s.name || id), srcAddr: String(s.src_addr || ''),
-        iface: String(s.interface || 'wan'), enabled: s.enabled !== '0'
+        id, name: optStr(s.name) || id, srcAddr: optStr(s.src_addr),
+        iface: optStr(s.interface) || 'wan', enabled: s.enabled !== '0'
       });
     }
   } catch { /* pbr not installed */ }
@@ -137,16 +136,14 @@ export async function loadVpn(client: UbusClient = defaultUbusClient): Promise<V
   return { wg, ovpn, pbrInstalled, pbrPolicies };
 }
 
-type UciValues = Record<string, Record<string, unknown>>;
 /** All sections of a config ({} when it does not exist). */
-async function uciValues(config: string, client: UbusClient): Promise<UciValues> {
-  const r = await client.call<{ values?: UciValues }>('uci', 'get', { config }).catch(() => null);
-  return r?.values ?? {};
+async function uciValues(config: string, client: UbusClient): Promise<Record<string, UciSection>> {
+  return getUciConfig(config, client).catch(noUci);
 }
 
 /** Guided WireGuard server setup: creates wg0, generates keys, joins lan zone & opens UDP port. */
 export async function createWgServer(
-  subnet = '10.66.66.1/24',
+  subnet = WG_DEFAULT_SUBNET,
   listenPort = '51820',
   client: UbusClient = defaultUbusClient
 ): Promise<{ publicKey: string }> {
@@ -191,7 +188,7 @@ export function generatePeerConfig(opts: {
     '[Interface]',
     `PrivateKey = ${opts.clientPrivateKey}`,
     `Address = ${opts.clientIp}`,
-    `DNS = ${opts.dns || '1.1.1.1'}`,
+    `DNS = ${opts.dns || DEFAULT_CLIENT_DNS}`,
     '',
     '[Peer]',
     `PublicKey = ${opts.serverPublicKey}`,
@@ -246,9 +243,9 @@ export async function addPeer(
   if (!isIfname(ifaceName)) throw new Error('Invalid WireGuard interface name.');
   if (!WG_KEY_RE.test(publicKey.trim())) throw new Error('That is not a valid WireGuard public key (44 characters, base64).');
   if (!isCidr4(allowedIp.trim())) throw new Error('Enter the device address as IPv4 with a prefix, e.g. 10.66.66.2/32.');
-  const net = await client.call<{ values?: Record<string, { '.type'?: string; allowed_ips?: unknown }> }>('uci', 'get', { config: 'network' });
-  const taken = Object.values(net?.values ?? {}).some(
-    (s) => s?.['.type'] === `wireguard_${ifaceName}` && (Array.isArray(s.allowed_ips) ? s.allowed_ips : [s.allowed_ips]).map(String).includes(allowedIp.trim())
+  const net = await getUciConfig('network', client);
+  const taken = Object.values(net).some(
+    (s) => s['.type'] === `wireguard_${ifaceName}` && (Array.isArray(s.allowed_ips) ? s.allowed_ips : [s.allowed_ips]).map(String).includes(allowedIp.trim())
   );
   if (taken) throw new Error(`${allowedIp.trim()} is already used by another device on this VPN.`);
   await client.uciAdd('network', `wireguard_${ifaceName}`, undefined, {
@@ -258,9 +255,8 @@ export async function addPeer(
   await bounceWgInterface(ifaceName, client);
 }
 export async function deletePeer(id: string, client: UbusClient = defaultUbusClient): Promise<void> {
-  const cur = await client.uciGet('network', id).catch(() => null);
-  const vals = (cur as any)?.values ?? cur ?? {};
-  const secType = typeof vals?.['.type'] === 'string' ? vals['.type'] : '';
+  const vals = await getUciSection('network', id, client).catch(() => null);
+  const secType = vals?.['.type'] ?? '';
   const ifaceName = secType.startsWith('wireguard_') ? secType.slice('wireguard_'.length) : '';
   await client.uciDelete('network', id);
   await applyWithVerifiedConfirm({ client, configs: ['network', 'firewall', 'openvpn', 'pbr'] });
@@ -370,10 +366,9 @@ export async function addWgClient(name: string, wgQuick: string, client: UbusCli
 }
 
 export async function deleteWgClient(id: string, client: UbusClient = defaultUbusClient): Promise<void> {
-  const net = await client.call<any>('uci', 'get', { config: 'network' });
-  const values = net?.values ?? net ?? {};
-  for (const [sid, s] of Object.entries<any>(values)) {
-    if (s?.['.type'] === `wireguard_${id}`) await client.uciDelete('network', sid);
+  const values = await getUciConfig('network', client);
+  for (const [sid, s] of Object.entries(values)) {
+    if (s['.type'] === `wireguard_${id}`) await client.uciDelete('network', sid);
   }
   await client.uciDelete('network', id);
   await stageWanZone(id, false, client);

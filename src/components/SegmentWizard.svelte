@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { DEFAULT_NETMASK, EXAMPLE } from '../lib/defaults';
   import Help from './Help.svelte';
   import Icon from './Icon.svelte';
   import PasswordInput from './PasswordInput.svelte';
@@ -80,7 +81,7 @@
       preset,
       vlanId,
       gatewayIp: gw,
-      netmask: '255.255.255.0',
+      netmask: DEFAULT_NETMASK,
       dhcpEnabled: true,
       dhcpStart: 100,
       dhcpLimit: 150,
@@ -498,12 +499,12 @@
 
             <label class="sw-field">
               <span>Router address for this network</span>
-              <input type="text" bind:value={form.gatewayIp} placeholder="192.168.20.1" />
+              <input type="text" bind:value={form.gatewayIp} placeholder={EXAMPLE.segmentGw} />
             </label>
 
             <label class="sw-field">
               <span>Subnet mask</span>
-              <input type="text" bind:value={form.netmask} placeholder="255.255.255.0" />
+              <input type="text" bind:value={form.netmask} placeholder={DEFAULT_NETMASK} />
             </label>
           </div>
 
@@ -531,7 +532,7 @@
               </label>
               <div class="sw-field">
                 <span>Custom DNS (optional)</span>
-                <TagInput bind:value={form.dhcpDns} sep="," placeholder="1.1.1.3" validate={(d) => isIpv4(d) || isIpv6(d)} compact />
+                <TagInput bind:value={form.dhcpDns} sep="," placeholder={EXAMPLE.segmentDns} validate={(d) => isIpv4(d) || isIpv6(d)} compact />
               </div>
             </div>
           {/if}
@@ -817,7 +818,7 @@
     font-size: 11px;
     font-weight: 700;
   }
-  .sw-step.active .sw-num { background: var(--accent); color: #fff; }
+  .sw-step.active .sw-num { background: var(--accent); color: var(--on-accent); }
   .sw-body {
     padding: 16px 18px;
     overflow-y: auto;
@@ -961,7 +962,7 @@
     flex-wrap: wrap;
   }
   .sw-foot-right { display: flex; gap: 8px; flex-wrap: wrap; }
-  .sw-why { color: var(--warn, #b45309); font-weight: 600; }
+  .sw-why { color: var(--warn); font-weight: 600; }
   @media (max-width: 560px) {
     .sw-backdrop { padding: 8px; align-items: flex-end; }
     .sw-dialog { max-height: 94vh; border-radius: 16px; }

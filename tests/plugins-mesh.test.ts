@@ -8,6 +8,7 @@ import { nav } from '../src/lib/nav';
 import { mockCall } from '../src/lib/mockUbus';
 import meshPlugin from '../public/plugins/mesh/mesh.js';
 import { ensureBrowserShims } from './helpers/mockRouter';
+import { readSource } from './helpers/source';
 
 test('plugins.ts skips hub-embedded plugins in buildNav, merges external plugins, and ignores 404 manifest', async () => {
   ensureBrowserShims();
@@ -196,7 +197,7 @@ test('mesh.js plugin renders controller/standalone views, handles join validatio
 });
 
 test('Beacons.svelte hosts two-step Adopt/Monitor modal, Beacons in network list, and mockUbus monitor mode', async () => {
-  const beaconsSrc = readFileSync(join(process.cwd(), 'src/screens/Beacons.svelte'), 'utf8');
+  const beaconsSrc = readSource('src/screens/Beacons.svelte');
   assert.match(beaconsSrc, /Add another router/);
   assert.doesNotMatch(beaconsSrc, /Add or join a router/);
   assert.doesNotMatch(beaconsSrc, /Switch to Wired Access Point mode/);
@@ -219,14 +220,14 @@ test('Beacons.svelte hosts two-step Adopt/Monitor modal, Beacons in network list
   assert.match(beaconsSrc, /joinStep = 'choose'/);
   assert.match(beaconsSrc, /joinStep = 'adopt'/);
   // Button order: Adopt | Monitor | Cancel
-  const adoptIdx = beaconsSrc.indexOf('>Adopt</button>');
+  const adoptIdx = beaconsSrc.search(/>\s*Adopt\s*<\/button>/);
   const monIdx = beaconsSrc.indexOf("joining ? 'Adding…' : 'Monitor'");
-  const cancelIdx = beaconsSrc.indexOf('>Cancel</button>');
+  const cancelIdx = beaconsSrc.search(/>\s*Cancel\s*<\/button>/);
   assert.ok(adoptIdx > 0 && monIdx > adoptIdx && cancelIdx > monIdx, 'Modal button order should be Adopt | Monitor | Cancel');
   assert.match(beaconsSrc, /Add to Mesh/);
   assert.match(beaconsSrc, /Beacons in network/);
   assert.match(beaconsSrc, /Monitored AP/);
-  assert.match(beaconsSrc, />Manage</);
+  assert.match(beaconsSrc, />\s*Manage\s*</);
   assert.match(beaconsSrc, /\{isAgent \? 'Leave' : 'Remove'\}/, 'Gateway rows say Remove; on a joined router the same button leaves');
   assert.match(beaconsSrc, /monitor_join/);
   assert.match(beaconsSrc, /applyWiredAp/);
@@ -240,7 +241,7 @@ test('Beacons.svelte hosts two-step Adopt/Monitor modal, Beacons in network list
     'Add another router card should appear at top before Beacons in network'
   );
   // Join code + (PIN or sync key, one rendered at a time) each have a reload button
-  assert.equal((beaconsSrc.match(/on:click=\{rotatePinAndCode\}/g) || []).length, 3, 'Join code, PIN and sync key rows should each have reload buttons');
+  assert.equal((beaconsSrc.match(/onclick=\{rotatePinAndCode\}/g) || []).length, 3, 'Join code, PIN and sync key rows should each have reload buttons');
 
   const mapSrc = readFileSync(join(process.cwd(), 'src/screens/NetworkMap.svelte'), 'utf8');
   assert.match(mapSrc, /label: 'Beacons'/);

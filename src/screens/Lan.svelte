@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { DEFAULT_NETMASK, EXAMPLE } from '../lib/defaults';
   import { isAdoptedAp } from '../lib/meshMembership';
   import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
@@ -97,7 +98,7 @@
   // drafts
   let domName = '', domIp = '';
   let cnAlias = '', cnTarget = '';
-  let rtTarget = '', rtMask = '255.255.255.0', rtGw = '', rtIf = 'lan';
+  let rtTarget = '', rtMask = DEFAULT_NETMASK, rtGw = '', rtIf = 'lan';
 
   $: routeIfOptions = Array.from(new Set([
     ...ifaces.map((i) => i.name).filter(Boolean),
@@ -454,7 +455,7 @@
           {/if}
         </div>
       </div>
-      <div class="form-row"><div class="lbl">Custom DHCP DNS (Option 6)<Help text="Optional: advertise other DNS servers (like Pi-hole) to LAN clients instead of this router." /></div><div class="ctl"><TagInput bind:value={cfg.dhcpDnsOption} sep="," placeholder="192.168.1.50" validate={isIpv4} disabled={$session.readOnly ?? false} /></div></div>
+      <div class="form-row"><div class="lbl">Custom DHCP DNS (Option 6)<Help text="Optional: advertise other DNS servers (like Pi-hole) to LAN clients instead of this router." /></div><div class="ctl"><TagInput bind:value={cfg.dhcpDnsOption} sep="," placeholder={EXAMPLE.hostIp} validate={isIpv4} disabled={$session.readOnly ?? false} /></div></div>
     {/if}
     {#if !$session.readOnly}
       <div class="form-actions"><button class="btn primary" on:click={() => applyLan()} disabled={!dirty || busy}>{busy ? 'Applying…' : 'Apply'}</button></div>
@@ -623,7 +624,7 @@
       {#if !$session.readOnly}
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
           <input type="text" bind:value={domName} placeholder="nas.lan" style="flex:1;min-width:150px" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addDomain(); } }} />
-          <input type="text" class="mono" bind:value={domIp} placeholder="192.168.1.50" style="flex:1;min-width:140px" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addDomain(); } }} />
+          <input type="text" class="mono" bind:value={domIp} placeholder={EXAMPLE.hostIp} style="flex:1;min-width:140px" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addDomain(); } }} />
           <button class="btn primary" on:click={addDomain} disabled={busy}>Add hostname</button>
         </div>
       {/if}
@@ -695,7 +696,7 @@
             {#each routeIfOptions as n}<option value={n}>{n}</option>{/each}
           </select>
           <input type="text" class="mono" bind:value={rtTarget} placeholder="Target IP (10.20.0.0)" style="flex:1 1 140px;min-width:0" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addRoute(); } }} />
-          <input type="text" class="mono" bind:value={rtMask} placeholder="255.255.255.0" style="flex:1 1 130px;min-width:0" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addRoute(); } }} />
+          <input type="text" class="mono" bind:value={rtMask} placeholder={DEFAULT_NETMASK} style="flex:1 1 130px;min-width:0" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addRoute(); } }} />
           <input type="text" class="mono" bind:value={rtGw} placeholder="Gateway (192.168.1.2)" style="flex:1 1 140px;min-width:0" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addRoute(); } }} />
           <button class="btn primary" on:click={addRoute} disabled={busy}>Add route</button>
         </div>
@@ -779,7 +780,7 @@
     transition: border-color .15s, box-shadow .15s, background-color .15s;
   }
   :global(:root[data-theme="dark"]) .ip-split:not(.disabled) {
-    background: #0e1013;
+    background: var(--bg);
     border-color: var(--line-strong);
   }
   .ip-split:focus-within:not(.disabled) {

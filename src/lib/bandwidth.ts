@@ -2,6 +2,7 @@
 // and /etc/config/flux (`config bw_limit` sections) on the router that forwards the device's
 // traffic (lib/controlPlacement.ts). Requires no extra packages.
 import { defaultUbusClient, firewallApply, type UbusClient } from './ubus';
+import { getUciConfig, noUci } from './schemas';
 import { execOk } from './exec';
 import { isIpv4, isMac } from './validate';
 
@@ -87,13 +88,10 @@ export function renderBandwidthNft(limits: BandwidthLimit[]): string {
 }
 
 export async function loadBandwidthState(client: UbusClient = defaultUbusClient): Promise<BandwidthState> {
-  const [fluxRes, fwRes] = await Promise.all([
-    client.uciGet('flux').catch(() => ({ values: {} })),
-    client.uciGet('firewall').catch(() => ({ values: {} }))
+  const [fluxVals, fwVals] = await Promise.all([
+    getUciConfig('flux', client).catch(noUci),
+    getUciConfig('firewall', client).catch(noUci)
   ]);
-
-  const fluxVals = ((fluxRes as any)?.values ?? fluxRes ?? {}) as Record<string, any>;
-  const fwVals = ((fwRes as any)?.values ?? fwRes ?? {}) as Record<string, any>;
 
   const limits: Record<string, BandwidthLimit> = {};
   for (const [id, s] of Object.entries<any>(fluxVals)) {

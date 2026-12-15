@@ -2,6 +2,7 @@
 // (supporting overnight schedules, e.g. 21:00 -> 07:00) in /etc/config/firewall of the router that
 // forwards the device's traffic (see lib/controlPlacement.ts for which router that is).
 import { defaultUbusClient, firewallApply, type UbusClient } from './ubus';
+import { getUciConfig } from './schemas';
 import { internetRule, loadUpstreamZone } from './controlPlacement';
 
 export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -29,8 +30,7 @@ export interface ParentalRule {
 }
 
 export async function loadParental(client: UbusClient = defaultUbusClient): Promise<Record<string, ParentalRule>> {
-  const r = await client.uciGet('firewall');
-  const values = r?.values ?? r ?? {};
+  const values = await getUciConfig('firewall', client);
   const map: Record<string, ParentalRule> = {};
   const sawPart2 = new Set<string>();
 
@@ -83,8 +83,7 @@ export async function loadParental(client: UbusClient = defaultUbusClient): Prom
 async function clearRuleIds(ids: string[], client: UbusClient) {
   // Delete only rules that still exist (someone may have removed one already) and let any real
   // failure stop the change: swallowing it used to add the new rules next to the old ones (C-67).
-  const fw = await client.call<{ values?: Record<string, unknown> }>('uci', 'get', { config: 'firewall' });
-  const present = fw?.values ?? {};
+  const present = await getUciConfig('firewall', client);
   for (const id of ids) if (id in present) await client.uciDelete('firewall', id);
 }
 

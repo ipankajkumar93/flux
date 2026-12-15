@@ -3,10 +3,11 @@
 //   - nlbwmon  -> per-device (per-host) usage for the current period
 // Both are read via file.exec (JSON output) and parsed here. Missing tool =>
 // installed:false and the screen shows an "install X" card.
-import { call, findExternalUciChanges, uciAdd, uciApply, uciDelete, uciGet, uciRevert, uciSet } from './ubus';
+import { call, findExternalUciChanges, uciAdd, uciApply, uciDelete, uciRevert, uciSet } from './ubus';
 import { getWan, getClients, type Client } from './net';
 import { isIfname } from './validate';
 import { execFile } from './exec';
+import { InterfaceDump, RcList, callChecked, getUciConfig, type UciSection } from './schemas';
 
 export interface UsagePoint { label: string; rx: number; tx: number; }
 
@@ -93,29 +94,28 @@ export function yearlyUsage(yearEntries: any[]): UsagePoint[] {
     .map((y) => ({ label: String(y.date.year), rx: num(y.rx), tx: num(y.tx) }));
 }
 
-function parseVnstatConfig(values: Record<string, any> | undefined): { section: string | null; tracked: string[] } {
-  if (!values || typeof values !== 'object') return { section: null, tracked: [] };
+function parseVnstatConfig(values: Record<string, UciSection> | null): { section: string | null; tracked: string[] } {
+  if (!values) return { section: null, tracked: [] };
   const entries = Object.entries(values);
-  const match = entries.find(([, s]) => s && typeof s === 'object' && s['.type'] === 'vnstat') ?? entries[0];
+  const match = entries.find(([, s]) => s['.type'] === 'vnstat') ?? entries[0];
   if (!match) return { section: null, tracked: [] };
   const [section, secObj] = match;
-  const raw = (secObj as any)?.interface;
+  const raw = secObj.interface;
   const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.trim().split(/\s+/) : [];
   const tracked = [...new Set(list.map((x) => String(x || '').trim()).filter((x) => isIfname(x) && x !== 'lo'))];
   return { section, tracked };
 }
 
-function collectAvailableInterfaces(dump: any, wanDev: string): string[] {
+function collectAvailableInterfaces(dump: InterfaceDump | null, wanDev: string): string[] {
   const out: string[] = [];
   const pushIfValid = (name: unknown) => {
     const v = String(name || '').trim();
     if (v && v !== 'lo' && isIfname(v) && !out.includes(v)) out.push(v);
   };
   pushIfValid(wanDev);
-  const list = Array.isArray(dump?.interface) ? dump.interface : [];
-  for (const iface of list) {
-    pushIfValid(iface?.l3_device);
-    pushIfValid(iface?.device);
+  for (const iface of dump?.interface ?? []) {
+    pushIfValid(iface.l3_device);
+    pushIfValid(iface.device);
   }
   return out;
 }
@@ -137,14 +137,14 @@ export async function loadVnstat(): Promise<VnstatData> {
 
   const [vnRes, rcRes, vnUci, netDump, wan] = await Promise.all([
     execRaw('vnstat', ['--json']),
-    call<any>('rc', 'list', { name: 'vnstat' }).catch(() => null),
-    uciGet('vnstat').catch(() => null),
-    call<any>('network.interface', 'dump').catch(() => null),
+    callChecked(RcList, 'rc', 'list', { name: 'vnstat' }).catch(() => null),
+    getUciConfig('vnstat').catch(() => null),
+    callChecked(InterfaceDump, 'network.interface', 'dump').catch(() => null),
     getWan().catch(() => ({ device: '' }))
   ]);
 
-  const wanDev = String((wan as any)?.device || '');
-  const { tracked: trackedInterfaces } = parseVnstatConfig((vnUci as any)?.values);
+  const wanDev = wan.device || '';
+  const { tracked: trackedInterfaces } = parseVnstatConfig(vnUci);
   const availableInterfaces = collectAvailableInterfaces(netDump, wanDev);
   for (const t of trackedInterfaces) {
     if (!availableInterfaces.includes(t)) availableInterfaces.push(t);
@@ -152,8 +152,8 @@ export async function loadVnstat(): Promise<VnstatData> {
 
   const errText = `${vnRes.stderr}\n${vnRes.stdout}`;
   const hasEmptyDbMsg = vnRes.code !== null && /database is empty|no interfaces/i.test(errText);
-  const hasRcService = Boolean(rcRes && typeof rcRes === 'object' && 'vnstat' in rcRes);
-  const hasUciConfig = Boolean((vnUci as any)?.values && Object.keys((vnUci as any).values).length > 0);
+  const hasRcService = Boolean(rcRes && 'vnstat' in rcRes);
+  const hasUciConfig = Boolean(vnUci && Object.keys(vnUci).length > 0);
 
   if (!vnRes.ok || !vnRes.stdout.trim()) {
     if (hasEmptyDbMsg || hasRcService || hasUciConfig) {
@@ -226,8 +226,8 @@ export async function configureVnstatInterfaces(interfaces: string[]): Promise<v
   }
 
   try {
-    const existing = await uciGet('vnstat').catch(() => null);
-    const { section } = parseVnstatConfig((existing as any)?.values);
+    const existing = await getUciConfig('vnstat').catch(() => null);
+    const { section } = parseVnstatConfig(existing);
     if (!section) {
       await uciAdd('vnstat', 'vnstat', undefined, { interface: clean, enabled: '1' });
     } else {

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy, tick } from 'svelte';
-  import { call } from '../lib/ubus';
+  import { InterfaceDump, callChecked, readFileText } from '../lib/schemas';
   import { execFile } from '../lib/exec';
   import { getLog, LOG_LEVELS, logLevelClass, logTimeMs, formatClock, type LogEntry } from '../lib/net';
   import Icon from '../components/Icon.svelte';
@@ -57,20 +57,20 @@
     loading = true;
     try {
       const [arpRes, dump] = await Promise.all([
-        call<any>('file', 'read', { path: '/proc/net/arp' }).catch(() => ({ data: '' })),
-        call<any>('network.interface', 'dump').catch(() => ({ interface: [] }))
+        readFileText('/proc/net/arp').catch(() => ''),
+        callChecked(InterfaceDump, 'network.interface', 'dump').catch(() => ({ interface: [] }))
       ]);
       const arp: typeof arpRows = [];
-      for (const line of String(arpRes?.data || '').split('\n').slice(1)) {
+      for (const line of arpRes.split('\n').slice(1)) {
         const c = line.trim().split(/\s+/);
         // c.length >= 6 guarantees indexes 0..5 exist.
         if (c.length >= 6) arp.push({ ip: c[0]!, flags: c[2]!, mac: c[3]!.toUpperCase(), dev: c[5]! });
       }
       arpRows = arp;
       const rts: typeof routes = [];
-      for (const iface of dump?.interface ?? []) {
-        for (const rt of iface?.route ?? []) {
-          rts.push({ iface: iface.interface, target: `${rt.target}/${rt.mask ?? 0}`, gateway: rt.nexthop || 'direct' });
+      for (const iface of dump.interface) {
+        for (const rt of iface.route) {
+          rts.push({ iface: iface.interface ?? '', target: `${rt.target}/${rt.mask ?? 0}`, gateway: rt.nexthop || 'direct' });
         }
       }
       routes = rts;

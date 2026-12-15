@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { AP_SUGGESTED_IP, DEFAULT_NETMASK, OPENWRT_LAN_IP } from '../lib/defaults';
   import { pageMeta } from '../lib/stores';
   import { onMount } from 'svelte';
   import Help from '../components/Help.svelte';
@@ -29,10 +30,10 @@
 
   // Wired AP & WDS LAN settings
   let lanProto = $state<'static' | 'dhcp'>('static');
-  let lanIp = $state('192.168.1.2');
-  let lanNetmask = $state('255.255.255.0');
-  let lanGateway = $state('192.168.1.1');
-  let lanDns = $state('192.168.1.1');
+  let lanIp = $state(AP_SUGGESTED_IP);
+  let lanNetmask = $state(DEFAULT_NETMASK);
+  let lanGateway = $state(OPENWRT_LAN_IP);
+  let lanDns = $state(OPENWRT_LAN_IP);
   let includeWanPort = $state(true);
   let disableServices = $state(true);
 
@@ -44,8 +45,8 @@
   let uplinkKey = $state('');
 
   // Restore router mode LAN IP
-  let restoreIp = $state('192.168.1.1');
-  let restoreMask = $state('255.255.255.0');
+  let restoreIp = $state(OPENWRT_LAN_IP);
+  let restoreMask = $state(DEFAULT_NETMASK);
   let wiredOrig = $state('');
 
   function wiredSnapshot(): string {
@@ -67,7 +68,7 @@
       lanProto = s.lanProto;
       lanIp = s.currentMode === 'router' ? suggestApIp(s.lanIp) : s.lanIp;
       lanNetmask = s.lanNetmask;
-      lanGateway = s.lanGateway || (s.currentMode === 'router' ? s.lanIp : '192.168.1.1');
+      lanGateway = s.lanGateway || (s.currentMode === 'router' ? s.lanIp : OPENWRT_LAN_IP);
       lanDns = s.lanDns || lanGateway;
       includeWanPort = s.canBridgeWanPort ? (s.currentMode === 'router' ? true : s.wanInLanBridge) : false;
       disableServices = !s.firewallEnabled || !s.odhcpdEnabled || s.currentMode === 'router';
@@ -90,7 +91,7 @@
       p[3] = p[3] === '2' ? '3' : '2';
       return p.join('.');
     }
-    return '192.168.1.2';
+    return AP_SUGGESTED_IP;
   }
 
   async function doScan() {
@@ -286,10 +287,10 @@
         </div>
 
         {#if lanProto === 'static'}
-          <div class="form-row"><div class="lbl">Router address</div><div class="ctl"><input type="text" class="mono" bind:value={lanIp} placeholder="192.168.1.2" disabled={$session.readOnly} /><span class="hint">Pick an unused IP on your Gateway’s subnet</span></div></div>
+          <div class="form-row"><div class="lbl">Router address</div><div class="ctl"><input type="text" class="mono" bind:value={lanIp} placeholder={AP_SUGGESTED_IP} disabled={$session.readOnly} /><span class="hint">Pick an unused IP on your Gateway’s subnet</span></div></div>
           <div class="form-row"><div class="lbl">Subnet mask</div><div class="ctl"><input type="text" class="mono" bind:value={lanNetmask} disabled={$session.readOnly} /></div></div>
-          <div class="form-row"><div class="lbl">Gateway address</div><div class="ctl"><input type="text" class="mono" bind:value={lanGateway} placeholder="192.168.1.1" disabled={$session.readOnly} /></div></div>
-          <div class="form-row"><div class="lbl">DNS server(s)</div><div class="ctl"><TagInput bind:value={lanDns} sep=", " placeholder="192.168.1.1" validate={(v) => isIpv4(v) || isIpv6(v)} disabled={$session.readOnly ?? false} /></div></div>
+          <div class="form-row"><div class="lbl">Gateway address</div><div class="ctl"><input type="text" class="mono" bind:value={lanGateway} placeholder={OPENWRT_LAN_IP} disabled={$session.readOnly} /></div></div>
+          <div class="form-row"><div class="lbl">DNS server(s)</div><div class="ctl"><TagInput bind:value={lanDns} sep=", " placeholder={OPENWRT_LAN_IP} validate={(v) => isIpv4(v) || isIpv6(v)} disabled={$session.readOnly ?? false} /></div></div>
         {/if}
 
         <div class="form-row">
@@ -407,8 +408,8 @@
             </div>
           </div>
           {#if lanProto === 'static'}
-            <div class="form-row"><div class="lbl">Router address</div><div class="ctl"><input type="text" class="mono" bind:value={lanIp} placeholder="192.168.1.2" /></div></div>
-            <div class="form-row"><div class="lbl">Gateway address</div><div class="ctl"><input type="text" class="mono" bind:value={lanGateway} placeholder="192.168.1.1" /></div></div>
+            <div class="form-row"><div class="lbl">Router address</div><div class="ctl"><input type="text" class="mono" bind:value={lanIp} placeholder={AP_SUGGESTED_IP} /></div></div>
+            <div class="form-row"><div class="lbl">Gateway address</div><div class="ctl"><input type="text" class="mono" bind:value={lanGateway} placeholder={OPENWRT_LAN_IP} /></div></div>
           {/if}
         {/if}
 

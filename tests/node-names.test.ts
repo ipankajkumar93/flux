@@ -1,12 +1,12 @@
 // One source of truth for router names: a rename anywhere shows on every screen at once.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { get } from 'svelte/store';
 import { nodeNames, nodeNameOf, noteNodeName, noteNodeNames, noteSelfIp, noteSelfName } from '../src/lib/nodeNames';
 import { logout } from '../src/lib/ubus';
+import { readSource } from './helpers/source';
 
-const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const read = (p: string) => readSource(p);
 
 test('nodeNames: records live names, ignores junk, no churn on repeats, cleared on logout', async () => {
   let updates = 0;

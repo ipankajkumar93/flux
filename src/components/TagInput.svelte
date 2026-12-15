@@ -151,7 +151,7 @@
     max-width: 100%;
     word-break: break-all;
   }
-  :global(:root[data-theme="dark"]) .ti-chip { color: #93c5fd; }
+  :global(:root[data-theme="dark"]) .ti-chip { color: var(--accent-text-soft); }
   .ti-chip.bad {
     background: rgba(220, 38, 38, .12);
     color: var(--crit);

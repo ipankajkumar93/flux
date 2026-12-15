@@ -1,10 +1,12 @@
 // Firmware upgrade, backup/restore (cgi-backup + cgi-io), keep-list, ASU check, and factory reset.
+import { TIMEOUT_MS } from './defaults';
 import { get } from 'svelte/store';
 import { call, getSession } from './ubus';
 import { execFile, type ExecResult } from './exec';
 import { getBoard } from './net';
 import { capabilities, hasUbusMethod } from './capabilities';
 import { rebootingState } from './stores';
+import { ExecReply, callChecked, readFileText } from './schemas';
 
 export interface FwInfo { model: string; firmware: string; target?: string | undefined; }
 
@@ -30,11 +32,11 @@ export async function uploadFirmware(file: File): Promise<UploadResult> {
 export interface TestResult { code: number; stdout: string; stderr: string }
 
 export async function testFirmware(): Promise<TestResult> {
-  const r = await call<any>('rpc-sys', 'upgrade_test', {});
+  const r = await callChecked(ExecReply, 'rpc-sys', 'upgrade_test', {});
   // Fail closed (C-73): only an explicit numeric 0 from the router means "image valid".
-  const code = typeof r?.code === 'number' ? r.code : -1;
-  const stderr = String(r?.stderr ?? '') || (code === -1 ? 'The router did not report a result for the image check.' : '');
-  return { code, stdout: String(r?.stdout ?? ''), stderr };
+  const code = r.code ?? -1;
+  const stderr = r.stderr || (code === -1 ? 'The router did not report a result for the image check.' : '');
+  return { code, stdout: r.stdout, stderr };
 }
 
 export async function flashFirmware(keepSettings: boolean): Promise<void> {
@@ -117,8 +119,7 @@ export async function restoreBackup(file: File): Promise<void> {
 
 export async function loadKeepList(): Promise<string> {
   try {
-    const r = await call<any>('file', 'read', { path: '/etc/sysupgrade.conf' });
-    return String(r?.data ?? '');
+    return await readFileText('/etc/sysupgrade.conf');
   } catch { return ''; }
 }
 
@@ -142,7 +143,7 @@ export async function factoryReset(): Promise<void> {
   if (hasUbusMethod(caps, 'rpc-sys', 'factory') && await hasAclAccess('ubus', 'rpc-sys', 'factory')) {
     rebootingState.set({ active: true, startedAt: Date.now(), reason: 'Resetting router to factory defaults…' });
     try {
-      await call('rpc-sys', 'factory', {}, { timeoutMs: 60_000, retries: 0 });
+      await call('rpc-sys', 'factory', {}, { timeoutMs: TIMEOUT_MS.factoryReset, retries: 0 });
       return;
     } catch (e: any) {
       // Network drop / timeout after rpc-sys.factory usually means the router is already rebooting.
@@ -156,7 +157,7 @@ export async function factoryReset(): Promise<void> {
   if (await hasAclAccess('file', '/sbin/firstboot -r -y', 'exec')) {
     rebootingState.set({ active: true, startedAt: Date.now(), reason: 'Resetting router to factory defaults…' });
     try {
-      const r2 = await execFile('/sbin/firstboot', ['-r', '-y'], { timeoutMs: 60_000, retries: 0 });
+      const r2 = await execFile('/sbin/firstboot', ['-r', '-y'], { timeoutMs: TIMEOUT_MS.factoryReset, retries: 0 });
       if (!r2.ok) {
         // Fail safe: without a clean exit, do not go on as if the reset happened.
         rebootingState.set({ active: false, startedAt: 0, reason: '' });
@@ -173,7 +174,7 @@ export async function factoryReset(): Promise<void> {
 
   // Fallback for rpcd ACLs (like flux.json) that grant /sbin/firstboot -y instead of rpc-sys.factory.
   // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","file","exec",{"command":"/sbin/firstboot","params":["-y"]}]}'
-  const runFirstboot = (command: string) => execFile(command, ['-y'], { timeoutMs: 60_000, retries: 0 });
+  const runFirstboot = (command: string) => execFile(command, ['-y'], { timeoutMs: TIMEOUT_MS.factoryReset, retries: 0 });
 
   let res: ExecResult;
   try {

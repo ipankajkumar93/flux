@@ -1,5 +1,6 @@
 // Fleet-wide Config Health Auditor, Safe Fix Engine (with Option B Adopted-AP Auto-Sync),
 // and Role-Aware Normalized Config Drift Analyzer (never exposing secrets).
+import { DEFAULT_NETMASK, OPENWRT_LAN_IP, TIMEOUT_MS } from './defaults';
 import { get, writable } from 'svelte/store';
 import { getBeaconAuthState, getBeaconClient } from './beaconSession';
 import { inferMeshRadioBand, isIpInNetmask, sha256Hex } from './meshCrypto';
@@ -11,6 +12,23 @@ import { applyWithVerifiedConfirm } from './confirm';
 import { httpsRedirectProblem } from './system';
 import { isIpv4, prefixToMask } from './validate';
 import { fastRoamingOptions } from './wireless';
+import {
+  BoardInfo,
+  InterfaceDump,
+  MeshInfo,
+  MeshNodes,
+  MeshStatus,
+  RcList,
+  SystemInfo,
+  UciConfigReply,
+  batchReply,
+  callChecked,
+  getUciConfig,
+  getUciSection,
+  noUci,
+  optStr,
+  type UciSection
+} from './schemas';
 
 const UBUS_NOT_FOUND = 4;
 
@@ -539,7 +557,7 @@ export function auditRouterSnapshot(
 
   // 10. WAN / LAN subnet overlap check
   const lanIp = String(net?.lan?.ipaddr || '').split('/')[0]!; // split() always yields at least one element
-  const lanMask = String(net?.lan?.netmask || '255.255.255.0');
+  const lanMask = String(net?.lan?.netmask || DEFAULT_NETMASK);
   const wanV4 = (snap.wanDump?.['ipv4-address'] ?? [])[0];
   if (isIpv4(lanIp) && wanV4?.address && isIpv4(wanV4.address)) {
     const wanMask = prefixToMask(Number(wanV4.mask ?? 24));
@@ -731,14 +749,15 @@ async function fetchRouterRawSnapshot(
     { object: 'rc', method: 'list' }
   ];
   const [batch, timeSt] = await Promise.all([
-    client.callBatch(reqs, 10_000),
+    client.callBatch(reqs, TIMEOUT_MS.nodeBatch),
     readRouterTimeState((obj, meth, p, o) => client.call(obj, meth, p, o)).catch(() => null)
   ]);
-  const vals = (i: number) => (batch[i]?.ok ? ((batch[i].data as any)?.values ?? batch[i].data ?? {}) : {});
-  const ifaceList: any[] = batch[9]?.ok ? ((batch[9].data as any)?.interface ?? []) : [];
+  // A failed or malformed entry reads as "no data" ({} / null), as before.
+  const vals = (i: number) => batchReply(batch[i], UciConfigReply, 'uci.get')?.values ?? {};
+  const ifaceList = batchReply(batch[9], InterfaceDump, 'network.interface.dump')?.interface ?? [];
   const wanDump = ifaceList.find((x) => x.interface === 'wan' || x.interface === 'wwan') ?? null;
-  const meshInfo = batch[10]?.ok ? (batch[10].data as any) : {};
-  const rcList = batch[11]?.ok ? (batch[11].data as any) : null;
+  const meshInfo = batchReply(batch[10], MeshInfo, 'flux.mesh.info');
+  const rcList = batchReply(batch[11], RcList, 'rc.list');
   const usteerPresent = Boolean(meshInfo?.usteer);
   const dawnPresent = Boolean(meshInfo?.dawn);
   const usteerActive =
@@ -767,7 +786,7 @@ async function fetchRouterRawSnapshot(
     system: vals(5),
     sqm: vals(6),
     flux: vals(7),
-    sysInfo: batch[8]?.ok ? batch[8].data : null,
+    sysInfo: batchReply(batch[8], SystemInfo, 'system.info'),
     wanDump,
     usteerPresent,
     dawnPresent,
@@ -786,20 +805,20 @@ export async function runFleetConfigAudit(): Promise<FleetAuditReport> {
   try {
     const [gwProfile, boardRes, lanRes, localMeshRes, nodesRes] = await Promise.all([
       readGatewayMainWifiProfile(),
-      defaultUbusClient.call<any>('system', 'board').catch(() => ({})),
-      defaultUbusClient.call<any>('uci', 'get', { config: 'network', section: 'lan' }).catch(() => ({})),
-      defaultUbusClient.call<any>('flux.mesh', 'status', {}).catch(() => ({})),
-      defaultUbusClient.call<{ nodes?: any[] }>('flux.mesh', 'nodes', { refresh: false }).catch(() => ({ nodes: [] }))
+      callChecked(BoardInfo, 'system', 'board').catch(() => null),
+      getUciSection('network', 'lan').catch((): UciSection => ({})),
+      callChecked(MeshStatus, 'flux.mesh', 'status', {}).catch(() => null),
+      callChecked(MeshNodes, 'flux.mesh', 'nodes', { refresh: false }).catch(() => ({ nodes: [] }))
     ]);
-    const localIp = String(lanRes?.values?.ipaddr || '192.168.1.1').split('/')[0]!; // split() always yields at least one element
-    const localName = String(boardRes?.hostname || 'Gateway');
+    const localIp = optStr(lanRes.ipaddr || OPENWRT_LAN_IP).split('/')[0]!; // split() always yields at least one element
+    const localName = boardRes?.hostname || 'Gateway';
     const localIsAgent = localMeshRes?.role === 'agent';
     const localRole: 'gateway' | 'adopt' | 'monitor' = localIsAgent
       ? (localMeshRes?.mode === 'monitor' ? 'monitor' : 'adopt')
       : 'gateway';
-    const gwIp = localIsAgent && localMeshRes?.gateway_ip ? String(localMeshRes.gateway_ip).trim() : localIp;
+    const gwIp = localIsAgent && localMeshRes?.gateway_ip ? localMeshRes.gateway_ip.trim() : localIp;
     const gwName = localIsAgent ? gwIp : localName;
-    const rawNodes = Array.isArray(nodesRes?.nodes) ? nodesRes.nodes : [];
+    const rawNodes = nodesRes.nodes;
     const seenRemoteIps = new Set<string>([localIp, gwIp]);
     const remoteNodes = localIsAgent
       ? []
@@ -1106,12 +1125,12 @@ export async function applyAuditFixes(
           case 'offload-bypasses-sqm':
             if (chosen === 'disable_sqm') {
               // Only "no sqm config" means nothing to disable; any other failed read must not report "Applied".
-              const sqUci = await client.uciGet('sqm').catch((e: unknown) => {
-                if (e instanceof UbusError && e.code === UBUS_NOT_FOUND) return { values: {} };
+              const sqUci = await getUciConfig('sqm', client).catch((e: unknown) => {
+                if (e instanceof UbusError && e.code === UBUS_NOT_FOUND) return noUci();
                 throw e;
               });
-              for (const [qid, qv] of Object.entries<any>((sqUci as any)?.values ?? {})) {
-                if (qv?.['.type'] === 'queue') await client.uciSet('sqm', qid, { enabled: '0' });
+              for (const [qid, qv] of Object.entries(sqUci)) {
+                if (qv['.type'] === 'queue') await client.uciSet('sqm', qid, { enabled: '0' });
               }
               reloadSqm = true;
             } else {
@@ -1127,10 +1146,10 @@ export async function applyAuditFixes(
           case 'country-unset': {
             const country = String(chosen || '').trim().toUpperCase();
             if (!/^[A-Z]{2}$/.test(country)) throw new Error('Choose a valid two-letter country code.');
-            const wUci = await client.uciGet('wireless');
+            const wUci = await getUciConfig('wireless', client);
             let wrote = false;
-            for (const [wid, wv] of Object.entries<any>((wUci as any)?.values ?? {})) {
-              if (wv?.['.type'] === 'wifi-device') { await client.uciSet('wireless', wid, { country }); wrote = true; }
+            for (const [wid, wv] of Object.entries(wUci)) {
+              if (wv['.type'] === 'wifi-device') { await client.uciSet('wireless', wid, { country }); wrote = true; }
             }
             if (!wrote) throw new Error(`No Wi-Fi radio found on ${f.routerName}. Nothing was changed.`);
             // The Gateway's country is part of the Wi-Fi profile synced to Adopted APs.
@@ -1140,10 +1159,10 @@ export async function applyAuditFixes(
           }
           case 'country-mismatch': {
             const country = String(f.meta?.country ?? '').trim().toUpperCase();
-            const wUci = await client.uciGet('wireless');
+            const wUci = await getUciConfig('wireless', client);
             let wrote = false;
-            for (const [wid, wv] of Object.entries<any>((wUci as any)?.values ?? {})) {
-              if (wv?.['.type'] !== 'wifi-device') continue;
+            for (const [wid, wv] of Object.entries(wUci)) {
+              if (wv['.type'] !== 'wifi-device') continue;
               if (country) await client.uciSet('wireless', wid, { country });
               else await client.uciDelete('wireless', wid, 'country');
               wrote = true;

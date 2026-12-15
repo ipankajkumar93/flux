@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { DEFAULT_NETMASK } from '../lib/defaults';
   import { pageMeta } from '../lib/stores';
   import { onMount } from 'svelte';
   import Icon from '../components/Icon.svelte';
@@ -27,7 +28,7 @@
   let newPass = '';
   let newPass2 = '';
 
-  let wan: WanCfg = { proto: 'dhcp', username: '', password: '', ipaddr: '', netmask: '255.255.255.0', gateway: '', peerdns: true, dns: '', device: '', vlanId: '', macaddr: '', mtu: '' };
+  let wan: WanCfg = { proto: 'dhcp', username: '', password: '', ipaddr: '', netmask: DEFAULT_NETMASK, gateway: '', peerdns: true, dns: '', device: '', vlanId: '', macaddr: '', mtu: '' };
   let radios: WifiRadio[] = [];
   let selectedRadioIds: string[] = [];
   let ssid = 'MyHomeWiFi';
@@ -74,7 +75,7 @@
       radios = r;
       selectedRadioIds = r.map((x) => x.id);
       country = r.find((x) => x.country)?.country || '';
-      const countryDev = r[0]?.ssids?.[0]?.ifname || r[0]?.id || 'radio0';
+      const countryDev = r[0]?.ssids?.[0]?.ifname || r[0]?.id || '';
       countries = await loadCountryList(countryDev).catch(() => []);
       if (r[0]?.ssid) ssid = r[0].ssid;
       if (r[0]?.key) wifiKey = r[0].key;

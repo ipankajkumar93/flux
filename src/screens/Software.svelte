@@ -790,5 +790,5 @@
   .appname { font-weight: 700; font-size: 14.5px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
   .apphint { color: var(--muted); font-size: 13px; margin-top: 4px; flex: 1; }
   .appbadge { margin-left: 7px; font-size: 11px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase; color: var(--accent-deep); background: var(--accent-soft); padding: 2px 7px; border-radius: 999px; vertical-align: middle; }
-  :root[data-theme="dark"] .appbadge { color: #60a5fa; }
+  :root[data-theme="dark"] .appbadge { color: var(--accent-text); }
 </style>

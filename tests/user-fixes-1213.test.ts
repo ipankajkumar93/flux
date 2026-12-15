@@ -3,13 +3,13 @@
 // tabs, uniform address labels, Topology header, and the shared DNS preset picker (LAN + WAN).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { refreshCountdownLabel } from '../src/lib/countdown';
 import { nodeClientScope } from '../src/lib/fleet';
 import { resolveClients } from '../src/lib/clients';
 import { dnsPresetId, splitDnsServers } from '../src/lib/lan';
+import { readSource } from './helpers/source';
 
-const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const read = (p: string) => readSource(p);
 
 test('a 1 s refresh badge reads a steady "1s"; longer periods count down to 0 and never above the period', () => {
   for (const now of [0, 300, 999, 1000, 1700, 2500]) assert.equal(refreshCountdownLabel(1000, 1000, now), '1s');
@@ -56,8 +56,8 @@ test('Monitored AP: "Joined to network" (no Mesh Wi-Fi link), Leave on the Gatew
   const card = beacons.slice(beacons.indexOf('{#if isMonitoredAgent}'), beacons.indexOf('{:else}', beacons.indexOf('{#if isMonitoredAgent}')));
   assert.doesNotMatch(card, /Open Mesh Wi-Fi/);
   // Adopted and Monitored APs leave with the same button, dialog and confirmation.
-  assert.match(beacons, /isAgent \? LEAVE_NETWORK\.title :/);
-  assert.match(beacons, /isAgent \? LEAVE_NETWORK\.confirmLabel : 'Remove Beacon'/);
+  assert.match(beacons, /isAgent\s*\?\s*LEAVE_NETWORK\.title\s*:/);
+  assert.match(beacons, /isAgent\s*\?\s*LEAVE_NETWORK\.confirmLabel\s*:\s*'Remove Beacon'/);
   assert.doesNotMatch(beacons, /Leave mesh network\?|Remove from Mesh/);
 
   const mesh = read('public/plugins/mesh/mesh.js');
@@ -72,7 +72,7 @@ test('node Clients tab names bands from the shared map (2.4 GHz, Other), Firewal
   assert.match(ap, /\{bandName\[c\.band\] \?\? bandName\['\?'\]\}/);
   assert.doesNotMatch(ap, /`\$\{c\.band\} GHz`/);
   assert.match(ap, /<th>Incoming<\/th><th>Outgoing<\/th><th>Forward<\/th>/);
-  assert.match(ap, /\{z\.input\}<\/td><td class="mono">\{z\.output\}<\/td><td class="mono">\{z\.forward\}/);
+  assert.match(ap, /\{z\.input\}<\/td>\s*<td class="mono">\{z\.output\}<\/td>\s*<td class="mono">\s*\{z\.forward\}/);
   assert.match(ap, /fwBoot === 'disabled'/, 'fw4 never reports running, so the note follows "starts at boot"');
 });
 

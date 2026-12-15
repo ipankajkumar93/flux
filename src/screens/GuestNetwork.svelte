@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { DEFAULT_NETMASK } from '../lib/defaults';
   import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
@@ -20,7 +21,7 @@
   let guests: GuestNet[] = [];
   let originals: GuestNet[] = [];
   let subnetIp = '';
-  let netmask = '255.255.255.0';
+  let netmask = DEFAULT_NETMASK;
   let dhcpStart = '100';
   let dhcpLimit = '150';
   let dhcpDisabled = false;

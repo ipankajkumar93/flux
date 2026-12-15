@@ -1,5 +1,6 @@
 // Network data layer: fetch from ubus/luci-rpc and normalize into UI shapes.
 // Field shapes follow OpenWrt 25.12+; adjust if your build differs.
+import { DEFAULT_NETMASK, EXAMPLE, TIMEOUT_MS } from './defaults';
 import { defaultUbusClient, type BatchReq, type BatchResult, type UbusClient } from './ubus';
 import * as v from 'valibot';
 import {
@@ -8,6 +9,7 @@ import {
   DeviceStatusMap,
   DhcpLeases,
   FileReadReply,
+  FluxClients,
   HostapdClients,
   HostHints,
   InterfaceDump,
@@ -18,7 +20,9 @@ import {
   WirelessStatus,
   callChecked,
   getUciConfig,
+  batchReply,
   parseReply,
+  readFileText,
   uciStr,
   type InterfaceStatus,
   type UciSection,
@@ -32,7 +36,6 @@ import {
   type Client,
   type ArpEntry,
   type WirelessAssocEntry,
-  type KernelClientsData,
   MAC_RE,
   parseArpTable,
   buildTopologyScope,
@@ -167,8 +170,8 @@ let prevCpu: CpuSample | null = null;
 
 async function readCpuSample(): Promise<CpuSample | null> {
   try {
-    const r = await defaultUbusClient.call<{ data?: string }>('file', 'read', { path: '/proc/stat' });
-    const cpuLine = (r?.data ?? '').split('\n').find((line: string) => line.startsWith('cpu '));
+    const data = await readFileText('/proc/stat');
+    const cpuLine = data.split('\n').find((line: string) => line.startsWith('cpu '));
     if (!cpuLine) return null;
     const times = cpuLine.trim().split(/\s+/).slice(1, 9).map(Number);
     const total = times.reduce((sum: number, t: number) => sum + t, 0);
@@ -219,13 +222,13 @@ export function cachedPublicIp(): string | null {
 export async function getPublicIp(): Promise<string | null> {
   if (publicIpCache && Date.now() - publicIpCache.at < 600_000) return publicIpCache.ip;
   if (MOCK_ENABLED) {
-    publicIpCache = { ip: '203.0.113.47', at: Date.now() };
-    return '203.0.113.47';
+    publicIpCache = { ip: EXAMPLE.publicIp, at: Date.now() };
+    return EXAMPLE.publicIp;
   }
   let ip: string | null = null;
   try {
     const ctl = new AbortController();
-    const t = setTimeout(() => ctl.abort(), 5000);
+    const t = setTimeout(() => ctl.abort(), TIMEOUT_MS.publicIpLookup);
     const r = await fetch('https://api.ipify.org?format=json', { signal: ctl.signal, cache: 'no-store' });
     clearTimeout(t);
     const j = await r.json();
@@ -275,7 +278,7 @@ export async function loadNetworkRangeMap(client: UbusClient = defaultUbusClient
     if (!raw) continue;
     const [ip = '', pfx] = raw.split('/');
     if (!isIpv4(ip)) continue;
-    const mask = pfx ? prefixToMask(Number(pfx)) : (typeof s.netmask === 'string' ? s.netmask : '255.255.255.0');
+    const mask = pfx ? prefixToMask(Number(pfx)) : (typeof s.netmask === 'string' ? s.netmask : DEFAULT_NETMASK);
     out[id] = {
       ip,
       prefix: maskToPrefix(mask),
@@ -335,10 +338,11 @@ export const WIRELESS_STATUS_REQS: BatchReq[] = [
   { object: 'network.wireless', method: 'status' },
   { object: 'luci-rpc', method: 'getWirelessDevices' }
 ];
-export function pickWirelessStatus(replies: (BatchResult | undefined)[]): Record<string, any> {
+export function pickWirelessStatus(replies: (BatchResult | undefined)[]): Record<string, WirelessRadio> {
   const [native, luci] = replies;
-  if (native?.ok) return (native.data as Record<string, any>) ?? {};
-  return luci?.ok ? ((luci.data as Record<string, any>) ?? {}) : {};
+  // A malformed reply reads as "no radios", like a failed one.
+  if (native?.ok) return batchReply(native, WirelessStatus, 'network.wireless.status') ?? {};
+  return batchReply(luci, WirelessStatus, 'luci-rpc.getWirelessDevices') ?? {};
 }
 
 export let wifiDiag = '';
@@ -465,8 +469,7 @@ export async function kickWifiClient(ifname: string, mac: string, client: UbusCl
 /** Parse /proc/net/arp so static-IP devices without DHCP leases are still discovered. */
 async function readArpTable(client: UbusClient = defaultUbusClient): Promise<{ entries: ArpEntry[]; ok: boolean }> {
   try {
-    const r = await client.call<{ data?: string }>('file', 'read', { path: '/proc/net/arp' });
-    const data = typeof r?.data === 'string' ? r.data : '';
+    const data = await readFileText('/proc/net/arp', client);
     return { entries: parseArpTable(data), ok: data.trim().length > 0 };
   } catch {
     return { entries: [], ok: false };
@@ -517,7 +520,7 @@ export async function getClients(client: UbusClient = defaultUbusClient): Promis
   const leases = part(1, DhcpLeases) ?? { dhcp_leases: [], dhcp6_leases: [] };
   const devStatus = part(2, DeviceStatusMap);
   const ifaceDump = part(3, InterfaceDump);
-  const kernelClients = batch[4]?.ok ? (batch[4].data as KernelClientsData) : null;
+  const kernelClients = part(4, FluxClients);
   const firewallValues = readOnly ? null : (part(5, UciConfigReply)?.values ?? null);
   const dhcpValues = readOnly ? null : (part(6, UciConfigReply)?.values ?? null);
 
@@ -575,7 +578,7 @@ export async function getHardwareTelemetry(client: UbusClient = defaultUbusClien
     readFile('/proc/sys/net/netfilter/nf_conntrack_count'),
     readFile('/proc/sys/net/netfilter/nf_conntrack_max'),
     readFile('/sys/class/thermal/thermal_zone0/temp'),
-    client.call<KernelClientsData>('flux.clients', 'get').catch(() => null)
+    callChecked(FluxClients, 'flux.clients', 'get', {}, {}, client).catch(() => null)
   ]);
 
   const learnedByDev = new Map<string, string[]>();
@@ -661,7 +664,8 @@ export function formatPortSpeed(speed: number | string | null | undefined): stri
 }
 
 export const bandName: Record<Band, string> = { '5': '5 GHz', '24': '2.4 GHz', '6': '6 GHz', wired: 'Wired', '?': 'Other' };
-export const bandStroke: Record<Band, string> = { '5': '#2563eb', '24': '#f59e0b', '6': '#7c3aed', wired: '#16a34a', '?': '#718096' };
+/** CSS colours per band (tokens in app.css); usable in style and SVG paint attributes, not on a canvas. */
+export const bandStroke: Record<Band, string> = { '5': 'var(--band-5)', '24': 'var(--band-24)', '6': 'var(--band-6)', wired: 'var(--band-wired)', '?': 'var(--band-other)' };
 export const bandClass: Record<Band, string> = { '5': 'b5', '24': 'b24', '6': 'b6', wired: 'bwired', '?': 'bunk' };
 
 // ---- Traffic (per-device byte counters from network.device status) ---------
@@ -688,7 +692,7 @@ export async function getDeviceCounters(
   client: UbusClient = defaultUbusClient
 ): Promise<{ rxBytes: number; txBytes: number } | null> {
   if (!name) return null;
-  const raw = await client.call<unknown>('network.device', 'status', { name }, { retries: 0, timeoutMs: 4000 });
+  const raw = await client.call<unknown>('network.device', 'status', { name }, { retries: 0, timeoutMs: TIMEOUT_MS.deviceStatus });
   if (!raw || typeof (raw as { statistics?: unknown }).statistics !== 'object') return null;
   const s = parseReply(DeviceStatus, raw, 'network.device.status').statistics;
   return { rxBytes: num(s.rx_bytes), txBytes: num(s.tx_bytes) };

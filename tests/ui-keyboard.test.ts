@@ -1,10 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readSource } from './helpers/source';
 
 function read(rel: string): string {
-  return readFileSync(join(process.cwd(), rel), 'utf8');
+  return readSource(rel);
 }
 
 test('Login.svelte supports Enter on mount/focus, preserves focus on eye toggle, and keeps readOnly from login()', () => {
@@ -223,11 +222,11 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(beaconsSrc, /beacon-side/);
   assert.match(beaconsSrc, /showAddRouter/);
   assert.match(beaconsSrc, /beacon-join-pin[\s\S]*i-eye/);
-  assert.match(beaconsSrc, /class="btn sm primary"[\s\S]*?Sync now[\s\S]*?>Manage</);
+  assert.match(beaconsSrc, /class="btn sm primary"[\s\S]*?Sync now[\s\S]*?>\s*Manage\s*</);
 
   const detailSrc = read('src/components/ApDetailPage.svelte');
-  assert.match(detailSrc, /class="btn sm warn"[\s\S]*?>Reboot</);
-  assert.match(detailSrc, /class="btn sm danger"[\s\S]*?>Remove</);
+  assert.match(detailSrc, /class="btn sm warn"[\s\S]*?>\s*Reboot\s*</);
+  assert.match(detailSrc, /class="btn sm danger"[\s\S]*?>\s*Remove\s*</);
   assert.match(detailSrc, /tab === 'admin'/);
   assert.match(detailSrc, /Sync password with Gateway/);
   assert.match(detailSrc, /\.ap-tabs\s*\{[\s\S]*flex-wrap:\s*nowrap/);
@@ -311,7 +310,7 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.doesNotMatch(beaconsSrc, /paste-box/);
   assert.match(beaconsSrc, /id="beacon-join-input"[\s\S]*?pasteFromClipboard\('code'\)/);
   assert.match(beaconsSrc, /id="beacon-join-pin"[\s\S]*?pasteFromClipboard\('pin'\)/);
-  assert.match(beaconsSrc, /\$: isAgent = meshStatus\?\.role === 'agent'/);
+  assert.match(beaconsSrc, /let isAgent = \$derived\(meshStatus\?\.role === 'agent'\)/);
   assert.match(beaconsSrc, /node\.online === false[\s\S]*?>Offline</);
   assert.match(beaconsSrc, /30_000/);
   assert.match(beaconsSrc, /load\(true,\s*true\)/);

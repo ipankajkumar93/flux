@@ -2,6 +2,7 @@
   // Shown on an Adopted/Monitored AP when its Gateway no longer counts it as a mesh member
   // (removed while this router was offline) or the Gateway itself left the mesh. Without this the
   // router stays "Managed by Gateway" forever and never receives another sync (seen on hardware).
+  import { TIMEOUT_MS } from '../lib/defaults';
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import Modal from './Modal.svelte';
@@ -17,7 +18,7 @@
   let busy = false;
 
   onMount(() => {
-    void call<{ state?: string; gateway_ip?: string }>('flux.mesh', 'check_gateway', {}, { retries: 0, timeoutMs: 15_000 })
+    void call<{ state?: string; gateway_ip?: string }>('flux.mesh', 'check_gateway', {}, { retries: 0, timeoutMs: TIMEOUT_MS.meshCheckGateway })
       .then((r) => {
         gatewayIp = String(r?.gateway_ip || '');
         state = r?.state === 'removed' || r?.state === 'gateway_left' ? r.state : '';
@@ -28,7 +29,7 @@
   async function leave() {
     busy = true;
     try {
-      const r = await call<{ ok?: boolean; role?: string }>('flux.mesh', 'leave', { restore_snapshot: false }, { retries: 0, timeoutMs: 30_000 });
+      const r = await call<{ ok?: boolean; role?: string }>('flux.mesh', 'leave', { restore_snapshot: false }, { retries: 0, timeoutMs: TIMEOUT_MS.meshAction });
       if (r?.ok === false) throw new Error('The router refused to leave the mesh.');
       const st = await call<{ role?: string }>('flux.mesh', 'status', {}, { retries: 0 });
       if (st?.role !== 'standalone') throw new Error('Leave did not complete; the router still reports it is in the mesh.');

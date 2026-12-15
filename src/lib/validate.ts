@@ -1,6 +1,7 @@
 // Small input checks shared by the screens. Each returns true/false; the screen
 // decides the wording. The router accepts almost anything into UCI and only
 // fails later (or silently skips the rule), so check before saving.
+import { DEFAULT_NETMASK } from './defaults';
 
 const OCTET = '(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)'; // no leading zeros (192.168.01.1 is ambiguous: octal in some tools)
 const IPV4_RE = new RegExp(`^(${OCTET}\\.){3}${OCTET}$`);
@@ -51,15 +52,15 @@ function intToIp4(n: number): string {
   return [24, 16, 8, 0].map((s) => (n >>> s) & 255).join('.');
 }
 
-function resolveMask(maskOrPrefix: string | number = '255.255.255.0'): string {
+function resolveMask(maskOrPrefix: string | number = DEFAULT_NETMASK): string {
   if (typeof maskOrPrefix === 'number') return prefixToMask(maskOrPrefix);
   const s = String(maskOrPrefix ?? '').trim();
   if (/^\d{1,2}$/.test(s)) return prefixToMask(Number(s));
-  return isNetmask(s) ? s : '255.255.255.0';
+  return isNetmask(s) ? s : DEFAULT_NETMASK;
 }
 
 /** Format an IPv4 CIDR & usable range (e.g. `10.0.3.0/24 (10.0.3.1 – 10.0.3.254)`). */
-export function formatSubnetRange(ip: string, maskOrPrefix: string | number = '255.255.255.0'): string {
+export function formatSubnetRange(ip: string, maskOrPrefix: string | number = DEFAULT_NETMASK): string {
   if (!isIpv4(ip)) return '';
   const mask = resolveMask(maskOrPrefix);
   const prefix = maskToPrefix(mask);
@@ -98,7 +99,7 @@ export function dhcpPoolBlock(gatewayIp: string, maskOrPrefix: string | number, 
 
 function computeDhcpPoolInts(
   gatewayIp: string,
-  maskOrPrefix: string | number = '255.255.255.0',
+  maskOrPrefix: string | number = DEFAULT_NETMASK,
   start: string | number = '100',
   limit: string | number = '150'
 ): { net: number; bcast: number; maxHost: number; poolStart: number; poolEnd: number } | null {
@@ -119,7 +120,7 @@ function computeDhcpPoolInts(
 /** Format the active dnsmasq DHCP IPv4 pool (e.g. `10.0.3.100 – 10.0.3.249`). */
 export function formatDhcpPoolRange(
   gatewayIp: string,
-  maskOrPrefix: string | number = '255.255.255.0',
+  maskOrPrefix: string | number = DEFAULT_NETMASK,
   start: string | number = '100',
   limit: string | number = '150'
 ): string {
@@ -131,7 +132,7 @@ export function formatDhcpPoolRange(
 /** Derive read-only 3-octet prefix and From/To last-octet strings from UCI `start` & `limit`. */
 export function dhcpPoolToOctets(
   gatewayIp: string,
-  maskOrPrefix: string | number = '255.255.255.0',
+  maskOrPrefix: string | number = DEFAULT_NETMASK,
   start: string | number = '100',
   limit: string | number = '150'
 ): { prefix: string; fromOctet: string; toOctet: string; startIp: string; endIp: string; crossesBlock: boolean } | null {

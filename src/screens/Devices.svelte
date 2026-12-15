@@ -1,6 +1,7 @@
 <script lang="ts" context="module">
   // Last good device list for this tab session: a revisit renders it instantly and refreshes in
   // the background (silent load). Cleared on logout; ignored when older than 5 minutes.
+  import { EXAMPLE, OPENWRT_LAN_IP } from '../lib/defaults';
   import { registerLogoutHook as _registerLogoutHook } from '../lib/ubus';
   let devicesSnapshot: Record<string, any> | null = null;
   _registerLogoutHook(() => { devicesSnapshot = null; });
@@ -69,7 +70,7 @@
 
   let rows: FleetDeviceRow[] = [];
   let beacons: FleetBeaconNode[] = [];
-  let gatewayIp = '192.168.1.1';
+  let gatewayIp = OPENWRT_LAN_IP;
   let selfLabel = 'Gateway';
   let meshRole = 'standalone';
   let meshMode = '';
@@ -734,7 +735,7 @@
     </div>
     <div>
       <label class="hint" for="ad-ip" style="display:block;margin-bottom:4px">IPv4 address</label>
-      <input id="ad-ip" type="text" class="mono" bind:value={addIp} placeholder="192.168.1.50" style="width:100%" />
+      <input id="ad-ip" type="text" class="mono" bind:value={addIp} placeholder={EXAMPLE.hostIp} style="width:100%" />
     </div>
   </div>
 </Modal>
@@ -766,7 +767,7 @@
   .conn-pill { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--ink-dim); font-size: 13px; font-weight: 600; cursor: pointer; transition: .14s; }
   .conn-pill:hover:not(.active) { background: var(--hover-bg); border-color: var(--accent); color: var(--hover-ink); }
   .conn-pill.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-deep); box-shadow: inset 0 0 0 1px var(--accent); }
-  :global(:root[data-theme="dark"]) .conn-pill.active { color: #7aa3f2; }
+  :global(:root[data-theme="dark"]) .conn-pill.active { color: var(--hover-ink); }
   /* Router-kind pills share the badge colours (app.css --node-*, set via the node-* class). */
   .conn-pill[class*='node-'] { border-color: var(--nb); }
   .conn-pill[class*='node-']:hover:not(.active) { border-color: var(--nb); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--nb) 35%, transparent); }

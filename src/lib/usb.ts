@@ -1,7 +1,8 @@
 // USB apps: attached storage, safe eject, SMB (ksmbd/samba4), and DLNA (minidlna).
-import { call, uciGet, uciSet, uciAdd, uciDelete } from './ubus';
+import { uciSet, uciAdd, uciDelete } from './ubus';
 import { execFile } from './exec';
 import { applyWithVerifiedConfirm } from './confirm';
+import { getUciConfig, readFileText } from './schemas';
 
 export interface UsbMount { device: string; mountpoint: string; fstype: string; }
 
@@ -40,7 +41,7 @@ export function shareablePath(path: string, mounts: UsbMount[]): boolean {
 
 async function readMounts(): Promise<UsbMount[]> {
   let data = '';
-  try { const r = await call<any>('file', 'read', { path: '/proc/mounts' }); data = text(r?.data); } catch { /* */ }
+  try { data = await readFileText('/proc/mounts'); } catch { /* */ }
   const out: UsbMount[] = [];
   for (const line of data.split('\n')) {
     const [dev, mnt, fs] = line.split(/\s+/);
@@ -55,11 +56,10 @@ async function readMounts(): Promise<UsbMount[]> {
 
 async function loadSmbFrom(server: SmbServer): Promise<ShareSvc | null> {
   try {
-    const r = await uciGet(SMB[server].config);
-    const v = (r as any)?.values ?? r ?? {};
+    const v = await getUciConfig(SMB[server].config);
     let id: string | null = null, path = '', enabled = false, writable = false;
-    for (const [sid, s] of Object.entries<any>(v)) {
-      if (s?.['.type'] !== SMB[server].type) continue;
+    for (const [sid, s] of Object.entries(v)) {
+      if (s['.type'] !== SMB[server].type) continue;
       // Only Flux's own share (C-71): other shares (e.g. made in LuCI) are never adopted.
       if (text(s.name) === SHARE_NAME) { id = sid; path = text(s.path); enabled = true; writable = text(s.read_only) === 'no'; break; }
     }
@@ -75,10 +75,9 @@ async function loadSmb(): Promise<ShareSvc> {
 
 async function loadDlna(): Promise<ShareSvc> {
   try {
-    const r = await uciGet('minidlna');
-    const v = (r as any)?.values ?? r ?? {};
-    for (const [sid, s] of Object.entries<any>(v)) {
-      if (s?.['.type'] !== 'minidlna') continue;
+    const v = await getUciConfig('minidlna');
+    for (const [sid, s] of Object.entries(v)) {
+      if (s['.type'] !== 'minidlna') continue;
       return { installed: true, enabled: text(s.enabled) === '1', path: first(s.media_dir), id: sid };
     }
     return { installed: true, enabled: false, path: '', id: 'config' };
@@ -96,8 +95,7 @@ export async function setSmb(on: boolean, path: string, id: string | null, serve
   const { config, type, init } = SMB[server];
   if (id) {
     // Enforced here too: never overwrite or delete a share Flux didn't create (C-71).
-    const r = (await uciGet(config)) as { values?: Record<string, { name?: unknown }> };
-    const sec = r?.values?.[id];
+    const sec = (await getUciConfig(config))[id];
     if (!sec || text(sec.name) !== SHARE_NAME) throw new Error(`Share "${id}" is not Flux's own share; manage it in LuCI.`);
   }
   if (on) {

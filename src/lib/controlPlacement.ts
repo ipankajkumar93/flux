@@ -8,6 +8,7 @@
 // route on `lan` (towards the Gateway), the Gateway on its WAN interface.
 import { ip4ToInt, isIpv4 } from './validate';
 import type { UbusClient } from './ubus';
+import { InterfaceDump, callChecked, getUciConfig, noUci } from './schemas';
 
 export interface RouterAddressing {
   subnets: { iface: string; net: number; prefix: number }[];
@@ -76,10 +77,10 @@ export function internetRule(name: string, mac: string, destZone: string): Recor
 /** Re-reads the router's routes and zones right before a write (read-modify-write, AGENTS.md §3). */
 export async function loadUpstreamZone(client: UbusClient): Promise<string> {
   const [dump, fw] = await Promise.all([
-    client.call<any>('network.interface', 'dump', {}).catch(() => null),
-    client.uciGet('firewall').catch(() => ({}))
+    callChecked(InterfaceDump, 'network.interface', 'dump', {}, {}, client).catch(() => null),
+    getUciConfig('firewall', client).catch(noUci)
   ]);
-  return upstreamZone(((fw as any)?.values ?? fw ?? {}) as Record<string, any>, parseAddressing(dump).upstream);
+  return upstreamZone(fw, parseAddressing(dump).upstream);
 }
 
 /**

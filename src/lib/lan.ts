@@ -1,4 +1,5 @@
-import { call, defaultUbusClient, uciGet, uciSet, uciAdd, uciDelete, uciApplyRollback, type UbusClient } from './ubus';
+import { DEFAULT_NETMASK, PUBLIC_DNS } from './defaults';
+import { defaultUbusClient, uciSet, uciAdd, uciDelete, uciApplyRollback, type UbusClient } from './ubus';
 import { applyWithVerifiedConfirm } from './confirm';
 import {
   ip4ToInt, isDnsmasqServer, isHostnameOrIp, isIfname, isIntIn, isIpv4, isLeaseTime, isNetmask, maskToPrefix, prefixToMask,
@@ -7,6 +8,15 @@ import {
 import { collectExistingSubnets } from './segmentsModel';
 import { carriesManagementPath } from './mgmtGuard';
 import { t } from './i18n';
+import {
+  DeviceStatusMap,
+  DhcpLeases,
+  InterfaceDump,
+  MeshStatus,
+  callChecked,
+  getUciConfig,
+  getUciSection
+} from './schemas';
 
 export interface LanCfg {
   ipaddr: string;
@@ -76,10 +86,10 @@ export interface BridgeVlan {
 
 export const DNS_PRESETS = [
   { id: 'isp', label: 'Use ISP / Upstream DNS', servers: [] as string[] },
-  { id: 'cf', label: 'Cloudflare (1.1.1.1)', servers: ['1.1.1.1', '1.0.0.1'] },
-  { id: 'quad9', label: 'Quad9 Security (9.9.9.9)', servers: ['9.9.9.9', '149.112.112.112'] },
-  { id: 'google', label: 'Google (8.8.8.8)', servers: ['8.8.8.8', '8.8.4.4'] },
-  { id: 'adguard', label: 'AdGuard DNS (94.140.14.14)', servers: ['94.140.14.14', '94.140.15.15'] }
+  { id: 'cf', label: 'Cloudflare (1.1.1.1)', servers: [...PUBLIC_DNS.cloudflare] },
+  { id: 'quad9', label: 'Quad9 Security (9.9.9.9)', servers: [...PUBLIC_DNS.quad9] },
+  { id: 'google', label: 'Google (8.8.8.8)', servers: [...PUBLIC_DNS.google] },
+  { id: 'adguard', label: 'AdGuard DNS (94.140.14.14)', servers: [...PUBLIC_DNS.adguard] }
 ];
 
 /** DNS server list typed into a TagInput ("1.1.1.1 1.0.0.1", commas or semicolons allowed). */
@@ -97,8 +107,6 @@ export function dnsPresetId(useIsp: boolean, servers: string): string {
   return DNS_PRESETS.find((p) => p.id !== 'isp' && p.servers.join(' ') === typed)?.id ?? 'custom';
 }
 
-const DEFAULT_NETMASK = '255.255.255.0';
-
 const text = (v: unknown): string => (v == null ? '' : String(Array.isArray(v) ? v[0] : v));
 function toArr(v: unknown): string[] {
   if (Array.isArray(v)) return v.map(String).filter(Boolean);
@@ -110,18 +118,18 @@ export async function loadLan(client: UbusClient = defaultUbusClient): Promise<L
   // No fallback values on a failed read (C-04): the form must not show invented settings that a
   // save would then really apply. The screen shows its error state instead.
   const [n, d] = await Promise.all([
-    client.call<any>('uci', 'get', { config: 'network', section: 'lan' }),
-    client.call<any>('uci', 'get', { config: 'dhcp', section: 'lan' })
+    getUciSection('network', 'lan', client),
+    getUciSection('dhcp', 'lan', client)
   ]);
-  const nv = n?.values ?? {};
-  const dv = d?.values ?? {};
+  const nv = n;
+  const dv = d;
   const raw = String((Array.isArray(nv.ipaddr) ? nv.ipaddr[0] : nv.ipaddr) ?? '');
   const [addr, prefix] = raw.split('/') as [string, string | undefined]; // split always yields >=1 part
   const opts = toArr(dv.dhcp_option);
   const opt6 = opts.find((o) => o.startsWith('6,'));
   return {
     ipaddr: addr,
-    netmask: prefix ? prefixToMask(+prefix) : (nv.netmask ?? DEFAULT_NETMASK),
+    netmask: prefix ? prefixToMask(+prefix) : nv.netmask != null ? text(nv.netmask) : DEFAULT_NETMASK,
     dhcp: dv.ignore !== '1',
     start: String(dv.start ?? '100'),
     limit: String(dv.limit ?? '150'),
@@ -168,19 +176,18 @@ export function lanAddressWrite(
 export async function saveLan(c: LanCfg, client: UbusClient = defaultUbusClient): Promise<void> {
   const bad = lanProblem(c);
   if (bad) throw new Error(bad);
-  const [netRes, ifaceDump, mesh, dhcpRes] = await Promise.all([
-    client.call<any>('uci', 'get', { config: 'network' }), // must succeed: decides what to write (C-04)
-    client.call<any>('network.interface', 'dump').catch(() => null),
-    client.call<any>('flux.mesh', 'status', {}, { retries: 0 }).catch(() => null),
-    client.call<any>('uci', 'get', { config: 'dhcp', section: 'lan' })
+  const [netVals, ifaceDump, mesh, dhcpLan] = await Promise.all([
+    getUciConfig('network', client), // must succeed: decides what to write (C-04)
+    callChecked(InterfaceDump, 'network.interface', 'dump', {}, {}, client).catch(() => null),
+    callChecked(MeshStatus, 'flux.mesh', 'status', {}, { retries: 0 }, client).catch(() => null),
+    getUciSection('dhcp', 'lan', client)
   ]);
   // An Adopted AP sits on the Gateway's network: turning its DHCP server on would hand out a
   // second set of addresses there. Enforced here too, not only by the disabled toggle.
-  const dhcpWasOn = text(dhcpRes?.values?.ignore) !== '1';
+  const dhcpWasOn = text(dhcpLan.ignore) !== '1';
   if (c.dhcp && !dhcpWasOn && mesh?.role === 'agent' && mesh?.mode !== 'monitor') {
     throw new Error("This router is an Adopted AP: the Gateway hands out addresses on this network, so DHCP stays off here.");
   }
-  const netVals = netRes?.values ?? netRes ?? {};
   const existing = collectExistingSubnets(
     { network: netVals, dhcp: {}, wireless: {}, firewall: {} },
     'lan',
@@ -214,7 +221,7 @@ export async function saveLan(c: LanCfg, client: UbusClient = defaultUbusClient)
     dv.dhcpv6 = c.dhcp ? 'server' : 'disabled';
   }
   // Change only the DNS (option 6) entry and keep every other DHCP option (C-03).
-  const curOpts = toArr(dhcpRes?.values?.dhcp_option);
+  const curOpts = toArr(dhcpLan.dhcp_option);
   const dnsList = c.dhcp ? (c.dhcpDnsOption || '').trim().split(/[\s,;]+/).filter(Boolean) : [];
   const nextOpts = [...curOpts.filter((o) => !o.startsWith('6,')), ...(dnsList.length ? [`6,${dnsList.join(',')}`] : [])];
   const optsChanged = nextOpts.join('\u0000') !== curOpts.join('\u0000');
@@ -229,8 +236,7 @@ export async function loadDnsAndRecords(): Promise<{
   domains: LocalDomain[];
   cnames: LocalCname[];
 }> {
-  const r = await uciGet('dhcp').catch(() => ({ values: {} }));
-  const values = (r as any)?.values ?? r ?? {};
+  const values = await getUciConfig('dhcp').catch(() => ({}));
   let dns: DnsCfg = {
     id: '@dnsmasq[0]',
     domain: 'lan',
@@ -244,8 +250,8 @@ export async function loadDnsAndRecords(): Promise<{
   const domains: LocalDomain[] = [];
   const cnames: LocalCname[] = [];
 
-  for (const [id, s] of Object.entries<any>(values)) {
-    if (s?.['.type'] === 'dnsmasq') {
+  for (const [id, s] of Object.entries(values)) {
+    if (s['.type'] === 'dnsmasq') {
       dns = {
         id,
         domain: text(s.domain) || 'lan',
@@ -256,7 +262,7 @@ export async function loadDnsAndRecords(): Promise<{
         servers: toArr(s.server),
         noresolv: s.noresolv === '1'
       };
-    } else if (s?.['.type'] === 'domain') {
+    } else if (s['.type'] === 'domain') {
       domains.push({ id, name: text(s.name), ip: text(s.ip) });
     } else if (s?.['.type'] === 'cname') {
       cnames.push({ id, cname: text(s.cname), target: text(s.target) });
@@ -299,8 +305,8 @@ export async function addLocalCname(cname: string, target: string): Promise<void
 }
 
 export async function loadActiveLeases(): Promise<ActiveLease[]> {
-  const r = await call<any>('luci-rpc', 'getDHCPLeases').catch(() => ({ dhcp_leases: [] }));
-  return (r?.dhcp_leases ?? []).map((l: any) => ({
+  const r = await callChecked(DhcpLeases, 'luci-rpc', 'getDHCPLeases').catch(() => ({ dhcp_leases: [] }));
+  return r.dhcp_leases.map((l) => ({
     mac: String(l.macaddr ?? '').toUpperCase(),
     ip: String(l.ipaddr ?? ''),
     hostname: String(l.hostname && l.hostname !== '*' ? l.hostname : ''),
@@ -309,24 +315,23 @@ export async function loadActiveLeases(): Promise<ActiveLease[]> {
 }
 
 export async function loadRoutesAndVlans(): Promise<{ routes: StaticRoute[]; vlans: BridgeVlan[]; bridges: string[] }> {
-  const [r, devSt] = await Promise.all([
-    uciGet('network').catch(() => ({ values: {} })),
-    call<Record<string, any>>('network.device', 'status').catch(() => ({}))
+  const [values, devSt] = await Promise.all([
+    getUciConfig('network').catch(() => ({})),
+    callChecked(DeviceStatusMap, 'network.device', 'status').catch(() => ({}))
   ]);
-  const values = (r as any)?.values ?? r ?? {};
   const routes: StaticRoute[] = [];
   const vlans: BridgeVlan[] = [];
   const bridgeSet = new Set<string>();
-  for (const [id, s] of Object.entries<any>(values)) {
-    if (s?.['.type'] === 'route') {
+  for (const [id, s] of Object.entries(values)) {
+    if (s['.type'] === 'route') {
       routes.push({
         id,
         iface: text(s.interface) || 'lan',
         target: text(s.target),
-        netmask: text(s.netmask) || '255.255.255.0',
+        netmask: text(s.netmask) || DEFAULT_NETMASK,
         gateway: text(s.gateway)
       });
-    } else if (s?.['.type'] === 'bridge-vlan') {
+    } else if (s['.type'] === 'bridge-vlan') {
       const dev = text(s.device) || 'br-lan';
       bridgeSet.add(dev);
       vlans.push({
@@ -335,13 +340,13 @@ export async function loadRoutesAndVlans(): Promise<{ routes: StaticRoute[]; vla
         vlan: text(s.vlan),
         ports: toArr(s.ports)
       });
-    } else if (s?.['.type'] === 'device' && text(s.type) === 'bridge') {
+    } else if (s['.type'] === 'device' && text(s.type) === 'bridge') {
       const name = text(s.name);
       if (name) bridgeSet.add(name);
     }
   }
-  for (const [name, d] of Object.entries<any>(devSt ?? {})) {
-    if (d?.type === 'bridge' || Array.isArray(d?.['bridge-members'])) {
+  for (const [name, d] of Object.entries(devSt)) {
+    if (d.type === 'bridge' || d['bridge-members']) {
       bridgeSet.add(name);
     }
   }
@@ -382,24 +387,19 @@ export async function deleteNetworkSection(id: string): Promise<void> {
 // unlisted LAN port off, verified on 25.12.6). VLANs are managed only through Network Segments.
 
 export async function loadInterfaces(client: UbusClient = defaultUbusClient): Promise<NetInterfaceStatus[]> {
-  const r = await client.call<{ interface?: any[] }>('network.interface', 'dump', {});
-  const list = Array.isArray(r?.interface) ? r.interface : [];
+  const list = (await callChecked(InterfaceDump, 'network.interface', 'dump', {}, {}, client)).interface;
   return list.map((iface) => {
-    const v4 = Array.isArray(iface['ipv4-address'])
-      ? iface['ipv4-address'].map((a: any) => (a?.address ? `${a.address}/${a.mask ?? 24}` : '')).filter(Boolean)
-      : [];
-    const v6 = Array.isArray(iface['ipv6-address'])
-      ? iface['ipv6-address'].map((a: any) => (a?.address ? `${a.address}/${a.mask ?? 64}` : '')).filter(Boolean)
-      : [];
+    const v4 = iface['ipv4-address'].map((a) => (a.address ? `${a.address}/${a.mask ?? 24}` : '')).filter(Boolean);
+    const v6 = iface['ipv6-address'].map((a) => (a.address ? `${a.address}/${a.mask ?? 64}` : '')).filter(Boolean);
     return {
-      name: String(iface.interface ?? ''),
-      proto: String(iface.proto ?? 'none'),
-      device: String(iface.l3_device || iface.device || ''),
+      name: iface.interface ?? '',
+      proto: iface.proto ?? 'none',
+      device: iface.l3_device || iface.device || '',
       up: Boolean(iface.up),
       pending: Boolean(iface.pending),
       ipv4: v4,
       ipv6: v6,
-      uptimeSec: Number(iface.uptime ?? 0)
+      uptimeSec: iface.uptime ?? 0
     };
   }).filter((x) => x.name);
 }

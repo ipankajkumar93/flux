@@ -1,5 +1,6 @@
 // Pure IoT Wi-Fi UCI state parser and non-overlapping subnet/policy planners.
 // Zero ubus/store imports so unit tests run directly under Node.
+import { DEFAULT_NETMASK } from './defaults';
 import { findSubnetClash, suggestFreeSubnet, type UciBundle } from './segmentsModel';
 import type { WBand } from './wireless';
 
@@ -110,7 +111,7 @@ export function parseIotSnapshot(input: {
   const rawIp = typeof iotIface?.ipaddr === 'string' ? iotIface.ipaddr.split('/')[0].trim() : '';
   const suggestedFreeIp = pickFreeIotSubnet(netCfg, input.ifaceDump);
   const subnetIp = rawIp || suggestedFreeIp;
-  const rawMask = typeof iotIface?.netmask === 'string' && iotIface.netmask.trim() ? iotIface.netmask.trim() : '255.255.255.0';
+  const rawMask = typeof iotIface?.netmask === 'string' && iotIface.netmask.trim() ? iotIface.netmask.trim() : DEFAULT_NETMASK;
   const dhcpCfg = input.dhcpValues ?? {};
   const iotDhcp =
     dhcpCfg.iot ??

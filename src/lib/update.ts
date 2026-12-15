@@ -10,10 +10,12 @@
 // where `*` also matches spaces and dashes. The `flux` admin group is therefore
 // root-equivalent (as is its crontab write access); see openwrt/README.md.
 // The feed itself is signed and the router verifies it, exactly as on the command line.
+import { OPENWRT_LAN_IP, TIMEOUT_MS } from './defaults';
 import { pollUntil } from './poll';
 import { derived, get, writable } from 'svelte/store';
 import { defaultUbusClient, type UbusClient } from './ubus';
 import { execFile } from './exec';
+import { BoardInfo, MeshNodes, callChecked, getUciSection, readFileText, type MeshNode, type UciSection } from './schemas';
 import { autoAuthenticateBeacons, getBeaconAuthState, getBeaconClient } from './beaconSession';
 import { rebootingState, session } from './stores';
 
@@ -73,10 +75,10 @@ async function feedConfigured(client: UbusClient = defaultUbusClient): Promise<b
   let allAbsent = true;
   for (const path of paths) {
     try {
-      const r = await client.call<any>('file', 'read', { path });
+      const data = await readFileText(path, client);
       sawReadable = true;
       allAbsent = false;
-      const lines = String(r?.data ?? '').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+      const lines = data.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
       if (lines.some((l) => /flux/i.test(l))) return true;
     } catch (e: any) {
       if (e?.code !== 4) allAbsent = false;
@@ -468,18 +470,18 @@ async function syncFleetCheckSnapshots(opts: { forceRefresh?: boolean } = {}): P
 
   let gwRes: FluxUpdateStore = get(fluxUpdateState);
   let gwHostname = 'Gateway';
-  let gwIp = '192.168.1.1';
-  let rawNodes: any[] = [];
+  let gwIp = OPENWRT_LAN_IP;
+  let rawNodes: MeshNode[] = [];
 
   try {
     const [boardRes, lanRes, nodesRes] = await Promise.all([
-      defaultUbusClient.call<any>('system', 'board').catch(() => ({})),
-      defaultUbusClient.call<any>('uci', 'get', { config: 'network', section: 'lan' }).catch(() => ({})),
-      defaultUbusClient.call<{ nodes?: any[] }>('flux.mesh', 'nodes', { refresh: false }).catch(() => ({ nodes: [] }))
+      callChecked(BoardInfo, 'system', 'board').catch(() => null),
+      getUciSection('network', 'lan').catch((): UciSection => ({})),
+      callChecked(MeshNodes, 'flux.mesh', 'nodes', { refresh: false }).catch(() => ({ nodes: [] }))
     ]);
-    if (boardRes?.hostname) gwHostname = String(boardRes.hostname);
-    if (lanRes?.values?.ipaddr) gwIp = String(lanRes.values.ipaddr).split('/')[0]!; // split() always yields at least one element
-    rawNodes = Array.isArray(nodesRes?.nodes) ? nodesRes.nodes : [];
+    if (boardRes?.hostname) gwHostname = boardRes.hostname;
+    if (lanRes.ipaddr) gwIp = String(lanRes.ipaddr).split('/')[0]!; // split() always yields at least one element
+    rawNodes = nodesRes.nodes;
   } catch { /* non-mesh standalone or unreachable */ }
 
   const remoteNodes = rawNodes.filter((n) => n && !n.self && n.role !== 'controller' && n.ip);
@@ -584,7 +586,7 @@ export async function refreshFleetUpdateChecks(opts: { forceRefresh?: boolean } 
  */
 /** A node is back once its mesh service answers again after the update reloaded rpcd. */
 function waitForBeaconBack(client: UbusClient, budgetMs = 120_000): Promise<boolean> {
-  return pollUntil(async () => Boolean(await client.call('flux.mesh', 'status', {}, { retries: 0, timeoutMs: 8_000 })), budgetMs);
+  return pollUntil(async () => Boolean(await client.call('flux.mesh', 'status', {}, { retries: 0, timeoutMs: TIMEOUT_MS.meshStatus })), budgetMs);
 }
 
 /**

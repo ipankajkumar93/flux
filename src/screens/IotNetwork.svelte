@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { DEFAULT_NETMASK } from '../lib/defaults';
   import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
@@ -33,7 +34,7 @@
     zoneId: 'iot',
     zoneName: 'iot',
     subnetIp: '',
-    netmask: '255.255.255.0',
+    netmask: DEFAULT_NETMASK,
     dhcpStart: '100',
     dhcpLimit: '150',
     dhcpDisabled: false,

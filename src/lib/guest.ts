@@ -1,5 +1,7 @@
 // Guest Wi-Fi: manage guest wifi-ifaces, and provision isolated dual/single-band guest stack.
+import { DEFAULT_NETMASK } from './defaults';
 import { defaultUbusClient, type UbusClient } from './ubus';
+import { InterfaceDump, callChecked, getUciConfig, noUci } from './schemas';
 import { loadWireless, type WBand } from './wireless';
 import { findSubnetClash, suggestFreeSubnet } from './segmentsModel';
 import { generateWifiPassphrase, readUciValues, runWifiNetTx } from './wifiNetTx';
@@ -30,19 +32,18 @@ export interface GuestState {
 }
 
 export async function loadGuestState(client: UbusClient = defaultUbusClient): Promise<GuestState> {
-  const [wl, netRes, dhcpRes, ifaceDump, radios] = await Promise.all([
-    client.call<any>('uci', 'get', { config: 'wireless' }),
-    client.call<any>('uci', 'get', { config: 'network' }).catch(() => ({})),
-    client.call<any>('uci', 'get', { config: 'dhcp' }).catch(() => ({})),
-    client.call<any>('network.interface', 'dump').catch(() => null),
+  const [values, netVals, dhcpVals, ifaceDump, radios] = await Promise.all([
+    getUciConfig('wireless', client),
+    getUciConfig('network', client).catch(noUci),
+    getUciConfig('dhcp', client).catch(noUci),
+    callChecked(InterfaceDump, 'network.interface', 'dump', {}, {}, client).catch(() => null),
     loadWireless(client)
   ]);
   const bandByDev: Record<string, { band: WBand; label: string }> = {};
   for (const r of radios) bandByDev[r.id] = { band: r.band, label: r.bandLabel };
-  const values = wl?.values ?? wl ?? {};
   const out: GuestNet[] = [];
-  for (const [name, s] of Object.entries<any>(values)) {
-    if (s?.['.type'] !== 'wifi-iface') continue;
+  for (const [name, s] of Object.entries(values)) {
+    if (s['.type'] !== 'wifi-iface') continue;
     const net = String(s.network ?? '');
     // Classified by the network the SSID is attached to, never by its name (C-32): a main-LAN
     // SSID called "Guestroom" must not show up here and be switchable from this page.
@@ -50,9 +51,9 @@ export async function loadGuestState(client: UbusClient = defaultUbusClient): Pr
     const dev = String(s.device ?? '');
     out.push({
       ifaceId: name,
-      ssid: s.ssid ?? '',
-      key: s.key ?? '',
-      encryption: s.encryption ?? 'psk2',
+      ssid: s.ssid == null ? '' : String(s.ssid),
+      key: s.key == null ? '' : String(s.key),
+      encryption: s.encryption == null ? 'psk2' : String(s.encryption),
       disabled: truthy(s.disabled),
       isolate: truthy(s.isolate),
       device: dev,
@@ -60,14 +61,14 @@ export async function loadGuestState(client: UbusClient = defaultUbusClient): Pr
       bandLabel: bandByDev[dev]?.label ?? 'Wi-Fi'
     });
   }
-  const netVals = netRes?.values ?? netRes ?? {};
-  const dhcpVals = dhcpRes?.values ?? dhcpRes ?? {};
   const guestDhcp =
     dhcpVals.guest ??
-    Object.values<any>(dhcpVals).find((d) => d?.['.type'] === 'dhcp' && String(d?.interface ?? '') === 'guest');
-  const rawIp = typeof netVals?.guest?.ipaddr === 'string' ? netVals.guest.ipaddr.split('/')[0].trim() : '';
+    Object.values(dhcpVals).find((d) => d['.type'] === 'dhcp' && String(d.interface ?? '') === 'guest');
+  const guestIp = netVals.guest?.ipaddr;
+  const rawIp = typeof guestIp === 'string' ? (guestIp.split('/')[0] ?? '').trim() : '';
   const suggestedFreeIp = suggestFreeSubnet({ network: netVals, dhcp: {}, wireless: {}, firewall: {} }, 2, ifaceDump);
-  const rawMask = typeof netVals?.guest?.netmask === 'string' && netVals.guest.netmask.trim() ? netVals.guest.netmask.trim() : '255.255.255.0';
+  const guestMask = netVals.guest?.netmask;
+  const rawMask = typeof guestMask === 'string' && guestMask.trim() ? guestMask.trim() : DEFAULT_NETMASK;
   const clash = rawIp
     ? findSubnetClash(rawIp, rawMask, { network: netVals, dhcp: {}, wireless: {}, firewall: {} }, 'guest', ifaceDump)
     : null;
@@ -88,11 +89,11 @@ export async function renumberGuestSubnet(targetIp?: string, client: UbusClient 
   await runWifiNetTx('Guest Wi-Fi', ['network'], async () => {
     const [netVals, ifaceDump] = await Promise.all([
       readUciValues(client, 'network'),
-      client.call<any>('network.interface', 'dump').catch(() => null)
+      callChecked(InterfaceDump, 'network.interface', 'dump', {}, {}, client).catch(() => null)
     ]);
     const ip = chosen || suggestFreeSubnet({ network: netVals, dhcp: {}, wireless: {}, firewall: {} }, 2, ifaceDump);
     chosen = ip;
-    await client.uciSet('network', 'guest', { ipaddr: ip, netmask: '255.255.255.0' });
+    await client.uciSet('network', 'guest', { ipaddr: ip, netmask: DEFAULT_NETMASK });
   }, client);
   return chosen;
 }
@@ -138,7 +139,7 @@ export async function createGuest(
       readUciValues(client, 'dhcp'),
       readUciValues(client, 'firewall'),
       readUciValues(client, 'wireless'),
-      client.call<any>('network.interface', 'dump').catch(() => null),
+      callChecked(InterfaceDump, 'network.interface', 'dump', {}, {}, client).catch(() => null),
       loadWireless(client)
     ]);
 
@@ -155,7 +156,7 @@ export async function createGuest(
         proto: 'static',
         device: 'br-guest',
         ipaddr,
-        netmask: '255.255.255.0'
+        netmask: DEFAULT_NETMASK
       });
     }
     if (!dhcpVals.guest) {
@@ -175,8 +176,8 @@ export async function createGuest(
         forward: 'REJECT'
       });
     }
-    const hasWanFwd = Object.values<any>(fwVals).some(
-      (s) => s?.['.type'] === 'forwarding' && String(s.src ?? '') === 'guest' && String(s.dest ?? '') === 'wan'
+    const hasWanFwd = Object.values(fwVals).some(
+      (s) => s['.type'] === 'forwarding' && String(s.src ?? '') === 'guest' && String(s.dest ?? '') === 'wan'
     );
     if (!hasWanFwd) {
       await client.uciAdd('firewall', 'forwarding', fwVals.guest_wan ? undefined : 'guest_wan', {
@@ -196,8 +197,8 @@ export async function createGuest(
 
     const existing = new Set(Object.keys(wlVals));
     const existingGuestDevs = new Set(
-      Object.values<any>(wlVals)
-        .filter((s) => s?.['.type'] === 'wifi-iface' && String(s.network ?? '') === 'guest')
+      Object.values(wlVals)
+        .filter((s) => s['.type'] === 'wifi-iface' && String(s.network ?? '') === 'guest')
         .map((s) => String(s.device ?? ''))
     );
     let idx = 0;

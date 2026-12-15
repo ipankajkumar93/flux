@@ -1,0 +1,218 @@
+<script lang="ts">
+  // Beacon detail → Admin tab: the beacon's hostname and root password.
+  import { untrack } from 'svelte';
+  import { noteNodeName } from '../../lib/nodeNames';
+  import PasswordInput from '../PasswordInput.svelte';
+  import { loadSystem, saveSystem, setPassword, type SysCfg } from '../../lib/system';
+  import { type ManagedBeacon } from '../../lib/meshSync';
+  import { toast } from '../../lib/toast';
+  import { errorText } from '../../lib/errors';
+  import { getVolatileAuthCreds } from '../../lib/ubus';
+  import { passwordProblem } from '../../lib/validate';
+  import { signInBeacon } from '../../lib/beaconSession';
+  import { bumpDeviceConfig, session } from '../../lib/stores';
+  import type { UbusClient } from '../../lib/ubus';
+
+  interface Props {
+    client: () => UbusClient;
+    beacon: ManagedBeacon;
+    beaconLabel: string;
+    syncBackAfterMutation: (reloadCurrent?: boolean) => Promise<void>;
+    loginUser: string;
+    reloadToken: number;
+  }
+
+  let { client, beacon, beaconLabel, syncBackAfterMutation, loginUser, reloadToken }: Props = $props();
+
+  let adminSys = $state<SysCfg | null>(null);
+  let adminHostname = $state('');
+  let adminOrigHostname = $state('');
+  let adminPw1 = $state('');
+  let adminPw2 = $state('');
+  let loadingAdmin = $state(false);
+  let savingAdmin = $state(false);
+
+  async function loadAdminTab() {
+    loadingAdmin = true;
+    try {
+      adminSys = await loadSystem(client());
+      adminHostname = adminSys.hostname || beaconLabel || 'OpenWrt';
+      adminOrigHostname = adminHostname;
+    } catch (e) {
+      toast(errorText(e, 'Could not load beacon system settings'), 'error');
+    } finally {
+      loadingAdmin = false;
+    }
+  }
+
+  async function saveAdminHostname() {
+    if (!adminSys || $session.readOnly || savingAdmin) return;
+    const h = adminHostname.trim();
+    if (!h || h.length > 63 || !/^[a-zA-Z0-9-]+$/.test(h)) {
+      toast('Hostname must be 1–63 letters, digits, or hyphens.', 'error');
+      return;
+    }
+    savingAdmin = true;
+    try {
+      await saveSystem({ ...adminSys, hostname: h }, client());
+      adminSys.hostname = h;
+      adminOrigHostname = h;
+      noteNodeName(beacon.ip, h); // every screen shows the new name now
+      // Trigger beacon's _ensure_umdns immediately so Gateway discovers the new hostname
+      await client()
+        .call('flux.mesh', 'status', {}, { retries: 0 })
+        .catch(() => {});
+      bumpDeviceConfig();
+      toast(`Renamed beacon to ${h}`, 'success');
+      await syncBackAfterMutation(true);
+    } catch (e) {
+      toast(errorText(e, 'Could not update hostname'), 'error');
+    } finally {
+      savingAdmin = false;
+    }
+  }
+
+  async function saveAdminPassword(syncWithGateway = false) {
+    if ($session.readOnly || savingAdmin) return;
+    const gwCreds = syncWithGateway ? getVolatileAuthCreds() : null;
+    const targetPw = syncWithGateway ? gwCreds?.password || '' : adminPw1;
+    if (syncWithGateway) {
+      if (!targetPw) {
+        toast('Gateway password is no longer in browser memory — enter a password manually.', 'info');
+        return;
+      }
+    } else {
+      const bad = passwordProblem(targetPw, { maxLen: 128, label: 'Beacon password' });
+      if (bad) {
+        toast(bad, 'error');
+        return;
+      }
+      if (adminPw1 !== adminPw2) {
+        toast('Passwords do not match', 'error');
+        return;
+      }
+    }
+    savingAdmin = true;
+    try {
+      await setPassword(targetPw, client());
+      adminPw1 = '';
+      adminPw2 = '';
+      // Refresh in-memory session immediately with the new password
+      await signInBeacon(beacon.ip, loginUser.trim() || 'root', targetPw).catch(() => {});
+      toast(
+        syncWithGateway
+          ? `Synced login password with Gateway on ${beaconLabel}`
+          : `Login password updated on ${beaconLabel}`,
+        'success'
+      );
+    } catch (e) {
+      toast(errorText(e, 'Could not change beacon password'), 'error');
+    } finally {
+      savingAdmin = false;
+    }
+  }
+
+  // Loads when the tab opens, and again whenever the page bumps reloadToken.
+  $effect(() => {
+    void reloadToken;
+    untrack(() => void loadAdminTab());
+  });
+</script>
+
+{#if loadingAdmin}
+  <div class="skel" style="height:120px"></div>
+{:else}
+  <div class="panel" style="box-shadow:none;margin-bottom:16px">
+    <div class="panel-h"><h2>Identity &amp; Hostname</h2></div>
+    <div class="panel-b">
+      <div class="form-row" style="border:0;padding-bottom:8px">
+        <label class="lbl" for="ap-admin-host">
+          Hostname<small>Shown on Beacons list, mDNS, and SSH prompt</small>
+        </label>
+        <div class="ctl" style="display:flex;gap:8px;flex-wrap:wrap;width:100%">
+          <input
+            id="ap-admin-host"
+            type="text"
+            bind:value={adminHostname}
+            placeholder="e.g. office-beacon"
+            style="flex:1 1 200px;min-width:0"
+            disabled={$session.readOnly || savingAdmin}
+          />
+          <button
+            class="btn primary"
+            type="button"
+            disabled={$session.readOnly ||
+              savingAdmin ||
+              !adminHostname.trim() ||
+              adminHostname.trim() === adminOrigHostname}
+            onclick={saveAdminHostname}
+          >
+            {savingAdmin ? 'Applying…' : 'Apply'}
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel" style="box-shadow:none">
+    <div class="panel-h">
+      <h2>Beacon Login Password</h2>
+      {#if getVolatileAuthCreds()?.password && !$session.readOnly}
+        <button
+          class="btn sm"
+          type="button"
+          style="margin-left:auto"
+          disabled={savingAdmin}
+          onclick={() => void saveAdminPassword(true)}
+        >
+          Sync password with Gateway
+        </button>
+      {/if}
+    </div>
+    <div class="panel-b">
+      <p class="hint" style="margin:0 0 12px">
+        Changes the <span class="mono">root</span> Web UI &amp; SSH password on {beaconLabel}. Keeping it identical to
+        your Gateway password enables automatic seamless sign-in across your mesh.
+      </p>
+      <div class="form-row">
+        <label class="lbl" for="ap-pw1">New password</label>
+        <div class="ctl">
+          <PasswordInput
+            id="ap-pw1"
+            bind:value={adminPw1}
+            policy={true}
+            placeholder="Minimum 12 characters"
+            style="width:min(320px,100%);min-width:0"
+            disabled={$session.readOnly || savingAdmin}
+            autocomplete="new-password"
+          />
+        </div>
+      </div>
+      <div class="form-row" style="border:0">
+        <label class="lbl" for="ap-pw2">Confirm password</label>
+        <div class="ctl">
+          <PasswordInput
+            id="ap-pw2"
+            bind:value={adminPw2}
+            placeholder="Repeat password"
+            style="width:min(320px,100%);min-width:0"
+            disabled={$session.readOnly || savingAdmin}
+            autocomplete="new-password"
+          />
+        </div>
+      </div>
+      {#if !$session.readOnly}
+        <div class="form-actions">
+          <button
+            class="btn primary"
+            type="button"
+            disabled={savingAdmin || !adminPw1 || adminPw1 !== adminPw2}
+            onclick={() => void saveAdminPassword(false)}
+          >
+            {savingAdmin ? 'Updating…' : 'Change Password'}
+          </button>
+        </div>
+      {/if}
+    </div>
+  </div>
+{/if}

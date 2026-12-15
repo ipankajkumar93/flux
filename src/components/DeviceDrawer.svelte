@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { EXAMPLE } from '../lib/defaults';
   import { onDestroy } from 'svelte';
   import Icon from './Icon.svelte';
   import Modal from './Modal.svelte';
@@ -419,7 +420,7 @@
               <div>
                 <label class="hint" for="dr-ip" style="display:block;margin-bottom:5px">Static IP address</label>
                 <div style="display:flex;gap:6px">
-                  <input id="dr-ip" type="text" class="mono" bind:value={draftIp} placeholder="192.168.1.50" style="flex:1;min-width:0" on:keydown={(e) => { if (e.key === 'Enter' && draftIp.trim() !== (row?.reservedIp || '')) { e.preventDefault(); void doReserve(); } }} />
+                  <input id="dr-ip" type="text" class="mono" bind:value={draftIp} placeholder={EXAMPLE.hostIp} style="flex:1;min-width:0" on:keydown={(e) => { if (e.key === 'Enter' && draftIp.trim() !== (row?.reservedIp || '')) { e.preventDefault(); void doReserve(); } }} />
                   <button class="btn sm primary" style="min-width:auto;padding:0 12px" type="button" on:click={doReserve} disabled={busy || !gate.ok || draftIp.trim() === (row.reservedIp || '')}>Save</button>
                 </div>
                 {#if row.reserveId}

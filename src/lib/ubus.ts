@@ -8,6 +8,7 @@ export const UBUS_URL = '/ubus';
 const NULL_SESSION = '00000000000000000000000000000000';
 
 // Dev-only mock backend (tree-shaken from production builds).
+import { POLL_MS, TIMEOUT_MS } from './defaults';
 import { get } from 'svelte/store';
 import { MOCK_ENABLED, mockCall } from './mockUbus';
 import { splitHandoff } from './handoff';
@@ -15,7 +16,7 @@ import { t } from './i18n';
 import { session, reloginRequired, routerReachable, stagedCount, externalUciConfigs, rebootingState } from './stores';
 
 const SESSION_KEY = 'flux-session';
-const DEFAULT_TIMEOUT_MS = 15_000;
+const DEFAULT_TIMEOUT_MS: number = TIMEOUT_MS.call;
 
 /**
  * One-time session hand-off after a move to a new origin (HTTP->HTTPS redirect, LAN IP change).
@@ -76,7 +77,7 @@ function syncKeepAlive() {
     if (typeof document !== 'undefined' && document.hidden) return;
     if (sessionId === NULL_SESSION) return;
     void call('session', 'access', {}).catch(() => { /* handled inside denied() */ });
-  }, 180_000);
+  }, POLL_MS.sessionKeepAlive);
 }
 
 function detectReadOnly(acls: Record<string, any> | undefined): boolean {
@@ -792,7 +793,7 @@ export async function uciApplyRollback(timeout = 120, expectIpChange = false) {
   try {
     r = await applyStaged(
       guarded(localRollback, () =>
-        call('uci', 'apply', { rollback: true, timeout: routerTimeout }, expectIpChange ? { timeoutMs: 8000 } : {})
+        call('uci', 'apply', { rollback: true, timeout: routerTimeout }, expectIpChange ? { timeoutMs: TIMEOUT_MS.applyIpChange } : {})
       ),
       expectIpChange
     );
@@ -1117,7 +1118,7 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
       try {
         r = await rApply(
           guarded(remoteRollback, () =>
-            rCall('uci', 'apply', { rollback: true, timeout: routerTimeout }, expectIpChange ? { timeoutMs: 8000 } : {})
+            rCall('uci', 'apply', { rollback: true, timeout: routerTimeout }, expectIpChange ? { timeoutMs: TIMEOUT_MS.applyIpChange } : {})
           ),
           expectIpChange
         );
