@@ -2,7 +2,7 @@
   import { pageMeta } from '../lib/stores';
   import Help from '../components/Help.svelte';
   import LuciMap from '../components/LuciMap.svelte';
-  import { call } from '../lib/ubus';
+  import { execFile, type ExecResult } from '../lib/exec';
   import { isHostnameOrIp } from '../lib/validate';
   import { toast } from '../lib/toast';
 
@@ -75,19 +75,19 @@
         nslookup: { cmds: ['/usr/bin/nslookup', '/bin/nslookup', 'nslookup'], params: [t] }
       };
       const spec = cmdMap[tool];
-      let r: any = null;
+      let r: ExecResult | null = null;
       let lastErr: any = null;
       for (const cmd of spec.cmds) {
         try {
           // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","file","exec",{"command":"/bin/ping","params":["-c","4","-w","6","openwrt.org"]}]}'
-          r = await call<any>('file', 'exec', { command: cmd, params: spec.params }, { timeoutMs: 25_000, retries: 0 });
+          r = await execFile(cmd, spec.params, { timeoutMs: 25_000, retries: 0 });
           break;
         } catch (err) {
           lastErr = err;
         }
       }
       if (!r) throw lastErr ?? new Error('Tool not installed or not permitted in rpcd ACL');
-      exitCode = typeof r.code === 'number' ? r.code : 0;
+      exitCode = r.code ?? -1; // no exit status is not success
       output = [r.stdout, r.stderr].filter(Boolean).join('\n').trim() || 'Completed with no output.';
     } catch (e: any) {
       exitCode = 1;

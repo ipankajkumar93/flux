@@ -1,5 +1,6 @@
 // USB apps: attached storage, safe eject, SMB (ksmbd/samba4), and DLNA (minidlna).
 import { call, uciGet, uciSet, uciAdd, uciDelete } from './ubus';
+import { execFile } from './exec';
 import { applyWithVerifiedConfirm } from './confirm';
 
 export interface UsbMount { device: string; mountpoint: string; fstype: string; }
@@ -111,8 +112,8 @@ export async function setSmb(on: boolean, path: string, id: string | null, serve
     await uciDelete(config, id);
   }
   await applyWithVerifiedConfirm({ configs: [config] });
-  await call('file', 'exec', { command: init, params: [on ? 'restart' : 'reload'] }).catch(() => {});
-  if (on) await call('file', 'exec', { command: init, params: ['enable'] }).catch(() => {});
+  await execFile(init, [on ? 'restart' : 'reload']).catch(() => {});
+  if (on) await execFile(init, ['enable']).catch(() => {});
 }
 
 export async function setDlna(on: boolean, path: string, id: string | null): Promise<void> {
@@ -122,15 +123,15 @@ export async function setDlna(on: boolean, path: string, id: string | null): Pro
   if (id) await uciSet('minidlna', sid, values);
   else await uciAdd('minidlna', 'minidlna', 'config', { enabled: on ? '1' : '0', media_dir: on && path ? [path] : [], friendly_name: 'Flux' });
   await applyWithVerifiedConfirm({ configs: ['minidlna'] });
-  await call('file', 'exec', { command: '/etc/init.d/minidlna', params: [on ? 'restart' : 'stop'] }).catch(() => {});
-  if (on) await call('file', 'exec', { command: '/etc/init.d/minidlna', params: ['enable'] }).catch(() => {});
+  await execFile('/etc/init.d/minidlna', [on ? 'restart' : 'stop']).catch(() => {});
+  if (on) await execFile('/etc/init.d/minidlna', ['enable']).catch(() => {});
 }
 
 export async function ejectMount(mountpoint: string): Promise<void> {
   if (!/^\/(mnt|media)\/[a-zA-Z0-9._-]+$/.test(mountpoint)) throw new Error('Unsafe mountpoint');
   // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","file","exec",{"command":"/bin/umount","params":["/mnt/usb"]}]}'
-  const r = await call<any>('file', 'exec', { command: '/bin/umount', params: [mountpoint] }, { retries: 0 });
-  if (r && typeof r.code === 'number' && r.code !== 0) {
-    throw new Error(text(r.stderr) || 'Drive is busy');
+  const r = await execFile('/bin/umount', [mountpoint], { retries: 0 });
+  if (!r.ok) {
+    throw new Error(r.stderr.trim() || 'Drive is busy');
   }
 }

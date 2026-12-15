@@ -1,5 +1,6 @@
 // UPnP / NAT-PMP (miniupnpd) + active lease table.
 import { call, uciGet, uciSet, uciAdd } from './ubus';
+import { execOk } from './exec';
 import { applyWithVerifiedConfirm } from './confirm';
 import { resolveWanSection } from './wan';
 
@@ -90,8 +91,7 @@ export async function saveUpnp(state: UpnpState): Promise<void> {
   await applyWithVerifiedConfirm({ configs: ['upnpd'] });
   try {
     for (const action of state.enabled ? ['restart', 'enable'] : ['stop']) {
-      const r = await call<{ code?: number }>('file', 'exec', { command: '/etc/init.d/miniupnpd', params: [action] });
-      if (r && typeof r.code === 'number' && r.code !== 0) throw new Error(`${action} exited with ${r.code}`);
+      await execOk('/etc/init.d/miniupnpd', [action]);
     }
   } catch (e) {
     throw Object.assign(new Error(`Settings saved, but the UPnP service could not be ${state.enabled ? 'started' : 'stopped'}: ${e instanceof Error ? e.message : String(e)}`), { cause: e });

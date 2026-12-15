@@ -1,4 +1,5 @@
 import { defaultUbusClient, type UbusClient } from './ubus';
+import { execFile } from './exec';
 import { getWan, type WanStatus } from './net';
 import { isHostnameOrIp, isIfname, isIntIn, isIpv4, isIpv6, isMac, isNetmask, prefixToMask } from './validate';
 import { findSubnetClash } from './segmentsModel';
@@ -244,9 +245,8 @@ export async function reconnectWan(iface?: string, client: UbusClient = defaultU
 
 export async function testWanPing(host = '1.1.1.1', client: UbusClient = defaultUbusClient): Promise<{ ok: boolean; output: string }> {
   if (!isHostnameOrIp(host)) throw new Error('Invalid host or IP');
-  const r = await client.call<any>('file', 'exec', { command: 'ping', params: ['-c', '3', '-w', '5', host.trim()] }, { timeoutMs: 12_000, retries: 0 });
-  const output = String(r?.stdout || r?.stderr || '').trim();
-  return { ok: r?.code === 0, output };
+  const r = await execFile('ping', ['-c', '3', '-w', '5', host.trim()], { timeoutMs: 12_000, retries: 0 }, client);
+  return { ok: r.ok, output: (r.stdout || r.stderr).trim() };
 }
 
 export async function getWanLive(client: UbusClient = defaultUbusClient): Promise<WanStatus> {

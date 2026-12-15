@@ -1,6 +1,7 @@
 // Package + firmware + storage space + install/remove/upgrade via apk (OpenWrt 25.12+).
 import { defaultUbusClient, UbusError, type UbusClient } from './ubus';
 import { isPkgName } from './validate';
+import { execFile } from './exec';
 import { t } from './i18n';
 import { GATEWAY_ONLY_PAGES } from './nav';
 
@@ -87,10 +88,8 @@ type ExecResult = { ok: boolean; out: string; unknown?: boolean };
 
 async function exec(command: string, params: string[], timeoutMs = 45_000, client: UbusClient = defaultUbusClient): Promise<ExecResult> {
   try {
-    const r = await client.call<any>('file', 'exec', { command, params }, { timeoutMs, retries: 0 });
-    const ok = r?.code === 0; // a reply without a numeric code is not a success (C-75)
-    const out = [r?.stdout, r?.stderr].filter(Boolean).join('\n').trim();
-    return { ok, out };
+    const r = await execFile(command, params, { timeoutMs, retries: 0 }, client);
+    return { ok: r.ok, out: [r.stdout, r.stderr].filter(Boolean).join('\n').trim() };
   } catch (e: any) {
     // No answer / timeout: apk may still be running on the router, so the outcome is unknown, not failed.
     const unknown = e instanceof UbusError && (e.code === 7 || e.code === -1);

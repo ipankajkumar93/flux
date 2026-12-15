@@ -133,6 +133,9 @@ const STATUS = [
   'NO_DATA', 'PERMISSION_DENIED', 'TIMEOUT', 'NOT_SUPPORTED', 'UNKNOWN', 'CONNECTION_FAILED'
 ];
 
+/** Flux-side code (not a ubus status): the reply arrived but had the wrong shape (see schemas.ts). -1 = transport. */
+export const UBUS_MALFORMED = -2;
+
 export class UbusError extends Error {
   constructor(public code: number, message: string) {
     super(message);
@@ -1158,7 +1161,9 @@ export async function firewallApply(rollback = false, timeout = 120, client: Ubu
     await applyWithVerifiedConfirm({ client, configs: ['firewall', 'network', 'dhcp'], timeout: Math.min(timeout, 90) });
   }
   try {
-    await client.call('file', 'exec', { command: '/etc/init.d/firewall', params: ['reload'] });
+    // Lazy import (exec.ts depends on this module). A non-zero exit is a failed reload too.
+    const { execOk } = await import('./exec');
+    await execOk('/etc/init.d/firewall', ['reload'], {}, client);
   } catch (e) {
     throw new Error(`Settings saved, but the firewall service did not reload: ${(e as Error).message}`);
   }

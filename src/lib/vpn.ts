@@ -1,5 +1,6 @@
 // VPN: WireGuard (server wizard, peer QR/keys, live telemetry, client), OpenVPN, and PBR policy routing.
 import { defaultUbusClient, firewallApply, type UbusClient } from './ubus';
+import { execFile } from './exec';
 import { applyWithVerifiedConfirm } from './confirm';
 import { stageWanZone, resolveWanZoneName } from './firewall';
 import { generateWgKeypair } from './wgKeys';
@@ -53,10 +54,9 @@ async function readWgDump(client: UbusClient = defaultUbusClient): Promise<Map<s
   const map = new Map<string, WgDumpIface>();
   try {
     // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","file","exec",{"command":"/usr/bin/wg","params":["show","all","dump"]}]}'
-    const r = await client.call<any>('file', 'exec', { command: '/usr/bin/wg', params: ['show', 'all', 'dump'] }, { retries: 0 }).catch(() =>
-      client.call<any>('file', 'exec', { command: 'wg', params: ['show', 'all', 'dump'] }, { retries: 0 })
-    );
-    const out = String(r?.stdout ?? '');
+    const dump = ['show', 'all', 'dump'];
+    const r = await execFile('/usr/bin/wg', dump, { retries: 0 }, client).catch(() => execFile('wg', dump, { retries: 0 }, client));
+    const out = r.stdout;
     for (const line of out.split('\n')) {
       const cols = line.split('\t');
       if (cols.length === 5) {

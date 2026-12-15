@@ -6,6 +6,7 @@ import { getClients, kickWifiClient, type Client, type Band, type DeviceKind } f
 import type { ParentalRule } from './parental';
 import type { BandwidthLimit } from './bandwidth';
 import { isMac } from './validate';
+import { execOk } from './exec';
 import { internetRule, loadUpstreamZone } from './controlPlacement';
 
 const BLOCK_PREFIX = 'Block:';
@@ -233,10 +234,7 @@ export async function setBlocked(
 }
 
 async function execOnce(command: string, params: string[], client: UbusClient = defaultUbusClient): Promise<void> {
-  const r = await client.call<any>('file', 'exec', { command, params });
-  if (r && typeof r.code === 'number' && r.code !== 0) {
-    throw new Error(text(r.stderr) || `exit ${r.code}`);
-  }
+  await execOk(command, params, {}, client);
 }
 
 /** Bridge device of the LAN interface (`br-lan` unless the user renamed/moved it). */

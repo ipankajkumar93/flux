@@ -1,5 +1,6 @@
 // Router startup services via ubus `rc` (rc.list / rc.init) + Cron tasks.
 import { call, defaultUbusClient, UbusError, type UbusClient } from './ubus';
+import { execFile } from './exec';
 
 export interface RcService {
   name: string;
@@ -258,8 +259,8 @@ export async function editCrontab(edit: (current: string) => string): Promise<vo
   }
   const content = edit(current);
   await call('file', 'write', { path: CRON_PATH, data: content, mode: 0o600 });
-  await call('file', 'exec', { command: '/etc/init.d/cron', params: ['enable'] }).catch(() => {});
-  await call('file', 'exec', { command: '/etc/init.d/cron', params: ['restart'] }).catch(() => {});
+  await execFile('/etc/init.d/cron', ['enable']).catch(() => {});
+  await execFile('/etc/init.d/cron', ['restart']).catch(() => {});
 }
 
 /**

@@ -1,6 +1,7 @@
 // Firmware upgrade, backup/restore (cgi-backup + cgi-io), keep-list, ASU check, and factory reset.
 import { get } from 'svelte/store';
 import { call, getSession } from './ubus';
+import { execFile, type ExecResult } from './exec';
 import { getBoard } from './net';
 import { capabilities, hasUbusMethod } from './capabilities';
 import { rebootingState } from './stores';
@@ -65,10 +66,8 @@ export async function downloadBackup(): Promise<void> {
   const b = await getBoard().catch(() => ({ hostname: 'router' } as any));
 
   // Prefer LuCI's native /cgi-bin/cgi-backup when present; fallback to sysupgrade + cgi-download.
-  let made = false;
   try {
-    const r = await call<any>('file', 'exec', { command: 'sysupgrade', params: ['-b', BACKUP_PATH] });
-    made = !r || typeof r.code !== 'number' || r.code === 0;
+    const made = (await execFile('sysupgrade', ['-b', BACKUP_PATH])).ok;
     if (made) {
       const body = new URLSearchParams({ sessionid: getSession(), path: BACKUP_PATH, filename: 'backup.tar.gz' });
       const res = await fetch('/cgi-bin/cgi-download', { method: 'POST', body });
@@ -92,7 +91,8 @@ export async function downloadBackup(): Promise<void> {
     if (e?.message === 'cgi-io missing') throw e;
   } finally {
     // The archive holds the router's secrets (keys, Wi-Fi passwords): never leave it in /tmp (C-74).
-    if (made) await call('file', 'exec', { command: 'rm', params: ['-f', BACKUP_PATH] }).catch(() => {});
+    // Always, also after a failed/unclear run: a partial archive may exist, and rm -f of nothing is harmless.
+    await execFile('rm', ['-f', BACKUP_PATH]).catch(() => {});
   }
   throw new Error('Could not create backup');
 }
@@ -107,14 +107,12 @@ export async function restoreBackup(file: File): Promise<void> {
   const up = await fetch('/cgi-bin/cgi-upload', { method: 'POST', body: fd });
   if (up.status === 404) throw new Error('cgi-io missing');
   if (!up.ok) throw new Error(`upload failed (HTTP ${up.status})`);
-  const r = await call<any>('file', 'exec', { command: 'sysupgrade', params: ['-r', path] });
-  if (r && typeof r.code === 'number' && r.code !== 0) {
-    throw new Error(String(r.stderr || `restore exited ${r.code}`));
+  const r = await execFile('sysupgrade', ['-r', path]);
+  if (!r.ok) {
+    throw new Error(r.stderr.trim() || `restore exited ${r.code ?? 'without a status'}`);
   }
   rebootingState.set({ active: true, startedAt: Date.now(), reason: 'Restoring settings & rebooting…' });
-  await call('system', 'reboot', {}).catch(() =>
-    call('file', 'exec', { command: '/sbin/reboot' }).catch(() => {})
-  );
+  await call('system', 'reboot', {}).catch(() => execFile('/sbin/reboot').catch(() => {}));
 }
 
 export async function loadKeepList(): Promise<string> {
@@ -158,11 +156,12 @@ export async function factoryReset(): Promise<void> {
   if (await hasAclAccess('file', '/sbin/firstboot -r -y', 'exec')) {
     rebootingState.set({ active: true, startedAt: Date.now(), reason: 'Resetting router to factory defaults…' });
     try {
-      const r2 = await call<any>('file', 'exec', { command: '/sbin/firstboot', params: ['-r', '-y'] }, { timeoutMs: 60_000, retries: 0 });
-      if (r2 && typeof r2.code === 'number' && r2.code !== 0) {
+      const r2 = await execFile('/sbin/firstboot', ['-r', '-y'], { timeoutMs: 60_000, retries: 0 });
+      if (!r2.ok) {
+        // Fail safe: without a clean exit, do not go on as if the reset happened.
         rebootingState.set({ active: false, startedAt: 0, reason: '' });
-        const detail = String(r2.stderr || r2.stdout || '').trim();
-        throw new Error(detail ? `Factory reset failed: ${detail}` : `Factory reset failed (exit ${r2.code})`);
+        const detail = (r2.stderr || r2.stdout).trim();
+        throw new Error(detail ? `Factory reset failed: ${detail}` : `Factory reset failed (exit ${r2.code ?? 'unknown'})`);
       }
       return;
     } catch (e: any) {
@@ -174,10 +173,9 @@ export async function factoryReset(): Promise<void> {
 
   // Fallback for rpcd ACLs (like flux.json) that grant /sbin/firstboot -y instead of rpc-sys.factory.
   // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","file","exec",{"command":"/sbin/firstboot","params":["-y"]}]}'
-  const runFirstboot = (command: string) =>
-    call<any>('file', 'exec', { command, params: ['-y'] }, { timeoutMs: 60_000, retries: 0 });
+  const runFirstboot = (command: string) => execFile(command, ['-y'], { timeoutMs: 60_000, retries: 0 });
 
-  let res: any;
+  let res: ExecResult;
   try {
     res = await runFirstboot('/sbin/firstboot');
   } catch (e: any) {
@@ -194,15 +192,13 @@ export async function factoryReset(): Promise<void> {
       throw new Error(e?.message || 'Factory reset was rejected or timed out');
     }
   }
-  if (res && typeof res.code === 'number' && res.code !== 0) {
-    const detail = String(res.stderr || res.stdout || '').trim();
-    throw new Error(detail ? `Factory reset failed: ${detail}` : `Factory reset failed (exit ${res.code})`);
+  if (!res.ok) {
+    const detail = (res.stderr || res.stdout).trim();
+    throw new Error(detail ? `Factory reset failed: ${detail}` : `Factory reset failed (exit ${res.code ?? 'unknown'})`);
   }
 
   rebootingState.set({ active: true, startedAt: Date.now(), reason: 'Resetting router to factory defaults…' });
-  await call('system', 'reboot', {}, { retries: 0 }).catch(() =>
-    call('file', 'exec', { command: '/sbin/reboot' }, { retries: 0 }).catch(() => {})
-  );
+  await call('system', 'reboot', {}, { retries: 0 }).catch(() => execFile('/sbin/reboot', undefined, { retries: 0 }).catch(() => {}));
 }
 
 /** Browser-side check against OpenWrt's Attended Sysupgrade overview JSON. */

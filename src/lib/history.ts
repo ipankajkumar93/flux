@@ -6,6 +6,7 @@
 import { call, findExternalUciChanges, uciAdd, uciApply, uciDelete, uciGet, uciRevert, uciSet } from './ubus';
 import { getWan, getClients, type Client } from './net';
 import { isIfname } from './validate';
+import { execFile } from './exec';
 
 export interface UsagePoint { label: string; rx: number; tx: number; }
 
@@ -39,11 +40,7 @@ const num = (v: unknown): number => {
 
 async function execRaw(command: string, params: string[]): Promise<{ ok: boolean; code: number | null; stdout: string; stderr: string }> {
   try {
-    const r = await call<any>('file', 'exec', { command, params });
-    const code = typeof r?.code === 'number' ? r.code : null;
-    const stdout = String(r?.stdout ?? '');
-    const stderr = String(r?.stderr ?? '');
-    return { ok: code === null || code === 0, code, stdout, stderr };
+    return await execFile(command, params); // shared rule: only exit code 0 is success
   } catch {
     return { ok: false, code: null, stdout: '', stderr: '' };
   }

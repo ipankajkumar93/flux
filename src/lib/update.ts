@@ -13,6 +13,7 @@
 import { pollUntil } from './poll';
 import { derived, get, writable } from 'svelte/store';
 import { defaultUbusClient, type UbusClient } from './ubus';
+import { execFile } from './exec';
 import { autoAuthenticateBeacons, getBeaconAuthState, getBeaconClient } from './beaconSession';
 import { rebootingState, session } from './stores';
 
@@ -36,9 +37,8 @@ export interface UpdateCheck {
 
 interface Exec { code: number; stdout: string; stderr: string; }
 async function run(command: string, params: string[], timeoutMs = 15_000, client: UbusClient = defaultUbusClient): Promise<Exec> {
-  const r = await client.call<any>('file', 'exec', { command, params }, { timeoutMs });
-  // A reply without a numeric code is not a success.
-  return { code: typeof r?.code === 'number' ? r.code : -1, stdout: String(r?.stdout ?? ''), stderr: String(r?.stderr ?? '') };
+  const r = await execFile(command, params, { timeoutMs }, client);
+  return { code: r.code ?? -1, stdout: r.stdout, stderr: r.stderr }; // no exit status is not success
 }
 
 // `apk list --installed` -> "flux-full-0.1.16-r1 noarch {flux} (GPL-3.0-or-later) [installed]"

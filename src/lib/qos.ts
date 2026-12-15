@@ -5,6 +5,7 @@
 // the wrong queue. If sqm-scripts isn't installed the read fails and we report
 // it unavailable.
 import { call, uciGet, uciAdd, uciSet, uciDelete } from './ubus';
+import { execOk } from './exec';
 import { applyWithVerifiedConfirm } from './confirm';
 import { getWan, getDevices } from './net';
 
@@ -138,8 +139,7 @@ export async function saveQos(q: QosQueue): Promise<void> {
   await applyWithVerifiedConfirm({ configs: ['sqm'] });
   // Restart the shaper so the new rates take effect immediately.
   try {
-    const r = await call<{ code?: number }>('file', 'exec', { command: '/etc/init.d/sqm', params: ['restart'] });
-    if (r && typeof r.code === 'number' && r.code !== 0) throw new Error(`exit ${r.code}`);
+    await execOk('/etc/init.d/sqm', ['restart']);
   } catch (e) {
     throw Object.assign(new Error(`Settings saved, but the sqm service did not restart: ${e instanceof Error ? e.message : String(e)}`), { cause: e });
   }

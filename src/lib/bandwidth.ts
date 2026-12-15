@@ -2,6 +2,7 @@
 // and /etc/config/flux (`config bw_limit` sections) on the router that forwards the device's
 // traffic (lib/controlPlacement.ts). Requires no extra packages.
 import { defaultUbusClient, firewallApply, type UbusClient } from './ubus';
+import { execOk } from './exec';
 import { isIpv4, isMac } from './validate';
 
 export const BANDWIDTH_NFT_PATH = '/etc/nftables.d/flux-bw.nft';
@@ -131,7 +132,7 @@ async function syncNftAndFirewall(
   if (hasUciChange) await firewallApply(false, 120, client);
   await client.call('file', 'write', { path: BANDWIDTH_NFT_PATH, data: nftData });
   try {
-    await client.call('file', 'exec', { command: '/etc/init.d/firewall', params: ['reload'] });
+    await execOk('/etc/init.d/firewall', ['reload'], {}, client);
   } catch (e) {
     throw Object.assign(new Error(`Limit saved, but the firewall service did not reload: ${(e as Error).message}`), { cause: e });
   }

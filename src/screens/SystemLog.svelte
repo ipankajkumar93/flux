@@ -2,6 +2,7 @@
   import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy, tick } from 'svelte';
   import { call } from '../lib/ubus';
+  import { execFile } from '../lib/exec';
   import { getLog, LOG_LEVELS, logLevelClass, logTimeMs, formatClock, type LogEntry } from '../lib/net';
   import Icon from '../components/Icon.svelte';
   import AutoRefreshBadge from '../components/AutoRefreshBadge.svelte';
@@ -45,10 +46,8 @@
     loading = true;
     try {
       // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","file","exec",{"command":"/bin/dmesg","params":[]}]}'
-      const r = await call<any>('file', 'exec', { command: '/bin/dmesg', params: [] }, { retries: 0 }).catch(() =>
-        call<any>('file', 'exec', { command: 'dmesg', params: [] }, { retries: 0 })
-      );
-      dmesgLines = String(r?.stdout || '').split('\n').filter(Boolean).slice(-300);
+      const r = await execFile('/bin/dmesg', [], { retries: 0 }).catch(() => execFile('dmesg', [], { retries: 0 }));
+      dmesgLines = r.stdout.split('\n').filter(Boolean).slice(-300);
       error = '';
     } catch { error = 'Could not read kernel log (dmesg).'; }
     finally { loading = false; }

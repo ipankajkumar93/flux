@@ -2,7 +2,8 @@
 // balancing. This is a *simplified* front-end — saving rewrites a clean,
 // known-good mwan3 config for the two chosen interfaces. Degrades to "not
 // installed" when mwan3 is absent.
-import { call, uciGet, uciSet, uciAdd, uciDelete, UbusError } from './ubus';
+import { uciGet, uciSet, uciAdd, uciDelete, UbusError } from './ubus';
+import { execOk } from './exec';
 import { isIpv4, isIpv6 } from './validate';
 import { applyWithVerifiedConfirm } from './confirm';
 
@@ -188,7 +189,7 @@ export async function saveDualWan(
   await applyWithVerifiedConfirm({ configs: ['mwan3', 'network'] });
   // The config is applied and confirmed; a failed restart is reported instead of swallowed (C-20).
   const warnings: string[] = [];
-  await call('file', 'exec', { command: '/etc/init.d/mwan3', params: ['restart'] }).catch((e) => {
+  await execOk('/etc/init.d/mwan3', ['restart']).catch((e: unknown) => {
     warnings.push(`mwan3 did not restart (${(e as Error)?.message || 'no answer'}); restart it from Services.`);
   });
   return warnings;

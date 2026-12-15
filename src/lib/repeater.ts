@@ -2,6 +2,7 @@
 // client"): the router connects to that Wi-Fi on a `wwan` network (DHCP) and
 // shares it with everything behind it through NAT, exactly like a wired WAN.
 import { call, uciGet, uciSet, uciAdd, uciDelete, uciApplyRollback, uciRevert, findExternalUciChanges } from './ubus';
+import { execOk } from './exec';
 import { loadWireless, keyProblem } from './wireless';
 import { wirelessStatus } from './net';
 import { stageWanZone } from './firewall';
@@ -112,7 +113,7 @@ export async function joinNetwork(n: ScanResult, key: string): Promise<{ warning
   }
   // The rollback window is open now, so the caller MUST start the Keep/Revert prompt: a reload
   // failure is reported as a warning there instead of throwing past it (C-24).
-  const warning = await call('file', 'exec', { command: '/etc/init.d/firewall', params: ['reload'] }).then(
+  const warning = await execOk('/etc/init.d/firewall', ['reload']).then(
     () => '',
     (e: unknown) => `Joined, but the firewall did not reload (${e instanceof Error ? e.message : String(e)}). Clients may not reach the internet until it does.`
   );

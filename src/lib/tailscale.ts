@@ -3,7 +3,7 @@
 // read from `tailscale status --json`; up/down toggle the connection. Logging
 // in is interactive (Tailscale prints an auth URL you open in a browser), so we
 // surface that URL rather than trying to complete auth from the router.
-import { call, UbusError } from './ubus';
+import { execErrorText, execFile } from './exec';
 
 export interface TsPeer {
   name: string;
@@ -33,18 +33,10 @@ interface ExecResult { code: number; stdout: string; stderr: string; }
 /** Runs the command; on a ubus-level failure returns a string explaining it instead. */
 async function exec(command: string, params: string[]): Promise<ExecResult | string> {
   try {
-    const r = await call<any>('file', 'exec', { command, params });
-    return {
-      code: typeof r?.code === 'number' ? r.code : 0,
-      stdout: String(r?.stdout ?? ''),
-      stderr: String(r?.stderr ?? '')
-    };
+    const r = await execFile(command, params);
+    return { code: r.code ?? -1, stdout: r.stdout, stderr: r.stderr }; // no exit status is not success
   } catch (e) {
-    const code = e instanceof UbusError ? e.code : -1;
-    if (code === 4) return `The \`${command}\` command was not found on the router (rpcd looks in /usr/sbin, /usr/bin, /sbin, /bin).`;
-    if (code === 6) return `The router's access rules (rpcd ACL) do not allow running \`${command}\`. Reinstall or update the flux package.`;
-    if (code === 7) return `\`${command}\` did not respond in time.`;
-    return `Could not run \`${command}\`: ${(e as Error).message}`;
+    return execErrorText(command, e);
   }
 }
 

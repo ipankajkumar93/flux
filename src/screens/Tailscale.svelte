@@ -6,7 +6,7 @@
   import Icon from '../components/Icon.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import { loadTailscale, tailscaleUp, tailscaleDown, type TsStatus } from '../lib/tailscale';
-  import { call } from '../lib/ubus';
+  import { execOk } from '../lib/exec';
   import { toast } from '../lib/toast';
   import { session } from '../lib/stores';
   import { registerUnsavedGuard } from '../lib/unsaved';
@@ -48,9 +48,8 @@
       if (advertiseSubnet.trim()) params.push(`--advertise-routes=${advertiseSubnet.trim()}`);
       if (exitNode) params.push('--advertise-exit-node');
       else params.push('--advertise-exit-node=false');
-      await call('file', 'exec', { command: '/usr/sbin/tailscale', params }, { retries: 0 }).catch(() =>
-        call('file', 'exec', { command: '/usr/bin/tailscale', params }, { retries: 0 })
-      );
+      // A non-zero exit is a failure too (was ignored).
+      await execOk('/usr/sbin/tailscale', params, { retries: 0 }).catch(() => execOk('/usr/bin/tailscale', params, { retries: 0 }));
       advertiseSubnet = ''; exitNode = false;
       toast('Tailscale options updated');
       return true;

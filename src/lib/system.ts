@@ -1,4 +1,5 @@
 import { call, callBatch, defaultUbusClient, setVolatileGatewayPassword, uciGet, uciSet, uciAdd, uciDelete, uciApply, uciApplyRollback, UbusError, type UbusClient } from './ubus';
+import { execFile } from './exec';
 import { rebootingState } from './stores';
 import { applyWithVerifiedConfirm } from './confirm';
 import { editCrontab, replaceMarkedCronLines } from './services';
@@ -49,7 +50,7 @@ export async function reboot(reason = 'Rebooting router…', client: UbusClient 
   } catch (e) {
     // Fallback only when system.reboot itself is missing or denied (3 method not found, 4 not found, 6 denied).
     if (e instanceof UbusError && [3, 4, 6].includes(e.code)) {
-      await client.call('file', 'exec', { command: '/sbin/reboot' }, { retries: 0 });
+      await execFile('/sbin/reboot', undefined, { retries: 0 }, client);
       showOverlay();
       return;
     }
@@ -265,7 +266,7 @@ export async function setHttpsRedirect(on: boolean): Promise<void> {
   }
   await uciSet('uhttpd', 'main', { redirect_https: on ? '1' : '0' });
   await uciApplyRollback(120);
-  await call('file', 'exec', { command: '/etc/init.d/uhttpd', params: ['reload'] }).catch(() => {});
+  await execFile('/etc/init.d/uhttpd', ['reload']).catch(() => {});
 }
 
 export type NetdevMode =
@@ -857,5 +858,5 @@ export async function setDefaultPage(on: boolean): Promise<void> {
     await uciDelete('uhttpd', 'main', 'index_page').catch(() => {});
   }
   await applyWithVerifiedConfirm({ configs: ['uhttpd'] });
-  await call('file', 'exec', { command: '/etc/init.d/uhttpd', params: ['reload'] }).catch(() => {});
+  await execFile('/etc/init.d/uhttpd', ['reload']).catch(() => {});
 }

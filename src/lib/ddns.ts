@@ -2,6 +2,7 @@
 // IP. Each entry is a `config service` in /etc/config/ddns. If ddns-scripts
 // isn't installed the config read fails and we report it as unavailable.
 import { call, uciGet, uciAdd, uciSet, uciDelete, UbusError } from './ubus';
+import { execOk } from './exec';
 import { applyWithVerifiedConfirm } from './confirm';
 import { resolveWanSection } from './wan';
 import { isHostnameOrIp, isIpv4, isIpv6, isSafeUciText } from './validate';
@@ -95,7 +96,7 @@ export async function loadDdns(): Promise<DdnsState> {
 /** Reloads ddns after the config is saved; a failure is returned as a warning, not swallowed (C-20). */
 async function reload(): Promise<string[]> {
   const warnings: string[] = [];
-  await call('file', 'exec', { command: '/etc/init.d/ddns', params: ['reload'] }).catch((e) => {
+  await execOk('/etc/init.d/ddns', ['reload']).catch((e: unknown) => {
     warnings.push(`The DDNS service did not reload (${(e as Error)?.message || 'no answer'}); restart it from Services.`);
   });
   return warnings;
