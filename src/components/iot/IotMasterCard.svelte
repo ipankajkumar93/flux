@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Subnet-conflict notice and the IoT Wi-Fi master switch with Delete SSID.
   import type { IotNet, IotPolicy } from '../../lib/iot';
   import { session } from '../../lib/stores';
@@ -23,12 +24,12 @@
 {#if policy.subnetClash}
   <div class="caution" style="max-width:720px;margin-bottom:16px;justify-content:space-between;flex-wrap:wrap;gap:12px">
     <span>
-      <b>Subnet conflict:</b> IoT Wi-Fi (<span class="mono">{policy.subnetIp}/24</span>) overlaps
+      <b>{tr('common.subnetConflict', 'Subnet conflict:')}</b> {tr('iotMasterCard.iotWiFi', 'IoT Wi-Fi (')}<span class="mono">{policy.subnetIp}/24</span>{tr('iotMasterCard.overlaps', ') overlaps')}
       <span class="mono">{policy.subnetClash}</span>.
     </span>
     {#if !$session.readOnly && policy.suggestedFreeIp}
       <button class="btn sm primary" type="button" disabled={busy} onclick={onMoveSubnet}>
-        Move to {policy.suggestedFreeIp}/24
+        {tr('iotMasterCard.moveTo24', 'Move to {suggestedFreeIp}/24', { suggestedFreeIp: policy.suggestedFreeIp })}
       </button>
     {/if}
   </div>
@@ -41,8 +42,8 @@
       </span>
       <div>
         <h2 style="margin:0;font-size:15.5px;font-weight:700">
-          IoT Wi-Fi <Help
-            text="Turns 2.4 GHz IoT Wi-Fi on or turns all IoT bands off. Optional 5 GHz keeps its own switch below."
+          {tr('common.iotWiFi', 'IoT Wi-Fi')} <Help
+            text={tr('iotMasterCard.turns24GhzIot', 'Turns 2.4 GHz IoT Wi-Fi on or turns all IoT bands off. Optional 5 GHz keeps its own switch below.')}
           />
         </h2>
         <div class="hint" style="margin-top:2px">
@@ -51,8 +52,8 @@
       </div>
     </div>
     <div class="master-toggle-ctl">
-      <span class="statechip {enabledCount > 0 ? 'st-ok' : 'st-sched'}">{enabledCount > 0 ? 'Active' : 'Off'}</span>
-      <label class="toggle" aria-label="Enable IoT Wi-Fi">
+      <span class="statechip {enabledCount > 0 ? 'st-ok' : 'st-sched'}">{enabledCount > 0 ? tr('common.active', 'Active') : tr('common.off', 'Off')}</span>
+      <label class="toggle" aria-label={tr('iotMasterCard.enableIotWiFi', 'Enable IoT Wi-Fi')}>
         <input
           type="checkbox"
           checked={enabledCount > 0}
@@ -62,7 +63,7 @@
         <span class="track"></span><span class="knob"></span>
       </label>
       {#if !$session.readOnly}
-        <button class="btn sm danger" type="button" disabled={busy} onclick={onDelete}>Delete SSID</button>
+        <button class="btn sm danger" type="button" disabled={busy} onclick={onDelete}>{tr('common.deleteSsid', 'Delete SSID')}</button>
       {/if}
     </div>
   </div>

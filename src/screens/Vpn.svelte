@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   import { WG_DEFAULT_PEER_IP, WG_DEFAULT_SUBNET } from '../lib/defaults';
   import { pageMeta } from '../lib/stores';
   import Modal from '../components/Modal.svelte';
@@ -83,7 +84,7 @@
       ifaces = ifs;
       error = '';
     } catch {
-      error = 'Could not read the VPN configuration.';
+      error = tr('vpn.couldNotReadTheVpn', 'Could not read the VPN configuration.');
     } finally {
       loading = false;
     }
@@ -115,7 +116,7 @@
 
   async function setupWgServer() {
     if (!isIntIn(srvPort, 1, 65535)) {
-      toast('Port must be 1–65535', 'error');
+      toast(tr('vpn.portMustBe165535', 'Port must be 1–65535'), 'error');
       return;
     }
     await wrap(async () => {
@@ -134,7 +135,7 @@
 
   async function addWgPeer(w: WgIface) {
     if (!pKey) {
-      toast('Generate or paste a public key', 'error');
+      toast(tr('vpn.generateOrPasteAPublic', 'Generate or paste a public key'), 'error');
       return;
     }
     const conf = peerConfigFor(w, generatedPriv, pIp, wanIp);
@@ -147,7 +148,7 @@
 
   async function addClient() {
     if (!cConfig.trim()) {
-      toast('Paste or import a config', 'error');
+      toast(tr('vpn.pasteOrImportAConfig', 'Paste or import a config'), 'error');
       return;
     }
     const name = cName || 'VPN connection';
@@ -200,7 +201,7 @@
   <div>
     <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
-    <p>Host a WireGuard server with QR code sharing, connect out to a VPN provider, or route specific devices.</p>
+    <p>{tr('vpn.hostAWireguardServerWith', 'Host a WireGuard server with QR code sharing, connect out to a VPN provider, or route specific devices.')}</p>
   </div>
 </div>
 
@@ -214,21 +215,21 @@
 {:else if error}
   <div class="panel">
     <div class="panel-b" style="text-align:center;padding:40px">
-      <p style="color:var(--crit);margin:0 0 14px">{error}</p>
-      <button class="btn primary" onclick={load}>Retry</button>
+      <p style="color:var(--crit-text);margin:0 0 14px">{error}</p>
+      <button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button>
     </div>
   </div>
 {:else}
   <div class="seg">
-    <button class:active={section === 'server'} onclick={() => (section = 'server')}>Server · let devices in</button>
-    <button class:active={section === 'client'} onclick={() => (section = 'client')}>Client · connect out</button>
-    <button class:active={section === 'routing'} onclick={() => (section = 'routing')}>VPN Routing</button>
+    <button class:active={section === 'server'} onclick={() => (section = 'server')}>{tr('vpn.serverLetDevicesIn', 'Server · let devices in')}</button>
+    <button class:active={section === 'client'} onclick={() => (section = 'client')}>{tr('vpn.clientConnectOut', 'Client · connect out')}</button>
+    <button class:active={section === 'routing'} onclick={() => (section = 'routing')}>{tr('vpn.vpnRouting', 'VPN Routing')}</button>
   </div>
 
   {#if section === 'server'}
     <div class="seg" style="margin-bottom:16px">
-      <button class:active={serverProto === 'wireguard'} onclick={() => (serverProto = 'wireguard')}>WireGuard</button>
-      <button class:active={serverProto === 'openvpn'} onclick={() => (serverProto = 'openvpn')}>OpenVPN</button>
+      <button class:active={serverProto === 'wireguard'} onclick={() => (serverProto = 'wireguard')}>{tr('vpn.wireguard', 'WireGuard')}</button>
+      <button class:active={serverProto === 'openvpn'} onclick={() => (serverProto = 'openvpn')}>{tr('vpn.openvpn', 'OpenVPN')}</button>
     </div>
 
     {#if serverProto === 'wireguard'}
@@ -280,8 +281,8 @@
 
 <Modal
   open={!!qrConfig}
-  title="Scan WireGuard Client Config"
-  confirmLabel="Done"
+  title={tr('vpn.scanWireguardClientConfig', 'Scan WireGuard Client Config')}
+  confirmLabel={tr('common.done', 'Done')}
   onConfirm={() => {
     qrConfig = '';
   }}
@@ -290,8 +291,8 @@
   }}
 >
   <div style="display:grid;justify-items:center;gap:12px;padding:6px 0">
-    <QrCode value={qrConfig} size={200} label="WireGuard client QR code" />
-    <button class="btn sm" type="button" onclick={() => downloadConf(qrConfig)}>Download .conf file</button>
-    <div class="hint">Scan in the WireGuard mobile app. The private key is shown only once.</div>
+    <QrCode value={qrConfig} size={200} label={tr('vpn.wireguardClientQrCode', 'WireGuard client QR code')} />
+    <button class="btn sm" type="button" onclick={() => downloadConf(qrConfig)}>{tr('vpn.downloadConfFile', 'Download .conf file')}</button>
+    <div class="hint">{tr('vpn.scanInTheWireguardMobile', 'Scan in the WireGuard mobile app. The private key is shown only once.')}</div>
   </div>
 </Modal>

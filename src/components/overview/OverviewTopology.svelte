@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Overview: live topology. Internet → this router → one hub per client band (+ Beacons); a tapped hub
   // expands into its devices or nodes. Selecting Internet, the router or a node fills the detail panel;
   // a device opens the device drawer.
@@ -78,7 +79,7 @@
 
 <div class="panel">
   <div class="panel-h" style="flex-wrap:wrap;gap:8px">
-    <h2>Topology</h2>
+    <h2>{tr('overviewTopology.topology', 'Topology')}</h2>
     <div style="display:flex;align-items:center;gap:8px;margin-left:auto">
       <AutoRefreshBadge
         intervalMs={TOPOLOGY_POLL_MS}
@@ -89,20 +90,20 @@
       <button
         class="btn sm"
         type="button"
-        aria-label="Refresh topology"
-        title="Refresh topology"
+        aria-label={tr('overviewTopology.refreshTopology', 'Refresh topology')}
+        title={tr('overviewTopology.refreshTopology', 'Refresh topology')}
         disabled={refreshing}
         onclick={onRefresh}
       >
         <span class="topo-refresh-ic" class:spinning={refreshing}>
           <Icon name="i-refresh" size={14} />
         </span>
-        Refresh
+        {tr('common.refresh', 'Refresh')}
       </button>
     </div>
   </div>
   <div class="mapwrap">
-    <svg class="topo" viewBox="0 0 {VW} {svgH}" role="img" aria-label="Network topology">
+    <svg class="topo" viewBox="0 0 {VW} {svgH}" role="img" aria-label={tr('overviewTopology.networkTopology', 'Network topology')}>
       <line class="link ilink" x1="400" y1="94" x2="400" y2="165" stroke-width="2.5" />
       {#each topoHubs as h, i (h.key)}
         <path
@@ -146,7 +147,7 @@
         onclick={() => (selected = 'internet')}
         onkeydown={(e) => onKey(e, () => (selected = 'internet'))}
       >
-        <text x="400" y="22" text-anchor="middle" font-size="12">Internet</text>
+        <text x="400" y="22" text-anchor="middle" font-size="12">{tr('common.internet', 'Internet')}</text>
         <circle class="nbg" cx="400" cy="64" r="30" />
         <use class="inet-ic" href="#d-cloud" x="384" y="48" width="32" height="32" />
       </g>
@@ -213,7 +214,7 @@
               {b.name}
             </text>
             <text x={dx} y={dy + 51} text-anchor="middle" font-size="9.5" fill="var(--muted)">
-              {b.mode === 'monitor' ? 'Monitored' : 'Adopted'} · {beaconLinkText(b, formatPortSpeed)}
+              {b.mode === 'monitor' ? tr('overviewTopology.monitored', 'Monitored') : tr('overviewTopology.adopted', 'Adopted')} · {beaconLinkText(b, formatPortSpeed)}
             </text>
           </g>
         {/each}
@@ -242,14 +243,14 @@
       {/if}
     </svg>
     <div class="legend">
-      <span><i class="lg" style="background:var(--accent)"></i> 5 GHz</span>
-      <span><i class="lg" style="background:var(--band-24)"></i> 2.4 GHz</span>
-      <span><i class="lg" style="background:var(--band-wired)"></i> Wired</span>
+      <span><i class="lg" style="background:var(--accent)"></i> {tr('overviewTopology.5Ghz', '5 GHz')}</span>
+      <span><i class="lg" style="background:var(--band-24)"></i> {tr('overviewTopology.24Ghz', '2.4 GHz')}</span>
+      <span><i class="lg" style="background:var(--band-wired)"></i> {tr('overviewTopology.wired', 'Wired')}</span>
       {#if fleetBeacons.length}
-        <span><i class="lg" style="background:var(--band-beacon)"></i> Beacons</span>
-        <span><i class="lg lg-dash" aria-hidden="true"></i> Wireless</span>
+        <span><i class="lg" style="background:var(--band-beacon)"></i> {tr('overviewTopology.beacons', 'Beacons')}</span>
+        <span><i class="lg lg-dash" aria-hidden="true"></i> {tr('overviewTopology.wireless', 'Wireless')}</span>
       {/if}
-      <span style="opacity:.8">{expandedBand ? 'Tap a hub to collapse' : 'Tap a hub to expand'}</span>
+      <span style="opacity:.8">{expandedBand ? tr('overviewTopology.tapAHubToCollapse', 'Tap a hub to collapse') : tr('overviewTopology.tapAHubToExpand', 'Tap a hub to expand')}</span>
     </div>
   </div>
 </div>

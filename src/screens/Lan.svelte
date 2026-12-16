@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   import { DEFAULT_NETMASK } from '../lib/defaults';
   import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
@@ -118,7 +119,7 @@
       if (first && !d.ifaces.some((i) => i.name === routeDraft.iface)) routeDraft.iface = first.name;
       error = '';
     } catch {
-      error = 'Could not read the LAN configuration.';
+      error = tr('lan.couldNotReadTheLan', 'Could not read the LAN configuration.');
     } finally {
       loading = false;
     }
@@ -224,9 +225,9 @@
       await interfaceAction(name, action, { confirmedLosingAccess });
       stopIfaceTarget = '';
       ifaces = await loadInterfaces().catch(() => ifaces);
-      toast(`Interface "${name}" updated`);
+      toast(tr('lan.interfaceUpdated', 'Interface "{name}" updated', { name }));
     } catch {
-      toast(`Could not ${action} interface "${name}"`, 'error');
+      toast(tr('lan.couldNotInterface', 'Could not {action} interface "{name}"', { action, name }), 'error');
     } finally {
       busy = false;
     }
@@ -236,10 +237,10 @@
     busy = true;
     try {
       await reserveIp(l.mac, l.ip, l.hostname || l.mac, null);
-      toast(`Fixed IP ${l.ip} saved`);
+      toast(tr('lan.fixedIpSaved', 'Fixed IP {ip} saved', { ip: l.ip }));
       await load();
     } catch {
-      toast('Could not save fixed IP', 'error');
+      toast(tr('lan.couldNotSaveFixedIp', 'Could not save fixed IP'), 'error');
     } finally {
       busy = false;
     }
@@ -258,11 +259,11 @@
     busy = true;
     try {
       await saveDnsCfg({ ...dns, servers });
-      toast('DNS settings saved');
+      toast(tr('lan.dnsSettingsSaved', 'DNS settings saved'));
       await load();
       return true;
     } catch {
-      toast('Could not save DNS settings', 'error');
+      toast(tr('lan.couldNotSaveDnsSettings', 'Could not save DNS settings'), 'error');
       return false;
     } finally {
       busy = false;
@@ -315,16 +316,16 @@
   <div>
     <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
-    <p>Your home network IP range, active DHCP leases, local DNS names, VLANs, and routes.</p>
+    <p>{tr('lan.yourHomeNetworkIpRange', 'Your home network IP range, active DHCP leases, local DNS names, VLANs, and routes.')}</p>
   </div>
 </div>
 
 <div class="seg" role="tablist">
-  <button class:active={tab === 'ip'} onclick={() => selectTab('ip')}>IP &amp; DHCP</button>
-  <button class:active={tab === 'ifaces'} onclick={() => selectTab('ifaces')}>Interfaces ({ifaces.length})</button>
-  <button class:active={tab === 'leases'} onclick={() => selectTab('leases')}>Active Leases ({leases.length})</button>
-  <button class:active={tab === 'dns'} onclick={() => selectTab('dns')}>DNS &amp; Local Names</button>
-  <button class:active={tab === 'adv'} onclick={() => selectTab('adv')}>Ports &amp; Routes</button>
+  <button class:active={tab === 'ip'} onclick={() => selectTab('ip')}>{tr('lan.ipDhcp', 'IP & DHCP')}</button>
+  <button class:active={tab === 'ifaces'} onclick={() => selectTab('ifaces')}>{tr('lan.interfaces', 'Interfaces ({count})', { count: ifaces.length })}</button>
+  <button class:active={tab === 'leases'} onclick={() => selectTab('leases')}>{tr('lan.activeLeases', 'Active Leases ({count})', { count: leases.length })}</button>
+  <button class:active={tab === 'dns'} onclick={() => selectTab('dns')}>{tr('lan.dnsLocalNames', 'DNS & Local Names')}</button>
+  <button class:active={tab === 'adv'} onclick={() => selectTab('adv')}>{tr('lan.portsRoutes', 'Ports & Routes')}</button>
 </div>
 
 {#if loading}
@@ -337,8 +338,8 @@
 {:else if error || !cfg}
   <div class="panel">
     <div class="panel-b" style="text-align:center;padding:40px">
-      <p style="color:var(--crit);margin:0 0 14px">{error}</p>
-      <button class="btn primary" onclick={load}>Retry</button>
+      <p style="color:var(--crit-text);margin:0 0 14px">{error}</p>
+      <button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button>
     </div>
   </div>
 {:else if tab === 'ip'}
@@ -400,9 +401,9 @@
 
 <Modal
   open={!!stopIfaceTarget}
-  title="Stop '{stopIfaceTarget}' interface?"
+  title={tr('lan.stopInterface2', 'Stop \'{stopIfaceTarget}\' interface?', { stopIfaceTarget })}
   message={t('iface.stopMgmtNeedsConfirm', { name: stopIfaceTarget })}
-  confirmLabel="Stop interface"
+  confirmLabel={tr('lan.stopInterface', 'Stop interface')}
   danger={true}
   {busy}
   onConfirm={() => {

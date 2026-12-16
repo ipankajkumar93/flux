@@ -1,4 +1,5 @@
 // Package + firmware + storage space + install/remove/upgrade via apk (OpenWrt 25.12+).
+import { tr } from './i18n';
 import { defaultUbusClient, UbusError, type UbusClient } from './ubus';
 import { isPkgName } from './validate';
 import { execFile } from './exec';
@@ -94,7 +95,7 @@ async function exec(command: string, params: string[], timeoutMs = 45_000, clien
   } catch (e) {
     // No answer / timeout: apk may still be running on the router, so the outcome is unknown, not failed.
     const unknown = e instanceof UbusError && (e.code === 7 || e.code === -1);
-    return { ok: false, out: errorText(e, 'Execution failed'), ...(unknown ? { unknown } : {}) };
+    return { ok: false, out: errorText(e, tr('software.executionFailed', 'Execution failed')), ...(unknown ? { unknown } : {}) };
   }
 }
 
@@ -176,7 +177,7 @@ async function settleInstalled(name: string, wantInstalled: boolean, opts: PollO
 
 export async function installPackage(_pm: 'apk' = 'apk', name: string, client: UbusClient = defaultUbusClient, opts: PollOpts = {}): Promise<{ ok: boolean; log: string }> {
   const clean = name.trim();
-  if (!isPkgName(clean)) throw new Error('Invalid package name');
+  if (!isPkgName(clean)) throw new Error(tr('software.invalidPackageName', 'Invalid package name'));
   const r = await exec('apk', ['add', clean], 60_000, client);
   if (r.unknown && await settleInstalled(clean, true, opts, client)) return { ok: true, log: `${clean} installed.` };
   return { ok: r.ok, log: r.out };
@@ -193,7 +194,7 @@ export function isEssentialPackage(name: string): boolean {
 
 export async function removePackage(_pm: 'apk' = 'apk', name: string, client: UbusClient = defaultUbusClient, opts: PollOpts = {}): Promise<{ ok: boolean; log: string }> {
   const clean = name.trim();
-  if (!isPkgName(clean)) throw new Error('Invalid package name');
+  if (!isPkgName(clean)) throw new Error(tr('software.invalidPackageName', 'Invalid package name'));
   if (isEssentialPackage(clean)) throw new Error(t('pkg.essential', { name: clean }));
   const r = await exec('apk', ['del', clean], 45_000, client);
   if (r.unknown && await settleInstalled(clean, false, opts, client)) return { ok: true, log: `${clean} removed.` };

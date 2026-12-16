@@ -21,7 +21,7 @@
     } catch (e) {
       // eslint-disable-next-line svelte/no-dom-manipulating -- same mount point; fixed text, no plugin data
       container.innerHTML =
-        '<div class="panel"><div class="panel-b" style="color:var(--crit)">This plugin failed to render.</div></div>';
+        '<div class="panel"><div class="panel-b" style="color:var(--crit-text)">This plugin failed to render.</div></div>';
       console.warn('[flux] plugin mount error:', p.id, e);
     }
   }

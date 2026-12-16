@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   import { onDestroy } from 'svelte';
   import { pageMeta, session } from '../lib/stores';
   import Modal from '../components/Modal.svelte';
@@ -69,7 +70,7 @@
       draft = draftAfterLoad(draft, hwList, hints, list, devs);
       error = '';
     } catch {
-      error = 'Could not read LED configuration from the router.';
+      error = tr('leds.couldNotReadLedConfiguration', 'Could not read LED configuration from the router.');
     } finally {
       loading = false;
     }
@@ -100,7 +101,7 @@
     busy = true;
     try {
       await saveLed($state.snapshot(led));
-      toast(`LED "${led.name || led.sysfs}" updated`);
+      toast(tr('leds.ledUpdated', 'LED "{sysfs}" updated', { sysfs: led.name || led.sysfs }));
       await load();
       return true;
     } catch (e) {
@@ -118,7 +119,7 @@
       toast(on ? 'Status LEDs turned on' : 'Status LEDs turned off (Night mode)');
       await load();
     } catch {
-      toast('Could not update LEDs', 'error');
+      toast(tr('leds.couldNotUpdateLeds', 'Could not update LEDs'), 'error');
     } finally {
       busy = false;
     }
@@ -144,7 +145,7 @@
         delayon: d.delayOn,
         delayoff: d.delayOff
       });
-      toast(`LED rule "${d.name.trim() || d.sysfs.trim()}" added`);
+      toast(tr('leds.ledRuleAdded', 'LED rule "{v}" added', { v: d.name.trim() || d.sysfs.trim() }));
       draft = { ...draft, name: '', sysfs: '', interval: '', mode: [] };
       showAdd = false;
       await load();
@@ -162,10 +163,10 @@
     busy = true;
     try {
       await deleteLed(target.id);
-      toast(`Removed LED rule "${target.name}"`, 'info');
+      toast(tr('leds.removedLedRule', 'Removed LED rule "{name}"', { name: target.name }), 'info');
       await load();
     } catch {
-      toast(`Could not remove LED rule "${target.name}"`, 'error');
+      toast(tr('leds.couldNotRemoveLedRule', 'Could not remove LED rule "{name}"', { name: target.name }), 'error');
     } finally {
       busy = false;
     }
@@ -210,16 +211,16 @@
   <div>
     <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
-    <p>Control router indicator LEDs, Night Mode, network activity triggers, and blink timers.</p>
+    <p>{tr('leds.controlRouterIndicatorLedsNight', 'Control router indicator LEDs, Night Mode, network activity triggers, and blink timers.')}</p>
   </div>
   {#if !$session.readOnly}
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       {#if leds.length}
-        <button class="btn" type="button" onclick={() => toggleAll(false)} disabled={busy}>Turn all LEDs off</button>
-        <button class="btn" type="button" onclick={() => toggleAll(true)} disabled={busy}>Turn LEDs on</button>
+        <button class="btn" type="button" onclick={() => toggleAll(false)} disabled={busy}>{tr('leds.turnAllLedsOff', 'Turn all LEDs off')}</button>
+        <button class="btn" type="button" onclick={() => toggleAll(true)} disabled={busy}>{tr('leds.turnLedsOn', 'Turn LEDs on')}</button>
       {/if}
       <button class="btn primary" type="button" onclick={() => (showAdd = !showAdd)} disabled={busy}>
-        {showAdd ? 'Close form' : '+ Add LED rule'}
+        {showAdd ? tr('leds.closeForm', 'Close form') : tr('leds.addLedRule', '+ Add LED rule')}
       </button>
     </div>
   {/if}
@@ -235,8 +236,8 @@
 {:else if error}
   <div class="panel">
     <div class="panel-b" style="text-align:center;padding:40px">
-      <p style="color:var(--crit);margin:0 0 14px">{error}</p>
-      <button class="btn primary" onclick={load}>Retry</button>
+      <p style="color:var(--crit-text);margin:0 0 14px">{error}</p>
+      <button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button>
     </div>
   </div>
 {:else}
@@ -260,13 +261,13 @@
     <div class="panel" style="max-width:820px">
       <div class="panel-b">
         <p style="margin:0 0 8px;font-weight:600">
-          No LED rules yet: the router's lights follow their factory behaviour.
+          {tr('leds.noLedRulesYetThe', 'No LED rules yet: the router\'s lights follow their factory behaviour.')}
         </p>
         <p class="hint" style="margin:0">
           {#if $session.readOnly}
-            Switch to an administrator account to add or modify LED triggers.
+            {tr('leds.switchToAnAdministratorAccount', 'Switch to an administrator account to add or modify LED triggers.')}
           {:else}
-            Press <b>+ Add LED rule</b> to set a light to Always on, Off (Night Mode), Heartbeat, Blink, or Network activity.
+            {tr('common.press', 'Press')} <b>{tr('leds.addLedRule', '+ Add LED rule')}</b> {tr('leds.toSetALightTo', 'to set a light to Always on, Off (Night Mode), Heartbeat, Blink, or Network activity.')}
           {/if}
         </p>
       </div>
@@ -303,11 +304,11 @@
 
 <Modal
   open={!!deleteTarget}
-  title="Remove LED rule?"
+  title={tr('leds.removeLedRule', 'Remove LED rule?')}
   message={deleteTarget
     ? `Remove "${deleteTarget.name}" (${deleteTarget.sysfs || deleteTarget.id}) from /etc/config/system?`
     : ''}
-  confirmLabel="Remove"
+  confirmLabel={tr('common.remove', 'Remove')}
   danger={true}
   {busy}
   onCancel={() => (deleteTarget = null)}

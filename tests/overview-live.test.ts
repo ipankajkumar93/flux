@@ -2,12 +2,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { readSource } from './helpers/source';
+import { readSource, untr } from './helpers/source';
 import { getDeviceCounters } from '../src/lib/net';
 import { mockCall } from '../src/lib/mockUbus';
 import { createMockRouter, ubusError } from './helpers/mockRouter';
 
-const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const read = (p: string) => untr(readFileSync(new URL(`../${p}`, import.meta.url), 'utf8'));
 
 test('getDeviceCounters reads ONE device via network.device status {name}', async () => {
   const router = createMockRouter({

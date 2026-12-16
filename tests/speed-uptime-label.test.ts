@@ -6,5 +6,5 @@ import { readSource } from './helpers/source';
 test('Overview Internet card links to "Speed & Uptime", not the old "Downtime & Speed Log"', () => {
   const src = readSource('src/screens/NetworkMap.svelte');
   assert.doesNotMatch(src, /Downtime &amp; Speed Log/);
-  assert.match(src, /go\('speedlog'\)\}>Speed &amp; Uptime ›</);
+  assert.match(src, /go\('speedlog'\)\}>Speed (?:&amp;|&) Uptime ›</);
 });

@@ -1,4 +1,6 @@
 // Router startup services via ubus `rc` (rc.list / rc.init) + Cron tasks.
+import { tr } from './i18n';
+import { isDenied, isNotPresent } from './errors';
 import { call, defaultUbusClient, UbusError, type UbusClient } from './ubus';
 import { execFile } from './exec';
 import { RcList, ServiceList, callChecked, readFileText } from './schemas';
@@ -69,7 +71,9 @@ export async function listServices(client: UbusClient = defaultUbusClient): Prom
     }
     out.sort((a, b) => Number(!!b.desc) - Number(!!a.desc) || a.name.localeCompare(b.name));
     return { available: true, services: out };
-  } catch {
+  } catch (e) {
+    // Only a missing or ACL-refused `rc` object means "not available"; any other failure is an error (Retry) (U-X5).
+    if (!isNotPresent(e) && !isDenied(e)) throw e;
     return { available: false, services: [] };
   }
 }
@@ -150,7 +154,7 @@ export function serviceActionTookEffect(action: RcAction, svc: RcService | undef
 }
 
 export async function runServiceAction(name: string, action: RcAction, client: UbusClient = defaultUbusClient): Promise<void> {
-  if (!/^[a-zA-Z0-9._-]+$/.test(name)) throw new Error('Invalid service name');
+  if (!/^[a-zA-Z0-9._-]+$/.test(name)) throw new Error(tr('services.invalidServiceName', 'Invalid service name'));
   const risk = serviceActionRisk(name, action);
   if (risk.blocked) throw new Error(risk.blocked);
   // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","rc","init",{"name":"dnsmasq","action":"restart"}]}'

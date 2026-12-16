@@ -1,4 +1,5 @@
 // Wireless config read/write via uci + iwinfo freqlist/countrylist.
+import { tr } from './i18n';
 import { defaultUbusClient, type UbusClient } from './ubus';
 import { wirelessStatus } from './net';
 import {
@@ -298,7 +299,7 @@ async function runWirelessTx(fn: () => Promise<void>, client: UbusClient = defau
   // before the try so a refusal does not revert those foreign edits.
   const external = await client.findExternalUciChanges(['wireless']);
   if (Object.keys(external).length) {
-    throw new Error('Pending uncommitted Wi-Fi changes exist outside Flux. Review or revert them in LuCI before applying Wi-Fi settings.');
+    throw new Error(tr('wireless.pendingUncommittedWiFiChanges', 'Pending uncommitted Wi-Fi changes exist outside Flux. Review or revert them in LuCI before applying Wi-Fi settings.'));
   }
   try {
     await fn();
@@ -376,7 +377,7 @@ export async function saveWireless(
   const tp = r.txpower.trim();
   const maxAllowed = r.txpowerOptions.length ? r.txpowerOptions[r.txpowerOptions.length - 1]!.dbm : 30 /* length checked */;
   if (tp && (!/^\d+$/.test(tp) || Number(tp) > maxAllowed)) {
-    throw new Error(`Transmit power must be a whole number from 0 to ${maxAllowed} dBm (or Driver default).`);
+    throw new Error(tr('wireless.transmitPowerMustBeA', 'Transmit power must be a whole number from 0 to {maxAllowed} dBm (or Driver default).', { maxAllowed }));
   }
   const radioBad = radioProblem(r);
   if (radioBad) throw new Error(radioBad);
@@ -394,7 +395,7 @@ export async function saveWireless(
     // page loaded. With a baseline, only the fields the user actually changed are written, so a
     // value committed meanwhile (e.g. in LuCI) is not overwritten by the stale load-time snapshot.
     const fresh = await getUciConfig('wireless', client);
-    if (fresh[r.id]?.['.type'] !== 'wifi-device') throw new Error(`Radio ${r.id} no longer exists. Reload the page.`);
+    if (fresh[r.id]?.['.type'] !== 'wifi-device') throw new Error(tr('wireless.radioNoLongerExistsReload', 'Radio {id} no longer exists. Reload the page.', { id: r.id }));
     const changed = (k: 'disabled' | 'channel' | 'htmode' | 'country' | 'txpower'): boolean =>
       !origRadio || String(r[k]).trim() !== String(origRadio[k]).trim();
     if (!radioOnly) {
@@ -434,7 +435,7 @@ export async function addSsidToRadio(
   band: WBand = '?',
   client: UbusClient = defaultUbusClient
 ): Promise<void> {
-  if (!isSsidValid(ssid)) throw new Error('Wi-Fi name must be 1–32 bytes.');
+  if (!isSsidValid(ssid)) throw new Error(tr('wireless.wiFiNameMustBe', 'Wi-Fi name must be 1–32 bytes.'));
   const bad = keyProblem(encryption, key, band);
   if (bad) throw new Error(bad);
   const clearKey = encryption === 'none' || encryption === 'owe';
@@ -498,7 +499,7 @@ export async function stagePrimarySsidAcrossRadios(
   allRadios?: WifiRadio[],
   client: UbusClient = defaultUbusClient
 ): Promise<void> {
-  if (!isSsidValid(ssid)) throw new Error('Wi-Fi name must be 1–32 bytes.');
+  if (!isSsidValid(ssid)) throw new Error(tr('wireless.wiFiNameMustBe', 'Wi-Fi name must be 1–32 bytes.'));
   const bad = keyProblem(encryption, key);
   if (bad) throw new Error(bad);
 
@@ -572,12 +573,12 @@ export async function addSharedSsidAcrossRadios(
   key: string,
   client: UbusClient = defaultUbusClient
 ): Promise<void> {
-  if (!isSsidValid(ssid)) throw new Error('Wi-Fi name must be 1–32 bytes.');
+  if (!isSsidValid(ssid)) throw new Error(tr('wireless.wiFiNameMustBe', 'Wi-Fi name must be 1–32 bytes.'));
   const bad = keyProblem(encryption, key);
   if (bad) throw new Error(bad);
   const collision = radios.find((r) => r.ssids.some((x) => x.ssid === ssid));
   if (collision) {
-    throw new Error(`A Wi-Fi network named "${ssid}" already exists on ${collision.bandLabel}. Choose a different name or edit it below.`);
+    throw new Error(tr('wireless.aWiFiNetworkNamed', 'A Wi-Fi network named "{ssid}" already exists on {bandLabel}. Choose a different name or edit it below.', { ssid, bandLabel: collision.bandLabel }));
   }
   await runWirelessTx(async () => {
     const allocName = await makeWifinetAllocator(client);
@@ -596,7 +597,7 @@ export async function updateSharedSsidAcrossRadios(
   key: string,
   client: UbusClient = defaultUbusClient
 ): Promise<void> {
-  if (!isSsidValid(ssid)) throw new Error('Wi-Fi name must be 1–32 bytes.');
+  if (!isSsidValid(ssid)) throw new Error(tr('wireless.wiFiNameMustBe', 'Wi-Fi name must be 1–32 bytes.'));
   const bad = keyProblem(encryption, key);
   if (bad) throw new Error(bad);
   await runWirelessTx(async () => {
@@ -930,10 +931,10 @@ export function keyProblem(encryption: string, key: string, band: WBand = '?', e
 
 export function pwStrength(k: string): { label: string; color: string } {
   const chk = inspectPassword(k, { maxLen: 63 });
-  if (chk.disallowedHint) return { label: 'Invalid char', color: 'var(--crit)' };
-  if (!chk.valid) return { label: 'Weak', color: 'var(--crit)' };
-  if (k.length < 12) return { label: 'Fair', color: 'var(--warn)' };
-  return { label: 'Strong', color: 'var(--good)' };
+  if (chk.disallowedHint) return { label: 'Invalid char', color: 'var(--crit-text)' };
+  if (!chk.valid) return { label: 'Weak', color: 'var(--crit-text)' };
+  if (k.length < 12) return { label: 'Fair', color: 'var(--warn-text)' };
+  return { label: 'Strong', color: 'var(--good-text)' };
 }
 
 /**

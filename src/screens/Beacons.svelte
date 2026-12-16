@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   import { onMount, onDestroy } from 'svelte';
   import Icon from '../components/Icon.svelte';
   import BeaconsInfoPanel from '../components/beacons/BeaconsInfoPanel.svelte';
@@ -85,11 +86,11 @@
 
   function openManage(n: MeshNode) {
     if (isAgent) {
-      toast('Only the Gateway can manage other routers in the network.', 'info');
+      toast(tr('beacons.onlyTheGatewayCanManage', 'Only the Gateway can manage other routers in the network.'), 'info');
       return;
     }
     if (!n.ip) {
-      toast('Beacon has no IP address yet', 'error');
+      toast(tr('beacons.beaconHasNoIpAddress', 'Beacon has no IP address yet'), 'error');
       return;
     }
     managedBeacon = managedFromNode(n, n.ip);
@@ -142,7 +143,7 @@
       meshInfo = infoRes ?? {};
       let nextNodes = Array.isArray(nodesRes?.nodes) ? nodesRes.nodes : hasLoadedOnce ? meshNodes : [];
       if (nodesRes === null && forceRefresh && !silent) {
-        toast('Beacon scan timed out — keeping previous list', 'info');
+        toast(tr('beacons.beaconScanTimedOutKeeping', 'Beacon scan timed out — keeping previous list'), 'info');
       }
       if (forceRefresh && meshStatus?.role !== 'agent' && nextNodes.length > 0) {
         nextNodes = await enrichLivePeerHostnames(nextNodes);
@@ -224,7 +225,7 @@
   <div>
     <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
-    <p>Centralized management, adoption, and health monitoring for all access points across your network.</p>
+    <p>{tr('beacons.centralizedManagementAdoptionAndHealth', 'Centralized management, adoption, and health monitoring for all access points across your network.')}</p>
   </div>
 </div>
 

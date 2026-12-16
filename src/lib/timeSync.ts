@@ -1,4 +1,5 @@
 // Mandatory router clock verification, browser clock sanity guard, and Gateway NTP/timezone alignment.
+import { tr } from './i18n';
 import { call, callBatch, defaultUbusClient, uciCommit, uciSet, type UbusClient, type UbusError } from './ubus';
 import { applyWithVerifiedConfirm } from './confirm';
 import { BoardInfo, ClockReply, UciChanges, UciConfigReply, callChecked, getUciConfig, parseOrNull, type UciSection } from './schemas';
@@ -113,7 +114,7 @@ export async function ensureRouterClockSynced(opts: EnsureClockOptions = {}): Pr
   try {
     state = await readRouterTimeState(callFn);
   } catch (e) {
-    return { status: 'error', message: errorText(e, 'Could not read router clock.') };
+    return { status: 'error', message: errorText(e, tr('timeSync.couldNotReadRouterClock', 'Could not read router clock.')) };
   }
 
   if (!state.needsSync && !opts.referenceEpochSec) {
@@ -194,10 +195,10 @@ export async function ensureRouterClockSynced(opts: EnsureClockOptions = {}): Pr
 
 /** Enable Gateway's built-in sysntpd LAN server (`system.ntp.enable_server='1'`) safely with rollback. */
 export async function enableGatewayNtpServer(readOnly = false): Promise<void> {
-  if (readOnly) throw new Error('Read-only session cannot change NTP settings.');
+  if (readOnly) throw new Error(tr('timeSync.readOnlySessionCannotChange', 'Read-only session cannot change NTP settings.'));
   const ch = await callChecked(UciChanges, 'uci', 'changes', {}, { retries: 0 }).catch(() => ({ changes: {} as Record<string, unknown[]> }));
   if (ch.changes.system?.length) {
-    throw new Error('Pending edits exist in System settings (e.g. from LuCI). Apply or revert them first.');
+    throw new Error(tr('timeSync.pendingEditsExistInSystem', 'Pending edits exist in System settings (e.g. from LuCI). Apply or revert them first.'));
   }
   await uciSet('system', 'ntp', { enabled: '1', enable_server: '1' });
   await uciCommit('system');
@@ -215,12 +216,12 @@ export async function configureBeaconTimeAndCountry(opts: {
   const ch = await callChecked(UciChanges, 'uci', 'changes', {}, { retries: 0 }, client).catch(() => ({ changes: {} as Record<string, unknown[]> }));
   for (const cfg of ['system', 'wireless']) {
     if (ch.changes[cfg]?.length) {
-      throw new Error(`Uncommitted changes exist in ${cfg} (e.g. from LuCI). Commit or discard them first.`);
+      throw new Error(tr('timeSync.uncommittedChangesExistInE', 'Uncommitted changes exist in {cfg} (e.g. from LuCI). Commit or discard them first.', { cfg }));
     }
   }
   // A failed read must abort: treating it as "no servers" would overwrite the beacon's own NTP list.
   const sysVals = await getUciConfig('system', client).catch((e: unknown) => {
-    throw new Error(`Could not read the system settings on the beacon${e instanceof Error && e.message ? `: ${e.message}` : ''}. Nothing was changed.`);
+    throw new Error(tr('timeSync.couldNotReadTheSystem', 'Could not read the system settings on the beacon{v}. Nothing was changed.', { v: e instanceof Error && e.message ? `: ${e.message}` : '' }));
   });
   const sysSec = Object.entries(sysVals).find(([, s]) => s['.type'] === 'system')?.[0] || '@system[0]';
   const ntpSec = sysVals.ntp ? 'ntp' : (Object.entries(sysVals).find(([, s]) => s['.type'] === 'timeserver')?.[0] || 'ntp');
@@ -233,7 +234,7 @@ export async function configureBeaconTimeAndCountry(opts: {
   let wUci: Record<string, UciSection> = {};
   if (opts.applyCountry) {
     wUci = await getUciConfig('wireless', client).catch((e: unknown) => {
-      throw new Error(`Could not read the Wi-Fi settings on the beacon${e instanceof Error && e.message ? `: ${e.message}` : ''}. Nothing was changed.`);
+      throw new Error(tr('timeSync.couldNotReadTheWi', 'Could not read the Wi-Fi settings on the beacon{v}. Nothing was changed.', { v: e instanceof Error && e.message ? `: ${e.message}` : '' }));
     });
   }
   await client.uciSet('system', ntpSec, { enabled: '1', server: nextServers });

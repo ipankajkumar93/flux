@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // LAN → DNS & Local Names: dnsmasq resolver options, local hostnames and CNAME aliases.
   import Help from '../Help.svelte';
   import DnsPresetPicker from '../DnsPresetPicker.svelte';
@@ -44,7 +45,7 @@
 
   async function addDomain() {
     if (!isHostnameOrIp(drafts.domName) || !isIpv4(drafts.domIp)) {
-      toast('Enter a valid hostname and IPv4 address', 'error');
+      toast(tr('lanDnsTab.enterAValidHostnameAnd', 'Enter a valid hostname and IPv4 address'), 'error');
       return;
     }
     busy = true;
@@ -52,10 +53,10 @@
       await addLocalDomain(drafts.domName, drafts.domIp);
       drafts.domName = '';
       drafts.domIp = '';
-      toast('Local hostname added');
+      toast(tr('lanDnsTab.localHostnameAdded', 'Local hostname added'));
       await onChanged();
     } catch {
-      toast('Could not add hostname', 'error');
+      toast(tr('lanDnsTab.couldNotAddHostname', 'Could not add hostname'), 'error');
     } finally {
       busy = false;
     }
@@ -63,7 +64,7 @@
 
   async function addCname() {
     if (!isHostnameOrIp(drafts.cnAlias) || !isHostnameOrIp(drafts.cnTarget)) {
-      toast('Enter valid alias and target hostnames', 'error');
+      toast(tr('lanDnsTab.enterValidAliasAndTarget', 'Enter valid alias and target hostnames'), 'error');
       return;
     }
     busy = true;
@@ -71,10 +72,10 @@
       await addLocalCname(drafts.cnAlias, drafts.cnTarget);
       drafts.cnAlias = '';
       drafts.cnTarget = '';
-      toast('CNAME alias added');
+      toast(tr('lanDnsTab.cnameAliasAdded', 'CNAME alias added'));
       await onChanged();
     } catch {
-      toast('Could not add CNAME', 'error');
+      toast(tr('lanDnsTab.couldNotAddCname', 'Could not add CNAME'), 'error');
     } finally {
       busy = false;
     }
@@ -84,10 +85,10 @@
     busy = true;
     try {
       await deleteDhcpSection(id);
-      toast('Entry removed', 'info');
+      toast(tr('lanDnsTab.entryRemoved', 'Entry removed'), 'info');
       await onChanged();
     } catch {
-      toast('Could not remove entry', 'error');
+      toast(tr('lanDnsTab.couldNotRemoveEntry', 'Could not remove entry'), 'error');
     } finally {
       busy = false;
     }
@@ -118,10 +119,10 @@
 
 {#if dns}
   <div class="panel" style="max-width:760px;margin-bottom:16px">
-    <div class="panel-h"><h2>DNS Resolver (dnsmasq)</h2></div>
+    <div class="panel-h"><h2>{tr('lanDnsTab.dnsResolverDnsmasq', 'DNS Resolver (dnsmasq)')}</h2></div>
     <div class="panel-b">
       <div class="form-row">
-        <div class="lbl">Local domain suffix<Help text="Allows reaching local devices by name, e.g. nas.lan." /></div>
+        <div class="lbl">{tr('lanDnsTab.localDomainSuffix', 'Local domain suffix')}<Help text={tr('lanDnsTab.allowsReachingLocalDevicesBy', 'Allows reaching local devices by name, e.g. nas.lan.')} /></div>
         <div class="ctl"><input type="text" bind:value={dns.domain} disabled={$session.readOnly} /></div>
       </div>
       <DnsPresetPicker
@@ -132,8 +133,8 @@
       />
       <div class="form-row">
         <div class="lbl">
-          DNS rebind protection<Help
-            text="Blocks upstream DNS replies pointing to private LAN IPs (protects against DNS rebinding attacks)."
+          {tr('lanDnsTab.dnsRebindProtection', 'DNS rebind protection')}<Help
+            text={tr('lanDnsTab.blocksUpstreamDnsRepliesPointing', 'Blocks upstream DNS replies pointing to private LAN IPs (protects against DNS rebinding attacks).')}
           />
         </div>
         <div class="ctl">
@@ -145,7 +146,7 @@
         </div>
       </div>
       <details class="adv" style="margin-top:8px">
-        <summary>Advanced DNS &amp; DHCP daemon options</summary>
+        <summary>{tr('lanDnsTab.advancedDnsDhcpDaemonOptions', 'Advanced DNS & DHCP daemon options')}</summary>
         <div class="advb">
           {@render toggleRow(
             'Filter private reverse lookups',
@@ -166,7 +167,7 @@
         </div>
       </details>
       {#if !$session.readOnly}<div class="form-actions">
-          <button class="btn primary" onclick={onSaveDns} disabled={busy}>Save DNS</button>
+          <button class="btn primary" onclick={onSaveDns} disabled={busy}>{tr('lanDnsTab.saveDns', 'Save DNS')}</button>
         </div>{/if}
     </div>
   </div>
@@ -174,8 +175,8 @@
 
 <div class="panel" style="max-width:760px;margin-bottom:16px">
   <div class="panel-h">
-    <h2>Local Hostnames</h2>
-    <span class="statechip {domains.length ? 'st-ok' : 'st-sched'}">{domains.length} configured</span>
+    <h2>{tr('lanDnsTab.localHostnames', 'Local Hostnames')}</h2>
+    <span class="statechip {domains.length ? 'st-ok' : 'st-sched'}">{tr('lanDnsTab.configured', '{count} configured', { count: domains.length })}</span>
   </div>
   <div class="panel-b">
     {#each domains as d (d.id)}
@@ -186,11 +187,11 @@
             onclick={() => delDhcp(d.id)}
             aria-label={`Remove ${d.name}`}
           >
-            Remove
+            {tr('common.remove', 'Remove')}
           </button>{/if}
       </div>
     {/each}
-    {#if !domains.length}<p class="hint" style="margin:0 0 8px">No custom local hostnames added yet.</p>{/if}
+    {#if !domains.length}<p class="hint" style="margin:0 0 8px">{tr('lanDnsTab.noCustomLocalHostnamesAdded', 'No custom local hostnames added yet.')}</p>{/if}
     {#if !$session.readOnly}
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
         <input
@@ -208,7 +209,7 @@
           style="flex:1;min-width:140px"
           onkeydown={onEnter(addDomain)}
         />
-        <button class="btn primary" onclick={addDomain} disabled={busy}>Add hostname</button>
+        <button class="btn primary" onclick={addDomain} disabled={busy}>{tr('lanDnsTab.addHostname', 'Add hostname')}</button>
       </div>
     {/if}
   </div>
@@ -216,8 +217,8 @@
 
 <div class="panel" style="max-width:760px">
   <div class="panel-h">
-    <h2>CNAME Aliases</h2>
-    <span class="statechip {cnames.length ? 'st-ok' : 'st-sched'}">{cnames.length} configured</span>
+    <h2>{tr('lanDnsTab.cnameAliases', 'CNAME Aliases')}</h2>
+    <span class="statechip {cnames.length ? 'st-ok' : 'st-sched'}">{tr('lanDnsTab.configured', '{count} configured', { count: cnames.length })}</span>
   </div>
   <div class="panel-b">
     {#each cnames as c (c.id)}
@@ -228,11 +229,11 @@
             onclick={() => delDhcp(c.id)}
             aria-label={`Remove ${c.cname}`}
           >
-            Remove
+            {tr('common.remove', 'Remove')}
           </button>{/if}
       </div>
     {/each}
-    {#if !cnames.length}<p class="hint" style="margin:0 0 8px">No CNAME aliases configured yet.</p>{/if}
+    {#if !cnames.length}<p class="hint" style="margin:0 0 8px">{tr('lanDnsTab.noCnameAliasesConfiguredYet', 'No CNAME aliases configured yet.')}</p>{/if}
     {#if !$session.readOnly}
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
         <input
@@ -249,7 +250,7 @@
           style="flex:1;min-width:150px"
           onkeydown={onEnter(addCname)}
         />
-        <button class="btn primary" onclick={addCname} disabled={busy}>Add alias</button>
+        <button class="btn primary" onclick={addCname} disabled={busy}>{tr('lanDnsTab.addAlias', 'Add alias')}</button>
       </div>
     {/if}
   </div>

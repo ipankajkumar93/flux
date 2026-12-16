@@ -2,6 +2,7 @@
 // balancing. This is a *simplified* front-end — saving rewrites a clean,
 // known-good mwan3 config for the two chosen interfaces. Degrades to "not
 // installed" when mwan3 is absent.
+import { tr } from './i18n';
 import { DEFAULT_TRACK_IPS } from './defaults';
 import { uciSet, uciAdd, uciDelete, UbusError } from './ubus';
 import { getUciConfig, noUci, type UciSection } from './schemas';
@@ -133,12 +134,12 @@ export async function saveDualWan(
   opts: { replaceForeign?: boolean; trackIps?: string[] } = {}
 ): Promise<string[]> {
   // Checked here, not only in the screen (C-15).
-  if (!['off', 'failover', 'balance'].includes(mode)) throw new Error('Unknown Dual WAN mode');
+  if (!['off', 'failover', 'balance'].includes(mode)) throw new Error(tr('dualwan.unknownDualWanMode', 'Unknown Dual WAN mode'));
   const trackIps = opts.trackIps?.length ? opts.trackIps.map((a) => a.trim()) : DEFAULT_TRACK_IPS;
   if (mode !== 'off') {
-    if (!primary || !backup) throw new Error('Pick both a primary and a backup connection');
-    if (primary === backup) throw new Error('Primary and backup must be different');
-    if (!IFACE_NAME_RE.test(primary) || !IFACE_NAME_RE.test(backup)) throw new Error('Invalid interface name');
+    if (!primary || !backup) throw new Error(tr('dualwan.pickBothAPrimaryAnd', 'Pick both a primary and a backup connection'));
+    if (primary === backup) throw new Error(tr('dualwan.primaryAndBackupMustBe', 'Primary and backup must be different'));
+    if (!IFACE_NAME_RE.test(primary) || !IFACE_NAME_RE.test(backup)) throw new Error(tr('dualwan.invalidInterfaceName', 'Invalid interface name'));
     const badTrack = trackIpsProblem(trackIps);
     if (badTrack) throw new Error(badTrack);
   }

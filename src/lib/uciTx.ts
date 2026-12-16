@@ -1,4 +1,5 @@
 // Human-readable UCI staged-changes reader & global transaction controller.
+import { tr } from './i18n';
 import { uciChanges, uciApply, uciApplyRollback, uciRevert, findExternalUciChanges } from './ubus';
 import { startRollbackConfirm } from './confirm';
 import { stagedCount, externalUciConfigs } from './stores';
@@ -93,7 +94,7 @@ export async function getExternalConflictWarning(configs: string[]): Promise<str
   try {
     ext = await findExternalUciChanges(configs);
   } catch (e) {
-    return `${errorText(e, 'Could not check for pending changes from LuCI or another session.')} Applying here could also commit edits someone else staged.`;
+    return `${errorText(e, tr('uciTx.couldNotCheckForPending', 'Could not check for pending changes from LuCI or another session.'))} Applying here could also commit edits someone else staged.`;
   }
   const names = Object.keys(ext);
   if (!names.length) return null;

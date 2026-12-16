@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Beacons: the routers in this network, their status, and Sync now / Manage / Remove (Leave on an AP).
   import Icon from '../Icon.svelte';
   import AutoRefreshBadge from '../AutoRefreshBadge.svelte';
@@ -69,7 +70,7 @@
         openManage(n);
         return;
       }
-      toast(`Synced Wi-Fi to ${n.name || n.ip}`, 'success');
+      toast(tr('beaconsList.syncedWiFiTo', 'Synced Wi-Fi to {ip}', { ip: n.name || n.ip }), 'success');
       await load(true);
     } finally {
       syncingIp = '';
@@ -79,7 +80,7 @@
 
 <div class="panel" style="margin-bottom:16px">
   <div class="panel-h">
-    <h2>Beacons in network <span class="cnt-pill">{visibleRouters.length}</span></h2>
+    <h2>{tr('beaconsList.beaconsInNetwork', 'Beacons in network')} <span class="cnt-pill">{visibleRouters.length}</span></h2>
     <div style="margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
       {#if meshRole !== 'standalone'}
         <AutoRefreshBadge
@@ -91,23 +92,23 @@
       {/if}
       {#if !isAgent && $pendingUpdateSummary.beaconCount > 0 && !$session.readOnly}
         <button class="btn sm primary" type="button" onclick={() => go('hub-system', 'software')}>
-          Update Beacons ({$pendingUpdateSummary.beaconCount})
+          {tr('beaconsList.updateBeacons', 'Update Beacons ({beaconCount})', { beaconCount: $pendingUpdateSummary.beaconCount })}
         </button>
       {/if}
       <button class="btn sm" type="button" disabled={refreshingNodes} onclick={() => load(true)}>
-        <span class="spin-ic" class:spinning={refreshingNodes}><Icon name="i-refresh" size={14} /></span> Refresh
+        <span class="spin-ic" class:spinning={refreshingNodes}><Icon name="i-refresh" size={14} /></span> {tr('common.refresh', 'Refresh')}
       </button>
     </div>
   </div>
   {#if !visibleRouters.length}
     <div class="panel-b">
-      <p class="hint" style="margin:0">No beacons in network discovered yet.</p>
+      <p class="hint" style="margin:0">{tr('beaconsList.noBeaconsInNetworkDiscovered', 'No beacons in network discovered yet.')}</p>
     </div>
   {:else}
     <div class="tbl-desktop" style="overflow-x:auto">
       <table class="clients">
         <thead>
-          <tr><th>Router</th><th>Mode</th><th>Status</th><th>Link</th><th style="text-align:right">Actions</th></tr>
+          <tr><th>{tr('common.router', 'Router')}</th><th>{tr('common.mode', 'Mode')}</th><th>{tr('common.status', 'Status')}</th><th>{tr('beaconsList.link2', 'Link')}</th><th style="text-align:right">{tr('common.actions', 'Actions')}</th></tr>
         </thead>
         <tbody>
           {#each visibleRouters as node, i (i)}
@@ -115,7 +116,7 @@
               <td>
                 <div class="cname">
                   <span class="mi"><Icon name="d-router" size={17} /></span>
-                  <span><b>{node.name || node.ip || 'Router'}</b><small class="mono">{node.ip || '—'}</small></span>
+                  <span><b>{node.name || node.ip || tr('common.router', 'Router')}</b><small class="mono">{node.ip || '—'}</small></span>
                 </div>
               </td>
               <td>
@@ -133,9 +134,9 @@
               </td>
               <td>
                 {#if node.signal != null && node.signal !== ''}
-                  <span class="chip" style="margin:0">Wireless ({node.signal} dBm)</span>
+                  <span class="chip" style="margin:0">{tr('beaconsList.wirelessDbm', 'Wireless ({signal} dBm)', { signal: node.signal })}</span>
                 {:else}
-                  <span class="chip" style="margin:0">{node.backhaul === 'wireless' ? 'Wireless' : 'Wired'}</span>
+                  <span class="chip" style="margin:0">{node.backhaul === 'wireless' ? tr('beaconsList.wireless', 'Wireless') : tr('beaconsList.wired', 'Wired')}</span>
                 {/if}
               </td>
               <td style="text-align:right">
@@ -148,7 +149,7 @@
                       disabled={syncingIp === node.ip || node.online === false}
                       onclick={() => void syncRowNow(node)}
                     >
-                      {syncingIp === node.ip ? 'Syncing…' : 'Sync now'}
+                      {syncingIp === node.ip ? tr('common.syncing', 'Syncing…') : tr('beaconsList.syncNow', 'Sync now')}
                     </button>
                   {/if}
                   {#if !isAgent}
@@ -159,7 +160,7 @@
                       disabled={$session.readOnly}
                       onclick={() => openManage(node)}
                     >
-                      Manage
+                      {tr('beaconsList.manage', 'Manage')}
                     </button>
                   {/if}
                   <button
@@ -169,7 +170,7 @@
                     disabled={$session.readOnly}
                     onclick={() => openRemoveModal(node)}
                   >
-                    {isAgent ? 'Leave' : 'Remove'}
+                    {isAgent ? tr('beaconsList.leave', 'Leave') : tr('common.remove', 'Remove')}
                   </button>
                 </div>
               </td>
@@ -184,17 +185,17 @@
           <div class="mcard-h">
             <div class="cname" style="min-width:0">
               <span class="mi"><Icon name="d-router" size={17} /></span>
-              <span><b>{node.name || node.ip || 'Router'}</b><small class="mono">{node.ip || '—'}</small></span>
+              <span><b>{node.name || node.ip || tr('common.router', 'Router')}</b><small class="mono">{node.ip || '—'}</small></span>
             </div>
             <span class={nodeBadge(nodeKindOf(node.role, node.mode))}>{routerModeLabel(node)}</span>
           </div>
           <div class="mcard-meta">
             <span>
-              Link: {node.signal != null && node.signal !== ''
+              {tr('beaconsList.link', 'Link: {v}', { v: node.signal != null && node.signal !== ''
                 ? `Wireless (${node.signal} dBm)`
                 : node.backhaul === 'wireless'
                   ? 'Wireless'
-                  : 'Wired'}
+                  : 'Wired' })}
             </span>
             {#each statusesByIp.get(node.ip || node.name || '') ?? [] as st (st.label)}<span
                 class="statechip {st.cls}"
@@ -211,12 +212,12 @@
                 disabled={syncingIp === node.ip || node.online === false}
                 onclick={() => void syncRowNow(node)}
               >
-                {syncingIp === node.ip ? 'Syncing…' : 'Sync now'}
+                {syncingIp === node.ip ? tr('common.syncing', 'Syncing…') : tr('beaconsList.syncNow', 'Sync now')}
               </button>
             {/if}
             {#if !isAgent}
               <button class="btn sm" type="button" disabled={$session.readOnly} onclick={() => openManage(node)}>
-                Manage
+                {tr('beaconsList.manage', 'Manage')}
               </button>
             {/if}
             <button
@@ -225,7 +226,7 @@
               disabled={$session.readOnly}
               onclick={() => openRemoveModal(node)}
             >
-              {isAgent ? 'Leave' : 'Remove'}
+              {isAgent ? tr('beaconsList.leave', 'Leave') : tr('common.remove', 'Remove')}
             </button>
           </div>
         </div>

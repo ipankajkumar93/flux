@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   // Switch ports for segments: a picker for one segment, or the matrix of every VLAN × port.
   import type { PortMode, Segment } from '../lib/segmentsModel';
   import type { SwitchInventory } from '../lib/vlanAdapters';
@@ -37,7 +38,7 @@
 
 {#if inventory.model === 'none' || !inventory.lanPorts.length}
   <div class="pm-empty">
-    Hardware switch VLAN ports were not detected on this device. Segments will use Wi-Fi SSIDs only.
+    {tr('segmentPortMap.hardwareSwitchVlanPortsWere', 'Hardware switch VLAN ports were not detected on this device. Segments will use Wi-Fi SSIDs only.')}
   </div>
 {:else if mode === 'picker'}
   <SegmentPortPicker

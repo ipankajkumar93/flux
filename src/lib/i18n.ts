@@ -61,13 +61,24 @@ export function registerMessages(lang: string, messages: Dict): void {
   catalogs[lang] = { ...(catalogs[lang] ?? {}), ...messages };
 }
 
-export function t(key: string, vars?: Record<string, string | number>, fallback?: string): string {
+export function t(key: string, vars?: Record<string, string | number | null | undefined>, fallback?: string): string {
   const lang = get(locale);
   let msg = catalogs[lang]?.[key] ?? catalogs.en?.[key] ?? fallback ?? key;
   if (vars) {
     for (const [k, v] of Object.entries(vars)) {
-      msg = msg.split(`{${k}}`).join(String(v));
+      // null/undefined render as nothing, the same as a Svelte {expression} would.
+      msg = msg.split(`{${k}}`).join(v == null ? '' : String(v));
     }
   }
   return msg;
+}
+
+/**
+ * Every user-facing string goes through this (Phase 5, U-X7): a stable key for translators plus the
+ * English text, which is the default when no catalog for the current locale has the key. The
+ * English catalog (src/locales/en.json) is generated from these calls: `npm run i18n:extract`.
+ * `{name}` placeholders are filled from `vars`.
+ */
+export function tr(key: string, en: string, vars?: Record<string, string | number | null | undefined>): string {
+  return t(key, vars as Record<string, string | number> | undefined, en);
 }

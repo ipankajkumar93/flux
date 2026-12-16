@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Per-device bandwidth limit (download / upload Mbps) with its on/off toggle.
   import type { BwDraft } from '../../lib/deviceDrawer';
 
@@ -19,20 +20,20 @@
 <div class="panel" style="box-shadow:none">
   <div class="panel-b" style="padding:14px;display:grid;gap:10px">
     <div class="dr-head">
-      <span style="font-weight:600;font-size:14.5px">Bandwidth limit</span>
-      <label class="toggle" aria-label="Enable bandwidth limit">
+      <span style="font-weight:600;font-size:14.5px">{tr('common.bandwidthLimit', 'Bandwidth limit')}</span>
+      <label class="toggle" aria-label={tr('drawerBandwidth.enableBandwidthLimit', 'Enable bandwidth limit')}>
         <input type="checkbox" bind:checked={draft.enabled} disabled={busy || !canEdit} />
         <span class="track"></span><span class="knob"></span>
       </label>
     </div>
-    <div class="hint" style={flowOffloading ? 'color:var(--warn)' : ''}>
+    <div class="hint" style={flowOffloading ? 'color:var(--warn-text)' : ''}>
       {flowOffloading
-        ? 'Software Flow Offloading is active in Firewall and may bypass this limit.'
-        : 'Software Flow Offloading may bypass this limit.'}
+        ? tr('drawerBandwidth.softwareFlowOffloadingIsActive', 'Software Flow Offloading is active in Firewall and may bypass this limit.')
+        : tr('drawerBandwidth.softwareFlowOffloadingMayBypass', 'Software Flow Offloading may bypass this limit.')}
     </div>
     <div class="dr-grid2" class:dr-disabled={!draft.enabled} aria-disabled={!draft.enabled}>
       <div>
-        <label class="hint" for="dr-bw-down" style="display:block;margin-bottom:5px">Download (Mbps)</label>
+        <label class="hint" for="dr-bw-down" style="display:block;margin-bottom:5px">{tr('common.downloadMbps', 'Download (Mbps)')}</label>
         <input
           id="dr-bw-down"
           type="number"
@@ -40,13 +41,13 @@
           step="0.5"
           class="mono"
           bind:value={draft.down}
-          placeholder="No limit"
+          placeholder={tr('drawerBandwidth.noLimit', 'No limit')}
           style="width:100%"
           disabled={busy || !canEdit || !draft.enabled}
         />
       </div>
       <div>
-        <label class="hint" for="dr-bw-up" style="display:block;margin-bottom:5px">Upload (Mbps)</label>
+        <label class="hint" for="dr-bw-up" style="display:block;margin-bottom:5px">{tr('common.uploadMbps', 'Upload (Mbps)')}</label>
         <input
           id="dr-bw-up"
           type="number"
@@ -54,7 +55,7 @@
           step="0.5"
           class="mono"
           bind:value={draft.up}
-          placeholder="No limit"
+          placeholder={tr('drawerBandwidth.noLimit', 'No limit')}
           style="width:100%"
           disabled={busy || !canEdit || !draft.enabled}
         />
@@ -69,7 +70,7 @@
           onclick={onRemove}
           disabled={busy || !canEdit}
         >
-          Remove
+          {tr('common.remove', 'Remove')}
         </button>
       {/if}
       <button
@@ -79,7 +80,7 @@
         onclick={onSave}
         disabled={busy || !canEdit || !dirty}
       >
-        Save
+        {tr('common.save', 'Save')}
       </button>
     </div>
   </div>

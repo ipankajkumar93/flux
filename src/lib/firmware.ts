@@ -1,4 +1,5 @@
 // Firmware upgrade, backup/restore (cgi-backup + cgi-io), keep-list, ASU check, and factory reset.
+import { tr } from './i18n';
 import { TIMEOUT_MS } from './defaults';
 import { get } from 'svelte/store';
 import { call, getSession } from './ubus';
@@ -25,8 +26,8 @@ export async function uploadFirmware(file: File): Promise<UploadResult> {
   fd.append('filemode', '600');
   fd.append('filedata', file, file.name);
   const res = await fetch('/cgi-bin/cgi-upload', { method: 'POST', body: fd });
-  if (res.status === 404) throw new Error('cgi-io missing');
-  if (!res.ok) throw new Error(`upload failed (HTTP ${res.status})`);
+  if (res.status === 404) throw new Error(tr('firmware.cgiIoMissing', 'cgi-io missing'));
+  if (!res.ok) throw new Error(tr('firmware.uploadFailedHttp', 'upload failed (HTTP {status})', { status: res.status }));
   return res.json();
 }
 
@@ -87,7 +88,7 @@ export async function downloadBackup(): Promise<void> {
           triggerDownload(await luciRes.blob(), b.hostname);
           return;
         }
-        throw new Error('cgi-io missing');
+        throw new Error(tr('firmware.cgiIoMissing', 'cgi-io missing'));
       }
     }
   } catch (e) {
@@ -97,7 +98,7 @@ export async function downloadBackup(): Promise<void> {
     // Always, also after a failed/unclear run: a partial archive may exist, and rm -f of nothing is harmless.
     await execFile('rm', ['-f', BACKUP_PATH]).catch(() => {});
   }
-  throw new Error('Could not create backup');
+  throw new Error(tr('firmware.couldNotCreateBackup', 'Could not create backup'));
 }
 
 export async function restoreBackup(file: File): Promise<void> {
@@ -108,8 +109,8 @@ export async function restoreBackup(file: File): Promise<void> {
   fd.append('filemode', '600');
   fd.append('filedata', file, file.name);
   const up = await fetch('/cgi-bin/cgi-upload', { method: 'POST', body: fd });
-  if (up.status === 404) throw new Error('cgi-io missing');
-  if (!up.ok) throw new Error(`upload failed (HTTP ${up.status})`);
+  if (up.status === 404) throw new Error(tr('firmware.cgiIoMissing', 'cgi-io missing'));
+  if (!up.ok) throw new Error(tr('firmware.uploadFailedHttp', 'upload failed (HTTP {status})', { status: up.status }));
   const r = await execFile('sysupgrade', ['-r', path]);
   if (!r.ok) {
     throw new Error(r.stderr.trim() || `restore exited ${r.code ?? 'without a status'}`);
@@ -186,12 +187,12 @@ export async function factoryReset(): Promise<void> {
         res = await runFirstboot('firstboot');
       } catch (e2) {
         if (errorCode(e2) === 6 || errorCode(e2) === -32002) {
-          throw Object.assign(new Error('Factory reset denied by router ACL (neither rpc-sys.factory nor /sbin/firstboot -y/-r -y is permitted).'), { cause: e2 });
+          throw Object.assign(new Error(tr('firmware.factoryResetDeniedByRouter', 'Factory reset denied by router ACL (neither rpc-sys.factory nor /sbin/firstboot -y/-r -y is permitted).')), { cause: e2 });
         }
-        throw Object.assign(new Error(errorText(e2, 'Factory reset was rejected or timed out')), { cause: e2 });
+        throw Object.assign(new Error(errorText(e2, tr('firmware.factoryResetWasRejectedOr', 'Factory reset was rejected or timed out'))), { cause: e2 });
       }
     } else {
-      throw Object.assign(new Error(errorText(e, 'Factory reset was rejected or timed out')), { cause: e });
+      throw Object.assign(new Error(errorText(e, tr('firmware.factoryResetWasRejectedOr', 'Factory reset was rejected or timed out'))), { cause: e });
     }
   }
   if (!res.ok) {

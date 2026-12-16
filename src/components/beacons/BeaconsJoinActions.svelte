@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Join modal buttons for each step: Adopt / Monitor / Cancel, then the step's own confirm.
   interface Props {
     joinStep: 'choose' | 'adopt' | 'monitor_conflict';
@@ -33,12 +34,12 @@
       joinStep = 'adopt';
     }}
   >
-    Adopt
+    {tr('common.adopt', 'Adopt')}
   </button>
   <button class="btn" type="button" disabled={joining} onclick={() => void runMonitorJoin(false)}>
-    {joining ? 'Adding…' : 'Monitor'}
+    {joining ? tr('beaconsJoinActions.adding', 'Adding…') : tr('common.monitor', 'Monitor')}
   </button>
-  <button class="btn" type="button" disabled={joining} onclick={cancelJoinModal}>Cancel</button>
+  <button class="btn" type="button" disabled={joining} onclick={cancelJoinModal}>{tr('common.cancel', 'Cancel')}</button>
 {:else if joinStep === 'monitor_conflict'}
   <button
     class="btn primary"
@@ -46,12 +47,12 @@
     disabled={joining || !monitorIpReady}
     onclick={() => void runMonitorJoin(true)}
   >
-    {joining ? 'Applying…' : 'Assign IP & Add Monitor'}
+    {joining ? tr('common.applying', 'Applying…') : tr('beaconsJoinActions.assignIpAddMonitor', 'Assign IP & Add Monitor')}
   </button>
-  <button class="btn" type="button" disabled={joining} onclick={cancelJoinModal}>Cancel</button>
+  <button class="btn" type="button" disabled={joining} onclick={cancelJoinModal}>{tr('common.cancel', 'Cancel')}</button>
 {:else}
   <button class="btn primary" type="button" disabled={joining || adoptInvalid} onclick={() => void runAdoptJoin()}>
-    {joining ? 'Adding…' : alreadyAp ? 'Continue with existing' : 'Add to Mesh'}
+    {joining ? tr('beaconsJoinActions.adding', 'Adding…') : alreadyAp ? tr('beaconsJoinActions.continueWithExisting', 'Continue with existing') : tr('beaconsJoinActions.addToMesh', 'Add to Mesh')}
   </button>
-  <button class="btn" type="button" disabled={joining} onclick={cancelJoinModal}>Cancel</button>
+  <button class="btn" type="button" disabled={joining} onclick={cancelJoinModal}>{tr('common.cancel', 'Cancel')}</button>
 {/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Beacon detail: switch between Adopted AP and Monitored AP (confirm dialog, Wired AP conversion with rollback).
   import { DEFAULT_NETMASK, OPENWRT_LAN_IP } from '../../lib/defaults';
   import Modal from '../Modal.svelte';
@@ -102,7 +103,7 @@
         );
       } else {
         if (modeApIp.trim() && !isIpv4(modeApIp.trim())) {
-          throw new Error('Enter a valid router address.');
+          throw new Error(tr('apModeSwitch.enterAValidRouterAddress', 'Enter a valid router address.'));
         }
         const gw = await readGatewayMainWifiProfile();
         // Back up the current (pre-Adopt) settings first: set_mode adopt saves one only after the
@@ -135,7 +136,7 @@
           beacon = { ...beacon, mode: 'adopt', profile_rev: res?.profile_rev || gw.profileRev };
           onAdopted();
           await syncBackAfterMutation(true);
-          toast(`Upgraded ${beaconLabel} to Adopted AP and synced Gateway Wi-Fi.`, 'success');
+          toast(tr('apModeSwitch.upgradedToAdoptedApAnd', 'Upgraded {beaconLabel} to Adopted AP and synced Gateway Wi-Fi.', { beaconLabel }), 'success');
         };
 
         if (modeApState && modeApState.currentMode !== 'wired_ap') {
@@ -163,11 +164,11 @@
             timeout: 90,
             onKeep: () => {
               void finishAdoptAfterNetworkReady().catch((err: unknown) =>
-                toast(errorText(err, 'Could not finish Adopted AP setup'), 'error')
+                toast(errorText(err, tr('apModeSwitch.couldNotFinishAdoptedAp', 'Could not finish Adopted AP setup')), 'error')
               );
             },
             onRevert: () => {
-              toast('Upgrade cancelled — router network settings reverted.', 'info');
+              toast(tr('apModeSwitch.upgradeCancelledRouterNetworkSettings', 'Upgrade cancelled — router network settings reverted.'), 'info');
               void syncBackAfterMutation(true);
             }
           });
@@ -177,7 +178,7 @@
         }
       }
     } catch (e) {
-      toast(errorText(e, 'Could not change beacon mode'), 'error');
+      toast(errorText(e, tr('apModeSwitch.couldNotChangeBeaconMode', 'Could not change beacon mode')), 'error');
     } finally {
       switchingMode = false;
     }
@@ -186,11 +187,11 @@
 
 <Modal
   open={modeModal}
-  title={isMonitored ? 'Upgrade to Adopted AP?' : 'Switch to Monitored AP?'}
+  title={isMonitored ? tr('apModeSwitch.upgradeToAdoptedAp', 'Upgrade to Adopted AP?') : tr('apModeSwitch.switchToMonitoredAp2', 'Switch to Monitored AP?')}
   message={isMonitored
     ? `Configure ${beaconLabel} as a Wired Access Point (DHCP off, firewall off) and push all Gateway Main LAN Wi-Fi SSIDs, security, country, and 802.11r roaming.`
     : `${beaconLabel} will stop following Gateway Wi-Fi syncs and return to independent Wi-Fi management.`}
-  confirmLabel={switchingMode ? 'Switching…' : isMonitored ? 'Adopt & Sync Wi-Fi' : 'Switch to Monitored AP'}
+  confirmLabel={switchingMode ? tr('apModeSwitch.switching', 'Switching…') : isMonitored ? tr('apModeSwitch.adoptSyncWiFi', 'Adopt & Sync Wi-Fi') : tr('apModeSwitch.switchToMonitoredAp', 'Switch to Monitored AP')}
   confirmDisabled={modeLoading}
   busy={switchingMode}
   onConfirm={doToggleBeaconMode}
@@ -207,22 +208,20 @@
   {:else if modeApState && modeApState.currentMode !== 'wired_ap'}
     <div style="display:grid;gap:10px;margin-bottom:12px">
       <div class="form-row" style="padding:6px 0">
-        <label class="lbl" for="mode-ap-ip">Router address</label>
+        <label class="lbl" for="mode-ap-ip">{tr('common.routerAddress', 'Router address')}</label>
         <div class="ctl"><input id="mode-ap-ip" type="text" class="mono" bind:value={modeApIp} /></div>
       </div>
       <div class="form-row" style="padding:6px 0">
-        <label class="lbl" for="mode-ap-gw">Gateway address &amp; DNS</label>
+        <label class="lbl" for="mode-ap-gw">{tr('apModeSwitch.gatewayAddressDns', 'Gateway address & DNS')}</label>
         <div class="ctl"><input id="mode-ap-gw" type="text" class="mono" bind:value={modeApGw} /></div>
       </div>
       {#if modeApState.canBridgeWanPort}
         <label class="followlbl">
-          <input type="checkbox" bind:checked={modeIncludeWanPort} /> Bridge WAN port into LAN (makes every Ethernet port
-          usable)
+          <input type="checkbox" bind:checked={modeIncludeWanPort} /> {tr('apModeSwitch.bridgeWanPortIntoLan', 'Bridge WAN port into LAN (makes every Ethernet port usable)')}
         </label>
       {/if}
       <label class="followlbl">
-        <input type="checkbox" bind:checked={modeDisableServices} /> Disable router DHCP server &amp; firewall (standard Wired
-        AP mode)
+        <input type="checkbox" bind:checked={modeDisableServices} /> {tr('apModeSwitch.disableRouterDhcpServerFirewall', 'Disable router DHCP server & firewall (standard Wired AP mode)')}
       </label>
     </div>
   {/if}

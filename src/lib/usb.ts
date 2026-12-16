@@ -1,8 +1,10 @@
 // USB apps: attached storage, safe eject, SMB (ksmbd/samba4), and DLNA (minidlna).
+import { tr } from './i18n';
 import { uciSet, uciAdd, uciDelete } from './ubus';
 import { execFile } from './exec';
 import { applyWithVerifiedConfirm } from './confirm';
 import { getUciConfig, readFileText } from './schemas';
+import { isNotPresent } from './errors';
 
 export interface UsbMount { device: string; mountpoint: string; fstype: string; }
 
@@ -40,8 +42,8 @@ export function shareablePath(path: string, mounts: UsbMount[]): boolean {
 }
 
 async function readMounts(): Promise<UsbMount[]> {
-  let data = '';
-  try { data = await readFileText('/proc/mounts'); } catch { /* */ }
+  // /proc/mounts always exists: a failed read is an error (Retry), not "no storage" (U-X5)
+  const data = await readFileText('/proc/mounts');
   const out: UsbMount[] = [];
   for (const line of data.split('\n')) {
     const [dev, mnt, fs] = line.split(/\s+/);
@@ -64,7 +66,10 @@ async function loadSmbFrom(server: SmbServer): Promise<ShareSvc | null> {
       if (text(s.name) === SHARE_NAME) { id = sid; path = text(s.path); enabled = true; writable = text(s.read_only) === 'no'; break; }
     }
     return { installed: true, enabled, path, id, server, writable };
-  } catch { return null; }
+  } catch (e) {
+    if (!isNotPresent(e)) throw e; // a failed read is an error (Retry), not "not installed" (U-X5)
+    return null;
+  }
 }
 
 async function loadSmb(): Promise<ShareSvc> {
@@ -81,7 +86,8 @@ async function loadDlna(): Promise<ShareSvc> {
       return { installed: true, enabled: text(s.enabled) === '1', path: first(s.media_dir), id: sid };
     }
     return { installed: true, enabled: false, path: '', id: 'config' };
-  } catch {
+  } catch (e) {
+    if (!isNotPresent(e)) throw e;
     return { installed: false, enabled: false, path: '', id: null };
   }
 }
@@ -96,7 +102,7 @@ export async function setSmb(on: boolean, path: string, id: string | null, serve
   if (id) {
     // Enforced here too: never overwrite or delete a share Flux didn't create (C-71).
     const sec = (await getUciConfig(config))[id];
-    if (!sec || text(sec.name) !== SHARE_NAME) throw new Error(`Share "${id}" is not Flux's own share; manage it in LuCI.`);
+    if (!sec || text(sec.name) !== SHARE_NAME) throw new Error(tr('usb.shareIsNotFluxS', 'Share "{id}" is not Flux\'s own share; manage it in LuCI.', { id }));
   }
   if (on) {
     // Read-only by default (C-78): the share has no password, so write access means any device on the
@@ -126,7 +132,7 @@ export async function setDlna(on: boolean, path: string, id: string | null): Pro
 }
 
 export async function ejectMount(mountpoint: string): Promise<void> {
-  if (!/^\/(mnt|media)\/[a-zA-Z0-9._-]+$/.test(mountpoint)) throw new Error('Unsafe mountpoint');
+  if (!/^\/(mnt|media)\/[a-zA-Z0-9._-]+$/.test(mountpoint)) throw new Error(tr('usb.unsafeMountpoint', 'Unsafe mountpoint'));
   // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","file","exec",{"command":"/bin/umount","params":["/mnt/usb"]}]}'
   const r = await execFile('/bin/umount', [mountpoint], { retries: 0 });
   if (!r.ok) {

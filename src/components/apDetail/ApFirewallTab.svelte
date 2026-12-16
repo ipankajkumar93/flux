@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Beacon detail → Firewall tab (Monitored AP): zones, flow offloading and protection features.
   import { untrack } from 'svelte';
   import { loadFirewall, saveDefaults, type FwDefaults, type FwZone } from '../../lib/firewall';
@@ -48,9 +49,9 @@
     try {
       await saveDefaults({ ...fwDefaults, flowOffload: !fwDefaults.flowOffload }, client());
       await loadFirewallTab();
-      toast('Firewall defaults updated', 'success');
+      toast(tr('apFirewallTab.firewallDefaultsUpdated', 'Firewall defaults updated'), 'success');
     } catch (e) {
-      toast(errorText(e, 'Could not update firewall defaults'), 'error');
+      toast(errorText(e, tr('apFirewallTab.couldNotUpdateFirewallDefaults', 'Could not update firewall defaults')), 'error');
     }
   }
 
@@ -61,7 +62,7 @@
       await loadFirewallTab();
       toast(`${f.label} ${!f.enabled ? 'enabled' : 'disabled'}`, 'success');
     } catch (e) {
-      toast(errorText(e, 'Could not update protection setting'), 'error');
+      toast(errorText(e, tr('apFirewallTab.couldNotUpdateProtectionSetting', 'Could not update protection setting')), 'error');
     }
   }
 
@@ -77,13 +78,12 @@
 {:else}
   {#if fwBoot === 'disabled'}
     <div class="caution" role="status" style="margin-bottom:12px">
-      The firewall is turned off on {beaconLabel} (it does not start with the router): it works as an access point, so the
-      Gateway's firewall protects its devices. The zones and settings below only take effect if the firewall is turned on.
+      {tr('apFirewallTab.theFirewallIsTurnedOff', 'The firewall is turned off on {beaconLabel} (it does not start with the router): it works as an access point, so the Gateway\'s firewall protects its devices. The zones and settings below only take effect if the firewall is turned on.', { beaconLabel })}
     </div>
   {/if}
   {#if fwDefaults}
     <div class="form-row">
-      <div class="lbl">Software Flow Offloading<small>Fast-path NAT (bypasses SQM / Smart Queues)</small></div>
+      <div class="lbl">{tr('apFirewallTab.softwareFlowOffloading', 'Software Flow Offloading')}<small>{tr('apFirewallTab.fastPathNatBypassesSqm', 'Fast-path NAT (bypasses SQM / Smart Queues)')}</small></div>
       <div class="ctl">
         <label class="toggle">
           <input
@@ -99,10 +99,10 @@
   {/if}
   {#if fwZones.length}
     <div class="form-row" style="display:block">
-      <div class="lbl" style="margin-bottom:8px">Firewall Zones</div>
+      <div class="lbl" style="margin-bottom:8px">{tr('apFirewallTab.firewallZones', 'Firewall Zones')}</div>
       <div style="overflow-x:auto">
         <table class="clients">
-          <thead><tr><th>Zone</th><th>Incoming</th><th>Outgoing</th><th>Forward</th></tr></thead>
+          <thead><tr><th>{tr('apFirewallTab.zone', 'Zone')}</th><th>{tr('apFirewallTab.incoming', 'Incoming')}</th><th>{tr('apFirewallTab.outgoing', 'Outgoing')}</th><th>{tr('apFirewallTab.forward', 'Forward')}</th></tr></thead>
           <tbody>
             {#each fwZones as z (z.id)}
               <tr>
@@ -121,7 +121,7 @@
       <div class="lbl">{f.label}<small>{f.desc}</small></div>
       <div class="ctl">
         {#if !f.installed}
-          <span class="hint">Not installed</span>
+          <span class="hint">{tr('common.notInstalled', 'Not installed')}</span>
         {:else}
           <label class="toggle">
             <input

@@ -1,5 +1,6 @@
 // Device management: fixed IP (static DHCP lease), block internet (fw4 rule),
 // Wake-on-LAN, and Wi-Fi client kick.
+import { tr } from './i18n';
 import { defaultUbusClient, firewallApply, type UbusClient } from './ubus';
 import { getUciConfig } from './schemas';
 import { applyWithVerifiedConfirm } from './confirm';
@@ -247,7 +248,7 @@ async function lanDevice(client: UbusClient): Promise<string> {
 
 export async function wake(mac: string, iface = '', client: UbusClient = defaultUbusClient): Promise<void> {
   const m = mac.trim().toUpperCase();
-  if (!isMac(m)) throw new Error('Invalid MAC address');
+  if (!isMac(m)) throw new Error(tr('devices.invalidMacAddress', 'Invalid MAC address'));
   const dev = iface || (await lanDevice(client));
   // Absolute paths: the rpcd ACL only grants exec for /usr/bin/etherwake and /usr/bin/ether-wake (C-67).
   try {

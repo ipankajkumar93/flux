@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Starting points shown while no segment exists yet.
   import type { SegmentPreset } from '../../lib/segmentsModel';
   import { QUICK_TEMPLATES } from '../../lib/segmentsView';
@@ -13,8 +14,8 @@
 
 <div class="panel seg-gap">
   <div class="panel-h">
-    <h2>Quick Templates</h2>
-    <span class="sub">Pick a starting point</span>
+    <h2>{tr('segmentQuickTemplates.quickTemplates', 'Quick Templates')}</h2>
+    <span class="sub">{tr('segmentQuickTemplates.pickAStartingPoint', 'Pick a starting point')}</span>
   </div>
   <div class="panel-b">
     <div class="seg-presets">

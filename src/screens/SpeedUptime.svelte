@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   import { POLL_MS } from '../lib/defaults';
   import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
@@ -99,7 +100,7 @@
         void resumePendingJob();
       }
     } catch {
-      error = 'Could not load internet uptime and speed history.';
+      error = tr('speedUptime.couldNotLoadInternetUptime', 'Could not load internet uptime and speed history.');
     } finally {
       loading = false;
     }
@@ -181,7 +182,7 @@
     try {
       await saveMonitorConfig(cfg);
       origCfg = JSON.stringify(cfg);
-      toast('Monitoring settings saved');
+      toast(tr('speedUptime.monitoringSettingsSaved', 'Monitoring settings saved'));
       await load(false);
       return true;
     } catch (e) {
@@ -223,15 +224,15 @@
   <div>
     <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
-    <p>Log internet connection drops and measure ISP download, upload, and bufferbloat latency.</p>
+    <p>{tr('speedUptime.logInternetConnectionDropsAnd', 'Log internet connection drops and measure ISP download, upload, and bufferbloat latency.')}</p>
   </div>
   <div style="display:flex;gap:8px;flex-wrap:wrap">
     {#if snap?.available && !$session.readOnly}
       <button class="btn" type="button" onclick={triggerProbe} disabled={probeBusy}>
-        {probeBusy ? 'Checking…' : 'Check connectivity'}
+        {probeBusy ? tr('common.checking', 'Checking…') : tr('speedUptime.checkConnectivity', 'Check connectivity')}
       </button>
       <button class="btn primary" type="button" onclick={() => triggerSpeedTest()} disabled={speedBusy || !hasTool}>
-        {speedBusy ? 'Testing speed…' : 'Run speed test'}
+        {speedBusy ? tr('speedUptime.testingSpeed', 'Testing speed…') : tr('speedUptime.runSpeedTest', 'Run speed test')}
       </button>
     {/if}
   </div>
@@ -247,23 +248,22 @@
 {:else if error || !snap}
   <div class="panel">
     <div class="panel-b" style="text-align:center;padding:40px">
-      <p style="color:var(--crit);margin:0 0 14px">{error}</p>
-      <button class="btn primary" onclick={() => load()}>Retry</button>
+      <p style="color:var(--crit-text);margin:0 0 14px">{error}</p>
+      <button class="btn primary" onclick={() => load()}>{tr('common.retry', 'Retry')}</button>
     </div>
   </div>
 {:else if !snap.available}
   <div class="panel" style="max-width:740px">
     <div class="panel-h">
-      <h2>Monitor helper unavailable</h2>
-      <span class="statechip st-sched">Not installed</span>
+      <h2>{tr('speedUptime.monitorHelperUnavailable', 'Monitor helper unavailable')}</h2>
+      <span class="statechip st-sched">{tr('common.notInstalled', 'Not installed')}</span>
     </div>
     <div class="panel-b">
       <p style="margin:0 0 8px">
-        The <span class="mono">flux.monitor</span> rpcd service was not detected on this router.
+        {tr('speedUptime.the', 'The')} <span class="mono">flux.monitor</span> {tr('speedUptime.rpcdServiceWasNotDetected', 'rpcd service was not detected on this router.')}
       </p>
       <p class="hint" style="margin:0">
-        Upgrade the <span class="mono">flux</span> package to include the OpenWrt <span class="mono">99-flux-wan</span> hotplug
-        logger and speed-test helper.
+        {tr('speedUptime.upgradeThe', 'Upgrade the')} <span class="mono">{tr('speedUptime.flux', 'flux')}</span> {tr('speedUptime.packageToIncludeTheOpenwrt', 'package to include the OpenWrt')} <span class="mono">{tr('speedUptime.99FluxWan', '99-flux-wan')}</span> {tr('speedUptime.hotplugLoggerAndSpeedTest', 'hotplug logger and speed-test helper.')}
       </p>
     </div>
   </div>
@@ -274,8 +274,8 @@
   <div class="panel" style="margin-bottom:18px">
     <div class="panel-h">
       <h2>
-        Speed Test &amp; History <Help
-          text="Supports built-in HTTPS (speed.cloudflare.com via uclient-fetch/curl), speedtest-netperf (bufferbloat latency), or iperf3. Note: low-power router CPUs may cap below full gigabit ISP speeds."
+        {tr('speedUptime.speedTestHistory', 'Speed Test & History')} <Help
+          text={tr('speedUptime.supportsBuiltInHttpsSpeed', 'Supports built-in HTTPS (speed.cloudflare.com via uclient-fetch/curl), speedtest-netperf (bufferbloat latency), or iperf3. Note: low-power router CPUs may cap below full gigabit ISP speeds.')}
         />
       </h2>
       <div style="display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap">
@@ -288,10 +288,10 @@
             type="button"
             onclick={() => downloadCsv('flux-speed-history.csv', speedHistoryCsv(snap?.results ?? []))}
           >
-            Export CSV
+            {tr('common.exportCsv', 'Export CSV')}
           </button>
           {#if !$session.readOnly}
-            <button class="btn sm ghost" type="button" onclick={() => (clearTarget = 'speed')}>Clear</button>
+            <button class="btn sm ghost" type="button" onclick={() => (clearTarget = 'speed')}>{tr('common.clear', 'Clear')}</button>
           {/if}
         {/if}
       </div>
@@ -304,26 +304,25 @@
       {#if !hasTool}
         <div class="caution" style="margin-bottom:14px;justify-content:space-between;flex-wrap:wrap;gap:12px">
           <span>
-            <b>No speed test tool found.</b> Install <span class="mono">curl</span> (recommended for Cloudflare HTTPS
-            tests),
-            <span class="mono">speedtest-netperf</span>, or <span class="mono">iperf3</span> from Software.
+            <b>{tr('speedUptime.noSpeedTestToolFound', 'No speed test tool found.')}</b> {tr('common.install', 'Install')} <span class="mono">{tr('speedUptime.curl', 'curl')}</span> {tr('speedUptime.recommendedForCloudflareHttpsTests', '(recommended for Cloudflare HTTPS tests),')}
+            <span class="mono">{tr('speedUptime.speedtestNetperf', 'speedtest-netperf')}</span>{tr('speedUptime.or', ', or')} <span class="mono">{tr('speedUptime.iperf3', 'iperf3')}</span> {tr('speedUptime.fromSoftware', 'from Software.')}
           </span>
-          <button class="btn sm primary" type="button" onclick={() => go('software')}>Open Software ›</button>
+          <button class="btn sm primary" type="button" onclick={() => go('software')}>{tr('common.openSoftware', 'Open Software ›')}</button>
         </div>
       {:else if speedBusy}
         <div class="ro-box" style="margin-bottom:14px">
           <div class="ro-row">
-            <span class="ro-tag">Running</span><span class="ro-val">
-              {speedPhase || 'Measuring download, upload & latency…'}
+            <span class="ro-tag">{tr('speedUptime.running', 'Running')}</span><span class="ro-val">
+              {speedPhase || tr('speedUptime.measuringDownloadUploadLatency', 'Measuring download, upload & latency…')}
             </span>
           </div>
         </div>
       {:else if speedError}
         <div class="caution" style="margin-bottom:14px;justify-content:space-between;flex-wrap:wrap;gap:12px">
-          <span><b>Speed test failed:</b> {speedError}</span>
+          <span><b>{tr('speedUptime.speedTestFailed', 'Speed test failed:')}</b> {speedError}</span>
           {#if snap.tools.http}
             <button class="btn sm primary" type="button" onclick={() => triggerSpeedTest('http', '')}>
-              Run Built-in HTTPS Test
+              {tr('speedUptime.runBuiltInHttpsTest', 'Run Built-in HTTPS Test')}
             </button>
           {/if}
         </div>
@@ -363,9 +362,9 @@
 
 <Modal
   open={clearTarget !== null}
-  title={clearTarget === 'speed' ? 'Clear speed test history?' : 'Clear downtime log?'}
-  message="This permanently removes recorded entries from memory and persistent storage if enabled."
-  confirmLabel="Clear history"
+  title={clearTarget === 'speed' ? tr('speedUptime.clearSpeedTestHistory', 'Clear speed test history?') : tr('speedUptime.clearDowntimeLog', 'Clear downtime log?')}
+  message={tr('speedUptime.thisPermanentlyRemovesRecordedEntries', 'This permanently removes recorded entries from memory and persistent storage if enabled.')}
+  confirmLabel={tr('speedUptime.clearHistory', 'Clear history')}
   danger={true}
   busy={clearBusy}
   onCancel={() => {

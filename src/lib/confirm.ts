@@ -2,6 +2,7 @@
 // A screen stages + applies with uciApplyRollback, then calls
 // startRollbackConfirm(): verifies router reachability and calls uciConfirm,
 // or the router auto-reverts if the browser cannot reach it in time.
+import { tr } from './i18n';
 import { TIMEOUT_MS } from './defaults';
 import { writable } from 'svelte/store';
 import { defaultUbusClient, ROLLBACK_MARGIN_S, type UbusClient } from './ubus';
@@ -107,7 +108,7 @@ export function secondsLeft(deadlineMs: number, now = Date.now()): number {
 async function settlePreviousConfirm(prev: PendingConfirm): Promise<void> {
   const name = prev.label ? `"${prev.label}"` : 'The previous change';
   if (!(await verifyReachable(prev.client))) {
-    toast(`${name} could not be verified (router not answering), so it was not kept. The router restores the previous settings automatically.`, 'warning', 6000);
+    toast(tr('confirm.couldNotBeVerifiedRouter', '{name} could not be verified (router not answering), so it was not kept. The router restores the previous settings automatically.', { name }), 'warning', 6000);
     return;
   }
   try {
@@ -115,14 +116,14 @@ async function settlePreviousConfirm(prev: PendingConfirm): Promise<void> {
   } catch (e) {
     if (isAlreadyRolledBack(e)) {
       await clearRestoredStaging(prev.client, prev.configs);
-      toast(`${name} was not kept: its confirmation window had already run out and the router restored the previous settings.`, 'warning', 6000);
+      toast(tr('confirm.wasNotKeptItsConfirmation', '{name} was not kept: its confirmation window had already run out and the router restored the previous settings.', { name }), 'warning', 6000);
       prev.revert?.();
       return;
     }
-    toast.error(`${name} could not be confirmed (${errorText(e, 'router error')}); the router will restore the previous settings.`);
+    toast.error(`${name} could not be confirmed (${errorText(e, tr('confirm.routerError', 'router error'))}); the router will restore the previous settings.`);
     return;
   }
-  toast(`${name} kept: the router was still reachable when you started another change.`, 'info', 5000);
+  toast(tr('confirm.keptTheRouterWasStill', '{name} kept: the router was still reachable when you started another change.', { name }), 'info', 5000);
   prev.keep?.();
 }
 
@@ -299,14 +300,14 @@ async function keepRun(runId: number) {
       activeConfigs = [];
       resetToIdle('rolled-back');
       await clearRestoredStaging(client, configs);
-      toast('Your changes were not kept: the confirmation window ran out and the router restored the previous settings.', 'warning', 6000);
+      toast(tr('confirm.yourChangesWereNotKept', 'Your changes were not kept: the confirmation window ran out and the router restored the previous settings.'), 'warning', 6000);
       revert?.();
       return;
     }
     // Still pending on the router: keep the dialog (and its countdown) open so the user can
     // retry Keep or press Revert; the router auto-reverts if nothing else happens.
     confirmState.update((s) => ({ ...s, probing: false, lifecycle: 'failed' }));
-    toast.error(errorText(e, 'Could not confirm configuration changes with the router. Try Keep again or Revert.'));
+    toast.error(errorText(e, tr('confirm.couldNotConfirmConfigurationChanges', 'Could not confirm configuration changes with the router. Try Keep again or Revert.')));
     return;
   }
   if (runId !== activeRunId) return;

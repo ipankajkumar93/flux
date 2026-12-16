@@ -8,9 +8,10 @@ export const UBUS_URL = '/ubus';
 const NULL_SESSION = '00000000000000000000000000000000';
 
 // Dev-only mock backend (tree-shaken from production builds).
+import { tr } from './i18n';
 import { POLL_MS, TIMEOUT_MS } from './defaults';
 import { get } from 'svelte/store';
-import { MOCK_ENABLED, mockCall } from './mockUbus';
+import { MOCK_ENABLED, activeMockFault, mockCall } from './mockUbus';
 import { splitHandoff } from './handoff';
 import { t } from './i18n';
 import { session, reloginRequired, routerReachable, stagedCount, externalUciConfigs, rebootingState } from './stores';
@@ -190,7 +191,7 @@ async function fetchJson(payload: unknown, timeoutMs = DEFAULT_TIMEOUT_MS): Prom
     if (e instanceof UbusError) throw e;
     const isAbort = errorName(e) === 'AbortError';
     if (!isAbort) routerReachable.set(false);
-    throw new UbusError(isAbort ? 7 : -1, isAbort ? 'Request timed out' : (errorText(e, 'Router unreachable')));
+    throw new UbusError(isAbort ? 7 : -1, isAbort ? 'Request timed out' : (errorText(e, tr('ubus.routerUnreachable', 'Router unreachable'))));
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -220,8 +221,12 @@ export async function call<T = unknown>(
   opts: CallOptions = {}
 ): Promise<T> {
   if (MOCK_ENABLED) {
-    await new Promise((r) => setTimeout(r, 80));
-    return mockCall(object, method, params) as T;
+    await new Promise((r) => setTimeout(r, 80 + (activeMockFault(object, method)?.delayMs ?? 0)));
+    try {
+      return mockCall(object, method, params) as T;
+    } catch (e) {
+      throw e instanceof UbusError ? e : new UbusError(errorCode(e) ?? -1, errorText(e, String(e)));
+    }
   }
 
   const maxRetries = opts.retries ?? (isIdempotentRead(object, method) ? 1 : 0);
@@ -268,12 +273,13 @@ export type BatchResult<T = unknown> =
 export async function callBatch(reqs: BatchReq[], timeoutMs = DEFAULT_TIMEOUT_MS): Promise<BatchResult[]> {
   if (!reqs.length) return [];
   if (MOCK_ENABLED) {
-    await new Promise((r) => setTimeout(r, 80));
+    const delay = Math.max(0, ...reqs.map((r) => activeMockFault(r.object, r.method)?.delayMs ?? 0));
+    await new Promise((r) => setTimeout(r, 80 + delay));
     return reqs.map((r) => {
       try {
         return { ok: true, data: mockCall(r.object, r.method, r.params ?? {}) };
       } catch (e) {
-        return { ok: false, error: e instanceof UbusError ? e : new UbusError(-1, errorText(e, String(e))) };
+        return { ok: false, error: e instanceof UbusError ? e : new UbusError(errorCode(e) ?? -1, errorText(e, String(e))) };
       }
     });
   }
@@ -593,7 +599,7 @@ export async function findExternalUciChanges(targetConfigs?: string[]): Promise<
 /** `uci changes` could not be read, so edits staged by LuCI or another session may exist. */
 export class ExternalChangesUnknownError extends Error {
   constructor(cause?: unknown) {
-    super(`Could not check for pending changes from LuCI or another session (${errorText(cause, 'router did not answer')}). Try again.`);
+    super(`Could not check for pending changes from LuCI or another session (${errorText(cause, tr('ubus.routerDidNotAnswer', 'router did not answer'))}). Try again.`);
     this.name = 'ExternalChangesUnknownError';
   }
 }
@@ -1171,6 +1177,6 @@ export async function firewallApply(rollback = false, timeout = 120, client: Ubu
     const { execOk } = await import('./exec');
     await execOk('/etc/init.d/firewall', ['reload'], {}, client);
   } catch (e) {
-    throw Object.assign(new Error(`Settings saved, but the firewall service did not reload: ${(e as Error).message}`), { cause: e });
+    throw Object.assign(new Error(tr('ubus.settingsSavedButTheFirewall', 'Settings saved, but the firewall service did not reload: {v}', { v: (e as Error).message })), { cause: e });
   }
 }

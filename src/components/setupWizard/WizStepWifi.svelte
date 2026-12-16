@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Step 3: bands, SSID, security and key for the primary Wi-Fi across the chosen radios.
   import { bandsText, sixGhzNote, ssidHint, step3Problem, toggledBandIds } from '../../lib/setupWizardView';
   import type { WBand, WifiRadio } from '../../lib/wireless';
@@ -37,11 +38,11 @@
 </script>
 
 {#if !radios.length}
-  <p class="hint">No Wi-Fi radios detected on this router.</p>
+  <p class="hint">{tr('wizStepWifi.noWiFiRadiosDetected', 'No Wi-Fi radios detected on this router.')}</p>
 {:else}
   {#if radios.length > 1}
     <div class="form-row">
-      <div class="lbl">Wi-Fi bands<small>Broadcast on one band, any supported combination, or all combined</small></div>
+      <div class="lbl">{tr('wizStepWifi.wiFiBands', 'Wi-Fi bands')}<small>{tr('wizStepWifi.broadcastOnOneBandAny', 'Broadcast on one band, any supported combination, or all combined')}</small></div>
       <div class="ctl" style="flex-direction:column;align-items:flex-start;gap:8px">
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button
@@ -49,7 +50,7 @@
             class="btn sm {allBandsSelected ? 'primary' : ''}"
             onclick={() => setBandIds(radios.map((x) => x.id))}
           >
-            All combined ({bandsText(radios)})
+            {tr('wizStepWifi.allCombined', 'All combined ({v})', { v: bandsText(radios) })}
           </button>
           {#each radios as rr, i (i)}
             <button
@@ -57,7 +58,7 @@
               class="btn sm {selectedRadioIds.length === 1 && selectedRadioIds[0] === rr.id ? 'primary' : ''}"
               onclick={() => setBandIds([rr.id])}
             >
-              {rr.bandLabel} only
+              {tr('wizStepWifi.only', '{bandLabel} only', { bandLabel: rr.bandLabel })}
             </button>
           {/each}
         </div>
@@ -75,18 +76,18 @@
             {/each}
           </div>
         {/if}
-        {#if !selectedRadios.length}<span class="hint" style="color:var(--crit)">
-            Choose at least one band to continue.
+        {#if !selectedRadios.length}<span class="hint" style="color:var(--crit-text)">
+            {tr('wizStepWifi.chooseAtLeastOneBand', 'Choose at least one band to continue.')}
           </span>{/if}
       </div>
     </div>
   {/if}
   <div class="form-row">
-    <div class="lbl">Wi-Fi name (SSID)<small>{ssidHint(selectedRadios, radios)}</small></div>
+    <div class="lbl">{tr('wizStepWifi.wiFiNameSsid', 'Wi-Fi name (SSID)')}<small>{ssidHint(selectedRadios, radios)}</small></div>
     <div class="ctl"><input type="text" bind:value={ssid} /></div>
   </div>
   <div class="form-row">
-    <div class="lbl">Security</div>
+    <div class="lbl">{tr('common.security', 'Security')}</div>
     <div class="ctl">
       <select bind:value={wifiEnc}>
         {#each encOptions as o (o.v)}<option value={o.v}>{o.label}</option>{/each}
@@ -98,12 +99,12 @@
   </div>
   {#if wifiEnc !== 'none' && wifiEnc !== 'owe'}
     <div class="form-row">
-      <div class="lbl">Wi-Fi password</div>
+      <div class="lbl">{tr('wizStepWifi.wiFiPassword', 'Wi-Fi password')}</div>
       <div class="ctl">
         <PasswordInput
           bind:value={wifiKey}
           policy={true}
-          placeholder="Minimum 12 characters"
+          placeholder={tr('common.minimum12Characters', 'Minimum 12 characters')}
           style="width:min(300px,100%);min-width:0"
         />
       </div>
@@ -111,12 +112,12 @@
   {/if}
 {/if}
 <div class="form-actions">
-  <button class="btn" onclick={onBack}>‹ Back</button>
+  <button class="btn" onclick={onBack}>{tr('common.back', '‹ Back')}</button>
   <button
     class="btn primary"
     onclick={onNext}
     disabled={Boolean(step3Problem(radios.length, selectedRadios.length, ssid, wifiEnc, wifiKey, scope))}
   >
-    Next: Review ›
+    {tr('wizStepWifi.nextReview', 'Next: Review ›')}
   </button>
 </div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   import { pageMeta } from '../lib/stores';
   import Icon from '../components/Icon.svelte';
   import Modal from '../components/Modal.svelte';
@@ -124,16 +125,16 @@
   <div>
     <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
-    <p>Isolated Wi-Fi and wired networks with separate IPs, DHCP, and firewall rules.</p>
+    <p>{tr('segments.isolatedWiFiAndWired', 'Isolated Wi-Fi and wired networks with separate IPs, DHCP, and firewall rules.')}</p>
   </div>
   <div class="seg-head-actions">
     {#if snap && snap.inventory.model !== 'none' && !snap.inventory.needsVlanMigration}
-      <span class="seg-pill good" title="Switch VLAN filtering is enabled">
-        VLAN Mode: Active{snap.mgmtVlanId ? ` (VLAN ${snap.mgmtVlanId})` : ''}
+      <span class="seg-pill good" title={tr('segments.switchVlanFilteringIsEnabled', 'Switch VLAN filtering is enabled')}>
+        {tr('segments.vlanModeActive', 'VLAN Mode: Active{v}', { v: snap.mgmtVlanId ? ` (VLAN ${snap.mgmtVlanId})` : '' })}
       </span>
     {/if}
     <button type="button" class="btn primary" disabled={!snap || $session.readOnly} onclick={() => openCreate('iot')}>
-      + New Segment
+      {tr('segments.newSegment', '+ New Segment')}
     </button>
   </div>
 </div>
@@ -142,7 +143,7 @@
   <div class="top-banner banner-crit" role="alert">
     <Icon name="i-err" size={18} />
     <span>{err}</span>
-    <button type="button" class="btn sm" onclick={() => void refresh()}>Retry</button>
+    <button type="button" class="btn sm" onclick={() => void refresh()}>{tr('common.retry', 'Retry')}</button>
   </div>
 {/if}
 
@@ -164,7 +165,7 @@
   {#if snap.hasStagedVlanMigration}
     <div class="top-banner banner-warn">
       <Icon name="i-warn" size={18} />
-      <span>Unapplied VLAN mode changes are staged in UCI <code>network</code> alongside other edits.</span>
+      <span>{tr('segments.unappliedVlanModeChangesAre', 'Unapplied VLAN mode changes are staged in UCI')} <code>network</code> {tr('segments.alongsideOtherEdits', 'alongside other edits.')}</span>
       <button
         type="button"
         class="btn sm"
@@ -173,7 +174,7 @@
           await refresh();
         }}
       >
-        Revert Staged
+        {tr('segments.revertStaged', 'Revert Staged')}
       </button>
     </div>
   {/if}
@@ -182,11 +183,10 @@
     <div class="top-banner banner-warn">
       <Icon name="i-warn" size={18} />
       <span>
-        <b>Switch ports need VLAN mode enabled</b> ({snap.inventory.bridgeDevice} -> VLAN 1) before assigning wired ports.
-        Wi-Fi segments work immediately.
+        <b>{tr('segments.switchPortsNeedVlanMode', 'Switch ports need VLAN mode enabled')}</b> {tr('segments.vlan1BeforeAssigningWired', '({bridgeDevice} -> VLAN 1) before assigning wired ports. Wi-Fi segments work immediately.', { bridgeDevice: snap.inventory.bridgeDevice })}
       </span>
       <button type="button" class="btn sm primary" disabled={$session.readOnly} onclick={() => (migrateOpen = true)}>
-        Enable VLAN Mode
+        {tr('segments.enableVlanMode', 'Enable VLAN Mode')}
       </button>
     </div>
   {/if}
@@ -213,7 +213,7 @@
   {#if snap.inventory.model !== 'none'}
     <div class="panel">
       <div class="panel-h">
-        <h2>Physical Ports</h2>
+        <h2>{tr('common.physicalPorts', 'Physical Ports')}</h2>
         <div class="seg-port-head-r">
           <span
             class="seg-pill"
@@ -224,7 +224,7 @@
           </span>
           {#if canDisableVlanMode}
             <button type="button" class="btn sm" disabled={$session.readOnly} onclick={() => (disableVlanOpen = true)}>
-              {snap.inventory.needsVlanMigration ? `Reset to ${snap.inventory.bridgeDevice}` : 'Disable VLAN Mode'}
+              {snap.inventory.needsVlanMigration ? `Reset to ${snap.inventory.bridgeDevice}` : tr('segments.disableVlanMode', 'Disable VLAN Mode')}
             </button>
           {/if}
         </div>
@@ -233,7 +233,7 @@
         {#if orphanPorts.length}
           <div class="top-banner banner-warn" role="alert" style="margin:0 0 12px;flex-wrap:wrap;gap:10px">
             <span style="flex:1 1 240px">
-              <b>{orphanPortsText(orphanPorts)}</b> Devices plugged in there get no connection.
+              <b>{orphanPortsText(orphanPorts)}</b> {tr('segments.devicesPluggedInThereGet', 'Devices plugged in there get no connection.')}
             </span>
             {#if !$session.readOnly}
               <button
@@ -244,7 +244,7 @@
                   void doReturnOrphanPorts();
                 }}
               >
-                {returningPorts ? 'Applying…' : 'Return to Main LAN'}
+                {returningPorts ? tr('common.applying', 'Applying…') : tr('segments.returnToMainLan', 'Return to Main LAN')}
               </button>
             {/if}
           </div>
@@ -310,8 +310,8 @@
 
 <Modal
   open={disableVlanOpen}
-  title="Disable VLAN Mode on {snap?.inventory.bridgeDevice ?? 'br-lan'}"
-  confirmLabel="Disable with 60s Rollback"
+  title={tr('segments.disableVlanModeOn', 'Disable VLAN Mode on {v}', { v: snap?.inventory.bridgeDevice ?? 'br-lan' })}
+  confirmLabel={tr('segments.disableWith60sRollback', 'Disable with 60s Rollback')}
   danger
   busy={disableVlanBusy}
   onConfirm={() => {
@@ -324,17 +324,17 @@
   {#if snap}
     <div class="seg-del-body">
       <p style="margin:0">
-        Your router currently has <code>{snap.inventory.mainLanIface}</code> set to
+        {tr('segments.yourRouterCurrentlyHas', 'Your router currently has')} <code>{snap.inventory.mainLanIface}</code> {tr('segments.setTo', 'set to')}
         <code>{snap.inventory.mainLanDevice}</code>
         {#if snap.inventory.vlanRows.length}
-          and switch section <code>
+          {tr('segments.andSwitchSection', 'and switch section')} <code>
             {snap.inventory.vlanRows.map((r) => `${r.sectionId} (VLAN ${r.vlan})`).join(', ')}
           </code>
         {/if}.
       </p>
       <p class="muted" style="margin:0">
-        Disabling VLAN mode switches <code>{snap.inventory.mainLanIface}</code> back to flat
-        <code>{snap.inventory.bridgeDevice}</code> with a 60-second auto-rollback guard.
+        {tr('segments.disablingVlanModeSwitches', 'Disabling VLAN mode switches')} <code>{snap.inventory.mainLanIface}</code> {tr('segments.backToFlat', 'back to flat')}
+        <code>{snap.inventory.bridgeDevice}</code> {tr('segments.withA60SecondAuto', 'with a 60-second auto-rollback guard.')}
       </p>
     </div>
   {/if}
@@ -399,10 +399,10 @@
   }
   :global(.seg-pill.good) {
     border-color: color-mix(in srgb, var(--good) 45%, var(--line));
-    color: var(--good);
+    color: var(--good-text);
   }
   :global(.seg-pill.warn) {
     border-color: color-mix(in srgb, var(--warn) 45%, var(--line));
-    color: var(--warn);
+    color: var(--warn-text);
   }
 </style>

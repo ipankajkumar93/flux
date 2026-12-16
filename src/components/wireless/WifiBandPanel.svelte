@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Wireless → one band: radio on/off, SSID sub-tabs, the selected SSID's settings, Revert / Apply.
   import Help from '../Help.svelte';
   import Icon from '../Icon.svelte';
@@ -59,13 +60,13 @@
       <span class="hcard-ic tone-cyan" style="width:32px;height:32px;border-radius:9px" aria-hidden="true">
         <Icon name="i-wifi" size={17} />
       </span>
-      <h2>{r.bandLabel} — Wireless Settings</h2>
+      <h2>{tr('wifiBandPanel.wirelessSettings', '{bandLabel} — Wireless Settings', { bandLabel: r.bandLabel })}</h2>
     </div>
     <div style="display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap">
       <span class="statechip {r.disabled ? 'st-paused' : 'st-ok'}">
-        {r.disabled ? 'Radio Off' : 'Radio On'}
+        {r.disabled ? tr('wifiBandPanel.radioOff', 'Radio Off') : tr('wifiBandPanel.radioOn', 'Radio On')}
       </span>
-      <label class="toggle" aria-label="Enable {r.bandLabel} radio">
+      <label class="toggle" aria-label={tr('wifiBandPanel.enableRadio', 'Enable {bandLabel} radio', { bandLabel: r.bandLabel })}>
         <input
           type="checkbox"
           checked={!r.disabled}
@@ -74,14 +75,14 @@
         />
         <span class="track"></span><span class="knob"></span>
       </label>
-      <Help text="Switches this Wi-Fi band on or off. Turning it off disconnects every device using it." />
+      <Help text={tr('wifiBandPanel.switchesThisWiFiBand', 'Switches this Wi-Fi band on or off. Turning it off disconnects every device using it.')} />
     </div>
   </div>
 
   <div class="panel-b">
     <div class="ssid-subtabs-wrap">
       {#if r.ssids.length}
-        <div class="seg" role="tablist" aria-label="Wi-Fi networks (SSIDs)" style="margin:0">
+        <div class="seg" role="tablist" aria-label={tr('wifiBandPanel.wiFiNetworksSsids', 'Wi-Fi networks (SSIDs)')} style="margin:0">
           {#each r.ssids as ss, si (si)}
             <button
               type="button"
@@ -96,13 +97,13 @@
         </div>
       {/if}
       {#if !$session.readOnly && !managedByGateway}
-        <button class="btn sm" type="button" onclick={onAddSsid}>+ Add SSID</button>
+        <button class="btn sm" type="button" onclick={onAddSsid}>{tr('wifiBandPanel.addSsid', '+ Add SSID')}</button>
       {/if}
     </div>
 
     {#if !r.ssids.length}
       <p class="hint" style="margin:6px 0 14px;text-align:center">
-        No Wi-Fi networks (SSIDs) on this band. Click <strong>+ Add SSID</strong> above to create one.
+        {tr('wifiBandPanel.noWiFiNetworksSsids', 'No Wi-Fi networks (SSIDs) on this band. Click')} <strong>{tr('wifiBandPanel.addSsid', '+ Add SSID')}</strong> {tr('wifiBandPanel.aboveToCreateOne', 'above to create one.')}
       </p>
       <WifiFrequency bind:radios {sel} />
       <WifiRadioAdvanced bind:radios {sel} {countries} {managedByGateway} />
@@ -123,18 +124,18 @@
         {#if s}
           <div class="wifi-foot-left">
             <button class="btn" type="button" onclick={onShareQr}>
-              <Icon name="i-qr" size={14} /> Share QR
+              <Icon name="i-qr" size={14} /> {tr('common.shareQr', 'Share QR')}
             </button>
             {#if !$session.readOnly && !managedByGateway}
-              <button class="btn danger" type="button" onclick={() => onDelete(s.ifaceId)}> Delete SSID </button>
+              <button class="btn danger" type="button" onclick={() => onDelete(s.ifaceId)}> {tr('common.deleteSsid', 'Delete SSID')} </button>
             {/if}
           </div>
         {/if}
         {#if !$session.readOnly}
           <div class="wifi-foot-right">
-            <button class="btn" type="button" onclick={onRevert} disabled={!dirty || busy}>Revert</button>
+            <button class="btn" type="button" onclick={onRevert} disabled={!dirty || busy}>{tr('wifiBandPanel.revert', 'Revert')}</button>
             <button class="btn primary" type="button" onclick={onApply} disabled={!dirty || busy || bandInvalid}>
-              {busy ? 'Applying…' : 'Apply'}
+              {busy ? tr('common.applying', 'Applying…') : tr('common.apply', 'Apply')}
             </button>
           </div>
         {/if}

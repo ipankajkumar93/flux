@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Selected device header: icon, name, AP and limit badges, Pause / Resume and Block buttons.
   import { getDeviceStatusBadges } from '../../lib/devices';
   import { apRoleClass, type FleetBeaconNode } from '../../lib/fleet';
@@ -70,16 +71,16 @@
     <div class="pc-head-btns">
       {#if paused}
         <button class="btn" onclick={onResume} disabled={busy || !canEdit}>
-          <Icon name="i-play" size={14} /> Resume Internet
+          <Icon name="i-play" size={14} /> {tr('parentalDeviceHead.resumeInternet', 'Resume Internet')}
         </button>
       {:else}
         <button class="btn primary" onclick={onPause} disabled={busy || !canEdit}>
-          <Icon name="i-pause" size={14} /> Pause Internet
+          <Icon name="i-pause" size={14} /> {tr('parentalDeviceHead.pauseInternet', 'Pause Internet')}
         </button>
       {/if}
       <button class="btn {blocked ? '' : 'danger'}" onclick={onToggleBlock} disabled={busy || !canEdit}>
         <Icon name="i-shield" size={15} />
-        {blocked ? 'Unblock Internet' : 'Block Internet'}
+        {blocked ? tr('parentalDeviceHead.unblockInternet', 'Unblock Internet') : tr('parentalDeviceHead.blockInternet', 'Block Internet')}
       </button>
     </div>
   {/if}

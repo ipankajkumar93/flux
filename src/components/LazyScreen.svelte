@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   // Renders a lazily-loaded screen:
   //  * already loaded -> rendered immediately (no skeleton flash on revisits);
   //  * loading        -> skeleton, but only if it takes longer than 150 ms (no flicker on fast loads);
@@ -74,20 +75,20 @@
     <div class="panel-b" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
       <span>
         {#if failure === 'updated'}
-          Flux was updated on this router. Reload the page to use the new version.
+          {tr('lazyScreen.fluxWasUpdatedOnThis', 'Flux was updated on this router. Reload the page to use the new version.')}
         {:else if failure === 'offline'}
-          The router is not answering. It may be restarting, or the connection dropped.
+          {tr('lazyScreen.theRouterIsNotAnswering', 'The router is not answering. It may be restarting, or the connection dropped.')}
         {:else}
-          This page could not be loaded.
+          {tr('lazyScreen.thisPageCouldNotBe', 'This page could not be loaded.')}
         {/if}
       </span>
       <button class="btn sm {failure === 'updated' ? 'primary' : ''}" type="button" disabled={retrying} on:click={retry}>
-        {retrying ? 'Checking…' : failure === 'updated' ? 'Reload' : 'Retry'}
+        {retrying ? tr('common.checking', 'Checking…') : failure === 'updated' ? tr('lazyScreen.reload', 'Reload') : tr('common.retry', 'Retry')}
       </button>
     </div>
   </div>
 {:else if showSkeleton}
-  <div class="panel" aria-busy="true" aria-label="Loading">
+  <div class="panel" aria-busy="true" aria-label={tr('lazyScreen.loading', 'Loading')}>
     <div class="panel-b" style="display:grid;gap:12px"><div class="skel" style="height:40px"></div><div class="skel" style="height:160px"></div></div>
   </div>
 {/if}

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
+  import { dialogFocus } from '../lib/a11y';
   import { POLL_MS, TIMEOUT_MS } from '../lib/defaults';
   import { onDestroy } from 'svelte';
   import Icon from './Icon.svelte';
@@ -72,11 +74,11 @@
 
 {#if $rebootingState.active}
   <div class="overlay">
-    <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="rb-title">
+    <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="rb-title" use:dialogFocus>
       <div class="rb-spin"><Icon name="i-refresh" size={28} /></div>
-      <h3 id="rb-title">{$rebootingState.reason || 'Rebooting router…'}</h3>
-      <p>The network connection will drop briefly while the router restarts. Keep this page open — it reconnects automatically when the router is ready.</p>
-      <div class="hint mono">Elapsed: {elapsed}s</div>
+      <h3 id="rb-title">{$rebootingState.reason || tr('rebootWait.rebootingRouter', 'Rebooting router…')}</h3>
+      <p>{tr('rebootWait.theNetworkConnectionWillDrop', 'The network connection will drop briefly while the router restarts. Keep this page open — it reconnects automatically when the router is ready.')}</p>
+      <div class="hint mono">{tr('rebootWait.elapsedS', 'Elapsed: {elapsed}s', { elapsed })}</div>
     </div>
   </div>
 {/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Bandwidth limit for the selected device (download / upload Mbps).
   import type { BwDraft } from '../../lib/deviceDrawer';
   import { session } from '../../lib/stores';
@@ -20,14 +21,14 @@
 <div class="pc-bw">
   <div class="pc-bw-head">
     <div>
-      <b>Bandwidth limit</b>
-      <div class="hint" style={flowOffloading ? 'color:var(--warn);margin-top:2px' : 'margin-top:2px'}>
+      <b>{tr('common.bandwidthLimit', 'Bandwidth limit')}</b>
+      <div class="hint" style={flowOffloading ? 'color:var(--warn-text);margin-top:2px' : 'margin-top:2px'}>
         {flowOffloading
-          ? 'Software Flow Offloading is active in Firewall and may bypass this limit.'
-          : 'Software Flow Offloading may bypass this limit.'}
+          ? tr('parentalBandwidth.softwareFlowOffloadingIsActive', 'Software Flow Offloading is active in Firewall and may bypass this limit.')
+          : tr('parentalBandwidth.softwareFlowOffloadingMayBypass', 'Software Flow Offloading may bypass this limit.')}
       </div>
     </div>
-    <label class="toggle" aria-label="Enable bandwidth limit">
+    <label class="toggle" aria-label={tr('parentalBandwidth.enableBandwidthLimit', 'Enable bandwidth limit')}>
       <input type="checkbox" bind:checked={draft.enabled} disabled={!canEdit || busy} />
       <span class="track"></span><span class="knob"></span>
     </label>
@@ -35,7 +36,7 @@
 
   <div class="pc-bw-grid" class:pc-disabled={!draft.enabled} aria-disabled={!draft.enabled}>
     <div>
-      <label class="hint" for="pc-bw-down" style="display:block;margin-bottom:5px">Download (Mbps)</label>
+      <label class="hint" for="pc-bw-down" style="display:block;margin-bottom:5px">{tr('common.downloadMbps', 'Download (Mbps)')}</label>
       <input
         id="pc-bw-down"
         type="number"
@@ -43,13 +44,13 @@
         step="0.5"
         class="mono"
         bind:value={draft.down}
-        placeholder="No limit"
+        placeholder={tr('parentalBandwidth.noLimit', 'No limit')}
         style="width:100%"
         disabled={off}
       />
     </div>
     <div>
-      <label class="hint" for="pc-bw-up" style="display:block;margin-bottom:5px">Upload (Mbps)</label>
+      <label class="hint" for="pc-bw-up" style="display:block;margin-bottom:5px">{tr('common.uploadMbps', 'Upload (Mbps)')}</label>
       <input
         id="pc-bw-up"
         type="number"
@@ -57,7 +58,7 @@
         step="0.5"
         class="mono"
         bind:value={draft.up}
-        placeholder="No limit"
+        placeholder={tr('parentalBandwidth.noLimit', 'No limit')}
         style="width:100%"
         disabled={off}
       />
@@ -74,7 +75,7 @@
           onclick={onRemove}
           disabled={busy || !canEdit}
         >
-          Remove
+          {tr('common.remove', 'Remove')}
         </button>
       {/if}
       <button
@@ -84,7 +85,7 @@
         onclick={onSave}
         disabled={busy || !canEdit || !dirty}
       >
-        Save
+        {tr('common.save', 'Save')}
       </button>
     </div>
   {/if}

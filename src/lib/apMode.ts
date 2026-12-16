@@ -1,5 +1,6 @@
 // Router Operation Mode: switch cleanly between Main Router, Wired Access Point (Dumb AP),
 // Wireless WDS Bridge, and Wireless Routed Repeater across DSA, swconfig, and single-NIC devices.
+import { tr } from './i18n';
 import { DEFAULT_NETMASK, OPENWRT_LAN_IP } from './defaults';
 import {
   defaultUbusClient, uciAdd, uciApplyRollback, uciDelete, uciSet, type BatchReq, type UbusClient
@@ -81,7 +82,10 @@ export async function loadApState(client: UbusClient = defaultUbusClient): Promi
     { object: 'network.interface', method: 'dump', params: {} }
   ];
   const [res] = await Promise.all([client.callBatch(reqs)]);
-  // A failed or malformed entry reads as "no data", as before.
+  // `network` always exists: without it the mode would be guessed ("Gateway"), so a failed read is an error (U-X5).
+  const net = res[0];
+  if (net && !net.ok) throw net.error;
+  // Any other failed or malformed entry reads as "no data", as before.
   const uciOf = (i: number) => batchReply(res[i], UciConfigReply, 'uci.get')?.values ?? {};
   const netUci = uciOf(0);
   const dhcpUci = uciOf(1);
@@ -247,7 +251,7 @@ async function stageOptionalWifiSync(
   fastRoaming: boolean,
   client: UbusClient = defaultUbusClient
 ) {
-  if (!isSsidValid(ssid)) throw new Error('Wi-Fi name must be 1–32 bytes.');
+  if (!isSsidValid(ssid)) throw new Error(tr('apMode.wiFiNameMustBe', 'Wi-Fi name must be 1–32 bytes.'));
   const bad = keyProblem(encryption, key);
   if (bad) throw new Error(bad);
   const clearKey = encryption === 'none' || encryption === 'owe';
@@ -283,12 +287,12 @@ export async function savePreAdoptBackup(client: UbusClient = defaultUbusClient)
   } catch (e) {
     const msg = e instanceof Error ? e.message : '';
     throw Object.assign(
-      new Error(`Could not save a backup of this router's settings (${msg || 'no answer'}); nothing was changed.`),
+      new Error(tr('apMode.couldNotSaveABackup', 'Could not save a backup of this router\'s settings ({v}); nothing was changed.', { v: msg || 'no answer' })),
       { cause: e }
     );
   }
   if (r.ok === false || r.ok === 0) {
-    throw new Error(`${r.message || "Could not save a backup of this router's settings"} Nothing was changed.`);
+    throw new Error(tr('apMode.nothingWasChanged', '{v} Nothing was changed.', { v: r.message || "Could not save a backup of this router's settings" }));
   }
 }
 

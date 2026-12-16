@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Beacon detail → Admin tab: the beacon's hostname and root password.
   import { untrack } from 'svelte';
   import { noteNodeName } from '../../lib/nodeNames';
@@ -39,7 +40,7 @@
       adminHostname = adminSys.hostname || beaconLabel || 'OpenWrt';
       adminOrigHostname = adminHostname;
     } catch (e) {
-      toast(errorText(e, 'Could not load beacon system settings'), 'error');
+      toast(errorText(e, tr('apAdminTab.couldNotLoadBeaconSystem', 'Could not load beacon system settings')), 'error');
     } finally {
       loadingAdmin = false;
     }
@@ -49,7 +50,7 @@
     if (!adminSys || $session.readOnly || savingAdmin) return;
     const h = adminHostname.trim();
     if (!h || h.length > 63 || !/^[a-zA-Z0-9-]+$/.test(h)) {
-      toast('Hostname must be 1–63 letters, digits, or hyphens.', 'error');
+      toast(tr('apAdminTab.hostnameMustBe163', 'Hostname must be 1–63 letters, digits, or hyphens.'), 'error');
       return;
     }
     savingAdmin = true;
@@ -63,10 +64,10 @@
         .call('flux.mesh', 'status', {}, { retries: 0 })
         .catch(() => {});
       bumpDeviceConfig();
-      toast(`Renamed beacon to ${h}`, 'success');
+      toast(tr('apAdminTab.renamedBeaconTo', 'Renamed beacon to {h}', { h }), 'success');
       await syncBackAfterMutation(true);
     } catch (e) {
-      toast(errorText(e, 'Could not update hostname'), 'error');
+      toast(errorText(e, tr('apAdminTab.couldNotUpdateHostname', 'Could not update hostname')), 'error');
     } finally {
       savingAdmin = false;
     }
@@ -78,7 +79,7 @@
     const targetPw = syncWithGateway ? gwCreds?.password || '' : adminPw1;
     if (syncWithGateway) {
       if (!targetPw) {
-        toast('Gateway password is no longer in browser memory — enter a password manually.', 'info');
+        toast(tr('apAdminTab.gatewayPasswordIsNoLonger', 'Gateway password is no longer in browser memory — enter a password manually.'), 'info');
         return;
       }
     } else {
@@ -88,7 +89,7 @@
         return;
       }
       if (adminPw1 !== adminPw2) {
-        toast('Passwords do not match', 'error');
+        toast(tr('apAdminTab.passwordsDoNotMatch', 'Passwords do not match'), 'error');
         return;
       }
     }
@@ -106,7 +107,7 @@
         'success'
       );
     } catch (e) {
-      toast(errorText(e, 'Could not change beacon password'), 'error');
+      toast(errorText(e, tr('apAdminTab.couldNotChangeBeaconPassword', 'Could not change beacon password')), 'error');
     } finally {
       savingAdmin = false;
     }
@@ -123,18 +124,18 @@
   <div class="skel" style="height:120px"></div>
 {:else}
   <div class="panel" style="box-shadow:none;margin-bottom:16px">
-    <div class="panel-h"><h2>Identity &amp; Hostname</h2></div>
+    <div class="panel-h"><h2>{tr('apAdminTab.identityHostname', 'Identity & Hostname')}</h2></div>
     <div class="panel-b">
       <div class="form-row" style="border:0;padding-bottom:8px">
         <label class="lbl" for="ap-admin-host">
-          Hostname<small>Shown on Beacons list, mDNS, and SSH prompt</small>
+          {tr('common.hostname', 'Hostname')}<small>{tr('apAdminTab.shownOnBeaconsListMdns', 'Shown on Beacons list, mDNS, and SSH prompt')}</small>
         </label>
         <div class="ctl" style="display:flex;gap:8px;flex-wrap:wrap;width:100%">
           <input
             id="ap-admin-host"
             type="text"
             bind:value={adminHostname}
-            placeholder="e.g. office-beacon"
+            placeholder={tr('apAdminTab.eGOfficeBeacon', 'e.g. office-beacon')}
             style="flex:1 1 200px;min-width:0"
             disabled={$session.readOnly || savingAdmin}
           />
@@ -147,7 +148,7 @@
               adminHostname.trim() === adminOrigHostname}
             onclick={saveAdminHostname}
           >
-            {savingAdmin ? 'Applying…' : 'Apply'}
+            {savingAdmin ? tr('common.applying', 'Applying…') : tr('common.apply', 'Apply')}
           </button>
         </div>
       </div>
@@ -156,7 +157,7 @@
 
   <div class="panel" style="box-shadow:none">
     <div class="panel-h">
-      <h2>Beacon Login Password</h2>
+      <h2>{tr('apAdminTab.beaconLoginPassword', 'Beacon Login Password')}</h2>
       {#if getVolatileAuthCreds()?.password && !$session.readOnly}
         <button
           class="btn sm"
@@ -165,23 +166,22 @@
           disabled={savingAdmin}
           onclick={() => void saveAdminPassword(true)}
         >
-          Sync password with Gateway
+          {tr('apAdminTab.syncPasswordWithGateway', 'Sync password with Gateway')}
         </button>
       {/if}
     </div>
     <div class="panel-b">
       <p class="hint" style="margin:0 0 12px">
-        Changes the <span class="mono">root</span> Web UI &amp; SSH password on {beaconLabel}. Keeping it identical to
-        your Gateway password enables automatic seamless sign-in across your mesh.
+        {tr('apAdminTab.changesThe', 'Changes the')} <span class="mono">{tr('apAdminTab.root', 'root')}</span> {tr('apAdminTab.webUiSshPasswordOn', 'Web UI & SSH password on {beaconLabel}. Keeping it identical to your Gateway password enables automatic seamless sign-in across your mesh.', { beaconLabel })}
       </p>
       <div class="form-row">
-        <label class="lbl" for="ap-pw1">New password</label>
+        <label class="lbl" for="ap-pw1">{tr('apAdminTab.newPassword', 'New password')}</label>
         <div class="ctl">
           <PasswordInput
             id="ap-pw1"
             bind:value={adminPw1}
             policy={true}
-            placeholder="Minimum 12 characters"
+            placeholder={tr('common.minimum12Characters', 'Minimum 12 characters')}
             style="width:min(320px,100%);min-width:0"
             disabled={$session.readOnly || savingAdmin}
             autocomplete="new-password"
@@ -189,12 +189,12 @@
         </div>
       </div>
       <div class="form-row" style="border:0">
-        <label class="lbl" for="ap-pw2">Confirm password</label>
+        <label class="lbl" for="ap-pw2">{tr('apAdminTab.confirmPassword', 'Confirm password')}</label>
         <div class="ctl">
           <PasswordInput
             id="ap-pw2"
             bind:value={adminPw2}
-            placeholder="Repeat password"
+            placeholder={tr('apAdminTab.repeatPassword', 'Repeat password')}
             style="width:min(320px,100%);min-width:0"
             disabled={$session.readOnly || savingAdmin}
             autocomplete="new-password"
@@ -209,7 +209,7 @@
             disabled={savingAdmin || !adminPw1 || adminPw1 !== adminPw2}
             onclick={() => void saveAdminPassword(false)}
           >
-            {savingAdmin ? 'Updating…' : 'Change Password'}
+            {savingAdmin ? tr('common.updating', 'Updating…') : tr('apAdminTab.changePassword', 'Change Password')}
           </button>
         </div>
       {/if}

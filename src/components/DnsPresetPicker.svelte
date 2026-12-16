@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   // One look for choosing upstream DNS everywhere (LAN → DNS & local names, WAN): provider preset
   // buttons plus the server list they fill in. "ISP" means the router uses the DNS its upstream
   // hands out; picking a provider or Custom switches to the listed servers.
@@ -58,7 +59,7 @@
       aria-pressed={active === 'custom'}
       onclick={() => { useIsp = false; }}
       {disabled}
-    >Custom</button>
+    >{tr('dnsPresetPicker.custom', 'Custom')}</button>
   </div>
 </div>
 <div class="form-row"><div class="lbl">{serversLabel}<Help text={serversHelp} /></div>
@@ -66,7 +67,7 @@
     <TagInput
       bind:value={servers}
       sep=" "
-      placeholder={useIsp ? 'Using ISP / Upstream DNS automatically' : DEFAULT_CLIENT_DNS}
+      placeholder={useIsp ? tr('dnsPresetPicker.usingIspUpstreamDnsAutomatically', 'Using ISP / Upstream DNS automatically') : DEFAULT_CLIENT_DNS}
       hint={useIsp ? 'Select Custom or a DNS provider above to enter servers' : 'Press Enter, comma, or space to add multiple values'}
       {...(validate !== undefined ? { validate } : {})}
       disabled={useIsp || disabled}

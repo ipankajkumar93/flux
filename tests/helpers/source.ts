@@ -64,5 +64,126 @@ export function readSource(rel: string): string {
   const root = process.cwd();
   const main = readFileSync(join(root, rel), 'utf8');
   const parts = (SPLIT_PARTS[rel] ?? []).flatMap((p) => readPart(root, p));
-  return [main, ...parts].join('\n');
+  return untr([main, ...parts].join('\n'));
+}
+
+/** One file as written, with its i18n calls read back as the text they render (see {@link untr}). */
+export function readUi(rel: string): string {
+  return untr(readFileSync(join(process.cwd(), rel), 'utf8'));
+}
+
+/** Reads a single-quoted JS string at `i` (which points at the quote). Returns [value, index after it]. */
+function readStr(src: string, i: number): [string, number] {
+  let out = '';
+  let j = i + 1;
+  while (j < src.length && src[j] !== "'") {
+    if (src[j] === '\\') {
+      const c = src[j + 1];
+      if (c === 'n') out += '\n';
+      else if (c === 'u') {
+        out += String.fromCharCode(parseInt(src.slice(j + 2, j + 6), 16));
+        j += 4;
+      } else out += c;
+      j += 2;
+    } else out += src[j++];
+  }
+  return [out, j + 1];
+}
+
+/** `{ a, b: x.y }` at `i` → map name → expression, and the index after the closing brace. */
+function readVars(src: string, i: number): [Map<string, string>, number] {
+  let depth = 0;
+  let j = i;
+  let quote = '';
+  for (; j < src.length; j++) {
+    const c = src[j];
+    if (quote) {
+      if (c === '\\') j++;
+      else if (c === quote) quote = '';
+    } else if (c === "'" || c === '"' || c === '`') quote = c;
+    else if (c === '{' || c === '(' || c === '[') depth++;
+    else if (c === '}' || c === ')' || c === ']') {
+      depth--;
+      if (depth === 0) break;
+    }
+  }
+  const body = src.slice(i + 1, j);
+  const vars = new Map<string, string>();
+  let part = '';
+  let d = 0;
+  quote = '';
+  const flush = () => {
+    const p = part.trim();
+    if (p) {
+      const k = p.indexOf(':');
+      const name = (k === -1 ? p : p.slice(0, k)).trim();
+      vars.set(name, k === -1 ? name : p.slice(k + 1).trim());
+    }
+    part = '';
+  };
+  for (let k = 0; k < body.length; k++) {
+    const c = body[k]!;
+    if (quote) {
+      if (c === '\\') part += c + (body[++k] ?? '');
+      else {
+        if (c === quote) quote = '';
+        part += c;
+      }
+      continue;
+    }
+    if (c === "'" || c === '"' || c === '`') quote = c;
+    if ('{(['.includes(c)) d++;
+    if ('})]'.includes(c)) d--;
+    if (c === ',' && d === 0) flush();
+    else part += c;
+  }
+  flush();
+  return [vars, j + 1];
+}
+
+/**
+ * Phase 5 (U-X7) routed UI text through `tr('key', 'English', { vars })`. Source-scan tests assert the
+ * visible copy, so read it back in its original form: `{tr(…)}` → `English {expr}`, `attr={tr(…)}` →
+ * `attr="English"`, and a `tr(…)` inside an expression → `'English'`.
+ */
+export function untr(src: string): string {
+  let out = '';
+  let i = 0;
+  for (;;) {
+    const k = src.indexOf("tr('", i);
+    if (k === -1) break;
+    if (/[\w$.]/.test(src[k - 1] ?? '')) {
+      out += src.slice(i, k + 4);
+      i = k + 4;
+      continue;
+    }
+    const [, afterKey] = readStr(src, k + 3);
+    if (src.slice(afterKey, afterKey + 3) !== ", '") {
+      out += src.slice(i, k + 4);
+      i = k + 4;
+      continue;
+    }
+    let [en, j] = readStr(src, afterKey + 2);
+    if (src.slice(j, j + 3) === ', {') {
+      const [vars, after] = readVars(src, j + 2);
+      for (const [name, expr] of vars) en = en.split(`{${name}}`).join(`{${expr}}`);
+      j = after;
+    }
+    if (src[j] !== ')') {
+      out += src.slice(i, k + 4);
+      i = k + 4;
+      continue;
+    }
+    j++;
+    const before = src.slice(i, k);
+    if (before.endsWith('={') && src[j] === '}') {
+      out += before.slice(0, -2) + '="' + en + '"';
+      j++;
+    } else if (before.endsWith('{') && src[j] === '}') {
+      out += before.slice(0, -1) + en;
+      j++;
+    } else out += before + "'" + en + "'";
+    i = j;
+  }
+  return out + src.slice(i);
 }

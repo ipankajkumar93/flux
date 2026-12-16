@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   import { qrSvgData } from '../lib/qr';
 
   export let value = '';
@@ -17,7 +18,7 @@
     </svg>
   </div>
 {:else}
-  <p class="hint">QR code unavailable for this length.</p>
+  <p class="hint">{tr('qrCode.qrCodeUnavailableForThis', 'QR code unavailable for this length.')}</p>
 {/if}
 
 <style>

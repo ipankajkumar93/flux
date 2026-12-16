@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Beacons → Manage: the routers list on the side and the chosen beacon's detail page.
   import Icon from '../Icon.svelte';
   import ApDetailPage from '../ApDetailPage.svelte';
@@ -43,9 +44,9 @@
 </script>
 
 <div class="beacons-master">
-  <aside class="panel beacon-side" aria-label="Beacons list">
+  <aside class="panel beacon-side" aria-label={tr('beaconsManageView.beaconsList', 'Beacons list')}>
     <div class="panel-h">
-      <h2>Beacons <span class="cnt-pill">{visibleRouters.length}</span></h2>
+      <h2>{tr('beaconsManageView.beacons', 'Beacons')} <span class="cnt-pill">{visibleRouters.length}</span></h2>
     </div>
     <div class="panel-b devlist" style="padding:10px;gap:6px">
       {#each visibleRouters as node, i (i)}
@@ -53,15 +54,15 @@
         <button type="button" class="devrow2" class:sel={active} onclick={() => openManage(node)}>
           <span class="ic"><Icon name="d-router" size={16} /></span>
           <span class="dn">
-            <b>{node.name || node.ip || 'Router'}</b>
+            <b>{node.name || node.ip || tr('common.router', 'Router')}</b>
             <small class="mono">{node.ip || '—'}</small>
             <span class="dev-flags">
               <span class={nodeBadge(nodeKindOf(node.role, node.mode))}>{routerModeLabel(node)}</span>
               {#if node.online === false}
-                <span class="statechip st-paused">Offline</span>
+                <span class="statechip st-paused">{tr('common.offline', 'Offline')}</span>
               {/if}
               {#if isOutOfSync(node)}
-                <span class="statechip st-paused">Out of sync</span>
+                <span class="statechip st-paused">{tr('common.outOfSync', 'Out of sync')}</span>
               {/if}
             </span>
           </span>

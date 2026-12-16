@@ -1,6 +1,7 @@
 // Dynamic DNS (ddns-scripts). Keeps a hostname pointed at your changing public
 // IP. Each entry is a `config service` in /etc/config/ddns. If ddns-scripts
 // isn't installed the config read fails and we report it as unavailable.
+import { tr } from './i18n';
 import { call, uciAdd, uciSet, uciDelete, UbusError } from './ubus';
 import { getUciConfig, type UciSection } from './schemas';
 import { execOk } from './exec';
@@ -103,7 +104,7 @@ async function reload(): Promise<string[]> {
 }
 
 export async function setDdnsEnabled(id: string, on: boolean): Promise<string[]> {
-  if (!SECTION_ID_RE.test(id)) throw new Error('Invalid DDNS entry');
+  if (!SECTION_ID_RE.test(id)) throw new Error(tr('ddns.invalidDdnsEntry', 'Invalid DDNS entry'));
   await uciSet('ddns', id, { enabled: on ? '1' : '0' });
   await applyWithVerifiedConfirm({ configs: ['ddns'] });
   return reload();
@@ -157,7 +158,7 @@ export async function addDdns(d: NewDdns): Promise<string[]> {
 }
 
 export async function deleteDdns(id: string): Promise<string[]> {
-  if (!SECTION_ID_RE.test(id)) throw new Error('Invalid DDNS entry');
+  if (!SECTION_ID_RE.test(id)) throw new Error(tr('ddns.invalidDdnsEntry', 'Invalid DDNS entry'));
   await uciDelete('ddns', id);
   await applyWithVerifiedConfirm({ configs: ['ddns'] });
   return reload();

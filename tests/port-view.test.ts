@@ -2,10 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { readSource } from './helpers/source';
+import { readSource, untr } from './helpers/source';
 import { formatPortTitle, isWanPort, portActivity, portSpeedLabel, portTier, sortPorts } from '../src/lib/portView';
 
-const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const read = (p: string) => untr(readFileSync(new URL(`../${p}`, import.meta.url), 'utf8'));
 const port = (name: string, up = true, speedMbps: number | null = 1000, rx = 0, tx = 0) =>
   ({ name, up, speedMbps, mac: '', learnedMacs: [], rxBytes: rx, txBytes: tx });
 

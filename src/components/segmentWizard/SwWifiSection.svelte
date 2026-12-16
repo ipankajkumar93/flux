@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Segment wizard step 2: the segment's Wi-Fi names (optional), their security and bands.
   import PasswordInput from '../PasswordInput.svelte';
   import { WIFI_ENC_LABELS, type RadioInfo, type Segment } from '../../lib/segmentsModel';
@@ -26,34 +27,34 @@
 <section class="sw-section" aria-labelledby="sw-wifi-h">
   <div class="sw-wifi-head">
     <div>
-      <strong id="sw-wifi-h">Wi-Fi</strong>
-      <div class="muted">Optional — skip or remove all SSIDs for a wired-only network.</div>
+      <strong id="sw-wifi-h">{tr('common.wiFi', 'Wi-Fi')}</strong>
+      <div class="muted">{tr('swWifiSection.optionalSkipOrRemoveAll', 'Optional — skip or remove all SSIDs for a wired-only network.')}</div>
     </div>
-    <button type="button" class="btn sm" disabled={!radios.length} onclick={addSsid}> + Add Wi-Fi Name </button>
+    <button type="button" class="btn sm" disabled={!radios.length} onclick={addSsid}> {tr('swWifiSection.addWiFiName', '+ Add Wi-Fi Name')} </button>
   </div>
 
   {#if !radios.length}
     <div class="top-banner banner-warn" style="margin:0">
-      <span>No Wi-Fi radios found. Continue to ports or review.</span>
+      <span>{tr('swWifiSection.noWiFiRadiosFound', 'No Wi-Fi radios found. Continue to ports or review.')}</span>
     </div>
   {:else if !form.ssids.length}
-    <div class="pm-empty">No Wi-Fi networks added — this segment will apply to wired ports only.</div>
+    <div class="pm-empty">{tr('swWifiSection.noWiFiNetworksAdded', 'No Wi-Fi networks added — this segment will apply to wired ports only.')}</div>
   {:else}
     <div class="sw-ssid-list">
       {#each form.ssids as s, idx (idx)}
         <div class="sw-ssid-card">
           <div class="sw-ssid-top">
-            <strong>Wi-Fi Network #{idx + 1}</strong>
-            <button type="button" class="btn sm danger" onclick={() => removeSsid(idx)}>Remove</button>
+            <strong>{tr('swWifiSection.wiFiNetwork', 'Wi-Fi Network #{v}', { v: idx + 1 })}</strong>
+            <button type="button" class="btn sm danger" onclick={() => removeSsid(idx)}>{tr('common.remove', 'Remove')}</button>
           </div>
 
           <div class="sw-field-row">
             <label class="sw-field">
-              <span>Wi-Fi Name (SSID)</span>
-              <input type="text" bind:value={s.ssid} maxlength={32} placeholder="MyNetwork-IoT" />
+              <span>{tr('swWifiSection.wiFiNameSsid', 'Wi-Fi Name (SSID)')}</span>
+              <input type="text" bind:value={s.ssid} maxlength={32} placeholder={tr('swWifiSection.mynetworkIot', 'MyNetwork-IoT')} />
             </label>
             <label class="sw-field">
-              <span>Security</span>
+              <span>{tr('common.security', 'Security')}</span>
               <select bind:value={s.encryption}>
                 {#each WIFI_ENC_LABELS as opt (opt.value)}
                   <option value={opt.value}>{opt.label}</option>
@@ -62,11 +63,11 @@
             </label>
             {#if s.encryption !== 'none' && s.encryption !== 'owe'}
               <label class="sw-field">
-                <span>Password</span>
+                <span>{tr('common.password', 'Password')}</span>
                 <PasswordInput
                   bind:value={s.key}
                   policy={true}
-                  placeholder="Minimum 12 characters"
+                  placeholder={tr('common.minimum12Characters', 'Minimum 12 characters')}
                   style="width:100%"
                 />
               </label>
@@ -74,7 +75,7 @@
           </div>
 
           <div class="sw-bands">
-            <span class="sw-k">Broadcast on bands:</span>
+            <span class="sw-k">{tr('swWifiSection.broadcastOnBands', 'Broadcast on bands:')}</span>
             {#each radioCounts as r (r.id)}
               {@const checked = s.radios.includes(r.id)}
               {@const projected = r.existingOtherSsids + form.ssids.filter((x) => x.radios.includes(r.id)).length}
@@ -91,8 +92,8 @@
           </div>
 
           <div class="sw-flags">
-            <label><input type="checkbox" bind:checked={s.hidden} /> Hide Wi-Fi name</label>
-            <label><input type="checkbox" bind:checked={s.isolate} /> Isolate wireless clients</label>
+            <label><input type="checkbox" bind:checked={s.hidden} /> {tr('swWifiSection.hideWiFiName', 'Hide Wi-Fi name')}</label>
+            <label><input type="checkbox" bind:checked={s.isolate} /> {tr('swWifiSection.isolateWirelessClients', 'Isolate wireless clients')}</label>
           </div>
         </div>
       {/each}
@@ -149,7 +150,7 @@
     color: var(--muted);
   }
   .sw-band-chip small.over {
-    color: var(--crit);
+    color: var(--crit-text);
     font-weight: 700;
   }
   .sw-flags {

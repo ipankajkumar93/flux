@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   import ApBandSsids from './ApBandSsids.svelte';
   import ApRadioAdvanced from './ApRadioAdvanced.svelte';
   // Beacon Wi-Fi tab: one radio — its SSIDs (per band), radio tuning and advanced settings.
@@ -74,7 +75,7 @@
         }
       });
     } catch (e) {
-      toast(errorText(e, 'Could not delete SSID'), 'error');
+      toast(errorText(e, tr('apRadioPanel.couldNotDeleteSsid', 'Could not delete SSID')), 'error');
     } finally {
       savingWifi = false;
     }
@@ -114,7 +115,7 @@
         }
       });
     } catch (e) {
-      toast(errorText(e, 'Could not save beacon Wi-Fi settings'), 'error');
+      toast(errorText(e, tr('apRadioPanel.couldNotSaveBeaconWi', 'Could not save beacon Wi-Fi settings')), 'error');
     } finally {
       savingWifi = false;
     }
@@ -130,11 +131,11 @@
       <span class="hcard-ic tone-cyan" style="width:32px;height:32px;border-radius:9px" aria-hidden="true">
         <Icon name="i-wifi" size={17} />
       </span>
-      <h2>{rr.bandLabel} — Wireless Settings <span class="cnt-pill">{rr.ssids.length}</span></h2>
+      <h2>{tr('apRadioPanel.wirelessSettings', '{bandLabel} — Wireless Settings', { bandLabel: rr.bandLabel })} <span class="cnt-pill">{rr.ssids.length}</span></h2>
     </div>
     <div style="display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap">
-      <span class="statechip {rr.disabled ? 'st-paused' : 'st-ok'}">{rr.disabled ? 'Radio Off' : 'Radio On'}</span>
-      <label class="toggle" aria-label="Enable {rr.bandLabel} radio">
+      <span class="statechip {rr.disabled ? 'st-paused' : 'st-ok'}">{rr.disabled ? tr('apRadioPanel.radioOff', 'Radio Off') : tr('apRadioPanel.radioOn', 'Radio On')}</span>
+      <label class="toggle" aria-label={tr('apRadioPanel.enableRadio', 'Enable {bandLabel} radio', { bandLabel: rr.bandLabel })}>
         <input
           type="checkbox"
           checked={!rr.disabled}
@@ -164,8 +165,8 @@
 
     <div class="form-row">
       <div class="lbl">
-        Operating frequency<Help
-          text="Mode, channel (frequency), and channel width. Auto picks the clearest legal channel."
+        {tr('apRadioPanel.operatingFrequency', 'Operating frequency')}<Help
+          text={tr('apRadioPanel.modeChannelFrequencyAndChannel', 'Mode, channel (frequency), and channel width. Auto picks the clearest legal channel.')}
         />
       </div>
       <div
@@ -173,7 +174,7 @@
         style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;width:100%"
       >
         <label style="display:grid;gap:4px">
-          <span class="hint">Mode</span>
+          <span class="hint">{tr('common.mode', 'Mode')}</span>
           <select
             id="ap-wifi-mode"
             value={rMode}
@@ -191,7 +192,7 @@
           </select>
         </label>
         <label style="display:grid;gap:4px">
-          <span class="hint">Channel</span>
+          <span class="hint">{tr('common.channel', 'Channel')}</span>
           <select id="ap-wifi-ch" bind:value={rr.channel} disabled={$session.readOnly}>
             {#each channelOptions(rr.band, rr.channel, rr.legalChannels) as ch (ch.channel)}<option value={ch.channel}>
                 {channelOptionLabel(ch)}
@@ -199,8 +200,8 @@
           </select>
         </label>
         <label style="display:grid;gap:4px">
-          <span class="hint">Width</span>
-          <select aria-label="Channel width" bind:value={rr.htmode} disabled={$session.readOnly}>
+          <span class="hint">{tr('common.width', 'Width')}</span>
+          <select aria-label={tr('apRadioPanel.channelWidth', 'Channel width')} bind:value={rr.htmode} disabled={$session.readOnly}>
             {#each widthOptionsForMode(rMode, rr.band, rr.supportedHtmodes, rr.htmode) as w (w.value)}<option
                 value={w.value}
               >
@@ -218,7 +219,7 @@
       {#if rr.ssids[selectedSsid]}
         <div class="wifi-foot-left">
           <button class="btn" type="button" onclick={() => (qrSsid = rr.ssids[selectedSsid] ?? null)}>
-            <Icon name="i-qr" size={14} /> Share QR
+            <Icon name="i-qr" size={14} /> {tr('common.shareQr', 'Share QR')}
           </button>
           {#if isMonitored && !$session.readOnly}
             <button
@@ -227,7 +228,7 @@
               disabled={savingWifi}
               onclick={() => deletePerBandBeaconSsid(rr.ssids[selectedSsid]!)}
             >
-              Delete SSID
+              {tr('common.deleteSsid', 'Delete SSID')}
             </button>
           {/if}
         </div>
@@ -240,7 +241,7 @@
             disabled={!radioDirty(rr, radioOrigs[selectedRadio]) || savingWifi}
             onclick={() => revertRadio(selectedRadio)}
           >
-            Revert
+            {tr('apRadioPanel.revert', 'Revert')}
           </button>
           <button
             class="btn primary"
@@ -248,7 +249,7 @@
             disabled={!radioDirty(rr, radioOrigs[selectedRadio]) || savingWifi}
             onclick={() => saveRadioTuning(rr, selectedRadio)}
           >
-            {savingWifi ? 'Applying…' : 'Apply'}
+            {savingWifi ? tr('common.applying', 'Applying…') : tr('common.apply', 'Apply')}
           </button>
         </div>
       {/if}

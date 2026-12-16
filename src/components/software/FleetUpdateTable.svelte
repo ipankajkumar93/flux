@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Fleet Flux updates: one row per router (table on desktop, cards on mobile), selection and batch buttons.
   import { nodeBadge, nodeKindOf } from '../../lib/fleet';
   import { session } from '../../lib/stores';
@@ -56,38 +57,38 @@
     <thead>
       <tr>
         <th style="width:32px">
-          <input
+          <label class="cbhit"><input
             type="checkbox"
-            aria-label={allPendingSelected ? 'Uncheck all pending routers' : 'Check all pending routers'}
+            aria-label={allPendingSelected ? tr('fleetUpdateTable.uncheckAllPendingRouters', 'Uncheck all pending routers') : tr('fleetUpdateTable.checkAllPendingRouters', 'Check all pending routers')}
             title={!pendingRouters.length
-              ? 'No routers currently have a newer version in the package feed'
+              ? tr('fleetUpdateTable.noRoutersCurrentlyHaveA', 'No routers currently have a newer version in the package feed')
               : allPendingSelected
-                ? 'Uncheck all'
-                : 'Check all'}
+                ? tr('fleetUpdateTable.uncheckAll', 'Uncheck all')
+                : tr('fleetUpdateTable.checkAll', 'Check all')}
             checked={allPendingSelected}
             indeterminate={somePendingSelected}
             disabled={!pendingRouters.length || $session.readOnly}
             onchange={onToggleAll}
-          />
+          /></label>
         </th>
-        <th>Router</th>
-        <th>Role</th>
-        <th>Flux Version</th>
-        <th style="text-align:right">Action</th>
+        <th>{tr('common.router', 'Router')}</th>
+        <th>{tr('fleetUpdateTable.role', 'Role')}</th>
+        <th>{tr('fleetUpdateTable.fluxVersion', 'Flux Version')}</th>
+        <th style="text-align:right">{tr('common.action', 'Action')}</th>
       </tr>
     </thead>
     <tbody>
       {#each routers as r (r.ip)}
         <tr>
           <td>
-            <input
+            <label class="cbhit"><input
               type="checkbox"
               aria-label={`Select ${r.name} for update`}
               title={rowTitle(r)}
               checked={selectedIps.has(r.ip) && r.hasUpdate}
               disabled={!r.hasUpdate || $session.readOnly}
               onchange={() => onToggle(r.ip)}
-            />
+            /></label>
           </td>
           <td>
             <div class="cname">
@@ -100,16 +101,16 @@
           </td>
           <td>
             {#if r.feedMissing}
-              <span class="statechip st-paused">Feed not configured</span>
+              <span class="statechip st-paused">{tr('fleetUpdateTable.feedNotConfigured', 'Feed not configured')}</span>
             {:else if r.hasUpdate}
               <span class="mono">{r.installedVersion || '—'} → <b>{r.availableVersion}</b></span>
               {#if r.mdnsHint && !r.authenticated && r.role !== 'gateway'}
-                <span class="statechip st-paused" style="margin-left:6px">Sign in required</span>
+                <span class="statechip st-paused" style="margin-left:6px">{tr('fleetUpdateTable.signInRequired', 'Sign in required')}</span>
               {/if}
             {:else if r.problem}
-              <span class="hint" style="color:var(--warn)">{r.problem}</span>
+              <span class="hint" style="color:var(--warn-text)">{r.problem}</span>
             {:else}
-              <span style="color:var(--good);font-weight:600">Up to date</span>
+              <span style="color:var(--good-text);font-weight:600">{tr('fleetUpdateTable.upToDate2', 'Up to date')}</span>
               <span class="hint mono">({r.installedVersion || appVersion})</span>
             {/if}
           </td>
@@ -120,10 +121,10 @@
                 type="button"
                 onclick={() => onUpdate([r])}
               >
-                Update
+                {tr('common.update', 'Update')}
               </button>
             {:else if !r.authenticated && r.role !== 'gateway' && !r.feedMissing && !$session.readOnly}
-              <button class="btn sm" type="button" onclick={() => onSignIn(r)}>Sign in</button>
+              <button class="btn sm" type="button" onclick={() => onSignIn(r)}>{tr('common.signIn', 'Sign in')}</button>
             {/if}
           </td>
         </tr>
@@ -149,13 +150,13 @@
       </div>
       <div class="mcard-meta">
         {#if r.feedMissing}
-          <span class="statechip st-paused">Feed not configured</span>
+          <span class="statechip st-paused">{tr('fleetUpdateTable.feedNotConfigured', 'Feed not configured')}</span>
         {:else if r.hasUpdate}
           <span class="mono">{r.installedVersion || '—'} → <b>{r.availableVersion}</b></span>
         {:else if r.problem}
-          <span style="color:var(--warn)">{r.problem}</span>
+          <span style="color:var(--warn-text)">{r.problem}</span>
         {:else}
-          <span style="color:var(--good);font-weight:600">Up to date ({r.installedVersion || appVersion})</span>
+          <span style="color:var(--good-text);font-weight:600">{tr('fleetUpdateTable.upToDate', 'Up to date ({appVersion})', { appVersion: r.installedVersion || appVersion })}</span>
         {/if}
       </div>
       {#if (r.hasUpdate || (!r.authenticated && r.role !== 'gateway')) && !$session.readOnly}
@@ -166,10 +167,10 @@
               type="button"
               onclick={() => onUpdate([r])}
             >
-              Update
+              {tr('common.update', 'Update')}
             </button>
           {:else if !r.authenticated && r.role !== 'gateway' && !r.feedMissing}
-            <button class="btn sm" type="button" onclick={() => onSignIn(r)}>Sign in</button>
+            <button class="btn sm" type="button" onclick={() => onSignIn(r)}>{tr('common.signIn', 'Sign in')}</button>
           {/if}
         </div>
       {/if}
@@ -182,7 +183,7 @@
   </div>
   {#if pendingRouters.length > 0 && !$session.readOnly}
     <button class="btn" type="button" disabled={checkingNow} onclick={onToggleAll}>
-      {allPendingSelected ? 'Uncheck all' : 'Check all'}
+      {allPendingSelected ? tr('fleetUpdateTable.uncheckAll', 'Uncheck all') : tr('fleetUpdateTable.checkAll', 'Check all')}
     </button>
   {/if}
   {#if gwRouter?.hasUpdate && !(selectedPending.length === 1 && selectedPending[0]?.role === 'gateway')}
@@ -192,7 +193,7 @@
       disabled={$session.readOnly || checkingNow}
       onclick={() => gwRouter && onUpdate([gwRouter])}
     >
-      Update Gateway only
+      {tr('fleetUpdateTable.updateGatewayOnly', 'Update Gateway only')}
     </button>
   {/if}
   {#if selectedPending.length > 0}
@@ -202,7 +203,7 @@
       disabled={$session.readOnly || checkingNow}
       onclick={() => onUpdate(selectedPending)}
     >
-      Update All Selected ({selectedPending.length})
+      {tr('fleetUpdateTable.updateAllSelected', 'Update All Selected ({count})', { count: selectedPending.length })}
     </button>
   {/if}
 </div>
@@ -215,6 +216,6 @@
 {/if}
 {#if heldGateway && !$session.readOnly}
   <button class="btn" type="button" style="margin-top:10px" onclick={onUpdateGatewayAnyway}>
-    Update Gateway anyway
+    {tr('fleetUpdateTable.updateGatewayAnyway', 'Update Gateway anyway')}
   </button>
 {/if}

@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   // Network segment wizard: Purpose → Connect (Wi-Fi, ports, network settings, access rules) → Review,
   // applied under a 60 s router rollback. Steps live in ./segmentWizard/, logic in lib/segmentWizard*.ts.
+  import { dialogFocus } from '../lib/a11y';
   import Icon from './Icon.svelte';
   import SwPurposeStep from './segmentWizard/SwPurposeStep.svelte';
   import SwWifiSection from './segmentWizard/SwWifiSection.svelte';
@@ -123,8 +125,9 @@
       class="sw-dialog"
       role="dialog"
       aria-modal="true"
-      aria-label={editing ? `Edit ${editing.name}` : 'New Network Segment'}
+      aria-label={editing ? `Edit ${editing.name}` : tr('segmentWizard.newNetworkSegment', 'New Network Segment')}
       tabindex="-1"
+      use:dialogFocus
       onclick={(e) => e.stopPropagation()}
       onkeydown={(e) => {
         if (e.key === 'Escape') void handleCancel();
@@ -134,16 +137,16 @@
         <div class="sw-head-l">
           <div class="hcard-ic tone-violet" aria-hidden="true"><Icon name="i-lan" size={19} /></div>
           <div>
-            <h2>{editing ? `Edit ${editing.name}` : 'Create Network Segment'}</h2>
-            <div class="muted">Step {step + 1} of {STEPS.length} — {STEPS[step]}</div>
+            <h2>{editing ? `Edit ${editing.name}` : tr('segmentWizard.createNetworkSegment', 'Create Network Segment')}</h2>
+            <div class="muted">{tr('segmentWizard.stepOf', 'Step {v} of {count} — {v2}', { v: step + 1, count: STEPS.length, v2: STEPS[step] })}</div>
           </div>
         </div>
-        <button type="button" class="btn icon-only ghost" aria-label="Close" onclick={() => void handleCancel()}>
+        <button type="button" class="btn icon-only ghost" aria-label={tr('common.close', 'Close')} onclick={() => void handleCancel()}>
           ✕
         </button>
       </div>
 
-      <div class="sw-steps" role="tablist" aria-label="Wizard steps">
+      <div class="sw-steps" role="tablist" aria-label={tr('segmentWizard.wizardSteps', 'Wizard steps')}>
         {#each STEPS as s, idx (s)}
           <button
             type="button"
@@ -173,7 +176,7 @@
           {#if stepErrors.length}
             <div class="top-banner banner-warn sw-errors" style="margin:0;align-items:flex-start" role="status">
               <div>
-                <strong>To continue:</strong>
+                <strong>{tr('segmentWizard.toContinue', 'To continue:')}</strong>
                 <ul style="margin:4px 0 0;padding-left:18px">
                   {#each stepErrors as e, i (i)}<li>{e}</li>{/each}
                 </ul>
@@ -195,16 +198,16 @@
       </div>
 
       <div class="sw-foot">
-        <button type="button" class="btn" disabled={busy} onclick={() => void handleCancel()}>Cancel</button>
+        <button type="button" class="btn" disabled={busy} onclick={() => void handleCancel()}>{tr('common.cancel', 'Cancel')}</button>
         <div class="sw-foot-right">
           {#if step > 0}
-            <button type="button" class="btn" disabled={busy} onclick={() => step--}>Back</button>
+            <button type="button" class="btn" disabled={busy} onclick={() => step--}>{tr('segmentWizard.back', 'Back')}</button>
           {/if}
           {#if step < STEPS.length - 1}
             {#if stepErrors.length}
               <!-- The list sits at the end of the scrolling body; say why Next is disabled right here. -->
               <button type="button" class="btn ghost sw-why" title={stepErrors[0]} onclick={scrollToErrors}>
-                {stepErrors.length === 1 ? '1 thing to fix' : `${stepErrors.length} things to fix`} ↓
+                {stepErrors.length === 1 ? tr('segmentWizard.1ThingToFix', '1 thing to fix') : `${stepErrors.length} things to fix`} ↓
               </button>
             {/if}
             <button
@@ -214,7 +217,7 @@
               title={stepErrors[0] || ''}
               onclick={() => step++}
             >
-              Next
+              {tr('segmentWizard.next', 'Next')}
             </button>
           {:else}
             <button
@@ -223,7 +226,7 @@
               disabled={busy || validation.errors.length > 0}
               onclick={() => void handleApply()}
             >
-              {busy ? 'Applying…' : editing ? 'Save & apply' : 'Create & apply'}
+              {busy ? tr('common.applying', 'Applying…') : editing ? tr('segmentWizard.saveApply', 'Save & apply') : tr('segmentWizard.createApply', 'Create & apply')}
             </button>
           {/if}
         </div>
@@ -238,6 +241,7 @@
     inset: 0;
     z-index: 120;
     background: rgba(10, 14, 24, 0.56);
+    -webkit-backdrop-filter: blur(3px);
     backdrop-filter: blur(3px);
     display: flex;
     align-items: center;
@@ -285,6 +289,11 @@
   .sw-steps::-webkit-scrollbar {
     display: none;
   }
+  @media (pointer: coarse) {
+    .sw-step {
+      min-height: 44px;
+    }
+  }
   .sw-step {
     flex: 1 0 auto;
     border: 1px solid transparent;
@@ -307,7 +316,7 @@
   }
   .sw-step.done .sw-num {
     background: var(--good-soft);
-    color: var(--good);
+    color: var(--good-text);
   }
   .sw-step.active {
     background: var(--panel);
@@ -358,7 +367,7 @@
     flex-wrap: wrap;
   }
   .sw-why {
-    color: var(--warn);
+    color: var(--warn-text);
     font-weight: 600;
   }
   @media (max-width: 560px) {

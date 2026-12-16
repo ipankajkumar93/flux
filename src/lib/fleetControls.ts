@@ -1,6 +1,7 @@
 // Internet limits (block, parental pause/schedule, bandwidth) held by each router Flux manages.
 // Each router's own config is the source of truth: limits for devices that a Monitored AP routes
 // live on that AP (lib/controlPlacement.ts), so the Gateway reads them from there and keeps no copy.
+import { tr } from './i18n';
 import { defaultUbusClient, type UbusClient } from './ubus';
 import { getBeaconClient } from './beaconSession';
 import { clearDevice, loadParental, type ParentalRule } from './parental';
@@ -193,7 +194,7 @@ export async function changeLimits(
   await change(client);
   const owner = targetOwner(target, selfIp);
   const fresh = await loadRouterControls(owner, client);
-  if (!applied(limitsAt({ [owner]: fresh }, owner, mac))) throw new Error('the router did not keep the change');
+  if (!applied(limitsAt({ [owner]: fresh }, owner, mac))) throw new Error(tr('fleetControls.theRouterDidNotKeep', 'the router did not keep the change'));
 }
 
 /** Per-MAC views of every router's limits combined (badges, filters and counters). */

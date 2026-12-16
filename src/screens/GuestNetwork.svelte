@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   import { DEFAULT_NETMASK } from '../lib/defaults';
   import { pageMeta } from '../lib/stores';
   import { onDestroy } from 'svelte';
@@ -49,7 +50,7 @@
       removeOpen = false;
       startRollbackConfirm(guestRemoveLabel(removeAll, r.ssidsRemoved), { onKeep: load, onRevert: load });
     } catch (e) {
-      toast(errorText(e, 'Could not remove the guest network'), 'error');
+      toast(errorText(e, tr('guestNetwork.couldNotRemoveTheGuest', 'Could not remove the guest network')), 'error');
     } finally {
       busy = false;
     }
@@ -70,7 +71,7 @@
       originals = state.guests.map((g) => ({ ...g }));
       error = '';
     } catch {
-      error = 'Could not read the wireless configuration.';
+      error = tr('guestNetwork.couldNotReadTheWireless', 'Could not read the wireless configuration.');
     } finally {
       loading = false;
     }
@@ -99,7 +100,7 @@
       startRollbackConfirm(label, { onKeep: load, onRevert: load });
       return true;
     } catch (e) {
-      toast(errorText(e, 'Could not apply changes'), 'error');
+      toast(errorText(e, tr('guestNetwork.couldNotApplyChanges', 'Could not apply changes')), 'error');
       return false;
     } finally {
       busy = false;
@@ -135,7 +136,7 @@
     } catch (e) {
       // prev was mapped from guests, same length
       guests = guests.map((g, i) => ({ ...g, disabled: prev[i]! }));
-      toast(errorText(e, 'Could not update guest networks'), 'error');
+      toast(errorText(e, tr('guestNetwork.couldNotUpdateGuestNetworks', 'Could not update guest networks')), 'error');
     } finally {
       busy = false;
     }
@@ -146,7 +147,7 @@
       await createGuest();
       startRollbackConfirm('Guest network setup', { onKeep: load, onRevert: load });
     } catch (e) {
-      toast(errorText(e, 'Could not create the guest network'), 'error');
+      toast(errorText(e, tr('guestNetwork.couldNotCreateTheGuest', 'Could not create the guest network')), 'error');
     } finally {
       busy = false;
     }
@@ -158,7 +159,7 @@
       const nextIp = await renumberGuestSubnet(suggestedFreeIp);
       startRollbackConfirm(`Move Guest Wi-Fi to ${nextIp}/24`, { onKeep: load, onRevert: load });
     } catch (e) {
-      toast(errorText(e, 'Could not renumber Guest subnet'), 'error');
+      toast(errorText(e, tr('guestNetwork.couldNotRenumberGuestSubnet', 'Could not renumber Guest subnet')), 'error');
     } finally {
       busy = false;
     }
@@ -169,7 +170,7 @@
   <div>
     <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
-    <p>Give visitors internet access without sharing your main password or exposing your devices.</p>
+    <p>{tr('guestNetwork.giveVisitorsInternetAccessWithout', 'Give visitors internet access without sharing your main password or exposing your devices.')}</p>
   </div>
 </div>
 
@@ -180,20 +181,19 @@
 {:else if error}
   <div class="panel">
     <div class="panel-b" style="text-align:center;padding:40px">
-      <p style="color:var(--crit);margin:0 0 14px">{error}</p>
-      <button class="btn primary" onclick={load}>Retry</button>
+      <p style="color:var(--crit-text);margin:0 0 14px">{error}</p>
+      <button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button>
     </div>
   </div>
 {:else if !guests.length}
   <div class="panel" style="max-width:720px">
     <div class="panel-b" style="text-align:center;padding:40px">
-      <p style="margin:0 0 6px;font-weight:600">No guest network yet</p>
+      <p style="margin:0 0 6px;font-weight:600">{tr('guestNetwork.noGuestNetworkYet', 'No guest network yet')}</p>
       <p class="hint" style="max-width:440px;margin:0 auto 18px">
-        Create an isolated guest Wi-Fi across your radios: visitors get internet, but can't reach your own devices or
-        your main password.
+        {tr('guestNetwork.createAnIsolatedGuestWi', 'Create an isolated guest Wi-Fi across your radios: visitors get internet, but can\'t reach your own devices or your main password.')}
       </p>
       <button class="btn primary" onclick={setup} disabled={busy || $session.readOnly}>
-        {busy ? 'Creating…' : 'Create guest network'}
+        {busy ? tr('common.creating', 'Creating…') : tr('guestNetwork.createGuestNetwork', 'Create guest network')}
       </button>
     </div>
   </div>
@@ -226,14 +226,14 @@
   </div>
   <GuestIpPanel {subnetIp} {netmask} {dhcpStart} {dhcpLimit} {dhcpDisabled} />
   <details class="adv" style="max-width:720px;margin-top:18px">
-    <summary>Advanced details</summary>
+    <summary>{tr('common.advancedDetails', 'Advanced details')}</summary>
     <div class="advb">
-      Each guest SSID is a <span class="mono">wifi-iface</span> on bridge <span class="mono">br-guest</span> (<span
+      {tr('guestNetwork.eachGuestSsidIsA', 'Each guest SSID is a')} <span class="mono">{tr('guestNetwork.wifiIface', 'wifi-iface')}</span> {tr('guestNetwork.onBridge', 'on bridge')} <span class="mono">{tr('guestNetwork.brGuest', 'br-guest')}</span> (<span
         class="mono"
       >
         {subnetIp}/24
-      </span>) with client isolation. The <span class="mono">guest</span> firewall zone forwards only to
-      <span class="mono">wan</span>.
+      </span>{tr('guestNetwork.withClientIsolationThe', ') with client isolation. The')} <span class="mono">{tr('guestNetwork.guest', 'guest')}</span> {tr('guestNetwork.firewallZoneForwardsOnlyTo', 'firewall zone forwards only to')}
+      <span class="mono">{tr('common.wan', 'wan')}</span>.
     </div>
   </details>
   <LuciMap maxWidth="720px" rows={guestLuciRows(subnetIp)} />
@@ -241,8 +241,8 @@
 
 <Modal
   open={!!qrGuest}
-  title="Guest Wi-Fi QR Code"
-  confirmLabel="Done"
+  title={tr('guestNetwork.guestWiFiQrCode', 'Guest Wi-Fi QR Code')}
+  confirmLabel={tr('common.done', 'Done')}
   onConfirm={() => {
     qrGuest = null;
   }}
@@ -257,15 +257,15 @@
         label={`Guest Wi-Fi QR code for ${qrGuest.ssid}`}
       />
       <div class="mono" style="font-size:13px;font-weight:700">{qrGuest.ssid}</div>
-      <div class="hint">Visitors can scan this to join your guest Wi-Fi instantly.</div>
+      <div class="hint">{tr('guestNetwork.visitorsCanScanThisTo', 'Visitors can scan this to join your guest Wi-Fi instantly.')}</div>
     </div>
   {/if}
 </Modal>
 
 <Modal
   open={removeOpen}
-  title="Delete guest Wi-Fi?"
-  confirmLabel={removeAll ? 'Delete guest network' : 'Delete SSID'}
+  title={tr('guestNetwork.deleteGuestWiFi', 'Delete guest Wi-Fi?')}
+  confirmLabel={removeAll ? tr('guestNetwork.deleteGuestNetwork', 'Delete guest network') : tr('common.deleteSsid', 'Delete SSID')}
   danger={true}
   {busy}
   onConfirm={removeGuest}
@@ -274,13 +274,12 @@
   }}
 >
   <p style="margin:0 0 10px">
-    Devices connected to the guest Wi-Fi are disconnected and the guest Wi-Fi names stop broadcasting.
+    {tr('guestNetwork.devicesConnectedToTheGuest', 'Devices connected to the guest Wi-Fi are disconnected and the guest Wi-Fi names stop broadcasting.')}
   </p>
   <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px">
     <input type="checkbox" bind:checked={removeAll} style="margin-top:2px" />
     <span>
-      Also delete the guest IP range, DHCP and firewall rules ({subnetIp || 'guest'}/{maskToPrefix(netmask)}). Leave
-      this off to keep them for later.
+      {tr('guestNetwork.alsoDeleteTheGuestIp', 'Also delete the guest IP range, DHCP and firewall rules ({v}/{v2}). Leave this off to keep them for later.', { v: subnetIp || 'guest', v2: maskToPrefix(netmask) })}
     </span>
   </label>
 </Modal>

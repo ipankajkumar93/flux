@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   import { pageMeta } from '../lib/stores';
   import Icon from '../components/Icon.svelte';
   import Modal from '../components/Modal.svelte';
@@ -108,7 +109,7 @@
 
   function doSubmitWireless() {
     if (!st || !chosen) {
-      toast('Scan and pick a main Wi-Fi network first.', 'error');
+      toast(tr('accessPoint.scanAndPickAMain', 'Scan and pick a main Wi-Fi network first.'), 'error');
       return;
     }
     const s = st;
@@ -128,7 +129,7 @@
     <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
     <p>
-      Run this router as your primary router, a wired Ethernet Access Point ("Dumb AP"), or a wireless bridge/extender.
+      {tr('accessPoint.runThisRouterAsYour', 'Run this router as your primary router, a wired Ethernet Access Point ("Dumb AP"), or a wireless bridge/extender.')}
     </p>
   </div>
 </div>
@@ -143,8 +144,8 @@
 {:else if error || !st}
   <div class="panel">
     <div class="panel-b" style="text-align:center;padding:40px">
-      <p style="color:var(--crit);margin:0 0 14px">{error}</p>
-      <button class="btn primary" onclick={() => void load()}>Retry</button>
+      <p style="color:var(--crit-text);margin:0 0 14px">{error}</p>
+      <button class="btn primary" onclick={() => void load()}>{tr('common.retry', 'Retry')}</button>
     </div>
   </div>
 {:else}
@@ -152,9 +153,7 @@
     <div class="caution" style="max-width:760px;margin:0 auto 16px">
       <Icon name="i-wifi" size={18} />
       <div>
-        This router is currently using <b>Wi-Fi ({st.staUplink?.ssid || st.staUplink?.network || 'wwan'})</b> as its
-        upstream internet connection while running DHCP and NAT on LAN (set up via <b>Extend Wi-Fi</b> / Repeater). If
-        it is your primary router, keep it here — or click <b>Gateway</b> if you switch back to a wired Ethernet WAN cable.
+        {tr('accessPoint.thisRouterIsCurrentlyUsing', 'This router is currently using')} <b>{tr('accessPoint.wiFi', 'Wi-Fi ({v})', { v: st.staUplink?.ssid || st.staUplink?.network || 'wwan' })}</b> {tr('accessPoint.asItsUpstreamInternetConnection', 'as its upstream internet connection while running DHCP and NAT on LAN (set up via')} <b>{tr('accessPoint.extendWiFi', 'Extend Wi-Fi')}</b> {tr('accessPoint.repeaterIfItIsYour', '/ Repeater). If it is your primary router, keep it here — or click')} <b>{tr('common.gateway', 'Gateway')}</b> {tr('accessPoint.ifYouSwitchBackTo', 'if you switch back to a wired Ethernet WAN cable.')}
       </div>
     </div>
   {/if}
@@ -198,8 +197,8 @@
 
 <Modal
   open={disableApConfirm}
-  title="Disable Access Point mode?"
-  confirmLabel="Disable & switch to Gateway"
+  title={tr('accessPoint.disableAccessPointMode', 'Disable Access Point mode?')}
+  confirmLabel={tr('accessPoint.disableSwitchToGateway', 'Disable & switch to Gateway')}
   danger={true}
   {busy}
   onCancel={() => (disableApConfirm = false)}
@@ -209,11 +208,9 @@
   }}
 >
   <p style="margin:0 0 8px">
-    This restores <b>Gateway mode</b> on <b class="mono">{restoreIp}</b>: turns on LAN DHCP, WAN/WAN6, and the firewall,
-    and removes any wireless bridge uplink.
+    {tr('accessPoint.thisRestores', 'This restores')} <b>{tr('accessPoint.gatewayMode', 'Gateway mode')}</b> {tr('accessPoint.on', 'on')} <b class="mono">{restoreIp}</b>{tr('accessPoint.turnsOnLanDhcpWan', ': turns on LAN DHCP, WAN/WAN6, and the firewall, and removes any wireless bridge uplink.')}
   </p>
   <p class="hint" style="margin:0">
-    If this device stays plugged LAN-to-LAN into another router, its DHCP server can conflict with your main network
-    unless unplugged or moved to another subnet.
+    {tr('accessPoint.ifThisDeviceStaysPlugged', 'If this device stays plugged LAN-to-LAN into another router, its DHCP server can conflict with your main network unless unplugged or moved to another subnet.')}
   </p>
 </Modal>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Beacon detail → Logs & Clock tab: recent log lines, router time, and clock/country sync.
   import { untrack } from 'svelte';
   import { getLog, LOG_LEVELS, logLevelClass, logTimeMs, formatClock, type LogEntry } from '../../lib/net';
@@ -44,7 +45,7 @@
     try {
       const gw = await readGatewayMainWifiProfile().catch(() => null);
       // Without the Gateway profile the country would read as empty and be deleted from the beacon's radios.
-      if (!gw) throw new Error('Could not read the Gateway Wi-Fi settings, so nothing was changed.');
+      if (!gw) throw new Error(tr('apDiagTab.couldNotReadTheGateway', 'Could not read the Gateway Wi-Fi settings, so nothing was changed.'));
       const sysGw = await loadLan().catch(() => null);
       const gwIp = gatewayIp || sysGw?.ipaddr || '';
       await configureBeaconTimeAndCountry(
@@ -56,10 +57,10 @@
         },
         client()
       );
-      toast('Clock & Wi-Fi country synced with Gateway.', 'success');
+      toast(tr('apDiagTab.clockWiFiCountrySynced', 'Clock & Wi-Fi country synced with Gateway.'), 'success');
       await loadDiagTab();
     } catch (e) {
-      toast(errorText(e, 'Could not sync beacon clock'), 'error');
+      toast(errorText(e, tr('apDiagTab.couldNotSyncBeaconClock', 'Could not sync beacon clock')), 'error');
     } finally {
       syncingClock = false;
     }
@@ -77,14 +78,14 @@
 {:else}
   <div class="form-row">
     <div class="lbl">
-      Beacon Clock &amp; Time Sync
+      {tr('apDiagTab.beaconClockTimeSync', 'Beacon Clock & Time Sync')}
       <small>
         {#if timeState}
-          {timeState.routerEpochSec > 1_700_000_000
+          {tr('apDiagTab.sDriftFromBrowser', '{v} · {v2}s drift from browser', { v: timeState.routerEpochSec > 1_700_000_000
             ? new Date(timeState.routerEpochSec * 1000).toLocaleString()
-            : 'Clock unset'} · {Math.abs(timeState.driftSec)}s drift from browser
+            : 'Clock unset', v2: Math.abs(timeState.driftSec) })}
         {:else}
-          Clock state unavailable
+          {tr('apDiagTab.clockStateUnavailable', 'Clock state unavailable')}
         {/if}
       </small>
     </div>
@@ -95,18 +96,18 @@
         disabled={syncingClock || $session.readOnly}
         onclick={doSyncClockAndCountry}
       >
-        {syncingClock ? 'Syncing…' : 'Sync Clock & Country'}
+        {syncingClock ? tr('common.syncing', 'Syncing…') : tr('apDiagTab.syncClockCountry', 'Sync Clock & Country')}
       </button>
     </div>
   </div>
 
-  <h3 style="margin:12px 0 8px;font-size:14px">Recent System Log</h3>
+  <h3 style="margin:12px 0 8px;font-size:14px">{tr('apDiagTab.recentSystemLog', 'Recent System Log')}</h3>
   <div
     class="logbox"
     style="max-height:240px;overflow:auto;font-family:var(--font-mono);font-size:12px;padding:10px;border:1px solid var(--line);border-radius:10px"
   >
     {#if !logs.length}
-      <span class="hint">No recent log lines.</span>
+      <span class="hint">{tr('apDiagTab.noRecentLogLines', 'No recent log lines.')}</span>
     {:else}
       {#each logs.slice(-50) as l, i (i)}
         <div class={logLevelClass(l.priority)}>

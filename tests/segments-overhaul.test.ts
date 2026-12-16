@@ -13,8 +13,8 @@ import { applyWithRollback } from '../src/lib/segments';
 import { confirmState, revertChanges } from '../src/lib/confirm';
 import { createMockRouter } from './helpers/mockRouter';
 
-import { readSource } from './helpers/source';
-const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+import { readSource, untr } from './helpers/source';
+const read = (p: string) => untr(readFileSync(new URL(`../${p}`, import.meta.url), 'utf8'));
 const readWizard = () => readSource('src/components/SegmentWizard.svelte');
 
 const baseUci = (): UciBundle => ({

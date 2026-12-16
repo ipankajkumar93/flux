@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Overview: System card (router clock, CPU, RAM, storage, RAM disk); opens System & Admin.
   import { onDestroy } from 'svelte';
   import Icon from '../Icon.svelte';
@@ -38,7 +39,7 @@
   <div class="hcard-top">
     <div class="hcard-id">
       <span class="hcard-ic tone-slate"><Icon name="i-admin" size={18} /></span>
-      <span class="hcard-title">System</span>
+      <span class="hcard-title">{tr('overviewSystemCard.system', 'System')}</span>
     </div>
     <span class="chip mono" style="margin:0">
       {hw.tempC != null ? `${hw.tempC}°C · ` : ''}{formatUptime(sys?.uptimeSec ?? 0)}
@@ -46,8 +47,8 @@
   </div>
   <div class="hcard-meters">
     {#if routerClock}
-      <div class="hmeter hclock" title="Current time on the router, in its configured time zone">
-        <span class="ml">Time</span>
+      <div class="hmeter hclock" title={tr('overviewSystemCard.currentTimeOnTheRouter', 'Current time on the router, in its configured time zone')}>
+        <span class="ml">{tr('common.time', 'Time')}</span>
         <span class="hclock-v">
           <Icon name="i-clock" size={12} /><b class="mono">{routerTimeText}</b><span>{routerDateText}</span>
         </span>
@@ -73,7 +74,7 @@
     </div>
     {#if sys?.storageTotalKb != null && sys?.storageUsedPct != null}
       <div class="hmeter">
-        <span class="ml">Storage</span>
+        <span class="ml">{tr('overviewSystemCard.storage', 'Storage')}</span>
         <div class="mbar"><i class={meterTone(sys.storageUsedPct)} style="width:{sys.storageUsedPct}%"></i></div>
         <span class="mv mono">{sys.storageUsedPct}%</span>
       </div>
@@ -81,15 +82,15 @@
     {#if sys?.tmpTotalKb != null && sys?.tmpUsedPct != null}
       <div
         class="hmeter"
-        title="RAM disk (/tmp): temporary space in memory for logs, DHCP leases and package downloads. {formatBytes(
+        title={tr('overviewSystemCard.ramDiskTmpTemporarySpace', 'RAM disk (/tmp): temporary space in memory for logs, DHCP leases and package downloads. {v} used of {v2}. It is cleared on reboot.', { v: formatBytes(
           (sys.tmpUsedKb ?? 0) * 1024
-        )} used of {formatBytes(sys.tmpTotalKb * 1024)}. It is cleared on reboot."
+        ), v2: formatBytes(sys.tmpTotalKb * 1024) })}
       >
-        <span class="ml">RAM disk</span>
+        <span class="ml">{tr('overviewSystemCard.ramDisk', 'RAM disk')}</span>
         <div
           class="mbar"
           role="meter"
-          aria-label="RAM disk (/tmp) usage"
+          aria-label={tr('overviewSystemCard.ramDiskTmpUsage', 'RAM disk (/tmp) usage')}
           aria-valuemin="0"
           aria-valuemax="100"
           aria-valuenow={sys.tmpUsedPct}
@@ -103,9 +104,9 @@
   <div class="hcard-foot">
     <span class="hcard-sub">
       {#if sys?.storageTotalKb != null && sys?.storageFreeKb != null}
-        {formatBytes(sys.storageFreeKb * 1024)} free of {formatBytes(sys.storageTotalKb * 1024)}
+        {tr('overviewSystemCard.freeOf', '{v} free of {v2}', { v: formatBytes(sys.storageFreeKb * 1024), v2: formatBytes(sys.storageTotalKb * 1024) })}
       {:else}
-        {board?.firmware || 'Router system & admin'}
+        {board?.firmware || tr('overviewSystemCard.routerSystemAdmin', 'Router system & admin')}
       {/if}
     </span>
     <span class="hcard-chev" aria-hidden="true">›</span>

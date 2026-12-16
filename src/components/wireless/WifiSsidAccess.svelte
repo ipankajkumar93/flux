@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Wireless band → one SSID, advanced: 802.11r, WMM, client isolation, MAC filter.
   import Help from '../Help.svelte';
   import { session } from '../../lib/stores';
@@ -31,7 +32,7 @@
     if (!newMac.trim()) return;
     const res = addMacs(s.maclist, newMac);
     if (res.bad) {
-      toast(`Invalid MAC "${res.bad}" — use AA:BB:CC:DD:EE:FF`, 'error');
+      toast(tr('wifiSsidAccess.invalidMacUseAaBb', 'Invalid MAC "{bad}" — use AA:BB:CC:DD:EE:FF', { bad: res.bad }), 'error');
       return;
     }
     s.maclist = res.list;
@@ -44,7 +45,7 @@
 </script>
 
 <div class="form-row">
-  <div class="lbl">Fast roaming (802.11r)<Help text="Smoother handoff across multiple APs with the same SSID." /></div>
+  <div class="lbl">{tr('wifiSsidAccess.fastRoaming80211r', 'Fast roaming (802.11r)')}<Help text={tr('wifiSsidAccess.smootherHandoffAcrossMultipleAps', 'Smoother handoff across multiple APs with the same SSID.')} /></div>
   <div class="ctl">
     <label class="toggle">
       <input type="checkbox" bind:checked={s.roaming} disabled={locked} /><span class="track"></span><span class="knob"
@@ -53,7 +54,7 @@
   </div>
 </div>
 <div class="form-row">
-  <div class="lbl">WMM / Wi-Fi QoS<Help text="Required for 802.11n/ac/ax/be speeds." /></div>
+  <div class="lbl">{tr('wifiSsidAccess.wmmWiFiQos', 'WMM / Wi-Fi QoS')}<Help text={tr('wifiSsidAccess.requiredFor80211nAc', 'Required for 802.11n/ac/ax/be speeds.')} /></div>
   <div class="ctl">
     <label class="toggle">
       <input type="checkbox" bind:checked={s.wmm} disabled={locked} /><span class="track"></span><span class="knob"
@@ -62,7 +63,7 @@
   </div>
 </div>
 <div class="form-row">
-  <div class="lbl">Client isolation<Help text="Blocks wireless devices on this SSID from reaching each other." /></div>
+  <div class="lbl">{tr('common.clientIsolation', 'Client isolation')}<Help text={tr('wifiSsidAccess.blocksWirelessDevicesOnThis', 'Blocks wireless devices on this SSID from reaching each other.')} /></div>
   <div class="ctl">
     <label class="toggle">
       <input type="checkbox" bind:checked={s.isolate} disabled={locked} /><span class="track"></span><span class="knob"
@@ -72,13 +73,13 @@
 </div>
 <div class="form-row" style="border:0;align-items:flex-start">
   <div class="lbl">
-    MAC filter<Help text="Allow only listed MACs, or block specific MACs from joining this SSID." />
+    {tr('wifiSsidAccess.macFilter', 'MAC filter')}<Help text={tr('wifiSsidAccess.allowOnlyListedMacsOr', 'Allow only listed MACs, or block specific MACs from joining this SSID.')} />
   </div>
   <div class="ctl" style="flex-direction:column;align-items:stretch;gap:8px;max-width:340px">
     <select bind:value={s.macfilter} disabled={locked}>
-      <option value="">Off (any device with password)</option>
-      <option value="deny">Block listed MACs</option>
-      <option value="allow">Allow only listed MACs</option>
+      <option value="">{tr('wifiSsidAccess.offAnyDeviceWithPassword', 'Off (any device with password)')}</option>
+      <option value="deny">{tr('wifiSsidAccess.blockListedMacs', 'Block listed MACs')}</option>
+      <option value="allow">{tr('wifiSsidAccess.allowOnlyListedMacs', 'Allow only listed MACs')}</option>
     </select>
     {#if s.macfilter}
       {#if !managedByGateway}
@@ -87,7 +88,7 @@
             type="text"
             class="mono"
             bind:value={newMac}
-            placeholder="AA:BB:CC:DD:EE:FF"
+            placeholder={tr('wifiSsidAccess.aaBbCcDdEe', 'AA:BB:CC:DD:EE:FF')}
             style="flex:1"
             onkeydown={(e) => {
               if (e.key === 'Enter') {
@@ -96,9 +97,9 @@
               }
             }}
           />
-          <button class="btn sm" type="button" onclick={addMacFilter}>Add</button>
+          <button class="btn sm" type="button" onclick={addMacFilter}>{tr('common.add', 'Add')}</button>
         </div>
-        <span class="hint" style="font-size:11px">Add one or multiple MACs separated by comma or space</span>
+        <span class="hint" style="font-size:11px">{tr('wifiSsidAccess.addOneOrMultipleMacs', 'Add one or multiple MACs separated by comma or space')}</span>
       {/if}
       <div>
         {#each s.maclist as m, i (i)}

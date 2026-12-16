@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   import { pageMeta } from '../lib/stores';
   import { onDestroy } from 'svelte';
   import Modal from '../components/Modal.svelte';
@@ -87,7 +88,7 @@
       if (zones.length && !zones.some((z) => z.name === fwdSrc)) fwdSrc = zones[0]!.name;
       error = '';
     } catch {
-      error = 'Could not read the firewall configuration.';
+      error = tr('firewall.couldNotReadTheFirewall', 'Could not read the firewall configuration.');
     } finally {
       loading = false;
     }
@@ -144,7 +145,7 @@
 
   async function saveDraft(skipPrompt = false): Promise<boolean> {
     if (!draft) {
-      toast('Give the rule a name', 'error');
+      toast(tr('firewall.giveTheRuleAName', 'Give the rule a name'), 'error');
       return false;
     }
     const bad = ruleDraftProblem(draft);
@@ -204,7 +205,7 @@
   <div>
     <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
-    <p>Control traffic between your networks and the internet, plus hardware/software flow offloading.</p>
+    <p>{tr('firewall.controlTrafficBetweenYourNetworks', 'Control traffic between your networks and the internet, plus hardware/software flow offloading.')}</p>
   </div>
 </div>
 
@@ -218,8 +219,8 @@
 {:else if error}
   <div class="panel">
     <div class="panel-b" style="text-align:center;padding:40px">
-      <p style="color:var(--crit);margin:0 0 14px">{error}</p>
-      <button class="btn primary" onclick={load}>Retry</button>
+      <p style="color:var(--crit-text);margin:0 0 14px">{error}</p>
+      <button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button>
     </div>
   </div>
 {:else}
@@ -259,8 +260,8 @@
 
 <Modal
   open={ruleConfirmOpen}
-  title="Confirm high-risk firewall rule"
-  confirmLabel="Apply with rollback timer"
+  title={tr('firewall.confirmHighRiskFirewallRule', 'Confirm high-risk firewall rule')}
+  confirmLabel={tr('firewall.applyWithRollbackTimer', 'Apply with rollback timer')}
   danger={true}
   {busy}
   onConfirm={async () => {
@@ -274,15 +275,15 @@
     {#each ruleConfirmWarnings as w, i (i)}<li>{w}</li>{/each}
   </ul>
   <p class="hint" style="margin:0">
-    If this rule blocks your connection to Flux, OpenWrt will roll back the change automatically.
+    {tr('firewall.ifThisRuleBlocksYour', 'If this rule blocks your connection to Flux, OpenWrt will roll back the change automatically.')}
   </p>
 </Modal>
 
 <Modal
   open={!!removeTarget}
-  title="Delete firewall rule?"
+  title={tr('firewall.deleteFirewallRule', 'Delete firewall rule?')}
   message={removeTarget ? removeRuleMessage(removeTarget) : ''}
-  confirmLabel="Delete rule"
+  confirmLabel={tr('firewall.deleteRule', 'Delete rule')}
   danger={true}
   {busy}
   onConfirm={async () => {

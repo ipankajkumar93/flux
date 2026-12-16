@@ -1,4 +1,5 @@
 // IoT Wi-Fi: manage isolated 2.4 GHz (+ optional 5 GHz) IoT SSIDs, subnet, and firewall rules.
+import { tr } from './i18n';
 import { DEFAULT_NETMASK } from './defaults';
 import { defaultUbusClient, type UbusClient } from './ubus';
 import { InterfaceDump, callChecked, getUciConfig, noUci, type UciSection } from './schemas';
@@ -188,9 +189,9 @@ export async function renumberIotSubnet(targetIp?: string, client: UbusClient = 
     ]);
     const existing = collectExistingSubnets({ network: netVals, dhcp: {}, wireless: {}, firewall: {} }, 'iot', ifaceDump);
     if (chosen) {
-      if (!isIpv4(chosen)) throw new Error('Enter a valid IPv4 gateway address for IoT Wi-Fi.');
+      if (!isIpv4(chosen)) throw new Error(tr('iot.enterAValidIpv4Gateway', 'Enter a valid IPv4 gateway address for IoT Wi-Fi.'));
       const clash = existing.find((s) => subnetsOverlap(chosen, DEFAULT_NETMASK, s.ip, s.mask));
-      if (clash) throw new Error(`IoT subnet ${chosen}/24 overlaps ${clash.source} (${clash.ip}).`);
+      if (clash) throw new Error(tr('iot.iotSubnet24Overlaps', 'IoT subnet {chosen}/24 overlaps {source} ({ip}).', { chosen, source: clash.source, ip: clash.ip }));
     } else {
       chosen = pickFreeIotSubnet(netVals, ifaceDump);
     }
@@ -259,10 +260,10 @@ export async function createIot(opts: {
       const customIp = opts.subnetIp?.trim();
       let ipaddr = pickFreeIotSubnet(netVals, ifaceDump);
       if (customIp) {
-        if (!isIpv4(customIp)) throw new Error('Enter a valid IPv4 gateway address for IoT Wi-Fi (e.g. 10.10.20.1).');
+        if (!isIpv4(customIp)) throw new Error(tr('iot.enterAValidIpv4Gateway2', 'Enter a valid IPv4 gateway address for IoT Wi-Fi (e.g. 10.10.20.1).'));
         const existing = collectExistingSubnets({ network: netVals, dhcp: {}, wireless: {}, firewall: {} }, 'iot', ifaceDump);
         const clash = existing.find((s) => subnetsOverlap(customIp, DEFAULT_NETMASK, s.ip, s.mask));
-        if (clash) throw new Error(`IoT subnet ${customIp}/24 overlaps ${clash.source} (${clash.ip}).`);
+        if (clash) throw new Error(tr('iot.iotSubnet24Overlaps2', 'IoT subnet {customIp}/24 overlaps {source} ({ip}).', { customIp, source: clash.source, ip: clash.ip }));
         ipaddr = customIp;
       }
       await client.uciAdd('network', 'interface', 'iot', {

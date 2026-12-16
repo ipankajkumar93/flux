@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Beacon Wi-Fi tab, all-bands view (Monitored AP): add, edit and remove SSIDs shared across every radio.
   import Icon from '../Icon.svelte';
   import PasswordInput from '../PasswordInput.svelte';
@@ -42,7 +43,7 @@
     if ($session.readOnly || savingWifi || !radios.length) return;
     const s = allSsidNew.trim();
     if (!isSsidValid(s)) {
-      toast('SSID must be 1–32 bytes', 'error');
+      toast(tr('apSharedSsids.ssidMustBe132', 'SSID must be 1–32 bytes'), 'error');
       return;
     }
     const bad = keyProblem(allEncNew, allKeyNew);
@@ -65,7 +66,7 @@
         }
       });
     } catch (e) {
-      toast(errorText(e, 'Could not create Wi-Fi across all bands'), 'error');
+      toast(errorText(e, tr('apSharedSsids.couldNotCreateWiFi', 'Could not create Wi-Fi across all bands')), 'error');
     } finally {
       savingWifi = false;
     }
@@ -82,7 +83,7 @@
     if ($session.readOnly || savingWifi || !editSharedOrig) return;
     const next = editSharedSsid.trim();
     if (!isSsidValid(next)) {
-      toast('SSID must be 1–32 bytes', 'error');
+      toast(tr('apSharedSsids.ssidMustBe132', 'SSID must be 1–32 bytes'), 'error');
       return;
     }
     const bad = keyProblem(editSharedEnc, editSharedKey);
@@ -104,7 +105,7 @@
         }
       });
     } catch (e) {
-      toast(errorText(e, 'Could not update shared Wi-Fi'), 'error');
+      toast(errorText(e, tr('apSharedSsids.couldNotUpdateSharedWi', 'Could not update shared Wi-Fi')), 'error');
     } finally {
       savingWifi = false;
     }
@@ -125,7 +126,7 @@
         }
       });
     } catch (e) {
-      toast(errorText(e, 'Could not remove shared Wi-Fi'), 'error');
+      toast(errorText(e, tr('apSharedSsids.couldNotRemoveSharedWi', 'Could not remove shared Wi-Fi')), 'error');
     } finally {
       savingWifi = false;
     }
@@ -136,29 +137,28 @@
 
 <div class="panel" style="box-shadow:none;margin-bottom:14px">
   <div class="panel-h">
-    <h2>Add Unified Wi-Fi (All Bands)</h2>
+    <h2>{tr('apSharedSsids.addUnifiedWiFiAll', 'Add Unified Wi-Fi (All Bands)')}</h2>
     <span class="sub">{radios.map((rr) => rr.bandLabel).join(' + ')}</span>
   </div>
   <div class="panel-b">
     <p class="hint" style="margin:0 0 12px">
-      Add a new Wi-Fi network broadcast simultaneously across {radios.map((rr) => rr.bandLabel).join(', ')}. Existing
-      per-band SSIDs stay untouched.
+      {tr('apSharedSsids.addANewWiFi', 'Add a new Wi-Fi network broadcast simultaneously across {v}. Existing per-band SSIDs stay untouched.', { v: radios.map((rr) => rr.bandLabel).join(', ') })}
     </p>
     <div class="form-row">
-      <label class="lbl" for="ap-all-ssid">Network name (SSID)</label>
+      <label class="lbl" for="ap-all-ssid">{tr('extend.hiddenNamePh', 'Network name (SSID)')}</label>
       <div class="ctl">
         <input
           id="ap-all-ssid"
           type="text"
           bind:value={allSsidNew}
-          placeholder="e.g. Home-WiFi"
+          placeholder={tr('apSharedSsids.eGHomeWifi', 'e.g. Home-WiFi')}
           style="width:min(320px,100%)"
           disabled={$session.readOnly}
         />
       </div>
     </div>
     <div class="form-row">
-      <label class="lbl" for="ap-all-enc">Security</label>
+      <label class="lbl" for="ap-all-enc">{tr('common.security', 'Security')}</label>
       <div class="ctl">
         <select id="ap-all-enc" bind:value={allEncNew} disabled={$session.readOnly}>
           {#each ENC_OPTIONS as o (o.v)}<option value={o.v}>{o.label}</option>{/each}
@@ -167,12 +167,12 @@
     </div>
     {#if allEncNew !== 'none' && allEncNew !== 'owe'}
       <div class="form-row" style="border:0">
-        <div class="lbl">Password</div>
+        <div class="lbl">{tr('common.password', 'Password')}</div>
         <div class="ctl">
           <PasswordInput
             id="ap-all-key"
             bind:value={allKeyNew}
-            placeholder="Minimum 12 characters"
+            placeholder={tr('common.minimum12Characters', 'Minimum 12 characters')}
             policy={true}
             style="width:min(320px,100%)"
             disabled={!!$session.readOnly}
@@ -188,7 +188,7 @@
           disabled={savingWifi || !allSsidNew.trim()}
           onclick={createSharedBeaconSsid}
         >
-          {savingWifi ? 'Creating…' : 'Create on all bands'}
+          {savingWifi ? tr('common.creating', 'Creating…') : tr('apSharedSsids.createOnAllBands', 'Create on all bands')}
         </button>
       </div>
     {/if}
@@ -197,13 +197,13 @@
 
 {#if sharedSsids.length}
   <div class="panel" style="box-shadow:none">
-    <div class="panel-h"><h2>Active on All Bands <span class="cnt-pill">{sharedSsids.length}</span></h2></div>
+    <div class="panel-h"><h2>{tr('apSharedSsids.activeOnAllBands', 'Active on All Bands')} <span class="cnt-pill">{sharedSsids.length}</span></h2></div>
     <div class="panel-b" style="display:grid;gap:10px">
       {#each sharedSsids as sh (sh.ssid)}
         {#if editSharedOrig === sh.ssid}
           <div class="mcard" style="display:grid;gap:10px">
             <div class="form-row" style="padding:4px 0">
-              <label class="lbl" for="ap-es-ssid">Network name (SSID)</label>
+              <label class="lbl" for="ap-es-ssid">{tr('extend.hiddenNamePh', 'Network name (SSID)')}</label>
               <div class="ctl">
                 <input
                   id="ap-es-ssid"
@@ -215,7 +215,7 @@
               </div>
             </div>
             <div class="form-row" style="padding:4px 0">
-              <label class="lbl" for="ap-es-enc">Security</label>
+              <label class="lbl" for="ap-es-enc">{tr('common.security', 'Security')}</label>
               <div class="ctl">
                 <select id="ap-es-enc" bind:value={editSharedEnc} disabled={$session.readOnly}>
                   {#each ENC_OPTIONS as o (o.v)}<option value={o.v}>{o.label}</option>{/each}
@@ -224,7 +224,7 @@
             </div>
             {#if editSharedEnc !== 'none' && editSharedEnc !== 'owe'}
               <div class="form-row" style="padding:4px 0;border:0">
-                <div class="lbl">Password</div>
+                <div class="lbl">{tr('common.password', 'Password')}</div>
                 <div class="ctl">
                   <PasswordInput
                     id="ap-es-key"
@@ -237,9 +237,9 @@
               </div>
             {/if}
             <div style="display:flex;justify-content:flex-end;gap:8px">
-              <button class="btn sm" type="button" onclick={() => (editSharedOrig = '')}>Cancel</button>
+              <button class="btn sm" type="button" onclick={() => (editSharedOrig = '')}>{tr('common.cancel', 'Cancel')}</button>
               <button class="btn sm primary" type="button" disabled={savingWifi} onclick={saveEditSharedBeaconSsid}>
-                Save across all bands
+                {tr('apSharedSsids.saveAcrossAllBands', 'Save across all bands')}
               </button>
             </div>
           </div>
@@ -252,7 +252,7 @@
             </span>
             {#if !$session.readOnly}
               <button class="btn sm" type="button" disabled={savingWifi} onclick={() => startEditSharedBeaconSsid(sh)}>
-                Edit
+                {tr('common.edit', 'Edit')}
               </button>
               <button
                 class="btn sm danger"
@@ -260,7 +260,7 @@
                 disabled={savingWifi}
                 onclick={() => removeSharedBeaconSsid(sh.ssid)}
               >
-                Remove
+                {tr('common.remove', 'Remove')}
               </button>
             {/if}
           </div>
@@ -269,5 +269,5 @@
     </div>
   </div>
 {:else}
-  <p class="hint">No SSIDs are shared across every band yet. Create one above to broadcast seamlessly on all radios.</p>
+  <p class="hint">{tr('apSharedSsids.noSsidsAreSharedAcross', 'No SSIDs are shared across every band yet. Create one above to broadcast seamlessly on all radios.')}</p>
 {/if}

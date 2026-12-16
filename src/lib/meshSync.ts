@@ -1,6 +1,7 @@
 // Multi-AP Wi-Fi profile replication & safe beacon removal helpers.
 // Syncs Gateway Main LAN Wi-Fi SSIDs + country + profile_rev sequentially (leaf-first)
 // to signed-in Adopted APs via flux.ap, flagging offline/unsigned Adopted APs as Out of sync (Option B).
+import { tr } from './i18n';
 import { DEFAULT_NETMASK, TIMEOUT_MS } from './defaults';
 import { get, writable } from 'svelte/store';
 import { autoAuthenticateBeacons, forgetBeaconTrust, getBeaconAuthState, getBeaconClient, signOutBeacon } from './beaconSession';
@@ -256,7 +257,7 @@ export async function syncSingleAdoptedBeacon(
     clearBeaconOutOfSync(targetIp);
     return { ok: true, ip: targetIp, profileRev: gw.profileRev };
   } catch (e) {
-    const msg = errorText(e, 'Could not reach beacon');
+    const msg = errorText(e, tr('meshSync.couldNotReachBeacon', 'Could not reach beacon'));
     markBeaconOutOfSync(targetIp, undefined, msg);
     return { ok: false, ip: targetIp, error: msg };
   }
@@ -379,7 +380,7 @@ export function waitForStandalone(client: UbusClient, budgetMs: number, stepMs =
  */
 export async function removeBeaconFromNetwork(opts: RemoveBeaconOptions): Promise<RemoveBeaconResult> {
   const ip = opts.ip.trim();
-  if (!ip) throw new Error('Beacon IP address is required.');
+  if (!ip) throw new Error(tr('meshSync.beaconIpAddressIsRequired', 'Beacon IP address is required.'));
   const wantRestore = Boolean(opts.restoreSnapshot && opts.mode !== 'monitor');
   let remoteCleared = false;
   let restoreNote = '';

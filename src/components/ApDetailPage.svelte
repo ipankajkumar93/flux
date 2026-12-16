@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   import ApDetailHeader from './apDetail/ApDetailHeader.svelte';
   import ApOverviewTab from './apDetail/ApOverviewTab.svelte';
   import ApLoginForm from './apDetail/ApLoginForm.svelte';
@@ -103,7 +104,7 @@
       const loadArr = sys?.load ?? [];
       cpuUsedPct = loadArr.length ? Math.min(100, Math.round(((loadArr[0] ?? 0) / 65536) * 25)) : null;
     } catch (e) {
-      toast(errorText(e, 'Could not load beacon status'), 'error');
+      toast(errorText(e, tr('apDetailPage.couldNotLoadBeaconStatus', 'Could not load beacon status')), 'error');
     } finally {
       loadingOverview = false;
     }
@@ -146,7 +147,7 @@
   async function doSyncWifi() {
     if ($session.readOnly || isMonitored || syncingWifi) return;
     if (!auth.authenticated) {
-      toast('Sign in to this beacon first to sync Wi-Fi.', 'info');
+      toast(tr('apDetailPage.signInToThisBeacon', 'Sign in to this beacon first to sync Wi-Fi.'), 'info');
       return;
     }
     syncingWifi = true;
@@ -157,7 +158,7 @@
         return;
       }
       beacon = { ...beacon, profile_rev: res.profileRev || gatewayProfileRev };
-      toast(`Synced Gateway Wi-Fi to ${beaconLabel}`, 'success');
+      toast(tr('apDetailPage.syncedGatewayWiFiTo', 'Synced Gateway Wi-Fi to {beaconLabel}', { beaconLabel }), 'success');
       await syncBackAfterMutation(true);
     } finally {
       syncingWifi = false;
@@ -196,20 +197,20 @@
     {/key}
   {:else}
     <div class="panel-b" style="padding-top:12px">
-      <div class="seg ap-tabs" role="tablist" aria-label="Beacon management tabs" style="margin-bottom:16px">
-        <button class:active={tab === 'overview'} type="button" onclick={() => selectTab('overview')}>Overview</button>
-        <button class:active={tab === 'clients'} type="button" onclick={() => selectTab('clients')}>Clients</button>
+      <div class="seg ap-tabs" role="tablist" aria-label={tr('apDetailPage.beaconManagementTabs', 'Beacon management tabs')} style="margin-bottom:16px">
+        <button class:active={tab === 'overview'} type="button" onclick={() => selectTab('overview')}>{tr('apDetailPage.overview', 'Overview')}</button>
+        <button class:active={tab === 'clients'} type="button" onclick={() => selectTab('clients')}>{tr('apDetailPage.clients', 'Clients')}</button>
         <button class:active={tab === 'wifi'} type="button" onclick={() => selectTab('wifi')}>
-          {isMonitored ? 'Wi-Fi' : 'Radio Tuning'}
+          {isMonitored ? tr('common.wiFi', 'Wi-Fi') : tr('apDetailPage.radioTuning', 'Radio Tuning')}
         </button>
         {#if isMonitored}
-          <button class:active={tab === 'network'} type="button" onclick={() => selectTab('network')}>LAN &amp; WAN</button>
-          <button class:active={tab === 'firewall'} type="button" onclick={() => selectTab('firewall')}>Firewall</button>
+          <button class:active={tab === 'network'} type="button" onclick={() => selectTab('network')}>{tr('apDetailPage.lanWan', 'LAN & WAN')}</button>
+          <button class:active={tab === 'firewall'} type="button" onclick={() => selectTab('firewall')}>{tr('apDetailPage.firewall', 'Firewall')}</button>
           <button class:active={tab === 'vpn'} type="button" onclick={() => selectTab('vpn')}>VPN</button>
         {/if}
-        <button class:active={tab === 'software'} type="button" onclick={() => selectTab('software')}>Software</button>
-        <button class:active={tab === 'admin'} type="button" onclick={() => selectTab('admin')}>Admin</button>
-        <button class:active={tab === 'diag'} type="button" onclick={() => selectTab('diag')}>Logs &amp; Clock</button>
+        <button class:active={tab === 'software'} type="button" onclick={() => selectTab('software')}>{tr('apDetailPage.software', 'Software')}</button>
+        <button class:active={tab === 'admin'} type="button" onclick={() => selectTab('admin')}>{tr('apDetailPage.admin', 'Admin')}</button>
+        <button class:active={tab === 'diag'} type="button" onclick={() => selectTab('diag')}>{tr('apDetailPage.logsClock', 'Logs & Clock')}</button>
       </div>
 
       <!-- A different beacon, or the same one after a mode switch, starts every tab fresh. -->

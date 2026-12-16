@@ -1,5 +1,6 @@
 // Fleet-wide Config Health Auditor, Safe Fix Engine (with Option B Adopted-AP Auto-Sync),
 // and Role-Aware Normalized Config Drift Analyzer (never exposing secrets).
+import { tr } from './i18n';
 import { DEFAULT_NETMASK, OPENWRT_LAN_IP, TIMEOUT_MS } from './defaults';
 import { get, writable } from 'svelte/store';
 import { getBeaconAuthState, getBeaconClient } from './beaconSession';
@@ -941,7 +942,7 @@ export async function runFleetConfigAudit(): Promise<FleetAuditReport> {
     if (gen === auditGeneration) fleetAuditState.set({ loading: false, lastRunAt: report.generatedAt, report, lastError: '' });
     return report;
   } catch (e) {
-    const msg = errorText(e, 'Could not complete Config Health scan.');
+    const msg = errorText(e, tr('audit.couldNotCompleteConfigHealth', 'Could not complete Config Health scan.'));
     if (gen === auditGeneration) fleetAuditState.update((s) => ({ ...s, loading: false, lastError: msg }));
     throw e;
   }
@@ -1010,7 +1011,7 @@ export async function applyAuditFixes(
           );
           applied++;
         } catch (e) {
-          failed.push({ findingId: f.id, error: errorText(e, 'Clock sync failed') });
+          failed.push({ findingId: f.id, error: errorText(e, tr('audit.clockSyncFailed', 'Clock sync failed')) });
         }
       } else if (f.ruleId === 'dual-steering-daemons') {
         try {
@@ -1019,7 +1020,7 @@ export async function applyAuditFixes(
           await client.call('rc', 'init', { name: 'usteer', action: 'enable' }, { retries: 0 }).catch(() => {});
           applied++;
         } catch (e) {
-          failed.push({ findingId: f.id, error: errorText(e, 'Could not disable dawn') });
+          failed.push({ findingId: f.id, error: errorText(e, tr('audit.couldNotDisableDawn', 'Could not disable dawn')) });
         }
       } else {
         uciFixes.push(f);
@@ -1034,7 +1035,7 @@ export async function applyAuditFixes(
     try {
       ext = await client.findExternalUciChanges(configsNeeded);
     } catch (e) {
-      for (const f of uciFixes) failed.push({ findingId: f.id, error: `${errorText(e, 'Could not check for pending changes')} (${f.routerName}). Nothing was changed.` });
+      for (const f of uciFixes) failed.push({ findingId: f.id, error: `${errorText(e, tr('audit.couldNotCheckForPending', 'Could not check for pending changes'))} (${f.routerName}). Nothing was changed.` });
       continue;
     }
     if (Object.keys(ext).length > 0) {
@@ -1086,7 +1087,7 @@ export async function applyAuditFixes(
           }
           case 'weak-wifi-key': {
             const pw = (opts.passphrases?.[f.id] || '').trim();
-            if (pw.length < 12) throw new Error('Passphrase must be at least 12 characters.');
+            if (pw.length < 12) throw new Error(tr('audit.passphraseMustBeAtLeast', 'Passphrase must be at least 12 characters.'));
             await client.uciSet('wireless', sec, { key: pw });
             if (isGw) gatewayWifiTouched = true;
             routerUciCount++;
@@ -1147,13 +1148,13 @@ export async function applyAuditFixes(
             break;
           case 'country-unset': {
             const country = String(chosen || '').trim().toUpperCase();
-            if (!/^[A-Z]{2}$/.test(country)) throw new Error('Choose a valid two-letter country code.');
+            if (!/^[A-Z]{2}$/.test(country)) throw new Error(tr('audit.chooseAValidTwoLetter', 'Choose a valid two-letter country code.'));
             const wUci = await getUciConfig('wireless', client);
             let wrote = false;
             for (const [wid, wv] of Object.entries(wUci)) {
               if (wv['.type'] === 'wifi-device') { await client.uciSet('wireless', wid, { country }); wrote = true; }
             }
-            if (!wrote) throw new Error(`No Wi-Fi radio found on ${f.routerName}. Nothing was changed.`);
+            if (!wrote) throw new Error(tr('audit.noWiFiRadioFound', 'No Wi-Fi radio found on {routerName}. Nothing was changed.', { routerName: f.routerName }));
             // The Gateway's country is part of the Wi-Fi profile synced to Adopted APs.
             if (isGw) gatewayWifiTouched = true;
             routerUciCount++;
@@ -1169,7 +1170,7 @@ export async function applyAuditFixes(
               else await client.uciDelete('wireless', wid, 'country');
               wrote = true;
             }
-            if (!wrote) throw new Error(`No Wi-Fi radio found on ${f.routerName}. Nothing was changed.`);
+            if (!wrote) throw new Error(tr('audit.noWiFiRadioFound', 'No Wi-Fi radio found on {routerName}. Nothing was changed.', { routerName: f.routerName }));
             routerUciCount++;
             break;
           }
@@ -1179,7 +1180,7 @@ export async function applyAuditFixes(
             break;
         }
       } catch (e) {
-        failed.push({ findingId: f.id, error: errorText(e, 'Stage failed') });
+        failed.push({ findingId: f.id, error: errorText(e, tr('audit.stageFailed', 'Stage failed')) });
       }
     }
 
@@ -1199,7 +1200,7 @@ export async function applyAuditFixes(
         for (const c of configsNeeded) await client.uciRevert(c).catch(() => {});
         // Findings that already failed while staging are not counted a second time.
         const already = new Set(failed.map((x) => x.findingId));
-        for (const f of uciFixes) if (!already.has(f.id)) failed.push({ findingId: f.id, error: errorText(e, 'Apply failed') });
+        for (const f of uciFixes) if (!already.has(f.id)) failed.push({ findingId: f.id, error: errorText(e, tr('audit.applyFailed', 'Apply failed')) });
       }
     }
   }

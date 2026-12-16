@@ -1,6 +1,7 @@
 // Multi-AP Fleet Telemetry Collector & Topology/Clients Normalizer.
 // Tier 1: Gateway-only (flux.mesh, bridge FDB, luci-rpc, optional usteer) — works with 0 beacon logins.
 // Tier 2: One batched `flux.ap` JSON-RPC request per signed-in beacon per cycle (default 10s, pauses on hidden tab).
+import { tr } from './i18n';
 import { DEFAULT_NETMASK, OPENWRT_LAN_IP, TIMEOUT_MS } from './defaults';
 import { autoAuthenticateBeacons, getBeaconAuthState, getBeaconClient, signInAllBeacons } from './beaconSession';
 import { buildTopologyScope, resolveClients, type Client, type DeviceKind, type Band, type TopologyScope, MAC_RE } from './clients';
@@ -528,7 +529,7 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
         ];
         const batch = await bClient.callBatch(batchReqs, TIMEOUT_MS.nodeBatch);
         // Every read failed: the node is not answering, so do not present "0 clients" as live data.
-        if (!batch.length || batch.every((r) => !r?.ok)) throw new Error('No reply from beacon');
+        if (!batch.length || batch.every((r) => !r?.ok)) throw new Error(tr('fleet.noReplyFromBeacon', 'No reply from beacon'));
         const bBoard = batchReply(batch[0], BoardInfoReply, 'system.board');
         if (bBoard?.model) nodeRecord.model = bBoard.model;
         if (bBoard?.hostname) {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Beacons: remove a beacon (Gateway) or leave the network (Adopted/Monitored AP), with its internet limits.
   import Modal from '../Modal.svelte';
   import { DEFAULT_NETMASK, OPENWRT_LAN_IP } from '../../lib/defaults';
@@ -93,7 +94,7 @@
         const left = limitedDeviceCount(await loadRouterControls(removeTarget.ip, getBeaconClient(removeTarget.ip)));
         if (left)
           throw new Error(
-            `Limits for ${left} device(s) are still on ${removeTarget.name || removeTarget.ip}; the router was not removed.`
+            tr('beaconsRemoveModal.limitsForDeviceSAre', 'Limits for {left} device(s) are still on {ip}; the router was not removed.', { left, ip: removeTarget.name || removeTarget.ip })
           );
       }
       const res = await removeBeaconFromNetwork({
@@ -110,7 +111,7 @@
       removeTarget = null;
       await load(true);
     } catch (e) {
-      toast(errorText(e, 'Could not remove beacon'), 'error');
+      toast(errorText(e, tr('beaconsRemoveModal.couldNotRemoveBeacon', 'Could not remove beacon')), 'error');
     } finally {
       removingBeacon = false;
     }
@@ -123,16 +124,16 @@
     ? isAgent
       ? LEAVE_NETWORK.title
       : `Remove ${removeTarget.name || removeTarget.ip}?`
-    : 'Remove beacon?'}
+    : tr('beaconsRemoveModal.removeBeacon2', 'Remove beacon?')}
   busy={removingBeacon}
   danger={true}
   confirmLabel={removingBeacon
     ? isAgent
       ? LEAVE_NETWORK.busyLabel
-      : 'Removing…'
+      : tr('beaconsRemoveModal.removing', 'Removing…')
     : isAgent
       ? LEAVE_NETWORK.confirmLabel
-      : 'Remove Beacon'}
+      : tr('beaconsRemoveModal.removeBeacon', 'Remove Beacon')}
   onConfirm={confirmRemoveBeacon}
   onCancel={() => {
     if (!removingBeacon) removeTarget = null;
@@ -145,30 +146,26 @@
       {:else if isAgent}
         {LEAVE_NETWORK.adopted(removeTarget.ip || OPENWRT_LAN_IP)}
       {:else if removeTarget.mode === 'monitor'}
-        Clears mesh monitoring membership for <b class="mono">{removeTarget.ip}</b> while keeping its standalone router/Wi-Fi
-        settings untouched.
+        {tr('beaconsRemoveModal.clearsMeshMonitoringMembershipFor', 'Clears mesh monitoring membership for')} <b class="mono">{removeTarget.ip}</b> {tr('beaconsRemoveModal.whileKeepingItsStandaloneRouter', 'while keeping its standalone router/Wi-Fi settings untouched.')}
       {:else}
-        Removes <b class="mono">{removeTarget.ip}</b> from Beacons and the Wi-Fi mesh while keeping its current Wi-Fi SSIDs,
-        passwords, and Wired AP mode. If unreachable, Gateway drops its stale entry immediately.
+        {tr('beaconsRemoveModal.removes', 'Removes')} <b class="mono">{removeTarget.ip}</b> {tr('beaconsRemoveModal.fromBeaconsAndTheWi', 'from Beacons and the Wi-Fi mesh while keeping its current Wi-Fi SSIDs, passwords, and Wired AP mode. If unreachable, Gateway drops its stale entry immediately.')}
       {/if}
     </p>
     {#if isAgent}
       <p class="hint" style="margin:0 0 12px">{LEAVE_NETWORK.limitsNote}</p>
     {:else if removeLimits.state === 'loading'}
-      <p class="hint" style="margin:0 0 12px">Checking for internet limits on this router…</p>
+      <p class="hint" style="margin:0 0 12px">{tr('beaconsRemoveModal.checkingForInternetLimitsOn', 'Checking for internet limits on this router…')}</p>
     {:else if removeLimits.state === 'unknown'}
       <p class="hint" style="margin:0 0 12px">
-        Any internet limits on this router (parental pause, schedules, blocks) stay active. Sign in to it first to see
-        or remove them.
+        {tr('beaconsRemoveModal.anyInternetLimitsOnThis', 'Any internet limits on this router (parental pause, schedules, blocks) stay active. Sign in to it first to see or remove them.')}
       </p>
     {:else if removeLimits.state === 'ok' && removeLimitCount}
       <p class="hint" style="margin:0 0 8px">
-        This router keeps internet limits for <b>{removeLimitCount} device{removeLimitCount === 1 ? '' : 's'}</b> (parental
-        pause, schedules, blocks or bandwidth). They stay active after removal and can still be changed in Flux on that router.
+        {tr('beaconsRemoveModal.thisRouterKeepsInternetLimits', 'This router keeps internet limits for')} <b>{tr('beaconsRemoveModal.device', '{removeLimitCount} device{v}', { removeLimitCount, v: removeLimitCount === 1 ? '' : 's' })}</b> {tr('beaconsRemoveModal.parentalPauseSchedulesBlocksOr', '(parental pause, schedules, blocks or bandwidth). They stay active after removal and can still be changed in Flux on that router.')}
       </p>
       <label class="followlbl" style="display:flex;align-items:flex-start;gap:8px;font-size:13.5px;margin-bottom:12px">
         <input type="checkbox" bind:checked={removeAlsoLimits} style="margin-top:3px" />
-        <span>Also delete these limits (those devices get unrestricted internet again)</span>
+        <span>{tr('beaconsRemoveModal.alsoDeleteTheseLimitsThose', 'Also delete these limits (those devices get unrestricted internet again)')}</span>
       </label>
     {/if}
     {#if isAgent ? meshStatus?.mode !== 'monitor' : removeTarget.mode !== 'monitor'}

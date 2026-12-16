@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
+  import { dialogFocus } from '../lib/a11y';
   import { untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import Modal from './Modal.svelte';
@@ -165,7 +167,7 @@
   function doReserve() {
     if (!row) return;
     if (!isIpv4(draftIp)) {
-      toast('Enter a valid IPv4 address', 'error');
+      toast(tr('deviceDrawer.enterAValidIpv4Address', 'Enter a valid IPv4 address'), 'error');
       return;
     }
     const { mac, name, reserveId } = row;
@@ -307,10 +309,10 @@
     busy = true;
     try {
       await kickClient(row.ifname, row.mac, clientForAp(row.apIp, gatewayIp));
-      toast(`Disconnected ${row.name} from Wi-Fi`);
+      toast(tr('deviceDrawer.disconnectedFromWiFi', 'Disconnected {name} from Wi-Fi', { name: row.name }));
       await loadTarget(row.mac);
     } catch {
-      toast('Could not disconnect Wi-Fi client', 'error');
+      toast(tr('deviceDrawer.couldNotDisconnectWiFi', 'Could not disconnect Wi-Fi client'), 'error');
     } finally {
       busy = false;
     }
@@ -320,9 +322,9 @@
     busy = true;
     try {
       await wake(row.mac);
-      toast(`Wake signal sent to ${row.name}`);
+      toast(tr('deviceDrawer.wakeSignalSentTo', 'Wake signal sent to {name}', { name: row.name }));
     } catch {
-      toast('Could not wake device — install etherwake', 'error');
+      toast(tr('deviceDrawer.couldNotWakeDeviceInstall', 'Could not wake device — install etherwake'), 'error');
     } finally {
       busy = false;
     }
@@ -339,10 +341,10 @@
       if (e.target === e.currentTarget) close();
     }}
   >
-    <div class="drawer" role="dialog" aria-modal="true" aria-label="Device details">
+    <div class="drawer" role="dialog" aria-modal="true" aria-label={tr('deviceDrawer.deviceDetails', 'Device details')} use:dialogFocus>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
-        <b style="font-size:16px">Device Inspector</b>
-        <button class="btn icon-only ghost" type="button" onclick={close} aria-label="Close drawer">
+        <b style="font-size:16px">{tr('deviceDrawer.deviceInspector', 'Device Inspector')}</b>
+        <button class="btn icon-only ghost" type="button" onclick={close} aria-label={tr('deviceDrawer.closeDrawer', 'Close drawer')}>
           <Icon name="i-x" size={16} />
         </button>
       </div>
@@ -351,7 +353,7 @@
         <div class="skel" style="height:56px"></div>
         <div class="skel" style="height:140px"></div>
       {:else if !row}
-        <p class="hint">Device details not found.</p>
+        <p class="hint">{tr('deviceDrawer.deviceDetailsNotFound', 'Device details not found.')}</p>
       {:else}
         <DrawerSummary {row} {limits} {fleetBeacons} {fleetSelf} />
 
@@ -360,14 +362,13 @@
             <div class="dr-note" role="status">
               <span>{gate.reason}</span>
               {#if signInIp}
-                <button class="btn sm" type="button" onclick={() => signIn(signInIp)} disabled={busy}>Sign in</button>
+                <button class="btn sm" type="button" onclick={() => signIn(signInIp)} disabled={busy}>{tr('common.signIn', 'Sign in')}</button>
               {/if}
             </div>
           {:else if target.kind === 'node'}
             <p class="dr-note" role="note">
               <span>
-                Its name, static IP and limits are kept on <b>{$nodeNameOf(target.ip, target.ip)}</b>: that router gives
-                it its network.
+                {tr('deviceDrawer.itsNameStaticIpAnd', 'Its name, static IP and limits are kept on')} <b>{$nodeNameOf(target.ip, target.ip)}</b>{tr('deviceDrawer.thatRouterGivesItIts', ': that router gives it its network.')}
               </span>
             </p>
           {/if}
@@ -414,11 +415,11 @@
 
 <Modal
   open={confirmUnreserve}
-  title={row ? `Delete static IP for ${row.name}?` : 'Delete static IP?'}
+  title={row ? `Delete static IP for ${row.name}?` : tr('deviceDrawer.deleteStaticIp', 'Delete static IP?')}
   message={row
     ? `Removes static DHCP reservation ${row.reservedIp} (${row.mac}) from /etc/config/dhcp. This device stays connected and will get a dynamic DHCP IP on its next renewal.`
     : ''}
-  confirmLabel="Delete static IP"
+  confirmLabel={tr('common.deleteStaticIp', 'Delete static IP')}
   danger={true}
   {busy}
   onCancel={() => {

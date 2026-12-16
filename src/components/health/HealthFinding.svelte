@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // One finding: select box (safe fixes), severity, Fix button, preferred option and new passphrase.
   import type { AuditFinding } from '../../lib/audit';
   import { sevChipCls } from '../../lib/configHealthView';
@@ -38,17 +39,17 @@
   <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap">
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
       {#if f.fixable && !$session.readOnly && !f.allowPassphraseInput}
-        <input type="checkbox" aria-label={`Select fix: ${f.title}`} bind:checked={selected} />
+        <label class="cbhit"><input type="checkbox" aria-label={`Select fix: ${f.title}`} bind:checked={selected} /></label>
       {/if}
       <span class="statechip {sevChipCls(f.severity)}">{f.severity.toUpperCase()}</span>
       <b>{f.title}</b>
       {#if isChecked}
-        <span class="statechip st-ok">Selected</span>
+        <span class="statechip st-ok">{tr('healthFinding.selected', 'Selected')}</span>
       {/if}
     </div>
     {#if f.fixable && !$session.readOnly}
       <button class="btn sm primary" type="button" disabled={fixing} onclick={onFix}>
-        {fixingId === f.id ? 'Fixing…' : f.fixLabel || 'Fix Now'}
+        {fixingId === f.id ? tr('healthFinding.fixing', 'Fixing…') : f.fixLabel || tr('healthFinding.fixNow', 'Fix Now')}
       </button>
     {/if}
   </div>
@@ -56,8 +57,8 @@
 
   {#if f.options?.length && !$session.readOnly}
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-      <span class="hint" style="font-size:12px">Preferred option:</span>
-      <select aria-label="Preferred fix option" bind:value={choice} style="max-width:340px">
+      <span class="hint" style="font-size:12px">{tr('healthFinding.preferredOption', 'Preferred option:')}</span>
+      <select aria-label={tr('healthFinding.preferredFixOption', 'Preferred fix option')} bind:value={choice} style="max-width:340px">
         {#each f.options as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
       </select>
     </div>
@@ -70,11 +71,11 @@
           value={passphrase ?? ''}
           oninput={onPassphrase}
           policy={true}
-          placeholder="New 12+ character password"
+          placeholder={tr('healthFinding.new12CharacterPassword', 'New 12+ character password')}
         />
       </div>
       <button class="btn sm ghost" type="button" onclick={() => onPassphrase(generateWifiPassphrase())}>
-        Generate strong password
+        {tr('healthFinding.generateStrongPassword', 'Generate strong password')}
       </button>
     </div>
   {/if}

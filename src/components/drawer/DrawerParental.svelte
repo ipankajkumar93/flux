@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Per-device parental schedule: days, From / Until window, and the pause notice.
   import { DAY_PILLS, toggleDay, type ParentalDraft } from '../../lib/deviceDrawer';
   import type { ParentalRule } from '../../lib/parental';
@@ -21,15 +22,15 @@
   <div class="panel-b" style="padding:14px;display:grid;gap:10px">
     <div class="dr-head">
       <span style="display:inline-flex;align-items:center;gap:7px;font-weight:600;font-size:14.5px">
-        <Icon name="i-clock" size={16} /> Parental schedule
+        <Icon name="i-clock" size={16} /> {tr('common.parentalSchedule', 'Parental schedule')}
       </span>
-      <label class="toggle" aria-label="Enable parental schedule">
+      <label class="toggle" aria-label={tr('drawerParental.enableParentalSchedule', 'Enable parental schedule')}>
         <input type="checkbox" bind:checked={draft.enabled} disabled={busy || !canEdit} />
         <span class="track"></span><span class="knob"></span>
       </label>
     </div>
 
-    <div class="dr-days" class:dr-disabled={!draft.enabled} role="group" aria-label="Parental schedule days">
+    <div class="dr-days" class:dr-disabled={!draft.enabled} role="group" aria-label={tr('drawerParental.parentalScheduleDays', 'Parental schedule days')}>
       {#each DAY_PILLS as d (d.id)}
         <button
           type="button"
@@ -46,23 +47,22 @@
 
     <div class="dr-grid2" class:dr-disabled={!draft.enabled} aria-disabled={!draft.enabled}>
       <div>
-        <label class="hint" for="dr-p-from" style="display:block;margin-bottom:5px">From</label>
+        <label class="hint" for="dr-p-from" style="display:block;margin-bottom:5px">{tr('drawerParental.from', 'From')}</label>
         <input id="dr-p-from" type="time" bind:value={draft.from} style="width:100%" disabled={off} />
       </div>
       <div>
-        <label class="hint" for="dr-p-to" style="display:block;margin-bottom:5px">Until</label>
+        <label class="hint" for="dr-p-to" style="display:block;margin-bottom:5px">{tr('drawerParental.until', 'Until')}</label>
         <input id="dr-p-to" type="time" bind:value={draft.to} style="width:100%" disabled={off} />
       </div>
     </div>
 
     <div class="hint" style="line-height:1.45">
       {#if rule?.paused}
-        <span style="color:var(--crit);font-weight:600">Internet is currently paused</span> for this device.{rule?.scheduled
+        <span style="color:var(--crit-text);font-weight:600">{tr('drawerParental.internetIsCurrentlyPaused', 'Internet is currently paused')}</span> {tr('drawerParental.forThisDevice', 'for this device.{v}', { v: rule?.scheduled
           ? ` Saved schedule (${rule.from}–${rule.to}) stays active when resumed.`
-          : ''}
+          : '' })}
       {:else}
-        No internet during the selected window (router local time). Pause Internet blocks immediately while preserving
-        your schedule.
+        {tr('drawerParental.noInternetDuringTheSelected', 'No internet during the selected window (router local time). Pause Internet blocks immediately while preserving your schedule.')}
       {/if}
     </div>
 
@@ -74,7 +74,7 @@
         onclick={onSave}
         disabled={busy || !canEdit || !dirty}
       >
-        Save
+        {tr('common.save', 'Save')}
       </button>
     </div>
   </div>

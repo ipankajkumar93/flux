@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Configured port forwards with on/off, edit and delete.
   import type { PortFwd } from '../../lib/firewall';
   import type { Client } from '../../lib/net';
@@ -20,9 +21,9 @@
 
 <div class="panel" style="max-width:860px">
   <div class="panel-h">
-    <h2>Configured Port Forwards</h2>
+    <h2>{tr('pfRuleList.configuredPortForwards', 'Configured Port Forwards')}</h2>
     <span class="statechip {rules.some((r) => r.enabled) ? 'st-ok' : 'st-sched'}">
-      {rules.filter((r) => r.enabled).length} active
+      {tr('pfRuleList.active', '{count} active', { count: rules.filter((r) => r.enabled).length })}
     </span>
   </div>
   <div class="panel-b" style="padding:12px">
@@ -34,7 +35,7 @@
           <b>
             {title}
             <span class="statechip {r.enabled ? 'st-ok' : 'st-paused'}" style="margin-left:6px">
-              {r.enabled ? 'Active' : 'Paused'}
+              {r.enabled ? tr('common.active', 'Active') : tr('common.paused', 'Paused')}
             </span>
           </b>
           <small>{pfRuleSummary(r, wanIp, clients)}</small>
@@ -45,13 +46,13 @@
               class="knob"
             ></span>
           </label>
-          <button class="btn sm" onclick={() => onEdit(r)} disabled={busy}>Edit</button>
+          <button class="btn sm" onclick={() => onEdit(r)} disabled={busy}>{tr('common.edit', 'Edit')}</button>
           <button
             class="btn icon-only ghost"
             onclick={() => onRemove(r)}
             disabled={busy}
-            title="Delete"
-            aria-label="Delete {title}"
+            title={tr('common.delete', 'Delete')}
+            aria-label={tr('pfRuleList.delete', 'Delete {title}', { title })}
           >
             ✕
           </button>
@@ -60,7 +61,7 @@
     {/each}
     {#if !rules.length}
       <p class="hint" style="padding:16px;text-align:center">
-        Nothing is open yet. Press “Open access” to let a device be reached from the internet.
+        {tr('pfRuleList.nothingIsOpenYetPress', 'Nothing is open yet. Press “Open access” to let a device be reached from the internet.')}
       </p>
     {/if}
   </div>

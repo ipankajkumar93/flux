@@ -1,6 +1,7 @@
 // Pure SHA-256, HMAC-SHA256, and authenticated FM3 Join Code v3 codec + subnet conflict helpers.
 // Mirrors the exact crypto algorithm in `openwrt/files-mesh/usr/libexec/rpcd/flux.mesh` (ucode digest.sha256)
 // so router-side encryption and mock/test environments interoperate identically with zero external deps.
+import { tr } from './i18n';
 import { AP_SUGGESTED_IP, AP_SUGGESTED_IP_ALT, DEFAULT_NETMASK } from './defaults';
 
 
@@ -230,7 +231,7 @@ export function randomHex(byteCount = 16): string {
 /** Encrypt Join v3 payload with 8-digit PIN into an `FM3.<b64>` envelope. */
 export function encryptJoinV3(payload: JoinV3Payload, pin: string, saltHex = randomHex(16)): string {
   const cleanPin = pin.trim();
-  if (!isValidPairingPin(cleanPin)) throw new Error('Pairing PIN must be 8 digits.');
+  if (!isValidPairingPin(cleanPin)) throw new Error(tr('meshCrypto.pairingPinMustBe8', 'Pairing PIN must be 8 digits.'));
   const { kEnc, kMac } = deriveKeys(cleanPin, saltHex);
   const plainBytes = utf8Bytes(JSON.stringify(payload));
   const ctB64 = b64EncBytes(xorStream(plainBytes, kEnc, saltHex));
@@ -351,7 +352,7 @@ export const SYNC_KEY_LENGTH = 20;
 /** Generate a fresh sync key, formatted `XXXX-XXXX-XXXX-XXXX-XXXX`. Requires crypto.getRandomValues. */
 export function generateSyncKey(): string {
   if (typeof crypto === 'undefined' || typeof crypto.getRandomValues !== 'function') {
-    throw new Error('This browser has no secure random generator; cannot create a sync key.');
+    throw new Error(tr('meshCrypto.thisBrowserHasNoSecure', 'This browser has no secure random generator; cannot create a sync key.'));
   }
   const n = SYNC_KEY_ALPHABET.length;
   const limit = 256 - (256 % n); // rejection sampling: no modulo bias
@@ -405,7 +406,7 @@ export function wrapJoinCodeFm4(
   const cleanPin = String(pin || '').trim();
   const normKey = normalizeSyncKey(syncKey);
   if (!cleanCode || !gwPassword || !normKey || !isValidPairingPin(cleanPin)) {
-    throw new Error('Cannot build a password-sync join code: missing code, PIN, password, or sync key.');
+    throw new Error(tr('meshCrypto.cannotBuildAPasswordSync', 'Cannot build a password-sync join code: missing code, PIN, password, or sync key.'));
   }
   const { kEnc, kMac } = deriveSyncKeys(normKey, saltHex);
   const plainBytes = utf8Bytes(JSON.stringify({ v: 4, code: cleanCode, pin: cleanPin, gw_pw: gwPassword, iat: nowSec }));

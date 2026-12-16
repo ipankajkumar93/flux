@@ -4,9 +4,11 @@
 // a little below the result), not the advertised plan — otherwise cake polices
 // the wrong queue. If sqm-scripts isn't installed the read fails and we report
 // it unavailable.
+import { tr } from './i18n';
 import { uciAdd, uciSet, uciDelete } from './ubus';
 import { RcList, callChecked, getUciConfig, type UciSection } from './schemas';
 import { execOk } from './exec';
+import { isNotPresent } from './errors';
 import { applyWithVerifiedConfirm } from './confirm';
 import { getWan, getDevices } from './net';
 
@@ -69,7 +71,8 @@ export async function loadQos(): Promise<QosState> {
   let values: Record<string, UciSection>;
   try {
     values = await getUciConfig('sqm');
-  } catch {
+  } catch (e) {
+    if (!isNotPresent(e)) throw e; // a failed read is an error (Retry), not "not installed" (U-X5)
     return {
       installed: false,
       running: false,
@@ -128,7 +131,7 @@ export async function saveQos(q: QosQueue): Promise<void> {
     linklayer
   };
   if (linklayer !== 'none' && ohNum) values.overhead = ohNum;
-  if (!q.interface.trim()) throw new Error('Choose the WAN interface to shape first.');
+  if (!q.interface.trim()) throw new Error(tr('qos.chooseTheWanInterfaceTo', 'Choose the WAN interface to shape first.'));
 
   if (q.id) {
     await uciSet('sqm', q.id, values);
@@ -141,6 +144,6 @@ export async function saveQos(q: QosQueue): Promise<void> {
   try {
     await execOk('/etc/init.d/sqm', ['restart']);
   } catch (e) {
-    throw Object.assign(new Error(`Settings saved, but the sqm service did not restart: ${e instanceof Error ? e.message : String(e)}`), { cause: e });
+    throw Object.assign(new Error(tr('qos.settingsSavedButTheSqm', 'Settings saved, but the sqm service did not restart: {e}', { e: e instanceof Error ? e.message : String(e) })), { cause: e });
   }
 }

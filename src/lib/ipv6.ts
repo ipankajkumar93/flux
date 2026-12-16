@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { uciSet, uciAdd, uciDelete } from './ubus';
 import { getUciConfig } from './schemas';
 import { isIpv6 } from './validate';
@@ -62,10 +63,10 @@ export async function loadIpv6(): Promise<Ipv6Cfg> {
 
 export async function saveIpv6(c: Ipv6Cfg): Promise<void> {
   const mode = c.lanMode; // 'server' | 'relay' | 'disabled' | 'custom' (RA and DHCPv6 differ: left as is)
-  if (!['server', 'relay', 'disabled', 'custom'].includes(mode)) throw new Error('Unknown IPv6 mode');
+  if (!['server', 'relay', 'disabled', 'custom'].includes(mode)) throw new Error(tr('ipv6.unknownIpv6Mode', 'Unknown IPv6 mode'));
   const dns = mode === 'server' ? c.dns.map((s) => s.trim()).filter(Boolean) : [];
   const badDns = dns.find((x) => !isIpv6(x));
-  if (badDns) throw new Error(`"${badDns}" is not a valid IPv6 address`);
+  if (badDns) throw new Error(tr('ipv6.isNotAValidIpv6', '"{badDns}" is not a valid IPv6 address', { badDns }));
   const { net, dhcp } = await readConfigs();
   const wan6 = findWan6Section(net);
   const lan = findLanDhcpSection(dhcp);

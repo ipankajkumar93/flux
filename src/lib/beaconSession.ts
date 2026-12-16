@@ -1,6 +1,7 @@
 // Per-beacon authenticated UbusClient registry + batch sign-in helper.
 // Passwords live strictly in volatile JS memory; only non-secret ephemeral rpcd session tokens
 // mirror Gateway's `flux-session` inside tab-scoped `sessionStorage` so F5 reload preserves sessions.
+import { tr } from './i18n';
 import { writable } from 'svelte/store';
 import { createUbusClient, getVolatileAuthCreds, registerLogoutHook, type UbusClient } from './ubus';
 import { t } from './i18n';
@@ -195,7 +196,7 @@ export async function signInBeacon(ip: string, username: string, password: strin
     publish();
     return next;
   } catch (e) {
-    const rawMsg = String(errorText(e, 'Sign-in failed'));
+    const rawMsg = String(errorText(e, tr('beaconSession.signInFailed', 'Sign-in failed')));
     const isAuthFail = errorCode(e) === 6 || errorCode(e) === -32002 || /PERMISSION_DENIED/i.test(rawMsg);
     const isNoData = errorCode(e) === 5 || /^NO_DATA$/i.test(rawMsg);
     const httpsRequired = Boolean((e as { httpsRequired?: unknown } | null)?.httpsRequired);
@@ -271,7 +272,7 @@ export async function signInAllBeacons(
         await signInBeacon(ip, username, password);
         succeeded.push(ip);
       } catch (e) {
-        failed.push({ ip, error: errorText(e, 'Authentication failed') });
+        failed.push({ ip, error: errorText(e, tr('beaconSession.authenticationFailed', 'Authentication failed')) });
       }
     })
   );

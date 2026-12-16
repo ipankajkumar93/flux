@@ -1,4 +1,5 @@
 // Shared UCI transaction guards and helpers for isolated Wi-Fi networks (Guest Wi-Fi & IoT Wi-Fi).
+import { tr } from './i18n';
 import { defaultUbusClient, type UbusClient } from './ubus';
 import { getUciConfig, noUci, type UciSection } from './schemas';
 
@@ -49,7 +50,7 @@ export async function runWifiNetTx(
   const dirty = Object.keys(external);
   if (dirty.length) {
     throw new Error(
-      `Pending uncommitted changes exist outside Flux (${dirty.join(', ')}). Review or revert them in LuCI before applying ${label} settings.`
+      tr('wifiNetTx.pendingUncommittedChangesExistOutside', 'Pending uncommitted changes exist outside Flux ({v}). Review or revert them in LuCI before applying {label} settings.', { v: dirty.join(', '), label })
     );
   }
   try {
@@ -77,7 +78,7 @@ export async function removeIsolatedWifiNetwork(
   opts: { alsoNetwork?: boolean } = {},
   client: UbusClient = defaultUbusClient
 ): Promise<{ ssidsRemoved: number; sectionsRemoved: string[] }> {
-  if (!/^[a-z0-9_]+$/.test(net) || net === 'lan' || net === 'wan') throw new Error('Refusing to remove this network.');
+  if (!/^[a-z0-9_]+$/.test(net) || net === 'lan' || net === 'wan') throw new Error(tr('wifiNetTx.refusingToRemoveThisNetwork', 'Refusing to remove this network.'));
   const removed: string[] = [];
   let ssids = 0;
   await runWifiNetTx(label, ['wireless', 'network', 'dhcp', 'firewall'], async () => {

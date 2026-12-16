@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // One-click router feature apps: installed ones open their screen, the others install their package.
   import { isAdoptedAp } from '../../lib/meshMembership';
   import { featureAppsFor } from '../../lib/software';
@@ -16,8 +17,8 @@
 
 <div class="panel" style="margin-bottom:18px">
   <div class="panel-h">
-    <h2>Router Features &amp; Apps</h2>
-    <span class="sub">1-click install</span>
+    <h2>{tr('featureApps.routerFeaturesApps', 'Router Features & Apps')}</h2>
+    <span class="sub">{tr('featureApps.1ClickInstall', '1-click install')}</span>
   </div>
   <div class="panel-b appgrid">
     {#each featureAppsFor($isAdoptedAp) as a (a.id)}
@@ -25,14 +26,14 @@
       <div class="appcard">
         <div class="appname">
           <span>{a.label}</span>
-          <span class="statechip {inst ? 'st-ok' : 'st-sched'}">{inst ? 'Installed' : 'Available'}</span>
+          <span class="statechip {inst ? 'st-ok' : 'st-sched'}">{inst ? tr('featureApps.installed', 'Installed') : tr('featureApps.available', 'Available')}</span>
         </div>
         <div class="apphint">{a.hint}</div>
         <div style="display:flex;gap:8px;margin-top:10px">
           {#if inst && a.screen}
-            <button class="btn sm primary" onclick={() => go(a.screen!)}>Open ›</button>
+            <button class="btn sm primary" onclick={() => go(a.screen!)}>{tr('common.open2', 'Open ›')}</button>
           {:else if !inst && canInstall && !$session.readOnly}
-            <button class="btn sm" onclick={() => onInstall(a.pkg)} disabled={busy}>Install {a.pkg}</button>
+            <button class="btn sm" onclick={() => onInstall(a.pkg)} disabled={busy}>{tr('featureApps.install', 'Install {pkg}', { pkg: a.pkg })}</button>
           {/if}
         </div>
       </div>

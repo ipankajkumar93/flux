@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Read-only overview: one row per VLAN, one column per LAN port (Direct / Trunk / —).
   import type { Segment } from '../../lib/segmentsModel';
   import type { SwitchInventory } from '../../lib/vlanAdapters';
@@ -18,7 +19,7 @@
   <table class="pm-table">
     <thead>
       <tr>
-        <th>Network / VLAN</th>
+        <th>{tr('segmentPortMatrix.networkVlan', 'Network / VLAN')}</th>
         {#each inventory.lanPorts as p, i (i)}
           <th>
             <div class="pm-th">
@@ -40,9 +41,9 @@
             {@const m = row.ports[p] ?? 'off'}
             <td class="pm-cell">
               {#if m === 'untagged'}
-                <span class="pm-pill direct">Direct</span>
+                <span class="pm-pill direct">{tr('segmentPortMatrix.direct', 'Direct')}</span>
               {:else if m === 'tagged'}
-                <span class="pm-pill trunk">Trunk</span>
+                <span class="pm-pill trunk">{tr('segmentPortMatrix.trunk', 'Trunk')}</span>
               {:else}
                 <span class="pm-dash">—</span>
               {/if}
@@ -53,7 +54,7 @@
       {#if !inventory.vlanRows.length}
         <tr>
           <td colspan={inventory.lanPorts.length + 1} class="pm-row-lbl muted">
-            Main LAN · flat bridge ({inventory.mainLanPorts.join(', ')})
+            {tr('segmentPortMatrix.mainLanFlatBridge', 'Main LAN · flat bridge ({v})', { v: inventory.mainLanPorts.join(', ') })}
           </td>
         </tr>
       {/if}
@@ -128,7 +129,7 @@
   }
   .pm-pill.direct {
     background: color-mix(in srgb, var(--good) 16%, transparent);
-    color: var(--good);
+    color: var(--good-text);
   }
   .pm-pill.trunk {
     background: color-mix(in srgb, var(--accent) 16%, transparent);

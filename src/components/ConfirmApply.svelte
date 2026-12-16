@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
+  import { dialogFocus } from '../lib/a11y';
   import Icon from './Icon.svelte';
   import { confirmState, keepChanges, revertChanges } from '../lib/confirm';
   import { t } from '../lib/i18n';
@@ -15,23 +17,23 @@
 
 {#if $confirmState.active}
   <div class="overlay">
-    <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="ca-title" tabindex="-1" use:focusOnOpen>
+    <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="ca-title" tabindex="-1" use:focusOnOpen use:dialogFocus>
       <div class="ca-head">
         <div class="ca-head-l">
           <span class="hcard-ic tone-warn" aria-hidden="true"><Icon name="i-clock" size={18} /></span>
           <h3 id="ca-title">{t('confirm.title')}</h3>
         </div>
-        <span class="statechip st-sched">Pending confirm</span>
+        <span class="statechip st-sched">{tr('confirmApply.pendingConfirm', 'Pending confirm')}</span>
       </div>
       <p>
         {#if $confirmState.newUrl}
-          {$confirmState.label} applied and Flux continues at <b class="mono">{$confirmState.newOrigin}</b>. Open Flux there and confirm before the countdown ends, or it automatically restores previous settings.
+          {tr('confirmApply.appliedAndFluxContinuesAt', '{label} applied and Flux continues at', { label: $confirmState.label })} <b class="mono">{$confirmState.newOrigin}</b>{tr('confirmApply.openFluxThereAndConfirm', '. Open Flux there and confirm before the countdown ends, or it automatically restores previous settings.')}
         {:else}
-          {$confirmState.label} applied. If you can still reach the router, press <b>{t('confirm.keep')}</b>. If something broke, wait or press Revert — the router automatically restores previous settings.
+          {tr('confirmApply.appliedIfYouCanStill', '{label} applied. If you can still reach the router, press', { label: $confirmState.label })} <b>{t('confirm.keep')}</b>{tr('confirmApply.ifSomethingBrokeWaitOr', '. If something broke, wait or press Revert — the router automatically restores previous settings.')}
         {/if}
       </p>
       {#if $confirmState.warnings.length}
-        <ul class="ca-warn" aria-label="Connection warnings">
+        <ul class="ca-warn" aria-label={tr('confirmApply.connectionWarnings', 'Connection warnings')}>
           {#each $confirmState.warnings as w, ki (ki)}
             <li>{w}</li>
           {/each}
@@ -40,14 +42,14 @@
       <div class="cd-row">
         <span class="cd">{t('confirm.revertingIn', { seconds: $confirmState.seconds })}</span>
         <span class="probe" class:bad={!$confirmState.reachable}>
-          {$confirmState.newUrl ? 'Origin changed' : $confirmState.probing ? t('confirm.probing') : $confirmState.reachable ? t('confirm.reachable') : t('confirm.waiting')}
+          {$confirmState.newUrl ? tr('confirmApply.originChanged', 'Origin changed') : $confirmState.probing ? t('confirm.probing') : $confirmState.reachable ? t('confirm.reachable') : t('confirm.waiting')}
         </span>
       </div>
       <div class="cd-bar"><i style="width:{pct}%"></i></div>
       <div class="row">
         <button class="btn" on:click={revertChanges} disabled={$confirmState.probing}>{t('confirm.revertNow')}</button>
         {#if $confirmState.newUrl}
-          <a class="btn primary" style="text-decoration:none" href={$confirmState.newUrl}>Open {$confirmState.newOrigin}</a>
+          <a class="btn primary" style="text-decoration:none" href={$confirmState.newUrl}>{tr('confirmApply.open', 'Open {newOrigin}', { newOrigin: $confirmState.newOrigin })}</a>
         {:else}
           <button class="btn primary" on:click={keepChanges} disabled={$confirmState.probing}>
             {$confirmState.probing ? t('confirm.probing') : t('confirm.keep')}
@@ -67,9 +69,9 @@
   .dlg p { margin: 0 0 14px; color: var(--ink-dim); font-size: 14px; line-height: 1.55; }
   .ca-warn { margin: 0 0 14px; padding: 10px 12px 10px 26px; border-radius: 10px; background: rgba(247,144,9,.1); border: 1px solid rgba(247,144,9,.32); color: var(--ink); font-size: 13.5px; display: grid; gap: 4px; }
   .cd-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
-  .cd { font-size: 14px; color: var(--warn); font-weight: 600; font-variant-numeric: tabular-nums; }
-  .probe { font-size: 12.5px; color: var(--good); font-weight: 600; }
-  .probe.bad { color: var(--crit); }
+  .cd { font-size: 14px; color: var(--warn-text); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .probe { font-size: 12.5px; color: var(--good-text); font-weight: 600; }
+  .probe.bad { color: var(--crit-text); }
   .cd-bar { height: 5px; border-radius: 4px; background: var(--line-soft); overflow: hidden; margin-bottom: 18px; }
   .cd-bar i { display: block; height: 100%; background: var(--warn); transition: width .9s linear; }
   .row { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }

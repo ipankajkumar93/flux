@@ -2,12 +2,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { readSource } from './helpers/source';
+import { readSource, untr } from './helpers/source';
 import { get } from 'svelte/store';
 import { runDoctor, doctorState, issueCounts, DOCTOR_CACHE_MS, type Finding } from '../src/lib/doctor';
 import { createMockRouter, ubusError } from './helpers/mockRouter';
 
-const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const read = (p: string) => untr(readFileSync(new URL(`../${p}`, import.meta.url), 'utf8'));
 
 const handlers = {
   'network.interface.dump': () => ({

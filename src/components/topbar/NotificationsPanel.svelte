@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // The bell's pop-up: fleet updates, Config Health alerts and the footer links.
   import { fleetAuditState, runFleetConfigAudit } from '../../lib/audit';
   import { session } from '../../lib/stores';
@@ -20,27 +21,27 @@
   }
 </script>
 
-<div class="notif-pop panel" role="dialog" aria-label="Notifications">
+<div class="notif-pop panel" role="dialog" aria-label={tr('notificationsPanel.notifications', 'Notifications')}>
   <div class="panel-h" style="padding:10px 14px;flex:0 0 auto">
-    <h2 style="font-size:13.5px;margin:0">Notifications</h2>
+    <h2 style="font-size:13.5px;margin:0">{tr('notificationsPanel.notifications', 'Notifications')}</h2>
     <button
       class="btn sm ghost"
       type="button"
       style="min-width:auto;height:24px;padding:0 8px;margin-left:auto"
       onclick={scan}
     >
-      {$fleetAuditState.loading ? 'Scanning…' : 'Scan'}
+      {$fleetAuditState.loading ? tr('common.scanning', 'Scanning…') : tr('notificationsPanel.scan', 'Scan')}
     </button>
   </div>
   <div class="notif-scroll">
     {#if pendingUpdates.length > 0}
-      <div class="notif-sec-lbl">Fleet Updates ({pendingUpdates.length})</div>
+      <div class="notif-sec-lbl">{tr('notificationsPanel.fleetUpdates', 'Fleet Updates ({count})', { count: pendingUpdates.length })}</div>
       {#each pendingUpdates as pu (pu.ip)}
         <button type="button" class="notif-row" onclick={onOpenSoftware}>
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
             <b>{pu.name}</b>
             <span class="statechip st-sched">
-              Flux {updateChipVersion(pu.availableVersion)}
+              {tr('notificationsPanel.flux', 'Flux {v}', { v: updateChipVersion(pu.availableVersion) })}
             </span>
           </div>
           <div class="hint" style="font-size:12px;text-align:left">
@@ -50,10 +51,10 @@
       {/each}
     {/if}
     {#if $fleetAuditState.loading && !hasReport && !pendingUpdates.length}
-      <span class="hint">Scanning Gateway &amp; Beacons…</span>
+      <span class="hint">{tr('notificationsPanel.scanningGatewayBeacons', 'Scanning Gateway & Beacons…')}</span>
     {:else if alertRouters.length > 0}
       {#if pendingUpdates.length > 0}
-        <div class="notif-sec-lbl">Config Health Alerts</div>
+        <div class="notif-sec-lbl">{tr('notificationsPanel.configHealthAlerts', 'Config Health Alerts')}</div>
       {/if}
       {#each alertRouters as ar (ar.ip)}
         <button type="button" class="notif-row" onclick={() => onOpenHealth(ar.ip)}>
@@ -67,7 +68,7 @@
         </button>
       {/each}
     {:else if !pendingUpdates.length}
-      <div style="font-size:13px;color:var(--good)">No security risks, config drift, or pending updates.</div>
+      <div style="font-size:13px;color:var(--good-text)">{tr('notificationsPanel.noSecurityRisksConfigDrift', 'No security risks, config drift, or pending updates.')}</div>
     {/if}
   </div>
   <div class="notif-foot">
@@ -79,15 +80,15 @@
           style="flex:1;justify-content:center"
           onclick={() => onOpenHealth()}
         >
-          Config Health ›
+          {tr('notificationsPanel.configHealth', 'Config Health ›')}
         </button>
         <button class="btn sm" type="button" style="flex:1;justify-content:center" onclick={onOpenSoftware}>
-          Software ›
+          {tr('notificationsPanel.software', 'Software ›')}
         </button>
       </div>
     {:else if pendingUpdates.length > 0}
       <button class="btn sm primary" type="button" style="width:100%;justify-content:center" onclick={onOpenSoftware}>
-        Open Software Updates ›
+        {tr('notificationsPanel.openSoftwareUpdates', 'Open Software Updates ›')}
       </button>
     {:else}
       <button
@@ -96,7 +97,7 @@
         style="width:100%;justify-content:center"
         onclick={() => onOpenHealth()}
       >
-        Open Config Health ›
+        {tr('notificationsPanel.openConfigHealth', 'Open Config Health ›')}
       </button>
     {/if}
   </div>

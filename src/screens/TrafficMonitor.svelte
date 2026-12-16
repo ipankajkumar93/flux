@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
   import { getDevices, getWan } from '../lib/net';
@@ -75,7 +76,7 @@
       lastSampleAt = Date.now(); // wall-clock for the badge's "Last updated" (now is performance.now())
       showSelected(false);
     } catch {
-      error = 'Could not read traffic counters from the router.';
+      error = tr('trafficMonitor.couldNotReadTrafficCounters', 'Could not read traffic counters from the router.');
     } finally {
       sampling = false;
     }
@@ -282,27 +283,27 @@
   <div>
     <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
-    <p>Live speed of each network interface, updated every second. Hover the chart for exact readings.</p>
+    <p>{tr('trafficMonitor.liveSpeedOfEachNetwork', 'Live speed of each network interface, updated every second. Hover the chart for exact readings.')}</p>
   </div>
 </div>
 
 {#if error}
-  <div class="panel"><div class="panel-b" style="color:var(--crit)">{error}</div></div>
+  <div class="panel"><div class="panel-b" style="color:var(--crit-text)">{error}</div></div>
 {:else}
   <TrafficStats {curDown} {curUp} {peak} {selected} {isWan} />
 
   <div class="panel">
     <div class="panel-h">
-      <h2>Throughput</h2>
+      <h2>{tr('trafficMonitor.throughput', 'Throughput')}</h2>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
         {#if rows.length}
-          <div class="seg" role="tablist" aria-label="Select interface" style="margin:0">
+          <div class="seg" role="tablist" aria-label={tr('trafficMonitor.selectInterface', 'Select interface')} style="margin:0">
             {#each rows.slice(0, 6) as r (r.name)}
               <button type="button" class:active={r.name === selected} onclick={() => select(r.name)}>{r.name}</button>
             {/each}
           </div>
         {/if}
-        <span class="sub">last 60 s · Mbps</span>
+        <span class="sub">{tr('trafficMonitor.last60SMbps', 'last 60 s · Mbps')}</span>
         <AutoRefreshBadge intervalMs={SAMPLE_MS} active={true} updatedAt={lastSampleAt} />
       </div>
     </div>

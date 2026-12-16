@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   import { POLL_MS, TIMEOUT_MS } from '../lib/defaults';
   import Topbar from './Topbar.svelte';
   import Sidebar from './Sidebar.svelte';
@@ -200,7 +201,7 @@
 <div class="app" inert={$confirmState.active}>
   <div class="brandbar">
     <div class="logo"><svg width="22" height="22" aria-hidden="true"><use href="#i-flux" /></svg></div>
-    <div class="brand-txt"><b>Flux</b><span>OpenWrt&nbsp;UI</span></div>
+    <div class="brand-txt"><b>{tr('shell.flux', 'Flux')}</b><span>{tr('shell.openwrtUi', 'OpenWrt\u00a0UI')}</span></div>
   </div>
 
   <Topbar onMenu={() => (sidebarOpen = !sidebarOpen)} />
@@ -210,7 +211,7 @@
     {#if !$routerReachable}
       <div class="top-banner banner-crit" role="alert">
         <Icon name="i-warn" size={18} />
-        <span><b>Router unreachable.</b> Retrying connection automatically…</span>
+        <span><b>{tr('shell.routerUnreachable', 'Router unreachable.')}</b> {tr('shell.retryingConnectionAutomatically', 'Retrying connection automatically…')}</span>
       </div>
     {/if}
 
@@ -218,10 +219,10 @@
       <div class="top-banner banner-warn" role="status">
         <Icon name="i-lock" size={18} />
         <span>
-          Connected over unencrypted HTTP.
-          <button class="link-btn" type="button" on:click={() => go('admin')}>Enable HTTPS in Administration ›</button>
+          {tr('shell.connectedOverUnencryptedHttp', 'Connected over unencrypted HTTP.')}
+          <button class="link-btn" type="button" on:click={() => go('admin')}>{tr('shell.enableHttpsInAdministration', 'Enable HTTPS in Administration ›')}</button>
         </span>
-        <button class="toast-x" type="button" on:click={() => httpWarnDismissed.set(true)} aria-label="Dismiss HTTP warning">
+        <button class="toast-x" type="button" on:click={() => httpWarnDismissed.set(true)} aria-label={tr('shell.dismissHttpWarning', 'Dismiss HTTP warning')}>
           <Icon name="i-x" size={14} />
         </button>
       </div>
@@ -238,7 +239,7 @@
         {:else if activePlugin}
           <PluginHost plugin={activePlugin} />
         {:else}
-          <Placeholder id={$route} title={titles[$route] ?? 'Flux'} />
+          <Placeholder id={$route} title={titles[$route] ?? tr('shell.flux', 'Flux')} />
         {/if}
       </div>
     {/key}

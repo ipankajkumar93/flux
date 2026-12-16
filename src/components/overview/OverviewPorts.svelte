@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Overview: Physical Ports. Page 1 is this router, then every Adopted / Monitored AP (wrap-around pager).
   // A node's ports are read through its own signed-in session, never with Gateway rights.
   import { untrack } from 'svelte';
@@ -94,16 +95,16 @@
 <div class="panel" style="margin-bottom:18px">
   <div class="panel-h">
     <h2>
-      Physical Ports <span class={portPage?.cls} style="margin-left:4px">{portPage?.name}</span>
+      {tr('common.physicalPorts', 'Physical Ports')} <span class={portPage?.cls} style="margin-left:4px">{portPage?.name}</span>
       {#if shown.length}<span class="cnt-pill">{shown.filter((p) => p.up).length} / {shown.length}</span>{/if}
     </h2>
     {#if portPages.length > 1}
-      <div class="pp-nav" role="group" aria-label="Choose router">
-        <button type="button" class="btn icon-only ghost" aria-label="Previous router" onclick={() => stepPortPage(-1)}>
+      <div class="pp-nav" role="group" aria-label={tr('overviewPorts.chooseRouter', 'Choose router')}>
+        <button type="button" class="btn icon-only ghost" aria-label={tr('overviewPorts.previousRouter', 'Previous router')} onclick={() => stepPortPage(-1)}>
           ‹
         </button>
         <span class="hint mono" aria-live="polite">{shownIdx + 1} / {portPages.length}</span>
-        <button type="button" class="btn icon-only ghost" aria-label="Next router" onclick={() => stepPortPage(1)}>
+        <button type="button" class="btn icon-only ghost" aria-label={tr('overviewPorts.nextRouter', 'Next router')} onclick={() => stepPortPage(1)}>
           ›
         </button>
       </div>
@@ -118,9 +119,9 @@
           <div class="skel" style="height:96px"></div>
         {:else if np.state === 'locked'}
           <div class="pp-msg">
-            <span>Sign in to <b>{portPage?.name}</b> to see its ports.</span>
+            <span>{tr('overviewPorts.signInTo', 'Sign in to')} <b>{portPage?.name}</b> {tr('overviewPorts.toSeeItsPorts', 'to see its ports.')}</span>
             <button type="button" class="btn sm primary" onclick={() => portPage && signInNode(portPage.ip)}>
-              Sign in
+              {tr('common.signIn', 'Sign in')}
             </button>
           </div>
         {:else if np.state === 'error' || !np.ports.length}
@@ -131,7 +132,7 @@
                 : `${portPage?.name} reports no physical ports.`}
             </span>
             <button type="button" class="btn sm" onclick={() => portPage && loadNodePorts(portPage.ip, true)}>
-              Retry
+              {tr('common.retry', 'Retry')}
             </button>
           </div>
         {:else}

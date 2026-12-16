@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy, untrack } from 'svelte';
   import LuciMap from '../components/LuciMap.svelte';
@@ -107,7 +108,7 @@
       else if (!selId && clients[0]) applySelect(clients[0]);
       error = '';
     } catch {
-      error = 'Could not read configuration.';
+      error = tr('parentalControls.couldNotReadConfiguration', 'Could not read configuration.');
     } finally {
       loading = false;
     }
@@ -116,7 +117,7 @@
     try {
       await reload();
     } catch {
-      toast('Could not re-read the limits', 'error');
+      toast(tr('parentalControls.couldNotReReadThe', 'Could not re-read the limits'), 'error');
       return;
     }
     if (sel) syncDrafts(sel.mac);
@@ -355,7 +356,7 @@
   <div>
     <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
-    <p>Pause a device's internet immediately or set bedtime/study-hour blocks (supports overnight schedules).</p>
+    <p>{tr('parentalControls.pauseADeviceSInternet', 'Pause a device\'s internet immediately or set bedtime/study-hour blocks (supports overnight schedules).')}</p>
   </div>
 </div>
 
@@ -366,20 +367,19 @@
 {:else if error}
   <div class="panel">
     <div class="panel-b" style="text-align:center;padding:40px">
-      <p style="color:var(--crit);margin:0 0 14px">{error}</p>
-      <button class="btn primary" onclick={loadAll}>Retry</button>
+      <p style="color:var(--crit-text);margin:0 0 14px">{error}</p>
+      <button class="btn primary" onclick={loadAll}>{tr('common.retry', 'Retry')}</button>
     </div>
   </div>
 {:else}
   {#each lockedNodes as n (n.ip)}
     <div class="pc-note warn" role="status" style="margin:0 0 14px">
       <span>
-        Not signed in to <b>{$nodeNameOf(n.ip, n.name)}</b>. Devices that get their own network from it, and limits kept
-        on it, are not shown until you sign in.
+        {tr('parentalControls.notSignedInTo', 'Not signed in to')} <b>{$nodeNameOf(n.ip, n.name)}</b>{tr('parentalControls.devicesThatGetTheirOwn', '. Devices that get their own network from it, and limits kept on it, are not shown until you sign in.')}
       </span>
       {#if !$session.readOnly}
         <button class="btn sm" type="button" onclick={() => signIn(n.ip)} disabled={busy}>
-          Sign in to {$nodeNameOf(n.ip, n.name)}
+          {tr('parentalControls.signInTo2', 'Sign in to {v}', { v: $nodeNameOf(n.ip, n.name) })}
         </button>
       {/if}
     </div>
@@ -422,15 +422,14 @@
               <span>{selGate.reason}</span>
               {#if signInIp && !$session.readOnly}
                 <button class="btn sm" type="button" onclick={() => signIn(signInIp)} disabled={busy}>
-                  Sign in to {selOwnerName}
+                  {tr('parentalControls.signInTo', 'Sign in to {selOwnerName}', { selOwnerName })}
                 </button>
               {/if}
             </div>
           {:else if selTarget.kind === 'node'}
             <p class="pc-note" role="note">
               <span>
-                Limits for this device are kept on <b>{selOwnerName}</b>: that router gives it its own network, so the
-                Gateway cannot tell it apart from other devices there.
+                {tr('parentalControls.limitsForThisDeviceAre', 'Limits for this device are kept on')} <b>{selOwnerName}</b>{tr('parentalControls.thatRouterGivesItIts', ': that router gives it its own network, so the Gateway cannot tell it apart from other devices there.')}
               </span>
             </p>
           {/if}
@@ -438,14 +437,14 @@
             {@const ownerName = $nodeNameOf(owner, fleetBeacons.find((b) => b.ip === owner)?.name || owner)}
             <div class="pc-note" role="status">
               <span>
-                This device also has limits on <b>{ownerName}</b> that no longer apply, because it now connects through {selTarget.kind ===
+                {tr('parentalControls.thisDeviceAlsoHasLimits', 'This device also has limits on')} <b>{ownerName}</b> {tr('parentalControls.thatNoLongerApplyBecause', 'that no longer apply, because it now connects through {selOwnerName}.', { selOwnerName: selTarget.kind ===
                 'self'
                   ? 'this router'
-                  : selOwnerName}.
+                  : selOwnerName })}
               </span>
               {#if !$session.readOnly}
                 <button class="btn sm" type="button" onclick={() => removeStray(owner)} disabled={busy}>
-                  Remove them
+                  {tr('parentalControls.removeThem', 'Remove them')}
                 </button>
               {/if}
             </div>
@@ -471,7 +470,7 @@
             onRemove={removeBw}
           />
         {:else}
-          <p class="hint">Select a device.</p>
+          <p class="hint">{tr('parentalControls.selectADevice', 'Select a device.')}</p>
         {/if}
       </div>
     </div>

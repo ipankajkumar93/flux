@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
+  import { dialogFocus } from '../lib/a11y';
   import { onDestroy, tick } from 'svelte';
   import Icon from './Icon.svelte';
   import { portal } from '../lib/uiMotion';
@@ -68,7 +70,7 @@
     use:portal
     on:click={(e) => { if (e.target === e.currentTarget && !busy) onCancel(); }}
   >
-    <div bind:this={dlg} class="dlg" role="dialog" aria-modal="true" aria-labelledby="mdl-title">
+    <div bind:this={dlg} class="dlg" role="dialog" aria-modal="true" aria-labelledby="mdl-title" use:dialogFocus>
       <div class="mdl-head">
         <span class="hcard-ic {danger ? 'tone-crit' : ''}" aria-hidden="true"><Icon name={danger ? 'i-warn' : 'i-info'} size={18} /></span>
         <h3 id="mdl-title">{title}</h3>
@@ -77,7 +79,7 @@
       <slot />
       {#if requireText}
         <div class="req-box">
-          <label for="mdl-req">Type <b class="mono">{requireText}</b> to continue:</label>
+          <label for="mdl-req">{tr('modal.type', 'Type')} <b class="mono">{requireText}</b> {tr('modal.toContinue', 'to continue:')}</label>
           <input id="mdl-req" type="text" class="mono" bind:value={typed} placeholder={requireText} autocomplete="off" spellcheck="false" />
         </div>
       {/if}
@@ -89,7 +91,7 @@
             type="button"
             on:click={onConfirm}
             disabled={!canConfirm}
-          >{busy ? 'Working…' : confirmLabel}</button>
+          >{busy ? tr('modal.working', 'Working…') : confirmLabel}</button>
         </slot>
       </div>
     </div>

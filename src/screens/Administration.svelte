@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   import { pageMeta } from '../lib/stores';
   import { noteSelfName } from '../lib/nodeNames';
   import { onDestroy } from 'svelte';
@@ -134,7 +135,7 @@
       netDevices = devs;
       error = '';
     } catch {
-      error = 'Could not read the system configuration.';
+      error = tr('administration.couldNotReadTheSystem', 'Could not read the system configuration.');
     } finally {
       loading = false;
     }
@@ -161,7 +162,7 @@
       orig = JSON.stringify(cfg);
       await call('flux.mesh', 'status', {}, { retries: 0 }).catch(() => {});
       bumpDeviceConfig();
-      toast('System settings applied');
+      toast(tr('administration.systemSettingsApplied', 'System settings applied'));
       return true;
     } catch (e) {
       toast(failText('Could not apply changes', e), 'error');
@@ -175,7 +176,7 @@
     try {
       await syncTimeWithBrowser();
       routerTime = await getLocalTime();
-      toast('Router clock synced');
+      toast(tr('administration.routerClockSynced', 'Router clock synced'));
     } catch (e) {
       toast(failText('Could not sync router time', e), 'error');
     } finally {
@@ -192,7 +193,7 @@
     try {
       await saveNtp(ntpEnabled, servers);
       ntpOrig = ntpNow();
-      toast('NTP time servers updated');
+      toast(tr('administration.ntpTimeServersUpdated', 'NTP time servers updated'));
       return true;
     } catch (e) {
       toast(failText('Could not update NTP settings', e), 'error');
@@ -241,7 +242,7 @@
     try {
       await setPassword(pw1);
       pw1 = pw2 = '';
-      toast('Router password changed');
+      toast(tr('administration.routerPasswordChanged', 'Router password changed'));
       return true;
     } catch (e) {
       toast(failText('Could not change password', e), 'error');
@@ -261,7 +262,7 @@
     try {
       await saveSsh($state.snapshot(ssh));
       sshOrig = JSON.stringify(ssh);
-      toast('SSH settings saved');
+      toast(tr('administration.sshSettingsSaved', 'SSH settings saved'));
       return true;
     } catch (e) {
       toast(failText('Could not save SSH settings', e), 'error');
@@ -286,7 +287,7 @@
     busy = true;
     try {
       await saveLed($state.snapshot(led));
-      toast(`LED "${led.name}" updated`);
+      toast(tr('administration.ledUpdated', 'LED "{name}" updated', { name: led.name }));
       leds = await loadLeds().catch(() => leds);
     } catch (e) {
       toast(failText(`Could not save LED "${led.name}"`, e), 'error');
@@ -356,7 +357,7 @@
   <div>
     <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
-    <p>Hostname, clock &amp; NTP, password, SSH keys, HTTPS access, LEDs, and power.</p>
+    <p>{tr('administration.hostnameClockNtpPasswordSsh', 'Hostname, clock & NTP, password, SSH keys, HTTPS access, LEDs, and power.')}</p>
   </div>
 </div>
 
@@ -370,8 +371,8 @@
 {:else if error || !cfg}
   <div class="panel">
     <div class="panel-b" style="text-align:center;padding:40px">
-      <p style="color:var(--crit);margin:0 0 14px">{error}</p>
-      <button class="btn primary" onclick={load}>Retry</button>
+      <p style="color:var(--crit-text);margin:0 0 14px">{error}</p>
+      <button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button>
     </div>
   </div>
 {:else}
@@ -420,12 +421,12 @@
 
   {#if !$session.readOnly}
     <div class="panel" style="max-width:740px">
-      <div class="panel-h"><h2>Power</h2></div>
+      <div class="panel-h"><h2>{tr('administration.power', 'Power')}</h2></div>
       <div class="panel-b" style="display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center">
         <p class="hint" style="margin:0">
-          Restart the router manually. Wi-Fi and internet connections will drop briefly.
+          {tr('administration.restartTheRouterManuallyWi', 'Restart the router manually. Wi-Fi and internet connections will drop briefly.')}
         </p>
-        <button class="btn danger" onclick={() => (confirmReboot = true)} disabled={busy}>Reboot router</button>
+        <button class="btn danger" onclick={() => (confirmReboot = true)} disabled={busy}>{tr('administration.rebootRouter', 'Reboot router')}</button>
       </div>
     </div>
   {/if}
@@ -435,9 +436,9 @@
 
 <Modal
   open={confirmReboot}
-  title="Reboot router now?"
-  message="Your internet and Wi-Fi will drop for about a minute. This page will automatically reconnect when the router comes back."
-  confirmLabel="Reboot now"
+  title={tr('administration.rebootRouterNow', 'Reboot router now?')}
+  message={tr('administration.yourInternetAndWiFi', 'Your internet and Wi-Fi will drop for about a minute. This page will automatically reconnect when the router comes back.')}
+  confirmLabel={tr('administration.rebootNow', 'Reboot now')}
   danger={true}
   {busy}
   onCancel={() => (confirmReboot = false)}

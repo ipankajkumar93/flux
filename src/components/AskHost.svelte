@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   // Renders requests from lib/ask.ts (plugin confirmations) with the shared Modal.
   import Modal from './Modal.svelte';
   import { askState, settleAsk } from '../lib/ask';
@@ -15,8 +16,8 @@
 <Modal
   open={Boolean($askState)}
   title={$askState?.title ?? ''}
-  confirmLabel={$askState?.confirmLabel ?? 'Confirm'}
-  cancelLabel={$askState?.cancelLabel ?? 'Cancel'}
+  confirmLabel={$askState?.confirmLabel ?? tr('common.confirm', 'Confirm')}
+  cancelLabel={$askState?.cancelLabel ?? tr('common.cancel', 'Cancel')}
   danger={Boolean($askState?.danger)}
   onConfirm={() => settleAsk(true, checked)}
   onCancel={() => settleAsk(false)}

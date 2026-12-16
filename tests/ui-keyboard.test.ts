@@ -232,7 +232,7 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(detailSrc, /\.ap-tabs\s*\{[\s\S]*flex-wrap:\s*nowrap/);
   assert.match(detailSrc, /\.ap-tabs\s*\{[\s\S]*width:\s*100%/);
   assert.match(detailSrc, /Check and Update/);
-  assert.match(detailSrc, /Router Features &amp; Apps/);
+  assert.match(detailSrc, /Router Features (?:&amp;|&) Apps/);
 
   const chSrc = readSource('src/screens/ConfigHealth.svelte');
   assert.match(chSrc, /Fix All/);
@@ -275,7 +275,7 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(swPageSrc, /Uncheck all/);
   assert.match(swPageSrc, /Check all/);
   assert.match(swPageSrc, /Update Gateway only/);
-  assert.match(swPageSrc, /Skip unsigned-in &amp; Update Reachable/);
+  assert.match(swPageSrc, /Skip unsigned-in (?:&amp;|&) Update Reachable/);
   assert.match(tmSrc, /dt < 0\.35/);
   assert.match(tmSrc, /hasDrawnInitial = hasData/);
 

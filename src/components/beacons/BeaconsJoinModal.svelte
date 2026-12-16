@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Beacons (standalone router): join an existing mesh as an Adopted AP or a Monitored AP.
   import Modal from '../Modal.svelte';
   import BeaconsJoinChoose from './BeaconsJoinChoose.svelte';
@@ -97,7 +98,7 @@
   /** The trimmed code and PIN, or null when no code was pasted (after telling the user). */
   function pastedCode(): { codeVal: string; pinVal: string } | null {
     const codeVal = joinCodeInput.trim();
-    if (!codeVal) toast('Paste the join code first', 'error');
+    if (!codeVal) toast(tr('beaconsJoinModal.pasteTheJoinCodeFirst', 'Paste the join code first'), 'error');
     return codeVal ? { codeVal, pinVal: joinPinInput.trim() } : null;
   }
 
@@ -168,7 +169,7 @@
     const pasted = pastedCode();
     if (!pasted) return;
     if (!meshInfo?.monitor_join) {
-      toast('Update flux-mesh on this router before using Monitor mode so Wi-Fi settings stay unchanged.', 'error');
+      toast(tr('beaconsJoinModal.updateFluxMeshOnThis', 'Update flux-mesh on this router before using Monitor mode so Wi-Fi settings stay unchanged.'), 'error');
       return;
     }
 
@@ -204,7 +205,7 @@
         joinUi
       );
     } catch (err) {
-      toast(errorText(err, 'Could not add router as Monitored AP'), 'error');
+      toast(errorText(err, tr('beaconsJoinModal.couldNotAddRouterAs', 'Could not add router as Monitored AP')), 'error');
     } finally {
       joining = false;
     }
@@ -241,7 +242,7 @@
         joinUi
       );
     } catch (err) {
-      toast(errorText(err, 'Could not adopt router into mesh'), 'error');
+      toast(errorText(err, tr('beaconsJoinModal.couldNotAdoptRouterInto', 'Could not adopt router into mesh')), 'error');
     } finally {
       joining = false;
     }

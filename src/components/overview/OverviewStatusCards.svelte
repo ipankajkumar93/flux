@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Overview: Internet, Wi-Fi, Devices and Speed cards (each opens its screen).
   import Icon from '../Icon.svelte';
   import AutoRefreshBadge from '../AutoRefreshBadge.svelte';
@@ -38,24 +39,24 @@
   <div class="hcard-top">
     <div class="hcard-id">
       <span class="hcard-ic {wan?.up ? 'tone-good' : 'tone-crit'}"><Icon name="i-wan" size={18} /></span>
-      <span class="hcard-title">Internet</span>
+      <span class="hcard-title">{tr('common.internet', 'Internet')}</span>
     </div>
-    <span class="statechip {wan?.up ? 'st-ok' : 'st-paused'}">{wan?.up ? 'Online' : 'Offline'}</span>
+    <span class="statechip {wan?.up ? 'st-ok' : 'st-paused'}">{wan?.up ? tr('common.online', 'Online') : tr('common.offline', 'Offline')}</span>
   </div>
   <div>
     <div class="hcard-hero">
       <span class="hero-main mono">
-        {wan?.up ? (isPrivateIp(wan?.ipv4) ? (publicIp ?? wan?.ipv4) : (wan?.ipv4 ?? 'Connected')) : 'Disconnected'}
+        {wan?.up ? (isPrivateIp(wan?.ipv4) ? (publicIp ?? wan?.ipv4) : (wan?.ipv4 ?? tr('common.connected', 'Connected'))) : tr('common.disconnected', 'Disconnected')}
       </span>
       {#if wan?.proto}<small class="mono">{wan.proto}</small>{/if}
     </div>
     {#if wan?.up && isPrivateIp(wan?.ipv4) && publicIp && wan?.ipv4 && publicIp !== wan.ipv4}
-      <div class="hcard-sub mono" style="margin-top:4px">WAN IP: {wan.ipv4}</div>
+      <div class="hcard-sub mono" style="margin-top:4px">{tr('overviewStatusCards.wanIp', 'WAN IP: {ipv4}', { ipv4: wan.ipv4 })}</div>
     {/if}
   </div>
   <div class="hcard-foot">
     <span class="hcard-sub mono">
-      {wan?.gateway ? `GW ${wan.gateway}` : 'WAN link'}{wan?.uptimeSec
+      {wan?.gateway ? `GW ${wan.gateway}` : tr('overviewStatusCards.wanLink', 'WAN link')}{wan?.uptimeSec
         ? ` · Up ${formatUptime(wan.uptimeSec)}`
         : ''}{outageCount > 0 ? ` · ${outageCount} outage${outageCount === 1 ? '' : 's'}` : ''}
     </span>
@@ -67,22 +68,22 @@
   <div class="hcard-top">
     <div class="hcard-id">
       <span class="hcard-ic tone-cyan"><Icon name="i-wifi" size={18} /></span>
-      <span class="hcard-title">Wi-Fi</span>
+      <span class="hcard-title">{tr('common.wiFi', 'Wi-Fi')}</span>
     </div>
     <span class="statechip {activeRadios.length ? 'st-ok' : 'st-sched'}">
-      {activeRadios.length}/{radios.length || 0} radios
+      {tr('overviewStatusCards.radios', '{count}/{v} radios', { count: activeRadios.length, v: radios.length || 0 })}
     </span>
   </div>
   <div class="hcard-hero">
     <span class="hero-main">{primarySsid}</span>
-    {#if extraSsidsCount > 0}<small>+{extraSsidsCount} more</small>{/if}
+    {#if extraSsidsCount > 0}<small>{tr('overviewStatusCards.more', '+{extraSsidsCount} more', { extraSsidsCount })}</small>{/if}
   </div>
   <div class="hcard-foot">
     <div class="hcard-chips">
       {#if activeRadios.length}
         {#each activeRadios as r (r.id)}<span class="bandchip {bandClass[r.band]}">{r.bandLabel}</span>{/each}
       {:else}
-        <span class="hcard-sub">No active Wi-Fi radios</span>
+        <span class="hcard-sub">{tr('overviewStatusCards.noActiveWiFiRadios', 'No active Wi-Fi radios')}</span>
       {/if}
     </div>
     <span class="hcard-chev" aria-hidden="true">›</span>
@@ -93,20 +94,20 @@
   <div class="hcard-top">
     <div class="hcard-id">
       <span class="hcard-ic tone-indigo"><Icon name="i-clients" size={18} /></span>
-      <span class="hcard-title">Devices</span>
+      <span class="hcard-title">{tr('common.devices', 'Devices')}</span>
     </div>
-    <span class="statechip st-ok">{clients.length} online</span>
+    <span class="statechip st-ok">{tr('overviewStatusCards.online', '{count} online', { count: clients.length })}</span>
   </div>
   <div class="hcard-hero">
     <span class="hero-main">{clients.length}</span>
-    <small>connected now</small>
+    <small>{tr('overviewStatusCards.connectedNow', 'connected now')}</small>
   </div>
   <div class="hcard-foot">
     <div class="hcard-chips">
-      <span class="bandchip b5">{wifiClientsCount} Wi-Fi</span>
-      <span class="bandchip bwired">{wiredClientsCount} Wired</span>
+      <span class="bandchip b5">{tr('overviewStatusCards.wiFi', '{wifiClientsCount} Wi-Fi', { wifiClientsCount })}</span>
+      <span class="bandchip bwired">{tr('overviewStatusCards.wired', '{wiredClientsCount} Wired', { wiredClientsCount })}</span>
       {#if restrictedDevices > 0}
-        <span class="statechip st-sched">{restrictedDevices} managed</span>
+        <span class="statechip st-sched">{tr('overviewStatusCards.managed', '{restrictedDevices} managed', { restrictedDevices })}</span>
       {/if}
     </div>
     <span class="hcard-chev" aria-hidden="true">›</span>
@@ -117,11 +118,11 @@
   <div class="hcard-top">
     <div class="hcard-id">
       <span class="hcard-ic tone-teal"><Icon name="i-qos" size={18} /></span>
-      <span class="hcard-title">Speed</span>
+      <span class="hcard-title">{tr('overviewStatusCards.speed', 'Speed')}</span>
     </div>
     <span style="display:inline-flex;align-items:center;gap:6px">
-      <AutoRefreshBadge intervalMs={WAN_SAMPLE_MS} prefix="Live" active={Boolean(wan?.device)} updatedAt={wanRateAt} />
-      <span class="chip mono" style="margin:0">{wan?.device || 'wan'}</span>
+      <AutoRefreshBadge intervalMs={WAN_SAMPLE_MS} prefix={tr('overviewStatusCards.live', 'Live')} active={Boolean(wan?.device)} updatedAt={wanRateAt} />
+      <span class="chip mono" style="margin:0">{wan?.device || tr('common.wan', 'wan')}</span>
     </span>
   </div>
   <WanSpeedGraph
@@ -131,46 +132,46 @@
     bind:updatedAt={wanRateAt}
   />
   <div class="rate-row">
-    <div class="rate down" title="Download">
+    <div class="rate down" title={tr('common.download', 'Download')}>
       <span class="rate-ic" aria-hidden="true">↓</span>
-      <span class="sr-only">Download</span>
+      <span class="sr-only">{tr('common.download', 'Download')}</span>
       <span class="rate-v mono">{wanDownMbps != null ? wanDownMbps.toFixed(1) : '—'}</span>
-      <span class="rate-u">Mbps</span>
+      <span class="rate-u">{tr('common.mbps', 'Mbps')}</span>
     </div>
-    <div class="rate up" title="Upload">
+    <div class="rate up" title={tr('common.upload', 'Upload')}>
       <span class="rate-ic" aria-hidden="true">↑</span>
-      <span class="sr-only">Upload</span>
+      <span class="sr-only">{tr('common.upload', 'Upload')}</span>
       <span class="rate-v mono">{wanUpMbps != null ? wanUpMbps.toFixed(1) : '—'}</span>
-      <span class="rate-u">Mbps</span>
+      <span class="rate-u">{tr('common.mbps', 'Mbps')}</span>
     </div>
   </div>
   <div class="hcard-foot">
     {#if latestSpeedTest}
       <span
         class="lt"
-        title="Last speed test: download {Math.round(latestSpeedTest.downMbps)} Mbps, upload {Math.round(
+        title={tr('overviewStatusCards.lastSpeedTestDownloadMbps', 'Last speed test: download {v} Mbps, upload {v2} Mbps', { v: Math.round(latestSpeedTest.downMbps), v2: Math.round(
           latestSpeedTest.upMbps
-        )} Mbps"
+        ) })}
       >
-        <span class="lt-tag">Last test</span>
+        <span class="lt-tag">{tr('overviewStatusCards.lastTest', 'Last test')}</span>
         <span class="lt-v down mono">
-          <span class="lt-ar" aria-hidden="true">↓</span><span class="sr-only">Download</span>{Math.round(
+          <span class="lt-ar" aria-hidden="true">↓</span><span class="sr-only">{tr('common.download', 'Download')}</span>{Math.round(
             latestSpeedTest.downMbps
           )}
         </span>
         <span class="lt-v up mono">
-          <span class="lt-ar" aria-hidden="true">↑</span><span class="sr-only">Upload</span>{Math.round(
+          <span class="lt-ar" aria-hidden="true">↑</span><span class="sr-only">{tr('common.upload', 'Upload')}</span>{Math.round(
             latestSpeedTest.upMbps
           )}
         </span>
         <span class="lt-meta">
-          Mbps{latestSpeedTest.pingMs > 0 ? ` · ${Math.round(latestSpeedTest.pingMs)} ms` : ''}{testAgo
+          {tr('overviewStatusCards.mbps', 'Mbps{v}{v2}', { v: latestSpeedTest.pingMs > 0 ? ` · ${Math.round(latestSpeedTest.pingMs)} ms` : '', v2: testAgo
             ? ` · ${testAgo}`
-            : ''}
+            : '' })}
         </span>
       </span>
     {:else}
-      <span class="hcard-sub">Live throughput · Speed &amp; Uptime log</span>
+      <span class="hcard-sub">{tr('overviewStatusCards.liveThroughputSpeedUptimeLog', 'Live throughput · Speed & Uptime log')}</span>
     {/if}
     <span class="hcard-chev" aria-hidden="true">›</span>
   </div>

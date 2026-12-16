@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // NTP client, Flux as the default page, and the HTTP → HTTPS redirect.
   import { session } from '../../lib/stores';
   import Help from '../Help.svelte';
@@ -32,12 +33,12 @@
 
 <div class="panel" style="max-width:740px;margin-bottom:18px">
   <div class="panel-h">
-    <h2>NTP Time Sync</h2>
-    <span class="statechip {ntpEnabled ? 'st-ok' : 'st-sched'}">{ntpEnabled ? 'Active' : 'Off'}</span>
+    <h2>{tr('adminAccess.ntpTimeSync', 'NTP Time Sync')}</h2>
+    <span class="statechip {ntpEnabled ? 'st-ok' : 'st-sched'}">{ntpEnabled ? tr('common.active', 'Active') : tr('common.off', 'Off')}</span>
   </div>
   <div class="panel-b">
     <div class="form-row">
-      <div class="lbl">Enable NTP client</div>
+      <div class="lbl">{tr('adminAccess.enableNtpClient', 'Enable NTP client')}</div>
       <div class="ctl">
         <label class="toggle">
           <input type="checkbox" bind:checked={ntpEnabled} disabled={$session.readOnly} /><span class="track"
@@ -47,7 +48,7 @@
     </div>
     {#if ntpEnabled}
       <div class="form-row">
-        <div class="lbl">NTP servers<Help text="Time servers used to keep the router clock accurate." /></div>
+        <div class="lbl">{tr('adminAccess.ntpServers', 'NTP servers')}<Help text={tr('adminAccess.timeServersUsedToKeep', 'Time servers used to keep the router clock accurate.')} /></div>
         <div class="ctl">
           <TagInput
             bind:value={ntpServers}
@@ -59,18 +60,18 @@
       </div>
     {/if}
     {#if !$session.readOnly}<div class="form-actions">
-        <button class="btn primary" onclick={onSaveNtp} disabled={busy}>Save NTP</button>
+        <button class="btn primary" onclick={onSaveNtp} disabled={busy}>{tr('adminAccess.saveNtp', 'Save NTP')}</button>
       </div>{/if}
   </div>
 </div>
 
 <div class="panel" style="max-width:740px;margin-bottom:18px">
-  <div class="panel-h"><h2>Web Access &amp; Default page</h2></div>
+  <div class="panel-h"><h2>{tr('adminAccess.webAccessDefaultPage', 'Web Access & Default page')}</h2></div>
   <div class="panel-b">
     <div class="form-row">
       <div class="lbl">
-        Open Flux at http://router/<Help
-          text="Makes Flux the default landing page while LuCI stays at /cgi-bin/luci."
+        {tr('adminAccess.openFluxAtHttpRouter', 'Open Flux at http://router/')}<Help
+          text={tr('adminAccess.makesFluxTheDefaultLanding', 'Makes Flux the default landing page while LuCI stays at /cgi-bin/luci.')}
         />
       </div>
       <div class="ctl">
@@ -79,13 +80,13 @@
             class="track"
           ></span><span class="knob"></span>
         </label>
-        {#if hasLuci}<a class="hint" href="/cgi-bin/luci" target="_blank" rel="noopener">Open LuCI</a>{/if}
+        {#if hasLuci}<a class="hint" href="/cgi-bin/luci" target="_blank" rel="noopener">{tr('adminAccess.openLuci', 'Open LuCI')}</a>{/if}
       </div>
     </div>
     <div class="form-row" style="border:0">
       <div class="lbl">
-        Redirect HTTP to HTTPS<Help
-          text="Forces encrypted HTTPS connections to the web UI (requires TLS certificate / flux-full)."
+        {tr('adminAccess.redirectHttpToHttps', 'Redirect HTTP to HTTPS')}<Help
+          text={tr('adminAccess.forcesEncryptedHttpsConnectionsTo', 'Forces encrypted HTTPS connections to the web UI (requires TLS certificate / flux-full).')}
         />
       </div>
       <div class="ctl">

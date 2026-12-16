@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // LAN → Apply: review the changes and any lockout warnings before the 120 s rollback apply.
   import Modal from '../Modal.svelte';
   import type { LanDiff } from '../../lib/lanView';
@@ -17,8 +18,8 @@
 
 <Modal
   {open}
-  title={warnings.length ? 'Confirm LAN connection change' : 'Review LAN changes'}
-  confirmLabel="Apply with rollback timer"
+  title={warnings.length ? tr('lanApplyConfirm.confirmLanConnectionChange', 'Confirm LAN connection change') : tr('lanApplyConfirm.reviewLanChanges', 'Review LAN changes')}
+  confirmLabel={tr('lanApplyConfirm.applyWithRollbackTimer', 'Apply with rollback timer')}
   danger={warnings.length > 0}
   {busy}
   {onConfirm}
@@ -40,6 +41,6 @@
     </ul>
   {/if}
   <p class="hint" style="margin:0">
-    Auto-rollback will restore your previous settings if you cannot confirm within 120 seconds.
+    {tr('lanApplyConfirm.autoRollbackWillRestoreYour', 'Auto-rollback will restore your previous settings if you cannot confirm within 120 seconds.')}
   </p>
 </Modal>

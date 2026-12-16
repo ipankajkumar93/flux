@@ -1,6 +1,6 @@
 <script lang="ts">
   // All installed packages (table on desktop, cards on mobile), search and feed search results.
-  import { t as tr } from '../../lib/i18n';
+  import { t, tr } from '../../lib/i18n';
   import { isEssentialPackage, type Pkg, type SoftwareList } from '../../lib/software';
   import { filterPackages } from '../../lib/softwareView';
   import { go, session } from '../../lib/stores';
@@ -32,16 +32,16 @@
 
 {#snippet actions(p: Pkg)}
   {#if p.notable?.screen}
-    <button class="btn sm" onclick={() => go(p.notable?.screen ?? 'map')}>Open</button>
+    <button class="btn sm" onclick={() => go(p.notable?.screen ?? 'map')}>{tr('packageList.open', 'Open')}</button>
   {/if}
   {#if canEdit}
     <button
       class="btn sm ghost"
       onclick={() => onRemove(p.name)}
       disabled={busy || isEssentialPackage(p.name)}
-      title={isEssentialPackage(p.name) ? tr('pkg.essential', { name: p.name }) : undefined}
+      title={isEssentialPackage(p.name) ? t('pkg.essential', { name: p.name }) : undefined}
     >
-      Remove
+      {tr('common.remove', 'Remove')}
     </button>
   {/if}
 {/snippet}
@@ -52,35 +52,35 @@
 
 <div class="panel">
   <div class="panel-h">
-    <h2>All Packages <span class="cnt-pill">{list.packages.length}</span></h2>
+    <h2>{tr('packageList.allPackages', 'All Packages')} <span class="cnt-pill">{list.packages.length}</span></h2>
     <span class="sub">{list.pm}</span>
   </div>
   <div class="panel-b" style="padding-bottom:0;display:flex;gap:8px;flex-wrap:wrap">
     <input
       type="search"
-      aria-label="Search packages"
+      aria-label={tr('packageList.searchPackages', 'Search packages')}
       bind:value={q}
-      placeholder="Search installed or available packages…"
+      placeholder={tr('packageList.searchInstalledOrAvailablePackages', 'Search installed or available packages…')}
       style="flex:1;min-width:200px;margin-bottom:12px"
     />
     {#if canEdit}
       <button class="btn" style="margin-bottom:12px" onclick={onSearchFeed} disabled={busy || !q.trim()}>
-        Search feed
+        {tr('packageList.searchFeed', 'Search feed')}
       </button>
     {/if}
   </div>
 
   {#if availResults.length}
     <div class="panel-b" style="padding-top:0;border-bottom:1px solid var(--line-soft)">
-      <div class="hint" style="margin-bottom:8px">Available in feed for “{q}”:</div>
+      <div class="hint" style="margin-bottom:8px">{tr('packageList.availableInFeedFor', 'Available in feed for “{q}”:', { q })}</div>
       {#each availResults.slice(0, 15) as ap, i (i)}
         <div class="kv">
           <span class="l mono"><b>{ap.name}</b> · {ap.version}</span>
           <span class="r">
             {#if installedNames.has(ap.name)}
-              <span class="hint">installed</span>
+              <span class="hint">{tr('common.installed', 'installed')}</span>
             {:else}
-              <button class="btn sm primary" onclick={() => onInstall(ap.name)} disabled={busy}>Install</button>
+              <button class="btn sm primary" onclick={() => onInstall(ap.name)} disabled={busy}>{tr('common.install', 'Install')}</button>
             {/if}
           </span>
         </div>
@@ -90,7 +90,7 @@
 
   <div class="tbl-desktop" style="overflow-x:auto">
     <table class="clients">
-      <thead><tr><th>Package</th><th>Version</th><th style="text-align:right">Action</th></tr></thead>
+      <thead><tr><th>{tr('packageList.package', 'Package')}</th><th>{tr('packageList.version', 'Version')}</th><th style="text-align:right">{tr('common.action', 'Action')}</th></tr></thead>
       <tbody>
         {#each filtered.slice(0, 200) as p, i (i)}
           <tr style="cursor:default">
@@ -100,7 +100,7 @@
           </tr>
         {/each}
         {#if !filtered.length}<tr>
-            <td colspan="3" style="color:var(--muted);padding:22px">No matching packages installed.</td>
+            <td colspan="3" style="color:var(--muted);padding:22px">{tr('packageList.noMatchingPackagesInstalled', 'No matching packages installed.')}</td>
           </tr>{/if}
       </tbody>
     </table>
@@ -117,7 +117,7 @@
         {/if}
       </div>
     {/each}
-    {#if !filtered.length}<div class="mcard-empty">No matching packages installed.</div>{/if}
+    {#if !filtered.length}<div class="mcard-empty">{tr('packageList.noMatchingPackagesInstalled', 'No matching packages installed.')}</div>{/if}
   </div>
 </div>
 

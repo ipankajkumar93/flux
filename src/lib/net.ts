@@ -1,5 +1,6 @@
 // Network data layer: fetch from ubus/luci-rpc and normalize into UI shapes.
 // Field shapes follow OpenWrt 25.12+; adjust if your build differs.
+import { tr } from './i18n';
 import { DEFAULT_NETMASK, EXAMPLE, TIMEOUT_MS } from './defaults';
 import { defaultUbusClient, type BatchReq, type BatchResult, type UbusClient } from './ubus';
 import * as v from 'valibot';
@@ -426,7 +427,7 @@ async function getWirelessAssoc(client: UbusClient = defaultUbusClient): Promise
   await Promise.all(ifaces.map(async ({ ifname, band }) => {
     try {
       const raw = await client.call<unknown>('hostapd.' + ifname, 'get_clients');
-      if (!raw || typeof (raw as { clients?: unknown }).clients !== 'object') throw new Error('no clients field');
+      if (!raw || typeof (raw as { clients?: unknown }).clients !== 'object') throw new Error(tr('net.noClientsField', 'no clients field'));
       const r = parseReply(HostapdClients, raw, `hostapd.${ifname}.get_clients`);
       const b: Band = band !== '?' ? band : bandFromFreq(num(r.freq));
       for (const [mac, c] of Object.entries(r.clients)) {
@@ -461,7 +462,7 @@ async function getWirelessAssoc(client: UbusClient = defaultUbusClient): Promise
 /** Kick/disconnect a Wi-Fi client via hostapd.<ifname> del_client. */
 export async function kickWifiClient(ifname: string, mac: string, client: UbusClient = defaultUbusClient): Promise<void> {
   const m = mac.trim().toUpperCase();
-  if (!MAC_RE.test(m)) throw new Error('Invalid MAC address');
+  if (!MAC_RE.test(m)) throw new Error(tr('net.invalidMacAddress', 'Invalid MAC address'));
   // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","hostapd.phy0-ap0","del_client",{"addr":"AA:BB:CC:DD:EE:FF","reason":5,"deauth":true,"ban_time":5000}]}'
   await client.call(`hostapd.${ifname}`, 'del_client', { addr: m, reason: 5, deauth: true, ban_time: 5000 });
 }

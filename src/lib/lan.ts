@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { DEFAULT_NETMASK, PUBLIC_DNS } from './defaults';
 import { defaultUbusClient, uciSet, uciAdd, uciDelete, uciApplyRollback, type UbusClient } from './ubus';
 import { applyWithVerifiedConfirm } from './confirm';
@@ -186,7 +187,7 @@ export async function saveLan(c: LanCfg, client: UbusClient = defaultUbusClient)
   // second set of addresses there. Enforced here too, not only by the disabled toggle.
   const dhcpWasOn = text(dhcpLan.ignore) !== '1';
   if (c.dhcp && !dhcpWasOn && mesh?.role === 'agent' && mesh?.mode !== 'monitor') {
-    throw new Error("This router is an Adopted AP: the Gateway hands out addresses on this network, so DHCP stays off here.");
+    throw new Error(tr('lan.thisRouterIsAnAdopted', 'This router is an Adopted AP: the Gateway hands out addresses on this network, so DHCP stays off here.'));
   }
   const existing = collectExistingSubnets(
     { network: netVals, dhcp: {}, wireless: {}, firewall: {} },
@@ -195,7 +196,7 @@ export async function saveLan(c: LanCfg, client: UbusClient = defaultUbusClient)
   );
   const clash = existing.find((s) => subnetsOverlap(c.ipaddr, c.netmask, s.ip, s.mask));
   if (clash) {
-    throw new Error(`LAN subnet ${c.ipaddr} overlaps ${clash.source} (${clash.ip}). Choose a non-overlapping subnet.`);
+    throw new Error(tr('lan.lanSubnetOverlapsChooseA', 'LAN subnet {ipaddr} overlaps {source} ({ip}). Choose a non-overlapping subnet.', { ipaddr: c.ipaddr, source: clash.source, ip: clash.ip }));
   }
   const prevRaw = text(netVals.lan?.ipaddr);
   const prevIp = prevRaw.split('/')[0]!.trim(); // split always yields >=1 part
@@ -273,7 +274,7 @@ export async function loadDnsAndRecords(): Promise<{
 
 export async function saveDnsCfg(d: DnsCfg): Promise<void> {
   const badServer = d.servers.find((x) => !isDnsmasqServer(x));
-  if (badServer) throw new Error(`"${badServer}" is not a valid DNS server entry.`);
+  if (badServer) throw new Error(tr('lan.isNotAValidDns', '"{badServer}" is not a valid DNS server entry.', { badServer }));
   const vals: Record<string, unknown> = {
     domain: d.domain.trim() || 'lan',
     rebind_protection: d.rebindProtection ? '1' : '0',
@@ -290,7 +291,7 @@ export async function saveDnsCfg(d: DnsCfg): Promise<void> {
 }
 
 export async function addLocalDomain(name: string, ip: string): Promise<void> {
-  if (!isHostnameOrIp(name) || !isIpv4(ip)) throw new Error('Enter a valid hostname and IPv4 address');
+  if (!isHostnameOrIp(name) || !isIpv4(ip)) throw new Error(tr('lan.enterAValidHostnameAnd', 'Enter a valid hostname and IPv4 address'));
   await uciAdd('dhcp', 'domain', undefined, { name: name.trim(), ip: ip.trim() });
   await applyWithVerifiedConfirm({ configs: ['dhcp'] });
 }
@@ -299,7 +300,7 @@ export async function deleteDhcpSection(id: string): Promise<void> {
   await applyWithVerifiedConfirm({ configs: ['dhcp'] });
 }
 export async function addLocalCname(cname: string, target: string): Promise<void> {
-  if (!isHostnameOrIp(cname) || !isHostnameOrIp(target)) throw new Error('Enter valid alias and target hostnames');
+  if (!isHostnameOrIp(cname) || !isHostnameOrIp(target)) throw new Error(tr('lan.enterValidAliasAndTarget', 'Enter valid alias and target hostnames'));
   await uciAdd('dhcp', 'cname', undefined, { cname: cname.trim(), target: target.trim() });
   await applyWithVerifiedConfirm({ configs: ['dhcp'] });
 }
@@ -367,7 +368,7 @@ export function routeNetwork(ip: string, mask: string): string {
  */
 export async function addStaticRoute(rt: Omit<StaticRoute, 'id'>): Promise<string> {
   if (!isIfname(rt.iface) || !isIpv4(rt.target) || !isNetmask(rt.netmask) || !isIpv4(rt.gateway)) {
-    throw new Error('Enter valid target, netmask, and gateway IPs');
+    throw new Error(tr('lan.enterValidTargetNetmaskAnd', 'Enter valid target, netmask, and gateway IPs'));
   }
   const target = routeNetwork(rt.target.trim(), rt.netmask.trim());
   await uciAdd('network', 'route', undefined, {
@@ -410,7 +411,7 @@ export async function interfaceAction(
   opts: { confirmedLosingAccess?: boolean } = {},
   client: UbusClient = defaultUbusClient
 ): Promise<void> {
-  if (!isIfname(name)) throw new Error('Invalid interface name');
+  if (!isIfname(name)) throw new Error(tr('lan.invalidInterfaceName', 'Invalid interface name'));
   if (action !== 'up') {
     // Enforced here, not only in the UI (S-25): restart is two calls (`down`, then `up`), and on the
     // interface carrying this session the `up` can never arrive.

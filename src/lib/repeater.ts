@@ -1,6 +1,7 @@
 // Extend Wi-Fi: scan for upstream networks and join one as a client ("routed
 // client"): the router connects to that Wi-Fi on a `wwan` network (DHCP) and
 // shares it with everything behind it through NAT, exactly like a wired WAN.
+import { tr } from './i18n';
 import { uciSet, uciAdd, uciDelete, uciApplyRollback, uciRevert, findExternalUciChanges } from './ubus';
 import { execOk } from './exec';
 import { loadWireless, keyProblem } from './wireless';
@@ -86,7 +87,7 @@ export async function scan(): Promise<ScanResult[]> {
       firstError ??= e;
     }
   }
-  if (!answered) throw firstError ?? new Error('No Wi-Fi radio available to scan');
+  if (!answered) throw firstError ?? new Error(tr('repeater.noWiFiRadioAvailable', 'No Wi-Fi radio available to scan'));
   return [...map.values()].sort((a, b) => b.signal - a.signal);
 }
 
@@ -106,7 +107,7 @@ export async function joinNetwork(n: ScanResult, key: string): Promise<{ warning
   const external = await findExternalUciChanges(['wireless', 'network', 'firewall']);
   const dirty = Object.keys(external);
   if (dirty.length) {
-    throw new Error(`Pending uncommitted changes exist outside Flux (${dirty.join(', ')}). Review or revert them in LuCI before joining a network.`);
+    throw new Error(tr('repeater.pendingUncommittedChangesExistOutside', 'Pending uncommitted changes exist outside Flux ({v}). Review or revert them in LuCI before joining a network.', { v: dirty.join(', ') }));
   }
   try {
     await stageAndApplyJoin(n, key);

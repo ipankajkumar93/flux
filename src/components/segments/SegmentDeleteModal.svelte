@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Confirm deleting a segment: what it is, how many devices drop, and which UCI sections go.
   import type { SegmentsSnapshot } from '../../lib/segments';
   import { collectOwnedSections, type Segment } from '../../lib/segmentsModel';
@@ -17,8 +18,8 @@
 
 <Modal
   open={target !== null}
-  title="Delete Network Segment?"
-  confirmLabel="Delete & Apply (60s Rollback)"
+  title={tr('segmentDeleteModal.deleteNetworkSegment', 'Delete Network Segment?')}
+  confirmLabel={tr('segmentDeleteModal.deleteApply60sRollback', 'Delete & Apply (60s Rollback)')}
   danger
   {busy}
   {onConfirm}
@@ -29,17 +30,17 @@
     {@const hostCount = (snap.devicesBySeg[target.slug] ?? []).length}
     <div class="seg-del-body">
       <p style="margin:0">
-        Remove <strong>{target.name}</strong>
+        {tr('common.remove', 'Remove')} <strong>{target.name}</strong>
         ({target.vlanId !== null ? `VLAN ${target.vlanId}, ` : ''}{target.gatewayIp})?
       </p>
       {#if hostCount > 0}
         <div class="top-banner banner-warn" style="margin:0">
           <Icon name="i-warn" size={17} />
-          <span><strong>{hostCount}</strong> connected device{hostCount === 1 ? '' : 's'} will disconnect.</span>
+          <span><strong>{hostCount}</strong> {tr('segmentDeleteModal.connectedDeviceWillDisconnect', 'connected device{v} will disconnect.', { v: hostCount === 1 ? '' : 's' })}</span>
         </div>
       {/if}
       <div class="seg-del-secs">
-        <div class="muted">Sections removed:</div>
+        <div class="muted">{tr('segmentDeleteModal.sectionsRemoved', 'Sections removed:')}</div>
         <ul>
           {#each Object.entries(owned) as [cfg, ids] (cfg)}
             {#if ids.length}

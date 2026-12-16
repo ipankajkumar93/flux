@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Wireless → All Bands: create a Wi-Fi name on every band; WifiSharedList edits / shares / deletes those that are.
   // Each change is applied under the page's rollback confirm (`onApplied`).
   import Help from '../Help.svelte';
@@ -43,7 +44,7 @@
 
   export async function createShared(): Promise<boolean> {
     if (!isSsidValid(syncTrim)) {
-      toast('Wi-Fi name must be 1–32 bytes', 'error');
+      toast(tr('wifiAllBands.wiFiNameMustBe', 'Wi-Fi name must be 1–32 bytes'), 'error');
       return false;
     }
     const bad = keyProblem(syncEnc, syncKey);
@@ -70,30 +71,29 @@
 {#if !managedByGateway}
   <div class="panel" style="max-width:820px;margin-bottom:16px">
     <div class="panel-h">
-      <h2>Add Unified Wi-Fi (All Bands)</h2>
+      <h2>{tr('wifiAllBands.addUnifiedWiFiAll', 'Add Unified Wi-Fi (All Bands)')}</h2>
       <span class="sub">{bandList.join(' + ')}</span>
     </div>
     <div class="panel-b">
       <p class="hint" style="margin:0 0 12px">
-        Add a new Wi-Fi network broadcast simultaneously on {bandList.join(', ')}. Existing per-band SSIDs stay
-        untouched.
+        {tr('wifiAllBands.addANewWiFi', 'Add a new Wi-Fi network broadcast simultaneously on {v}. Existing per-band SSIDs stay untouched.', { v: bandList.join(', ') })}
       </p>
 
       <div class="form-row">
         <div class="lbl">
-          Network name (SSID)<Help text="New shared Wi-Fi name broadcast on every band (1–32 bytes)." />
+          {tr('extend.hiddenNamePh', 'Network name (SSID)')}<Help text={tr('wifiAllBands.newSharedWiFiName', 'New shared Wi-Fi name broadcast on every band (1–32 bytes).')} />
         </div>
         <div class="ctl" style="flex-direction:column;align-items:flex-start;gap:6px">
           <input
             type="text"
             bind:value={syncSsid}
-            placeholder="e.g. Home-WiFi"
+            placeholder={tr('wifiAllBands.eGHomeWifi', 'e.g. Home-WiFi')}
             style="width:min(300px,100%);min-width:0"
             disabled={$session.readOnly}
           />
           {#if colliding.length}
-            <span class="hint" style="color:var(--warn)">
-              "{syncTrim}" already exists on {colliding.join(' &amp; ')} — choose another name or edit it below.
+            <span class="hint" style="color:var(--warn-text)">
+              {tr('wifiAllBands.alreadyExistsOnChooseAnother', '"{syncTrim}" already exists on {v} — choose another name or edit it below.', { syncTrim, v: colliding.join(' &amp; ') })}
             </span>
           {/if}
         </div>
@@ -101,17 +101,17 @@
 
       <div class="form-row">
         <div class="lbl">
-          Security<Help text="WPA3 or WPA2/WPA3 is recommended. Modern devices on 6 GHz require WPA3." />
+          {tr('common.security', 'Security')}<Help text={tr('wifiAllBands.wpa3OrWpa2Wpa3Is', 'WPA3 or WPA2/WPA3 is recommended. Modern devices on 6 GHz require WPA3.')} />
         </div>
         <div class="ctl">
           <select bind:value={syncEnc} disabled={$session.readOnly}>
             {#each ENC_OPTIONS as o (o.v)}<option value={o.v}>{o.label}</option>{/each}
           </select>
           {#if has6Ghz && syncEnc !== 'sae' && syncEnc !== 'owe' && syncEnc !== 'none'}
-            <span class="hint">6 GHz will use WPA3-SAE automatically.</span>
+            <span class="hint">{tr('wifiAllBands.6GhzWillUseWpa3', '6 GHz will use WPA3-SAE automatically.')}</span>
           {/if}
           {#if has6Ghz && syncEnc === 'none'}
-            <span class="hint">6 GHz will use OWE (open network) automatically.</span>
+            <span class="hint">{tr('wifiAllBands.6GhzWillUseOwe', '6 GHz will use OWE (open network) automatically.')}</span>
           {/if}
         </div>
       </div>
@@ -119,13 +119,13 @@
       {#if syncEnc !== 'none' && syncEnc !== 'owe'}
         <div class="form-row">
           <div class="lbl">
-            Password<Help text="Use at least 12 characters with uppercase, lowercase, number, and special character." />
+            {tr('common.password', 'Password')}<Help text={tr('wifiAllBands.useAtLeast12Characters', 'Use at least 12 characters with uppercase, lowercase, number, and special character.')} />
           </div>
           <div class="ctl" style="align-items:flex-start">
             <PasswordInput
               bind:value={syncKey}
               policy={true}
-              placeholder="Minimum 12 characters"
+              placeholder={tr('common.minimum12Characters', 'Minimum 12 characters')}
               style="width:min(300px,100%);min-width:0"
               disabled={Boolean($session.readOnly)}
             />
@@ -139,10 +139,10 @@
       {#if !$session.readOnly}
         <div class="form-actions">
           <button class="btn" type="button" onclick={resetCreateShared} disabled={(!syncSsid && !syncKey) || busy}>
-            Clear
+            {tr('common.clear', 'Clear')}
           </button>
           <button class="btn primary" type="button" onclick={createShared} disabled={!syncCanCreate || busy}>
-            {busy ? 'Creating…' : 'Create on all bands'}
+            {busy ? tr('common.creating', 'Creating…') : tr('wifiAllBands.createOnAllBands', 'Create on all bands')}
           </button>
         </div>
       {/if}

@@ -1,8 +1,10 @@
 // UPnP / NAT-PMP (miniupnpd) + active lease table.
+import { tr } from './i18n';
 import { uciSet, uciAdd } from './ubus';
 import { execOk } from './exec';
 import { applyWithVerifiedConfirm } from './confirm';
 import { resolveWanSection } from './wan';
+import { isNotPresent } from './errors';
 import { getUciConfig, readFileText, uciStr, type UciSection } from './schemas';
 
 export interface UpnpLease {
@@ -61,7 +63,8 @@ export async function loadUpnp(): Promise<UpnpState> {
       secure: g.s.secure_mode === undefined ? true : truthy(g.s.secure_mode),
       leases
     };
-  } catch {
+  } catch (e) {
+    if (!isNotPresent(e)) throw e; // a failed read is an error (Retry), not "not installed" (U-X5)
     return { installed: false, id: 'config', enabled: false, secure: true, leases: [] };
   }
 }
@@ -91,6 +94,6 @@ export async function saveUpnp(state: UpnpState): Promise<void> {
       await execOk('/etc/init.d/miniupnpd', [action]);
     }
   } catch (e) {
-    throw Object.assign(new Error(`Settings saved, but the UPnP service could not be ${state.enabled ? 'started' : 'stopped'}: ${e instanceof Error ? e.message : String(e)}`), { cause: e });
+    throw Object.assign(new Error(tr('upnp.settingsSavedButTheUpnp', 'Settings saved, but the UPnP service could not be {v}: {e}', { v: state.enabled ? 'started' : 'stopped', e: e instanceof Error ? e.message : String(e) })), { cause: e });
   }
 }

@@ -3,6 +3,7 @@
 // read from `tailscale status --json`; up/down toggle the connection. Logging
 // in is interactive (Tailscale prints an auth URL you open in a browser), so we
 // surface that URL rather than trying to complete auth from the router.
+import { tr } from './i18n';
 import { execErrorText, execFile } from './exec';
 
 export interface TsPeer {
@@ -127,7 +128,7 @@ export async function loadTailscale(): Promise<TsStatus> {
 export async function tailscaleUp(): Promise<{ authUrl: string | null }> {
   const r = await exec('tailscale', ['up', '--accept-routes', '--timeout=5s']);
   if (typeof r === 'string') throw new Error(r);
-  if (!r) throw new Error('tailscale command unavailable');
+  if (!r) throw new Error(tr('tailscale.tailscaleCommandUnavailable', 'tailscale command unavailable'));
   const text = r.stdout + '\n' + r.stderr;
   const m = text.match(/https:\/\/login\.tailscale\.com\/\S+/);
   if (m) return { authUrl: m[0] };          // needs login — not an error
@@ -138,6 +139,6 @@ export async function tailscaleUp(): Promise<{ authUrl: string | null }> {
 export async function tailscaleDown(): Promise<void> {
   const r = await exec('tailscale', ['down']);
   if (typeof r === 'string') throw new Error(r);
-  if (!r) throw new Error('tailscale command unavailable');
+  if (!r) throw new Error(tr('tailscale.tailscaleCommandUnavailable', 'tailscale command unavailable'));
   if (r.code !== 0) throw new Error(r.stderr || `exit ${r.code}`);
 }

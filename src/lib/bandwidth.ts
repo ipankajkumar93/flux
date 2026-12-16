@@ -1,6 +1,7 @@
 // Per-device bandwidth limiting via native OpenWrt fw4 (/etc/nftables.d/flux-bw.nft)
 // and /etc/config/flux (`config bw_limit` sections) on the router that forwards the device's
 // traffic (lib/controlPlacement.ts). Requires no extra packages.
+import { tr } from './i18n';
 import { defaultUbusClient, firewallApply, type UbusClient } from './ubus';
 import { getUciConfig, noUci } from './schemas';
 import { execOk } from './exec';
@@ -132,7 +133,7 @@ async function syncNftAndFirewall(
   try {
     await execOk('/etc/init.d/firewall', ['reload'], {}, client);
   } catch (e) {
-    throw Object.assign(new Error(`Limit saved, but the firewall service did not reload: ${(e as Error).message}`), { cause: e });
+    throw Object.assign(new Error(tr('bandwidth.limitSavedButTheFirewall', 'Limit saved, but the firewall service did not reload: {v}', { v: (e as Error).message })), { cause: e });
   }
 }
 
@@ -145,10 +146,10 @@ export async function saveBandwidthLimit(opts: {
   upMbps: number | null;
 }, client: UbusClient = defaultUbusClient): Promise<void> {
   const mac = opts.mac.trim().toUpperCase();
-  if (!isMac(mac)) throw new Error('Invalid device MAC address.');
+  if (!isMac(mac)) throw new Error(tr('bandwidth.invalidDeviceMacAddress', 'Invalid device MAC address.'));
   const ip = opts.ip.trim();
   if (opts.enabled && opts.downMbps != null && opts.downMbps > 0 && !isIpv4(ip)) {
-    throw new Error('Download limit requires a known or Static IPv4 address for this device.');
+    throw new Error(tr('bandwidth.downloadLimitRequiresAKnown', 'Download limit requires a known or Static IPv4 address for this device.'));
   }
 
   const state = await loadBandwidthState(client);
@@ -188,7 +189,7 @@ export async function saveBandwidthLimit(opts: {
 
 export async function removeBandwidthLimit(mac: string, client: UbusClient = defaultUbusClient): Promise<void> {
   const normMac = mac.trim().toUpperCase();
-  if (!isMac(normMac)) throw new Error('Invalid device MAC address.');
+  if (!isMac(normMac)) throw new Error(tr('bandwidth.invalidDeviceMacAddress', 'Invalid device MAC address.'));
   const state = await loadBandwidthState(client);
   const existing = state.limits[normMac];
   if (existing) {

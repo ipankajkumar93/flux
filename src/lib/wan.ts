@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { DEFAULT_NETMASK, PROBE_HOST, TIMEOUT_MS } from './defaults';
 import { defaultUbusClient, type UbusClient } from './ubus';
 import { execFile } from './exec';
@@ -178,9 +179,9 @@ export async function stageWan(c: WanCfg, client: UbusClient = defaultUbusClient
   const wl = await getUciConfig('wireless', client).catch(() => ({}));
   if (findWifiUplink(wl, iface)) {
     // Re-checked here (not only in the UI): these settings would be silently ignored on a Wi-Fi uplink.
-    if (c.vlanId.trim()) throw new Error('An ISP VLAN cannot be used on a Wi-Fi internet connection.');
-    if (c.macaddr.trim()) throw new Error('MAC cloning for a Wi-Fi internet connection is set in the Wi-Fi client settings, not here.');
-    if (c.proto === 'pppoe') throw new Error('PPPoE is not available on a Wi-Fi internet connection.');
+    if (c.vlanId.trim()) throw new Error(tr('wan.anIspVlanCannotBe', 'An ISP VLAN cannot be used on a Wi-Fi internet connection.'));
+    if (c.macaddr.trim()) throw new Error(tr('wan.macCloningForAWi', 'MAC cloning for a Wi-Fi internet connection is set in the Wi-Fi client settings, not here.'));
+    if (c.proto === 'pppoe') throw new Error(tr('wan.pppoeIsNotAvailableOn', 'PPPoE is not available on a Wi-Fi internet connection.'));
   }
 
   const invalid = wanProblem(c); // after the Wi-Fi checks, whose messages are more specific
@@ -195,7 +196,7 @@ export async function stageWan(c: WanCfg, client: UbusClient = defaultUbusClient
       ifaceDump
     );
     if (clash) {
-      throw new Error(`WAN subnet ${c.ipaddr} overlaps ${clash.source} (${clash.ip}). Choose a different WAN IP or renumber ${clash.source}.`);
+      throw new Error(tr('wan.wanSubnetOverlapsChooseA', 'WAN subnet {ipaddr} overlaps {source} ({ip}). Choose a different WAN IP or renumber {source}.', { ipaddr: c.ipaddr, source: clash.source, ip: clash.ip }));
     }
   }
   // peerdns defaults to on: write only the non-default, so Flux does not add noise to the config.
@@ -246,7 +247,7 @@ export async function reconnectWan(iface?: string, client: UbusClient = defaultU
 }
 
 export async function testWanPing(host = PROBE_HOST, client: UbusClient = defaultUbusClient): Promise<{ ok: boolean; output: string }> {
-  if (!isHostnameOrIp(host)) throw new Error('Invalid host or IP');
+  if (!isHostnameOrIp(host)) throw new Error(tr('wan.invalidHostOrIp', 'Invalid host or IP'));
   const r = await execFile('ping', ['-c', '3', '-w', '5', host.trim()], { timeoutMs: TIMEOUT_MS.wanPing, retries: 0 }, client);
   return { ok: r.ok, output: (r.stdout || r.stderr).trim() };
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   import { errorText } from '../lib/errors';
   import Modal from './Modal.svelte';
   import { applyWithRollback, discardSegmentStagedChanges, ensureNoOtherStagedChanges, stageUciOps } from '../lib/segments';
@@ -66,7 +67,7 @@
       onDone();
     } catch (e) {
       if (staged) await discardSegmentStagedChanges();
-      toast.error(errorText(e, 'Failed to enable VLAN mode.'));
+      toast.error(errorText(e, tr('segmentMigrationModal.failedToEnableVlanMode', 'Failed to enable VLAN mode.')));
     } finally {
       busy = false;
     }
@@ -79,9 +80,9 @@
 
 <Modal
   {open}
-  title="Enable VLAN Mode on {inventory.bridgeDevice}"
-  confirmLabel="Enable with 60s Rollback"
-  cancelLabel="Cancel"
+  title={tr('segmentMigrationModal.enableVlanModeOn', 'Enable VLAN Mode on {bridgeDevice}', { bridgeDevice: inventory.bridgeDevice })}
+  confirmLabel={tr('segmentMigrationModal.enableWith60sRollback', 'Enable with 60s Rollback')}
+  cancelLabel={tr('common.cancel', 'Cancel')}
   {busy}
   onConfirm={() => { void handleConfirm(); }}
   onCancel={handleCancel}
@@ -89,37 +90,35 @@
   <div class="seg-mig">
     <p class="seg-mig-lead">
       {#if inventory.mainLanDevice === `${inventory.bridgeDevice}.1`}
-        Your main network (<strong>{inventory.mainLanIface}</strong>) is already set to
-        <code>{inventory.mainLanDevice}</code>, but no <code>bridge-vlan</code> section exists yet.
-        Creating <strong>VLAN 1</strong> finishes enabling VLAN filtering on your switch ports.
+        {tr('segmentMigrationModal.yourMainNetwork', 'Your main network (')}<strong>{inventory.mainLanIface}</strong>{tr('segmentMigrationModal.isAlreadySetTo', ') is already set to')}
+        <code>{inventory.mainLanDevice}</code>{tr('segmentMigrationModal.butNo', ', but no')} <code>bridge-vlan</code> {tr('segmentMigrationModal.sectionExistsYetCreating', 'section exists yet. Creating')} <strong>{tr('segmentMigrationModal.vlan1', 'VLAN 1')}</strong> {tr('segmentMigrationModal.finishesEnablingVlanFilteringOn', 'finishes enabling VLAN filtering on your switch ports.')}
       {:else}
-        Your main network (<strong>{inventory.mainLanIface}</strong>) is currently un-tagged on
-        <code>{inventory.mainLanDevice}</code>. Before assigning physical ports to separate networks,
-        the router needs to enable VLAN filtering and move your main network onto <strong>VLAN 1</strong>.
+        {tr('segmentMigrationModal.yourMainNetwork', 'Your main network (')}<strong>{inventory.mainLanIface}</strong>{tr('segmentMigrationModal.isCurrentlyUnTaggedOn', ') is currently un-tagged on')}
+        <code>{inventory.mainLanDevice}</code>{tr('segmentMigrationModal.beforeAssigningPhysicalPortsTo', '. Before assigning physical ports to separate networks, the router needs to enable VLAN filtering and move your main network onto')} <strong>{tr('segmentMigrationModal.vlan1', 'VLAN 1')}</strong>.
       {/if}
     </p>
 
     <div class="ro-box">
       <div class="ro-row">
-        <span class="ro-tag">Switch VLAN</span>
-        <span class="ro-val">Creates <code>lan_vlan_1</code> (VLAN 1) keeping ports <b>{inventory.mainLanPorts.join(', ') || 'none'}</b> untagged</span>
+        <span class="ro-tag">{tr('segmentMigrationModal.switchVlan', 'Switch VLAN')}</span>
+        <span class="ro-val">{tr('segmentMigrationModal.creates', 'Creates')} <code>lan_vlan_1</code> {tr('segmentMigrationModal.vlan1KeepingPorts', '(VLAN 1) keeping ports')} <b>{inventory.mainLanPorts.join(', ') || tr('common.none', 'none')}</b> {tr('segmentMigrationModal.untagged', 'untagged')}</span>
       </div>
       <div class="ro-row">
-        <span class="ro-tag">LAN Device</span>
-        <span class="ro-val">Switches <code>{inventory.mainLanIface}</code> to <code>{inventory.bridgeDevice}.1</code></span>
+        <span class="ro-tag">{tr('segmentMigrationModal.lanDevice', 'LAN Device')}</span>
+        <span class="ro-val">{tr('segmentMigrationModal.switches', 'Switches')} <code>{inventory.mainLanIface}</code> {tr('common.to', 'to')} <code>{inventory.bridgeDevice}.1</code></span>
       </div>
       <div class="ro-row">
-        <span class="ro-tag">Continuity</span>
-        <span class="ro-val">Wi-Fi and wired devices stay connected on your main network</span>
+        <span class="ro-tag">{tr('segmentMigrationModal.continuity', 'Continuity')}</span>
+        <span class="ro-val">{tr('segmentMigrationModal.wiFiAndWiredDevices', 'Wi-Fi and wired devices stay connected on your main network')}</span>
       </div>
       <div class="ro-row">
-        <span class="ro-tag">Safety</span>
-        <span class="ro-val">60-second auto-rollback automatically reverts if contact is lost</span>
+        <span class="ro-tag">{tr('segmentMigrationModal.safety', 'Safety')}</span>
+        <span class="ro-val">{tr('segmentMigrationModal.60SecondAutoRollbackAutomatically', '60-second auto-rollback automatically reverts if contact is lost')}</span>
       </div>
     </div>
 
     <button type="button" class="link-btn" onclick={() => showTech = !showTech}>
-      {showTech ? 'Hide' : 'Show'} Technical Details ({previewLines.length} planned change{previewLines.length === 1 ? '' : 's'})
+      {tr('segmentMigrationModal.technicalDetailsPlannedChange', '{v} Technical Details ({count} planned change{v2})', { v: showTech ? 'Hide' : 'Show', count: previewLines.length, v2: previewLines.length === 1 ? '' : 's' })}
     </button>
 
     {#if showTech}

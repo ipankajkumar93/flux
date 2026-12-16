@@ -1,6 +1,7 @@
 // Internet downtime logging, connectivity probe scheduling, and speed test client.
 // Communicates cleanly with rpcd helper `flux.monitor` and `/etc/config/flux`.
 // Degrades gracefully when `flux.monitor` is not installed on the target router.
+import { tr } from './i18n';
 import { DNS_ONLY_IPS, POLL_MS, PROBE_HOST, TIMEOUT_MS } from './defaults';
 import { findExternalUciChanges, uciAdd, uciApply, uciRevert, uciSet } from './ubus';
 import { getWan } from './net';
@@ -377,7 +378,7 @@ export async function saveMonitorConfig(cfg: MonitorConfig): Promise<void> {
 
   const ext = await findExternalUciChanges(['flux']);
   if (Object.keys(ext).length > 0) {
-    throw new Error('Pending LuCI changes exist in /etc/config/flux. Review or discard them before modifying monitoring settings.');
+    throw new Error(tr('monitor.pendingLuciChangesExistIn', 'Pending LuCI changes exist in /etc/config/flux. Review or discard them before modifying monitoring settings.'));
   }
 
   const values: Record<string, string> = {
@@ -460,7 +461,7 @@ export async function runSpeedTest(
 ): Promise<SpeedTestResult> {
   const trimmed = server.trim();
   if (trimmed && !validateServerTarget(trimmed)) {
-    throw new Error('Server must be a valid hostname or IP (optionally host:port).');
+    throw new Error(tr('monitor.serverMustBeAValid', 'Server must be a valid hostname or IP (optionally host:port).'));
   }
   const r = await callChecked(
     MonitorAction,
@@ -475,7 +476,7 @@ export async function runSpeedTest(
   // Synchronous reply compatibility (e.g. direct result mocks)
   if (r.result) {
     const parsed = normSpeed(r.result);
-    if (!parsed) throw new Error('Speed test returned invalid measurements.');
+    if (!parsed) throw new Error(tr('monitor.speedTestReturnedInvalidMeasurements', 'Speed test returned invalid measurements.'));
     return parsed;
   }
   // Asynchronous background worker polling (prevents rpcd 30s timeout on slow/unreachable servers)
@@ -489,7 +490,7 @@ export async function runSpeedTest(
       throw new Error(job.error || 'Speed test did not complete.');
     }
   }
-  throw new Error('Speed test timed out waiting for router measurements.');
+  throw new Error(tr('monitor.speedTestTimedOutWaiting', 'Speed test timed out waiting for router measurements.'));
 }
 
 export async function clearMonitorHistory(target: 'downtime' | 'speed' | 'all'): Promise<void> {

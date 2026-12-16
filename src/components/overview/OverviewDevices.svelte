@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Overview: Connected Devices table with search; a row opens the device drawer.
   import Icon from '../Icon.svelte';
   import { bandClass, bandName, formatPortSpeed } from '../../lib/net';
@@ -25,7 +26,7 @@
 <div class="panel" style="margin-top:18px">
   <div class="panel-h">
     <h2>
-      Connected Devices <span class="cnt-pill">
+      {tr('overviewDevices.connectedDevices', 'Connected Devices')} <span class="cnt-pill">
         {filtered.length}{#if filtered.length !== clients.length}
           / {clients.length}{/if}
       </span>
@@ -33,14 +34,14 @@
     <input
       class="tsearch"
       type="search"
-      placeholder="Search name, IP, or MAC…"
+      placeholder={tr('overviewDevices.searchNameIpOrMac', 'Search name, IP, or MAC…')}
       bind:value={query}
-      aria-label="Search connected devices"
+      aria-label={tr('overviewDevices.searchConnectedDevices', 'Search connected devices')}
     />
   </div>
   <div style="overflow-x:auto">
     <table class="clients">
-      <thead><tr><th>Device</th><th>AP / Node</th><th>IP Address</th><th>Connection</th><th>Signal</th></tr></thead>
+      <thead><tr><th>{tr('common.device', 'Device')}</th><th>{tr('common.apNode', 'AP / Node')}</th><th>{tr('common.ipAddress2', 'IP Address')}</th><th>{tr('common.connection', 'Connection')}</th><th>{tr('common.signal', 'Signal')}</th></tr></thead>
       <tbody>
         {#each filtered as c (c.id)}
           {@const macKey = c.mac.toUpperCase()}
@@ -54,7 +55,7 @@
                   <b>{c.name}</b>
                   <small class="mono">
                     {c.mac}{#if c.signalDbm != null}
-                      · {c.signalDbm} dBm{/if}
+                      {tr('overviewDevices.dbm', '· {signalDbm} dBm', { signalDbm: c.signalDbm })}{/if}
                   </small>
                   {#if badges.length}
                     <div class="dev-flags">
@@ -87,9 +88,9 @@
           </tr>
         {/each}
         {#if !clients.length}
-          <tr><td colspan="5" style="color:var(--muted);padding:22px">No connected devices seen yet.</td></tr>
+          <tr><td colspan="5" style="color:var(--muted);padding:22px">{tr('overviewDevices.noConnectedDevicesSeenYet', 'No connected devices seen yet.')}</td></tr>
         {:else if !filtered.length}
-          <tr><td colspan="5" style="color:var(--muted);padding:22px">No devices match “{query}”.</td></tr>
+          <tr><td colspan="5" style="color:var(--muted);padding:22px">{tr('overviewDevices.noDevicesMatch', 'No devices match “{query}”.', { query })}</td></tr>
         {/if}
       </tbody>
     </table>

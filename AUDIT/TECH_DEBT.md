@@ -33,3 +33,11 @@
 | src/lib/monitor.ts:346 | Low | loadMonitorSnapshot reads `wan.interface`, but getWan() returns `iface`, so wanIface is always 'wan' (wrong label on a wwan uplink) | Read `wan.iface` | U-R3f |
 | src/screens/TrafficMonitor.svelte:220 | Low | Canvas gradient fills are fixed rgba() values derived from the old greens/blues, so they ignore theme tokens | Build fills from the resolved --rate-down/--rate-up colours | U-R4b |
 | src/lib/history.ts (loadUsage day/month maps) | Low | A `null` entry in vnStat's day/month arrays throws (TypeError on `d.rx`), so Usage shows the error state instead of skipping it; surfaced by typing in U-R6b3 | Skip null entries before mapping | U-R6b3 |
+| src/lib/fleet.ts (collectFleetSnapshot), src/lib/devices.ts:121, src/lib/net.ts getClients | Medium | Every source is `.catch(() => empty)`, so when the router does not answer Devices shows "No devices seen yet" instead of an error | Track per-source failures; throw when the client list itself cannot be read | U-X5 |
+| Mesh, Beacons, UsageHistory, Leds, SpeedUptime loaders | Low | A failed read shows "not set up"/"install vnstat"/empty rules instead of an error with Retry (fault tour) | Rethrow unless isNotPresent(e) | U-X5 |
+| TrafficMonitor, Tailscale, Software, NetworkDoctor | Low | Read errors are shown but have no Retry button | Add the shared error panel + Retry | U-X5 |
+| src/screens/Services.svelte (loadCronTasks catch) | Low | Unreadable crontab shows "Scheduled Tasks (0)" | Rethrow non-absence errors | U-X5 |
+| src/lib/upnp.ts ensureSection | Low | A failed read of upnpd before save adds a new `config` section | Only add on isNotPresent | U-X5 |
+| src/screens/Software.svelte, src/components/apDetail/ApSoftwareTab.svelte | Low | Package removal confirm says only "Remove X from the router?", not which dependants apk will also remove | Show apk's simulated removal list (verify `apk del --simulate` JSON/text on 25.12 first) | U-X5 |
+| src/screens/Firmware.svelte (factory reset message) | Low | "reboot to 192.168.1.1" is hardcoded text | Use OPENWRT_LAN_IP | U-X5 |
+| i18n leftovers (template-literal props, *View.ts/nav.ts/validate.ts labels, split sentences) | Low | Not yet in the catalog | Extend the codemods to template-literal props and view libs; merge split sentences when touched | U-X7 |

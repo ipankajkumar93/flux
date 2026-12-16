@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   import { POLL_MS } from '../lib/defaults';
   import { onMount, onDestroy } from 'svelte';
   import Icon from './Icon.svelte';
@@ -123,28 +124,28 @@
 </script>
 
 <header class="topbar">
-  <button class="hamburger" onclick={onMenu} aria-label="Open menu"><Icon name="i-menu" size={20} /></button>
+  <button class="hamburger" onclick={onMenu} aria-label={tr('topbar.openMenu', 'Open menu')}><Icon name="i-menu" size={20} /></button>
   <div class="model">
-    {model || 'Router'}
+    {model || tr('common.router', 'Router')}
     <!-- prettier-ignore -->
     <small>
       {#if firmware}
         {#if firmwareShort !== firmware}
-          <button type="button" class="fw-toggle" aria-expanded={firmwareExpanded} title={firmwareExpanded ? 'Show the short version' : 'Show the full firmware build'} onclick={toggleFirmware}>{firmwareExpanded ? firmware : firmwareShort}</button>
+          <button type="button" class="fw-toggle" aria-expanded={firmwareExpanded} title={firmwareExpanded ? tr('topbar.showTheShortVersion', 'Show the short version') : tr('topbar.showTheFullFirmwareBuild', 'Show the full firmware build')} onclick={toggleFirmware}>{firmwareExpanded ? firmware : firmwareShort}</button>
         {:else}{firmware}{/if}{FW_SEP}
-      {/if}Flux {version}</small>
+      {/if}{tr('topbar.flux', 'Flux {version}', { version })}</small>
   </div>
   <div class="top-spacer"></div>
   {#if $session.readOnly}
-    <span class="statechip st-sched" title="Signed in with a read-only account">Read-only</span>
+    <span class="statechip st-sched" title={tr('topbar.signedInWithARead', 'Signed in with a read-only account')}>{tr('topbar.readOnly', 'Read-only')}</span>
   {/if}
   <div class="notif-wrap" bind:this={notifWrapEl} style="position:relative">
     <button
       class="tbtn icbtn notif-btn"
       type="button"
-      aria-label={totalNotifications > 0 ? `Notifications (${totalNotifications})` : 'Notifications'}
+      aria-label={totalNotifications > 0 ? `Notifications (${totalNotifications})` : tr('topbar.notifications', 'Notifications')}
       aria-expanded={notifOpen}
-      title="Config Health &amp; Fleet Updates"
+      title={tr('topbar.configHealthFleetUpdates', 'Config Health & Fleet Updates')}
       onclick={toggleNotifs}
       style="position:relative"
     >
@@ -163,23 +164,23 @@
       />
     {/if}
   </div>
-  <button class="tbtn" id="cmdBtn" onclick={() => paletteOpen.set(true)} aria-label="Search">
-    <Icon name="i-search" /><span class="lbltxt">Search</span><kbd class="kbd">⌘K</kbd>
+  <button class="tbtn" id="cmdBtn" onclick={() => paletteOpen.set(true)} aria-label={tr('topbar.search', 'Search')}>
+    <Icon name="i-search" /><span class="lbltxt">{tr('topbar.search', 'Search')}</span><kbd class="kbd">⌘K</kbd>
   </button>
   <span class="pill" class:up={wanUp === true} class:down={wanUp === false} title={wanPillTitle(wanUp)}>
     <span class="dot" class:down={wanUp === false} class:pending={wanUp === null} aria-hidden="true"></span>
     {wanPillText(wanUp)}
   </span>
-  <button class="tbtn icbtn" onclick={toggleTheme} aria-label="Toggle theme">
+  <button class="tbtn icbtn" onclick={toggleTheme} aria-label={tr('topbar.toggleTheme', 'Toggle theme')}>
     <Icon name={$theme === 'dark' ? 'i-sun' : 'i-moon'} />
   </button>
   <button
     class="tbtn tb-logout"
     onclick={doLogout}
-    aria-label="Logout"
-    title={$session.username ? `Signed in as ${$session.username} · Logout` : 'Logout'}
+    aria-label={tr('topbar.logout', 'Logout')}
+    title={$session.username ? `Signed in as ${$session.username} · Logout` : tr('topbar.logout', 'Logout')}
   >
-    <Icon name="i-logout" /> <span class="tb-label">Logout</span>
+    <Icon name="i-logout" /> <span class="tb-label">{tr('topbar.logout', 'Logout')}</span>
   </button>
 </header>
 
@@ -202,6 +203,9 @@
   }
   .fw-toggle {
     all: unset;
+    /* `all: unset` drops position; the touch hit area (app.css ::after) must stay on this button,
+       not stretch over the whole topbar (U-X3a). */
+    position: relative;
     cursor: pointer;
     border-bottom: 1px dotted currentColor;
   }

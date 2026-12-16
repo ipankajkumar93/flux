@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Beacon detail → VPN tab (Monitored AP): WireGuard status on the beacon.
   import { untrack } from 'svelte';
   import { loadVpn, setWgEnabled, setOvpnEnabled, type VpnState } from '../../lib/vpn';
@@ -36,11 +37,11 @@
 {#if loadingVpn}
   <div class="skel" style="height:80px"></div>
 {:else if !vpnState || (!vpnState.wg.length && !vpnState.ovpn.length)}
-  <p class="hint">No WireGuard or OpenVPN tunnels configured on this Monitored AP.</p>
+  <p class="hint">{tr('apVpnTab.noWireguardOrOpenvpnTunnels', 'No WireGuard or OpenVPN tunnels configured on this Monitored AP.')}</p>
 {:else}
   {#each vpnState.wg as wg (wg.id)}
     <div class="form-row">
-      <div class="lbl">WireGuard ({wg.name})<small>{wg.role} · {wg.addresses.join(', ') || '—'}</small></div>
+      <div class="lbl">{tr('apVpnTab.wireguard', 'WireGuard ({name})', { name: wg.name })}<small>{wg.role} · {wg.addresses.join(', ') || '—'}</small></div>
       <div class="ctl">
         <label class="toggle">
           <input
@@ -59,7 +60,7 @@
   {/each}
   {#each vpnState.ovpn as ov (ov.id)}
     <div class="form-row">
-      <div class="lbl">OpenVPN ({ov.name})<small>{ov.role}</small></div>
+      <div class="lbl">{tr('apVpnTab.openvpn', 'OpenVPN ({name})', { name: ov.name })}<small>{ov.role}</small></div>
       <div class="ctl">
         <label class="toggle">
           <input

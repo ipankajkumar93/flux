@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Device Inspector actions: pause / resume, block, Parental Controls page, kick from Wi-Fi, Wake-on-LAN.
   import Icon from '../Icon.svelte';
 
@@ -40,7 +41,7 @@
         onclick={onResume}
         disabled={busy || !canEdit}
       >
-        <Icon name="i-play" size={14} /> Resume Internet
+        <Icon name="i-play" size={14} /> {tr('drawerActions.resumeInternet', 'Resume Internet')}
       </button>
     {:else}
       <button
@@ -50,7 +51,7 @@
         onclick={onPause}
         disabled={busy || !canEdit}
       >
-        <Icon name="i-pause" size={14} /> Pause Internet
+        <Icon name="i-pause" size={14} /> {tr('drawerActions.pauseInternet', 'Pause Internet')}
       </button>
     {/if}
     <button
@@ -61,11 +62,11 @@
       disabled={busy || !canEdit}
     >
       <Icon name="i-shield" size={15} />
-      {blocked ? 'Unblock Internet' : 'Block Internet'}
+      {blocked ? tr('drawerActions.unblockInternet', 'Unblock Internet') : tr('drawerActions.blockInternet', 'Block Internet')}
     </button>
   </div>
   <button class="btn" type="button" onclick={onOpenParental}>
-    <Icon name="i-kids" size={16} /> Open Parental Controls page
+    <Icon name="i-kids" size={16} /> {tr('drawerActions.openParentalControlsPage', 'Open Parental Controls page')}
   </button>
   <div style="display:flex;gap:8px">
     {#if canKick}
@@ -75,9 +76,9 @@
         type="button"
         onclick={doKick}
         disabled={busy}
-        title="Disconnect from Wi-Fi"
+        title={tr('common.disconnectFromWiFi', 'Disconnect from Wi-Fi')}
       >
-        <Icon name="i-wifi" size={15} /> Kick
+        <Icon name="i-wifi" size={15} /> {tr('common.kick', 'Kick')}
       </button>
     {/if}
     <button
@@ -86,9 +87,9 @@
       type="button"
       onclick={doWake}
       disabled={busy}
-      title="Wake-on-LAN"
+      title={tr('common.wakeOnLan', 'Wake-on-LAN')}
     >
-      <Icon name="i-power" size={15} /> Wake
+      <Icon name="i-power" size={15} /> {tr('common.wake', 'Wake')}
     </button>
   </div>
 </div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   import { POLL_MS, PROBE_HOST } from '../lib/defaults';
   import { pageMeta } from '../lib/stores';
   import { onDestroy } from 'svelte';
@@ -90,7 +91,7 @@
       orig = JSON.stringify(cfg);
       error = '';
     } catch {
-      error = 'Could not read the internet configuration.';
+      error = tr('wan.couldNotReadTheInternet', 'Could not read the internet configuration.');
     } finally {
       loading = false;
     }
@@ -137,14 +138,14 @@
     busy = true;
     try {
       await reconnectWan(cfg?.iface);
-      toast(`Reconnecting ${cfg?.iface || 'WAN'}…`, 'info');
+      toast(tr('wan.reconnecting', 'Reconnecting {v}…', { v: cfg?.iface || 'WAN' }), 'info');
       clearTimeout(reconnectTimer);
       // Skip the refresh while there are unsaved edits: it would overwrite them (C-21).
       reconnectTimer = setTimeout(() => {
         if (!dirty) void load();
       }, POLL_MS.wanReconnect);
     } catch {
-      toast('Could not reconnect WAN', 'error');
+      toast(tr('wan.couldNotReconnectWan', 'Could not reconnect WAN'), 'error');
     } finally {
       busy = false;
     }
@@ -171,13 +172,13 @@
   <div>
     <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
-    <p>How the router connects to your internet provider.</p>
+    <p>{tr('wan.howTheRouterConnectsTo', 'How the router connects to your internet provider.')}</p>
   </div>
 </div>
 
 {#if wanClash}
   <div class="caution" style="max-width:720px;margin-bottom:16px">
-    <span><b>Subnet conflict:</b> {wanClash}</span>
+    <span><b>{tr('common.subnetConflict', 'Subnet conflict:')}</b> {wanClash}</span>
   </div>
 {/if}
 
@@ -191,8 +192,8 @@
 {:else if error || !cfg}
   <div class="panel">
     <div class="panel-b" style="text-align:center;padding:40px">
-      <p style="color:var(--crit);margin:0 0 14px">{error}</p>
-      <button class="btn primary" onclick={load}>Retry</button>
+      <p style="color:var(--crit-text);margin:0 0 14px">{error}</p>
+      <button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button>
     </div>
   </div>
 {:else}
@@ -214,16 +215,15 @@
     <div class="panel" style="max-width:720px">
       <div class="panel-b">
         <p style="margin:0 0 8px">
-          <b>The WAN port is turned off on this router.</b> It works as an access point and gets its internet through
-          the LAN{live?.gateway ? ` from ${live.gateway}` : ''}.
+          <b>{tr('wan.theWanPortIsTurned', 'The WAN port is turned off on this router.')}</b> {tr('wan.itWorksAsAnAccess', 'It works as an access point and gets its internet through the LAN{v}.', { v: live?.gateway ? ` from ${live.gateway}` : '' })}
         </p>
         <p class="hint" style="margin:0">
-          To use this router's own internet connection again, change it back to Router mode in <button
+          {tr('wan.toUseThisRouterS', 'To use this router\'s own internet connection again, change it back to Router mode in')} <button
             type="button"
             class="link-btn"
             onclick={() => go('hub-wifi', 'apmode')}
           >
-            Operation Mode
+            {tr('wan.operationMode', 'Operation Mode')}
           </button>.
         </p>
       </div>
@@ -237,8 +237,8 @@
 
 <Modal
   open={reviewOpen}
-  title="Review internet changes"
-  confirmLabel="Apply with rollback timer"
+  title={tr('wan.reviewInternetChanges', 'Review internet changes')}
+  confirmLabel={tr('wan.applyWithRollbackTimer', 'Apply with rollback timer')}
   {busy}
   onConfirm={async () => {
     await apply();
@@ -256,7 +256,6 @@
   </div>
   {#if reviewWarning}<div class="caution" style="margin-bottom:10px"><span>{reviewWarning}</span></div>{/if}
   <p class="hint" style="margin:0">
-    The internet connection restarts. If the router becomes unreachable, it restores the previous settings
-    automatically.
+    {tr('wan.theInternetConnectionRestartsIf', 'The internet connection restarts. If the router becomes unreachable, it restores the previous settings automatically.')}
   </p>
 </Modal>

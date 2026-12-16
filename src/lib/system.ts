@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { call, callBatch, defaultUbusClient, setVolatileGatewayPassword, uciSet, uciAdd, uciDelete, uciApply, uciApplyRollback, UbusError, type UbusClient } from './ubus';
 import { execFile } from './exec';
 import { rebootingState } from './stores';
@@ -169,7 +170,7 @@ export async function loadNtp(client: UbusClient = defaultUbusClient): Promise<{
 
 export async function saveNtp(enabled: boolean, servers: string[]): Promise<void> {
   const bad = servers.find((v) => !isHostnameOrIp(v));
-  if (bad !== undefined) throw new Error(`"${bad}" is not a valid NTP server name or address.`);
+  if (bad !== undefined) throw new Error(tr('system.isNotAValidNtp', '"{bad}" is not a valid NTP server name or address.', { bad }));
   await uciSet('system', 'ntp', { enabled: enabled ? '1' : '0', server: servers });
   await uciApply();
 }
@@ -224,12 +225,12 @@ export async function saveSsh(c: SshCfg): Promise<void> {
   const problem = sshLockoutProblem(c);
   if (problem) throw new Error(problem);
   const port = c.port.trim() || '22';
-  if (!isIntIn(port, 1, 65535)) throw new Error('SSH port must be between 1 and 65535.');
+  if (!isIntIn(port, 1, 65535)) throw new Error(tr('system.sshPortMustBeBetween', 'SSH port must be between 1 and 65535.'));
   // Keys first: password login is only switched off once the keys that replace it are on disk.
   try {
     await call('file', 'write', { path: '/etc/dropbear/authorized_keys', data: c.keys, mode: 0o600 });
   } catch (e) {
-    throw Object.assign(new Error(`Could not write the SSH keys (${errorText(e, 'router error')}); nothing was changed.`), { cause: e });
+    throw Object.assign(new Error(tr('system.couldNotWriteTheSsh', 'Could not write the SSH keys ({v}); nothing was changed.', { v: errorText(e, tr('system.routerError', 'router error')) })), { cause: e });
   }
   await uciSet('dropbear', c.id, {
     Port: port,
@@ -241,7 +242,7 @@ export async function saveSsh(c: SshCfg): Promise<void> {
   try {
     await call('rc', 'init', { name: 'dropbear', action: 'restart' });
   } catch (e) {
-    throw Object.assign(new Error(`Settings saved, but the SSH server did not restart (${errorText(e, 'router error')}). The new settings apply after its next restart.`), { cause: e });
+    throw Object.assign(new Error(tr('system.settingsSavedButTheSsh', 'Settings saved, but the SSH server did not restart ({v}). The new settings apply after its next restart.', { v: errorText(e, tr('system.routerError', 'router error')) })), { cause: e });
   }
 }
 
@@ -711,7 +712,7 @@ function buildLedUciValues(led: Omit<LedCfg, 'id' | 'triggers'>): Record<string,
   const trigger = led.trigger.trim() || 'default-on';
   const sysfs = led.sysfs.trim();
   if (sysfs && !SYSFS_LED_RE.test(sysfs)) {
-    throw new Error('Sysfs LED name may only contain letters, numbers, :, ., _, and -.');
+    throw new Error(tr('system.sysfsLedNameMayOnly', 'Sysfs LED name may only contain letters, numbers, :, ., _, and -.'));
   }
   const vals: Record<string, unknown> = {
     name: led.name.trim() || sysfs || 'LED',
@@ -761,7 +762,7 @@ export async function saveLed(led: LedCfg): Promise<void> {
 }
 
 export async function addLed(led: Omit<LedCfg, 'id' | 'triggers'>): Promise<string> {
-  if (!led.sysfs.trim()) throw new Error('Enter a sysfs LED name (e.g. green:wan).');
+  if (!led.sysfs.trim()) throw new Error(tr('system.enterASysfsLedName', 'Enter a sysfs LED name (e.g. green:wan).'));
   const vals = buildLedUciValues(led);
   const res = await uciAdd('system', 'led', undefined, vals);
   await uciApply();

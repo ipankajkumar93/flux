@@ -11,6 +11,7 @@
 </script>
 
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   // Overview: status cards, physical ports, live topology with a detail panel, connected devices.
   // This file loads and polls the data; src/components/overview/ renders it, src/lib/overview.ts holds the logic.
   import { onMount, onDestroy, untrack } from 'svelte';
@@ -135,7 +136,7 @@
       // Never contact a third-party service automatically; reuse an explicit lookup only.
       if (isPrivateIp(d.wan.ipv4)) publicIp = cachedPublicIp() ?? publicIp;
     } catch {
-      error = 'Could not read status from the router. Check the connection and try again.';
+      error = tr('networkMap.couldNotReadStatusFrom', 'Could not read status from the router. Check the connection and try again.');
     } finally {
       loading = false;
     }
@@ -174,7 +175,7 @@
     try {
       apply(await fetchOverview('manual', prevValues()));
     } catch {
-      toast('Could not refresh topology', 'error');
+      toast(tr('networkMap.couldNotRefreshTopology', 'Could not refresh topology'), 'error');
     } finally {
       refreshing = false;
     }
@@ -250,12 +251,12 @@
   <div>
     <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
-    <p>Everything at a glance — status cards, connected devices, physical ports, and live topology.</p>
+    <p>{tr('networkMap.everythingAtAGlanceStatus', 'Everything at a glance — status cards, connected devices, physical ports, and live topology.')}</p>
   </div>
   <div style="display:flex;gap:8px;flex-wrap:wrap">
-    <button class="btn" onclick={() => go('speedlog')}>Speed &amp; Uptime</button>
-    <button class="btn" onclick={() => go('wizard')}>Setup Wizard</button>
-    <button class="btn" onclick={() => go('diag')}>Diagnostics</button>
+    <button class="btn" onclick={() => go('speedlog')}>{tr('networkMap.speedUptime', 'Speed & Uptime')}</button>
+    <button class="btn" onclick={() => go('wizard')}>{tr('networkMap.setupWizard', 'Setup Wizard')}</button>
+    <button class="btn" onclick={() => go('diag')}>{tr('networkMap.diagnostics', 'Diagnostics')}</button>
   </div>
 </div>
 
@@ -271,7 +272,7 @@
 {:else if error}
   <div class="panel">
     <div class="panel-b" style="text-align:center;padding:40px">
-      <p style="color:var(--crit);margin:0 0 14px">{error}</p>
+      <p style="color:var(--crit-text);margin:0 0 14px">{error}</p>
       <button
         class="btn primary"
         onclick={() => {
@@ -279,7 +280,7 @@
           void loadAll();
         }}
       >
-        Retry
+        {tr('common.retry', 'Retry')}
       </button>
     </div>
   </div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   import ApGuestCreate from './ApGuestCreate.svelte';
   // Beacon Wi-Fi tab → Guest Wi-Fi (Monitored AP): isolated guest networks and their subnet.
   import PasswordInput from '../PasswordInput.svelte';
@@ -27,7 +28,7 @@
   async function saveBeaconGuest(g: GuestNet) {
     if ($session.readOnly || savingGuestId) return;
     if (!isSsidValid(g.ssid)) {
-      toast('Guest SSID must be 1–32 bytes', 'error');
+      toast(tr('apWifiGuest.guestSsidMustBe1', 'Guest SSID must be 1–32 bytes'), 'error');
       return;
     }
     const bad = keyProblem(g.encryption, g.key, g.band, false);
@@ -48,7 +49,7 @@
         }
       });
     } catch (e) {
-      toast(errorText(e, 'Could not save Guest Wi-Fi'), 'error');
+      toast(errorText(e, tr('apWifiGuest.couldNotSaveGuestWi', 'Could not save Guest Wi-Fi')), 'error');
     } finally {
       savingGuestId = '';
     }
@@ -69,7 +70,7 @@
         }
       });
     } catch (e) {
-      toast(errorText(e, 'Could not update Guest Wi-Fi'), 'error');
+      toast(errorText(e, tr('apWifiGuest.couldNotUpdateGuestWi', 'Could not update Guest Wi-Fi')), 'error');
     } finally {
       guestBusyAll = false;
     }
@@ -89,7 +90,7 @@
         }
       });
     } catch (e) {
-      toast(errorText(e, 'Could not renumber Guest subnet'), 'error');
+      toast(errorText(e, tr('apWifiGuest.couldNotRenumberGuestSubnet', 'Could not renumber Guest subnet')), 'error');
     }
   }
 </script>
@@ -101,7 +102,7 @@
 {:else}
   <div class="panel" style="box-shadow:none;margin-bottom:14px">
     <div class="panel-h" style="flex-wrap:wrap;gap:8px">
-      <h2>Guest Subnet &amp; Quick Switch</h2>
+      <h2>{tr('apWifiGuest.guestSubnetQuickSwitch', 'Guest Subnet & Quick Switch')}</h2>
       <div style="display:flex;gap:8px;margin-left:auto;flex-wrap:wrap">
         <button
           class="btn sm"
@@ -109,7 +110,7 @@
           disabled={guestBusyAll || $session.readOnly}
           onclick={() => toggleAllBeaconGuests(true)}
         >
-          Enable all
+          {tr('apWifiGuest.enableAll', 'Enable all')}
         </button>
         <button
           class="btn sm"
@@ -117,24 +118,24 @@
           disabled={guestBusyAll || $session.readOnly}
           onclick={() => toggleAllBeaconGuests(false)}
         >
-          Disable all
+          {tr('apWifiGuest.disableAll', 'Disable all')}
         </button>
       </div>
     </div>
     <div class="panel-b">
       <div class="form-row" style="border:0">
         <div class="lbl">
-          Guest IPv4 subnet<small>Isolated from LAN ({guestState.subnetIp}/{guestState.netmask})</small>
+          {tr('apWifiGuest.guestIpv4Subnet', 'Guest IPv4 subnet')}<small>{tr('apWifiGuest.isolatedFromLan', 'Isolated from LAN ({subnetIp}/{netmask})', { subnetIp: guestState.subnetIp, netmask: guestState.netmask })}</small>
         </div>
         <div class="ctl" style="gap:8px;flex-wrap:wrap">
           <span class="mono">{guestState.subnetIp}</span>
           {#if guestState.subnetClash}
-            <span class="statechip st-crit">Overlaps {guestState.subnetClash}</span>
+            <span class="statechip st-crit">{tr('apWifiGuest.overlaps', 'Overlaps {subnetClash}', { subnetClash: guestState.subnetClash })}</span>
             <button class="btn sm primary" type="button" disabled={$session.readOnly} onclick={renumberBeaconGuest}>
-              Auto-fix subnet ({guestState.suggestedFreeIp})
+              {tr('apWifiGuest.autoFixSubnet', 'Auto-fix subnet ({suggestedFreeIp})', { suggestedFreeIp: guestState.suggestedFreeIp })}
             </button>
           {:else}
-            <span class="statechip st-ok">No subnet conflict</span>
+            <span class="statechip st-ok">{tr('apWifiGuest.noSubnetConflict', 'No subnet conflict')}</span>
           {/if}
         </div>
       </div>
@@ -143,10 +144,10 @@
   {#each guestState.guests as g (g.ifaceId)}
     <div class="panel" style="box-shadow:none;margin-bottom:14px">
       <div class="panel-h">
-        <h2>{g.bandLabel} Guest <span class="sub mono">{g.ifaceId}</span></h2>
+        <h2>{tr('apWifiGuest.guest', '{bandLabel} Guest', { bandLabel: g.bandLabel })} <span class="sub mono">{g.ifaceId}</span></h2>
         <div style="display:flex;align-items:center;gap:8px;margin-left:auto">
-          <span class="statechip {g.disabled ? 'st-paused' : 'st-ok'}">{g.disabled ? 'Off' : 'On'}</span>
-          <label class="toggle" aria-label="Enable {g.bandLabel} Guest">
+          <span class="statechip {g.disabled ? 'st-paused' : 'st-ok'}">{g.disabled ? tr('common.off', 'Off') : tr('common.on', 'On')}</span>
+          <label class="toggle" aria-label={tr('apWifiGuest.enableGuest', 'Enable {bandLabel} Guest', { bandLabel: g.bandLabel })}>
             <input
               type="checkbox"
               checked={!g.disabled}
@@ -162,7 +163,7 @@
       </div>
       <div class="panel-b">
         <div class="form-row">
-          <label class="lbl" for="ap-g-ssid-{g.ifaceId}">Network name (SSID)</label>
+          <label class="lbl" for="ap-g-ssid-{g.ifaceId}">{tr('extend.hiddenNamePh', 'Network name (SSID)')}</label>
           <div class="ctl">
             <input
               id="ap-g-ssid-{g.ifaceId}"
@@ -174,7 +175,7 @@
           </div>
         </div>
         <div class="form-row">
-          <label class="lbl" for="ap-g-enc-{g.ifaceId}">Security</label>
+          <label class="lbl" for="ap-g-enc-{g.ifaceId}">{tr('common.security', 'Security')}</label>
           <div class="ctl">
             <select id="ap-g-enc-{g.ifaceId}" bind:value={g.encryption} disabled={$session.readOnly}>
               {#each bandEncOptions(g.band, g.encryption) as o (o.v)}<option value={o.v}>{o.label}</option>{/each}
@@ -183,7 +184,7 @@
         </div>
         {#if g.encryption !== 'none' && g.encryption !== 'owe'}
           <div class="form-row">
-            <div class="lbl">Password</div>
+            <div class="lbl">{tr('common.password', 'Password')}</div>
             <div class="ctl">
               <PasswordInput
                 id="ap-g-key-{g.ifaceId}"
@@ -196,11 +197,10 @@
           </div>
         {/if}
         <div class="form-row" style="border:0">
-          <div class="lbl">Client isolation</div>
+          <div class="lbl">{tr('common.clientIsolation', 'Client isolation')}</div>
           <div class="ctl">
             <label class="followlbl">
-              <input type="checkbox" bind:checked={g.isolate} disabled={$session.readOnly} /> Prevent guests from seeing each
-              other
+              <input type="checkbox" bind:checked={g.isolate} disabled={$session.readOnly} /> {tr('apWifiGuest.preventGuestsFromSeeingEach', 'Prevent guests from seeing each other')}
             </label>
           </div>
         </div>
@@ -212,7 +212,7 @@
               disabled={savingGuestId === g.ifaceId}
               onclick={() => saveBeaconGuest(g)}
             >
-              {savingGuestId === g.ifaceId ? 'Applying…' : 'Apply Guest Wi-Fi'}
+              {savingGuestId === g.ifaceId ? tr('common.applying', 'Applying…') : tr('apWifiGuest.applyGuestWiFi', 'Apply Guest Wi-Fi')}
             </button>
           </div>
         {/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // OpenVPN server instances found in /etc/config/openvpn: on/off and remove.
   import { session } from '../../lib/stores';
   import { deleteOvpn, setOvpnEnabled, type OvpnInstance } from '../../lib/vpn';
@@ -16,7 +17,7 @@
   <div class="panel">
     <div class="panel-b">
       <p class="hint" style="margin:0">
-        No OpenVPN server instance found in <span class="mono">/etc/config/openvpn</span>.
+        {tr('vpnServerOvpn.noOpenvpnServerInstanceFound', 'No OpenVPN server instance found in')} <span class="mono">/etc/config/openvpn</span>.
       </p>
     </div>
   </div>
@@ -28,9 +29,9 @@
       <div style="flex:1;min-width:160px">
         <b>{o.name}</b>
         <span class="statechip {o.enabled ? 'st-ok' : 'st-sched'}" style="margin-left:6px">
-          {o.enabled ? 'Active' : 'Off'}
+          {o.enabled ? tr('common.active', 'Active') : tr('common.off', 'Off')}
         </span>
-        <div class="hint">OpenVPN · {o.role}</div>
+        <div class="hint">{tr('vpnServerOvpn.openvpn', 'OpenVPN · {role}', { role: o.role })}</div>
       </div>
       <label class="toggle">
         <input
@@ -45,7 +46,7 @@
           onclick={() => run(() => deleteOvpn(o.id), 'Removed')}
           disabled={busy}
         >
-          Remove
+          {tr('common.remove', 'Remove')}
         </button>{/if}
     </div>
   </div>

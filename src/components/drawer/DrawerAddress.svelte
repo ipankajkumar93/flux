@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Friendly name and static IP (DHCP reservation) of the inspected device; Enter saves.
   import { EXAMPLE } from '../../lib/defaults';
   import type { FleetDeviceRow } from '../../lib/fleet';
@@ -30,13 +31,13 @@
 <div class="panel" style="box-shadow:none">
   <div class="panel-b" style="padding:14px;display:grid;gap:12px">
     <div>
-      <label class="hint" for="dr-name" style="display:block;margin-bottom:5px">Friendly name</label>
+      <label class="hint" for="dr-name" style="display:block;margin-bottom:5px">{tr('drawerAddress.friendlyName', 'Friendly name')}</label>
       <div style="display:flex;gap:6px">
         <input
           id="dr-name"
           type="text"
           bind:value={draftName}
-          placeholder="Device name"
+          placeholder={tr('common.deviceName', 'Device name')}
           style="flex:1;min-width:0"
           onkeydown={(e) => {
             if (e.key === 'Enter') {
@@ -45,12 +46,12 @@
             }
           }}
         />
-        <button class="btn sm" type="button" onclick={onRename} disabled={busy || !gateOk}>Save</button>
+        <button class="btn sm" type="button" onclick={onRename} disabled={busy || !gateOk}>{tr('common.save', 'Save')}</button>
       </div>
     </div>
 
     <div>
-      <label class="hint" for="dr-ip" style="display:block;margin-bottom:5px">Static IP address</label>
+      <label class="hint" for="dr-ip" style="display:block;margin-bottom:5px">{tr('drawerAddress.staticIpAddress', 'Static IP address')}</label>
       <div style="display:flex;gap:6px">
         <input
           id="dr-ip"
@@ -73,7 +74,7 @@
           onclick={onReserve}
           disabled={busy || !gateOk || ipUnchanged}
         >
-          Save
+          {tr('common.save', 'Save')}
         </button>
       </div>
       {#if row.reserveId}
@@ -84,7 +85,7 @@
           onclick={onUnreserve}
           disabled={busy || !gateOk}
         >
-          Delete static IP ({row.reservedIp})
+          {tr('drawerAddress.deleteStaticIp', 'Delete static IP ({reservedIp})', { reservedIp: row.reservedIp })}
         </button>
       {/if}
     </div>

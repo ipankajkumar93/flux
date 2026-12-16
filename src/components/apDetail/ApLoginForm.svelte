@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Beacon detail: sign in to the beacon (its own credentials, or the Gateway password with explicit consent).
   import Icon from '../Icon.svelte';
   import PasswordInput from '../PasswordInput.svelte';
@@ -35,7 +36,7 @@
     loginErr = '';
     try {
       await signInBeaconWithGatewayPassword(beacon.ip);
-      toast(`Connected to ${beaconLabel}`, 'success');
+      toast(tr('apLoginForm.connectedTo', 'Connected to {beaconLabel}', { beaconLabel }), 'success');
       await onSignedIn();
     } catch (e) {
       loginErr = (e instanceof Error && e.message) || 'Sign-in failed — check password or reachability.';
@@ -54,10 +55,10 @@
     try {
       await signInBeacon(beacon.ip, loginUser.trim(), loginPass);
       loginPass = '';
-      toast(`Connected to ${beaconLabel}`, 'success');
+      toast(tr('apLoginForm.connectedTo', 'Connected to {beaconLabel}', { beaconLabel }), 'success');
       await onSignedIn();
     } catch (e) {
-      loginErr = errorText(e, 'Sign-in failed — check password or reachability.');
+      loginErr = errorText(e, tr('apLoginForm.signInFailedCheckPassword', 'Sign-in failed — check password or reachability.'));
     } finally {
       signingIn = false;
     }
@@ -69,11 +70,10 @@
     <span class="hcard-ic" style="width:32px;height:32px;border-radius:9px" aria-hidden="true">
       <Icon name="i-lock" size={16} />
     </span>
-    <h3 style="margin:0;font-size:15.5px">Sign in to {beaconLabel}</h3>
+    <h3 style="margin:0;font-size:15.5px">{tr('apLoginForm.signInTo', 'Sign in to {beaconLabel}', { beaconLabel })}</h3>
   </div>
   <p class="hint" style="margin:0 0 18px;line-height:1.5">
-    Enter this router's OpenWrt credentials to inspect live stats, manage packages, sync Wi-Fi, or reboot it through the
-    Gateway. Credentials stay strictly in browser memory.
+    {tr('apLoginForm.enterThisRouterSOpenwrt', 'Enter this router\'s OpenWrt credentials to inspect live stats, manage packages, sync Wi-Fi, or reboot it through the Gateway. Credentials stay strictly in browser memory.')}
   </p>
   <form
     onsubmit={(e) => {
@@ -83,29 +83,27 @@
     style="display:grid;gap:14px"
   >
     <div style="display:grid;gap:6px">
-      <label for="ap-user" style="font-size:13px;font-weight:600;color:var(--ink-dim)">Username</label>
+      <label for="ap-user" style="font-size:13px;font-weight:600;color:var(--ink-dim)">{tr('common.username', 'Username')}</label>
       <input id="ap-user" type="text" bind:value={loginUser} autocomplete="username" style="width:100%" />
     </div>
     <div style="display:grid;gap:6px">
-      <label for="ap-pass" style="font-size:13px;font-weight:600;color:var(--ink-dim)">Password</label>
+      <label for="ap-pass" style="font-size:13px;font-weight:600;color:var(--ink-dim)">{tr('common.password', 'Password')}</label>
       <PasswordInput
         id="ap-pass"
         bind:value={loginPass}
-        placeholder="Enter router password"
+        placeholder={tr('apLoginForm.enterRouterPassword', 'Enter router password')}
         style="width:100%"
         autocomplete="current-password"
       />
     </div>
-    {#if loginErr}<p style="color:var(--crit);font-size:13px;margin:0" role="alert">{loginErr}</p>{/if}
+    {#if loginErr}<p style="color:var(--crit-text);font-size:13px;margin:0" role="alert">{loginErr}</p>{/if}
     {#if auth.httpsRequired && !isBeaconHttpAllowed(beacon.ip)}
       <div
         class="hint"
         style="display:grid;gap:8px;margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:10px"
       >
         <span>
-          <b>Unencrypted sign-in?</b> This router does not answer over HTTPS. Signing in over plain HTTP sends your
-          password across the local network unencrypted. Install <span class="mono">flux-full</span> on it for HTTPS, or allow
-          HTTP for this router only (until you close this tab).
+          <b>{tr('apLoginForm.unencryptedSignIn', 'Unencrypted sign-in?')}</b> {tr('apLoginForm.thisRouterDoesNotAnswer', 'This router does not answer over HTTPS. Signing in over plain HTTP sends your password across the local network unencrypted. Install')} <span class="mono">{tr('apLoginForm.fluxFull', 'flux-full')}</span> {tr('apLoginForm.onItForHttpsOr', 'on it for HTTPS, or allow HTTP for this router only (until you close this tab).')}
         </span>
         <div>
           <button
@@ -117,7 +115,7 @@
               void doLogin();
             }}
           >
-            Allow HTTP for {beacon.ip} and connect
+            {tr('apLoginForm.allowHttpForAndConnect', 'Allow HTTP for {ip} and connect', { ip: beacon.ip })}
           </button>
         </div>
       </div>
@@ -134,9 +132,9 @@
       </div>
     </div>
     <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:4px">
-      <button class="btn" type="button" onclick={onClose}>Cancel</button>
+      <button class="btn" type="button" onclick={onClose}>{tr('common.cancel', 'Cancel')}</button>
       <button class="btn primary" type="submit" disabled={signingIn} style="min-width:120px;justify-content:center">
-        {signingIn ? 'Connecting…' : 'Connect'}
+        {signingIn ? tr('common.connecting', 'Connecting…') : tr('common.connect', 'Connect')}
       </button>
     </div>
   </form>

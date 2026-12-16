@@ -306,7 +306,34 @@ const MOCK_HTMODES: Record<'2g' | '5g' | '6g', string[]> = {
   '6g': ['HE20', 'HE40', 'HE80', 'HE160']
 };
 
+/**
+ * Fault injection for UI state testing (Phase 5, U-X5), mock builds only: set
+ * `window.__fluxMockFault = { match: 'uci\\.get', code: 4, delayMs: 20000 }` in the page.
+ * `match` is a RegExp on "object.method" (default: every call except session). `code` makes the call
+ * fail with that ubus status; `delayMs` slows it (loading states, timeouts).
+ */
+export interface MockFault {
+  match?: string;
+  code?: number;
+  message?: string;
+  delayMs?: number;
+}
+export class MockFaultError extends Error {
+  constructor(public code: number, message: string) {
+    super(message);
+    this.name = 'MockFaultError';
+  }
+}
+export function activeMockFault(object: string, method: string): MockFault | null {
+  const f = (globalThis as { __fluxMockFault?: MockFault | null }).__fluxMockFault;
+  if (!f || object === 'session') return null;
+  if (f.match && !new RegExp(f.match).test(`${object}.${method}`)) return null;
+  return f;
+}
+
 export function mockCall(object: string, method: string, params: Record<string, unknown>): unknown {
+  const fault = activeMockFault(object, method);
+  if (fault?.code !== undefined) throw new MockFaultError(fault.code, fault.message ?? `Injected fault (${object}.${method})`);
   if (object === '__list__') {
     return {
       session: {}, uci: {}, system: {}, file: {}, rc: {}, luci: {}, 'luci-rpc': {},

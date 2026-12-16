@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Parental schedule for the selected device: blocked days and hours (overnight windows allowed).
   import type { ParentalDraft } from '../../lib/deviceDrawer';
   import { toggleDay } from '../../lib/deviceDrawer';
@@ -21,10 +22,10 @@
 
 <div class="pc-bw-head" style="margin-top:12px">
   <div>
-    <b>Parental schedule</b>
-    <div class="hint" style="margin-top:2px">Block internet automatically during bedtime or study hours.</div>
+    <b>{tr('common.parentalSchedule', 'Parental schedule')}</b>
+    <div class="hint" style="margin-top:2px">{tr('parentalSchedule.blockInternetAutomaticallyDuringBedtime', 'Block internet automatically during bedtime or study hours.')}</div>
   </div>
-  <label class="toggle" aria-label="Enable parental schedule">
+  <label class="toggle" aria-label={tr('parentalSchedule.enableParentalSchedule', 'Enable parental schedule')}>
     <input type="checkbox" bind:checked={draft.enabled} disabled={!canEdit || busy} />
     <span class="track"></span><span class="knob"></span>
   </label>
@@ -32,7 +33,7 @@
 
 <div class:pc-disabled={!draft.enabled} aria-disabled={!draft.enabled}>
   <div class="form-row">
-    <div class="lbl">Blocked days<Help text="Days the block applies." /></div>
+    <div class="lbl">{tr('parentalSchedule.blockedDays', 'Blocked days')}<Help text={tr('parentalSchedule.daysTheBlockApplies', 'Days the block applies.')} /></div>
     <div class="ctl">
       <div class="days">
         {#each WEEKDAYS as d (d)}<button
@@ -48,29 +49,29 @@
   </div>
   <div class="form-row">
     <div class="lbl">
-      Blocked hours<Help
-        text="Supports same-day (e.g. 14:00 to 16:00) AND overnight bedtime windows (e.g. 21:00 to 07:00)."
+      {tr('parentalSchedule.blockedHours', 'Blocked hours')}<Help
+        text={tr('parentalSchedule.supportsSameDayEG', 'Supports same-day (e.g. 14:00 to 16:00) AND overnight bedtime windows (e.g. 21:00 to 07:00).')}
       />
     </div>
     <div class="ctl">
-      <input type="time" bind:value={draft.from} disabled={off} /> <span class="hint">to</span>
+      <input type="time" bind:value={draft.from} disabled={off} /> <span class="hint">{tr('common.to', 'to')}</span>
       <input type="time" bind:value={draft.to} disabled={off} />
-      {#if draft.from > draft.to}<span class="statechip st-sched">Overnight</span>{/if}
+      {#if draft.from > draft.to}<span class="statechip st-sched">{tr('parentalSchedule.overnight', 'Overnight')}</span>{/if}
     </div>
   </div>
 </div>
-{#if draft.enabled && draft.days.length === 0}<p class="hint" style="color:var(--warn);margin:4px 0 0">
-    Select at least one day.
+{#if draft.enabled && draft.days.length === 0}<p class="hint" style="color:var(--warn-text);margin:4px 0 0">
+    {tr('parentalSchedule.selectAtLeastOneDay', 'Select at least one day.')}
   </p>{/if}
 {#if !$session.readOnly}
   <div class="form-actions">
-    {#if hasRule}<button class="btn" onclick={onRemoveAll} disabled={busy || !canEdit}>Remove all limits</button>{/if}
+    {#if hasRule}<button class="btn" onclick={onRemoveAll} disabled={busy || !canEdit}>{tr('parentalSchedule.removeAllLimits', 'Remove all limits')}</button>{/if}
     <button
       class="btn primary"
       onclick={onSave}
       disabled={busy || !canEdit || !dirty || (draft.enabled && draft.days.length === 0)}
     >
-      Save schedule
+      {tr('parentalSchedule.saveSchedule', 'Save schedule')}
     </button>
   </div>
 {/if}

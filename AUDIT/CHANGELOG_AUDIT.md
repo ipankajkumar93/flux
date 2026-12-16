@@ -706,3 +706,135 @@
 - **Not done (logged):** a check inside `saveBandwidthLimit`. Reservations live on the Gateway's DHCP, but the limit may be written through an Adopted AP's client, so a lib check against the target router would wrongly refuse valid limits there.
 - **Verified:** regression test fails on the pre-unit screen and passes now; check 0/0; full `npm test` 652/652; ratchet clean. Tour (mock Gateway, 31 Parental views pre/post): identical. Added views saving a 20 Mbps download limit on 4 unreserved online devices: before, accepted on the lease IP; after, refused with the reservation message (intended).
 - **Suggested commit:** `fix(parental): key download limits on the DHCP reservation, like the device inspector`
+
+## U-X1 (Phase 5): text contrast to WCAG 2.2 AA in both themes
+- **Files:**
+  - src/app.css: new `--good-text/--warn-text/--crit-text` and `--rate-down-text` tokens; dark `--on-crit`; `.btn.good` backgrounds; `.luci-intro`/`.luci-cfg` use `--muted` instead of opacity; off-card hint no longer dimmed.
+  - 61 components/screens (codemod: `color: var(--good|warn|crit)` → `-text` token, 102 sites); src/lib/wireless.ts (password strength label); UsageHistory, DeviceFilterBars.
+  - Tests: new tests/contrast-tokens.test.ts; tests/ui-loading.test.ts updated.
+  - Backup: AUDIT/.backup/U-X1.
+- **Problem:** the probe (AUDIT/tools/ux-audit.js) found text below AA on every route: 251 light / 41 dark at 1440 px. Status chips and green/orange/red text were 2.9–4.2:1, LuCI config notes 3.8:1, the dark notification badge 3.2:1 and the green Update buttons 3.5:1.
+- **Fix:** status text uses the darker `-text` variant (light #177841 / #99590f / #ba3b3b, ≥4.61:1 on every surface incl. soft chip backgrounds; dark aliases the base colours, which already pass). Fills, bars, dots and icons keep the brighter base colours, which only need 3:1 as non-text.
+- **Verified:**
+  - Probe over 38 routes × light/dark at 1440 px: 292 → 0 low-contrast text.
+  - New token test fails on the pre-unit CSS (4 failures) and passes now.
+  - check 0/0; full `npm test` 656/656; ratchet clean.
+  - Visual: Protection and Software screens checked (darker green/red chip text, layout unchanged).
+- **Not covered here:** modals, drawers, sub-tabs, placeholders and hover states, which are in U-X4's deep tour.
+- **Suggested commit:** `fix(ui): WCAG AA text contrast for status colours in light and dark themes`
+
+## U-X2 (Phase 5): every control has an accessible name
+- **Files:** src/lib/a11y.ts (`labelGivesName`, `hasName`); src/components/devices/DevicesTable.svelte (Block internet switch, per device); src/screens/NetworkProtection.svelte (feature switches); tests/a11y-rows.test.ts. Backup: AUDIT/.backup/U-X2.
+- **Problem:** Chrome's accessibility tree reported 34 unnamed controls on 11 routes, all toggle switches; screen readers announced only "checkbox". The shared auto-labeller (`autoLabelFormRows`) skipped any input with an associated `<label>`, and every switch is wrapped in `<label class="toggle">`, which holds only the input and two decorative spans.
+- **Fix:** a label counts as a name only if it has text, `aria-label` or `aria-labelledby`, so all form-row switches now take the visible row label (one fix covers the 24+ switches in the source, sub-tabs included). The two switch groups outside form rows get explicit names: "Block internet for <device>" and the feature title.
+- **Verified:** AX-tree tour (38 routes): 34 → 0 unnamed controls. New unit test; check 0/0; full `npm test` 657/657; ratchet clean.
+- **Suggested commit:** `fix(a11y): name toggle switches from their row label`
+
+## U-X3 (Phase 5): touch targets ≥24 px everywhere, ≥44 px on touch screens
+- **Files:** src/app.css (new "Touch targets" block); src/components/health/HealthFinding.svelte, src/components/software/FleetUpdateTable.svelte (bare checkboxes wrapped in `<label class="cbhit">`); src/screens/UsageHistory.svelte (bar min-width 24 px); new tests/touch-targets.test.ts. Backup: AUDIT/.backup/U-X3.
+- **Problem:** at 375 px, 1,338 controls measured under 44 px and 196 under 24 px (WCAG 2.2 AA 2.5.8 failures). Help "?" icons were 18 px on 41 routes; the sidebar links, firmware toggle, tag/chip ✕, rename and interface-name buttons were 14–20 px; topbar buttons shrank to 34–37 px.
+- **Fix (decision 2026-12-16: 24 px everywhere, 44 px under `pointer: coarse`):**
+  - Small inline icon controls keep their look: a centred, invisible `::after` carries a 24 px (44 px on touch) hit area, so layout does not move.
+  - On touch screens, buttons, topbar buttons (no shrinking), nav items, segmented tabs, inputs/selects, switches (track recentred in a 44 px label), `summary`, day pickers, dropdown buttons, device pills and checkbox labels reach 44 px. `min-height`/`min-width` are used so they also beat compact sizes that components set.
+  - Desktop (fine pointer) keeps its density.
+- **Exception, documented:** Usage History chart bars are 24 px wide on touch (AA met). 44 px bars would make a 30-day chart about 1,500 px wide; the bars only open a value tooltip.
+- **Verified:**
+  - Probe with touch emulation, 38 routes at 375 px: <24 px 196 → 0; <44 px 1,338 → 28 (chart bars only).
+  - Desktop 1440 px: <24 px 61 → 0.
+  - 320/375 px touch: no horizontal scroll, contrast still 0 findings. Screenshots at 375 px touch (Administration, Parental) checked.
+  - New tests fail on the pre-unit files (4) and pass; check 0/0; full `npm test` 661/661; ratchet clean; build:gz 514.7 KB.
+- **Note:** on phones the topbar router name truncates a little sooner (wider 44 px buttons).
+- **Suggested commit:** `fix(a11y): 24 px minimum targets and 44 px touch targets`
+
+## U-X3a (Phase 5): fix — top bar buttons all toggled the firmware version (regression from U-X3)
+- **Files:** src/components/Topbar.svelte (`.fw-toggle` keeps `position: relative`); src/app.css (touch: sidebar footer links get real 44 px rows); tests/touch-targets.test.ts. Backup: AUDIT/.backup/U-X3a.
+- **Problem (user report):** clicking Search, the theme toggle or Logout only expanded/collapsed the OpenWrt version. U-X3 gave `.fw-toggle` an invisible `::after` hit area sized `max(100%, 24px)` of its containing block. The component's `all: unset` reset `position` to static, so the containing block became the whole topbar and the layer covered every topbar button. A browser check also found the stacked sidebar footer links ("by …", "GitHub") overlapping on touch.
+- **Fix:** `position: relative` restored after `all: unset`. On touch, footer links are real 44 px rows instead of overlapping hit areas.
+- **Verified:**
+  - New "covered control" probe (`elementFromPoint` at the centre of every visible control), 38 routes × desktop + touch: 0 covered. Controls inside closed `<details>` are excluded; that's where QoS/Firmware advanced fields hide.
+  - New test fails on the pre-fix Topbar and passes; full `npm test` 665/665; check 0/0.
+- **Tour-tool note:** Vite allows one preview per project. Parallel tour runs need `--bypass-lock`, otherwise the second run probes an error page. The scratchpad runners now pass it and stop with "LOGIN FAILED".
+- **Suggested commit:** `fix(topbar): keep firmware toggle hit area on the button`
+
+## U-UI-devtoolbar: Devices header — search centred, Refresh after the auto-refresh timer
+- **Files:** src/screens/Devices.svelte (header classes + scoped styles); new tests/devices-header.test.ts. Backup: AUDIT/.backup/U-UI-devtoolbar.
+- **What (user request 2026-12-16):**
+  - The search box sits in the centre of the panel header (equal flexible sides above 640 px; full row on phones as before).
+  - Order is auto-refresh timer · Refresh · CSV · JSON, the same as System Log.
+  - On phones the action buttons shrink to their content so the four stay on one row.
+- **Verified:** screenshots at 1440 px (search centre = panel centre) and 375 px mouse + touch (one row); test fails on the old file (2) and passes; check 0/0; full `npm test` 665/665; ratchet clean.
+- **Suggested commit:** `feat(devices): centre the search box and put Refresh after the auto-refresh timer`
+
+## U-X4 (Phase 5): deep tour — focus management, placeholder contrast, remaining targets and names
+- **Files:**
+  - src/lib/a11y.ts: `trapTarget`, `pickOpener`, `dialogFocus` action.
+  - `use:dialogFocus` on Modal, UnsavedModal, RebootWait, ChangesBar, CommandPalette, DeviceDrawer, ReloginModal, ConfirmApply and SegmentWizard.
+  - src/app.css: `--placeholder` token + `::placeholder`, `.toast-x` hit area, 44 px icon-only buttons on touch, no outline on a script-focused dialog box.
+  - VpnRouting (aria-labels on the three selects); SegmentWizard (44 px steps on touch).
+  - tests/a11y-rows.test.ts.
+  - Backup: AUDIT/.backup/U-X4.
+- **What:**
+  - Every aria-modal dialog keeps Tab inside it.
+  - A dialog moves focus into itself when it has not placed it. It returns focus to the control that opened it.
+  - The opener is the control clicked in the last second, because Safari/iOS does not focus clicked buttons; otherwise the focused element.
+  - Placeholders meet AA in both themes.
+- **Verified (deep crawler: every hub tab, dialog and the device drawer):**
+  - Gateway 1440 light + 375 dark, Adopted AP 375, Monitored AP 375.
+  - Contrast, target, overflow and unnamed-control findings: 0.
+  - Focus findings: 16 → 1 kind. Guest/IoT "Create" applies at once and opens ConfirmApply, which deliberately can't be dismissed, so focus correctly stays in it.
+  - Tests fail before and pass after; ratchet clean.
+- **Suggested commit:** `fix(a11y): trap focus in dialogs and return it to the opener; AA placeholders`
+
+## U-X5 (Phase 5): loading/error states — a failed read is an error with Retry, not "not installed"
+- **Files:**
+  - Mock fault injection: src/lib/mockUbus.ts (`window.__fluxMockFault = { match?, code?, message?, delayMs? }`, never on `session`) and src/lib/ubus.ts (mock delay + UbusError wrapping).
+  - src/lib/errors.ts: `isNotPresent` (JSON-RPC -32000/-32601, ubus 3/4) and `isDenied` (6/-32002).
+  - Loaders: qos.ts, upnp.ts, protection.ts, usb.ts (also /proc/mounts), services.ts, apMode.ts (network config).
+  - Screens: Services (error + Retry), SetupWizard (skeleton, then error + Retry instead of editable defaults).
+  - New tests/load-states.test.ts.
+  - Backup: AUDIT/.backup/U-X5.
+- **Why:** the fault tour showed that with no router answers, QoS/UPnP/Protection/USB said "install the package", Operation Mode showed "Gateway Active", and the Setup Wizard offered defaults (hostname "OpenWrt", UTC) that its Finish would write.
+  - Only a real "not found" reply now means absent. rpcd `uci get` of a missing config returns 4, which matches tests/helpers/mockRouter.
+- **Destructive confirm audit:** all 28 `danger` dialogs name the target and the effect. The two package-removal texts go to TECH_DEBT.
+- **Verified:** 8 new tests fail on the pre-unit files and pass; fault tour (38 routes, fail + 30 s slow) re-checked; ratchet clean.
+- **Not done (TECH_DEBT):** Devices/fleet snapshot, Mesh, Beacons, Usage, LEDs and Speed & Uptime still turn a failed read into an empty or "not set up" view.
+- **Suggested commit:** `fix(ui): show read failures as errors with Retry instead of "not installed" or defaults`
+
+## U-X6 (Phase 5): bundle budget enforced in build:gz
+- **Files:** new scripts/check-budget.mjs (entry JS 60, entry CSS 20, Shell 140, any other chunk 60, total 600 KB gzip); package.json `build:gz` runs it; new tests/bundle-budget.test.ts. Backup: AUDIT/.backup/U-X6.
+- **Verified:** build:gz "bundle budget ok"; the test covers over/under each limit; ratchet clean.
+- **Suggested commit:** `build: fail build:gz when the gzip bundle budget is exceeded`
+
+## U-X8 (Phase 5): target browsers
+- **Files:**
+  - vite.config.ts: build target chrome111/edge111/firefox113/safari16 (the color-mix floor; Samsung Internet 22).
+  - src/app.css + SegmentWizard: `-webkit-backdrop-filter`.
+  - New src/lib/clipboard.ts (`copyText`: Clipboard API, else a hidden-textarea fallback); routers are usually plain HTTP, where `navigator.clipboard` does not exist.
+  - Used in Tailscale, SystemLog and BeaconsPairingCodes, with a toast when the browser blocks copying.
+  - New tests/clipboard.test.ts.
+  - Backup: AUDIT/.backup/U-X8. Its Tailscale/SystemLog copies are missing, so the ratchet checked those files at the stricter new-file level; they passed.
+- **Verified:** tests; check 0/0; ratchet clean.
+- **Suggested commit:** `fix(compat): Safari backdrop prefix, clipboard fallback over HTTP, explicit browser targets`
+
+## U-X7 (Phase 5): i18n — full extraction (decision 2026-12-16)
+- **Files:**
+  - src/lib/i18n.ts: `tr(key, english, vars)`; `t()` vars may be null.
+  - 203 components (markup) and 112 components/libs (toasts, `error = …`, `new Error(…)`, `errorText` fallbacks).
+  - New src/locales/en.json (2,613 keys) and scripts/i18n-extract.mjs (`npm run i18n:extract`, `--check`).
+  - Codemods, whose `--dry` runs double as the raw-string check: AUDIT/tools/i18n-codemod.mjs and i18n-script-codemod.mjs.
+  - tests/helpers/source.ts: `untr`/`readUi`, so source-scan tests read the copy as written. 8 test files switched to them; 3 assertions accept a decoded `&`.
+  - New tests/i18n-catalog.test.ts.
+  - Backups: AUDIT/.backup/U-X7a (all .svelte, i18n.ts, package.json, tests) and U-X7b (all src before the script pass).
+- **How it works:**
+  - Keys are `<area>.<words>`, where area is the file name; short texts used in 3+ files share `common.*`. English stays inline as the fallback, so en.json is a catalog for translators and is not bundled.
+  - `registerMessages(lang, dict)` + `locale` switch languages.
+- **Verified:**
+  - Visible text, aria-labels, placeholders and titles are identical on all 38 routes before and after (mock builds, digits masked).
+  - Both codemods find 0 remaining strings; catalog in sync, no key with two texts.
+  - Full `npm test` 686/686; check 0/0; ratchet clean (208 + 38 files).
+  - build:gz 553.6 KB gzip, up from 504.6 and within the 600 KB budget.
+- **Limits (TECH_DEBT):**
+  - Sentences split by inline tags or `{#if}` become several keys.
+  - Template-literal props (e.g. `` message={`Removes … ${x}`} ``) and labels built in `*View.ts`/`nav.ts`/`validate.ts` are not extracted yet.
+  - `tr()` is not reactive, so a locale switch needs a re-render or reload.
+- **Suggested commit:** `feat(i18n): route all UI text, toasts and errors through tr() with a generated English catalog`

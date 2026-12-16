@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Per-port Off / Direct (untagged) / Trunk (tagged) picker for one segment, with a quick trunk bar.
   import Help from '../Help.svelte';
   import type { PortMode, Segment } from '../../lib/segmentsModel';
@@ -30,19 +31,19 @@
 
 <div class="pm-wrap">
   <div class="pm-legend">
-    <span><strong>Direct devices</strong> = plug a TV, PC, or camera straight into that wall jack (Untagged).</span>
+    <span><strong>{tr('segmentPortPicker.directDevices', 'Direct devices')}</strong> {tr('segmentPortPicker.plugATvPcOr', '= plug a TV, PC, or camera straight into that wall jack (Untagged).')}</span>
     <span>
-      <strong>AP / Switch Trunk</strong> = send this network tagged alongside others to another AP or smart switch (Tagged).
+      <strong>{tr('segmentPortPicker.apSwitchTrunk', 'AP / Switch Trunk')}</strong> {tr('segmentPortPicker.sendThisNetworkTaggedAlongside', '= send this network tagged alongside others to another AP or smart switch (Tagged).')}
     </span>
   </div>
 
   <div class="pm-trunk-bar">
     <div class="pm-trunk-copy">
-      <strong>Uplink to another AP or switch?</strong>
-      <span class="muted">Pick a port to carry this VLAN as tagged traffic without disconnecting your main LAN.</span>
+      <strong>{tr('segmentPortPicker.uplinkToAnotherApOr', 'Uplink to another AP or switch?')}</strong>
+      <span class="muted">{tr('segmentPortPicker.pickAPortToCarry', 'Pick a port to carry this VLAN as tagged traffic without disconnecting your main LAN.')}</span>
     </div>
     <div class="pm-trunk-actions">
-      <select bind:value={quickTrunkPort} aria-label="Select port to mark as trunk">
+      <select bind:value={quickTrunkPort} aria-label={tr('segmentPortPicker.selectPortToMarkAs', 'Select port to mark as trunk')}>
         {#each inventory.lanPorts as p, i (i)}
           <option value={p}>{portLabel(inventory.model, p)}</option>
         {/each}
@@ -53,7 +54,7 @@
         disabled={!quickTrunkPort}
         onclick={() => quickTrunkPort && setPort(quickTrunkPort, 'tagged')}
       >
-        Make Trunk Port
+        {tr('segmentPortPicker.makeTrunkPort', 'Make Trunk Port')}
       </button>
     </div>
   </div>
@@ -75,29 +76,29 @@
             {/if}
           </div>
           {#if cur === 'untagged'}
-            <span class="pm-badge good">Untagged</span>
+            <span class="pm-badge good">{tr('segmentPortPicker.untagged', 'Untagged')}</span>
           {:else if cur === 'tagged'}
-            <span class="pm-badge accent">Trunk (Tagged)</span>
+            <span class="pm-badge accent">{tr('segmentPortPicker.trunkTagged', 'Trunk (Tagged)')}</span>
           {:else}
-            <span class="pm-badge">Not assigned</span>
+            <span class="pm-badge">{tr('segmentPortPicker.notAssigned', 'Not assigned')}</span>
           {/if}
         </div>
 
         <div class="pm-owner">
           {#if owner}
-            Currently direct: <strong>{owner.label}</strong>
+            {tr('segmentPortPicker.currentlyDirect', 'Currently direct:')} <strong>{owner.label}</strong>
             {#if owner.isMgmt && blockedMgmt}
               <Help
-                text="You are managing the router through this network and it is the only direct port left. Keep at least one main port untagged to avoid locking yourself out."
+                text={tr('segmentPortPicker.youAreManagingTheRouter', 'You are managing the router through this network and it is the only direct port left. Keep at least one main port untagged to avoid locking yourself out.')}
               />
             {/if}
           {:else}
-            No direct network assigned
+            {tr('segmentPortPicker.noDirectNetworkAssigned', 'No direct network assigned')}
           {/if}
         </div>
 
-        <div class="pm-segbtns" role="group" aria-label="Assign mode for {label}">
-          <button type="button" class="pm-opt" class:on={cur === 'off'} onclick={() => setPort(p, 'off')}>Off</button>
+        <div class="pm-segbtns" role="group" aria-label={tr('segmentPortPicker.assignModeFor', 'Assign mode for {label}', { label })}>
+          <button type="button" class="pm-opt" class:on={cur === 'off'} onclick={() => setPort(p, 'off')}>{tr('common.off', 'Off')}</button>
           <button
             type="button"
             class="pm-opt"
@@ -106,10 +107,10 @@
             title={directTitle(owner, blockedMgmt)}
             onclick={() => setPort(p, 'untagged')}
           >
-            Direct
+            {tr('segmentPortPicker.direct', 'Direct')}
           </button>
           <button type="button" class="pm-opt" class:on={cur === 'tagged'} onclick={() => setPort(p, 'tagged')}>
-            Trunk
+            {tr('segmentPortPicker.trunk', 'Trunk')}
           </button>
         </div>
       </div>
@@ -207,7 +208,7 @@
     color: var(--muted);
   }
   .pm-badge.good {
-    color: var(--good);
+    color: var(--good-text);
     border-color: color-mix(in srgb, var(--good) 45%, var(--line));
   }
   .pm-badge.accent {

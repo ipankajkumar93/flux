@@ -3,10 +3,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { readSource } from './helpers/source';
+import { readSource, untr } from './helpers/source';
 import { cachedScreen, loadScreen, prefetchRoute, registerScreens, _resetScreenCache } from '../src/lib/screenCache';
 
-const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const read = (p: string) => untr(readFileSync(new URL(`../${p}`, import.meta.url), 'utf8'));
 
 test('screen cache: one load per screen, synchronous hits afterwards, hub ids prefetch their first tab', async () => {
   _resetScreenCache();
@@ -75,7 +75,9 @@ test('Overview and Devices render their last session snapshot instantly, cleared
 test('Speed card: download green / upload blue everywhere, arrow readings, larger series drawn behind', () => {
   const css = read('src/app.css');
   assert.match(css, /--rate-down:var\(--good\); --rate-up:var\(--accent\);/, 'one shared colour convention');
-  assert.match(css, /\.hcard-stat\.down \.sv\{color:var\(--rate-down\)\}/);
+  // U-X1: download figures use the AA text variant of the same green.
+  assert.match(css, /--rate-down-text:var\(--good-text\);/);
+  assert.match(css, /\.hcard-stat\.down \.sv\{color:var\(--rate-down-text\)\}/);
   assert.match(css, /\.rate\.down\{--rc:var\(--rate-down\)\}/);
   assert.match(css, /\.rate\.up\{--rc:var\(--rate-up\)\}/);
   assert.match(css, /\.sr-only\{/);

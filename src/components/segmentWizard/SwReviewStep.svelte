@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Segment wizard step 3: who loses the Main LAN, summary, errors/warnings, optional staged UCI diff.
   import Icon from '../Icon.svelte';
   import type { SegmentsSnapshot } from '../../lib/segments';
@@ -28,13 +29,12 @@
   {#if moved.length}
     <div class="top-banner banner-warn" role="alert" style="margin:0;align-items:flex-start">
       <div>
-        <strong>These devices will lose the Main LAN:</strong>
+        <strong>{tr('swReviewStep.theseDevicesWillLoseThe', 'These devices will lose the Main LAN:')}</strong>
         <ul style="margin:4px 0 0;padding-left:18px">
           {#each moved as d, i (i)}<li>{d.port.toUpperCase()}: {d.label}</li>{/each}
         </ul>
         <span class="muted" style="font-size:12px">
-          If one of them is the computer you are using, you will not be able to confirm and the router restores the
-          previous ports after 60 seconds.
+          {tr('swReviewStep.ifOneOfThemIs', 'If one of them is the computer you are using, you will not be able to confirm and the router restores the previous ports after 60 seconds.')}
         </span>
       </div>
     </div>
@@ -44,12 +44,12 @@
       <div class="sw-sum-title">
         <span class="hcard-ic {visual.tone}" aria-hidden="true"><Icon name={visual.icon} size={18} /></span>
         <div>
-          <h3>{form.name || 'Unnamed Network'}</h3>
-          <span class="muted">UCI prefix <code>seg_{form.slug}</code></span>
+          <h3>{form.name || tr('swReviewStep.unnamedNetwork', 'Unnamed Network')}</h3>
+          <span class="muted">{tr('swReviewStep.uciPrefix', 'UCI prefix')} <code>seg_{form.slug}</code></span>
         </div>
       </div>
       <span class="statechip {form.internetAccess ? 'st-ok' : 'st-sched'}">
-        {form.internetAccess ? 'Internet Allowed' : 'Local Only'}
+        {form.internetAccess ? tr('swReviewStep.internetAllowed', 'Internet Allowed') : tr('swReviewStep.localOnly', 'Local Only')}
       </span>
     </div>
     <div class="ro-box">
@@ -65,7 +65,7 @@
   {#if validation.errors.length}
     <div class="top-banner banner-crit" style="margin:0;align-items:flex-start">
       <div>
-        <strong>Fix before applying:</strong>
+        <strong>{tr('swReviewStep.fixBeforeApplying', 'Fix before applying:')}</strong>
         <ul style="margin:4px 0 0;padding-left:18px">
           {#each validation.errors as e, i (i)}<li>{e}</li>{/each}
         </ul>
@@ -84,18 +84,18 @@
   {#if editing}
     {@const owned = collectOwnedSections(editing.slug, snapshot.uci)}
     <div class="muted" style="font-size:12px;">
-      Updates managed sections: {[...owned.network, ...owned.dhcp, ...owned.wireless, ...owned.firewall].join(', ')}.
+      {tr('swReviewStep.updatesManagedSections', 'Updates managed sections: {v}.', { v: [...owned.network, ...owned.dhcp, ...owned.wireless, ...owned.firewall].join(', ') })}
     </div>
   {/if}
 
   <button type="button" class="link-btn" disabled={busy} onclick={onToggleTech}>
-    {showTech ? 'Hide' : 'Show'} Technical Details (stage &amp; inspect UCI diff)
+    {tr('swReviewStep.technicalDetailsStageInspectUci', '{v} Technical Details (stage & inspect UCI diff)', { v: showTech ? 'Hide' : 'Show' })}
   </button>
 
   {#if showTech}
     <div class="sw-diff">
       {#if !diffLines.length}
-        <div class="muted">No staged changes generated yet.</div>
+        <div class="muted">{tr('swReviewStep.noStagedChangesGeneratedYet', 'No staged changes generated yet.')}</div>
       {:else}
         {#each diffLines as d, i (i)}
           <div><code>{d.summary}</code></div>

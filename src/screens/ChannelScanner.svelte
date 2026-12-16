@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   import { TIMEOUT_MS } from '../lib/defaults';
   import { pageMeta } from '../lib/stores';
   import { onMount } from 'svelte';
@@ -57,7 +58,7 @@
       }
       neighbors = found.sort((a, b) => b.signalDbm - a.signalDbm);
     } catch {
-      error = 'Could not scan nearby Wi-Fi channels (requires rpcd-mod-iwinfo).';
+      error = tr('channelScanner.couldNotScanNearbyWi', 'Could not scan nearby Wi-Fi channels (requires rpcd-mod-iwinfo).');
     } finally {
       scanning = false;
     }
@@ -114,30 +115,30 @@
   <div>
     <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
-    <p>See nearby Wi-Fi interference and switch to the clearest channel.</p>
+    <p>{tr('channelScanner.seeNearbyWiFiInterference', 'See nearby Wi-Fi interference and switch to the clearest channel.')}</p>
   </div>
-  <button class="btn primary" on:click={scan} disabled={scanning}>{scanning ? 'Scanning…' : 'Rescan'}</button>
+  <button class="btn primary" on:click={scan} disabled={scanning}>{scanning ? tr('common.scanning', 'Scanning…') : tr('common.rescan', 'Rescan')}</button>
 </div>
 
 {#if error}
-  <div class="panel"><div class="panel-b" style="color:var(--crit)">{error}</div></div>
+  <div class="panel"><div class="panel-b" style="color:var(--crit-text)">{error}</div></div>
 {:else}
   <div class="seg">
     {#each radios as r, ki (ki)}
-      <button class:active={selBand === r.band} on:click={() => (selBand = r.band)}>{r.bandLabel} (now: {r.channel})</button>
+      <button class:active={selBand === r.band} on:click={() => (selBand = r.band)}>{tr('channelScanner.now', '{bandLabel} (now: {channel})', { bandLabel: r.bandLabel, channel: r.channel })}</button>
     {/each}
   </div>
 
   <div class="panel" class:stale={scanning} aria-busy={scanning} style="margin-bottom:18px">
     <div class="panel-h">
-      <h2>Channel congestion</h2>
-      {#if scanning}<span class="statechip st-sched">Updating…</span>{/if}
+      <h2>{tr('channelScanner.channelCongestion', 'Channel congestion')}</h2>
+      {#if scanning}<span class="statechip st-sched">{tr('common.updating', 'Updating…')}</span>{/if}
       {#if clearest && activeRadio && !$session.readOnly}
         {#if String(activeRadio.channel) === String(clearest.ch)}
-          <span class="statechip st-ok" style="margin-left:auto">Already on the clearest channel ({clearest.ch})</span>
+          <span class="statechip st-ok" style="margin-left:auto">{tr('channelScanner.alreadyOnTheClearestChannel', 'Already on the clearest channel ({ch})', { ch: clearest.ch })}</span>
         {:else}
           <button class="btn sm primary" style="margin-left:auto" on:click={() => applyChannel(clearest.ch)} disabled={scanning || applying}>
-            Use clearest (Ch {clearest.ch})
+            {tr('channelScanner.useClearestCh', 'Use clearest (Ch {ch})', { ch: clearest.ch })}
           </button>
         {/if}
       {/if}
@@ -147,7 +148,7 @@
         {#each channelLoad as c, ki (ki)}
           <div class="ch-col">
             <div class="ch-bar"><i style="height:{Math.max(8, Math.round((c.score / maxScore) * 100))}%;background:{c.ch === clearest?.ch ? 'var(--good)' : 'var(--accent)'}"></i></div>
-            <b>Ch {c.ch}</b>
+            <b>{tr('channelScanner.ch2', 'Ch {ch}', { ch: c.ch })}</b>
             <span class="hint">{c.count} AP{c.count === 1 ? '' : 's'}</span>
           </div>
         {/each}
@@ -157,22 +158,22 @@
 
   <div class="panel" class:stale={scanning} aria-busy={scanning}>
     <div class="panel-h">
-      <h2>Nearby networks ({bandNeighbors.length})</h2>
-      {#if scanning}<span class="statechip st-sched" style="margin-left:auto">Updating…</span>{/if}
+      <h2>{tr('channelScanner.nearbyNetworks', 'Nearby networks ({count})', { count: bandNeighbors.length })}</h2>
+      {#if scanning}<span class="statechip st-sched" style="margin-left:auto">{tr('common.updating', 'Updating…')}</span>{/if}
     </div>
     <div class="tbl-desktop" style="overflow-x:auto"><table class="clients">
-      <thead><tr><th>Network</th><th>Channel</th><th>Signal</th><th>BSSID</th></tr></thead>
+      <thead><tr><th>{tr('channelScanner.network', 'Network')}</th><th>{tr('common.channel', 'Channel')}</th><th>{tr('common.signal', 'Signal')}</th><th>BSSID</th></tr></thead>
       <tbody>
         {#each bandNeighbors as n, ki (ki)}
           <tr style="cursor:default">
             <td><b>{n.ssid}</b></td>
-            <td class="mono">Ch {n.channel}</td>
-            <td class="mono">{n.signalDbm} dBm</td>
+            <td class="mono">{tr('channelScanner.ch', 'Ch {channel}', { channel: n.channel })}</td>
+            <td class="mono">{tr('channelScanner.dbm', '{signalDbm} dBm', { signalDbm: n.signalDbm })}</td>
             <td class="mono hint">{n.bssid}</td>
           </tr>
         {/each}
         {#if !bandNeighbors.length}
-          <tr><td colspan="4" style="color:var(--muted);padding:20px">{scanning ? 'Scanning airwaves…' : 'No nearby networks found on this band.'}</td></tr>
+          <tr><td colspan="4" style="color:var(--muted);padding:20px">{scanning ? tr('channelScanner.scanningAirwaves', 'Scanning airwaves…') : tr('channelScanner.noNearbyNetworksFoundOn', 'No nearby networks found on this band.')}</td></tr>
         {/if}
       </tbody>
     </table></div>
@@ -181,16 +182,16 @@
         <div class="mcard">
           <div class="mcard-h">
             <b>{n.ssid}</b>
-            <span class="chip mono">Ch {n.channel}</span>
+            <span class="chip mono">{tr('channelScanner.ch', 'Ch {channel}', { channel: n.channel })}</span>
           </div>
           <div class="mcard-meta mono">
-            <span>{n.signalDbm} dBm</span>
+            <span>{tr('channelScanner.dbm', '{signalDbm} dBm', { signalDbm: n.signalDbm })}</span>
             <span class="hint">{n.bssid}</span>
           </div>
         </div>
       {/each}
       {#if !bandNeighbors.length}
-        <div class="mcard-empty">{scanning ? 'Scanning airwaves…' : 'No nearby networks found on this band.'}</div>
+        <div class="mcard-empty">{scanning ? tr('channelScanner.scanningAirwaves', 'Scanning airwaves…') : tr('channelScanner.noNearbyNetworksFoundOn', 'No nearby networks found on this band.')}</div>
       {/if}
     </div>
   </div>

@@ -1,6 +1,8 @@
+import { tr } from './i18n';
 import { OPENWRT_LAN_IP } from './defaults';
 import { defaultUbusClient, type UbusClient } from './ubus';
 import { getUciConfig, readFileText, type UciSection } from './schemas';
+import { isNotPresent } from './errors';
 
 export interface Feature {
   id: string;
@@ -35,7 +37,8 @@ export async function loadProtection(client: UbusClient = defaultUbusClient): Pr
       const section = g?.id ?? d.section;
       const enabled = (g?.s[d.option] ?? '0') === '1';
       out.push({ ...d, section, installed: true, enabled });
-    } catch {
+    } catch (e) {
+      if (!isNotPresent(e)) throw e; // a failed read is an error (Retry), not "not installed" (U-X5)
       out.push({ ...d, installed: false, enabled: false });
     }
   }
@@ -55,7 +58,8 @@ async function loadAdGuard(client: UbusClient = defaultUbusClient): Promise<Feat
   try {
     const g = findGlobal(await getUciConfig('adguardhome', client), 'adguardhome');
     return { ...base, installed: true, enabled: (g?.s.enabled ?? '1') === '1' };
-  } catch {
+  } catch (e) {
+    if (!isNotPresent(e)) throw e;
     return { ...base, installed: false, enabled: false };
   }
 }
@@ -71,7 +75,7 @@ async function restartService(name: string, action: 'restart' | 'reload', client
   try {
     await client.call('rc', 'init', { name, action });
   } catch (e) {
-    throw Object.assign(new Error(`Settings saved, but ${name} did not ${action}: ${e instanceof Error ? e.message : String(e)}`), { cause: e });
+    throw Object.assign(new Error(tr('protection.settingsSavedButDidNot', 'Settings saved, but {name} did not {action}: {e}', { name, action, e: e instanceof Error ? e.message : String(e) })), { cause: e });
   }
 }
 

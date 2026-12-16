@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Devices → "+ Add static device": a DHCP reservation for a device that is not connected yet.
   import Modal from '../Modal.svelte';
   import { EXAMPLE } from '../../lib/defaults';
@@ -21,24 +22,24 @@
 
   async function saveManual() {
     if (!isMac(addMac)) {
-      toast('Enter a valid MAC address (AA:BB:CC:DD:EE:FF)', 'error');
+      toast(tr('devicesAddModal.enterAValidMacAddress', 'Enter a valid MAC address (AA:BB:CC:DD:EE:FF)'), 'error');
       return;
     }
     if (!isIpv4(addIp)) {
-      toast('Enter a valid IPv4 address', 'error');
+      toast(tr('devicesAddModal.enterAValidIpv4Address', 'Enter a valid IPv4 address'), 'error');
       return;
     }
     busy = true;
     try {
       await reserveIp(addMac.trim(), addIp.trim(), addName.trim() || addMac.trim(), null);
-      toast('Static device added');
+      toast(tr('devicesAddModal.staticDeviceAdded', 'Static device added'));
       open = false;
       addMac = '';
       addIp = '';
       addName = '';
       await onSaved();
     } catch {
-      toast('Could not add static device', 'error');
+      toast(tr('devicesAddModal.couldNotAddStaticDevice', 'Could not add static device'), 'error');
     } finally {
       busy = false;
     }
@@ -47,30 +48,30 @@
 
 <Modal
   {open}
-  title="Add static device"
-  confirmLabel="Save Static device"
+  title={tr('devicesAddModal.addStaticDevice', 'Add static device')}
+  confirmLabel={tr('devicesAddModal.saveStaticDevice', 'Save Static device')}
   {busy}
   onCancel={() => (open = false)}
   onConfirm={saveManual}
 >
   <div style="display:grid;gap:10px;margin-bottom:12px">
     <div>
-      <label class="hint" for="ad-name" style="display:block;margin-bottom:4px">Name</label>
-      <input id="ad-name" type="text" bind:value={addName} placeholder="e.g. Home NAS" style="width:100%" />
+      <label class="hint" for="ad-name" style="display:block;margin-bottom:4px">{tr('common.name', 'Name')}</label>
+      <input id="ad-name" type="text" bind:value={addName} placeholder={tr('devicesAddModal.eGHomeNas', 'e.g. Home NAS')} style="width:100%" />
     </div>
     <div>
-      <label class="hint" for="ad-mac" style="display:block;margin-bottom:4px">MAC address</label>
+      <label class="hint" for="ad-mac" style="display:block;margin-bottom:4px">{tr('devicesAddModal.macAddress', 'MAC address')}</label>
       <input
         id="ad-mac"
         type="text"
         class="mono"
         bind:value={addMac}
-        placeholder="AA:BB:CC:DD:EE:FF"
+        placeholder={tr('devicesAddModal.aaBbCcDdEe', 'AA:BB:CC:DD:EE:FF')}
         style="width:100%"
       />
     </div>
     <div>
-      <label class="hint" for="ad-ip" style="display:block;margin-bottom:4px">IPv4 address</label>
+      <label class="hint" for="ad-ip" style="display:block;margin-bottom:4px">{tr('devicesAddModal.ipv4Address', 'IPv4 address')}</label>
       <input id="ad-ip" type="text" class="mono" bind:value={addIp} placeholder={EXAMPLE.hostIp} style="width:100%" />
     </div>
   </div>

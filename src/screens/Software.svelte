@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   import { pageMeta, session } from '../lib/stores';
   import { onMount } from 'svelte';
   import Help from '../components/Help.svelte';
@@ -100,7 +101,7 @@
   async function doInstall(pkgName: string) {
     if (!list.pm) return;
     if (freeKb !== null && freeKb < MIN_INSTALL_FREE_KB) {
-      toast(`Very low storage space (${freeKb} KB free) — installation skipped`, 'error');
+      toast(tr('software.veryLowStorageSpaceKb', 'Very low storage space ({freeKb} KB free) — installation skipped', { freeKb }), 'error');
       return;
     }
     pkgBusy = true;
@@ -112,7 +113,7 @@
       if (r.ok) await load();
     } catch (e) {
       pkgLog = e instanceof Error ? e.message : 'Error';
-      toast('Install failed', 'error');
+      toast(tr('software.installFailed', 'Install failed'), 'error');
     } finally {
       pkgBusy = false;
     }
@@ -133,7 +134,7 @@
       if (r.ok) await load();
     } catch (e) {
       pkgLog = e instanceof Error ? e.message : 'Error';
-      toast('Remove failed', 'error');
+      toast(tr('software.removeFailed', 'Remove failed'), 'error');
     } finally {
       pkgBusy = false;
     }
@@ -205,11 +206,11 @@
       const res = await checkAndApplyLatestUpdate((m) => (updStep = m));
       if (!res.updated) {
         updPhase = 'idle';
-        toast('Flux is already on the latest version.', 'info');
+        toast(tr('software.fluxIsAlreadyOnThe', 'Flux is already on the latest version.'), 'info');
         return;
       }
       updPhase = 'done';
-      toast('Flux updated — reloading');
+      toast(tr('software.fluxUpdatedReloading', 'Flux updated — reloading'));
       reloadUpdated();
     } catch (e) {
       updPhase = 'idle';
@@ -226,7 +227,7 @@
 
   function requestFleetUpdate(targets: FleetRouterUpdateStatus[]) {
     if (!targets.length) {
-      toast('Select at least one router with an available update.', 'info');
+      toast(tr('software.selectAtLeastOneRouter', 'Select at least one router with an available update.'), 'info');
       return;
     }
     const ordered = orderTargetsBeaconsFirst(targets);
@@ -245,7 +246,7 @@
       signInModalOpen = false;
       const reachable = runnableAfterSignIn(targets, []);
       if (!reachable.length) {
-        toast('No signed-in routers left to update.', 'info');
+        toast(tr('software.noSignedInRoutersLeft', 'No signed-in routers left to update.'), 'info');
         return;
       }
       confirmTargets = orderTargetsBeaconsFirst(reachable);
@@ -269,7 +270,7 @@
       signInModalOpen = false;
       const runnable = runnableAfterSignIn(targets, res.succeeded);
       if (res.failed.length > 0) {
-        toast(`Signed in ${res.succeeded.length} beacon(s); skipped ${res.failed.length} failed sign-in.`, 'warning');
+        toast(tr('software.signedInBeaconSSkipped', 'Signed in {count} beacon(s); skipped {count2} failed sign-in.', { count: res.succeeded.length, count2: res.failed.length }), 'warning');
       }
       if (runnable.length > 0) confirmTargets = orderTargetsBeaconsFirst(runnable);
     } finally {
@@ -309,7 +310,7 @@
       }
       if (res.gatewayUpdated) {
         updPhase = 'done';
-        toast('Flux updated across selected routers — reloading');
+        toast(tr('software.fluxUpdatedAcrossSelectedRouters', 'Flux updated across selected routers — reloading'));
         reloadUpdated();
       } else {
         updPhase = 'idle';
@@ -326,11 +327,11 @@
   <div>
     <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
-    <p>Install router features, manage packages, and update Flux.</p>
+    <p>{tr('software.installRouterFeaturesManagePackages', 'Install router features, manage packages, and update Flux.')}</p>
   </div>
   {#if list.pm && !$session.readOnly}
     <button class="btn" onclick={doFeedUpdate} disabled={pkgBusy}>
-      <Icon name="i-refresh" size={14} /> Refresh package feed ({list.pm})
+      <Icon name="i-refresh" size={14} /> {tr('software.refreshPackageFeed', 'Refresh package feed ({pm})', { pm: list.pm })}
     </button>
   {/if}
 </div>
@@ -347,7 +348,7 @@
     <div class="panel-b" style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
       <div class="devicon" style="width:52px;height:52px"><Icon name="i-pkg" size={24} /></div>
       <div style="flex:1;min-width:200px">
-        <div style="font-size:15px;font-weight:700">Firmware · {fw?.firmware ?? 'OpenWrt'}</div>
+        <div style="font-size:15px;font-weight:700">{tr('software.firmware', 'Firmware · {v}', { v: fw?.firmware ?? 'OpenWrt' })}</div>
         <div class="hint mono">
           {fw?.target ?? ''} · {fw?.kernel ?? ''}{freeKb !== null
             ? ` · ${(freeKb / 1024).toFixed(1)} MB free storage`
@@ -361,7 +362,7 @@
   <div class="panel" style="margin-bottom:18px">
     <div class="panel-h" style="flex-wrap:wrap;gap:10px">
       <h2>
-        {hasFleet ? 'Fleet Flux updates' : 'Flux updates'}
+        {hasFleet ? tr('software.fleetFluxUpdates', 'Fleet Flux updates') : tr('software.fluxUpdates', 'Flux updates')}
         {#if hasFleet}<span class="cnt-pill">{fleetRouters.length}</span>{/if}
       </h2>
       {#if hasUpdate || $pendingUpdateSummary.totalCount > 0}
@@ -369,19 +370,19 @@
           <span class="udot" aria-hidden="true"></span>
           {$pendingUpdateSummary.totalCount > 1
             ? `${$pendingUpdateSummary.totalCount} updates available`
-            : 'Update available'}
+            : tr('software.updateAvailable', 'Update available')}
         </span>
         <Help
           text={hasFleet
-            ? 'Updates Adopted and Monitored Beacons first in parallel, then updates the Gateway last before reloading. All /etc/config/* settings are preserved.'
+            ? tr('software.updatesAdoptedAndMonitoredBeacons', 'Updates Adopted and Monitored Beacons first in parallel, then updates the Gateway last before reloading. All /etc/config/* settings are preserved.')
             : `Version ${shortVersion(target?.to)} is available. Clicking Check and Update always checks the feed for the newest version first, then installs it.`}
         />
       {/if}
       <div style="margin-left:auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-        <span class="sub" style="margin-left:0">installed {appVersion}</span>
+        <span class="sub" style="margin-left:0">{tr('software.installed', 'installed {appVersion}', { appVersion })}</span>
         <!-- startAutoUpdateLoop (Shell) re-checks the signed feed every 12 h while Flux is open. -->
         <AutoRefreshBadge
-          prefix="Auto-check"
+          prefix={tr('software.autoCheck', 'Auto-check')}
           intervalMs={AUTO_UPDATE_INTERVAL_MS}
           active={true}
           refreshing={checkingNow}
@@ -390,17 +391,17 @@
         {#if hasFleet}
           <button class="btn sm" type="button" onclick={check} disabled={checkingNow || updPhase === 'updating'}>
             <Icon name="i-refresh" size={14} />
-            {checkingNow ? 'Checking…' : 'Check for updates'}
+            {checkingNow ? tr('common.checking', 'Checking…') : tr('common.checkForUpdates', 'Check for updates')}
           </button>
         {/if}
       </div>
     </div>
     <div class="panel-b">
       {#if updPhase === 'updating'}
-        <p style="margin:0;font-weight:600">{updStep || 'Updating…'}</p>
-        <p class="hint" style="margin:6px 0 0">Keep this page open. Beacons update before the Gateway reloads.</p>
+        <p style="margin:0;font-weight:600">{updStep || tr('common.updating', 'Updating…')}</p>
+        <p class="hint" style="margin:6px 0 0">{tr('software.keepThisPageOpenBeacons', 'Keep this page open. Beacons update before the Gateway reloads.')}</p>
       {:else if updPhase === 'done'}
-        <p style="margin:0;font-weight:600;color:var(--good)">Updated. Reloading…</p>
+        <p style="margin:0;font-weight:600;color:var(--good-text)">{tr('software.updatedReloading', 'Updated. Reloading…')}</p>
       {:else if hasFleet}
         <FleetUpdateTable
           routers={fleetRouters}
@@ -430,7 +431,7 @@
           onUpdate={() => (confirmSelfUpdate = true)}
         />
       {/if}
-      {#if updError}<p class="hint" style="color:var(--crit);margin:10px 0 0">{updError}</p>{/if}
+      {#if updError}<p class="hint" style="color:var(--crit-text);margin:10px 0 0">{updError}</p>{/if}
     </div>
   </div>
 
@@ -445,8 +446,8 @@
   {#if pkgLog}
     <div class="panel" style="margin-bottom:18px">
       <div class="panel-h">
-        <h2>Package Manager Output</h2>
-        <button class="btn sm ghost" style="margin-left:auto" onclick={() => (pkgLog = '')}>Clear</button>
+        <h2>{tr('software.packageManagerOutput', 'Package Manager Output')}</h2>
+        <button class="btn sm ghost" style="margin-left:auto" onclick={() => (pkgLog = '')}>{tr('common.clear', 'Clear')}</button>
       </div>
       <div class="panel-b">
         <pre
@@ -489,9 +490,9 @@
 
 <Modal
   open={confirmSelfUpdate}
-  title="Check and update Flux?"
-  message="Flux will check the feed for the latest release and install it. The page reloads when finished; your router settings stay untouched."
-  confirmLabel="Check and Update"
+  title={tr('software.checkAndUpdateFlux', 'Check and update Flux?')}
+  message={tr('software.fluxWillCheckTheFeed', 'Flux will check the feed for the latest release and install it. The page reloads when finished; your router settings stay untouched.')}
+  confirmLabel={tr('common.checkAndUpdate', 'Check and Update')}
   onCancel={() => {
     confirmSelfUpdate = false;
   }}
@@ -503,7 +504,7 @@
   title={confirmTargets && confirmTargets.length > 1
     ? `Update Flux on ${confirmTargets.length} routers?`
     : `Update Flux on ${confirmTargets?.[0]?.name || 'router'}?`}
-  confirmLabel="Update Now"
+  confirmLabel={tr('software.updateNow', 'Update Now')}
   onCancel={() => {
     confirmTargets = null;
   }}
@@ -511,17 +512,17 @@
 >
   {#if confirmTargets}
     <p style="margin:0 0 8px">
-      Selected beacons are updated first, and the Gateway updates last before reloading this tab. All router <span
+      {tr('software.selectedBeaconsAreUpdatedFirst', 'Selected beacons are updated first, and the Gateway updates last before reloading this tab. All router')} <span
         class="mono"
       >
         /etc/config/*
-      </span> settings (Wi-Fi, static IPs, firewall, and mesh rules) stay untouched.
+      </span> {tr('software.settingsWiFiStaticIps', 'settings (Wi-Fi, static IPs, firewall, and mesh rules) stay untouched.')}
     </p>
     <ul style="margin:0;padding-left:18px;font-size:13px">
       {#each confirmTargets as t (t.ip)}
         <li>
           <b>{t.name}</b> ({roleLabel(t.role)}) —
-          <span class="mono">{t.installedVersion || 'installed'} → {t.availableVersion}</span>
+          <span class="mono">{t.installedVersion || tr('common.installed', 'installed')} → {t.availableVersion}</span>
         </li>
       {/each}
     </ul>
@@ -541,9 +542,9 @@
 
 <Modal
   open={!!removeTarget}
-  title="Remove package?"
+  title={tr('software.removePackage', 'Remove package?')}
   message={`Remove "${removeTarget}" from the router?`}
-  confirmLabel="Remove"
+  confirmLabel={tr('common.remove', 'Remove')}
   danger={true}
   onCancel={() => {
     removeTarget = '';

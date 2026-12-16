@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Wireless band → "+ Add SSID" dialog. Applied under the page's rollback confirm (`onApplied`).
   import Modal from '../Modal.svelte';
   import PasswordInput from '../PasswordInput.svelte';
@@ -55,8 +56,8 @@
 
 <Modal
   {open}
-  title="Add another Wi-Fi network (SSID)"
-  confirmLabel="Create SSID"
+  title={tr('wifiAddSsid.addAnotherWiFiNetwork', 'Add another Wi-Fi network (SSID)')}
+  confirmLabel={tr('wifiAddSsid.createSsid', 'Create SSID')}
   {busy}
   confirmDisabled={addInvalid}
   onConfirm={createSsid}
@@ -64,32 +65,32 @@
 >
   <div style="display:grid;gap:10px;margin-bottom:10px">
     <div>
-      <label class="hint" for="ns-ssid">Network name (SSID)</label><input
+      <label class="hint" for="ns-ssid">{tr('extend.hiddenNamePh', 'Network name (SSID)')}</label><input
         id="ns-ssid"
         type="text"
         bind:value={newSsid}
-        placeholder="e.g. Home-IoT"
+        placeholder={tr('wifiAddSsid.eGHomeIot', 'e.g. Home-IoT')}
         style="width:100%"
       />
     </div>
     <div>
-      <label class="hint" for="ns-enc">Security</label><select id="ns-enc" bind:value={newEnc} style="width:100%">
+      <label class="hint" for="ns-enc">{tr('common.security', 'Security')}</label><select id="ns-enc" bind:value={newEnc} style="width:100%">
         {#each addEncs as o (o.v)}<option value={o.v}>{o.label}</option>{/each}
       </select>
     </div>
     {#if newEnc !== 'none' && newEnc !== 'owe'}
       <div>
-        <label class="hint" for="ns-key">Password</label><PasswordInput
+        <label class="hint" for="ns-key">{tr('common.password', 'Password')}</label><PasswordInput
           id="ns-key"
           bind:value={newKey}
           policy={true}
-          placeholder="Minimum 12 characters"
+          placeholder={tr('common.minimum12Characters', 'Minimum 12 characters')}
           style="width:100%"
         />
       </div>
     {/if}
     <label style="display:flex;gap:8px;align-items:center;font-size:13px">
-      <input type="checkbox" bind:checked={newIso} /> Isolate devices from each other
+      <input type="checkbox" bind:checked={newIso} /> {tr('wifiAddSsid.isolateDevicesFromEachOther', 'Isolate devices from each other')}
     </label>
   </div>
 </Modal>

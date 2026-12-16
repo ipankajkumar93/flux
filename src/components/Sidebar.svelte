@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   import { onDestroy, onMount, tick } from 'svelte';
   import Icon from './Icon.svelte';
   import { nav, type NavItem } from '../lib/nav';
@@ -48,7 +49,7 @@
   <div class="nav-backdrop" role="presentation" on:click={onNavigate}></div>
 {/if}
 
-<nav bind:this={navEl} class="sidebar has-glider" class:open aria-label="Main navigation">
+<nav bind:this={navEl} class="sidebar has-glider" class:open aria-label={tr('sidebar.mainNavigation', 'Main navigation')}>
   <span bind:this={gliderEl} class="nav-glider" aria-hidden="true"></span>
   {#each groups as group, ki (ki)}
     <div class="nav-label">{group.label}</div>
@@ -69,7 +70,7 @@
           {#if item.id === 'hub-system' && $pendingUpdateSummary.totalCount > 0}
             <span class="statechip st-sched" style="margin-left:auto;font-size:11px;padding:1px 7px">{$pendingUpdateSummary.totalCount}</span>
           {:else if item.soon}
-            <span class="tag">soon</span>
+            <span class="tag">{tr('sidebar.soon', 'soon')}</span>
           {/if}
         </button>
       {/each}
@@ -77,8 +78,8 @@
   {/each}
 
   <div class="nav-foot">
-    <div class="ver">Flux {version}</div>
-    <div>by <a href="https://pankaj.xyz" target="_blank" rel="noopener">Pankaj Kumar</a></div>
-    <a class="gh" href="https://github.com/ipankajkumar93/flux" target="_blank" rel="noopener"><svg><use href="#i-github" /></svg> GitHub</a>
+    <div class="ver">{tr('sidebar.flux', 'Flux {version}', { version })}</div>
+    <div>{tr('sidebar.by', 'by')} <a href="https://pankaj.xyz" target="_blank" rel="noopener">{tr('sidebar.pankajKumar', 'Pankaj Kumar')}</a></div>
+    <a class="gh" href="https://github.com/ipankajkumar93/flux" target="_blank" rel="noopener"><svg><use href="#i-github" /></svg> {tr('sidebar.github', 'GitHub')}</a>
   </div>
 </nav>

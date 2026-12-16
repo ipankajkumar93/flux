@@ -1,4 +1,5 @@
 // Beacons → Join an existing mesh: the checks that run before a standalone router joins (pure).
+import { tr } from './i18n';
 import { checkBeaconIpConflict, isValidPairingPin, isValidSyncKey, joinSecretKind } from './meshCrypto';
 import { isIpv4 } from './validate';
 import type { ApState } from './apMode';
@@ -36,13 +37,13 @@ export function monitorIpPlan(
   const currentIp = preview?.current_ip || lanIp;
   const changingIp = Boolean(conflictResolved && nextIp && nextIp !== currentIp);
   let problem = '';
-  if (changingIp && !isIpv4(nextIp)) problem = 'Enter a valid IPv4 address for this Monitored AP';
+  if (changingIp && !isIpv4(nextIp)) problem = tr('beaconsJoin.enterAValidIpv4Address', 'Enter a valid IPv4 address for this Monitored AP');
   else if (
     changingIp &&
     preview &&
     checkBeaconIpConflict(nextIp, preview.main_ip, preview.mask, preview.used_ips) !== 'ok'
   ) {
-    problem = 'Choose an unused IP inside the Gateway subnet or separate non-conflicting subnet';
+    problem = tr('beaconsJoin.chooseAnUnusedIpInside', 'Choose an unused IP inside the Gateway subnet or separate non-conflicting subnet');
   }
   return { changingIp, nextIp, problem };
 }

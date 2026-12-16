@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Guest Wi-Fi header: subnet-clash banner, all-bands on/off, active count and Delete SSID.
   import type { GuestNet } from '../../lib/guest';
   import { guestActiveChip } from '../../lib/guestView';
@@ -27,12 +28,12 @@
 {#if subnetClash}
   <div class="caution" style="max-width:720px;margin-bottom:16px;justify-content:space-between;flex-wrap:wrap;gap:12px">
     <span>
-      <b>Subnet conflict:</b> Guest Wi-Fi (<span class="mono">{subnetIp}/24</span>) overlaps
+      <b>{tr('common.subnetConflict', 'Subnet conflict:')}</b> {tr('guestMasterCard.guestWiFi', 'Guest Wi-Fi (')}<span class="mono">{subnetIp}/24</span>{tr('guestMasterCard.overlaps', ') overlaps')}
       <span class="mono">{subnetClash}</span>.
     </span>
     {#if !$session.readOnly && suggestedFreeIp}
       <button class="btn sm primary" type="button" disabled={busy} onclick={onMoveSubnet}>
-        Move to {suggestedFreeIp}/24
+        {tr('guestMasterCard.moveTo24', 'Move to {suggestedFreeIp}/24', { suggestedFreeIp })}
       </button>
     {/if}
   </div>
@@ -45,7 +46,7 @@
       </span>
       <div>
         <h2 style="margin:0;font-size:15.5px;font-weight:700">
-          Guest Wi-Fi <Help text="Turn all guest Wi-Fi networks on or off together." />
+          {tr('common.guestWiFi', 'Guest Wi-Fi')} <Help text={tr('guestMasterCard.turnAllGuestWiFi', 'Turn all guest Wi-Fi networks on or off together.')} />
         </h2>
         <div class="hint" style="margin-top:2px">
           {bandActivitySummary(originals.length ? originals : guests, 'guest Wi-Fi')}
@@ -56,7 +57,7 @@
       <span class="statechip {enabledCount > 0 ? 'st-ok' : 'st-sched'}">
         {guestActiveChip(enabledCount, guests.length)}
       </span>
-      <label class="toggle" aria-label="Enable all guest networks">
+      <label class="toggle" aria-label={tr('guestMasterCard.enableAllGuestNetworks', 'Enable all guest networks')}>
         <input
           type="checkbox"
           checked={enabledCount > 0}
@@ -66,7 +67,7 @@
         <span class="track"></span><span class="knob"></span>
       </label>
       {#if !$session.readOnly}
-        <button class="btn sm danger" type="button" disabled={busy} onclick={onDelete}>Delete SSID</button>
+        <button class="btn sm danger" type="button" disabled={busy} onclick={onDelete}>{tr('common.deleteSsid', 'Delete SSID')}</button>
       {/if}
     </div>
   </div>

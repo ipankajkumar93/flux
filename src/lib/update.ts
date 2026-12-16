@@ -10,6 +10,7 @@
 // where `*` also matches spaces and dashes. The `flux` admin group is therefore
 // root-equivalent (as is its crontab write access); see openwrt/README.md.
 // The feed itself is signed and the router verifies it, exactly as on the command line.
+import { tr } from './i18n';
 import { OPENWRT_LAN_IP, TIMEOUT_MS } from './defaults';
 import { pollUntil } from './poll';
 import { derived, get, writable } from 'svelte/store';
@@ -144,7 +145,7 @@ export async function applyUpdate(
   client: UbusClient = defaultUbusClient
 ): Promise<void> {
   const pm = check.pm;
-  if (!pm) throw new Error('No package manager');
+  if (!pm) throw new Error(tr('update.noPackageManager', 'No package manager'));
   const order = [...check.items].sort((a, b) => Number(a.name === 'flux') - Number(b.name === 'flux'));
   for (const item of order) {
     onStep(`Updating ${item.name} to ${item.to}…`);
@@ -169,7 +170,7 @@ export async function applyUpdate(
     }
     const f = finished as Exec | 'lost' | null;
     const detail = f && f !== 'lost' && f.code !== 0 ? (f.stderr || f.stdout).trim().split('\n').slice(-2).join(' ') : '';
-    if (!done) throw new Error(`${item.name} did not update${detail ? `: ${detail}` : '. Check the router\'s internet connection and try again.'}`);
+    if (!done) throw new Error(tr('update.didNotUpdate', '{name} did not update{v}', { name: item.name, v: detail ? `: ${detail}` : '. Check the router\'s internet connection and try again.' }));
   }
 }
 
@@ -254,7 +255,7 @@ export async function refreshFluxUpdateCheck(opts: { skipFleetSync?: boolean } =
       backoffUntil = Date.now() + 30 * 60 * 1000;
       fluxUpdateState.update((s) => ({ ...s, checking: false, error: 'Could not check for updates.' }));
       autoScheduleHook?.();
-      throw new Error('Could not check for updates.');
+      throw new Error(tr('update.couldNotCheckForUpdates', 'Could not check for updates.'));
     } finally {
       inFlightCheck = null;
     }
@@ -269,7 +270,7 @@ export async function checkAndApplyLatestUpdate(
   onStep('Checking for latest Flux update…');
   const latest = await refreshFluxUpdateCheck();
   if (latest.problem) throw new Error(latest.problem);
-  if (latest.feed === false) throw new Error('The Flux package feed is not configured on this router yet.');
+  if (latest.feed === false) throw new Error(tr('update.theFluxPackageFeedIs', 'The Flux package feed is not configured on this router yet.'));
   if (!latest.items.length) return { updated: false, check: latest };
   await applyUpdate(latest, onStep);
   const doneCheck: UpdateCheck = {
@@ -664,7 +665,7 @@ export async function applyFleetUpdates(
             beaconSucceeded.push(b.ip);
           } catch (e) {
             if (attempted) attemptedFailed.push(b.name);
-            beaconFailed.push({ ip: b.ip, name: b.name, error: errorText(e, 'Update failed') });
+            beaconFailed.push({ ip: b.ip, name: b.name, error: errorText(e, tr('update.updateFailed', 'Update failed')) });
           }
         })
       );
@@ -691,7 +692,7 @@ export async function applyFleetUpdates(
         });
         gatewayUpdated = res.updated;
       } catch (e) {
-        gatewayError = errorText(e, 'Gateway update failed');
+        gatewayError = errorText(e, tr('update.gatewayUpdateFailed', 'Gateway update failed'));
       }
     }
 

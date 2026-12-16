@@ -8,7 +8,7 @@ import { nav } from '../src/lib/nav';
 import { mockCall } from '../src/lib/mockUbus';
 import meshPlugin from '../public/plugins/mesh/mesh.js';
 import { ensureBrowserShims } from './helpers/mockRouter';
-import { readSource } from './helpers/source';
+import { readSource, readUi } from './helpers/source';
 
 test('plugins.ts skips hub-embedded plugins in buildNav, merges external plugins, and ignores 404 manifest', async () => {
   ensureBrowserShims();
@@ -548,7 +548,7 @@ test('mesh.js Smart Wi-Fi & Roaming configures usteer (primary), falls back to d
 
 test('Mesh Wi-Fi page shows one "Where to verify in LuCI" section', () => {
   // The plugin renders its own section; the host page's only appears when the plugin is not loaded.
-  const src = readFileSync(join(process.cwd(), 'src/screens/Mesh.svelte'), 'utf8');
+  const src = readUi('src/screens/Mesh.svelte');
   const elseAt = src.indexOf('{:else}');
   const endAt = src.indexOf('{/if}');
   const mapAt = src.indexOf('<LuciMap ');

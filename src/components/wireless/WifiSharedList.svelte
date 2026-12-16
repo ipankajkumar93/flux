@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Wireless → All Bands → "Active on All Bands": share QR, edit or delete a Wi-Fi name on every band.
   // Each change is applied under the page's rollback confirm (`onApplied`).
   import Icon from '../Icon.svelte';
@@ -51,7 +52,7 @@
   async function saveEditShared() {
     const nextName = editSharedSsid.trim();
     if (!isSsidValid(nextName)) {
-      toast('Wi-Fi name must be 1–32 bytes', 'error');
+      toast(tr('wifiSharedList.wiFiNameMustBe', 'Wi-Fi name must be 1–32 bytes'), 'error');
       return;
     }
     const bad = keyProblem(editSharedEnc, editSharedKey);
@@ -79,7 +80,7 @@
       deleteSharedTarget = '';
       await onApplied('Removed shared Wi-Fi from all bands', false);
     } catch {
-      toast('Could not remove shared Wi-Fi network', 'error');
+      toast(tr('wifiSharedList.couldNotRemoveSharedWi', 'Could not remove shared Wi-Fi network'), 'error');
     } finally {
       busy = false;
     }
@@ -89,8 +90,8 @@
 {#if sharedSsids.length}
   <div class="panel" style="max-width:820px">
     <div class="panel-h">
-      <h2>Active on All Bands <span class="cnt-pill">{sharedSsids.length}</span></h2>
-      {#if managedByGateway}<span class="statechip st-ok">Managed by Gateway</span>{/if}
+      <h2>{tr('wifiSharedList.activeOnAllBands', 'Active on All Bands')} <span class="cnt-pill">{sharedSsids.length}</span></h2>
+      {#if managedByGateway}<span class="statechip st-ok">{tr('common.managedByGateway', 'Managed by Gateway')}</span>{/if}
     </div>
     <div class="panel-b">
       {#each sharedSsids as sh (sh.ssid)}
@@ -101,12 +102,12 @@
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button class="btn sm" type="button" onclick={() => (syncQrTarget = sh)}>
-              <Icon name="i-qr" size={14} /> Share QR
+              <Icon name="i-qr" size={14} /> {tr('common.shareQr', 'Share QR')}
             </button>
             {#if !$session.readOnly && !managedByGateway}
-              <button class="btn sm" type="button" onclick={() => openEditShared(sh)}>Edit</button>
+              <button class="btn sm" type="button" onclick={() => openEditShared(sh)}>{tr('common.edit', 'Edit')}</button>
               <button class="btn sm danger" type="button" onclick={() => (deleteSharedTarget = sh.ssid)}>
-                Delete SSID
+                {tr('common.deleteSsid', 'Delete SSID')}
               </button>
             {/if}
           </div>
@@ -118,8 +119,8 @@
 
 <Modal
   open={!!syncQrTarget}
-  title="Join Shared Wi-Fi via QR Code"
-  confirmLabel="Done"
+  title={tr('wifiSharedList.joinSharedWiFiVia', 'Join Shared Wi-Fi via QR Code')}
+  confirmLabel={tr('common.done', 'Done')}
   onConfirm={() => {
     syncQrTarget = null;
   }}
@@ -132,15 +133,15 @@
         label={`Wi-Fi QR code for ${syncQrTarget.ssid}`}
       />
       <div class="mono" style="font-size:13px;font-weight:700">{syncQrTarget.ssid}</div>
-      <div class="hint">Point a phone camera at this code to connect automatically.</div>
+      <div class="hint">{tr('wifiSharedList.pointAPhoneCameraAt', 'Point a phone camera at this code to connect automatically.')}</div>
     </div>
   {/if}
 </Modal>
 
 <Modal
   open={!!editSharedOrig}
-  title="Edit '{editSharedOrig}' on all bands"
-  confirmLabel="Save on all bands"
+  title={tr('wifiSharedList.editOnAllBands', 'Edit \'{editSharedOrig}\' on all bands', { editSharedOrig })}
+  confirmLabel={tr('wifiSharedList.saveOnAllBands', 'Save on all bands')}
   {busy}
   confirmDisabled={editSharedInvalid}
   onConfirm={saveEditShared}
@@ -148,7 +149,7 @@
 >
   <div style="display:grid;gap:10px;margin-bottom:10px">
     <div>
-      <label class="hint" for="es-ssid">Network name (SSID)</label><input
+      <label class="hint" for="es-ssid">{tr('extend.hiddenNamePh', 'Network name (SSID)')}</label><input
         id="es-ssid"
         type="text"
         bind:value={editSharedSsid}
@@ -156,7 +157,7 @@
       />
     </div>
     <div>
-      <label class="hint" for="es-enc">Security</label><select
+      <label class="hint" for="es-enc">{tr('common.security', 'Security')}</label><select
         id="es-enc"
         bind:value={editSharedEnc}
         style="width:100%"
@@ -166,7 +167,7 @@
     </div>
     {#if editSharedEnc !== 'none' && editSharedEnc !== 'owe'}
       <div>
-        <label class="hint" for="es-key">Password</label><PasswordInput
+        <label class="hint" for="es-key">{tr('common.password', 'Password')}</label><PasswordInput
           id="es-key"
           bind:value={editSharedKey}
           policy={true}
@@ -179,9 +180,9 @@
 
 <Modal
   open={!!deleteSharedTarget}
-  title="Delete shared Wi-Fi from all bands?"
-  message="This removes {deleteSharedTarget} from every band while keeping your other Wi-Fi networks untouched."
-  confirmLabel="Delete from all bands"
+  title={tr('wifiSharedList.deleteSharedWiFiFrom', 'Delete shared Wi-Fi from all bands?')}
+  message={tr('wifiSharedList.thisRemovesFromEveryBand', 'This removes {deleteSharedTarget} from every band while keeping your other Wi-Fi networks untouched.', { deleteSharedTarget })}
+  confirmLabel={tr('wifiSharedList.deleteFromAllBands', 'Delete from all bands')}
   danger={true}
   {busy}
   onConfirm={confirmDeleteShared}

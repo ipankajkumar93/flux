@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Overview detail for a selected Beacon (Adopted or Monitored AP): mode, backhaul, devices, session.
   import Icon from '../Icon.svelte';
   import { formatPortSpeed } from '../../lib/net';
@@ -21,22 +22,22 @@
 </div>
 <div class="ro-box" style="width:100%">
   <div class="ro-row">
-    <span class="ro-tag">Mode</span><span class="ro-val">
-      {node.mode === 'monitor' ? 'Monitored AP' : 'Adopted AP'}
+    <span class="ro-tag">{tr('common.mode', 'Mode')}</span><span class="ro-val">
+      {node.mode === 'monitor' ? tr('common.monitoredAp', 'Monitored AP') : tr('common.adoptedAp', 'Adopted AP')}
     </span>
   </div>
   <div class="ro-row">
-    <span class="ro-tag">Backhaul</span><span class="ro-val">{beaconBackhaulText(node, formatPortSpeed)}</span>
+    <span class="ro-tag">{tr('overviewDetailBeacon.backhaul', 'Backhaul')}</span><span class="ro-val">{beaconBackhaulText(node, formatPortSpeed)}</span>
   </div>
   <div class="ro-row">
-    <span class="ro-tag">Devices</span><span class="ro-val mono">
+    <span class="ro-tag">{tr('common.devices', 'Devices')}</span><span class="ro-val mono">
       {node.clientCount}
-      {node.authenticated ? 'verified on AP' : 'estimated'}
+      {node.authenticated ? tr('overviewDetailBeacon.verifiedOnAp', 'verified on AP') : tr('overviewDetailBeacon.estimated', 'estimated')}
     </span>
   </div>
   <div class="ro-row">
-    <span class="ro-tag">Beacon session</span><span class="ro-val">
-      {node.authenticated ? 'Signed in' : 'Not signed in'}
+    <span class="ro-tag">{tr('overviewDetailBeacon.beaconSession', 'Beacon session')}</span><span class="ro-val">
+      {node.authenticated ? tr('overviewDetailBeacon.signedIn', 'Signed in') : tr('overviewDetailBeacon.notSignedIn', 'Not signed in')}
     </span>
   </div>
 </div>
@@ -49,7 +50,7 @@
       go('beacons');
     }}
   >
-    Manage Beacon
+    {tr('overviewDetailBeacon.manageBeacon', 'Manage Beacon')}
   </button>
   <button
     class="btn"
@@ -59,6 +60,6 @@
       go('devices');
     }}
   >
-    View Devices
+    {tr('overviewDetailBeacon.viewDevices', 'View Devices')}
   </button>
 </div>

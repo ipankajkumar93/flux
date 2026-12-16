@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Monitoring & storage options: persistence, connectivity probe, automated speed test schedule.
   import { PROBE_HOST } from '../../lib/defaults';
   import { t } from '../../lib/i18n';
@@ -25,17 +26,17 @@
 
 <div class="panel" style="max-width:780px">
   <div class="panel-h">
-    <h2>Monitoring &amp; Storage Options</h2>
+    <h2>{tr('monitorSettings.monitoringStorageOptions', 'Monitoring & Storage Options')}</h2>
     <div style="display:flex;align-items:center;gap:10px;margin-left:auto;flex-wrap:wrap">
       <span class="hint" style="font-size:12.5px">
-        Save across reboots <Help
-          text="Off (default): logs stay in RAM (/tmp) with zero storage wear. On: mirrors the latest 50 downtime &amp; speed entries to /etc/flux/ when states change."
+        {tr('monitorSettings.saveAcrossReboots', 'Save across reboots')} <Help
+          text={tr('monitorSettings.offDefaultLogsStayIn', 'Off (default): logs stay in RAM (/tmp) with zero storage wear. On: mirrors the latest 50 downtime & speed entries to /etc/flux/ when states change.')}
         />
       </span>
       <span class="statechip {cfg.persistFlash ? 'st-sched' : 'st-ok'}">
-        {cfg.persistFlash ? 'Saved to storage' : 'RAM-only'}
+        {cfg.persistFlash ? tr('monitorSettings.savedToStorage', 'Saved to storage') : tr('monitorSettings.ramOnly', 'RAM-only')}
       </span>
-      <label class="toggle" aria-label="Save logs across reboots">
+      <label class="toggle" aria-label={tr('monitorSettings.saveLogsAcrossReboots', 'Save logs across reboots')}>
         <input type="checkbox" bind:checked={cfg.persistFlash} disabled={$session.readOnly} /><span class="track"
         ></span><span class="knob"></span>
       </label>
@@ -44,8 +45,8 @@
   <div class="panel-b">
     <div class="form-row">
       <div class="lbl">
-        Active connectivity probe<Help
-          text="Pings an upstream target on a cron schedule to detect ISP outages even when your Ethernet/fiber link stays physically up. Logs state changes only."
+        {tr('monitorSettings.activeConnectivityProbe', 'Active connectivity probe')}<Help
+          text={tr('monitorSettings.pingsAnUpstreamTargetOn', 'Pings an upstream target on a cron schedule to detect ISP outages even when your Ethernet/fiber link stays physically up. Logs state changes only.')}
         />
       </div>
       <div class="ctl">
@@ -65,19 +66,19 @@
 
     {#if cfg.probeEnabled}
       <div class="form-row">
-        <div class="lbl">Probe interval</div>
+        <div class="lbl">{tr('monitorSettings.probeInterval', 'Probe interval')}</div>
         <div class="ctl">
           <select bind:value={cfg.probeIntervalMin} disabled={$session.readOnly}>
-            <option value={1}>Every 1 minute</option>
-            <option value={5}>Every 5 minutes (recommended)</option>
-            <option value={15}>Every 15 minutes</option>
-            <option value={60}>Every hour</option>
+            <option value={1}>{tr('monitorSettings.every1Minute', 'Every 1 minute')}</option>
+            <option value={5}>{tr('monitorSettings.every5MinutesRecommended', 'Every 5 minutes (recommended)')}</option>
+            <option value={15}>{tr('monitorSettings.every15Minutes', 'Every 15 minutes')}</option>
+            <option value={60}>{tr('monitorSettings.everyHour', 'Every hour')}</option>
           </select>
         </div>
       </div>
       <div class="form-row">
         <div class="lbl">
-          Probe target<Help text="Public IP or hostname pinged by the router to verify internet reachability." />
+          {tr('monitorSettings.probeTarget', 'Probe target')}<Help text={tr('monitorSettings.publicIpOrHostnamePinged', 'Public IP or hostname pinged by the router to verify internet reachability.')} />
         </div>
         <div class="ctl">
           <input
@@ -93,12 +94,12 @@
 
     <div class="form-row" style={cfg.speedCron === 'off' ? 'border:0' : ''}>
       <div class="lbl">
-        Automated speed test<Help
-          text="Optionally run speed tests automatically on a cron schedule using your selected engine (consumes data and router CPU briefly)."
+        {tr('monitorSettings.automatedSpeedTest', 'Automated speed test')}<Help
+          text={tr('monitorSettings.optionallyRunSpeedTestsAutomatically', 'Optionally run speed tests automatically on a cron schedule using your selected engine (consumes data and router CPU briefly).')}
         />
       </div>
       <div class="ctl">
-        <label class="toggle" aria-label="Enable automated speed test schedule">
+        <label class="toggle" aria-label={tr('monitorSettings.enableAutomatedSpeedTestSchedule', 'Enable automated speed test schedule')}>
           <input
             type="checkbox"
             checked={cfg.speedCron !== 'off'}
@@ -111,7 +112,7 @@
 
     {#if cfg.speedCron !== 'off'}
       <div class="form-row" style="border:0">
-        <div class="lbl">Schedule</div>
+        <div class="lbl">{tr('monitorSettings.schedule', 'Schedule')}</div>
         <div class="ctl" style="flex-wrap:wrap;gap:8px">
           <select
             bind:value={cfg.speedCron}
@@ -120,14 +121,14 @@
             }}
             disabled={$session.readOnly}
           >
-            <option value="hourly">Hourly</option>
-            <option value="every6h">Every 6 hours</option>
-            <option value="every12h">Every 12 hours</option>
-            <option value="daily">Every 24 hours (daily)</option>
-            <option value="weekly">Weekly (Sunday)</option>
+            <option value="hourly">{tr('monitorSettings.hourly', 'Hourly')}</option>
+            <option value="every6h">{tr('monitorSettings.every6Hours', 'Every 6 hours')}</option>
+            <option value="every12h">{tr('monitorSettings.every12Hours', 'Every 12 hours')}</option>
+            <option value="daily">{tr('monitorSettings.every24HoursDaily', 'Every 24 hours (daily)')}</option>
+            <option value="weekly">{tr('monitorSettings.weeklySunday', 'Weekly (Sunday)')}</option>
           </select>
           {#if cfg.speedCron === 'daily' || cfg.speedCron === 'weekly'}
-            <span class="hint">at</span>
+            <span class="hint">{tr('monitorSettings.at', 'at')}</span>
             <input
               type="time"
               value={cfg.speedCronTime || DEFAULT_CRON_TIME}
@@ -135,7 +136,7 @@
                 cfg.speedCronTime = e.currentTarget.value || DEFAULT_CRON_TIME;
               }}
               disabled={$session.readOnly}
-              aria-label="Scheduled speed test time"
+              aria-label={tr('monitorSettings.scheduledSpeedTestTime', 'Scheduled speed test time')}
             />
           {/if}
         </div>
@@ -145,7 +146,7 @@
     {#if !$session.readOnly}
       <div class="form-actions">
         <button class="btn primary" type="button" onclick={onSave} disabled={!dirty || busy}>
-          {busy ? 'Saving…' : 'Save settings'}
+          {busy ? tr('common.saving', 'Saving…') : tr('monitorSettings.saveSettings', 'Save settings')}
         </button>
       </div>
     {/if}

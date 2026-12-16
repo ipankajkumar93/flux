@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Segment wizard step 1: what the network is for (new segments only) and its name.
   import Icon from '../Icon.svelte';
   import { PRESET_DEFAULTS, SEGMENT_NAME_MAX, type Segment, type SegmentPreset } from '../../lib/segmentsModel';
@@ -15,7 +16,7 @@
 </script>
 
 {#if !isEdit}
-  <div class="sw-label">What will this network be used for?</div>
+  <div class="sw-label">{tr('swPurposeStep.whatWillThisNetworkBe', 'What will this network be used for?')}</div>
   <div class="sw-presets">
     {#each PRESET_ORDER as key (key)}
       {@const p = PRESET_DEFAULTS[key]}
@@ -33,18 +34,18 @@
 
 <div class="sw-field-row">
   <label class="sw-field">
-    <span>Network Name</span>
+    <span>{tr('swPurposeStep.networkName', 'Network Name')}</span>
     <input
       type="text"
       value={form.name}
       maxlength={SEGMENT_NAME_MAX}
       aria-describedby="sw-name-count"
       oninput={(e) => onNameInput((e.target as HTMLInputElement).value)}
-      placeholder="e.g. IoT, Guest, Cameras"
+      placeholder={tr('swPurposeStep.eGIotGuestCameras', 'e.g. IoT, Guest, Cameras')}
     />
     <small id="sw-name-count" class="sw-count" class:max={form.name.length >= SEGMENT_NAME_MAX} aria-live="polite">
       {#if form.name.length >= SEGMENT_NAME_MAX}
-        Maximum {SEGMENT_NAME_MAX} characters reached
+        {tr('swPurposeStep.maximumCharactersReached', 'Maximum {SEGMENT_NAME_MAX} characters reached', { SEGMENT_NAME_MAX })}
       {:else}
         {form.name.length}/{SEGMENT_NAME_MAX}
       {/if}
@@ -59,7 +60,7 @@
     text-align: right;
   }
   .sw-count.max {
-    color: var(--warn);
+    color: var(--warn-text);
     font-weight: 600;
   }
   .sw-presets {

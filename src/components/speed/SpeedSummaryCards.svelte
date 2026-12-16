@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Internet availability and latest speed test cards.
   import { formatDuration, type DowntimeSummary, type MonitorSnapshot } from '../../lib/monitor';
   import { fmtTs } from '../../lib/speedUptimeView';
@@ -20,10 +21,10 @@
     <div class="hcard-top">
       <div class="hcard-id">
         <span class="hcard-ic {online ? 'tone-good' : 'tone-crit'}"><Icon name="i-wan" size={18} /></span>
-        <span class="hcard-title">Internet Availability</span>
+        <span class="hcard-title">{tr('speedSummaryCards.internetAvailability', 'Internet Availability')}</span>
       </div>
       <span class="statechip {online ? 'st-ok' : 'st-paused'}">
-        {online ? 'Online' : 'Offline'}
+        {online ? tr('common.online', 'Online') : tr('common.offline', 'Offline')}
       </span>
     </div>
     <div>
@@ -33,7 +34,7 @@
         </span>
       </div>
       <div class="hcard-sub" style="margin-top:4px">
-        {summary.outageCount} outage{summary.outageCount === 1 ? '' : 's'} logged
+        {tr('speedSummaryCards.outageLogged', '{outageCount} outage{v} logged', { outageCount: summary.outageCount, v: summary.outageCount === 1 ? '' : 's' })}
       </div>
     </div>
     <div class="hcard-foot">
@@ -49,20 +50,20 @@
     <div class="hcard-top">
       <div class="hcard-id">
         <span class="hcard-ic tone-violet"><Icon name="i-qos" size={18} /></span>
-        <span class="hcard-title">Latest Speed Test</span>
+        <span class="hcard-title">{tr('speedSummaryCards.latestSpeedTest', 'Latest Speed Test')}</span>
       </div>
       <span class="chip mono" style="margin:0">
-        {latestSpeed ? latestSpeed.backend : (snap.preferredBackend ?? 'no tool')}
+        {latestSpeed ? latestSpeed.backend : (snap.preferredBackend ?? tr('speedSummaryCards.noTool', 'no tool'))}
       </span>
     </div>
     <div class="hcard-split">
       <div class="hcard-stat down">
-        <div class="sk">Download</div>
-        <div class="sv mono">{latestSpeed ? latestSpeed.downMbps.toFixed(1) : '—'}<small>Mbps</small></div>
+        <div class="sk">{tr('common.download', 'Download')}</div>
+        <div class="sv mono">{latestSpeed ? latestSpeed.downMbps.toFixed(1) : '—'}<small>{tr('common.mbps', 'Mbps')}</small></div>
       </div>
       <div class="hcard-stat up">
-        <div class="sk">Upload</div>
-        <div class="sv mono">{latestSpeed ? latestSpeed.upMbps.toFixed(1) : '—'}<small>Mbps</small></div>
+        <div class="sk">{tr('common.upload', 'Upload')}</div>
+        <div class="sv mono">{latestSpeed ? latestSpeed.upMbps.toFixed(1) : '—'}<small>{tr('common.mbps', 'Mbps')}</small></div>
       </div>
     </div>
     <div class="hcard-foot">
@@ -72,7 +73,7 @@
             ? `Loaded latency ${latestSpeed.loadedPingMs.toFixed(1)} ms`
             : `Ping ${latestSpeed.pingMs.toFixed(1)} ms`} · {fmtTs(latestSpeed.ts)}
         {:else}
-          Run a speed test to establish a baseline
+          {tr('speedSummaryCards.runASpeedTestTo', 'Run a speed test to establish a baseline')}
         {/if}
       </span>
     </div>

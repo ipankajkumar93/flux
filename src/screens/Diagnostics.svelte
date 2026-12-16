@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   import { errorText } from '../lib/errors';
   import { DIAG_TARGETS, TIMEOUT_MS } from '../lib/defaults';
   import { pageMeta } from '../lib/stores';
@@ -64,7 +65,7 @@
   async function run() {
     const t = target.trim();
     if (!isHostnameOrIp(t)) {
-      toast('Enter a valid hostname or IP address (no spaces or special characters)', 'error');
+      toast(tr('diagnostics.enterAValidHostnameOr', 'Enter a valid hostname or IP address (no spaces or special characters)'), 'error');
       return;
     }
     busy = true;
@@ -88,13 +89,13 @@
           lastErr = err;
         }
       }
-      if (!r) throw lastErr ?? new Error('Tool not installed or not permitted in rpcd ACL');
+      if (!r) throw lastErr ?? new Error(tr('diagnostics.toolNotInstalledOrNot', 'Tool not installed or not permitted in rpcd ACL'));
       exitCode = r.code ?? -1; // no exit status is not success
       output = [r.stdout, r.stderr].filter(Boolean).join('\n').trim() || 'Completed with no output.';
     } catch (e) {
       exitCode = 1;
-      output = `Could not run ${tool}: ${errorText(e, 'command unavailable')}`;
-      toast(`${tool} failed`, 'error');
+      output = `Could not run ${tool}: ${errorText(e, tr('diagnostics.commandUnavailable', 'command unavailable'))}`;
+      toast(tr('diagnostics.failed', '{tool} failed', { tool }), 'error');
     } finally {
       busy = false;
     }
@@ -105,14 +106,14 @@
   <div>
     <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
-    <p>Test internet reachability, trace network hops, and check DNS resolution directly from your router.</p>
+    <p>{tr('diagnostics.testInternetReachabilityTraceNetwork', 'Test internet reachability, trace network hops, and check DNS resolution directly from your router.')}</p>
   </div>
 </div>
 
-<div class="seg" role="tablist" aria-label="Diagnostic tool">
-  <button type="button" role="tab" aria-selected={tool === 'ping'} class:active={tool === 'ping'} on:click={() => selectTool('ping')}>Ping</button>
-  <button type="button" role="tab" aria-selected={tool === 'traceroute'} class:active={tool === 'traceroute'} on:click={() => selectTool('traceroute')}>Traceroute</button>
-  <button type="button" role="tab" aria-selected={tool === 'nslookup'} class:active={tool === 'nslookup'} on:click={() => selectTool('nslookup')}>DNS Lookup</button>
+<div class="seg" role="tablist" aria-label={tr('diagnostics.diagnosticTool', 'Diagnostic tool')}>
+  <button type="button" role="tab" aria-selected={tool === 'ping'} class:active={tool === 'ping'} on:click={() => selectTool('ping')}>{tr('diagnostics.ping', 'Ping')}</button>
+  <button type="button" role="tab" aria-selected={tool === 'traceroute'} class:active={tool === 'traceroute'} on:click={() => selectTool('traceroute')}>{tr('diagnostics.traceroute', 'Traceroute')}</button>
+  <button type="button" role="tab" aria-selected={tool === 'nslookup'} class:active={tool === 'nslookup'} on:click={() => selectTool('nslookup')}>{tr('diagnostics.dnsLookup', 'DNS Lookup')}</button>
 </div>
 
 <div class="panel" style="max-width:780px">
@@ -123,13 +124,13 @@
         <p class="hint" style="margin:0 0 10px">{meta.desc}</p>
 
         <div class="form-row">
-          <div class="lbl">{meta.label}<Help text="Validated strictly against safe hostname/IP characters before running on the router." /></div>
+          <div class="lbl">{meta.label}<Help text={tr('diagnostics.validatedStrictlyAgainstSafeHostname', 'Validated strictly against safe hostname/IP characters before running on the router.')} /></div>
           <div class="ctl" style="flex-direction:column;align-items:stretch;gap:8px;width:100%">
             <div style="display:flex;gap:10px;flex-wrap:wrap">
               <input type="text" class="mono" bind:value={target} placeholder={meta.placeholder} style="flex:1 1 180px;min-width:0"
                 disabled={busy}
                 on:keydown={(e) => { if (e.key === 'Enter') run(); }} />
-              <button class="btn primary" type="button" on:click={run} disabled={busy || !target.trim()}>{busy ? 'Running…' : meta.cta}</button>
+              <button class="btn primary" type="button" on:click={run} disabled={busy || !target.trim()}>{busy ? tr('diagnostics.running', 'Running…') : meta.cta}</button>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap">
               {#each meta.presets as p, ki (ki)}
@@ -143,9 +144,9 @@
 
     {#if output}
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
-        <span class="hint">Output</span>
+        <span class="hint">{tr('diagnostics.output', 'Output')}</span>
         {#if exitCode !== null}
-          <span class="statechip {exitCode === 0 ? 'st-ok' : 'st-paused'}">{exitCode === 0 ? 'Success' : `Exit ${exitCode}`}</span>
+          <span class="statechip {exitCode === 0 ? 'st-ok' : 'st-paused'}">{exitCode === 0 ? tr('diagnostics.success', 'Success') : `Exit ${exitCode}`}</span>
         {/if}
       </div>
       <pre class="diag-out mono">{output}</pre>

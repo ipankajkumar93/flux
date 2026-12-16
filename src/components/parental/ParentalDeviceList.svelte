@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Parental Controls device list: search, limited devices first, AP and limit badges per device.
   import { getDeviceStatusBadges } from '../../lib/devices';
   import { apRoleClass, type FleetBeaconNode } from '../../lib/fleet';
@@ -35,7 +36,7 @@
 <div class="panel">
   <div class="panel-h">
     <h2>
-      Devices <span class="cnt-pill">
+      {tr('common.devices', 'Devices')} <span class="cnt-pill">
         {filtered.length}{#if filtered.length !== clients.length}
           / {clients.length}{/if}
       </span>
@@ -48,8 +49,8 @@
         style="width:100%;max-width:100%;margin:0"
         type="search"
         bind:value={query}
-        placeholder="Search device, IP, or MAC…"
-        aria-label="Search devices"
+        placeholder={tr('parentalDeviceList.searchDeviceIpOrMac', 'Search device, IP, or MAC…')}
+        aria-label={tr('parentalDeviceList.searchDevices', 'Search devices')}
       />
     </div>
   {/if}
@@ -80,12 +81,12 @@
           {/if}
         </span>
         {#if !rowBadges.length}
-          <span class="statechip st-ok">Allowed</span>
+          <span class="statechip st-ok">{tr('parentalDeviceList.allowed', 'Allowed')}</span>
         {/if}
       </button>
     {/each}
-    {#if !clients.length}<p class="hint">No devices seen yet.</p>
-    {:else if !filtered.length}<p class="hint">No devices match “{query}”.</p>{/if}
+    {#if !clients.length}<p class="hint">{tr('parentalDeviceList.noDevicesSeenYet', 'No devices seen yet.')}</p>
+    {:else if !filtered.length}<p class="hint">{tr('parentalDeviceList.noDevicesMatch', 'No devices match “{query}”.', { query })}</p>{/if}
   </div>
 </div>
 

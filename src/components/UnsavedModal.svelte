@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
+  import { dialogFocus } from '../lib/a11y';
   import { onDestroy } from 'svelte';
   import Icon from './Icon.svelte';
   import { portal } from '../lib/uiMotion';
@@ -32,17 +34,17 @@
     use:portal
     on:click={(e) => { if (e.target === e.currentTarget && !$unsavedPrompt.busy) cancelUnsavedPrompt(); }}
   >
-    <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="unsaved-title">
+    <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="unsaved-title" use:dialogFocus>
       <div class="un-head">
         <span class="hcard-ic tone-warn" aria-hidden="true"><Icon name="i-warn" size={18} /></span>
-        <h3 id="unsaved-title">Unsaved changes</h3>
+        <h3 id="unsaved-title">{tr('unsavedModal.unsavedChanges', 'Unsaved changes')}</h3>
       </div>
       <p>{labelText}</p>
       <div class="row">
-        <button class="btn" type="button" on:click={cancelUnsavedPrompt} disabled={$unsavedPrompt.busy}>Cancel</button>
-        <button class="btn danger" type="button" on:click={discardAndProceed} disabled={$unsavedPrompt.busy}>Discard</button>
+        <button class="btn" type="button" on:click={cancelUnsavedPrompt} disabled={$unsavedPrompt.busy}>{tr('common.cancel', 'Cancel')}</button>
+        <button class="btn danger" type="button" on:click={discardAndProceed} disabled={$unsavedPrompt.busy}>{tr('common.discard', 'Discard')}</button>
         <button class="btn primary" type="button" on:click={() => { void saveAndProceed(); }} disabled={$unsavedPrompt.busy}>
-          {$unsavedPrompt.busy ? 'Saving…' : 'Save'}
+          {$unsavedPrompt.busy ? tr('common.saving', 'Saving…') : tr('common.save', 'Save')}
         </button>
       </div>
     </div>

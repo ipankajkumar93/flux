@@ -3,6 +3,7 @@
 //   - nlbwmon  -> per-device (per-host) usage for the current period
 // Both are read via file.exec (JSON output) and parsed here. Missing tool =>
 // installed:false and the screen shows an "install X" card.
+import { tr } from './i18n';
 import { call, findExternalUciChanges, uciAdd, uciApply, uciDelete, uciRevert, uciSet } from './ubus';
 import { getWan, getClients, type Client } from './net';
 import { isIfname } from './validate';
@@ -224,17 +225,17 @@ export async function loadVnstat(): Promise<VnstatData> {
 export async function configureVnstatInterfaces(interfaces: string[]): Promise<void> {
   const clean = [...new Set(interfaces.map((i) => i.trim()).filter(Boolean))];
   if (!clean.length) {
-    throw new Error('Select at least one network interface to monitor.');
+    throw new Error(tr('history.selectAtLeastOneNetwork', 'Select at least one network interface to monitor.'));
   }
   for (const iface of clean) {
     if (!isIfname(iface) || iface === 'lo') {
-      throw new Error(`Invalid interface name "${iface}".`);
+      throw new Error(tr('history.invalidInterfaceName', 'Invalid interface name "{iface}".', { iface }));
     }
   }
 
   const ext = await findExternalUciChanges(['vnstat']);
   if (Object.keys(ext).length > 0) {
-    throw new Error('Pending LuCI changes exist in /etc/config/vnstat. Review or discard them before updating monitoring.');
+    throw new Error(tr('history.pendingLuciChangesExistIn', 'Pending LuCI changes exist in /etc/config/vnstat. Review or discard them before updating monitoring.'));
   }
 
   try {

@@ -33,6 +33,7 @@
 </script>
 
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   // Devices: every device on the network with static IP, block, kick and wake. This file loads and
   // polls the list; src/components/devices/ renders it, src/lib/devicesView.ts holds the filters.
   import { OPENWRT_LAN_IP } from '../lib/defaults';
@@ -159,7 +160,7 @@
         ...limits
       });
     } catch {
-      if (!silent) error = 'Could not read the device list from the router.';
+      if (!silent) error = tr('devices.couldNotReadTheDevice', 'Could not read the device list from the router.');
     } finally {
       if (!silent) loading = false;
       refreshing = false;
@@ -361,10 +362,10 @@
   <div>
     <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
-    <p>Everything on your network. Give a device a static IP, block its internet, disconnect it, or wake it up.</p>
+    <p>{tr('devices.everythingOnYourNetworkGive', 'Everything on your network. Give a device a static IP, block its internet, disconnect it, or wake it up.')}</p>
   </div>
   {#if !$session.readOnly}
-    <button class="btn primary" onclick={() => (showAdd = true)}>+ Add static device</button>
+    <button class="btn primary" onclick={() => (showAdd = true)}>{tr('devices.addStaticDevice', '+ Add static device')}</button>
   {/if}
 </div>
 
@@ -379,8 +380,8 @@
 {:else if error}
   <div class="panel">
     <div class="panel-b" style="text-align:center;padding:40px">
-      <p style="color:var(--crit);margin:0 0 14px">{error}</p>
-      <button class="btn primary" onclick={() => void load()}>Retry</button>
+      <p style="color:var(--crit-text);margin:0 0 14px">{error}</p>
+      <button class="btn primary" onclick={() => void load()}>{tr('common.retry', 'Retry')}</button>
     </div>
   </div>
 {:else}
@@ -392,25 +393,25 @@
 
   <div class="panel">
     <div class="panel-h" style="flex-wrap:wrap;gap:10px">
-      <h2>
-        Connected &amp; known devices
+      <h2 class="dev-head-l">
+        {tr('devices.connectedKnownDevices', 'Connected & known devices')}
         <span class="cnt-pill">
           {filtered.length}{#if filtered.length !== rows.length}
             / {rows.length}{/if}
         </span>
       </h2>
       <input
-        class="tsearch"
+        class="tsearch dev-search"
         type="search"
         bind:value={query}
-        placeholder="Search name, IP, MAC, AP…"
-        aria-label="Search devices"
+        placeholder={tr('devices.searchNameIpMacAp', 'Search name, IP, MAC, AP…')}
+        aria-label={tr('devices.searchDevices', 'Search devices')}
       />
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        <button class="btn sm" type="button" disabled={refreshing} onclick={() => load(true)}>
-          <span class="spin-ic" class:spinning={refreshing}><Icon name="i-refresh" size={14} /></span> Refresh
-        </button>
+      <div class="dev-head-r">
         <AutoRefreshBadge intervalMs={FLEET_DEFAULT_POLL_MS} active={true} {refreshing} updatedAt={lastUpdatedAt} />
+        <button class="btn sm" type="button" disabled={refreshing} onclick={() => load(true)}>
+          <span class="spin-ic" class:spinning={refreshing}><Icon name="i-refresh" size={14} /></span> {tr('common.refresh', 'Refresh')}
+        </button>
         <button
           class="btn sm ghost"
           type="button"
@@ -435,11 +436,10 @@
         style="margin:12px 18px 0;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"
       >
         <span>
-          <b>{unauthenticatedIps.length} beacon{unauthenticatedIps.length === 1 ? '' : 's'} not signed in:</b> Sign in to
-          view exact per-AP clients, VLANs &amp; live rates.
+          <b>{tr('devices.beaconNotSignedIn', '{count} beacon{v} not signed in:', { count: unauthenticatedIps.length, v: unauthenticatedIps.length === 1 ? '' : 's' })}</b> {tr('devices.signInToViewExact', 'Sign in to view exact per-AP clients, VLANs & live rates.')}
         </span>
         <button class="btn sm primary" type="button" onclick={() => (unlockModalOpen = true)}>
-          Sign in to all beacons
+          {tr('devices.signInToAllBeacons', 'Sign in to all beacons')}
         </button>
       </div>
     {/if}
@@ -473,18 +473,18 @@
   </div>
 
   <details class="adv" style="max-width:900px">
-    <summary>Advanced details</summary>
+    <summary>{tr('common.advancedDetails', 'Advanced details')}</summary>
     <div class="advb">
-      <b>Discovery</b> merges <span class="mono">luci-rpc.getHostHints</span>, <span class="mono">getDHCPLeases</span>,
-      <span class="mono">/proc/net/arp</span>, and <span class="mono">hostapd.*</span>.
-      <b>Static IP</b> writes a <span class="mono">config host</span> entry in
+      <b>{tr('devices.discovery', 'Discovery')}</b> {tr('devices.merges', 'merges')} <span class="mono">luci-rpc.getHostHints</span>, <span class="mono">{tr('devices.getdhcpleases', 'getDHCPLeases')}</span>,
+      <span class="mono">/proc/net/arp</span>{tr('devices.and', ', and')} <span class="mono">{tr('devices.hostapd', 'hostapd.*')}</span>.
+      <b>{tr('common.staticIp', 'Static IP')}</b> {tr('devices.writesA', 'writes a')} <span class="mono">{tr('devices.configHost', 'config host')}</span> {tr('devices.entryIn', 'entry in')}
       <span class="mono">/etc/config/dhcp</span>.
-      <b>Block internet</b> writes a <span class="mono">config rule</span> in
+      <b>{tr('devices.blockInternet', 'Block internet')}</b> {tr('devices.writesA', 'writes a')} <span class="mono">{tr('devices.configRule', 'config rule')}</span> {tr('common.in', 'in')}
       <span class="mono">/etc/config/firewall</span>
-      (<span class="mono">src lan → dest wan</span>, <span class="mono">src_mac</span>,
+      (<span class="mono">{tr('devices.srcLanDestWan', 'src lan → dest wan')}</span>, <span class="mono">src_mac</span>,
       <span class="mono">REJECT</span>).
-      <b>Kick</b> calls <span class="mono">hostapd.&lt;ifname&gt; del_client</span>.
-      <b>Wake</b> runs <span class="mono">etherwake</span>.
+      <b>{tr('common.kick', 'Kick')}</b> {tr('devices.calls', 'calls')} <span class="mono">{tr('devices.hostapdIfnameDelClient', 'hostapd.<ifname> del_client')}</span>.
+      <b>{tr('common.wake', 'Wake')}</b> {tr('devices.runs', 'runs')} <span class="mono">{tr('devices.etherwake', 'etherwake')}</span>.
     </div>
   </details>
   <LuciMap
@@ -520,13 +520,45 @@
 
 <Modal
   open={!!unreserveTarget}
-  title={unreserveTarget ? `Delete static IP for ${unreserveTarget.name}?` : 'Delete static IP?'}
+  title={unreserveTarget ? `Delete static IP for ${unreserveTarget.name}?` : tr('devices.deleteStaticIp', 'Delete static IP?')}
   message={unreserveTarget
     ? `Removes static DHCP reservation ${unreserveTarget.reservedIp} (${unreserveTarget.mac}) from /etc/config/dhcp. This device stays connected and will switch to a dynamic DHCP address on its next renewal.`
     : ''}
-  confirmLabel="Delete static IP"
+  confirmLabel={tr('common.deleteStaticIp', 'Delete static IP')}
   danger={true}
   busy={Boolean(unreserveTarget && busy === unreserveTarget.mac)}
   onCancel={() => (unreserveTarget = null)}
   onConfirm={confirmUnreserve}
 />
+
+<style>
+  /* Devices panel header: title left, search centred, auto-refresh · Refresh · exports right. */
+  .dev-head-r {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  @media (max-width: 640px) {
+    /* one row on a phone: badge · Refresh · CSV · JSON */
+    .dev-head-r {
+      gap: 6px;
+    }
+    .dev-head-r :global(.btn) {
+      min-width: auto;
+      padding: 0 11px;
+    }
+  }
+  @media (min-width: 641px) {
+    .dev-head-l,
+    .dev-head-r {
+      flex: 1 1 0;
+    }
+    .dev-head-r {
+      justify-content: flex-end;
+    }
+    .dev-search {
+      margin: 0;
+    }
+  }
+</style>

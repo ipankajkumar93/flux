@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   import { pageMeta } from '../lib/stores';
   import { onDestroy } from 'svelte';
   import Modal from '../components/Modal.svelte';
@@ -55,7 +56,7 @@
       clients = c;
       error = '';
     } catch {
-      error = 'Could not read the firewall configuration.';
+      error = tr('portForwarding.couldNotReadTheFirewall', 'Could not read the firewall configuration.');
     } finally {
       loading = false;
     }
@@ -157,10 +158,10 @@
   <div>
     <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
-    <p>Let people on the internet reach a game server, camera, or app in your home.</p>
+    <p>{tr('portForwarding.letPeopleOnTheInternet', 'Let people on the internet reach a game server, camera, or app in your home.')}</p>
   </div>
   {#if !$session.readOnly}
-    <button class="btn primary" onclick={() => (formOpen ? (formOpen = false) : openNew())}>+ Open access</button>
+    <button class="btn primary" onclick={() => (formOpen ? (formOpen = false) : openNew())}>{tr('portForwarding.openAccess', '+ Open access')}</button>
   {/if}
 </div>
 
@@ -174,8 +175,8 @@
 {:else if error}
   <div class="panel">
     <div class="panel-b" style="text-align:center;padding:40px">
-      <p style="color:var(--crit);margin:0 0 14px">{error}</p>
-      <button class="btn primary" onclick={load}>Retry</button>
+      <p style="color:var(--crit-text);margin:0 0 14px">{error}</p>
+      <button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button>
     </div>
   </div>
 {:else}
@@ -200,10 +201,10 @@
     onRemove={(r) => (removeTarget = r)}
   />
   <details class="adv" style="max-width:860px">
-    <summary>Advanced details</summary>
+    <summary>{tr('common.advancedDetails', 'Advanced details')}</summary>
     <div class="advb">
-      Each entry is a <span class="mono">config redirect</span> (DNAT) in <span class="mono">/etc/config/firewall</span>
-      mapping <span class="mono">src_dport</span> to <span class="mono">dest_ip:dest_port</span>.
+      {tr('portForwarding.eachEntryIsA', 'Each entry is a')} <span class="mono">{tr('portForwarding.configRedirect', 'config redirect')}</span> {tr('portForwarding.dnatIn', '(DNAT) in')} <span class="mono">/etc/config/firewall</span>
+      {tr('portForwarding.mapping', 'mapping')} <span class="mono">src_dport</span> {tr('common.to', 'to')} <span class="mono">dest_ip:dest_port</span>.
     </div>
   </details>
   <LuciMap maxWidth="860px" rows={PF_LUCI_ROWS} />
@@ -211,8 +212,8 @@
 
 <Modal
   open={pfReviewOpen}
-  title={editId ? 'Review port forward changes' : 'Review new port forward'}
-  confirmLabel="Apply with rollback timer"
+  title={editId ? tr('portForwarding.reviewPortForwardChanges', 'Review port forward changes') : tr('portForwarding.reviewNewPortForward', 'Review new port forward')}
+  confirmLabel={tr('portForwarding.applyWithRollbackTimer', 'Apply with rollback timer')}
   {busy}
   onConfirm={async () => {
     if (pfPendingPayload) await executeSave($state.snapshot(pfPendingPayload));
@@ -230,16 +231,16 @@
       </div>
     {/each}
   </div>
-  <p class="hint" style="margin:0">Applied with a 90-second auto-rollback timer so firewall mistakes revert safely.</p>
+  <p class="hint" style="margin:0">{tr('portForwarding.appliedWithA90Second', 'Applied with a 90-second auto-rollback timer so firewall mistakes revert safely.')}</p>
 </Modal>
 
 <Modal
   open={!!removeTarget}
-  title="Delete port forward?"
+  title={tr('portForwarding.deletePortForward', 'Delete port forward?')}
   message={removeTarget
     ? `Delete "${pfRuleTitle(removeTarget, clients)}" (${removeTarget.port} → ${removeTarget.destIp})?`
     : ''}
-  confirmLabel="Delete rule"
+  confirmLabel={tr('portForwarding.deleteRule', 'Delete rule')}
   danger={true}
   {busy}
   onConfirm={confirmRemove}

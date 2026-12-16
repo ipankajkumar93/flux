@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Wireless backhaul: WDS bridge or routed repeater, scan and pick the main Wi-Fi, WDS address.
   import type { ApState } from '../../lib/apMode';
   import { isWirelessMode, signalBars, type ApLanForm, type WirelessType } from '../../lib/accessPointView';
@@ -40,29 +41,28 @@
 
 <div class="panel" style="max-width:760px">
   <div class="panel-h">
-    <h2>Wireless Backhaul Setup</h2>
-    <span class="sub">{wirelessType === 'wds' ? 'WDS Bridge' : 'Repeater'}</span>
+    <h2>{tr('apWirelessPanel.wirelessBackhaulSetup', 'Wireless Backhaul Setup')}</h2>
+    <span class="sub">{wirelessType === 'wds' ? tr('apWirelessPanel.wdsBridge', 'WDS Bridge') : tr('apWirelessPanel.repeater', 'Repeater')}</span>
   </div>
   <div class="panel-b">
     <div class="form-row">
-      <div class="lbl">1. Bridge mode</div>
+      <div class="lbl">{tr('apWirelessPanel.1BridgeMode', '1. Bridge mode')}</div>
       <div class="ctl" style="flex-direction:column;align-items:stretch;gap:8px">
         <label class="ap-radio">
           <input type="radio" name="wtype" value="wds" bind:group={wirelessType} />
           <div>
-            <strong>Same-Network Bridge (WDS — Recommended for OpenWrt APs)</strong>
+            <strong>{tr('apWirelessPanel.sameNetworkBridgeWdsRecommended', 'Same-Network Bridge (WDS — Recommended for OpenWrt APs)')}</strong>
             <div class="hint">
-              Bridges devices straight onto your Gateway’s LAN (same subnet, zero double-NAT). Both routers must support
-              WDS.
+              {tr('apWirelessPanel.bridgesDevicesStraightOntoYour', 'Bridges devices straight onto your Gateway’s LAN (same subnet, zero double-NAT). Both routers must support WDS.')}
             </div>
           </div>
         </label>
         <label class="ap-radio">
           <input type="radio" name="wtype" value="repeater" bind:group={wirelessType} />
           <div>
-            <strong>Universal Routed Repeater (Works with any ISP router)</strong>
+            <strong>{tr('apWirelessPanel.universalRoutedRepeaterWorksWith', 'Universal Routed Repeater (Works with any ISP router)')}</strong>
             <div class="hint">
-              Connects as a Wi-Fi client behind NAT. Works with every router when WDS isn’t supported.
+              {tr('apWirelessPanel.connectsAsAWiFi', 'Connects as a Wi-Fi client behind NAT. Works with every router when WDS isn’t supported.')}
             </div>
           </div>
         </label>
@@ -70,18 +70,18 @@
     </div>
 
     <div class="form-row" style="align-items:flex-start">
-      <div class="lbl">2. Main Wi-Fi network<small>Scan and pick the router to extend</small></div>
+      <div class="lbl">{tr('apWirelessPanel.2MainWiFiNetwork', '2. Main Wi-Fi network')}<small>{tr('apWirelessPanel.scanAndPickTheRouter', 'Scan and pick the router to extend')}</small></div>
       <div class="ctl" style="flex-direction:column;align-items:stretch;gap:10px;width:100%">
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
           <button type="button" class="btn sm" disabled={scanning} onclick={onScan}>
-            {scanning ? 'Scanning…' : results.length ? 'Rescan Wi-Fi' : 'Scan Wi-Fi'}
+            {scanning ? tr('common.scanning', 'Scanning…') : results.length ? tr('apWirelessPanel.rescanWiFi', 'Rescan Wi-Fi') : tr('apWirelessPanel.scanWiFi', 'Scan Wi-Fi')}
           </button>
           {#if chosen}
-            <span class="hint">Selected: <b>{chosen.ssid}</b> ({chosen.bandLabel})</span>
+            <span class="hint">{tr('apWirelessPanel.selected', 'Selected:')} <b>{chosen.ssid}</b> ({chosen.bandLabel})</span>
           {/if}
         </div>
 
-        {#if scanErr}<p class="hint" style="color:var(--crit);margin:0">{scanErr}</p>{/if}
+        {#if scanErr}<p class="hint" style="color:var(--crit-text);margin:0">{scanErr}</p>{/if}
 
         {#if results.length}
           <div class="ap-scan devlist" style="margin:0">
@@ -99,7 +99,7 @@
                   {#each signalBars(n.signal) as on, i (i)}<i class:on style="height:{(i + 1) * 3 + 2}px"></i>{/each}
                 </span>
                 <span class="dn" style="margin-left:8px"><b>{n.ssid}</b><small>{n.bandLabel} · {n.radio}</small></span>
-                {#if n.locked}<Icon name="i-vpn" size={15} />{:else}<span class="hint">open</span>{/if}
+                {#if n.locked}<Icon name="i-vpn" size={15} />{:else}<span class="hint">{tr('common.open', 'open')}</span>{/if}
               </button>
             {/each}
           </div>
@@ -109,11 +109,11 @@
 
     {#if chosen?.locked}
       <div class="form-row">
-        <div class="lbl">Password for {chosen.ssid}</div>
+        <div class="lbl">{tr('apWirelessPanel.passwordFor', 'Password for {ssid}', { ssid: chosen.ssid })}</div>
         <div class="ctl">
           <PasswordInput
             bind:value={uplinkKey}
-            placeholder="Main Wi-Fi password"
+            placeholder={tr('apWirelessPanel.mainWiFiPassword', 'Main Wi-Fi password')}
             style="width:min(300px,100%);min-width:0"
           />
         </div>
@@ -122,23 +122,23 @@
 
     {#if wirelessType === 'wds'}
       <div class="form-row">
-        <div class="lbl">Router address on main network</div>
+        <div class="lbl">{tr('apWirelessPanel.routerAddressOnMainNetwork', 'Router address on main network')}</div>
         <div class="ctl">
           <select bind:value={form.lanProto} disabled={$session.readOnly}>
-            <option value="static">Fixed IP (Recommended)</option>
-            <option value="dhcp">Automatic (DHCP)</option>
+            <option value="static">{tr('common.fixedIpRecommended', 'Fixed IP (Recommended)')}</option>
+            <option value="dhcp">{tr('apWirelessPanel.automaticDhcp', 'Automatic (DHCP)')}</option>
           </select>
         </div>
       </div>
       {#if form.lanProto === 'static'}
         <div class="form-row">
-          <div class="lbl">Router address</div>
+          <div class="lbl">{tr('common.routerAddress', 'Router address')}</div>
           <div class="ctl">
             <input type="text" class="mono" bind:value={form.lanIp} placeholder={AP_SUGGESTED_IP} />
           </div>
         </div>
         <div class="form-row">
-          <div class="lbl">Gateway address</div>
+          <div class="lbl">{tr('common.gatewayAddress', 'Gateway address')}</div>
           <div class="ctl">
             <input type="text" class="mono" bind:value={form.lanGateway} placeholder={OPENWRT_LAN_IP} />
           </div>
@@ -149,13 +149,13 @@
     {#if !$session.readOnly}
       <div class="form-actions">
         {#if isWirelessMode(st.currentMode)}
-          <button type="button" class="btn danger" disabled={busy} onclick={onDisable}> Disable </button>
+          <button type="button" class="btn danger" disabled={busy} onclick={onDisable}> {tr('common.disable', 'Disable')} </button>
           <button type="button" class="btn primary" disabled={busy || !chosen} onclick={onSubmit}>
-            {busy ? 'Updating…' : 'Update'}
+            {busy ? tr('common.updating', 'Updating…') : tr('common.update', 'Update')}
           </button>
         {:else}
           <button type="button" class="btn primary" disabled={busy || !chosen} onclick={onSubmit}>
-            {busy ? 'Connecting…' : wirelessType === 'wds' ? 'Enable Wireless WDS Bridge' : 'Connect as Repeater'}
+            {busy ? tr('common.connecting', 'Connecting…') : wirelessType === 'wds' ? tr('apWirelessPanel.enableWirelessWdsBridge', 'Enable Wireless WDS Bridge') : tr('apWirelessPanel.connectAsRepeater', 'Connect as Repeater')}
           </button>
         {/if}
       </div>

@@ -1,5 +1,6 @@
 // Lazy screen modules: a synchronous cache (so revisiting a screen renders instantly instead of
 // flashing a skeleton through an {#await}) plus intent-based prefetch (nav hover/focus/touch).
+import { tr } from './i18n';
 import { HUBS } from './nav';
 
 export type ScreenLoader = () => Promise<{ default: any }>;
@@ -21,7 +22,7 @@ export function loadScreen(id: string, loader: ScreenLoader | undefined = regist
   if (hit) return Promise.resolve(hit);
   const pending = inflight.get(id);
   if (pending) return pending;
-  if (!loader) return Promise.reject(new Error(`Unknown screen: ${id}`));
+  if (!loader) return Promise.reject(new Error(tr('screenCache.unknownScreen', 'Unknown screen: {id}', { id })));
   const p = loader()
     .then((m) => {
       loaded.set(id, m.default);

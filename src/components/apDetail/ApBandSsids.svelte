@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Beacon radio panel → this band's SSIDs: the add form (Monitored AP) and each SSID's name, security and network.
   import Help from '../Help.svelte';
   import IpDhcpRow from '../IpDhcpRow.svelte';
@@ -67,7 +68,7 @@
         }
       });
     } catch (e) {
-      toast(errorText(e, 'Could not add SSID'), 'error');
+      toast(errorText(e, tr('apBandSsids.couldNotAddSsid', 'Could not add SSID')), 'error');
     } finally {
       savingWifi = false;
     }
@@ -80,19 +81,19 @@
 {#if isMonitored && showAddPerBand}
   <div class="mcard" style="margin-bottom:14px;display:grid;gap:8px">
     <div class="form-row" style="padding:4px 0">
-      <label class="lbl" for="ap-pb-ssid">New {rr.bandLabel} SSID</label>
+      <label class="lbl" for="ap-pb-ssid">{tr('apBandSsids.newSsid', 'New {bandLabel} SSID', { bandLabel: rr.bandLabel })}</label>
       <div class="ctl">
         <input
           id="ap-pb-ssid"
           type="text"
           bind:value={perBandNewSsid}
-          placeholder="e.g. Home-{rr.bandLabel}"
+          placeholder={tr('apBandSsids.eGHome', 'e.g. Home-{bandLabel}', { bandLabel: rr.bandLabel })}
           style="width:min(300px,100%)"
         />
       </div>
     </div>
     <div class="form-row" style="padding:4px 0">
-      <label class="lbl" for="ap-pb-enc">Security</label>
+      <label class="lbl" for="ap-pb-enc">{tr('common.security', 'Security')}</label>
       <div class="ctl">
         <select id="ap-pb-enc" bind:value={perBandNewEnc}>
           {#each bandEncOptions(rr.band, perBandNewEnc) as o (o.v)}<option value={o.v}>{o.label}</option>{/each}
@@ -101,23 +102,23 @@
     </div>
     {#if perBandNewEnc !== 'none' && perBandNewEnc !== 'owe'}
       <div class="form-row" style="padding:4px 0">
-        <div class="lbl">Password</div>
+        <div class="lbl">{tr('common.password', 'Password')}</div>
         <div class="ctl">
           <PasswordInput id="ap-pb-key" bind:value={perBandNewKey} policy={true} style="width:min(300px,100%)" />
         </div>
       </div>
     {/if}
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-      <label class="followlbl"><input type="checkbox" bind:checked={perBandNewIso} /> Client isolation</label>
+      <label class="followlbl"><input type="checkbox" bind:checked={perBandNewIso} /> {tr('common.clientIsolation', 'Client isolation')}</label>
       <div style="display:flex;gap:8px">
-        <button class="btn sm" type="button" onclick={() => (showAddPerBand = false)}>Cancel</button>
+        <button class="btn sm" type="button" onclick={() => (showAddPerBand = false)}>{tr('common.cancel', 'Cancel')}</button>
         <button
           class="btn sm primary"
           type="button"
           disabled={savingWifi || !perBandNewSsid.trim()}
           onclick={() => addPerBandBeaconSsid(rr)}
         >
-          Create SSID
+          {tr('apBandSsids.createSsid', 'Create SSID')}
         </button>
       </div>
     </div>
@@ -128,7 +129,7 @@
   <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line-soft)">
     <!-- Same layout as Main Wi-Fi: network tabs + "Add SSID" here, Delete in the footer. -->
     <div class="ssid-subtabs-wrap" style="margin-bottom:6px">
-      <div class="seg" role="tablist" aria-label="Wi-Fi networks (SSIDs)" style="margin:0">
+      <div class="seg" role="tablist" aria-label={tr('apBandSsids.wiFiNetworksSsids', 'Wi-Fi networks (SSIDs)')} style="margin:0">
         {#each rr.ssids as ssItem, sIdx (sIdx)}
           <button
             type="button"
@@ -143,7 +144,7 @@
       </div>
       {#if !$session.readOnly}
         <button class="btn sm" type="button" onclick={() => (showAddPerBand = !showAddPerBand)}>
-          {showAddPerBand ? 'Close' : '+ Add SSID'}
+          {showAddPerBand ? tr('common.close', 'Close') : tr('apBandSsids.addSsid', '+ Add SSID')}
         </button>
       {/if}
     </div>
@@ -151,7 +152,7 @@
       {@const st = pwStrength(ss.key)}
       <div class="form-row">
         <label class="lbl" for="ap-ssid">
-          Network name (SSID)<Help text="The Wi-Fi name devices see when scanning (1–32 bytes)." />
+          {tr('extend.hiddenNamePh', 'Network name (SSID)')}<Help text={tr('apBandSsids.theWiFiNameDevices', 'The Wi-Fi name devices see when scanning (1–32 bytes).')} />
         </label>
         <div class="ctl">
           <input
@@ -165,14 +166,14 @@
       </div>
       <IpDhcpRow network={ss.network || 'lan'} info={netRanges[ss.network || 'lan']} />
       <div class="form-row">
-        <div class="lbl">SSID status &amp; visibility</div>
+        <div class="lbl">{tr('apBandSsids.ssidStatusVisibility', 'SSID status & visibility')}</div>
         <div class="ctl ssid-toggles">
           <div class="ssid-toggle-item">
-            <span>Enable this SSID</span>
+            <span>{tr('apBandSsids.enableThisSsid', 'Enable this SSID')}</span>
             <label class="toggle">
               <input
                 type="checkbox"
-                aria-label="Enable this SSID"
+                aria-label={tr('apBandSsids.enableThisSsid', 'Enable this SSID')}
                 checked={!ss.disabled}
                 disabled={$session.readOnly}
                 onchange={(e) => {
@@ -184,14 +185,14 @@
           </div>
           <div class="ssid-toggle-item">
             <span>
-              Hide SSID <Help
-                text="Stops the name being broadcast, so devices must type it to join. Minor privacy only — not real security."
+              {tr('apBandSsids.hideSsid', 'Hide SSID')} <Help
+                text={tr('apBandSsids.stopsTheNameBeingBroadcast', 'Stops the name being broadcast, so devices must type it to join. Minor privacy only — not real security.')}
               />
             </span>
             <label class="toggle">
               <input
                 type="checkbox"
-                aria-label="Hide SSID"
+                aria-label={tr('apBandSsids.hideSsid', 'Hide SSID')}
                 bind:checked={ss.hidden}
                 disabled={$session.readOnly}
               /><span class="track"></span><span class="knob"></span>
@@ -201,7 +202,7 @@
       </div>
       <div class="form-row">
         <label class="lbl" for="ap-enc">
-          Security<Help text="WPA3 is strongest; WPA2/WPA3 keeps older devices working." />
+          {tr('common.security', 'Security')}<Help text={tr('apBandSsids.wpa3IsStrongestWpa2Wpa3', 'WPA3 is strongest; WPA2/WPA3 keeps older devices working.')} />
         </label>
         <div class="ctl">
           <select id="ap-enc" bind:value={ss.encryption} disabled={$session.readOnly}>
@@ -212,7 +213,7 @@
       {#if ss.encryption !== 'none' && ss.encryption !== 'owe'}
         <div class="form-row">
           <div class="lbl">
-            Password<Help text="Use at least 12 characters for a strong network." />
+            {tr('common.password', 'Password')}<Help text={tr('apBandSsids.useAtLeast12Characters', 'Use at least 12 characters for a strong network.')} />
             {#if ss.key}<span class="strength" style="color:{st.color};margin-left:6px">{st.label}</span>{/if}
           </div>
           <div class="ctl">
@@ -230,13 +231,13 @@
   </div>
 {:else if rr.ssids.length}
   <div class="form-row">
-    <div class="lbl">Synced Wi-Fi Networks<small>Managed by Gateway</small></div>
+    <div class="lbl">{tr('apBandSsids.syncedWiFiNetworks', 'Synced Wi-Fi Networks')}<small>{tr('common.managedByGateway', 'Managed by Gateway')}</small></div>
     <div class="ctl" style="width:100%">
       <div class="ro-box" style="width:100%">
         {#each rr.ssids as x, xi (xi)}
           <div class="ro-row">
             <span class="ro-tag">{x.ssid || 'SSID'}</span>
-            <span class="ro-val mono">{x.encryption}{x.disabled ? ' · off' : ''}</span>
+            <span class="ro-val mono">{x.encryption}{x.disabled ? tr('apBandSsids.off', ' · off') : ''}</span>
           </div>
         {/each}
       </div>

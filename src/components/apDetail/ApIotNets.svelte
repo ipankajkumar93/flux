@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Beacon IoT Wi-Fi: the IoT networks, their isolation policy, subnet and optional 5 GHz radio.
   import PasswordInput from '../PasswordInput.svelte';
   import {
@@ -45,7 +46,7 @@
   async function saveBeaconIotWifi(n: IotNet) {
     if ($session.readOnly || savingIotId) return;
     if (!isSsidValid(n.ssid)) {
-      toast('IoT SSID must be 1–32 bytes', 'error');
+      toast(tr('apIotNets.iotSsidMustBe1', 'IoT SSID must be 1–32 bytes'), 'error');
       return;
     }
     const bad = keyProblem(n.encryption, n.key, n.band, false);
@@ -66,7 +67,7 @@
         }
       });
     } catch (e) {
-      toast(errorText(e, 'Could not save IoT Wi-Fi'), 'error');
+      toast(errorText(e, tr('apIotNets.couldNotSaveIotWi', 'Could not save IoT Wi-Fi')), 'error');
     } finally {
       savingIotId = '';
     }
@@ -87,7 +88,7 @@
         }
       });
     } catch (e) {
-      toast(errorText(e, 'Could not update IoT Wi-Fi'), 'error');
+      toast(errorText(e, tr('apIotNets.couldNotUpdateIotWi', 'Could not update IoT Wi-Fi')), 'error');
     } finally {
       iotBusyAll = false;
     }
@@ -108,7 +109,7 @@
         }
       });
     } catch (e) {
-      toast(errorText(e, 'Could not save IoT policy'), 'error');
+      toast(errorText(e, tr('apIotNets.couldNotSaveIotPolicy', 'Could not save IoT policy')), 'error');
     } finally {
       savingIotPolicy = false;
     }
@@ -128,7 +129,7 @@
         }
       });
     } catch (e) {
-      toast(errorText(e, 'Could not renumber IoT subnet'), 'error');
+      toast(errorText(e, tr('apIotNets.couldNotRenumberIotSubnet', 'Could not renumber IoT subnet')), 'error');
     }
   }
 
@@ -146,14 +147,14 @@
         }
       });
     } catch (e) {
-      toast(errorText(e, 'Could not add 5 GHz IoT SSID'), 'error');
+      toast(errorText(e, tr('apIotNets.couldNotAdd5Ghz', 'Could not add 5 GHz IoT SSID')), 'error');
     }
   }
 </script>
 
 <div class="panel" style="box-shadow:none;margin-bottom:14px">
   <div class="panel-h" style="flex-wrap:wrap;gap:8px">
-    <h2>IoT Subnet &amp; Isolation Policy</h2>
+    <h2>{tr('apIotNets.iotSubnetIsolationPolicy', 'IoT Subnet & Isolation Policy')}</h2>
     <div style="display:flex;gap:8px;margin-left:auto;flex-wrap:wrap">
       <button
         class="btn sm"
@@ -161,7 +162,7 @@
         disabled={iotBusyAll || $session.readOnly}
         onclick={() => toggleAllBeaconIot(true)}
       >
-        Enable all
+        {tr('apIotNets.enableAll', 'Enable all')}
       </button>
       <button
         class="btn sm"
@@ -169,7 +170,7 @@
         disabled={iotBusyAll || $session.readOnly}
         onclick={() => toggleAllBeaconIot(false)}
       >
-        Disable all
+        {tr('apIotNets.disableAll', 'Disable all')}
       </button>
       {#if iotSnap.hasMissing5gRadio && iotSnap.missing5gDeviceId}
         <button
@@ -178,41 +179,41 @@
           disabled={$session.readOnly}
           onclick={() => addBeaconIot5g(iotSnap?.missing5gDeviceId || '')}
         >
-          + Enable 5 GHz IoT
+          {tr('apIotNets.enable5GhzIot', '+ Enable 5 GHz IoT')}
         </button>
       {/if}
     </div>
   </div>
   <div class="panel-b">
     <div class="form-row">
-      <div class="lbl">IoT IPv4 subnet</div>
+      <div class="lbl">{tr('apIotNets.iotIpv4Subnet', 'IoT IPv4 subnet')}</div>
       <div class="ctl" style="gap:8px;flex-wrap:wrap">
         <span class="mono">{iotSnap.policy.subnetIp}/{iotSnap.policy.netmask}</span>
         {#if iotSnap.policy.subnetClash}
-          <span class="statechip st-crit">Overlaps {iotSnap.policy.subnetClash}</span>
+          <span class="statechip st-crit">{tr('apIotNets.overlaps', 'Overlaps {subnetClash}', { subnetClash: iotSnap.policy.subnetClash })}</span>
           <button class="btn sm primary" type="button" disabled={$session.readOnly} onclick={renumberBeaconIot}>
-            Auto-fix subnet ({iotSnap.policy.suggestedFreeIp})
+            {tr('apIotNets.autoFixSubnet', 'Auto-fix subnet ({suggestedFreeIp})', { suggestedFreeIp: iotSnap.policy.suggestedFreeIp })}
           </button>
         {:else}
-          <span class="statechip st-ok">No subnet conflict</span>
+          <span class="statechip st-ok">{tr('apIotNets.noSubnetConflict', 'No subnet conflict')}</span>
         {/if}
       </div>
     </div>
     <div class="form-row" style="border:0">
-      <div class="lbl">Firewall rules</div>
+      <div class="lbl">{tr('apIotNets.firewallRules', 'Firewall rules')}</div>
       <div class="ctl" style="display:grid;gap:6px">
         <label class="followlbl">
-          <input type="checkbox" bind:checked={iotAllowWan} disabled={$session.readOnly} /> Allow Internet (IoT → WAN)
+          <input type="checkbox" bind:checked={iotAllowWan} disabled={$session.readOnly} /> {tr('apIotNets.allowInternetIotWan', 'Allow Internet (IoT → WAN)')}
         </label>
         <label class="followlbl">
-          <input type="checkbox" bind:checked={iotAllowLanToIot} disabled={$session.readOnly} /> Allow LAN → IoT control
+          <input type="checkbox" bind:checked={iotAllowLanToIot} disabled={$session.readOnly} /> {tr('apIotNets.allowLanIotControl', 'Allow LAN → IoT control')}
         </label>
       </div>
     </div>
     {#if !$session.readOnly}
       <div class="form-actions">
         <button class="btn sm primary" type="button" disabled={savingIotPolicy} onclick={saveBeaconIotPolicy}>
-          {savingIotPolicy ? 'Saving…' : 'Save IoT Policy'}
+          {savingIotPolicy ? tr('common.saving', 'Saving…') : tr('apIotNets.saveIotPolicy', 'Save IoT Policy')}
         </button>
       </div>
     {/if}
@@ -221,10 +222,10 @@
 {#each iotSnap.nets as n (n.ifaceId)}
   <div class="panel" style="box-shadow:none;margin-bottom:14px">
     <div class="panel-h">
-      <h2>{n.bandLabel} IoT <span class="sub mono">{n.ifaceId}</span></h2>
+      <h2>{tr('apIotNets.iot', '{bandLabel} IoT', { bandLabel: n.bandLabel })} <span class="sub mono">{n.ifaceId}</span></h2>
       <div style="display:flex;align-items:center;gap:8px;margin-left:auto">
-        <span class="statechip {n.disabled ? 'st-paused' : 'st-ok'}">{n.disabled ? 'Off' : 'On'}</span>
-        <label class="toggle" aria-label="Enable {n.bandLabel} IoT">
+        <span class="statechip {n.disabled ? 'st-paused' : 'st-ok'}">{n.disabled ? tr('common.off', 'Off') : tr('common.on', 'On')}</span>
+        <label class="toggle" aria-label={tr('apIotNets.enableIot', 'Enable {bandLabel} IoT', { bandLabel: n.bandLabel })}>
           <input
             type="checkbox"
             checked={!n.disabled}
@@ -240,7 +241,7 @@
     </div>
     <div class="panel-b">
       <div class="form-row">
-        <label class="lbl" for="ap-iot-ssid-{n.ifaceId}">Network name (SSID)</label>
+        <label class="lbl" for="ap-iot-ssid-{n.ifaceId}">{tr('extend.hiddenNamePh', 'Network name (SSID)')}</label>
         <div class="ctl">
           <input
             id="ap-iot-ssid-{n.ifaceId}"
@@ -252,7 +253,7 @@
         </div>
       </div>
       <div class="form-row">
-        <label class="lbl" for="ap-iot-enc-{n.ifaceId}">Security</label>
+        <label class="lbl" for="ap-iot-enc-{n.ifaceId}">{tr('common.security', 'Security')}</label>
         <div class="ctl">
           <select id="ap-iot-enc-{n.ifaceId}" bind:value={n.encryption} disabled={$session.readOnly}>
             {#each bandEncOptions(n.band, n.encryption) as o (o.v)}<option value={o.v}>{o.label}</option>{/each}
@@ -261,7 +262,7 @@
       </div>
       {#if n.encryption !== 'none' && n.encryption !== 'owe'}
         <div class="form-row">
-          <div class="lbl">Password</div>
+          <div class="lbl">{tr('common.password', 'Password')}</div>
           <div class="ctl">
             <PasswordInput
               id="ap-iot-key-{n.ifaceId}"
@@ -274,10 +275,10 @@
         </div>
       {/if}
       <div class="form-row" style="border:0">
-        <div class="lbl">Client isolation</div>
+        <div class="lbl">{tr('common.clientIsolation', 'Client isolation')}</div>
         <div class="ctl">
           <label class="followlbl">
-            <input type="checkbox" bind:checked={n.isolate} disabled={$session.readOnly} /> Isolate IoT devices from one another
+            <input type="checkbox" bind:checked={n.isolate} disabled={$session.readOnly} /> {tr('apIotNets.isolateIotDevicesFromOne', 'Isolate IoT devices from one another')}
           </label>
         </div>
       </div>
@@ -289,7 +290,7 @@
             disabled={savingIotId === n.ifaceId}
             onclick={() => saveBeaconIotWifi(n)}
           >
-            {savingIotId === n.ifaceId ? 'Applying…' : 'Apply IoT Wi-Fi'}
+            {savingIotId === n.ifaceId ? tr('common.applying', 'Applying…') : tr('apIotNets.applyIotWiFi', 'Apply IoT Wi-Fi')}
           </button>
         </div>
       {/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Devices → AP / Node and Connection filter pills (multi-select; "All" clears).
   import type { ApOption, ConnFilter, ConnOption } from '../../lib/devicesView';
 
@@ -20,8 +21,8 @@
 </script>
 
 {#if showAp}
-  <div class="conn-bar" role="group" aria-label="Filter by AP / Node">
-    <span class="conn-lbl">AP / Node</span>
+  <div class="conn-bar" role="group" aria-label={tr('deviceFilterBars.filterByApNode', 'Filter by AP / Node')}>
+    <span class="conn-lbl">{tr('common.apNode', 'AP / Node')}</span>
     <div class="conn-pills">
       {#each apOpts as opt (opt.id)}
         <button
@@ -39,8 +40,8 @@
   </div>
 {/if}
 {#if showConn}
-  <div class="conn-bar" role="group" aria-label="Filter by connection">
-    <span class="conn-lbl">Connection</span>
+  <div class="conn-bar" role="group" aria-label={tr('deviceFilterBars.filterByConnection', 'Filter by connection')}>
+    <span class="conn-lbl">{tr('common.connection', 'Connection')}</span>
     <div class="conn-pills">
       {#each connOpts as opt (opt.id)}
         <button
@@ -142,6 +143,5 @@
   }
   .conn-pill.active .ccnt {
     color: inherit;
-    opacity: 0.85;
   }
 </style>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Outgoing VPN connections (WireGuard / OpenVPN clients) and the add-connection form.
   import { session } from '../../lib/stores';
   import { deleteOvpn, deleteWgClient, setOvpnEnabled, setWgEnabled } from '../../lib/vpn';
@@ -42,7 +43,7 @@
       <b>
         {c.name}
         <span class="statechip {c.enabled ? 'st-ok' : 'st-sched'}" style="margin-left:6px">
-          {c.enabled ? 'Connected' : 'Off'}
+          {c.enabled ? tr('common.connected', 'Connected') : tr('common.off', 'Off')}
         </span>
       </b><small>{c.sub}</small>
     </span>
@@ -61,38 +62,38 @@
         onclick={() => run(() => (c.kind === 'wg' ? deleteWgClient(c.id) : deleteOvpn(c.id)), 'Removed')}
         disabled={busy}
       >
-        Remove
+        {tr('common.remove', 'Remove')}
       </button>
     {/if}
   </div>
 {/each}
 {#if !$session.readOnly}
   <div class="panel" style="max-width:780px;margin-top:16px">
-    <div class="panel-h"><h2>Add a connection</h2></div>
+    <div class="panel-h"><h2>{tr('vpnClients.addAConnection', 'Add a connection')}</h2></div>
     <div class="panel-b">
       <div class="form-row">
-        <div class="lbl">Name</div>
-        <div class="ctl"><input type="text" bind:value={cName} placeholder="e.g. Office VPN" /></div>
+        <div class="lbl">{tr('common.name', 'Name')}</div>
+        <div class="ctl"><input type="text" bind:value={cName} placeholder={tr('vpnClients.eGOfficeVpn', 'e.g. Office VPN')} /></div>
       </div>
       <div class="form-row">
-        <div class="lbl">Type</div>
+        <div class="lbl">{tr('vpnClients.type', 'Type')}</div>
         <div class="ctl">
           <select bind:value={cType}>
-            <option value="ovpn">OpenVPN (.ovpn)</option><option value="wg">WireGuard config</option>
+            <option value="ovpn">{tr('vpnClients.openvpnOvpn', 'OpenVPN (.ovpn)')}</option><option value="wg">{tr('vpnClients.wireguardConfig', 'WireGuard config')}</option>
           </select>
         </div>
       </div>
       <div class="form-row">
-        <div class="lbl">Config</div>
+        <div class="lbl">{tr('vpnClients.config', 'Config')}</div>
         <div class="ctl">
           <label class="btn" style="cursor:pointer">
-            Import file<input type="file" accept=".ovpn,.conf,.txt" onchange={onFile} style="display:none" />
-          </label><span class="hint">or paste below</span>
+            {tr('vpnClients.importFile', 'Import file')}<input type="file" accept=".ovpn,.conf,.txt" onchange={onFile} style="display:none" />
+          </label><span class="hint">{tr('vpnClients.orPasteBelow', 'or paste below')}</span>
         </div>
       </div>
       <textarea bind:value={cConfig} rows="5" placeholder={CLIENT_PLACEHOLDER[cType]}></textarea>
       <div class="form-actions">
-        <button class="btn primary" onclick={onAdd} disabled={busy}>Add connection</button>
+        <button class="btn primary" onclick={onAdd} disabled={busy}>{tr('vpnClients.addConnection', 'Add connection')}</button>
       </div>
     </div>
   </div>

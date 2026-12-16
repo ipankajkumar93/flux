@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy, untrack } from 'svelte';
   import Icon from '../components/Icon.svelte';
@@ -71,9 +72,9 @@
       } else if (band && ssidSel >= band.ssids.length) {
         ssidSel = 0;
       }
-      error = next.length ? '' : 'No Wi-Fi radios found on this device.';
+      error = next.length ? '' : tr('wireless.noWiFiRadiosFound', 'No Wi-Fi radios found on this device.');
     } catch {
-      error = 'Could not read the wireless configuration.';
+      error = tr('wireless.couldNotReadTheWireless', 'Could not read the wireless configuration.');
     } finally {
       loading = false;
     }
@@ -176,7 +177,7 @@
   function revert() {
     if (!originals[sel]) return;
     restoreBandSnapshot(sel);
-    toast('Changes reverted', 'info');
+    toast(tr('wireless.changesReverted', 'Changes reverted'), 'info');
   }
 
   const wirelessGuard: UnsavedGuard = {
@@ -211,7 +212,7 @@
       ssidSel = 0;
       await afterChange('Removed Wi-Fi network', null);
     } catch {
-      toast('Could not remove Wi-Fi network', 'error');
+      toast(tr('wireless.couldNotRemoveWiFi', 'Could not remove Wi-Fi network'), 'error');
     } finally {
       busy = false;
     }
@@ -244,10 +245,10 @@
     <h1>
       {$pageMeta.title}
       {#if managedByGateway}
-        <span class="statechip st-ok" style="vertical-align:middle;margin-left:8px">Managed by Gateway</span>
+        <span class="statechip st-ok" style="vertical-align:middle;margin-left:8px">{tr('common.managedByGateway', 'Managed by Gateway')}</span>
       {/if}
     </h1>
-    <p>Configure your Wi-Fi networks, channels, and sharing QR code.</p>
+    <p>{tr('wireless.configureYourWiFiNetworks', 'Configure your Wi-Fi networks, channels, and sharing QR code.')}</p>
   </div>
 </div>
 
@@ -259,9 +260,7 @@
   >
     <Icon name="i-wifi" size={18} />
     <span>
-      <b>Managed by Gateway:</b> This Adopted AP syncs Wi-Fi names, passwords, security, and Country / region from the
-      Gateway. Only <b>Radio On/Off</b>, <b>Mode</b>, <b>Channel</b>, <b>Width</b>, and <b>Transmit power</b> are editable
-      here.
+      <b>{tr('wireless.managedByGateway', 'Managed by Gateway:')}</b> {tr('wireless.thisAdoptedApSyncsWi', 'This Adopted AP syncs Wi-Fi names, passwords, security, and Country / region from the Gateway. Only')} <b>{tr('wireless.radioOnOff', 'Radio On/Off')}</b>, <b>{tr('common.mode', 'Mode')}</b>, <b>{tr('common.channel', 'Channel')}</b>, <b>{tr('common.width', 'Width')}</b>{tr('wireless.and', ', and')} <b>{tr('wireless.transmitPower', 'Transmit power')}</b> {tr('wireless.areEditableHere', 'are editable here.')}
     </span>
   </div>
 {/if}
@@ -276,8 +275,8 @@
 {:else if error}
   <div class="panel">
     <div class="panel-b" style="text-align:center;padding:40px">
-      <p style="color:var(--crit);margin:0 0 14px">{error}</p>
-      <button class="btn primary" onclick={() => void load()}>Retry</button>
+      <p style="color:var(--crit-text);margin:0 0 14px">{error}</p>
+      <button class="btn primary" onclick={() => void load()}>{tr('common.retry', 'Retry')}</button>
     </div>
   </div>
 {:else}
@@ -286,7 +285,7 @@
       <button class:active={tab === i} onclick={() => selectBandTab(i)}>{rr.bandLabel}</button>
     {/each}
     {#if radios.length > 1}
-      <button class:active={tab === 'all'} onclick={selectAllBandsTab}>All Bands</button>
+      <button class:active={tab === 'all'} onclick={selectAllBandsTab}>{tr('wireless.allBands', 'All Bands')}</button>
     {/if}
   </div>
 
@@ -334,8 +333,8 @@
 
 <Modal
   open={qrOpen}
-  title="Join Wi-Fi via QR Code"
-  confirmLabel="Done"
+  title={tr('wireless.joinWiFiViaQr', 'Join Wi-Fi via QR Code')}
+  confirmLabel={tr('common.done', 'Done')}
   onConfirm={() => {
     qrOpen = false;
   }}
@@ -345,7 +344,7 @@
     <div style="display:grid;justify-items:center;gap:12px;padding:6px 0 10px">
       <QrCode value={wifiQrPayload(s.ssid, s.key, s.encryption, s.hidden)} label={`Wi-Fi QR code for ${s.ssid}`} />
       <div class="mono" style="font-size:13px;font-weight:700">{s.ssid}</div>
-      <div class="hint">Point a phone camera at this code to connect automatically.</div>
+      <div class="hint">{tr('wireless.pointAPhoneCameraAt', 'Point a phone camera at this code to connect automatically.')}</div>
     </div>
   {/if}
 </Modal>
@@ -361,9 +360,9 @@
 
 <Modal
   open={!!deleteTarget}
-  title="Delete Wi-Fi network?"
-  message="Devices currently using this SSID will disconnect."
-  confirmLabel="Delete SSID"
+  title={tr('wireless.deleteWiFiNetwork', 'Delete Wi-Fi network?')}
+  message={tr('wireless.devicesCurrentlyUsingThisSsid', 'Devices currently using this SSID will disconnect.')}
+  confirmLabel={tr('common.deleteSsid', 'Delete SSID')}
   danger={true}
   {busy}
   onConfirm={confirmDeleteSsid}
@@ -372,8 +371,8 @@
 
 <Modal
   open={wifiConfirmOpen}
-  title="Confirm wireless change"
-  confirmLabel="Apply with rollback timer"
+  title={tr('wireless.confirmWirelessChange', 'Confirm wireless change')}
+  confirmLabel={tr('wireless.applyWithRollbackTimer', 'Apply with rollback timer')}
   danger={true}
   {busy}
   onConfirm={async () => {
@@ -385,6 +384,6 @@
     {#each wifiConfirmWarnings as w, i (i)}<li>{w}</li>{/each}
   </ul>
   <p class="hint" style="margin:0">
-    If your device loses Wi-Fi reachability, the router will automatically roll back these changes.
+    {tr('wireless.ifYourDeviceLosesWi', 'If your device loses Wi-Fi reachability, the router will automatically roll back these changes.')}
   </p>
 </Modal>

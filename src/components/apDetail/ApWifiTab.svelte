@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   import ApWifiGuest from './ApWifiGuest.svelte';
   import ApWifiIot from './ApWifiIot.svelte';
   import ApSharedSsids from './ApSharedSsids.svelte';
@@ -79,7 +80,7 @@
         await Promise.all([loadGuestTab(), loadIotTab()]);
       }
     } catch (e) {
-      toast(errorText(e, 'Could not load beacon Wi-Fi'), 'error');
+      toast(errorText(e, tr('apWifiTab.couldNotLoadBeaconWi', 'Could not load beacon Wi-Fi')), 'error');
     } finally {
       loadingWifi = false;
     }
@@ -91,7 +92,7 @@
     try {
       guestState = await loadGuestState(client());
     } catch (e) {
-      toast(errorText(e, 'Could not load beacon Guest Wi-Fi'), 'error');
+      toast(errorText(e, tr('apWifiTab.couldNotLoadBeaconGuest', 'Could not load beacon Guest Wi-Fi')), 'error');
     } finally {
       loadingGuest = false;
     }
@@ -106,7 +107,7 @@
       iotAllowWan = snap.policy.allowWan;
       iotAllowLanToIot = snap.policy.allowLanToIot;
     } catch (e) {
-      toast(errorText(e, 'Could not load beacon IoT Wi-Fi'), 'error');
+      toast(errorText(e, tr('apWifiTab.couldNotLoadBeaconIot', 'Could not load beacon IoT Wi-Fi')), 'error');
     } finally {
       loadingIot = false;
     }
@@ -132,23 +133,22 @@
 {#if !isMonitored}
   <div class="caution" style="margin-bottom:14px;justify-content:space-between;flex-wrap:wrap;gap:8px">
     <span>
-      Main LAN Wi-Fi SSIDs, security, passwords, and Country are <b>Managed by Gateway</b>. Only Mode, Channel, Width,
-      Transmit power, and Radio On/Off can be tuned locally on an Adopted AP.
+      {tr('apWifiTab.mainLanWiFiSsids', 'Main LAN Wi-Fi SSIDs, security, passwords, and Country are')} <b>{tr('common.managedByGateway', 'Managed by Gateway')}</b>{tr('apWifiTab.onlyModeChannelWidthTransmit', '. Only Mode, Channel, Width, Transmit power, and Radio On/Off can be tuned locally on an Adopted AP.')}
     </span>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn sm" type="button" disabled={loadingWifi} onclick={loadWifiTab}>
-        <span class="spin-ic" class:spinning={loadingWifi}><Icon name="i-refresh" size={14} /></span> Refresh
+        <span class="spin-ic" class:spinning={loadingWifi}><Icon name="i-refresh" size={14} /></span> {tr('common.refresh', 'Refresh')}
       </button>
       <button class="btn sm primary" type="button" disabled={syncingWifi || $session.readOnly} onclick={doSyncWifi}>
-        {syncingWifi ? 'Syncing…' : 'Sync Wi-Fi'}
+        {syncingWifi ? tr('common.syncing', 'Syncing…') : tr('apWifiTab.syncWiFi', 'Sync Wi-Fi')}
       </button>
     </div>
   </div>
 {:else}
   <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;flex-wrap:wrap">
-    <div class="seg" role="tablist" aria-label="Beacon Wi-Fi categories">
+    <div class="seg" role="tablist" aria-label={tr('apWifiTab.beaconWiFiCategories', 'Beacon Wi-Fi categories')}>
       <button type="button" class:active={wifiSubTab === 'main'} onclick={() => (wifiSubTab = 'main')}>
-        Main Wi-Fi
+        {tr('apWifiTab.mainWiFi', 'Main Wi-Fi')}
       </button>
       <button
         type="button"
@@ -158,7 +158,7 @@
           if (!guestState) void loadGuestTab();
         }}
       >
-        Guest Wi-Fi {#if guestState?.guests.length}<span class="cnt-pill" style="margin-left:6px">
+        {tr('common.guestWiFi', 'Guest Wi-Fi')} {#if guestState?.guests.length}<span class="cnt-pill" style="margin-left:6px">
             {guestState.guests.length}
           </span>{/if}
       </button>
@@ -170,7 +170,7 @@
           if (!iotSnap) void loadIotTab();
         }}
       >
-        IoT Wi-Fi {#if iotSnap?.nets.length}<span class="cnt-pill" style="margin-left:6px">
+        {tr('common.iotWiFi', 'IoT Wi-Fi')} {#if iotSnap?.nets.length}<span class="cnt-pill" style="margin-left:6px">
             {iotSnap.nets.length}
           </span>{/if}
       </button>
@@ -183,7 +183,7 @@
     >
       <span class="spin-ic" class:spinning={loadingWifi || loadingGuest || loadingIot}>
         <Icon name="i-refresh" size={14} />
-      </span> Refresh
+      </span> {tr('common.refresh', 'Refresh')}
     </button>
   </div>
 {/if}
@@ -203,9 +203,9 @@
 {:else if loadingWifi}
   <div class="skel" style="height:140px"></div>
 {:else if !radios.length}
-  <p class="hint">No wireless radios reported by this beacon.</p>
+  <p class="hint">{tr('apWifiTab.noWirelessRadiosReportedBy', 'No wireless radios reported by this beacon.')}</p>
 {:else}
-  <div class="seg" role="tablist" aria-label="Wireless bands" style="margin-bottom:16px">
+  <div class="seg" role="tablist" aria-label={tr('apWifiTab.wirelessBands', 'Wireless bands')} style="margin-bottom:16px">
     {#each radios as rr, idx (rr.id)}
       <button
         type="button"
@@ -229,7 +229,7 @@
           showAddPerBand = false;
         }}
       >
-        All Bands
+        {tr('apWifiTab.allBands', 'All Bands')}
       </button>
     {/if}
   </div>

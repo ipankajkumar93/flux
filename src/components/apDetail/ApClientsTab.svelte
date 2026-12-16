@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Beacon detail → Clients tab: devices on this access point, with Kick / Wake.
   import { untrack } from 'svelte';
   import Icon from '../Icon.svelte';
@@ -29,7 +30,7 @@
         excludeIps: gatewayIp ? [gatewayIp] : []
       });
     } catch (e) {
-      toast(errorText(e, 'Could not load beacon clients'), 'error');
+      toast(errorText(e, tr('apClientsTab.couldNotLoadBeaconClients', 'Could not load beacon clients')), 'error');
     } finally {
       loadingClients = false;
     }
@@ -39,19 +40,19 @@
     if (!c.ifname || $session.readOnly) return;
     try {
       await kickClient(c.ifname, c.mac, client());
-      toast(`Disconnected ${c.name || c.mac}`, 'info');
+      toast(tr('apClientsTab.disconnected', 'Disconnected {mac}', { mac: c.name || c.mac }), 'info');
       await loadClientsList();
     } catch (e) {
-      toast(errorText(e, 'Could not kick client'), 'error');
+      toast(errorText(e, tr('apClientsTab.couldNotKickClient', 'Could not kick client')), 'error');
     }
   }
 
   async function doWake(c: Client) {
     try {
       await wake(c.mac, 'br-lan', client());
-      toast(`Sent Wake-on-LAN packet to ${c.name || c.mac}`, 'success');
+      toast(tr('apClientsTab.sentWakeOnLanPacket', 'Sent Wake-on-LAN packet to {mac}', { mac: c.name || c.mac }), 'success');
     } catch (e) {
-      toast(errorText(e, 'Wake-on-LAN failed'), 'error');
+      toast(errorText(e, tr('apClientsTab.wakeOnLanFailed', 'Wake-on-LAN failed')), 'error');
     }
   }
 
@@ -64,22 +65,22 @@
 
 <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap">
   <h3 style="margin:0;font-size:14.5px;display:inline-flex;align-items:center;gap:8px">
-    Connected Clients
+    {tr('apClientsTab.connectedClients', 'Connected Clients')}
     <span class="cnt-pill">{clients.length}</span>
   </h3>
   <button class="btn sm" type="button" disabled={loadingClients} onclick={loadClientsList}>
-    <span class="spin-ic" class:spinning={loadingClients}><Icon name="i-refresh" size={14} /></span> Refresh
+    <span class="spin-ic" class:spinning={loadingClients}><Icon name="i-refresh" size={14} /></span> {tr('common.refresh', 'Refresh')}
   </button>
 </div>
 {#if loadingClients}
   <div class="skel" style="height:100px"></div>
 {:else if !clients.length}
-  <p class="hint">No devices are connected to this router right now.</p>
+  <p class="hint">{tr('apClientsTab.noDevicesAreConnectedTo', 'No devices are connected to this router right now.')}</p>
 {:else}
   <div style="overflow-x:auto">
     <table class="clients">
       <thead>
-        <tr><th>Device</th><th>IP / MAC</th><th>Connection</th><th style="text-align:right">Actions</th></tr>
+        <tr><th>{tr('common.device', 'Device')}</th><th>{tr('apClientsTab.ipMac', 'IP / MAC')}</th><th>{tr('common.connection', 'Connection')}</th><th style="text-align:right">{tr('common.actions', 'Actions')}</th></tr>
       </thead>
       <tbody>
         {#each clients as c (c.mac)}
@@ -96,9 +97,9 @@
                     type="button"
                     disabled={$session.readOnly}
                     onclick={() => doKick(c)}
-                    title="Disconnect from Wi-Fi"
+                    title={tr('common.disconnectFromWiFi', 'Disconnect from Wi-Fi')}
                   >
-                    <Icon name="i-wifi" size={14} /> Kick
+                    <Icon name="i-wifi" size={14} /> {tr('common.kick', 'Kick')}
                   </button>
                 {/if}
                 <button
@@ -106,9 +107,9 @@
                   type="button"
                   disabled={$session.readOnly}
                   onclick={() => doWake(c)}
-                  title="Wake-on-LAN"
+                  title={tr('common.wakeOnLan', 'Wake-on-LAN')}
                 >
-                  <Icon name="i-power" size={14} /> Wake
+                  <Icon name="i-power" size={14} /> {tr('common.wake', 'Wake')}
                 </button>
               </div>
             </td>

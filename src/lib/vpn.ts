@@ -1,4 +1,5 @@
 // VPN: WireGuard (server wizard, peer QR/keys, live telemetry, client), OpenVPN, and PBR policy routing.
+import { tr } from './i18n';
 import { DEFAULT_CLIENT_DNS, WG_DEFAULT_SUBNET } from './defaults';
 import { defaultUbusClient, firewallApply, type UbusClient } from './ubus';
 import { getUciConfig, getUciSection, noUci, optStr, type UciSection } from './schemas';
@@ -148,7 +149,7 @@ export async function createWgServer(
   client: UbusClient = defaultUbusClient
 ): Promise<{ publicKey: string }> {
   const existing = await uciValues('network', client);
-  if ('wg0' in existing) throw new Error('An interface named wg0 already exists; remove or rename it first.');
+  if ('wg0' in existing) throw new Error(tr('vpn.anInterfaceNamedWg0Already', 'An interface named wg0 already exists; remove or rename it first.'));
   const { privateKey, publicKey } = generateWgKeypair();
   await client.uciAdd('network', 'interface', 'wg0', {
     proto: 'wireguard',
@@ -240,14 +241,14 @@ export async function addPeer(
   client: UbusClient = defaultUbusClient
 ): Promise<void> {
   // Validated here, not only in the screen (C-65).
-  if (!isIfname(ifaceName)) throw new Error('Invalid WireGuard interface name.');
-  if (!WG_KEY_RE.test(publicKey.trim())) throw new Error('That is not a valid WireGuard public key (44 characters, base64).');
-  if (!isCidr4(allowedIp.trim())) throw new Error('Enter the device address as IPv4 with a prefix, e.g. 10.66.66.2/32.');
+  if (!isIfname(ifaceName)) throw new Error(tr('vpn.invalidWireguardInterfaceName', 'Invalid WireGuard interface name.'));
+  if (!WG_KEY_RE.test(publicKey.trim())) throw new Error(tr('vpn.thatIsNotAValid', 'That is not a valid WireGuard public key (44 characters, base64).'));
+  if (!isCidr4(allowedIp.trim())) throw new Error(tr('vpn.enterTheDeviceAddressAs', 'Enter the device address as IPv4 with a prefix, e.g. 10.66.66.2/32.'));
   const net = await getUciConfig('network', client);
   const taken = Object.values(net).some(
     (s) => s['.type'] === `wireguard_${ifaceName}` && (Array.isArray(s.allowed_ips) ? s.allowed_ips : [s.allowed_ips]).map(String).includes(allowedIp.trim())
   );
-  if (taken) throw new Error(`${allowedIp.trim()} is already used by another device on this VPN.`);
+  if (taken) throw new Error(tr('vpn.isAlreadyUsedByAnother', '{v} is already used by another device on this VPN.', { v: allowedIp.trim() }));
   await client.uciAdd('network', `wireguard_${ifaceName}`, undefined, {
     description, public_key: publicKey, allowed_ips: [allowedIp], route_allowed_ips: '1'
   });
@@ -336,7 +337,7 @@ export function parseWgQuick(text: string): WgQuick {
 export async function addWgClient(name: string, wgQuick: string, client: UbusClient = defaultUbusClient): Promise<void> {
   const cfg = parseWgQuick(wgQuick);
   const peers = cfg.peers.filter((p) => p.publicKey);
-  if (!cfg.privateKey || !peers.length) throw new Error('Not a valid WireGuard config');
+  if (!cfg.privateKey || !peers.length) throw new Error(tr('vpn.notAValidWireguardConfig', 'Not a valid WireGuard config'));
   const net = await uciValues('network', client);
   const base = `vpnc_${slug(name)}`;
   let ifn = uniqueSlug(base, new Set(Object.keys(net)), 15);
@@ -380,7 +381,7 @@ async function restartPbr(client: UbusClient): Promise<void> {
   try {
     await client.call('rc', 'init', { name: 'pbr', action: 'restart' });
   } catch (e) {
-    throw Object.assign(new Error(`Policy routing was saved but the pbr service did not restart: ${e instanceof Error ? e.message : String(e)}`), { cause: e });
+    throw Object.assign(new Error(tr('vpn.policyRoutingWasSavedBut', 'Policy routing was saved but the pbr service did not restart: {e}', { e: e instanceof Error ? e.message : String(e) })), { cause: e });
   }
 }
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   import { pageMeta } from '../lib/stores';
   import { onMount, tick } from 'svelte';
   import Icon from '../components/Icon.svelte';
@@ -190,7 +191,7 @@
   async function runSingleFix(f: AuditFinding) {
     if (!report || $session.readOnly || fixing) return;
     if (singleFixBlocked(f, passphraseById)) {
-      toast('Enter or generate a passphrase of at least 12 characters first.', 'error');
+      toast(tr('configHealth.enterOrGenerateAPassphrase', 'Enter or generate a passphrase of at least 12 characters first.'), 'error');
       return;
     }
     fixing = true;
@@ -221,7 +222,7 @@
     fixing = true;
     try {
       const r = await syncSingleAdoptedBeacon(ip);
-      if (r.ok) toast(`Synced Wi-Fi profile to ${name}`, 'success');
+      if (r.ok) toast(tr('configHealth.syncedWiFiProfileTo', 'Synced Wi-Fi profile to {name}', { name }), 'success');
       else toast(r.error || 'Sign in to this beacon in Beacons first.', 'info');
       await scan();
     } finally {
@@ -245,29 +246,28 @@
   <div>
     {#if originReturn?.beaconIp}
       <div style="margin-bottom:8px">
-        <button class="btn sm" type="button" onclick={returnToOriginBeacon}>← Back to {originBeaconName}</button>
+        <button class="btn sm" type="button" onclick={returnToOriginBeacon}>{tr('configHealth.backTo', '← Back to {originBeaconName}', { originBeaconName })}</button>
       </div>
     {/if}
     <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
     <p>
-      Checks your Gateway and Beacons for security exposures, quiet misconfigurations, and Wi-Fi drift — with safe
-      1-click fixes.
+      {tr('configHealth.checksYourGatewayAndBeacons', 'Checks your Gateway and Beacons for security exposures, quiet misconfigurations, and Wi-Fi drift — with safe 1-click fixes.')}
     </p>
   </div>
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
     <button class="btn" type="button" disabled={scanning || fixing} onclick={scan}>
       <Icon name="i-refresh" size={14} />
-      {scanning ? 'Scanning…' : routers.length > 1 ? 'Rescan Fleet' : 'Rescan'}
+      {scanning ? tr('common.scanning', 'Scanning…') : routers.length > 1 ? tr('configHealth.rescanFleet', 'Rescan Fleet') : tr('common.rescan', 'Rescan')}
     </button>
     {#if unauthenticatedIps.length > 0 && !$session.readOnly}
       <button class="btn" type="button" disabled={scanning || fixing} onclick={() => openSignInAllModal(false)}>
-        <Icon name="i-lock" size={14} /> Sign In All ({unauthenticatedIps.length})
+        <Icon name="i-lock" size={14} /> {tr('configHealth.signInAll', 'Sign In All ({count})', { count: unauthenticatedIps.length })}
       </button>
     {/if}
     {#if (fixableCount > 0 || unauthenticatedIps.length > 0) && !$session.readOnly}
       <button class="btn primary" type="button" disabled={fixing || scanning} onclick={handleFixAllClick}>
-        {fixing ? 'Fixing…' : 'Fix All'}
+        {fixing ? tr('configHealth.fixing', 'Fixing…') : tr('configHealth.fixAll', 'Fix All')}
       </button>
     {/if}
   </div>
@@ -283,19 +283,19 @@
 {:else if report}
   <div class="tiles" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin-bottom:18px">
     <div class="tile">
-      <div class="k">Routers Scanned</div>
+      <div class="k">{tr('configHealth.routersScanned', 'Routers Scanned')}</div>
       <div class="v">{routers.length}</div>
     </div>
     <div class="tile">
-      <div class="k">Total Findings</div>
+      <div class="k">{tr('configHealth.totalFindings', 'Total Findings')}</div>
       <div class="v">{findings.length}</div>
     </div>
     <div class="tile">
-      <div class="k">Critical</div>
-      <div class="v" style="color:var(--crit)">{findings.filter((f) => f.severity === 'critical').length}</div>
+      <div class="k">{tr('configHealth.critical', 'Critical')}</div>
+      <div class="v" style="color:var(--crit-text)">{findings.filter((f) => f.severity === 'critical').length}</div>
     </div>
     <div class="tile">
-      <div class="k">Out-of-Sync APs</div>
+      <div class="k">{tr('configHealth.outOfSyncAps', 'Out-of-Sync APs')}</div>
       <div class="v">{routers.filter((r) => r.outOfSync).length}</div>
     </div>
   </div>
@@ -304,7 +304,7 @@
     <div class="panel" style="margin-bottom:16px" role="alert">
       <div class="panel-b" style="padding:12px 18px">
         <div style="font-size:13.5px;font-weight:600;margin-bottom:6px">
-          {fixFailures.length} fix{fixFailures.length === 1 ? '' : 'es'} did not apply
+          {tr('configHealth.fixDidNotApply', '{count} fix{v} did not apply', { count: fixFailures.length, v: fixFailures.length === 1 ? '' : 'es' })}
         </div>
         <ul style="margin:0;padding-left:18px;display:grid;gap:4px">
           {#each fixFailures as x (x.findingId)}
@@ -322,9 +322,9 @@
         style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 18px"
       >
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-          <span style="font-size:13.5px;font-weight:600">Batch Selection</span>
-          <span class="cnt-pill">{selectedList.length} / {safeFixableFindings.length} selected</span>
-          <span class="hint">Check findings below or highlight all safe automatic fixes before applying.</span>
+          <span style="font-size:13.5px;font-weight:600">{tr('configHealth.batchSelection', 'Batch Selection')}</span>
+          <span class="cnt-pill">{tr('configHealth.selected', '{count} / {count2} selected', { count: selectedList.length, count2: safeFixableFindings.length })}</span>
+          <span class="hint">{tr('configHealth.checkFindingsBelowOrHighlight', 'Check findings below or highlight all safe automatic fixes before applying.')}</span>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           {#if selectedList.length < safeFixableFindings.length}
@@ -334,15 +334,15 @@
               disabled={fixing}
               onclick={() => (selectedIds = selectAllSafe(findings))}
             >
-              Select All Safe ({safeFixableFindings.length})
+              {tr('configHealth.selectAllSafe', 'Select All Safe ({count})', { count: safeFixableFindings.length })}
             </button>
           {/if}
           {#if selectedList.length > 0}
             <button class="btn sm ghost" type="button" disabled={fixing} onclick={() => (selectedIds = {})}>
-              Clear
+              {tr('common.clear', 'Clear')}
             </button>
             <button class="btn sm primary" type="button" disabled={fixing} onclick={runBatchFix}>
-              {fixing ? 'Applying…' : `Fix Selected (${selectedList.length})`}
+              {fixing ? tr('common.applying', 'Applying…') : `Fix Selected (${selectedList.length})`}
             </button>
           {/if}
         </div>
@@ -415,7 +415,7 @@
 <Modal
   open={fixPlan !== null}
   title={`Apply ${fixPlan?.length ?? 0} fix${fixPlan?.length === 1 ? '' : 'es'}?`}
-  confirmLabel="Apply fixes"
+  confirmLabel={tr('configHealth.applyFixes', 'Apply fixes')}
   danger={fixPlanDanger(fixPlan)}
   busy={fixing}
   onConfirm={confirmFixPlan}
@@ -424,8 +424,7 @@
   }}
 >
   <p class="hint" style="margin:0 0 10px">
-    These changes will be written to your routers. Rules removed or Wi-Fi keys changed can disconnect devices until they
-    are updated.
+    {tr('configHealth.theseChangesWillBeWritten', 'These changes will be written to your routers. Rules removed or Wi-Fi keys changed can disconnect devices until they are updated.')}
   </p>
   <ul style="margin:0;padding-left:18px;display:grid;gap:6px;max-height:50vh;overflow:auto">
     {#each fixPlan ?? [] as f (f.id)}

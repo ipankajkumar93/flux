@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Devices → table (cards below 760 px): rename, static IP, block internet, kick from Wi-Fi, wake.
   import Help from '../Help.svelte';
   import Icon from '../Icon.svelte';
@@ -65,21 +66,21 @@
   <table class="clients devtable">
     <thead>
       <tr>
-        <th>Device</th>
-        <th>AP / Node</th>
-        <th>Connection</th>
+        <th>{tr('common.device', 'Device')}</th>
+        <th>{tr('common.apNode', 'AP / Node')}</th>
+        <th>{tr('common.connection', 'Connection')}</th>
         <th>
-          Static IP<Help
-            text="Always give this device the same local address. Useful for port forwarding, printers, servers and NAS."
+          {tr('common.staticIp', 'Static IP')}<Help
+            text={tr('devicesTable.alwaysGiveThisDeviceThe', 'Always give this device the same local address. Useful for port forwarding, printers, servers and NAS.')}
           />
         </th>
         <th style="text-align:center">
-          Block internet<Help
-            text="Cuts this device off from the internet (it can still reach the router). Toggle back any time."
+          {tr('devicesTable.blockInternet', 'Block internet')}<Help
+            text={tr('devicesTable.cutsThisDeviceOffFrom', 'Cuts this device off from the internet (it can still reach the router). Toggle back any time.')}
           />
         </th>
         <th style="text-align:right">
-          Actions<Help text="Send Wake-on-LAN or kick a Wi-Fi device off the network." />
+          {tr('common.actions', 'Actions')}<Help text={tr('devicesTable.sendWakeOnLanOr', 'Send Wake-on-LAN or kick a Wi-Fi device off the network.')} />
         </th>
       </tr>
     </thead>
@@ -103,13 +104,13 @@
                       class="nameden"
                       type="text"
                       bind:value={draftName}
-                      placeholder="Device name"
+                      placeholder={tr('common.deviceName', 'Device name')}
                       spellcheck="false"
                     />
-                    <button class="btn sm" onclick={() => onSaveRename(r)} disabled={busy === r.mac}>Save</button>
+                    <button class="btn sm" onclick={() => onSaveRename(r)} disabled={busy === r.mac}>{tr('common.save', 'Save')}</button>
                     <button
                       class="btn icon-only ghost"
-                      title="Cancel"
+                      title={tr('common.cancel', 'Cancel')}
                       onclick={() => (editing = '')}
                       disabled={busy === r.mac}
                     >
@@ -121,8 +122,8 @@
                   {#if !$session.readOnly}
                     <button
                       class="renamebtn"
-                      title="Rename device"
-                      aria-label="Rename device"
+                      title={tr('devicesTable.renameDevice', 'Rename device')}
+                      aria-label={tr('devicesTable.renameDevice', 'Rename device')}
                       onclick={(e) => {
                         e.stopPropagation();
                         onStartRename(r);
@@ -134,8 +135,8 @@
                 {/if}
                 <small class="mono">
                   {r.mac}{#if !r.online}
-                    · offline{/if}{#if r.signalDbm != null}
-                    · {r.signalDbm} dBm{/if}
+                    {tr('devicesTable.offline', '· offline')}{/if}{#if r.signalDbm != null}
+                    {tr('devicesTable.dbm', '· {signalDbm} dBm', { signalDbm: r.signalDbm })}{/if}
                 </small>
                 {#if badges.length}
                   <div class="dev-flags">
@@ -158,7 +159,7 @@
               </div>
             {:else if r.downMbps != null || r.upMbps != null}
               <div class="hint mono" style="font-size:11.5px;margin-top:3px">
-                ↓ {r.downMbps ?? 0} · ↑ {r.upMbps ?? 0} Mbps
+                {tr('devicesTable.mbps', '↓ {v} · ↑ {v2} Mbps', { v: r.downMbps ?? 0, v2: r.upMbps ?? 0 })}
               </div>
             {/if}
           </td>
@@ -195,7 +196,7 @@
                     onclick={() => onReserve(r)}
                     disabled={busy === r.mac || r.draftIp.trim() === r.reservedIp}
                   >
-                    Save
+                    {tr('common.save', 'Save')}
                   </button>
                   <button
                     type="button"
@@ -203,7 +204,7 @@
                     onclick={() => onUnreserve(r)}
                     disabled={busy === r.mac}
                   >
-                    Delete static IP
+                    {tr('common.deleteStaticIp', 'Delete static IP')}
                   </button>
                 {/if}
               </div>
@@ -214,15 +215,16 @@
                 onclick={() => onReserve(r)}
                 disabled={$session.readOnly || busy === r.mac || !r.ip}
               >
-                {r.ip ? `Reserve ${r.ip}` : 'No address yet'}
+                {r.ip ? `Reserve ${r.ip}` : tr('devicesTable.noAddressYet', 'No address yet')}
               </button>
             {/if}
           </td>
           <td class="dev-td-block" style="text-align:center">
-            <span class="mob-lbl">Block internet</span>
+            <span class="mob-lbl">{tr('devicesTable.blockInternet', 'Block internet')}</span>
             <label class="toggle">
               <input
                 type="checkbox"
+                aria-label={`Block internet for ${r.name}`}
                 checked={r.blocked}
                 onchange={() => onToggleBlock(r)}
                 disabled={$session.readOnly || busy === r.mac}
@@ -236,26 +238,26 @@
                 class="btn sm danger"
                 onclick={() => doKick(r)}
                 disabled={busy === r.mac}
-                title="Disconnect from Wi-Fi"
+                title={tr('common.disconnectFromWiFi', 'Disconnect from Wi-Fi')}
               >
-                <Icon name="i-wifi" size={14} /> Kick
+                <Icon name="i-wifi" size={14} /> {tr('common.kick', 'Kick')}
               </button>
             {/if}
             <button
               class="btn sm wake"
               onclick={() => doWake(r)}
               disabled={$session.readOnly || busy === r.mac}
-              title="Wake-on-LAN"
+              title={tr('common.wakeOnLan', 'Wake-on-LAN')}
             >
-              <Icon name="i-power" size={14} /> Wake
+              <Icon name="i-power" size={14} /> {tr('common.wake', 'Wake')}
             </button>
           </td>
         </tr>
       {/each}
       {#if !total}
-        <tr><td colspan="6" style="color:var(--muted);padding:22px">No devices seen yet.</td></tr>
+        <tr><td colspan="6" style="color:var(--muted);padding:22px">{tr('devicesTable.noDevicesSeenYet', 'No devices seen yet.')}</td></tr>
       {:else if !rows.length}
-        <tr><td colspan="6" style="color:var(--muted);padding:22px">No devices match this filter.</td></tr>
+        <tr><td colspan="6" style="color:var(--muted);padding:22px">{tr('devicesTable.noDevicesMatchThisFilter', 'No devices match this filter.')}</td></tr>
       {/if}
     </tbody>
   </table>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Beacon detail header: name, mode and link chips, and the Sync Wi-Fi / Reboot / LuCI / Remove actions.
   import Icon from '../Icon.svelte';
   import Modal from '../Modal.svelte';
@@ -51,9 +52,9 @@
       await reboot('Reboot triggered from Gateway Beacons UI', client());
       invalidateBeaconSession(beacon.ip);
       rebootModal = false;
-      toast(`${beaconLabel} is rebooting (~60s).`, 'success');
+      toast(tr('apDetailHeader.isRebooting60s', '{beaconLabel} is rebooting (~60s).', { beaconLabel }), 'success');
     } catch (e) {
-      toast(errorText(e, 'Reboot failed'), 'error');
+      toast(errorText(e, tr('apDetailHeader.rebootFailed', 'Reboot failed')), 'error');
     } finally {
       rebooting = false;
     }
@@ -72,17 +73,17 @@
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
         <h2 style="margin:0;font-size:16px">{beaconLabel}</h2>
         <span class="statechip {isMonitored ? 'st-sched' : 'st-ok'}">
-          {isMonitored ? 'Monitored AP' : 'Adopted AP'}
+          {isMonitored ? tr('common.monitoredAp', 'Monitored AP') : tr('common.adoptedAp', 'Adopted AP')}
         </span>
         <span class="chip" style="margin:0">
           {beacon.backhaul === 'wireless'
             ? beacon.signal != null && beacon.signal !== ''
               ? `Wireless (${beacon.signal} dBm)`
-              : 'Wireless backhaul'
-            : 'Wired backhaul'}
+              : tr('apDetailHeader.wirelessBackhaul', 'Wireless backhaul')
+            : tr('apDetailHeader.wiredBackhaul', 'Wired backhaul')}
         </span>
         {#if isOutOfSync}
-          <span class="statechip st-paused">Out of sync</span>
+          <span class="statechip st-paused">{tr('common.outOfSync', 'Out of sync')}</span>
         {/if}
       </div>
       <div class="mono hint" style="font-size:12px">
@@ -99,10 +100,10 @@
         type="button"
         style="min-width:auto;height:32px;padding:0 12px"
         disabled={syncingWifi || $session.readOnly || !auth.authenticated}
-        title="Push Gateway Wi-Fi name, password and security settings to this Adopted AP"
+        title={tr('apDetailHeader.pushGatewayWiFiName', 'Push Gateway Wi-Fi name, password and security settings to this Adopted AP')}
         onclick={doSyncWifi}
       >
-        {syncingWifi ? 'Syncing…' : 'Sync Wi-Fi'}
+        {syncingWifi ? tr('common.syncing', 'Syncing…') : tr('apDetailHeader.syncWiFi', 'Sync Wi-Fi')}
       </button>
     {/if}
     <button
@@ -112,7 +113,7 @@
       disabled={$session.readOnly || !auth.authenticated}
       onclick={() => (rebootModal = true)}
     >
-      Reboot
+      {tr('apDetailHeader.reboot', 'Reboot')}
     </button>
     <a
       class="btn sm"
@@ -121,7 +122,7 @@
       rel="noopener noreferrer"
       style="min-width:auto;height:32px;padding:0 12px;text-decoration:none;display:inline-flex;align-items:center"
     >
-      Open LuCI ↗
+      {tr('apDetailHeader.openLuci', 'Open LuCI ↗')}
     </a>
     {#if onRemoveBeacon}
       <button
@@ -131,7 +132,7 @@
         disabled={$session.readOnly}
         onclick={onRemoveBeacon}
       >
-        Remove
+        {tr('common.remove', 'Remove')}
       </button>
     {/if}
   </div>
@@ -139,8 +140,8 @@
 <Modal
   open={rebootModal}
   title={`Reboot ${beaconLabel}?`}
-  message="Connected clients on this access point will drop briefly (~60 seconds) while it restarts."
-  confirmLabel={rebooting ? 'Rebooting…' : 'Reboot'}
+  message={tr('apDetailHeader.connectedClientsOnThisAccess', 'Connected clients on this access point will drop briefly (~60 seconds) while it restarts.')}
+  confirmLabel={rebooting ? tr('apDetailHeader.rebooting', 'Rebooting…') : tr('apDetailHeader.reboot', 'Reboot')}
   danger={true}
   busy={rebooting}
   onConfirm={doRebootBeacon}

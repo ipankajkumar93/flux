@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Interfaces with live rates and totals since boot: table on desktop, cards on mobile.
   import { formatBytes } from '../../lib/net';
   import { fmtRate, type TrafficRow } from '../../lib/trafficMonitorView';
@@ -13,17 +14,17 @@
 
 <div class="panel" style="margin-top:18px">
   <div class="panel-h">
-    <h2>Interfaces <span class="cnt-pill">{rows.length}</span></h2>
-    <span class="sub">totals since boot</span>
+    <h2>{tr('trafficTable.interfaces', 'Interfaces')} <span class="cnt-pill">{rows.length}</span></h2>
+    <span class="sub">{tr('trafficTable.totalsSinceBoot', 'totals since boot')}</span>
   </div>
   <div class="tbl-desktop" style="overflow-x:auto">
     <table class="clients">
       <thead>
         <tr>
-          <th>Interface</th>
-          <th><span class="ar down" aria-hidden="true">↓</span> Received</th>
-          <th><span class="ar up" aria-hidden="true">↑</span> Sent</th>
-          <th>Total transferred</th>
+          <th>{tr('common.interface', 'Interface')}</th>
+          <th><span class="ar down" aria-hidden="true">↓</span> {tr('trafficTable.received', 'Received')}</th>
+          <th><span class="ar up" aria-hidden="true">↑</span> {tr('trafficTable.sent', 'Sent')}</th>
+          <th>{tr('trafficTable.totalTransferred', 'Total transferred')}</th>
         </tr>
       </thead>
       <tbody>
@@ -38,7 +39,7 @@
           </tr>
         {/each}
         {#if !rows.length}
-          <tr><td colspan="4" style="color:var(--muted);padding:22px">Collecting counters…</td></tr>
+          <tr><td colspan="4" style="color:var(--muted);padding:22px">{tr('trafficTable.collectingCounters', 'Collecting counters…')}</td></tr>
         {/if}
       </tbody>
     </table>
@@ -60,19 +61,19 @@
         </div>
         <div class="mcard-meta mono">
           <span>
-            <span class="ar down" aria-hidden="true">↓</span><span class="sr-only">Received</span>
+            <span class="ar down" aria-hidden="true">↓</span><span class="sr-only">{tr('trafficTable.received', 'Received')}</span>
             {rd.val}
             {rd.unit}
           </span>
           <span>
-            <span class="ar up" aria-hidden="true">↑</span><span class="sr-only">Sent</span>
+            <span class="ar up" aria-hidden="true">↑</span><span class="sr-only">{tr('trafficTable.sent', 'Sent')}</span>
             {ru.val}
             {ru.unit}
           </span>
         </div>
       </button>
     {/each}
-    {#if !rows.length}<div class="mcard-empty">Collecting counters…</div>{/if}
+    {#if !rows.length}<div class="mcard-empty">{tr('trafficTable.collectingCounters', 'Collecting counters…')}</div>{/if}
   </div>
 </div>
 

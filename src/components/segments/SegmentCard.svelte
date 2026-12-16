@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // One network segment: VLAN / internet / policy pills, repair notice, subnet, Wi-Fi, ports and devices.
   import type { ConnectedHost } from '../../lib/segments';
   import type { Segment } from '../../lib/segmentsModel';
@@ -28,28 +29,28 @@
         {#if seg.vlanId !== null}
           <span class="seg-pill vlan">VLAN {seg.vlanId}</span>
         {:else}
-          <span class="seg-pill">Wi-Fi Only</span>
+          <span class="seg-pill">{tr('segmentCard.wiFiOnly', 'Wi-Fi Only')}</span>
         {/if}
         <span class="seg-pill" class:good={seg.internetAccess} class:warn={!seg.internetAccess}>
-          {seg.internetAccess ? 'Internet' : 'Local Only'}
+          {seg.internetAccess ? tr('common.internet', 'Internet') : tr('segmentCard.localOnly', 'Local Only')}
         </span>
         <span class="seg-pill">{policySummary(seg)}</span>
       </div>
     </div>
     {#if !$session.readOnly}
       <div class="seg-card-actions">
-        <button type="button" class="btn sm" onclick={onEdit}>Edit</button>
-        <button type="button" class="btn sm danger" onclick={onDelete}>Delete</button>
+        <button type="button" class="btn sm" onclick={onEdit}>{tr('common.edit', 'Edit')}</button>
+        <button type="button" class="btn sm danger" onclick={onDelete}>{tr('common.delete', 'Delete')}</button>
       </div>
     {/if}
   </div>
 
   {#if seg.needsRepair}
     <div class="top-banner banner-crit seg-repair" role="alert">
-      <span><b>Not working:</b> {seg.needsRepair}</span>
+      <span><b>{tr('segmentCard.notWorking', 'Not working:')}</b> {seg.needsRepair}</span>
       {#if !$session.readOnly}
         <button type="button" class="btn sm" disabled={repairingSlug !== ''} onclick={onRepair}>
-          {repairingSlug === seg.slug ? 'Repairing…' : 'Repair'}
+          {repairingSlug === seg.slug ? tr('segmentCard.repairing', 'Repairing…') : tr('segmentCard.repair', 'Repair')}
         </button>
       {/if}
     </div>
@@ -58,13 +59,13 @@
   <div class="panel-b seg-card-b">
     <div class="seg-meta-grid">
       <div class="seg-meta-box">
-        <span class="seg-k">Subnet</span>
+        <span class="seg-k">{tr('common.subnet', 'Subnet')}</span>
         <span class="mono">{seg.gatewayIp}/{maskToPrefix(seg.netmask)}</span>
         <small class="muted">{dhcpText(seg)}</small>
       </div>
 
       <div class="seg-meta-box">
-        <span class="seg-k">Wi-Fi</span>
+        <span class="seg-k">{tr('common.wiFi', 'Wi-Fi')}</span>
         {#if seg.ssids.length}
           <div class="seg-chips">
             {#each seg.ssids as w, i (i)}
@@ -72,29 +73,29 @@
             {/each}
           </div>
         {:else}
-          <span class="muted">Wired only</span>
+          <span class="muted">{tr('segmentCard.wiredOnly', 'Wired only')}</span>
         {/if}
       </div>
 
       <div class="seg-meta-box">
-        <span class="seg-k">Ports</span>
+        <span class="seg-k">{tr('segmentCard.ports', 'Ports')}</span>
         {#if ports.length}
           <div class="seg-chips">
             {#each ports as pt (pt)}<span class="chip">{pt}</span>{/each}
           </div>
         {:else}
-          <span class="muted">None</span>
+          <span class="muted">{tr('segmentCard.none', 'None')}</span>
         {/if}
       </div>
 
       <div class="seg-meta-box">
-        <span class="seg-k">Devices</span>
+        <span class="seg-k">{tr('common.devices', 'Devices')}</span>
         {#if hosts.length}
           <button type="button" class="btn sm" style="width:max-content" onclick={() => (expanded = !expanded)}>
-            {hosts.length} online {expanded ? '▲' : '▼'}
+            {tr('segmentCard.online', '{count} online {v}', { count: hosts.length, v: expanded ? '▲' : '▼' })}
           </button>
         {:else}
-          <span class="muted">0 online</span>
+          <span class="muted">{tr('segmentCard.0Online', '0 online')}</span>
         {/if}
       </div>
     </div>

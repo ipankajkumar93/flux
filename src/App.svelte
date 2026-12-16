@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from './lib/i18n';
   import IconSprite from './components/IconSprite.svelte';
   import Login from './components/Login.svelte';
   import { session } from './lib/stores';
@@ -39,7 +40,7 @@
       <svelte:component this={mod.default} />
     {:catch}
       <div class="boot-error" role="alert">
-        Flux could not load. Check the connection to the router and <button type="button" on:click={() => location.reload()}>reload</button>.
+        {tr('app.fluxCouldNotLoadCheck', 'Flux could not load. Check the connection to the router and')} <button type="button" on:click={() => location.reload()}>{tr('app.reload', 'reload')}</button>.
       </div>
     {/await}
   {:else}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   export let rows: { what: string; luci: string; config?: string }[] = [];
   export let maxWidth = '780px';
   export let summary = 'Where to verify in LuCI';
@@ -9,7 +10,7 @@
     <summary>{summary}</summary>
     <div class="advb luci-map">
       <div class="luci-intro">
-        Modifying, adding, or deleting settings on this page updates the following LuCI sections:
+        {tr('luciMap.modifyingAddingOrDeletingSettings', 'Modifying, adding, or deleting settings on this page updates the following LuCI sections:')}
       </div>
       {#each rows as row, ki (ki)}
         <div class="luci-row">

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   import ApPackageList from './ApPackageList.svelte';
   import ApSelfUpdate from './ApSelfUpdate.svelte';
   // Beacon detail → Software tab: Flux self-update, feature apps, and package search/install/remove.
@@ -79,7 +80,7 @@
     const pm = swList?.pm || 'apk';
     if ($session.readOnly || swBusy) return;
     if (swFreeKb !== null && swFreeKb < 256) {
-      toast(`Very low storage space (${swFreeKb} KB free) — installation skipped`, 'error');
+      toast(tr('apSoftwareTab.veryLowStorageSpaceKb', 'Very low storage space ({swFreeKb} KB free) — installation skipped', { swFreeKb }), 'error');
       return;
     }
     swBusy = true;
@@ -131,7 +132,7 @@
     <div style="display:flex;align-items:center;gap:14px;flex:1;min-width:220px">
       <div class="devicon" style="width:46px;height:46px"><Icon name="i-pkg" size={22} /></div>
       <div style="min-width:0">
-        <div style="font-size:15px;font-weight:700">Firmware · {swFw?.firmware ?? board?.firmware ?? 'OpenWrt'}</div>
+        <div style="font-size:15px;font-weight:700">{tr('apSoftwareTab.firmware', 'Firmware · {v}', { v: swFw?.firmware ?? board?.firmware ?? 'OpenWrt' })}</div>
         <div class="hint mono">
           {swFw?.target ?? ''} · {swFw?.kernel ?? ''}{swFreeKb !== null
             ? ` · ${(swFreeKb / 1024).toFixed(1)} MB free storage`
@@ -141,11 +142,11 @@
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
       <button class="btn sm" type="button" disabled={swLoading} onclick={loadSoftwareTab}>
-        <span class="spin-ic" class:spinning={swLoading}><Icon name="i-refresh" size={14} /></span> Refresh
+        <span class="spin-ic" class:spinning={swLoading}><Icon name="i-refresh" size={14} /></span> {tr('common.refresh', 'Refresh')}
       </button>
       {#if swList?.pm && !$session.readOnly}
         <button class="btn sm" type="button" onclick={doFeedUpdate} disabled={swBusy}>
-          <Icon name="i-refresh" size={14} /> Refresh package feed ({swList.pm})
+          <Icon name="i-refresh" size={14} /> {tr('apSoftwareTab.refreshPackageFeed', 'Refresh package feed ({pm})', { pm: swList.pm })}
         </button>
       {/if}
     </div>
@@ -156,8 +157,8 @@
   <!-- One-click Router Feature Apps -->
   <div class="panel" style="box-shadow:none;margin-bottom:16px">
     <div class="panel-h">
-      <h2>Router Features &amp; Apps</h2>
-      <span class="sub">1-click install</span>
+      <h2>{tr('apSoftwareTab.routerFeaturesApps', 'Router Features & Apps')}</h2>
+      <span class="sub">{tr('apSoftwareTab.1ClickInstall', '1-click install')}</span>
     </div>
     <div class="panel-b ap-appgrid">
       {#each featureAppsFor(!isMonitored) as a (a.id)}
@@ -165,13 +166,13 @@
         <div class="ap-appcard">
           <div class="ap-appname">
             <span>{a.label}</span>
-            <span class="statechip {inst ? 'st-ok' : 'st-sched'}">{inst ? 'Installed' : 'Available'}</span>
+            <span class="statechip {inst ? 'st-ok' : 'st-sched'}">{inst ? tr('apSoftwareTab.installed', 'Installed') : tr('apSoftwareTab.available', 'Available')}</span>
           </div>
           <div class="ap-apphint">{a.hint}</div>
           {#if !inst && swList?.pm && !$session.readOnly}
             <div style="margin-top:10px">
               <button class="btn sm" type="button" onclick={() => doInstallPkg(a.pkg)} disabled={swBusy}>
-                Install {a.pkg}
+                {tr('apSoftwareTab.install', 'Install {pkg}', { pkg: a.pkg })}
               </button>
             </div>
           {/if}
@@ -183,8 +184,8 @@
   {#if swLog}
     <div class="panel" style="box-shadow:none;margin-bottom:16px">
       <div class="panel-h">
-        <h2>Package Manager Output</h2>
-        <button class="btn sm ghost" type="button" style="margin-left:auto" onclick={() => (swLog = '')}>Clear</button>
+        <h2>{tr('apSoftwareTab.packageManagerOutput', 'Package Manager Output')}</h2>
+        <button class="btn sm ghost" type="button" style="margin-left:auto" onclick={() => (swLog = '')}>{tr('common.clear', 'Clear')}</button>
       </div>
       <div class="panel-b">
         <pre
@@ -205,9 +206,9 @@
 
 <Modal
   open={!!removePkgTarget}
-  title="Remove package?"
+  title={tr('apSoftwareTab.removePackage', 'Remove package?')}
   message={`Remove "${removePkgTarget}" from ${beaconLabel}?`}
-  confirmLabel="Remove"
+  confirmLabel={tr('common.remove', 'Remove')}
   danger={true}
   busy={swBusy}
   onCancel={() => (removePkgTarget = '')}

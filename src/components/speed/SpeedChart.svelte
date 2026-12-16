@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Bar chart of the last 14 speed test runs (oldest first).
   import { tipAlign } from '../../lib/chartTip';
   import type { SpeedTestResult } from '../../lib/monitor';
@@ -16,10 +17,10 @@
 
 {#if runs.length}
   <div class="sp-legend hint">
-    <span><i class="lg" style="background:var(--rate-down)"></i> Download (Mbps)</span>
-    <span><i class="lg" style="background:var(--rate-up)"></i> Upload (Mbps)</span>
+    <span><i class="lg" style="background:var(--rate-down)"></i> {tr('common.downloadMbps', 'Download (Mbps)')}</span>
+    <span><i class="lg" style="background:var(--rate-up)"></i> {tr('common.uploadMbps', 'Upload (Mbps)')}</span>
   </div>
-  <div class="sp-chart" role="group" aria-label="Speed test history">
+  <div class="sp-chart" role="group" aria-label={tr('speedChart.speedTestHistory', 'Speed test history')}>
     {#each runs as r, idx (idx)}
       <button
         type="button"

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   import { DEFAULT_NETMASK } from '../lib/defaults';
   import { pageMeta } from '../lib/stores';
   import { onDestroy } from 'svelte';
@@ -69,7 +70,7 @@
       missing5gDeviceId = snap.missing5gDeviceId;
       error = '';
     } catch {
-      error = 'Could not read the IoT Wi-Fi configuration.';
+      error = tr('iotNetwork.couldNotReadTheIot', 'Could not read the IoT Wi-Fi configuration.');
     } finally {
       loading = false;
     }
@@ -155,8 +156,7 @@
     <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
     <p>
-      Dedicated 2.4 GHz network for smart plugs, cameras, and sensors — isolated from your router admin and personal
-      devices.
+      {tr('iotNetwork.dedicated24GhzNetwork', 'Dedicated 2.4 GHz network for smart plugs, cameras, and sensors — isolated from your router admin and personal devices.')}
     </p>
   </div>
 </div>
@@ -168,8 +168,8 @@
 {:else if error}
   <div class="panel">
     <div class="panel-b" style="text-align:center;padding:40px">
-      <p style="color:var(--crit);margin:0 0 14px">{error}</p>
-      <button class="btn primary" onclick={load}>Retry</button>
+      <p style="color:var(--crit-text);margin:0 0 14px">{error}</p>
+      <button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button>
     </div>
   </div>
 {:else if !nets.length}
@@ -210,7 +210,7 @@
   {#if hasMissing5gRadio && !$session.readOnly}
     <div style="max-width:720px;margin-top:12px">
       <button class="btn sm" type="button" disabled={busy} onclick={enableMissing5g}>
-        + Add optional 5 GHz IoT radio
+        {tr('iotNetwork.addOptional5GhzIot', '+ Add optional 5 GHz IoT radio')}
       </button>
     </div>
   {/if}
@@ -222,8 +222,8 @@
 
 <Modal
   open={!!qrNet}
-  title="IoT Wi-Fi QR Code"
-  confirmLabel="Done"
+  title={tr('iotNetwork.iotWiFiQrCode', 'IoT Wi-Fi QR Code')}
+  confirmLabel={tr('common.done', 'Done')}
   onConfirm={() => {
     qrNet = null;
   }}
@@ -238,15 +238,15 @@
         label={`IoT Wi-Fi QR code for ${qrNet.ssid}`}
       />
       <div class="mono" style="font-size:13px;font-weight:700">{qrNet.ssid}</div>
-      <div class="hint">Scan to connect a phone or setup app to your {qrNet.bandLabel} IoT Wi-Fi.</div>
+      <div class="hint">{tr('iotNetwork.scanToConnectAPhone', 'Scan to connect a phone or setup app to your {bandLabel} IoT Wi-Fi.', { bandLabel: qrNet.bandLabel })}</div>
     </div>
   {/if}
 </Modal>
 
 <Modal
   open={removeOpen}
-  title="Delete IoT Wi-Fi?"
-  confirmLabel={removeAll ? 'Delete IoT network' : 'Delete SSID'}
+  title={tr('iotNetwork.deleteIotWiFi', 'Delete IoT Wi-Fi?')}
+  confirmLabel={removeAll ? tr('iotNetwork.deleteIotNetwork', 'Delete IoT network') : tr('common.deleteSsid', 'Delete SSID')}
   danger={true}
   {busy}
   onConfirm={doRemove}
@@ -255,13 +255,12 @@
   }}
 >
   <p style="margin:0 0 10px">
-    Smart devices on the IoT Wi-Fi are disconnected and the IoT Wi-Fi names stop broadcasting.
+    {tr('iotNetwork.smartDevicesOnTheIot', 'Smart devices on the IoT Wi-Fi are disconnected and the IoT Wi-Fi names stop broadcasting.')}
   </p>
   <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px">
     <input type="checkbox" bind:checked={removeAll} style="margin-top:2px" />
     <span>
-      Also delete the IoT IP range, DHCP and firewall rules ({policy.subnetIp || 'iot'}/{maskToPrefix(policy.netmask)}).
-      Leave this off to keep them for later.
+      {tr('iotNetwork.alsoDeleteTheIotIp', 'Also delete the IoT IP range, DHCP and firewall rules ({v}/{v2}). Leave this off to keep them for later.', { v: policy.subnetIp || 'iot', v2: maskToPrefix(policy.netmask) })}
     </span>
   </label>
 </Modal>

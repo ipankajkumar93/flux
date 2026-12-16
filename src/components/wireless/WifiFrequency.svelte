@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Wireless band: Mode, Channel and Width (LuCI's operating frequency row).
   import Help from '../Help.svelte';
   import { session } from '../../lib/stores';
@@ -33,13 +34,13 @@
 
 <div class="form-row">
   <div class="lbl">
-    Operating frequency<Help
-      text="Mode, channel (frequency), and channel width matching LuCI. Auto picks the clearest legal channel for your region."
+    {tr('wifiFrequency.operatingFrequency', 'Operating frequency')}<Help
+      text={tr('wifiFrequency.modeChannelFrequencyAndChannel', 'Mode, channel (frequency), and channel width matching LuCI. Auto picks the clearest legal channel for your region.')}
     />
   </div>
   <div class="ctl freq-ctl">
     <label class="freq-field">
-      <span class="hint">Mode</span>
+      <span class="hint">{tr('common.mode', 'Mode')}</span>
       <select
         value={selectedMode}
         onchange={(e) => onModeChange(e.currentTarget.value as WifiMode)}
@@ -49,7 +50,7 @@
       </select>
     </label>
     <label class="freq-field">
-      <span class="hint">Channel</span>
+      <span class="hint">{tr('common.channel', 'Channel')}</span>
       <select bind:value={r.channel} disabled={$session.readOnly}>
         {#each channelOptions(r.band, r.channel, r.legalChannels) as c, i (i)}<option value={c.channel}>
             {channelOptionLabel(c)}
@@ -57,7 +58,7 @@
       </select>
     </label>
     <label class="freq-field">
-      <span class="hint">Width</span>
+      <span class="hint">{tr('common.width', 'Width')}</span>
       <select bind:value={r.htmode} disabled={$session.readOnly}>
         {#each widthChoices as w (w.value)}<option value={w.value}>{w.label}</option>{/each}
       </select>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // LAN → Interfaces: netifd interfaces with Start / Stop / Restart (table on desktop, cards on mobile).
   import { session } from '../../lib/stores';
   import { formatUptime } from '../../lib/net';
@@ -19,26 +20,26 @@
 
 {#snippet actions(iface: NetInterfaceStatus)}
   {#if iface.up}
-    <button class="btn sm" onclick={() => onAction(iface.name, 'restart')} disabled={busy}>Restart</button>
-    <button class="btn sm ghost" onclick={() => onAction(iface.name, 'down')} disabled={busy}>Stop</button>
+    <button class="btn sm" onclick={() => onAction(iface.name, 'restart')} disabled={busy}>{tr('lanIfacesTab.restart', 'Restart')}</button>
+    <button class="btn sm ghost" onclick={() => onAction(iface.name, 'down')} disabled={busy}>{tr('lanIfacesTab.stop', 'Stop')}</button>
   {:else}
-    <button class="btn sm primary" onclick={() => onAction(iface.name, 'up')} disabled={busy}>Start</button>
+    <button class="btn sm primary" onclick={() => onAction(iface.name, 'up')} disabled={busy}>{tr('lanIfacesTab.start', 'Start')}</button>
   {/if}
 {/snippet}
 
 <div class="panel">
   <div class="panel-h">
-    <h2>Network Interfaces</h2>
+    <h2>{tr('lanIfacesTab.networkInterfaces', 'Network Interfaces')}</h2>
     <span class="statechip {ifaces.some((i) => i.up) ? 'st-ok' : 'st-sched'}">
-      {ifaces.filter((i) => i.up).length} / {ifaces.length} up
+      {tr('lanIfacesTab.up2', '{count} / {count2} up', { count: ifaces.filter((i) => i.up).length, count2: ifaces.length })}
     </span>
   </div>
   <div class="tbl-desktop" style="overflow-x:auto">
     <table class="clients">
       <thead>
         <tr>
-          <th>Interface</th><th>Protocol / Device</th><th>Addresses</th><th>Uptime</th><th style="text-align:right">
-            Actions
+          <th>{tr('common.interface', 'Interface')}</th><th>{tr('lanIfacesTab.protocolDevice', 'Protocol / Device')}</th><th>{tr('lanIfacesTab.addresses', 'Addresses')}</th><th>{tr('common.uptime', 'Uptime')}</th><th style="text-align:right">
+            {tr('common.actions', 'Actions')}
           </th>
         </tr>
       </thead>
@@ -67,7 +68,7 @@
         {#if !ifaces.length}
           <tr>
             <td colspan="5" style="color:var(--muted);padding:22px">
-              No logical network interfaces reported by netifd.
+              {tr('lanIfacesTab.noLogicalNetworkInterfacesReported', 'No logical network interfaces reported by netifd.')}
             </td>
           </tr>
         {/if}
@@ -89,9 +90,9 @@
             {#each iface.ipv4 as a, i (i)}<span>{a}</span>{/each}
             {#each iface.ipv6 as a, i (i)}<span class="hint">{a}</span>{/each}
           {:else}
-            <span>No IP assigned</span>
+            <span>{tr('lanIfacesTab.noIpAssigned', 'No IP assigned')}</span>
           {/if}
-          {#if iface.up}<span>Up {formatUptime(iface.uptimeSec)}</span>{/if}
+          {#if iface.up}<span>{tr('lanIfacesTab.up', 'Up {v}', { v: formatUptime(iface.uptimeSec) })}</span>{/if}
         </div>
         {#if !$session.readOnly}
           <div class="mcard-actions">{@render actions(iface)}</div>
@@ -99,7 +100,7 @@
       </div>
     {/each}
     {#if !ifaces.length}
-      <div class="mcard-empty">No logical network interfaces reported by netifd.</div>
+      <div class="mcard-empty">{tr('lanIfacesTab.noLogicalNetworkInterfacesReported', 'No logical network interfaces reported by netifd.')}</div>
     {/if}
   </div>
 </div>

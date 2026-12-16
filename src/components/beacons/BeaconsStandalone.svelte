@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // Beacons (standalone router): become the Gateway, or join an existing mesh with a Join code.
   import Icon from '../Icon.svelte';
   import BeaconsJoinModal from './BeaconsJoinModal.svelte';
@@ -46,18 +47,18 @@
 
   function applyPastedValue(which: 'code' | 'pin', raw: string) {
     if (!raw.trim()) {
-      toast('Clipboard is empty', 'info');
+      toast(tr('beaconsStandalone.clipboardIsEmpty', 'Clipboard is empty'), 'info');
       return;
     }
     if (which === 'code') {
       joinCodeInput = cleanPastedSecret('code', raw, 'pin');
-      toast('Pasted Join code', 'success');
+      toast(tr('beaconsStandalone.pastedJoinCode', 'Pasted Join code'), 'success');
     } else if (joinSecretKind(joinCodeInput) === 'sync_key') {
       joinPinInput = cleanPastedSecret('pin', raw, 'sync_key');
-      toast('Pasted sync key', 'success');
+      toast(tr('beaconsStandalone.pastedSyncKey', 'Pasted sync key'), 'success');
     } else {
       joinPinInput = cleanPastedSecret('pin', raw, 'pin');
-      toast('Pasted 8-digit PIN', 'success');
+      toast(tr('beaconsStandalone.pasted8DigitPin', 'Pasted 8-digit PIN'), 'success');
     }
   }
 
@@ -77,7 +78,7 @@
       el.focus();
       el.select();
     }
-    toast('Clipboard blocked over HTTP — press Ctrl+V (or Cmd+V) to replace', 'info');
+    toast(tr('beaconsStandalone.clipboardBlockedOverHttpPress', 'Clipboard blocked over HTTP — press Ctrl+V (or Cmd+V) to replace'), 'info');
   }
   function onPasteEvent(which: 'code' | 'pin', e: ClipboardEvent) {
     const txt = e.clipboardData?.getData('text');
@@ -90,10 +91,10 @@
     promoting = true;
     try {
       await call('flux.mesh', 'set_role', { role: 'controller', backhaul: 'wired' }, { retries: 0 });
-      toast('This router is now the mesh Gateway', 'success');
+      toast(tr('beaconsStandalone.thisRouterIsNowThe', 'This router is now the mesh Gateway'), 'success');
       await load();
     } catch (err) {
-      toast(errorText(err, 'Could not change mesh role'), 'error');
+      toast(errorText(err, tr('beaconsStandalone.couldNotChangeMeshRole', 'Could not change mesh role')), 'error');
     } finally {
       promoting = false;
     }
@@ -102,22 +103,22 @@
 
 <div class="panel" style="margin-bottom:16px">
   <div class="panel-h">
-    <h2>Add another router</h2>
-    <span class="sub">extend coverage</span>
+    <h2>{tr('common.addAnotherRouter', 'Add another router')}</h2>
+    <span class="sub">{tr('common.extendCoverage', 'extend coverage')}</span>
     <button
       class="btn sm {showAddRouter ? '' : 'primary'}"
       type="button"
       aria-expanded={showAddRouter}
       onclick={() => (showAddRouter = !showAddRouter)}
     >
-      {showAddRouter ? 'Hide' : 'Add'}
+      {showAddRouter ? tr('common.hide', 'Hide') : tr('common.add', 'Add')}
     </button>
   </div>
   {#if showAddRouter}
     <div class="panel-b">
-      <p style="margin:0 0 6px"><b>This router is currently standalone.</b></p>
+      <p style="margin:0 0 6px"><b>{tr('beaconsStandalone.thisRouterIsCurrentlyStandalone', 'This router is currently standalone.')}</b></p>
       <p class="hint" style="margin:0 0 14px">
-        Make this router the mesh Gateway to generate a PIN-protected Join code for adding satellite routers.
+        {tr('beaconsStandalone.makeThisRouterTheMesh', 'Make this router the mesh Gateway to generate a PIN-protected Join code for adding satellite routers.')}
       </p>
       <div style="display:flex;gap:10px;flex-wrap:wrap">
         <button
@@ -126,9 +127,9 @@
           disabled={promoting || joining || $session.readOnly}
           onclick={makeMainRouter}
         >
-          {promoting ? 'Setting up…' : 'Make this the Gateway'}
+          {promoting ? tr('beaconsStandalone.settingUp', 'Setting up…') : tr('beaconsStandalone.makeThisTheGateway', 'Make this the Gateway')}
         </button>
-        <button class="btn" type="button" onclick={() => go('hub-wifi', 'mesh')}>Open Mesh Wi-Fi ›</button>
+        <button class="btn" type="button" onclick={() => go('hub-wifi', 'mesh')}>{tr('beaconsStandalone.openMeshWiFi', 'Open Mesh Wi-Fi ›')}</button>
       </div>
     </div>
   {/if}
@@ -136,12 +137,12 @@
 
 <div class="panel" style="margin-bottom:16px">
   <div class="panel-h">
-    <h2>Join an existing mesh</h2>
-    <span class="sub">for a satellite router</span>
+    <h2>{tr('beaconsStandalone.joinAnExistingMesh', 'Join an existing mesh')}</h2>
+    <span class="sub">{tr('beaconsStandalone.forASatelliteRouter', 'for a satellite router')}</span>
   </div>
   <div class="panel-b">
     <div class="form-row" style="padding-bottom:8px">
-      <label class="lbl" for="beacon-join-input">Join code<small>from the Gateway’s Beacons page</small></label>
+      <label class="lbl" for="beacon-join-input">{tr('common.joinCode', 'Join code')}<small>{tr('beaconsStandalone.fromTheGatewaySBeacons', 'from the Gateway’s Beacons page')}</small></label>
       <div class="ctl" style="flex-wrap:nowrap;gap:8px;width:100%">
         <input
           id="beacon-join-input"
@@ -149,7 +150,7 @@
           type="text"
           class="mono"
           bind:value={joinCodeInput}
-          placeholder="Paste join code (FM3 / FM4P)"
+          placeholder={tr('beaconsStandalone.pasteJoinCodeFm3Fm4p', 'Paste join code (FM3 / FM4P)')}
           disabled={joining || promoting || previewingJoin || $session.readOnly}
           onpaste={(e) => onPasteEvent('code', e)}
           style="flex:1 1 0;min-width:0"
@@ -157,8 +158,8 @@
         <button
           class="btn icon-only"
           type="button"
-          title="Paste Join code (replaces current value)"
-          aria-label="Paste Join code"
+          title={tr('beaconsStandalone.pasteJoinCodeReplacesCurrent', 'Paste Join code (replaces current value)')}
+          aria-label={tr('beaconsStandalone.pasteJoinCode', 'Paste Join code')}
           disabled={joining || promoting || previewingJoin || $session.readOnly}
           onclick={() => void pasteFromClipboard('code')}
         >
@@ -168,7 +169,7 @@
     </div>
 
     <div class="form-row" style="border:0;padding-bottom:8px">
-      <label class="lbl" for="beacon-join-pin">{secretUi.label}<small>shown on the Gateway</small></label>
+      <label class="lbl" for="beacon-join-pin">{secretUi.label}<small>{tr('beaconsStandalone.shownOnTheGateway', 'shown on the Gateway')}</small></label>
       <div class="ctl" style="flex-wrap:nowrap;gap:8px;width:100%">
         <div style="position:relative;flex:1 1 0;min-width:0;max-width:260px;display:flex;align-items:center">
           <input
@@ -190,7 +191,7 @@
             type="button"
             class="field-btn"
             aria-label={`${showJoinPin ? 'Hide' : 'Show'} ${secretUi.noun}`}
-            title={showJoinPin ? 'Hide' : 'Show'}
+            title={showJoinPin ? tr('common.hide', 'Hide') : tr('beaconsStandalone.show', 'Show')}
             onclick={() => (showJoinPin = !showJoinPin)}
           >
             <Icon name={showJoinPin ? 'i-eye-off' : 'i-eye'} size={16} />
@@ -213,15 +214,15 @@
           disabled={joining || promoting || previewingJoin || $session.readOnly || !joinCodeInput.trim()}
           onclick={() => void joinModal?.openJoinModal()}
         >
-          {previewingJoin ? 'Checking…' : joining ? 'Working…' : 'Join'}
+          {previewingJoin ? tr('common.checking', 'Checking…') : joining ? tr('beaconsStandalone.working', 'Working…') : tr('beaconsStandalone.join', 'Join')}
         </button>
       </div>
     </div>
 
     <div class="hint" style="margin-top:4px">
-      Clicking <b>Join</b> verifies clock sync, decrypts the code using your 8-digit PIN, and lets you choose
-      <b>Adopt</b>
-      or <b>Monitor</b>.
+      {tr('beaconsStandalone.clicking', 'Clicking')} <b>{tr('beaconsStandalone.join', 'Join')}</b> {tr('beaconsStandalone.verifiesClockSyncDecryptsThe', 'verifies clock sync, decrypts the code using your 8-digit PIN, and lets you choose')}
+      <b>{tr('common.adopt', 'Adopt')}</b>
+      {tr('common.or', 'or')} <b>{tr('common.monitor', 'Monitor')}</b>.
     </div>
   </div>
 </div>

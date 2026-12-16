@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../../lib/i18n';
   // One router's card: role, sync / sign-in state, its findings and the config comparison vs the Gateway.
   import type { AuditFinding, RouterAuditSummary } from '../../lib/audit';
   import { healthRoleLabel } from '../../lib/configHealthView';
@@ -60,19 +61,19 @@
         {healthRoleLabel(r.role)}
       </span>
       {#if r.outOfSync}
-        <span class="statechip st-paused">Out of sync</span>
+        <span class="statechip st-paused">{tr('common.outOfSync', 'Out of sync')}</span>
       {/if}
       {#if authFailMsg}
-        <span class="statechip st-paused" title={authFailMsg}>Sign in failed</span>
+        <span class="statechip st-paused" title={authFailMsg}>{tr('healthRouterCard.signInFailed2', 'Sign in failed')}</span>
       {/if}
     </div>
     <div style="margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
       {#if r.outOfSync && r.authenticated && !$session.readOnly}
-        <button class="btn sm primary" type="button" disabled={fixing} onclick={onSync}>Sync now</button>
+        <button class="btn sm primary" type="button" disabled={fixing} onclick={onSync}>{tr('healthRouterCard.syncNow', 'Sync now')}</button>
       {/if}
       {#if r.role !== 'gateway'}
         <button class="btn sm ghost" type="button" onclick={onManage}>
-          {r.authenticated ? 'Manage' : 'Sign in ›'}
+          {r.authenticated ? tr('healthRouterCard.manage', 'Manage') : tr('healthRouterCard.signIn', 'Sign in ›')}
         </button>
       {/if}
     </div>
@@ -82,15 +83,14 @@
     {#if !r.authenticated}
       <p class="hint" style="margin:0">
         {#if authFailMsg}
-          <b style="color:var(--crit)">Sign in failed:</b> Could not sign in automatically (password differs from
-          Gateway). Click <b>Sign in ›</b> to unlock this beacon and return here.
+          <b style="color:var(--crit-text)">{tr('healthRouterCard.signInFailed', 'Sign in failed:')}</b> {tr('healthRouterCard.couldNotSignInAutomatically', 'Could not sign in automatically (password differs from Gateway). Click')} <b>{tr('healthRouterCard.signIn', 'Sign in ›')}</b> {tr('healthRouterCard.toUnlockThisBeaconAnd', 'to unlock this beacon and return here.')}
         {:else}
-          Use <b>Sign In All</b> above or click <b>Sign in ›</b> to inspect local security &amp; config health for this beacon.
+          {tr('healthRouterCard.use', 'Use')} <b>{tr('healthRouterCard.signInAll', 'Sign In All')}</b> {tr('healthRouterCard.aboveOrClick', 'above or click')} <b>{tr('healthRouterCard.signIn', 'Sign in ›')}</b> {tr('healthRouterCard.toInspectLocalSecurityConfig', 'to inspect local security & config health for this beacon.')}
         {/if}
       </p>
     {:else if !r.findings.length}
-      <div style="display:flex;align-items:center;gap:8px;color:var(--good);font-weight:600;font-size:13.5px">
-        <Icon name="i-check" size={16} /> No issues detected on {r.name}.
+      <div style="display:flex;align-items:center;gap:8px;color:var(--good-text);font-weight:600;font-size:13.5px">
+        <Icon name="i-check" size={16} /> {tr('healthRouterCard.noIssuesDetectedOn', 'No issues detected on {name}.', { name: r.name })}
       </div>
     {:else}
       <div style="display:grid;gap:10px">
@@ -112,18 +112,18 @@
     {#if r.drift.length > 0}
       <details class="adv" open={driftDiffs > 0} style="margin-top:12px">
         <summary>
-          Config Comparison vs Gateway
+          {tr('healthRouterCard.configComparisonVsGateway', 'Config Comparison vs Gateway')}
           <span class="statechip {driftDiffs > 0 ? 'st-paused' : 'st-ok'}" style="margin-left:8px">
-            {driftDiffs > 0 ? `${driftDiffs} difference${driftDiffs === 1 ? '' : 's'}` : 'Aligned'}
+            {driftDiffs > 0 ? `${driftDiffs} difference${driftDiffs === 1 ? '' : 's'}` : tr('healthRouterCard.aligned', 'Aligned')}
           </span>
           <Help
-            text="Compares Wi-Fi SSIDs, security modes, regulatory country, and role-expected services safely without revealing passphrases."
+            text={tr('healthRouterCard.comparesWiFiSsidsSecurity', 'Compares Wi-Fi SSIDs, security modes, regulatory country, and role-expected services safely without revealing passphrases.')}
           />
         </summary>
         <div class="advb" style="overflow-x:auto">
           <table class="clients" style="margin:0">
             <thead>
-              <tr><th>Setting</th><th>Gateway</th><th>{r.name}</th><th>Status</th></tr>
+              <tr><th>{tr('healthRouterCard.setting', 'Setting')}</th><th>{tr('common.gateway', 'Gateway')}</th><th>{r.name}</th><th>{tr('common.status', 'Status')}</th></tr>
             </thead>
             <tbody>
               {#each r.drift as d (d.key)}
@@ -133,11 +133,11 @@
                   <td class="mono" style="font-size:12px">{d.beaconVal}</td>
                   <td>
                     {#if d.status === 'match'}
-                      <span class="statechip st-ok">Matches</span>
+                      <span class="statechip st-ok">{tr('healthRouterCard.matches', 'Matches')}</span>
                     {:else if d.status === 'expected_role'}
-                      <span class="statechip st-sched">Expected for role</span>
+                      <span class="statechip st-sched">{tr('healthRouterCard.expectedForRole', 'Expected for role')}</span>
                     {:else}
-                      <span class="statechip st-paused">Differs</span>
+                      <span class="statechip st-paused">{tr('healthRouterCard.differs', 'Differs')}</span>
                     {/if}
                   </td>
                 </tr>
