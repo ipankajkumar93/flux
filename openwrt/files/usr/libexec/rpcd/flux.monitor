@@ -172,6 +172,53 @@ write_job_state() {
 	mv "${SPEED_JOB}.tmp" "${SPEED_JOB}" 2>/dev/null || true
 }
 
+# Temperature sensors for the Overview System card. Lists every kernel thermal zone and every
+# hwmon temp*_input, whatever the board: no zone, chip, driver or sensor count is assumed.
+# Read here (as root) because rpcd's file ACL checks the symlink-resolved /sys/devices/... path,
+# which differs per board, so a session file.read of /sys/class/* is always denied.
+# Values are millidegrees C; unreadable, non-integer or implausible (outside -40..150 C) are skipped.
+emit_thermal() {
+	ucode -e '
+import { lsdir, readfile } from "fs";
+
+const MAX = 64;
+let out = [];
+function rd(p) {
+	let s = readfile(p);
+	return s == null ? null : trim(s);
+}
+function label(s, fb) {
+	return (s != null && length(s)) ? substr(s, 0, 32) : fb;
+}
+function add(kind, id, lbl, raw) {
+	if (length(out) >= MAX || raw == null || !match(raw, /^-?[0-9]+$/)) return;
+	let m = int(raw);
+	if (m <= -40000 || m > 150000) return;
+	push(out, { kind: kind, id: id, label: lbl, milliC: m });
+}
+
+let tz = "/sys/class/thermal";
+for (let z in sort(lsdir(tz) || [])) {
+	if (!match(z, /^thermal_zone[0-9]+$/)) continue;
+	add("thermal", z, label(rd(tz + "/" + z + "/type"), z), rd(tz + "/" + z + "/temp"));
+}
+
+let hm = "/sys/class/hwmon";
+for (let h in sort(lsdir(hm) || [])) {
+	if (!match(h, /^hwmon[0-9]+$/)) continue;
+	let base = hm + "/" + h;
+	let chip = label(rd(base + "/name"), h);
+	for (let f in sort(lsdir(base) || [])) {
+		let m = match(f, /^temp([0-9]+)_input$/);
+		if (!m) continue;
+		add("hwmon", h + "/temp" + m[1], label(rd(base + "/temp" + m[1] + "_label"), chip), rd(base + "/" + f));
+	}
+}
+
+printf("%J\n", { sensors: out });
+' 2>/dev/null || printf '{"sensors":[]}\n'
+}
+
 emit_capabilities() {
 	local np ip cli http_bin curl_bin ping_bin persist probe_en probe_int probe_tgt spd_bk ipf_srv spd_cron spd_time
 	np="$(find_netperf_bin)"
@@ -617,12 +664,13 @@ do_clear_history() {
 
 case "$1" in
 	list)
-		printf '{"status":{},"downtime_log":{},"speed_history":{},"speed_job":{},"capabilities":{},"probe_now":{},"run_speedtest":{"backend":"string","server":"string"},"clear_history":{"target":"string"}}\n'
+		printf '{"status":{},"downtime_log":{},"speed_history":{},"speed_job":{},"capabilities":{},"thermal":{},"probe_now":{},"run_speedtest":{"backend":"string","server":"string"},"clear_history":{"target":"string"}}\n'
 		;;
 	call)
 		read -r input
 		case "$2" in
 			capabilities) emit_capabilities ;;
+			thermal) emit_thermal ;;
 			status) emit_status ;;
 			downtime_log) emit_downtime_log ;;
 			speed_history) emit_speed_history ;;

@@ -25,8 +25,7 @@ test('net.ts reads OpenWrt 25.12 board, sysinfo, WAN, clients (with iwinfo fallb
     files: {
       '/proc/net/arp': 'IP address       HW type     Flags       HW address            Mask     Device\n192.168.1.50     0x1         0x2         aa:bb:cc:dd:ee:01     *        br-lan\n192.168.1.99     0x1         0x0         00:00:00:00:00:00     *        br-lan\n',
       '/proc/sys/net/netfilter/nf_conntrack_count': '412\n',
-      '/proc/sys/net/netfilter/nf_conntrack_max': '16384\n',
-      '/sys/class/thermal/thermal_zone0/temp': '48500\n'
+      '/proc/sys/net/netfilter/nf_conntrack_max': '16384\n'
     },
     handlers: {
       'file.read': (p) => {
@@ -37,6 +36,7 @@ test('net.ts reads OpenWrt 25.12 board, sysinfo, WAN, clients (with iwinfo fallb
         }
         return undefined as any;
       },
+      'flux.monitor.thermal': () => ({ sensors: [{ kind: 'thermal', id: 'thermal_zone0', label: 'cpu', milliC: 48500 }] }),
       'system.board': () => ({
         model: 'JioRouter AX6000 JIDU6101',
         board_name: 'jio,jidu6101',

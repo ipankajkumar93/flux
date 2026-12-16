@@ -78,3 +78,15 @@ test('U-X3a: every control with an ::after hit area stays its containing block',
   }
   assert.deepEqual(offenders, []);
 });
+
+test('read-only row inline action (Public IP "Look up"): compact, centred, 24 px with 44 px touch hit area', () => {
+  const css = readFileSync(new URL('../src/app.css', import.meta.url), 'utf8');
+  assert.match(css, /\.ro-row:has\(> \.ro-val > \.btn\)\{align-items:center\}/);
+  assert.match(css, /\.ro-val > \.btn\{height:24px;min-width:0;[^}]*font-size:12px/);
+  assert.match(css, /,\.ro-val > \.btn::after\{/, 'shares the ::after hit-area rule');
+  assert.match(css, /@media \(pointer:coarse\)\{\s*[^{]*\.ro-val > \.btn\{--hit:44px\}/);
+  for (const f of ['src/components/wan/WanLiveStatus.svelte', 'src/components/overview/OverviewDetail.svelte']) {
+    const src = readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+    assert.match(src, /<span class="ro-val">\s*<button\s+class="btn sm"[^>]*onclick=\{lookupPublicIp\}/, f);
+  }
+});

@@ -145,3 +145,13 @@ test('Security card footer and Health card copy', () => {
   assert.match(css, /\.sec-body\{[^}]*margin:auto 0\}/, 'session figures sit in the middle of the free space');
   assert.match(css, /\.hl-row\{[^}]*font-weight:700/, 'Health labels bold');
 });
+
+test('Security card: small help "?" next to its 12 px label, fw4 chip row centred', () => {
+  const css = read('src/app.css');
+  const help = css.match(/\.half-k \.help\{([^}]*)\}/)?.[1] ?? '';
+  assert.match(help, /width:14px;height:14px/, 'help circle scaled to the label');
+  assert.match(help, /font-size:10px/);
+  assert.match(css, /\.help::after[^{]*\{[^}]*var\(--hit,24px\)/, 'hit area still ≥24 px');
+  assert.match(css, /\.half-flags-h\{[^}]*justify-content:center/, 'fw4 active chip centred');
+  assert.match(css, /\.sec-body \.hcard-hero\{font-size:17px\}/, 'session count a step smaller than the 20 px half-card hero');
+});

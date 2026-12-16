@@ -838,3 +838,45 @@
   - Template-literal props (e.g. `` message={`Removes … ${x}`} ``) and labels built in `*View.ts`/`nav.ts`/`validate.ts` are not extracted yet.
   - `tr()` is not reactive, so a locale switch needs a re-render or reload.
 - **Suggested commit:** `feat(i18n): route all UI text, toasts and errors through tr() with a generated English catalog`
+
+## U-UI-portsig: Physical Ports use the Connected devices signal icon (2026-12-16)
+- **Files:** src/components/PortRack.svelte (port bars → shared `.sig` + `signalBars`), src/lib/portView.ts (`portTier` bars on the 0–4 signal scale: ≥1G 4, ≥100M 2, >0 1, down/unknown 0), src/app.css (`.port-bars` rules removed, `.port-sig` spacing), tests/port-view.test.ts.
+- Bars are now the same shape and green as the Signal column; speed colour stays on the jack and the label.
+- Backup: AUDIT/.backup/U-UI-portsig.
+- **Verified:** `npm test` 686/686; check 0/0; i18n catalog in sync.
+- **Suggested commit:** `style(overview): use the shared signal icon for Physical Ports link bars`
+
+## U-UI-sechelp: Overview Security card sizing (2026-12-16)
+- **Files:** src/app.css (`.half-k .help` 14 px circle / 10 px "?" next to the 12 px label, hit area unchanged ≥24/44 px via `::after`; `.half-flags-h` centred + wraps; `.sec-body .hcard-hero` 17 px, was 20 px), tests/overview-health.test.ts.
+- Backup: AUDIT/.backup/U-UI-sechelp.
+- **Verified:** `npm test` 687/687; check 0/0.
+- **Suggested commit:** `style(overview): smaller help icon and session count, centred fw4 chip on the Security card`
+
+## U-R-thermal: System card temperature never showed on real routers (2026-12-16, approved by user)
+- **Cause (verified on the user's 25.12 router):** rpcd checks file ACLs against the symlink-resolved path. `/sys/class/thermal/*` resolves to `/sys/devices/...` (different per board), so the session `file.read` of `thermal_zone0/temp` was always denied, and the failure was ignored without an error. The root-shell read worked, which hid it.
+- **Files:**
+  - openwrt/files/usr/libexec/rpcd/flux.monitor: new read-only `thermal` method (ucode + `ucode-mod-fs`, already a dependency). Lists every `thermal_zone*` and every `hwmon*/temp*_input`; no fixed zone, chip, driver or count; drops non-integer values and anything outside -40..150 °C; at most 64 sensors; falls back to `{"sensors":[]}`.
+  - openwrt/files/usr/share/rpcd/acl.d/flux.json: `flux.monitor: thermal` in both read groups; the `/sys/class/thermal/thermal_zone0/temp` file ACL removed.
+  - src/lib/schemas.ts `MonitorThermal`; src/lib/net.ts `routerTempC()` (hottest plausible sensor, whole °C) used by `getHardwareTelemetry`. A node without the method, a denied call or a junk reply shows no temperature, not an error.
+  - src/lib/mockUbus.ts mock reply; tests/router-temp.test.ts (new); tests/network-lan-wan.test.ts; AUDIT/INVENTORY.md.
+- Backup: AUDIT/.backup/U-R-thermal.
+- **Verified:** `npm test` 694/694; check 0/0; eslint clean on changed files; build:gz 554.0 KB (budget 600). The helper's ucode has not been run on a device (no ucode on the dev host). HIL: after deploy, `ubus call flux.monitor thermal` on the Gateway and each node, then the System card.
+- **Suggested commit:** `fix(overview): read router temperature through flux.monitor thermal (rpcd file ACL denies /sys/class symlinks)`
+
+## U-UI-systemp: System card temperature + uptime pills (2026-12-16)
+- **Files:** src/components/overview/OverviewSystemCard.svelte (the single "29°C · 3d 4h" chip becomes two pills: thermometer + temperature, power + uptime, each with screen-reader text and a tooltip), src/components/IconSprite.svelte (`i-temp`), src/lib/overview.ts `tempTone()` (<70 °C green, 70–84 °C amber, ≥85 °C red, same for every board), src/app.css `.sys-stat*` (status tokens, AA in both themes), src/locales/en.json (+3 keys), tests/router-temp.test.ts.
+- Backup: AUDIT/.backup/U-UI-systemp.
+- **Verified:** as U-R-thermal (same run). Not checked visually in a browser.
+- **Suggested commit:** `style(overview): separate, heat-toned temperature and uptime pills on the System card`
+
+## U-UI-lookup: Public IP "Look up" button sized to its row (2026-12-16)
+- **Files:** src/app.css (`.ro-val > .btn`: 24 px tall, 12 px text, no 112 px min width; `.ro-row:has(> .ro-val > .btn)` centres tag and button; joins the shared `::after` hit-area rule, 44 px on coarse pointers), tests/touch-targets.test.ts. Applies to both "Look up" buttons (WAN page Live WAN Status, Overview WAN detail).
+- Backup: AUDIT/.backup/U-UI-lookup.
+- **Verified:** `npm test` 695/695; check 0/0. Not checked visually in a browser.
+- **Suggested commit:** `style(wan): compact, centred Public IP "Look up" button in read-only rows`
+
+## U-UI-wanuplink: WAN Wi-Fi uplink note in the caution (yellow) tone (2026-12-16)
+- **Files:** src/components/wan/WanForm.svelte (`top-banner` → `caution`, the class of the Devices "beacons not signed in" banner), tests/wan-view.test.ts.
+- Backup: AUDIT/.backup/U-UI-wanuplink.
+- **Verified:** `npm test` 696/696; check 0/0. Not checked visually in a browser.
+- **Suggested commit:** `style(wan): show the Wi-Fi uplink note in the caution tone`

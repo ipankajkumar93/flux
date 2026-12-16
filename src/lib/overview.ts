@@ -63,6 +63,14 @@ export function speedTestAgo(ts: number, nowMs = Date.now()): string {
 }
 
 /** Meter colour class for a usage percentage. */
+/** Router temperature tone (°C). Generic thresholds: most SoCs throttle around 85–105 °C. */
+export function tempTone(c: number | null | undefined): 'ok' | 'warn' | 'crit' {
+  if (c == null) return 'ok';
+  if (c >= 85) return 'crit';
+  if (c >= 70) return 'warn';
+  return 'ok';
+}
+
 export function meterTone(pct: number | null | undefined): 'ok' | 'warn' | 'crit' {
   if (pct == null) return 'ok';
   if (pct >= 90) return 'crit';

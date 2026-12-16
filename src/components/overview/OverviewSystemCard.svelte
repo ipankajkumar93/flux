@@ -4,7 +4,7 @@
   import { onDestroy } from 'svelte';
   import Icon from '../Icon.svelte';
   import { formatBytes, formatUptime, type BoardInfo, type HardwareTelemetry, type SysInfo } from '../../lib/net';
-  import { meterTone } from '../../lib/overview';
+  import { meterTone, tempTone } from '../../lib/overview';
   import { go } from '../../lib/stores';
 
   interface Props {
@@ -41,8 +41,15 @@
       <span class="hcard-ic tone-slate"><Icon name="i-admin" size={18} /></span>
       <span class="hcard-title">{tr('overviewSystemCard.system', 'System')}</span>
     </div>
-    <span class="chip mono" style="margin:0">
-      {hw.tempC != null ? `${hw.tempC}°C · ` : ''}{formatUptime(sys?.uptimeSec ?? 0)}
+    <span class="sys-stats">
+      {#if hw.tempC != null}
+        <span class="sys-stat t-{tempTone(hw.tempC)}" title={tr('overviewSystemCard.tempTitle', 'Temperature (hottest sensor on the router)')}>
+          <Icon name="i-temp" size={13} /><span class="sr-only">{tr('overviewSystemCard.temperature', 'Temperature')}</span><b class="mono">{hw.tempC}°C</b>
+        </span>
+      {/if}
+      <span class="sys-stat" title={tr('overviewSystemCard.uptimeTitle', 'Time since the router last started')}>
+        <Icon name="i-power" size={12} /><span class="sr-only">{tr('common.uptime', 'Uptime')}</span><b class="mono">{formatUptime(sys?.uptimeSec ?? 0)}</b>
+      </span>
     </span>
   </div>
   <div class="hcard-meters">

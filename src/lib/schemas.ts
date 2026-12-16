@@ -303,6 +303,18 @@ export const MonitorStatus = reply({
 export const MonitorSpeedJob = reply({ phase: str, ok: bool, error: str, ts: numish });
 export const MonitorProbe = reply({ target: str, latencyMs: numish, ts: numish });
 export const MonitorAction = reply({ error: str });
+/** `flux.monitor thermal`: every thermal zone + hwmon temperature on the router, in millidegrees C. */
+export const MonitorThermal = reply({
+  sensors: list(
+    v.looseObject({
+      kind: v.fallback(v.optional(v.picklist(['thermal', 'hwmon']), 'hwmon'), 'hwmon'),
+      id: v.fallback(v.optional(v.string(), ''), ''),
+      label: v.fallback(v.optional(v.string(), ''), ''),
+      milliC: v.pipe(v.number(), v.finite())
+    })
+  )
+});
+export type ThermalSensor = v.InferOutput<typeof MonitorThermal>['sensors'][number];
 
 // ---- flux.clients -----------------------------------------------------------------------------
 /** `flux.clients get` (openwrt/files/usr/libexec/rpcd/flux.clients): netlink neighbours and bridge FDB. */

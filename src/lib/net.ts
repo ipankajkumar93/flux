@@ -16,6 +16,7 @@ import {
   InterfaceDump,
   IwinfoAssoclist,
   LogRead,
+  MonitorThermal,
   SystemInfo,
   UciConfigReply,
   WirelessStatus,
@@ -26,6 +27,7 @@ import {
   readFileText,
   uciStr,
   type InterfaceStatus,
+  type ThermalSensor,
   type UciSection,
   type WirelessRadio
 } from './schemas';
@@ -566,11 +568,27 @@ export function isPhysicalPortCandidate(name: string, d: Record<string, unknown>
   return typeof d?.carrier === 'boolean' && typeof d?.macaddr === 'string';
 }
 
+/** Plausible sensor range in millidegrees C (the helper filters too; a reply is not trusted blindly). */
+const TEMP_MIN_MILLI = -40_000;
+const TEMP_MAX_MILLI = 150_000;
+
+/**
+ * Router temperature for the System card: the hottest plausible sensor, in whole °C, or null when
+ * the router reports none. Board-agnostic: any number of thermal zones / hwmon chips, in any order.
+ */
+export function routerTempC(sensors: readonly Pick<ThermalSensor, 'milliC'>[]): number | null {
+  let max: number | null = null;
+  for (const { milliC } of sensors) {
+    if (!Number.isFinite(milliC) || milliC <= TEMP_MIN_MILLI || milliC > TEMP_MAX_MILLI) continue;
+    if (max == null || milliC > max) max = milliC;
+  }
+  return max == null ? null : Math.round(max / 1000);
+}
+
 export async function getHardwareTelemetry(client: UbusClient = defaultUbusClient): Promise<HardwareTelemetry> {
   const ports: PortStatus[] = [];
   let conntrackCount: number | null = null;
   let conntrackMax: number | null = null;
-  let tempC: number | null = null;
 
   const readFile = (path: string) => callChecked(FileReadReply, 'file', 'read', { path }, {}, client).catch(() => null);
   const [devRes, ctRes, ctMaxRes, tempRes, kernelRes] = await Promise.all([
@@ -578,7 +596,8 @@ export async function getHardwareTelemetry(client: UbusClient = defaultUbusClien
     callChecked(DeviceStatusMap, 'network.device', 'status', {}, {}, client),
     readFile('/proc/sys/net/netfilter/nf_conntrack_count'),
     readFile('/proc/sys/net/netfilter/nf_conntrack_max'),
-    readFile('/sys/class/thermal/thermal_zone0/temp'),
+    // Not file.read: rpcd checks the symlink-resolved /sys/devices/... path, so /sys/class/* is always denied.
+    callChecked(MonitorThermal, 'flux.monitor', 'thermal', {}, {}, client).catch(() => null),
     callChecked(FluxClients, 'flux.clients', 'get', {}, {}, client).catch(() => null)
   ]);
 
@@ -625,10 +644,7 @@ export async function getHardwareTelemetry(client: UbusClient = defaultUbusClien
     const n = parseInt(ctMaxRes.data.trim(), 10);
     if (!Number.isNaN(n)) conntrackMax = n;
   }
-  if (tempRes?.data) {
-    const t = parseInt(tempRes.data.trim(), 10);
-    if (!Number.isNaN(t) && t > 0) tempC = t > 1000 ? Math.round(t / 1000) : Math.round(t);
-  }
+  const tempC = routerTempC(tempRes?.sensors ?? []);
 
   return { ports, conntrackCount, conntrackMax, tempC };
 }

@@ -23,7 +23,7 @@
 <div class="panel" style="max-width:720px">
   <div class="panel-b">
     {#if cfg.wifiUplink}
-      <div class="top-banner" role="note" style="margin:0 0 12px">
+      <div class="caution" role="note" style="margin:0 0 12px">
         <span>
           {tr('wanForm.thisRouterGetsItsInternet', 'This router gets its internet over Wi-Fi from')} <b>{cfg.wifiUplink}</b>{tr('wanForm.changeThatNetworkIn', '. Change that network in')}
           <button type="button" class="link-btn" onclick={() => go('hub-wifi', 'extend')}>{tr('wanForm.extendWiFi', 'Extend Wi-Fi')}</button>{tr('wanForm.ispVlanMacCloningAnd', '; ISP VLAN, MAC cloning and PPPoE do not apply here.')}

@@ -17,7 +17,12 @@ test('port helpers: WAN first, natural order, labels, tiers, activity', () => {
   assert.equal(formatPortTitle('wan'), 'WAN');
   assert.equal(portSpeedLabel(true, 2500), '2.5 G');
   assert.equal(portSpeedLabel(false, 1000), '');
-  assert.deepEqual(portTier(true, 100), { cls: 't-100m', bars: 3 });
+  assert.deepEqual(portTier(true, 100), { cls: 't-100m', bars: 2 });
+  // Same 0–4 scale as the Connected devices signal column (signalBars).
+  assert.deepEqual(portTier(true, 1000), { cls: 't-1g', bars: 4 });
+  assert.deepEqual(portTier(true, 10), { cls: 't-10m', bars: 1 });
+  const rack = read('src/components/PortRack.svelte');
+  assert.match(rack, /class="sig port-sig"[\s\S]*signalBars\(tier\.bars\)/, 'ports use the shared signal icon');
   assert.deepEqual(portTier(false, 1000), { cls: 't-down', bars: 0 });
   const first = portActivity([port('lan1', true, 1000, 10, 10)], {});
   assert.equal(first.active.lan1, false, 'no previous sample yet');

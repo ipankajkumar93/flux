@@ -681,7 +681,6 @@ export function mockCall(object: string, method: string, params: Record<string, 
       }
       if (p === '/proc/sys/net/netfilter/nf_conntrack_count') return { data: '184\n' };
       if (p === '/proc/sys/net/netfilter/nf_conntrack_max') return { data: '16384\n' };
-      if (p === '/sys/class/thermal/thermal_zone0/temp') return { data: '47000\n' };
       if (p === '/usr/share/ddns/list') {
         return { data: 'duckdns.org\ncloudflare.com-v4\nno-ip.com\ndynv6.com\nfreedns.afraid.org\nhe.net\n' };
       }
@@ -757,6 +756,13 @@ export function mockCall(object: string, method: string, params: Record<string, 
       }
       return { code: 0, stdout: '' };
     }
+    case 'flux.monitor.thermal':
+      return {
+        sensors: [
+          { kind: 'thermal', id: 'thermal_zone0', label: 'cpu-thermal', milliC: 44500 },
+          { kind: 'hwmon', id: 'hwmon1/temp1', label: 'mt7915_phy0', milliC: 47000 }
+        ]
+      };
     case 'flux.monitor.capabilities': {
       const m = MOCK_UCI.flux?.monitor ?? {};
       return {

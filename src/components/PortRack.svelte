@@ -4,6 +4,7 @@
   // the selected port. Used for the Gateway and every Beacon on the Overview "Physical Ports" card.
   import type { PortStatus } from '../lib/net';
   import { createPortLedStore, ledStyle } from '../lib/portLeds';
+  import { signalBars } from '../lib/overview';
   import { formatPortTitle, isWanPort, portSpeedLabel, portTier } from '../lib/portView';
 
   export let ports: PortStatus[] = [];
@@ -50,11 +51,9 @@
         {/each}
         <rect x="11" y="21" width="24" height="11" rx="2.5" fill="var(--panel-2)" stroke="var(--line)" stroke-width="1" />
       </svg>
-      <div class="port-bars" aria-hidden="true">
-        {#each [0, 1, 2, 3, 4] as bi, ki (ki)}
-          <i class:on={bi < tier.bars} style="height:{3.5 + bi * 1.5}px"></i>
-        {/each}
-      </div>
+      <span class="sig port-sig" aria-hidden="true">
+        {#each signalBars(tier.bars) as on, bi (bi)}<i class:on style="height:{(bi + 1) * 3 + 2}px"></i>{/each}
+      </span>
       <div class="port-lbl mono">
         <span class="pname" class:is-wan={isWanPort(p.name, wanDevice)}>{pTitle}</span>
         {#if spd}<span class="pspd">{spd}</span>{/if}

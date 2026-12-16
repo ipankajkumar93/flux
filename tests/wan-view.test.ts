@@ -1,5 +1,6 @@
 // Internet (WAN) page split out in U-R5v: review diff, live texts, and apply-with-rollback order.
 import test from 'node:test';
+import { readUi } from './helpers/source';
 import assert from 'node:assert/strict';
 import type { WanCfg } from '../src/lib/wan';
 import type { WanStatus } from '../src/lib/net';
@@ -109,4 +110,10 @@ test('apply: an invalid config is refused before anything is staged; save errors
   const err = fake(true);
   assert.equal(await applyWanRun(base, hooks(err.log), err.deps), false);
   assert.deepEqual(err.log, ['save', 'toast:uci busy']);
+});
+
+test('WAN form: Wi-Fi uplink note uses the yellow caution tone (same as the Devices beacon sign-in banner)', () => {
+  const form = readUi('src/components/wan/WanForm.svelte');
+  assert.match(form, /\{#if cfg\.wifiUplink\}\s*<div class="caution" role="note"/);
+  assert.match(readUi('src/screens/Devices.svelte'), /class="caution"[\s\S]{0,400}not signed in/);
 });

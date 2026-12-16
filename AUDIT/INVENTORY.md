@@ -265,7 +265,7 @@ Regenerate: `node AUDIT/tools/inventory.mjs .`
 | `file.read /proc/stat` | 1 | src/lib/net.ts:144 |
 | `file.read /proc/sys/net/netfilter/nf_conntrack_count` | 1 | src/lib/net.ts:519 |
 | `file.read /proc/sys/net/netfilter/nf_conntrack_max` | 1 | src/lib/net.ts:520 |
-| `file.read /sys/class/thermal/thermal_zone0/temp` | 1 | src/lib/net.ts:521 |
+| `flux.monitor thermal` (replaces `file.read /sys/class/thermal/thermal_zone0/temp`, denied by rpcd's symlink-resolved ACL check; U-R-thermal) | 1 | src/lib/net.ts |
 | `file.read /usr/share/ddns/list` | 1 | src/lib/ddns.ts:56 |
 | `file.stat /lib/libustream-ssl.so` | 1 | src/lib/system.ts:227 |
 | `file.stat /www/cgi-bin/luci` | 1 | src/screens/Administration.svelte:66 |
