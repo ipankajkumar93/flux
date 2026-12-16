@@ -13,7 +13,9 @@ import { applyWithRollback } from '../src/lib/segments';
 import { confirmState, revertChanges } from '../src/lib/confirm';
 import { createMockRouter } from './helpers/mockRouter';
 
+import { readSource } from './helpers/source';
 const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const readWizard = () => readSource('src/components/SegmentWizard.svelte');
 
 const baseUci = (): UciBundle => ({
   network: {
@@ -140,12 +142,12 @@ test('segment applies: router rollback timer outlasts the on-screen countdown', 
     router.restore();
   }
   for (const f of ['src/screens/Segments.svelte', 'src/components/SegmentWizard.svelte', 'src/components/SegmentMigrationModal.svelte']) {
-    assert.doesNotMatch(read(f), /applyWithRollback\([^)]*, 30,/, `${f}: no 30 s router timers left`);
+    assert.doesNotMatch(readSource(f), /applyWithRollback\([^)]*, 30,/, `${f}: no 30 s router timers left`);
   }
 });
 
 test('Local Network: raw VLAN editor gone, read-only port map + link to Network Segments', () => {
-  const lanSvelte = read('src/screens/Lan.svelte');
+  const lanSvelte = readSource('src/screens/Lan.svelte');
   assert.doesNotMatch(lanSvelte, /addBridgeVlan|Add VLAN<\/button>/);
   assert.match(lanSvelte, /<SegmentPortMap\s+mode="matrix"/);
   assert.match(lanSvelte, /go\('segments'\)/);
@@ -153,7 +155,7 @@ test('Local Network: raw VLAN editor gone, read-only port map + link to Network 
 });
 
 test('wizard: 3 steps, no discard on backdrop tap, Next blocked by the current step errors', () => {
-  const w = read('src/components/SegmentWizard.svelte');
+  const w = readWizard();
   assert.match(w, /const STEPS = \['Purpose', 'Connect', 'Review'\] as const;/);
   assert.match(w, /<div class="sw-backdrop" role="presentation" use:portal>/);
   assert.match(w, /disabled=\{stepErrors\.length > 0\}\s*title=\{stepErrors\[0\] \|\| ''\}\s*onclick=\{\(\) => step\+\+\}/);
@@ -167,7 +169,7 @@ test('wizard: 3 steps, no discard on backdrop tap, Next blocked by the current s
   assert.match(w, /maxlength=\{SEGMENT_NAME_MAX\}/);
   assert.match(w, /Maximum \{SEGMENT_NAME_MAX\} characters reached/);
   assert.match(w, /form\.name = val\.slice\(0, SEGMENT_NAME_MAX\);/, 'paste is capped too');
-  const segs = read('src/screens/Segments.svelte');
+  const segs = readSource('src/screens/Segments.svelte');
   assert.match(segs, /buildReturnPortsOps\(deleteTarget\.slug, (\w+)\.inventory, \1\.mgmtVlanId\)/);
   assert.match(segs, /async function repairSegment/);
   assert.match(segs, /\{#if !\$session\.readOnly\}\s*<div class="seg-card-actions">/);
@@ -263,7 +265,7 @@ test('port picker knows which wired devices sit behind each port (to warn before
   assert.deepEqual(m.lan2, [{ mac: '48:8c:78:8a:e4:79', ip: '192.168.1.2', name: 'monitored-ap' }]);
   assert.equal(m.lan3, undefined);
   assert.deepEqual(mapPortDevices({ available: false }, 'br-lan', ['lan1']), {});
-  const w = read('src/components/SegmentWizard.svelte');
+  const w = readWizard();
   assert.doesNotMatch(w, /port your browser uses is locked/, 'no false safety claim');
   assert.match(w, /These devices will lose the Main LAN/);
 });

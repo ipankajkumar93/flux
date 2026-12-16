@@ -53,12 +53,24 @@ async function exec(command: string, params: string[]): Promise<string | null> {
   return r.stdout.trim() ? r.stdout : null;
 }
 
-function dayLabel(d: any): string {
+/** vnStat JSON (untrusted: fields unchecked beyond what the code tests). */
+interface VnDate {
+  year?: number;
+  month?: number;
+  day?: number;
+}
+type VnEntry = VnDate & { date?: VnDate | null; rx?: unknown; tx?: unknown };
+interface VnIface {
+  name?: string;
+  traffic?: Record<string, unknown> | null;
+}
+
+function dayLabel(d: VnEntry | null | undefined): string {
   const dt = d?.date ?? d;
   if (dt && dt.month && dt.day) return `${String(dt.day).padStart(2, '0')}/${String(dt.month).padStart(2, '0')}`;
   return '';
 }
-function monthLabel(m: any): string {
+function monthLabel(m: VnEntry | null | undefined): string {
   const dt = m?.date ?? m;
   const names = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   if (dt && dt.month) return names[dt.month] || String(dt.month);
@@ -71,7 +83,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
  * Weekly totals from vnstat's daily entries: each day is added to the week starting on its Monday
  * (labelled "Dec 8"). Pure; entries without a date are skipped. Most recent week last.
  */
-export function weeklyUsage(dayEntries: any[]): UsagePoint[] {
+export function weeklyUsage(dayEntries: VnEntry[]): UsagePoint[] {
   const weeks = new Map<number, UsagePoint>();
   for (const d of dayEntries) {
     const dt = d?.date;
@@ -88,9 +100,9 @@ export function weeklyUsage(dayEntries: any[]): UsagePoint[] {
 }
 
 /** Yearly totals as vnstat reports them (`traffic.year`), most recent last. */
-export function yearlyUsage(yearEntries: any[]): UsagePoint[] {
+export function yearlyUsage(yearEntries: VnEntry[]): UsagePoint[] {
   return yearEntries
-    .filter((y) => y?.date?.year)
+    .filter((y): y is VnEntry & { date: VnDate } => Boolean(y?.date?.year))
     .map((y) => ({ label: String(y.date.year), rx: num(y.rx), tx: num(y.tx) }));
 }
 
@@ -162,9 +174,9 @@ export async function loadVnstat(): Promise<VnstatData> {
     return empty;
   }
 
-  let json: any;
+  let json: { interfaces?: unknown } | null;
   try {
-    json = JSON.parse(vnRes.stdout);
+    json = JSON.parse(vnRes.stdout) as { interfaces?: unknown } | null;
   } catch {
     if (hasEmptyDbMsg || hasRcService || hasUciConfig) {
       return { ...empty, installed: true, dbEmpty: true, trackedInterfaces, availableInterfaces };
@@ -172,7 +184,7 @@ export async function loadVnstat(): Promise<VnstatData> {
     return empty;
   }
 
-  const ifaces: any[] = Array.isArray(json?.interfaces) ? json.interfaces : [];
+  const ifaces: (VnIface | null)[] = Array.isArray(json?.interfaces) ? json.interfaces : [];
   if (!ifaces.length) {
     return { ...empty, installed: true, dbEmpty: true, trackedInterfaces, availableInterfaces };
   }
@@ -184,8 +196,8 @@ export async function loadVnstat(): Promise<VnstatData> {
     ifaces.find((i) => i?.name && i.name !== 'lo') ||
     ifaces[0];
   const t = pick?.traffic ?? {};
-  const dayArr: any[] = Array.isArray(t.day) ? t.day : (Array.isArray(t.days) ? t.days : []);
-  const monthArr: any[] = Array.isArray(t.month) ? t.month : (Array.isArray(t.months) ? t.months : []);
+  const dayArr: VnEntry[] = Array.isArray(t.day) ? t.day : (Array.isArray(t.days) ? t.days : []);
+  const monthArr: VnEntry[] = Array.isArray(t.month) ? t.month : (Array.isArray(t.months) ? t.months : []);
 
   const days: UsagePoint[] = dayArr.map((d) => ({ label: dayLabel(d), rx: num(d.rx), tx: num(d.tx) })).slice(-30);
   const months: UsagePoint[] = monthArr.map((m) => ({ label: monthLabel(m), rx: num(m.rx), tx: num(m.tx) })).slice(-12);
@@ -248,10 +260,10 @@ export async function loadPerDevice(): Promise<PerDeviceData> {
   const out = await exec('nlbw', ['-c', 'json', '-g', 'ip,mac', '-o', 'rx_bytes']);
   if (!out) return { installed: false, rows: [] };
 
-  let json: any;
-  try { json = JSON.parse(out); } catch { return { installed: true, rows: [] }; }
+  let json: { columns?: unknown; data?: unknown } | null;
+  try { json = JSON.parse(out) as { columns?: unknown; data?: unknown } | null; } catch { return { installed: true, rows: [] }; }
   const cols: string[] = Array.isArray(json?.columns) ? json.columns : [];
-  const data: any[][] = Array.isArray(json?.data) ? json.data : [];
+  const data: unknown[][] = Array.isArray(json?.data) ? json.data : [];
   const ix = (name: string) => cols.indexOf(name);
   const iIp = ix('ip'), iMac = ix('mac'), iRx = ix('rx_bytes'), iTx = ix('tx_bytes');
 

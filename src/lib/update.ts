@@ -18,6 +18,7 @@ import { execFile } from './exec';
 import { BoardInfo, MeshNodes, callChecked, getUciSection, readFileText, type MeshNode, type UciSection } from './schemas';
 import { autoAuthenticateBeacons, getBeaconAuthState, getBeaconClient } from './beaconSession';
 import { rebootingState, session } from './stores';
+import { errorText, errorCode } from './errors';
 
 export const AUTO_UPDATE_INTERVAL_MS = 12 * 60 * 60 * 1000;
 const UPDATE_CACHE_KEY = 'flux-update-check-v1';
@@ -80,8 +81,8 @@ async function feedConfigured(client: UbusClient = defaultUbusClient): Promise<b
       allAbsent = false;
       const lines = data.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
       if (lines.some((l) => /flux/i.test(l))) return true;
-    } catch (e: any) {
-      if (e?.code !== 4) allAbsent = false;
+    } catch (e) {
+      if (errorCode(e) !== 4) allAbsent = false;
     }
   }
   return sawReadable || allAbsent ? false : null;
@@ -102,10 +103,10 @@ export async function checkForUpdate(client: UbusClient = defaultUbusClient): Pr
   let refreshed: Exec;
   try {
     refreshed = await run(pm, ['update'], 45_000, client);
-  } catch (e: any) {
-    const why = e?.code === 6
+  } catch (e) {
+    const why = errorCode(e) === 6
       ? 'This router does not allow updating from the web interface yet. Update once from the command line; later updates can be done here.'
-      : e?.code === 7
+      : errorCode(e) === 7
         ? 'The router took too long to reach the package feed. Check its internet connection and try again.'
         : 'Could not refresh the package list from the router.';
     return { ...base, problem: why };
@@ -468,7 +469,6 @@ async function syncFleetCheckSnapshots(opts: { forceRefresh?: boolean } = {}): P
   const now = Date.now();
   const cache = typeof localStorage !== 'undefined' ? loadBeaconUpdateCache() : {};
 
-  let gwRes: FluxUpdateStore = get(fluxUpdateState);
   let gwHostname = 'Gateway';
   let gwIp = OPENWRT_LAN_IP;
   let rawNodes: MeshNode[] = [];
@@ -490,7 +490,7 @@ async function syncFleetCheckSnapshots(opts: { forceRefresh?: boolean } = {}): P
     await autoAuthenticateBeacons(remoteIps).catch(() => {});
   }
 
-  gwRes = get(fluxUpdateState);
+  const gwRes: FluxUpdateStore = get(fluxUpdateState);
   const gwRow = buildGatewayStatus(gwRes);
   gwRow.ip = gwIp;
   gwRow.name = gwHostname;
@@ -662,9 +662,9 @@ export async function applyFleetUpdates(
             };
             cache[b.ip] = { check: doneCheck, checkedAt: Date.now() };
             beaconSucceeded.push(b.ip);
-          } catch (e: any) {
+          } catch (e) {
             if (attempted) attemptedFailed.push(b.name);
-            beaconFailed.push({ ip: b.ip, name: b.name, error: e?.message || 'Update failed' });
+            beaconFailed.push({ ip: b.ip, name: b.name, error: errorText(e, 'Update failed') });
           }
         })
       );
@@ -690,8 +690,8 @@ export async function applyFleetUpdates(
           fleetUpdateState.update((s) => ({ ...s, progressMsg: full }));
         });
         gatewayUpdated = res.updated;
-      } catch (e: any) {
-        gatewayError = e?.message || 'Gateway update failed';
+      } catch (e) {
+        gatewayError = errorText(e, 'Gateway update failed');
       }
     }
 

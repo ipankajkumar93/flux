@@ -11,7 +11,7 @@
       <div class="luci-intro">
         Modifying, adding, or deleting settings on this page updates the following LuCI sections:
       </div>
-      {#each rows as row}
+      {#each rows as row, ki (ki)}
         <div class="luci-row">
           <div class="luci-what">{row.what}</div>
           <div class="luci-dest">

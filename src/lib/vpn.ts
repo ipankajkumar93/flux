@@ -109,7 +109,7 @@ export async function loadVpn(client: UbusClient = defaultUbusClient): Promise<V
   }
   for (const w of wg) if (w.peers.some((p) => p.endpoint)) w.role = 'client';
 
-  let ovpn: OvpnInstance[] = [];
+  const ovpn: OvpnInstance[] = [];
   try {
     const ov = await getUciConfig('openvpn', client);
     for (const [id, s] of Object.entries(ov)) {

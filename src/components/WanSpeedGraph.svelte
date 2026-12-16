@@ -1,4 +1,4 @@
-<script lang="ts" context="module">
+<script lang="ts" module>
   /** Sampling period of the live WAN graph (also drives the Overview "Live" countdown). */
   export const WAN_SAMPLE_MS = 1000;
 </script>
@@ -19,30 +19,35 @@
   import { onMount, onDestroy } from 'svelte';
   import { getDeviceCounters } from '../lib/net';
   import { theme } from '../lib/stores';
+  import { drawWanGraph } from '../lib/wanSpeedGraphDraw';
+  import { backoffMs, ratesBetween, wanGraphAria, type CounterSample } from '../lib/wanSpeedGraphView';
 
-  /** Kernel device carrying the WAN (e.g. eth1, pppoe-wan). */
-  export let device = '';
-  /** Latest rates for the card's numbers (bound by the parent). */
-  export let down: number | null = null;
-  export let up: number | null = null;
-  /** Epoch ms of the last successful sample (for the auto-refresh badge). */
-  export let updatedAt = 0;
+  interface Props {
+    /** Kernel device carrying the WAN (e.g. eth1, pppoe-wan). */
+    device?: string;
+    /** Latest rates for the card's numbers (bound by the parent). */
+    down?: number | null;
+    up?: number | null;
+    /** Epoch ms of the last successful sample (for the auto-refresh badge). */
+    updatedAt?: number;
+  }
+  let { device = '', down = $bindable(null), up = $bindable(null), updatedAt = $bindable(0) }: Props = $props();
 
   const N = 60;
   const INTERVAL_MS = WAN_SAMPLE_MS;
   const MAX_BACKOFF_MS = 15_000;
   const H = 92;
 
-  let box: HTMLDivElement;
-  let canvas: HTMLCanvasElement;
+  let box = $state<HTMLDivElement>();
+  let canvas = $state<HTMLCanvasElement>();
   let width = 0;
 
-  let downHist: number[] = Array(N).fill(0);
+  let downHist = $state.raw<number[]>(Array(N).fill(0));
   let upHist: number[] = Array(N).fill(0);
   let dispDown: number[] = Array(N).fill(0);
   let dispUp: number[] = Array(N).fill(0);
 
-  let prev: { rx: number; tx: number; ts: number } | null = null;
+  let prev: CounterSample | null = null;
   let sampleTimer: ReturnType<typeof setTimeout> | undefined;
   let inFlight = false;
   let failures = 0;
@@ -100,15 +105,9 @@
       if (destroyed || dev !== activeDevice) return;
       const ts = (t0 + performance.now()) / 2;
       if (c) {
-        if (prev) {
-          const dt = (ts - prev.ts) / 1000;
-          // Counter reset (reboot/reconnect) or a too-short gap: just re-baseline.
-          if (dt >= 0.35 && c.rxBytes >= prev.rx && c.txBytes >= prev.tx) {
-            const d = ((c.rxBytes - prev.rx) * 8) / dt / 1e6;
-            const u = ((c.txBytes - prev.tx) * 8) / dt / 1e6;
-            push(d, u);
-          }
-        }
+        // Counter reset (reboot/reconnect) or a too-short gap: just re-baseline.
+        const rate = prev ? ratesBetween(prev, c, ts) : null;
+        if (rate) push(rate.down, rate.up);
         prev = { rx: c.rxBytes, tx: c.txBytes, ts };
         updatedAt = Date.now();
       }
@@ -118,7 +117,7 @@
       prev = null;
     } finally {
       inFlight = false;
-      schedule(failures ? Math.min(MAX_BACKOFF_MS, INTERVAL_MS * 2 ** failures) : INTERVAL_MS);
+      schedule(backoffMs(failures, INTERVAL_MS, MAX_BACKOFF_MS));
     }
   }
 
@@ -192,80 +191,28 @@
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
-
-    // dispDown/dispUp always hold N entries (and arr below is one of them), so every index used in this function is in range.
-    let rawMax = 0.5;
-    for (let i = 0; i < N; i++) rawMax = Math.max(rawMax, dispDown[i]!, dispUp[i]!);
-    const maxV = rawMax < 5 ? Math.max(1, Math.ceil(rawMax)) : Math.ceil(rawMax / 5) * 5;
-    const padT = 4, padB = 2;
-    const gh = H - padT - padB;
-    const X = (i: number) => (W * i) / (N - 1);
-    const Y = (v: number) => Math.max(padT, Math.min(padT + gh, padT + gh * (1 - v / maxV)));
-
-    // Faint mid gridline for scale.
-    ctx.strokeStyle = colors.line;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(0, padT + gh / 2);
-    ctx.lineTo(W, padT + gh / 2);
-    ctx.stroke();
-
-    const trace = (arr: number[]) => {
-      ctx.moveTo(X(0), Y(arr[0]!));
-      for (let i = 1; i < N - 1; i++) {
-        const xc = (X(i) + X(i + 1)) / 2;
-        const yc = (Y(arr[i]!) + Y(arr[i + 1]!)) / 2;
-        ctx.quadraticCurveTo(X(i), Y(arr[i]!), xc, yc);
-      }
-      ctx.quadraticCurveTo(X(N - 2), Y(arr[N - 2]!), X(N - 1), Y(arr[N - 1]!));
-    };
-    const series = (arr: number[], stroke: string, fillTop: string, fillBottom: string) => {
-      ctx.beginPath();
-      trace(arr);
-      ctx.lineTo(X(N - 1), padT + gh);
-      ctx.lineTo(X(0), padT + gh);
-      ctx.closePath();
-      const g = ctx.createLinearGradient(0, padT, 0, padT + gh);
-      g.addColorStop(0, fillTop);
-      g.addColorStop(1, fillBottom);
-      ctx.fillStyle = g;
-      ctx.fill();
-      ctx.beginPath();
-      trace(arr);
-      ctx.strokeStyle = stroke;
-      ctx.lineWidth = 1.75;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(X(N - 1) - 2, Y(arr[N - 1]!), 2.5, 0, 7);
-      ctx.fillStyle = stroke;
-      ctx.fill();
-    };
-    // Larger series behind, smaller in front, so neither area hides the other's line.
-    let sumD = 0, sumU = 0;
-    for (let i = 0; i < N; i++) { sumD += dispDown[i]!; sumU += dispUp[i]!; }
-    const dl = () => series(dispDown, colors.down, 'rgba(22,163,74,.36)', 'rgba(22,163,74,.05)');
-    const ul = () => series(dispUp, colors.up, 'rgba(37,99,235,.34)', 'rgba(37,99,235,.06)');
-    if (sumU > sumD) { ul(); dl(); } else { dl(); ul(); }
+    drawWanGraph(ctx, W, H, dispDown, dispUp, colors);
   }
 
-  // New WAN device (first load or WAN change): restart the graph cleanly.
-  $: if (device !== activeDevice) {
-    activeDevice = device;
-    resetHistory();
-    if (!destroyed && sampleTimer !== undefined) schedule(0);
-  }
+  // New WAN device (first load or WAN change): restart the graph cleanly. Declared before onMount
+  // so the first device is set before the first sample.
+  $effect(() => {
+    if (device !== activeDevice) {
+      activeDevice = device;
+      resetHistory();
+      if (!destroyed && sampleTimer !== undefined) schedule(0);
+    }
+  });
 
-  $: if ($theme) {
-    readColors();
-    scheduleDraw();
-  }
+  $effect(() => {
+    if ($theme) {
+      readColors();
+      scheduleDraw();
+    }
+  });
 
-  $: peak = Math.max(0, ...downHist);
-  $: ariaLabel = down != null
-    ? `WAN throughput, last 60 seconds: download ${down.toFixed(1)} Mbps, upload ${(up ?? 0).toFixed(1)} Mbps, peak download ${peak.toFixed(1)} Mbps`
-    : 'WAN throughput graph, collecting data';
+  const peak = $derived(Math.max(0, ...downHist));
+  const ariaLabel = $derived(wanGraphAria(down, up, peak));
 
   let ro: ResizeObserver | null = null;
   onMount(() => {

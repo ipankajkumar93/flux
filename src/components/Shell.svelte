@@ -53,13 +53,13 @@
   function whenSettled(fn: () => void): () => void {
     let idleId: number | undefined;
     const t = setTimeout(() => {
-      const ric = (globalThis as any).requestIdleCallback as ((cb: () => void, o?: { timeout: number }) => number) | undefined;
+      const ric = (globalThis as { requestIdleCallback?: unknown }).requestIdleCallback as ((cb: () => void, o?: { timeout: number }) => number) | undefined;
       if (ric) idleId = ric(fn, { timeout: 3000 });
       else fn();
     }, 2500);
     return () => {
       clearTimeout(t);
-      const cic = (globalThis as any).cancelIdleCallback as ((id: number) => void) | undefined;
+      const cic = (globalThis as { cancelIdleCallback?: unknown }).cancelIdleCallback as ((id: number) => void) | undefined;
       if (idleId !== undefined && cic) cic(idleId);
     };
   }
@@ -180,7 +180,10 @@
   };
 
   // Close the phone drawer whenever the route changes (back button, card links, palette).
-  $: $route, (sidebarOpen = false);
+  $: closeDrawerOn($route);
+  function closeDrawerOn(_route: unknown) {
+    sidebarOpen = false;
+  }
 
   registerScreens(loaders);
 

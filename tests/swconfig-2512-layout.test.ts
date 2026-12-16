@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readSource } from './helpers/source';
 import { detectSwitchInventory, SwconfigVlanAdapter } from '../src/lib/vlanAdapters';
 
 // OpenWrt 25.12 default network config on a swconfig board (UNVERIFIED on hardware: from the standard
@@ -48,7 +47,7 @@ test('rewriting a switch_vlan row keeps its own CPU port tag', () => {
 
 test('segment screens build interface names from vlanNetdev', () => {
   for (const f of ['src/screens/Segments.svelte', 'src/components/SegmentWizard.svelte']) {
-    const src = readFileSync(join(process.cwd(), f), 'utf8');
+    const src = readSource(f);
     assert.doesNotMatch(src, /buildSegmentWriteOps\([^)]*inventory\.bridgeDevice\)/, f);
   }
 });

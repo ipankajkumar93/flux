@@ -1,6 +1,6 @@
 // Firewall zones, defaults (flow offloading), port forwarding, traffic rules & DMZ (fw4/nftables).
 import { defaultUbusClient, firewallApply, type UbusClient } from './ubus';
-import { getUciConfig, getUciSection, noUci, optStr } from './schemas';
+import { getUciConfig, getUciSection, noUci, optStr, type UciSection } from './schemas';
 import { resolveWanSection } from './wan';
 
 const truthy = (v: unknown) => v === '1' || v === 1 || v === true;
@@ -96,7 +96,7 @@ export async function deleteForwarding(id: string, client: UbusClient = defaultU
   await firewallApply(true, 120, client);
 }
 
-function pickZoneForNetwork(fwValues: Record<string, any>, targets: string[], fallback: string): string {
+function pickZoneForNetwork(fwValues: Record<string, UciSection>, targets: string[], fallback: string): string {
   const zones = Object.values(fwValues).filter((s) => s['.type'] === 'zone');
   for (const t of targets) {
     const byNet = zones.find((z) => toArr(z.network).includes(t));
@@ -198,7 +198,7 @@ function protoCanon(v: unknown, fallback = 'tcp'): string {
 function protoVal(p: string): string | string[] {
   return p === 'tcp udp' ? ['tcp', 'udp'] : p;
 }
-function isDmzLike(s: any, id: string): boolean {
+function isDmzLike(s: UciSection, id: string): boolean {
   return s.name === 'DMZ' || s.name === 'dmz' || id === 'dmz' || (String(s.proto) === 'all' && !s.src_dport);
 }
 

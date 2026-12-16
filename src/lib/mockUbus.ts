@@ -1469,7 +1469,7 @@ function mockBeaconCall(ip: string, object: string, method: string, params: Reco
         return { data: 'https://github.com/ipankajkumar93/flux/releases/latest/download/packages.adb\n' };
       }
       if (p === '/tmp/dhcp.leases') {
-        return { data: b.clients.map((c, idx) => `${Math.floor(Date.now() / 1000) + 43200} ${c.mac} ${c.ip} ${c.name} *`).join('\n') };
+        return { data: b.clients.map((c) => `${Math.floor(Date.now() / 1000) + 43200} ${c.mac} ${c.ip} ${c.name} *`).join('\n') };
       }
       if (p === '/proc/net/arp') {
         return {

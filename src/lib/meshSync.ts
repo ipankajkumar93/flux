@@ -12,6 +12,7 @@ import { wirelessStatus } from './net';
 import { pollUntil } from './poll';
 import { t } from './i18n';
 import { MeshActionReply, MeshNodes, MeshStatus, callChecked, getUciConfig, noUci, optStr, type WirelessRadio } from './schemas';
+import { errorText } from './errors';
 
 export interface GatewayWifiProfile {
   meshId: string;
@@ -254,8 +255,8 @@ export async function syncSingleAdoptedBeacon(
     }
     clearBeaconOutOfSync(targetIp);
     return { ok: true, ip: targetIp, profileRev: gw.profileRev };
-  } catch (e: any) {
-    const msg = e?.message || 'Could not reach beacon';
+  } catch (e) {
+    const msg = errorText(e, 'Could not reach beacon');
     markBeaconOutOfSync(targetIp, undefined, msg);
     return { ok: false, ip: targetIp, error: msg };
   }
@@ -419,7 +420,7 @@ export async function removeBeaconFromNetwork(opts: RemoveBeaconOptions): Promis
     }
   }
 
-  let gatewayRemoved = false;
+  let gatewayRemoved: boolean;
   try {
     await call('flux.mesh', 'remove_node', { ip }, { retries: 0 });
     gatewayRemoved = true;

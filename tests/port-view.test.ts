@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readSource } from './helpers/source';
 import { formatPortTitle, isWanPort, portActivity, portSpeedLabel, portTier, sortPorts } from '../src/lib/portView';
 
 const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
@@ -25,13 +26,13 @@ test('port helpers: WAN first, natural order, labels, tiers, activity', () => {
 });
 
 test('Overview ports card pages through the Gateway and every node, with sign-in awareness', () => {
-  const map = read('src/screens/NetworkMap.svelte');
-  assert.match(map, /portPageIdx = \(portPageIdx \+ dir \+ portPages\.length\) % portPages\.length/, 'wraps both ways');
-  assert.match(map, /\{ ip: lastFleetSnap\?\.gatewayIp \|\| '', name: gatewayApLabel, cls: apRoleCls\(/, 'page 1 is this router');
+  const map = readSource('src/screens/NetworkMap.svelte');
+  assert.match(map, /portPageIdx = stepIndex\(shownIdx, dir, portPages\.length\)/, 'wraps both ways (stepIndex is unit-tested)');
+  assert.match(map, /\{ ip: gatewayIp, name: gatewayApLabel, cls: roleCls\(gatewayIp \|\| 'gateway'\), self: true \}/, 'page 1 is this router');
   assert.match(map, /getHardwareTelemetry\(getBeaconClient\(ip\)\)/, "node ports via the node's own session");
   assert.match(map, /state: 'locked'/);
   assert.match(map, /Sign in to <b>\{portPage\?\.name\}<\/b> to see its ports/);
-  assert.match(map, /<span class="\{portPage\?\.cls\}"/, 'name in the node role colour');
+  assert.match(map, /<span class=\{portPage\?\.cls\}/, 'name in the node role colour');
   assert.match(map, /aria-label="Previous router"/);
   assert.match(read('src/components/PortRack.svelte'), /createPortLedStore\(\)/);
 });

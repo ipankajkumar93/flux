@@ -2,7 +2,7 @@
 import { checkBeaconIpConflict, isValidPairingPin, isValidSyncKey, joinSecretKind } from './meshCrypto';
 import { isIpv4 } from './validate';
 import type { ApState } from './apMode';
-import type { JoinPreview } from './beaconsView';
+import { conflictText, type JoinPreview } from './beaconsView';
 
 /**
  * Why the pasted secret cannot unlock the Join code, or '' when it can. FM4P codes need the sync key;
@@ -90,4 +90,10 @@ export function adoptReview(
     proto === 'static' &&
     (!isIpv4(ip.trim()) || !isIpv4(gw.trim()) || ipConflict !== 'ok' || (gwDiffers && !allowForeignGw));
   return { ipConflict, gwDiffers, invalid };
+}
+
+/** Why Adopt cannot start yet: an unresolved review, then the static addresses; '' when ready. */
+export function adoptJoinProblem(review: AdoptReview, proto: 'static' | 'dhcp', ip: string, gw: string): string {
+  if (review.invalid) return conflictText(review.ipConflict) || 'Resolve LAN IP / Gateway validation errors first';
+  return adoptAddressProblem(proto, ip, gw);
 }

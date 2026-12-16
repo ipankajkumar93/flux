@@ -2,7 +2,7 @@
 // IP. Each entry is a `config service` in /etc/config/ddns. If ddns-scripts
 // isn't installed the config read fails and we report it as unavailable.
 import { call, uciAdd, uciSet, uciDelete, UbusError } from './ubus';
-import { getUciConfig } from './schemas';
+import { getUciConfig, type UciSection } from './schemas';
 import { execOk } from './exec';
 import { applyWithVerifiedConfirm } from './confirm';
 import { resolveWanSection } from './wan';
@@ -69,7 +69,7 @@ async function loadDdnsProviders(): Promise<DdnsProvider[]> {
 }
 
 export async function loadDdns(): Promise<DdnsState> {
-  let values: Record<string, any>;
+  let values: Record<string, UciSection>;
   try {
     values = await getUciConfig('ddns');
   } catch (e) {
@@ -78,7 +78,7 @@ export async function loadDdns(): Promise<DdnsState> {
     throw e;
   }
   const services: DdnsService[] = [];
-  for (const [id, s] of Object.entries<any>(values)) {
+  for (const [id, s] of Object.entries(values)) {
     if (s?.['.type'] !== 'service') continue;
     services.push({
       id,

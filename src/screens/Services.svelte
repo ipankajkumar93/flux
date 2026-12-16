@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorText } from '../lib/errors';
   // Services like firewall/network set things up and exit: nothing stays running, which is normal.
   const ONE_SHOT_HELP = 'Sets things up when started, then exits; no process keeps running. This is normal.';
   import { pageMeta } from '../lib/stores';
@@ -63,8 +64,8 @@
       await load();
       if (serviceActionTookEffect(action, services.find((x) => x.name === name))) toast(`${name}: ${action} done`);
       else toast(`${name}: ${action} was sent, but the service does not show the expected state`, 'error');
-    } catch (e: any) {
-      toast(e?.message && /cannot be/.test(e.message) ? e.message : `Could not ${action} ${name}`, 'error');
+    } catch (e) {
+      toast(/cannot be/.test(errorText(e, '')) ? errorText(e, '') : `Could not ${action} ${name}`, 'error');
     } finally {
       busy = '';
     }
@@ -194,7 +195,7 @@
   <div class="panel" style="max-width:780px">
     <div class="panel-h"><h2>Cron Jobs</h2><span class="statechip {tasks.length ? 'st-ok' : 'st-sched'}">{tasks.length} tasks · /etc/crontabs/root</span></div>
     <div class="panel-b">
-      {#each tasks as t, i}
+      {#each tasks as t, i (i)}
         <div class="devrow2" style="cursor:default">
           <div><b class="mono">{t.schedule}</b><small class="mono" style="word-break:break-all">{t.command}</small></div>
           {#if !$session.readOnly && !t.isSystemManaged}

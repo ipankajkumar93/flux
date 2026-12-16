@@ -243,7 +243,7 @@ test('Beacons.svelte hosts two-step Adopt/Monitor modal, Beacons in network list
   // Join code + (PIN or sync key, one rendered at a time) each have a reload button
   assert.equal((beaconsSrc.match(/onclick=\{rotatePinAndCode\}/g) || []).length, 3, 'Join code, PIN and sync key rows should each have reload buttons');
 
-  const mapSrc = readFileSync(join(process.cwd(), 'src/screens/NetworkMap.svelte'), 'utf8');
+  const mapSrc = readSource('src/screens/NetworkMap.svelte');
   assert.match(mapSrc, /label: 'Beacons'/);
   assert.match(mapSrc, /<th>AP \/ Node<\/th>/);
   assert.match(mapSrc, /expandedBand === 'beacons'/);

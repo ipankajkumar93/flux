@@ -15,7 +15,10 @@ export interface JoinV3Ssid {
 }
 
 /** Infer canonical OpenWrt band (`2g`/`5g`/`6g`) from UCI wifi-device fields + optional runtime wireless status config. */
-export function inferMeshRadioBand(dev: any, statusCfg?: any): string {
+export function inferMeshRadioBand(
+  dev: Record<string, unknown> | null | undefined,
+  statusCfg?: Record<string, unknown> | null
+): string {
   const b = String(statusCfg?.band ?? dev?.band ?? '').toLowerCase();
   if (b.includes('6')) return '6g';
   if (b.includes('5')) return '5g';
@@ -443,7 +446,7 @@ export interface UnwrapJoinEnvelopeResult {
   joinCode: string;
   /** The 8-digit PIN to send to flux.mesh (from inside FM4P, else the value the user typed). */
   pin?: string;
-  gwPassword?: string;
+  gwPassword?: string | undefined;
   message?: string;
 }
 
@@ -486,7 +489,7 @@ export function unwrapJoinCodeEnvelope(
     }
     const ctBytes = b64DecBytes(env.ct);
     if (!ctBytes) return { ok: false, joinCode: '', message: 'Join code is malformed.' };
-    let plain: any;
+    let plain: { v?: unknown; code?: unknown; pin?: unknown; iat?: unknown; gw_pw?: unknown } | null;
     try {
       plain = JSON.parse(new TextDecoder().decode(xorStream(ctBytes, kEnc, env.salt)));
     } catch {

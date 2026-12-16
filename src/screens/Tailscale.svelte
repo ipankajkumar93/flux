@@ -135,7 +135,7 @@
     <div style="overflow-x:auto"><table class="clients">
       <thead><tr><th>Machine</th><th>Tailscale IP</th><th>OS</th><th style="text-align:right">Status</th></tr></thead>
       <tbody>
-        {#each st.peers as p}
+        {#each st.peers as p, ki (ki)}
           <tr style="cursor:default">
             <td><b style="font-weight:600">{p.name}</b>{#if p.self}<span class="statechip st-ok" style="margin-left:8px;padding:1px 7px;font-size:11px">This router</span>{/if}</td>
             <td class="mono">{p.ip || '—'}</td>

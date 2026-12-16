@@ -8,3 +8,13 @@ export function errorText(e: unknown, fallback: string): string {
   }
   return fallback;
 }
+
+/** The `code` of a thrown value (UbusError, JSON-RPC error), or undefined. */
+export function errorCode(e: unknown): unknown {
+  return typeof e === 'object' && e !== null && 'code' in e ? (e as { code: unknown }).code : undefined;
+}
+
+/** The `name` of a thrown value (e.g. 'AbortError'), or undefined. */
+export function errorName(e: unknown): unknown {
+  return typeof e === 'object' && e !== null && 'name' in e ? (e as { name: unknown }).name : undefined;
+}

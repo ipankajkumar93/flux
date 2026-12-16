@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorText } from '../lib/errors';
   import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
@@ -59,9 +60,9 @@
       const t = await testFirmware();
       if (t.code === 0) { stage = 'ready'; validMsg = 'Image looks valid for this device.'; }
       else { stage = 'invalid'; validMsg = (t.stderr || t.stdout || 'The router rejected this image.').trim(); }
-    } catch (e: any) {
+    } catch (e) {
       stage = 'invalid';
-      validMsg = e?.message === 'cgi-io missing'
+      validMsg = errorText(e, '') === 'cgi-io missing'
         ? 'Upload endpoint missing — install the "cgi-io" package to flash from the browser.'
         : 'Upload failed. Check the file and try again.';
     }
@@ -88,7 +89,7 @@
   async function doBackup() {
     backupBusy = true;
     try { await downloadBackup(); toast('Backup downloaded'); }
-    catch (e: any) { toast(e?.message === 'cgi-io missing' ? 'Needs the "cgi-io" package' : 'Could not create the backup', 'error'); }
+    catch (e) { toast(errorText(e, '') === 'cgi-io missing' ? 'Needs the "cgi-io" package' : 'Could not create the backup', 'error'); }
     finally { backupBusy = false; }
   }
 
@@ -103,7 +104,7 @@
     restoreFile = null;
     restoreBusy = true;
     try { await restoreBackup(f); toast('Restoring — router rebooting'); }
-    catch (e: any) { toast(e?.message === 'cgi-io missing' ? 'Needs the "cgi-io" package' : 'Could not restore the backup', 'error'); }
+    catch (e) { toast(errorText(e, '') === 'cgi-io missing' ? 'Needs the "cgi-io" package' : 'Could not restore the backup', 'error'); }
     finally { restoreBusy = false; }
   }
 
@@ -130,7 +131,7 @@
   async function doFactoryReset() {
     busy = true;
     try { await factoryReset(); resetOpen = false; }
-    catch (e: any) { toast(e?.message || 'Could not trigger factory reset', 'error'); }
+    catch (e) { toast(errorText(e, 'Could not trigger factory reset'), 'error'); }
     finally { busy = false; }
   }
 </script>

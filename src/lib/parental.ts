@@ -34,7 +34,7 @@ export async function loadParental(client: UbusClient = defaultUbusClient): Prom
   const map: Record<string, ParentalRule> = {};
   const sawPart2 = new Set<string>();
 
-  for (const [id, s] of Object.entries<any>(values)) {
+  for (const [id, s] of Object.entries(values)) {
     if (s?.['.type'] !== 'rule') continue;
     const name = String(s.name ?? '');
     if (!name.startsWith('Parental')) continue;

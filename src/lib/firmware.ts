@@ -7,6 +7,7 @@ import { getBoard } from './net';
 import { capabilities, hasUbusMethod } from './capabilities';
 import { rebootingState } from './stores';
 import { ExecReply, callChecked, readFileText } from './schemas';
+import { errorText, errorCode } from './errors';
 
 export interface FwInfo { model: string; firmware: string; target?: string | undefined; }
 
@@ -65,7 +66,7 @@ function triggerDownload(blob: Blob, hostname: string) {
 
 /** Create and download a config backup archive (tries LuCI cgi-backup, falls back to sysupgrade + cgi-download). */
 export async function downloadBackup(): Promise<void> {
-  const b = await getBoard().catch(() => ({ hostname: 'router' } as any));
+  const b: { hostname: string } = await getBoard().catch(() => ({ hostname: 'router' }));
 
   // Prefer LuCI's native /cgi-bin/cgi-backup when present; fallback to sysupgrade + cgi-download.
   try {
@@ -89,8 +90,8 @@ export async function downloadBackup(): Promise<void> {
         throw new Error('cgi-io missing');
       }
     }
-  } catch (e: any) {
-    if (e?.message === 'cgi-io missing') throw e;
+  } catch (e) {
+    if (errorText(e, '') === 'cgi-io missing') throw e;
   } finally {
     // The archive holds the router's secrets (keys, Wi-Fi passwords): never leave it in /tmp (C-74).
     // Always, also after a failed/unclear run: a partial archive may exist, and rm -f of nothing is harmless.
@@ -145,11 +146,11 @@ export async function factoryReset(): Promise<void> {
     try {
       await call('rpc-sys', 'factory', {}, { timeoutMs: TIMEOUT_MS.factoryReset, retries: 0 });
       return;
-    } catch (e: any) {
+    } catch (e) {
       // Network drop / timeout after rpc-sys.factory usually means the router is already rebooting.
-      if (e?.code === -1 || e?.code === 7) return;
+      if (errorCode(e) === -1 || errorCode(e) === 7) return;
       rebootingState.set({ active: false, startedAt: 0, reason: '' });
-      if (e?.code !== 6 && e?.code !== -32002) throw e;
+      if (errorCode(e) !== 6 && errorCode(e) !== -32002) throw e;
     }
   }
 
@@ -165,10 +166,10 @@ export async function factoryReset(): Promise<void> {
         throw new Error(detail ? `Factory reset failed: ${detail}` : `Factory reset failed (exit ${r2.code ?? 'unknown'})`);
       }
       return;
-    } catch (e: any) {
-      if (e?.code === -1 || e?.code === 7) return;
+    } catch (e) {
+      if (errorCode(e) === -1 || errorCode(e) === 7) return;
       rebootingState.set({ active: false, startedAt: 0, reason: '' });
-      if (e?.code !== 6 && e?.code !== -32002) throw e;
+      if (errorCode(e) !== 6 && errorCode(e) !== -32002) throw e;
     }
   }
 
@@ -179,18 +180,18 @@ export async function factoryReset(): Promise<void> {
   let res: ExecResult;
   try {
     res = await runFirstboot('/sbin/firstboot');
-  } catch (e: any) {
-    if (e?.code === 4 || e?.code === 6 || e?.code === -32002) {
+  } catch (e) {
+    if (errorCode(e) === 4 || errorCode(e) === 6 || errorCode(e) === -32002) {
       try {
         res = await runFirstboot('firstboot');
-      } catch (e2: any) {
-        if (e2?.code === 6 || e2?.code === -32002) {
-          throw new Error('Factory reset denied by router ACL (neither rpc-sys.factory nor /sbin/firstboot -y/-r -y is permitted).');
+      } catch (e2) {
+        if (errorCode(e2) === 6 || errorCode(e2) === -32002) {
+          throw Object.assign(new Error('Factory reset denied by router ACL (neither rpc-sys.factory nor /sbin/firstboot -y/-r -y is permitted).'), { cause: e2 });
         }
-        throw new Error(e2?.message || 'Factory reset was rejected or timed out');
+        throw Object.assign(new Error(errorText(e2, 'Factory reset was rejected or timed out')), { cause: e2 });
       }
     } else {
-      throw new Error(e?.message || 'Factory reset was rejected or timed out');
+      throw Object.assign(new Error(errorText(e, 'Factory reset was rejected or timed out')), { cause: e });
     }
   }
   if (!res.ok) {

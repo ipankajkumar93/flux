@@ -16,16 +16,19 @@
   let barVisible = false;
   let showTimer: ReturnType<typeof setTimeout> | undefined;
 
-  $: if ($stagedCount > 0) {
+  $: onStagedCount($stagedCount);
+  function onStagedCount(count: number) {
+    if (count <= 0) {
+      if (showTimer) { clearTimeout(showTimer); showTimer = undefined; }
+      barVisible = false;
+      return;
+    }
     if (!barVisible && !showTimer) {
       showTimer = setTimeout(() => {
         showTimer = undefined;
         if ($stagedCount > 0) barVisible = true;
       }, 1000);
     }
-  } else {
-    if (showTimer) { clearTimeout(showTimer); showTimer = undefined; }
-    barVisible = false;
   }
 
   function onKey(e: KeyboardEvent) {
@@ -118,7 +121,7 @@
         <p class="hint">No pending UCI changes remain on this session.</p>
       {:else}
         <ul class="diff-list">
-          {#each diffs as d}
+          {#each diffs as d, ki (ki)}
             <li class="diff-card">
               <div class="diff-top">
                 <span class="chip">{d.op}</span>

@@ -3,6 +3,7 @@ import { call, callBatch, defaultUbusClient, uciCommit, uciSet, type UbusClient,
 import { applyWithVerifiedConfirm } from './confirm';
 import { BoardInfo, ClockReply, UciChanges, UciConfigReply, callChecked, getUciConfig, parseOrNull, type UciSection } from './schemas';
 import type * as v from 'valibot';
+import { errorText } from './errors';
 
 export interface RouterTimeState {
   routerEpochSec: number;
@@ -58,7 +59,7 @@ function parseUnixtime(res: Clock | null, sysInfo: Clock | null): number {
   return n > 0 ? Math.floor(n) : 0;
 }
 
-type CallFn = <T = any>(obj: string, method: string, args?: Record<string, unknown>, opts?: any) => Promise<T>;
+type CallFn = <T = unknown>(obj: string, method: string, args?: Record<string, unknown>, opts?: Parameters<typeof call>[3]) => Promise<T>;
 
 export async function readRouterTimeState(callFn: CallFn = call): Promise<RouterTimeState> {
   const [unixRes, localRes, sysRes, boardRes, sysUciRes] = await Promise.all([
@@ -111,8 +112,8 @@ export async function ensureRouterClockSynced(opts: EnsureClockOptions = {}): Pr
   let state: RouterTimeState;
   try {
     state = await readRouterTimeState(callFn);
-  } catch (e: any) {
-    return { status: 'error', message: e?.message || 'Could not read router clock.' };
+  } catch (e) {
+    return { status: 'error', message: errorText(e, 'Could not read router clock.') };
   }
 
   if (!state.needsSync && !opts.referenceEpochSec) {
@@ -161,7 +162,7 @@ export async function ensureRouterClockSynced(opts: EnsureClockOptions = {}): Pr
   const target = opts.referenceEpochSec || Math.floor(Date.now() / 1000);
   try {
     await callFn('luci', 'setLocaltime', { localtime: target }, { retries: 0 });
-  } catch (e: any) {
+  } catch (e) {
     return {
       status: 'error',
       state,

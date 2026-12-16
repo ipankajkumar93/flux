@@ -1,0 +1,256 @@
+<script lang="ts">
+  // LAN → DNS & Local Names: dnsmasq resolver options, local hostnames and CNAME aliases.
+  import Help from '../Help.svelte';
+  import DnsPresetPicker from '../DnsPresetPicker.svelte';
+  import { EXAMPLE } from '../../lib/defaults';
+  import { session } from '../../lib/stores';
+  import { toast } from '../../lib/toast';
+  import { isDnsmasqServer, isHostnameOrIp, isIpv4 } from '../../lib/validate';
+  import type { DnsDrafts } from '../../lib/lanView';
+  import {
+    addLocalCname,
+    addLocalDomain,
+    deleteDhcpSection,
+    type DnsCfg,
+    type LocalCname,
+    type LocalDomain
+  } from '../../lib/lan';
+
+  interface Props {
+    dns: DnsCfg | null;
+    dnsUseIsp: boolean;
+    dnsServersTxt: string;
+    domains: LocalDomain[];
+    cnames: LocalCname[];
+    busy: boolean;
+    /** Kept by the page so typed entries survive switching tabs. */
+    drafts: DnsDrafts;
+    onSaveDns: () => void;
+    /** Re-read the page after a hostname or alias change. */
+    onChanged: () => Promise<void>;
+  }
+
+  let {
+    dns = $bindable(),
+    dnsUseIsp = $bindable(),
+    dnsServersTxt = $bindable(),
+    domains,
+    cnames,
+    busy = $bindable(),
+    drafts = $bindable(),
+    onSaveDns,
+    onChanged
+  }: Props = $props();
+
+  async function addDomain() {
+    if (!isHostnameOrIp(drafts.domName) || !isIpv4(drafts.domIp)) {
+      toast('Enter a valid hostname and IPv4 address', 'error');
+      return;
+    }
+    busy = true;
+    try {
+      await addLocalDomain(drafts.domName, drafts.domIp);
+      drafts.domName = '';
+      drafts.domIp = '';
+      toast('Local hostname added');
+      await onChanged();
+    } catch {
+      toast('Could not add hostname', 'error');
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function addCname() {
+    if (!isHostnameOrIp(drafts.cnAlias) || !isHostnameOrIp(drafts.cnTarget)) {
+      toast('Enter valid alias and target hostnames', 'error');
+      return;
+    }
+    busy = true;
+    try {
+      await addLocalCname(drafts.cnAlias, drafts.cnTarget);
+      drafts.cnAlias = '';
+      drafts.cnTarget = '';
+      toast('CNAME alias added');
+      await onChanged();
+    } catch {
+      toast('Could not add CNAME', 'error');
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function delDhcp(id: string) {
+    busy = true;
+    try {
+      await deleteDhcpSection(id);
+      toast('Entry removed', 'info');
+      await onChanged();
+    } catch {
+      toast('Could not remove entry', 'error');
+    } finally {
+      busy = false;
+    }
+  }
+
+  const onEnter = (fn: () => Promise<void>) => (e: KeyboardEvent) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      void fn();
+    }
+  };
+</script>
+
+{#snippet toggleRow(label: string, help: string, key: 'boguspriv' | 'authoritative' | 'logqueries', last = false)}
+  {#if dns}
+    <div class="form-row" style={last ? 'border:0' : undefined}>
+      <div class="lbl">{label}<Help text={help} /></div>
+      <div class="ctl">
+        <label class="toggle">
+          <input type="checkbox" bind:checked={dns[key]} disabled={$session.readOnly} /><span class="track"></span><span
+            class="knob"
+          ></span>
+        </label>
+      </div>
+    </div>
+  {/if}
+{/snippet}
+
+{#if dns}
+  <div class="panel" style="max-width:760px;margin-bottom:16px">
+    <div class="panel-h"><h2>DNS Resolver (dnsmasq)</h2></div>
+    <div class="panel-b">
+      <div class="form-row">
+        <div class="lbl">Local domain suffix<Help text="Allows reaching local devices by name, e.g. nas.lan." /></div>
+        <div class="ctl"><input type="text" bind:value={dns.domain} disabled={$session.readOnly} /></div>
+      </div>
+      <DnsPresetPicker
+        bind:useIsp={dnsUseIsp}
+        bind:servers={dnsServersTxt}
+        validate={isDnsmasqServer}
+        disabled={$session.readOnly}
+      />
+      <div class="form-row">
+        <div class="lbl">
+          DNS rebind protection<Help
+            text="Blocks upstream DNS replies pointing to private LAN IPs (protects against DNS rebinding attacks)."
+          />
+        </div>
+        <div class="ctl">
+          <label class="toggle">
+            <input type="checkbox" bind:checked={dns.rebindProtection} disabled={$session.readOnly} /><span
+              class="track"
+            ></span><span class="knob"></span>
+          </label>
+        </div>
+      </div>
+      <details class="adv" style="margin-top:8px">
+        <summary>Advanced DNS &amp; DHCP daemon options</summary>
+        <div class="advb">
+          {@render toggleRow(
+            'Filter private reverse lookups',
+            'Prevents forwarding reverse DNS lookups for private LAN IPs to upstream ISP servers (boguspriv).',
+            'boguspriv'
+          )}
+          {@render toggleRow(
+            'Authoritative DHCP server',
+            'Speeds up client IP re-acquisition after router reboot when this is the only DHCP server on your LAN.',
+            'authoritative'
+          )}
+          {@render toggleRow(
+            'Log DNS queries',
+            'Writes resolved DNS queries to System Log for troubleshooting (may increase log volume).',
+            'logqueries',
+            true
+          )}
+        </div>
+      </details>
+      {#if !$session.readOnly}<div class="form-actions">
+          <button class="btn primary" onclick={onSaveDns} disabled={busy}>Save DNS</button>
+        </div>{/if}
+    </div>
+  </div>
+{/if}
+
+<div class="panel" style="max-width:760px;margin-bottom:16px">
+  <div class="panel-h">
+    <h2>Local Hostnames</h2>
+    <span class="statechip {domains.length ? 'st-ok' : 'st-sched'}">{domains.length} configured</span>
+  </div>
+  <div class="panel-b">
+    {#each domains as d (d.id)}
+      <div class="devrow2">
+        <div><b class="mono">{d.name}</b><small class="mono">{d.ip}</small></div>
+        {#if !$session.readOnly}<button
+            class="btn sm ghost"
+            onclick={() => delDhcp(d.id)}
+            aria-label={`Remove ${d.name}`}
+          >
+            Remove
+          </button>{/if}
+      </div>
+    {/each}
+    {#if !domains.length}<p class="hint" style="margin:0 0 8px">No custom local hostnames added yet.</p>{/if}
+    {#if !$session.readOnly}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+        <input
+          type="text"
+          bind:value={drafts.domName}
+          placeholder="nas.lan"
+          style="flex:1;min-width:150px"
+          onkeydown={onEnter(addDomain)}
+        />
+        <input
+          type="text"
+          class="mono"
+          bind:value={drafts.domIp}
+          placeholder={EXAMPLE.hostIp}
+          style="flex:1;min-width:140px"
+          onkeydown={onEnter(addDomain)}
+        />
+        <button class="btn primary" onclick={addDomain} disabled={busy}>Add hostname</button>
+      </div>
+    {/if}
+  </div>
+</div>
+
+<div class="panel" style="max-width:760px">
+  <div class="panel-h">
+    <h2>CNAME Aliases</h2>
+    <span class="statechip {cnames.length ? 'st-ok' : 'st-sched'}">{cnames.length} configured</span>
+  </div>
+  <div class="panel-b">
+    {#each cnames as c (c.id)}
+      <div class="devrow2">
+        <div><b class="mono">{c.cname}</b><small class="mono">→ {c.target}</small></div>
+        {#if !$session.readOnly}<button
+            class="btn sm ghost"
+            onclick={() => delDhcp(c.id)}
+            aria-label={`Remove ${c.cname}`}
+          >
+            Remove
+          </button>{/if}
+      </div>
+    {/each}
+    {#if !cnames.length}<p class="hint" style="margin:0 0 8px">No CNAME aliases configured yet.</p>{/if}
+    {#if !$session.readOnly}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+        <input
+          type="text"
+          bind:value={drafts.cnAlias}
+          placeholder="plex.lan"
+          style="flex:1;min-width:150px"
+          onkeydown={onEnter(addCname)}
+        />
+        <input
+          type="text"
+          bind:value={drafts.cnTarget}
+          placeholder="nas.lan"
+          style="flex:1;min-width:150px"
+          onkeydown={onEnter(addCname)}
+        />
+        <button class="btn primary" onclick={addCname} disabled={busy}>Add alias</button>
+      </div>
+    {/if}
+  </div>
+</div>

@@ -86,7 +86,7 @@
         <div class="form-row" style="align-items:flex-start">
           <div class="lbl">IPv6 DNS servers<Help text="IPv6 DNS addresses the router announces to devices (via Router Advertisements and DHCPv6). Leave empty to announce the router itself as the DNS server." /></div>
           <div class="ctl" style="flex-direction:column;align-items:stretch;gap:8px;width:100%;max-width:380px">
-            {#each cfg.dns as addr, i}
+            {#each cfg.dns as addr, i (i)}
               <div class="devrow2" style="padding:8px 10px">
                 <span class="mono" style="flex:1;overflow:hidden;text-overflow:ellipsis;font-size:13px">{addr}</span>
                 <button class="btn sm ghost" type="button" on:click={() => removeDns(i)} aria-label={`Remove ${addr}`}>Remove</button>

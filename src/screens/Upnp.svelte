@@ -79,7 +79,7 @@
       <div class="tbl-desktop" style="overflow-x:auto"><table class="clients">
         <thead><tr><th>App / Description</th><th>External</th><th>Internal</th><th>Proto</th></tr></thead>
         <tbody>
-          {#each state.leases as l}
+          {#each state.leases as l, ki (ki)}
             <tr style="cursor:default">
               <td><b>{l.desc || 'App mapping'}</b></td>
               <td class="mono">:{l.extPort}</td>
@@ -93,7 +93,7 @@
         </tbody>
       </table></div>
       <div class="mcard-list">
-        {#each state.leases as l}
+        {#each state.leases as l, ki (ki)}
           <div class="mcard">
             <div class="mcard-h">
               <b>{l.desc || 'App mapping'}</b>

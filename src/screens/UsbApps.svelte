@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorText } from '../lib/errors';
   import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
@@ -76,7 +77,7 @@
   async function doEject(mnt: string) {
     busy = true;
     try { await ejectMount(mnt); toast(`Safely ejected ${mnt}`); await load(); }
-    catch (e: any) { toast(e?.message || 'Could not eject drive', 'error'); }
+    catch (e) { toast(errorText(e, 'Could not eject drive'), 'error'); }
     finally { busy = false; }
   }
 </script>
@@ -92,7 +93,7 @@
     <div class="panel-h"><h2>Attached storage</h2><span class="statechip {state.mounts.length ? 'st-ok' : 'st-sched'}">{state.mounts.length} mounted</span></div>
     <div class="panel-b">
       {#if state.mounts.length}
-        {#each state.mounts as m}
+        {#each state.mounts as m, ki (ki)}
           <div class="devrow2" style="cursor:default">
             <span class="ic"><Icon name="i-services" size={18} /></span>
             <span class="dn"><b class="mono">{m.mountpoint}</b><small class="mono">{m.device} · {m.fstype}</small></span>
@@ -129,7 +130,7 @@
                 aria-label="Mounted drive for SMB"
               >
                 <option value="">Choose drive…</option>
-                {#each state.mounts as m}<option value={m.mountpoint}>{m.mountpoint} ({m.fstype})</option>{/each}
+                {#each state.mounts as m, ki (ki)}<option value={m.mountpoint}>{m.mountpoint} ({m.fstype})</option>{/each}
               </select>
             {/if}
             <input type="text" bind:value={state.smb.path} placeholder={defPath || "/mnt/usb"} spellcheck="false" style="width:min(260px,100%);min-width:0" disabled={$session.readOnly} />
@@ -163,7 +164,7 @@
                 aria-label="Mounted drive for DLNA"
               >
                 <option value="">Choose drive…</option>
-                {#each state.mounts as m}<option value={m.mountpoint}>{m.mountpoint} ({m.fstype})</option>{/each}
+                {#each state.mounts as m, ki (ki)}<option value={m.mountpoint}>{m.mountpoint} ({m.fstype})</option>{/each}
               </select>
             {/if}
             <input type="text" bind:value={state.dlna.path} placeholder={defPath || "/mnt/usb"} spellcheck="false" style="width:min(260px,100%);min-width:0" disabled={$session.readOnly} />

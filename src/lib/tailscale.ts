@@ -49,6 +49,23 @@ function firstIp(ips: unknown): string {
   return '';
 }
 
+/** The parts of `tailscale status --json` read here (untrusted: every field optional and unchecked). */
+interface TsNodeJson {
+  HostName?: unknown;
+  DNSName?: unknown;
+  TailscaleIPs?: unknown;
+  OS?: unknown;
+  Online?: unknown;
+}
+interface TsStatusJson {
+  BackendState?: unknown;
+  Self?: TsNodeJson | null;
+  Peer?: Record<string, TsNodeJson | null> | null;
+  CurrentTailnet?: { Name?: unknown } | null;
+  MagicDNSSuffix?: unknown;
+  AuthURL?: unknown;
+}
+
 export async function loadTailscale(): Promise<TsStatus> {
   const r = await exec('tailscale', ['status', '--json']);
   if (typeof r === 'string') return { ...EMPTY, reason: r };
@@ -58,8 +75,8 @@ export async function loadTailscale(): Promise<TsStatus> {
     return { ...EMPTY, installed: /tailscale/i.test(r.stderr), reason: r.stderr.trim() || `tailscale exited with code ${r.code}` };
   }
 
-  let j: any;
-  try { j = JSON.parse(r.stdout); } catch { return { ...EMPTY, installed: true }; }
+  let j: TsStatusJson | null;
+  try { j = JSON.parse(r.stdout) as TsStatusJson | null; } catch { return { ...EMPTY, installed: true }; }
 
   const backend = String(j?.BackendState ?? '').toLowerCase();
   const state: TsStatus['state'] =
@@ -79,7 +96,7 @@ export async function loadTailscale(): Promise<TsStatus> {
       self: true
     });
   }
-  for (const p of Object.values<any>(j?.Peer ?? {})) {
+  for (const p of Object.values<TsNodeJson | null>(j?.Peer ?? {})) {
     peers.push({
       name: String(p?.HostName ?? p?.DNSName ?? '').replace(/\.$/, '') || '(peer)',
       ip: firstIp(p?.TailscaleIPs),

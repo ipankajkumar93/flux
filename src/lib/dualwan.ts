@@ -4,7 +4,7 @@
 // installed" when mwan3 is absent.
 import { DEFAULT_TRACK_IPS } from './defaults';
 import { uciSet, uciAdd, uciDelete, UbusError } from './ubus';
-import { getUciConfig, noUci } from './schemas';
+import { getUciConfig, noUci, type UciSection } from './schemas';
 import { execOk } from './exec';
 import { isIpv4, isIpv6 } from './validate';
 import { applyWithVerifiedConfirm } from './confirm';
@@ -39,7 +39,7 @@ const text = (v: unknown): string => (v == null ? '' : String(Array.isArray(v) ?
 async function wanCandidates(): Promise<WanIf[]> {
   const v = await getUciConfig('network').catch(noUci);
   const out: WanIf[] = [];
-  for (const [id, s] of Object.entries<any>(v)) {
+  for (const [id, s] of Object.entries(v)) {
     if (s?.['.type'] !== 'interface') continue;
     const name = text(s['.name']) || id;
     if (name === 'loopback' || name === 'lan') continue;
@@ -57,7 +57,7 @@ export async function loadDualWan(): Promise<DualWanState> {
   const guessPrimary = candidates[0]?.name ?? 'wan';
   const guessBackup = candidates.find((c) => c.name !== guessPrimary)?.name ?? '';
 
-  let values: Record<string, any>;
+  let values: Record<string, UciSection>;
   try {
     values = await getUciConfig('mwan3');
   } catch (e) {
@@ -73,8 +73,8 @@ export async function loadDualWan(): Promise<DualWanState> {
   const trackText = (trackIps.length ? trackIps : DEFAULT_TRACK_IPS).join(' ');
 
   // Best-effort read of our generated shape.
-  const members = Object.values<any>(values).filter((s) => s?.['.type'] === 'member');
-  const enabledIf = Object.values<any>(values)
+  const members = Object.values(values).filter((s) => s?.['.type'] === 'member');
+  const enabledIf = Object.values(values)
     .filter((s) => s?.['.type'] === 'interface' && text(s.enabled) === '1')
     .map((s) => text(s['.name']));
 

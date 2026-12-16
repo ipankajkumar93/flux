@@ -456,3 +456,253 @@
 - **Behaviour notes:** state that must survive opening Manage (Add expanded, pairing mode, sync key, code countdown/ticker) stays in the page. The Show PIN / Show sync key toggles and the admin-password field now reset to hidden/empty after Manage → back (they persisted before; safer). `load()` no longer pre-fills the Adopt form: the join dialog always re-fills it from the preview or this router's LAN before opening, so the old pre-fill was never shown. The join dialog is rendered only on a standalone router (the only place it can open).
 - **Verified:** tours on four demo builds (mock started as Gateway, standalone, Adopted AP, Monitored AP: 16 views incl. Add/PIN, Remove, Update, Leave, dark, mobile) plus 11 interactions (Manage, switching beacons in Manage, Automatic pairing, Sync now, join dialog with a real FM3 code: choose / Adopt / Adopt with a conflicting IP / Monitor IP conflict / Cancel back, wrong PIN) against builds of the pre-unit file: identical page text; pixel differences only in the per-build random Join code (also blurred behind dialogs) and the topbar clock; 0 console problems. `npm test` 488/488; `npm run check` 0/0; ESLint 0 on new files, ratchet clean; build:gz 499.7 KB; build:demo. New lib tests cannot run on the pre-unit code (modules did not exist).
 - **Suggested commit:** `refactor(beacons): split Beacons screen into runes components; join steps into tested lib`
+
+## U-R5c (Phase 4): split NetworkMap.svelte (Overview, 1110 lines) into runes components and tested lib helpers
+- **Files:** src/screens/NetworkMap.svelte (runes, 357 lines: load/poll/snapshot/wiring; most of the length is Prettier one-prop-per-line); new src/components/overview/: OverviewStatusCards (Internet, Wi-Fi, Devices, Speed), OverviewSecurityHealth, OverviewSystemCard (owns the router clock tick), OverviewPorts (pager + node ports via the node's own session), OverviewTopology (SVG, hub expand), OverviewDetail (router / Internet / device / node; explicit public-IP lookup), OverviewDevices (table + search); new src/lib/overview.ts (client merge, labels, meterTone, speedTestAgo, activeDnsServers, filterClients, deviceBadges, fleetView incl. port pages and role classes, topology geometry, OverviewSnapshot type, poll/snapshot constants) and src/lib/overviewLoad.ts (`fetchOverview('initial' | 'poll' | 'manual')` with injectable deps, `loadLimitsFor`); tests/overview-helpers.test.ts (new, 10 tests); tests/helpers/source.ts (NetworkMap split parts); source-scan tests read the screen through readSource and match the runes form (same assertions): devices-security, node-names, overview-health, overview-live, plugins-mesh, port-view, security-hardening, speed-uptime-label, ui-keyboard, ui-loading. Backup: AUDIT/.backup/U-R5c.
+- **What/why:** components ~300 lines or less, logic in tested lib helpers. The first load, the 5 s light poll and manual Refresh now share one loader with per-kind fallbacks (initial: board/system/WAN/clients must answer; poll: last good values, board + every node only on every 12th poll; manual: everything, fleet error not masked), all unchanged and now unit-tested. Single-flight poll, stale-result drop (`refreshSeq`) and timer cleanup unchanged. No `any` (the snapshot is now typed), every `{#each}` keyed.
+- **Behaviour notes:** the ports pager clamps its index with `$derived` (a router that leaves the fleet shows page 1; the index is not reset, so it returns to that router if it comes back). Collapsing an expanded hub whose group emptied is done by OverviewTopology itself (manual Refresh no longer does it separately; same result). The session snapshot keeps limits as one LimitMaps object. The C-58 module-level snapshot stays in `<script module>` (U-R7).
+- **Verified:** tours on four demo builds (mock as Gateway, standalone, Adopted AP, Monitored AP) × 15 views (light, dark, 390 px, hub expand, Beacons hub, node select, Internet click + Enter key, ports next/prev, search hit/miss, Refresh, device row, revisit from snapshot) + 9 full-height views, against builds of the pre-unit file: identical page text except the random mock live speed and the clock; pixels identical except the live speed graph, clock and one focus-ring antialias; 0 console problems. `npm test` 498/498; `npm run check` 0/0; ESLint 0 on new files, ratchet clean; Prettier clean; build:gz 500.8 KB (+1.1 KB); build:demo OK.
+- **Suggested commit:** `refactor(overview): split Overview screen into runes components; logic into tested lib`
+
+## U-R5d (Phase 4): split SegmentWizard.svelte (976 lines) into step components and tested lib helpers
+- **Files:** src/components/SegmentWizard.svelte (dialog shell, steps, footer; 477 lines, of which ~250 CSS for the dialog and the form classes its steps share); new src/components/segmentWizard/: SwPurposeStep, SwWifiSection, SwPortsSection, SwNetworkSettings, SwAccessRules, SwReviewStep (each owns its scoped CSS); new src/lib/segmentWizard.ts (STEPS, presets, initial form, preset patch, SSID add / band toggle, radio counts when editing, validateWizard, step errors, connected / moved devices, review rows, buildWizardOps) and src/lib/segmentWizardRun.ts (stagePreview, applySegmentWizard with injectable deps, `SEGMENT_ROLLBACK_SEC` = 60); tests/segment-wizard-helpers.test.ts (new, 9 tests incl. the apply flow step by step); tests/segment-wizard-failure.test.ts guards the lib flow; tests/helpers/source.ts (wizard split parts); g3-segments, segments-overhaul, swconfig-2512-layout read the wizard through readSource (same assertions; unused imports removed). Backup: AUDIT/.backup/U-R5d.
+- **What/why:** components ~300 lines of logic/markup or less, logic in tested lib helpers. The lockout-capable apply (foreign-edit check, fresh re-read + re-validate (C-48), stage, `uci apply` rollback 60 s, refresh on keep and on automatic revert (C-45), discard of a partial batch on any failure (C-43), never discarding others' edits (C-44)) moved unchanged into segmentWizardRun.ts and is now covered by tests that record every step. `Object.values<any>` removed (typed radio-count helper); every `{#each}` keyed.
+- **CSS note:** form classes shared by several steps stay in the dialog as `:global(.sw-dialog …)`, which keeps the original specificity (a first try with `.sw-dialog :global(…)` raised it and changed the dark-mode select background, caught by the pixel diff); `>` child selectors keep them off PasswordInput / TagInput / Help internals, as the old scoped rules did.
+- **Verified:** tour on demo builds of the pre-unit and new wizard, 19 views (Segments list, new wizard, Cameras preset, Connect step, add SSID, both advanced blocks open, band toggle, port picker, Review, Technical Details staged diff, empty name, 60-char name, invalid router address, Edit, Edit → Review, 390 px, dark, Create & apply → confirm, Cancel): identical page text; pixels identical except the topbar status-dot pulse; 0 console problems. `npm test` 507/507; `npm run check` 0/0; ESLint 0 on new files, ratchet clean; Prettier clean; build:gz 501.6 KB (+0.8 KB); build:demo OK.
+- **Suggested commit:** `refactor(segments): split segment wizard into step components; apply flow into tested lib`
+
+## U-R5e (Phase 4): split Wireless.svelte (928 lines) into runes components and tested lib helpers
+- **Files:** src/screens/Wireless.svelte (runes; load, apply, rollback confirm, unsaved guard, band tabs, dialogs; 390 lines); new src/components/wireless/: WifiBandPanel (radio toggle, SSID sub-tabs, footer), WifiSsidFields (name, network, on/hidden, security, password), WifiFrequency (Mode/Channel/Width, was duplicated), WifiRadioAdvanced (country, transmit power, was duplicated; per-SSID rows as children), WifiSsidAccess (802.11r, WMM, isolation, MAC filter), WifiAddSsid (+ Add SSID dialog), WifiAllBands (create on all bands), WifiSharedList (shared list + QR / edit / delete dialogs); new src/lib/wirelessView.ts (shared SSIDs, name collisions, band SSID check, transmit power check, risk input, uplink warning, MAC list input, 6 GHz default security, managed-by-Gateway, LuCI map rows) and src/lib/wirelessRun.ts (preflight before Apply, broadcast check, Adopted AP sync; injectable deps); tests/wireless-view.test.ts (new, 12 tests); tests/helpers/source.ts (Wireless split parts). Backup: AUDIT/.backup/U-R5e.
+- **What/why:** components ≤ ~300 lines, logic in tested lib helpers, every `{#each}` keyed, no `any` (`catch (e: unknown)`). Lockout path unchanged: same validation before any router read, same management-path warnings + confirm dialog, `saveWireless` + rollback confirm, broadcast check, Adopted AP sync only on keep. Transmit power max now read with `.at(-1)` (same value).
+- **Behaviour note:** the All Bands "create" form is remounted when leaving the tab, so a changed Security choice there (with no name or password typed) resets to WPA2/WPA3 on return; the unsaved guard already discarded name/password on leave.
+- **Verified:** tour on mock builds of the pre-unit and new screen, Gateway and Adopted AP roles, 37 views each (bands, All Bands, name collision, create/edit/QR/delete shared, SSID sub-tab, advanced, MAC add/invalid/remove/revert, rename, empty name, Mode/Channel/Width, transmit power, country, radio off, hide, security, Apply with/without management warning, unsaved guard + discard, Add SSID incl. 6 GHz and create, QR, delete, 390 px, dark): identical page text; pixels identical except the topbar status-dot pulse; 0 console problems. `npm test` 519/519; `npm run check` 0/0; ESLint 0 on new files, ratchet clean; Prettier clean; build:gz 502.5 KB (+0.9 KB); build:demo OK.
+- **Suggested commit:** `refactor(wireless): split Wi-Fi screen into runes components; checks and sync flows into tested lib`
+
+## U-R5f (Phase 4): split Lan.svelte (827 lines) into runes tab components and tested lib helpers
+- **Files:** src/screens/Lan.svelte (runes; load, LAN apply with review + rollback, interface actions, DNS save, unsaved guard, tabs; 422 lines, ~310 script); new src/components/lan/: LanIpTab (address, mask, DHCP pool octets, lease presets, Option 6; ip-split / seg-inline CSS), LanIfacesTab (table + cards, one action snippet), LanLeasesTab (search + Make static), LanDnsTab (dnsmasq options, hostnames, CNAMEs), LanPortsRoutesTab (read-only port map, static routes), LanApplyConfirm (review dialog); new src/lib/lanView.ts (lease presets/matching, lease search, route interface list, form check, change list, interface button guard, pool inputs from config, LuCI rows per tab, draft types) and src/lib/lanRun.ts (page load with fallbacks, preflight warnings; injectable deps); tests/lan-view.test.ts (new, 10 tests); tests/helpers/source.ts (Lan split parts); g1-network + segments-overhaul read Lan through readSource; user-fixes-1213 DnsPresetPicker regex allows line breaks. Backup: AUDIT/.backup/U-R5f.
+- **What/why:** components ≤ ~300 lines, logic in tested lib helpers, every `{#each}` keyed, no `any`. Lockout path unchanged: same form check, pool sync, `assessLanRisk` + foreign-edit warning, review/confirm dialog, `saveLan` + 120 s rollback with newIp hand-off, re-read on keep/revert; Restart is still refused on the interface the browser uses and Stop asks first (`ifaceActionGate`, now unit-tested). Typed hostname/CNAME/route drafts stay in the page so they survive tab switches, as before.
+- **Verified:** tour on mock builds of the pre-unit and new screen, Gateway and Adopted AP roles, 38 views each (all tabs, lease search, DNS advanced, ports, address/mask edits incl. invalid, pool From/To incl. invalid, lease preset, DHCP off, Apply review / lockout confirm / apply / invalid, unsaved guard, interface Stop/Restart, Make static, hostname invalid/add, CNAME add, draft kept across tabs, DNS save + dirty guard, route invalid/add, draft kept, 390 px tabs, dark incl. invalid pool): identical page text except rollback countdown seconds; pixels identical except the topbar status-dot pulse and that countdown; 0 console problems. `npm test` 540/540 (with U-R5g files present); `npm run check` 0/0; ESLint 0 on new files, ratchet clean; Prettier clean.
+- **Suggested commit:** `refactor(lan): split LAN screen into runes tab components; checks and load into tested lib`
+
+## U-R5g (Phase 4): split Devices.svelte (810 lines) into runes components and tested lib helpers; static IP draft fix
+- **Files:** src/screens/Devices.svelte (runes; typed session snapshot, load/poll, filter wiring, action wrappers; 532 lines, ~325 script, rest Prettier-expanded markup); new src/components/devices/: DevicesTable (table/cards, rename, static IP, block, kick, wake; table CSS), DeviceFilterBars (AP / connection pills; pill CSS), DevicesUnlockModal, DevicesAddModal; new src/lib/devicesView.ts (status filter, Wi-Fi bands, connection and AP pills with counts, pill toggle/prune, search, draft IPs across polls) and src/lib/devicesRun.ts (reserve, remove reservation, rename, block/unblock, wake, kick: owning router, gate refusal, toasts; injectable deps); tests/devices-view.test.ts (new, 12 tests); tests/helpers/source.ts (Devices split parts); g5-security-traffic forced-reload check follows the new flow; user-fixes-1213 sign-in banner regex allows line breaks. Backup: AUDIT/.backup/U-R5g (Devices.svelte rebuilt from U-R4b's backup plus U-R4b's one colour line, as the backup was taken after the rewrite started; its line count and sampled lines match the pre-unit file).
+- **Fix (found by the tour):** the Static IP field was `bind:value` on the per-render copy of the row that carries the live AP name, so on an online device a typed address snapped back to the saved one, Save stayed disabled, an invalid entry gave no error and the next poll dropped it. The field now writes into the page's own rows (`setDraftIp`), so the typed address stays (also across the 10 s poll), Save enables, invalid input is refused with a toast and Save stores it. Regression test in tests/devices-view.test.ts.
+- **What/why:** components ≤ ~300 lines, logic in tested lib helpers, every `{#each}` keyed, no `any` (typed snapshot, `catch (e: unknown)`). Router behaviour unchanged: same owning-router choice and gate refusal before any request, forced reload after every save (C-67 sequence guard kept), kick on the AP hosting the device.
+- **Verified:** tour on mock builds of the pre-unit and new screen, Gateway and Adopted AP roles, 36 views each (status tabs, search incl. none, Wired / band / AP pills incl. All and offline reset, rename / save / cancel, reserve, block, wake, kick, row click → drawer, add static incl. invalid, sign-in dialog, advanced, 390 px, dark + pills): identical page text and pixels except the topbar status-dot pulse; 0 console problems. Static IP probe (reserve, type, 12.5 s poll, invalid, save, delete) on both builds: differs only by the fix above. `npm test` 541/541; `npm run check` 0/0; ESLint 0 on new files, ratchet clean; Prettier clean.
+- **Suggested commit:** `refactor(devices): split Devices screen into runes components; filters and actions into tested lib` and `fix(devices): keep a typed static IP on online devices`
+
+## U-R5h (Phase 4): split Software.svelte (794 lines) into runes components and tested lib helpers
+- **Files:** src/screens/Software.svelte (runes; package load/install/remove, fleet update run, beacon sign-in, self-update; 552 lines, mostly Prettier-expanded markup); new src/components/software/: FleetUpdateTable (router selection + per-router status), SelfUpdateStatus, FeatureApps (app grid), PackageList (search + list), BeaconSignInModal; new src/lib/softwareView.ts (`MIN_INSTALL_FREE_KB`, package filter, installed sets, role label, checked-ago text, short version, beacons-first order, sign-in need, selection from per-router choices, runnable-after-sign-in, fleet outcome incl. the held Gateway (C-55)); tests/software-view.test.ts (new, 5 tests); tests/helpers/source.ts (Software split parts); g4-fleet-health reads through readSource (unused import removed); g6-system / ui-keyboard / overview-live regexes allow Prettier wrapping (same assertions). Backup: AUDIT/.backup/U-R5h.
+- **What/why:** components ≤ ~300 lines, logic in tested lib helpers, every `{#each}` keyed, no `any`. Fleet run order (beacons first, Gateway last and held on beacon failure) unchanged and now unit-tested. Selection is derived from a per-router choices record instead of an effect writing a Set (svelte/prefer-writable-derived): a router that loses its update and later gets one again comes back with the user's last choice instead of checked.
+- **Verified:** tour on mock builds of the pre-unit and new screen, Gateway and Adopted AP roles, 30 views each (search incl. none/feed, install feed/app, log clear, feed refresh, remove + confirm, open app, router checkboxes one/all/header partial, Gateway only, row update, sign-in empty/ok/skip, run on nodes, check, self-update, 390 px incl. sign-in, dark): identical script results, page text and pixels (status dot masked); 0 console problems.
+- **Suggested commit:** `refactor(software): split Software screen into runes components; fleet update rules into tested lib`
+
+## U-R5i (Phase 4): split DeviceDrawer.svelte (637 lines) into runes sections and tested lib helpers
+- **Files:** src/components/DeviceDrawer.svelte (runes; open/close, Escape, drafts, save flows; 472 lines, ~150 CSS shared by the sections as `:global(.drawer …)`); new src/components/drawer/: DrawerSummary, DrawerAddress (name + static IP, Enter saves), DrawerBandwidth, DrawerParental (day pills), DrawerActions (block / kick / wake / pause); new src/lib/deviceDrawer.ts (day pills, drawer row, initial draft IP, bandwidth draft/key/check incl. `bwSaveCheck` (C-66: the limit targets the reserved IP only), parental draft/key/day toggle/plan); tests/device-drawer.test.ts (new, 7 tests); tests/helpers/source.ts (drawer split parts); ui-keyboard Enter-key regexes allow wrapping; the g5-security-traffic C-66 check is now behavioural (bwSaveCheck) plus a lib source check. Backup: AUDIT/.backup/U-R5i.
+- **What/why:** components ≤ ~300 lines, logic in tested lib helpers, every `{#each}` keyed, no `any`. The inspected-device `$effect` reads the store and untracks the rest, so a poll does not reset typed drafts (as before).
+- **Verified:** tour on mock builds of the pre-unit and new drawer, Gateway and Adopted AP roles, 39 views each (11 rows, rename, static IP typed/invalid/save, unreserve + confirm, bandwidth on/empty/save/no reservation/remove, parental on/day/no days/same times/save, pause/resume, block, kick, wake, parental page link, Escape, backdrop, close, 390 px, dark incl. parental): identical script results, page text and pixels (status dot masked); 0 console problems.
+- **Suggested commit:** `refactor(devices): split device drawer into runes sections; drafts and checks into tested lib`
+
+## U-R5j (Phase 4): split SpeedUptime.svelte (632 lines) into runes components and a tested lib
+- **Files:** src/screens/SpeedUptime.svelte (runes; 375 lines); new src/components/speed/: SpeedSummaryCards, SpeedEngineControls, SpeedResults, SpeedChart, MonitorSettings, DowntimeLog; new src/lib/speedUptimeView.ts; tests/speed-uptime-view.test.ts (new, 5 tests); tests/helpers/source.ts (split parts); monitor and ui-loading source scans use readSource. Backup: AUDIT/.backup/U-R5j.
+- **What/why:** components ≤ ~300 lines, logic in tested lib helpers, every `{#each}` keyed, no `any`.
+- **Verified:** tour on mock builds of the pre-unit and new page, Gateway and Adopted AP roles, 24 views each (engines, presets, run, DNS warning, iperf blank, probe on/interval, cron hourly/weekly, save, clear speed/downtime, guard, 390 px, dark): identical script results; page text differs only in mock timestamps (relative to now) and random mock speeds; pixel differences only in those numbers (e.g. 607 px on the main view); 0 console problems.
+- **Suggested commit:** `refactor(speed): split Speed & Uptime into runes components; view rules into tested lib`
+
+## U-R5k (Phase 4): split ParentalControls.svelte (624 lines) into runes components and a tested lib
+- **Files:** src/screens/ParentalControls.svelte (runes; 548 lines after Prettier, of which ~40 CSS); new src/components/parental/: ParentalDeviceList, ParentalDeviceHead, ParentalSchedule, ParentalBandwidth; new src/lib/parentalView.ts (client merge/sort/filter, target matching, bandwidth target IP); tests/parental-view.test.ts (new, 5 tests); tests/helpers/source.ts (split parts); ui-keyboard source scans use readSource. Backup: AUDIT/.backup/U-R5k.
+- **What/why:** logic in tested lib helpers, markup in components, every `{#each}` keyed, no `any`. The screen keeps the per-router change runner and the unsaved guard.
+- **Verified:** tour on mock builds of the pre-unit and new page, Gateway and Adopted AP roles, 31 views each: identical script results, page text and pixels (status dot masked); 0 console problems.
+- **Suggested commit:** `refactor(parental): split Parental Controls into runes components; list rules into tested lib`
+
+## U-R5l (Phase 4): split Segments.svelte (617 lines) into runes components and tested libs
+- **Files:** src/screens/Segments.svelte (408); src/components/segments/{SegmentCard,SegmentDeleteModal,SegmentQuickTemplates}; src/lib/segmentsView.ts, src/lib/segmentsRun.ts; tests/segments-run.test.ts (new); tests/{g3-segments,segments-overhaul,swconfig-2512-layout,ui-keyboard}.test.ts via readSource; tests/helpers/source.ts. Backup: AUDIT/.backup/U-R5l.
+- **What/why:** logic moved into tested lib helpers, markup into components, runes, every `{#each}` keyed, source-scan tests read through `readSource` (same assertions).
+- **Verified:** before/after tour on mock builds, Gateway + Adopted AP, 14 views each: identical script results, text and pixels; 0 console problems.
+- **Suggested commit:** `refactor(segments): split Segments into runes components; rules into tested libs`
+
+## U-R5m (Phase 4): split Leds.svelte (571 lines) into runes components; fix typed netdev interval
+- **Files:** src/screens/Leds.svelte (323); src/components/leds/{LedAddForm,LedCard,LedModeDropdown}; src/lib/ledsView.ts; tests/leds-view.test.ts (new, incl. regression); tests/ui-keyboard.test.ts via readSource. Backup: AUDIT/.backup/U-R5m.
+- **What/why:** logic moved into tested lib helpers, markup into components, runes, every `{#each}` keyed, source-scan tests read through `readSource` (same assertions). **Bug fix:** typing in the netdev blink-interval number field made validation throw (`i.trim is not a function`, the input gives a number); the interval is now read as a string before checking.
+- **Verified:** before/after tour on mock builds, both roles, 21 views each: identical except `lm-edit-netdev-interval` (before: exception and no save; after: "LED updated"), which is the fix; console problems 1 → 0.
+- **Suggested commit:** `fix(leds): validate a typed netdev interval; refactor(leds): split LEDs into runes components`
+
+## U-R5n (Phase 4): split ConfigHealth.svelte (571 lines) into runes components and a tested lib
+- **Files:** src/screens/ConfigHealth.svelte (435); src/components/health/{HealthFinding,HealthRouterCard,HealthSignInModal}; src/lib/configHealthView.ts; tests/config-health-view.test.ts (new); tests/{g4-fleet-health,node-names,ui-keyboard}.test.ts via readSource. Backup: AUDIT/.backup/U-R5n.
+- **What/why:** logic moved into tested lib helpers, markup into components, runes, every `{#each}` keyed, source-scan tests read through `readSource` (same assertions). A reactive passphrase effect that never changed anything was dropped.
+- **Verified:** before/after tour on mock builds, both roles, 20 views each: identical script results, text and pixels; 0 console problems.
+- **Suggested commit:** `refactor(health): split Config Health into runes components; view rules into tested lib`
+
+## U-R5o (Phase 4): split AccessPoint.svelte (564 lines) into runes components and tested libs
+- **Files:** src/screens/AccessPoint.svelte (219); src/components/accessPoint/{ApGatewayPanel,ApModeCards,ApWiredPanel,ApWirelessPanel}; src/lib/accessPointView.ts, src/lib/accessPointRun.ts (injectable deps); tests/access-point-run.test.ts (new); tests/{g1-network,ui-keyboard,user-fixes-1213,wireless-mesh-ap}.test.ts via readSource. Backup: AUDIT/.backup/U-R5o.
+- **What/why:** logic moved into tested lib helpers, markup into components, runes, every `{#each}` keyed, source-scan tests read through `readSource` (same assertions).
+- **Verified:** before/after tour on mock builds, both roles, 19 views each: identical except a rollback countdown second; 0 console problems.
+- **Suggested commit:** `refactor(ap): split Access Point into runes components; apply flow into tested run lib`
+
+## U-R5p (Phase 4): split IotNetwork.svelte (489 lines) into runes components and tested libs
+- **Files:** src/screens/IotNetwork.svelte (267); src/components/iot/{IotMasterCard,IotPolicyPanel,IotSetup,IotWifiCard}; src/lib/iotView.ts, src/lib/iotRun.ts; tests/iot-run.test.ts (new); tests/{ui-keyboard,user-fixes-1213}.test.ts via readSource. Backup: AUDIT/.backup/U-R5p.
+- **What/why:** logic moved into tested lib helpers, markup into components, runes, every `{#each}` keyed, source-scan tests read through `readSource` (same assertions).
+- **Verified:** before/after tour on mock builds, both roles, 22 views each: identical script results, text and pixels; 0 console problems.
+- **Suggested commit:** `refactor(iot): split IoT Wi-Fi into runes components; apply flows into tested run lib`
+
+## U-R5q (Phase 4): split Firewall.svelte (477 lines) into runes components and tested libs
+- **Files:** src/screens/Firewall.svelte (318); src/components/firewall/{FwForwarding,FwHardening,FwRules,FwZones}; src/lib/firewallView.ts, src/lib/firewallRun.ts; tests/firewall-run.test.ts (new); tests/{devices-security,g5-security-traffic,ui-keyboard}.test.ts via readSource. Backup: AUDIT/.backup/U-R5q.
+- **What/why:** logic moved into tested lib helpers, markup into components, runes, every `{#each}` keyed, source-scan tests read through `readSource` (same assertions).
+- **Verified:** before/after tour on mock builds, both roles, 29 views each: identical except a rollback countdown second; 0 console problems.
+- **Suggested commit:** `refactor(firewall): split Firewall into runes components; rule checks into tested libs`
+
+## U-R5r (Phase 4): split Administration.svelte into runes components and tested libs
+- **Files:** src/screens/Administration.svelte (445 after Prettier, was 425 unformatted); src/components/admin/{AdminGeneral,AdminAccess,AdminSecurity,AdminLedsSchedule}; src/lib/adminView.ts (hostname/password/SSH port checks, NTP list, schedule time), src/lib/adminRun.ts (HTTPS redirect with 120 s rollback); tests/admin-view.test.ts (new, 5); tests/{node-names,ui-keyboard}.test.ts via readSource. Backup: AUDIT/.backup/U-R5r.
+- **What/why:** logic moved into tested lib helpers, markup into components, runes, every `{#each}` keyed, source-scan tests read through `readSource` (same assertions).
+- **Verified:** before/after tour on mock builds, both roles, 22 views each: identical except the router clock line; 0 console problems.
+- **Suggested commit:** `refactor(admin): split Administration into runes components; checks and HTTPS flow into tested libs`
+
+## U-R5s (Phase 4): split TrafficMonitor.svelte (353 lines) into runes components and a tested lib
+- **Files:** src/screens/TrafficMonitor.svelte (334, keeps canvas drawing); src/components/traffic/{TrafficStats,TrafficTable}; src/lib/trafficMonitorView.ts; tests/traffic-monitor-view.test.ts (new, 5); tests/{ui-keyboard,ui-loading,overview-live,port-leds-font}.test.ts via readSource. Backup: AUDIT/.backup/U-R5s.
+- **What/why:** logic moved into tested lib helpers, markup into components, runes, every `{#each}` keyed, source-scan tests read through `readSource` (same assertions).
+- **Verified:** before/after tour on mock builds, Gateway, 7 views: layout identical; differences are the random mock rates and textContent whitespace between block elements (not visible); 0 console problems.
+- **Suggested commit:** `refactor(traffic): split Traffic Monitor into runes components; rate maths into tested lib`
+
+## U-R5t (Phase 4): split Topbar.svelte (351 lines) into runes components and a tested lib
+- **Files:** src/components/Topbar.svelte (213); src/components/topbar/NotificationsPanel.svelte; src/lib/topbarView.ts; tests/topbar-view.test.ts (new); tests/{ui-keyboard,ui-loading}.test.ts via readSource. Backup: AUDIT/.backup/U-R5t.
+- **What/why:** logic moved into tested lib helpers, markup into components, runes, every `{#each}` keyed, source-scan tests read through `readSource` (same assertions). The firmware/Flux separator is a constant (`FW_SEP`) because Svelte trims plain text at an `{#if}` edge.
+- **Verified:** before/after tour on mock builds, both roles, 12 views each: the first after-build lost the space in "· Flux" (caught by the pixel diff); fixed with `FW_SEP`, re-toured: pixel-identical.
+- **Suggested commit:** `refactor(topbar): move notifications panel and labels out of Topbar; runes`
+
+## U-R5u (Phase 4): split SegmentPortMap.svelte (345 lines) into components and a tested lib
+- **Files:** src/components/SegmentPortMap.svelte (81); src/components/portMap/{SegmentPortPicker,SegmentPortMatrix}; src/lib/segmentPortMapView.ts; tests/segment-port-map-view.test.ts (new, 4); tests/{segments-overhaul,ui-keyboard}.test.ts via readSource. Backup: AUDIT/.backup/U-R5u.
+- **What/why:** already runes; port labels, ownership and the last-management-port guard moved into the lib; shared `.pm-dot` CSS via `:global`.
+- **Verified:** before/after tour on mock builds, Gateway, 12 views: identical; 0 console problems.
+- **Suggested commit:** `refactor(segments): split the port map into picker and matrix components`
+
+## U-R5v (Phase 4): split Wan.svelte (326 lines) into runes components and tested libs
+- **Files:** src/screens/Wan.svelte (262); src/components/wan/{WanForm,WanLiveStatus}; src/lib/wanView.ts, src/lib/wanRun.ts (check → save → rollback confirm); tests/wan-view.test.ts (new); tests/{g1-network,network-lan-wan,security-hardening,ui-keyboard,user-fixes-1213}.test.ts via readSource. Backup: AUDIT/.backup/U-R5v.
+- **What/why:** logic moved into tested lib helpers, markup into components, runes, every `{#each}` keyed, source-scan tests read through `readSource` (same assertions).
+- **Verified:** before/after tour on mock builds, both roles, 14 views each: identical; 0 console problems.
+- **Suggested commit:** `refactor(wan): split Internet settings into runes components; apply flow into tested run lib`
+
+## U-R5w (Phase 4): split SetupWizard.svelte (322 lines) into runes step components and tested libs
+- **Files:** src/screens/SetupWizard.svelte (202); src/components/setupWizard/{WizStepRouter,WizStepInternet,WizStepWifi,WizSummary}; src/lib/setupWizardView.ts, src/lib/setupWizardRun.ts (stage → one apply-with-rollback → password → confirm); tests/setup-wizard-view.test.ts (new); tests/{wizard-apply,ui-keyboard}.test.ts via readSource. Backup: AUDIT/.backup/U-R5w.
+- **What/why:** logic moved into tested lib helpers, markup into components, runes, every `{#each}` keyed, source-scan tests read through `readSource` (same assertions).
+- **Verified:** before/after tour on mock builds, Gateway, 19 views: identical except clock/auto-check timers and textContent whitespace between label and select (not visible); 0 console problems.
+- **Suggested commit:** `refactor(wizard): split Setup Wizard into runes step components; finish flow into tested run lib`
+
+## U-R5x (Phase 4): split PortForwarding.svelte (322 lines) into runes components and tested libs
+- **Files:** src/screens/PortForwarding.svelte (249); src/components/portForward/{PfForm,PfRuleList}; src/lib/portForwardView.ts, src/lib/portForwardRun.ts (90 s rollback, configs firewall); tests/port-forward-view.test.ts (new); tests/{g5-security-traffic,ui-keyboard}.test.ts via readSource. Backup: AUDIT/.backup/U-R5x.
+- **What/why:** logic moved into tested lib helpers, markup into components, runes, every `{#each}` keyed, source-scan tests read through `readSource` (same assertions).
+- **Verified:** before/after tour on mock builds, Gateway, 19 views: identical except a countdown second; 0 console problems.
+- **Suggested commit:** `refactor(portfwd): split Port Forwarding into runes components; form rules into tested lib`
+
+## U-R5y (Phase 4): WanSpeedGraph.svelte (321 lines) to runes; maths and drawing into libs
+- **Files:** src/components/WanSpeedGraph.svelte (268); src/lib/wanSpeedGraphView.ts (rates, backoff, aria), src/lib/wanSpeedGraphDraw.ts; tests/wan-speed-graph-view.test.ts (new); tests/{overview-live,ui-loading}.test.ts via readSource. Backup: AUDIT/.backup/U-R5y.
+- **What/why:** logic moved into tested lib helpers, markup into components, runes, every `{#each}` keyed, source-scan tests read through `readSource` (same assertions).
+- **Verified:** before/after tour on mock builds, both roles, 7 views each: identical; 0 console problems.
+- **Suggested commit:** `refactor(overview): WAN speed graph to runes; rate maths and drawing into libs`
+
+## U-R5z (Phase 4): split Vpn.svelte (313 lines) into runes components; keep the routing draft after a failed add
+- **Files:** src/screens/Vpn.svelte (297); src/components/vpn/{VpnServerWg,VpnServerOvpn,VpnClients,VpnRouting}; src/lib/vpnView.ts; tests/vpn-view.test.ts (new); tests/vpn-screen-errors.test.ts (+regression). Backup: AUDIT/.backup/U-R5z.
+- **What/why:** logic moved into tested lib helpers, markup into components, runes, every `{#each}` keyed, source-scan tests read through `readSource` (same assertions). **Bug fix:** saving a VPN routing rule cleared the typed draft even when the add failed; it now clears only after success (regression test fails on the backup, passes now).
+- **Verified:** before/after tour on mock builds, Gateway, 18 views: identical; 0 console problems.
+- **Suggested commit:** `fix(vpn): keep the routing draft when adding a rule fails; refactor(vpn): split VPN into runes components`
+
+## U-R5aa (Phase 4): BeaconsJoinModal.svelte (313 lines) under 300: shared unwrap, title and adopt check into libs
+- **Files:** src/components/beacons/BeaconsJoinModal.svelte (298); src/lib/beaconsJoinRun.ts (`unwrapJoinSecret`, also used by previewJoin), src/lib/beaconsView.ts (`JoinStep`, `joinModalTitle`), src/lib/beaconsJoin.ts (`adoptJoinProblem`); tests/beacons-join-modal.test.ts (new, 3). Backup: AUDIT/.backup/U-R5aa (the 3 lib files were edited before the backup; their backups were rebuilt by reversing the edits and both builds compile).
+- **What/why:** one unwrap path for preview and join; behaviour unchanged.
+- **Verified:** before/after tour on mock builds, standalone router, 12 views with a freshly encrypted mock join code (modal opens, Adopt runs): identical except a countdown second; 0 console problems.
+- **Suggested commit:** `refactor(beacons): share join-code unwrap and adopt checks between preview and join`
+
+## U-R5ab (Phase 4): GuestNetwork.svelte (304 lines) to runes; split into components and a tested lib
+- **Files:** src/screens/GuestNetwork.svelte (286); src/components/guest/{GuestMasterCard,GuestWifiCard,GuestIpPanel}; src/lib/guestView.ts; tests/guest-view.test.ts (new, 4); tests/ui-keyboard.test.ts via readSource. Backup: AUDIT/.backup/U-R5ab.
+- **What/why:** logic moved into tested lib helpers, markup into components, runes, every `{#each}` keyed, source-scan tests read through `readSource` (same assertions). `errorText` replaces `e: any` catches; the band is snapshotted before saving.
+- **Verified:** before/after tour on mock builds, Gateway, 18 views: identical; 0 console problems.
+- **Suggested commit:** `refactor(guest): Guest Wi-Fi to runes; split into components; checks into tested lib`
+
+## U-R5ac (Phase 4): OverviewDetail.svelte (304 lines): beacon detail into its own component
+- **Files:** src/components/overview/OverviewDetail.svelte (246), OverviewDetailBeacon.svelte (new); src/lib/overview.ts (`detailTitle`); tests/overview-helpers.test.ts (+1). Backup: AUDIT/.backup/U-R5ac.
+- **What/why:** already runes; markup moved, title rule tested.
+- **Verified:** before/after tour on mock builds, both roles, 15 views each: identical except live mock speeds and the clock; 0 console problems.
+- **Suggested commit:** `refactor(overview): beacon detail into its own component`
+- **U-R5ab addendum (2026-12-16):** the first Guest tour only reached the mock's empty state ("No guest network yet"). Re-toured with a spec that creates the guest network first (16 views: cards, SSID/key/security/isolation edits, Apply enabled/disabled, band and master toggles, QR and Delete dialogs incl. focus, mobile, dark): pre- and post-unit builds identical (script results, text, pixels); 0 console problems.
+
+## U-R6a (Phase 4): ESLint errors to zero (77 → 0)
+- **Files:** 73 src files that had lint problems + tests/ui-loading.test.ts (drawer regex) + tests/wg-keys-rfc.test.ts (new). Backup: AUDIT/.backup/U-R6a.
+- **What/why:**
+  - 44 `{#each}` blocks keyed by index (`, ki (ki)` or the existing index), the same identity as before.
+  - Legacy `$:` guard blocks in AskHost, Modal, ReloginModal, ChangesBar, RebootWait and Shell rewritten as `$: fn(dep)`. Same behaviour: the extra re-runs of the old blocks were no-ops once their guard flipped.
+  - Dead `{#if !series.length}` inside the `series.length > 0` branch of UsageHistory removed.
+  - Useless first assignments removed (capabilities, meshSync, ubus login, update, wireless, vpn `const`).
+  - wgKeys: the final ladder swap only sets the values that are read (x2, z2); new test checks 64 random keys against Node's X25519 and passes on old and new code.
+  - Re-thrown errors keep the original as `cause` (apMode, beaconSession, firmware, system, ubus), using the repo's `Object.assign(new Error(..), { cause })` form (ES2020 lib).
+  - Two one-line disables with written reasons: PluginHost (Svelte renders the plugin mount point empty; the error text is fixed) and the segmentsModel control-character check (intentional).
+  - 11 unused vars/imports removed.
+- **Verified:** `eslint src` 0 errors / 256 warnings (all no-explicit-any, U-R6b); check 0/0; full `npm test` 649/649; ratchet clean. Before/after tours on mock Gateway builds (pre-U-R6a files vs now): 24 views over the touched screens (channels, ddns, diag, dmz, dualwan, extend, hub-system, ipv6, aiprotect, qos, services, log, tailscale, upnp, usage, usb, map, overview, command palette, phone drawer close-on-navigate, LED staging) plus the 16-view Guest spec for Modal open/focus/cancel: identical except the clock and live mock speeds; 0 console problems.
+- **Process note:** during the before-build an unset shell variable made the "save current files" step fail while "copy backup over source" ran, reverting the 74 files to pre-U-R6a. Nothing else was affected; all U-R6a edits were re-applied from the recorded edit list and re-verified (lint, check, 649/649) before the tours. The build helper now runs with `set -e` and verifies the save before overwriting.
+- **Suggested commit:** `chore(lint): eslint errors to zero; key every each block`
+
+## U-R6b1 (Phase 4): no `catch (e: any)` left (42 `any` removed)
+- **Files:** src/lib/errors.ts (+`errorCode`, `errorName`); 18 files with `catch (e: any)`: components/{SegmentMigrationModal,MeshMembershipBanner}, lib/{audit,beaconSession,confirm,firmware,meshSync,software,system,timeSync,uciTx,ubus,update}, screens/{Diagnostics,Firmware,Services,UsageHistory,UsbApps}; tests/errors-helpers.test.ts (new, 3). Backup: AUDIT/.backup/U-R6b1.
+- **What/why:** catches are `unknown`; `e?.message || 'x'` → `errorText(e, 'x')`, `String(e?.message || e)` → `errorText(e, String(e))`, `e?.code` → `errorCode(e)`, `e?.name` → `errorName(e)`; `isAlreadyRolledBack(e: unknown)`. Same results for every thrown value (string messages; tests cover Error, UbusError, plain objects, null, strings).
+- **Verified:** check 0/0; `eslint src` 0 errors / 214 warnings (was 256); full `npm test` 649/649 before the new test file; ratchet clean. Type-level change only, no tour needed.
+- **Suggested commit:** `refactor(errors): type caught errors as unknown; errorCode/errorName helpers`
+
+## U-R6b2 (Phase 4): `any` removed from small libs and screens (41)
+- **Files:** src/lib/{bandwidth,controlPlacement,ddns,devices,dualwan,parental,tailscale,plugins,monitor,firmware,timeSync,repeater,firewall,iot,meshCrypto}.ts; src/{App.svelte,components/Shell.svelte,screens/Diagnostics.svelte}. Backup: AUDIT/.backup/U-R6b2.
+- **What/why:** type-only:
+  - UCI maps use the existing `UciSection` from schemas.ts (`getUciConfig` already returns it).
+  - Untrusted JSON gets small local shapes with `unknown` fields: tailscale status, plugin manifest, interface dump, FM4P envelope plaintext.
+  - Normalisers take `unknown`.
+  - `requestIdleCallback`/`cancelIdleCallback` lookups use a typed `globalThis` cast.
+  - timeSync's injectable call uses `unknown` and `call`'s own options type.
+  - Two optional fields that can really be `undefined` now say so (`WanEvent.anyWanUp`, `UnwrapJoinEnvelopeResult.gwPassword`).
+  - No runtime code changed.
+- **Left on purpose:** the lazy screen loader types (`{ default: any }` in App, Shell, Hub, LazyScreen, screenCache). A Svelte component type that accepts every screen's props needs a separate decision.
+- **Verified:** check 0/0; `eslint src` 0 errors / 173 warnings (was 214); full `npm test` 652/652; ratchet clean.
+- **Suggested commit:** `refactor(types): drop any from small libs; UciSection for UCI maps`
+
+## U-R6b3 (Phase 4): `any` removed from clients, fleet, history, vlanAdapters (38)
+- **Files:** src/lib/{clients,fleet,history,vlanAdapters}.ts. Backup: AUDIT/.backup/U-R6b3.
+- **What/why:** type-only:
+  - Topology/scope inputs use the existing schema types (`DeviceStatus`, `InterfaceStatus`, `WirelessRadio`, `UciSection`). The clients.ts import is type-only, so it stays free of ubus at runtime.
+  - Host hints and DHCP leases are typed `Record<string, unknown>`.
+  - New local shapes: vnStat (`VnEntry`/`VnIface`), nlbw (`unknown[][]`), board.json (`BoardJsonShape`) and swconfig features (`SwconfigFeatures`).
+  - `yearlyUsage` filter is now a type guard (same truthiness test).
+  - One `split('/')[0]!` with the usual comment.
+  - Typing showed vnStat day/month entries are assumed non-null. The types say so, behaviour is unchanged, and it is logged in TECH_DEBT.
+- **Verified:** check 0/0; `eslint src` 0 errors / 135 warnings (was 173); full `npm test` 652/652; ratchet clean.
+- **Suggested commit:** `refactor(types): type topology, usage and switch-detection inputs`
+
+## U-R6b4 (Phase 4): `any` removed from segments, segmentsModel, iotModel, LED parser (44)
+- **Files:** src/lib/{segments,segmentsModel,iotModel,system}.ts. Backup: AUDIT/.backup/U-R6b4.
+- **What/why:** type-only:
+  - UCI bundles and sections use `UciSection`.
+  - Interface dumps use `InterfaceStatus[]`; the snapshot and validation-context types were aligned from `unknown[]`.
+  - Small local shapes for the kernel-clients/FDB input, host hints, network-device link state, the iwinfo multi-SSID fields, the swconfig port-state reply (`SwconfigFeatures` reused) and `luci getLEDs` entries.
+  - `SysfsLedInfo.brightness`/`maxBrightness` now admit `undefined`, as the parser already produced.
+  - Two `split('/')[0]!` with the usual comment.
+- **Left on purpose:** `buildLedNetDevices` in system.ts (14) walks three deep, loosely shaped luci/network JSON trees. Typing it properly is a rewrite, not a type change. segments.ts `val()` (1) is the batch-reply accessor that everything downstream narrows.
+- **Verified:** check 0/0; `eslint src` 0 errors / 91 warnings (was 135); full `npm test` 652/652; ratchet clean.
+- **Suggested commit:** `refactor(types): type segment and IoT model inputs with UCI/interface schemas`
+
+## U-R6b5 (Phase 4): `any` removed from audit.ts and the ubus transport (36)
+- **Files:** src/lib/{audit,ubus}.ts. Backup: AUDIT/.backup/U-R6b5.
+- **What/why:** type-only:
+  - Config Health snapshot maps use `UciSection`, `sysInfo` uses the `SystemInfo` schema output and `wanDump` uses `InterfaceStatus`.
+  - ubus.ts: `fetchJson`/`relayRpc` return `unknown`, and replies are read through a local `RpcEnvelope` shape.
+  - `matchBatchReply(unknown[]): unknown`. Session ACLs are `Record<string, unknown>`.
+  - `ExternalChangesUnknownError` uses `errorText`.
+  - The time-zone value is cast at its two uses (same as before).
+- **U-R6b closed at 256 → 55 warnings.** Left on purpose:
+  - mockUbus.ts (31): dev/test fixture.
+  - `buildLedNetDevices` (13): deep loose JSON walker, a rewrite rather than typing.
+  - Lazy screen loader types in App/Shell/Hub/LazyScreen/screenCache (10): Svelte's `Component` type cannot accept every screen's different props without `any`.
+  - segments.ts `val()` (1): the batch accessor everything downstream narrows.
+- **Verified:** check 0/0; `eslint src` 0 errors / 55 warnings; full `npm test` 652/652; ratchet clean.
+- **Suggested commit:** `refactor(types): type the ubus transport replies and Config Health snapshot`
+
+## U-R7a (Phase 4): C-66 — Parental Controls keys a download limit on the reservation only
+- **Files:** src/screens/ParentalControls.svelte; src/lib/parentalView.ts (`parentalBwIp` removed, it had no other user); tests/parental-view.test.ts (old lease-IP test replaced by the C-66 regression test); AUDIT/TECH_DEBT.md (C-66 row narrowed). Backup: AUDIT/.backup/U-R7a.
+- **Problem:** Parental Controls saved a download limit on the device's current lease IP. A DHCP lease can later go to another device, so the limit would throttle the wrong one. The Device Inspector already refused this.
+- **Fix:** Parental Controls uses the Device Inspector's `bwSaveCheck` with the device's reservation. Same rule, same message ("A download limit needs a static IP reservation…"). Upload-only limits still need no address.
+- **Not done (logged):** a check inside `saveBandwidthLimit`. Reservations live on the Gateway's DHCP, but the limit may be written through an Adopted AP's client, so a lib check against the target router would wrongly refuse valid limits there.
+- **Verified:** regression test fails on the pre-unit screen and passes now; check 0/0; full `npm test` 652/652; ratchet clean. Tour (mock Gateway, 31 Parental views pre/post): identical. Added views saving a 20 Mbps download limit on 4 unreserved online devices: before, accepted on the lease IP; after, refused with the reservation message (intended).
+- **Suggested commit:** `fix(parental): key download limits on the DHCP reservation, like the device inspector`

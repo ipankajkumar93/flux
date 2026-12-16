@@ -92,7 +92,7 @@
 
 <div class="ti-wrap" class:compact>
   <div class="ti-box" class:disabled>
-    {#each items as item, idx}
+    {#each items as item, idx (idx)}
       {@const valid = validate ? validate(item) : true}
       <span class="ti-chip" class:mono class:bad={!valid} title={valid ? item : `Invalid entry: ${item}`}>
         <span>{item}</span>

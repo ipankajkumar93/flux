@@ -19,6 +19,7 @@ import {
   type WanEvent
 } from '../src/lib/monitor';
 import { probeCapabilities } from '../src/lib/capabilities';
+import { readSource } from './helpers/source';
 import { getWan } from '../src/lib/net';
 import { FEATURE_APPS } from '../src/lib/software';
 
@@ -277,8 +278,9 @@ test('OpenWrt packaging, ACLs, hotplug, rpcd helper, and UI wiring stay in sync'
   assert.ok(acl.flux.read.ubus['flux.monitor'].includes('speed_job'));
   assert.equal(FEATURE_APPS.find((a) => a.id === 'speedtest')?.pkg, 'curl');
 
-  const speedUi = readFileSync(join(process.cwd(), 'src/screens/SpeedUptime.svelte'), 'utf8');
-  assert.match(speedUi, /effectiveEngine === 'netperf' \|\| effectiveEngine === 'iperf3'.*DNS_ONLY_IPS/);
+  const speedUi = readSource('src/screens/SpeedUptime.svelte');
+  assert.match(speedUi, /usesServer\(engine\) && s !== '' && DNS_ONLY_IPS\.has\(s\)/);
+  assert.match(speedUi, /export const usesServer = \(engine: SpeedBackend\) => engine === 'netperf' \|\| engine === 'iperf3';/);
   assert.match(speedUi, /Cloudflare HTTPS · Recommended/);
   assert.match(speedUi, /Save across reboots/);
   assert.match(speedUi, /Automated speed test/);

@@ -14,5 +14,12 @@ test('VPN screen shows the QR and clears forms only after a successful add, with
   const peer = src.slice(src.indexOf('async function addWgPeer'), src.indexOf('async function addClient'));
   assert.match(peer, /if \(!\(await wrap\(/, 'QR only after the peer was added');
   const client = src.slice(src.indexOf('async function addClient'), src.indexOf('function onFile'));
-  assert.match(client, /if \(!\(await wrap\(/, 'pasted config kept after a failure');
+  assert.match(client, /if \(\s*!\(await wrap\(/, 'pasted config kept after a failure');
+});
+
+// Regression (U-R5z, 2026-12-16): the routing-rule draft was cleared even when adding the rule failed.
+test('VPN routing keeps the draft after a failed add', () => {
+  const src = readFileSync(join(process.cwd(), 'src/screens/Vpn.svelte'), 'utf8');
+  const pbr = src.slice(src.indexOf('async function savePbr'));
+  assert.match(pbr, /if \(\s*!\(await wrap\([\s\S]*?\)\s*return;\s*pbrName = '';/);
 });

@@ -1,7 +1,7 @@
 // Phase 3 correctness fixes for the network group (C-08 ... C-22): AP mode, LAN/DNS, IPv6, WAN, DDNS, Dual WAN.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readSource } from './helpers/source';
 import { createMockRouter, ubusError } from './helpers/mockRouter';
 import {
   applyRouterMode,
@@ -16,7 +16,7 @@ import { stageWan, wanDeviceChoices, wanProblem, type WanCfg } from '../src/lib/
 import { addDdns, loadDdns, setDdnsEnabled, ddnsProblem } from '../src/lib/ddns';
 import { loadDualWan, saveDualWan } from '../src/lib/dualwan';
 
-const src = (f: string) => readFileSync(f, 'utf8');
+const src = (f: string) => readSource(f);
 
 const apNetwork = (lan: Record<string, unknown>) => ({
   cfg_br: { '.type': 'device', name: 'br-lan', type: 'bridge', ports: ['lan1', 'lan2'] },
@@ -70,7 +70,7 @@ test('C-10 Wired AP with an automatic address is blocked with a message', () => 
   assert.equal(wiredApAddressProblem('static'), '');
   const ap = src('src/screens/AccessPoint.svelte');
   assert.ok(
-    /async function submitWired\(\)[\s\S]*?wiredApAddressProblem\(lanProto\)[\s\S]*?await applyWiredAp\(/.test(ap)
+    /export async function submitWired\([\s\S]*?wiredApAddressProblem\(f\.lanProto\)[\s\S]*?await deps\.applyWiredAp\(/.test(ap)
   );
 });
 

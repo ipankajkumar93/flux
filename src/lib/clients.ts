@@ -1,5 +1,7 @@
 // Pure client discovery, topology scoping, and ARP/hint filtering helpers.
 // Kept free of store/ubus imports so unit tests run directly under Node.
+// (Type-only import below: erased at build time.)
+import type { DeviceStatus, InterfaceStatus, UciSection } from './schemas';
 
 export type DeviceKind =
   | 'd-phone' | 'd-laptop' | 'd-desktop' | 'd-tv' | 'd-game'
@@ -158,9 +160,9 @@ export function parseArpTable(text: string): ArpEntry[] {
  * from OpenWrt runtime state without hardcoding board or interface names.
  */
 export function buildTopologyScope(input: {
-  devStatus?: Record<string, any> | null;
-  ifaceDump?: { interface?: any[] } | null;
-  firewallValues?: Record<string, any> | null;
+  devStatus?: Record<string, DeviceStatus> | null;
+  ifaceDump?: { interface?: InterfaceStatus[] } | null;
+  firewallValues?: Record<string, UciSection> | null;
   staIfaces?: string[];
   wifiIfaces?: string[];
 }): TopologyScope {
@@ -173,7 +175,7 @@ export function buildTopologyScope(input: {
   const upstreamSubnets: Ipv4Subnet[] = [];
   const lanSubnets: Ipv4Subnet[] = [];
 
-  for (const [devName, dev] of Object.entries<any>(input.devStatus ?? {})) {
+  for (const [devName, dev] of Object.entries(input.devStatus ?? {})) {
     const m = typeof dev?.macaddr === 'string' ? dev.macaddr.trim() : '';
     if (m && MAC_RE.test(m)) selfMacs.add(m.toUpperCase());
     if (dev?.type === 'bridge' || Array.isArray(dev?.['bridge-members'])) {
@@ -183,7 +185,7 @@ export function buildTopologyScope(input: {
 
   const wanZoneIfaces = new Set<string>();
   const lanZoneIfaces = new Set<string>();
-  for (const s of Object.values<any>(input.firewallValues ?? {})) {
+  for (const s of Object.values(input.firewallValues ?? {})) {
     if (s?.['.type'] !== 'zone') continue;
     const zoneName = String(s.name ?? '').toLowerCase();
     const nets = Array.isArray(s.network) ? s.network : s.network ? [s.network] : [];
@@ -211,7 +213,7 @@ export function buildTopologyScope(input: {
     const dev = String(iface?.device ?? '');
     const hasDefaultRoute =
       Array.isArray(iface?.route) &&
-      iface.route.some((r: any) => r?.target === '0.0.0.0' || r?.target === '::');
+      iface.route.some((r: { target?: unknown } | null) => r?.target === '0.0.0.0' || r?.target === '::');
     const isExplicitLan = lanZoneIfaces.has(ifName) || /^lan\d*$/i.test(ifName);
     const isUpstream =
       wanZoneIfaces.has(ifName) ||
@@ -239,8 +241,8 @@ export function buildTopologyScope(input: {
 
 /** Merge host hints, DHCP leases, AP wireless associations, and Netlink FDB/neighbor (or ARP) state. */
 export function resolveClients(input: {
-  hints: Record<string, any>;
-  leases: { dhcp_leases?: any[]; dhcp6_leases?: any[] };
+  hints: Record<string, Record<string, unknown> | null>;
+  leases: { dhcp_leases?: Record<string, unknown>[]; dhcp6_leases?: Record<string, unknown>[] };
   assoc: Record<string, WirelessAssocEntry>;
   wifiOk: boolean;
   arp: ArpEntry[];
@@ -349,7 +351,7 @@ export function resolveClients(input: {
     }
   }
 
-  for (const [rawMac, h] of Object.entries<any>(hints ?? {})) {
+  for (const [rawMac, h] of Object.entries(hints ?? {})) {
     const mac = rawMac.trim().toUpperCase();
     if (!MAC_RE.test(mac) || selfMacs.has(mac)) continue;
     const hintIps = [

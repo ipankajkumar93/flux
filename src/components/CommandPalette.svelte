@@ -103,7 +103,7 @@
       </div>
       <div class="cmd-results">
         {#if filtered.length}
-          {#each filtered as c, i}
+          {#each filtered as c, i (i)}
             <button type="button" class="cmd-item" class:active={i === active} aria-current={i === active}
               on:click={() => run(c)} on:mousemove={() => (active = i)}>
               <span class="ci tone-{c.tone}" aria-hidden="true"><Icon name={c.icon} size={16} /></span>

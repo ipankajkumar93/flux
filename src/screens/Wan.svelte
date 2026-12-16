@@ -1,75 +1,69 @@
 <script lang="ts">
-  import { EXAMPLE, POLL_MS, PROBE_HOST } from '../lib/defaults';
+  import { POLL_MS, PROBE_HOST } from '../lib/defaults';
   import { pageMeta } from '../lib/stores';
-  import { onMount, onDestroy } from 'svelte';
-  import Help from '../components/Help.svelte';
+  import { onDestroy } from 'svelte';
   import LuciMap from '../components/LuciMap.svelte';
-  import PasswordInput from '../components/PasswordInput.svelte';
-  import DnsPresetPicker from '../components/DnsPresetPicker.svelte';
   import Modal from '../components/Modal.svelte';
-  import { findActiveWanConflict, loadWan, loadWanDeviceChoices, saveWan, wanProblem, reconnectWan, testWanPing, getWanLive, type WanCfg } from '../lib/wan';
-  import { cachedPublicIp, formatUptime, getDevices, getPublicIp, isPrivateIp, type WanStatus } from '../lib/net';
-  import { isIpv4, isIpv6, isNetmask, formatSubnetRange } from '../lib/validate';
+  import WanLiveStatus from '../components/wan/WanLiveStatus.svelte';
+  import WanForm from '../components/wan/WanForm.svelte';
+  import {
+    findActiveWanConflict,
+    loadWan,
+    loadWanDeviceChoices,
+    wanProblem,
+    reconnectWan,
+    testWanPing,
+    getWanLive,
+    type WanCfg
+  } from '../lib/wan';
+  import { cachedPublicIp, getDevices, getPublicIp, isPrivateIp, type WanStatus } from '../lib/net';
   import { getExternalConflictWarning } from '../lib/uciTx';
   import { toast } from '../lib/toast';
-  import { startRollbackConfirm } from '../lib/confirm';
   import { go, session } from '../lib/stores';
   import { registerUnsavedGuard } from '../lib/unsaved';
+  import { pingText, wanDiff, wanLuciRows, type DiffRow } from '../lib/wanView';
+  import { applyWanRun } from '../lib/wanRun';
 
-  let cfg: WanCfg | null = null;
-  let live: WanStatus | null = null;
-  let publicIp: string | null = null;
-  let publicIpBusy = false;
+  let cfg = $state<WanCfg | null>(null);
+  let live = $state<WanStatus | null>(null);
+  let publicIp = $state<string | null>(null);
+  let publicIpBusy = $state(false);
   async function lookupPublicIp() {
     publicIpBusy = true;
-    try { publicIp = await getPublicIp(); } finally { publicIpBusy = false; }
+    try {
+      publicIp = await getPublicIp();
+    } finally {
+      publicIpBusy = false;
+    }
   }
-  let wanClash = '';
-  let wanDevices: string[] = [];
-  let orig = '';
-  let reviewOpen = false;
-  let reviewRows: { label: string; before: string; after: string }[] = [];
+  let wanClash = $state('');
+  let wanDevices = $state<string[]>([]);
+  let orig = $state('');
+  let reviewOpen = $state(false);
+  let reviewRows = $state<DiffRow[]>([]);
+  let reviewWarning = $state('');
 
-  const PROTO_LABEL: Record<string, string> = { dhcp: 'Automatic (DHCP)', static: 'Static IP', pppoe: 'PPPoE' };
-  /** Before/after of every field the user changed (AGENTS.md §4: show the diff before applying). */
-  function wanDiff(a: WanCfg, b: WanCfg) {
-    const v = (x: string) => x.trim() || '—';
-    const rows: { label: string; before: string; after: string }[] = [];
-    const add = (label: string, x: string, y: string) => { if (x !== y) rows.push({ label, before: x, after: y }); };
-    add('Connection type', PROTO_LABEL[a.proto] ?? a.proto, PROTO_LABEL[b.proto] ?? b.proto);
-    add('DNS', a.peerdns ? "ISP's DNS" : v(a.dns), b.peerdns ? "ISP's DNS" : v(b.dns));
-    if (b.proto === 'static' || a.proto === 'static') {
-      add('IP address', v(a.ipaddr), v(b.ipaddr)); add('Subnet mask', v(a.netmask), v(b.netmask)); add('Gateway', v(a.gateway), v(b.gateway));
-    }
-    if (b.proto === 'pppoe' || a.proto === 'pppoe') {
-      add('PPPoE username', v(a.username), v(b.username));
-      if (a.password !== b.password) rows.push({ label: 'PPPoE password', before: a.password ? 'set' : '—', after: 'changed' });
-    }
-    add('WAN device', v(a.device), v(b.device)); add('ISP VLAN', v(a.vlanId), v(b.vlanId));
-    add('Cloned MAC', v(a.macaddr), v(b.macaddr)); add('MTU', v(a.mtu), v(b.mtu));
-    return rows;
-  }
-  let reviewWarning = '';
+  // The checks live in the lib (wanProblem), which saveWan runs again: they cannot be bypassed here (C-15).
+  const problem = wanProblem;
+
   async function openReview() {
     if (!cfg) return;
     const bad = problem(cfg);
-    if (bad) { toast(bad, 'error'); return; }
-    reviewRows = orig ? wanDiff(JSON.parse(orig), cfg) : [];
+    if (bad) {
+      toast(bad, 'error');
+      return;
+    }
+    reviewRows = orig ? wanDiff(JSON.parse(orig), $state.snapshot(cfg)) : [];
     // LuCI or another session may have staged edits in network: applying here would commit them too (C-19).
     reviewWarning = (await getExternalConflictWarning(['network'])) ?? '';
     reviewOpen = true;
   }
-  const WAN_PROTOS = [
-    { v: 'dhcp', label: 'Automatic (DHCP)' },
-    { v: 'pppoe', label: 'PPPoE' },
-    { v: 'static', label: 'Static IP' }
-  ];
-  let loading = true;
-  let error = '';
-  let busy = false;
-  let testing = false;
-  let pingResult = '';
-  let pingOk: boolean | null = null;
+  let loading = $state(true);
+  let error = $state('');
+  let busy = $state(false);
+  let testing = $state(false);
+  let pingResult = $state('');
+  let pingOk = $state<boolean | null>(null);
 
   async function load() {
     loading = true;
@@ -89,39 +83,53 @@
         publicIp = null;
       }
       wanClash = clash;
-      wanDevices = await loadWanDeviceChoices(devs.map((d) => d.name).filter((n) => n && n !== 'lo'), c.device);
+      wanDevices = await loadWanDeviceChoices(
+        devs.map((d) => d.name).filter((n) => n && n !== 'lo'),
+        c.device
+      );
       orig = JSON.stringify(cfg);
       error = '';
-    } catch { error = 'Could not read the internet configuration.'; }
-    finally { loading = false; }
+    } catch {
+      error = 'Could not read the internet configuration.';
+    } finally {
+      loading = false;
+    }
   }
-  onMount(load);
-  $: dirty = cfg ? JSON.stringify(cfg) !== orig : false;
-
-  // The checks live in the lib (wanProblem), which saveWan runs again: they cannot be bypassed here (C-15).
-  const problem = wanProblem;
+  $effect(() => {
+    void load();
+  });
+  const dirty = $derived(cfg ? JSON.stringify(cfg) !== orig : false);
 
   async function apply(): Promise<boolean> {
     if (!cfg) return false;
-    const bad = problem(cfg);
-    if (bad) { toast(bad, 'error'); return false; }
+    const snap = JSON.stringify(cfg);
     busy = true;
     try {
-      await saveWan(cfg);
-      reviewOpen = false;
-      const snap = JSON.stringify(cfg);
-      orig = snap;
-      startRollbackConfirm('Internet settings', { onKeep: () => { orig = snap; void load(); }, onRevert: load });
-      return true;
-    } catch (e: any) { toast(e?.message || 'Could not apply changes', 'error'); return false; }
-    finally { busy = false; }
+      return await applyWanRun($state.snapshot(cfg), {
+        onStaged: () => {
+          reviewOpen = false;
+          orig = snap;
+        },
+        onKeep: () => {
+          orig = snap;
+          void load();
+        },
+        onRevert: load
+      });
+    } finally {
+      busy = false;
+    }
   }
-  onDestroy(registerUnsavedGuard({
-    label: 'Internet (WAN) settings',
-    isDirty: () => !$session.readOnly && dirty,
-    save: apply,
-    discard: () => { if (orig) cfg = JSON.parse(orig); }
-  }));
+  onDestroy(
+    registerUnsavedGuard({
+      label: 'Internet (WAN) settings',
+      isDirty: () => !$session.readOnly && dirty,
+      save: apply,
+      discard: () => {
+        if (orig) cfg = JSON.parse(orig);
+      }
+    })
+  );
 
   let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   onDestroy(() => clearTimeout(reconnectTimer));
@@ -132,9 +140,14 @@
       toast(`Reconnecting ${cfg?.iface || 'WAN'}…`, 'info');
       clearTimeout(reconnectTimer);
       // Skip the refresh while there are unsaved edits: it would overwrite them (C-21).
-      reconnectTimer = setTimeout(() => { if (!dirty) void load(); }, POLL_MS.wanReconnect);
-    } catch { toast('Could not reconnect WAN', 'error'); }
-    finally { busy = false; }
+      reconnectTimer = setTimeout(() => {
+        if (!dirty) void load();
+      }, POLL_MS.wanReconnect);
+    } catch {
+      toast('Could not reconnect WAN', 'error');
+    } finally {
+      busy = false;
+    }
   }
 
   async function runTest() {
@@ -144,7 +157,7 @@
     try {
       const res = await testWanPing(PROBE_HOST);
       pingOk = res.ok;
-      pingResult = res.output || (res.ok ? 'Internet reachable (1.1.1.1)' : 'No response');
+      pingResult = pingText(res);
     } catch {
       pingOk = false;
       pingResult = 'Could not run ping test on the router.';
@@ -154,158 +167,72 @@
   }
 </script>
 
-  <div class="page-head">
-  <div><div class="breadcrumb">{$pageMeta.crumb}</div><h1>{$pageMeta.title}</h1><p>How the router connects to your internet provider.</p></div>
+<div class="page-head">
+  <div>
+    <div class="breadcrumb">{$pageMeta.crumb}</div>
+    <h1>{$pageMeta.title}</h1>
+    <p>How the router connects to your internet provider.</p>
+  </div>
 </div>
 
 {#if wanClash}
-  <div class="caution" style="max-width:720px;margin-bottom:16px"><span><b>Subnet conflict:</b> {wanClash}</span></div>
+  <div class="caution" style="max-width:720px;margin-bottom:16px">
+    <span><b>Subnet conflict:</b> {wanClash}</span>
+  </div>
 {/if}
 
 {#if loading}
-  <div class="panel"><div class="panel-b" style="display:grid;gap:12px"><div class="skel" style="height:40px"></div><div class="skel" style="height:140px"></div></div></div>
-{:else if error || !cfg}
-  <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit);margin:0 0 14px">{error}</p><button class="btn primary" on:click={load}>Retry</button></div></div>
-{:else}
-  <div class="panel" style="max-width:720px;margin-bottom:16px">
-    <div class="panel-h" style="flex-wrap:wrap">
-      <h2>{cfg?.wanDisabled ? 'Internet via LAN' : 'Live WAN Status'}</h2>
-      {#if cfg?.iface && !cfg.wanDisabled}<span class="chip mono">{cfg.iface}</span>{/if}
-      {#if live}
-        <span class="statechip {live.up ? 'st-ok' : 'st-paused'}">{live.up ? 'Connected' : 'Disconnected'}</span>
-      {/if}
-      <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn sm" on:click={runTest} disabled={testing}>{testing ? 'Testing…' : 'Test internet'}</button>
-        {#if !$session.readOnly}
-          {#if !cfg?.wanDisabled}<button class="btn sm" on:click={doReconnect} disabled={busy}>Reconnect</button>{/if}
-        {/if}
-      </div>
+  <div class="panel">
+    <div class="panel-b" style="display:grid;gap:12px">
+      <div class="skel" style="height:40px"></div>
+      <div class="skel" style="height:140px"></div>
     </div>
-    {#if live}
-      <div class="panel-b">
-        <div class="ro-box" style="width:100%">
-          {#if live.up && isPrivateIp(live.ipv4) && publicIp !== live.ipv4}
-            <div class="ro-row">
-              <span class="ro-tag">Public IP</span>
-              {#if publicIp}
-                <span class="ro-val mono">{publicIp}</span>
-              {:else}
-                <span class="ro-val">
-                  <button class="btn sm" type="button" on:click={lookupPublicIp} disabled={publicIpBusy}
-                    title="Your router is behind another router or carrier NAT. This asks api.ipify.org (an internet service) for your public address.">
-                    {publicIpBusy ? 'Looking up…' : 'Look up'}
-                  </button>
-                </span>
-              {/if}
-            </div>
-          {/if}
-          <div class="ro-row">
-            <span class="ro-tag">IP address</span>
-            <span class="ro-val mono">{live.ipv4 ? `${live.ipv4}${live.ipv4Mask != null ? `/${live.ipv4Mask}` : ''}` : '—'}</span>
-          </div>
-          <div class="ro-row">
-            <span class="ro-tag">Subnet</span>
-            <span class="ro-val mono">{live.ipv4 ? (formatSubnetRange(live.ipv4, live.ipv4Mask ?? 24) || '—') : '—'}</span>
-          </div>
-          <div class="ro-row">
-            <span class="ro-tag">Gateway</span>
-            <span class="ro-val mono">{live.gateway ?? '—'}</span>
-          </div>
-          <div class="ro-row">
-            <span class="ro-tag">Active DNS</span>
-            <span class="ro-val mono">{live.dns.join(', ') || '—'}</span>
-          </div>
-          <div class="ro-row">
-            <span class="ro-tag">Uptime</span>
-            <span class="ro-val mono">{formatUptime(live.uptimeSec)}</span>
-          </div>
-        </div>
-      </div>
-    {/if}
   </div>
-
-  {#if pingResult}
-    <div class="panel" style="max-width:720px;margin-bottom:16px">
-      <div class="panel-h"><h2>Connectivity test</h2><span class="statechip {pingOk ? 'st-ok' : 'st-paused'}" style="margin-left:auto">{pingOk ? 'Reachable' : 'Failed'}</span></div>
-      <div class="panel-b"><pre class="mono" style="margin:0;white-space:pre-wrap;font-size:12px">{pingResult}</pre></div>
+{:else if error || !cfg}
+  <div class="panel">
+    <div class="panel-b" style="text-align:center;padding:40px">
+      <p style="color:var(--crit);margin:0 0 14px">{error}</p>
+      <button class="btn primary" onclick={load}>Retry</button>
     </div>
-  {/if}
+  </div>
+{:else}
+  <WanLiveStatus
+    {cfg}
+    {live}
+    {publicIp}
+    {publicIpBusy}
+    {testing}
+    {busy}
+    {pingResult}
+    {pingOk}
+    {lookupPublicIp}
+    onTest={runTest}
+    onReconnect={doReconnect}
+  />
 
   {#if cfg.wanDisabled}
-    <div class="panel" style="max-width:720px"><div class="panel-b">
-      <p style="margin:0 0 8px"><b>The WAN port is turned off on this router.</b> It works as an access point and gets its internet through the LAN{live?.gateway ? ` from ${live.gateway}` : ''}.</p>
-      <p class="hint" style="margin:0">To use this router's own internet connection again, change it back to Router mode in <button type="button" class="link-btn" on:click={() => go('hub-wifi', 'apmode')}>Operation Mode</button>.</p>
-    </div></div>
+    <div class="panel" style="max-width:720px">
+      <div class="panel-b">
+        <p style="margin:0 0 8px">
+          <b>The WAN port is turned off on this router.</b> It works as an access point and gets its internet through
+          the LAN{live?.gateway ? ` from ${live.gateway}` : ''}.
+        </p>
+        <p class="hint" style="margin:0">
+          To use this router's own internet connection again, change it back to Router mode in <button
+            type="button"
+            class="link-btn"
+            onclick={() => go('hub-wifi', 'apmode')}
+          >
+            Operation Mode
+          </button>.
+        </p>
+      </div>
+    </div>
   {:else}
-  <div class="panel" style="max-width:720px"><div class="panel-b">
-    {#if cfg.wifiUplink}
-      <div class="top-banner" role="note" style="margin:0 0 12px">
-        <span>This router gets its internet over Wi-Fi from <b>{cfg.wifiUplink}</b>. Change that network in <button type="button" class="link-btn" on:click={() => go('hub-wifi', 'extend')}>Extend Wi-Fi</button>; ISP VLAN, MAC cloning and PPPoE do not apply here.</span>
-      </div>
-    {/if}
-    <div class="form-row"><div class="lbl">Connection type<Help text="DHCP = automatic (most cable/fiber). PPPoE = DSL/fiber with ISP login. Static = fixed IP from your ISP." /></div>
-      <div class="ctl"><select bind:value={cfg.proto} disabled={$session.readOnly}>
-        {#each WAN_PROTOS.filter((p) => !cfg?.wifiUplink || p.v !== 'pppoe') as p}<option value={p.v}>{p.label}</option>{/each}
-        {#if cfg.proto && !WAN_PROTOS.some((p) => p.v === cfg?.proto)}<option value={cfg.proto}>{cfg.proto}</option>{/if}
-      </select></div></div>
-
-    {#if cfg.proto === 'pppoe'}
-      <div class="form-row"><div class="lbl">Username<Help text="The PPPoE sign-in name from your ISP." /></div><div class="ctl"><input type="text" bind:value={cfg.username} style="width:min(300px,100%);min-width:0" disabled={$session.readOnly} /></div></div>
-      <div class="form-row"><div class="lbl">Password</div><div class="ctl"><PasswordInput bind:value={cfg.password} style="width:min(300px,100%);min-width:0" disabled={$session.readOnly ?? false} /></div></div>
-    {:else if cfg.proto === 'static'}
-      <div class="form-row"><div class="lbl">IP address</div><div class="ctl"><input type="text" bind:value={cfg.ipaddr} placeholder={EXAMPLE.wanIp} disabled={$session.readOnly} /></div></div>
-      <div class="form-row"><div class="lbl">Subnet mask</div><div class="ctl"><input type="text" bind:value={cfg.netmask} disabled={$session.readOnly} /></div></div>
-      {#if isIpv4(cfg.ipaddr) && isNetmask(cfg.netmask)}
-        <div class="form-row"><div class="lbl">Subnet range</div><div class="ctl"><span class="mono hint">{formatSubnetRange(cfg.ipaddr, cfg.netmask)}</span></div></div>
-      {/if}
-      <div class="form-row"><div class="lbl">Gateway address</div><div class="ctl"><input type="text" bind:value={cfg.gateway} placeholder={EXAMPLE.wanGw} disabled={$session.readOnly} /></div></div>
-    {/if}
-
-    <DnsPresetPicker
-      bind:useIsp={cfg.peerdns}
-      bind:servers={cfg.dns}
-      ispLabel="Use ISP's DNS"
-      presetHelp="Which DNS servers this router itself asks: the ones your ISP hands out, or a provider you choose."
-      serversLabel="Custom DNS servers"
-      serversHelp="Disabled while using your ISP's DNS. Pick Custom or a provider above to enter IPv4 or IPv6 servers."
-      validate={(d) => isIpv4(d) || isIpv6(d)}
-      disabled={$session.readOnly}
-    />
-
-    <details class="adv" style="margin-top:8px">
-      <summary>{cfg.wifiUplink ? 'Advanced WAN (MTU)' : 'Advanced WAN (ISP VLAN, MAC Clone, MTU)'}</summary>
-      <div class="advb">
-        {#if !cfg.wifiUplink}
-        <div class="form-row"><div class="lbl">WAN device<Help text="Physical Ethernet or DSA port used for this WAN connection." /></div>
-          <div class="ctl">
-            {#if wanDevices.length}
-              <select class="mono" bind:value={cfg.device} disabled={$session.readOnly}>
-                {#each wanDevices as dev}<option value={dev}>{dev}</option>{/each}
-              </select>
-            {:else}
-              <input type="text" class="mono" bind:value={cfg.device} placeholder="eth1" disabled={$session.readOnly} />
-            {/if}
-          </div></div>
-        <div class="form-row"><div class="lbl">ISP VLAN ID (802.1Q)<Help text="Required by some fiber ISPs (e.g. 10, 35, 100, 835). Leave blank if not required." /></div>
-          <div class="ctl"><input type="text" bind:value={cfg.vlanId} placeholder="none" style="min-width:100px" disabled={$session.readOnly} /><span class="hint">on {cfg.device || 'wan device'}</span></div></div>
-        <div class="form-row"><div class="lbl">Clone MAC address<Help text="Use a specific MAC address if your ISP locks service to your old router's MAC." /></div>
-          <div class="ctl"><input type="text" class="mono" bind:value={cfg.macaddr} placeholder="default hardware MAC" style="width:min(260px,100%);min-width:0" disabled={$session.readOnly} /></div></div>
-        {/if}
-        <div class="form-row" style="border:0"><div class="lbl">MTU<Help text="Maximum packet size (1500 standard, 1492 typical PPPoE). Leave blank for default." /></div>
-          <div class="ctl"><input type="text" class="mono" bind:value={cfg.mtu} placeholder="1500" style="min-width:100px" disabled={$session.readOnly} /></div></div>
-      </div>
-    </details>
-
-    {#if !$session.readOnly}
-      <div class="form-actions"><button class="btn primary" on:click={openReview} disabled={!dirty || busy}>{busy ? 'Applying…' : 'Apply'}</button></div>
-    {/if}
-  </div></div>
+    <WanForm bind:cfg {wanDevices} {dirty} {busy} onReview={() => void openReview()} />
   {/if}
 
-  <LuciMap maxWidth="720px" rows={[
-    { what: 'Connection type (DHCP / PPPoE / Static IP) & custom DNS servers', luci: `Network → Interfaces → ${cfg.iface || 'wan'} → Edit`, config: '/etc/config/network' },
-    { what: 'ISP VLAN ID (802.1Q), cloned MAC address & MTU', luci: 'Network → Interfaces → Devices → [WAN device] → Configure', config: '/etc/config/network' }
-  ]} />
+  <LuciMap maxWidth="720px" rows={wanLuciRows(cfg.iface)} />
 {/if}
 
 <Modal
@@ -313,14 +240,23 @@
   title="Review internet changes"
   confirmLabel="Apply with rollback timer"
   {busy}
-  onConfirm={async () => { await apply(); }}
-  onCancel={() => { reviewOpen = false; }}
+  onConfirm={async () => {
+    await apply();
+  }}
+  onCancel={() => {
+    reviewOpen = false;
+  }}
 >
   <div class="ro-box" style="width:100%;margin-bottom:10px">
-    {#each reviewRows as d}
-      <div class="ro-row"><span class="ro-tag">{d.label}</span><span class="ro-val mono">{d.before} → {d.after}</span></div>
+    {#each reviewRows as d (d.label)}
+      <div class="ro-row">
+        <span class="ro-tag">{d.label}</span><span class="ro-val mono">{d.before} → {d.after}</span>
+      </div>
     {/each}
   </div>
   {#if reviewWarning}<div class="caution" style="margin-bottom:10px"><span>{reviewWarning}</span></div>{/if}
-  <p class="hint" style="margin:0">The internet connection restarts. If the router becomes unreachable, it restores the previous settings automatically.</p>
+  <p class="hint" style="margin:0">
+    The internet connection restarts. If the router becomes unreachable, it restores the previous settings
+    automatically.
+  </p>
 </Modal>

@@ -34,7 +34,9 @@ function dbmToBars(dbm: number): number {
  * Map iwinfo's scan `encryption` object to the uci value a client needs (C-27). `unsupported` is
  * set for networks this page cannot join (802.1X enterprise, WEP) instead of guessing psk2.
  */
-export function uciEncryption(e: any): { encryption: string; unsupported?: string } {
+export function uciEncryption(
+  e: { enabled?: unknown; authentication?: unknown; wpa?: unknown } | null | undefined
+): { encryption: string; unsupported?: string } {
   if (!e?.enabled) return { encryption: 'none' };
   const auth: string[] = (Array.isArray(e.authentication) ? e.authentication : []).map((a: unknown) => String(a).toLowerCase());
   const wpa: number[] = (Array.isArray(e.wpa) ? e.wpa : []).map(Number);

@@ -38,7 +38,7 @@ export interface Reservation { id: string; mac: string; ip: string; name: string
 export async function loadReservations(client: UbusClient = defaultUbusClient): Promise<Reservation[]> {
   const v = await getUciConfig('dhcp', client);
   const out: Reservation[] = [];
-  for (const [id, s] of Object.entries<any>(v)) {
+  for (const [id, s] of Object.entries(v)) {
     if (s?.['.type'] !== 'host') continue;
     // `option mac` or `list mac`: one entry per address, all pointing at the same section (C-67).
     const macs = (Array.isArray(s.mac) ? s.mac : String(s.mac ?? '').split(/\s+/)).map((m: unknown) => String(m).toUpperCase()).filter(Boolean);
@@ -52,7 +52,7 @@ export interface BlockRule { id: string; mac: string; enabled: boolean }
 export async function loadBlockRules(client: UbusClient = defaultUbusClient): Promise<BlockRule[]> {
   const v = await getUciConfig('firewall', client);
   const out: BlockRule[] = [];
-  for (const [id, s] of Object.entries<any>(v)) {
+  for (const [id, s] of Object.entries(v)) {
     if (s?.['.type'] !== 'rule') continue;
     if (!text(s.name).startsWith(BLOCK_PREFIX)) continue;
     const mac = text(s.src_mac).toUpperCase();

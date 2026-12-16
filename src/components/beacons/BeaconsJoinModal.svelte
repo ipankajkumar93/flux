@@ -7,9 +7,9 @@
   import BeaconsJoinActions from './BeaconsJoinActions.svelte';
   import { AP_SUGGESTED_IP, DEFAULT_NETMASK, OPENWRT_LAN_IP } from '../../lib/defaults';
   import type { ApState } from '../../lib/apMode';
-  import { checkBeaconIpConflict, unwrapJoinCodeEnvelope } from '../../lib/meshCrypto';
+  import { checkBeaconIpConflict } from '../../lib/meshCrypto';
   import {
-    adoptAddressProblem,
+    adoptJoinProblem,
     adoptChangesNetwork,
     adoptReview,
     joinSecretProblem,
@@ -20,6 +20,7 @@
     executeAdoptJoin,
     executeMonitorJoin,
     previewJoin,
+    unwrapJoinSecret,
     type JoinSecret,
     type JoinUi
   } from '../../lib/beaconsJoinRun';
@@ -28,10 +29,11 @@
   import { errorText } from '../../lib/errors';
   import { isIpv4 } from '../../lib/validate';
   import {
-    conflictText,
+    joinModalTitle,
     prefillFromApState,
     prefillFromPreview,
     type JoinPreview,
+    type JoinStep,
     type MeshInfo
   } from '../../lib/beaconsView';
 
@@ -62,7 +64,7 @@
   }: Props = $props();
 
   let joinPreview = $state<JoinPreview | null>(null);
-  let joinStep = $state<'choose' | 'adopt' | 'monitor_conflict'>('choose');
+  let joinStep = $state<JoinStep>('choose');
   // Adopt review & edit state (§0.E2)
   let apProto = $state<'static' | 'dhcp'>('static');
   let apIp = $state(AP_SUGGESTED_IP);
@@ -92,14 +94,18 @@
     load: (forceRefresh, silent) => load(forceRefresh, silent)
   };
 
+  /** The trimmed code and PIN, or null when no code was pasted (after telling the user). */
+  function pastedCode(): { codeVal: string; pinVal: string } | null {
+    const codeVal = joinCodeInput.trim();
+    if (!codeVal) toast('Paste the join code first', 'error');
+    return codeVal ? { codeVal, pinVal: joinPinInput.trim() } : null;
+  }
+
   /** The Join code unwrapped with the pasted secret, or null (after telling the user why). */
   function unwrapSecret(code: string, secret: string): JoinSecret | null {
-    const unwrapped = unwrapJoinCodeEnvelope(code, secret);
-    if (!unwrapped.ok) {
-      toast(unwrapped.message || "That join code or PIN isn't valid", 'error');
-      return null;
-    }
-    return { joinCode: unwrapped.joinCode, pin: unwrapped.pin || secret };
+    const u = unwrapJoinSecret(code, secret);
+    if (!u.ok) toast(u.message, 'error');
+    return u.ok ? u.secret : null;
   }
 
   export async function openJoinModal() {
@@ -118,12 +124,8 @@
       const clk = out.clock;
       clockBanner = clk.status === 'ok' || clk.status === 'corrected' ? null : clk;
       if (clk.status === 'corrected') toast(clk.message, 'info');
-      if (out.kind === 'blocked') {
-        toast(clk.message, 'error');
-        return;
-      }
-      if (out.kind === 'invalid') {
-        toast(out.message, 'error');
+      if (out.kind !== 'ok') {
+        toast(out.kind === 'blocked' ? clk.message : out.message, 'error');
         return;
       }
       joinPreview = out.preview;
@@ -163,12 +165,8 @@
   }
   async function runMonitorJoin(bypassConflictCheck = false) {
     if ($session.readOnly || joining) return;
-    const codeVal = joinCodeInput.trim();
-    const pinVal = joinPinInput.trim();
-    if (!codeVal) {
-      toast('Paste the join code first', 'error');
-      return;
-    }
+    const pasted = pastedCode();
+    if (!pasted) return;
     if (!meshInfo?.monitor_join) {
       toast('Update flux-mesh on this router before using Monitor mode so Wi-Fi settings stay unchanged.', 'error');
       return;
@@ -191,7 +189,7 @@
       return;
     }
 
-    const secret = unwrapSecret(codeVal, pinVal);
+    const secret = unwrapSecret(pasted.codeVal, pasted.pinVal);
     if (!secret) return;
 
     joining = true;
@@ -213,27 +211,18 @@
   }
   async function runAdoptJoin() {
     if ($session.readOnly || joining) return;
-    const codeVal = joinCodeInput.trim();
-    const pinVal = joinPinInput.trim();
-    if (!codeVal) {
-      toast('Paste the join code first', 'error');
-      return;
-    }
-    if (review.invalid) {
-      toast(conflictText(review.ipConflict) || 'Resolve LAN IP / Gateway validation errors first', 'error');
-      return;
-    }
-
+    const pasted = pastedCode();
+    if (!pasted) return;
     const cleanIp = apIp.trim();
     const cleanGw = apGw.trim();
-    const netChanged = adoptChangesNetwork(alreadyAp, apState, cleanIp, cleanGw, apProto);
-    const addrProblem = adoptAddressProblem(apProto, cleanIp, cleanGw);
-    if (addrProblem) {
-      toast(addrProblem, 'error');
+    const problem = adoptJoinProblem(review, apProto, cleanIp, cleanGw);
+    if (problem) {
+      toast(problem, 'error');
       return;
     }
+    const netChanged = adoptChangesNetwork(alreadyAp, apState, cleanIp, cleanGw, apProto);
 
-    const secret = unwrapSecret(codeVal, pinVal);
+    const secret = unwrapSecret(pasted.codeVal, pasted.pinVal);
     if (!secret) return;
 
     joining = true;
@@ -261,11 +250,7 @@
 
 <Modal
   open={joinModalOpen}
-  title={joinStep === 'adopt'
-    ? 'Adopt router (Wired Access Point)'
-    : joinStep === 'monitor_conflict'
-      ? 'Resolve Monitored AP IP conflict'
-      : 'Add router to mesh'}
+  title={joinModalTitle(joinStep)}
   busy={joining}
   onConfirm={() => {
     if (joinStep === 'adopt') void runAdoptJoin();

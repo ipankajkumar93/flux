@@ -81,7 +81,7 @@
   <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit);margin:0 0 14px">{error}</p><button class="btn primary" on:click={load}>Retry</button></div></div>
 {:else}
   <div class="cardgrid" style="margin-bottom:18px">
-    {#each features as f}
+    {#each features as f, ki (ki)}
       <div class="gcard" class:off={!f.enabled || !f.installed}>
         <div class="gc-top"><b>{f.label}</b>
           {#if f.link}

@@ -2,7 +2,6 @@
   import { TIMEOUT_MS } from '../lib/defaults';
   import { pageMeta } from '../lib/stores';
   import { onMount } from 'svelte';
-  import Icon from '../components/Icon.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import { IwinfoScan, callChecked, type WirelessRadio } from '../lib/schemas';
   import { wirelessStatus } from '../lib/net';
@@ -124,7 +123,7 @@
   <div class="panel"><div class="panel-b" style="color:var(--crit)">{error}</div></div>
 {:else}
   <div class="seg">
-    {#each radios as r}
+    {#each radios as r, ki (ki)}
       <button class:active={selBand === r.band} on:click={() => (selBand = r.band)}>{r.bandLabel} (now: {r.channel})</button>
     {/each}
   </div>
@@ -145,7 +144,7 @@
     </div>
     <div class="panel-b">
       <div class="ch-grid">
-        {#each channelLoad as c}
+        {#each channelLoad as c, ki (ki)}
           <div class="ch-col">
             <div class="ch-bar"><i style="height:{Math.max(8, Math.round((c.score / maxScore) * 100))}%;background:{c.ch === clearest?.ch ? 'var(--good)' : 'var(--accent)'}"></i></div>
             <b>Ch {c.ch}</b>
@@ -164,7 +163,7 @@
     <div class="tbl-desktop" style="overflow-x:auto"><table class="clients">
       <thead><tr><th>Network</th><th>Channel</th><th>Signal</th><th>BSSID</th></tr></thead>
       <tbody>
-        {#each bandNeighbors as n}
+        {#each bandNeighbors as n, ki (ki)}
           <tr style="cursor:default">
             <td><b>{n.ssid}</b></td>
             <td class="mono">Ch {n.channel}</td>
@@ -178,7 +177,7 @@
       </tbody>
     </table></div>
     <div class="mcard-list">
-      {#each bandNeighbors as n}
+      {#each bandNeighbors as n, ki (ki)}
         <div class="mcard">
           <div class="mcard-h">
             <b>{n.ssid}</b>

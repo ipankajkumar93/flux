@@ -10,7 +10,7 @@
   let shellPromise: Promise<{ default: any }> | null = null;
   const loadShell = () => (shellPromise ??= import('./components/Shell.svelte'));
   const prefetchShell = () => {
-    const ric = (globalThis as any).requestIdleCallback as ((cb: () => void, o?: { timeout: number }) => void) | undefined;
+    const ric = (globalThis as { requestIdleCallback?: unknown }).requestIdleCallback as ((cb: () => void, o?: { timeout: number }) => void) | undefined;
     if (ric) ric(() => void loadShell(), { timeout: 1500 });
     else setTimeout(() => void loadShell(), 300);
   };

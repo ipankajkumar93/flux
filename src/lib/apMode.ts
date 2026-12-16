@@ -282,7 +282,10 @@ export async function savePreAdoptBackup(client: UbusClient = defaultUbusClient)
     r = await callChecked(MeshSnapshotReply, 'flux.mesh', 'save_snapshot', {}, { retries: 0 }, client);
   } catch (e) {
     const msg = e instanceof Error ? e.message : '';
-    throw new Error(`Could not save a backup of this router's settings (${msg || 'no answer'}); nothing was changed.`);
+    throw Object.assign(
+      new Error(`Could not save a backup of this router's settings (${msg || 'no answer'}); nothing was changed.`),
+      { cause: e }
+    );
   }
   if (r.ok === false || r.ok === 0) {
     throw new Error(`${r.message || "Could not save a backup of this router's settings"} Nothing was changed.`);

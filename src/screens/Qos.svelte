@@ -81,7 +81,7 @@
         <div class="form-row" style="padding-top:4px"><div class="lbl">WAN interface<Help text="The network device the shaper attaches to — normally your WAN/internet port." /></div>
           <div class="ctl">
             <select bind:value={state.queue.interface} style="min-width:160px">
-              {#each state.devices as dev}
+              {#each state.devices as dev, ki (ki)}
                 <option value={dev}>{dev}{dev === state.wanDevice ? ' (WAN)' : ''}</option>
               {/each}
             </select>

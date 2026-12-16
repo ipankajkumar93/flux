@@ -272,8 +272,8 @@ test('public IP is never fetched automatically; login clock check is detect-only
     assert.equal(cachedPublicIp(), null);
     assert.equal(fetched, 0);
     for (const f of ['src/screens/NetworkMap.svelte', 'src/screens/Wan.svelte']) {
-      const src = read(f);
-      assert.match(src, /on:click=\{lookupPublicIp\}/, f);
+      const src = readSource(f);
+      assert.match(src, /on:?click=\{lookupPublicIp\}/, f);
       assert.equal((src.match(/getPublicIp\(\)/g) || []).length, 1, `${f}: only the button handler may call getPublicIp`);
     }
 

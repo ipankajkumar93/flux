@@ -53,7 +53,8 @@ function scalarMultBase(priv: Uint8Array): Uint8Array {
     x2 = mod(AA * BB);
     z2 = mod(E * mod(AA + A24 * E));
   }
-  if (swap) { [x2, x3] = [x3, x2]; [z2, z3] = [z3, z2]; }
+  // Final conditional swap: only (x2, z2) is read below.
+  if (swap) { x2 = x3; z2 = z3; }
   let res = mod(x2 * modPow(z2, P - 2n));
   const out = new Uint8Array(32);
   for (let i = 0; i < 32; i++) {

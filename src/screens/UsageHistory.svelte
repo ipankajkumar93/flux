@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorText } from '../lib/errors';
   import { pageMeta } from '../lib/stores';
   import { onMount } from 'svelte';
   import Help from '../components/Help.svelte';
@@ -60,8 +61,8 @@
       toast(`Monitoring ${pickedIfaces.join(', ')} via vnstat2`);
       editingIfaces = false;
       await load();
-    } catch (e: any) {
-      toast(e?.message || 'Could not update vnstat interfaces.', 'error');
+    } catch (e) {
+      toast(errorText(e, 'Could not update vnstat interfaces.'), 'error');
     } finally {
       vnBusy = false;
     }
@@ -134,7 +135,7 @@
             </div>
             {#if vnstat.availableInterfaces.length}
               <div style="display:flex;flex-wrap:wrap;gap:8px">
-                {#each vnstat.availableInterfaces as iface}
+                {#each vnstat.availableInterfaces as iface, ki (ki)}
                   <button
                     type="button"
                     class="btn sm {pickedIfaces.includes(iface) ? 'primary' : 'ghost'}"
@@ -180,7 +181,7 @@
           </div>
 
           <div class="seg" role="tablist" style="margin:0 auto 10px">
-            {#each SPANS as sp}
+            {#each SPANS as sp, ki (ki)}
               <button role="tab" aria-selected={span === sp.id} class:active={span === sp.id} on:click={() => (span = sp.id)}>{sp.label}</button>
             {/each}
           </div>
@@ -189,11 +190,8 @@
             <span><i class="lg" style="background:var(--rate-up)"></i> Upload</span>
           </div>
 
-          {#if !series.length}
-            <p class="hint" style="text-align:center;margin:20px 0">No {SPANS.find((x) => x.id === span)?.label.toLowerCase()} totals recorded yet.</p>
-          {/if}
           <div class="chart" role="group" aria-label="Data used per period">
-            {#each series as p, idx}
+            {#each series as p, idx (idx)}
               <button type="button" class="bar-wrap has-tip" aria-label={`${p.label}: download ${formatBytes(p.rx)}, upload ${formatBytes(p.tx)}`}>
                 <BarTip label={`${p.label} · ${formatBytes(p.rx + p.tx)}`} down={formatBytes(p.rx)} up={formatBytes(p.tx)} align={tipAlign(idx, series.length)} />
                 <div class="bar">
@@ -219,7 +217,7 @@
       <div class="tbl-desktop" style="overflow-x:auto"><table class="clients">
         <thead><tr><th>Device</th><th>Download</th><th>Upload</th><th>Total</th></tr></thead>
         <tbody>
-          {#each perdev.rows as r}
+          {#each perdev.rows as r, ki (ki)}
             <tr>
               <td><div class="cname"><span><b>{r.name}</b>{#if (r.ip || r.mac) !== r.name}<small class="mono">{r.ip || r.mac}</small>{/if}</span></div></td>
               <td class="mono">{formatBytes(r.rx)}</td>
@@ -230,7 +228,7 @@
         </tbody>
       </table></div>
       <div class="mcard-list">
-        {#each perdev.rows as r}
+        {#each perdev.rows as r, ki (ki)}
           <div class="mcard">
             <div class="mcard-h">
               <div><b>{r.name}</b>{#if (r.ip || r.mac) !== r.name}<div class="hint mono">{r.ip || r.mac}</div>{/if}</div>

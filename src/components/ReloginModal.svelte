@@ -12,12 +12,15 @@
   let pwComp: PasswordInput | undefined;
   let wasOpen = false;
 
-  $: if ($reloginRequired && !wasOpen) {
+  $: onRequiredChange($reloginRequired);
+  function onRequiredChange(required: boolean) {
+    if (!required || wasOpen) {
+      wasOpen = required;
+      return;
+    }
     wasOpen = true;
     if ($session.username) username = $session.username;
     void tick().then(() => pwComp?.focus());
-  } else if (!$reloginRequired && wasOpen) {
-    wasOpen = false;
   }
 
   async function submit(e?: Event) {

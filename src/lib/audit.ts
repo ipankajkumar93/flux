@@ -27,8 +27,11 @@ import {
   getUciSection,
   noUci,
   optStr,
+  type InterfaceStatus,
   type UciSection
 } from './schemas';
+import type { InferOutput } from 'valibot';
+import { errorText } from './errors';
 
 const UBUS_NOT_FOUND = 4;
 
@@ -118,19 +121,19 @@ export interface RouterRawSnapshot {
   role: 'gateway' | 'adopt' | 'monitor';
   backhaul?: 'wired' | 'wireless';
   profileRev?: string;
-  wireless?: Record<string, any>;
-  network?: Record<string, any>;
-  dhcp?: Record<string, any>;
-  firewall?: Record<string, any>;
-  uhttpd?: Record<string, any>;
-  system?: Record<string, any>;
-  sqm?: Record<string, any>;
-  flux?: Record<string, any>;
-  sysInfo?: any;
+  wireless?: Record<string, UciSection>;
+  network?: Record<string, UciSection>;
+  dhcp?: Record<string, UciSection>;
+  firewall?: Record<string, UciSection>;
+  uhttpd?: Record<string, UciSection>;
+  system?: Record<string, UciSection>;
+  sqm?: Record<string, UciSection>;
+  flux?: Record<string, UciSection>;
+  sysInfo?: InferOutput<typeof SystemInfo> | null;
   timeDriftSec?: number | undefined;
   routerEpochSec?: number | undefined;
   buildDateSec?: number | undefined;
-  wanDump?: any;
+  wanDump?: InterfaceStatus | null;
   usteerPresent?: boolean;
   dawnPresent?: boolean;
   usteerActive?: boolean;
@@ -154,8 +157,8 @@ export function isWeakWifiPassphrase(key: string): boolean {
   return false;
 }
 
-function getCountry(wireless: Record<string, any> | undefined): string {
-  for (const s of Object.values<any>(wireless ?? {})) {
+function getCountry(wireless: Record<string, UciSection> | undefined): string {
+  for (const s of Object.values(wireless ?? {})) {
     if (s?.['.type'] === 'wifi-device' && typeof s.country === 'string' && s.country.trim()) {
       return s.country.trim().toUpperCase();
     }
@@ -163,9 +166,9 @@ function getCountry(wireless: Record<string, any> | undefined): string {
   return '';
 }
 
-function extractMainLanSsids(wireless: Record<string, any> | undefined) {
+function extractMainLanSsids(wireless: Record<string, UciSection> | undefined) {
   const out: { section: string; band: string; ssid: string; enc: string; key: string; roaming: boolean; wps: boolean }[] = [];
-  for (const [id, s] of Object.entries<any>(wireless ?? {})) {
+  for (const [id, s] of Object.entries(wireless ?? {})) {
     if (s?.['.type'] !== 'wifi-iface') continue;
     if ((s.mode || 'ap') !== 'ap') continue;
     if (!toArr(s.network).includes('lan')) continue;
@@ -243,12 +246,11 @@ export function auditRouterSnapshot(
   const uhttpd = snap.uhttpd ?? {};
   const sqm = snap.sqm ?? {};
   const flux = snap.flux ?? {};
-  const sys = snap.system ?? {};
 
   // 1. Services open to internet (WAN zone input ACCEPT or unrestricted TCP/UDP/all admin port rule)
   const SAFE_WAN_PROTOS = new Set(['icmp', 'icmpv6', 'ipv6-icmp', 'igmp', 'esp', 'ah']);
   const STOCK_SAFE_RULES = new Set(['Allow-Ping', 'Allow-IGMP', 'Allow-ICMPv6-Input']);
-  for (const [id, s] of Object.entries<any>(fw)) {
+  for (const [id, s] of Object.entries(fw)) {
     if (s?.['.type'] === 'zone' && String(s.name || id) === 'wan' && String(s.input || 'REJECT').toUpperCase() === 'ACCEPT') {
       add({
         ruleId: 'wan-open-input',
@@ -297,7 +299,7 @@ export function auditRouterSnapshot(
   }
 
   // 2. Guest / IoT isolation leak to private LAN
-  for (const [id, s] of Object.entries<any>(fw)) {
+  for (const [id, s] of Object.entries(fw)) {
     if (s?.['.type'] !== 'forwarding' || s.enabled === '0') continue;
     const src = String(s.src || '').toLowerCase();
     const dest = String(s.dest || '').toLowerCase();
@@ -316,7 +318,7 @@ export function auditRouterSnapshot(
   }
 
   // 3. Wi-Fi Passphrase, Encryption & WPS checks on local APs
-  for (const [id, s] of Object.entries<any>(w)) {
+  for (const [id, s] of Object.entries(w)) {
     if (s?.['.type'] !== 'wifi-iface' || (s.mode || 'ap') !== 'ap' || truthy(s.disabled)) continue;
     const ssid = String(s.ssid || id);
     const enc = String(s.encryption || 'none');
@@ -384,7 +386,7 @@ export function auditRouterSnapshot(
   }
 
   // 4. Plain HTTP UI without redirect_https
-  for (const [id, s] of Object.entries<any>(uhttpd)) {
+  for (const [id, s] of Object.entries(uhttpd)) {
     const hasHttps = Boolean((Array.isArray(s?.listen_https) ? s.listen_https.length : s?.listen_https) || s?.cert);
     if (s?.['.type'] === 'uhttpd' && hasHttps && !truthy(s.redirect_https)) {
       add({
@@ -402,10 +404,10 @@ export function auditRouterSnapshot(
   }
 
   // 5. Quiet Bug: Hardware/Software Flow Offloading bypassing SQM / Bandwidth limits
-  const fwDefEntry = Object.entries<any>(fw).find(([, s]) => s?.['.type'] === 'defaults');
+  const fwDefEntry = Object.entries(fw).find(([, s]) => s?.['.type'] === 'defaults');
   if (fwDefEntry && truthy(fwDefEntry[1].flow_offloading)) {
-    const sqmActive = Object.values<any>(sqm).some((q) => q?.['.type'] === 'queue' && truthy(q.enabled));
-    const bwActive = Object.values<any>(flux).some((x) => x?.['.type'] === 'limit' && x.enabled !== '0');
+    const sqmActive = Object.values(sqm).some((q) => q?.['.type'] === 'queue' && truthy(q.enabled));
+    const bwActive = Object.values(flux).some((x) => x?.['.type'] === 'limit' && x.enabled !== '0');
     if (sqmActive || bwActive) {
       add({
         ruleId: 'offload-bypasses-sqm',
@@ -427,7 +429,7 @@ export function auditRouterSnapshot(
 
   // 6. Quiet Bug: DNS rebinding protection disabled (Gateway & Monitored routers)
   if (snap.role !== 'adopt') {
-    const dnsEntry = Object.entries<any>(dhcp).find(([, s]) => s?.['.type'] === 'dnsmasq');
+    const dnsEntry = Object.entries(dhcp).find(([, s]) => s?.['.type'] === 'dnsmasq');
     if (dnsEntry && dnsEntry[1].rebind_protection === '0') {
       add({
         ruleId: 'dns-rebind-off',
@@ -460,12 +462,12 @@ export function auditRouterSnapshot(
   // 8a. Wi-Fi country not set at all (world rules). Skipped for Beacons when the Gateway has a
   //     country: the mismatch rule below already offers the Gateway's country for them.
   const rCountry = getCountry(w);
-  const radios = Object.values<any>(w ?? {}).filter((s) => s?.['.type'] === 'wifi-device' && String(s.disabled ?? '0') !== '1');
+  const radios = Object.values(w ?? {}).filter((s) => s?.['.type'] === 'wifi-device' && String(s.disabled ?? '0') !== '1');
   const gatewayHasCountry = typeof ctx.gatewayCountry === 'string' && Boolean(ctx.gatewayCountry);
   if (radios.length && !rCountry && (snap.role === 'gateway' || !gatewayHasCountry)) {
     const blocked = radios.filter((r) => String(r.band || '').startsWith('5') && isWorldBlocked5gChannel(r.channel));
-    const zone = Object.values<any>(snap.system ?? {}).find((s) => s?.['.type'] === 'system')?.zonename;
-    const suggested = countryFromZone(zone) || 'US';
+    const zone = Object.values(snap.system ?? {}).find((s) => s?.['.type'] === 'system')?.zonename;
+    const suggested = countryFromZone(zone as string | undefined) || 'US';
     const choices = [suggested, ...COMMON_COUNTRIES.filter((c) => c !== suggested)];
     add({
       ruleId: 'country-unset',
@@ -479,7 +481,7 @@ export function auditRouterSnapshot(
         : 'Without a country the radio follows restrictive world rules (lower power, fewer 5 GHz channels). Set the country where the router is used.',
       fixable: true,
       fixLabel: 'Set Wi-Fi country',
-      options: choices.map((c) => ({ value: c, label: c === suggested && countryFromZone(zone) ? `${c} (from this router's time zone)` : c })),
+      options: choices.map((c) => ({ value: c, label: c === suggested && countryFromZone(zone as string | undefined) ? `${c} (from this router's time zone)` : c })),
       defaultOption: suggested
     });
   }
@@ -938,8 +940,8 @@ export async function runFleetConfigAudit(): Promise<FleetAuditReport> {
     };
     if (gen === auditGeneration) fleetAuditState.set({ loading: false, lastRunAt: report.generatedAt, report, lastError: '' });
     return report;
-  } catch (e: any) {
-    const msg = e?.message || 'Could not complete Config Health scan.';
+  } catch (e) {
+    const msg = errorText(e, 'Could not complete Config Health scan.');
     if (gen === auditGeneration) fleetAuditState.update((s) => ({ ...s, loading: false, lastError: msg }));
     throw e;
   }
@@ -1007,8 +1009,8 @@ export async function applyAuditFixes(
             client
           );
           applied++;
-        } catch (e: any) {
-          failed.push({ findingId: f.id, error: e?.message || 'Clock sync failed' });
+        } catch (e) {
+          failed.push({ findingId: f.id, error: errorText(e, 'Clock sync failed') });
         }
       } else if (f.ruleId === 'dual-steering-daemons') {
         try {
@@ -1016,8 +1018,8 @@ export async function applyAuditFixes(
           await client.call('rc', 'init', { name: 'dawn', action: 'disable' }, { retries: 0 });
           await client.call('rc', 'init', { name: 'usteer', action: 'enable' }, { retries: 0 }).catch(() => {});
           applied++;
-        } catch (e: any) {
-          failed.push({ findingId: f.id, error: e?.message || 'Could not disable dawn' });
+        } catch (e) {
+          failed.push({ findingId: f.id, error: errorText(e, 'Could not disable dawn') });
         }
       } else {
         uciFixes.push(f);
@@ -1031,8 +1033,8 @@ export async function applyAuditFixes(
     let ext: Record<string, unknown[][]>;
     try {
       ext = await client.findExternalUciChanges(configsNeeded);
-    } catch (e: any) {
-      for (const f of uciFixes) failed.push({ findingId: f.id, error: `${e?.message || 'Could not check for pending changes'} (${f.routerName}). Nothing was changed.` });
+    } catch (e) {
+      for (const f of uciFixes) failed.push({ findingId: f.id, error: `${errorText(e, 'Could not check for pending changes')} (${f.routerName}). Nothing was changed.` });
       continue;
     }
     if (Object.keys(ext).length > 0) {
@@ -1176,8 +1178,8 @@ export async function applyAuditFixes(
             routerUciCount++;
             break;
         }
-      } catch (e: any) {
-        failed.push({ findingId: f.id, error: e?.message || 'Stage failed' });
+      } catch (e) {
+        failed.push({ findingId: f.id, error: errorText(e, 'Stage failed') });
       }
     }
 
@@ -1193,11 +1195,11 @@ export async function applyAuditFixes(
         if (reloadErrors.length) {
           failed.push({ findingId: uciFixes[0]!.id, error: `Saved on ${uciFixes[0]!.routerName}, but the service did not reload (${reloadErrors.join('; ')}). Reload it or reboot the router.` });
         }
-      } catch (e: any) {
+      } catch (e) {
         for (const c of configsNeeded) await client.uciRevert(c).catch(() => {});
         // Findings that already failed while staging are not counted a second time.
         const already = new Set(failed.map((x) => x.findingId));
-        for (const f of uciFixes) if (!already.has(f.id)) failed.push({ findingId: f.id, error: e?.message || 'Apply failed' });
+        for (const f of uciFixes) if (!already.has(f.id)) failed.push({ findingId: f.id, error: errorText(e, 'Apply failed') });
       }
     }
   }

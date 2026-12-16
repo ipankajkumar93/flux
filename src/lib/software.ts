@@ -5,6 +5,7 @@ import { execFile } from './exec';
 import { BoardInfo, SystemInfo, callChecked } from './schemas';
 import { t } from './i18n';
 import { GATEWAY_ONLY_PAGES } from './nav';
+import { errorText } from './errors';
 
 export interface FwInfo { firmware: string; kernel: string; target: string; }
 export interface Pkg { name: string; version: string; installed: boolean; notable?: NotableApp | undefined; }
@@ -90,10 +91,10 @@ async function exec(command: string, params: string[], timeoutMs = 45_000, clien
   try {
     const r = await execFile(command, params, { timeoutMs, retries: 0 }, client);
     return { ok: r.ok, out: [r.stdout, r.stderr].filter(Boolean).join('\n').trim() };
-  } catch (e: any) {
+  } catch (e) {
     // No answer / timeout: apk may still be running on the router, so the outcome is unknown, not failed.
     const unknown = e instanceof UbusError && (e.code === 7 || e.code === -1);
-    return { ok: false, out: e?.message || 'Execution failed', ...(unknown ? { unknown } : {}) };
+    return { ok: false, out: errorText(e, 'Execution failed'), ...(unknown ? { unknown } : {}) };
   }
 }
 

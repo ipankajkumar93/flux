@@ -268,3 +268,12 @@ export function prefillFromApState(ap: ApAddr): Pick<JoinPrefill, 'apProto' | 'a
   const apIp = suggestSatIp(ap.lanIp);
   return { apProto: ap.lanProto === 'dhcp' ? 'dhcp' : 'static', apIp, apGw: ap.lanGateway || suggestGw(apIp) };
 }
+
+export type JoinStep = 'choose' | 'adopt' | 'monitor_conflict';
+
+export const joinModalTitle = (step: JoinStep): string =>
+  step === 'adopt'
+    ? 'Adopt router (Wired Access Point)'
+    : step === 'monitor_conflict'
+      ? 'Resolve Monitored AP IP conflict'
+      : 'Add router to mesh';

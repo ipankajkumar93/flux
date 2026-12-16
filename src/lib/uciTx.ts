@@ -37,6 +37,7 @@ const OPTION_LABELS: Record<string, string> = {
 };
 
 import { RISKY_CONFIGS } from './ubus';
+import { errorText } from './errors';
 
 export { RISKY_CONFIGS }; // single source: ubus.ts guards plain applies with it too
 
@@ -91,8 +92,8 @@ export async function getExternalConflictWarning(configs: string[]): Promise<str
   let ext: Record<string, unknown[][]>;
   try {
     ext = await findExternalUciChanges(configs);
-  } catch (e: any) {
-    return `${e?.message || 'Could not check for pending changes from LuCI or another session.'} Applying here could also commit edits someone else staged.`;
+  } catch (e) {
+    return `${errorText(e, 'Could not check for pending changes from LuCI or another session.')} Applying here could also commit edits someone else staged.`;
   }
   const names = Object.keys(ext);
   if (!names.length) return null;

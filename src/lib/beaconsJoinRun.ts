@@ -42,6 +42,20 @@ export interface JoinSecret {
   pin: string;
 }
 
+/** The Join code unwrapped with the pasted secret (and any Gateway password it carries), or why not. */
+export function unwrapJoinSecret(
+  code: string,
+  secret: string
+): { ok: true; secret: JoinSecret; gwPassword: string } | { ok: false; message: string } {
+  const unwrapped = unwrapJoinCodeEnvelope(code, secret);
+  if (!unwrapped.ok) return { ok: false, message: unwrapped.message || "That join code or PIN isn't valid" };
+  return {
+    ok: true,
+    secret: { joinCode: unwrapped.joinCode, pin: unwrapped.pin || secret },
+    gwPassword: unwrapped.gwPassword || ''
+  };
+}
+
 /** Copy the Gateway's root password to this router (only when the user kept the option on). */
 export interface PasswordSync {
   enabled: boolean;
@@ -69,10 +83,9 @@ export async function previewJoin(
   if (clock.status === 'readonly_blocked' || clock.status === 'clock_suspect' || clock.status === 'mismatch') {
     return { kind: 'blocked', clock };
   }
-  const unwrapped = unwrapJoinCodeEnvelope(code, secret);
-  if (!unwrapped.ok)
-    return { kind: 'invalid', clock, message: unwrapped.message || "That join code or PIN isn't valid" };
-  const joinSecret = { joinCode: unwrapped.joinCode, pin: unwrapped.pin || secret };
+  const unwrapped = unwrapJoinSecret(code, secret);
+  if (!unwrapped.ok) return { kind: 'invalid', clock, message: unwrapped.message };
+  const joinSecret = unwrapped.secret;
   const p = await deps
     .call<JoinPreview>('flux.mesh', 'preview_join', { code: joinSecret.joinCode, pin: joinSecret.pin }, { retries: 0 })
     .catch(() => null);
@@ -82,7 +95,7 @@ export async function previewJoin(
     clock,
     secret: joinSecret,
     preview: p && p.ok ? p : null,
-    gwPassword: unwrapped.gwPassword || ''
+    gwPassword: unwrapped.gwPassword
   };
 }
 

@@ -8,6 +8,7 @@ import { loadAdblockLists, saveAdblockLists, refreshProtection } from '../src/li
 import { saveQos } from '../src/lib/qos';
 import { createMockRouter, ubusError } from './helpers/mockRouter';
 import { readFileSync } from 'node:fs';
+import { readSource } from './helpers/source';
 
 // C-64: `uci order` positions every listed section, so the whole section order must be sent.
 test('reorderRules sends the full firewall order and keeps Block/Parental rules in place', async () => {
@@ -143,9 +144,15 @@ test('bandwidth .nft file is written only after the apply succeeds', async () =>
   }
 });
 
-test('download limit is keyed on the static reservation only', () => {
-  const src = readFileSync('src/components/DeviceDrawer.svelte', 'utf8');
-  assert.match(src, /const targetIp = \(row\.reservedIp \|\| ''\)\.trim\(\)/);
+test('download limit is keyed on the static reservation only', async () => {
+  const { bwSaveCheck } = await import('../src/lib/deviceDrawer');
+  const draft = { enabled: true, down: '10', up: '' };
+  const leaseOnly = bwSaveCheck(draft, { mac: 'AA:BB:CC:00:00:01', name: 'TV', reservedIp: null });
+  assert.equal(leaseOnly.ok, false, 'a DHCP lease address is never used for a download limit');
+  const reserved = bwSaveCheck(draft, { mac: 'AA:BB:CC:00:00:01', name: 'TV', reservedIp: ' 192.168.1.30 ' });
+  assert.ok(reserved.ok);
+  assert.equal(reserved.limit.ip, '192.168.1.30');
+  assert.match(readFileSync('src/lib/deviceDrawer.ts', 'utf8'), /const targetIp = \(row\.reservedIp \|\| ''\)\.trim\(\)/);
 });
 
 // C-67
@@ -198,7 +205,10 @@ test('Devices.svelte forces the reload after a save and ignores stale loads', ()
   const src = readFileSync('src/screens/Devices.svelte', 'utf8');
   assert.match(src, /async function load\(silent = false, force = false\)/);
   assert.match(src, /if \(seq !== loadSeq\) return;/);
-  assert.match(src, /reserveIp\(r\.mac[^\n]*await load\(true, true\)/);
+  // A saved static IP (lib/devicesRun.ts reserveDevice) is followed by a forced reload.
+  assert.match(src, /if \(await reserveDevice\(r, ctx\(\), markBusy\(r\)\)\) await saved\(\);/);
+  assert.match(src, /async function saved\(\) \{\s*notifyOtherScreens\(\);\s*await load\(true, true\);/);
+  assert.match(readFileSync('src/lib/devicesRun.ts', 'utf8'), /await deps\.reserveIp\(r\.mac, ip, r\.name, r\.reserveId, client\);/);
 });
 
 // C-69
@@ -240,9 +250,9 @@ test('saveQos does not force cake on an existing queue and refuses an empty inte
 
 // C-70
 test('screens show the router error detail and validate source CIDR prefixes', () => {
-  const pf = readFileSync('src/screens/PortForwarding.svelte', 'utf8');
+  const pf = readSource('src/screens/PortForwarding.svelte');
   assert.match(pf, /failText\('Could not save port forward', e\)/);
   assert.match(pf, /isCidr4\(srcIp\.trim\(\)\)/);
   assert.match(readFileSync('src/screens/Dmz.svelte', 'utf8'), /failText\('Could not enable DMZ', e\)/);
-  assert.match(readFileSync('src/screens/Firewall.svelte', 'utf8'), /isCidr4\(v\)/);
+  assert.match(readSource('src/screens/Firewall.svelte'), /isCidr4\(v\)/);
 });

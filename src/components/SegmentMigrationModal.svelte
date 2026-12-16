@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorText } from '../lib/errors';
   import Modal from './Modal.svelte';
   import { applyWithRollback, discardSegmentStagedChanges, ensureNoOtherStagedChanges, stageUciOps } from '../lib/segments';
   import { buildEnableVlanModeOps, type SwitchInventory } from '../lib/vlanAdapters';
@@ -63,9 +64,9 @@
       });
       toast.info('VLAN mode applied — confirming connectivity…');
       onDone();
-    } catch (e: any) {
+    } catch (e) {
       if (staged) await discardSegmentStagedChanges();
-      toast.error(e?.message || 'Failed to enable VLAN mode.');
+      toast.error(errorText(e, 'Failed to enable VLAN mode.'));
     } finally {
       busy = false;
     }
@@ -123,7 +124,7 @@
 
     {#if showTech}
       <div class="seg-diff">
-        {#each previewLines as d}
+        {#each previewLines as d, ki (ki)}
           <div class="seg-diff-row"><code>{d}</code></div>
         {/each}
       </div>

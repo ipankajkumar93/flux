@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorText } from '../lib/errors';
   // Shown on an Adopted/Monitored AP when its Gateway no longer counts it as a mesh member
   // (removed while this router was offline) or the Gateway itself left the mesh. Without this the
   // router stays "Managed by Gateway" forever and never receives another sync (seen on hardware).
@@ -37,8 +38,8 @@
       state = '';
       toast('This router left the mesh and can be managed on its own again.', 'success');
       onLeft();
-    } catch (e: any) {
-      toast(e?.message || 'Could not leave the mesh', 'error');
+    } catch (e) {
+      toast(errorText(e, 'Could not leave the mesh'), 'error');
     } finally {
       busy = false;
     }

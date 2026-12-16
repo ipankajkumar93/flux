@@ -114,7 +114,7 @@
   {#if showAdd}
     <div class="panel" style="max-width:720px"><div class="panel-h"><h2>Add a hostname</h2></div><div class="panel-b">
       <div class="form-row"><div class="lbl">Provider<Help text="The DDNS service you have an account with. Create the free account on their site first." /></div>
-        <div class="ctl"><select bind:value={nProvider}>{#each state.providers as p}<option value={p.value}>{p.label}</option>{/each}</select></div></div>
+        <div class="ctl"><select bind:value={nProvider}>{#each state.providers as p, ki (ki)}<option value={p.value}>{p.label}</option>{/each}</select></div></div>
       <div class="form-row"><div class="lbl">Hostname<Help text="The full name you'll use to reach your network, e.g. myhome.duckdns.org." /></div>
         <div class="ctl"><input type="text" bind:value={nHost} placeholder="myhome.duckdns.org" spellcheck="false" style="width:min(280px,100%);min-width:0" on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void add(); } }} /></div></div>
       <div class="form-row"><div class="lbl">Username<Help text="For most providers this is your account name; some (like DuckDNS) leave it blank and use only a token." /></div>

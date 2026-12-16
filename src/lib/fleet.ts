@@ -14,6 +14,8 @@ import { noteNodeName, noteSelfIp } from './nodeNames';
 import {
   BoardInfo as BoardInfoReply,
   DeviceStatusMap,
+  type InterfaceStatus,
+  type WirelessRadio,
   HostapdClients,
   DhcpLeases,
   FluxClients,
@@ -265,13 +267,13 @@ export function dedupeRoamingClients(observations: ClientObservation[]): Map<str
  * hosts as its clients, appearing and vanishing as their neighbour entries aged.
  */
 export function nodeClientScope(input: {
-  devStatus: Record<string, any> | null;
-  wifiStatus: Record<string, any> | null;
-  ifaceDump: { interface?: any[] } | null;
+  devStatus: Record<string, DeviceStatus> | null;
+  wifiStatus: Record<string, WirelessRadio> | null;
+  ifaceDump: { interface?: InterfaceStatus[] } | null;
 }): { apIfaces: { ifname: string; band: Band }[]; scope: TopologyScope } {
   const apIfaces: { ifname: string; band: Band }[] = [];
   const staIfaces: string[] = [];
-  for (const radio of Object.values<any>(input.wifiStatus ?? {})) {
+  for (const radio of Object.values(input.wifiStatus ?? {})) {
     const b = String(radio?.config?.band || '');
     const band: Band = b.includes('6') ? '6' : b.includes('5') ? '5' : '24';
     for (const iface of radio?.interfaces ?? []) {
@@ -340,12 +342,12 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
   const netVals = gwNetRes;
   const bridgeVlans: { device: string; vlan: string; ports: string[] }[] = [];
   const ifaceSubnets: { iface: string; ipaddr: string; netmask: string; vlan?: string }[] = [];
-  for (const [id, s] of Object.entries<any>(netVals)) {
+  for (const [id, s] of Object.entries(netVals)) {
     if (s?.['.type'] === 'bridge-vlan' && s.vlan) {
       const ports = Array.isArray(s.ports) ? s.ports.map(String) : (typeof s.ports === 'string' ? s.ports.split(/\s+/) : []);
       bridgeVlans.push({ device: String(s.device || ''), vlan: String(s.vlan), ports });
     } else if (s?.['.type'] === 'interface' && id !== 'loopback' && typeof s.ipaddr === 'string') {
-      const ipPart = s.ipaddr.split('/')[0];
+      const ipPart = s.ipaddr.split('/')[0]!; // split always yields >=1 part
       const vlanMatch = String(s.device || id).match(/(?:\.|vlan)(\d{1,4})\b/i);
       if (vlanMatch && isIpv4(ipPart)) {
         ifaceSubnets.push({ iface: id, ipaddr: ipPart, netmask: String(s.netmask || DEFAULT_NETMASK), vlan: vlanMatch[1]! });
@@ -379,7 +381,7 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
   }
   const ctrlNeighborMac = isAgent && ctrlIp
     ? String(
-        (gwFdbRes?.neighbors ?? []).find((nb: any) => String(nb?.ip || '') === ctrlIp && nb?.mac && MAC_RE.test(String(nb.mac)))?.mac ||
+        (gwFdbRes?.neighbors ?? []).find((nb: { ip?: unknown; mac?: unknown } | null) => String(nb?.ip || '') === ctrlIp && nb?.mac && MAC_RE.test(String(nb.mac)))?.mac ||
         ''
       ).toUpperCase()
     : '';
@@ -408,7 +410,7 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
   // Record Gateway self wireless/edge wired observations first
   const gwWVals = gwWireRes;
   const gwIfaceNetwork: Record<string, string> = {};
-  for (const s of Object.values<any>(gwWVals)) {
+  for (const s of Object.values(gwWVals)) {
     if (s?.['.type'] === 'wifi-iface' && s.ssid && s.network) {
       gwIfaceNetwork[String(s.ssid)] = String(Array.isArray(s.network) ? s.network[0] : s.network);
     }
@@ -549,7 +551,7 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
 
         // Determine AP's uplink bridge port towards Gateway MAC/IP so we exclude trunk traffic
         const gwMacCandidates = new Set<string>(
-          Object.values<any>(gwDevMap).map((d) => String(d?.macaddr || '').toUpperCase()).filter((m) => MAC_RE.test(m))
+          Object.values(gwDevMap).map((d) => String(d?.macaddr || '').toUpperCase()).filter((m) => MAC_RE.test(m))
         );
         for (const nb of bKernel?.neighbors ?? []) {
           const nbIp = String(nb?.ip || '').trim();
@@ -810,7 +812,7 @@ export async function fetchIsolatedBeaconClients(
   }
 
   const gwMacCandidates = new Set<string>(
-    Object.values<any>(gwDevRes ?? {}).map((d) => String(d?.macaddr || '').toUpperCase()).filter((m) => MAC_RE.test(m))
+    Object.values(gwDevRes ?? {}).map((d) => String(d?.macaddr || '').toUpperCase()).filter((m) => MAC_RE.test(m))
   );
   for (const nb of bKernel?.neighbors ?? []) {
     const nbIp = String(nb?.ip || '').trim();

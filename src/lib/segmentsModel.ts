@@ -2,6 +2,7 @@
 // Zero ubus I/O here so every rule and mapper is 100% unit-testable.
 import { DEFAULT_NETMASK, OPENWRT_LAN_IP, SEGMENT_DEFAULT_GW, SEGMENT_FALLBACK_GW } from './defaults';
 import { isIpv4, isNetmask, isIntIn, isSsidValid, passwordProblem, subnetsOverlap, ip4ToInt, maskToPrefix } from './validate';
+import type { InterfaceStatus, UciSection } from './schemas';
 
 export type SegmentPreset = 'guest' | 'iot' | 'kids' | 'cameras' | 'servers' | 'custom';
 export type InterSegmentPolicy = 'none' | 'lan_to_seg' | 'full';
@@ -43,10 +44,10 @@ export interface Segment {
 }
 
 export interface UciBundle {
-  network: Record<string, any>;
-  dhcp: Record<string, any>;
-  wireless: Record<string, any>;
-  firewall: Record<string, any>;
+  network: Record<string, UciSection>;
+  dhcp: Record<string, UciSection>;
+  wireless: Record<string, UciSection>;
+  firewall: Record<string, UciSection>;
 }
 
 export interface VlanRowLike {
@@ -230,7 +231,7 @@ function rfc1918Container(ipInt: number): { start: number; end: number } | null 
 
 function resolveLanSubnet(
   uci: UciBundle,
-  ifaceDump?: { interface?: any[] } | null
+  ifaceDump?: { interface?: InterfaceStatus[] } | null
 ): { ip: string; mask: string } {
   const lan = uci.network?.lan;
   if (lan?.['.type'] === 'interface') {
@@ -258,7 +259,7 @@ export function findSubnetClash(
   mask: string,
   uci: UciBundle,
   ignoreIface?: string,
-  ifaceDump?: { interface?: any[] } | null
+  ifaceDump?: { interface?: InterfaceStatus[] } | null
 ): { source: string; ip: string; mask: string } | null {
   if (!isIpv4(ip) || !isNetmask(mask)) return null;
   const existing = collectExistingSubnets(uci, ignoreIface, ifaceDump);
@@ -272,7 +273,7 @@ export function findSubnetClash(
 export function suggestFreeSubnet(
   uci: UciBundle,
   offsetBlocks = 10,
-  ifaceDump?: { interface?: any[] } | null
+  ifaceDump?: { interface?: InterfaceStatus[] } | null
 ): string {
   const existing = collectExistingSubnets(uci, undefined, ifaceDump);
   const fitsIp = (ip: string) => !existing.some((s) => subnetsOverlap(ip, DEFAULT_NETMASK, s.ip, s.mask));
@@ -328,10 +329,10 @@ export function suggestFreeSubnet(
 export function collectExistingSubnets(
   uci: UciBundle,
   ignoreIface?: string,
-  ifaceDump?: { interface?: any[] } | null
+  ifaceDump?: { interface?: InterfaceStatus[] } | null
 ): { source: string; ip: string; mask: string }[] {
   const out: { source: string; ip: string; mask: string }[] = [];
-  for (const [id, s] of Object.entries<any>(uci.network ?? {})) {
+  for (const [id, s] of Object.entries(uci.network ?? {})) {
     if (id === ignoreIface) continue;
     if (s?.['.type'] === 'interface') {
       const raw = text(s.ipaddr);
@@ -380,7 +381,7 @@ export interface ValidationContext {
   /** Bridge the segment VLAN device hangs off (e.g. br-lan) for the 15-char name check. */
   bridgeDevice?: string;
   /** Runtime `network.interface dump`, so DHCP WAN/WWAN/VPN subnets count for overlaps (C-46). */
-  ifaceDump?: { interface?: unknown[] } | null;
+  ifaceDump?: { interface?: InterfaceStatus[] } | null;
 }
 
 export interface ValidationResult {
@@ -395,6 +396,7 @@ export function validateSegment(seg: Segment, ctx: ValidationContext): Validatio
   const label = seg.name.trim();
   if (!label) errors.push('Enter a network name.');
   else if (label.length > SEGMENT_NAME_MAX) errors.push(`Network name can be at most ${SEGMENT_NAME_MAX} characters.`);
+  // eslint-disable-next-line no-control-regex -- intentional: rejects ASCII control characters in the name
   else if (/[\u0000-\u001f\u007f]/.test(label)) errors.push('Network name contains invalid characters.');
   if (!/^[a-z0-9][a-z0-9_]{0,10}$/.test(seg.slug)) {
     errors.push('Internal network ID must be 1–11 lowercase letters, digits, or underscores.');
@@ -517,7 +519,7 @@ declare module './segmentsModel' {
 /** Reverse-map all `seg_*` sections in UCI back into Segment objects. */
 export function extractSegmentsFromUci(uci: UciBundle, vlanRows: VlanRowLike[]): Segment[] {
   const out: Segment[] = [];
-  for (const [id, netSec] of Object.entries<any>(uci.network ?? {})) {
+  for (const [id, netSec] of Object.entries(uci.network ?? {})) {
     if (netSec?.['.type'] !== 'interface' || !id.startsWith(SEG_PREFIX)) continue;
     const slug = id.slice(SEG_PREFIX.length);
     const dev = text(netSec.device || netSec.ifname);
@@ -535,10 +537,10 @@ export function extractSegmentsFromUci(uci: UciBundle, vlanRows: VlanRowLike[]):
       ? 'Firewall zone is missing, so this network has no isolation rules.'
       : !isValidZoneName(zoneName)
         ? `Firewall zone name "${zoneName}" is invalid, so the router ignores this network's isolation rules.`
-        : (vlanId === null && dev && !Object.values<any>(uci.network ?? {}).some((d) => d?.['.type'] === 'device' && text(d.name) === dev))
+        : (vlanId === null && dev && !Object.values(uci.network ?? {}).some((d) => d?.['.type'] === 'device' && text(d.name) === dev))
           ? `Bridge device ${dev} does not exist, so this network never comes up.`
           : undefined;
-    const fwVals = Object.entries<any>(uci.firewall ?? {});
+    const fwVals = Object.entries(uci.firewall ?? {});
     const fz = resolveForwardZones(uci);
     const internetAccess = fwVals.some(
       ([fid, fs]) => fs?.['.type'] === 'forwarding' && (fid === segFwdWanName(slug) || (text(fs.src) === zoneName && text(fs.dest) === fz.wan))
@@ -554,7 +556,7 @@ export function extractSegmentsFromUci(uci: UciBundle, vlanRows: VlanRowLike[]):
 
     // Group wireless interfaces on `seg_<slug>` with identical SSID/security across radios
     const ssidsMap = new Map<string, SegmentSsid>();
-    for (const [wid, ws] of Object.entries<any>(uci.wireless ?? {})) {
+    for (const [, ws] of Object.entries(uci.wireless ?? {})) {
       if (ws?.['.type'] !== 'wifi-iface' || !toArr(ws.network).includes(id)) continue;
       const key = `${text(ws.ssid)}|${text(ws.encryption)}|${text(ws.key)}|${text(ws.hidden)}|${text(ws.isolate)}`;
       const radio = text(ws.device);

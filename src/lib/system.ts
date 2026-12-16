@@ -19,6 +19,7 @@ import {
   readFileText,
   type UciSection
 } from './schemas';
+import { errorText } from './errors';
 
 /** A UCI option, or `def` when it is not set (a list reads as its items joined, as String() did). */
 const optOr = (x: unknown, def: string): string => (x == null ? def : String(x));
@@ -227,8 +228,8 @@ export async function saveSsh(c: SshCfg): Promise<void> {
   // Keys first: password login is only switched off once the keys that replace it are on disk.
   try {
     await call('file', 'write', { path: '/etc/dropbear/authorized_keys', data: c.keys, mode: 0o600 });
-  } catch (e: any) {
-    throw new Error(`Could not write the SSH keys (${e?.message || 'router error'}); nothing was changed.`);
+  } catch (e) {
+    throw Object.assign(new Error(`Could not write the SSH keys (${errorText(e, 'router error')}); nothing was changed.`), { cause: e });
   }
   await uciSet('dropbear', c.id, {
     Port: port,
@@ -239,8 +240,8 @@ export async function saveSsh(c: SshCfg): Promise<void> {
   await applyWithVerifiedConfirm({ configs: ['dropbear'] });
   try {
     await call('rc', 'init', { name: 'dropbear', action: 'restart' });
-  } catch (e: any) {
-    throw new Error(`Settings saved, but the SSH server did not restart (${e?.message || 'router error'}). The new settings apply after its next restart.`);
+  } catch (e) {
+    throw Object.assign(new Error(`Settings saved, but the SSH server did not restart (${errorText(e, 'router error')}). The new settings apply after its next restart.`), { cause: e });
   }
 }
 
@@ -326,8 +327,8 @@ export interface SysfsLedInfo {
   sysfs: string;
   activeTrigger: string;
   triggers: { value: string; label: string }[];
-  brightness?: number;
-  maxBrightness?: number;
+  brightness?: number | undefined;
+  maxBrightness?: number | undefined;
 }
 
 export const LED_TRIGGERS = [
@@ -392,7 +393,7 @@ export function buildLedTriggerOptions(sysfsTriggers: string[], current = ''): {
 /** Normalize `ubus call luci getLEDs` output across modern rpcd-mod-luci (`{ [sysfs]: {...} }`) and legacy `{ leds: [...] }`. */
 export function parseLuciGetLeds(raw: unknown): SysfsLedInfo[] {
   if (!raw || typeof raw !== 'object') return [];
-  const obj = raw as Record<string, any>;
+  const obj = raw as Record<string, unknown>;
   const out: SysfsLedInfo[] = [];
 
   if (Array.isArray(obj.leds)) {
@@ -410,8 +411,9 @@ export function parseLuciGetLeds(raw: unknown): SysfsLedInfo[] {
       });
     }
   } else {
-    for (const [sysfs, info] of Object.entries<any>(obj)) {
-      if (!info || typeof info !== 'object' || !SYSFS_LED_RE.test(sysfs)) continue;
+    for (const [sysfs, value] of Object.entries(obj)) {
+      if (!value || typeof value !== 'object' || !SYSFS_LED_RE.test(sysfs)) continue;
+      const info = value as Record<string, unknown>;
       const trigs = Array.isArray(info.triggers) ? info.triggers.map(String).filter(Boolean) : [];
       const active = String(info.active_trigger ?? info.trigger ?? '');
       out.push({

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readSource } from './helpers/source';
 import { createMockRouter, ubusError } from './helpers/mockRouter';
 import { getAssociatedCountsByIfname } from '../src/lib/mgmtGuard';
 import {
@@ -236,7 +237,7 @@ test('apMode.ts detects router/wired_ap/WDS modes and transitions safely with 90
     assert.equal(router.calls.some((c) => c.object === 'rc' && c.method === 'init' && c.params.name === 'firewall' && c.params.action === 'disable'), true);
     assert.equal(router.calls.some((c) => c.object === 'rc' && c.method === 'init' && c.params.name === 'odhcpd' && c.params.action === 'disable'), true);
 
-    const apSrc = readFileSync('src/screens/AccessPoint.svelte', 'utf8');
+    const apSrc = readSource('src/screens/AccessPoint.svelte');
     const shellSrc = readFileSync('src/components/Shell.svelte', 'utf8');
     assert.ok(apSrc.includes('finalizeApServices') && apSrc.includes('ap_svc'));
     assert.ok(shellSrc.includes('ap_svc'));

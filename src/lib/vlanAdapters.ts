@@ -1,5 +1,6 @@
 // Switch-model detection (DSA vs swconfig vs none) and VLAN UCI adapters.
 // All ubus calls live outside this module (pure detection + op generation).
+import type { UciSection } from './schemas';
 import {
   SEG_PREFIX, segVlanSection, type PortMode, type UciOp, type VlanRowLike
 } from './segmentsModel';
@@ -34,7 +35,7 @@ const toArr = (v: unknown): string[] =>
 
 export interface VlanAdapter {
   readonly model: SwitchModel;
-  readVlans(networkUci: Record<string, any>): VlanRow[];
+  readVlans(networkUci: Record<string, UciSection>): VlanRow[];
   writeVlanOps(sectionId: string, vlanId: number, ports: Record<string, PortMode>, inv: SwitchInventory): UciOp[];
   deleteVlanOps(sectionId: string): UciOp[];
 }
@@ -45,7 +46,7 @@ export const DsaVlanAdapter: VlanAdapter = {
 
   readVlans(networkUci) {
     const out: VlanRow[] = [];
-    for (const [id, s] of Object.entries<any>(networkUci ?? {})) {
+    for (const [id, s] of Object.entries(networkUci ?? {})) {
       if (s?.['.type'] !== 'bridge-vlan') continue;
       const ports: Record<string, PortMode> = {};
       for (const entry of toArr(s.ports)) {
@@ -89,7 +90,7 @@ export const SwconfigVlanAdapter: VlanAdapter = {
 
   readVlans(networkUci) {
     const out: VlanRow[] = [];
-    for (const [id, s] of Object.entries<any>(networkUci ?? {})) {
+    for (const [id, s] of Object.entries(networkUci ?? {})) {
       if (s?.['.type'] !== 'switch_vlan') continue;
       const ports: Record<string, PortMode> = {};
       for (const entry of toArr(s.ports)) {
@@ -148,11 +149,22 @@ export function getVlanAdapter(model: SwitchModel): VlanAdapter {
   return NoVlanAdapter;
 }
 
+/** The parts of luci-rpc getBoardJSON read here (untrusted: fields unchecked). */
+export interface BoardJsonShape {
+  network?: { lan?: { ports?: unknown } | null } | null;
+  switch?: Record<string, { ports?: unknown } | null> | null;
+}
+
+/** `luci getSwconfigFeatures` reply: switch ports with their CPU flag. */
+export interface SwconfigFeatures {
+  ports?: ({ cpu?: unknown; num?: unknown } | null)[] | null;
+}
+
 /** Detect DSA vs swconfig vs none from luci-rpc.getBoardJSON + UCI network. */
 export function detectSwitchInventory(
-  boardJson: any,
-  networkUci: Record<string, any>,
-  swconfigFeatures?: any
+  boardJson: BoardJsonShape | null | undefined,
+  networkUci: Record<string, UciSection>,
+  swconfigFeatures?: SwconfigFeatures | null
 ): SwitchInventory {
   const mainLanIface = 'lan';
   const lanSec = networkUci?.[mainLanIface] ?? {};
@@ -161,7 +173,7 @@ export function detectSwitchInventory(
 
   // Collect bridge device ports (DSA devices list physical ports in `config device 'br-lan'`)
   let mainLanPorts: string[] = [];
-  for (const [, s] of Object.entries<any>(networkUci ?? {})) {
+  for (const [, s] of Object.entries(networkUci ?? {})) {
     if (s?.['.type'] === 'device' && text(s.name) === bridgeDevice) {
       mainLanPorts = toArr(s.ports);
       break;
@@ -173,8 +185,8 @@ export function detectSwitchInventory(
 
   // Check swconfig first: board.json `switch` key or UCI `switch`/`switch_vlan` sections
   const boardSwitches = boardJson?.switch ? Object.keys(boardJson.switch) : [];
-  const uciSwitchSec = Object.entries<any>(networkUci ?? {}).find(([, s]) => s?.['.type'] === 'switch');
-  const uciSwitchVlans = Object.values<any>(networkUci ?? {}).some((s) => s?.['.type'] === 'switch_vlan');
+  const uciSwitchSec = Object.entries(networkUci ?? {}).find(([, s]) => s?.['.type'] === 'switch');
+  const uciSwitchVlans = Object.values(networkUci ?? {}).some((s) => s?.['.type'] === 'switch_vlan');
 
   if (boardSwitches.length || uciSwitchSec || uciSwitchVlans) {
     const switchName = boardSwitches[0] || text(uciSwitchSec?.[1]?.name) || 'switch0';

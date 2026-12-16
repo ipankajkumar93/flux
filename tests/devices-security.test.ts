@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readSource } from './helpers/source';
 import { createMockRouter, ubusError } from './helpers/mockRouter';
 import {
   loadDevices, loadBlockedByMac, countDeviceControlFlags,
@@ -267,7 +268,7 @@ test('firewall.ts manages fw4 zones, forwarding, offloading defaults, DMZ, port 
     assert.equal(await stageWanZone('vpnc_work', true), true);
     assert.ok(customZoneRouter.uci.firewall.isp_edge.network.includes('vpnc_work'));
 
-    const fwSrc = readFileSync('src/screens/Firewall.svelte', 'utf8');
+    const fwSrc = readSource('src/screens/Firewall.svelte');
     assert.ok(fwSrc.includes('assessFirewallRuleRisk'));
     assert.ok(fwSrc.includes('ruleConfirmOpen'));
     assert.ok(fwSrc.includes('startRollbackConfirm(`Firewall rule'));
@@ -488,8 +489,8 @@ test('Overview status aggregation: loadBlockedByMac, countDeviceControlFlags, Ne
   assert.ok(Object.values<any>(mockFlux).some((s) => s?.['.type'] === 'bw_limit' && s?.enabled === '1'));
 
   // Overview screen contract checks
-  const mapSrc = readFileSync('src/screens/NetworkMap.svelte', 'utf8');
-  assert.ok(mapSrc.includes('<h2>Connected Devices'));
+  const mapSrc = readSource('src/screens/NetworkMap.svelte');
+  assert.match(mapSrc, /<h2>\s*Connected Devices/);
   assert.ok(mapSrc.includes('class="cnt-pill"'));
   assert.ok(!mapSrc.includes('Connected Clients'));
   assert.ok(mapSrc.includes('getDeviceStatusBadges'));

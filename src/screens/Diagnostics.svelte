@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorText } from '../lib/errors';
   import { DIAG_TARGETS, TIMEOUT_MS } from '../lib/defaults';
   import { pageMeta } from '../lib/stores';
   import Help from '../components/Help.svelte';
@@ -77,7 +78,7 @@
       };
       const spec = cmdMap[tool];
       let r: ExecResult | null = null;
-      let lastErr: any = null;
+      let lastErr: unknown = null;
       for (const cmd of spec.cmds) {
         try {
           // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","file","exec",{"command":"/bin/ping","params":["-c","4","-w","6","openwrt.org"]}]}'
@@ -90,9 +91,9 @@
       if (!r) throw lastErr ?? new Error('Tool not installed or not permitted in rpcd ACL');
       exitCode = r.code ?? -1; // no exit status is not success
       output = [r.stdout, r.stderr].filter(Boolean).join('\n').trim() || 'Completed with no output.';
-    } catch (e: any) {
+    } catch (e) {
       exitCode = 1;
-      output = `Could not run ${tool}: ${e?.message || 'command unavailable'}`;
+      output = `Could not run ${tool}: ${errorText(e, 'command unavailable')}`;
       toast(`${tool} failed`, 'error');
     } finally {
       busy = false;
@@ -131,7 +132,7 @@
               <button class="btn primary" type="button" on:click={run} disabled={busy || !target.trim()}>{busy ? 'Running…' : meta.cta}</button>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap">
-              {#each meta.presets as p}
+              {#each meta.presets as p, ki (ki)}
                 <button class="btn sm" type="button" disabled={busy} on:click={() => (target = p)}>{p}</button>
               {/each}
             </div>

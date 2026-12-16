@@ -44,13 +44,13 @@
       </div>
       <svg class="port-socket" viewBox="0 0 46 40" aria-hidden="true">
         <rect x="2" y="2" width="42" height="36" rx="7" fill="var(--bg)" stroke="currentColor" stroke-width="2" />
-        {#each [11, 15.8, 20.6, 25.4, 30.2, 35] as px}
+        {#each [11, 15.8, 20.6, 25.4, 30.2, 35] as px, ki (ki)}
           <rect x={px} y="6" width="2.2" height="8" rx="1" fill={p.up ? 'var(--warn)' : 'var(--line)'} />
         {/each}
         <rect x="11" y="21" width="24" height="11" rx="2.5" fill="var(--panel-2)" stroke="var(--line)" stroke-width="1" />
       </svg>
       <div class="port-bars" aria-hidden="true">
-        {#each [0, 1, 2, 3, 4] as bi}
+        {#each [0, 1, 2, 3, 4] as bi, ki (ki)}
           <i class:on={bi < tier.bars} style="height:{3.5 + bi * 1.5}px"></i>
         {/each}
       </div>
@@ -81,7 +81,7 @@
         <span class="l">Connected device MAC{sp.learnedMacs.length > 1 ? 's' : ''}</span>
         <span class="r mono" style="flex-direction:column;align-items:flex-end;gap:2px">
           {#if sp.learnedMacs.length}
-            {#each sp.learnedMacs as lm}<span>{labelForMac(lm)}</span>{/each}
+            {#each sp.learnedMacs as lm, ki (ki)}<span>{labelForMac(lm)}</span>{/each}
           {:else}
             <span class="hint">{sp.up ? 'None learned yet' : 'Port disconnected'}</span>
           {/if}

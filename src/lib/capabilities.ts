@@ -64,7 +64,7 @@ async function statExists(paths: string[]): Promise<boolean> {
 }
 
 export async function probeCapabilities(): Promise<Capabilities> {
-  let objects: Record<string, Record<string, unknown>> = {};
+  let objects: Record<string, Record<string, unknown>>;
   try {
     objects = await listObjects('*');
   } catch {

@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readSource } from './helpers/source';
 import { get } from 'svelte/store';
 import { runDoctor, doctorState, issueCounts, DOCTOR_CACHE_MS, type Finding } from '../src/lib/doctor';
 import { createMockRouter, ubusError } from './helpers/mockRouter';
@@ -83,12 +84,12 @@ test('runDoctor reports a crit WAN and clears loading when the router errors', a
 });
 
 test('Overview: Security and Health share one grid cell; Health shows audit counts + Doctor status', () => {
-  const nm = read('src/screens/NetworkMap.svelte');
+  const nm = readSource('src/screens/NetworkMap.svelte');
   assert.match(nm, /<div class="hcard-pair">[\s\S]*class="hcard hcard-half"[\s\S]*class="hcard hcard-half hcard-static"/);
   assert.match(nm, /<span class="hcard-ic tone-lime"><Icon name="i-diag" size=\{18\} \/><\/span>\s*<span class="hcard-title">Health<\/span>/, 'same icon as Diagnostics & Logs');
   for (const label of ['Routers scanned', 'Findings', 'Critical', 'Out-of-sync APs']) assert.ok(nm.includes(`<span>${label}</span>`), label);
-  assert.match(nm, /on:click=\{\(\) => go\('health'\)\}/);
-  assert.match(nm, /on:click=\{\(\) => go\('doctor'\)\}/);
+  assert.match(nm, /on:?click=\{\(\) => go\('health'\)\}/);
+  assert.match(nm, /on:?click=\{\(\) => go\('doctor'\)\}/);
   assert.match(nm, /runDoctor\(DOCTOR_CACHE_MS, \{ allowPublicIpLookup: false \}\)/, 'Overview uses the cached Doctor result, no ipify call');
   assert.doesNotMatch(nm, /runFleetConfigAudit/, 'Overview never starts its own fleet scan (Shell does)');
   assert.match(read('src/lib/nav.ts'), /id: 'hub-diag', label: 'Diagnostics & Logs', icon: 'i-diag', tone: 'lime'/);
@@ -137,9 +138,9 @@ test('Doctor page: opening runs without the public-IP lookup; Re-run allows it',
 });
 
 test('Security card footer and Health card copy', () => {
-  const nm = read('src/screens/NetworkMap.svelte');
+  const nm = readSource('src/screens/NetworkMap.svelte');
   assert.match(nm, /<span class="hl-doc-k">Network Doctor<\/span>/);
-  for (const l of ['Blocked', 'Paused', 'Parental', 'Limited']) assert.match(nm, new RegExp(`<b class="mono">\\{flagSummary\\.\\w+\\}</b>${l}</span>`), l);
+  for (const l of ['Blocked', 'Paused', 'Parental', 'Limited']) assert.match(nm, new RegExp(`<b class="mono">\\{flagSummary\\.\\w+\\}</b>${l}\\s*</span>`), l);
   const css = read('src/app.css');
   assert.match(css, /\.sec-body\{[^}]*margin:auto 0\}/, 'session figures sit in the middle of the free space');
   assert.match(css, /\.hl-row\{[^}]*font-weight:700/, 'Health labels bold');

@@ -37,7 +37,13 @@
     }
   }
 
-  $: if ($rebootingState.active && !timer) {
+  $: onRebootingChange($rebootingState.active);
+  function onRebootingChange(active: boolean) {
+    if (!active) {
+      if (timer) stop();
+      return;
+    }
+    if (timer) return;
     elapsed = 0;
     timer = setInterval(async () => {
       elapsed = Math.max(0, Math.floor((Date.now() - $rebootingState.startedAt) / 1000));
@@ -56,8 +62,6 @@
         probing = false;
       }
     }, POLL_MS.rebootProbe);
-  } else if (!$rebootingState.active && timer) {
-    stop();
   }
 
   function stop() {

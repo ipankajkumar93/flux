@@ -1,0 +1,92 @@
+<script lang="ts">
+  // Friendly name and static IP (DHCP reservation) of the inspected device; Enter saves.
+  import { EXAMPLE } from '../../lib/defaults';
+  import type { FleetDeviceRow } from '../../lib/fleet';
+
+  interface Props {
+    row: FleetDeviceRow;
+    draftName: string;
+    draftIp: string;
+    busy: boolean;
+    gateOk: boolean;
+    onRename: () => void;
+    onReserve: () => void;
+    onUnreserve: () => void;
+  }
+  let {
+    row,
+    draftName = $bindable(),
+    draftIp = $bindable(),
+    busy,
+    gateOk,
+    onRename,
+    onReserve,
+    onUnreserve
+  }: Props = $props();
+
+  const ipUnchanged = $derived(draftIp.trim() === (row.reservedIp || ''));
+</script>
+
+<div class="panel" style="box-shadow:none">
+  <div class="panel-b" style="padding:14px;display:grid;gap:12px">
+    <div>
+      <label class="hint" for="dr-name" style="display:block;margin-bottom:5px">Friendly name</label>
+      <div style="display:flex;gap:6px">
+        <input
+          id="dr-name"
+          type="text"
+          bind:value={draftName}
+          placeholder="Device name"
+          style="flex:1;min-width:0"
+          onkeydown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              onRename();
+            }
+          }}
+        />
+        <button class="btn sm" type="button" onclick={onRename} disabled={busy || !gateOk}>Save</button>
+      </div>
+    </div>
+
+    <div>
+      <label class="hint" for="dr-ip" style="display:block;margin-bottom:5px">Static IP address</label>
+      <div style="display:flex;gap:6px">
+        <input
+          id="dr-ip"
+          type="text"
+          class="mono"
+          bind:value={draftIp}
+          placeholder={EXAMPLE.hostIp}
+          style="flex:1;min-width:0"
+          onkeydown={(e) => {
+            if (e.key === 'Enter' && !ipUnchanged) {
+              e.preventDefault();
+              onReserve();
+            }
+          }}
+        />
+        <button
+          class="btn sm primary"
+          style="min-width:auto;padding:0 12px"
+          type="button"
+          onclick={onReserve}
+          disabled={busy || !gateOk || ipUnchanged}
+        >
+          Save
+        </button>
+      </div>
+      {#if row.reserveId}
+        <button
+          class="btn sm danger"
+          style="width:100%;margin-top:8px"
+          type="button"
+          onclick={onUnreserve}
+          disabled={busy || !gateOk}
+        >
+          Delete static IP ({row.reservedIp})
+        </button>
+      {/if}
+    </div>
+  </div>
+</div>

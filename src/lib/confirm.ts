@@ -10,6 +10,7 @@ import { toast } from './toast';
 import { MOCK_ENABLED } from './mockUbus';
 import { splitHandoff, withHandoff } from './handoff';
 import { t } from './i18n';
+import { errorText, errorCode } from './errors';
 
 export type ConfirmLifecycle =
   | 'idle'
@@ -89,8 +90,8 @@ async function clearRestoredStaging(client: UbusClient, configs: string[]): Prom
  * `uci confirm` found nothing pending, i.e. the router's rollback timer already restored the old
  * config. 25.12.6 answers NO_DATA (5), verified on hardware; NOT_FOUND (4) is accepted too.
  */
-export function isAlreadyRolledBack(e: any): boolean {
-  return e?.code === 5 || e?.code === 4;
+export function isAlreadyRolledBack(e: unknown): boolean {
+  return errorCode(e) === 5 || errorCode(e) === 4;
 }
 
 /** Configs a rollback window covers: the caller's list, else what the client last applied. */
@@ -111,14 +112,14 @@ async function settlePreviousConfirm(prev: PendingConfirm): Promise<void> {
   }
   try {
     await prev.client.uciConfirm();
-  } catch (e: any) {
+  } catch (e) {
     if (isAlreadyRolledBack(e)) {
       await clearRestoredStaging(prev.client, prev.configs);
       toast(`${name} was not kept: its confirmation window had already run out and the router restored the previous settings.`, 'warning', 6000);
       prev.revert?.();
       return;
     }
-    toast.error(`${name} could not be confirmed (${e?.message || 'router error'}); the router will restore the previous settings.`);
+    toast.error(`${name} could not be confirmed (${errorText(e, 'router error')}); the router will restore the previous settings.`);
     return;
   }
   toast(`${name} kept: the router was still reachable when you started another change.`, 'info', 5000);
@@ -289,7 +290,7 @@ async function keepRun(runId: number) {
   const configs = activeConfigs;
   try {
     await client.uciConfirm();
-  } catch (e: any) {
+  } catch (e) {
     if (runId !== activeRunId) return;
     if (isAlreadyRolledBack(e)) {
       // Never report "kept" for a change the router already reverted.
@@ -305,7 +306,7 @@ async function keepRun(runId: number) {
     // Still pending on the router: keep the dialog (and its countdown) open so the user can
     // retry Keep or press Revert; the router auto-reverts if nothing else happens.
     confirmState.update((s) => ({ ...s, probing: false, lifecycle: 'failed' }));
-    toast.error(e?.message || 'Could not confirm configuration changes with the router. Try Keep again or Revert.');
+    toast.error(errorText(e, 'Could not confirm configuration changes with the router. Try Keep again or Revert.'));
     return;
   }
   if (runId !== activeRunId) return;
@@ -406,7 +407,7 @@ export async function applyWithVerifiedConfirm(
 
   try {
     await client.uciConfirm();
-  } catch (e: any) {
+  } catch (e) {
     // NO_DATA (5): rollback already expired/was not armed. Anything else: surface it.
     if (isAlreadyRolledBack(e)) {
       throw new RollbackPendingError('The change could not be confirmed in time and was rolled back.');

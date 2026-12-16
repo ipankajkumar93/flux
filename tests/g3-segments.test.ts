@@ -14,7 +14,11 @@ import { ensureNoOtherStagedChanges, loadSegmentsSnapshot } from '../src/lib/seg
 import { portTier } from '../src/lib/portView';
 import { createMockRouter, ubusError } from './helpers/mockRouter';
 
+import { readSource } from './helpers/source';
+
 const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+// The wizard is split (U-R5d): read it with its parts and the lib files that took its logic.
+const readWizard = () => readSource('src/components/SegmentWizard.svelte');
 
 const seg: Segment = {
   slug: 'cams',
@@ -74,7 +78,7 @@ test('C-44 ensureNoOtherStagedChanges refuses when anything is staged, passes wh
 });
 
 test('C-44 segment actions use the staged-changes guard instead of a silent revert', () => {
-  const screen = read('src/screens/Segments.svelte');
+  const screen = readSource('src/screens/Segments.svelte');
   const mig = read('src/components/SegmentMigrationModal.svelte');
   assert.match(screen, /ensureNoOtherStagedChanges\(\)/);
   assert.match(mig, /ensureNoOtherStagedChanges\(\)/);
@@ -86,8 +90,10 @@ test('C-44 segment actions use the staged-changes guard instead of a silent reve
 
 // C-45: onRevert refreshes the list.
 test('C-45 delete onRevert refreshes the segment list', () => {
-  const screen = read('src/screens/Segments.svelte');
-  assert.match(screen, /Segment removal reverted automatically\.'\);\s*void refresh\(\)/);
+  const screen = readSource('src/screens/Segments.svelte');
+  assert.match(screen, /Segment removal reverted automatically\.'\);\s*onChanged\(\)/);
+  assert.match(screen, /const refreshLater = \(\) => void refresh\(\);/);
+  assert.match(screen, /deleteSegment\(deleteTarget, refreshLater\)/);
 });
 
 // C-46: runtime subnets (DHCP WAN etc.) count for overlap checks.
@@ -124,7 +130,7 @@ test('C-46 snapshot exposes ifaceDump and the wizard passes it through', async (
   } finally {
     router.restore();
   }
-  const wiz = read('src/components/SegmentWizard.svelte');
+  const wiz = readWizard();
   assert.match(wiz, /suggestFreeSubnet\(snapshot\.uci, oct, snapshot\.ifaceDump\)/);
   assert.match(wiz, /ifaceDump: \w+\.ifaceDump/);
 });
@@ -187,10 +193,10 @@ test('C-47 removed SSIDs and now-unwanted firewall sections are still deleted', 
 
 // C-48: ops come from a fresh read, not the page-open snapshot.
 test('C-48 repair/delete/return-ports and the wizard re-read the router before staging', () => {
-  const screen = read('src/screens/Segments.svelte');
-  const wiz = read('src/components/SegmentWizard.svelte');
-  assert.ok((screen.match(/await loadSegmentsSnapshot\(/g) ?? []).length >= 4, 'refresh + 3 actions re-read');
-  assert.match(wiz, /await loadSegmentsSnapshot\(/);
+  const screen = readSource('src/screens/Segments.svelte');
+  const wiz = readWizard();
+  assert.ok((screen.match(/await (deps\.)?loadSegmentsSnapshot\(/g) ?? []).length >= 4, 'refresh + 3 actions re-read');
+  assert.match(wiz, /await (deps\.)?loadSegmentsSnapshot\(/);
 });
 
 // C-49: editing the segment you are connected through, same VLAN.

@@ -100,7 +100,7 @@ test('LAN and WAN pick upstream DNS with the same preset picker', () => {
   assert.equal(dnsPresetId(false, '1.1.1.1'), 'custom');
   assert.equal(dnsPresetId(false, ''), 'custom');
   assert.deepEqual(splitDnsServers(' 9.9.9.9;149.112.112.112 '), ['9.9.9.9', '149.112.112.112']);
-  assert.match(read('src/screens/Lan.svelte'), /<DnsPresetPicker bind:useIsp=\{dnsUseIsp\} bind:servers=\{dnsServersTxt\}/);
+  assert.match(read('src/screens/Lan.svelte'), /<DnsPresetPicker\s+bind:useIsp=\{dnsUseIsp\}\s+bind:servers=\{dnsServersTxt\}/);
   const wan = read('src/screens/Wan.svelte');
   assert.match(wan, /bind:useIsp=\{cfg\.peerdns\}/);
   // C-15 moved the WAN checks into the lib; the screen uses them.
@@ -115,7 +115,7 @@ test('Devices: one 10 s auto-refresh (no 5 s poll option); the sign-in banner is
   const dev = read('src/screens/Devices.svelte');
   assert.doesNotMatch(dev, /5s poll|fastPoll|FLEET_FAST_POLL_MS/);
   assert.match(dev, /intervalMs=\{FLEET_DEFAULT_POLL_MS\}/);
-  assert.match(dev, /class="caution" style="[^"]*align-items:center[^"]*">\s*<span><b>\{unauthenticatedIps\.length\} beacon/);
+  assert.match(dev, /class="caution"\s+style="[^"]*align-items:center[^"]*"\s*>\s*<span\s*>\s*<b>\{unauthenticatedIps\.length\} beacon/);
 });
 
 test('ask(): plugins confirm in the shared popup; cancel, replacement and the checkbox resolve correctly', async () => {

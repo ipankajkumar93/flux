@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readSource } from './helpers/source';
 import { getDeviceCounters } from '../src/lib/net';
 import { mockCall } from '../src/lib/mockUbus';
 import { createMockRouter, ubusError } from './helpers/mockRouter';
@@ -54,8 +55,8 @@ test('WanSpeedGraph is built so it cannot hang the tab', () => {
 });
 
 test('Overview Speed card: graph + live numbers + badge, and no per-refresh full device dump', () => {
-  const src = read('src/screens/NetworkMap.svelte');
-  assert.match(src, /<WanSpeedGraph device=\{wan\?\.up \? \(wan\?\.device \|\| ''\) : ''\} bind:down=\{wanDownMbps\} bind:up=\{wanUpMbps\}/);
+  const src = readSource('src/screens/NetworkMap.svelte');
+  assert.match(src, /<WanSpeedGraph\s+device=\{wan\?\.up \? \(?wan\?\.device \|\| ''\)? : ''\}\s+bind:down=\{wanDownMbps\}\s+bind:up=\{wanUpMbps\}/);
   assert.match(src, /<AutoRefreshBadge intervalMs=\{WAN_SAMPLE_MS\} prefix="Live"/);
   assert.match(src, /wanDownMbps != null \? wanDownMbps\.toFixed\(1\)/, 'download number kept');
   assert.match(src, /wanUpMbps != null \? wanUpMbps\.toFixed\(1\)/, 'upload number kept');
@@ -71,8 +72,8 @@ test('auto-refresh indicators: Mesh card, Software update check, Live Monitor ti
   assert.match(mesh, /if \(!background\) setHTML\(loading\(/, 'no loading placeholder on background refresh');
   assert.match(mesh, /if \(isInteracting\(\)\) return;/, 'skips while the user is interacting');
   assert.equal(JSON.parse(read('public/plugins/index.json')).v, 14, 'plugin cache-buster bumped');
-  assert.match(read('src/screens/Software.svelte'), /<AutoRefreshBadge prefix="Auto-check" intervalMs=\{AUTO_UPDATE_INTERVAL_MS\}/);
-  assert.match(read('src/screens/TrafficMonitor.svelte'), /lastSampleAt = Date\.now\(\);/);
+  assert.match(read('src/screens/Software.svelte'), /<AutoRefreshBadge\s+prefix="Auto-check"\s+intervalMs=\{AUTO_UPDATE_INTERVAL_MS\}/);
+  assert.match(readSource('src/screens/TrafficMonitor.svelte'), /lastSampleAt = Date\.now\(\);/);
 });
 
 test('auto-refresh badges count down from their interval to 0 and restart on each refresh', async () => {
@@ -90,7 +91,7 @@ test('auto-refresh badges count down from their interval to 0 and restart on eac
   assert.match(badge, /export let intervalMs = 0;/);
   // Every screen badge passes an interval (shared with its timer), so it counts down.
   for (const f of ['Beacons', 'Devices', 'NetworkMap', 'SystemLog', 'Software', 'TrafficMonitor']) {
-    const src = read(`src/screens/${f}.svelte`);
+    const src = readSource(`src/screens/${f}.svelte`);
     for (const m of src.matchAll(/<AutoRefreshBadge\s([\s\S]*?)\/>/g)) {
       if (/prefix="Code rotates"/.test(m[1])) continue; // shows its own countdown label
       assert.match(m[1], /intervalMs=\{[^}]*\b[A-Z][A-Z_]{2,}\b[^}]*\}/, `${f}: badge uses a named interval constant`);

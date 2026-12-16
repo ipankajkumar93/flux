@@ -1,0 +1,71 @@
+<script lang="ts">
+  // Sign in to every beacon that is not signed in yet, optionally followed by Fix All.
+  import Modal from '../Modal.svelte';
+  import PasswordInput from '../PasswordInput.svelte';
+
+  interface Props {
+    open: boolean;
+    fixAfter: boolean;
+    busy: boolean;
+    remaining: number;
+    canSkip: boolean;
+    user: string;
+    pass: string;
+    onCancel: () => void;
+    onSkip: () => void;
+    onSubmit: () => void;
+  }
+  let {
+    open,
+    fixAfter,
+    busy,
+    remaining,
+    canSkip,
+    user = $bindable(),
+    pass = $bindable(),
+    onCancel,
+    onSkip,
+    onSubmit
+  }: Props = $props();
+</script>
+
+<Modal
+  {open}
+  title={fixAfter ? 'Sign in to all beacons before Fix All' : 'Sign in to all beacons'}
+  {busy}
+  onCancel={() => {
+    if (!busy) onCancel();
+  }}
+>
+  <p class="hint" style="margin:0 0 12px">
+    Enter credentials shared by your beacons ({remaining} remaining). Any beacon with a different password will be marked
+    <b>Sign in failed</b> cleanly and skipped.
+  </p>
+  <div style="display:grid;gap:12px">
+    <div>
+      <label class="hint" for="ch-signin-user" style="display:block;margin-bottom:4px">Username</label>
+      <input id="ch-signin-user" type="text" bind:value={user} style="width:100%" autocomplete="username" />
+    </div>
+    <div>
+      <label class="hint" for="ch-signin-pass" style="display:block;margin-bottom:4px">Password</label>
+      <PasswordInput
+        id="ch-signin-pass"
+        bind:value={pass}
+        placeholder="Beacon password"
+        style="width:100%"
+        autocomplete="current-password"
+      />
+    </div>
+  </div>
+  <div slot="actions" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;width:100%">
+    {#if fixAfter && canSkip}
+      <button class="btn sm" type="button" disabled={busy} onclick={onSkip}>
+        Skip unsigned-in &amp; Fix Signed-In
+      </button>
+    {/if}
+    <button class="btn" type="button" disabled={busy} onclick={onCancel}>Cancel</button>
+    <button class="btn primary" type="button" disabled={busy || !user.trim() || !pass} onclick={onSubmit}>
+      {busy ? 'Signing in…' : fixAfter ? 'Sign In & Fix All' : 'Sign In All'}
+    </button>
+  </div>
+</Modal>

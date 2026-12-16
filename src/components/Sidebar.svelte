@@ -50,10 +50,10 @@
 
 <nav bind:this={navEl} class="sidebar has-glider" class:open aria-label="Main navigation">
   <span bind:this={gliderEl} class="nav-glider" aria-hidden="true"></span>
-  {#each groups as group}
+  {#each groups as group, ki (ki)}
     <div class="nav-label">{group.label}</div>
     <div class="nav-group">
-      {#each group.items as item}
+      {#each group.items as item, ki (ki)}
         <button
           class="nav-item"
           class:active={isActive(item, $route)}

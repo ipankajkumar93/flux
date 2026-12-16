@@ -132,7 +132,7 @@
     <div style="overflow-x:auto"><table class="clients">
       <thead><tr><th>Interface</th><th>Destination</th><th>Gateway</th></tr></thead>
       <tbody>
-        {#each routes as r}<tr style="cursor:default"><td><b>{r.iface}</b></td><td class="mono">{r.target}</td><td class="mono">{r.gateway}</td></tr>{/each}
+        {#each routes as r, ki (ki)}<tr style="cursor:default"><td><b>{r.iface}</b></td><td class="mono">{r.target}</td><td class="mono">{r.gateway}</td></tr>{/each}
         {#if !routes.length}<tr><td colspan="3" style="color:var(--muted);padding:18px">No active routes.</td></tr>{/if}
       </tbody>
     </table></div>
@@ -142,7 +142,7 @@
     <div style="overflow-x:auto"><table class="clients">
       <thead><tr><th>IP Address</th><th>MAC Address</th><th>Interface</th><th>State</th></tr></thead>
       <tbody>
-        {#each arpRows as a}<tr style="cursor:default"><td class="mono">{a.ip}</td><td class="mono">{a.mac}</td><td class="mono">{a.dev}</td><td class="mono hint">{a.flags === '0x0' ? 'incomplete' : 'reachable'}</td></tr>{/each}
+        {#each arpRows as a, ki (ki)}<tr style="cursor:default"><td class="mono">{a.ip}</td><td class="mono">{a.mac}</td><td class="mono">{a.dev}</td><td class="mono hint">{a.flags === '0x0' ? 'incomplete' : 'reachable'}</td></tr>{/each}
         {#if !arpRows.length}<tr><td colspan="4" style="color:var(--muted);padding:18px">ARP table empty.</td></tr>{/if}
       </tbody>
     </table></div>
@@ -173,7 +173,7 @@
       <div class="panel-b" style="color:var(--crit)">{error}</div>
     {:else if tab === 'syslog'}
       <div class="logbox" bind:this={listEl}>
-        {#each filtered as e}
+        {#each filtered as e, ki (ki)}
           <div class="logrow">
             <span class="lt mono">{formatClock(logTimeMs(e.time))}</span>
             <span class="lvchip {logLevelClass(e.priority)}">{LOG_LEVELS[e.priority] ?? '—'}</span>
@@ -187,7 +187,7 @@
       </div>
     {:else}
       <div class="logbox">
-        {#each filteredDmesg as line}
+        {#each filteredDmesg as line, ki (ki)}
           <div class="logrow"><span class="lm mono">{line}</span></div>
         {/each}
         {#if !filteredDmesg.length}<div class="logrow" style="color:var(--muted)">No kernel log entries match.</div>{/if}

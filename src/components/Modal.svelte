@@ -24,7 +24,12 @@
   $: if (!open) typed = '';
   $: canConfirm = !busy && !confirmDisabled && (!requireText || typed.trim() === requireText);
 
-  $: if (open && !wasOpen) {
+  $: onOpenChange(open);
+  function onOpenChange(isOpen: boolean) {
+    if (!isOpen || wasOpen) {
+      wasOpen = isOpen;
+      return;
+    }
     wasOpen = true;
     void tick().then(() => {
       if (!dlg) return;
@@ -33,8 +38,6 @@
         dlg.querySelector<HTMLElement>(danger ? 'button:first-of-type' : 'button.primary, button.danger');
       target?.focus({ preventScroll: true });
     });
-  } else if (!open && wasOpen) {
-    wasOpen = false;
   }
 
   function onKey(e: KeyboardEvent) {

@@ -1,0 +1,153 @@
+<script lang="ts">
+  // Wireless → All Bands: create a Wi-Fi name on every band; WifiSharedList edits / shares / deletes those that are.
+  // Each change is applied under the page's rollback confirm (`onApplied`).
+  import Help from '../Help.svelte';
+  import PasswordInput from '../PasswordInput.svelte';
+  import { session } from '../../lib/stores';
+  import { toast } from '../../lib/toast';
+  import { isSsidValid } from '../../lib/validate';
+  import { ENC_OPTIONS, addSharedSsidAcrossRadios, keyProblem, pwStrength, type WifiRadio } from '../../lib/wireless';
+  import { collidingBands } from '../../lib/wirelessView';
+  import WifiSharedList from './WifiSharedList.svelte';
+
+  interface Props {
+    radios: WifiRadio[];
+    managedByGateway: boolean;
+    busy: boolean;
+    /** Re-read, optionally check that every band broadcasts, and start the rollback confirm. */
+    onApplied: (label: string, verify: boolean) => Promise<void>;
+  }
+
+  let { radios, managedByGateway, busy = $bindable(), onApplied }: Props = $props();
+
+  // Create new all-band SSID form (always dedicated to creating, never overwrites existing SSIDs)
+  let syncSsid = $state('');
+  let syncEnc = $state('sae-mixed');
+  let syncKey = $state('');
+
+  const has6Ghz = $derived(radios.some((rr) => rr.band === '6'));
+  const syncStrength = $derived(pwStrength(syncKey));
+  const syncTrim = $derived(syncSsid.trim());
+  const colliding = $derived(collidingBands(radios, syncTrim));
+  const syncCanCreate = $derived(isSsidValid(syncTrim) && !keyProblem(syncEnc, syncKey) && colliding.length === 0);
+  const bandList = $derived(radios.map((rr) => rr.bandLabel));
+
+  /** Unsaved-changes guard: a half-typed new all-band network. */
+  export const isDirty = () => Boolean(syncSsid.trim() || syncKey);
+
+  export function resetCreateShared() {
+    syncSsid = '';
+    syncEnc = 'sae-mixed';
+    syncKey = '';
+  }
+
+  export async function createShared(): Promise<boolean> {
+    if (!isSsidValid(syncTrim)) {
+      toast('Wi-Fi name must be 1–32 bytes', 'error');
+      return false;
+    }
+    const bad = keyProblem(syncEnc, syncKey);
+    if (bad) {
+      toast(bad, 'error');
+      return false;
+    }
+    busy = true;
+    try {
+      await addSharedSsidAcrossRadios(radios, syncTrim, syncEnc, syncKey);
+      const createdName = syncTrim;
+      resetCreateShared();
+      await onApplied(`Created "${createdName}" on all bands`, true);
+      return true;
+    } catch (e: unknown) {
+      toast((e instanceof Error && e.message) || 'Could not create Wi-Fi across all bands', 'error');
+      return false;
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+{#if !managedByGateway}
+  <div class="panel" style="max-width:820px;margin-bottom:16px">
+    <div class="panel-h">
+      <h2>Add Unified Wi-Fi (All Bands)</h2>
+      <span class="sub">{bandList.join(' + ')}</span>
+    </div>
+    <div class="panel-b">
+      <p class="hint" style="margin:0 0 12px">
+        Add a new Wi-Fi network broadcast simultaneously on {bandList.join(', ')}. Existing per-band SSIDs stay
+        untouched.
+      </p>
+
+      <div class="form-row">
+        <div class="lbl">
+          Network name (SSID)<Help text="New shared Wi-Fi name broadcast on every band (1–32 bytes)." />
+        </div>
+        <div class="ctl" style="flex-direction:column;align-items:flex-start;gap:6px">
+          <input
+            type="text"
+            bind:value={syncSsid}
+            placeholder="e.g. Home-WiFi"
+            style="width:min(300px,100%);min-width:0"
+            disabled={$session.readOnly}
+          />
+          {#if colliding.length}
+            <span class="hint" style="color:var(--warn)">
+              "{syncTrim}" already exists on {colliding.join(' &amp; ')} — choose another name or edit it below.
+            </span>
+          {/if}
+        </div>
+      </div>
+
+      <div class="form-row">
+        <div class="lbl">
+          Security<Help text="WPA3 or WPA2/WPA3 is recommended. Modern devices on 6 GHz require WPA3." />
+        </div>
+        <div class="ctl">
+          <select bind:value={syncEnc} disabled={$session.readOnly}>
+            {#each ENC_OPTIONS as o (o.v)}<option value={o.v}>{o.label}</option>{/each}
+          </select>
+          {#if has6Ghz && syncEnc !== 'sae' && syncEnc !== 'owe' && syncEnc !== 'none'}
+            <span class="hint">6 GHz will use WPA3-SAE automatically.</span>
+          {/if}
+          {#if has6Ghz && syncEnc === 'none'}
+            <span class="hint">6 GHz will use OWE (open network) automatically.</span>
+          {/if}
+        </div>
+      </div>
+
+      {#if syncEnc !== 'none' && syncEnc !== 'owe'}
+        <div class="form-row">
+          <div class="lbl">
+            Password<Help text="Use at least 12 characters with uppercase, lowercase, number, and special character." />
+          </div>
+          <div class="ctl" style="align-items:flex-start">
+            <PasswordInput
+              bind:value={syncKey}
+              policy={true}
+              placeholder="Minimum 12 characters"
+              style="width:min(300px,100%);min-width:0"
+              disabled={Boolean($session.readOnly)}
+            />
+            {#if syncKey}<span class="strength" style="color:{syncStrength.color};margin-top:10px">
+                {syncStrength.label}
+              </span>{/if}
+          </div>
+        </div>
+      {/if}
+
+      {#if !$session.readOnly}
+        <div class="form-actions">
+          <button class="btn" type="button" onclick={resetCreateShared} disabled={(!syncSsid && !syncKey) || busy}>
+            Clear
+          </button>
+          <button class="btn primary" type="button" onclick={createShared} disabled={!syncCanCreate || busy}>
+            {busy ? 'Creating…' : 'Create on all bands'}
+          </button>
+        </div>
+      {/if}
+    </div>
+  </div>
+{/if}
+
+<WifiSharedList {radios} {managedByGateway} bind:busy {onApplied} />

@@ -14,6 +14,7 @@ import { MOCK_ENABLED, mockCall } from './mockUbus';
 import { splitHandoff } from './handoff';
 import { t } from './i18n';
 import { session, reloginRequired, routerReachable, stagedCount, externalUciConfigs, rebootingState } from './stores';
+import { errorText, errorName } from './errors';
 
 const SESSION_KEY = 'flux-session';
 const DEFAULT_TIMEOUT_MS: number = TIMEOUT_MS.call;
@@ -80,9 +81,9 @@ function syncKeepAlive() {
   }, POLL_MS.sessionKeepAlive);
 }
 
-function detectReadOnly(acls: Record<string, any> | undefined): boolean {
+function detectReadOnly(acls: Record<string, unknown> | undefined): boolean {
   if (!acls || typeof acls !== 'object') return false;
-  const groups = acls['access-group'];
+  const groups = acls['access-group'] as Record<string, unknown> | null | undefined;
   if (groups && typeof groups === 'object') {
     const hasAdminWrite = Array.isArray(groups.flux) && groups.flux.includes('write');
     if (hasAdminWrite) return false;
@@ -91,7 +92,7 @@ function detectReadOnly(acls: Record<string, any> | undefined): boolean {
       if (!hasAnyWrite) return true;
     }
   }
-  const ubusAcl = acls.ubus;
+  const ubusAcl = acls.ubus as Record<string, unknown> | null | undefined;
   if (ubusAcl && typeof ubusAcl === 'object' && Object.keys(ubusAcl).length > 0) {
     const uciMethods = ubusAcl.uci;
     if (Array.isArray(uciMethods) && !uciMethods.includes('apply') && !uciMethods.includes('set')) {
@@ -110,7 +111,7 @@ export async function restoreSession(): Promise<string | null> {
   try {
     await call('session', 'access', {});
     try {
-      const info = await call<{ values?: { username?: string }; acls?: Record<string, any> }>('session', 'get', {});
+      const info = await call<{ values?: { username?: string }; acls?: Record<string, unknown> }>('session', 'get', {});
       const readOnly = detectReadOnly(info?.acls);
       const username = info?.values?.username ?? 'root';
       session.set({ username, readOnly });
@@ -166,7 +167,7 @@ function isIdempotentRead(object: string, method: string): boolean {
   return false;
 }
 
-async function fetchJson(payload: unknown, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<any> {
+async function fetchJson(payload: unknown, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<unknown> {
   const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : null;
   try {
@@ -185,17 +186,21 @@ async function fetchJson(payload: unknown, timeoutMs = DEFAULT_TIMEOUT_MS): Prom
       // Something answered, just not rpcd (captive portal, proxy login page): not "unreachable".
       throw new UbusError(-1, 'Unexpected (non-JSON) response from the router. A captive portal or proxy may be in the way.');
     }
-  } catch (e: any) {
+  } catch (e) {
     if (e instanceof UbusError) throw e;
-    const isAbort = e?.name === 'AbortError';
+    const isAbort = errorName(e) === 'AbortError';
     if (!isAbort) routerReachable.set(false);
-    throw new UbusError(isAbort ? 7 : -1, isAbort ? 'Request timed out' : (e?.message || 'Router unreachable'));
+    throw new UbusError(isAbort ? 7 : -1, isAbort ? 'Request timed out' : (errorText(e, 'Router unreachable')));
   } finally {
     if (timer) clearTimeout(timer);
   }
 }
 
-function unwrapRpcReply(json: any): unknown {
+/** A JSON-RPC reply from /ubus (untrusted: fields unchecked). */
+type RpcEnvelope = { error?: { code?: number; message?: string } | null; result?: unknown } | null | undefined;
+
+function unwrapRpcReply(reply: unknown): unknown {
+  const json = reply as RpcEnvelope;
   if (json?.error) {
     throw new UbusError(json.error.code ?? -1, json.error.message ?? 'RPC error');
   }
@@ -267,8 +272,8 @@ export async function callBatch(reqs: BatchReq[], timeoutMs = DEFAULT_TIMEOUT_MS
     return reqs.map((r) => {
       try {
         return { ok: true, data: mockCall(r.object, r.method, r.params ?? {}) };
-      } catch (e: any) {
-        return { ok: false, error: e instanceof UbusError ? e : new UbusError(-1, String(e?.message || e)) };
+      } catch (e) {
+        return { ok: false, error: e instanceof UbusError ? e : new UbusError(-1, errorText(e, String(e))) };
       }
     });
   }
@@ -281,7 +286,7 @@ export async function callBatch(reqs: BatchReq[], timeoutMs = DEFAULT_TIMEOUT_MS
     params: [sessionId, r.object, r.method, r.params ?? {}]
   }));
 
-  const raw = await fetchJson(payload, timeoutMs);
+  const raw = (await fetchJson(payload, timeoutMs)) as RpcEnvelope | RpcEnvelope[];
   const arr = Array.isArray(raw) ? raw : [raw];
   // A single error object for the whole batch (e.g. parse error) fails every call in it.
   if (!Array.isArray(raw) && raw?.error && reqs.length > 1) {
@@ -310,8 +315,8 @@ export async function callBatch(reqs: BatchReq[], timeoutMs = DEFAULT_TIMEOUT_MS
  * position only when it carries no id at all, so a dropped reply can never hand one call another
  * call's data. Exported for tests.
  */
-export function matchBatchReply(arr: any[], id: number, i: number): any {
-  const hit = arr.find((r) => r && typeof r.id === 'number' && r.id === id);
+export function matchBatchReply(arr: unknown[], id: number, i: number): unknown {
+  const hit = (arr as ({ id?: unknown } | null)[]).find((r) => r && typeof r.id === 'number' && r.id === id);
   if (hit) return hit;
   const pos = arr[i];
   return pos && typeof pos === 'object' && !('id' in pos && pos.id != null) ? pos : undefined;
@@ -365,12 +370,12 @@ function sessionStillValid(sid: string): Promise<boolean> {
 /** `ubus list <pattern>` over JSON-RPC: object name -> its methods. */
 export async function listObjects(pattern = '*'): Promise<Record<string, Record<string, unknown>>> {
   if (MOCK_ENABLED) return mockCall('__list__', pattern, {}) as Record<string, Record<string, unknown>>;
-  const json = await fetchJson({
+  const json = (await fetchJson({
     jsonrpc: '2.0',
     id: rpcId++,
     method: 'list',
     params: [sessionId, pattern]
-  });
+  })) as RpcEnvelope;
   if (json?.error) throw new UbusError(json.error.code ?? -1, json.error.message ?? 'RPC error');
   return (json?.result && typeof json.result === 'object' ? json.result : {}) as Record<string, Record<string, unknown>>;
 }
@@ -412,7 +417,7 @@ export async function confirmAdminPassword(password: string): Promise<boolean> {
     { jsonrpc: '2.0', id: rpcId++, method: 'call', params: [NULL_SESSION, 'session', 'login', { username, password, timeout: 10 }] },
     DEFAULT_TIMEOUT_MS
   ).catch(() => null);
-  let ok = false;
+  let ok: boolean;
   try { ok = Boolean((unwrapRpcReply(json) as LoginResult)?.ubus_rpc_session); } catch { ok = false; }
   if (ok) volatileCreds = { username, password };
   return ok;
@@ -431,7 +436,7 @@ export async function login(username: string, password: string): Promise<LoginRe
     volatileCreds = { username: data.data?.username ?? username, password };
     reloginRequired.set(false);
     rebootingState.set({ active: false, startedAt: 0, reason: '' });
-    const readOnly = detectReadOnly(data.acls as Record<string, any>);
+    const readOnly = detectReadOnly(data.acls as Record<string, unknown>);
     session.set({ username: data.data?.username ?? username, readOnly });
     return data;
   } catch (e) {
@@ -588,7 +593,7 @@ export async function findExternalUciChanges(targetConfigs?: string[]): Promise<
 /** `uci changes` could not be read, so edits staged by LuCI or another session may exist. */
 export class ExternalChangesUnknownError extends Error {
   constructor(cause?: unknown) {
-    super(`Could not check for pending changes from LuCI or another session (${(cause as any)?.message || 'router did not answer'}). Try again.`);
+    super(`Could not check for pending changes from LuCI or another session (${errorText(cause, 'router did not answer')}). Try again.`);
     this.name = 'ExternalChangesUnknownError';
   }
 }
@@ -638,7 +643,7 @@ async function discardStaged(): Promise<void> {
 
 function errorCode(e: unknown): number | null {
   if (e instanceof UbusError) return e.code;
-  const code = (e as any)?.code;
+  const code = (e as { code?: unknown } | null)?.code;
   return typeof code === 'number' ? code : null;
 }
 
@@ -919,13 +924,13 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
   const remoteStaged = new Set<string>();
   const remoteRollback = createRollbackTracker();
 
-  async function relayRpc(payload: unknown, timeoutMs = 10_000): Promise<any> {
+  async function relayRpc(payload: unknown, timeoutMs = 10_000): Promise<unknown> {
     const res = await call<{
       ok?: boolean;
       scheme?: 'https' | 'http';
       error?: string;
       https_required?: boolean;
-      response?: any;
+      response?: unknown;
     }>(
       'flux.ap',
       'call',
@@ -990,7 +995,7 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
       method: 'call',
       params: [remoteSession, r.object, r.method, r.params ?? {}]
     }));
-    const raw = await relayRpc(payload, timeoutMs);
+    const raw = (await relayRpc(payload, timeoutMs)) as RpcEnvelope | RpcEnvelope[];
     const arr = Array.isArray(raw) ? raw : [raw];
     if (!Array.isArray(raw) && raw?.error && reqs.length > 1) {
       const e = new UbusError(raw.error.code ?? -1, raw.error.message ?? 'RPC error');
@@ -1001,8 +1006,8 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
       if (item === undefined) return { ok: false, error: new UbusError(-1, 'No reply from the router for this request') };
       try {
         return { ok: true, data: unwrapRpcReply(item) };
-      } catch (e: any) {
-        const uerr = e instanceof UbusError ? e : new UbusError(-1, String(e?.message || e));
+      } catch (e) {
+        const uerr = e instanceof UbusError ? e : new UbusError(-1, errorText(e, String(e)));
         if ((uerr.code === 6 || uerr.code === -32002) && req.object !== 'session' && remoteSession !== NULL_SESSION) {
           remoteSession = NULL_SESSION;
           options.onSessionExpired?.(targetIp);
@@ -1060,7 +1065,7 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
     call: rCall,
     callBatch: rBatch,
     listObjects: async (pattern = '*') => {
-      const json = await relayRpc({ jsonrpc: '2.0', id: remoteRpcId++, method: 'list', params: [remoteSession, pattern] });
+      const json = (await relayRpc({ jsonrpc: '2.0', id: remoteRpcId++, method: 'list', params: [remoteSession, pattern] })) as RpcEnvelope;
       if (json?.error) throw new UbusError(json.error.code ?? -1, json.error.message ?? 'RPC error');
       return (json?.result && typeof json.result === 'object' ? json.result : {}) as Record<string, Record<string, unknown>>;
     },
@@ -1070,7 +1075,7 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
       try {
         const data = await rCall<LoginResult>('session', 'login', { username, password, timeout: 1800 }, { retries: 0 });
         remoteSession = data.ubus_rpc_session;
-        remoteReadOnly = detectReadOnly(data.acls as Record<string, any>);
+        remoteReadOnly = detectReadOnly(data.acls as Record<string, unknown>);
         return data;
       } catch (e) {
         remoteSession = prev;
@@ -1166,6 +1171,6 @@ export async function firewallApply(rollback = false, timeout = 120, client: Ubu
     const { execOk } = await import('./exec');
     await execOk('/etc/init.d/firewall', ['reload'], {}, client);
   } catch (e) {
-    throw new Error(`Settings saved, but the firewall service did not reload: ${(e as Error).message}`);
+    throw Object.assign(new Error(`Settings saved, but the firewall service did not reload: ${(e as Error).message}`), { cause: e });
   }
 }

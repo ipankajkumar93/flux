@@ -23,7 +23,7 @@
 {#if hub}
   {#key hubId}
     <div class="seg" role="tablist" style="margin:0 auto 18px">
-      {#each hub.tabs as t}
+      {#each hub.tabs as t, ki (ki)}
         <button
           role="tab"
           aria-selected={activeTab === t.id}

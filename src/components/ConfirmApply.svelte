@@ -32,7 +32,7 @@
       </p>
       {#if $confirmState.warnings.length}
         <ul class="ca-warn" aria-label="Connection warnings">
-          {#each $confirmState.warnings as w}
+          {#each $confirmState.warnings as w, ki (ki)}
             <li>{w}</li>
           {/each}
         </ul>

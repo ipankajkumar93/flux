@@ -105,7 +105,7 @@
           <div class="ctl">
             <select bind:value={host}>
               <option value="">Choose a device…</option>
-              {#each clients as c}<option value={c.ip}>{c.name} ({c.ip})</option>{/each}
+              {#each clients as c, ki (ki)}<option value={c.ip}>{c.name} ({c.ip})</option>{/each}
             </select>
             <span class="hint">or</span>
             <input type="text" class="mono" bind:value={host} placeholder="192.168.1.x" style="width:min(200px,100%);min-width:0" />

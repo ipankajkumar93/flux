@@ -23,7 +23,7 @@
 | src/lib/meshSync.ts, fleet.ts | Low | C-60 residual: dead IP-conflict check; `eth0`/`wan` uplink-port seeds in the beacon client scope (fleet.ts:561/824); `flux.mesh status` side-effect call in the fleet poll. 192.168.1.1 moved to defaults.ts (U-R4a) | Seed uplink ports from the beacon's board.json wan device; fix when touched | U-M10, U-R4c |
 | tests/g4-fleet-health.test.ts (C-55) | Low | Test takes ~22 s because applyUpdate's 2 s poll is real time | Injectable poll interval in update.ts | U-M13 |
 | src/lib/vpn.ts:addOvpnClient | Low | C-65 residual: an existing .ovpn file not referenced in UCI can still be overwritten | file.stat before write | U-M11 |
-| src/lib/bandwidth.ts, src/screens/ParentalControls.svelte | Medium | C-66 residual: IPv6 downloads unlimited; ParentalControls keys a download limit on a non-reserved IP; `saveBandwidthLimit` accepts any IPv4 | Require reservation in lib + update caller/tests | U-M11 |
+| src/lib/bandwidth.ts | Medium | C-66 residual: IPv6 downloads unlimited; `saveBandwidthLimit` accepts any IPv4 (Parental Controls now uses the reservation-only rule, U-R7a). A lib check cannot read the reservation from the target router: reservations live on the Gateway's DHCP while the limit may be written on an Adopted AP | Pass the Gateway reservation to the lib (or check it through the Gateway client) before writing | U-M11, U-R7a |
 | src/components/ApDetailPage.svelte | Low | Passes `'br-lan'` to `wake` explicitly (C-67 residual) | Let `wake` resolve the LAN device | U-M11 |
 | src/screens/Dmz.svelte, PortForwarding.svelte, src/lib/upnp.ts | Low | C-70 residual: DMZ-like LuCI redirects hidden; UPnP `internal_iface: 'lan'` default; IPv6 lease parsing | Fix when touched | U-M11 |
 | src/lib/*.ts (file.exec) | Low | C-79 residual: four different file.exec wrappers with different success rules | One shared exec helper in ubus.ts | U-M12 |
@@ -32,3 +32,4 @@
 | src/lib/*.ts (g4/g6 strings) | Low | New user-facing strings from U-M10/U-M12 are plain English, not t() | Route through i18n when touched | U-M13 |
 | src/lib/monitor.ts:346 | Low | loadMonitorSnapshot reads `wan.interface`, but getWan() returns `iface`, so wanIface is always 'wan' (wrong label on a wwan uplink) | Read `wan.iface` | U-R3f |
 | src/screens/TrafficMonitor.svelte:220 | Low | Canvas gradient fills are fixed rgba() values derived from the old greens/blues, so they ignore theme tokens | Build fills from the resolved --rate-down/--rate-up colours | U-R4b |
+| src/lib/history.ts (loadUsage day/month maps) | Low | A `null` entry in vnStat's day/month arrays throws (TypeError on `d.rx`), so Usage shows the error state instead of skipping it; surfaced by typing in U-R6b3 | Skip null entries before mapping | U-R6b3 |

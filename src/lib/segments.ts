@@ -8,13 +8,14 @@ import { startRollbackConfirm } from './confirm';
 import { isIpv4, isNetmask, ip4ToInt } from './validate';
 import { formatPortSpeed } from './net';
 import { t } from './i18n';
-import { UciConfigReply, parseReply } from './schemas';
+import { UciConfigReply, parseReply, type InterfaceStatus, type UciSection } from './schemas';
 import {
   SEG_PREFIX, extractSegmentsFromUci,
   type RadioInfo, type Segment, type UciBundle, type UciOp
 } from './segmentsModel';
 import {
   buildEnableVlanModeOps, detectSwitchInventory,
+  type SwconfigFeatures,
   type SwitchInventory
 } from './vlanAdapters';
 
@@ -47,7 +48,7 @@ export interface SegmentsSnapshot {
   portDevices: Record<string, PortDevice[]>;
   hasStagedVlanMigration: boolean;
   /** Runtime `network.interface dump` (DHCP WAN / WWAN / VPN subnets) for overlap checks (C-46). */
-  ifaceDump: { interface: unknown[] };
+  ifaceDump: { interface: InterfaceStatus[] };
   warnings: string[];
 }
 
@@ -61,10 +62,10 @@ export interface PortDevice { mac: string; ip: string; name: string }
  * the UI warns about every device on a port it is about to move instead of guessing which is "you".
  */
 export function mapPortDevices(
-  clients: any,
+  clients: { available?: unknown; neighbors?: unknown; fdb?: unknown } | null | undefined,
   bridgeDevice: string,
   ports: string[],
-  hostHints: Record<string, any> = {}
+  hostHints: Record<string, Record<string, unknown> | null | undefined> = {}
 ): Record<string, PortDevice[]> {
   const out: Record<string, PortDevice[]> = {};
   if (!clients || clients.available === false) return out;
@@ -81,16 +82,19 @@ export function mapPortDevices(
     if (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(mac)) continue;
     const list = (out[dev] ??= []);
     if (list.some((d) => d.mac === mac)) continue;
-    const hint = hostHints[mac] ?? hostHints[mac.toUpperCase()] ?? {};
+    const hint = hostHints[mac] ?? hostHints[mac.toUpperCase()] ?? null;
     list.push({ mac, ip: ipByMac[mac] || '', name: String(hint?.name || '') });
   }
   return out;
 }
 
-function parseNetworkDevicesPorts(netDevs: any): Record<string, PortLinkState> {
+/** luci-rpc getNetworkDevices entry: only the link fields read here. */
+type NetDevInfo = { link?: { carrier?: unknown; speed?: unknown } | null; up?: unknown } | null;
+
+function parseNetworkDevicesPorts(netDevs: unknown): Record<string, PortLinkState> {
   const out: Record<string, PortLinkState> = {};
   if (!netDevs || typeof netDevs !== 'object') return out;
-  for (const [dev, info] of Object.entries<any>(netDevs)) {
+  for (const [dev, info] of Object.entries(netDevs as Record<string, NetDevInfo>)) {
     const link = info?.link?.carrier ?? info?.up;
     if (typeof link === 'boolean') {
       const spd = info?.link?.speed;
@@ -101,7 +105,10 @@ function parseNetworkDevicesPorts(netDevs: any): Record<string, PortLinkState> {
   return out;
 }
 
-function bandFromDevice(cfg: any, status: any): { band: '24' | '5' | '6' | '?'; label: string } {
+function bandFromDevice(
+  cfg: Record<string, unknown> | null | undefined,
+  status: { config?: Record<string, unknown> | null } | null | undefined
+): { band: '24' | '5' | '6' | '?'; label: string } {
   const b = String(status?.config?.band || cfg?.band || '').toLowerCase();
   if (b === '2g' || b === '2.4g') return { band: '24', label: '2.4 GHz' };
   if (b === '5g') return { band: '5', label: '5 GHz' };
@@ -163,7 +170,7 @@ export async function loadSegmentsSnapshot(editingSlug?: string): Promise<Segmen
   const boardJson = val(4) ?? {};
   const netDevs = val(5) ?? {};
   const leasesRaw = val(6)?.dhcp_leases ?? val(6)?.leases ?? [];
-  const hostHints = val(7) ?? {};
+  const hostHints = (val(7) ?? {}) as Record<string, Record<string, unknown> | null>;
   const ifaceDump = val(8)?.interface ?? [];
   const wirelessStatus = val(9) ?? val(10) ?? {};
   const rawChanges = val(11)?.changes;
@@ -181,7 +188,7 @@ export async function loadSegmentsSnapshot(editingSlug?: string): Promise<Segmen
     );
     if (onlyMigrationPreview) {
       await uciRevert('network').catch(() => {});
-      const freshNet = await call<{ values?: Record<string, any> }>('uci', 'get', { config: 'network' }).catch(() => null);
+      const freshNet = await call<{ values?: Record<string, UciSection> }>('uci', 'get', { config: 'network' }).catch(() => null);
       if (freshNet?.values) uci.network = freshNet.values;
     } else {
       hasStagedVlanMigration = true;
@@ -199,8 +206,8 @@ export async function loadSegmentsSnapshot(editingSlug?: string): Promise<Segmen
       { object: 'luci', method: 'getSwconfigFeatures', params: { switch: inventory.switchName } },
       { object: 'luci', method: 'getSwconfigPortState', params: { switch: inventory.switchName } }
     ]).catch(() => []);
-    const swFeat: any = swRes[0]?.ok ? swRes[0].data : undefined;
-    const swPorts: any = swRes[1]?.ok ? swRes[1].data : undefined;
+    const swFeat = (swRes[0]?.ok ? swRes[0].data : undefined) as SwconfigFeatures | undefined;
+    const swPorts = (swRes[1]?.ok ? swRes[1].data : undefined) as { result?: unknown } | undefined;
     if (swFeat) inventory = detectSwitchInventory(boardJson, uci.network, swFeat);
     if (Array.isArray(swPorts?.result)) {
       for (const p of swPorts.result) {
@@ -216,7 +223,7 @@ export async function loadSegmentsSnapshot(editingSlug?: string): Promise<Segmen
 
   // VERIFY: Multi-SSID cap per phy/device via iwinfo.info (max_ap / mbssid_support vary by driver):
   // curl -sk -X POST http://192.168.1.1/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["<SID>","iwinfo","info",{"device":"phy0-ap0"}]}'
-  const iwInfoByDev: Record<string, any> = {};
+  const iwInfoByDev: Record<string, { max_ap?: unknown; mbssid_support?: unknown } | null | undefined> = {};
   if (hasIwinfo && iwDevices.length) {
     const infoBatch: BatchReq[] = iwDevices.slice(0, 6).map((d) => ({
       object: 'iwinfo',
@@ -225,7 +232,7 @@ export async function loadSegmentsSnapshot(editingSlug?: string): Promise<Segmen
     }));
     const iwRes = await callBatch(infoBatch).catch(() => []);
     iwDevices.slice(0, 6).forEach((d, idx) => {
-      if (iwRes[idx]?.ok) iwInfoByDev[d] = iwRes[idx].data;
+      if (iwRes[idx]?.ok) iwInfoByDev[d] = iwRes[idx].data as { max_ap?: unknown; mbssid_support?: unknown } | null;
     });
   }
 
@@ -234,7 +241,7 @@ export async function loadSegmentsSnapshot(editingSlug?: string): Promise<Segmen
   let mgmtIfaceName = inventory.mainLanIface || 'lan';
   let mgmtIp = '';
   for (const ifc of ifaceDump) {
-    const addrs: any[] = ifc?.['ipv4-address'] ?? [];
+    const addrs: ({ address?: unknown } | null)[] = ifc?.['ipv4-address'] ?? [];
     const hit = addrs.find((a) => a?.address === host);
     if (hit) {
       mgmtIfaceName = String(ifc.interface || mgmtIfaceName);
@@ -243,7 +250,7 @@ export async function loadSegmentsSnapshot(editingSlug?: string): Promise<Segmen
     }
   }
   if (!mgmtIp) {
-    const lanDump = ifaceDump.find((ifc: any) => ifc?.interface === mgmtIfaceName);
+    const lanDump = ifaceDump.find((ifc: InterfaceStatus | null) => ifc?.interface === mgmtIfaceName);
     mgmtIp = String(lanDump?.['ipv4-address']?.[0]?.address || text(uci.network?.[mgmtIfaceName]?.ipaddr) || '');
   }
 
@@ -260,9 +267,9 @@ export async function loadSegmentsSnapshot(editingSlug?: string): Promise<Segmen
   const radios: RadioInfo[] = [];
   // SSIDs of the edited segment = wifi-ifaces attached to its interface (exact, not a name prefix).
   const editIface = editingSlug ? `${SEG_PREFIX}${editingSlug}` : '';
-  const ifacesEntries = Object.entries<any>(uci.wireless ?? {}).filter(([, s]) => s?.['.type'] === 'wifi-iface');
+  const ifacesEntries = Object.entries(uci.wireless ?? {}).filter(([, s]) => s?.['.type'] === 'wifi-iface');
 
-  for (const [rid, rs] of Object.entries<any>(uci.wireless ?? {})) {
+  for (const [rid, rs] of Object.entries(uci.wireless ?? {})) {
     if (rs?.['.type'] !== 'wifi-device') continue;
     const st = wirelessStatus?.[rid];
     const { band, label } = bandFromDevice(rs, st);
@@ -271,7 +278,7 @@ export async function loadSegmentsSnapshot(editingSlug?: string): Promise<Segmen
     const iw = (firstIfname && iwInfoByDev[firstIfname]) || iwInfoByDev[rid];
     const detectedMax = Number(iw?.max_ap ?? iw?.mbssid_support ?? 0);
     const maxSsids = detectedMax >= 2 && detectedMax <= 16 ? detectedMax : 4;
-    const existingOtherSsids = ifacesEntries.filter(([wid, ws]) => {
+    const existingOtherSsids = ifacesEntries.filter(([, ws]) => {
       if (text(ws?.device) !== rid) return false;
       if (editIface && String(ws?.network ?? '').split(/\s+/).includes(editIface)) return false;
       return true;
@@ -295,7 +302,7 @@ export async function loadSegmentsSnapshot(editingSlug?: string): Promise<Segmen
       const hintName = mac && hostHints?.[mac]?.name;
       list.push({ mac, ip, name: String(l?.hostname || hintName || ip) });
     }
-    for (const [macRaw, info] of Object.entries<any>(hostHints ?? {})) {
+    for (const [macRaw, info] of Object.entries(hostHints ?? {})) {
       const mac = macRaw.toUpperCase();
       if (seen.has(mac)) continue;
       const ip = Array.isArray(info?.ipaddrs) ? String(info.ipaddrs[0] || '') : '';
@@ -390,7 +397,7 @@ export async function ensureNoOtherStagedChanges(): Promise<void> {
 }
 
 /** Fetch current raw uci.changes map and formatted DiffLine list. */
-export async function previewStagedChanges(): Promise<{ raw: Record<string, any[][]>; lines: DiffLine[] }> {
+export async function previewStagedChanges(): Promise<{ raw: Record<string, unknown[][]>; lines: DiffLine[] }> {
   const [rawRes, lines] = await Promise.all([uciChanges().catch(() => ({ changes: {} })), fetchPendingDiffs()]);
   return { raw: rawRes?.changes ?? {}, lines };
 }

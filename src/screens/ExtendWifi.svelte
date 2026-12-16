@@ -1,6 +1,5 @@
 <script lang="ts">
   import { pageMeta } from '../lib/stores';
-  import Help from '../components/Help.svelte';
   import Icon from '../components/Icon.svelte';
   import PasswordInput from '../components/PasswordInput.svelte';
   import LuciMap from '../components/LuciMap.svelte';
@@ -75,9 +74,9 @@
       <button class="btn" style="margin-left:auto" on:click={doScan} disabled={scanning}>{scanning ? 'Scanning…' : scanned ? 'Rescan' : 'Scan'}</button>
     </div>
     {#if scanError}<p class="hint" style="color:var(--crit)">{scanError}</p>{/if}
-    {#each results as n}
+    {#each results as n, ki (ki)}
       <button class="devrow2 devlist-row" style="width:100%;text-align:left;cursor:pointer" on:click={() => pick(n)}>
-        <span class="sig" style="color:var(--accent)">{#each bars(n.signal) as on, i}<i class:on style="height:{(i + 1) * 3 + 2}px"></i>{/each}</span>
+        <span class="sig" style="color:var(--accent)">{#each bars(n.signal) as on, i (i)}<i class:on style="height:{(i + 1) * 3 + 2}px"></i>{/each}</span>
         <span class="dn" style="margin-left:8px"><b>{n.ssid || t('extend.hiddenNetwork', {}, '(hidden network)')}</b><small>{n.bandLabel}{n.unsupported ? ' · ' + t('extend.unsupported', {}, 'not supported') : ''}</small></span>
         {#if n.locked}<Icon name="i-vpn" size={15} />{:else}<span class="hint">open</span>{/if}
       </button>

@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
+import { readSource } from './helpers/source';
 import {
   makePortLedSeed, createPortLedStore, ledStyle, IDLE_PATTERNS, BUSY_PATTERNS, GREEN_BASE_S, AMBER_BASE_S
 } from '../src/lib/portLeds';
@@ -67,7 +68,7 @@ test('Inter is bundled locally and is the only UI font', () => {
   assert.ok(statSync(new URL('../src/assets/fonts/inter-latin-wght-normal.woff2', import.meta.url)).size > 30_000);
   assert.match(read('src/assets/fonts/Inter-OFL.txt'), /SIL Open Font License/);
   for (const f of ['src/app.css', 'src/screens/TrafficMonitor.svelte', 'index.html']) {
-    const s = read(f);
+    const s = f.endsWith('.svelte') ? readSource(f) : read(f);
     assert.doesNotMatch(s, /system-ui|Segoe UI|Roboto|Helvetica|ui-monospace|Menlo|Consolas/, f);
     assert.doesNotMatch(s, /fonts\.googleapis|fonts\.gstatic|https?:\/\/[^'"]*\.woff2/, `${f}: no remote fonts`);
   }

@@ -1,5 +1,5 @@
 // Wireless config read/write via uci + iwinfo freqlist/countrylist.
-import { call, defaultUbusClient, uciAdd, uciDelete, uciSet, type UbusClient } from './ubus';
+import { defaultUbusClient, type UbusClient } from './ubus';
 import { wirelessStatus } from './net';
 import {
   IwinfoCountrylist,
@@ -706,7 +706,7 @@ export async function waitForRadiosHealthy(
 ): Promise<string[]> {
   const deadline = Date.now() + timeoutMs;
   await new Promise((r) => setTimeout(r, Math.min(intervalMs, timeoutMs)));
-  let last: string[] = [];
+  let last: string[];
   for (;;) {
     last = await checkWirelessRadioHealth(radioIds, 0, client).catch(() => []);
     if (!last.length || Date.now() >= deadline) return last;

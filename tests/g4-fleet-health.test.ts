@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { applyFleetUpdates, checkForUpdate } from '../src/lib/update';
 import { resetAllBeaconSessions, signInAllBeacons } from '../src/lib/beaconSession';
 import { configureBeaconTimeAndCountry } from '../src/lib/timeSync';
@@ -295,7 +294,7 @@ test(
 
 // Lead follow-up (C-55): Software offers "Update Gateway anyway" only after a held Gateway, Gateway-only.
 test('C-55 Software screen offers a Gateway-only override after a held update', () => {
-  const sw = readFileSync('src/screens/Software.svelte', 'utf8');
+  const sw = readSource('src/screens/Software.svelte');
   assert.match(sw, /\{ overrideHold \}/);
   assert.match(sw, /confirmTargets = \[heldGateway\]/);
   assert.match(sw, /Update Gateway anyway/);

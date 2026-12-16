@@ -6,7 +6,10 @@
   let checked = false;
   let shown: unknown = null;
   // Each new request starts unticked.
-  $: if ($askState !== shown) { shown = $askState; checked = false; }
+  function resetFor(s: unknown) {
+    if (s !== shown) { shown = s; checked = false; }
+  }
+  $: resetFor($askState);
 </script>
 
 <Modal
@@ -19,7 +22,7 @@
   onCancel={() => settleAsk(false)}
 >
   {#if $askState}
-    {#each $askState.paragraphs ?? [] as p}
+    {#each $askState.paragraphs ?? [] as p, ki (ki)}
       <p class="hint" style="margin:0 0 12px">{p}</p>
     {/each}
     {#if $askState.checkbox}

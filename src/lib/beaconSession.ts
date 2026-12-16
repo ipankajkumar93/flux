@@ -4,6 +4,7 @@
 import { writable } from 'svelte/store';
 import { createUbusClient, getVolatileAuthCreds, registerLogoutHook, type UbusClient } from './ubus';
 import { t } from './i18n';
+import { errorText, errorCode } from './errors';
 
 export interface BeaconAuthState {
   ip: string;
@@ -193,11 +194,11 @@ export async function signInBeacon(ip: string, username: string, password: strin
     setIpInSet(BEACON_TRUSTED_KEY, clean, true); // credentials worked for this router: confirmed
     publish();
     return next;
-  } catch (e: any) {
-    const rawMsg = String(e?.message || 'Sign-in failed');
-    const isAuthFail = e?.code === 6 || e?.code === -32002 || /PERMISSION_DENIED/i.test(rawMsg);
-    const isNoData = e?.code === 5 || /^NO_DATA$/i.test(rawMsg);
-    const httpsRequired = Boolean(e?.httpsRequired);
+  } catch (e) {
+    const rawMsg = String(errorText(e, 'Sign-in failed'));
+    const isAuthFail = errorCode(e) === 6 || errorCode(e) === -32002 || /PERMISSION_DENIED/i.test(rawMsg);
+    const isNoData = errorCode(e) === 5 || /^NO_DATA$/i.test(rawMsg);
+    const httpsRequired = Boolean((e as { httpsRequired?: unknown } | null)?.httpsRequired);
     const friendlyErr = httpsRequired
       ? `${clean} has no working HTTPS. Allow an unencrypted (HTTP) sign-in for this router to continue — your password would cross the local network unencrypted.`
       : isAuthFail
@@ -216,7 +217,7 @@ export async function signInBeacon(ip: string, username: string, password: strin
     };
     states.set(clean, next);
     publish();
-    throw new Error(friendlyErr);
+    throw Object.assign(new Error(friendlyErr), { cause: e });
   }
 }
 
@@ -269,8 +270,8 @@ export async function signInAllBeacons(
       try {
         await signInBeacon(ip, username, password);
         succeeded.push(ip);
-      } catch (e: any) {
-        failed.push({ ip, error: e?.message || 'Authentication failed' });
+      } catch (e) {
+        failed.push({ ip, error: errorText(e, 'Authentication failed') });
       }
     })
   );
@@ -316,8 +317,8 @@ export async function autoAuthenticateBeacons(
       try {
         await signInBeacon(ip, creds.username, creds.password);
         succeeded.push(ip);
-      } catch (err: any) {
-        const errMsg = String(err?.message || '');
+      } catch (err) {
+        const errMsg = String(errorText(err, ''));
         const isAuthErr = /Invalid username or password|PERMISSION_DENIED/i.test(errMsg);
         const msg = isAuthErr ? 'Sign in failed (password differs from Gateway)' : (errMsg || 'Sign in failed');
         const prev = states.get(ip);

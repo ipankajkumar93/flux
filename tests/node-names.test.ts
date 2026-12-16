@@ -34,7 +34,7 @@ test('nodeNames: records live names, ignores junk, no churn on repeats, cleared 
 
 test('every screen that shows router names reads them from the shared store', () => {
   for (const f of ['src/screens/Beacons.svelte', 'src/screens/Devices.svelte', 'src/screens/NetworkMap.svelte', 'src/screens/ConfigHealth.svelte', 'src/components/ApDetailPage.svelte']) {
-    assert.match(read(f), /\$nodeNameOf\(/, f);
+    assert.match(read(f), /\$nodeNameOf\b/, f);
   }
   // Writers: local rename, Manage rename, mesh poll, fleet snapshot.
   assert.match(read('src/screens/Administration.svelte'), /noteSelfName\(cfg\.hostname\)/);

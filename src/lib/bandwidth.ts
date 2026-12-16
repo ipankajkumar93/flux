@@ -94,7 +94,7 @@ export async function loadBandwidthState(client: UbusClient = defaultUbusClient)
   ]);
 
   const limits: Record<string, BandwidthLimit> = {};
-  for (const [id, s] of Object.entries<any>(fluxVals)) {
+  for (const [id, s] of Object.entries(fluxVals)) {
     if (s?.['.type'] !== 'bw_limit') continue;
     const mac = text(s.mac).trim().toUpperCase();
     if (!isMac(mac)) continue;
@@ -110,7 +110,7 @@ export async function loadBandwidthState(client: UbusClient = defaultUbusClient)
   }
 
   let flowOffloading = false;
-  for (const s of Object.values<any>(fwVals)) {
+  for (const s of Object.values(fwVals)) {
     if (s?.['.type'] !== 'defaults') continue;
     if (text(s.flow_offloading) === '1' || text(s.flow_offloading_hw) === '1') {
       flowOffloading = true;

@@ -55,7 +55,7 @@ export interface WanEvent {
   ip: string;
   durationSec: number;
   latencyMs?: number | undefined;
-  anyWanUp?: number | boolean;
+  anyWanUp?: number | boolean | undefined;
   source?: 'hotplug' | 'probe';
 }
 
@@ -161,8 +161,12 @@ export function validateMonitorConfig(cfg: MonitorConfig): string | null {
   return null;
 }
 
-export function normEvent(raw: any): WanEvent | null {
-  if (!raw || typeof raw !== 'object') return null;
+/** The two WAN fields the status line reads, from either getWan() or its fallback. */
+type WanFields = { interface?: unknown; uptimeSec?: unknown };
+
+export function normEvent(input: unknown): WanEvent | null {
+  if (!input || typeof input !== 'object') return null;
+  const raw = input as Record<string, unknown>;
   const ts = Number(raw.ts);
   if (!Number.isFinite(ts) || ts <= 0) return null;
   const action = raw.action === 'down' ? 'down' : 'up';
@@ -173,13 +177,14 @@ export function normEvent(raw: any): WanEvent | null {
     ip: String(raw.ip || ''),
     durationSec: Math.max(0, Number(raw.durationSec) || 0),
     latencyMs: raw.latencyMs != null && Number.isFinite(Number(raw.latencyMs)) ? Number(raw.latencyMs) : undefined,
-    anyWanUp: raw.anyWanUp,
+    anyWanUp: raw.anyWanUp as WanEvent['anyWanUp'],
     source: raw.source === 'probe' ? 'probe' : 'hotplug'
   };
 }
 
-export function normSpeed(raw: any): SpeedTestResult | null {
-  if (!raw || typeof raw !== 'object') return null;
+export function normSpeed(input: unknown): SpeedTestResult | null {
+  if (!input || typeof input !== 'object') return null;
+  const raw = input as Record<string, unknown>;
   const ts = Number(raw.ts);
   const downMbps = Number(raw.downMbps);
   const upMbps = Number(raw.upMbps);
@@ -344,8 +349,8 @@ export async function loadMonitorSnapshot(): Promise<MonitorSnapshot> {
       results,
       job,
       wanUp: Boolean(wan?.up),
-      wanIface: String((wan as any)?.interface || 'wan'),
-      wanUptimeSec: Number((wan as any)?.uptimeSec) || 0
+      wanIface: String((wan as WanFields | null)?.interface || 'wan'),
+      wanUptimeSec: Number((wan as WanFields | null)?.uptimeSec) || 0
     };
   } catch {
     const wan = await wanPromise;
@@ -360,8 +365,8 @@ export async function loadMonitorSnapshot(): Promise<MonitorSnapshot> {
       results: [],
       job: { running: false },
       wanUp: Boolean(wan?.up),
-      wanIface: String((wan as any)?.interface || 'wan'),
-      wanUptimeSec: Number((wan as any)?.uptimeSec) || 0
+      wanIface: String((wan as WanFields | null)?.interface || 'wan'),
+      wanUptimeSec: Number((wan as WanFields | null)?.uptimeSec) || 0
     };
   }
 }

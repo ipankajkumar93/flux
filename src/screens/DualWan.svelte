@@ -5,7 +5,7 @@
   import Help from '../components/Help.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import Modal from '../components/Modal.svelte';
-  import { loadDualWan, saveDualWan, DualWanReplaceNeeded, type DualWanState, type DualMode } from '../lib/dualwan';
+  import { loadDualWan, saveDualWan, DualWanReplaceNeeded, type DualWanState } from '../lib/dualwan';
   import { t } from '../lib/i18n';
   import { toast } from '../lib/toast';
   import { registerUnsavedGuard } from '../lib/unsaved';
@@ -92,9 +92,9 @@
 
       {#if state.mode !== 'off'}
         <div class="form-row"><div class="lbl">{state.mode === 'balance' ? 'First connection' : 'Primary'}<Help text="The connection used first. Health is checked by pinging the addresses below." /></div>
-          <div class="ctl"><select bind:value={state.primary}>{#each state.candidates as c}<option value={c.name}>{c.name} ({c.proto})</option>{/each}</select></div></div>
+          <div class="ctl"><select bind:value={state.primary}>{#each state.candidates as c, ki (ki)}<option value={c.name}>{c.name} ({c.proto})</option>{/each}</select></div></div>
         <div class="form-row"><div class="lbl">{state.mode === 'balance' ? 'Second connection' : 'Backup'}<Help text="The other connection. In failover it's used only when the primary fails; in load balance it carries traffic too." /></div>
-          <div class="ctl"><select bind:value={state.backup}>{#each state.candidates as c}<option value={c.name}>{c.name} ({c.proto})</option>{/each}</select></div></div>
+          <div class="ctl"><select bind:value={state.backup}>{#each state.candidates as c, ki (ki)}<option value={c.name}>{c.name} ({c.proto})</option>{/each}</select></div></div>
         <div class="form-row"><div class="lbl">Health-check addresses<Help text="Public addresses pinged through each connection to decide whether it is up. Separate several with spaces." /></div>
           <div class="ctl"><input type="text" class="mono" bind:value={state.trackIps} spellcheck="false" style="width:min(280px,100%);min-width:0" /></div></div>
       {/if}

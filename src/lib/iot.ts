@@ -1,7 +1,7 @@
 // IoT Wi-Fi: manage isolated 2.4 GHz (+ optional 5 GHz) IoT SSIDs, subnet, and firewall rules.
 import { DEFAULT_NETMASK } from './defaults';
 import { defaultUbusClient, type UbusClient } from './ubus';
-import { InterfaceDump, callChecked, getUciConfig, noUci } from './schemas';
+import { InterfaceDump, callChecked, getUciConfig, noUci, type UciSection } from './schemas';
 import { loadWireless } from './wireless';
 import { collectExistingSubnets } from './segmentsModel';
 import { isIpv4, subnetsOverlap } from './validate';
@@ -76,7 +76,7 @@ export async function setAllIotEnabled(list: IotNet[], enabled: boolean, client:
 }
 
 async function syncForwardings(
-  fwValues: Record<string, any>,
+  fwValues: Record<string, UciSection>,
   zoneName: string,
   allowWan: boolean,
   allowLanToIot: boolean,
