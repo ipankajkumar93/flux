@@ -25,8 +25,10 @@ export function extract(root = 'src') {
   const catalog = {};
   const conflicts = [];
   for (const f of files(root).sort()) {
-    for (const m of readFileSync(f, 'utf8').matchAll(/\btr\('([\w.]+)', '((?:[^'\\]|\\.)*)'/g)) {
-      const [, key, raw] = m;
+    // Prettier (enforced on new files) wraps long calls over lines and double-quotes text holding an apostrophe.
+    for (const m of readFileSync(f, 'utf8').matchAll(/\btr\(\s*'([\w.]+)',\s*(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")/g)) {
+      const [, key, single, double] = m;
+      const raw = single ?? double ?? '';
       const text = unescape(raw);
       if (key in catalog && catalog[key] !== text) conflicts.push(`${key}: "${catalog[key]}" vs "${text}" (${f})`);
       else catalog[key] = text;

@@ -105,10 +105,14 @@ define Package/flux/install
 	$(INSTALL_DIR) $(1)/usr/libexec/rpcd
 	$(INSTALL_BIN) ./files/usr/libexec/rpcd/flux.clients $(1)/usr/libexec/rpcd/flux.clients
 	$(INSTALL_BIN) ./files/usr/libexec/rpcd/flux.monitor $(1)/usr/libexec/rpcd/flux.monitor
+	$(INSTALL_BIN) ./files/usr/libexec/rpcd/flux.history $(1)/usr/libexec/rpcd/flux.history
 	$(INSTALL_DIR) $(1)/etc/hotplug.d/iface
 	$(INSTALL_BIN) ./files/etc/hotplug.d/iface/99-flux-wan $(1)/etc/hotplug.d/iface/99-flux-wan
 	$(INSTALL_DIR) $(1)/etc/uci-defaults
 	$(INSTALL_BIN) ./files/etc/uci-defaults/90-flux $(1)/etc/uci-defaults/90-flux
+	# sysupgrade keep list for Flux state OpenWrt does not keep (U-TD7c1; see AUDIT/FLUX_STATE.md)
+	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
+	$(INSTALL_DATA) ./files/lib/upgrade/keep.d/flux $(1)/lib/upgrade/keep.d/flux
 endef
 
 # Installs TLS/px5g/iwinfo/firmware deps plus first-boot HTTPS uci-defaults.

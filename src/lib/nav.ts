@@ -43,7 +43,7 @@ export const nav: NavGroup[] = [
       { id: 'lan', label: 'Local Network', icon: 'i-lan', tone: 'sky', matches: ['lan'] },
       { id: 'segments', label: 'Network Segments', icon: 'i-switch', tone: 'violet', matches: ['segments'] },
       { id: 'hub-traffic', label: 'Traffic & QoS', icon: 'i-qos', tone: 'teal', matches: ['hub-traffic', 'traffic', 'speedlog', 'usage', 'qos'] },
-      { id: 'hub-security', label: 'Security & Firewall', icon: 'i-shield', tone: 'warn', matches: ['hub-security', 'aiprotect', 'parental', 'portfwd', 'dmz', 'upnp', 'firewall'] },
+      { id: 'hub-security', label: 'Security & Firewall', icon: 'i-shield', tone: 'warn', matches: ['hub-security', 'aiprotect', 'parental', 'portfwd', 'dmz', 'upnp', 'firewall', 'accessmap'] },
       { id: 'beacons', label: 'Beacons', icon: 'i-beacon', tone: 'orange', matches: ['beacons'] },
       { id: 'hub-vpn', label: 'VPN', icon: 'i-vpn', tone: 'fuchsia', matches: ['hub-vpn', 'vpn', 'tailscale'] }
     ]
@@ -99,7 +99,8 @@ export const HUBS: Record<string, { title: string; tabs: HubTab[] }> = {
       { id: 'portfwd', label: 'Port Forwarding' },
       { id: 'dmz', label: 'DMZ' },
       { id: 'upnp', label: 'UPnP' },
-      { id: 'firewall', label: 'Firewall & Offload' }
+      { id: 'firewall', label: 'Firewall & Offload' },
+      { id: 'accessmap', label: 'Access Map' }
     ]
   },
   'hub-vpn': {
@@ -173,6 +174,7 @@ export const QUICK_PAGES: QuickPage[] = [
   { id: 'dmz', label: 'DMZ', icon: 'i-port', cat: 'Security' },
   { id: 'upnp', label: 'UPnP', icon: 'i-port', cat: 'Security' },
   { id: 'firewall', label: 'Firewall & Flow Offload', pageTitle: 'Firewall & Offload', icon: 'i-fire', cat: 'Security' },
+  { id: 'accessmap', label: 'Access Map (who can reach what)', pageTitle: 'Access Map', icon: 'i-fire', cat: 'Security' },
   { id: 'vpn', label: 'VPN (WireGuard & OpenVPN)', pageTitle: 'WireGuard & OpenVPN', icon: 'i-vpn', cat: 'VPN' },
   { id: 'tailscale', label: 'Tailscale', icon: 'i-vpn', cat: 'VPN' },
   { id: 'usb', label: 'USB Storage & Sharing', pageTitle: 'USB Storage', icon: 'i-pkg', cat: 'Storage' },

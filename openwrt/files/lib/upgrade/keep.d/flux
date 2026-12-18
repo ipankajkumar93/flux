@@ -1,0 +1,8 @@
+# Flux: files OpenWrt does not keep on sysupgrade but Flux needs afterwards (the whole /etc/flux/ folder:
+# Beacons data, history, pre-adoption copy, future Flux data; plus the Flux feed + key). Generated from keepList() in src/lib/fluxState.ts;
+# tests/flux-state.test.ts fails if this file and the registry differ.
+/etc/flux/
+/etc/umdns/flux.json
+/etc/apk/repositories.d/flux.list
+/etc/apk/keys/flux.pem
+/etc/sysupgrade.conf

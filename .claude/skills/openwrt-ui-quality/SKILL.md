@@ -76,6 +76,7 @@ other skills point here and do not repeat these rules.
 - During work, run only the related tests. Before done, run the full suite once.
 
 ## 8. UI (details: `flux-frontend-standards`)
+- **Before any UI change, invoke `flux-frontend-standards`** (and read its design-language reference). Not optional, not after the fact.
 - Responsive from 320px, touch targets ≥44px, WCAG 2.2 AA, keyboard/focus, no color-only status.
 - All strings through i18n keys. Loading/empty/error/timeout states everywhere. Success only after
   the backend state is re-read and matches.

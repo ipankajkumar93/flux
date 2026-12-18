@@ -65,7 +65,7 @@
         <div class="devrow2 doc-row">
           <span class="ic doc-ic {chipClass[f.severity]}"><Icon name={iconName[f.severity]} size={18} /></span>
           <div class="doc-main">
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <div class="doc-title">
               <b>{f.title}</b>
               <span class="statechip {chipClass[f.severity]}">{chipLabel[f.severity]}</span>
             </div>
@@ -94,6 +94,8 @@
   .doc-ic.st-paused { background: var(--crit-soft); border-color: color-mix(in srgb, var(--crit) 28%, var(--line)); }
   .doc-ic.st-paused :global(svg) { color: var(--crit-text); }
   .doc-main { flex: 1 1 220px; min-width: 0; }
+  /* as tall as the 38px .devrow2 .ic, so the title centres on the icon; detail text flows below */
+  .doc-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 38px; }
   .doc-detail { margin-top: 4px; white-space: pre-wrap; word-break: break-word; line-height: 1.45; }
   .doc-open { margin-left: auto; }
 </style>

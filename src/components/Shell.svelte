@@ -150,6 +150,7 @@
     iot: () => import('../screens/IotNetwork.svelte'),
     channels: () => import('../screens/ChannelScanner.svelte'),
     firewall: () => import('../screens/Firewall.svelte'),
+    accessmap: () => import('../screens/AccessMap.svelte'),
     dmz: () => import('../screens/Dmz.svelte'),
     portfwd: () => import('../screens/PortForwarding.svelte'),
     parental: () => import('../screens/ParentalControls.svelte'),

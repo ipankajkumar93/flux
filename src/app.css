@@ -125,6 +125,8 @@ code,pre,kbd,samp{font-family:var(--font-body);font-size:.95em}
 }
 .tbtn{display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 13px;border:1px solid var(--line);background:var(--panel);color:var(--ink-dim);border-radius:10px;font-size:13.5px;cursor:pointer;transition:.15s}
 .tbtn:hover,.tbtn:focus-visible{background:var(--hover-bg);border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);color:var(--hover-ink)}
+/* keyboard focus shows only the standard outline ring (below), never stacked with the hover ring: two boxes otherwise */
+.tbtn:focus-visible{border-color:var(--line);box-shadow:none}
 .tbtn svg{width:15px;height:15px}
 .icbtn{width:36px;padding:0;justify-content:center;flex:0 0 36px}
 .kbd{font-family:var(--font-body);font-size:11.5px;background:var(--panel-2);border:1px solid var(--line);border-radius:5px;padding:1px 6px;color:var(--muted);margin-left:2px}
@@ -255,8 +257,8 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);
 .cmd-item:not(.active):hover{background:var(--hover-bg);color:var(--hover-ink)}
 .cmd-item.active{background:var(--accent-soft)}
 .cmd-empty{padding:24px;text-align:center;color:var(--muted);font-size:14px}
-.cmd-foot{display:flex;gap:16px;padding:10px 17px;border-top:1px solid var(--line-soft);font-size:12px;color:var(--muted)}
-.cmd-foot b{font-family:var(--font-body);background:var(--panel-2);border:1px solid var(--line);border-radius:5px;padding:1px 5px;font-weight:600}
+.cmd-foot{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px 20px;padding:14px 17px;border-top:1px solid var(--line-soft);font-size:12px;color:var(--muted)}
+.cmd-foot b{font-family:var(--font-body);background:var(--panel-2);border:1px solid var(--line);border-radius:5px;padding:2px 6px;font-weight:600}
 
 /* ---- Login / auth ---- */
 .auth{min-height:100%;display:grid;grid-template-columns:1.05fr .95fr}
@@ -368,6 +370,11 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);
 .node:hover .nbg,.node.sel .nbg,.node:focus-visible .nbg,.node:hover .nbg-router,.node.sel .nbg-router,.node:focus-visible .nbg-router{stroke:var(--accent);stroke-width:2.5}
 .node.sel .nlabel{fill:var(--ink);font-weight:600}
 .link{fill:none;stroke-linecap:round;opacity:.6}
+/* topology data-flow beads (TopoFlow.svelte): round dots (near-zero dash + round cap) one period apart, moving
+   toward the path end (every link is drawn top to bottom). Full-colour beads read clearly over the dimmed .link. */
+.topo .flow{fill:none;stroke-linecap:round;stroke-dasharray:.1 13.9;opacity:.95;pointer-events:none;animation:topo-flow .8s linear infinite}
+@keyframes topo-flow{from{stroke-dashoffset:14}to{stroke-dashoffset:0}}
+@media (prefers-reduced-motion: reduce){.topo .flow{animation:none;display:none}}
 .legend{display:flex;gap:16px;flex-wrap:wrap;padding:6px 16px 14px;font-size:12.5px;color:var(--muted)}
 .legend span{display:inline-flex;align-items:center;gap:6px}
 .lg{width:14px;height:4px;border-radius:3px;display:inline-block}

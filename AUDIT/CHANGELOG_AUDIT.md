@@ -880,3 +880,99 @@
 - Backup: AUDIT/.backup/U-UI-wanuplink.
 - **Verified:** `npm test` 696/696; check 0/0. Not checked visually in a browser.
 - **Suggested commit:** `style(wan): show the Wi-Fi uplink note in the caution tone`
+
+## U-TD11: Connection check on Diagnostics (TO_DO item 11) (2026-12-18)
+- **Files:** src/lib/connectionCheck.ts (new), src/components/ConnectionCheck.svelte (new, runes), tests/connection-check.test.ts (new, 16 tests), src/screens/Diagnostics.svelte (panel added), src/lib/net.ts (`WanStatus.linkDevice`: the cable device under PPPoE), scripts/i18n-extract.mjs (reads Prettier-wrapped and double-quoted `tr()` calls), tests/i18n-catalog.test.ts (extractor test), src/locales/en.json (regenerated, 2,667 keys).
+- **What/why:** one button tests cable link (`network.device status {name}` carrier) → provider address (+ default route) → internet (`/bin/ping -c 3 -w 5`, both DIAG_TARGETS IPs) → name lookup (`/usr/bin/nslookup` via the router's own resolver); stops at the first failure with advice per protocol (DHCP/PPPoE/static/access point); a step the router can't answer is "Not checked", not a failure. CGNAT/double-NAT notice from the WAN address alone (no third-party lookup). Runs only on the button press. No new ACL entries: the exact commands were already allowed (test pins them).
+- **Backup:** AUDIT/.backup/U-TD11.
+- **Verified:** `npm test` 713/713; check 0/0; lint:changed clean; build:gz 557.7 KB (budget 600; +4.1 KB vs Phase 5 close); build:demo OK; headless Chrome on the demo build, 375 light + 320 dark, after pressing the button: overflow 0, unlabeled 0, low-contrast 0, console errors 0. UNVERIFIED on a real 25.12 router (carrier on DSA `wan` port, PPPoE `device` field): HIL row to add.
+- **Suggested commit:** `feat(diagnostics): add step-by-step connection check with fix advice and NAT notice`
+
+## U-TD9a: Access Map model, read-only (TO_DO item 9) (2026-12-18)
+- **Files:** src/lib/accessMap.ts (new), tests/access-map.test.ts (new, 16 tests), src/lib/firewall.ts (`parseFirewallBase` extracted from `loadFirewall`, same output; `FirewallBase` type), src/locales/en.json (regenerated, 2,679 keys).
+- **What/why:** pure fw4 reachability model from firewall + wireless UCI: per internal zone → router / internet / each other zone / inside (multi-network zone), internet → zone and → router. Rules in UCI order (full match decides, partial ones before it are exceptions, only exceptions that change the outcome are kept), forwardings, global/zone policies, port forwards + DMZ (WAN-sourced only), Wi-Fi SSIDs + isolation per zone, "what it can't see" (includes, banIP/pbr/mwan3, /etc/nftables.d). Purpose checks (trusted/guests/smart-home/kids/servers) → mismatches with severity. fw4 semantics are documented in the file header and stay UNVERIFIED against real packets until U-TD8b.
+- **Backup:** AUDIT/.backup/U-TD9a.
+- **Verified:** `npm test` 729/729; check 0/0; lint:changed clean. No UI yet (U-TD9b).
+- **Suggested commit:** `feat(firewall): add read-only access map model with purpose checks`
+
+## U-TD9b: Access Map screen (TO_DO item 9, read side) (2026-12-18)
+- **Files:** src/screens/AccessMap.svelte (new, runes), src/components/accessMap/PathRow.svelte (new), src/lib/accessMapView.ts (new: labels, outcome, purpose store), tests/access-map-view.test.ts (new, 6 tests), src/lib/nav.ts (tab `accessmap` in Security & Firewall + quick page), src/components/Shell.svelte (lazy loader), src/components/ConnectionCheck.svelte (U-TD11 file: `$state<T | null>` typing only), src/locales/en.json (2,731 keys).
+- **What/why:** per zone: networks, Wi-Fi SSIDs with isolation, purpose picker (kept in this browser, `flux-zone-purpose`, validated on read) with mismatch list, "what it can reach" (internet, router, other zones, inside), "what can reach it" (internet with port forwards/DMZ, other zones), each with Allowed/Blocked/Partly, the reason and the exceptions; "Not shown on this map". Loading/error+Retry/empty states. A test pins that none of these files can write.
+- **Backup:** AUDIT/.backup/U-TD9b.
+- **Verified:** `npm test` 735/735; check 0/0; lint:changed clean; build:demo OK; headless Chrome 375 light on the demo build: overflow 0, unlabeled 0, low contrast 0, console errors 0 (demo firewall has only lan/wan; multi-zone layout covered by unit tests only).
+- **Suggested commit:** `feat(firewall): add Access Map screen showing who can reach what`
+
+## U-TD8a: rpcd helper contract suite on real OpenWrt 25.12 (TO_DO item 8) (2026-12-18)
+- **Files:** scripts/test/plugin-checks.sh (new), scripts/test/run.sh (runs it first), scripts/test/README.md (documented), AUDIT/TECH_DEBT.md (3 findings).
+- **What/why:** installs flux.clients/monitor/mesh/ap, all flux*.json ACLs, the uci-defaults and the Makefile DEPENDS into a throwaway `ghcr.io/openwrt/rootfs:x86_64-25.12.6` container, then with the real ubusd + rpcd: `list` == registered methods; every method granted by an ACL and no ACL grant for a missing method; read methods answer a JSON object in time (all < 100 ms); bad input refused with no change to `flux` UCI or /etc/flux; rpcd answers `system board` in ~0.1 s during a `mesh.nodes` refresh; uci-defaults idempotent. JSON is read with a 3-line ucode reader inside the router (no host tools). Recorded defects run as KNOWN and must be flipped when fixed.
+- **Findings (TECH_DEBT, not fixed: mesh area is gated):** `flux.mesh set_role` stores any role (Medium); `remove_node` answers ok for an invalid IP (Low); `flux.monitor clear_history` clears everything for an unknown target (Low). Also seen: the bare rootfs lacks `ucode-mod-rtnl`, so `flux.clients` dies silently without it (declared in DEPENDS; fine for packaged installs).
+- **Backup:** AUDIT/.backup/U-TD8a.
+- **Verified:** suite PASSED on 25.12.6 (podman, rootless) with 3 KNOWN; negative check: a planted ACL grant for `flux.mesh.nope` makes it FAIL; `sh -n` on both scripts; `npm test` unchanged (735/735). `run.sh` as a whole not re-run (needs playwright-core + a build): UNVERIFIED.
+- **Suggested commit:** `test(openwrt): add rpcd helper contract suite against a real 25.12 rootfs`
+
+## U-TD8b: firewall packet test on real fw4 + Access Map model proof (TO_DO items 8 and 9) (2026-12-18)
+- **Files:** scripts/test/fw-checks.sh (new), scripts/test/fw-fixture.uci (new: firewall in the shape Flux writes, zones by `device`), scripts/test/fw-expect.txt (new: 18 probes shared by both tests), tests/access-map-packets.test.ts (new: model vs the same table), scripts/test/run.sh + README.md (run/document it), src/lib/accessMap.ts (header comment: what is now verified).
+- **What/why:** inside the 25.12.6 container: 5 namespaces (lan, kid in lan zone with a fixed MAC, guest, iot, "internet") on veth pairs; fw4 loads the fixture; netcat TCP probes for lan/guest/iot → internet, MAC block (parental), router input with a guest exception, guest → lan printer exception, zone isolation, internet → router/lan, port forward DNAT; control pass with the ruleset flushed proves every BLOCK came from the firewall; nft syntax check of `meta hour`/`meta day`/`meta time` for U-TD10. `nsenter` instead of `ip netns exec` (rootless podman refuses the /sys remount).
+- **Backup:** AUDIT/.backup/U-TD8b.
+- **Verified:** fw-checks PASSED (18/18 probes + 9 controls + nft time syntax) on 25.12.6; access-map-packets 2/2 (model == packets); `npm test` 737/737; check 0/0; lint clean; `sh -n` both scripts. Limits: TCP only; IPv4 only; the container runs the host kernel, so kernel support for nft time matches on OpenWrt kernels is UNVERIFIED (userspace syntax VERIFIED).
+- **Suggested commit:** `test(firewall): add fw4 packet test and prove the access map against it`
+
+## U-TD11ui: Connection check becomes the first Diagnostics tool, stepper layout (user report) (2026-12-18)
+- **User report:** the Connection check card was misaligned on desktop. **Cause:** app.css centers only panels with an *inline* `max-width` (`.main .panel[style*="max-width"]`); the card used a class, so it sat left while the Diagnostics tool panel was centered, and it touched the tool tabs. U-TD11 was checked only at 320/375 px, and `flux-frontend-standards` was not loaded.
+- **Files:** src/components/ConnectionCheck.svelte (body only, no card: verdict banner + numbered stepper with connector, status chips, advice as `.caution`, NAT notice as `.caution`), src/screens/Diagnostics.svelte ("Connection check" is the first and default tab and renders in the shared centered tool panel; kept mounted so a result survives tab switches), src/lib/connectionCheck.ts (`stepName()`, skipped steps say "an earlier step failed"), tests/connection-check.test.ts (+2), src/locales/en.json.
+- **Backup:** AUDIT/.backup/U-TD11ui.
+- **Verified:** `npm test` 740/740; check 0/0; lint:changed clean; build:gz 567.5 KB; build:demo OK; headless Chrome 1440 light (pass) and 375 dark (ping patched to fail in a scratch copy): aligned with the tabs, overflow 0, unlabeled 0, low-contrast 0, console errors 0.
+- **Suggested commit:** `fix(diagnostics): make connection check a Diagnostics tool with a stepper layout`
+
+## U-TD9ui: Access Map redesign with a reachability grid (user request) (2026-12-18)
+- **Files:** src/components/accessMap/AccessMatrix.svelte (new: zones + Internet rows × zones + Router + Internet columns, Allowed/Blocked/Partly chips with icons, sticky source column when scrolled sideways on phones, row buttons open the zone), src/components/accessMap/ZonePanel.svelte (new: networks and Wi-Fi chips, purpose picker in the header, purpose result as risk/check/good callouts), src/components/accessMap/PathRow.svelte (compact row with endpoint icon; exceptions fold into "N exceptions"), src/screens/AccessMap.svelte (Refresh with icon, grid card, zone tabs, Outgoing/Incoming side by side ≥~760 px content width, "Not shown on this map" in `details.adv` with count next to the label), src/lib/accessMapView.ts (`accessMatrix`, `cellLabel`, `endpointIcon`, `exceptionsLabel`, `OUTCOME_CHIP/ICON`), tests/access-map-view.test.ts (+2; no-write guard now covers the new components), src/locales/en.json.
+- **Backup:** AUDIT/.backup/U-TD9ui.
+- **Verified:** `npm test` 740/740 (plus the summary-pill test added after: access-map-view 8/8); check 0/0; lint:changed clean; build:gz 567.5 KB; build:demo OK; headless Chrome on a scratch multi-zone copy of the demo (guest + iot zones, NAS port forward; never shipped), 1440 light and 375 dark: overflow 0, unlabeled 0, low-contrast 0, console errors 0; summary label-to-pill gap measured 8 px.
+- **Suggested commit:** `feat(firewall): redesign Access Map with a reachability grid`
+
+## U-SA3: Load the frontend skills before every UI change (user request) (2026-12-18)
+- **Files:** CLAUDE.md (rule 3: UI changes invoke `flux-frontend-standards` + design-language.md first; `frontend-design` for new screens/redesigns; check 320/375/1024/1440 light + dark), .claude/skills/openwrt-ui-quality/SKILL.md (§8 first bullet), .claude/skills/flux-frontend-standards/SKILL.md (new §0 "Load before you build").
+- **Why:** U-TD11 shipped a misaligned card because the frontend skill was not loaded and desktop was never checked.
+- **Backup:** AUDIT/.backup/U-SA3.
+- **Suggested commit:** `docs(agents): require loading frontend skills before any UI change`
+
+## U-UI-doctoralign: Network Doctor row text aligned with its icon (user report) (2026-12-18)
+- **Cause:** `.doc-row` aligns to the top (`align-items: flex-start`, so multi-line rows keep the icon top-left); the ~22px title line therefore sat at the top of the 38px icon instead of beside its centre.
+- **Files:** src/screens/Doctor.svelte (title line → `.doc-title`, `min-height: 38px` = `.devrow2 .ic`, centred; replaces an inline style), tests/doctor-layout.test.ts (new; fails on the old file).
+- **Backup:** AUDIT/.backup/U-UI-doctoralign.
+- **Verified:** `npm test` 742/742; check 0/0; lint:changed clean; build:gz 567.6 KB; build:demo OK. Headless Chrome (skills loaded: flux-frontend-standards + design-language): icon-to-title centre offset 0px at 1440 and 1024; at 375/320 the wrapped title+chip block centres on the icon, and rows taller than the icon keep it top-left; a warning row (scratch copy with detail + Open) offset 0px title / 1px Open at 1440; 1024 light, 1440 + 320 dark: overflow 0, unlabeled 0, low-contrast 0, console errors 0.
+- **Suggested commit:** `fix(doctor): align finding text with its status icon`
+
+## U-UI-flowpalette: Search footer, single focus ring, topology flow + tree links (user requests) (2026-12-18)
+- **Search window:** shortcut hints centred, bar 44px tall (was ~37), key caps slightly larger (`.cmd-foot`, app.css).
+- **Two outline boxes (user report):** open Search by click, close with Ctrl+K → focus returns to the Search button and the keyboard press makes it `:focus-visible`; `.tbtn:focus-visible` drew the hover ring (accent border + inset) **and** the global 2px outline. Now keyboard focus shows only the standard outline, also while the pointer still hovers (rule declared after the shared hover rule). Applies to all top-bar buttons.
+- **Topology flow:** continuous stream of round beads over every link (`TopoFlow.svelte`, new, SVG namespace, aria-hidden), moving top to bottom, one bead period per 0.8 s loop so it never jumps; off under `prefers-reduced-motion`. A glowing single-pulse variant was tried and dropped at the user's request.
+- **Crowded links (user report: 7 devices under 5 GHz):** expanded hubs now draw a tree (trunk → shared rail → one vertical drop per device, rounded corners) via `devLinks()` in `src/lib/overview.ts`; device row moved down (`TOPO.DEV_TOP` 180). Drops sit a full device spacing apart at any count. Known: on the Beacons hub, wired and wireless backhaul colours overlap on the shared rail.
+- **Files:** src/app.css, src/components/overview/OverviewTopology.svelte (296 lines), src/components/overview/TopoFlow.svelte (new), src/lib/overview.ts, tests/ui-palette-topology.test.ts (new, 4), tests/overview-helpers.test.ts (geometry constants + devLinks test).
+- **Backup:** AUDIT/.backup/U-UI-flowpalette.
+- **Verified:** `npm test` 747/747; check 0/0; lint:changed clean; build:gz 567.9 KB; build:demo OK. Headless Chrome (flux-frontend-standards loaded): palette footer side gaps equal (181/181 px at 1440, 57/57 at 375); Ctrl+K repro with real CDP mouse/key input; flow animation running (dashoffset falls over time, 5 overlays); 5 GHz and Beacons expanded at 1440 light/dark and 375 dark: overflow 0, unlabeled 0, low-contrast 0, console errors 0.
+- **Suggested commit:** `feat(overview): flowing topology links with tree layout; fix(ui): centred search hints and single focus ring`
+
+## U-TD7a: Inventory of Flux-owned state + what a firmware update keeps (TO_DO item 7) (2026-12-18)
+- **Files:** src/lib/fluxState.ts (new: `FLUX_STATE` registry, `stateEntryFor`, `keepList`), tests/flux-state.test.ts (new: fails on any unregistered `/etc/flux` path, Flux file in /etc/{nftables.d,umdns,apk}, or `flux-*` browser key; pins the keep list), AUDIT/FLUX_STATE.md (results).
+- **Verified on OpenWrt 25.12.6 rootfs (`sysupgrade -l`):** kept by OpenWrt: /etc/config/*, /etc/crontabs/, /etc/nftables.d/ (corrects TO_DO 7a row 7), /etc/openvpn/*.ovpn, adblock lists. Lost: /etc/flux/*, /etc/umdns/flux.json, Flux feed list + key, /etc/sysupgrade.conf (not listed). vnstat/nlbwmon DBs live in RAM (lost every reboot). Tailscale state UNVERIFIED.
+- **Rule adopted (user decision):** all Flux state registered in one place; keep list, heal and snapshots built from it.
+- **Backup:** AUDIT/.backup/U-TD7a (new files only).
+- **Verified:** `npm test` 751/751; check 0/0; lint:changed clean; build:gz 567.9 KB (registry is not imported by the UI yet).
+- **Suggested commit:** `feat(firmware): add registry of Flux-owned state verified against 25.12 sysupgrade`
+
+## U-TD7c1: Keep Flux data across firmware updates (TO_DO item 7) (2026-12-18)
+- **Files:** openwrt/files/lib/upgrade/keep.d/flux (new: /etc/flux/ whole, /etc/umdns/flux.json, Flux feed list + key, /etc/sysupgrade.conf), openwrt/Makefile (install line in `Package/flux/install`), src/lib/fluxState.ts (`FLUX_DIR`; `keepList()` keeps /etc/flux/ as one folder so future Flux data survives too), tests/flux-state.test.ts (shipped file == `keepList()`, Makefile installs it), AUDIT/FLUX_STATE.md.
+- **Why:** Beacons peer lists, pre-adoption copy, outage/speed history and the Flux feed were lost on every "keep settings" update (VERIFIED in U-TD7a).
+- **Backup:** AUDIT/.backup/U-TD7c1 (Makefile).
+- **Verified:** OpenWrt 25.12.6 rootfs with the file in /lib/upgrade/keep.d: `sysupgrade -l` now lists all /etc/flux files (incl. nested pre-adopt/ and a future history/ file), feed list + key, sysupgrade.conf, umdns file; comment lines and missing paths give no error. `npm test` 752/752; check 0/0; lint:changed clean; build:gz 567.9 KB. UNVERIFIED: SDK package build with the new install line (same pattern as existing lines; run scripts/test/build-apk.sh at the next package build).
+- **Suggested commit:** `feat(packaging): keep Flux data and feed across sysupgrade via keep.d`
+
+## U-TD1: Check the changed services before confirming an apply (TO_DO item 1) (2026-12-18)
+- **What:** after an apply with rollback, Flux now confirms only when the services the change touched run again: Wi-Fi (radios up, each SSID that ran before has its interface again), network interfaces (up again; loopback ignored), DHCP/DNS (as many dnsmasq instances running). If one does not come back within the budget, the change is **not** confirmed and is rolled back right away, with a message naming it ("Wi-Fi did not come back: Guest …"). Applies to the automatic path (`applyWithVerifiedConfirm`) and to Keep in the dialog, on this router and on Beacons.
+- **Design:** regression-based (only what ran just before the apply must run again, so a WAN cable already out never fails a change); a radio/SSID/interface switched off or removed by the change is skipped (read from the new config). Before-snapshot by a pre-apply hook in ubus.ts (`setPreApplyHook`, both clients; never blocks an apply). Budget 45 s, 75 s with an enabled 5 GHz radio on auto/52–144 (user Q1), capped 10 s before the confirm window closes; the generic staged-changes apply gives Wi-Fi changes a 90 s window (was 60). A read that fails = "could not check" warning, change kept (never blocks forever). Known limit: a brand-new SSID that never starts is not caught.
+- **ubus (no ACL change; flux + flux-readonly already read all):** `network.interface dump`, `service list {name:"dnsmasq"}` (VERIFIED on 25.12.6 container), Wi-Fi via the existing `wirelessStatus()` (luci-rpc getWirelessDevices fallback; shape UNVERIFIED without radios), `uci get wireless/network`.
+- **Files:** src/lib/healthProbes.ts (new), src/lib/confirm.ts, src/lib/ubus.ts (hook; remote client returned as a named const), src/lib/uciTx.ts, src/lib/defaults.ts (`TIMEOUT_MS.healthProbe/healthProbeDfs/healthRead/healthMargin`, `POLL_MS.healthProbe`, `APPLY_WINDOW_S`), src/components/ConfirmApply.svelte ("Checking Wi-Fi…" while Keep waits), tests/health-probes.test.ts (new, 11; the 2 failure-path tests fail without the probes), tests/helpers/mockRouter.ts (shrinks probe timing), src/locales/en.json.
+- **Backup:** AUDIT/.backup/U-TD1.
+- **Verified:** `npm test` 763/763; check 0/0; lint:changed clean; build:gz 570.4 KB; build:demo OK. UNVERIFIED: on hardware (HIL row to add: change an SSID to WPA3 on a wpad-basic image → "Wi-Fi did not come back", rolled back; DFS channel change → confirmed within 75 s). Dialog label not screenshot-checked (text-only change in the existing status line).
+- **Suggested commit:** `feat(confirm): verify changed services are running again before confirming an apply`

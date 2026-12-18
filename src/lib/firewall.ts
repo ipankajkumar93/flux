@@ -31,10 +31,14 @@ export interface FwZone {
 }
 export interface FwForward { id: string; src: string; dest: string; }
 
-export async function loadFirewall(
-  client: UbusClient = defaultUbusClient
-): Promise<{ defaults: FwDefaults | null; zones: FwZone[]; forwards: FwForward[] }> {
-  const values = await getUciConfig('firewall', client);
+export interface FirewallBase { defaults: FwDefaults | null; zones: FwZone[]; forwards: FwForward[] }
+
+export async function loadFirewall(client: UbusClient = defaultUbusClient): Promise<FirewallBase> {
+  return parseFirewallBase(await getUciConfig('firewall', client));
+}
+
+/** Defaults, zones and forwardings from the firewall UCI sections (pure; shared with the Access Map). */
+export function parseFirewallBase(values: Record<string, UciSection>): FirewallBase {
   let defaults: FwDefaults | null = null;
   const zones: FwZone[] = [];
   const forwards: FwForward[] = [];

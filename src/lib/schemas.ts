@@ -276,6 +276,20 @@ export const RcList = dictReply(v.looseObject({ enabled: bool, running: bool, st
 /** `service list`: procd services by name (only whether they have instances is read). */
 export const ServiceList = dictReply(v.looseObject({ instances: dict(v.unknown()) }));
 
+// ---- flux.history (openwrt/files/usr/libexec/rpcd/flux.history, U-TD2) ---------------------------
+const HistoryMeta = v.looseObject({ id: str, ts: num, user: str, page: str, kind: str });
+/** `flux.history list`: entries newest first, config names only. */
+export const HistoryList = reply({ entries: list(v.looseObject({ ...HistoryMeta.entries, configs: list(v.string()) })) });
+/** `flux.history get {id}`: the entry and each config's file text before and after. */
+export const HistoryGet = reply({
+  ok: bool,
+  error: str,
+  entry: v.fallback(v.optional(HistoryMeta), undefined),
+  configs: list(v.looseObject({ name: str, before: str, after: str }))
+});
+/** `flux.history begin` / `record` acknowledgement. */
+export const HistoryAck = reply({ ok: bool, error: str, outside: num, id: v.fallback(v.optional(v.nullable(v.string())), undefined) });
+
 // ---- flux.monitor (openwrt/files/usr/libexec/rpcd/flux.monitor) --------------------------------
 // Flags (persistFlash, tools.*, running, reachable, probeDown) stay unknown: the UI reads them by
 // truthiness, as it always did. Speed results and events are checked by normSpeed/normEvent.

@@ -73,6 +73,8 @@ export interface WanStatus {
   ipv4: string | null; ipv4Mask?: number | undefined; gateway: string | null; dns: string[]; uptimeSec: number;
   /** netifd interface carrying the default route ('lan' on an access point). */
   iface?: string | undefined;
+  /** Device whose cable/radio link carries it (`eth1`, not the `pppoe-wan` it creates); '' when unknown. */
+  linkDevice?: string | undefined;
 }
 
 /** Carrier-grade NAT space (RFC 6598), as opposed to ordinary private (RFC 1918) addresses. */
@@ -258,6 +260,7 @@ export async function getWan(client: UbusClient = defaultUbusClient): Promise<Wa
     up: !!w.up,
     proto: w.proto || '?',
     device: w.l3_device || w.device || '',
+    linkDevice: w.device || w.l3_device || '',
     ipv4: firstV4?.address ?? null,
     ipv4Mask: firstV4?.mask != null ? Number(firstV4.mask) : undefined,
     gateway: w.route.find((r) => r.target === '0.0.0.0')?.nexthop ?? null,

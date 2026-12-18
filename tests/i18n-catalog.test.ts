@@ -2,7 +2,9 @@
 // (src/locales/en.json) is generated from those calls and must stay in sync with them.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { get } from 'svelte/store';
 import { locale, registerMessages, tr } from '../src/lib/i18n';
@@ -45,4 +47,21 @@ test('untr reads tr() calls back as the source text they replaced (source-scan t
     untr(`{busy ? tr('common.applying', 'Applying…') : tr('common.apply', 'Apply')}`),
     `{busy ? 'Applying…' : 'Apply'}`
   );
+});
+
+test('extract: Prettier-wrapped calls and double-quoted English are read like single-line calls (U-TD11)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'flux-i18n-'));
+  try {
+    mkdirSync(join(root, 'lib'));
+    writeFileSync(join(root, 'lib/i18n.ts'), '');
+    writeFileSync(
+      join(root, 'a.ts'),
+      `x = tr(\n  'a.wrapped',\n  'Wrapped text'\n);\ny = tr('a.dq', "The router's port");\nz = tr('a.one', 'One line');\n`
+    );
+    const { catalog, conflicts } = extract(root) as { catalog: Record<string, string>; conflicts: string[] };
+    assert.deepEqual(conflicts, []);
+    assert.deepEqual(catalog, { 'a.wrapped': 'Wrapped text', 'a.dq': "The router's port", 'a.one': 'One line' });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

@@ -39,6 +39,7 @@ const OPTION_LABELS: Record<string, string> = {
 
 import { RISKY_CONFIGS } from './ubus';
 import { errorText } from './errors';
+import { APPLY_WINDOW_S } from './defaults';
 
 export { RISKY_CONFIGS }; // single source: ubus.ts guards plain applies with it too
 
@@ -106,8 +107,11 @@ export async function applyPendingChanges(diffs: DiffLine[]): Promise<{ rollback
   const risky = diffs.some((d) => RISKY_CONFIGS.has(d.config));
   externalUciConfigs.set([]);
   if (risky) {
-    await uciApplyRollback(60);
-    startRollbackConfirm('Staged configuration changes', { timeout: 60, configs: [...new Set(diffs.map((d) => d.config))] });
+    const configs = [...new Set(diffs.map((d) => d.config))];
+    // Wi-Fi may need up to TIMEOUT_MS.healthProbeDfs to come back before Keep can confirm it (U-TD1).
+    const window = configs.includes('wireless') ? APPLY_WINDOW_S.wireless : APPLY_WINDOW_S.default;
+    await uciApplyRollback(window);
+    startRollbackConfirm('Staged configuration changes', { timeout: window, configs });
     return { rollback: true };
   }
   await uciApply();

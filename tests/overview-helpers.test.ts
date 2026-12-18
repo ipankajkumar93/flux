@@ -227,12 +227,12 @@ test('pager and topology geometry', () => {
   assert.equal(hubX(0, 3), TOPO.RX - TOPO.HUB_SPREAD / 2);
   assert.equal(hubX(2, 3), TOPO.RX + TOPO.HUB_SPREAD / 2);
   assert.equal(devX(8, 9), TOPO.RX, 'a lone device on the second row is centred');
-  assert.equal(devY(0, 100), TOPO.Y + 150);
-  assert.equal(devY(8, 100), TOPO.Y + 250);
+  assert.equal(devY(0, 100), TOPO.Y + TOPO.DEV_TOP);
+  assert.equal(devY(8, 100), TOPO.Y + TOPO.DEV_TOP + 100);
   assert.equal(topoHeight(null, 0), TOPO.Y + 70);
-  assert.equal(topoHeight('5', 8), TOPO.Y + 70 + 145);
-  assert.equal(topoHeight('5', 9), TOPO.Y + 70 + 145 + 100);
-  assert.equal(topoHeight('beacons', 9), TOPO.Y + 70 + 145 + 114);
+  assert.equal(topoHeight('5', 8), TOPO.Y + 70 + TOPO.DEV_TOP - 5);
+  assert.equal(topoHeight('5', 9), TOPO.Y + 70 + TOPO.DEV_TOP - 5 + 100);
+  assert.equal(topoHeight('beacons', 9), TOPO.Y + 70 + TOPO.DEV_TOP - 5 + 114);
   assert.deepEqual(signalBars(2), [true, true, false, false]);
   const names = { '5': '5 GHz', '24': '2.4 GHz', '6': '6 GHz', wired: 'Wired', '?': 'Other' } as const;
   const hubs = topologyHubs(
@@ -410,4 +410,27 @@ test('detailTitle: router, internet, beacon (name or fallback), device', async (
   assert.equal(detailTitle('beacon:10.0.0.2', 'Hall AP'), 'Hall AP');
   assert.equal(detailTitle('beacon:10.0.0.2', ''), 'Beacon');
   assert.equal(detailTitle('aa:bb', null), 'Device');
+});
+
+test('devLinks: many devices under one hub get a trunk + rail + one drop per device (user report: 7 x 5 GHz lines too close)', async () => {
+  const { devLinks } = await import('../src/lib/overview');
+  const hx = hubX(0, 4);
+  const pts = Array.from({ length: 7 }, (_, i) => ({ x: devX(i, 7), y: devY(i, 100) }));
+  const paths = devLinks(hx, pts);
+  const rail = TOPO.Y + 58 + TOPO.RAIL_DROP;
+  paths.forEach((d, i) => {
+    assert.ok(d.startsWith(`M${hx},${TOPO.Y + 58} `), 'starts under the hub');
+    assert.ok(d.includes(`Q${pts[i]!.x},${rail} `), 'turns down at the device x on the shared rail');
+    assert.ok(d.endsWith(` V${pts[i]!.y - 24}`), 'drops straight onto the device');
+  });
+  // drops are as far apart as the devices themselves (no bunching however many there are)
+  for (let i = 1; i < pts.length; i++) assert.ok(pts[i]!.x - pts[i - 1]!.x >= 90);
+  assert.equal(
+    devLinks(400, [{ x: 400, y: 600 }])[0],
+    `M400,${TOPO.Y + 58} V576`,
+    'device under the hub: straight line'
+  );
+  const near = devLinks(400, [{ x: 410, y: 600 }])[0]!;
+  assert.match(near, / Q400,\d+ 405,/, 'corner radius shrinks for a device close to the hub');
+  assert.deepEqual(devLinks(hx, []), []);
 });

@@ -77,8 +77,19 @@ export const TIMEOUT_MS = {
   diagnostics: 25_000,
   wifiScan: 20_000,
   rebootProbe: 3_000,
-  publicIpLookup: 5_000
+  publicIpLookup: 5_000,
+  /** Health probes before `uci confirm` (U-TD1): time from apply for services to come back (user Q1). */
+  healthProbe: 45_000,
+  /** …when an enabled 5 GHz radio may need a DFS channel check (auto or channel 52–144). */
+  healthProbeDfs: 75_000,
+  /** One probe read (status / service list) during the health wait. */
+  healthRead: 5_000,
+  /** Probes stop this long before the confirm window closes, so the decision lands before the router's own rollback. */
+  healthMargin: 10_000
 } as const;
+
+/** Rollback windows (s) for the generic staged-changes apply; Wi-Fi gets room for the DFS health probe (U-TD1). */
+export const APPLY_WINDOW_S = { default: 60, wireless: 90 } as const;
 
 /** Poll intervals (ms) for router state. */
 export const POLL_MS = {
@@ -88,5 +99,7 @@ export const POLL_MS = {
   rebootProbe: 2_500,
   wanStatus: 5_000,
   wanReconnect: 2_500,
-  speedJob: 1_200
+  speedJob: 1_200,
+  /** Health probe re-check while services come back after an apply (U-TD1). */
+  healthProbe: 3_000
 } as const;

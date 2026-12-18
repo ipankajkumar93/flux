@@ -10,6 +10,7 @@ import {
   type JoinV3Payload,
   type JoinV3Ssid
 } from './meshCrypto';
+import { createMockHistory, uciFileText } from './mockHistory';
 const MOCK_WAN_IP = (typeof location !== 'undefined' && new URLSearchParams(location.search).get('wan')) || '192.168.0.210';
 const MOCK_WAN_GW = MOCK_WAN_IP.startsWith('192.168.0.') ? '192.168.0.1' : '203.0.113.1';
 
@@ -144,6 +145,25 @@ const MOCK_UCI: Record<string, Record<string, any>> = {
 
 const MOCK_STAGED_UCI: Record<string, Record<string, any>> = structuredClone(MOCK_UCI);
 const MOCK_STAGED_CHANGES: Record<string, any[][]> = {};
+
+// Undo history (U-TD2): two demo entries, then real entries for every apply made in the demo.
+const mockHistory = createMockHistory(() => MOCK_UCI);
+{
+  const t = Math.floor(Date.now() / 1000);
+  const withChange = (cfg: string, sec: string, values: Record<string, unknown>) => {
+    const copy = structuredClone(MOCK_UCI[cfg]!);
+    copy[sec] = { ...copy[sec], ...values };
+    return uciFileText(copy);
+  };
+  mockHistory.seed({
+    ts: t - 3 * 86400, user: 'root', page: 'Wi-Fi', kind: 'flux',
+    configs: [{ name: 'wireless', before: withChange('wireless', 'default_radio0', { ssid: 'Home' }), after: uciFileText(MOCK_UCI.wireless!) }]
+  });
+  mockHistory.seed({
+    ts: t - 26 * 3600, user: '', page: '', kind: 'outside',
+    configs: [{ name: 'dhcp', before: withChange('dhcp', 'lan', { leasetime: '24h' }), after: uciFileText(MOCK_UCI.dhcp!) }]
+  });
+}
 
 let mockCpuBusy = 0, mockCpuIdle = 0;
 let rxCounter = 42_000_000, txCounter = 18_000_000;
@@ -339,7 +359,7 @@ export function mockCall(object: string, method: string, params: Record<string, 
       session: {}, uci: {}, system: {}, file: {}, rc: {}, luci: {}, 'luci-rpc': {},
       'network.interface': {}, 'network.device': {}, 'network.wireless': {},
       iwinfo: {}, log: {}, 'rpc-sys': {}, 'hostapd.phy0-ap0': {}, 'hostapd.phy1-ap0': {}, 'hostapd.phy2-ap0': {},
-      'flux.monitor': {}, 'flux.mesh': {}, 'flux.ap': {}, usteer: {}, umdns: {}
+      'flux.monitor': {}, 'flux.history': {}, 'flux.mesh': {}, 'flux.ap': {}, usteer: {}, umdns: {}
     };
   }
   if (object.startsWith('network.interface.') && (method === 'up' || method === 'down' || method === 'status')) {
@@ -756,6 +776,11 @@ export function mockCall(object: string, method: string, params: Record<string, 
       }
       return { code: 0, stdout: '' };
     }
+    case 'flux.history.begin':
+    case 'flux.history.record':
+    case 'flux.history.list':
+    case 'flux.history.get':
+      return mockHistory.call(method, params);
     case 'flux.monitor.thermal':
       return {
         sensors: [

@@ -28,6 +28,10 @@ node_modules/.bin/esbuild "$HERE/lib-entry.ts" --bundle --platform=node --format
 sh "$HERE/router-boot.sh" "$N" "$P" "$IMG" || exit 1
 
 fail=0
+echo "--- rpcd helper contract"
+sh "$HERE/plugin-checks.sh" "$N" || fail=1
+echo "--- firewall packets"
+sh "$HERE/fw-checks.sh" "$N" || fail=1
 echo "--- library checks"
 node "$HERE/lib-checks.cjs" "$N" "$P" "$OUT/lib-bundle.cjs" || fail=1
 echo "--- form validation (UI)"

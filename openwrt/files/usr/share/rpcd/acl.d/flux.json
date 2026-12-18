@@ -23,6 +23,7 @@
         "flux.mesh": ["info", "status", "nodes", "preview_join", "check_gateway"],
         "flux.ap": ["probe"],
         "flux.monitor": ["status", "downtime_log", "speed_history", "speed_job", "capabilities", "thermal"],
+        "flux.history": ["list", "get"],
         "hostapd.*": ["get_clients"]
       },
       "uci": ["network", "wireless", "firewall", "dhcp", "system", "flux", "uhttpd", "dropbear", "mwan3", "sqm", "vnstat", "nlbwmon", "upnpd", "openvpn", "pbr", "ddns", "minidlna", "ksmbd", "samba4", "adblock", "banip", "adguardhome", "usteer", "dawn"],
@@ -79,7 +80,8 @@
         "hostapd.*": ["del_client"],
         "flux.mesh": ["set_roaming", "set_role", "set_mode", "join", "leave", "apply", "rotate_pin", "sync_wifi", "restore_snapshot", "save_snapshot", "remove_node"],
         "flux.ap": ["probe", "call"],
-        "flux.monitor": ["probe_now", "run_speedtest", "clear_history"]
+        "flux.monitor": ["probe_now", "run_speedtest", "clear_history"],
+        "flux.history": ["begin", "record"]
       },
       "uci": ["network", "wireless", "firewall", "dhcp", "system", "flux", "uhttpd", "dropbear", "mwan3", "sqm", "vnstat", "nlbwmon", "upnpd", "openvpn", "pbr", "ddns", "minidlna", "ksmbd", "samba4", "adblock", "banip", "adguardhome", "usteer", "dawn"],
       "file": {
@@ -176,6 +178,7 @@
         "log": ["read"],
         "flux.clients": ["get"],
         "flux.monitor": ["status", "downtime_log", "speed_history", "speed_job", "capabilities", "thermal"],
+        "flux.history": ["list"],
         "hostapd.*": ["get_clients"]
       },
       "uci": ["system"]

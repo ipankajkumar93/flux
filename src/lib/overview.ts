@@ -211,7 +211,19 @@ export function stepIndex(idx: number, dir: 1 | -1, len: number): number {
 }
 
 // ---- topology geometry (SVG user units) ----
-export const TOPO = { VW: 800, RX: 400, Y: 355, HUB_SPREAD: 660, DEV_SPREAD: 680, DEV_PER_ROW: 8 } as const;
+// DEV_TOP: hub centre to the first device row. RAIL_DROP / RAIL_R: an expanded hub's links run down a short
+// trunk to a horizontal rail RAIL_DROP below the hub label, then drop to each device (corners of radius RAIL_R).
+export const TOPO = {
+  VW: 800,
+  RX: 400,
+  Y: 355,
+  HUB_SPREAD: 660,
+  DEV_SPREAD: 680,
+  DEV_PER_ROW: 8,
+  DEV_TOP: 180,
+  RAIL_DROP: 40,
+  RAIL_R: 12
+} as const;
 export const BAND_ORDER: Band[] = ['5', '24', '6', 'wired', '?'];
 
 function spreadX(i: number, n: number, spread: number): number {
@@ -238,13 +250,30 @@ export function rowGapFor(expanded: Band | 'beacons' | null): number {
 
 /** y of expanded device `i`. */
 export function devY(i: number, rowGap: number): number {
-  return TOPO.Y + 150 + Math.floor(i / TOPO.DEV_PER_ROW) * rowGap;
+  return TOPO.Y + TOPO.DEV_TOP + Math.floor(i / TOPO.DEV_PER_ROW) * rowGap;
 }
 
 /** SVG height: hubs only, or hubs plus the rows of the expanded group. */
 export function topoHeight(expanded: Band | 'beacons' | null, count: number): number {
   const rows = Math.ceil(count / TOPO.DEV_PER_ROW) || 0;
-  return TOPO.Y + 70 + (expanded ? 145 + Math.max(0, rows - 1) * rowGapFor(expanded) : 0);
+  return TOPO.Y + 70 + (expanded ? TOPO.DEV_TOP - 5 + Math.max(0, rows - 1) * rowGapFor(expanded) : 0);
+}
+
+/**
+ * SVG paths from an expanded hub at `hubX` to its devices (`pts`, same order as drawn), as a tree: trunk down
+ * from the hub, along a shared rail, then a vertical drop onto each device with rounded corners. Drops sit a
+ * full device spacing apart however many devices there are; every path runs top to bottom (flow direction).
+ */
+export function devLinks(hubX: number, pts: readonly { x: number; y: number }[]): string[] {
+  const sy = TOPO.Y + 58;
+  const rail = sy + TOPO.RAIL_DROP;
+  return pts.map(({ x, y }) => {
+    const dx = x - hubX;
+    if (Math.abs(dx) < 1) return `M${hubX},${sy} V${y - 24}`;
+    const s = Math.sign(dx);
+    const r = Math.min(TOPO.RAIL_R, Math.abs(dx) / 2);
+    return `M${hubX},${sy} V${rail - r} Q${hubX},${rail} ${hubX + s * r},${rail} H${x - s * r} Q${x},${rail} ${x},${rail + r} V${y - 24}`;
+  });
 }
 
 /** One hub of the topology: a client band, or the Beacons group. */

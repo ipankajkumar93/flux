@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tr } from '../../lib/i18n';
+  import TopoFlow from './TopoFlow.svelte';
   // Overview: live topology. Internet → this router → one hub per client band (+ Beacons); a tapped hub
   // expands into its devices or nodes. Selecting Internet, the router or a node fills the detail panel;
   // a device opens the device drawer.
@@ -14,6 +15,7 @@
     beaconLinkText,
     devX,
     devY,
+    devLinks,
     hubX,
     rowGapFor,
     topoHeight,
@@ -73,8 +75,14 @@
     act();
   }
 
-  const link = (x0: number, dx: number, dy: number) =>
-    `M${x0},${Y + 58} C${x0},${Y + 100} ${dx},${dy - 58} ${dx},${dy - 24}`;
+  // one path per expanded device, fanned out under the hub (src/lib/overview.ts devLinks)
+  const devPaths = $derived.by(() => {
+    const n = expandedBand === 'beacons' ? expandedBeacons.length : expandedItems.length;
+    return devLinks(
+      expandedHubX,
+      Array.from({ length: n }, (_, i) => ({ x: devX(i, n), y: devY(i, rowGap) }))
+    );
+  });
 </script>
 
 <div class="panel">
@@ -103,8 +111,14 @@
     </div>
   </div>
   <div class="mapwrap">
-    <svg class="topo" viewBox="0 0 {VW} {svgH}" role="img" aria-label={tr('overviewTopology.networkTopology', 'Network topology')}>
+    <svg
+      class="topo"
+      viewBox="0 0 {VW} {svgH}"
+      role="img"
+      aria-label={tr('overviewTopology.networkTopology', 'Network topology')}
+    >
       <line class="link ilink" x1="400" y1="94" x2="400" y2="165" stroke-width="2.5" />
+      <TopoFlow d="M400,94 L400,165" stroke="var(--accent)" width={2.5} />
       {#each topoHubs as h, i (h.key)}
         <path
           class="link"
@@ -112,29 +126,30 @@
           stroke={h.color}
           stroke-width="2.5"
         />
+        <TopoFlow
+          d={`M400,245 C400,${Y - 60} ${hubX(i, topoHubs.length)},${Y - 60} ${hubX(i, topoHubs.length)},${Y - 30}`}
+          stroke={h.color}
+          width={2.5}
+        />
       {/each}
       {#if expandedBand === 'beacons' && expandedHubIdx >= 0}
         {#each expandedBeacons as b, i (b.ip)}
           {@const isWifiBackhaul = b.backhaul === 'wireless'}
           <path
             class="link"
-            d={link(expandedHubX, devX(i, expandedBeacons.length), devY(i, rowGap))}
+            d={devPaths[i] ?? ''}
             stroke={isWifiBackhaul ? 'var(--band-24)' : 'var(--band-wired)'}
             stroke-width="2"
             stroke-dasharray={isWifiBackhaul ? '5 4' : undefined}
             opacity="0.85"
           />
+          <TopoFlow d={devPaths[i] ?? ''} stroke={isWifiBackhaul ? 'var(--band-24)' : 'var(--band-wired)'} />
         {/each}
       {:else if expandedBand && expandedHubIdx >= 0}
         {#key expandedBand}
           {#each expandedItems as c, i (c.id)}
-            <path
-              class="link"
-              d={link(expandedHubX, devX(i, expandedItems.length), devY(i, rowGap))}
-              stroke={bandStroke[c.band]}
-              stroke-width="2"
-              opacity="0.8"
-            />
+            <path class="link" d={devPaths[i] ?? ''} stroke={bandStroke[c.band]} stroke-width="2" opacity="0.8" />
+            <TopoFlow d={devPaths[i] ?? ''} stroke={bandStroke[c.band]} />
           {/each}
         {/key}
       {/if}
@@ -214,7 +229,9 @@
               {b.name}
             </text>
             <text x={dx} y={dy + 51} text-anchor="middle" font-size="9.5" fill="var(--muted)">
-              {b.mode === 'monitor' ? tr('overviewTopology.monitored', 'Monitored') : tr('overviewTopology.adopted', 'Adopted')} · {beaconLinkText(b, formatPortSpeed)}
+              {b.mode === 'monitor'
+                ? tr('overviewTopology.monitored', 'Monitored')
+                : tr('overviewTopology.adopted', 'Adopted')} · {beaconLinkText(b, formatPortSpeed)}
             </text>
           </g>
         {/each}
@@ -247,10 +264,17 @@
       <span><i class="lg" style="background:var(--band-24)"></i> {tr('overviewTopology.24Ghz', '2.4 GHz')}</span>
       <span><i class="lg" style="background:var(--band-wired)"></i> {tr('overviewTopology.wired', 'Wired')}</span>
       {#if fleetBeacons.length}
-        <span><i class="lg" style="background:var(--band-beacon)"></i> {tr('overviewTopology.beacons', 'Beacons')}</span>
+        <span>
+          <i class="lg" style="background:var(--band-beacon)"></i>
+          {tr('overviewTopology.beacons', 'Beacons')}
+        </span>
         <span><i class="lg lg-dash" aria-hidden="true"></i> {tr('overviewTopology.wireless', 'Wireless')}</span>
       {/if}
-      <span style="opacity:.8">{expandedBand ? tr('overviewTopology.tapAHubToCollapse', 'Tap a hub to collapse') : tr('overviewTopology.tapAHubToExpand', 'Tap a hub to expand')}</span>
+      <span style="opacity:.8">
+        {expandedBand
+          ? tr('overviewTopology.tapAHubToCollapse', 'Tap a hub to collapse')
+          : tr('overviewTopology.tapAHubToExpand', 'Tap a hub to expand')}
+      </span>
     </div>
   </div>
 </div>

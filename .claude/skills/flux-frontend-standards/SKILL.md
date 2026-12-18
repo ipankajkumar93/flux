@@ -9,6 +9,15 @@ description: >-
 
 # Flux front-end standards
 
+## 0. Load before you build (mandatory for every UI change)
+1. Read `references/design-language.md` before writing the first line of markup or CSS.
+2. New screen, new component or a redesign: also invoke the `frontend-design:frontend-design` skill
+   for layout/hierarchy, then express its ideas only with Flux tokens, classes and components (§3).
+3. Before calling it done, screenshot at 320, 375, 1024 and 1440 px, light and dark (demo build +
+   headless check). Compare alignment with neighbouring panels, tabs and headers; check
+   `details.adv summary` spacing (it spreads its children: group label + pill in one element).
+4. Report which skills were loaded and which widths were checked.
+
 Baseline: `openwrt-ui-quality` (security, architecture, scope, DoD). Visual rules:
 `references/design-language.md`.
 

@@ -779,7 +779,10 @@ function refusePlainApplyOverRisky(changes: Record<string, unknown> | undefined)
 /** Commit staged changes and reload affected services (no rollback window). */
 export async function uciApply() {
   refusePlainApplyOverRisky((await uciChanges().catch(() => null))?.changes);
-  return applyStaged(guarded(localRollback, () => call('uci', 'apply', { rollback: false })));
+  await runBeforeApply(defaultUbusClient, [...staged], false);
+  const r = await applyStaged(guarded(localRollback, () => call('uci', 'apply', { rollback: false })));
+  await runAfterPlainApply(defaultUbusClient);
+  return r;
 }
 /** Apply with a rollback timer (keep timeout > UI countdown so "Keep" beats router revert). */
 /**
@@ -798,8 +801,32 @@ export function explainUnknownApply(e: unknown, routerTimeoutS: number): unknown
   return new UbusError(code, `No answer from the router while applying, so it is unclear whether the change was applied. If it was, the router undoes it by itself within ${routerTimeoutS} seconds; reload this page after that and check.`);
 }
 
+/**
+ * Hooks around applies (registered by healthProbes.ts and changeHistory.ts, so this module imports
+ * neither). `before` runs with the configs about to be applied (rollback = apply with a rollback timer);
+ * `afterPlain` runs after a plain apply succeeded (a rollback apply is settled in confirm.ts instead).
+ * A hook failure never blocks or fails the apply.
+ */
+export interface ApplyHooks {
+  before?: (client: UbusClient, configs: string[], rollback: boolean) => Promise<void>;
+  afterPlain?: (client: UbusClient) => Promise<void>;
+}
+const applyHooks = new Map<string, ApplyHooks>();
+export function registerApplyHooks(name: string, hooks: ApplyHooks | null): void {
+  if (hooks) applyHooks.set(name, hooks);
+  else applyHooks.delete(name);
+}
+async function runBeforeApply(client: UbusClient, configs: string[], rollback: boolean): Promise<void> {
+  if (!configs.length) return;
+  await Promise.all([...applyHooks.values()].map((h) => h.before?.(client, configs, rollback).catch(() => {})));
+}
+async function runAfterPlainApply(client: UbusClient): Promise<void> {
+  await Promise.all([...applyHooks.values()].map((h) => h.afterPlain?.(client).catch(() => {})));
+}
+
 export async function uciApplyRollback(timeout = 120, expectIpChange = false) {
   const routerTimeout = timeout + ROLLBACK_MARGIN_S;
+  await runBeforeApply(defaultUbusClient, [...staged], true);
   let r;
   try {
     r = await applyStaged(
@@ -1062,7 +1089,7 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
     }
   }
 
-  return {
+  const client: UbusClient = {
     targetIp,
     getSession: () => remoteSession,
     setSession: (id: string) => { remoteSession = id || NULL_SESSION; },
@@ -1121,10 +1148,14 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
     uciApply: async () => {
       const pending = await rCall<{ changes?: Record<string, unknown[][]> }>('uci', 'changes', {}).catch(() => null);
       refusePlainApplyOverRisky(pending?.changes);
-      return rApply(guarded(remoteRollback, () => rCall('uci', 'apply', { rollback: false })));
+      await runBeforeApply(client, [...remoteStaged], false);
+      const r = await rApply(guarded(remoteRollback, () => rCall('uci', 'apply', { rollback: false })));
+      await runAfterPlainApply(client);
+      return r;
     },
     uciApplyRollback: async (timeout = 90, expectIpChange = false) => {
       const routerTimeout = timeout + ROLLBACK_MARGIN_S;
+      await runBeforeApply(client, [...remoteStaged], true);
       let r;
       try {
         r = await rApply(
@@ -1157,6 +1188,7 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
       }
     }
   };
+  return client;
 }
 
 /**

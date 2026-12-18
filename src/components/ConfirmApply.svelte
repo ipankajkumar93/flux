@@ -42,7 +42,7 @@
       <div class="cd-row">
         <span class="cd">{t('confirm.revertingIn', { seconds: $confirmState.seconds })}</span>
         <span class="probe" class:bad={!$confirmState.reachable}>
-          {$confirmState.newUrl ? tr('confirmApply.originChanged', 'Origin changed') : $confirmState.probing ? t('confirm.probing') : $confirmState.reachable ? t('confirm.reachable') : t('confirm.waiting')}
+          {$confirmState.newUrl ? tr('confirmApply.originChanged', 'Origin changed') : $confirmState.checking ? $confirmState.checking : $confirmState.probing ? t('confirm.probing') : $confirmState.reachable ? t('confirm.reachable') : t('confirm.waiting')}
         </span>
       </div>
       <div class="cd-bar"><i style="width:{pct}%"></i></div>

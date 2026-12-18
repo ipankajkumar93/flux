@@ -1,0 +1,243 @@
+#!/usr/bin/ucode
+// flux.history: per-change undo history for Flux (U-TD2, TO_DO item 2). rpcd exec plugin.
+//
+// begin {configs[]}  before an apply: remember the committed state of these configs; a config that changed
+//                    since Flux last saw it gets an "outside Flux" entry first (LuCI, ssh, scripts).
+// record {page}      after the apply is confirmed: one entry with the configs whose content changed.
+// list               entry metadata, newest first (no config content; safe for read-only users).
+// get {id}           the entry with each config's text before and after (may hold secrets: admin only).
+//
+// Content = the file /etc/config/<name> (the committed state; nobody's staged edits leak in).
+// Storage: /etc/flux/history/index.json + blobs/<sha256> (a blob is written only when new, to spare flash).
+// Caps: 100 entries and 384 KB of blobs, halved when the overlay has under 1 MB free.
+// Config names are checked against /^[a-z0-9_-]+$/ before any path is built; nothing reaches a shell
+// except the fixed `sha256sum`/`df` commands on validated paths.
+'use strict';
+
+import { readfile, writefile, mkdir, stat, unlink, lsdir, rename, popen, chmod, stdin } from 'fs';
+
+const DIR = '/etc/flux/history';
+const BLOBS = DIR + '/blobs';
+const INDEX = DIR + '/index.json';
+const PENDING_DIR = '/var/run/flux-history';
+const PENDING = PENDING_DIR + '/pending.json';
+const MAX_ENTRIES = 100;
+const MAX_BYTES = 384 * 1024;
+const LOW_FREE_KB = 1024;
+
+const NAME_RE = /^[a-z0-9_-]{1,64}$/;
+const SHA_RE = /^[0-9a-f]{64}$/;
+
+function out(o) { print(sprintf('%J', o), '\n'); }
+
+function cfg_path(name) { return '/etc/config/' + name; }
+
+function sha256_of(path) {
+	const p = popen('sha256sum ' + path + ' 2>/dev/null', 'r');
+	if (!p) return null;
+	const line = p.read('line') || '';
+	p.close();
+	const m = match(line, /^([0-9a-f]{64})\s/);
+	return m ? m[1] : null;
+}
+
+function load_index() {
+	const raw = readfile(INDEX);
+	let j = raw ? json(raw) : null;
+	if (type(j) != 'object' || type(j.entries) != 'array') j = { v: 1, entries: [], last: {} };
+	if (type(j.last) != 'object') j.last = {};
+	return j;
+}
+
+function save_json(path, obj, mode) {
+	const tmp = path + '.tmp';
+	if (writefile(tmp, sprintf('%J', obj)) == null) return false;
+	chmod(tmp, mode);
+	return rename(tmp, path);
+}
+
+function ensure_dirs() {
+	for (let d in ['/etc/flux', DIR, BLOBS]) if (!stat(d)) mkdir(d, 0o700);
+}
+
+// Store the current file content as a blob named by its hash; returns the hash or null.
+function store_blob(name) {
+	const path = cfg_path(name);
+	const sha = sha256_of(path);
+	if (!sha) return null;
+	const blob = BLOBS + '/' + sha;
+	if (!stat(blob)) {
+		const data = readfile(path);
+		if (data == null) return null;
+		writefile(blob, data);
+		chmod(blob, 0o600);
+	}
+	return sha;
+}
+
+function overlay_free_kb() {
+	const p = popen('df -k /overlay 2>/dev/null || df -k / 2>/dev/null', 'r');
+	if (!p) return null;
+	let line, last = null;
+	while ((line = p.read('line'))) last = line;
+	p.close();
+	const f = split(trim(last || ''), /\s+/);
+	return length(f) >= 4 ? +f[3] : null;
+}
+
+function blob_size(sha) { const s = stat(BLOBS + '/' + sha); return s ? s.size : 0; }
+
+// Drop oldest entries past the caps, then delete blobs nothing refers to.
+function prune(idx) {
+	const free = overlay_free_kb();
+	const low = free != null && free < LOW_FREE_KB;
+	const max_entries = low ? MAX_ENTRIES / 2 : MAX_ENTRIES;
+	const max_bytes = low ? MAX_BYTES / 2 : MAX_BYTES;
+	while (length(idx.entries) > max_entries) shift(idx.entries);
+	for (;;) {
+		const used = {};
+		for (let k, v in idx.last) used[v] = true;
+		for (let e in idx.entries) for (let c in e.configs) { used[c.before] = true; used[c.after] = true; }
+		let total = 0;
+		for (let s in keys(used)) total += blob_size(s);
+		if (total <= max_bytes || !length(idx.entries)) {
+			for (let f in (lsdir(BLOBS) || [])) if (match(f, SHA_RE) && !used[f]) unlink(BLOBS + '/' + f);
+			return;
+		}
+		shift(idx.entries);
+	}
+}
+
+function new_id(idx) {
+	const t = time();
+	let n = 0;
+	for (let e in idx.entries) if (index(e.id, sprintf('%d-', t)) == 0) n++;
+	return sprintf('%d-%d', t, n);
+}
+
+function username(sid) {
+	if (type(sid) != 'string' || !match(sid, /^[0-9a-f]{32}$/)) return '';
+	const p = popen("ubus call session get '{\"ubus_rpc_session\":\"" + sid + "\"}' 2>/dev/null", 'r');
+	if (!p) return '';
+	const j = json(p.read('all') || 'null');
+	p.close();
+	const u = j?.values?.username;
+	return type(u) == 'string' && match(u, /^[A-Za-z0-9_.-]{1,32}$/) ? u : '';
+}
+
+function clean_page(s) {
+	if (type(s) != 'string') return '';
+	s = replace(s, /[^A-Za-z0-9 _.,:()&\/+-]/g, '');
+	return substr(trim(s), 0, 64);
+}
+
+function valid_configs(list) {
+	if (type(list) != 'array' || !length(list) || length(list) > 32) return null;
+	const out = [];
+	for (let n in list) {
+		if (type(n) != 'string' || !match(n, NAME_RE)) return null;
+		if (!(n in out)) push(out, n);
+	}
+	return out;
+}
+
+const methods = {
+	begin: {
+		args: { configs: ['config'] },
+		call: function(req) {
+			const configs = valid_configs(req.configs);
+			if (!configs) return { ok: false, error: 'invalid configs' };
+			ensure_dirs();
+			const idx = load_index();
+			const snap = {};
+			const outside = [];
+			for (let n in configs) {
+				const now = stat(cfg_path(n)) ? store_blob(n) : null;
+				if (!now) continue;
+				snap[n] = now;
+				const prev = idx.last[n];
+				if (prev && prev != now && stat(BLOBS + '/' + prev)) push(outside, { name: n, before: prev, after: now });
+				idx.last[n] = now;
+			}
+			if (length(outside)) {
+				push(idx.entries, { id: new_id(idx), ts: time(), user: '', page: '', kind: 'outside', configs: outside });
+			}
+			prune(idx);
+			save_json(INDEX, idx, 0o600);
+			if (!stat(PENDING_DIR)) mkdir(PENDING_DIR, 0o700);
+			save_json(PENDING, { ts: time(), configs: snap }, 0o600);
+			return { ok: true, outside: length(outside) };
+		}
+	},
+	record: {
+		args: { page: 'page' },
+		call: function(req) {
+			const raw = readfile(PENDING);
+			const p = raw ? json(raw) : null;
+			if (type(p?.configs) != 'object') return { ok: false, error: 'nothing pending' };
+			unlink(PENDING);
+			ensure_dirs();
+			const idx = load_index();
+			const changed = [];
+			for (let n, before in p.configs) {
+				if (!match(n, NAME_RE) || !match(before, SHA_RE)) continue;
+				const now = stat(cfg_path(n)) ? store_blob(n) : null;
+				if (!now) continue;
+				idx.last[n] = now;
+				if (now != before) push(changed, { name: n, before: before, after: now });
+			}
+			let id = null;
+			if (length(changed)) {
+				id = new_id(idx);
+				push(idx.entries, {
+					id: id, ts: time(), user: username(req.ubus_rpc_session), page: clean_page(req.page),
+					kind: 'flux', configs: changed
+				});
+			}
+			prune(idx);
+			save_json(INDEX, idx, 0o600);
+			return { ok: true, id: id };
+		}
+	},
+	list: {
+		args: {},
+		call: function(req) {
+			const idx = load_index();
+			const entries = [];
+			for (let i = length(idx.entries) - 1; i >= 0; i--) {
+				const e = idx.entries[i];
+				push(entries, { id: e.id, ts: e.ts, user: e.user, page: e.page, kind: e.kind, configs: map(e.configs, (c) => c.name) });
+			}
+			return { entries: entries };
+		}
+	},
+	get: {
+		args: { id: 'id' },
+		call: function(req) {
+			if (type(req.id) != 'string' || !match(req.id, /^[0-9]{1,12}-[0-9]{1,4}$/)) return { ok: false, error: 'invalid id' };
+			const idx = load_index();
+			for (let e in idx.entries) {
+				if (e.id != req.id) continue;
+				const configs = map(e.configs, (c) => ({
+					name: c.name,
+					before: readfile(BLOBS + '/' + c.before) ?? '',
+					after: readfile(BLOBS + '/' + c.after) ?? ''
+				}));
+				return { ok: true, entry: { id: e.id, ts: e.ts, user: e.user, page: e.page, kind: e.kind }, configs: configs };
+			}
+			return { ok: false, error: 'not found' };
+		}
+	}
+};
+
+if (ARGV[0] == 'list') {
+	const sig = {};
+	for (let name, m in methods) sig[name] = m.args;
+	out(sig);
+} else if (ARGV[0] == 'call' && exists(methods, ARGV[1])) {
+	let req = json(stdin.read('all') || '{}');
+	if (type(req) != 'object') req = {};
+	out(methods[ARGV[1]].call(req));
+} else {
+	exit(1);
+}

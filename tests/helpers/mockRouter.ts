@@ -2,6 +2,7 @@
 // Lives in tests/helpers/ so scripts/run-tests.mjs only executes top-level tests/*.test.ts.
 import { resetRollbackGuard, setSession } from '../../src/lib/ubus';
 import { setVerifiedConfirmTiming } from '../../src/lib/confirm';
+import { setHealthTiming } from '../../src/lib/healthProbes';
 
 export interface RpcCall {
   object: string;
@@ -79,6 +80,7 @@ export function createMockRouter(opts: MockRouterOptions = {}) {
   ensureBrowserShims();
   // Apply-with-verified-confirm waits for services to settle on a real router; not in unit tests.
   setVerifiedConfirmTiming({ settleMs: 0, intervalMs: 0, budgetMs: 50 });
+  setHealthTiming({ budgetMs: 200, dfsBudgetMs: 200, intervalMs: 20 });
   resetRollbackGuard(opts.rollbackGuard ?? false);
 
   const uci: Record<string, Record<string, any>> = structuredClone(opts.uci ?? {});
