@@ -1,4 +1,5 @@
 # AUDIT STATE
+- **START HERE next session (user, 2026-12-20):** TO_DO.md item 0 (Mesh "Seamless roaming" toggle shows Off when all `lan` APs are disabled) comes before resuming U-TD2. It's gated (wireless/mesh): write the Plan-First block and wait for approval.
 - **Phase T (TO_DO.md backlog), started 2026-12-18 (user: "implement everything, code quality first").** Plan + per-unit status in "Phase T plan" below. Gated items (network/wireless/firewall/DHCP/auth/packaging, CLAUDE.md rule 5) wait for the user's approval of their Plan-First blocks in `AUDIT/PLAN_TODO.md`; ungated items run unit by unit without pausing.
 - **Unit ids:** Phase T units are `U-TD<item><letter>` (U-T1…U-T4 already belong to Phase 1; renamed 2026-12-18, backups too).
 - **Release check 2026-12-18:** latest stable still 25.12.6 (no 25.12.7 published; forum says CVE-2026-98432 fix expected there). Nothing new for OPENWRT_NOTES.md.
