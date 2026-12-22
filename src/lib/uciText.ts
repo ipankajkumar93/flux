@@ -3,6 +3,8 @@
 // `config <type> ['<name>']`, `option <key> '<value>'`, `list <key> '<value>'`, `package <name>` (export),
 // comments, and values quoted with '…' or "…" (concatenated pieces, '\'' escapes) or left bare.
 
+import { tr } from './i18n';
+
 export interface UciFileSection {
   type: string;
   /** Section name; undefined for an anonymous section. */
@@ -11,7 +13,7 @@ export interface UciFileSection {
 }
 
 /** Split a line into words like libuci: quotes group, adjacent pieces join, backslash escapes outside '…'. */
-function words(line: string): string[] {
+function words(line: string): { ok: true; words: string[] } | { ok: false; reason: string } {
   const out: string[] = [];
   let cur = '';
   let inWord = false;
@@ -27,7 +29,7 @@ function words(line: string): string[] {
     inWord = true;
     if (c === "'") {
       const end = line.indexOf("'", i + 1);
-      if (end < 0) throw new Error('unterminated quote');
+      if (end < 0) return { ok: false, reason: tr('uciText.unterminatedQuote', 'unterminated quote') };
       cur += line.slice(i + 1, end);
       i = end;
     } else if (c === '"') {
@@ -36,7 +38,7 @@ function words(line: string): string[] {
         if (line[j] === '\\' && j + 1 < line.length) j++;
         cur += line[j];
       }
-      if (j >= line.length) throw new Error('unterminated quote');
+      if (j >= line.length) return { ok: false, reason: tr('uciText.unterminatedQuote', 'unterminated quote') };
       i = j;
     } else if (c === '\\' && i + 1 < line.length) {
       cur += line[++i];
@@ -45,7 +47,7 @@ function words(line: string): string[] {
     }
   }
   if (inWord) out.push(cur);
-  return out;
+  return { ok: true, words: out };
 }
 
 /** Sections in file order. Throws on a line it does not understand (a restore must never guess). */
@@ -53,12 +55,11 @@ export function parseUciFile(text: string): UciFileSection[] {
   const out: UciFileSection[] = [];
   let cur: UciFileSection | null = null;
   text.split('\n').forEach((raw, n) => {
-    let w: string[];
-    try {
-      w = words(raw.trim());
-    } catch (e) {
-      throw new Error(`line ${n + 1}: ${(e as Error).message}`);
+    const parsed = words(raw.trim());
+    if (!parsed.ok) {
+      throw new Error(tr('uciText.lineError', 'line {line}: {reason}', { line: n + 1, reason: parsed.reason }));
     }
+    const w = parsed.words;
     if (!w.length) return;
     const [kw, a, b] = w;
     if (kw === 'package') return;
@@ -71,7 +72,7 @@ export function parseUciFile(text: string): UciFileSection[] {
       const prev = cur.values[a];
       cur.values[a] = [...(Array.isArray(prev) ? prev : []), b ?? ''];
     } else {
-      throw new Error(`line ${n + 1}: not a UCI line`);
+      throw new Error(tr('uciText.notUciLine', 'line {line}: not a UCI line', { line: n + 1 }));
     }
   });
   return out;

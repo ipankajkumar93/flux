@@ -4,6 +4,7 @@
   import Icon from './Icon.svelte';
   import { login, UbusError } from '../lib/ubus';
   import { theme, toggleTheme } from '../lib/stores';
+  import { clearLoginBackoff, readBackoff, recordLoginFailure, remainingSeconds } from '../lib/loginBackoff';
 
   const version = __APP_VERSION__;
 
@@ -14,17 +15,46 @@
   let showPw = false;
   let pwEl: HTMLInputElement | undefined;
   let formEl: HTMLFormElement | undefined;
+  let waitSec = 0;
+  let waitTimer: ReturnType<typeof setInterval> | null = null;
+
+  function stopWaitTimer() {
+    if (waitTimer) {
+      clearInterval(waitTimer);
+      waitTimer = null;
+    }
+  }
+
+  function syncBackoff() {
+    const st = readBackoff();
+    waitSec = remainingSeconds(st);
+    stopWaitTimer();
+    if (waitSec > 0) {
+      waitTimer = setInterval(() => {
+        waitSec = remainingSeconds(readBackoff());
+        if (waitSec <= 0) stopWaitTimer();
+      }, 500);
+    }
+  }
 
   async function submit(e?: Event) {
     e?.preventDefault();
-    if (busy) return;
+    if (busy || waitSec > 0) return;
     busy = true;
     error = '';
     try {
       await login(username.trim() || 'root', password);
+      clearLoginBackoff();
+      waitSec = 0;
+      stopWaitTimer();
     } catch (err) {
-      if (err instanceof UbusError && err.code === 6) error = tr('login.wrongUsernameOrPassword', 'Wrong username or password.');
-      else error = tr('login.couldNotReachTheRouter', 'Could not reach the router. Check the connection and try again.');
+      if (err instanceof UbusError && err.code === 6) {
+        recordLoginFailure();
+        syncBackoff();
+        error = tr('login.wrongUsernameOrPassword', 'Wrong username or password.');
+      } else {
+        error = tr('login.couldNotReachTheRouter', 'Could not reach the router. Check the connection and try again.');
+      }
     } finally {
       busy = false;
     }
@@ -52,12 +82,17 @@
   }
 
   onMount(() => {
+    syncBackoff();
     window.addEventListener('keydown', onGlobalKey);
     void tick().then(() => pwEl?.focus({ preventScroll: true }));
-    return () => window.removeEventListener('keydown', onGlobalKey);
+    return () => {
+      stopWaitTimer();
+      window.removeEventListener('keydown', onGlobalKey);
+    };
   });
 
   onDestroy(() => {
+    stopWaitTimer();
     if (typeof window !== 'undefined') window.removeEventListener('keydown', onGlobalKey);
   });
 </script>
@@ -123,8 +158,15 @@
         <p>{tr('login.useYourRouterSAdmin', 'Use your router\'s admin credentials to continue.')}</p>
       </div>
 
-      {#if error}
-        <div class="login-err" role="alert">{error}</div>
+      {#if error || waitSec > 0}
+        <!-- The alert is announced once; the ticking countdown is visual only (it would re-announce every second). -->
+        <div class="login-err" role="alert">
+          {error || tr('login.tooManyAttempts', 'Too many failed attempts.')}
+          {#if waitSec > 0}
+            <span aria-hidden="true">{tr('login.retryIn', 'Try again in {sec}s.', { sec: waitSec })}</span>
+            <span class="sr-only">{tr('login.retrySoon', 'Sign in is paused for a few seconds.')}</span>
+          {/if}
+        </div>
       {/if}
 
       <label for="u">{tr('common.username', 'Username')}</label>
@@ -175,9 +217,11 @@
         </button>
       </div>
 
-      <button class="btn primary auth-submit" type="submit" disabled={busy}>
+      <button class="btn primary auth-submit" type="submit" disabled={busy || waitSec > 0}>
         {#if busy}
           <span class="spin" aria-hidden="true"></span> {tr('common.signingIn', 'Signing in…')}
+        {:else if waitSec > 0}
+          {tr('login.waitButton', 'Wait {sec}s', { sec: waitSec })}
         {:else}
           {tr('common.signIn', 'Sign in')}
         {/if}

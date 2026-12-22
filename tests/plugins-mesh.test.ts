@@ -594,3 +594,81 @@ test('Mesh Wi-Fi Leave on an Adopted AP uses the Beacons popup: same wording, sa
   assert.equal(toasts.at(-1), LEAVE_NETWORK.left(true));
   if (typeof cleanup === 'function') cleanup();
 });
+
+test('U-TD0: Seamless roaming toggle shows configured state and hint when all LAN Wi-Fi APs are disabled', async () => {
+  type Handler = () => unknown;
+  type MeshMod = { mount: (el: unknown, api: unknown) => (() => void) | void };
+  // @ts-expect-error plain JS plugin without type declarations
+  const mod = (await import('../public/plugins/mesh/mesh.js')) as { default: MeshMod };
+  const meshPlugin = mod.default;
+  const runCase = async (statusReply: Record<string, unknown>) => {
+    const handlers = new Map<string, Handler>();
+    const els: Record<string, { style: Record<string, string>; disabled: boolean; addEventListener: () => void }> = {};
+    let navTarget = '';
+    let statusCalls = 0;
+    const hintWrap = { innerHTML: '' };
+    const roamEl = {
+      checked: false,
+      disabled: false,
+      addEventListener: (_e: string, fn: Handler) => handlers.set('roam', fn)
+    };
+    const owEl = { addEventListener: (_e: string, fn: Handler) => handlers.set('wireless', fn) };
+    for (const sel of ['.mx-refresh', '.mx-leave']) els[sel] = { style: {}, disabled: false, addEventListener: () => {} };
+    let html = '';
+    const container = {
+      get innerHTML() { return html; },
+      set innerHTML(v: string) { html = v; },
+      querySelector: (sel: string) => {
+        if (sel === '.mx-roam') return roamEl;
+        if (sel === '.mx-roam-hint-wrap') return hintWrap;
+        if (sel === '.mx-open-wireless') return owEl;
+        return els[sel] ?? null;
+      }
+    };
+    (globalThis as Record<string, unknown>).document = { hidden: false };
+    const cleanup = meshPlugin.mount(container, {
+      ubus: {
+        call: async (obj: string, method: string) => {
+          if (obj === 'flux.mesh' && method === 'status') { statusCalls++; return statusReply; }
+          if (obj === 'flux.mesh' && method === 'info') return { engine: 'usteer', wnm: true };
+          if (obj === 'flux.mesh' && method === 'nodes') return { nodes: [] };
+          if (obj === 'flux.mesh' && method === 'set_roaming') return { ok: true };
+          return {};
+        }
+      },
+      toast: () => {},
+      navigate: (id: string) => { navTarget = id; }
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    roamEl.checked = true;
+    await handlers.get('roam')?.();
+    handlers.get('wireless')?.();
+    if (typeof cleanup === 'function') cleanup();
+    return { html, statusCalls, hintAfterToggle: hintWrap.innerHTML, navTarget };
+  };
+
+  // All LAN APs disabled, ieee80211r=1 configured -> checked + disabled hint + Wireless link
+  const disabled = await runCase({ role: 'controller', roaming: true, roaming_active: false, lan_ap_total: 2, lan_ap_enabled: 0 });
+  assert.match(disabled.html, /class="mx-roam" checked/);
+  assert.match(disabled.html, /No Wi-Fi network is turned on\. Roaming starts when one is\./);
+  assert.match(disabled.html, /mx-open-wireless/);
+  assert.equal(disabled.navTarget, 'wireless');
+  assert.equal(disabled.statusCalls, 2, 're-reads status after set_roaming');
+  assert.match(disabled.hintAfterToggle, /No Wi-Fi network is turned on\./);
+
+  // Zero LAN APs configured -> neutral hint
+  const none = await runCase({ role: 'controller', roaming: false, roaming_active: false, lan_ap_total: 0, lan_ap_enabled: 0 });
+  assert.match(none.html, /No LAN Wi-Fi networks are configured yet\./);
+
+  // Mixed: r=1 only on a disabled AP while another AP is enabled without r=1
+  const mixed = await runCase({ role: 'controller', roaming: true, roaming_active: false, lan_ap_total: 2, lan_ap_enabled: 1 });
+  assert.match(mixed.html, /Roaming is enabled on a disabled network only\./);
+
+  // Normal active state -> no hint
+  const active = await runCase({ role: 'controller', roaming: true, roaming_active: true, lan_ap_total: 2, lan_ap_enabled: 2 });
+  assert.doesNotMatch(active.html, /mx-roam-hint"/);
+
+  // Older flux.mesh without new fields -> no false warning
+  const legacy = await runCase({ role: 'controller', roaming: true });
+  assert.doesNotMatch(legacy.html, /mx-roam-hint"/);
+});

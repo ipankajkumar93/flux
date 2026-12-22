@@ -1,11 +1,13 @@
 <script lang="ts">
-  // Access Map (TO_DO item 9, read side). Nothing here writes to the router.
+  // Access Map (TO_DO item 9): read-only map + router-stored zone purposes & rollback-protected fixes (U-TD9c).
   import { onMount, tick } from 'svelte';
   import { tr } from '../lib/i18n';
-  import { pageMeta } from '../lib/stores';
+  import { pageMeta, session } from '../lib/stores';
+  import { toast } from '../lib/toast';
   import { errorText } from '../lib/errors';
   import Icon from '../components/Icon.svelte';
   import LuciMap from '../components/LuciMap.svelte';
+  import Modal from '../components/Modal.svelte';
   import AccessMatrix from '../components/accessMap/AccessMatrix.svelte';
   import ZonePanel from '../components/accessMap/ZonePanel.svelte';
   import PathRow from '../components/accessMap/PathRow.svelte';
@@ -16,22 +18,38 @@
     ROUTER,
     PURPOSES,
     type AccessMap,
+    type Mismatch,
     type Purpose
   } from '../lib/accessMap';
-  import { loadPurposes, savePurposes } from '../lib/accessMapView';
+  import {
+    applyMismatchFix,
+    importBrowserPurposes,
+    loadZonePurposes,
+    saveZonePurpose,
+    type FixPlan
+  } from '../lib/accessMapFix';
 
   let map = $state<AccessMap | null>(null);
   let loading = $state(true);
   let error = $state('');
   let selected = $state('');
-  let purposes: Record<string, Purpose | undefined> = $state(loadPurposes());
+  let purposes: Record<string, Purpose | undefined> = $state({});
+  let busy = $state(false);
+  let pendingFix = $state<{ m: Mismatch; plan: FixPlan } | null>(null);
   let detailEl: HTMLElement | undefined = $state();
+
+  const readOnly = $derived(Boolean($session.readOnly));
 
   async function load() {
     loading = true;
     error = '';
     try {
-      map = await loadAccessMap();
+      const [m, zp] = await Promise.all([loadAccessMap(), loadZonePurposes()]);
+      map = m;
+      purposes = zp.purposes;
+      if (zp.fromBrowser && !readOnly) {
+        await importBrowserPurposes(zp.purposes).catch(() => undefined);
+      }
       if (!map.zones.some((z) => z.name === selected)) selected = map.zones[0]?.name ?? '';
     } catch (e) {
       error = errorText(e, tr('accessmap.loadFailed', 'Could not read the firewall settings from the router.'));
@@ -53,12 +71,43 @@
   );
   const mismatches = $derived(map && selected ? checkPurpose(map, selected, purposes) : []);
 
-  function setPurpose(value: string) {
-    purposes = {
-      ...purposes,
-      [selected]: (PURPOSES as readonly string[]).includes(value) ? (value as Purpose) : undefined
-    };
-    savePurposes(purposes);
+  async function setPurpose(value: string) {
+    if (readOnly) return;
+    const nextPurpose = (PURPOSES as readonly string[]).includes(value) ? (value as Purpose) : undefined;
+    const prev = purposes;
+    purposes = { ...purposes, [selected]: nextPurpose };
+    busy = true;
+    try {
+      // The router is the only store once purposes live there (a browser copy would be re-imported later).
+      await saveZonePurpose(selected, nextPurpose);
+    } catch (e) {
+      purposes = prev;
+      toast(errorText(e, tr('accessmap.savePurposeFailed', 'Could not save network purpose on the router.')), 'error');
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function confirmFix() {
+    const f = pendingFix;
+    if (!f || readOnly) return;
+    busy = true;
+    try {
+      const r = await applyMismatchFix(f.m, f.plan);
+      pendingFix = null;
+      toast(
+        r.applied
+          ? tr('accessmap.fixApplied', 'Applied fix and updated the Access Map.')
+          : tr('accessmap.fixNothing', 'The router already has these settings: nothing was changed.'),
+        r.applied ? 'success' : 'info'
+      );
+      await load();
+    } catch (e) {
+      pendingFix = null;
+      toast(errorText(e, tr('accessmap.fixFailed', 'Could not apply this firewall fix.')), 'error');
+    } finally {
+      busy = false;
+    }
   }
   async function openZone(name: string) {
     selected = name;
@@ -124,7 +173,15 @@
       {/each}
     </div>
 
-    <ZonePanel {zone} purpose={purposes[selected]} {mismatches} onpurpose={setPurpose} />
+    <ZonePanel
+      {zone}
+      purpose={purposes[selected]}
+      {mismatches}
+      {readOnly}
+      {busy}
+      onpurpose={setPurpose}
+      onfix={(m, plan) => (pendingFix = { m, plan })}
+    />
 
     <div class="am-cols">
       <div class="panel">
@@ -167,6 +224,23 @@
   </details>
 {/if}
 
+<Modal
+  open={pendingFix !== null}
+  title={pendingFix?.plan.label ?? tr('accessmap.fixTitle', 'Apply fix?')}
+  message={pendingFix?.plan.detail ?? ''}
+  confirmLabel={tr('accessmap.applyFix', 'Apply fix')}
+  cancelLabel={tr('common.cancel', 'Cancel')}
+  {busy}
+  onConfirm={confirmFix}
+  onCancel={() => (pendingFix = null)}
+>
+  {#if pendingFix}
+    <ul class="am-steps">
+      {#each pendingFix.plan.steps as step, i (i)}<li>{step}</li>{/each}
+    </ul>
+  {/if}
+</Modal>
+
 <LuciMap
   maxWidth="none"
   rows={[
@@ -178,6 +252,14 @@
 />
 
 <style>
+  .am-steps {
+    margin: 0 0 14px;
+    padding-left: 20px;
+    display: grid;
+    gap: 4px;
+    font-size: 13px;
+    color: var(--ink-dim);
+  }
   .am-skel {
     height: 260px;
   }

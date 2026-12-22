@@ -1,0 +1,16 @@
+#!/bin/sh
+# Flux: keep bedtime rules right across DST changes and timezone edits (run from cron, # flux-tzwatch).
+# nft converts bedtime hours from local time to UTC when the rules load, and `meta day` uses the
+# kernel timezone set at boot. When the router's UTC offset no longer matches the one the rules were
+# compiled with (/var/run/flux-fw-rules.tz, written by fw-rules.uc), re-sync the kernel timezone the
+# same way /etc/init.d/system does and rebuild Flux's own table. Touches nothing else.
+STATE=/var/run/flux-fw-rules.tz
+[ -f "$STATE" ] || exit 0
+
+now=$(ucode -e 'let t = time(); print(timegm(localtime(t)) - t);') || exit 1
+case "$now" in '' | *[!0-9-]*) exit 1 ;; esac
+[ "$now" = "$(cat "$STATE" 2>/dev/null)" ] && exit 0
+
+logger -t flux-fw "UTC offset changed to ${now}s: rebuilding bedtime rules"
+hwclock -u --systz 2>/dev/null
+/usr/libexec/flux/fw-rules.uc --apply || logger -t flux-fw "tz-watch: rebuild failed (see /tmp/flux-fw-rules.err)"

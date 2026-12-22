@@ -4,14 +4,25 @@
   import Icon from '../Icon.svelte';
   import { PURPOSES, type Mismatch, type Purpose, type ZoneInfo } from '../../lib/accessMap';
   import { mismatchText, purposeLabel } from '../../lib/accessMapView';
+  import { planMismatchFix, type FixPlan } from '../../lib/accessMapFix';
 
   let {
     zone,
     purpose,
     mismatches,
-    onpurpose
-  }: { zone: ZoneInfo; purpose: Purpose | undefined; mismatches: Mismatch[]; onpurpose: (value: string) => void } =
-    $props();
+    readOnly = false,
+    busy = false,
+    onpurpose,
+    onfix
+  }: {
+    zone: ZoneInfo;
+    purpose: Purpose | undefined;
+    mismatches: Mismatch[];
+    readOnly?: boolean;
+    busy?: boolean;
+    onpurpose: (value: string) => void;
+    onfix?: (m: Mismatch, plan: FixPlan) => void;
+  } = $props();
 
   const selectId = $derived(`am-purpose-${zone.name}`);
 </script>
@@ -21,7 +32,7 @@
     <h2>{tr('accessmap.zoneTitle', 'Zone “{zone}”', { zone: zone.name })}</h2>
     <div class="zp-purpose">
       <label for={selectId}>{tr('accessmap.purposeLabel', 'What is this network for?')}</label>
-      <select id={selectId} value={purpose ?? ''} onchange={(e) => onpurpose(e.currentTarget.value)}>
+      <select id={selectId} value={purpose ?? ''} disabled={readOnly || busy} onchange={(e) => onpurpose(e.currentTarget.value)}>
         <option value="">{tr('accessmap.purposeNone', 'Not set')}</option>
         {#each PURPOSES as p (p)}<option value={p}>{purposeLabel(p)}</option>{/each}
       </select>
@@ -53,12 +64,18 @@
     {:else if mismatches.length}
       <ul class="zp-mm" aria-label={tr('accessmap.mismatches', 'Does not match its purpose')}>
         {#each mismatches as m, i (i)}
+          {@const plan = planMismatchFix(m)}
           <li class="caution zp-call" class:zp-crit={m.severity === 'crit'}>
             <Icon name={m.severity === 'crit' ? 'i-err' : 'i-warn'} size={16} />
-            <span>
+            <span class="zp-mm-txt">
               <b>{m.severity === 'crit' ? tr('accessmap.sevCrit', 'Risk') : tr('accessmap.sevWarn', 'Check')}:</b>
               {mismatchText(m)}
             </span>
+            {#if plan && !readOnly && onfix}
+              <button class="btn sm warn zp-fix" type="button" disabled={busy} onclick={() => onfix(m, plan)}>
+                {plan.label}
+              </button>
+            {/if}
           </li>
         {/each}
       </ul>
@@ -124,6 +141,17 @@
   .zp-call {
     margin: 0;
     padding: 10px 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .zp-mm-txt {
+    flex: 1 1 200px;
+    min-width: 0;
+  }
+  .zp-fix {
+    flex: 0 0 auto;
   }
   .zp-crit {
     background: var(--crit-soft);

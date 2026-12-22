@@ -1,7 +1,7 @@
 // Router startup services via ubus `rc` (rc.list / rc.init) + Cron tasks.
 import { tr } from './i18n';
 import { isDenied, isNotPresent } from './errors';
-import { call, defaultUbusClient, UbusError, type UbusClient } from './ubus';
+import { defaultUbusClient, UbusError, type UbusClient } from './ubus';
 import { execFile } from './exec';
 import { RcList, ServiceList, callChecked, readFileText } from './schemas';
 
@@ -252,17 +252,26 @@ export function removeCronLine(current: string, task: CronEntry): string {
  * Re-read the crontab, apply one change, write it back (C-72): the change never depends on a task
  * list loaded earlier, so a failed or stale load can't drop other lines (incl. Flux's own markers).
  */
-export async function editCrontab(edit: (current: string) => string): Promise<void> {
-  let current = '';
+/** Root crontab text: '' when it does not exist yet; any other read error is thrown (C-72). */
+export async function readCrontab(client: UbusClient = defaultUbusClient): Promise<string> {
   try {
-    current = await readFileText(CRON_PATH);
+    return await readFileText(CRON_PATH, client);
   } catch (e) {
-    if (!(e instanceof UbusError && e.code === 4)) throw e; // no crontab yet is fine; other errors are not
+    if (e instanceof UbusError && e.code === 4) return '';
+    throw e;
   }
+}
+
+/** Edits the crontab of the router `client` talks to (this router by default; an AP through its session). */
+export async function editCrontab(
+  edit: (current: string) => string,
+  client: UbusClient = defaultUbusClient
+): Promise<void> {
+  const current = await readCrontab(client); // no crontab yet is fine; other read errors abort
   const content = edit(current);
-  await call('file', 'write', { path: CRON_PATH, data: content, mode: 0o600 });
-  await execFile('/etc/init.d/cron', ['enable']).catch(() => {});
-  await execFile('/etc/init.d/cron', ['restart']).catch(() => {});
+  await client.call('file', 'write', { path: CRON_PATH, data: content, mode: 0o600 });
+  await execFile('/etc/init.d/cron', ['enable'], {}, client).catch(() => {});
+  await execFile('/etc/init.d/cron', ['restart'], {}, client).catch(() => {});
 }
 
 /**

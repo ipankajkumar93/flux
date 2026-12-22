@@ -47,16 +47,31 @@ export const FLUX_STATE: readonly FluxStateEntry[] = [
   {
     path: '/etc/crontabs/root',
     where: 'file',
-    holds: 'Flux-tagged cron lines (# flux-speedtest, # flux-wan-probe, # flux-reboot …)',
+    holds: 'Flux-tagged cron lines (# flux-speedtest, # flux-wan-probe, # flux-reboot, # flux-wifisched, # flux-tzwatch …)',
     kept: 'openwrt',
     mustSurvive: true
   },
   {
+    path: '/var/run/flux-fw-rules.tz',
+    where: 'file',
+    holds: 'UTC offset the bedtime rules were built with; tz-watch rebuilds them when it changes (DST)',
+    kept: 'no',
+    mustSurvive: false
+  },
+  {
+    path: '/tmp/flux-fw-rules.err',
+    where: 'file',
+    holds: 'Why the last rebuild of table inet flux (People, bandwidth) failed; removed after a good run',
+    kept: 'no',
+    mustSurvive: false
+  },
+  {
     path: '/etc/nftables.d/flux-bw.nft',
     where: 'file',
-    holds: 'Parental bandwidth limit rules (moves to a firewall include in U-TD7bw)',
+    holds:
+      'Legacy parental bandwidth rules (removed by 90-flux in U-TD7bw; now built by /usr/libexec/flux/fw-rules.uc from flux.bw_limit)',
     kept: 'openwrt',
-    mustSurvive: true
+    mustSurvive: false
   },
   // ---- router: lost on update today → Flux keep list (U-TD7c1) ----
   {
@@ -90,6 +105,14 @@ export const FLUX_STATE: readonly FluxStateEntry[] = [
     secret: true
   },
   {
+    path: '/etc/flux/snapshots/',
+    where: 'dir',
+    holds: 'Configuration snapshots (last 5, 1 MB cap, hash-deduplicated; flux.snapshot helper)',
+    kept: 'no',
+    mustSurvive: true,
+    secret: true
+  },
+  {
     path: '/etc/flux/wan-history.json',
     where: 'file',
     holds: 'Internet outage history (only when "keep history on flash" is on)',
@@ -100,6 +123,42 @@ export const FLUX_STATE: readonly FluxStateEntry[] = [
     path: '/etc/flux/speed-history.json',
     where: 'file',
     holds: 'Speed test history (only when "keep history on flash" is on)',
+    kept: 'no',
+    mustSurvive: true
+  },
+  {
+    path: '/etc/flux/heal-manifest.json',
+    where: 'file',
+    holds: 'Exact versions of Flux and optional packages installed before sysupgrade (U-TD7c2)',
+    kept: 'no',
+    mustSurvive: true
+  },
+  {
+    path: '/etc/flux/heal-stash.tar.gz',
+    where: 'file',
+    holds: 'Flux program files saved at upgrade time; unpacked on first boot only if the new image has no Flux (U-TD7c2)',
+    kept: 'no',
+    mustSurvive: true
+  },
+  {
+    path: '/etc/flux/heal-report.json',
+    where: 'file',
+    holds: 'Result of the last post-upgrade heal run (U-TD7c2)',
+    kept: 'no',
+    mustSurvive: true
+  },
+  {
+    path: '/etc/flux/alerts.secret',
+    where: 'file',
+    holds: 'Write-only ntfy and Telegram alert tokens (0600; U-TD6a)',
+    kept: 'no',
+    mustSurvive: true,
+    secret: true
+  },
+  {
+    path: '/etc/flux/known-macs.txt',
+    where: 'file',
+    holds: 'MAC addresses already seen for new-device alerts (U-TD6a)',
     kept: 'no',
     mustSurvive: true
   },
@@ -156,7 +215,7 @@ export const FLUX_STATE: readonly FluxStateEntry[] = [
   {
     path: 'flux-zone-purpose',
     where: 'browser-local',
-    holds: 'Access Map zone purposes (moves to flux.zone_purpose on the router in U-TD9c)',
+    holds: 'Legacy browser copy of Access Map zone purposes (imported once to flux.zone_purpose in U-TD9c)',
     kept: 'n/a',
     mustSurvive: false
   },
@@ -172,6 +231,13 @@ export const FLUX_STATE: readonly FluxStateEntry[] = [
     path: 'flux-rollback-pending',
     where: 'browser-session',
     holds: 'Apply-with-rollback in progress',
+    kept: 'n/a',
+    mustSurvive: false
+  },
+  {
+    path: 'flux-login-backoff',
+    where: 'browser-session',
+    holds: 'Client-side login retry delay (UX-only back-off, U-TD4a)',
     kept: 'n/a',
     mustSurvive: false
   },

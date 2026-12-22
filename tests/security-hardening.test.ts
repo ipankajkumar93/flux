@@ -415,7 +415,7 @@ test('a still-open confirm for another router is confirmed only after that route
     startRollbackConfirm('Beacon Wi-Fi', { timeout: 30, client: ok.client, onKeep: () => prevKept++, onRevert: () => prevReverted++ });
     startRollbackConfirm('Gateway LAN', { timeout: 30 });
     await tick();
-    assert.deepEqual(ok.calls, ['session.access', 'uci.confirm']);
+    assert.deepEqual(ok.calls, ['session.access', 'uci.confirm', 'flux.history.record']);
     assert.equal(prevKept, 1);
     assert.equal(prevReverted, 0);
     assert.equal(get(confirmState).label, 'Gateway LAN', 'new dialog owns the UI');
@@ -455,7 +455,7 @@ test('a still-open confirm for another router is confirmed only after that route
 
 test('uninstall removes every Flux-owned cron line, including the scheduled reboot', () => {
   const mk = read('openwrt/Makefile');
-  assert.match(mk, /grep -v '# flux-wan-probe\\\|# flux-speedtest\\\|# flux-reboot' \/etc\/crontabs\/root/);
+  assert.match(mk, /grep -v '# flux-wan-probe\\\|# flux-speedtest\\\|# flux-reboot\\\|# flux-wifisched\\\|# flux-snapshot\\\|# flux-alerts-mesh' \/etc\/crontabs\/root/);
   assert.match(read('src/lib/system.ts'), /const CRON_MARK = '# flux-reboot';/);
 });
 

@@ -5,6 +5,7 @@
   import { deleteOvpn, deleteWgClient, setOvpnEnabled, setWgEnabled } from '../../lib/vpn';
   import { CLIENT_PLACEHOLDER, type VpnClientRow } from '../../lib/vpnView';
   import Icon from '../Icon.svelte';
+  import WgKillSwitchCard from './WgKillSwitchCard.svelte';
 
   interface Props {
     rows: VpnClientRow[];
@@ -98,3 +99,4 @@
     </div>
   </div>
 {/if}
+<WgKillSwitchCard clients={rows.filter((r) => r.kind === 'wg').map((r) => ({ id: r.id, name: r.name }))} />

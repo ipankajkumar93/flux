@@ -158,3 +158,18 @@ test('802.11v is written only where hostapd supports it (detected from its ubus 
   assert.match(plugin, /if \(state\.wnm\) \{[\s\S]*?patch\.ieee80211v = '1'/);
   assert.match(plugin, /no 802\.11v on this wpad/, 'card does not claim 802.11v when unsupported');
 });
+
+test('U-TD0: flux.mesh _roaming_stats separates configured vs active and checks parent radio disabled', () => {
+  const fn = mesh.slice(mesh.indexOf('_roaming_stats() {'), mesh.indexOf('\n}\n', mesh.indexOf('_roaming_stats() {')));
+  assert.match(fn, /wireless\.\$dev\.disabled/);
+  assert.match(fn, /case "\$enc" in none\|owe\) continue/);
+  const status = block('status', 'identity');
+  assert.match(status, /json_add_boolean roaming "\$\{r_conf:-0\}"/);
+  assert.match(status, /json_add_boolean roaming_active "\$\{r_active:-0\}"/);
+  assert.match(status, /json_add_int lan_ap_total/);
+  assert.match(status, /json_add_int lan_ap_enabled/);
+  const st = mockCall('flux.mesh', 'status', {}) as Record<string, unknown>;
+  assert.equal(typeof st.roaming_active, 'boolean');
+  assert.equal(typeof st.lan_ap_total, 'number');
+  assert.equal(typeof st.lan_ap_enabled, 'number');
+});

@@ -1,0 +1,163 @@
+#!/bin/sh
+# Flux post-upgrade heal runner (U-TD7c2).
+# Reads /etc/flux/heal-manifest.json and reinstalls the packages the new image lacks, from the signed
+# feeds (NEVER --allow-untrusted). Flux packages are pinned to the version that ran before (falling
+# back to the feed's current one when that version is gone); other packages take the new release's.
+# One run at a time (lock). When everything is back, the manifest is removed, so nothing runs again;
+# otherwise the WAN-up hotplug hook retries. Usage: heal [--wait] [--dry-run]
+
+MANIFEST="${FLUX_HEAL_MANIFEST:-/etc/flux/heal-manifest.json}"
+REPORT="${FLUX_HEAL_REPORT:-/etc/flux/heal-report.json}"
+WAIT=0
+DRY_RUN=0
+for arg in "$@"; do
+	case "$arg" in
+		--wait) WAIT=1 ;;
+		--dry-run) DRY_RUN=1 ;;
+	esac
+done
+
+[ -f "$MANIFEST" ] || exit 0
+command -v ucode >/dev/null 2>&1 || exit 0
+LOCK="${FLUX_HEAL_LOCK:-/var/lock/flux-heal.lock}"
+mkdir -p "${LOCK%/*}" 2>/dev/null
+mkdir "$LOCK" 2>/dev/null || exit 0
+trap 'rmdir "$LOCK" 2>/dev/null' EXIT INT TERM
+
+write_report() {
+	status="$1"
+	reinst="$2"
+	miss="$3"
+	errs="$4"
+	created="$5"
+	dir="$(dirname "$REPORT")"
+	[ -d "$dir" ] || mkdir -p "$dir" 2>/dev/null || return 0
+	ucode -e '
+		import { writefile } from "fs";
+		function lines(s) {
+			let out = [];
+			for (let l in split(s || "", "\n")) {
+				l = trim(l);
+				if (l) push(out, l);
+			}
+			return out;
+		}
+		let report = {
+			ts: time(),
+			status: ARGV[1],
+			manifest_created: int(ARGV[5] || "0"),
+			reinstalled: lines(ARGV[2]),
+			missing: lines(ARGV[3]),
+			errors: lines(ARGV[4])
+		};
+		writefile(ARGV[0] + ".tmp", sprintf("%J\n", report));
+	' "$REPORT" "$status" "$reinst" "$miss" "$errs" "$created" 2>/dev/null && \
+		mv "$REPORT.tmp" "$REPORT" 2>/dev/null || rm -f "$REPORT.tmp"
+}
+
+# Parse and validate package entries strictly before calling apk.
+PARSED="$(ucode -e '
+	import { readfile } from "fs";
+	let d = null;
+	try { d = json(readfile(ARGV[0]) || "{}"); } catch (e) { exit(1); }
+	if (type(d) != "object" || type(d.packages) != "array") exit(1);
+	print("CREATED=", int(d.created || 0), "\n");
+	for (let p in d.packages) {
+		if (type(p) != "object") continue;
+		let n = "" + (p.name || "");
+		let v = "" + (p.version || "");
+		if (!match(n, /^[a-zA-Z0-9][a-zA-Z0-9+._-]{0,63}$/)) continue;
+		if (v && !match(v, /^[a-zA-Z0-9.+:~_-]{1,64}$/)) continue;
+		print("PKG=", n, " ", v, "\n");
+	}
+' "$MANIFEST" 2>/dev/null)" || {
+	write_report "failed" "" "" "Invalid heal manifest JSON" "0"
+	exit 1
+}
+
+CREATED="$(printf '%s\n' "$PARSED" | sed -n 's/^CREATED=//p' | head -n 1)"
+MISSING=""
+while IFS= read -r line; do
+	case "$line" in
+		PKG=*)
+			spec="${line#PKG=}"
+			pkg="${spec%% *}"
+			ver="${spec#* }"
+			[ "$ver" = "$pkg" ] && ver=""
+			if ! apk info -e "$pkg" >/dev/null 2>&1; then
+				case "$pkg" in flux|flux-*) ;; *) ver="" ;; esac
+				if [ -n "$ver" ]; then
+					MISSING="${MISSING}${pkg}=${ver}
+"
+				else
+					MISSING="${MISSING}${pkg}
+"
+				fi
+			fi
+			;;
+	esac
+done <<EOF
+$PARSED
+EOF
+
+if [ -z "$MISSING" ]; then
+	write_report "ok" "" "" "" "$CREATED"
+	rm -f "$MANIFEST"
+	exit 0
+fi
+
+if [ "$DRY_RUN" -eq 1 ]; then
+	printf '%s' "$MISSING"
+	exit 0
+fi
+
+if [ "$WAIT" -eq 1 ]; then
+	DELAYS="10 30 60 180 300"
+else
+	DELAYS="0"
+fi
+
+REINSTALLED=""
+ERRORS=""
+REMAINING="$MISSING"
+for delay in $DELAYS; do
+	[ "$delay" -gt 0 ] && sleep "$delay"
+	if ! apk update >/dev/null 2>&1; then
+		ERRORS="Could not reach package feeds (signed feed update failed)."
+		continue
+	fi
+	ERRORS=""
+	NEXT_REM=""
+	while IFS= read -r entry; do
+		[ -n "$entry" ] || continue
+		if apk add "$entry" >/dev/null 2>&1; then
+			REINSTALLED="${REINSTALLED}${entry}
+"
+		elif [ "${entry%%=*}" != "$entry" ] && apk add "${entry%%=*}" >/dev/null 2>&1; then
+			# The pinned version left the feed: the current one beats no Flux at all.
+			REINSTALLED="${REINSTALLED}${entry%%=*} (${entry#*=} no longer available)
+"
+		else
+			NEXT_REM="${NEXT_REM}${entry}
+"
+			ERRORS="${ERRORS}Failed to install ${entry}
+"
+		fi
+	done <<EOF
+$REMAINING
+EOF
+	REMAINING="$NEXT_REM"
+	[ -z "$REMAINING" ] && break
+done
+
+if [ -z "$REMAINING" ]; then
+	write_report "ok" "$REINSTALLED" "" "" "$CREATED"
+	rm -f "$MANIFEST"
+	exit 0
+elif [ -n "$REINSTALLED" ]; then
+	write_report "partial" "$REINSTALLED" "$REMAINING" "$ERRORS" "$CREATED"
+	exit 0
+else
+	write_report "failed" "" "$REMAINING" "$ERRORS" "$CREATED"
+	exit 1
+fi

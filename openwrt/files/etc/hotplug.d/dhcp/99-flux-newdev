@@ -1,0 +1,36 @@
+#!/bin/sh
+# Flux new-device alert hotplug hook (U-TD6a). Invoked by dnsmasq on DHCP lease events.
+# Known MACs live in /etc/flux/known-macs.txt: one flash write per genuinely new device, capped at
+# MAX entries (oldest dropped). The alert itself is sent in the background (rate-limited by notify).
+[ "$ACTION" = "add" ] || exit 0
+[ -n "$MACADDR" ] || exit 0
+[ "$(uci -q get flux.alerts.enabled 2>/dev/null)" = "1" ] || exit 0
+[ "$(uci -q get flux.alerts.ev_new_device 2>/dev/null)" = "1" ] || exit 0
+
+KNOWN="${FLUX_KNOWN_MACS:-/etc/flux/known-macs.txt}"
+MAX=1024
+MAC="$(printf '%s' "$MACADDR" | tr 'A-F' 'a-f')"
+case "$MAC" in
+	[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]) ;;
+	*) exit 0 ;;
+esac
+grep -qxF "$MAC" "$KNOWN" 2>/dev/null && exit 0
+
+# Serialise writers (several leases can arrive at once).
+LOCK="/tmp/flux-newdev.lock"
+i=0
+until mkdir "$LOCK" 2>/dev/null; do
+	i=$((i + 1))
+	[ "$i" -gt 20 ] && exit 0
+	sleep 1
+done
+trap 'rmdir "$LOCK" 2>/dev/null' EXIT
+grep -qxF "$MAC" "$KNOWN" 2>/dev/null && exit 0
+mkdir -p "${KNOWN%/*}" 2>/dev/null
+{ tail -n $((MAX - 1)) "$KNOWN" 2>/dev/null; printf '%s\n' "$MAC"; } > "$KNOWN.tmp" && mv "$KNOWN.tmp" "$KNOWN"
+
+# Hostnames come from the client: keep printable, safe characters only.
+NAME="$(printf '%s' "${HOSTNAME:-}" | tr -cd 'A-Za-z0-9._ -' | cut -c1-40)"
+IP="$(printf '%s' "${IPADDR:-}" | tr -cd '0-9.:a-fA-F' | cut -c1-45)"
+[ -x /usr/libexec/flux/notify ] && /usr/libexec/flux/notify new_device "New device joined: ${NAME:-unknown} ${MAC} (${IP:-?})" >/dev/null 2>&1 &
+exit 0

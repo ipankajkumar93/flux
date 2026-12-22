@@ -7,6 +7,7 @@ import { execFile } from './exec';
 import { applyWithVerifiedConfirm } from './confirm';
 import { stageWanZone, resolveWanZoneName } from './firewall';
 import { generateWgKeypair } from './wgKeys';
+import { stageKillSwitchOffFor } from './wgKillSwitch';
 import { ip4ToInt, isCidr4, isIfname } from './validate';
 
 const truthy = (v: unknown) => v === '1' || v === 1 || v === true;
@@ -368,12 +369,14 @@ export async function addWgClient(name: string, wgQuick: string, client: UbusCli
 
 export async function deleteWgClient(id: string, client: UbusClient = defaultUbusClient): Promise<void> {
   const values = await getUciConfig('network', client);
+  // U-TD12: a kill switch guarding this tunnel goes with it (its rules would otherwise block the LAN for good).
+  const ksConfigs = await stageKillSwitchOffFor(id, client);
   for (const [sid, s] of Object.entries(values)) {
     if (s['.type'] === `wireguard_${id}`) await client.uciDelete('network', sid);
   }
   await client.uciDelete('network', id);
   await stageWanZone(id, false, client);
-  await firewallApply(false, 120, client);
+  await firewallApply(false, 120, client, ksConfigs);
 }
 
 /** The policies are saved either way; a failed restart is reported so the UI does not claim they are active (C-69). */

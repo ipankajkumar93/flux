@@ -125,3 +125,32 @@ Each unit: backup, tests, full DoD, CHANGELOG entry with suggested commit, STATE
 
 ---
 **(Superseded by the run order in "User decisions" above.)** Original suggested order: U-TD7a → U-TD1 → U-TD2 → U-TD7bw → U-TD10 → U-TD3 → U-TD4 → U-TD5 → U-TD7c → U-TD7b → U-TD7d → U-TD12 → U-TD6a → U-TD13 → U-TD9c → U-TD6b/c.
+
+---
+# 2026-12-22: Plan-First blocks for the follow-ups the user asked for
+Done without approval (ungated, tested): site copy, 800 KB budget recorded, **U-DST** bedtime after a DST/timezone change (tz-watch, VERIFIED in a 25.12.6 container), `editCrontab(edit, client)` (cron edits now land on the router they are meant for).
+
+## U-SCHED-AP: Wi-Fi schedules on Adopted and Monitored APs. Area: wireless + mesh
+- **Facts (verified in code):** every AP runs core `flux` (flux-mesh DEPENDS +flux), so it already has `wifi-sched.uc`, the `flux.wifisched` UCI type and the cron ACL. The Gateway already writes to APs through their signed-in session (`getBeaconClient(ip)`, as Parental does on Monitored APs). The schedule lib takes a `client` everywhere except the crontab, fixed above.
+- **Adopted APs (mirror the Gateway):** a Gateway schedule gets "Also on adopted access points" (default on). On save/delete, Flux writes the same `flux.wifisched` sections (marked `origin 'gateway'`) to every signed-in Adopted AP whose SSIDs match, plus its cron line, through that AP's session. APs that are offline or not signed in are listed as "not updated" with Retry; the existing Adopted-AP sync (`syncAdoptedBeacons`) also re-pushes schedules, so a newly adopted AP picks them up. Removal on un-adopt: the AP's mirrored sections and cron line are deleted (an AP that leaves keeps no Gateway schedule).
+- **Monitored APs (independent):** a router picker at the top of the Wi-Fi Schedule tab: "This router" + each signed-in Monitored AP. Picking an AP loads its own SSIDs and schedules through its session and saves there; same editor, same guards.
+- **Clock:** before saving to an AP, Flux reads its time zone (`system` UCI) and clock (luci getUnixtime); a different zone or a clock off by >2 min shows a warning (the AP turns Wi-Fi off by its own clock).
+- **Safety:** the management-path guard checks the SSID the browser uses on *that* AP too (an AP's Wi-Fi can carry the admin's session). Wi-Fi off never touches mesh backhaul or client links (existing helper rule). No change to sync_wifi or flux.mesh on the AP.
+- **Tests:** mock-router per AP (mirror, offline AP, partial failure, un-adopt cleanup, monitored picker, TZ warning); container check: two 25.12.6 containers, Gateway mirrors to AP, AP cron line present, helper dry-run on the AP.
+- **HIL rows:** Gateway+Adopted AP and Gateway+Monitored AP, before/during/after a schedule window, and after the AP leaves.
+- **Q-A:** OK that Adopted APs follow the Gateway by default (toggle per schedule)?
+
+## U-SNAP-MORE: Snapshot import, USB copy, mesh-peer copy. Area: packaging (rpcd + ACL) + restore of lockout-capable configs
+- **Import (browser only, no backend change):** "Restore from file…" accepts a downloaded `.json` or `.enc.json` (passphrase asked, decrypted in the browser). Schema + size checked; model compared with this router (same warning + explicit OK as today); diff computed against the live configs; staged into the Changes Bar with the existing plan-first restore; apply keeps rollback + management guard. Nothing is written to the router until Apply.
+- **USB copy:** new `flux.snapshot` methods `usb_targets` (mounted block devices under `/mnt` from `block info`, writable, not the overlay) and `copy_usb {id, mount}` (mount must be one of `usb_targets`; writes `<mount>/flux-snapshots/<id>.json` 0600, atomic, keeps last 5). ACL: admin only. UI: "Copy to USB" per snapshot when a target exists; and "Copy every new snapshot to USB" option (stored in `flux.snapshot_cfg`). UNVERIFIED until container check: `block info` output on 25.12.6.
+- **Mesh-peer copy:** new `flux.snapshot` methods `put_peer {snapshot}` (store a peer's snapshot under `/etc/flux/snapshots/peers/<model-host>/`, size/count capped, 0600) and `list_peer`. The Gateway pushes its latest snapshot to each signed-in Adopted AP after it changes, and pulls each AP's latest snapshot; Firmware screen shows "Copies on other routers" with Restore. Only over the existing authenticated AP session; refused for Monitored APs unless the user turns it on per AP (they keep independent configs). Flash budget: peers cap 3 snapshots each / 1 MB total.
+- **Tests:** browser import (plain, encrypted, wrong passphrase, other model, tampered JSON, too big); rpcd methods in a 25.12.6 container (path escape attempts, non-USB mount refused, caps, 0600); peer push/pull with two containers.
+- **Q-B:** USB: copy only on request, or also an automatic copy of every new snapshot?
+
+## User decisions (2026-12-22)
+| Unit | Decision |
+|---|---|
+| U-SCHED-AP | APPROVED as planned. Q-A: Adopted APs follow Gateway schedules by default, toggle per schedule. |
+| U-SNAP-MORE | APPROVED: import, USB, mesh-peer copy. Q-B: USB copy on request + opt-in "copy every new snapshot". |
+| Next | Phase 6 (automated tests, coverage) then Phase 7 (HIL), as numbered in docs/ENGINEERING_BASELINE.md. |
+| Budget | Keep 800 KB gzip total. |

@@ -49,7 +49,13 @@ test('Shell defers background work and uses LazyScreen; nav + hub tabs prefetch 
   assert.match(shell, /deferredStart = whenSettled\(\(\) => \{[\s\S]*startAutoUpdateLoop\(\)[\s\S]*runFleetConfigAudit\(\)/);
   assert.match(shell, /deferredStart\?\.\(\);/, 'cancelled on destroy');
   assert.match(shell, /<LazyScreen id=\{\$route\} loader=\{screenLoader\} \/>/);
-  assert.match(shell, /\$: closeDrawerOn\(\$route\);[\s\S]*function closeDrawerOn\(_route: unknown\) \{\s*sidebarOpen = false;/, 'drawer closes on navigation');
+  // Hub tab changes close it too, and the Device Inspector closes with it.
+  assert.match(
+    shell,
+    /\$: closeDrawerOn\(\$route, \$routeTab\);[\s\S]*function closeDrawerOn\(_route: unknown, _tab: unknown\) \{\s*sidebarOpen = false;\s*inspectedDeviceMac\.set\(null\);/,
+    'drawer + device inspector close on navigation and tab change'
+  );
+  assert.match(shell, /alerts: \(\) => import\('\.\.\/screens\/Alerts\.svelte'\)/, 'Alerts has its own tab');
   assert.match(read('src/screens/Hub.svelte'), /<LazyScreen id=\{activeTab\} \{loader\} \/>/);
   for (const f of ['src/components/Sidebar.svelte', 'src/screens/Hub.svelte']) {
     const s = read(f);

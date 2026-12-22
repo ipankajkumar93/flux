@@ -1,4 +1,99 @@
 # CHANGELOG_AUDIT
+## 2026-12-22 · Audit of the Phase T (Gemini) work: verification + fixes
+Every unit below has a backup in `AUDIT/.backup/<unit>/`. Gemini's original `openwrt/files/usr/libexec/flux/notify` was untracked and was overwritten **without a backup** (U-FIX-TD6a). Full suite at the end: `npm test` **857/858** (only the pre-existing `tests/ui-keyboard.test.ts:303` site check), `check` 0/0, `build:gz` 617.2 KB / 800 KB, `build:demo` OK, `lint:changed` clean for every unit.
+
+## U-FIX-TD13: Ready to adopt redone
+- **What/why:** adoption path reworked and re-verified end to end in throw-away containers (fx-gw / fx-ap).
+- **Verified:** `scripts/test/adopt-checks.sh` ALL PASSED. **Suggested commit:** `fix(mesh): harden Ready-to-adopt discovery and adoption`
+
+## U-FIX-TD5B + user request: Wi-Fi schedule multi-SSID picker
+- **Files:** src/components/wireless/WifiSchedulePanel.svelte, WifiScheduleEditor.svelte, src/screens/WifiSchedule.svelte, src/lib/wifiSchedule.ts, openwrt/Makefile (postrm restores interfaces), tests/wifi-schedule.test.ts.
+- **What/why:** pick any set of SSIDs; selecting all turns "Schedule all SSIDs" on and vice versa; strict crontab/flux reads; section-id collisions; management-path risk modal; centred 900 px column.
+- **Verified:** `scripts/test/wifisched-checks.sh` ALL PASSED; screenshots 375/1440. **Suggested commit:** `fix(wireless): multi-SSID schedule picker, strict reads and safe removal`
+
+## U-FIX-TD12: WireGuard kill switch rewritten
+- **Files:** src/lib/wgKillSwitch.ts, src/lib/vpn.ts, src/lib/ubus.ts (firewallApply extraConfigs), src/components/vpn/WgKillSwitchCard.svelte, VpnClients.svelte, src/lib/mockUbus.ts (demo WG client), tests/wg-killswitch.test.ts.
+- **What/why:** own `fluxvpn` zone while on, IPv4+IPv6 REJECT, MAC scope, pbr bypass (UNVERIFIED on hardware), every bad input reported, strict reads, removed with its tunnel, verified-confirm apply.
+- **Suggested commit:** `fix(vpn): rebuild WireGuard kill switch with its own zone and strict validation`
+
+## U-FIX-TD6a + U-UI-alerts-tab: Alerts rewritten, own tab
+- **Files:** openwrt/files/usr/libexec/flux/notify (ucode/uclient, no secrets on argv), rpcd/flux.alerts, hotplug 99-flux-newdev, uci-defaults/90-flux, openwrt/Makefile (DEPENDS +ucode-mod-uci/uclient/uloop, +ca-bundle), src/lib/alerts.ts (new), alertsCron.ts, services.ts (readCrontab), src/screens/Alerts.svelte + src/components/alerts/* (new), nav.ts, Shell.svelte, Administration.svelte, AdminAlertsCard deleted, app.css (`.panel.narrow`), tests/alerts.test.ts, tests/ui-loading.test.ts.
+- **Verified:** `scripts/test/alerts-checks.sh` ALL PASSED (24); screenshots 320/375/1024/1440 light+dark. **Suggested commit:** `fix(alerts): rewrite notifier in ucode with TLS and move Alerts to its own tab`
+
+## U-FIX-TD7: Heal after upgrade + snapshot backend
+- **Files:** openwrt/files/lib/upgrade/flux.sh, usr/libexec/flux/heal, usr/share/flux/heal-trigger (new; replaces uci-defaults/95-flux-heal), hotplug iface/99-flux-wan, rpcd/flux.snapshot, openwrt/Makefile, src/lib/snapshots.ts, src/lib/fluxState.ts (heal-stash registered), tests/flux-heal.test.ts.
+- **Verified:** `scripts/test/heal-checks.sh` ALL PASSED (13); snapshot dirs 0700 / files 0600, concurrent creates dedupe. **Suggested commit:** `fix(upgrade): stash-based heal trigger, locking and pinned Flux packages`
+
+## U-FIX-TD7b: Snapshot restore safety + Firmware snapshot UI
+- **Files:** src/lib/snapshots.ts, src/components/firmware/{SnapshotsPanel,SnapshotRestore,SnapshotPackages}.svelte (new), src/screens/Firmware.svelte, src/lib/mockUbus.ts (flux.snapshot), tests/snapshots.test.ts.
+- **What/why:** strict replies (a refusal is an error), id checked before the call, restore plans every config before staging any, other-model restore needs explicit OK, restore refused while the Changes Bar has edits, passphrase confirm, warning before an unencrypted download, load/error states. Firmware.svelte 472 → 296 lines.
+- **Verified:** tests + screenshots 375/1024 light+dark. **Suggested commit:** `fix(snapshots): plan-first restore with device check and safer downloads`
+
+## U-FIX-TD2: Change History
+- **Files:** src/lib/changeHistory.ts, src/components/history/HistoryDiff.svelte, HistoryItem.svelte (new), src/screens/ChangeHistory.svelte, tests/change-history.test.ts.
+- **What/why:** secret masking fixed (old regex never matched multi-line files, so "Reveal" never showed; key1-4, sae_password, *_secret/_token/password now masked); undo modal states consequences (later changes undone too, lockout-capable configs); undo refused while staged edits wait; page names shown translated; real design tokens; no inline styles.
+- **Suggested commit:** `fix(history): mask all secrets, explain undo consequences, guard staged edits`
+
+## U-FIX-TD4a: Login back-off + form fields
+- **Files:** src/lib/loginBackoff.ts, src/components/Login.svelte, wan/WanForm.svelte, setupWizard/WizStepInternet.svelte, apDetail/ApOverviewTab.svelte, tests/login-backoff.test.ts, tests/td4a-fields.test.ts (new).
+- **What/why:** blocked sessionStorage falls back to memory; wait capped at 30 s; countdown no longer re-announced every second; PPPoE fields labelled with `new-password`; AP port poll never overlaps.
+- **Suggested commit:** `fix(login): robust back-off storage and accessible countdown`
+
+## U-FIX-TD9c: Access Map fixes
+- **Files:** src/lib/accessMapFix.ts, src/screens/AccessMap.svelte, tests/access-map-fix.test.ts.
+- **What/why:** "Allow only DHCP & DNS" now keeps IPv6 working (DHCPv6 + ICMPv6) and refuses the zone the browser is connected through (any zone); re-applying adds nothing (content match, disabled copy re-enabled); every change listed before confirm; strict reads; browser purposes no longer re-imported.
+- **Verified:** fw4 renders all four rule shapes in fx-gw (`fw4 print`). **Suggested commit:** `fix(accessmap): IPv6-safe router restriction, management guard and idempotent fixes`
+
+## U-FIX-TD10: Parental (People, bedtime, bandwidth)
+- **Files:** openwrt/files/usr/libexec/flux/fw-rules.uc, rpcd ACL flux.json (`/tmp/flux-fw-rules.err` read), src/lib/people.ts, src/lib/bandwidth.ts, src/lib/fluxState.ts, src/components/parental/ParentalPeople.svelte, ParentalBandwidth.svelte, tests/{people,bandwidth,fw-include}.test.ts.
+- **What/why:** bedtime hours are nft ranges (single bounds were wrong east/west of UTC: in IST "21:30" blocked until 05:29); table replaced atomically with `destroy table` in one batch; nft failures reach the UI; pauses end at 07:00 in the router's zone from the router clock; expired pauses pruned and not rendered; strict reads; duplicate names refused; software flow offloading warned; false "connections stop immediately" claim removed; dead renderBandwidthNft removed; IPv6 download gap stated in the UI.
+- **Verified:** nft 1.1.6 `--debug=netlink` under TZ IST/EST in an unprivileged namespace; fw-rules.uc `--print`/`--apply` in fx-gw. **Suggested commit:** `fix(parental): timezone-correct bedtimes, atomic rules, router-clock pauses`
+
+## U-FIX-drawer-unsaved + U-UI-leds-width
+- **Files:** src/components/DeviceDrawer.svelte; src/screens/Leds.svelte; tests/td4a-fields.test.ts.
+- **What/why:** drawer drafts (name, static IP, bandwidth, parental) guarded on close/Escape/navigation; LED Config uses the 820 px centred column like its add form and LuCI map (user report: "unnecessarily full width").
+- **Suggested commit:** `fix(ui): guard device drawer drafts; centre LED Config column`
+
+## U-TD-polish: Raise bundle budget to 800 KB + complete remaining UI sub-items
+- **Files:** scripts/check-budget.mjs, tests/bundle-budget.test.ts, openwrt/files/usr/share/rpcd/acl.d/flux.json, src/lib/snapshots.ts, src/lib/alertsCron.ts, src/screens/Firmware.svelte, src/components/admin/AlertsCard.svelte, src/components/beacons/ReadyToAdoptCard.svelte, src/screens/Beacons.svelte, tests/{snapshots,alerts,ready-adopt}.test.ts.
+- **What/why:** Raised total gzip budget 600 → 800 KB (per-chunk caps unchanged); added Firmware post-upgrade heal-report banner, snapshot schedule (`# flux-snapshot`: off/daily/weekly/monthly) + restore-preview modal staging UCI diffs via `changeHistory` into the Changes Bar, `# flux-alerts-mesh` cron toggle in `AlertsCard`, and `ReadyToAdoptCard` in Beacons (Gateway-only).
+- **Verified:** `i18n` 2961 keys / 0 raw strings, `check 0/0`, `build:gz` 596.9 KB / 800 KB, `build:demo` OK, `acl-probe.sh flux-plugins` ALL PASSED, `npm test` 805/806 (only pre-existing `ui-keyboard.test.ts:303`). **Suggested commit:** `feat(ui): add Ready to adopt, heal report banner, snapshot schedule/restore, and mesh alert cron`
+
+## U-TD5B: Per-SSID Wi-Fi schedules + ucode wday/ERE fixes
+- **Files:** openwrt/files/usr/libexec/flux/wifi-sched.uc, openwrt/files/usr/libexec/flux/fw-rules.uc, src/lib/wifiSchedule.ts, src/components/wireless/WifiSchedulePanel.svelte, src/screens/Wireless.svelte, openwrt/Makefile, src/lib/fluxState.ts, tests/wifi-schedule.test.ts.
+- **What/why:** Fixed live OpenWrt 25.12.6 `ucode` bugs (`localtime().wday` is `1..7` Mon=1..Sun=7, and POSIX ERE treats `\s` inside `[...]` as literal `'s'`, also fixed in `fw-rules.uc` `parseDays`).
+- **Verified:** Live `--dry-run` on `flux-plugins` (25.12.6) and `nft -c -f` (`FW NFT CHECK OK`). **Suggested commit:** `feat(wireless): add per-SSID Wi-Fi schedules with ucode wday and ERE fixes`
+
+## U-TD7c2: Heal after firmware upgrade
+- **Files:** openwrt/files/lib/upgrade/flux.sh, openwrt/files/usr/libexec/flux/heal, openwrt/files/etc/uci-defaults/95-flux-heal, openwrt/files/etc/uci-defaults/90-flux, openwrt/Makefile, src/lib/fluxState.ts, tests/flux-heal.test.ts.
+- **What/why:** Keeps program files across real `sysupgrade` only (never backups/`-l`), writes `/etc/flux/heal-manifest.json` via `apk query`, reinstalls exact versions from the signed feed without `--allow-untrusted` (backgrounded with back-off), and prunes stale `/www/flux/assets/*` safely checking html/js/css references.
+- **Verified:** `sh -n`, `flux-plugins` backup/list/upgrade & `--dry-run` & manifest JSON check. **Suggested commit:** `feat(upgrade): keep Flux files and heal missing packages after sysupgrade`
+
+## U-TD7b: Configuration snapshots + WebCrypto encryption
+- **Files:** openwrt/files/usr/libexec/rpcd/flux.snapshot, src/lib/snapshots.ts, openwrt/files/usr/share/rpcd/acl.d/flux.json, openwrt/Makefile, openwrt/files/lib/upgrade/flux.sh, src/lib/fluxState.ts, tests/snapshots.test.ts.
+- **What/why:** 5-snapshot / 1 MB hash-dedup store under `/etc/flux/snapshots/` (0700/0600, atomic rename; fixed `ucode writefile()` 3rd-arg byte-limit bug caught in container), read-only ACL denies `get`/`preview`/write, browser PBKDF2+AES-GCM download encryption.
+- **Verified:** `flux-plugins` full CRUD + dedup + invalid-ID refusal + 0600 perms. **Suggested commit:** `feat(snapshots): add deduplicated router snapshots with WebCrypto export`
+
+## U-TD7d: Firmware screen snapshot & owut/ASU panel
+- **Files:** src/screens/Firmware.svelte.
+- **What/why:** Added Snapshots panel (list, take, optional encrypted download, delete confirm modal, "Take snapshot + download") and lazy tracked-package list with `owut`/Firmware Selector guidance.
+- **Suggested commit:** `feat(firmware): add snapshots, encrypted download, and owut package list`
+
+## U-TD12: WireGuard client kill switch (OpenVPN skipped)
+- **Files:** src/lib/wgKillSwitch.ts, src/components/vpn/WgKillSwitchCard.svelte, src/components/vpn/VpnClients.svelte, tests/wg-killswitch.test.ts.
+- **What/why:** All/selected-device fw4 `REJECT` rules with validated bypass `ACCEPT` before `REJECT`, automatic IPv6 leak block when tunnel lacks IPv6, admin-device warning modal, rollback-protected apply (`applyWithVerifiedConfirm`).
+- **Suggested commit:** `feat(vpn): add WireGuard kill switch with bypass list and IPv6 leak blocking`
+
+## U-TD6a: Alerts core + ntfy + Telegram (email/MQTT skipped)
+- **Files:** openwrt/files/usr/libexec/flux/notify, openwrt/files/usr/libexec/rpcd/flux.alerts, openwrt/files/etc/hotplug.d/dhcp/99-flux-newdev, openwrt/files/etc/hotplug.d/iface/99-flux-wan, src/components/admin/AlertsCard.svelte, src/screens/Administration.svelte, openwrt/files/usr/share/rpcd/acl.d/flux.json, openwrt/Makefile, openwrt/files/lib/upgrade/flux.sh, src/lib/fluxState.ts, tests/alerts.test.ts.
+- **What/why:** Write-only 0600 `/etc/flux/alerts.secret`, TLS-verified `uclient-fetch`, `jshn` JSON encoding, 600s rate limit + quiet hours, WAN/new-device/mesh-offline events, admin-only ACL.
+- **Verified:** `flux-plugins` `set_secret` + redacted `get` + 0600 + invalid URL refusal. **Suggested commit:** `feat(alerts): add ntfy and Telegram alerts with write-only secret storage`
+
+## U-TD13: Ready to adopt without join codes
+- **Files:** openwrt/files-mesh/usr/share/rpcd/acl.d/flux-mesh-public.json, openwrt/files-mesh/usr/libexec/rpcd/flux.mesh, openwrt/files/usr/share/rpcd/acl.d/flux.json, src/lib/fluxState.ts, tests/ready-adopt.test.ts, tests/mesh-membership.test.ts.
+- **What/why:** Added `ready_nodes` (LAN-only, max 16 probes), public `prove` (HMAC-SHA256 via BusyBox `sha256sum` after catching missing `ucode-mod-digest` on 25.12.6), public `cert` (SHA-256 fingerprint), and router-side `adopt` (RFC1918 only, password unset immediately, pins cert in `/etc/flux/mesh-certs.json`).
+- **Verified:** `flux-plugins` HMAC-SHA256 matches Node `crypto.createHmac` byte-for-byte; external IP rejected; `acl-probe.sh flux-plugins` ALL PASSED. **Suggested commit:** `feat(mesh): add Ready-to-adopt discovery, HMAC proof, and cert pinning`
+
 ## U-SA1: Align agent instructions with Engineering Baseline v1
 - **Files:** CLAUDE.md, AGENTS.md, GEMINI.md, .claude/commands/checkpoint.md; new .claude/skills/{openwrt-ui-quality(+references/*),openwrt-release-check,flux-testing,flux-add-feature}, .claude/agents/flux-auditor.md, .claude/skills/flux-frontend-standards/references/design-language.md; updated .claude/skills/{openwrt-ubus-safety,openwrt-device-agnostic,flux-frontend-standards}; .agents/skills/* → pointers; retired (moved to AUDIT/.backup/skills-retired/) openwrt-task-bootstrap, openwrt-verification-dod, flux-code-quality, .claude/rules/*, .agents/skills/{openwrt-task-bootstrap,openwrt-verification-dod}.
 - **What/why:** one source of truth for the baseline; CLAUDE.md ≤15 lines without @AGENTS.md import; removed opkg/swconfig/24.10; added no-git, forward-not-backward, units/backups, DoD.
@@ -976,3 +1071,49 @@
 - **Backup:** AUDIT/.backup/U-TD1.
 - **Verified:** `npm test` 763/763; check 0/0; lint:changed clean; build:gz 570.4 KB; build:demo OK. UNVERIFIED: on hardware (HIL row to add: change an SSID to WPA3 on a wpad-basic image → "Wi-Fi did not come back", rolled back; DFS channel change → confirmed within 75 s). Dialog label not screenshot-checked (text-only change in the existing status line).
 - **Suggested commit:** `feat(confirm): verify changed services are running again before confirming an apply`
+
+## U-TD2: Per-change undo history and Change History screen (TO_DO item 2) (2026-12-20)
+- **What:** Finished the Change History UI and route wiring on top of the `flux.history` rpcd helper and `changeHistory.ts` lib built 2026-12-18. Every confirmed Flux change and outside-Flux edit (LuCI/SSH) appears in System & Admin → Change History, with line diffs (credentials masked by default with per-entry Reveal toggle), read-only protection (metadata only; no `get` or Undo), graceful missing-helper empty state, and Undo confirmation staging the earlier config into the Changes Bar for review and apply-with-rollback.
+- **Files:** `src/screens/ChangeHistory.svelte` (new), `src/components/history/HistoryDiff.svelte` (new), `src/lib/nav.ts`, `src/components/Shell.svelte` (lazy loader + `setHistoryPage(activePageId)`), `src/lib/uciText.ts` (i18n `tr()` errors; discriminated `words()` result to pass both ESLint `preserve-caught-error` and ES2020 TS target), `src/locales/en.json` (2,783 keys), `tests/change-history.test.ts`, `tests/security-hardening.test.ts` (expect `flux.history.record` after `uci.confirm`). Backend files completed 2026-12-18: `openwrt/files/usr/libexec/rpcd/flux.history`, `openwrt/files/usr/share/rpcd/acl.d/flux.json`, `openwrt/Makefile`, `scripts/test/plugin-checks.sh`, `src/lib/{changeHistory,fluxState,healthProbes,mockHistory,mockUbus,schemas,ubus,confirm}.ts`.
+- **Backup:** `AUDIT/.backup/U-TD2`.
+- **Verified:** `npm run check` 0 errors / 0 warnings; `npm run lint:changed -- --backup AUDIT/.backup/U-TD2 ...` clean; `npm run build:gz` 578.3 KB gzip (budget 600 KB OK); `npm run build:demo` OK; headless Chrome screenshots verified at `320`, `375`, `1024`, `1440` px light & dark (0 overflow, 0 runtime errors, diff expanded cleanly); `npm test` 773/774 (1 pre-existing unrelated failure: `tests/ui-keyboard.test.ts:303` stale regex against `site/index.html`, logged in `TECH_DEBT.md`).
+- **UNVERIFIED:** `flux.history` 384 KB byte cap / low-space halving (not triggered in container tests); real-router wireless undo via rollback HIL row.
+- **Suggested commit:** `feat(history): record every change and undo it through the normal apply`
+
+## U-TD0: Mesh Seamless roaming toggle when all LAN Wi-Fi APs are disabled (TO_DO item 0) (2026-12-20)
+- **What:** Fixed the hardware bug where Mesh Wi-Fi showed *Seamless roaming* **Off** even though `ieee80211r='1'` was configured on all `lan` APs (because `_roaming_on` skipped disabled interfaces). Added `_roaming_stats()` returning configured/active flags plus `lan_ap_total`/`lan_ap_enabled` (checking both `wifi-iface.disabled` and parent `wifi-device.disabled`, skipping `none`/`owe` encryption for roaming flags, and ignoring `sta`/non-LAN interfaces). Kept `roaming` as the configured flag (so `set_role controller` no longer triggers a redundant `wifi reload`), added inline hints in `public/plugins/mesh/mesh.js` (0 LAN APs, all disabled + **Open Wireless ›** button, or roaming enabled on disabled networks only), and re-read `flux.mesh status` after toggling.
+- **Files:** `openwrt/files-mesh/usr/libexec/rpcd/flux.mesh`, `public/plugins/mesh/mesh.js`, `src/lib/mockUbus.ts`, `tests/plugins-mesh.test.ts`, `tests/mesh-membership.test.ts`.
+- **Backup:** `AUDIT/.backup/U-TD0`.
+- **Verified:** `sh -n flux.mesh`; `node --check public/plugins/mesh/mesh.js`; OpenWrt `25.12.6` container (`flux-plugins`) tested all 5 edge cases (`all_disabled_r1`, `radio_disabled_r1`, `mixed_r1_off_r0_on`, `zero_lan_aps`, `open_only_r1` — all exact); `npm run check` 0/0; `npm run lint:changed -- --backup AUDIT/.backup/U-TD0 ...` clean; `npm run build:gz` `578.3 KB` gzip (`600 KB` limit OK); `npm run build:demo` OK; `npm test` `775/776` (only pre-existing `tests/ui-keyboard.test.ts:303` mismatch against `site/index.html:957`).
+- **UNVERIFIED:** real-router HIL row on `jiorouter,ax6000-jidu6j01` with both `lan` APs disabled.
+- **Suggested commit:** `fix(mesh): report configured vs active roaming when all LAN Wi-Fi APs are disabled`
+
+## U-TD7bw: Firewall include `table inet flux` + parental bandwidth limits migration (TO_DO item 7 row 7) (2026-12-20)
+- **What:** Replaced direct writes to `/etc/nftables.d/flux-bw.nft` with an fw4 `type script` include (`firewall.flux_fw` → POSIX shim `/usr/share/flux/fw-include.sh` → `/usr/libexec/flux/fw-rules.uc`) that reads committed `/etc/config/flux` (`bw_limit` sections), validates every field strictly, and atomically replaces `table inet flux` at `priority filter - 1`. Caught live on 25.12.6 `/usr/share/firewall4/main.uc` that `fw4` `.`-sources `type script` includes in `sh`, and caught/fixed a ucode 3-arg `index()` infinite loop on quoted values. Dropped `/etc/nftables.d/flux-bw.nft` read/write grants from `flux.json` (least privilege). Updated `90-flux` (idempotent registration + legacy cleanup) and `Makefile` (install + `postrm` cleanup).
+- **Files:** `openwrt/files/usr/share/flux/fw-include.sh` (new), `openwrt/files/usr/libexec/flux/fw-rules.uc` (new), `openwrt/files/etc/uci-defaults/90-flux`, `openwrt/files/usr/share/rpcd/acl.d/flux.json`, `openwrt/Makefile`, `src/lib/bandwidth.ts`, `src/lib/fluxState.ts`, `src/screens/ParentalControls.svelte`, `tests/fw-include.test.ts` (new), `tests/bandwidth.test.ts`, `tests/ubus-safety-failures.test.ts`.
+- **Backup:** `AUDIT/.backup/U-TD7bw`.
+- **Verified:** `sh -n` on `fw-include.sh` & `90-flux`; OpenWrt `25.12.6` container tested `fw-rules.uc --print` + `nft -c -f` (`NFT CHECK OK`) with valid, disabled, evil-injection, leading-zero IP, double-quote, empty, and unclosed-quote inputs; `npm run check` 0/0; `npm run lint:changed` clean; ACL JSON valid; `npm run build:gz` `578.0 KB` gzip (`600 KB` limit OK, `-0.3 KB`); `npm run build:demo` OK; `npm test` `779/780` (only pre-existing `tests/ui-keyboard.test.ts:303`).
+- **UNVERIFIED:** real-router `fw4` reload + hardware packet rate limiting (HIL row pending; flow offloading bypasses `limit rate over`).
+- **Suggested commit:** `feat(firewall): move parental bandwidth limits to a fw4 include building table inet flux`
+
+## U-TD10: People groups, timed pause, and bedtime schedules via `table inet flux` (TO_DO item 10) (2026-12-20)
+- **What:** Extended `/usr/libexec/flux/fw-rules.uc` to read `config person`, `config pause`, and `config bedtime` from committed `/etc/config/flux` and generate strict MAC-based (`ether saddr { ... }`) `forward`-hook rules at `priority filter - 1` (immediately stopping already-open flows while leaving router DHCP/DNS and same-network LAN reachable). Overnight bedtime windows split cleanly at midnight and shift morning days forward by one day (`mon/fri 21:00–07:00` → `Monday/Friday >= 21:00` + `Tuesday/Saturday < 07:00`). Added `src/lib/people.ts` and `ParentalPeople.svelte` under a new `By device | People` tab in `ParentalControls.svelte` with hardware flow offloading warning, DST/IPv6 privacy notes, read-only guard, and delete confirmation cleaning orphaned pause/bedtime rules.
+- **Files:** `openwrt/files/usr/libexec/flux/fw-rules.uc`, `src/lib/bandwidth.ts` (exported `ensureFirewallIncludeAndReload`), `src/lib/people.ts` (new), `src/components/parental/ParentalPeople.svelte` (new), `src/screens/ParentalControls.svelte`, `src/locales/en.json` (2,825 keys), `tests/people.test.ts` (new).
+- **Backup:** `AUDIT/.backup/U-TD10`.
+- **Verified:** OpenWrt `25.12.6` container (`flux-plugins`) `fw-rules.uc --print` + `nft -c -f` (`PEOPLE NFT CHECK OK`); `npm run check` 0/0; `npm run lint:changed` clean; `npm test` `783/784` (only pre-existing `tests/ui-keyboard.test.ts:303`); `npm run build:gz` `582.9 KB` gzip (`600 KB` limit OK, `+4.9 KB`); `npm run build:demo` OK; headless Chrome screenshots `320/375/1024/1440` light & dark (0 overflow, 0 errors).
+- **UNVERIFIED:** real-router HIL packet blocking + timed pause expiry (flow offloading bypass warning shown when `flow_offloading_hw='1'`).
+- **Suggested commit:** `feat(parental): add People groups with timed pause and overnight bedtime via table inet flux`
+
+## U-TD9c: Access Map zone purposes on router + rollback-protected Fix buttons (TO_DO item 9) (2026-12-20)
+- **What:** Moved Access Map zone purposes to `/etc/config/flux` (`config zone_purpose 'zp_<zone>'`) with one-time browser import from `flux-zone-purpose`, and added `<Modal>`-confirmed, `applyWithVerifiedConfirm`-backed Fix buttons for `reaches-other` (adds REJECT rule), `reaches-router` (non-`lan` only: adds DHCP/DNS allow rules + sets input REJECT), and `no-isolation` (enables `isolate='1'` on matching AP SSIDs). Read-only users see no edit/fix actions.
+- **Files:** `src/lib/accessMapFix.ts` (new), `src/lib/fluxState.ts`, `src/components/accessMap/ZonePanel.svelte`, `src/screens/AccessMap.svelte`, `tests/access-map-fix.test.ts` (new), `tests/access-map-view.test.ts`.
+- **Backup:** `AUDIT/.backup/U-TD9c`.
+- **Verified:** `npm run check` 0/0; `npm run lint:changed` clean. (Full `npm test` + builds run in final goal audit.)
+- **Suggested commit:** `feat(access-map): store zone purposes on router and add rollback-protected fixes`
+
+## U-TD4a: Browser-side exponential login back-off (TO_DO item 4, option a) (2026-12-20)
+- **What:** Added UX-only exponential retry delay (`1, 2, 4, 8, 16, 30 s` max) on consecutive wrong-credential errors (`UbusError.code === 6`), persisted across reload in `sessionStorage` (`flux-login-backoff`, registered in `fluxState.ts`), reset on successful login, and ignored on network/unreachable errors. Documented clearly as UX-only (not a security boundary against direct `/ubus` callers).
+- **Files:** `src/lib/loginBackoff.ts` (new), `src/lib/fluxState.ts`, `src/components/Login.svelte`, `tests/login-backoff.test.ts` (new).
+- **Backup:** `AUDIT/.backup/U-TD4a`.
+- **Verified:** `npm run check` 0/0; `npm run lint:changed` clean. (Full `npm test` + builds run in final goal audit.)
+- **Suggested commit:** `feat(auth): add browser-side exponential login back-off`

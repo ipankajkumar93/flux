@@ -98,9 +98,8 @@ test('route: accessmap is a Security & Firewall tab, a quick page and has a lazy
   assert.match(shell, /accessmap: \(\) => import\('\.\.\/screens\/AccessMap\.svelte'\)/);
 });
 
-test('Access Map screen never writes: no uci set/add/delete/apply calls reachable from it', () => {
-  const src = [
-    'src/screens/AccessMap.svelte',
+test('Access Map read model never writes; write side goes through rollback confirm and read-only guard (U-TD9c)', () => {
+  const readSrc = [
     'src/lib/accessMap.ts',
     'src/lib/accessMapView.ts',
     'src/components/accessMap/PathRow.svelte',
@@ -109,7 +108,12 @@ test('Access Map screen never writes: no uci set/add/delete/apply calls reachabl
   ]
     .map((p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8'))
     .join('\n');
-  assert.doesNotMatch(src, /uci(Set|Add|Delete|Apply|Commit)|Apply\(|execFile|file\.exec/);
+  assert.doesNotMatch(readSrc, /uci(Set|Add|Delete|Apply|Commit)|Apply\(|execFile|file\.exec/);
+  const fixSrc = readFileSync(new URL('../src/lib/accessMapFix.ts', import.meta.url), 'utf8');
+  assert.match(fixSrc, /applyWithVerifiedConfirm/);
+  const screenSrc = readFileSync(new URL('../src/screens/AccessMap.svelte', import.meta.url), 'utf8');
+  assert.match(screenSrc, /if \(readOnly\) return;/);
+  assert.match(screenSrc, /<Modal/);
 });
 
 test('accessMatrix: zones then router and internet as columns, internet as last row, no internet->internet cell (U-TD9ui)', async () => {

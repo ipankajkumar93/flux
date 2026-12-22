@@ -15,6 +15,8 @@
   import { toast } from '../lib/toast';
   import { session } from '../lib/stores';
   import { registerUnsavedGuard } from '../lib/unsaved';
+  import { loadHealReport, type HealReport } from '../lib/snapshots';
+  import SnapshotsPanel from '../components/firmware/SnapshotsPanel.svelte';
 
   let info: FwInfo | null = null;
   let keepList = '';
@@ -34,6 +36,13 @@
   let restoreFile: File | null = null;
   let resetOpen = false;
   let busy = false;
+  let healReport: HealReport | null = null;
+  let healDismissed = false;
+
+
+  async function refreshHeal() {
+    healReport = await loadHealReport().catch(() => null);
+  }
 
   async function load() {
     loading = true;
@@ -41,6 +50,7 @@
       [info, keepList] = await Promise.all([firmwareInfo(), loadKeepList()]);
       keepOrig = keepList;
       error = '';
+      void refreshHeal();
     } catch { error = tr('firmware.couldNotReadTheCurrent', 'Could not read the current firmware information.'); }
     finally { loading = false; }
   }
@@ -179,7 +189,35 @@
     </div>
   </div>
 
+  {#if healReport && !healDismissed && (healReport.status !== 'skipped')}
+    <div class="panel" style="max-width:740px;margin-bottom:16px">
+      <div class="panel-h">
+        <h2>{tr('firmware.healTitle', 'Post-upgrade restore report')}</h2>
+        <span class="statechip {healReport.status === 'ok' ? 'st-ok' : healReport.status === 'partial' ? 'st-warn' : 'st-crit'}">
+          {healReport.status === 'ok' ? tr('firmware.healOk', 'Complete') : healReport.status === 'partial' ? tr('firmware.healPartial', 'Partial') : tr('firmware.healFailed', 'Needs attention')}
+        </span>
+        <button class="btn sm" style="margin-left:auto" on:click={() => (healDismissed = true)}>{tr('common.dismiss', 'Dismiss')}</button>
+      </div>
+      <div class="panel-b">
+        <p class="hint" style="margin:0 0 8px">
+          {tr('firmware.healTime', 'Last run: {time}', { time: healReport.ts ? new Date(healReport.ts * 1000).toLocaleString() : '—' })}
+        </p>
+        {#if healReport.reinstalled.length > 0}
+          <p style="margin:0 0 6px;font-size:13px"><b>{tr('firmware.healReinstalled', 'Reinstalled:')}</b> <span class="mono">{healReport.reinstalled.join(', ')}</span></p>
+        {/if}
+        {#if healReport.missing.length > 0}
+          <p style="margin:0 0 6px;font-size:13px;color:var(--warn-text)"><b>{tr('firmware.healMissing', 'Still missing:')}</b> <span class="mono">{healReport.missing.join(', ')}</span></p>
+        {/if}
+        {#if healReport.errors.length > 0}
+          <p style="margin:0;font-size:13px;color:var(--crit-text)">{healReport.errors.join(' · ')}</p>
+        {/if}
+      </div>
+    </div>
+  {/if}
+
   {#if !$session.readOnly}
+    <SnapshotsPanel />
+
     <div class="panel" style="max-width:740px;margin-bottom:16px">
       <div class="panel-h"><h2>{tr('firmware.upgradeFirmware', 'Upgrade Firmware')}</h2><span class="sub">{tr('firmware.sysupgrade', 'sysupgrade')}</span></div>
       <div class="panel-b">

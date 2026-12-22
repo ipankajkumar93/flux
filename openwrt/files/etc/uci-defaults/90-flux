@@ -16,6 +16,26 @@ touch /etc/config/flux 2>/dev/null
 touch /www/flux/index.html /www/flux-home.html 2>/dev/null
 touch /www/flux/plugins/index.json /www/flux/plugins/*/*.js 2>/dev/null
 
+# U-TD7c2: prune stale hashed files in /www/flux/assets/ left behind by older upgrades.
+# Checks index.html, all .js chunks, and all .css files for exact filename references
+# so lazy CSS chunks and woff2 fonts referenced via relative URLs are never removed.
+if [ -f /www/flux/index.html ] && [ -d /www/flux/assets ]; then
+	for f in /www/flux/assets/*; do
+		[ -f "$f" ] || continue
+		base="$(basename "$f")"
+		case "$base" in
+			*.gz) orig="${base%.gz}" ;;
+			*) orig="$base" ;;
+		esac
+		case "$orig" in
+			index.html) continue ;;
+		esac
+		if ! grep -qF -- "$orig" /www/flux/index.html /www/flux/assets/*.js /www/flux/assets/*.css 2>/dev/null; then
+			rm -f "$f" 2>/dev/null || true
+		fi
+	done
+fi
+
 # Active Connectivity Probe is opt-in (R8, 2026-12-14): it makes the router contact a third party
 # (default 1.1.1.1). Only fill in defaults when unset, so an existing install keeps its own choice;
 # the cron line is added by Flux when the owner turns the probe on in Speed & Uptime.
@@ -27,6 +47,27 @@ if [ -z "$(uci -q get flux.monitor.probe_enabled 2>/dev/null)" ]; then
 	uci -q commit flux 2>/dev/null
 fi
 
+# U-TD7bw: register Flux's fw4 include (table inet flux) and drop legacy /etc/nftables.d/flux-bw.nft
+# Runs idempotently on install/upgrade; committed /etc/config/flux `bw_limit` sections stay untouched.
+if [ -f /usr/share/flux/fw-include.sh ] && [ -f /etc/config/firewall ]; then
+	if [ "$(uci -q get firewall.flux_fw.path 2>/dev/null)" != "/usr/share/flux/fw-include.sh" ] ||
+	   [ "$(uci -q get firewall.flux_fw.type 2>/dev/null)" != "script" ] ||
+	   [ "$(uci -q get firewall.flux_fw.fw4_compatible 2>/dev/null)" != "1" ]; then
+		uci -q set firewall.flux_fw=include
+		uci -q set firewall.flux_fw.type='script'
+		uci -q set firewall.flux_fw.path='/usr/share/flux/fw-include.sh'
+		uci -q set firewall.flux_fw.fw4_compatible='1'
+		uci -q set firewall.flux_fw.enabled='1'
+		uci -q commit firewall 2>/dev/null
+	fi
+fi
+if [ -f /etc/nftables.d/flux-bw.nft ]; then
+	rm -f /etc/nftables.d/flux-bw.nft 2>/dev/null || true
+	/etc/init.d/firewall reload 2>/dev/null || true
+elif [ -x /usr/libexec/flux/fw-rules.uc ] && command -v nft >/dev/null 2>&1; then
+	/usr/libexec/flux/fw-rules.uc --apply 2>/dev/null || true
+fi
+
 # rpcd ACL groups (flux, flux-readonly) are installed under
 # /usr/share/rpcd/acl.d/. Assign them to a login in /etc/config/rpcd, e.g.:
 #   config login
@@ -35,6 +76,10 @@ fi
 #       list read  'flux'
 #       list write 'flux'
 /etc/init.d/rpcd reload 2>/dev/null
+# dnsmasq only runs /etc/hotplug.d/dhcp handlers (new-device alerts) if one existed when it started.
+if [ -x /etc/init.d/dnsmasq ] && /etc/init.d/dnsmasq running >/dev/null 2>&1; then
+	/etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
+fi
 if command -v ubus >/dev/null 2>&1 && ! ubus list flux.monitor >/dev/null 2>&1; then
 	/etc/init.d/rpcd restart 2>/dev/null || true
 fi

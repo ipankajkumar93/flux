@@ -1,12 +1,19 @@
-// Per-device bandwidth limiting via native OpenWrt fw4 (/etc/nftables.d/flux-bw.nft)
-// and /etc/config/flux (`config bw_limit` sections) on the router that forwards the device's
-// traffic (lib/controlPlacement.ts). Requires no extra packages.
+// Per-device bandwidth limiting via native OpenWrt fw4 include (/usr/share/flux/fw-include.sh ->
+// /usr/libexec/flux/fw-rules.uc building `table inet flux`) and /etc/config/flux (`config bw_limit`
+// sections) on the router that forwards the device's traffic (lib/controlPlacement.ts).
+// Requires no extra packages; survives reboots, firewall reloads, and firmware updates (U-TD7bw).
 import { tr } from './i18n';
-import { defaultUbusClient, firewallApply, type UbusClient } from './ubus';
-import { getUciConfig, noUci } from './schemas';
+import { defaultUbusClient, type UbusClient } from './ubus';
+import { applyWithVerifiedConfirm } from './confirm';
+import { getUciConfig, noUci, readFileText, type UciSection } from './schemas';
 import { execOk } from './exec';
 import { isIpv4, isMac } from './validate';
 
+export const FLUX_FW_INCLUDE_SECTION = 'flux_fw';
+export const FLUX_FW_INCLUDE_PATH = '/usr/share/flux/fw-include.sh';
+/** Legacy path removed in U-TD7bw (kept exported only for migration/cleanup references). */
+/** Written by fw-rules.uc --apply when nft rejects the rules; removed after a good run. */
+export const FW_RULES_ERR_PATH = '/tmp/flux-fw-rules.err';
 export const BANDWIDTH_NFT_PATH = '/etc/nftables.d/flux-bw.nft';
 
 export interface BandwidthLimit {
@@ -38,7 +45,10 @@ export function bandwidthSectionId(mac: string): string {
   return `bw_${hex}`;
 }
 
-export function validateBandwidthRate(raw: unknown, label: string): { ok: true; value: number | null } | { ok: false; error: string } {
+export function validateBandwidthRate(
+  raw: unknown,
+  label: string
+): { ok: true; value: number | null } | { ok: false; error: string } {
   const s = String(raw ?? '').trim();
   if (!s) return { ok: true, value: null };
   const n = Number(s);
@@ -53,39 +63,6 @@ export function mbpsToNftLimit(mbps: number): { kbytesPerSec: number; burstKbyte
   const kbytesPerSec = Math.max(1, Math.round(mbps * 125));
   const burstKbytes = Math.max(16, Math.round(kbytesPerSec * 0.1));
   return { kbytesPerSec, burstKbytes };
-}
-
-/** Generate valid inet/fw4 rules included inside `table inet fw4` from /etc/nftables.d/*.nft. */
-export function renderBandwidthNft(limits: BandwidthLimit[]): string {
-  const rules: string[] = [];
-  const sorted = [...limits].sort((a, b) => a.mac.localeCompare(b.mac));
-
-  for (const r of sorted) {
-    if (!r.enabled) continue;
-    const macLower = r.mac.trim().toLowerCase();
-    if (!isMac(macLower)) continue;
-
-    if (r.downMbps != null && r.downMbps > 0 && isIpv4(r.ip)) {
-      const { kbytesPerSec, burstKbytes } = mbpsToNftLimit(r.downMbps);
-      rules.push(`\tip daddr ${r.ip.trim()} limit rate over ${kbytesPerSec} kbytes/second burst ${burstKbytes} kbytes drop`);
-    }
-    if (r.upMbps != null && r.upMbps > 0) {
-      const { kbytesPerSec, burstKbytes } = mbpsToNftLimit(r.upMbps);
-      rules.push(`\tether saddr ${macLower} limit rate over ${kbytesPerSec} kbytes/second burst ${burstKbytes} kbytes drop`);
-    }
-  }
-
-  if (!rules.length) {
-    return '# Managed by Flux — no active per-device bandwidth limits.\n';
-  }
-  return [
-    '# Managed by Flux — per-device bandwidth limits. Do not edit manually.',
-    'chain flux_bw_forward {',
-    '\ttype filter hook forward priority 1; policy accept;',
-    ...rules,
-    '}',
-    ''
-  ].join('\n');
 }
 
 export async function loadBandwidthState(client: UbusClient = defaultUbusClient): Promise<BandwidthState> {
@@ -121,35 +98,83 @@ export async function loadBandwidthState(client: UbusClient = defaultUbusClient)
   return { limits, flowOffloading };
 }
 
-async function syncNftAndFirewall(
-  nextLimits: Record<string, BandwidthLimit>, hasUciChange: boolean, client: UbusClient
+/** True when firewall.flux_fw already points to Flux's fw4 include script and is enabled. */
+export function hasFluxFwInclude(fwVals: Record<string, UciSection>): boolean {
+  const s = fwVals[FLUX_FW_INCLUDE_SECTION];
+  return (
+    s?.['.type'] === 'include' &&
+    text(s.type) === 'script' &&
+    text(s.path) === FLUX_FW_INCLUDE_PATH &&
+    text(s.fw4_compatible) !== '0' &&
+    text(s.enabled) !== '0'
+  );
+}
+
+export async function ensureFirewallIncludeAndReload(
+  fwVals: Record<string, UciSection>,
+  client: UbusClient
 ): Promise<void> {
-  const nftData = renderBandwidthNft(Object.values(nextLimits));
-  // The .nft file is written only after the UCI apply is confirmed: written first, it stayed active
-  // after a rolled-back change (C-66). firewallApply reloads the firewall once; reload again after
-  // the file is in place so fw4 picks it up.
-  if (hasUciChange) await firewallApply(false, 120, client);
-  await client.call('file', 'write', { path: BANDWIDTH_NFT_PATH, data: nftData });
+  if (!hasFluxFwInclude(fwVals)) {
+    const incValues = {
+      type: 'script',
+      path: FLUX_FW_INCLUDE_PATH,
+      fw4_compatible: '1',
+      enabled: '1'
+    };
+    if (fwVals[FLUX_FW_INCLUDE_SECTION]) {
+      await client.uciSet('firewall', FLUX_FW_INCLUDE_SECTION, incValues);
+    } else {
+      await client.uciAdd('firewall', 'include', FLUX_FW_INCLUDE_SECTION, incValues);
+    }
+  }
+  await applyWithVerifiedConfirm({ client, configs: ['flux', 'firewall'], timeout: 90 });
+  // Ensure fw4 runs fw-include.sh even when only /etc/config/flux changed (not /etc/config/firewall).
   try {
     await execOk('/etc/init.d/firewall', ['reload'], {}, client);
   } catch (e) {
-    throw Object.assign(new Error(tr('bandwidth.limitSavedButTheFirewall', 'Limit saved, but the firewall service did not reload: {v}', { v: (e as Error).message })), { cause: e });
+    throw Object.assign(
+      new Error(
+        tr('bandwidth.limitSavedButTheFirewall', 'Limit saved, but the firewall service did not reload: {v}', {
+          v: (e as Error).message
+        })
+      ),
+      { cause: e }
+    );
+  }
+  // fw4 only logs a failing include; fw-rules.uc leaves its reason here (absent after a good run).
+  const why = await readFileText(FW_RULES_ERR_PATH, client, { retries: 0 }).catch(() => '');
+  if (why.trim()) {
+    throw new Error(
+      tr('bandwidth.rulesRejected', 'Saved, but the router could not load the Flux rules: {v}', { v: why.trim() })
+    );
   }
 }
 
-export async function saveBandwidthLimit(opts: {
-  mac: string;
-  ip: string;
-  name: string;
-  enabled: boolean;
-  downMbps: number | null;
-  upMbps: number | null;
-}, client: UbusClient = defaultUbusClient): Promise<void> {
+async function applyBandwidthFirewall(fwVals: Record<string, UciSection>, client: UbusClient): Promise<void> {
+  return ensureFirewallIncludeAndReload(fwVals, client);
+}
+
+export async function saveBandwidthLimit(
+  opts: {
+    mac: string;
+    ip: string;
+    name: string;
+    enabled: boolean;
+    downMbps: number | null;
+    upMbps: number | null;
+  },
+  client: UbusClient = defaultUbusClient
+): Promise<void> {
   const mac = opts.mac.trim().toUpperCase();
   if (!isMac(mac)) throw new Error(tr('bandwidth.invalidDeviceMacAddress', 'Invalid device MAC address.'));
   const ip = opts.ip.trim();
   if (opts.enabled && opts.downMbps != null && opts.downMbps > 0 && !isIpv4(ip)) {
-    throw new Error(tr('bandwidth.downloadLimitRequiresAKnown', 'Download limit requires a known or Static IPv4 address for this device.'));
+    throw new Error(
+      tr(
+        'bandwidth.downloadLimitRequiresAKnown',
+        'Download limit requires a known or Static IPv4 address for this device.'
+      )
+    );
   }
 
   const state = await loadBandwidthState(client);
@@ -172,29 +197,33 @@ export async function saveBandwidthLimit(opts: {
     await client.uciAdd('flux', 'bw_limit', sectionId, values);
   }
 
-  const nextLimits: Record<string, BandwidthLimit> = {
-    ...state.limits,
-    [mac]: {
-      id: sectionId,
-      mac,
-      ip: isIpv4(ip) ? ip : '',
-      name: cleanName,
-      enabled: opts.enabled,
-      downMbps: opts.downMbps,
-      upMbps: opts.upMbps
-    }
-  };
-  await syncNftAndFirewall(nextLimits, true, client);
+  const fwVals = await getUciConfig('firewall', client).catch(noUci);
+  await applyBandwidthFirewall(fwVals, client);
 }
 
 export async function removeBandwidthLimit(mac: string, client: UbusClient = defaultUbusClient): Promise<void> {
   const normMac = mac.trim().toUpperCase();
   if (!isMac(normMac)) throw new Error(tr('bandwidth.invalidDeviceMacAddress', 'Invalid device MAC address.'));
-  const state = await loadBandwidthState(client);
+  const [state, fwVals] = await Promise.all([
+    loadBandwidthState(client),
+    getUciConfig('firewall', client).catch(noUci)
+  ]);
   const existing = state.limits[normMac];
   if (existing) {
     await client.uciDelete('flux', existing.id);
-    delete state.limits[normMac];
+    await applyBandwidthFirewall(fwVals, client);
+  } else {
+    try {
+      await execOk('/etc/init.d/firewall', ['reload'], {}, client);
+    } catch (e) {
+      throw Object.assign(
+        new Error(
+          tr('bandwidth.limitSavedButTheFirewall', 'Limit saved, but the firewall service did not reload: {v}', {
+            v: (e as Error).message
+          })
+        ),
+        { cause: e }
+      );
+    }
   }
-  await syncNftAndFirewall(state.limits, Boolean(existing), client);
 }

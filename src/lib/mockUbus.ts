@@ -60,7 +60,18 @@ const MOCK_UCI: Record<string, Record<string, any>> = {
     cfg_br_lan: { '.type': 'device', name: 'br-lan', type: 'bridge', ports: ['lan1', 'lan2', 'lan3', 'lan4'] },
     lan: { '.type': 'interface', device: 'br-lan', proto: 'static', ipaddr: '192.168.1.1', netmask: '255.255.255.0' },
     wan: { '.type': 'interface', proto: 'dhcp', device: 'eth1' },
-    wan6: { '.type': 'interface', proto: 'dhcpv6', disabled: '0' }
+    wan6: { '.type': 'interface', proto: 'dhcpv6', disabled: '0' },
+    // Demo WireGuard client (VPN → Client tab, kill switch card). Keys are documentation placeholders.
+    vpnc_office: { '.type': 'interface', proto: 'wireguard', private_key: 'MOCK-PRIVATE-KEY', addresses: ['10.9.0.2/32'] },
+    vpnc_office_peer: {
+      '.type': 'wireguard_vpnc_office',
+      description: 'Office VPN',
+      public_key: 'xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=',
+      endpoint_host: 'vpn.example.com',
+      endpoint_port: '51820',
+      allowed_ips: ['0.0.0.0/0'],
+      route_allowed_ips: '1'
+    }
   },
   dhcp: {
     '@dnsmasq[0]': { '.type': 'dnsmasq', domain: 'lan', rebind_protection: '1' },
@@ -77,7 +88,7 @@ const MOCK_UCI: Record<string, Record<string, any>> = {
   firewall: {
     '@defaults[0]': { '.type': 'defaults', synflood_protect: '1', drop_invalid: '1', flow_offloading: '0' },
     lan: { '.type': 'zone', name: 'lan', input: 'ACCEPT', output: 'ACCEPT', forward: 'ACCEPT', network: ['lan'] },
-    wan: { '.type': 'zone', name: 'wan', input: 'REJECT', output: 'ACCEPT', forward: 'REJECT', masq: '1', network: ['wan', 'wan6'] },
+    wan: { '.type': 'zone', name: 'wan', input: 'REJECT', output: 'ACCEPT', forward: 'REJECT', masq: '1', network: ['wan', 'wan6', 'vpnc_office'] },
     '@forwarding[0]': { '.type': 'forwarding', src: 'lan', dest: 'wan' },
     // DEVICES is a fixed 10-entry table built from SEED, so the indexes used below are in range.
     parental_demo_sched_1: { '.type': 'rule', name: `Parental: ${DEVICES[1]!.name}`, src: 'lan', dest: 'wan', src_mac: DEVICES[1]!.mac, proto: 'all', target: 'REJECT', weekdays: 'Mon Tue Wed Thu Fri', start_time: '21:00', stop_time: '23:59:59', enabled: '1' },
@@ -196,6 +207,19 @@ let mockSpeedResults = [
   { ts: now - 7200, backend: 'netperf', server: 'netperf.bufferbloat.net', downMbps: 264.1, upMbps: 54.6, pingMs: 11.2, loadedPingMs: 17.5 }
 ];
 let mockRouterClockOffsetSec = 0;
+/** "Ready to adopt" demo routers (U-TD13): standalone Flux routers on the LAN. */
+const MOCK_READY_NODES = [
+  { ip: '192.168.1.40', mac: '02:11:22:33:44:40', name: 'study-router', version: '0.2.1', https: true, prepared: true },
+  { ip: '192.168.1.41', mac: '02:11:22:33:44:41', name: 'garage-router', version: '0.2.0', https: false, prepared: false }
+];
+const mockAdoptedReady = new Set<string>();
+// Alerts (U-TD6a): write-only channel secrets, like the rpcd helper (state flags only, never the values).
+let mockAlerts = { ntfyUrl: 'https://ntfy.sh', ntfy: true, ntfyToken: false, tg: false };
+// flux.snapshot parity (U-TD7b): same reply shapes as openwrt/files/usr/libexec/rpcd/flux.snapshot.
+const mockSnapFiles = { '/etc/config/system': "config system 'cfg01'\n\toption hostname 'OpenWrt'\n" };
+let mockSnaps: { id: string; ts: number; label: string; reason: string; hash: string; bytes: number; files: string[] }[] = [
+  { id: '1797600000-1', ts: 1797600000, label: 'Before upgrade', reason: 'pre-upgrade', hash: 'a1', bytes: 18_432, files: Object.keys(mockSnapFiles) }
+];
 let mockMeshPin = '48291037';
 let mockMeshSnapshotSaved = true;
 let mockMesh = {
@@ -865,8 +889,27 @@ export function mockCall(object: string, method: string, params: Record<string, 
     case 'flux.mesh.status': {
       const payload = buildMockJoinPayload();
       const rev = mockMesh.role === 'controller' ? payload.profile_rev : (mockMesh.profile_rev || payload.profile_rev);
+      const w = (MOCK_UCI.wireless ?? {}) as Record<string, Record<string, unknown>>;
+      let lanApTotal = 0;
+      let lanApEnabled = 0;
+      let roamingActive = false;
+      for (const sec of Object.values(w)) {
+        if (sec?.['.type'] !== 'wifi-iface') continue;
+        if (sec.mode && sec.mode !== 'ap') continue;
+        const net = String(sec.network || 'lan');
+        if (!` ${net} `.includes(' lan ')) continue;
+        lanApTotal++;
+        const devSec = sec.device ? w[String(sec.device)] : null;
+        const enabled = sec.disabled !== '1' && devSec?.disabled !== '1';
+        if (enabled) lanApEnabled++;
+        const enc = String(sec.encryption || '');
+        if (enc !== 'none' && enc !== 'owe' && sec.ieee80211r === '1' && enabled) roamingActive = true;
+      }
       return {
         ...mockMesh,
+        roaming_active: roamingActive,
+        lan_ap_total: lanApTotal,
+        lan_ap_enabled: lanApEnabled,
         profile_rev: rev,
         ntp_server_ready: String(MOCK_UCI.system?.ntp?.enable_server || '1') === '1',
         ...(mockMesh.role === 'controller'
@@ -945,6 +988,57 @@ export function mockCall(object: string, method: string, params: Record<string, 
         ]
       };
     }
+    case 'flux.mesh.ready_nodes':
+      // Demo: two standalone Flux routers; .41 has no HTTPS, so adopting it asks before using HTTP.
+      if (mockMesh.role !== 'controller') return { ok: false, error: 'not_gateway', nodes: [] };
+      return { ok: true, nodes: MOCK_READY_NODES.filter((n) => !mockAdoptedReady.has(n.ip)).map(({ ip, mac, name, version }) => ({ ip, mac, name, version })) };
+    case 'flux.mesh.adopt': {
+      const ip = String(params.ip || '');
+      const node = MOCK_READY_NODES.find((n) => n.ip === ip && !mockAdoptedReady.has(ip));
+      if (mockMesh.role !== 'controller') return { ok: false, error: 'not_gateway' };
+      if (!node) return { ok: false, error: 'invalid_lan_ip' };
+      if (!node.https && params.allow_http !== true) return { ok: false, error: 'https_unavailable' };
+      if (String(params.password ?? '') === 'wrong') return { ok: false, error: 'auth_failed' };
+      const mode = params.mode === 'monitor' ? 'monitor' : 'adopt';
+      if (mode === 'adopt' && !node.prepared) return { ok: false, error: 'not_prepared' };
+      mockAdoptedReady.add(ip);
+      return { ok: true, mode, scheme: node.https ? 'https' : 'http' };
+    }
+    case 'flux.snapshot.list':
+      return { ok: true, snapshots: mockSnaps };
+    case 'flux.snapshot.create': {
+      const id = `${Math.floor(Date.now() / 1000)}-${mockSnaps.length + 1}`;
+      mockSnaps = [{ id, ts: Math.floor(Date.now() / 1000), label: String(params.label ?? ''), reason: String(params.reason ?? 'manual'), hash: id, bytes: 18_500, files: Object.keys(mockSnapFiles) }, ...mockSnaps].slice(0, 5);
+      return { ok: true, id, dedup: false };
+    }
+    case 'flux.snapshot.get': {
+      const m = mockSnaps.find((x) => x.id === params.id);
+      return m ? { ok: true, snapshot: { schema: 1, id: m.id, ts: m.ts, label: m.label, reason: m.reason, hash: m.hash, files: mockSnapFiles } } : { ok: false, error: 'not_found' };
+    }
+    case 'flux.snapshot.preview':
+      return mockSnaps.some((x) => x.id === params.id)
+        ? { ok: true, id: params.id, changed: [], same_device: true, from_model: 'Flux Demo Router', from_release: '25.12.6', model: 'Flux Demo Router' }
+        : { ok: false, error: 'not_found' };
+    case 'flux.snapshot.delete': {
+      const before = mockSnaps.length;
+      mockSnaps = mockSnaps.filter((x) => x.id !== params.id);
+      return mockSnaps.length < before ? { ok: true } : { ok: false, error: 'not_found' };
+    }
+    case 'flux.alerts.get':
+      return { ok: true, ntfy_configured: mockAlerts.ntfy, ntfy_url: mockAlerts.ntfy ? mockAlerts.ntfyUrl : '', ntfy_token_set: mockAlerts.ntfyToken, tg_configured: mockAlerts.tg };
+    case 'flux.alerts.set_secret': {
+      const tg = String(params.tg_token ?? '');
+      if (tg && !/^[0-9]+:[a-zA-Z0-9_-]{20,}$/.test(tg)) return { ok: false, error: 'invalid_tg_token' };
+      if (params.clear_ntfy === true) mockAlerts = { ...mockAlerts, ntfy: false, ntfyToken: false, ntfyUrl: '' };
+      if (params.clear_tg === true) mockAlerts = { ...mockAlerts, tg: false };
+      if (params.ntfy_url && params.ntfy_topic) mockAlerts = { ...mockAlerts, ntfy: true, ntfyUrl: String(params.ntfy_url) };
+      if (params.ntfy_token) mockAlerts = { ...mockAlerts, ntfyToken: true };
+      if (tg && params.tg_chat_id) mockAlerts = { ...mockAlerts, tg: true };
+      return { ok: true, ntfy_configured: mockAlerts.ntfy, ntfy_token_set: mockAlerts.ntfyToken, tg_configured: mockAlerts.tg };
+    }
+    case 'flux.alerts.test':
+      if (!mockAlerts.ntfy && !mockAlerts.tg) return { ok: false, error: 'not_configured' };
+      return { ok: true, ntfy: mockAlerts.ntfy ? 'ok' : 'off', telegram: mockAlerts.tg ? 'ok' : 'off' };
     case 'flux.mesh.set_roaming':
       mockMesh = { ...mockMesh, roaming: Boolean(params.enable ?? params.roaming) };
       return { ok: true };

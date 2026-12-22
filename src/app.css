@@ -480,6 +480,8 @@ textarea + .form-actions,
 .ap-note + .form-actions,
 .ap-subbox + .form-actions{border-top:0;margin-top:0;padding-top:16px}
 .main .panel[style*="max-width"],.main details.adv[style*="max-width"],.main .devrow2[style*="max-width"],.main .caution[style*="max-width"]{width:100%;margin-inline:auto}
+/* Settings column for new code (no inline style): same width as Administration, centred. */
+.main .panel.narrow{max-width:740px;width:100%;margin-inline:auto}
 .btn:disabled,.btn[disabled]{background:var(--panel-2)!important;background-image:none!important;border-color:var(--line)!important;color:var(--muted)!important;box-shadow:none!important;opacity:.72;cursor:not-allowed;filter:none!important;transform:none!important}
 input:disabled,select:disabled,textarea:disabled{background-color:var(--panel-2);color:var(--muted);cursor:not-allowed;opacity:.75}
 .toggle input:disabled{cursor:not-allowed}

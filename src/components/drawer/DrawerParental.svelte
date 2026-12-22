@@ -105,8 +105,8 @@
   }
   .dr-day.on {
     border-color: var(--accent);
-    background: var(--accent);
-    color: var(--on-accent);
+    background: var(--accent-soft);
+    color: var(--accent-text);
   }
   .dr-day:disabled {
     opacity: 0.55;

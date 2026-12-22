@@ -64,6 +64,12 @@
       />
     </div>
   </div>
+  <p class="hint pc-bw-note">
+    {tr(
+      'parentalBandwidth.ipv6Note',
+      'The download limit applies to the device’s IPv4 traffic; IPv6 downloads are not limited. The upload limit covers both.'
+    )}
+  </p>
 
   {#if !$session.readOnly}
     <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px">
@@ -92,6 +98,9 @@
 </div>
 
 <style>
+  .pc-bw-note {
+    margin: 10px 0 0;
+  }
   .pc-bw {
     margin-top: 20px;
     padding-top: 18px;

@@ -216,7 +216,7 @@
       <!-- A different beacon, or the same one after a mode switch, starts every tab fresh. -->
       {#key `${beacon.ip}|${beacon.mode}`}
       {#if tab === 'overview'}
-        <ApOverviewTab beaconIp={beacon.ip} loading={loadingOverview} {board} {hw} {uptimeSec} {cpuUsedPct} {memUsedPct} {isMonitored} onOpenMode={() => modeSwitch?.openModeModal()} {onOpenHealth} />
+        <ApOverviewTab beaconIp={beacon.ip} {client} loading={loadingOverview} {board} {hw} {uptimeSec} {cpuUsedPct} {memUsedPct} {isMonitored} onOpenMode={() => modeSwitch?.openModeModal()} {onOpenHealth} />
 
       {:else if tab === 'clients'}
         <ApClientsTab {client} {gatewayIp} {reloadToken} />

@@ -18,9 +18,10 @@
   import PluginHost from './PluginHost.svelte';
   import LazyScreen from './LazyScreen.svelte';
   import { registerScreens } from '../lib/screenCache';
+  import { setHistoryPage } from '../lib/changeHistory';
   import Icon from './Icon.svelte';
   import { onMount, onDestroy } from 'svelte';
-  import { route, routeTab, routerReachable, httpWarnDismissed, go } from '../lib/stores';
+  import { route, routeTab, routerReachable, httpWarnDismissed, inspectedDeviceMac, go } from '../lib/stores';
   import { hasUnsavedChanges } from '../lib/unsaved';
   import { titles, HUBS, pageVisual } from '../lib/nav';
   import { plugins, loadPlugins } from '../lib/plugins';
@@ -146,6 +147,7 @@
     usage: () => import('../screens/UsageHistory.svelte'),
     log: () => import('../screens/SystemLog.svelte'),
     wireless: () => import('../screens/Wireless.svelte'),
+    wifischedule: () => import('../screens/WifiSchedule.svelte'),
     guest: () => import('../screens/GuestNetwork.svelte'),
     iot: () => import('../screens/IotNetwork.svelte'),
     channels: () => import('../screens/ChannelScanner.svelte'),
@@ -173,6 +175,8 @@
     segments: () => import('../screens/Segments.svelte'),
     ipv6: () => import('../screens/Ipv6.svelte'),
     admin: () => import('../screens/Administration.svelte'),
+    alerts: () => import('../screens/Alerts.svelte'),
+    history: () => import('../screens/ChangeHistory.svelte'),
     leds: () => import('../screens/Leds.svelte'),
     software: () => import('../screens/Software.svelte'),
     doctor: () => import('../screens/Doctor.svelte'),
@@ -181,10 +185,11 @@
     wizard: () => import('../screens/SetupWizard.svelte')
   };
 
-  // Close the phone drawer whenever the route changes (back button, card links, palette).
-  $: closeDrawerOn($route);
-  function closeDrawerOn(_route: unknown) {
+  // Close the phone nav drawer and Device Inspector sidebar whenever the route or hub tab changes (back button, card links, palette).
+  $: closeDrawerOn($route, $routeTab);
+  function closeDrawerOn(_route: unknown, _tab: unknown) {
     sidebarOpen = false;
+    inspectedDeviceMac.set(null);
   }
 
   registerScreens(loaders);
@@ -193,6 +198,7 @@
   $: activePageId = isHub
     ? (HUBS[$route]?.tabs.some((t) => t.id === $routeTab) ? $routeTab : (HUBS[$route]?.tabs[0]?.id ?? $route))
     : $route;
+  $: setHistoryPage(activePageId);
   $: screenLoader = loaders[$route];
   $: activePlugin = $plugins.find((p) => p.id === $route) || null;
 </script>

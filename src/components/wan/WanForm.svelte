@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tr } from '../../lib/i18n';
   // WAN settings: connection type, PPPoE / static fields, DNS, advanced (device, ISP VLAN, MAC, MTU).
+  const uid = $props.id();
   import { EXAMPLE } from '../../lib/defaults';
   import { go, session } from '../../lib/stores';
   import { formatSubnetRange, isIpv4, isIpv6, isNetmask } from '../../lib/validate';
@@ -46,10 +47,16 @@
 
     {#if cfg.proto === 'pppoe'}
       <div class="form-row">
-        <div class="lbl">{tr('common.username', 'Username')}<Help text={tr('wanForm.thePppoeSignInName', 'The PPPoE sign-in name from your ISP.')} /></div>
+        <div class="lbl">
+          <label for="{uid}-ppp-user">{tr('common.username', 'Username')}</label><Help
+            text={tr('wanForm.thePppoeSignInName', 'The PPPoE sign-in name from your ISP.')}
+          />
+        </div>
         <div class="ctl">
           <input
+            id="{uid}-ppp-user"
             type="text"
+            autocomplete="off"
             bind:value={cfg.username}
             style="width:min(300px,100%);min-width:0"
             disabled={$session.readOnly}
@@ -57,10 +64,14 @@
         </div>
       </div>
       <div class="form-row">
-        <div class="lbl">{tr('common.password', 'Password')}</div>
+        <label class="lbl" for="{uid}-ppp-pass">{tr('common.password', 'Password')}</label>
         <div class="ctl">
           <PasswordInput
+            id="{uid}-ppp-pass"
             bind:value={cfg.password}
+            policy={false}
+            placeholder={tr('common.pppoePasswordPlaceholder', 'Password from your ISP')}
+            autocomplete="new-password"
             style="width:min(300px,100%);min-width:0"
             disabled={$session.readOnly ?? false}
           />

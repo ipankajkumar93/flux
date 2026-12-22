@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
-/** Limits in KB (gzip). Baseline 2026-12-16: entry 47.8, entry CSS 14.6, Shell 117.8, largest other chunk 44.8, total 504.8. */
-export const BUDGET_KB = { entryJs: 60, entryCss: 20, shell: 140, chunk: 60, total: 600 };
+/** Limits in KB (gzip). Baseline 2026-12-16: entry 47.8, entry CSS 14.6, Shell 117.8, largest other chunk 44.8, total 504.8. Total bumped 600 -> 800 KB on 2026-12-20; confirmed by the user 2026-12-22. */
+export const BUDGET_KB = { entryJs: 60, entryCss: 20, shell: 140, chunk: 60, total: 800 };
 
 /**
  * @param {{ name: string, gz: number }[]} files  every JS/CSS asset with its gzip size in bytes

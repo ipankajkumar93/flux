@@ -80,6 +80,9 @@ write_event() {
 		mkdir -p /etc/flux 2>/dev/null
 		tail -n 50 "${RAM_LOG}" > "${FLASH_LOG}.tmp" 2>/dev/null && mv "${FLASH_LOG}.tmp" "${FLASH_LOG}" 2>/dev/null
 	fi
+	if [ -x /usr/libexec/flux/notify ] && { [ "${ev_type}" = "down" ] || [ "${ev_type}" = "up" ]; }; then
+		/usr/libexec/flux/notify "wan_${ev_type}" "Internet (${INTERFACE}) is ${ev_type}" >/dev/null 2>&1 &
+	fi
 }
 
 case "${ACTION}" in
@@ -100,6 +103,10 @@ case "${ACTION}" in
 			write_event "up" "${dur}"
 		elif [ ! -f "${RAM_LOG}" ] || ! grep -q "\"iface\":\"${INTERFACE}\"" "${RAM_LOG}" 2>/dev/null; then
 			write_event "up" "0"
+		fi
+		# Post-upgrade heal still pending (no internet at first boot): retry now (it locks itself).
+		if [ -f /etc/flux/heal-manifest.json ] && [ -x /usr/libexec/flux/heal ]; then
+			/usr/libexec/flux/heal >/dev/null 2>&1 </dev/null &
 		fi
 		;;
 	ifupdate)

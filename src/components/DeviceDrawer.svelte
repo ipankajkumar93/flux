@@ -53,6 +53,7 @@
   import type { UbusClient } from '../lib/ubus';
   import { isIpv4 } from '../lib/validate';
   import { failText, toast } from '../lib/toast';
+  import { guardNavigation, registerUnsavedGuard, type UnsavedGuard } from '../lib/unsaved';
 
   let row = $state<FleetDeviceRow | null>(null);
   let fleetBeacons = $state<FleetBeaconNode[]>([]);
@@ -122,8 +123,33 @@
     }
   }
 
+  // Unsaved drafts (name, static IP, bandwidth, parental) are guarded like any screen's form.
+  const nameDirty = $derived(!!row && draftName !== (row.name === row.mac ? '' : row.name));
+  const ipDirty = $derived(!!row && draftIp !== initialDraftIp(row));
+  const guard: UnsavedGuard = {
+    label: tr('deviceDrawer.unsavedLabel', 'Device settings'),
+    isDirty: () => !!$inspectedDeviceMac && canEdit && (nameDirty || ipDirty || bwDirty || pDirty),
+    save: async () => {
+      let ok = true;
+      if (nameDirty) ok = (await doRename()) && ok;
+      if (ipDirty && ok) ok = (await doReserve()) && ok;
+      if (bwDirty && ok) ok = (await doSaveBw()) && ok;
+      if (pDirty && ok) ok = (await doSaveParental()) && ok;
+      return ok;
+    },
+    discard: () => {
+      if (row) {
+        draftName = row.name === row.mac ? '' : row.name;
+        draftIp = initialDraftIp(row);
+      }
+      bw = bwDraftFrom(limits.bw ?? null);
+      pd = parentalDraftFrom(limits.parental ?? null);
+    }
+  };
+  $effect(() => registerUnsavedGuard(guard));
+
   function close() {
-    inspectedDeviceMac.set(null);
+    guardNavigation(() => inspectedDeviceMac.set(null), [guard]);
   }
   function onKey(e: KeyboardEvent) {
     if ($inspectedDeviceMac && e.key === 'Escape') close();
@@ -139,11 +165,11 @@
     okMsg: string,
     failMsg: string,
     info = false
-  ) {
-    if (!row) return;
+  ): Promise<boolean> {
+    if (!row) return false;
     if (!gate.ok) {
       toast(gate.reason, 'error');
-      return;
+      return false;
     }
     const mac = row.mac;
     busy = true;
@@ -152,27 +178,29 @@
       toast(okMsg, info ? 'info' : 'success');
       bumpDeviceConfig();
       await loadTarget(mac);
+      return true;
     } catch (e) {
       toast(failText(failMsg, e), 'error');
+      return false;
     } finally {
       busy = false;
     }
   }
-  function doRename() {
-    if (!row) return;
+  function doRename(): Promise<boolean> {
+    if (!row) return Promise.resolve(false);
     const { mac, reserveId } = row;
     const name = draftName;
-    void onDeviceRouter((c) => renameDevice(mac, name, reserveId, c), 'Device renamed', 'Could not rename device');
+    return onDeviceRouter((c) => renameDevice(mac, name, reserveId, c), 'Device renamed', 'Could not rename device');
   }
-  function doReserve() {
-    if (!row) return;
+  function doReserve(): Promise<boolean> {
+    if (!row) return Promise.resolve(false);
     if (!isIpv4(draftIp)) {
       toast(tr('deviceDrawer.enterAValidIpv4Address', 'Enter a valid IPv4 address'), 'error');
-      return;
+      return Promise.resolve(false);
     }
     const { mac, name, reserveId } = row;
     const ip = draftIp.trim();
-    void onDeviceRouter(
+    return onDeviceRouter(
       (c) => reserveIp(mac, ip, name, reserveId, c),
       `Static IP ${ip} saved`,
       'Could not save static IP'
@@ -190,13 +218,15 @@
     applied: (l: DeviceLimits) => boolean,
     okMsg: string,
     failMsg: string
-  ) {
-    if (!row || !gate.ok) return;
+  ): Promise<boolean> {
+    if (!row || !gate.ok) return false;
     const mac = row.mac;
     busy = true;
+    let ok = false;
     try {
       await changeLimits(target, gatewayIp, mac.toUpperCase(), change, applied);
       toast(okMsg);
+      ok = true;
     } catch (e) {
       toast(e instanceof Error && e.message ? `${failMsg}: ${e.message}` : failMsg, 'error');
     } finally {
@@ -204,17 +234,18 @@
       await loadTarget(mac);
       busy = false;
     }
+    return ok;
   }
 
-  function doSaveBw() {
-    if (!row) return;
+  function doSaveBw(): Promise<boolean> {
+    if (!row) return Promise.resolve(false);
     const chk = bwSaveCheck(bw, row);
     if (!chk.ok) {
       toast(chk.error, 'error');
-      return;
+      return Promise.resolve(false);
     }
     const { limit } = chk;
-    void runChange(
+    return runChange(
       (c) => saveBandwidthLimit(limit, c),
       (l) => l.bw?.enabled === limit.enabled,
       limit.enabled ? `Bandwidth limit saved for ${row.name}` : `Bandwidth limit paused for ${row.name}`,
@@ -256,28 +287,30 @@
     );
   }
 
-  function doSaveParental() {
-    if (!row) return;
+  function doSaveParental(): Promise<boolean> {
+    if (!row) return Promise.resolve(false);
     const { mac, name } = row;
     const plan = parentalPlan(pd, pRule);
     if (plan.kind === 'error') {
       toast(plan.error, 'error');
+      return Promise.resolve(false);
     } else if (plan.kind === 'schedule') {
       const ids = pRule?.scheduleIds ?? [];
-      void runChange(
+      return runChange(
         (c) => scheduleDevice(mac, name, plan.days, plan.from, plan.to, ids, c),
         (l) => Boolean(l.parental?.scheduled),
         `Parental schedule saved for ${name}`,
         'Could not save parental schedule'
       );
     } else if (plan.kind === 'clear') {
-      void runChange(
+      return runChange(
         (c) => clearDevice(plan.ids, c),
         (l) => !l.parental?.scheduled,
         `Parental schedule disabled for ${name}`,
         'Could not turn off parental schedule'
       );
     }
+    return Promise.resolve(true);
   }
 
   function toggleBlock() {

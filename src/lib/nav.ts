@@ -38,7 +38,7 @@ export const nav: NavGroup[] = [
   {
     label: 'Network',
     items: [
-      { id: 'hub-wifi', label: 'Wi-Fi & Mesh', icon: 'i-wifi', tone: 'cyan', matches: ['hub-wifi', 'wireless', 'guest', 'iot', 'channels', 'extend', 'apmode', 'mesh'] },
+      { id: 'hub-wifi', label: 'Wi-Fi & Mesh', icon: 'i-wifi', tone: 'cyan', matches: ['hub-wifi', 'wireless', 'wifischedule', 'guest', 'iot', 'channels', 'extend', 'apmode', 'mesh'] },
       { id: 'hub-wan', label: 'Internet (WAN)', icon: 'i-wan', tone: 'good', matches: ['hub-wan', 'wan', 'dualwan', 'ddns', 'ipv6'] },
       { id: 'lan', label: 'Local Network', icon: 'i-lan', tone: 'sky', matches: ['lan'] },
       { id: 'segments', label: 'Network Segments', icon: 'i-switch', tone: 'violet', matches: ['segments'] },
@@ -53,7 +53,7 @@ export const nav: NavGroup[] = [
     items: [
       { id: 'hub-storage', label: 'Storage & Services', icon: 'i-services', tone: 'rose', matches: ['hub-storage', 'usb', 'services'] },
       { id: 'hub-diag', label: 'Diagnostics & Logs', icon: 'i-diag', tone: 'lime', matches: ['hub-diag', 'doctor', 'health', 'diag', 'log'] },
-      { id: 'hub-system', label: 'System & Admin', icon: 'i-admin', tone: 'slate', matches: ['hub-system', 'firmware', 'software', 'admin', 'leds', 'wizard'] }
+      { id: 'hub-system', label: 'System & Admin', icon: 'i-admin', tone: 'slate', matches: ['hub-system', 'firmware', 'software', 'admin', 'alerts', 'history', 'leds', 'wizard'] }
     ]
   }
 ];
@@ -65,6 +65,7 @@ export const HUBS: Record<string, { title: string; tabs: HubTab[] }> = {
     title: 'Wi-Fi & Mesh',
     tabs: [
       { id: 'wireless', label: 'Main Wi-Fi' },
+      { id: 'wifischedule', label: 'Wi-Fi Schedule' },
       { id: 'guest', label: 'Guest Wi-Fi' },
       { id: 'iot', label: 'IoT Wi-Fi' },
       { id: 'channels', label: 'Channel Scanner' },
@@ -132,6 +133,8 @@ export const HUBS: Record<string, { title: string; tabs: HubTab[] }> = {
       { id: 'firmware', label: 'Firmware & Backup' },
       { id: 'software', label: 'Software' },
       { id: 'admin', label: 'Administration' },
+      { id: 'alerts', label: 'Alerts' },
+      { id: 'history', label: 'Change History' },
       { id: 'leds', label: 'LED Config' },
       { id: 'wizard', label: 'Setup Wizard' }
     ]
@@ -151,6 +154,7 @@ export const QUICK_PAGES: QuickPage[] = [
   { id: 'wizard', label: 'Guided Setup Wizard', pageTitle: 'Setup Wizard', icon: 'i-check', cat: 'Home' },
   { id: 'devices', label: 'Devices', pageTitle: 'Connected & Known Devices', icon: 'i-clients', cat: 'Home' },
   { id: 'wireless', label: 'Wireless (Wi-Fi)', pageTitle: 'Main Wi-Fi', icon: 'i-wifi', cat: 'Wi-Fi' },
+  { id: 'wifischedule', label: 'Wi-Fi Schedule', pageTitle: 'Wi-Fi Schedule', icon: 'i-wifi', cat: 'Wi-Fi' },
   { id: 'guest', label: 'Guest Wi-Fi', icon: 'i-guest', cat: 'Wi-Fi' },
   { id: 'iot', label: 'IoT Wi-Fi', icon: 'i-cpu', cat: 'Wi-Fi' },
   { id: 'channels', label: 'Wi-Fi Channel Scanner', pageTitle: 'Channel Scanner', icon: 'i-wifi', cat: 'Wi-Fi' },
@@ -185,6 +189,8 @@ export const QUICK_PAGES: QuickPage[] = [
   { id: 'firmware', label: 'Firmware, Backup & Reset', pageTitle: 'Firmware & Backup', icon: 'i-power', cat: 'System' },
   { id: 'software', label: 'Software & Packages', pageTitle: 'Software & Flux Updates', icon: 'i-pkg', cat: 'System' },
   { id: 'admin', label: 'Administration (Clock / SSH / Reboot)', pageTitle: 'Administration', icon: 'i-admin', cat: 'System' },
+  { id: 'alerts', label: 'Alerts (ntfy & Telegram)', pageTitle: 'Alerts', icon: 'i-bell', cat: 'System' },
+  { id: 'history', label: 'Change History & Undo', pageTitle: 'Change History', icon: 'i-log', cat: 'System' },
   { id: 'leds', label: 'LED Configuration (Night Mode / Triggers)', pageTitle: 'LED Config', icon: 'i-admin', cat: 'System' },
   { id: 'log', label: 'System & Kernel Logs', pageTitle: 'System Log', icon: 'i-log', cat: 'System' }
 ];

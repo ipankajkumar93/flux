@@ -7,7 +7,17 @@ import { readFileSync } from 'node:fs';
 import { createMockRouter } from './helpers/mockRouter';
 import { uciApply, uciSet } from '../src/lib/ubus';
 import { applyWithVerifiedConfirm } from '../src/lib/confirm';
-import { lineDiff, planRestore, type RestoreOp } from '../src/lib/changeHistory';
+import {
+  hasSecretLines,
+  historyPageLabel,
+  laterChangesTouching,
+  lineDiff,
+  maskUciLine,
+  planRestore,
+  riskyUndoConfigs,
+  type HistoryEntry,
+  type RestoreOp
+} from '../src/lib/changeHistory';
 import { parseUciFile, type UciFileSection } from '../src/lib/uciText';
 import { createMockHistory, uciFileText } from '../src/lib/mockHistory';
 import type { UciSection } from '../src/lib/schemas';
@@ -254,4 +264,64 @@ test('plain apply records too; a failing history helper never blocks the apply',
   } finally {
     router.restore();
   }
+});
+
+test('route and screen wiring: System hub tab, lazy loader, read-only guard, and secret masking', async () => {
+  const { readFileSync } = await import('node:fs');
+  const navSrc = readFileSync('src/lib/nav.ts', 'utf8');
+  const shellSrc = readFileSync('src/components/Shell.svelte', 'utf8');
+  const screenSrc = readFileSync('src/screens/ChangeHistory.svelte', 'utf8');
+  const diffSrc = readFileSync('src/components/history/HistoryDiff.svelte', 'utf8');
+
+  assert.match(navSrc, /id:\s*'history',\s*label:\s*'Change History'/);
+  assert.match(shellSrc, /history:\s*\(\)\s*=>\s*import\('\.\.\/screens\/ChangeHistory\.svelte'\)/);
+  assert.match(shellSrc, /setHistoryPage\(activePageId\)/);
+  assert.match(screenSrc, /if \(readOnly\) return;/);
+  assert.match(screenSrc, /<LuciMap/);
+  assert.match(readFileSync('src/components/history/HistoryItem.svelte', 'utf8'), /\{#if !readOnly\}/);
+  assert.match(diffSrc, /maskUciLine/);
+  assert.match(diffSrc, /hasSecretLines\(c\.before, c\.after\)/);
+  for (const f of [screenSrc, diffSrc]) {
+    assert.doesNotMatch(f, /var\(--card|var\(--mono\)/, 'only real design tokens');
+    assert.doesNotMatch(f, /style="/, 'no inline styles');
+  }
+});
+
+test('secret masking: every credential option is masked, other lines untouched, Reveal offered', () => {
+  const secret = [
+    "\toption key 'hunter2hunter2'",
+    "\toption key1 's:abcde'",
+    "\toption sae_password 'x'",
+    "\toption private_key 'AAAA='",
+    "\toption preshared_key 'BBBB='",
+    "\toption password 'p'",
+    "\toption auth_secret 'r'",
+    "\toption api_token 't'",
+    "\tlist pin '1234'",
+    '\toption psk "x y"'
+  ];
+  for (const l of secret) assert.match(maskUciLine(l), /'••••••'$/, l);
+  assert.doesNotMatch(maskUciLine("\toption key 'hunter2hunter2'"), /hunter2/);
+  for (const l of ["\toption ssid 'Home'", "\toption encryption 'sae'", "config wifi-iface 'key'", "\toption keyboard 'x'"]) {
+    assert.equal(maskUciLine(l), l, l);
+  }
+  // The regression: a multi-line file must be detected (the old check never matched, so Reveal never showed).
+  assert.equal(hasSecretLines("config wifi-iface 'a'\n\toption ssid 'x'\n\toption key 'secretsecret'\n"), true);
+  assert.equal(hasSecretLines("config wifi-iface 'a'\n\toption ssid 'x'\n"), false);
+});
+
+test('undo consequences: later changes to the same configs, risky configs, readable page names', () => {
+  const e = (id: string, ts: number, configs: string[]): HistoryEntry => ({ id, ts, user: 'root', page: '', kind: 'flux', configs });
+  const target = e('100-0', 100, ['wireless']);
+  const all = [e('90-0', 90, ['wireless']), target, e('110-0', 110, ['network']), e('120-0', 120, ['wireless', 'dhcp']), e('100-1', 100, ['wireless'])];
+  assert.deepEqual(laterChangesTouching(all, target).map((x) => x.id), ['120-0', '100-1']);
+  assert.deepEqual(riskyUndoConfigs(['flux', 'network', 'wireless']), ['network', 'wireless']);
+  assert.deepEqual(riskyUndoConfigs(['flux', 'sqm']), []);
+  assert.equal(historyPageLabel('wifischedule'), 'Wi-Fi Schedule');
+  assert.equal(historyPageLabel('alerts'), 'Alerts');
+  assert.equal(historyPageLabel('Some old title'), 'Some old title');
+  assert.equal(historyPageLabel(''), '');
+  const screen = readFileSync('src/screens/ChangeHistory.svelte', 'utf8');
+  assert.match(screen, /history\.undoStagedFirst/, 'undo refused while staged edits wait');
+  assert.match(screen, /message=\{undoMessage\}/);
 });

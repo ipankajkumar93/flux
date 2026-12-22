@@ -66,6 +66,10 @@ export const TIMEOUT_MS = {
   meshCheckGateway: 15_000,
   /** Mesh join/leave/push: the node applies its config before answering. */
   meshAction: 30_000,
+  /** Gateway-side adoption (U-TD13): sign-in + the router's join, bounded by rpcd's 30 s, plus transport. */
+  meshAdopt: 40_000,
+  /** Gateway-side LAN scan for standalone Flux routers (up to 3 batches of 16 identity probes). */
+  meshReadyScan: 30_000,
   /** One beacon's read batch in the fleet poll and audit. */
   nodeBatch: 10_000,
   hostapdClients: 8_000,
@@ -101,5 +105,7 @@ export const POLL_MS = {
   wanReconnect: 2_500,
   speedJob: 1_200,
   /** Health probe re-check while services come back after an apply (U-TD1). */
-  healthProbe: 3_000
+  healthProbe: 3_000,
+  /** "Ready to adopt" rescan while the Beacons page is open (TO_DO 13: every 10 min). */
+  readyAdoptScan: 600_000
 } as const;

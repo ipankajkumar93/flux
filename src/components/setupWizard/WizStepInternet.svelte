@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tr } from '../../lib/i18n';
   // Step 2: WAN connection type and its PPPoE / static fields.
+  const uid = $props.id();
   import { isOtherWanProto } from '../../lib/setupWizardView';
   import type { WanCfg } from '../../lib/wan';
   import PasswordInput from '../PasswordInput.svelte';
@@ -27,12 +28,20 @@
 </div>
 {#if wan.proto === 'pppoe'}
   <div class="form-row">
-    <div class="lbl">{tr('wizStepInternet.pppoeUsername', 'PPPoE Username')}</div>
-    <div class="ctl"><input type="text" bind:value={wan.username} /></div>
+    <label class="lbl" for="{uid}-ppp-user">{tr('wizStepInternet.pppoeUsername', 'PPPoE Username')}</label>
+    <div class="ctl"><input id="{uid}-ppp-user" type="text" autocomplete="off" bind:value={wan.username} /></div>
   </div>
   <div class="form-row">
-    <div class="lbl">{tr('wizStepInternet.pppoePassword', 'PPPoE Password')}</div>
-    <div class="ctl"><PasswordInput bind:value={wan.password} /></div>
+    <label class="lbl" for="{uid}-ppp-pass">{tr('wizStepInternet.pppoePassword', 'PPPoE Password')}</label>
+    <div class="ctl">
+      <PasswordInput
+        id="{uid}-ppp-pass"
+        bind:value={wan.password}
+        policy={false}
+        placeholder={tr('common.pppoePasswordPlaceholder', 'Password from your ISP')}
+        autocomplete="new-password"
+      />
+    </div>
   </div>
 {:else if wan.proto === 'static'}
   <div class="form-row">

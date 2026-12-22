@@ -117,19 +117,19 @@
       role="img"
       aria-label={tr('overviewTopology.networkTopology', 'Network topology')}
     >
-      <line class="link ilink" x1="400" y1="94" x2="400" y2="165" stroke-width="2.5" />
-      <TopoFlow d="M400,94 L400,165" stroke="var(--accent)" width={2.5} />
+      <line class="link ilink" x1="400" y1="94" x2="400" y2="165" stroke-width="3.2" />
+      <TopoFlow d="M400,94 L400,165" stroke="var(--accent)" width={3.2} />
       {#each topoHubs as h, i (h.key)}
         <path
           class="link"
           d={`M400,245 C400,${Y - 60} ${hubX(i, topoHubs.length)},${Y - 60} ${hubX(i, topoHubs.length)},${Y - 30}`}
           stroke={h.color}
-          stroke-width="2.5"
+          stroke-width="3.2"
         />
         <TopoFlow
           d={`M400,245 C400,${Y - 60} ${hubX(i, topoHubs.length)},${Y - 60} ${hubX(i, topoHubs.length)},${Y - 30}`}
           stroke={h.color}
-          width={2.5}
+          width={3.2}
         />
       {/each}
       {#if expandedBand === 'beacons' && expandedHubIdx >= 0}
@@ -139,8 +139,8 @@
             class="link"
             d={devPaths[i] ?? ''}
             stroke={isWifiBackhaul ? 'var(--band-24)' : 'var(--band-wired)'}
-            stroke-width="2"
-            stroke-dasharray={isWifiBackhaul ? '5 4' : undefined}
+            stroke-width="2.6"
+            stroke-dasharray={isWifiBackhaul ? '6 4' : undefined}
             opacity="0.85"
           />
           <TopoFlow d={devPaths[i] ?? ''} stroke={isWifiBackhaul ? 'var(--band-24)' : 'var(--band-wired)'} />
@@ -148,7 +148,7 @@
       {:else if expandedBand && expandedHubIdx >= 0}
         {#key expandedBand}
           {#each expandedItems as c, i (c.id)}
-            <path class="link" d={devPaths[i] ?? ''} stroke={bandStroke[c.band]} stroke-width="2" opacity="0.8" />
+            <path class="link" d={devPaths[i] ?? ''} stroke={bandStroke[c.band]} stroke-width="2.6" opacity="0.8" />
             <TopoFlow d={devPaths[i] ?? ''} stroke={bandStroke[c.band]} />
           {/each}
         {/key}

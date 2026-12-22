@@ -1196,13 +1196,19 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
  * interactive Keep/Revert confirm to the caller; otherwise the change is still applied with a
  * rollback timer but confirmed automatically once the router keeps answering (AGENTS.md §4).
  */
-export async function firewallApply(rollback = false, timeout = 120, client: UbusClient = defaultUbusClient) {
+export async function firewallApply(
+  rollback = false,
+  timeout = 120,
+  client: UbusClient = defaultUbusClient,
+  extraConfigs: string[] = []
+) {
   if (rollback) {
     await client.uciApplyRollback(timeout);
   } else {
     // Lazy import: confirm.ts depends on this module at load time.
     const { applyWithVerifiedConfirm } = await import('./confirm');
-    await applyWithVerifiedConfirm({ client, configs: ['firewall', 'network', 'dhcp'], timeout: Math.min(timeout, 90) });
+    const configs = [...new Set(['firewall', 'network', 'dhcp', ...extraConfigs])];
+    await applyWithVerifiedConfirm({ client, configs, timeout: Math.min(timeout, 90) });
   }
   try {
     // Lazy import (exec.ts depends on this module). A non-zero exit is a failed reload too.

@@ -4,7 +4,7 @@
   import { onMount, onDestroy } from 'svelte';
   import Icon from './Icon.svelte';
   import NotificationsPanel from './topbar/NotificationsPanel.svelte';
-  import { theme, toggleTheme, paletteOpen, session, rebootingState, go, pendingHealthTargetIp } from '../lib/stores';
+  import { theme, toggleTheme, paletteOpen, session, rebootingState, go, pendingHealthTargetIp, route, routeTab } from '../lib/stores';
   import { fleetAuditState, runFleetConfigAudit } from '../lib/audit';
   import { meshSyncState } from '../lib/meshSync';
   import { pendingUpdateSummary, refreshFleetUpdateChecks } from '../lib/update';
@@ -41,6 +41,13 @@
   let timer: ReturnType<typeof setInterval> | undefined;
   let notifOpen = $state(false);
   let notifWrapEl = $state<HTMLElement>();
+
+  // Close the notifications popover whenever the route or hub tab changes (e.g. browser Back/Forward).
+  $effect(() => {
+    void $route;
+    void $routeTab;
+    notifOpen = false;
+  });
 
   const report = $derived($fleetAuditState.report);
   const alertRouters = $derived(alertRoutersOf(report, $meshSyncState));

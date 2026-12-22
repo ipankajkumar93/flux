@@ -1,0 +1,306 @@
+#!/usr/bin/ucode
+// Flux configuration snapshots rpcd helper (U-TD7b).
+// Stores up to 5 hash-deduplicated snapshots (max 1 MB total) under /etc/flux/snapshots/ (0700/0600).
+// Methods: list, create {label?,reason?}, get {id}, preview {id}, delete {id}.
+import { readfile, unlink, mkdir, rmdir, stat, popen, rename, open, stdin } from 'fs';
+
+const BASE = getenv('FLUX_SNAP_DIR') || '/etc/flux/snapshots';
+const INDEX = BASE + '/index.json';
+const MAX_COUNT = 5;
+const MAX_BYTES = 1048576; // 1 MB
+
+const TRACKED_PATHS = [
+	'/etc/config/flux',
+	'/etc/config/firewall',
+	'/etc/config/network',
+	'/etc/config/wireless',
+	'/etc/config/dhcp',
+	'/etc/config/system',
+	'/etc/flux/mesh-peers.json',
+	'/etc/flux/mesh-removed.json',
+	'/etc/crontabs/root'
+];
+
+const METHODS = {
+	list: {},
+	create: { label: 'label', reason: 'reason' },
+	get: { id: 'id' },
+	preview: { id: 'id' },
+	delete: { id: 'id' }
+};
+
+function out(obj) {
+	print(sprintf('%J\n', obj));
+	exit(0);
+}
+
+function cleanText(s, maxLen) {
+	s = replace('' + (s == null ? '' : s), /[^ -~]/g, '');
+	return substr(trim(s), 0, maxLen);
+}
+
+function validId(id) {
+	return type(id) == 'string' && match(id, /^[0-9]+-[0-9]+$/) != null;
+}
+
+/** mkdir -p with 0700 for every level Flux creates (/etc/flux may not exist yet). */
+function ensureDir() {
+	let path = '';
+	for (let part in split(BASE, '/')) {
+		if (!length(part)) continue;
+		path += '/' + part;
+		if (!stat(path)) mkdir(path, 0700);
+	}
+	return !!stat(BASE);
+}
+
+// One writer at a time (cron and the UI can run create together). A lock older than 60 s is stale.
+let LOCK = BASE + '/.lock';
+function lock() {
+	if (!ensureDir()) return false;
+	for (let i = 0; i < 20; i++) {
+		if (mkdir(LOCK, 0700)) return true;
+		let st = stat(LOCK);
+		if (st && time() - st.mtime > 60) rmdir(LOCK);
+		else system('sleep 1');
+	}
+	return false;
+}
+function unlock() {
+	rmdir(LOCK);
+}
+function fail(err) {
+	unlock();
+	out({ ok: false, error: err });
+}
+
+/** Device + release this snapshot came from, so a restore can warn about a different device. */
+function manifest() {
+	let rel = {};
+	for (let line in split(readfile('/etc/openwrt_release') || '', '\n')) {
+		let m = match(line, /^(DISTRIB_[A-Z_]+)='([^']*)'$/);
+		if (m) rel[m[1]] = m[2];
+	}
+	let board = {};
+	try { board = json(readfile('/etc/board.json') || '{}'); } catch (e) {}
+	let flux = '';
+	let p = popen("apk query --fields version --installed flux 2>/dev/null", 'r');
+	if (p) {
+		let m = match(p.read('all') || '', /Version: ([^\n]+)/);
+		if (m) flux = m[1];
+		p.close();
+	}
+	return {
+		release: cleanText(rel.DISTRIB_RELEASE, 32),
+		target: cleanText(rel.DISTRIB_TARGET, 64),
+		arch: cleanText(rel.DISTRIB_ARCH, 64),
+		model: cleanText(type(board?.model) == 'object' ? board.model.id : '', 64),
+		flux_version: cleanText(flux, 32)
+	};
+}
+
+function readIndex() {
+	try {
+		let d = json(readfile(INDEX) || '{}');
+		if (type(d) == 'object' && type(d.snapshots) == 'array') return d;
+	} catch (e) {}
+	return { snapshots: [] };
+}
+
+/** Atomic write, created 0600 (never briefly world-readable: snapshots hold Wi-Fi and VPN keys). */
+function writeAtomic600(dest, data) {
+	if (!ensureDir()) return false;
+	let tmp = dest + '.tmp';
+	unlink(tmp);
+	let f = open(tmp, 'w', 0600);
+	if (!f) return false;
+	let ok = f.write(data) == length(data);
+	f.close();
+	if (!ok || !rename(tmp, dest)) {
+		unlink(tmp);
+		return false;
+	}
+	return true;
+}
+
+function writeIndex(idx) {
+	return writeAtomic600(INDEX, sprintf('%J\n', idx));
+}
+
+// Called under the lock, so the temp file is never shared.
+function sha256Text(text) {
+	let tmp = BASE + '/.hash.tmp';
+	if (!writeAtomic600(tmp, text)) return '';
+	let r = popen("sha256sum '" + tmp + "' 2>/dev/null", 'r');
+	let line = r ? r.read('line') : '';
+	if (r) r.close();
+	unlink(tmp);
+	let m = match(trim(line || ''), /^([0-9a-f]{64})/);
+	return m ? m[1] : '';
+}
+
+function readTrackedFiles() {
+	let files = {};
+	for (let p in TRACKED_PATHS) {
+		try {
+			let data = readfile(p);
+			if (data != null) files[p] = data;
+		} catch (e) {}
+	}
+	return files;
+}
+
+function pruneIndex(idx) {
+	// Keep newest MAX_COUNT and <= MAX_BYTES total.
+	while (length(idx.snapshots) > MAX_COUNT) {
+		let old = shift(idx.snapshots);
+		if (old && validId(old.id)) unlink(BASE + '/' + old.id + '.json');
+	}
+	let total = 0;
+	for (let e in idx.snapshots) total += int(e.bytes || 0);
+	while (length(idx.snapshots) > 1 && total > MAX_BYTES) {
+		let old = shift(idx.snapshots);
+		if (old) {
+			total -= int(old.bytes || 0);
+			if (validId(old.id)) unlink(BASE + '/' + old.id + '.json');
+		}
+	}
+}
+
+function makeId(idx) {
+	let t = time(), n = 0;
+	for (let e in idx.snapshots) {
+		if (index('' + (e.id || ''), sprintf('%d-', t)) == 0) n++;
+	}
+	return sprintf('%d-%d', t, n);
+}
+
+function readArgs() {
+	let raw = stdin.read('all') || '{}';
+	try {
+		let d = json(raw);
+		return type(d) == 'object' ? d : {};
+	} catch (e) {
+		return {};
+	}
+}
+
+if (ARGV[0] == 'list') {
+	out(METHODS);
+}
+if (ARGV[0] != 'call' || !ARGV[1]) {
+	out({ ok: false, error: 'usage' });
+}
+
+let method = ARGV[1];
+let args = method == 'create' && ARGV[2] == '--cron' ? { label: 'Scheduled snapshot', reason: 'cron' } : readArgs();
+
+if (method == 'list') {
+	let idx = readIndex();
+	out({ ok: true, snapshots: idx.snapshots });
+}
+
+if (method == 'create') {
+	if (!lock()) out({ ok: false, error: 'busy' });
+	let files = readTrackedFiles();
+	let canonical = sprintf('%J', files);
+	let hash = sha256Text(canonical);
+	if (!hash) fail('hash_failed');
+
+	let idx = readIndex();
+	let last = length(idx.snapshots) ? idx.snapshots[length(idx.snapshots) - 1] : null;
+	if (last && last.hash == hash) {
+		unlock();
+		out({ ok: true, dedup: true, id: last.id, hash });
+	}
+
+	let id = makeId(idx);
+	let ts = time();
+	let label = cleanText(args.label || 'Manual snapshot', 64);
+	let reason = cleanText(args.reason || 'manual', 24);
+	let man = manifest();
+	let payload = sprintf('%J\n', {
+		schema: 1,
+		id,
+		ts,
+		label,
+		reason,
+		hash,
+		manifest: man,
+		files
+	});
+	if (length(payload) > MAX_BYTES) fail('too_large');
+	let dest = BASE + '/' + id + '.json';
+	if (!writeAtomic600(dest, payload)) fail('write_failed');
+
+	push(idx.snapshots, {
+		id,
+		ts,
+		label,
+		reason,
+		hash,
+		bytes: length(payload),
+		model: man.model,
+		release: man.release,
+		files: keys(files)
+	});
+	pruneIndex(idx);
+	if (!writeIndex(idx)) fail('write_failed');
+	unlock();
+	out({ ok: true, dedup: false, id, hash, bytes: length(payload) });
+}
+
+if (method == 'get') {
+	let id = args.id;
+	if (!validId(id)) out({ ok: false, error: 'invalid_id' });
+	let raw = null;
+	try { raw = readfile(BASE + '/' + id + '.json'); } catch (e) {}
+	if (!raw) out({ ok: false, error: 'not_found' });
+	try { out({ ok: true, snapshot: json(raw) }); } catch (e) { out({ ok: false, error: 'corrupt' }); }
+}
+
+if (method == 'preview') {
+	let id = args.id;
+	if (!validId(id)) out({ ok: false, error: 'invalid_id' });
+	let raw = null;
+	try { raw = readfile(BASE + '/' + id + '.json'); } catch (e) {}
+	if (!raw) out({ ok: false, error: 'not_found' });
+	let snap = null;
+	try { snap = json(raw); } catch (e) { out({ ok: false, error: 'corrupt' }); }
+	if (type(snap) != 'object' || type(snap.files) != 'object') out({ ok: false, error: 'corrupt' });
+
+	let cur = readTrackedFiles();
+	let changed = [];
+	let allPaths = {};
+	for (let p in keys(snap.files)) allPaths[p] = true;
+	for (let p in keys(cur)) allPaths[p] = true;
+	for (let p in keys(allPaths)) {
+		if ((snap.files[p] || '') != (cur[p] || '')) push(changed, p);
+	}
+	let here = manifest();
+	let from = type(snap.manifest) == 'object' ? snap.manifest : {};
+	// Unknown origin (older snapshot) counts as "different" too: the UI then asks before restoring.
+	let same = !!(from.model && from.model == here.model);
+	out({ ok: true, id, changed, same_device: same, from_model: '' + (from.model || ''), from_release: '' + (from.release || ''), model: here.model });
+}
+
+if (method == 'delete') {
+	let id = args.id;
+	if (!validId(id)) out({ ok: false, error: 'invalid_id' });
+	if (!lock()) out({ ok: false, error: 'busy' });
+	let idx = readIndex();
+	let next = [];
+	let found = false;
+	for (let e in idx.snapshots) {
+		if (e.id == id) { found = true; continue; }
+		push(next, e);
+	}
+	if (!found) fail('not_found');
+	unlink(BASE + '/' + id + '.json');
+	idx.snapshots = next;
+	if (!writeIndex(idx)) fail('write_failed');
+	unlock();
+	out({ ok: true, deleted: id });
+}
+
+out({ ok: false, error: 'unknown_method' });

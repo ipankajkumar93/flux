@@ -227,16 +227,16 @@
 </div>
 
 {#if loading}
-  <div class="panel">
-    <div class="panel-b" style="display:grid;gap:12px">
-      <div class="skel" style="height:64px"></div>
-      <div class="skel" style="height:120px"></div>
+  <div class="panel led-col">
+    <div class="panel-b led-skel">
+      <div class="skel led-skel-sm"></div>
+      <div class="skel led-skel-lg"></div>
     </div>
   </div>
 {:else if error}
-  <div class="panel">
-    <div class="panel-b" style="text-align:center;padding:40px">
-      <p style="color:var(--crit-text);margin:0 0 14px">{error}</p>
+  <div class="panel led-col">
+    <div class="panel-b led-err">
+      <p class="led-err-msg" role="alert">{error}</p>
       <button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button>
     </div>
   </div>
@@ -316,6 +316,31 @@
 />
 
 <style>
+  /* One centred column, the same width as the add form and the LuCI map (a lone card is not page-wide). */
+  .led-col,
+  .led-grid {
+    max-width: 820px;
+    width: 100%;
+    margin-inline: auto;
+  }
+  .led-skel {
+    display: grid;
+    gap: 12px;
+  }
+  .led-skel-sm {
+    height: 64px;
+  }
+  .led-skel-lg {
+    height: 120px;
+  }
+  .led-err {
+    text-align: center;
+    padding: 40px;
+  }
+  .led-err-msg {
+    color: var(--crit-text);
+    margin: 0 0 14px;
+  }
   .led-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));

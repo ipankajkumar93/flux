@@ -8,6 +8,7 @@ import { tr } from './i18n';
 import { defaultUbusClient, registerApplyHooks, type UbusClient } from './ubus';
 import { callChecked, getUciConfig, HistoryAck, HistoryGet, HistoryList, type UciSection } from './schemas';
 import { parseUciFile, type UciFileSection } from './uciText';
+import { pageMeta, titles } from './nav';
 
 export interface HistoryEntry {
   id: string;
@@ -26,9 +27,35 @@ const HISTORY_ID = /^\d{1,12}-\d{1,4}$/;
 
 // ---- recording --------------------------------------------------------------------------------------
 let currentPage = '';
-/** The page the user is on, recorded with each change (set by the shell on navigation). */
+/**
+ * The page the user is on, recorded with each change (set by the shell on navigation). A stable page
+ * id is stored (language-neutral); historyPageLabel() turns it into the page name for display.
+ */
 export function setHistoryPage(title: string): void {
   currentPage = title.slice(0, 64);
+}
+
+/** Page name for a recorded page id ("wifischedule" → "Wi-Fi Schedule"); unknown values as they are. */
+export function historyPageLabel(page: string): string {
+  if (!page) return '';
+  return pageMeta(page).tabLabel ?? titles[page] ?? page;
+}
+
+/** Newer entries that touch any of the same configs: undo puts those configs back too, losing them. */
+export function laterChangesTouching(entries: HistoryEntry[], target: HistoryEntry): HistoryEntry[] {
+  const cfgs = new Set(target.configs);
+  return entries.filter(
+    (e) =>
+      e.id !== target.id &&
+      (e.ts > target.ts || (e.ts === target.ts && e.id > target.id)) &&
+      e.configs.some((c) => cfgs.has(c))
+  );
+}
+
+/** Configs whose undo can cut the admin off (router address, Wi-Fi, firewall, DHCP): undo then warns. */
+const RISKY_UNDO = new Set(['network', 'wireless', 'firewall', 'dhcp', 'uhttpd', 'dropbear', 'rpcd']);
+export function riskyUndoConfigs(configs: string[]): string[] {
+  return configs.filter((c) => RISKY_UNDO.has(c));
 }
 
 const quiet = { retries: 0 } as const;
@@ -280,4 +307,29 @@ export async function undoEntry(detail: HistoryDetail, client: UbusClient = defa
   let n = 0;
   for (const p of plans) n += await stageRestore(p.name, p.ops, client);
   return n;
+}
+
+/**
+ * UCI options whose values are credentials: Wi-Fi keys (WPA `key`, WEP `key1`..`key4`, `sae_password`),
+ * WireGuard/VPN keys, PPPoE/DDNS passwords, tokens, the mesh PIN, SNMP communities. Anything ending in
+ * password / secret / token / psk counts too, so a new package's option is masked by default.
+ */
+const SECRET_OPTION =
+  /^(?:key[0-9]?|wep_key[0-9]*|[a-z0-9_]*password|[a-z0-9_]*passwd|[a-z0-9_]*psk|[a-z0-9_]*secret|[a-z0-9_]*token|private_key|preshared_key|pass|auth_pass|community|pin|mesh_pin)$/i;
+const UCI_OPT_LINE = /^(\s*(?:option|list)\s+)(['"]?)([A-Za-z0-9_]+)\2(\s+)(.+)$/;
+
+export function isSecretOption(name: string): boolean {
+  return SECRET_OPTION.test(name);
+}
+
+/** One line of a UCI file with a credential value replaced by dots; other lines unchanged. */
+export function maskUciLine(line: string): string {
+  const m = UCI_OPT_LINE.exec(line);
+  if (!m || !isSecretOption(m[3] ?? '')) return line;
+  return `${m[1]}${m[2]}${m[3]}${m[2]}${m[4]}'••••••'`;
+}
+
+/** True when any line of these UCI texts holds a credential (the diff then offers "Reveal"). */
+export function hasSecretLines(...texts: string[]): boolean {
+  return texts.some((t) => t.split('\n').some((l) => maskUciLine(l) !== l));
 }

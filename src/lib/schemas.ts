@@ -448,6 +448,16 @@ export async function readFileText(
 /** Empty config, for `.catch(noUci)` where a failed read means "no sections". */
 export const noUci = (): Record<string, UciSection> => ({});
 
+/**
+ * Empty config only when the config file does not exist (ubus NOT_FOUND); every other failure
+ * (timeout, expired session, ACL) is rethrown. Use before a write: a failed read must never be
+ * mistaken for "nothing there yet", or the write would duplicate or drop sections.
+ */
+export function noUciIfMissing(e: unknown): Record<string, UciSection> {
+  if (e instanceof UbusError && e.code === 4) return {};
+  throw e;
+}
+
 /** Checked `uci get {config}`: sections by name. NOT_FOUND (missing config) still throws; callers decide. */
 export async function getUciConfig(
   config: string,

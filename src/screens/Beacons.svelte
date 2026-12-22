@@ -6,6 +6,7 @@
   import LuciMap from '../components/LuciMap.svelte';
   import BeaconsManageView from '../components/beacons/BeaconsManageView.svelte';
   import BeaconsAddRouter from '../components/beacons/BeaconsAddRouter.svelte';
+  import ReadyToAdoptCard from '../components/beacons/ReadyToAdoptCard.svelte';
   import BeaconsStandalone from '../components/beacons/BeaconsStandalone.svelte';
   import BeaconsList from '../components/beacons/BeaconsList.svelte';
   import BeaconsRemoveModal from '../components/beacons/BeaconsRemoveModal.svelte';
@@ -257,6 +258,7 @@
     <BeaconsInfoPanel kind={loading ? 'loading' : 'not-installed'} {isMonitoredAgent} {load} />
   {:else if meshStatus?.role === 'controller'}
     <BeaconsAddRouter bind:meshStatus bind:codeCountdown bind:showAddRouter bind:pairMode bind:syncKey />
+    <ReadyToAdoptCard onAdopted={() => load(true, false)} />
   {:else if meshStatus?.role === 'agent'}
     <BeaconsInfoPanel kind="agent" {isMonitoredAgent} {load} />
   {:else}

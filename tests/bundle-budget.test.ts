@@ -23,6 +23,6 @@ test('each limit is enforced', () => {
   assert.match(checkBudget(big('index-a.css', BUDGET_KB.entryCss + 1), entry)[0], /entry CSS/);
   assert.match(checkBudget(big('Shell-b.js', BUDGET_KB.shell + 1), entry)[0], /Shell-b\.js/);
   assert.match(checkBudget(big('Beacons-c.js', BUDGET_KB.chunk + 1), entry)[0], /Beacons-c\.js/);
-  const many = [...ok, ...Array.from({ length: 12 }, (_, i) => ({ name: `X${i}.js`, gz: 40 * KB }))];
+  const many = [...ok, ...Array.from({ length: Math.ceil(BUDGET_KB.total / 40) }, (_, i) => ({ name: `X${i}.js`, gz: 40 * KB }))];
   assert.ok(checkBudget(many, entry).some((m: string) => /total JS\+CSS/.test(m)));
 });

@@ -7,6 +7,7 @@
   import ParentalDeviceHead from '../components/parental/ParentalDeviceHead.svelte';
   import ParentalSchedule from '../components/parental/ParentalSchedule.svelte';
   import ParentalBandwidth from '../components/parental/ParentalBandwidth.svelte';
+  import ParentalPeople from '../components/parental/ParentalPeople.svelte';
   import { getClients, type Client } from '../lib/net';
   import { loadDevices, setBlocked, type DeviceRow } from '../lib/devices';
   import { collectFleetSnapshot, type FleetBeaconNode, type FleetDeviceRow } from '../lib/fleet';
@@ -66,6 +67,7 @@
   let busy = $state(false);
   let devQuery = $state('');
   let selId = $state('');
+  let pcTab = $state<'devices' | 'people'>('devices');
 
   // Drafts and their saved form ('' until a device is selected, so nothing is dirty before that)
   let pd = $state<ParentalDraft>(parentalDraftFrom(null));
@@ -360,7 +362,34 @@
   </div>
 </div>
 
-{#if loading}
+<div class="seg" role="tablist" aria-label={tr('parentalControls.modeTabs', 'Parental controls view')} style="margin-bottom:16px">
+  <button
+    type="button"
+    role="tab"
+    aria-selected={pcTab === 'devices'}
+    class:active={pcTab === 'devices'}
+    onclick={() => (pcTab = 'devices')}
+  >
+    {tr('parentalControls.tabDevices', 'By device')}
+  </button>
+  <button
+    type="button"
+    role="tab"
+    aria-selected={pcTab === 'people'}
+    class:active={pcTab === 'people'}
+    onclick={() => (pcTab = 'people')}
+  >
+    {tr('parentalControls.tabPeople', 'People')}
+  </button>
+</div>
+
+{#if pcTab === 'people'}
+  <ParentalPeople
+    devices={clients
+      .filter((c) => c.mac)
+      .map((c) => ({ mac: c.mac, name: c.name || c.ip || c.mac }))}
+  />
+{:else if loading}
   <div class="panel">
     <div class="panel-b" style="display:grid;gap:12px"><div class="skel" style="height:120px"></div></div>
   </div>
@@ -485,9 +514,14 @@
         config: '/etc/config/firewall'
       },
       {
+        what: 'People groups, timed pause, and bedtime schedules (table inet flux forward hook, priority filter - 1)',
+        luci: 'Status → Firewall (inet flux chain forward)',
+        config: '/etc/config/flux · /etc/config/firewall (flux_fw)'
+      },
+      {
         what: 'Per-device Download / Upload Mbps bandwidth limits (nftables fw4 include)',
-        luci: 'Status → Firewall (inet fw4 chain flux_bw_forward)',
-        config: '/etc/config/flux · /etc/nftables.d/flux-bw.nft'
+        luci: 'Status → Firewall (inet flux chain forward)',
+        config: '/etc/config/flux · /etc/config/firewall (flux_fw)'
       },
       {
         what: 'Devices on a Monitored AP that runs its own network: the same rules, kept on that AP',

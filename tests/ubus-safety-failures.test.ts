@@ -232,10 +232,10 @@ test('capabilities.ts & mockUbus.ts detect absent subsystems and simulate native
   assert.notEqual(r1.section, r2.section);
 
   mockCall('uci', 'add', { config: 'flux', type: 'bw_limit', name: 'bw_1', values: { mac: 'AA:BB:CC:DD:EE:01', down_mbps: '10' } });
-  mockCall('file', 'write', { path: '/etc/nftables.d/flux-bw.nft', data: 'chain flux_bw_forward {}' });
+  mockCall('uci', 'add', { config: 'firewall', type: 'include', name: 'flux_fw', values: { type: 'script', path: '/usr/share/flux/fw-include.sh', fw4_compatible: '1', enabled: '1' } });
   mockCall('uci', 'apply', {});
-  assert.match((mockCall('file', 'read', { path: '/etc/nftables.d/flux-bw.nft' }) as any).data, /flux_bw_forward/);
   assert.equal((mockCall('uci', 'get', { config: 'flux' }) as any).values.bw_1.down_mbps, '10');
+  assert.equal((mockCall('uci', 'get', { config: 'firewall' }) as any).values.flux_fw.path, '/usr/share/flux/fw-include.sh');
 });
 
 test('Keep never confirms before the post-apply settle time and needs consecutive successful probes', async () => {

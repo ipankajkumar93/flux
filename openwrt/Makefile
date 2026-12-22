@@ -23,7 +23,8 @@ define Package/flux
   TITLE:=Flux web interface (core)
   URL:=https://github.com/ipankajkumar93/flux
   # Minimal: serve static files + /ubus, with session auth, file ops and Netlink client lookup.
-  DEPENDS:=+uhttpd +uhttpd-mod-ubus +rpcd +rpcd-mod-file +rpcd-mod-luci +ucode +ucode-mod-fs +ucode-mod-rtnl
+  # ucode-mod-uci/uclient/uloop + ca-bundle: alert sender (secrets stay in-process, TLS verified).
+  DEPENDS:=+uhttpd +uhttpd-mod-ubus +rpcd +rpcd-mod-file +rpcd-mod-luci +ucode +ucode-mod-fs +ucode-mod-rtnl +ucode-mod-uci +ucode-mod-uclient +ucode-mod-uloop +ca-bundle
   PKGARCH:=all
 endef
 
@@ -80,7 +81,7 @@ define Package/flux-mesh
   # backhaul needs nothing extra.
   # ucode + its fs module do the join code's base64 (no `base64` applet on
   # stock images); both are already installed wherever firewall4 is.
-  DEPENDS:=+flux +usteer +umdns +ucode +ucode-mod-fs
+  DEPENDS:=+flux +usteer +umdns +ucode +ucode-mod-fs +ucode-mod-digest
   PKGARCH:=all
 endef
 
@@ -106,11 +107,26 @@ define Package/flux/install
 	$(INSTALL_BIN) ./files/usr/libexec/rpcd/flux.clients $(1)/usr/libexec/rpcd/flux.clients
 	$(INSTALL_BIN) ./files/usr/libexec/rpcd/flux.monitor $(1)/usr/libexec/rpcd/flux.monitor
 	$(INSTALL_BIN) ./files/usr/libexec/rpcd/flux.history $(1)/usr/libexec/rpcd/flux.history
+	$(INSTALL_BIN) ./files/usr/libexec/rpcd/flux.snapshot $(1)/usr/libexec/rpcd/flux.snapshot
+	$(INSTALL_BIN) ./files/usr/libexec/rpcd/flux.alerts $(1)/usr/libexec/rpcd/flux.alerts
+	$(INSTALL_DIR) $(1)/etc/hotplug.d/dhcp
+	$(INSTALL_BIN) ./files/etc/hotplug.d/dhcp/99-flux-newdev $(1)/etc/hotplug.d/dhcp/99-flux-newdev
 	$(INSTALL_DIR) $(1)/etc/hotplug.d/iface
 	$(INSTALL_BIN) ./files/etc/hotplug.d/iface/99-flux-wan $(1)/etc/hotplug.d/iface/99-flux-wan
 	$(INSTALL_DIR) $(1)/etc/uci-defaults
 	$(INSTALL_BIN) ./files/etc/uci-defaults/90-flux $(1)/etc/uci-defaults/90-flux
 	# sysupgrade keep list for Flux state OpenWrt does not keep (U-TD7c1; see AUDIT/FLUX_STATE.md)
+	$(INSTALL_DIR) $(1)/usr/libexec/flux
+	$(INSTALL_BIN) ./files/usr/libexec/flux/fw-rules.uc $(1)/usr/libexec/flux/fw-rules.uc
+	$(INSTALL_BIN) ./files/usr/libexec/flux/wifi-sched.uc $(1)/usr/libexec/flux/wifi-sched.uc
+	$(INSTALL_BIN) ./files/usr/libexec/flux/tz-watch $(1)/usr/libexec/flux/tz-watch
+	$(INSTALL_BIN) ./files/usr/libexec/flux/heal $(1)/usr/libexec/flux/heal
+	$(INSTALL_BIN) ./files/usr/libexec/flux/notify $(1)/usr/libexec/flux/notify
+	$(INSTALL_DIR) $(1)/usr/share/flux
+	$(INSTALL_BIN) ./files/usr/share/flux/fw-include.sh $(1)/usr/share/flux/fw-include.sh
+	$(INSTALL_BIN) ./files/usr/share/flux/heal-trigger $(1)/usr/share/flux/heal-trigger
+	$(INSTALL_DIR) $(1)/lib/upgrade
+	$(INSTALL_DATA) ./files/lib/upgrade/flux.sh $(1)/lib/upgrade/flux.sh
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
 	$(INSTALL_DATA) ./files/lib/upgrade/keep.d/flux $(1)/lib/upgrade/keep.d/flux
 endef
@@ -130,16 +146,28 @@ if [ -z "$${IPKG_INSTROOT}" ] && [ ! -e /www/flux/index.html ]; then
 		uci -q commit uhttpd
 		/etc/init.d/uhttpd reload 2>/dev/null || true
 	fi
+	if uci -q get firewall.flux_fw >/dev/null 2>&1; then
+		uci -q delete firewall.flux_fw 2>/dev/null || true
+		uci -q commit firewall 2>/dev/null || true
+	fi
+	if command -v nft >/dev/null 2>&1; then
+		nft delete table inet flux 2>/dev/null || true
+	fi
 	if [ -f /etc/nftables.d/flux-bw.nft ]; then
 		rm -f /etc/nftables.d/flux-bw.nft 2>/dev/null || true
 		/etc/init.d/firewall reload 2>/dev/null || true
 	fi
-	rm -f /tmp/flux-wan-events.jsonl /tmp/flux-speedtest.jsonl /tmp/flux-wan-probe.state /etc/flux/wan-history.json /etc/flux/speed-history.json 2>/dev/null || true
+	rm -f /tmp/flux-wan-events.jsonl /tmp/flux-speedtest.jsonl /tmp/flux-wan-probe.state /etc/flux/wan-history.json /etc/flux/speed-history.json /etc/flux/heal-manifest.json /etc/flux/heal-report.json /etc/flux/heal-stash.tar.gz /etc/uci-defaults/95-flux-heal 2>/dev/null || true
 	rm -rf /tmp/flux-wan-down /var/lock/flux-speedtest.lock 2>/dev/null || true
+	# Wi-Fi schedule: bring back every SSID the schedule had turned off (names checked like the helper does).
+	if [ -f /tmp/flux-wifisched.state ]; then
+		for i in $$(tr ',{}' '\n\n\n' < /tmp/flux-wifisched.state | sed -n 's/^[^"]*"\([A-Za-z0-9._-]*\)".*/\1/p'); do ip link set "$$i" up 2>/dev/null || true; done
+		rm -f /tmp/flux-wifisched.state
+	fi
 	if [ -f /etc/crontabs/root ]; then
 		# grep -v exits 1 when no lines remain (crontab held only Flux entries); 2 = real error.
 		# Flux-owned entries only: connectivity probe, scheduled speed test, scheduled reboot.
-		grep -v '# flux-wan-probe\|# flux-speedtest\|# flux-reboot' /etc/crontabs/root > /tmp/flux-cron.tmp 2>/dev/null
+		grep -v '# flux-wan-probe\|# flux-speedtest\|# flux-reboot\|# flux-wifisched\|# flux-snapshot\|# flux-alerts-mesh\|# flux-tzwatch' /etc/crontabs/root > /tmp/flux-cron.tmp 2>/dev/null
 		if [ $$? -le 1 ]; then mv /tmp/flux-cron.tmp /etc/crontabs/root 2>/dev/null || true; else rm -f /tmp/flux-cron.tmp; fi
 		/etc/init.d/cron restart 2>/dev/null || true
 	fi
