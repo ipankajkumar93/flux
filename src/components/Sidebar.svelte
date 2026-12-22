@@ -6,6 +6,7 @@
   import { plugins, buildNav } from '../lib/plugins';
   import { route, go } from '../lib/stores';
   import { pendingUpdateSummary } from '../lib/update';
+  import { pkgUpdateState } from '../lib/pkgUpdates';
   import { syncNavGlider } from '../lib/uiMotion';
   import { prefetchRoute } from '../lib/screenCache';
 
@@ -67,8 +68,8 @@
             <Icon name={item.icon} size={16} />
           </span>
           <span class="nav-txt">{item.label}</span>
-          {#if item.id === 'hub-system' && $pendingUpdateSummary.totalCount > 0}
-            <span class="statechip st-sched" style="margin-left:auto;font-size:11px;padding:1px 7px">{$pendingUpdateSummary.totalCount}</span>
+          {#if item.id === 'hub-system' && $pendingUpdateSummary.totalCount + $pkgUpdateState.addons > 0}
+            <span class="statechip st-sched" style="margin-left:auto;font-size:11px;padding:1px 7px">{$pendingUpdateSummary.totalCount + $pkgUpdateState.addons}</span>
           {:else if item.soon}
             <span class="tag">{tr('sidebar.soon', 'soon')}</span>
           {/if}

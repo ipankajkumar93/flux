@@ -44,6 +44,12 @@ test('OpenWrt UCI section, Linux IFNAMSIZ, VLAN ID, SSID, port & lease checks', 
   assert.equal(isIfname('abcdefghijklmno'), true); // 15 chars
   assert.equal(isIfname('abcdefghijklmnop'), false); // 16 chars exceeds IFNAMSIZ
   assert.equal(isIfname('..'), false);
+  // Phase 6 (property test finding): a name is never read as an option by the scripts it reaches.
+  assert.equal(isIfname('-x'), false);
+  assert.equal(isIfname('--help'), false);
+  assert.equal(isIfname('.hidden'), false);
+  assert.equal(isIfname('phy0-ap0'), true);
+  assert.equal(isIfname('wg0'), true);
 
   assert.equal(isVlanId(1), true);
   assert.equal(isVlanId('4094'), true);

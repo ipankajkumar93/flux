@@ -455,7 +455,7 @@ test('a still-open confirm for another router is confirmed only after that route
 
 test('uninstall removes every Flux-owned cron line, including the scheduled reboot', () => {
   const mk = read('openwrt/Makefile');
-  assert.match(mk, /grep -v '# flux-wan-probe\\\|# flux-speedtest\\\|# flux-reboot\\\|# flux-wifisched\\\|# flux-snapshot\\\|# flux-alerts-mesh' \/etc\/crontabs\/root/);
+  assert.match(mk, /grep -v '# flux-wan-probe\\\|# flux-speedtest\\\|# flux-reboot\\\|# flux-wifisched\\\|# flux-snapshot\\\|# flux-alerts-mesh\\\|# flux-tzwatch' \/etc\/crontabs\/root/);
   assert.match(read('src/lib/system.ts'), /const CRON_MARK = '# flux-reboot';/);
 });
 

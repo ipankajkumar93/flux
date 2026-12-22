@@ -415,11 +415,11 @@ export function auditRouterSnapshot(
         severity: 'warning',
         category: 'misconfig',
         title: 'Flow Offloading is bypassing Smart Queues',
-        description: 'Firewall flow offloading skips the kernel tc/nftables QoS path, silently disabling SQM / bandwidth caps.',
+        description: 'Firewall flow offloading skips the kernel tc/nftables QoS path, silently disabling SQM and bandwidth caps.',
         fixable: true,
         fixLabel: 'Disable Flow Offloading',
         options: [
-          { value: 'disable_offload', label: 'Disable Flow Offloading (restore QoS · Recommended)' },
+          { value: 'disable_offload', label: 'Disable Flow Offloading (restore SQM · Recommended)' },
           ...(sqmActive ? [{ value: 'disable_sqm', label: 'Keep Flow Offloading & disable SQM' }] : [])
         ],
         defaultOption: 'disable_offload',

@@ -2,6 +2,7 @@
   import { HUBS } from '../lib/nav';
   import { routeTab, go } from '../lib/stores';
   import { pendingUpdateSummary } from '../lib/update';
+  import { pkgUpdateState } from '../lib/pkgUpdates';
   import LazyScreen from '../components/LazyScreen.svelte';
   import { prefetchRoute } from '../lib/screenCache';
 
@@ -35,8 +36,8 @@
           on:touchstart|passive={() => prefetchRoute(t.id)}
         >
           {t.label}
-          {#if hubId === 'hub-system' && t.id === 'software' && $pendingUpdateSummary.totalCount > 0}
-            <span class="statechip st-sched" style="margin-left:6px;padding:0 6px;font-size:10.5px;line-height:1.5">{$pendingUpdateSummary.totalCount}</span>
+          {#if hubId === 'hub-system' && t.id === 'software' && $pendingUpdateSummary.totalCount + $pkgUpdateState.addons > 0}
+            <span class="statechip st-sched" style="margin-left:6px;padding:0 6px;font-size:10.5px;line-height:1.5">{$pendingUpdateSummary.totalCount + $pkgUpdateState.addons}</span>
           {/if}
         </button>
       {/each}

@@ -1,0 +1,124 @@
+<script lang="ts">
+  // One Wi-Fi schedule in the list. A copy of a Gateway schedule (on an access point) is read-only.
+  import { tr } from '../../lib/i18n';
+  import { formatScheduleDays, isInQuietWindow, type WifiSchedule } from '../../lib/wifiSchedule';
+  import Icon from '../Icon.svelte';
+
+  interface Props {
+    s: WifiSchedule;
+    now: Date;
+    readOnly: boolean;
+    busy: boolean;
+    formOpen: boolean;
+    onToggle: (on: boolean) => void;
+    onEdit: () => void;
+    onRemove: () => void;
+  }
+  let { s, now, readOnly, busy, formOpen, onToggle, onEdit, onRemove }: Props = $props();
+</script>
+
+<div class="ws-row" class:ws-row-paused={!s.enabled}>
+  <div class="ws-row-left">
+    <span class="ws-ssid-ico"><Icon name="i-wifi" size={16} /></span>
+    <div class="ws-row-info">
+      <div class="ws-row-title">
+        <b>{s.ssid}</b>
+        <span class="statechip {s.enabled ? 'st-ok' : 'st-paused'}">
+          {s.enabled ? tr('wifisched.on', 'Active') : tr('wifisched.off', 'Paused')}
+        </span>
+        {#if s.origin === 'gateway'}
+          <span class="node-badge node-gw">{tr('wifisched.fromGatewayChip', 'From Gateway')}</span>
+        {/if}
+        {#if isInQuietWindow(s, now)}
+          <span class="statechip st-sched">{tr('wifisched.offNow', 'Off now')}</span>
+        {:else if s.offFrom > s.offTo}
+          <span class="statechip st-sched">{tr('wifisched.overnight', 'Overnight')}</span>
+        {/if}
+      </div>
+      <div class="ws-row-sub">
+        <span>{tr('wifisched.window', 'Off {from}–{to}', { from: s.offFrom, to: s.offTo })}</span>
+        <span aria-hidden="true">·</span>
+        <span>{formatScheduleDays(s.days)}</span>
+      </div>
+    </div>
+  </div>
+  {#if !readOnly && s.origin !== 'gateway'}
+    <div class="ws-row-acts">
+      <label class="toggle">
+        <input
+          type="checkbox"
+          aria-label={tr('wifisched.toggleAria', 'Enable schedule for {ssid}', { ssid: s.ssid })}
+          checked={s.enabled}
+          disabled={busy}
+          onchange={(e) => onToggle((e.currentTarget as HTMLInputElement).checked)}
+        /><span class="track"></span><span class="knob"></span>
+      </label>
+      <button class="btn sm" type="button" onclick={onEdit} disabled={busy || formOpen}>
+        {tr('common.edit', 'Edit')}
+      </button>
+      <button class="btn sm danger" type="button" onclick={onRemove} disabled={busy}>
+        {tr('common.remove', 'Remove')}
+      </button>
+    </div>
+  {/if}
+</div>
+
+<style>
+  .ws-ssid-ico {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    background: var(--accent-soft);
+    color: var(--accent-text);
+    border: 1px solid var(--line);
+  }
+  .ws-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 12px 14px;
+    background: var(--bg);
+  }
+  .ws-row-paused {
+    opacity: 0.78;
+  }
+  .ws-row-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+  .ws-row-info {
+    display: grid;
+    gap: 3px;
+    min-width: 0;
+  }
+  .ws-row-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .ws-row-sub {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .ws-row-acts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+  }
+</style>

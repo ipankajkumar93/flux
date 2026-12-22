@@ -43,7 +43,27 @@ function ip(i: number): string {
   return `192.168.1.${100 + i}`;
 }
 
-const DEVICES = SEED.map((s, i) => ({ ...s, mac: mac(i + 1), ip: ip(i + 1) }));
+// Phase 6 E2E (demo only): with localStorage flux-mock-hostile=1 the router data an attacker controls
+// (DHCP hostnames, neighbour SSIDs, log lines) carries script payloads; the UI must show them as text.
+export const MOCK_HOSTILE_PAYLOADS = [
+  '<img src=x onerror="window.__fluxXss=1">',
+  '"><svg onload="window.__fluxXss=1">',
+  "javascript:window.__fluxXss=1//",
+  '‮evil ﷽ 名前 🔥 Ω'
+];
+const MOCK_HOSTILE = (() => {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem('flux-mock-hostile') === '1';
+  } catch {
+    return false;
+  }
+})();
+const DEVICES = SEED.map((s, i) => ({
+  ...s,
+  name: MOCK_HOSTILE && i < MOCK_HOSTILE_PAYLOADS.length ? MOCK_HOSTILE_PAYLOADS[i]! : s.name,
+  mac: mac(i + 1),
+  ip: ip(i + 1)
+}));
 // IPv6-only Wi-Fi station: no IPv4 lease, ARP or neighbor entry, like the 2026-12-14 user report.
 // Shapes follow luci-rpc (openwrt-25.12 rpcd-mod-luci): hints ip6addrs[], dhcp6_leases ip6addr/ip6addrs (with /prefix).
 const V6_ONLY_DEVICE = { name: 'Garden Sensor Hub', mac: 'DE:AD:BE:00:60:01', band: '5' as const, dbm: -63, ip6: 'fd00:f1ac::60' };
@@ -110,6 +130,8 @@ const MOCK_UCI: Record<string, Record<string, any>> = {
   },
   ddns: {},
   flux: {
+    // Demo Wi-Fi schedule (U-SCHED-AP): copied to Adopted APs once they are signed in.
+    wifisched_home_2_4g: { '.type': 'wifisched', ssid: 'Home-2.4G', enabled: '1', days: ['mon', 'tue', 'wed', 'thu', 'fri'], off_from: '23:30', off_to: '06:30', mirror: '1' },
     monitor: {
       '.type': 'monitor',
       persist_flash: '0',
@@ -193,6 +215,42 @@ function advanceMockCounters(): void {
   txCounter += Math.round((mockUpMbps * 1e6 / 8) * dt);
 }
 let mockFluxVersion = '0.1.0-r1';
+// Non-Flux packages with feed updates (U-PKG-UPDATES), shaped like real 25.12 `apk` output.
+// `pulls` = what `apk add --simulate --upgrade` also touches.
+interface MockPkg { cur: string; next: string; origin: string; pulls?: string[] }
+function mockPkgSet(extra: Record<string, MockPkg> = {}): Record<string, MockPkg> {
+  return {
+    'ddns-scripts': { cur: '2.8.2-r40', next: '2.8.7-r3', origin: 'feeds/packages/net/ddns-scripts' },
+    pbr: { cur: '1.2.3-r1', next: '1.2.4-r4', origin: 'feeds/packages/net/pbr' },
+    'luci-base': { cur: '26.288.56989~75a306d', next: '26.354.63118~5387366', origin: 'feeds/luci/modules/luci-base', pulls: ['libubox20260213'] },
+    busybox: { cur: '1.37.0-r6', next: '1.37.0-r8', origin: 'feeds/base/utils/busybox' },
+    libubox20260213: { cur: '2026.06.19~7dd12784-r1', next: '2026.11.02~ff13b89e-r1', origin: 'feeds/base/libs/libubox' },
+    'kmod-wireguard': { cur: '6.12.112-r1', next: '6.12.112-r1', origin: 'feeds/base/kernel/linux' },
+    ...extra
+  };
+}
+const mockGwPkgs = mockPkgSet();
+/** `apk` lines for non-Flux packages: installed / upgradable / simulate / add --upgrade. */
+function mockApkPkgs(pkgs: Record<string, MockPkg>, args: string[]): { code: number; stdout: string } | null {
+  const line = (n: string, v: string, o: string) => `${n}-${v} x86_64 {${o}} (GPL-2.0)`;
+  if (args.includes('--upgradable')) {
+    return { code: 0, stdout: Object.entries(pkgs).filter(([, p]) => p.cur !== p.next).map(([n, p]) => `${line(n, p.next, p.origin)} [upgradable from: ${n}-${p.cur}]\n`).join('') };
+  }
+  const name = args[args.length - 1] ?? '';
+  const pkg = pkgs[name];
+  if (args[0] === 'add' && args.includes('--upgrade') && pkg) {
+    const all = [...(pkg.pulls ?? []), name];
+    if (args.includes('--simulate')) {
+      return { code: 0, stdout: all.map((n, i) => `(${i + 1}/${all.length}) Upgrading ${n} (old -> new)\n`).join('') + 'OK: 12.7 MiB in 144 packages\n' };
+    }
+    pkg.cur = pkg.next;
+    return { code: 0, stdout: `(1/1) Upgrading ${name}\nOK: 12.7 MiB in 144 packages\n` };
+  }
+  if (args[0] === 'list' && (args[1] === '--installed' || args[1] === '-I')) {
+    return { code: 0, stdout: Object.entries(pkgs).map(([n, p]) => `${line(n, p.cur, p.origin)} [installed]\n`).join('') };
+  }
+  return null;
+}
 let mockAddSeq = 1;
 let mockWanEvents = [
   { ts: now - 172800, iface: 'probe', action: 'down', ip: '1.1.1.1', durationSec: 0, latencyMs: 0, anyWanUp: 0, source: 'probe' },
@@ -217,6 +275,7 @@ const mockAdoptedReady = new Set<string>();
 let mockAlerts = { ntfyUrl: 'https://ntfy.sh', ntfy: true, ntfyToken: false, tg: false };
 // flux.snapshot parity (U-TD7b): same reply shapes as openwrt/files/usr/libexec/rpcd/flux.snapshot.
 const mockSnapFiles = { '/etc/config/system': "config system 'cfg01'\n\toption hostname 'OpenWrt'\n" };
+let mockUsbCopies: string[] = [];
 let mockSnaps: { id: string; ts: number; label: string; reason: string; hash: string; bytes: number; files: string[] }[] = [
   { id: '1797600000-1', ts: 1797600000, label: 'Before upgrade', reason: 'pre-upgrade', hash: 'a1', bytes: 18_432, files: Object.keys(mockSnapFiles) }
 ];
@@ -649,7 +708,7 @@ export function mockCall(object: string, method: string, params: Record<string, 
     case 'iwinfo.scan':
       return {
         results: [
-          { ssid: 'Neighbor-5G', bssid: '11:22:33:44:55:66', channel: 36, signal: -64, encryption: { enabled: true, authentication: ['psk'] } },
+          { ssid: MOCK_HOSTILE ? MOCK_HOSTILE_PAYLOADS[0]! : 'Neighbor-5G', bssid: '11:22:33:44:55:66', channel: 36, signal: -64, encryption: { enabled: true, authentication: ['psk'] } },
           { ssid: 'CafeWiFi', bssid: '11:22:33:44:55:77', channel: 6, signal: -72, encryption: { enabled: true, authentication: ['sae', 'psk'] } },
           { ssid: 'MeshNextDoor', bssid: '11:22:33:44:55:88', channel: 1, signal: -78, encryption: { enabled: true, authentication: ['psk'] } }
         ]
@@ -702,7 +761,8 @@ export function mockCall(object: string, method: string, params: Record<string, 
       return {
         log: [
           { time: Date.now() - 15000, priority: 6, source: 1, msg: 'daemon.info dnsmasq-dhcp[1234]: DHCPACK(br-lan) 192.168.1.101' },
-          { time: Date.now() - 8000, priority: 4, source: 1, msg: 'kern.warn kernel: sample warning event' }
+          { time: Date.now() - 8000, priority: 4, source: 1, msg: 'kern.warn kernel: sample warning event' },
+          ...(MOCK_HOSTILE ? MOCK_HOSTILE_PAYLOADS.map((m, i) => ({ time: Date.now() - 4000 + i, priority: 3, source: 1, msg: `daemon.err x: ${m}` })) : [])
         ]
       };
     case 'file.stat':
@@ -746,14 +806,16 @@ export function mockCall(object: string, method: string, params: Record<string, 
       const cmd = String(params.command || '');
       const execParams = Array.isArray(params.params) ? params.params.map(String) : [];
       if (cmd.includes('apk')) {
+        const other = execParams.at(-1) ?? '';
         if (execParams.includes('--upgradable')) {
           return {
             code: 0,
-            stdout: mockFluxVersion === '0.1.0-r1'
+            stdout: (mockFluxVersion === '0.1.0-r1'
               ? 'flux-0.1.4-r1 noarch {flux} (GPL-3.0-or-later) [upgradable from: flux-0.1.0-r1]\n'
-              : ''
+              : '') + (mockApkPkgs(mockGwPkgs, execParams)?.stdout ?? '')
           };
         }
+        if (execParams.includes('--upgrade') && mockGwPkgs[other]) return mockApkPkgs(mockGwPkgs, execParams);
         if (execParams.includes('--upgrade')) {
           mockFluxVersion = '0.1.4-r1';
           return { code: 0, stdout: 'OK\n' };
@@ -761,7 +823,7 @@ export function mockCall(object: string, method: string, params: Record<string, 
         if (execParams[0] === 'update') return { code: 0, stdout: 'OK\n' };
         return {
           code: 0,
-          stdout: `flux-${mockFluxVersion} noarch {flux} (GPL-3.0-or-later) [installed]\nsqm-scripts-1.6.0-r1 noarch {sqm-scripts} [installed]\nwireguard-tools-1.0.20210914-r1 noarch {wireguard-tools} [installed]\nddns-scripts-2.8.2-r40 noarch {ddns-scripts} [installed]\n`
+          stdout: `flux-${mockFluxVersion} noarch {flux} (GPL-3.0-or-later) [installed]\nsqm-scripts-1.6.0-r1 noarch {sqm-scripts} [installed]\nwireguard-tools-1.0.20210914-r1 noarch {wireguard-tools} [installed]\n` + (mockApkPkgs(mockGwPkgs, ['list', '--installed'])?.stdout ?? '')
         };
       }
       if (cmd.includes('ping')) return { code: 0, stdout: 'PING 1.1.1.1 (1.1.1.1): 56 data bytes\n64 bytes from 1.1.1.1: seq=0 ttl=57 time=11.4 ms\n3 packets transmitted, 3 packets received, 0% packet loss' };
@@ -1019,6 +1081,28 @@ export function mockCall(object: string, method: string, params: Record<string, 
       return mockSnaps.some((x) => x.id === params.id)
         ? { ok: true, id: params.id, changed: [], same_device: true, from_model: 'Flux Demo Router', from_release: '25.12.6', model: 'Flux Demo Router' }
         : { ok: false, error: 'not_found' };
+    // U-SNAP-MORE parity: one demo USB drive and one copy from an access point.
+    case 'flux.snapshot.usb_targets':
+      return { ok: true, targets: [{ mount: '/mnt/sda1', device: '/dev/sda1', fs: 'vfat', copies: mockUsbCopies }], auto: MOCK_UCI.flux?.snapshot_cfg?.usb_auto === '1', auto_mount: String(MOCK_UCI.flux?.snapshot_cfg?.usb_mount ?? '') };
+    case 'flux.snapshot.copy_usb': {
+      if (params.mount !== '/mnt/sda1' || !mockSnaps.some((x) => x.id === params.id)) return { ok: false, error: 'invalid_target' };
+      mockUsbCopies = [...mockUsbCopies.filter((x) => x !== params.id), String(params.id)].slice(-5);
+      return { ok: true, id: params.id, mount: params.mount };
+    }
+    case 'flux.snapshot.get_usb':
+      return params.mount === '/mnt/sda1' && mockUsbCopies.includes(String(params.name))
+        ? { ok: true, snapshot: { schema: 1, id: params.name, ts: Number(String(params.name).split('-')[0]), label: 'USB copy', reason: 'manual', hash: 'usb', manifest: { model: 'flux,demo', release: '25.12.6' }, files: mockSnapFiles } }
+        : { ok: false, error: 'not_found' };
+    case 'flux.snapshot.list_peer':
+      return { ok: true, peers: [{ from: 'garage-ap', id: '1797800000-0', ts: 1797800000, label: 'Manual snapshot', model: 'flux,demo-ap', release: '25.12.6', received: 1797800100, bytes: 16_200 }] };
+    case 'flux.snapshot.get_peer':
+      return params.from === 'garage-ap'
+        ? { ok: true, snapshot: { schema: 1, id: '1797800000-0', ts: 1797800000, label: 'Manual snapshot', reason: 'manual', hash: 'peer', manifest: { model: 'flux,demo-ap', release: '25.12.6' }, files: mockSnapFiles } }
+        : { ok: false, error: 'not_found' };
+    case 'flux.snapshot.put_peer':
+      return /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/.test(String(params.from ?? '')) ? { ok: true, from: params.from } : { ok: false, error: 'invalid_peer' };
+    case 'flux.snapshot.delete_peer':
+      return { ok: true, deleted: params.from };
     case 'flux.snapshot.delete': {
       const before = mockSnaps.length;
       mockSnaps = mockSnaps.filter((x) => x.id !== params.id);
@@ -1182,6 +1266,8 @@ interface MockBeaconState {
   profile_rev: string;
   model: string;
   version: string;
+  /** Non-Flux packages and their feed updates (U-PKG-UPDATES). */
+  pkgs: Record<string, MockPkg>;
   clockOffsetSec: number;
   /** Simulates a beacon without flux-full/HTTPS: flux.ap needs the per-beacon allow_http opt-in. */
   httpOnly?: boolean;
@@ -1221,6 +1307,7 @@ const MOCK_BEACONS: MockBeaconState[] = [
     profile_rev: '__MATCH__',
     model: 'JioRouter AX6000',
     version: '0.1.0-r1',
+    pkgs: { usteer: { cur: '2026.05.01~1a2b3c4d-r1', next: '2026.12.16~e6549816-r1', origin: 'feeds/packages/net/usteer' }, busybox: { cur: '1.37.0-r6', next: '1.37.0-r8', origin: 'feeds/base/utils/busybox' } },
     clockOffsetSec: 0,
     uci: {
       system: { '@system[0]': { '.type': 'system', hostname: 'office-beacon', zonename: 'UTC', timezone: 'UTC' }, ntp: { '.type': 'timeserver', enabled: '1', server: ['192.168.1.1', '0.openwrt.pool.ntp.org'] } },
@@ -1251,6 +1338,7 @@ const MOCK_BEACONS: MockBeaconState[] = [
     profile_rev: 'mon001',
     model: 'OpenWrt One',
     version: '0.1.0-r1',
+    pkgs: { usteer: { cur: '2026.05.01~1a2b3c4d-r1', next: '2026.12.16~e6549816-r1', origin: 'feeds/packages/net/usteer' }, busybox: { cur: '1.37.0-r6', next: '1.37.0-r8', origin: 'feeds/base/utils/busybox' } },
     clockOffsetSec: -420,
     uci: {
       system: { '@system[0]': { '.type': 'system', hostname: 'upstairs-router', zonename: 'UTC', timezone: 'UTC' }, ntp: { '.type': 'timeserver', enabled: '1', server: ['192.168.1.1'] } },
@@ -1298,6 +1386,7 @@ const MOCK_BEACONS: MockBeaconState[] = [
     profile_rev: 'stale123456',
     model: 'GL.iNet MT6000',
     version: '0.1.0-r1',
+    pkgs: { usteer: { cur: '2026.05.01~1a2b3c4d-r1', next: '2026.12.16~e6549816-r1', origin: 'feeds/packages/net/usteer' }, busybox: { cur: '1.37.0-r6', next: '1.37.0-r8', origin: 'feeds/base/utils/busybox' } },
     clockOffsetSec: 0,
     uci: {
       system: { '@system[0]': { '.type': 'system', hostname: 'garage-ap', zonename: 'UTC', timezone: 'UTC' }, ntp: { '.type': 'timeserver', enabled: '1', server: ['192.168.1.1'] } },
@@ -1326,6 +1415,7 @@ const MOCK_BEACONS: MockBeaconState[] = [
     profile_rev: '__MATCH__',
     model: 'Cudy WR3000',
     version: '0.1.4-r1',
+    pkgs: { usteer: { cur: '2026.05.01~1a2b3c4d-r1', next: '2026.12.16~e6549816-r1', origin: 'feeds/packages/net/usteer' }, busybox: { cur: '1.37.0-r6', next: '1.37.0-r8', origin: 'feeds/base/utils/busybox' } },
     clockOffsetSec: 0,
     uci: {
       system: { '@system[0]': { '.type': 'system', hostname: 'loft-ap', zonename: 'UTC', timezone: 'UTC' }, ntp: { '.type': 'timeserver', enabled: '1', server: ['192.168.1.1'] } },
@@ -1637,10 +1727,12 @@ function mockBeaconCall(ip: string, object: string, method: string, params: Reco
       const execParams = Array.isArray(params.params) ? params.params.map(String) : [];
       if (cmd.includes('apk')) {
         if (execParams.includes('--upgradable')) {
-          return { code: 0, stdout: b.version === '0.1.0-r1' ? 'flux-0.1.4-r1 noarch {flux} [upgradable from: flux-0.1.0-r1]\n' : '' };
+          return { code: 0, stdout: (b.version === '0.1.0-r1' ? 'flux-0.1.4-r1 noarch {flux} [upgradable from: flux-0.1.0-r1]\n' : '') + (mockApkPkgs(b.pkgs, execParams)?.stdout ?? '') };
         }
+        if (execParams.includes('--upgrade') && b.pkgs[execParams.at(-1) ?? '']) return mockApkPkgs(b.pkgs, execParams);
         if (execParams.includes('--upgrade')) { b.version = '0.1.4-r1'; return { code: 0, stdout: 'OK\n' }; }
-        return { code: 0, stdout: `flux-${b.version} noarch {flux} [installed]\nusteer-1.0 noarch {usteer} [installed]\n` };
+        if (execParams[0] === 'update') return { code: 0, stdout: 'OK\n' };
+        return { code: 0, stdout: `flux-${b.version} noarch {flux} [installed]\n` + (mockApkPkgs(b.pkgs, ['list', '--installed'])?.stdout ?? '') };
       }
       return { code: 0, stdout: 'OK' };
     }

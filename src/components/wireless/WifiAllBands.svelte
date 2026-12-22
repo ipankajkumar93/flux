@@ -76,12 +76,18 @@
     </div>
     <div class="panel-b">
       <p class="hint" style="margin:0 0 12px">
-        {tr('wifiAllBands.addANewWiFi', 'Add a new Wi-Fi network broadcast simultaneously on {v}. Existing per-band SSIDs stay untouched.', { v: bandList.join(', ') })}
+        {tr(
+          'wifiAllBands.addANewWiFi',
+          'Add a new Wi-Fi network broadcast simultaneously on {v}. Existing per-band SSIDs stay untouched.',
+          { v: bandList.join(', ') }
+        )}
       </p>
 
       <div class="form-row">
         <div class="lbl">
-          {tr('extend.hiddenNamePh', 'Network name (SSID)')}<Help text={tr('wifiAllBands.newSharedWiFiName', 'New shared Wi-Fi name broadcast on every band (1–32 bytes).')} />
+          {tr('extend.hiddenNamePh', 'Network name (SSID)')}<Help
+            text={tr('wifiAllBands.newSharedWiFiName', 'New shared Wi-Fi name broadcast on every band (1–32 bytes).')}
+          />
         </div>
         <div class="ctl" style="flex-direction:column;align-items:flex-start;gap:6px">
           <input
@@ -93,7 +99,11 @@
           />
           {#if colliding.length}
             <span class="hint" style="color:var(--warn-text)">
-              {tr('wifiAllBands.alreadyExistsOnChooseAnother', '"{syncTrim}" already exists on {v} — choose another name or edit it below.', { syncTrim, v: colliding.join(' &amp; ') })}
+              {tr(
+                'wifiAllBands.alreadyExistsOnChooseAnother',
+                '"{syncTrim}" already exists on {v} — choose another name or edit it below.',
+                { syncTrim, v: colliding.join(' &amp; ') }
+              )}
             </span>
           {/if}
         </div>
@@ -101,7 +111,12 @@
 
       <div class="form-row">
         <div class="lbl">
-          {tr('common.security', 'Security')}<Help text={tr('wifiAllBands.wpa3OrWpa2Wpa3Is', 'WPA3 or WPA2/WPA3 is recommended. Modern devices on 6 GHz require WPA3.')} />
+          {tr('common.security', 'Security')}<Help
+            text={tr(
+              'wifiAllBands.wpa3OrWpa2Wpa3Is',
+              'WPA3 or WPA2/WPA3 is recommended. Modern devices on 6 GHz require WPA3.'
+            )}
+          />
         </div>
         <div class="ctl">
           <select bind:value={syncEnc} disabled={$session.readOnly}>
@@ -111,7 +126,9 @@
             <span class="hint">{tr('wifiAllBands.6GhzWillUseWpa3', '6 GHz will use WPA3-SAE automatically.')}</span>
           {/if}
           {#if has6Ghz && syncEnc === 'none'}
-            <span class="hint">{tr('wifiAllBands.6GhzWillUseOwe', '6 GHz will use OWE (open network) automatically.')}</span>
+            <span class="hint">
+              {tr('wifiAllBands.6GhzWillUseOwe', '6 GHz will use OWE (open network) automatically.')}
+            </span>
           {/if}
         </div>
       </div>
@@ -119,7 +136,12 @@
       {#if syncEnc !== 'none' && syncEnc !== 'owe'}
         <div class="form-row">
           <div class="lbl">
-            {tr('common.password', 'Password')}<Help text={tr('wifiAllBands.useAtLeast12Characters', 'Use at least 12 characters with uppercase, lowercase, number, and special character.')} />
+            {tr('common.password', 'Password')}<Help
+              text={tr(
+                'wifiAllBands.useAtLeast12Characters',
+                'Use at least 12 characters with uppercase, lowercase, number, and special character.'
+              )}
+            />
           </div>
           <div class="ctl" style="align-items:flex-start">
             <PasswordInput

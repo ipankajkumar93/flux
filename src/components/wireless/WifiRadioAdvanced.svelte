@@ -26,20 +26,30 @@
   <div class="advb">
     <div class="form-row">
       <div class="lbl">
-        {tr('common.countryRegion', 'Country / region')}<Help text={tr('wifiRadioAdvanced.setsLegalChannelsAndTransmit', 'Sets legal channels and transmit power limits for your country.')} />
+        {tr('common.countryRegion', 'Country / region')}<Help
+          text={tr(
+            'wifiRadioAdvanced.setsLegalChannelsAndTransmit',
+            'Sets legal channels and transmit power limits for your country.'
+          )}
+        />
       </div>
       <div class="ctl" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
         <select bind:value={r.country} disabled={$session.readOnly || managedByGateway}>
           <option value="">{tr('common.driverDefault', 'Driver default')}</option>
           {#each countries as c, i (i)}<option value={c.code}>{c.code} — {c.name}</option>{/each}
         </select>
-        {#if managedByGateway}<span class="statechip st-ok">{tr('common.managedByGateway', 'Managed by Gateway')}</span>{/if}
+        {#if managedByGateway}<span class="statechip st-ok">
+            {tr('common.managedByGateway', 'Managed by Gateway')}
+          </span>{/if}
       </div>
     </div>
     <div class="form-row" style={children ? undefined : 'border:0'}>
       <div class="lbl">
         {tr('wifiRadioAdvanced.transmitPower', 'Transmit power')}<Help
-          text={tr('wifiRadioAdvanced.radioOutputPowerInDbm', 'Radio output power in dBm. Higher values extend range; lower values cut neighbor interference and overlap. Hardware & country regulations cap the maximum.')}
+          text={tr(
+            'wifiRadioAdvanced.radioOutputPowerInDbm',
+            'Radio output power in dBm. Higher values extend range; lower values cut neighbor interference and overlap. Hardware & country regulations cap the maximum.'
+          )}
         />
       </div>
       <div class="ctl" style="flex-direction:column;align-items:flex-start;gap:6px">
@@ -48,11 +58,17 @@
             <option value="">{tr('wifiRadioAdvanced.driverDefaultAutoMax', 'Driver default (auto / max)')}</option>
             {#each r.txpowerOptions as tp, i (i)}
               <option value={String(tp.dbm)}>
-                {tr('wifiRadioAdvanced.dbmMw', '{dbm} dBm ({mw} mW){v}', { dbm: tp.dbm, mw: tp.mw, v: tp.active ? ' · active' : '' })}
+                {tr('wifiRadioAdvanced.dbmMw', '{dbm} dBm ({mw} mW){v}', {
+                  dbm: tp.dbm,
+                  mw: tp.mw,
+                  v: tp.active ? ' · active' : ''
+                })}
               </option>
             {/each}
             {#if r.txpower && !r.txpowerOptions.some((o) => String(o.dbm) === r.txpower)}
-              <option value={r.txpower}>{tr('wifiRadioAdvanced.dbmSaved', '{txpower} dBm (saved)', { txpower: r.txpower })}</option>
+              <option value={r.txpower}>
+                {tr('wifiRadioAdvanced.dbmSaved', '{txpower} dBm (saved)', { txpower: r.txpower })}
+              </option>
             {/if}
           </select>
         {:else}

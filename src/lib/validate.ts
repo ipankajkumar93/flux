@@ -288,10 +288,11 @@ export function isUciSectionName(s: string): boolean {
   return /^[a-z0-9_]+$/.test(s.trim());
 }
 
-/** Valid Linux interface/device name (max 15 chars per IFNAMSIZ, safe characters). */
+/** Valid Linux interface/device name (max 15 chars per IFNAMSIZ, safe characters). Starts with a letter or digit, so
+ *  it can never be read as an option where scripts pass it on (e.g. "-x"). */
 export function isIfname(s: string): boolean {
   const v = s.trim();
-  return v.length >= 1 && v.length <= 15 && /^[a-zA-Z0-9._-]+$/.test(v) && v !== '.' && v !== '..';
+  return v.length >= 1 && v.length <= 15 && /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(v);
 }
 
 /** Valid IEEE 802.1Q VLAN ID (1..4094). */

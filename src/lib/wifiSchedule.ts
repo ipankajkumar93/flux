@@ -19,7 +19,14 @@ export interface WifiSchedule {
   days: DayKey[];
   offFrom: string;
   offTo: string;
+  /** Gateway schedule: also run it on Adopted access points that have this SSID (default on). */
+  mirror: boolean;
+  /** On an access point: 'gateway' = a read-only copy of a Gateway schedule (U-SCHED-AP). */
+  origin: 'local' | 'gateway';
 }
+
+/** Fields a save writes (the rest is derived). */
+export type ScheduleTimes = Pick<WifiSchedule, 'enabled' | 'days' | 'offFrom' | 'offTo'> & { mirror?: boolean };
 
 /** Editor result (WifiScheduleEditor): one schedule per chosen SSID (`id` only when editing one). */
 export interface ScheduleDraft {
@@ -29,6 +36,7 @@ export interface ScheduleDraft {
   days: DayKey[];
   offFrom: string;
   offTo: string;
+  mirror: boolean;
 }
 
 export const WEEKDAYS: readonly DayKey[] = ['mon', 'tue', 'wed', 'thu', 'fri'];
@@ -118,7 +126,10 @@ export function scheduleSectionId(ssid: string): string {
  */
 export function sectionIdFor(ssid: string, fluxVals: Record<string, UciSection>): { id: string; exists: boolean } {
   const want = ssid.trim();
-  const hit = Object.entries(fluxVals).find(([, v]) => v?.['.type'] === 'wifisched' && text(v.ssid).trim() === want);
+  // A copy of a Gateway schedule is never reused for a local one (the next sync would replace it).
+  const hit = Object.entries(fluxVals).find(
+    ([, v]) => v?.['.type'] === 'wifisched' && text(v.origin) !== 'gateway' && text(v.ssid).trim() === want
+  );
   if (hit) return { id: hit[0], exists: true };
   const base = scheduleSectionId(want);
   let id = base;
@@ -203,7 +214,9 @@ export function parseWifiSchedules(fluxVals: Record<string, UciSection>): WifiSc
       enabled: text(s.enabled) !== '0',
       days: DAYS.filter((d) => rawDays.includes(d)),
       offFrom: text(s.off_from).trim() || '23:00',
-      offTo: text(s.off_to).trim() || '06:30'
+      offTo: text(s.off_to).trim() || '06:30',
+      mirror: text(s.mirror) !== '0',
+      origin: text(s.origin) === 'gateway' ? 'gateway' : 'local'
     });
   }
   return out.sort((a, b) => a.ssid.localeCompare(b.ssid));
@@ -219,42 +232,47 @@ export async function loadWifiSchedules(client: UbusClient = defaultUbusClient):
  * so deleting or pausing a schedule in the middle of a quiet window still brings the Wi-Fi back.
  * Goes through `editCrontab` (C-72): a failed crontab read aborts instead of wiping other jobs.
  */
-async function ensureCron(schedules: WifiSchedule[]): Promise<void> {
+export async function ensureWifiSchedCron(schedules: WifiSchedule[], client: UbusClient): Promise<void> {
   if (!schedules.some((x) => x.enabled)) return;
-  await editCrontab((c) => (c.includes(WIFISCHED_CRON_MARK) ? c : updateWifiSchedCron(c, true)));
+  await editCrontab((c) => (c.includes(WIFISCHED_CRON_MARK) ? c : updateWifiSchedCron(c, true)), client);
 }
 
-function sectionValues(ssid: string, t: Omit<WifiSchedule, 'id' | 'ssid'>) {
+export function sectionValues(ssid: string, t: ScheduleTimes): Record<string, string | string[]> {
   return {
     ssid,
     enabled: t.enabled ? '1' : '0',
     days: DAYS.filter((d) => t.days.includes(d)),
     off_from: t.offFrom,
-    off_to: t.offTo
+    off_to: t.offTo,
+    mirror: t.mirror === false ? '0' : '1'
   };
 }
 
 export async function saveWifiSchedule(
-  sched: Omit<WifiSchedule, 'id'> & { id?: string },
+  sched: ScheduleTimes & { ssid: string; id?: string },
   client: UbusClient = defaultUbusClient
 ): Promise<string> {
   const err = validateWifiSchedule(sched);
   if (err) throw new Error(err);
   const ssid = sched.ssid.trim();
   const fluxVals = await getUciConfig('flux', client).catch(noUciIfMissing);
-  const own = sched.id && fluxVals[sched.id]?.['.type'] === 'wifisched' ? { id: sched.id, exists: true } : null;
+  const cur = sched.id ? fluxVals[sched.id] : undefined;
+  if (cur && text(cur.origin) === 'gateway') {
+    throw new Error(tr('wifisched.fromGateway', 'This schedule comes from the Gateway. Change it there.'));
+  }
+  const own = sched.id && cur?.['.type'] === 'wifisched' ? { id: sched.id, exists: true } : null;
   const { id, exists } = own ?? sectionIdFor(ssid, fluxVals);
   const values = sectionValues(ssid, sched);
   if (exists) await client.uciSet('flux', id, values);
   else await client.uciAdd('flux', 'wifisched', id, values);
   await client.uciApply();
-  await ensureCron(await loadWifiSchedules(client));
+  await ensureWifiSchedCron(await loadWifiSchedules(client), client);
   return id;
 }
 
 export async function saveWifiSchedulesForAll(
   ssids: string[],
-  template: Omit<WifiSchedule, 'id' | 'ssid'>,
+  template: ScheduleTimes,
   client: UbusClient = defaultUbusClient
 ): Promise<string[]> {
   const unique = [...new Set(ssids.map((s) => s.trim()).filter(Boolean))];
@@ -270,17 +288,20 @@ export async function saveWifiSchedulesForAll(
     const values = sectionValues(ssid, template);
     if (exists) await client.uciSet('flux', id, values);
     else await client.uciAdd('flux', 'wifisched', id, values);
-    fluxVals[id] = { '.type': 'wifisched', '.name': id, ...values } as UciSection;
+    fluxVals[id] = { '.type': 'wifisched', '.name': id, ...values } as unknown as UciSection;
     ids.push(id);
   }
   await client.uciApply();
-  await ensureCron(await loadWifiSchedules(client));
+  await ensureWifiSchedCron(await loadWifiSchedules(client), client);
   return ids;
 }
 
 export async function deleteWifiSchedule(id: string, client: UbusClient = defaultUbusClient): Promise<void> {
   const fluxVals = await getUciConfig('flux', client).catch(noUciIfMissing);
   if (fluxVals[id]?.['.type'] !== 'wifisched') return;
+  if (text(fluxVals[id]?.origin) === 'gateway') {
+    throw new Error(tr('wifisched.fromGateway', 'This schedule comes from the Gateway. Change it there.'));
+  }
   await client.uciDelete('flux', id);
   await client.uciApply();
   // Cron line stays until the helper has brought any SSID it turned off back on (see ensureCron).

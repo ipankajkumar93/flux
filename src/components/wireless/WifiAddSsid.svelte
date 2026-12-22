@@ -74,7 +74,11 @@
       />
     </div>
     <div>
-      <label class="hint" for="ns-enc">{tr('common.security', 'Security')}</label><select id="ns-enc" bind:value={newEnc} style="width:100%">
+      <label class="hint" for="ns-enc">{tr('common.security', 'Security')}</label><select
+        id="ns-enc"
+        bind:value={newEnc}
+        style="width:100%"
+      >
         {#each addEncs as o (o.v)}<option value={o.v}>{o.label}</option>{/each}
       </select>
     </div>
@@ -90,7 +94,8 @@
       </div>
     {/if}
     <label style="display:flex;gap:8px;align-items:center;font-size:13px">
-      <input type="checkbox" bind:checked={newIso} /> {tr('wifiAddSsid.isolateDevicesFromEachOther', 'Isolate devices from each other')}
+      <input type="checkbox" bind:checked={newIso} />
+      {tr('wifiAddSsid.isolateDevicesFromEachOther', 'Isolate devices from each other')}
     </label>
   </div>
 </Modal>

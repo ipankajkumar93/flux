@@ -1,0 +1,98 @@
+name: CI
+
+# Phase 6 checks on every push and pull request. The owner enables the workflow and branch
+# protection; nothing here deploys or publishes.
+
+on:
+  push:
+    branches: [main, master, develop]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Typecheck, lint, tests, coverage, budget, audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install
+        run: npm ci
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+
+      - name: Typecheck (0 errors, 0 warnings)
+        run: npx svelte-check --tsconfig ./tsconfig.json --fail-on-warnings
+
+      - name: Lint (errors block; legacy warnings are counted by lint:changed locally)
+        run: npx eslint . --quiet
+
+      - name: Tests
+        run: npm test
+
+      - name: Coverage (thresholds on the API layer, validators and stores)
+        run: npm run coverage
+
+      - name: Bundle budget (gzip)
+        run: npm run build:gz
+
+      - name: Demo build
+        run: npm run build:demo
+
+      - name: Translations are extracted
+        run: |
+          npm run i18n:extract
+          git diff --exit-code -- src/locales/en.json
+
+      - name: Dependency audit (runtime dependencies)
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Coverage report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: coverage/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  e2e:
+    name: E2E (demo build, 320/375/1024/1440)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: E2E
+        run: npm run e2e
+
+      - name: Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 14

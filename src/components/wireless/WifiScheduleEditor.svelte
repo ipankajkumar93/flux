@@ -10,11 +10,11 @@
     coversAll,
     formatScheduleDays,
     selectAllSsids,
-    toggleSsid,
     validateWifiSchedule,
     type ScheduleDraft,
     type WifiSchedule
   } from '../../lib/wifiSchedule';
+  import WifiSsidPicker from './WifiSsidPicker.svelte';
 
   interface Props {
     ssids: string[];
@@ -22,10 +22,14 @@
     editing: WifiSchedule | null;
     busy: boolean;
     showSep: boolean;
+    /** Adopted access points that can follow this schedule (0 hides the option). */
+    adoptedAps?: number;
+    /** Editing an access point's own schedules (Monitored AP) instead of this router's. */
+    onAp?: boolean;
     onSave: (d: ScheduleDraft) => void;
     onCancel: () => void;
   }
-  let { ssids, editing, busy, showSep, onSave, onCancel }: Props = $props();
+  let { ssids, editing, busy, showSep, adoptedAps = 0, onAp = false, onSave, onCancel }: Props = $props();
 
   // The form starts from the props once (the panel re-creates it per schedule with {#key}).
   // A new schedule starts with one SSID (never "all"): scheduling every network off is an explicit choice.
@@ -35,6 +39,7 @@
   let days = $state<DayKey[]>(init.editing ? [...init.editing.days] : [...DAYS]);
   let offFrom = $state(init.editing?.offFrom ?? '23:00');
   let offTo = $state(init.editing?.offTo ?? '06:30');
+  let mirror = $state(init.editing?.mirror ?? true);
 
   const isNew = $derived(!editing);
   const applyAll = $derived(coversAll(selected, ssids));
@@ -58,7 +63,7 @@
   }
   function submit() {
     if (validationError) return;
-    onSave({ id: editing?.id ?? '', ssids: [...selected], enabled, days, offFrom, offTo });
+    onSave({ id: editing?.id ?? '', ssids: [...selected], enabled, days, offFrom, offTo, mirror });
   }
 </script>
 
@@ -101,21 +106,7 @@
     <div class="lbl" id="ws-ssid-lbl">{tr('wifisched.ssids', 'Wi-Fi networks (SSID)')}</div>
     <div class="ctl">
       {#if isNew}
-        <details class="ws-multi">
-          <summary aria-labelledby="ws-ssid-lbl ws-ssid-sum"><span id="ws-ssid-sum">{pickerLabel}</span></summary>
-          <div class="ws-multi-list" role="group" aria-labelledby="ws-ssid-lbl">
-            {#each ssids as name (name)}
-              <label class="ws-multi-opt">
-                <input
-                  type="checkbox"
-                  checked={selected.includes(name)}
-                  onchange={() => (selected = toggleSsid(selected, name, ssids))}
-                />
-                <span>{name}</span>
-              </label>
-            {/each}
-          </div>
-        </details>
+        <WifiSsidPicker {ssids} {pickerLabel} labelledby="ws-ssid-lbl" bind:selected />
       {:else}
         <span class="ws-ssid-chip">{editing?.ssid}</span>
       {/if}
@@ -176,7 +167,7 @@
     </div>
   </div>
 
-  <div class="form-row ws-row-last">
+  <div class="form-row" class:ws-row-last={adoptedAps === 0}>
     <div class="lbl">{tr('wifisched.quietHours', 'Quiet hours')}</div>
     <div class="ctl">
       <input type="time" aria-label={tr('wifisched.offFrom', 'Off at')} bind:value={offFrom} />
@@ -186,16 +177,49 @@
     </div>
   </div>
 
+  {#if adoptedAps > 0}
+    <div class="form-row ws-row-last">
+      <div class="lbl">
+        {tr('wifisched.mirror', 'Also on adopted access points')}
+        <small>
+          {tr(
+            'wifisched.mirrorHint',
+            'Adopted access points that broadcast the same network turn it off at the same times'
+          )}
+        </small>
+      </div>
+      <div class="ctl">
+        <label class="toggle">
+          <input
+            type="checkbox"
+            aria-label={tr('wifisched.mirror', 'Also on adopted access points')}
+            bind:checked={mirror}
+          /><span class="track"></span><span class="knob"></span>
+        </label>
+      </div>
+    </div>
+  {/if}
+
   {#if validationError}
     <p class="ws-err" role="alert">{validationError}</p>
   {/if}
 
   <div class="ws-editor-foot">
     <span class="hint">
-      {tr(
-        'wifisched.safetyNote',
-        "Uses this router's clock and time zone and turns off only this router's Wi-Fi (not adopted access points). Client links and mesh backhaul are never affected."
-      )}
+      {onAp
+        ? tr(
+            'wifisched.safetyNoteAp',
+            'Runs on this access point by its own clock and time zone. Client links and mesh backhaul are never affected.'
+          )
+        : adoptedAps > 0
+          ? tr(
+              'wifisched.safetyNoteMesh',
+              "Uses each router's own clock and time zone. Client links and mesh backhaul are never affected."
+            )
+          : tr(
+              'wifisched.safetyNote',
+              "Uses this router's clock and time zone. Client links and mesh backhaul are never affected."
+            )}
     </span>
     <div class="ws-acts">
       <button class="btn sm" type="button" onclick={onCancel} disabled={busy}>{tr('common.cancel', 'Cancel')}</button>
@@ -236,57 +260,6 @@
     margin: 0;
     padding-top: 4px;
     font-size: 13px;
-  }
-  .ws-multi {
-    position: relative;
-    min-width: min(260px, 100%);
-  }
-  .ws-multi summary {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    min-height: 36px;
-    padding: 6px 12px;
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    background: var(--panel);
-    color: var(--ink);
-    cursor: pointer;
-    list-style: none;
-  }
-  .ws-multi summary::-webkit-details-marker {
-    display: none;
-  }
-  .ws-multi summary::after {
-    content: '▾';
-    color: var(--muted);
-  }
-  .ws-multi[open] summary::after {
-    content: '▴';
-  }
-  .ws-multi-list {
-    display: grid;
-    gap: 2px;
-    margin-top: 6px;
-    padding: 6px;
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    background: var(--panel);
-    max-height: 240px;
-    overflow: auto;
-  }
-  .ws-multi-opt {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 32px;
-    padding: 4px 8px;
-    border-radius: 8px;
-    cursor: pointer;
-  }
-  .ws-multi-opt:hover {
-    background: var(--hover-bg);
   }
   .ws-ssid-chip {
     display: inline-flex;
@@ -344,9 +317,7 @@
     margin-left: auto;
   }
   @media (pointer: coarse) {
-    .ws-preset,
-    .ws-multi summary,
-    .ws-multi-opt {
+    .ws-preset {
       min-height: 44px;
     }
   }

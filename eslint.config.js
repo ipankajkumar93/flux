@@ -9,7 +9,7 @@ import globals from 'globals';
 
 export default tseslint.config(
   {
-    ignores: ['dist/', 'dist-demo/', 'node_modules/', '.tmp-test/', 'AUDIT/', 'feed/', 'openwrt/', 'site/']
+    ignores: ['dist/', 'dist-demo/', 'node_modules/', '.tmp-test/', 'coverage/', 'test-results/', 'playwright-report/', 'AUDIT/', 'feed/', 'openwrt/', 'site/']
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
@@ -53,5 +53,11 @@ export default tseslint.config(
       '.gemini/**'
     ],
     languageOptions: { globals: { ...globals.node } }
+  },
+  {
+    // CommonJS scripts: require() is how they import.
+    files: ['**/*.cjs'],
+    languageOptions: { sourceType: 'commonjs' },
+    rules: { '@typescript-eslint/no-require-imports': 'off' }
   }
 );

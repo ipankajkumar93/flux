@@ -35,7 +35,7 @@
       return false;
     }
     busy = true;
-    try { await saveQos(q); toast(q.enabled ? 'Smart Queue applied' : 'Smart Queue turned off'); await load(); return true; }
+    try { await saveQos(q); toast(q.enabled ? tr('qos.sqmApplied', 'SQM applied') : tr('qos.sqmOff', 'SQM turned off')); await load(); return true; }
     catch { toast(tr('qos.couldNotApplyQosSettings', 'Could not apply QoS settings')); return false; }
     finally { busy = false; }
   }
@@ -54,17 +54,17 @@
 {:else if error || !state}
   <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit-text);margin:0 0 14px">{error}</p><button class="btn primary" on:click={load}>{tr('common.retry', 'Retry')}</button></div></div>
 {:else if !state.installed}
-  <NotInstalled feature={tr('qos.smartQueue', 'Smart Queue')} pkg="sqm-scripts" then={tr('qos.thenComeBackHereTo', 'then come back here to set your speeds.')} />
+  <NotInstalled feature={tr('qos.sqm', 'SQM')} pkg="sqm-scripts" then={tr('qos.thenComeBackHereTo', 'then come back here to set your speeds.')} />
 {:else}
   <div class="panel" style="max-width:720px">
     <div class="panel-h">
-      <h2>{tr('qos.smartQueueCake', 'Smart Queue (CAKE)')}</h2>
+      <h2>{tr('qos.sqmCake', 'SQM (CAKE)')}</h2>
       <span class="statechip {state.queue.enabled && state.running ? 'st-ok' : 'st-paused'}" style="margin-left:auto">
         {state.queue.enabled && state.running ? tr('common.active', 'Active') : state.queue.enabled ? tr('qos.enabledStopped', 'Enabled (stopped)') : tr('qos.stopped', 'Stopped')}
       </span>
     </div>
     <div class="panel-b">
-    <div class="form-row"><div class="lbl">{tr('qos.turnOnSmartQueue', 'Turn on Smart Queue')}<Help text={tr('qos.shapesYourTrafficJustBelow', 'Shapes your traffic just below your real line speed so no single download can hog the link. Greatly reduces lag during heavy use.')} /></div>
+    <div class="form-row"><div class="lbl">{tr('qos.turnOnSqm', 'Turn on SQM')}<Help text={tr('qos.shapesYourTrafficJustBelow', 'Shapes your traffic just below your real line speed so no single download can hog the link. Greatly reduces lag during heavy use.')} /></div>
       <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={state.queue.enabled} /><span class="track"></span><span class="knob"></span></label></div></div>
 
     {#if state.queue.enabled}
@@ -72,7 +72,7 @@
         <div class="ctl"><input type="number" min="0" step="0.1" bind:value={state.queue.downMbps} style="min-width:120px" /><span class="hint">{tr('common.mbps', 'Mbps')}</span></div></div>
       <div class="form-row"><div class="lbl">{tr('qos.measuredUploadSpeed', 'Measured upload speed')}<Help text={tr('qos.yourRealTestedUploadSpeed', 'Your real, tested upload speed in Mbps — from a speed test, NOT your plan\'s number. Set it to about 85–90% of the tested result. Correct upload is the biggest factor for call/gaming lag.')} /></div>
         <div class="ctl"><input type="number" min="0" step="0.1" bind:value={state.queue.upMbps} style="min-width:120px" /><span class="hint">{tr('common.mbps', 'Mbps')}</span></div></div>
-      <p class="hint" style="margin:-4px 0 10px">{tr('qos.useSpeedsFromAReal', 'Use speeds from a real speed test, not the plan you pay for. Set them a bit below your tested result so Smart Queue stays in control of the queue.')}</p>
+      <p class="hint" style="margin:-4px 0 10px">{tr('qos.useSpeedsFromAReal', 'Use speeds from a real speed test, not the plan you pay for. Set them a bit below your tested result so SQM stays in control of the queue.')}</p>
       <div class="form-row"><div class="lbl">{tr('common.mode', 'Mode')}<Help text={tr('qos.simpleSharesTheLinkFairly', 'Simple shares the link fairly between devices. Prioritised also gives interactive traffic (calls, games, DNS) a head start.')} /></div>
         <div class="ctl"><select bind:value={state.queue.script}>
           <option value="piece_of_cake.qos">{tr('qos.simpleFairSharing', 'Simple (fair sharing)')}</option>
@@ -107,6 +107,6 @@
   </div></div>
 
   <LuciMap maxWidth="720px" rows={[
-    { what: 'Smart Queue toggle, download/upload limits, queue discipline & WAN device', luci: 'Network → SQM QoS', config: '/etc/config/sqm' }
+    { what: 'SQM toggle, download/upload limits, queue discipline & WAN device', luci: 'Network → SQM QoS', config: '/etc/config/sqm' }
   ]} />
 {/if}

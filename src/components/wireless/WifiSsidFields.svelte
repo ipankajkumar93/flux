@@ -28,8 +28,12 @@
 
 <div class="form-row">
   <div class="lbl">
-    {tr('extend.hiddenNamePh', 'Network name (SSID)')}<Help text={tr('wifiSsidFields.theWiFiNameDevices', 'The Wi-Fi name devices see when they scan. 1–32 bytes.')} />
-    {#if managedByGateway}<span class="statechip st-ok" style="margin-left:6px">{tr('common.managedByGateway', 'Managed by Gateway')}</span>{/if}
+    {tr('extend.hiddenNamePh', 'Network name (SSID)')}<Help
+      text={tr('wifiSsidFields.theWiFiNameDevices', 'The Wi-Fi name devices see when they scan. 1–32 bytes.')}
+    />
+    {#if managedByGateway}<span class="statechip st-ok" style="margin-left:6px">
+        {tr('common.managedByGateway', 'Managed by Gateway')}
+      </span>{/if}
   </div>
   <div class="ctl">
     <input type="text" bind:value={s.ssid} style="width:min(300px,100%);min-width:0" disabled={locked} />
@@ -55,20 +59,32 @@
     </div>
     <div class="ssid-toggle-item">
       <span>
-        {tr('wifiSsidFields.hideSsid', 'Hide SSID')} <Help
-          text={tr('wifiSsidFields.stopsTheNameBeingBroadcast', 'Stops the name being broadcast, so devices must type it to join. Minor privacy only — not real security.')}
+        {tr('wifiSsidFields.hideSsid', 'Hide SSID')}
+        <Help
+          text={tr(
+            'wifiSsidFields.stopsTheNameBeingBroadcast',
+            'Stops the name being broadcast, so devices must type it to join. Minor privacy only — not real security.'
+          )}
         />
       </span>
       <label class="toggle">
-        <input type="checkbox" aria-label={tr('wifiSsidFields.hideSsid', 'Hide SSID')} bind:checked={s.hidden} disabled={locked} /><span class="track"
-        ></span><span class="knob"></span>
+        <input
+          type="checkbox"
+          aria-label={tr('wifiSsidFields.hideSsid', 'Hide SSID')}
+          bind:checked={s.hidden}
+          disabled={locked}
+        /><span class="track"></span><span class="knob"></span>
       </label>
     </div>
   </div>
 </div>
 
 <div class="form-row">
-  <div class="lbl">{tr('common.security', 'Security')}<Help text={tr('wifiSsidFields.wpa3IsStrongestWpa2Wpa3', 'WPA3 is strongest; WPA2/WPA3 keeps older devices working.')} /></div>
+  <div class="lbl">
+    {tr('common.security', 'Security')}<Help
+      text={tr('wifiSsidFields.wpa3IsStrongestWpa2Wpa3', 'WPA3 is strongest; WPA2/WPA3 keeps older devices working.')}
+    />
+  </div>
   <div class="ctl">
     <select bind:value={s.encryption} style="width:min(320px,100%);min-width:0" disabled={locked}>
       {#each bandEncs as o (o.v)}<option value={o.v}>{o.label}</option>{/each}
@@ -78,7 +94,11 @@
 
 {#if s.encryption !== 'none' && s.encryption !== 'owe'}
   <div class="form-row">
-    <div class="lbl">{tr('common.password', 'Password')}<Help text={tr('wifiSsidFields.useAtLeast12Characters', 'Use at least 12 characters for a strong network.')} /></div>
+    <div class="lbl">
+      {tr('common.password', 'Password')}<Help
+        text={tr('wifiSsidFields.useAtLeast12Characters', 'Use at least 12 characters for a strong network.')}
+      />
+    </div>
     <div class="ctl" style="align-items:flex-start">
       <PasswordInput bind:value={s.key} policy={true} style="width:min(300px,100%);min-width:0" disabled={locked} />
       <span class="strength" style="color:{strength.color};margin-top:10px">{strength.label}</span>

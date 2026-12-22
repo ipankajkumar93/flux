@@ -17,8 +17,17 @@ test('WebCrypto snapshot encryption round-trips and rejects wrong passphrase', a
 
 test('flux.snapshot ACL denies get/preview/write for flux-readonly', () => {
   const acl = JSON.parse(readFileSync('openwrt/files/usr/share/rpcd/acl.d/flux.json', 'utf8'));
-  assert.deepEqual(acl.flux.read.ubus['flux.snapshot'], ['list', 'get', 'preview']);
-  assert.deepEqual(acl.flux.write.ubus['flux.snapshot'], ['create', 'delete']);
+  // U-SNAP-MORE: USB and peer copies hold secrets too: admin only, never the read-only role.
+  assert.deepEqual(acl.flux.read.ubus['flux.snapshot'], [
+    'list',
+    'get',
+    'preview',
+    'usb_targets',
+    'get_usb',
+    'list_peer',
+    'get_peer'
+  ]);
+  assert.deepEqual(acl.flux.write.ubus['flux.snapshot'], ['create', 'delete', 'copy_usb', 'put_peer', 'delete_peer']);
   assert.deepEqual(acl['flux-readonly'].read.ubus['flux.snapshot'], ['list']);
   assert.equal(acl['flux-readonly'].write?.ubus?.['flux.snapshot'], undefined);
   assert.deepEqual(acl.flux.read.file['/etc/flux/heal-report.json'], ['read']);

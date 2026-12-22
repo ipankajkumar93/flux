@@ -88,7 +88,7 @@
       await Promise.all([scan(), onAdopted()]);
     } catch (e) {
       pw = '';
-      toast(errorText(e, tr('readyAdopt.failed', 'Could not adopt this router.')), 'error');
+      toast(errorText(e, tr('readyAdopt.addFailed', 'Could not add this router.')), 'error');
       void scan();
     } finally {
       adopting = false;
@@ -99,7 +99,7 @@
 {#if !$session.readOnly}
   <div class="panel ra-card">
     <div class="panel-h">
-      <h2>{tr('readyAdopt.title', 'Ready to adopt')} <span class="cnt-pill">{nodes.length}</span></h2>
+      <h2>{tr('readyAdopt.titleAdd', 'Ready to add')} <span class="cnt-pill">{nodes.length}</span></h2>
       <button class="btn sm ra-refresh" type="button" onclick={scan} disabled={scanning || adopting}>
         <span class="spin-ic" class:spinning={scanning}><Icon name="i-refresh" size={14} /></span>{tr(
           'common.refresh',
@@ -110,8 +110,8 @@
     <div class="panel-b">
       <p class="hint ra-lead">
         {tr(
-          'readyAdopt.lead',
-          'Flux routers on this network that are not in a mesh yet. Only adopt a router you recognise: its root password is sent to it once and never stored.'
+          'readyAdopt.leadAdd',
+          'Flux routers on this network that are not in a mesh yet. Add one as an Adopted or Monitored AP. Only add a router you recognise: its root password is sent to it once and never stored.'
         )}
       </p>
       {#if !loaded}
@@ -173,7 +173,7 @@
                     autocomplete="new-password"
                   />
                   <button class="btn sm primary" type="submit" disabled={adopting}>
-                    {adopting ? tr('readyAdopt.adopting', 'Adopting…') : tr('readyAdopt.confirmAdopt', 'Adopt')}
+                    {adopting ? tr('readyAdopt.adding', 'Adding…') : tr('readyAdopt.confirmAdd', 'Add')}
                   </button>
                   <button class="btn sm" type="button" onclick={closeForm} disabled={adopting}>
                     {tr('common.cancel', 'Cancel')}
@@ -186,7 +186,7 @@
                   onclick={() => openForm(n.ip)}
                   disabled={adopting || !!targetIp}
                 >
-                  {tr('readyAdopt.adoptBtn', 'Adopt…')}
+                  {tr('readyAdopt.addBtn', 'Add…')}
                 </button>
               {/if}
             </div>

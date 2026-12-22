@@ -5,7 +5,7 @@
 
 <script lang="ts">
   // Compact live WAN throughput graph for the Overview "Speed" card (same look as
-  // Traffic & QoS → Live Monitor: smoothed area curves, download green / upload blue).
+  // Traffic & SQM → Live Monitor: smoothed area curves, download green / upload blue).
   //
   // Built so it cannot hang or crash the tab:
   //  * ONE sampler: a self-rescheduling setTimeout (never overlapping setInterval calls), with an

@@ -14,6 +14,8 @@ import { pollUntil } from './poll';
 import { t } from './i18n';
 import { MeshActionReply, MeshNodes, MeshStatus, callChecked, getUciConfig, noUci, optStr, type WirelessRadio } from './schemas';
 import { errorText } from './errors';
+import { mirrorSchedulesToAp, removeMirroredSchedules } from './wifiScheduleMesh';
+import { loadWifiSchedules } from './wifiSchedule';
 
 export interface GatewayWifiProfile {
   meshId: string;
@@ -197,6 +199,8 @@ export interface SyncBeaconOutcome {
   ip: string;
   profileRev?: string;
   error?: string;
+  /** Wi-Fi synced, but the Gateway's Wi-Fi schedules could not be copied (U-SCHED-AP). */
+  scheduleError?: string;
 }
 
 /** Push Gateway Main LAN Wi-Fi profile to a single signed-in Adopted AP via flux.ap. */
@@ -255,7 +259,13 @@ export async function syncSingleAdoptedBeacon(
       return { ok: false, ip: targetIp, error: msg };
     }
     clearBeaconOutOfSync(targetIp);
-    return { ok: true, ip: targetIp, profileRev: gw.profileRev };
+    // Same Wi-Fi, same quiet hours: copy the Gateway's schedules too. Reported, never fatal to the
+    // Wi-Fi sync (the Wi-Fi Schedule tab shows the AP as not up to date and can retry).
+    const scheduleError = await loadWifiSchedules()
+      .then((list) => mirrorSchedulesToAp(list, client))
+      .then(() => '')
+      .catch((e: unknown) => errorText(e, tr('wifisched.apFailed', 'Could not update this access point.')));
+    return { ok: true, ip: targetIp, profileRev: gw.profileRev, ...(scheduleError ? { scheduleError } : {}) };
   } catch (e) {
     const msg = errorText(e, tr('meshSync.couldNotReachBeacon', 'Could not reach beacon'));
     markBeaconOutOfSync(targetIp, undefined, msg);
@@ -393,6 +403,9 @@ export async function removeBeaconFromNetwork(opts: RemoveBeaconOptions): Promis
   if (getBeaconAuthState(ip).authenticated) {
     try {
       const client = getBeaconClient(ip);
+      // Its copies of Gateway Wi-Fi schedules go with it (the AP's leave also drops them; this covers
+      // an AP running an older flux-mesh).
+      await removeMirroredSchedules(client).catch(() => 0);
       // Verify current IP conflict safety before asking the remote script to restore non-conflicting IP
       const safeHint =
         opts.gatewayIp &&

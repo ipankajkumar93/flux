@@ -9,7 +9,7 @@
 #   - rpcd keeps answering other calls while a helper call is running;
 #   - the uci-defaults scripts are idempotent (a second run changes no UCI config).
 # Never run it against a real router: it installs packages and changes config.
-# Start a container: docker run -d --name flux-plugins --privileged ghcr.io/openwrt/rootfs:x86_64-25.12.6 /sbin/init
+# Start a container: docker run -d --name flux-plugins --privileged ghcr.io/openwrt/rootfs:x86_64-25.12.7 /sbin/init
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 ROOT=$(CDPATH= cd -- "$HERE/../.." && pwd)
 C=${1:?container name or id}

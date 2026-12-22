@@ -11,7 +11,7 @@
 set -u
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
-IMG=${IMG:-ghcr.io/openwrt/rootfs:x86_64-25.12.6}
+IMG=${IMG:-ghcr.io/openwrt/rootfs:x86_64-25.12.7}
 fail=0
 ok() { echo "  PASS  $1"; }
 bad() { echo "  FAIL  $1"; fail=1; }

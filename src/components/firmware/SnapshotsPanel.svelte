@@ -22,6 +22,9 @@
   import PasswordInput from '../PasswordInput.svelte';
   import Icon from '../Icon.svelte';
   import SnapshotPackages from './SnapshotPackages.svelte';
+  import SnapshotCopies from './SnapshotCopies.svelte';
+  import { latestOf } from '../../lib/snapshotCopies';
+  import { session } from '../../lib/stores';
   import SnapshotRestore from './SnapshotRestore.svelte';
 
   const uid = $props.id();
@@ -226,6 +229,7 @@
           {tr('firmware.snapAndDownload', 'Take snapshot + download')}
         </button>
       </div>
+      <SnapshotCopies latestId={latestOf(snaps)?.id ?? ''} readOnly={$session.readOnly === true} />
       <SnapshotPackages />
     {/if}
   </div>

@@ -90,8 +90,13 @@
 {#if sharedSsids.length}
   <div class="panel" style="max-width:820px">
     <div class="panel-h">
-      <h2>{tr('wifiSharedList.activeOnAllBands', 'Active on All Bands')} <span class="cnt-pill">{sharedSsids.length}</span></h2>
-      {#if managedByGateway}<span class="statechip st-ok">{tr('common.managedByGateway', 'Managed by Gateway')}</span>{/if}
+      <h2>
+        {tr('wifiSharedList.activeOnAllBands', 'Active on All Bands')}
+        <span class="cnt-pill">{sharedSsids.length}</span>
+      </h2>
+      {#if managedByGateway}<span class="statechip st-ok">
+          {tr('common.managedByGateway', 'Managed by Gateway')}
+        </span>{/if}
     </div>
     <div class="panel-b">
       {#each sharedSsids as sh (sh.ssid)}
@@ -102,10 +107,13 @@
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button class="btn sm" type="button" onclick={() => (syncQrTarget = sh)}>
-              <Icon name="i-qr" size={14} /> {tr('common.shareQr', 'Share QR')}
+              <Icon name="i-qr" size={14} />
+              {tr('common.shareQr', 'Share QR')}
             </button>
             {#if !$session.readOnly && !managedByGateway}
-              <button class="btn sm" type="button" onclick={() => openEditShared(sh)}>{tr('common.edit', 'Edit')}</button>
+              <button class="btn sm" type="button" onclick={() => openEditShared(sh)}>
+                {tr('common.edit', 'Edit')}
+              </button>
               <button class="btn sm danger" type="button" onclick={() => (deleteSharedTarget = sh.ssid)}>
                 {tr('common.deleteSsid', 'Delete SSID')}
               </button>
@@ -133,14 +141,16 @@
         label={`Wi-Fi QR code for ${syncQrTarget.ssid}`}
       />
       <div class="mono" style="font-size:13px;font-weight:700">{syncQrTarget.ssid}</div>
-      <div class="hint">{tr('wifiSharedList.pointAPhoneCameraAt', 'Point a phone camera at this code to connect automatically.')}</div>
+      <div class="hint">
+        {tr('wifiSharedList.pointAPhoneCameraAt', 'Point a phone camera at this code to connect automatically.')}
+      </div>
     </div>
   {/if}
 </Modal>
 
 <Modal
   open={!!editSharedOrig}
-  title={tr('wifiSharedList.editOnAllBands', 'Edit \'{editSharedOrig}\' on all bands', { editSharedOrig })}
+  title={tr('wifiSharedList.editOnAllBands', "Edit '{editSharedOrig}' on all bands", { editSharedOrig })}
   confirmLabel={tr('wifiSharedList.saveOnAllBands', 'Save on all bands')}
   {busy}
   confirmDisabled={editSharedInvalid}
@@ -181,7 +191,11 @@
 <Modal
   open={!!deleteSharedTarget}
   title={tr('wifiSharedList.deleteSharedWiFiFrom', 'Delete shared Wi-Fi from all bands?')}
-  message={tr('wifiSharedList.thisRemovesFromEveryBand', 'This removes {deleteSharedTarget} from every band while keeping your other Wi-Fi networks untouched.', { deleteSharedTarget })}
+  message={tr(
+    'wifiSharedList.thisRemovesFromEveryBand',
+    'This removes {deleteSharedTarget} from every band while keeping your other Wi-Fi networks untouched.',
+    { deleteSharedTarget }
+  )}
   confirmLabel={tr('wifiSharedList.deleteFromAllBands', 'Delete from all bands')}
   danger={true}
   {busy}

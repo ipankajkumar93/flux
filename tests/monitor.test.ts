@@ -74,7 +74,7 @@ test('summarizeDowntime tracks completed outages, ongoing downtime, and availabi
 });
 
 test('monitor.ts loads flux.monitor capabilities/logs, runs probe & speedtest, saves UCI+cron, and guards concurrent LuCI edits', async () => {
-  let storedCron = '0 4 * * * /sbin/reboot # flux-reboot\n';
+  const storedCron = '0 4 * * * /sbin/reboot # flux-reboot\n';
   const router = createMockRouter({
     uci: {
       network: {
@@ -172,7 +172,7 @@ test('monitor.ts loads flux.monitor capabilities/logs, runs probe & speedtest, s
     });
     assert.equal(router.uci.flux.monitor.persist_flash, '1');
     assert.equal(router.uci.flux.monitor.probe_target, '8.8.8.8');
-    let cronTxt = router.files['/etc/crontabs/root'];
+    const cronTxt = router.files['/etc/crontabs/root'];
     assert.match(cronTxt, /# flux-reboot/);
     assert.match(cronTxt, /# flux-wan-probe/);
     assert.match(cronTxt, /15 \*\/6 \* \* \* .* # flux-speedtest/);

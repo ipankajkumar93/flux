@@ -11,6 +11,7 @@
   import SelfUpdateStatus from '../components/software/SelfUpdateStatus.svelte';
   import FeatureApps from '../components/software/FeatureApps.svelte';
   import PackageList from '../components/software/PackageList.svelte';
+  import PkgUpdates from '../components/software/PkgUpdates.svelte';
   import BeaconSignInModal from '../components/software/BeaconSignInModal.svelte';
   import {
     getFirmware,
@@ -434,6 +435,8 @@
       {#if updError}<p class="hint" style="color:var(--crit-text);margin:10px 0 0">{updError}</p>{/if}
     </div>
   </div>
+
+  <PkgUpdates readOnly={$session.readOnly === true} />
 
   <FeatureApps
     installedNames={installed.names}

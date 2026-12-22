@@ -65,3 +65,5 @@ TO_DO.md
 
 # Personal Claude Code settings (not shared)
 .claude/settings.local.json
+test-results/
+playwright-report/

@@ -21,7 +21,7 @@ export interface SoftwareList {
 }
 
 export const FEATURE_APPS: NotableApp[] = [
-  { id: 'sqm', pkg: 'sqm-scripts', label: 'Smart Queue (SQM)', screen: 'qos', hint: 'Eliminate bufferbloat & lag during downloads.' },
+  { id: 'sqm', pkg: 'sqm-scripts', label: 'SQM (Smart Queue)', screen: 'qos', hint: 'Eliminate bufferbloat & lag during downloads.' },
   { id: 'ddns', pkg: 'ddns-scripts', label: 'Dynamic DNS', screen: 'ddns', hint: 'Reach your home by hostname when IP changes.' },
   { id: 'upnp', pkg: 'miniupnpd-nftables', label: 'UPnP', screen: 'upnp', hint: 'Automatic port mapping for consoles & apps.' },
   { id: 'dualwan', pkg: 'mwan3', label: 'Dual WAN', screen: 'dualwan', hint: 'Failover or load balancing across two ISPs.' },

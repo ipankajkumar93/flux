@@ -35,7 +35,10 @@
 <div class="form-row">
   <div class="lbl">
     {tr('wifiFrequency.operatingFrequency', 'Operating frequency')}<Help
-      text={tr('wifiFrequency.modeChannelFrequencyAndChannel', 'Mode, channel (frequency), and channel width matching LuCI. Auto picks the clearest legal channel for your region.')}
+      text={tr(
+        'wifiFrequency.modeChannelFrequencyAndChannel',
+        'Mode, channel (frequency), and channel width matching LuCI. Auto picks the clearest legal channel for your region.'
+      )}
     />
   </div>
   <div class="ctl freq-ctl">

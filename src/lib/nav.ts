@@ -42,7 +42,7 @@ export const nav: NavGroup[] = [
       { id: 'hub-wan', label: 'Internet (WAN)', icon: 'i-wan', tone: 'good', matches: ['hub-wan', 'wan', 'dualwan', 'ddns', 'ipv6'] },
       { id: 'lan', label: 'Local Network', icon: 'i-lan', tone: 'sky', matches: ['lan'] },
       { id: 'segments', label: 'Network Segments', icon: 'i-switch', tone: 'violet', matches: ['segments'] },
-      { id: 'hub-traffic', label: 'Traffic & QoS', icon: 'i-qos', tone: 'teal', matches: ['hub-traffic', 'traffic', 'speedlog', 'usage', 'qos'] },
+      { id: 'hub-traffic', label: 'Traffic & SQM', icon: 'i-qos', tone: 'teal', matches: ['hub-traffic', 'traffic', 'speedlog', 'usage', 'qos'] },
       { id: 'hub-security', label: 'Security & Firewall', icon: 'i-shield', tone: 'warn', matches: ['hub-security', 'aiprotect', 'parental', 'portfwd', 'dmz', 'upnp', 'firewall', 'accessmap'] },
       { id: 'beacons', label: 'Beacons', icon: 'i-beacon', tone: 'orange', matches: ['beacons'] },
       { id: 'hub-vpn', label: 'VPN', icon: 'i-vpn', tone: 'fuchsia', matches: ['hub-vpn', 'vpn', 'tailscale'] }
@@ -84,12 +84,12 @@ export const HUBS: Record<string, { title: string; tabs: HubTab[] }> = {
     ]
   },
   'hub-traffic': {
-    title: 'Traffic & QoS',
+    title: 'Traffic & SQM',
     tabs: [
       { id: 'traffic', label: 'Live Monitor' },
       { id: 'speedlog', label: 'Speed & Uptime' },
       { id: 'usage', label: 'Usage History' },
-      { id: 'qos', label: 'Smart Queue (QoS)' }
+      { id: 'qos', label: 'SQM' }
     ]
   },
   'hub-security': {
@@ -171,7 +171,7 @@ export const QUICK_PAGES: QuickPage[] = [
   { id: 'traffic', label: 'Traffic Monitor', pageTitle: 'Live Traffic Monitor', icon: 'i-qos', cat: 'Traffic' },
   { id: 'speedlog', label: 'Internet Speed & Downtime Log', pageTitle: 'Speed & Uptime', icon: 'i-qos', cat: 'Traffic' },
   { id: 'usage', label: 'Usage History', icon: 'i-qos', cat: 'Traffic' },
-  { id: 'qos', label: 'QoS (Smart Queue)', pageTitle: 'Smart Queue (QoS)', icon: 'i-qos', cat: 'Traffic' },
+  { id: 'qos', label: 'SQM (Smart Queue)', pageTitle: 'SQM (Smart Queue)', icon: 'i-qos', cat: 'Traffic' },
   { id: 'aiprotect', label: 'Network Protection (Adblock)', pageTitle: 'Protection & Adblock', icon: 'i-shield', cat: 'Security' },
   { id: 'parental', label: 'Parental Controls', icon: 'i-kids', cat: 'Security' },
   { id: 'portfwd', label: 'Port Forwarding', icon: 'i-port', cat: 'Security' },
@@ -300,7 +300,7 @@ export const GATEWAY_ONLY_PAGES: Record<string, string> = {
   segments: 'Network segments (VLANs) are created on the Gateway; this access point only carries them.',
   dualwan: 'Internet connections are handled by the Gateway.',
   ddns: 'Dynamic DNS runs on the Gateway, which holds the internet connection.',
-  qos: 'Smart Queue runs on the Gateway, where the internet connection is.',
+  qos: 'SQM runs on the Gateway, where the internet connection is.',
   portfwd: 'Port forwarding is done by the Gateway, which faces the internet.',
   dmz: 'DMZ is set on the Gateway, which faces the internet.',
   upnp: 'UPnP runs on the Gateway, which faces the internet.',

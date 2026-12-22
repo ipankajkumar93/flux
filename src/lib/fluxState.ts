@@ -107,7 +107,8 @@ export const FLUX_STATE: readonly FluxStateEntry[] = [
   {
     path: '/etc/flux/snapshots/',
     where: 'dir',
-    holds: 'Configuration snapshots (last 5, 1 MB cap, hash-deduplicated; flux.snapshot helper)',
+    holds:
+      'Configuration snapshots (last 5, 1 MB cap, hash-deduplicated; flux.snapshot helper) and peers/: the latest snapshot of up to 8 other mesh routers (1 MB cap)',
     kept: 'no',
     mustSurvive: true,
     secret: true
@@ -209,6 +210,20 @@ export const FLUX_STATE: readonly FluxStateEntry[] = [
     path: 'flux-fleet-updates-v1',
     where: 'browser-local',
     holds: 'Cache of Beacons update checks',
+    kept: 'n/a',
+    mustSurvive: false
+  },
+  {
+    path: 'flux-mock-hostile',
+    where: 'browser-local',
+    holds: 'Demo build only: serve attack strings as router data (Phase 6 E2E)',
+    kept: 'n/a',
+    mustSurvive: false
+  },
+  {
+    path: 'flux-pkg-updates-v1',
+    where: 'browser-local',
+    holds: 'Count of package updates waiting on this router (Software badge)',
     kept: 'n/a',
     mustSurvive: false
   },

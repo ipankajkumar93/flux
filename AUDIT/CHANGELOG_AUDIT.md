@@ -1,4 +1,65 @@
 # CHANGELOG_AUDIT
+## 2026-12-22 (later) · User follow-ups: site copy, budget, DST, Wi-Fi schedules on APs
+Plans and decisions: bottom of `AUDIT/PLAN_TODO.md`.
+
+## U-SITE-copy: landing page copy
+- **Files:** site/index.html (beacons list), scripts/check-budget.mjs (comment only: 800 KB confirmed by the user).
+- **What/why:** fixed the truncated "report health in" sentence; Adopted/Monitored wording now matches the app. Resolves the long-standing `ui-keyboard.test.ts` failure.
+- **Verified:** `tests/ui-keyboard.test.ts` 3/3. **Suggested commit:** `docs(site): fix Adopted/Monitored AP copy; record 800 KB budget`
+
+## U-DST: bedtime stays right after a daylight-saving or time-zone change
+- **Files:** openwrt/files/usr/libexec/flux/fw-rules.uc, NEW openwrt/files/usr/libexec/flux/tz-watch, openwrt/Makefile, src/lib/people.ts, src/lib/services.ts (`editCrontab(edit, client)`), src/lib/fluxState.ts, tests/people.test.ts, tests/fw-include.test.ts, tests/security-hardening.test.ts.
+- **What/why:** nft converts `meta hour` to UTC when the rules load, so a DST change shifted bedtimes by an hour. fw-rules.uc records the UTC offset it compiled with (`/var/run/flux-fw-rules.tz`); `tz-watch` (cron `# flux-tzwatch`, every 5 min, only while an enabled bedtime exists) re-syncs the kernel time zone and rebuilds only Flux's table when the offset changed. `editCrontab` now edits the crontab of the router it is given.
+- **Verified:** 25.12.6 container (`--network none`): no state → no rebuild; same offset → no rebuild; changed offset → exactly 1 rebuild; state 3600 written for CET in December, removed with no bedtime. nft hour conversion checked with `--debug=netlink` under two TZs. Tests pass. **Suggested commit:** `fix(parental): rebuild bedtime rules after a DST or time-zone change`
+
+## U-P6-tooling: Phase 6 test tooling (user approved: "Keep Node runner + add")
+- **Files:** package.json/package-lock.json (dev-only: c8 12, fast-check 5, @playwright/test 1.66; scripts `coverage`, `e2e`), NEW scripts/ts-resolve.mjs (esbuild compile-on-load hook so tests run from source for coverage), NEW scripts/coverage-gate.mjs, NEW playwright.config.ts, NEW .github/workflows/ci.yml (typecheck, `eslint --quiet`, tests, coverage gate, budget, demo build, i18n extracted, `npm audit --omit=dev`; E2E job), eslint.config.js (.cjs may use require(); ignore coverage/test-results/playwright-report), .gitignore (Playwright output), tests/flux-ap-client|monitor|update.test.ts (4x prefer-const).
+- **Why:** coverage from the bundled runner was wrong (comments counted, then 100% with 0 functions); running each file from source gives exact numbers with no new runtime dependency. Repo-wide lint had 14 errors (all config/const), so a blocking CI lint step could not exist.
+- **Verified:** `npm audit --omit=dev` 0 vulnerabilities; `eslint . --quiet` 0 errors. **Suggested commit:** `build(test): add coverage gate, property tests, Playwright E2E and CI workflow`
+
+## U-P6-tests: coverage to target + property tests
+- **Files:** NEW tests/stores-nav.test.ts (back/forward with unsaved edits, theme), tests/toast.test.ts, tests/ubus-remote-client.test.ts (AP client: expiry mid-flow, batch, stage revert, lost apply reply, HTTPS refusal, external changes), tests/validate-properties.test.ts (fast-check, 13 properties), tests/csrf-session-transport.test.ts; src/lib/validate.ts + tests/validate.test.ts.
+- **Bug found + fixed (Low):** `isIfname` accepted names starting with "-" (e.g. "-x"), which daemons' scripts could read as an option. Now must start with a letter or digit; regression cases added.
+- **Coverage (c8, exact):** API layer 94.5% -> 96.6% lines, 91.4% -> 97.8% functions; Validators 98.6% / 100%; Stores 82.7% -> 100% / 62.5% -> 100%. Branches 84.6 / 90.2 / 87.5 (reported, not gated). Mutation-checked: AP session expiry, stage revert, lost-reply rule, external-change filter, unsaved-changes guard, isIfname.
+- **Suggested commit:** `test: raise API/validator/store coverage to 95%+ and add property tests`
+
+## U-P6-e2e: Playwright E2E on the demo build
+- **Files:** NEW e2e/helpers.ts, e2e/pages.spec.ts (all 28 pages, no errors, no sideways scroll), e2e/xss.spec.ts (hostile hostnames, SSIDs, log lines never run, shown as text), e2e/unsaved.spec.ts (browser Back with unsaved edits: Cancel stays, Discard leaves); src/lib/mockUbus.ts (demo-only `flux-mock-hostile` switch), src/lib/fluxState.ts (key registered).
+- **Verified:** 32/32 at 320/375/1024/1440 (local Chrome). Mutation: rendering the device name with `{@html}` fails 2 XSS tests. **Suggested commit:** `test(e2e): page tour, XSS payloads and unsaved-changes navigation at four widths`
+
+## U-UI-ready-add: "Ready to add" on the Beacons page
+- **Files:** src/components/beacons/ReadyToAdoptCard.svelte (title "Ready to add", buttons "Add…" / "Add" / "Adding…", error "Could not add this router.", lead text names both choices; new i18n keys so no stale translation keeps "adopt"), NEW tests/ready-add-naming.test.ts.
+- **Why (user):** the card lets the user pick Adopted or Monitored AP, so "adopt" prejudged the choice. Success toasts still say "adopted" / "added as a Monitored AP" (they describe the chosen result).
+- **Verified:** screenshots 320/375/1024/1440 light+dark incl. the open form; ready-adopt tests pass. **Suggested commit:** `fix(ui): say "Ready to add" / "Add" on the Beacons card`
+
+## U-PKG-UPDATES: package updates for every managed router (approved 2026-12-22)
+- **Files:** NEW src/lib/pkgUpdates.ts, src/lib/meshTargets.ts (AP list moved out of wifiScheduleMesh.ts, re-exported there), src/components/software/PkgUpdates.svelte + PkgUpdateList.svelte, tests/pkg-updates.test.ts (21). Changed: src/screens/Software.svelte (panel), Hub.svelte + Sidebar.svelte (badge also counts add-on updates), Shell.svelte (12 h background check, this router, not read-only), fluxState.ts (cache key), mockUbus.ts (apk parity: Gateway + demo APs), SnapshotPeers.svelte + snapshotCopies.ts (import path), tests/ui-keyboard.test.ts (badge pin), ACL flux.json.
+- **ACL (write role only):** `/usr/bin/apk add --upgrade [!-]*`, `/usr/bin/apk add --simulate --upgrade [!-]*`. Same class as the existing `apk add [!-]*`; the read-only role gets nothing.
+- **Behaviour:** `apk update` + `apk list --upgradable` per router (Gateway, Adopted, Monitored; AP sign-in inline). Add-ons (`feeds/packages`, `feeds/luci`, not kmod/core) update one at a time after a dry run. Refused if the dry run removes anything or upgrades a firmware part or a package not in the checked list. Success only when the installed version read back equals the offered one. Firmware parts (kmods, core, `feeds/base`, unknown origin) are listed only. The "latest OpenWrt release" check runs only when the button is pressed.
+- **Verified:** real apk output from 25.12.6 (rootfs container, isolated network); Flux ACL in that container: dry run + update of pbr and ddns-scripts OK, option injection refused (6), session survives an add-on update. Mutation-checked (blocker, version check, origin rule, unknown-upgrade rule). Screenshots 320/375/1024/1440 light+dark (list, firmware details, confirm, success, blocked). `npm test` 905/905, check 0/0, lint:changed clean, build:gz 631.5 KB / 800 KB.
+- **Note:** on 25.12.6, pbr 1.2.4 also pulls zlib + jshn (feeds/base), so Flux blocks it there ("update the firmware"); on 25.12.7 those are already current.
+- **Decision (user, 2026-12-22):** keep the strict rule: an add-on update that also pulls firmware-feed parts (even plain libraries such as zlib/jshn) is refused; the firmware update brings them. Reason: no reliable way to tell a harmless library from a core part by name, and OpenWrt's supported path for base packages is the firmware image.
+- **Suggested commit:** `feat(software): list and apply add-on package updates on every managed router`
+
+## U-UI-sqm-name: SQM is called SQM
+- **Files:** src/lib/nav.ts (sidebar "Traffic & SQM", tab "SQM", page "SQM (Smart Queue)"), src/screens/Qos.svelte, src/lib/software.ts, src/lib/services.ts, src/lib/qos.ts (comment), src/components/Login.svelte, src/components/firewall/FwHardening.svelte, src/lib/audit.ts, src/components/WanSpeedGraph.svelte (comment), NEW tests/sqm-naming.test.ts.
+- **What/why:** the user could not find SQM because it was labelled "Smart Queue (QoS)" under "Traffic & QoS". Raw toast strings on the touched line moved to i18n.
+- **Verified:** screenshots 375/1440 light+dark; test asserts the old labels are gone. **Suggested commit:** `fix(ui): name the SQM feature SQM in navigation and headings`
+
+## U-OWRT-25127: OpenWrt 25.12.7 review
+- **Files:** scripts/test/*.sh, scripts/test/README.md, scripts/acl-probe.sh (default image 25.12.7), AUDIT/OPENWRT_NOTES.md.
+- **What/why:** every 25.12.7 change checked against Flux; no code change needed (details in OPENWRT_NOTES). Router suite verified on the 25.12.7 image.
+- **Verified:** plugin-checks PASSED on 25.12.7 (50 checks); `/ubus` not throttled by `max_requests_per_source`. Full `npm test` 886/886, check 0/0, build:gz 626.6 KB. **Suggested commit:** `test: run router checks on OpenWrt 25.12.7`
+
+## U-SNAP-MORE: snapshot import, USB copies, mesh-peer copies (approved 2026-12-22)
+- **Files:** openwrt/files/usr/libexec/rpcd/flux.snapshot (usb_targets, copy_usb, get_usb, put_peer, list_peer, get_peer, delete_peer; opt-in auto USB copy in create), openwrt/files/usr/share/rpcd/acl.d/flux.json (admin role only), src/lib/snapshots.ts (`planFilesRestore`/`stagePlans` shared; PBKDF2 rounds bounded), NEW src/lib/snapshotCopies.ts, NEW src/components/firmware/SnapshotCopies.svelte, SnapshotImport.svelte, SnapshotFileImport.svelte, SnapshotUsb.svelte, SnapshotPeers.svelte, SnapshotsPanel.svelte (hook), src/lib/mockUbus.ts, src/lib/fluxState.ts, NEW tests/snapshot-copies.test.ts, tests/snapshots.test.ts (ACL list).
+- **What/why:** "Restore from file…" checks and decrypts in the browser, previews against live configs, device warning and explicit OK, stages into the Changes Bar (nothing written before Apply). USB: writable /dev mounts one level under /mnt with a drive filesystem only; keeps last 5; refuses symlinks planted on the drive; "Copy every new snapshot to USB" (`flux.snapshot_cfg`). Mesh: Gateway and Adopted APs swap latest snapshots ("Exchange with access points now"); a reset router restores by signing in to any peer by address and picking its copy. Monitored APs are left out (independent configs).
+- **Verified:** 25.12.6 container: every USB/peer method incl. ro/tmpfs/escape/bad-id refusal, prune to 5, symlink dir + symlink file refused, auto copy / fallback / no drive, peer path escapes, untracked/non-string files refused, 8-router cap, replace/delete. 11 new tests. Full `npm test` 885/885, check 0/0, build:gz 626.5 KB / 800 KB, build:demo OK; screenshots 320/375/1024/1440 light+dark. **Not done:** cron snapshots are not pushed to peers (needs the browser session; exchange happens on demand); Monitored-AP opt-in for peer copies. **Suggested commit:** `feat(firmware): restore snapshots from file, USB drive or another mesh router`
+
+## U-SCHED-AP: Wi-Fi schedules on Adopted and Monitored APs (approved 2026-12-22)
+- **Files:** src/lib/wifiSchedule.ts (`mirror`, `origin`, read-only copies), NEW src/lib/wifiScheduleMesh.ts, src/lib/meshSync.ts (copy on Wi-Fi sync, remove on un-adopt), openwrt/files-mesh/usr/libexec/rpcd/flux.mesh (`_drop_gateway_schedules` on leave and on switch to Monitored), src/screens/WifiSchedule.svelte (router picker, clock warning), src/components/wireless/WifiSchedulePanel.svelte, WifiScheduleEditor.svelte, NEW WifiScheduleRow.svelte, WifiSsidPicker.svelte, WifiScheduleApStatus.svelte, src/lib/mockUbus.ts (demo schedule), NEW tests/wifi-schedule-mesh.test.ts.
+- **What/why:** Gateway schedules are copied to every signed-in Adopted AP with that SSID (per-schedule "Also on adopted access points", default on) as read-only `origin 'gateway'` sections, run by the AP's own helper and clock; status per AP (Up to date / Not up to date / Sign-in needed / Not updated + reason) with "Update now". Monitored APs are picked in a Router selector and edited through their own session; a different time zone or a clock off by >2 min is warned. Copies go when the AP leaves or turns Monitored (Gateway side and AP side).
+- **Verified:** 13 new tests (mutation-checked); real wifi-sched.uc on 25.12.6 turns off only the copied SSID; `_drop_gateway_schedules` on 25.12.6 deletes only copies; screenshots 320/375/1024/1440 light+dark incl. editor. **Suggested commit:** `feat(wireless): Wi-Fi schedules on Adopted and Monitored access points`
 ## 2026-12-22 · Audit of the Phase T (Gemini) work: verification + fixes
 Every unit below has a backup in `AUDIT/.backup/<unit>/`. Gemini's original `openwrt/files/usr/libexec/flux/notify` was untracked and was overwritten **without a backup** (U-FIX-TD6a). Full suite at the end: `npm test` **857/858** (only the pre-existing `tests/ui-keyboard.test.ts:303` site check), `check` 0/0, `build:gz` 617.2 KB / 800 KB, `build:demo` OK, `lint:changed` clean for every unit.
 

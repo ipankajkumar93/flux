@@ -98,7 +98,7 @@ test('createUbusClient & beaconSession isolate per-beacon memory sessions and pa
 });
 
 test('Option A volatile auto-auth unlocks matching beacons, flags mismatch cleanly, wipes on logout, and Admin tab renames hostname', async () => {
-  let rejectBeaconIp = '192.168.1.3';
+  const rejectBeaconIp = '192.168.1.3';
   const router = createMockRouter({
     handlers: {
       'session.login': ({ username, password }: any) => {

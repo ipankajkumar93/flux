@@ -125,6 +125,19 @@ _enforce_usteer_only() {
 	fi
 }
 
+# Deletes this AP's copies of Gateway Wi-Fi schedules (flux.wifisched with origin 'gateway',
+# U-SCHED-AP) when it leaves the mesh or becomes a Monitored AP. Its own schedules stay. The
+# schedule helper turns back on anything it turned off, then drops its own cron line.
+_drop_gateway_schedules() {
+	local s n=0
+	for s in $(uci -q show $CFG 2>/dev/null | sed -n "s/^$CFG\.\([A-Za-z0-9_]*\)\.origin='gateway'\$/\1/p"); do
+		[ "$(uci -q get $CFG.$s 2>/dev/null)" = "wifisched" ] || continue
+		uci -q delete "$CFG.$s" && n=$((n + 1))
+	done
+	[ "$n" -gt 0 ] && uci -q commit $CFG
+	return 0
+}
+
 _clear_mesh_roaming() {
 	local skip_wifi="${1:-0}" sec u_sec changed=0 opt
 	if [ "$skip_wifi" != "1" ]; then
@@ -1978,6 +1991,7 @@ EOF
 				if [ "$cur_role" = "controller" ] || [ "$cur_role" = "standalone" ]; then
 					json_init; json_add_boolean ok 0; json_add_string message "Only Gateway-joined Beacons can switch between Adopted and Monitored mode."; json_dump
 				elif [ "$next_mode" = "monitor" ]; then
+					_drop_gateway_schedules
 					if [ "$restore_snap" = "1" ] || [ "$restore_snap" = "true" ]; then
 						_restore_pre_adopt_snapshot || true
 						_clear_mesh_roaming 1
@@ -2110,6 +2124,7 @@ EOF
 				was_mode="$(uci -q get $CFG.mesh.mode 2>/dev/null)"
 				input="$(cat)"; json_load "$input" 2>/dev/null
 				json_get_var restore restore_snapshot 2>/dev/null
+				_drop_gateway_schedules
 				if [ "$restore" = "1" ] || [ "$restore" = "true" ]; then
 					_restore_pre_adopt_snapshot || true
 					_clear_mesh_roaming 1

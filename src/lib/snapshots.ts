@@ -139,25 +139,49 @@ export async function stageSnapshotRestore(
       })
     );
   }
-  // Plan every config first: one unreadable file or config stages nothing at all.
-  const plans: { cfg: string; ops: RestoreOp[] }[] = [];
+  const { plans, nonUciFiles } = await planFilesRestore(full.files, preview.changed, client);
+  const stagedCount = await stagePlans(plans, client);
+  return { stagedCount, changedFiles: preview.changed, nonUciFiles };
+}
+
+export interface FilePlan {
+  cfg: string;
+  ops: RestoreOp[];
+}
+
+/**
+ * What restoring `paths` from `files` changes in the live configs. Plans every config first: one
+ * unreadable config or missing copy plans (and so stages) nothing at all. Files outside
+ * /etc/config are listed in `nonUciFiles` (never restored by the UI).
+ */
+export async function planFilesRestore(
+  files: Record<string, string>,
+  paths: readonly string[],
+  client: UbusClient = defaultUbusClient
+): Promise<{ plans: FilePlan[]; nonUciFiles: string[] }> {
+  const plans: FilePlan[] = [];
   const nonUciFiles: string[] = [];
-  for (const path of preview.changed) {
+  for (const path of paths) {
     const cfg = path.startsWith('/etc/config/') ? path.slice('/etc/config/'.length) : '';
     if (!/^[a-z0-9_-]+$/.test(cfg)) {
       nonUciFiles.push(path);
       continue;
     }
-    const raw = full.files[path];
+    const raw = files[path];
     if (typeof raw !== 'string') {
       throw new Error(tr('firmware.snapMissingFile', 'The snapshot has no copy of {path}.', { path }));
     }
     const current = await getUciConfig(cfg, client).catch(noUciIfMissing);
     plans.push({ cfg, ops: planRestore(parseUciFile(raw), current) });
   }
+  return { plans, nonUciFiles };
+}
+
+/** Stages planned restores in the Changes Bar (applied later with rollback); returns how many. */
+export async function stagePlans(plans: readonly FilePlan[], client: UbusClient = defaultUbusClient): Promise<number> {
   let stagedCount = 0;
   for (const p of plans) if (p.ops.length) stagedCount += await stageRestore(p.cfg, p.ops, client);
-  return { stagedCount, changedFiles: preview.changed, nonUciFiles };
+  return stagedCount;
 }
 
 export async function listSnapshots(client: UbusClient = defaultUbusClient): Promise<SnapshotMeta[]> {
@@ -248,7 +272,13 @@ export async function encryptSnapshot(plainJson: string, passphrase: string): Pr
   };
 }
 
+/** PBKDF2 rounds a file may ask for: an imported file is untrusted (a huge count would hang the page). */
+export const KDF_ITER_RANGE = { min: 100000, max: 2000000 } as const;
+
 export async function decryptSnapshot(env: EncryptedSnapshotEnvelope, passphrase: string): Promise<string> {
+  if (!Number.isInteger(env.iter) || env.iter < KDF_ITER_RANGE.min || env.iter > KDF_ITER_RANGE.max) {
+    throw new Error(tr('firmware.snapBadFile', 'This is not a Flux snapshot file, or it is damaged.'));
+  }
   const key = await deriveKey(passphrase, fromB64(env.salt), env.iter);
   const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(env.iv) }, key, fromB64(env.ct));
   return new TextDecoder().decode(pt);

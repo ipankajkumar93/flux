@@ -27,6 +27,7 @@
   import { plugins, loadPlugins } from '../lib/plugins';
   import { probeCapabilities } from '../lib/capabilities';
   import { startAutoUpdateLoop } from '../lib/update';
+  import { autoCheckPkgUpdates } from '../lib/pkgUpdates';
   import { runFleetConfigAudit } from '../lib/audit';
   import { confirmState, startRollbackConfirm } from '../lib/confirm';
   import { ensureRouterClockSynced } from '../lib/timeSync';
@@ -95,6 +96,8 @@
     // requests on the router's single rpcd.
     deferredStart = whenSettled(() => {
       stopAutoUpdate = startAutoUpdateLoop();
+      // At most once per 12 h, like the Flux check; this router only (APs are checked on request).
+      if (!$session.readOnly) void autoCheckPkgUpdates();
       // Detect only: never change the router clock without an explicit user action.
       void ensureRouterClockSynced({ readOnly: Boolean($session.readOnly), detectOnly: true }).then((res) => {
         if (res.status === 'needs_sync' || res.status === 'clock_suspect') toast(res.message, 'warning');

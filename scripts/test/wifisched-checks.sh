@@ -6,7 +6,7 @@
 # up; a `wifi` reload that brings it back up is undone on the next run; a failed down is not recorded;
 # disabling the schedule brings it back up, clears the state, and removes only Flux's cron line.
 # Never run it against a real router or a container sharing the host's network namespace
-# (e.g.: docker run -d --privileged --name fx-ws ghcr.io/openwrt/rootfs:x86_64-25.12.6 /sbin/init).
+# (e.g.: docker run -d --privileged --name fx-ws ghcr.io/openwrt/rootfs:x86_64-25.12.7 /sbin/init).
 set -u
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 C=${1:?container}

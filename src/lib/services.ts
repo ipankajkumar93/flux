@@ -24,7 +24,7 @@ const FRIENDLY_DESC: Record<string, string> = {
   odhcpd: 'IPv6 DHCP & Router Advertisements',
   network: 'Core network interfaces & bridges',
   cron: 'Scheduled tasks daemon',
-  sqm: 'Smart Queue Management (QoS)',
+  sqm: 'SQM (Smart Queue Management)',
   adblock: 'DNS ad & tracker blocker',
   banip: 'Threat & malicious IP blocker',
   ddns: 'Dynamic DNS updater',

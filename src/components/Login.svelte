@@ -134,7 +134,7 @@
         <span>{tr('login.wiFiMesh', 'Wi-Fi & Mesh')}</span>
         <span>{tr('login.segments', 'Segments')}</span>
         <span>{tr('login.firewall', 'Firewall')}</span>
-        <span>{tr('login.qos', 'QoS')}</span>
+        <span>{tr('login.sqm', 'SQM')}</span>
       </div>
     </div>
   </aside>

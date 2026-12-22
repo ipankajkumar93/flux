@@ -66,7 +66,10 @@
       <span class="statechip {r.disabled ? 'st-paused' : 'st-ok'}">
         {r.disabled ? tr('wifiBandPanel.radioOff', 'Radio Off') : tr('wifiBandPanel.radioOn', 'Radio On')}
       </span>
-      <label class="toggle" aria-label={tr('wifiBandPanel.enableRadio', 'Enable {bandLabel} radio', { bandLabel: r.bandLabel })}>
+      <label
+        class="toggle"
+        aria-label={tr('wifiBandPanel.enableRadio', 'Enable {bandLabel} radio', { bandLabel: r.bandLabel })}
+      >
         <input
           type="checkbox"
           checked={!r.disabled}
@@ -75,14 +78,24 @@
         />
         <span class="track"></span><span class="knob"></span>
       </label>
-      <Help text={tr('wifiBandPanel.switchesThisWiFiBand', 'Switches this Wi-Fi band on or off. Turning it off disconnects every device using it.')} />
+      <Help
+        text={tr(
+          'wifiBandPanel.switchesThisWiFiBand',
+          'Switches this Wi-Fi band on or off. Turning it off disconnects every device using it.'
+        )}
+      />
     </div>
   </div>
 
   <div class="panel-b">
     <div class="ssid-subtabs-wrap">
       {#if r.ssids.length}
-        <div class="seg" role="tablist" aria-label={tr('wifiBandPanel.wiFiNetworksSsids', 'Wi-Fi networks (SSIDs)')} style="margin:0">
+        <div
+          class="seg"
+          role="tablist"
+          aria-label={tr('wifiBandPanel.wiFiNetworksSsids', 'Wi-Fi networks (SSIDs)')}
+          style="margin:0"
+        >
           {#each r.ssids as ss, si (si)}
             <button
               type="button"
@@ -103,7 +116,9 @@
 
     {#if !r.ssids.length}
       <p class="hint" style="margin:6px 0 14px;text-align:center">
-        {tr('wifiBandPanel.noWiFiNetworksSsids', 'No Wi-Fi networks (SSIDs) on this band. Click')} <strong>{tr('wifiBandPanel.addSsid', '+ Add SSID')}</strong> {tr('wifiBandPanel.aboveToCreateOne', 'above to create one.')}
+        {tr('wifiBandPanel.noWiFiNetworksSsids', 'No Wi-Fi networks (SSIDs) on this band. Click')}
+        <strong>{tr('wifiBandPanel.addSsid', '+ Add SSID')}</strong>
+        {tr('wifiBandPanel.aboveToCreateOne', 'above to create one.')}
       </p>
       <WifiFrequency bind:radios {sel} />
       <WifiRadioAdvanced bind:radios {sel} {countries} {managedByGateway} />
@@ -124,16 +139,21 @@
         {#if s}
           <div class="wifi-foot-left">
             <button class="btn" type="button" onclick={onShareQr}>
-              <Icon name="i-qr" size={14} /> {tr('common.shareQr', 'Share QR')}
+              <Icon name="i-qr" size={14} />
+              {tr('common.shareQr', 'Share QR')}
             </button>
             {#if !$session.readOnly && !managedByGateway}
-              <button class="btn danger" type="button" onclick={() => onDelete(s.ifaceId)}> {tr('common.deleteSsid', 'Delete SSID')} </button>
+              <button class="btn danger" type="button" onclick={() => onDelete(s.ifaceId)}>
+                {tr('common.deleteSsid', 'Delete SSID')}
+              </button>
             {/if}
           </div>
         {/if}
         {#if !$session.readOnly}
           <div class="wifi-foot-right">
-            <button class="btn" type="button" onclick={onRevert} disabled={!dirty || busy}>{tr('wifiBandPanel.revert', 'Revert')}</button>
+            <button class="btn" type="button" onclick={onRevert} disabled={!dirty || busy}>
+              {tr('wifiBandPanel.revert', 'Revert')}
+            </button>
             <button class="btn primary" type="button" onclick={onApply} disabled={!dirty || busy || bandInvalid}>
               {busy ? tr('common.applying', 'Applying…') : tr('common.apply', 'Apply')}
             </button>

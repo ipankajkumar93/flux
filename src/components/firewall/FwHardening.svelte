@@ -19,7 +19,7 @@
     <div class="form-row">
       <div class="lbl">
         {tr('fwHardening.softwareFlowOffloading', 'Software Flow Offloading')}<Help
-          text={tr('fwHardening.speedsUpRoutingOnGigabit', 'Speeds up routing on gigabit connections by bypassing full netfilter inspection for established flows. Note: incompatible with SQM QoS on some builds.')}
+          text={tr('fwHardening.speedsUpRoutingOnGigabit', 'Speeds up routing on gigabit connections by bypassing full netfilter inspection for established flows. Note: incompatible with SQM SQM on some builds.')}
         />
       </div>
       <div class="ctl">

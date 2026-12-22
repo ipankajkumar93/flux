@@ -55,3 +55,12 @@ Compare against this file at session start (`openwrt-release-check`). Newest ent
   3. Revisit `flux-full` / `91-flux-https` cert note on `25.12.7` (`px5g-mbedtls` IPv4 SAN fix + ECC P-384).
   4. Verify `uhttpd.main.max_requests_per_source` doesn't throttle Flux's parallel `/ubus` calls on page load (default is `ceil(max_requests/2)` — usually `ceil(3/2) = 2` on stock `max_requests=3`).
   5. Note `cronloglevel=7` fix in `ConfigHealth` / `Doctor` if still relevant.
+- **Action items checked 2026-12-22 (all VERIFIED on `ghcr.io/openwrt/rootfs:x86_64-25.12.7`):**
+  1. `scripts/test/plugin-checks.sh` on 25.12.7: **PASSED**, 50 checks (3 pre-existing KNOWN defects, TECH_DEBT U-TD8a). Test-script image defaults bumped to 25.12.7 (SDK `ghcr.io/openwrt/sdk:x86_64-25.12.7` exists). `acl-probe.sh` not re-run.
+  2. `authorized_keys` is written with `mode: 0o600` (`src/lib/system.ts`): satisfies dropbear 2026.95's restored permission check. No change.
+  3. HTTPS: Flux never generates certs (uhttpd + px5g do); `91-flux-https` only turns on the redirect. P-384 and the IPv4 SAN fix need no Flux change.
+  4. `max_requests_per_source` (`-W`, default ceil(max_requests/2)): **does not apply to `/ubus`**: 6 parallel 2-second `/ubus` calls from one address finished together in 2 s, with the default and with `0`. Flux uses no CGI except cgi-io uploads/downloads (one at a time). No change.
+  5. Flux never sets `cronloglevel`. No change.
+  6. `/ubus` `list` (the patched method) answers Flux's `[session, pattern]` calls as before (`*`, exact name, `prefix.*`).
+  7. SQM: Flux creates queues with `qdisc cake`, never `cake_mq`, so known issue #22344 does not affect Flux-made queues.
+- **Done in U-PKG-UPDATES (2026-12-22):** package updates per router (add-ons only) and an on-request latest-release check. Was: warn when installed optional packages have security updates (Flux's update check only covers flux/flux-full/flux-mesh; ddns-scripts, pbr < 1.2.4 and usteer had advisories), and warn when the router runs an OpenWrt release older than the latest.

@@ -78,7 +78,7 @@ test('refreshFleetUpdateChecks detects mDNS version hints before sign-in and upg
     localStorage.removeItem('flux-fleet-updates-v1');
     localStorage.removeItem('flux-update-check-v1');
 
-    let boardCalls = 0;
+    const boardCalls = 0;
     const origNodesCheck = await refreshFleetUpdateChecks({ forceRefresh: true });
     assert.ok(origNodesCheck.routers.length >= 4);
 

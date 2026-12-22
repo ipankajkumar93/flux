@@ -5,7 +5,7 @@
 set -e
 VER=${1:?version, e.g. 0.1.0}
 OUT=${2:?output directory}
-SDK_TAG=${3:-x86_64-25.12.6}
+SDK_TAG=${3:-x86_64-25.12.7}
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 [ -f "$ROOT/dist/index.html" ] || { echo "dist/ is missing: run 'npm run build' first" >&2; exit 1; }

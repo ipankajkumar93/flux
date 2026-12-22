@@ -1,16 +1,16 @@
 <script lang="ts">
   // Per-SSID Wi-Fi quiet-hours schedules (U-TD5B): list + editor. Skips client/mesh backhaul interfaces.
   // Guard (TO_DO 5): scheduling a LAN SSID off needs an explicit confirm, because the admin may be
-  // managing the router over it.
+  // managing the router over it. `client` picks the router (this one, or a Monitored AP); on the
+  // Gateway, schedules are then copied to Adopted APs (U-SCHED-AP).
   import { onMount } from 'svelte';
   import { tr } from '../../lib/i18n';
   import { session } from '../../lib/stores';
   import { toast } from '../../lib/toast';
   import { errorText } from '../../lib/errors';
+  import { defaultUbusClient, type UbusClient } from '../../lib/ubus';
   import {
     deleteWifiSchedule,
-    formatScheduleDays,
-    isInQuietWindow,
     loadWifiSchedules,
     saveWifiSchedule,
     saveWifiSchedulesForAll,
@@ -18,11 +18,22 @@
     type ScheduleDraft,
     type WifiSchedule
   } from '../../lib/wifiSchedule';
+  import { mirrorToAdoptedAps, type MeshTarget, type MirrorOutcome } from '../../lib/wifiScheduleMesh';
   import Icon from '../Icon.svelte';
   import Modal from '../Modal.svelte';
   import WifiScheduleEditor from './WifiScheduleEditor.svelte';
+  import WifiScheduleRow from './WifiScheduleRow.svelte';
+  import WifiScheduleApStatus from './WifiScheduleApStatus.svelte';
 
-  let { networks }: { networks: { ssid: string; network: string }[] } = $props();
+  interface Props {
+    networks: { ssid: string; network: string }[];
+    client?: UbusClient;
+    /** Editing a Monitored AP's own schedules. */
+    onAp?: boolean;
+    /** Adopted APs of this Gateway (get copies of its schedules). */
+    adopted?: MeshTarget[];
+  }
+  let { networks, client = defaultUbusClient, onAp = false, adopted = [] }: Props = $props();
 
   let schedules = $state<WifiSchedule[]>([]);
   let loading = $state(true);
@@ -33,23 +44,42 @@
   let delTarget = $state<WifiSchedule | null>(null);
   let pending = $state<{ draft: ScheduleDraft; warnings: string[] } | null>(null);
   let now = $state(new Date());
+  let apRows = $state<MirrorOutcome[]>([]);
+  let apChecking = $state(false);
 
   const readOnly = $derived(Boolean($session.readOnly));
   const uniqueSsids = $derived([...new Set(networks.map((n) => n.ssid).filter(Boolean))].sort());
+  const mirrors = $derived(!onAp && adopted.length > 0);
 
   async function load() {
     loading = true;
     error = '';
     try {
-      schedules = await loadWifiSchedules();
+      schedules = await loadWifiSchedules(client);
       now = new Date();
     } catch (e) {
       error = errorText(e, tr('wifisched.loadFailed', 'Could not load Wi-Fi schedules.'));
     } finally {
       loading = false;
     }
+    if (mirrors && !error) void syncAps(true);
   }
   onMount(load);
+
+  /** Checks (dryRun) or updates the Adopted APs' copies; failures are listed per AP, never hidden. */
+  async function syncAps(dryRun: boolean): Promise<void> {
+    apChecking = true;
+    try {
+      apRows = await mirrorToAdoptedAps(adopted, { dryRun, gwClient: client });
+      if (!dryRun && apRows.some((r) => !r.ok)) {
+        toast(tr('wifisched.apsSomeFailed', 'Saved here, but some access points were not updated.'), 'warning');
+      }
+    } catch (e) {
+      toast(errorText(e, tr('wifisched.apFailed', 'Could not update this access point.')), 'error');
+    } finally {
+      apChecking = false;
+    }
+  }
 
   function openNew() {
     editing = null;
@@ -71,20 +101,26 @@
   async function save(draft: ScheduleDraft) {
     busy = true;
     try {
-      const t = { enabled: draft.enabled, days: draft.days, offFrom: draft.offFrom, offTo: draft.offTo };
+      const t = {
+        enabled: draft.enabled,
+        days: draft.days,
+        offFrom: draft.offFrom,
+        offTo: draft.offTo,
+        mirror: draft.mirror
+      };
       if (draft.ssids.length > 1) {
-        const ids = await saveWifiSchedulesForAll(draft.ssids, t);
+        const ids = await saveWifiSchedulesForAll(draft.ssids, t, client);
         toast(
           tr('wifisched.savedAll', 'Saved separate schedules for {count} Wi-Fi networks.', { count: ids.length }),
           'success'
         );
       } else {
-        await saveWifiSchedule({ ...(draft.id ? { id: draft.id } : {}), ssid: draft.ssids[0] ?? '', ...t });
+        await saveWifiSchedule({ ...(draft.id ? { id: draft.id } : {}), ssid: draft.ssids[0] ?? '', ...t }, client);
         toast(tr('wifisched.saved', 'Wi-Fi schedule saved.'), 'success');
       }
       formOpen = false;
       pending = null;
-      await load();
+      await afterChange();
     } catch (e) {
       toast(errorText(e, tr('wifisched.saveFailed', 'Could not save Wi-Fi schedule.')), 'error');
     } finally {
@@ -92,19 +128,32 @@
     }
   }
 
+  async function afterChange() {
+    if (mirrors) await syncAps(false);
+    await load();
+  }
+
   function toggleEnabled(s: WifiSchedule, checked: boolean) {
     if (readOnly || busy) return;
-    requestSave({ id: s.id, ssids: [s.ssid], enabled: checked, days: s.days, offFrom: s.offFrom, offTo: s.offTo });
+    requestSave({
+      id: s.id,
+      ssids: [s.ssid],
+      enabled: checked,
+      days: s.days,
+      offFrom: s.offFrom,
+      offTo: s.offTo,
+      mirror: s.mirror
+    });
   }
 
   async function confirmDelete() {
     if (!delTarget || readOnly) return;
     busy = true;
     try {
-      await deleteWifiSchedule(delTarget.id);
+      await deleteWifiSchedule(delTarget.id, client);
       delTarget = null;
       toast(tr('wifisched.deleted', 'Wi-Fi schedule removed.'), 'success');
-      await load();
+      await afterChange();
     } catch (e) {
       toast(errorText(e, tr('wifisched.deleteFailed', 'Could not remove Wi-Fi schedule.')), 'error');
     } finally {
@@ -159,48 +208,16 @@
     {:else if schedules.length > 0}
       <div class="ws-list">
         {#each schedules as s (s.id)}
-          <div class="ws-row" class:ws-row-paused={!s.enabled}>
-            <div class="ws-row-left">
-              <span class="ws-ssid-ico"><Icon name="i-wifi" size={16} /></span>
-              <div class="ws-row-info">
-                <div class="ws-row-title">
-                  <b>{s.ssid}</b>
-                  <span class="statechip {s.enabled ? 'st-ok' : 'st-paused'}">
-                    {s.enabled ? tr('wifisched.on', 'Active') : tr('wifisched.off', 'Paused')}
-                  </span>
-                  {#if isInQuietWindow(s, now)}
-                    <span class="statechip st-sched">{tr('wifisched.offNow', 'Off now')}</span>
-                  {:else if s.offFrom > s.offTo}
-                    <span class="statechip st-sched">{tr('wifisched.overnight', 'Overnight')}</span>
-                  {/if}
-                </div>
-                <div class="ws-row-sub">
-                  <span>{tr('wifisched.window', 'Off {from}–{to}', { from: s.offFrom, to: s.offTo })}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{formatScheduleDays(s.days)}</span>
-                </div>
-              </div>
-            </div>
-            {#if !readOnly}
-              <div class="ws-row-acts">
-                <label class="toggle">
-                  <input
-                    type="checkbox"
-                    aria-label={tr('wifisched.toggleAria', 'Enable schedule for {ssid}', { ssid: s.ssid })}
-                    checked={s.enabled}
-                    disabled={busy}
-                    onchange={(e) => toggleEnabled(s, (e.currentTarget as HTMLInputElement).checked)}
-                  /><span class="track"></span><span class="knob"></span>
-                </label>
-                <button class="btn sm" type="button" onclick={() => openEdit(s)} disabled={busy || formOpen}>
-                  {tr('common.edit', 'Edit')}
-                </button>
-                <button class="btn sm danger" type="button" onclick={() => (delTarget = s)} disabled={busy}>
-                  {tr('common.remove', 'Remove')}
-                </button>
-              </div>
-            {/if}
-          </div>
+          <WifiScheduleRow
+            {s}
+            {now}
+            {readOnly}
+            {busy}
+            {formOpen}
+            onToggle={(on) => toggleEnabled(s, on)}
+            onEdit={() => openEdit(s)}
+            onRemove={() => (delTarget = s)}
+          />
         {/each}
       </div>
     {/if}
@@ -212,10 +229,25 @@
           {editing}
           {busy}
           showSep={schedules.length > 0}
+          adoptedAps={onAp ? 0 : adopted.length}
+          {onAp}
           onSave={requestSave}
           onCancel={() => (formOpen = false)}
         />
       {/key}
+    {/if}
+
+    {#if mirrors && !error && !loading && (schedules.some((x) => x.mirror) || apRows.some((r) => r.changed > 0))}
+      <WifiScheduleApStatus
+        rows={apRows}
+        checking={apChecking}
+        {busy}
+        {readOnly}
+        onUpdate={async () => {
+          await syncAps(false);
+          await syncAps(true);
+        }}
+      />
     {/if}
   </div>
 </div>
@@ -280,8 +312,7 @@
     gap: 12px;
     padding: 8px 2px;
   }
-  .ws-empty-ico,
-  .ws-ssid-ico {
+  .ws-empty-ico {
     width: 34px;
     height: 34px;
     border-radius: 10px;
@@ -303,51 +334,6 @@
   .ws-list {
     display: grid;
     gap: 10px;
-  }
-  .ws-row {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    padding: 12px 14px;
-    background: var(--bg);
-  }
-  .ws-row-paused {
-    opacity: 0.78;
-  }
-  .ws-row-left {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    min-width: 0;
-  }
-  .ws-row-info {
-    display: grid;
-    gap: 3px;
-    min-width: 0;
-  }
-  .ws-row-title {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-  }
-  .ws-row-sub {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    font-size: 12.5px;
-    color: var(--muted);
-  }
-  .ws-row-acts {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    margin-left: auto;
   }
   .ws-skel {
     height: 120px;

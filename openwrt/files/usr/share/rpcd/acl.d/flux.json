@@ -24,7 +24,7 @@
         "flux.ap": ["probe"],
         "flux.monitor": ["status", "downtime_log", "speed_history", "speed_job", "capabilities", "thermal"],
         "flux.history": ["list", "get"],
-        "flux.snapshot": ["list", "get", "preview"],
+        "flux.snapshot": ["list", "get", "preview", "usb_targets", "get_usb", "list_peer", "get_peer"],
         "flux.alerts": ["get"],
         "hostapd.*": ["get_clients"]
       },
@@ -85,7 +85,7 @@
         "flux.ap": ["probe", "call"],
         "flux.monitor": ["probe_now", "run_speedtest", "clear_history"],
         "flux.history": ["begin", "record"],
-        "flux.snapshot": ["create", "delete"],
+        "flux.snapshot": ["create", "delete", "copy_usb", "put_peer", "delete_peer"],
         "flux.alerts": ["set_secret", "test"]
       },
       "uci": ["network", "wireless", "firewall", "dhcp", "system", "flux", "uhttpd", "dropbear", "mwan3", "sqm", "vnstat", "nlbwmon", "upnpd", "openvpn", "pbr", "ddns", "minidlna", "ksmbd", "samba4", "adblock", "banip", "adguardhome", "usteer", "dawn"],
@@ -142,6 +142,8 @@
         "/usr/bin/apk del [!-]*": ["exec"],
         "/usr/bin/apk update": ["exec"],
         "/usr/bin/apk list --upgradable": ["exec"],
+        "/usr/bin/apk add --simulate --upgrade [!-]*": ["exec"],
+        "/usr/bin/apk add --upgrade [!-]*": ["exec"],
         "/usr/bin/apk add --upgrade flux": ["exec"],
         "/usr/bin/apk add --upgrade flux-full": ["exec"],
         "/usr/bin/apk add --upgrade flux-mesh": ["exec"],

@@ -154,3 +154,4 @@ Done without approval (ungated, tested): site copy, 800 KB budget recorded, **U-
 | U-SNAP-MORE | APPROVED: import, USB, mesh-peer copy. Q-B: USB copy on request + opt-in "copy every new snapshot". |
 | Next | Phase 6 (automated tests, coverage) then Phase 7 (HIL), as numbered in docs/ENGINEERING_BASELINE.md. |
 | Budget | Keep 800 KB gzip total. |
+| Package updates | Keep strict (2026-12-22): refuse add-on updates that also pull firmware-feed parts; the firmware update brings them. |

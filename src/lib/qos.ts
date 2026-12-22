@@ -1,4 +1,4 @@
-// Smart Queue (QoS) via sqm-scripts. One `config queue` per WAN interface in
+// SQM (Smart Queue Management) via sqm-scripts. One `config queue` per WAN interface in
 // /etc/config/sqm, running a CAKE/HTB shaper at set download/upload rates to
 // kill bufferbloat. Rates are the MEASURED line speed (from a speed test, set
 // a little below the result), not the advertised plan — otherwise cake polices

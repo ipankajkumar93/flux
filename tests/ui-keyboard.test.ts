@@ -261,8 +261,9 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(topSrc, /Open Software Updates/);
   assert.match(topSrc, /Open Config Health/);
   assert.match(topSrc, /Fleet Updates/);
-  assert.match(sidebarSrc, /item\.id === 'hub-system' && \$pendingUpdateSummary\.totalCount > 0/);
-  assert.match(read('src/screens/Hub.svelte'), /hubId === 'hub-system' && t\.id === 'software' && \$pendingUpdateSummary\.totalCount > 0/);
+  // U-PKG-UPDATES: the badge also counts add-on package updates waiting on this router.
+  assert.match(sidebarSrc, /item\.id === 'hub-system' && \$pendingUpdateSummary\.totalCount \+ \$pkgUpdateState\.addons > 0/);
+  assert.match(read('src/screens/Hub.svelte'), /hubId === 'hub-system' && t\.id === 'software' && \$pendingUpdateSummary\.totalCount \+ \$pkgUpdateState\.addons > 0/);
   assert.match(beaconsSrc, /Update Beacons \(/);
   // Update chips come from the per-router update map, passed explicitly into the Status column.
   assert.match(beaconsSrc, /updates: updateByIp/);
