@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
+  import { dialogFocus } from '../lib/a11y';
+  import { POLL_MS, TIMEOUT_MS } from '../lib/defaults';
   import { onDestroy } from 'svelte';
   import Icon from './Icon.svelte';
   import { rebootingState } from '../lib/stores';
@@ -12,7 +15,7 @@
   async function probeRouterUp(): Promise<boolean> {
     if (MOCK_ENABLED) return elapsed >= 4;
     const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const t = ctl ? setTimeout(() => ctl.abort(), 3000) : null;
+    const t = ctl ? setTimeout(() => ctl.abort(), TIMEOUT_MS.rebootProbe) : null;
     try {
       const res = await fetch(UBUS_URL, {
         method: 'POST',
@@ -23,7 +26,7 @@
           method: 'call',
           params: [getSession(), 'system', 'board', {}]
         }),
-        signal: ctl?.signal
+        signal: ctl?.signal ?? null
       });
       if (!res.ok) return false;
       const json = await res.json();
@@ -36,7 +39,13 @@
     }
   }
 
-  $: if ($rebootingState.active && !timer) {
+  $: onRebootingChange($rebootingState.active);
+  function onRebootingChange(active: boolean) {
+    if (!active) {
+      if (timer) stop();
+      return;
+    }
+    if (timer) return;
     elapsed = 0;
     timer = setInterval(async () => {
       elapsed = Math.max(0, Math.floor((Date.now() - $rebootingState.startedAt) / 1000));
@@ -54,9 +63,7 @@
       } finally {
         probing = false;
       }
-    }, 2500);
-  } else if (!$rebootingState.active && timer) {
-    stop();
+    }, POLL_MS.rebootProbe);
   }
 
   function stop() {
@@ -67,11 +74,11 @@
 
 {#if $rebootingState.active}
   <div class="overlay">
-    <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="rb-title">
+    <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="rb-title" use:dialogFocus>
       <div class="rb-spin"><Icon name="i-refresh" size={28} /></div>
-      <h3 id="rb-title">{$rebootingState.reason || 'Rebooting router…'}</h3>
-      <p>The network connection will drop briefly while the router restarts. Keep this page open — it reconnects automatically when the router is ready.</p>
-      <div class="hint mono">Elapsed: {elapsed}s</div>
+      <h3 id="rb-title">{$rebootingState.reason || tr('rebootWait.rebootingRouter', 'Rebooting router…')}</h3>
+      <p>{tr('rebootWait.theNetworkConnectionWillDrop', 'The network connection will drop briefly while the router restarts. Keep this page open — it reconnects automatically when the router is ready.')}</p>
+      <div class="hint mono">{tr('rebootWait.elapsedS', 'Elapsed: {elapsed}s', { elapsed })}</div>
     </div>
   </div>
 {/if}

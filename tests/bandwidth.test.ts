@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { setVerifiedConfirmTiming } from '../src/lib/confirm';
 import { createMockRouter } from './helpers/mockRouter';
 import {
   BANDWIDTH_NFT_PATH,
   bandwidthSectionId,
   validateBandwidthRate,
   mbpsToNftLimit,
-  renderBandwidthNft,
   loadBandwidthState,
   saveBandwidthLimit,
   removeBandwidthLimit
@@ -25,19 +26,7 @@ test('bandwidth.ts validates rates, converts Mbps to nftables limits, and render
   assert.deepEqual(mbpsToNftLimit(10), { kbytesPerSec: 1250, burstKbytes: 125 });
   assert.deepEqual(mbpsToNftLimit(0.5), { kbytesPerSec: 63, burstKbytes: 16 });
 
-  const emptyNft = renderBandwidthNft([]);
-  assert.match(emptyNft, /no active per-device bandwidth limits/);
-  assert.equal(emptyNft.includes('chain flux_bw_forward'), false);
-
-  const nft = renderBandwidthNft([
-    { id: 'bw_1', mac: 'DE:AD:BE:00:01:25', ip: '192.168.1.101', name: 'Apple TV', enabled: true, downMbps: 20, upMbps: 5 },
-    { id: 'bw_2', mac: 'AA:BB:CC:DD:EE:FF', ip: '192.168.1.102', name: 'Disabled', enabled: false, downMbps: 10, upMbps: 10 }
-  ]);
-  assert.match(nft, /chain flux_bw_forward \{/);
-  assert.match(nft, /type filter hook forward priority 1; policy accept;/);
-  assert.match(nft, /ip daddr 192\.168\.1\.101 limit rate over 2500 kbytes\/second burst 250 kbytes drop/);
-  assert.match(nft, /ether saddr de:ad:be:00:01:25 limit rate over 625 kbytes\/second burst 63 kbytes drop/);
-  assert.equal(nft.includes('192.168.1.102'), false);
+  // The rules themselves are rendered on the router by fw-rules.uc (tests/fw-include.test.ts).
 });
 
 test('bandwidth.ts loads flow_offloading flag and persists/removes per-device limits via UCI + fw4', async () => {
@@ -78,7 +67,8 @@ test('bandwidth.ts loads flow_offloading flag and persists/removes per-device li
 
     assert.equal(router.uci.flux.bw_deadbe000125.down_mbps, '25');
     assert.equal(router.uci.flux.bw_deadbe000125.up_mbps, '5');
-    assert.match(writtenFiles[BANDWIDTH_NFT_PATH], /ip daddr 192\.168\.1\.101 limit rate over 3125 kbytes\/second/);
+    assert.equal(writtenFiles[BANDWIDTH_NFT_PATH], undefined, 'must not write legacy flux-bw.nft');
+    assert.equal(router.uci.firewall.flux_fw?.path, '/usr/share/flux/fw-include.sh');
     assert.ok(router.calls.some((c) => c.object === 'file' && c.method === 'exec' && c.params.command === '/etc/init.d/firewall'));
 
     const st1 = await loadBandwidthState();
@@ -86,7 +76,7 @@ test('bandwidth.ts loads flow_offloading flag and persists/removes per-device li
 
     await removeBandwidthLimit('DE:AD:BE:00:01:25');
     assert.equal(router.uci.flux.bw_deadbe000125, undefined);
-    assert.match(writtenFiles[BANDWIDTH_NFT_PATH], /no active per-device bandwidth limits/);
+    assert.equal(writtenFiles[BANDWIDTH_NFT_PATH], undefined, 'must not write legacy flux-bw.nft');
   } finally {
     router.restore();
   }
@@ -154,7 +144,9 @@ test('bandwidth.ts detects flow_offloading_hw, enforces IPv4 for download-only l
     await saveBandwidthLimit({
       mac: 'aa:bb:cc:dd:ee:10', ip: '', name: 'Phone', enabled: true, downMbps: null, upMbps: 4
     });
-    assert.match(writtenFiles[BANDWIDTH_NFT_PATH], /ether saddr aa:bb:cc:dd:ee:10 limit rate over 500 kbytes\/second/);
+    assert.equal(router.uci.flux.bw_aabbccddee10?.up_mbps, '4');
+    assert.equal(writtenFiles[BANDWIDTH_NFT_PATH], undefined, 'must not write legacy flux-bw.nft');
+    assert.equal(router.uci.firewall.flux_fw?.path, '/usr/share/flux/fw-include.sh');
 
     // Removing a non-existent MAC skips uci.apply and only reloads firewall nftables
     const appliesBefore = router.calls.filter((c) => c.object === 'uci' && c.method === 'apply').length;
@@ -166,4 +158,30 @@ test('bandwidth.ts detects flow_offloading_hw, enforces IPv4 for download-only l
   } finally {
     router.restore();
   }
+});
+
+test('a rule set nft rejects is reported, not only logged on the router', async () => {
+  const router = createMockRouter({
+    uci: { flux: {}, firewall: {} },
+    files: { '/tmp/flux-fw-rules.err': 'nft rejected the rules (exit 1); the previous rules stay active\n' }
+  });
+  setVerifiedConfirmTiming({ settleMs: 0, intervalMs: 0, requiredOk: 1 });
+  try {
+    await assert.rejects(
+      () => saveBandwidthLimit({ mac: 'aa:bb:cc:dd:ee:01', ip: '192.168.1.50', name: 'TV', enabled: true, downMbps: 10, upMbps: 2 }),
+      /could not load the Flux rules: nft rejected/
+    );
+  } finally {
+    router.restore();
+  }
+  const uc = readFileSync('openwrt/files/usr/libexec/flux/fw-rules.uc', 'utf8');
+  assert.match(uc, /writefile\(ERR_PATH/);
+  assert.equal((uc.match(/unlink\(ERR_PATH\)/g) ?? []).length, 2, 'cleared after every good run');
+  assert.match(uc, /'destroy table inet flux',\n\t'table inet flux \{'/, 'atomic replace in one batch');
+  assert.doesNotMatch(uc, /flush table inet flux/);
+});
+
+test('the bandwidth card says IPv6 downloads are not limited (no silent gap)', () => {
+  const s = readFileSync('src/components/parental/ParentalBandwidth.svelte', 'utf8');
+  assert.match(s, /parentalBandwidth\.ipv6Note/);
 });

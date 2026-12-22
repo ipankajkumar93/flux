@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readSource } from './helpers/source';
 import { createMockRouter, ubusError } from './helpers/mockRouter';
 import {
   loadDevices, loadBlockedByMac, countDeviceControlFlags,
@@ -23,6 +24,9 @@ import {
   addPbrPolicy, deletePbrPolicy
 } from '../src/lib/vpn';
 import { loadTailscale, tailscaleUp, tailscaleDown } from '../src/lib/tailscale';
+
+/** A `uci get` reply from the demo mock. */
+type UciGetReply = { values: Record<string, Record<string, unknown>> };
 
 test('devices.ts merges online/offline/static/blocked devices, sanitizes hostnames, kicks, wakes with ether-wake fallback', async () => {
   const execLog: { command: string; params: string[] }[] = [];
@@ -55,7 +59,7 @@ test('devices.ts merges online/offline/static/blocked devices, sanitizes hostnam
     execHandlers: [
       {
         match: (cmd, params) => {
-          if (cmd !== 'etherwake') return false;
+          if (cmd !== '/usr/bin/etherwake') return false;
           execLog.push({ command: cmd, params });
           return true;
         },
@@ -63,7 +67,7 @@ test('devices.ts merges online/offline/static/blocked devices, sanitizes hostnam
       },
       {
         match: (cmd, params) => {
-          if (cmd !== 'ether-wake') return false;
+          if (cmd !== '/usr/bin/ether-wake') return false;
           execLog.push({ command: cmd, params });
           return true;
         },
@@ -88,24 +92,24 @@ test('devices.ts merges online/offline/static/blocked devices, sanitizes hostnam
 
     // Reserve + sanitize hostname + avoid MAC-as-hostname
     await reserveIp('aa:bb:cc:00:00:02', '192.168.1.20', 'Kid Phone!!', null);
-    const addedHost = Object.values(router.uci.dhcp).find((s: any) => s['.type'] === 'host' && s.mac === 'AA:BB:CC:00:00:02');
+    const addedHost = Object.values(router.uci.dhcp ?? {}).find((s) => s['.type'] === 'host' && s.mac === 'AA:BB:CC:00:00:02');
     assert.equal(addedHost.name, 'Kid-Phone');
 
     await reserveIp('aa:bb:cc:00:00:03', '192.168.1.30', '', null);
-    const anonHost = Object.values(router.uci.dhcp).find((s: any) => s['.type'] === 'host' && s.mac === 'AA:BB:CC:00:00:03');
+    const anonHost = Object.values(router.uci.dhcp ?? {}).find((s) => s['.type'] === 'host' && s.mac === 'AA:BB:CC:00:00:03');
     assert.equal(anonHost.name, undefined);
 
     await reserveIp('aa:bb:cc:00:00:04', '192.168.1.31', 'aa:bb:cc:00:00:04', null);
-    const colonMac = Object.values(router.uci.dhcp).find((s: any) => s['.type'] === 'host' && s.mac === 'AA:BB:CC:00:00:04');
+    const colonMac = Object.values(router.uci.dhcp ?? {}).find((s) => s['.type'] === 'host' && s.mac === 'AA:BB:CC:00:00:04');
     assert.equal(colonMac.name, undefined);
 
     await reserveIp('aa:bb:cc:00:00:05', '192.168.1.32', 'aa-bb-cc-00-00-05', null);
-    const dashMac = Object.values(router.uci.dhcp).find((s: any) => s['.type'] === 'host' && s.mac === 'AA:BB:CC:00:00:05');
+    const dashMac = Object.values(router.uci.dhcp ?? {}).find((s) => s['.type'] === 'host' && s.mac === 'AA:BB:CC:00:00:05');
     assert.equal(dashMac.name, undefined);
 
     // Passing existingId=null for an already-reserved MAC updates in place instead of creating duplicate sections
     await reserveIp('aa:bb:cc:00:00:02', '192.168.1.25', '', null);
-    const matchingHosts = Object.values(router.uci.dhcp).filter((s: any) => s['.type'] === 'host' && s.mac === 'AA:BB:CC:00:00:02');
+    const matchingHosts = Object.values(router.uci.dhcp ?? {}).filter((s) => s['.type'] === 'host' && s.mac === 'AA:BB:CC:00:00:02');
     assert.equal(matchingHosts.length, 1);
     assert.equal(matchingHosts[0].ip, '192.168.1.25');
     assert.equal(matchingHosts[0].name, 'Kid-Phone');
@@ -118,7 +122,7 @@ test('devices.ts merges online/offline/static/blocked devices, sanitizes hostnam
 
     // Block / Unblock
     await setBlocked('AA:BB:CC:00:00:01', 'Home NAS', true, null);
-    const blkSec = Object.entries(router.uci.firewall).find(([, s]: any) => s.name === 'Block: Home NAS');
+    const blkSec = Object.entries(router.uci.firewall ?? {}).find(([, s]) => s.name === 'Block: Home NAS');
     assert.ok(blkSec);
     await setBlocked('AA:BB:CC:00:00:01', 'Home NAS', false, blkSec![0]);
     assert.equal(router.uci.firewall[blkSec![0]], undefined);
@@ -126,11 +130,11 @@ test('devices.ts merges online/offline/static/blocked devices, sanitizes hostnam
     // Wake validation + etherwake -> ether-wake fallback + non-zero exit handling
     await assert.rejects(() => wake('not-a-mac'), /Invalid MAC/);
     await wake('aa:bb:cc:00:00:01');
-    assert.equal(execLog[0].command, 'etherwake');
-    assert.equal(execLog[1].command, 'ether-wake');
+    assert.equal(execLog[0].command, '/usr/bin/etherwake');
+    assert.equal(execLog[1].command, '/usr/bin/ether-wake');
 
     router.execHandlers.unshift({
-      match: (cmd) => cmd === 'ether-wake',
+      match: (cmd) => cmd === '/usr/bin/ether-wake',
       reply: () => ({ code: 1, stderr: 'interface down' })
     });
     await assert.rejects(() => wake('AA:BB:CC:00:00:01'), /interface down/);
@@ -260,14 +264,14 @@ test('firewall.ts manages fw4 zones, forwarding, offloading defaults, DMZ, port 
   try {
     assert.equal(await resolveWanZoneName(), 'isp_edge');
     await addPortForward({ name: 'Web', proto: 'tcp', port: '443', destPort: '443', destIp: '192.168.1.50', srcIp: '', reflection: true });
-    const addedPf = Object.values<any>(customZoneRouter.uci.firewall).find((s) => s['.type'] === 'redirect');
+    const addedPf = Object.values(customZoneRouter.uci.firewall ?? {}).find((s) => s['.type'] === 'redirect');
     assert.equal(addedPf.src, 'isp_edge');
     await setDmz('192.168.1.60');
     assert.equal(customZoneRouter.uci.firewall.dmz.src, 'isp_edge');
     assert.equal(await stageWanZone('vpnc_work', true), true);
     assert.ok(customZoneRouter.uci.firewall.isp_edge.network.includes('vpnc_work'));
 
-    const fwSrc = readFileSync('src/screens/Firewall.svelte', 'utf8');
+    const fwSrc = readSource('src/screens/Firewall.svelte');
     assert.ok(fwSrc.includes('assessFirewallRuleRisk'));
     assert.ok(fwSrc.includes('ruleConfirmOpen'));
     assert.ok(fwSrc.includes('startRollbackConfirm(`Firewall rule'));
@@ -335,7 +339,7 @@ test('vpn.ts & tailscale.ts cover WireGuard server/client, OpenVPN, PBR, and Tai
         if (String(p.command).includes('wg')) {
           return {
             code: 0,
-            stdout: 'wg0\tPRIV\tSERVERPUBKEY\t51820\toff\nwg0\tPEERPUB1\t(none)\t1.2.3.4:1111\t10.66.66.2/32\t1700000000\t1024\t2048\n'
+            stdout: 'wg0\tPRIV\tSERVERPUBKEY\t51820\toff\nwg0\txTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=\t(none)\t1.2.3.4:1111\t10.66.66.2/32\t1700000000\t1024\t2048\n'
           };
         }
         return { code: 0, stdout: '' };
@@ -348,7 +352,7 @@ test('vpn.ts & tailscale.ts cover WireGuard server/client, OpenVPN, PBR, and Tai
     assert.ok(srv.publicKey);
     assert.ok(router.uci.firewall.lan.network.includes('wg0'));
 
-    await addPeer('wg0', 'Phone', 'PEERPUB1', '10.66.66.2/32');
+    await addPeer('wg0', 'Phone', 'xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=', '10.66.66.2/32');
     assert.ok(router.calls.some((c) => c.object === 'network.interface.wg0' && c.method === 'down'));
     assert.ok(router.calls.some((c) => c.object === 'network.interface.wg0' && c.method === 'up'));
     const st1 = await loadVpn();
@@ -479,17 +483,17 @@ test('Overview status aggregation: loadBlockedByMac, countDeviceControlFlags, Ne
   }
 
   // Mock UI demo parity: verify seeded firewall/flux rules surface all 4 badge categories
-  const mockFw = (mockCall('uci', 'get', { config: 'firewall' }) as any).values;
-  const mockFlux = (mockCall('uci', 'get', { config: 'flux' }) as any).values;
-  const mockRuleNames = Object.values<any>(mockFw).map((s) => String(s?.name ?? ''));
+  const mockFw = (mockCall('uci', 'get', { config: 'firewall' }) as UciGetReply).values;
+  const mockFlux = (mockCall('uci', 'get', { config: 'flux' }) as UciGetReply).values;
+  const mockRuleNames = Object.values(mockFw).map((s) => String(s?.name ?? ''));
   assert.ok(mockRuleNames.some((n) => n.startsWith('Parental:')));
   assert.ok(mockRuleNames.some((n) => n.startsWith('Parental Pause:')));
   assert.ok(mockRuleNames.some((n) => n.startsWith('Block:')));
-  assert.ok(Object.values<any>(mockFlux).some((s) => s?.['.type'] === 'bw_limit' && s?.enabled === '1'));
+  assert.ok(Object.values(mockFlux).some((s) => s?.['.type'] === 'bw_limit' && s?.enabled === '1'));
 
   // Overview screen contract checks
-  const mapSrc = readFileSync('src/screens/NetworkMap.svelte', 'utf8');
-  assert.ok(mapSrc.includes('<h2>Connected Devices'));
+  const mapSrc = readSource('src/screens/NetworkMap.svelte');
+  assert.match(mapSrc, /<h2>\s*Connected Devices/);
   assert.ok(mapSrc.includes('class="cnt-pill"'));
   assert.ok(!mapSrc.includes('Connected Clients'));
   assert.ok(mapSrc.includes('getDeviceStatusBadges'));

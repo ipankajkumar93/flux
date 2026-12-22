@@ -1,6 +1,36 @@
 // Network data layer: fetch from ubus/luci-rpc and normalize into UI shapes.
 // Field shapes follow OpenWrt 25.12+; adjust if your build differs.
+import { tr } from './i18n';
+import { DEFAULT_NETMASK, EXAMPLE, TIMEOUT_MS } from './defaults';
 import { defaultUbusClient, type BatchReq, type BatchResult, type UbusClient } from './ubus';
+import * as v from 'valibot';
+import {
+  BoardInfo as BoardInfoReply,
+  DeviceStatus,
+  DeviceStatusMap,
+  DhcpLeases,
+  FileReadReply,
+  FluxClients,
+  HostapdClients,
+  HostHints,
+  InterfaceDump,
+  IwinfoAssoclist,
+  LogRead,
+  MonitorThermal,
+  SystemInfo,
+  UciConfigReply,
+  WirelessStatus,
+  callChecked,
+  getUciConfig,
+  batchReply,
+  parseReply,
+  readFileText,
+  uciStr,
+  type InterfaceStatus,
+  type ThermalSensor,
+  type UciSection,
+  type WirelessRadio
+} from './schemas';
 import { MOCK_ENABLED } from './mockUbus';
 import { formatDhcpPoolRange, formatSubnetRange, isIpv4, maskToPrefix, prefixToMask } from './validate';
 import {
@@ -9,7 +39,6 @@ import {
   type Client,
   type ArpEntry,
   type WirelessAssocEntry,
-  type KernelClientsData,
   MAC_RE,
   parseArpTable,
   buildTopologyScope,
@@ -23,15 +52,15 @@ export interface SysInfo {
   uptimeSec: number;
   cpuUsedPct: number | null;
   memUsedPct: number;
-  load1?: number;
+  load1?: number | undefined;
   storageTotalKb: number | null;
   storageUsedKb: number | null;
   storageFreeKb: number | null;
   storageUsedPct: number | null;
   /** /tmp tmpfs (RAM disk) from `system info`.tmp (KiB); absent on builds that do not report it. */
-  tmpTotalKb?: number | null;
-  tmpUsedKb?: number | null;
-  tmpUsedPct?: number | null;
+  tmpTotalKb?: number | null | undefined;
+  tmpUsedKb?: number | null | undefined;
+  tmpUsedPct?: number | null | undefined;
   /**
    * Router wall clock minus browser epoch, in seconds. procd's `system info`.localtime is
    * epoch + the router's UTC offset, so (Date.now()/1000 + this) formatted as UTC is the router's
@@ -41,15 +70,17 @@ export interface SysInfo {
 }
 export interface WanStatus {
   up: boolean; proto: string; device: string;
-  ipv4: string | null; ipv4Mask?: number; gateway: string | null; dns: string[]; uptimeSec: number;
+  ipv4: string | null; ipv4Mask?: number | undefined; gateway: string | null; dns: string[]; uptimeSec: number;
   /** netifd interface carrying the default route ('lan' on an access point). */
-  iface?: string;
+  iface?: string | undefined;
+  /** Device whose cable/radio link carries it (`eth1`, not the `pppoe-wan` it creates); '' when unknown. */
+  linkDevice?: string | undefined;
 }
 
 /** Carrier-grade NAT space (RFC 6598), as opposed to ordinary private (RFC 1918) addresses. */
 export function isCgnatIp(ip: string | null | undefined): boolean {
-  const m = String(ip || '').match(/^(\d+)\.(\d+)\./);
-  return Boolean(m && +m[1] === 100 && +m[2] >= 64 && +m[2] <= 127);
+  const m = String(ip || '').match(/^(\d+)\.(\d+)\./); // both capture groups are mandatory
+  return Boolean(m && +m[1]! === 100 && +m[2]! >= 64 && +m[2]! <= 127);
 }
 export interface NetworkRangeSummary {
   ip: string;
@@ -76,28 +107,31 @@ export interface HardwareTelemetry {
 const num = (x: unknown): number => (typeof x === 'number' ? x : 0);
 
 export async function getBoard(client: UbusClient = defaultUbusClient): Promise<BoardInfo> {
-  const b = await client.call<any>('system', 'board');
-  const rel = b?.release ?? {};
+  const b = await callChecked(BoardInfoReply, 'system', 'board', {}, {}, client);
+  const rel = b.release;
   const firmware =
     rel.description ||
     [rel.distribution, rel.version].filter(Boolean).join(' ') ||
-    b?.kernel || 'OpenWrt';
+    b.kernel || 'OpenWrt';
   return {
-    model: b?.model || b?.board_name || 'Router',
-    hostname: b?.hostname || 'openwrt',
+    model: b.model || b.board_name || 'Router',
+    hostname: b.hostname || 'openwrt',
     firmware,
     target: rel.target || ''
   };
 }
 
 export async function getSysInfo(client: UbusClient = defaultUbusClient): Promise<SysInfo> {
-  const [s, cpuUsedPct] = await Promise.all([client.call<any>('system', 'info'), client.targetIp ? Promise.resolve(null) : getCpuUsedPct()]);
-  const mem = s?.memory ?? {};
+  const [s, cpuUsedPct] = await Promise.all([
+    callChecked(SystemInfo, 'system', 'info', {}, {}, client),
+    client.targetIp ? Promise.resolve(null) : getCpuUsedPct()
+  ]);
+  const mem = s.memory;
   const total = num(mem.total);
   const avail = num(mem.available ?? mem.free);
   const memUsedPct = total ? Math.round(((total - avail) / total) * 100) : 0;
-  const load1 = Array.isArray(s?.load) && typeof s.load[0] === 'number' ? +(s.load[0] / 65536).toFixed(2) : undefined;
-  const root = s?.root ?? {};
+  const load1 = typeof s.load[0] === 'number' ? +(s.load[0] / 65536).toFixed(2) : undefined;
+  const root = s.root;
   const storageTotalKb = typeof root.total === 'number' && root.total > 0 ? root.total : null;
   const storageFreeKb = storageTotalKb != null
     ? num(root.avail ?? root.free ?? 0)
@@ -108,7 +142,7 @@ export async function getSysInfo(client: UbusClient = defaultUbusClient): Promis
   const storageUsedPct = storageTotalKb && storageUsedKb != null
     ? Math.min(100, Math.max(0, Math.round((storageUsedKb / storageTotalKb) * 100)))
     : null;
-  const tmp = s?.tmp ?? {};
+  const tmp = s.tmp;
   const tmpTotalKb = typeof tmp.total === 'number' && tmp.total > 0 ? tmp.total : null;
   const tmpUsedKb = tmpTotalKb != null
     ? (typeof tmp.used === 'number' ? tmp.used : Math.max(0, tmpTotalKb - num(tmp.avail ?? tmp.free ?? 0)))
@@ -116,12 +150,12 @@ export async function getSysInfo(client: UbusClient = defaultUbusClient): Promis
   const tmpUsedPct = tmpTotalKb && tmpUsedKb != null
     ? Math.min(100, Math.max(0, Math.round((tmpUsedKb / tmpTotalKb) * 100)))
     : null;
-  const routerClockOffsetSec = typeof s?.localtime === 'number' && s.localtime > 0
+  const routerClockOffsetSec = typeof s.localtime === 'number' && s.localtime > 0
     ? s.localtime - Math.floor(Date.now() / 1000)
     : null;
 
   return {
-    uptimeSec: num(s?.uptime),
+    uptimeSec: num(s.uptime),
     cpuUsedPct,
     memUsedPct,
     load1,
@@ -141,12 +175,14 @@ let prevCpu: CpuSample | null = null;
 
 async function readCpuSample(): Promise<CpuSample | null> {
   try {
-    const r = await defaultUbusClient.call<{ data?: string }>('file', 'read', { path: '/proc/stat' });
-    const cpuLine = (r?.data ?? '').split('\n').find((line: string) => line.startsWith('cpu '));
+    const data = await readFileText('/proc/stat');
+    const cpuLine = data.split('\n').find((line: string) => line.startsWith('cpu '));
     if (!cpuLine) return null;
     const times = cpuLine.trim().split(/\s+/).slice(1, 9).map(Number);
     const total = times.reduce((sum: number, t: number) => sum + t, 0);
-    const idle = times[3] + (times[4] ?? 0);
+    const t3 = times[3];
+    if (t3 === undefined) return null; // truncated cpu line
+    const idle = t3 + (times[4] ?? 0);
     return { busy: total - idle, total };
   } catch {
     return null;
@@ -173,7 +209,7 @@ export function isPrivateIp(ip: string | null | undefined): boolean {
   if (!ip) return false;
   const m = ip.match(/^(\d+)\.(\d+)\./);
   if (!m) return false;
-  const a = +m[1], b = +m[2];
+  const a = +m[1]!, b = +m[2]!; // both capture groups are mandatory
   return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
 }
 
@@ -191,13 +227,13 @@ export function cachedPublicIp(): string | null {
 export async function getPublicIp(): Promise<string | null> {
   if (publicIpCache && Date.now() - publicIpCache.at < 600_000) return publicIpCache.ip;
   if (MOCK_ENABLED) {
-    publicIpCache = { ip: '203.0.113.47', at: Date.now() };
-    return '203.0.113.47';
+    publicIpCache = { ip: EXAMPLE.publicIp, at: Date.now() };
+    return EXAMPLE.publicIp;
   }
   let ip: string | null = null;
   try {
     const ctl = new AbortController();
-    const t = setTimeout(() => ctl.abort(), 5000);
+    const t = setTimeout(() => ctl.abort(), TIMEOUT_MS.publicIpLookup);
     const r = await fetch('https://api.ipify.org?format=json', { signal: ctl.signal, cache: 'no-store' });
     clearTimeout(t);
     const j = await r.json();
@@ -208,47 +244,47 @@ export async function getPublicIp(): Promise<string | null> {
 }
 
 export async function getWan(client: UbusClient = defaultUbusClient): Promise<WanStatus> {
-  const dump = await client.call<any>('network.interface', 'dump');
-  const list: any[] = dump?.interface ?? [];
+  const list = (await callChecked(InterfaceDump, 'network.interface', 'dump', {}, {}, client)).interface;
+  const v4Default = (i: InterfaceStatus) => i.route.some((r) => r.target === '0.0.0.0');
+  const anyDefault = (i: InterfaceStatus) => i.route.some((r) => r.target === '0.0.0.0' || r.target === '::');
   const w =
-    list.find((i) => !i.dynamic && i.interface !== 'lan' && i.interface !== 'loopback' && Array.isArray(i.route) && i.route.some((r: any) => r.target === '0.0.0.0')) ||
-    list.find((i) => i.up && Array.isArray(i.route) && i.route.some((r: any) => r.target === '0.0.0.0' || r.target === '::')) ||
+    list.find((i) => !i.dynamic && i.interface !== 'lan' && i.interface !== 'loopback' && v4Default(i)) ||
+    list.find((i) => i.up && anyDefault(i)) ||
     list.find((i) => i.interface === 'wan') ||
-    list.find((i) => Array.isArray(i.route) && i.route.some((r: any) => r.target === '0.0.0.0' || r.target === '::')) ||
+    list.find(anyDefault) ||
     list.find((i) => i.interface !== 'loopback' && i.up);
   if (!w) return { up: false, proto: '?', device: '', ipv4: null, gateway: null, dns: [], uptimeSec: 0 };
-  const firstV4 = w['ipv4-address']?.[0];
+  const firstV4 = w['ipv4-address'][0];
   return {
     iface: String(w.interface || ''),
     up: !!w.up,
     proto: w.proto || '?',
     device: w.l3_device || w.device || '',
+    linkDevice: w.device || w.l3_device || '',
     ipv4: firstV4?.address ?? null,
     ipv4Mask: firstV4?.mask != null ? Number(firstV4.mask) : undefined,
-    gateway: (w.route ?? []).find((r: any) => r.target === '0.0.0.0')?.nexthop ?? null,
-    dns: w['dns-server'] ?? [],
+    gateway: w.route.find((r) => r.target === '0.0.0.0')?.nexthop ?? null,
+    dns: w['dns-server'],
     uptimeSec: num(w.uptime)
   };
 }
 
 /** Build a lookup of router IP, CIDR, subnet range, and DHCP pool range keyed by logical interface name. */
 export async function loadNetworkRangeMap(client: UbusClient = defaultUbusClient): Promise<Record<string, NetworkRangeSummary>> {
-  const [netRes, dhcpRes, dumpRes] = await Promise.all([
-    client.call<any>('uci', 'get', { config: 'network' }).catch(() => ({})),
-    client.call<any>('uci', 'get', { config: 'dhcp' }).catch(() => ({})),
-    client.call<any>('network.interface', 'dump').catch(() => null)
+  const [netVals, dhcpVals, dumpRes] = await Promise.all([
+    getUciConfig('network', client).catch(() => ({}) as Record<string, UciSection>),
+    getUciConfig('dhcp', client).catch(() => ({}) as Record<string, UciSection>),
+    callChecked(InterfaceDump, 'network.interface', 'dump', {}, {}, client).catch(() => null)
   ]);
-  const netVals = netRes?.values ?? netRes ?? {};
-  const dhcpVals = dhcpRes?.values ?? dhcpRes ?? {};
   const out: Record<string, NetworkRangeSummary> = {};
 
-  for (const [id, s] of Object.entries<any>(netVals)) {
-    if (s?.['.type'] !== 'interface') continue;
+  for (const [id, s] of Object.entries(netVals)) {
+    if (s['.type'] !== 'interface') continue;
     const raw = typeof s.ipaddr === 'string' ? s.ipaddr : '';
     if (!raw) continue;
-    const [ip, pfx] = raw.split('/');
+    const [ip = '', pfx] = raw.split('/');
     if (!isIpv4(ip)) continue;
-    const mask = pfx ? prefixToMask(Number(pfx)) : (typeof s.netmask === 'string' ? s.netmask : '255.255.255.0');
+    const mask = pfx ? prefixToMask(Number(pfx)) : (typeof s.netmask === 'string' ? s.netmask : DEFAULT_NETMASK);
     out[id] = {
       ip,
       prefix: maskToPrefix(mask),
@@ -258,32 +294,32 @@ export async function loadNetworkRangeMap(client: UbusClient = defaultUbusClient
   }
 
   for (const iface of dumpRes?.interface ?? []) {
-    const name = String(iface?.interface ?? '');
+    const name = iface.interface ?? '';
     if (!name || name === 'loopback' || out[name]) continue;
-    const v4 = iface?.['ipv4-address']?.[0];
-    if (v4?.address && isIpv4(String(v4.address))) {
-      const mask = v4.mask != null ? Number(v4.mask) : 24;
+    const v4 = iface['ipv4-address'][0];
+    if (v4?.address && isIpv4(v4.address)) {
+      const mask = v4.mask ?? 24;
       out[name] = {
-        ip: String(v4.address),
+        ip: v4.address,
         prefix: mask,
-        subnetRange: formatSubnetRange(String(v4.address), mask),
+        subnetRange: formatSubnetRange(v4.address, mask),
         dhcpRange: ''
       };
     }
   }
 
-  for (const [id, d] of Object.entries<any>(dhcpVals)) {
-    if (d?.['.type'] !== 'dhcp' || d.ignore === '1' || d.ignore === 1) continue;
-    const ifaceName = String(d.interface ?? id);
+  for (const [id, d] of Object.entries(dhcpVals)) {
+    if (d['.type'] !== 'dhcp' || d.ignore === '1' || d.ignore === 1) continue;
+    const ifaceName = uciStr(d, 'interface') || id;
     const entry = out[ifaceName];
     if (!entry) continue;
-    entry.dhcpRange = formatDhcpPoolRange(entry.ip, entry.prefix, d.start ?? '100', d.limit ?? '150');
+    entry.dhcpRange = formatDhcpPoolRange(entry.ip, entry.prefix, uciStr(d, 'start') || '100', uciStr(d, 'limit') || '150');
   }
   return out;
 }
 
-function radioBand(radio: any): Band {
-  const cfg = radio?.config ?? {};
+function radioBand(radio: WirelessRadio): Band {
+  const cfg = radio.config;
   const b = String(cfg.band ?? '').toLowerCase();
   if (b.includes('6')) return '6';
   if (b.includes('5')) return '5';
@@ -308,10 +344,11 @@ export const WIRELESS_STATUS_REQS: BatchReq[] = [
   { object: 'network.wireless', method: 'status' },
   { object: 'luci-rpc', method: 'getWirelessDevices' }
 ];
-export function pickWirelessStatus(replies: (BatchResult | undefined)[]): Record<string, any> {
+export function pickWirelessStatus(replies: (BatchResult | undefined)[]): Record<string, WirelessRadio> {
   const [native, luci] = replies;
-  if (native?.ok) return (native.data as Record<string, any>) ?? {};
-  return luci?.ok ? ((luci.data as Record<string, any>) ?? {}) : {};
+  // A malformed reply reads as "no radios", like a failed one.
+  if (native?.ok) return batchReply(native, WirelessStatus, 'network.wireless.status') ?? {};
+  return batchReply(luci, WirelessStatus, 'luci-rpc.getWirelessDevices') ?? {};
 }
 
 export let wifiDiag = '';
@@ -322,12 +359,12 @@ export let wifiAbsent = false;
  * argument (INVALID_ARGUMENT), and calls through /ubus always carry `ubus_rpc_session`, so it fails
  * there every time (verified on 25.12.6); LuCI's `luci-rpc getWirelessDevices` returns the same shape.
  */
-export async function wirelessStatus(client: UbusClient = defaultUbusClient): Promise<Record<string, any>> {
+export async function wirelessStatus(client: UbusClient = defaultUbusClient): Promise<Record<string, WirelessRadio>> {
   try {
-    return (await client.call<any>('network.wireless', 'status')) ?? {};
+    return await callChecked(WirelessStatus, 'network.wireless', 'status', {}, {}, client);
   } catch (e) {
     try {
-      return (await client.call<any>('luci-rpc', 'getWirelessDevices')) ?? {};
+      return await callChecked(WirelessStatus, 'luci-rpc', 'getWirelessDevices', {}, {}, client);
     } catch {
       throw e;
     }
@@ -356,14 +393,15 @@ async function getWirelessAssoc(client: UbusClient = defaultUbusClient): Promise
 
   try {
     const status = await wirelessStatus(client);
-    const absent = !Object.keys(status ?? {}).length;
+    const absent = !Object.keys(status).length;
     if (isLocal) wifiAbsent = absent;
     let aps = 0;
-    for (const radio of Object.values<any>(status ?? {})) {
+    for (const radio of Object.values(status)) {
       const band = radioBand(radio);
-      for (const iface of radio?.interfaces ?? []) {
-        const mode = String(iface?.config?.mode ?? 'ap');
-        const ifname = iface?.ifname || iface?.config?.ifname || iface?.iface;
+      for (const iface of radio.interfaces) {
+        const mode = iface.config.mode ?? 'ap';
+        const alt = (x: unknown) => (typeof x === 'string' ? x : '');
+        const ifname = iface.ifname || alt(iface.config.ifname) || alt(iface.iface);
         if (ifname) wifiIfaces.push(String(ifname));
         if (mode !== 'ap') {
           if (mode === 'sta' && ifname) staIfaces.push(String(ifname));
@@ -393,12 +431,13 @@ async function getWirelessAssoc(client: UbusClient = defaultUbusClient): Promise
   let answered = 0;
   await Promise.all(ifaces.map(async ({ ifname, band }) => {
     try {
-      const r = await client.call<any>('hostapd.' + ifname, 'get_clients');
-      if (!r || typeof r.clients !== 'object') throw new Error('no clients field');
-      const b: Band = band !== '?' ? band : bandFromFreq(num(r?.freq));
-      for (const [mac, c] of Object.entries<any>(r?.clients ?? {})) {
-        if (c?.assoc === false) continue;
-        const dbm = c?.signal != null ? num(c.signal) : undefined;
+      const raw = await client.call<unknown>('hostapd.' + ifname, 'get_clients');
+      if (!raw || typeof (raw as { clients?: unknown }).clients !== 'object') throw new Error(tr('net.noClientsField', 'no clients field'));
+      const r = parseReply(HostapdClients, raw, `hostapd.${ifname}.get_clients`);
+      const b: Band = band !== '?' ? band : bandFromFreq(num(r.freq));
+      for (const [mac, c] of Object.entries(r.clients)) {
+        if (c.assoc === false) continue;
+        const dbm = c.signal;
         map[mac.toUpperCase()] = { band: b, signal: dbm != null ? dbmToBars(dbm) : 3, signalDbm: dbm, ifname };
       }
       answered++;
@@ -407,11 +446,11 @@ async function getWirelessAssoc(client: UbusClient = defaultUbusClient): Promise
       problems.push(`hostapd.${ifname}: ${(e as Error).message}`);
     }
     try {
-      const al = await client.call<any>('iwinfo', 'assoclist', { device: ifname });
-      for (const r of al?.results ?? []) {
-        if (r?.mac) {
+      const al = await callChecked(IwinfoAssoclist, 'iwinfo', 'assoclist', { device: ifname }, {}, client);
+      for (const r of al.results) {
+        if (r.mac) {
           const dbm = num(r.signal);
-          map[String(r.mac).toUpperCase()] = { band, signal: dbmToBars(dbm), signalDbm: dbm || undefined, ifname };
+          map[r.mac.toUpperCase()] = { band, signal: dbmToBars(dbm), signalDbm: dbm || undefined, ifname };
         }
       }
       answered++;
@@ -428,7 +467,7 @@ async function getWirelessAssoc(client: UbusClient = defaultUbusClient): Promise
 /** Kick/disconnect a Wi-Fi client via hostapd.<ifname> del_client. */
 export async function kickWifiClient(ifname: string, mac: string, client: UbusClient = defaultUbusClient): Promise<void> {
   const m = mac.trim().toUpperCase();
-  if (!MAC_RE.test(m)) throw new Error('Invalid MAC address');
+  if (!MAC_RE.test(m)) throw new Error(tr('net.invalidMacAddress', 'Invalid MAC address'));
   // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","hostapd.phy0-ap0","del_client",{"addr":"AA:BB:CC:DD:EE:FF","reason":5,"deauth":true,"ban_time":5000}]}'
   await client.call(`hostapd.${ifname}`, 'del_client', { addr: m, reason: 5, deauth: true, ban_time: 5000 });
 }
@@ -436,17 +475,16 @@ export async function kickWifiClient(ifname: string, mac: string, client: UbusCl
 /** Parse /proc/net/arp so static-IP devices without DHCP leases are still discovered. */
 async function readArpTable(client: UbusClient = defaultUbusClient): Promise<{ entries: ArpEntry[]; ok: boolean }> {
   try {
-    const r = await client.call<{ data?: string }>('file', 'read', { path: '/proc/net/arp' });
-    const data = typeof r?.data === 'string' ? r.data : '';
+    const data = await readFileText('/proc/net/arp', client);
     return { entries: parseArpTable(data), ok: data.trim().length > 0 };
   } catch {
     return { entries: [], ok: false };
   }
 }
 
-function extractDnsmasqDomain(dhcpValues: Record<string, any> | null): string {
-  for (const s of Object.values<any>(dhcpValues ?? {})) {
-    if (s?.['.type'] === 'dnsmasq' && typeof s.domain === 'string' && s.domain.trim()) {
+function extractDnsmasqDomain(dhcpValues: Record<string, UciSection> | null): string {
+  for (const s of Object.values(dhcpValues ?? {})) {
+    if (s['.type'] === 'dnsmasq' && typeof s.domain === 'string' && s.domain.trim()) {
       return s.domain.trim();
     }
   }
@@ -474,13 +512,23 @@ export async function getClients(client: UbusClient = defaultUbusClient): Promis
     )
   ]);
 
-  const hints = batch[0]?.ok ? (batch[0].data as any) : {};
-  const leases = batch[1]?.ok ? (batch[1].data as any) : { dhcp_leases: [] };
-  const devStatus = batch[2]?.ok ? (batch[2].data as any) : null;
-  const ifaceDump = batch[3]?.ok ? (batch[3].data as any) : null;
-  const kernelClients = batch[4]?.ok ? (batch[4].data as KernelClientsData) : null;
-  const firewallValues = !readOnly && batch[5]?.ok ? ((batch[5].data as any)?.values ?? null) : null;
-  const dhcpValues = !readOnly && batch[6]?.ok ? ((batch[6].data as any)?.values ?? null) : null;
+  // A failed or malformed entry degrades to "no data from that source", as before; it never fails the list.
+  const part = <S extends v.GenericSchema>(i: number, schema: S): v.InferOutput<S> | null => {
+    const b = batch[i];
+    if (!b?.ok) return null;
+    try {
+      return parseReply(schema, b.data, `${reqs[i]?.object}.${reqs[i]?.method}`);
+    } catch {
+      return null;
+    }
+  };
+  const hints = part(0, HostHints) ?? {};
+  const leases = part(1, DhcpLeases) ?? { dhcp_leases: [], dhcp6_leases: [] };
+  const devStatus = part(2, DeviceStatusMap);
+  const ifaceDump = part(3, InterfaceDump);
+  const kernelClients = part(4, FluxClients);
+  const firewallValues = readOnly ? null : (part(5, UciConfigReply)?.values ?? null);
+  const dhcpValues = readOnly ? null : (part(6, UciConfigReply)?.values ?? null);
 
   const arp =
     kernelClients?.available && kernelClients.neighbors?.length
@@ -508,18 +556,52 @@ export async function getClients(client: UbusClient = defaultUbusClient): Promis
   });
 }
 
+/**
+ * Is this `network.device status` entry a wired port? Names like eth0/lan1/wan/sfp0 always count;
+ * other names (port1, swp1, ...) count when netifd reports a plain network device with a carrier flag
+ * and the name is not a known virtual/wireless prefix. (UNVERIFIED on hardware: netifd `type`/`devtype` values.)
+ */
+export function isPhysicalPortCandidate(name: string, d: Record<string, unknown> | null | undefined): boolean {
+  if (/^(eth|lan|wan|sfp)/i.test(name)) return true;
+  if (/^(lo$|br-|wlan|phy|ifb|veth|tun|tap|wg|gre|sit|ip6|bond|dummy|teql|pppoe|6in4|vxlan|macvlan|docker)/i.test(name)) return false;
+  const kind = String(d?.type ?? '');
+  const devtype = String(d?.devtype ?? '');
+  if (kind && kind !== 'Network device') return false;
+  if (devtype && devtype !== 'dsa' && devtype !== 'ethernet') return false;
+  return typeof d?.carrier === 'boolean' && typeof d?.macaddr === 'string';
+}
+
+/** Plausible sensor range in millidegrees C (the helper filters too; a reply is not trusted blindly). */
+const TEMP_MIN_MILLI = -40_000;
+const TEMP_MAX_MILLI = 150_000;
+
+/**
+ * Router temperature for the System card: the hottest plausible sensor, in whole °C, or null when
+ * the router reports none. Board-agnostic: any number of thermal zones / hwmon chips, in any order.
+ */
+export function routerTempC(sensors: readonly Pick<ThermalSensor, 'milliC'>[]): number | null {
+  let max: number | null = null;
+  for (const { milliC } of sensors) {
+    if (!Number.isFinite(milliC) || milliC <= TEMP_MIN_MILLI || milliC > TEMP_MAX_MILLI) continue;
+    if (max == null || milliC > max) max = milliC;
+  }
+  return max == null ? null : Math.round(max / 1000);
+}
+
 export async function getHardwareTelemetry(client: UbusClient = defaultUbusClient): Promise<HardwareTelemetry> {
   const ports: PortStatus[] = [];
   let conntrackCount: number | null = null;
   let conntrackMax: number | null = null;
-  let tempC: number | null = null;
 
+  const readFile = (path: string) => callChecked(FileReadReply, 'file', 'read', { path }, {}, client).catch(() => null);
   const [devRes, ctRes, ctMaxRes, tempRes, kernelRes] = await Promise.all([
-    client.call<any>('network.device', 'status').catch(() => ({})),
-    client.call<any>('file', 'read', { path: '/proc/sys/net/netfilter/nf_conntrack_count' }).catch(() => null),
-    client.call<any>('file', 'read', { path: '/proc/sys/net/netfilter/nf_conntrack_max' }).catch(() => null),
-    client.call<any>('file', 'read', { path: '/sys/class/thermal/thermal_zone0/temp' }).catch(() => null),
-    client.call<any>('flux.clients', 'get').catch(() => null)
+    // Not swallowed: a failed read must not look like a router with no ports.
+    callChecked(DeviceStatusMap, 'network.device', 'status', {}, {}, client),
+    readFile('/proc/sys/net/netfilter/nf_conntrack_count'),
+    readFile('/proc/sys/net/netfilter/nf_conntrack_max'),
+    // Not file.read: rpcd checks the symlink-resolved /sys/devices/... path, so /sys/class/* is always denied.
+    callChecked(MonitorThermal, 'flux.monitor', 'thermal', {}, {}, client).catch(() => null),
+    callChecked(FluxClients, 'flux.clients', 'get', {}, {}, client).catch(() => null)
   ]);
 
   const learnedByDev = new Map<string, string[]>();
@@ -534,18 +616,17 @@ export async function getHardwareTelemetry(client: UbusClient = defaultUbusClien
 
   // Internal DSA CPU conduits (e.g. `eth0` when `lan1..4` / `wan` declare `"conduit": "eth0"`) are not physical ports.
   const conduits = new Set<string>();
-  for (const d of Object.values<any>(devRes ?? {})) {
-    if (d?.devtype === 'dsa' && typeof d?.conduit === 'string' && d.conduit) conduits.add(d.conduit);
+  for (const d of Object.values(devRes)) {
+    if (d.devtype === 'dsa' && typeof d.conduit === 'string' && d.conduit) conduits.add(d.conduit);
   }
 
-  for (const [name, d] of Object.entries<any>(devRes ?? {})) {
-    if (!/^(eth|lan|wan|sfp)/i.test(name) || name.includes('.') || conduits.has(name)) continue;
-    const spdStr = String(d?.speed ?? '');
-    const m = spdStr.match(/(\d+)/);
-    const up = typeof d?.carrier === 'boolean' ? d.carrier : !!d?.up;
+  for (const [name, d] of Object.entries(devRes)) {
+    if (!isPhysicalPortCandidate(name, d) || name.includes('.') || conduits.has(name)) continue;
+    const m = (d.speed ?? '').match(/(\d+)/);
+    const up = typeof d.carrier === 'boolean' ? d.carrier : !!d.up;
     const speedMbps = up && m ? Number(m[1]) : null;
-    const mac = typeof d?.macaddr === 'string' && MAC_RE.test(d.macaddr.trim()) ? d.macaddr.trim().toUpperCase() : '';
-    const s = d?.statistics ?? {};
+    const mac = d.macaddr && MAC_RE.test(d.macaddr.trim()) ? d.macaddr.trim().toUpperCase() : '';
+    const s = d.statistics;
     ports.push({
       name,
       up,
@@ -558,18 +639,15 @@ export async function getHardwareTelemetry(client: UbusClient = defaultUbusClien
   }
   ports.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 
-  if (ctRes?.data != null) {
-    const n = parseInt(String(ctRes.data).trim(), 10);
+  if (ctRes?.data) {
+    const n = parseInt(ctRes.data.trim(), 10);
     if (!Number.isNaN(n)) conntrackCount = n;
   }
-  if (ctMaxRes?.data != null) {
-    const n = parseInt(String(ctMaxRes.data).trim(), 10);
+  if (ctMaxRes?.data) {
+    const n = parseInt(ctMaxRes.data.trim(), 10);
     if (!Number.isNaN(n)) conntrackMax = n;
   }
-  if (tempRes?.data != null) {
-    const t = parseInt(String(tempRes.data).trim(), 10);
-    if (!Number.isNaN(t) && t > 0) tempC = t > 1000 ? Math.round(t / 1000) : Math.round(t);
-  }
+  const tempC = routerTempC(tempRes?.sensors ?? []);
 
   return { ports, conntrackCount, conntrackMax, tempC };
 }
@@ -606,7 +684,8 @@ export function formatPortSpeed(speed: number | string | null | undefined): stri
 }
 
 export const bandName: Record<Band, string> = { '5': '5 GHz', '24': '2.4 GHz', '6': '6 GHz', wired: 'Wired', '?': 'Other' };
-export const bandStroke: Record<Band, string> = { '5': '#2563eb', '24': '#f59e0b', '6': '#7c3aed', wired: '#16a34a', '?': '#718096' };
+/** CSS colours per band (tokens in app.css); usable in style and SVG paint attributes, not on a canvas. */
+export const bandStroke: Record<Band, string> = { '5': 'var(--band-5)', '24': 'var(--band-24)', '6': 'var(--band-6)', wired: 'var(--band-wired)', '?': 'var(--band-other)' };
 export const bandClass: Record<Band, string> = { '5': 'b5', '24': 'b24', '6': 'b6', wired: 'bwired', '?': 'bunk' };
 
 // ---- Traffic (per-device byte counters from network.device status) ---------
@@ -615,11 +694,11 @@ export interface DevStat {
   rxBytes: number; txBytes: number;
 }
 export async function getDevices(client: UbusClient = defaultUbusClient): Promise<DevStat[]> {
-  const st = await client.call<any>('network.device', 'status');
+  const st = await callChecked(DeviceStatusMap, 'network.device', 'status', {}, {}, client);
   const out: DevStat[] = [];
-  for (const [name, d] of Object.entries<any>(st ?? {})) {
-    const s = d?.statistics ?? {};
-    out.push({ name, up: !!d?.up, rxBytes: num(s.rx_bytes), txBytes: num(s.tx_bytes) });
+  for (const [name, d] of Object.entries(st)) {
+    const s = d.statistics;
+    out.push({ name, up: !!d.up, rxBytes: num(s.rx_bytes), txBytes: num(s.tx_bytes) });
   }
   return out;
 }
@@ -633,9 +712,9 @@ export async function getDeviceCounters(
   client: UbusClient = defaultUbusClient
 ): Promise<{ rxBytes: number; txBytes: number } | null> {
   if (!name) return null;
-  const d = await client.call<any>('network.device', 'status', { name }, { retries: 0, timeoutMs: 4000 });
-  const s = d?.statistics;
-  if (!s || typeof s !== 'object') return null;
+  const raw = await client.call<unknown>('network.device', 'status', { name }, { retries: 0, timeoutMs: TIMEOUT_MS.deviceStatus });
+  if (!raw || typeof (raw as { statistics?: unknown }).statistics !== 'object') return null;
+  const s = parseReply(DeviceStatus, raw, 'network.device.status').statistics;
   return { rxBytes: num(s.rx_bytes), txBytes: num(s.tx_bytes) };
 }
 
@@ -653,13 +732,12 @@ export interface LogEntry { time: number; priority: number; source: number; msg:
 export const LOG_LEVELS = ['emerg', 'alert', 'crit', 'err', 'warning', 'notice', 'info', 'debug'];
 
 export async function getLog(lines = 200, client: UbusClient = defaultUbusClient): Promise<LogEntry[]> {
-  const r = await client.call<any>('log', 'read', { lines, stream: false, oneshot: true });
-  const arr = Array.isArray(r?.log) ? r.log : [];
-  return arr.map((e: any) => ({
+  const r = await callChecked(LogRead, 'log', 'read', { lines, stream: false, oneshot: true }, {}, client);
+  return r.log.map((e) => ({
     time: num(e.time),
     priority: num(e.priority) & 7,
     source: num(e.source),
-    msg: String(e.msg ?? '')
+    msg: e.msg ?? ''
   }));
 }
 

@@ -38,12 +38,12 @@ export const nav: NavGroup[] = [
   {
     label: 'Network',
     items: [
-      { id: 'hub-wifi', label: 'Wi-Fi & Mesh', icon: 'i-wifi', tone: 'cyan', matches: ['hub-wifi', 'wireless', 'guest', 'iot', 'channels', 'extend', 'apmode', 'mesh'] },
+      { id: 'hub-wifi', label: 'Wi-Fi & Mesh', icon: 'i-wifi', tone: 'cyan', matches: ['hub-wifi', 'wireless', 'wifischedule', 'guest', 'iot', 'channels', 'extend', 'apmode', 'mesh'] },
       { id: 'hub-wan', label: 'Internet (WAN)', icon: 'i-wan', tone: 'good', matches: ['hub-wan', 'wan', 'dualwan', 'ddns', 'ipv6'] },
       { id: 'lan', label: 'Local Network', icon: 'i-lan', tone: 'sky', matches: ['lan'] },
       { id: 'segments', label: 'Network Segments', icon: 'i-switch', tone: 'violet', matches: ['segments'] },
-      { id: 'hub-traffic', label: 'Traffic & QoS', icon: 'i-qos', tone: 'teal', matches: ['hub-traffic', 'traffic', 'speedlog', 'usage', 'qos'] },
-      { id: 'hub-security', label: 'Security & Firewall', icon: 'i-shield', tone: 'warn', matches: ['hub-security', 'aiprotect', 'parental', 'portfwd', 'dmz', 'upnp', 'firewall'] },
+      { id: 'hub-traffic', label: 'Traffic & SQM', icon: 'i-qos', tone: 'teal', matches: ['hub-traffic', 'traffic', 'speedlog', 'usage', 'qos'] },
+      { id: 'hub-security', label: 'Security & Firewall', icon: 'i-shield', tone: 'warn', matches: ['hub-security', 'aiprotect', 'parental', 'portfwd', 'dmz', 'upnp', 'firewall', 'accessmap'] },
       { id: 'beacons', label: 'Beacons', icon: 'i-beacon', tone: 'orange', matches: ['beacons'] },
       { id: 'hub-vpn', label: 'VPN', icon: 'i-vpn', tone: 'fuchsia', matches: ['hub-vpn', 'vpn', 'tailscale'] }
     ]
@@ -53,7 +53,7 @@ export const nav: NavGroup[] = [
     items: [
       { id: 'hub-storage', label: 'Storage & Services', icon: 'i-services', tone: 'rose', matches: ['hub-storage', 'usb', 'services'] },
       { id: 'hub-diag', label: 'Diagnostics & Logs', icon: 'i-diag', tone: 'lime', matches: ['hub-diag', 'doctor', 'health', 'diag', 'log'] },
-      { id: 'hub-system', label: 'System & Admin', icon: 'i-admin', tone: 'slate', matches: ['hub-system', 'firmware', 'software', 'admin', 'leds', 'wizard'] }
+      { id: 'hub-system', label: 'System & Admin', icon: 'i-admin', tone: 'slate', matches: ['hub-system', 'firmware', 'software', 'admin', 'alerts', 'history', 'leds', 'wizard'] }
     ]
   }
 ];
@@ -65,6 +65,7 @@ export const HUBS: Record<string, { title: string; tabs: HubTab[] }> = {
     title: 'Wi-Fi & Mesh',
     tabs: [
       { id: 'wireless', label: 'Main Wi-Fi' },
+      { id: 'wifischedule', label: 'Wi-Fi Schedule' },
       { id: 'guest', label: 'Guest Wi-Fi' },
       { id: 'iot', label: 'IoT Wi-Fi' },
       { id: 'channels', label: 'Channel Scanner' },
@@ -83,12 +84,12 @@ export const HUBS: Record<string, { title: string; tabs: HubTab[] }> = {
     ]
   },
   'hub-traffic': {
-    title: 'Traffic & QoS',
+    title: 'Traffic & SQM',
     tabs: [
       { id: 'traffic', label: 'Live Monitor' },
       { id: 'speedlog', label: 'Speed & Uptime' },
       { id: 'usage', label: 'Usage History' },
-      { id: 'qos', label: 'Smart Queue (QoS)' }
+      { id: 'qos', label: 'SQM' }
     ]
   },
   'hub-security': {
@@ -99,7 +100,8 @@ export const HUBS: Record<string, { title: string; tabs: HubTab[] }> = {
       { id: 'portfwd', label: 'Port Forwarding' },
       { id: 'dmz', label: 'DMZ' },
       { id: 'upnp', label: 'UPnP' },
-      { id: 'firewall', label: 'Firewall & Offload' }
+      { id: 'firewall', label: 'Firewall & Offload' },
+      { id: 'accessmap', label: 'Access Map' }
     ]
   },
   'hub-vpn': {
@@ -131,6 +133,8 @@ export const HUBS: Record<string, { title: string; tabs: HubTab[] }> = {
       { id: 'firmware', label: 'Firmware & Backup' },
       { id: 'software', label: 'Software' },
       { id: 'admin', label: 'Administration' },
+      { id: 'alerts', label: 'Alerts' },
+      { id: 'history', label: 'Change History' },
       { id: 'leds', label: 'LED Config' },
       { id: 'wizard', label: 'Setup Wizard' }
     ]
@@ -150,6 +154,7 @@ export const QUICK_PAGES: QuickPage[] = [
   { id: 'wizard', label: 'Guided Setup Wizard', pageTitle: 'Setup Wizard', icon: 'i-check', cat: 'Home' },
   { id: 'devices', label: 'Devices', pageTitle: 'Connected & Known Devices', icon: 'i-clients', cat: 'Home' },
   { id: 'wireless', label: 'Wireless (Wi-Fi)', pageTitle: 'Main Wi-Fi', icon: 'i-wifi', cat: 'Wi-Fi' },
+  { id: 'wifischedule', label: 'Wi-Fi Schedule', pageTitle: 'Wi-Fi Schedule', icon: 'i-wifi', cat: 'Wi-Fi' },
   { id: 'guest', label: 'Guest Wi-Fi', icon: 'i-guest', cat: 'Wi-Fi' },
   { id: 'iot', label: 'IoT Wi-Fi', icon: 'i-cpu', cat: 'Wi-Fi' },
   { id: 'channels', label: 'Wi-Fi Channel Scanner', pageTitle: 'Channel Scanner', icon: 'i-wifi', cat: 'Wi-Fi' },
@@ -166,13 +171,14 @@ export const QUICK_PAGES: QuickPage[] = [
   { id: 'traffic', label: 'Traffic Monitor', pageTitle: 'Live Traffic Monitor', icon: 'i-qos', cat: 'Traffic' },
   { id: 'speedlog', label: 'Internet Speed & Downtime Log', pageTitle: 'Speed & Uptime', icon: 'i-qos', cat: 'Traffic' },
   { id: 'usage', label: 'Usage History', icon: 'i-qos', cat: 'Traffic' },
-  { id: 'qos', label: 'QoS (Smart Queue)', pageTitle: 'Smart Queue (QoS)', icon: 'i-qos', cat: 'Traffic' },
+  { id: 'qos', label: 'SQM (Smart Queue)', pageTitle: 'SQM (Smart Queue)', icon: 'i-qos', cat: 'Traffic' },
   { id: 'aiprotect', label: 'Network Protection (Adblock)', pageTitle: 'Protection & Adblock', icon: 'i-shield', cat: 'Security' },
   { id: 'parental', label: 'Parental Controls', icon: 'i-kids', cat: 'Security' },
   { id: 'portfwd', label: 'Port Forwarding', icon: 'i-port', cat: 'Security' },
   { id: 'dmz', label: 'DMZ', icon: 'i-port', cat: 'Security' },
   { id: 'upnp', label: 'UPnP', icon: 'i-port', cat: 'Security' },
   { id: 'firewall', label: 'Firewall & Flow Offload', pageTitle: 'Firewall & Offload', icon: 'i-fire', cat: 'Security' },
+  { id: 'accessmap', label: 'Access Map (who can reach what)', pageTitle: 'Access Map', icon: 'i-fire', cat: 'Security' },
   { id: 'vpn', label: 'VPN (WireGuard & OpenVPN)', pageTitle: 'WireGuard & OpenVPN', icon: 'i-vpn', cat: 'VPN' },
   { id: 'tailscale', label: 'Tailscale', icon: 'i-vpn', cat: 'VPN' },
   { id: 'usb', label: 'USB Storage & Sharing', pageTitle: 'USB Storage', icon: 'i-pkg', cat: 'Storage' },
@@ -183,6 +189,8 @@ export const QUICK_PAGES: QuickPage[] = [
   { id: 'firmware', label: 'Firmware, Backup & Reset', pageTitle: 'Firmware & Backup', icon: 'i-power', cat: 'System' },
   { id: 'software', label: 'Software & Packages', pageTitle: 'Software & Flux Updates', icon: 'i-pkg', cat: 'System' },
   { id: 'admin', label: 'Administration (Clock / SSH / Reboot)', pageTitle: 'Administration', icon: 'i-admin', cat: 'System' },
+  { id: 'alerts', label: 'Alerts (ntfy & Telegram)', pageTitle: 'Alerts', icon: 'i-bell', cat: 'System' },
+  { id: 'history', label: 'Change History & Undo', pageTitle: 'Change History', icon: 'i-log', cat: 'System' },
   { id: 'leds', label: 'LED Configuration (Night Mode / Triggers)', pageTitle: 'LED Config', icon: 'i-admin', cat: 'System' },
   { id: 'log', label: 'System & Kernel Logs', pageTitle: 'System Log', icon: 'i-log', cat: 'System' }
 ];
@@ -215,7 +223,7 @@ const QUICK_BY_ID: Record<string, QuickPage> = Object.fromEntries(QUICK_PAGES.ma
 
 /** Resolve semantic icon tone matching Overview & Sidebar for any route/tab id. */
 export function navToneFor(id: string): NavTone {
-  if (id in PAGE_TONES) return PAGE_TONES[id];
+  if (id in PAGE_TONES) return PAGE_TONES[id]!; // key presence checked above
   for (const g of nav) {
     const hit = g.items.find((it) => it.id === id || it.matches?.includes(id));
     if (hit?.tone) return hit.tone;
@@ -256,7 +264,7 @@ const TAB_TO_HUB: Record<string, string> = Object.fromEntries(
 /** Resolve a bare Hub tab route (e.g. "wireless") to its parent Hub route ("hub-wifi", "wireless"). */
 export function resolveRoute(id: string, tab = ''): { id: string; tab: string } {
   if (!tab && id in TAB_TO_HUB) {
-    return { id: TAB_TO_HUB[id], tab: id };
+    return { id: TAB_TO_HUB[id]!, tab: id }; // key presence checked above
   }
   return { id, tab };
 }
@@ -292,7 +300,7 @@ export const GATEWAY_ONLY_PAGES: Record<string, string> = {
   segments: 'Network segments (VLANs) are created on the Gateway; this access point only carries them.',
   dualwan: 'Internet connections are handled by the Gateway.',
   ddns: 'Dynamic DNS runs on the Gateway, which holds the internet connection.',
-  qos: 'Smart Queue runs on the Gateway, where the internet connection is.',
+  qos: 'SQM runs on the Gateway, where the internet connection is.',
   portfwd: 'Port forwarding is done by the Gateway, which faces the internet.',
   dmz: 'DMZ is set on the Gateway, which faces the internet.',
   upnp: 'UPnP runs on the Gateway, which faces the internet.',

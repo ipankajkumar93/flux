@@ -7,22 +7,46 @@
   "author": "Pankaj Kumar (https://pankaj.xyz)",
   "license": "GPL-3.0-or-later",
   "homepage": "https://github.com/ipankajkumar93/flux",
-  "repository": { "type": "git", "url": "https://github.com/ipankajkumar93/flux" },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ipankajkumar93/flux"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "build:gz": "vite build && node scripts/gzip-dist.mjs",
+    "build:gz": "vite build && node scripts/gzip-dist.mjs && node scripts/check-budget.mjs",
     "build:demo": "VITE_MOCK=true vite build --outDir dist-demo",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json",
-    "test": "node scripts/run-tests.mjs"
+    "test": "node scripts/run-tests.mjs",
+    "i18n:extract": "node scripts/i18n-extract.mjs",
+    "lint": "eslint",
+    "lint:changed": "node scripts/lint-changed.mjs",
+    "format:check": "prettier --check",
+    "coverage": "c8 --include 'src/**' --exclude 'src/lib/mockUbus.ts' --reporter text-summary --reporter json-summary --reporter lcov --reports-dir coverage node --enable-source-maps --import ./scripts/ts-resolve.mjs --test 'tests/*.test.ts' && node scripts/coverage-gate.mjs",
+    "e2e": "npm run build:demo && playwright test"
   },
   "devDependencies": {
-    "@sveltejs/vite-plugin-svelte": "^4.0.0",
-    "@types/node": "^22.20.5",
-    "svelte": "^5.2.0",
-    "svelte-check": "^4.0.0",
-    "typescript": "^5.6.0",
-    "vite": "^5.4.0"
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.1",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@types/node": "^22.20.8",
+    "c8": "^12.0.0",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "eslint-plugin-svelte": "^3.24.1",
+    "fast-check": "^5.0.1",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.3",
+    "prettier-plugin-svelte": "^4.2.0",
+    "svelte": "^5.61.0",
+    "svelte-check": "^4.8.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.76.0",
+    "vite": "^8.4.3"
+  },
+  "dependencies": {
+    "valibot": "1.6.0"
   }
 }

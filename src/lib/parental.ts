@@ -2,6 +2,7 @@
 // (supporting overnight schedules, e.g. 21:00 -> 07:00) in /etc/config/firewall of the router that
 // forwards the device's traffic (see lib/controlPlacement.ts for which router that is).
 import { defaultUbusClient, firewallApply, type UbusClient } from './ubus';
+import { getUciConfig } from './schemas';
 import { internetRule, loadUpstreamZone } from './controlPlacement';
 
 export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -29,12 +30,11 @@ export interface ParentalRule {
 }
 
 export async function loadParental(client: UbusClient = defaultUbusClient): Promise<Record<string, ParentalRule>> {
-  const r = await client.uciGet('firewall');
-  const values = r?.values ?? r ?? {};
+  const values = await getUciConfig('firewall', client);
   const map: Record<string, ParentalRule> = {};
   const sawPart2 = new Set<string>();
 
-  for (const [id, s] of Object.entries<any>(values)) {
+  for (const [id, s] of Object.entries(values)) {
     if (s?.['.type'] !== 'rule') continue;
     const name = String(s.name ?? '');
     if (!name.startsWith('Parental')) continue;
@@ -81,8 +81,10 @@ export async function loadParental(client: UbusClient = defaultUbusClient): Prom
 }
 
 async function clearRuleIds(ids: string[], client: UbusClient) {
-  // rpcd answers NOT_FOUND for a rule someone already removed; that is the state we want.
-  for (const id of ids) await client.uciDelete('firewall', id).catch(() => {});
+  // Delete only rules that still exist (someone may have removed one already) and let any real
+  // failure stop the change: swallowing it used to add the new rules next to the old ones (C-67).
+  const present = await getUciConfig('firewall', client);
+  for (const id of ids) if (id in present) await client.uciDelete('firewall', id);
 }
 
 export async function pauseDevice(
@@ -100,17 +102,20 @@ export async function scheduleDevice(
 ): Promise<void> {
   const dest = await loadUpstreamZone(client);
   await clearRuleIds(existingScheduleIds, client);
-  const wk = days.length && days.length < 7 ? { weekdays: days.join(' ') } : {};
-  // An overnight window (e.g. 22:00 -> 07:00) is two rules: 22:00-23:59:59 and 00:00-07:00.
+  const limited = days.length > 0 && days.length < 7;
+  const nextDay = (d: string) => WEEKDAYS[(WEEKDAYS.indexOf(d) + 1) % WEEKDAYS.length] ?? d;
+  const wkOf = (list: string[]) => (limited ? { weekdays: list.join(' ') } : {});
+  // An overnight window (e.g. 22:00 -> 07:00) is two rules: 22:00-23:59:59 on the chosen days and
+  // 00:00-07:00 on the FOLLOWING days (C-61: Mon-Fri evenings end on Tue-Sat mornings).
   const windows = from > to
     ? [
-        { label: `Parental: ${name}`, start: from, stop: '23:59:59' },
-        { label: `Parental: ${name} (part 2)`, start: '00:00:00', stop: to }
+        { label: `Parental: ${name}`, start: from, stop: '23:59:59', wk: wkOf(days) },
+        { label: `Parental: ${name} (part 2)`, start: '00:00:00', stop: to, wk: wkOf(days.map(nextDay)) }
       ]
-    : [{ label: `Parental: ${name}`, start: from, stop: to }];
+    : [{ label: `Parental: ${name}`, start: from, stop: to, wk: wkOf(days) }];
   for (const w of windows) {
     await client.uciAdd('firewall', 'rule', undefined, {
-      ...internetRule(w.label, mac, dest), start_time: w.start, stop_time: w.stop, ...wk
+      ...internetRule(w.label, mac, dest), start_time: w.start, stop_time: w.stop, ...w.wk
     });
   }
   await firewallApply(false, 120, client);

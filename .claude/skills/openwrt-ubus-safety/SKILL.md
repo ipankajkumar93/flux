@@ -1,42 +1,46 @@
 ---
 name: openwrt-ubus-safety
 description: >-
-  OpenWrt ubus, rpcd ACL, UCI staging, anti-lockout rollback, and validation rules.
-  Use whenever modifying backend RPC modules (src/lib/*), ubus session/error handling,
-  UCI config read/write logic, validation rules, or openwrt/files/usr/share/rpcd/acl.d/flux.json.
+  Rules for Flux backend code that talks to the router: ubus calls and sessions, UCI
+  read/stage/commit/apply, apply-with-rollback and management-path protection, validation rules,
+  rpcd shell helpers, and the rpcd ACL (openwrt/files/usr/share/rpcd/acl.d/flux.json). Use when
+  editing src/lib/* backend modules, openwrt/ rpcd scripts, or ACLs.
 ---
 
-# OpenWrt Backend, UCI & Anti-Lockout Safety
+# ubus / UCI / ACL safety
 
-Apply these rules (`AGENTS.md` §3–§5) to every change touching router state or `ubus` calls.
+Baseline: `openwrt-ui-quality` (security checklist in `references/security.md`, shared modules in
+`references/architecture.md`). This skill adds only backend mechanics.
 
-## 1. Transport, Staging & Service Reloads
-- Use native `ubus`/UCI calls (`uci`, `network`, `network.interface`, `network.wireless`, `iwinfo`, `system`, `rc`) instead of `file.exec`.
-- Never build shell strings from user input or request generic `exec` / wildcard ACLs.
-- Follow **Stage → Check Concurrent Edits → Validate → Commit → Apply** strictly:
-  - Call `uci changes` before staging; surface third-party (e.g. LuCI) pending edits instead of silently committing them.
-  - Re-read target UCI sections immediately before read-modify-write.
-  - Reload only affected services (`network`, `wireless`, `firewall`, `dnsmasq`), never blanket restarts.
-- Treat every `ubus` reply as untrusted: handle missing fields, `UBUS_STATUS_*` codes, timeouts, and partial failures.
-- Authenticate via `session login` and send `ubus_rpc_session` on all calls (`00000000000000000000000000000000` is strictly for login). On `UBUS_STATUS_PERMISSION_DENIED`, trigger re-authentication rather than blind retries (`src/lib/ubus.ts`).
+## 1. Calls
+- Native ubus/UCI (`uci`, `network.interface`, `network.wireless`, `iwinfo`, `system`, `rc`) over
+  `file.exec`. Never shell strings from input. No `exec` or wildcard ACLs.
+- Every call goes through `src/lib/ubus.ts`. Treat replies as untrusted: missing fields,
+  `UBUS_STATUS_*` codes, timeouts, partial batch failures.
+- Session: `session login`, then `ubus_rpc_session` on every call. `PERMISSION_DENIED` → re-auth, not retry.
+- Never invent an object, method, parameter, section or option. Confirm on 25.12+ or mark `UNVERIFIED` and stop.
 
-## 2. Strict Validation (UI + Backend Rules)
-Validate before staging or applying (`src/lib/validate.ts`):
-- UCI section names: `[a-z0-9_]` only.
-- Interface / device names: max 15 chars (`IFNAMSIZ`).
-- VLAN ID: integer `1–4094`; prevent duplicate VLAN IDs / overlapping subnets.
-- SSID: `1–32` UTF-8 bytes; avoid breaking duplicates.
-- WPA PSK: `8–63` printable ASCII chars or `64` hex chars.
-- IPv4 / IPv6 / CIDR / netmask / MAC: valid syntax and subnet consistency.
+## 2. UCI lifecycle: stage → check → validate → commit → apply
+- `uci changes` before staging. Surface other sessions' (LuCI's) pending edits via
+  `uciTx.getExternalConflictWarning`. Never commit them silently.
+- Re-read the section immediately before a read-modify-write.
+- Validate with `src/lib/validate.ts` before staging. Enforce router-protecting rules in the lib,
+  not only in the UI.
+- Reload only the affected service (`network`, `wireless`, `firewall`, `dnsmasq`), never a blanket restart.
 
-## 3. Mandatory Anti-Lockout & Rollback
-For **any** change to `network`, `wireless`, `firewall`, `dhcp`, `uhttpd`, or `rpcd`:
-1. Use apply-with-rollback (`uci apply` with `rollback: true` + timeout) and call `uci confirm` only after re-establishing contact (`src/lib/confirm.ts`). Verify exact parameter names on the target release.
-2. Detect the active management path (interface/IP/zone/radio carrying the current session).
-3. Block zero-management states (e.g., deleting all LAN access) and require explicit extra confirmation before changing LAN IP, removing the last LAN interface, switching the management zone, disabling the active management radio/SSID, or modifying bridge/VLAN ports in use.
-4. Surface a before/after UCI diff of staged changes prior to apply.
+## 3. Anti-lockout (configs in `uciTx.RISKY_CONFIGS`: network, wireless, firewall, dhcp, uhttpd, rpcd)
+1. Show the before/after diff (`fetchPendingDiffs`) before applying.
+2. Apply via `applyPendingChanges` (`uci apply` with `rollback: true` + timeout). Call `uci confirm`
+   only after contact is re-established (`confirm.ts`). Verify parameter names on the target release.
+3. `mgmtGuard.ts`: block zero-management states. Extra-confirm LAN IP changes, removing the last LAN,
+   changing the management zone, disabling the admin's radio/SSID, and bridge/VLAN ports in use.
+4. The UI detects failure after apply (probe) and shows rolled back / failed honestly.
 
-## 4. Least-Privilege `rpcd` ACLs & Secrets
-- Maintain strict allow-lists in `openwrt/files/usr/share/rpcd/acl.d/flux.json` for both `flux` and `flux-readonly` (dashboards/status/logs only; no credential configs like `wireless` keys, PPPoE passwords, or WireGuard private keys).
-- Never log or expose passwords, PSKs, or `ubus_rpc_session` tokens. Mask PSKs by default.
-- Verify any ACL change with `scripts/acl-probe.sh <container>` (allow + deny probes) on target OpenWrt rootfs images.
+## 4. ACLs
+- `flux.json` holds both `flux` and `flux-readonly`. Add only what is used, and justify each grant.
+  Readonly never gets credential configs (wireless keys, PPPoE, WireGuard private keys).
+- Verify with `scripts/acl-probe.sh <container>` (allow + deny).
+
+## 5. Mock parity
+Every new or changed ubus method, UCI section/option or `file.*` path gets matching stateful
+behavior in `src/lib/mockUbus.ts` and `tests/helpers/mockRouter.ts`, with real error codes (`flux-testing`).

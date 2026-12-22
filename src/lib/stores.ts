@@ -2,6 +2,7 @@ import { derived, get, writable } from 'svelte/store';
 import { guardNavigation, hasUnsavedChanges } from './unsaved';
 import { pageMetaFor, resolveRoute } from './nav';
 import type { DeviceKind } from './clients';
+import { splitHandoff } from './handoff';
 
 // ---- Theme (light default, dark = Merlin look) -----------------------------
 export type Theme = 'light' | 'dark';
@@ -59,7 +60,8 @@ export const rebootingState = writable<{ active: boolean; startedAt: number; rea
 // ---- Hash routing (#screen-id or #screen-id/tab) ---------------------------
 function parseHash(): { id: string; tab: string } {
   try {
-    const raw = (location.hash || '').replace(/^#/, '');
+    // This module loads before ubus.ts strips a session hand-off from the fragment.
+    const raw = splitHandoff(location.hash || '').hash.replace(/^#/, '');
     if (!raw) return { id: 'map', tab: '' };
     const [id, tab = ''] = raw.split('/');
     return resolveRoute(id || 'map', tab);
@@ -77,7 +79,6 @@ export const pageMeta = derived([route, routeTab], ([r, t]) => pageMetaFor(r, t)
 let curRoute = init.id;
 let curTab = init.tab;
 let curHash = init.tab ? `${init.id}/${init.tab}` : init.id;
-let expectedReboundHash: string | null = null;
 
 /** Page to return to after signing in to a router from elsewhere (see openManageForSignIn below). */
 export interface SignInReturn { ip: string; route: string; tab: string }
@@ -92,7 +93,6 @@ function commitGo(id: string, tab = '') {
   curHash = nextHash;
   try {
     if (location.hash.replace(/^#/, '') !== nextHash) {
-      expectedReboundHash = nextHash;
       location.hash = nextHash;
     }
   } catch { /* ignore */ }
@@ -104,16 +104,11 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
   window.addEventListener('hashchange', () => {
     const p = parseHash();
     const nextHash = p.tab ? `${p.id}/${p.tab}` : p.id;
-    if (expectedReboundHash !== null && nextHash === expectedReboundHash) {
-      expectedReboundHash = null;
-      return;
-    }
-    expectedReboundHash = null;
+    // Also ignores the echo of Flux setting the hash itself (commitGo, or putting it back below).
     if (nextHash === curHash) return;
     if (hasUnsavedChanges()) {
       const revertHash = curHash;
       try {
-        expectedReboundHash = revertHash;
         location.hash = revertHash;
       } catch { /* ignore */ }
       guardNavigation(() => commitGo(p.id, p.tab));

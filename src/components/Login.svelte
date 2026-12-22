@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   import { onMount, onDestroy, tick } from 'svelte';
   import Icon from './Icon.svelte';
   import { login, UbusError } from '../lib/ubus';
   import { theme, toggleTheme } from '../lib/stores';
+  import { clearLoginBackoff, readBackoff, recordLoginFailure, remainingSeconds } from '../lib/loginBackoff';
 
   const version = __APP_VERSION__;
 
@@ -13,17 +15,46 @@
   let showPw = false;
   let pwEl: HTMLInputElement | undefined;
   let formEl: HTMLFormElement | undefined;
+  let waitSec = 0;
+  let waitTimer: ReturnType<typeof setInterval> | null = null;
+
+  function stopWaitTimer() {
+    if (waitTimer) {
+      clearInterval(waitTimer);
+      waitTimer = null;
+    }
+  }
+
+  function syncBackoff() {
+    const st = readBackoff();
+    waitSec = remainingSeconds(st);
+    stopWaitTimer();
+    if (waitSec > 0) {
+      waitTimer = setInterval(() => {
+        waitSec = remainingSeconds(readBackoff());
+        if (waitSec <= 0) stopWaitTimer();
+      }, 500);
+    }
+  }
 
   async function submit(e?: Event) {
     e?.preventDefault();
-    if (busy) return;
+    if (busy || waitSec > 0) return;
     busy = true;
     error = '';
     try {
       await login(username.trim() || 'root', password);
+      clearLoginBackoff();
+      waitSec = 0;
+      stopWaitTimer();
     } catch (err) {
-      if (err instanceof UbusError && err.code === 6) error = 'Wrong username or password.';
-      else error = 'Could not reach the router. Check the connection and try again.';
+      if (err instanceof UbusError && err.code === 6) {
+        recordLoginFailure();
+        syncBackoff();
+        error = tr('login.wrongUsernameOrPassword', 'Wrong username or password.');
+      } else {
+        error = tr('login.couldNotReachTheRouter', 'Could not reach the router. Check the connection and try again.');
+      }
     } finally {
       busy = false;
     }
@@ -51,12 +82,17 @@
   }
 
   onMount(() => {
+    syncBackoff();
     window.addEventListener('keydown', onGlobalKey);
     void tick().then(() => pwEl?.focus({ preventScroll: true }));
-    return () => window.removeEventListener('keydown', onGlobalKey);
+    return () => {
+      stopWaitTimer();
+      window.removeEventListener('keydown', onGlobalKey);
+    };
   });
 
   onDestroy(() => {
+    stopWaitTimer();
     if (typeof window !== 'undefined') window.removeEventListener('keydown', onGlobalKey);
   });
 </script>
@@ -69,36 +105,36 @@
       <div class="auth-brand">
         <span class="logo"><Icon name="i-flux" size={28} /></span>
         <span class="auth-brand-txt">
-          <b>Flux</b>
-          <small>OpenWrt UI</small>
+          <b>{tr('login.flux', 'Flux')}</b>
+          <small>{tr('login.openwrtUi', 'OpenWrt UI')}</small>
         </span>
       </div>
-      <h2>Your router,<br />simplified.</h2>
-      <p>Full OpenWrt control in a clean, fast interface built for everyday use.</p>
+      <h2>{tr('login.yourRouter', 'Your router,')}<br />{tr('login.simplified', 'simplified.')}</h2>
+      <p>{tr('login.fullOpenwrtControlInA', 'Full OpenWrt control in a clean, fast interface built for everyday use.')}</p>
       <ul class="auth-points">
         <li>
           <span class="auth-point-ic" aria-hidden="true"><Icon name="i-shield" size={16} /></span>
-          <span>Signs in with your existing router account</span>
+          <span>{tr('login.signsInWithYourExisting', 'Signs in with your existing router account')}</span>
         </li>
         <li>
           <span class="auth-point-ic" aria-hidden="true"><Icon name="i-lock" size={16} /></span>
-          <span>Runs entirely on-device — nothing leaves your LAN</span>
+          <span>{tr('login.runsEntirelyOnDeviceNothing', 'Runs entirely on-device — nothing leaves your LAN')}</span>
         </li>
         <li>
           <span class="auth-point-ic" aria-hidden="true"><Icon name="i-beacon" size={16} /></span>
-          <span><b>Beacons:</b> Entire AP fleet control from your Gateway</span>
+          <span><b>{tr('login.beacons', 'Beacons:')}</b> {tr('login.entireApFleetControlFrom', 'Entire AP fleet control from your Gateway')}</span>
         </li>
         <li>
           <span class="auth-point-ic" aria-hidden="true"><Icon name="i-check" size={16} /></span>
-          <span>Full rollback safety; LuCI stays untouched</span>
+          <span>{tr('login.fullRollbackSafetyLuciStays', 'Full rollback safety; LuCI stays untouched')}</span>
         </li>
       </ul>
       <div class="auth-pills">
-        <span>Beacons Fleet</span>
-        <span>Wi-Fi &amp; Mesh</span>
-        <span>Segments</span>
-        <span>Firewall</span>
-        <span>QoS</span>
+        <span>{tr('login.beaconsFleet', 'Beacons Fleet')}</span>
+        <span>{tr('login.wiFiMesh', 'Wi-Fi & Mesh')}</span>
+        <span>{tr('login.segments', 'Segments')}</span>
+        <span>{tr('login.firewall', 'Firewall')}</span>
+        <span>{tr('login.sqm', 'SQM')}</span>
       </div>
     </div>
   </aside>
@@ -109,7 +145,7 @@
       class="auth-theme"
       type="button"
       on:click={toggleTheme}
-      aria-label={$theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+      aria-label={$theme === 'dark' ? tr('login.switchToLightTheme', 'Switch to light theme') : tr('login.switchToDarkTheme', 'Switch to dark theme')}
     >
       <Icon name={$theme === 'dark' ? 'i-sun' : 'i-moon'} size={17} />
     </button>
@@ -117,16 +153,23 @@
     <form bind:this={formEl} class="auth-card" on:submit|preventDefault={submit} novalidate>
       <div class="auth-card-head">
         <span class="logo logo-lg"><Icon name="i-flux" size={34} /></span>
-        <div class="auth-mobile-brand">Flux · OpenWrt UI</div>
-        <h1>Sign in</h1>
-        <p>Use your router's admin credentials to continue.</p>
+        <div class="auth-mobile-brand">{tr('login.fluxOpenwrtUi', 'Flux · OpenWrt UI')}</div>
+        <h1>{tr('common.signIn', 'Sign in')}</h1>
+        <p>{tr('login.useYourRouterSAdmin', 'Use your router\'s admin credentials to continue.')}</p>
       </div>
 
-      {#if error}
-        <div class="login-err" role="alert">{error}</div>
+      {#if error || waitSec > 0}
+        <!-- The alert is announced once; the ticking countdown is visual only (it would re-announce every second). -->
+        <div class="login-err" role="alert">
+          {error || tr('login.tooManyAttempts', 'Too many failed attempts.')}
+          {#if waitSec > 0}
+            <span aria-hidden="true">{tr('login.retryIn', 'Try again in {sec}s.', { sec: waitSec })}</span>
+            <span class="sr-only">{tr('login.retrySoon', 'Sign in is paused for a few seconds.')}</span>
+          {/if}
+        </div>
       {/if}
 
-      <label for="u">Username</label>
+      <label for="u">{tr('common.username', 'Username')}</label>
       <div class="field">
         <Icon name="i-user" size={17} />
         <input
@@ -140,7 +183,7 @@
         />
       </div>
 
-      <label for="p">Password</label>
+      <label for="p">{tr('common.password', 'Password')}</label>
       <div class="field">
         <Icon name="i-lock" size={17} />
         {#if showPw}
@@ -150,7 +193,7 @@
             type="text"
             bind:value={password}
             autocomplete="current-password"
-            placeholder="Leave empty if no password is set"
+            placeholder={tr('login.leaveEmptyIfNoPassword', 'Leave empty if no password is set')}
           />
         {:else}
           <input
@@ -159,14 +202,14 @@
             type="password"
             bind:value={password}
             autocomplete="current-password"
-            placeholder="Leave empty if no password is set"
+            placeholder={tr('login.leaveEmptyIfNoPassword', 'Leave empty if no password is set')}
           />
         {/if}
         <button
           class="field-btn"
           type="button"
           on:click={toggleShowPw}
-          aria-label={showPw ? 'Hide password' : 'Show password'}
+          aria-label={showPw ? tr('login.hidePassword', 'Hide password') : tr('login.showPassword', 'Show password')}
           aria-pressed={showPw}
           tabindex="-1"
         >
@@ -174,15 +217,17 @@
         </button>
       </div>
 
-      <button class="btn primary auth-submit" type="submit" disabled={busy}>
+      <button class="btn primary auth-submit" type="submit" disabled={busy || waitSec > 0}>
         {#if busy}
-          <span class="spin" aria-hidden="true"></span> Signing in…
+          <span class="spin" aria-hidden="true"></span> {tr('common.signingIn', 'Signing in…')}
+        {:else if waitSec > 0}
+          {tr('login.waitButton', 'Wait {sec}s', { sec: waitSec })}
         {:else}
-          Sign in
+          {tr('common.signIn', 'Sign in')}
         {/if}
       </button>
 
-      <p class="auth-foot">Press <kbd>Enter</kbd> to sign in · Flux {version}</p>
+      <p class="auth-foot">{tr('common.press', 'Press')} <kbd>{tr('login.enter', 'Enter')}</kbd> {tr('login.toSignInFlux', 'to sign in · Flux {version}', { version })}</p>
     </form>
   </main>
 </div>

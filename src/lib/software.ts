@@ -1,10 +1,15 @@
 // Package + firmware + storage space + install/remove/upgrade via apk (OpenWrt 25.12+).
-import { defaultUbusClient, type UbusClient } from './ubus';
+import { tr } from './i18n';
+import { defaultUbusClient, UbusError, type UbusClient } from './ubus';
 import { isPkgName } from './validate';
+import { execFile } from './exec';
+import { BoardInfo, SystemInfo, callChecked } from './schemas';
+import { t } from './i18n';
 import { GATEWAY_ONLY_PAGES } from './nav';
+import { errorText } from './errors';
 
 export interface FwInfo { firmware: string; kernel: string; target: string; }
-export interface Pkg { name: string; version: string; installed: boolean; notable?: NotableApp; }
+export interface Pkg { name: string; version: string; installed: boolean; notable?: NotableApp | undefined; }
 export interface NotableApp { id: string; label: string; screen?: string; hint: string; pkg: string; }
 
 export interface SoftwareList {
@@ -16,7 +21,7 @@ export interface SoftwareList {
 }
 
 export const FEATURE_APPS: NotableApp[] = [
-  { id: 'sqm', pkg: 'sqm-scripts', label: 'Smart Queue (SQM)', screen: 'qos', hint: 'Eliminate bufferbloat & lag during downloads.' },
+  { id: 'sqm', pkg: 'sqm-scripts', label: 'SQM (Smart Queue)', screen: 'qos', hint: 'Eliminate bufferbloat & lag during downloads.' },
   { id: 'ddns', pkg: 'ddns-scripts', label: 'Dynamic DNS', screen: 'ddns', hint: 'Reach your home by hostname when IP changes.' },
   { id: 'upnp', pkg: 'miniupnpd-nftables', label: 'UPnP', screen: 'upnp', hint: 'Automatic port mapping for consoles & apps.' },
   { id: 'dualwan', pkg: 'mwan3', label: 'Dual WAN', screen: 'dualwan', hint: 'Failover or load balancing across two ISPs.' },
@@ -42,7 +47,7 @@ export function featureAppsFor(adoptedAp: boolean): NotableApp[] {
   return adoptedAp ? FEATURE_APPS.filter((a) => !(a.screen && GATEWAY_ONLY_PAGES[a.screen])) : FEATURE_APPS;
 }
 
-const NOTABLE_MAP: Record<string, NotableApp> = Object.fromEntries(
+const NOTABLE_MAP: Record<string, NotableApp | undefined> = Object.fromEntries(
   FEATURE_APPS.flatMap((a) => [[a.pkg, a], [a.id, a]])
 );
 NOTABLE_MAP.vnstat = NOTABLE_MAP.vnstat2;
@@ -61,11 +66,11 @@ function notableFor(name: string): NotableApp | undefined {
 }
 
 export async function getFirmware(client: UbusClient = defaultUbusClient): Promise<FwInfo> {
-  const b = await client.call<any>('system', 'board');
-  const rel = b?.release ?? {};
+  const b = await callChecked(BoardInfo, 'system', 'board', {}, {}, client);
+  const rel = b.release;
   return {
     firmware: rel.description || [rel.distribution, rel.version].filter(Boolean).join(' ') || 'OpenWrt',
-    kernel: b?.kernel ?? '',
+    kernel: b.kernel ?? '',
     target: rel.target ?? ''
   };
 }
@@ -73,32 +78,34 @@ export async function getFirmware(client: UbusClient = defaultUbusClient): Promi
 /** Read free overlay/root space via system.info `root` (procd reports KiB) or `storage` fallback. */
 export async function getFreeStorageKb(client: UbusClient = defaultUbusClient): Promise<number | null> {
   try {
-    const info = await client.call<any>('system', 'info');
-    if (info?.root?.avail != null || info?.root?.free != null) {
-      return Math.round(Number(info.root.avail ?? info.root.free));
-    }
-    if (info?.storage?.free != null) return Math.round(Number(info.storage.free) / 1024);
+    const info = await callChecked(SystemInfo, 'system', 'info', {}, {}, client);
+    const avail = info.root.avail ?? info.root.free;
+    if (avail != null) return Math.round(avail);
+    if (info.storage.free != null) return Math.round(info.storage.free / 1024);
   } catch { /* ignore */ }
   return null;
 }
 
-async function exec(command: string, params: string[], timeoutMs = 45_000, client: UbusClient = defaultUbusClient): Promise<{ ok: boolean; out: string }> {
+type ExecResult = { ok: boolean; out: string; unknown?: boolean };
+
+async function exec(command: string, params: string[], timeoutMs = 45_000, client: UbusClient = defaultUbusClient): Promise<ExecResult> {
   try {
-    const r = await client.call<any>('file', 'exec', { command, params }, { timeoutMs, retries: 0 });
-    const ok = r?.code === 0 || r?.code === undefined;
-    const out = [r?.stdout, r?.stderr].filter(Boolean).join('\n').trim();
-    return { ok, out };
-  } catch (e: any) {
-    return { ok: false, out: e?.message || 'Execution failed' };
+    const r = await execFile(command, params, { timeoutMs, retries: 0 }, client);
+    return { ok: r.ok, out: [r.stdout, r.stderr].filter(Boolean).join('\n').trim() };
+  } catch (e) {
+    // No answer / timeout: apk may still be running on the router, so the outcome is unknown, not failed.
+    const unknown = e instanceof UbusError && (e.code === 7 || e.code === -1);
+    return { ok: false, out: errorText(e, tr('software.executionFailed', 'Execution failed')), ...(unknown ? { unknown } : {}) };
   }
 }
 
 function parseApk(out: string, installed = true): Pkg[] {
   const pkgs: Pkg[] = [];
   for (const line of out.split('\n')) {
-    const m = line.trim().match(/^([a-z0-9][a-z0-9._+-]*?)-(\d[^ ]*)(?:\s|$)/i);
-    if (!m) continue;
-    pkgs.push({ name: m[1], version: m[2], installed, notable: notableFor(m[1]) });
+    // apk versions have no hyphen except the "-rN" release, so "kmod-8021q-6.12.1-r1" splits as kmod-8021q + 6.12.1-r1.
+    const m = line.trim().match(/^([a-z0-9][a-z0-9._+-]*?)-(\d[^\s-]*(?:-r\d+)?)(?:\s|$)/i);
+    if (!m) continue; // both capture groups are mandatory
+    pkgs.push({ name: m[1]!, version: m[2]!, installed, notable: notableFor(m[1]!) });
   }
   return pkgs;
 }
@@ -154,16 +161,42 @@ export async function searchAvailablePackages(_pm: 'apk' = 'apk', query: string,
   return parseApk(r.out, false);
 }
 
-export async function installPackage(_pm: 'apk' = 'apk', name: string, client: UbusClient = defaultUbusClient): Promise<{ ok: boolean; log: string }> {
+export interface PollOpts { polls?: number; pollMs?: number }
+
+/** After an apk call that timed out, wait for the installed list to show the wanted state. */
+async function settleInstalled(name: string, wantInstalled: boolean, opts: PollOpts, client: UbusClient): Promise<boolean> {
+  const polls = opts.polls ?? 12;
+  const pollMs = opts.pollMs ?? 5_000;
+  for (let i = 0; i < polls; i++) {
+    await new Promise((res) => setTimeout(res, pollMs));
+    const l = await tryListApk(client);
+    if (l && l.pkgs.some((p) => p.name === name) === wantInstalled) return true;
+  }
+  return false;
+}
+
+export async function installPackage(_pm: 'apk' = 'apk', name: string, client: UbusClient = defaultUbusClient, opts: PollOpts = {}): Promise<{ ok: boolean; log: string }> {
   const clean = name.trim();
-  if (!isPkgName(clean)) throw new Error('Invalid package name');
+  if (!isPkgName(clean)) throw new Error(tr('software.invalidPackageName', 'Invalid package name'));
   const r = await exec('apk', ['add', clean], 60_000, client);
+  if (r.unknown && await settleInstalled(clean, true, opts, client)) return { ok: true, log: `${clean} installed.` };
   return { ok: r.ok, log: r.out };
 }
 
-export async function removePackage(_pm: 'apk' = 'apk', name: string, client: UbusClient = defaultUbusClient): Promise<{ ok: boolean; log: string }> {
+// Removing any of these cuts off management (web UI/API, SSH, DHCP, firewall, the package manager)
+// or breaks the base system, so Flux refuses (S-27). LuCI can still remove them if really needed.
+const ESSENTIAL_PACKAGE_RE =
+  /^(?:base-files|busybox|procd|ubus|ubusd|uci|netifd|firewall4|dropbear|rpcd|rpcd-mod-.+|uhttpd|uhttpd-mod-.+|apk|apk-.+|dnsmasq|dnsmasq-.+|odhcpd|odhcpd-.+|flux|flux-full|flux-mesh)$/;
+
+export function isEssentialPackage(name: string): boolean {
+  return ESSENTIAL_PACKAGE_RE.test(name.trim());
+}
+
+export async function removePackage(_pm: 'apk' = 'apk', name: string, client: UbusClient = defaultUbusClient, opts: PollOpts = {}): Promise<{ ok: boolean; log: string }> {
   const clean = name.trim();
-  if (!isPkgName(clean)) throw new Error('Invalid package name');
+  if (!isPkgName(clean)) throw new Error(tr('software.invalidPackageName', 'Invalid package name'));
+  if (isEssentialPackage(clean)) throw new Error(t('pkg.essential', { name: clean }));
   const r = await exec('apk', ['del', clean], 45_000, client);
+  if (r.unknown && await settleInstalled(clean, false, opts, client)) return { ok: true, log: `${clean} removed.` };
   return { ok: r.ok, log: r.out };
 }

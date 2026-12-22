@@ -7,14 +7,14 @@ are run by hand before a release; CI does not run them.
 ## One-time setup
 
 ```sh
-docker pull ghcr.io/openwrt/rootfs:x86_64-25.12.6
+docker pull ghcr.io/openwrt/rootfs:x86_64-25.12.7
 npm i --no-save playwright-core && npx playwright-core install chromium
 ```
 
 ## Run everything
 
 ```sh
-scripts/test/run.sh                 # container "flux-test" on port 18080 (25.12.6 apk)
+scripts/test/run.sh                 # container "flux-test" on port 18080 (25.12.7 apk)
 scripts/test/run.sh mybox 18090     # or pick a name and port
 docker rm -f flux-test              # when done
 ```
@@ -25,6 +25,8 @@ non-zero if any check fails and leaves the container running so you can look
 
 | Suite | What it does |
 |---|---|
+| `plugin-checks.sh` | Installs the rpcd helpers, ACL files, uci-defaults and the Makefile's DEPENDS, then checks with the real ubusd + rpcd: `list` == registered methods, every method granted by an ACL and no ACL grant for a missing method, read methods answer JSON in time, bad input refused without side effects, rpcd not blocked during a helper call, uci-defaults idempotent. Lines marked KNOWN are recorded defects (AUDIT/TECH_DEBT.md). Standalone: `docker run -d --name flux-plugins --privileged ghcr.io/openwrt/rootfs:x86_64-25.12.7 /sbin/init && sleep 10 && scripts/test/plugin-checks.sh flux-plugins` (needs network for `apk add`). |
+| `fw-checks.sh` | Firewall packet test: one network namespace per test device (lan, kid, guest, iot, internet) on veth pairs, fw4 loads `fw-fixture.uci` (the shape Flux writes), netcat TCP probes check every line of `fw-expect.txt`, then a control pass with no ruleset proves each block came from the firewall. `tests/access-map-packets.test.ts` (in `npm test`) runs the Access Map model on the same two files. Also syntax-checks the nft `meta hour/day/time` matches planned for people pause/bedtime. Restores the container's firewall afterwards. The container uses the host's kernel. |
 | `lib-checks.cjs` | Calls the app's own library code (`src/lib`, bundled for Node via `lib-entry.ts`) against the router's `/ubus`, then reads the result back with `uci`, `fw4`, `mwan3`. Covers Extend Wi-Fi config + rollback, WireGuard client, Dual WAN, IPv6 relay, SMB sharing, input validators. |
 | `ui-validation.cjs` | Drives the real UI in headless Chromium: LAN, WAN and port-forward forms refuse bad input; the Extend Wi-Fi screen reports a failed scan cleanly. |
 | `ui-checks.cjs` | UI regressions: session restore, scheduled reboot file, time zone, config backup download, failed-save isolation, USB sharing guard, DDNS provider, Network Doctor, logout. Runs last: it removes `dhcp.lan` to force a failed save and restarts rpcd. |

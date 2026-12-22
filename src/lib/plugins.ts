@@ -20,16 +20,26 @@ export const plugins = writable<FluxPlugin[]>([]);
 
 const BASE = 'plugins/';
 
+/** plugins/index.json (untrusted: fields unchecked). */
+interface PluginEntry {
+  entry?: string;
+  v?: string;
+}
+interface PluginManifest {
+  plugins?: unknown;
+  v?: string;
+}
+
 export async function loadPlugins(): Promise<void> {
-  let manifest: any;
+  let manifest: PluginManifest | null;
   try {
     const res = await fetch(BASE + 'index.json', { cache: 'no-store' });
     if (!res.ok) return; // no plugins installed — fine
-    manifest = await res.json();
+    manifest = (await res.json()) as PluginManifest | null;
   } catch {
     return;
   }
-  const entries: any[] = Array.isArray(manifest?.plugins) ? manifest.plugins : [];
+  const entries: (string | PluginEntry | null)[] = Array.isArray(manifest?.plugins) ? manifest.plugins : [];
   const loaded: FluxPlugin[] = [];
   const seen = new Set<string>();
   for (const e of entries) {

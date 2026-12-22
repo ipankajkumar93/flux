@@ -1,0 +1,190 @@
+#!/usr/bin/ucode
+// Flux alerts rpcd helper (U-TD6a): write-only secret storage (0600), test send, mesh-offline check.
+// Secrets are never returned: `get` reports only whether each channel is set up, plus the ntfy server
+// (not the topic: on public ntfy servers the topic is what lets anyone read the alerts).
+import { readfile, open, rename, unlink, mkdir, stat, popen, stdin } from 'fs';
+import * as uclient from 'uclient';
+import * as uloop from 'uloop';
+
+const SECRET_FILE = getenv('FLUX_ALERTS_SECRET') || '/etc/flux/alerts.secret';
+const NOTIFY = getenv('FLUX_ALERTS_NOTIFY') || '/usr/libexec/flux/notify';
+const PEERS_FILES = ['/tmp/flux-mesh-peers.json', '/etc/flux/mesh-peers.json'];
+const MESH_STATE = getenv('FLUX_ALERTS_MESH_STATE') || '/tmp/flux-alert-mesh.json';
+// Consecutive failed checks (5 minutes apart) before a node counts as offline.
+const MESH_FAILS = 2;
+
+const METHODS = {
+	get: {},
+	set_secret: { ntfy_url: 'ntfy_url', ntfy_topic: 'ntfy_topic', ntfy_token: 'ntfy_token', tg_token: 'tg_token', tg_chat_id: 'tg_chat_id', clear_ntfy: false, clear_tg: false },
+	test: {}
+};
+
+function out(obj) {
+	print(sprintf('%J\n', obj));
+	exit(0);
+}
+function readJson(path, dflt) {
+	try {
+		let d = json(readfile(path) || '');
+		return type(d) == type(dflt) ? d : dflt;
+	} catch (e) {
+		return dflt;
+	}
+}
+const readSecret = () => readJson(SECRET_FILE, {});
+function readArgs() {
+	try {
+		let d = json(stdin.read('all') || '{}');
+		return type(d) == 'object' ? d : {};
+	} catch (e) {
+		return {};
+	}
+}
+const ntfyOn = (s) => !!(s.ntfy_url && s.ntfy_topic);
+const tgOn = (s) => !!(s.tg_token && s.tg_chat_id);
+const truthy = (v) => v === true || v === 1 || v === '1' || v === 'true';
+
+/** Atomic write, created 0600 (never briefly world-readable). */
+function writePrivate(path, data) {
+	let dir = replace(path, /\/[^\/]*$/, '');
+	if (dir && !stat(dir)) mkdir(dir, 0700);
+	let tmp = path + '.tmp';
+	unlink(tmp);
+	let f = open(tmp, 'w', 0600);
+	if (!f) return false;
+	let ok = f.write(data) == length(data);
+	f.close();
+	if (!ok || !rename(tmp, path)) {
+		unlink(tmp);
+		return false;
+	}
+	return true;
+}
+
+/**
+ * Is the access point's web server answering? Any HTTP reply counts (Flux always runs uhttpd on it);
+ * no ICMP, which a firewall or a missing CAP_NET_RAW can block. 3 s budget per node.
+ */
+function reachable(ip) {
+	let alive = false;
+	uloop.init();
+	let c = uclient.new('http://' + ip + '/', null, {
+		header_done: function () { alive = true; uloop.end(); },
+		data_read: function () {},
+		data_eof: function () { uloop.end(); },
+		error: function () { uloop.end(); }
+	});
+	if (!c) return false;
+	c.set_timeout(3000);
+	// A failed connect must stop here: request() on it crashes (25.12.6, verified in a container).
+	if (!c.connect()) return false;
+	if (!c.request('HEAD', {})) return false;
+	let guard = uloop.timer(3500, () => uloop.end());
+	uloop.run();
+	guard.cancel();
+	c.free();
+	return alive;
+}
+
+if (ARGV[0] == 'list') out(METHODS);
+if (ARGV[0] != 'call' || !ARGV[1]) out({ ok: false, error: 'usage' });
+
+let method = ARGV[1];
+let args = readArgs();
+
+if (method == 'get') {
+	let s = readSecret();
+	out({
+		ok: true,
+		ntfy_configured: ntfyOn(s),
+		ntfy_url: s.ntfy_url ? '' + s.ntfy_url : '',
+		ntfy_token_set: !!s.ntfy_token,
+		tg_configured: tgOn(s)
+	});
+}
+
+if (method == 'set_secret') {
+	// Validate everything first; write once, or not at all.
+	let s = readSecret();
+	if (truthy(args.clear_ntfy)) {
+		delete s.ntfy_url;
+		delete s.ntfy_topic;
+		delete s.ntfy_token;
+	}
+	if (truthy(args.clear_tg)) {
+		delete s.tg_token;
+		delete s.tg_chat_id;
+	}
+	if (args.ntfy_url != null) {
+		let u = replace(trim('' + args.ntfy_url), /\/+$/, '');
+		// Server, optionally under a path (self-hosted behind a reverse proxy); no query, no credentials.
+		if (u && !match(u, /^https?:\/\/[a-zA-Z0-9.-]+(:[0-9]{1,5})?(\/[a-zA-Z0-9._~-]+)*$/)) out({ ok: false, error: 'invalid_ntfy_url' });
+		s.ntfy_url = u;
+	}
+	if (args.ntfy_topic != null) {
+		let t = trim('' + args.ntfy_topic);
+		if (t && !match(t, /^[a-zA-Z0-9_-]{1,64}$/)) out({ ok: false, error: 'invalid_ntfy_topic' });
+		s.ntfy_topic = t;
+	}
+	if (args.ntfy_token != null) {
+		let k = trim('' + args.ntfy_token);
+		if (k && (length(k) > 256 || !match(k, /^[[:graph:]]+$/))) out({ ok: false, error: 'invalid_ntfy_token' });
+		s.ntfy_token = k;
+	}
+	if (args.tg_token != null) {
+		let tok = trim('' + args.tg_token);
+		if (tok && !match(tok, /^[0-9]+:[a-zA-Z0-9_-]{20,}$/)) out({ ok: false, error: 'invalid_tg_token' });
+		s.tg_token = tok;
+	}
+	if (args.tg_chat_id != null) {
+		let cid = trim('' + args.tg_chat_id);
+		if (cid && !match(cid, /^-?[0-9]{1,20}$/)) out({ ok: false, error: 'invalid_tg_chat_id' });
+		s.tg_chat_id = cid;
+	}
+	if (s.ntfy_token && match(s.ntfy_url || '', /^http:/)) out({ ok: false, error: 'ntfy_token_needs_https' });
+	for (let k in keys(s)) if (s[k] === '') delete s[k];
+	if (!writePrivate(SECRET_FILE, sprintf('%J\n', s))) out({ ok: false, error: 'write_failed' });
+	out({ ok: true, ntfy_configured: ntfyOn(s), ntfy_token_set: !!s.ntfy_token, tg_configured: tgOn(s) });
+}
+
+if (method == 'test') {
+	let s = readSecret();
+	if (!ntfyOn(s) && !tgOn(s)) out({ ok: false, error: 'not_configured' });
+	let p = popen(sprintf('%s test %s', NOTIFY, "'Flux test alert from your router'"), 'r');
+	let res = {};
+	try { res = json(p?.read('all') || '{}'); } catch (e) {}
+	p?.close();
+	if (type(res) != 'object') res = {};
+	let sent = res.ntfy == 'ok' || res.telegram == 'ok';
+	out({ ok: sent, ntfy: res.ntfy || 'off', telegram: res.telegram || 'off', error: sent ? null : 'send_failed' });
+}
+
+if (method == 'check_mesh') {
+	// Cron (every 5 min, Gateway only). The peers cache is an object keyed by IP and only refreshed
+	// while the UI is open, so each known access point is probed here. Alerts fire on transitions only.
+	let peers = {};
+	for (let f in PEERS_FILES) {
+		peers = readJson(f, {});
+		if (length(keys(peers))) break;
+	}
+	let prev = readJson(MESH_STATE, {});
+	let next = {}, offline = [], back = [];
+	for (let ip, p in peers) {
+		if (type(p) != 'object' || p.self || p.role != 'agent') continue;
+		if (!match(ip, /^[0-9]{1,3}(\.[0-9]{1,3}){3}$/)) continue;
+		let name = substr(replace('' + (p.name || ip), /[^A-Za-z0-9 ._()-]/g, ''), 0, 40) || ip;
+		let up = reachable(ip);
+		let was = type(prev[ip]) == 'object' ? prev[ip] : { fails: 0, down: false };
+		let fails = up ? 0 : was.fails + 1;
+		let down = !up && fails >= MESH_FAILS;
+		if (down && !was.down) push(offline, name + ' (' + ip + ')');
+		if (up && was.down) push(back, name + ' (' + ip + ')');
+		next[ip] = { fails, down };
+	}
+	writePrivate(MESH_STATE, sprintf('%J\n', next));
+	if (length(offline)) system([NOTIFY, 'mesh_offline', 'Access point offline: ' + join(', ', offline)], 30000);
+	if (length(back)) system([NOTIFY, 'mesh_online', 'Access point back online: ' + join(', ', back)], 30000);
+	out({ ok: true, offline, back });
+}
+
+out({ ok: false, error: 'unknown_method' });

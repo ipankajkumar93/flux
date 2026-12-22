@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   import Icon from './Icon.svelte';
   import type { LedNetDeviceKind, LedNetDeviceOption } from '../lib/system';
 
@@ -72,7 +73,7 @@
   >
     <span class="dev-val">
       {#if !value}
-        <em class="muted">unspecified</em>
+        <em class="muted">{tr('ledDeviceSelect.unspecified', 'unspecified')}</em>
       {:else if matched}
         <span class="dev-ico"><Icon name={iconFor(matched.kind)} size={15} /></span>
         <span class="dev-lbl">{matched.label}</span>
@@ -94,7 +95,7 @@
         class:active={value === ''}
         on:click={() => selectValue('')}
       >
-        <em class="muted">unspecified</em>
+        <em class="muted">{tr('ledDeviceSelect.unspecified', 'unspecified')}</em>
       </button>
 
       {#each options as opt (opt.value)}
@@ -115,11 +116,11 @@
         <input
           type="text"
           class="dev-custom-in"
-          placeholder="-- custom --"
+          placeholder={tr('ledDeviceSelect.custom', '-- custom --')}
           value={customDraft}
           on:input={onCustomInput}
           on:keydown={onCustomKeydown}
-          aria-label="Custom network device"
+          aria-label={tr('ledDeviceSelect.customNetworkDevice', 'Custom network device')}
         />
       </div>
     </div>

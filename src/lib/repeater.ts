@@ -1,10 +1,14 @@
 // Extend Wi-Fi: scan for upstream networks and join one as a client ("routed
 // client"): the router connects to that Wi-Fi on a `wwan` network (DHCP) and
 // shares it with everything behind it through NAT, exactly like a wired WAN.
-import { call, uciGet, uciSet, uciAdd, firewallApply } from './ubus';
+import { tr } from './i18n';
+import { uciSet, uciAdd, uciDelete, uciApplyRollback, uciRevert, findExternalUciChanges } from './ubus';
+import { execOk } from './exec';
 import { loadWireless, keyProblem } from './wireless';
 import { wirelessStatus } from './net';
 import { stageWanZone } from './firewall';
+import { isSsidValid } from './validate';
+import { InterfaceStatus, IwinfoScan, callChecked, getUciConfig, type WirelessRadio } from './schemas';
 
 export interface ScanResult {
   ssid: string;
@@ -14,6 +18,10 @@ export interface ScanResult {
   radio: string;       // wifi-device that heard it (the one that must join it)
   bandLabel: string;
   encryption: string;  // uci encryption value matching what the network announces
+  /** The network does not announce its name; the person must type it (C-27). */
+  hidden?: boolean;
+  /** Why this network cannot be joined from here (e.g. 802.1X/WEP), when it cannot (C-27). */
+  unsupported?: string;
 }
 
 function dbmToBars(dbm: number): number {
@@ -23,43 +31,63 @@ function dbmToBars(dbm: number): number {
   return dbm ? 1 : 0;
 }
 
-/** Map iwinfo's scan `encryption` object to the uci value a client needs. */
-function uciEncryption(e: any): string {
-  if (!e?.enabled) return 'none';
+/**
+ * Map iwinfo's scan `encryption` object to the uci value a client needs (C-27). `unsupported` is
+ * set for networks this page cannot join (802.1X enterprise, WEP) instead of guessing psk2.
+ */
+export function uciEncryption(
+  e: { enabled?: unknown; authentication?: unknown; wpa?: unknown } | null | undefined
+): { encryption: string; unsupported?: string } {
+  if (!e?.enabled) return { encryption: 'none' };
   const auth: string[] = (Array.isArray(e.authentication) ? e.authentication : []).map((a: unknown) => String(a).toLowerCase());
-  const sae = auth.includes('sae'), psk = auth.includes('psk');
-  if (sae && psk) return 'sae-mixed';
-  if (sae) return 'sae';
-  return 'psk2';
+  const wpa: number[] = (Array.isArray(e.wpa) ? e.wpa : []).map(Number);
+  const has = (a: string) => auth.includes(a);
+  if (has('8021x') || has('802.1x') || has('eap')) return { encryption: 'psk2', unsupported: 'Enterprise (802.1X) networks cannot be joined from here.' };
+  if (has('owe')) return { encryption: 'owe' };
+  const sae = has('sae'), psk = has('psk');
+  if (sae && psk) return { encryption: 'sae-mixed' };
+  if (sae) return { encryption: 'sae' };
+  if (psk) {
+    if (wpa.includes(1) && wpa.includes(2)) return { encryption: 'psk-mixed' };
+    if (wpa.includes(1) && !wpa.includes(2) && !wpa.includes(3)) return { encryption: 'psk' };
+    return { encryption: 'psk2' };
+  }
+  return { encryption: 'psk2', unsupported: 'This network uses an encryption type that cannot be joined from here (for example WEP).' };
 }
 
 /** Scan on every radio, so a 5 GHz-only network is found and later joined on the 5 GHz radio. */
 export async function scan(): Promise<ScanResult[]> {
   const radios = await loadWireless();
-  const st = await wirelessStatus().catch(() => ({} as Record<string, any>));
+  const st = await wirelessStatus().catch(() => ({}) as Record<string, WirelessRadio>);
   const map = new Map<string, ScanResult>();
   let answered = 0;
   let firstError: unknown = null;
   for (const radio of radios) {
     // iwinfo scans through a live interface name when the radio has one.
-    const ifname = (st?.[radio.id]?.interfaces ?? []).map((i: any) => i?.ifname).find(Boolean);
+    const ifname = (st[radio.id]?.interfaces ?? []).map((i) => i.ifname).find(Boolean);
     try {
-      const r = await call<any>('iwinfo', 'scan', { device: ifname || radio.id });
+      const r = await callChecked(IwinfoScan, 'iwinfo', 'scan', { device: ifname || radio.id });
       answered++;
-      for (const x of r?.results ?? []) {
-        const ssid = x.ssid || '(hidden)';
+      for (const x of r.results) {
+        const ssid = x.ssid ?? '';
+        const enc = uciEncryption(x.encryption);
         const res: ScanResult = {
-          ssid, signal: dbmToBars(x.signal ?? 0), locked: !!x?.encryption?.enabled, bssid: x.bssid || '',
-          radio: radio.id, bandLabel: radio.bandLabel, encryption: uciEncryption(x.encryption)
+          ssid, signal: dbmToBars(x.signal ?? 0), locked: !!x.encryption.enabled, bssid: x.bssid || '',
+          radio: radio.id, bandLabel: radio.bandLabel, encryption: enc.encryption,
+          ...(ssid ? {} : { hidden: true }),
+          ...(enc.unsupported ? { unsupported: enc.unsupported } : {})
         };
-        const e = map.get(ssid);
-        if (!e || res.signal > e.signal) map.set(ssid, res);
+        // One entry per network AND band (the same name on 2.4 and 5 GHz are different joins);
+        // hidden networks have no name, so they are told apart by BSSID.
+        const key = `${ssid || `hidden:${res.bssid}`}\u0000${radio.id}`;
+        const e = map.get(key);
+        if (!e || res.signal > e.signal) map.set(key, res);
       }
     } catch (e) {
       firstError ??= e;
     }
   }
-  if (!answered) throw firstError ?? new Error('No Wi-Fi radio available to scan');
+  if (!answered) throw firstError ?? new Error(tr('repeater.noWiFiRadioAvailable', 'No Wi-Fi radio available to scan'));
   return [...map.values()].sort((a, b) => b.signal - a.signal);
 }
 
@@ -69,32 +97,78 @@ export async function scan(): Promise<ScanResult[]> {
  * out of range can take this router's own Wi-Fi down. If the user cannot
  * confirm, the router restores the previous settings by itself.
  */
-export async function joinNetwork(n: ScanResult, key: string): Promise<void> {
+export async function joinNetwork(n: ScanResult, key: string): Promise<{ warning: string }> {
+  if (n.unsupported) throw new Error(n.unsupported);
+  if (!isSsidValid(n.ssid)) throw new Error(n.hidden ? 'Enter the name of the hidden network.' : 'Wi-Fi name must be 1–32 bytes.');
   const bad = n.locked ? keyProblem(n.encryption, key, '?', false) : '';
   if (bad) throw new Error(bad);
 
-  const net = ((await uciGet('network')) as any)?.values ?? {};
+  // Same guard as the other Wi-Fi writers (C-28): never stack on, or revert, someone else's pending edits.
+  const external = await findExternalUciChanges(['wireless', 'network', 'firewall']);
+  const dirty = Object.keys(external);
+  if (dirty.length) {
+    throw new Error(tr('repeater.pendingUncommittedChangesExistOutside', 'Pending uncommitted changes exist outside Flux ({v}). Review or revert them in LuCI before joining a network.', { v: dirty.join(', ') }));
+  }
+  try {
+    await stageAndApplyJoin(n, key);
+  } catch (e) {
+    for (const c of ['wireless', 'network', 'firewall']) await uciRevert(c).catch(() => {});
+    throw e;
+  }
+  // The rollback window is open now, so the caller MUST start the Keep/Revert prompt: a reload
+  // failure is reported as a warning there instead of throwing past it (C-24).
+  const warning = await execOk('/etc/init.d/firewall', ['reload']).then(
+    () => '',
+    (e: unknown) => `Joined, but the firewall did not reload (${e instanceof Error ? e.message : String(e)}). Clients may not reach the internet until it does.`
+  );
+  return { warning };
+}
+
+async function stageAndApplyJoin(n: ScanResult, key: string): Promise<void> {
+
+  const net = await getUciConfig('network');
   if (!net.wwan) await uciAdd('network', 'interface', 'wwan', { proto: 'dhcp' });
 
-  // Reuse an existing client interface instead of stacking a new one per join.
-  const wv = ((await uciGet('wireless')) as any)?.values ?? {};
+  // Reuse only the uplink client on `wwan` (C-25): any other station (e.g. a mesh backhaul) is not ours.
+  const wv = await getUciConfig('wireless');
   let staId: string | null = null;
-  for (const [id, s] of Object.entries<any>(wv)) {
-    if (s?.['.type'] === 'wifi-iface' && s.mode === 'sta') { staId = id; break; }
+  for (const [id, s] of Object.entries(wv)) {
+    if (s['.type'] === 'wifi-iface' && s.mode === 'sta' && s.network === 'wwan') { staId = id; break; }
   }
   const cfg = {
+    disabled: '0',
     device: n.radio,
     mode: 'sta',
     network: 'wwan',
     ssid: n.ssid,
     encryption: n.locked ? n.encryption : 'none',
-    key: n.locked ? key : ''
+    key: n.locked && n.encryption !== 'owe' ? key : ''
   };
-  if (staId) await uciSet('wireless', staId, cfg);
-  else await uciAdd('wireless', 'wifi-iface', undefined, cfg);
+  if (staId) {
+    await uciSet('wireless', staId, cfg);
+    await uciDelete('wireless', staId, 'bssid'); // a stale BSSID would lock onto the old network
+  } else {
+    await uciAdd('wireless', 'wifi-iface', undefined, cfg);
+  }
 
   // The uplink must sit in the masqueraded `wan` zone or nothing behind this
   // router can get out through it.
   await stageWanZone('wwan', true);
-  await firewallApply(true);
+  await uciApplyRollback(120);
+}
+
+/**
+ * Did the uplink really come up? Polls the `wwan` interface for an address (C-26): a wrong password
+ * leaves the interface down, and "Connected" must not be shown for that.
+ */
+export async function waitForUplink(timeoutMs = 25_000, intervalMs = 2_000): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    try {
+      const st = await callChecked(InterfaceStatus, 'network.interface.wwan', 'status', {}, { retries: 0 });
+      if (st.up && st['ipv4-address'].length) return true;
+    } catch { /* the router may be mid-reload; keep polling */ }
+    if (Date.now() + intervalMs > deadline) return false;
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
 }

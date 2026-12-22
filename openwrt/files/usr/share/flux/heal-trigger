@@ -1,0 +1,19 @@
+#!/bin/sh
+# Flux post-upgrade heal trigger (U-TD7c2). /lib/upgrade/flux.sh copies this file to
+# /etc/uci-defaults/95-flux-heal just before a firmware upgrade, so it runs once on the first boot of
+# the new image (uci-defaults run before rpcd and uhttpd start). Never blocks boot.
+# - The new image already has Flux: its own files win; the saved copy is discarded.
+# - It does not: the saved Flux program files are unpacked so the UI works at once, then
+#   /usr/libexec/flux/heal reinstalls the packages from the signed feeds in the background (and again
+#   on every WAN-up until it succeeds, see /etc/hotplug.d/iface/99-flux-wan).
+STASH=/etc/flux/heal-stash.tar.gz
+if apk info -e flux >/dev/null 2>&1; then
+	rm -f "$STASH"
+elif [ -f "$STASH" ]; then
+	tar -xzf "$STASH" -C / 2>/dev/null || true
+	rm -f "$STASH"
+fi
+if [ -f /etc/flux/heal-manifest.json ] && [ -x /usr/libexec/flux/heal ]; then
+	/usr/libexec/flux/heal --wait >/dev/null 2>&1 </dev/null &
+fi
+exit 0

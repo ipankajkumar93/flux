@@ -34,7 +34,8 @@ import {
   uciCommit,
   uciConfirm,
   uciRollback,
-  uciSet
+  uciSet,
+  type UbusClient
 } from '../src/lib/ubus';
 import { mockCall } from '../src/lib/mockUbus';
 import { reserveIp } from '../src/lib/devices';
@@ -45,6 +46,7 @@ import { cachedPublicIp } from '../src/lib/net';
 import { applyAuditFixes, type AuditFinding } from '../src/lib/audit';
 import { get } from 'svelte/store';
 import { createMockRouter, ubusError } from './helpers/mockRouter';
+import { readSource } from './helpers/source';
 
 const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
@@ -53,6 +55,9 @@ function applies(calls: { object: string; method: string; params: Record<string,
 }
 
 // ---------------------------------------------------------------- 1. FM4P join codes
+/** The `code` of a thrown ubus/Flux error, if any. */
+const errCode = (e: unknown): unknown => (e as { code?: unknown } | null)?.code;
+
 test('FM4P: sync key format, round trip with PIN inside, wrong key / PIN-only / expiry rejected, FM3P legacy still decodes', () => {
   const key = generateSyncKey();
   assert.match(key, /^[A-Z0-9]{4}(-[A-Z0-9]{4}){4}$/);
@@ -96,14 +101,14 @@ test('FM4P: sync key format, round trip with PIN inside, wrong key / PIN-only / 
 });
 
 test('Beacons screen builds FM4P (not FM3P) codes and sends the PIN from inside the envelope', () => {
-  const src = read('src/screens/Beacons.svelte');
+  const src = readSource('src/screens/Beacons.svelte');
   assert.match(src, /wrapJoinCodeFm4\(/);
   assert.doesNotMatch(src, /wrapJoinCodeWithGatewayPw\(/);
-  assert.match(src, /pin: unwrapped\.pin \|\| pinVal/);
-  assert.equal((src.match(/pin: pinVal\b/g) || []).length, 0, 'no flux.mesh call may send the raw typed secret as the PIN');
+  assert.match(src, /pin: unwrapped\.pin \|\| secret/);
+  assert.equal((src.match(/pin: (pinVal|secret)\b/g) || []).length, 0, 'no flux.mesh call may send the raw typed secret as the PIN');
   // The password is only included after the user explicitly picks "Automatically" (no default).
-  assert.match(src, /let pairMode: '' \| 'auto' \| 'pin' = '';/);
-  assert.match(src, /\$: includeAdminPw = pairMode === 'auto';/);
+  assert.match(src, /let pairMode = \$state<'' \| 'auto' \| 'pin'>\(''\);/);
+  assert.match(src, /let includeAdminPw = \$derived\(pairMode === 'auto'\);/);
   assert.match(src, /\{#if codesReady\}/, 'no join code is shown before a sign-in choice is made');
 });
 
@@ -144,7 +149,7 @@ test('Config Health fixes no longer confirm blindly: unreachable router -> not c
   try {
     const f: AuditFinding = {
       id: '192.168.1.1:wan-open-input:wan_zone', ruleId: 'wan-open-input', routerIp: '192.168.1.1', routerName: 'Gateway',
-      routerRole: 'gateway', severity: 'critical' as any, category: 'security', title: 'WAN open', description: '', fixable: true,
+      routerRole: 'gateway', severity: 'critical', category: 'security', title: 'WAN open', description: '', fixable: true,
       meta: { section: 'wan_zone' }
     };
     const res = await applyAuditFixes([f], { gatewayIp: '192.168.1.1', localIp: '192.168.1.1' });
@@ -240,18 +245,18 @@ test('HTTPS redirect precheck and https:// hand-off carry the rpcd session to th
     const sid = 'deadbeef000000000000000000000001';
     assert.equal(
       buildHandoffUrl({ host: '192.168.1.1', protocol: 'https:', query: { confirm: '1' }, handoffSession: sid }),
-      `https://192.168.1.1/flux/?confirm=1&flux_sid=${sid}`
+      `https://192.168.1.1/flux/?confirm=1#flux_sid=${sid}`
     );
     assert.doesNotMatch(buildHandoffUrl({ host: 'h', protocol: 'https:', handoffSession: '0'.repeat(32) }), /flux_sid/);
 
-    (globalThis as any).location.protocol = 'http:';
+    (globalThis.location as { protocol: string }).protocol = 'http:';
     startRollbackConfirm('HTTPS redirect on', { timeout: 120, newProtocol: 'https:' });
     const st = get(confirmState);
     assert.equal(st.newOrigin, 'https://192.168.1.1');
-    assert.match(st.newUrl ?? '', /^https:\/\/192\.168\.1\.1\/flux\/\?confirm=1&flux_sid=deadbeef0+1$/);
+    assert.match(st.newUrl ?? '', /^https:\/\/192\.168\.1\.1\/flux\/\?confirm=1#flux_sid=deadbeef0+1$/);
     await revertChanges();
   } finally {
-    (globalThis as any).location.protocol = 'https:';
+    (globalThis.location as { protocol: string }).protocol = 'https:';
     router.restore();
   }
   assert.match(read('src/lib/ubus.ts'), /function consumeHandoffSession[\s\S]*history\.replaceState/);
@@ -271,8 +276,8 @@ test('public IP is never fetched automatically; login clock check is detect-only
     assert.equal(cachedPublicIp(), null);
     assert.equal(fetched, 0);
     for (const f of ['src/screens/NetworkMap.svelte', 'src/screens/Wan.svelte']) {
-      const src = read(f);
-      assert.match(src, /on:click=\{lookupPublicIp\}/, f);
+      const src = readSource(f);
+      assert.match(src, /on:?click=\{lookupPublicIp\}/, f);
       assert.equal((src.match(/getPublicIp\(\)/g) || []).length, 1, `${f}: only the button handler may call getPublicIp`);
     }
 
@@ -300,7 +305,7 @@ test('beacon client sends allow_http only when opted in and surfaces HttpsRequir
   });
   try {
     const c = createUbusClient({ targetIp: '192.168.1.9', allowHttp: () => allow });
-    await assert.rejects(() => c.login('root', 'pw'), (e: any) => e instanceof HttpsRequiredError && e.httpsRequired === true);
+    await assert.rejects(() => c.login('root', 'pw'), (e: unknown) => e instanceof HttpsRequiredError && e.httpsRequired === true);
     allow = true;
     await c.login('root', 'pw');
     assert.equal(c.getTransportScheme(), 'http');
@@ -390,7 +395,8 @@ test('Keep failing for another reason keeps the dialog open so the user can retr
 function fakeBeaconClient(opts: { reachable: boolean; confirmCode?: number }) {
   const calls: string[] = [];
   const err = (code: number) => Object.assign(new Error(`ubus ${code}`), { code });
-  const client: any = {
+  // A beacon client fake: only what the rollback confirm uses.
+  const client = {
     targetIp: '192.168.1.2',
     getSession: () => 'ab'.repeat(16),
     call: async (obj: string, method: string) => {
@@ -401,7 +407,7 @@ function fakeBeaconClient(opts: { reachable: boolean; confirmCode?: number }) {
     uciConfirm: async () => { calls.push('uci.confirm'); if (opts.confirmCode) throw err(opts.confirmCode); return {}; },
     uciRollback: async () => { calls.push('uci.rollback'); return {}; },
     uciRevert: async (cfg?: string) => { calls.push(`uci.revert:${cfg ?? '*'}`); }
-  };
+  } as unknown as UbusClient;
   return { client, calls };
 }
 
@@ -414,7 +420,7 @@ test('a still-open confirm for another router is confirmed only after that route
     startRollbackConfirm('Beacon Wi-Fi', { timeout: 30, client: ok.client, onKeep: () => prevKept++, onRevert: () => prevReverted++ });
     startRollbackConfirm('Gateway LAN', { timeout: 30 });
     await tick();
-    assert.deepEqual(ok.calls, ['session.access', 'uci.confirm']);
+    assert.deepEqual(ok.calls, ['session.access', 'uci.confirm', 'flux.history.record']);
     assert.equal(prevKept, 1);
     assert.equal(prevReverted, 0);
     assert.equal(get(confirmState).label, 'Gateway LAN', 'new dialog owns the UI');
@@ -454,7 +460,7 @@ test('a still-open confirm for another router is confirmed only after that route
 
 test('uninstall removes every Flux-owned cron line, including the scheduled reboot', () => {
   const mk = read('openwrt/Makefile');
-  assert.match(mk, /grep -v '# flux-wan-probe\\\|# flux-speedtest\\\|# flux-reboot' \/etc\/crontabs\/root/);
+  assert.match(mk, /grep -v '# flux-wan-probe\\\|# flux-speedtest\\\|# flux-reboot\\\|# flux-wifisched\\\|# flux-snapshot\\\|# flux-alerts-mesh\\\|# flux-tzwatch' \/etc\/crontabs\/root/);
   assert.match(read('src/lib/system.ts'), /const CRON_MARK = '# flux-reboot';/);
 });
 
@@ -469,7 +475,7 @@ test('while a rollback window is open, plain apply / commit / another rollback-a
 
     const appliesBefore = router.calls.filter((c) => c.method === 'apply').length;
     await uciSet('system', 's', { hostname: 'x' });
-    const isGuard = (e: any) => e?.code === ROLLBACK_PENDING_CODE && /press Keep or Revert/.test(e.message);
+    const isGuard = (e: unknown) => errCode(e) === ROLLBACK_PENDING_CODE && /press Keep or Revert/.test(String((e as Error | null)?.message));
     await assert.rejects(() => uciApply(), isGuard);
     assert.ok(router.calls.some((c) => c.method === 'revert' && c.params?.config === 'system'), 'refused save is discarded, not left staged');
     await uciSet('system', 's', { hostname: 'y' });
@@ -531,7 +537,7 @@ test('each beacon client tracks its own rollback window', async () => {
     await b.uciSet('system', '@system[0]', { hostname: 'beacon-a' });
     await b.uciApplyRollback(60);
     await b.uciSet('system', '@system[0]', { hostname: 'beacon-b' });
-    await assert.rejects(() => b.uciApply(), (e: any) => e?.code === ROLLBACK_PENDING_CODE);
+    await assert.rejects(() => b.uciApply(), (e: unknown) => errCode(e) === ROLLBACK_PENDING_CODE);
     // The Gateway's own window is independent
     assert.equal(pendingRollbackSeconds(), 0);
     await b.uciConfirm();
@@ -554,7 +560,7 @@ test('confirmAdminPassword re-checks the password without replacing the current 
   const { confirmAdminPassword, getSession, setSession, getVolatileAuthCreds } = await import('../src/lib/ubus');
   const router = createMockRouter({
     handlers: {
-      'session.login': (p: any) => (p.password === 'right-pass' ? { ubus_rpc_session: 'b'.repeat(32), timeout: 10, data: { username: 'root' } } : ubusError(6))
+      'session.login': (p: Record<string, unknown>) => (p.password === 'right-pass' ? { ubus_rpc_session: 'b'.repeat(32), timeout: 10, data: { username: 'root' } } : ubusError(6))
     }
   });
   try {

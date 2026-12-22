@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   import { pageMeta } from '../lib/stores';
   import Icon from '../components/Icon.svelte';
   import Modal from '../components/Modal.svelte';
@@ -6,19 +7,15 @@
   import SegmentPortMap from '../components/SegmentPortMap.svelte';
   import SegmentWizard from '../components/SegmentWizard.svelte';
   import LuciMap from '../components/LuciMap.svelte';
-  import {
-    applyWithRollback, discardSegmentStagedChanges, loadSegmentsSnapshot, stageUciOps,
-    type SegmentsSnapshot
-  } from '../lib/segments';
-  import {
-    buildSegmentDeleteOps, collectOwnedSections,
-    type Segment, type SegmentPreset
-  } from '../lib/segmentsModel';
-  import { buildDisableVlanModeOps, buildOrphanPortsReturnOps, buildReturnPortsOps, buildSegmentVlanAndPortOps, findOrphanPorts } from '../lib/vlanAdapters';
-  import { buildSegmentWriteOps } from '../lib/segmentsModel';
+  import SegmentQuickTemplates from '../components/segments/SegmentQuickTemplates.svelte';
+  import SegmentCard from '../components/segments/SegmentCard.svelte';
+  import SegmentDeleteModal from '../components/segments/SegmentDeleteModal.svelte';
+  import { discardSegmentStagedChanges, loadSegmentsSnapshot, type SegmentsSnapshot } from '../lib/segments';
+  import type { Segment, SegmentPreset } from '../lib/segmentsModel';
+  import { buildDisableVlanModeOps, findOrphanPorts } from '../lib/vlanAdapters';
+  import { deleteSegment, disableVlanMode, repairSegment, returnOrphanPorts } from '../lib/segmentsRun';
+  import { orphanPortsText, portModeLabel } from '../lib/segmentsView';
   import { session } from '../lib/stores';
-  import { maskToPrefix } from '../lib/validate';
-  import { toast } from '../lib/toast';
 
   let snap = $state<SegmentsSnapshot | null>(null);
   let loading = $state(true);
@@ -33,32 +30,23 @@
   let disableVlanBusy = $state(false);
   let deleteTarget = $state<Segment | null>(null);
   let deleteBusy = $state(false);
-  let expandedHosts = $state<Record<string, boolean>>({});
 
   let canDisableVlanMode = $derived(
     Boolean(snap && !snap.segments.length && buildDisableVlanModeOps(snap.inventory).length > 0)
   );
-
-  const QUICK_TEMPLATES: { key: SegmentPreset; title: string; tag: string; blurb: string; icon: string; tone: string }[] = [
-    { key: 'guest', title: 'Guest', tag: 'VLAN 10', blurb: 'Internet only · isolated', icon: 'i-guest', tone: 'tone-good' },
-    { key: 'iot', title: 'IoT', tag: 'VLAN 20', blurb: 'Smart home · one-way LAN', icon: 'i-cpu', tone: 'tone-warn' },
-    { key: 'kids', title: 'Kids', tag: 'VLAN 30', blurb: 'Safe internet · isolated', icon: 'i-kids', tone: 'tone-violet' },
-    { key: 'cameras', title: 'Cameras', tag: 'VLAN 40', blurb: 'No internet · local only', icon: 'i-eye', tone: 'tone-crit' },
-    { key: 'servers', title: 'Servers', tag: 'VLAN 50', blurb: 'Homelab · NAS access', icon: 'i-services', tone: 'tone-cyan' },
-    { key: 'custom', title: 'Custom', tag: 'Flexible', blurb: 'Custom IP, Wi-Fi & ports', icon: 'i-lan', tone: '' }
-  ];
 
   async function refresh() {
     loading = true;
     err = '';
     try {
       snap = await loadSegmentsSnapshot();
-    } catch (e: any) {
-      err = e?.message || 'Could not load network segments.';
+    } catch (e) {
+      err = (e instanceof Error && e.message) || 'Could not load network segments.';
     } finally {
       loading = false;
     }
   }
+  const refreshLater = () => void refresh();
 
   $effect(() => {
     void refresh();
@@ -75,58 +63,27 @@
     wizardOpen = true;
   }
 
-  function policySummary(seg: Segment): string {
-    if (seg.interSegment === 'full') return 'Two-way LAN';
-    if (seg.interSegment === 'lan_to_seg') return 'One-way LAN';
-    return 'Isolated';
-  }
-
-  function assignedPortTags(seg: Segment): string[] {
-    return Object.entries(seg.ports)
-      .filter(([, m]) => m !== 'off')
-      .map(([p, m]) => `${p.toUpperCase()} (${m === 'tagged' ? 'Trunk' : 'Direct'})`);
-  }
-
   let repairingSlug = $state('');
   let returningPorts = $state(false);
   const orphanPorts = $derived(snap ? findOrphanPorts(snap.inventory) : []);
 
   /** Put ports that belong to no network back on the main LAN (rollback-protected). */
-  async function returnOrphanPorts() {
+  async function doReturnOrphanPorts() {
     if (!snap || returningPorts) return;
-    const ops = buildOrphanPortsReturnOps(snap.inventory, snap.mgmtVlanId ?? null);
-    if (!ops.length) { toast.error('Could not find the main LAN VLAN to return these ports to.'); return; }
     returningPorts = true;
     try {
-      await discardSegmentStagedChanges();
-      await stageUciOps(ops);
-      await applyWithRollback('Return unused ports to Main LAN', 60, {
-        onKeep: () => { void refresh(); },
-        onRevert: () => { toast.warn('Port change reverted automatically.'); void refresh(); }
-      });
-    } catch (e: any) {
-      await discardSegmentStagedChanges();
-      toast.error(e?.message || 'Could not return the ports to the main LAN.');
+      await returnOrphanPorts(refreshLater);
     } finally {
       returningPorts = false;
     }
   }
 
   /** Rewrite a broken segment exactly as it is (fixes invalid zone names / missing bridge). */
-  async function repairSegment(seg: Segment) {
+  async function doRepairSegment(seg: Segment) {
     if (!snap || repairingSlug) return;
     repairingSlug = seg.slug;
     try {
-      await discardSegmentStagedChanges();
-      const vlanOps = buildSegmentVlanAndPortOps(seg.slug, seg.vlanId, seg.ports, snap.inventory, snap.mgmtVlanId ?? null);
-      await stageUciOps(buildSegmentWriteOps(seg, snap.uci, vlanOps, snap.inventory.bridgeDevice));
-      await applyWithRollback(`Repair ${seg.name}`, 60, {
-        onKeep: () => { void refresh(); },
-        onRevert: () => { toast.warn('Repair reverted automatically.'); void refresh(); }
-      });
-    } catch (e: any) {
-      await discardSegmentStagedChanges();
-      toast.error(e?.message || 'Could not repair this network.');
+      await repairSegment(seg, refreshLater);
     } finally {
       repairingSlug = '';
     }
@@ -136,24 +93,10 @@
     if (!deleteTarget || !snap) return;
     deleteBusy = true;
     try {
-      await discardSegmentStagedChanges();
-      // Delete the segment AND give its untagged ports back to the main LAN (else they end up in
-      // no VLAN at all and stop working).
-      const ops = [
-        ...buildReturnPortsOps(deleteTarget.slug, snap.inventory, snap.mgmtVlanId),
-        ...buildSegmentDeleteOps(deleteTarget.slug, snap.uci)
-      ];
-      await stageUciOps(ops);
-      await applyWithRollback(`Remove ${deleteTarget.name} network`, 60, {
-        onKeep: () => { void refresh(); },
-        onRevert: () => toast.warn('Segment removal reverted automatically.')
-      });
-      toast.info(`Removing ${deleteTarget.name} — confirming connectivity…`);
-      deleteTarget = null;
-      await refresh();
-    } catch (e: any) {
-      await discardSegmentStagedChanges();
-      toast.error(e?.message || 'Failed to delete network segment.');
+      if (await deleteSegment(deleteTarget, refreshLater)) {
+        deleteTarget = null;
+        await refresh();
+      }
     } finally {
       deleteBusy = false;
     }
@@ -161,27 +104,17 @@
 
   async function confirmDisableVlan() {
     if (!snap) return;
-    const ops = buildDisableVlanModeOps(snap.inventory);
-    if (!ops.length) {
+    const inventory = snap.inventory;
+    if (!buildDisableVlanModeOps(inventory).length) {
       disableVlanOpen = false;
       return;
     }
     disableVlanBusy = true;
     try {
-      await stageUciOps(ops);
-      await applyWithRollback('Disable VLAN mode', 60, {
-        onKeep: () => { void refresh(); },
-        onRevert: () => {
-          toast.warn('VLAN mode disable reverted automatically.');
-          void refresh();
-        }
-      });
-      toast.info('Reverting to flat bridge — confirming connectivity…');
-      disableVlanOpen = false;
-      await refresh();
-    } catch (e: any) {
-      await discardSegmentStagedChanges();
-      toast.error(e?.message || 'Failed to disable VLAN mode.');
+      if ((await disableVlanMode(inventory, refreshLater)) === 'done') {
+        disableVlanOpen = false;
+        await refresh();
+      }
     } finally {
       disableVlanBusy = false;
     }
@@ -192,16 +125,16 @@
   <div>
     <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
-    <p>Isolated Wi-Fi and wired networks with separate IPs, DHCP, and firewall rules.</p>
+    <p>{tr('segments.isolatedWiFiAndWired', 'Isolated Wi-Fi and wired networks with separate IPs, DHCP, and firewall rules.')}</p>
   </div>
   <div class="seg-head-actions">
     {#if snap && snap.inventory.model !== 'none' && !snap.inventory.needsVlanMigration}
-      <span class="seg-pill good" title="Switch VLAN filtering is enabled">
-        VLAN Mode: Active{snap.mgmtVlanId ? ` (VLAN ${snap.mgmtVlanId})` : ''}
+      <span class="seg-pill good" title={tr('segments.switchVlanFilteringIsEnabled', 'Switch VLAN filtering is enabled')}>
+        {tr('segments.vlanModeActive', 'VLAN Mode: Active{v}', { v: snap.mgmtVlanId ? ` (VLAN ${snap.mgmtVlanId})` : '' })}
       </span>
     {/if}
     <button type="button" class="btn primary" disabled={!snap || $session.readOnly} onclick={() => openCreate('iot')}>
-      + New Segment
+      {tr('segments.newSegment', '+ New Segment')}
     </button>
   </div>
 </div>
@@ -210,14 +143,19 @@
   <div class="top-banner banner-crit" role="alert">
     <Icon name="i-err" size={18} />
     <span>{err}</span>
-    <button type="button" class="btn sm" onclick={() => void refresh()}>Retry</button>
+    <button type="button" class="btn sm" onclick={() => void refresh()}>{tr('common.retry', 'Retry')}</button>
   </div>
 {/if}
 
 {#if loading && !snap}
-  <div class="panel"><div class="panel-b" style="display:grid;gap:12px"><div class="skel" style="height:40px"></div><div class="skel" style="height:140px"></div></div></div>
+  <div class="panel">
+    <div class="panel-b" style="display:grid;gap:12px">
+      <div class="skel" style="height:40px"></div>
+      <div class="skel" style="height:140px"></div>
+    </div>
+  </div>
 {:else if snap}
-  {#each snap.warnings as w}
+  {#each snap.warnings as w, i (i)}
     <div class="top-banner banner-warn">
       <Icon name="i-warn" size={18} />
       <span>{w}</span>
@@ -227,13 +165,16 @@
   {#if snap.hasStagedVlanMigration}
     <div class="top-banner banner-warn">
       <Icon name="i-warn" size={18} />
-      <span>Unapplied VLAN mode changes are staged in UCI <code>network</code> alongside other edits.</span>
+      <span>{tr('segments.unappliedVlanModeChangesAre', 'Unapplied VLAN mode changes are staged in UCI')} <code>network</code> {tr('segments.alongsideOtherEdits', 'alongside other edits.')}</span>
       <button
         type="button"
         class="btn sm"
-        onclick={async () => { await discardSegmentStagedChanges(); await refresh(); }}
+        onclick={async () => {
+          await discardSegmentStagedChanges();
+          await refresh();
+        }}
       >
-        Revert Staged
+        {tr('segments.revertStaged', 'Revert Staged')}
       </button>
     </div>
   {/if}
@@ -242,139 +183,29 @@
     <div class="top-banner banner-warn">
       <Icon name="i-warn" size={18} />
       <span>
-        <b>Switch ports need VLAN mode enabled</b> ({snap.inventory.bridgeDevice} -> VLAN 1) before assigning wired ports. Wi-Fi segments work immediately.
+        <b>{tr('segments.switchPortsNeedVlanMode', 'Switch ports need VLAN mode enabled')}</b> {tr('segments.vlan1BeforeAssigningWired', '({bridgeDevice} -> VLAN 1) before assigning wired ports. Wi-Fi segments work immediately.', { bridgeDevice: snap.inventory.bridgeDevice })}
       </span>
-      <button type="button" class="btn sm primary" disabled={$session.readOnly} onclick={() => migrateOpen = true}>
-        Enable VLAN Mode
+      <button type="button" class="btn sm primary" disabled={$session.readOnly} onclick={() => (migrateOpen = true)}>
+        {tr('segments.enableVlanMode', 'Enable VLAN Mode')}
       </button>
     </div>
   {/if}
 
   {#if !snap.segments.length}
-    <div class="panel seg-gap">
-      <div class="panel-h">
-        <h2>Quick Templates</h2>
-        <span class="sub">Pick a starting point</span>
-      </div>
-      <div class="panel-b">
-        <div class="seg-presets">
-          {#each QUICK_TEMPLATES as t}
-            <button type="button" class="seg-preset-btn" disabled={$session.readOnly} onclick={() => openCreate(t.key)}>
-              <div class="seg-preset-top">
-                <div class="seg-preset-lbl">
-                  <span class="hcard-ic {t.tone}" aria-hidden="true"><Icon name={t.icon} size={17} /></span>
-                  <strong>{t.title}</strong>
-                </div>
-                <span class="seg-tag">{t.tag}</span>
-              </div>
-              <span>{t.blurb}</span>
-            </button>
-          {/each}
-        </div>
-      </div>
-    </div>
+    <SegmentQuickTemplates onPick={openCreate} />
   {:else}
     <div class="seg-cards seg-gap">
-      {#each snap.segments as seg}
-        {@const hosts = snap.devicesBySeg[seg.slug] ?? []}
-        {@const ports = assignedPortTags(seg)}
-        <div class="panel">
-          <div class="panel-h seg-card-h">
-            <div class="seg-title-wrap">
-              <h2>{seg.name}</h2>
-              <div class="seg-pills">
-                {#if seg.vlanId !== null}
-                  <span class="seg-pill vlan">VLAN {seg.vlanId}</span>
-                {:else}
-                  <span class="seg-pill">Wi-Fi Only</span>
-                {/if}
-                <span class="seg-pill" class:good={seg.internetAccess} class:warn={!seg.internetAccess}>
-                  {seg.internetAccess ? 'Internet' : 'Local Only'}
-                </span>
-                <span class="seg-pill">{policySummary(seg)}</span>
-              </div>
-            </div>
-            {#if !$session.readOnly}
-              <div class="seg-card-actions">
-                <button type="button" class="btn sm" onclick={() => openEdit(seg)}>Edit</button>
-                <button type="button" class="btn sm danger" onclick={() => deleteTarget = seg}>Delete</button>
-              </div>
-            {/if}
-          </div>
-
-          {#if seg.needsRepair}
-            <div class="top-banner banner-crit seg-repair" role="alert">
-              <span><b>Not working:</b> {seg.needsRepair}</span>
-              {#if !$session.readOnly}
-                <button type="button" class="btn sm" disabled={repairingSlug !== ''} onclick={() => { void repairSegment(seg); }}>
-                  {repairingSlug === seg.slug ? 'Repairing…' : 'Repair'}
-                </button>
-              {/if}
-            </div>
-          {/if}
-
-          <div class="panel-b seg-card-b">
-            <div class="seg-meta-grid">
-              <div class="seg-meta-box">
-                <span class="seg-k">Subnet</span>
-                <span class="mono">{seg.gatewayIp}/{maskToPrefix(seg.netmask)}</span>
-                <small class="muted">{seg.dhcpEnabled ? `DHCP .${seg.dhcpStart}–.${seg.dhcpStart + seg.dhcpLimit - 1}` : 'DHCP Off'}</small>
-              </div>
-
-              <div class="seg-meta-box">
-                <span class="seg-k">Wi-Fi</span>
-                {#if seg.ssids.length}
-                  <div class="seg-chips">
-                    {#each seg.ssids as w}
-                      <span class="chip">{w.ssid}</span>
-                    {/each}
-                  </div>
-                {:else}
-                  <span class="muted">Wired only</span>
-                {/if}
-              </div>
-
-              <div class="seg-meta-box">
-                <span class="seg-k">Ports</span>
-                {#if ports.length}
-                  <div class="seg-chips">
-                    {#each ports as pt}<span class="chip">{pt}</span>{/each}
-                  </div>
-                {:else}
-                  <span class="muted">None</span>
-                {/if}
-              </div>
-
-              <div class="seg-meta-box">
-                <span class="seg-k">Devices</span>
-                {#if hosts.length}
-                  <button
-                    type="button"
-                    class="btn sm"
-                    style="width:max-content"
-                    onclick={() => expandedHosts[seg.slug] = !expandedHosts[seg.slug]}
-                  >
-                    {hosts.length} online {expandedHosts[seg.slug] ? '▲' : '▼'}
-                  </button>
-                {:else}
-                  <span class="muted">0 online</span>
-                {/if}
-              </div>
-            </div>
-
-            {#if expandedHosts[seg.slug] && hosts.length}
-              <div class="seg-hosts-list">
-                {#each hosts as h}
-                  <div class="seg-host-row">
-                    <strong>{h.name}</strong>
-                    <code>{h.ip}</code>
-                    <span class="muted">{h.mac}</span>
-                  </div>
-                {/each}
-              </div>
-            {/if}
-          </div>
-        </div>
+      {#each snap.segments as seg (seg.slug)}
+        <SegmentCard
+          {seg}
+          hosts={snap.devicesBySeg[seg.slug] ?? []}
+          {repairingSlug}
+          onEdit={() => openEdit(seg)}
+          onDelete={() => (deleteTarget = seg)}
+          onRepair={() => {
+            void doRepairSegment(seg);
+          }}
+        />
       {/each}
     </div>
   {/if}
@@ -382,16 +213,18 @@
   {#if snap.inventory.model !== 'none'}
     <div class="panel">
       <div class="panel-h">
-        <h2>Physical Ports</h2>
+        <h2>{tr('common.physicalPorts', 'Physical Ports')}</h2>
         <div class="seg-port-head-r">
-          <span class="seg-pill" class:good={!snap.inventory.needsVlanMigration} class:warn={snap.inventory.needsVlanMigration}>
-            {snap.inventory.needsVlanMigration
-              ? `${snap.inventory.model.toUpperCase()} · ${snap.inventory.mainLanDevice} · VLAN Mode Off`
-              : `${snap.inventory.model.toUpperCase()} · ${snap.inventory.mainLanDevice} · VLAN Mode Active${snap.mgmtVlanId ? ` (VLAN ${snap.mgmtVlanId})` : ''}`}
+          <span
+            class="seg-pill"
+            class:good={!snap.inventory.needsVlanMigration}
+            class:warn={snap.inventory.needsVlanMigration}
+          >
+            {portModeLabel(snap.inventory, snap.mgmtVlanId)}
           </span>
           {#if canDisableVlanMode}
-            <button type="button" class="btn sm" disabled={$session.readOnly} onclick={() => disableVlanOpen = true}>
-              {snap.inventory.needsVlanMigration ? `Reset to ${snap.inventory.bridgeDevice}` : 'Disable VLAN Mode'}
+            <button type="button" class="btn sm" disabled={$session.readOnly} onclick={() => (disableVlanOpen = true)}>
+              {snap.inventory.needsVlanMigration ? `Reset to ${snap.inventory.bridgeDevice}` : tr('segments.disableVlanMode', 'Disable VLAN Mode')}
             </button>
           {/if}
         </div>
@@ -399,10 +232,19 @@
       <div class="panel-b" style="padding:14px 20px">
         {#if orphanPorts.length}
           <div class="top-banner banner-warn" role="alert" style="margin:0 0 12px;flex-wrap:wrap;gap:10px">
-            <span style="flex:1 1 240px"><b>{orphanPorts.map((p) => p.toUpperCase()).join(', ')} {orphanPorts.length === 1 ? 'is' : 'are'} not on any network.</b> Devices plugged in there get no connection.</span>
+            <span style="flex:1 1 240px">
+              <b>{orphanPortsText(orphanPorts)}</b> {tr('segments.devicesPluggedInThereGet', 'Devices plugged in there get no connection.')}
+            </span>
             {#if !$session.readOnly}
-              <button type="button" class="btn sm primary" disabled={returningPorts} onclick={() => { void returnOrphanPorts(); }}>
-                {returningPorts ? 'Applying…' : 'Return to Main LAN'}
+              <button
+                type="button"
+                class="btn sm primary"
+                disabled={returningPorts}
+                onclick={() => {
+                  void doReturnOrphanPorts();
+                }}
+              >
+                {returningPorts ? tr('common.applying', 'Applying…') : tr('segments.returnToMainLan', 'Return to Main LAN')}
               </button>
             {/if}
           </div>
@@ -419,10 +261,21 @@
     </div>
   {/if}
 
-  <LuciMap maxWidth="none" rows={[
-    { what: 'Segment bridge VLANs, subnet interfaces & DHCP pools', luci: 'Network → Interfaces & Interfaces → Devices → br-lan → Bridge VLAN filtering', config: '/etc/config/network · /etc/config/dhcp' },
-    { what: 'Segment Wi-Fi SSIDs & firewall zones / isolation rules', luci: 'Network → Wireless & Network → Firewall → General Settings (Zones) / Traffic Rules', config: '/etc/config/wireless · /etc/config/firewall' }
-  ]} />
+  <LuciMap
+    maxWidth="none"
+    rows={[
+      {
+        what: 'Segment bridge VLANs, subnet interfaces & DHCP pools',
+        luci: 'Network → Interfaces & Interfaces → Devices → br-lan → Bridge VLAN filtering',
+        config: '/etc/config/network · /etc/config/dhcp'
+      },
+      {
+        what: 'Segment Wi-Fi SSIDs & firewall zones / isolation rules',
+        luci: 'Network → Wireless & Network → Firewall → General Settings (Zones) / Traffic Rules',
+        config: '/etc/config/wireless · /etc/config/firewall'
+      }
+    ]}
+  />
 {/if}
 
 {#if snap && wizardOpen}
@@ -435,7 +288,9 @@
       wizardOpen = false;
       void refresh();
     }}
-    onClose={() => { wizardOpen = false; }}
+    onClose={() => {
+      wizardOpen = false;
+    }}
   />
 {/if}
 
@@ -447,121 +302,86 @@
       migrateOpen = false;
       void refresh();
     }}
-    onCancel={() => { migrateOpen = false; }}
+    onCancel={() => {
+      migrateOpen = false;
+    }}
   />
 {/if}
 
 <Modal
   open={disableVlanOpen}
-  title="Disable VLAN Mode on {snap?.inventory.bridgeDevice ?? 'br-lan'}"
-  confirmLabel="Disable with 60s Rollback"
+  title={tr('segments.disableVlanModeOn', 'Disable VLAN Mode on {v}', { v: snap?.inventory.bridgeDevice ?? 'br-lan' })}
+  confirmLabel={tr('segments.disableWith60sRollback', 'Disable with 60s Rollback')}
   danger
   busy={disableVlanBusy}
-  onConfirm={() => { void confirmDisableVlan(); }}
-  onCancel={() => { disableVlanOpen = false; }}
+  onConfirm={() => {
+    void confirmDisableVlan();
+  }}
+  onCancel={() => {
+    disableVlanOpen = false;
+  }}
 >
   {#if snap}
     <div class="seg-del-body">
       <p style="margin:0">
-        Your router currently has <code>{snap.inventory.mainLanIface}</code> set to
+        {tr('segments.yourRouterCurrentlyHas', 'Your router currently has')} <code>{snap.inventory.mainLanIface}</code> {tr('segments.setTo', 'set to')}
         <code>{snap.inventory.mainLanDevice}</code>
         {#if snap.inventory.vlanRows.length}
-          and switch section <code>{snap.inventory.vlanRows.map((r) => `${r.sectionId} (VLAN ${r.vlan})`).join(', ')}</code>
+          {tr('segments.andSwitchSection', 'and switch section')} <code>
+            {snap.inventory.vlanRows.map((r) => `${r.sectionId} (VLAN ${r.vlan})`).join(', ')}
+          </code>
         {/if}.
       </p>
       <p class="muted" style="margin:0">
-        Disabling VLAN mode switches <code>{snap.inventory.mainLanIface}</code> back to flat
-        <code>{snap.inventory.bridgeDevice}</code> with a 60-second auto-rollback guard.
+        {tr('segments.disablingVlanModeSwitches', 'Disabling VLAN mode switches')} <code>{snap.inventory.mainLanIface}</code> {tr('segments.backToFlat', 'back to flat')}
+        <code>{snap.inventory.bridgeDevice}</code> {tr('segments.withA60SecondAuto', 'with a 60-second auto-rollback guard.')}
       </p>
     </div>
   {/if}
 </Modal>
 
-<Modal
-  open={deleteTarget !== null}
-  title="Delete Network Segment?"
-  confirmLabel="Delete & Apply (60s Rollback)"
-  danger
+<SegmentDeleteModal
+  target={deleteTarget}
+  {snap}
   busy={deleteBusy}
-  onConfirm={() => { void confirmDelete(); }}
-  onCancel={() => { deleteTarget = null; }}
->
-  {#if deleteTarget && snap}
-    {@const owned = collectOwnedSections(deleteTarget.slug, snap.uci)}
-    {@const hostCount = (snap.devicesBySeg[deleteTarget.slug] ?? []).length}
-    <div class="seg-del-body">
-      <p style="margin:0">
-        Remove <strong>{deleteTarget.name}</strong>
-        ({deleteTarget.vlanId !== null ? `VLAN ${deleteTarget.vlanId}, ` : ''}{deleteTarget.gatewayIp})?
-      </p>
-      {#if hostCount > 0}
-        <div class="top-banner banner-warn" style="margin:0">
-          <Icon name="i-warn" size={17} />
-          <span><strong>{hostCount}</strong> connected device{hostCount === 1 ? '' : 's'} will disconnect.</span>
-        </div>
-      {/if}
-      <div class="seg-del-secs">
-        <div class="muted">Sections removed:</div>
-        <ul>
-          {#each Object.entries(owned) as [cfg, ids]}
-            {#if ids.length}
-              <li><code>{cfg}</code>: {ids.join(', ')}</li>
-            {/if}
-          {/each}
-        </ul>
-      </div>
-    </div>
-  {/if}
-</Modal>
+  onConfirm={() => {
+    void confirmDelete();
+  }}
+  onCancel={() => {
+    deleteTarget = null;
+  }}
+/>
 
 <style>
-  .seg-repair { margin: 0 16px 12px; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
-  .seg-gap { margin-bottom: 18px; }
-  .seg-head-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-  .seg-port-head-r { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .seg-presets {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr));
-    gap: 10px;
+  .seg-gap {
+    margin-bottom: 18px;
   }
-  .seg-preset-btn {
-    text-align: left;
-    padding: 13px 15px;
-    border-radius: 12px;
-    border: 1px solid var(--line);
-    background: var(--panel-2);
-    color: var(--ink);
-    cursor: pointer;
+  .seg-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .seg-port-head-r {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .seg-cards {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    font: inherit;
-    transition: .15s;
+    gap: 14px;
   }
-  .seg-preset-btn:hover { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--hover-bg); }
-  .seg-preset-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .seg-preset-lbl { display: flex; align-items: center; gap: 10px; }
-  .seg-preset-lbl .hcard-ic { width: 32px; height: 32px; border-radius: 9px; }
-  .seg-preset-top strong { font-size: 15px; }
-  .seg-tag {
-    font-size: 11.5px;
-    font-weight: 700;
-    font-family: var(--font-body);
-    color: var(--accent-deep);
-    background: var(--accent-soft);
-    padding: 2px 7px;
-    border-radius: 999px;
+  .seg-del-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-size: 13px;
   }
-  :global(:root[data-theme="dark"]) .seg-tag { color: #60a5fa; }
-  .seg-preset-btn > span { font-size: 13px; color: var(--muted); }
-
-  .seg-cards { display: flex; flex-direction: column; gap: 14px; }
-  .seg-card-h { flex-wrap: wrap; gap: 10px; }
-  .seg-title-wrap { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; flex: 1; }
-  .seg-pills { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-  .seg-card-actions { display: flex; gap: 8px; }
-  .seg-card-b { display: flex; flex-direction: column; gap: 12px; }
-  .seg-pill {
+  /* Pills on this page and its cards (src/components/segments/SegmentCard.svelte). */
+  :global(.seg-pill) {
     font-size: 12px;
     font-weight: 600;
     padding: 2px 8px;
@@ -570,30 +390,19 @@
     border: 1px solid var(--line);
     color: var(--ink-dim);
   }
-  .seg-pill.vlan { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); color: var(--accent-deep); }
-  :global(:root[data-theme="dark"]) .seg-pill.vlan { color: #60a5fa; }
-  .seg-pill.good { border-color: color-mix(in srgb, var(--good) 45%, var(--line)); color: var(--good); }
-  .seg-pill.warn { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); color: var(--warn); }
-
-  .seg-meta-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-    gap: 12px;
+  :global(.seg-pill.vlan) {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+    color: var(--accent-deep);
   }
-  .seg-meta-box { display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; }
-  .seg-k { font-size: 11.5px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); font-weight: 700; }
-  .seg-chips { display: flex; flex-wrap: wrap; gap: 4px; }
-  .seg-hosts-list {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-    gap: 6px;
-    padding: 10px 12px;
-    border-radius: 10px;
-    background: var(--panel-2);
-    border: 1px solid var(--line);
-    font-size: 12px;
+  :global(:root[data-theme='dark'] .seg-pill.vlan) {
+    color: var(--accent-text);
   }
-  .seg-host-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .seg-del-body { display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
-  .seg-del-secs ul { margin: 4px 0 0; padding-left: 18px; font-size: 12px; color: var(--ink-dim); }
+  :global(.seg-pill.good) {
+    border-color: color-mix(in srgb, var(--good) 45%, var(--line));
+    color: var(--good-text);
+  }
+  :global(.seg-pill.warn) {
+    border-color: color-mix(in srgb, var(--warn) 45%, var(--line));
+    color: var(--warn-text);
+  }
 </style>

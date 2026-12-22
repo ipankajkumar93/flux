@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { get } from 'svelte/store';
 import { createMockRouter, ubusError } from './helpers/mockRouter';
 import {
-  login, logout, restoreSession, getSession, setSession, call, callBatch,
-  uciSet, uciDelete, uciApply, findExternalUciChanges, firewallApply, UbusError
+  login, logout, restoreSession, getSession, call, callBatch,
+  uciSet, uciDelete, uciApply, uciRevert, findExternalUciChanges, firewallApply, UbusError
 } from '../src/lib/ubus';
 import { confirmState, startRollbackConfirm, keepChanges, revertChanges } from '../src/lib/confirm';
 import {
@@ -14,6 +14,9 @@ import {
 import { probeCapabilities, hasUbusMethod } from '../src/lib/capabilities';
 import { session, reloginRequired, externalUciConfigs } from '../src/lib/stores';
 import { mockCall } from '../src/lib/mockUbus';
+
+/** A `uci get` reply from the demo mock. */
+type UciGetReply = { values: Record<string, Record<string, unknown>> };
 
 test('ubus.ts handles admin vs read-only login, expired sessions vs real ACL denials, retries, and UCI staging rollback', async () => {
   const router = createMockRouter({
@@ -52,7 +55,7 @@ test('ubus.ts handles admin vs read-only login, expired sessions vs real ACL den
 
     // Real ACL denial (session.access succeeds -> keep session, throw original code 6)
     router.handlers['system.board'] = () => ubusError(6);
-    await assert.rejects(() => call('system', 'board'), (e: any) => e instanceof UbusError && e.code === 6);
+    await assert.rejects(() => call('system', 'board'), (e: unknown) => e instanceof UbusError && e.code === 6);
     assert.equal(get(reloginRequired), false);
     assert.notEqual(getSession(), '00000000000000000000000000000000');
 
@@ -107,7 +110,9 @@ test('ubus.ts handles admin vs read-only login, expired sessions vs real ACL den
     assert.deepEqual(Object.keys(ext), ['firewall']);
     assert.deepEqual(get(externalUciConfigs), ['firewall']);
     delete router.handlers['uci.changes'];
-    await uciApply();
+    // S-26: Flux's own staged dhcp edit must go through the rollback apply, never a plain apply.
+    await assert.rejects(() => uciApply(), /dhcp/);
+    await uciRevert();
 
     // callBatch correlates out-of-order IDs and captures per-item errors
     const batchRes = await callBatch([
@@ -221,19 +226,19 @@ test('capabilities.ts & mockUbus.ts detect absent subsystems and simulate native
   }
 
   // Verify mockUbus demo handlers end-to-end (board, flux bandwidth nft file, monotonic anonymous UCI adds, empty apply guard)
-  const board = mockCall('system', 'board', {}) as any;
+  const board = mockCall('system', 'board', {}) as { release: { version?: string } };
   assert.equal(board.release.version, '25.12.6');
 
   assert.throws(() => mockCall('uci', 'apply', {}), /NO_DATA/);
-  const r1 = mockCall('uci', 'add', { config: 'firewall', type: 'rule', values: { name: 'Parental: Kid' } }) as any;
-  const r2 = mockCall('uci', 'add', { config: 'firewall', type: 'rule', values: { name: 'Parental: Kid (part 2)' } }) as any;
+  const r1 = mockCall('uci', 'add', { config: 'firewall', type: 'rule', values: { name: 'Parental: Kid' } }) as { section: string };
+  const r2 = mockCall('uci', 'add', { config: 'firewall', type: 'rule', values: { name: 'Parental: Kid (part 2)' } }) as { section: string };
   assert.notEqual(r1.section, r2.section);
 
   mockCall('uci', 'add', { config: 'flux', type: 'bw_limit', name: 'bw_1', values: { mac: 'AA:BB:CC:DD:EE:01', down_mbps: '10' } });
-  mockCall('file', 'write', { path: '/etc/nftables.d/flux-bw.nft', data: 'chain flux_bw_forward {}' });
+  mockCall('uci', 'add', { config: 'firewall', type: 'include', name: 'flux_fw', values: { type: 'script', path: '/usr/share/flux/fw-include.sh', fw4_compatible: '1', enabled: '1' } });
   mockCall('uci', 'apply', {});
-  assert.match((mockCall('file', 'read', { path: '/etc/nftables.d/flux-bw.nft' }) as any).data, /flux_bw_forward/);
-  assert.equal((mockCall('uci', 'get', { config: 'flux' }) as any).values.bw_1.down_mbps, '10');
+  assert.equal((mockCall('uci', 'get', { config: 'flux' }) as UciGetReply).values.bw_1?.down_mbps, '10');
+  assert.equal((mockCall('uci', 'get', { config: 'firewall' }) as UciGetReply).values.flux_fw?.path, '/usr/share/flux/fw-include.sh');
 });
 
 test('Keep never confirms before the post-apply settle time and needs consecutive successful probes', async () => {

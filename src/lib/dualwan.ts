@@ -2,7 +2,12 @@
 // balancing. This is a *simplified* front-end — saving rewrites a clean,
 // known-good mwan3 config for the two chosen interfaces. Degrades to "not
 // installed" when mwan3 is absent.
-import { call, uciGet, uciSet, uciAdd, uciDelete } from './ubus';
+import { tr } from './i18n';
+import { DEFAULT_TRACK_IPS } from './defaults';
+import { uciSet, uciAdd, uciDelete, UbusError } from './ubus';
+import { getUciConfig, noUci, type UciSection } from './schemas';
+import { execOk } from './exec';
+import { isIpv4, isIpv6 } from './validate';
 import { applyWithVerifiedConfirm } from './confirm';
 
 export type DualMode = 'off' | 'failover' | 'balance';
@@ -15,19 +20,33 @@ export interface DualWanState {
   primary: string;
   backup: string;
   candidates: WanIf[];
+  /** Addresses pinged to decide an uplink is up (space separated). */
+  trackIps: string;
+}
+
+const UBUS_NOT_FOUND = 4;
+export { DEFAULT_TRACK_IPS };
+const IFACE_NAME_RE = /^[A-Za-z0-9_]+$/;
+
+/** Addresses for the mwan3 health check typed as text; '' when valid, else the first bad entry's message. */
+export function trackIpsProblem(list: string[]): string {
+  if (!list.length) return 'Enter at least one address for the health check.';
+  const bad = list.find((a) => !isIpv4(a) && !isIpv6(a));
+  return bad ? `"${bad}" is not a valid health-check address.` : '';
 }
 
 const text = (v: unknown): string => (v == null ? '' : String(Array.isArray(v) ? v[0] : v));
 
 async function wanCandidates(): Promise<WanIf[]> {
-  const r = await uciGet('network').catch(() => ({} as any));
-  const v = (r as any)?.values ?? r ?? {};
+  const v = await getUciConfig('network').catch(noUci);
   const out: WanIf[] = [];
-  for (const [id, s] of Object.entries<any>(v)) {
+  for (const [id, s] of Object.entries(v)) {
     if (s?.['.type'] !== 'interface') continue;
     const name = text(s['.name']) || id;
     if (name === 'loopback' || name === 'lan') continue;
     const proto = text(s.proto);
+    // The generated mwan3 interface sections are IPv4 (family ipv4): an IPv6 uplink cannot be tracked by them (C-18).
+    if (proto === 'dhcpv6') continue;
     if (!['dhcp', 'pppoe', 'static', 'dhcpv6', 'wwan', 'qmi', 'ncm'].includes(proto) && !/^wan/i.test(name)) continue;
     out.push({ name, proto: proto || '?' });
   }
@@ -39,22 +58,29 @@ export async function loadDualWan(): Promise<DualWanState> {
   const guessPrimary = candidates[0]?.name ?? 'wan';
   const guessBackup = candidates.find((c) => c.name !== guessPrimary)?.name ?? '';
 
-  let values: Record<string, any>;
+  let values: Record<string, UciSection>;
   try {
-    const r = await uciGet('mwan3');
-    values = ((r as any)?.values ?? r ?? {}) as Record<string, any>;
-  } catch {
-    return { installed: false, mode: 'off', primary: guessPrimary, backup: guessBackup, candidates };
+    values = await getUciConfig('mwan3');
+  } catch (e) {
+    // Only "no mwan3 config" means not installed; any other failure must show as an error (C-17).
+    if (e instanceof UbusError && e.code === UBUS_NOT_FOUND) {
+      return { installed: false, mode: 'off', primary: guessPrimary, backup: guessBackup, candidates, trackIps: DEFAULT_TRACK_IPS.join(' ') };
+    }
+    throw e;
   }
+  const firstIface = Object.values(values).find((s) => s?.['.type'] === 'interface' && text(s.enabled) === '1') as Record<string, unknown> | undefined;
+  const trackRaw = firstIface?.track_ip;
+  const trackIps = (Array.isArray(trackRaw) ? trackRaw.map(String) : text(trackRaw).split(/\s+/)).filter(Boolean);
+  const trackText = (trackIps.length ? trackIps : DEFAULT_TRACK_IPS).join(' ');
 
   // Best-effort read of our generated shape.
-  const members = Object.values<any>(values).filter((s) => s?.['.type'] === 'member');
-  const enabledIf = Object.values<any>(values)
+  const members = Object.values(values).filter((s) => s?.['.type'] === 'member');
+  const enabledIf = Object.values(values)
     .filter((s) => s?.['.type'] === 'interface' && text(s.enabled) === '1')
     .map((s) => text(s['.name']));
 
   if (enabledIf.length < 2 || members.length < 2) {
-    return { installed: true, mode: 'off', primary: guessPrimary, backup: guessBackup, candidates };
+    return { installed: true, mode: 'off', primary: guessPrimary, backup: guessBackup, candidates, trackIps: trackText };
   }
   // Mode from member metrics: equal => balance, different => failover.
   const metrics = members.map((m) => parseInt(text(m.metric) || '1', 10));
@@ -65,28 +91,68 @@ export async function loadDualWan(): Promise<DualWanState> {
     mode,
     primary: text(sorted[0]?.interface) || guessPrimary,
     backup: text(sorted[1]?.interface) || guessBackup,
-    candidates
+    candidates,
+    trackIps: trackText
   };
 }
 
-function ifaceSection() {
+function ifaceSection(trackIps: string[]) {
   return {
     enabled: '1', family: 'ipv4',
-    track_ip: ['8.8.8.8', '1.1.1.1'],
+    track_ip: trackIps,
     track_method: 'ping',
     reliability: '1', count: '1', timeout: '2', interval: '5',
     down: '3', up: '3'
   };
 }
 
-export async function saveDualWan(mode: DualMode, primary: string, backup: string): Promise<void> {
-  // Clear any sections we might have written before (idempotent rewrite).
-  const r = await uciGet('mwan3').catch(() => ({} as any));
-  const v = (r as any)?.values ?? r ?? {};
-  for (const [id, s] of Object.entries<any>(v)) {
+/** Raised when mwan3 holds members/policies/rules Flux did not create: replacing them needs consent. */
+export class DualWanReplaceNeeded extends Error {
+  constructor(public sections: string[]) {
+    super(`These mwan3 sections were not made by Flux and would be removed: ${sections.join(', ')}`);
+    this.name = 'DualWanReplaceNeeded';
+  }
+}
+
+/** Sections Flux writes: members `<iface>_m`, `flux_policy`, `flux_default`. */
+function isFluxMwan3Section(id: string, s: Record<string, unknown>): boolean {
+  if (s['.type'] === 'member') return id === `${text(s.interface)}_m`;
+  return id === 'flux_policy' || id === 'flux_default';
+}
+
+/** Members, policies and rules in mwan3 that Flux did not create (shown before replacing them). */
+export function foreignMwan3Sections(values: Record<string, Record<string, unknown>>): string[] {
+  return Object.entries(values)
+    .filter(([id, s]) => ['member', 'policy', 'rule'].includes(String(s?.['.type'])) && !isFluxMwan3Section(id, s))
+    .map(([id]) => id);
+}
+
+export async function saveDualWan(
+  mode: DualMode,
+  primary: string,
+  backup: string,
+  opts: { replaceForeign?: boolean; trackIps?: string[] } = {}
+): Promise<string[]> {
+  // Checked here, not only in the screen (C-15).
+  if (!['off', 'failover', 'balance'].includes(mode)) throw new Error(tr('dualwan.unknownDualWanMode', 'Unknown Dual WAN mode'));
+  const trackIps = opts.trackIps?.length ? opts.trackIps.map((a) => a.trim()) : DEFAULT_TRACK_IPS;
+  if (mode !== 'off') {
+    if (!primary || !backup) throw new Error(tr('dualwan.pickBothAPrimaryAnd', 'Pick both a primary and a backup connection'));
+    if (primary === backup) throw new Error(tr('dualwan.primaryAndBackupMustBe', 'Primary and backup must be different'));
+    if (!IFACE_NAME_RE.test(primary) || !IFACE_NAME_RE.test(backup)) throw new Error(tr('dualwan.invalidInterfaceName', 'Invalid interface name'));
+    const badTrack = trackIpsProblem(trackIps);
+    if (badTrack) throw new Error(badTrack);
+  }
+  // Flux owns the whole mwan3 setup (a stock catch-all rule would otherwise shadow its own), so a
+  // setup it didn't create is only replaced after the user confirmed the listed sections (C-07).
+  // The read must succeed: deciding what to remove from an empty guess would be wrong.
+  const v = await getUciConfig('mwan3');
+  const foreign = foreignMwan3Sections(v);
+  if (foreign.length && !opts.replaceForeign) throw new DualWanReplaceNeeded(foreign);
+  for (const [id, s] of Object.entries(v)) {
     const t = s?.['.type'];
-    if (t === 'member' || t === 'policy' || t === 'rule') await uciDelete('mwan3', id).catch(() => {});
-    if (t === 'interface') await uciSet('mwan3', id, { enabled: '0' }).catch(() => {});
+    if (t === 'member' || t === 'policy' || t === 'rule') await uciDelete('mwan3', id);
+    if (t === 'interface') await uciSet('mwan3', id, { enabled: '0' });
   }
 
   if (mode !== 'off' && primary && backup) {
@@ -94,14 +160,14 @@ export async function saveDualWan(mode: DualMode, primary: string, backup: strin
     // always produces a well-formed, correctly-typed section (a plain uciSet
     // on a missing named section can leave it untyped on some uci builds).
     for (const name of [primary, backup]) {
-      await uciDelete('mwan3', name).catch(() => {});
-      await uciAdd('mwan3', 'interface', name, ifaceSection());
+      if (v[name]) await uciDelete('mwan3', name);
+      await uciAdd('mwan3', 'interface', name, ifaceSection(trackIps));
     }
     // mwan3 only manages an interface whose network section carries its own
     // route metric (it needs both default routes present side by side); without
     // one it logs "no metric" and ignores the interface. Keep existing distinct
     // metrics, otherwise assign primary 10 / backup 20.
-    const net = ((await uciGet('network')) as any)?.values ?? {};
+    const net = (await getUciConfig('network'));
     const mp = text(net[primary]?.metric), mb = text(net[backup]?.metric);
     if (!mp || !mb || mp === mb) {
       await uciSet('network', primary, { metric: '10' });
@@ -121,5 +187,10 @@ export async function saveDualWan(mode: DualMode, primary: string, backup: strin
   }
 
   await applyWithVerifiedConfirm({ configs: ['mwan3', 'network'] });
-  await call('file', 'exec', { command: '/etc/init.d/mwan3', params: ['restart'] }).catch(() => {});
+  // The config is applied and confirmed; a failed restart is reported instead of swallowed (C-20).
+  const warnings: string[] = [];
+  await execOk('/etc/init.d/mwan3', ['restart']).catch((e: unknown) => {
+    warnings.push(`mwan3 did not restart (${(e as Error)?.message || 'no answer'}); restart it from Services.`);
+  });
+  return warnings;
 }

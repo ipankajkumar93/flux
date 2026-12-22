@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { createMockRouter } from './helpers/mockRouter';
+import { readSource } from './helpers/source';
 import { stageSystem } from '../src/lib/system';
 import { stageWan } from '../src/lib/wan';
 import { stagePrimarySsidAcrossRadios } from '../src/lib/wireless';
@@ -23,16 +22,16 @@ test('wizard steps only stage; the wizard applies once with rollback', async () 
     handlers: { 'uci.apply': () => { applies++; return {}; } }
   });
   try {
-    await stageSystem({ id: 'sys', hostname: 'gw2', zonename: 'UTC', timezone: 'UTC' } as any);
-    await stageWan({ proto: 'dhcp', username: '', password: '', ipaddr: '', netmask: '255.255.255.0', gateway: '', peerdns: true, dns: '', device: 'wan', vlanId: '', macaddr: '', mtu: '' } as any);
+    await stageSystem({ id: 'sys', hostname: 'gw2', zonename: 'UTC', timezone: 'UTC' } as unknown as Parameters<typeof stageSystem>[0]);
+    await stageWan({ proto: 'dhcp', username: '', password: '', ipaddr: '', netmask: '255.255.255.0', gateway: '', peerdns: true, dns: '', device: 'wan', vlanId: '', macaddr: '', mtu: '' } as unknown as Parameters<typeof stageWan>[0]);
     await stagePrimarySsidAcrossRadios(
-      [{ id: 'radio0', band: '24', ssids: [{ ifaceId: 'ap0' }] } as any], 'NewName', 'psk2', 'NewPassw0rd!x', 'IN'
+      [{ id: 'radio0', band: '24', ssids: [{ ifaceId: 'ap0' }] } as unknown as Parameters<typeof stagePrimarySsidAcrossRadios>[0][number]], 'NewName', 'psk2', 'NewPassw0rd!x', 'IN'
     );
     assert.equal(applies, 0, 'staging must not apply');
   } finally {
     r.restore();
   }
-  const src = readFileSync(join(process.cwd(), 'src/screens/SetupWizard.svelte'), 'utf8');
+  const src = readSource('src/screens/SetupWizard.svelte');
   assert.equal((src.match(/uciApplyRollback\(/g) || []).length, 1, 'exactly one apply in the wizard');
   assert.match(src, /e instanceof UbusError && e\.code === 5/, 'unchanged settings are not an error');
 });

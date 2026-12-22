@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   // Multi-value chip input: accepts Enter, comma, semicolon, space, or paste of delimited values.
   interface Props {
     value?: string;
@@ -92,7 +93,7 @@
 
 <div class="ti-wrap" class:compact>
   <div class="ti-box" class:disabled>
-    {#each items as item, idx}
+    {#each items as item, idx (idx)}
       {@const valid = validate ? validate(item) : true}
       <span class="ti-chip" class:mono class:bad={!valid} title={valid ? item : `Invalid entry: ${item}`}>
         <span>{item}</span>
@@ -107,7 +108,7 @@
       class:mono
       {disabled}
       value={draft}
-      placeholder={items.length ? 'Add another…' : placeholder}
+      placeholder={items.length ? tr('tagInput.addAnother', 'Add another…') : placeholder}
       spellcheck="false"
       autocomplete="off"
       oninput={onInput}
@@ -151,10 +152,10 @@
     max-width: 100%;
     word-break: break-all;
   }
-  :global(:root[data-theme="dark"]) .ti-chip { color: #93c5fd; }
+  :global(:root[data-theme="dark"]) .ti-chip { color: var(--accent-text-soft); }
   .ti-chip.bad {
     background: rgba(220, 38, 38, .12);
-    color: var(--crit);
+    color: var(--crit-text);
     border-color: color-mix(in srgb, var(--crit) 45%, transparent);
   }
   .ti-x {

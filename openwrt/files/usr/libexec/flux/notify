@@ -1,0 +1,139 @@
+#!/usr/bin/ucode
+// Flux alert sender (U-TD6a): ntfy + Telegram only (email/MQTT skipped per user decision).
+// Usage: notify <wan_down|wan_up|new_device|mesh_offline|mesh_online|test> <message>
+// Prints {"ntfy":"ok|failed|off","telegram":"ok|failed|off"}; exit 0 when at least one channel sent.
+//
+// Secrets (ntfy token, Telegram bot token) are read from /etc/flux/alerts.secret (0600) and sent with
+// the ucode uclient module, inside this process: they never appear on a command line (`ps`), in a
+// URL another process sees, or in a log. TLS is always verified against the system CA bundle.
+// Rate limit: one alert per event type per RATE_SEC, stamped only after a successful send, under a
+// mkdir lock (no double send when two hotplug events race). A WAN-down alert that could not be sent
+// (the link is down) is kept in RAM and sent with the next WAN-up alert instead of being lost.
+import { readfile, writefile, mkdir, rmdir, unlink, stat } from 'fs';
+import * as uclient from 'uclient';
+import * as uloop from 'uloop';
+import { cursor } from 'uci';
+
+const SECRET_FILE = getenv('FLUX_ALERTS_SECRET') || '/etc/flux/alerts.secret';
+const RL_DIR = getenv('FLUX_ALERTS_RL_DIR') || '/tmp/flux-alert-rl';
+const CA_FILE = getenv('FLUX_ALERTS_CA') || '/etc/ssl/certs/ca-certificates.crt';
+const TG_API = getenv('FLUX_ALERTS_TG_API') || 'https://api.telegram.org';
+const RATE_SEC = 600;
+const TIMEOUT_MS = 10000;
+const EVENTS = { wan_down: 'ev_wan', wan_up: 'ev_wan', new_device: 'ev_new_device', mesh_offline: 'ev_mesh_offline', mesh_online: 'ev_mesh_offline', test: null };
+
+let ev = ARGV[0], msg = '' + (ARGV[1] ?? '');
+let res = { ntfy: 'off', telegram: 'off' };
+function done(code) {
+	print(sprintf('%J\n', res));
+	exit(code);
+}
+
+if (!exists(EVENTS, ev) || !length(msg)) done(2);
+msg = substr(join('\n', map(split(msg, '\n'), (l) => replace(l, /[[:cntrl:]]/g, ''))), 0, 1000);
+
+let secret = {};
+try { secret = json(readfile(SECRET_FILE) || '{}'); } catch (e) {}
+if (type(secret) != 'object') secret = {};
+
+function uciGet(opt) {
+	let c = cursor();
+	let v = c.get('flux', 'alerts', opt);
+	c.unload('flux');
+	return v;
+}
+function mins(s) {
+	let m = match('' + (s ?? ''), /^([01][0-9]|2[0-3]):([0-5][0-9])$/);
+	return m ? int(m[1]) * 60 + int(m[2]) : -1;
+}
+
+let lockDir = null;
+if (ev != 'test') {
+	if (uciGet('enabled') != '1') done(0);
+	let evOpt = EVENTS[ev];
+	let evVal = uciGet(evOpt);
+	if (evOpt == 'ev_new_device' ? evVal != '1' : evVal == '0') done(0);
+	let f = mins(uciGet('quiet_from')), t = mins(uciGet('quiet_to'));
+	if (f >= 0 && t >= 0 && f != t) {
+		let n = localtime(), c = n.hour * 60 + n.min;
+		if (f < t ? (c >= f && c < t) : (c >= f || c < t)) done(0);
+	}
+	mkdir(RL_DIR, 0700);
+	lockDir = RL_DIR + '/' + ev + '.lock';
+	if (!mkdir(lockDir, 0700)) {
+		// Another sender holds it; take over a lock older than a minute (a crashed sender).
+		let st = stat(lockDir);
+		if (!st || time() - st.mtime < 60) done(0);
+	}
+	let last = int(trim(readfile(RL_DIR + '/' + ev) || '0'));
+	if (last > 0 && time() - last < RATE_SEC) {
+		rmdir(lockDir);
+		done(0);
+	}
+}
+
+const PENDING = RL_DIR + '/wan_down.pending';
+if (ev == 'wan_up') {
+	let p = trim(readfile(PENDING) || '');
+	if (length(p)) msg = substr(p, 0, 500) + '\n' + msg;
+}
+
+// One HTTP POST; returns the status code or null. Never prints the URL or headers.
+function post(url, headers, body) {
+	let status = null;
+	uloop.init();
+	let c = uclient.new(url, null, {
+		header_done: function () { status = this.status()?.status; },
+		data_read: function () { while (length(this.read() ?? '')) ; },
+		data_eof: function () { uloop.end(); },
+		error: function () { uloop.end(); }
+	});
+	if (!c) return null;
+	if (substr(url, 0, 8) == 'https://' && !c.ssl_init({ verify: true, ca_files: [CA_FILE] })) return null;
+	c.set_timeout(TIMEOUT_MS);
+	// A failed connect must stop here: calling request() on it crashes (25.12.6, verified in a container).
+	if (!c.connect()) return null;
+	if (!c.request('POST', { headers, post_data: body })) return null;
+	let guard = uloop.timer(TIMEOUT_MS + 2000, () => uloop.end());
+	uloop.run();
+	guard.cancel();
+	c.free();
+	return status;
+}
+const okStatus = (s) => type(s) == 'int' && s >= 200 && s < 300;
+
+let u = '' + (secret.ntfy_url ?? ''), topic = '' + (secret.ntfy_topic ?? ''), tok = '' + (secret.ntfy_token ?? '');
+if (length(u) && length(topic)) {
+	let secure = match(u, /^https:\/\/[a-zA-Z0-9.-]+(:[0-9]{1,5})?(\/[a-zA-Z0-9._~-]+)*$/);
+	// Plain HTTP only without a token (the token would cross the network readable).
+	let plainOk = !length(tok) && match(u, /^http:\/\/[a-zA-Z0-9.-]+(:[0-9]{1,5})?(\/[a-zA-Z0-9._~-]+)*$/);
+	if ((secure || plainOk) && match(topic, /^[a-zA-Z0-9_-]{1,64}$/)) {
+		let h = { 'Content-Type': 'text/plain; charset=utf-8', Title: 'Flux router' };
+		if (length(tok)) h.Authorization = 'Bearer ' + replace(tok, /[\r\n]/g, '');
+		res.ntfy = okStatus(post(u + '/' + topic, h, msg)) ? 'ok' : 'failed';
+	} else {
+		res.ntfy = 'failed';
+	}
+}
+
+let tgTok = '' + (secret.tg_token ?? ''), chat = '' + (secret.tg_chat_id ?? '');
+if (length(tgTok) && length(chat)) {
+	if (match(tgTok, /^[0-9]+:[a-zA-Z0-9_-]{20,}$/) && match(chat, /^-?[0-9]{1,20}$/)) {
+		let body = sprintf('%J', { chat_id: chat, text: msg });
+		res.telegram = okStatus(post(TG_API + '/bot' + tgTok + '/sendMessage', { 'Content-Type': 'application/json' }, body)) ? 'ok' : 'failed';
+	} else {
+		res.telegram = 'failed';
+	}
+}
+
+let sent = res.ntfy == 'ok' || res.telegram == 'ok';
+if (lockDir) {
+	if (sent) writefile(RL_DIR + '/' + ev, '' + time() + '\n');
+	if (ev == 'wan_down' && !sent && (res.ntfy != 'off' || res.telegram != 'off')) {
+		let n = localtime();
+		writefile(PENDING, sprintf('%s (since %02d:%02d)', msg, n.hour, n.min));
+	}
+	if (ev == 'wan_up' && sent) unlink(PENDING);
+	rmdir(lockDir);
+}
+done(sent ? 0 : 1);

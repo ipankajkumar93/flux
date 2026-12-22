@@ -4,7 +4,7 @@ import { get } from 'svelte/store';
 import { createMockRouter, ubusError } from './helpers/mockRouter';
 import {
   call, callBatch, listObjects, login, logout, restoreSession, setSession, getSession,
-  uciSet, uciApply, uciApplyRollback, uciRevert, findExternalUciChanges, UbusError
+  uciSet, uciApply, findExternalUciChanges, UbusError
 } from '../src/lib/ubus';
 import {
   summarizeUciChanges, fetchPendingDiffs, getExternalConflictWarning,
@@ -92,7 +92,7 @@ test('session expiry triggers reloginRequired while genuine ACL denial preserves
 
     // Genuine ACL denial: target returns 6, session.access still succeeds.
     router.handlers['file.exec'] = () => ubusError(6);
-    await assert.rejects(() => call('file', 'exec', { command: '/bin/sh' }), (e: any) => e instanceof UbusError && e.code === 6);
+    await assert.rejects(() => call('file', 'exec', { command: '/bin/sh' }), (e: unknown) => e instanceof UbusError && e.code === 6);
     assert.equal(get(reloginRequired), false);
 
     // Expired session: target returns 6 AND session.access fails.
@@ -158,7 +158,7 @@ test('idempotent reads retry once on HTTP/timeout failure whereas writes do not 
 
     getAttempts = 0;
     router.handlers['uci.get'] = () => ({ values: { '@system[0]': { hostname: 'flux-box' } } });
-    const ok = await call<any>('uci', 'get', { config: 'system' });
+    const ok = await call<{ values: Record<string, { hostname?: string }> }>('uci', 'get', { config: 'system' });
     assert.equal(ok.values['@system[0]'].hostname, 'flux-box');
     assert.equal(fetchCount, 2);
 
@@ -188,7 +188,9 @@ test('UCI staging reverts on apply error and detects concurrent external LuCI ed
     const warn = await getExternalConflictWarning(['firewall', 'network']);
     assert.match(warn ?? '', /LuCI or another session has 1 uncommitted change/);
 
-    // Stage system edit in Flux, then simulate apply failure -> auto-reverts only Flux-staged configs
+    // Stage system edit in Flux, then simulate apply failure -> auto-reverts only Flux-staged configs.
+    // (LuCI's firewall change is discarded first: with it pending, a plain apply is refused, S-26.)
+    router.handlers['uci.changes'] = () => ({ changes: { system: [['set', '@system[0]', 'hostname', 'flux-next']] } });
     await uciSet('system', '@system[0]', { hostname: 'flux-next' });
     assert.ok(get(stagedCount) >= 1);
     router.handlers['uci.apply'] = () => ubusError(9);

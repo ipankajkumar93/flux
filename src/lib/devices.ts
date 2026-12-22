@@ -1,11 +1,14 @@
 // Device management: fixed IP (static DHCP lease), block internet (fw4 rule),
 // Wake-on-LAN, and Wi-Fi client kick.
+import { tr } from './i18n';
 import { defaultUbusClient, firewallApply, type UbusClient } from './ubus';
+import { getUciConfig } from './schemas';
 import { applyWithVerifiedConfirm } from './confirm';
 import { getClients, kickWifiClient, type Client, type Band, type DeviceKind } from './net';
 import type { ParentalRule } from './parental';
 import type { BandwidthLimit } from './bandwidth';
 import { isMac } from './validate';
+import { execOk } from './exec';
 import { internetRule, loadUpstreamZone } from './controlPlacement';
 
 const BLOCK_PREFIX = 'Block:';
@@ -17,8 +20,8 @@ export interface DeviceRow {
   online: boolean;
   band: Band;
   signal: number;
-  signalDbm?: number;
-  ifname?: string;
+  signalDbm?: number | undefined;
+  ifname?: string | undefined;
   kind: DeviceKind;
   reservedIp: string | null;
   reserveId: string | null;
@@ -29,21 +32,18 @@ export interface DeviceRow {
 
 const text = (v: unknown): string => (v == null ? '' : String(Array.isArray(v) ? v[0] : v));
 
-function values(r: unknown): Record<string, any> {
-  return ((r as any)?.values ?? r ?? {}) as Record<string, any>;
-}
 
 /** A DHCP reservation (static IP + friendly name) on one router. */
 export interface Reservation { id: string; mac: string; ip: string; name: string }
 
 export async function loadReservations(client: UbusClient = defaultUbusClient): Promise<Reservation[]> {
-  const v = values(await client.uciGet('dhcp'));
+  const v = await getUciConfig('dhcp', client);
   const out: Reservation[] = [];
-  for (const [id, s] of Object.entries<any>(v)) {
+  for (const [id, s] of Object.entries(v)) {
     if (s?.['.type'] !== 'host') continue;
-    const mac = text(s.mac).toUpperCase();
-    if (!mac) continue;
-    out.push({ id, mac, ip: text(s.ip), name: text(s.name) });
+    // `option mac` or `list mac`: one entry per address, all pointing at the same section (C-67).
+    const macs = (Array.isArray(s.mac) ? s.mac : String(s.mac ?? '').split(/\s+/)).map((m: unknown) => String(m).toUpperCase()).filter(Boolean);
+    for (const mac of macs) out.push({ id, mac, ip: text(s.ip), name: text(s.name) });
   }
   return out;
 }
@@ -51,9 +51,9 @@ export async function loadReservations(client: UbusClient = defaultUbusClient): 
 export interface BlockRule { id: string; mac: string; enabled: boolean }
 
 export async function loadBlockRules(client: UbusClient = defaultUbusClient): Promise<BlockRule[]> {
-  const v = values(await client.uciGet('firewall'));
+  const v = await getUciConfig('firewall', client);
   const out: BlockRule[] = [];
-  for (const [id, s] of Object.entries<any>(v)) {
+  for (const [id, s] of Object.entries(v)) {
     if (s?.['.type'] !== 'rule') continue;
     if (!text(s.name).startsWith(BLOCK_PREFIX)) continue;
     const mac = text(s.src_mac).toUpperCase();
@@ -188,8 +188,11 @@ export async function reserveIp(
     const existing = await loadReservations(client).catch(() => []);
     targetId = existing.find((r) => r.mac.toUpperCase() === macUpper)?.id ?? null;
   }
-  if (targetId) await client.uciSet('dhcp', targetId, v);
-  else await client.uciAdd('dhcp', 'host', undefined, v);
+  if (targetId) {
+    // Updating an existing host: leave `mac` alone, it may be a list of several addresses (C-67).
+    delete v.mac;
+    await client.uciSet('dhcp', targetId, v);
+  } else await client.uciAdd('dhcp', 'host', undefined, v);
   await applyWithVerifiedConfirm({ client, configs: ['dhcp'] });
 }
 
@@ -219,7 +222,9 @@ export async function setBlocked(
 ): Promise<void> {
   if (blocked) {
     const v = internetRule(`${BLOCK_PREFIX} ${name}`, mac, await loadUpstreamZone(client));
-    if (existingId) await client.uciSet('firewall', existingId, v);
+    // Re-check the router: a stale or failed device list must not add a second Block rule (C-67).
+    const current = existingId ?? (await loadBlockRules(client)).find((r) => r.mac === mac.toUpperCase())?.id ?? null;
+    if (current) await client.uciSet('firewall', current, v);
     else await client.uciAdd('firewall', 'rule', undefined, v);
   } else if (existingId) {
     await client.uciDelete('firewall', existingId);
@@ -228,19 +233,28 @@ export async function setBlocked(
 }
 
 async function execOnce(command: string, params: string[], client: UbusClient = defaultUbusClient): Promise<void> {
-  const r = await client.call<any>('file', 'exec', { command, params });
-  if (r && typeof r.code === 'number' && r.code !== 0) {
-    throw new Error(text(r.stderr) || `exit ${r.code}`);
-  }
+  await execOk(command, params, {}, client);
 }
 
-export async function wake(mac: string, iface = 'br-lan', client: UbusClient = defaultUbusClient): Promise<void> {
-  const m = mac.trim().toUpperCase();
-  if (!isMac(m)) throw new Error('Invalid MAC address');
+/** Bridge device of the LAN interface (`br-lan` unless the user renamed/moved it). */
+async function lanDevice(client: UbusClient): Promise<string> {
   try {
-    await execOnce('etherwake', ['-i', iface, m], client);
+    const st = await client.call<{ l3_device?: string; device?: string }>('network.interface.lan', 'status', {}, { retries: 0 });
+    const dev = text(st?.l3_device || st?.device);
+    if (/^[A-Za-z0-9_.:-]{1,15}$/.test(dev)) return dev;
+  } catch { /* fall back */ }
+  return 'br-lan';
+}
+
+export async function wake(mac: string, iface = '', client: UbusClient = defaultUbusClient): Promise<void> {
+  const m = mac.trim().toUpperCase();
+  if (!isMac(m)) throw new Error(tr('devices.invalidMacAddress', 'Invalid MAC address'));
+  const dev = iface || (await lanDevice(client));
+  // Absolute paths: the rpcd ACL only grants exec for /usr/bin/etherwake and /usr/bin/ether-wake (C-67).
+  try {
+    await execOnce('/usr/bin/etherwake', ['-i', dev, m], client);
   } catch {
-    await execOnce('ether-wake', ['-i', iface, m], client);
+    await execOnce('/usr/bin/ether-wake', ['-i', dev, m], client);
   }
 }
 

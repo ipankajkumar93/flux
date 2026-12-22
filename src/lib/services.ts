@@ -1,5 +1,9 @@
 // Router startup services via ubus `rc` (rc.list / rc.init) + Cron tasks.
-import { call, defaultUbusClient, UbusError, type UbusClient } from './ubus';
+import { tr } from './i18n';
+import { isDenied, isNotPresent } from './errors';
+import { defaultUbusClient, UbusError, type UbusClient } from './ubus';
+import { execFile } from './exec';
+import { RcList, ServiceList, callChecked, readFileText } from './schemas';
 
 export interface RcService {
   name: string;
@@ -20,7 +24,7 @@ const FRIENDLY_DESC: Record<string, string> = {
   odhcpd: 'IPv6 DHCP & Router Advertisements',
   network: 'Core network interfaces & bridges',
   cron: 'Scheduled tasks daemon',
-  sqm: 'Smart Queue Management (QoS)',
+  sqm: 'SQM (Smart Queue Management)',
   adblock: 'DNS ad & tracker blocker',
   banip: 'Threat & malicious IP blocker',
   ddns: 'Dynamic DNS updater',
@@ -41,12 +45,11 @@ export async function listServices(client: UbusClient = defaultUbusClient): Prom
   try {
     // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","rc","list",{}]}'
     const [r, svcList] = await Promise.all([
-      client.call<Record<string, any>>('rc', 'list', {}),
-      client.call<Record<string, any>>('service', 'list', {}, { retries: 0 }).catch(() => null)
+      callChecked(RcList, 'rc', 'list', {}, {}, client),
+      callChecked(ServiceList, 'service', 'list', {}, { retries: 0 }, client).catch(() => null)
     ]);
     const out: RcService[] = [];
-    for (const [name, info] of Object.entries<any>(r ?? {})) {
-      if (!info || typeof info !== 'object') continue;
+    for (const [name, info] of Object.entries(r)) {
       const running = !!info.running;
       let noBackgroundTask = false;
       if (!running) {
@@ -63,12 +66,14 @@ export async function listServices(client: UbusClient = defaultUbusClient): Prom
         enabled: !!info.enabled,
         running,
         noBackgroundTask,
-        startOrder: typeof info.start === 'number' ? info.start : undefined
+        ...(info.start != null ? { startOrder: info.start } : {})
       });
     }
     out.sort((a, b) => Number(!!b.desc) - Number(!!a.desc) || a.name.localeCompare(b.name));
     return { available: true, services: out };
-  } catch {
+  } catch (e) {
+    // Only a missing or ACL-refused `rc` object means "not available"; any other failure is an error (Retry) (U-X5).
+    if (!isNotPresent(e) && !isDenied(e)) throw e;
     return { available: false, services: [] };
   }
 }
@@ -80,9 +85,9 @@ export async function listServices(client: UbusClient = defaultUbusClient): Prom
  */
 export type ServiceBootState = 'enabled' | 'disabled' | 'unknown';
 export async function serviceBootState(name: string, client: UbusClient = defaultUbusClient): Promise<ServiceBootState> {
-  const r = await client.call<Record<string, any>>('rc', 'list', { name }, { retries: 0 }).catch(() => null);
+  const r = await callChecked(RcList, 'rc', 'list', { name }, { retries: 0 }, client).catch(() => null);
   const info = r?.[name];
-  if (!info || typeof info !== 'object' || typeof info.enabled !== 'boolean') return 'unknown';
+  if (!info || typeof info.enabled !== 'boolean') return 'unknown';
   return info.enabled ? 'enabled' : 'disabled';
 }
 
@@ -135,8 +140,21 @@ export function serviceActionRisk(name: string, action: RcAction): ServiceAction
   return {};
 }
 
+/** Did the service end up in the state the action asked for? (re-checked after the action, C-79) */
+export function serviceActionTookEffect(action: RcAction, svc: RcService | undefined): boolean {
+  if (!svc) return false;
+  switch (action) {
+    case 'start':
+    case 'restart': return svc.running || Boolean(svc.noBackgroundTask);
+    case 'stop': return !svc.running;
+    case 'enable': return svc.enabled;
+    case 'disable': return !svc.enabled;
+    default: return true;
+  }
+}
+
 export async function runServiceAction(name: string, action: RcAction, client: UbusClient = defaultUbusClient): Promise<void> {
-  if (!/^[a-zA-Z0-9._-]+$/.test(name)) throw new Error('Invalid service name');
+  if (!/^[a-zA-Z0-9._-]+$/.test(name)) throw new Error(tr('services.invalidServiceName', 'Invalid service name'));
   const risk = serviceActionRisk(name, action);
   if (risk.blocked) throw new Error(risk.blocked);
   // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","rc","init",{"name":"dnsmasq","action":"restart"}]}'
@@ -162,13 +180,12 @@ function parseCronLine(line: string): { schedule: string; command: string } | nu
   const t = line.trim();
   if (!t || t.startsWith('#') || /^[A-Za-z_][A-Za-z0-9_]*=/.test(t)) return null; // comment / VAR=value
   const m = t.match(CRON_LINE);
-  return m ? { schedule: m[1], command: m[2] } : null;
+  return m ? { schedule: m[1]!, command: m[2]! } : null; // both groups are mandatory in CRON_LINE
 }
 
 export async function loadCronTasks(client: UbusClient = defaultUbusClient): Promise<CronTask[]> {
   try {
-    const r = await client.call<any>('file', 'read', { path: CRON_PATH });
-    const text = String(r?.data ?? '');
+    const text = await readFileText(CRON_PATH, client);
     const out: CronTask[] = [];
     for (const line of text.split('\n')) {
       const p = parseCronLine(line);
@@ -199,21 +216,75 @@ export function mergeCrontab(current: string, tasks: Pick<CronTask, 'schedule' |
     const i = remaining.indexOf(normCron(`${p.schedule} ${p.command}`));
     if (i >= 0) { out.push(line); remaining.splice(i, 1); }
   }
-  while (out.length && !out[out.length - 1].trim()) out.pop();
+  while (out.length && !out[out.length - 1]!.trim()) out.pop(); // length checked just before
   out.push(...remaining);
   return out.length ? out.join('\n') + '\n' : '';
 }
 
-export async function saveCronTasks(tasks: CronTask[]): Promise<void> {
-  let current = '';
-  try {
-    const r = await call<any>('file', 'read', { path: CRON_PATH });
-    current = String(r?.data ?? '');
-  } catch (e) {
-    if (!(e instanceof UbusError && e.code === 4)) throw e; // no crontab yet is fine; other errors are not
-  }
-  const content = mergeCrontab(current, tasks);
-  await call('file', 'write', { path: CRON_PATH, data: content, mode: 0o600 });
-  await call('file', 'exec', { command: '/etc/init.d/cron', params: ['enable'] }).catch(() => {});
-  await call('file', 'exec', { command: '/etc/init.d/cron', params: ['restart'] }).catch(() => {});
+type CronEntry = Pick<CronTask, 'schedule' | 'command'>;
+
+/** Append one task line unless an equivalent line already exists. Everything else stays as is. */
+export function addCronLine(current: string, task: CronEntry): string {
+  const want = normCron(`${task.schedule} ${task.command}`);
+  const exists = current.split('\n').some((l) => {
+    const p = parseCronLine(l);
+    return p !== null && normCron(`${p.schedule} ${p.command}`) === want;
+  });
+  if (exists) return current;
+  const base = current.replace(/\n*$/, '');
+  return `${base ? `${base}\n` : ''}${task.schedule.trim()} ${task.command.trim()}\n`;
 }
+
+/** Remove the first line matching this task. Unknown task: unchanged. */
+export function removeCronLine(current: string, task: CronEntry): string {
+  const want = normCron(`${task.schedule} ${task.command}`);
+  const lines = current.split('\n');
+  const i = lines.findIndex((l) => {
+    const p = parseCronLine(l);
+    return p !== null && normCron(`${p.schedule} ${p.command}`) === want;
+  });
+  if (i < 0) return current;
+  lines.splice(i, 1);
+  return lines.join('\n');
+}
+
+/**
+ * Re-read the crontab, apply one change, write it back (C-72): the change never depends on a task
+ * list loaded earlier, so a failed or stale load can't drop other lines (incl. Flux's own markers).
+ */
+/** Root crontab text: '' when it does not exist yet; any other read error is thrown (C-72). */
+export async function readCrontab(client: UbusClient = defaultUbusClient): Promise<string> {
+  try {
+    return await readFileText(CRON_PATH, client);
+  } catch (e) {
+    if (e instanceof UbusError && e.code === 4) return '';
+    throw e;
+  }
+}
+
+/** Edits the crontab of the router `client` talks to (this router by default; an AP through its session). */
+export async function editCrontab(
+  edit: (current: string) => string,
+  client: UbusClient = defaultUbusClient
+): Promise<void> {
+  const current = await readCrontab(client); // no crontab yet is fine; other read errors abort
+  const content = edit(current);
+  await client.call('file', 'write', { path: CRON_PATH, data: content, mode: 0o600 });
+  await execFile('/etc/init.d/cron', ['enable'], {}, client).catch(() => {});
+  await execFile('/etc/init.d/cron', ['restart'], {}, client).catch(() => {});
+}
+
+/**
+ * Replace every line carrying one of these markers with the given lines (C-79: the one writer used
+ * by the reboot schedule and the monitor probe/speed-test lines). All other lines stay untouched.
+ */
+export function replaceMarkedCronLines(current: string, markers: string[], lines: string[]): string {
+  const kept = current.split('\n').filter((l) => l.trim() && !markers.some((m) => l.includes(m)));
+  return [...kept, ...lines].join('\n') + (kept.length || lines.length ? '\n' : '');
+}
+
+export const addCronTask = (task: CronEntry) => editCrontab((c) => addCronLine(c, task));
+export const removeCronTask = (task: CronEntry) => editCrontab((c) => removeCronLine(c, task));
+
+/** Replace the whole task set. Only for a list read moments ago; the UI uses addCronTask/removeCronTask. */
+export const saveCronTasks = (tasks: CronEntry[]) => editCrontab((c) => mergeCrontab(c, tasks));

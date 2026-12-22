@@ -8,6 +8,46 @@ import { nav } from '../src/lib/nav';
 import { mockCall } from '../src/lib/mockUbus';
 import meshPlugin from '../public/plugins/mesh/mesh.js';
 import { ensureBrowserShims } from './helpers/mockRouter';
+import { readSource, readUi } from './helpers/source';
+
+// Fakes for the mesh.js plugin: only the DOM and host API parts it reads and writes.
+type Handler = (...args: unknown[]) => unknown;
+interface FakeEl {
+  style?: Record<string, string>;
+  value?: string;
+  checked?: boolean;
+  disabled?: boolean;
+  attrs?: Record<string, string>;
+  classList?: { toggle: (c: string, force?: boolean) => unknown; contains: (c: string) => boolean };
+  getAttribute?: (k: string) => string | null;
+  setAttribute?: (k: string, v: string) => void;
+  addEventListener?: (ev: string, fn: Handler) => void;
+}
+interface FakeContainer {
+  innerHTML: string;
+  querySelector: (sel: string) => FakeEl | null;
+  querySelectorAll?: (sel: string) => FakeEl[];
+}
+interface UciOp {
+  op: string;
+  config?: string;
+  section?: string;
+  option?: string | undefined;
+  type?: string;
+  name?: unknown;
+  values?: Record<string, string>;
+}
+interface AskOpts {
+  title?: string;
+  danger?: boolean;
+  confirmLabel?: string;
+  paragraphs?: string[];
+  checkbox?: string;
+  checkboxHint?: string;
+}
+interface MeshNode {
+  [field: string]: unknown;
+}
 
 test('plugins.ts skips hub-embedded plugins in buildNav, merges external plugins, and ignores 404 manifest', async () => {
   ensureBrowserShims();
@@ -35,23 +75,23 @@ test('plugins.ts skips hub-embedded plugins in buildNav, merges external plugins
 test('mesh.js plugin renders controller/standalone views, handles join validation + wired AP confirm, and degrades when uninstalled', async () => {
   ensureBrowserShims();
 
-  const handlers = new Map<string, (...args: any[]) => any>();
-  const elements: Record<string, any> = {};
-  const mkEl = (sel: string, initial: Record<string, any> = {}) => {
-    const el: Record<string, any> = {
+  const handlers = new Map<string, Handler>();
+  const elements: Record<string, FakeEl> = {};
+  const mkEl = (sel: string, initial: FakeEl = {}) => {
+    const el: FakeEl = {
       style: {},
       value: '',
       checked: false,
       disabled: false,
       ...initial,
-      addEventListener: (_ev: string, fn: (...args: any[]) => any) => { handlers.set(sel, fn); }
+      addEventListener: (_ev: string, fn: Handler) => { handlers.set(sel, fn); }
     };
     elements[sel] = el;
     return el;
   };
 
   let html = '';
-  const container: any = {
+  const container: FakeContainer = {
     get innerHTML() { return html; },
     set innerHTML(v: string) { html = v; },
     querySelector: (sel: string) => elements[sel] ?? null
@@ -100,24 +140,24 @@ test('mesh.js plugin renders controller/standalone views, handles join validatio
   if (typeof cleanup === 'function') cleanup();
 
   // 3. Controller node in mesh.js omits Role & "Add another router", and places red Leave Mesh in "Routers in this mesh"
-  const ctrlHandlers = new Map<string, (...args: any[]) => any>();
-  const ctrlEls: Record<string, any> = {};
+  const ctrlHandlers = new Map<string, Handler>();
+  const ctrlEls: Record<string, FakeEl> = {};
   for (const sel of ['.mx-roam', '.mx-refresh', '.mx-leave']) {
     ctrlEls[sel] = {
       style: {}, value: '', checked: false, disabled: false,
-      addEventListener: (_ev: string, fn: (...args: any[]) => any) => { ctrlHandlers.set(sel, fn); }
+      addEventListener: (_ev: string, fn: Handler) => { ctrlHandlers.set(sel, fn); }
     };
   }
-  const ctrlContainer: any = {
+  const ctrlContainer: FakeContainer = {
     get innerHTML() { return html; },
     set innerHTML(v: string) { html = v; },
     querySelector: (sel: string) => ctrlEls[sel] ?? null,
   };
   // Leave asks through the host popup (api.ask); record what it was asked and answer "confirm".
-  const asked: any[] = [];
+  const asked: AskOpts[] = [];
   let answerConfirm = false;
-  const ask = async (o: any) => { asked.push(o); return { confirmed: answerConfirm, checked: false }; };
-  (globalThis as any).document = { hidden: false };
+  const ask = async (o: AskOpts) => { asked.push(o); return { confirmed: answerConfirm, checked: false }; };
+  Object.assign(globalThis, { document: { hidden: false } });
   let leftMeshCalls = 0;
   cleanup = meshPlugin.mount(ctrlContainer, {
     ubus: {
@@ -196,7 +236,7 @@ test('mesh.js plugin renders controller/standalone views, handles join validatio
 });
 
 test('Beacons.svelte hosts two-step Adopt/Monitor modal, Beacons in network list, and mockUbus monitor mode', async () => {
-  const beaconsSrc = readFileSync(join(process.cwd(), 'src/screens/Beacons.svelte'), 'utf8');
+  const beaconsSrc = readSource('src/screens/Beacons.svelte');
   assert.match(beaconsSrc, /Add another router/);
   assert.doesNotMatch(beaconsSrc, /Add or join a router/);
   assert.doesNotMatch(beaconsSrc, /Switch to Wired Access Point mode/);
@@ -219,14 +259,14 @@ test('Beacons.svelte hosts two-step Adopt/Monitor modal, Beacons in network list
   assert.match(beaconsSrc, /joinStep = 'choose'/);
   assert.match(beaconsSrc, /joinStep = 'adopt'/);
   // Button order: Adopt | Monitor | Cancel
-  const adoptIdx = beaconsSrc.indexOf('>Adopt</button>');
+  const adoptIdx = beaconsSrc.search(/>\s*Adopt\s*<\/button>/);
   const monIdx = beaconsSrc.indexOf("joining ? 'Adding…' : 'Monitor'");
-  const cancelIdx = beaconsSrc.indexOf('>Cancel</button>');
+  const cancelIdx = beaconsSrc.search(/>\s*Cancel\s*<\/button>/);
   assert.ok(adoptIdx > 0 && monIdx > adoptIdx && cancelIdx > monIdx, 'Modal button order should be Adopt | Monitor | Cancel');
   assert.match(beaconsSrc, /Add to Mesh/);
   assert.match(beaconsSrc, /Beacons in network/);
   assert.match(beaconsSrc, /Monitored AP/);
-  assert.match(beaconsSrc, />Manage</);
+  assert.match(beaconsSrc, />\s*Manage\s*</);
   assert.match(beaconsSrc, /\{isAgent \? 'Leave' : 'Remove'\}/, 'Gateway rows say Remove; on a joined router the same button leaves');
   assert.match(beaconsSrc, /monitor_join/);
   assert.match(beaconsSrc, /applyWiredAp/);
@@ -240,56 +280,56 @@ test('Beacons.svelte hosts two-step Adopt/Monitor modal, Beacons in network list
     'Add another router card should appear at top before Beacons in network'
   );
   // Join code + (PIN or sync key, one rendered at a time) each have a reload button
-  assert.equal((beaconsSrc.match(/on:click=\{rotatePinAndCode\}/g) || []).length, 3, 'Join code, PIN and sync key rows should each have reload buttons');
+  assert.equal((beaconsSrc.match(/onclick=\{rotatePinAndCode\}/g) || []).length, 3, 'Join code, PIN and sync key rows should each have reload buttons');
 
-  const mapSrc = readFileSync(join(process.cwd(), 'src/screens/NetworkMap.svelte'), 'utf8');
+  const mapSrc = readSource('src/screens/NetworkMap.svelte');
   assert.match(mapSrc, /label: 'Beacons'/);
   assert.match(mapSrc, /<th>AP \/ Node<\/th>/);
   assert.match(mapSrc, /expandedBand === 'beacons'/);
 
-  const status0 = mockCall('flux.mesh', 'status', {}) as Record<string, any>;
+  const status0 = mockCall('flux.mesh', 'status', {}) as Record<string, unknown>;
   assert.equal(status0.role, 'controller');
   assert.match(String(status0.pin || ''), /^\d{8}$/);
   assert.ok(typeof status0.join_code === 'string' && status0.join_code.startsWith('FM3.'));
-  const nodesCtrl = (mockCall('flux.mesh', 'nodes', {}) as Record<string, any>).nodes as any[];
+  const nodesCtrl = (mockCall('flux.mesh', 'nodes', {}) as Record<string, unknown>).nodes as MeshNode[];
   assert.ok(nodesCtrl.some((n) => !n.self && n.mode === 'adopt'));
   assert.ok(nodesCtrl.some((n) => !n.self && n.mode === 'monitor'));
 
-  const rotated = mockCall('flux.mesh', 'rotate_pin', {}) as Record<string, any>;
+  const rotated = mockCall('flux.mesh', 'rotate_pin', {}) as Record<string, unknown>;
   assert.equal(rotated.ok, true);
   assert.notEqual(rotated.pin, status0.pin);
 
   mockCall('flux.mesh', 'leave', {});
-  assert.equal((mockCall('flux.mesh', 'status', {}) as Record<string, any>).role, 'standalone');
-  const badJoin = mockCall('flux.mesh', 'join', { code: '', pin: rotated.pin }) as Record<string, any>;
+  assert.equal((mockCall('flux.mesh', 'status', {}) as Record<string, unknown>).role, 'standalone');
+  const badJoin = mockCall('flux.mesh', 'join', { code: '', pin: rotated.pin }) as Record<string, unknown>;
   assert.equal(badJoin.ok, false);
-  const wrongPinJoin = mockCall('flux.mesh', 'join', { code: rotated.join_code, pin: '00000000' }) as Record<string, any>;
+  const wrongPinJoin = mockCall('flux.mesh', 'join', { code: rotated.join_code, pin: '00000000' }) as Record<string, unknown>;
   assert.equal(wrongPinJoin.ok, false);
-  const monJoin = mockCall('flux.mesh', 'join', { code: rotated.join_code, pin: rotated.pin, monitor: true }) as Record<string, any>;
+  const monJoin = mockCall('flux.mesh', 'join', { code: rotated.join_code, pin: rotated.pin, monitor: true }) as Record<string, unknown>;
   assert.equal(monJoin.ok, true);
   assert.equal(monJoin.mode, 'monitor');
-  assert.equal((mockCall('flux.mesh', 'status', {}) as Record<string, any>).mode, 'monitor');
-  const adoptJoin = mockCall('flux.mesh', 'join', { code: rotated.join_code, pin: rotated.pin, monitor: false }) as Record<string, any>;
+  assert.equal((mockCall('flux.mesh', 'status', {}) as Record<string, unknown>).mode, 'monitor');
+  const adoptJoin = mockCall('flux.mesh', 'join', { code: rotated.join_code, pin: rotated.pin, monitor: false }) as Record<string, unknown>;
   assert.equal(adoptJoin.ok, true);
   assert.equal(adoptJoin.mode, 'adopt');
-  assert.equal((mockCall('flux.mesh', 'status', {}) as Record<string, any>).role, 'agent');
+  assert.equal((mockCall('flux.mesh', 'status', {}) as Record<string, unknown>).role, 'agent');
   mockCall('flux.mesh', 'set_role', { role: 'controller', backhaul: 'wired' });
-  assert.equal((mockCall('flux.mesh', 'status', {}) as Record<string, any>).role, 'controller');
+  assert.equal((mockCall('flux.mesh', 'status', {}) as Record<string, unknown>).role, 'controller');
 
-  const mockInfo = mockCall('flux.mesh', 'info', {}) as Record<string, any>;
+  const mockInfo = mockCall('flux.mesh', 'info', {}) as Record<string, unknown>;
   assert.equal(mockInfo.usteer, true);
   assert.equal(mockInfo.engine, 'usteer');
   assert.equal(mockInfo.monitor_join, true);
   mockCall('flux.mesh', 'set_roaming', { enable: false });
-  assert.equal((mockCall('flux.mesh', 'status', {}) as Record<string, any>).roaming, false);
+  assert.equal((mockCall('flux.mesh', 'status', {}) as Record<string, unknown>).roaming, false);
   mockCall('flux.mesh', 'set_roaming', { enable: true });
-  assert.equal((mockCall('flux.mesh', 'status', {}) as Record<string, any>).roaming, true);
+  assert.equal((mockCall('flux.mesh', 'status', {}) as Record<string, unknown>).roaming, true);
 
   // Gateway hostname updates reflect dynamically across system.board & flux.mesh.nodes
   mockCall('uci', 'set', { config: 'system', section: '@system[0]', values: { hostname: 'Home-Gateway' } });
   mockCall('uci', 'apply', {});
-  assert.equal((mockCall('system', 'board', {}) as Record<string, any>).hostname, 'Home-Gateway');
-  const postNodes = (mockCall('flux.mesh', 'nodes', {}) as Record<string, any>).nodes as any[];
+  assert.equal((mockCall('system', 'board', {}) as Record<string, unknown>).hostname, 'Home-Gateway');
+  const postNodes = (mockCall('flux.mesh', 'nodes', {}) as Record<string, unknown>).nodes as MeshNode[];
   assert.equal(postNodes.find((n) => n.self)?.name, 'Home-Gateway');
 
   const meshPluginSrc = readFileSync(join(process.cwd(), 'public/plugins/mesh/mesh.js'), 'utf8');
@@ -302,12 +342,12 @@ test('mesh.js Smart Wi-Fi & Roaming configures usteer (primary), falls back to d
 
   const flush = () => new Promise((r) => setTimeout(r, 15));
   const makeHarness = () => {
-    const handlers = new Map<string, (...args: any[]) => any>();
-    const elements: Record<string, any> = {};
+    const handlers = new Map<string, Handler>();
+    const elements: Record<string, FakeEl> = {};
     for (const sel of ['.mx-roam', '.mx-bandsteer', '.mx-roamassist-toggle', '.mx-refresh', '.mx-leave']) {
       elements[sel] = {
         style: {}, value: '', checked: false, disabled: false,
-        addEventListener: (_ev: string, fn: (...args: any[]) => any) => { handlers.set(sel, fn); }
+        addEventListener: (_ev: string, fn: Handler) => { handlers.set(sel, fn); }
       };
     }
     const assistCls = new Set<string>(['mx-assist-row', 'off']);
@@ -319,7 +359,7 @@ test('mesh.js Smart Wi-Fi & Roaming configures usteer (primary), falls back to d
       }
     };
     const assistVals = ['-80', '-75', '-70'];
-    const assistBtns: Record<string, any> = {};
+    const assistBtns: Record<string, FakeEl> = {};
     for (const val of assistVals) {
       const cls = new Set<string>(['mx-roamassist-opt', ...(val === '-75' ? ['active'] : [])]);
       const attrs: Record<string, string> = { 'data-val': val, 'aria-pressed': val === '-75' ? 'true' : 'false' };
@@ -332,29 +372,29 @@ test('mesh.js Smart Wi-Fi & Roaming configures usteer (primary), falls back to d
         },
         getAttribute: (k: string) => attrs[k] ?? null,
         setAttribute: (k: string, v: string) => { attrs[k] = v; },
-        addEventListener: (_ev: string, fn: (...args: any[]) => any) => { handlers.set(`assist:${val}`, fn); }
+        addEventListener: (_ev: string, fn: Handler) => { handlers.set(`assist:${val}`, fn); }
       };
     }
     let html = '';
-    const container: any = {
+    const container: FakeContainer = {
       get innerHTML() { return html; },
       set innerHTML(v: string) { html = v; },
       querySelector: (sel: string) => elements[sel] ?? null,
-      querySelectorAll: (sel: string) => (sel === '.mx-roamassist-opt' ? assistVals.map((v) => assistBtns[v]) : [])
+      querySelectorAll: (sel: string) => (sel === '.mx-roamassist-opt' ? assistVals.flatMap((v) => assistBtns[v] ?? []) : [])
     };
     return { handlers, elements, assistBtns, container, getHtml: () => html };
   };
 
   // 1. Primary path: usteer wins even if dawn is also reported
   const h1 = makeHarness();
-  const uciOps: any[] = [];
-  const rcCalls: any[] = [];
+  const uciOps: UciOp[] = [];
+  const rcCalls: Record<string, unknown>[] = [];
   const toasts1: string[] = [];
-  let pendingChanges: Record<string, any> = {};
+  let pendingChanges: Record<string, unknown> = {};
 
   let cleanup = meshPlugin.mount(h1.container, {
     ubus: {
-      call: async (obj: string, method: string, params: any = {}) => {
+      call: async (obj: string, method: string, params: Record<string, unknown> = {}) => {
         if (obj === 'flux.mesh' && method === 'status') return { role: 'controller', backhaul: 'wired', roaming: true };
         if (obj === 'flux.mesh' && method === 'info') return { usteer: true, dawn: true, engine: 'usteer', wnm: true };
         if (obj === 'flux.mesh' && method === 'nodes') return { nodes: [] };
@@ -381,8 +421,8 @@ test('mesh.js Smart Wi-Fi & Roaming configures usteer (primary), falls back to d
         }
         return { values: {} };
       },
-      uciSet: async (config: string, section: string, values: any) => { uciOps.push({ op: 'set', config, section, values }); return {}; },
-      uciAdd: async (config: string, type: string, name: any, values: any) => { uciOps.push({ op: 'add', config, type, name, values }); return { section: '@usteer[0]' }; },
+      uciSet: async (config: string, section: string, values: Record<string, string>) => { uciOps.push({ op: 'set', config, section, values }); return {}; },
+      uciAdd: async (config: string, type: string, name: unknown, values: Record<string, string>) => { uciOps.push({ op: 'add', config, type, name, values }); return { section: '@usteer[0]' }; },
       uciDelete: async (config: string, section: string, option?: string) => { uciOps.push({ op: 'del', config, section, option }); return {}; },
       uciApply: async () => { uciOps.push({ op: 'apply' }); return {}; }
     },
@@ -485,11 +525,11 @@ test('mesh.js Smart Wi-Fi & Roaming configures usteer (primary), falls back to d
 
   // 2. Last-option fallback: dawn when usteer is absent
   const h2 = makeHarness();
-  const dawnOps: any[] = [];
-  const dawnRc: any[] = [];
+  const dawnOps: UciOp[] = [];
+  const dawnRc: Record<string, unknown>[] = [];
   cleanup = meshPlugin.mount(h2.container, {
     ubus: {
-      call: async (obj: string, method: string, params: any = {}) => {
+      call: async (obj: string, method: string, params: Record<string, unknown> = {}) => {
         if (obj === 'flux.mesh' && method === 'status') return { role: 'standalone', backhaul: 'wired', roaming: false };
         if (obj === 'flux.mesh' && method === 'info') return { usteer: false, dawn: true, engine: 'dawn' };
         if (obj === 'flux.mesh' && method === 'nodes') return { nodes: [] };
@@ -510,7 +550,7 @@ test('mesh.js Smart Wi-Fi & Roaming configures usteer (primary), falls back to d
         }
         return { values: {} };
       },
-      uciSet: async (config: string, section: string, values: any) => { dawnOps.push({ op: 'set', config, section, values }); return {}; },
+      uciSet: async (config: string, section: string, values: Record<string, string>) => { dawnOps.push({ op: 'set', config, section, values }); return {}; },
       uciAdd: async () => ({ section: 'metric0' }),
       uciDelete: async () => ({}),
       uciApply: async () => { dawnOps.push({ op: 'apply' }); return {}; }
@@ -547,7 +587,7 @@ test('mesh.js Smart Wi-Fi & Roaming configures usteer (primary), falls back to d
 
 test('Mesh Wi-Fi page shows one "Where to verify in LuCI" section', () => {
   // The plugin renders its own section; the host page's only appears when the plugin is not loaded.
-  const src = readFileSync(join(process.cwd(), 'src/screens/Mesh.svelte'), 'utf8');
+  const src = readUi('src/screens/Mesh.svelte');
   const elseAt = src.indexOf('{:else}');
   const endAt = src.indexOf('{/if}');
   const mapAt = src.indexOf('<LuciMap ');
@@ -559,26 +599,25 @@ test('Mesh Wi-Fi Leave on an Adopted AP uses the Beacons popup: same wording, sa
   const src = readFileSync(join(process.cwd(), 'public/plugins/mesh/mesh.js'), 'utf8');
   assert.doesNotMatch(src, /mx-leave-warn|createElement/, 'no inline confirmation card');
   const { LEAVE_NETWORK } = await import('../src/lib/leaveNetwork');
-  const { default: meshPlugin } = await import('../public/plugins/mesh/mesh.js' as any);
-  const handlers = new Map<string, any>();
-  const els: Record<string, any> = {};
-  for (const sel of ['.mx-roam', '.mx-refresh', '.mx-leave']) els[sel] = { style: {}, disabled: false, addEventListener: (_e: string, fn: any) => handlers.set(sel, fn) };
+  const handlers = new Map<string, Handler>();
+  const els: Record<string, FakeEl> = {};
+  for (const sel of ['.mx-roam', '.mx-refresh', '.mx-leave']) els[sel] = { style: {}, disabled: false, addEventListener: (_e: string, fn: Handler) => handlers.set(sel, fn) };
   let html = '';
-  const container: any = { get innerHTML() { return html; }, set innerHTML(v: string) { html = v; }, querySelector: (sel: string) => els[sel] ?? null };
-  (globalThis as any).document = { hidden: false };
-  const asked: any[] = [];
-  const leaves: any[] = [];
+  const container: FakeContainer = { get innerHTML() { return html; }, set innerHTML(v: string) { html = v; }, querySelector: (sel: string) => els[sel] ?? null };
+  Object.assign(globalThis, { document: { hidden: false } });
+  const asked: AskOpts[] = [];
+  const leaves: Record<string, unknown>[] = [];
   const toasts: string[] = [];
   const cleanup = meshPlugin.mount(container, {
-    ubus: { call: async (obj: string, method: string, args: any) => {
+    ubus: { call: async (obj: string, method: string, args: unknown) => {
       if (obj === 'flux.mesh' && method === 'status') return { role: 'agent', mode: 'adopt', gateway_ip: '192.168.1.1' };
       if (obj === 'flux.mesh' && method === 'info') return { snapshot_available: true };
       if (obj === 'flux.mesh' && method === 'nodes') return { nodes: [] };
-      if (obj === 'flux.mesh' && method === 'leave') { leaves.push(args); return { ok: true }; }
+      if (obj === 'flux.mesh' && method === 'leave') { leaves.push(args as Record<string, unknown>); return { ok: true }; }
       return {};
     } },
     toast: (m: string) => toasts.push(m),
-    ask: async (o: any) => { asked.push(o); return { confirmed: true, checked: true }; },
+    ask: async (o: AskOpts) => { asked.push(o); return { confirmed: true, checked: true }; },
     copy: { leaveNetwork: LEAVE_NETWORK }
   });
   await new Promise((r) => setTimeout(r, 20));
@@ -592,4 +631,82 @@ test('Mesh Wi-Fi Leave on an Adopted AP uses the Beacons popup: same wording, sa
   assert.deepEqual(leaves, [{ restore_snapshot: true }]);
   assert.equal(toasts.at(-1), LEAVE_NETWORK.left(true));
   if (typeof cleanup === 'function') cleanup();
+});
+
+test('U-TD0: Seamless roaming toggle shows configured state and hint when all LAN Wi-Fi APs are disabled', async () => {
+  type Handler = () => unknown;
+  type MeshMod = { mount: (el: unknown, api: unknown) => (() => void) | void };
+  // @ts-expect-error plain JS plugin without type declarations
+  const mod = (await import('../public/plugins/mesh/mesh.js')) as { default: MeshMod };
+  const meshPlugin = mod.default;
+  const runCase = async (statusReply: Record<string, unknown>) => {
+    const handlers = new Map<string, Handler>();
+    const els: Record<string, { style: Record<string, string>; disabled: boolean; addEventListener: () => void }> = {};
+    let navTarget = '';
+    let statusCalls = 0;
+    const hintWrap = { innerHTML: '' };
+    const roamEl = {
+      checked: false,
+      disabled: false,
+      addEventListener: (_e: string, fn: Handler) => handlers.set('roam', fn)
+    };
+    const owEl = { addEventListener: (_e: string, fn: Handler) => handlers.set('wireless', fn) };
+    for (const sel of ['.mx-refresh', '.mx-leave']) els[sel] = { style: {}, disabled: false, addEventListener: () => {} };
+    let html = '';
+    const container = {
+      get innerHTML() { return html; },
+      set innerHTML(v: string) { html = v; },
+      querySelector: (sel: string) => {
+        if (sel === '.mx-roam') return roamEl;
+        if (sel === '.mx-roam-hint-wrap') return hintWrap;
+        if (sel === '.mx-open-wireless') return owEl;
+        return els[sel] ?? null;
+      }
+    };
+    (globalThis as Record<string, unknown>).document = { hidden: false };
+    const cleanup = meshPlugin.mount(container, {
+      ubus: {
+        call: async (obj: string, method: string) => {
+          if (obj === 'flux.mesh' && method === 'status') { statusCalls++; return statusReply; }
+          if (obj === 'flux.mesh' && method === 'info') return { engine: 'usteer', wnm: true };
+          if (obj === 'flux.mesh' && method === 'nodes') return { nodes: [] };
+          if (obj === 'flux.mesh' && method === 'set_roaming') return { ok: true };
+          return {};
+        }
+      },
+      toast: () => {},
+      navigate: (id: string) => { navTarget = id; }
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    roamEl.checked = true;
+    await handlers.get('roam')?.();
+    handlers.get('wireless')?.();
+    if (typeof cleanup === 'function') cleanup();
+    return { html, statusCalls, hintAfterToggle: hintWrap.innerHTML, navTarget };
+  };
+
+  // All LAN APs disabled, ieee80211r=1 configured -> checked + disabled hint + Wireless link
+  const disabled = await runCase({ role: 'controller', roaming: true, roaming_active: false, lan_ap_total: 2, lan_ap_enabled: 0 });
+  assert.match(disabled.html, /class="mx-roam" checked/);
+  assert.match(disabled.html, /No Wi-Fi network is turned on\. Roaming starts when one is\./);
+  assert.match(disabled.html, /mx-open-wireless/);
+  assert.equal(disabled.navTarget, 'wireless');
+  assert.equal(disabled.statusCalls, 2, 're-reads status after set_roaming');
+  assert.match(disabled.hintAfterToggle, /No Wi-Fi network is turned on\./);
+
+  // Zero LAN APs configured -> neutral hint
+  const none = await runCase({ role: 'controller', roaming: false, roaming_active: false, lan_ap_total: 0, lan_ap_enabled: 0 });
+  assert.match(none.html, /No LAN Wi-Fi networks are configured yet\./);
+
+  // Mixed: r=1 only on a disabled AP while another AP is enabled without r=1
+  const mixed = await runCase({ role: 'controller', roaming: true, roaming_active: false, lan_ap_total: 2, lan_ap_enabled: 1 });
+  assert.match(mixed.html, /Roaming is enabled on a disabled network only\./);
+
+  // Normal active state -> no hint
+  const active = await runCase({ role: 'controller', roaming: true, roaming_active: true, lan_ap_total: 2, lan_ap_enabled: 2 });
+  assert.doesNotMatch(active.html, /mx-roam-hint"/);
+
+  // Older flux.mesh without new fields -> no false warning
+  const legacy = await runCase({ role: 'controller', roaming: true });
+  assert.doesNotMatch(legacy.html, /mx-roam-hint"/);
 });

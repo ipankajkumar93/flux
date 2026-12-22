@@ -2,15 +2,16 @@
   import { HUBS } from '../lib/nav';
   import { routeTab, go } from '../lib/stores';
   import { pendingUpdateSummary } from '../lib/update';
+  import { pkgUpdateState } from '../lib/pkgUpdates';
   import LazyScreen from '../components/LazyScreen.svelte';
-  import { prefetchRoute } from '../lib/screenCache';
+  import { prefetchRoute, type ScreenLoader } from '../lib/screenCache';
 
   export let hubId: string;
-  export let loaders: Record<string, () => Promise<{ default: any }>>;
+  export let loaders: Record<string, ScreenLoader>;
 
   $: hub = HUBS[hubId];
   $: activeTab = hub?.tabs.some((t) => t.id === $routeTab) ? $routeTab : (hub?.tabs[0]?.id ?? '');
-  $: loader = loaders[activeTab] as (() => Promise<{ default: any }>) | undefined;
+  $: loader = loaders[activeTab] as ScreenLoader | undefined;
 
   /** Keeps the active tab visible when the tab strip scrolls sideways (phones). */
   function revealWhen(node: HTMLElement, active: boolean) {
@@ -23,7 +24,7 @@
 {#if hub}
   {#key hubId}
     <div class="seg" role="tablist" style="margin:0 auto 18px">
-      {#each hub.tabs as t}
+      {#each hub.tabs as t, ki (ki)}
         <button
           role="tab"
           aria-selected={activeTab === t.id}
@@ -35,8 +36,8 @@
           on:touchstart|passive={() => prefetchRoute(t.id)}
         >
           {t.label}
-          {#if hubId === 'hub-system' && t.id === 'software' && $pendingUpdateSummary.totalCount > 0}
-            <span class="statechip st-sched" style="margin-left:6px;padding:0 6px;font-size:10.5px;line-height:1.5">{$pendingUpdateSummary.totalCount}</span>
+          {#if hubId === 'hub-system' && t.id === 'software' && $pendingUpdateSummary.totalCount + $pkgUpdateState.addons > 0}
+            <span class="statechip st-sched" style="margin-left:6px;padding:0 6px;font-size:10.5px;line-height:1.5">{$pendingUpdateSummary.totalCount + $pkgUpdateState.addons}</span>
           {/if}
         </button>
       {/each}

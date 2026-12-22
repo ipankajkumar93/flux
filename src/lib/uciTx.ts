@@ -1,4 +1,5 @@
 // Human-readable UCI staged-changes reader & global transaction controller.
+import { tr } from './i18n';
 import { uciChanges, uciApply, uciApplyRollback, uciRevert, findExternalUciChanges } from './ubus';
 import { startRollbackConfirm } from './confirm';
 import { stagedCount, externalUciConfigs } from './stores';
@@ -7,7 +8,7 @@ export interface DiffLine {
   config: string;
   op: string;
   section: string;
-  option?: string;
+  option?: string | undefined;
   value?: string;
   summary: string;
 }
@@ -36,8 +37,11 @@ const OPTION_LABELS: Record<string, string> = {
   trigger: 'LED trigger'
 };
 
-/** Configs whose apply can cut the management path (AGENTS.md §4): applied with rollback. */
-export const RISKY_CONFIGS = new Set(['network', 'wireless', 'firewall', 'dhcp', 'uhttpd', 'rpcd']);
+import { RISKY_CONFIGS } from './ubus';
+import { errorText } from './errors';
+import { APPLY_WINDOW_S } from './defaults';
+
+export { RISKY_CONFIGS }; // single source: ubus.ts guards plain applies with it too
 
 export function summarizeUciChanges(changes: Record<string, unknown[][]>): DiffLine[] {
   const lines: DiffLine[] = [];
@@ -90,8 +94,8 @@ export async function getExternalConflictWarning(configs: string[]): Promise<str
   let ext: Record<string, unknown[][]>;
   try {
     ext = await findExternalUciChanges(configs);
-  } catch (e: any) {
-    return `${e?.message || 'Could not check for pending changes from LuCI or another session.'} Applying here could also commit edits someone else staged.`;
+  } catch (e) {
+    return `${errorText(e, tr('uciTx.couldNotCheckForPending', 'Could not check for pending changes from LuCI or another session.'))} Applying here could also commit edits someone else staged.`;
   }
   const names = Object.keys(ext);
   if (!names.length) return null;
@@ -103,8 +107,11 @@ export async function applyPendingChanges(diffs: DiffLine[]): Promise<{ rollback
   const risky = diffs.some((d) => RISKY_CONFIGS.has(d.config));
   externalUciConfigs.set([]);
   if (risky) {
-    await uciApplyRollback(60);
-    startRollbackConfirm('Staged configuration changes', { timeout: 60, configs: [...new Set(diffs.map((d) => d.config))] });
+    const configs = [...new Set(diffs.map((d) => d.config))];
+    // Wi-Fi may need up to TIMEOUT_MS.healthProbeDfs to come back before Keep can confirm it (U-TD1).
+    const window = configs.includes('wireless') ? APPLY_WINDOW_S.wireless : APPLY_WINDOW_S.default;
+    await uciApplyRollback(window);
+    startRollbackConfirm('Staged configuration changes', { timeout: window, configs });
     return { rollback: true };
   }
   await uciApply();

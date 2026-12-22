@@ -1,15 +1,39 @@
 // Multi-AP Fleet Telemetry Collector & Topology/Clients Normalizer.
 // Tier 1: Gateway-only (flux.mesh, bridge FDB, luci-rpc, optional usteer) — works with 0 beacon logins.
 // Tier 2: One batched `flux.ap` JSON-RPC request per signed-in beacon per cycle (default 10s, pauses on hidden tab).
+import { tr } from './i18n';
+import { DEFAULT_NETMASK, OPENWRT_LAN_IP, TIMEOUT_MS } from './defaults';
 import { autoAuthenticateBeacons, getBeaconAuthState, getBeaconClient, signInAllBeacons } from './beaconSession';
 import { buildTopologyScope, resolveClients, type Client, type DeviceKind, type Band, type TopologyScope, MAC_RE } from './clients';
 import { loadBlockedByMac, loadDevices, type DeviceRow } from './devices';
 import { isIpInNetmask } from './meshCrypto';
 import { getBoard, getWan, formatBytes, pickWirelessStatus, WIRELESS_STATUS_REQS, type BoardInfo } from './net';
-import { call, defaultUbusClient, type BatchReq, type UbusClient } from './ubus';
+import { type BatchReq, type UbusClient } from './ubus';
 import { isIpv4 } from './validate';
 import { parseAddressing, resolveControlTarget, type ControlTarget } from './controlPlacement';
 import { noteNodeName, noteSelfIp } from './nodeNames';
+import {
+  BoardInfo as BoardInfoReply,
+  DeviceStatusMap,
+  type InterfaceStatus,
+  type WirelessRadio,
+  HostapdClients,
+  DhcpLeases,
+  FluxClients,
+  HostHints,
+  InterfaceDump,
+  MeshNodes,
+  MeshStatus,
+  UciSectionReply,
+  batchReply,
+  callChecked,
+  getUciConfig,
+  getUciSection,
+  noUci,
+  optStr,
+  type DeviceStatus,
+  type UciSection
+} from './schemas';
 
 export const FLEET_DEFAULT_POLL_MS = 10_000;
 
@@ -106,7 +130,7 @@ export function computeByteRateMbps(
 
 /** Resolve client VLAN ID via hostapd/network interface -> bridge-vlan -> IPv4 subnet -> '—'. */
 export function resolveClientVlanId(opts: {
-  ifname?: string;
+  ifname?: string | undefined;
   ip?: string;
   ssidToNetwork?: Record<string, string>;
   ssid?: string;
@@ -118,7 +142,7 @@ export function resolveClientVlanId(opts: {
   const netName = (opts.ssid && opts.ssidToNetwork?.[opts.ssid]) || '';
   for (const cand of [opts.ifname || '', netName]) {
     const m = cand.match(/(?:\.|vlan)(\d{1,4})\b/i);
-    if (m) return m[1];
+    if (m) return m[1]!; // capture group 1 is mandatory in the regex
   }
   // 2. Match bridge-vlan port membership if port known
   if (opts.port && opts.bridgeVlans?.length) {
@@ -146,13 +170,13 @@ export interface PortTopologyClassification {
 
 /** Detect which Gateway ports carry downstream Beacons vs direct edge clients vs unmanaged switches. */
 export function classifyGatewayPortTopology(
-  beacons: (Pick<FleetBeaconNode, 'ip' | 'port' | 'backhaul'> & { mac?: string })[],
-  gatewayFdb: { mac?: string; dev?: string; local?: boolean }[]
+  beacons: (Pick<FleetBeaconNode, 'ip' | 'port' | 'backhaul'> & { mac?: string | undefined })[],
+  gatewayFdb: { mac?: string | undefined; dev?: string | undefined; local?: boolean | undefined }[]
 ): PortTopologyClassification {
   const macToBeaconIp = new Map<string, string>();
   const portToBeacons = new Map<string, string[]>();
 
-  for (const b of beacons as (Pick<FleetBeaconNode, 'ip' | 'port' | 'backhaul'> & { mac?: string })[]) {
+  for (const b of beacons as (Pick<FleetBeaconNode, 'ip' | 'port' | 'backhaul'> & { mac?: string | undefined })[]) {
     if (b.mac && MAC_RE.test(b.mac)) macToBeaconIp.set(b.mac.toUpperCase(), b.ip);
     if (b.port && b.backhaul !== 'wireless') {
       const list = portToBeacons.get(b.port) ?? [];
@@ -189,8 +213,8 @@ export interface ClientObservation {
   isGateway: boolean;
   band: Band;
   signal: number;
-  signalDbm?: number;
-  ifname?: string;
+  signalDbm?: number | undefined;
+  ifname?: string | undefined;
   portLabel?: string;
   linkSpeedMbps?: number | null;
   rxBytes?: number | null;
@@ -244,13 +268,13 @@ export function dedupeRoamingClients(observations: ClientObservation[]): Map<str
  * hosts as its clients, appearing and vanishing as their neighbour entries aged.
  */
 export function nodeClientScope(input: {
-  devStatus: Record<string, any> | null;
-  wifiStatus: Record<string, any> | null;
-  ifaceDump: { interface?: any[] } | null;
+  devStatus: Record<string, DeviceStatus> | null;
+  wifiStatus: Record<string, WirelessRadio> | null;
+  ifaceDump: { interface?: InterfaceStatus[] } | null;
 }): { apIfaces: { ifname: string; band: Band }[]; scope: TopologyScope } {
   const apIfaces: { ifname: string; band: Band }[] = [];
   const staIfaces: string[] = [];
-  for (const radio of Object.values<any>(input.wifiStatus ?? {})) {
+  for (const radio of Object.values(input.wifiStatus ?? {})) {
     const b = String(radio?.config?.band || '');
     const band: Band = b.includes('6') ? '6' : b.includes('5') ? '5' : '24';
     for (const iface of radio?.interfaces ?? []) {
@@ -293,18 +317,18 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
   ] = await Promise.all([
     getBoard().catch((): BoardInfo => ({ model: 'Router', hostname: 'Gateway', firmware: '' })),
     loadDevices().catch(() => [] as DeviceRow[]),
-    defaultUbusClient.call<any>('uci', 'get', { config: 'network', section: 'lan' }).catch(() => ({})),
-    call<any>('flux.mesh', 'status', {}, { retries: 0 }).catch(() => ({})),
-    call<{ nodes?: any[] }>('flux.mesh', 'nodes', opts?.refreshNodes ? { refresh: true } : {}, { retries: 0 }).catch(() => ({ nodes: [] })),
-    call<any>('flux.clients', 'get', {}, { retries: 0 }).catch(() => null),
-    call<any>('network.device', 'status', {}, { retries: 0 }).catch(() => ({})),
-    call<any>('uci', 'get', { config: 'wireless' }, { retries: 0 }).catch(() => ({})),
-    call<any>('uci', 'get', { config: 'network' }, { retries: 0 }).catch(() => ({})),
-    call<any>('network.interface', 'dump', {}, { retries: 0 }).catch(() => null)
+    getUciSection('network', 'lan').catch((): UciSection => ({})),
+    callChecked(MeshStatus, 'flux.mesh', 'status', {}, { retries: 0 }).catch(() => null),
+    callChecked(MeshNodes, 'flux.mesh', 'nodes', opts?.refreshNodes ? { refresh: true } : {}, { retries: 0 }).catch(() => ({ nodes: [] })),
+    callChecked(FluxClients, 'flux.clients', 'get', {}, { retries: 0 }).catch(() => null),
+    callChecked(DeviceStatusMap, 'network.device', 'status', {}, { retries: 0 }).catch(() => ({})),
+    getUciConfig('wireless').catch(noUci),
+    getUciConfig('network').catch(noUci),
+    callChecked(InterfaceDump, 'network.interface', 'dump', {}, { retries: 0 }).catch(() => null)
   ]);
 
-  const lanRawIp = String(gwLanRes?.values?.ipaddr || '192.168.1.1').split('/')[0];
-  const gwIp = isIpv4(lanRawIp) ? lanRawIp : '192.168.1.1';
+  const lanRawIp = optStr(gwLanRes.ipaddr || OPENWRT_LAN_IP).split('/')[0]!; // split() always yields at least one element
+  const gwIp = isIpv4(lanRawIp) ? lanRawIp : OPENWRT_LAN_IP;
   const gwName = gwBoard.hostname || 'Gateway';
   noteSelfIp(gwIp);
   if (gwBoard.hostname) noteNodeName(gwIp, gwBoard.hostname);
@@ -316,23 +340,23 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
   const selfAddressing = gwIfaceDump ? parseAddressing(gwIfaceDump) : null;
 
   // Parse Gateway bridge-vlan & subnet map for VLAN resolution
-  const netVals = (gwNetRes?.values ?? {}) as Record<string, any>;
+  const netVals = gwNetRes;
   const bridgeVlans: { device: string; vlan: string; ports: string[] }[] = [];
   const ifaceSubnets: { iface: string; ipaddr: string; netmask: string; vlan?: string }[] = [];
-  for (const [id, s] of Object.entries<any>(netVals)) {
+  for (const [id, s] of Object.entries(netVals)) {
     if (s?.['.type'] === 'bridge-vlan' && s.vlan) {
       const ports = Array.isArray(s.ports) ? s.ports.map(String) : (typeof s.ports === 'string' ? s.ports.split(/\s+/) : []);
       bridgeVlans.push({ device: String(s.device || ''), vlan: String(s.vlan), ports });
     } else if (s?.['.type'] === 'interface' && id !== 'loopback' && typeof s.ipaddr === 'string') {
-      const ipPart = s.ipaddr.split('/')[0];
+      const ipPart = s.ipaddr.split('/')[0]!; // split always yields >=1 part
       const vlanMatch = String(s.device || id).match(/(?:\.|vlan)(\d{1,4})\b/i);
       if (vlanMatch && isIpv4(ipPart)) {
-        ifaceSubnets.push({ iface: id, ipaddr: ipPart, netmask: String(s.netmask || '255.255.255.0'), vlan: vlanMatch[1] });
+        ifaceSubnets.push({ iface: id, ipaddr: ipPart, netmask: String(s.netmask || DEFAULT_NETMASK), vlan: vlanMatch[1]! });
       }
     }
   }
 
-  const rawNodes = Array.isArray(gwNodesRes?.nodes) ? gwNodesRes.nodes : [];
+  const rawNodes = gwNodesRes.nodes;
   const ctrlNode = isAgent ? rawNodes.find((n) => n && !n.self && n.role === 'controller' && n.ip) : undefined;
   const ctrlIp = ctrlNode?.ip ? String(ctrlNode.ip) : '';
   const ctrlLabel = ctrlNode ? formatGatewayLabel(ctrlNode.name || ctrlIp) : '';
@@ -340,8 +364,8 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
   const remoteNodes = rawNodes.filter((n) => n && !n.self && n.role !== 'controller' && n.ip);
 
   // Classify Gateway bridge ports vs beacons
-  const gwFdb: any[] = Array.isArray(gwFdbRes?.fdb) ? gwFdbRes.fdb : [];
-  const gwDevMap = (gwDevStatus ?? {}) as Record<string, any>;
+  const gwFdb = gwFdbRes?.fdb ?? [];
+  const gwDevMap: Record<string, DeviceStatus> = gwDevStatus;
   const topoClass = classifyGatewayPortTopology(
     remoteNodes.map((n) => ({
       ip: String(n.ip),
@@ -358,7 +382,7 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
   }
   const ctrlNeighborMac = isAgent && ctrlIp
     ? String(
-        (gwFdbRes?.neighbors ?? []).find((nb: any) => String(nb?.ip || '') === ctrlIp && nb?.mac && MAC_RE.test(String(nb.mac)))?.mac ||
+        (gwFdbRes?.neighbors ?? []).find((nb: { ip?: unknown; mac?: unknown } | null) => String(nb?.ip || '') === ctrlIp && nb?.mac && MAC_RE.test(String(nb.mac)))?.mac ||
         ''
       ).toUpperCase()
     : '';
@@ -385,9 +409,9 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
   if (ctrlIp) infrastructureIps.add(ctrlIp);
 
   // Record Gateway self wireless/edge wired observations first
-  const gwWVals = (gwWireRes?.values ?? {}) as Record<string, any>;
+  const gwWVals = gwWireRes;
   const gwIfaceNetwork: Record<string, string> = {};
-  for (const s of Object.values<any>(gwWVals)) {
+  for (const s of Object.values(gwWVals)) {
     if (s?.['.type'] === 'wifi-iface' && s.ssid && s.network) {
       gwIfaceNetwork[String(s.ssid)] = String(Array.isArray(s.network) ? s.network[0] : s.network);
     }
@@ -503,11 +527,13 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
           ...WIRELESS_STATUS_REQS,
           { object: 'network.interface', method: 'dump' }
         ];
-        const batch = await bClient.callBatch(batchReqs, 10_000);
-        const bBoard = batch[0]?.ok ? (batch[0].data as any) : null;
-        if (bBoard?.model) nodeRecord.model = String(bBoard.model);
+        const batch = await bClient.callBatch(batchReqs, TIMEOUT_MS.nodeBatch);
+        // Every read failed: the node is not answering, so do not present "0 clients" as live data.
+        if (!batch.length || batch.every((r) => !r?.ok)) throw new Error(tr('fleet.noReplyFromBeacon', 'No reply from beacon'));
+        const bBoard = batchReply(batch[0], BoardInfoReply, 'system.board');
+        if (bBoard?.model) nodeRecord.model = bBoard.model;
         if (bBoard?.hostname) {
-          const liveHost = String(bBoard.hostname);
+          const liveHost = bBoard.hostname;
           if (liveHost !== name) {
             void bClient.call('flux.mesh', 'status', {}).catch(() => {});
           }
@@ -515,17 +541,18 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
           noteNodeName(ip, liveHost);
         }
 
-        const bDevStatus = batch[1]?.ok ? (batch[1].data as any) : {};
-        const bKernel = batch[2]?.ok ? (batch[2].data as any) : null;
-        const bHints = batch[3]?.ok ? (batch[3].data as any) : {};
-        const bLeases = batch[4]?.ok ? (batch[4].data as any) : { dhcp_leases: [] };
+        // A failed or malformed entry reads as "no data from that source", as before.
+        const bDevStatus = batchReply(batch[1], DeviceStatusMap, 'network.device.status') ?? {};
+        const bKernel = batchReply(batch[2], FluxClients, 'flux.clients.get');
+        const bHints = batchReply(batch[3], HostHints, 'luci-rpc.getHostHints') ?? {};
+        const bLeases = batchReply(batch[4], DhcpLeases, 'luci-rpc.getDHCPLeases') ?? { dhcp_leases: [], dhcp6_leases: [] };
         const bWifiStatus = pickWirelessStatus(batch.slice(5, 7));
-        const bIfaceDump = batch[7]?.ok ? (batch[7].data as any) : null;
+        const bIfaceDump = batchReply(batch[7], InterfaceDump, 'network.interface.dump');
         const { apIfaces: wifiIfaces, scope: nodeScope } = nodeClientScope({ devStatus: bDevStatus, wifiStatus: bWifiStatus, ifaceDump: bIfaceDump });
 
         // Determine AP's uplink bridge port towards Gateway MAC/IP so we exclude trunk traffic
         const gwMacCandidates = new Set<string>(
-          Object.values<any>(gwDevMap).map((d) => String(d?.macaddr || '').toUpperCase()).filter((m) => MAC_RE.test(m))
+          Object.values(gwDevMap).map((d) => String(d?.macaddr || '').toUpperCase()).filter((m) => MAC_RE.test(m))
         );
         for (const nb of bKernel?.neighbors ?? []) {
           const nbIp = String(nb?.ip || '').trim();
@@ -544,16 +571,16 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
         }
 
         // Inspect hostapd clients on the beacon's access points for signal & byte counters
-        const assoc: Record<string, { band: Band; signal: number; signalDbm?: number; ifname: string; rxBytes?: number; txBytes?: number }> = {};
+        const assoc: Record<string, { band: Band; signal: number; signalDbm?: number | undefined; ifname: string; rxBytes?: number | undefined; txBytes?: number | undefined }> = {};
         if (wifiIfaces.length) {
           const hBatch = await bClient.callBatch(
             wifiIfaces.map((w) => ({ object: `hostapd.${w.ifname}`, method: 'get_clients' })),
-            8_000
+            TIMEOUT_MS.hostapdClients
           ).catch(() => []);
           wifiIfaces.forEach((wf, idx) => {
-            const res = hBatch[idx]?.ok ? (hBatch[idx].data as any) : null;
-            for (const [mKey, cVal] of Object.entries<any>(res?.clients ?? {})) {
-              if (cVal?.assoc === false) continue;
+            const res = batchReply(hBatch[idx], HostapdClients, 'hostapd.get_clients');
+            for (const [mKey, cVal] of Object.entries(res?.clients ?? {})) {
+              if (cVal.assoc === false) continue;
               const macU = mKey.toUpperCase();
               const dbm = cVal?.signal != null ? Number(cVal.signal) : undefined;
               assoc[macU] = {
@@ -747,8 +774,8 @@ export async function fetchIsolatedBeaconClients(
   opts?: { gatewayIp?: string; excludeIps?: string[]; excludeMacs?: string[] }
 ): Promise<Client[]> {
   const [gwDevRes, localNodesRes, batch] = await Promise.all([
-    defaultUbusClient.call<any>('network.device', 'status', {}, { retries: 0 }).catch(() => ({})),
-    defaultUbusClient.call<{ nodes?: any[] }>('flux.mesh', 'nodes', {}, { retries: 0 }).catch(() => ({ nodes: [] })),
+    callChecked(DeviceStatusMap, 'network.device', 'status', {}, { retries: 0 }).catch(() => ({})),
+    callChecked(MeshNodes, 'flux.mesh', 'nodes', {}, { retries: 0 }).catch(() => ({ nodes: [] })),
     bClient.callBatch(
       [
         { object: 'network.device', method: 'status' },
@@ -759,18 +786,19 @@ export async function fetchIsolatedBeaconClients(
         ...WIRELESS_STATUS_REQS,
         { object: 'network.interface', method: 'dump' }
       ],
-      10_000
+      TIMEOUT_MS.nodeBatch
     )
   ]);
 
-  const bDevStatus = batch[0]?.ok ? (batch[0].data as any) : {};
-  const bKernel = batch[1]?.ok ? (batch[1].data as any) : null;
-  const bHints = batch[2]?.ok ? (batch[2].data as any) : {};
-  const bLeases = batch[3]?.ok ? (batch[3].data as any) : { dhcp_leases: [] };
+  // A failed or malformed entry reads as "no data from that source", as before.
+  const bDevStatus = batchReply(batch[0], DeviceStatusMap, 'network.device.status') ?? {};
+  const bKernel = batchReply(batch[1], FluxClients, 'flux.clients.get');
+  const bHints = batchReply(batch[2], HostHints, 'luci-rpc.getHostHints') ?? {};
+  const bLeases = batchReply(batch[3], DhcpLeases, 'luci-rpc.getDHCPLeases') ?? { dhcp_leases: [], dhcp6_leases: [] };
   const bWifiStatus = pickWirelessStatus(batch.slice(5, 7));
-  const bIfaceDump = batch[7]?.ok ? (batch[7].data as any) : null;
+  const bIfaceDump = batchReply(batch[7], InterfaceDump, 'network.interface.dump');
   const { apIfaces: wifiIfaces, scope: nodeScope } = nodeClientScope({ devStatus: bDevStatus, wifiStatus: bWifiStatus, ifaceDump: bIfaceDump });
-  const bLanGw = String(batch[4]?.ok ? (batch[4].data as any)?.values?.gateway || '' : '').trim();
+  const bLanGw = optStr(batchReply(batch[4], UciSectionReply, 'uci.get')?.values.gateway || '').trim();
   const gwIp = (opts?.gatewayIp || bLanGw || '').trim();
 
   const excludeMacs = new Set<string>(
@@ -785,7 +813,7 @@ export async function fetchIsolatedBeaconClients(
   }
 
   const gwMacCandidates = new Set<string>(
-    Object.values<any>(gwDevRes ?? {}).map((d) => String(d?.macaddr || '').toUpperCase()).filter((m) => MAC_RE.test(m))
+    Object.values(gwDevRes ?? {}).map((d) => String(d?.macaddr || '').toUpperCase()).filter((m) => MAC_RE.test(m))
   );
   for (const nb of bKernel?.neighbors ?? []) {
     const nbIp = String(nb?.ip || '').trim();
@@ -805,16 +833,16 @@ export async function fetchIsolatedBeaconClients(
     if (gwMacCandidates.has(m)) apUplinkPorts.add(String(f.dev));
   }
 
-  const assoc: Record<string, { band: Band; signal: number; signalDbm?: number; ifname: string }> = {};
+  const assoc: Record<string, { band: Band; signal: number; signalDbm?: number | undefined; ifname: string }> = {};
   if (wifiIfaces.length) {
     const hBatch = await bClient.callBatch(
       wifiIfaces.map((w) => ({ object: `hostapd.${w.ifname}`, method: 'get_clients' })),
-      8_000
+      TIMEOUT_MS.hostapdClients
     ).catch(() => []);
     wifiIfaces.forEach((wf, idx) => {
-      const res = hBatch[idx]?.ok ? (hBatch[idx].data as any) : null;
-      for (const [mKey, cVal] of Object.entries<any>(res?.clients ?? {})) {
-        if (cVal?.assoc === false) continue;
+      const res = batchReply(hBatch[idx], HostapdClients, 'hostapd.get_clients');
+      for (const [mKey, cVal] of Object.entries(res?.clients ?? {})) {
+        if (cVal.assoc === false) continue;
         const macU = mKey.toUpperCase();
         const dbm = cVal?.signal != null ? Number(cVal.signal) : undefined;
         assoc[macU] = {

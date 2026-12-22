@@ -17,7 +17,7 @@ import { checkForUpdate, parseApkUpgradable } from '../src/lib/update';
 import { runChecks, overall } from '../src/lib/doctor';
 import { loadVnstat, loadPerDevice } from '../src/lib/history';
 import { wifiQrPayload, qrSvgData } from '../src/lib/qr';
-import { setSession } from '../src/lib/ubus';
+import { setSession, type UbusClient } from '../src/lib/ubus';
 
 test('system.ts handles timezones, NTP, Dropbear SSH + keys, cron reboot schedule, and uhttpd home/HTTPS', async () => {
   const router = createMockRouter({
@@ -481,7 +481,7 @@ test('cron: saving keeps comments, VAR= lines and @reboot entries; only Flux mar
 });
 
 test('doctor: RFC 1918 WAN is double NAT (not CGNAT); an access point is not flagged at all', async () => {
-  const mk = (iface: any) => createMockRouter({
+  const mk = (iface: unknown) => createMockRouter({
     files: { '/proc/net/arp': '' },
     fetchRoutes: [{ match: (u) => u.includes('api.ipify.org'), respond: () => new Response(JSON.stringify({ ip: '198.51.100.42' }), { status: 200, headers: { 'Content-Type': 'application/json' } }) }],
     handlers: { 'network.interface.dump': () => ({ interface: [iface] }), 'network.wireless.status': () => ({}), 'log.read': () => ({ log: [] }) }
@@ -489,7 +489,7 @@ test('doctor: RFC 1918 WAN is double NAT (not CGNAT); an access point is not fla
   // Recorded on hardware: Gateway's Wi-Fi uplink gets 192.168.0.x from the home router.
   let router = mk({ interface: 'wwan', up: true, proto: 'dhcp', 'ipv4-address': [{ address: '192.168.0.149', mask: 24 }], 'dns-server': ['192.168.0.12'], route: [{ target: '0.0.0.0', mask: 0, nexthop: '192.168.0.1' }] });
   try {
-    const f = await runChecks({ allowLookup: true } as any);
+    const f = await runChecks({ allowPublicIpLookup: true });
     assert.equal(f.some((x) => x.id === 'cgnat'), false, 'not carrier-grade NAT');
     const dn = f.find((x) => x.id === 'double-nat');
     assert.equal(dn?.severity, 'warn');
@@ -500,7 +500,7 @@ test('doctor: RFC 1918 WAN is double NAT (not CGNAT); an access point is not fla
   // Adopted AP: default route via the LAN; no WAN warnings.
   router = mk({ interface: 'lan', up: true, proto: 'static', 'ipv4-address': [{ address: '192.168.1.2', mask: 24 }], 'dns-server': ['192.168.1.1'], route: [{ target: '0.0.0.0', mask: 0, nexthop: '192.168.1.1' }] });
   try {
-    const f = await runChecks({ allowLookup: true } as any);
+    const f = await runChecks({ allowPublicIpLookup: true });
     assert.equal(f.find((x) => x.id === 'wan')?.severity, 'ok');
     assert.match(f.find((x) => x.id === 'wan')!.title, /through the LAN from 192\.168\.1\.1/);
     assert.equal(f.some((x) => x.id === 'cgnat' || x.id === 'double-nat'), false);
@@ -532,10 +532,11 @@ test('doctor: routine BusyBox crond job lines and hostapd rmdir notices are not 
 
 test('serviceBootState reads whether a service starts at boot (node Firewall tab: fw4 never reports running)', async () => {
   const { serviceBootState } = await import('../src/lib/services');
-  const mk = (r: unknown) => ({ call: async () => r }) as any;
+  // A client fake: serviceBootState only calls `call`.
+  const mk = (r: unknown) => ({ call: async () => r }) as unknown as UbusClient;
   // Hardware: an Adopted/Monitored access point reports firewall {enabled:false, running:false}.
   assert.equal(await serviceBootState('firewall', mk({ firewall: { enabled: false, running: false } })), 'disabled');
   assert.equal(await serviceBootState('firewall', mk({ firewall: { enabled: true, running: false } })), 'enabled', 'fw4 loaded its rules and exited');
   assert.equal(await serviceBootState('firewall', mk({})), 'unknown');
-  assert.equal(await serviceBootState('firewall', { call: async () => { throw new Error('denied'); } } as any), 'unknown');
+  assert.equal(await serviceBootState('firewall', { call: async () => { throw new Error('denied'); } } as unknown as UbusClient), 'unknown');
 });

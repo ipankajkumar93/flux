@@ -7,7 +7,7 @@
 set -e
 N=${1:?container name}
 P=${2:?host port}
-IMG=${3:-ghcr.io/openwrt/rootfs:x86_64-25.12.6}
+IMG=${3:-ghcr.io/openwrt/rootfs:x86_64-25.12.7}
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 [ -f "$ROOT/dist/index.html" ] || { echo "dist/ is missing: run 'npm run build' first" >&2; exit 1; }

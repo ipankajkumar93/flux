@@ -1,10 +1,14 @@
-// Smart Queue (QoS) via sqm-scripts. One `config queue` per WAN interface in
+// SQM (Smart Queue Management) via sqm-scripts. One `config queue` per WAN interface in
 // /etc/config/sqm, running a CAKE/HTB shaper at set download/upload rates to
 // kill bufferbloat. Rates are the MEASURED line speed (from a speed test, set
 // a little below the result), not the advertised plan — otherwise cake polices
 // the wrong queue. If sqm-scripts isn't installed the read fails and we report
 // it unavailable.
-import { call, uciGet, uciAdd, uciSet, uciDelete } from './ubus';
+import { tr } from './i18n';
+import { uciAdd, uciSet, uciDelete } from './ubus';
+import { RcList, callChecked, getUciConfig, type UciSection } from './schemas';
+import { execOk } from './exec';
+import { isNotPresent } from './errors';
 import { applyWithVerifiedConfirm } from './confirm';
 import { getWan, getDevices } from './net';
 
@@ -58,17 +62,17 @@ function collectQosDevices(wanDevice: string, current: string, liveNames: string
 
 export async function loadQos(): Promise<QosState> {
   const [wanDevice, devList, rcList] = await Promise.all([
-    getWan().then((w) => w.device || 'eth1').catch(() => 'eth1'),
+    getWan().then((w) => w.device || '').catch(() => ''),
     getDevices().then((ds) => ds.map((d) => d.name)).catch(() => [] as string[]),
-    call<Record<string, any>>('rc', 'list', {}).catch(() => ({} as Record<string, any>))
+    callChecked(RcList, 'rc', 'list', {}).catch(() => null)
   ]);
   const running = Boolean(rcList?.sqm?.running);
 
-  let values: Record<string, any>;
+  let values: Record<string, UciSection>;
   try {
-    const r = await uciGet('sqm');
-    values = ((r as any)?.values ?? r ?? {}) as Record<string, any>;
-  } catch {
+    values = await getUciConfig('sqm');
+  } catch (e) {
+    if (!isNotPresent(e)) throw e; // a failed read is an error (Retry), not "not installed" (U-X5)
     return {
       installed: false,
       running: false,
@@ -81,8 +85,8 @@ export async function loadQos(): Promise<QosState> {
     };
   }
 
-  for (const [id, s] of Object.entries<any>(values)) {
-    if (s?.['.type'] !== 'queue') continue;
+  for (const [id, s] of Object.entries(values)) {
+    if (s['.type'] !== 'queue') continue;
     const iface = text(s.interface) || wanDevice;
     return {
       installed: true,
@@ -123,19 +127,23 @@ export async function saveQos(q: QosQueue): Promise<void> {
     enabled: q.enabled ? '1' : '0',
     download: mbpsToKbit(q.downMbps),
     upload: mbpsToKbit(q.upMbps),
-    qdisc: 'cake',
     script: q.script,
     linklayer
   };
   if (linklayer !== 'none' && ohNum) values.overhead = ohNum;
+  if (!q.interface.trim()) throw new Error(tr('qos.chooseTheWanInterfaceTo', 'Choose the WAN interface to shape first.'));
 
   if (q.id) {
     await uciSet('sqm', q.id, values);
-    if (linklayer === 'none' || !ohNum) await uciDelete('sqm', q.id, 'overhead').catch(() => {});
+    if (linklayer === 'none' || !ohNum) await uciDelete('sqm', q.id, 'overhead');
   } else {
-    await uciAdd('sqm', 'queue', undefined, values);
+    await uciAdd('sqm', 'queue', undefined, { ...values, qdisc: 'cake' }); // an existing queue keeps its own qdisc
   }
   await applyWithVerifiedConfirm({ configs: ['sqm'] });
   // Restart the shaper so the new rates take effect immediately.
-  await call('file', 'exec', { command: '/etc/init.d/sqm', params: ['restart'] }).catch(() => {});
+  try {
+    await execOk('/etc/init.d/sqm', ['restart']);
+  } catch (e) {
+    throw Object.assign(new Error(tr('qos.settingsSavedButTheSqm', 'Settings saved, but the sqm service did not restart: {e}', { e: e instanceof Error ? e.message : String(e) })), { cause: e });
+  }
 }

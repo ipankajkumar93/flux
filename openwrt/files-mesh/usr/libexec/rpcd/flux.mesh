@@ -125,6 +125,19 @@ _enforce_usteer_only() {
 	fi
 }
 
+# Deletes this AP's copies of Gateway Wi-Fi schedules (flux.wifisched with origin 'gateway',
+# U-SCHED-AP) when it leaves the mesh or becomes a Monitored AP. Its own schedules stay. The
+# schedule helper turns back on anything it turned off, then drops its own cron line.
+_drop_gateway_schedules() {
+	local s n=0
+	for s in $(uci -q show $CFG 2>/dev/null | sed -n "s/^$CFG\.\([A-Za-z0-9_]*\)\.origin='gateway'\$/\1/p"); do
+		[ "$(uci -q get $CFG.$s 2>/dev/null)" = "wifisched" ] || continue
+		uci -q delete "$CFG.$s" && n=$((n + 1))
+	done
+	[ "$n" -gt 0 ] && uci -q commit $CFG
+	return 0
+}
+
 _clear_mesh_roaming() {
 	local skip_wifi="${1:-0}" sec u_sec changed=0 opt
 	if [ "$skip_wifi" != "1" ]; then
@@ -225,13 +238,39 @@ _apply_roaming() {
 	fi
 }
 
-_roaming_on() {
-	local s on=0
+# Output: "<configured:0|1> <active:0|1> <lan_ap_total> <lan_ap_enabled>"
+# Counts an AP as enabled only when both the wifi-iface and its parent wifi-device are not disabled.
+# Open / OWE networks cannot run 802.11r, so they do not affect configured/active flags.
+_roaming_stats() {
+	local s dev enc r conf=0 active=0 total=0 enabled=0 iface_off radio_off
 	for s in $(_ap_ifaces); do
-		[ "$(uci -q get wireless.$s.disabled 2>/dev/null)" = "1" ] && continue
-		[ "$(uci -q get wireless.$s.ieee80211r 2>/dev/null)" = "1" ] && on=1
+		total=$((total + 1))
+		iface_off=0; radio_off=0
+		[ "$(uci -q get wireless.$s.disabled 2>/dev/null)" = "1" ] && iface_off=1
+		dev="$(uci -q get wireless.$s.device 2>/dev/null)"
+		[ -n "$dev" ] && [ "$(uci -q get wireless.$dev.disabled 2>/dev/null)" = "1" ] && radio_off=1
+		if [ "$iface_off" = "0" ] && [ "$radio_off" = "0" ]; then
+			enabled=$((enabled + 1))
+		fi
+		enc="$(uci -q get wireless.$s.encryption 2>/dev/null)"
+		case "$enc" in none|owe) continue ;; esac
+		r="$(uci -q get wireless.$s.ieee80211r 2>/dev/null)"
+		if [ "$r" = "1" ]; then
+			conf=1
+			if [ "$iface_off" = "0" ] && [ "$radio_off" = "0" ]; then
+				active=1
+			fi
+		fi
 	done
-	echo "$on"
+	printf '%d %d %d %d\n' "$conf" "$active" "$total" "$enabled"
+}
+
+_roaming_on() {
+	local conf active total enabled
+	read -r conf active total enabled <<EOF
+$(_roaming_stats)
+EOF
+	echo "${conf:-0}"
 }
 
 _ensure_pin() {
@@ -691,6 +730,112 @@ _fetch_identities() {
 	rm -rf "$tmpdir"
 }
 
+# --- Ready to adopt (U-TD13, gateway side) ----------------------------------------------------
+# Shared ucode: dotted-quad parser and "is a host in this router's LAN subnet" check. Every
+# address the gateway scans or signs in to must pass it, so a request can never be pointed at
+# the WAN side, at this router itself, or at the LAN's network/broadcast address.
+_UC_LAN_HOST='
+	function ip4n(s) {
+		let m = match("" + s, /^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$/);
+		if (!m) return null;
+		let v = 0;
+		for (let i = 1; i <= 4; i++) {
+			let o = +m[i];
+			if (o > 255) return null;
+			v = v * 256 + o;
+		}
+		return v;
+	}
+	let lanSelf = ip4n(getenv("FLUX_SELF_IP")), lanMask = ip4n(getenv("FLUX_SELF_MASK") || "255.255.255.0");
+	let lanNet = (lanSelf != null && lanMask) ? (lanSelf & lanMask) : null;
+	let lanBc = lanNet != null ? (lanNet | (~lanMask & 0xffffffff)) : null;
+	function inLan(ip) {
+		let h = ip4n(ip);
+		return lanNet != null && h != null && (h & lanMask) == lanNet && h != lanSelf && h != lanNet && h != lanBc;
+	}
+'
+
+# Exit 0 when $1 is a host address inside this router's LAN subnet (see _UC_LAN_HOST).
+_lan_host_ok() {
+	case "$1" in ""|*[!0-9.]*) return 1 ;; esac
+	FLUX_H="$1" FLUX_SELF_IP="$(_lan_ip)" FLUX_SELF_MASK="$(_lan_mask)" ucode -e "$_UC_LAN_HOST"'
+		exit(inLan(getenv("FLUX_H")) ? 0 : 1);
+	' 2>/dev/null
+}
+
+# Print one field of a JSON object given in $1 ("true"/"false" for booleans, nothing when absent).
+_jget() {
+	printf '%s' "$1" | FLUX_K="$2" ucode -e '
+		import { stdin } from "fs";
+		let d = null;
+		try { d = json(stdin.read("all") || "null"); } catch (e) {}
+		let v = type(d) == "object" ? d[getenv("FLUX_K")] : null;
+		if (v != null) print("" + v);
+	' 2>/dev/null
+}
+_truthy() { case "$1" in 1|true) return 0 ;; esac; return 1; }
+
+# Candidate hosts for "Ready to adopt", one "ip mac" per line, at most 48 (3 probe batches of 16
+# keep the worst case well under rpcd's 30 s limit). Flux routers announcing _flux._tcp over mDNS
+# come first, then complete ARP entries on the LAN device only; all must be inside the LAN subnet.
+_ready_candidates() {
+	local raw
+	ubus -t 2 call umdns update >/dev/null 2>&1 || true
+	raw="$(ubus -t 2 call umdns browse 2>/dev/null || echo '{}')"
+	FLUX_SELF_IP="$(_lan_ip)" FLUX_SELF_MASK="$(_lan_mask)" FLUX_DEV="$(_lan_dev)" UMDNS_RAW="$raw" ucode -e "$_UC_LAN_HOST"'
+		import { readfile } from "fs";
+		let dev = getenv("FLUX_DEV") || "";
+		let macOf = {}, order = [], seen = {};
+		for (let line in split(readfile("/proc/net/arp") || "", "\n")) {
+			let c = split(trim(line), /\s+/);
+			if (length(c) >= 6 && c[2] != "0x0" && c[3] != "00:00:00:00:00:00" && (!dev || c[5] == dev))
+				macOf[c[0]] = uc(c[3]);
+		}
+		let add = (ip) => {
+			if (!seen[ip] && inLan(ip) && length(order) < 48) { seen[ip] = true; push(order, ip); }
+		};
+		let d = {};
+		try { d = json(getenv("UMDNS_RAW") || "{}"); } catch (e) {}
+		let svc = type(d) == "object" ? (d["_flux._tcp"] || d["_flux._tcp.local"]) : null;
+		if (type(svc) == "object")
+			for (let _, info in svc)
+				if (type(info) == "object" && info.ipv4) add("" + info.ipv4);
+		for (let ip in sort(keys(macOf))) add(ip);
+		for (let ip in order) print(ip + " " + (macOf[ip] || "") + "\n");
+	' 2>/dev/null
+}
+
+# One JSON-RPC call to a LAN router's /ubus. $1 scheme (https|http), $2 ip, $3 object, $4 method.
+# The request body is built from the environment (FLUX_RPC_SID, default the NULL session, and
+# FLUX_RPC_ARGS, a JSON object) and sent on stdin, never on argv, so a password, session id or
+# join secret can't be read from /proc/<pid>/cmdline by another process.
+# FLUX_RPC_T: reply timeout in seconds (default 8).
+# Prints "<ubus status> <data JSON>", or "-1" when the router did not answer with a ubus reply.
+# HTTPS is used without certificate validation: first contact trusts the LAN once (TO_DO 13,
+# accepted trade-off); plain HTTP is only reached when the caller allows it.
+_lan_rpc() {
+	local out
+	case "$1" in https|http) ;; *) echo "-1"; return 0 ;; esac
+	_lan_host_ok "$2" || { echo "-1"; return 0; }
+	out="$(FLUX_RPC_OBJ="$3" FLUX_RPC_M="$4" ucode -e '
+		let a = null;
+		try { a = json(getenv("FLUX_RPC_ARGS") || "{}"); } catch (e) {}
+		print(sprintf("%J", { jsonrpc: "2.0", id: 1, method: "call", params: [
+			getenv("FLUX_RPC_SID") || "00000000000000000000000000000000",
+			getenv("FLUX_RPC_OBJ"), getenv("FLUX_RPC_M"), type(a) == "object" ? a : {}
+		] }));
+	' 2>/dev/null | uclient-fetch -q -T "${FLUX_RPC_T:-8}" --no-check-certificate --header='Content-Type: application/json' \
+		--post-file=/dev/stdin -O - "$1://$2/ubus" 2>/dev/null)"
+	printf '%s' "$out" | ucode -e '
+		import { stdin } from "fs";
+		let r = null;
+		try { r = json(stdin.read("all") || "null"); } catch (e) {}
+		let res = type(r) == "object" && type(r.result) == "array" ? r.result : null;
+		if (!res || type(res[0]) != "int") { print("-1"); exit(0); }
+		print(sprintf("%d %J", res[0], type(res[1]) == "object" ? res[1] : {}));
+	' 2>/dev/null || echo "-1"
+}
+
 # Default Smart Wi-Fi when a router joins the mesh: Band Steering ON + Roaming Assistant at
 # -75 dBm (the same usteer values the Mesh Wi-Fi card writes). $1=1 always (fresh adoption);
 # $1=0 only when steering was never configured (keeps a user's explicit choice on the Gateway).
@@ -1127,6 +1272,8 @@ case "$1" in
   "restore_snapshot": {},
   "save_snapshot": {},
   "remove_node": { "ip": "" },
+  "ready_nodes": {},
+  "adopt": { "ip": "", "password": "", "mode": "", "allow_http": false },
   "sync_wifi": { "payload": {} },
   "apply": {}
 }
@@ -1165,12 +1312,18 @@ EOF
 				[ "$role" = "controller" ] && rev="$(_main_wifi_json | ucode -e 'import { stdin } from "fs"; let p = json(stdin.read("all") || "{}"); print(p.profile_rev || "");' 2>/dev/null)"
 				[ "$(uci -q get system.ntp.enable_server 2>/dev/null)" = "1" ] && ntp_ready=1 || ntp_ready=0
 
+				read -r r_conf r_active lan_ap_total lan_ap_enabled <<EOF
+$(_roaming_stats)
+EOF
 				json_init
 				json_add_string role "$role"
 				json_add_string backhaul "$backhaul"
 				json_add_string mesh_id "$mesh_id"
 				json_add_string mode "$mode"
-				json_add_boolean roaming "$(_roaming_on)"
+				json_add_boolean roaming "${r_conf:-0}"
+				json_add_boolean roaming_active "${r_active:-0}"
+				json_add_int lan_ap_total "${lan_ap_total:-0}"
+				json_add_int lan_ap_enabled "${lan_ap_enabled:-0}"
 				json_add_string profile_rev "${rev:-}"
 				json_add_string gateway_ip "$(uci -q get $CFG.mesh.gateway_ip 2>/dev/null)"
 				json_add_boolean ntp_server_ready "$ntp_ready"
@@ -1838,6 +1991,7 @@ EOF
 				if [ "$cur_role" = "controller" ] || [ "$cur_role" = "standalone" ]; then
 					json_init; json_add_boolean ok 0; json_add_string message "Only Gateway-joined Beacons can switch between Adopted and Monitored mode."; json_dump
 				elif [ "$next_mode" = "monitor" ]; then
+					_drop_gateway_schedules
 					if [ "$restore_snap" = "1" ] || [ "$restore_snap" = "true" ]; then
 						_restore_pre_adopt_snapshot || true
 						_clear_mesh_roaming 1
@@ -1952,10 +2106,16 @@ EOF
 					input="$(cat)"
 					pjson="$(printf '%s' "$input" | ucode -e 'import { stdin } from "fs"; let d=json(stdin.read("all")||"{}"); print(sprintf("%J", d.payload||d));' 2>/dev/null)"
 					rev="$(printf '%s' "$pjson" | ucode -e 'import { stdin } from "fs"; let p=json(stdin.read("all")||"{}"); print(p.profile_rev||"");' 2>/dev/null)"
-					_match_wifi_profile "$pjson" "" "" "" ""
-					[ -n "$rev" ] && { uci -q set flux.mesh.profile_rev="$rev"; uci -q commit flux; }
-					_sync_umdns
-					json_init; json_add_boolean ok 1; json_add_string profile_rev "$rev"; json_dump
+					# An empty profile would delete every LAN AP on this beacon (C-52): refuse it.
+					has_ssids="$(printf '%s' "$pjson" | ucode -e 'import { stdin } from "fs"; let p=json(stdin.read("all")||"{}"); print(type(p.ssids)=="array" && length(p.ssids)>0 ? "1" : "0");' 2>/dev/null)"
+					if [ "$has_ssids" = "1" ]; then
+						_match_wifi_profile "$pjson" "" "" "" ""
+						[ -n "$rev" ] && { uci -q set flux.mesh.profile_rev="$rev"; uci -q commit flux; }
+						_sync_umdns
+						json_init; json_add_boolean ok 1; json_add_string profile_rev "$rev"; json_dump
+					else
+						json_init; json_add_boolean ok 0; json_add_string message "Refused: the Wi-Fi profile has no networks, so nothing was changed."; json_dump
+					fi
 				fi
 				;;
 
@@ -1964,6 +2124,7 @@ EOF
 				was_mode="$(uci -q get $CFG.mesh.mode 2>/dev/null)"
 				input="$(cat)"; json_load "$input" 2>/dev/null
 				json_get_var restore restore_snapshot 2>/dev/null
+				_drop_gateway_schedules
 				if [ "$restore" = "1" ] || [ "$restore" = "true" ]; then
 					_restore_pre_adopt_snapshot || true
 					_clear_mesh_roaming 1
@@ -2051,6 +2212,163 @@ EOF
 					' 2>/dev/null || true
 				fi
 				json_init; json_add_boolean ok 1; json_dump
+				;;
+
+			ready_nodes)
+				# Gateway only: standalone Flux routers on this LAN (mDNS + LAN-device neighbours),
+				# probed through their public `identity` call, 16 at a time.
+				if [ "$(uci -q get $CFG.mesh.role 2>/dev/null)" != "controller" ]; then
+					json_init; json_add_boolean ok 0; json_add_string error not_gateway
+					json_add_array nodes; json_close_array; json_dump
+				else
+					r_cands="$(_ready_candidates)"
+					r_idents=""; r_batch=""; r_n=0
+					for r_ip in $(printf '%s\n' "$r_cands" | awk '{print $1}'); do
+						r_batch="$r_batch $r_ip"; r_n=$((r_n + 1))
+						if [ "$r_n" -ge 16 ]; then
+							r_idents="$r_idents
+$(_fetch_identities "$r_batch")"
+							r_batch=""; r_n=0
+						fi
+					done
+					if [ -n "$r_batch" ]; then
+						r_idents="$r_idents
+$(_fetch_identities "$r_batch")"
+					fi
+					FLUX_IDENTS="$r_idents" FLUX_CANDS="$r_cands" ucode -e '
+						let macs = {};
+						for (let line in split(getenv("FLUX_CANDS") || "", "\n")) {
+							let c = split(trim(line), " ");
+							if (c[0]) macs[c[0]] = c[1] || "";
+						}
+						let nodes = [];
+						for (let line in split(getenv("FLUX_IDENTS") || "", "\n")) {
+							let m = null;
+							try { m = json(trim(line) || "null"); } catch (e) {}
+							if (type(m) != "object") continue;
+							for (let ip, d in m) {
+								if (type(d) != "object" || d.role != "standalone" || macs[ip] == null) continue;
+								push(nodes, { ip, mac: macs[ip], name: substr("" + (d.name || ""), 0, 64), version: substr("" + (d.ver || ""), 0, 32) });
+							}
+						}
+						print(sprintf("%J\n", { ok: true, nodes }));
+					' 2>/dev/null || { json_init; json_add_boolean ok 0; json_add_string error scan_failed; json_add_array nodes; json_close_array; json_dump; }
+				fi
+				;;
+
+			adopt)
+				# Gateway only (U-TD13). Signs in to a standalone Flux router on this LAN with the root
+				# password the user typed, then has it join this mesh through the same PIN-encrypted
+				# join code a person would paste on it (its own `flux.mesh preview_join` + `join`).
+				# The password is used for that one sign-in: never stored, logged or put on a command line.
+				# Turning a router into an access point stays a step on that router: mode "adopt" is
+				# refused until it was prepared as an access point there ("not_prepared").
+				input="$(cat)"; json_load "$input" 2>/dev/null; unset input
+				json_get_var a_ip ip 2>/dev/null
+				json_get_var a_pw password 2>/dev/null
+				json_get_var a_mode mode 2>/dev/null
+				json_get_var a_http allow_http 2>/dev/null
+				a_err=""; a_scheme=""; a_sid=""; a_ident=""; a_suggest=""
+				[ "$a_mode" = "monitor" ] || a_mode="adopt"
+				if [ "$(uci -q get $CFG.mesh.role 2>/dev/null)" != "controller" ]; then
+					a_err="not_gateway"
+				elif ! _lan_host_ok "$a_ip"; then
+					a_err="invalid_lan_ip"
+				else
+					# Pick the scheme with the public identity call (no secrets) before anything secret is sent.
+					for a_s in https http; do
+						a_r="$(_lan_rpc "$a_s" "$a_ip" flux.mesh identity)"
+						case "$a_r" in "0 "*) a_scheme="$a_s"; a_ident="${a_r#0 }"; break ;; esac
+					done
+					if [ -z "$a_scheme" ]; then
+						a_err="unreachable"
+					elif [ "$a_scheme" = "http" ] && ! _truthy "$a_http"; then
+						a_err="https_unavailable"
+					elif [ "$(_jget "$a_ident" role)" != "standalone" ]; then
+						a_err="not_standalone"
+					fi
+				fi
+				if [ -z "$a_err" ]; then
+					export FLUX_RPC_ARGS FLUX_RPC_SID
+					FLUX_RPC_SID=""
+					FLUX_RPC_ARGS="$(FLUX_U_PW="$a_pw" ucode -e 'print(sprintf("%J", { username: "root", password: getenv("FLUX_U_PW") || "" }));' 2>/dev/null)"
+					unset a_pw
+					a_r="$(_lan_rpc "$a_scheme" "$a_ip" session login)"
+					FLUX_RPC_ARGS=""
+					case "$a_r" in
+						"0 "*)
+							a_sid="$(_jget "${a_r#0 }" ubus_rpc_session)"
+							case "$a_sid" in ""|*[!0-9a-f]*) a_sid=""; a_err="auth_failed" ;; esac
+							;;
+						-1) a_err="unreachable" ;;
+						*) a_err="auth_failed" ;;
+					esac
+				fi
+				unset a_pw
+				if [ -z "$a_err" ]; then
+					FLUX_RPC_SID="$a_sid"
+					a_pin="$(_ensure_pin)"
+					a_code="$(_join_code_v3)"
+					FLUX_RPC_ARGS="$(FLUX_C="$a_code" FLUX_P="$a_pin" ucode -e 'print(sprintf("%J", { code: getenv("FLUX_C"), pin: getenv("FLUX_P") }));' 2>/dev/null)"
+					a_r="$(_lan_rpc "$a_scheme" "$a_ip" flux.mesh preview_join)"
+					case "$a_r" in
+						"0 "*)
+							a_pv="${a_r#0 }"
+							if ! _truthy "$(_jget "$a_pv" ok)"; then
+								a_err="join_failed"
+							elif [ "$(_jget "$a_pv" ip_conflict)" != "ok" ]; then
+								a_err="ip_conflict"; a_suggest="$(_jget "$a_pv" suggested_ip)"
+								case "$a_suggest" in *[!0-9.]*) a_suggest="" ;; esac
+							elif [ "$a_mode" = "adopt" ] && ! _truthy "$(_jget "$a_pv" already_ap_mode)"; then
+								a_err="not_prepared"
+							fi
+							;;
+						*) a_err="join_failed" ;;
+					esac
+					if [ -z "$a_err" ]; then
+						FLUX_RPC_ARGS="$(FLUX_C="$a_code" FLUX_P="$a_pin" FLUX_MON="$a_mode" ucode -e '
+							print(sprintf("%J", { code: getenv("FLUX_C"), pin: getenv("FLUX_P"),
+								monitor: getenv("FLUX_MON") == "monitor", ntp_sync: true, country_sync: true }));
+						' 2>/dev/null)"
+						# The join syncs time/country (and Wi-Fi when adopted) on that router and may outlast
+						# the reply timeout, so the result is read back from its public identity: it must now
+						# be an agent of this mesh in the requested mode. 15 s keeps the call inside rpcd's 30 s.
+						a_r="$(FLUX_RPC_T=15 _lan_rpc "$a_scheme" "$a_ip" flux.mesh join)"
+						a_tries=1
+						case "$a_r" in
+							"0 "*) _truthy "$(_jget "${a_r#0 }" ok)" || a_err="join_failed" ;;
+							*) a_tries=5 ;;   # no reply yet: give the join up to ~10 s more to finish
+						esac
+						a_mid="$(uci -q get $CFG.mesh.mesh_id 2>/dev/null)"; [ -n "$a_mid" ] || a_mid="flux"
+						while [ -z "$a_err" ] && [ "$a_tries" -gt 0 ]; do
+							a_id="$(FLUX_RPC_SID="" FLUX_RPC_T=3 _lan_rpc "$a_scheme" "$a_ip" flux.mesh identity)"
+							a_id="${a_id#0 }"
+							if [ "$(_jget "$a_id" role)" = "agent" ] && [ "$(_jget "$a_id" mode)" = "$a_mode" ] &&
+								[ "$(_jget "$a_id" mesh_id)" = "$a_mid" ]; then
+								break
+							fi
+							a_tries=$((a_tries - 1))
+							if [ "$a_tries" -gt 0 ]; then sleep 2; else a_err="join_failed"; fi
+						done
+					fi
+					# Sign out of that router, then retire the join code + PIN that just crossed the LAN.
+					FLUX_RPC_ARGS="$(FLUX_S="$a_sid" ucode -e 'print(sprintf("%J", { ubus_rpc_session: getenv("FLUX_S") }));' 2>/dev/null)"
+					_lan_rpc "$a_scheme" "$a_ip" session destroy >/dev/null 2>&1 || true
+					unset a_code a_pin a_sid
+					_rotate_pin >/dev/null 2>&1 || true
+				fi
+				unset FLUX_RPC_ARGS FLUX_RPC_SID
+				json_init
+				if [ -n "$a_err" ]; then
+					json_add_boolean ok 0
+					json_add_string error "$a_err"
+					[ -n "$a_suggest" ] && json_add_string suggested_ip "$a_suggest"
+				else
+					json_add_boolean ok 1
+					json_add_string mode "$a_mode"
+					json_add_string scheme "$a_scheme"
+				fi
+				json_dump
 				;;
 
 			apply)

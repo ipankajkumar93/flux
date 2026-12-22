@@ -264,6 +264,20 @@ export default {
 
     const roleLabel = (r, m) => (r === 'controller' ? 'Gateway' : m === 'monitor' ? 'Monitored AP' : r === 'agent' ? 'Adopted AP' : 'Standalone');
 
+    const roamHintHtml = (st) => {
+      if (!st || typeof st.lan_ap_total !== 'number' || typeof st.lan_ap_enabled !== 'number') return '';
+      if (st.lan_ap_total === 0) {
+        return '<small class="mx-roam-hint" style="display:block;margin-top:4px;color:var(--warn-text,var(--muted))">No LAN Wi-Fi networks are configured yet.</small>';
+      }
+      if (st.lan_ap_enabled === 0) {
+        return '<small class="mx-roam-hint" style="display:block;margin-top:4px;color:var(--warn-text,var(--muted))">No Wi-Fi network is turned on. Roaming starts when one is. <button type="button" class="link-btn mx-open-wireless">Open Wireless ›</button></small>';
+      }
+      if (st.roaming && st.roaming_active === false) {
+        return '<small class="mx-roam-hint" style="display:block;margin-top:4px;color:var(--warn-text,var(--muted))">Roaming is enabled on a disabled network only. Toggle off and on to apply to active networks.</small>';
+      }
+      return '';
+    };
+
     const view = (info, status, nodes, steer) => {
       // A Monitored AP keeps its own Wi-Fi: the Gateway only watches it, so it is not part of the
       // mesh. List no mesh routers and offer no "Leave Mesh" here; it leaves the network from Beacons.
@@ -325,7 +339,8 @@ export default {
         <div class="panel-b">
           <div class="form-row">
             <div class="lbl">Seamless roaming
-              <small>Hand devices between routers automatically</small></div>
+              <small>Hand devices between routers automatically</small>
+              <span class="mx-roam-hint-wrap">${roamHintHtml(status)}</span></div>
             <div class="ctl"><label class="toggle"><input type="checkbox" class="mx-roam" ${status.roaming ? 'checked' : ''}/>
               <span class="track"></span><span class="knob"></span></label></div>
           </div>
@@ -440,14 +455,31 @@ export default {
         }
       };
 
+      const bindOpenWireless = () => {
+        const ow = container.querySelector('.mx-open-wireless');
+        if (ow) ow.addEventListener('click', () => {
+          if (typeof api.navigate === 'function') api.navigate('wireless');
+          else location.hash = 'wireless';
+        });
+      };
+      bindOpenWireless();
+
       if (roam) roam.addEventListener('change', async () => {
+        const wanted = roam.checked;
         roam.disabled = true;
         busy++;
         try {
-          await api.ubus.call('flux.mesh', 'set_roaming', { enable: roam.checked });
+          await api.ubus.call('flux.mesh', 'set_roaming', { enable: wanted });
+          const fresh = await api.ubus.call('flux.mesh', 'status', {}).catch(() => null);
+          if (fresh && typeof fresh.roaming === 'boolean') roam.checked = fresh.roaming;
+          const hintWrap = container.querySelector('.mx-roam-hint-wrap');
+          if (hintWrap && fresh) {
+            hintWrap.innerHTML = roamHintHtml(fresh);
+            bindOpenWireless();
+          }
           api.toast(roam.checked ? 'Seamless roaming turned on' : 'Seamless roaming turned off');
         } catch {
-          roam.checked = !roam.checked;
+          roam.checked = !wanted;
           api.toast('Could not change roaming');
         } finally {
           busy = Math.max(0, busy - 1);

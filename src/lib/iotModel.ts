@@ -1,7 +1,9 @@
 // Pure IoT Wi-Fi UCI state parser and non-overlapping subnet/policy planners.
 // Zero ubus/store imports so unit tests run directly under Node.
+import { DEFAULT_NETMASK } from './defaults';
 import { findSubnetClash, suggestFreeSubnet, type UciBundle } from './segmentsModel';
 import type { WBand } from './wireless';
+import type { InterfaceStatus, UciSection } from './schemas';
 
 export interface IotNet {
   ifaceId: string;
@@ -44,14 +46,14 @@ function asArray(v: unknown): string[] {
   return [];
 }
 
-function isForwardingEnabled(s: Record<string, any>): boolean {
+function isForwardingEnabled(s: UciSection): boolean {
   return s?.enabled === undefined || truthy(s.enabled);
 }
 
 /** Pick an unused /24 subnet relative to the router's main LAN (never overlapping UCI or runtime interfaces). */
 export function pickFreeIotSubnet(
-  networkValues: Record<string, any> | null | undefined,
-  ifaceDump?: { interface?: any[] } | null
+  networkValues: Record<string, UciSection> | null | undefined,
+  ifaceDump?: { interface?: InterfaceStatus[] } | null
 ): string {
   const bundle: UciBundle = {
     network: networkValues ?? {},
@@ -62,23 +64,23 @@ export function pickFreeIotSubnet(
   return suggestFreeSubnet(bundle, 3, ifaceDump);
 }
 
-/** True when a wifi-iface section belongs to the `iot` network or clearly represents an IoT SSID. */
-export function isIotWifiIface(section: Record<string, any> | null | undefined): boolean {
+/** True when a wifi-iface section belongs to the `iot` network. */
+export function isIotWifiIface(section: UciSection | null | undefined): boolean {
   if (!section || section['.type'] !== 'wifi-iface') return false;
   const mode = String(section.mode ?? 'ap');
   if (mode && mode !== 'ap') return false;
   const nets = asArray(section.network);
-  if (nets.some((n) => n === 'iot' || n.startsWith('iot_'))) return true;
-  return /\biot\b/i.test(String(section.ssid ?? ''));
+  // By network only (C-32): an SSID that merely has "IoT" in its name may sit on the main LAN.
+  return nets.some((n) => n === 'iot' || n.startsWith('iot_'));
 }
 
 /** Parse current `iot` Wi-Fi interfaces and firewall policy from UCI bundles. */
 export function parseIotSnapshot(input: {
-  wirelessValues: Record<string, any> | null | undefined;
-  networkValues: Record<string, any> | null | undefined;
-  dhcpValues?: Record<string, any> | null;
-  firewallValues: Record<string, any> | null | undefined;
-  ifaceDump?: { interface?: any[] } | null;
+  wirelessValues: Record<string, UciSection> | null | undefined;
+  networkValues: Record<string, UciSection> | null | undefined;
+  dhcpValues?: Record<string, UciSection> | null;
+  firewallValues: Record<string, UciSection> | null | undefined;
+  ifaceDump?: { interface?: InterfaceStatus[] } | null;
   radios: { id: string; band: WBand; bandLabel: string }[];
 }): IotSnapshot {
   const bandByDev: Record<string, { band: WBand; label: string }> = {};
@@ -86,7 +88,7 @@ export function parseIotSnapshot(input: {
 
   const wl = input.wirelessValues ?? {};
   const nets: IotNet[] = [];
-  for (const [name, s] of Object.entries<any>(wl)) {
+  for (const [name, s] of Object.entries(wl)) {
     if (!isIotWifiIface(s)) continue;
     const dev = String(s.device ?? '');
     nets.push({
@@ -107,14 +109,14 @@ export function parseIotSnapshot(input: {
 
   const netCfg = input.networkValues ?? {};
   const iotIface = netCfg.iot;
-  const rawIp = typeof iotIface?.ipaddr === 'string' ? iotIface.ipaddr.split('/')[0].trim() : '';
+  const rawIp = typeof iotIface?.ipaddr === 'string' ? iotIface.ipaddr.split('/')[0]!.trim() : '';
   const suggestedFreeIp = pickFreeIotSubnet(netCfg, input.ifaceDump);
   const subnetIp = rawIp || suggestedFreeIp;
-  const rawMask = typeof iotIface?.netmask === 'string' && iotIface.netmask.trim() ? iotIface.netmask.trim() : '255.255.255.0';
+  const rawMask = typeof iotIface?.netmask === 'string' && iotIface.netmask.trim() ? iotIface.netmask.trim() : DEFAULT_NETMASK;
   const dhcpCfg = input.dhcpValues ?? {};
   const iotDhcp =
     dhcpCfg.iot ??
-    Object.values<any>(dhcpCfg).find((d) => d?.['.type'] === 'dhcp' && String(d?.interface ?? '') === 'iot');
+    Object.values(dhcpCfg).find((d) => d?.['.type'] === 'dhcp' && String(d?.interface ?? '') === 'iot');
   const dhcpStart = String(iotDhcp?.start ?? '100');
   const dhcpLimit = String(iotDhcp?.limit ?? '150');
   const dhcpDisabled = truthy(iotDhcp?.ignore);
@@ -126,7 +128,7 @@ export function parseIotSnapshot(input: {
   const fw = input.firewallValues ?? {};
   let zoneId = 'iot';
   let zoneName = 'iot';
-  for (const [id, s] of Object.entries<any>(fw)) {
+  for (const [id, s] of Object.entries(fw)) {
     if (s?.['.type'] !== 'zone') continue;
     const zn = String(s.name ?? id);
     const zoneNets = asArray(s.network);
@@ -139,7 +141,7 @@ export function parseIotSnapshot(input: {
 
   let allowWan = false;
   let allowLanToIot = false;
-  for (const s of Object.values<any>(fw)) {
+  for (const s of Object.values(fw)) {
     if (s?.['.type'] !== 'forwarding' || !isForwardingEnabled(s)) continue;
     if (String(s.src ?? '') === zoneName && String(s.dest ?? '') === 'wan') allowWan = true;
     if (String(s.src ?? '') === 'lan' && String(s.dest ?? '') === zoneName) allowLanToIot = true;

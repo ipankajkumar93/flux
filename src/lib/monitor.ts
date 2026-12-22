@@ -1,9 +1,21 @@
 // Internet downtime logging, connectivity probe scheduling, and speed test client.
 // Communicates cleanly with rpcd helper `flux.monitor` and `/etc/config/flux`.
 // Degrades gracefully when `flux.monitor` is not installed on the target router.
-import { call, findExternalUciChanges, uciAdd, uciApply, uciGet, uciRevert, uciSet, UbusError } from './ubus';
+import { tr } from './i18n';
+import { DNS_ONLY_IPS, POLL_MS, PROBE_HOST, TIMEOUT_MS } from './defaults';
+import { findExternalUciChanges, uciAdd, uciApply, uciRevert, uciSet } from './ubus';
 import { getWan } from './net';
 import { isHostnameOrIp, isIntIn } from './validate';
+import { editCrontab, replaceMarkedCronLines } from './services';
+import {
+  MonitorAction,
+  MonitorCapabilities,
+  MonitorProbe,
+  MonitorSpeedJob,
+  MonitorStatus,
+  callChecked,
+  getUciSection
+} from './schemas';
 
 export type SpeedBackend = 'auto' | 'netperf' | 'http' | 'iperf3' | 'cli';
 export type SpeedCron = 'off' | 'hourly' | 'every6h' | 'every12h' | 'daily' | 'weekly';
@@ -13,17 +25,17 @@ export interface MonitorTools {
   iperf3: boolean;
   cli: boolean;
   http: boolean;
-  curl?: boolean;
+  curl?: boolean | undefined;
   ping: boolean;
 }
 
 export interface SpeedJobState {
   running: boolean;
-  phase?: string;
-  ok?: boolean;
-  error?: string;
+  phase?: string | undefined;
+  ok?: boolean | undefined;
+  error?: string | undefined;
   result?: SpeedTestResult | null;
-  ts?: number;
+  ts?: number | undefined;
 }
 
 export interface MonitorConfig {
@@ -43,8 +55,8 @@ export interface WanEvent {
   action: 'down' | 'up';
   ip: string;
   durationSec: number;
-  latencyMs?: number;
-  anyWanUp?: number | boolean;
+  latencyMs?: number | undefined;
+  anyWanUp?: number | boolean | undefined;
   source?: 'hotplug' | 'probe';
 }
 
@@ -81,15 +93,14 @@ export interface DowntimeSummary {
   availabilityPct: number | null;
 }
 
-const CRON_PATH = '/etc/crontabs/root';
 const CRON_PROBE_MARK = '# flux-wan-probe';
 const CRON_SPEED_MARK = '# flux-speedtest';
 
 export const DEFAULT_MONITOR_CONFIG: MonitorConfig = {
   persistFlash: false,
-  probeEnabled: true,
+  probeEnabled: false, // opt-in: contacts a third party (R8)
   probeIntervalMin: 5,
-  probeTarget: '1.1.1.1',
+  probeTarget: PROBE_HOST,
   speedBackend: 'auto',
   iperfServer: '',
   speedCron: 'off',
@@ -125,7 +136,7 @@ export function validateServerTarget(raw: string): boolean {
   return isHostnameOrIp(v);
 }
 
-export const DNS_ONLY_IPS = new Set(['1.1.1.1', '1.0.0.1', '8.8.8.8', '8.8.4.4', '9.9.9.9']);
+export { DNS_ONLY_IPS };
 
 export function isValidHHMM(raw: string): boolean {
   return /^([01]\d|2[0-3]):([0-5]\d)$/.test(raw.trim());
@@ -151,8 +162,12 @@ export function validateMonitorConfig(cfg: MonitorConfig): string | null {
   return null;
 }
 
-function normEvent(raw: any): WanEvent | null {
-  if (!raw || typeof raw !== 'object') return null;
+/** The two WAN fields the status line reads, from either getWan() or its fallback. */
+type WanFields = { interface?: unknown; uptimeSec?: unknown };
+
+export function normEvent(input: unknown): WanEvent | null {
+  if (!input || typeof input !== 'object') return null;
+  const raw = input as Record<string, unknown>;
   const ts = Number(raw.ts);
   if (!Number.isFinite(ts) || ts <= 0) return null;
   const action = raw.action === 'down' ? 'down' : 'up';
@@ -163,13 +178,14 @@ function normEvent(raw: any): WanEvent | null {
     ip: String(raw.ip || ''),
     durationSec: Math.max(0, Number(raw.durationSec) || 0),
     latencyMs: raw.latencyMs != null && Number.isFinite(Number(raw.latencyMs)) ? Number(raw.latencyMs) : undefined,
-    anyWanUp: raw.anyWanUp,
+    anyWanUp: raw.anyWanUp as WanEvent['anyWanUp'],
     source: raw.source === 'probe' ? 'probe' : 'hotplug'
   };
 }
 
-function normSpeed(raw: any): SpeedTestResult | null {
-  if (!raw || typeof raw !== 'object') return null;
+export function normSpeed(input: unknown): SpeedTestResult | null {
+  if (!input || typeof input !== 'object') return null;
+  const raw = input as Record<string, unknown>;
   const ts = Number(raw.ts);
   const downMbps = Number(raw.downMbps);
   const upMbps = Number(raw.upMbps);
@@ -228,7 +244,7 @@ export function summarizeDowntime(events: WanEvent[], nowSec = Math.floor(Date.n
 
   let availabilityPct: number | null = null;
   if (ordered.length > 0) {
-    const windowStart = Math.min(ordered[0].ts, nowSec - 60);
+    const windowStart = Math.min(ordered[0]!.ts, nowSec - 60);
     const span = Math.max(1, nowSec - windowStart);
     availabilityPct = Math.max(0, Math.min(100, ((span - totalDowntimeSec) / span) * 100));
   }
@@ -278,60 +294,64 @@ export async function loadMonitorSnapshot(): Promise<MonitorSnapshot> {
   const wanPromise = getWan().catch(() => ({ up: false, interface: 'wan', uptimeSec: 0 }));
   try {
     const [caps, st, wan] = await Promise.all([
-      call<any>('flux.monitor', 'capabilities', {}, { retries: 0 }),
-      call<any>('flux.monitor', 'status', {}, { retries: 0 }),
+      callChecked(MonitorCapabilities, 'flux.monitor', 'capabilities', {}, { retries: 0 }),
+      callChecked(MonitorStatus, 'flux.monitor', 'status', {}, { retries: 0 }),
       wanPromise
     ]);
 
-    if (!caps?.available) throw new Error('unavailable');
+    if (!caps.available) throw new Error('unavailable');
 
-    const cfgRaw = caps.config ?? {};
-    const rawSrv = String(cfgRaw.iperfServer || '').trim();
+    const cfgRaw = caps.config;
+    const rawSrv = (cfgRaw.iperfServer || '').trim();
     const config: MonitorConfig = {
       persistFlash: Boolean(cfgRaw.persistFlash),
-      probeEnabled: cfgRaw.probeEnabled == null ? true : Boolean(cfgRaw.probeEnabled),
-      probeIntervalMin: Math.max(1, Math.min(60, Number(cfgRaw.probeIntervalMin) || 5)),
-      probeTarget: String(cfgRaw.probeTarget || '1.1.1.1'),
-      speedBackend: (['auto', 'netperf', 'http', 'iperf3', 'cli'].includes(cfgRaw.speedBackend) ? cfgRaw.speedBackend : 'auto') as SpeedBackend,
+      probeEnabled: Boolean(cfgRaw.probeEnabled),
+      probeIntervalMin: Math.max(1, Math.min(60, cfgRaw.probeIntervalMin || 5)),
+      probeTarget: cfgRaw.probeTarget || PROBE_HOST,
+      speedBackend: cfgRaw.speedBackend,
       iperfServer: DNS_ONLY_IPS.has(rawSrv) ? '' : rawSrv,
-      speedCron: (['off', 'hourly', 'every6h', 'every12h', 'daily', 'weekly'].includes(cfgRaw.speedCron) ? cfgRaw.speedCron : 'off') as SpeedCron,
-      speedCronTime: isValidHHMM(String(cfgRaw.speedCronTime || '')) ? String(cfgRaw.speedCronTime).trim() : '04:15'
+      speedCron: cfgRaw.speedCron,
+      speedCronTime: isValidHHMM(cfgRaw.speedCronTime || '') ? (cfgRaw.speedCronTime ?? '').trim() : '04:15'
     };
 
-    const events = (Array.isArray(st?.events) ? st.events.map(normEvent).filter((x: WanEvent | null): x is WanEvent => x !== null) : [])
-      .sort((a: WanEvent, b: WanEvent) => b.ts - a.ts);
-    const results = (Array.isArray(st?.results) ? st.results.map(normSpeed).filter((x: SpeedTestResult | null): x is SpeedTestResult => x !== null) : [])
-      .sort((a: SpeedTestResult, b: SpeedTestResult) => b.ts - a.ts);
-    const rawJob = st?.job ?? {};
+    const events = st.events
+      .map(normEvent)
+      .filter((x): x is WanEvent => x !== null)
+      .sort((a, b) => b.ts - a.ts);
+    const results = st.results
+      .map(normSpeed)
+      .filter((x): x is SpeedTestResult => x !== null)
+      .sort((a, b) => b.ts - a.ts);
+    const rawJob = st.job;
     const job: SpeedJobState = {
       running: Boolean(rawJob.running),
-      phase: typeof rawJob.phase === 'string' ? rawJob.phase : undefined,
-      ok: typeof rawJob.ok === 'boolean' ? rawJob.ok : undefined,
-      error: typeof rawJob.error === 'string' ? rawJob.error : undefined,
+      phase: rawJob.phase,
+      ok: rawJob.ok,
+      error: rawJob.error,
       result: normSpeed(rawJob.result),
-      ts: rawJob.ts != null ? Number(rawJob.ts) : undefined
+      ts: rawJob.ts
     };
 
     return {
       available: true,
       tools: {
-        netperf: Boolean(caps.tools?.netperf),
-        iperf3: Boolean(caps.tools?.iperf3),
-        cli: Boolean(caps.tools?.cli),
-        http: Boolean(caps.tools?.http),
-        curl: caps.tools?.curl == null ? undefined : Boolean(caps.tools.curl),
-        ping: Boolean(caps.tools?.ping)
+        netperf: Boolean(caps.tools.netperf),
+        iperf3: Boolean(caps.tools.iperf3),
+        cli: Boolean(caps.tools.cli),
+        http: Boolean(caps.tools.http),
+        curl: caps.tools.curl == null ? undefined : Boolean(caps.tools.curl),
+        ping: Boolean(caps.tools.ping)
       },
-      preferredBackend: caps.preferredBackend ?? null,
+      preferredBackend: caps.preferredBackend,
       config,
-      probeDown: Boolean(st?.probeDown),
-      probeDownSince: Number(st?.probeDownSince) || 0,
+      probeDown: Boolean(st.probeDown),
+      probeDownSince: st.probeDownSince || 0,
       events,
       results,
       job,
       wanUp: Boolean(wan?.up),
-      wanIface: String((wan as any)?.interface || 'wan'),
-      wanUptimeSec: Number((wan as any)?.uptimeSec) || 0
+      wanIface: String((wan as WanFields | null)?.interface || 'wan'),
+      wanUptimeSec: Number((wan as WanFields | null)?.uptimeSec) || 0
     };
   } catch {
     const wan = await wanPromise;
@@ -346,20 +366,9 @@ export async function loadMonitorSnapshot(): Promise<MonitorSnapshot> {
       results: [],
       job: { running: false },
       wanUp: Boolean(wan?.up),
-      wanIface: String((wan as any)?.interface || 'wan'),
-      wanUptimeSec: Number((wan as any)?.uptimeSec) || 0
+      wanIface: String((wan as WanFields | null)?.interface || 'wan'),
+      wanUptimeSec: Number((wan as WanFields | null)?.uptimeSec) || 0
     };
-  }
-}
-
-async function readCronLines(): Promise<string[]> {
-  try {
-    const r = await call<any>('file', 'read', { path: CRON_PATH });
-    const text = typeof r?.data === 'string' ? r.data : '';
-    return text.split('\n').filter((l: string) => l.trim().length > 0);
-  } catch (e) {
-    if (e instanceof UbusError && e.code === 4) return [];
-    throw e;
   }
 }
 
@@ -369,7 +378,7 @@ export async function saveMonitorConfig(cfg: MonitorConfig): Promise<void> {
 
   const ext = await findExternalUciChanges(['flux']);
   if (Object.keys(ext).length > 0) {
-    throw new Error('Pending LuCI changes exist in /etc/config/flux. Review or discard them before modifying monitoring settings.');
+    throw new Error(tr('monitor.pendingLuciChangesExistIn', 'Pending LuCI changes exist in /etc/config/flux. Review or discard them before modifying monitoring settings.'));
   }
 
   const values: Record<string, string> = {
@@ -384,8 +393,8 @@ export async function saveMonitorConfig(cfg: MonitorConfig): Promise<void> {
   };
 
   try {
-    const existing = await uciGet('flux', 'monitor').catch(() => null);
-    const hasSection = Boolean((existing as any)?.values && Object.keys((existing as any).values).length > 0);
+    const existing = await getUciSection('flux', 'monitor').catch(() => null);
+    const hasSection = Boolean(existing && Object.keys(existing).length > 0);
     if (!hasSection) {
       await uciAdd('flux', 'monitor', 'monitor', values);
     } else {
@@ -398,9 +407,7 @@ export async function saveMonitorConfig(cfg: MonitorConfig): Promise<void> {
   }
 
   // Synchronize BusyBox cron lines without touching user or other Flux cron jobs.
-  const kept = (await readCronLines()).filter(
-    (l) => !l.includes(CRON_PROBE_MARK) && !l.includes(CRON_SPEED_MARK)
-  );
+  const kept: string[] = [];
   if (cfg.probeEnabled) {
     const mins = Math.max(1, Math.min(60, Math.round(cfg.probeIntervalMin)));
     const expr = mins === 60 ? '0 * * * *' : `*/${mins} * * * *`;
@@ -421,30 +428,29 @@ export async function saveMonitorConfig(cfg: MonitorConfig): Promise<void> {
     const expr = cronExpr[cfg.speedCron] || `${m} ${h} * * *`;
     kept.push(`${expr} /usr/libexec/rpcd/flux.monitor call run_speedtest </dev/null >/dev/null 2>&1 ${CRON_SPEED_MARK}`);
   }
-  await call('file', 'write', { path: CRON_PATH, data: kept.length ? kept.join('\n') + '\n' : '', mode: 0o600 });
-  await call('file', 'exec', { command: '/etc/init.d/cron', params: ['enable'] }).catch(() => {});
-  await call('file', 'exec', { command: '/etc/init.d/cron', params: ['restart'] }).catch(() => {});
+  // Shared crontab writer (C-79): re-reads the file and swaps only the two Flux marker lines.
+  await editCrontab((cur) => replaceMarkedCronLines(cur, [CRON_PROBE_MARK, CRON_SPEED_MARK], kept));
 }
 
 export async function runConnectivityProbe(): Promise<{ reachable: boolean; target: string; latencyMs: number | null; ts: number }> {
-  const r = await call<any>('flux.monitor', 'probe_now', {}, { timeoutMs: 12_000, retries: 0 });
+  const r = await callChecked(MonitorProbe, 'flux.monitor', 'probe_now', {}, { timeoutMs: TIMEOUT_MS.monitorProbe, retries: 0 });
   return {
-    reachable: Boolean(r?.reachable),
-    target: String(r?.target || ''),
-    latencyMs: r?.latencyMs != null ? Number(r.latencyMs) : null,
-    ts: Number(r?.ts) || Math.floor(Date.now() / 1000)
+    reachable: Boolean(r.reachable),
+    target: r.target || '',
+    latencyMs: r.latencyMs ?? null,
+    ts: r.ts || Math.floor(Date.now() / 1000)
   };
 }
 
 export async function getSpeedJob(): Promise<SpeedJobState> {
-  const r = await call<any>('flux.monitor', 'speed_job', {}, { timeoutMs: 8000, retries: 0 });
+  const r = await callChecked(MonitorSpeedJob, 'flux.monitor', 'speed_job', {}, { timeoutMs: TIMEOUT_MS.speedJob, retries: 0 });
   return {
-    running: Boolean(r?.running),
-    phase: typeof r?.phase === 'string' ? r.phase : undefined,
-    ok: typeof r?.ok === 'boolean' ? r.ok : undefined,
-    error: typeof r?.error === 'string' ? r.error : undefined,
-    result: normSpeed(r?.result),
-    ts: r?.ts != null ? Number(r.ts) : undefined
+    running: Boolean(r.running),
+    phase: r.phase,
+    ok: r.ok,
+    error: r.error,
+    result: normSpeed(r.result),
+    ts: r.ts
   };
 }
 
@@ -455,27 +461,28 @@ export async function runSpeedTest(
 ): Promise<SpeedTestResult> {
   const trimmed = server.trim();
   if (trimmed && !validateServerTarget(trimmed)) {
-    throw new Error('Server must be a valid hostname or IP (optionally host:port).');
+    throw new Error(tr('monitor.serverMustBeAValid', 'Server must be a valid hostname or IP (optionally host:port).'));
   }
-  const r = await call<any>(
+  const r = await callChecked(
+    MonitorAction,
     'flux.monitor',
     'run_speedtest',
     { backend, server: trimmed },
-    { timeoutMs: 25_000, retries: 0 }
+    { timeoutMs: TIMEOUT_MS.speedStart, retries: 0 }
   );
-  if (!r?.ok) {
-    throw new Error(String(r?.error || 'Speed test could not start.'));
+  if (!r.ok) {
+    throw new Error(r.error || 'Speed test could not start.');
   }
   // Synchronous reply compatibility (e.g. direct result mocks)
   if (r.result) {
     const parsed = normSpeed(r.result);
-    if (!parsed) throw new Error('Speed test returned invalid measurements.');
+    if (!parsed) throw new Error(tr('monitor.speedTestReturnedInvalidMeasurements', 'Speed test returned invalid measurements.'));
     return parsed;
   }
   // Asynchronous background worker polling (prevents rpcd 30s timeout on slow/unreachable servers)
   const deadline = Date.now() + 65_000;
   while (Date.now() < deadline) {
-    await new Promise((res) => setTimeout(res, 1200));
+    await new Promise((res) => setTimeout(res, POLL_MS.speedJob));
     const job = await getSpeedJob();
     if (job.phase) onProgress?.(job.phase);
     if (!job.running) {
@@ -483,12 +490,12 @@ export async function runSpeedTest(
       throw new Error(job.error || 'Speed test did not complete.');
     }
   }
-  throw new Error('Speed test timed out waiting for router measurements.');
+  throw new Error(tr('monitor.speedTestTimedOutWaiting', 'Speed test timed out waiting for router measurements.'));
 }
 
 export async function clearMonitorHistory(target: 'downtime' | 'speed' | 'all'): Promise<void> {
-  const r = await call<any>('flux.monitor', 'clear_history', { target }, { retries: 0 });
-  if (r && r.ok === false) {
-    throw new Error(String(r.error || 'Could not clear history.'));
+  const r = await callChecked(MonitorAction, 'flux.monitor', 'clear_history', { target }, { retries: 0 });
+  if (r.ok === false) {
+    throw new Error(r.error || 'Could not clear history.');
   }
 }

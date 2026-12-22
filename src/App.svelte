@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { tr } from './lib/i18n';
+  import type { Component } from 'svelte';
   import IconSprite from './components/IconSprite.svelte';
   import Login from './components/Login.svelte';
   import { session } from './lib/stores';
@@ -7,10 +9,10 @@
   // The signed-in app (Shell + Overview + fleet/audit/update libs) is a separate chunk, so the
   // login screen only needs the small entry bundle. It is prefetched in the background as soon
   // as the browser is idle, so it is normally ready by the time the user presses Sign in.
-  let shellPromise: Promise<{ default: any }> | null = null;
+  let shellPromise: Promise<{ default: Component }> | null = null;
   const loadShell = () => (shellPromise ??= import('./components/Shell.svelte'));
   const prefetchShell = () => {
-    const ric = (globalThis as any).requestIdleCallback as ((cb: () => void, o?: { timeout: number }) => void) | undefined;
+    const ric = (globalThis as { requestIdleCallback?: unknown }).requestIdleCallback as ((cb: () => void, o?: { timeout: number }) => void) | undefined;
     if (ric) ric(() => void loadShell(), { timeout: 1500 });
     else setTimeout(() => void loadShell(), 300);
   };
@@ -39,7 +41,7 @@
       <svelte:component this={mod.default} />
     {:catch}
       <div class="boot-error" role="alert">
-        Flux could not load. Check the connection to the router and <button type="button" on:click={() => location.reload()}>reload</button>.
+        {tr('app.fluxCouldNotLoadCheck', 'Flux could not load. Check the connection to the router and')} <button type="button" on:click={() => location.reload()}>{tr('app.reload', 'reload')}</button>.
       </div>
     {/await}
   {:else}
@@ -56,11 +58,11 @@
     margin: 20vh auto 0;
     padding: 0 20px;
     text-align: center;
-    color: var(--ink, #222);
+    color: var(--ink);
   }
   .boot-error button {
     font: inherit;
-    color: var(--accent, #2e6be6);
+    color: var(--accent);
     background: none;
     border: 0;
     padding: 0;
@@ -70,6 +72,6 @@
   .boot-splash {
     position: fixed;
     inset: 0;
-    background: var(--bg, #f6f3ec);
+    background: var(--bg);
   }
 </style>

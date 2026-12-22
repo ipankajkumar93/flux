@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   import { pageMeta } from '../lib/stores';
   import PluginHost from '../components/PluginHost.svelte';
   import LuciMap from '../components/LuciMap.svelte';
@@ -14,14 +15,14 @@
     <div>
       <div class="breadcrumb">{$pageMeta.crumb}</div>
       <h1>{$pageMeta.title}</h1>
-      <p>Blanket your home in one Wi-Fi name, with devices roaming smoothly between routers.</p>
+      <p>{tr('mesh.blanketYourHomeInOne', 'Blanket your home in one Wi-Fi name, with devices roaming smoothly between routers.')}</p>
     </div>
   </div>
   <div class="panel" style="max-width:720px">
     <div class="panel-b">
-      <p style="margin:0 0 6px"><b>Mesh plugin is not loaded.</b></p>
+      <p style="margin:0 0 6px"><b>{tr('mesh.meshPluginIsNotLoaded', 'Mesh plugin is not loaded.')}</b></p>
       <p class="hint" style="margin:0">
-        Install <span class="mono">flux-mesh</span> on your router and refresh to configure multi-router Wi-Fi mesh.
+        {tr('common.install', 'Install')} <span class="mono">{tr('mesh.fluxMesh', 'flux-mesh')}</span> {tr('mesh.onYourRouterAndRefresh', 'on your router and refresh to configure multi-router Wi-Fi mesh.')}
       </p>
     </div>
   </div>

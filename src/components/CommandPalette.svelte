@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
+  import { dialogFocus } from '../lib/a11y';
   import { confirmState } from '../lib/confirm';
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
@@ -6,7 +8,7 @@
   import { QUICK_PAGES, pageMeta, navToneFor, buildPageSearchText, matchesQuery, type NavTone } from '../lib/nav';
   import { plugins } from '../lib/plugins';
 
-  interface Cmd { label: string; sub?: string; searchText: string; icon: string; tone: NavTone; cat: string; run: () => void; }
+  interface Cmd { label: string; sub?: string | undefined; searchText: string; icon: string; tone: NavTone; cat: string; run: () => void; }
 
   const pages: Cmd[] = QUICK_PAGES.map((p) => {
     const meta = pageMeta(p.id);
@@ -75,7 +77,7 @@
     if (e.key === 'Escape') paletteOpen.set(false);
     else if (e.key === 'ArrowDown') { e.preventDefault(); active = Math.min(filtered.length - 1, active + 1); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(0, active - 1); }
-    else if (e.key === 'Enter') { e.preventDefault(); if (filtered[active]) run(filtered[active]); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (filtered[active]) run(filtered[active]!); } // truthiness checked just before
   }
 
   onMount(() => {
@@ -96,14 +98,14 @@
     role="presentation"
     on:click={(e) => { if (e.target === e.currentTarget) paletteOpen.set(false); }}
   >
-    <div class="cmdbox" role="dialog" aria-modal="true" aria-label="Search Flux">
+    <div class="cmdbox" role="dialog" aria-modal="true" aria-label={tr('commandPalette.searchFlux', 'Search Flux')} use:dialogFocus>
       <div class="cmd-in">
         <Icon name="i-search" />
-        <input type="text" bind:this={input} bind:value={q} placeholder="Search settings, tools and actions…" spellcheck="false" autocomplete="off" />
+        <input type="text" bind:this={input} bind:value={q} placeholder={tr('commandPalette.searchSettingsToolsAndActions', 'Search settings, tools and actions…')} spellcheck="false" autocomplete="off" />
       </div>
       <div class="cmd-results">
         {#if filtered.length}
-          {#each filtered as c, i}
+          {#each filtered as c, i (i)}
             <button type="button" class="cmd-item" class:active={i === active} aria-current={i === active}
               on:click={() => run(c)} on:mousemove={() => (active = i)}>
               <span class="ci tone-{c.tone}" aria-hidden="true"><Icon name={c.icon} size={16} /></span>
@@ -112,10 +114,10 @@
             </button>
           {/each}
         {:else}
-          <div class="cmd-empty">No matches.</div>
+          <div class="cmd-empty">{tr('commandPalette.noMatches', 'No matches.')}</div>
         {/if}
       </div>
-      <div class="cmd-foot"><span><b>↑↓</b> move</span><span><b>↵</b> open</span><span><b>esc</b> close</span></div>
+      <div class="cmd-foot"><span><b>↑↓</b> {tr('commandPalette.move', 'move')}</span><span><b>↵</b> {tr('common.open', 'open')}</span><span><b>{tr('commandPalette.esc', 'esc')}</b> {tr('commandPalette.close', 'close')}</span></div>
     </div>
   </div>
 {/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   // Renders requests from lib/ask.ts (plugin confirmations) with the shared Modal.
   import Modal from './Modal.svelte';
   import { askState, settleAsk } from '../lib/ask';
@@ -6,20 +7,23 @@
   let checked = false;
   let shown: unknown = null;
   // Each new request starts unticked.
-  $: if ($askState !== shown) { shown = $askState; checked = false; }
+  function resetFor(s: unknown) {
+    if (s !== shown) { shown = s; checked = false; }
+  }
+  $: resetFor($askState);
 </script>
 
 <Modal
   open={Boolean($askState)}
   title={$askState?.title ?? ''}
-  confirmLabel={$askState?.confirmLabel ?? 'Confirm'}
-  cancelLabel={$askState?.cancelLabel ?? 'Cancel'}
+  confirmLabel={$askState?.confirmLabel ?? tr('common.confirm', 'Confirm')}
+  cancelLabel={$askState?.cancelLabel ?? tr('common.cancel', 'Cancel')}
   danger={Boolean($askState?.danger)}
   onConfirm={() => settleAsk(true, checked)}
   onCancel={() => settleAsk(false)}
 >
   {#if $askState}
-    {#each $askState.paragraphs ?? [] as p}
+    {#each $askState.paragraphs ?? [] as p, ki (ki)}
       <p class="hint" style="margin:0 0 12px">{p}</p>
     {/each}
     {#if $askState.checkbox}

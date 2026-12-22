@@ -8,6 +8,7 @@
 // route on `lan` (towards the Gateway), the Gateway on its WAN interface.
 import { ip4ToInt, isIpv4 } from './validate';
 import type { UbusClient } from './ubus';
+import { InterfaceDump, callChecked, getUciConfig, noUci } from './schemas';
 
 export interface RouterAddressing {
   subnets: { iface: string; net: number; prefix: number }[];
@@ -17,9 +18,18 @@ export interface RouterAddressing {
 
 const maskOf = (prefix: number): number => (prefix <= 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0);
 
+/** One entry of `network.interface dump` (untrusted: fields unchecked). */
+interface DumpIface {
+  interface?: unknown;
+  up?: unknown;
+  'ipv4-address'?: unknown;
+  route?: unknown;
+}
+
 /** Reads `network.interface dump` into subnets and upstream interfaces (untrusted input). */
 export function parseAddressing(dump: unknown): RouterAddressing {
-  const list: any[] = Array.isArray((dump as any)?.interface) ? (dump as any).interface : [];
+  const raw = (dump as { interface?: unknown } | null)?.interface;
+  const list: DumpIface[] = Array.isArray(raw) ? (raw as DumpIface[]) : [];
   const subnets: RouterAddressing['subnets'] = [];
   const upstream: string[] = [];
   for (const i of list) {
@@ -30,7 +40,7 @@ export function parseAddressing(dump: unknown): RouterAddressing {
       if (!isIpv4(String(a?.address ?? '')) || !Number.isInteger(prefix) || prefix < 0 || prefix > 32) continue;
       subnets.push({ iface, net: (ip4ToInt(String(a.address)) & maskOf(prefix)) >>> 0, prefix });
     }
-    const routes: any[] = Array.isArray(i.route) ? i.route : [];
+    const routes: { target?: unknown; mask?: unknown }[] = Array.isArray(i?.route) ? i.route : [];
     if (routes.some((r) => r?.target === '0.0.0.0' && Number(r?.mask) === 0)) upstream.push(iface);
   }
   return { subnets, upstream };
@@ -59,8 +69,8 @@ const listOf = (v: unknown): string[] =>
   Array.isArray(v) ? v.map(String) : typeof v === 'string' && v.trim() ? v.trim().split(/\s+/) : [];
 
 /** Firewall zone that holds the upstream interface; `wan` when it cannot be told. */
-export function upstreamZone(firewall: Record<string, any>, upstreamIfaces: string[]): string {
-  for (const s of Object.values<any>(firewall ?? {})) {
+export function upstreamZone(firewall: Record<string, Record<string, unknown>>, upstreamIfaces: string[]): string {
+  for (const s of Object.values(firewall ?? {})) {
     if (s?.['.type'] !== 'zone' || !s.name) continue;
     if (listOf(s.network).some((n) => upstreamIfaces.includes(n))) return String(s.name);
   }
@@ -76,10 +86,10 @@ export function internetRule(name: string, mac: string, destZone: string): Recor
 /** Re-reads the router's routes and zones right before a write (read-modify-write, AGENTS.md §3). */
 export async function loadUpstreamZone(client: UbusClient): Promise<string> {
   const [dump, fw] = await Promise.all([
-    client.call<any>('network.interface', 'dump', {}).catch(() => null),
-    client.uciGet('firewall').catch(() => ({}))
+    callChecked(InterfaceDump, 'network.interface', 'dump', {}, {}, client).catch(() => null),
+    getUciConfig('firewall', client).catch(noUci)
   ]);
-  return upstreamZone(((fw as any)?.values ?? fw ?? {}) as Record<string, any>, parseAddressing(dump).upstream);
+  return upstreamZone(fw, parseAddressing(dump).upstream);
 }
 
 /**

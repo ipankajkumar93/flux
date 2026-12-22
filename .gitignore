@@ -57,3 +57,13 @@ docs/CODEBASE_MEMORY.md
 
 # EGM review reports (AI-generated review artifacts). Local only.
 docs/egm/
+
+AUDIT/.backup/
+
+# Personal to-do list (ideas borrowed from other projects). Local only.
+TO_DO.md
+
+# Personal Claude Code settings (not shared)
+.claude/settings.local.json
+test-results/
+playwright-report/

@@ -1,0 +1,89 @@
+# Firewall fixture for the packet test (U-TD8b) and the Access Map model test: the shape Flux writes
+# (default zones, Flux guest + IoT zones, a parental block, a guest exception, a port forward).
+# Zones list raw `device`s so the test needs no netifd; everything else is as on a router.
+config defaults
+	option input 'REJECT'
+	option output 'ACCEPT'
+	option forward 'REJECT'
+	option synflood_protect '1'
+
+config zone 'lan'
+	option name 'lan'
+	list device 'fl-lan'
+	list device 'fl-kid'
+	option input 'ACCEPT'
+	option output 'ACCEPT'
+	option forward 'ACCEPT'
+
+config zone 'wan'
+	option name 'wan'
+	list device 'fl-wan'
+	option input 'REJECT'
+	option output 'ACCEPT'
+	option forward 'REJECT'
+	option masq '1'
+	option mtu_fix '1'
+
+config zone 'guest'
+	option name 'guest'
+	list device 'fl-guest'
+	option input 'REJECT'
+	option output 'ACCEPT'
+	option forward 'REJECT'
+
+config zone 'iot'
+	option name 'iot'
+	list device 'fl-iot'
+	option input 'REJECT'
+	option output 'ACCEPT'
+	option forward 'REJECT'
+
+config forwarding
+	option src 'lan'
+	option dest 'wan'
+
+config forwarding
+	option src 'guest'
+	option dest 'wan'
+
+config forwarding
+	option src 'iot'
+	option dest 'wan'
+
+config forwarding
+	option src 'lan'
+	option dest 'iot'
+
+config rule
+	option name 'Guest-Portal'
+	option src 'guest'
+	option proto 'tcp'
+	option dest_port '8888'
+	option target 'ACCEPT'
+
+config rule
+	option name 'Guest-Printer'
+	option src 'guest'
+	option dest 'lan'
+	option dest_ip '10.71.1.10'
+	option proto 'tcp'
+	option dest_port '631'
+	option target 'ACCEPT'
+
+config rule
+	option name 'Block: Kid tablet'
+	option src 'lan'
+	option dest 'wan'
+	option src_mac '02:71:00:00:04:14'
+	option proto 'all'
+	option target 'REJECT'
+
+config redirect
+	option name 'NAS'
+	option src 'wan'
+	option dest 'lan'
+	option target 'DNAT'
+	option proto 'tcp'
+	option src_dport '8443'
+	option dest_ip '10.71.1.10'
+	option dest_port '443'

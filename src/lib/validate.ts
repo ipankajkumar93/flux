@@ -1,6 +1,7 @@
 // Small input checks shared by the screens. Each returns true/false; the screen
 // decides the wording. The router accepts almost anything into UCI and only
 // fails later (or silently skips the rule), so check before saving.
+import { DEFAULT_NETMASK } from './defaults';
 
 const OCTET = '(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)'; // no leading zeros (192.168.01.1 is ambiguous: octal in some tools)
 const IPV4_RE = new RegExp(`^(${OCTET}\\.){3}${OCTET}$`);
@@ -51,15 +52,15 @@ function intToIp4(n: number): string {
   return [24, 16, 8, 0].map((s) => (n >>> s) & 255).join('.');
 }
 
-function resolveMask(maskOrPrefix: string | number = '255.255.255.0'): string {
+function resolveMask(maskOrPrefix: string | number = DEFAULT_NETMASK): string {
   if (typeof maskOrPrefix === 'number') return prefixToMask(maskOrPrefix);
   const s = String(maskOrPrefix ?? '').trim();
   if (/^\d{1,2}$/.test(s)) return prefixToMask(Number(s));
-  return isNetmask(s) ? s : '255.255.255.0';
+  return isNetmask(s) ? s : DEFAULT_NETMASK;
 }
 
 /** Format an IPv4 CIDR & usable range (e.g. `10.0.3.0/24 (10.0.3.1 – 10.0.3.254)`). */
-export function formatSubnetRange(ip: string, maskOrPrefix: string | number = '255.255.255.0'): string {
+export function formatSubnetRange(ip: string, maskOrPrefix: string | number = DEFAULT_NETMASK): string {
   if (!isIpv4(ip)) return '';
   const mask = resolveMask(maskOrPrefix);
   const prefix = maskToPrefix(mask);
@@ -98,7 +99,7 @@ export function dhcpPoolBlock(gatewayIp: string, maskOrPrefix: string | number, 
 
 function computeDhcpPoolInts(
   gatewayIp: string,
-  maskOrPrefix: string | number = '255.255.255.0',
+  maskOrPrefix: string | number = DEFAULT_NETMASK,
   start: string | number = '100',
   limit: string | number = '150'
 ): { net: number; bcast: number; maxHost: number; poolStart: number; poolEnd: number } | null {
@@ -119,7 +120,7 @@ function computeDhcpPoolInts(
 /** Format the active dnsmasq DHCP IPv4 pool (e.g. `10.0.3.100 – 10.0.3.249`). */
 export function formatDhcpPoolRange(
   gatewayIp: string,
-  maskOrPrefix: string | number = '255.255.255.0',
+  maskOrPrefix: string | number = DEFAULT_NETMASK,
   start: string | number = '100',
   limit: string | number = '150'
 ): string {
@@ -131,7 +132,7 @@ export function formatDhcpPoolRange(
 /** Derive read-only 3-octet prefix and From/To last-octet strings from UCI `start` & `limit`. */
 export function dhcpPoolToOctets(
   gatewayIp: string,
-  maskOrPrefix: string | number = '255.255.255.0',
+  maskOrPrefix: string | number = DEFAULT_NETMASK,
   start: string | number = '100',
   limit: string | number = '150'
 ): { prefix: string; fromOctet: string; toOctet: string; startIp: string; endIp: string; crossesBlock: boolean } | null {
@@ -232,15 +233,66 @@ export function isIpv6(s: string): boolean {
   return groups.length === 8 && groups.every((g) => /^[0-9a-fA-F]{1,4}$/.test(g));
 }
 
+/** IPv6 CIDR (address/0..128). */
+export function isCidr6(s: string): boolean {
+  const [addr = '', bits, ...rest] = s.trim().split('/');
+  if (rest.length || bits === undefined || !/^\d{1,3}$/.test(bits) || Number(bits) > 128) return false;
+  return isIpv6(addr);
+}
+
+/** Router hostname (RFC 1123 label): 1-63 letters, digits or hyphens, not starting/ending with '-'. '' when valid. */
+export function hostnameProblem(name: string): string {
+  const v = name.trim();
+  if (!v) return 'Enter a name.';
+  if (v.length > 63) return 'The name can be at most 63 characters.';
+  if (!/^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$/.test(v)) {
+    return 'Use only letters, numbers and hyphens (no spaces or underscores), not starting or ending with a hyphen.';
+  }
+  return '';
+}
+
+/**
+ * One dnsmasq `server` entry: `IP`, `IP#port`, `/domain/` (local only) or `/domain/IP[#port]`
+ * with IPv4 or IPv6. Rejects anything else (spaces, shell characters, newlines).
+ */
+export function isDnsmasqServer(s: string): boolean {
+  const v = s.trim();
+  if (!v || /[\s;'"`$\\]/.test(v)) return false;
+  const target = (t: string) => {
+    const [ip = '', port, ...rest] = t.split('#');
+    if (rest.length) return false;
+    if (port !== undefined && !(/^\d{1,5}$/.test(port) && Number(port) >= 1 && Number(port) <= 65535)) return false;
+    return isIpv4(ip) || isIpv6(ip);
+  };
+  const dm = v.match(/^\/([^/]+)\/(.*)$/);
+  if (dm) {
+    const domains = (dm[1] ?? '').split('/');
+    if (!domains.every((d) => HOST_RE.test(d))) return false;
+    return dm[2] === '' || target(dm[2] ?? '');
+  }
+  return target(v);
+}
+
+/** Free text safe to store in a UCI option: no control characters (newlines break the config), ≤255 chars. */
+export function isSafeUciText(s: string): boolean {
+  if (s.length > 255) return false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 0x20 || c === 0x7f) return false;
+  }
+  return true;
+}
+
 /** Valid UCI config/section identifier per AGENTS.md §3 ([a-z0-9_] only). */
 export function isUciSectionName(s: string): boolean {
   return /^[a-z0-9_]+$/.test(s.trim());
 }
 
-/** Valid Linux interface/device name (max 15 chars per IFNAMSIZ, safe characters). */
+/** Valid Linux interface/device name (max 15 chars per IFNAMSIZ, safe characters). Starts with a letter or digit, so
+ *  it can never be read as an option where scripts pass it on (e.g. "-x"). */
 export function isIfname(s: string): boolean {
   const v = s.trim();
-  return v.length >= 1 && v.length <= 15 && /^[a-zA-Z0-9._-]+$/.test(v) && v !== '.' && v !== '..';
+  return v.length >= 1 && v.length <= 15 && /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(v);
 }
 
 /** Valid IEEE 802.1Q VLAN ID (1..4094). */
@@ -273,7 +325,7 @@ export function isSsidValid(s: string): boolean {
 export function isPortOrRange(s: string): boolean {
   const m = s.trim().match(/^(\d{1,5})(?:[-:](\d{1,5}))?$/);
   if (!m) return false;
-  const a = +m[1], b = m[2] === undefined ? a : +m[2];
+  const a = +m[1]!, b = m[2] === undefined ? a : +m[2]; // group 1 is mandatory in the regex
   return a >= 1 && b <= 65535 && a <= b;
 }
 

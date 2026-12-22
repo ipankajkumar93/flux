@@ -1,6 +1,19 @@
 // Wireless config read/write via uci + iwinfo freqlist/countrylist.
-import { call, defaultUbusClient, uciAdd, uciDelete, uciSet, type UbusClient } from './ubus';
+import { tr } from './i18n';
+import { defaultUbusClient, type UbusClient } from './ubus';
 import { wirelessStatus } from './net';
+import {
+  IwinfoCountrylist,
+  IwinfoFreqlist,
+  IwinfoHtmodes,
+  IwinfoHwmodes,
+  IwinfoInfo,
+  IwinfoTxpowerList,
+  callChecked,
+  getUciConfig,
+  type UciSection,
+  type WirelessRadio
+} from './schemas';
 import { isSsidValid, passwordProblem, inspectPassword } from './validate';
 
 export type WBand = '5' | '24' | '6' | '?';
@@ -19,7 +32,7 @@ export interface TxPowerOption {
 
 export interface WifiSsid {
   ifaceId: string;
-  ifname?: string;
+  ifname?: string | undefined;
   mode: string;
   network: string;
   ssid: string;
@@ -72,7 +85,7 @@ function toArr(v: unknown): string[] {
   return [];
 }
 
-function normBand(dev: any, statusCfg?: any): WBand {
+function normBand(dev: Record<string, unknown>, statusCfg?: Record<string, unknown>): WBand {
   const b = String(statusCfg?.band ?? dev.band ?? '').toLowerCase();
   if (b.includes('6')) return '6';
   if (b.includes('5')) return '5';
@@ -100,14 +113,13 @@ function guessChannelMhz(band: WBand, channel: string): number | null {
 async function fetchFreqlist(ifnameOrDev: string, client: UbusClient = defaultUbusClient): Promise<ChannelOption[]> {
   try {
     // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","iwinfo","freqlist",{"device":"phy0-ap0"}]}'
-    const r = await client.call<any>('iwinfo', 'freqlist', { device: ifnameOrDev }, { retries: 0 });
+    const r = await callChecked(IwinfoFreqlist, 'iwinfo', 'freqlist', { device: ifnameOrDev }, { retries: 0 }, client);
     const byChannel = new Map<string, ChannelOption>();
-    for (const f of r?.results ?? []) {
-      if (f?.restricted) continue;
-      if (f?.channel == null) continue;
+    for (const f of r.results) {
+      if (f.restricted) continue;
+      if (f.channel == null) continue;
       const channel = String(f.channel);
-      const mhzNum = Number(f?.mhz);
-      const mhz = Number.isFinite(mhzNum) && mhzNum > 0 ? Math.round(mhzNum) : null;
+      const mhz = f.mhz != null && f.mhz > 0 ? Math.round(f.mhz) : null;
       const prev = byChannel.get(channel);
       if (!prev || (!prev.mhz && mhz)) byChannel.set(channel, { channel, mhz });
     }
@@ -122,12 +134,13 @@ export function parseTxpowerList(results: unknown): TxPowerOption[] {
   const byDbm = new Map<number, TxPowerOption>();
   for (const row of results) {
     if (!row || typeof row !== 'object') continue;
-    const dbm = Number((row as any).dbm);
-    const mwRaw = Number((row as any).mw);
+    const r = row as Record<string, unknown>;
+    const dbm = Number(r.dbm);
+    const mwRaw = Number(r.mw);
     // Filter out invalid / libiwinfo 255 dBm driver fallback sentinel values.
     if (!Number.isInteger(dbm) || dbm < 0 || dbm > 30) continue;
     const mw = Number.isFinite(mwRaw) && mwRaw >= 0 && mwRaw < 10_000 ? Math.round(mwRaw) : Math.round(Math.pow(10, dbm / 10));
-    const active = Boolean((row as any).active);
+    const active = Boolean(r.active);
     const prev = byDbm.get(dbm);
     if (!prev || active) byDbm.set(dbm, { dbm, mw, active: active || Boolean(prev?.active) });
   }
@@ -136,26 +149,26 @@ export function parseTxpowerList(results: unknown): TxPowerOption[] {
 
 async function fetchRadioCaps(ifnameOrDev: string, client: UbusClient = defaultUbusClient): Promise<{ options: TxPowerOption[]; activeDbm: number | null; hwmodes: string[]; htmodes: string[] }> {
   const [listRes, infoRes, htRes, hwRes] = await Promise.all([
-    client.call<any>('iwinfo', 'txpowerlist', { device: ifnameOrDev }, { retries: 0 }).catch(() => null),
-    client.call<any>('iwinfo', 'info', { device: ifnameOrDev }, { retries: 0 }).catch(() => null),
-    client.call<any>('iwinfo', 'htmodes', { device: ifnameOrDev }, { retries: 0 }).catch(() => null),
-    client.call<any>('iwinfo', 'hwmodes', { device: ifnameOrDev }, { retries: 0 }).catch(() => null)
+    callChecked(IwinfoTxpowerList, 'iwinfo', 'txpowerlist', { device: ifnameOrDev }, { retries: 0 }, client).catch(() => null),
+    callChecked(IwinfoInfo, 'iwinfo', 'info', { device: ifnameOrDev }, { retries: 0 }, client).catch(() => null),
+    callChecked(IwinfoHtmodes, 'iwinfo', 'htmodes', { device: ifnameOrDev }, { retries: 0 }, client).catch(() => null),
+    callChecked(IwinfoHwmodes, 'iwinfo', 'hwmodes', { device: ifnameOrDev }, { retries: 0 }, client).catch(() => null)
   ]);
   const options = parseTxpowerList(listRes?.results);
   const activeFromList = options.find((o) => o.active)?.dbm ?? null;
-  const infoDbm = Number(infoRes?.txpower);
-  const validInfo = Number.isInteger(infoDbm) && infoDbm >= 0 && infoDbm <= 30 ? infoDbm : null;
-  const rawHw = Array.isArray(infoRes?.hwmodes) && infoRes.hwmodes.length ? infoRes.hwmodes : (Array.isArray(hwRes?.hwmodes) ? hwRes.hwmodes : []);
-  const hwmodes = rawHw.map((m: unknown) => String(m).toLowerCase()).filter(Boolean);
-  const rawHt = Array.isArray(infoRes?.htmodes) && infoRes.htmodes.length ? infoRes.htmodes : (Array.isArray(htRes?.htmodes) ? htRes.htmodes : []);
-  const htmodes = rawHt.map(String).filter((m: string) => m && m !== 'NOHT');
+  const infoDbm = infoRes?.txpower;
+  const validInfo = infoDbm != null && Number.isInteger(infoDbm) && infoDbm >= 0 && infoDbm <= 30 ? infoDbm : null;
+  const rawHw = infoRes?.hwmodes.length ? infoRes.hwmodes : (hwRes?.hwmodes ?? []);
+  const hwmodes = rawHw.map((m) => m.toLowerCase()).filter(Boolean);
+  const rawHt = infoRes?.htmodes.length ? infoRes.htmodes : (htRes?.htmodes ?? []);
+  const htmodes = rawHt.filter((m) => m && m !== 'NOHT');
   return { options, activeDbm: activeFromList ?? validInfo, hwmodes, htmodes };
 }
 
 export function txpowerRangeHint(radio: Pick<WifiRadio, 'txpowerOptions' | 'activeTxPower'>): string {
   if (radio.txpowerOptions.length) {
-    const min = radio.txpowerOptions[0].dbm;
-    const max = radio.txpowerOptions[radio.txpowerOptions.length - 1].dbm;
+    const min = radio.txpowerOptions[0]!.dbm; // length checked above
+    const max = radio.txpowerOptions[radio.txpowerOptions.length - 1]!.dbm;
     const activeNote = radio.activeTxPower != null ? ` · active: ${radio.activeTxPower} dBm` : '';
     return `Allowed by driver & region: ${min}–${max} dBm${activeNote}. Driver default uses the regulatory maximum.`;
   }
@@ -163,15 +176,16 @@ export function txpowerRangeHint(radio: Pick<WifiRadio, 'txpowerOptions' | 'acti
   return `0–30 dBm (blank = Driver default / regulatory max${activeNote}). Common steps: 10 dBm (low), 15 dBm (medium), 20 dBm (high / 100 mW).`;
 }
 
-export async function loadCountryList(device = 'radio0', client: UbusClient = defaultUbusClient): Promise<{ code: string; name: string }[]> {
-  try {
-    // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","iwinfo","countrylist",{"device":"radio0"}]}'
-    const r = await client.call<any>('iwinfo', 'countrylist', { device }, { retries: 0 });
-    const list = (r?.results ?? [])
-      .filter((c: any) => c?.iso3166 && c?.country)
-      .map((c: any) => ({ code: String(c.iso3166), name: String(c.country) }));
-    if (list.length) return list;
-  } catch { /* fallback below */ }
+/** Countries the radio accepts; `device` is a radio or Wi-Fi interface name. With no radio, the built-in short list. */
+export async function loadCountryList(device: string, client: UbusClient = defaultUbusClient): Promise<{ code: string; name: string }[]> {
+  if (device) {
+    try {
+      // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","iwinfo","countrylist",{"device":"radio0"}]}'
+      const r = await callChecked(IwinfoCountrylist, 'iwinfo', 'countrylist', { device }, { retries: 0 }, client);
+      const list = r.results.flatMap((c) => (c.iso3166 && c.country ? [{ code: c.iso3166, name: c.country }] : []));
+      if (list.length) return list;
+    } catch { /* fallback below */ }
+  }
   return [
     { code: 'US', name: 'United States' },
     { code: 'GB', name: 'United Kingdom' },
@@ -187,26 +201,25 @@ export async function loadCountryList(device = 'radio0', client: UbusClient = de
 
 export async function loadWireless(client: UbusClient = defaultUbusClient): Promise<WifiRadio[]> {
   const [r, wst] = await Promise.all([
-    client.call<any>('uci', 'get', { config: 'wireless' }),
-    wirelessStatus(client).catch(() => ({} as Record<string, any>))
+    getUciConfig('wireless', client),
+    wirelessStatus(client).catch(() => ({}) as Record<string, WirelessRadio>)
   ]);
-  const values = r?.values ?? r ?? {};
-  const devices: any[] = [];
-  const ifaces: any[] = [];
-  for (const [name, s] of Object.entries<any>(values)) {
-    if (!s || typeof s !== 'object') continue;
+  type Named = UciSection & { __name: string };
+  const devices: Named[] = [];
+  const ifaces: Named[] = [];
+  for (const [name, s] of Object.entries(r)) {
     if (s['.type'] === 'wifi-device') devices.push({ __name: name, ...s });
     else if (s['.type'] === 'wifi-iface') ifaces.push({ __name: name, ...s });
   }
 
   const list = await Promise.all(devices.map(async (dev) => {
-    const runtimeIfs: any[] = wst?.[dev.__name]?.interfaces ?? [];
+    const runtimeIfs = wst[dev.__name]?.interfaces ?? [];
     const devIfaces = ifaces.filter((i) => i.device === dev.__name && (i.mode === 'ap' || !i.mode));
     const uplinks = ifaces
       .filter((i) => i.device === dev.__name && i.mode === 'sta' && !truthy(i.disabled))
       .map((i) => String(i.ssid ?? i.__name));
     const ssids: WifiSsid[] = devIfaces.map((ap) => {
-      const rt = runtimeIfs.find((x: any) => x?.section === ap.__name);
+      const rt = runtimeIfs.find((x) => x.section === ap.__name);
       return {
         ifaceId: ap.__name,
         ifname: rt?.ifname ? String(rt.ifname) : undefined,
@@ -226,8 +239,8 @@ export async function loadWireless(client: UbusClient = defaultUbusClient): Prom
     });
 
     const ap = ssids[0];
-    const band = normBand(dev, wst?.[dev.__name]?.config);
-    const liveIf = runtimeIfs.map((x: any) => x?.ifname).find(Boolean);
+    const band = normBand(dev, wst[dev.__name]?.config);
+    const liveIf = runtimeIfs.map((x) => x.ifname).find(Boolean);
     const targetDev = liveIf || dev.__name;
     const [legalChannels, caps] = await Promise.all([
       fetchFreqlist(targetDev, client),
@@ -282,6 +295,12 @@ function validateSsidSection(s: WifiSsid, band: WBand, orig?: WifiSsid) {
 
 /** Run wireless UCI mutations atomically: revert partial staged edits if any step fails. */
 async function runWirelessTx(fn: () => Promise<void>, client: UbusClient = defaultUbusClient): Promise<void> {
+  // Never stage on top of (or revert) edits someone else left pending in LuCI/SSH (C-28). Checked
+  // before the try so a refusal does not revert those foreign edits.
+  const external = await client.findExternalUciChanges(['wireless']);
+  if (Object.keys(external).length) {
+    throw new Error(tr('wireless.pendingUncommittedWiFiChanges', 'Pending uncommitted Wi-Fi changes exist outside Flux. Review or revert them in LuCI before applying Wi-Fi settings.'));
+  }
   try {
     await fn();
     await client.uciApplyRollback();
@@ -311,8 +330,12 @@ export function fastRoamingOptions(encryption: string, enable = true): Record<st
   return { ieee80211r: '0' };
 }
 
-async function saveSsidSection(s: WifiSsid, client: UbusClient = defaultUbusClient) {
+async function saveSsidSection(s: WifiSsid, orig: WifiSsid | undefined, client: UbusClient = defaultUbusClient) {
   const clearKey = s.encryption === 'none' || s.encryption === 'owe';
+  // 802.11r options are written only when roaming (or open/encrypted) actually changed, so an SSID
+  // the user didn't touch keeps its own values, e.g. a mobility_domain set in LuCI (C-29).
+  const wasOpen = orig ? orig.encryption === 'none' || orig.encryption === 'owe' : undefined;
+  const roamingChanged = !orig || orig.roaming !== s.roaming || wasOpen !== clearKey;
   const vals: Record<string, unknown> = {
     ssid: s.ssid,
     encryption: s.encryption,
@@ -320,9 +343,9 @@ async function saveSsidSection(s: WifiSsid, client: UbusClient = defaultUbusClie
     hidden: s.hidden ? '1' : '0',
     wmm: s.wmm ? '1' : '0',
     isolate: s.isolate ? '1' : '0',
-    ...fastRoamingOptions(s.encryption, s.roaming)
+    ...(roamingChanged ? fastRoamingOptions(s.encryption, s.roaming) : {})
   };
-  if (clearKey && s.roaming) vals.ieee80211r = '1';
+  if (roamingChanged && clearKey && s.roaming) vals.ieee80211r = '1';
   if (!clearKey) vals.key = s.key;
   if (s.macfilter) {
     vals.macfilter = s.macfilter;
@@ -334,6 +357,17 @@ async function saveSsidSection(s: WifiSsid, client: UbusClient = defaultUbusClie
   if (!s.macfilter || !s.maclist.length) await client.uciDelete('wireless', s.ifaceId, 'maclist').catch(() => {});
 }
 
+/** Validate the radio-level fields before they reach UCI (C-36). Empty string means OK. */
+export function radioProblem(r: Pick<WifiRadio, 'channel' | 'htmode' | 'country'>): string {
+  const ch = String(r.channel ?? '').trim();
+  if (ch !== 'auto' && !(/^\d{1,3}$/.test(ch) && Number(ch) >= 1)) return `Wi-Fi channel "${ch}" must be "auto" or a channel number.`;
+  const ht = String(r.htmode ?? '').trim();
+  if (ht && !/^(NOHT|(HT|VHT|HE|EHT)\d{2,3}([+-]|\+80)?)$/.test(ht)) return `Channel width "${ht}" is not a valid Wi-Fi mode.`;
+  const cc = String(r.country ?? '').trim();
+  if (cc && !/^([A-Za-z]{2}|00)$/.test(cc)) return `Country code "${cc}" must be two letters.`;
+  return '';
+}
+
 export async function saveWireless(
   r: WifiRadio,
   origRadio?: WifiRadio,
@@ -341,10 +375,12 @@ export async function saveWireless(
   opts: { radioOnly?: boolean } = {}
 ): Promise<void> {
   const tp = r.txpower.trim();
-  const maxAllowed = r.txpowerOptions.length ? r.txpowerOptions[r.txpowerOptions.length - 1].dbm : 30;
+  const maxAllowed = r.txpowerOptions.length ? r.txpowerOptions[r.txpowerOptions.length - 1]!.dbm : 30 /* length checked */;
   if (tp && (!/^\d+$/.test(tp) || Number(tp) > maxAllowed)) {
-    throw new Error(`Transmit power must be a whole number from 0 to ${maxAllowed} dBm (or Driver default).`);
+    throw new Error(tr('wireless.transmitPowerMustBeA', 'Transmit power must be a whole number from 0 to {maxAllowed} dBm (or Driver default).', { maxAllowed }));
   }
+  const radioBad = radioProblem(r);
+  if (radioBad) throw new Error(radioBad);
   const radioOnly = Boolean(opts.radioOnly);
   if (!radioOnly) {
     for (const s of r.ssids) {
@@ -355,24 +391,35 @@ export async function saveWireless(
     }
   }
   await runWirelessTx(async () => {
+    // Re-read right before staging (C-36): the radio may have been changed or removed since this
+    // page loaded. With a baseline, only the fields the user actually changed are written, so a
+    // value committed meanwhile (e.g. in LuCI) is not overwritten by the stale load-time snapshot.
+    const fresh = await getUciConfig('wireless', client);
+    if (fresh[r.id]?.['.type'] !== 'wifi-device') throw new Error(tr('wireless.radioNoLongerExistsReload', 'Radio {id} no longer exists. Reload the page.', { id: r.id }));
+    const changed = (k: 'disabled' | 'channel' | 'htmode' | 'country' | 'txpower'): boolean =>
+      !origRadio || String(r[k]).trim() !== String(origRadio[k]).trim();
     if (!radioOnly) {
       for (const s of r.ssids) {
-        if (s.ifaceId) await saveSsidSection(s, client);
+        if (s.ifaceId) await saveSsidSection(s, origRadio?.ssids.find((x) => x.ifaceId === s.ifaceId), client);
       }
     }
-    const dev: Record<string, unknown> = { disabled: r.disabled ? '1' : '0', channel: r.channel };
-    if (r.htmode) dev.htmode = r.htmode;
-    if (!radioOnly && r.country.trim()) dev.country = r.country.trim().toUpperCase();
-    await client.uciSet('wireless', r.id, dev);
-    if (!radioOnly && !r.country.trim()) await client.uciDelete('wireless', r.id, 'country').catch(() => {});
-    if (tp) await client.uciSet('wireless', r.id, { txpower: tp });
-    else await client.uciDelete('wireless', r.id, 'txpower').catch(() => {});
+    const dev: Record<string, unknown> = {};
+    if (changed('disabled')) dev.disabled = r.disabled ? '1' : '0';
+    if (changed('channel')) dev.channel = r.channel;
+    if (r.htmode && changed('htmode')) dev.htmode = r.htmode;
+    if (!radioOnly && r.country.trim() && changed('country')) dev.country = r.country.trim().toUpperCase();
+    if (Object.keys(dev).length) await client.uciSet('wireless', r.id, dev);
+    if (!radioOnly && !r.country.trim() && changed('country')) await client.uciDelete('wireless', r.id, 'country').catch(() => {});
+    if (changed('txpower')) {
+      if (tp) await client.uciSet('wireless', r.id, { txpower: tp });
+      else await client.uciDelete('wireless', r.id, 'txpower').catch(() => {});
+    }
   }, client);
 }
 
 async function nextWifiIfaceName(client: UbusClient = defaultUbusClient): Promise<string> {
-  const r = await client.call<any>('uci', 'get', { config: 'wireless' }).catch(() => ({}));
-  const existing = new Set(Object.keys(r?.values ?? r ?? {}));
+  const r = await getUciConfig('wireless', client).catch(() => ({}));
+  const existing = new Set(Object.keys(r));
   let i = 0;
   while (existing.has(`wifinet${i}`)) i++;
   return `wifinet${i}`;
@@ -388,30 +435,32 @@ export async function addSsidToRadio(
   band: WBand = '?',
   client: UbusClient = defaultUbusClient
 ): Promise<void> {
-  if (!isSsidValid(ssid)) throw new Error('Wi-Fi name must be 1–32 bytes.');
+  if (!isSsidValid(ssid)) throw new Error(tr('wireless.wiFiNameMustBe', 'Wi-Fi name must be 1–32 bytes.'));
   const bad = keyProblem(encryption, key, band);
   if (bad) throw new Error(bad);
   const clearKey = encryption === 'none' || encryption === 'owe';
-  const secName = await nextWifiIfaceName(client);
-  await client.uciAdd('wireless', 'wifi-iface', secName, {
-    device: radioId,
-    mode: 'ap',
-    network,
-    ssid,
-    encryption,
-    ...(clearKey ? {} : { key }),
-    disabled: '0',
-    hidden: '0',
-    wmm: '1',
-    isolate: isolate ? '1' : '0',
-    ...(network === 'lan' ? fastRoamingOptions(encryption, true) : {})
-  });
-  await client.uciApplyRollback();
+  await runWirelessTx(async () => {
+    const secName = await nextWifiIfaceName(client);
+    await client.uciAdd('wireless', 'wifi-iface', secName, {
+      device: radioId,
+      mode: 'ap',
+      network,
+      ssid,
+      encryption,
+      ...(clearKey ? {} : { key }),
+      disabled: '0',
+      hidden: '0',
+      wmm: '1',
+      isolate: isolate ? '1' : '0',
+      ...(network === 'lan' ? fastRoamingOptions(encryption, true) : {})
+    });
+  }, client);
 }
 
 export async function deleteSsid(ifaceId: string, client: UbusClient = defaultUbusClient): Promise<void> {
-  await client.uciDelete('wireless', ifaceId);
-  await client.uciApplyRollback();
+  await runWirelessTx(async () => {
+    await client.uciDelete('wireless', ifaceId);
+  }, client);
 }
 
 export async function saveRadiosCountry(radios: WifiRadio[], country: string, client: UbusClient = defaultUbusClient): Promise<void> {
@@ -450,7 +499,7 @@ export async function stagePrimarySsidAcrossRadios(
   allRadios?: WifiRadio[],
   client: UbusClient = defaultUbusClient
 ): Promise<void> {
-  if (!isSsidValid(ssid)) throw new Error('Wi-Fi name must be 1–32 bytes.');
+  if (!isSsidValid(ssid)) throw new Error(tr('wireless.wiFiNameMustBe', 'Wi-Fi name must be 1–32 bytes.'));
   const bad = keyProblem(encryption, key);
   if (bad) throw new Error(bad);
 
@@ -481,8 +530,8 @@ export async function stagePrimarySsidAcrossRadios(
 }
 
 async function makeWifinetAllocator(client: UbusClient = defaultUbusClient): Promise<() => string> {
-  const existingCfg = await client.call<any>('uci', 'get', { config: 'wireless' }).catch(() => ({}));
-  const taken = new Set(Object.keys(existingCfg?.values ?? existingCfg ?? {}));
+  const existingCfg = await getUciConfig('wireless', client).catch(() => ({}));
+  const taken = new Set(Object.keys(existingCfg));
   let nextIdx = 0;
   return () => {
     while (taken.has(`wifinet${nextIdx}`)) nextIdx++;
@@ -524,12 +573,12 @@ export async function addSharedSsidAcrossRadios(
   key: string,
   client: UbusClient = defaultUbusClient
 ): Promise<void> {
-  if (!isSsidValid(ssid)) throw new Error('Wi-Fi name must be 1–32 bytes.');
+  if (!isSsidValid(ssid)) throw new Error(tr('wireless.wiFiNameMustBe', 'Wi-Fi name must be 1–32 bytes.'));
   const bad = keyProblem(encryption, key);
   if (bad) throw new Error(bad);
   const collision = radios.find((r) => r.ssids.some((x) => x.ssid === ssid));
   if (collision) {
-    throw new Error(`A Wi-Fi network named "${ssid}" already exists on ${collision.bandLabel}. Choose a different name or edit it below.`);
+    throw new Error(tr('wireless.aWiFiNetworkNamed', 'A Wi-Fi network named "{ssid}" already exists on {bandLabel}. Choose a different name or edit it below.', { ssid, bandLabel: collision.bandLabel }));
   }
   await runWirelessTx(async () => {
     const allocName = await makeWifinetAllocator(client);
@@ -548,7 +597,7 @@ export async function updateSharedSsidAcrossRadios(
   key: string,
   client: UbusClient = defaultUbusClient
 ): Promise<void> {
-  if (!isSsidValid(ssid)) throw new Error('Wi-Fi name must be 1–32 bytes.');
+  if (!isSsidValid(ssid)) throw new Error(tr('wireless.wiFiNameMustBe', 'Wi-Fi name must be 1–32 bytes.'));
   const bad = keyProblem(encryption, key);
   if (bad) throw new Error(bad);
   await runWirelessTx(async () => {
@@ -562,7 +611,8 @@ export async function updateSharedSsidAcrossRadios(
           ssid,
           encryption: bandEnc,
           ...(clearKey ? {} : { key }),
-          ...fastRoamingOptions(bandEnc, target.roaming || !clearKey)
+          // Keep the SSID's own roaming choice (C-29); an open network can't use 802.11r.
+          ...(clearKey ? { ieee80211r: '0' } : {})
         });
         if (clearKey) await client.uciDelete('wireless', target.ifaceId, 'key').catch(() => {});
       } else {
@@ -590,8 +640,11 @@ export async function deleteSharedSsidAcrossRadios(
 }
 
 export async function setRadioChannel(radioId: string, channel: string, client: UbusClient = defaultUbusClient): Promise<void> {
-  await client.uciSet('wireless', radioId, { channel });
-  await client.uciApplyRollback();
+  const bad = radioProblem({ channel, htmode: '', country: '' });
+  if (bad) throw new Error(bad);
+  await runWirelessTx(async () => {
+    await client.uciSet('wireless', radioId, { channel });
+  }, client);
 }
 
 /**
@@ -609,15 +662,15 @@ export async function checkWirelessRadioHealth(radioIds: string[], waitMs = 1200
   if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
   const st = await wirelessStatus(client).catch(() => null);
   if (!st || typeof st !== 'object') return [];
-  const wUci = await client.call<any>('uci', 'get', { config: 'wireless' }).catch(() => null);
+  const wUci = await getUciConfig('wireless', client).catch(() => null);
   const warnings: string[] = [];
   for (const id of radioIds) {
     const dev = st[id];
     if (!dev || typeof dev !== 'object') continue;
-    const cfg = dev.config ?? {};
+    const cfg = dev.config;
     if (truthy(cfg.disabled)) continue;
     const lbl = BAND_LABEL[normBand(cfg)] || id;
-    const uciDev = wUci?.values?.[id] ?? {};
+    const uciDev: UciSection = wUci?.[id] ?? {};
     const noCountry = !String(uciDev.country ?? cfg.country ?? '').trim();
     const hint = noCountry
       ? ` No Wi-Fi country is set, so channel ${cfg.channel ?? uciDev.channel ?? '?'} may not be allowed here: set your country.`
@@ -626,16 +679,14 @@ export async function checkWirelessRadioHealth(radioIds: string[], waitMs = 1200
       warnings.push(`${lbl} (${id}) did not start after apply.${hint}`);
       continue;
     }
-    const aps = (Array.isArray(dev.interfaces) ? dev.interfaces : []).filter(
-      (i: any) => (i?.config?.mode ?? 'ap') === 'ap' && !truthy(i?.config?.disabled)
-    );
+    const aps = dev.interfaces.filter((i) => (i.config.mode ?? 'ap') === 'ap' && !truthy(i.config.disabled));
     if (!aps.length) continue;
     const down: string[] = [];
-    await Promise.all(aps.map(async (i: any) => {
-      const ssid = String(i?.config?.ssid ?? i?.section ?? 'Wi-Fi');
-      if (!i?.ifname) { down.push(ssid); return; }
-      const info = await client.call<any>('iwinfo', 'info', { device: i.ifname }, { retries: 0 }).catch(() => null);
-      if (!info || !Number(info.channel)) down.push(ssid);
+    await Promise.all(aps.map(async (i) => {
+      const ssid = String(i.config.ssid ?? i.section ?? 'Wi-Fi');
+      if (!i.ifname) { down.push(ssid); return; }
+      const info = await callChecked(IwinfoInfo, 'iwinfo', 'info', { device: i.ifname }, { retries: 0 }, client).catch(() => null);
+      if (!info?.channel) down.push(ssid);
     }));
     if (down.length) {
       warnings.push(`${lbl}: ${down.length} of ${aps.length} Wi-Fi network${aps.length === 1 ? '' : 's'} not broadcasting (${down.join(', ')}).${hint}`);
@@ -656,7 +707,7 @@ export async function waitForRadiosHealthy(
 ): Promise<string[]> {
   const deadline = Date.now() + timeoutMs;
   await new Promise((r) => setTimeout(r, Math.min(intervalMs, timeoutMs)));
-  let last: string[] = [];
+  let last: string[];
   for (;;) {
     last = await checkWirelessRadioHealth(radioIds, 0, client).catch(() => []);
     if (!last.length || Date.now() >= deadline) return last;
@@ -666,9 +717,9 @@ export async function waitForRadiosHealthy(
 
 /** All enabled radio section ids of a router (for post-apply broadcast checks). */
 export async function radioIdsOf(client: UbusClient = defaultUbusClient): Promise<string[]> {
-  const w = await client.call<any>('uci', 'get', { config: 'wireless' }).catch(() => null);
-  return Object.entries<any>(w?.values ?? {})
-    .filter(([, v]) => v?.['.type'] === 'wifi-device' && !truthy(v.disabled))
+  const w = await getUciConfig('wireless', client).catch(() => null);
+  return Object.entries(w ?? {})
+    .filter(([, v]) => v['.type'] === 'wifi-device' && !truthy(v.disabled))
     .map(([k]) => k);
 }
 
@@ -820,11 +871,12 @@ export function widthOptionsForMode(
     if (supSet.size) return supSet.has(d.value.toUpperCase());
     if (d.value === 'HT40-' || d.value === 'HT40+' || d.value === 'VHT80+80') return false;
     if (band === '24' && d.bw > 40) return false;
+    if (band === '5' && d.bw > 160) return false; // 320 MHz exists only in 6 GHz
     return true;
   });
   if (!opts.length) {
     // Fallback to standard base widths for this mode if driver omits prefix variants
-    opts = defs.filter((d) => d.value !== 'HT40-' && d.value !== 'HT40+' && d.value !== 'VHT80+80' && (band !== '24' || d.bw <= 40));
+    opts = defs.filter((d) => d.value !== 'HT40-' && d.value !== 'HT40+' && d.value !== 'VHT80+80' && (band !== '24' || d.bw <= 40) && (band !== '5' || d.bw <= 160));
   }
   if (currentHtmode && wifiModeFromHtmode(currentHtmode) === mode && !opts.some((o) => o.value === currentHtmode)) {
     const bwMatch = /(\d+)/.exec(currentHtmode);
@@ -858,7 +910,7 @@ export function htmodeOptions(current: string, band: WBand = '?', supported: str
       ? ['HT20', 'HT40', 'HE20', 'HE40']
       : band === '6'
         ? ['HE20', 'HE40', 'HE80', 'HE160', 'EHT80', 'EHT160', 'EHT320']
-        : ['HT20', 'HT40', 'VHT20', 'VHT40', 'VHT80', 'VHT160', 'HE20', 'HE40', 'HE80', 'HE160', 'EHT80', 'EHT160', 'EHT320'];
+        : ['HT20', 'HT40', 'VHT20', 'VHT40', 'VHT80', 'VHT160', 'HE20', 'HE40', 'HE80', 'HE160', 'EHT80', 'EHT160'];
   if (current && !base.includes(current)) base.unshift(current);
   return base;
 }
@@ -868,6 +920,9 @@ export function keyProblem(encryption: string, key: string, band: WBand = '?', e
     return '6 GHz requires WPA3-SAE or OWE (open network).';
   }
   if (encryption === 'none' || encryption === 'owe') return '';
+  // A raw 256-bit key (exactly 64 hex digits) is valid WPA and full strength, so neither the length
+  // limit nor the passphrase policy applies (C-30: a LuCI-set raw key blocked saving the radio).
+  if (/^[0-9a-fA-F]{64}$/.test(key)) return '';
   if (enforcePolicy) return passwordProblem(key, { maxLen: 63, label: 'Wi-Fi password' });
   if (key.length < 8) return 'The Wi-Fi password needs at least 8 characters.';
   if (key.length > 63) return 'The Wi-Fi password can be at most 63 characters.';
@@ -876,10 +931,10 @@ export function keyProblem(encryption: string, key: string, band: WBand = '?', e
 
 export function pwStrength(k: string): { label: string; color: string } {
   const chk = inspectPassword(k, { maxLen: 63 });
-  if (chk.disallowedHint) return { label: 'Invalid char', color: 'var(--crit)' };
-  if (!chk.valid) return { label: 'Weak', color: 'var(--crit)' };
-  if (k.length < 12) return { label: 'Fair', color: 'var(--warn)' };
-  return { label: 'Strong', color: 'var(--good)' };
+  if (chk.disallowedHint) return { label: 'Invalid char', color: 'var(--crit-text)' };
+  if (!chk.valid) return { label: 'Weak', color: 'var(--crit-text)' };
+  if (k.length < 12) return { label: 'Fair', color: 'var(--warn-text)' };
+  return { label: 'Strong', color: 'var(--good-text)' };
 }
 
 /**
@@ -897,4 +952,25 @@ export function bandActivitySummary(
   const off = uniq(nets.filter((n) => n.disabled && !on.includes(n.bandLabel))
     .map((n) => `${n.bandLabel}${optionalBands.includes(n.band) ? ' optional' : ''} off`));
   return [`Active on ${on.join(' · ')}`, ...off].join(' · ');
+}
+
+/** Channel width in MHz from an htmode such as VHT80 / HE40 / HT40+ (20 when unknown). */
+export function htmodeWidthMhz(htmode: string): number {
+  const m = /(\d+)/.exec(htmode || '');
+  const bw = m ? Number(m[1]) : 20;
+  return bw >= 20 && bw <= 320 ? bw : 20;
+}
+
+/**
+ * Does a neighbouring 20 MHz network on `neighbor` collide with a transmission on `candidate` at
+ * `widthMhz`? Width-aware (C-35): an 80 MHz channel is hit by neighbours on any 20 MHz channel it
+ * spans, not only on its centre. 2.4 GHz channels are 5 MHz apart, 5/6 GHz channel numbers also.
+ */
+export function channelsOverlap(band: WBand, candidate: number, neighbor: number, widthMhz = 20): boolean {
+  if (!Number.isFinite(candidate) || !Number.isFinite(neighbor)) return false;
+  const distMhz = Math.abs(candidate - neighbor) * 5;
+  // Overlap when the centres are closer than half of each width. 2.4 GHz keeps the long-standing
+  // +/-2 channel rule for 20 MHz (neighbours are not always 20 MHz wide there).
+  if (band === '24') return distMhz <= (widthMhz > 20 ? 10 + (widthMhz - 20) / 2 : 10);
+  return distMhz < (widthMhz + 20) / 2;
 }

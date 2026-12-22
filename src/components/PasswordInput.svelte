@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   import { onMount, tick } from 'svelte';
   import type { HTMLInputAttributes } from 'svelte/elements';
   import Icon from './Icon.svelte';
@@ -91,8 +92,8 @@
       class="field-btn"
       tabindex="-1"
       {disabled}
-      aria-label={shown ? 'Hide password' : 'Show password'}
-      title={shown ? 'Hide password' : 'Show password'}
+      aria-label={shown ? tr('passwordInput.hidePassword', 'Hide password') : tr('passwordInput.showPassword', 'Show password')}
+      title={shown ? tr('passwordInput.hidePassword', 'Hide password') : tr('passwordInput.showPassword', 'Show password')}
       onclick={toggleShown}
     >
       <Icon name={shown ? 'i-eye-off' : 'i-eye'} size={17} />
@@ -144,7 +145,7 @@
     box-shadow: var(--shadow);
     font-size: 12px;
     line-height: 1.45;
-    color: var(--crit);
+    color: var(--crit-text);
     white-space: normal;
     pointer-events: none;
     animation: page-in .14s ease;

@@ -1,7 +1,7 @@
 #!/bin/sh
 # usage: scripts/acl-probe.sh <running-openwrt-container>
 # Probes the rpcd ACL in openwrt/files/usr/share/rpcd/acl.d/flux.json against a real
-# OpenWrt 25.12+ rootfs (docker run -d --privileged -e CMD_ENV=/sbin/init ghcr.io/openwrt/rootfs:x86_64-25.12.6).
+# OpenWrt 25.12+ rootfs (docker run -d --privileged -e CMD_ENV=/sbin/init ghcr.io/openwrt/rootfs:x86_64-25.12.7).
 # Installs the ACL + two test logins (ut=admin, ro=readonly), then calls ubus with the session id,
 # which is exactly how rpcd enforces file/uci grants. Expects every UI command to be allowed and
 # every escape attempt to be denied.

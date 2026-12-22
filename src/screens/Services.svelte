@@ -1,10 +1,12 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
+  import { errorText } from '../lib/errors';
   // Services like firewall/network set things up and exit: nothing stays running, which is normal.
   const ONE_SHOT_HELP = 'Sets things up when started, then exits; no process keeps running. This is normal.';
   import { pageMeta } from '../lib/stores';
   import { onMount } from 'svelte';
   import {
-    listServices, runServiceAction, loadCronTasks, saveCronTasks, serviceActionRisk,
+    listServices, runServiceAction, serviceActionTookEffect, loadCronTasks, addCronTask, removeCronTask, serviceActionRisk,
     type RcService, type RcAction, type CronTask
   } from '../lib/services';
   import Modal from '../components/Modal.svelte';
@@ -17,6 +19,7 @@
   let services: RcService[] = [];
   let tasks: CronTask[] = [];
   let loading = true;
+  let loadError = '';
   let busy = '';
   let pending: { name: string; action: RcAction; message: string } | null = null;
   let query = '';
@@ -35,6 +38,9 @@
       available = s.available;
       services = s.services;
       tasks = c;
+      loadError = '';
+    } catch (e) {
+      loadError = tr('services.couldNotReadTheRouter', 'Could not read the router\'s services: {v}', { v: errorText(e, tr('services.noAnswer', 'no answer')) });
     } finally {
       loading = false;
     }
@@ -60,29 +66,29 @@
     busy = `${name}:${action}`;
     try {
       await runServiceAction(name, action);
-      toast(`${name}: ${action} done`);
       await load();
-    } catch (e: any) {
-      toast(e?.message && /cannot be/.test(e.message) ? e.message : `Could not ${action} ${name}`, 'error');
+      if (serviceActionTookEffect(action, services.find((x) => x.name === name))) toast(tr('services.done', '{name}: {action} done', { name, action }));
+      else toast(tr('services.wasSentButTheService', '{name}: {action} was sent, but the service does not show the expected state', { name, action }), 'error');
+    } catch (e) {
+      toast(/cannot be/.test(errorText(e, '')) ? errorText(e, '') : `Could not ${action} ${name}`, 'error');
     } finally {
       busy = '';
     }
   }
 
   async function addTask() {
-    if (!cronCmd.trim()) { toast('Enter a command to schedule', 'error'); return; }
+    if (!cronCmd.trim()) { toast(tr('services.enterACommandToSchedule', 'Enter a command to schedule'), 'error'); return; }
     if (!/^\S+\s+\S+\s+\S+\s+\S+\s+\S+$/.test(cronPreset.trim())) {
-      toast('Cron schedule must have 5 fields (e.g. 0 4 * * *)', 'error'); return;
+      toast(tr('services.cronScheduleMustHave5', 'Cron schedule must have 5 fields (e.g. 0 4 * * *)'), 'error'); return;
     }
     busy = 'cron';
     try {
-      const next = [...tasks, { raw: `${cronPreset.trim()} ${cronCmd.trim()}`, schedule: cronPreset.trim(), command: cronCmd.trim(), isSystemManaged: false }];
-      await saveCronTasks(next);
+      await addCronTask({ schedule: cronPreset.trim(), command: cronCmd.trim() });
       cronCmd = '';
-      toast('Scheduled task saved');
+      toast(tr('services.scheduledTaskSaved', 'Scheduled task saved'));
       await load();
     } catch {
-      toast('Could not save scheduled task', 'error');
+      toast(tr('services.couldNotSaveScheduledTask', 'Could not save scheduled task'), 'error');
     } finally {
       busy = '';
     }
@@ -91,12 +97,13 @@
   async function removeTask(idx: number) {
     busy = 'cron';
     try {
-      const next = tasks.filter((_, i) => i !== idx);
-      await saveCronTasks(next);
-      toast('Scheduled task removed', 'info');
+      const task = tasks[idx];
+      if (!task) return;
+      await removeCronTask(task);
+      toast(tr('services.scheduledTaskRemoved', 'Scheduled task removed'), 'info');
       await load();
     } catch {
-      toast('Could not remove task', 'error');
+      toast(tr('services.couldNotRemoveTask', 'Could not remove task'), 'error');
     } finally {
       busy = '';
     }
@@ -107,41 +114,43 @@
   <div>
     <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
-    <p>Start, stop, or auto-start router services and manage scheduled tasks.</p>
+    <p>{tr('services.startStopOrAutoStart', 'Start, stop, or auto-start router services and manage scheduled tasks.')}</p>
   </div>
 </div>
 
 <div class="seg">
-  <button class:active={tab === 'svc'} on:click={() => (tab = 'svc')}>Startup Services</button>
-  <button class:active={tab === 'cron'} on:click={() => (tab = 'cron')}>Scheduled Tasks ({tasks.length})</button>
+  <button class:active={tab === 'svc'} on:click={() => (tab = 'svc')}>{tr('services.startupServices', 'Startup Services')}</button>
+  <button class:active={tab === 'cron'} on:click={() => (tab = 'cron')}>{tr('services.scheduledTasks', 'Scheduled Tasks ({count})', { count: tasks.length })}</button>
 </div>
 
 {#if loading}
   <div class="panel"><div class="panel-b" style="display:grid;gap:10px"><div class="skel" style="height:44px"></div><div class="skel" style="height:44px"></div></div></div>
+{:else if loadError}
+  <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit-text);margin:0 0 14px">{loadError}</p><button class="btn primary" on:click={load}>{tr('common.retry', 'Retry')}</button></div></div>
 {:else if tab === 'svc'}
   {#if !available}
-    <div class="panel"><div class="panel-b"><p class="hint" style="margin:0">The <span class="mono">rc</span> ubus service manager is not available or not granted in this router's ACL.</p></div></div>
+    <div class="panel"><div class="panel-b"><p class="hint" style="margin:0">{tr('services.the', 'The')} <span class="mono">{tr('services.rc', 'rc')}</span> {tr('services.ubusServiceManagerIsNot', 'ubus service manager is not available or not granted in this router\'s ACL.')}</p></div></div>
   {:else}
     <div class="panel">
       <div class="panel-h">
-        <h2>Init Services</h2>
+        <h2>{tr('services.initServices', 'Init Services')}</h2>
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-          <span class="statechip st-ok">{filtered.filter((s) => s.running).length} / {filtered.length} running</span>
-          <input class="tsearch" type="search" aria-label="Filter services" bind:value={query} placeholder="Filter services…" />
+          <span class="statechip st-ok">{tr('services.running2', '{count} / {count2} running', { count: filtered.filter((s) => s.running).length, count2: filtered.length })}</span>
+          <input class="tsearch" type="search" aria-label={tr('services.filterServices2', 'Filter services')} bind:value={query} placeholder={tr('services.filterServices', 'Filter services…')} />
         </div>
       </div>
       <div class="tbl-desktop" style="overflow-x:auto"><table class="clients">
-        <thead><tr><th>Service</th><th>Status</th><th>Boot</th><th style="text-align:right">Controls</th></tr></thead>
+        <thead><tr><th>{tr('services.service', 'Service')}</th><th>{tr('common.status', 'Status')}</th><th>{tr('services.boot2', 'Boot')}</th><th style="text-align:right">{tr('services.controls', 'Controls')}</th></tr></thead>
         <tbody>
           {#each filtered as s (s.name)}
             <tr style="cursor:default">
               <td><b>{s.name}</b>{#if s.desc}<div class="hint">{s.desc}</div>{/if}</td>
-              <td><span class="statechip {s.running ? 'st-ok' : s.noBackgroundTask ? 'st-gw' : 'st-sched'}" title={s.noBackgroundTask ? ONE_SHOT_HELP : ''}>{s.running ? 'Running' : s.noBackgroundTask ? 'Applied' : 'Stopped'}</span></td>
+              <td><span class="statechip {s.running ? 'st-ok' : s.noBackgroundTask ? 'st-gw' : 'st-sched'}" title={s.noBackgroundTask ? ONE_SHOT_HELP : ''}>{s.running ? tr('services.running', 'Running') : s.noBackgroundTask ? tr('services.applied', 'Applied') : tr('services.stopped', 'Stopped')}</span></td>
               <td>
                 <button class="btn sm" disabled={$session.readOnly || !!busy || (s.enabled && !canDisable(s.name))}
                   title={s.enabled && !canDisable(s.name) ? serviceActionRisk(s.name, 'disable').blocked : ''}
                   on:click={() => request(s.name, s.enabled ? 'disable' : 'enable')}>
-                  {s.enabled ? 'Enabled' : 'Disabled'}
+                  {s.enabled ? tr('services.enabled', 'Enabled') : tr('common.disabled', 'Disabled')}
                 </button>
               </td>
               <td style="text-align:right;white-space:nowrap">
@@ -149,10 +158,10 @@
                   <!-- Fixed slots so Restart/Start line up whether or not the row can be stopped. -->
                   <span class="svc-ctl">
                     <button class="btn sm" disabled={!!busy} on:click={() => request(s.name, s.running ? 'restart' : 'start')}>
-                      {s.running ? 'Restart' : 'Start'}
+                      {s.running ? tr('services.restart', 'Restart') : tr('services.start', 'Start')}
                     </button>
                     {#if s.running && canStop(s.name)}
-                      <button class="btn sm ghost" disabled={!!busy} on:click={() => request(s.name, 'stop')}>Stop</button>
+                      <button class="btn sm ghost" disabled={!!busy} on:click={() => request(s.name, 'stop')}>{tr('services.stop', 'Stop')}</button>
                     {/if}
                   </span>
                 {/if}
@@ -166,55 +175,55 @@
           <div class="mcard">
             <div class="mcard-h">
               <div><b>{s.name}</b>{#if s.desc}<div class="hint">{s.desc}</div>{/if}</div>
-              <span class="statechip {s.running ? 'st-ok' : s.noBackgroundTask ? 'st-gw' : 'st-sched'}" title={s.noBackgroundTask ? ONE_SHOT_HELP : ''}>{s.running ? 'Running' : s.noBackgroundTask ? 'Applied' : 'Stopped'}</span>
+              <span class="statechip {s.running ? 'st-ok' : s.noBackgroundTask ? 'st-gw' : 'st-sched'}" title={s.noBackgroundTask ? ONE_SHOT_HELP : ''}>{s.running ? tr('services.running', 'Running') : s.noBackgroundTask ? tr('services.applied', 'Applied') : tr('services.stopped', 'Stopped')}</span>
             </div>
             <div class="mcard-actions">
               <button class="btn sm" disabled={$session.readOnly || !!busy || (s.enabled && !canDisable(s.name))}
                 title={s.enabled && !canDisable(s.name) ? serviceActionRisk(s.name, 'disable').blocked : ''}
                 on:click={() => request(s.name, s.enabled ? 'disable' : 'enable')}>
-                Boot: {s.enabled ? 'Enabled' : 'Disabled'}
+                {tr('services.boot', 'Boot: {v}', { v: s.enabled ? 'Enabled' : 'Disabled' })}
               </button>
               {#if !$session.readOnly}
                 <button class="btn sm" disabled={!!busy} on:click={() => request(s.name, s.running ? 'restart' : 'start')}>
-                  {s.running ? 'Restart' : 'Start'}
+                  {s.running ? tr('services.restart', 'Restart') : tr('services.start', 'Start')}
                 </button>
                 {#if s.running && canStop(s.name)}
-                  <button class="btn sm ghost" disabled={!!busy} on:click={() => request(s.name, 'stop')}>Stop</button>
+                  <button class="btn sm ghost" disabled={!!busy} on:click={() => request(s.name, 'stop')}>{tr('services.stop', 'Stop')}</button>
                 {/if}
               {/if}
             </div>
           </div>
         {/each}
-        {#if !filtered.length}<div class="mcard-empty">No matching services found.</div>{/if}
+        {#if !filtered.length}<div class="mcard-empty">{tr('services.noMatchingServicesFound', 'No matching services found.')}</div>{/if}
       </div>
     </div>
   {/if}
 {:else}
   <div class="panel" style="max-width:780px">
-    <div class="panel-h"><h2>Cron Jobs</h2><span class="statechip {tasks.length ? 'st-ok' : 'st-sched'}">{tasks.length} tasks · /etc/crontabs/root</span></div>
+    <div class="panel-h"><h2>{tr('services.cronJobs', 'Cron Jobs')}</h2><span class="statechip {tasks.length ? 'st-ok' : 'st-sched'}">{tr('services.tasksEtcCrontabsRoot', '{count} tasks · /etc/crontabs/root', { count: tasks.length })}</span></div>
     <div class="panel-b">
-      {#each tasks as t, i}
+      {#each tasks as t, i (i)}
         <div class="devrow2" style="cursor:default">
           <div><b class="mono">{t.schedule}</b><small class="mono" style="word-break:break-all">{t.command}</small></div>
           {#if !$session.readOnly && !t.isSystemManaged}
-            <button class="btn sm ghost" on:click={() => removeTask(i)} disabled={busy === 'cron'} aria-label="Remove task">Remove</button>
+            <button class="btn sm ghost" on:click={() => removeTask(i)} disabled={busy === 'cron'} aria-label={tr('services.removeTask', 'Remove task')}>{tr('common.remove', 'Remove')}</button>
           {/if}
         </div>
       {/each}
-      {#if !tasks.length}<p class="hint" style="margin:0 0 12px">No scheduled tasks configured.</p>{/if}
+      {#if !tasks.length}<p class="hint" style="margin:0 0 12px">{tr('services.noScheduledTasksConfigured', 'No scheduled tasks configured.')}</p>{/if}
 
       {#if !$session.readOnly}
         <div style="border-top:1px solid var(--line-soft);margin-top:14px;padding-top:14px;display:grid;gap:10px">
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <select aria-label="Schedule preset" bind:value={cronPreset}>
-              <option value="0 * * * *">Every hour</option>
-              <option value="0 4 * * *">Daily at 04:00</option>
-              <option value="0 4 * * 0">Weekly (Sunday 04:00)</option>
-              <option value="*/15 * * * *">Every 15 minutes</option>
+            <select aria-label={tr('services.schedulePreset', 'Schedule preset')} bind:value={cronPreset}>
+              <option value="0 * * * *">{tr('services.everyHour', 'Every hour')}</option>
+              <option value="0 4 * * *">{tr('services.dailyAt0400', 'Daily at 04:00')}</option>
+              <option value="0 4 * * 0">{tr('services.weeklySunday0400', 'Weekly (Sunday 04:00)')}</option>
+              <option value="*/15 * * * *">{tr('services.every15Minutes', 'Every 15 minutes')}</option>
             </select>
-            <input type="text" class="mono" bind:value={cronPreset} aria-label="Schedule (cron syntax)" style="flex:0 1 140px;min-width:100px" placeholder="* * * * *" />
-            <input type="text" class="mono" bind:value={cronCmd} aria-label="Command" placeholder="Command (e.g. /sbin/wifi down)" style="flex:1 1 180px;min-width:0" />
-            <button class="btn primary" on:click={addTask} disabled={busy === 'cron'}>Add task</button>
+            <input type="text" class="mono" bind:value={cronPreset} aria-label={tr('services.scheduleCronSyntax', 'Schedule (cron syntax)')} style="flex:0 1 140px;min-width:100px" placeholder="* * * * *" />
+            <input type="text" class="mono" bind:value={cronCmd} aria-label={tr('services.command', 'Command')} placeholder={tr('services.commandEGSbinWifi', 'Command (e.g. /sbin/wifi down)')} style="flex:1 1 180px;min-width:0" />
+            <button class="btn primary" on:click={addTask} disabled={busy === 'cron'}>{tr('services.addTask', 'Add task')}</button>
           </div>
         </div>
       {/if}
@@ -234,9 +243,9 @@
 
 <Modal
   open={!!pending}
-  title={pending ? `${pending.action[0].toUpperCase()}${pending.action.slice(1)} ${pending.name}?` : ''}
+  title={pending ? `${pending.action.charAt(0).toUpperCase()}${pending.action.slice(1)} ${pending.name}?` : ''}
   message={pending?.message || ''}
-  confirmLabel={pending ? `${pending.action[0].toUpperCase()}${pending.action.slice(1)}` : 'Confirm'}
+  confirmLabel={pending ? `${pending.action.charAt(0).toUpperCase()}${pending.action.slice(1)}` : tr('common.confirm', 'Confirm')}
   danger={pending?.action === 'stop' || pending?.action === 'disable'}
   busy={!!busy}
   onConfirm={async () => { if (pending) await act(pending.name, pending.action); }}

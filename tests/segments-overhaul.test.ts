@@ -6,14 +6,16 @@ import { readFileSync } from 'node:fs';
 import { get } from 'svelte/store';
 import {
   buildSegmentDeleteOps, buildSegmentWriteOps, collectOwnedSections, extractSegmentsFromUci, isValidZoneName,
-  resolveZoneName, segBridgeName, segDeviceSection, validateSegment, type Segment, type UciBundle
+  resolveZoneName, segBridgeName, segDeviceSection, validateSegment, type Segment, type UciBundle, type UciOp
 } from '../src/lib/segmentsModel';
 import { buildOrphanPortsReturnOps, buildReturnPortsOps, buildSegmentVlanAndPortOps, detectSwitchInventory, findOrphanPorts } from '../src/lib/vlanAdapters';
 import { applyWithRollback } from '../src/lib/segments';
 import { confirmState, revertChanges } from '../src/lib/confirm';
 import { createMockRouter } from './helpers/mockRouter';
 
-const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+import { readSource, untr } from './helpers/source';
+const read = (p: string) => untr(readFileSync(new URL(`../${p}`, import.meta.url), 'utf8'));
+const readWizard = () => readSource('src/components/SegmentWizard.svelte');
 
 const baseUci = (): UciBundle => ({
   network: {
@@ -31,6 +33,9 @@ const seg = (over: Partial<Segment> = {}): Segment => ({
   dhcpEnabled: true, dhcpStart: 100, dhcpLimit: 50, dhcpLeasetime: '12h', dhcpDns: '', internetAccess: true,
   interSegment: 'none', routerAdmin: false, wifiIsolate: false, ssids: [], ports: {}, ...over
 });
+
+/** Per-port modes as buildSegmentVlanAndPortOps takes them. */
+type PortModes = Parameters<typeof buildSegmentVlanAndPortOps>[2];
 
 test('fw4 zone is always an identifier; the display name (with spaces) is stored on the interface', () => {
   const ops = buildSegmentWriteOps(seg(), baseUci(), [], 'br-lan');
@@ -140,12 +145,12 @@ test('segment applies: router rollback timer outlasts the on-screen countdown', 
     router.restore();
   }
   for (const f of ['src/screens/Segments.svelte', 'src/components/SegmentWizard.svelte', 'src/components/SegmentMigrationModal.svelte']) {
-    assert.doesNotMatch(read(f), /applyWithRollback\([^)]*, 30,/, `${f}: no 30 s router timers left`);
+    assert.doesNotMatch(readSource(f), /applyWithRollback\([^)]*, 30,/, `${f}: no 30 s router timers left`);
   }
 });
 
 test('Local Network: raw VLAN editor gone, read-only port map + link to Network Segments', () => {
-  const lanSvelte = read('src/screens/Lan.svelte');
+  const lanSvelte = readSource('src/screens/Lan.svelte');
   assert.doesNotMatch(lanSvelte, /addBridgeVlan|Add VLAN<\/button>/);
   assert.match(lanSvelte, /<SegmentPortMap\s+mode="matrix"/);
   assert.match(lanSvelte, /go\('segments'\)/);
@@ -153,7 +158,7 @@ test('Local Network: raw VLAN editor gone, read-only port map + link to Network 
 });
 
 test('wizard: 3 steps, no discard on backdrop tap, Next blocked by the current step errors', () => {
-  const w = read('src/components/SegmentWizard.svelte');
+  const w = readWizard();
   assert.match(w, /const STEPS = \['Purpose', 'Connect', 'Review'\] as const;/);
   assert.match(w, /<div class="sw-backdrop" role="presentation" use:portal>/);
   assert.match(w, /disabled=\{stepErrors\.length > 0\}\s*title=\{stepErrors\[0\] \|\| ''\}\s*onclick=\{\(\) => step\+\+\}/);
@@ -162,13 +167,13 @@ test('wizard: 3 steps, no discard on backdrop tap, Next blocked by the current s
   assert.match(w, /things to fix/);
   assert.match(w, /<summary>Network settings \(VLAN, IP range, DHCP\)/);
   assert.match(w, /<summary>Access rules/);
-  assert.match(w, /bridgeDevice: snapshot\.inventory\.bridgeDevice/);
+  assert.match(w, /bridgeDevice: \w+\.inventory\.vlanNetdev/);
   assert.doesNotMatch(w, /Advanced: internal ID/, 'internal ID is not shown');
   assert.match(w, /maxlength=\{SEGMENT_NAME_MAX\}/);
   assert.match(w, /Maximum \{SEGMENT_NAME_MAX\} characters reached/);
   assert.match(w, /form\.name = val\.slice\(0, SEGMENT_NAME_MAX\);/, 'paste is capped too');
-  const segs = read('src/screens/Segments.svelte');
-  assert.match(segs, /buildReturnPortsOps\(deleteTarget\.slug, snap\.inventory, snap\.mgmtVlanId\)/);
+  const segs = readSource('src/screens/Segments.svelte');
+  assert.match(segs, /buildReturnPortsOps\(deleteTarget\.slug, (\w+)\.inventory, \1\.mgmtVlanId\)/);
   assert.match(segs, /async function repairSegment/);
   assert.match(segs, /\{#if !\$session\.readOnly\}\s*<div class="seg-card-actions">/);
 });
@@ -179,23 +184,23 @@ test('segment edits survive rpcd NOT_FOUND on deletes of already-absent options'
     slug: 'cam', name: 'Cam', preset: 'cameras', vlanId: 40, gatewayIp: '192.168.41.1', netmask: '255.255.255.0',
     dhcpEnabled: true, dhcpStart: 100, dhcpLimit: 150, dhcpLeasetime: '12h', dhcpDns: '',
     ssids: [], ports: { lan3: 'untagged' }, internet: false, lanAccess: 'one-way', adminAccess: false
-  } as any;
+  } as unknown as Segment;
   const uci: UciBundle = {
     network: { seg_cam: { '.type': 'interface', device: 'br-lan.40', proto: 'static', ipaddr: '192.168.41.1', netmask: '255.255.255.0' } },
     dhcp: { seg_cam: { '.type': 'dhcp', interface: 'seg_cam', start: '100', limit: '150', leasetime: '12h' } },
     wireless: {}, firewall: { seg_cam: { '.type': 'zone', name: 'seg_cam', network: 'seg_cam' } }
-  } as any;
+  } as UciBundle;
   const ops = buildSegmentWriteOps(base, uci, [], 'br-lan');
-  assert.equal(ops.some((o: any) => o.op === 'delete' && o.option === 'dhcp_option'), false, 'no delete of an option that is not set');
-  const withDns = buildSegmentWriteOps(base, { ...uci, dhcp: { seg_cam: { ...uci.dhcp.seg_cam, dhcp_option: ['6,1.1.1.1'] } } } as any, [], 'br-lan');
-  assert.ok(withDns.some((o: any) => o.op === 'delete' && o.option === 'dhcp_option'), 'clearing custom DNS still deletes it');
+  assert.equal(ops.some((o) => o.op === 'delete' && o.option === 'dhcp_option'), false, 'no delete of an option that is not set');
+  const withDns = buildSegmentWriteOps(base, { ...uci, dhcp: { seg_cam: { ...uci.dhcp.seg_cam, dhcp_option: ['6,1.1.1.1'] } } } as UciBundle, [], 'br-lan');
+  assert.ok(withDns.some((o) => o.op === 'delete' && o.option === 'dhcp_option'), 'clearing custom DNS still deletes it');
 
   const router = createMockRouter({ uci: { dhcp: { seg_cam: { '.type': 'dhcp' } } } });
   try {
-    await stageUciOps([{ op: 'delete', config: 'dhcp', section: 'seg_cam', option: 'dhcp_option' } as any]); // must not throw
+    await stageUciOps([{ op: 'delete', config: 'dhcp', section: 'seg_cam', option: 'dhcp_option' } as UciOp]); // must not throw
     // Any other failure still aborts staging.
     router.handlers['uci.set'] = () => ({ __ubusStatus: 4 });
-    await assert.rejects(() => stageUciOps([{ op: 'set', config: 'dhcp', section: 'seg_cam', values: { start: '50' } } as any]));
+    await assert.rejects(() => stageUciOps([{ op: 'set', config: 'dhcp', section: 'seg_cam', values: { start: '50' } } as UciOp]));
   } finally {
     router.restore();
   }
@@ -209,7 +214,7 @@ test('editing a segment: a port switched Off (or to Trunk) goes back to the main
   };
   const inv = detectSwitchInventory({}, net);
   // Seen on hardware: lan3 -> Off, lan4 -> Direct left lan3 in no VLAN at all.
-  const ops = buildSegmentVlanAndPortOps('cam', 40, { lan3: 'off', lan4: 'untagged' } as any, inv, 1);
+  const ops = buildSegmentVlanAndPortOps('cam', 40, { lan3: 'off', lan4: 'untagged' } as PortModes, inv, 1);
   const lan1Writes = ops.filter((o) => o.section === 'lan_vlan_1');
   assert.equal(lan1Writes.length, 1, 'VLAN 1 written once (lan4 out + lan3 back merged)');
   assert.deepEqual(lan1Writes[0].values!.ports, ['lan1:u*', 'lan2:u*', 'lan3:u*']);
@@ -217,10 +222,10 @@ test('editing a segment: a port switched Off (or to Trunk) goes back to the main
   assert.deepEqual(mine.at(-1)!.values!.ports, ['lan4:u*']);
 
   // Untagged -> Trunk also frees the untagged membership.
-  const trunk = buildSegmentVlanAndPortOps('cam', 40, { lan3: 'tagged' } as any, inv, 1);
+  const trunk = buildSegmentVlanAndPortOps('cam', 40, { lan3: 'tagged' } as PortModes, inv, 1);
   assert.deepEqual(trunk.find((o) => o.section === 'lan_vlan_1')!.values!.ports, ['lan1:u*', 'lan2:u*', 'lan4:u*', 'lan3:u*']);
   // Unknown management VLAN -> no guessing.
-  assert.equal(buildSegmentVlanAndPortOps('cam', 40, { lan3: 'off' } as any, inv, null).some((o) => o.section === 'lan_vlan_1'), false);
+  assert.equal(buildSegmentVlanAndPortOps('cam', 40, { lan3: 'off' } as PortModes, inv, null).some((o) => o.section === 'lan_vlan_1'), false);
 });
 
 test('ports in no VLAN at all are detected and can be returned to the main LAN; trunk-only ports are fine', () => {
@@ -263,7 +268,7 @@ test('port picker knows which wired devices sit behind each port (to warn before
   assert.deepEqual(m.lan2, [{ mac: '48:8c:78:8a:e4:79', ip: '192.168.1.2', name: 'monitored-ap' }]);
   assert.equal(m.lan3, undefined);
   assert.deepEqual(mapPortDevices({ available: false }, 'br-lan', ['lan1']), {});
-  const w = read('src/components/SegmentWizard.svelte');
+  const w = readWizard();
   assert.doesNotMatch(w, /port your browser uses is locked/, 'no false safety claim');
   assert.match(w, /These devices will lose the Main LAN/);
 });

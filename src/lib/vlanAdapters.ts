@@ -1,5 +1,6 @@
 // Switch-model detection (DSA vs swconfig vs none) and VLAN UCI adapters.
 // All ubus calls live outside this module (pure detection + op generation).
+import type { UciSection } from './schemas';
 import {
   SEG_PREFIX, segVlanSection, type PortMode, type UciOp, type VlanRowLike
 } from './segmentsModel';
@@ -14,7 +15,9 @@ export interface SwitchInventory {
   model: SwitchModel;
   bridgeDevice: string;    // DSA bridge name (usually 'br-lan')
   switchName: string;      // swconfig switch device (e.g. 'switch0')
-  cpuPort: string;         // swconfig CPU port (e.g. '0' or '6')
+  cpuPort: string;         // swconfig CPU port of the management VLAN (e.g. '0' or '6')
+  cpuPorts: string[];      // swconfig: every CPU port (multi-CPU boards); [] otherwise
+  vlanNetdev: string;      // base netdev for per-VLAN interfaces: 'br-lan' (DSA) or the CPU netdev, e.g. 'eth0' (swconfig)
   lanPorts: string[];      // physical LAN port identifiers shown in the UI
   vlanRows: VlanRow[];
   needsVlanMigration: boolean;
@@ -22,6 +25,8 @@ export interface SwitchInventory {
   mainLanDevice: string;   // current device on main LAN (e.g. 'br-lan' or 'br-lan.1')
   mainLanPorts: string[];  // physical ports on main bridge
   mgmtVlanId: number | null;
+  /** DSA: other interfaces sitting directly on the flat bridge; they move with the migration (C-50). */
+  otherBridgeIfaces?: string[];
 }
 
 const text = (v: unknown): string => (v == null ? '' : String(Array.isArray(v) ? v[0] : v));
@@ -30,7 +35,7 @@ const toArr = (v: unknown): string[] =>
 
 export interface VlanAdapter {
   readonly model: SwitchModel;
-  readVlans(networkUci: Record<string, any>): VlanRow[];
+  readVlans(networkUci: Record<string, UciSection>): VlanRow[];
   writeVlanOps(sectionId: string, vlanId: number, ports: Record<string, PortMode>, inv: SwitchInventory): UciOp[];
   deleteVlanOps(sectionId: string): UciOp[];
 }
@@ -41,7 +46,7 @@ export const DsaVlanAdapter: VlanAdapter = {
 
   readVlans(networkUci) {
     const out: VlanRow[] = [];
-    for (const [id, s] of Object.entries<any>(networkUci ?? {})) {
+    for (const [id, s] of Object.entries(networkUci ?? {})) {
       if (s?.['.type'] !== 'bridge-vlan') continue;
       const ports: Record<string, PortMode> = {};
       for (const entry of toArr(s.ports)) {
@@ -85,12 +90,12 @@ export const SwconfigVlanAdapter: VlanAdapter = {
 
   readVlans(networkUci) {
     const out: VlanRow[] = [];
-    for (const [id, s] of Object.entries<any>(networkUci ?? {})) {
+    for (const [id, s] of Object.entries(networkUci ?? {})) {
       if (s?.['.type'] !== 'switch_vlan') continue;
       const ports: Record<string, PortMode> = {};
       for (const entry of toArr(s.ports)) {
         const m = entry.match(/^(\d+)(t?)$/);
-        if (!m) continue;
+        if (!m?.[1]) continue;
         ports[m[1]] = m[2] === 't' ? 'tagged' : 'untagged';
       }
       out.push({
@@ -105,13 +110,20 @@ export const SwconfigVlanAdapter: VlanAdapter = {
   },
 
   writeVlanOps(sectionId, vlanId, ports, inv) {
-    // Always keep CPU port tagged on swconfig switch_vlan
-    const portTokens: string[] = inv.cpuPort ? [`${inv.cpuPort}t`] : [];
+    // Keep the row's own CPU tag (a WAN row may use another CPU port: C-40); a row without one
+    // gets the management VLAN's CPU port.
+    const cpuSet = new Set(inv.cpuPorts.length ? inv.cpuPorts : [inv.cpuPort]);
+    const portTokens: string[] = [];
+    let hasCpu = false;
     for (const [p, mode] of Object.entries(ports)) {
-      if (p === inv.cpuPort) continue;
-      if (mode === 'tagged') portTokens.push(`${p}t`);
-      else if (mode === 'untagged') portTokens.push(p);
+      if (mode === 'tagged') {
+        portTokens.push(`${p}t`);
+        if (cpuSet.has(p)) hasCpu = true;
+      } else if (mode === 'untagged' && !cpuSet.has(p)) {
+        portTokens.push(p);
+      }
     }
+    if (!hasCpu && inv.cpuPort) portTokens.unshift(`${inv.cpuPort}t`);
     const exists = inv.vlanRows.some((r) => r.sectionId === sectionId);
     const values = { device: inv.switchName, vlan: String(vlanId), ports: portTokens.join(' ') };
     return exists
@@ -137,11 +149,22 @@ export function getVlanAdapter(model: SwitchModel): VlanAdapter {
   return NoVlanAdapter;
 }
 
+/** The parts of luci-rpc getBoardJSON read here (untrusted: fields unchecked). */
+export interface BoardJsonShape {
+  network?: { lan?: { ports?: unknown } | null } | null;
+  switch?: Record<string, { ports?: unknown } | null> | null;
+}
+
+/** `luci getSwconfigFeatures` reply: switch ports with their CPU flag. */
+export interface SwconfigFeatures {
+  ports?: ({ cpu?: unknown; num?: unknown } | null)[] | null;
+}
+
 /** Detect DSA vs swconfig vs none from luci-rpc.getBoardJSON + UCI network. */
 export function detectSwitchInventory(
-  boardJson: any,
-  networkUci: Record<string, any>,
-  swconfigFeatures?: any
+  boardJson: BoardJsonShape | null | undefined,
+  networkUci: Record<string, UciSection>,
+  swconfigFeatures?: SwconfigFeatures | null
 ): SwitchInventory {
   const mainLanIface = 'lan';
   const lanSec = networkUci?.[mainLanIface] ?? {};
@@ -150,7 +173,7 @@ export function detectSwitchInventory(
 
   // Collect bridge device ports (DSA devices list physical ports in `config device 'br-lan'`)
   let mainLanPorts: string[] = [];
-  for (const [, s] of Object.entries<any>(networkUci ?? {})) {
+  for (const [, s] of Object.entries(networkUci ?? {})) {
     if (s?.['.type'] === 'device' && text(s.name) === bridgeDevice) {
       mainLanPorts = toArr(s.ports);
       break;
@@ -162,48 +185,78 @@ export function detectSwitchInventory(
 
   // Check swconfig first: board.json `switch` key or UCI `switch`/`switch_vlan` sections
   const boardSwitches = boardJson?.switch ? Object.keys(boardJson.switch) : [];
-  const uciSwitchSec = Object.entries<any>(networkUci ?? {}).find(([, s]) => s?.['.type'] === 'switch');
-  const uciSwitchVlans = Object.values<any>(networkUci ?? {}).some((s) => s?.['.type'] === 'switch_vlan');
+  const uciSwitchSec = Object.entries(networkUci ?? {}).find(([, s]) => s?.['.type'] === 'switch');
+  const uciSwitchVlans = Object.values(networkUci ?? {}).some((s) => s?.['.type'] === 'switch_vlan');
 
   if (boardSwitches.length || uciSwitchSec || uciSwitchVlans) {
     const switchName = boardSwitches[0] || text(uciSwitchSec?.[1]?.name) || 'switch0';
     const swVlans = SwconfigVlanAdapter.readVlans(networkUci);
-    let cpuPort = '0';
+    const cpuPorts = new Set<string>();
+    let boardCpuDev = '';
     const portsSet = new Set<string>();
+    const boardWanPorts = new Set<string>();
     const swBoard = boardJson?.switch?.[switchName];
     if (Array.isArray(swBoard?.ports)) {
       for (const p of swBoard.ports) {
-        if (p?.device) cpuPort = String(p.num ?? '0');
-        else if (p?.num != null && p?.role !== 'wan') portsSet.add(String(p.num));
+        if (p?.device) { cpuPorts.add(String(p.num ?? '0')); boardCpuDev ||= String(p.device); }
+        else if (p?.num != null && p?.role === 'wan') boardWanPorts.add(String(p.num));
+        else if (p?.num != null) portsSet.add(String(p.num));
       }
     }
     if (!portsSet.size && swconfigFeatures?.ports) {
       for (const p of swconfigFeatures.ports) {
-        if (p?.cpu) cpuPort = String(p.num ?? '0');
+        if (p?.cpu) cpuPorts.add(String(p.num ?? '0'));
         else if (p?.num != null) portsSet.add(String(p.num));
       }
     }
-    for (const vr of swVlans) {
-      for (const p of Object.keys(vr.ports)) if (p !== cpuPort) portsSet.add(p);
+    if (!cpuPorts.size) {
+      // No board data: a CPU port is tagged in every switch_vlan row.
+      const tagged = swVlans.map((r) => Object.entries(r.ports).filter(([, m]) => m === 'tagged').map(([p]) => p));
+      for (const p of tagged[0] ?? []) if (tagged.every((t) => t.includes(p))) cpuPorts.add(p);
+      if (!cpuPorts.size) cpuPorts.add('0');
     }
-    const vm = mainLanDevice.match(/\.(\d+)$/);
+
+    // The LAN's CPU VLAN netdev (C-38/C-39): legacy `lan.ifname eth0.1`, or on the 25.12 layout
+    // `lan.device br-lan` whose bridge port is `eth0.1`.
+    const vlanDevOf = (d: string) => d.match(/^(.+)\.(\d+)$/);
+    const lanVm = vlanDevOf(mainLanDevice) ?? mainLanPorts.map(vlanDevOf).find((m) => m !== null) ?? null;
+    const cpuNetdev = lanVm?.[1] || boardCpuDev || 'eth0';
+    const mgmtVlanId = lanVm?.[2] ? +lanVm[2] : null;
+
+    // WAN VLANs (C-40): rows used by `wan*` interfaces on the CPU netdev; their ports are not LAN ports.
+    const wanVids = new Set<number>();
+    for (const [name, s] of Object.entries(networkUci ?? {}) as [string, Record<string, unknown> | undefined][]) {
+      if (s?.['.type'] !== 'interface' || !/^w?wan/i.test(name)) continue;
+      const m = vlanDevOf(text(s.device || s.ifname));
+      if (m?.[1] === cpuNetdev && m[2]) wanVids.add(+m[2]);
+    }
+    const mgmtRow = swVlans.find((r) => r.vlan === mgmtVlanId);
+    const cpuPort = (mgmtRow && Object.keys(mgmtRow.ports).find((p) => cpuPorts.has(p) && mgmtRow.ports[p] === 'tagged')) || [...cpuPorts][0]!; // cpuPorts is never empty
+    for (const vr of swVlans) {
+      if (wanVids.has(vr.vlan)) continue;
+      for (const p of Object.keys(vr.ports)) if (!cpuPorts.has(p) && !boardWanPorts.has(p)) portsSet.add(p);
+    }
     return {
       model: 'swconfig',
       bridgeDevice,
       switchName,
       cpuPort,
+      cpuPorts: [...cpuPorts],
+      vlanNetdev: cpuNetdev,
       lanPorts: [...portsSet].sort((a, b) => +a - +b),
       vlanRows: swVlans,
       needsVlanMigration: false,
       mainLanIface,
       mainLanDevice,
       mainLanPorts,
-      mgmtVlanId: vm ? +vm[1] : null
+      mgmtVlanId
     };
   }
 
   // DSA detection: physical ports on bridge or existing bridge-vlan sections
-  const dsaVlans = DsaVlanAdapter.readVlans(networkUci);
+  // Only the bridge Flux writes to (C-41): rows of other bridges must not make br-lan look migrated,
+  // add their ports, or be rewritten onto br-lan.
+  const dsaVlans = DsaVlanAdapter.readVlans(networkUci).filter((r) => r.device === bridgeDevice);
   if (mainLanPorts.length || dsaVlans.length) {
     const vm = mainLanDevice.match(/\.(\d+)$/);
     // DSA VLAN filtering requires at least one `bridge-vlan` section (even if `lan.device` already ends in `.1`).
@@ -215,13 +268,19 @@ export function detectSwitchInventory(
       bridgeDevice,
       switchName: '',
       cpuPort: '',
+      cpuPorts: [],
+      vlanNetdev: bridgeDevice,
       lanPorts: [...portsSet].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
       vlanRows: dsaVlans,
       needsVlanMigration,
       mainLanIface,
       mainLanDevice,
       mainLanPorts,
-      mgmtVlanId: vm ? +vm[1] : (dsaVlans[0]?.vlan ?? null)
+      mgmtVlanId: vm?.[1] ? +vm[1] : (dsaVlans[0]?.vlan ?? null),
+      otherBridgeIfaces: (Object.entries(networkUci ?? {}) as [string, Record<string, unknown> | undefined][])
+        .filter(([id, s]) => s?.['.type'] === 'interface' && id !== mainLanIface && !id.startsWith(SEG_PREFIX)
+          && text(s.device || s.ifname) === bridgeDevice)
+        .map(([id]) => id)
     };
   }
 
@@ -230,6 +289,8 @@ export function detectSwitchInventory(
     bridgeDevice,
     switchName: '',
     cpuPort: '',
+    cpuPorts: [],
+    vlanNetdev: bridgeDevice,
     lanPorts: [],
     vlanRows: [],
     needsVlanMigration: false,
@@ -261,6 +322,10 @@ export function buildEnableVlanModeOps(inv: SwitchInventory): UciOp[] {
       section: inv.mainLanIface,
       values: { device: targetDev }
     });
+    // Anything else on the flat bridge would lose its traffic once filtering is on (C-50).
+    for (const other of inv.otherBridgeIfaces ?? []) {
+      ops.push({ op: 'set', config: 'network', section: other, values: { device: targetDev } });
+    }
   }
   return ops;
 }

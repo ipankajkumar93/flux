@@ -1,16 +1,38 @@
-import { call, callBatch, defaultUbusClient, setVolatileGatewayPassword, uciGet, uciSet, uciAdd, uciDelete, uciApply, uciApplyRollback, UbusError, type UbusClient } from './ubus';
+import { tr } from './i18n';
+import { call, callBatch, defaultUbusClient, setVolatileGatewayPassword, uciSet, uciAdd, uciDelete, uciApply, uciApplyRollback, UbusError, type UbusClient } from './ubus';
+import { execFile } from './exec';
 import { rebootingState } from './stores';
 import { applyWithVerifiedConfirm } from './confirm';
+import { editCrontab, replaceMarkedCronLines } from './services';
+import { hostnameProblem, isHostnameOrIp, isIntIn } from './validate';
+import {
+  BoardJson,
+  DeviceStatusMap,
+  FileStat,
+  InterfaceDump,
+  Timezones,
+  WirelessStatus,
+  batchReply,
+  callChecked,
+  getUciConfig,
+  getUciOption,
+  getUciSection,
+  readFileText,
+  type UciSection
+} from './schemas';
+import { errorText } from './errors';
+
+/** A UCI option, or `def` when it is not set (a list reads as its items joined, as String() did). */
+const optOr = (x: unknown, def: string): string => (x == null ? def : String(x));
 
 export interface SysCfg { id: string; hostname: string; timezone: string; zonename: string; }
 export interface TzEntry { zonename: string; timezone: string; }
 
 export async function loadSystem(client: UbusClient = defaultUbusClient): Promise<SysCfg> {
-  const r = await client.call<any>('uci', 'get', { config: 'system' });
-  const values = r?.values ?? {};
-  for (const [id, s] of Object.entries<any>(values)) {
-    if (s?.['.type'] === 'system') {
-      return { id, hostname: s.hostname ?? 'OpenWrt', timezone: s.timezone ?? 'UTC', zonename: s.zonename ?? 'UTC' };
+  const values = await getUciConfig('system', client);
+  for (const [id, s] of Object.entries(values)) {
+    if (s['.type'] === 'system') {
+      return { id, hostname: optOr(s.hostname, 'OpenWrt'), timezone: optOr(s.timezone, 'UTC'), zonename: optOr(s.zonename, 'UTC') };
     }
   }
   return { id: '@system[0]', hostname: 'OpenWrt', timezone: 'UTC', zonename: 'UTC' };
@@ -23,6 +45,10 @@ export async function saveSystem(c: SysCfg, client: UbusClient = defaultUbusClie
 
 /** Stages hostname and time zone without applying (callers batch them into one apply). */
 export async function stageSystem(c: SysCfg, client: UbusClient = defaultUbusClient): Promise<void> {
+  // Check the name only when it changes: a name set in LuCI (e.g. with '_') must not block a time-zone save.
+  const cur = await getUciSection('system', c.id, client).catch(() => null); // unreadable: validate as if new
+  const bad = cur?.hostname === c.hostname ? '' : hostnameProblem(c.hostname);
+  if (bad) throw new Error(bad);
   await client.uciSet('system', c.id, { hostname: c.hostname, timezone: c.timezone, zonename: c.zonename });
 }
 
@@ -32,12 +58,22 @@ export async function setPassword(password: string, client: UbusClient = default
 }
 
 export async function reboot(reason = 'Rebooting router…', client: UbusClient = defaultUbusClient): Promise<void> {
-  if (!client.targetIp) rebootingState.set({ active: true, startedAt: Date.now(), reason });
+  const showOverlay = () => { if (!client.targetIp) rebootingState.set({ active: true, startedAt: Date.now(), reason }); };
   try {
     // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","system","reboot",{}]}'
     await client.call('system', 'reboot', {}, { retries: 0 });
-  } catch {
-    await client.call('file', 'exec', { command: '/sbin/reboot' }, { retries: 0 });
+    showOverlay();
+    return;
+  } catch (e) {
+    // Fallback only when system.reboot itself is missing or denied (3 method not found, 4 not found, 6 denied).
+    if (e instanceof UbusError && [3, 4, 6].includes(e.code)) {
+      await execFile('/sbin/reboot', undefined, { retries: 0 }, client);
+      showOverlay();
+      return;
+    }
+    // No answer (-1) or timeout (7): the router may already be going down, so show the overlay.
+    if (e instanceof UbusError && (e.code === -1 || e.code === 7)) { showOverlay(); return; }
+    throw e; // a real refusal stays visible (no overlay was set)
   }
 }
 
@@ -69,11 +105,11 @@ export const TIMEZONES: TzEntry[] = [
 export async function loadTimezones(): Promise<TzEntry[]> {
   try {
     // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","luci","getTimezones",{}]}'
-    const r = await call<Record<string, any>>('luci', 'getTimezones', {}, { retries: 0 });
+    const r = await callChecked(Timezones, 'luci', 'getTimezones', {}, { retries: 0 });
     const list: TzEntry[] = [];
-    for (const [zn, info] of Object.entries<any>(r ?? {})) {
-      if (info && typeof info === 'object' && info.tzstring) {
-        list.push({ zonename: zn, timezone: String(info.tzstring) });
+    for (const [zn, info] of Object.entries(r)) {
+      if (info.tzstring) {
+        list.push({ zonename: zn, timezone: info.tzstring });
       }
     }
     if (list.length > 5) {
@@ -127,13 +163,14 @@ export async function syncTimeWithBrowser(client: UbusClient = defaultUbusClient
 }
 
 export async function loadNtp(client: UbusClient = defaultUbusClient): Promise<{ enabled: boolean; servers: string[] }> {
-  const r = await client.uciGet('system', 'ntp').catch(() => ({ values: {} }));
-  const v = (r as any)?.values ?? {};
+  const v: UciSection = await getUciSection('system', 'ntp', client).catch(() => ({}));
   const servers = Array.isArray(v.server) ? v.server.map(String) : v.server ? String(v.server).split(/\s+/) : [];
   return { enabled: v.enabled !== '0', servers };
 }
 
 export async function saveNtp(enabled: boolean, servers: string[]): Promise<void> {
+  const bad = servers.find((v) => !isHostnameOrIp(v));
+  if (bad !== undefined) throw new Error(tr('system.isNotAValidNtp', '"{bad}" is not a valid NTP server name or address.', { bad }));
   await uciSet('system', 'ntp', { enabled: enabled ? '1' : '0', server: servers });
   await uciApply();
 }
@@ -150,20 +187,19 @@ export interface SshCfg {
 
 export async function loadSsh(): Promise<SshCfg> {
   try {
-    const r = await uciGet('dropbear');
-    const values = (r as any)?.values ?? {};
-    let id = '@dropbear[0]', s: any = {};
-    for (const [k, v] of Object.entries<any>(values)) {
-      if (v?.['.type'] === 'dropbear') { id = k; s = v; break; }
+    const values = await getUciConfig('dropbear');
+    let id = '@dropbear[0]', s: UciSection = {};
+    for (const [k, v] of Object.entries(values)) {
+      if (v['.type'] === 'dropbear') { id = k; s = v; break; }
     }
-    const keysRes = await call<any>('file', 'read', { path: '/etc/dropbear/authorized_keys' }).catch(() => ({ data: '' }));
+    const keys = await readFileText('/etc/dropbear/authorized_keys').catch(() => '');
     return {
       id,
       installed: true,
-      port: String(s.Port ?? '22'),
+      port: optOr(s.Port, '22'),
       passwordAuth: s.PasswordAuth !== 'off' && s.PasswordAuth !== '0',
       rootPasswordAuth: s.RootPasswordAuth !== 'off' && s.RootPasswordAuth !== '0',
-      keys: String(keysRes?.data ?? '')
+      keys
     };
   } catch {
     return { id: '', installed: false, port: '22', passwordAuth: true, rootPasswordAuth: true, keys: '' };
@@ -188,29 +224,31 @@ export function sshLockoutProblem(c: Pick<SshCfg, 'passwordAuth' | 'rootPassword
 export async function saveSsh(c: SshCfg): Promise<void> {
   const problem = sshLockoutProblem(c);
   if (problem) throw new Error(problem);
+  const port = c.port.trim() || '22';
+  if (!isIntIn(port, 1, 65535)) throw new Error(tr('system.sshPortMustBeBetween', 'SSH port must be between 1 and 65535.'));
   // Keys first: password login is only switched off once the keys that replace it are on disk.
   try {
     await call('file', 'write', { path: '/etc/dropbear/authorized_keys', data: c.keys, mode: 0o600 });
-  } catch (e: any) {
-    throw new Error(`Could not write the SSH keys (${e?.message || 'router error'}); nothing was changed.`);
+  } catch (e) {
+    throw Object.assign(new Error(tr('system.couldNotWriteTheSsh', 'Could not write the SSH keys ({v}); nothing was changed.', { v: errorText(e, tr('system.routerError', 'router error')) })), { cause: e });
   }
   await uciSet('dropbear', c.id, {
-    Port: c.port.trim() || '22',
+    Port: port,
     PasswordAuth: c.passwordAuth ? 'on' : 'off',
     RootPasswordAuth: c.rootPasswordAuth ? 'on' : 'off'
   });
-  await uciApply();
+  // Rollback-protected (C-76): a bad port/auth change reverts by itself if the router stops answering.
+  await applyWithVerifiedConfirm({ configs: ['dropbear'] });
   try {
     await call('rc', 'init', { name: 'dropbear', action: 'restart' });
-  } catch (e: any) {
-    throw new Error(`Settings saved, but the SSH server did not restart (${e?.message || 'router error'}). The new settings apply after its next restart.`);
+  } catch (e) {
+    throw Object.assign(new Error(tr('system.settingsSavedButTheSsh', 'Settings saved, but the SSH server did not restart ({v}). The new settings apply after its next restart.', { v: errorText(e, tr('system.routerError', 'router error')) })), { cause: e });
   }
 }
 
 // ---- HTTPS redirect (uhttpd) & LEDs ----------------------------------------
 export async function loadHttpsRedirect(): Promise<boolean> {
-  const r = await uciGet('uhttpd', 'main', 'redirect_https').catch(() => null);
-  return (r as any)?.value === '1';
+  return (await getUciOption('uhttpd', 'main', 'redirect_https').catch(() => null)) === '1';
 }
 
 /**
@@ -219,12 +257,12 @@ export async function loadHttpsRedirect(): Promise<boolean> {
  * (any libustream-* variant ships /lib/libustream-ssl.so) must be installed.
  */
 export async function httpsRedirectProblem(client: UbusClient = defaultUbusClient): Promise<string> {
-  const r = await client.call<any>('uci', 'get', { config: 'uhttpd', section: 'main', option: 'listen_https' }).catch(() => null);
-  const listen = ([] as unknown[]).concat(r?.value ?? []).filter((v) => String(v ?? '').trim());
+  const value = await getUciOption('uhttpd', 'main', 'listen_https', client).catch(() => null);
+  const listen = ([] as unknown[]).concat(value ?? []).filter((v) => String(v ?? '').trim());
   if (!listen.length) {
     return 'uhttpd has no HTTPS listener (uhttpd.main.listen_https is empty). Install flux-full or configure HTTPS first.';
   }
-  const tls = await client.call<any>('file', 'stat', { path: '/lib/libustream-ssl.so' }, { retries: 0 }).catch(() => null);
+  const tls = await callChecked(FileStat, 'file', 'stat', { path: '/lib/libustream-ssl.so' }, { retries: 0 }, client).catch(() => null);
   if (!tls || !(tls.type || tls.size != null || tls.inode != null)) {
     return 'No TLS library is installed (/lib/libustream-ssl.so is missing), so uhttpd cannot serve HTTPS.';
   }
@@ -242,7 +280,7 @@ export async function setHttpsRedirect(on: boolean): Promise<void> {
   }
   await uciSet('uhttpd', 'main', { redirect_https: on ? '1' : '0' });
   await uciApplyRollback(120);
-  await call('file', 'exec', { command: '/etc/init.d/uhttpd', params: ['reload'] }).catch(() => {});
+  await execFile('/etc/init.d/uhttpd', ['reload']).catch(() => {});
 }
 
 export type NetdevMode =
@@ -290,8 +328,8 @@ export interface SysfsLedInfo {
   sysfs: string;
   activeTrigger: string;
   triggers: { value: string; label: string }[];
-  brightness?: number;
-  maxBrightness?: number;
+  brightness?: number | undefined;
+  maxBrightness?: number | undefined;
 }
 
 export const LED_TRIGGERS = [
@@ -356,7 +394,7 @@ export function buildLedTriggerOptions(sysfsTriggers: string[], current = ''): {
 /** Normalize `ubus call luci getLEDs` output across modern rpcd-mod-luci (`{ [sysfs]: {...} }`) and legacy `{ leds: [...] }`. */
 export function parseLuciGetLeds(raw: unknown): SysfsLedInfo[] {
   if (!raw || typeof raw !== 'object') return [];
-  const obj = raw as Record<string, any>;
+  const obj = raw as Record<string, unknown>;
   const out: SysfsLedInfo[] = [];
 
   if (Array.isArray(obj.leds)) {
@@ -374,8 +412,9 @@ export function parseLuciGetLeds(raw: unknown): SysfsLedInfo[] {
       });
     }
   } else {
-    for (const [sysfs, info] of Object.entries<any>(obj)) {
-      if (!info || typeof info !== 'object' || !SYSFS_LED_RE.test(sysfs)) continue;
+    for (const [sysfs, value] of Object.entries(obj)) {
+      if (!value || typeof value !== 'object' || !SYSFS_LED_RE.test(sysfs)) continue;
+      const info = value as Record<string, unknown>;
       const trigs = Array.isArray(info.triggers) ? info.triggers.map(String).filter(Boolean) : [];
       const active = String(info.active_trigger ?? info.trigger ?? '');
       out.push({
@@ -395,8 +434,7 @@ export function parseLuciGetLeds(raw: unknown): SysfsLedInfo[] {
 export async function loadHardwareLeds(): Promise<SysfsLedInfo[]> {
   try {
     // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","luci","getLEDs",{}]}'
-    const res = await call<any>('luci', 'getLEDs', {}, { retries: 0 });
-    return parseLuciGetLeds(res);
+    return parseLuciGetLeds(await call<unknown>('luci', 'getLEDs', {}, { retries: 0 }));
   } catch {
     return [];
   }
@@ -404,14 +442,12 @@ export async function loadHardwareLeds(): Promise<SysfsLedInfo[]> {
 
 export async function loadLedSysfsHints(): Promise<{ name: string; sysfs: string }[]> {
   try {
-    const b = await call<any>('luci-rpc', 'getBoardJSON', {}, { retries: 0 });
-    const ledObj = b?.led;
-    if (!ledObj || typeof ledObj !== 'object') return [];
+    const b = await callChecked(BoardJson, 'luci-rpc', 'getBoardJSON', {}, { retries: 0 });
     const out: { name: string; sysfs: string }[] = [];
-    for (const [k, v] of Object.entries<any>(ledObj)) {
-      const sysfs = String(v?.sysfs ?? '').trim();
+    for (const [k, v] of Object.entries(b.led)) {
+      const sysfs = (v.sysfs ?? '').trim();
       if (!sysfs || !SYSFS_LED_RE.test(sysfs)) continue;
-      out.push({ name: String(v?.name || k), sysfs });
+      out.push({ name: v.name || k, sysfs });
     }
     return out;
   } catch {
@@ -443,15 +479,43 @@ function toNetList(v: unknown): string[] {
   return [];
 }
 
+// Router JSON read by buildLedNetDevices. Every field is optional and unknown until checked:
+// these come from network.device status, network.interface dump, network.wireless status,
+// uci wireless and luci-rpc getNetworkDevices/getWirelessDevices.
+interface NetDev {
+  [field: string]: unknown;
+  type?: unknown;
+  devtype?: unknown;
+  conduit?: unknown;
+  parent?: unknown;
+  bridge?: unknown;
+  'bridge-members'?: unknown;
+  networks?: unknown;
+  wireless?: unknown;
+  iwinfo?: { mode?: unknown; ssid?: unknown };
+}
+interface WifiTreeIface {
+  ifname?: unknown;
+  section?: unknown;
+  config?: { ifname?: unknown; mode?: unknown; ssid?: unknown; network?: unknown };
+  iwinfo?: { mode?: unknown; ssid?: unknown };
+}
+type WifiTree = Record<string, { interfaces?: WifiTreeIface[] } | null | undefined>;
+type UciWifiSection = { mode?: unknown; ssid?: unknown; network?: unknown };
+/** A plain object from unvalidated router JSON, typed as the optional-unknown shape T; else undefined. */
+const objOf = <T>(v: unknown): T | undefined => (v && typeof v === 'object' && !Array.isArray(v) ? (v as T) : undefined);
+
 /** Build LuCI-style netdev device options (e.g. `Wireless Network: Master "SSID" (lan)`, `Bridge: "br-lan" (lan)`). */
 export function buildLedNetDevices(
-  devStatus: Record<string, any> = {},
-  ifaceDump: { interface?: any[] } = {},
-  wifiStatus: Record<string, any> = {},
-  uciWireless: Record<string, any> = {},
-  luciNetDevices: Record<string, any> = {},
-  luciWireless: Record<string, any> = {}
+  devStatus: Record<string, NetDev | undefined> = {},
+  ifaceDump: { interface?: Array<{ interface?: unknown; l3_device?: unknown; device?: unknown }> } = {},
+  wifiStatus: WifiTree = {},
+  uciWireless: Record<string, unknown> = {},
+  luciNetDevicesRaw: Record<string, unknown> = {},
+  luciWireless: Record<string, unknown> = {}
 ): LedNetDeviceOption[] {
+  const luciNetDevices: Record<string, NetDev | undefined> = {};
+  for (const [k, v] of Object.entries(luciNetDevicesRaw ?? {})) luciNetDevices[k] = objOf<NetDev>(v);
   const ifacesByDev = new Map<string, string[]>();
   const addIfaceDev = (dev: string, ifcName: string) => {
     if (!dev || dev === 'lo' || !ifcName || ifcName === 'loopback') return;
@@ -466,21 +530,23 @@ export function buildLedNetDevices(
     addIfaceDev(String(ifc?.l3_device ?? '').trim(), ifcName);
     addIfaceDev(String(ifc?.device ?? '').trim(), ifcName);
   }
-  for (const [devName, ldev] of Object.entries<any>(luciNetDevices ?? {})) {
+  for (const [devName, ldev] of Object.entries(luciNetDevices ?? {})) {
     for (const netName of toNetList(ldev?.networks)) addIfaceDev(devName, netName);
   }
 
   const wifiByIfname = new Map<string, { mode: string; ssid: string; networks: string[] }>();
-  const ingestWifiTree = (tree: Record<string, any>) => {
-    for (const radio of Object.values<any>(tree ?? {})) {
-      if (!radio || typeof radio !== 'object') continue;
-      for (const iface of radio.interfaces ?? []) {
+  const ingestWifiTree = (tree: Record<string, unknown>) => {
+    for (const raw of Object.values(tree ?? {})) {
+      const radio = objOf<{ interfaces?: unknown }>(raw);
+      if (!radio || !Array.isArray(radio.interfaces)) continue;
+      for (const item of radio.interfaces) {
+        const iface = objOf<WifiTreeIface>(item);
         const ifname = String(iface?.ifname || iface?.config?.ifname || '').trim();
         if (!ifname) continue;
         const secName = String(iface?.section ?? '').trim();
-        const uciSec = secName ? uciWireless?.[secName] : undefined;
-        const cfg = iface?.config ?? {};
-        const iw = iface?.iwinfo ?? {};
+        const uciSec = secName ? objOf<UciWifiSection>(uciWireless?.[secName]) : undefined;
+        const cfg = objOf<NonNullable<WifiTreeIface['config']>>(iface?.config) ?? {};
+        const iw = objOf<NonNullable<WifiTreeIface['iwinfo']>>(iface?.iwinfo) ?? {};
         const prev = wifiByIfname.get(ifname);
         const rawMode = iw.mode || cfg.mode || uciSec?.mode || '';
         const mode = rawMode ? formatWifiModeLabel(rawMode) : (prev?.mode ?? 'Master');
@@ -497,7 +563,7 @@ export function buildLedNetDevices(
   ingestWifiTree(luciWireless);
   ingestWifiTree(wifiStatus);
 
-  for (const [devName, ldev] of Object.entries<any>(luciNetDevices ?? {})) {
+  for (const [devName, ldev] of Object.entries(luciNetDevices ?? {})) {
     if (!ldev?.wireless && !ldev?.iwinfo?.ssid) continue;
     const prev = wifiByIfname.get(devName);
     const iw = ldev?.iwinfo ?? {};
@@ -510,7 +576,7 @@ export function buildLedNetDevices(
 
   const conduits = new Set<string>();
   let hasDsaPort = false;
-  for (const [devName, d] of Object.entries<any>(devStatus ?? {})) {
+  for (const [devName, d] of Object.entries(devStatus ?? {})) {
     const ld = luciNetDevices?.[devName];
     const devtype = d?.devtype ?? ld?.devtype;
     if (devtype === 'dsa') {
@@ -519,7 +585,7 @@ export function buildLedNetDevices(
       if (typeof conduit === 'string' && conduit) conduits.add(conduit);
     }
   }
-  for (const ld of Object.values<any>(luciNetDevices ?? {})) {
+  for (const ld of Object.values(luciNetDevices ?? {})) {
     if (ld?.devtype === 'dsa') {
       hasDsaPort = true;
       const conduit = ld?.conduit ?? ld?.parent;
@@ -527,7 +593,7 @@ export function buildLedNetDevices(
     }
   }
   if (hasDsaPort) {
-    for (const [name, d] of Object.entries<any>(devStatus ?? {})) {
+    for (const [name, d] of Object.entries(devStatus ?? {})) {
       const ld = luciNetDevices?.[name];
       const isBridge = d?.type === 'bridge' || d?.devtype === 'bridge' || Array.isArray(d?.['bridge-members']) || Boolean(ld?.bridge);
       if (/^eth\d+$/.test(name) && !isBridge && !name.includes('.') && !ifacesByDev.has(name)) {
@@ -594,6 +660,9 @@ export function buildLedNetDevices(
   return out.map(({ value, label, kind }) => ({ value, label, kind }));
 }
 
+const plainOrEmpty = (x: unknown): Record<string, unknown> =>
+  x && typeof x === 'object' && !Array.isArray(x) ? (x as Record<string, unknown>) : {};
+
 export async function loadLedNetDevices(): Promise<LedNetDeviceOption[]> {
   try {
     const res = await callBatch([
@@ -603,17 +672,18 @@ export async function loadLedNetDevices(): Promise<LedNetDeviceOption[]> {
       { object: 'luci-rpc', method: 'getNetworkDevices', params: {} },
       { object: 'luci-rpc', method: 'getWirelessDevices', params: {} }
     ]);
-    const devStatus = res[0]?.ok ? (res[0].data as Record<string, any>) : {};
-    const ifaceDump = res[1]?.ok ? (res[1].data as { interface?: any[] }) : {};
-    const wifiStatus = res[2]?.ok ? (res[2].data as Record<string, any>) : {};
-    const luciNetDevices = res[3]?.ok ? (res[3].data as Record<string, any>) : {};
-    const luciWireless = res[4]?.ok ? (res[4].data as Record<string, any>) : {};
+    // A failed or malformed entry reads as "no data". The two luci-rpc trees stay raw: buildLedNetDevices
+    // checks every field it reads from them.
+    const devStatus = batchReply(res[0], DeviceStatusMap, 'network.device.status') ?? {};
+    const ifaceDump = batchReply(res[1], InterfaceDump, 'network.interface.dump') ?? { interface: [] };
+    const wifiStatus = batchReply(res[2], WirelessStatus, 'network.wireless.status') ?? {};
+    const luciNetDevices = plainOrEmpty(res[3]?.ok ? res[3].data : null);
+    const luciWireless = plainOrEmpty(res[4]?.ok ? res[4].data : null);
 
     let opts = buildLedNetDevices(devStatus, ifaceDump, wifiStatus, {}, luciNetDevices, luciWireless);
     const hasMissingSsid = opts.some((o) => o.kind === 'wifi' && o.label.includes(`"${o.value}"`));
     if (hasMissingSsid || !Object.keys(luciWireless).length) {
-      const uciW = await uciGet('wireless').catch(() => ({ values: {} }));
-      const uciValues = (uciW as any)?.values ?? {};
+      const uciValues = await getUciConfig('wireless').catch(() => ({}));
       if (Object.keys(uciValues).length) {
         opts = buildLedNetDevices(devStatus, ifaceDump, wifiStatus, uciValues, luciNetDevices, luciWireless);
       }
@@ -626,14 +696,13 @@ export async function loadLedNetDevices(): Promise<LedNetDeviceOption[]> {
 
 export async function loadLeds(): Promise<LedCfg[]> {
   const [r, hwLeds] = await Promise.all([
-    uciGet('system').catch(() => ({ values: {} })),
+    getUciConfig('system').catch(() => ({}) as Record<string, UciSection>),
     loadHardwareLeds()
   ]);
   const hwMap = new Map(hwLeds.map((h) => [h.sysfs, h]));
-  const values = (r as any)?.values ?? {};
   const entries: LedCfg[] = [];
-  for (const [id, s] of Object.entries<any>(values)) {
-    if (s?.['.type'] === 'led') {
+  for (const [id, s] of Object.entries(r)) {
+    if (s['.type'] === 'led') {
       const sysfs = String(s.sysfs || '');
       const trigger = String(s.trigger || 'default-on');
       const hw = hwMap.get(sysfs);
@@ -673,7 +742,7 @@ function buildLedUciValues(led: Omit<LedCfg, 'id' | 'triggers'>): Record<string,
   const trigger = led.trigger.trim() || 'default-on';
   const sysfs = led.sysfs.trim();
   if (sysfs && !SYSFS_LED_RE.test(sysfs)) {
-    throw new Error('Sysfs LED name may only contain letters, numbers, :, ., _, and -.');
+    throw new Error(tr('system.sysfsLedNameMayOnly', 'Sysfs LED name may only contain letters, numbers, :, ., _, and -.'));
   }
   const vals: Record<string, unknown> = {
     name: led.name.trim() || sysfs || 'LED',
@@ -716,12 +785,14 @@ export async function saveLed(led: LedCfg): Promise<void> {
     await uciDelete('system', led.id, 'delayon').catch(() => {});
     await uciDelete('system', led.id, 'delayoff').catch(() => {});
   }
+  await uciDelete('system', led.id, LED_PREV_TRIGGER);
+  await uciDelete('system', led.id, LED_PREV_DEFAULT);
   await uciApply();
   await restartLedService();
 }
 
 export async function addLed(led: Omit<LedCfg, 'id' | 'triggers'>): Promise<string> {
-  if (!led.sysfs.trim()) throw new Error('Enter a sysfs LED name (e.g. green:wan).');
+  if (!led.sysfs.trim()) throw new Error(tr('system.enterASysfsLedName', 'Enter a sysfs LED name (e.g. green:wan).'));
   const vals = buildLedUciValues(led);
   const res = await uciAdd('system', 'led', undefined, vals);
   await uciApply();
@@ -735,12 +806,34 @@ export async function deleteLed(id: string): Promise<void> {
   await restartLedService();
 }
 
+// Night mode remembers each LED's trigger in these options so turning the LEDs back on restores it.
+const LED_PREV_TRIGGER = 'flux_prev_trigger';
+const LED_PREV_DEFAULT = 'flux_prev_default';
+
 export async function setAllLeds(on: boolean): Promise<void> {
-  const leds = await loadLeds();
-  for (const l of leds) {
-    await uciSet('system', l.id, { trigger: on ? 'default-on' : 'none', default: on ? '1' : '0' });
+  const values = await getUciConfig('system').catch(() => ({}) as Record<string, UciSection>);
+  let changed = false;
+  for (const [id, s] of Object.entries(values)) {
+    if (s['.type'] !== 'led') continue;
+    const trigger = String(s.trigger || 'default-on');
+    if (on) {
+      const prev = String(s[LED_PREV_TRIGGER] ?? '');
+      if (prev) {
+        await uciSet('system', id, { trigger: prev, default: s[LED_PREV_DEFAULT] === '0' ? '0' : '1' });
+        await uciDelete('system', id, LED_PREV_TRIGGER);
+        await uciDelete('system', id, LED_PREV_DEFAULT);
+      } else {
+        await uciSet('system', id, { trigger: 'default-on', default: '1' }); // nothing remembered (older night mode)
+      }
+    } else {
+      if (trigger !== 'none' && !s[LED_PREV_TRIGGER]) {
+        await uciSet('system', id, { [LED_PREV_TRIGGER]: trigger, [LED_PREV_DEFAULT]: s.default === '0' ? '0' : '1' });
+      }
+      await uciSet('system', id, { trigger: 'none', default: '0' });
+    }
+    changed = true;
   }
-  if (leds.length) {
+  if (changed) {
     await uciApply();
     await restartLedService();
   }
@@ -759,8 +852,7 @@ export interface RebootSchedule {
 
 async function readCron(): Promise<string> {
   try {
-    const r = await call<any>('file', 'read', { path: CRON_PATH });
-    return typeof r?.data === 'string' ? r.data : '';
+    return await readFileText(CRON_PATH);
   } catch (e) {
     if (e instanceof UbusError && e.code === 4) return '';
     throw e;
@@ -773,30 +865,27 @@ export async function loadRebootSchedule(): Promise<RebootSchedule> {
   if (!line) return def;
   const m = line.trim().match(/^(\d+)\s+(\d+)\s+\S+\s+\S+\s+(\S+)/);
   if (!m) return { ...def, enabled: true };
-  return { enabled: true, minute: +m[1], hour: +m[2], day: m[3] };
+  return { enabled: true, minute: +m[1]!, hour: +m[2]!, day: m[3]! }; // all three groups are mandatory in the regex above
 }
 
 export async function saveRebootSchedule(s: RebootSchedule): Promise<void> {
-  const kept = (await readCron())
-    .split('\n')
-    .filter((l) => l.trim() && !l.includes(CRON_MARK));
+  const lines: string[] = [];
   if (s.enabled) {
     const min = Math.min(59, Math.max(0, Math.trunc(Number(s.minute) || 0)));
     const hr = Math.min(23, Math.max(0, Math.trunc(Number(s.hour) || 0)));
     const dow = /^[0-6]$/.test(String(s.day)) ? String(s.day) : '*';
-    kept.push(`${min} ${hr} * * ${dow} /sbin/reboot ${CRON_MARK}`);
+    lines.push(`${min} ${hr} * * ${dow} /sbin/reboot ${CRON_MARK}`);
   }
-  await call('file', 'write', { path: CRON_PATH, data: kept.join('\n') + '\n', mode: 0o600 });
-  await call('file', 'exec', { command: '/etc/init.d/cron', params: ['enable'] }).catch(() => {});
-  await call('file', 'exec', { command: '/etc/init.d/cron', params: ['restart'] }).catch(() => {});
+  // Shared crontab writer (C-79): one re-read, only the marker line changes.
+  await editCrontab((cur) => replaceMarkedCronLines(cur, [CRON_MARK], lines));
 }
 
 // ---- Default page: make http://router/ open Flux ----------------------
 const HOME = 'flux-home.html';
 
 async function indexPages(): Promise<string[]> {
-  const r = await call<any>('uci', 'get', { config: 'uhttpd', section: 'main', option: 'index_page' }).catch(() => null);
-  return ([] as string[]).concat(r?.value ?? []);
+  const value = await getUciOption('uhttpd', 'main', 'index_page').catch(() => null);
+  return ([] as unknown[]).concat(value ?? []).map(String);
 }
 
 export async function loadDefaultPage(): Promise<boolean> {
@@ -812,5 +901,5 @@ export async function setDefaultPage(on: boolean): Promise<void> {
     await uciDelete('uhttpd', 'main', 'index_page').catch(() => {});
   }
   await applyWithVerifiedConfirm({ configs: ['uhttpd'] });
-  await call('file', 'exec', { command: '/etc/init.d/uhttpd', params: ['reload'] }).catch(() => {});
+  await execFile('/etc/init.d/uhttpd', ['reload']).catch(() => {});
 }

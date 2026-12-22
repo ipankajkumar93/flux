@@ -25,8 +25,7 @@ test('net.ts reads OpenWrt 25.12 board, sysinfo, WAN, clients (with iwinfo fallb
     files: {
       '/proc/net/arp': 'IP address       HW type     Flags       HW address            Mask     Device\n192.168.1.50     0x1         0x2         aa:bb:cc:dd:ee:01     *        br-lan\n192.168.1.99     0x1         0x0         00:00:00:00:00:00     *        br-lan\n',
       '/proc/sys/net/netfilter/nf_conntrack_count': '412\n',
-      '/proc/sys/net/netfilter/nf_conntrack_max': '16384\n',
-      '/sys/class/thermal/thermal_zone0/temp': '48500\n'
+      '/proc/sys/net/netfilter/nf_conntrack_max': '16384\n'
     },
     handlers: {
       'file.read': (p) => {
@@ -35,8 +34,9 @@ test('net.ts reads OpenWrt 25.12 board, sysinfo, WAN, clients (with iwinfo fallb
           // First sample vs second sample -> 25% CPU busy
           return { data: statCalls === 1 ? 'cpu  100 0 0 300 0 0 0 0\n' : 'cpu  125 0 0 375 0 0 0 0\n' };
         }
-        return undefined as any;
+        return undefined;
       },
+      'flux.monitor.thermal': () => ({ sensors: [{ kind: 'thermal', id: 'thermal_zone0', label: 'cpu', milliC: 48500 }] }),
       'system.board': () => ({
         model: 'JioRouter AX6000 JIDU6101',
         board_name: 'jio,jidu6101',
@@ -197,8 +197,9 @@ test('lan.ts manages LAN IP/DHCP, DNS records, leases, DSA bridge-vlans, static 
 
     await saveLan({ ...lan, dhcpDnsOption: '' });
     assert.equal(router.uci.dhcp.lan.dhcp_option, undefined);
-    assert.equal(router.uci.dhcp.lan.ra, 'server');
-    assert.equal(router.uci.dhcp.lan.dhcpv6, 'server');
+    // C-02: DHCP was not switched, so the IPv6 RA/DHCPv6 mode is left as it was (unset here).
+    assert.equal(router.uci.dhcp.lan.ra, undefined);
+    assert.equal(router.uci.dhcp.lan.dhcpv6, undefined);
 
     await saveLan({ ...lan, dhcp: false });
     assert.equal(router.uci.dhcp.lan.ignore, '1');
@@ -224,7 +225,8 @@ test('lan.ts manages LAN IP/DHCP, DNS records, leases, DSA bridge-vlans, static 
     const dr = await loadDnsAndRecords();
     assert.equal(dr.dns.domain, 'lan');
     await saveDnsCfg({ ...dr.dns, servers: ['1.1.1.1'] });
-    assert.equal(router.uci.dhcp['@dnsmasq[0]'].noresolv, '1');
+    // C-11: the loaded noresolv is kept (it used to be forced on, dropping the ISP DNS fallback).
+    assert.equal(router.uci.dhcp['@dnsmasq[0]'].noresolv, dr.dns.noresolv ? '1' : '0');
 
     await addLocalDomain('nas.lan', '192.168.1.50');
     await addLocalCname('plex.lan', 'nas.lan');
@@ -239,8 +241,10 @@ test('lan.ts manages LAN IP/DHCP, DNS records, leases, DSA bridge-vlans, static 
     assert.equal((await loadInterfaces())[0].name, 'lan');
 
     await assert.rejects(() => interfaceAction('bad iface name!', 'up'), /Invalid interface/);
-    await interfaceAction('lan', 'restart');
-    assert.ok(router.calls.some((c) => c.object === 'network.interface.lan' && c.method === 'up'));
+    // S-25: the session arrives through lan (192.168.1.1), so a restart is refused and a stop needs consent.
+    await assert.rejects(() => interfaceAction('lan', 'restart'), /connected through/);
+    await interfaceAction('lan', 'down', { confirmedLosingAccess: true });
+    assert.ok(router.calls.some((c) => c.object === 'network.interface.lan' && c.method === 'down'));
   } finally {
     router.restore();
   }
@@ -569,7 +573,7 @@ test('addStaticRoute stores the network address the kernel actually installs', a
   try {
     const stored = await addStaticRoute({ iface: 'lan', target: '10.20.0.5', netmask: '255.255.255.0', gateway: '192.168.1.2' });
     assert.equal(stored, '10.20.0.0');
-    const r = Object.values<any>(router.uci.network).find((x) => x['.type'] === 'route');
+    const r = Object.values(router.uci.network ?? {}).find((x) => x['.type'] === 'route');
     assert.equal(r.target, '10.20.0.0');
   } finally {
     router.restore();

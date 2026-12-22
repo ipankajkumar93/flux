@@ -1,5 +1,7 @@
 // Pure client discovery, topology scoping, and ARP/hint filtering helpers.
 // Kept free of store/ubus imports so unit tests run directly under Node.
+// (Type-only import below: erased at build time.)
+import type { DeviceStatus, InterfaceStatus, UciSection } from './schemas';
 
 export type DeviceKind =
   | 'd-phone' | 'd-laptop' | 'd-desktop' | 'd-tv' | 'd-game'
@@ -15,8 +17,8 @@ export interface Client {
   kind: DeviceKind;
   band: Band;
   signal: number;
-  signalDbm?: number;
-  ifname?: string;
+  signalDbm?: number | undefined;
+  ifname?: string | undefined;
 }
 
 export interface ArpEntry {
@@ -28,7 +30,7 @@ export interface ArpEntry {
 export interface WirelessAssocEntry {
   band: Band;
   signal: number;
-  signalDbm?: number;
+  signalDbm?: number | undefined;
   ifname: string;
 }
 
@@ -47,8 +49,8 @@ export interface KernelNeighbor {
 export interface KernelFdbEntry {
   mac: string;
   dev: string;
-  master?: string;
-  local?: boolean;
+  master?: string | undefined;
+  local?: boolean | undefined;
 }
 
 export interface KernelClientsData {
@@ -112,6 +114,18 @@ function inSubnets(ip: string, subnets: Ipv4Subnet[]): boolean {
   return subnets.some((s) => ((addr & s.mask) >>> 0) === s.net);
 }
 
+/**
+ * Pick one display IPv6 address: routable before link-local (fe80::/10). Strips the `/prefix`
+ * that luci-rpc getDHCPLeases appends to `ip6addrs` entries. Returns '' when none is usable.
+ */
+export function pickIpv6(addrs: unknown[]): string {
+  const clean = addrs
+    .filter((a): a is string => typeof a === 'string')
+    .map((a) => a.split('/')[0]!.trim())
+    .filter((a) => a.includes(':') && a !== '::');
+  return clean.find((a) => !/^fe[89ab]/i.test(a)) ?? clean[0] ?? '';
+}
+
 /** Strip OpenWrt's local dnsmasq search domain (e.g. `.lan`) from host hint names. */
 export function stripLocalDomain(name: string, domain = 'lan'): string {
   const trimmed = name.trim();
@@ -132,6 +146,7 @@ export function parseArpTable(text: string): ArpEntry[] {
     const cols = line.trim().split(/\s+/);
     if (cols.length < 4) continue;
     const [ip, , flags, mac, , dev = ''] = cols;
+    if (ip === undefined || mac === undefined) continue; // unreachable: cols.length >= 4
     // flags 0x0 = incomplete ARP entry
     if (flags === '0x0' || !MAC_RE.test(mac) || mac === '00:00:00:00:00:00') continue;
     if (dev === 'lo') continue;
@@ -145,9 +160,9 @@ export function parseArpTable(text: string): ArpEntry[] {
  * from OpenWrt runtime state without hardcoding board or interface names.
  */
 export function buildTopologyScope(input: {
-  devStatus?: Record<string, any> | null;
-  ifaceDump?: { interface?: any[] } | null;
-  firewallValues?: Record<string, any> | null;
+  devStatus?: Record<string, DeviceStatus> | null;
+  ifaceDump?: { interface?: InterfaceStatus[] } | null;
+  firewallValues?: Record<string, UciSection> | null;
   staIfaces?: string[];
   wifiIfaces?: string[];
 }): TopologyScope {
@@ -160,7 +175,7 @@ export function buildTopologyScope(input: {
   const upstreamSubnets: Ipv4Subnet[] = [];
   const lanSubnets: Ipv4Subnet[] = [];
 
-  for (const [devName, dev] of Object.entries<any>(input.devStatus ?? {})) {
+  for (const [devName, dev] of Object.entries(input.devStatus ?? {})) {
     const m = typeof dev?.macaddr === 'string' ? dev.macaddr.trim() : '';
     if (m && MAC_RE.test(m)) selfMacs.add(m.toUpperCase());
     if (dev?.type === 'bridge' || Array.isArray(dev?.['bridge-members'])) {
@@ -170,7 +185,7 @@ export function buildTopologyScope(input: {
 
   const wanZoneIfaces = new Set<string>();
   const lanZoneIfaces = new Set<string>();
-  for (const s of Object.values<any>(input.firewallValues ?? {})) {
+  for (const s of Object.values(input.firewallValues ?? {})) {
     if (s?.['.type'] !== 'zone') continue;
     const zoneName = String(s.name ?? '').toLowerCase();
     const nets = Array.isArray(s.network) ? s.network : s.network ? [s.network] : [];
@@ -198,7 +213,7 @@ export function buildTopologyScope(input: {
     const dev = String(iface?.device ?? '');
     const hasDefaultRoute =
       Array.isArray(iface?.route) &&
-      iface.route.some((r: any) => r?.target === '0.0.0.0' || r?.target === '::');
+      iface.route.some((r: { target?: unknown } | null) => r?.target === '0.0.0.0' || r?.target === '::');
     const isExplicitLan = lanZoneIfaces.has(ifName) || /^lan\d*$/i.test(ifName);
     const isUpstream =
       wanZoneIfaces.has(ifName) ||
@@ -226,8 +241,8 @@ export function buildTopologyScope(input: {
 
 /** Merge host hints, DHCP leases, AP wireless associations, and Netlink FDB/neighbor (or ARP) state. */
 export function resolveClients(input: {
-  hints: Record<string, any>;
-  leases: { dhcp_leases?: any[] };
+  hints: Record<string, Record<string, unknown> | null>;
+  leases: { dhcp_leases?: Record<string, unknown>[]; dhcp6_leases?: Record<string, unknown>[] };
   assoc: Record<string, WirelessAssocEntry>;
   wifiOk: boolean;
   arp: ArpEntry[];
@@ -286,6 +301,19 @@ export function resolveClients(input: {
     put(mac, { name: host, ip });
   }
 
+  // IPv6 is only a fallback address: every live probe (neighbors, ARP) is IPv4, so an IPv6-only
+  // station would otherwise have no `ip` and be dropped. IPv4 stays the displayed address when known.
+  const ipv6ByMac = new Map<string, string>();
+  for (const l of leases?.dhcp6_leases ?? []) {
+    const mac = String(l?.macaddr ?? '').trim().toUpperCase(); // absent for non-LL DUIDs
+    const ip6 = pickIpv6([l?.ip6addr, ...(Array.isArray(l?.ip6addrs) ? l.ip6addrs : [])]);
+    if (!MAC_RE.test(mac) || selfMacs.has(mac) || !ip6 || selfIps.has(ip6)) continue;
+    leaseMacs.add(mac);
+    if (!ipv6ByMac.has(mac)) ipv6ByMac.set(mac, ip6);
+    const host = l.hostname && l.hostname !== '*' ? stripLocalDomain(String(l.hostname), localDomain) : '';
+    put(mac, { name: host });
+  }
+
   const lanArpMacs = new Set<string>();
   const upstreamArpMacs = new Set<string>();
 
@@ -323,7 +351,7 @@ export function resolveClients(input: {
     }
   }
 
-  for (const [rawMac, h] of Object.entries<any>(hints ?? {})) {
+  for (const [rawMac, h] of Object.entries(hints ?? {})) {
     const mac = rawMac.trim().toUpperCase();
     if (!MAC_RE.test(mac) || selfMacs.has(mac)) continue;
     const hintIps = [
@@ -331,33 +359,39 @@ export function resolveClients(input: {
       ...(Array.isArray(h?.ipaddrs) ? h.ipaddrs : [])
     ].filter((x): x is string => typeof x === 'string' && x.length > 0);
     const ip = hintIps[0] ?? '';
+    const hintIp6s: unknown[] = Array.isArray(h?.ip6addrs) ? h.ip6addrs : [];
+    const ip6 = pickIpv6(hintIp6s);
 
     const confirmedLocal = Boolean(assoc[mac]) || leaseMacs.has(mac) || lanArpMacs.has(mac);
     if (!confirmedLocal) {
       if (hintIps.some((x) => selfIps.has(x))) continue;
+      if (hintIp6s.some((x) => typeof x === 'string' && selfIps.has(x.split('/')[0]!))) continue;
       if (upstreamArpMacs.has(mac)) continue;
       if (hintIps.length && hintIps.every((x) => isUpstreamIp(x))) continue;
     }
     const hintName = h?.name || h?.host ? stripLocalDomain(String(h.name || h.host), localDomain) : '';
+    if (ip6 && !selfIps.has(ip6) && !ipv6ByMac.has(mac)) ipv6ByMac.set(mac, ip6);
     put(mac, { name: hintName, ip });
   }
 
   const liveProbeOk = useKernel || arpOk;
   const out: Client[] = [];
   for (const c of byMac.values()) {
-    if (!c.ip || selfMacs.has(c.mac) || selfIps.has(c.ip)) continue;
+    const ip = c.ip || ipv6ByMac.get(c.mac) || '';
+    if (!ip || selfMacs.has(c.mac) || selfIps.has(ip)) continue;
     const inWifi = Boolean(assoc[c.mac]);
     const inLanArp = lanArpMacs.has(c.mac);
     if (liveProbeOk && !inWifi && !inLanArp) continue;
     const confirmedLocal = inWifi || leaseMacs.has(c.mac) || inLanArp;
-    if (!confirmedLocal && isUpstreamIp(c.ip)) continue;
+    if (!confirmedLocal && isUpstreamIp(ip)) continue;
 
     const a = assoc[c.mac];
-    const name = c.name || c.ip || c.mac;
+    const name = c.name || ip || c.mac;
     const band: Band = a ? a.band : wifiOk ? 'wired' : '?';
     const signal = a ? a.signal : band === 'wired' ? 4 : 0;
     out.push({
       ...c,
+      ip,
       name,
       kind: guessKind(name),
       band,

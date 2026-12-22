@@ -1,8 +1,17 @@
 // Dynamic DNS (ddns-scripts). Keeps a hostname pointed at your changing public
 // IP. Each entry is a `config service` in /etc/config/ddns. If ddns-scripts
 // isn't installed the config read fails and we report it as unavailable.
-import { call, uciGet, uciAdd, uciSet, uciDelete } from './ubus';
+import { tr } from './i18n';
+import { call, uciAdd, uciSet, uciDelete, UbusError } from './ubus';
+import { getUciConfig, type UciSection } from './schemas';
+import { execOk } from './exec';
 import { applyWithVerifiedConfirm } from './confirm';
+import { resolveWanSection } from './wan';
+import { isHostnameOrIp, isIpv4, isIpv6, isSafeUciText } from './validate';
+
+const UBUS_NOT_FOUND = 4;
+const SECTION_ID_RE = /^[A-Za-z0-9_]+$/;
+const PROVIDER_RE = /^[A-Za-z0-9._-]+$/;
 
 export interface DdnsService {
   id: string;
@@ -61,15 +70,16 @@ async function loadDdnsProviders(): Promise<DdnsProvider[]> {
 }
 
 export async function loadDdns(): Promise<DdnsState> {
-  let values: Record<string, any>;
+  let values: Record<string, UciSection>;
   try {
-    const r = await uciGet('ddns');
-    values = ((r as any)?.values ?? r ?? {}) as Record<string, any>;
-  } catch {
-    return { installed: false, services: [], providers: DDNS_PROVIDERS };
+    values = await getUciConfig('ddns');
+  } catch (e) {
+    // Only "no ddns config" means ddns-scripts is missing; any other failure must surface as an error (C-17).
+    if (e instanceof UbusError && e.code === UBUS_NOT_FOUND) return { installed: false, services: [], providers: DDNS_PROVIDERS };
+    throw e;
   }
   const services: DdnsService[] = [];
-  for (const [id, s] of Object.entries<any>(values)) {
+  for (const [id, s] of Object.entries(values)) {
     if (s?.['.type'] !== 'service') continue;
     services.push({
       id,
@@ -84,14 +94,30 @@ export async function loadDdns(): Promise<DdnsState> {
   return { installed: true, services, providers };
 }
 
-async function reload(): Promise<void> {
-  await call('file', 'exec', { command: '/etc/init.d/ddns', params: ['reload'] }).catch(() => {});
+/** Reloads ddns after the config is saved; a failure is returned as a warning, not swallowed (C-20). */
+async function reload(): Promise<string[]> {
+  const warnings: string[] = [];
+  await execOk('/etc/init.d/ddns', ['reload']).catch((e: unknown) => {
+    warnings.push(`The DDNS service did not reload (${(e as Error)?.message || 'no answer'}); restart it from Services.`);
+  });
+  return warnings;
 }
 
-export async function setDdnsEnabled(id: string, on: boolean): Promise<void> {
+export async function setDdnsEnabled(id: string, on: boolean): Promise<string[]> {
+  if (!SECTION_ID_RE.test(id)) throw new Error(tr('ddns.invalidDdnsEntry', 'Invalid DDNS entry'));
   await uciSet('ddns', id, { enabled: on ? '1' : '0' });
   await applyWithVerifiedConfirm({ configs: ['ddns'] });
-  await reload();
+  return reload();
+}
+
+/** Problem with a new DDNS entry, '' when valid (checked by addDdns, not only by the screen; C-15). */
+export function ddnsProblem(d: NewDdns): string {
+  const host = d.hostname.trim();
+  if (!host) return 'Enter the hostname to keep updated';
+  if (!isHostnameOrIp(host) || isIpv4(host) || isIpv6(host)) return 'Enter a valid hostname, e.g. myhome.duckdns.org';
+  if (!PROVIDER_RE.test(d.provider)) return 'Choose a DDNS provider';
+  if (!isSafeUciText(d.username) || !isSafeUciText(d.password)) return 'The username or password contains characters that cannot be stored';
+  return '';
 }
 
 export interface NewDdns {
@@ -102,8 +128,16 @@ export interface NewDdns {
   password: string;
 }
 
-export async function addDdns(d: NewDdns): Promise<void> {
-  const name = (d.name || d.hostname).trim().replace(/[^A-Za-z0-9_]+/g, '_').replace(/^_+|_+$/g, '') || 'ddns';
+export async function addDdns(d: NewDdns): Promise<string[]> {
+  const bad = ddnsProblem(d);
+  if (bad) throw new Error(bad);
+  // Lowercase and unique, so a second entry never overwrites an existing section (C-16).
+  const existing = Object.keys((await getUciConfig('ddns')));
+  const base = (d.name || d.hostname).trim().replace(/[^A-Za-z0-9_]+/g, '_').replace(/^_+|_+$/g, '').toLowerCase() || 'ddns';
+  const taken = new Set(existing.map((x) => x.toLowerCase()));
+  let name = base;
+  for (let n = 2; taken.has(name); n++) name = `${base}_${n}`;
+  const wan = await resolveWanSection();
   const values: Record<string, unknown> = {
     enabled: '1',
     service_name: d.provider,
@@ -111,20 +145,21 @@ export async function addDdns(d: NewDdns): Promise<void> {
     domain: d.hostname,
     username: d.username,
     password: d.password,
-    interface: 'wan',
+    interface: wan,
     ip_source: 'network',
-    ip_network: 'wan',
+    ip_network: wan,
     use_https: '1',
     check_interval: '10',
     check_unit: 'minutes'
   };
   await uciAdd('ddns', 'service', name, values);
   await applyWithVerifiedConfirm({ configs: ['ddns'] });
-  await reload();
+  return reload();
 }
 
-export async function deleteDdns(id: string): Promise<void> {
+export async function deleteDdns(id: string): Promise<string[]> {
+  if (!SECTION_ID_RE.test(id)) throw new Error(tr('ddns.invalidDdnsEntry', 'Invalid DDNS entry'));
   await uciDelete('ddns', id);
   await applyWithVerifiedConfirm({ configs: ['ddns'] });
-  await reload();
+  return reload();
 }

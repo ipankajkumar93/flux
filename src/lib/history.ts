@@ -3,9 +3,12 @@
 //   - nlbwmon  -> per-device (per-host) usage for the current period
 // Both are read via file.exec (JSON output) and parsed here. Missing tool =>
 // installed:false and the screen shows an "install X" card.
-import { call, findExternalUciChanges, uciAdd, uciApply, uciDelete, uciGet, uciRevert, uciSet } from './ubus';
+import { tr } from './i18n';
+import { call, findExternalUciChanges, uciAdd, uciApply, uciDelete, uciRevert, uciSet } from './ubus';
 import { getWan, getClients, type Client } from './net';
 import { isIfname } from './validate';
+import { execFile } from './exec';
+import { InterfaceDump, RcList, callChecked, getUciConfig, type UciSection } from './schemas';
 
 export interface UsagePoint { label: string; rx: number; tx: number; }
 
@@ -39,11 +42,7 @@ const num = (v: unknown): number => {
 
 async function execRaw(command: string, params: string[]): Promise<{ ok: boolean; code: number | null; stdout: string; stderr: string }> {
   try {
-    const r = await call<any>('file', 'exec', { command, params });
-    const code = typeof r?.code === 'number' ? r.code : null;
-    const stdout = String(r?.stdout ?? '');
-    const stderr = String(r?.stderr ?? '');
-    return { ok: code === null || code === 0, code, stdout, stderr };
+    return await execFile(command, params); // shared rule: only exit code 0 is success
   } catch {
     return { ok: false, code: null, stdout: '', stderr: '' };
   }
@@ -55,12 +54,24 @@ async function exec(command: string, params: string[]): Promise<string | null> {
   return r.stdout.trim() ? r.stdout : null;
 }
 
-function dayLabel(d: any): string {
+/** vnStat JSON (untrusted: fields unchecked beyond what the code tests). */
+interface VnDate {
+  year?: number;
+  month?: number;
+  day?: number;
+}
+type VnEntry = VnDate & { date?: VnDate | null; rx?: unknown; tx?: unknown };
+interface VnIface {
+  name?: string;
+  traffic?: Record<string, unknown> | null;
+}
+
+function dayLabel(d: VnEntry | null | undefined): string {
   const dt = d?.date ?? d;
   if (dt && dt.month && dt.day) return `${String(dt.day).padStart(2, '0')}/${String(dt.month).padStart(2, '0')}`;
   return '';
 }
-function monthLabel(m: any): string {
+function monthLabel(m: VnEntry | null | undefined): string {
   const dt = m?.date ?? m;
   const names = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   if (dt && dt.month) return names[dt.month] || String(dt.month);
@@ -73,7 +84,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
  * Weekly totals from vnstat's daily entries: each day is added to the week starting on its Monday
  * (labelled "Dec 8"). Pure; entries without a date are skipped. Most recent week last.
  */
-export function weeklyUsage(dayEntries: any[]): UsagePoint[] {
+export function weeklyUsage(dayEntries: VnEntry[]): UsagePoint[] {
   const weeks = new Map<number, UsagePoint>();
   for (const d of dayEntries) {
     const dt = d?.date;
@@ -90,35 +101,34 @@ export function weeklyUsage(dayEntries: any[]): UsagePoint[] {
 }
 
 /** Yearly totals as vnstat reports them (`traffic.year`), most recent last. */
-export function yearlyUsage(yearEntries: any[]): UsagePoint[] {
+export function yearlyUsage(yearEntries: VnEntry[]): UsagePoint[] {
   return yearEntries
-    .filter((y) => y?.date?.year)
+    .filter((y): y is VnEntry & { date: VnDate } => Boolean(y?.date?.year))
     .map((y) => ({ label: String(y.date.year), rx: num(y.rx), tx: num(y.tx) }));
 }
 
-function parseVnstatConfig(values: Record<string, any> | undefined): { section: string | null; tracked: string[] } {
-  if (!values || typeof values !== 'object') return { section: null, tracked: [] };
+function parseVnstatConfig(values: Record<string, UciSection> | null): { section: string | null; tracked: string[] } {
+  if (!values) return { section: null, tracked: [] };
   const entries = Object.entries(values);
-  const match = entries.find(([, s]) => s && typeof s === 'object' && s['.type'] === 'vnstat') ?? entries[0];
+  const match = entries.find(([, s]) => s['.type'] === 'vnstat') ?? entries[0];
   if (!match) return { section: null, tracked: [] };
   const [section, secObj] = match;
-  const raw = (secObj as any)?.interface;
+  const raw = secObj.interface;
   const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.trim().split(/\s+/) : [];
   const tracked = [...new Set(list.map((x) => String(x || '').trim()).filter((x) => isIfname(x) && x !== 'lo'))];
   return { section, tracked };
 }
 
-function collectAvailableInterfaces(dump: any, wanDev: string): string[] {
+function collectAvailableInterfaces(dump: InterfaceDump | null, wanDev: string): string[] {
   const out: string[] = [];
   const pushIfValid = (name: unknown) => {
     const v = String(name || '').trim();
     if (v && v !== 'lo' && isIfname(v) && !out.includes(v)) out.push(v);
   };
   pushIfValid(wanDev);
-  const list = Array.isArray(dump?.interface) ? dump.interface : [];
-  for (const iface of list) {
-    pushIfValid(iface?.l3_device);
-    pushIfValid(iface?.device);
+  for (const iface of dump?.interface ?? []) {
+    pushIfValid(iface.l3_device);
+    pushIfValid(iface.device);
   }
   return out;
 }
@@ -140,14 +150,14 @@ export async function loadVnstat(): Promise<VnstatData> {
 
   const [vnRes, rcRes, vnUci, netDump, wan] = await Promise.all([
     execRaw('vnstat', ['--json']),
-    call<any>('rc', 'list', { name: 'vnstat' }).catch(() => null),
-    uciGet('vnstat').catch(() => null),
-    call<any>('network.interface', 'dump').catch(() => null),
+    callChecked(RcList, 'rc', 'list', { name: 'vnstat' }).catch(() => null),
+    getUciConfig('vnstat').catch(() => null),
+    callChecked(InterfaceDump, 'network.interface', 'dump').catch(() => null),
     getWan().catch(() => ({ device: '' }))
   ]);
 
-  const wanDev = String((wan as any)?.device || '');
-  const { tracked: trackedInterfaces } = parseVnstatConfig((vnUci as any)?.values);
+  const wanDev = wan.device || '';
+  const { tracked: trackedInterfaces } = parseVnstatConfig(vnUci);
   const availableInterfaces = collectAvailableInterfaces(netDump, wanDev);
   for (const t of trackedInterfaces) {
     if (!availableInterfaces.includes(t)) availableInterfaces.push(t);
@@ -155,8 +165,8 @@ export async function loadVnstat(): Promise<VnstatData> {
 
   const errText = `${vnRes.stderr}\n${vnRes.stdout}`;
   const hasEmptyDbMsg = vnRes.code !== null && /database is empty|no interfaces/i.test(errText);
-  const hasRcService = Boolean(rcRes && typeof rcRes === 'object' && 'vnstat' in rcRes);
-  const hasUciConfig = Boolean((vnUci as any)?.values && Object.keys((vnUci as any).values).length > 0);
+  const hasRcService = Boolean(rcRes && 'vnstat' in rcRes);
+  const hasUciConfig = Boolean(vnUci && Object.keys(vnUci).length > 0);
 
   if (!vnRes.ok || !vnRes.stdout.trim()) {
     if (hasEmptyDbMsg || hasRcService || hasUciConfig) {
@@ -165,9 +175,9 @@ export async function loadVnstat(): Promise<VnstatData> {
     return empty;
   }
 
-  let json: any;
+  let json: { interfaces?: unknown } | null;
   try {
-    json = JSON.parse(vnRes.stdout);
+    json = JSON.parse(vnRes.stdout) as { interfaces?: unknown } | null;
   } catch {
     if (hasEmptyDbMsg || hasRcService || hasUciConfig) {
       return { ...empty, installed: true, dbEmpty: true, trackedInterfaces, availableInterfaces };
@@ -175,7 +185,7 @@ export async function loadVnstat(): Promise<VnstatData> {
     return empty;
   }
 
-  const ifaces: any[] = Array.isArray(json?.interfaces) ? json.interfaces : [];
+  const ifaces: (VnIface | null)[] = Array.isArray(json?.interfaces) ? json.interfaces : [];
   if (!ifaces.length) {
     return { ...empty, installed: true, dbEmpty: true, trackedInterfaces, availableInterfaces };
   }
@@ -187,8 +197,8 @@ export async function loadVnstat(): Promise<VnstatData> {
     ifaces.find((i) => i?.name && i.name !== 'lo') ||
     ifaces[0];
   const t = pick?.traffic ?? {};
-  const dayArr: any[] = Array.isArray(t.day) ? t.day : (Array.isArray(t.days) ? t.days : []);
-  const monthArr: any[] = Array.isArray(t.month) ? t.month : (Array.isArray(t.months) ? t.months : []);
+  const dayArr: VnEntry[] = Array.isArray(t.day) ? t.day : (Array.isArray(t.days) ? t.days : []);
+  const monthArr: VnEntry[] = Array.isArray(t.month) ? t.month : (Array.isArray(t.months) ? t.months : []);
 
   const days: UsagePoint[] = dayArr.map((d) => ({ label: dayLabel(d), rx: num(d.rx), tx: num(d.tx) })).slice(-30);
   const months: UsagePoint[] = monthArr.map((m) => ({ label: monthLabel(m), rx: num(m.rx), tx: num(m.tx) })).slice(-12);
@@ -215,22 +225,22 @@ export async function loadVnstat(): Promise<VnstatData> {
 export async function configureVnstatInterfaces(interfaces: string[]): Promise<void> {
   const clean = [...new Set(interfaces.map((i) => i.trim()).filter(Boolean))];
   if (!clean.length) {
-    throw new Error('Select at least one network interface to monitor.');
+    throw new Error(tr('history.selectAtLeastOneNetwork', 'Select at least one network interface to monitor.'));
   }
   for (const iface of clean) {
     if (!isIfname(iface) || iface === 'lo') {
-      throw new Error(`Invalid interface name "${iface}".`);
+      throw new Error(tr('history.invalidInterfaceName', 'Invalid interface name "{iface}".', { iface }));
     }
   }
 
   const ext = await findExternalUciChanges(['vnstat']);
   if (Object.keys(ext).length > 0) {
-    throw new Error('Pending LuCI changes exist in /etc/config/vnstat. Review or discard them before updating monitoring.');
+    throw new Error(tr('history.pendingLuciChangesExistIn', 'Pending LuCI changes exist in /etc/config/vnstat. Review or discard them before updating monitoring.'));
   }
 
   try {
-    const existing = await uciGet('vnstat').catch(() => null);
-    const { section } = parseVnstatConfig((existing as any)?.values);
+    const existing = await getUciConfig('vnstat').catch(() => null);
+    const { section } = parseVnstatConfig(existing);
     if (!section) {
       await uciAdd('vnstat', 'vnstat', undefined, { interface: clean, enabled: '1' });
     } else {
@@ -251,10 +261,10 @@ export async function loadPerDevice(): Promise<PerDeviceData> {
   const out = await exec('nlbw', ['-c', 'json', '-g', 'ip,mac', '-o', 'rx_bytes']);
   if (!out) return { installed: false, rows: [] };
 
-  let json: any;
-  try { json = JSON.parse(out); } catch { return { installed: true, rows: [] }; }
+  let json: { columns?: unknown; data?: unknown } | null;
+  try { json = JSON.parse(out) as { columns?: unknown; data?: unknown } | null; } catch { return { installed: true, rows: [] }; }
   const cols: string[] = Array.isArray(json?.columns) ? json.columns : [];
-  const data: any[][] = Array.isArray(json?.data) ? json.data : [];
+  const data: unknown[][] = Array.isArray(json?.data) ? json.data : [];
   const ix = (name: string) => cols.indexOf(name);
   const iIp = ix('ip'), iMac = ix('mac'), iRx = ix('rx_bytes'), iTx = ix('tx_bytes');
 

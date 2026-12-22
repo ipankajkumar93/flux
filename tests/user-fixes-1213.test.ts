@@ -3,13 +3,14 @@
 // tabs, uniform address labels, Topology header, and the shared DNS preset picker (LAN + WAN).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { refreshCountdownLabel } from '../src/lib/countdown';
 import { nodeClientScope } from '../src/lib/fleet';
 import { resolveClients } from '../src/lib/clients';
 import { dnsPresetId, splitDnsServers } from '../src/lib/lan';
+import { readSource } from './helpers/source';
+import type { UbusClient } from '../src/lib/ubus';
 
-const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const read = (p: string) => readSource(p);
 
 test('a 1 s refresh badge reads a steady "1s"; longer periods count down to 0 and never above the period', () => {
   for (const now of [0, 300, 999, 1000, 1700, 2500]) assert.equal(refreshCountdownLabel(1000, 1000, now), '1s');
@@ -36,7 +37,7 @@ test("a node's Wi-Fi uplink network is never listed as that node's devices", () 
   assert.ok(scope.upstreamDevices.has('phy1-sta0'));
   assert.ok(!scope.upstreamDevices.has('br-lan'), 'the AP LAN (with its default route via the Gateway) stays local');
 
-  const kernelClients: any = {
+  const kernelClients: Parameters<typeof resolveClients>[0]['kernelClients'] = {
     available: true,
     fdb: [{ mac: 'AA:00:00:00:00:01', dev: 'lan1', master: 'br-lan' }],
     neighbors: [
@@ -56,8 +57,8 @@ test('Monitored AP: "Joined to network" (no Mesh Wi-Fi link), Leave on the Gatew
   const card = beacons.slice(beacons.indexOf('{#if isMonitoredAgent}'), beacons.indexOf('{:else}', beacons.indexOf('{#if isMonitoredAgent}')));
   assert.doesNotMatch(card, /Open Mesh Wi-Fi/);
   // Adopted and Monitored APs leave with the same button, dialog and confirmation.
-  assert.match(beacons, /isAgent \? LEAVE_NETWORK\.title :/);
-  assert.match(beacons, /isAgent \? LEAVE_NETWORK\.confirmLabel : 'Remove Beacon'/);
+  assert.match(beacons, /isAgent\s*\?\s*LEAVE_NETWORK\.title\s*:/);
+  assert.match(beacons, /isAgent\s*\?\s*LEAVE_NETWORK\.confirmLabel\s*:\s*'Remove Beacon'/);
   assert.doesNotMatch(beacons, /Leave mesh network\?|Remove from Mesh/);
 
   const mesh = read('public/plugins/mesh/mesh.js');
@@ -72,7 +73,7 @@ test('node Clients tab names bands from the shared map (2.4 GHz, Other), Firewal
   assert.match(ap, /\{bandName\[c\.band\] \?\? bandName\['\?'\]\}/);
   assert.doesNotMatch(ap, /`\$\{c\.band\} GHz`/);
   assert.match(ap, /<th>Incoming<\/th><th>Outgoing<\/th><th>Forward<\/th>/);
-  assert.match(ap, /\{z\.input\}<\/td><td class="mono">\{z\.output\}<\/td><td class="mono">\{z\.forward\}/);
+  assert.match(ap, /\{z\.input\}<\/td>\s*<td class="mono">\{z\.output\}<\/td>\s*<td class="mono">\s*\{z\.forward\}/);
   assert.match(ap, /fwBoot === 'disabled'/, 'fw4 never reports running, so the note follows "starts at boot"');
 });
 
@@ -100,10 +101,11 @@ test('LAN and WAN pick upstream DNS with the same preset picker', () => {
   assert.equal(dnsPresetId(false, '1.1.1.1'), 'custom');
   assert.equal(dnsPresetId(false, ''), 'custom');
   assert.deepEqual(splitDnsServers(' 9.9.9.9;149.112.112.112 '), ['9.9.9.9', '149.112.112.112']);
-  assert.match(read('src/screens/Lan.svelte'), /<DnsPresetPicker bind:useIsp=\{dnsUseIsp\} bind:servers=\{dnsServersTxt\}/);
+  assert.match(read('src/screens/Lan.svelte'), /<DnsPresetPicker\s+bind:useIsp=\{dnsUseIsp\}\s+bind:servers=\{dnsServersTxt\}/);
   const wan = read('src/screens/Wan.svelte');
   assert.match(wan, /bind:useIsp=\{cfg\.peerdns\}/);
-  assert.match(wan, /Add at least one DNS server, or use your ISP's DNS/);
+  // C-15 moved the WAN checks into the lib; the screen uses them.
+  assert.match(read('src/lib/wan.ts'), /Add at least one DNS server, or use your ISP's DNS/);
 });
 
 test('CI builds pull requests to master only', () => {
@@ -114,7 +116,7 @@ test('Devices: one 10 s auto-refresh (no 5 s poll option); the sign-in banner is
   const dev = read('src/screens/Devices.svelte');
   assert.doesNotMatch(dev, /5s poll|fastPoll|FLEET_FAST_POLL_MS/);
   assert.match(dev, /intervalMs=\{FLEET_DEFAULT_POLL_MS\}/);
-  assert.match(dev, /class="caution" style="[^"]*align-items:center[^"]*">\s*<span><b>\{unauthenticatedIps\.length\} beacon/);
+  assert.match(dev, /class="caution"\s+style="[^"]*align-items:center[^"]*"\s*>\s*<span\s*>\s*<b>\{unauthenticatedIps\.length\} beacon/);
 });
 
 test('ask(): plugins confirm in the shared popup; cancel, replacement and the checkbox resolve correctly', async () => {
@@ -136,7 +138,7 @@ test('ask(): plugins confirm in the shared popup; cancel, replacement and the ch
 test('Monitored → Adopted saves the pre-Adopt backup before converting the network (so reset can un-bridge WAN)', async () => {
   const { savePreAdoptBackup } = await import('../src/lib/apMode');
   const calls: string[] = [];
-  const mk = (r: unknown, fail = false) => ({ call: async (o: string, m: string) => { calls.push(`${o}.${m}`); if (fail) throw new Error('Method not found'); return r; } }) as any;
+  const mk = (r: unknown, fail = false) => ({ call: async (o: string, m: string) => { calls.push(`${o}.${m}`); if (fail) throw new Error('Method not found'); return r; } }) as unknown as UbusClient;
   await savePreAdoptBackup(mk({ ok: true }));
   assert.deepEqual(calls, ['flux.mesh.save_snapshot']);
   await assert.rejects(() => savePreAdoptBackup(mk({ ok: false, message: 'This router is an Adopted AP; its pre-Adopt backup is kept as it is.' })), /kept as it is\. Nothing was changed/);

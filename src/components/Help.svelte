@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   import { onDestroy } from 'svelte';
   import { portal } from '../lib/uiMotion';
 
@@ -60,7 +61,7 @@
   bind:this={btn}
   type="button"
   class="help"
-  aria-label="Help"
+  aria-label={tr('help.help', 'Help')}
   aria-expanded={open}
   on:mouseenter={show}
   on:mouseleave={hide}

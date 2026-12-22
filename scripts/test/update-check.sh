@@ -20,7 +20,7 @@ node -e "require.resolve('playwright-core')" 2>/dev/null || {
 npm run build >/dev/null || exit 1
 sh "$HERE/build-apk.sh" 0.0.1 "$PK" >/dev/null || exit 1
 
-docker run -d --name "$N" --privileged -e CMD_ENV=/sbin/init -p "127.0.0.1:$P:80" ghcr.io/openwrt/rootfs:x86_64-25.12.6 >/dev/null || exit 1
+docker run -d --name "$N" --privileged -e CMD_ENV=/sbin/init -p "127.0.0.1:$P:80" ghcr.io/openwrt/rootfs:x86_64-25.12.7 >/dev/null || exit 1
 sleep 12
 IP=$(docker inspect "$N" --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}')
 GW=$(docker inspect "$N" --format '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}')

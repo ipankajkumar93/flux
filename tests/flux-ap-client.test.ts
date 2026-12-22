@@ -12,6 +12,7 @@ import {
   signInAllBeacons,
   signInBeacon,
   signOutBeacon,
+  signInBeaconWithGatewayPassword,
   beaconAuthStates,
   setBeaconHttpAllowed
 } from '../src/lib/beaconSession';
@@ -21,14 +22,14 @@ import { loadSystem, saveSystem, setPassword } from '../src/lib/system';
 import { checkForUpdate, applyUpdate } from '../src/lib/update';
 import { listPackages } from '../src/lib/software';
 import { getBoard, getSysInfo } from '../src/lib/net';
-import { createMockRouter } from './helpers/mockRouter';
+import { createMockRouter, apCallBody } from './helpers/mockRouter';
 
 test('flux.ap blocks loopback, metadata, WAN/public, and self IPs while relaying LAN beacon RPCs cleanly', () => {
   for (const bad of ['127.0.0.1', '169.254.169.254', '8.8.8.8', '192.168.1.1', '224.0.0.1', 'not-an-ip']) {
-    const r = mockCall('flux.ap', 'call', { ip: bad, body: { jsonrpc: '2.0', id: 1, method: 'list', params: [] } }) as any;
+    const r = mockCall('flux.ap', 'call', { ip: bad, body: { jsonrpc: '2.0', id: 1, method: 'list', params: [] } }) as Record<string, unknown>;
     assert.equal(r.ok, false, `Expected SSRF block for ${bad}`);
   }
-  const probeOk = mockCall('flux.ap', 'probe', { ip: '192.168.1.2' }) as any;
+  const probeOk = mockCall('flux.ap', 'probe', { ip: '192.168.1.2' }) as Record<string, unknown>;
   assert.equal(probeOk.ok, true);
   assert.equal(probeOk.scheme, 'https');
   assert.equal(probeOk.tls, true);
@@ -97,17 +98,17 @@ test('createUbusClient & beaconSession isolate per-beacon memory sessions and pa
 });
 
 test('Option A volatile auto-auth unlocks matching beacons, flags mismatch cleanly, wipes on logout, and Admin tab renames hostname', async () => {
-  let rejectBeaconIp = '192.168.1.3';
+  const rejectBeaconIp = '192.168.1.3';
   const router = createMockRouter({
     handlers: {
-      'session.login': ({ username, password }: any) => {
+      'session.login': ({ username, password }) => {
         if (username !== 'root' || password !== 'gw-pass-1234!') return { ubus_rpc_session: null };
         return { ubus_rpc_session: 'gw-sess-1', timeout: 1800, expires: 1800, acls: {}, data: { username: 'root' } };
       },
       'session.destroy': () => ({}),
       'flux.ap.probe': (p) => mockCall('flux.ap', 'probe', p),
-      'flux.ap.call': (p: any) => {
-        if (p?.ip === rejectBeaconIp && p?.body?.method === 'call' && p?.body?.params?.[1] === 'session' && p?.body?.params?.[2] === 'login') {
+      'flux.ap.call': (p: Record<string, unknown>) => {
+        if (p?.ip === rejectBeaconIp && apCallBody(p).method === 'call' && apCallBody(p).params[1] === 'session' && apCallBody(p).params[2] === 'login') {
           return { ok: true, http_status: 200, response: { jsonrpc: '2.0', id: 1, error: { code: -32002, message: 'Access denied' } } };
         }
         return mockCall('flux.ap', 'call', p);
@@ -119,19 +120,22 @@ test('Option A volatile auto-auth unlocks matching beacons, flags mismatch clean
     await login('root', 'gw-pass-1234!');
     assert.deepEqual(getVolatileAuthCreds(), { username: 'root', password: 'gw-pass-1234!' });
 
-    // 192.168.1.2 succeeds via Gateway in-memory creds; 192.168.1.3 fails cleanly with "Sign in failed"
+    // S-10: nothing is sent until the admin confirms a beacon. Confirming 192.168.1.2 with the Gateway
+    // password works; 192.168.1.3 rejects it, stays unconfirmed and is flagged "sign in needed".
+    await signInBeaconWithGatewayPassword('192.168.1.2');
+    await assert.rejects(() => signInBeaconWithGatewayPassword('192.168.1.3'), /Invalid username or password/);
     const res1 = await autoAuthenticateBeacons(['192.168.1.2', '192.168.1.3']);
     assert.deepEqual(res1.succeeded, ['192.168.1.2']);
     assert.equal(res1.failed.length, 1);
     assert.equal(res1.failed[0].ip, '192.168.1.3');
-    assert.match(getBeaconAuthState('192.168.1.3').lastError, /Sign in failed/);
+    assert.match(getBeaconAuthState('192.168.1.3').lastError, /Sign in needed/);
 
     // Subsequent poll without forceRetry does NOT hammer rejected beacon again
     let loginCallsToRejected = 0;
     const origApCall = router.handlers['flux.ap.call'];
-    router.handlers['flux.ap.call'] = (p: any) => {
-      if (p?.ip === '192.168.1.3' && p?.body?.params?.[1] === 'session' && p?.body?.params?.[2] === 'login') loginCallsToRejected++;
-      return origApCall(p);
+    router.handlers['flux.ap.call'] = (p: Record<string, unknown>, ctx) => {
+      if (p?.ip === '192.168.1.3' && apCallBody(p).params[1] === 'session' && apCallBody(p).params[2] === 'login') loginCallsToRejected++;
+      return origApCall?.(p, ctx);
     };
     const res2 = await autoAuthenticateBeacons(['192.168.1.2', '192.168.1.3']);
     assert.equal(loginCallsToRejected, 0);

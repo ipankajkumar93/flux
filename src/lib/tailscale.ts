@@ -3,7 +3,8 @@
 // read from `tailscale status --json`; up/down toggle the connection. Logging
 // in is interactive (Tailscale prints an auth URL you open in a browser), so we
 // surface that URL rather than trying to complete auth from the router.
-import { call, UbusError } from './ubus';
+import { tr } from './i18n';
+import { execErrorText, execFile } from './exec';
 
 export interface TsPeer {
   name: string;
@@ -33,18 +34,10 @@ interface ExecResult { code: number; stdout: string; stderr: string; }
 /** Runs the command; on a ubus-level failure returns a string explaining it instead. */
 async function exec(command: string, params: string[]): Promise<ExecResult | string> {
   try {
-    const r = await call<any>('file', 'exec', { command, params });
-    return {
-      code: typeof r?.code === 'number' ? r.code : 0,
-      stdout: String(r?.stdout ?? ''),
-      stderr: String(r?.stderr ?? '')
-    };
+    const r = await execFile(command, params);
+    return { code: r.code ?? -1, stdout: r.stdout, stderr: r.stderr }; // no exit status is not success
   } catch (e) {
-    const code = e instanceof UbusError ? e.code : -1;
-    if (code === 4) return `The \`${command}\` command was not found on the router (rpcd looks in /usr/sbin, /usr/bin, /sbin, /bin).`;
-    if (code === 6) return `The router's access rules (rpcd ACL) do not allow running \`${command}\`. Reinstall or update the flux package.`;
-    if (code === 7) return `\`${command}\` did not respond in time.`;
-    return `Could not run \`${command}\`: ${(e as Error).message}`;
+    return execErrorText(command, e);
   }
 }
 
@@ -57,6 +50,23 @@ function firstIp(ips: unknown): string {
   return '';
 }
 
+/** The parts of `tailscale status --json` read here (untrusted: every field optional and unchecked). */
+interface TsNodeJson {
+  HostName?: unknown;
+  DNSName?: unknown;
+  TailscaleIPs?: unknown;
+  OS?: unknown;
+  Online?: unknown;
+}
+interface TsStatusJson {
+  BackendState?: unknown;
+  Self?: TsNodeJson | null;
+  Peer?: Record<string, TsNodeJson | null> | null;
+  CurrentTailnet?: { Name?: unknown } | null;
+  MagicDNSSuffix?: unknown;
+  AuthURL?: unknown;
+}
+
 export async function loadTailscale(): Promise<TsStatus> {
   const r = await exec('tailscale', ['status', '--json']);
   if (typeof r === 'string') return { ...EMPTY, reason: r };
@@ -66,8 +76,8 @@ export async function loadTailscale(): Promise<TsStatus> {
     return { ...EMPTY, installed: /tailscale/i.test(r.stderr), reason: r.stderr.trim() || `tailscale exited with code ${r.code}` };
   }
 
-  let j: any;
-  try { j = JSON.parse(r.stdout); } catch { return { ...EMPTY, installed: true }; }
+  let j: TsStatusJson | null;
+  try { j = JSON.parse(r.stdout) as TsStatusJson | null; } catch { return { ...EMPTY, installed: true }; }
 
   const backend = String(j?.BackendState ?? '').toLowerCase();
   const state: TsStatus['state'] =
@@ -87,7 +97,7 @@ export async function loadTailscale(): Promise<TsStatus> {
       self: true
     });
   }
-  for (const p of Object.values<any>(j?.Peer ?? {})) {
+  for (const p of Object.values<TsNodeJson | null>(j?.Peer ?? {})) {
     peers.push({
       name: String(p?.HostName ?? p?.DNSName ?? '').replace(/\.$/, '') || '(peer)',
       ip: firstIp(p?.TailscaleIPs),
@@ -118,7 +128,7 @@ export async function loadTailscale(): Promise<TsStatus> {
 export async function tailscaleUp(): Promise<{ authUrl: string | null }> {
   const r = await exec('tailscale', ['up', '--accept-routes', '--timeout=5s']);
   if (typeof r === 'string') throw new Error(r);
-  if (!r) throw new Error('tailscale command unavailable');
+  if (!r) throw new Error(tr('tailscale.tailscaleCommandUnavailable', 'tailscale command unavailable'));
   const text = r.stdout + '\n' + r.stderr;
   const m = text.match(/https:\/\/login\.tailscale\.com\/\S+/);
   if (m) return { authUrl: m[0] };          // needs login — not an error
@@ -129,6 +139,6 @@ export async function tailscaleUp(): Promise<{ authUrl: string | null }> {
 export async function tailscaleDown(): Promise<void> {
   const r = await exec('tailscale', ['down']);
   if (typeof r === 'string') throw new Error(r);
-  if (!r) throw new Error('tailscale command unavailable');
+  if (!r) throw new Error(tr('tailscale.tailscaleCommandUnavailable', 'tailscale command unavailable'));
   if (r.code !== 0) throw new Error(r.stderr || `exit ${r.code}`);
 }

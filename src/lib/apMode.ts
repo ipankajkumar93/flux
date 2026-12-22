@@ -1,18 +1,41 @@
 // Router Operation Mode: switch cleanly between Main Router, Wired Access Point (Dumb AP),
 // Wireless WDS Bridge, and Wireless Routed Repeater across DSA, swconfig, and single-NIC devices.
+import { tr } from './i18n';
+import { DEFAULT_NETMASK, OPENWRT_LAN_IP } from './defaults';
 import {
-  call, defaultUbusClient, uciAdd, uciApplyRollback, uciDelete, uciSet, type BatchReq, type UbusClient
+  defaultUbusClient, uciAdd, uciApplyRollback, uciDelete, uciSet, type BatchReq, type UbusClient
 } from './ubus';
 import { keyProblem } from './wireless';
 import { joinNetwork, type ScanResult } from './repeater';
 import { runServiceAction } from './services';
 import { isIpv4, isSsidValid, prefixToMask } from './validate';
+import { lanAddressWrite } from './lan';
+import { t } from './i18n';
+import type * as v from 'valibot';
+import {
+  BoardJson,
+  InterfaceDump,
+  MeshSnapshotReply,
+  RcList,
+  UciConfigReply,
+  batchReply,
+  callChecked,
+  getUciConfig,
+  type UciSection
+} from './schemas';
+
+/** Stock 25.12 LAN address, used only when nothing else is known. */
+export const DEFAULT_LAN_IP = OPENWRT_LAN_IP;
+/** Fast-roaming mobility domain used when no radio already has one (any 2-byte hex value works). */
+export const DEFAULT_MOBILITY_DOMAIN = '4f57';
+/** Stock 25.12 LAN IPv6 prefix size, restored when leaving AP mode if the router's own value is unknown. */
+const DEFAULT_IP6ASSIGN = '60';
 
 export type OpMode = 'router' | 'wired_ap' | 'wireless_wds' | 'wireless_repeater';
 
 export interface ApRadioSummary {
   id: string;
-  ssids: { ifaceId: string; mode: string; ssid: string; encryption: string; key: string; roaming: boolean }[];
+  ssids: { ifaceId: string; mode: string; ssid: string; encryption: string; key: string; roaming: boolean; mobilityDomain?: string }[];
 }
 
 export interface ApState {
@@ -29,6 +52,8 @@ export interface ApState {
   bridgeSection: string;
   bridgePorts: string[];
   lanDhcpOff: boolean;
+  /** network.lan ip6assign as loaded (AP mode removes it; Router mode restores it). */
+  lanIp6assign?: string;
   firewallEnabled: boolean;
   odhcpdEnabled: boolean;
   staUplink: { sectionId: string; ssid: string; wds: boolean; network: string } | null;
@@ -39,7 +64,7 @@ const text = (v: unknown): string => (v == null ? '' : String(Array.isArray(v) ?
 const toArr = (v: unknown): string[] =>
   Array.isArray(v) ? v.map(String).filter(Boolean) : typeof v === 'string' && v.trim() ? v.trim().split(/\s+/) : [];
 
-function nextWifiName(wirelessUci: Record<string, any>): string {
+function nextWifiName(wirelessUci: Record<string, UciSection>): string {
   const used = new Set(Object.keys(wirelessUci ?? {}));
   let i = 0;
   while (used.has(`wifinet${i}`)) i++;
@@ -57,59 +82,62 @@ export async function loadApState(client: UbusClient = defaultUbusClient): Promi
     { object: 'network.interface', method: 'dump', params: {} }
   ];
   const [res] = await Promise.all([client.callBatch(reqs)]);
-  const val = (i: number): any => (res[i]?.ok ? res[i].data : {});
+  // `network` always exists: without it the mode would be guessed ("Gateway"), so a failed read is an error (U-X5).
+  const net = res[0];
+  if (net && !net.ok) throw net.error;
+  // Any other failed or malformed entry reads as "no data", as before.
+  const uciOf = (i: number) => batchReply(res[i], UciConfigReply, 'uci.get')?.values ?? {};
+  const netUci = uciOf(0);
+  const dhcpUci = uciOf(1);
+  const wifiUci = uciOf(2);
+  const board = batchReply(res[3], BoardJson, 'luci-rpc.getBoardJSON');
+  const rcList = batchReply(res[4], RcList, 'rc.list') ?? {};
+  const ifaceDump = batchReply(res[5], InterfaceDump, 'network.interface.dump')?.interface ?? [];
 
-  const netUci: Record<string, any> = val(0)?.values ?? {};
-  const dhcpUci: Record<string, any> = val(1)?.values ?? {};
-  const wifiUci: Record<string, any> = val(2)?.values ?? {};
-  const board: any = val(3) ?? {};
-  const rcList: Record<string, any> = val(4) ?? {};
-  const ifaceDump: any[] = val(5)?.interface ?? [];
-
-  const lanSec = netUci.lan ?? {};
-  const wanSec = netUci.wan ?? {};
-  const dhcpLan = dhcpUci.lan ?? {};
+  const lanSec: UciSection = netUci.lan ?? {};
+  const wanSec: UciSection = netUci.wan ?? {};
+  const dhcpLan: UciSection = dhcpUci.lan ?? {};
 
   const lanProto = (text(lanSec.proto) === 'dhcp' ? 'dhcp' : 'static') as 'static' | 'dhcp';
-  const liveLan = ifaceDump.find((i) => i?.interface === 'lan');
+  const liveLan = ifaceDump.find((i) => i.interface === 'lan');
   const [ipPart, cidrPrefix] = text(lanSec.ipaddr).split('/');
-  const rawIp = ipPart || String(liveLan?.['ipv4-address']?.[0]?.address || '192.168.1.1');
-  const lanNetmask = text(lanSec.netmask) || (cidrPrefix && /^\d+$/.test(cidrPrefix) ? prefixToMask(+cidrPrefix) : '255.255.255.0');
+  const rawIp = ipPart || liveLan?.['ipv4-address'][0]?.address || DEFAULT_LAN_IP;
+  const lanNetmask = text(lanSec.netmask) || (cidrPrefix && /^\d+$/.test(cidrPrefix) ? prefixToMask(+cidrPrefix) : DEFAULT_NETMASK);
   const lanGateway = text(lanSec.gateway);
   const lanDns = toArr(lanSec.dns).join(', ');
 
   const lanDevName = (text(lanSec.device || lanSec.ifname) || 'br-lan').split('.')[0];
   let bridgeSection = '';
   let bridgePorts: string[] = [];
-  for (const [secId, sec] of Object.entries<any>(netUci)) {
-    if (sec?.['.type'] === 'device' && text(sec.name) === lanDevName) {
+  for (const [secId, sec] of Object.entries(netUci)) {
+    if (sec['.type'] === 'device' && text(sec.name) === lanDevName) {
       bridgeSection = secId;
       bridgePorts = toArr(sec.ports);
       break;
     }
   }
 
-  const wanDevice = text(wanSec.device || wanSec.ifname) || text(board?.network?.wan?.device);
+  const wanDevice = text(wanSec.device || wanSec.ifname) || text(board?.network.wan.device);
   const wanDisabled = text(wanSec.disabled) === '1';
   // Only offer bridging WAN port into `br-lan` when a DSA bridge device section exists and wanDevice is a plain physical port (not VLAN-tagged like eth0.2)
   const canBridgeWanPort = Boolean(bridgeSection && wanDevice && !wanDevice.includes('.') && !wanDevice.includes('@'));
   const wanInLanBridge = Boolean(wanDevice && bridgePorts.includes(wanDevice));
 
   const lanDhcpOff = text(dhcpLan.ignore) === '1';
-  const firewallEnabled = rcList?.firewall ? Boolean(rcList.firewall.enabled) : true;
-  const odhcpdEnabled = rcList?.odhcpd ? Boolean(rcList.odhcpd.enabled) : true;
+  const firewallEnabled = rcList.firewall ? Boolean(rcList.firewall.enabled) : true;
+  const odhcpdEnabled = rcList.odhcpd ? Boolean(rcList.odhcpd.enabled) : true;
 
   let staUplink: ApState['staUplink'] = null;
-  const wanLiveUp = Boolean(ifaceDump.find((i) => i?.interface === 'wan')?.up);
-  for (const [id, s] of Object.entries<any>(wifiUci)) {
-    if (s?.['.type'] !== 'wifi-iface' || text(s.mode) !== 'sta' || text(s.disabled) === '1') continue;
+  const wanLiveUp = Boolean(ifaceDump.find((i) => i.interface === 'wan')?.up);
+  for (const [id, s] of Object.entries(wifiUci)) {
+    if (s['.type'] !== 'wifi-iface' || text(s.mode) !== 'sta' || text(s.disabled) === '1') continue;
     const dev = text(s.device);
     if (dev && text(wifiUci[dev]?.disabled) === '1') continue;
     const net = text(s.network) || 'lan';
     const wds = text(s.wds) === '1';
     if (net !== 'lan') {
       if (text(netUci[net]?.disabled) === '1') continue;
-      const netLiveUp = Boolean(ifaceDump.find((i) => i?.interface === net)?.up);
+      const netLiveUp = Boolean(ifaceDump.find((i) => i.interface === net)?.up);
       if (wanLiveUp && !netLiveUp && !wds) continue;
     }
     staUplink = {
@@ -129,8 +157,8 @@ export async function loadApState(client: UbusClient = defaultUbusClient): Promi
   }
 
   // Extract AP SSIDs directly from the already-fetched wireless UCI config (avoids slow iwinfo.freqlist calls)
-  const devIds = Object.entries<any>(wifiUci).filter(([, s]) => s?.['.type'] === 'wifi-device').map(([id]) => id);
-  const ifaceEntries = Object.entries<any>(wifiUci).filter(([, s]) => s?.['.type'] === 'wifi-iface');
+  const devIds = Object.entries(wifiUci).filter(([, s]) => s['.type'] === 'wifi-device').map(([id]) => id);
+  const ifaceEntries = Object.entries(wifiUci).filter(([, s]) => s['.type'] === 'wifi-iface');
   const radios: ApRadioSummary[] = devIds.map((rid) => ({
     id: rid,
     ssids: ifaceEntries
@@ -141,7 +169,8 @@ export async function loadApState(client: UbusClient = defaultUbusClient): Promi
         ssid: text(s.ssid),
         encryption: text(s.encryption) || 'none',
         key: text(s.key),
-        roaming: text(s.ieee80211r) === '1'
+        roaming: text(s.ieee80211r) === '1',
+        mobilityDomain: text(s.mobility_domain)
       }))
   }));
 
@@ -159,6 +188,7 @@ export async function loadApState(client: UbusClient = defaultUbusClient): Promi
     bridgeSection,
     bridgePorts,
     lanDhcpOff,
+    lanIp6assign: text(lanSec.ip6assign),
     firewallEnabled,
     odhcpdEnabled,
     staUplink,
@@ -188,12 +218,29 @@ export interface WiredApOpts {
  * Deferred until confirm so a 90s auto-rollback never leaves Main Router mode
  * with firewall/DHCP stopped.
  */
-export async function finalizeApServices(disableServices: boolean, client: UbusClient = defaultUbusClient): Promise<void> {
-  if (!disableServices) return;
+export async function finalizeApServices(disableServices: boolean, client: UbusClient = defaultUbusClient): Promise<string[]> {
+  if (!disableServices) return [];
+  // Failures are returned (C-20): swallowing them left odhcpd/firewall running while the UI said AP mode.
+  const warnings: string[] = [];
   for (const svc of ['odhcpd', 'firewall'] as const) {
-    await runServiceAction(svc, 'stop', client).catch(() => {});
-    await runServiceAction(svc, 'disable', client).catch(() => {});
+    for (const action of ['stop', 'disable'] as const) {
+      await runServiceAction(svc, action, client).catch((e) => {
+        warnings.push(t('ap.serviceFailed', { service: svc, action, error: (e as Error)?.message || 'no answer' }, 'Could not {action} {service}: {error}'));
+      });
+    }
   }
+  return warnings;
+}
+
+/**
+ * Wired AP with an automatic (DHCP) address: the address the Gateway hands out is unknown until it
+ * is applied, so the rollback confirmation cannot reach it and would likely time out (UNVERIFIED on
+ * hardware). The screen blocks this option instead of guessing; '' when the choice is fine (C-10).
+ */
+export function wiredApAddressProblem(lanProto: 'static' | 'dhcp'): string {
+  return lanProto === 'dhcp'
+    ? t('ap.dhcpBlocked', {}, "An automatic address can't be confirmed from here, because the new address isn't known until the Gateway hands it out. Use a fixed IP address for this Access Point.")
+    : '';
 }
 
 async function stageOptionalWifiSync(
@@ -204,7 +251,7 @@ async function stageOptionalWifiSync(
   fastRoaming: boolean,
   client: UbusClient = defaultUbusClient
 ) {
-  if (!isSsidValid(ssid)) throw new Error('Wi-Fi name must be 1–32 bytes.');
+  if (!isSsidValid(ssid)) throw new Error(tr('apMode.wiFiNameMustBe', 'Wi-Fi name must be 1–32 bytes.'));
   const bad = keyProblem(encryption, key);
   if (bad) throw new Error(bad);
   const clearKey = encryption === 'none' || encryption === 'owe';
@@ -219,12 +266,12 @@ async function stageOptionalWifiSync(
       ieee80211r: fastRoaming ? '1' : '0'
     };
     if (fastRoaming) {
-      vals.mobility_domain = '4f57';
+      vals.mobility_domain = ap.mobilityDomain || DEFAULT_MOBILITY_DOMAIN;
       vals.ft_over_ds = '0';
       vals.ft_psk_generate_local = '1';
     }
     await client.uciSet('wireless', ap.ifaceId, vals);
-    if (clearKey) await client.uciDelete('wireless', ap.ifaceId, 'key').catch(() => {});
+    if (clearKey) await client.uciDelete('wireless', ap.ifaceId, 'key');
   }
 }
 
@@ -234,14 +281,18 @@ async function stageOptionalWifiSync(
  * WAN-port bridge included. Throws (nothing changed yet) when the router cannot save it.
  */
 export async function savePreAdoptBackup(client: UbusClient = defaultUbusClient): Promise<void> {
-  let r: any;
+  let r: v.InferOutput<typeof MeshSnapshotReply>;
   try {
-    r = await client.call<any>('flux.mesh', 'save_snapshot', {}, { retries: 0 });
-  } catch (e: any) {
-    throw new Error(`Could not save a backup of this router's settings (${e?.message || 'no answer'}); nothing was changed.`);
+    r = await callChecked(MeshSnapshotReply, 'flux.mesh', 'save_snapshot', {}, { retries: 0 }, client);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : '';
+    throw Object.assign(
+      new Error(tr('apMode.couldNotSaveABackup', 'Could not save a backup of this router\'s settings ({v}); nothing was changed.', { v: msg || 'no answer' })),
+      { cause: e }
+    );
   }
-  if (!r || r.ok === false || r.ok === 0) {
-    throw new Error(`${r?.message || "Could not save a backup of this router's settings"} Nothing was changed.`);
+  if (r.ok === false || r.ok === 0) {
+    throw new Error(tr('apMode.nothingWasChanged', '{v} Nothing was changed.', { v: r.message || "Could not save a backup of this router's settings" }));
   }
 }
 
@@ -253,7 +304,7 @@ export async function applyWiredAp(opts: WiredApOpts, client: UbusClient = defau
   if (opts.lanProto === 'dhcp') {
     await client.uciSet('network', 'lan', { proto: 'dhcp' });
     for (const opt of ['ipaddr', 'netmask', 'gateway', 'dns'] as const) {
-      await client.uciDelete('network', 'lan', opt).catch(() => {});
+      await client.uciDelete('network', 'lan', opt);
     }
   } else {
     const vals: Record<string, unknown> = {
@@ -264,12 +315,12 @@ export async function applyWiredAp(opts: WiredApOpts, client: UbusClient = defau
     if (opts.lanGateway.trim()) vals.gateway = opts.lanGateway.trim();
     if (dnsList.length) vals.dns = dnsList;
     await client.uciSet('network', 'lan', vals);
-    if (!opts.lanGateway.trim()) await client.uciDelete('network', 'lan', 'gateway').catch(() => {});
-    if (!dnsList.length) await client.uciDelete('network', 'lan', 'dns').catch(() => {});
+    if (!opts.lanGateway.trim()) await client.uciDelete('network', 'lan', 'gateway');
+    if (!dnsList.length) await client.uciDelete('network', 'lan', 'dns');
   }
 
   // Disable WAN/WAN6 interfaces so they do not run DHCP/NAT clients
-  const netAll = ((await client.call<any>('uci', 'get', { config: 'network' }))?.values) ?? {};
+  const netAll = await getUciConfig('network', client);
   if (netAll.wan) await client.uciSet('network', 'wan', { disabled: '1' });
   if (netAll.wan6) await client.uciSet('network', 'wan6', { disabled: '1' });
 
@@ -282,16 +333,16 @@ export async function applyWiredAp(opts: WiredApOpts, client: UbusClient = defau
   }
 
   // Clear prefix assignment on LAN so only the Gateway routes IPv6 prefixes
-  await client.uciDelete('network', 'lan', 'ip6assign').catch(() => {});
+  await client.uciDelete('network', 'lan', 'ip6assign');
 
   // Disable DHCPv4 & IPv6 RA/DHCPv6/NDP servers on LAN
   await client.uciSet('dhcp', 'lan', { ignore: '1', ra: 'disabled', dhcpv6: 'disabled', ndp: 'disabled' });
 
   // Remove any wireless sta uplinks when switching to wired backhaul
-  const wifiAll = ((await client.call<any>('uci', 'get', { config: 'wireless' }))?.values) ?? {};
-  for (const [id, s] of Object.entries<any>(wifiAll)) {
-    if (s?.['.type'] === 'wifi-iface' && text(s.mode) === 'sta') {
-      await client.uciDelete('wireless', id).catch(() => {});
+  const wifiAll = await getUciConfig('wireless', client);
+  for (const [id, s] of Object.entries(wifiAll)) {
+    if (s['.type'] === 'wifi-iface' && text(s.mode) === 'sta') {
+      await client.uciDelete('wireless', id);
     }
   }
 
@@ -325,7 +376,7 @@ export async function applyWirelessWds(opts: WirelessWdsOpts): Promise<void> {
   if (opts.lanProto === 'dhcp') {
     await uciSet('network', 'lan', { proto: 'dhcp' });
     for (const opt of ['ipaddr', 'netmask', 'gateway', 'dns'] as const) {
-      await uciDelete('network', 'lan', opt).catch(() => {});
+      await uciDelete('network', 'lan', opt);
     }
   } else {
     const vals: Record<string, unknown> = {
@@ -338,12 +389,12 @@ export async function applyWirelessWds(opts: WirelessWdsOpts): Promise<void> {
     await uciSet('network', 'lan', vals);
   }
 
-  const netAll = ((await call<any>('uci', 'get', { config: 'network' }))?.values) ?? {};
+  const netAll = await getUciConfig('network');
   if (netAll.wan) await uciSet('network', 'wan', { disabled: '1' });
   if (netAll.wan6) await uciSet('network', 'wan6', { disabled: '1' });
   await uciSet('dhcp', 'lan', { ignore: '1', ra: 'disabled', dhcpv6: 'disabled' });
 
-  const wifiAll = ((await call<any>('uci', 'get', { config: 'wireless' }))?.values) ?? {};
+  const wifiAll = await getUciConfig('wireless');
   const staCfg: Record<string, unknown> = {
     device: opts.uplink.radio,
     mode: 'sta',
@@ -356,7 +407,7 @@ export async function applyWirelessWds(opts: WirelessWdsOpts): Promise<void> {
   };
   if (st.staUplink) {
     await uciSet('wireless', st.staUplink.sectionId, staCfg);
-    if (!opts.uplink.locked) await uciDelete('wireless', st.staUplink.sectionId, 'key').catch(() => {});
+    if (!opts.uplink.locked) await uciDelete('wireless', st.staUplink.sectionId, 'key');
   } else {
     await uciAdd('wireless', 'wifi-iface', nextWifiName(wifiAll), staCfg);
   }
@@ -374,23 +425,23 @@ export async function applyWirelessRepeater(uplink: ScanResult, key: string): Pr
 export function defaultRouterRestoreIp(state: Pick<ApState, 'lanIp' | 'lanGateway'>): string {
   return isIpv4(state.lanIp)
     ? state.lanIp.trim()
-    : (isIpv4(state.lanGateway) ? state.lanGateway.trim() : '192.168.1.1');
+    : (isIpv4(state.lanGateway) ? state.lanGateway.trim() : DEFAULT_LAN_IP);
 }
 
-/** Restore standard Main Router Mode (WAN enabled, LAN DHCP + Gateway + Firewall active). */
+/** Restore standard Main Router Mode (WAN enabled, LAN DHCP + Gateway + Firewall active). Returns warnings for services that did not start. */
 export async function applyRouterMode(
   state: ApState,
   lanIp: string,
   lanNetmask: string,
   client: UbusClient = defaultUbusClient
-): Promise<void> {
-  await client.uciSet('network', 'lan', {
-    proto: 'static',
-    ipaddr: lanIp.trim(),
-    netmask: lanNetmask.trim()
-  });
-  await client.uciDelete('network', 'lan', 'gateway').catch(() => {});
-  await client.uciDelete('network', 'lan', 'dns').catch(() => {});
+): Promise<string[]> {
+  const netAll = await getUciConfig('network', client);
+  // Keep a CIDR address list as a list (C-09); saveLan uses the same helper.
+  const w = lanAddressWrite(netAll.lan, lanIp, lanNetmask);
+  await client.uciSet('network', 'lan', { ...w.values, ip6assign: state.lanIp6assign || DEFAULT_IP6ASSIGN });
+  if (w.dropNetmask) await client.uciDelete('network', 'lan', 'netmask');
+  await client.uciDelete('network', 'lan', 'gateway');
+  await client.uciDelete('network', 'lan', 'dns');
 
   // Restore WAN port out of br-lan bridge if previously bridged
   if (state.bridgeSection && state.wanDevice && state.bridgePorts.includes(state.wanDevice)) {
@@ -398,20 +449,26 @@ export async function applyRouterMode(
     await client.uciSet('network', state.bridgeSection, { ports: cleanPorts });
   }
 
-  const netAll = ((await client.call<any>('uci', 'get', { config: 'network' }))?.values) ?? {};
   if (netAll.wan) await client.uciSet('network', 'wan', { disabled: '0' });
   if (netAll.wan6) await client.uciSet('network', 'wan6', { disabled: '0' });
 
+  // AP mode set ndp=disabled and removed ip6assign: bring the router defaults back (C-08).
   await client.uciSet('dhcp', 'lan', { ignore: '0', ra: 'server', dhcpv6: 'server' });
+  await client.uciDelete('dhcp', 'lan', 'ndp');
 
   if (state.staUplink) {
-    await client.uciDelete('wireless', state.staUplink.sectionId).catch(() => {});
+    await client.uciDelete('wireless', state.staUplink.sectionId);
   }
 
+  const warnings: string[] = [];
   for (const svc of ['firewall', 'odhcpd', 'dnsmasq'] as const) {
-    await runServiceAction(svc, 'enable', client).catch(() => {});
-    await runServiceAction(svc, 'start', client).catch(() => {});
+    for (const action of ['enable', 'start'] as const) {
+      await runServiceAction(svc, action, client).catch((e) => {
+        warnings.push(t('ap.serviceFailed', { service: svc, action, error: (e as Error)?.message || 'no answer' }, 'Could not {action} {service}: {error}'));
+      });
+    }
   }
   const expectIpChange = state.lanProto === 'dhcp' || lanIp.trim() !== state.lanIp;
   await client.uciApplyRollback(90, expectIpChange);
+  return warnings;
 }

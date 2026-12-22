@@ -166,7 +166,7 @@ test('parental/block rules on a node use that node\'s upstream zone and match ev
   try {
     await pauseDevice(mac, 'Kid Tablet');
     await setBlocked(mac, 'Kid Tablet', true, null);
-    const rules = Object.values<any>(r.uci.firewall).filter((s) => s['.type'] === 'rule');
+    const rules = Object.values(r.uci.firewall ?? {}).filter((s) => s['.type'] === 'rule');
     assert.equal(rules.length, 2);
     for (const s of rules) {
       assert.equal(s.src, '*');

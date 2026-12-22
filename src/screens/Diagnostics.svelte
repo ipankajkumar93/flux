@@ -1,12 +1,18 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
+  import { errorText } from '../lib/errors';
+  import { DIAG_TARGETS, TIMEOUT_MS } from '../lib/defaults';
   import { pageMeta } from '../lib/stores';
   import Help from '../components/Help.svelte';
   import LuciMap from '../components/LuciMap.svelte';
-  import { call } from '../lib/ubus';
+  import ConnectionCheck from '../components/ConnectionCheck.svelte';
+  import { execFile, type ExecResult } from '../lib/exec';
   import { isHostnameOrIp } from '../lib/validate';
   import { toast } from '../lib/toast';
 
   type Tool = 'ping' | 'traceroute' | 'nslookup';
+  // The connection check is the first tool; the other three run one command each.
+  let view: 'conncheck' | Tool = 'conncheck';
   let tool: Tool = 'ping';
   let target = 'openwrt.org';
   let busy = false;
@@ -25,17 +31,17 @@
       title: 'Ping Test',
       desc: 'Sends 4 echo packets from your router to check reachability and latency (ms).',
       label: 'Target host or IP',
-      placeholder: '1.1.1.1 or openwrt.org',
+      placeholder: `${DIAG_TARGETS.ip[0]} or ${DIAG_TARGETS.host}`,
       cta: 'Run Ping',
-      presets: ['1.1.1.1', '8.8.8.8', 'openwrt.org']
+      presets: [...DIAG_TARGETS.ip, DIAG_TARGETS.host]
     },
     traceroute: {
       title: 'Traceroute Path',
       desc: 'Maps every router hop between your router and the destination (up to 15 hops).',
       label: 'Destination host or IP',
-      placeholder: 'openwrt.org or 8.8.8.8',
+      placeholder: `${DIAG_TARGETS.host} or ${DIAG_TARGETS.ip[1]}`,
       cta: 'Run Traceroute',
-      presets: ['openwrt.org', '1.1.1.1', '8.8.8.8']
+      presets: [DIAG_TARGETS.host, ...DIAG_TARGETS.ip]
     },
     nslookup: {
       title: 'DNS Lookup',
@@ -48,6 +54,7 @@
   };
 
   function selectTool(next: Tool) {
+    view = next;
     if (tool === next) return;
     tool = next;
     output = '';
@@ -62,7 +69,7 @@
   async function run() {
     const t = target.trim();
     if (!isHostnameOrIp(t)) {
-      toast('Enter a valid hostname or IP address (no spaces or special characters)', 'error');
+      toast(tr('diagnostics.enterAValidHostnameOr', 'Enter a valid hostname or IP address (no spaces or special characters)'), 'error');
       return;
     }
     busy = true;
@@ -75,24 +82,24 @@
         nslookup: { cmds: ['/usr/bin/nslookup', '/bin/nslookup', 'nslookup'], params: [t] }
       };
       const spec = cmdMap[tool];
-      let r: any = null;
-      let lastErr: any = null;
+      let r: ExecResult | null = null;
+      let lastErr: unknown = null;
       for (const cmd of spec.cmds) {
         try {
           // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","file","exec",{"command":"/bin/ping","params":["-c","4","-w","6","openwrt.org"]}]}'
-          r = await call<any>('file', 'exec', { command: cmd, params: spec.params }, { timeoutMs: 25_000, retries: 0 });
+          r = await execFile(cmd, spec.params, { timeoutMs: TIMEOUT_MS.diagnostics, retries: 0 });
           break;
         } catch (err) {
           lastErr = err;
         }
       }
-      if (!r) throw lastErr ?? new Error('Tool not installed or not permitted in rpcd ACL');
-      exitCode = typeof r.code === 'number' ? r.code : 0;
+      if (!r) throw lastErr ?? new Error(tr('diagnostics.toolNotInstalledOrNot', 'Tool not installed or not permitted in rpcd ACL'));
+      exitCode = r.code ?? -1; // no exit status is not success
       output = [r.stdout, r.stderr].filter(Boolean).join('\n').trim() || 'Completed with no output.';
-    } catch (e: any) {
+    } catch (e) {
       exitCode = 1;
-      output = `Could not run ${tool}: ${e?.message || 'command unavailable'}`;
-      toast(`${tool} failed`, 'error');
+      output = `Could not run ${tool}: ${errorText(e, tr('diagnostics.commandUnavailable', 'command unavailable'))}`;
+      toast(tr('diagnostics.failed', '{tool} failed', { tool }), 'error');
     } finally {
       busy = false;
     }
@@ -103,34 +110,37 @@
   <div>
     <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
-    <p>Test internet reachability, trace network hops, and check DNS resolution directly from your router.</p>
+    <p>{tr('diagnostics.testInternetReachabilityTraceNetwork', 'Test internet reachability, trace network hops, and check DNS resolution directly from your router.')}</p>
   </div>
 </div>
 
-<div class="seg" role="tablist" aria-label="Diagnostic tool">
-  <button type="button" role="tab" aria-selected={tool === 'ping'} class:active={tool === 'ping'} on:click={() => selectTool('ping')}>Ping</button>
-  <button type="button" role="tab" aria-selected={tool === 'traceroute'} class:active={tool === 'traceroute'} on:click={() => selectTool('traceroute')}>Traceroute</button>
-  <button type="button" role="tab" aria-selected={tool === 'nslookup'} class:active={tool === 'nslookup'} on:click={() => selectTool('nslookup')}>DNS Lookup</button>
+<div class="seg" role="tablist" aria-label={tr('diagnostics.diagnosticTool', 'Diagnostic tool')}>
+  <button type="button" role="tab" aria-selected={view === 'conncheck'} class:active={view === 'conncheck'} on:click={() => (view = 'conncheck')}>{tr('conncheck.title', 'Connection check')}</button>
+  <button type="button" role="tab" aria-selected={view === 'ping'} class:active={view === 'ping'} on:click={() => selectTool('ping')}>{tr('diagnostics.ping', 'Ping')}</button>
+  <button type="button" role="tab" aria-selected={view === 'traceroute'} class:active={view === 'traceroute'} on:click={() => selectTool('traceroute')}>{tr('diagnostics.traceroute', 'Traceroute')}</button>
+  <button type="button" role="tab" aria-selected={view === 'nslookup'} class:active={view === 'nslookup'} on:click={() => selectTool('nslookup')}>{tr('diagnostics.dnsLookup', 'DNS Lookup')}</button>
 </div>
 
 <div class="panel" style="max-width:780px">
-  <div class="panel-h"><h2>{meta.title}</h2></div>
-  <div class="panel-b">
+  <div class="panel-h"><h2>{view === 'conncheck' ? tr('conncheck.title', 'Connection check') : meta.title}</h2></div>
+  <!-- kept mounted (hidden) so a result survives switching to another tool and back -->
+  <div class="panel-b" hidden={view !== 'conncheck'}><ConnectionCheck /></div>
+  <div class="panel-b" hidden={view === 'conncheck'}>
     {#key tool}
       <div class="page-enter">
         <p class="hint" style="margin:0 0 10px">{meta.desc}</p>
 
         <div class="form-row">
-          <div class="lbl">{meta.label}<Help text="Validated strictly against safe hostname/IP characters before running on the router." /></div>
+          <div class="lbl">{meta.label}<Help text={tr('diagnostics.validatedStrictlyAgainstSafeHostname', 'Validated strictly against safe hostname/IP characters before running on the router.')} /></div>
           <div class="ctl" style="flex-direction:column;align-items:stretch;gap:8px;width:100%">
             <div style="display:flex;gap:10px;flex-wrap:wrap">
               <input type="text" class="mono" bind:value={target} placeholder={meta.placeholder} style="flex:1 1 180px;min-width:0"
                 disabled={busy}
                 on:keydown={(e) => { if (e.key === 'Enter') run(); }} />
-              <button class="btn primary" type="button" on:click={run} disabled={busy || !target.trim()}>{busy ? 'Running…' : meta.cta}</button>
+              <button class="btn primary" type="button" on:click={run} disabled={busy || !target.trim()}>{busy ? tr('diagnostics.running', 'Running…') : meta.cta}</button>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap">
-              {#each meta.presets as p}
+              {#each meta.presets as p, ki (ki)}
                 <button class="btn sm" type="button" disabled={busy} on:click={() => (target = p)}>{p}</button>
               {/each}
             </div>
@@ -141,9 +151,9 @@
 
     {#if output}
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
-        <span class="hint">Output</span>
+        <span class="hint">{tr('diagnostics.output', 'Output')}</span>
         {#if exitCode !== null}
-          <span class="statechip {exitCode === 0 ? 'st-ok' : 'st-paused'}">{exitCode === 0 ? 'Success' : `Exit ${exitCode}`}</span>
+          <span class="statechip {exitCode === 0 ? 'st-ok' : 'st-paused'}">{exitCode === 0 ? tr('diagnostics.success', 'Success') : `Exit ${exitCode}`}</span>
         {/if}
       </div>
       <pre class="diag-out mono">{output}</pre>

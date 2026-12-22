@@ -1,0 +1,165 @@
+// Access Point mode switches (U-R5o). Lockout path: every switch is checked before any router write,
+// then applied and handed to the rollback confirm (90 s; 60 s for the routed repeater, which keeps
+// this router's address) with the new address when it changes. Turning off DHCP and the firewall
+// happens only after the user keeps the change (`ap_svc=off`), and its failures are shown (C-20).
+// Router calls are injectable.
+import {
+  applyRouterMode,
+  applyWiredAp,
+  applyWirelessRepeater,
+  applyWirelessWds,
+  finalizeApServices,
+  wiredApAddressProblem,
+  type ApState
+} from './apMode';
+import { apNewIp, validateStaticLan, type ApLanForm, type WirelessType } from './accessPointView';
+import { startRollbackConfirm } from './confirm';
+import type { ScanResult } from './repeater';
+import { toast } from './toast';
+import { isIpv4, isNetmask } from './validate';
+
+export const accessPointDeps = {
+  applyWiredAp,
+  applyWirelessWds,
+  applyWirelessRepeater,
+  applyRouterMode,
+  finalizeApServices,
+  startRollbackConfirm,
+  toast
+};
+export type AccessPointDeps = typeof accessPointDeps;
+
+/** Rollback window for a switch that can move this router's address. */
+export const AP_ROLLBACK_SEC = 90;
+/** The routed repeater keeps this router's address. */
+export const REPEATER_ROLLBACK_SEC = 60;
+
+const errText = (e: unknown, fallback: string) => (e instanceof Error && e.message) || fallback;
+
+function confirmBridged(
+  label: string,
+  st: ApState,
+  f: ApLanForm,
+  reload: () => Promise<void>,
+  deps: AccessPointDeps
+): void {
+  const newIp = apNewIp(f.lanProto, f.lanIp, st.lanIp);
+  const wantDisableSvc = f.disableServices;
+  deps.startRollbackConfirm(label, {
+    timeout: AP_ROLLBACK_SEC,
+    ...(newIp !== undefined ? { newIp } : {}),
+    ...(wantDisableSvc ? { confirmQuery: { ap_svc: 'off' } } : {}),
+    onKeep: () => {
+      void deps.finalizeApServices(wantDisableSvc).then((w) => {
+        w.forEach((m) => deps.toast(m, 'error'));
+        return reload();
+      });
+    },
+    onRevert: () => void reload()
+  });
+}
+
+export async function submitWired(
+  st: ApState,
+  f: ApLanForm,
+  reload: () => Promise<void>,
+  deps: AccessPointDeps = accessPointDeps
+): Promise<void> {
+  const blocked = wiredApAddressProblem(f.lanProto);
+  if (blocked) {
+    deps.toast(blocked, 'error');
+    return;
+  }
+  const bad = validateStaticLan(f);
+  if (bad) {
+    deps.toast(bad, 'error');
+    return;
+  }
+  try {
+    await deps.applyWiredAp({
+      state: st,
+      lanProto: f.lanProto,
+      lanIp: f.lanIp,
+      lanNetmask: f.lanNetmask,
+      lanGateway: f.lanGateway,
+      lanDns: f.lanDns,
+      includeWanPort: f.includeWanPort,
+      disableServices: f.disableServices,
+      syncWifi: false,
+      wifiSsid: '',
+      wifiEncryption: 'sae-mixed',
+      wifiKey: '',
+      fastRoaming: false
+    });
+    confirmBridged('Wired Access Point mode', st, f, reload, deps);
+  } catch (e) {
+    deps.toast(errText(e, 'Could not apply Wired Access Point mode.'), 'error');
+  }
+}
+
+export async function submitWireless(
+  st: ApState,
+  chosen: ScanResult,
+  uplinkKey: string,
+  wirelessType: WirelessType,
+  f: ApLanForm,
+  reload: () => Promise<void>,
+  deps: AccessPointDeps = accessPointDeps
+): Promise<void> {
+  try {
+    if (wirelessType === 'wds') {
+      const bad = validateStaticLan(f);
+      if (bad) {
+        deps.toast(bad, 'error');
+        return;
+      }
+      await deps.applyWirelessWds({
+        state: st,
+        uplink: chosen,
+        uplinkKey,
+        lanProto: f.lanProto,
+        lanIp: f.lanIp,
+        lanNetmask: f.lanNetmask,
+        lanGateway: f.lanGateway,
+        lanDns: f.lanDns,
+        disableServices: f.disableServices
+      });
+      confirmBridged(`Wireless WDS Bridge to ${chosen.ssid}`, st, f, reload, deps);
+    } else {
+      await deps.applyWirelessRepeater(chosen, uplinkKey);
+      deps.startRollbackConfirm(`Wireless Repeater to ${chosen.ssid}`, {
+        timeout: REPEATER_ROLLBACK_SEC,
+        onKeep: () => void reload(),
+        onRevert: () => void reload()
+      });
+    }
+  } catch (e) {
+    deps.toast(errText(e, 'Could not apply Wireless AP / Repeater mode.'), 'error');
+  }
+}
+
+export async function submitRouter(
+  st: ApState,
+  restoreIp: string,
+  restoreMask: string,
+  reload: () => Promise<void>,
+  deps: AccessPointDeps = accessPointDeps
+): Promise<void> {
+  if (!isIpv4(restoreIp) || !isNetmask(restoreMask)) {
+    deps.toast('Enter a valid router address and subnet mask.', 'error');
+    return;
+  }
+  try {
+    const warnings = await deps.applyRouterMode(st, restoreIp, restoreMask);
+    warnings.forEach((m) => deps.toast(m, 'error'));
+    const newIp = restoreIp.trim() !== st.lanIp ? restoreIp.trim() : undefined;
+    deps.startRollbackConfirm('Gateway mode', {
+      timeout: AP_ROLLBACK_SEC,
+      ...(newIp !== undefined ? { newIp } : {}),
+      onKeep: () => void reload(),
+      onRevert: () => void reload()
+    });
+  } catch (e) {
+    deps.toast(errText(e, 'Could not restore Gateway mode.'), 'error');
+  }
+}

@@ -17,15 +17,16 @@ export function portSpeedLabel(up: boolean, speedMbps: number | null): string {
   return `${Math.round(speedMbps)}M`;
 }
 
-/** Colour tier + signal bars for a link speed. */
+/** Colour tier + signal bars (0–4, same scale as client signal, see signalBars) for a link speed. */
 export function portTier(up: boolean, speedMbps: number | null): { cls: string; bars: number } {
   if (!up) return { cls: 't-down', bars: 0 };
-  if (speedMbps != null && speedMbps >= 10000) return { cls: 't-10g', bars: 5 };
-  if (speedMbps != null && speedMbps >= 2500) return { cls: 't-25g', bars: 5 };
-  if (speedMbps != null && speedMbps >= 1000) return { cls: 't-1g', bars: 5 };
-  if (speedMbps != null && speedMbps >= 100) return { cls: 't-100m', bars: 3 };
+  if (speedMbps != null && speedMbps >= 10000) return { cls: 't-10g', bars: 4 };
+  if (speedMbps != null && speedMbps >= 2500) return { cls: 't-25g', bars: 4 };
+  if (speedMbps != null && speedMbps >= 1000) return { cls: 't-1g', bars: 4 };
+  if (speedMbps != null && speedMbps >= 100) return { cls: 't-100m', bars: 2 };
   if (speedMbps != null && speedMbps > 0) return { cls: 't-10m', bars: 1 };
-  return { cls: 't-1g', bars: 3 };
+  // Link up but the speed is unknown: neutral, never painted as 1G.
+  return { cls: 't-unknown', bars: 0 };
 }
 
 /** WAN first, then LAN ports in natural order (lan2 before lan10). */
@@ -50,7 +51,8 @@ export function portActivity(
   for (const p of ports) {
     const total = (p.rxBytes ?? 0) + (p.txBytes ?? 0);
     totals[p.name] = total;
-    active[p.name] = p.up && prevTotals[p.name] != null && total > prevTotals[p.name];
+    const prev = prevTotals[p.name];
+    active[p.name] = p.up && prev != null && total > prev;
   }
   return { active, totals };
 }

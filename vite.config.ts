@@ -28,7 +28,9 @@ export default defineConfig({
   // Relative base so the built app can be served from /flux/ as well as /.
   base: './',
   build: {
-    target: 'es2020',
+    // Browser floor (Phase 5, U-X8): color-mix() is used throughout the CSS, so Chrome/Edge 111,
+    // Firefox 113, Safari/iOS 16.2 and Samsung Internet 22 (all 2023) are the oldest supported.
+    target: ['es2020', 'chrome111', 'edge111', 'firefox113', 'safari16'],
     outDir: 'dist',
     assetsInlineLimit: 0,
     chunkSizeWarningLimit: 400

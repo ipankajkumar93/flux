@@ -1,0 +1,24 @@
+# Shared expectations (U-TD8b). One probe per line:
+#   <from-ns> <to-ip> <port> <ALLOW|BLOCK> <model-from> <model-to> <model-check>
+# model-check: base = the path's overall verdict decides this probe (port matches no exception);
+#              exc:<name> = an exception named <name> with this verdict decides it.
+# Hosts: lan 10.71.1.10, kid 10.71.4.20 (lan zone), guest 10.71.2.10, iot 10.71.3.10, net 10.71.9.10 ("internet").
+# Router addresses: .1 in each subnet; 10.71.9.1 is its WAN address.
+lan   10.71.9.10 5555 ALLOW lan       @internet base
+guest 10.71.9.10 5555 ALLOW guest     @internet base
+iot   10.71.9.10 5555 ALLOW iot       @internet base
+kid   10.71.9.10 5555 BLOCK lan       @internet exc:Block: Kid tablet
+kid   10.71.4.1  5555 ALLOW lan       @router   base
+lan   10.71.1.1  5555 ALLOW lan       @router   base
+guest 10.71.2.1  5555 BLOCK guest     @router   base
+guest 10.71.2.1  8888 ALLOW guest     @router   exc:Guest-Portal
+iot   10.71.3.1  5555 BLOCK iot       @router   base
+guest 10.71.1.10 5555 BLOCK guest     lan       base
+guest 10.71.1.10 631  ALLOW guest     lan       exc:Guest-Printer
+iot   10.71.1.10 5555 BLOCK iot       lan       base
+lan   10.71.3.10 5555 ALLOW lan       iot       base
+lan   10.71.2.10 5555 BLOCK lan       guest     base
+iot   10.71.2.10 5555 BLOCK iot       guest     base
+net   10.71.9.1  5555 BLOCK @internet @router   base
+net   10.71.1.10 5555 BLOCK @internet lan       base
+net   10.71.9.1  8443 ALLOW @internet lan       exc:NAS

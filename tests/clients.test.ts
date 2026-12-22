@@ -2,6 +2,60 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseArpTable, buildTopologyScope, resolveClients, stripLocalDomain } from '../src/lib/clients';
 
+// Regression (user report 2026-12-14): Wi-Fi stations with only an IPv6 address were dropped while
+// LuCI listed them. luci-rpc field names verified in openwrt-25.12 libs/rpcd-mod-luci/src/luci.c:
+// getHostHints → { ipaddrs[], ip6addrs[], name }; getDHCPLeases → dhcp6_leases[{ ip6addr, ip6addrs[] (with /prefix), macaddr?, hostname }].
+test('IPv6-only Wi-Fi clients are listed alongside IPv4 ones (hints, DHCPv6 leases, dual-stack preference)', () => {
+  const scope = buildTopologyScope({
+    devStatus: { 'br-lan': { macaddr: '02:00:00:00:00:01' } },
+    ifaceDump: {
+      interface: [{
+        interface: 'lan', l3_device: 'br-lan', device: 'br-lan',
+        'ipv4-address': [{ address: '192.168.1.1', mask: 24 }],
+        'ipv6-address': [{ address: 'fd00:1::1', mask: 64 }]
+      }]
+    },
+    wifiIfaces: ['phy1-ap0']
+  });
+  const assoc = Object.fromEntries(
+    ['AA:00:00:00:00:01', 'AA:00:00:00:00:02', 'AA:00:00:00:00:03', 'AA:00:00:00:00:04', 'AA:00:00:00:00:05']
+      .map((m) => [m, { band: '5' as const, signal: 3, signalDbm: -55, ifname: 'phy1-ap0' }])
+  );
+
+  const clients = resolveClients({
+    hints: {
+      'AA:00:00:00:00:01': { name: 'v4-phone', ipaddrs: ['192.168.1.101'] },
+      'AA:00:00:00:00:02': { name: 'v4-laptop', ipaddrs: ['192.168.1.102'] },
+      // dual-stack: IPv4 must stay the displayed address
+      'AA:00:00:00:00:03': { name: 'dual-tablet', ipaddrs: ['192.168.1.103'], ip6addrs: ['fe80::3', 'fd00:1::103'] },
+      // IPv6-only, known from host hints; global address preferred over link-local
+      'aa:00:00:00:00:04': { name: 'v6-watch', ip6addrs: ['fe80::4', 'fd00:1::104'] },
+      // the router itself must still be excluded via its IPv6 address
+      '02:00:00:00:00:99': { name: 'OpenWrt', ip6addrs: ['fd00:1::1'] }
+    },
+    leases: {
+      dhcp_leases: [],
+      // IPv6-only, known only from a DHCPv6 lease (macaddr derived from DUID-LL)
+      dhcp6_leases: [{ macaddr: 'aa:00:00:00:00:05', hostname: 'v6-sensor', ip6addr: 'fd00:1::105/128', ip6addrs: ['fd00:1::105/128'] },
+        { duid: '0004abcdef', hostname: 'no-mac', ip6addr: 'fd00:1::200' }]
+    },
+    assoc,
+    wifiOk: true,
+    arp: [],
+    arpOk: false,
+    scope
+  });
+
+  const byName = Object.fromEntries(clients.map((c) => [c.name, c]));
+  assert.equal(clients.length, 5, `expected 5 Wi-Fi clients, got ${clients.map((c) => c.name).join(', ')}`);
+  assert.equal(byName['dual-tablet']?.ip, '192.168.1.103');
+  assert.equal(byName['v6-watch']?.ip, 'fd00:1::104');
+  assert.equal(byName['v6-watch']?.band, '5');
+  assert.equal(byName['v6-sensor']?.ip, 'fd00:1::105');
+  assert.equal(byName['no-mac'], undefined);
+  assert.equal(byName['OpenWrt'], undefined);
+});
+
 test('parseArpTable preserves interface column and filters incomplete/loopback entries', () => {
   const arp = parseArpTable([
     'IP address       HW type     Flags       HW address            Mask     Device',

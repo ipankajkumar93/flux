@@ -2,11 +2,29 @@
 // A screen stages + applies with uciApplyRollback, then calls
 // startRollbackConfirm(): verifies router reachability and calls uciConfirm,
 // or the router auto-reverts if the browser cannot reach it in time.
+import { tr } from './i18n';
+import { TIMEOUT_MS } from './defaults';
 import { writable } from 'svelte/store';
 import { defaultUbusClient, ROLLBACK_MARGIN_S, type UbusClient } from './ubus';
 import { isIpv4 } from './validate';
 import { toast } from './toast';
 import { MOCK_ENABLED } from './mockUbus';
+import { splitHandoff, withHandoff } from './handoff';
+import { t } from './i18n';
+import { errorText, errorCode } from './errors';
+import {
+  checkingLabel,
+  healthFailureText,
+  healthUnknownText,
+  installHealthHook,
+  takeBefore,
+  waitForHealth
+} from './healthProbes';
+import { historyRecord, installHistoryHooks } from './changeHistory';
+
+// U-TD1: snapshot the probed services before every apply with rollback (both this router and Beacons).
+installHealthHook();
+installHistoryHooks();
 
 export type ConfirmLifecycle =
   | 'idle'
@@ -22,13 +40,15 @@ export interface ConfirmState {
   totalSeconds: number;
   label: string;
   probing: boolean;
+  /** While Keep waits for the changed services to come back: what is being checked (U-TD1). */
+  checking?: string | undefined;
   reachable: boolean;
   lifecycle: ConfirmLifecycle;
   warnings: string[];
-  newIp?: string;
-  newUrl?: string;
+  newIp?: string | undefined;
+  newUrl?: string | undefined;
   /** Human-readable target origin of a hand-off, e.g. https://192.168.1.1 */
-  newOrigin?: string;
+  newOrigin?: string | undefined;
 }
 
 const IDLE_STATE: ConfirmState = {
@@ -86,8 +106,8 @@ async function clearRestoredStaging(client: UbusClient, configs: string[]): Prom
  * `uci confirm` found nothing pending, i.e. the router's rollback timer already restored the old
  * config. 25.12.6 answers NO_DATA (5), verified on hardware; NOT_FOUND (4) is accepted too.
  */
-export function isAlreadyRolledBack(e: any): boolean {
-  return e?.code === 5 || e?.code === 4;
+export function isAlreadyRolledBack(e: unknown): boolean {
+  return errorCode(e) === 5 || errorCode(e) === 4;
 }
 
 /** Configs a rollback window covers: the caller's list, else what the client last applied. */
@@ -103,28 +123,29 @@ export function secondsLeft(deadlineMs: number, now = Date.now()): number {
 async function settlePreviousConfirm(prev: PendingConfirm): Promise<void> {
   const name = prev.label ? `"${prev.label}"` : 'The previous change';
   if (!(await verifyReachable(prev.client))) {
-    toast(`${name} could not be verified (router not answering), so it was not kept. The router restores the previous settings automatically.`, 'warning', 6000);
+    toast(tr('confirm.couldNotBeVerifiedRouter', '{name} could not be verified (router not answering), so it was not kept. The router restores the previous settings automatically.', { name }), 'warning', 6000);
     return;
   }
   try {
     await prev.client.uciConfirm();
-  } catch (e: any) {
+  } catch (e) {
     if (isAlreadyRolledBack(e)) {
       await clearRestoredStaging(prev.client, prev.configs);
-      toast(`${name} was not kept: its confirmation window had already run out and the router restored the previous settings.`, 'warning', 6000);
+      toast(tr('confirm.wasNotKeptItsConfirmation', '{name} was not kept: its confirmation window had already run out and the router restored the previous settings.', { name }), 'warning', 6000);
       prev.revert?.();
       return;
     }
-    toast.error(`${name} could not be confirmed (${e?.message || 'router error'}); the router will restore the previous settings.`);
+    toast.error(`${name} could not be confirmed (${errorText(e, tr('confirm.routerError', 'router error'))}); the router will restore the previous settings.`);
     return;
   }
-  toast(`${name} kept: the router was still reachable when you started another change.`, 'info', 5000);
+  void historyRecord(prev.client, prev.label || undefined);
+  toast(tr('confirm.keptTheRouterWasStill', '{name} kept: the router was still reachable when you started another change.', { name }), 'info', 5000);
   prev.keep?.();
 }
 
 async function verifyReachable(client: UbusClient = activeClient): Promise<boolean> {
   try {
-    await client.call('session', 'access', {}, { timeoutMs: 4000, retries: 0 });
+    await client.call('session', 'access', {}, { timeoutMs: TIMEOUT_MS.confirmProbe, retries: 0 });
     return true;
   } catch {
     return false;
@@ -199,6 +220,9 @@ export function startRollbackConfirm(
         handoffSession: activeClient === defaultUbusClient ? activeClient.getSession() : ''
       })
     : undefined;
+  // The hand-off still happens over http:// (only the new page can press Keep), but say so plainly.
+  const warnings = [...(opts.warnings ?? [])];
+  if (newUrl?.startsWith('http:') && splitHandoff(new URL(newUrl).hash).sid) warnings.push(t('confirm.httpHandoff'));
 
   confirmState.set({
     active: true,
@@ -208,7 +232,7 @@ export function startRollbackConfirm(
     probing: false,
     reachable: !newUrl,
     lifecycle: 'applied-pending-confirm',
-    warnings: opts.warnings ?? [],
+    warnings,
     newIp: newUrl ? (hasNewHost ? trimmedIp : location.hostname) : undefined,
     newUrl,
     newOrigin: newUrl ? newUrl.replace(/^(https?:\/\/[^/]+).*$/, '$1') : undefined
@@ -278,12 +302,33 @@ async function keepRun(runId: number) {
     confirmState.update((s) => ({ ...s, probing: false, reachable: false }));
     return;
   }
+  // U-TD1: the router answers; now wait for the services the change touched to run again.
+  const before = takeBefore(client);
+  if (before) {
+    confirmState.update((s) => ({ ...s, checking: checkingLabel(before.scope) }));
+    const results = await waitForHealth(client, before, {
+      deadlineAt: deadlineAt - TIMEOUT_MS.healthMargin,
+      isCancelled: () => runId !== activeRunId
+    });
+    if (runId !== activeRunId) return;
+    confirmState.update((s) => ({ ...s, checking: undefined }));
+    const failed = healthFailureText(results);
+    if (failed) {
+      toast.error(
+        tr('confirm.serviceDidNotComeBack', '{failed}. The change was not kept; the previous settings are being restored.', { failed })
+      );
+      await doRevert(runId);
+      return;
+    }
+    const unknown = healthUnknownText(results);
+    if (unknown) toast(tr('confirm.keptUnchecked', '{unknown} The change is kept because the router answers.', { unknown }), 'warning', 6000);
+  }
   const keep = onKeepCb;
   const revert = onRevertCb;
   const configs = activeConfigs;
   try {
     await client.uciConfirm();
-  } catch (e: any) {
+  } catch (e) {
     if (runId !== activeRunId) return;
     if (isAlreadyRolledBack(e)) {
       // Never report "kept" for a change the router already reverted.
@@ -292,16 +337,17 @@ async function keepRun(runId: number) {
       activeConfigs = [];
       resetToIdle('rolled-back');
       await clearRestoredStaging(client, configs);
-      toast('Your changes were not kept: the confirmation window ran out and the router restored the previous settings.', 'warning', 6000);
+      toast(tr('confirm.yourChangesWereNotKept', 'Your changes were not kept: the confirmation window ran out and the router restored the previous settings.'), 'warning', 6000);
       revert?.();
       return;
     }
     // Still pending on the router: keep the dialog (and its countdown) open so the user can
     // retry Keep or press Revert; the router auto-reverts if nothing else happens.
     confirmState.update((s) => ({ ...s, probing: false, lifecycle: 'failed' }));
-    toast.error(e?.message || 'Could not confirm configuration changes with the router. Try Keep again or Revert.');
+    toast.error(errorText(e, tr('confirm.couldNotConfirmConfigurationChanges', 'Could not confirm configuration changes with the router. Try Keep again or Revert.')));
     return;
   }
+  void historyRecord(client, currentLabel || undefined);
   if (runId !== activeRunId) return;
   onKeepCb = null;
   onRevertCb = null;
@@ -332,9 +378,7 @@ async function doRevert(runId = activeRunId) {
   cb?.();
 }
 
-/** Query parameter carrying a one-time session hand-off to a new origin (consumed by ubus.ts on boot). */
-export const HANDOFF_PARAM = 'flux_sid';
-
+/** URL of this page at a new origin; the session rides in the fragment (see handoff.ts), never the query. */
 export function buildHandoffUrl(p: {
   host: string;
   protocol: string;
@@ -342,13 +386,10 @@ export function buildHandoffUrl(p: {
   query?: Record<string, string>;
   handoffSession?: string;
 }): string {
-  const qp = new URLSearchParams(p.query ?? {});
-  if (p.handoffSession && /^[0-9a-f]{32}$/.test(p.handoffSession) && !/^0+$/.test(p.handoffSession)) {
-    qp.set(HANDOFF_PARAM, p.handoffSession);
-  }
+  const qs = new URLSearchParams(p.query ?? {}).toString();
   const path = typeof location !== 'undefined' ? location.pathname : '/flux/';
-  const hash = typeof location !== 'undefined' ? location.hash : '';
-  const qs = qp.toString();
+  const routeHash = splitHandoff(typeof location !== 'undefined' ? location.hash : '').hash;
+  const hash = withHandoff(routeHash, p.handoffSession ?? '');
   return `${p.protocol}//${p.host}${p.port ? `:${p.port}` : ''}${path}${qs ? `?${qs}` : ''}${hash}`;
 }
 
@@ -383,8 +424,14 @@ export async function applyWithVerifiedConfirm(
 ): Promise<void> {
   const client = opts.client ?? defaultUbusClient;
   const timeout = Math.max(30, Math.trunc(opts.timeout ?? 90));
+  const appliedAt = Date.now();
   await client.uciApplyRollback(timeout);
   const configs = rollbackScope(client, opts.configs);
+  const undo = async () => {
+    // Do not confirm: rpcd reverts automatically. Best-effort immediate rollback + clear restored staging.
+    await client.uciRollback().catch(() => {});
+    for (const cfg of configs) await client.uciRevert(cfg).catch(() => {});
+  };
 
   await sleep(VERIFY_TIMING.settleMs);
   const deadline = Date.now() + VERIFY_TIMING.budgetMs;
@@ -393,9 +440,7 @@ export async function applyWithVerifiedConfirm(
     okStreak = (await verifyReachable(client)) ? okStreak + 1 : 0;
     if (okStreak >= VERIFY_TIMING.requiredOk) break;
     if (Date.now() >= deadline) {
-      // Do not confirm: rpcd reverts automatically. Best-effort immediate rollback + clear restored staging.
-      await client.uciRollback().catch(() => {});
-      for (const cfg of configs) await client.uciRevert(cfg).catch(() => {});
+      await undo();
       throw new RollbackPendingError(
         `The router stopped answering after the change, so it was not confirmed. It reverts automatically within ${timeout + ROLLBACK_MARGIN_S} seconds.`
       );
@@ -403,13 +448,29 @@ export async function applyWithVerifiedConfirm(
     await sleep(VERIFY_TIMING.intervalMs);
   }
 
+  // U-TD1: the router answers; confirm only once the services the change touched run again.
+  const before = takeBefore(client);
+  if (before) {
+    const results = await waitForHealth(client, before, { deadlineAt: appliedAt + timeout * 1000 - TIMEOUT_MS.healthMargin });
+    const failed = healthFailureText(results);
+    if (failed) {
+      await undo();
+      throw new RollbackPendingError(
+        tr('confirm.serviceDidNotComeBack', '{failed}. The change was not kept; the previous settings are being restored.', { failed })
+      );
+    }
+    const unknown = healthUnknownText(results);
+    if (unknown) toast(tr('confirm.keptUnchecked', '{unknown} The change is kept because the router answers.', { unknown }), 'warning', 6000);
+  }
+
   try {
     await client.uciConfirm();
-  } catch (e: any) {
+  } catch (e) {
     // NO_DATA (5): rollback already expired/was not armed. Anything else: surface it.
     if (isAlreadyRolledBack(e)) {
       throw new RollbackPendingError('The change could not be confirmed in time and was rolled back.');
     }
     throw e;
   }
+  void historyRecord(client);
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
   import { pageMeta } from '../lib/stores';
   import { onMount } from 'svelte';
   import Icon from '../components/Icon.svelte';
@@ -37,20 +38,20 @@
   <div>
     <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
-    <p>A quick, read-only health check of your router. Nothing is changed.</p>
+    <p>{tr('doctor.aQuickReadOnlyHealth', 'A quick, read-only health check of your router. Nothing is changed.')}</p>
   </div>
-  <button class="btn" on:click={() => run(true)} disabled={busy}>{busy ? 'Checking…' : 'Re-run'}</button>
+  <button class="btn" on:click={() => run(true)} disabled={busy}>{busy ? tr('common.checking', 'Checking…') : tr('doctor.reRun', 'Re-run')}</button>
 </div>
 
 <div class="panel">
   <div class="panel-h">
-    <h2>{busy ? 'Checking…' : headline[status]}</h2>
+    <h2>{busy ? tr('common.checking', 'Checking…') : headline[status]}</h2>
     {#if !busy && findings.length}
       <span class="statechip {chipClass[status]}" style="margin-left:auto">
-        {issueCount ? `${issueCount} ${issueCount === 1 ? 'issue' : 'issues'} · ` : ''}{findings.length} checks
+        {tr('doctor.checks2', '{v}{count} checks', { v: issueCount ? `${issueCount} ${issueCount === 1 ? 'issue' : 'issues'} · ` : '', count: findings.length })}
       </span>
     {:else}
-      <span class="sub">{findings.length} checks</span>
+      <span class="sub">{tr('doctor.checks', '{count} checks', { count: findings.length })}</span>
     {/if}
   </div>
   <div class="panel-b doc-list">
@@ -64,14 +65,14 @@
         <div class="devrow2 doc-row">
           <span class="ic doc-ic {chipClass[f.severity]}"><Icon name={iconName[f.severity]} size={18} /></span>
           <div class="doc-main">
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <div class="doc-title">
               <b>{f.title}</b>
               <span class="statechip {chipClass[f.severity]}">{chipLabel[f.severity]}</span>
             </div>
             {#if f.detail}<div class="hint mono doc-detail">{f.detail}</div>{/if}
           </div>
           {#if f.screen && f.severity !== 'ok'}
-            <button class="btn sm doc-open" on:click={() => go(f.screen!)}>Open ›</button>
+            <button class="btn sm doc-open" on:click={() => go(f.screen!)}>{tr('common.open2', 'Open ›')}</button>
           {/if}
         </div>
       {/each}
@@ -87,12 +88,14 @@
   .doc-list { display: grid; gap: 10px; }
   .doc-row { margin-bottom: 0; align-items: flex-start; flex-wrap: wrap; }
   .doc-ic.st-ok { background: var(--good-soft); border-color: color-mix(in srgb, var(--good) 28%, var(--line)); }
-  .doc-ic.st-ok :global(svg) { color: var(--good); }
+  .doc-ic.st-ok :global(svg) { color: var(--good-text); }
   .doc-ic.st-sched { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 28%, var(--line)); }
-  .doc-ic.st-sched :global(svg) { color: var(--warn); }
+  .doc-ic.st-sched :global(svg) { color: var(--warn-text); }
   .doc-ic.st-paused { background: var(--crit-soft); border-color: color-mix(in srgb, var(--crit) 28%, var(--line)); }
-  .doc-ic.st-paused :global(svg) { color: var(--crit); }
+  .doc-ic.st-paused :global(svg) { color: var(--crit-text); }
   .doc-main { flex: 1 1 220px; min-width: 0; }
+  /* as tall as the 38px .devrow2 .ic, so the title centres on the icon; detail text flows below */
+  .doc-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 38px; }
   .doc-detail { margin-top: 4px; white-space: pre-wrap; word-break: break-word; line-height: 1.45; }
   .doc-open { margin-left: auto; }
 </style>

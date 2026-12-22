@@ -1,10 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readSource } from './helpers/source';
 
 function read(rel: string): string {
-  return readFileSync(join(process.cwd(), rel), 'utf8');
+  return readSource(rel);
 }
 
 test('Login.svelte supports Enter on mount/focus, preserves focus on eye toggle, and keeps readOnly from login()', () => {
@@ -37,8 +36,8 @@ test('PasswordInput, ReloginModal, Modal, ChangesBar, and DeviceDrawer support E
   assert.match(changesSrc, /e\.key === 'Escape'/);
 
   const drawerSrc = read('src/components/DeviceDrawer.svelte');
-  assert.match(drawerSrc, /id="dr-name"[^>]*on:keydown/);
-  assert.match(drawerSrc, /id="dr-ip"[^>]*on:keydown/);
+  assert.match(drawerSrc, /id="dr-name"[^<]*?on:?keydown=/);
+  assert.match(drawerSrc, /id="dr-ip"[^<]*?on:?keydown=/);
 });
 
 test('Responsive mobile layout, status chips, and QoL polish across app.css and screens', () => {
@@ -71,13 +70,13 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(wizSrc, /ro-box/);
   assert.match(wizSrc, /loadCountryList/);
   assert.match(wizSrc, /<option value="">Driver default<\/option>/);
-  assert.match(wizSrc, /stagePrimarySsidAcrossRadios\([\s\S]*country,\s*radios\)/);
+  assert.match(wizSrc, /stagePrimarySsidAcrossRadios\([\s\S]*country,\s*(c\.)?radios\)/);
   assert.match(read('src/screens/Devices.svelte'), /@media \(max-width: 760px\)/);
   assert.match(read('src/screens/ParentalControls.svelte'), /pc-devlist/);
   assert.match(read('src/screens/Ddns.svelte'), /devrow2/);
-  assert.match(read('src/screens/TrafficMonitor.svelte'), /on:pointermove/);
-  assert.match(read('src/screens/Leds.svelte'), /minmax\(min\(260px, 100%\), 1fr\)/);
-  assert.match(read('src/screens/Leds.svelte'), /statechip/);
+  assert.match(read('src/screens/TrafficMonitor.svelte'), /on:?pointermove/);
+  assert.match(readSource('src/screens/Leds.svelte'), /minmax\(min\(260px, 100%\), 1fr\)/);
+  assert.match(readSource('src/screens/Leds.svelte'), /statechip/);
 
   assert.match(css, /\.mcard-list\{display:none\}/);
   assert.match(css, /\.tbl-desktop\{display:none !important\}/);
@@ -107,13 +106,13 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(read('src/screens/Ipv6.svelte'), /devrow2/);
   assert.match(read('src/screens/PortForwarding.svelte'), /statechip/);
   assert.match(read('src/screens/UsbApps.svelte'), /statechip st-ok">Mounted/);
-  assert.match(read('src/screens/AccessPoint.svelte'), /hcard-ic tone-good/);
-  assert.match(read('src/screens/GuestNetwork.svelte'), /master-toggle-card/);
-  assert.match(read('src/screens/GuestNetwork.svelte'), /hcard-ic tone-good/);
-  assert.match(read('src/screens/IotNetwork.svelte'), /master-toggle-card/);
-  assert.match(read('src/screens/IotNetwork.svelte'), /hcard-ic tone-warn/);
-  assert.doesNotMatch(read('src/screens/GuestNetwork.svelte'), /<div class="panel-h">\s*<div[^>]*>\s*<span class="hcard-ic tone-good"/);
-  assert.doesNotMatch(read('src/screens/IotNetwork.svelte'), /<div class="panel-h">\s*<div[^>]*>\s*<span class="hcard-ic tone-warn"/);
+  assert.match(readSource('src/screens/AccessPoint.svelte'), /hcard-ic tone-good/);
+  assert.match(readSource('src/screens/GuestNetwork.svelte'), /master-toggle-card/);
+  assert.match(readSource('src/screens/GuestNetwork.svelte'), /hcard-ic tone-good/);
+  assert.match(readSource('src/screens/IotNetwork.svelte'), /master-toggle-card/);
+  assert.match(readSource('src/screens/IotNetwork.svelte'), /hcard-ic tone-warn/);
+  assert.doesNotMatch(readSource('src/screens/GuestNetwork.svelte'), /<div class="panel-h">\s*<div[^>]*>\s*<span class="hcard-ic tone-good"/);
+  assert.doesNotMatch(readSource('src/screens/IotNetwork.svelte'), /<div class="panel-h">\s*<div[^>]*>\s*<span class="hcard-ic tone-warn"/);
   assert.match(read('src/screens/Administration.svelte'), /ro-box/);
 
   const sidebarSrc = read('src/components/Sidebar.svelte');
@@ -146,11 +145,12 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
 
   // Landing page mobile responsiveness & credit cleanup
   const siteSrc = read('site/index.html');
-  assert.match(siteSrc, /class="table-wrap"/);
-  assert.match(siteSrc, /@media \(max-width:600px\)/);
-  assert.match(siteSrc, /min-width:0/);
-  assert.match(siteSrc, /ic tone-cyan/);
-  assert.match(siteSrc, /pkg-grid/);
+  // (redesigned 2026-12-14, U-SITE1): comparison table scrolls horizontally, a phone breakpoint
+  // exists, grid tracks can shrink below content width, and no personal name leaks.
+  assert.match(siteSrc, /class="table-scroll"/);
+  assert.match(siteSrc, /\.table-scroll\{overflow-x:auto/);
+  assert.match(siteSrc, /@media \(max-width:760px\)/);
+  assert.match(siteSrc, /minmax\(0,1fr\)/);
   assert.doesNotMatch(siteSrc, /Krish Paul/i);
 
   // Overview device clicks preserve "This Router" panel and open drawer only; ports carry speed tier color + Connected
@@ -170,7 +170,7 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(read('src/components/Help.svelte'), /use:portal/);
 
   // Mobile Operation Mode stacking & LAN scrollable tab bar
-  assert.match(read('src/screens/AccessPoint.svelte'), /@media \(max-width: 720px\)[\s\S]*grid-template-columns:\s*1fr/);
+  assert.match(readSource('src/screens/AccessPoint.svelte'), /@media \(max-width: 720px\)[\s\S]*grid-template-columns:\s*1fr/);
   assert.doesNotMatch(read('src/screens/Lan.svelte'), /class="seg"[^>]*flex-wrap:wrap/);
 
   // Unified 12-character password placeholder + non-permanent focused floating hint
@@ -222,19 +222,19 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(beaconsSrc, /beacon-side/);
   assert.match(beaconsSrc, /showAddRouter/);
   assert.match(beaconsSrc, /beacon-join-pin[\s\S]*i-eye/);
-  assert.match(beaconsSrc, /class="btn sm primary"[\s\S]*?Sync now[\s\S]*?>Manage</);
+  assert.match(beaconsSrc, /class="btn sm primary"[\s\S]*?Sync now[\s\S]*?>\s*Manage\s*</);
 
   const detailSrc = read('src/components/ApDetailPage.svelte');
-  assert.match(detailSrc, /class="btn sm warn"[\s\S]*?>Reboot</);
-  assert.match(detailSrc, /class="btn sm danger"[\s\S]*?>Remove</);
+  assert.match(detailSrc, /class="btn sm warn"[\s\S]*?>\s*Reboot\s*</);
+  assert.match(detailSrc, /class="btn sm danger"[\s\S]*?>\s*Remove\s*</);
   assert.match(detailSrc, /tab === 'admin'/);
   assert.match(detailSrc, /Sync password with Gateway/);
   assert.match(detailSrc, /\.ap-tabs\s*\{[\s\S]*flex-wrap:\s*nowrap/);
   assert.match(detailSrc, /\.ap-tabs\s*\{[\s\S]*width:\s*100%/);
   assert.match(detailSrc, /Check and Update/);
-  assert.match(detailSrc, /Router Features &amp; Apps/);
+  assert.match(detailSrc, /Router Features (?:&amp;|&) Apps/);
 
-  const chSrc = read('src/screens/ConfigHealth.svelte');
+  const chSrc = readSource('src/screens/ConfigHealth.svelte');
   assert.match(chSrc, /Fix All/);
   assert.match(chSrc, /Sign In All/);
   assert.match(chSrc, /Sign in failed/);
@@ -250,9 +250,10 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(tmSrc, /rgba\(22,163,74,\.44\)/); // download fill (green)
   assert.match(mapSrc, /class="hub-cnt"[\s\S]*style="fill:\{h\.color\}"/);
   assert.match(mapSrc, /lg lg-dash[^>]*><\/i> Wireless/);
-  assert.match(mapSrc, /\$: selBeacon =/);
+  assert.match(mapSrc, /const selBeacon = \$derived\(/);
   assert.doesNotMatch(mapSrc, /selectedBeacon\(\)/);
-  assert.match(mapSrc, /refreshLight[\s\S]*?applyFleetSnap\(fleetSnap\)/);
+  assert.match(mapSrc, /async function refreshLight[\s\S]*?apply\(d\)/);
+  assert.match(mapSrc, /function apply\(d: OverviewData\)[\s\S]*?applyFleetSnap\(d\.fleet\)/);
   assert.match(mapSrc, /apRoleCls/);
 
   // Fleet Flux updates (Topbar dynamic Bell footer, Sidebar badge, Hub tab badge, Beacons chips, Software Fleet table) + TrafficMonitor stability
@@ -260,8 +261,9 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(topSrc, /Open Software Updates/);
   assert.match(topSrc, /Open Config Health/);
   assert.match(topSrc, /Fleet Updates/);
-  assert.match(sidebarSrc, /item\.id === 'hub-system' && \$pendingUpdateSummary\.totalCount > 0/);
-  assert.match(read('src/screens/Hub.svelte'), /hubId === 'hub-system' && t\.id === 'software' && \$pendingUpdateSummary\.totalCount > 0/);
+  // U-PKG-UPDATES: the badge also counts add-on package updates waiting on this router.
+  assert.match(sidebarSrc, /item\.id === 'hub-system' && \$pendingUpdateSummary\.totalCount \+ \$pkgUpdateState\.addons > 0/);
+  assert.match(read('src/screens/Hub.svelte'), /hubId === 'hub-system' && t\.id === 'software' && \$pendingUpdateSummary\.totalCount \+ \$pkgUpdateState\.addons > 0/);
   assert.match(beaconsSrc, /Update Beacons \(/);
   // Update chips come from the per-router update map, passed explicitly into the Status column.
   assert.match(beaconsSrc, /updates: updateByIp/);
@@ -269,12 +271,12 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   const swPageSrc = read('src/screens/Software.svelte');
   assert.match(swPageSrc, /Fleet Flux updates/);
   assert.match(swPageSrc, /Update All Selected/);
-  assert.match(swPageSrc, /class="btn primary"[\s\S]*?>Update Gateway only</);
+  assert.match(swPageSrc, /class="btn primary"[\s\S]*?>\s*Update Gateway only\s*</);
   assert.match(swPageSrc, /toggleAllPending/);
   assert.match(swPageSrc, /Uncheck all/);
   assert.match(swPageSrc, /Check all/);
   assert.match(swPageSrc, /Update Gateway only/);
-  assert.match(swPageSrc, /Skip unsigned-in &amp; Update Reachable/);
+  assert.match(swPageSrc, /Skip unsigned-in (?:&amp;|&) Update Reachable/);
   assert.match(tmSrc, /dt < 0\.35/);
   assert.match(tmSrc, /hasDrawnInitial = hasData/);
 
@@ -291,7 +293,7 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   // Entire device rows in Devices and Overview Connected Devices open DeviceDrawer unless clicking controls
   assert.match(devSrc, /handleDeviceRowClick/);
   assert.doesNotMatch(devSrc, /<td[^>]*dev-td-(ap|conn|ip|block|act)[^>]*stopPropagation/);
-  assert.match(mapSrc, /<tr class:sel=\{\$inspectedDeviceMac\?\.toUpperCase\(\) === macKey\} on:click=\{\(\) => \{ inspectedDeviceMac\.set\(c\.mac\); \}\}>/);
+  assert.match(mapSrc, /<tr class:sel=\{\$inspectedDeviceMac\?\.toUpperCase\(\) === macKey\} onclick=\{\(\) => inspectedDeviceMac\.set\(c\.mac\)\}>/);
 
   // Beacons documentation in README & marketing landing page
   const readmeSrc = read('README.md');
@@ -299,7 +301,9 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(readmeSrc, /Adopted AP/);
   assert.match(readmeSrc, /Monitored AP/);
   assert.match(siteSrc, /id="beacons"/);
-  assert.match(siteSrc, /Config Health &amp; Fleet Updates/);
+  assert.match(siteSrc, /Adopted<\/b> access points/);
+  assert.match(siteSrc, /Monitored<\/b> routers/);
+  assert.match(siteSrc, /Config Health/);
 
   // Beacons Add another router ordering (Join code above PIN, both readonly) & Join an existing mesh side-by-side Paste buttons + agent/offline/password sync
   const addCodeIdx = beaconsSrc.indexOf('id="beacon-join-code"');
@@ -308,20 +312,21 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.doesNotMatch(beaconsSrc, /paste-box/);
   assert.match(beaconsSrc, /id="beacon-join-input"[\s\S]*?pasteFromClipboard\('code'\)/);
   assert.match(beaconsSrc, /id="beacon-join-pin"[\s\S]*?pasteFromClipboard\('pin'\)/);
-  assert.match(beaconsSrc, /\$: isAgent = meshStatus\?\.role === 'agent'/);
+  assert.match(beaconsSrc, /let isAgent = \$derived\(meshStatus\?\.role === 'agent'\)/);
   assert.match(beaconsSrc, /node\.online === false[\s\S]*?>Offline</);
   assert.match(beaconsSrc, /30_000/);
   assert.match(beaconsSrc, /load\(true,\s*true\)/);
   assert.match(beaconsSrc, /enrichLivePeerHostnames/);
   assert.match(beaconsSrc, /didInitialDeepScan/);
-  assert.match(mapSrc, /collectFleetSnapshot\(\{\s*refreshNodes:\s*fullNodeScan\s*\}\)/);
+  assert.match(mapSrc, /const refreshNodes = kind === 'manual' \|\| fullNodeScan;/);
+  assert.match(mapSrc, /collectFleetSnapshot\(\{ refreshNodes \}\)/);
   assert.match(beaconsSrc, /Sync router login password with Gateway/);
   assert.match(beaconsSrc, /removeRestoreSnapshot = false/);
 
   // Login Beacons copy + ConfigHealth Svelte 5 safe PasswordInput prop + beaconSession crisp auth error
   assert.match(read('src/components/Login.svelte'), /Beacons:<\/b>\s*Entire AP fleet control from your Gateway/);
-  assert.doesNotMatch(chSrc, /bind:value=\{passphraseById\[/);
-  assert.match(chSrc, /value=\{passphraseById\[f\.id\] \?\? ''\}/);
+  assert.doesNotMatch(chSrc, /bind:value=\{(passphraseById\[|passphrase\})/);
+  assert.match(chSrc, /value=\{passphrase \?\? ''\}/);
   assert.match(read('src/lib/beaconSession.ts'), /Invalid username or password\./);
 
   // Bugfix & isolation behavior contracts
@@ -337,7 +342,7 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(wlSrc, /managedByGateway/);
   assert.match(wlSrc, /Managed by Gateway/);
 
-  const apScreenSrc = read('src/screens/AccessPoint.svelte');
+  const apScreenSrc = readSource('src/screens/AccessPoint.svelte');
   assert.doesNotMatch(apScreenSrc, /Match Gateway Wi-Fi/, 'Wired Access Point screen should not expose Wi-Fi details card');
 
   assert.match(chSrc, /routers\.length > 1 \? 'Rescan Fleet' : 'Rescan'/);

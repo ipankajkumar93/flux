@@ -15,7 +15,7 @@ test('applyFleetUpdates holds the Gateway update while an updated node has not c
       'flux.ap.probe': (p) => mockCall('flux.ap', 'probe', p),
       'flux.ap.call': (p) => {
         const ip = String(p.ip || '');
-        const items = (Array.isArray(p.body) ? p.body : [p.body]) as any[];
+        const items = (Array.isArray(p.body) ? p.body : [p.body]) as Array<{ params?: unknown } | null | undefined>;
         for (const item of items) {
           const tuple = item?.params;
           if (Array.isArray(tuple) && tuple[1] === 'file' && tuple[2] === 'exec' && (tuple[3]?.params ?? []).includes('--upgrade')) {

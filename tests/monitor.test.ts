@@ -19,6 +19,7 @@ import {
   type WanEvent
 } from '../src/lib/monitor';
 import { probeCapabilities } from '../src/lib/capabilities';
+import { readSource } from './helpers/source';
 import { getWan } from '../src/lib/net';
 import { FEATURE_APPS } from '../src/lib/software';
 
@@ -73,7 +74,7 @@ test('summarizeDowntime tracks completed outages, ongoing downtime, and availabi
 });
 
 test('monitor.ts loads flux.monitor capabilities/logs, runs probe & speedtest, saves UCI+cron, and guards concurrent LuCI edits', async () => {
-  let storedCron = '0 4 * * * /sbin/reboot # flux-reboot\n';
+  const storedCron = '0 4 * * * /sbin/reboot # flux-reboot\n';
   const router = createMockRouter({
     uci: {
       network: {
@@ -171,19 +172,21 @@ test('monitor.ts loads flux.monitor capabilities/logs, runs probe & speedtest, s
     });
     assert.equal(router.uci.flux.monitor.persist_flash, '1');
     assert.equal(router.uci.flux.monitor.probe_target, '8.8.8.8');
-    let cronTxt = router.files['/etc/crontabs/root'];
+    const cronTxt = router.files['/etc/crontabs/root'];
     assert.match(cronTxt, /# flux-reboot/);
     assert.match(cronTxt, /# flux-wan-probe/);
     assert.match(cronTxt, /15 \*\/6 \* \* \* .* # flux-speedtest/);
 
-    await saveMonitorConfig({ ...DEFAULT_MONITOR_CONFIG, speedCron: 'hourly' });
+    // These saves keep the probe on explicitly: the default is off since R8.
+    const PROBE_ON = { ...DEFAULT_MONITOR_CONFIG, probeEnabled: true };
+    await saveMonitorConfig({ ...PROBE_ON, speedCron: 'hourly' });
     assert.match(router.files['/etc/crontabs/root'], /15 \* \* \* \* .* # flux-speedtest/);
-    await saveMonitorConfig({ ...DEFAULT_MONITOR_CONFIG, speedCron: 'every12h' });
+    await saveMonitorConfig({ ...PROBE_ON, speedCron: 'every12h' });
     assert.match(router.files['/etc/crontabs/root'], /15 \*\/12 \* \* \* .* # flux-speedtest/);
-    await saveMonitorConfig({ ...DEFAULT_MONITOR_CONFIG, speedCron: 'daily', speedCronTime: '22:30' });
+    await saveMonitorConfig({ ...PROBE_ON, speedCron: 'daily', speedCronTime: '22:30' });
     assert.match(router.files['/etc/crontabs/root'], /30 22 \* \* \* .* # flux-speedtest/);
     assert.equal(router.uci.flux.monitor.speed_cron_time, '22:30');
-    await saveMonitorConfig({ ...DEFAULT_MONITOR_CONFIG, speedCron: 'weekly', speedCronTime: '09:05' });
+    await saveMonitorConfig({ ...PROBE_ON, speedCron: 'weekly', speedCronTime: '09:05' });
     assert.match(router.files['/etc/crontabs/root'], /5 9 \* \* 0 .* # flux-speedtest/);
     assert.match(router.files['/etc/crontabs/root'], /\*\/5 \* \* \* \* .* # flux-wan-probe/);
 
@@ -275,8 +278,9 @@ test('OpenWrt packaging, ACLs, hotplug, rpcd helper, and UI wiring stay in sync'
   assert.ok(acl.flux.read.ubus['flux.monitor'].includes('speed_job'));
   assert.equal(FEATURE_APPS.find((a) => a.id === 'speedtest')?.pkg, 'curl');
 
-  const speedUi = readFileSync(join(process.cwd(), 'src/screens/SpeedUptime.svelte'), 'utf8');
-  assert.match(speedUi, /effectiveEngine === 'netperf' \|\| effectiveEngine === 'iperf3'.*DNS_ONLY_IPS/);
+  const speedUi = readSource('src/screens/SpeedUptime.svelte');
+  assert.match(speedUi, /usesServer\(engine\) && s !== '' && DNS_ONLY_IPS\.has\(s\)/);
+  assert.match(speedUi, /export const usesServer = \(engine: SpeedBackend\) => engine === 'netperf' \|\| engine === 'iperf3';/);
   assert.match(speedUi, /Cloudflare HTTPS · Recommended/);
   assert.match(speedUi, /Save across reboots/);
   assert.match(speedUi, /Automated speed test/);
@@ -392,17 +396,18 @@ test('summarizeDowntime ignores duplicate closing up events, getWan handles brid
   assert.match(rpcd, /_record_probe_up_if_open\(\)/);
   assert.match(rpcd, /last_action.*=.*"down"/);
   assert.match(rpcd, /rm -f \/tmp\/flux-wan-down\/\*/);
-  assert.match(rpcd, /uci -q get flux\.monitor\.probe_enabled 2>\/dev\/null \|\| echo 1/);
-
-  // Active connectivity probe is enabled by default (5 min -> 1.1.1.1) while auto speed test stays off
-  assert.equal(DEFAULT_MONITOR_CONFIG.probeEnabled, true);
+  // R8 (2026-12-14): the connectivity probe contacts a third party, so it is opt-in. The rpcd helper,
+  // the UI defaults and a fresh install all agree on "off"; an existing explicit setting is kept.
+  assert.match(rpcd, /uci -q get flux\.monitor\.probe_enabled 2>\/dev\/null \|\| echo 0/);
+  assert.equal(DEFAULT_MONITOR_CONFIG.probeEnabled, false);
   assert.equal(DEFAULT_MONITOR_CONFIG.probeIntervalMin, 5);
   assert.equal(DEFAULT_MONITOR_CONFIG.probeTarget, '1.1.1.1');
   assert.equal(DEFAULT_MONITOR_CONFIG.speedCron, 'off');
 
   const uciDefaults = readFileSync(join(process.cwd(), 'openwrt/files/etc/uci-defaults/90-flux'), 'utf8');
-  assert.match(uciDefaults, /set flux\.monitor\.probe_enabled='1'/);
+  assert.match(uciDefaults, /if \[ -z "\$\(uci -q get flux\.monitor\.probe_enabled[^\n]*\n[\s\S]*?set flux\.monitor\.probe_enabled='0'/);
+  assert.doesNotMatch(uciDefaults, /probe_enabled='1'/);
   assert.match(uciDefaults, /set flux\.monitor\.probe_interval_min='5'/);
   assert.match(uciDefaults, /set flux\.monitor\.probe_target='1\.1\.1\.1'/);
-  assert.match(uciDefaults, /# flux-wan-probe/);
+  assert.doesNotMatch(uciDefaults, /# flux-wan-probe/, 'a fresh install must not schedule the probe');
 });

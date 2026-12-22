@@ -23,6 +23,9 @@ import {
 } from '../src/lib/timeSync';
 import { createMockRouter } from './helpers/mockRouter';
 
+/** The ubus call function the time-sync helpers take (the fake answers only what they ask). */
+type CallFn = NonNullable<Parameters<typeof readRouterTimeState>[0]>;
+
 test('meshCrypto Join v3 enforces 8-digit PIN, rotates ciphertext every 30s, rejects tampering/expiry, and resolves IP conflicts', () => {
   assert.equal(isValidPairingPin('48291037'), true);
   assert.equal(isValidPairingPin('1234567'), false);
@@ -111,12 +114,12 @@ test('timeSync reads luci.getUnixtime, corrects uninitialized RTC, guards suspec
     return {};
   };
 
-  const initState = await readRouterTimeState(fakeCall as any);
+  const initState = await readRouterTimeState(fakeCall as CallFn);
   assert.equal(initState.beforeBuildDate, true);
   assert.equal(initState.needsSync, true);
 
   // Read-only session blocks auto clock sync
-  const ro = await ensureRouterClockSynced({ readOnly: true, callFn: fakeCall as any });
+  const ro = await ensureRouterClockSynced({ readOnly: true, callFn: fakeCall as CallFn });
   assert.equal(ro.status, 'readonly_blocked');
   assert.equal(setCount, 0);
 
@@ -124,13 +127,13 @@ test('timeSync reads luci.getUnixtime, corrects uninitialized RTC, guards suspec
   const suspect = await ensureRouterClockSynced({
     readOnly: false,
     referenceEpochSec: Math.floor(Date.now() / 1000) + 900,
-    callFn: fakeCall as any
+    callFn: fakeCall as CallFn
   });
   assert.equal(suspect.status, 'clock_suspect');
   assert.equal(setCount, 0);
 
   // Writable sync succeeds and reads back
-  const synced = await ensureRouterClockSynced({ readOnly: false, callFn: fakeCall as any });
+  const synced = await ensureRouterClockSynced({ readOnly: false, callFn: fakeCall as CallFn });
   assert.equal(synced.status, 'corrected');
   assert.equal(setCount, 1);
 
@@ -165,7 +168,7 @@ test('timeSync reads luci.getUnixtime, corrects uninitialized RTC, guards suspec
     const ntpCalls = router.calls.slice(preCalls);
     assert.equal(router.uci.system.ntp.enable_server, '1');
     assert.equal(ntpCalls.some((c) => c.object === 'uci' && c.method === 'apply'), false);
-    assert.equal(ntpCalls.some((c) => c.object === 'uci' && c.method === 'commit' && (c.params as any)?.config === 'system'), true);
+    assert.equal(ntpCalls.some((c) => c.object === 'uci' && c.method === 'commit' && (c.params as { config?: unknown } | undefined)?.config === 'system'), true);
   } finally {
     router.restore();
   }
@@ -238,7 +241,7 @@ test('timeSync falls back to system info unixtime, not the UTC-offset-shifted lo
     if (obj === 'uci' && method === 'get') return { values: {} };
     return {};
   };
-  const st = await readRouterTimeState(fakeCall as any);
+  const st = await readRouterTimeState(fakeCall as CallFn);
   assert.ok(Math.abs(st.routerEpochSec - now) <= 1);
   assert.equal(st.needsSync, false);
 });

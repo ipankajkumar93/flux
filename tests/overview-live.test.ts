@@ -2,11 +2,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readSource, untr } from './helpers/source';
 import { getDeviceCounters } from '../src/lib/net';
 import { mockCall } from '../src/lib/mockUbus';
 import { createMockRouter, ubusError } from './helpers/mockRouter';
 
-const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const read = (p: string) => untr(readFileSync(new URL(`../${p}`, import.meta.url), 'utf8'));
+
+/** One device from the demo mock's `network.device status`. */
+type DevStatus = { up?: boolean; statistics: { rx_bytes: number; tx_bytes: number } } & Record<string, unknown>;
 
 test('getDeviceCounters reads ONE device via network.device status {name}', async () => {
   const router = createMockRouter({
@@ -26,15 +30,15 @@ test('getDeviceCounters reads ONE device via network.device status {name}', asyn
 });
 
 test('mock network.device.status honours {name} and its counters advance with time, not call count', async () => {
-  const one = mockCall('network.device', 'status', { name: 'eth1' }) as any;
+  const one = mockCall('network.device', 'status', { name: 'eth1' }) as DevStatus;
   assert.ok(one.statistics && typeof one.statistics.rx_bytes === 'number');
   assert.throws(() => mockCall('network.device', 'status', { name: 'does-not-exist' }));
-  const all = mockCall('network.device', 'status', {}) as any;
+  const all = mockCall('network.device', 'status', {}) as Record<string, DevStatus>;
   assert.ok(all.eth1 && all['br-lan']);
   // Hammering the call must not inflate the byte count (rates stay independent of poll frequency).
-  const a = (mockCall('network.device', 'status', { name: 'eth1' }) as any).statistics.rx_bytes;
+  const a = (mockCall('network.device', 'status', { name: 'eth1' }) as DevStatus).statistics.rx_bytes;
   for (let i = 0; i < 200; i++) mockCall('network.device', 'status', { name: 'eth1' });
-  const b = (mockCall('network.device', 'status', { name: 'eth1' }) as any).statistics.rx_bytes;
+  const b = (mockCall('network.device', 'status', { name: 'eth1' }) as DevStatus).statistics.rx_bytes;
   assert.ok(b - a < 5_000_000, `counter jumped ${b - a} bytes in a burst of calls`);
 });
 
@@ -54,8 +58,8 @@ test('WanSpeedGraph is built so it cannot hang the tab', () => {
 });
 
 test('Overview Speed card: graph + live numbers + badge, and no per-refresh full device dump', () => {
-  const src = read('src/screens/NetworkMap.svelte');
-  assert.match(src, /<WanSpeedGraph device=\{wan\?\.up \? \(wan\?\.device \|\| ''\) : ''\} bind:down=\{wanDownMbps\} bind:up=\{wanUpMbps\}/);
+  const src = readSource('src/screens/NetworkMap.svelte');
+  assert.match(src, /<WanSpeedGraph\s+device=\{wan\?\.up \? \(?wan\?\.device \|\| ''\)? : ''\}\s+bind:down=\{wanDownMbps\}\s+bind:up=\{wanUpMbps\}/);
   assert.match(src, /<AutoRefreshBadge intervalMs=\{WAN_SAMPLE_MS\} prefix="Live"/);
   assert.match(src, /wanDownMbps != null \? wanDownMbps\.toFixed\(1\)/, 'download number kept');
   assert.match(src, /wanUpMbps != null \? wanUpMbps\.toFixed\(1\)/, 'upload number kept');
@@ -71,8 +75,8 @@ test('auto-refresh indicators: Mesh card, Software update check, Live Monitor ti
   assert.match(mesh, /if \(!background\) setHTML\(loading\(/, 'no loading placeholder on background refresh');
   assert.match(mesh, /if \(isInteracting\(\)\) return;/, 'skips while the user is interacting');
   assert.equal(JSON.parse(read('public/plugins/index.json')).v, 14, 'plugin cache-buster bumped');
-  assert.match(read('src/screens/Software.svelte'), /<AutoRefreshBadge prefix="Auto-check" intervalMs=\{AUTO_UPDATE_INTERVAL_MS\}/);
-  assert.match(read('src/screens/TrafficMonitor.svelte'), /lastSampleAt = Date\.now\(\);/);
+  assert.match(read('src/screens/Software.svelte'), /<AutoRefreshBadge\s+prefix="Auto-check"\s+intervalMs=\{AUTO_UPDATE_INTERVAL_MS\}/);
+  assert.match(readSource('src/screens/TrafficMonitor.svelte'), /lastSampleAt = Date\.now\(\);/);
 });
 
 test('auto-refresh badges count down from their interval to 0 and restart on each refresh', async () => {
@@ -90,7 +94,7 @@ test('auto-refresh badges count down from their interval to 0 and restart on eac
   assert.match(badge, /export let intervalMs = 0;/);
   // Every screen badge passes an interval (shared with its timer), so it counts down.
   for (const f of ['Beacons', 'Devices', 'NetworkMap', 'SystemLog', 'Software', 'TrafficMonitor']) {
-    const src = read(`src/screens/${f}.svelte`);
+    const src = readSource(`src/screens/${f}.svelte`);
     for (const m of src.matchAll(/<AutoRefreshBadge\s([\s\S]*?)\/>/g)) {
       if (/prefix="Code rotates"/.test(m[1])) continue; // shows its own countdown label
       assert.match(m[1], /intervalMs=\{[^}]*\b[A-Z][A-Z_]{2,}\b[^}]*\}/, `${f}: badge uses a named interval constant`);

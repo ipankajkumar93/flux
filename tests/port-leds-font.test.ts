@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
+import { readSource } from './helpers/source';
 import {
   makePortLedSeed, createPortLedStore, ledStyle, IDLE_PATTERNS, BUSY_PATTERNS, GREEN_BASE_S, AMBER_BASE_S
 } from '../src/lib/portLeds';
@@ -13,8 +14,8 @@ function seq(vals: number[]) { let i = 0; return () => vals[i++ % vals.length]; 
 test('LED seeds: idle/busy pools, ±10 % cycle, negative phase within one cycle', () => {
   for (let k = 0; k < 200; k++) {
     const s = makePortLedSeed();
-    assert.ok(IDLE_PATTERNS.includes(s.idle.cls as any));
-    assert.ok(BUSY_PATTERNS.includes(s.busy.cls as any));
+    assert.ok((IDLE_PATTERNS as readonly string[]).includes(s.idle.cls));
+    assert.ok((BUSY_PATTERNS as readonly string[]).includes(s.busy.cls));
     for (const [a, base] of [[s.amber, AMBER_BASE_S], [s.idle, GREEN_BASE_S[s.idle.cls as keyof typeof GREEN_BASE_S]], [s.busy, GREEN_BASE_S[s.busy.cls as keyof typeof GREEN_BASE_S]]] as const) {
       assert.ok(a.dur >= base * 0.9 - 0.01 && a.dur <= base * 1.1 + 0.01, `dur ${a.dur} vs ${base}`);
       assert.ok(a.delay <= 0 && -a.delay <= a.dur, `delay ${a.delay}`);
@@ -67,7 +68,7 @@ test('Inter is bundled locally and is the only UI font', () => {
   assert.ok(statSync(new URL('../src/assets/fonts/inter-latin-wght-normal.woff2', import.meta.url)).size > 30_000);
   assert.match(read('src/assets/fonts/Inter-OFL.txt'), /SIL Open Font License/);
   for (const f of ['src/app.css', 'src/screens/TrafficMonitor.svelte', 'index.html']) {
-    const s = read(f);
+    const s = f.endsWith('.svelte') ? readSource(f) : read(f);
     assert.doesNotMatch(s, /system-ui|Segoe UI|Roboto|Helvetica|ui-monospace|Menlo|Consolas/, f);
     assert.doesNotMatch(s, /fonts\.googleapis|fonts\.gstatic|https?:\/\/[^'"]*\.woff2/, `${f}: no remote fonts`);
   }

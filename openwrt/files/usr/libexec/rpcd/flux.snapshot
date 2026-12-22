@@ -1,0 +1,511 @@
+#!/usr/bin/ucode
+// Flux configuration snapshots rpcd helper (U-TD7b).
+// Stores up to 5 hash-deduplicated snapshots (max 1 MB total) under /etc/flux/snapshots/ (0700/0600).
+// Methods: list, create {label?,reason?}, get {id}, preview {id}, delete {id}.
+// U-SNAP-MORE: usb_targets, copy_usb {id, mount}, get_usb {mount, name} (copies on a USB drive);
+// put_peer {from, snapshot}, list_peer, get_peer {from}, delete_peer {from} (copies of another mesh
+// router's snapshot, so a reset router can be recovered from its peers).
+import { readfile, unlink, mkdir, rmdir, stat, lstat, popen, rename, open, stdin, lsdir } from 'fs';
+
+const BASE = getenv('FLUX_SNAP_DIR') || '/etc/flux/snapshots';
+const INDEX = BASE + '/index.json';
+const MAX_COUNT = 5;
+const MAX_BYTES = 1048576; // 1 MB
+const PEER_DIR = BASE + '/peers';
+const PEER_MAX = 8; // routers
+const PEER_MAX_BYTES = 1048576; // all peer copies together
+const USB_KEEP = 5;
+const USB_SUBDIR = 'flux-snapshots';
+const MOUNTS = getenv('FLUX_MOUNTS_FILE') || '/proc/mounts';
+// Filesystems a USB drive carries; anything else under /mnt (tmpfs, overlay, nfs) is never a target.
+const USB_FS = { vfat: true, exfat: true, ext2: true, ext3: true, ext4: true, ntfs: true, ntfs3: true, f2fs: true, btrfs: true, hfsplus: true };
+
+const TRACKED_PATHS = [
+	'/etc/config/flux',
+	'/etc/config/firewall',
+	'/etc/config/network',
+	'/etc/config/wireless',
+	'/etc/config/dhcp',
+	'/etc/config/system',
+	'/etc/flux/mesh-peers.json',
+	'/etc/flux/mesh-removed.json',
+	'/etc/crontabs/root'
+];
+
+const METHODS = {
+	list: {},
+	create: { label: 'label', reason: 'reason' },
+	get: { id: 'id' },
+	preview: { id: 'id' },
+	delete: { id: 'id' },
+	usb_targets: {},
+	copy_usb: { id: 'id', mount: 'mount' },
+	get_usb: { mount: 'mount', name: 'name' },
+	put_peer: { from: 'from', snapshot: {} },
+	list_peer: {},
+	get_peer: { from: 'from' },
+	delete_peer: { from: 'from' }
+};
+
+function out(obj) {
+	print(sprintf('%J\n', obj));
+	exit(0);
+}
+
+function cleanText(s, maxLen) {
+	s = replace('' + (s == null ? '' : s), /[^ -~]/g, '');
+	return substr(trim(s), 0, maxLen);
+}
+
+function validId(id) {
+	return type(id) == 'string' && match(id, /^[0-9]+-[0-9]+$/) != null;
+}
+
+/** mkdir -p with 0700 for every level Flux creates (/etc/flux may not exist yet). */
+function ensureDir() {
+	let path = '';
+	for (let part in split(BASE, '/')) {
+		if (!length(part)) continue;
+		path += '/' + part;
+		if (!stat(path)) mkdir(path, 0700);
+	}
+	return !!stat(BASE);
+}
+
+// One writer at a time (cron and the UI can run create together). A lock older than 60 s is stale.
+let LOCK = BASE + '/.lock';
+function lock() {
+	if (!ensureDir()) return false;
+	for (let i = 0; i < 20; i++) {
+		if (mkdir(LOCK, 0700)) return true;
+		let st = stat(LOCK);
+		if (st && time() - st.mtime > 60) rmdir(LOCK);
+		else system('sleep 1');
+	}
+	return false;
+}
+function unlock() {
+	rmdir(LOCK);
+}
+function fail(err) {
+	unlock();
+	out({ ok: false, error: err });
+}
+
+/** Device + release this snapshot came from, so a restore can warn about a different device. */
+function manifest() {
+	let rel = {};
+	for (let line in split(readfile('/etc/openwrt_release') || '', '\n')) {
+		let m = match(line, /^(DISTRIB_[A-Z_]+)='([^']*)'$/);
+		if (m) rel[m[1]] = m[2];
+	}
+	let board = {};
+	try { board = json(readfile('/etc/board.json') || '{}'); } catch (e) {}
+	let flux = '';
+	let p = popen("apk query --fields version --installed flux 2>/dev/null", 'r');
+	if (p) {
+		let m = match(p.read('all') || '', /Version: ([^\n]+)/);
+		if (m) flux = m[1];
+		p.close();
+	}
+	return {
+		release: cleanText(rel.DISTRIB_RELEASE, 32),
+		target: cleanText(rel.DISTRIB_TARGET, 64),
+		arch: cleanText(rel.DISTRIB_ARCH, 64),
+		model: cleanText(type(board?.model) == 'object' ? board.model.id : '', 64),
+		flux_version: cleanText(flux, 32)
+	};
+}
+
+function readIndex() {
+	try {
+		let d = json(readfile(INDEX) || '{}');
+		if (type(d) == 'object' && type(d.snapshots) == 'array') return d;
+	} catch (e) {}
+	return { snapshots: [] };
+}
+
+/** Atomic write, created 0600 (never briefly world-readable: snapshots hold Wi-Fi and VPN keys). */
+function writeAtomic600(dest, data) {
+	if (!ensureDir()) return false;
+	let tmp = dest + '.tmp';
+	unlink(tmp);
+	let f = open(tmp, 'w', 0600);
+	if (!f) return false;
+	let ok = f.write(data) == length(data);
+	f.close();
+	if (!ok || !rename(tmp, dest)) {
+		unlink(tmp);
+		return false;
+	}
+	return true;
+}
+
+function writeIndex(idx) {
+	return writeAtomic600(INDEX, sprintf('%J\n', idx));
+}
+
+// Called under the lock, so the temp file is never shared.
+function sha256Text(text) {
+	let tmp = BASE + '/.hash.tmp';
+	if (!writeAtomic600(tmp, text)) return '';
+	let r = popen("sha256sum '" + tmp + "' 2>/dev/null", 'r');
+	let line = r ? r.read('line') : '';
+	if (r) r.close();
+	unlink(tmp);
+	let m = match(trim(line || ''), /^([0-9a-f]{64})/);
+	return m ? m[1] : '';
+}
+
+function readTrackedFiles() {
+	let files = {};
+	for (let p in TRACKED_PATHS) {
+		try {
+			let data = readfile(p);
+			if (data != null) files[p] = data;
+		} catch (e) {}
+	}
+	return files;
+}
+
+function pruneIndex(idx) {
+	// Keep newest MAX_COUNT and <= MAX_BYTES total.
+	while (length(idx.snapshots) > MAX_COUNT) {
+		let old = shift(idx.snapshots);
+		if (old && validId(old.id)) unlink(BASE + '/' + old.id + '.json');
+	}
+	let total = 0;
+	for (let e in idx.snapshots) total += int(e.bytes || 0);
+	while (length(idx.snapshots) > 1 && total > MAX_BYTES) {
+		let old = shift(idx.snapshots);
+		if (old) {
+			total -= int(old.bytes || 0);
+			if (validId(old.id)) unlink(BASE + '/' + old.id + '.json');
+		}
+	}
+}
+
+function makeId(idx) {
+	let t = time(), n = 0;
+	for (let e in idx.snapshots) {
+		if (index('' + (e.id || ''), sprintf('%d-', t)) == 0) n++;
+	}
+	return sprintf('%d-%d', t, n);
+}
+
+/** Writable USB mounts: a /dev device on one level under /mnt with a removable-drive filesystem. */
+function usbTargets() {
+	let list = [];
+	for (let line in split(readfile(MOUNTS) || '', '\n')) {
+		let f = split(line, ' ');
+		if (length(f) < 4) continue;
+		let dev = f[0], mnt = f[1], fs = f[2], opts = split(f[3], ',');
+		if (!match(dev, /^\/dev\/[A-Za-z0-9._-]+$/) || !match(mnt, /^\/mnt\/[A-Za-z0-9._-]{1,64}$/)) continue;
+		if (!USB_FS[fs] || index(opts, 'ro') >= 0) continue;
+		push(list, { mount: mnt, device: dev, fs });
+	}
+	return list;
+}
+
+function isUsbTarget(mount) {
+	for (let t in usbTargets()) if (t.mount == mount) return true;
+	return false;
+}
+
+/** Snapshot ids on a drive, oldest first (ids are "<unix time>-<n>"). */
+function usbCopies(mount) {
+	let names = [];
+	let ds = lstat(mount + '/' + USB_SUBDIR);
+	if (!ds || ds.type != 'directory') return names;
+	for (let n in (lsdir(mount + '/' + USB_SUBDIR) || [])) {
+		let m = match(n, /^([0-9]+-[0-9]+)\.json$/);
+		if (m) push(names, m[1]);
+	}
+	return sort(names, (a, b) => {
+		let x = split(a, '-'), y = split(b, '-');
+		return (+x[0] - +y[0]) || (+x[1] - +y[1]);
+	});
+}
+
+function writeFile600(dest, data) {
+	let tmp = dest + '.tmp';
+	unlink(tmp);
+	let f = open(tmp, 'w', 0600);
+	if (!f) return false;
+	let ok = f.write(data) == length(data);
+	f.close();
+	if (!ok || !rename(tmp, dest)) {
+		unlink(tmp);
+		return false;
+	}
+	return true;
+}
+
+/** Copies stored snapshot `id` to a USB target and keeps the newest USB_KEEP there. */
+function copyToUsb(id, mount) {
+	if (!validId(id) || !isUsbTarget(mount)) return 'invalid_target';
+	let raw = readfile(BASE + '/' + id + '.json');
+	if (!raw) return 'not_found';
+	let dir = mount + '/' + USB_SUBDIR;
+	// A drive is untrusted: never follow a planted symlink out of it.
+	let ds = lstat(dir);
+	if (ds && ds.type != 'directory') return 'invalid_target';
+	if (!ds && !mkdir(dir, 0700)) return 'write_failed';
+	if (!writeFile600(dir + '/' + id + '.json', raw)) return 'write_failed';
+	let have = usbCopies(mount);
+	while (length(have) > USB_KEEP) unlink(dir + '/' + shift(have) + '.json');
+	return '';
+}
+
+function uciGet(opt) {
+	let p = popen("uci -q get 'flux.snapshot_cfg." + opt + "' 2>/dev/null", 'r');
+	let v = p ? trim(p.read('all') || '') : '';
+	if (p) p.close();
+	return v;
+}
+
+function validPeer(from) {
+	return type(from) == 'string' && match(from, /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/) != null;
+}
+
+/** A snapshot from another router: same shape as ours, tracked files only, strings only. */
+function checkSnapshot(snap) {
+	if (type(snap) != 'object' || snap.schema != 1 || !validId(snap.id) || type(snap.files) != 'object') return false;
+	let tracked = {};
+	for (let p in TRACKED_PATHS) tracked[p] = true;
+	for (let p in keys(snap.files)) if (!tracked[p] || type(snap.files[p]) != 'string') return false;
+	return true;
+}
+
+function peerMeta(from, snap, bytes) {
+	let man = type(snap.manifest) == 'object' ? snap.manifest : {};
+	return {
+		from,
+		id: snap.id,
+		ts: int(snap.ts || 0),
+		label: cleanText(snap.label, 64),
+		model: cleanText(man.model, 64),
+		release: cleanText(man.release, 32),
+		received: int(snap.received || 0),
+		bytes
+	};
+}
+
+function readPeer(from) {
+	if (!validPeer(from)) return null;
+	let raw = readfile(PEER_DIR + '/' + from + '.json');
+	if (!raw) return null;
+	try { return { snap: json(raw), bytes: length(raw) }; } catch (e) { return null; }
+}
+
+function readArgs() {
+	let raw = stdin.read('all') || '{}';
+	try {
+		let d = json(raw);
+		return type(d) == 'object' ? d : {};
+	} catch (e) {
+		return {};
+	}
+}
+
+if (ARGV[0] == 'list') {
+	out(METHODS);
+}
+if (ARGV[0] != 'call' || !ARGV[1]) {
+	out({ ok: false, error: 'usage' });
+}
+
+let method = ARGV[1];
+let args = method == 'create' && ARGV[2] == '--cron' ? { label: 'Scheduled snapshot', reason: 'cron' } : readArgs();
+
+if (method == 'list') {
+	let idx = readIndex();
+	out({ ok: true, snapshots: idx.snapshots });
+}
+
+if (method == 'create') {
+	if (!lock()) out({ ok: false, error: 'busy' });
+	let files = readTrackedFiles();
+	let canonical = sprintf('%J', files);
+	let hash = sha256Text(canonical);
+	if (!hash) fail('hash_failed');
+
+	let idx = readIndex();
+	let last = length(idx.snapshots) ? idx.snapshots[length(idx.snapshots) - 1] : null;
+	if (last && last.hash == hash) {
+		unlock();
+		out({ ok: true, dedup: true, id: last.id, hash });
+	}
+
+	let id = makeId(idx);
+	let ts = time();
+	let label = cleanText(args.label || 'Manual snapshot', 64);
+	let reason = cleanText(args.reason || 'manual', 24);
+	let man = manifest();
+	let payload = sprintf('%J\n', {
+		schema: 1,
+		id,
+		ts,
+		label,
+		reason,
+		hash,
+		manifest: man,
+		files
+	});
+	if (length(payload) > MAX_BYTES) fail('too_large');
+	let dest = BASE + '/' + id + '.json';
+	if (!writeAtomic600(dest, payload)) fail('write_failed');
+
+	push(idx.snapshots, {
+		id,
+		ts,
+		label,
+		reason,
+		hash,
+		bytes: length(payload),
+		model: man.model,
+		release: man.release,
+		files: keys(files)
+	});
+	pruneIndex(idx);
+	if (!writeIndex(idx)) fail('write_failed');
+	// Opt-in: also copy every new snapshot to the USB drive (the chosen one while it is plugged in).
+	let usb = '';
+	if (uciGet('usb_auto') == '1') {
+		let want = uciGet('usb_mount'), targets = usbTargets();
+		let mount = isUsbTarget(want) ? want : (length(targets) ? targets[0].mount : '');
+		usb = mount ? (copyToUsb(id, mount) || 'copied') : 'no_drive';
+	}
+	unlock();
+	out({ ok: true, dedup: false, id, hash, bytes: length(payload), usb });
+}
+
+if (method == 'get') {
+	let id = args.id;
+	if (!validId(id)) out({ ok: false, error: 'invalid_id' });
+	let raw = null;
+	try { raw = readfile(BASE + '/' + id + '.json'); } catch (e) {}
+	if (!raw) out({ ok: false, error: 'not_found' });
+	try { out({ ok: true, snapshot: json(raw) }); } catch (e) { out({ ok: false, error: 'corrupt' }); }
+}
+
+if (method == 'preview') {
+	let id = args.id;
+	if (!validId(id)) out({ ok: false, error: 'invalid_id' });
+	let raw = null;
+	try { raw = readfile(BASE + '/' + id + '.json'); } catch (e) {}
+	if (!raw) out({ ok: false, error: 'not_found' });
+	let snap = null;
+	try { snap = json(raw); } catch (e) { out({ ok: false, error: 'corrupt' }); }
+	if (type(snap) != 'object' || type(snap.files) != 'object') out({ ok: false, error: 'corrupt' });
+
+	let cur = readTrackedFiles();
+	let changed = [];
+	let allPaths = {};
+	for (let p in keys(snap.files)) allPaths[p] = true;
+	for (let p in keys(cur)) allPaths[p] = true;
+	for (let p in keys(allPaths)) {
+		if ((snap.files[p] || '') != (cur[p] || '')) push(changed, p);
+	}
+	let here = manifest();
+	let from = type(snap.manifest) == 'object' ? snap.manifest : {};
+	// Unknown origin (older snapshot) counts as "different" too: the UI then asks before restoring.
+	let same = !!(from.model && from.model == here.model);
+	out({ ok: true, id, changed, same_device: same, from_model: '' + (from.model || ''), from_release: '' + (from.release || ''), model: here.model });
+}
+
+if (method == 'delete') {
+	let id = args.id;
+	if (!validId(id)) out({ ok: false, error: 'invalid_id' });
+	if (!lock()) out({ ok: false, error: 'busy' });
+	let idx = readIndex();
+	let next = [];
+	let found = false;
+	for (let e in idx.snapshots) {
+		if (e.id == id) { found = true; continue; }
+		push(next, e);
+	}
+	if (!found) fail('not_found');
+	unlink(BASE + '/' + id + '.json');
+	idx.snapshots = next;
+	if (!writeIndex(idx)) fail('write_failed');
+	unlock();
+	out({ ok: true, deleted: id });
+}
+
+if (method == 'usb_targets') {
+	let list = [];
+	for (let t in usbTargets()) push(list, { ...t, copies: usbCopies(t.mount) });
+	out({ ok: true, targets: list, auto: uciGet('usb_auto') == '1', auto_mount: uciGet('usb_mount') });
+}
+
+if (method == 'copy_usb') {
+	if (!lock()) out({ ok: false, error: 'busy' });
+	let err = copyToUsb(args.id, args.mount);
+	if (err) fail(err);
+	unlock();
+	out({ ok: true, id: args.id, mount: args.mount });
+}
+
+if (method == 'get_usb') {
+	if (!isUsbTarget(args.mount) || !validId(args.name)) out({ ok: false, error: 'invalid_target' });
+	let dir = args.mount + '/' + USB_SUBDIR, path = dir + '/' + args.name + '.json';
+	let ds = lstat(dir), st = lstat(path);
+	if (!ds || ds.type != 'directory' || !st) out({ ok: false, error: 'not_found' });
+	if (st.type != 'file') out({ ok: false, error: 'invalid_target' });
+	if (st.size > MAX_BYTES) out({ ok: false, error: 'too_large' });
+	let snap = null;
+	try { snap = json(readfile(path)); } catch (e) {}
+	if (!checkSnapshot(snap)) out({ ok: false, error: 'corrupt' });
+	out({ ok: true, snapshot: snap });
+}
+
+if (method == 'put_peer') {
+	let from = args.from, snap = args.snapshot;
+	if (!validPeer(from)) out({ ok: false, error: 'invalid_peer' });
+	if (!checkSnapshot(snap)) out({ ok: false, error: 'corrupt' });
+	snap.received = time();
+	let data = sprintf('%J\n', snap);
+	if (length(data) > MAX_BYTES) out({ ok: false, error: 'too_large' });
+	if (!lock()) out({ ok: false, error: 'busy' });
+	if (!stat(PEER_DIR) && !mkdir(PEER_DIR, 0700)) fail('write_failed');
+	let total = length(data), count = 1;
+	for (let n in (lsdir(PEER_DIR) || [])) {
+		let m = match(n, /^(.+)\.json$/);
+		if (!m || m[1] == from) continue;
+		count++;
+		total += (stat(PEER_DIR + '/' + n) || { size: 0 }).size;
+	}
+	if (count > PEER_MAX || total > PEER_MAX_BYTES) fail('too_large');
+	if (!writeFile600(PEER_DIR + '/' + from + '.json', data)) fail('write_failed');
+	unlock();
+	out({ ok: true, from, id: snap.id });
+}
+
+if (method == 'list_peer') {
+	let list = [];
+	for (let n in (lsdir(PEER_DIR) || [])) {
+		let m = match(n, /^(.+)\.json$/);
+		let p = m ? readPeer(m[1]) : null;
+		if (p && checkSnapshot(p.snap)) push(list, peerMeta(m[1], p.snap, p.bytes));
+	}
+	out({ ok: true, peers: list });
+}
+
+if (method == 'get_peer') {
+	let p = readPeer(args.from);
+	if (!p) out({ ok: false, error: validPeer(args.from) ? 'not_found' : 'invalid_peer' });
+	if (!checkSnapshot(p.snap)) out({ ok: false, error: 'corrupt' });
+	out({ ok: true, snapshot: p.snap });
+}
+
+if (method == 'delete_peer') {
+	if (!validPeer(args.from)) out({ ok: false, error: 'invalid_peer' });
+	if (!lock()) out({ ok: false, error: 'busy' });
+	if (!stat(PEER_DIR + '/' + args.from + '.json')) fail('not_found');
+	unlink(PEER_DIR + '/' + args.from + '.json');
+	unlock();
+	out({ ok: true, deleted: args.from });
+}
+
+out({ ok: false, error: 'unknown_method' });

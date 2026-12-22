@@ -1,6 +1,6 @@
-// "Sign in to <node>" from any screen: try the Gateway's in-memory login first (same password on
-// every router is the common case); otherwise open that node's Manage page, which has the form and
-// sends the user back to this page afterwards (stores.returnFromSignIn).
+// "Sign in to <node>" from any screen: a beacon the admin already confirmed in this tab re-signs in
+// with the Gateway's in-memory login; any other node opens its Manage page, whose form asks for its
+// password or explicit consent to use the Gateway's (S-10), then returns here (stores.returnFromSignIn).
 import { get } from 'svelte/store';
 import { autoAuthenticateBeacons, beaconAuthStates } from './beaconSession';
 import { openManageForSignIn } from './stores';

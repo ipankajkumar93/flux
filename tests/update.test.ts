@@ -47,9 +47,9 @@ test('refreshFleetUpdateChecks detects mDNS version hints before sign-in and upg
       'flux.ap.call': (p) => {
         const items = Array.isArray(p.body) ? p.body : [p.body];
         for (const item of items) {
-          const tuple = (item as any)?.params;
+          const tuple = (item as { params?: unknown } | null | undefined)?.params;
           if (Array.isArray(tuple) && tuple[1] === 'file' && tuple[2] === 'exec') {
-            const rpcArgs = tuple[3] as any;
+            const rpcArgs = tuple[3] as { command?: unknown; params?: unknown } | undefined;
             const cmd = String(rpcArgs?.command || '');
             const args = Array.isArray(rpcArgs?.params) ? rpcArgs.params.map(String) : [];
             if (cmd === 'apk' && args.includes('--upgrade')) {
@@ -78,7 +78,7 @@ test('refreshFleetUpdateChecks detects mDNS version hints before sign-in and upg
     localStorage.removeItem('flux-fleet-updates-v1');
     localStorage.removeItem('flux-update-check-v1');
 
-    let boardCalls = 0;
+    const boardCalls = 0;
     const origNodesCheck = await refreshFleetUpdateChecks({ forceRefresh: true });
     assert.ok(origNodesCheck.routers.length >= 4);
 

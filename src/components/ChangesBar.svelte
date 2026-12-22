@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
+  import { dialogFocus } from '../lib/a11y';
   import { onMount, onDestroy } from 'svelte';
   import { stagedCount, externalUciConfigs } from '../lib/stores';
   import { findExternalUciChanges } from '../lib/ubus';
@@ -16,16 +18,19 @@
   let barVisible = false;
   let showTimer: ReturnType<typeof setTimeout> | undefined;
 
-  $: if ($stagedCount > 0) {
+  $: onStagedCount($stagedCount);
+  function onStagedCount(count: number) {
+    if (count <= 0) {
+      if (showTimer) { clearTimeout(showTimer); showTimer = undefined; }
+      barVisible = false;
+      return;
+    }
     if (!barVisible && !showTimer) {
       showTimer = setTimeout(() => {
         showTimer = undefined;
         if ($stagedCount > 0) barVisible = true;
       }, 1000);
     }
-  } else {
-    if (showTimer) { clearTimeout(showTimer); showTimer = undefined; }
-    barVisible = false;
   }
 
   function onKey(e: KeyboardEvent) {
@@ -52,7 +57,7 @@
       diffs = await fetchPendingDiffs();
     } catch {
       diffs = [];
-      toast('Could not read pending changes', 'error');
+      toast(tr('changesBar.couldNotReadPendingChanges', 'Could not read pending changes'), 'error');
     } finally {
       loading = false;
     }
@@ -66,7 +71,7 @@
       reviewOpen = false;
       toast(res.rollback ? 'Applied — confirm to keep changes' : 'All staged changes applied', 'success');
     } catch {
-      toast('Could not apply staged changes', 'error');
+      toast(tr('changesBar.couldNotApplyStagedChanges', 'Could not apply staged changes'), 'error');
     } finally {
       busy = false;
     }
@@ -78,9 +83,9 @@
       await discardPendingChanges();
       reviewOpen = false;
       diffs = [];
-      toast('Unsaved changes discarded', 'info');
+      toast(tr('changesBar.unsavedChangesDiscarded', 'Unsaved changes discarded'), 'info');
     } catch {
-      toast('Could not discard changes', 'error');
+      toast(tr('changesBar.couldNotDiscardChanges', 'Could not discard changes'), 'error');
     } finally {
       busy = false;
     }
@@ -88,37 +93,37 @@
 </script>
 
 {#if barVisible && $stagedCount > 0}
-  <div class="unsaved-bar" role="region" aria-label="Unsaved router changes">
-    <span><b>Unsaved changes ({$stagedCount})</b></span>
-    <button class="btn sm" type="button" on:click={openReview} disabled={busy}>Review</button>
-    <button class="btn sm" type="button" on:click={discardAll} disabled={busy}>Discard</button>
-    <button class="btn sm primary" type="button" on:click={applyAll} disabled={busy}>Apply</button>
+  <div class="unsaved-bar" role="region" aria-label={tr('changesBar.unsavedRouterChanges', 'Unsaved router changes')}>
+    <span><b>{tr('changesBar.unsavedChanges', 'Unsaved changes ({v})', { v: $stagedCount })}</b></span>
+    <button class="btn sm" type="button" on:click={openReview} disabled={busy}>{tr('changesBar.review', 'Review')}</button>
+    <button class="btn sm" type="button" on:click={discardAll} disabled={busy}>{tr('common.discard', 'Discard')}</button>
+    <button class="btn sm primary" type="button" on:click={applyAll} disabled={busy}>{tr('common.apply', 'Apply')}</button>
   </div>
 {:else if $externalUciConfigs.length > 0}
-  <div class="unsaved-bar" role="region" aria-label="Uncommitted external UCI changes">
-    <span><b>External changes ({$externalUciConfigs.join(', ')})</b></span>
-    <button class="btn sm" type="button" on:click={openReview} disabled={busy}>Review</button>
-    <button class="btn sm" type="button" on:click={discardAll} disabled={busy}>Discard</button>
+  <div class="unsaved-bar" role="region" aria-label={tr('changesBar.uncommittedExternalUciChanges', 'Uncommitted external UCI changes')}>
+    <span><b>{tr('changesBar.externalChanges', 'External changes ({v})', { v: $externalUciConfigs.join(', ') })}</b></span>
+    <button class="btn sm" type="button" on:click={openReview} disabled={busy}>{tr('changesBar.review', 'Review')}</button>
+    <button class="btn sm" type="button" on:click={discardAll} disabled={busy}>{tr('common.discard', 'Discard')}</button>
   </div>
 {/if}
 
 {#if reviewOpen}
   <div class="overlay" role="presentation" on:click={(e) => { if (e.target === e.currentTarget && !busy) reviewOpen = false; }}>
-    <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="chg-title">
+    <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="chg-title" use:dialogFocus>
       <div class="chg-head">
         <span class="hcard-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-edit" /></svg></span>
         <div>
-          <h3 id="chg-title">Review pending changes</h3>
-          {#if diffs.length}<span class="muted" style="font-size:12.5px">{diffs.length} staged change{diffs.length === 1 ? '' : 's'}</span>{/if}
+          <h3 id="chg-title">{tr('changesBar.reviewPendingChanges', 'Review pending changes')}</h3>
+          {#if diffs.length}<span class="muted" style="font-size:12.5px">{tr('changesBar.stagedChange', '{count} staged change{v}', { count: diffs.length, v: diffs.length === 1 ? '' : 's' })}</span>{/if}
         </div>
       </div>
       {#if loading}
-        <p class="hint">Reading staged changes from the router…</p>
+        <p class="hint">{tr('changesBar.readingStagedChangesFromThe', 'Reading staged changes from the router…')}</p>
       {:else if !diffs.length}
-        <p class="hint">No pending UCI changes remain on this session.</p>
+        <p class="hint">{tr('changesBar.noPendingUciChangesRemain', 'No pending UCI changes remain on this session.')}</p>
       {:else}
         <ul class="diff-list">
-          {#each diffs as d}
+          {#each diffs as d, ki (ki)}
             <li class="diff-card">
               <div class="diff-top">
                 <span class="chip">{d.op}</span>
@@ -130,13 +135,13 @@
             </li>
           {/each}
         </ul>
-        <label class="raw-chk"><input type="checkbox" bind:checked={showRaw} /> Show technical UCI keys</label>
+        <label class="raw-chk"><input type="checkbox" bind:checked={showRaw} /> {tr('changesBar.showTechnicalUciKeys', 'Show technical UCI keys')}</label>
       {/if}
       <div class="row">
-        <button class="btn" type="button" on:click={() => (reviewOpen = false)} disabled={busy}>Close</button>
+        <button class="btn" type="button" on:click={() => (reviewOpen = false)} disabled={busy}>{tr('common.close', 'Close')}</button>
         {#if diffs.length}
-          <button class="btn" type="button" on:click={discardAll} disabled={busy}>Discard all</button>
-          <button class="btn primary" type="button" on:click={applyAll} disabled={busy}>{busy ? 'Applying…' : 'Apply changes'}</button>
+          <button class="btn" type="button" on:click={discardAll} disabled={busy}>{tr('changesBar.discardAll', 'Discard all')}</button>
+          <button class="btn primary" type="button" on:click={applyAll} disabled={busy}>{busy ? tr('common.applying', 'Applying…') : tr('changesBar.applyChanges', 'Apply changes')}</button>
         {/if}
       </div>
     </div>

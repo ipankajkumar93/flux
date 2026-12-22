@@ -1,4 +1,7 @@
-import { call, uciSet, uciAdd, uciDelete } from './ubus';
+import { tr } from './i18n';
+import { uciSet, uciAdd, uciDelete } from './ubus';
+import { getUciConfig } from './schemas';
+import { isIpv6 } from './validate';
 import { applyWithVerifiedConfirm } from './confirm';
 
 // Simplified IPv6 control: enable/disable the IPv6 WAN, and choose how the LAN
@@ -14,51 +17,93 @@ function toList(v: unknown): string[] {
   return [];
 }
 
+type Sections = Record<string, Record<string, unknown>>;
+
+/** The IPv6 WAN interface: the dhcpv6 interface (preferring one named wan6); '' when none exists. */
+export function findWan6Section(netVals: Sections): string {
+  const isIf = (id: string) => netVals?.[id]?.['.type'] === 'interface';
+  if (isIf('wan6')) return 'wan6';
+  for (const [id, s] of Object.entries(netVals ?? {})) {
+    if (s?.['.type'] === 'interface' && String(s.proto ?? '') === 'dhcpv6') return id;
+  }
+  return '';
+}
+
+/** The odhcpd/dnsmasq `dhcp` section serving the LAN: section `lan`, else the one with interface `lan`. */
+export function findLanDhcpSection(dhcpVals: Sections): string {
+  if (dhcpVals?.lan?.['.type'] === 'dhcp') return 'lan';
+  for (const [id, s] of Object.entries(dhcpVals ?? {})) {
+    if (s?.['.type'] === 'dhcp' && String(s.interface ?? '') === 'lan') return id;
+  }
+  return 'lan';
+}
+
+/** Reads both configs; a failed read throws (C-12): the form must not show a guessed "server" mode. */
+async function readConfigs(): Promise<{ net: Sections; dhcp: Sections }> {
+  const [net, dhcp] = await Promise.all([getUciConfig('network'), getUciConfig('dhcp')]);
+  return { net, dhcp };
+}
+
 export async function loadIpv6(): Promise<Ipv6Cfg> {
-  const [w, d] = await Promise.all([
-    call<any>('uci', 'get', { config: 'network', section: 'wan6' }).catch(() => null),
-    call<any>('uci', 'get', { config: 'dhcp', section: 'lan' }).catch(() => ({ values: {} }))
-  ]);
-  const wv = w?.values ?? null;
-  const dv = d?.values ?? {};
+  const { net, dhcp } = await readConfigs();
+  const wan6 = findWan6Section(net);
+  const wv = wan6 ? net[wan6] : null;
+  const dv = dhcp[findLanDhcpSection(dhcp)] ?? {};
+  // RA and DHCPv6 are separate options: when they differ (hybrid etc.) the mode is 'custom' and a
+  // save leaves both alone instead of overwriting one with the other.
+  const ra = String(dv.ra ?? 'server');
+  const dh = String(dv.dhcpv6 ?? ra);
   return {
     hasWan6: !!wv,
     wanEnabled: wv ? wv.disabled !== '1' : true,
-    lanMode: String(dv.ra ?? dv.dhcpv6 ?? 'server'),
+    lanMode: ra === dh ? ra : 'custom',
     dns: toList(dv.dns)
   };
 }
 
 export async function saveIpv6(c: Ipv6Cfg): Promise<void> {
-  if (c.hasWan6) await uciSet('network', 'wan6', { disabled: c.wanEnabled ? '0' : '1' }).catch(() => {});
-  const mode = c.lanMode; // 'server' | 'relay' | 'disabled'
+  const mode = c.lanMode; // 'server' | 'relay' | 'disabled' | 'custom' (RA and DHCPv6 differ: left as is)
+  if (!['server', 'relay', 'disabled', 'custom'].includes(mode)) throw new Error(tr('ipv6.unknownIpv6Mode', 'Unknown IPv6 mode'));
+  const dns = mode === 'server' ? c.dns.map((s) => s.trim()).filter(Boolean) : [];
+  const badDns = dns.find((x) => !isIpv6(x));
+  if (badDns) throw new Error(tr('ipv6.isNotAValidIpv6', '"{badDns}" is not a valid IPv6 address', { badDns }));
+  const { net, dhcp } = await readConfigs();
+  const wan6 = findWan6Section(net);
+  const lan = findLanDhcpSection(dhcp);
+  if (c.hasWan6 && wan6) await uciSet('network', wan6, { disabled: c.wanEnabled ? '0' : '1' });
+  if (mode === 'custom') {
+    await applyWithVerifiedConfirm({ configs: ['network', 'dhcp'] });
+    return;
+  }
   // Announced IPv6 DNS servers only apply in server mode; clear the list
   // otherwise so a mode switch doesn't leave stale entries behind.
-  const dns = mode === 'server' ? c.dns.map((s) => s.trim()).filter(Boolean) : [];
   if (dns.length) {
-    await uciSet('dhcp', 'lan', { ra: mode, dhcpv6: mode, dns });
+    await uciSet('dhcp', lan, { ra: mode, dhcpv6: mode, dns });
   } else {
     // Writing an empty list leaves a bogus empty element, so set the modes and
     // remove the option entirely instead (same pattern as the WAN DNS field).
-    await uciSet('dhcp', 'lan', { ra: mode, dhcpv6: mode });
-    await uciDelete('dhcp', 'lan', 'dns').catch(() => {});
+    await uciSet('dhcp', lan, { ra: mode, dhcpv6: mode });
+    await uciDelete('dhcp', lan, 'dns');
   }
+  // The odhcpd section for the upstream interface (the relay "master"), found by its interface.
+  const masterId = Object.entries(dhcp).find(([, s]) => s?.['.type'] === 'dhcp' && wan6 && String(s.interface ?? '') === wan6)?.[0]
+    ?? (dhcp[wan6]?.['.type'] === 'dhcp' ? wan6 : '');
   // Relay only works as a pair: the LAN relays, and the upstream interface is
   // the "master" it relays from (odhcpd needs ra/dhcpv6/ndp relay + master on
   // wan6). Without that half, relay mode hands out no IPv6 at all.
   if (mode === 'relay') {
-    await uciSet('dhcp', 'lan', { ndp: 'relay' });
-    if (c.hasWan6) {
-      // rpcd answers a missing section with an empty reply, not an error.
-      const has = await call<any>('uci', 'get', { config: 'dhcp', section: 'wan6' }).then((r) => !!r?.values, () => false);
-      const master = { interface: 'wan6', ignore: '1', ra: 'relay', dhcpv6: 'relay', ndp: 'relay', master: '1' };
-      if (has) await uciSet('dhcp', 'wan6', master);
-      else await uciAdd('dhcp', 'dhcp', 'wan6', master);
+    await uciSet('dhcp', lan, { ndp: 'relay' });
+    if (c.hasWan6 && wan6) {
+      const master = { interface: wan6, ignore: '1', ra: 'relay', dhcpv6: 'relay', ndp: 'relay', master: '1' };
+      if (masterId) await uciSet('dhcp', masterId, master);
+      else await uciAdd('dhcp', 'dhcp', wan6, master);
     }
   } else {
-    await uciDelete('dhcp', 'lan', 'ndp').catch(() => {});
-    for (const opt of ['master', 'ra', 'dhcpv6', 'ndp']) {
-      await uciDelete('dhcp', 'wan6', opt).catch(() => {});
+    await uciDelete('dhcp', lan, 'ndp');
+    if (masterId) {
+      for (const opt of ['master', 'ra', 'dhcpv6', 'ndp']) {
+        await uciDelete('dhcp', masterId, opt);
+      }
     }
   }
   await applyWithVerifiedConfirm({ configs: ['network', 'dhcp'] });

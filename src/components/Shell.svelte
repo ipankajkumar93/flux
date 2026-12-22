@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { tr } from '../lib/i18n';
+  import { POLL_MS, TIMEOUT_MS } from '../lib/defaults';
   import Topbar from './Topbar.svelte';
   import Sidebar from './Sidebar.svelte';
   import CommandPalette from './CommandPalette.svelte';
@@ -15,15 +17,17 @@
   import DeviceDrawer from './DeviceDrawer.svelte';
   import PluginHost from './PluginHost.svelte';
   import LazyScreen from './LazyScreen.svelte';
-  import { registerScreens } from '../lib/screenCache';
+  import { registerScreens, type ScreenLoader } from '../lib/screenCache';
+  import { setHistoryPage } from '../lib/changeHistory';
   import Icon from './Icon.svelte';
   import { onMount, onDestroy } from 'svelte';
-  import { route, routeTab, routerReachable, httpWarnDismissed, go } from '../lib/stores';
+  import { route, routeTab, routerReachable, httpWarnDismissed, inspectedDeviceMac, go } from '../lib/stores';
   import { hasUnsavedChanges } from '../lib/unsaved';
   import { titles, HUBS, pageVisual } from '../lib/nav';
   import { plugins, loadPlugins } from '../lib/plugins';
   import { probeCapabilities } from '../lib/capabilities';
   import { startAutoUpdateLoop } from '../lib/update';
+  import { autoCheckPkgUpdates } from '../lib/pkgUpdates';
   import { runFleetConfigAudit } from '../lib/audit';
   import { confirmState, startRollbackConfirm } from '../lib/confirm';
   import { ensureRouterClockSynced } from '../lib/timeSync';
@@ -52,13 +56,13 @@
   function whenSettled(fn: () => void): () => void {
     let idleId: number | undefined;
     const t = setTimeout(() => {
-      const ric = (globalThis as any).requestIdleCallback as ((cb: () => void, o?: { timeout: number }) => number) | undefined;
+      const ric = (globalThis as { requestIdleCallback?: unknown }).requestIdleCallback as ((cb: () => void, o?: { timeout: number }) => number) | undefined;
       if (ric) idleId = ric(fn, { timeout: 3000 });
       else fn();
     }, 2500);
     return () => {
       clearTimeout(t);
-      const cic = (globalThis as any).cancelIdleCallback as ((id: number) => void) | undefined;
+      const cic = (globalThis as { cancelIdleCallback?: unknown }).cancelIdleCallback as ((id: number) => void) | undefined;
       if (idleId !== undefined && cic) cic(idleId);
     };
   }
@@ -92,6 +96,8 @@
     // requests on the router's single rpcd.
     deferredStart = whenSettled(() => {
       stopAutoUpdate = startAutoUpdateLoop();
+      // At most once per 12 h, like the Flux check; this router only (APs are checked on request).
+      if (!$session.readOnly) void autoCheckPkgUpdates();
       // Detect only: never change the router clock without an explicit user action.
       void ensureRouterClockSynced({ readOnly: Boolean($session.readOnly), detectOnly: true }).then((res) => {
         if (res.status === 'needs_sync' || res.status === 'clock_suspect') toast(res.message, 'warning');
@@ -108,21 +114,23 @@
         history.replaceState(null, '', `${location.pathname}${nextSearch ? `?${nextSearch}` : ''}${location.hash}`);
         startRollbackConfirm('Recent LAN / AP changes', {
           timeout: 90,
-          onKeep: disableApSvc
-            ? () => {
-                void import('../lib/apMode').then((m) => m.finalizeApServices(true));
+          ...(disableApSvc
+            ? {
+                onKeep: () => {
+                  void import('../lib/apMode').then((m) => m.finalizeApServices(true));
+                }
               }
-            : undefined
+            : {})
         });
       }
     }
     reachTimer = setInterval(async () => {
       if ($routerReachable) return;
       try {
-        await call('session', 'access', {}, { timeoutMs: 3500, retries: 0 });
+        await call('session', 'access', {}, { timeoutMs: TIMEOUT_MS.sessionProbe, retries: 0 });
         routerReachable.set(true);
       } catch { /* still unreachable */ }
-    }, 4000);
+    }, POLL_MS.reachability);
   });
   onDestroy(() => {
     clearInterval(reachTimer);
@@ -135,17 +143,19 @@
 
   // Lazy-loaded screens keep the initial JS chunk small while supporting all
   // consolidated hubs AND legacy direct #hash routes.
-  const loaders: Record<string, () => Promise<{ default: any }>> = {
+  const loaders: Record<string, ScreenLoader> = {
     devices: () => import('../screens/Devices.svelte'),
     traffic: () => import('../screens/TrafficMonitor.svelte'),
     speedlog: () => import('../screens/SpeedUptime.svelte'),
     usage: () => import('../screens/UsageHistory.svelte'),
     log: () => import('../screens/SystemLog.svelte'),
     wireless: () => import('../screens/Wireless.svelte'),
+    wifischedule: () => import('../screens/WifiSchedule.svelte'),
     guest: () => import('../screens/GuestNetwork.svelte'),
     iot: () => import('../screens/IotNetwork.svelte'),
     channels: () => import('../screens/ChannelScanner.svelte'),
     firewall: () => import('../screens/Firewall.svelte'),
+    accessmap: () => import('../screens/AccessMap.svelte'),
     dmz: () => import('../screens/Dmz.svelte'),
     portfwd: () => import('../screens/PortForwarding.svelte'),
     parental: () => import('../screens/ParentalControls.svelte'),
@@ -168,6 +178,8 @@
     segments: () => import('../screens/Segments.svelte'),
     ipv6: () => import('../screens/Ipv6.svelte'),
     admin: () => import('../screens/Administration.svelte'),
+    alerts: () => import('../screens/Alerts.svelte'),
+    history: () => import('../screens/ChangeHistory.svelte'),
     leds: () => import('../screens/Leds.svelte'),
     software: () => import('../screens/Software.svelte'),
     doctor: () => import('../screens/Doctor.svelte'),
@@ -176,8 +188,12 @@
     wizard: () => import('../screens/SetupWizard.svelte')
   };
 
-  // Close the phone drawer whenever the route changes (back button, card links, palette).
-  $: $route, (sidebarOpen = false);
+  // Close the phone nav drawer and Device Inspector sidebar whenever the route or hub tab changes (back button, card links, palette).
+  $: closeDrawerOn($route, $routeTab);
+  function closeDrawerOn(_route: unknown, _tab: unknown) {
+    sidebarOpen = false;
+    inspectedDeviceMac.set(null);
+  }
 
   registerScreens(loaders);
 
@@ -185,6 +201,7 @@
   $: activePageId = isHub
     ? (HUBS[$route]?.tabs.some((t) => t.id === $routeTab) ? $routeTab : (HUBS[$route]?.tabs[0]?.id ?? $route))
     : $route;
+  $: setHistoryPage(activePageId);
   $: screenLoader = loaders[$route];
   $: activePlugin = $plugins.find((p) => p.id === $route) || null;
 </script>
@@ -194,7 +211,7 @@
 <div class="app" inert={$confirmState.active}>
   <div class="brandbar">
     <div class="logo"><svg width="22" height="22" aria-hidden="true"><use href="#i-flux" /></svg></div>
-    <div class="brand-txt"><b>Flux</b><span>OpenWrt&nbsp;UI</span></div>
+    <div class="brand-txt"><b>{tr('shell.flux', 'Flux')}</b><span>{tr('shell.openwrtUi', 'OpenWrt\u00a0UI')}</span></div>
   </div>
 
   <Topbar onMenu={() => (sidebarOpen = !sidebarOpen)} />
@@ -204,7 +221,7 @@
     {#if !$routerReachable}
       <div class="top-banner banner-crit" role="alert">
         <Icon name="i-warn" size={18} />
-        <span><b>Router unreachable.</b> Retrying connection automatically…</span>
+        <span><b>{tr('shell.routerUnreachable', 'Router unreachable.')}</b> {tr('shell.retryingConnectionAutomatically', 'Retrying connection automatically…')}</span>
       </div>
     {/if}
 
@@ -212,10 +229,10 @@
       <div class="top-banner banner-warn" role="status">
         <Icon name="i-lock" size={18} />
         <span>
-          Connected over unencrypted HTTP.
-          <button class="link-btn" type="button" on:click={() => go('admin')}>Enable HTTPS in Administration ›</button>
+          {tr('shell.connectedOverUnencryptedHttp', 'Connected over unencrypted HTTP.')}
+          <button class="link-btn" type="button" on:click={() => go('admin')}>{tr('shell.enableHttpsInAdministration', 'Enable HTTPS in Administration ›')}</button>
         </span>
-        <button class="toast-x" type="button" on:click={() => httpWarnDismissed.set(true)} aria-label="Dismiss HTTP warning">
+        <button class="toast-x" type="button" on:click={() => httpWarnDismissed.set(true)} aria-label={tr('shell.dismissHttpWarning', 'Dismiss HTTP warning')}>
           <Icon name="i-x" size={14} />
         </button>
       </div>
@@ -232,7 +249,7 @@
         {:else if activePlugin}
           <PluginHost plugin={activePlugin} />
         {:else}
-          <Placeholder id={$route} title={titles[$route] ?? 'Flux'} />
+          <Placeholder id={$route} title={titles[$route] ?? tr('shell.flux', 'Flux')} />
         {/if}
       </div>
     {/key}
