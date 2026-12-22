@@ -181,8 +181,9 @@ CHECKPOINT: send me coverage and known issues, then wait for me to commit.
 Lab: Router A gateway [model/IP/version], Router B mesh/monitor node [model/IP/version], test client
 [device], SSH keys, recovery method [serial/failsafe/TFTP], tested BEFORE starting. Back up both
 (`sysupgrade -b`). Run destructive tests last, one at a time.
-Run every functionality offered by Flux UI, make one device as a gateway and another as Adopted AP, test everything, expected behavior before joining, during joining, after joining and after leaving.
+Run every functionality offered by Flux UI (go through each menu >tab > Sub Tab etc to see every functionality), make one device as a gateway and another as Adopted AP, test everything, expected behavior before joining, during joining, after joining and after leaving.
 Do the same for Monitored AP.
+Check if everything works as it should, fix it if it doesn't and check again and make sure the fix doesn't break any existing functionality or conflict with something else.
 
 Build `tests/hil/matrix.yaml` (feature → UI action → backend checks → functional check) and one
 harness script that, for each row:

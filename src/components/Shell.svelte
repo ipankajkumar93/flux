@@ -37,6 +37,8 @@
   import { attachSegGliders, attachPageHeadIcons } from '../lib/uiMotion';
   import { autoLabelFormRows } from '../lib/a11y';
   import { refreshMeshMembership } from '../lib/meshMembership';
+  // Static: apMode is already in this chunk via pluginApi, so a lazy import() split nothing (U-BUILD-apmode-import).
+  import { finalizeApServices } from '../lib/apMode';
 
   let sidebarOpen = false;
   let mainEl: HTMLElement | undefined;
@@ -117,7 +119,7 @@
           ...(disableApSvc
             ? {
                 onKeep: () => {
-                  void import('../lib/apMode').then((m) => m.finalizeApServices(true));
+                  void finalizeApServices(true);
                 }
               }
             : {})

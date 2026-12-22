@@ -2,7 +2,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 // @ts-expect-error -- plain ESM build script without type declarations
-import { checkBudget, BUDGET_KB } from '../scripts/check-budget.mjs';
+import { checkBudget, BUDGET_KB, isDirectRun } from '../scripts/check-budget.mjs';
+import { pathToFileURL } from 'node:url';
+
+// U-CI-budget-guard: bundled into a test, the CLI must not run (CI tests run before dist/ exists).
+test('the budget CLI runs only when check-budget.mjs itself is started', () => {
+  const script = '/repo/scripts/check-budget.mjs';
+  assert.equal(isDirectRun(script, pathToFileURL(script).href), true);
+  const bundled = '/repo/.tmp-test/bundle-budget.test.mjs';
+  assert.equal(isDirectRun(bundled, pathToFileURL(bundled).href), false);
+  assert.equal(isDirectRun(undefined, pathToFileURL(script).href), false);
+  assert.equal(isDirectRun('/other/check-budget.mjs', pathToFileURL(script).href), false);
+});
 
 const KB = 1024;
 const entry = { js: ['index-a.js'], css: ['index-a.css'] };
