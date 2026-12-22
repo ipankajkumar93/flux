@@ -1,4 +1,18 @@
 # CHANGELOG_AUDIT
+## 2026-12-22 (release CI fix)
+
+## U-BUILD-apmode-import: three lazy imports that split nothing; the build now fails on that warning
+- **Files:** src/components/Shell.svelte (`finalizeApServices` static), src/lib/audit.ts (`autoAuthenticateBeacons` static), src/lib/meshSync.ts (`radioIdsOf`/`waitForRadiosHealthy` static), vite.config.ts (`build.rolldownOptions.onwarn`), NEW scripts/build-warnings.mjs (INEFFECTIVE_DYNAMIC_IMPORT is fatal), NEW tests/build-warnings.test.ts.
+- **Why:** `vite build` warned INEFFECTIVE_DYNAMIC_IMPORT for apMode.ts (and, hidden lower in the log, beaconSession.ts and wireless.ts): each was also imported statically, so import() only produced a ~100-byte re-export stub. No behaviour change; same error handling (`void` / `.catch(() => {})`). The lazy imports in ubus.ts (confirm, exec) break import cycles and do not warn; left as they are.
+- **Verified:** build with the old Shell fails on the warning (hook works); `npm test` 1002/1002, check 0/0, eslint 0 warnings, build:gz has no warnings (104 -> 101 files, 631.7 -> 631.1 KB; Shell 128.5 -> 128.2 KB, entry unchanged), build:demo OK, `npm run e2e` 32/32.
+- **Suggested commit:** `build: drop three ineffective dynamic imports and fail the build on INEFFECTIVE_DYNAMIC_IMPORT`
+
+## U-CI-budget-guard: release job failed in `npm test` (bundle-budget test read dist/index.html)
+- **Files:** scripts/check-budget.mjs (`isDirectRun`: CLI runs only when argv[1] is check-budget.mjs itself), tests/bundle-budget.test.ts (regression test).
+- **Why:** run-tests.mjs bundles the script into `.tmp-test/bundle-budget.test.mjs`, so `import.meta.url` equalled argv[1] and the CLI `main()` ran inside the test. Locally dist/ existed, so it passed; release.yml runs `npm test` before `npm run build`.
+- **Verified:** `npm test` 999/999 with dist/ moved away (CI condition), check 0/0, eslint 0 warnings, build:gz still runs the budget check (631.7 KB / 800 KB).
+- **Suggested commit:** `fix(ci): budget CLI no longer runs when bundled into the test (release job failed without dist/)`
+
 ## 2026-12-22 (Phase 6 known issues, before Phase 7)
 
 ## U-KI-fixes: favicon + logo, redundant hash-echo check

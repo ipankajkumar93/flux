@@ -55,4 +55,13 @@ function main(dist = 'dist') {
   console.log(`bundle budget ok: total ${total.toFixed(1)} KB gzip (limit ${BUDGET_KB.total} KB)`);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) main(process.argv[2]);
+/**
+ * True only when this script itself was started (`node scripts/check-budget.mjs`).
+ * The file-name check matters: the test runner bundles this module into a test file,
+ * where import.meta.url is the bundle's URL and equals argv[1] (U-CI-budget-guard).
+ */
+export function isDirectRun(argv1, moduleUrl) {
+  return typeof argv1 === 'string' && /(^|[\\/])check-budget\.mjs$/.test(argv1) && argv1 === fileURLToPath(moduleUrl);
+}
+
+if (isDirectRun(process.argv[1], import.meta.url)) main(process.argv[2]);

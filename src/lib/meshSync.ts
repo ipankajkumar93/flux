@@ -7,6 +7,7 @@ import { get, writable } from 'svelte/store';
 import { autoAuthenticateBeacons, forgetBeaconTrust, getBeaconAuthState, getBeaconClient, signOutBeacon } from './beaconSession';
 import { checkBeaconIpConflict, computeProfileRev, inferMeshRadioBand, type JoinV3Ssid } from './meshCrypto';
 import { call, defaultUbusClient, UbusError, type UbusClient } from './ubus';
+import { radioIdsOf, waitForRadiosHealthy } from './wireless';
 
 const UBUS_NOT_FOUND = 4;
 import { wirelessStatus } from './net';
@@ -275,7 +276,6 @@ export async function syncSingleAdoptedBeacon(
 
 /** After a sync, confirm the Beacon's radios actually broadcast (sync_wifi reloads its Wi-Fi). */
 export async function checkBeaconRadios(ip: string): Promise<string[]> {
-  const { radioIdsOf, waitForRadiosHealthy } = await import('./wireless');
   const client = getBeaconClient(ip.trim());
   const ids = await radioIdsOf(client);
   return ids.length ? waitForRadiosHealthy(ids, client) : [];

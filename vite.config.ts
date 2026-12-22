@@ -2,6 +2,8 @@ import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { readFileSync } from 'node:fs';
 import { Agent } from 'node:https';
+// @ts-expect-error -- plain ESM build script without type declarations
+import { onBuildWarning } from './scripts/build-warnings.mjs';
 
 // During `npm run dev`, forward /ubus to a real router so you can develop
 // against live data. Point it at your router:  ROUTER=192.168.1.1 npm run dev
@@ -33,7 +35,9 @@ export default defineConfig({
     target: ['es2020', 'chrome111', 'edge111', 'firefox113', 'safari16'],
     outDir: 'dist',
     assetsInlineLimit: 0,
-    chunkSizeWarningLimit: 400
+    chunkSizeWarningLimit: 400,
+    // A lazy import() that splits nothing fails the build (scripts/build-warnings.mjs).
+    rolldownOptions: { onwarn: onBuildWarning }
   },
   server: {
     // Bind to all interfaces so the dev server is reachable from the LAN
