@@ -41,7 +41,7 @@ test('consumeHandoffSession stores the session, strips it from the URL and keeps
   const { consumeHandoffSession } = await import('../src/lib/ubus');
   const store = new Map<string, string>();
   const replaced: string[] = [];
-  const g = globalThis as any;
+  const g = globalThis as unknown as Record<string, unknown>;
   const saved = { location: g.location, history: g.history, sessionStorage: g.sessionStorage };
   g.sessionStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) };
   g.history = { replaceState: (_s: unknown, _t: string, url: string) => replaced.push(url) };
@@ -79,7 +79,7 @@ test('confirm dialog warns when the session hand-off goes to a plain http:// add
   const { startRollbackConfirm, revertChanges, confirmState } = await import('../src/lib/confirm');
   const { get } = await import('svelte/store');
   const { setSession, getSession } = await import('../src/lib/ubus');
-  const g = globalThis as any;
+  const g = globalThis as unknown as Record<string, unknown>;
   const saved = g.location;
   const savedSid = getSession();
   setSession(SID); // signed in: the hand-off carries this session

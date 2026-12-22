@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { mockCall } from '../src/lib/mockUbus';
 import { resetAllBeaconSessions, signInBeacon } from '../src/lib/beaconSession';
 import { syncSingleAdoptedBeacon } from '../src/lib/meshSync';
-import { createMockRouter, ubusError } from './helpers/mockRouter';
+import { createMockRouter, ubusError, apCallBody } from './helpers/mockRouter';
 
 // Regression (Phase 3, C-52 High, 2026-12-15): a failed `uci get wireless` on the Gateway was swallowed
 // into an empty profile (ssids: [], country: ''). sync_wifi on each Adopted AP then deletes every LAN AP
@@ -20,7 +20,7 @@ function routerWith(wirelessHandler: () => unknown) {
       'flux.mesh.status': () => ({ role: 'controller', mesh_id: 'flux' }),
       'flux.ap.probe': (p) => mockCall('flux.ap', 'probe', p),
       'flux.ap.call': (p: { body?: { params?: unknown[] } }) => {
-        if (p?.body?.params?.[2] === 'sync_wifi') syncCalls.push('sync_wifi');
+        if (apCallBody(p).params[2] === 'sync_wifi') syncCalls.push('sync_wifi');
         return mockCall('flux.ap', 'call', p as Record<string, unknown>);
       }
     }

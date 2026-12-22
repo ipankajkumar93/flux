@@ -36,8 +36,8 @@ jobs:
       - name: Typecheck (0 errors, 0 warnings)
         run: npx svelte-check --tsconfig ./tsconfig.json --fail-on-warnings
 
-      - name: Lint (errors block; legacy warnings are counted by lint:changed locally)
-        run: npx eslint . --quiet
+      - name: Lint (errors and warnings both block)
+        run: npx eslint . --max-warnings 0
 
       - name: Tests
         run: npm test

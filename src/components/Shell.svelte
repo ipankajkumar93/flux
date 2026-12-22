@@ -17,7 +17,7 @@
   import DeviceDrawer from './DeviceDrawer.svelte';
   import PluginHost from './PluginHost.svelte';
   import LazyScreen from './LazyScreen.svelte';
-  import { registerScreens } from '../lib/screenCache';
+  import { registerScreens, type ScreenLoader } from '../lib/screenCache';
   import { setHistoryPage } from '../lib/changeHistory';
   import Icon from './Icon.svelte';
   import { onMount, onDestroy } from 'svelte';
@@ -143,7 +143,7 @@
 
   // Lazy-loaded screens keep the initial JS chunk small while supporting all
   // consolidated hubs AND legacy direct #hash routes.
-  const loaders: Record<string, () => Promise<{ default: any }>> = {
+  const loaders: Record<string, ScreenLoader> = {
     devices: () => import('../screens/Devices.svelte'),
     traffic: () => import('../screens/TrafficMonitor.svelte'),
     speedlog: () => import('../screens/SpeedUptime.svelte'),

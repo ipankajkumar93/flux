@@ -70,7 +70,10 @@ const V6_ONLY_DEVICE = { name: 'Garden Sensor Hub', mac: 'DE:AD:BE:00:60:01', ba
 const now = Math.floor(Date.now() / 1000);
 const UPTIME = 6 * 86400 + 4 * 3600 + 23 * 60;
 
-const MOCK_UCI: Record<string, Record<string, any>> = {
+/** A mock UCI section: UCI option values plus the `.type`/`.name`/`.anonymous` metadata ubus returns. */
+type MockSection = Record<string, string | string[] | boolean | number | undefined>;
+
+const MOCK_UCI: Record<string, Record<string, MockSection>> = {
   system: {
     '@system[0]': { '.type': 'system', hostname: 'flux-demo', timezone: 'UTC', zonename: 'UTC' },
     ntp: { '.type': 'timeserver', enabled: '1', server: ['0.openwrt.pool.ntp.org', '1.openwrt.pool.ntp.org'] },
@@ -176,14 +179,14 @@ const MOCK_UCI: Record<string, Record<string, any>> = {
   }
 };
 
-const MOCK_STAGED_UCI: Record<string, Record<string, any>> = structuredClone(MOCK_UCI);
-const MOCK_STAGED_CHANGES: Record<string, any[][]> = {};
+const MOCK_STAGED_UCI: Record<string, Record<string, MockSection>> = structuredClone(MOCK_UCI);
+const MOCK_STAGED_CHANGES: Record<string, string[][]> = {};
 
 // Undo history (U-TD2): two demo entries, then real entries for every apply made in the demo.
 const mockHistory = createMockHistory(() => MOCK_UCI);
 {
   const t = Math.floor(Date.now() / 1000);
-  const withChange = (cfg: string, sec: string, values: Record<string, unknown>) => {
+  const withChange = (cfg: string, sec: string, values: MockSection) => {
     const copy = structuredClone(MOCK_UCI[cfg]!);
     copy[sec] = { ...copy[sec], ...values };
     return uciFileText(copy);
@@ -295,12 +298,12 @@ let mockMesh = {
 function currentMockSsids(): JoinV3Ssid[] {
   const w = MOCK_UCI.wireless ?? {};
   const devBand: Record<string, string> = {};
-  for (const [id, sec] of Object.entries<any>(w)) {
+  for (const [id, sec] of Object.entries(w)) {
     if (sec?.['.type'] === 'wifi-device') devBand[id] = inferMeshRadioBand(sec);
   }
   const out: JoinV3Ssid[] = [];
   const seen = new Set<string>();
-  for (const s of Object.values<any>(w)) {
+  for (const s of Object.values(w)) {
     if (s?.['.type'] !== 'wifi-iface' || (s.mode && s.mode !== 'ap')) continue;
     const net = String(s.network || 'lan');
     if (net !== 'lan') continue;
@@ -328,7 +331,7 @@ function currentMockSsids(): JoinV3Ssid[] {
 
 function buildMockJoinPayload(): JoinV3Payload {
   const w = MOCK_UCI.wireless ?? {};
-  const firstDev = Object.values<any>(w).find((v) => v?.['.type'] === 'wifi-device');
+  const firstDev = Object.values(w).find((v) => v?.['.type'] === 'wifi-device');
   const country = String(firstDev?.country || 'US').toUpperCase();
   const sys = MOCK_UCI.system?.['@system[0]'] ?? {};
   const ssids = currentMockSsids();
@@ -364,7 +367,7 @@ const MOCK_FILES: Record<string, string> = {
 
 // ---- Mock radios: everything derives from MOCK_UCI.wireless so SSIDs created in the UI show up ----
 function mockRadioIds(): string[] {
-  return Object.entries<any>(MOCK_UCI.wireless ?? {}).filter(([, v]) => v?.['.type'] === 'wifi-device').map(([k]) => k);
+  return Object.entries(MOCK_UCI.wireless ?? {}).filter(([, v]) => v?.['.type'] === 'wifi-device').map(([k]) => k);
 }
 /** 'phy2-ap1' | 'phy2' | 'radio2' -> 'radio2' (phy index == radio index in the demo). */
 function mockRadioOf(device: unknown): string {
@@ -376,14 +379,20 @@ function mockBandOf(radio: string): '2g' | '5g' | '6g' {
   const b = String(MOCK_UCI.wireless?.[radio]?.band || '5g');
   return b === '2g' || b === '6g' ? b : '5g';
 }
-function mockWirelessStatus(): Record<string, any> {
-  // mockRadioIds() only yields radios found in MOCK_UCI.wireless, so it is defined inside the loop.
-  const out: Record<string, any> = {};
+interface MockRadioStatus {
+  up: boolean;
+  config: { band: string; channel: number; htmode: MockSection[string] };
+  interfaces: Array<{ section: string; ifname: string; config: Record<string, unknown> }>;
+}
+function mockWirelessStatus(): Record<string, MockRadioStatus> {
+  const out: Record<string, MockRadioStatus> = {};
   for (const radio of mockRadioIds()) {
-    const dev = MOCK_UCI.wireless![radio];
+    // mockRadioIds() only yields radios found in MOCK_UCI.wireless.
+    const dev = MOCK_UCI.wireless?.[radio];
+    if (!dev) continue;
     const idx = radio.replace(/^radio/, '');
     let k = 0;
-    const interfaces = Object.entries<any>(MOCK_UCI.wireless!)
+    const interfaces = Object.entries(MOCK_UCI.wireless!)
       .filter(([, v]) => v?.['.type'] === 'wifi-iface' && v.device === radio && String(v.disabled ?? '0') !== '1')
       .map(([section, v]) => ({
         section,
@@ -494,10 +503,10 @@ export function mockCall(object: string, method: string, params: Record<string, 
       return { changes: MOCK_STAGED_CHANGES };
     }
     case 'uci.set': {
-      const { config, section, values } = (params ?? {}) as any;
+      const { config, section, values } = (params ?? {}) as { config?: unknown; section?: unknown; values?: unknown };
       const cfg = String(config || '');
       const sec = String(section || '');
-      const vals = (values ?? {}) as Record<string, unknown>;
+      const vals = (values ?? {}) as MockSection;
       const tgt = (MOCK_STAGED_UCI[cfg] ??= {});
       tgt[sec] = { ...(tgt[sec] ?? {}), ...vals };
       for (const [k, v] of Object.entries(vals)) {
@@ -506,29 +515,30 @@ export function mockCall(object: string, method: string, params: Record<string, 
       return {};
     }
     case 'uci.add': {
-      const { config, type, name, values } = (params ?? {}) as any;
+      const { config, type, name, values } = (params ?? {}) as { config?: unknown; type?: unknown; name?: unknown; values?: unknown };
       const cfg = String(config || '');
       const sec = name ? String(name) : `cfg_${mockAddSeq++}`;
-      const vals = (values ?? {}) as Record<string, unknown>;
+      const vals = (values ?? {}) as MockSection;
       const tgt = (MOCK_STAGED_UCI[cfg] ??= {});
-      tgt[sec] = { '.type': type, ...vals };
-      (MOCK_STAGED_CHANGES[cfg] ??= []).push(['add', sec, type]);
+      tgt[sec] = { '.type': String(type ?? ''), ...vals };
+      (MOCK_STAGED_CHANGES[cfg] ??= []).push(['add', sec, String(type ?? '')]);
       return { section: sec };
     }
     case 'uci.delete': {
-      const { config, section, option } = (params ?? {}) as any;
+      const { config, section, option } = (params ?? {}) as { config?: unknown; section?: unknown; option?: unknown };
       const cfg = String(config || '');
       const sec = String(section || '');
       const tgt = MOCK_STAGED_UCI[cfg];
-      if (!tgt || !tgt[sec]) {
+      const tsec = tgt?.[sec];
+      if (!tgt || !tsec) {
         throw Object.assign(new Error('NOT_FOUND'), { code: 4 });
       }
       if (option) {
         const opt = String(option);
-        if (!(opt in tgt[sec])) {
+        if (!(opt in tsec)) {
           throw Object.assign(new Error('NOT_FOUND'), { code: 4 });
         }
-        delete tgt[sec][opt];
+        delete tsec[opt];
       } else {
         delete tgt[sec];
       }
@@ -548,7 +558,7 @@ export function mockCall(object: string, method: string, params: Record<string, 
     case 'uci.rollback':
       return {};
     case 'uci.revert': {
-      const { config } = (params ?? {}) as any;
+      const { config } = (params ?? {}) as { config?: unknown };
       const cfg = String(config || '');
       if (cfg && MOCK_UCI[cfg]) {
         MOCK_STAGED_UCI[cfg] = structuredClone(MOCK_UCI[cfg]);
@@ -577,7 +587,7 @@ export function mockCall(object: string, method: string, params: Record<string, 
       };
     case 'network.device.status': {
       advanceMockCounters();
-      const all: Record<string, any> = {
+      const all: Record<string, Record<string, unknown>> = {
         eth0: { macaddr: '02:00:00:00:00:01', up: true, carrier: true, statistics: { rx_bytes: 0, tx_bytes: 0 } },
         eth1: { macaddr: '02:00:00:00:00:02', up: true, carrier: true, speed: '1000', statistics: { rx_bytes: rxCounter, tx_bytes: txCounter } },
         lan1: { macaddr: '02:00:00:00:00:11', devtype: 'dsa', conduit: 'eth0', up: true, carrier: true, speed: '1000', statistics: { rx_bytes: 12_000_000 + rxCounter, tx_bytes: 28_000_000 + txCounter } },
@@ -657,7 +667,7 @@ export function mockCall(object: string, method: string, params: Record<string, 
     case 'network.wireless.status':
       return mockWirelessStatus();
     case 'iwinfo.devices':
-      return { devices: Object.values<any>(mockWirelessStatus()).flatMap((r) => r.interfaces.map((i: any) => i.ifname)) };
+      return { devices: Object.values(mockWirelessStatus()).flatMap((r) => r.interfaces.map((i) => i.ifname)) };
     case 'iwinfo.info': {
       const radio = mockRadioOf(params.device);
       const band = mockBandOf(radio);
@@ -1231,7 +1241,9 @@ export function mockCall(object: string, method: string, params: Record<string, 
         };
       }
       const reqBody = params.body;
-      const runOne = (item: any) => {
+      type RpcItem = { id?: unknown; method?: unknown; params?: unknown } | null | undefined;
+      const runOne = (raw: unknown) => {
+        const item = raw as RpcItem;
         const id = item?.id ?? 1;
         if (item?.method === 'list') {
           return { jsonrpc: '2.0', id, result: { session: {}, uci: {}, system: {}, network: {}, iwinfo: {}, 'hostapd.phy0-ap0': {}, 'flux.clients': {}, 'flux.mesh': {}, rc: {}, luci: {}, 'luci-rpc': {}, file: {}, log: {} } };
@@ -1271,8 +1283,8 @@ interface MockBeaconState {
   clockOffsetSec: number;
   /** Simulates a beacon without flux-full/HTTPS: flux.ap needs the per-beacon allow_http opt-in. */
   httpOnly?: boolean;
-  uci: Record<string, Record<string, any>>;
-  staged: Record<string, Record<string, any>>;
+  uci: Record<string, Record<string, MockSection>>;
+  staged: Record<string, Record<string, MockSection>>;
   clients: { name: string; mac: string; ip: string; kind: string; band: '5' | '24' | 'wired'; port?: string; signal?: number }[];
 }
 
@@ -1288,7 +1300,7 @@ const MOCK_STEER_OFF = {
   local_mode: '1', assoc_steering: '0', load_balancing_threshold: '0', band_steering_threshold: '0',
   min_snr: '0', roam_scan_snr: '0', roam_trigger_snr: '0'
 };
-function mockSetSteering(uciTbl: Record<string, Record<string, any>> | undefined, vals: Record<string, string>): void {
+function mockSetSteering(uciTbl: Record<string, Record<string, MockSection>> | undefined, vals: Record<string, string>): void {
   if (!uciTbl) return;
   const sec = uciTbl.usteer?.['@usteer[0]'];
   if (sec) Object.assign(sec, vals);
@@ -1497,7 +1509,7 @@ function mockBeaconCall(ip: string, object: string, method: string, params: Reco
     case 'uci.set': {
       const cfg = String(params.config || '');
       const sec = String(params.section || '');
-      const vals = (params.values ?? {}) as Record<string, unknown>;
+      const vals = (params.values ?? {}) as MockSection;
       const dst = (b.staged[cfg] ??= structuredClone(b.uci[cfg] ?? {}));
       dst[sec] = { ...(dst[sec] ?? {}), ...vals };
       return {};
@@ -1538,7 +1550,7 @@ function mockBeaconCall(ip: string, object: string, method: string, params: Reco
     case 'network.interface.dump':
       // Like netifd: every static interface with its address; the one with `gateway` holds the default route.
       return {
-        interface: Object.entries<any>(b.uci.network ?? {})
+        interface: Object.entries(b.uci.network ?? {})
           .filter(([, sec]) => sec?.['.type'] === 'interface' && sec.proto === 'static')
           .map(([id, sec]) => ({
             interface: id, up: true, proto: 'static', device: id === 'lan' ? 'br-lan' : `br-${id}`,
@@ -1554,10 +1566,10 @@ function mockBeaconCall(ip: string, object: string, method: string, params: Reco
       };
     case 'network.wireless.status': {
       const w = b.uci.wireless ?? {};
-      const out: Record<string, any> = {};
-      for (const [id, sec] of Object.entries<any>(w)) {
+      const out: Record<string, Record<string, unknown>> = {};
+      for (const [id, sec] of Object.entries(w)) {
         if (sec?.['.type'] !== 'wifi-device') continue;
-        const ifaces = Object.entries<any>(w)
+        const ifaces = Object.entries(w)
           .filter(([, iface]) => iface?.['.type'] === 'wifi-iface' && iface.device === id && iface.disabled !== '1')
           .map(([secId, iface], idx) => ({
             section: secId,
@@ -1577,7 +1589,7 @@ function mockBeaconCall(ip: string, object: string, method: string, params: Reco
       return out;
     }
     case 'luci-rpc.getHostHints': {
-      const hints: Record<string, any> = {};
+      const hints: Record<string, { name: string; ipaddrs: string[] }> = {};
       for (const c of b.clients) hints[c.mac] = { name: c.name, ipaddrs: [c.ip] };
       return hints;
     }
@@ -1603,7 +1615,7 @@ function mockBeaconCall(ip: string, object: string, method: string, params: Reco
         fdb: b.clients.filter((c) => c.port).map((c) => ({ mac: c.mac, dev: c.port, master: 'br-lan', local: false }))
       };
     case 'flux.mesh.sync_wifi': {
-      const payload = (params.payload && typeof params.payload === 'object' ? params.payload : params) as Record<string, any>;
+      const payload = (params.payload && typeof params.payload === 'object' ? params.payload : params) as Record<string, unknown>;
       const rev = typeof payload.profile_rev === 'string' && payload.profile_rev ? payload.profile_rev : buildMockJoinPayload().profile_rev;
       b.profile_rev = rev;
       const incoming: JoinV3Ssid[] = Array.isArray(payload.ssids) ? payload.ssids : [];
@@ -1612,18 +1624,18 @@ function mockBeaconCall(ip: string, object: string, method: string, params: Reco
         const w = b.uci.wireless;
         if (typeof payload.country === 'string') {
           const c = payload.country.trim().toUpperCase();
-          for (const sec of Object.values<any>(w)) {
+          for (const sec of Object.values(w)) {
             if (sec?.['.type'] === 'wifi-device') {
               if (c) sec.country = c;
               else delete sec.country;
             }
           }
         }
-        const radios = Object.entries<any>(w)
+        const radios = Object.entries(w)
           .filter(([, sec]) => sec?.['.type'] === 'wifi-device')
           .map(([id, sec]) => ({ id, band: inferMeshRadioBand(sec) }));
         const matched = new Set<string>();
-        const lanApEntries = Object.entries<any>(w).filter(([, sec]) => {
+        const lanApEntries = Object.entries(w).filter(([, sec]) => {
           if (sec?.['.type'] !== 'wifi-iface') return false;
           if (sec.mode && sec.mode !== 'ap') return false;
           const net = Array.isArray(sec.network) ? sec.network.join(' ') : String(sec.network || 'lan');
@@ -1688,7 +1700,7 @@ function mockBeaconCall(ip: string, object: string, method: string, params: Reco
         b.profile_rev = '';
         return { ok: true, mode: 'monitor' };
       }
-      const payload = (params.payload && typeof params.payload === 'object' ? params.payload : {}) as Record<string, any>;
+      const payload = (params.payload && typeof params.payload === 'object' ? params.payload : {}) as Record<string, unknown>;
       const rev = typeof payload.profile_rev === 'string' && payload.profile_rev ? payload.profile_rev : buildMockJoinPayload().profile_rev;
       b.profile_rev = rev;
       if (Array.isArray(payload.ssids) && payload.ssids.length) {

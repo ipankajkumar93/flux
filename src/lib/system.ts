@@ -479,15 +479,43 @@ function toNetList(v: unknown): string[] {
   return [];
 }
 
+// Router JSON read by buildLedNetDevices. Every field is optional and unknown until checked:
+// these come from network.device status, network.interface dump, network.wireless status,
+// uci wireless and luci-rpc getNetworkDevices/getWirelessDevices.
+interface NetDev {
+  [field: string]: unknown;
+  type?: unknown;
+  devtype?: unknown;
+  conduit?: unknown;
+  parent?: unknown;
+  bridge?: unknown;
+  'bridge-members'?: unknown;
+  networks?: unknown;
+  wireless?: unknown;
+  iwinfo?: { mode?: unknown; ssid?: unknown };
+}
+interface WifiTreeIface {
+  ifname?: unknown;
+  section?: unknown;
+  config?: { ifname?: unknown; mode?: unknown; ssid?: unknown; network?: unknown };
+  iwinfo?: { mode?: unknown; ssid?: unknown };
+}
+type WifiTree = Record<string, { interfaces?: WifiTreeIface[] } | null | undefined>;
+type UciWifiSection = { mode?: unknown; ssid?: unknown; network?: unknown };
+/** A plain object from unvalidated router JSON, typed as the optional-unknown shape T; else undefined. */
+const objOf = <T>(v: unknown): T | undefined => (v && typeof v === 'object' && !Array.isArray(v) ? (v as T) : undefined);
+
 /** Build LuCI-style netdev device options (e.g. `Wireless Network: Master "SSID" (lan)`, `Bridge: "br-lan" (lan)`). */
 export function buildLedNetDevices(
-  devStatus: Record<string, any> = {},
-  ifaceDump: { interface?: any[] } = {},
-  wifiStatus: Record<string, any> = {},
-  uciWireless: Record<string, any> = {},
-  luciNetDevices: Record<string, any> = {},
-  luciWireless: Record<string, any> = {}
+  devStatus: Record<string, NetDev | undefined> = {},
+  ifaceDump: { interface?: Array<{ interface?: unknown; l3_device?: unknown; device?: unknown }> } = {},
+  wifiStatus: WifiTree = {},
+  uciWireless: Record<string, unknown> = {},
+  luciNetDevicesRaw: Record<string, unknown> = {},
+  luciWireless: Record<string, unknown> = {}
 ): LedNetDeviceOption[] {
+  const luciNetDevices: Record<string, NetDev | undefined> = {};
+  for (const [k, v] of Object.entries(luciNetDevicesRaw ?? {})) luciNetDevices[k] = objOf<NetDev>(v);
   const ifacesByDev = new Map<string, string[]>();
   const addIfaceDev = (dev: string, ifcName: string) => {
     if (!dev || dev === 'lo' || !ifcName || ifcName === 'loopback') return;
@@ -502,21 +530,23 @@ export function buildLedNetDevices(
     addIfaceDev(String(ifc?.l3_device ?? '').trim(), ifcName);
     addIfaceDev(String(ifc?.device ?? '').trim(), ifcName);
   }
-  for (const [devName, ldev] of Object.entries<any>(luciNetDevices ?? {})) {
+  for (const [devName, ldev] of Object.entries(luciNetDevices ?? {})) {
     for (const netName of toNetList(ldev?.networks)) addIfaceDev(devName, netName);
   }
 
   const wifiByIfname = new Map<string, { mode: string; ssid: string; networks: string[] }>();
-  const ingestWifiTree = (tree: Record<string, any>) => {
-    for (const radio of Object.values<any>(tree ?? {})) {
-      if (!radio || typeof radio !== 'object') continue;
-      for (const iface of radio.interfaces ?? []) {
+  const ingestWifiTree = (tree: Record<string, unknown>) => {
+    for (const raw of Object.values(tree ?? {})) {
+      const radio = objOf<{ interfaces?: unknown }>(raw);
+      if (!radio || !Array.isArray(radio.interfaces)) continue;
+      for (const item of radio.interfaces) {
+        const iface = objOf<WifiTreeIface>(item);
         const ifname = String(iface?.ifname || iface?.config?.ifname || '').trim();
         if (!ifname) continue;
         const secName = String(iface?.section ?? '').trim();
-        const uciSec = secName ? uciWireless?.[secName] : undefined;
-        const cfg = iface?.config ?? {};
-        const iw = iface?.iwinfo ?? {};
+        const uciSec = secName ? objOf<UciWifiSection>(uciWireless?.[secName]) : undefined;
+        const cfg = objOf<NonNullable<WifiTreeIface['config']>>(iface?.config) ?? {};
+        const iw = objOf<NonNullable<WifiTreeIface['iwinfo']>>(iface?.iwinfo) ?? {};
         const prev = wifiByIfname.get(ifname);
         const rawMode = iw.mode || cfg.mode || uciSec?.mode || '';
         const mode = rawMode ? formatWifiModeLabel(rawMode) : (prev?.mode ?? 'Master');
@@ -533,7 +563,7 @@ export function buildLedNetDevices(
   ingestWifiTree(luciWireless);
   ingestWifiTree(wifiStatus);
 
-  for (const [devName, ldev] of Object.entries<any>(luciNetDevices ?? {})) {
+  for (const [devName, ldev] of Object.entries(luciNetDevices ?? {})) {
     if (!ldev?.wireless && !ldev?.iwinfo?.ssid) continue;
     const prev = wifiByIfname.get(devName);
     const iw = ldev?.iwinfo ?? {};
@@ -546,7 +576,7 @@ export function buildLedNetDevices(
 
   const conduits = new Set<string>();
   let hasDsaPort = false;
-  for (const [devName, d] of Object.entries<any>(devStatus ?? {})) {
+  for (const [devName, d] of Object.entries(devStatus ?? {})) {
     const ld = luciNetDevices?.[devName];
     const devtype = d?.devtype ?? ld?.devtype;
     if (devtype === 'dsa') {
@@ -555,7 +585,7 @@ export function buildLedNetDevices(
       if (typeof conduit === 'string' && conduit) conduits.add(conduit);
     }
   }
-  for (const ld of Object.values<any>(luciNetDevices ?? {})) {
+  for (const ld of Object.values(luciNetDevices ?? {})) {
     if (ld?.devtype === 'dsa') {
       hasDsaPort = true;
       const conduit = ld?.conduit ?? ld?.parent;
@@ -563,7 +593,7 @@ export function buildLedNetDevices(
     }
   }
   if (hasDsaPort) {
-    for (const [name, d] of Object.entries<any>(devStatus ?? {})) {
+    for (const [name, d] of Object.entries(devStatus ?? {})) {
       const ld = luciNetDevices?.[name];
       const isBridge = d?.type === 'bridge' || d?.devtype === 'bridge' || Array.isArray(d?.['bridge-members']) || Boolean(ld?.bridge);
       if (/^eth\d+$/.test(name) && !isBridge && !name.includes('.') && !ifacesByDev.has(name)) {

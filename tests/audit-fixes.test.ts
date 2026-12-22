@@ -8,7 +8,7 @@ import { get } from 'svelte/store';
 import { createMockRouter, ensureBrowserShims, ubusError } from './helpers/mockRouter';
 import {
   burstConfigs, callBatch, call, explainUnknownApply, findExternalUciChanges, matchBatchReply, setSession,
-  uciApplyRollback, uciRollback, uciSet, ROLLBACK_MARGIN_S, ExternalChangesUnknownError, UbusError
+  uciApplyRollback, uciRollback, uciSet, ROLLBACK_MARGIN_S, ExternalChangesUnknownError, UbusError, type UbusClient
 } from '../src/lib/ubus';
 import { isAlreadyRolledBack, rollbackScope, secondsLeft } from '../src/lib/confirm';
 import { reloginRequired, routerReachable, session } from '../src/lib/stores';
@@ -20,7 +20,10 @@ import { isModuleLoadError } from '../src/lib/screenCache';
 ensureBrowserShims();
 
 /** Replace fetch with a raw responder for one test. */
-function rawFetch(respond: (body: any) => { status?: number; text: string }) {
+/** The parsed JSON-RPC request: a batch is an array of calls. */
+type RpcBody = Array<{ id?: unknown }>;
+
+function rawFetch(respond: (body: RpcBody) => { status?: number; text: string }) {
   const prev = globalThis.fetch;
   globalThis.fetch = (async (_u: unknown, init?: RequestInit) => {
     const r = respond(JSON.parse(String(init?.body ?? '{}')));
@@ -92,7 +95,8 @@ test('Keep / rollback: wall-clock countdown, router margin, already-rolled-back 
   assert.equal(secondsLeft(10_000, 9_001), 1);
   assert.equal(secondsLeft(10_000, 25_000), 0, 'a throttled tab jumps straight to 0');
   assert.ok(isAlreadyRolledBack({ code: 5 }) && isAlreadyRolledBack({ code: 4 }) && !isAlreadyRolledBack({ code: 6 }));
-  const fake: any = { lastAppliedConfigs: () => ['network'] };
+  // A client fake: rollbackScope only asks what it applied last.
+  const fake = { lastAppliedConfigs: () => ['network'] } as unknown as UbusClient;
   assert.deepEqual(rollbackScope(fake, ['dhcp']), ['dhcp']);
   assert.deepEqual(rollbackScope(fake), ['network'], 'falls back to what this client applied, not every staged config');
 
@@ -132,7 +136,7 @@ test('Changes bar applies dhcp / uhttpd / rpcd edits with rollback (AGENTS.md §
   const router = createMockRouter({ uci: { dhcp: { lan: { '.type': 'dhcp' } } } });
   try {
     await uciSet('dhcp', 'lan', { start: '120' });
-    const r = await applyPendingChanges([{ config: 'dhcp' } as any]);
+    const r = await applyPendingChanges([{ config: 'dhcp' } as unknown as Parameters<typeof applyPendingChanges>[0][number]]);
     assert.equal(r.rollback, true);
     assert.equal(router.calls.find((c) => c.method === 'apply')?.params?.rollback, true);
     await uciRollback().catch(() => {});

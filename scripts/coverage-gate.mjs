@@ -1,6 +1,6 @@
-// Phase 6 coverage gate (docs/ENGINEERING_BASELINE.md): at least 95% of lines and functions in the
-// API layer, the validators and the stores. Branch coverage is reported, not gated. Reads the
-// json-summary that `npm run coverage` writes; exits 1 when an area is below its target.
+// Phase 6 coverage gate (docs/ENGINEERING_BASELINE.md): at least 95% of lines, functions and branches
+// in the API layer, the validators and the stores. Reads the json-summary that `npm run coverage`
+// writes; exits 1 when an area is below its target.
 import { readFileSync } from 'node:fs';
 import { relative } from 'node:path';
 
@@ -34,10 +34,10 @@ for (const [area, names] of Object.entries(AREAS)) {
     }
   }
   const pct = (k) => (t[k][1] ? (100 * t[k][0]) / t[k][1] : 100);
-  const ok = pct('lines') >= TARGET && pct('functions') >= TARGET;
+  const ok = pct('lines') >= TARGET && pct('functions') >= TARGET && pct('branches') >= TARGET;
   if (!ok) failed = true;
   console.log(
-    `${ok ? 'ok  ' : 'LOW '} ${area.padEnd(10)} lines ${pct('lines').toFixed(1)}%  functions ${pct('functions').toFixed(1)}%  branches ${pct('branches').toFixed(1)}% (target ${TARGET}% lines + functions)`
+    `${ok ? 'ok  ' : 'LOW '} ${area.padEnd(10)} lines ${pct('lines').toFixed(1)}%  functions ${pct('functions').toFixed(1)}%  branches ${pct('branches').toFixed(1)}% (target ${TARGET}% each)`
   );
 }
 process.exit(failed ? 1 : 0);

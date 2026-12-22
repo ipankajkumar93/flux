@@ -11,6 +11,7 @@
   src:url('./assets/fonts/inter-latin-wght-normal.woff2') format('woff2');
 }
 :root{
+  --brand-dot:#22d3ee; /* the Flux logo's cyan dot (site/logo-mark.svg); same in both themes */
   --bg:#f6f3ec; --panel:#fcfbf8; --panel-2:#efeae0; --rail:#faf8f3; --topbar:#faf8f3;
   --line:#e3ddd2; --line-soft:#ece7dd; --line-strong:#d4cdc0;
   --ink:#1f1d1a; --ink-dim:#565149; --muted:#5e584f; --faint:#8b8478;
@@ -87,9 +88,9 @@ code,pre,kbd,samp{font-family:var(--font-body);font-size:.95em}
 .sidebar{position:relative;grid-area:nav;background:var(--rail);border-right:1px solid var(--line);overflow-y:auto;min-height:0;padding:8px 0 14px}
 .main{grid-area:main;overflow-y:auto;min-height:0;padding:20px 28px 24px;scroll-behavior:smooth;display:flex;flex-direction:column}
 
-.logo{width:30px;height:30px;flex:0 0 auto;border-radius:9px;background:radial-gradient(circle at 30% 25%,#60a5fa,#1e3a8a 68%);display:grid;place-items:center;box-shadow:0 4px 14px -4px var(--accent)}
+.logo{width:30px;height:30px;flex:0 0 auto;border-radius:9px;background:radial-gradient(circle at 30% 18%,rgba(125,211,252,.45),rgba(125,211,252,0) 75%),linear-gradient(135deg,#2563eb,#1e3a8a 55%,#0b1437);display:grid;place-items:center;box-shadow:0 4px 14px -4px var(--accent)}
 .logo svg{width:22px;height:22px;color:#fff}
-:root[data-theme="dark"] .logo{background:radial-gradient(circle at 30% 25%,#2d5aa0,#0d1b45 72%);border:1px solid rgba(147,197,253,.28);box-shadow:0 4px 14px -4px rgba(15,23,42,.8)}
+:root[data-theme="dark"] .logo{border:1px solid rgba(147,197,253,.28);box-shadow:0 4px 14px -4px rgba(15,23,42,.8)}
 :root[data-theme="dark"] .logo svg{color:#ffffff;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))}
 .brand-txt b{font-size:17px;letter-spacing:.2px;display:block;line-height:1.05}
 .brand-txt span{display:block;font-size:11px;color:var(--muted);letter-spacing:1.5px;text-transform:uppercase}

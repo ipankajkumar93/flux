@@ -1,4 +1,24 @@
 # CHANGELOG_AUDIT
+## 2026-12-22 (Phase 6 known issues, before Phase 7)
+
+## U-KI-fixes: favicon + logo, redundant hash-echo check
+- **Files:** NEW public/favicon.svg (byte copy of site/logo-mark.svg), index.html (`<link rel="icon">`), src/components/IconSprite.svelte (`i-flux` = the new glyph from site/flux-glyph.svg), src/app.css (`--brand-dot` token; `.logo` tile uses the mark's gradient + glow), src/lib/stores.ts (removed `expectedReboundHash`), e2e/helpers.ts (no favicon exemption), NEW tests/favicon.test.ts, scripts/coverage-gate.mjs (branches gated), .github/workflows/ci.yml (`eslint . --max-warnings 0`).
+- **Why:** browsers asked for /favicon.ico (404); the app still showed the old logo after the site's logo update (user request); the echo guard duplicated the `nextHash === curHash` check.
+- **Verified:** screenshots 375/1024/1440 light + dark (sidebar, sign-in, overview; phones hide the sidebar), favicon at 16/32 px on light and dark tab bars; E2E fails on any favicon 404 now; stores-nav 8/8; the upgrade cleanup prunes only /www/flux/assets/ (test pins it).
+- **Suggested commit:** `feat(ui): new logo in the app and as favicon; drop redundant hash-echo guard`
+
+## U-KI-lint: 266 lint warnings to 0
+- **Files:** src/lib/screenCache.ts (`ScreenComponent` = svelte `Component`), src/App.svelte, src/components/LazyScreen.svelte, src/components/Shell.svelte, src/screens/Hub.svelte, src/lib/system.ts (LED device builder narrows unvalidated luci-rpc JSON), src/lib/segments.ts (typed reads of 10 router replies), src/lib/mockUbus.ts (`MockSection`), tests/helpers/mockRouter.ts (`MockUciSection`, `apCallBody`, RpcReq), 30 test files.
+- **Bugs found:** (Low) `buildLedNetDevices` threw on a malformed luci-rpc wireless tree (e.g. `interfaces` not a list); now skipped, regression test added. (Test) `system-admin-tools` passed `{ allowLookup }` (no such option, hidden by `as any`); now `allowPublicIpLookup`.
+- **Method:** no behaviour change; partial fakes are `as unknown as <real parameter type>`. Guard: a strict tsc over tests (not in `npm run check`) must gain no new non-index errors: 155 → 138. Index-access errors rose 411 → 683 because `any` no longer hides them (TECH_DEBT tsconfig line).
+- **Suggested commit:** `refactor: remove all explicit any and unused imports; lint is warning-free`
+
+## U-KI-coverage: branch coverage to 95% and gated
+- **Files:** NEW tests/validate-branches, stores-init-saved, stores-init-tab, uci-tx-summary, mgmt-guard-edges, beacon-session-storage, exec-schemas-edges, ubus-branches, ubus-remote-branches, ubus-load, confirm-branches (.test.ts).
+- **Result:** branches API 84.6 → 95.2%, Validators 90.2 → 97.6%, Stores 87.5 → 95.9%; lines/functions unchanged or higher. Gate exits 1 below 95% on any of the three (checked at 96%).
+- **Notes:** remaining API misses are demo-build (`MOCK_ENABLED`) branches, timer races in confirm.ts and two unreachable `/0` ternaries (TECH_DEBT). The API margin is small: new API code needs branch tests.
+- **Suggested commit:** `test: raise branch coverage to 95% in API, validators and stores; gate branches`
+
 ## 2026-12-22 (later) · User follow-ups: site copy, budget, DST, Wi-Fi schedules on APs
 Plans and decisions: bottom of `AUDIT/PLAN_TODO.md`.
 

@@ -34,7 +34,7 @@ test('net.ts reads OpenWrt 25.12 board, sysinfo, WAN, clients (with iwinfo fallb
           // First sample vs second sample -> 25% CPU busy
           return { data: statCalls === 1 ? 'cpu  100 0 0 300 0 0 0 0\n' : 'cpu  125 0 0 375 0 0 0 0\n' };
         }
-        return undefined as any;
+        return undefined;
       },
       'flux.monitor.thermal': () => ({ sensors: [{ kind: 'thermal', id: 'thermal_zone0', label: 'cpu', milliC: 48500 }] }),
       'system.board': () => ({
@@ -573,7 +573,7 @@ test('addStaticRoute stores the network address the kernel actually installs', a
   try {
     const stored = await addStaticRoute({ iface: 'lan', target: '10.20.0.5', netmask: '255.255.255.0', gateway: '192.168.1.2' });
     assert.equal(stored, '10.20.0.0');
-    const r = Object.values<any>(router.uci.network).find((x) => x['.type'] === 'route');
+    const r = Object.values(router.uci.network ?? {}).find((x) => x['.type'] === 'route');
     assert.equal(r.target, '10.20.0.0');
   } finally {
     router.restore();

@@ -5,7 +5,7 @@
   //  * loading        -> skeleton, but only if it takes longer than 150 ms (no flicker on fast loads);
   //  * failed         -> plain-language error with Retry (e.g. router rebooted mid-navigation).
   import { onDestroy } from 'svelte';
-  import { cachedScreen, isModuleLoadError, loadScreen, routerServesFlux, type ScreenLoader } from '../lib/screenCache';
+  import { cachedScreen, isModuleLoadError, loadScreen, routerServesFlux, type ScreenComponent, type ScreenLoader } from '../lib/screenCache';
   import { guardNavigation } from '../lib/unsaved';
   import { GATEWAY_ONLY_PAGES } from '../lib/nav';
   import { isAdoptedAp } from '../lib/meshMembership';
@@ -14,7 +14,7 @@
   export let id: string;
   export let loader: ScreenLoader | undefined = undefined;
 
-  let comp: any = null;
+  let comp: ScreenComponent | null = null;
   let showSkeleton = false;
   let failed = false;
   /** 'updated': the router serves a newer Flux build (reload needed); 'offline': router not answering. */

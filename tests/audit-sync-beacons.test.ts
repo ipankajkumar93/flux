@@ -24,7 +24,12 @@ import {
 import { HUBS, resolveRoute } from '../src/lib/nav';
 import { mockCall } from '../src/lib/mockUbus';
 import { login, logout } from '../src/lib/ubus';
-import { createMockRouter } from './helpers/mockRouter';
+import { createMockRouter, apCallBody, type MockUciSection } from './helpers/mockRouter';
+
+/** A `flux.ap.call` relay reply from the demo mock: the beacon's JSON-RPC reply in `response`. */
+type ApRelayReply = { response?: { result?: [number, { ok?: boolean; mode?: string; values?: Record<string, MockUciSection> }] } };
+/** The client waitForStandalone polls (only `call` is used). */
+type BeaconClient = Parameters<typeof waitForStandalone>[0];
 
 test('isWeakWifiPassphrase rejects short & dictionary keys and accepts 12+ random keys', () => {
   assert.equal(isWeakWifiPassphrase('short'), true);
@@ -196,8 +201,8 @@ test('syncAdoptedBeacons pushes leaf-first to signed-in APs and marks unsigned/o
       'flux.mesh.status': (p) => mockCall('flux.mesh', 'status', p),
       'flux.mesh.nodes': (p) => mockCall('flux.mesh', 'nodes', p),
       'flux.ap.call': (p) => {
-        const ip = String((p as any).ip || '');
-        const method = String((p as any)?.body?.params?.[2] || '');
+        const ip = String(p.ip || '');
+        const method = String(apCallBody(p).params[2] || '');
         if (method === 'sync_wifi') calls.push(ip);
         return mockCall('flux.ap', 'call', p);
       },
@@ -228,7 +233,7 @@ test('syncAdoptedBeacons pushes leaf-first to signed-in APs and marks unsigned/o
 });
 
 test('applyAuditFixes respects external LuCI edits and updates Config Health state cleanly', async () => {
-  let externalChanges = { firewall: [['set', 'firewall', 'wan_zone']] };
+  let externalChanges: Record<string, string[][]> = { firewall: [['set', 'firewall', 'wan_zone']] };
   const router = createMockRouter({
     uci: {
       wireless: {
@@ -264,7 +269,7 @@ test('applyAuditFixes respects external LuCI edits and updates Config Health sta
     assert.ok(blockedRes.failed[0].error.includes('Uncommitted changes'));
 
     // Succeeds cleanly once external edits clear
-    externalChanges = {} as any;
+    externalChanges = {};
     const okRes = await applyAuditFixes([wanFinding!], { gatewayIp: report.gatewayIp });
     assert.equal(okRes.applied, 1);
     assert.equal(okRes.failed.length, 0);
@@ -275,7 +280,9 @@ test('applyAuditFixes respects external LuCI edits and updates Config Health sta
 });
 
 test('removeBeaconFromNetwork removes beacon, triggers leave w/ safe snapshot restore, and drops stale Gateway node', async () => {
-  let leaveParams: any = null;
+  let leaveParams: { restore_snapshot?: unknown } | null = null;
+  // Read through a function: the mock handler sets leaveParams, which TypeScript's narrowing can't see.
+  const lastLeave = () => leaveParams;
   let removedIp = '';
   const router = createMockRouter({
     handlers: {
@@ -285,18 +292,18 @@ test('removeBeaconFromNetwork removes beacon, triggers leave w/ safe snapshot re
         acls: { 'access-group': { flux: ['read', 'write'] } }
       }),
       'flux.ap.probe': () => ({ ok: true, scheme: 'https', tls: true }),
-      'flux.ap.call': (p: any) => {
-        const method = p?.body?.params?.[2];
+      'flux.ap.call': (p: Record<string, unknown>) => {
+        const method = apCallBody(p).params[2];
         if (method === 'session.login') {
           return { ok: true, scheme: 'https', response: { result: [0, { ubus_rpc_session: 'mockbeacon_192_168_1_2' }] } };
         }
-        if (method === 'flux.mesh' || p?.body?.params?.[1] === 'flux.mesh') {
-          leaveParams = p?.body?.params?.[3];
+        if (method === 'flux.mesh' || apCallBody(p).params[1] === 'flux.mesh') {
+          leaveParams = apCallBody(p).params[3] as { restore_snapshot?: unknown } | null;
           return { ok: true, scheme: 'https', response: { result: [0, { ok: true }] } };
         }
         return { ok: true, scheme: 'https', response: { result: [0, {}] } };
       },
-      'flux.mesh.remove_node': (p: any) => {
+      'flux.mesh.remove_node': (p: Record<string, unknown>) => {
         removedIp = String(p.ip || '');
         return { ok: true };
       }
@@ -318,7 +325,7 @@ test('removeBeaconFromNetwork removes beacon, triggers leave w/ safe snapshot re
     assert.equal(out.snapshotRestored, true);
     assert.equal(out.gatewayRemoved, true);
     assert.equal(removedIp, '192.168.1.2');
-    assert.equal(leaveParams?.restore_snapshot, true);
+    assert.equal(lastLeave()?.restore_snapshot, true);
 
     // S-10: removing a node the admin never confirmed must NOT send it the Gateway password
     // (a rogue announcer is exactly what you would click Remove on): gateway-side removal only.
@@ -357,7 +364,7 @@ test('removeBeaconFromNetwork removes beacon, triggers leave w/ safe snapshot re
     assert.equal(isBeaconTrusted('192.168.1.2'), false, 'a removed beacon is no longer confirmed');
     assert.equal(outPreserve.snapshotRestored, false);
     assert.equal(outPreserve.gatewayRemoved, true);
-    assert.equal(leaveParams?.restore_snapshot, false);
+    assert.equal(lastLeave()?.restore_snapshot, false);
   } finally {
     await logout().catch(() => {});
     resetAllBeaconSessions();
@@ -372,7 +379,7 @@ test('Navigation maps Config Health inside hub-diag without adding a Config Drif
 });
 
 test('readGatewayMainWifiProfile tracks per-band SSIDs and sync_wifi deletes removed LAN SSIDs without band bleeding', async () => {
-  const gwWireless: Record<string, any> = {
+  const gwWireless: Record<string, MockUciSection> = {
     radio0: { '.type': 'wifi-device', band: '5g', country: 'IN' },
     radio1: { '.type': 'wifi-device', band: '2g', country: 'IN' },
     default_radio0: { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'lan', ssid: 'Mest_Test', encryption: 'sae-mixed', key: 'StrongPass12!', ieee80211r: '1' },
@@ -402,7 +409,7 @@ test('readGatewayMainWifiProfile tracks per-band SSIDs and sync_wifi deletes rem
   const beaconWireless = mockCall('flux.ap', 'call', {
     ip: '192.168.1.2',
     body: { id: 1, method: 'call', params: ['mockbeacon_192_168_1_2', 'uci', 'get', { config: 'wireless' }] }
-  }) as any;
+  }) as ApRelayReply;
   const beforeVals = beaconWireless?.response?.result?.[1]?.values ?? {};
   const snapshotBefore = structuredClone(beforeVals);
   // Seed dual-band radios + separate 2.4GHz and 5GHz LAN sections + Guest section on the mock beacon
@@ -429,7 +436,7 @@ test('readGatewayMainWifiProfile tracks per-band SSIDs and sync_wifi deletes rem
     const afterCall = mockCall('flux.ap', 'call', {
       ip: '192.168.1.2',
       body: { id: 2, method: 'call', params: ['mockbeacon_192_168_1_2', 'uci', 'get', { config: 'wireless' }] }
-    }) as any;
+    }) as ApRelayReply;
     const afterVals = afterCall?.response?.result?.[1]?.values ?? {};
     // 5 GHz SSID kept on radio0 only; deleted 2.4 GHz LAN SSID removed completely; Guest untouched
     assert.equal(afterVals.default_radio0?.ssid, 'Mest_Test');
@@ -445,7 +452,7 @@ test('readGatewayMainWifiProfile tracks per-band SSIDs and sync_wifi deletes rem
 
   // Test All-band SSID + band inference fallback (e.g. radio lacks option band in UCI, only hwmode/channel set)
   // AND verify stale duplicate DualNet sections on both radios are cleaned up to exactly 1 per band.
-  const gwNoBandOpt: Record<string, any> = {
+  const gwNoBandOpt: Record<string, MockUciSection> = {
     radio0: { '.type': 'wifi-device', hwmode: '11a', channel: '36', country: 'IN' },
     radio1: { '.type': 'wifi-device', hwmode: '11g', channel: '6', country: 'IN' },
     default_radio0: { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'lan', ssid: 'DualNet', encryption: 'sae-mixed', key: 'StrongPass12!', ieee80211r: '1' },
@@ -481,9 +488,9 @@ test('readGatewayMainWifiProfile tracks per-band SSIDs and sync_wifi deletes rem
     const afterCall = mockCall('flux.ap', 'call', {
       ip: '192.168.1.2',
       body: { id: 3, method: 'call', params: ['mockbeacon_192_168_1_2', 'uci', 'get', { config: 'wireless' }] }
-    }) as any;
+    }) as { response?: { result?: [number, { values?: Record<string, MockUciSection> }] } };
     const afterVals = afterCall?.response?.result?.[1]?.values ?? {};
-    const lanIfaces = Object.values<any>(afterVals).filter((s) => s?.['.type'] === 'wifi-iface' && s.network === 'lan');
+    const lanIfaces = Object.values(afterVals).filter((s) => s?.['.type'] === 'wifi-iface' && s.network === 'lan');
     assert.equal(lanIfaces.filter((s) => s.device === 'radio0').length, 1);
     assert.equal(lanIfaces.filter((s) => s.device === 'radio1').length, 1);
 
@@ -491,14 +498,14 @@ test('readGatewayMainWifiProfile tracks per-band SSIDs and sync_wifi deletes rem
     const toMon = mockCall('flux.ap', 'call', {
       ip: '192.168.1.2',
       body: { id: 4, method: 'call', params: ['mockbeacon_192_168_1_2', 'flux.mesh', 'set_mode', { mode: 'monitor', restore_snapshot: false }] }
-    }) as any;
+    }) as ApRelayReply;
     assert.equal(toMon?.response?.result?.[1]?.ok, true);
     assert.equal(toMon?.response?.result?.[1]?.mode, 'monitor');
 
     const toAdopt = mockCall('flux.ap', 'call', {
       ip: '192.168.1.2',
       body: { id: 5, method: 'call', params: ['mockbeacon_192_168_1_2', 'flux.mesh', 'set_mode', { mode: 'adopt', payload: { profile_rev: 'revAdopted1', ssids: profile.ssids } }] }
-    }) as any;
+    }) as ApRelayReply;
     assert.equal(toAdopt?.response?.result?.[1]?.ok, true);
     assert.equal(toAdopt?.response?.result?.[1]?.mode, 'adopt');
   } finally {
@@ -539,7 +546,7 @@ test('dual-steering-daemons applies consistently on Gateway & Adopted AP UI, ign
       'flux.mesh.nodes': () => ({ nodes: [{ name: 'Gateway', ip: '192.168.1.1', role: 'controller', online: true }] }),
       'flux.mesh.info': () => ({ usteer: true, dawn: true, usteer_active: true, dawn_active: !dawnStopped }),
       'rc.list': () => ({ usteer: { enabled: true, running: true }, dawn: { enabled: !dawnStopped, running: !dawnStopped } }),
-      'rc.init': (p: any) => {
+      'rc.init': (p: Record<string, unknown>) => {
         rcCalls.push({ name: String(p.name || ''), action: String(p.action || '') });
         if (p.name === 'dawn' && (p.action === 'stop' || p.action === 'disable')) dawnStopped = true;
         return {};
@@ -625,10 +632,10 @@ test('country-unset: critical when a 5 GHz radio sits on a world-blocked channel
 
 test('removal trusts the beacon\'s own status when a restore cut the leave reply (hardware: reply lost mid-reload)', async () => {
   const replies = ['agent', 'agent', 'standalone'];
-  const fake = { call: async () => { const r = replies.shift(); if (!r) throw new Error('down'); return { role: r }; } } as any;
+  const fake = { call: async () => { const r = replies.shift(); if (!r) throw new Error('down'); return { role: r }; } } as unknown as BeaconClient;
   assert.equal(await waitForStandalone(fake, 1_000, 1), true);
-  const stuck = { call: async () => ({ role: 'agent' }) } as any;
+  const stuck = { call: async () => ({ role: 'agent' }) } as unknown as BeaconClient;
   assert.equal(await waitForStandalone(stuck, 5, 1), false);
-  const down = { call: async () => { throw new Error('unreachable'); } } as any;
+  const down = { call: async () => { throw new Error('unreachable'); } } as unknown as BeaconClient;
   assert.equal(await waitForStandalone(down, 5, 1), false);
 });

@@ -13,12 +13,10 @@ export function watchErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   page.on('response', (r) => {
-    if (r.status() >= 400 && !r.url().endsWith('/favicon.ico'))
+    if (r.status() >= 400)
       errors.push(`http ${r.status()}: ${new URL(r.url()).pathname}`);
   });
   page.on('console', (m) => {
-    // Flux declares no icon, so browsers ask for /favicon.ico on their own (TECH_DEBT: favicon).
-    if (m.location().url.endsWith('/favicon.ico')) return;
     if (m.type() === 'error')
       errors.push(`console: ${m.text()}${m.location().url ? ` (${new URL(m.location().url).pathname})` : ''}`);
   });

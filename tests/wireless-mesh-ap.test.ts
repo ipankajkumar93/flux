@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { readSource } from './helpers/source';
-import { createMockRouter, ubusError } from './helpers/mockRouter';
+import { createMockRouter, ubusError, type MockUciSection } from './helpers/mockRouter';
 import { getAssociatedCountsByIfname } from '../src/lib/mgmtGuard';
 import {
   loadWireless, saveWireless, setRadioChannel, addSsidToRadio, deleteSsid,
@@ -20,7 +20,8 @@ import { loadApState, applyWiredAp, applyWirelessWds, applyRouterMode, finalizeA
 import {
   toSlug, collectOwnedSections, suggestFreeVlan, suggestFreeSubnet,
   validateSegment, extractSegmentsFromUci, buildSegmentWriteOps, buildSegmentDeleteOps,
-  type Segment
+  type Segment,
+  type UciBundle
 } from '../src/lib/segmentsModel';
 import {
   detectSwitchInventory, buildEnableVlanModeOps, buildDisableVlanModeOps, buildSegmentVlanAndPortOps
@@ -113,7 +114,7 @@ test('wireless.ts loads radios, validates and saves SSIDs/shared SSIDs, and reve
     assert.equal(afterAdd.every((r) => r.ssids.some((s) => s.ssid === 'SharedWiFi' && s.roaming)), true);
 
     await addSsidToRadio('radio0', 'OpenLobby', 'none', '', false, 'lan', '5');
-    const openSec = Object.values(router.uci.wireless).find((s: any) => s?.ssid === 'OpenLobby') as any;
+    const openSec = Object.values(router.uci.wireless ?? {}).find((s) => s?.ssid === 'OpenLobby');
     assert.equal(openSec.ieee80211r, '0');
 
     await updateSharedSsidAcrossRadios(afterAdd, 'SharedWiFi', 'SharedWiFi2', 'sae-mixed', 'ValidPass123!');
@@ -188,7 +189,7 @@ test('repeater.ts scans across radios, maps encryption, and joins upstream netwo
     await joinNetwork(res[0], 'UplinkPass1!');
     assert.equal(router.uci.network.wwan.proto, 'dhcp');
     assert.ok(router.uci.firewall.wan.network.includes('wwan'));
-    assert.ok(Object.values(router.uci.wireless).some((s: any) => s.mode === 'sta' && s.network === 'wwan'));
+    assert.ok(Object.values(router.uci.wireless ?? {}).some((s) => s.mode === 'sta' && s.network === 'wwan'));
   } finally {
     router.restore();
   }
@@ -314,7 +315,7 @@ test('segmentsModel, vlanAdapters, and segments snapshot cover DSA, swconfig, si
   assert.deepEqual(invSw.lanPorts, ['1', '2']);
   assert.equal(detectSwitchInventory({}, { lan: { '.type': 'interface', device: 'eth0' } }).model, 'none');
 
-  assert.equal(suggestFreeSubnet(dsaUci as any, 20), '192.168.21.1');
+  assert.equal(suggestFreeSubnet(dsaUci as unknown as UciBundle, 20), '192.168.21.1');
 
   const seg: Segment = {
     slug: 'iot', name: 'IoT', preset: 'iot', vlanId: 20, gatewayIp: '192.168.20.1', netmask: '255.255.255.0',
@@ -347,7 +348,7 @@ test('segmentsModel, vlanAdapters, and segments snapshot cover DSA, swconfig, si
   assert.ok(writeOps.some((o) => o.config === 'network' && o.name === 'seg_iot'));
   assert.ok(writeOps.some((o) => o.config === 'firewall' && o.name === 'seg_iot_lan'));
 
-  const appliedUci = structuredClone(dsaUci) as any;
+  const appliedUci: UciBundle & Record<string, Record<string, MockUciSection>> = structuredClone(dsaUci);
   appliedUci.network.seg_iot = { '.type': 'interface', device: 'br-lan.20', ipaddr: '192.168.20.1', netmask: '255.255.255.0' };
   appliedUci.network.seg_iot_vlan = { '.type': 'bridge-vlan', device: 'br-lan', vlan: '20', ports: ['lan3:u*'] };
   appliedUci.dhcp.seg_iot = { '.type': 'dhcp', interface: 'seg_iot', start: '100', limit: '100', leasetime: '12h', dhcp_option: ['6,1.1.1.3'] };
@@ -577,7 +578,7 @@ test('radio health: an "up" radio whose SSIDs are not on the air is reported, wi
           { section: 'c', ifname: 'phy1-sta0', config: { mode: 'sta', ssid: 'Uplink' } }
         ] }
       }),
-      'iwinfo.info': (p: any) => ({ channel: p.device === 'phy1-ap0' ? 0 : 1 })
+      'iwinfo.info': (p: Record<string, unknown>) => ({ channel: p.device === 'phy1-ap0' ? 0 : 1 })
     }
   });
   try {
@@ -615,27 +616,27 @@ test('removeIsolatedWifiNetwork: SSIDs only by default; full removal never touch
       lan_wan: { '.type': 'forwarding', src: 'lan', dest: 'wan' }
     }
   });
-  let router = createMockRouter({ uci: fresh() as any });
+  let router = createMockRouter({ uci: fresh() });
   try {
     const r = await removeIsolatedWifiNetwork('Guest', 'guest');
     assert.equal(r.ssidsRemoved, 2);
-    assert.deepEqual(Object.keys(router.uci.wireless), ['m']);
+    assert.deepEqual(Object.keys(router.uci.wireless ?? {}), ['m']);
     assert.ok(router.uci.network.guest && router.uci.firewall.guest, 'network kept by default');
     assert.ok(router.calls.some((c) => c.object === 'uci' && c.method === 'apply' && c.params.rollback === true));
   } finally { router.restore(); }
 
-  router = createMockRouter({ uci: fresh() as any });
+  router = createMockRouter({ uci: fresh() });
   try {
     await removeIsolatedWifiNetwork('Guest', 'guest', { alsoNetwork: true });
     assert.equal(router.uci.network.guest, undefined);
     assert.equal(router.uci.network.br_guest, undefined);
     assert.equal(router.uci.dhcp.guest, undefined);
-    assert.deepEqual(Object.keys(router.uci.firewall).sort(), ['lan_wan', 'lanz']);
+    assert.deepEqual(Object.keys(router.uci.firewall ?? {}).sort(), ['lan_wan', 'lanz']);
     assert.ok(router.uci.network.lan && router.uci.dhcp.lan);
   } finally { router.restore(); }
 
   // A zone covering guest AND another network, or a bridge shared by another interface, stays.
-  const shared = fresh() as any;
+  const shared: Record<string, Record<string, MockUciSection>> = fresh();
   shared.firewall.guest.network = ['guest', 'iot'];
   shared.network.iot = { '.type': 'interface', device: 'br-guest' };
   router = createMockRouter({ uci: shared });
@@ -649,7 +650,8 @@ test('removeIsolatedWifiNetwork: SSIDs only by default; full removal never touch
 
 test('bandActivitySummary: same status line for Guest and IoT Wi-Fi', async () => {
   const { bandActivitySummary } = await import('../src/lib/wireless');
-  const n = (band: any, bandLabel: string, disabled: boolean) => ({ band, bandLabel, disabled });
+  type Band = Parameters<typeof bandActivitySummary>[0][number]['band'];
+  const n = (band: Band, bandLabel: string, disabled: boolean) => ({ band, bandLabel, disabled });
   assert.equal(bandActivitySummary([n('24', '2.4 GHz', false), n('5', '5 GHz', true)], 'IoT Wi-Fi', ['5']), 'Active on 2.4 GHz · 5 GHz optional off');
   assert.equal(bandActivitySummary([n('24', '2.4 GHz', false), n('5', '5 GHz', true)], 'guest Wi-Fi'), 'Active on 2.4 GHz · 5 GHz off');
   assert.equal(bandActivitySummary([n('24', '2.4 GHz', false), n('5', '5 GHz', false)], 'guest Wi-Fi'), 'Active on 2.4 GHz · 5 GHz');

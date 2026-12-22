@@ -211,7 +211,7 @@ test('iot.ts provisions local-only IoT stack, toggles 2.4 GHz without forcing 5 
     // Adding missing 5G radio attaches an IoT wifi-iface cleanly
     router.uci.wireless.radio2 = { '.type': 'wifi-device', band: '5g', channel: '149' };
     await addOptional5gIot(snap2.nets[0], 'radio2');
-    assert.ok(Object.values(router.uci.wireless).some((s: any) => s.device === 'radio2' && s.network === 'iot'));
+    assert.ok(Object.values(router.uci.wireless ?? {}).some((s) => s.device === 'radio2' && s.network === 'iot'));
   } finally {
     router.restore();
   }

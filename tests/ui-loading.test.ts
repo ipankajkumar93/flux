@@ -4,15 +4,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { readSource, untr } from './helpers/source';
-import { cachedScreen, loadScreen, prefetchRoute, registerScreens, _resetScreenCache } from '../src/lib/screenCache';
+import { cachedScreen, loadScreen, prefetchRoute, registerScreens, _resetScreenCache, type ScreenComponent } from '../src/lib/screenCache';
 
 const read = (p: string) => untr(readFileSync(new URL(`../${p}`, import.meta.url), 'utf8'));
 
 test('screen cache: one load per screen, synchronous hits afterwards, hub ids prefetch their first tab', async () => {
   _resetScreenCache();
   let loads = 0;
-  const A = { name: 'A' };
-  const W = { name: 'Wireless' };
+  // Stand-ins: the cache only stores and returns the module's default export.
+  const A = { name: 'A' } as unknown as ScreenComponent;
+  const W = { name: 'Wireless' } as unknown as ScreenComponent;
   registerScreens({
     devices: async () => { loads++; return { default: A }; },
     wireless: async () => { loads++; return { default: W }; }

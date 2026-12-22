@@ -4,14 +4,14 @@
   import { pendingUpdateSummary } from '../lib/update';
   import { pkgUpdateState } from '../lib/pkgUpdates';
   import LazyScreen from '../components/LazyScreen.svelte';
-  import { prefetchRoute } from '../lib/screenCache';
+  import { prefetchRoute, type ScreenLoader } from '../lib/screenCache';
 
   export let hubId: string;
-  export let loaders: Record<string, () => Promise<{ default: any }>>;
+  export let loaders: Record<string, ScreenLoader>;
 
   $: hub = HUBS[hubId];
   $: activeTab = hub?.tabs.some((t) => t.id === $routeTab) ? $routeTab : (hub?.tabs[0]?.id ?? '');
-  $: loader = loaders[activeTab] as (() => Promise<{ default: any }>) | undefined;
+  $: loader = loaders[activeTab] as ScreenLoader | undefined;
 
   /** Keeps the active tab visible when the tab strip scrolls sideways (phones). */
   function revealWhen(node: HTMLElement, active: boolean) {

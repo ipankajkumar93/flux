@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tr } from './lib/i18n';
+  import type { Component } from 'svelte';
   import IconSprite from './components/IconSprite.svelte';
   import Login from './components/Login.svelte';
   import { session } from './lib/stores';
@@ -8,7 +9,7 @@
   // The signed-in app (Shell + Overview + fleet/audit/update libs) is a separate chunk, so the
   // login screen only needs the small entry bundle. It is prefetched in the background as soon
   // as the browser is idle, so it is normally ready by the time the user presses Sign in.
-  let shellPromise: Promise<{ default: any }> | null = null;
+  let shellPromise: Promise<{ default: Component }> | null = null;
   const loadShell = () => (shellPromise ??= import('./components/Shell.svelte'));
   const prefetchShell = () => {
     const ric = (globalThis as { requestIdleCallback?: unknown }).requestIdleCallback as ((cb: () => void, o?: { timeout: number }) => void) | undefined;

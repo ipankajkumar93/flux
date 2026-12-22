@@ -8,6 +8,7 @@ import { nodeClientScope } from '../src/lib/fleet';
 import { resolveClients } from '../src/lib/clients';
 import { dnsPresetId, splitDnsServers } from '../src/lib/lan';
 import { readSource } from './helpers/source';
+import type { UbusClient } from '../src/lib/ubus';
 
 const read = (p: string) => readSource(p);
 
@@ -36,7 +37,7 @@ test("a node's Wi-Fi uplink network is never listed as that node's devices", () 
   assert.ok(scope.upstreamDevices.has('phy1-sta0'));
   assert.ok(!scope.upstreamDevices.has('br-lan'), 'the AP LAN (with its default route via the Gateway) stays local');
 
-  const kernelClients: any = {
+  const kernelClients: Parameters<typeof resolveClients>[0]['kernelClients'] = {
     available: true,
     fdb: [{ mac: 'AA:00:00:00:00:01', dev: 'lan1', master: 'br-lan' }],
     neighbors: [
@@ -137,7 +138,7 @@ test('ask(): plugins confirm in the shared popup; cancel, replacement and the ch
 test('Monitored → Adopted saves the pre-Adopt backup before converting the network (so reset can un-bridge WAN)', async () => {
   const { savePreAdoptBackup } = await import('../src/lib/apMode');
   const calls: string[] = [];
-  const mk = (r: unknown, fail = false) => ({ call: async (o: string, m: string) => { calls.push(`${o}.${m}`); if (fail) throw new Error('Method not found'); return r; } }) as any;
+  const mk = (r: unknown, fail = false) => ({ call: async (o: string, m: string) => { calls.push(`${o}.${m}`); if (fail) throw new Error('Method not found'); return r; } }) as unknown as UbusClient;
   await savePreAdoptBackup(mk({ ok: true }));
   assert.deepEqual(calls, ['flux.mesh.save_snapshot']);
   await assert.rejects(() => savePreAdoptBackup(mk({ ok: false, message: 'This router is an Adopted AP; its pre-Adopt backup is kept as it is.' })), /kept as it is\. Nothing was changed/);

@@ -8,7 +8,7 @@ test('form-row label text drops help icons and hints', () => {
       querySelectorAll: () => extras.map(() => ({ remove: () => { text = text.replace(/\?|Optional/g, ''); } })),
       get textContent() { return text; }
     })
-  }) as any;
+  }) as unknown as Parameters<typeof rowLabelText>[0];
   assert.equal(rowLabelText(fake('Hostname ?', ['help'])), 'Hostname');
   assert.equal(rowLabelText(null), '');
 });

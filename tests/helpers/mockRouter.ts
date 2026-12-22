@@ -12,7 +12,7 @@ export interface RpcCall {
 
 export type RpcHandler = (
   params: Record<string, unknown>,
-  ctx: { session: string; uci: Record<string, Record<string, any>>; calls: RpcCall[] }
+  ctx: { session: string; uci: Record<string, Record<string, MockUciSection>>; calls: RpcCall[] }
 ) => unknown;
 
 export interface FetchRoute {
@@ -31,28 +31,42 @@ export function ensureBrowserShims() {
     };
   };
   if (typeof globalThis.sessionStorage === 'undefined') {
-    (globalThis as any).sessionStorage = mkStorage();
+    Object.assign(globalThis, { sessionStorage: mkStorage() });
   }
   if (typeof globalThis.localStorage === 'undefined') {
-    (globalThis as any).localStorage = mkStorage();
+    Object.assign(globalThis, { localStorage: mkStorage() });
   }
   if (typeof globalThis.location === 'undefined') {
-    (globalThis as any).location = {
-      protocol: 'https:',
-      hostname: '192.168.1.1',
-      pathname: '/flux/',
-      hash: '',
-      search: ''
-    };
+    Object.assign(globalThis, {
+      location: { protocol: 'https:', hostname: '192.168.1.1', pathname: '/flux/', hash: '', search: '' }
+    });
   }
   if (typeof globalThis.document === 'undefined') {
-    (globalThis as any).document = {
-      hidden: false,
-      baseURI: 'https://192.168.1.1/flux/',
-      documentElement: { setAttribute: () => {} },
-      createElement: () => ({ click: () => {}, href: '', download: '' })
-    };
+    Object.assign(globalThis, {
+      document: {
+        hidden: false,
+        baseURI: 'https://192.168.1.1/flux/',
+        documentElement: { setAttribute: () => {} },
+        createElement: () => ({ click: () => {}, href: '', download: '' })
+      }
+    });
   }
+}
+
+/** A UCI section in a test fixture: `.type`/`.name` plus option values (a string, or a list). */
+export type MockUciSection = Record<string, string | string[] | undefined>;
+
+/** One JSON-RPC request as Flux posts it to /ubus. */
+interface RpcReq {
+  id?: unknown;
+  method?: string;
+  params?: unknown[];
+}
+
+/** The JSON-RPC request a `flux.ap.call` relays (`params.body`), read safely. */
+export function apCallBody(p: Record<string, unknown>): { method: unknown; params: unknown[] } {
+  const b = p.body as { method?: unknown; params?: unknown } | null | undefined;
+  return { method: b?.method, params: Array.isArray(b?.params) ? b.params : [] };
 }
 
 export function ubusError(code: number): { __ubusStatus: number } {
@@ -60,7 +74,8 @@ export function ubusError(code: number): { __ubusStatus: number } {
 }
 
 export interface MockRouterOptions {
-  uci?: Record<string, Record<string, any>>;
+  /** Fixture configs; sections may come from app types (`UciSection`) or carry deliberately wrong values. */
+  uci?: Record<string, Record<string, object>>;
   files?: Record<string, string>;
   stats?: Record<string, { type: string; size?: number }>;
   changes?: Record<string, unknown[][]>;
@@ -83,7 +98,7 @@ export function createMockRouter(opts: MockRouterOptions = {}) {
   setHealthTiming({ budgetMs: 200, dfsBudgetMs: 200, intervalMs: 20 });
   resetRollbackGuard(opts.rollbackGuard ?? false);
 
-  const uci: Record<string, Record<string, any>> = structuredClone(opts.uci ?? {});
+  const uci = structuredClone(opts.uci ?? {}) as Record<string, Record<string, MockUciSection>>;
   const stagedChanges: Record<string, unknown[][]> = structuredClone(opts.changes ?? {});
   const files: Record<string, string> = { ...(opts.files ?? {}) };
   const stats: Record<string, { type: string; size?: number }> = { ...(opts.stats ?? {}) };
@@ -109,7 +124,7 @@ export function createMockRouter(opts: MockRouterOptions = {}) {
     ...(opts.objects ?? {})
   };
 
-  function handleRpc(req: any) {
+  function handleRpc(req: RpcReq) {
     if (req?.method === 'list') {
       const pattern = String(req?.params?.[1] ?? '*');
       if (pattern === '*') return { jsonrpc: '2.0', id: req.id, result: objects };
@@ -173,7 +188,7 @@ export function createMockRouter(opts: MockRouterOptions = {}) {
           case 'uci.set': {
             const cfg = String(params.config ?? '');
             const sec = String(params.section ?? '');
-            const vals = (params.values ?? {}) as Record<string, unknown>;
+            const vals = (params.values ?? {}) as MockUciSection;
             const tbl = (uci[cfg] ??= {});
             tbl[sec] = { ...(tbl[sec] ?? {}), ...vals };
             for (const [k, v] of Object.entries(vals)) {
@@ -257,7 +272,8 @@ export function createMockRouter(opts: MockRouterOptions = {}) {
             res = {};
         }
       }
-    } catch (e: any) {
+    } catch (thrown: unknown) {
+      const e = thrown as { code?: unknown; message?: unknown } | null | undefined;
       if (e && typeof e.code === 'number') {
         res = ubusError(e.code);
       } else {
@@ -265,8 +281,8 @@ export function createMockRouter(opts: MockRouterOptions = {}) {
       }
     }
 
-    if (res && typeof res === 'object' && '__ubusStatus' in (res as any)) {
-      return { jsonrpc: '2.0', id: req.id, result: [(res as any).__ubusStatus] };
+    if (res && typeof res === 'object' && '__ubusStatus' in res) {
+      return { jsonrpc: '2.0', id: req.id, result: [(res as { __ubusStatus: number }).__ubusStatus] };
     }
     return { jsonrpc: '2.0', id: req.id, result: [0, res] };
   }

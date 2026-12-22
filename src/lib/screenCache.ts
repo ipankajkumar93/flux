@@ -2,22 +2,25 @@
 // flashing a skeleton through an {#await}) plus intent-based prefetch (nav hover/focus/touch).
 import { tr } from './i18n';
 import { HUBS } from './nav';
+import type { Component } from 'svelte';
 
-export type ScreenLoader = () => Promise<{ default: any }>;
+/** Screens render without props. */
+export type ScreenComponent = Component;
+export type ScreenLoader = () => Promise<{ default: ScreenComponent }>;
 
-const loaded = new Map<string, any>();
-const inflight = new Map<string, Promise<any>>();
+const loaded = new Map<string, ScreenComponent>();
+const inflight = new Map<string, Promise<ScreenComponent>>();
 let registry: Record<string, ScreenLoader> = {};
 
 export function registerScreens(loaders: Record<string, ScreenLoader>): void {
   registry = { ...registry, ...loaders };
 }
 
-export function cachedScreen(id: string): any | null {
+export function cachedScreen(id: string): ScreenComponent | null {
   return loaded.get(id) ?? null;
 }
 
-export function loadScreen(id: string, loader: ScreenLoader | undefined = registry[id]): Promise<any> {
+export function loadScreen(id: string, loader: ScreenLoader | undefined = registry[id]): Promise<ScreenComponent> {
   const hit = loaded.get(id);
   if (hit) return Promise.resolve(hit);
   const pending = inflight.get(id);

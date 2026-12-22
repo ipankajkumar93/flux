@@ -12,6 +12,12 @@ const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'u
 const mesh = read('openwrt/files-mesh/usr/libexec/rpcd/flux.mesh');
 const block = (name: string, next: string) => mesh.slice(mesh.indexOf(`\t\t\t${name})`), mesh.indexOf(`\t\t\t${next})`));
 
+/** One rpcd ACL group: the ubus methods it may read and write. */
+type AclGroup = { read?: { ubus?: Record<string, string[]> }; write?: { ubus?: Record<string, string[]> } } | null;
+
+/** A `uci get` reply from the demo mock. */
+type UciGetReply = { values: Record<string, Record<string, unknown>> };
+
 test('identity is public, read-only and carries no secrets; only it is granted to the null session', () => {
   // Code only: the block's own comment says what it never returns.
   const id = block('identity', 'check_gateway').split('\n').filter((l) => !l.trim().startsWith('#')).join('\n');
@@ -63,24 +69,24 @@ test('adoption turns on Band Steering + Roaming Assistant (-75 dBm); the Gateway
 
 test('mock parity: steering defaults on adopt, off on leave; beacon re-adoption is visible again', () => {
   mockCall('flux.mesh', 'leave', {});
-  const off = (mockCall('uci', 'get', { config: 'usteer' }) as any).values['@usteer[0]'];
+  const off = (mockCall('uci', 'get', { config: 'usteer' }) as UciGetReply).values['@usteer[0]'];
   assert.equal(off.min_snr, '0');
   assert.equal(off.load_balancing_threshold, '0');
   mockCall('flux.mesh', 'set_role', { role: 'agent' });
   mockCall('flux.mesh', 'set_mode', { mode: 'adopt' });
-  const on = (mockCall('uci', 'get', { config: 'usteer' }) as any).values['@usteer[0]'];
+  const on = (mockCall('uci', 'get', { config: 'usteer' }) as UciGetReply).values['@usteer[0]'];
   assert.equal(on.min_snr, '-75');
   assert.equal(on.load_balancing_threshold, '1');
   assert.equal(on.band_steering_threshold, '5');
-  const id = mockCall('flux.mesh', 'identity', {}) as any;
+  const id = mockCall('flux.mesh', 'identity', {}) as Record<string, unknown>;
   assert.equal(id.role, 'agent');
   assert.equal('pin' in id || 'join_code' in id, false);
   mockCall('flux.mesh', 'set_role', { role: 'controller' });
 
   // Beacon leaves on its own -> Gateway drops it; re-adopts -> visible again.
   const relay = (method: string, args: Record<string, unknown> = {}) =>
-    mockCall('flux.ap', 'call', { ip: '192.168.1.2', body: { jsonrpc: '2.0', id: 1, method: 'call', params: ['x', 'flux.mesh', method, args] } }) as any;
-  const listed = () => ((mockCall('flux.mesh', 'nodes', {}) as any).nodes as any[]).some((n) => n.ip === '192.168.1.2');
+    mockCall('flux.ap', 'call', { ip: '192.168.1.2', body: { jsonrpc: '2.0', id: 1, method: 'call', params: ['x', 'flux.mesh', method, args] } }) as Record<string, unknown>;
+  const listed = () => (mockCall('flux.mesh', 'nodes', {}) as { nodes: Array<{ ip?: string }> }).nodes.some((n) => n.ip === '192.168.1.2');
   assert.equal(listed(), true);
   relay('leave');
   assert.equal(listed(), false);
@@ -127,7 +133,7 @@ test('AP can ask its Gateway whether it was removed (no stuck "Managed by Gatewa
 
   // ACL: authenticated read only; never public.
   const acl = JSON.parse(read('openwrt/files/usr/share/rpcd/acl.d/flux.json'));
-  const groups = Object.values<any>(acl);
+  const groups = Object.values(acl as Record<string, AclGroup>);
   assert.ok(groups.some((g) => g?.read?.ubus?.['flux.mesh']?.includes('check_gateway')));
   assert.ok(!groups.some((g) => g?.write?.ubus?.['flux.mesh']?.includes('check_gateway')));
   const pub = JSON.parse(read('openwrt/files-mesh/usr/share/rpcd/acl.d/flux-mesh-public.json'));

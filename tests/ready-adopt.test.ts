@@ -19,13 +19,16 @@ const fn = (name: string) => {
   return mesh.slice(start, mesh.indexOf('\n}\n', start));
 };
 
+/** One rpcd ACL group: the ubus methods it may read and write. */
+type AclGroup = { read?: { ubus?: Record<string, string[]> }; write?: { ubus?: Record<string, string[]> } } | null;
+
 test('public ACL grants identity only (no unauthenticated proof/cert oracle)', () => {
   const pub = JSON.parse(readFileSync('openwrt/files-mesh/usr/share/rpcd/acl.d/flux-mesh-public.json', 'utf8'));
   assert.deepEqual(pub.unauthenticated.read.ubus['flux.mesh'], ['identity']);
   assert.equal(pub.unauthenticated.write, undefined);
   assert.doesNotMatch(mesh, /\n\t\t\tprove\)\n|\n\t\t\tcert\)\n/);
   const acl = JSON.parse(readFileSync('openwrt/files/usr/share/rpcd/acl.d/flux.json', 'utf8'));
-  const groups = Object.values<any>(acl);
+  const groups = Object.values(acl as Record<string, AclGroup>);
   assert.ok(groups.some((g) => g?.read?.ubus?.['flux.mesh']?.includes('ready_nodes')));
   assert.ok(groups.some((g) => g?.write?.ubus?.['flux.mesh']?.includes('adopt')));
   assert.ok(!groups.some((g) => g?.read?.ubus?.['flux.mesh']?.includes('adopt')), 'adopt is a write method');
@@ -106,15 +109,15 @@ test('mock parity: scan, HTTP consent, wrong password, unprepared router, succes
   const list = mockCall('flux.mesh', 'ready_nodes', {}) as { ok: boolean; nodes: { ip: string }[] };
   assert.equal(list.ok, true);
   assert.deepEqual(parseReadyNodes(list).map((n) => n.ip), ['192.168.1.40', '192.168.1.41']);
-  assert.equal((mockCall('flux.mesh', 'adopt', { ip: '192.168.1.40', password: 'wrong' }) as any).error, 'auth_failed');
-  assert.equal((mockCall('flux.mesh', 'adopt', { ip: '192.168.1.41', password: '', mode: 'monitor' }) as any).error, 'https_unavailable');
-  assert.equal((mockCall('flux.mesh', 'adopt', { ip: '192.168.1.41', password: '', mode: 'adopt', allow_http: true }) as any).error, 'not_prepared');
-  assert.equal((mockCall('flux.mesh', 'adopt', { ip: '8.8.8.8', password: '' }) as any).error, 'invalid_lan_ip');
+  assert.equal((mockCall('flux.mesh', 'adopt', { ip: '192.168.1.40', password: 'wrong' }) as { error?: string }).error, 'auth_failed');
+  assert.equal((mockCall('flux.mesh', 'adopt', { ip: '192.168.1.41', password: '', mode: 'monitor' }) as { error?: string }).error, 'https_unavailable');
+  assert.equal((mockCall('flux.mesh', 'adopt', { ip: '192.168.1.41', password: '', mode: 'adopt', allow_http: true }) as { error?: string }).error, 'not_prepared');
+  assert.equal((mockCall('flux.mesh', 'adopt', { ip: '8.8.8.8', password: '' }) as { error?: string }).error, 'invalid_lan_ip');
   assert.deepEqual(mockCall('flux.mesh', 'adopt', { ip: '192.168.1.40', password: 'pw', mode: 'adopt' }), { ok: true, mode: 'adopt', scheme: 'https' });
   const after = mockCall('flux.mesh', 'ready_nodes', {}) as { nodes: { ip: string }[] };
   assert.ok(!after.nodes.some((n) => n.ip === '192.168.1.40'));
   mockCall('flux.mesh', 'set_role', { role: 'standalone' });
-  assert.equal((mockCall('flux.mesh', 'ready_nodes', {}) as any).error, 'not_gateway');
+  assert.equal((mockCall('flux.mesh', 'ready_nodes', {}) as { error?: string }).error, 'not_gateway');
 });
 
 test('Ready to adopt card: error state with retry, HTTP consent modal, 10-minute rescan cleared on destroy, read-only hidden', () => {

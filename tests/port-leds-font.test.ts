@@ -14,8 +14,8 @@ function seq(vals: number[]) { let i = 0; return () => vals[i++ % vals.length]; 
 test('LED seeds: idle/busy pools, ±10 % cycle, negative phase within one cycle', () => {
   for (let k = 0; k < 200; k++) {
     const s = makePortLedSeed();
-    assert.ok(IDLE_PATTERNS.includes(s.idle.cls as any));
-    assert.ok(BUSY_PATTERNS.includes(s.busy.cls as any));
+    assert.ok((IDLE_PATTERNS as readonly string[]).includes(s.idle.cls));
+    assert.ok((BUSY_PATTERNS as readonly string[]).includes(s.busy.cls));
     for (const [a, base] of [[s.amber, AMBER_BASE_S], [s.idle, GREEN_BASE_S[s.idle.cls as keyof typeof GREEN_BASE_S]], [s.busy, GREEN_BASE_S[s.busy.cls as keyof typeof GREEN_BASE_S]]] as const) {
       assert.ok(a.dur >= base * 0.9 - 0.01 && a.dur <= base * 1.1 + 0.01, `dur ${a.dur} vs ${base}`);
       assert.ok(a.delay <= 0 && -a.delay <= a.dur, `delay ${a.delay}`);

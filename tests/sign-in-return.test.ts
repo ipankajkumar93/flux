@@ -4,8 +4,9 @@ import { get } from 'svelte/store';
 import { ensureBrowserShims } from './helpers/mockRouter';
 
 ensureBrowserShims();
-(globalThis as any).window ??= { addEventListener: () => {}, removeEventListener: () => {} };
-(globalThis as any).history ??= { replaceState: () => {}, pushState: () => {} };
+const g = globalThis as unknown as Record<string, unknown>;
+g.window ??= { addEventListener: () => {}, removeEventListener: () => {} };
+g.history ??= { replaceState: () => {}, pushState: () => {} };
 
 test('signing in to a router from another page returns to that page', async () => {
   const { go, route, routeTab, openManageForSignIn, returnFromSignIn, pendingManageBeaconIp, pendingSignInReturn } =

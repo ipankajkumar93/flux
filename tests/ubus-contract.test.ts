@@ -20,10 +20,10 @@ import { parseLedTriggers, loadLeds } from '../src/lib/system';
 import { loadQos } from '../src/lib/qos';
 import { startRollbackConfirm, keepChanges, revertChanges, confirmState } from '../src/lib/confirm';
 
-type RpcHandler = (obj: string, method: string, params: Record<string, any>, sid: string) => unknown;
+type RpcHandler = (obj: string, method: string, params: Record<string, unknown>, sid: string) => unknown;
 
 const originalFetch = globalThis.fetch;
-let seenCalls: Array<{ sid: string; obj: string; method: string; params: Record<string, any> }> = [];
+let seenCalls: Array<{ sid: string; obj: string; method: string; params: Record<string, unknown> }> = [];
 
 function installMockFetch(handler: RpcHandler) {
   seenCalls = [];
@@ -140,7 +140,7 @@ test('failure paths: timeout, session expiry, uciDelete revert, and external LuC
     err.name = 'AbortError';
     throw err;
   }) as typeof fetch;
-  await assert.rejects(() => call('uci', 'get', { config: 'system' }, { retries: 0 }), (e: any) => {
+  await assert.rejects(() => call('uci', 'get', { config: 'system' }, { retries: 0 }), (e: unknown) => {
     assert.ok(e instanceof UbusError);
     assert.equal(e.code, 7);
     return true;

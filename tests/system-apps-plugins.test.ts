@@ -154,6 +154,23 @@ test('system.ts handles hostname/timezone/NTP, SSH, uhttpd HTTPS/default-page, L
       ]
     );
     assert.equal(buildLedNetDevices({}, {}, {}).length, 0);
+    // Unvalidated luci-rpc trees with the wrong shapes are skipped, never thrown on (pinned when the any types went).
+    assert.deepEqual(
+      buildLedNetDevices(
+        {},
+        {},
+        {},
+        { wifinet0: 'not-an-object' },
+        { 'phy1-ap0': { wireless: true, iwinfo: 'garbled' }, bad: 'x', nul: null },
+        { radio0: { interfaces: 'not-a-list' }, radio1: [1, 2], radio2: { interfaces: [null, 5, { ifname: 'phy0-ap0', config: 'x', iwinfo: { ssid: 'Home' } }] } }
+      ),
+      [
+        { value: 'bad', label: 'Ethernet Adapter: "bad"', kind: 'eth' },
+        { value: 'nul', label: 'Ethernet Adapter: "nul"', kind: 'eth' },
+        { value: 'phy0-ap0', label: 'Wireless Network: Master "Home"', kind: 'wifi' },
+        { value: 'phy1-ap0', label: 'Wireless Network: Master "phy1-ap0"', kind: 'wifi' }
+      ]
+    );
 
     const addedId = await addLed({ name: 'Status', sysfs: 'blue:status', trigger: 'netdev', defaultOn: true, dev: 'br-lan', interval: '75', mode: ['link', 'link_1000', 'link_2500', 'full_duplex', 'rx'], delayon: '500', delayoff: '500' });
     assert.equal(router.uci.system[addedId].dev, 'br-lan');
@@ -230,7 +247,7 @@ test('software.ts and update.ts support OpenWrt 25.12+ (apk) packages + self-upd
     assert.equal(upd.feed, true);
     assert.equal(upd.items.length, 1);
 
-    globalThis.setTimeout = ((fn: (...args: any[]) => void, ms?: number, ...args: any[]) =>
+    globalThis.setTimeout = ((fn: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) =>
       origSetTimeout(fn, Math.min(ms ?? 0, 5), ...args)) as typeof setTimeout;
     const steps: string[] = [];
     await applyUpdate(upd, (m) => steps.push(m));
@@ -285,7 +302,7 @@ test('firmware.ts handles upload, upgrade_test/start/clean, backup/restore, keep
 
     URL.createObjectURL = () => 'blob:mock';
     URL.revokeObjectURL = () => {};
-    globalThis.setTimeout = ((fn: (...args: any[]) => void, ms?: number, ...args: any[]) =>
+    globalThis.setTimeout = ((fn: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) =>
       origSetTimeout(fn, Math.min(ms ?? 0, 1), ...args)) as typeof setTimeout;
     await downloadBackup();
 
@@ -429,7 +446,7 @@ test('qr.ts, plugins.ts, and nav.ts maintain QR payloads, plugin nav merging, an
 });
 
 test('history.ts detects freshly installed vnstat2 with empty DB, configures interfaces safely, and guards concurrent LuCI edits', async () => {
-  const rcCalls: any[] = [];
+  const rcCalls: Record<string, unknown>[] = [];
   const router = createMockRouter({
     uci: {
       vnstat: {}
@@ -467,7 +484,7 @@ test('history.ts detects freshly installed vnstat2 with empty DB, configures int
 
     // Configure eth1 + br-lan -> stages UCI, applies, enables and restarts vnstat
     await configureVnstatInterfaces(['eth1', 'br-lan']);
-    const vnSec = Object.values(router.uci.vnstat)[0] as any;
+    const vnSec = Object.values(router.uci.vnstat ?? {})[0];
     assert.equal(vnSec.enabled, '1');
     assert.deepEqual(vnSec.interface, ['eth1', 'br-lan']);
     assert.ok(rcCalls.some((c) => c.name === 'vnstat' && c.action === 'enable'));

@@ -9,6 +9,9 @@ import { createMockRouter, ubusError } from './helpers/mockRouter';
 
 const read = (p: string) => untr(readFileSync(new URL(`../${p}`, import.meta.url), 'utf8'));
 
+/** One device from the demo mock's `network.device status`. */
+type DevStatus = { up?: boolean; statistics: { rx_bytes: number; tx_bytes: number } } & Record<string, unknown>;
+
 test('getDeviceCounters reads ONE device via network.device status {name}', async () => {
   const router = createMockRouter({
     handlers: {
@@ -27,15 +30,15 @@ test('getDeviceCounters reads ONE device via network.device status {name}', asyn
 });
 
 test('mock network.device.status honours {name} and its counters advance with time, not call count', async () => {
-  const one = mockCall('network.device', 'status', { name: 'eth1' }) as any;
+  const one = mockCall('network.device', 'status', { name: 'eth1' }) as DevStatus;
   assert.ok(one.statistics && typeof one.statistics.rx_bytes === 'number');
   assert.throws(() => mockCall('network.device', 'status', { name: 'does-not-exist' }));
-  const all = mockCall('network.device', 'status', {}) as any;
+  const all = mockCall('network.device', 'status', {}) as Record<string, DevStatus>;
   assert.ok(all.eth1 && all['br-lan']);
   // Hammering the call must not inflate the byte count (rates stay independent of poll frequency).
-  const a = (mockCall('network.device', 'status', { name: 'eth1' }) as any).statistics.rx_bytes;
+  const a = (mockCall('network.device', 'status', { name: 'eth1' }) as DevStatus).statistics.rx_bytes;
   for (let i = 0; i < 200; i++) mockCall('network.device', 'status', { name: 'eth1' });
-  const b = (mockCall('network.device', 'status', { name: 'eth1' }) as any).statistics.rx_bytes;
+  const b = (mockCall('network.device', 'status', { name: 'eth1' }) as DevStatus).statistics.rx_bytes;
   assert.ok(b - a < 5_000_000, `counter jumped ${b - a} bytes in a burst of calls`);
 });
 

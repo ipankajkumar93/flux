@@ -15,6 +15,7 @@ import {
 } from './segmentsModel';
 import {
   buildEnableVlanModeOps, detectSwitchInventory,
+  type BoardJsonShape,
   type SwconfigFeatures,
   type SwitchInventory
 } from './vlanAdapters';
@@ -153,7 +154,13 @@ export async function loadSegmentsSnapshot(editingSlug?: string): Promise<Segmen
   }
 
   const res = await callBatch(batch);
-  const val = (i: number): any => (res[i]?.ok ? res[i].data : null);
+  const val = (i: number): unknown => (res[i]?.ok ? res[i].data : null);
+  // Router JSON, unvalidated: a plain object (as the optional-unknown shape T) or undefined; arrays likewise.
+  const objAt = <T>(i: number): T | undefined => {
+    const v = val(i);
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as T) : undefined;
+  };
+  const arr = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
   // A failed read must not look like "no segments": editing from that picture would add duplicates
   // (C-50). Only a missing config file (ubus NOT_FOUND = 4, e.g. no wireless) counts as empty.
   [0, 1, 2, 3].forEach((i) => {
@@ -167,16 +174,23 @@ export async function loadSegmentsSnapshot(editingSlug?: string): Promise<Segmen
   // A garbled reply fails too (C-50); only a missing config (checked above) reads as empty.
   const uciOf = (i: number) => (res[i]?.ok ? parseReply(UciConfigReply, res[i].data, 'uci.get').values : {});
   const uci: UciBundle = { network: uciOf(0), dhcp: uciOf(1), wireless: uciOf(2), firewall: uciOf(3) };
-  const boardJson = val(4) ?? {};
+  const boardJson = objAt<BoardJsonShape>(4) ?? {};
   const netDevs = val(5) ?? {};
-  const leasesRaw = val(6)?.dhcp_leases ?? val(6)?.leases ?? [];
-  const hostHints = (val(7) ?? {}) as Record<string, Record<string, unknown> | null>;
-  const ifaceDump = val(8)?.interface ?? [];
-  const wirelessStatus = val(9) ?? val(10) ?? {};
-  const rawChanges = val(11)?.changes;
-  const netChanges: unknown[][] = Array.isArray(rawChanges) ? rawChanges : (rawChanges?.network ?? []);
-  const fluxClients = val(12);
-  const iwDevices: string[] = hasIwinfo ? (val(13)?.devices ?? []) : [];
+  const leasesReply = objAt<{ dhcp_leases?: unknown; leases?: unknown }>(6);
+  const leasesRaw = arr<{ ipaddr?: unknown; macaddr?: unknown; hostname?: unknown } | null>(
+    leasesReply?.dhcp_leases ?? leasesReply?.leases
+  );
+  const hostHints = objAt<Record<string, Record<string, unknown> | null>>(7) ?? {};
+  const ifaceDump = arr<InterfaceStatus>(objAt<{ interface?: unknown }>(8)?.interface);
+  type RadioStatus = { config?: Record<string, unknown> | null; interfaces?: Array<{ ifname?: string }> } | undefined;
+  const wirelessStatus =
+    objAt<Record<string, RadioStatus>>(9) ?? objAt<Record<string, RadioStatus>>(10) ?? {};
+  const rawChanges = objAt<{ changes?: unknown }>(11)?.changes;
+  const netChanges: unknown[][] = Array.isArray(rawChanges)
+    ? rawChanges
+    : arr<unknown[]>((rawChanges as { network?: unknown } | null | undefined)?.network);
+  const fluxClients = objAt<{ available?: unknown; neighbors?: unknown; fdb?: unknown }>(12);
+  const iwDevices: string[] = hasIwinfo ? arr<unknown>(objAt<{ devices?: unknown }>(13)?.devices).map(String) : [];
 
   // Clean up orphaned Enable-VLAN-Mode preview stages left by modal interruption/HMR
   let hasStagedVlanMigration = false;
