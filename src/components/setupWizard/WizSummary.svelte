@@ -12,6 +12,9 @@
     zonename: string;
     countryText: string;
     proto: string;
+    /** HW-16: an access point's internet comes through the LAN; Wi-Fi may be the Gateway's or off. */
+    fromLan?: boolean;
+    wifiMode?: 'own' | 'gateway' | 'off';
     hasRadios: boolean;
     selectedRadios: WifiRadio[];
     ssid: string;
@@ -26,6 +29,8 @@
     zonename,
     countryText,
     proto,
+    fromLan = false,
+    wifiMode = 'own',
     hasRadios,
     selectedRadios,
     ssid,
@@ -42,15 +47,19 @@
     <div class="ro-row"><span class="ro-tag">{tr('common.hostname', 'Hostname')}</span><span class="ro-val mono">{hostname}</span></div>
     <div class="ro-row"><span class="ro-tag">{tr('common.timeZone', 'Time zone')}</span><span class="ro-val">{zonename}</span></div>
     <div class="ro-row"><span class="ro-tag">{tr('common.countryRegion', 'Country / region')}</span><span class="ro-val">{countryText}</span></div>
-    <div class="ro-row"><span class="ro-tag">{tr('common.internet', 'Internet')}</span><span class="ro-val mono">{proto.toUpperCase()}</span></div>
-    {#if hasRadios}
+    <div class="ro-row"><span class="ro-tag">{tr('common.internet', 'Internet')}</span>{#if fromLan}<span class="ro-val">{tr('wizSummary.throughTheLan', 'Through the LAN (unchanged)')}</span>{:else}<span class="ro-val mono">{proto.toUpperCase()}</span>{/if}</div>
+    {#if wifiMode === 'gateway'}
+      <div class="ro-row"><span class="ro-tag">{tr('wizSummary.wiFi', 'Wi-Fi')}</span><span class="ro-val">{tr('common.managedByGateway', 'Managed by Gateway')}</span></div>
+    {:else if wifiMode === 'off'}
+      <div class="ro-row"><span class="ro-tag">{tr('wizSummary.wiFi', 'Wi-Fi')}</span><span class="ro-val">{tr('wizSummary.wiFiOffUnchanged', 'Off (unchanged)')}</span></div>
+    {:else if hasRadios}
       <div class="ro-row">
         <span class="ro-tag">{tr('wizSummary.wiFiBands', 'Wi-Fi bands')}</span><span class="ro-val">{bandsText(selectedRadios) || '—'}</span>
       </div>
       <div class="ro-row"><span class="ro-tag">{tr('wizSummary.wiFiName', 'Wi-Fi name')}</span><span class="ro-val mono">{ssid}</span></div>
     {/if}
   </div>
-  {#if hasRadios}
+  {#if wifiMode === 'own' && hasRadios}
     <div style="display:flex;justify-content:center;padding:8px 0">
       <QrCode value={wifiQrPayload(ssid, wifiKey, wifiEnc)} size={150} label={tr('wizSummary.wiFiQrCode', 'Wi-Fi QR Code')} />
     </div>

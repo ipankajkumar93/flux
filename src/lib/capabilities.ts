@@ -1,7 +1,7 @@
 // Runtime capability & feature detection via ubus `list` and `file.stat`.
 // Never assumes an optional OpenWrt package or ubus method exists without checking.
 import { writable } from 'svelte/store';
-import { listObjects } from './ubus';
+import { defaultUbusClient, listObjects, type UbusClient } from './ubus';
 import { FileStat, callChecked } from './schemas';
 
 export interface Capabilities {
@@ -52,11 +52,12 @@ const EMPTY_CAPS: Capabilities = {
 
 export const capabilities = writable<Capabilities>(EMPTY_CAPS);
 
-async function statExists(paths: string[]): Promise<boolean> {
+/** True when any of the paths exists (file.stat); false when missing or not readable. */
+export async function statExists(paths: string[], client: UbusClient = defaultUbusClient): Promise<boolean> {
   for (const path of paths) {
     try {
       // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","file","stat",{"path":"/usr/bin/apk"}]}'
-      const r = await callChecked(FileStat, 'file', 'stat', { path }, { retries: 0 });
+      const r = await callChecked(FileStat, 'file', 'stat', { path }, { retries: 0 }, client);
       if (r.type || r.size != null || r.inode != null) return true;
     } catch { /* missing or ACL doesn't expose file.stat */ }
   }

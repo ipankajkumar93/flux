@@ -1,8 +1,9 @@
 // VPN page helpers (U-R5z): handshake age, peer/client rows, routing choices, LuCI map rows.
+import { tr } from './i18n';
 import { WG_DEFAULT_PEER_IP } from './defaults';
 import type { NetInterfaceStatus } from './lan';
 import { formatBytes } from './net';
-import { generatePeerConfig, type OvpnInstance, type WgIface, type WgPeer } from './vpn';
+import { generatePeerConfig, pbrUplinkPlan, type OvpnInstance, type WgIface, type WgPeer, type WgSupport } from './vpn';
 import { isIpv4 } from './validate';
 
 export type VpnSection = 'server' | 'client' | 'routing';
@@ -44,16 +45,46 @@ export const clientRows = (wg: WgIface[], ovpn: OvpnInstance[]): VpnClientRow[] 
   }))
 ];
 
-/** Routing targets besides wan and the WireGuard clients (already listed). */
-export const otherPbrIfaces = (ifaces: NetInterfaceStatus[], clientWg: WgIface[]): NetInterfaceStatus[] =>
+/**
+ * Routing targets besides the live uplink(s) and the WireGuard clients (both listed first). HW-47: no
+ * hardcoded 'wan': an interface named wan that is not the uplink is a real choice like any other.
+ */
+export const otherPbrIfaces = (ifaces: NetInterfaceStatus[], clientWg: WgIface[], uplinks: string[] = []): NetInterfaceStatus[] =>
   ifaces.filter(
     (i) =>
       i.name &&
       i.name !== 'loopback' &&
       i.name !== 'lan' &&
-      i.name !== 'wan' &&
+      !uplinks.includes(i.name) &&
       !clientWg.some((w) => w.name === i.name)
   );
+
+/** HW-47: every "Route through" value in list order: live uplink(s), WireGuard clients, other interfaces. */
+export const pbrRouteChoices = (uplinks: string[], clientWg: WgIface[], others: NetInterfaceStatus[]): string[] => [
+  ...uplinks,
+  ...clientWg.map((w) => w.name),
+  ...others.map((i) => i.name)
+];
+
+/** HW-47: keep a still-offered pick; otherwise the live uplink (first in the list), else the first choice. */
+export const pbrRouteDefault = (current: string, choices: string[]): string =>
+  current && choices.includes(current) ? current : (choices[0] ?? '');
+
+/** HW-47: the "Turn on policy routing" confirmation, stating what changes (pbr's uplink included). */
+export function pbrTurnOnMessage(current: string, uplinks: string[]): string {
+  const plan = pbrUplinkPlan(current, uplinks);
+  const lead = tr('vpnView.pbrOnLead', 'Devices matching your rules will be routed as set; other devices are not affected.');
+  const tail = tr('vpnView.pbrOnTail', 'If this page loses the router, the change rolls back by itself.');
+  const mid =
+    plan.kind === 'switch'
+      ? tr('vpnView.pbrOnSwitch', "pbr's uplink becomes {to} (it is set to {from}, which is not carrying your internet now).", { to: plan.to, from: current })
+      : plan.kind === 'several'
+        ? tr('vpnView.pbrOnSeveral', "pbr's uplink stays {from}: this router has several internet connections ({live}), so check it in LuCI → Services → Policy Routing.", { from: current, live: plan.live.join(', ') })
+        : plan.kind === 'none'
+          ? tr('vpnView.pbrOnNone', "pbr's uplink stays {from}: no interface carries an internet route right now, so rules may not route until one does.", { from: current })
+          : tr('vpnView.pbrOnKeep', 'pbr keeps {from} as the direct internet connection.', { from: current });
+  return `${lead} ${mid} ${tail}`;
+}
 
 export const pbrSourceProblem = (src: string): string =>
   !src.trim() || !isIpv4(src.split('/')[0]!) ? 'Choose a valid device IP' : '';
@@ -114,4 +145,22 @@ export function vpnLuciRows(section: VpnSection, proto: ServerProto) {
       config: '/etc/config/pbr'
     }
   ];
+}
+
+/**
+ * The status chip of a WireGuard interface (HW-33): from netifd's live state, not only from the
+ * `disabled` flag, so a server that cannot start never shows "Active".
+ */
+export function wgIfaceState(w: Pick<WgIface, 'disabled' | 'up' | 'errorCode'>, support: WgSupport): { cls: string; label: string; reason: string } {
+  if (w.disabled) return { cls: 'st-paused', label: tr('common.disabled', 'Disabled'), reason: '' };
+  if (w.up === true) return { cls: 'st-ok', label: tr('common.active', 'Active'), reason: '' };
+  if (w.up === undefined) return { cls: 'st-sched', label: tr('vpnView.wgStateUnknown', 'Status unknown'), reason: '' };
+  const reason = support === 'missing'
+    ? tr('vpnView.wgNotInstalledReason', 'WireGuard is not installed, so this tunnel cannot start.')
+    : support === 'needs-restart'
+      ? tr('vpnView.wgNotLoadedReason', 'WireGuard is installed but not loaded yet: restart the network service (above).')
+      : w.errorCode
+      ? tr('vpnView.wgNetifdReason', 'The router reports {code}.', { code: w.errorCode })
+      : '';
+  return { cls: 'st-sched', label: tr('vpnView.wgNotRunning', 'Not running'), reason };
 }

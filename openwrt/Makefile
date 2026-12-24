@@ -119,6 +119,7 @@ define Package/flux/install
 	$(INSTALL_DIR) $(1)/usr/libexec/flux
 	$(INSTALL_BIN) ./files/usr/libexec/flux/fw-rules.uc $(1)/usr/libexec/flux/fw-rules.uc
 	$(INSTALL_BIN) ./files/usr/libexec/flux/wifi-sched.uc $(1)/usr/libexec/flux/wifi-sched.uc
+	$(INSTALL_BIN) ./files/usr/libexec/flux/ap-revive.uc $(1)/usr/libexec/flux/ap-revive.uc
 	$(INSTALL_BIN) ./files/usr/libexec/flux/tz-watch $(1)/usr/libexec/flux/tz-watch
 	$(INSTALL_BIN) ./files/usr/libexec/flux/heal $(1)/usr/libexec/flux/heal
 	$(INSTALL_BIN) ./files/usr/libexec/flux/notify $(1)/usr/libexec/flux/notify
@@ -157,7 +158,7 @@ if [ -z "$${IPKG_INSTROOT}" ] && [ ! -e /www/flux/index.html ]; then
 		rm -f /etc/nftables.d/flux-bw.nft 2>/dev/null || true
 		/etc/init.d/firewall reload 2>/dev/null || true
 	fi
-	rm -f /tmp/flux-wan-events.jsonl /tmp/flux-speedtest.jsonl /tmp/flux-wan-probe.state /etc/flux/wan-history.json /etc/flux/speed-history.json /etc/flux/heal-manifest.json /etc/flux/heal-report.json /etc/flux/heal-stash.tar.gz /etc/uci-defaults/95-flux-heal 2>/dev/null || true
+	rm -f /tmp/flux-wan-events.jsonl /tmp/flux-speedtest.jsonl /tmp/flux-wan-probe.state /tmp/flux-wan-probe.notified /etc/flux/wan-history.json /etc/flux/speed-history.json /etc/flux/heal-manifest.json /etc/flux/heal-report.json /etc/flux/heal-stash.tar.gz /etc/uci-defaults/95-flux-heal 2>/dev/null || true
 	rm -rf /tmp/flux-wan-down /var/lock/flux-speedtest.lock 2>/dev/null || true
 	# Wi-Fi schedule: bring back every SSID the schedule had turned off (names checked like the helper does).
 	if [ -f /tmp/flux-wifisched.state ]; then

@@ -6,9 +6,16 @@
   import { go, session } from '../../lib/stores';
   import { deletePbrPolicy, type PbrPolicy, type WgIface } from '../../lib/vpn';
   import Icon from '../Icon.svelte';
+  import PbrOffNotice from './PbrOffNotice.svelte';
 
   interface Props {
     pbrInstalled: boolean;
+    /** HW-47: pbr's own switch; off = rules are saved but do nothing. */
+    pbrEnabled: boolean;
+    pbrUplink: string;
+    /** HW-47: interfaces holding the default route now; listed first as "Direct ISP". */
+    uplinks: string[];
+    onTurnOn: () => Promise<void>;
     policies: PbrPolicy[];
     clients: Client[];
     clientWg: WgIface[];
@@ -21,6 +28,10 @@
   }
   let {
     pbrInstalled,
+    pbrEnabled,
+    pbrUplink,
+    uplinks,
+    onTurnOn,
     policies,
     clients,
     clientWg,
@@ -44,6 +55,7 @@
     </div>
   </div>
 {:else}
+  {#if !pbrEnabled}<PbrOffNotice {pbrUplink} {uplinks} {busy} {onTurnOn} />{/if}
   <div class="panel" style="max-width:780px">
     <div class="panel-h">
       <h2>{tr('vpnRouting.deviceRoutingPolicies', 'Device Routing Policies')}</h2>
@@ -78,7 +90,7 @@
             style="flex:1 1 140px;min-width:0"
           />
           <select bind:value={pbrIf} aria-label={tr('vpnRouting.routeThrough', 'Route through')} style="flex:1 1 150px;min-width:0">
-            <option value="wan">{tr('vpnRouting.directIspWan', 'Direct ISP (wan)')}</option>
+            {#each uplinks as u (u)}<option value={u}>{tr('vpnRouting.directIsp', 'Direct ISP ({name})', { name: u })}</option>{/each}
             {#each clientWg as w, i (i)}<option value={w.name}>{tr('vpnRouting.vpn', 'VPN: {name}', { name: w.name })}</option>{/each}
             {#each otherIfaces as iface, i (i)}<option value={iface.name}>
                 {iface.name} ({iface.proto || tr('vpnRouting.interface', 'interface')})

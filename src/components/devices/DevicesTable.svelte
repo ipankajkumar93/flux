@@ -8,6 +8,8 @@
   import type { FleetDeviceRow } from '../../lib/fleet';
   import type { LimitLookups } from '../../lib/devicesView';
   import { inspectedDeviceMac, session } from '../../lib/stores';
+  import { meshMembership, monitoredDhcpOff, staticLeasePlace } from '../../lib/meshMembership';
+  import StaticOnGateway from '../StaticOnGateway.svelte';
 
   interface Props {
     rows: FleetDeviceRow[];
@@ -47,6 +49,8 @@
     onStartRename,
     onSaveRename
   }: Props = $props();
+  /** Adopted AP: static addresses are set on the Gateway; none while membership is not read yet. */
+  const staticPlace = $derived(staticLeasePlace($meshMembership));
 
   function handleDeviceRowClick(e: MouseEvent, mac: string) {
     const el = e.target as HTMLElement | null;
@@ -104,6 +108,7 @@
                       class="nameden"
                       type="text"
                       bind:value={draftName}
+                      aria-label={tr('common.deviceName', 'Device name')}
                       placeholder={tr('common.deviceName', 'Device name')}
                       spellcheck="false"
                     />
@@ -172,7 +177,11 @@
             {/if}
           </td>
           <td class="dev-td-ip">
-            {#if r.reservedIp}
+            {#if staticPlace === 'gateway'}
+              <StaticOnGateway short />
+            {:else if staticPlace === 'pending'}
+              <!-- membership not read yet: no static-address action until it is known -->
+            {:else if r.reservedIp}
               <div class="fixip">
                 <input
                   class="ipin"
@@ -227,7 +236,8 @@
                 aria-label={`Block internet for ${r.name}`}
                 checked={r.blocked}
                 onchange={() => onToggleBlock(r)}
-                disabled={$session.readOnly || busy === r.mac}
+                disabled={$session.readOnly || busy === r.mac || ($monitoredDhcpOff && !r.blocked)}
+                title={$monitoredDhcpOff && !r.blocked ? tr('parentalOnGateway.title', 'Parental rules are set on the Gateway.') : undefined}
               />
               <span class="track"></span><span class="knob"></span>
             </label>

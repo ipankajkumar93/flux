@@ -9,6 +9,8 @@ export interface MeshTarget {
   name: string;
   kind: 'adopt' | 'mon';
   signedIn: boolean;
+  /** LAN MAC from `flux.mesh nodes` (the Gateway's neighbour table); '' while unknown. */
+  mac?: string;
 }
 
 /** Adopted and Monitored APs of this Gateway, from `flux.mesh nodes` (same rule as the Wi-Fi sync). */
@@ -24,7 +26,8 @@ export async function meshTargets(client: UbusClient = defaultUbusClient): Promi
       ip,
       name: String(n.name || n.hostname || ip),
       kind: n.mode === 'monitor' ? 'mon' : 'adopt',
-      signedIn: getBeaconAuthState(ip).authenticated
+      signedIn: getBeaconAuthState(ip).authenticated,
+      mac: String(n.mac || '')
     });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));

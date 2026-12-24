@@ -443,7 +443,9 @@ test('mesh.js Smart Wi-Fi & Roaming configures usteer (primary), falls back to d
   assert.match(html1, /data-val="-80"/);
   assert.match(html1, /data-val="-75"/);
   assert.match(html1, /data-val="-70"/);
-  assert.doesNotMatch(html1, /-60 dBm/);
+  const assistGroup = /mx-assist-row[^>]*>([\s\S]*?)<\/div>/.exec(html1)?.[1] ?? '';
+  assert.doesNotMatch(assistGroup, /-60 dBm/, 'Roaming assistant presets stay -80/-75/-70 (+ Custom)');
+  assert.match(assistGroup, /mx-knob-custom/);
 
   // While toggle is off, slider pills are ignored and remain disabled
   h1.handlers.get('assist:-80')?.();
@@ -700,7 +702,7 @@ test('U-TD0: Seamless roaming toggle shows configured state and hint when all LA
 
   // Mixed: r=1 only on a disabled AP while another AP is enabled without r=1
   const mixed = await runCase({ role: 'controller', roaming: true, roaming_active: false, lan_ap_total: 2, lan_ap_enabled: 1 });
-  assert.match(mixed.html, /Roaming is enabled on a disabled network only\./);
+  assert.match(mixed.html, /Seamless roaming is set only on Wi-Fi networks that are turned off\. Turn it off and on again to apply it to the networks in use\./);
 
   // Normal active state -> no hint
   const active = await runCase({ role: 'controller', roaming: true, roaming_active: true, lan_ap_total: 2, lan_ap_enabled: 2 });

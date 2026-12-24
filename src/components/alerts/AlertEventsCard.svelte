@@ -6,13 +6,16 @@
   import { errorText } from '../../lib/errors';
   import { saveAlerts, validateAlerts, type AlertChannels, type AlertSettings } from '../../lib/alerts';
   import Help from '../Help.svelte';
+  import { go } from '../../lib/stores';
 
   interface Props {
     settings: AlertSettings;
     channels: AlertChannels;
+    /** Access point with the connectivity probe off: the internet alert cannot fire (HW-51). */
+    wanNeedsProbe?: boolean;
     onSaved: (s: AlertSettings, ch: AlertChannels) => void;
   }
-  let { settings, channels, onSaved }: Props = $props();
+  let { settings, channels, wanNeedsProbe = false, onSaved }: Props = $props();
 
   // The parent re-creates this card after each save ({#key}), so the form starts from the saved values once.
   let s = $state<AlertSettings>(untrack(() => ({ ...settings })));
@@ -65,7 +68,17 @@
       </div>
     </div>
     <div class="form-row">
-      <div class="lbl">{tr('alerts.wan', 'Internet goes down or comes back')}</div>
+      <div class="lbl">
+        {tr('alerts.wan', 'Internet goes down or comes back')}
+        {#if wanNeedsProbe}
+          <small>
+            {tr('alerts.wanNeedsProbe', 'On an access point this needs the Active connectivity probe')}
+            (<button class="link-btn al-inline" type="button" onclick={() => go('speedlog')}
+              >{tr('alerts.wanNeedsProbeLink', 'Speed & Uptime ›')}</button
+            >)
+          </small>
+        {/if}
+      </div>
       <div class="ctl">
         <label class="toggle">
           <input
@@ -165,6 +178,10 @@
     margin: 6px 0 0;
     color: var(--crit-text);
     font-size: 12.5px;
+  }
+  /* Inline in the sentence: no side padding, so "(Speed & Uptime ›)" reads as one phrase. */
+  .al-inline {
+    padding: 0;
   }
   .al-err-row {
     margin-top: 12px;

@@ -1,0 +1,178 @@
+// S2 Gateway + Adopted AP, "joined" stage: what the Gateway changes reaches the AP for real, the fleet
+// views tell the truth, and the AP's own Flux shows it is managed. R1 = Gateway, R2 = Adopted AP.
+import { test, expect, type Page } from '@playwright/test';
+import { GW, AP, sh, shIn, uciGet, uciChanges, waitFor, runningAps, configSnapshot, changedConfigs } from './lib/router';
+import { sweepRoutes } from './lib/sweep';
+import { GATEWAY_ONLY_PAGES } from '../../src/lib/nav';
+import { signIn, openRoute, openBand, keepChanges, clickIfShown } from './lib/ui';
+import { probeWifi, cleanupProbe } from './lib/wifiClient';
+
+test.describe.configure({ mode: 'serial' });
+test.afterAll(() => cleanupProbe(GW));
+test.beforeAll(() => {
+  expect(uciGet(AP, 'flux.mesh.role'), 'R2 is adopted (run s1 first)').toBe('agent');
+  expect(uciGet(AP, 'flux.mesh.mode')).toBe('adopt');
+});
+
+const KEY = 'qv7Rk2mW#z9pLx4';
+const apBssid = (phy: string) => sh(AP, `cat /sys/class/net/${phy}-ap0/address`).trim();
+
+/** Main Wi-Fi 2.4 GHz rename on the Gateway, in this tab (no reload: beacon trust lives in the tab). */
+async function renameMain24(page: Page, name: string) {
+  await openBand(page, '2.4 GHz');
+  const main = page.locator('.main');
+  await main.getByRole('textbox', { name: 'Network name (SSID)' }).fill(name);
+  await main.getByRole('button', { name: 'Apply', exact: true }).click();
+  await clickIfShown(page.getByRole('button', { name: 'Apply with rollback timer' }));
+  await keepChanges(page, 120_000);
+}
+
+/** R2 really runs `ssid` on 2.4 GHz: UCI, nothing staged, hostapd, and a client joins R2's own radio. */
+async function expectApRuns(ssid: string) {
+  expect(await waitFor(() => uciGet(AP, 'wireless.default_radio0.ssid') === ssid, 120_000, 3000), `R2 UCI ssid = ${ssid}`).toBe(true);
+  expect(uciChanges(AP), 'nothing left staged on R2').toBe('');
+  expect(await waitFor(() => runningAps(AP).includes(ssid), 90_000), `R2 hostapd runs ${ssid}`).toBe(true);
+  expect(uciGet(AP, 'wireless.default_radio0.key'), 'key unchanged on R2').toBe(KEY);
+  expect(uciGet(AP, 'flux.mesh.profile_rev'), 'R2 stores the Gateway profile revision').toBe(
+    String(JSON.parse(sh(GW, 'ubus call flux.mesh status')).profile_rev)
+  );
+  const j = probeWifi(GW, 'phy0', ssid, KEY, 'psk', true, apBssid('phy0'));
+  expect(j.joined, j.detail).toBe(true);
+  expect(j.leaseServer).toBe(GW);
+}
+
+test('@mutate @s2 S2 Gateway SSID rename: untrusted AP goes Out of sync, Sync now fixes it; once trusted it syncs by itself', async ({ page }) => {
+  test.setTimeout(600_000);
+  expect(uciChanges(GW)).toBe('');
+  await signIn(page, GW);
+
+  // 1. Fresh tab: R2 not confirmed here, so the Gateway must NOT send its password; R2 is flagged instead.
+  const A = 'FluxHIL-24s';
+  const before = uciGet(AP, 'wireless.default_radio0.ssid');
+  await renameMain24(page, uciGet(GW, 'wireless.default_radio0.ssid') === A ? 'FluxHIL-24t' : A);
+  const first = uciGet(GW, 'wireless.default_radio0.ssid');
+  await expect(page.locator('.toast').filter({ hasText: /Out of sync/ }).first()).toBeVisible({ timeout: 60_000 });
+  expect(uciGet(AP, 'wireless.default_radio0.ssid'), 'untrusted AP untouched').toBe(before);
+
+  await openRoute(page, 'beacons');
+  const row = page.locator('.main tr').filter({ hasText: AP });
+  await expect(row).toContainText('Out of sync', { timeout: 30_000 });
+  await row.getByRole('button', { name: 'Sync now' }).click();
+  await page.getByRole('button', { name: 'Use my Gateway password' }).click();
+  await clickIfShown(page.locator('.main').getByRole('button', { name: 'Connect', exact: true }), 5000);
+  await page.locator('.main').getByRole('button', { name: 'Sync Wi-Fi' }).click({ timeout: 30_000 });
+  await clickIfShown(page.getByRole('dialog').getByRole('button', { name: /Sync|Continue|Confirm/ }).last(), 5000);
+  await expect(page.locator('.toast').filter({ hasText: /synced|Sync/i }).first()).toBeVisible({ timeout: 120_000 });
+  console.log('S2 manual sync toasts:', (await page.locator('.toast').allInnerTexts()).join(' | '));
+  await expectApRuns(first);
+
+  // 2. Same tab, R2 now trusted: the next Gateway change syncs on its own after Keep.
+  await renameMain24(page, 'FluxHIL-24');
+  await expect(page.locator('.toast').filter({ hasText: /synced to 1 Adopted AP/ }).first()).toBeVisible({ timeout: 120_000 });
+  await expectApRuns('FluxHIL-24');
+
+  // The Beacons list no longer flags R2.
+  await openRoute(page, 'beacons');
+  await page.locator('.main').getByRole('button', { name: /Beacons/ }).first().click().catch(() => {});
+  await expect(page.locator('.main')).not.toContainText('Out of sync', { timeout: 30_000 });
+});
+
+for (const ip of [AP, GW]) {
+  test(`@s2 S2-P ${ip === AP ? 'Adopted AP' : 'Gateway'} ${ip}: every route opens clean, browsing writes nothing${ip === AP ? ', Gateway-only pages say so' : ''}`, async ({ page }) => {
+    test.setTimeout(900_000);
+    const before = configSnapshot(ip);
+    await signIn(page, ip);
+    const { problems, text } = await sweepRoutes(page);
+    expect(uciChanges(ip), 'browsing left staged UCI changes').toBe('');
+    expect(changedConfigs(before, configSnapshot(ip)), 'browsing changed /etc/config').toEqual([]);
+    for (const [id, reason] of Object.entries(GATEWAY_ONLY_PAGES)) {
+      if (!(id in text)) continue;
+      if (ip === AP) {
+        if (!text[id].includes('Managed by Gateway')) problems.push(`#${id}: no "Managed by Gateway" panel on the AP`);
+        if (!text[id].includes(reason)) problems.push(`#${id}: reason missing`);
+        if (!text[id].includes(`Open the Gateway (${GW})`)) problems.push(`#${id}: no link to the Gateway`);
+      } else if (text[id].includes('Managed by Gateway')) {
+        problems.push(`#${id}: the Gateway itself says "Managed by Gateway"`);
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+}
+
+const usteerRuntime = (ip: string) => JSON.parse(sh(ip, 'ubus call usteer get_config')) as Record<string, unknown>;
+const usteerPeers = (ip: string) => JSON.parse(sh(ip, 'ubus call usteer remote_info 2>/dev/null || echo {}')) as Record<string, { ssid: string; bssid: string }>;
+
+test('@mutate @s2 S2-R Roaming: usteer peers see each other; a Gateway steering change reaches the Adopted AP (HW-5)', async ({ page }) => {
+  test.setTimeout(600_000);
+  // Infrastructure: each usteer knows every AP of the other router, with the real SSID.
+  for (const [me, other] of [[GW, AP], [AP, GW]] as const) {
+    // usteer restarts on deploys and steering saves; peers reappear within its update interval: wait, then read.
+    const seen = () => Object.entries(usteerPeers(me)).filter(([k]) => k.startsWith(`${other}#`)).map(([, v]) => v.ssid).sort();
+    await waitFor(() => seen().length >= 2, 60_000, 3000);
+    const names = seen();
+    console.log(`${me} sees ${other}:`, names);
+    expect(names, `${me} usteer sees ${other}'s SSIDs`).toEqual(['FluxHIL-24', 'FluxHIL-5']);
+  }
+  const level = async (v: '-70' | '-75') => {
+    await openRoute(page, 'mesh');
+    await page.getByRole('group', { name: 'Ask devices to move when their signal drops below' }).getByRole('button', { name: `${v} dBm` }).click();
+    await expect(page.locator('.toast').filter({ hasText: /Roaming assistant/ }).first()).toBeVisible({ timeout: 60_000 });
+  };
+  const apFollows = async (v: number) => {
+    expect(await waitFor(() => uciGet(AP, 'usteer.@usteer[0].min_snr') === String(v), 120_000, 3000), `R2 uci min_snr ${v}`).toBe(true);
+    expect(uciGet(AP, 'usteer.@usteer[0].roam_trigger_snr')).toBe(String(v + 5));
+    expect(await waitFor(() => usteerRuntime(AP).min_snr === v, 60_000), `R2 usteer runs ${v}`).toBe(true);
+    expect(uciChanges(AP), 'nothing staged on R2').toBe('');
+    expect(uciGet(AP, 'flux.mesh.profile_rev'), 'R2 stores the new profile revision').toBe(
+      String(JSON.parse(sh(GW, 'ubus call flux.mesh status')).profile_rev)
+    );
+  };
+  // usteer files as at the start (exact bytes): a Flux steering save also writes the running firmness explicitly
+  // (U-MESH-ROAM), so they are put back at the end.
+  const usteerRaw = (ip: string) => sh(ip, 'cat /etc/config/usteer; echo .').slice(0, -1);
+  const usteer0 = { [GW]: usteerRaw(GW), [AP]: usteerRaw(AP) };
+  try {
+  await signIn(page, GW);
+  const revBefore = String(JSON.parse(sh(GW, 'ubus call flux.mesh status')).profile_rev);
+
+  // 1. Fresh tab (R2 not trusted here): R1 changes, R2 is flagged Out of sync and left untouched.
+  await level('-70');
+  expect(uciGet(GW, 'usteer.@usteer[0].min_snr')).toBe('-70');
+  expect(uciGet(GW, 'usteer.@usteer[0].roam_trigger_snr')).toBe('-65');
+  expect(usteerRuntime(GW).min_snr, 'R1 usteer runs the new threshold').toBe(-70);
+  expect(uciChanges(GW)).toBe('');
+  expect(String(JSON.parse(sh(GW, 'ubus call flux.mesh status')).profile_rev), 'steering is part of the profile revision').not.toBe(revBefore);
+  expect(uciGet(AP, 'usteer.@usteer[0].min_snr'), 'untrusted AP untouched').toBe('-75');
+  await openRoute(page, 'beacons');
+  const row = page.locator('.main tr').filter({ hasText: AP });
+  await expect(row).toContainText('Out of sync', { timeout: 60_000 });
+  await row.getByRole('button', { name: 'Sync now' }).click();
+  await page.getByRole('button', { name: 'Use my Gateway password' }).click();
+  await clickIfShown(page.locator('.main').getByRole('button', { name: 'Connect', exact: true }), 5000);
+  await page.locator('.main').getByRole('button', { name: 'Sync Wi-Fi' }).click({ timeout: 30_000 });
+  await clickIfShown(page.getByRole('dialog').getByRole('button', { name: /Sync|Continue|Confirm/ }).last(), 5000);
+  await apFollows(-70);
+
+  // 2. Same tab, R2 trusted: the next change on the Mesh page syncs by itself.
+  await level('-75');
+  await expect(page.locator('.toast').filter({ hasText: /synced to 1 Adopted AP/ }).first()).toBeVisible({ timeout: 120_000 });
+  await apFollows(-75);
+  expect(usteerRuntime(GW).min_snr).toBe(-75);
+
+  // 3. On the Adopted AP the controls are read-only and say where they are set.
+  const ap = await page.context().newPage();
+  await signIn(ap, AP);
+  await openRoute(ap, 'mesh');
+  await expect(ap.locator('.main')).toContainText('Set on the Gateway', { timeout: 30_000 });
+  await expect(ap.getByRole('checkbox', { name: 'Band Steering' })).toBeDisabled();
+  await expect(ap.getByRole('group', { name: 'Ask devices to move when their signal drops below' }).getByRole('button', { name: '-70 dBm' })).toBeDisabled();
+  await ap.close();
+  } finally {
+    for (const ip of [GW, AP]) {
+      if (usteerRaw(ip) === usteer0[ip]) continue;
+      console.log(`S2-R restoring usteer on ${ip}`);
+      shIn(ip, 'cat > /etc/config/usteer; /etc/init.d/usteer restart', usteer0[ip]!);
+    }
+  }
+  for (const ip of [GW, AP]) expect(usteerRaw(ip), `${ip} usteer byte-exact`).toBe(usteer0[ip]);
+});

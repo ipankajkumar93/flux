@@ -197,6 +197,7 @@
         <input
           type="text"
           bind:value={drafts.domName}
+          aria-label={tr('common.hostname', 'Hostname')}
           placeholder="nas.lan"
           style="flex:1;min-width:150px"
           onkeydown={onEnter(addDomain)}
@@ -205,6 +206,7 @@
           type="text"
           class="mono"
           bind:value={drafts.domIp}
+          aria-label={tr('common.ipAddress', 'IP address')}
           placeholder={EXAMPLE.hostIp}
           style="flex:1;min-width:140px"
           onkeydown={onEnter(addDomain)}
@@ -239,6 +241,7 @@
         <input
           type="text"
           bind:value={drafts.cnAlias}
+          aria-label={tr('lanDnsTab.aliasName', 'Alias name')}
           placeholder="plex.lan"
           style="flex:1;min-width:150px"
           onkeydown={onEnter(addCname)}
@@ -246,6 +249,7 @@
         <input
           type="text"
           bind:value={drafts.cnTarget}
+          aria-label={tr('lanDnsTab.aliasTarget', 'Points to hostname')}
           placeholder="nas.lan"
           style="flex:1;min-width:150px"
           onkeydown={onEnter(addCname)}

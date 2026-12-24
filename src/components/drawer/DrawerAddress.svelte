@@ -3,6 +3,8 @@
   // Friendly name and static IP (DHCP reservation) of the inspected device; Enter saves.
   import { EXAMPLE } from '../../lib/defaults';
   import type { FleetDeviceRow } from '../../lib/fleet';
+  import { meshMembership, staticLeasePlace } from '../../lib/meshMembership';
+  import StaticOnGateway from '../StaticOnGateway.svelte';
 
   interface Props {
     row: FleetDeviceRow;
@@ -26,6 +28,8 @@
   }: Props = $props();
 
   const ipUnchanged = $derived(draftIp.trim() === (row.reservedIp || ''));
+  /** Adopted AP: the AP's DHCP is off, so the static IP is set on the Gateway (none while unknown). */
+  const staticPlace = $derived(staticLeasePlace($meshMembership));
 </script>
 
 <div class="panel" style="box-shadow:none">
@@ -50,6 +54,12 @@
       </div>
     </div>
 
+    {#if staticPlace === 'gateway'}
+      <div>
+        <span class="hint" style="display:block;margin-bottom:5px">{tr('drawerAddress.staticIpAddress', 'Static IP address')}</span>
+        <StaticOnGateway />
+      </div>
+    {:else if staticPlace === 'here'}
     <div>
       <label class="hint" for="dr-ip" style="display:block;margin-bottom:5px">{tr('drawerAddress.staticIpAddress', 'Static IP address')}</label>
       <div style="display:flex;gap:6px">
@@ -89,5 +99,6 @@
         </button>
       {/if}
     </div>
+    {/if}
   </div>
 </div>

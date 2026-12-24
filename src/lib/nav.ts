@@ -305,5 +305,21 @@ export const GATEWAY_ONLY_PAGES: Record<string, string> = {
   dmz: 'DMZ is set on the Gateway, which faces the internet.',
   upnp: 'UPnP runs on the Gateway, which faces the internet.',
   firewall: "This access point's firewall is off; the Gateway's firewall protects every device.",
-  aiprotect: 'Ad and threat blocking runs on the Gateway, which answers DNS for every device.'
+  aiprotect: 'Ad and threat blocking runs on the Gateway, which answers DNS for every device.',
+  parental: "Parental controls run on the Gateway: every device uses the Gateway's DNS and firewall, so rules set here would have no effect.",
+  vpn: 'WireGuard and OpenVPN run on the Gateway, which holds the internet connection and the firewall.',
+  ipv6: "IPv6 comes from the Gateway; this access point's IPv6 service is off and devices get their IPv6 addresses from the Gateway."
 };
+
+/**
+ * Tabs of a page that stay usable on an Adopted AP, where only one tab is the Gateway's job
+ * (page id → tab id → reason). The page shows the same "Managed by Gateway" panel in that tab.
+ */
+export const GATEWAY_ONLY_TABS: Record<string, Record<string, string>> = {
+  lan: { dns: "Devices use the Gateway's DNS, so DNS settings and local names are set on the Gateway." }
+};
+
+/** The reason a page tab is the Gateway's job on an Adopted AP, or '' when the tab works there. */
+export function gatewayOnlyTabReason(page: string, tab: string): string {
+  return GATEWAY_ONLY_TABS[page]?.[tab] ?? '';
+}

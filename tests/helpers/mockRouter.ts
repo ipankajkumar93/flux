@@ -3,6 +3,7 @@
 import { resetRollbackGuard, setSession } from '../../src/lib/ubus';
 import { setVerifiedConfirmTiming } from '../../src/lib/confirm';
 import { setHealthTiming } from '../../src/lib/healthProbes';
+import { setUplinkTiming } from '../../src/lib/uplinkRevive';
 
 export interface RpcCall {
   object: string;
@@ -96,6 +97,7 @@ export function createMockRouter(opts: MockRouterOptions = {}) {
   // Apply-with-verified-confirm waits for services to settle on a real router; not in unit tests.
   setVerifiedConfirmTiming({ settleMs: 0, intervalMs: 0, budgetMs: 50 });
   setHealthTiming({ budgetMs: 200, dfsBudgetMs: 200, intervalMs: 20 });
+  setUplinkTiming({ stuckMs: 30, watchMs: 200, intervalMs: 10 });
   resetRollbackGuard(opts.rollbackGuard ?? false);
 
   const uci = structuredClone(opts.uci ?? {}) as Record<string, Record<string, MockUciSection>>;
@@ -255,12 +257,25 @@ export function createMockRouter(opts: MockRouterOptions = {}) {
             res = {};
             break;
           }
+          case 'file.list': {
+            // Entries = stats/files keys directly inside the directory; no such key → not found.
+            const dir = String(params.path ?? '').replace(/\/+$/, '');
+            const names = [...new Set([...Object.keys(stats), ...Object.keys(files)]
+              .filter((k) => k.startsWith(`${dir}/`) && !k.slice(dir.length + 1).includes('/'))
+              .map((k) => k.slice(dir.length + 1)))];
+            res = names.length ? { entries: names.map((name) => ({ name, type: 'file' })) } : ubusError(4);
+            break;
+          }
           case 'file.stat': {
             const p = String(params.path ?? '');
             if (p in stats) res = { path: p, ...stats[p] };
             else res = ubusError(4);
             break;
           }
+          // HW-34: netifd lists WireGuard once its handler (wireguard-tools) is there (as after a restart).
+          case 'network.get_proto_handlers':
+            res = { static: {}, dhcp: {}, ...('/lib/netifd/proto/wireguard.sh' in stats ? { wireguard: {} } : {}) };
+            break;
           case 'file.exec': {
             const cmd = String(params.command ?? '');
             const args = Array.isArray(params.params) ? params.params.map(String) : [];

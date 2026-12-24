@@ -51,6 +51,11 @@ export const EXAMPLE = {
 
 /** Router call timeouts (ms), by the call they bound. */
 export const TIMEOUT_MS = {
+  /** HW-34: `network restart` may not answer (the link drops); how long to wait for the router to be back. */
+  networkRestartCall: 8_000,
+  networkRestartBack: 90_000,
+  /** HW-32: how long an apk add/del waits for another apk run's database lock. */
+  apkLockWait: 30_000,
   /** Any ubus call that does not name its own timeout. */
   call: 15_000,
   /** Reachability probe while the router is marked unreachable. */
@@ -88,6 +93,18 @@ export const TIMEOUT_MS = {
   healthProbeDfs: 75_000,
   /** One probe read (status / service list) during the health wait. */
   healthRead: 5_000,
+  /** HW-22: how long a Wi-Fi uplink must stay stuck (NO_DEVICE) before Flux brings it back. */
+  uplinkStuck: 6_000,
+  /** HW-22: how long Flux watches a Wi-Fi uplink after a rollback. */
+  uplinkWatch: 30_000,
+  /** HW-30: how long an AP next to a Wi-Fi uplink must stay off the air before Flux restarts its radio. */
+  apDarkStuck: 8_000,
+  /** HW-30: how long Flux watches those APs after a Wi-Fi change is kept or rolled back. */
+  apDarkWatch: 40_000,
+  /** HW-30: a radio is not restarted again within this time on the same router. */
+  apReviveQuiet: 60_000,
+  /** HW-30: flux.monitor revive_ap restarts a radio (down + up), a few seconds. */
+  apRevive: 30_000,
   /** Probes stop this long before the confirm window closes, so the decision lands before the router's own rollback. */
   healthMargin: 10_000
 } as const;

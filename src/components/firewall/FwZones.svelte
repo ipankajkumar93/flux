@@ -81,8 +81,13 @@
       <div class="mcard">
         <div class="mcard-h">
           <div><span class="chip">{z.name}</span> <span class="hint mono">{z.networks.join(', ') || tr('common.none', 'none')}</span></div>
-          <label class="toggle" aria-label={tr('fwZones.natMasqueradingFor', 'NAT masquerading for {name}', { name: z.name })}>
-            <input type="checkbox" bind:checked={zones[i]!.masq} disabled={$session.readOnly} /><span class="track"
+          <label class="toggle">
+            <input
+              type="checkbox"
+              aria-label={tr('fwZones.natMasqueradingFor', 'NAT masquerading for {name}', { name: z.name })}
+              bind:checked={zones[i]!.masq}
+              disabled={$session.readOnly}
+            /><span class="track"
             ></span><span class="knob"></span>
           </label>
         </div>

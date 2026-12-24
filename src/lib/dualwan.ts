@@ -9,6 +9,10 @@ import { getUciConfig, noUci, type UciSection } from './schemas';
 import { execOk } from './exec';
 import { isIpv4, isIpv6 } from './validate';
 import { applyWithVerifiedConfirm } from './confirm';
+import { statExists } from './capabilities';
+
+/** mwan3's CLI: apk keeps a changed /etc/config/mwan3 after `apk del mwan3`, so installed needs the program too. */
+export const MWAN3_BIN = '/usr/sbin/mwan3';
 
 export type DualMode = 'off' | 'failover' | 'balance';
 
@@ -58,16 +62,17 @@ export async function loadDualWan(): Promise<DualWanState> {
   const guessPrimary = candidates[0]?.name ?? 'wan';
   const guessBackup = candidates.find((c) => c.name !== guessPrimary)?.name ?? '';
 
+  const notInstalled: DualWanState = { installed: false, mode: 'off', primary: guessPrimary, backup: guessBackup, candidates, trackIps: DEFAULT_TRACK_IPS.join(' ') };
   let values: Record<string, UciSection>;
   try {
     values = await getUciConfig('mwan3');
   } catch (e) {
     // Only "no mwan3 config" means not installed; any other failure must show as an error (C-17).
-    if (e instanceof UbusError && e.code === UBUS_NOT_FOUND) {
-      return { installed: false, mode: 'off', primary: guessPrimary, backup: guessBackup, candidates, trackIps: DEFAULT_TRACK_IPS.join(' ') };
-    }
+    if (e instanceof UbusError && e.code === UBUS_NOT_FOUND) return notInstalled;
     throw e;
   }
+  // A leftover config after `apk del mwan3` is not an installed mwan3 (same as HW-36/HW-40).
+  if (!(await statExists([MWAN3_BIN]))) return notInstalled;
   const firstIface = Object.values(values).find((s) => s?.['.type'] === 'interface' && text(s.enabled) === '1') as Record<string, unknown> | undefined;
   const trackRaw = firstIface?.track_ip;
   const trackIps = (Array.isArray(trackRaw) ? trackRaw.map(String) : text(trackRaw).split(/\s+/)).filter(Boolean);
@@ -186,11 +191,20 @@ export async function saveDualWan(
     });
   }
 
-  await applyWithVerifiedConfirm({ configs: ['mwan3', 'network'] });
+  // Nothing staged (e.g. Off on a setup that is already off) is not a failure: the service steps
+  // below must still run so Off really keeps mwan3 stopped (HW-46, seen on R1: status 5, no toast kept).
+  await applyWithVerifiedConfirm({ configs: ['mwan3', 'network'] }).catch((e: unknown) => {
+    if (!(e instanceof UbusError && e.code === 5)) throw e;
+  });
   // The config is applied and confirmed; a failed restart is reported instead of swallowed (C-20).
   const warnings: string[] = [];
-  await execOk('/etc/init.d/mwan3', ['restart']).catch((e: unknown) => {
-    warnings.push(`mwan3 did not restart (${(e as Error)?.message || 'no answer'}); restart it from Services.`);
-  });
+  // HW-46: mwan3 runs (and starts at boot) only with a Dual WAN setup; Off stops it and keeps it off.
+  for (const action of mode === 'off' ? ['stop', 'disable'] : ['enable', 'restart']) {
+    const failed = await execOk('/etc/init.d/mwan3', [action]).then(() => false, (e: unknown) => {
+      warnings.push(`mwan3 did not ${action} (${(e as Error)?.message || 'no answer'}); ${action} it from Services.`);
+      return true;
+    });
+    if (failed) break;
+  }
   return warnings;
 }

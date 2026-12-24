@@ -148,7 +148,9 @@ async function stageAndApplyJoin(n: ScanResult, key: string): Promise<void> {
     await uciSet('wireless', staId, cfg);
     await uciDelete('wireless', staId, 'bssid'); // a stale BSSID would lock onto the old network
   } else {
-    await uciAdd('wireless', 'wifi-iface', undefined, cfg);
+    // HW-55: a new station is on without disabled='0' (kept above: it turns an existing one back on).
+    const { disabled: _on, ...newSta } = cfg;
+    await uciAdd('wireless', 'wifi-iface', undefined, newSta);
   }
 
   // The uplink must sit in the masqueraded `wan` zone or nothing behind this

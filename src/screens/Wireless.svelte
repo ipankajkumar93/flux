@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tabStrip } from '../lib/tabStrip';
   import { tr } from '../lib/i18n';
   import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy, untrack } from 'svelte';
@@ -31,7 +32,7 @@
   let originals = $state<string[]>([]);
   let netRanges = $state<Record<string, NetworkRangeSummary>>({});
   let countries = $state<{ code: string; name: string }[]>([]);
-  let tab = $state<number | 'all'>(0);
+  let tab = $state<number | 'all'>('all'); // falls back to band 0 when there is only one radio
   let ssidSel = $state(0);
   let loading = $state(true);
   let error = $state('');
@@ -280,13 +281,14 @@
     </div>
   </div>
 {:else}
-  <div class="seg" role="tablist">
-    {#each radios as rr, i (rr.id)}
-      <button class:active={tab === i} onclick={() => selectBandTab(i)}>{rr.bandLabel}</button>
-    {/each}
+  <div class="seg" use:tabStrip role="tablist">
+    <!-- All Bands first and opened by default: the unified network is the simple choice (2026-12-23). -->
     {#if radios.length > 1}
       <button class:active={tab === 'all'} onclick={selectAllBandsTab}>{tr('wireless.allBands', 'All Bands')}</button>
     {/if}
+    {#each radios as rr, i (rr.id)}
+      <button class:active={tab === i} onclick={() => selectBandTab(i)}>{rr.bandLabel}</button>
+    {/each}
   </div>
 
   {#if uplinkWarning}

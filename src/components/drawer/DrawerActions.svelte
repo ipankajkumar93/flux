@@ -2,6 +2,7 @@
   import { tr } from '../../lib/i18n';
   // Device Inspector actions: pause / resume, block, Parental Controls page, kick from Wi-Fi, Wake-on-LAN.
   import Icon from '../Icon.svelte';
+  import { monitoredDhcpOff } from '../../lib/meshMembership';
 
   interface Props {
     paused: boolean;
@@ -49,7 +50,8 @@
         style="flex:1;min-width:0;padding:0 10px"
         type="button"
         onclick={onPause}
-        disabled={busy || !canEdit}
+        disabled={busy || !canEdit || $monitoredDhcpOff}
+        title={$monitoredDhcpOff ? tr('parentalOnGateway.title', 'Parental rules are set on the Gateway.') : undefined}
       >
         <Icon name="i-pause" size={14} /> {tr('drawerActions.pauseInternet', 'Pause Internet')}
       </button>
@@ -59,7 +61,8 @@
       style="flex:1;min-width:0;padding:0 10px"
       type="button"
       onclick={onToggleBlock}
-      disabled={busy || !canEdit}
+      disabled={busy || !canEdit || ($monitoredDhcpOff && !blocked)}
+      title={$monitoredDhcpOff && !blocked ? tr('parentalOnGateway.title', 'Parental rules are set on the Gateway.') : undefined}
     >
       <Icon name="i-shield" size={15} />
       {blocked ? tr('drawerActions.unblockInternet', 'Unblock Internet') : tr('drawerActions.blockInternet', 'Block Internet')}

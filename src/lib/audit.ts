@@ -12,7 +12,9 @@ import { defaultUbusClient, registerLogoutHook, UbusError, type BatchReq, type U
 import { applyWithVerifiedConfirm } from './confirm';
 import { httpsRedirectProblem } from './system';
 import { isIpv4, prefixToMask } from './validate';
-import { fastRoamingOptions } from './wireless';
+import { FT_KEY_LOCAL, fastRoamingOptions } from './wireless';
+import { ROAM_RULES, roamingHealthIssues, usteerSectionName, type RoamRuleId } from './roamingHealth';
+import { DEFAULT_MOBILITY_DOMAIN } from './apMode';
 import {
   BoardInfo,
   InterfaceDump,
@@ -139,6 +141,11 @@ export interface RouterRawSnapshot {
   dawnPresent?: boolean;
   usteerActive?: boolean;
   dawnActive?: boolean;
+  /** `uci get usteer` and the peers in `usteer remote_hosts` (null = not readable), for Roaming health. */
+  usteer?: Record<string, UciSection>;
+  usteerPeers?: string[] | null;
+  /** flux.mesh info `wnm`: this router's wpad has 802.11v. */
+  wnm?: boolean;
 }
 
 const truthy = (v: unknown) => v === '1' || v === 1 || v === true;
@@ -221,6 +228,8 @@ export function auditRouterSnapshot(
     gatewayProfileRev?: string;
     hasAdoptedBeacons?: boolean;
     gatewaySnapshot?: RouterRawSnapshot | undefined;
+    /** Adopted APs (ip, name) the Gateway hands devices to: Roaming health. */
+    adoptedPeers?: { ip: string; name: string }[];
   }
 ): RouterAuditSummary {
   const findings: AuditFinding[] = [];
@@ -372,7 +381,7 @@ export function auditRouterSnapshot(
       }, id);
     }
 
-    if (snap.role === 'gateway' && ctx.hasAdoptedBeacons && isLan && !isGuestOpen && s.ieee80211r === '0') {
+    if (snap.role === 'gateway' && ctx.hasAdoptedBeacons && isLan && !isGuestOpen && String(s.ieee80211r ?? '') !== '1') { // unset = off (C-54)
       add({
         ruleId: 'fast-roaming-off',
         severity: 'info',
@@ -541,6 +550,23 @@ export function auditRouterSnapshot(
         fixable: true,
         fixLabel: 'Disable AP DHCPv4 & IPv6 RA'
       });
+    }
+  }
+
+  // Roaming health (U-ROAM-HEALTH): on the Gateway of a mesh, what roaming between its routers needs.
+  if (snap.role === 'gateway' && ctx.hasAdoptedBeacons) {
+    for (const r of roamingHealthIssues({
+      wireless: snap.wireless,
+      usteer: snap.usteer,
+      usteerPresent: Boolean(snap.usteerPresent),
+      usteerActive: Boolean(snap.usteerActive),
+      dawnActive: Boolean(snap.dawnActive),
+      ...(snap.wnm !== undefined ? { wnm: snap.wnm } : {}),
+      usteerPeers: snap.usteerPeers ?? null,
+      adoptedPeers: ctx.adoptedPeers ?? []
+    })) {
+      const { subject, ...f } = r;
+      add({ ...f, category: 'misconfig' }, subject);
     }
   }
 
@@ -749,7 +775,9 @@ async function fetchRouterRawSnapshot(
     { object: 'system', method: 'info' },
     { object: 'network.interface', method: 'dump' },
     { object: 'flux.mesh', method: 'info' },
-    { object: 'rc', method: 'list' }
+    { object: 'rc', method: 'list' },
+    { object: 'uci', method: 'get', params: { config: 'usteer' } },
+    { object: 'usteer', method: 'remote_hosts' }
   ];
   const [batch, timeSt] = await Promise.all([
     client.callBatch(reqs, TIMEOUT_MS.nodeBatch),
@@ -761,6 +789,11 @@ async function fetchRouterRawSnapshot(
   const wanDump = ifaceList.find((x) => x.interface === 'wan' || x.interface === 'wwan') ?? null;
   const meshInfo = batchReply(batch[10], MeshInfo, 'flux.mesh.info');
   const rcList = batchReply(batch[11], RcList, 'rc.list');
+  // Failed (usteer stopped or not installed) = null: the peer check is skipped, never guessed.
+  const peersRaw = batch[13];
+  const usteerPeers = peersRaw?.ok && peersRaw.data && typeof peersRaw.data === 'object' && !Array.isArray(peersRaw.data)
+    ? Object.keys(peersRaw.data as Record<string, unknown>)
+    : null;
   const usteerPresent = Boolean(meshInfo?.usteer);
   const dawnPresent = Boolean(meshInfo?.dawn);
   const usteerActive =
@@ -795,6 +828,9 @@ async function fetchRouterRawSnapshot(
     dawnPresent,
     usteerActive,
     dawnActive,
+    usteer: vals(12),
+    usteerPeers,
+    ...(typeof meshInfo?.wnm === 'boolean' ? { wnm: meshInfo.wnm } : {}),
     timeDriftSec: timeSt?.driftSec,
     routerEpochSec: timeSt?.routerEpochSec,
     buildDateSec: timeSt?.buildDateSec
@@ -832,6 +868,7 @@ export async function runFleetConfigAudit(): Promise<FleetAuditReport> {
           return true;
         });
     const hasAdoptedBeacons = remoteNodes.some((n) => n.mode !== 'monitor');
+    const adoptedPeers = remoteNodes.filter((n) => n.mode !== 'monitor').map((n) => ({ ip: String(n.ip).trim(), name: String(n.name || n.hostname || n.ip) }));
 
     const remoteIps = remoteNodes.map((n) => String(n.ip).trim()).filter(Boolean);
     if (remoteIps.length) {
@@ -845,7 +882,8 @@ export async function runFleetConfigAudit(): Promise<FleetAuditReport> {
       gatewayIp: gwIp,
       gatewayCountry: gwCountry,
       gatewayProfileRev: localIsAgent ? '' : gwProfile.profileRev,
-      hasAdoptedBeacons
+      hasAdoptedBeacons,
+      adoptedPeers
     });
 
     const summaries: RouterAuditSummary[] = [gwSummary];
@@ -948,6 +986,43 @@ export async function runFleetConfigAudit(): Promise<FleetAuditReport> {
   }
 }
 
+/** Roaming health rules shown on the Mesh Wi-Fi page (Config Health shows them too, among the rest). */
+const MESH_ROAM_RULES = new Set<string>([...ROAM_RULES, 'fast-roaming-off']);
+
+export interface GatewayRoamingHealth {
+  gatewayIp: string;
+  peers: number;
+  findings: AuditFinding[];
+}
+
+/**
+ * Roaming health of this Gateway for the Mesh Wi-Fi page. null on an Adopted/Monitored AP (its roaming is set on
+ * the Gateway). No Adopted AP yet = nothing to roam between: no findings.
+ */
+export async function readGatewayRoamingHealth(): Promise<GatewayRoamingHealth | null> {
+  const [status, nodesRes, lanRes, boardRes] = await Promise.all([
+    callChecked(MeshStatus, 'flux.mesh', 'status', {}),
+    callChecked(MeshNodes, 'flux.mesh', 'nodes', { refresh: false }),
+    getUciSection('network', 'lan').catch((): UciSection => ({})),
+    callChecked(BoardInfo, 'system', 'board').catch(() => null)
+  ]);
+  if (status?.role === 'agent') return null;
+  const gatewayIp = optStr(lanRes.ipaddr || OPENWRT_LAN_IP).split('/')[0]!;
+  const adoptedPeers = nodesRes.nodes
+    .filter((n) => n && !n.self && n.role !== 'controller' && n.mode !== 'monitor' && String(n.ip || '').trim())
+    .map((n) => ({ ip: String(n.ip).trim(), name: String(n.name || n.hostname || n.ip) }));
+  if (!adoptedPeers.length) return { gatewayIp, peers: 0, findings: [] };
+  const snap = await fetchRouterRawSnapshot(gatewayIp, boardRes?.hostname || 'Gateway', 'gateway', '', defaultUbusClient);
+  const sum = auditRouterSnapshot(snap, { gatewayIp, hasAdoptedBeacons: true, adoptedPeers });
+  return { gatewayIp, peers: adoptedPeers.length, findings: sum.findings.filter((f) => MESH_ROAM_RULES.has(f.ruleId)) };
+}
+
+/** Fix roaming findings on this Gateway (apply-with-rollback, then sync the Adopted APs), as Config Health does. */
+export function fixGatewayRoamingHealth(h: GatewayRoamingHealth, ids?: string[]): Promise<FixExecutionResult> {
+  const pick = h.findings.filter((f) => f.fixable && MESH_ROAM_RULES.has(f.ruleId) && (!ids || ids.includes(f.id)));
+  return applyAuditFixes(pick, { gatewayIp: h.gatewayIp, localIp: h.gatewayIp });
+}
+
 export interface FixExecutionResult {
   applied: number;
   failed: { findingId: string; error: string }[];
@@ -1013,6 +1088,14 @@ export async function applyAuditFixes(
         } catch (e) {
           failed.push({ findingId: f.id, error: errorText(e, tr('audit.clockSyncFailed', 'Clock sync failed')) });
         }
+      } else if (f.ruleId === ('roam-usteer-stopped' satisfies RoamRuleId)) {
+        try {
+          await client.call('rc', 'init', { name: 'usteer', action: 'enable' }, { retries: 0 });
+          await client.call('rc', 'init', { name: 'usteer', action: 'restart' }, { retries: 0 });
+          applied++;
+        } catch (e) {
+          failed.push({ findingId: f.id, error: errorText(e, tr('audit.couldNotStartUsteer', 'Could not start usteer')) });
+        }
       } else if (f.ruleId === 'dual-steering-daemons') {
         try {
           await client.call('rc', 'init', { name: 'dawn', action: 'stop' }, { retries: 0 }).catch(() => {});
@@ -1030,7 +1113,7 @@ export async function applyAuditFixes(
     if (!uciFixes.length) continue;
 
     // Abort safely if external uncommitted changes exist outside Flux
-    const configsNeeded = ['firewall', 'wireless', 'uhttpd', 'dhcp', 'sqm'];
+    const configsNeeded = ['firewall', 'wireless', 'uhttpd', 'dhcp', 'sqm', 'usteer'];
     let ext: Record<string, unknown[][]>;
     try {
       ext = await client.findExternalUciChanges(configsNeeded);
@@ -1068,7 +1151,8 @@ export async function applyAuditFixes(
             routerUciCount++;
             break;
           case 'restore-stock-icmp-rule':
-            await client.uciSet('firewall', sec, { enabled: '1' });
+            // HW-29: enabled is fw4's default: remove the option, as LuCI does.
+            await client.uciDelete('firewall', sec, 'enabled');
             reloadFw = true;
             routerUciCount++;
             break;
@@ -1098,12 +1182,8 @@ export async function applyAuditFixes(
             routerUciCount++;
             break;
           case 'fast-roaming-off':
-            await client.uciSet('wireless', sec, {
-              ieee80211r: '1',
-              mobility_domain: '4f57',
-              ft_over_ds: '0',
-              ft_psk_generate_local: '1'
-            });
+            await client.uciSet('wireless', sec, { ieee80211r: '1', mobility_domain: '4f57', ft_over_ds: '0' });
+            await client.uciDelete('wireless', sec, FT_KEY_LOCAL).catch(() => {}); // OpenWrt's per-security default (U-FT-KEYHOLDER)
             if (isGw) gatewayWifiTouched = true;
             routerUciCount++;
             break;
@@ -1171,6 +1251,35 @@ export async function applyAuditFixes(
               wrote = true;
             }
             if (!wrote) throw new Error(tr('audit.noWiFiRadioFound', 'No Wi-Fi radio found on {routerName}. Nothing was changed.', { routerName: f.routerName }));
+            routerUciCount++;
+            break;
+          }
+          // Roaming health (U-ROAM-HEALTH). Wireless ones are the Gateway's main networks: sync APs after.
+          case 'roam-kv-off':
+            // As flux.mesh set_roaming: 802.11v only where this router's wpad has it.
+            await client.uciSet('wireless', sec, f.meta?.wnm === '0' ? { ieee80211k: '1' } : { ieee80211k: '1', ieee80211v: '1', bss_transition: '1' });
+            if (isGw) gatewayWifiTouched = true;
+            routerUciCount++;
+            break;
+          case 'roam-mobility-domain':
+            await client.uciSet('wireless', sec, { mobility_domain: DEFAULT_MOBILITY_DOMAIN });
+            if (isGw) gatewayWifiTouched = true;
+            routerUciCount++;
+            break;
+          case 'roam-ft-key-local':
+            await client.uciDelete('wireless', sec, FT_KEY_LOCAL);
+            if (isGw) gatewayWifiTouched = true;
+            routerUciCount++;
+            break;
+          case 'roam-random-bssid':
+            await client.uciDelete('wireless', sec, 'macaddr');
+            if (isGw) gatewayWifiTouched = true;
+            routerUciCount++;
+            break;
+          case 'roam-usteer-network': {
+            const usec = sec || usteerSectionName(await getUciConfig('usteer', client));
+            if (!usec) throw new Error(tr('audit.noUsteerSection', 'usteer has no settings section on {routerName}. Nothing was changed.', { routerName: f.routerName }));
+            await client.uciSet('usteer', usec, { network: 'lan' });
             routerUciCount++;
             break;
           }

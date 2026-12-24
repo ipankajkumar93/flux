@@ -5,7 +5,7 @@ import { tr } from './i18n';
 import { DEFAULT_NETMASK, TIMEOUT_MS } from './defaults';
 import { get, writable } from 'svelte/store';
 import { autoAuthenticateBeacons, forgetBeaconTrust, getBeaconAuthState, getBeaconClient, signOutBeacon } from './beaconSession';
-import { checkBeaconIpConflict, computeProfileRev, inferMeshRadioBand, type JoinV3Ssid } from './meshCrypto';
+import { checkBeaconIpConflict, computeProfileRev, inferMeshRadioBand, steeringFromUsteer, type JoinV3Ssid, type MeshSteering } from './meshCrypto';
 import { call, defaultUbusClient, UbusError, type UbusClient } from './ubus';
 import { radioIdsOf, waitForRadiosHealthy } from './wireless';
 
@@ -24,6 +24,8 @@ export interface GatewayWifiProfile {
   country: string;
   profileRev: string;
   ssids: JoinV3Ssid[];
+  /** The Gateway's roaming/steering (usteer), synced to Adopted APs (HIL HW-5); absent without usteer. */
+  steering?: MeshSteering;
 }
 
 export interface MeshSyncState {
@@ -123,7 +125,7 @@ export function reconcileOutOfSyncNodes(nodes: MeshNodeLite[], gatewayProfileRev
 
 /** Read Gateway active Main LAN Wi-Fi SSIDs + country + profile_rev directly from UCI/flux.mesh. */
 export async function readGatewayMainWifiProfile(client: UbusClient = defaultUbusClient): Promise<GatewayWifiProfile> {
-  const [stRes, wRes, wstRes] = await Promise.all([
+  const [stRes, wRes, wstRes, uRes] = await Promise.all([
     callChecked(MeshStatus, 'flux.mesh', 'status', {}, {}, client).catch(() => null),
     // Only "no wireless config" (NOT_FOUND: a router without Wi-Fi) means an empty profile. Any other
     // failure, a garbled reply included, throws (C-52): an empty profile would make every beacon
@@ -132,8 +134,12 @@ export async function readGatewayMainWifiProfile(client: UbusClient = defaultUbu
       if (e instanceof UbusError && e.code === UBUS_NOT_FOUND) return noUci();
       throw e;
     }),
-    wirelessStatus(client).catch(() => ({}) as Record<string, WirelessRadio>)
+    wirelessStatus(client).catch(() => ({}) as Record<string, WirelessRadio>),
+    // No usteer (not installed / unreadable): the profile carries no steering and APs keep theirs.
+    getUciConfig('usteer', client).catch(() => null)
   ]);
+  const usteerSec = Object.values(uRes ?? {}).find((s) => s['.type'] === 'usteer');
+  const steering = usteerSec ? steeringFromUsteer(usteerSec) : undefined;
   const wVals = wRes;
   const wst = wstRes;
   let country = '';
@@ -185,13 +191,14 @@ export async function readGatewayMainWifiProfile(client: UbusClient = defaultUbu
   ssids.push(...collect());
 
   const countryFinal = country;
-  const profileRev = String(stRes?.profile_rev || '').trim() || computeProfileRev(countryFinal, ssids);
+  const profileRev = String(stRes?.profile_rev || '').trim() || computeProfileRev(countryFinal, ssids, steering);
   return {
     meshId: String(stRes?.mesh_id || 'flux'),
     role: String(stRes?.role || 'standalone'),
     country: countryFinal,
     profileRev,
-    ssids
+    ssids,
+    ...(steering ? { steering } : {})
   };
 }
 
@@ -241,7 +248,8 @@ export async function syncSingleAdoptedBeacon(
           mesh_id: gw.meshId,
           country: gw.country,
           profile_rev: gw.profileRev,
-          ssids: gw.ssids
+          ssids: gw.ssids,
+          ...(gw.steering ? { steering: gw.steering } : {})
         }
       },
       { retries: 0, timeoutMs: TIMEOUT_MS.meshAction },
@@ -272,6 +280,15 @@ export async function syncSingleAdoptedBeacon(
     markBeaconOutOfSync(targetIp, undefined, msg);
     return { ok: false, ip: targetIp, error: msg };
   }
+}
+
+/**
+ * After a mesh change that reloads this router's own Wi-Fi (e.g. "Make this the Gateway" turns on
+ * 802.11r on every SSID), confirm its radios broadcast (HIL HW-I2). Empty when healthy.
+ */
+export async function checkLocalRadios(client: UbusClient = defaultUbusClient): Promise<string[]> {
+  const ids = await radioIdsOf(client);
+  return ids.length ? waitForRadiosHealthy(ids, client) : [];
 }
 
 /** After a sync, confirm the Beacon's radios actually broadcast (sync_wifi reloads its Wi-Fi). */
@@ -366,12 +383,24 @@ export interface RemoveBeaconOptions {
   usedIps?: string[];
   /** How long to keep asking a beacon whether it left when its reply was lost (tests pass 0). */
   verifyLeaveMs?: number;
+  /** The Gateway's view of the node: false = offline, so its entry may be dropped without a leave. */
+  online?: boolean;
+  /**
+   * Explicit "only drop it from this list" (e.g. a router you do not recognise, S-10): no sign-in,
+   * no leave; the router keeps its mesh settings.
+   */
+  dropOnly?: boolean;
 }
 
 export interface RemoveBeaconResult {
   remoteCleared: boolean;
   snapshotRestored: boolean;
   gatewayRemoved: boolean;
+  /**
+   * HIL HW-6: the router is online but not signed in, so it could not be told to leave. Nothing was
+   * changed on either router; sign in to it (Manage), then Remove again, or choose dropOnly.
+   */
+  needsSignIn?: boolean;
   message: string;
 }
 
@@ -400,7 +429,24 @@ export async function removeBeaconFromNetwork(opts: RemoveBeaconOptions): Promis
     await autoAuthenticateBeacons([ip]).catch(() => {});
   }
 
-  if (getBeaconAuthState(ip).authenticated) {
+  const label = opts.name || ip;
+  if (!opts.dropOnly && opts.online !== false && !getBeaconAuthState(ip).authenticated) {
+    // Dropping only the Gateway entry here would orphan a router that still runs as an Adopted AP
+    // (Gateway Wi-Fi, DHCP off) and is then neither a Beacon nor "Ready to add" (HIL HW-6).
+    return {
+      remoteCleared: false,
+      snapshotRestored: false,
+      gatewayRemoved: false,
+      needsSignIn: true,
+      message: tr(
+        'meshSync.removeNeedsSignIn',
+        'Nothing was changed. Sign in to {label} first so it can leave the mesh, then press Remove again.',
+        { label }
+      )
+    };
+  }
+
+  if (!opts.dropOnly && getBeaconAuthState(ip).authenticated) {
     try {
       const client = getBeaconClient(ip);
       // Its copies of Gateway Wi-Fi schedules go with it (the AP's leave also drops them; this covers
@@ -446,7 +492,6 @@ export async function removeBeaconFromNetwork(opts: RemoveBeaconOptions): Promis
   await signOutBeacon(ip).catch(() => {});
   forgetBeaconTrust(ip);
 
-  const label = opts.name || ip;
   const message = !gatewayRemoved
     ? remoteCleared
       ? `${label} left the mesh, but it could not be removed from the Gateway beacon list. Try Remove again.`
@@ -455,7 +500,11 @@ export async function removeBeaconFromNetwork(opts: RemoveBeaconOptions): Promis
     ? snapshotRestored
       ? `Removed ${label} and restored pre-Adopt settings (keeping non-conflicting IP).${restoreNote ? ` ${restoreNote}` : ''}`
       : `Removed ${label} from network.`
-    : `Dropped ${label} from Gateway beacon list.`;
+    : tr(
+        'meshSync.droppedKeepsMeshSettings',
+        'Dropped {label} from the Gateway beacon list. It did not leave the mesh, so it keeps its mesh settings: open Flux on {ip} and choose Leave Mesh to reset it.',
+        { label, ip }
+      );
 
   return { remoteCleared, snapshotRestored, gatewayRemoved, message };
 }

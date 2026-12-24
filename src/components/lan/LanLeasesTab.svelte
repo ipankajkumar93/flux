@@ -4,6 +4,8 @@
   import { session } from '../../lib/stores';
   import type { ActiveLease } from '../../lib/lan';
   import { filterLeases, leaseExpiresText } from '../../lib/lanView';
+  import { meshMembership, staticLeasePlace } from '../../lib/meshMembership';
+  import StaticOnGateway from '../StaticOnGateway.svelte';
 
   interface Props {
     leases: ActiveLease[];
@@ -17,6 +19,9 @@
 
   const filtered = $derived(filterLeases(leases, query));
   const emptyText = $derived(query.trim() ? 'No matching DHCP leases.' : 'No active DHCP leases.');
+  /** Adopted AP: "Make static" would write a reservation no client uses; point to the Gateway instead. */
+  const place = $derived(staticLeasePlace($meshMembership));
+  const canMakeStatic = $derived(place === 'here' && !$session.readOnly);
 </script>
 
 <div class="panel">
@@ -24,6 +29,7 @@
     <h2>{tr('lanLeasesTab.activeDhcpLeases', 'Active DHCP Leases')}</h2>
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
       <span class="statechip st-ok">{tr('lanLeasesTab.active', '{count} active', { count: leases.length })}</span>
+      {#if place === 'gateway'}<StaticOnGateway />{/if}
       {#if leases.length > 0}
         <input
           class="tsearch"
@@ -50,7 +56,7 @@
             <td class="mono hint">{l.mac}</td>
             <td class="mono hint">{leaseExpiresText(l.expiresSec)}</td>
             <td style="text-align:right">
-              {#if !$session.readOnly}
+              {#if canMakeStatic}
                 <button class="btn sm" onclick={() => onMakeStatic(l)} disabled={busy}>{tr('lanLeasesTab.makeStatic', 'Make static')}</button>
               {/if}
             </td>
@@ -71,7 +77,7 @@
           <span>{l.mac}</span>
           <span>{tr('lanLeasesTab.expires', 'Expires: {v}', { v: leaseExpiresText(l.expiresSec) })}</span>
         </div>
-        {#if !$session.readOnly}
+        {#if canMakeStatic}
           <div class="mcard-actions">
             <button class="btn sm" onclick={() => onMakeStatic(l)} disabled={busy}>{tr('lanLeasesTab.makeStatic', 'Make static')}</button>
           </div>

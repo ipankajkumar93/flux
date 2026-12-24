@@ -7,6 +7,7 @@ import {
   deleteWifiSchedule,
   formatScheduleDays,
   isInQuietWindow,
+  routerWallClock,
   scheduleNetworks,
   scheduleRisk,
   sectionIdFor,
@@ -32,15 +33,15 @@ test('wifi schedule validation and overnight quiet-window calculation', () => {
 
   // Overnight Friday 22:00 -> Saturday 07:00
   const overnight = { enabled: true, days: ['fri'] as 'fri'[], offFrom: '22:00', offTo: '07:00' };
-  assert.equal(isInQuietWindow(overnight, new Date(2026, 11, 18, 22, 30)), true); // Fri 22:30
-  assert.equal(isInQuietWindow(overnight, new Date(2026, 11, 19, 6, 59)), true); // Sat 06:59
-  assert.equal(isInQuietWindow(overnight, new Date(2026, 11, 19, 7, 0)), false); // Sat 07:00
-  assert.equal(isInQuietWindow(overnight, new Date(2026, 11, 18, 1, 0)), false); // Fri 01:00 (Thu night not scheduled)
+  assert.equal(isInQuietWindow(overnight, new Date(Date.UTC(2026, 11, 18, 22, 30))), true); // Fri 22:30
+  assert.equal(isInQuietWindow(overnight, new Date(Date.UTC(2026, 11, 19, 6, 59))), true); // Sat 06:59
+  assert.equal(isInQuietWindow(overnight, new Date(Date.UTC(2026, 11, 19, 7, 0))), false); // Sat 07:00
+  assert.equal(isInQuietWindow(overnight, new Date(Date.UTC(2026, 11, 18, 1, 0))), false); // Fri 01:00 (Thu night not scheduled)
 
   // Same-day
   const sameDay = { enabled: true, days: ['mon'] as 'mon'[], offFrom: '13:00', offTo: '15:00' };
-  assert.equal(isInQuietWindow(sameDay, new Date(2026, 11, 21, 14, 0)), true);
-  assert.equal(isInQuietWindow(sameDay, new Date(2026, 11, 21, 15, 0)), false);
+  assert.equal(isInQuietWindow(sameDay, new Date(Date.UTC(2026, 11, 21, 14, 0))), true);
+  assert.equal(isInQuietWindow(sameDay, new Date(Date.UTC(2026, 11, 21, 15, 0))), false);
 });
 
 test('cron delta preserves non-Flux lines and save/delete syncs crontab cleanly', async () => {
@@ -217,4 +218,15 @@ test('helper re-asserts off after a wifi reload, skips WDS/multi-AP backhaul, se
   assert.match(uc, /chmod\(CRON_PATH \+ '\.flux-tmp', 0o600\)/);
   // Behaviour on a real 25.12 rootfs: scripts/test/wifisched-checks.sh (dummy links, container only).
   assert.match(readFileSync('scripts/test/wifisched-checks.sh', 'utf8'), /refusing: container shares the host network namespace/);
+});
+
+// HIL W6: the router runs the schedule on its own clock and zone. "Off now" uses the router wall clock
+// (epoch + router offset, read through UTC fields), so a browser in another zone does not change it.
+test('isInQuietWindow + routerWallClock: judged on the router clock, whatever the browser zone', () => {
+  const sched = { enabled: true, days: ['wed'] as 'wed'[], offFrom: '04:30', offTo: '04:40' };
+  const epoch = Date.UTC(2026, 11, 23, 4, 35) / 1000; // Wed 04:35 UTC
+  assert.equal(isInQuietWindow(sched, routerWallClock({ nowSec: epoch, offsetSec: 0 })), true, 'UTC router: inside');
+  // Same instant on a router set to IST (+05:30) is 10:05 local: outside.
+  assert.equal(isInQuietWindow(sched, routerWallClock({ nowSec: epoch, offsetSec: 19800 })), false, 'IST router: outside');
+  assert.equal(isInQuietWindow(sched, routerWallClock({ nowSec: epoch, offsetSec: 0 }, 6 * 60_000)), false, '6 min later');
 });

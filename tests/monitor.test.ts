@@ -395,7 +395,9 @@ test('summarizeDowntime ignores duplicate closing up events, getWan handles brid
   const rpcd = readFileSync(join(process.cwd(), 'openwrt/files/usr/libexec/rpcd/flux.monitor'), 'utf8');
   assert.match(rpcd, /_record_probe_up_if_open\(\)/);
   assert.match(rpcd, /last_action.*=.*"down"/);
-  assert.match(rpcd, /rm -f \/tmp\/flux-wan-down\/\*/);
+  // HW-51: the path is WAN_DOWN_DIR (99-flux-wan's DOWN_DIR) so the probe test can stub it.
+  assert.match(rpcd, /WAN_DOWN_DIR="\/tmp\/flux-wan-down"/);
+  assert.match(rpcd, /rm -f "\$\{WAN_DOWN_DIR\}"\/\*/);
   // R8 (2026-12-14): the connectivity probe contacts a third party, so it is opt-in. The rpcd helper,
   // the UI defaults and a fresh install all agree on "off"; an existing explicit setting is kept.
   assert.match(rpcd, /uci -q get flux\.monitor\.probe_enabled 2>\/dev\/null \|\| echo 0/);

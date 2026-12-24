@@ -272,11 +272,36 @@ export async function loadDnsAndRecords(): Promise<{
   return { dns, domains, cnames };
 }
 
+/**
+ * HIL HW-13: whether dnsmasq should skip the provider's resolvers. "Use ISP" needs them ('0'); a
+ * provider preset (Cloudflare, Quad9…) is an explicit choice, so only its servers answer ('1': with
+ * '0' dnsmasq still sent most queries to the ISP on hardware). Custom servers keep the loaded value
+ * (C-11: forcing it dropped a deliberate ISP fallback).
+ */
+export function noresolvFor(useIsp: boolean, servers: string[], loaded: boolean): boolean {
+  if (useIsp || !servers.length) return false;
+  return dnsPresetId(false, servers.join(' ')) === 'custom' ? loaded : true;
+}
+
+/**
+ * HIL HW-14: the `local` option to write with a new domain suffix, or null to leave it. It follows the
+ * suffix only while it is the plain `/<old suffix>/` OpenWrt sets up; a custom `local` stays.
+ */
+export function localFollowingDomain(curLocal: string, curDomain: string, newDomain: string): string | null {
+  const from = curDomain || 'lan';
+  if (newDomain === from || curLocal !== `/${from}/`) return null;
+  return `/${newDomain}/`;
+}
+
 export async function saveDnsCfg(d: DnsCfg): Promise<void> {
   const badServer = d.servers.find((x) => !isDnsmasqServer(x));
   if (badServer) throw new Error(tr('lan.isNotAValidDns', '"{badServer}" is not a valid DNS server entry.', { badServer }));
+  const domain = d.domain.trim() || 'lan';
+  const cur = await getUciSection('dhcp', d.id).catch(() => null); // unreadable: leave `local` alone
+  const local = cur ? localFollowingDomain(text(cur.local), text(cur.domain), domain) : null;
   const vals: Record<string, unknown> = {
-    domain: d.domain.trim() || 'lan',
+    domain,
+    ...(local ? { local } : {}),
     rebind_protection: d.rebindProtection ? '1' : '0',
     boguspriv: d.boguspriv ? '1' : '0',
     authoritative: d.authoritative ? '1' : '0',

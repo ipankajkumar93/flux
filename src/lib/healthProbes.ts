@@ -17,6 +17,7 @@ import { defaultUbusClient, registerApplyHooks, type UbusClient } from './ubus';
 import { callChecked, getUciConfig, InterfaceDump, ServiceList, type UciSection } from './schemas';
 import { wirelessStatus } from './net';
 import { MOCK_ENABLED } from './mockUbus';
+import { createUplinkReviver } from './uplinkRevive';
 
 // The demo build has no services to restart, so it waits only briefly (like confirm.ts VERIFY_TIMING).
 const HEALTH_TIMING = MOCK_ENABLED
@@ -67,19 +68,55 @@ export function probeScope(configs: readonly string[]): ProbeService[] {
 
 const isOff = (s: UciSection | undefined, opt: string, offValue: string) => String(s?.[opt] ?? '') === offValue;
 
-/** Intent from the new config: radios/ifaces with disabled=1, interfaces with auto=0/disabled=1, and what is left. */
+/** Networks an enabled SSID (on an enabled radio) still attaches to in the new wireless config. */
+function networksOfEnabledSsids(wireless: Record<string, UciSection>): Set<string> {
+  const nets = new Set<string>();
+  for (const s of Object.values(wireless)) {
+    if (s['.type'] !== 'wifi-iface' || isOff(s, 'disabled', '1')) continue;
+    const radio = typeof s.device === 'string' ? wireless[s.device] : undefined;
+    if (isOff(radio, 'disabled', '1')) continue;
+    const raw = s.network;
+    for (const n of (Array.isArray(raw) ? raw : String(raw ?? '').split(/\s+/)).map(String)) if (n) nets.add(n);
+  }
+  return nets;
+}
+
+// Protocols that ride on a device they do not create themselves: without `device` (or legacy `ifname`)
+// such an interface comes up only through an SSID that names it (e.g. a Wi-Fi uplink `wwan`).
+const LINKED_PROTOS = new Set(['static', 'dhcp', 'dhcpv6']);
+
+/**
+ * An interface the change left without any link: no device of its own and no enabled SSID attached any
+ * more (HIL HW-4: switching to Wired AP deletes the Wi-Fi uplink SSID, so `wwan` can no longer come up).
+ * Unknown when the wireless config could not be read (wifiNets null): then it is not skipped.
+ */
+function leftWithoutLink(name: string, s: UciSection, wifiNets: Set<string> | null): boolean {
+  if (!wifiNets || !LINKED_PROTOS.has(String(s.proto ?? ''))) return false;
+  if (String(s.device ?? s.ifname ?? '').trim()) return false;
+  return !wifiNets.has(name);
+}
+
+/**
+ * Intent from the new config: radios/ifaces with disabled=1, interfaces with auto=0/disabled=1 or left
+ * without any link, and what is left.
+ */
 export function intentFrom(
   wireless: Record<string, UciSection> | null,
   network: Record<string, UciSection> | null
 ): ProbeIntent {
-  const names = (cfg: Record<string, UciSection> | null, type: string, off?: (s: UciSection) => boolean) =>
+  const names = (cfg: Record<string, UciSection> | null, type: string, off?: (s: UciSection, name: string) => boolean) =>
     Object.entries(cfg ?? {})
-      .filter(([, s]) => s['.type'] === type && (!off || off(s)))
+      .filter(([n, s]) => s['.type'] === type && (!off || off(s, n)))
       .map(([n]) => n);
+  const wifiNets = wireless ? networksOfEnabledSsids(wireless) : null;
   return {
     radiosOff: names(wireless, 'wifi-device', (s) => isOff(s, 'disabled', '1')),
     ifacesOff: names(wireless, 'wifi-iface', (s) => isOff(s, 'disabled', '1')),
-    netOff: names(network, 'interface', (s) => isOff(s, 'auto', '0') || isOff(s, 'disabled', '1')),
+    netOff: names(
+      network,
+      'interface',
+      (s, n) => isOff(s, 'auto', '0') || isOff(s, 'disabled', '1') || leftWithoutLink(n, s, wifiNets)
+    ),
     ifacesInConfig: wireless ? names(wireless, 'wifi-iface') : null,
     netInConfig: network ? names(network, 'interface') : null
   };
@@ -228,11 +265,15 @@ export async function waitForHealth(
   const intent = intentFrom(wcfg, ncfg);
   const until = Math.min(before.at + probeBudgetMs(before.scope, wcfg ?? {}), opts.deadlineAt);
   let results: ProbeResult[] = before.scope.map((service) => ({ service, state: 'unknown', missing: [] }));
+  // HW-22: a Wi-Fi uplink that netifd left without its device is brought back once, then re-checked.
+  const reviver = before.scope.includes('network') ? createUplinkReviver(client) : null;
   for (;;) {
     if (opts.isCancelled?.()) return results;
     const now = await snapshotServices(before.scope, client);
     results = evaluateHealth(before.scope, before.snap, now, intent);
     if (!results.some((r) => r.state === 'fail') || Date.now() >= until) return results;
+    const lost = results.find((r) => r.service === 'network' && r.state === 'fail')?.missing;
+    if (reviver && lost?.length) await reviver.tick(lost);
     await sleep(Math.min(opts.intervalMs ?? HEALTH_TIMING.intervalMs, until - Date.now()));
   }
 }

@@ -40,9 +40,11 @@ test('client rows and routing choices', () => {
   ]);
   const ifs = ['loopback', 'lan', 'wan', 'wgc', 'guest', ''].map((name) => ({ name }) as NetInterfaceStatus);
   assert.deepEqual(
-    otherPbrIfaces(ifs, [wg('wgc')]).map((i) => i.name),
+    otherPbrIfaces(ifs, [wg('wgc')], ['wan']).map((i) => i.name),
     ['guest']
   );
+  // HW-47: 'wan' is no longer dropped by name; only the live uplink(s) are (they are listed first).
+  assert.deepEqual(otherPbrIfaces(ifs, [wg('wgc')], ['wwan']).map((i) => i.name), ['wan', 'guest']);
   assert.equal(pbrSourceProblem(''), 'Choose a valid device IP');
   assert.equal(pbrSourceProblem('nas'), 'Choose a valid device IP');
   assert.equal(pbrSourceProblem('192.168.1.50/32'), '');

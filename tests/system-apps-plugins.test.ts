@@ -376,6 +376,8 @@ test('services.ts, history.ts, and usb.ts handle rc services, cron, vnstat/nlbw,
     assert.equal(crons[0].isSystemManaged, true);
     await saveCronTasks(crons);
 
+    router.stats['/usr/bin/vnstat'] = { type: 'file' }; // HW-44: installed needs the binary
+
     const vn = await loadVnstat();
     assert.equal(vn.installed, true);
     assert.equal(vn.days[0].label, '06/12');
@@ -384,6 +386,8 @@ test('services.ts, history.ts, and usb.ts handle rc services, cron, vnstat/nlbw,
     const pd = await loadPerDevice();
     assert.equal(pd.rows[0].name, 'Laptop');
 
+    router.stats['/usr/sbin/ksmbd.mountd'] = { type: 'file' }; // U-PKG: installed needs the binary
+    router.stats['/usr/sbin/minidlnad'] = { type: 'file' };
     const usb = await loadUsb();
     assert.equal(usb.mounts.length, 1);
     assert.equal(shareablePath('/mnt/sda1/media', usb.mounts), true);
@@ -471,6 +475,7 @@ test('history.ts detects freshly installed vnstat2 with empty DB, configures int
   });
 
   try {
+    router.stats['/usr/bin/vnstat'] = { type: 'file' }; // HW-44: installed needs the binary
     const emptyVn = await loadVnstat();
     assert.equal(emptyVn.installed, true);
     assert.equal(emptyVn.dbEmpty, true);

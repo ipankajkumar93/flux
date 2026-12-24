@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tabStrip } from '../lib/tabStrip';
   import { tr } from '../lib/i18n';
   import { errorText } from '../lib/errors';
   // Services like firewall/network set things up and exit: nothing stays running, which is normal.
@@ -118,7 +119,7 @@
   </div>
 </div>
 
-<div class="seg">
+<div class="seg" use:tabStrip>
   <button class:active={tab === 'svc'} on:click={() => (tab = 'svc')}>{tr('services.startupServices', 'Startup Services')}</button>
   <button class:active={tab === 'cron'} on:click={() => (tab = 'cron')}>{tr('services.scheduledTasks', 'Scheduled Tasks ({count})', { count: tasks.length })}</button>
 </div>

@@ -18,11 +18,14 @@ function hasName(el: Element): boolean {
   return Boolean(labels && Array.from(labels).some(labelGivesName));
 }
 
-/** Visible text of the row label, without help-icon text. */
+/** Parts of a row label that are not its name: help icons, hints and live status like a strength meter (HIL HW-2). */
+export const ROW_LABEL_EXTRAS = '.help, button, small, .strength, .statechip, [aria-hidden="true"]';
+
+/** Visible text of the row label, without help-icon text or live status. */
 export function rowLabelText(lbl: Element | null): string {
   if (!lbl) return '';
   const copy = lbl.cloneNode(true) as Element;
-  copy.querySelectorAll('.help, button, small').forEach((n) => n.remove());
+  copy.querySelectorAll(ROW_LABEL_EXTRAS).forEach((n) => n.remove());
   return (copy.textContent || '').replace(/\s+/g, ' ').trim();
 }
 

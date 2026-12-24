@@ -12,12 +12,14 @@
   import {
     deleteWifiSchedule,
     loadWifiSchedules,
+    routerWallClock,
     saveWifiSchedule,
     saveWifiSchedulesForAll,
     scheduleRisk,
     type ScheduleDraft,
     type WifiSchedule
   } from '../../lib/wifiSchedule';
+  import { readRouterClock } from '../../lib/people';
   import { mirrorToAdoptedAps, type MeshTarget, type MirrorOutcome } from '../../lib/wifiScheduleMesh';
   import Icon from '../Icon.svelte';
   import Modal from '../Modal.svelte';
@@ -55,8 +57,10 @@
     loading = true;
     error = '';
     try {
-      schedules = await loadWifiSchedules(client);
-      now = new Date();
+      const [list, clock] = await Promise.all([loadWifiSchedules(client), readRouterClock(client)]);
+      schedules = list;
+      // "Off now" is judged on the router's own clock and zone (the runner uses it), not the browser's.
+      now = routerWallClock(clock);
     } catch (e) {
       error = errorText(e, tr('wifisched.loadFailed', 'Could not load Wi-Fi schedules.'));
     } finally {

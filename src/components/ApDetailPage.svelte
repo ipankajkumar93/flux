@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tabStrip } from '../lib/tabStrip';
   import { tr } from '../lib/i18n';
   import ApDetailHeader from './apDetail/ApDetailHeader.svelte';
   import ApOverviewTab from './apDetail/ApOverviewTab.svelte';
@@ -197,7 +198,7 @@
     {/key}
   {:else}
     <div class="panel-b" style="padding-top:12px">
-      <div class="seg ap-tabs" role="tablist" aria-label={tr('apDetailPage.beaconManagementTabs', 'Beacon management tabs')} style="margin-bottom:16px">
+      <div class="seg ap-tabs" use:tabStrip role="tablist" aria-label={tr('apDetailPage.beaconManagementTabs', 'Beacon management tabs')} style="margin-bottom:16px">
         <button class:active={tab === 'overview'} type="button" onclick={() => selectTab('overview')}>{tr('apDetailPage.overview', 'Overview')}</button>
         <button class:active={tab === 'clients'} type="button" onclick={() => selectTab('clients')}>{tr('apDetailPage.clients', 'Clients')}</button>
         <button class:active={tab === 'wifi'} type="button" onclick={() => selectTab('wifi')}>

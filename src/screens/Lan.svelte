@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tabStrip } from '../lib/tabStrip';
   import { tr } from '../lib/i18n';
   import { DEFAULT_NETMASK } from '../lib/defaults';
   import { pageMeta } from '../lib/stores';
@@ -11,10 +12,14 @@
   import LanDnsTab from '../components/lan/LanDnsTab.svelte';
   import LanPortsRoutesTab from '../components/lan/LanPortsRoutesTab.svelte';
   import LanApplyConfirm from '../components/lan/LanApplyConfirm.svelte';
+  import ManagedByGateway from '../components/ManagedByGateway.svelte';
+  import { gatewayOnlyTabReason } from '../lib/nav';
+  import { isAdoptedAp, refreshMeshMembership } from '../lib/meshMembership';
   import { loadSegmentsSnapshot, type SegmentsSnapshot } from '../lib/segments';
   import {
     saveLan,
     saveDnsCfg,
+    noresolvFor,
     loadInterfaces,
     interfaceAction,
     splitDnsServers,
@@ -170,6 +175,7 @@
           origFromOctet = fromOctet;
           origToOctet = toOctet;
           void load(); // show the confirmed state, not the form's copy of it (C-14)
+          void refreshMeshMembership(true); // HW-57: a Monitored AP's own DHCP may have turned on/off
         },
         onRevert: load
       });
@@ -258,7 +264,7 @@
     }
     busy = true;
     try {
-      await saveDnsCfg({ ...dns, servers });
+      await saveDnsCfg({ ...dns, servers, noresolv: noresolvFor(dnsUseIsp, servers, dns.noresolv) });
       toast(tr('lan.dnsSettingsSaved', 'DNS settings saved'));
       await load();
       return true;
@@ -320,7 +326,7 @@
   </div>
 </div>
 
-<div class="seg" role="tablist">
+<div class="seg" use:tabStrip role="tablist">
   <button class:active={tab === 'ip'} onclick={() => selectTab('ip')}>{tr('lan.ipDhcp', 'IP & DHCP')}</button>
   <button class:active={tab === 'ifaces'} onclick={() => selectTab('ifaces')}>{tr('lan.interfaces', 'Interfaces ({count})', { count: ifaces.length })}</button>
   <button class:active={tab === 'leases'} onclick={() => selectTab('leases')}>{tr('lan.activeLeases', 'Active Leases ({count})', { count: leases.length })}</button>
@@ -342,6 +348,8 @@
       <button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button>
     </div>
   </div>
+{:else if $isAdoptedAp && gatewayOnlyTabReason('lan', tab)}
+  <ManagedByGateway head={false} reason={gatewayOnlyTabReason('lan', tab)} />
 {:else if tab === 'ip'}
   <LanIpTab
     bind:cfg={() => cfg!, (v) => (cfg = v)}

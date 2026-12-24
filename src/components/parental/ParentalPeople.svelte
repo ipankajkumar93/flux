@@ -23,6 +23,7 @@
   } from '../../lib/people';
   import Icon from '../Icon.svelte';
   import Modal from '../Modal.svelte';
+  import { monitoredDhcpOff, parentalChangeAllowed } from '../../lib/meshMembership';
 
   let { devices }: { devices: { mac: string; name: string }[] } = $props();
 
@@ -46,6 +47,10 @@
   let bedDrafts = $state<Record<string, { enabled: boolean; days: DayKey[]; from: string; to: string }>>({});
 
   const readOnly = $derived($session.readOnly);
+  // HW-57: a Monitored AP with its DHCP off cannot enforce a pause or bedtime (ParentalOnGateway explains
+  // why): new ones are disabled; Resume and turning a bedtime off stay.
+  const pauseLocked = $derived($monitoredDhcpOff);
+  const pauseTip = $derived(pauseLocked ? tr('parentalOnGateway.title', 'Parental rules are set on the Gateway.') : undefined);
 
   function syncDrafts(st: PeopleState) {
     const next: Record<string, { enabled: boolean; days: DayKey[]; from: string; to: string }> = {};
@@ -130,6 +135,7 @@
   }
 
   async function doPause(p: Person, mode: PauseMode) {
+    if (pauseLocked) return;
     if (readOnly) return;
     busy = true;
     try {
@@ -168,7 +174,7 @@
 
   async function doSaveBedtime(p: Person) {
     const d = bedDrafts[p.id];
-    if (!d || readOnly) return;
+    if (!d || readOnly || !parentalChangeAllowed(pauseLocked, d.enabled)) return;
     busy = true;
     try {
       await saveBedtime(p.id, d);
@@ -258,13 +264,13 @@
                         {tr('people.resume', 'Resume')}
                       </button>
                     {:else}
-                      <button class="btn sm" type="button" onclick={() => doPause(p, '1h')} disabled={busy}>
+                      <button class="btn sm" type="button" onclick={() => doPause(p, '1h')} disabled={busy || pauseLocked} title={pauseTip}>
                         {tr('people.pause1h', 'Pause 1h')}
                       </button>
-                      <button class="btn sm" type="button" onclick={() => doPause(p, 'morning')} disabled={busy}>
+                      <button class="btn sm" type="button" onclick={() => doPause(p, 'morning')} disabled={busy || pauseLocked} title={pauseTip}>
                         {tr('people.pauseMorning', 'Until 7am')}
                       </button>
-                      <button class="btn sm warn" type="button" onclick={() => doPause(p, 'forever')} disabled={busy}>
+                      <button class="btn sm warn" type="button" onclick={() => doPause(p, 'forever')} disabled={busy || pauseLocked} title={pauseTip}>
                         {tr('people.pauseForever', 'Pause')}
                       </button>
                     {/if}
@@ -281,7 +287,7 @@
               {#if d}
                 <div class="pp-bed">
                   <label class="pp-check">
-                    <input type="checkbox" bind:checked={d.enabled} disabled={readOnly || busy} />
+                    <input type="checkbox" bind:checked={d.enabled} disabled={readOnly || busy || (pauseLocked && !d.enabled)} />
                     <span>{tr('people.bedtime', 'Bedtime')}</span>
                   </label>
                   <div class="pp-days">
@@ -291,7 +297,7 @@
                         class="btn sm"
                         class:primary={d.days.includes(day)}
                         aria-pressed={d.days.includes(day)}
-                        disabled={readOnly || busy || !d.enabled}
+                        disabled={readOnly || busy || !d.enabled || pauseLocked}
                         onclick={() => toggleDay(p.id, day)}
                       >
                         {dayShortLabel(day)}
@@ -301,14 +307,14 @@
                   <div class="pp-times">
                     <label>
                       {tr('people.from', 'From')}
-                      <input type="time" bind:value={d.from} disabled={readOnly || busy || !d.enabled} />
+                      <input type="time" bind:value={d.from} disabled={readOnly || busy || !d.enabled || pauseLocked} />
                     </label>
                     <label>
                       {tr('people.to', 'To')}
-                      <input type="time" bind:value={d.to} disabled={readOnly || busy || !d.enabled} />
+                      <input type="time" bind:value={d.to} disabled={readOnly || busy || !d.enabled || pauseLocked} />
                     </label>
                     {#if !readOnly}
-                      <button class="btn sm primary" type="button" onclick={() => doSaveBedtime(p)} disabled={busy}>
+                      <button class="btn sm primary" type="button" onclick={() => doSaveBedtime(p)} disabled={busy || (pauseLocked && d.enabled)} title={pauseLocked && d.enabled ? pauseTip : undefined}>
                         {tr('common.save', 'Save')}
                       </button>
                     {/if}

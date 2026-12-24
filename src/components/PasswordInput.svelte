@@ -87,11 +87,12 @@
         oninput={() => oninput?.(value)}
       />
     {/if}
+    <!-- HW-49: a locked field (e.g. the Gateway's Wi-Fi key on an Adopted AP) can still be viewed; viewing writes nothing. -->
     <button
       type="button"
       class="field-btn"
       tabindex="-1"
-      {disabled}
+      disabled={disabled && !value}
       aria-label={shown ? tr('passwordInput.hidePassword', 'Hide password') : tr('passwordInput.showPassword', 'Show password')}
       title={shown ? tr('passwordInput.hidePassword', 'Hide password') : tr('passwordInput.showPassword', 'Show password')}
       onclick={toggleShown}

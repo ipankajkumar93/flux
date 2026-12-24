@@ -4,6 +4,7 @@
   import { DAY_PILLS, toggleDay, type ParentalDraft } from '../../lib/deviceDrawer';
   import type { ParentalRule } from '../../lib/parental';
   import Icon from '../Icon.svelte';
+  import { monitoredDhcpOff } from '../../lib/meshMembership';
 
   interface Props {
     draft: ParentalDraft;
@@ -14,7 +15,9 @@
     onSave: () => void;
   }
   let { draft = $bindable(), rule, busy, canEdit, dirty, onSave }: Props = $props();
-  const off = $derived(busy || !canEdit || !draft.enabled);
+  // HW-57: on a Monitored AP with DHCP off a schedule can only be turned off (and saved).
+  const locked = $derived($monitoredDhcpOff);
+  const off = $derived(busy || !canEdit || !draft.enabled || locked);
 </script>
 
 <!-- Parental schedule & pause -->
@@ -24,8 +27,8 @@
       <span style="display:inline-flex;align-items:center;gap:7px;font-weight:600;font-size:14.5px">
         <Icon name="i-clock" size={16} /> {tr('common.parentalSchedule', 'Parental schedule')}
       </span>
-      <label class="toggle" aria-label={tr('drawerParental.enableParentalSchedule', 'Enable parental schedule')}>
-        <input type="checkbox" bind:checked={draft.enabled} disabled={busy || !canEdit} />
+      <label class="toggle">
+        <input aria-label={tr('drawerParental.enableParentalSchedule', 'Enable parental schedule')} type="checkbox" bind:checked={draft.enabled} disabled={busy || !canEdit || (locked && !draft.enabled)} />
         <span class="track"></span><span class="knob"></span>
       </label>
     </div>
@@ -72,7 +75,7 @@
         style="min-width:auto;padding:0 16px"
         type="button"
         onclick={onSave}
-        disabled={busy || !canEdit || !dirty}
+        disabled={busy || !canEdit || !dirty || (locked && draft.enabled)}
       >
         {tr('common.save', 'Save')}
       </button>

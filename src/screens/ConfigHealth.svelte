@@ -170,7 +170,8 @@
   }
 
   async function submitSignInAll() {
-    if (!signInUser.trim() || !signInPass || signingInAll) return;
+    // HW-24: an empty password is valid (a router with no root password); the router refuses it otherwise.
+    if (!signInUser.trim() || signingInAll) return;
     signingInAll = true;
     try {
       const res = await signInAllBeacons(unauthenticatedIps, signInUser.trim(), signInPass);

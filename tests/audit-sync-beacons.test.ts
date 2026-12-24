@@ -333,11 +333,33 @@ test('removeBeaconFromNetwork removes beacon, triggers leave w/ safe snapshot re
     await login('root', 'secret');
     leaveParams = null;
     removedIp = '';
+    // HIL HW-6: online + not signed in -> nothing changes anywhere; the UI asks for a sign-in first
+    // (dropping only the Gateway entry orphaned a router that still ran as an Adopted AP).
+    const outNeedsSignIn = await removeBeaconFromNetwork({
+      ip: '192.168.1.2',
+      name: 'office-beacon',
+      mode: 'adopt',
+      restoreSnapshot: true,
+      online: true,
+      gatewayIp: '192.168.1.1',
+      gatewayMask: '255.255.255.0',
+      usedIps: ['192.168.1.2']
+    });
+    assert.equal(outNeedsSignIn.needsSignIn, true);
+    assert.equal(outNeedsSignIn.gatewayRemoved, false);
+    assert.equal(outNeedsSignIn.remoteCleared, false);
+    assert.equal(removedIp, '', 'Gateway entry kept');
+    assert.equal(leaveParams, null, 'no leave call and no password sent');
+    assert.match(outNeedsSignIn.message, /Nothing was changed/);
+
+    // Explicit "only drop it from this list" (a router you do not recognise): Gateway-side only, honest message.
     const outUnconfirmed = await removeBeaconFromNetwork({
       ip: '192.168.1.2',
       name: 'office-beacon',
       mode: 'adopt',
       restoreSnapshot: false,
+      online: true,
+      dropOnly: true,
       gatewayIp: '192.168.1.1',
       gatewayMask: '255.255.255.0',
       usedIps: ['192.168.1.2']
@@ -345,6 +367,14 @@ test('removeBeaconFromNetwork removes beacon, triggers leave w/ safe snapshot re
     assert.equal(outUnconfirmed.remoteCleared, false);
     assert.equal(outUnconfirmed.gatewayRemoved, true);
     assert.equal(leaveParams, null, 'no leave call: the node was never signed in');
+    assert.match(outUnconfirmed.message, /keeps its mesh settings/);
+
+    // Offline (Gateway's view): its stale entry is dropped without a sign-in, with the same honest message.
+    removedIp = '';
+    const outOffline = await removeBeaconFromNetwork({ ip: '192.168.1.2', name: 'office-beacon', online: false });
+    assert.equal(outOffline.gatewayRemoved, true);
+    assert.equal(removedIp, '192.168.1.2');
+    assert.match(outOffline.message, /did not leave the mesh/);
 
     // Once confirmed (explicit "use my Gateway password"), the Gateway login signs it in for a clean leave.
     await signInBeaconWithGatewayPassword('192.168.1.2');
@@ -638,4 +668,13 @@ test('removal trusts the beacon\'s own status when a restore cut the leave reply
   assert.equal(await waitForStandalone(stuck, 5, 1), false);
   const down = { call: async () => { throw new Error('unreachable'); } } as unknown as BeaconClient;
   assert.equal(await waitForStandalone(down, 5, 1), false);
+});
+
+test('HW-6 Remove modal: needs-sign-in opens Manage, drop-only is explicit and skips the restore', () => {
+  const m = readFileSync(join(process.cwd(), 'src/components/beacons/BeaconsRemoveModal.svelte'), 'utf8');
+  assert.match(m, /if \(res\.needsSignIn\) \{[\s\S]*?managedBeacon = managedFromNode\(removeTarget, removeTarget\.ip\)/);
+  assert.match(m, /dropOnly: removeDropOnly/);
+  assert.match(m, /restoreSnapshot: removeRestoreSnapshot && !removeDropOnly/);
+  assert.match(m, /online: removeTarget\.online/);
+  assert.match(m, /removeSignedIn = isAgent \|\| !n\.ip \|\| getBeaconAuthState\(n\.ip\)\.authenticated/);
 });

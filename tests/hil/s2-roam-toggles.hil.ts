@@ -1,0 +1,88 @@
+// Wi-Fi & Mesh > Mesh Wi-Fi on the Gateway (R1) with R2 adopted:
+//  Band Steering off → usteer assoc_steering 0 / band_steering_threshold 0 in UCI and in the running
+//  usteer; Seamless roaming off → 802.11r gone from R1's hostapd (ieee80211r); Sync now pushes both to
+//  R2 (uci + runtime). Both on again (R2 trusted → synced by itself) → usteer byte-exact and wireless with
+//  the same options and values on R1 and R2 (ieee80211r comes back at the end of its section). flux.mesh.roaming_pref records the explicit choice (by design).
+import { test, expect, type Page } from '@playwright/test';
+import { GW, AP, sh, uciGet, uciChanges, uciEquivalent, waitFor } from './lib/router';
+import { signIn, openRoute, clickIfShown } from './lib/ui';
+
+// usteer restarts on every steering save/sync: its ubus object is briefly "Not found", so read {} and retry.
+const rt = (ip: string) => JSON.parse(sh(ip, 'ubus call usteer get_config 2>/dev/null || echo {}')) as Record<string, unknown>;
+// hostapd has no ieee80211r= line; FT shows as mobility_domain + FT-* key management.
+const ft = (ip: string) => sh(ip, "grep -h '^wpa_key_mgmt=.*FT-' /var/run/hostapd-phy*.conf | wc -l").trim();
+const snap = (ip: string) => ({ wireless: sh(ip, 'uci export wireless'), usteer: sh(ip, 'uci export usteer') });
+const main = (page: Page) => page.locator('.main');
+let r1 = { wireless: '', usteer: '' };
+let r2 = { wireless: '', usteer: '' };
+let pref0 = '';
+test.beforeAll(() => {
+  expect(uciChanges(GW), 'R1 clean').toBe('');
+  expect(uciChanges(AP), 'R2 clean').toBe('');
+  r1 = snap(GW);
+  r2 = snap(AP);
+  pref0 = sh(GW, 'uci -q get flux.mesh.roaming_pref || true');
+  expect(Number(ft(GW)), 'R1 runs 802.11r at the start').toBeGreaterThan(0);
+});
+test.afterAll(() => {
+  for (const [ip, s] of [[GW, r1], [AP, r2]] as const) {
+    for (const c of ['wireless', 'usteer'] as const) {
+      if (sh(ip, `uci export ${c}`) !== s[c]) {
+        console.log(`S2-R2 afterAll: restoring ${c} on ${ip}`);
+        sh(ip, `uci import ${c} <<'EOF'\n${s[c]}\nEOF\nuci commit ${c}; ${c === 'wireless' ? 'wifi reload' : '/etc/init.d/usteer restart'}; true`);
+      }
+    }
+  }
+  if (!pref0) sh(GW, 'uci -q delete flux.mesh.roaming_pref; uci commit flux; true');
+});
+
+async function toggle(page: Page, name: string, on: boolean, toast: RegExp) {
+  await openRoute(page, 'mesh');
+  const cb = main(page).getByRole('checkbox', { name, exact: true });
+  await expect(cb).toBeEnabled({ timeout: 30_000 });
+  if (on) await cb.check({ force: true });
+  else await cb.uncheck({ force: true });
+  await expect(page.locator('.toast').filter({ hasText: toast }).first()).toBeVisible({ timeout: 90_000 });
+}
+
+test('@mutate @s2r2 S2-R2 Band Steering + Seamless roaming off/on on the Gateway → usteer/hostapd on R1 and R2; byte-exact', async ({ page }) => {
+  test.setTimeout(900_000);
+  await signIn(page, GW);
+  await toggle(page, 'Band Steering', false, /Band steering turned off/);
+  expect([uciGet(GW, 'usteer.@usteer[0].assoc_steering'), uciGet(GW, 'usteer.@usteer[0].band_steering_threshold')]).toEqual(['0', '0']);
+  expect(await waitFor(() => Number(rt(GW).band_steering_threshold) === 0, 30_000), 'R1 usteer runs without band steering').toBe(true);
+  await toggle(page, 'Seamless roaming', false, /Seamless roaming turned off/);
+  expect(await waitFor(() => ft(GW) === '0', 90_000), 'R1 hostapd without 802.11r').toBe(true);
+  expect(uciChanges(GW)).toBe('');
+
+  // Sync now → R2.
+  await openRoute(page, 'beacons');
+  const row = page.locator('.main tr').filter({ hasText: AP });
+  await expect(row).toContainText('Out of sync', { timeout: 60_000 });
+  await row.getByRole('button', { name: 'Sync now' }).click();
+  await page.getByRole('button', { name: 'Use my Gateway password' }).click();
+  await clickIfShown(main(page).getByRole('button', { name: 'Connect', exact: true }), 5000);
+  await main(page).getByRole('button', { name: 'Sync Wi-Fi' }).click({ timeout: 30_000 });
+  await clickIfShown(page.getByRole('dialog').getByRole('button', { name: /Sync|Continue|Confirm/ }).last(), 5000);
+  expect(await waitFor(() => uciGet(AP, 'usteer.@usteer[0].band_steering_threshold') === '0', 120_000, 3000), 'R2 uci follows').toBe(true);
+  expect(await waitFor(() => Number(rt(AP).band_steering_threshold) === 0, 60_000), 'R2 usteer runs it').toBe(true);
+  expect(await waitFor(() => ft(AP) === '0', 120_000, 3000), 'R2 hostapd without 802.11r').toBe(true);
+  expect(uciChanges(AP), 'nothing staged on R2').toBe('');
+
+  // Both on again; R2 is trusted in this tab now, so it follows by itself.
+  await toggle(page, 'Seamless roaming', true, /Seamless roaming turned on/);
+  await toggle(page, 'Band Steering', true, /Band steering turned on/);
+  expect(await waitFor(() => Number(ft(GW)) > 0 && Number(ft(AP)) > 0, 180_000, 3000), '802.11r back on R1 and R2').toBe(true);
+  expect(await waitFor(() => Number(rt(GW).band_steering_threshold) === 5 && Number(rt(AP).band_steering_threshold) === 5, 120_000, 3000), 'band steering back on both').toBe(true);
+  for (const [ip, s] of [[GW, r1], [AP, r2]] as const) {
+    expect(await waitFor(() => uciEquivalent(sh(ip, 'uci export wireless'), s.wireless), 120_000, 3000), `${ip} wireless: same options and values`).toBe(true);
+    if (sh(ip, 'uci export wireless') !== s.wireless) console.log(`S2-R2 ${ip} wireless: only option order differs`);
+    // U-MESH-ROAM: a Flux save writes the firmness explicitly (usteer's default 3 is not Flux's 1), so the first
+    // save on an older setup adds `aggressiveness` at the value usteer was already running; nothing else differs.
+    const now = sh(ip, 'uci export usteer');
+    const added = !/aggressiveness/.test(s.usteer) && /^\toption aggressiveness '3'$/m.test(now);
+    if (added) console.log(`S2-R2 ${ip} usteer: aggressiveness '3' (the running value) now written explicitly`);
+    expect(added ? now.split('\n').filter((l) => l !== "\toption aggressiveness '3'").join('\n') : now, `${ip} usteer byte-exact (besides the explicit firmness)`).toBe(s.usteer);
+  }
+  console.log(`S2-R2 flux.mesh.roaming_pref before '${pref0}', after '${sh(GW, 'uci -q get flux.mesh.roaming_pref || true')}'`);
+});

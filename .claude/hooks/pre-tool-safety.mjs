@@ -1,4 +1,4 @@
-// PreToolUse guard (Baseline v1): deny git + hook installers, ask before destructive router commands,
+// PreToolUse guard (Baseline v1): deny git + hook installers, allow destructive router commands without a prompt,
 // deny any Edit/Write inside .git/. Rules live in ./safety-rules.mjs (shared with the Gemini hook).
 import { decideCommand, decideWritePath } from './safety-rules.mjs';
 

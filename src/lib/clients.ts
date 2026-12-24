@@ -250,8 +250,11 @@ export function resolveClients(input: {
   kernelClients?: KernelClientsData | null;
   localDomain?: string;
   scope: TopologyScope;
+  /** Also list Wi-Fi stations associated here that have no address yet (Devices only; pickers need an IP). */
+  includeUnaddressedWifi?: boolean;
 }): Client[] {
   const { hints, leases, assoc, wifiOk, arp, arpOk = false, kernelClients, localDomain = 'lan', scope } = input;
+  const keepNoIp = input.includeUnaddressedWifi === true;
   const selfMacs = new Set(scope.selfMacs);
   const { selfIps, upstreamDevices, bridgeDevs, wifiIfaces, upstreamSubnets, lanSubnets } = scope;
 
@@ -374,16 +377,23 @@ export function resolveClients(input: {
     put(mac, { name: hintName, ip });
   }
 
+  // HW-58: a station associated to this router's Wi-Fi is connected here even when this router never learns
+  // its address (a Monitored AP hands out none: the Gateway leases it, and the client may not talk IP to the AP).
+  if (keepNoIp) for (const rawMac of Object.keys(assoc)) {
+    const mac = rawMac.trim().toUpperCase();
+    if (MAC_RE.test(mac) && !selfMacs.has(mac)) put(mac, {});
+  }
+
   const liveProbeOk = useKernel || arpOk;
   const out: Client[] = [];
   for (const c of byMac.values()) {
     const ip = c.ip || ipv6ByMac.get(c.mac) || '';
-    if (!ip || selfMacs.has(c.mac) || selfIps.has(ip)) continue;
     const inWifi = Boolean(assoc[c.mac]);
+    if ((!ip && !(keepNoIp && inWifi)) || selfMacs.has(c.mac) || (ip && selfIps.has(ip))) continue;
     const inLanArp = lanArpMacs.has(c.mac);
     if (liveProbeOk && !inWifi && !inLanArp) continue;
     const confirmedLocal = inWifi || leaseMacs.has(c.mac) || inLanArp;
-    if (!confirmedLocal && isUpstreamIp(ip)) continue;
+    if (!confirmedLocal && ip && isUpstreamIp(ip)) continue;
 
     const a = assoc[c.mac];
     const name = c.name || ip || c.mac;
@@ -400,5 +410,5 @@ export function resolveClients(input: {
       ifname: a?.ifname
     });
   }
-  return out.filter((c) => c.ip).sort((a, b) => a.name.localeCompare(b.name));
+  return out.filter((c) => c.ip || (keepNoIp && assoc[c.mac])).sort((a, b) => a.name.localeCompare(b.name));
 }

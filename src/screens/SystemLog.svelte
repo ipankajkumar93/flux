@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tabStrip } from '../lib/tabStrip';
   import { tr } from '../lib/i18n';
   import { copyText } from '../lib/clipboard';
   import { toast } from '../lib/toast';
@@ -124,7 +125,7 @@
   </div>
 </div>
 
-<div class="seg">
+<div class="seg" use:tabStrip>
   <button class:active={tab === 'syslog'} on:click={() => switchTab('syslog')}>{tr('systemLog.systemLog', 'System Log')}</button>
   <button class:active={tab === 'dmesg'} on:click={() => switchTab('dmesg')}>{tr('systemLog.kernelLogDmesg', 'Kernel Log (dmesg)')}</button>
   <button class:active={tab === 'net'} on:click={() => switchTab('net')}>{tr('systemLog.routesArp', 'Routes & ARP')}</button>

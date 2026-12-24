@@ -57,8 +57,8 @@
       <span class="statechip {enabledCount > 0 ? 'st-ok' : 'st-sched'}">
         {guestActiveChip(enabledCount, guests.length)}
       </span>
-      <label class="toggle" aria-label={tr('guestMasterCard.enableAllGuestNetworks', 'Enable all guest networks')}>
-        <input
+      <label class="toggle">
+        <input aria-label={tr('guestMasterCard.enableAllGuestNetworks', 'Enable all guest networks')}
           type="checkbox"
           checked={enabledCount > 0}
           disabled={busy || $session.readOnly}

@@ -36,8 +36,8 @@
       <span class="statechip {cfg.persistFlash ? 'st-sched' : 'st-ok'}">
         {cfg.persistFlash ? tr('monitorSettings.savedToStorage', 'Saved to storage') : tr('monitorSettings.ramOnly', 'RAM-only')}
       </span>
-      <label class="toggle" aria-label={tr('monitorSettings.saveLogsAcrossReboots', 'Save logs across reboots')}>
-        <input type="checkbox" bind:checked={cfg.persistFlash} disabled={$session.readOnly} /><span class="track"
+      <label class="toggle">
+        <input aria-label={tr('monitorSettings.saveLogsAcrossReboots', 'Save logs across reboots')} type="checkbox" bind:checked={cfg.persistFlash} disabled={$session.readOnly} /><span class="track"
         ></span><span class="knob"></span>
       </label>
     </div>
@@ -46,7 +46,7 @@
     <div class="form-row">
       <div class="lbl">
         {tr('monitorSettings.activeConnectivityProbe', 'Active connectivity probe')}<Help
-          text={tr('monitorSettings.pingsAnUpstreamTargetOn', 'Pings an upstream target on a cron schedule to detect ISP outages even when your Ethernet/fiber link stays physically up. Logs state changes only.')}
+          text={tr('monitorSettings.pingsAnUpstreamTargetOn', 'Pings an upstream target on a cron schedule to detect ISP outages even when your Ethernet/fiber link stays physically up. Logs state changes only, and sends the internet alert when Alerts are on.')}
         />
       </div>
       <div class="ctl">
@@ -99,8 +99,8 @@
         />
       </div>
       <div class="ctl">
-        <label class="toggle" aria-label={tr('monitorSettings.enableAutomatedSpeedTestSchedule', 'Enable automated speed test schedule')}>
-          <input
+        <label class="toggle">
+          <input aria-label={tr('monitorSettings.enableAutomatedSpeedTestSchedule', 'Enable automated speed test schedule')}
             type="checkbox"
             checked={cfg.speedCron !== 'off'}
             disabled={$session.readOnly}

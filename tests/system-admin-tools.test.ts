@@ -359,6 +359,8 @@ test('doctor.ts, history.ts, and qr.ts detect CGNAT/RAM/log alerts, vnstat/nlbw 
     const cleanLogFindings = await runChecks();
     assert.equal(cleanLogFindings.find((f) => f.id === 'log')?.severity, 'ok');
 
+    router.stats['/usr/bin/vnstat'] = { type: 'file' }; // HW-44: installed needs the binary
+
     const vn = await loadVnstat();
     assert.equal(vn.installed, true);
     assert.equal(vn.days[0].label, '08/12');

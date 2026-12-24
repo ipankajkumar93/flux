@@ -227,3 +227,38 @@ test('both clients (this router and Beacons) snapshot before apply; Wi-Fi change
   const tx = readFileSync(new URL('../src/lib/uciTx.ts', import.meta.url), 'utf8');
   assert.match(tx, /configs\.includes\('wireless'\) \? APPLY_WINDOW_S\.wireless : APPLY_WINDOW_S\.default/);
 });
+
+// HIL HW-4: Operation Mode -> Wired Access Point deletes the Wi-Fi uplink SSID (wifinet2 -> wwan) on
+// purpose. wwan stays in /etc/config/network but can no longer come up; Keep must not revert for that.
+test('intentFrom: an interface left without any link (no device, no enabled SSID) counts as switched off', () => {
+  const network = {
+    lan: { '.type': 'interface', proto: 'static', device: 'br-lan' },
+    wwan: { '.type': 'interface', proto: 'dhcp' },
+    iot: { '.type': 'interface', proto: 'static' },
+    wg0: { '.type': 'interface', proto: 'wireguard' },
+    legacy: { '.type': 'interface', proto: 'dhcp', ifname: 'eth1' }
+  };
+  const wireless = {
+    radio0: { '.type': 'wifi-device' },
+    radio1: { '.type': 'wifi-device', disabled: '1' },
+    home: { '.type': 'wifi-iface', device: 'radio0', network: 'lan' },
+    iotap: { '.type': 'wifi-iface', device: 'radio0', network: ['iot'] },
+    sta: { '.type': 'wifi-iface', device: 'radio1', network: 'wwan', mode: 'sta' }
+  };
+  const i = intentFrom(wireless, network);
+  assert.deepEqual(i.netOff, ['wwan'], 'wwan only rode on an SSID whose radio is now off');
+  assert.ok(!i.netOff.includes('iot'), 'still attached to an enabled SSID');
+  assert.ok(!i.netOff.includes('wg0'), 'a protocol that makes its own device is never skipped');
+  assert.ok(!i.netOff.includes('legacy'), 'a legacy ifname is its own link');
+
+  const { sta: _gone, ...noSta } = wireless;
+  assert.deepEqual(intentFrom({ ...noSta, radio1: { '.type': 'wifi-device' } }, network).netOff, ['wwan'], 'SSID deleted');
+  assert.deepEqual(intentFrom({ ...wireless, radio1: { '.type': 'wifi-device' } }, network).netOff, [], 'uplink SSID still on');
+  assert.deepEqual(intentFrom(null, network).netOff, [], 'wireless unreadable: nothing is skipped');
+
+  // End to end through evaluateHealth: wwan was up before, is gone after, and the change removed its SSID.
+  const before: ServiceSnapshot = { network: ['lan', 'wwan'] };
+  const after: ServiceSnapshot = { network: ['lan'] };
+  assert.equal(evaluateHealth(['network'], before, after, i)[0].state, 'ok');
+  assert.equal(evaluateHealth(['network'], before, { network: [] }, i)[0].state, 'fail', 'lan must still come back');
+});

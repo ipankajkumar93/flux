@@ -33,15 +33,15 @@
       style="display:grid;gap:10px;margin-bottom:18px;padding:12px 14px;border:1px solid var(--line);border-radius:10px"
     >
       <label class="followlbl">
-        <input type="checkbox" bind:checked={allowLan} disabled={busy || $session.readOnly} />
-        <span>{tr('iotSetup.allowMainLanIotOne', 'Allow Main LAN → IoT (one-way)')}</span>
+        <input type="checkbox" bind:checked={allowLan} disabled={busy || $session.readOnly} aria-labelledby="iot-allow-lan" />
+        <span id="iot-allow-lan">{tr('iotSetup.allowMainLanIotOne', 'Allow Main LAN → IoT (one-way)')}</span>
         <Help
           text={tr('iotSetup.phonesAndHomeHubsOn', 'Phones and home hubs on Main Wi-Fi can talk to IoT devices, while IoT devices still cannot initiate connections back to Main LAN.')}
         />
       </label>
       <label class="followlbl">
-        <input type="checkbox" bind:checked={allowWan} disabled={busy || $session.readOnly} />
-        <span>{tr('iotSetup.allowInternetAccessUncheckFor', 'Allow Internet access (uncheck for Local-Only cameras/sensors)')}</span>
+        <input type="checkbox" bind:checked={allowWan} disabled={busy || $session.readOnly} aria-labelledby="iot-allow-wan" />
+        <span id="iot-allow-wan">{tr('iotSetup.allowInternetAccessUncheckFor', 'Allow Internet access (uncheck for Local-Only cameras/sensors)')}</span>
         <Help
           text={tr('iotSetup.mostCloudSmartPlugsNeed', 'Most cloud smart plugs need internet. Uncheck if your IoT devices should only work locally without cloud access.')}
         />

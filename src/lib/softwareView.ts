@@ -43,6 +43,14 @@ export function orderTargetsBeaconsFirst(targets: FleetRouterUpdateStatus[]): Fl
 /** Routers that need a sign-in before they can be updated. */
 export const needsSignIn = (r: FleetRouterUpdateStatus) => r.role !== 'gateway' && !r.authenticated;
 
+/**
+ * Routers the sign-in dialog signs in (HW-31): the unsigned update targets plus the router whose own
+ * "Sign in" button opened it, even when that router has nothing to update. Each address once.
+ */
+export function signInIpsFor(targets: FleetRouterUpdateStatus[], alsoSignIn: FleetRouterUpdateStatus[] = []): string[] {
+  return [...new Set([...targets, ...alsoSignIn].filter(needsSignIn).map((r) => r.ip))];
+}
+
 /** The user's own ticks and unticks, by router address; untouched routers follow the default. */
 export type SelectionChoices = Record<string, boolean>;
 

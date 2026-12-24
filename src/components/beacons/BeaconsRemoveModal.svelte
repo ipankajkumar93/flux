@@ -16,7 +16,7 @@
   import { toast } from '../../lib/toast';
   import { errorText } from '../../lib/errors';
   import { call } from '../../lib/ubus';
-  import type { MeshNode, MeshStatus } from '../../lib/beaconsView';
+  import { managedFromNode, type MeshNode, type MeshStatus } from '../../lib/beaconsView';
 
   interface Props {
     removeTarget: MeshNode | null;
@@ -51,12 +51,17 @@
     controls: null
   });
   let removeAlsoLimits = $state(false);
+  /** Not signed in to the target in this tab: it can only leave after a sign-in (HIL HW-6). */
+  let removeSignedIn = $state(true);
+  let removeDropOnly = $state(false);
   let removeLimitCount = $derived(limitedDeviceCount(removeLimits.controls ?? undefined));
 
   export function openRemoveModal(n: MeshNode) {
     removeTarget = n;
     removeRestoreSnapshot = false;
     removeAlsoLimits = false;
+    removeDropOnly = false;
+    removeSignedIn = isAgent || !n.ip || getBeaconAuthState(n.ip).authenticated;
     removeLimits = { state: 'none', controls: null };
     if (!isAgent && n.ip) void loadRemoveLimits(n.ip);
   }
@@ -101,11 +106,20 @@
         ip: removeTarget.ip,
         ...(removeTarget.name !== undefined ? { name: removeTarget.name } : {}),
         ...(removeTarget.mode !== undefined ? { mode: removeTarget.mode } : {}),
-        restoreSnapshot: removeRestoreSnapshot,
+        restoreSnapshot: removeRestoreSnapshot && !removeDropOnly,
+        ...(removeTarget.online !== undefined ? { online: removeTarget.online } : {}),
+        dropOnly: removeDropOnly,
         gatewayIp: apState?.lanIp || '',
         gatewayMask: apState?.lanNetmask || DEFAULT_NETMASK,
         usedIps: meshNodes.map((x) => x.ip || '').filter(Boolean)
       });
+      if (res.needsSignIn) {
+        // Nothing changed: open Manage (its sign-in panel), then the admin removes it again.
+        toast(res.message, 'info', 8000);
+        managedBeacon = managedFromNode(removeTarget, removeTarget.ip);
+        removeTarget = null;
+        return;
+      }
       toast(res.message, res.gatewayRemoved ? (res.remoteCleared ? 'success' : 'info') : 'error');
       if (managedBeacon?.ip === removeTarget.ip && res.gatewayRemoved) managedBeacon = null;
       removeTarget = null;
@@ -168,7 +182,16 @@
         <span>{tr('beaconsRemoveModal.alsoDeleteTheseLimitsThose', 'Also delete these limits (those devices get unrestricted internet again)')}</span>
       </label>
     {/if}
-    {#if isAgent ? meshStatus?.mode !== 'monitor' : removeTarget.mode !== 'monitor'}
+    {#if !removeSignedIn && removeTarget.online !== false}
+      <p class="hint" style="margin:0 0 8px">
+        {tr('beaconsRemoveModal.notSignedInLeave', 'You are not signed in to this router, so Remove first opens its sign-in. It can only leave the mesh (and restore its backup) once you are signed in.')}
+      </p>
+      <label class="followlbl" style="display:flex;align-items:flex-start;gap:8px;font-size:13.5px;margin-bottom:12px">
+        <input type="checkbox" bind:checked={removeDropOnly} style="margin-top:3px" />
+        <span>{tr('beaconsRemoveModal.dropOnlyLabel', "Only drop it from this list, without signing in (for a router you don't recognise). It keeps its mesh settings.")}</span>
+      </label>
+    {/if}
+    {#if (isAgent ? meshStatus?.mode !== 'monitor' : removeTarget.mode !== 'monitor') && !removeDropOnly}
       <label class="followlbl" style="display:flex;align-items:flex-start;gap:8px;font-size:13.5px">
         <input type="checkbox" bind:checked={removeRestoreSnapshot} style="margin-top:3px" />
         <span>{LEAVE_NETWORK.restoreLabel}</span>

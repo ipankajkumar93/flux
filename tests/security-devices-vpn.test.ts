@@ -137,6 +137,7 @@ test('parental.ts supports pause, daytime schedule, and overnight split schedule
 
 test('protection.ts reads adblock/banip/AdGuard Home and manages allow/block lists', async () => {
   const router = createMockRouter({
+    stats: { '/usr/bin/adblock.sh': { type: 'file' }, '/usr/bin/banip-service.sh': { type: 'file' }, '/usr/bin/AdGuardHome': { type: 'file' } }, // HW-40: packages installed
     uci: {
       adblock: { global: { '.type': 'adblock', adb_enabled: '1' } },
       adguardhome: { config: { '.type': 'adguardhome', enabled: '1' } }
@@ -172,6 +173,7 @@ test('wgKeys + vpn.ts generate RFC7748 keys, manage WG server/client/peers, Open
   assert.notEqual(kp.privateKey, kp.publicKey);
 
   const router = createMockRouter({
+    stats: { '/lib/netifd/proto/wireguard.sh': { type: 'file' }, '/etc/init.d/pbr': { type: 'file' } }, // HW-33: WireGuard installed; U-PKG: pbr installed
     uci: {
       network: {},
       firewall: {
@@ -231,9 +233,10 @@ test('wgKeys + vpn.ts generate RFC7748 keys, manage WG server/client/peers, Open
 
 test('tailscale.ts parses status JSON, handles needslogin URL, and surfaces ACL/missing errors', async () => {
   const router = createMockRouter({
+    stats: { '/usr/sbin/tailscale': { type: 'file' } }, // U-PKG: the CLI is exec'd by its absolute path
     execHandlers: [
       {
-        match: (c, a) => c === 'tailscale' && a[0] === 'status',
+        match: (c, a) => c === '/usr/sbin/tailscale' && a[0] === 'status',
         reply: () => ({
           code: 0,
           stdout: JSON.stringify({
@@ -245,11 +248,11 @@ test('tailscale.ts parses status JSON, handles needslogin URL, and surfaces ACL/
         })
       },
       {
-        match: (c, a) => c === 'tailscale' && a[0] === 'up',
+        match: (c, a) => c === '/usr/sbin/tailscale' && a[0] === 'up',
         reply: () => ({ code: 1, stdout: '', stderr: 'To authenticate, visit:\nhttps://login.tailscale.com/a/abc123\n' })
       },
       {
-        match: (c, a) => c === 'tailscale' && a[0] === 'down',
+        match: (c, a) => c === '/usr/sbin/tailscale' && a[0] === 'down',
         reply: () => ({ code: 0, stdout: '' })
       }
     ]

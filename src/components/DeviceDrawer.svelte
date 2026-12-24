@@ -9,6 +9,7 @@
   import DrawerBandwidth from './drawer/DrawerBandwidth.svelte';
   import DrawerParental from './drawer/DrawerParental.svelte';
   import DrawerActions from './drawer/DrawerActions.svelte';
+  import { monitoredDhcpOff, parentalChangeAllowed } from '../lib/meshMembership';
   import { inspectedDeviceMac, parentalTarget, bumpDeviceConfig, go, session } from '../lib/stores';
   import {
     loadDevices,
@@ -238,7 +239,7 @@
   }
 
   function doSaveBw(): Promise<boolean> {
-    if (!row) return Promise.resolve(false);
+    if (!row || !parentalChangeAllowed($monitoredDhcpOff, bw.enabled)) return Promise.resolve(false);
     const chk = bwSaveCheck(bw, row);
     if (!chk.ok) {
       toast(chk.error, 'error');
@@ -265,7 +266,8 @@
   }
 
   function doPauseParental() {
-    if (!row) return;
+    // HW-57: DrawerActions disables Pause on a Monitored AP with DHCP off; never write one here either.
+    if (!row || $monitoredDhcpOff) return;
     const { mac, name } = row;
     const ids = pRule?.pauseIds ?? [];
     void runChange(
@@ -288,7 +290,7 @@
   }
 
   function doSaveParental(): Promise<boolean> {
-    if (!row) return Promise.resolve(false);
+    if (!row || !parentalChangeAllowed($monitoredDhcpOff, pd.enabled)) return Promise.resolve(false);
     const { mac, name } = row;
     const plan = parentalPlan(pd, pRule);
     if (plan.kind === 'error') {
@@ -317,6 +319,7 @@
     if (!row) return;
     const { mac, name } = row;
     const next = !limits.blocked;
+    if (!parentalChangeAllowed($monitoredDhcpOff, next)) return;
     const blockId = limits.blockId;
     void runChange(
       (c) => setBlocked(mac, name, next, blockId, c),

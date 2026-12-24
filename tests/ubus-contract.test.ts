@@ -15,7 +15,7 @@ import {
 import { WIFI_ENC_LABELS } from '../src/lib/segmentsModel';
 import { wifiQrPayload } from '../src/lib/qr';
 import { loadRules } from '../src/lib/firewall';
-import { parseDdnsServiceList } from '../src/lib/ddns';
+import { providersFromFiles } from '../src/lib/ddns';
 import { parseLedTriggers, loadLeds } from '../src/lib/system';
 import { loadQos } from '../src/lib/qos';
 import { startRollbackConfirm, keepChanges, revertChanges, confirmState } from '../src/lib/confirm';
@@ -215,7 +215,7 @@ test('rollback confirm lifecycle & sequential callback safety', async () => {
 });
 
 test('LuCI master-data parsers and dynamic loaders (DDNS, htmodes, LEDs, QoS, Bridges)', async () => {
-  const providers = parseDdnsServiceList('# comment\n"duckdns.org"\ncustom.dyndns.tld\nduckdns.org\n');
+  const providers = providersFromFiles(['duckdns.org.json', 'custom.dyndns.tld.json', 'duckdns.org.json', 'README', 'bad name.json']);
   assert.deepEqual(providers.map((p) => p.value), ['custom.dyndns.tld', 'duckdns.org']);
   assert.equal(providers[0].label, 'custom.dyndns.tld');
   assert.equal(providers[1].label, 'DuckDNS (duckdns.org)');
@@ -251,6 +251,8 @@ test('LuCI master-data parsers and dynamic loaders (DDNS, htmodes, LEDs, QoS, Br
         wg0: { up: true, statistics: {} }
       };
     }
+    // HW-36: sqm-scripts installed (its runner exists).
+    if (obj === 'file' && method === 'stat' && params.path === '/usr/lib/sqm/run.sh') return { path: params.path, type: 'file' };
     if (obj === 'uci' && method === 'get' && params.config === 'sqm') {
       return {
         values: {

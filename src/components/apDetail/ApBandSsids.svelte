@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tabStrip } from '../../lib/tabStrip';
   import { tr } from '../../lib/i18n';
   // Beacon radio panel → this band's SSIDs: the add form (Monitored AP) and each SSID's name, security and network.
   import Help from '../Help.svelte';
@@ -129,7 +130,7 @@
   <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line-soft)">
     <!-- Same layout as Main Wi-Fi: network tabs + "Add SSID" here, Delete in the footer. -->
     <div class="ssid-subtabs-wrap" style="margin-bottom:6px">
-      <div class="seg" role="tablist" aria-label={tr('apBandSsids.wiFiNetworksSsids', 'Wi-Fi networks (SSIDs)')} style="margin:0">
+      <div class="seg" use:tabStrip role="tablist" aria-label={tr('apBandSsids.wiFiNetworksSsids', 'Wi-Fi networks (SSIDs)')} style="margin:0">
         {#each rr.ssids as ssItem, sIdx (sIdx)}
           <button
             type="button"
@@ -151,9 +152,9 @@
     {#if ss}
       {@const st = pwStrength(ss.key)}
       <div class="form-row">
-        <label class="lbl" for="ap-ssid">
-          {tr('extend.hiddenNamePh', 'Network name (SSID)')}<Help text={tr('apBandSsids.theWiFiNameDevices', 'The Wi-Fi name devices see when scanning (1–32 bytes).')} />
-        </label>
+        <div class="lbl">
+          <label for="ap-ssid">{tr('extend.hiddenNamePh', 'Network name (SSID)')}</label><Help text={tr('apBandSsids.theWiFiNameDevices', 'The Wi-Fi name devices see when scanning (1–32 bytes).')} />
+        </div>
         <div class="ctl">
           <input
             id="ap-ssid"
@@ -201,9 +202,9 @@
         </div>
       </div>
       <div class="form-row">
-        <label class="lbl" for="ap-enc">
-          {tr('common.security', 'Security')}<Help text={tr('apBandSsids.wpa3IsStrongestWpa2Wpa3', 'WPA3 is strongest; WPA2/WPA3 keeps older devices working.')} />
-        </label>
+        <div class="lbl">
+          <label for="ap-enc">{tr('common.security', 'Security')}</label><Help text={tr('apBandSsids.wpa3IsStrongestWpa2Wpa3', 'WPA3 is strongest; WPA2/WPA3 keeps older devices working.')} />
+        </div>
         <div class="ctl">
           <select id="ap-enc" bind:value={ss.encryption} disabled={$session.readOnly}>
             {#each bandEncOptions(rr.band, ss.encryption) as o (o.v)}<option value={o.v}>{o.label}</option>{/each}

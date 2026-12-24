@@ -8,6 +8,8 @@ import { toast } from './toast';
 import { ask } from './ask';
 import { LEAVE_NETWORK } from './leaveNetwork';
 import { go, theme } from './stores';
+import { autoSyncGatewayMesh } from './wirelessRun';
+import { fixGatewayRoamingHealth, readGatewayRoamingHealth, type FixExecutionResult, type GatewayRoamingHealth } from './audit';
 import { get } from 'svelte/store';
 
 export const PLUGIN_API_VERSION = '1';
@@ -49,6 +51,18 @@ export interface PluginAPI {
   navigate: (id: string) => void;
   /** Current theme, for plugins that draw their own charts. */
   getTheme: () => 'light' | 'dark';
+  /**
+   * Mesh helpers. Added in API v1 (backwards-compatible): feature-detect before use.
+   * `syncAdopted` pushes the Gateway's Wi-Fi profile (incl. roaming/steering) to the signed-in
+   * Adopted APs and reports the result itself, like a kept Main Wi-Fi change (HIL HW-5).
+   */
+  mesh: {
+    syncAdopted: () => Promise<void>;
+    /** Roaming health of this Gateway (null on an AP): see src/lib/roamingHealth.ts. */
+    roamingHealth: () => Promise<GatewayRoamingHealth | null>;
+    /** Fix the given (or all fixable) roaming findings: apply-with-rollback, then sync the Adopted APs. */
+    fixRoaming: (h: GatewayRoamingHealth, ids?: string[]) => Promise<FixExecutionResult>;
+  };
 }
 
 export function makeApi(): PluginAPI {
@@ -67,6 +81,11 @@ export function makeApi(): PluginAPI {
     ask,
     copy: { leaveNetwork: LEAVE_NETWORK },
     navigate: go,
-    getTheme: () => get(theme)
+    getTheme: () => get(theme),
+    mesh: {
+      syncAdopted: () => autoSyncGatewayMesh(),
+      roamingHealth: () => readGatewayRoamingHealth(),
+      fixRoaming: (h, ids) => fixGatewayRoamingHealth(h, ids)
+    }
   };
 }

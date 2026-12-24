@@ -7,6 +7,7 @@
 import { tr } from './i18n';
 import { uciAdd, uciSet, uciDelete } from './ubus';
 import { RcList, callChecked, getUciConfig, type UciSection } from './schemas';
+import { statExists } from './capabilities';
 import { execOk } from './exec';
 import { isNotPresent } from './errors';
 import { applyWithVerifiedConfirm } from './confirm';
@@ -60,19 +61,38 @@ function collectQosDevices(wanDevice: string, current: string, liveNames: string
   return Array.from(seen);
 }
 
+/**
+ * HW-35 (VERIFIED 25.12.7): sqm's init script is procd but starts no instance, so `rc list` always says
+ * running:false while it shapes. sqm-scripts keeps /var/run/sqm/<iface>.state for each shaped
+ * interface (removed on stop): that file is the real "running" signal.
+ */
+export const sqmStateFile = (iface: string): string => `/var/run/sqm/${iface}.state`;
+
+/** HW-36: shipped by sqm-scripts and removed with it (VERIFIED `apk info -L`); apk keeps a changed /etc/config/sqm. */
+export const SQM_RUNNER = '/usr/lib/sqm/run.sh';
+
+async function sqmShaping(iface: string): Promise<boolean> {
+  if (!/^[A-Za-z0-9._@-]{1,32}$/.test(iface)) return false;
+  return statExists([sqmStateFile(iface)]);
+}
+
 export async function loadQos(): Promise<QosState> {
   const [wanDevice, devList, rcList] = await Promise.all([
     getWan().then((w) => w.device || '').catch(() => ''),
     getDevices().then((ds) => ds.map((d) => d.name)).catch(() => [] as string[]),
     callChecked(RcList, 'rc', 'list', {}).catch(() => null)
   ]);
-  const running = Boolean(rcList?.sqm?.running);
+  const rcRunning = Boolean(rcList?.sqm?.running);
 
-  let values: Record<string, UciSection>;
+  let values: Record<string, UciSection> | null;
   try {
     values = await getUciConfig('sqm');
   } catch (e) {
     if (!isNotPresent(e)) throw e; // a failed read is an error (Retry), not "not installed" (U-X5)
+    values = null;
+  }
+  // HW-36: a config left behind after removing sqm-scripts is not an installed shaper.
+  if (!values || !(await statExists([SQM_RUNNER]))) {
     return {
       installed: false,
       running: false,
@@ -90,7 +110,7 @@ export async function loadQos(): Promise<QosState> {
     const iface = text(s.interface) || wanDevice;
     return {
       installed: true,
-      running,
+      running: rcRunning || (text(s.enabled) === '1' && (await sqmShaping(iface))),
       wanDevice,
       devices: collectQosDevices(wanDevice, iface, devList),
       queue: {
@@ -108,7 +128,7 @@ export async function loadQos(): Promise<QosState> {
   // sqm installed but no queue configured yet.
   return {
     installed: true,
-    running,
+    running: rcRunning,
     wanDevice,
     devices: collectQosDevices(wanDevice, wanDevice, devList),
     queue: {

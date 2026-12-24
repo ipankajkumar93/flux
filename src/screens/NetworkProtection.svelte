@@ -43,14 +43,14 @@
     const prev = f.enabled;
     f.enabled = on; features = features;
     try { await setFeature(f, on); toast((on ? 'Turned on: ' : 'Turned off: ') + f.label); }
-    catch { f.enabled = prev; features = features; toast(tr('networkProtection.couldNotChangeSetting', 'Could not change setting'), 'error'); }
+    catch (e) { f.enabled = prev; features = features; toast((e instanceof Error && e.message) || tr('networkProtection.couldNotChangeSetting', 'Could not change setting'), 'error'); }
     finally { busy = false; }
   }
 
   async function reload(id: 'adblock' | 'banip') {
     busy = true;
     try { await refreshProtection(id); toast(tr('networkProtection.refreshingLists', 'Refreshing {id} lists…', { id })); }
-    catch { toast(tr('networkProtection.couldNotRefreshLists', 'Could not refresh lists'), 'error'); }
+    catch (e) { toast((e instanceof Error && e.message) || tr('networkProtection.couldNotRefreshLists', 'Could not refresh lists'), 'error'); }
     finally { busy = false; }
   }
 

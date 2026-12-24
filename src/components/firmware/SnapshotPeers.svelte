@@ -14,8 +14,11 @@
     exchangeWithAdoptedAps,
     getPeerCopy,
     listPeerCopies,
+    macFromTag,
+    peerChoices,
+    routerMacTag,
     type ImportedSnapshot,
-    type PeerCopy,
+    type PeerChoice,
     type PeerOutcome
   } from '../../lib/snapshotCopies';
   import ApLoginForm from '../apDetail/ApLoginForm.svelte';
@@ -32,7 +35,8 @@
   let busy = $state(false);
   let peerIp = $state('');
   let peerUser = $state('root');
-  let peerCopies = $state<PeerCopy[] | null>(null);
+  /** Copies on the peer, this router's own first (HW-52: matched by MAC, not by name). */
+  let peerCopies = $state<PeerChoice[] | null>(null);
   let peerErr = $state('');
   let signingIn = $state(false);
 
@@ -48,7 +52,12 @@
     busy = true;
     try {
       const self = await loadSystem();
-      rows = await exchangeWithAdoptedAps(adopted, self.hostname);
+      // Re-read the targets: an AP signed in on this page after it opened (Show copies) counts now (HIL FB2c).
+      targets = await meshTargets().catch(() => targets);
+      rows = await exchangeWithAdoptedAps(
+        targets.filter((t) => t.kind === 'adopt'),
+        self.hostname
+      );
       toast(
         rows.every((r) => r.ok)
           ? tr('firmware.peerDone', 'Snapshots exchanged with every access point.')
@@ -73,7 +82,8 @@
     }
     busy = true;
     try {
-      peerCopies = await listPeerCopies(getBeaconClient(ip));
+      const [copies, ownTag] = await Promise.all([listPeerCopies(getBeaconClient(ip)), routerMacTag()]);
+      peerCopies = peerChoices(copies, ownTag);
     } catch (e) {
       peerErr = errorText(e, tr('firmware.peerListFailed', 'Could not read the copies on that router.'));
     } finally {
@@ -81,11 +91,11 @@
     }
   }
 
-  async function restore(p: PeerCopy) {
+  async function restore(p: PeerChoice) {
     busy = true;
     try {
       onRead(
-        await getPeerCopy(p.from, getBeaconClient(peerIp.trim())),
+        await getPeerCopy(p.key, getBeaconClient(peerIp.trim())),
         tr('firmware.peerOrigin', 'router {ip}', { ip: peerIp.trim() })
       );
     } catch (e) {
@@ -169,9 +179,23 @@
         <p class="hint">{tr('firmware.peerNone', 'That router holds no copies yet.')}</p>
       {:else}
         <ul class="sc-list">
-          {#each peerCopies as p (p.from)}
+          {#each peerCopies as p (p.key)}
             <li>
-              <span><b>{p.from}</b> · {p.model || '—'} · {new Date(p.ts * 1000).toLocaleString()}</span>
+              <span>
+                <b>{p.from}</b>
+                {#if p.mac}<span class="mono hint">{macFromTag(p.mac)}</span>{/if}
+                · {p.model || '—'} · {new Date(p.ts * 1000).toLocaleString()}
+                {#if p.match === 'own'}
+                  <span class="statechip st-ok">{tr('firmware.peerOwn', 'This router')}</span>
+                {:else if p.match === 'nameOnly'}
+                  <span class="peer-caution">{tr(
+                      'firmware.peerNameOnly',
+                      'Matched by name only. Check that this copy is from this router before restoring.'
+                    )}</span>
+                {:else}
+                  <span class="peer-caution">{tr('firmware.peerOther', 'From another router.')}</span>
+                {/if}
+              </span>
               <button class="btn sm" type="button" disabled={busy} onclick={() => restore(p)}>
                 {tr('firmware.previewRestore', 'Restore…')}
               </button>
@@ -182,3 +206,12 @@
     {/if}
   {/if}
 </section>
+
+<style>
+  /* HW-52: a copy not proven to be this router's says so under its line. */
+  .peer-caution {
+    display: block;
+    color: var(--warn-text);
+    font-size: 12.5px;
+  }
+</style>

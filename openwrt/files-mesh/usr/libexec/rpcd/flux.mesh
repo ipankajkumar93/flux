@@ -81,6 +81,14 @@ _daemon_active() {
 	return 1
 }
 
+# HW-30: after a Wi-Fi reload, an AP next to a Wi-Fi uplink on the same radio can stay off the air
+# (25.12.7, VERIFIED). The core helper watches for it (dark twice, 8 s apart) and restarts that radio.
+# Detached: rpcd waits for our stdout.
+_wifi_reload() {
+	wifi reload >/dev/null 2>&1 || ubus call network reload >/dev/null 2>&1 || true
+	[ -x /usr/libexec/flux/ap-revive.uc ] && ( ucode /usr/libexec/flux/ap-revive.uc watch ) >/dev/null 2>&1 </dev/null &
+}
+
 _wifi_devices() {
 	uci -q show wireless 2>/dev/null | sed -n 's/^wireless\.\([^.]*\)=wifi-device/\1/p'
 }
@@ -151,7 +159,7 @@ _clear_mesh_roaming() {
 		done
 		if [ "$changed" = "1" ]; then
 			uci -q commit wireless
-			wifi reload >/dev/null 2>&1 || ubus call network reload >/dev/null 2>&1 || true
+			_wifi_reload
 		fi
 	fi
 	if [ -x /etc/init.d/usteer ]; then
@@ -218,7 +226,8 @@ _apply_roaming() {
 			fi
 			uci -q set wireless.$s.mobility_domain='4f57'
 			uci -q set wireless.$s.ft_over_ds='0'
-			uci -q set wireless.$s.ft_psk_generate_local='1'
+			# U-FT-KEYHOLDER: never written; netifd picks it per security type (WPA3 needs 0 + shared key holders).
+			uci -q delete wireless.$s.ft_psk_generate_local 2>/dev/null || true
 		else
 			uci -q delete wireless.$s.ieee80211r 2>/dev/null
 			if [ "$keep_kv" = "0" ]; then
@@ -234,7 +243,7 @@ _apply_roaming() {
 	done
 	if [ "$changed" = "1" ]; then
 		uci -q commit wireless
-		wifi reload >/dev/null 2>&1 || ubus call network reload >/dev/null 2>&1
+		_wifi_reload
 	fi
 }
 
@@ -379,6 +388,34 @@ _main_wifi_json() {
 		};
 		let ssids = collect(false);
 		if (!length(ssids)) ssids = collect(true);
+		// HIL HW-5: the roaming/steering settings travel with the profile (usteer only), normalised like
+		// the Mesh page: band steering on/off and the roaming assistant level (off, -70, -75, -80 dBm).
+		let steering = null;
+		for (let k, s in (c.get_all("usteer") || {})) {
+			if (type(s) != "object" || s[".type"] != "usteer") continue;
+			let n = +(s.min_snr != null ? s.min_snr : (s.roam_trigger_snr != null ? s.roam_trigger_snr : "0"));
+			let whole = (v) => (v != null && match("" + v, /^-?[0-9]{1,4}$/)) ? +v : null;
+			let bandOn = +(s.load_balancing_threshold || 0) > 0 && +(s.band_steering_threshold || 0) > 0;
+			let aggr = whole(s.aggressiveness);
+			if (aggr == null) {
+				// Older setups (no aggressiveness written yet): same object, so the same revision, as before.
+				steering = {
+					band_steering: bandOn,
+					roam_assist: n < 0 ? (n <= -78 ? "-80" : (n <= -73 ? "-75" : "-70")) : "off"
+				};
+			} else {
+				// U-MESH-ROAM: exact values + tuning (same shape and key order as meshCrypto.ts steeringFromUsteer).
+				let ex = whole(s.min_snr != null ? s.min_snr : s.roam_trigger_snr);
+				let diff = whole(s.signal_diff_threshold);
+				let bmin = whole(s.band_steering_min_snr);
+				steering = {
+					band_steering: bandOn && whole(s.band_steering_interval) !== 0,
+					roam_assist: (ex != null && ex < 0) ? ("" + ex) : "off",
+					tune: { diff: (diff != null && diff > 0) ? diff : 0, band_min: bmin != null ? bmin : -65, aggr: aggr }
+				};
+			}
+			break;
+		}
 		let norm = map(ssids, (s) => ({
 			band: "" + (s.band || ""),
 			ssid: s.ssid,
@@ -389,8 +426,12 @@ _main_wifi_json() {
 			roaming: s.roaming && s.enc != "none" && s.enc != "owe"
 		}));
 		norm = sort(norm, (a, b) => (a.band + a.ssid + a.enc) < (b.band + b.ssid + b.enc) ? -1 : ((a.band + a.ssid + a.enc) > (b.band + b.ssid + b.enc) ? 1 : 0));
-		let profile_rev = substr(sha256(sprintf("%J", { country: country, ssids: norm })), 0, 12);
-		print(sprintf("%J", { country: country, ssids: ssids, profile_rev: profile_rev }));
+		let revSrc = { country: country, ssids: norm };
+		if (steering) revSrc.steering = steering;
+		let profile_rev = substr(sha256(sprintf("%J", revSrc)), 0, 12);
+		let out = { country: country, ssids: ssids, profile_rev: profile_rev };
+		if (steering) out.steering = steering;
+		print(sprintf("%J", out));
 	' 2>/dev/null || printf '{"country":"","ssids":[],"profile_rev":""}'
 }
 
@@ -403,9 +444,19 @@ _sync_ntp_and_tz() {
 	[ -n "$ntp_sec" ] || ntp_sec="ntp"
 
 	if [ -n "$gw_ip" ]; then
+		cur_srv="$(uci -q get system.$ntp_sec.server 2>/dev/null)"
+		# HIL HW-11: remember the router's own NTP setup once, so leaving the mesh gives it back.
+		if [ "$(uci -q get $CFG.mesh.ntp_saved 2>/dev/null)" != "1" ]; then
+			uci -q set $CFG.mesh.ntp_saved='1'
+			uci -q set $CFG.mesh.ntp_gw="$gw_ip"
+			uci -q set $CFG.mesh.ntp_sec="$ntp_sec"
+			uci -q set $CFG.mesh.ntp_had_sec="$(uci -q get system.$ntp_sec >/dev/null 2>&1 && echo 1 || echo 0)"
+			uci -q set $CFG.mesh.ntp_was_enabled="$(uci -q get system.$ntp_sec.enabled 2>/dev/null)"
+			uci -q set $CFG.mesh.ntp_was_servers="$cur_srv"
+			uci -q commit $CFG
+		fi
 		uci -q set system.$ntp_sec=timeserver
 		uci -q set system.$ntp_sec.enabled='1'
-		cur_srv="$(uci -q get system.$ntp_sec.server 2>/dev/null)"
 		uci -q delete system.$ntp_sec.server 2>/dev/null || true
 		uci -q add_list system.$ntp_sec.server="$gw_ip"
 		for s in $cur_srv; do
@@ -441,7 +492,24 @@ _apply_country_only() {
 	done
 	if [ "$changed" = "1" ]; then
 		uci -q commit wireless
-		wifi reload >/dev/null 2>&1 || ubus call network reload >/dev/null 2>&1
+		_wifi_reload
+	fi
+}
+
+# Monitored AP (HIL HW-8): it keeps its own Wi-Fi, so never overwrite or clear a country the owner set
+# (a different country can move channels or stop a radio). Only a radio with no country gets the Gateway's.
+_fill_missing_country() {
+	local country="$1" d changed=0
+	[ -n "$country" ] || return 0
+	for d in $(_wifi_devices); do
+		if [ -z "$(uci -q get wireless.$d.country 2>/dev/null)" ]; then
+			uci -q set wireless.$d.country="$country"
+			changed=1
+		fi
+	done
+	if [ "$changed" = "1" ]; then
+		uci -q commit wireless
+		_wifi_reload
 	fi
 }
 
@@ -497,7 +565,7 @@ _match_wifi_profile() {
 		for (let k, s in w) {
 			if (type(s) != "object" || s[".type"] != "wifi-device") continue;
 			push(radios, { id: k, band: inferBand(s, wst[k]) });
-			c.set("wireless", k, "disabled", "0");
+			c.delete("wireless", k, "disabled"); // HW-28/55: a radio on = no disabled option (as LuCI), never a 0
 			if (country) c.set("wireless", k, "country", uc(country));
 			else c.delete("wireless", k, "country");
 		}
@@ -553,9 +621,10 @@ _match_wifi_profile() {
 				c.set("wireless", targetSec, "network", "lan");
 				c.set("wireless", targetSec, "ssid", spec.ssid);
 				c.set("wireless", targetSec, "encryption", enc);
-				c.set("wireless", targetSec, "disabled", "0");
-				c.set("wireless", targetSec, "hidden", spec.hidden ? "1" : "0");
-				c.set("wireless", targetSec, "isolate", spec.isolate ? "1" : "0");
+				// HW-55: default-off flags are written only when on; off = option removed (never a written 0).
+				c.delete("wireless", targetSec, "disabled");
+				if (spec.hidden) c.set("wireless", targetSec, "hidden", "1"); else c.delete("wireless", targetSec, "hidden");
+				if (spec.isolate) c.set("wireless", targetSec, "isolate", "1"); else c.delete("wireless", targetSec, "isolate");
 				if (isOpen) {
 					c.delete("wireless", targetSec, "key");
 					c.set("wireless", targetSec, "ieee80211r", "0");
@@ -567,7 +636,8 @@ _match_wifi_profile() {
 					if (roamOn) {
 						c.set("wireless", targetSec, "mobility_domain", "4f57");
 						c.set("wireless", targetSec, "ft_over_ds", "0");
-						c.set("wireless", targetSec, "ft_psk_generate_local", "1");
+						// U-FT-KEYHOLDER: left to netifd, per security type (a written 1 breaks FT-SAE between routers).
+						c.delete("wireless", targetSec, "ft_psk_generate_local");
 					}
 					c.set("wireless", targetSec, "ieee80211k", "1");
 					if (hasWnm) {
@@ -586,8 +656,80 @@ _match_wifi_profile() {
 		}
 		c.commit("wireless");
 	' 2>/dev/null
-	wifi reload >/dev/null 2>&1 || ubus call network reload >/dev/null 2>&1
+	_wifi_reload
+	_apply_payload_steering "$payload_json"
 	_reload_steering
+}
+
+# HIL HW-5: apply the Gateway's steering carried in a Wi-Fi profile (band steering + roaming assistant),
+# with the same usteer values the Mesh page writes. Absent or not one of the known levels: left as is.
+_apply_payload_steering() {
+	local st bs ra sec scan trig min kick tdiff tband taggr
+	[ -x /etc/init.d/usteer ] || return 0
+	# Prints "<band 0|1> <assist> [<diff> <band_min> <aggr>]"; every field is validated in ucode, again below.
+	st="$(printf '%s' "$1" | ucode -e '
+		import { stdin } from "fs";
+		let p = json(stdin.read("all") || "{}"), s = p.steering;
+		if (type(s) != "object") exit(0);
+		let whole = (v, lo, hi) => (type(v) == "int" && v >= lo && v <= hi) ? v : null;
+		let ra = "" + s.roam_assist;
+		if (ra != "off" && !match(ra, /^-[0-9]{2}$/)) exit(0);
+		let out = (s.band_steering == true ? "1" : "0") + " " + ra;
+		let t = s.tune;
+		if (type(t) == "object") {
+			let d = whole(t.diff, 0, 30), b = whole(t.band_min, -95, -30), a = whole(t.aggr, 0, 4);
+			if (d == null || b == null || a == null) exit(0);
+			out += " " + d + " " + b + " " + a;
+		}
+		print(out);' 2>/dev/null)"
+	[ -n "$st" ] || return 0
+	set -- $st
+	case "$#" in 2|5) ;; *) return 0 ;; esac
+	bs="$1"; ra="$2"; tdiff="${3:-}"; tband="${4:-}"; taggr="${5:-}"
+	case "$bs" in 0|1) ;; *) return 0 ;; esac
+	case "$ra" in off) ;; -[0-9][0-9]) [ "$ra" -ge -95 ] && [ "$ra" -le -40 ] || return 0 ;; *) return 0 ;; esac
+	if [ "$#" = 5 ]; then
+		case "$tdiff" in [0-9]|[0-9][0-9]) [ "$tdiff" -le 30 ] || return 0 ;; *) return 0 ;; esac
+		case "$tband" in -[0-9][0-9]) [ "$tband" -ge -95 ] && [ "$tband" -le -30 ] || return 0 ;; *) return 0 ;; esac
+		case "$taggr" in [0-4]) ;; *) return 0 ;; esac
+	fi
+	sec="$(_usteer_section)"
+	[ -n "$sec" ] || { _apply_default_steering 1 >/dev/null 2>&1; sec="$(_usteer_section)"; }
+	[ -n "$sec" ] || return 0
+	if [ "$bs" = "1" ]; then
+		uci -q set usteer.$sec.assoc_steering='1'
+		uci -q set usteer.$sec.load_balancing_threshold='1'
+		uci -q set usteer.$sec.band_steering_threshold='5'
+		if [ -z "$tdiff" ]; then
+			uci -q set usteer.$sec.band_steering_min_snr='-65'
+			uci -q set usteer.$sec.signal_diff_threshold='8'
+		fi
+	else
+		uci -q set usteer.$sec.assoc_steering='0'
+		uci -q set usteer.$sec.load_balancing_threshold='0'
+		uci -q set usteer.$sec.band_steering_threshold='0'
+	fi
+	if [ -n "$tdiff" ]; then
+		# U-MESH-ROAM: the Gateway's tuning, exactly as the Mesh page writes it.
+		uci -q set usteer.$sec.signal_diff_threshold="$tdiff"
+		uci -q set usteer.$sec.band_steering_min_snr="$tband"
+		uci -q set usteer.$sec.aggressiveness="$taggr"
+		if [ "$bs" = "1" ]; then
+			uci -q delete usteer.$sec.band_steering_interval 2>/dev/null || true
+		else
+			uci -q set usteer.$sec.band_steering_interval='0'
+		fi
+	fi
+	if [ "$ra" = "off" ]; then
+		scan=0; trig=0; min=0; kick=0
+	else
+		scan=$((ra + 10)); trig=$((ra + 5)); min="$ra"; kick=5000
+	fi
+	uci -q set usteer.$sec.roam_scan_snr="$scan"
+	uci -q set usteer.$sec.roam_trigger_snr="$trig"
+	uci -q set usteer.$sec.min_snr="$min"
+	uci -q set usteer.$sec.min_snr_kick_delay="$kick"
+	uci -q commit usteer
 }
 
 _save_pre_adopt_snapshot() {
@@ -654,7 +796,7 @@ _restore_pre_adopt_snapshot() {
 	[ -x /etc/init.d/odhcpd ] && { /etc/init.d/odhcpd enable >/dev/null 2>&1 || true; /etc/init.d/odhcpd restart >/dev/null 2>&1 || true; }
 	/etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
 	ubus call network reload >/dev/null 2>&1 || true
-	wifi reload >/dev/null 2>&1 || true
+	_wifi_reload
 }
 
 _flux_ver() {
@@ -662,6 +804,31 @@ _flux_ver() {
 }
 
 # Keep umdns TXT advertisement in sync with this router's mesh role, mesh_id, mode, profile_rev & flux version.
+# HIL HW-11: undo what _sync_ntp_and_tz changed (Gateway as first NTP server, client enabled),
+# unless the owner has changed NTP since (the Gateway is no longer the first server): then theirs stays.
+# Always forgets the record. $1=1 when a pre-Adopt snapshot already restored `system`.
+_restore_ntp() {
+	local snap="$1" sec gw first s
+	[ "$(uci -q get $CFG.mesh.ntp_saved 2>/dev/null)" = "1" ] || return 0
+	sec="$(uci -q get $CFG.mesh.ntp_sec 2>/dev/null)"; [ -n "$sec" ] || sec="ntp"
+	gw="$(uci -q get $CFG.mesh.ntp_gw 2>/dev/null)"
+	first="$(uci -q get system.$sec.server 2>/dev/null | awk '{print $1}')"
+	if [ "$snap" != "1" ] && [ -n "$gw" ] && [ "$first" = "$gw" ]; then
+		if [ "$(uci -q get $CFG.mesh.ntp_had_sec 2>/dev/null)" = "0" ]; then
+			uci -q delete system.$sec
+		else
+			uci -q delete system.$sec.server
+			for s in $(uci -q get $CFG.mesh.ntp_was_servers 2>/dev/null); do uci -q add_list system.$sec.server="$s"; done
+			s="$(uci -q get $CFG.mesh.ntp_was_enabled 2>/dev/null)"
+			if [ -n "$s" ]; then uci -q set system.$sec.enabled="$s"; else uci -q delete system.$sec.enabled; fi
+		fi
+		uci -q commit system
+		[ -x /etc/init.d/sysntpd ] && /etc/init.d/sysntpd restart >/dev/null 2>&1 || true
+	fi
+	for s in ntp_saved ntp_gw ntp_sec ntp_had_sec ntp_was_enabled ntp_was_servers; do uci -q delete $CFG.mesh.$s; done
+	uci -q commit $CFG
+}
+
 # Random token that changes on every join (and is cleared on leave). The Gateway records it
 # when removing a node and unblocks the IP only when a NEW join id shows up: no clock compare.
 _new_join_id() {
@@ -870,6 +1037,7 @@ _apply_default_steering() {
 		set usteer.$sec.roam_trigger_snr='-70'
 		set usteer.$sec.min_snr='-75'
 		set usteer.$sec.min_snr_kick_delay='5000'
+		set usteer.$sec.aggressiveness='1'
 	EOF
 	uci -q commit usteer
 	/etc/init.d/usteer enable >/dev/null 2>&1 || true
@@ -1155,6 +1323,7 @@ _join_code_v3() {
 			iat: time(),
 			nonce: rand_hex(8)
 		};
+		if (type(w.steering) == "object") payload.steering = w.steering;
 		let plain = sprintf("%J", payload);
 		let keys = derive_keys(pin, salt);
 		let ct_b64 = replace(b64enc(xor_stream(plain, keys[0], salt)) || "", /\s+/g, "");
@@ -1869,8 +2038,34 @@ EOF
 						}
 					}
 
+					// HW-53 begin: an AP that changed its LAN address leaves its old address in the cache.
+					// A cached node that is offline and whose MAC is online at another address in this
+					// same answer is that ghost: drop it from the answer and from the cache. Never on an
+					// empty MAC, never the self node, never when both are offline (which is current is
+					// unknown). Plain index loops only (the same code is run by tests/hw53-ghost-node).
+					let dropMovedGhosts = (list, cache, cachedIps) => {
+						let liveIpByMac = {};
+						for (let i = 0; i < length(list); i++) {
+							let n = list[i];
+							if (n.online && n.mac) liveIpByMac[uc("" + n.mac)] = "" + n.ip;
+						}
+						let kept = [];
+						for (let i = 0; i < length(list); i++) {
+							let n = list[i];
+							let m = n.mac ? uc("" + n.mac) : "";
+							if (!n.self && !n.online && cachedIps[n.ip] && m && liveIpByMac[m] && liveIpByMac[m] != n.ip) {
+								delete cache[n.ip];
+								continue;
+							}
+							push(kept, n);
+						}
+						return kept;
+					};
+					// HW-53 end
+
 					if (selfRole == "controller") {
 						let dropIps = [];
+						let cachedIps = {};
 						for (let ip, old in peersCache) {
 							if (!ip || seenIps[ip] || removedSet[ip] || type(old) != "object") continue;
 							let live = liveOf(ip);
@@ -1891,6 +2086,7 @@ EOF
 								self: false
 							};
 							nodes[length(nodes)] = rec;
+							cachedIps[ip] = true;
 							if (live) peersCache[ip] = rec;
 						}
 						for (let ip in dropIps) delete peersCache[ip];
@@ -1916,6 +2112,8 @@ EOF
 							nodes[length(nodes)] = rec;
 							peersCache[ip] = rec;
 						}
+						// After every live record (umdns, cache, ident) is known.
+						nodes = dropMovedGhosts(nodes, peersCache, cachedIps);
 						let nextCacheStr = sprintf("%J\n", peersCache);
 						writefile("/tmp/flux-mesh-peers.json", nextCacheStr);
 						if (nextCacheStr != prevCacheStr) {
@@ -2067,7 +2265,7 @@ EOF
 						_sync_ntp_and_tz "$main_ip" "$zonename" "$timezone" "0"
 					fi
 					if [ "$country_sync" = "1" ] || [ "$country_sync" = "true" ]; then
-						_apply_country_only "$country"
+						_fill_missing_country "$country"
 					fi
 					json_init
 					json_add_boolean ok 1
@@ -2126,9 +2324,10 @@ EOF
 				json_get_var restore restore_snapshot 2>/dev/null
 				_drop_gateway_schedules
 				if [ "$restore" = "1" ] || [ "$restore" = "true" ]; then
-					_restore_pre_adopt_snapshot || true
+					if _restore_pre_adopt_snapshot; then _restore_ntp 1; else _restore_ntp 0; fi
 					_clear_mesh_roaming 1
 				else
+					_restore_ntp 0
 					[ "$was_mode" = "monitor" ] || _clear_mesh_roaming 0
 				fi
 				_set_state "standalone" "" "" "" "" ""

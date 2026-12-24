@@ -2,8 +2,9 @@
 // IP. Each entry is a `config service` in /etc/config/ddns. If ddns-scripts
 // isn't installed the config read fails and we report it as unavailable.
 import { tr } from './i18n';
-import { call, uciAdd, uciSet, uciDelete, UbusError } from './ubus';
-import { getUciConfig, type UciSection } from './schemas';
+import { uciAdd, uciSet, uciDelete, UbusError } from './ubus';
+import { FileList, callChecked, getUciConfig, type UciSection } from './schemas';
+import { statExists } from './capabilities';
 import { execOk } from './exec';
 import { applyWithVerifiedConfirm } from './confirm';
 import { resolveWanSection } from './wan';
@@ -33,40 +34,59 @@ export interface DdnsState {
   providers: DdnsProvider[];
 }
 
-// Fallback provider list when /usr/share/ddns/list is unavailable or blocked by pre-upgrade ACL.
-export const DDNS_PROVIDERS: DdnsProvider[] = [
-  { value: 'duckdns.org', label: 'DuckDNS (duckdns.org)' },
-  { value: 'dynv6.com', label: 'dynv6 (dynv6.com)' },
-  { value: 'dyn.com', label: 'Dyn (dyn.com)' },
-  { value: 'dynu.com', label: 'Dynu (dynu.com)' },
-  { value: 'afraid.org-basicauth', label: 'FreeDNS (afraid.org)' },
-  { value: 'no-ip.com', label: 'No-IP (no-ip.com)' },
-  { value: 'cloudflare.com-v4', label: 'Cloudflare (cloudflare.com-v4)' }
-];
+/** Labels for well-known providers; any other provider file is shown by its own name. */
+const KNOWN_LABELS = new Map<string, string>([
+  ['duckdns.org', 'DuckDNS (duckdns.org)'],
+  ['dynv6.com', 'dynv6 (dynv6.com)'],
+  ['dyn.com', 'Dyn (dyn.com)'],
+  ['dynu.com', 'Dynu (dynu.com)'],
+  ['afraid.org-basicauth', 'FreeDNS (afraid.org)'],
+  ['no-ip.com', 'No-IP (no-ip.com)'],
+  ['cloudflare.com-v4', 'Cloudflare (cloudflare.com-v4)']
+]);
 
-const KNOWN_LABELS = new Map<string, string>(DDNS_PROVIDERS.map((p) => [p.value, p.label]));
+/**
+ * Fallback when the router's provider files cannot be listed: only providers that base ddns-scripts
+ * ships (VERIFIED 2.8.7 on 25.12.7; No-IP and Cloudflare need extra packages, HW-38).
+ */
+export const DDNS_PROVIDERS: DdnsProvider[] = ['duckdns.org', 'dynv6.com', 'dyn.com', 'dynu.com', 'afraid.org-basicauth'].map(
+  (value) => ({ value, label: KNOWN_LABELS.get(value) ?? value })
+);
 
-export function parseDdnsServiceList(raw: string): DdnsProvider[] {
+/**
+ * HW-38 (VERIFIED ddns-scripts 2.8.7): each provider is /usr/share/ddns/{default,custom}/<name>.json
+ * (the old /usr/share/ddns/list is no longer shipped). Builds the sorted, de-duplicated list.
+ */
+export function providersFromFiles(names: string[]): DdnsProvider[] {
   const seen = new Set<string>();
-  const list: DdnsProvider[] = [];
-  for (const line of String(raw || '').split('\n')) {
-    const val = line.trim().replace(/^"|"$/g, '');
-    if (!val || val.startsWith('#') || seen.has(val)) continue;
-    seen.add(val);
-    list.push({ value: val, label: KNOWN_LABELS.get(val) ?? val });
+  const out: DdnsProvider[] = [];
+  for (const n of names) {
+    const value = n.endsWith('.json') ? n.slice(0, -5) : '';
+    if (!value || !PROVIDER_RE.test(value) || seen.has(value)) continue;
+    seen.add(value);
+    out.push({ value, label: KNOWN_LABELS.get(value) ?? value });
   }
-  return list.sort((a, b) => a.label.localeCompare(b.label));
+  return out.sort((a, b) => a.label.localeCompare(b.label));
 }
+
+export const DDNS_PROVIDER_DIRS = ['/usr/share/ddns/default', '/usr/share/ddns/custom'];
+/** HW-39: shipped by ddns-scripts and removed with it (VERIFIED `apk info -L`); apk keeps a changed /etc/config/ddns. */
+export const DDNS_UPDATER = '/usr/lib/ddns/dynamic_dns_updater.sh';
 
 const text = (v: unknown): string => (v == null ? '' : String(Array.isArray(v) ? v[0] : v));
 
-async function loadDdnsProviders(): Promise<DdnsProvider[]> {
-  try {
-    const r = await call<{ data?: string }>('file', 'read', { path: '/usr/share/ddns/list' }, { retries: 0 });
-    const parsed = parseDdnsServiceList(r?.data ?? '');
-    if (parsed.length) return parsed;
-  } catch { /* fall back to built-in common providers */ }
-  return DDNS_PROVIDERS;
+/** Providers on the router, or null when no provider directory could be listed. */
+async function routerProviders(): Promise<DdnsProvider[] | null> {
+  const names: string[] = [];
+  let listed = false;
+  for (const path of DDNS_PROVIDER_DIRS) {
+    try {
+      const r = await callChecked(FileList, 'file', 'list', { path }, { retries: 0 });
+      listed = true;
+      for (const e of r.entries) if (e.type === 'file' && e.name) names.push(e.name);
+    } catch { /* custom/ is optional; a refused list falls back below */ }
+  }
+  return listed ? providersFromFiles(names) : null;
 }
 
 export async function loadDdns(): Promise<DdnsState> {
@@ -78,6 +98,8 @@ export async function loadDdns(): Promise<DdnsState> {
     if (e instanceof UbusError && e.code === UBUS_NOT_FOUND) return { installed: false, services: [], providers: DDNS_PROVIDERS };
     throw e;
   }
+  // HW-39: a config left behind after removing ddns-scripts is not an installed DDNS client.
+  if (!(await statExists([DDNS_UPDATER]))) return { installed: false, services: [], providers: DDNS_PROVIDERS };
   const services: DdnsService[] = [];
   for (const [id, s] of Object.entries(values)) {
     if (s?.['.type'] !== 'service') continue;
@@ -90,8 +112,8 @@ export async function loadDdns(): Promise<DdnsState> {
       enabled: text(s.enabled) === '1'
     });
   }
-  const providers = await loadDdnsProviders();
-  return { installed: true, services, providers };
+  const fromRouter = await routerProviders();
+  return { installed: true, services, providers: fromRouter?.length ? fromRouter : DDNS_PROVIDERS };
 }
 
 /** Reloads ddns after the config is saved; a failure is returned as a warning, not swallowed (C-20). */
@@ -131,6 +153,11 @@ export interface NewDdns {
 export async function addDdns(d: NewDdns): Promise<string[]> {
   const bad = ddnsProblem(d);
   if (bad) throw new Error(bad);
+  // HW-38: never save a provider the router has no definition for (it could never update).
+  const known = await routerProviders();
+  if (known && !known.some((p) => p.value === d.provider)) {
+    throw new Error(tr('ddns.providerNotOnRouter', 'The router has no definition for {p}. Install its ddns-scripts provider package first.', { p: d.provider }));
+  }
   // Lowercase and unique, so a second entry never overwrites an existing section (C-16).
   const existing = Object.keys((await getUciConfig('ddns')));
   const base = (d.name || d.hostname).trim().replace(/[^A-Za-z0-9_]+/g, '_').replace(/^_+|_+$/g, '').toLowerCase() || 'ddns';

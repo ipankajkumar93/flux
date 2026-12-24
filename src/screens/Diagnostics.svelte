@@ -134,7 +134,7 @@
           <div class="lbl">{meta.label}<Help text={tr('diagnostics.validatedStrictlyAgainstSafeHostname', 'Validated strictly against safe hostname/IP characters before running on the router.')} /></div>
           <div class="ctl" style="flex-direction:column;align-items:stretch;gap:8px;width:100%">
             <div style="display:flex;gap:10px;flex-wrap:wrap">
-              <input type="text" class="mono" bind:value={target} placeholder={meta.placeholder} style="flex:1 1 180px;min-width:0"
+              <input type="text" class="mono" bind:value={target} aria-label={meta.label} placeholder={meta.placeholder} style="flex:1 1 180px;min-width:0"
                 disabled={busy}
                 on:keydown={(e) => { if (e.key === 'Enter') run(); }} />
               <button class="btn primary" type="button" on:click={run} disabled={busy || !target.trim()}>{busy ? tr('diagnostics.running', 'Running…') : meta.cta}</button>

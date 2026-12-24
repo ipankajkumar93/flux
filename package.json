@@ -24,7 +24,8 @@
     "lint:changed": "node scripts/lint-changed.mjs",
     "format:check": "prettier --check",
     "coverage": "c8 --include 'src/**' --exclude 'src/lib/mockUbus.ts' --reporter text-summary --reporter json-summary --reporter lcov --reports-dir coverage node --enable-source-maps --import ./scripts/ts-resolve.mjs --test 'tests/*.test.ts' && node scripts/coverage-gate.mjs",
-    "e2e": "npm run build:demo && playwright test"
+    "e2e": "npm run build:demo && playwright test",
+    "hil": "playwright test -c playwright.hil.config.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

@@ -70,7 +70,11 @@ export async function saveIpv6(c: Ipv6Cfg): Promise<void> {
   const { net, dhcp } = await readConfigs();
   const wan6 = findWan6Section(net);
   const lan = findLanDhcpSection(dhcp);
-  if (c.hasWan6 && wan6) await uciSet('network', wan6, { disabled: c.wanEnabled ? '0' : '1' });
+  // HW-25: on = remove `disabled` (netifd's default), as LuCI does, so off → on leaves the config as it was.
+  if (c.hasWan6 && wan6) {
+    if (!c.wanEnabled) await uciSet('network', wan6, { disabled: '1' });
+    else if (net[wan6]?.disabled !== undefined) await uciDelete('network', wan6, 'disabled');
+  }
   if (mode === 'custom') {
     await applyWithVerifiedConfirm({ configs: ['network', 'dhcp'] });
     return;
@@ -101,9 +105,13 @@ export async function saveIpv6(c: Ipv6Cfg): Promise<void> {
   } else {
     await uciDelete('dhcp', lan, 'ndp');
     if (masterId) {
-      for (const opt of ['master', 'ra', 'dhcpv6', 'ndp']) {
-        await uciDelete('dhcp', masterId, opt);
-      }
+      const RELAY_OPTS = ['master', 'ra', 'dhcpv6', 'ndp'];
+      // HW-26: the section relay created holds only interface + ignore '1' once the relay options go;
+      // then delete it whole. A section with anything else in it (made by hand or LuCI) keeps the rest.
+      const rest = Object.entries(dhcp[masterId] ?? {}).filter(([k]) => !k.startsWith('.') && !RELAY_OPTS.includes(k));
+      const onlyRelayShell = rest.every(([k, v]) => k === 'interface' || (k === 'ignore' && String(v) === '1'));
+      if (onlyRelayShell) await uciDelete('dhcp', masterId);
+      else for (const opt of RELAY_OPTS) await uciDelete('dhcp', masterId, opt);
     }
   }
   await applyWithVerifiedConfirm({ configs: ['network', 'dhcp'] });

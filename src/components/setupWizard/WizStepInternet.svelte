@@ -8,11 +8,22 @@
 
   interface Props {
     wan: WanCfg;
+    /** Access point (HW-16): the WAN is off and internet arrives through the LAN; nothing to set. */
+    fromLan?: boolean;
+    gatewayIp?: string;
     onBack: () => void;
     onNext: () => void;
   }
-  let { wan = $bindable(), onBack, onNext }: Props = $props();
+  let { wan = $bindable(), fromLan = false, gatewayIp = '', onBack, onNext }: Props = $props();
 </script>
+
+{#if fromLan}
+  <p style="margin:0 0 8px">
+    <b>{tr('wan.theWanPortIsTurned', 'The WAN port is turned off on this router.')}</b>
+    {tr('wan.itWorksAsAnAccess', 'It works as an access point and gets its internet through the LAN{v}.', { v: gatewayIp ? ` from ${gatewayIp}` : '' })}
+  </p>
+  <p class="hint" style="margin:0">{tr('wizStepInternet.nothingToSetHere', 'There is nothing to set here: the wizard leaves the internet connection as it is.')}</p>
+{:else}
 
 <div class="form-row">
   <div class="lbl">{tr('wizStepInternet.internetConnectionType', 'Internet connection type')}</div>
@@ -56,6 +67,7 @@
     <div class="lbl">{tr('common.gateway', 'Gateway')}</div>
     <div class="ctl"><input type="text" bind:value={wan.gateway} /></div>
   </div>
+{/if}
 {/if}
 <div class="form-actions">
   <button class="btn" onclick={onBack}>{tr('common.back', '‹ Back')}</button>

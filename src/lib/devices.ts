@@ -120,7 +120,8 @@ export function countDeviceControlFlags(opts: {
 
 export async function loadDevices(client: UbusClient = defaultUbusClient): Promise<DeviceRow[]> {
   const [clients, reservations, blocks] = await Promise.all([
-    getClients(client).catch(() => [] as Client[]),
+    // Devices lists every Wi-Fi station on this router, with or without an address (HW-58).
+    getClients(client, { includeUnaddressedWifi: true }).catch(() => [] as Client[]),
     loadReservations(client).catch(() => []),
     loadBlockRules(client).catch(() => [])
   ]);
@@ -196,8 +197,23 @@ export async function reserveIp(
   await applyWithVerifiedConfirm({ client, configs: ['dhcp'] });
 }
 
+/** Host options that belong to the reserved address and go with it (`dns` only works with an `ip`). */
+const ADDRESS_OPTS = ['ip', 'dns'] as const;
+
+/**
+ * Delete static IP (HW-20): removes only the reserved address. The host entry is deleted only when it
+ * holds nothing else but its MAC; a name (or any other setting) keeps it.
+ */
 export async function removeReservation(id: string, client: UbusClient = defaultUbusClient): Promise<void> {
-  await client.uciDelete('dhcp', id);
+  const s = (await getUciConfig('dhcp', client))[id];
+  const others = s
+    ? Object.keys(s).filter((k) => !k.startsWith('.') && k !== 'mac' && !(ADDRESS_OPTS as readonly string[]).includes(k))
+    : [];
+  if (s && others.length) {
+    for (const k of ADDRESS_OPTS) if (s[k] !== undefined) await client.uciDelete('dhcp', id, k);
+  } else {
+    await client.uciDelete('dhcp', id);
+  }
   await applyWithVerifiedConfirm({ client, configs: ['dhcp'] });
 }
 
@@ -208,8 +224,15 @@ export async function renameDevice(
   client: UbusClient = defaultUbusClient
 ): Promise<void> {
   const hn = name.trim().replace(/[^A-Za-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
-  if (existingId) await client.uciSet('dhcp', existingId, { name: hn });
-  else if (hn) await client.uciAdd('dhcp', 'host', undefined, { mac: mac.toUpperCase(), name: hn });
+  if (existingId && hn) await client.uciSet('dhcp', existingId, { name: hn });
+  else if (existingId) {
+    // Name cleared (HW-20 rule): drop the option; drop the entry once it holds nothing but its MAC.
+    const s = (await getUciConfig('dhcp', client))[existingId];
+    const others = s ? Object.keys(s).filter((k) => !k.startsWith('.') && k !== 'mac' && k !== 'name') : [];
+    if (s && others.length) {
+      if (s.name !== undefined) await client.uciDelete('dhcp', existingId, 'name');
+    } else if (s) await client.uciDelete('dhcp', existingId);
+  } else if (hn) await client.uciAdd('dhcp', 'host', undefined, { mac: mac.toUpperCase(), name: hn });
   await applyWithVerifiedConfirm({ client, configs: ['dhcp'] });
 }
 
@@ -237,7 +260,7 @@ async function execOnce(command: string, params: string[], client: UbusClient = 
 }
 
 /** Bridge device of the LAN interface (`br-lan` unless the user renamed/moved it). */
-async function lanDevice(client: UbusClient): Promise<string> {
+export async function lanDevice(client: UbusClient): Promise<string> {
   try {
     const st = await client.call<{ l3_device?: string; device?: string }>('network.interface.lan', 'status', {}, { retries: 0 });
     const dev = text(st?.l3_device || st?.device);

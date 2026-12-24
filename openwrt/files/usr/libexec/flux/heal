@@ -70,6 +70,14 @@ PARSED="$(ucode -e '
 		if (v && !match(v, /^[a-zA-Z0-9.+:~_-]{1,64}$/)) continue;
 		print("PKG=", n, " ", v, "\n");
 	}
+	// HW-60: schema 2 records the packages that were in apk world before the upgrade.
+	if (type(d.world) == "array") {
+		print("WORLDREC=1\n");
+		for (let w in d.world) {
+			w = "" + w;
+			if (match(w, /^[a-zA-Z0-9][a-zA-Z0-9+._-]{0,63}$/)) print("WORLD=", w, "\n");
+		}
+	}
 ' "$MANIFEST" 2>/dev/null)" || {
 	write_report "failed" "" "" "Invalid heal manifest JSON" "0"
 	exit 1
@@ -150,7 +158,36 @@ EOF
 	[ -z "$REMAINING" ] && break
 done
 
+# HW-60: the pinned installs leave `name=ver` (and every reinstalled dependency) in apk world, which blocks later
+# Flux updates. Once everything is back, put world back as it was: owner-requested packages unpinned; reinstalled
+# dependencies dropped from world only when apk confirms nothing would be uninstalled. Never removes a package.
+restore_world() {
+	local entry name
+	printf '%s\n' "$PARSED" | grep -qx 'WORLDREC=1' || {
+		# A manifest from before schema 2: only unpin the Flux packages.
+		while IFS= read -r entry; do
+			name="${entry%% *}"; name="${name%%=*}"
+			case "$name" in flux|flux-*) apk add "$name" >/dev/null 2>&1 ;; esac
+		done <<EOW
+$REINSTALLED
+EOW
+		return 0
+	}
+	while IFS= read -r entry; do
+		name="${entry%% *}"; name="${name%%=*}"
+		[ -n "$name" ] || continue
+		if printf '%s\n' "$PARSED" | grep -qx "WORLD=$name"; then
+			apk add "$name" >/dev/null 2>&1
+		elif ! apk del --simulate "$name" 2>&1 | grep -qE '\([0-9]+/[0-9]+\) (Purging|Removing|Deleting)'; then
+			apk del "$name" >/dev/null 2>&1
+		fi
+	done <<EOW
+$REINSTALLED
+EOW
+}
+
 if [ -z "$REMAINING" ]; then
+	restore_world
 	write_report "ok" "$REINSTALLED" "" "" "$CREATED"
 	rm -f "$MANIFEST"
 	exit 0

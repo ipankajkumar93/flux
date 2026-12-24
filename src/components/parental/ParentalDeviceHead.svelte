@@ -6,6 +6,7 @@
   import type { DeviceLimits } from '../../lib/fleetControls';
   import type { Client } from '../../lib/net';
   import { session } from '../../lib/stores';
+  import { monitoredDhcpOff } from '../../lib/meshMembership';
   import Icon from '../Icon.svelte';
 
   interface Props {
@@ -74,11 +75,22 @@
           <Icon name="i-play" size={14} /> {tr('parentalDeviceHead.resumeInternet', 'Resume Internet')}
         </button>
       {:else}
-        <button class="btn primary" onclick={onPause} disabled={busy || !canEdit}>
+        <!-- HW-57: on a Monitored AP with DHCP off a pause here would not take effect (ParentalOnGateway). -->
+        <button
+          class="btn primary"
+          onclick={onPause}
+          disabled={busy || !canEdit || $monitoredDhcpOff}
+          title={$monitoredDhcpOff ? tr('parentalOnGateway.title', 'Parental rules are set on the Gateway.') : undefined}
+        >
           <Icon name="i-pause" size={14} /> {tr('parentalDeviceHead.pauseInternet', 'Pause Internet')}
         </button>
       {/if}
-      <button class="btn {blocked ? '' : 'danger'}" onclick={onToggleBlock} disabled={busy || !canEdit}>
+      <button
+        class="btn {blocked ? '' : 'danger'}"
+        onclick={onToggleBlock}
+        disabled={busy || !canEdit || ($monitoredDhcpOff && !blocked)}
+        title={$monitoredDhcpOff && !blocked ? tr('parentalOnGateway.title', 'Parental rules are set on the Gateway.') : undefined}
+      >
         <Icon name="i-shield" size={15} />
         {blocked ? tr('parentalDeviceHead.unblockInternet', 'Unblock Internet') : tr('parentalDeviceHead.blockInternet', 'Block Internet')}
       </button>

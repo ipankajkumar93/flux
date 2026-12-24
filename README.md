@@ -11,7 +11,7 @@ Plain-language workflows, visual network & VLAN maps, multi-router **Beacons** f
 ![OpenWrt](https://img.shields.io/badge/OpenWrt-25.12%2B%20apk-00B5E2)
 ![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
 
-<a href="https://ipankajkumar93.github.io/flux/demo/"><img src="docs/screenshots/network-map.png" alt="Flux — Network Map" width="860"></a>
+<a href="https://ipankajkumar93.github.io/flux/demo/"><img src="site/screenshots/dark/network-map.png" alt="Flux — Network Map" width="860"></a>
 
 </div>
 
@@ -92,58 +92,66 @@ Add extra OpenWrt routers to your home network from the **Beacons** screen and m
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/login.png" alt="Flux Sign-In"><br><b>Sign-In.</b> Clean offline-first login over OpenWrt <code>ubus</code> session authentication.</td>
-    <td width="50%"><img src="docs/screenshots/network-map.png" alt="Overview — Network Map"><br><b>Network Map.</b> Public + WAN IP status cards, active Sessions, and color-coded 100M/1G/2.5G/10G physical ports.</td>
+    <td width="50%"><img src="site/screenshots/dark/login.png" alt="Flux Sign-In"><br><b>Sign-In.</b> Clean offline-first login over OpenWrt <code>ubus</code> session authentication.</td>
+    <td width="50%"><img src="site/screenshots/dark/network-map.png" alt="Overview — Network Map"><br><b>Network Map.</b> Public + WAN IP status cards, active Sessions, and color-coded 100M/1G/2.5G/10G physical ports.</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/topology-devices.png" alt="Topology, This Router &amp; Connected Devices"><br><b>Topology &amp; Connected Devices.</b> Live 5 GHz / 2.4 GHz / Wired topology, double-NAT aware router info, and connected devices.</td>
-    <td width="50%"><img src="docs/screenshots/wireless.png" alt="Main Wi-Fi"><br><b>Main Wi-Fi.</b> Multi-band / All-Bands SSIDs, operating frequency mode, channel, width, and WPA2/WPA3 security.</td>
+    <td width="50%"><img src="site/screenshots/dark/topology-devices.png" alt="Topology, This Router &amp; Connected Devices"><br><b>Topology &amp; Connected Devices.</b> Live 5 GHz / 2.4 GHz / Wired topology, double-NAT aware router info, and connected devices.</td>
+    <td width="50%"><img src="site/screenshots/dark/wireless.png" alt="Main Wi-Fi"><br><b>Main Wi-Fi.</b> Multi-band / All-Bands SSIDs, operating frequency mode, channel, width, and WPA2/WPA3 security.</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/devices.png" alt="Devices"><br><b>Devices.</b> Static leases, Parental/Limited/Blocked badges, Wi-Fi kick, and Wake-on-LAN.</td>
-    <td width="50%"><img src="docs/screenshots/device-drawer.png" alt="Device Controls Drawer"><br><b>Device Controls Drawer.</b> Per-device bandwidth limits, overnight schedule, Pause Internet, and Block Internet.</td>
+    <td width="50%"><img src="site/screenshots/dark/devices.png" alt="Devices"><br><b>Devices.</b> Static leases, Parental/Limited/Blocked badges, Wi-Fi kick, and Wake-on-LAN.</td>
+    <td width="50%"><img src="site/screenshots/dark/device-drawer.png" alt="Device Controls Drawer"><br><b>Device Controls Drawer.</b> Per-device bandwidth limits, overnight schedule, Pause Internet, and Block Internet.</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/guest-wifi.png" alt="Guest Wi-Fi"><br><b>Guest Wi-Fi.</b> Master toggle, isolated 2.4 &amp; 5 GHz SSIDs, client isolation, and QR sharing.</td>
-    <td width="50%"><img src="docs/screenshots/iot-wifi.png" alt="IoT Wi-Fi"><br><b>IoT Wi-Fi.</b> Dedicated 2.4 GHz smart-home network (5 GHz optional off) with one-way LAN access.</td>
+    <td width="50%"><img src="site/screenshots/dark/guest-wifi.png" alt="Guest Wi-Fi"><br><b>Guest Wi-Fi.</b> Master toggle, isolated 2.4 &amp; 5 GHz SSIDs, client isolation, and QR sharing.</td>
+    <td width="50%"><img src="site/screenshots/dark/iot-wifi.png" alt="IoT Wi-Fi"><br><b>IoT Wi-Fi.</b> Dedicated 2.4 GHz smart-home network (5 GHz optional off) with one-way LAN access.</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/channel-scanner.png" alt="Channel Scanner"><br><b>Channel Scanner.</b> Nearby congestion chart and 1-click clearest channel selection.</td>
-    <td width="50%"><img src="docs/screenshots/operation-mode.png" alt="Operation Mode"><br><b>Operation Mode.</b> Guided switching between Gateway, Wired AP, and Wireless AP / Bridge.</td>
+    <td width="50%"><img src="site/screenshots/dark/channel-scanner.png" alt="Channel Scanner"><br><b>Channel Scanner.</b> Nearby congestion chart and 1-click clearest channel selection.</td>
+    <td width="50%"><img src="site/screenshots/dark/operation-mode.png" alt="Operation Mode"><br><b>Operation Mode.</b> Guided switching between Gateway, Wired AP, and Wireless AP / Bridge.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="site/screenshots/dark/wifi-schedule.png" alt="Wi-Fi Schedule"><br><b>Wi-Fi Schedule.</b> Turn Wi-Fi networks off during quiet hours, overnight schedules included, per router; client links and mesh backhaul stay up.</td>
+    <td width="50%"><img src="site/screenshots/dark/access-map.png" alt="Access Map"><br><b>Access Map.</b> Read-only matrix of what each network can reach, worked out from the firewall settings, with per-zone isolation checks.</td>
   </tr>
 </table>
 
 <details>
-<summary><b>More screenshots in tab order (Mesh, WAN, LAN, Segments, Speed, QoS, Parental, VPN, Doctor, Software, LEDs, Setup &amp; Beacons)</b></summary>
+<summary><b>More screenshots in tab order (Mesh, WAN, LAN, Segments, Speed, QoS, Parental, VPN, Doctor, Software, LEDs, Setup, Beacons &amp; Change History)</b></summary>
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/mesh.png" alt="Mesh Wi-Fi"><br><b>Mesh Wi-Fi.</b> Standalone/controller status, 802.11r/k/v roaming, and mesh node setup.</td>
-    <td width="50%"><img src="docs/screenshots/wan.png" alt="Internet WAN"><br><b>Internet (WAN).</b> Public + interface IP, subnet, gateway, DNS, connectivity test, and VLAN/PPPoE settings.</td>
+    <td width="50%"><img src="site/screenshots/dark/mesh.png" alt="Mesh Wi-Fi"><br><b>Mesh Wi-Fi.</b> Standalone/controller status, 802.11r/k/v roaming, and mesh node setup.</td>
+    <td width="50%"><img src="site/screenshots/dark/wan.png" alt="Internet WAN"><br><b>Internet (WAN).</b> Public + interface IP, subnet, gateway, DNS, connectivity test, and VLAN/PPPoE settings.</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/lan.png" alt="Local Network IP &amp; DHCP"><br><b>Local Network (LAN).</b> Subnet, DHCP From/To pool range, lease time, and Option 6 custom DNS.</td>
-    <td width="50%"><img src="docs/screenshots/dns-local-names.png" alt="DNS &amp; Local Names"><br><b>DNS &amp; Local Names.</b> Cloudflare, Quad9, Google &amp; AdGuard presets, rebind protection, and local hosts.</td>
+    <td width="50%"><img src="site/screenshots/dark/lan.png" alt="Local Network IP &amp; DHCP"><br><b>Local Network (LAN).</b> Subnet, DHCP From/To pool range, lease time, and Option 6 custom DNS.</td>
+    <td width="50%"><img src="site/screenshots/dark/dns-local-names.png" alt="DNS &amp; Local Names"><br><b>DNS &amp; Local Names.</b> Cloudflare, Quad9, Google &amp; AdGuard presets, rebind protection, and local hosts.</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/segments.png" alt="Network Segments"><br><b>Network Segments.</b> Isolated Guest, IoT, Kids, Camera &amp; Server VLAN templates with DSA port mapping.</td>
-    <td width="50%"><img src="docs/screenshots/speed-uptime.png" alt="Speed &amp; Uptime"><br><b>Speed &amp; Uptime.</b> WAN availability log and speed tests (<code>speedtest-netperf</code> / <code>iperf3</code>).</td>
+    <td width="50%"><img src="site/screenshots/dark/segments.png" alt="Network Segments"><br><b>Network Segments.</b> Isolated Guest, IoT, Kids, Camera &amp; Server VLAN templates with DSA port mapping.</td>
+    <td width="50%"><img src="site/screenshots/dark/speed-uptime.png" alt="Speed &amp; Uptime"><br><b>Speed &amp; Uptime.</b> WAN availability log and speed tests (<code>speedtest-netperf</code> / <code>iperf3</code>).</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/qos.png" alt="Smart Queue QoS"><br><b>QoS (Smart Queue).</b> CAKE SQM download/upload shaping to eliminate bufferbloat.</td>
-    <td width="50%"><img src="docs/screenshots/parental.png" alt="Parental Controls"><br><b>Parental Controls.</b> Simultaneous Pause Internet, Block Internet, weekly schedules, and bandwidth limits.</td>
+    <td width="50%"><img src="site/screenshots/dark/qos.png" alt="Smart Queue QoS"><br><b>QoS (Smart Queue).</b> CAKE SQM download/upload shaping to eliminate bufferbloat.</td>
+    <td width="50%"><img src="site/screenshots/dark/parental.png" alt="Parental Controls"><br><b>Parental Controls.</b> Simultaneous Pause Internet, Block Internet, weekly schedules, and bandwidth limits.</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/vpn.png" alt="VPN"><br><b>VPN.</b> WireGuard server/client setup, OpenVPN, policy routing, and Tailscale.</td>
-    <td width="50%"><img src="docs/screenshots/doctor.png" alt="Network Doctor"><br><b>Network Doctor.</b> Instant read-only diagnostics for WAN, CGNAT, memory, Wi-Fi, and logs.</td>
+    <td width="50%"><img src="site/screenshots/dark/vpn.png" alt="VPN"><br><b>VPN.</b> WireGuard server/client setup, OpenVPN, policy routing, and Tailscale.</td>
+    <td width="50%"><img src="site/screenshots/dark/doctor.png" alt="Network Doctor"><br><b>Network Doctor.</b> Instant read-only diagnostics for WAN, CGNAT, memory, Wi-Fi, and logs.</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/software.png" alt="Software"><br><b>Software.</b> Flux self-updates, 1-click Feature Apps, and OpenWrt <code>apk</code> package management.</td>
-    <td width="50%"><img src="docs/screenshots/leds.png" alt="LED Configuration"><br><b>LED Configuration.</b> Turn all LEDs on/off, netdev triggers, and LuCI-style device picker.</td>
+    <td width="50%"><img src="site/screenshots/dark/software.png" alt="Software"><br><b>Software.</b> Flux self-updates, 1-click Feature Apps, and OpenWrt <code>apk</code> package management.</td>
+    <td width="50%"><img src="site/screenshots/dark/leds.png" alt="LED Configuration"><br><b>LED Configuration.</b> Turn all LEDs on/off, netdev triggers, and LuCI-style device picker.</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/wizard.png" alt="Guided Setup Wizard"><br><b>Guided Setup Wizard.</b> 4-step router onboarding for hostname, timezone, WAN, and Wi-Fi.</td>
-    <td width="50%"><img src="docs/screenshots/beacons.png" alt="Beacons"><br><b>Beacons.</b> Every access point from the Gateway: Adopted and Monitored APs, sync and update status, and per-router management.</td>
+    <td width="50%"><img src="site/screenshots/dark/wizard.png" alt="Guided Setup Wizard"><br><b>Guided Setup Wizard.</b> 4-step router onboarding for hostname, timezone, WAN, and Wi-Fi.</td>
+    <td width="50%"><img src="site/screenshots/dark/beacons.png" alt="Beacons"><br><b>Beacons.</b> Every access point from the Gateway: Adopted and Monitored APs, sync and update status, and per-router management.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="site/screenshots/dark/change-history.png" alt="Change History"><br><b>Change History.</b> Every confirmed change made in Flux plus edits spotted from LuCI or SSH, with diffs and one-click Undo under rollback safety.</td>
+    <td width="50%"></td>
   </tr>
 </table>
 

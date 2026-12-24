@@ -33,6 +33,7 @@
 </script>
 
 <script lang="ts">
+  import { tabStrip } from '../lib/tabStrip';
   import { tr } from '../lib/i18n';
   // Devices: every device on the network with static IP, block, kick and wake. This file loads and
   // polls the list; src/components/devices/ renders it, src/lib/devicesView.ts holds the filters.
@@ -47,6 +48,8 @@
   import DevicesTable from '../components/devices/DevicesTable.svelte';
   import DevicesUnlockModal from '../components/devices/DevicesUnlockModal.svelte';
   import DevicesAddModal from '../components/devices/DevicesAddModal.svelte';
+  import StaticOnGateway from '../components/StaticOnGateway.svelte';
+  import { meshMembership, monitoredDhcpOff, parentalChangeAllowed, staticLeasePlace } from '../lib/meshMembership';
   import { loadWireless } from '../lib/wireless';
   import type { DeviceRow } from '../lib/devices';
   import {
@@ -322,6 +325,8 @@
     }
   }
   async function toggleBlock(r: FleetDeviceRow) {
+    // HW-57: a Monitored AP with DHCP off can unblock but not block (the table disables it too).
+    if (!parentalChangeAllowed($monitoredDhcpOff, !r.blocked)) return;
     const res = await toggleBlockAt(r, ctx(), markBusy(r));
     if (res === 'done') notifyOtherScreens();
     busy = '';
@@ -364,7 +369,9 @@
     <h1>{$pageMeta.title}</h1>
     <p>{tr('devices.everythingOnYourNetworkGive', 'Everything on your network. Give a device a static IP, block its internet, disconnect it, or wake it up.')}</p>
   </div>
-  {#if !$session.readOnly}
+  {#if staticLeasePlace($meshMembership) === 'gateway'}
+    <StaticOnGateway />
+  {:else if staticLeasePlace($meshMembership) === 'here' && !$session.readOnly}
     <button class="btn primary" onclick={() => (showAdd = true)}>{tr('devices.addStaticDevice', '+ Add static device')}</button>
   {/if}
 </div>
@@ -385,7 +392,7 @@
     </div>
   </div>
 {:else}
-  <div class="seg" role="tablist">
+  <div class="seg" use:tabStrip role="tablist">
     {#each FILTERS as [id, lbl] (id)}
       <button class:active={filter === id} onclick={() => (filter = id)}>{lbl}</button>
     {/each}

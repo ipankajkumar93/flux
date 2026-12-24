@@ -188,7 +188,9 @@
             placeholder={tr('firmware.snapPassHint', 'Optional (AES-GCM in browser)')}
           />
           {#if pass}
+            <label class="sr-only" for="{uid}-pass2">{tr('firmware.snapPassAgain', 'Repeat passphrase')}</label>
             <PasswordInput
+              id="{uid}-pass2"
               bind:value={pass2}
               policy={false}
               autocomplete="new-password"

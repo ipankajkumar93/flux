@@ -53,8 +53,8 @@
     </div>
     <div class="master-toggle-ctl">
       <span class="statechip {enabledCount > 0 ? 'st-ok' : 'st-sched'}">{enabledCount > 0 ? tr('common.active', 'Active') : tr('common.off', 'Off')}</span>
-      <label class="toggle" aria-label={tr('iotMasterCard.enableIotWiFi', 'Enable IoT Wi-Fi')}>
-        <input
+      <label class="toggle">
+        <input aria-label={tr('iotMasterCard.enableIotWiFi', 'Enable IoT Wi-Fi')}
           type="checkbox"
           checked={enabledCount > 0}
           disabled={busy || $session.readOnly}
