@@ -1,6 +1,11 @@
 # CHANGELOG_AUDIT
 ## 2026-12-23 (Phase 7 HIL)
 
+## U-REL-NAME (2026-12-24)
+- .github/workflows/release.yml: the release step sets `name: ${{ github.ref_name }}`. action-gh-release v3 leaves an omitted name empty (v2 used the tag), so v0.3.1 had no title and GitHub showed "v0.3.1: Merge pull request #26 ...".
+- Test: tests/release-feed-check.test.ts +1 (failed before the fix). Full npm test 1218/1218, npm run check 0/0, YAML parses.
+- Backup: AUDIT/.backup/U-REL-NAME/. Suggested commit: `ci(release): set the release title to the tag (action-gh-release v3 leaves it empty)`
+
 ## U-MON-DHCPOFF-2 (2026-12-24, user decision "Lock all of them"; HIL not run yet)
 - HW-57 follow-up: on a Monitored AP with DHCP off, Block Internet, the parental schedule (page, drawer, People bedtime) and the per-device bandwidth limit are locked like Pause; existing rules stay removable (Resume, Unblock, schedule/limit switched off + Save, Remove, Remove all limits, Remove person). With the AP's own DHCP on nothing changes.
 - src/lib/meshMembership.ts `parentalChangeAllowed(locked, enabledAfter)`: the one rule, used by the buttons/switches and as a guard in every save/toggle handler (ParentalControls, DeviceDrawer, Devices table toggleBlock, People bedtime).

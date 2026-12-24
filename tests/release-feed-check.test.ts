@@ -58,3 +58,7 @@ test('no deprecated Node 20 action: the release uses action-gh-release v3 (node2
   assert.match(wf, /uses: softprops\/action-gh-release@v3\b/);
   assert.doesNotMatch(wf, /action-gh-release@v[12]\b/);
 });
+
+test('release title is set explicitly: action-gh-release v3 leaves an omitted name empty (v0.3.1 showed the merge commit subject)', () => {
+  assert.match(wf, /uses: softprops\/action-gh-release@v3\b[\s\S]*?\n {10}name: \$\{\{ github\.ref_name \}\}\n/);
+});

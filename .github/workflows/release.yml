@@ -228,6 +228,8 @@ jobs:
       - name: Create / update the release
         uses: softprops/action-gh-release@v3  # node24 runtime (v2 = node20, deprecated)
         with:
+          # v3 leaves an omitted name empty (v2 used the tag); GitHub then shows "tag: commit subject".
+          name: ${{ github.ref_name }}
           files: dist-packages/*/pkgs/*
           fail_on_unmatched_files: true
           generate_release_notes: true
