@@ -23,6 +23,7 @@
     LUCI_ROWS_ALL,
     LUCI_ROWS_BAND,
     bandSsidProblem,
+    deletesLastMainNetwork,
     isManagedByGateway,
     uplinkWarning as uplinkWarningText
   } from '../lib/wirelessView';
@@ -38,6 +39,8 @@
   let error = $state('');
   let busy = $state(false);
   let managedByGateway = $state(false);
+  /** This router is the mesh Gateway: deleting its last main network empties the Adopted APs too. */
+  let meshGateway = $state(false);
 
   let qrOpen = $state(false);
   let deleteTarget = $state('');
@@ -57,6 +60,7 @@
         call<{ role?: string; mode?: string }>('flux.mesh', 'status', {}, { retries: 0 }).catch(() => null)
       ]);
       managedByGateway = isManagedByGateway(meshSt);
+      meshGateway = meshSt?.role === 'controller';
       radios = next;
       netRanges = ranges;
       if (!countries.length) {
@@ -304,6 +308,7 @@
           bind:this={allBands}
           {radios}
           {managedByGateway}
+          {meshGateway}
           bind:busy
           onApplied={(label, verify) => afterChange(label, verify ? 'all' : null)}
         />
@@ -363,7 +368,10 @@
 <Modal
   open={!!deleteTarget}
   title={tr('wireless.deleteWiFiNetwork', 'Delete Wi-Fi network?')}
-  message={tr('wireless.devicesCurrentlyUsingThisSsid', 'Devices currently using this SSID will disconnect.')}
+  message={tr('wireless.devicesCurrentlyUsingThisSsid', 'Devices currently using this SSID will disconnect.') +
+    (meshGateway && deletesLastMainNetwork(radios, (x) => x.ifaceId === deleteTarget)
+      ? ' ' + tr('wireless.lastMainNetworkAdopted', 'This is the last main Wi-Fi network, so Adopted APs stop broadcasting main Wi-Fi too.')
+      : '')}
   confirmLabel={tr('common.deleteSsid', 'Delete SSID')}
   danger={true}
   {busy}

@@ -30,7 +30,7 @@ const en: Dict = {
   'uci.plainApplyRisky': 'Not saved: unapplied changes to {configs} are waiting. Apply or discard them first (they need the safe apply with automatic undo).',
   'pkg.essential': '"{name}" keeps this router reachable or working, so Flux will not remove it.',
   'mesh.syncProfileUnreadable': 'Could not read this router\'s Wi-Fi settings, so nothing was sent to the access point. Try again.',
-  'mesh.syncProfileEmpty': 'This router has no main Wi-Fi networks turned on, so nothing was sent: syncing would remove the access point\'s Wi-Fi.',
+  'mesh.syncProfileEmpty': 'This router has no Wi-Fi radios, so nothing was sent and the access point keeps its Wi-Fi.',
   'mesh.syncNotConfirmed': 'The access point did not confirm the new Wi-Fi settings. It is marked out of sync; try Sync again.',
   'dualwan.replaceTitle': 'Replace the existing Dual WAN setup?',
   'dualwan.replaceMessage': 'This router already has load-balancing settings that Flux did not create ({sections}). Applying removes them and replaces them with Flux\'s setup. To keep them, cancel and manage Dual WAN in LuCI.',

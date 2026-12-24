@@ -276,7 +276,7 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(swPageSrc, /Uncheck all/);
   assert.match(swPageSrc, /Check all/);
   assert.match(swPageSrc, /Update Gateway only/);
-  assert.match(swPageSrc, /Skip unsigned-in (?:&amp;|&) Update Reachable/);
+  assert.match(swPageSrc, /Skip these (?:&amp;|&) update the rest/);
   assert.match(tmSrc, /dt < 0\.35/);
   assert.match(tmSrc, /hasDrawnInitial = hasData/);
 

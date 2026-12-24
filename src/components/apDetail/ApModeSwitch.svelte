@@ -115,7 +115,9 @@
           mesh_id: gw.meshId || 'flux',
           country: gw.country,
           profile_rev: gw.profileRev,
-          ssids: gw.ssids
+          ssids: gw.ssids,
+          // U-MESH-EMPTY: a Gateway with no main network: the AP mirrors it (removes its main Wi-Fi).
+          ...(gw.noNetworks ? { no_networks: true } : {})
         };
 
         const finishAdoptAfterNetworkReady = async () => {

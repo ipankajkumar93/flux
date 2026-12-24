@@ -14,12 +14,14 @@
   interface Props {
     radios: WifiRadio[];
     managedByGateway: boolean;
+    /** This router is the mesh Gateway (U-MESH-EMPTY delete warning). */
+    meshGateway?: boolean;
     busy: boolean;
     /** Re-read, optionally check that every band broadcasts, and start the rollback confirm. */
     onApplied: (label: string, verify: boolean) => Promise<void>;
   }
 
-  let { radios, managedByGateway, busy = $bindable(), onApplied }: Props = $props();
+  let { radios, managedByGateway, meshGateway = false, busy = $bindable(), onApplied }: Props = $props();
 
   // Create new all-band SSID form (always dedicated to creating, never overwrites existing SSIDs)
   let syncSsid = $state('');
@@ -172,4 +174,4 @@
   </div>
 {/if}
 
-<WifiSharedList {radios} {managedByGateway} bind:busy {onApplied} />
+<WifiSharedList {radios} {managedByGateway} {meshGateway} bind:busy {onApplied} />

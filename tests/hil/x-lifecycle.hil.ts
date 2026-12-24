@@ -25,16 +25,13 @@
 //     asserted (OpenWrt sysupgrade does not reinstall extra packages; that is not a Flux promise).
 import { test, expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { GW, SSH_OPTS, sh, shIn, trySh, uciGet, uciChanges, waitFor, configSnapshot, changedConfigs, runningAps, uciEquivalent } from './lib/router';
 import { signIn } from './lib/ui';
+import { firmwareImage } from './lib/firmware';
 
 const X = process.env.HIL_X_IP ?? '192.168.1.2';
 const KNOWN_HOSTS = (SSH_OPTS.find((o) => o.startsWith('UserKnownHostsFile=')) ?? '=tests/hil/.results/known_hosts').split('=')[1]!;
-// Same official image as FW-UPV (s0-gw-last.hil.ts): sha256 checked against downloads.openwrt.org sha256sums.
-const IMG = process.env.HIL_FW_IMG ?? '/tmp/claude-1000/s/900172884594/scratchpad/fw/official.bin';
-const IMG_SHA = 'c2792d7071bfc94512d43771676e73b42f4522c6a03de70ed05c8db44e288ddb';
 const IMG_RELEASE = '25.12.7';
 const FLUX_PKGS = ['flux', 'flux-full', 'flux-mesh'];
 // Files the postrm scripts delete on a true uninstall (openwrt/Makefile Package/flux/postrm + flux-mesh/postrm).
@@ -361,10 +358,9 @@ function probe(cmd: string): string | null {
 test(`@mutate @xlife X3 sysupgrade keep-settings (Flux keep.d): configs + /etc/flux + feed kept, Flux UI back, heal reinstalls Flux packages`, async ({ page }) => {
   test.setTimeout(2_400_000);
   const R = 'X3';
-  test.skip(!existsSync(IMG), `image not found: ${IMG} (HIL_FW_IMG)`);
-  const img = readFileSync(IMG);
-  const sha = createHash('sha256').update(img).digest('hex');
-  expect(sha, 'the official 25.12.7 image').toBe(IMG_SHA);
+  // The tester names the image every run (tests/hil/lib/firmware.ts): never a stock default.
+  const { path: IMG, bytes: img, sha } = firmwareImage();
+  log(R, `image ${IMG} sha256 ${sha}`);
   const rel = sh(X, '. /etc/openwrt_release; echo "$DISTRIB_RELEASE"').trim();
   test.skip(rel !== IMG_RELEASE, `R2 runs ${rel}, not ${IMG_RELEASE}: this row reflashes the same release only`);
   expect(sh(X, '[ -f /lib/upgrade/flux.sh ] && [ -x /usr/share/flux/heal-trigger ] && [ -x /usr/libexec/flux/heal ] && echo y || echo n'), 'Flux sysupgrade hook + heal present').toBe('y');

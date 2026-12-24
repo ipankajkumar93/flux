@@ -19,28 +19,53 @@
 
 <Modal {open} title={tr('beaconSignInModal.signInToBeacons', 'Sign in to Beacons')} {busy} {onCancel} onConfirm={() => onSubmit(false)}>
   <p class="hint" style="margin:0 0 12px">
-    {tr('beaconSignInModal.enterTheOpenwrtPasswordFor', 'Enter the OpenWrt password for the unsigned-in beacon(s) before updating. Credentials stay in browser memory only.')}
+    {tr('beaconSignInModal.intro', 'Sign in to the Beacons you are not signed in to yet, so they can be updated too. The password stays in this browser only.')}
   </p>
-  <div class="field">
-    <label for="sw-signin-user">{tr('common.username', 'Username')}</label>
-    <input id="sw-signin-user" type="text" bind:value={user} autocomplete="username" />
-  </div>
-  <div class="field">
-    <label for="sw-signin-pass">{tr('common.password', 'Password')}</label>
-    <PasswordInput id="sw-signin-pass" bind:value={pass} placeholder={tr('common.routerPassword', 'Router password')} />
+  <!-- Same form layout as the other in-app sign-in dialogs (HealthSignInModal); .field is the login screen's icon input. -->
+  <div class="bs-form">
+    <div>
+      <label class="hint bs-label" for="sw-signin-user">{tr('common.username', 'Username')}</label>
+      <input id="sw-signin-user" type="text" bind:value={user} style="width:100%" autocomplete="username" />
+    </div>
+    <div>
+      <label class="hint bs-label" for="sw-signin-pass">{tr('common.password', 'Password')}</label>
+      <PasswordInput
+        id="sw-signin-pass"
+        bind:value={pass}
+        placeholder={tr('common.routerPassword', 'Router password')}
+        style="width:100%"
+        autocomplete="current-password"
+      />
+    </div>
   </div>
   {#if error}
-    <p class="hint" style="color:var(--crit-text);margin:6px 0 0">{error}</p>
+    <p class="hint" role="alert" style="color:var(--crit-text);margin:10px 0 0">{error}</p>
   {/if}
-  <svelte:fragment slot="actions">
-    <button class="btn" type="button" disabled={busy} onclick={onCancel}> {tr('common.cancel', 'Cancel')} </button>
+  <div slot="actions" class="bs-actions" class:has-skip={canSkip}>
     {#if canSkip}
-      <button class="btn" type="button" disabled={busy} onclick={() => onSubmit(true)}>
-        {tr('beaconSignInModal.skipUnsignedInUpdateReachable', 'Skip unsigned-in & Update Reachable')}
+      <button class="btn bs-skip" type="button" disabled={busy} onclick={() => onSubmit(true)}>
+        {tr('beaconSignInModal.skipAndUpdateRest', 'Skip these & update the rest')}
       </button>
     {/if}
-    <button class="btn primary" type="button" disabled={busy} onclick={() => onSubmit(false)}>
+    <button class="btn" type="button" disabled={busy} onclick={onCancel}>{tr('common.cancel', 'Cancel')}</button>
+    <button class="btn primary" type="button" disabled={busy || !user.trim()} onclick={() => onSubmit(false)}>
       {busy ? tr('common.signingIn', 'Signing in…') : tr('beaconSignInModal.signInContinue', 'Sign in & Continue')}
     </button>
-  </svelte:fragment>
+  </div>
 </Modal>
+
+<style>
+  .bs-form{display:grid;gap:12px}
+  .bs-label{display:block;margin-bottom:4px}
+  /* Spans Modal's action row (a 2-column grid below 520px, whose span rule only reaches Modal's own children). */
+  .bs-actions{grid-column:1 / -1;display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;width:100%}
+  /* Three buttons never fit one row of this dialog: with Skip, it takes a full row and Cancel + the main action
+     share the row below (as Modal's own narrow layout), at every width. */
+  .bs-actions.has-skip{display:grid;grid-template-columns:1fr 1fr}
+  .bs-skip{grid-column:1 / -1}
+  @media (max-width:520px){
+    .bs-actions{display:grid;grid-template-columns:1fr 1fr}
+    /* 320px: a label may take two lines instead of touching the button edges. */
+    .bs-actions > .btn{white-space:normal;height:auto;min-height:44px;line-height:1.25}
+  }
+</style>

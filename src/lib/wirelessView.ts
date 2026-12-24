@@ -111,3 +111,24 @@ export const LUCI_ROWS_BAND = [
     config: '/etc/config/wireless (wifi-device)'
   }
 ];
+
+/** A main (LAN) network this router broadcasts, as the Adopted-AP Wi-Fi profile counts it (meshSync collect). */
+const isBroadcastMain = (r: WifiRadio, s: WifiSsid) =>
+  !r.disabled && !s.disabled && (s.mode || 'ap') === 'ap' && s.ssid.trim() !== '' && (s.network || 'lan').split(/\s+/).includes('lan');
+
+/**
+ * U-MESH-EMPTY: true when deleting the networks `removing` picks leaves this router broadcasting no main
+ * network while it broadcasts one now. On a Gateway, Adopted APs then remove their main Wi-Fi too.
+ */
+export function deletesLastMainNetwork(radios: WifiRadio[], removing: (s: WifiSsid) => boolean): boolean {
+  let before = 0;
+  let after = 0;
+  for (const r of radios) {
+    for (const s of r.ssids) {
+      if (!isBroadcastMain(r, s)) continue;
+      before++;
+      if (!removing(s)) after++;
+    }
+  }
+  return before > 0 && after === 0;
+}

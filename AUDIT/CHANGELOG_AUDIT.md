@@ -1732,3 +1732,54 @@ Every unit below has a backup in `AUDIT/.backup/<unit>/`. Gemini's original `ope
   (Advanced section removed; knob aligned with the knobs above). Captions: "Steer to 5 GHz when the 2.4 GHz signal is
   at least"; Roaming assistant "Ask devices to move when their signal drops below" (accessible name = caption), its
   description no longer repeats it. Checked at 320/375/1024/1440, light + dark.
+
+## U-REL-FEED-CHECK (2026-12-24, user-approved CI change)
+- Finding: v0.3.0's "Release packages" run was green (incl. "Publish package feed (GitHub Pages)", deployment active),
+  but Pages kept serving the 10:56 site whose apk feed is 0.2.3 (manifest, packages.adb, .apk byte-identical to the
+  v0.2.3 release), so routers (feed = github.io/flux/apk) never saw 0.3.0. Root cause on GitHub's side not visible
+  without repo auth; user to re-run the Pages job / check Settings > Pages.
+- .github/workflows/release.yml: new last step in the pages job, "Verify the live apk feed serves this version":
+  the built feed must contain flux-<ver>-r*.apk, and the live manifest (cache-busted, polled 15 min) must list it and
+  Pages must serve it; otherwise the run fails with a plain error. Verified against the live feed (0.2.3 pass,
+  0.3.0 fail as expected). tests/release-feed-check.test.ts runs the step's own script with a fake curl.
+- Backup AUDIT/.backup/U-REL-FEED-CHECK/.
+- Suggested commit: `ci(release): fail the release when the live apk feed does not serve the new version`
+- (same unit, user report) "Node.js 20 is deprecated … softprops/action-gh-release@v2": bumped to @v3 (v3.0.0 notes:
+  runtime moved to Node 24, no other change; inputs files / fail_on_unmatched_files / generate_release_notes / body
+  verified in v3 action.yml). Every other action in the workflows checked: node24 (upload-pages-artifact is composite
+  over upload-artifact v7, node24). Test guards against @v1/@v2.
+  Suggested commit: `ci(release): action-gh-release v3 (Node 24 runtime)`
+
+## U-MESH-EMPTY (2026-12-24, HW-63, user decision "mirror it")
+- Bug (user): Gateway deleted 2.4 GHz → Adopted AP followed; deleted 5 GHz (last main network) → AP kept it.
+  Cause: sync_wifi (TS + rpcd) refused every empty profile (C-52), so the last delete never reached the AP.
+- Fix: meshSync readGatewayMainWifiProfile sets `noNetworks` only when the wireless config was read, has radios and
+  no broadcast main network; sync/adopt payloads then carry `no_networks: true`. flux.mesh `_profile_kind` applies
+  an empty list only with no_networks === true + a profile_rev (sync_wifi and set_mode adopt); anything else still
+  refused. Matcher already removes only main LAN APs. No radios → refused with "This router has no Wi-Fi radios…".
+  Wireless + All-bands delete dialogs on a Gateway warn when deleting the last main network
+  (wirelessView.deletesLastMainNetwork). Mock parity (refusal no longer stores the rev in the beacon mock).
+- Tests: tests/sync-empty-profile.test.ts (rewritten C-52 case + rpcd/mock rule + helper + dialogs);
+  HIL tests/hil/s2-mesh-empty.hil.ts ME1 pass; R2 refuses 4 incomplete payloads unchanged. Lab restored.
+- Backup AUDIT/.backup/U-MESH-EMPTY/.
+- Suggested commit: `fix(mesh): mirror the Gateway's last deleted Wi-Fi network to Adopted APs`
+
+## UI fix: Software > Sign in to Beacons dialog (2026-12-24, user screenshot)
+- BeaconSignInModal used the login screen's `.field` (icon input): labels beside the boxes, text pushed right,
+  unequal input widths; three action buttons wrapped unevenly. Now the in-app sign-in form (as HealthSignInModal:
+  stacked labels, full-width inputs), plainer intro text, actions: Skip on its own full row, Cancel + Sign in & Continue
+  side by side (all widths when Skip shows; Modal's narrow grid otherwise); labels may wrap at 320 px (44 px targets).
+  Skip label "Skip unsigned-in & Update Reachable" → "Skip these & update the rest". Sign in disabled without a user.
+- Checked 320/375/1024/1440 light + dark (no overflow, equal inputs). tests/beacon-signin-modal.test.ts;
+  tests/ui-keyboard.test.ts label updated. HIL SW5 pass on R1/R2.
+- Suggested commit: `fix(ui): Sign in to Beacons dialog layout`
+
+## HIL firmware image must be named (2026-12-24, user request)
+- Finding (user): R2 had wpad-basic-mbedtls although the user's own image bakes in wpad-mbedtls. Cause: the HIL
+  firmware rows defaulted HIL_FW_IMG to the stock downloads.openwrt.org image (default package wpad-basic-mbedtls);
+  a sysupgrade installs the image's packages and Flux's heal restores only Flux's own (by design). Not a Flux bug.
+- tests/hil/lib/firmware.ts firmwareImage(): HIL_FW_IMG is required (no default), must be a file; optional
+  HIL_FW_SHA pins it. X3 (x-lifecycle) and FW-UPV (s0-gw-last) use it; the hard-coded official sha is gone.
+  Unset → the row fails at once with how to name the image (verified on R2: same boot_id, nothing uploaded).
+  tests/hil-firmware-image.test.ts.
+- Suggested commit: `test(hil): firmware rows require an explicitly named image (HIL_FW_IMG)`
