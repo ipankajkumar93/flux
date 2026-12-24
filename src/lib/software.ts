@@ -2,11 +2,13 @@
 import { tr } from './i18n';
 import { defaultUbusClient, UbusError, type UbusClient } from './ubus';
 import { isPkgName } from './validate';
-import { execFile } from './exec';
+import { execFile, execOk } from './exec';
 import { BoardInfo, SystemInfo, callChecked } from './schemas';
 import { t } from './i18n';
 import { GATEWAY_ONLY_PAGES } from './nav';
 import { errorText } from './errors';
+import { TIMEOUT_MS } from './defaults';
+import { statExists } from './capabilities';
 
 export interface FwInfo { firmware: string; kernel: string; target: string; }
 export interface Pkg { name: string; version: string; installed: boolean; notable?: NotableApp | undefined; }
@@ -29,6 +31,7 @@ export const FEATURE_APPS: NotableApp[] = [
   { id: 'wireguard', pkg: 'wireguard-tools', label: 'WireGuard VPN', screen: 'vpn', hint: 'Fast modern VPN server & client.' },
   { id: 'adblock', pkg: 'adblock', label: 'Ad & Tracker Blocking', screen: 'aiprotect', hint: 'Network-wide DNS ad blocking.' },
   { id: 'banip', pkg: 'banip', label: 'Threat IP Blocking', screen: 'aiprotect', hint: 'Block known malicious & abuse IPs.' },
+  { id: 'adguardhome', pkg: 'adguardhome', label: 'AdGuard Home', screen: 'aiprotect', hint: 'DNS ad blocking with its own dashboard (port 3000).' },
   { id: 'vnstat', pkg: 'vnstat2', label: 'Usage History (vnStat)', screen: 'usage', hint: 'Track daily/monthly internet data totals.' },
   { id: 'nlbwmon', pkg: 'nlbwmon', label: 'Per-Device Usage', screen: 'usage', hint: 'See data used by each household device.' },
   { id: 'speedtest', pkg: 'curl', label: 'Internet Speed Test (Cloudflare)', screen: 'speedlog', hint: 'Recommended: reliable Cloudflare HTTPS download, upload & ping test.' },
@@ -86,7 +89,7 @@ export async function getFreeStorageKb(client: UbusClient = defaultUbusClient): 
   return null;
 }
 
-type ExecResult = { ok: boolean; out: string; unknown?: boolean };
+type ExecResult = { ok: boolean; out: string; unknown?: boolean; denied?: boolean };
 
 async function exec(command: string, params: string[], timeoutMs = 45_000, client: UbusClient = defaultUbusClient): Promise<ExecResult> {
   try {
@@ -95,7 +98,9 @@ async function exec(command: string, params: string[], timeoutMs = 45_000, clien
   } catch (e) {
     // No answer / timeout: apk may still be running on the router, so the outcome is unknown, not failed.
     const unknown = e instanceof UbusError && (e.code === 7 || e.code === -1);
-    return { ok: false, out: errorText(e, tr('software.executionFailed', 'Execution failed')), ...(unknown ? { unknown } : {}) };
+    // A package that ships an rpcd plugin restarts rpcd, which ends every session mid-install (HW-46).
+    const denied = e instanceof UbusError && (e.code === 6 || e.code === -32002);
+    return { ok: false, out: errorText(e, tr('software.executionFailed', 'Execution failed')), ...(unknown ? { unknown } : {}), ...(denied ? { denied } : {}) };
   }
 }
 
@@ -110,15 +115,21 @@ function parseApk(out: string, installed = true): Pkg[] {
   return pkgs;
 }
 
-async function tryListApk(client: UbusClient = defaultUbusClient): Promise<{ pm: 'apk'; pkgs: Pkg[] } | null> {
+async function listApkOrDenied(client: UbusClient): Promise<{ pm: 'apk'; pkgs: Pkg[] } | 'denied' | null> {
   for (const args of [['list', '--installed'], ['list', '-I']]) {
     const r = await exec('apk', args, 15_000, client);
+    if (r.denied) return 'denied';
     if (r.ok && r.out) {
       const pkgs = parseApk(r.out, true);
       if (pkgs.length) return { pm: 'apk', pkgs };
     }
   }
   return null;
+}
+
+async function tryListApk(client: UbusClient = defaultUbusClient): Promise<{ pm: 'apk'; pkgs: Pkg[] } | null> {
+  const l = await listApkOrDenied(client);
+  return l === 'denied' ? null : l;
 }
 
 async function detectAndList(client: UbusClient = defaultUbusClient): Promise<{ pm: 'apk' | null; pkgs: Pkg[] }> {
@@ -161,26 +172,90 @@ export async function searchAvailablePackages(_pm: 'apk' = 'apk', query: string,
   return parseApk(r.out, false);
 }
 
-export interface PollOpts { polls?: number; pollMs?: number }
+export interface PollOpts { polls?: number; pollMs?: number; lockWaitMs?: number; lockRetryMs?: number }
+
+// HW-32: apk takes an exclusive database lock; a background `apk update` (the Flux update check runs
+// one when Software opens) makes a concurrent add/del fail at once with this message.
+const APK_LOCKED = /Unable to lock database/i;
+
+/** Runs an apk add/del; while another apk run holds the lock, waits and retries (HW-32). */
+async function execApkChange(args: string[], timeoutMs: number, opts: PollOpts, client: UbusClient): Promise<ExecResult> {
+  const waitMs = opts.lockWaitMs ?? TIMEOUT_MS.apkLockWait;
+  const retryMs = opts.lockRetryMs ?? 2_000;
+  const until = Date.now() + waitMs;
+  for (;;) {
+    const r = await exec('apk', args, timeoutMs, client);
+    if (r.ok || !APK_LOCKED.test(r.out)) return r;
+    if (Date.now() + retryMs > until) {
+      return {
+        ok: false,
+        out: tr('software.apkBusy', 'The router is still busy with another package task (apk is locked). Wait a moment and try again.') + '\n' + r.out
+      };
+    }
+    await new Promise((res) => setTimeout(res, retryMs));
+  }
+}
 
 /** After an apk call that timed out, wait for the installed list to show the wanted state. */
-async function settleInstalled(name: string, wantInstalled: boolean, opts: PollOpts, client: UbusClient): Promise<boolean> {
+async function settle(name: string, wantInstalled: boolean, opts: PollOpts, client: UbusClient): Promise<'yes' | 'no' | 'signedOut'> {
   const polls = opts.polls ?? 12;
   const pollMs = opts.pollMs ?? 5_000;
   for (let i = 0; i < polls; i++) {
     await new Promise((res) => setTimeout(res, pollMs));
-    const l = await tryListApk(client);
-    if (l && l.pkgs.some((p) => p.name === name) === wantInstalled) return true;
+    const l = await listApkOrDenied(client);
+    if (l === 'denied') return 'signedOut';
+    if (l && l.pkgs.some((p) => p.name === name) === wantInstalled) return 'yes';
   }
-  return false;
+  return 'no';
 }
 
-export async function installPackage(_pm: 'apk' = 'apk', name: string, client: UbusClient = defaultUbusClient, opts: PollOpts = {}): Promise<{ ok: boolean; log: string }> {
+/** What a package needs right after install, and what to tell the user (HW-46). */
+export interface InstallResult {
+  ok: boolean;
+  log: string;
+  notice?: { text: string; kind: 'info' | 'error' };
+  /** rpcd restarted during the install (a package with an rpcd plugin) and ended the session. */
+  signedOut?: boolean;
+}
+
+export const MWAN3_CONFIG = '/etc/config/mwan3';
+/** Globals only: mwan3 runs with nothing to route, so it cannot take the internet away (HW-46). */
+export const MWAN3_INERT_CONFIG = "config globals 'globals'\n\toption mmx_mask '0x3F00'\n";
+
+/**
+ * HW-46 (VERIFIED 25.12.7, mwan3 2.12.0): mwan3 starts at install with a stock config that only knows
+ * wan/wanb; on a router whose uplink is named otherwise (e.g. a Wi-Fi uplink `wwan`) every packet is
+ * then marked unreachable and the router's internet stops. Keep it stopped and off at boot until a
+ * Dual WAN setup is saved (dualwan.ts enables it then).
+ */
+async function keepMwan3Off(client: UbusClient): Promise<NonNullable<InstallResult['notice']>> {
+  try {
+    await execOk('/etc/init.d/mwan3', ['stop'], {}, client);
+    await execOk('/etc/init.d/mwan3', ['disable'], {}, client);
+    return { kind: 'info', text: tr('software.mwan3KeptOff', 'mwan3 is installed but kept off until you set up Dual WAN, so your internet keeps working.') };
+  } catch (e) {
+    return { kind: 'error', text: tr('software.mwan3NotStopped', 'mwan3 was installed but could not be kept off ({e}). If your internet stopped, open Services and stop mwan3.', { e: errorText(e, '') }) };
+  }
+}
+
+export async function installPackage(_pm: 'apk' = 'apk', name: string, client: UbusClient = defaultUbusClient, opts: PollOpts = {}): Promise<InstallResult> {
   const clean = name.trim();
   if (!isPkgName(clean)) throw new Error(tr('software.invalidPackageName', 'Invalid package name'));
-  const r = await exec('apk', ['add', clean], 60_000, client);
-  if (r.unknown && await settleInstalled(clean, true, opts, client)) return { ok: true, log: `${clean} installed.` };
-  return { ok: r.ok, log: r.out };
+  // HW-46 (VERIFIED on R1): with this file in place apk keeps it (its own goes to mwan3.apk-new), so the
+  // install starts an mwan3 that routes nothing and the internet stays up even if Flux is signed out.
+  if (clean === 'mwan3' && !(await statExists([MWAN3_CONFIG], client))) {
+    await client.call('file', 'write', { path: MWAN3_CONFIG, data: MWAN3_INERT_CONFIG, mode: 0o644 });
+  }
+  const r = await execApkChange(['add', clean], 60_000, opts, client);
+  const settled = r.ok ? 'yes' : r.unknown || r.denied ? (r.denied ? 'signedOut' : await settle(clean, true, opts, client)) : 'no';
+  if (settled === 'signedOut') {
+    const text = tr('software.installSignedOut', 'The router restarted its management service while installing {name}, which signed you out. Sign in again to see whether it installed.', { name: clean });
+    const extra = clean === 'mwan3' ? ' ' + tr('software.mwan3SafeSignedOut', 'Your internet is not affected: mwan3 has nothing to route until you set up Dual WAN.') : '';
+    return { ok: false, log: text, signedOut: true, notice: { kind: 'info', text: text + extra } };
+  }
+  const res: InstallResult = r.ok || settled !== 'yes' ? { ok: r.ok, log: r.out } : { ok: true, log: `${clean} installed.` };
+  if (settled === 'yes' && clean === 'mwan3') res.notice = await keepMwan3Off(client);
+  return res;
 }
 
 // Removing any of these cuts off management (web UI/API, SSH, DHCP, firewall, the package manager)
@@ -192,11 +267,17 @@ export function isEssentialPackage(name: string): boolean {
   return ESSENTIAL_PACKAGE_RE.test(name.trim());
 }
 
-export async function removePackage(_pm: 'apk' = 'apk', name: string, client: UbusClient = defaultUbusClient, opts: PollOpts = {}): Promise<{ ok: boolean; log: string }> {
+export async function removePackage(_pm: 'apk' = 'apk', name: string, client: UbusClient = defaultUbusClient, opts: PollOpts = {}): Promise<InstallResult> {
   const clean = name.trim();
   if (!isPkgName(clean)) throw new Error(tr('software.invalidPackageName', 'Invalid package name'));
   if (isEssentialPackage(clean)) throw new Error(t('pkg.essential', { name: clean }));
-  const r = await exec('apk', ['del', clean], 45_000, client);
-  if (r.unknown && await settleInstalled(clean, false, opts, client)) return { ok: true, log: `${clean} removed.` };
+  const r = await execApkChange(['del', clean], 45_000, opts, client);
+  const settled = r.ok ? 'yes' : r.denied ? 'signedOut' : r.unknown ? await settle(clean, false, opts, client) : 'no';
+  if (settled === 'signedOut') {
+    // Removing a package with an rpcd plugin (e.g. mwan3) restarts rpcd too (HW-46, seen on R1).
+    const text = tr('software.removeSignedOut', 'The router restarted its management service while removing {name}, which signed you out. Sign in again to see whether it was removed.', { name: clean });
+    return { ok: false, log: text, signedOut: true, notice: { kind: 'info', text } };
+  }
+  if (settled === 'yes' && !r.ok) return { ok: true, log: `${clean} removed.` };
   return { ok: r.ok, log: r.out };
 }

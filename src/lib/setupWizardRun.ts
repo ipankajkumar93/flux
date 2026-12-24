@@ -3,14 +3,15 @@
 // apply was refused after the WAN one. Re-running the wizard with unchanged settings is "nothing to
 // change", not an error. Router calls are injectable.
 import { startRollbackConfirm } from './confirm';
-import { syncAdoptedBeacons } from './meshSync';
 import { go } from './stores';
 import { loadSystem, setPassword, stageSystem } from './system';
 import { failText, toast } from './toast';
 import { UbusError, uciApplyRollback, uciRevert } from './ubus';
+import type { WizardScope } from './setupWizardView';
 import type { WanCfg } from './wan';
 import { stageWan } from './wan';
 import { stagePrimarySsidAcrossRadios, stageRadiosCountry, type WifiRadio } from './wireless';
+import { autoSyncGatewayMesh } from './wirelessRun';
 
 export const setupWizardDeps = {
   loadSystem,
@@ -22,7 +23,8 @@ export const setupWizardDeps = {
   uciRevert,
   setPassword,
   startRollbackConfirm,
-  syncAdoptedBeacons,
+  // HW-19: the shared push + report ("… marked Out of sync (open Beacons to sync)"), not a silent sync.
+  syncAdoptedBeacons: (): Promise<void> => autoSyncGatewayMesh(),
   go,
   toast
 };
@@ -40,6 +42,8 @@ export interface WizardChoices {
   wifiKey: string;
   country: string;
   newPass: string;
+  /** What this router's mode lets the wizard set (HW-16); absent = everything (a router). */
+  scope?: WizardScope;
 }
 
 export async function finishWizardRun(c: WizardChoices, deps: SetupWizardDeps = setupWizardDeps): Promise<void> {
@@ -52,10 +56,13 @@ export async function finishWizardRun(c: WizardChoices, deps: SetupWizardDeps = 
         zonename: c.zonename,
         timezone: c.timezone
       });
-      await deps.stageWan(c.wan);
-      if (c.selected.length)
+      const scope = c.scope ?? { internet: true, wifi: 'own' };
+      // An access point gets its internet through the LAN: its (disabled) WAN is not the wizard's.
+      if (scope.internet) await deps.stageWan(c.wan);
+      // Adopted AP: Wi-Fi and country are the Gateway's profile. Wi-Fi off: only the country.
+      if (scope.wifi === 'own' && c.selected.length)
         await deps.stagePrimarySsidAcrossRadios(c.selected, c.ssid.trim(), c.wifiEnc, c.wifiKey, c.country, c.radios);
-      else if (c.radios.length) await deps.stageRadiosCountry(c.radios, c.country);
+      else if (scope.wifi !== 'gateway' && c.radios.length) await deps.stageRadiosCountry(c.radios, c.country);
     } catch (e) {
       await deps.uciRevert().catch(() => {});
       throw e;

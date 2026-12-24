@@ -33,6 +33,7 @@
           type="checkbox"
           checked={!g.disabled}
           disabled={$session.readOnly}
+          aria-label={tr('guestWifiCard.enableBand', 'Guest Wi-Fi on {band}', { band: g.bandLabel })}
           onchange={(e) => {
             g.disabled = !e.currentTarget.checked;
           }}

@@ -88,7 +88,8 @@
     try {
       const r = await installPackage(pm, pkgName, client());
       swLog = r.log || (r.ok ? `${pkgName} installed.` : `Failed to install ${pkgName}.`);
-      toast(r.ok ? `Installed ${pkgName} on ${beaconLabel}` : 'Install failed', r.ok ? 'success' : 'error');
+      if (!r.signedOut) toast(r.ok ? `Installed ${pkgName} on ${beaconLabel}` : 'Install failed', r.ok ? 'success' : 'error');
+      if (r.notice) toast(r.notice.text, r.notice.kind);
       if (r.ok) await loadSoftwareTab();
     } finally {
       swBusy = false;
@@ -104,7 +105,8 @@
     try {
       const r = await removePackage(pm, pkgName, client());
       swLog = r.log || (r.ok ? `${pkgName} removed.` : `Failed to remove ${pkgName}.`);
-      toast(r.ok ? `Removed ${pkgName}` : 'Remove failed', r.ok ? 'info' : 'error');
+      if (r.notice) toast(r.notice.text, r.notice.kind);
+      else toast(r.ok ? `Removed ${pkgName}` : 'Remove failed', r.ok ? 'info' : 'error');
       if (r.ok) await loadSoftwareTab();
     } finally {
       swBusy = false;

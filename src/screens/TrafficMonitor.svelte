@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tabStrip } from '../lib/tabStrip';
   import { tr } from '../lib/i18n';
   import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
@@ -297,7 +298,7 @@
       <h2>{tr('trafficMonitor.throughput', 'Throughput')}</h2>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
         {#if rows.length}
-          <div class="seg" role="tablist" aria-label={tr('trafficMonitor.selectInterface', 'Select interface')} style="margin:0">
+          <div class="seg" use:tabStrip role="tablist" aria-label={tr('trafficMonitor.selectInterface', 'Select interface')} style="margin:0">
             {#each rows.slice(0, 6) as r (r.name)}
               <button type="button" class:active={r.name === selected} onclick={() => select(r.name)}>{r.name}</button>
             {/each}

@@ -154,6 +154,7 @@
           type="text"
           class="mono"
           bind:value={draft.target}
+          aria-label={tr('lanPortsRoutesTab.targetNetwork', 'Target network')}
           placeholder={tr('lanPortsRoutesTab.targetIp10200', 'Target IP (10.20.0.0)')}
           style="flex:1 1 140px;min-width:0"
           onkeydown={onEnter}
@@ -162,6 +163,7 @@
           type="text"
           class="mono"
           bind:value={draft.mask}
+          aria-label={tr('common.subnetMask', 'Subnet mask')}
           placeholder={DEFAULT_NETMASK}
           style="flex:1 1 130px;min-width:0"
           onkeydown={onEnter}
@@ -170,6 +172,7 @@
           type="text"
           class="mono"
           bind:value={draft.gateway}
+          aria-label={tr('common.gateway', 'Gateway')}
           placeholder={tr('lanPortsRoutesTab.gateway19216812', 'Gateway (192.168.1.2)')}
           style="flex:1 1 140px;min-width:0"
           onkeydown={onEnter}

@@ -21,7 +21,8 @@
   const plural = $derived(ips.length === 1 ? '' : 's');
 
   async function doUnlockAll() {
-    if (!unlockUser.trim() || !unlockPass || unlockingBeacons) return;
+    // HW-24: an empty password is valid (a router with no root password); the router itself refuses it otherwise.
+    if (!unlockUser.trim() || unlockingBeacons) return;
     unlockingBeacons = true;
     try {
       const res = await unlockAllBeacons(ips, unlockUser.trim(), unlockPass);

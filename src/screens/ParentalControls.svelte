@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tabStrip } from '../lib/tabStrip';
   import { tr } from '../lib/i18n';
   import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy, untrack } from 'svelte';
@@ -8,6 +9,8 @@
   import ParentalSchedule from '../components/parental/ParentalSchedule.svelte';
   import ParentalBandwidth from '../components/parental/ParentalBandwidth.svelte';
   import ParentalPeople from '../components/parental/ParentalPeople.svelte';
+  import ParentalOnGateway from '../components/ParentalOnGateway.svelte';
+  import { monitoredDhcpOff, parentalChangeAllowed } from '../lib/meshMembership';
   import { getClients, type Client } from '../lib/net';
   import { loadDevices, setBlocked, type DeviceRow } from '../lib/devices';
   import { collectFleetSnapshot, type FleetBeaconNode, type FleetDeviceRow } from '../lib/fleet';
@@ -219,6 +222,7 @@
   }
 
   function pause() {
+    if ($monitoredDhcpOff) return;
     if (!sel) return;
     const { name } = sel;
     const ids = selRule?.pauseIds ?? [];
@@ -243,6 +247,7 @@
     if (!sel) return;
     const { name } = sel;
     const next = !selLimits.blocked;
+    if (!parentalChangeAllowed($monitoredDhcpOff, next)) return;
     const blockId = selLimits.blockId;
     void runChange(
       (c) => setBlocked(selMac, name, next, blockId, c),
@@ -252,7 +257,7 @@
     );
   }
   async function saveSchedule(): Promise<boolean> {
-    if (!sel) return false;
+    if (!sel || !parentalChangeAllowed($monitoredDhcpOff, pd.enabled)) return false;
     const { name } = sel;
     const plan = parentalPlan(pd, selRule ?? null, 'From and To times must be different.');
     if (plan.kind === 'error') {
@@ -280,7 +285,7 @@
   }
 
   async function saveBandwidth(): Promise<boolean> {
-    if (!sel) return false;
+    if (!sel || !parentalChangeAllowed($monitoredDhcpOff, bw.enabled)) return false;
     // Same rule as the Device Inspector: a download limit is keyed on the static reservation only (C-66).
     const chk = bwSaveCheck(bw, { mac: selMac, name: sel.name, reservedIp: devByMac[selMac]?.reservedIp ?? null });
     if (!chk.ok) {
@@ -362,7 +367,11 @@
   </div>
 </div>
 
-<div class="seg" role="tablist" aria-label={tr('parentalControls.modeTabs', 'Parental controls view')} style="margin-bottom:16px">
+{#if $monitoredDhcpOff}
+  <ParentalOnGateway />
+{/if}
+
+<div class="seg" use:tabStrip role="tablist" aria-label={tr('parentalControls.modeTabs', 'Parental controls view')} style="margin-bottom:16px">
   <button
     type="button"
     role="tab"
@@ -427,7 +436,7 @@
       onSelect={select}
     />
 
-    <div class="panel">
+    <div class="panel pc-detail">
       <div class="panel-b">
         {#if sel}
           <ParentalDeviceHead
@@ -533,6 +542,18 @@
 {/if}
 
 <style>
+  /* The detail card is narrow beside the device list (≈820–1200 px): stack label over control there,
+     as .form-row does on phones, so the Blocked days chips never spill out of the card. */
+  .pc-detail {
+    container-type: inline-size;
+    min-width: 0;
+  }
+  @container (max-width: 620px) {
+    .pc-detail :global(.form-row) {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 8px;
+    }
+  }
   .pc-note {
     display: flex;
     align-items: center;

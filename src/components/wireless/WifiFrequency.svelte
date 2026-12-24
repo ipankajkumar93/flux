@@ -6,6 +6,7 @@
   import {
     channelOptionLabel,
     channelOptions,
+    liveWidthNote,
     supportedWifiModes,
     switchWifiMode,
     widthOptionsForMode,
@@ -26,6 +27,8 @@
   const selectedMode = $derived(wifiModeFromHtmode(r.htmode));
   const modeChoices = $derived(supportedWifiModes(r.supportedHwmodes, r.supportedHtmodes, r.band, r.htmode));
   const widthChoices = $derived(widthOptionsForMode(selectedMode, r.band, r.supportedHtmodes, r.htmode));
+  // Compared with the saved setting only: while the user edits Width the note would be about the old value.
+  const liveNote = $derived(liveWidthNote({ band: r.band, htmode: r.savedHtmode ?? r.htmode, activeHtmode: r.activeHtmode }));
 
   function onModeChange(nextMode: WifiMode) {
     r.htmode = switchWifiMode(r.htmode, nextMode, r.band, r.supportedHtmodes);
@@ -66,6 +69,7 @@
         {#each widthChoices as w (w.value)}<option value={w.value}>{w.label}</option>{/each}
       </select>
     </label>
+    {#if liveNote}<p class="hint live-width" role="status">{liveNote}</p>{/if}
   </div>
 </div>
 
@@ -83,5 +87,10 @@
   }
   .freq-field .hint {
     font-size: 12px;
+  }
+  .live-width {
+    flex-basis: 100%;
+    margin: 0;
+    color: var(--warn-text, var(--muted));
   }
 </style>

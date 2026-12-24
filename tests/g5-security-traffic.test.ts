@@ -61,6 +61,7 @@ AllowedIPs = 10.9.0.0/24`);
 
 test('addWgClient keeps PSK/DNS/extra peers and does not overwrite an existing interface', async () => {
   const router = createMockRouter({
+    stats: { '/lib/netifd/proto/wireguard.sh': { type: 'file' } }, // HW-33: WireGuard installed
     uci: { network: { vpnc_home: { '.type': 'interface', proto: 'wireguard' } }, firewall: {} }
   });
   try {
@@ -96,6 +97,7 @@ test('addOvpnClient never overwrites an existing profile or section', async () =
 
 test('createWgServer uses the real LAN and WAN zones', async () => {
   const router = createMockRouter({
+    stats: { '/lib/netifd/proto/wireguard.sh': { type: 'file' } }, // HW-33: WireGuard installed
     uci: {
       network: { wan: { '.type': 'interface', proto: 'dhcp' }, lan: { '.type': 'interface' } },
       firewall: {
@@ -216,7 +218,8 @@ test('adblock uses whichever block-list file exists and a failed reload is repor
   const router = createMockRouter({
     files: { '/etc/adblock/adblock.blocklist': 'ads.example\n', '/etc/adblock/adblock.allowlist': '' },
     stats: { '/etc/adblock/adblock.blocklist': { type: 'file' } },
-    handlers: { 'rc.init': () => ubusError(4) }
+    // adblock reloads through rc init; banIP through file.exec (HW-43). A failure other than banIP's busy exit 1 is reported as such.
+    handlers: { 'rc.init': () => ubusError(4), 'file.exec': () => ubusError(6) }
   });
   try {
     assert.equal((await loadAdblockLists()).block, 'ads.example\n');

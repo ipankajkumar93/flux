@@ -81,12 +81,13 @@ export async function saveDefaults(d: FwDefaults, client: UbusClient = defaultUb
 }
 
 export async function saveZone(z: FwZone, client: UbusClient = defaultUbusClient): Promise<void> {
-  await client.uciSet('firewall', z.id, {
-    input: z.input,
-    output: z.output,
-    forward: z.forward,
-    masq: z.masq ? '1' : '0'
-  });
+  const v: Record<string, string> = { input: z.input, output: z.output, forward: z.forward };
+  if (z.masq) v.masq = '1';
+  await client.uciSet('firewall', z.id, v);
+  // HW-23: NAT off removes `masq` (0 is fw4's default), as LuCI does, instead of writing '0'.
+  if (!z.masq && (await getUciSection('firewall', z.id, client)).masq !== undefined) {
+    await client.uciDelete('firewall', z.id, 'masq');
+  }
   await firewallApply(true, 120, client);
 }
 

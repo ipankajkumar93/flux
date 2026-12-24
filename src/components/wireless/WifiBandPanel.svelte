@@ -66,11 +66,9 @@
       <span class="statechip {r.disabled ? 'st-paused' : 'st-ok'}">
         {r.disabled ? tr('wifiBandPanel.radioOff', 'Radio Off') : tr('wifiBandPanel.radioOn', 'Radio On')}
       </span>
-      <label
-        class="toggle"
-        aria-label={tr('wifiBandPanel.enableRadio', 'Enable {bandLabel} radio', { bandLabel: r.bandLabel })}
-      >
+      <label class="toggle">
         <input
+          aria-label={tr('wifiBandPanel.enableRadio', 'Enable {bandLabel} radio', { bandLabel: r.bandLabel })}
           type="checkbox"
           checked={!r.disabled}
           disabled={$session.readOnly}

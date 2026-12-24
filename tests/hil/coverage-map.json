@@ -1,0 +1,1646 @@
+{
+  "Main Wi-Fi": {
+    "^field:Network name \\(SSID\\)$": [
+      "gw:W1",
+      "gw:W2",
+      "gw:S2",
+      "adopted:W-LOCK-ADP",
+      "monitored:W1-MON"
+    ],
+    "^field:Password$": [
+      "gw:W1",
+      "adopted:W-LOCK-ADP",
+      "monitored:W1-MON"
+    ],
+    "^select:Security$": [
+      "gw:W1",
+      "adopted:W-LOCK-ADP",
+      "monitored:W1-MON"
+    ],
+    "^button:Apply$": [
+      "gw:W1",
+      "gw:W2",
+      "gw:S2",
+      "adopted:W-LOCK-ADP",
+      "monitored:W1-MON"
+    ],
+    "^checkbox:Enable this SSID$": [
+      "gw:W1",
+      "adopted:W-LOCK-ADP",
+      "monitored:W1-MON"
+    ],
+    "^select:(Wi-Fi )?[Cc]ountry": [
+      "gw:W3",
+      "adopted:W-LOCK-ADP"
+    ],
+    "^button:Delete SSID$": [
+      "gw:W4",
+      "adopted:W-LOCK-ADP",
+      "monitored:W4-MON"
+    ],
+    "^checkbox:Hide SSID$": [
+      "gw:W5",
+      "adopted:W-LOCK-ADP",
+      "monitored:W5-MON"
+    ],
+    "^button:(\\+ ?)?Add SSID$": [
+      "gw:W4",
+      "adopted:W-LOCK-ADP",
+      "monitored:W4-MON"
+    ],
+    "^button:Revert$": [
+      "gw:W12",
+      "adopted:W12-ADP",
+      "adopted:W-LOCK-ADP",
+      "monitored:W12-MON"
+    ],
+    "^button:Share QR$": [
+      "gw:W12",
+      "adopted:W12-ADP",
+      "adopted:W-LOCK-ADP",
+      "monitored:W12-MON"
+    ],
+    "^button:Show password$": [
+      "gw:W12",
+      "adopted:W12-ADP",
+      "adopted:W-LOCK-ADP",
+      "monitored:W12-MON"
+    ],
+    "^checkbox:Client isolation$": [
+      "gw:W11",
+      "adopted:W-LOCK-ADP",
+      "monitored:W11-MON"
+    ],
+    "^checkbox:Fast roaming \\(802\\.11r\\)$": [
+      "gw:W11",
+      "adopted:W-LOCK-ADP",
+      "monitored:W11-MON"
+    ],
+    "^select:MAC filter$": [
+      "gw:W11",
+      "adopted:W-LOCK-ADP",
+      "monitored:W11-MON"
+    ],
+    "^select:Channel auto 1 ": [
+      "gw:W10",
+      "adopted:W10-ADP",
+      "adopted:W-LOCK-ADP",
+      "monitored:W10-MON"
+    ],
+    "^select:Mode Legacy N AX": [
+      "gw:W10",
+      "adopted:W10-ADP",
+      "adopted:W-LOCK-ADP",
+      "monitored:W10-MON"
+    ],
+    "^select:Transmit power$": [
+      "gw:W10",
+      "adopted:W10-ADP",
+      "adopted:W-LOCK-ADP",
+      "monitored:W10-MON"
+    ],
+    "^select:Width 20 MHz 40 MHz$": [
+      "gw:W10",
+      "adopted:W10-ADP",
+      "adopted:W-LOCK-ADP",
+      "monitored:W10-MON"
+    ],
+    "^checkbox:Enable (2\\.4|5) GHz radio$": [
+      "gw:W13",
+      "adopted:W-LOCK-ADP",
+      "monitored:W13-MON"
+    ],
+    "^select:(Mode|Width|Channel)": [
+      "gw:W13",
+      "adopted:W-LOCK-ADP",
+      "monitored:W13-MON"
+    ],
+    "^checkbox:WMM / Wi-Fi QoS$": [
+      "gw:W13a",
+      "adopted:W-LOCK-ADP",
+      "monitored:W13a-MON"
+    ],
+    "^button:(<x>|Clear|Create on all bands)$": [
+      "gw:W14",
+      "adopted:W-LOCK-ADP",
+      "monitored:W14-MON"
+    ]
+  },
+  "Wi-Fi Schedule": {
+    "^button:Add schedule$": [
+      "gw:W6",
+      "adopted:W6-ADP",
+      "monitored:W6-MON"
+    ],
+    ".": [
+      "gw:W6",
+      "adopted:W6-ADP",
+      "monitored:W6-MON"
+    ]
+  },
+  "Guest Wi-Fi": {
+    "^button:Create guest network$": [
+      "gw:W7",
+      "gw:W7-RB",
+      "monitored:W7-MON",
+      "monitored:W7-RB-MON"
+    ],
+    "Delete": [
+      "gw:W7-DEL",
+      "monitored:W7-DEL-MON"
+    ]
+  },
+  "IoT Wi-Fi": {
+    "^button:Create IoT Wi-Fi$": [
+      "gw:W8",
+      "monitored:W8-MON"
+    ],
+    ".": [
+      "gw:W8",
+      "monitored:W8-MON"
+    ]
+  },
+  "Channel Scanner": {
+    "^button:(Scan|Scanning)": [
+      "gw:W9",
+      "adopted:W9-ADP",
+      "adopted:CH24-ADP",
+      "monitored:W9-MON"
+    ],
+    "^button:(Scanning…|Rescan)$": [
+      "gw:W9",
+      "adopted:W9-ADP",
+      "adopted:CH24-ADP",
+      "monitored:W9-MON"
+    ],
+    "^button:(2\\.4|5|6) GHz \\(now:": [
+      "gw:W9",
+      "adopted:W9-ADP",
+      "monitored:W9-MON"
+    ],
+    "^button:Use clearest": [
+      "gw:W9b",
+      "adopted:W9b-ADP",
+      "adopted:CH24-ADP",
+      "monitored:W9b-MON"
+    ]
+  },
+  "IP & DHCP": {
+    "^field:DHCP pool (From|To)": [
+      "gw:L1"
+    ],
+    "^button:(days|h)$": [
+      "gw:L1"
+    ],
+    "^field:Router address$": [
+      "gw:L4",
+      "gw:L4-RB",
+      "adopted:L4-RB-ADP",
+      "monitored:L4-RB-MON",
+      "monitored:LAN-MOVE-MON"
+    ],
+    "^button:Apply$": [
+      "gw:L1",
+      "gw:L4",
+      "gw:L4-RB",
+      "adopted:L4-RB-ADP",
+      "monitored:L4-RB-MON",
+      "monitored:LAN-MOVE-MON"
+    ],
+    "^field:Custom DHCP DNS \\(Option 6\\)$": [
+      "gw:LD1"
+    ],
+    "^checkbox:Hand out addresses \\(DHCP\\)$": [
+      "gw:LD2",
+      "adopted:LAN-LOCK-ADP",
+      "monitored:LD2-MON"
+    ],
+    "^field:Subnet mask$": [
+      "gw:LD3",
+      "adopted:LAN-MOVE-ADP",
+      "monitored:LAN-MOVE-MON"
+    ]
+  },
+  "DNS & Local Names": {
+    "^button:Add hostname$": [
+      "gw:L3",
+      "monitored:L3-MON"
+    ],
+    "^field:(Hostname|IP address|nas\\.lan)$": [
+      "gw:L3",
+      "monitored:L3-MON"
+    ],
+    "^button:Cloudflare\\ \\(1\\.1\\.1\\.1\\)$": [
+      "gw:D2",
+      "monitored:D2-MON"
+    ],
+    "^button:Use\\ ISP\\ /\\ Upstream\\ DNS$": [
+      "gw:D2",
+      "monitored:D2-MON"
+    ],
+    "^button:Save\\ DNS$": [
+      "gw:D2",
+      "monitored:D2-MON"
+    ],
+    "^checkbox:Log\\ DNS\\ queries$": [
+      "gw:D2",
+      "monitored:D2-MON"
+    ],
+    "^field:Local\\ domain\\ suffix$": [
+      "gw:D3",
+      "monitored:D3-MON"
+    ],
+    "^checkbox:DNS\\ rebind\\ protection$": [
+      "gw:D4",
+      "monitored:D4-MON"
+    ],
+    "^checkbox:Filter\\ private\\ reverse\\ lookups$": [
+      "gw:D4",
+      "monitored:D4-MON"
+    ],
+    "^checkbox:Authoritative\\ DHCP\\ server$": [
+      "gw:D4",
+      "monitored:D4-MON"
+    ],
+    "^button:Add\\ alias$": [
+      "gw:D5",
+      "monitored:D5-MON"
+    ],
+    "^field:Alias\\ name$": [
+      "gw:D5",
+      "monitored:D5-MON"
+    ],
+    "^field:Points\\ to\\ hostname$": [
+      "gw:D5",
+      "monitored:D5-MON"
+    ],
+    "^button:Remove\\ <x>$": [
+      "gw:D5",
+      "monitored:D5-MON"
+    ],
+    "^button:(Quad9 Security \\(9\\.9\\.9\\.9\\)|Google \\(8\\.8\\.8\\.8\\)|AdGuard DNS \\(94\\.140\\.14\\.14\\)|Custom)$": [
+      "gw:D2b",
+      "monitored:D2b-MON"
+    ],
+    "^field:Custom DNS forwarders$": [
+      "gw:D2b",
+      "monitored:D2b-MON"
+    ]
+  },
+  "All": {
+    "^button:Reserve": [
+      "gw:L2",
+      "adopted:DV-ADP"
+    ],
+    "^field:Static IP address for": [
+      "gw:L2",
+      "adopted:DV-ADP"
+    ],
+    "^checkbox:Block internet for": [
+      "gw:F3",
+      "adopted:DV-ADP"
+    ],
+    "^button:Rename device$": [
+      "gw:D1",
+      "adopted:DV-ADP"
+    ],
+    "^button:\\+ ?Add static device$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^button:(CSV|JSON)$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^field:Search devices$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^button:Delete static IP$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^button:(All|Online|Offline|Static IP)$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^button:Reserve ": [
+      "gw:D1",
+      "adopted:DV-ADP"
+    ],
+    "^(button:(Rename device|Save|Wake|Wired \\d+|Wireless \\d+|Gateway \\(OpenWrt\\) \\d+|All \\d+|All APs \\d+)|field:Static IP address for <x>|field:Device name)$": [
+      "gw:DV3",
+      "adopted:DV-ADP",
+      "monitored:DV3-MON"
+    ],
+    "^button:Sign in to all beacons$": [
+      "gw:DV4",
+      "adopted:DV-ADP"
+    ],
+    "^button:(\\+ )?(Add static device|All \\d+|All APs \\d+|GHz \\d+|Gateway \\(OpenWrt\\) \\d+|OpenWrt \\d+|Wired \\d+|Wireless \\d+)$": [
+      "gw:DV5",
+      "adopted:DV-ADP",
+      "monitored:DV5-MON"
+    ]
+  },
+  "Online": {
+    "^button:Reserve": [
+      "gw:L2",
+      "adopted:DV-ADP"
+    ],
+    "^checkbox:Block internet for": [
+      "gw:F3",
+      "adopted:DV-ADP"
+    ],
+    "^button:\\+ ?Add static device$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^button:(CSV|JSON)$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^field:Search devices$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^button:Delete static IP$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^button:(All|Online|Offline|Static IP)$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^button:Reserve ": [
+      "gw:D1",
+      "adopted:DV-ADP"
+    ],
+    "^(button:(Rename device|Save|Wake|Wired \\d+|Wireless \\d+|Gateway \\(OpenWrt\\) \\d+|All \\d+|All APs \\d+)|field:Static IP address for <x>|field:Device name)$": [
+      "gw:DV3",
+      "adopted:DV-ADP",
+      "monitored:DV3-MON"
+    ],
+    "^button:Sign in to all beacons$": [
+      "gw:DV4",
+      "adopted:DV-ADP"
+    ],
+    "^button:(\\+ )?(Add static device|All \\d+|All APs \\d+|GHz \\d+|Gateway \\(OpenWrt\\) \\d+|OpenWrt \\d+|Wired \\d+|Wireless \\d+)$": [
+      "gw:DV5",
+      "adopted:DV-ADP",
+      "monitored:DV5-MON"
+    ]
+  },
+  "Parental Controls > By device": {
+    "^button:Pause Internet$": [
+      "gw:F3"
+    ],
+    "^button:Sign in to ": [
+      "gw:PC3"
+    ],
+    "^button:\\S+ <x> Gateway \\(OpenWrt\\) (Allowed|Paused|Blocked)$": [
+      "gw:P1",
+      "gw:F3"
+    ]
+  },
+  "Parental Controls": {
+    "^button:Pause Internet$": [
+      "gw:F3"
+    ],
+    "^button:(Pause|Resume|Block|Unblock) Internet$": [
+      "gw:P1"
+    ],
+    "^button:(Mon|Tue|Wed|Thu|Fri|Sat|Sun)$": [
+      "gw:P1"
+    ],
+    "^field:Blocked hours$": [
+      "gw:P1"
+    ],
+    "^button:Save schedule$": [
+      "gw:P1"
+    ],
+    "^checkbox:Enable parental schedule$": [
+      "gw:P1"
+    ],
+    "^checkbox:Enable bandwidth limit$": [
+      "gw:P1"
+    ],
+    "^field:(Upload|Download) \\(Mbps\\)$": [
+      "gw:P1"
+    ],
+    "^button:Save$": [
+      "gw:P1"
+    ],
+    "^button:Remove$": [
+      "gw:P1"
+    ],
+    "^button:fluxhil-laptop ": [
+      "gw:P1"
+    ],
+    "^tab:By device$": [
+      "gw:P1"
+    ],
+    "^button:Sign in to ": [
+      "gw:PC3"
+    ],
+    "^button:\\S+ <x> Gateway \\(OpenWrt\\) (Allowed|Paused|Blocked)$": [
+      "gw:P1",
+      "gw:F3"
+    ]
+  },
+  "Port Forwarding": {
+    "Open access": [
+      "gw:F1",
+      "monitored:F1-MON"
+    ]
+  },
+  "Firewall & Offload": {
+    "^button:Add rule$": [
+      "gw:F2",
+      "monitored:F2-MON"
+    ],
+    "offload|Offload": [
+      "gw:F5",
+      "monitored:F5-MON"
+    ],
+    "^checkbox:Drop\\ invalid\\ packets$": [
+      "gw:F5",
+      "monitored:F5-MON"
+    ],
+    "^checkbox:SYN\\-flood\\ protection$": [
+      "gw:F5",
+      "monitored:F5-MON"
+    ],
+    "^button:Apply$": [
+      "gw:F5",
+      "monitored:F5-MON"
+    ],
+    "^button:(\\+ )?Add rule$": [
+      "gw:F2",
+      "monitored:F2-MON"
+    ],
+    "^button:Edit$": [
+      "gw:F2",
+      "monitored:F2-MON"
+    ],
+    "^button:(Disable|Enable)$": [
+      "gw:F2",
+      "monitored:F2-MON"
+    ],
+    "^button:Delete rule ": [
+      "gw:F2",
+      "monitored:F2-MON"
+    ],
+    "^field:Rule name$": [
+      "gw:F2",
+      "monitored:F2-MON"
+    ],
+    "^select:(From zone|To zone|Protocol|Action)$": [
+      "gw:F2",
+      "monitored:F2-MON"
+    ],
+    "^field:Source (IP or CIDR|MAC)$": [
+      "gw:F2",
+      "monitored:F2-MON"
+    ],
+    "^(select:(lan|wan) (incoming|outgoing|forward)|checkbox:(lan|wan) NAT \\(masquerade\\)|select:Forward (from|to) zone|button:Allow forwarding|button:(Remove forwarding .*)?)$": [
+      "gw:FZ1",
+      "monitored:FZ1-MON"
+    ],
+    "^checkbox:NAT masquerading for (lan|wan)$": [
+      "gw:FZ1m",
+      "monitored:FZ1m-MON"
+    ]
+  },
+  "DMZ": {
+    "^button:Enable DMZ$": [
+      "gw:F4",
+      "monitored:F4-MON"
+    ],
+    "Exposed device": [
+      "gw:F4",
+      "monitored:F4-MON"
+    ],
+    "^button:Turn off DMZ$": [
+      "gw:F4",
+      "monitored:F4-MON"
+    ],
+    "^field:(Exposed IP|192\\.168\\.1\\.x)$": [
+      "gw:F4",
+      "monitored:F4-MON"
+    ],
+    "^select:(Exposed device|Choose a device)": [
+      "gw:F4",
+      "monitored:F4-MON"
+    ]
+  },
+  "Connection & VLAN": {
+    "^button:Apply$": [
+      "gw:N1"
+    ],
+    "^button:(Use ISP's DNS|Cloudflare \\(1\\.1\\.1\\.1\\)|Custom)$": [
+      "gw:N3"
+    ],
+    "^field:Custom DNS servers$": [
+      "gw:N3"
+    ],
+    "^field:MTU$": [
+      "gw:N3-MTU",
+      "gw:N3-RB"
+    ],
+    "^button:Revert now$": [
+      "gw:N3-RB"
+    ],
+    "^select:Connection type$": [
+      "gw:N1"
+    ],
+    "^button:(Test internet|Reconnect|Look up)$": [
+      "gw:N4",
+      "adopted:WAN-ADP",
+      "monitored:N4-MON"
+    ],
+    "^button:(Quad9 Security \\(9\\.9\\.9\\.9\\)|Google \\(8\\.8\\.8\\.8\\)|AdGuard DNS \\(94\\.140\\.14\\.14\\))$": [
+      "gw:N3b"
+    ]
+  },
+  "IPv6": {
+    ".": [
+      "gw:N2",
+      "monitored:N2-MON"
+    ]
+  },
+  "Operation Mode": {
+    ".": [
+      "adopted:S1c"
+    ],
+    "^(button:(Disable|Update|Remove .*|Gateway .*|Wired Access Point .*|Wireless AP / Bridge .*)|checkbox:(Include WAN port as LAN/uplink|Turn off DHCP & firewall)|field:(DNS server\\(s\\)|Gateway address|Router address|Subnet mask)|select:Router address on main network)$": [
+      "monitored:OPMODE-MON",
+      "monitored:OPMODE-MON-RB"
+    ]
+  },
+  "Mesh Wi-Fi": {
+    "Roaming assistant|-7[05] dBm|-80 dBm": [
+      "gw:S2-R",
+      "adopted:S2-R",
+      "adopted:MESH-LOCK-ADP"
+    ],
+    "^checkbox:Band Steering$": [
+      "adopted:S2-R",
+      "adopted:MESH-LOCK-ADP"
+    ],
+    "^button:Leave Mesh$": [
+      "adopted:S3-AP",
+      "gw:S3-GW",
+      "adopted:MESH-LOCK-ADP"
+    ],
+    "^checkbox:(Band Steering|Seamless roaming)$": [
+      "gw:S2-R2",
+      "adopted:MESH-LOCK-ADP"
+    ],
+    "^button:dBm$": [
+      "gw:S2-R",
+      "adopted:MESH-LOCK-ADP"
+    ],
+    "^(button:dBm|checkbox:(Band Steering|Roaming assistant|Seamless roaming))$": [
+      "monitored:MESH-MON"
+    ]
+  },
+  "Administration": {
+    "^field:Hostname$": [
+      "gw:A1",
+      "adopted:A1-ADP",
+      "monitored:A1-MON"
+    ],
+    "^select:Time\\ zone$": [
+      "gw:A1",
+      "adopted:A1-ADP",
+      "monitored:A1-MON"
+    ],
+    "^button:Apply$": [
+      "gw:A1",
+      "adopted:A1-ADP",
+      "monitored:A1-MON"
+    ],
+    "^field:NTP\\ servers$": [
+      "gw:A1b",
+      "adopted:A1b-ADP",
+      "monitored:A1b-MON"
+    ],
+    "^button:Save\\ NTP$": [
+      "gw:A1b",
+      "adopted:A1b-ADP",
+      "monitored:A1b-MON"
+    ],
+    "^button:Remove\\ 3\\.openwrt\\.pool\\.ntp\\.org$": [
+      "gw:A1b",
+      "adopted:A1b-ADP",
+      "monitored:A1b-MON"
+    ],
+    "^button:Remove\\ <x>$": [
+      "gw:A1b",
+      "adopted:A1b-ADP",
+      "monitored:A1b-MON"
+    ],
+    "^checkbox:Redirect\\ HTTP\\ to\\ HTTPS$": [
+      "gw:A2",
+      "adopted:A2-ADP",
+      "monitored:A2-MON"
+    ],
+    "^checkbox:Open\\ Flux\\ at\\ http://router/$": [
+      "gw:A2",
+      "adopted:A2-ADP",
+      "monitored:A2-MON"
+    ],
+    "^field:SSH\\ Port$": [
+      "gw:A11",
+      "adopted:A11-ADP",
+      "monitored:A11-MON"
+    ],
+    "^button:Save\\ SSH$": [
+      "gw:A11",
+      "adopted:A11-ADP",
+      "monitored:A11-MON"
+    ],
+    "^checkbox:Reboot\\ automatically$": [
+      "gw:A12",
+      "adopted:A12-ADP",
+      "monitored:A12-MON"
+    ],
+    "^button:Save\\ schedule$": [
+      "gw:A12",
+      "adopted:A12-ADP",
+      "monitored:A12-MON"
+    ],
+    "^button:Change\\ password$": [
+      "gw:J3"
+    ],
+    "^field:New\\ password$": [
+      "gw:J3"
+    ],
+    "^field:Confirm$": [
+      "gw:J3"
+    ],
+    "^button:Remove \\d\\.openwrt\\.pool\\.ntp\\.org$": [
+      "gw:A13",
+      "adopted:A13-ADP",
+      "monitored:A13-MON"
+    ],
+    "^checkbox:Enable NTP client$": [
+      "gw:A13",
+      "adopted:A13-ADP",
+      "monitored:A13-MON"
+    ],
+    "^button:Sync with browser$": [
+      "gw:A13",
+      "adopted:A13-ADP",
+      "monitored:A13-MON"
+    ],
+    "^checkbox:Password authentication$": [
+      "gw:A13",
+      "adopted:A13-ADP",
+      "monitored:A13-MON"
+    ],
+    "^field:Authorized SSH Keys$": [
+      "gw:A13",
+      "adopted:A13-ADP",
+      "monitored:A13-MON"
+    ],
+    "^field:NTP servers$": [
+      "gw:A13",
+      "adopted:A13-ADP",
+      "monitored:A13-MON"
+    ],
+    "^button:Save (NTP|SSH)$": [
+      "gw:A13",
+      "adopted:A13-ADP",
+      "monitored:A13-MON"
+    ],
+    "^checkbox:Allow root password login$": [
+      "gw:A14",
+      "adopted:A14-ADP",
+      "monitored:A14-MON"
+    ],
+    "^button:Show password$": [
+      "gw:A-SHOWPW",
+      "adopted:A-SHOWPW-ADP",
+      "monitored:A-SHOWPW-MON"
+    ],
+    "^button:Reboot router$": [
+      "gw:X-REBOOT",
+      "adopted:X-REBOOT-ADP",
+      "monitored:X-REBOOT-MON"
+    ],
+    "^(button:Change password|field:New password|field:Confirm)$": [
+      "adopted:A-PW-ADP",
+      "monitored:A-PW-MON"
+    ]
+  },
+  "Alerts": {
+    "^button:Save$": [
+      "gw:A10",
+      "adopted:A10-ADP",
+      "adopted:AL2-ADP",
+      "monitored:A10-MON"
+    ],
+    "^checkbox:Send\\ alerts$": [
+      "gw:A10",
+      "adopted:A10-ADP",
+      "monitored:A10-MON"
+    ],
+    "^checkbox:A\\ new\\ device\\ joins$": [
+      "gw:A10",
+      "adopted:A10-ADP",
+      "monitored:A10-MON"
+    ],
+    "^checkbox:An\\ access\\ point\\ goes\\ offline$": [
+      "gw:A10",
+      "adopted:A10-ADP",
+      "monitored:A10-MON"
+    ],
+    "^field:Server\\ https://ntfy\\.sh$": [
+      "gw:A10",
+      "adopted:A10-ADP",
+      "adopted:AL2-ADP",
+      "monitored:A10-MON"
+    ],
+    "^field:Topic\\ Anyone\\ who\\ knows\\ it\\ can\\ read\\ the\\ alerts:\\ treat\\ it\\ like\\ a\\ password$": [
+      "gw:A10",
+      "adopted:A10-ADP",
+      "adopted:AL2-ADP",
+      "monitored:A10-MON"
+    ],
+    "^field:Access\\ token\\ Only\\ for\\ protected\\ topics;\\ sent\\ over\\ HTTPS\\ only$": [
+      "gw:A10",
+      "adopted:A10-ADP",
+      "monitored:A10-MON"
+    ],
+    "^field:Quiet\\ from$": [
+      "gw:A10",
+      "adopted:A10-ADP",
+      "monitored:A10-MON"
+    ],
+    "^field:Quiet\\ until$": [
+      "gw:A10",
+      "adopted:A10-ADP",
+      "monitored:A10-MON"
+    ],
+    "^(button:Show password|checkbox:Internet goes down or comes back|field:Bot token|field:Chat ID)": [
+      "gw:AL2",
+      "adopted:AL2-ADP",
+      "monitored:AL2-MON"
+    ],
+    "^button:Speed & Uptime ›$": [
+      "adopted:AL2-ADP",
+      "monitored:AL2-MON"
+    ]
+  },
+  "Setup Wizard": {
+    "^button:Next:\\ Internet": [
+      "gw:WZ2",
+      "adopted:WZ-ADOPTED",
+      "monitored:WZ-MON"
+    ],
+    "^field:Hostname": [
+      "gw:WZ2",
+      "adopted:WZ-ADOPTED",
+      "monitored:WZ-MON"
+    ],
+    "^select:Time\\ zone": [
+      "gw:WZ2",
+      "adopted:WZ-ADOPTED",
+      "monitored:WZ-MON"
+    ],
+    "^button:Next:\\ Wi\\-Fi": [
+      "gw:WZ4",
+      "adopted:WZ-ADOPTED",
+      "monitored:WZ-MON"
+    ],
+    "^select:Internet\\ connection\\ type": [
+      "gw:WZ4",
+      "adopted:WZ-ADOPTED",
+      "monitored:WZ-MON"
+    ],
+    "^button:Back": [
+      "gw:WZ4",
+      "adopted:WZ-ADOPTED",
+      "monitored:WZ-MON"
+    ],
+    "^button:All\\ combined": [
+      "gw:WZ1",
+      "adopted:WZ-ADOPTED",
+      "monitored:WZ-MON"
+    ],
+    "^button:GHz\\ only": [
+      "gw:WZ2",
+      "adopted:WZ-ADOPTED",
+      "monitored:WZ-MON"
+    ],
+    "^button:Next:\\ Review": [
+      "gw:WZ2",
+      "adopted:WZ-ADOPTED",
+      "monitored:WZ-MON"
+    ],
+    "^field:Wi-Fi name \\(SSID\\)": [
+      "gw:WZ2",
+      "adopted:WZ-ADOPTED",
+      "monitored:WZ-MON"
+    ],
+    "^field:Wi\\-Fi\\ password": [
+      "gw:WZ1",
+      "adopted:WZ-ADOPTED",
+      "monitored:WZ-MON"
+    ],
+    "^button:Save\\ \\&\\ Apply": [
+      "gw:WZ2",
+      "gw:WZ3",
+      "adopted:WZ-ADOPTED",
+      "monitored:WZ-MON"
+    ],
+    "^field:New\\ admin\\ password": [
+      "gw:WZ-PW",
+      "adopted:WZ-PW-ADP",
+      "monitored:WZ-PW-MON"
+    ],
+    "^field:Confirm\\ password": [
+      "gw:WZ-PW",
+      "adopted:WZ-PW-ADP",
+      "monitored:WZ-PW-MON"
+    ],
+    "^(button:Show password|select:Country / region|select:Security)$": [
+      "gw:WZ5",
+      "adopted:WZ-ADOPTED",
+      "monitored:WZ5-MON"
+    ],
+    "^field:(New admin password|Confirm password)$": [
+      "adopted:WZ-PW-ADP",
+      "monitored:WZ-PW-MON"
+    ],
+    "^button:Show password$": [
+      "adopted:WZ-PW-ADP",
+      "monitored:WZ-PW-MON"
+    ],
+    "^select:Country / region$": [
+      "adopted:WZ-ADOPTED"
+    ]
+  },
+  "Diagnostics": {
+    "^button:(Ping|Traceroute|DNS Lookup)$": [
+      "gw:A8",
+      "adopted:A8-ADP",
+      "monitored:A8-MON"
+    ],
+    "^button:Run (Ping|Traceroute|DNS Lookup)$": [
+      "gw:A8",
+      "adopted:A8-ADP",
+      "monitored:A8-MON"
+    ],
+    "^button:(Check my connection|openwrt\\.org|dns\\.google|one\\.one\\.one\\.one|)$": [
+      "gw:A8b",
+      "adopted:A8b-ADP",
+      "monitored:A8b-MON"
+    ],
+    "^field:(Domain or hostname|Target host or IP|Destination host or IP)$": [
+      "gw:A8",
+      "adopted:A8-ADP",
+      "monitored:A8-MON"
+    ]
+  },
+  "Firmware & Backup": {
+    "^button:Download backup$": [
+      "gw:A6",
+      "adopted:A6-ADP",
+      "monitored:A6-MON"
+    ],
+    "^button:Take snapshot$": [
+      "gw:FB1",
+      "adopted:FB1-ADP",
+      "monitored:FB1-MON"
+    ],
+    "^button:Take snapshot \\+ download$": [
+      "gw:FB1",
+      "adopted:FB1-ADP",
+      "monitored:FB1-MON"
+    ],
+    "^field:Download passphrase$": [
+      "gw:FB1",
+      "adopted:FB1-ADP",
+      "monitored:FB1-MON"
+    ],
+    "^select:Automatic schedule$": [
+      "gw:FB1",
+      "adopted:FB1-ADP",
+      "monitored:FB1-MON"
+    ],
+    "^button:Show password$": [
+      "gw:FB1",
+      "adopted:FB1-ADP",
+      "monitored:FB1-MON"
+    ],
+    "^button:Restore…$": [
+      "gw:FB1",
+      "adopted:FB1-ADP",
+      "monitored:FB1-MON"
+    ],
+    "^button:(Download|Delete)$": [
+      "gw:FB1",
+      "adopted:FB1-ADP",
+      "monitored:FB1-MON"
+    ],
+    "^(button:Save keep-list|field:Extra files and folders to keep)$": [
+      "gw:FB2a",
+      "adopted:FB2a-ADP",
+      "monitored:FB2a-MON"
+    ],
+    "^button:Check OpenWrt releases$": [
+      "gw:FB2b",
+      "adopted:FB2b-ADP",
+      "monitored:FB2b-MON"
+    ],
+    "^(button:Exchange with access points now|button:Show copies|field:Restore this router from)$": [
+      "gw:FB2c",
+      "adopted:FB2c-ADP",
+      "monitored:FB2c-MON"
+    ],
+    "^button:Restore from file…$": [
+      "gw:FB-IMPORT",
+      "adopted:FB-IMPORT-ADP",
+      "monitored:FB-IMPORT-MON"
+    ],
+    "^button:Upload & verify$": [
+      "gw:FW-UPV",
+      "gw:FW-UPV-BAD",
+      "adopted:FW-UPV-ADP",
+      "adopted:FW-UPV-BAD-ADP",
+      "monitored:FW-UPV-BAD-MON",
+      "monitored:FW-UPV-MON"
+    ],
+    "^button:Factory reset…$": [
+      "gw:FR-GUARD",
+      "adopted:FR-GUARD-ADP",
+      "monitored:FR-GUARD-MON"
+    ],
+    "^button:Show copies$": [
+      "adopted:FB2c-ADP",
+      "monitored:FB2c-MON"
+    ],
+    "^field:Restore this router from$": [
+      "adopted:FB2c-ADP",
+      "monitored:FB2c-MON"
+    ]
+  },
+  "Change History": {
+    "^button:Undo$": [
+      "gw:A5",
+      "adopted:A5-ADP",
+      "monitored:A5-MON"
+    ],
+    "^button:(View diff|Hide diff)$": [
+      "gw:A5",
+      "adopted:A5-ADP",
+      "monitored:A5-MON"
+    ]
+  },
+  "Services & Tasks": {
+    "^button:(Start|Stop|Restart)$": [
+      "gw:A4",
+      "adopted:A4-ADP",
+      "monitored:A4-MON"
+    ],
+    "^button:(Enabled|Disabled)$": [
+      "gw:A4",
+      "adopted:A4-ADP",
+      "monitored:A4-MON"
+    ],
+    "^field:Filter services$": [
+      "gw:A4",
+      "adopted:A4-ADP",
+      "monitored:A4-MON"
+    ],
+    "^button:Add task$": [
+      "gw:A4",
+      "adopted:A4-ADP",
+      "monitored:A4-MON"
+    ],
+    "^button:Remove task$": [
+      "gw:A4",
+      "adopted:A4-ADP",
+      "monitored:A4-MON"
+    ],
+    "^field:(Schedule \\(cron syntax\\)|Command)$": [
+      "gw:A4",
+      "adopted:A4-ADP",
+      "monitored:A4-MON"
+    ],
+    "^button:(Startup Services|Scheduled Tasks)": [
+      "gw:A4",
+      "adopted:A4-ADP",
+      "monitored:A4-MON"
+    ]
+  },
+  "Devices": {
+    "^button:\\+ ?Add static device$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^button:(CSV|JSON)$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^field:Search devices$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^button:Delete static IP$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^button:(All|Online|Offline|Static IP)$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^button:Reserve ": [
+      "gw:D1",
+      "adopted:DV-ADP"
+    ],
+    "^(button:(Rename device|Save|Wake|Wired \\d+|Wireless \\d+|Gateway \\(OpenWrt\\) \\d+|All \\d+|All APs \\d+)|field:Static IP address for <x>|field:Device name)$": [
+      "gw:DV3",
+      "adopted:DV-ADP",
+      "monitored:DV3-MON"
+    ],
+    "^button:Sign in to all beacons$": [
+      "gw:DV4",
+      "adopted:DV-ADP"
+    ]
+  },
+  "Offline": {
+    "^button:\\+ ?Add static device$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^button:(CSV|JSON)$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^field:Search devices$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^button:Delete static IP$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^button:(All|Online|Offline|Static IP)$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^button:Reserve ": [
+      "gw:D1",
+      "adopted:DV-ADP"
+    ],
+    "^button:Sign in to all beacons$": [
+      "gw:DV4",
+      "adopted:DV-ADP"
+    ],
+    "^button:(\\+ )?(Add static device|All \\d+|All APs \\d+|GHz \\d+|Gateway \\(OpenWrt\\) \\d+|OpenWrt \\d+|Wired \\d+|Wireless \\d+)$": [
+      "gw:DV5",
+      "adopted:DV-ADP",
+      "monitored:DV5-MON"
+    ]
+  },
+  "Static IP": {
+    "^button:\\+ ?Add static device$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^button:(CSV|JSON)$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^field:Search devices$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^button:Delete static IP$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^button:(All|Online|Offline|Static IP)$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^button:Reserve ": [
+      "gw:D1",
+      "adopted:DV-ADP"
+    ],
+    "^(button:(Rename device|Save|Wake|Wired \\d+|Wireless \\d+|Gateway \\(OpenWrt\\) \\d+|All \\d+|All APs \\d+)|field:Static IP address for <x>|field:Device name)$": [
+      "gw:DV3",
+      "adopted:DV-ADP",
+      "monitored:DV3-MON"
+    ],
+    "^button:Sign in to all beacons$": [
+      "gw:DV4",
+      "adopted:DV-ADP"
+    ],
+    "^button:(\\+ )?(Add static device|All \\d+|All APs \\d+|GHz \\d+|Gateway \\(OpenWrt\\) \\d+|OpenWrt \\d+|Wired \\d+|Wireless \\d+)$": [
+      "gw:DV5",
+      "adopted:DV-ADP",
+      "monitored:DV5-MON"
+    ]
+  },
+  "Blocked": {
+    "^button:\\+ ?Add static device$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^button:(CSV|JSON)$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^field:Search devices$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^button:Delete static IP$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^button:(All|Online|Offline|Static IP)$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^button:Reserve ": [
+      "gw:D1",
+      "adopted:DV-ADP"
+    ],
+    "^button:Sign in to all beacons$": [
+      "gw:DV4",
+      "adopted:DV-ADP"
+    ],
+    "^button:(\\+ )?(Add static device|All \\d+|All APs \\d+|GHz \\d+|Gateway \\(OpenWrt\\) \\d+|OpenWrt \\d+|Wired \\d+|Wireless \\d+)$": [
+      "gw:DV5",
+      "adopted:DV-ADP",
+      "monitored:DV5-MON"
+    ]
+  },
+  "Limited": {
+    "^button:\\+ ?Add static device$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^button:(CSV|JSON)$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^field:Search devices$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^button:Delete static IP$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^button:(All|Online|Offline|Static IP)$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^button:Reserve ": [
+      "gw:D1",
+      "adopted:DV-ADP"
+    ],
+    "^button:Sign in to all beacons$": [
+      "gw:DV4",
+      "adopted:DV-ADP"
+    ],
+    "^button:(\\+ )?(Add static device|All \\d+|All APs \\d+|GHz \\d+|Gateway \\(OpenWrt\\) \\d+|OpenWrt \\d+|Wired \\d+|Wireless \\d+)$": [
+      "gw:DV5",
+      "adopted:DV-ADP",
+      "monitored:DV5-MON"
+    ]
+  },
+  "Parental": {
+    "^button:\\+ ?Add static device$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^button:(CSV|JSON)$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^field:Search devices$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^button:Delete static IP$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^button:(All|Online|Offline|Static IP)$": [
+      "gw:DV2",
+      "adopted:DV-ADP",
+      "monitored:DV2-MON"
+    ],
+    "^button:Reserve ": [
+      "gw:D1",
+      "adopted:DV-ADP"
+    ],
+    "^button:Sign in to all beacons$": [
+      "gw:DV4",
+      "adopted:DV-ADP"
+    ],
+    "^button:(\\+ )?(Add static device|All \\d+|All APs \\d+|GHz \\d+|Gateway \\(OpenWrt\\) \\d+|OpenWrt \\d+|Wired \\d+|Wireless \\d+)$": [
+      "gw:DV5",
+      "adopted:DV-ADP",
+      "monitored:DV5-MON"
+    ]
+  },
+  "Software": {
+    "^button:Refresh package feed \\(apk\\)$": [
+      "gw:A7",
+      "gw:SW6",
+      "adopted:SW6-ADP",
+      "monitored:SW6-MON"
+    ],
+    "^button:Search feed$": [
+      "gw:A7",
+      "gw:SW6",
+      "adopted:SW6-ADP",
+      "monitored:SW6-MON"
+    ],
+    "^field:Search packages$": [
+      "gw:A7",
+      "gw:SW6",
+      "adopted:SW6-ADP",
+      "monitored:SW6-MON"
+    ],
+    "^button:Install iperf3$": [
+      "gw:A7",
+      "gw:SW6",
+      "adopted:SW6-ADP",
+      "monitored:SW6-MON"
+    ],
+    "^button:Remove$": [
+      "gw:A7",
+      "gw:SW6",
+      "adopted:SW6-ADP",
+      "monitored:SW6-MON"
+    ],
+    "^button:Check for updates$": [
+      "gw:SW1"
+    ],
+    "^button:Check the latest OpenWrt release$": [
+      "gw:SW2"
+    ],
+    "^select:Router$": [
+      "gw:SW1"
+    ],
+    "^checkbox:(Check all pending routers|OpenWrt<x>|Select OpenWrt for update)$": [
+      "gw:SW3"
+    ],
+    "^button:Sign in$": [
+      "gw:SW5"
+    ],
+    "^button:Install curl$": [
+      "gw:SW4",
+      "adopted:SW4-ADP",
+      "monitored:SW4-MON"
+    ],
+    "^button:Install wireguard-tools$": [
+      "gw:VPN1",
+      "monitored:EQ-PKG-MON"
+    ],
+    "^button:Install sqm-scripts$": [
+      "gw:PK-SQM",
+      "monitored:EQ-PKG-MON"
+    ],
+    "^button:Install miniupnpd-nftables$": [
+      "gw:PK-UPNP",
+      "monitored:EQ-PKG-MON"
+    ],
+    "^button:Install ddns-scripts$": [
+      "gw:PK-DDNS",
+      "monitored:EQ-PKG-MON"
+    ],
+    "^button:Install adblock$": [
+      "gw:PK-ADBLOCK",
+      "monitored:EQ-PKG-MON"
+    ],
+    "^button:Install banip$": [
+      "gw:PK-BANIP",
+      "monitored:EQ-PKG-MON"
+    ],
+    "^button:Install adguardhome$": [
+      "gw:PK-AGH",
+      "monitored:EQ-PKG-MON"
+    ],
+    "^button:Install vnstat2$": [
+      "gw:PK-USAGE",
+      "adopted:EQ-PKG-ADP",
+      "monitored:EQ-PKG-MON"
+    ],
+    "^button:Install nlbwmon$": [
+      "gw:PK-USAGE",
+      "adopted:EQ-PKG-ADP",
+      "monitored:EQ-PKG-MON"
+    ],
+    "^button:Install ksmbd-server$": [
+      "gw:PK-KSMBD",
+      "adopted:EQ-PKG-ADP",
+      "monitored:EQ-PKG-MON"
+    ],
+    "^button:Install minidlna$": [
+      "gw:PK-DLNA",
+      "adopted:EQ-PKG-ADP",
+      "monitored:EQ-PKG-MON"
+    ],
+    "^button:Install mwan3$": [
+      "gw:PK-MWAN3",
+      "monitored:EQ-PKG-MON"
+    ],
+    "^button:Install speedtest-netperf$": [
+      "gw:PK-NETPERF",
+      "adopted:EQ-PKG-ADP",
+      "monitored:EQ-PKG-MON"
+    ],
+    "^button:Install tailscale$": [
+      "gw:PK-TAILSCALE",
+      "adopted:EQ-PKG-ADP",
+      "monitored:EQ-PKG-MON"
+    ],
+    "^button:Install pbr$": [
+      "gw:PK-PBR",
+      "monitored:EQ-PKG-MON"
+    ],
+    "^button:(Check for updates|Check the latest OpenWrt release)$": [
+      "adopted:SW1-SW3-ADP",
+      "monitored:SW1-SW3-MON"
+    ]
+  },
+  "Speed & Uptime": {
+    "^button:Check connectivity$": [
+      "gw:SU1",
+      "adopted:SU1-ADP",
+      "monitored:SU1-MON"
+    ],
+    "^button:Run speed test$": [
+      "gw:SU1",
+      "adopted:SU1-ADP",
+      "monitored:SU1-MON"
+    ],
+    "^button:Export CSV$": [
+      "gw:SU1",
+      "adopted:SU1-ADP",
+      "monitored:SU1-MON"
+    ],
+    "^button:Clear$": [
+      "gw:SU1",
+      "adopted:SU1-ADP",
+      "monitored:SU1-MON"
+    ],
+    "^checkbox:Active connectivity probe$": [
+      "gw:SU2",
+      "adopted:SU2-ADP",
+      "monitored:SU2-MON"
+    ],
+    "^button:Save settings$": [
+      "gw:SU2",
+      "adopted:SU2-ADP",
+      "monitored:SU2-MON"
+    ],
+    "^(checkbox:.*(Automated speed test|Save across reboots)|select:Engine)": [
+      "gw:SU3",
+      "adopted:SU3-ADP",
+      "monitored:SU3-MON"
+    ],
+    "^checkbox:(Enable automated speed test schedule|Save logs across reboots)$": [
+      "gw:SU3",
+      "adopted:SU3-ADP",
+      "monitored:SU3-MON"
+    ],
+    "^button:Install curl ›$": [
+      "gw:PK-CURL",
+      "adopted:PK-CURL-ADP",
+      "monitored:PK-CURL-MON"
+    ],
+    "^button:\\w{3} \\d+, .*: download [\\d.]+ Mbps, upload [\\d.]+ Mbps$": [
+      "adopted:SU1-ADP",
+      "monitored:SU1-MON"
+    ]
+  },
+  "Ports & Routes": {
+    "^button:Add route$": [
+      "gw:RT1",
+      "adopted:RT1-ADP",
+      "monitored:RT1-MON"
+    ],
+    "^select:Route interface$": [
+      "gw:RT1",
+      "adopted:RT1-ADP",
+      "monitored:RT1-MON"
+    ],
+    "^field:(Target network|Subnet mask|Gateway|\\?unnamed\\((255\\.255\\.255\\.0|Gateway \\(<x>\\)|Target IP \\(10\\.20\\.0\\.0\\))\\))$": [
+      "gw:RT1",
+      "adopted:RT1-ADP",
+      "monitored:RT1-MON"
+    ],
+    "^button:Manage in Network Segments ›$": [
+      "gw:PR-LINK",
+      "adopted:PR-LINK-ADP",
+      "monitored:PR-LINK-MON"
+    ]
+  },
+  "System Log": {
+    "^(checkbox:Follow|field:Filter messages|select:Log level|button:Refresh)": [
+      "gw:SL1",
+      "adopted:SL1-ADP",
+      "monitored:SL1-MON"
+    ]
+  },
+  "Interfaces": {
+    "^button:(Restart|Stop|Start)$": [
+      "gw:IF1",
+      "adopted:IF1-ADP",
+      "monitored:IF1-MON"
+    ]
+  },
+  "Network Doctor": {
+    "^button:Re-run$": [
+      "gw:ND1",
+      "adopted:ND1-ADP",
+      "monitored:ND1-MON"
+    ]
+  },
+  "LED Config": {
+    ".": [
+      "gw:A3",
+      "adopted:A3-ADP",
+      "monitored:A3-MON"
+    ]
+  },
+  "Extend Wi-Fi": {
+    "^button:Scan$": [
+      "gw:W16",
+      "monitored:W16-MON"
+    ]
+  },
+  "Config Health": {
+    "^button:(Fix All|Rescan Fleet|Sign In All.*|Sign in ›)$": [
+      "gw:A9",
+      "adopted:CH-ADP"
+    ],
+    "^button:(Manage|Rescan)$": [
+      "adopted:CH-ADP",
+      "monitored:CH-MON"
+    ]
+  },
+  "Live Monitor": {
+    "^button:(lo|phy1-ap0)$": [
+      "gw:TM1"
+    ]
+  },
+  "Active Leases": {
+    "^(button:Make static|field:Search DHCP leases)$": [
+      "gw:LS1",
+      "adopted:LAN-LOCK-ADP",
+      "monitored:LS1-MON"
+    ]
+  },
+  "Access Map": {
+    "^select:What is this network for\\?$": [
+      "gw:AM2",
+      "adopted:AM2-ADP",
+      "monitored:AM2-MON"
+    ]
+  },
+  "Services & Tasks > Scheduled Tasks": {
+    "^select:Schedule preset$": [
+      "gw:A4-PRESET",
+      "adopted:A4-PRESET-ADP",
+      "monitored:A4-PRESET-MON"
+    ]
+  },
+  "Setup Wizard > 1. Router & Password": {
+    "^(button:Show password|select:Country / region|select:Security)$": [
+      "gw:WZ5",
+      "monitored:WZ5-MON"
+    ],
+    "^field:(New admin password|Confirm password)$": [
+      "adopted:WZ-PW-ADP",
+      "monitored:WZ-PW-MON"
+    ],
+    "^button:Show password$": [
+      "adopted:WZ-PW-ADP",
+      "monitored:WZ-PW-MON"
+    ],
+    "^select:Country / region$": [
+      "adopted:WZ-ADOPTED"
+    ]
+  },
+  "Setup Wizard > 3. Wi-Fi": {
+    "^(button:Show password|select:Country / region|select:Security)$": [
+      "gw:WZ5",
+      "monitored:WZ5-MON"
+    ],
+    "^field:(New admin password|Confirm password)$": [
+      "adopted:WZ-PW-ADP",
+      "monitored:WZ-PW-MON"
+    ],
+    "^button:Show password$": [
+      "adopted:WZ-PW-ADP",
+      "monitored:WZ-PW-MON"
+    ],
+    "^select:Country / region$": [
+      "adopted:WZ-ADOPTED"
+    ]
+  },
+  "Parental Controls > People": {
+    "^button:Add person$": [
+      "gw:PC2",
+      "monitored:PC2-MON"
+    ]
+  },
+  "WireGuard & OpenVPN": {
+    "^(button:Create WireGuard server|field:Listen port \\(UDP\\)|field:VPN Subnet)$": [
+      "gw:VPN1"
+    ]
+  },
+  "WireGuard & OpenVPN > Server · let devices in": {
+    "^(button:Create WireGuard server|field:Listen port \\(UDP\\)|field:VPN Subnet)$": [
+      "gw:VPN1"
+    ]
+  },
+  "WireGuard & OpenVPN > Client · connect out": {
+    "^(button:Add connection|field:Config|field:Name|select:Type)$": [
+      "gw:VPN3",
+      "monitored:VPN3-MON"
+    ]
+  },
+  "Protection & Adblock": {
+    "^button:Install adblock ›$": [
+      "gw:PK-ADBLOCK"
+    ],
+    "^button:Install banip ›$": [
+      "gw:PK-BANIP"
+    ],
+    "^button:Install adguardhome ›$": [
+      "gw:PK-AGH"
+    ],
+    "^button:Install (adblock|adguardhome|banip) ›$": [
+      "monitored:EQ-PKG-MON"
+    ]
+  },
+  "Main Wi-Fi > 2.4 GHz": {
+    "^button:FluxMON-(24|5)$": [
+      "monitored:W1-MON"
+    ],
+    "^select:Country / region$": [
+      "monitored:W3b-MON"
+    ]
+  },
+  "Main Wi-Fi > 5 GHz": {
+    "^button:FluxMON-(24|5)$": [
+      "monitored:W1-MON"
+    ],
+    "^select:Country / region$": [
+      "monitored:W3b-MON"
+    ]
+  }
+}

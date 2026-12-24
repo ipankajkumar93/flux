@@ -1,9 +1,12 @@
 // VPN: WireGuard (server wizard, peer QR/keys, live telemetry, client), OpenVPN, and PBR policy routing.
 import { tr } from './i18n';
-import { DEFAULT_CLIENT_DNS, WG_DEFAULT_SUBNET } from './defaults';
+import { DEFAULT_CLIENT_DNS, TIMEOUT_MS, WG_DEFAULT_SUBNET } from './defaults';
+import { pollUntil } from './poll';
 import { defaultUbusClient, firewallApply, type UbusClient } from './ubus';
-import { getUciConfig, getUciSection, noUci, optStr, type UciSection } from './schemas';
-import { execFile } from './exec';
+import { FileStat, InterfaceDump, ServiceList, callChecked, getUciConfig, getUciSection, noUci, optStr, type UciSection } from './schemas';
+import { parseAddressing } from './controlPlacement';
+import { execFile, type ExecResult } from './exec';
+import { statExists } from './capabilities';
 import { applyWithVerifiedConfirm } from './confirm';
 import { stageWanZone, resolveWanZoneName } from './firewall';
 import { generateWgKeypair } from './wgKeys';
@@ -41,6 +44,9 @@ export interface WgIface {
   listenPort: string;
   publicKey?: string | undefined;
   peers: WgPeer[];
+  /** Live state from netifd (HW-33): up, or why not (e.g. NO_DEVICE without WireGuard support). */
+  up?: boolean;
+  errorCode?: string;
 }
 export interface OvpnInstance { id: string; name: string; role: Role; enabled: boolean; }
 export interface PbrPolicy { id: string; name: string; srcAddr: string; iface: string; enabled: boolean; }
@@ -50,6 +56,89 @@ export interface VpnState {
   ovpn: OvpnInstance[];
   pbrInstalled: boolean;
   pbrPolicies: PbrPolicy[];
+  /** HW-47: pbr's own switch (`pbr.<pbr section>.enabled`); stock pbr ships '0', so rules do nothing. */
+  pbrEnabled?: boolean;
+  /** HW-47: pbr's `uplink_interface` ('wan' when unset, pbr's own default). */
+  pbrUplink?: string;
+  /** HW-47: network interfaces holding an IPv4 default route right now (the live uplink(s)). */
+  uplinks?: string[];
+  /** netifd can run WireGuard interfaces now (wgSupport === 'ready', HW-33). */
+  wgSupported: boolean;
+  /** HW-34: installed but netifd has not loaded it yet ('needs-restart'), or not installed. */
+  wgSupport: WgSupport;
+}
+
+/**
+ * HW-34 (VERIFIED 25.12.7): netifd loads protocol handlers only when it starts, so after installing
+ * wireguard-tools `network get_proto_handlers` has no `wireguard` and every new tunnel stays at
+ * proto none / NO_DEVICE until `network restart`.
+ */
+export type WgSupport = 'missing' | 'needs-restart' | 'ready';
+
+/**
+ * netifd's WireGuard protocol handler, shipped by wireguard-tools (with /usr/bin/wg; it pulls in
+ * kmod-wireguard). VERIFIED on 25.12.7 (`apk info -L wireguard-tools`). Without it a `proto
+ * wireguard` interface never comes up (netifd: proto none, NO_DEVICE).
+ */
+export const WG_PROTO_HANDLER = '/lib/netifd/proto/wireguard.sh';
+export const WG_PACKAGE = 'wireguard-tools';
+
+async function wgSupport(client: UbusClient): Promise<WgSupport> {
+  try {
+    const r = await callChecked(FileStat, 'file', 'stat', { path: WG_PROTO_HANDLER }, { retries: 0 }, client);
+    if (!(r.type || r.size != null || r.inode != null)) return 'missing';
+  } catch {
+    return 'missing';
+  }
+  try {
+    const h = await client.call<Record<string, unknown>>('network', 'get_proto_handlers', {}, { retries: 0 });
+    return h && typeof h === 'object' && !('wireguard' in h) ? 'needs-restart' : 'ready';
+  } catch {
+    return 'ready'; // cannot tell: the handler file is there
+  }
+}
+
+/** Throws the plain reason when this router cannot run a WireGuard interface yet (HW-33/HW-34). */
+async function requireWg(client: UbusClient): Promise<void> {
+  const st = await wgSupport(client);
+  if (st === 'missing') throw new Error(tr('vpn.wgNotInstalled', 'WireGuard is not installed on this router. Install {pkg} from Software first.', { pkg: WG_PACKAGE }));
+  if (st === 'needs-restart') throw new Error(tr('vpn.wgNeedsRestart', 'WireGuard is installed, but the router\'s network service has to restart once before it can use it.'));
+}
+
+/**
+ * HW-34: restarts netifd's interfaces so it loads newly installed protocol handlers. Every link drops
+ * (Wi-Fi, the uplink, this page) and comes back by itself; resolves once the router answers again
+ * with the handler loaded.
+ */
+export async function restartNetworkService(
+  client: UbusClient = defaultUbusClient,
+  opts: { budgetMs?: number; stepMs?: number } = {}
+): Promise<boolean> {
+  await client.call('network', 'restart', {}, { retries: 0, timeoutMs: TIMEOUT_MS.networkRestartCall }).catch(() => {});
+  return pollUntil(
+    async () => (await wgSupport(client).catch(() => 'missing' as WgSupport)) === 'ready',
+    opts.budgetMs ?? TIMEOUT_MS.networkRestartBack,
+    opts.stepMs ?? 3_000
+  );
+}
+
+type LiveIface = { up: boolean; errorCode: string };
+
+/** Live netifd state per interface name, plus the interfaces holding an IPv4 default route (empty when the dump cannot be read). */
+async function liveIfaces(client: UbusClient): Promise<{ ifaces: Map<string, LiveIface>; uplinks: string[] }> {
+  const ifaces = new Map<string, LiveIface>();
+  let uplinks: string[] = [];
+  try {
+    const d = await callChecked(InterfaceDump, 'network.interface', 'dump', {}, {}, client);
+    for (const i of d.interface) {
+      if (!i.interface) continue;
+      const code = (i as { errors?: { code?: unknown }[] }).errors?.[0]?.code;
+      ifaces.set(i.interface, { up: i.up === true, errorCode: typeof code === 'string' ? code : '' });
+    }
+    // HW-47: route target 0.0.0.0 mask 0 on an up interface (R1: `wwan`, not `wan`).
+    uplinks = parseAddressing(d).upstream.filter(isIfname);
+  } catch { /* status is optional; the config still lists the servers */ }
+  return { ifaces, uplinks };
 }
 
 type WgDumpIface = { ifacePub?: string; peers: Map<string, { hs: number; rx: number; tx: number }> };
@@ -80,10 +169,15 @@ async function readWgDump(client: UbusClient = defaultUbusClient): Promise<Map<s
   return map;
 }
 
+/** pbr ships no binary of its own; its init script is the installed marker (UNVERIFIED on 25.12 HIL). */
+export const PBR_INIT = '/etc/init.d/pbr';
+
 export async function loadVpn(client: UbusClient = defaultUbusClient): Promise<VpnState> {
-  const [values, dump] = await Promise.all([
+  const [values, dump, support, { ifaces: live, uplinks }] = await Promise.all([
     getUciConfig('network', client),
-    readWgDump(client)
+    readWgDump(client),
+    wgSupport(client),
+    liveIfaces(client)
   ]);
   const wg: WgIface[] = [];
   for (const [id, s] of Object.entries(values)) {
@@ -91,7 +185,8 @@ export async function loadVpn(client: UbusClient = defaultUbusClient): Promise<V
       wg.push({
         id, name: id, role: 'server', disabled: truthy(s.disabled),
         addresses: toArr(s.addresses), listenPort: String(s.listen_port ?? ''),
-        publicKey: dump.get(id)?.ifacePub, peers: []
+        publicKey: dump.get(id)?.ifacePub, peers: [],
+        ...(live.has(id) ? { up: live.get(id)!.up, errorCode: live.get(id)!.errorCode } : {})
       });
     }
   }
@@ -122,10 +217,18 @@ export async function loadVpn(client: UbusClient = defaultUbusClient): Promise<V
   } catch { /* openvpn not installed */ }
 
   let pbrInstalled = false;
+  let pbrEnabled = false;
+  let pbrUplink = 'wan';
   const pbrPolicies: PbrPolicy[] = [];
   try {
     const pv = await getUciConfig('pbr', client);
-    pbrInstalled = true;
+    // apk keeps a changed /etc/config/pbr after `apk del pbr`: installed also needs pbr's init script.
+    pbrInstalled = await statExists([PBR_INIT], client);
+    const main = pbrMainSection(pv);
+    if (main) {
+      pbrEnabled = pv[main]!.enabled === '1';
+      pbrUplink = optStr(pv[main]!.uplink_interface) || 'wan';
+    }
     for (const [id, s] of Object.entries(pv)) {
       if (s['.type'] !== 'policy') continue;
       pbrPolicies.push({
@@ -135,7 +238,7 @@ export async function loadVpn(client: UbusClient = defaultUbusClient): Promise<V
     }
   } catch { /* pbr not installed */ }
 
-  return { wg, ovpn, pbrInstalled, pbrPolicies };
+  return { wg, ovpn, pbrInstalled, pbrEnabled, pbrUplink, uplinks, pbrPolicies, wgSupported: support === 'ready', wgSupport: support };
 }
 
 /** All sections of a config ({} when it does not exist). */
@@ -149,6 +252,7 @@ export async function createWgServer(
   listenPort = '51820',
   client: UbusClient = defaultUbusClient
 ): Promise<{ publicKey: string }> {
+  await requireWg(client);
   const existing = await uciValues('network', client);
   if ('wg0' in existing) throw new Error(tr('vpn.anInterfaceNamedWg0Already', 'An interface named wg0 already exists; remove or rename it first.'));
   const { privateKey, publicKey } = generateWgKeypair();
@@ -265,6 +369,31 @@ export async function deletePeer(id: string, client: UbusClient = defaultUbusCli
   await bounceWgInterface(ifaceName, client);
 }
 
+/**
+ * Removes a WireGuard server (HW-33): its devices, the interface, its entry in any firewall zone and
+ * the `Allow-WireGuard-<name>` rule createWgServer opened. Applied with rollback (verified confirm).
+ */
+export async function deleteWgServer(id: string, client: UbusClient = defaultUbusClient): Promise<void> {
+  if (!isIfname(id)) throw new Error(tr('vpn.invalidWireguardInterfaceName', 'Invalid WireGuard interface name.'));
+  const net = await getUciConfig('network', client);
+  if (net[id]?.['.type'] !== 'interface' || net[id]?.proto !== 'wireguard') {
+    throw new Error(tr('vpn.notAWireguardServer', '{v} is not a WireGuard interface.', { v: id }));
+  }
+  for (const [sid, sec] of Object.entries(net)) if (sec['.type'] === `wireguard_${id}`) await client.uciDelete('network', sid);
+  await client.uciDelete('network', id);
+  const fw = await uciValues('firewall', client);
+  for (const [sid, sec] of Object.entries(fw)) {
+    if (sec['.type'] === 'zone' && toArr(sec.network).includes(id)) {
+      const rest = toArr(sec.network).filter((n) => n !== id);
+      if (rest.length) await client.uciSet('firewall', sid, { network: rest });
+      else await client.uciDelete('firewall', sid, 'network');
+    } else if (sec['.type'] === 'rule' && sec.name === `Allow-WireGuard-${id}`) {
+      await client.uciDelete('firewall', sid);
+    }
+  }
+  await firewallApply(false, 120, client);
+}
+
 export async function setOvpnEnabled(id: string, enabled: boolean, client: UbusClient = defaultUbusClient): Promise<void> {
   await client.uciSet('openvpn', id, { enabled: enabled ? '1' : '0' });
   await applyWithVerifiedConfirm({ client, configs: ['network', 'firewall', 'openvpn', 'pbr'] });
@@ -336,6 +465,7 @@ export function parseWgQuick(text: string): WgQuick {
 }
 
 export async function addWgClient(name: string, wgQuick: string, client: UbusClient = defaultUbusClient): Promise<void> {
+  await requireWg(client);
   const cfg = parseWgQuick(wgQuick);
   const peers = cfg.peers.filter((p) => p.publicKey);
   if (!cfg.privateKey || !peers.length) throw new Error(tr('vpn.notAValidWireguardConfig', 'Not a valid WireGuard config'));
@@ -379,13 +509,21 @@ export async function deleteWgClient(id: string, client: UbusClient = defaultUbu
   await firewallApply(false, 120, client, ksConfigs);
 }
 
-/** The policies are saved either way; a failed restart is reported so the UI does not claim they are active (C-69). */
+/**
+ * The policies are saved either way; a failed restart is reported so the UI does not claim they are active (C-69).
+ * Restarted through file.exec (exact ACL grant `/etc/init.d/pbr restart`), not `rc init`, which answers
+ * success whatever the init script's exit code is (as HW-43 found for banIP). UNVERIFIED on HIL: pbr's exit codes.
+ */
 async function restartPbr(client: UbusClient): Promise<void> {
+  const fail = (detail: string, cause: unknown): Error =>
+    Object.assign(new Error(tr('vpn.policyRoutingWasSavedBut', 'Policy routing was saved but the pbr service did not restart: {e}', { e: detail })), { cause });
+  let r: ExecResult;
   try {
-    await client.call('rc', 'init', { name: 'pbr', action: 'restart' });
+    r = await execFile(PBR_INIT, ['restart'], {}, client);
   } catch (e) {
-    throw Object.assign(new Error(tr('vpn.policyRoutingWasSavedBut', 'Policy routing was saved but the pbr service did not restart: {e}', { e: e instanceof Error ? e.message : String(e) })), { cause: e });
+    throw fail(e instanceof Error ? e.message : String(e), e);
   }
+  if (!r.ok) throw fail(r.stderr.trim() || `exit ${r.code ?? '?'}`, r);
 }
 
 export async function addPbrPolicy(
@@ -403,4 +541,68 @@ export async function deletePbrPolicy(id: string, client: UbusClient = defaultUb
   await client.uciDelete('pbr', id);
   await applyWithVerifiedConfirm({ client, configs: ['network', 'firewall', 'openvpn', 'pbr'] });
   await restartPbr(client);
+}
+
+/** pbr's main section: stock `config pbr 'config'`; found by type first (VERIFIED 25.12.7 pbr: `pbr.config.enabled`). */
+function pbrMainSection(pv: Record<string, UciSection>): string | null {
+  return Object.keys(pv).find((id) => pv[id]!['.type'] === 'pbr') ?? (pv.config ? 'config' : null);
+}
+
+/**
+ * HW-47: what "Turn on policy routing" also changes. pbr's stock `uplink_interface` is 'wan'; when that is
+ * not a live uplink and exactly one is, pbr is pointed at it. With several or none it is left alone.
+ */
+export type PbrUplinkPlan =
+  | { kind: 'keep' }
+  | { kind: 'switch'; to: string }
+  | { kind: 'several'; live: string[] }
+  | { kind: 'none' };
+
+export function pbrUplinkPlan(current: string, uplinks: string[]): PbrUplinkPlan {
+  if (current && uplinks.includes(current)) return { kind: 'keep' };
+  if (uplinks.length === 1) return { kind: 'switch', to: uplinks[0]! };
+  return uplinks.length > 1 ? { kind: 'several', live: [...uplinks] } : { kind: 'none' };
+}
+
+const PBR_ACTIVE_WAIT = { budgetMs: 6_000, stepMs: 1_000 };
+/** Test hook: shrink the wait for pbr's service entry. */
+export function setPbrActiveTiming(t: Partial<typeof PBR_ACTIVE_WAIT>): void {
+  Object.assign(PBR_ACTIVE_WAIT, t);
+}
+
+/**
+ * Whether procd holds a pbr service instance. pbr only opens one when `config.enabled=1` (its start_service
+ * returns early otherwise); the instance runs a one-shot command, so `running` is not used.
+ * UNVERIFIED on HIL: pbr's instance shape on 25.12.7 (rc list `running` would read false for it).
+ */
+/**
+ * VERIFIED on R1 (25.12.7, pbr 1.2.4): pbr keeps no procd instance; while it runs, procd holds its status
+ * data (`data.gateways`, one marked default), and `service list pbr` is empty when pbr is off.
+ */
+export async function pbrActive(client: UbusClient = defaultUbusClient): Promise<boolean> {
+  const r = await callChecked(ServiceList, 'service', 'list', { name: 'pbr' }, { retries: 0 }, client);
+  const data = (r.pbr as { data?: { gateways?: unknown } } | undefined)?.data;
+  return Array.isArray(data?.gateways) && data.gateways.length > 0;
+}
+
+/**
+ * HW-47: turns pbr on (stock pbr ships `config.enabled=0`, so saved rules do nothing). Re-reads the config
+ * and the live uplinks first, stages `enabled=1` (+ the uplink fix from pbrUplinkPlan), applies with rollback
+ * + verified confirm, restarts pbr, then succeeds only when the config reads back on and procd holds pbr.
+ */
+export async function turnOnPbr(client: UbusClient = defaultUbusClient): Promise<{ uplinkSetTo: string | null }> {
+  const pv = await getUciConfig('pbr', client);
+  const main = pbrMainSection(pv);
+  if (!main) throw new Error(tr('vpn.pbrNoMainSection', 'The pbr settings have no main section, so policy routing cannot be turned on here.'));
+  const { uplinks } = await liveIfaces(client);
+  const plan = pbrUplinkPlan(optStr(pv[main]!.uplink_interface) || 'wan', uplinks);
+  const uplinkSetTo = plan.kind === 'switch' && isIfname(plan.to) ? plan.to : null;
+  await client.uciSet('pbr', main, { enabled: '1', ...(uplinkSetTo ? { uplink_interface: uplinkSetTo } : {}) });
+  await applyWithVerifiedConfirm({ client, configs: ['pbr'] });
+  await restartPbr(client);
+  const after = await getUciSection('pbr', main, client);
+  if (after.enabled !== '1') throw new Error(tr('vpn.pbrDidNotStayOn', 'Policy routing did not stay on: the router still has pbr turned off.'));
+  const active = await pollUntil(() => pbrActive(client), PBR_ACTIVE_WAIT.budgetMs, PBR_ACTIVE_WAIT.stepMs);
+  if (!active) throw new Error(tr('vpn.pbrNotRunning', 'Policy routing is turned on, but the pbr service is not running, so rules have no effect yet. Check System → Logs for pbr.'));
+  return { uplinkSetTo };
 }

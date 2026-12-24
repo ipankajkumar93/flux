@@ -115,7 +115,7 @@ test('wireless.ts loads radios, validates and saves SSIDs/shared SSIDs, and reve
 
     await addSsidToRadio('radio0', 'OpenLobby', 'none', '', false, 'lan', '5');
     const openSec = Object.values(router.uci.wireless ?? {}).find((s) => s?.ssid === 'OpenLobby');
-    assert.equal(openSec.ieee80211r, '0');
+    assert.equal(openSec.ieee80211r, undefined, 'off = option removed (HW-55 rule), never written as 0');
 
     await updateSharedSsidAcrossRadios(afterAdd, 'SharedWiFi', 'SharedWiFi2', 'sae-mixed', 'ValidPass123!');
     await deleteSharedSsidAcrossRadios(await loadWireless(), 'SharedWiFi2');

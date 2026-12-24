@@ -1,4 +1,368 @@
 # CHANGELOG_AUDIT
+## 2026-12-23 (Phase 7 HIL)
+
+## U-MON-DHCPOFF-2 (2026-12-24, user decision "Lock all of them"; HIL not run yet)
+- HW-57 follow-up: on a Monitored AP with DHCP off, Block Internet, the parental schedule (page, drawer, People bedtime) and the per-device bandwidth limit are locked like Pause; existing rules stay removable (Resume, Unblock, schedule/limit switched off + Save, Remove, Remove all limits, Remove person). With the AP's own DHCP on nothing changes.
+- src/lib/meshMembership.ts `parentalChangeAllowed(locked, enabledAfter)`: the one rule, used by the buttons/switches and as a guard in every save/toggle handler (ParentalControls, DeviceDrawer, Devices table toggleBlock, People bedtime).
+- Notice renamed: src/components/PauseOnGateway.svelte → ParentalOnGateway.svelte, "Parental rules are set on the Gateway." (body names pause, block, schedule, speed limit; says existing rules can still be turned off or removed; Gateway link kept). Tooltips on the disabled controls use the same sentence. Devices table "Block internet" switch locked too.
+- Tests: tests/u-mon-dhcpoff.test.ts 8 → 13. HIL PC2-MON also asserts Block (Parental, drawer, table), schedule and limit switches disabled and no firewall/nft rule for the MAC. Mock: unchanged (`?meshrole=monitor&dhcpoff=1` covers it).
+- Backup: AUDIT/.backup/U-MON-DHCPOFF-2/. Suggested commit: `fix(parental): lock block, schedule and speed limit on a Monitored AP with DHCP off; rules stay removable (HW-57)`
+
+## U-MON-DHCPOFF (2026-12-24, user-approved decisions; HIL not run yet)
+- HW-57 (Medium): a Monitored AP whose own DHCP is off offered static-address, Pause and second-DHCP actions that cannot work.
+- src/lib/meshMembership.ts: `ownDhcpOff` (read only on a Monitored AP with the LAN page's `uci get dhcp lan`; a failed read keeps the actions), `isMonitoredDhcpOff` + `monitoredDhcpOff` store; `staticLeasesOnGateway` is now Adopted OR Monitored-with-DHCP-off, so Devices (header, table, all status views), the drawer's Static IP and Active Leases "Make static" show the HW-50 Gateway link.
+- Parental Controls: new `src/components/PauseOnGateway.svelte` notice (Gateway link via gatewayFluxUrl) above the tabs; Pause disabled (title "Pauses are set on the Gateway.") in the device header, People (Pause 1h / Until 7am / Pause) and the Devices drawer; the pause handlers return early. Resume stays.
+- LAN → IP & DHCP: turning "Hand out addresses (DHCP)" on asks first ("Hand out addresses on this access point too?"; Cancel keeps it off); after a kept LAN apply the membership is re-read (`refreshMeshMembership(true)`).
+- Mock: `?meshrole=monitor&dhcpoff=1`. i18n: 6 new keys (en.json regenerated).
+- HIL specs updated: DV2/DV3/DV5-MON assert the Gateway link and no static actions (new tests/hil/lib/staticOnGateway.ts), PC2-MON the notice + Pause disabled (Parental and drawer) and nothing written on R2, LD2-MON the confirm (Cancel → nothing staged; Turn on DHCP → on → off, byte-exact). PLAN-AP-COLUMNS.md updated.
+- Tests: tests/u-mon-dhcpoff.test.ts (8). Gates: npm test 1164/1164, check 0/0, eslint clean on every touched file, i18n --check ok, build:gz 647.1 KB / 800 KB. Screenshots (mock, 320/375/1024/1440, light + dark): /tmp/claude-1000/s/900172884594/scratchpad/mon-dhcpoff/.
+- Backup: AUDIT/.backup/U-MON-DHCPOFF/. Suggested commit: `fix(ap): Monitored AP with DHCP off sends static addresses and pauses to the Gateway, confirms a second DHCP server (HW-57)`
+
+## U-HIL-MON-DEV (2026-12-24, HIL specs only; not run yet)
+- Monitored AP column for DV2 (s0-devices-list), DV3 (s0-devices-row), DV5 (s0-devices-views), PC2 (s0-parental-people), LD2 (s0-lan-dhcp), L3 (s0-writes-lan; also -ADP): titles via rowId, expectColumn, DUT/PEER; Gateway-only rows (LD1, LD3, L1, L2, PC3) skip on AP columns; Gateway assertions unchanged.
+- Backup: AUDIT/.backup/U-HIL-MON-DEV/. Suggested commit: `test(hil): Monitored AP column for Devices, Parental People, DHCP switch and local names`
+
+## U-HIL-MON-NET (2026-12-24, HIL specs only; not run yet)
+- Monitored AP column for the networking rows: s0-writes-guest (W7-RB/W7/W7-DEL), s0-iot (W8), s0-vpn-wireguard (VPN3), s0-ipv6 (N2), s0-wan-live (N4), s0-ifaces (IF1), s0-doctor (ND1), s0-alerts-wan (AL2), w-wizard-fields (WZ5) now take `HIL_COLUMN=monitored` (titles via rowId → `-MON`); s2-adopted-sys gains CH-MON (R2's own Config Health card, monitor-role rules from src/lib/audit.ts). The Adopted column skips them (Managed by Gateway per nav.ts, or its own -ADP row). Gateway run unchanged (same titles/assertions; new AP-only tests are skipped there).
+- Lockout guards on R2: no lan Stop/Restart (IF1 asserts the protection); Guest/IoT/IPv6 go through apply-with-rollback with the lan address asserted, byte-exact restore + afterAll re-import (and `fw4 flush` only if fw4 was not loaded at the start); N2-MON never changes "Hand out IPv6" (no RAs onto R1's LAN); AL2-MON's route removal is runtime-only and self-restoring (90 s); VPN3-MON's network restart is Flux's own HW-34 path, checked back on the same address.
+- tests/hil/lib/dut.ts: `apBssidOf`, `fw4Loaded`, `dnsmasqRunning`, `apServiceState`. PLAN-AP-COLUMNS.md: run lines + one line per row (Phase M).
+- Gates: npm test 1156/1156, check 0/0, eslint + lint:changed clean, tsc on the touched HIL files clean (other HIL files have pre-existing errors), build:gz 646.0 KB / 800 KB; `playwright --list` shows 15 -MON titles.
+- Backup: AUDIT/.backup/U-HIL-MON-NET/. Suggested commit: `test(hil): Monitored AP column for Guest/IoT/VPN client/IPv6/WAN/Interfaces/Doctor/Alerts/Wizard fields + CH-MON`
+
+## U-HW55b-add-ssid-defaults (2026-12-24)
+- HW-55 follow-up (HIL R2: Main Wi-Fi > Add SSID on 2.4 GHz created wireless.wifinet0 with disabled='0', isolate='0'): every Flux path that creates a wifi-iface now writes only non-default flags (no disabled/hidden/isolate '0'); meaningful '1' kept. ieee80211r/FT options unchanged (separate decision).
+- Sites: wireless.ts `addSsidToRadio` (isolate '1' only when asked) and `addWifinetIface` (All Bands add); iot.ts `addOptional5gIot` (isolate follows the reference net, '1' only) and `createIot` (disabled '1' only for the optional 5 GHz, isolate '1' kept); guest.ts `createGuest` (isolate '1' kept); segmentsModel.ts new segment SSIDs (`add` op drops hidden/isolate '0'; `set` on owned SSIDs unchanged); apMode.ts WDS station and repeater.ts uplink station: `disabled='0'` dropped only when the section is created (kept on an existing station, where it turns it back on).
+- Not changed (reported): openwrt/files-mesh/usr/libexec/rpcd/flux.mesh Wi-Fi apply on an AP (~line 600) writes disabled '0', hidden/isolate '0' on created and existing SSIDs.
+- Tests: tests/hw55-wifi-defaults.test.ts +4 (Add SSID one band/all bands, Guest/IoT, segments + stations). Gates: npm test 1153/1153, check 0/0, eslint + lint:changed clean, build:gz 646.0 KB / 800 KB.
+- Backup: AUDIT/.backup/U-HW55b-add-ssid-defaults/. Suggested commit: `fix(wifi): new SSIDs carry only non-default flags (no disabled/hidden/isolate 0) (HW-55)`
+
+## U-HW54-gw-switch-services (2026-12-24, user-approved design "Enable on Keep only")
+- HW-54 (HIL R2, Medium): "Switch to Gateway Mode" ran `rc init enable` + `start` for firewall/odhcpd/dnsmasq before `uci apply` with rollback; rpcd's rollback restores UCI only, so an unkept switch on an AP with "Turn off DHCP & firewall" left firewall + odhcpd enabled at boot.
+- src/lib/apMode.ts: `readRouterServicePrior()` reads `rc list {}` (RcList; firewall's "active" = its boot state, as fw4 never reports running) before any write; `applyRouterMode` now only `rc init start`s services not already active, then applies with rollback, and returns `{ warnings, prior }`. New `servicesToEnable`, `finalizeRouterServices` (enable on Keep), `revertRouterServices` (on Revert/timeout: `rc init stop` only for services that were not active before, and only when UCI shows the router really went back: dhcp.lan.ignore='1' or network.wan.disabled='1'; unknown/failed → named warnings), `gwSvcFromQuery`.
+- src/lib/accessPointRun.ts `submitRouter`: onKeep → finalizeRouterServices (failures toast with ap.serviceFailed), onRevert → revertRouterServices (warnings toast); confirm dialog says services start at boot only after Keep; hand-off query `gw_svc=<list>` so the page at a new address (the only one that can Keep) enables them: Shell.svelte onKeep.
+- Tests: tests/hw54-gw-switch-services.test.ts (6: start-only + no enable before apply, keep/revert sets, kept-elsewhere guard, failures/unknowns named, submitRouter wiring, hand-off parsing); access-point-run + build-warnings tests updated. Gates: npm test 1149/1149, check 0/0, eslint + lint:changed clean, build:gz 646.0 KB / 800 KB.
+- UNVERIFIED on hardware: HIL on R2 (AP with services off → Switch to Gateway → let it roll back: boot firewall/odhcpd stay off and are stopped; again with Keep: enabled at boot), incl. a new-address switch (hand-off Keep).
+- Backup: AUDIT/.backup/U-HW54-gw-switch-services/. Suggested commit: `fix(apmode): enable Gateway services at boot only when the switch is kept; stop them on revert (HW-54)`
+
+## U-HW53-ghost-node (2026-12-24)
+- HW-53 (HIL R1/R2, Medium): after an AP changed its LAN address (.2→.5→.2), the Gateway's `flux.mesh nodes` kept the old address from /etc/flux/mesh-peers.json forever, as an offline Adopted AP next to the real node (same MAC); every Gateway AP list (Beacons, snapshot Exchange, Wi-Fi sync, Software fleet) showed it.
+- openwrt/files-mesh/usr/libexec/rpcd/flux.mesh (`nodes`, controller): new ucode `dropMovedGhosts(list, cache, cachedIps)`; cache-loop nodes are marked in `cachedIps`; after the umdns, cache and ident loops, a node that is from the cache, offline, not self, with a non-empty MAC (case-insensitive) that is online at another address in the same answer is dropped from the answer and from peersCache, so mesh-peers.json heals (/etc still written only when the content changed). Empty MAC, both offline, self: kept. No UI/client change needed (all lists read this answer).
+- Tests: tests/hw53-ghost-node.test.ts (4): the helper's own function run in Node (moved AP dropped + cache healed; empty MAC / both offline / self / live / non-cached kept), order and flash-wear wiring, and end to end: the real `nodes` script under ucode in ghcr.io/openwrt/rootfs:x86_64-25.12.7 via podman (ghost gone, file healed, both-offline kept; skipped when podman/image absent). VERIFIED the old script reproduces the ghost in the same container. Gates: npm test 1140/1140 (0 skipped), check 0/0, eslint clean, build:gz unchanged.
+- UNVERIFIED on hardware: HIL on R1 after an R2 address move (nodes lists R2 once; /etc/flux/mesh-peers.json drops the old IP).
+- Backup: AUDIT/.backup/U-HW53-ghost-node/. Suggested commit: `fix(mesh): drop an AP's old address from the Gateway's node list once it is online at its new one (HW-53)`
+
+## U-HW52-peer-key (2026-12-24)
+- HW-52 (HIL, High): peer snapshot copies were keyed by hostname only; every router defaults to "OpenWrt", so APs overwrote each other's copy on the Gateway and a reset AP could be offered another AP's snapshot (same model passes the same-device check).
+- src/lib/snapshotCopies.ts: key = `<name>-<12 hex MAC>` (`peerKey(name, mac)`; validPeer charset, ≤63, name shortened, MAC never). Self MAC: `routerMacTag()` = `network.interface.lan status` (l3_device/device, via devices.ts `lanDevice`, now exported) → `network.device status {name}` → `macaddr` (both already in the flux ACL). AP MAC: `flux.mesh nodes` → node `mac` (meshTargets.ts now carries `mac`). The exchange refuses when this router's MAC cannot be read and skips storing an AP's copy whose MAC is unknown (row reports it); no new name-only keys, old ones left untouched. `listPeerCopies` returns `key` (stored), `from` (hostname, shown), `mac`; `parsePeerKey`, `macTag`, `macFromTag`, `peerChoices` (own MAC first, then name-only with caution, then other routers').
+- SnapshotPeers.svelte: restore passes the stored key; each copy shows hostname + MAC, "This router", or a caution ("Matched by name only. Check that this copy is from this router before restoring." / "From another router."). Backend flux.snapshot unchanged. Mock: list_peer/get_peer also answered by mock beacons, with own / same-name-other / name-only demo copies.
+- Tests: tests/hw52-peer-key.test.ts (6); tests/snapshot-copies.test.ts exchange test now expects `<name>-<mac>` keys. Gates: npm test 1136/1136, check 0/0, eslint + lint:changed clean, build:gz 645.3 KB / 800 KB. Screens Firmware → Copies on other routers, 375/1440 light+dark.
+- UNVERIFIED on hardware: that an AP's br-lan `macaddr` equals the MAC the Gateway's `flux.mesh nodes` reports for it (neighbour table), and the Gateway's br-lan MAC as seen by the AP; HIL: exchange on R1+R2 (both "OpenWrt") must give two Gateway copies, and Show copies on R2 must mark its own. Known limit: a pre-HW-52 name that itself ends in "-<12 hex>" is read as name + MAC.
+- Backup: AUDIT/.backup/U-HW52-peer-key/. Suggested commit: `fix(snapshots): key peer copies by name + MAC so same-name routers never share or swap a copy (HW-52)`
+
+## U-HW51-probe-alerts (2026-12-24)
+- HW-51 (HIL R2, Adopted AP): "Internet goes down or comes back" (flux.alerts.ev_wan) never fired on an AP: only hotplug 99-flux-wan calls notify, and an AP has no WAN-role interface.
+- openwrt/files/usr/libexec/rpcd/flux.monitor: the active connectivity probe (`do_probe_now`, cron when `flux.monitor.probe_enabled='1'`) now runs `/usr/libexec/flux/notify wan_down "Internet is down (no reply from <target>)"` on its down transition and `wan_up "Internet is back (<target> answers again)"` on recovery (`_record_probe_up_if_open`), in the background behind `[ -x ]` like 99-flux-wan. Skipped when 99-flux-wan holds a WAN interface down (`WAN_DOWN_DIR=/tmp/flux-wan-down` non-empty); wan_up only for an outage the probe alerted (marker /tmp/flux-wan-probe.notified, removed on uninstall in openwrt/Makefile). notify keeps its ev_wan / quiet-hours gating. No ACL change.
+- UI: Alerts → "Internet goes down or comes back" shows "On an access point this needs the Active connectivity probe (Speed & Uptime ›)" when this router is an Adopted or Monitored AP (mesh role agent) and the probe is off (alerts.ts `wanAlertNeedsProbe`, `parseProbeEnabled`; loadAlerts already reads the flux config). Speed & Uptime probe help now says it also sends the internet alert.
+- Tests: tests/hw51-probe-alerts.test.ts (4: runs do_probe_now with stub ping/notify/DOWN_DIR: down → wan_down, up → wan_up, once each; WAN already down → none; no notify helper → log only; hint condition). tests/monitor.test.ts: asserts WAN_DOWN_DIR form. Gates: npm test 1130/1130, check 0/0, eslint + lint:changed clean, build:gz 644.6 KB / 800 KB. Mock screens Alerts ?meshrole=adopt 375/1440 light+dark.
+- UNVERIFIED on hardware: HIL on R2 (probe on, pull Gateway uplink, expect ntfy/Telegram down + up). Known edge: on a Gateway where the probe alerts first (link still up) and the WAN interface then drops too, 99-flux-wan alerts that interface as well.
+- Backup: AUDIT/.backup/U-HW51-probe-alerts/. Suggested commit: `fix(alerts): the connectivity probe sends the internet down/up alert, so access points alert too (HW-51)`
+
+## U-AP-MANAGED (2026-12-23, user-approved)
+- nav.ts: `GATEWAY_ONLY_PAGES` += `parental`, `vpn` (WireGuard & OpenVPN; Tailscale is its own page `tailscale` and stays), `ipv6`. New `GATEWAY_ONLY_TABS` (`lan.dns`) + `gatewayOnlyTabReason()`: LAN → DNS & Local Names shows the Managed by Gateway panel (new `head={false}` prop) on an Adopted AP. Side effect (intended): Software no longer offers WireGuard / VPN Policy Routing apps on an Adopted AP (featureAppsFor).
+- meshMembership.ts: pure `isAdopted()`, `staticLeasesOnGateway()`, `staticLeasePlace()` ('pending' until the first membership read finishes, then 'gateway' on an Adopted AP, else 'here'; a failed/missing flux.mesh read counts as finished, not adopted), `gatewayFluxUrl()` (IPv4-validated, http/https only; ManagedByGateway now uses it).
+- New src/components/StaticOnGateway.svelte ("Static addresses are set on the Gateway (<ip>) ›"; `short` = "On the Gateway ›" for table cells). On an Adopted AP it replaces "+ Add static device" (Devices), "Make static" (LAN → Active Leases), the per-row "Reserve <ip>" / Save / Delete static IP (DevicesTable, short) and the drawer's Static IP address controls (DrawerAddress). None of these render while membership is pending (no flash). Monitored AP / Gateway / standalone unchanged.
+- mockUbus.ts: demo `?meshrole=adopt|monitor` opens the demo as an AP of the Gateway at .1 (screenshots).
+- Tests: tests/u-ap-managed.test.ts (6); tests/adopted-pages.test.ts no longer lists `parental` as kept. Gates: npm test 1126/1126, check 0/0, eslint + lint:changed clean, build:gz 644.1 KB / 800 KB. Screens 320/375/1024/1440 light+dark, adopt + gateway (mock).
+- Open: HIL on R2 not run in this unit.
+- Backup: AUDIT/.backup/U-AP-MANAGED/. Suggested commit: `feat(mesh): Adopted AP shows Parental, VPN, IPv6 and DNS as Managed by Gateway; static addresses link to the Gateway`
+
+## U-hook-allow (2026-12-23, user request: no PreToolUse prompts)
+- .claude/hooks/safety-rules.mjs: `decideCommand` returns `allow` (was `ask`) for destructive router commands, so the Claude PreToolUse hook no longer prompts. Git/hook-installer denials and the .git write guard unchanged. The Gemini hook (.agents/scripts/agy-hook.mjs) still force_asks on any decision (unchanged).
+- tests/hook-safety-rules.test.ts updated. Gates: npm test 1119/1119, check 0/0. Backup: AUDIT/.backup/hook-allow/.
+- Suggested commit: `chore(hooks): allow destructive router commands without a PreToolUse prompt`
+
+## U-HW49-reveal (2026-12-23)
+- src/components/PasswordInput.svelte: Show password stays enabled on a disabled field that has a value (`disabled={disabled && !value}`); the inputs stay disabled. Fixes the Gateway's Wi-Fi key being unviewable on an Adopted AP (HW-49).
+- Tests: tests/hw49-reveal-locked.test.ts. HIL W12-ADP + W-LOCK-ADP pass (spec now requires the reveal); W9 spec reads the first cell per row (mobile stacked rows).
+- Backup: AUDIT/.backup/U-HW49-reveal/. Suggested commit: `fix(ui): a locked password can still be viewed (HW-49)`
+
+## U-HW48-firmware (2026-12-23, user-approved fix + ACL change)
+- src/lib/firmware.ts: `FIRMWARE_PATH = '/tmp/firmware.bin'` (where rpcd rpc-sys upgrade_test/start/clean look, as LuCI). Flux uploaded to /tmp/firmware.img, so every image was refused, Flash was impossible and the upload stayed in RAM (VERIFIED on R1: same file as .bin → code 0).
+- ACL flux.json: write grant `/tmp/firmware.img` → `/tmp/firmware.bin`. Firmware.svelte: a refused image is removed at once (rpc-sys upgrade_clean).
+- Tests: tests/hw48-firmware-path.test.ts. HIL: FW-UPV (official 25.12.7 image, sha256 = downloads.openwrt.org, check code 0, Flash offered never pressed, Cancel cleans), FW-UPV-BAD, FB-IMPORT, FR-GUARD (factory reset never pressed), A-SHOWPW, X-REBOOT (approved): all pass. Gateway coverage 483/0/0.
+- Backup: AUDIT/.backup/U-HW48-firmware/. Suggested commit: `fix(firmware): upload to /tmp/firmware.bin where rpc-sys checks and flashes; drop refused images (HW-48)`
+
+## U-HW46-mwan3 (2026-12-23, user decision: keep it off until set up; ACL change approved)
+- software.ts: installing mwan3 with no config pre-writes an inert /etc/config/mwan3 (globals only; apk keeps it), so the stock wan/wanb balanced policy can no longer cut a one-uplink router; after install mwan3 is stopped + disabled with an honest notice. mwan3 ships an rpcd plugin, so apk add/del restart rpcd: install/remove now report "signed you out" instead of hanging.
+- dualwan.ts: Off with nothing staged (uci apply status 5) still stops + disables mwan3; Off/Failover run stop+disable / enable+restart and report failures.
+- ACL: exec `/etc/init.d/mwan3 stop|disable|enable`, write `/etc/config/mwan3`.
+- Tests: tests/hw46-mwan3-kept-off.test.ts (7), g1-network C-20. HIL PK-MWAN3 pass (R1 online through install, off at boot, no mwan3track, world back).
+- Backup: AUDIT/.backup/U-HW46-mwan3/. Suggested commit: `fix(dualwan): installing mwan3 no longer cuts the internet; kept off until set up; honest sign-out on rpcd restart (HW-46)`
+
+## U-HW45-netperf (2026-12-23)
+- flux.monitor: netperf runs with `-s` (required by speedtest-netperf), up to 20 s; a run with "Results may be inaccurate" or 0 Mbps tries the next server; a refused server reports "the server refused the test", not the usage text. monitor.ts deadline 100 s.
+- Tests: tests/hw45-netperf-args.test.ts (runs the extracted shell). HIL PK-NETPERF pass (netperf-eu, 66.85/122.72 Mbps).
+- Backup: AUDIT/.backup/U-HW45-netperf/. Suggested commit: `fix(speedtest): netperf engine runs and reports refused servers honestly (HW-45)`
+
+## U-HW47-pbr (2026-12-23, user-approved: explicit "Turn on" button; no ACL change)
+- vpn.ts: loadVpn reads `pbrEnabled`/`pbrUplink` (pbr main section, found by type 'pbr') and `uplinks` (up interfaces with route 0.0.0.0/0 via controlPlacement.parseAddressing). New `turnOnPbr`: re-reads pbr + live uplinks, stages `enabled=1` (+ `uplink_interface` = the single live uplink when the current one is not live; untouched with several/none, `pbrUplinkPlan`), applyWithVerifiedConfirm(['pbr']), `/etc/init.d/pbr restart`, then requires config.enabled=='1' and a pbr procd instance (`service list {name:'pbr'}`, `pbrActive`; UNVERIFIED on HIL: pbr's instance shape). Failures throw with the reason.
+- vpnView.ts: `otherPbrIfaces` drops the live uplinks, not a hardcoded 'wan'; `pbrRouteChoices`/`pbrRouteDefault` (live uplink, else first choice); `pbrTurnOnMessage` confirm text.
+- UI: new components/vpn/PbrOffNotice.svelte (caution + "Turn on policy routing" + confirm Modal, readOnly-aware); VpnRouting lists "Direct ISP ({uplink})"; Vpn.svelte: default Route through = live uplink, add-rule toast "Rule saved. Turn on policy routing for it to take effect." while off, "Policy routing is on" only after turnOnPbr verified. mockUbus: stock pbr config (off) + pbr service instance when enabled.
+- Tests: tests/hw47-pbr-off.test.ts; vpn-view.test.ts updated (wan no longer dropped by name). Gates: npm test 1117/1117, check 0/0, eslint clean, build 641.9 KB. Screens checked 320/375/1024/1440 light+dark (mock).
+- HIL follow-up (main session): pbr 1.2.4 keeps no procd instance; `pbrActive` now reads pbr's procd status data (`data.gateways`, VERIFIED on R1; empty when off). PK-PBR pass: Turn on → enabled=1, uplink wan→wwan, nft goto pbr_mark for the IP, fwmark rule, route + internet unchanged.
+- Backup: AUDIT/.backup/U-HW47-pbr/. Suggested commit: `fix(vpn): honest pbr off state with verified "Turn on policy routing"; Route through defaults to the live uplink (HW-47)`
+
+## U-PKG-PREFIX (2026-12-23, suspected bugs, HIL pending; no ACL change)
+- Leftover /etc/config after `apk del` no longer reads as installed: vpn.ts `PBR_INIT` (/etc/init.d/pbr; pbr ships no binary, UNVERIFIED on HIL), dualwan.ts `MWAN3_BIN` (/usr/sbin/mwan3), usb.ts `KSMBD_BIN` (/usr/sbin/ksmbd.mountd), `MINIDLNA_BIN` (/usr/sbin/minidlnad). samba4 not gated (TECH_DEBT).
+- usb.ts `runInit`: ksmbd/samba4/minidlna restart/reload/stop/enable failures (non-zero exit or ubus error) throw `usb.settingsSavedButDidNot`; UsbApps.svelte toasts the message.
+- tailscale.ts: CLI exec'd by absolute path found via file.stat (`TAILSCALE_PATHS` /usr/sbin, /usr/bin), matching the ACL; no CLI → not installed, nothing exec'd.
+- vpn.ts `restartPbr`: file.exec `/etc/init.d/pbr restart` (exact ACL grant) instead of `rc init`; non-zero exit is reported.
+- Tests: pk-pbr-installed, pk-mwan3-installed, pk-usb-installed, pk-tailscale-path; mocks gained binary stats in devices-security, security-devices-vpn, g1-network, network-lan-wan, smb-share-ownership. OPEN: tests/system-apps-plugins.test.ts (owned by another session) needs ksmbd/minidlna stats.
+- Backup: AUDIT/.backup/U-PKG-PREFIX/. Suggested commit: `fix(packages): installed needs the program for pbr/mwan3/ksmbd/minidlna; USB init failures reported; tailscale and pbr exec by ACL path`
+
+## U-HW44-vnstat (2026-12-23)
+- src/lib/history.ts: `VNSTAT_BIN`; loadVnstat returns not-installed without /usr/bin/vnstat (apk keeps a changed /etc/config/vnstat).
+- tests/hw44-vnstat-leftover.test.ts; older mocks (system-apps-plugins, system-admin-tools) given the binary stat. HIL: PK-USAGE pass (evidence line fixed: `ls a b` hid the kept config).
+- HIL: S3-GW + S3-GW-AP (Gateway Leave Mesh, orphaned AP leaves from banner) pass; tests/hil/s3-gw-leave.hil.ts.
+- Gates: npm test 1101/1101, check 0/0, build 639 KB, deployed. Backup AUDIT/.backup/U-HW44-vnstat/.
+- Suggested commit: `fix(usage): leftover vnstat config is not an installed vnstat2 (HW-44); HIL Gateway Leave Mesh`
+
+## U-ALLBANDS-FIRST (2026-12-23, user request + decision)
+- Wi-Fi & Mesh (Wireless.svelte): All Bands tab first and opened by default when there are 2+ radios.
+- Beacons → Manage → Wi-Fi (ApWifiTab.svelte): All Bands first and opened by default on a Monitored AP until the user picks a band (`bandPicked`).
+- Setup Wizard → Wi-Fi: All combined always preselected (`initialWifiPick`, replaces HW-15's first-band pick); new `unifyNotice` + `.caution` warning when the bands differ now ("…devices on the other names will need to reconnect"). The long All combined button wraps at 320 px.
+- Tests: hil-wizard-modes (new rule + unifyNotice + source order checks). HIL: WZ1 updated (asserts the default + warning, keeps bands apart), new WL-ALLFIRST; PK-USAGE added (vnstat2 + nlbwmon).
+- Visual: Wi-Fi & Mesh, wizard step 3, Beacons Manage (mock Monitored AP) at 320/375/1024/1440, light + dark.
+- Gates: npm test 1091/1091, check 0/0, build 639.2 KB, deployed.
+- Backup: AUDIT/.backup/U-ALLBANDS-FIRST/. Suggested commit: `feat(wifi): All Bands / All combined first and selected; wizard warns before unifying different bands`
+
+## U-HW40..43-protection (2026-12-23, ACL change approved for HW-43)
+- HW-40: protection.ts `Feature.bin`; installed needs the package's program (adblock.sh, banip-service.sh, AdGuardHome). capabilities `statExists(paths, client)`.
+- HW-41: software.ts FEATURE_APPS gains adguardhome (aiprotect, Gateway only).
+- HW-42: AdGuard Home link is always http://<router>:3000/.
+- HW-43: banIP restart/reload via file.exec (`runInit`): exit 1 → busy error and uci put back; other failures → "did not <action>". adblock unchanged (rc init): its init exits 1 after success. NetworkProtection.svelte toasts show the error message. ACL: `/etc/init.d/banip restart` exec grant (reload already granted).
+- Tests: hw40-protection-installed, hw41-software-agh (2), hw43-protection-busy; older protection mocks gained program stats; g5 test covers both reload paths. HIL PK-ADBLOCK, PK-BANIP, PK-AGH pass.
+- Gates: npm test 1090/1090, check 0/0, build 638.8 KB, deployed (ACL updated on both routers).
+- Backups: AUDIT/.backup/U-HW40-protection/, U-HW41-agh/, U-HW43-banip/. Suggested commit: `fix(protection): installed checks, AdGuard Home install + http link, banIP busy is reported (HW-40..43)`
+
+## U-HW38-39-ddns (2026-12-23, ACL change approved)
+- HW-38: ddns.ts lists providers from /usr/share/ddns/{default,custom}/*.json (`providersFromFiles`, new `FileList` schema); Add refuses a provider with no file; fallback = 5 base providers. `parseDdnsServiceList` and the /usr/share/ddns/list read removed.
+- ACL (flux.json read): ubus file `list`; file list grants /usr/share/ddns/{default,custom} and their `/*`; dead `/usr/share/ddns/list` grant removed.
+- HW-39: installed requires /usr/lib/ddns/dynamic_dns_updater.sh.
+- Mocks: mockRouter `file.list` (from stats/files keys), mockUbus `file.list` for the ddns dir. Tests: tests/hw38-39-ddns.test.ts (2); ubus-contract + network-lan-wan moved to providersFromFiles.
+- HIL PK-DDNS pass. Gates: npm test 1086/1086, check 0/0, build 638.5 KB, deployed (ACL updated on both routers).
+- Backup: AUDIT/.backup/U-HW38-39-ddns/. Suggested commit: `fix(ddns): providers from the router, refuse missing ones; leftover config is not installed (HW-38, HW-39)`
+
+## U-HW37-upnp (2026-12-23, ACL change approved)
+- HW-37: flux.json read grant `/tmp/run/miniupnpd.leases`; upnp.ts `canonicalLeasePath()` reads /var/... paths via /tmp/... (rpcd checks the resolved path).
+- HW-37b: upnp.ts installed requires /usr/sbin/miniupnpd. `capabilities.statExists` exported; qos.ts uses it (its private stat helper removed).
+- Tests: tests/hw37-upnp-leases.test.ts (2); network-lan-wan mock lease moved to /tmp/run and daemon stat added. HIL PK-UPNP pass (real NAT-PMP mapping listed in Flux).
+- Gates: npm test 1084/1084, check 0/0, build 638.3 KB, deployed (ACL updated on both routers).
+- Backup: AUDIT/.backup/U-HW37-upnp/. Suggested commit: `fix(upnp): read leases via the path rpcd checks; leftover config is not installed (HW-37)`
+
+## U-HW35-36-sqm (2026-12-23, read-only detection fixes)
+- HW-35: qos.ts running = rc running OR (queue enabled AND /var/run/sqm/<iface>.state exists).
+- HW-36: qos.ts installed requires /usr/lib/sqm/run.sh (a leftover /etc/config/sqm after apk del is "not installed").
+- Tests: tests/hw35-sqm-running.test.ts (2); runner stat added to 2 older QoS mocks. HIL PK-SQM pass (real shaping: 106 → 26 Mbps at a 30 Mbps limit).
+- Gates: npm test 1082/1082, check 0/0, build 638.3 KB, deployed.
+- Backup: AUDIT/.backup/U-HW35-sqm/. Suggested commit: `fix(sqm): real running state and installed check (HW-35, HW-36)`
+
+## U-HW33-34-wg (approved 2026-12-23: all three; restart as proposed)
+- HW-33: vpn.ts `wgSupport()` (netifd handler /lib/netifd/proto/wireguard.sh, VERIFIED from `apk info -L wireguard-tools`), create server / add client refuse without it; live netifd state per WG interface (`up`, `errorCode`) and `wgIfaceState()` chip; `deleteWgServer()` + "Remove server" (confirm, carriesManagementPath guard, firewallApply = verified confirm with rollback). VpnServerWg shows NotInstalled; VpnClients blocks WireGuard Add.
+- HW-34: `WgSupport` 'missing' | 'needs-restart' | 'ready' via `network get_proto_handlers`; `restartNetworkService()` (network restart, waits ≤ 90 s for the handler); WgRestartNotice.svelte (amber, confirm); ACL read `network: get_proto_handlers`; mock + mockRouter parity.
+- Tests: tests/hw33-wireguard.test.ts (5); WireGuard support stat added to 3 older VPN tests' mocks. HIL: s0-vpn-wireguard VPN0–VPN3 pass, PK-CURL pass. Shots: 320/375/1024/1440 light + dark (tests/hil/.results/shots-vpn).
+- Gates: npm test 1080/1080, check 0/0, build 638.0 KB, deployed to both.
+- Backup: AUDIT/.backup/U-HW33-wg/. Suggested commit: `fix(vpn): WireGuard needs its package and a loaded netifd handler; live tunnel state; remove server (HW-33, HW-34)`
+
+## U-HW31-32 (approved 2026-12-23)
+- HW-31: Software fleet table "Sign in" on an up-to-date router did nothing (empty target list). `signInIpsFor()` (softwareView.ts) adds the clicked router; Software.svelte keeps it apart from update targets and toasts the sign-in.
+- HW-32: apk add/del retry while another apk run holds the database lock (`execApkChange`, TIMEOUT_MS.apkLockWait 30 s, plain message after).
+- Tests: tests/hw31-32-software.test.ts (3). HIL: s0-software.hil.ts SW1–SW5 pass. Also new HIL rows this push: AM2, A4-PRESET, PR-LINK, WZ5, PC2, PC3.
+- Gates: npm test 1075/1075, check 0/0, build 635.7 KB gzip, deployed to both.
+- Backup: AUDIT/.backup/U-HW31-32/. Suggested commit: `fix(software): fleet Sign in signs the router in; apk add/del wait for the apk lock (HW-31, HW-32)`
+
+## U-HW30-ap-revive (approved 2026-12-23: auto-recover)
+- Problem (VERIFIED on 25.12.7 without Flux): a radio running a Wi-Fi uplink (STA) next to an AP; an SSID-level change → hostapd in-place BSS reload → AP NO-CARRIER for good, hostapd still ENABLED. Recovery VERIFIED: `network.wireless down` + `up` (up alone does nothing). Over /ubus every network.wireless method answers INVALID_ARGUMENT (VERIFIED), so the browser cannot do it.
+- New `openwrt/files/usr/libexec/flux/ap-revive.uc` (check | revive | watch; dark = IFF_UP without carrier on a radio with a STA, so schedule-downed APs are never touched; no ucode-mod-ubus). Packaged in `openwrt/Makefile`, `scripts/hil/deploy.sh`.
+- `flux.monitor revive_ap` (no arguments; re-checks on the router) + write ACL.
+- `src/lib/apRevive.ts` (8 s stuck, 40 s watch, 60 s quiet per router; toast `apRevive.restarted`), hooked in `confirm.ts` (kept dialog, kept verified, both rollbacks) and `wireless.ts waitForRadiosHealthy` (extends its wait after a restart). Timings in `defaults.ts`.
+- `flux.mesh`: every Wi-Fi reload goes through `_wifi_reload`, which runs `ap-revive.uc watch` detached.
+- Tests: tests/ap-revive.test.ts (5); tests/hil-monitor-country.test.ts stubs `_wifi_reload`. HIL: W14-AIR pass (on the air: carrier + laptop scan + uplink). Helper also run by hand on R1: check / revive over HTTP / watch.
+- Packaging: one new file in the existing flux package (covered by the HW-30 approval).
+- Backup: AUDIT/.backup/U-HW30-ap-revive/. Suggested commit: `fix(wifi): bring back an AP OpenWrt leaves off the air next to a Wi-Fi uplink (HW-30)`
+
+## U-CI-25127 (user request 2026-12-23)
+- `.github/workflows/release.yml`: build matrix release/arch 25.12.6 → 25.12.7 (`ghcr.io/openwrt/sdk:x86_64-25.12.7` VERIFIED to exist via the registry API). Mentions of 25.12.6 elsewhere are records of where something was verified and stay as they are.
+- Backup: AUDIT/.backup/U-CI-25127/. Suggested commit: `ci(release): build with the OpenWrt 25.12.7 SDK`
+
+## U-HW27-28-29 (approved 2026-12-23)
+- HW-27 (WMM always on): `src/components/wireless/WifiSsidAccess.svelte` shows "WMM / Wi-Fi QoS" as a read-only `statechip st-ok` "On" with the reason in Help (new key `wifiSsidAccess.wmmAlwaysOn`, old `requiredFor80211nAc` removed). `src/lib/wireless.ts`, `guest.ts`, `iot.ts` no longer write `wmm` (25.12 wifi/ap.uc hardcodes wmm_enabled=1 and does not read the option, VERIFIED). An existing `wmm` is left alone.
+- HW-28: `saveWireless` radio on deletes `disabled` (only when set) instead of writing '0'; off still writes '1'.
+- HW-29: Config Health "Re-enable <stock rule>" deletes `enabled` instead of writing '1' (`src/lib/audit.ts`).
+- Tests: tests/hw27-28-29-defaults.test.ts (4). HIL W13, W13a, A9 pass on R1 (wireless and firewall byte-exact). Visual: WMM row at 320/375/1024/1440, light + dark, no overflow.
+- Backup: AUDIT/.backup/U-HW27-28-29/. Suggested commit: `fix(wifi,health): WMM shown always on; radio on and stock-rule re-enable remove the default option`
+
+## U-HW24b-empty-pass + U-HIL-health-reason (HW-24 approval, HIL A9)
+- Empty passwords accepted in the other sign-in-all paths: `src/screens/ConfigHealth.svelte` submitSignInAll, `src/components/health/HealthSignInModal.svelte` button, `src/screens/Software.svelte` (message via i18n `software.enterUsernameToUnlock`). The router refuses an empty password when it has one.
+- `src/components/health/HealthRouterCard.svelte`: shows the real sign-in reason (`authFailMsg`) instead of always "password differs from Gateway" (wrong when the router is only not yet confirmed). New key `healthRouterCard.clickSignInToUnlock`.
+- Tests: tests/hil-a11y-names.test.ts (+2). HIL A9 (Sign In All with empty password, Sign in › in a fresh tab).
+- Backups: AUDIT/.backup/U-HW24b-empty-pass/, AUDIT/.backup/U-HIL-health-reason/. Suggested commit: `fix(auth,health): accept empty passwords in every sign-in-all form; show the real sign-in reason`
+
+## U-HW25-HW26: IPv6 settings return to exactly what they were (approved 2026-12-23)
+- `src/lib/ipv6.ts` saveIpv6: IPv6 on the internet connection on deletes `network.<wan6>.disabled` instead of writing '0' (HW-25). Leaving Relay deletes the relay master dhcp section when only `interface` and `ignore '1'` remain, else only the relay options (HW-26).
+- Also (U-HIL-a11y-toggles): explicit aria-labels on the IPv6 switch, mode select and DNS field (already named at runtime by a11y.ts; static now).
+- Tests: tests/g1-network.test.ts (+2), tests/network-lan-wan.test.ts (updated). HIL N2.
+- Backup: AUDIT/.backup/U-HW25-HW26/. Suggested commit: `fix(ipv6): remove disabled and the relay section instead of leaving defaults behind`
+
+## U-HIL-w7iso (test harness only): client isolation checked from a real Wi-Fi client
+- tests/hil/lib/wifiClient.ts probeWifi: optional `reach` pings from the leased address (lease on the probe vif + `from <lease>` rule in table 177, removed afterwards; no netns on the lab routers). W7-ISO (guest) and W8 (IoT Local-only) pass on R1. Backup: AUDIT/.backup/U-HIL-w7iso/.
+
+## U-HIL-sched-clock: Wi-Fi Schedule "Off now" uses the router's clock and zone (HIL W6)
+- `src/lib/wifiSchedule.ts`: new `routerWallClock()`; `isInQuietWindow()` reads the router wall clock through UTC fields. `WifiSchedulePanel.svelte` reads `readRouterClock(client)` (people.ts) on load. Before, a browser in IST showed the wrong state for a router in UTC; the router's runner was always right.
+- Tests: tests/wifi-schedule.test.ts (dates now explicit UTC, +1 zone test). HIL W6 passes.
+- Backup: AUDIT/.backup/U-HIL-sched-clock/. Suggested commit: `fix(wifi-schedule): judge "Off now" on the router clock`
+
+## U-HW24-empty-pass: Sign in to all beacons accepts an empty password (approved 2026-12-23)
+- `src/components/devices/DevicesUnlockModal.svelte` doUnlockAll no longer returns silently on an empty password; rpcd refuses it on a router that has one (failed toast).
+- Test: tests/hil-a11y-names.test.ts (+1). HIL DV4: no password → signed in; temporary password on R2 → refused; password removed, blank login verified.
+- Backup: AUDIT/.backup/U-HW24-empty-pass/. Suggested commit: `fix(devices): allow signing in to beacons that have no password`
+
+## U-HW20-HW23: Delete static IP keeps the name; NAT off removes masq (user decisions 2026-12-23)
+- HW-20 `src/lib/devices.ts` removeReservation: removes only `ip` and `dns`; deletes the host only when nothing but its MAC is left. renameDevice with an empty name: drops `name`, and the host once only the MAC is left.
+- HW-23 `src/lib/firewall.ts` saveZone: NAT on writes masq '1'; off deletes the option if present (fw4 default 0), as LuCI does.
+- HW-17: decided, no change (Monitored AP keeps the Gateway's country).
+- Tests: tests/devices-security.test.ts (HW-20 cases), new tests/firewall-zone-masq.test.ts. HIL DV2, DV3, FZ1 pass byte-exact on R1.
+- Backup: AUDIT/.backup/U-HW20-HW23/. Suggested commit: `fix(dhcp,firewall): keep device names when a static IP is deleted; drop masq instead of writing 0`
+
+## U-HIL-a11y-toggles: 12 toggles get a real accessible name
+- The aria-label sat on the wrapping `<label class="toggle">`, which Chrome does not use for the checkbox (HIL crawl: "?unnamed"). Moved onto the input in ApRadioPanel, ApWifiGuest, ApIotNets, WifiBandPanel, DrawerBandwidth, DrawerParental, MonitorSettings (2), ParentalSchedule, ParentalBandwidth, IotMasterCard, GuestMasterCard. Attribute-only, no visual change.
+- Also explicit aria-labels on the IoT policy switches (IotPolicyPanel). Note: these and the IPv6 ones below are `.form-row` controls that `src/lib/a11y.ts` already names at runtime, so they were not broken; the static labels only make the name independent of that script.
+- Test: tests/hil-a11y-names.test.ts scans every component for the pattern. Backup: AUDIT/.backup/U-HIL-a11y-toggles/. Suggested commit: `fix(a11y): name radio, guest, IoT, parental and monitor toggles`
+
+## U-HIL-peer-signin: Snapshot Exchange counts an AP signed in on the same page (HIL FB2c)
+- `src/components/firmware/SnapshotPeers.svelte` exchange(): re-reads `meshTargets()` (with each AP's live sign-in state) before `exchangeWithAdoptedAps`; it used the list read at mount, so after signing in to R2 via Show copies the Exchange still said "Sign in to this access point on the Beacons page first."
+- Test: tests/snapshot-copies.test.ts (+1). HIL FB2c passes on R1+R2.
+- Backup: AUDIT/.backup/U-HIL-peer-signin/. Suggested commit: `fix(snapshots): exchange with APs uses the current sign-in state`
+
+## U-HW22-uplink: bring a stuck Wi-Fi uplink back after an apply or a rollback (HIL HW-22, approved)
+- New `src/lib/uplinkRevive.ts`: detects an interface attached to a running STA SSID that netifd reports `autostart:true, up:false, available:false` (NO_DEVICE), and after 6 s calls `network.interface.<iface>` `down` + `up` once (VERIFIED on 25.12.7; `up` alone does nothing). ACL already grants it.
+- `healthProbes.ts` waitForHealth: runs it for the interfaces the network probe reports missing. `confirm.ts`: both rollback paths (Revert/timeout, verified-confirm undo) watch the uplink for 30 s in the background. `schemas.ts`: InterfaceStatus types `available`/`autostart`; `defaults.ts`: `uplinkStuck`, `uplinkWatch`.
+- Tests: `tests/uplink-revive.test.ts` (6); mock timing in tests/helpers/mockRouter.ts. HIL: N1 and N3-MTU un-fixme'd, new N3-RB (Revert now); all pass on R1.
+- Backup: AUDIT/.backup/U-HW22-uplink/. Suggested commit: `fix(network): bring a Wi-Fi uplink back when netifd leaves it without its device after apply or rollback (HW-22)`
+
+## U-HIL-a11y-names: real accessible names for placeholder-only fields (Phase 7 crawl + browser names)
+- 2026-12-23 (later): Firewall: the zone-forwarding remove button (`✕`) gets `aria-label` "Remove forwarding {src} → {dest}" (new key `fwForwarding.removeForwarding` in en.json); the mobile zone card's NAT toggle carries its `aria-label` on the input instead of the wrapping label (it had no accessible name). Attribute-only, no visual change. +1 test.
+- 2026-12-23 (later): `src/components/devices/DevicesTable.svelte` rename box: the Device name field gets `aria-label` (was placeholder-only; found by the DV3 row). +1 test in tests/hil-a11y-names.test.ts.
+- `LanPortsRoutesTab.svelte` (Target network / Subnet mask / Gateway), `VpnClients.svelte` (Config), `Diagnostics.svelte` (target = tool label), `Dmz.svelte` (Exposed device / Exposed IP). Markup only, no visual change.
+- Crawler (`tests/hil/tools/inventory.hil.ts`) re-checks each flagged control with Playwright ariaSnapshot (real accessible name); coverage lists placeholder-only names separately. Toggles with label-level aria-label were false positives.
+- Also: Parental schedule day buttons expose `aria-pressed` (state was colour-only) and `type="button"`; Snapshots repeat-passphrase field gets an `.sr-only` label.
+- Tests: `tests/hil-a11y-names.test.ts` (5). Backup: AUDIT/.backup/U-HIL-a11y-names/.
+- Suggested commit: `fix(a11y): name placeholder-only fields (routes, VPN config, diagnostics, DMZ)`
+
+## U-HIL-3: more Phase 7 rows + test hygiene
+- New specs: s0-writes-wifi-ssid (W4, W4-DEL, W5, W9), s0-diag (A8), s0-backup (A6), s0-history (A5), s0-writes-devices (D1), s0-devices-list (DV2), s0-parental (P1), s0-software (A7), s0-admin-access (A13), s0-wan-conn (N3; N1 + N3-MTU fixme for HW-22), s0-speed (SU1, SU2), s0-snapshots (FB1), s0-services (A4, A4-CRON), s0-writes-fwrules (F2, F4).
+- Hygiene: L1/L2/L3 (s0-writes-lan) and A10 (alerts) now put the lab back; `uciChanges()` reads live rpcd session deltas too.
+- Suggested commit: `test(hil): Phase 7 rows for SSIDs, services, devices, firewall rules, DMZ, diagnostics, backup, history`
+
+## U-HIL-wizard-modes: Setup Wizard respects each band and each router mode (HW-15, HW-16, HW-19)
+- `src/lib/setupWizardView.ts`: `wizardWifiRadios` (only networks that are on), `initialWifiPick` (All combined only when every band matches), `wizardScope` (internet: WAN on?; wifi: own / gateway (Adopted AP) / off).
+- `src/lib/setupWizardRun.ts`: stages WAN only when `scope.internet`; Wi-Fi only when `scope.wifi === 'own'`; country skipped on an Adopted AP; after Keep uses the shared `autoSyncGatewayMesh` so an unsynced Adopted AP is reported (HW-19).
+- `src/screens/SetupWizard.svelte` + `WizStepRouter/Internet/Wifi`, `WizSummary`: LAN note instead of WAN choices on an AP; Wi-Fi "Managed by Gateway" (read-only) or "Wi-Fi is off" note; country locked on an Adopted AP; hint when bands have their own names; switching band refills an untouched form. Strings via i18n (en.json regenerated).
+- Tests: `tests/hil-wizard-modes.test.ts` (5); HIL `tests/hil/w-wizard.hil.ts` (WZ1-WZ4, WZ-ADOPTED, WZ-MON, WZ-PW, Sync now flow), `tests/hil/tools/wizard-shots.hil.ts` (read-only 4 widths x 2 themes).
+- Backup: AUDIT/.backup/U-HIL-wizard-modes/. Verified on R1/R2 in Gateway, Adopted, Monitored and standalone wired-AP modes.
+- Suggested commit: `fix(wizard): keep per-band Wi-Fi, respect AP modes, report Adopted-AP sync (HW-15, HW-16, HW-19)`
+
+## 2026-12-22 (Phase 7 HIL)
+
+## U-site-winbar-light: screenshot window bar matches light mode
+- **Files:** site/index.html (`.win`, `.win-bar`, `.win-url`, `.win-tag`, lock use new `--win-*` tokens; light = neutral grey bar #e4e4e7, url #f7f7f8, ink #52525b, grey tag, dark values unchanged). Backup: AUDIT/.backup/U-site-winbar-light/.
+- **Verified:** light 375/1024/1440 and dark 1440 frames checked visually; text contrast >= 4.5:1.
+- **Suggested commit:** `style(site): light-mode window bar for screenshots`
+
+## U-site-screenshots-themed: landing page and README screenshots in light and dark, from the current mock UI
+- **Files:** site/screenshots/{light,dark}/*.png (27 each, 1232x726 @1.5x, NEW: wifi-schedule, access-map, change-history); site/index.html (each screenshot is a `<picture>` with a dark `<source>`; manual theme toggle forces it; lightbox uses `data-lb-shot` + current theme; gallery 24 -> 27; screenshot backgrounds use `--paper-2`); README.md (all images from site/screenshots/dark/, 3 new cells); .github/workflows/pages.yml + release.yml (no longer copy docs/screenshots over site/screenshots); NEW scripts/capture-screenshots.mjs (regenerates both themes from a mock dev server). Removed: docs/screenshots/, flat site/screenshots/*.png. Backup: AUDIT/.backup/U-site-screenshots-themed/.
+- **Verified:** site served locally: system light and dark load only that theme's 32 images, toggle swaps them, lightbox follows the theme, no 404s/errors, no sideways scroll at 320/375/1024/1440.
+- **Gates:** npm test 1038/1038, check 0/0, eslint (new script) 0.
+- **Suggested commit:** `docs(site): light and dark screenshots from the current UI, plus Wi-Fi Schedule, Access Map and Change History`
+
+## U-HIL-dns-preset-suffix (HW-13, HW-14, HW-12): DNS presets and suffix do what they say; Automatically text
+- **Files:** src/lib/lan.ts (NEW `noresolvFor`, `localFollowingDomain`; `saveDnsCfg` moves `local` with the suffix), src/screens/Lan.svelte (passes `noresolvFor`), src/components/beacons/BeaconsAddRouter.svelte + en.json (Automatically text); NEW tests/hil-dns-preset-suffix.test.ts; tests/hil/s0-writes-dns.hil.ts (D2 no ISP query, D3 local, restore noresolv). Backup: AUDIT/.backup/U-HIL-dns-preset-suffix/.
+- **Verified:** HIL D2-D5 + D-RESTORE pass on R1 (22/22 queries to Cloudflare; `local=/hil/`; back to baseline). Approved by the user 2026-12-22.
+- **Gates:** npm test 1038/1038, check 0/0, eslint 0, i18n current, build:gz 632.7 KB.
+- **Suggested commit:** `fix(dns): provider presets skip the ISP resolvers and local follows the domain suffix`
+
+## U-hook-reboot-precision: the router-safety hook asks only for commands that actually run
+- **Files:** .claude/hooks/safety-rules.mjs (quote-aware split into the commands a line runs; ssh remote commands and `sh -c` scripts unpacked; destructive = reboot/poweroff/halt/firstboot/sysupgrade/jffs2reset, `uci revert`, `ubus call system reboot|sysupgrade`, `rm …/etc/config`); NEW tests/hook-safety-rules.test.ts. Backup: AUDIT/.backup/U-hook-reboot-precision/.
+- **Why:** `grep -c reboot`, `echo '/sbin/reboot'`, test strings asked for confirmation every time. Real destructive commands still ask (CLAUDE.md rule 9); the git deny rule is unchanged.
+- **Suggested commit:** `chore(hooks): ask only for router commands that actually run`
+
+## U-HIL-live-width (HW-10): Main Wi-Fi says when the radio runs narrower than set
+- **Files:** src/lib/schemas.ts (`IwinfoInfo.htmode`), src/lib/wireless.ts (`activeHtmode`/`savedHtmode`, `liveWidthNote`), src/components/wireless/WifiFrequency.svelte (status hint under Width), src/lib/mockUbus.ts (iwinfo info htmode), en.json (+2); NEW tests/hil-live-width.test.ts; HIL W10. Backup: AUDIT/.backup/U-HIL-live-width/.
+- **Verified:** HIL W10 on R1 (HE40 saved, hostapd 20/40 fallback, note shown; 320/375/1024/1440 light + dark on hardware).
+- **Suggested commit:** `fix(wifi): show the running channel width when the radio falls back`
+
+## U-HIL-ntp-leave (HW-11): leaving a mesh gives the router its own NTP back
+- **Files:** openwrt/files-mesh/usr/libexec/rpcd/flux.mesh (`_sync_ntp_and_tz` records once; NEW `_restore_ntp`; `leave` calls it); NEW tests/hil-ntp-leave.test.ts; tests/hil/{m-monitored,j-joincode}.hil.ts + lib/router.ts (NTP before/after). Backup: AUDIT/.backup/U-HIL-ntp-leave/.
+- **Verified:** shell-behaviour tests; HIL J2 + M3 (NTP exactly as before), S3-AP byte-exact incl. system.
+- **Suggested commit:** `fix(mesh): restore the router's own NTP servers when it leaves the mesh`
+
+## U-HIL-2: coverage crawler, join-code rows, Main Wi-Fi advanced rows
+- **Files:** NEW tests/hil/tools/inventory.hil.ts (read-only crawler, asserts nothing written), scripts/hil/{coverage.py,inventory-report.py}, tests/hil/coverage-map.json; NEW tests/hil/{j-joincode,s0-writes-wifi-adv}.hil.ts, tests/hil/lib/leave.ts; tests/hil/lib/{ui (pickTab, signIn password),router (lab SSH key),wifiClient (fixed client MAC)}.ts; scripts/hil/deploy.sh (lab key); tests/hil/tools/explore.hil.ts (role clicks).
+- **Verified:** J0-J3, W10-W12, W3b, S3-AP, M3 pass on hardware. Lab: SSH key `~/.ssh/flux_hil_ed25519` in both routers' /etc/dropbear/authorized_keys; temporary root password (J3) removed on both (empty shadow field, blank login works).
+- **Also:** NEW tests/hil/{s0-writes-dns,s0-writes-admin,s0-writes-alerts,s0-writes-fwdefaults}.hil.ts (D2-D5, A1/A1b/A2/A10-A12, F5; each restores what it changed, DNS + SSH with an ssh fallback); coverage-map entries for them.
+- **Suggested commit:** `test(hil): coverage crawler, join-code and Wi-Fi advanced, DNS, admin, alerts and firewall-defaults hardware rows`
+
+Gates: npm test 1032/1032, check 0/0, eslint 0, i18n current, build:gz 632.4 KB / 800 KB.
+
+## U-HIL-steering-sync (HW-5): Gateway roaming & steering reach the Adopted APs
+- **Files:** openwrt/files-mesh/usr/libexec/rpcd/flux.mesh (`_main_wifi_json` adds normalised `steering` + includes it in `profile_rev` only when usteer exists; join code v3 carries it; NEW `_apply_payload_steering`, called by `_match_wifi_profile`), src/lib/meshCrypto.ts (`MeshSteering`, `steeringFromUsteer`, `computeProfileRev(…, steering?)`), src/lib/meshSync.ts (profile reads usteer, sync payload carries it), src/lib/pluginApi.ts (`mesh.syncAdopted`, feature-detected), public/plugins/mesh/mesh.js (Gateway save -> sync; Adopted AP read-only + "Set on the Gateway"); NEW tests/hil-steering-sync.test.ts; tests/hil/s2-adopted.hil.ts (S2-R hard assertions). Backup: AUDIT/.backup/U-HIL-steering-sync/.
+- **Verified:** unit tests (rev parity, AP shell apply with invalid-level refusal); HIL S1d + S2-R pass on R1/R2 (uci, usteer runtime, profile_rev, Out of sync for an untrusted AP).
+- **Suggested commit:** `feat(mesh): sync roaming assistant and band steering from the Gateway to Adopted APs`
+
+## U-HIL-a11y-tabs (HW-1, HW-2, HW-7, HW-9): names and tab semantics
+- **Files:** NEW src/lib/tabStrip.ts (action + pure `syncTabs`/`nextTabIndex`); `use:tabStrip` on 14 view-switching strips (ApBandSsids, ApWifiTab x2, ApDetailPage, ParentalControls, SetupWizard, Vpn x2, Lan, Devices, TrafficMonitor, Wireless, ChannelScanner, AccessMap, SystemLog, Services); src/lib/a11y.ts (`ROW_LABEL_EXTRAS` skips strength meter/chips); ApBandSsids/IotSetup/SwNetworkSettings labels no longer wrap Help; GuestWifiCard switch name; LanDnsTab input names; en.json (+3 keys). NEW tests/hil-a11y-names.test.ts. Backup: AUDIT/.backup/U-HIL-tab-semantics/.
+- **Verified:** tests fail on the old code; 320/375/1024/1440 light + dark on the demo build (one selected tab per tablist, no sideways scroll).
+- **Suggested commit:** `fix(a11y): tab roles on view strips, names for guest switches, hostname inputs and Manage fields`
+
+## U-HIL-country-all-radios (HW-3)
+- **Files:** src/lib/wireless.ts (`saveWireless`: country change written to every radio; clear deletes only where set, no swallowed error); NEW tests/hil-country-all-radios.test.ts. Backup: AUDIT/.backup/U-HIL-country-all-radios/.
+- **Suggested commit:** `fix(wifi): keep the Wi-Fi country the same on every radio`
+
+## U-HIL-radio-carrier (HW-I2 follow-up)
+- **Files:** src/lib/wireless.ts (`checkWirelessRadioHealth` also needs netifd up+carrier per AP vif; unreadable = no extra warning), src/lib/meshSync.ts (`checkLocalRadios`), src/components/beacons/BeaconsStandalone.svelte (check after "Make this the Gateway"), en.json (+1). NEW tests/hil-radio-carrier.test.ts. Backup: AUDIT/.backup/U-HIL-radio-carrier/.
+- **Suggested commit:** `fix(wifi): flag AP interfaces that netifd reports link-down after a reload`
+
+Gates after these units: npm test 1025/1025, check 0/0, eslint 0, build:gz 631.9 KB / 800 KB.
+
+## U-HIL-monitor-country (HW-8): a Monitored AP keeps its own Wi-Fi country
+- **Files:** openwrt/files-mesh/usr/libexec/rpcd/flux.mesh (new `_fill_missing_country`; the monitor join branch uses it), NEW tests/hil-monitor-country.test.ts (runs the real shell functions on a stub uci); tests/hil/m-monitored.hil.ts (M1-M3). Backup: AUDIT/.backup/U-HIL-monitor-country/.
+- **Why:** on hardware, joining as Monitored overwrote/cleared the router's own country (full sync).
+- **Verified:** `sh -n` OK; unit tests; HIL M1 (owner country US kept, empty radio filled IN), M2, M2-GW, M2-W, M3 pass.
+- **Suggested commit:** `fix(mesh): Monitored join only fills a missing Wi-Fi country, never overwrites it`
+
+## U-HIL-remove-unsigned (HW-6): Remove no longer orphans an Adopted AP that is not signed in
+- **Files:** src/lib/meshSync.ts (`removeBeaconFromNetwork`: `online`/`dropOnly` options, `needsSignIn` result; honest drop message), src/components/beacons/BeaconsRemoveModal.svelte (not-signed-in note, explicit "Only drop it from this list", needs-sign-in opens Manage), src/locales/en.json (3 keys); tests/audit-sync-beacons.test.ts, tests/g4-fleet-health.test.ts (C-59 input `online: false`). Backups: AUDIT/.backup/U-HIL-remove-unsigned/.
+- **Why:** on hardware, Remove (reset ticked) from a fresh tab dropped only the Gateway entry; R2 stayed an Adopted AP, invisible to the Gateway.
+- **Verified:** new test fails on the old code; npm test 1004/1004, check 0/0, eslint 0, build:gz 631.8 KB; HIL S3 + S3-AP pass (byte-exact restore); modal at 320/375/1024/1440 light + dark.
+- **Suggested commit:** `fix(beacons): never drop an online, unsigned Adopted AP from the Gateway; ask for sign-in first`
+
+## U-HIL-health-wifi-uplink (HW-4): Wired AP mode is kept after Keep on a router with a Wi-Fi uplink
+- **Files:** src/lib/healthProbes.ts (`intentFrom`: interface left without any link counts as switched off), tests/health-probes.test.ts. Backup: AUDIT/.backup/U-HIL-health-wifi-uplink/.
+- **Why:** the post-Keep health check waited for `wwan`, whose SSID the change deletes on purpose, then rolled the change back.
+- **Verified:** test fails on the old code; HIL S1c pass (Keep sticks, R2 routes via R1).
+- **Suggested commit:** `fix(confirm): health probe skips interfaces the change left without a link`
+
+## U-HIL-1: S1 adopt, S2 sync/pages/roaming, S3 leave, O1 outside edits on hardware
+- **Files:** NEW tests/hil/{s1-adopt,s2-adopted,s3-leave,o1-outside-edits}.hil.ts, tests/hil/lib/{diff,sweep}.ts; tests/hil/lib/{ui,router,wifiClient}.ts (Keep by name, openBand/runningAps shared, BSSID-pinned probe); tests/hil/tools/*; matrix + HARDWARE_TEST_REPORT.
+- **Verified:** 28 rows pass, S2-R fails (HW-5, open, needs plan).
+- **Suggested commit:** `test(hil): adopt / sync / leave / outside-edit hardware rows`
+
+## U-HIL-0: lab, deploy script, HIL harness, first rows
+- **Files:** NEW scripts/hil/deploy.sh (pushes the working tree per openwrt/Makefile install map; whole-dir UI swap; refuses to drop unknown /www/flux files; builds as the installed package version), NEW playwright.hil.config.ts, NEW tests/hil/{matrix.yaml, lib/router.ts, lib/ui.ts, lib/wifiClient.ts, lib/routes.ts, s0-standalone.hil.ts, s0-writes-wifi.hil.ts, s0-writes-guest.hil.ts, tools/*.hil.ts}, NEW AUDIT/HARDWARE_TEST_REPORT.md, package.json (`hil` script), .gitignore (tests/hil/.results/).
+- **Why:** Phase 7: every Flux action verified on real OpenWrt (UCI, daemons, nft, a real Wi-Fi client), not only in the UI.
+- **Verified:** S0 reads 8/8 (every route, both routers, 1440 + 375: no page/console/http/ubus error, no sideways scroll, browsing writes nothing); W1, W2, W3, W7-RB, W7, W7-DEL pass on hardware. Findings HW-1..HW-3 (open), HW-I1 (upstream).
+- **Suggested commit:** `test(hil): Phase 7 lab harness, deploy script and first hardware rows`
+
 ## 2026-12-22 (release CI fix)
 
 ## U-BUILD-apmode-import: three lazy imports that split nothing; the build now fails on that warning
@@ -1212,3 +1576,159 @@ Every unit below has a backup in `AUDIT/.backup/<unit>/`. Gemini's original `ope
 - **Backup:** `AUDIT/.backup/U-TD4a`.
 - **Verified:** `npm run check` 0/0; `npm run lint:changed` clean. (Full `npm test` + builds run in final goal audit.)
 - **Suggested commit:** `feat(auth): add browser-side exponential login back-off`
+
+## U-HIL-AP-COLUMNS-2 (2026-12-24): Adopted column closed, Monitored column under way (HIL specs only)
+- New rows: FB2c-ADP/-MON (AP side of "Copies on other routers", asserts the HW-52 name+MAC key and "This router"),
+  SW6 (Refresh feed = real `apk update`, Search feed = `apk search`, Install iperf3 / Remove, world byte-exact; replaces
+  the lost A7 spec), OPMODE-MON-RB (user-approved: Switch to Gateway Mode applied on the Monitored AP, never kept;
+  rollback byte-exact, also with firewall/odhcpd off at boot), EQ-PKG-ADP (Install buttons by equivalence, user decision).
+- Spec fixes: FB2c accepts the exchange's fresh R1 snapshot + store normalisation; AM2 ignores disabled SSIDs (as Flux
+  does); SW1 reads names with textContent (closed "Firmware parts" details); M2-GW uses the visible row/card (mobile);
+  W6 picker matches the DUT's own SSID.
+- Lab: R2's own Wi-Fi for the Monitored column = FluxMON-24/-5 (sae-mixed); stock wireless saved, restored before M6.
+- Suggested commit: `test(hil): close the Adopted AP column, add FB2c-AP/SW6/OPMODE-MON-RB rows and Monitored fixes`
+
+## U-HW55-wifi-defaults (2026-12-24)
+- src/lib/wireless.ts saveSsidSection: disabled/hidden/isolate = '1' when on; turned off = option deleted; already off
+  = untouched (a LuCI-set '0' stays). tests/hw55-wifi-defaults.test.ts (3). Backup AUDIT/.backup/U-HW55-wifi-defaults/.
+- Suggested commit: `fix(wifi): never write default-valued hidden/isolate/disabled options; remove them when turned off (HW-55)`
+
+## U-HW55c-mesh-apply (2026-12-24)
+- openwrt/files-mesh/usr/libexec/rpcd/flux.mesh (Wi-Fi apply on an AP): `disabled` deleted, `hidden`/`isolate` '1' when
+  on else deleted (never a written '0'); 802.11r/FT unchanged. Source test in tests/hw55-wifi-defaults.test.ts; HIL check
+  = MODE-UP on R2. Backup AUDIT/.backup/U-HW55c-mesh-apply/.
+- Suggested commit: `fix(mesh): Wi-Fi sync writes no default-valued disabled/hidden/isolate on APs (HW-55)`
+
+## U-HW56-wizard-wifi (2026-12-24)
+- src/lib/wireless.ts stagePrimarySsidAcrossRadios: skip a main SSID whose name, security and password already match.
+  tests/hw56-wizard-wifi-unchanged.test.ts (2). HIL: WZ-PW on R2 (Monitored). Backup AUDIT/.backup/U-HW56-wizard-wifi/.
+- Spec: WZ-PW keeps bands apart (password-only), collects toasts, asserts no Keep dialog.
+- Suggested commit: `fix(wizard): leave Wi-Fi that already matches untouched; no 802.11r turned on by a password-only run (HW-56)`
+
+## U-PC-NARROW (2026-12-24): Parental detail card stacks its form rows when narrow
+- Found in the HW-57 screenshots: at 1024 px the detail card beside the device list is ~360 px, the global .form-row
+  keeps a 284 px label column, and the Blocked days chips stacked in one column and spilled past the card's edge.
+  Pre-existing (ParentalSchedule unchanged by HW-57).
+- src/screens/ParentalControls.svelte: the detail panel is a size container; under 620 px its form rows stack (as .form-row
+  does on phones). Mock verified 320/375/1024/1440 light + dark: no chip outside the card, no horizontal scroll.
+- Test: tests/pc-narrow.test.ts. Backup AUDIT/.backup/U-PC-NARROW/.
+- Suggested commit: `fix(ui): stack Parental schedule rows in the narrow detail card so day chips stay inside`
+
+## U-HIL-GW-REGRESS (2026-12-24): Gateway regression for HW-52..56 + Monitored-run harness fixes (HIL specs only)
+- Gateway regression on R1 for today's fixes: W1, W3b, W4, W5, W4-DEL, W9b..W16, W6, W7(-RB), W8, WZ-PW, WZ1, WZ5,
+  FB2, S2-B, BC: pass (FB2c skips with a reason while no Adopted AP is in the mesh).
+- Spec updates to the product's intended behaviour, not weakened checks:
+  - W4: a new SSID has no `disabled` option (HW-55b).
+  - W13a: a legacy `isolate '0'` goes away on save (HW-55).
+  - W1/M2-W: the key locator excludes the "Show password" button.
+  - W1 afterAll: puts R1's Wi-Fi back if a row died after its factory precondition.
+  - FB2c / W6: need an online Adopted AP (`gwHasAdoptedAp` in lib/dut.ts).
+  - N2-MON: an AP's explicit `ndp 'disabled'` is removed (odhcpd default) by a non-relay IPv6 save.
+  - WZ5-MON: a wizard run that writes the SSID adds Flux's 802.11r defaults (by design; HW-56 spares unchanged SSIDs).
+- Harness bug: `apBssidOf` returned the 5 GHz BSSID of a both-band SSID (`iw dev` lists phy1 first), so W7-MON's
+  2.4 GHz probe never found the guest network; it now looks only at the probe radio (phy0 by default).
+- Backups AUDIT/.backup/U-HIL-GW-REGRESS/.
+- Suggested commit: `test(hil): Gateway regression for HW-52..56; Monitored AP rows for firewall, network, guest/IoT, VPN, alerts`
+
+## U-AP-WIFI-NOIP (2026-12-24): HW-58 Wi-Fi devices without a known address are listed in Devices
+- Found by DV3-MON: a client associated to R2 (Monitored AP, DHCP off) never appeared in R2's Devices; resolveClients
+  (src/lib/clients.ts) dropped clients with no IP and never added hostapd-only stations.
+- `resolveClients({ includeUnaddressedWifi })` + `getClients(client, { includeUnaddressedWifi })`: only `loadDevices`
+  asks for them; pickers that need an IP keep the old contract. Router's own MAC still excluded.
+- Tests: tests/hw58-ap-wifi-noip.test.ts (3). Spec fix: L3 uses the hostname field's aria-label. Backup AUDIT/.backup/U-AP-WIFI-NOIP/.
+- Suggested commit: `fix(devices): list Wi-Fi stations the router has no address for (Monitored AP showed none)`
+
+## U-HIL-X23 (2026-12-24): X2 apk uninstall + reinstall, X3 sysupgrade keep-settings (HIL specs; user-approved rows)
+- New tests/hil/x-lifecycle.hil.ts (agent-written, run by the main session on standalone R2; refuses the Gateway).
+- X2 PASS on R2: apk del of flux-full/flux-mesh/flux removes exactly the simulated plan (+ etherwake, umdns, usteer,
+  ucode-mod-uclient: dependencies only Flux pulled in); SSH, uhttpd and LuCI keep working; network/dhcp/wireless
+  byte-exact; Flux files, ACLs and ubus flux.* gone; reinstall from the signed feed: same versions, world md5,
+  configs (removed unmodified dependency defaults come back byte-exact), /etc/flux, sign-in.
+- Harness facts verified on apk 3.0.5: `apk fetch name=ver` fails ("unable to select package") → fetch by name and
+  check the file version; a reinstalled dependency whose config Flux modified (usteer) leaves `<cfg>.apk-new`
+  (apk's rule; logged and removed by the row).
+- Suggested commit: `test(hil): X2 apk uninstall/reinstall + X3 sysupgrade keep-settings lifecycle rows`
+
+## U-HW59-heal-keep (2026-12-24, user-approved packaging fix): Flux survives a keep-settings firmware upgrade
+- openwrt/files/lib/upgrade/flux.sh: add /etc/flux/heal-manifest.json and heal-stash.tar.gz to the keep list after
+  writing them (sysupgrade's list was built before the hook ran, so only the trigger travelled).
+- Test: tests/hw59-heal-keep.test.ts (source + real order in the 25.12.7 rootfs via podman; red before the fix).
+- Backup AUDIT/.backup/U-HW59-heal-keep/.
+- Suggested commit: `fix(packaging): keep Flux's heal manifest and stash across sysupgrade so Flux heals itself`
+
+## U-HW60-heal-world (2026-12-24, user-approved packaging fix): heal no longer pins Flux in apk world
+- lib/upgrade/flux.sh: heal manifest schema 2 adds `world` (healable packages the owner had in /etc/apk/world).
+- usr/libexec/flux/heal: restore_world after a complete heal: owner packages re-added unpinned; reinstalled
+  dependencies dropped from world only if `apk del --simulate` would purge nothing. Schema-1 manifests: unpin Flux only.
+- Test: tests/hw60-heal-world.test.ts (source + 2 container runs with a recording apk stub; red before the fix).
+- Backup AUDIT/.backup/U-HW60-heal-world/.
+- Suggested commit: `fix(packaging): restore apk world after the post-upgrade heal so Flux updates keep working`
+
+## U-HIL-X3 (2026-12-24): sysupgrade keep-settings on R2 passes
+- X3 (tests/hil/x-lifecycle.hil.ts) on R2 with the official 25.12.7 image: first run found HW-59 and HW-60, both fixed
+  (see above). Re-run pass: Flux served 41 s after flashing from the stash, heal report ok, world unchanged, configs
+  byte-exact, host keys kept, blank sign-in. X3 now asserts no Flux pin / no promoted dependency in world.
+- R2 then redeployed to the working tree and re-adopted as Adopted AP (S1d + S1e pass).
+- Suggested commit: `test(hil): X3 sysupgrade keep-settings passes; assert apk world restored`
+
+## U-MESH-ROAM (2026-12-24, approved plan AUDIT/PLAN-MESH-ROAMING.md): Mesh Wi-Fi roaming tuning, part 1
+- public/plugins/mesh/mesh.js: shared preset + Custom control (same segmented style as Roaming assistant) for
+  "Move to another router when it is stronger by" (signal_diff_threshold; 5/8/12 dB, default 8, Custom 3–30; parent
+  Seamless roaming, off = 0), "Steer when the 2.4 GHz signal is at least" (band_steering_min_snr; -70/-65/-60 dBm,
+  default -65, Custom -85..-40; parent Band Steering; off = band_steering_interval 0, on = option removed = usteer's
+  30 s default), Roaming assistant + Custom (-90..-55, exact, never rounded), Advanced "How firmly to move devices"
+  (aggressiveness; Ask only 1 / Ask, then insist 2 / Firm 3, Custom 0–4; always written because usteer's default 3 is
+  not Flux's 1). Custom validated (whole numbers in range, message, aria-invalid). Cards widened 720 → 960px; toggle
+  spacing + alignment per user screenshots; container query for narrow cards; one line per firmness level.
+- usteer semantics verified from openwrt/usteer source (band_steering.c: min SNR gates on the 2.4 GHz signal; interval 0 = off).
+- Sync: MeshSteering gains `tune` {diff, band_min, aggr} (meshCrypto.ts + flux.mesh _main_wifi_json, same shape/order);
+  present only once `aggressiveness` is written, so older setups keep their exact profile revision. Adopted APs apply it
+  in _apply_payload_steering (validated in ucode AND shell; invalid → untouched). New Gateway default: Ask only.
+- Tests: tests/mesh-roam-tuning.test.ts (9, incl. real ucode+uci in the 25.12.7 rootfs), plugins-mesh updated.
+  HIL: MR1 new (pass), S2-R2 / MESH-LOCK-ADP / W14-AIR updated + pass; byte-exact restores (exact file snapshots).
+- Remaining from the plan: Roaming health check (+ Fix) and the real-roaming hardware test (laptop, txpower).
+- Backup AUDIT/.backup/U-MESH-ROAM/.
+- Suggested commit: `feat(mesh): roaming tuning presets + Custom (move margin, 5 GHz level, assistant, firmness) synced to Adopted APs`
+
+## U-FT-OFF-REMOVE (2026-12-24, user request): one 802.11r behaviour for Main Wi-Fi and Mesh Wi-Fi
+- src/lib/wireless.ts: Fast roaming off (or an open network) removes ieee80211r/mobility_domain/ft_over_ds/
+  ft_psk_generate_local instead of writing ieee80211r '0' (HW-55 rule), the same as Mesh Seamless roaming.
+- src/lib/audit.ts: "Fast Roaming off" finding treats unset as off (C-54).
+- Same words in both places: Main Wi-Fi hint "Mesh Wi-Fi → Seamless roaming turns this on for all main Wi-Fi networks,
+  plus 802.11k/v and steering."; Mesh: "Turns on Fast roaming (802.11r) for all main Wi-Fi networks, plus 802.11k/v and steering."
+- Roaming hint reworded: "Seamless roaming is set only on Wi-Fi networks that are turned off. Turn it off and on again to
+  apply it to the networks in use." Demo fixed: mock main networks carry 802.11r, mock set_roaming sets/removes it, so
+  the hint no longer shows falsely. R1 live: roaming true, roaming_active true (hint not shown).
+- Tests: tests/ft-off-remove.test.ts (5); wireless-mesh-ap updated. HIL W11 (asserts all 4 options removed) + W14-AIR pass on R1.
+- Backup AUDIT/.backup/U-FT-OFF-REMOVE/.
+- Suggested commit: `fix(wifi): Fast roaming off removes 802.11r options; align Main Wi-Fi and Mesh roaming wording`
+
+## U-ROAM-HEALTH (2026-12-24, approved plan AUDIT/PLAN-MESH-ROAMING.md): Roaming health check + Fix
+- New src/lib/roamingHealth.ts (pure rules) used by Config Health (audit.ts) and the Mesh Wi-Fi page (plugin API
+  mesh.roamingHealth / mesh.fixRoaming → audit.readGatewayRoamingHealth / fixGatewayRoamingHealth). Gateway of a mesh only:
+  802.11k/v on every main LAN AP with 802.11r (802.11k only where wpad has no 802.11v, as flux.mesh writes), fast roaming
+  group 4f57 (what Adopted APs use), no random BSSID, usteer running, usteer on the LAN, every Adopted AP in
+  `usteer remote_hosts` (info only, explained, never auto-fixed). Fixes run through applyAuditFixes (apply-with-rollback,
+  then Adopted AP sync); usteer added to its pending-change guard. Mock: usteer.remote_hosts; mock 802.11r networks carry
+  what set_roaming writes. Mesh card: All good / N to check, Fix / Fix all (confirm with the consequence), Refresh.
+- Tests: tests/roaming-health.test.ts (8). HIL RH1 pass on R1+R2 (byte-exact). Backup AUDIT/.backup/U-ROAM-HEALTH/.
+- Suggested commit: `feat(mesh): Roaming health check with fixes on the Mesh page and in Config Health`
+
+## U-FT-KEYHOLDER (2026-12-24, user-approved, HW-61 High): WPA3 fast roaming between routers works
+- Flux no longer writes ft_psk_generate_local: OpenWrt netifd picks it per security type (1 for WPA2-PSK; 0 + shared
+  R0KH/R1KH key holders from mobility domain + key for WPA3/mixed/Enterprise). Main Wi-Fi (wireless.ts FT_KEY_LOCAL),
+  AP mode, wizard, the Config Health fast-roaming fix, flux.mesh set_roaming and the Adopted AP apply remove an old '1'.
+  Roaming health rule roam-ft-key-local (+ Fix + sync) migrates existing installs.
+- Found by the real roaming test (laptop, R1→R2): before = Invalid PMKID + 5.4 s reconnect; after = 0.73 s FT roam.
+- Also: a stray apostrophe in a ucode comment inside flux.mesh's single-quoted block broke the whole rpcd object on
+  deploy (caught by HIL within minutes, fixed); new tests/rpcd-shell-syntax.test.ts runs `sh -n` on every router script.
+- Tests: roaming-health (rule, fixes, never-written), ft-off-remove updated, rpcd-shell-syntax. HIL RH2 pass.
+- Backup AUDIT/.backup/U-FT-KEYHOLDER/.
+- Suggested commit: `fix(wifi): let OpenWrt choose ft_psk_generate_local so WPA3 fast roaming works between routers`
+
+## U-MESH-ROAM UI follow-ups (2026-12-24, user requests)
+- Roaming health card above Smart Wi-Fi & Roaming; auto-checks every 60 s with the page refresh (quiet, no flicker),
+  same Auto badge as Routers in this mesh. "How firmly to move devices" is a normal row below Roaming assistant
+  (Advanced section removed; knob aligned with the knobs above). Captions: "Steer to 5 GHz when the 2.4 GHz signal is
+  at least"; Roaming assistant "Ask devices to move when their signal drops below" (accessible name = caption), its
+  description no longer repeats it. Checked at 320/375/1024/1440, light + dark.

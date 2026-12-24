@@ -200,7 +200,60 @@ export function isValidPairingPin(pin: string): boolean {
 }
 
 /** Deterministic 12-hex revision hash over Gateway country and active Main LAN AP SSIDs. */
-export function computeProfileRev(country: string, ssids: JoinV3Ssid[]): string {
+/**
+ * Gateway roaming/steering carried with the Wi-Fi profile (HIL HW-5), normalised like the Mesh page.
+ * Same shape and key order as flux.mesh `_main_wifi_json` so both sides hash it identically.
+ */
+export interface MeshSteering {
+  band_steering: boolean;
+  /** 'off' or the exact level in dBm (e.g. '-75'; any saved value, never rounded once `tune` exists). */
+  roam_assist: string;
+  /**
+   * The roaming tuning (U-MESH-ROAM): present once the Gateway's usteer has `aggressiveness` set, which Flux
+   * writes on every save. Absent on older setups, so their profile revision stays exactly as before.
+   */
+  tune?: MeshTune;
+}
+
+export interface MeshTune {
+  /** signal_diff_threshold in dB (0 = Seamless roaming off). */
+  diff: number;
+  /** band_steering_min_snr in dBm. */
+  band_min: number;
+  /** usteer aggressiveness 0..4. */
+  aggr: number;
+}
+
+const wholeNum = (v: unknown): number | null => {
+  const s = String(v ?? '').trim();
+  return /^-?\d{1,4}$/.test(s) ? Number(s) : null;
+};
+
+/** usteer section -> MeshSteering (same rules as flux.mesh `_main_wifi_json` and the Mesh page). */
+export function steeringFromUsteer(sec: Record<string, unknown>): MeshSteering {
+  const num = (v: unknown) => {
+    const n = Number(v ?? 0);
+    return Number.isFinite(n) ? n : 0;
+  };
+  const n = num(sec.min_snr ?? sec.roam_trigger_snr ?? 0);
+  const aggr = wholeNum(sec.aggressiveness);
+  const bandOn = num(sec.load_balancing_threshold) > 0 && num(sec.band_steering_threshold) > 0;
+  if (aggr == null) {
+    return { band_steering: bandOn, roam_assist: n < 0 ? (n <= -78 ? '-80' : n <= -73 ? '-75' : '-70') : 'off' };
+  }
+  const exact = wholeNum(sec.min_snr ?? sec.roam_trigger_snr);
+  return {
+    band_steering: bandOn && wholeNum(sec.band_steering_interval) !== 0,
+    roam_assist: exact != null && exact < 0 ? String(exact) : 'off',
+    tune: {
+      diff: Math.max(0, wholeNum(sec.signal_diff_threshold) ?? 0),
+      band_min: wholeNum(sec.band_steering_min_snr) ?? -65,
+      aggr
+    }
+  };
+}
+
+export function computeProfileRev(country: string, ssids: JoinV3Ssid[], steering?: MeshSteering): string {
   const norm = ssids
     .map((s) => ({
       band: String(s.band || ''),
@@ -212,7 +265,13 @@ export function computeProfileRev(country: string, ssids: JoinV3Ssid[]): string 
       roaming: s.roaming !== false && s.enc !== 'none' && s.enc !== 'owe'
     }))
     .sort((a, b) => (a.band + a.ssid + a.enc).localeCompare(b.band + b.ssid + b.enc));
-  return sha256Hex(JSON.stringify({ country: String(country || '').toUpperCase(), ssids: norm })).slice(0, 12);
+  const src: Record<string, unknown> = { country: String(country || '').toUpperCase(), ssids: norm };
+  if (steering) {
+    const st: Record<string, unknown> = { band_steering: steering.band_steering, roam_assist: steering.roam_assist };
+    if (steering.tune) st.tune = { diff: steering.tune.diff, band_min: steering.tune.band_min, aggr: steering.tune.aggr };
+    src.steering = st;
+  }
+  return sha256Hex(JSON.stringify(src)).slice(0, 12);
 }
 
 export function randomHex(byteCount = 16): string {

@@ -43,7 +43,7 @@
     if (state.smb.enabled && !shareablePath(path, state.mounts)) { toast(NEED_DRIVE, 'error'); return false; }
     busy = true;
     try { await setSmb(state.smb.enabled, path, state.smb.id, state.smb.server, Boolean(state.smb.writable)); toast(state.smb.enabled ? 'File sharing on' : 'File sharing off'); await load(); return true; }
-    catch { toast(tr('usbApps.couldNotUpdateFileSharing', 'Could not update file sharing'), 'error'); return false; }
+    catch (e) { toast(errorText(e, tr('usbApps.couldNotUpdateFileSharing', 'Could not update file sharing')), 'error'); return false; }
     finally { busy = false; }
   }
   async function applyDlna(): Promise<boolean> {
@@ -52,7 +52,7 @@
     if (state.dlna.enabled && !shareablePath(path, state.mounts)) { toast(NEED_DRIVE, 'error'); return false; }
     busy = true;
     try { await setDlna(state.dlna.enabled, path, state.dlna.id); toast(state.dlna.enabled ? 'Media server on' : 'Media server off'); await load(); return true; }
-    catch { toast(tr('usbApps.couldNotUpdateMediaServer', 'Could not update media server'), 'error'); return false; }
+    catch (e) { toast(errorText(e, tr('usbApps.couldNotUpdateMediaServer', 'Could not update media server')), 'error'); return false; }
     finally { busy = false; }
   }
   onDestroy(registerUnsavedGuard({

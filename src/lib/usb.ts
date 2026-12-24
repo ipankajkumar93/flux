@@ -5,6 +5,7 @@ import { execFile } from './exec';
 import { applyWithVerifiedConfirm } from './confirm';
 import { getUciConfig, readFileText } from './schemas';
 import { isNotPresent } from './errors';
+import { statExists } from './capabilities';
 
 export interface UsbMount { device: string; mountpoint: string; fstype: string; }
 
@@ -19,10 +20,17 @@ export interface ShareSvc {
 }
 
 export type SmbServer = 'ksmbd' | 'samba4';
-const SMB: Record<SmbServer, { config: string; type: string; init: string }> = {
-  ksmbd: { config: 'ksmbd', type: 'share', init: '/etc/init.d/ksmbd' },
+export const KSMBD_BIN = '/usr/sbin/ksmbd.mountd';
+export const MINIDLNA_BIN = '/usr/sbin/minidlnad';
+/**
+ * `bin`: the program the server package ships. apk keeps a changed /etc/config after `apk del`, so a
+ * config alone does not mean installed (as HW-36/HW-40). samba4 is not gated yet (TECH_DEBT).
+ */
+const SMB: Record<SmbServer, { config: string; type: string; init: string; bin?: string }> = {
+  ksmbd: { config: 'ksmbd', type: 'share', init: '/etc/init.d/ksmbd', bin: KSMBD_BIN },
   samba4: { config: 'samba4', type: 'sambashare', init: '/etc/init.d/samba4' }
 };
+
 
 export interface UsbState {
   mounts: UsbMount[];
@@ -59,6 +67,8 @@ async function readMounts(): Promise<UsbMount[]> {
 async function loadSmbFrom(server: SmbServer): Promise<ShareSvc | null> {
   try {
     const v = await getUciConfig(SMB[server].config);
+    const bin = SMB[server].bin;
+    if (bin && !(await statExists([bin]))) return null; // leftover config: not installed
     let id: string | null = null, path = '', enabled = false, writable = false;
     for (const [sid, s] of Object.entries(v)) {
       if (s['.type'] !== SMB[server].type) continue;
@@ -81,6 +91,7 @@ async function loadSmb(): Promise<ShareSvc> {
 async function loadDlna(): Promise<ShareSvc> {
   try {
     const v = await getUciConfig('minidlna');
+    if (!(await statExists([MINIDLNA_BIN]))) return { installed: false, enabled: false, path: '', id: null }; // leftover config
     for (const [sid, s] of Object.entries(v)) {
       if (s['.type'] !== 'minidlna') continue;
       return { installed: true, enabled: text(s.enabled) === '1', path: first(s.media_dir), id: sid };
@@ -116,8 +127,25 @@ export async function setSmb(on: boolean, path: string, id: string | null, serve
     await uciDelete(config, id);
   }
   await applyWithVerifiedConfirm({ configs: [config] });
-  await execFile(init, [on ? 'restart' : 'reload']).catch(() => {});
-  if (on) await execFile(init, ['enable']).catch(() => {});
+  await runInit(init, on ? 'restart' : 'reload');
+  if (on) await runInit(init, 'enable');
+}
+
+/**
+ * Runs `<init> <action>` via file.exec (exact ACL grants) and throws a translated error on a non-zero exit
+ * or a failed call: the setting is saved, but the service did not follow, and the UI must say so.
+ */
+async function runInit(init: string, action: 'restart' | 'reload' | 'stop' | 'enable'): Promise<void> {
+  const name = init.slice(init.lastIndexOf('/') + 1);
+  const fail = (detail: string, cause: unknown): Error =>
+    Object.assign(new Error(tr('usb.settingsSavedButDidNot', 'Settings saved, but {name} did not {action}: {e}', { name, action, e: detail })), { cause });
+  let r: Awaited<ReturnType<typeof execFile>>;
+  try {
+    r = await execFile(init, [action]);
+  } catch (e) {
+    throw fail(e instanceof Error ? e.message : String(e), e);
+  }
+  if (!r.ok) throw fail(r.stderr.trim() || `exit ${r.code ?? '?'}`, r);
 }
 
 export async function setDlna(on: boolean, path: string, id: string | null): Promise<void> {
@@ -127,8 +155,8 @@ export async function setDlna(on: boolean, path: string, id: string | null): Pro
   if (id) await uciSet('minidlna', sid, values);
   else await uciAdd('minidlna', 'minidlna', 'config', { enabled: on ? '1' : '0', media_dir: on && path ? [path] : [], friendly_name: 'Flux' });
   await applyWithVerifiedConfirm({ configs: ['minidlna'] });
-  await execFile('/etc/init.d/minidlna', [on ? 'restart' : 'stop']).catch(() => {});
-  if (on) await execFile('/etc/init.d/minidlna', ['enable']).catch(() => {});
+  await runInit('/etc/init.d/minidlna', on ? 'restart' : 'stop');
+  if (on) await runInit('/etc/init.d/minidlna', 'enable');
 }
 
 export async function ejectMount(mountpoint: string): Promise<void> {

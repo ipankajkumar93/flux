@@ -55,8 +55,8 @@ jobs:
       matrix:
         include:
           # OpenWrt 25.12+ (apk/.apk)
-          - release: '25.12.6'
-            arch: 'x86_64-25.12.6'
+          - release: '25.12.7'
+            arch: 'x86_64-25.12.7'
             fmt: apk
 
     steps:
@@ -310,9 +310,8 @@ jobs:
             mkdir -p _site/keys
             cp keys/flux.pem _site/keys/
           fi
-          # Landing site (site/ = page, logo, OG image) and the screenshots it embeds.
+          # Landing site (site/ = page, logo, OG image, screenshots/{light,dark}).
           [ -d site ] && cp -r site/. _site/
-          [ -d docs/screenshots ] && { mkdir -p _site/screenshots; cp docs/screenshots/*.png _site/screenshots/; }
           # Serve files verbatim (no Jekyll processing of Packages.gz etc.).
           touch _site/.nojekyll
           ls -lR _site

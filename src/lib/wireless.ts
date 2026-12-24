@@ -2,12 +2,15 @@
 import { tr } from './i18n';
 import { defaultUbusClient, type UbusClient } from './ubus';
 import { wirelessStatus } from './net';
+import { createApReviver } from './apRevive';
+import { TIMEOUT_MS } from './defaults';
 import {
   IwinfoCountrylist,
   IwinfoFreqlist,
   IwinfoHtmodes,
   IwinfoHwmodes,
   IwinfoInfo,
+  DeviceStatusMap,
   IwinfoTxpowerList,
   callChecked,
   getUciConfig,
@@ -61,6 +64,10 @@ export interface WifiRadio {
   supportedHtmodes: string[];
   txpowerOptions: TxPowerOption[];
   activeTxPower: number | null;
+  /** htmode the radio runs right now (iwinfo); empty when unknown (radio down / not read). */
+  activeHtmode?: string;
+  /** htmode as saved in UCI when loaded (the edited copy is `htmode`). */
+  savedHtmode?: string;
   ssids: WifiSsid[];
   /** Wi-Fi client (sta) uplinks on this radio, e.g. the Gateway's internet over Wi-Fi. Any change
    *  that reloads this radio briefly drops them (verified on hardware: the WAN reconnects). */
@@ -147,7 +154,7 @@ export function parseTxpowerList(results: unknown): TxPowerOption[] {
   return [...byDbm.values()].sort((a, b) => a.dbm - b.dbm);
 }
 
-async function fetchRadioCaps(ifnameOrDev: string, client: UbusClient = defaultUbusClient): Promise<{ options: TxPowerOption[]; activeDbm: number | null; hwmodes: string[]; htmodes: string[] }> {
+async function fetchRadioCaps(ifnameOrDev: string, client: UbusClient = defaultUbusClient): Promise<{ options: TxPowerOption[]; activeDbm: number | null; hwmodes: string[]; htmodes: string[]; activeHtmode: string }> {
   const [listRes, infoRes, htRes, hwRes] = await Promise.all([
     callChecked(IwinfoTxpowerList, 'iwinfo', 'txpowerlist', { device: ifnameOrDev }, { retries: 0 }, client).catch(() => null),
     callChecked(IwinfoInfo, 'iwinfo', 'info', { device: ifnameOrDev }, { retries: 0 }, client).catch(() => null),
@@ -162,7 +169,8 @@ async function fetchRadioCaps(ifnameOrDev: string, client: UbusClient = defaultU
   const hwmodes = rawHw.map((m) => m.toLowerCase()).filter(Boolean);
   const rawHt = infoRes?.htmodes.length ? infoRes.htmodes : (htRes?.htmodes ?? []);
   const htmodes = rawHt.filter((m) => m && m !== 'NOHT');
-  return { options, activeDbm: activeFromList ?? validInfo, hwmodes, htmodes };
+  const activeHtmode = /^(HT|VHT|HE|EHT)\d+$/.test(infoRes?.htmode ?? '') ? String(infoRes?.htmode) : '';
+  return { options, activeDbm: activeFromList ?? validInfo, hwmodes, htmodes, activeHtmode };
 }
 
 export function txpowerRangeHint(radio: Pick<WifiRadio, 'txpowerOptions' | 'activeTxPower'>): string {
@@ -261,6 +269,8 @@ export async function loadWireless(client: UbusClient = defaultUbusClient): Prom
       supportedHtmodes: caps.htmodes,
       txpowerOptions: caps.options,
       activeTxPower: caps.activeDbm,
+      activeHtmode: caps.activeHtmode,
+      savedHtmode: String(dev.htmode ?? ''),
       ssids,
       uplinks,
       ifaceId: ap?.ifaceId ?? '',
@@ -317,17 +327,27 @@ function bandEncryptionFor(band: WBand, encryption: string): string {
   return encryption;
 }
 
-/** Canonical OpenWrt 802.11r Fast Transition options for encrypted Main LAN SSIDs. */
+/** The 802.11r options Flux writes; "off" removes them all (HW-55 rule: the default is never written as '0'). */
+export const FT_OPTION_KEYS = ['ieee80211r', 'mobility_domain', 'ft_over_ds', 'ft_psk_generate_local'] as const;
+
+/** Canonical OpenWrt 802.11r Fast Transition options for encrypted Main LAN SSIDs ({} = off: remove FT_OPTION_KEYS). */
+/**
+ * U-FT-KEYHOLDER (HIL roam test R1↔R2, 2026-12-24): never written. OpenWrt's netifd picks it per security type:
+ * 1 for WPA2-PSK, 0 + shared R0KH/R1KH key holders (from mobility domain + key) for WPA3 / WPA2+WPA3 / Enterprise.
+ * A written '1' on a WPA3 network breaks FT-SAE between routers (Invalid PMKID → full reconnect), so turning roaming
+ * on removes an old '1'.
+ */
+export const FT_KEY_LOCAL = 'ft_psk_generate_local';
+
 export function fastRoamingOptions(encryption: string, enable = true): Record<string, string> {
   if (enable && encryption !== 'none' && encryption !== 'owe') {
     return {
       ieee80211r: '1',
       mobility_domain: '4f57',
-      ft_over_ds: '0',
-      ft_psk_generate_local: '1'
+      ft_over_ds: '0'
     };
   }
-  return { ieee80211r: '0' };
+  return {};
 }
 
 async function saveSsidSection(s: WifiSsid, orig: WifiSsid | undefined, client: UbusClient = defaultUbusClient) {
@@ -339,12 +359,16 @@ async function saveSsidSection(s: WifiSsid, orig: WifiSsid | undefined, client: 
   const vals: Record<string, unknown> = {
     ssid: s.ssid,
     encryption: s.encryption,
-    disabled: s.disabled ? '1' : '0',
-    hidden: s.hidden ? '1' : '0',
-    wmm: s.wmm ? '1' : '0',
-    isolate: s.isolate ? '1' : '0',
+    // HW-27: no `wmm`: OpenWrt 25.12 (wifi/ap.uc) always runs WMM and ignores the option.
     ...(roamingChanged ? fastRoamingOptions(s.encryption, s.roaming) : {})
   };
+  // HW-55: on/off flags whose default is off: '1' when on; turned off = the option removed (the
+  // default), never a written '0'; an SSID that was already off is left as it is.
+  const offFlags: ('disabled' | 'hidden' | 'isolate')[] = [];
+  for (const k of ['disabled', 'hidden', 'isolate'] as const) {
+    if (s[k]) vals[k] = '1';
+    else if (!orig || orig[k]) offFlags.push(k);
+  }
   if (roamingChanged && clearKey && s.roaming) vals.ieee80211r = '1';
   if (!clearKey) vals.key = s.key;
   if (s.macfilter) {
@@ -352,6 +376,12 @@ async function saveSsidSection(s: WifiSsid, orig: WifiSsid | undefined, client: 
     if (s.maclist.length) vals.maclist = s.maclist;
   }
   await client.uciSet('wireless', s.ifaceId, vals);
+  if (roamingChanged && vals.ieee80211r === '1') await client.uciDelete('wireless', s.ifaceId, FT_KEY_LOCAL).catch(() => {});
+  for (const k of offFlags) await client.uciDelete('wireless', s.ifaceId, k).catch(() => {});
+  // Fast roaming turned off (or the network became open): remove 802.11r, the same as Mesh Wi-Fi does.
+  if (roamingChanged && vals.ieee80211r === undefined && orig?.roaming !== false) {
+    for (const k of FT_OPTION_KEYS) await client.uciDelete('wireless', s.ifaceId, k).catch(() => {});
+  }
   if (clearKey) await client.uciDelete('wireless', s.ifaceId, 'key').catch(() => {});
   if (!s.macfilter) await client.uciDelete('wireless', s.ifaceId, 'macfilter').catch(() => {});
   if (!s.macfilter || !s.maclist.length) await client.uciDelete('wireless', s.ifaceId, 'maclist').catch(() => {});
@@ -404,12 +434,22 @@ export async function saveWireless(
       }
     }
     const dev: Record<string, unknown> = {};
-    if (changed('disabled')) dev.disabled = r.disabled ? '1' : '0';
+    // HW-28: on = remove `disabled` (the default), as LuCI does; off writes '1'.
+    if (changed('disabled') && r.disabled) dev.disabled = '1';
     if (changed('channel')) dev.channel = r.channel;
     if (r.htmode && changed('htmode')) dev.htmode = r.htmode;
-    if (!radioOnly && r.country.trim() && changed('country')) dev.country = r.country.trim().toUpperCase();
     if (Object.keys(dev).length) await client.uciSet('wireless', r.id, dev);
-    if (!radioOnly && !r.country.trim() && changed('country')) await client.uciDelete('wireless', r.id, 'country').catch(() => {});
+    if (changed('disabled') && !r.disabled && fresh[r.id]?.disabled !== undefined) await client.uciDelete('wireless', r.id, 'disabled');
+    // The regulatory domain is global: a country change on one band goes to every radio, as OpenWrt
+    // advises (HIL HW-3). Clearing only deletes the option where it is set (no swallowed errors).
+    if (!radioOnly && changed('country')) {
+      const cc = r.country.trim().toUpperCase();
+      for (const [id, sec] of Object.entries(fresh)) {
+        if (sec['.type'] !== 'wifi-device') continue;
+        if (cc) await client.uciSet('wireless', id, { country: cc });
+        else if (sec.country !== undefined) await client.uciDelete('wireless', id, 'country');
+      }
+    }
     if (changed('txpower')) {
       if (tp) await client.uciSet('wireless', r.id, { txpower: tp });
       else await client.uciDelete('wireless', r.id, 'txpower').catch(() => {});
@@ -448,10 +488,8 @@ export async function addSsidToRadio(
       ssid,
       encryption,
       ...(clearKey ? {} : { key }),
-      disabled: '0',
-      hidden: '0',
-      wmm: '1',
-      isolate: isolate ? '1' : '0',
+      // HW-55: only non-default flags (a new SSID is on, visible and not isolated without them).
+      ...(isolate ? { isolate: '1' } : {}),
       ...(network === 'lan' ? fastRoamingOptions(encryption, true) : {})
     });
   }, client);
@@ -515,6 +553,9 @@ export async function stagePrimarySsidAcrossRadios(
     const bandEnc = bandEncryptionFor(r.band, encryption);
     const clearKey = bandEnc === 'none' || bandEnc === 'owe';
     const primary = r.ssids[0];
+    // HW-56: a main SSID that already has this name, security and password is left as it is, so a wizard run
+    // that only sets the admin password changes no Wi-Fi (it used to turn on 802.11r on such an SSID).
+    if (primary?.ifaceId && primary.ssid === ssid && primary.encryption === bandEnc && (clearKey || primary.key === key)) continue;
     if (primary?.ifaceId) {
       await client.uciSet('wireless', primary.ifaceId, {
         ssid,
@@ -523,6 +564,7 @@ export async function stagePrimarySsidAcrossRadios(
         ...(clearKey ? {} : fastRoamingOptions(bandEnc, true))
       });
       if (clearKey) await client.uciDelete('wireless', primary.ifaceId, 'key').catch(() => {});
+      else await client.uciDelete('wireless', primary.ifaceId, FT_KEY_LOCAL).catch(() => {});
     } else {
       await addWifinetIface(allocName(), r.id, ssid, bandEnc, key, client);
     }
@@ -557,10 +599,7 @@ function addWifinetIface(
     ssid,
     encryption,
     ...(clearKey ? {} : { key }),
-    disabled: '0',
-    hidden: '0',
-    wmm: '1',
-    isolate: '0',
+    // HW-55: no default-valued disabled/hidden/isolate '0'.
     ...fastRoamingOptions(encryption, true)
   });
 }
@@ -611,10 +650,13 @@ export async function updateSharedSsidAcrossRadios(
           ssid,
           encryption: bandEnc,
           ...(clearKey ? {} : { key }),
-          // Keep the SSID's own roaming choice (C-29); an open network can't use 802.11r.
-          ...(clearKey ? { ieee80211r: '0' } : {})
+          // Keep the SSID's own roaming choice (C-29).
         });
-        if (clearKey) await client.uciDelete('wireless', target.ifaceId, 'key').catch(() => {});
+        if (clearKey) {
+          await client.uciDelete('wireless', target.ifaceId, 'key').catch(() => {});
+          // An open network can't use 802.11r: removed, never written as '0'.
+          for (const k of FT_OPTION_KEYS) await client.uciDelete('wireless', target.ifaceId, k).catch(() => {});
+        }
       } else {
         await addWifinetIface(allocName(), r.id, ssid, bandEnc, key, client);
       }
@@ -663,6 +705,9 @@ export async function checkWirelessRadioHealth(radioIds: string[], waitMs = 1200
   const st = await wirelessStatus(client).catch(() => null);
   if (!st || typeof st !== 'object') return [];
   const wUci = await getUciConfig('wireless', client).catch(() => null);
+  // netifd's view of each AP vif (HIL HW-I2): on mt798x an AP next to a STA uplink can stay "link
+  // down" after `wifi reload` while hostapd and iwinfo still answer. Unreadable: no extra warnings.
+  const devs = await callChecked(DeviceStatusMap, 'network.device', 'status', {}, { retries: 0 }, client).catch(() => null);
   const warnings: string[] = [];
   for (const id of radioIds) {
     const dev = st[id];
@@ -686,7 +731,8 @@ export async function checkWirelessRadioHealth(radioIds: string[], waitMs = 1200
       const ssid = String(i.config.ssid ?? i.section ?? 'Wi-Fi');
       if (!i.ifname) { down.push(ssid); return; }
       const info = await callChecked(IwinfoInfo, 'iwinfo', 'info', { device: i.ifname }, { retries: 0 }, client).catch(() => null);
-      if (!info?.channel) down.push(ssid);
+      const nd = devs?.[i.ifname];
+      if (!info?.channel || (nd && (nd.up === false || nd.carrier === false))) down.push(ssid);
     }));
     if (down.length) {
       warnings.push(`${lbl}: ${down.length} of ${aps.length} Wi-Fi network${aps.length === 1 ? '' : 's'} not broadcasting (${down.join(', ')}).${hint}`);
@@ -705,12 +751,16 @@ export async function waitForRadiosHealthy(
   timeoutMs = 20_000,
   intervalMs = 3_000
 ): Promise<string[]> {
-  const deadline = Date.now() + timeoutMs;
+  let deadline = Date.now() + timeoutMs;
   await new Promise((r) => setTimeout(r, Math.min(intervalMs, timeoutMs)));
+  // HW-30: an AP that OpenWrt leaves off the air next to a Wi-Fi uplink is brought back once.
+  const reviver = createApReviver(client);
   let last: string[];
   for (;;) {
     last = await checkWirelessRadioHealth(radioIds, 0, client).catch(() => []);
-    if (!last.length || Date.now() >= deadline) return last;
+    if (!last.length) return last;
+    if (await reviver.tick()) deadline = Math.max(deadline, Date.now() + TIMEOUT_MS.apDarkWatch);
+    if (Date.now() >= deadline) return last;
     await new Promise((r) => setTimeout(r, intervalMs));
   }
 }
@@ -955,6 +1005,21 @@ export function bandActivitySummary(
 }
 
 /** Channel width in MHz from an htmode such as VHT80 / HE40 / HT40+ (20 when unknown). */
+/**
+ * The radio runs narrower than its setting (HIL HW-10): e.g. 2.4 GHz set to 40 MHz, but hostapd falls
+ * back to 20 MHz when nearby networks overlap (802.11n 20/40 coexistence). Empty when it matches,
+ * when the live mode is unknown or when the radio is set to "auto"/legacy.
+ */
+export function liveWidthNote(r: Pick<WifiRadio, 'band' | 'htmode'> & { activeHtmode?: string | undefined }): string {
+  if (!r.activeHtmode || !/\d/.test(r.htmode || '')) return '';
+  const want = htmodeWidthMhz(r.htmode);
+  const live = htmodeWidthMhz(r.activeHtmode);
+  if (live >= want) return '';
+  return r.band === '24'
+    ? tr('wireless.liveWidth2g', 'Running at {live} MHz: nearby Wi-Fi networks overlap, so the router stays at {live} MHz to share the 2.4 GHz band fairly (a Wi-Fi rule). Pick 20 MHz to match.', { live })
+    : tr('wireless.liveWidthOther', 'Running at {live} MHz, not {want} MHz: the driver or your country rules limit this channel. Try another channel or width.', { live, want });
+}
+
 export function htmodeWidthMhz(htmode: string): number {
   const m = /(\d+)/.exec(htmode || '');
   const bw = m ? Number(m[1]) : 20;

@@ -116,3 +116,45 @@ export function wizardLuciRows(step: number) {
     { what: 'Wi-Fi SSID & security', luci: 'Network → Wireless', config: '/etc/config/wireless' }
   ];
 }
+
+type PickRadio = Pick<WifiRadio, 'id' | 'disabled'> & { ssids: Pick<WifiRadio['ssids'][number], 'ssid' | 'key' | 'encryption' | 'disabled'>[] };
+
+/** HIL HW-16: radios whose main Wi-Fi network is on. The wizard only edits those (a network that is
+ *  off stays off: the wizard does not turn Wi-Fi on, so it must not ask for or write its settings). */
+export function wizardWifiRadios<T extends PickRadio>(radios: T[]): T[] {
+  return radios.filter((r) => !r.disabled && r.ssids[0] && !r.ssids[0].disabled);
+}
+
+/**
+ * The bands that start selected: always "All combined", so a new user ends up with one Wi-Fi name
+ * on every band (user decision 2026-12-23, replacing HW-15's first-band pick). When the bands now
+ * differ, the step shows `unifyNotice` so clicking through unifies them knowingly (HW-15 risk).
+ */
+export function initialWifiPick<T extends PickRadio>(radios: T[]): string[] {
+  return radios.filter((r) => r.ssids[0]).map((r) => r.id);
+}
+
+/** Why "All combined" would change something: the bands' main networks differ now. null when they match. */
+export function unifyNotice<T extends PickRadio>(radios: T[]): { names: string[]; namesDiffer: boolean } | null {
+  const mains = radios.map((r) => r.ssids[0]).filter((p): p is NonNullable<typeof p> => Boolean(p));
+  const first = mains[0];
+  if (!first || mains.length < 2) return null;
+  const same = mains.every((p) => p.ssid === first.ssid && p.key === first.key && p.encryption === first.encryption);
+  if (same) return null;
+  const names = [...new Set(mains.map((p) => p.ssid))];
+  return { names, namesDiffer: names.length > 1 };
+}
+
+/** What the wizard may set on this router (HW-16): its internet connection and its Wi-Fi. */
+export interface WizardScope {
+  /** false on an access point: the WAN is off and internet comes through the LAN. */
+  internet: boolean;
+  /** 'own' | 'gateway' (Adopted AP: the Gateway's profile) | 'off' (no main network is on). */
+  wifi: 'own' | 'gateway' | 'off';
+}
+export function wizardScope(wanDisabled: boolean, adoptedAp: boolean, wifiRadioCount: number, radioCount: number): WizardScope {
+  return {
+    internet: !wanDisabled,
+    wifi: adoptedAp ? 'gateway' : radioCount && !wifiRadioCount ? 'off' : 'own'
+  };
+}

@@ -4,7 +4,8 @@
   import Help from '../Help.svelte';
   import TagInput from '../TagInput.svelte';
   import { EXAMPLE } from '../../lib/defaults';
-  import { isAdoptedAp } from '../../lib/meshMembership';
+  import { isAdoptedAp, meshMembership, monitoredDhcpOff } from '../../lib/meshMembership';
+  import Modal from '../Modal.svelte';
   import { session } from '../../lib/stores';
   import type { LanCfg } from '../../lib/lan';
   import { LEASE_PRESETS, leaseMatches } from '../../lib/lanView';
@@ -40,6 +41,19 @@
     busy,
     onApply
   }: Props = $props();
+
+  // HW-57: on a Monitored AP whose DHCP is off, the Gateway already hands out addresses on this LAN.
+  // Turning DHCP on here asks first (two DHCP servers hand out conflicting addresses); still allowed.
+  let confirmDhcpOn = $state(false);
+  function onDhcpToggle(e: Event & { currentTarget: HTMLInputElement }) {
+    const on = e.currentTarget.checked;
+    if (on && !cfg.dhcp && $monitoredDhcpOff) {
+      e.currentTarget.checked = false;
+      confirmDhcpOn = true;
+      return;
+    }
+    cfg.dhcp = on;
+  }
 
   const addrOk = $derived(isIpv4(cfg.ipaddr) && isNetmask(cfg.netmask));
   const poolCheck = $derived(
@@ -122,7 +136,8 @@
         <label class="toggle">
           <input
             type="checkbox"
-            bind:checked={cfg.dhcp}
+            checked={cfg.dhcp}
+            onchange={onDhcpToggle}
             disabled={$session.readOnly || ($isAdoptedAp && !cfg.dhcp)}
           /><span class="track"></span><span class="knob"></span>
         </label>
@@ -240,6 +255,23 @@
     {/if}
   </div>
 </div>
+
+<Modal
+  open={confirmDhcpOn}
+  title={tr('lanIpTab.dhcpOnApTitle', 'Hand out addresses on this access point too?')}
+  message={tr(
+    'lanIpTab.dhcpOnApMsg',
+    'The Gateway ({gatewayIp}) already hands out addresses on this network. With DHCP on here as well, two DHCP servers hand out conflicting addresses and devices can lose their connection. Turn it on only if this access point should run its own network.',
+    { gatewayIp: $meshMembership.gatewayIp || tr('common.theGateway', 'the Gateway') }
+  )}
+  confirmLabel={tr('lanIpTab.dhcpOnApConfirm', 'Turn on DHCP')}
+  danger
+  onConfirm={() => {
+    cfg.dhcp = true;
+    confirmDhcpOn = false;
+  }}
+  onCancel={() => (confirmDhcpOn = false)}
+/>
 
 <style>
   .ip-split {

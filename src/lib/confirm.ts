@@ -21,6 +21,8 @@ import {
   waitForHealth
 } from './healthProbes';
 import { historyRecord, installHistoryHooks } from './changeHistory';
+import { reviveAfterRollback } from './uplinkRevive';
+import { reviveDarkAps } from './apRevive';
 
 // U-TD1: snapshot the probed services before every apply with rollback (both this router and Beacons).
 installHealthHook();
@@ -348,6 +350,8 @@ async function keepRun(runId: number) {
     return;
   }
   void historyRecord(client, currentLabel || undefined);
+  // HW-30: a kept Wi-Fi change can leave an AP next to a Wi-Fi uplink off the air; watch it.
+  void reviveDarkAps(client, configs);
   if (runId !== activeRunId) return;
   onKeepCb = null;
   onRevertCb = null;
@@ -375,6 +379,10 @@ async function doRevert(runId = activeRunId) {
     /* router auto-reverts on its own timer */
   }
   await clearRestoredStaging(client, configs);
+  // HW-22: the restored config can leave a Wi-Fi uplink down; watch it in the background.
+  void reviveAfterRollback(client, configs);
+  // HW-30: … and an AP next to a Wi-Fi uplink off the air.
+  void reviveDarkAps(client, configs);
   cb?.();
 }
 
@@ -431,6 +439,8 @@ export async function applyWithVerifiedConfirm(
     // Do not confirm: rpcd reverts automatically. Best-effort immediate rollback + clear restored staging.
     await client.uciRollback().catch(() => {});
     for (const cfg of configs) await client.uciRevert(cfg).catch(() => {});
+    void reviveAfterRollback(client, configs);
+    void reviveDarkAps(client, configs);
   };
 
   await sleep(VERIFY_TIMING.settleMs);
@@ -473,4 +483,6 @@ export async function applyWithVerifiedConfirm(
     throw e;
   }
   void historyRecord(client);
+  // HW-30: see the kept path above.
+  void reviveDarkAps(client, configs);
 }

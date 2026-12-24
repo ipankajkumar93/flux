@@ -178,18 +178,30 @@ export function validateWifiSchedule(s: {
   return null;
 }
 
-/** True when `now` falls inside the quiet (Wi-Fi off) window; handles overnight windows cleanly. */
+/**
+ * The router's wall clock as a Date whose UTC fields are the router's local time (from
+ * people.readRouterClock: true epoch + the router's UTC offset). The runner on the router compares the
+ * schedule with ITS local time, so "Off now" must too, not the browser's (HIL W6: IST laptop, UTC router).
+ */
+export function routerWallClock(clock: { nowSec: number; offsetSec: number }, elapsedMs = 0): Date {
+  return new Date((clock.nowSec + clock.offsetSec) * 1000 + elapsedMs);
+}
+
+/**
+ * True when the router wall clock `wall` (see routerWallClock: read through its UTC fields) falls inside
+ * the quiet (Wi-Fi off) window; handles overnight windows cleanly.
+ */
 export function isInQuietWindow(
   sched: Pick<WifiSchedule, 'enabled' | 'days' | 'offFrom' | 'offTo'>,
-  now: Date
+  wall: Date
 ): boolean {
   if (!sched.enabled || !sched.days.length) return false;
   if (!TIME_HHMM.test(sched.offFrom) || !TIME_HHMM.test(sched.offTo)) return false;
   const fromM = toMins(sched.offFrom);
   const toM = toMins(sched.offTo);
   if (fromM === toM) return false;
-  const day = JS_WDAY[now.getDay()]!;
-  const curM = now.getHours() * 60 + now.getMinutes();
+  const day = JS_WDAY[wall.getUTCDay()]!;
+  const curM = wall.getUTCHours() * 60 + wall.getUTCMinutes();
   if (fromM < toM) return sched.days.includes(day) && curM >= fromM && curM < toM;
   return (sched.days.includes(day) && curM >= fromM) || (sched.days.includes(PREV_DAY[day]) && curM < toM);
 }

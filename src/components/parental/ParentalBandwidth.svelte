@@ -3,6 +3,7 @@
   // Bandwidth limit for the selected device (download / upload Mbps).
   import type { BwDraft } from '../../lib/deviceDrawer';
   import { session } from '../../lib/stores';
+  import { monitoredDhcpOff } from '../../lib/meshMembership';
 
   interface Props {
     draft: BwDraft;
@@ -15,7 +16,9 @@
     onRemove: () => void;
   }
   let { draft = $bindable(), hasRule, flowOffloading, busy, canEdit, dirty, onSave, onRemove }: Props = $props();
-  const off = $derived(!canEdit || busy || !draft.enabled);
+  // HW-57: on a Monitored AP with DHCP off a limit can only be turned off (and saved) or removed.
+  const locked = $derived($monitoredDhcpOff);
+  const off = $derived(!canEdit || busy || !draft.enabled || locked);
 </script>
 
 <div class="pc-bw">
@@ -28,8 +31,8 @@
           : tr('parentalBandwidth.softwareFlowOffloadingMayBypass', 'Software Flow Offloading may bypass this limit.')}
       </div>
     </div>
-    <label class="toggle" aria-label={tr('parentalBandwidth.enableBandwidthLimit', 'Enable bandwidth limit')}>
-      <input type="checkbox" bind:checked={draft.enabled} disabled={!canEdit || busy} />
+    <label class="toggle">
+      <input aria-label={tr('parentalBandwidth.enableBandwidthLimit', 'Enable bandwidth limit')} type="checkbox" bind:checked={draft.enabled} disabled={!canEdit || busy || (locked && !draft.enabled)} />
       <span class="track"></span><span class="knob"></span>
     </label>
   </div>
@@ -89,7 +92,7 @@
         style="min-width:auto;padding:0 16px"
         type="button"
         onclick={onSave}
-        disabled={busy || !canEdit || !dirty}
+        disabled={busy || !canEdit || !dirty || (locked && draft.enabled)}
       >
         {tr('common.save', 'Save')}
       </button>

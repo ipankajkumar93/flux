@@ -31,7 +31,7 @@
       </div>
       <div class="ctl">
         <label class="toggle">
-          <input type="checkbox" bind:checked={policy.allowLanToIot} disabled={busy || $session.readOnly} />
+          <input type="checkbox" aria-label={tr('iotPolicyPanel.allowMainLanIotOne', 'Allow Main LAN → IoT (one-way)')} bind:checked={policy.allowLanToIot} disabled={busy || $session.readOnly} />
           <span class="track"></span><span class="knob"></span>
         </label>
       </div>
@@ -51,7 +51,7 @@
       </div>
       <div class="ctl">
         <label class="toggle">
-          <input type="checkbox" bind:checked={policy.allowWan} disabled={busy || $session.readOnly} />
+          <input type="checkbox" aria-label={tr('iotPolicyPanel.internetAccess', 'Internet access')} bind:checked={policy.allowWan} disabled={busy || $session.readOnly} />
           <span class="track"></span><span class="knob"></span>
         </label>
       </div>

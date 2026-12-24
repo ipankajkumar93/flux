@@ -34,6 +34,7 @@
     roleLabel,
     runnableAfterSignIn,
     shortVersion,
+    signInIpsFor,
     selectedFrom,
     type SelectionChoices
   } from '../lib/softwareView';
@@ -110,7 +111,8 @@
     try {
       const r = await installPackage(list.pm, pkgName);
       pkgLog = r.log || (r.ok ? `${pkgName} installed.` : `Failed to install ${pkgName}.`);
-      toast(r.ok ? `Installed ${pkgName}` : `Install failed`, r.ok ? 'success' : 'error');
+      if (!r.signedOut) toast(r.ok ? `Installed ${pkgName}` : `Install failed`, r.ok ? 'success' : 'error');
+      if (r.notice) toast(r.notice.text, r.notice.kind);
       if (r.ok) await load();
     } catch (e) {
       pkgLog = e instanceof Error ? e.message : 'Error';
@@ -131,7 +133,8 @@
     try {
       const r = await removePackage(list.pm, name);
       pkgLog = r.log || (r.ok ? `${name} removed.` : `Failed to remove ${name}.`);
-      toast(r.ok ? `Removed ${name}` : 'Remove failed', r.ok ? 'info' : 'error');
+      if (r.notice) toast(r.notice.text, r.notice.kind);
+      else toast(r.ok ? `Removed ${name}` : 'Remove failed', r.ok ? 'info' : 'error');
       if (r.ok) await load();
     } catch (e) {
       pkgLog = e instanceof Error ? e.message : 'Error';
@@ -161,6 +164,8 @@
   let signInBusy = $state(false);
   let signInError = $state('');
   let deferredBatchTargets = $state<FleetRouterUpdateStatus[]>([]);
+  // HW-31: routers to sign in that are not update targets (a row's own Sign in button).
+  let deferredSignInOnly = $state<FleetRouterUpdateStatus[]>([]);
 
   const upd = $derived($fluxUpdateState.check);
   const checkedAt = $derived($fleetUpdateState.checkedAt ?? $fluxUpdateState.checkedAt);
@@ -219,8 +224,9 @@
     }
   }
 
-  function openSignIn(targets: FleetRouterUpdateStatus[]) {
+  function openSignIn(targets: FleetRouterUpdateStatus[], alsoSignIn: FleetRouterUpdateStatus[] = []) {
     deferredBatchTargets = targets;
+    deferredSignInOnly = alsoSignIn;
     signInError = '';
     signInPass = '';
     signInModalOpen = true;
@@ -253,14 +259,15 @@
       confirmTargets = orderTargetsBeaconsFirst(reachable);
       return;
     }
-    if (!signInUser.trim() || !signInPass) {
-      signInError = 'Enter username and password to unlock beacons.';
+    // HW-24: an empty password is valid (a router with no root password); the router refuses it otherwise.
+    if (!signInUser.trim()) {
+      signInError = tr('software.enterUsernameToUnlock', 'Enter the username to unlock beacons.');
       return;
     }
     signInBusy = true;
     signInError = '';
     try {
-      const unsignedIps = targets.filter(needsSignIn).map((r) => r.ip);
+      const unsignedIps = signInIpsFor(targets, deferredSignInOnly);
       const res = await signInAllBeacons(unsignedIps, signInUser.trim(), signInPass);
       signInPass = '';
       await refreshFleetUpdateChecks({ forceRefresh: true }).catch(() => {});
@@ -274,6 +281,9 @@
         toast(tr('software.signedInBeaconSSkipped', 'Signed in {count} beacon(s); skipped {count2} failed sign-in.', { count: res.succeeded.length, count2: res.failed.length }), 'warning');
       }
       if (runnable.length > 0) confirmTargets = orderTargetsBeaconsFirst(runnable);
+      else if (!targets.length && res.succeeded.length > 0) {
+        toast(tr('software.signedInTo', 'Signed in to {count} router(s).', { count: res.succeeded.length }), 'success');
+      }
     } finally {
       signInBusy = false;
     }
@@ -418,7 +428,7 @@
           onToggle={toggleRouterSelect}
           onToggleAll={toggleAllPending}
           onUpdate={requestFleetUpdate}
-          onSignIn={(r) => openSignIn(r.hasUpdate ? [r] : [])}
+          onSignIn={(r) => openSignIn(r.hasUpdate ? [r] : [], [r])}
           onUpdateGatewayAnyway={updateGatewayAnyway}
         />
       {:else}

@@ -125,7 +125,7 @@
           <span>
             <b>{tr('beaconsAddRouter.automatically', 'Automatically')} <span class="statechip st-ok">{tr('beaconsAddRouter.recommended', 'Recommended')}</span></b>
             <small>
-              {tr('beaconsAddRouter.theJoinCodeCarriesThis', 'The join code carries this Gateway\'s admin password, locked with a one-time sync key, so the Gateway can manage the new router straight away.')}
+              {tr('beaconsAddRouter.theJoinCodeCarriesThis', 'The join code carries this Gateway\'s admin password, locked with a one-time sync key. The new router takes that password, so you manage it with one click on "Use my Gateway password", nothing to type.')}
             </small>
           </span>
         </label>

@@ -13,6 +13,11 @@ FLASH_SPEED="/etc/flux/speed-history.json"
 PROBE_STATE="/tmp/flux-wan-probe.state"
 SPEED_LOCK="/var/lock/flux-speedtest.lock"
 SPEED_JOB="/tmp/flux-speedtest.job"
+# 99-flux-wan's per-interface down stamps, and the Alerts sender it calls (HW-51).
+WAN_DOWN_DIR="/tmp/flux-wan-down"
+NOTIFY_BIN="/usr/libexec/flux/notify"
+# Present while an outage the probe alerted about is open, so its recovery is alerted once.
+PROBE_NOTIFIED="/tmp/flux-wan-probe.notified"
 
 find_netperf_bin() {
 	if command -v speedtest-netperf.sh >/dev/null 2>&1; then
@@ -347,6 +352,27 @@ _last_wan_event_info() {
 	' 2>/dev/null || true
 }
 
+# HW-51: on an access point no interface has the WAN role, so 99-flux-wan never alerts; the probe
+# is the only outage signal there. It alerts like 99-flux-wan (notify maps wan_down/wan_up to ev_wan
+# and applies quiet hours), but stays silent when 99-flux-wan already holds a WAN interface down:
+# that outage is alerted by 99-flux-wan itself, so a Gateway never gets it twice.
+_probe_notify_down() {
+	local tgt="$1"
+	ls "${WAN_DOWN_DIR}"/* >/dev/null 2>&1 && return 0
+	[ -x "${NOTIFY_BIN}" ] || return 0
+	: > "${PROBE_NOTIFIED}" 2>/dev/null
+	"${NOTIFY_BIN}" wan_down "Internet is down (no reply from ${tgt})" >/dev/null 2>&1 </dev/null &
+}
+
+# Recovery is alerted only for an outage the probe alerted about.
+_probe_notify_up() {
+	local tgt="$1"
+	[ -f "${PROBE_NOTIFIED}" ] || return 0
+	rm -f "${PROBE_NOTIFIED}" 2>/dev/null
+	[ -x "${NOTIFY_BIN}" ] || return 0
+	"${NOTIFY_BIN}" wan_up "Internet is back (${tgt} answers again)" >/dev/null 2>&1 </dev/null &
+}
+
 _record_probe_up_if_open() {
 	local tgt="$1" now_ts="$2" rtt="${3:-0}"
 	local prev_state="up" prev_ts=0
@@ -362,7 +388,8 @@ _record_probe_up_if_open() {
 	fi
 
 	printf 'up %s\n' "${now_ts}" > "${PROBE_STATE}" 2>/dev/null
-	rm -f /tmp/flux-wan-down/* 2>/dev/null || true
+	rm -f "${WAN_DOWN_DIR}"/* 2>/dev/null || true
+	_probe_notify_up "${tgt}"
 
 	if [ "${prev_state}" = "down" ] || [ "${last_action}" = "down" ]; then
 		local ref_ts="${prev_ts:-0}"
@@ -403,6 +430,7 @@ do_probe_now() {
 			line="$(printf '{"ts":%s,"iface":"probe","action":"down","ip":"%s","durationSec":0,"latencyMs":0,"anyWanUp":0,"source":"probe"}' \
 				"${now_ts}" "${tgt}")"
 			append_capped_jsonl "${RAM_WAN}" "${FLASH_WAN}" "${line}" 200 50
+			_probe_notify_down "${tgt}"
 		fi
 		printf '{"ok":true,"reachable":false,"target":"%s","latencyMs":null,"ts":%s}\n' "${tgt}" "${now_ts}"
 	fi
@@ -495,28 +523,38 @@ speedtest_worker() {
 	now_ts="$(date +%s 2>/dev/null || echo 0)"
 
 	if [ "${chosen}" = "netperf" ]; then
-		local hosts dur_s="4" lim_s="18"
+		# HW-45 (VERIFIED 25.12.7, speedtest-netperf): a run needs -s (sequential) or -c, else the script
+		# prints its usage and exits 1. A real 4 s sequential run takes ~13 s, so allow 20 s per server.
+		local hosts dur_s="4" lim_s="20"
 		if [ -n "${req_server}" ]; then
 			hosts="${req_server}"
 		elif [ "${auto_mode}" = "1" ]; then
 			hosts="netperf.bufferbloat.net netperf-east.bufferbloat.net"
 			dur_s="3"
-			lim_s="12"
+			lim_s="18"
 		else
 			hosts="netperf.bufferbloat.net netperf-east.bufferbloat.net netperf-west.bufferbloat.net netperf-eu.bufferbloat.net"
 			dur_s="4"
-			lim_s="15"
+			lim_s="20"
 		fi
 		for host in ${hosts}; do
 			server_lbl="${host}"
 			write_job_state true "Testing via speedtest-netperf (${host})…" true ""
 			local out
-			out="$(run_timed "${lim_s}" "${np}" -H "${host}" -t "${dur_s}" -p 1.1.1.1 2>&1 || true)"
+			out="$(run_timed "${lim_s}" "${np}" -H "${host}" -s -t "${dur_s}" -p 1.1.1.1 2>&1 || true)"
 			down_mbps="$(printf '%s\n' "${out}" | awk '/[Dd]ownload[[:space:]]*:/{for(i=1;i<=NF;i++) if($i~/^[0-9]+(\.[0-9]+)?$/){print $i; exit}}')"
 			up_mbps="$(printf '%s\n' "${out}" | awk '/[Uu]pload[[:space:]]*:/{for(i=1;i<=NF;i++) if($i~/^[0-9]+(\.[0-9]+)?$/){print $i; exit}}')"
 			loaded_ms="$(printf '%s\n' "${out}" | awk '/Avg:/{for(i=1;i<=NF;i++) if($i=="Avg:" && $(i+1)~/^[0-9.]+$/){print $(i+1); exit}}')"
-			[ -n "${down_mbps}" ] && break
-			last_err="$(printf '%s\n' "${out}" | grep -viE '^$|^\.\.\.|^Usage:' | tail -n 1 || true)"
+			# A server that refuses netperf still yields "Download: 0.00 Mbps" plus a WARNING: not a result.
+			if ! printf '%s\n' "${out}" | grep -q "Results may be inaccurate" && awk -v d="${down_mbps:-0}" 'BEGIN{exit !(d+0 > 0)}'; then
+				break
+			fi
+			down_mbps=""
+			if printf '%s\n' "${out}" | grep -q "Results may be inaccurate"; then
+				last_err="the server refused the test"
+			else
+				last_err="$(printf '%s\n' "${out}" | grep -viE '^$|^\.\.\.|^Usage:' | tail -n 1 || true)"
+			fi
 		done
 		if [ -z "${down_mbps}" ]; then
 			# In Auto mode without a custom host, fall back cleanly to built-in HTTPS if community netperf servers are down/capped.
@@ -664,7 +702,7 @@ do_clear_history() {
 
 case "$1" in
 	list)
-		printf '{"status":{},"downtime_log":{},"speed_history":{},"speed_job":{},"capabilities":{},"thermal":{},"probe_now":{},"run_speedtest":{"backend":"string","server":"string"},"clear_history":{"target":"string"}}\n'
+		printf '{"status":{},"downtime_log":{},"speed_history":{},"speed_job":{},"capabilities":{},"thermal":{},"probe_now":{},"run_speedtest":{"backend":"string","server":"string"},"clear_history":{"target":"string"},"revive_ap":{}}\n'
 		;;
 	call)
 		read -r input
@@ -676,6 +714,8 @@ case "$1" in
 			speed_history) emit_speed_history ;;
 			speed_job) emit_speed_job ;;
 			probe_now) do_probe_now ;;
+			# HW-30: restart only radios whose AP is up without carrier next to a STA (checked here, no arguments).
+			revive_ap) ucode /usr/libexec/flux/ap-revive.uc revive 2>/dev/null || printf '{"revived":[]}\n' ;;
 			run_speedtest)
 				json_init
 				json_load "${input:-"{}"}"

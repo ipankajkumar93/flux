@@ -67,3 +67,6 @@ TO_DO.md
 .claude/settings.local.json
 test-results/
 playwright-report/
+
+# Phase 7 HIL run output (traces, screenshots)
+tests/hil/.results/

@@ -9,9 +9,13 @@ import {
   applyWirelessRepeater,
   applyWirelessWds,
   finalizeApServices,
+  finalizeRouterServices,
+  revertRouterServices,
+  servicesToEnable,
   wiredApAddressProblem,
   type ApState
 } from './apMode';
+import { tr } from './i18n';
 import { apNewIp, validateStaticLan, type ApLanForm, type WirelessType } from './accessPointView';
 import { startRollbackConfirm } from './confirm';
 import type { ScanResult } from './repeater';
@@ -24,6 +28,8 @@ export const accessPointDeps = {
   applyWirelessRepeater,
   applyRouterMode,
   finalizeApServices,
+  finalizeRouterServices,
+  revertRouterServices,
   startRollbackConfirm,
   toast
 };
@@ -150,14 +156,38 @@ export async function submitRouter(
     return;
   }
   try {
-    const warnings = await deps.applyRouterMode(st, restoreIp, restoreMask);
+    const { warnings, prior } = await deps.applyRouterMode(st, restoreIp, restoreMask);
     warnings.forEach((m) => deps.toast(m, 'error'));
     const newIp = restoreIp.trim() !== st.lanIp ? restoreIp.trim() : undefined;
+    // HW-54: boot state changes only on Keep (rpcd's rollback restores UCI, not `rc enable`).
+    // On a new address only the new page can Keep, so it gets the list in the hand-off (Shell).
+    const enable = servicesToEnable(prior);
     deps.startRollbackConfirm('Gateway mode', {
       timeout: AP_ROLLBACK_SEC,
       ...(newIp !== undefined ? { newIp } : {}),
-      onKeep: () => void reload(),
-      onRevert: () => void reload()
+      ...(enable.length ? { confirmQuery: { gw_svc: enable.join(',') } } : {}),
+      ...(enable.length
+        ? {
+            warnings: [
+              tr(
+                'ap.gwSvcOnKeep',
+                'DHCP and the firewall run now; they start at every boot only after you keep this change.'
+              )
+            ]
+          }
+        : {}),
+      onKeep: () => {
+        void deps.finalizeRouterServices(enable).then((w) => {
+          w.forEach((m) => deps.toast(m, 'error'));
+          return reload();
+        });
+      },
+      onRevert: () => {
+        void deps.revertRouterServices(st, prior).then((w) => {
+          w.forEach((m) => deps.toast(m, 'warning'));
+          return reload();
+        });
+      }
     });
   } catch (e) {
     deps.toast(errText(e, 'Could not restore Gateway mode.'), 'error');

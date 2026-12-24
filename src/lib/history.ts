@@ -9,6 +9,10 @@ import { getWan, getClients, type Client } from './net';
 import { isIfname } from './validate';
 import { execFile } from './exec';
 import { InterfaceDump, RcList, callChecked, getUciConfig, type UciSection } from './schemas';
+import { statExists } from './capabilities';
+
+/** vnstat2's CLI. apk keeps a changed /etc/config/vnstat after `apk del`, so the config alone does not mean installed (HW-44). */
+export const VNSTAT_BIN = '/usr/bin/vnstat';
 
 export interface UsagePoint { label: string; rx: number; tx: number; }
 
@@ -148,7 +152,8 @@ export async function loadVnstat(): Promise<VnstatData> {
     years: []
   };
 
-  const [vnRes, rcRes, vnUci, netDump, wan] = await Promise.all([
+  const [hasBin, vnRes, rcRes, vnUci, netDump, wan] = await Promise.all([
+    statExists([VNSTAT_BIN]).catch(() => false),
     execRaw('vnstat', ['--json']),
     callChecked(RcList, 'rc', 'list', { name: 'vnstat' }).catch(() => null),
     getUciConfig('vnstat').catch(() => null),
@@ -156,6 +161,7 @@ export async function loadVnstat(): Promise<VnstatData> {
     getWan().catch(() => ({ device: '' }))
   ]);
 
+  if (!hasBin) return empty;
   const wanDev = wan.device || '';
   const { tracked: trackedInterfaces } = parseVnstatConfig(vnUci);
   const availableInterfaces = collectAvailableInterfaces(netDump, wanDev);

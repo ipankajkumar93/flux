@@ -104,12 +104,12 @@
         <div class="form-row">
           <div class="lbl">{tr('dmz.exposedDevice', 'Exposed device')}<Help text={tr('dmz.allInboundInternetTrafficIs', 'All inbound internet traffic is forwarded to this device. It should have a fixed local address.')} /></div>
           <div class="ctl">
-            <select bind:value={host}>
+            <select bind:value={host} aria-label={tr('dmz.exposedDevice', 'Exposed device')}>
               <option value="">{tr('dmz.chooseADevice', 'Choose a device…')}</option>
               {#each clients as c, ki (ki)}<option value={c.ip}>{c.name} ({c.ip})</option>{/each}
             </select>
             <span class="hint">{tr('common.or', 'or')}</span>
-            <input type="text" class="mono" bind:value={host} placeholder="192.168.1.x" style="width:min(200px,100%);min-width:0" />
+            <input type="text" class="mono" bind:value={host} aria-label={tr('dmz.exposedIp', 'Exposed IP')} placeholder="192.168.1.x" style="width:min(200px,100%);min-width:0" />
           </div>
         </div>
         <div class="form-actions"><button class="btn primary" on:click={enable} disabled={busy}>{busy ? tr('common.applying', 'Applying…') : tr('dmz.enableDmz', 'Enable DMZ')}</button></div>

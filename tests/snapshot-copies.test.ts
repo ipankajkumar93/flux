@@ -181,6 +181,9 @@ test('exchangeWithAdoptedAps swaps latest snapshots, reports every AP, skips Mon
       call: (async (object: string, method: string, params: Record<string, unknown> = {}) => {
         calls.push({ who, method, params });
         if (opts.fail) throw new Error('Beacon unreachable');
+        // HW-52: this router's LAN MAC keys its copies.
+        if (object === 'network.interface.lan') return { l3_device: 'br-lan' };
+        if (object === 'network.device') return { macaddr: '02:AA:BB:CC:DD:01' };
         if (object !== 'flux.snapshot') return {};
         if (method === 'list') return { ok: true, snapshots: opts.empty ? [] : [{ id: '1797900000-0' }] };
         if (method === 'get') return { ok: true, snapshot: snapshot() };
@@ -196,10 +199,10 @@ test('exchangeWithAdoptedAps swaps latest snapshots, reports every AP, skips Mon
   };
   const rows = await exchangeWithAdoptedAps(
     [
-      { ip: '10.0.0.2', name: 'Attic AP', kind: 'adopt', signedIn: true },
-      { ip: '10.0.0.3', name: 'Shed', kind: 'adopt', signedIn: true },
-      { ip: '10.0.0.4', name: 'Garage', kind: 'adopt', signedIn: false },
-      { ip: '10.0.0.5', name: 'New AP', kind: 'adopt', signedIn: true },
+      { ip: '10.0.0.2', name: 'Attic AP', kind: 'adopt', signedIn: true, mac: '48:8C:78:8A:E4:79' },
+      { ip: '10.0.0.3', name: 'Shed', kind: 'adopt', signedIn: true, mac: '48:8C:78:8A:E4:7A' },
+      { ip: '10.0.0.4', name: 'Garage', kind: 'adopt', signedIn: false, mac: '48:8C:78:8A:E4:7B' },
+      { ip: '10.0.0.5', name: 'New AP', kind: 'adopt', signedIn: true, mac: '48:8C:78:8A:E4:7C' },
       { ip: '10.0.0.9', name: 'Neighbour', kind: 'mon', signedIn: true }
     ],
     'Main Router',
@@ -215,9 +218,9 @@ test('exchangeWithAdoptedAps swaps latest snapshots, reports every AP, skips Mon
     ]
   );
   const toAp = calls.find((c) => c.who === 'ap2' && c.method === 'put_peer');
-  assert.equal(toAp?.params.from, 'Main-Router');
+  assert.equal(toAp?.params.from, 'Main-Router-02aabbccdd01');
   const toGw = calls.find((c) => c.who === 'gw' && c.method === 'put_peer');
-  assert.equal(toGw?.params.from, 'Attic-AP');
+  assert.equal(toGw?.params.from, 'Attic-AP-488c788ae479');
   assert.ok(!calls.some((c) => c.who === 'ap9'), 'Monitored APs are never contacted');
 });
 
@@ -228,4 +231,15 @@ test('flux.snapshot helper: new methods registered and USB/peer input validated'
   }
   assert.match(src, /lstat\(dir\)/, 'symlinked folders on a drive are refused');
   assert.match(src, /checkSnapshot\(snap\)/);
+});
+
+// HIL FB2c: an AP signed in on the Firmware page (Show copies) after it opened must count for Exchange:
+// the button re-reads the mesh targets (and their sign-in state) instead of using the list from mount.
+test('SnapshotPeers: Exchange re-reads the mesh targets before exchanging', () => {
+  const s = readFileSync('src/components/firmware/SnapshotPeers.svelte', 'utf8');
+  const ex = s.slice(s.indexOf('async function exchange()'), s.indexOf('async function lookUp()'));
+  const reread = ex.indexOf('targets = await meshTargets()');
+  const call = ex.indexOf('exchangeWithAdoptedAps(');
+  assert.ok(reread > 0 && call > reread, 'meshTargets() is read inside exchange(), before the exchange');
+  assert.doesNotMatch(ex, /exchangeWithAdoptedAps\(adopted,/, 'not the list captured at mount');
 });

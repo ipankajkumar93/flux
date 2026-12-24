@@ -117,8 +117,25 @@ test('devices.ts merges online/offline/static/blocked devices, sanitizes hostnam
     await renameDevice('AA:BB:CC:00:00:01', 'Home NAS!', 'host_nas');
     assert.equal(router.uci.dhcp.host_nas.name, 'Home-NAS');
 
+    // HW-20: Delete static IP keeps a named entry (only the address goes)...
     await removeReservation('host_offline');
-    assert.equal(router.uci.dhcp.host_offline, undefined);
+    assert.deepEqual(
+      { ...router.uci.dhcp.host_offline },
+      { '.type': 'host', mac: 'AA:BB:CC:00:00:99', name: 'OfflineBox' },
+      'name kept, ip removed'
+    );
+    // ...takes `dns` with the address, and deletes an entry that holds nothing but its MAC.
+    router.uci.dhcp.h_dns = { '.type': 'host', mac: 'AA:BB:CC:00:00:98', ip: '192.168.1.98', dns: '1', name: 'Printer', leasetime: '1h' };
+    await removeReservation('h_dns');
+    assert.deepEqual({ ...router.uci.dhcp.h_dns }, { '.type': 'host', mac: 'AA:BB:CC:00:00:98', name: 'Printer', leasetime: '1h' });
+    router.uci.dhcp.h_bare = { '.type': 'host', mac: 'AA:BB:CC:00:00:97', ip: '192.168.1.97', dns: '1' };
+    await removeReservation('h_bare');
+    assert.equal(router.uci.dhcp.h_bare, undefined, 'nothing else held: entry removed');
+    // Clearing the name: the option goes; the entry goes once only its MAC is left.
+    await renameDevice('AA:BB:CC:00:00:98', '', 'h_dns');
+    assert.deepEqual({ ...router.uci.dhcp.h_dns }, { '.type': 'host', mac: 'AA:BB:CC:00:00:98', leasetime: '1h' });
+    await renameDevice('AA:BB:CC:00:00:99', '  ', 'host_offline');
+    assert.equal(router.uci.dhcp.host_offline, undefined, 'only the MAC was left: entry removed');
 
     // Block / Unblock
     await setBlocked('AA:BB:CC:00:00:01', 'Home NAS', true, null);
@@ -290,6 +307,7 @@ test('protection.ts detects missing vs installed adblock/banip/adguardhome and w
   }
 
   const router = createMockRouter({
+    stats: { '/usr/bin/adblock.sh': { type: 'file' }, '/usr/bin/banip-service.sh': { type: 'file' }, '/usr/bin/AdGuardHome': { type: 'file' } }, // HW-40: packages installed
     uci: {
       adblock: { global: { '.type': 'adblock', adb_enabled: '1' } },
       banip: { global: { '.type': 'banip', ban_enabled: '0' } }
@@ -322,6 +340,9 @@ test('protection.ts detects missing vs installed adblock/banip/adguardhome and w
 test('vpn.ts & tailscale.ts cover WireGuard server/client, OpenVPN, PBR, and Tailscale auth/error paths', async () => {
   const writtenFiles: Record<string, string> = {};
   const router = createMockRouter({
+    // HW-33: WireGuard support (wireguard-tools' netifd handler) is checked before any write.
+    // pbr + tailscale installed (U-PKG: installed needs the package's own file).
+    stats: { '/lib/netifd/proto/wireguard.sh': { type: 'file' }, '/etc/init.d/pbr': { type: 'file' }, '/usr/sbin/tailscale': { type: 'file' } },
     uci: {
       network: {},
       firewall: {

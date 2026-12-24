@@ -76,12 +76,12 @@
     </div>
     <div class="panel-b">
       {#if cfg.hasWan6}
-        <div class="form-row"><div class="lbl">{tr('ipv6.ipv6OnTheInternetConnection', 'IPv6 on the internet connection')}<Help text={tr('ipv6.turnOffOnlyIfYour', 'Turn off only if your ISP has no IPv6 or it causes trouble.')} /></div><div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={cfg.wanEnabled} /><span class="track"></span><span class="knob"></span></label></div></div>
+        <div class="form-row"><div class="lbl">{tr('ipv6.ipv6OnTheInternetConnection', 'IPv6 on the internet connection')}<Help text={tr('ipv6.turnOffOnlyIfYour', 'Turn off only if your ISP has no IPv6 or it causes trouble.')} /></div><div class="ctl"><label class="toggle"><input type="checkbox" aria-label={tr('ipv6.ipv6OnTheInternetConnection', 'IPv6 on the internet connection')} bind:checked={cfg.wanEnabled} /><span class="track"></span><span class="knob"></span></label></div></div>
       {:else}
         <p class="hint" style="margin:0 0 14px">{tr('ipv6.noIpv6WanInterface', 'No IPv6 WAN interface (')}<span class="mono">{tr('ipv6.wan6', 'wan6')}</span>{tr('ipv6.isConfiguredSoThereS', ') is configured, so there\'s nothing to enable on the internet side here.')}</p>
       {/if}
       <div class="form-row"><div class="lbl">{tr('ipv6.handOutIpv6ToDevices', 'Hand out IPv6 to devices')}<Help text={tr('ipv6.serverTheRouterAdvertisesIpv6', 'Server: the router advertises IPv6 and runs DHCPv6. Relay: pass the ISP\'s IPv6 straight through. Off: no IPv6 on the LAN.')} /></div>
-        <div class="ctl"><select bind:value={cfg.lanMode}><option value="server">{tr('ipv6.serverRecommended', 'Server (recommended)')}</option><option value="relay">{tr('ipv6.relay', 'Relay')}</option><option value="disabled">{tr('common.off', 'Off')}</option>{#if cfg.lanMode === 'custom'}<option value="custom">{tr('ipv6.customRouterAdvertisementsAndDhcpv6', 'Custom (router advertisements and DHCPv6 differ; unchanged)')}</option>{/if}</select></div></div>
+        <div class="ctl"><select aria-label={tr('ipv6.handOutIpv6ToDevices', 'Hand out IPv6 to devices')} bind:value={cfg.lanMode}><option value="server">{tr('ipv6.serverRecommended', 'Server (recommended)')}</option><option value="relay">{tr('ipv6.relay', 'Relay')}</option><option value="disabled">{tr('common.off', 'Off')}</option>{#if cfg.lanMode === 'custom'}<option value="custom">{tr('ipv6.customRouterAdvertisementsAndDhcpv6', 'Custom (router advertisements and DHCPv6 differ; unchanged)')}</option>{/if}</select></div></div>
 
       {#if cfg.lanMode === 'server'}
         <div class="form-row" style="align-items:flex-start">
@@ -97,7 +97,7 @@
               <p class="hint" style="margin:0">{tr('ipv6.noneSetTheRouterAnnounces', 'None set — the router announces itself as the IPv6 DNS server.')}</p>
             {/if}
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              <input type="text" class="mono" placeholder="2606:4700:4700::1111" bind:value={newDns}
+              <input type="text" class="mono" aria-label={tr('ipv6.ipv6DnsServers', 'IPv6 DNS servers')} placeholder="2606:4700:4700::1111" bind:value={newDns}
                      on:input={() => (dnsErr = '')}
                      on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addDns(); } }}
                      style="flex:1;min-width:160px" />

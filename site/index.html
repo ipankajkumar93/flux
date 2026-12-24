@@ -38,6 +38,8 @@
     --shadow-lg:0 2px 4px rgba(18,19,22,.06),0 34px 70px -28px rgba(13,16,22,.36);
     --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
     --mono:ui-monospace,"SF Mono",SFMono-Regular,"JetBrains Mono",Menlo,Consolas,monospace;
+    --win-bar:#e4e4e7; --win-bar-rule:#d4d4d8; --win-url:#f7f7f8; --win-url-rule:#d4d4d8;
+    --win-ink:#52525b; --win-lock:#15803d; --win-tag-bg:rgba(63,63,70,.10); --win-tag-ink:#3f3f46; --win-frame:#d4d4d8;
     --w:1240px;
     --r:14px;
     color-scheme:light;
@@ -60,6 +62,8 @@
       --shadow-sm:0 1px 2px rgba(0,0,0,.32),0 6px 16px rgba(0,0,0,.22);
       --shadow-md:0 2px 6px rgba(0,0,0,.38),0 20px 44px -22px rgba(0,0,0,.58);
       --shadow-lg:0 2px 8px rgba(0,0,0,.45),0 38px 80px -30px rgba(0,0,0,.78);
+      --win-bar:#141821; --win-bar-rule:#222735; --win-url:#0c0f15; --win-url-rule:#232937;
+      --win-ink:#98a1b3; --win-lock:#4ade80; --win-tag-bg:rgba(79,132,247,.16); --win-tag-ink:#93b4ff; --win-frame:#0e1117;
       color-scheme:dark;
     }
   }
@@ -80,6 +84,8 @@
     --shadow-sm:0 1px 2px rgba(0,0,0,.32),0 6px 16px rgba(0,0,0,.22);
     --shadow-md:0 2px 6px rgba(0,0,0,.38),0 20px 44px -22px rgba(0,0,0,.58);
     --shadow-lg:0 2px 8px rgba(0,0,0,.45),0 38px 80px -30px rgba(0,0,0,.78);
+    --win-bar:#141821; --win-bar-rule:#222735; --win-url:#0c0f15; --win-url-rule:#232937;
+    --win-ink:#98a1b3; --win-lock:#4ade80; --win-tag-bg:rgba(79,132,247,.16); --win-tag-ink:#93b4ff; --win-frame:#0e1117;
     color-scheme:dark;
   }
 
@@ -296,7 +302,7 @@
   }
   .win{
     position:relative;z-index:1;border-radius:14px;overflow:hidden;
-    background:#0e1117;border:1px solid color-mix(in srgb,var(--ink) 18%,transparent);
+    background:var(--win-frame);border:1px solid color-mix(in srgb,var(--ink) 18%,transparent);
     box-shadow:var(--shadow-lg);
     transition:transform .25s ease,box-shadow .25s ease,border-color .2s;
   }
@@ -317,8 +323,8 @@
   .win:hover{border-color:color-mix(in srgb,var(--blue) 52%,transparent)}
   .win-bar{
     display:flex;align-items:center;gap:10px;height:36px;padding:0 12px;
-    background:#141821;border-bottom:1px solid #222735;
-    font:.73rem/1 var(--mono);color:#98a1b3;
+    background:var(--win-bar);border-bottom:1px solid var(--win-bar-rule);
+    font:.73rem/1 var(--mono);color:var(--win-ink);
   }
   .win-dots{display:flex;gap:6px;flex:0 0 auto}
   .win-dots i{width:9px;height:9px;border-radius:50%;background:#323949;display:block}
@@ -328,16 +334,17 @@
   .win-url{
     flex:1 1 auto;min-width:0;max-width:340px;margin:0 auto;
     display:flex;align-items:center;justify-content:center;gap:6px;
-    background:#0c0f15;border:1px solid #232937;border-radius:6px;
+    background:var(--win-url);border:1px solid var(--win-url-rule);border-radius:6px;
     padding:5px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
   }
-  .win-url .lock{color:#4ade80;font-size:.66rem}
+  .win-url .lock{color:var(--win-lock);font-size:.66rem}
   .win-tag{
     flex:0 0 auto;padding:3px 7px;border-radius:5px;
-    background:rgba(79,132,247,.16);color:#93b4ff;font:600 .66rem/1 var(--mono);
+    background:var(--win-tag-bg);color:var(--win-tag-ink);font:600 .66rem/1 var(--mono);
     letter-spacing:.04em;text-transform:uppercase;
   }
-  .win img{width:100%;aspect-ratio:1848/1089;object-fit:cover;object-position:top center;background:#0d0f13}
+  .win picture{display:block}
+  .win img{width:100%;aspect-ratio:1848/1089;object-fit:cover;object-position:top center;background:var(--paper-2)}
 
   /* ---------- metrics strip anchoring fold ---------- */
   .metrics-wrap{position:relative;z-index:2;padding-top:0}
@@ -586,7 +593,8 @@
     transition:transform .2s,box-shadow .2s,border-color .2s;
   }
   .gcard:hover{transform:translateY(-3px);box-shadow:var(--shadow-md);border-color:var(--blue-line)}
-  .gcard-img{position:relative;background:#0d0f13;overflow:hidden}
+  .gcard-img{position:relative;background:var(--paper-2);overflow:hidden}
+  .gcard-img picture{display:block}
   .gcard img{width:100%;aspect-ratio:1848/1089;object-fit:cover;object-position:top center;transition:transform .25s ease}
   .gcard:hover img{transform:scale(1.03)}
   .gcard-cap{
@@ -645,7 +653,7 @@
   .lb-foot{border-bottom:0;border-top:1px solid #262d3d;flex-wrap:wrap}
   .lb-title{font-weight:650;font-size:.95rem;display:flex;align-items:center;gap:10px}
   .lb-count{font:600 .76rem/1 var(--mono);color:#9aa2b1}
-  .lb-img-wrap{overflow:auto;display:grid;place-items:center;background:#0a0d12;padding:10px}
+  .lb-img-wrap{overflow:auto;display:grid;place-items:center;background:var(--paper-2);padding:10px}
   .lb-img-wrap img{max-height:74vh;width:auto;border-radius:6px}
   .lb-btn{
     min-height:36px;padding:0 12px;border-radius:8px;border:1px solid #2f384c;
@@ -782,8 +790,8 @@
             <span class="win-url"><span class="lock">●</span><span>https://router.lan/flux/</span></span>
             <span class="win-tag">Demo UI</span>
           </div>
-          <button class="win-btn" type="button" data-lb-src="screenshots/network-map.png?v=20261213" data-lb-title="Overview" aria-label="Expand Overview screenshot">
-            <img src="screenshots/network-map.png?v=20261213" width="1848" height="1089" alt="Flux overview screen: internet, Wi-Fi and device status cards, live speed graph, security and health summaries, and physical port link speeds.">
+          <button class="win-btn" type="button" data-lb-shot="network-map" data-lb-title="Overview" aria-label="Expand Overview screenshot">
+            <picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="screenshots/dark/network-map.png?v=20261222"><img src="screenshots/light/network-map.png?v=20261222" width="1848" height="1089" alt="Flux overview screen: internet, Wi-Fi and device status cards, live speed graph, security and health summaries, and physical port link speeds."></picture>
           </button>
         </figure>
       </div>
@@ -903,8 +911,8 @@
       </div>
       <div class="win">
         <div class="win-bar" aria-hidden="true"><span class="win-dots"><i></i><i></i><i></i></span><span class="win-url"><span class="lock">●</span>https://router.lan/flux/#/topology</span><span class="win-tag">Overview</span></div>
-        <button class="win-btn" type="button" data-lb-src="screenshots/topology-devices.png?v=20261213" data-lb-title="Topology" aria-label="Expand Topology screenshot">
-          <img loading="lazy" src="screenshots/topology-devices.png?v=20261213" width="1848" height="1089" alt="Topology view showing the router, its radios and every connected device.">
+        <button class="win-btn" type="button" data-lb-shot="topology-devices" data-lb-title="Topology" aria-label="Expand Topology screenshot">
+          <picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="screenshots/dark/topology-devices.png?v=20261222"><img loading="lazy" src="screenshots/light/topology-devices.png?v=20261222" width="1848" height="1089" alt="Topology view showing the router, its radios and every connected device."></picture>
         </button>
       </div>
     </article>
@@ -922,8 +930,8 @@
       </div>
       <div class="win">
         <div class="win-bar" aria-hidden="true"><span class="win-dots"><i></i><i></i><i></i></span><span class="win-url"><span class="lock">●</span>https://router.lan/flux/#/devices</span><span class="win-tag">Devices</span></div>
-        <button class="win-btn" type="button" data-lb-src="screenshots/device-drawer.png?v=20261213" data-lb-title="Device drawer" aria-label="Expand Device drawer screenshot">
-          <img loading="lazy" src="screenshots/device-drawer.png?v=20261213" width="1848" height="1089" alt="Device drawer with fixed IP reservation, speed limit, pause and block controls.">
+        <button class="win-btn" type="button" data-lb-shot="device-drawer" data-lb-title="Device drawer" aria-label="Expand Device drawer screenshot">
+          <picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="screenshots/dark/device-drawer.png?v=20261222"><img loading="lazy" src="screenshots/light/device-drawer.png?v=20261222" width="1848" height="1089" alt="Device drawer with fixed IP reservation, speed limit, pause and block controls."></picture>
         </button>
       </div>
     </article>
@@ -941,8 +949,8 @@
       </div>
       <div class="win">
         <div class="win-bar" aria-hidden="true"><span class="win-dots"><i></i><i></i><i></i></span><span class="win-url"><span class="lock">●</span>https://router.lan/flux/#/segments</span><span class="win-tag">VLANs</span></div>
-        <button class="win-btn" type="button" data-lb-src="screenshots/segments.png?v=20261213" data-lb-title="Segments" aria-label="Expand Segments screenshot">
-          <img loading="lazy" src="screenshots/segments.png?v=20261213" width="1848" height="1089" alt="Network Segments page listing Guest, IoT and Camera VLANs with their ports.">
+        <button class="win-btn" type="button" data-lb-shot="segments" data-lb-title="Segments" aria-label="Expand Segments screenshot">
+          <picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="screenshots/dark/segments.png?v=20261222"><img loading="lazy" src="screenshots/light/segments.png?v=20261222" width="1848" height="1089" alt="Network Segments page listing Guest, IoT and Camera VLANs with their ports."></picture>
         </button>
       </div>
     </article>
@@ -960,8 +968,8 @@
       </div>
       <div class="win">
         <div class="win-bar" aria-hidden="true"><span class="win-dots"><i></i><i></i><i></i></span><span class="win-url"><span class="lock">●</span>https://router.lan/flux/#/beacons</span><span class="win-tag">Fleet</span></div>
-        <button class="win-btn" type="button" data-lb-src="screenshots/beacons.png?v=20261213" data-lb-title="Beacons" aria-label="Expand Beacons screenshot">
-          <img loading="lazy" src="screenshots/beacons.png?v=20261213" width="1848" height="1089" alt="Beacons page listing adopted and monitored access points with sync and update status.">
+        <button class="win-btn" type="button" data-lb-shot="beacons" data-lb-title="Beacons" aria-label="Expand Beacons screenshot">
+          <picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="screenshots/dark/beacons.png?v=20261222"><img loading="lazy" src="screenshots/light/beacons.png?v=20261222" width="1848" height="1089" alt="Beacons page listing adopted and monitored access points with sync and update status."></picture>
         </button>
       </div>
     </article>
@@ -1097,41 +1105,44 @@ apk del flux flux-full flux-mesh</pre>
 <section class="alt" id="screens"><div class="wrap">
   <div class="head">
     <p class="label"><b>06</b> Every screen</p>
-    <h2>Twenty-four screens, all in the demo.</h2>
+    <h2>Twenty-seven screens, all in the demo.</h2>
     <p class="lede">Captured from the <a href="demo/">live demo</a>, which runs entirely in your browser against a simulated router. Click any screen to inspect it full-size.</p>
   </div>
   <div class="gallery-tools" role="tablist" aria-label="Filter screenshots">
-    <button class="gfilter active" type="button" data-filter="all">All (24)</button>
+    <button class="gfilter active" type="button" data-filter="all">All (27)</button>
     <button class="gfilter" type="button" data-filter="overview">Overview &amp; Devices</button>
     <button class="gfilter" type="button" data-filter="wifi">Wi-Fi &amp; Mesh</button>
     <button class="gfilter" type="button" data-filter="network">Network &amp; VPN</button>
     <button class="gfilter" type="button" data-filter="system">System &amp; Health</button>
   </div>
   <ul class="gallery" id="gallery">
-    <li data-cat="system"><button class="gcard" type="button" data-lb-src="screenshots/login.png?v=20261213" data-lb-title="Sign in"><div class="gcard-img"><img loading="lazy" src="screenshots/login.png?v=20261213" width="1848" height="1089" alt="Sign in screen"></div><div class="gcard-cap"><span><i>01</i><b>Sign in</b></span></div></button></li>
-    <li data-cat="system"><button class="gcard" type="button" data-lb-src="screenshots/wizard.png?v=20261213" data-lb-title="Setup wizard"><div class="gcard-img"><img loading="lazy" src="screenshots/wizard.png?v=20261213" width="1848" height="1089" alt="Setup wizard screen"></div><div class="gcard-cap"><span><i>02</i><b>Setup wizard</b></span></div></button></li>
-    <li data-cat="overview"><button class="gcard" type="button" data-lb-src="screenshots/network-map.png?v=20261213" data-lb-title="Overview"><div class="gcard-img"><img loading="lazy" src="screenshots/network-map.png?v=20261213" width="1848" height="1089" alt="Overview screen"></div><div class="gcard-cap"><span><i>03</i><b>Overview</b></span></div></button></li>
-    <li data-cat="overview"><button class="gcard" type="button" data-lb-src="screenshots/topology-devices.png?v=20261213" data-lb-title="Topology"><div class="gcard-img"><img loading="lazy" src="screenshots/topology-devices.png?v=20261213" width="1848" height="1089" alt="Topology screen"></div><div class="gcard-cap"><span><i>04</i><b>Topology</b></span></div></button></li>
-    <li data-cat="overview"><button class="gcard" type="button" data-lb-src="screenshots/devices.png?v=20261213" data-lb-title="Devices"><div class="gcard-img"><img loading="lazy" src="screenshots/devices.png?v=20261213" width="1848" height="1089" alt="Devices screen"></div><div class="gcard-cap"><span><i>05</i><b>Devices</b></span></div></button></li>
-    <li data-cat="overview"><button class="gcard" type="button" data-lb-src="screenshots/device-drawer.png?v=20261213" data-lb-title="Device drawer"><div class="gcard-img"><img loading="lazy" src="screenshots/device-drawer.png?v=20261213" width="1848" height="1089" alt="Device drawer screen"></div><div class="gcard-cap"><span><i>06</i><b>Device drawer</b></span></div></button></li>
-    <li data-cat="overview"><button class="gcard" type="button" data-lb-src="screenshots/parental.png?v=20261213" data-lb-title="Parental controls"><div class="gcard-img"><img loading="lazy" src="screenshots/parental.png?v=20261213" width="1848" height="1089" alt="Parental controls screen"></div><div class="gcard-cap"><span><i>07</i><b>Parental controls</b></span></div></button></li>
-    <li data-cat="wifi"><button class="gcard" type="button" data-lb-src="screenshots/wireless.png?v=20261213" data-lb-title="Main Wi-Fi"><div class="gcard-img"><img loading="lazy" src="screenshots/wireless.png?v=20261213" width="1848" height="1089" alt="Main Wi-Fi screen"></div><div class="gcard-cap"><span><i>08</i><b>Main Wi-Fi</b></span></div></button></li>
-    <li data-cat="wifi"><button class="gcard" type="button" data-lb-src="screenshots/guest-wifi.png?v=20261213" data-lb-title="Guest Wi-Fi"><div class="gcard-img"><img loading="lazy" src="screenshots/guest-wifi.png?v=20261213" width="1848" height="1089" alt="Guest Wi-Fi screen"></div><div class="gcard-cap"><span><i>09</i><b>Guest Wi-Fi</b></span></div></button></li>
-    <li data-cat="wifi"><button class="gcard" type="button" data-lb-src="screenshots/iot-wifi.png?v=20261213" data-lb-title="IoT Wi-Fi"><div class="gcard-img"><img loading="lazy" src="screenshots/iot-wifi.png?v=20261213" width="1848" height="1089" alt="IoT Wi-Fi screen"></div><div class="gcard-cap"><span><i>10</i><b>IoT Wi-Fi</b></span></div></button></li>
-    <li data-cat="wifi"><button class="gcard" type="button" data-lb-src="screenshots/channel-scanner.png?v=20261213" data-lb-title="Channel scanner"><div class="gcard-img"><img loading="lazy" src="screenshots/channel-scanner.png?v=20261213" width="1848" height="1089" alt="Channel scanner screen"></div><div class="gcard-cap"><span><i>11</i><b>Channel scanner</b></span></div></button></li>
-    <li data-cat="wifi"><button class="gcard" type="button" data-lb-src="screenshots/mesh.png?v=20261213" data-lb-title="Mesh Wi-Fi"><div class="gcard-img"><img loading="lazy" src="screenshots/mesh.png?v=20261213" width="1848" height="1089" alt="Mesh Wi-Fi screen"></div><div class="gcard-cap"><span><i>12</i><b>Mesh Wi-Fi</b></span></div></button></li>
-    <li data-cat="wifi"><button class="gcard" type="button" data-lb-src="screenshots/beacons.png?v=20261213" data-lb-title="Beacons"><div class="gcard-img"><img loading="lazy" src="screenshots/beacons.png?v=20261213" width="1848" height="1089" alt="Beacons screen"></div><div class="gcard-cap"><span><i>13</i><b>Beacons</b></span></div></button></li>
-    <li data-cat="network"><button class="gcard" type="button" data-lb-src="screenshots/wan.png?v=20261213" data-lb-title="Internet (WAN)"><div class="gcard-img"><img loading="lazy" src="screenshots/wan.png?v=20261213" width="1848" height="1089" alt="Internet (WAN) screen"></div><div class="gcard-cap"><span><i>14</i><b>Internet (WAN)</b></span></div></button></li>
-    <li data-cat="network"><button class="gcard" type="button" data-lb-src="screenshots/lan.png?v=20261213" data-lb-title="Local network"><div class="gcard-img"><img loading="lazy" src="screenshots/lan.png?v=20261213" width="1848" height="1089" alt="Local network screen"></div><div class="gcard-cap"><span><i>15</i><b>Local network</b></span></div></button></li>
-    <li data-cat="network"><button class="gcard" type="button" data-lb-src="screenshots/dns-local-names.png?v=20261213" data-lb-title="DNS &amp; local names"><div class="gcard-img"><img loading="lazy" src="screenshots/dns-local-names.png?v=20261213" width="1848" height="1089" alt="DNS and local names screen"></div><div class="gcard-cap"><span><i>16</i><b>DNS &amp; local names</b></span></div></button></li>
-    <li data-cat="network"><button class="gcard" type="button" data-lb-src="screenshots/segments.png?v=20261213" data-lb-title="Segments"><div class="gcard-img"><img loading="lazy" src="screenshots/segments.png?v=20261213" width="1848" height="1089" alt="Network Segments screen"></div><div class="gcard-cap"><span><i>17</i><b>Segments</b></span></div></button></li>
-    <li data-cat="network"><button class="gcard" type="button" data-lb-src="screenshots/operation-mode.png?v=20261213" data-lb-title="Operation mode"><div class="gcard-img"><img loading="lazy" src="screenshots/operation-mode.png?v=20261213" width="1848" height="1089" alt="Operation mode screen"></div><div class="gcard-cap"><span><i>18</i><b>Operation mode</b></span></div></button></li>
-    <li data-cat="network"><button class="gcard" type="button" data-lb-src="screenshots/qos.png?v=20261213" data-lb-title="Smart queue (QoS)"><div class="gcard-img"><img loading="lazy" src="screenshots/qos.png?v=20261213" width="1848" height="1089" alt="Smart queue QoS screen"></div><div class="gcard-cap"><span><i>19</i><b>Smart queue (QoS)</b></span></div></button></li>
-    <li data-cat="network"><button class="gcard" type="button" data-lb-src="screenshots/speed-uptime.png?v=20261213" data-lb-title="Speed &amp; uptime"><div class="gcard-img"><img loading="lazy" src="screenshots/speed-uptime.png?v=20261213" width="1848" height="1089" alt="Speed and uptime screen"></div><div class="gcard-cap"><span><i>20</i><b>Speed &amp; uptime</b></span></div></button></li>
-    <li data-cat="network"><button class="gcard" type="button" data-lb-src="screenshots/vpn.png?v=20261213" data-lb-title="VPN"><div class="gcard-img"><img loading="lazy" src="screenshots/vpn.png?v=20261213" width="1848" height="1089" alt="VPN screen"></div><div class="gcard-cap"><span><i>21</i><b>VPN</b></span></div></button></li>
-    <li data-cat="system"><button class="gcard" type="button" data-lb-src="screenshots/doctor.png?v=20261213" data-lb-title="Network doctor"><div class="gcard-img"><img loading="lazy" src="screenshots/doctor.png?v=20261213" width="1848" height="1089" alt="Network doctor screen"></div><div class="gcard-cap"><span><i>22</i><b>Network doctor</b></span></div></button></li>
-    <li data-cat="system"><button class="gcard" type="button" data-lb-src="screenshots/software.png?v=20261213" data-lb-title="Software &amp; updates"><div class="gcard-img"><img loading="lazy" src="screenshots/software.png?v=20261213" width="1848" height="1089" alt="Software and updates screen"></div><div class="gcard-cap"><span><i>23</i><b>Software &amp; updates</b></span></div></button></li>
-    <li data-cat="system"><button class="gcard" type="button" data-lb-src="screenshots/leds.png?v=20261213" data-lb-title="LEDs"><div class="gcard-img"><img loading="lazy" src="screenshots/leds.png?v=20261213" width="1848" height="1089" alt="LEDs screen"></div><div class="gcard-cap"><span><i>24</i><b>LEDs</b></span></div></button></li>
+    <li data-cat="system"><button class="gcard" type="button" data-lb-shot="login" data-lb-title="Sign in"><div class="gcard-img"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="screenshots/dark/login.png?v=20261222"><img loading="lazy" src="screenshots/light/login.png?v=20261222" width="1848" height="1089" alt="Sign in screen"></picture></div><div class="gcard-cap"><span><i>01</i><b>Sign in</b></span></div></button></li>
+    <li data-cat="system"><button class="gcard" type="button" data-lb-shot="wizard" data-lb-title="Setup wizard"><div class="gcard-img"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="screenshots/dark/wizard.png?v=20261222"><img loading="lazy" src="screenshots/light/wizard.png?v=20261222" width="1848" height="1089" alt="Setup wizard screen"></picture></div><div class="gcard-cap"><span><i>02</i><b>Setup wizard</b></span></div></button></li>
+    <li data-cat="overview"><button class="gcard" type="button" data-lb-shot="network-map" data-lb-title="Overview"><div class="gcard-img"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="screenshots/dark/network-map.png?v=20261222"><img loading="lazy" src="screenshots/light/network-map.png?v=20261222" width="1848" height="1089" alt="Overview screen"></picture></div><div class="gcard-cap"><span><i>03</i><b>Overview</b></span></div></button></li>
+    <li data-cat="overview"><button class="gcard" type="button" data-lb-shot="topology-devices" data-lb-title="Topology"><div class="gcard-img"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="screenshots/dark/topology-devices.png?v=20261222"><img loading="lazy" src="screenshots/light/topology-devices.png?v=20261222" width="1848" height="1089" alt="Topology screen"></picture></div><div class="gcard-cap"><span><i>04</i><b>Topology</b></span></div></button></li>
+    <li data-cat="overview"><button class="gcard" type="button" data-lb-shot="devices" data-lb-title="Devices"><div class="gcard-img"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="screenshots/dark/devices.png?v=20261222"><img loading="lazy" src="screenshots/light/devices.png?v=20261222" width="1848" height="1089" alt="Devices screen"></picture></div><div class="gcard-cap"><span><i>05</i><b>Devices</b></span></div></button></li>
+    <li data-cat="overview"><button class="gcard" type="button" data-lb-shot="device-drawer" data-lb-title="Device drawer"><div class="gcard-img"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="screenshots/dark/device-drawer.png?v=20261222"><img loading="lazy" src="screenshots/light/device-drawer.png?v=20261222" width="1848" height="1089" alt="Device drawer screen"></picture></div><div class="gcard-cap"><span><i>06</i><b>Device drawer</b></span></div></button></li>
+    <li data-cat="overview"><button class="gcard" type="button" data-lb-shot="parental" data-lb-title="Parental controls"><div class="gcard-img"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="screenshots/dark/parental.png?v=20261222"><img loading="lazy" src="screenshots/light/parental.png?v=20261222" width="1848" height="1089" alt="Parental controls screen"></picture></div><div class="gcard-cap"><span><i>07</i><b>Parental controls</b></span></div></button></li>
+    <li data-cat="wifi"><button class="gcard" type="button" data-lb-shot="wireless" data-lb-title="Main Wi-Fi"><div class="gcard-img"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="screenshots/dark/wireless.png?v=20261222"><img loading="lazy" src="screenshots/light/wireless.png?v=20261222" width="1848" height="1089" alt="Main Wi-Fi screen"></picture></div><div class="gcard-cap"><span><i>08</i><b>Main Wi-Fi</b></span></div></button></li>
+    <li data-cat="wifi"><button class="gcard" type="button" data-lb-shot="wifi-schedule" data-lb-title="Wi-Fi schedule"><div class="gcard-img"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="screenshots/dark/wifi-schedule.png?v=20261222"><img loading="lazy" src="screenshots/light/wifi-schedule.png?v=20261222" width="1848" height="1089" alt="Wi-Fi schedule screen"></picture></div><div class="gcard-cap"><span><i>09</i><b>Wi-Fi schedule</b></span></div></button></li>
+    <li data-cat="wifi"><button class="gcard" type="button" data-lb-shot="guest-wifi" data-lb-title="Guest Wi-Fi"><div class="gcard-img"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="screenshots/dark/guest-wifi.png?v=20261222"><img loading="lazy" src="screenshots/light/guest-wifi.png?v=20261222" width="1848" height="1089" alt="Guest Wi-Fi screen"></picture></div><div class="gcard-cap"><span><i>10</i><b>Guest Wi-Fi</b></span></div></button></li>
+    <li data-cat="wifi"><button class="gcard" type="button" data-lb-shot="iot-wifi" data-lb-title="IoT Wi-Fi"><div class="gcard-img"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="screenshots/dark/iot-wifi.png?v=20261222"><img loading="lazy" src="screenshots/light/iot-wifi.png?v=20261222" width="1848" height="1089" alt="IoT Wi-Fi screen"></picture></div><div class="gcard-cap"><span><i>11</i><b>IoT Wi-Fi</b></span></div></button></li>
+    <li data-cat="wifi"><button class="gcard" type="button" data-lb-shot="channel-scanner" data-lb-title="Channel scanner"><div class="gcard-img"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="screenshots/dark/channel-scanner.png?v=20261222"><img loading="lazy" src="screenshots/light/channel-scanner.png?v=20261222" width="1848" height="1089" alt="Channel scanner screen"></picture></div><div class="gcard-cap"><span><i>12</i><b>Channel scanner</b></span></div></button></li>
+    <li data-cat="wifi"><button class="gcard" type="button" data-lb-shot="mesh" data-lb-title="Mesh Wi-Fi"><div class="gcard-img"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="screenshots/dark/mesh.png?v=20261222"><img loading="lazy" src="screenshots/light/mesh.png?v=20261222" width="1848" height="1089" alt="Mesh Wi-Fi screen"></picture></div><div class="gcard-cap"><span><i>13</i><b>Mesh Wi-Fi</b></span></div></button></li>
+    <li data-cat="wifi"><button class="gcard" type="button" data-lb-shot="beacons" data-lb-title="Beacons"><div class="gcard-img"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="screenshots/dark/beacons.png?v=20261222"><img loading="lazy" src="screenshots/light/beacons.png?v=20261222" width="1848" height="1089" alt="Beacons screen"></picture></div><div class="gcard-cap"><span><i>14</i><b>Beacons</b></span></div></button></li>
+    <li data-cat="network"><button class="gcard" type="button" data-lb-shot="wan" data-lb-title="Internet (WAN)"><div class="gcard-img"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="screenshots/dark/wan.png?v=20261222"><img loading="lazy" src="screenshots/light/wan.png?v=20261222" width="1848" height="1089" alt="Internet (WAN) screen"></picture></div><div class="gcard-cap"><span><i>15</i><b>Internet (WAN)</b></span></div></button></li>
+    <li data-cat="network"><button class="gcard" type="button" data-lb-shot="lan" data-lb-title="Local network"><div class="gcard-img"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="screenshots/dark/lan.png?v=20261222"><img loading="lazy" src="screenshots/light/lan.png?v=20261222" width="1848" height="1089" alt="Local network screen"></picture></div><div class="gcard-cap"><span><i>16</i><b>Local network</b></span></div></button></li>
+    <li data-cat="network"><button class="gcard" type="button" data-lb-shot="dns-local-names" data-lb-title="DNS &amp; local names"><div class="gcard-img"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="screenshots/dark/dns-local-names.png?v=20261222"><img loading="lazy" src="screenshots/light/dns-local-names.png?v=20261222" width="1848" height="1089" alt="DNS and local names screen"></picture></div><div class="gcard-cap"><span><i>17</i><b>DNS &amp; local names</b></span></div></button></li>
+    <li data-cat="network"><button class="gcard" type="button" data-lb-shot="segments" data-lb-title="Segments"><div class="gcard-img"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="screenshots/dark/segments.png?v=20261222"><img loading="lazy" src="screenshots/light/segments.png?v=20261222" width="1848" height="1089" alt="Network Segments screen"></picture></div><div class="gcard-cap"><span><i>18</i><b>Segments</b></span></div></button></li>
+    <li data-cat="network"><button class="gcard" type="button" data-lb-shot="operation-mode" data-lb-title="Operation mode"><div class="gcard-img"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="screenshots/dark/operation-mode.png?v=20261222"><img loading="lazy" src="screenshots/light/operation-mode.png?v=20261222" width="1848" height="1089" alt="Operation mode screen"></picture></div><div class="gcard-cap"><span><i>19</i><b>Operation mode</b></span></div></button></li>
+    <li data-cat="network"><button class="gcard" type="button" data-lb-shot="qos" data-lb-title="Smart queue (QoS)"><div class="gcard-img"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="screenshots/dark/qos.png?v=20261222"><img loading="lazy" src="screenshots/light/qos.png?v=20261222" width="1848" height="1089" alt="Smart queue QoS screen"></picture></div><div class="gcard-cap"><span><i>20</i><b>Smart queue (QoS)</b></span></div></button></li>
+    <li data-cat="network"><button class="gcard" type="button" data-lb-shot="speed-uptime" data-lb-title="Speed &amp; uptime"><div class="gcard-img"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="screenshots/dark/speed-uptime.png?v=20261222"><img loading="lazy" src="screenshots/light/speed-uptime.png?v=20261222" width="1848" height="1089" alt="Speed and uptime screen"></picture></div><div class="gcard-cap"><span><i>21</i><b>Speed &amp; uptime</b></span></div></button></li>
+    <li data-cat="network"><button class="gcard" type="button" data-lb-shot="vpn" data-lb-title="VPN"><div class="gcard-img"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="screenshots/dark/vpn.png?v=20261222"><img loading="lazy" src="screenshots/light/vpn.png?v=20261222" width="1848" height="1089" alt="VPN screen"></picture></div><div class="gcard-cap"><span><i>22</i><b>VPN</b></span></div></button></li>
+    <li data-cat="network"><button class="gcard" type="button" data-lb-shot="access-map" data-lb-title="Access map"><div class="gcard-img"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="screenshots/dark/access-map.png?v=20261222"><img loading="lazy" src="screenshots/light/access-map.png?v=20261222" width="1848" height="1089" alt="Access map screen"></picture></div><div class="gcard-cap"><span><i>23</i><b>Access map</b></span></div></button></li>
+    <li data-cat="system"><button class="gcard" type="button" data-lb-shot="doctor" data-lb-title="Network doctor"><div class="gcard-img"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="screenshots/dark/doctor.png?v=20261222"><img loading="lazy" src="screenshots/light/doctor.png?v=20261222" width="1848" height="1089" alt="Network doctor screen"></picture></div><div class="gcard-cap"><span><i>24</i><b>Network doctor</b></span></div></button></li>
+    <li data-cat="system"><button class="gcard" type="button" data-lb-shot="change-history" data-lb-title="Change history"><div class="gcard-img"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="screenshots/dark/change-history.png?v=20261222"><img loading="lazy" src="screenshots/light/change-history.png?v=20261222" width="1848" height="1089" alt="Change history screen"></picture></div><div class="gcard-cap"><span><i>25</i><b>Change history</b></span></div></button></li>
+    <li data-cat="system"><button class="gcard" type="button" data-lb-shot="software" data-lb-title="Software &amp; updates"><div class="gcard-img"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="screenshots/dark/software.png?v=20261222"><img loading="lazy" src="screenshots/light/software.png?v=20261222" width="1848" height="1089" alt="Software and updates screen"></picture></div><div class="gcard-cap"><span><i>26</i><b>Software &amp; updates</b></span></div></button></li>
+    <li data-cat="system"><button class="gcard" type="button" data-lb-shot="leds" data-lb-title="LEDs"><div class="gcard-img"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="screenshots/dark/leds.png?v=20261222"><img loading="lazy" src="screenshots/light/leds.png?v=20261222" width="1848" height="1089" alt="LEDs screen"></picture></div><div class="gcard-cap"><span><i>27</i><b>LEDs</b></span></div></button></li>
   </ul>
 </div></section>
 
@@ -1204,6 +1215,25 @@ apk del flux flux-full flux-mesh</pre>
       var savedTheme = localStorage.getItem('flux-site-theme');
       if (savedTheme === 'light' || savedTheme === 'dark') root.setAttribute('data-theme', savedTheme);
     } catch (e) {}
+
+    // Screenshots follow the page theme: each <picture> has a dark <source> keyed to the
+    // system scheme; a manual light/dark choice forces it on or off.
+    var SHOT_VER = '20261222';
+    var darkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+    function shotTheme() {
+      var t = root.getAttribute('data-theme');
+      if (t === 'light' || t === 'dark') return t;
+      return darkQuery && darkQuery.matches ? 'dark' : 'light';
+    }
+    function shotSrc(name) { return 'screenshots/' + shotTheme() + '/' + name + '.png?v=' + SHOT_VER; }
+    function syncShots() {
+      var t = root.getAttribute('data-theme');
+      var media = t === 'dark' ? 'all' : t === 'light' ? 'not all' : '(prefers-color-scheme: dark)';
+      document.querySelectorAll('picture > source[data-shot-dark]').forEach(function (src) { src.media = media; });
+      if (typeof renderLb === 'function' && lb && !lb.hidden) renderLb();
+    }
+    syncShots();
+    if (darkQuery && darkQuery.addEventListener) darkQuery.addEventListener('change', syncShots);
     var themeBtn = document.getElementById('themeToggle');
     if (themeBtn) {
       themeBtn.addEventListener('click', function () {
@@ -1212,6 +1242,7 @@ apk del flux flux-full flux-mesh</pre>
         var next = cur ? (cur === 'dark' ? 'light' : 'dark') : (sysDark ? 'light' : 'dark');
         root.setAttribute('data-theme', next);
         try { localStorage.setItem('flux-site-theme', next); } catch (e) {}
+        syncShots();
       });
     }
 
@@ -1285,7 +1316,7 @@ apk del flux flux-full flux-mesh</pre>
     function renderLb() {
       var item = lbList[lbIdx];
       if (!item || !lbImg || !lbTitle || !lbCount) return;
-      lbImg.src = item.src;
+      lbImg.src = shotSrc(item.shot);
       lbImg.alt = item.title;
       lbTitle.textContent = item.title;
       lbCount.textContent = lbList.length > 1 ? (lbIdx + 1) + ' / ' + lbList.length : '';
@@ -1311,17 +1342,17 @@ apk del flux flux-full flux-mesh</pre>
       if (lastFocus && lastFocus.focus) lastFocus.focus();
     }
 
-    document.querySelectorAll('[data-lb-src]').forEach(function (el) {
+    document.querySelectorAll('[data-lb-shot]').forEach(function (el) {
       el.addEventListener('click', function () {
         var isGallery = el.classList.contains('gcard');
         if (isGallery) {
           var visible = galleryButtons.filter(function (b) { return !b.closest('li').hidden; });
           var items = visible.map(function (b) {
-            return { src: b.getAttribute('data-lb-src') || '', title: b.getAttribute('data-lb-title') || '' };
+            return { shot: b.getAttribute('data-lb-shot') || '', title: b.getAttribute('data-lb-title') || '' };
           });
           openLb(items, Math.max(0, visible.indexOf(el)));
         } else {
-          openLb([{ src: el.getAttribute('data-lb-src') || '', title: el.getAttribute('data-lb-title') || '' }], 0);
+          openLb([{ shot: el.getAttribute('data-lb-shot') || '', title: el.getAttribute('data-lb-title') || '' }], 0);
         }
       });
     });

@@ -38,7 +38,7 @@
   import { autoLabelFormRows } from '../lib/a11y';
   import { refreshMeshMembership } from '../lib/meshMembership';
   // Static: apMode is already in this chunk via pluginApi, so a lazy import() split nothing (U-BUILD-apmode-import).
-  import { finalizeApServices } from '../lib/apMode';
+  import { finalizeApServices, finalizeRouterServices, gwSvcFromQuery } from '../lib/apMode';
 
   let sidebarOpen = false;
   let mainEl: HTMLElement | undefined;
@@ -110,8 +110,11 @@
       const sp = new URLSearchParams(location.search);
       if (sp.get('confirm') === '1') {
         const disableApSvc = sp.get('ap_svc') === 'off';
+        // HW-54: back to Gateway mode at a new address: enable these at boot only on Keep.
+        const enableGwSvc = gwSvcFromQuery(sp.get('gw_svc'));
         sp.delete('confirm');
         sp.delete('ap_svc');
+        sp.delete('gw_svc');
         const nextSearch = sp.toString();
         history.replaceState(null, '', `${location.pathname}${nextSearch ? `?${nextSearch}` : ''}${location.hash}`);
         startRollbackConfirm('Recent LAN / AP changes', {
@@ -122,7 +125,13 @@
                   void finalizeApServices(true);
                 }
               }
-            : {})
+            : enableGwSvc.length
+              ? {
+                  onKeep: () => {
+                    void finalizeRouterServices(enableGwSvc).then((w) => w.forEach((m) => toast(m, 'error')));
+                  }
+                }
+              : {})
         });
       }
     }

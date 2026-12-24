@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tabStrip } from '../lib/tabStrip';
   import { tr } from '../lib/i18n';
   import { WG_DEFAULT_PEER_IP, WG_DEFAULT_SUBNET } from '../lib/defaults';
   import { pageMeta } from '../lib/stores';
@@ -9,6 +10,7 @@
   import VpnServerOvpn from '../components/vpn/VpnServerOvpn.svelte';
   import VpnClients from '../components/vpn/VpnClients.svelte';
   import VpnRouting from '../components/vpn/VpnRouting.svelte';
+  import WgRestartNotice from '../components/vpn/WgRestartNotice.svelte';
   import {
     loadVpn,
     createWgServer,
@@ -17,18 +19,24 @@
     addOvpnClient,
     addWgClient,
     addPbrPolicy,
+    turnOnPbr,
+    deleteWgServer,
+    restartNetworkService,
     type VpnState,
     type WgIface
   } from '../lib/vpn';
   import { generateWgKeypair } from '../lib/wgKeys';
   import { getWan, getClients, type Client } from '../lib/net';
   import { loadInterfaces, type NetInterfaceStatus } from '../lib/lan';
-  import { isIntIn } from '../lib/validate';
+  import { isIfname, isIntIn } from '../lib/validate';
   import { toast } from '../lib/toast';
+  import { carriesManagementPath } from '../lib/mgmtGuard';
   import {
     clientRows,
     configNameFromFile,
     otherPbrIfaces,
+    pbrRouteChoices,
+    pbrRouteDefault,
     pbrSourceProblem,
     peerConfigFor,
     vpnLuciRows,
@@ -36,7 +44,9 @@
     type VpnSection
   } from '../lib/vpnView';
 
-  let vpn = $state<VpnState>({ wg: [], ovpn: [], pbrInstalled: false, pbrPolicies: [] });
+  let vpn = $state<VpnState>({ wg: [], ovpn: [], pbrInstalled: false, pbrPolicies: [], wgSupported: false, wgSupport: 'missing' });
+  // HW-33: the server waiting for the Remove confirmation.
+  let removeServer = $state<WgIface | null>(null);
   let clients = $state<Client[]>([]);
   let ifaces = $state<NetInterfaceStatus[]>([]);
   let wanIp = $state('');
@@ -67,7 +77,8 @@
   // Policy routing draft
   let pbrName = $state('');
   let pbrSrc = $state('');
-  let pbrIf = $state('wan');
+  // HW-47: no hardcoded 'wan'; load() picks the live uplink (or the first choice).
+  let pbrIf = $state('');
 
   async function load() {
     loading = true;
@@ -82,6 +93,7 @@
       wanIp = w?.ipv4 || '';
       clients = cl;
       ifaces = ifs;
+      pbrIf = pbrRouteDefault(pbrIf, pbrRouteChoices(v.uplinks ?? [], v.wg.filter((x) => x.role === 'client'), pbrOthers()));
       error = '';
     } catch {
       error = tr('vpn.couldNotReadTheVpn', 'Could not read the VPN configuration.');
@@ -97,13 +109,14 @@
   const serverOvpn = $derived(vpn.ovpn.filter((o) => o.role !== 'client'));
   const clientWg = $derived(vpn.wg.filter((w) => w.role === 'client'));
   const clientOvpn = $derived(vpn.ovpn.filter((o) => o.role === 'client'));
+  const pbrOthers = () => otherPbrIfaces(ifaces, vpn.wg.filter((x) => x.role === 'client'), vpn.uplinks ?? []);
 
   // Returns whether the action succeeded, so callers never show a QR or clear a form after a failure (C-63).
-  async function wrap(fn: () => Promise<void>, ok: string): Promise<boolean> {
+  async function wrap(fn: () => Promise<void>, ok: string | (() => string)): Promise<boolean> {
     busy = true;
     try {
       await fn();
-      toast(ok);
+      toast(typeof ok === 'function' ? ok() : ok);
       await load();
       return true;
     } catch (e) {
@@ -146,6 +159,29 @@
     pName = pKey = pIp = generatedPriv = '';
   }
 
+  /** HW-34: one network-service restart so netifd loads WireGuard; the page waits for the router. */
+  async function restartNetwork() {
+    await wrap(async () => {
+      if (!(await restartNetworkService())) {
+        throw new Error(tr('vpn.networkRestartSlow', 'The router has not loaded WireGuard yet. Wait a minute and refresh this page.'));
+      }
+    }, tr('vpn.networkRestarted', 'Network service restarted: WireGuard is ready'));
+  }
+
+  /** HW-33: refuses when this page itself is reached through the tunnel (the browser's address is on it). */
+  async function confirmRemoveServer() {
+    const w = removeServer;
+    removeServer = null;
+    if (!w) return;
+    const ipv4 = w.addresses.filter((a) => a.includes('.'));
+    const ipv6 = w.addresses.filter((a) => a.includes(':'));
+    if (carriesManagementPath({ ipv4, ipv6 }, location.hostname) === 'yes') {
+      toast(tr('vpn.removeServerMgmt', 'This page is open through {name}; removing it would cut you off. Open Flux on the LAN address and remove it there.', { name: w.name }), 'error');
+      return;
+    }
+    await wrap(() => deleteWgServer(w.id), tr('vpn.serverRemoved', 'WireGuard server removed'));
+  }
+
   async function addClient() {
     if (!cConfig.trim()) {
       toast(tr('vpn.pasteOrImportAConfig', 'Paste or import a config'), 'error');
@@ -185,15 +221,28 @@
   }
 
   async function savePbr() {
-    const bad = pbrSourceProblem(pbrSrc);
+    const bad = pbrSourceProblem(pbrSrc) || (isIfname(pbrIf) ? '' : tr('vpn.chooseRouteThrough', 'Choose where to route it through'));
     if (bad) {
       toast(bad, 'error');
       return;
     }
+    // HW-47: while pbr is off, a saved rule does nothing yet; say so.
+    const ok = vpn.pbrEnabled
+      ? tr('vpn.routingRuleSaved', 'Routing rule saved')
+      : tr('vpn.ruleSavedPbrOff', 'Rule saved. Turn on policy routing for it to take effect.');
     // Keep the draft after a failure, like the other forms (C-63).
-    if (!(await wrap(() => addPbrPolicy(pbrName.trim() || pbrSrc, pbrSrc.trim(), pbrIf), 'Routing rule saved'))) return;
+    if (!(await wrap(() => addPbrPolicy(pbrName.trim() || pbrSrc, pbrSrc.trim(), pbrIf), ok))) return;
     pbrName = '';
     pbrSrc = '';
+  }
+
+  // HW-47: "on" only after turnOnPbr re-read the config and found pbr's service (it throws otherwise).
+  async function turnOnRouting() {
+    let msg = tr('vpn.pbrOn', 'Policy routing is on');
+    await wrap(async () => {
+      const r = await turnOnPbr();
+      if (r.uplinkSetTo) msg = tr('vpn.pbrOnUplink', 'Policy routing is on; its uplink is now {name}', { name: r.uplinkSetTo });
+    }, () => msg);
   }
 </script>
 
@@ -220,21 +269,24 @@
     </div>
   </div>
 {:else}
-  <div class="seg">
+  <div class="seg" use:tabStrip>
     <button class:active={section === 'server'} onclick={() => (section = 'server')}>{tr('vpn.serverLetDevicesIn', 'Server · let devices in')}</button>
     <button class:active={section === 'client'} onclick={() => (section = 'client')}>{tr('vpn.clientConnectOut', 'Client · connect out')}</button>
     <button class:active={section === 'routing'} onclick={() => (section = 'routing')}>{tr('vpn.vpnRouting', 'VPN Routing')}</button>
   </div>
 
   {#if section === 'server'}
-    <div class="seg" style="margin-bottom:16px">
+    <div class="seg" use:tabStrip style="margin-bottom:16px">
       <button class:active={serverProto === 'wireguard'} onclick={() => (serverProto = 'wireguard')}>{tr('vpn.wireguard', 'WireGuard')}</button>
       <button class:active={serverProto === 'openvpn'} onclick={() => (serverProto = 'openvpn')}>{tr('vpn.openvpn', 'OpenVPN')}</button>
     </div>
 
     {#if serverProto === 'wireguard'}
+      {#if vpn.wgSupport === 'needs-restart'}<WgRestartNotice {busy} onRestart={() => void restartNetwork()} />{/if}
       <VpnServerWg
         {serverWg}
+        wgSupport={vpn.wgSupport}
+        onRemoveServer={(w) => (removeServer = w)}
         {busy}
         bind:srvSubnet
         bind:srvPort
@@ -251,8 +303,10 @@
       <VpnServerOvpn {serverOvpn} {busy} run={wrap} />
     {/if}
   {:else if section === 'client'}
+    {#if vpn.wgSupport === 'needs-restart'}<WgRestartNotice {busy} onRestart={() => void restartNetwork()} />{/if}
     <VpnClients
       rows={clientRows(clientWg, clientOvpn)}
+      wgSupport={vpn.wgSupport}
       {busy}
       bind:cName
       bind:cType
@@ -264,10 +318,14 @@
   {:else}
     <VpnRouting
       pbrInstalled={vpn.pbrInstalled}
+      pbrEnabled={vpn.pbrEnabled ?? false}
+      pbrUplink={vpn.pbrUplink ?? 'wan'}
+      uplinks={vpn.uplinks ?? []}
+      onTurnOn={turnOnRouting}
       policies={vpn.pbrPolicies}
       {clients}
       {clientWg}
-      otherIfaces={otherPbrIfaces(ifaces, clientWg)}
+      otherIfaces={pbrOthers()}
       bind:pbrSrc
       bind:pbrIf
       {busy}
@@ -278,6 +336,16 @@
 
   <LuciMap maxWidth="780px" rows={vpnLuciRows(section, serverProto)} />
 {/if}
+
+<Modal
+  open={!!removeServer}
+  title={tr('vpn.removeServerTitle', 'Remove WireGuard server?')}
+  message={tr('vpn.removeServerMsg', 'Removes {name}, its {count} device(s), its firewall zone entry and the rule that opens udp/{port}. Devices using it lose the connection. If this page loses the router, the change rolls back by itself.', { name: removeServer?.name ?? '', count: removeServer?.peers.length ?? 0, port: removeServer?.listenPort || '?' })}
+  confirmLabel={tr('vpnServerWg.removeServer', 'Remove server')}
+  danger={true}
+  onCancel={() => (removeServer = null)}
+  onConfirm={() => void confirmRemoveServer()}
+/>
 
 <Modal
   open={!!qrConfig}

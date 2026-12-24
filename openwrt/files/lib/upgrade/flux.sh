@@ -13,7 +13,7 @@ flux_write_heal_manifest() {
 	command -v ucode >/dev/null 2>&1 || return 0
 	# apk 3.0.5 prints nothing without a package pattern (verified on 25.12.6).
 	apk query --fields name,version --installed '*' 2>/dev/null | ucode -e '
-		import { stdin, writefile, rename, unlink } from "fs";
+		import { stdin, readfile, writefile, rename, unlink } from "fs";
 		// Flux packages are pinned to their version on reinstall; the others take the new release.
 		const WANTED = {
 			"flux": 1, "flux-full": 1, "flux-mesh": 1,
@@ -37,8 +37,15 @@ flux_write_heal_manifest() {
 			}
 		}
 		if (!length(pkgs)) exit(1);
+		// HW-60: which of them the owner asked for (apk world, constraint stripped). The rest came in as
+		// dependencies; after the heal, world is put back to this so Flux is not left pinned to the old version.
+		let world = [];
+		for (let w in split(readfile("/etc/apk/world") || "", "\n")) {
+			let n = match(trim(w), /^([a-zA-Z0-9][a-zA-Z0-9+._-]*)/);
+			if (n && WANTED[n[1]]) push(world, n[1]);
+		}
 		const dest = "/etc/flux/heal-manifest.json";
-		if (!writefile(dest + ".tmp", sprintf("%J\n", { schema: 1, created: time(), packages: pkgs })) || !rename(dest + ".tmp", dest)) {
+		if (!writefile(dest + ".tmp", sprintf("%J\n", { schema: 2, created: time(), packages: pkgs, world: world })) || !rename(dest + ".tmp", dest)) {
 			unlink(dest + ".tmp");
 			exit(1);
 		}
@@ -88,6 +95,10 @@ flux_add_program_files() {
 
 	flux_write_heal_manifest || return 0
 	flux_write_heal_stash
+	# HW-59: sysupgrade built the keep list (a file-level find over keep.d) BEFORE this hook ran, so the files
+	# written just now are not in it: add them, or the new image boots with a trigger and nothing to heal from.
+	echo /etc/flux/heal-manifest.json >> "$conffiles"
+	[ -f /etc/flux/heal-stash.tar.gz ] && echo /etc/flux/heal-stash.tar.gz >> "$conffiles"
 	cp /usr/share/flux/heal-trigger /etc/uci-defaults/95-flux-heal 2>/dev/null && chmod 755 /etc/uci-defaults/95-flux-heal &&
 		echo /etc/uci-defaults/95-flux-heal >> "$conffiles"
 }

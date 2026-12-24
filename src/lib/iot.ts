@@ -213,10 +213,8 @@ export async function addOptional5gIot(referenceNet: IotNet, deviceId: string, c
       ssid: referenceNet.ssid || 'OpenWrt-IoT',
       encryption: referenceNet.encryption || 'psk2',
       ...(clearKey ? {} : { key: referenceNet.key || generateWifiPassphrase() }),
-      disabled: '0',
-      hidden: '0',
-      wmm: '1',
-      isolate: referenceNet.isolate ? '1' : '0',
+      // HW-55: only non-default flags.
+      ...(referenceNet.isolate ? { isolate: '1' } : {}),
       ieee80211r: '0',
       ieee80211w: pmfFor(referenceNet.encryption || 'psk2')
     });
@@ -338,9 +336,8 @@ export async function createIot(opts: {
         encryption,
         ...(clearKey ? {} : { key }),
         // 2.4 GHz active by default; 5 GHz stays optional (off until enabled by user).
-        disabled: is5g && !opts.enable5g ? '1' : '0',
-        hidden: '0',
-        wmm: '1',
+        // HW-55: only non-default flags (no disabled/hidden '0'); IoT devices are isolated.
+        ...(is5g && !opts.enable5g ? { disabled: '1' } : {}),
         isolate: '1',
         ieee80211r: '0',
         ieee80211w: pmfFor(encryption)

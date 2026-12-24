@@ -15,7 +15,7 @@ import {
 import { loadDualWan, saveDualWan } from '../src/lib/dualwan';
 import { loadIpv6, saveIpv6 } from '../src/lib/ipv6';
 import { loadQos, saveQos } from '../src/lib/qos';
-import { loadDdns, parseDdnsServiceList, setDdnsEnabled, addDdns, deleteDdns } from '../src/lib/ddns';
+import { loadDdns, providersFromFiles, setDdnsEnabled, addDdns, deleteDdns } from '../src/lib/ddns';
 import { loadUpnp, saveUpnp } from '../src/lib/upnp';
 import { ipv4Prefix3, dhcpPoolToOctets, dhcpOctetsToStartLimit, isLeaseTime } from '../src/lib/validate';
 
@@ -260,6 +260,7 @@ test('dualwan.ts detects absent mwan3, configures failover/balance with route me
   }
 
   const router = createMockRouter({
+    stats: { '/usr/sbin/mwan3': { type: 'file' } }, // U-PKG: mwan3 installed
     uci: {
       network: {
         wan: { '.type': 'interface', proto: 'dhcp' },
@@ -305,7 +306,7 @@ test('ipv6.ts handles server DNS announcement, relay master pairing, and cleanup
 
     await saveIpv6({ wanEnabled: false, lanMode: 'disabled', hasWan6: true, dns: [] });
     assert.equal(router.uci.network.wan6.disabled, '1');
-    assert.equal(router.uci.dhcp.wan6.master, undefined);
+    assert.equal(router.uci.dhcp.wan6, undefined); // HW-26: the relay-made master section is removed whole
   } finally {
     router.restore();
   }
@@ -321,18 +322,18 @@ test('qos.ts, ddns.ts, and upnp.ts degrade gracefully when absent and configure 
     rEmpty.restore();
   }
 
-  const parsedProviders = parseDdnsServiceList('# comment\nduckdns.org\n"cloudflare.com-v4"\nduckdns.org\n');
+  const parsedProviders = providersFromFiles(['duckdns.org.json', 'cloudflare.com-v4.json', 'duckdns.org.json']);
   assert.deepEqual(parsedProviders.map((p) => p.value), ['cloudflare.com-v4', 'duckdns.org']);
 
   const router = createMockRouter({
+    stats: { '/usr/lib/sqm/run.sh': { type: 'file' }, '/usr/sbin/miniupnpd': { type: 'file' }, '/usr/lib/ddns/dynamic_dns_updater.sh': { type: 'file' }, '/usr/share/ddns/default/duckdns.org.json': { type: 'file' } }, // HW-36/37b/38/39: packages installed
     uci: {
       sqm: { eth1: { '.type': 'queue', interface: 'eth1', enabled: '1', download: '250000', upload: '50000', script: 'piece_of_cake.qos' } },
       ddns: {},
       upnpd: { config: { '.type': 'upnpd', enabled: '1', secure_mode: '1' } }
     },
     files: {
-      '/usr/share/ddns/list': 'duckdns.org\nno-ip.com\n',
-      '/var/run/miniupnpd.leases': 'TCP:25565:192.168.1.50:25565:0:Minecraft\n'
+      '/tmp/run/miniupnpd.leases': 'TCP:25565:192.168.1.50:25565:0:Minecraft\n'
     },
     handlers: {
       'rc.list': () => ({ sqm: { enabled: true, running: true } })

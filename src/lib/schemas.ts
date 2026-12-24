@@ -114,6 +114,9 @@ const Route = v.looseObject({ target: str, mask: num, nexthop: str });
 export const InterfaceStatus = v.looseObject({
   interface: str,
   up: bool,
+  /** false with errors[NO_DEVICE] when netifd lost the interface's device (HIL HW-22, VERIFIED 25.12.7). */
+  available: bool,
+  autostart: bool,
   dynamic: bool,
   proto: str,
   device: str,
@@ -210,6 +213,8 @@ export const IwinfoTxpowerList = reply({ results: list(v.unknown()) });
 export const IwinfoInfo = reply({
   channel: numish,
   txpower: numish,
+  /** What the radio runs now, e.g. "HE20" while UCI asks HE40 (2.4 GHz 20/40 coexistence; HIL HW-10). */
+  htmode: str,
   hwmodes: list(v.string()),
   htmodes: list(v.string())
 });
@@ -241,7 +246,7 @@ export const MeshStatus = reply({
   hostname: str
 });
 /** `flux.mesh info`: steering daemons present (`usteer`/`dawn` truthy) and running. */
-export const MeshInfo = reply({ usteer_active: bool, dawn_active: bool });
+export const MeshInfo = reply({ usteer_active: bool, dawn_active: bool, wnm: bool });
 /** `flux.mesh sync_wifi` / `leave` and similar actions: `ok` stays unknown (callers test it exactly). */
 export const MeshActionReply = reply({ message: str, note: str, profile_rev: str });
 /** `flux.mesh save_snapshot`: `ok` stays unknown (false or 0 both mean failure). */
@@ -356,6 +361,8 @@ export const DhcpLeases = reply({
 });
 /** `file.read`. */
 export const FileReadReply = reply({ data: v.fallback(v.optional(v.string(), ''), '') });
+/** `file.list`: directory entries (name + type only). */
+export const FileList = reply({ entries: list(v.looseObject({ name: str, type: str })) });
 /** `file.stat` (only presence fields are read). */
 export const FileStat = reply({ type: str, size: num, inode: num });
 /** `luci getUnixtime` / `getLocaltime` / `system info`: whichever clock fields are present. */

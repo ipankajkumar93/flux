@@ -65,7 +65,7 @@
       </button>
     {/if}
     <button class="btn" type="button" disabled={busy} onclick={onCancel}>{tr('common.cancel', 'Cancel')}</button>
-    <button class="btn primary" type="button" disabled={busy || !user.trim() || !pass} onclick={onSubmit}>
+    <button class="btn primary" type="button" disabled={busy || !user.trim()} onclick={onSubmit}>
       {busy ? tr('common.signingIn', 'Signing in…') : fixAfter ? tr('healthSignInModal.signInFixAll', 'Sign In & Fix All') : tr('healthSignInModal.signInAll', 'Sign In All')}
     </button>
   </div>

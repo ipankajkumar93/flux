@@ -12,7 +12,6 @@ on:
     branches: [main, master]
     paths:
       - 'site/**'
-      - 'docs/screenshots/**'
       - '.github/workflows/pages.yml'
 
 permissions:
@@ -105,7 +104,6 @@ jobs:
             cp keys/flux.pem _site/keys/
           fi
           [ -d site ] && cp -r site/. _site/
-          [ -d docs/screenshots ] && { mkdir -p _site/screenshots; cp docs/screenshots/*.png _site/screenshots/; }
           touch _site/.nojekyll
           ls -lhR _site
 

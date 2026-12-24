@@ -1,0 +1,85 @@
+// Wi-Fi & Mesh > Wi-Fi Schedule on the Gateway (R1): a quiet-hours schedule for the 2.4 GHz SSID whose
+// window covers the router's current time. The router's own runner (cron `# flux-wifisched`, every
+// minute) takes phy0-ap0 down; the row says "Off now". Removing the schedule brings it back and the
+// runner removes its cron line; flux and crontab end as they began. R2 is not mirrored.
+// HIL_COLUMN=adopted|monitored re-runs these rows on R2 (tests/hil/lib/dut.ts); unset = the Gateway, as before.
+import { test, expect, type Page } from '@playwright/test';
+import { sh, trySh, uciGet, uciChanges, waitFor } from './lib/router';
+import { signIn, openRoute, clickIfShown } from './lib/ui';
+import { DUT, ON_AP, rowId, expectColumn, gwHasAdoptedAp } from './lib/dut';
+
+test.beforeAll(expectColumn);
+
+// On R2 (HIL_COLUMN) the 2.4 GHz SSID is whatever R2 runs (the Gateway's on an Adopted AP, its own on a Monitored AP).
+let SSID = 'FluxHIL-24';
+const IF = 'phy0-ap0';
+const main = (page: Page) => page.locator('.main');
+const ifUp = () => (Number(trySh(DUT, `cat /sys/class/net/${IF}/flags`) ?? '0') & 1) === 1;
+const cron = () => trySh(DUT, 'cat /etc/crontabs/root 2>/dev/null; true') ?? '';
+const hhmm = (d: Date) => `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+
+let flux0 = '';
+let cron0 = '';
+test.beforeAll(() => {
+  expect(uciChanges(DUT), 'start clean').toBe('');
+  if (ON_AP) SSID = uciGet(DUT, 'wireless.default_radio0.ssid');
+  flux0 = sh(DUT, 'uci export flux');
+  cron0 = cron();
+  expect(ifUp(), `${IF} up at the start`).toBe(true);
+});
+test.afterAll(() => {
+  if (sh(DUT, 'uci export flux') !== flux0) {
+    console.log('W6 afterAll: restoring flux + crontab, bringing the SSID back');
+    sh(DUT, `uci import flux <<'EOF'\n${flux0}\nEOF\nuci commit flux; true`);
+  }
+  if (cron() !== cron0) sh(DUT, `printf '%s' '${cron0.replace(/'/g, "'\\''")}' > /etc/crontabs/root; /etc/init.d/cron restart; true`);
+  if (!ifUp()) sh(DUT, `ip link set ${IF} up; rm -f /tmp/flux-wifisched.state; true`);
+});
+
+test(`@mutate @w6 ${rowId('W6')} Wi-Fi Schedule: quiet hours now → runner takes the SSID down; removed → back up; byte-exact`, async ({ page }) => {
+  test.setTimeout(600_000);
+  // The router keeps UTC (no zone set in the lab); its local time is what the runner compares.
+  const tz = sh(DUT, 'date +%z').trim();
+  expect(tz, 'router clock in UTC (window math below)').toBe('+0000');
+  const now = new Date(Number(sh(DUT, 'date +%s')) * 1000);
+  const from = hhmm(new Date(now.getTime() - 60_000));
+  const to = hhmm(new Date(now.getTime() + 8 * 60_000));
+  await signIn(page, DUT);
+  await openRoute(page, 'wifischedule');
+  await main(page).getByRole('button', { name: 'Add schedule' }).click();
+  const picker = main(page).locator('details.ws-multi summary, details summary').filter({ hasText: new RegExp(`FluxHIL|network|${SSID.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) }).first();
+  if ((await picker.innerText()).trim() !== SSID) {
+    await picker.click();
+    for (const cb of await main(page).locator('.ws-multi-opt input').all()) await cb.uncheck({ force: true }).catch(() => {});
+    await main(page).getByRole('checkbox', { name: SSID, exact: true }).check({ force: true });
+  }
+  await expect(picker).toHaveText(SSID);
+  // Only a Gateway with Adopted APs offers the mirror option.
+  if (!ON_AP && gwHasAdoptedAp()) await main(page).getByRole('checkbox', { name: 'Also on adopted access points' }).uncheck({ force: true });
+  await main(page).getByRole('button', { name: 'Every day' }).click();
+  await main(page).getByLabel('Off at').fill(from);
+  await main(page).getByLabel('Back on at').fill(to);
+  await main(page).getByRole('button', { name: 'Save', exact: true }).click();
+  await clickIfShown(page.getByRole('dialog').getByRole('button', { name: 'Save schedule' }), 5000);
+  await expect(page.locator('.toast').filter({ hasText: 'Wi-Fi schedule saved.' }).first()).toBeVisible({ timeout: 60_000 });
+  expect(uciChanges(DUT), 'nothing staged').toBe('');
+
+  const sec = sh(DUT, 'uci show flux | grep "=wifisched$" | cut -d= -f1').trim();
+  console.log(`W6 window ${from}–${to} UTC; uci: ${sh(DUT, `uci show ${sec}`).replace(/\n/g, ' | ')}`);
+  expect(sh(DUT, `uci show ${sec}`)).toContain(SSID);
+  expect(cron(), 'runner scheduled every minute').toMatch(/^\* \* \* \* \* .*# flux-wifisched$/m);
+
+  expect(await waitFor(() => !ifUp(), 150_000, 5000), `${IF} taken down by the runner`).toBe(true);
+  expect(sh(DUT, 'cat /tmp/flux-wifisched.state'), 'runner state records it').toContain(IF);
+  await page.reload();
+  await expect(main(page).getByText('Off now').first()).toBeVisible({ timeout: 30_000 });
+
+  // Remove: the SSID comes back within a minute and the runner removes its cron line.
+  await main(page).getByRole('button', { name: 'Remove', exact: true }).first().click();
+  await page.getByRole('dialog', { name: 'Remove Wi-Fi schedule?' }).getByRole('button', { name: 'Remove' }).click();
+  await expect(page.locator('.toast').filter({ hasText: 'Wi-Fi schedule removed.' }).first()).toBeVisible({ timeout: 60_000 });
+  expect(await waitFor(() => ifUp(), 150_000, 5000), `${IF} up again`).toBe(true);
+  expect(await waitFor(() => !/flux-wifisched/.test(cron()), 150_000, 5000), 'cron line removed by the runner').toBe(true);
+  expect(cron(), 'crontab as before').toBe(cron0);
+  expect(sh(DUT, 'uci export flux'), 'flux byte-exact').toBe(flux0);
+});

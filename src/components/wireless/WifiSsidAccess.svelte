@@ -55,6 +55,12 @@
         'Smoother handoff across multiple APs with the same SSID.'
       )}
     />
+    <small
+      >{tr(
+        'wifiSsidAccess.meshSeamlessRoamingRelation',
+        'Mesh Wi-Fi → Seamless roaming turns this on for all main Wi-Fi networks, plus 802.11k/v and steering.'
+      )}</small
+    >
   </div>
   <div class="ctl">
     <label class="toggle">
@@ -66,15 +72,11 @@
 <div class="form-row">
   <div class="lbl">
     {tr('wifiSsidAccess.wmmWiFiQos', 'WMM / Wi-Fi QoS')}<Help
-      text={tr('wifiSsidAccess.requiredFor80211nAc', 'Required for 802.11n/ac/ax/be speeds.')}
+      text={tr('wifiSsidAccess.wmmAlwaysOn', 'Always on: OpenWrt runs WMM on every access point, as 802.11n/ac/ax/be speeds require it.')}
     />
   </div>
-  <div class="ctl">
-    <label class="toggle">
-      <input type="checkbox" bind:checked={s.wmm} disabled={locked} /><span class="track"></span><span class="knob"
-      ></span>
-    </label>
-  </div>
+  <!-- HW-27: read-only; OpenWrt 25.12 (wifi/ap.uc) always runs WMM and ignores the `wmm` option. -->
+  <div class="ctl"><span class="statechip st-ok">{tr('common.on', 'On')}</span></div>
 </div>
 <div class="form-row">
   <div class="lbl">

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tabStrip } from '../lib/tabStrip';
   import { tr } from '../lib/i18n';
   import { DEFAULT_NETMASK } from '../lib/defaults';
   import { pageMeta } from '../lib/stores';
@@ -18,8 +19,12 @@
     step2Problem,
     step3Problem,
     wizardHostProblem,
-    wizardLuciRows
+    wizardLuciRows,
+    wizardWifiRadios,
+    initialWifiPick,
+    wizardScope
   } from '../lib/setupWizardView';
+  import { isAdoptedAp, meshMembership, refreshMeshMembership } from '../lib/meshMembership';
   import { finishWizardRun } from '../lib/setupWizardRun';
   import { toast } from '../lib/toast';
   import { errorText } from '../lib/errors';
@@ -58,12 +63,27 @@
   let wifiEnc = $state('sae-mixed');
   let wifiKey = $state('');
 
-  const selectedRadios = $derived(radios.filter((x) => selectedRadioIds.includes(x.id)));
+  // HW-16: only networks that are on; the wizard does not turn Wi-Fi on.
+  const wifiRadios = $derived(wizardWifiRadios(radios));
+  const selectedRadios = $derived(wifiRadios.filter((x) => selectedRadioIds.includes(x.id)));
+  const scope = $derived(wizardScope(Boolean(wan.wanDisabled), $isAdoptedAp, wifiRadios.length, radios.length));
+  /** The values the form was filled with, so a band switch can refill an untouched form (HW-15). */
+  let prefill = { ssid: '', key: '', enc: '' };
+  function fillFrom(r: WifiRadio | undefined) {
+    const p = r?.ssids[0];
+    if (!p) return;
+    ssid = p.ssid || ssid;
+    wifiKey = p.key;
+    if (p.encryption && p.encryption !== 'none') wifiEnc = p.encryption;
+    prefill = { ssid, key: wifiKey, enc: wifiEnc };
+  }
   const selectedBandScope = $derived(bandScope(selectedRadios));
   const encOptions = $derived(bandEncOptions(selectedBandScope, wifiEnc));
 
   function setBandIds(ids: string[]) {
+    const untouched = ssid === prefill.ssid && wifiKey === prefill.key && wifiEnc === prefill.enc;
     selectedRadioIds = ids;
+    if (ids.length === 1 && untouched) fillFrom(wifiRadios.find((x) => x.id === ids[0]));
     wifiEnc = encForSelection(
       radios.filter((x) => ids.includes(x.id)),
       wifiEnc
@@ -78,7 +98,8 @@
         loadSystem(),
         loadTimezones().catch(() => TIMEZONES),
         loadWan(),
-        loadWireless()
+        loadWireless(),
+        refreshMeshMembership(true)
       ]);
       timezones = tzs;
       if (sys) {
@@ -90,13 +111,12 @@
       }
       if (w) wan = w;
       radios = r;
-      selectedRadioIds = r.map((x) => x.id);
+      const on = wizardWifiRadios(r);
+      selectedRadioIds = initialWifiPick(on);
       country = r.find((x) => x.country)?.country || '';
       const countryDev = r[0]?.ssids?.[0]?.ifname || r[0]?.id || '';
       countries = await loadCountryList(countryDev).catch(() => []);
-      if (r[0]?.ssid) ssid = r[0].ssid;
-      if (r[0]?.key) wifiKey = r[0].key;
-      if (r[0]?.encryption && r[0].encryption !== 'none') wifiEnc = r[0].encryption;
+      fillFrom(on[0]);
     } catch (e) {
       loadError = tr('setupWizard.couldNotReadTheRouter', 'Could not read the router\'s current settings: {v}', { v: errorText(e, tr('setupWizard.noAnswer', 'no answer')) });
     } finally {
@@ -135,7 +155,8 @@
         wifiEnc,
         wifiKey,
         country,
-        newPass
+        newPass,
+        scope
       });
     } finally {
       busy = false;
@@ -156,7 +177,7 @@
 {:else if loadError}
   <div class="panel" style="max-width:720px"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit-text);margin:0 0 14px">{loadError}</p><button class="btn primary" onclick={() => void init()}>{tr('common.retry', 'Retry')}</button></div></div>
 {:else}
-<div class="seg" style="margin-bottom:18px">
+<div class="seg" use:tabStrip style="margin-bottom:18px">
   <button class:active={step === 1} onclick={() => (step = 1)}>{tr('setupWizard.1RouterPassword', '1. Router & Password')}</button>
   <button class:active={step === 2} onclick={() => (step = 2)}>{tr('setupWizard.2Internet', '2. Internet')}</button>
   <button class:active={step === 3} onclick={() => (step = 3)}>{tr('setupWizard.3WiFi', '3. Wi-Fi')}</button>
@@ -173,15 +194,24 @@
         {timezones}
         bind:country
         {countries}
+        countryFromGateway={scope.wifi === 'gateway'}
         bind:newPass
         bind:newPass2
         onNext={() => advance(step1Problem(hostname, newPass, newPass2), 2)}
       />
     {:else if step === 2}
-      <WizStepInternet bind:wan onBack={() => (step = 1)} onNext={() => advance(step2Problem(wan), 3)} />
+      <WizStepInternet
+        bind:wan
+        fromLan={!scope.internet}
+        gatewayIp={$meshMembership.gatewayIp}
+        onBack={() => (step = 1)}
+        onNext={() => advance(scope.internet ? step2Problem(wan) : '', 3)}
+      />
     {:else if step === 3}
       <WizStepWifi
-        {radios}
+        radios={wifiRadios}
+        mode={scope.wifi}
+        gatewayIp={$meshMembership.gatewayIp}
         {selectedRadioIds}
         {selectedRadios}
         scope={selectedBandScope}
@@ -192,7 +222,7 @@
         {setBandIds}
         onBack={() => (step = 2)}
         onNext={() =>
-          advance(step3Problem(radios.length, selectedRadios.length, ssid, wifiEnc, wifiKey, selectedBandScope), 4)}
+          advance(scope.wifi === 'own' ? step3Problem(wifiRadios.length, selectedRadios.length, ssid, wifiEnc, wifiKey, selectedBandScope) : '', 4)}
       />
     {:else}
       <WizSummary
@@ -200,7 +230,9 @@
         {zonename}
         countryText={countryLabel(countries, country)}
         proto={wan.proto}
-        hasRadios={radios.length > 0}
+        fromLan={!scope.internet}
+        wifiMode={scope.wifi}
+        hasRadios={wifiRadios.length > 0}
         {selectedRadios}
         {ssid}
         {wifiKey}

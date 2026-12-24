@@ -268,9 +268,10 @@ async function stageOptionalWifiSync(
     if (fastRoaming) {
       vals.mobility_domain = ap.mobilityDomain || DEFAULT_MOBILITY_DOMAIN;
       vals.ft_over_ds = '0';
-      vals.ft_psk_generate_local = '1';
     }
     await client.uciSet('wireless', ap.ifaceId, vals);
+    // U-FT-KEYHOLDER: OpenWrt picks it per security type (see wireless.ts FT_KEY_LOCAL); an old '1' is removed.
+    if (fastRoaming) await client.uciDelete('wireless', ap.ifaceId, 'ft_psk_generate_local'); // absent = fine (ignoreMissing)
     if (clearKey) await client.uciDelete('wireless', ap.ifaceId, 'key');
   }
 }
@@ -409,7 +410,9 @@ export async function applyWirelessWds(opts: WirelessWdsOpts): Promise<void> {
     await uciSet('wireless', st.staUplink.sectionId, staCfg);
     if (!opts.uplink.locked) await uciDelete('wireless', st.staUplink.sectionId, 'key');
   } else {
-    await uciAdd('wireless', 'wifi-iface', nextWifiName(wifiAll), staCfg);
+    // HW-55: a new station is on without disabled='0' (kept above: it turns an existing one back on).
+    const { disabled: _on, ...newSta } = staCfg;
+    await uciAdd('wireless', 'wifi-iface', nextWifiName(wifiAll), newSta);
   }
 
   const expectIpChange = opts.lanProto === 'dhcp' || opts.lanProto !== st.lanProto || opts.lanIp.trim() !== st.lanIp;
@@ -428,13 +431,113 @@ export function defaultRouterRestoreIp(state: Pick<ApState, 'lanIp' | 'lanGatewa
     : (isIpv4(state.lanGateway) ? state.lanGateway.trim() : DEFAULT_LAN_IP);
 }
 
-/** Restore standard Main Router Mode (WAN enabled, LAN DHCP + Gateway + Firewall active). Returns warnings for services that did not start. */
+/** The services Gateway mode needs. */
+export const ROUTER_SERVICES = ['firewall', 'odhcpd', 'dnsmasq'] as const;
+export type RouterService = (typeof ROUTER_SERVICES)[number];
+
+/** A router service as it was before Gateway mode; null where `rc list` did not say. */
+export interface RouterSvcPrior {
+  name: RouterService;
+  /** Starts at boot. */
+  enabled: boolean | null;
+  /** Doing its job now. */
+  active: boolean | null;
+}
+
+/**
+ * Boot and run state of the Gateway services from `rc list` (the call Services and loadApState
+ * use). fw4 `firewall` is set-up-and-exit, so rc never reports it running (see
+ * services.serviceBootState): its boot state stands in for "active".
+ */
+export async function readRouterServicePrior(client: UbusClient = defaultUbusClient): Promise<RouterSvcPrior[]> {
+  const rc = await callChecked(RcList, 'rc', 'list', {}, { retries: 0 }, client).catch(() => null);
+  return ROUTER_SERVICES.map((name) => {
+    const info = rc?.[name];
+    const enabled = typeof info?.enabled === 'boolean' ? info.enabled : null;
+    const running = typeof info?.running === 'boolean' ? info.running : null;
+    return { name, enabled, active: name === 'firewall' ? enabled : running };
+  });
+}
+
+/** Services Gateway mode must still enable at boot once the user keeps it. */
+export function servicesToEnable(prior: readonly RouterSvcPrior[]): RouterService[] {
+  return prior.filter((p) => p.enabled !== true).map((p) => p.name);
+}
+
+/** `gw_svc` hand-off query (Keep on the new address): only known service names survive. */
+export function gwSvcFromQuery(value: string | null): RouterService[] {
+  const known = new Set<string>(ROUTER_SERVICES);
+  return [...new Set((value ?? '').split(',').filter((x) => known.has(x)))] as RouterService[];
+}
+
+const svcWarning = (service: string, action: string, e: unknown) =>
+  t('ap.serviceFailed', { service, action, error: (e as Error)?.message || 'no answer' }, 'Could not {action} {service}: {error}');
+
+/**
+ * HW-54, on Keep: enable at boot the Gateway services that were not (applyRouterMode only starts
+ * them, because rpcd's rollback restores UCI, not the boot state). Returns failures, never silent.
+ */
+export async function finalizeRouterServices(
+  names: readonly RouterService[],
+  client: UbusClient = defaultUbusClient
+): Promise<string[]> {
+  const warnings: string[] = [];
+  for (const svc of names) {
+    await runServiceAction(svc, 'enable', client).catch((e) => warnings.push(svcWarning(svc, 'enable', e)));
+  }
+  return warnings;
+}
+
+/**
+ * HW-54, on Revert / timeout: stop what applyRouterMode started that was not running before; boot
+ * state was never changed. Only when the router really went back (its DHCP or WAN is off again):
+ * a page left behind at the old address also reaches here after a Keep on the new one.
+ */
+export async function revertRouterServices(
+  state: Pick<ApState, 'lanDhcpOff' | 'wanDisabled'>,
+  prior: readonly RouterSvcPrior[],
+  client: UbusClient = defaultUbusClient
+): Promise<string[]> {
+  const stop = prior.filter((p) => p.active === false).map((p) => p.name);
+  const unknown = prior.filter((p) => p.active === null).map((p) => p.name);
+  const warnings = unknown.map((svc) =>
+    tr('ap.serviceUnknownBefore', 'Could not tell whether {service} was running before; check it under Services.', {
+      service: svc
+    })
+  );
+  if (!stop.length) return warnings;
+  const [dhcp, net] = await Promise.all([
+    getUciConfig('dhcp', client).catch(() => null),
+    getUciConfig('network', client).catch(() => null)
+  ]);
+  const rolledBack =
+    (state.lanDhcpOff && text(dhcp?.lan?.ignore) === '1') || (state.wanDisabled && text(net?.wan?.disabled) === '1');
+  if (!rolledBack) {
+    // Unreadable, or Gateway mode is in place (kept elsewhere): leave the services running.
+    if (!dhcp || !net) {
+      for (const svc of stop) warnings.push(svcWarning(svc, 'stop', new Error(tr('ap.routerNotRead', 'the router could not be read'))));
+    }
+    return warnings;
+  }
+  for (const svc of stop) {
+    await runServiceAction(svc, 'stop', client).catch((e) => warnings.push(svcWarning(svc, 'stop', e)));
+  }
+  return warnings;
+}
+
+/**
+ * Restore standard Main Router Mode (WAN enabled, LAN DHCP + Gateway + Firewall active). HW-54:
+ * services are only started here (Gateway mode works during the confirm window); enabling them at
+ * boot waits for Keep (finalizeRouterServices), and Revert stops them again (revertRouterServices).
+ * Returns warnings for services that did not start and the state before, for those two steps.
+ */
 export async function applyRouterMode(
   state: ApState,
   lanIp: string,
   lanNetmask: string,
   client: UbusClient = defaultUbusClient
-): Promise<string[]> {
+): Promise<{ warnings: string[]; prior: RouterSvcPrior[] }> {
+  const prior = await readRouterServicePrior(client);
   const netAll = await getUciConfig('network', client);
   // Keep a CIDR address list as a list (C-09); saveLan uses the same helper.
   const w = lanAddressWrite(netAll.lan, lanIp, lanNetmask);
@@ -461,14 +564,11 @@ export async function applyRouterMode(
   }
 
   const warnings: string[] = [];
-  for (const svc of ['firewall', 'odhcpd', 'dnsmasq'] as const) {
-    for (const action of ['enable', 'start'] as const) {
-      await runServiceAction(svc, action, client).catch((e) => {
-        warnings.push(t('ap.serviceFailed', { service: svc, action, error: (e as Error)?.message || 'no answer' }, 'Could not {action} {service}: {error}'));
-      });
-    }
+  for (const p of prior) {
+    if (p.active === true) continue; // already doing its job: left alone
+    await runServiceAction(p.name, 'start', client).catch((e) => warnings.push(svcWarning(p.name, 'start', e)));
   }
   const expectIpChange = state.lanProto === 'dhcp' || lanIp.trim() !== state.lanIp;
   await client.uciApplyRollback(90, expectIpChange);
-  return warnings;
+  return { warnings, prior };
 }

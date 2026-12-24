@@ -23,7 +23,12 @@
       {#each forwards as f (f.id)}
         <span class="chip">
           {f.src} → {f.dest}
-          {#if !$session.readOnly}<button class="chip-x" type="button" onclick={() => onDelete(f.id)}>✕</button>{/if}
+          {#if !$session.readOnly}<button
+              class="chip-x"
+              type="button"
+              aria-label={tr('fwForwarding.removeForwarding', 'Remove forwarding {src} → {dest}', { src: f.src, dest: f.dest })}
+              onclick={() => onDelete(f.id)}>✕</button
+            >{/if}
         </span>
       {/each}
       {#if !forwards.length}<span class="hint">{tr('fwForwarding.noZoneForwardingsConfigured', 'No zone forwardings configured.')}</span>{/if}

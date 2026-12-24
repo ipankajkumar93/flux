@@ -6,6 +6,7 @@ import { applyWithVerifiedConfirm } from './confirm';
 import { resolveWanSection } from './wan';
 import { isNotPresent } from './errors';
 import { getUciConfig, readFileText, uciStr, type UciSection } from './schemas';
+import { statExists } from './capabilities';
 
 export interface UpnpLease {
   proto: string;
@@ -32,8 +33,17 @@ function findCfg(values: Record<string, UciSection>): { id: string; s: UciSectio
   return null;
 }
 
+/**
+ * HW-37 (VERIFIED 25.12.7): /var is a symlink to /tmp and rpcd checks file ACLs against the resolved
+ * path, so a read of /var/run/miniupnpd.leases is refused even when that path is granted. Read the
+ * /tmp form (granted in flux.json).
+ */
+export function canonicalLeasePath(path: string): string {
+  return path.startsWith('/var/') ? `/tmp/${path.slice(5)}` : path;
+}
+
 async function readLeases(leasePath = '/var/run/miniupnpd.leases'): Promise<UpnpLease[]> {
-  for (const path of [leasePath, '/tmp/upnp.leases']) {
+  for (const path of [...new Set([canonicalLeasePath(leasePath), '/tmp/upnp.leases'])]) {
     try {
       const text = await readFileText(path);
       const out: UpnpLease[] = [];
@@ -50,9 +60,15 @@ async function readLeases(leasePath = '/var/run/miniupnpd.leases'): Promise<Upnp
   return [];
 }
 
+/** HW-37b: shipped by miniupnpd-nftables and removed with it (VERIFIED `apk info -L`); apk keeps a changed /etc/config/upnpd. */
+export const UPNP_DAEMON = '/usr/sbin/miniupnpd';
+const NOT_INSTALLED: UpnpState = { installed: false, id: 'config', enabled: false, secure: true, leases: [] };
+
 export async function loadUpnp(): Promise<UpnpState> {
   try {
-    const g = findCfg(await getUciConfig('upnpd'));
+    const values = await getUciConfig('upnpd');
+    if (!(await statExists([UPNP_DAEMON]))) return { ...NOT_INSTALLED, leases: [] }; // leftover config only
+    const g = findCfg(values);
     if (!g) return { installed: true, id: 'config', enabled: false, secure: true, leases: [] };
     const enabled = truthy(g.s.enabled) || truthy(g.s.enable_upnp);
     const leases = enabled ? await readLeases(uciStr(g.s, 'upnp_lease_file') || '/var/run/miniupnpd.leases') : [];
@@ -65,7 +81,7 @@ export async function loadUpnp(): Promise<UpnpState> {
     };
   } catch (e) {
     if (!isNotPresent(e)) throw e; // a failed read is an error (Retry), not "not installed" (U-X5)
-    return { installed: false, id: 'config', enabled: false, secure: true, leases: [] };
+    return { ...NOT_INSTALLED, leases: [] };
   }
 }
 

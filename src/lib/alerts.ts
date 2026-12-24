@@ -5,6 +5,7 @@ import { tr } from './i18n';
 import { call, defaultUbusClient, type UbusClient } from './ubus';
 import { getUciConfig, noUciIfMissing } from './schemas';
 import { syncAlertsMeshCron } from './alertsCron';
+import type { MeshMembership } from './meshMembership';
 
 export interface AlertSettings {
   enabled: boolean;
@@ -95,6 +96,20 @@ export function parseAlertSettings(flux: Record<string, Record<string, unknown>>
   };
 }
 
+/** flux.monitor.probe_enabled: the active connectivity probe (Speed & Uptime) runs from cron when '1'. */
+export function parseProbeEnabled(flux: Record<string, Record<string, unknown>>): boolean {
+  return flux.monitor?.probe_enabled === '1';
+}
+
+/**
+ * HW-51: an access point (Adopted or Monitored AP) has no WAN-role interface, so its
+ * "Internet goes down or comes back" alert comes only from the active connectivity probe.
+ * True when that alert cannot fire here because the probe is off (not while membership is unknown).
+ */
+export function wanAlertNeedsProbe(m: Pick<MeshMembership, 'role' | 'loaded'>, probeEnabled: boolean): boolean {
+  return m.loaded && m.role === 'agent' && !probeEnabled;
+}
+
 interface ChannelReply {
   ok?: boolean;
   error?: string;
@@ -135,13 +150,13 @@ export function alertErrorText(code: string | undefined): string {
 
 export async function loadAlerts(
   client: UbusClient = defaultUbusClient
-): Promise<{ settings: AlertSettings; channels: AlertChannels }> {
+): Promise<{ settings: AlertSettings; channels: AlertChannels; probeEnabled: boolean }> {
   const [flux, sec] = await Promise.all([
     getUciConfig('flux', client).catch(noUciIfMissing),
     client.call<ChannelReply>('flux.alerts', 'get', {})
   ]);
   if (!sec?.ok) throw new Error(alertErrorText(sec?.error));
-  return { settings: parseAlertSettings(flux), channels: channelsOf(sec) };
+  return { settings: parseAlertSettings(flux), channels: channelsOf(sec), probeEnabled: parseProbeEnabled(flux) };
 }
 
 export async function saveAlerts(

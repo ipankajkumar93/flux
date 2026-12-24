@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tabStrip } from '../lib/tabStrip';
   // Access Map (TO_DO item 9): read-only map + router-stored zone purposes & rollback-protected fixes (U-TD9c).
   import { onMount, tick } from 'svelte';
   import { tr } from '../lib/i18n';
@@ -159,7 +160,7 @@
   </div>
 
   <div bind:this={detailEl} class="am-detail">
-    <div class="seg" role="tablist" aria-label={tr('accessmap.zonePicker', 'Network zone')}>
+    <div class="seg" use:tabStrip role="tablist" aria-label={tr('accessmap.zonePicker', 'Network zone')}>
       {#each map.zones as z (z.name)}
         <button
           type="button"

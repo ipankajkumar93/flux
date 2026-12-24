@@ -3,14 +3,17 @@
   // WireGuard server: create wizard, each server interface with its peers, add-device form.
   import { WG_DEFAULT_PEER_IP } from '../../lib/defaults';
   import { session } from '../../lib/stores';
-  import { deletePeer, setWgEnabled, type WgIface } from '../../lib/vpn';
-  import { peerSummary } from '../../lib/vpnView';
+  import { WG_PACKAGE, deletePeer, setWgEnabled, type WgIface, type WgSupport } from '../../lib/vpn';
+  import { peerSummary, wgIfaceState } from '../../lib/vpnView';
+  import NotInstalled from '../NotInstalled.svelte';
   import Help from '../Help.svelte';
   import Icon from '../Icon.svelte';
   import TagInput from '../TagInput.svelte';
 
   interface Props {
     serverWg: WgIface[];
+    /** WireGuard installed and loaded by netifd (HW-33/HW-34). */
+    wgSupport: WgSupport;
     busy: boolean;
     srvSubnet: string;
     srvPort: string;
@@ -22,9 +25,11 @@
     onCreate: () => void;
     onStartAdd: (w: WgIface) => void;
     onAddPeer: (w: WgIface) => void;
+    onRemoveServer: (w: WgIface) => void;
   }
   let {
     serverWg,
+    wgSupport,
     busy,
     srvSubnet = $bindable(),
     srvPort = $bindable(),
@@ -35,11 +40,18 @@
     run,
     onCreate,
     onStartAdd,
-    onAddPeer
+    onAddPeer,
+    onRemoveServer
   }: Props = $props();
 </script>
 
-{#if !serverWg.length && !$session.readOnly}
+{#if !serverWg.length && wgSupport === 'missing'}
+  <NotInstalled
+    feature={tr('vpn.wireguard', 'WireGuard')}
+    pkg={WG_PACKAGE}
+    then={tr('vpnServerWg.thenComeBackToCreate', 'then come back here to create the server.')}
+  />
+{:else if !serverWg.length && wgSupport === 'ready' && !$session.readOnly}
   <div class="panel" style="max-width:780px">
     <div class="panel-h"><h2>{tr('vpnServerWg.createWireguardServer2', 'Create WireGuard Server')}</h2></div>
     <div class="panel-b">
@@ -63,13 +75,15 @@
   </div>
 {/if}
 {#each serverWg as w, wi (wi)}
+  {@const st = wgIfaceState(w, wgSupport)}
   <div class="panel" style="max-width:780px;margin-bottom:16px">
     <div class="panel-h">
       <h2>{w.name}</h2>
-      <span class="statechip {w.disabled ? 'st-paused' : 'st-ok'}">{w.disabled ? tr('common.disabled', 'Disabled') : tr('common.active', 'Active')}</span>
+      <span class="statechip {st.cls}">{st.label}</span>
       <span class="sub">{tr('vpnServerWg.udp', '{v} · udp/{v2}', { v: w.addresses.join(', ') || 'no address', v2: w.listenPort || '?' })}</span>
     </div>
     <div class="panel-b">
+      {#if st.reason}<p class="hint wg-reason" role="status">{st.reason}</p>{/if}
       <div class="form-row">
         <div class="lbl">{tr('vpnServerWg.enabled', 'Enabled')}</div>
         <div class="ctl">
@@ -132,9 +146,14 @@
         </div>
       {:else if !$session.readOnly}
         <div class="form-actions">
-          <button class="btn primary" onclick={() => onStartAdd(w)}>{tr('vpnServerWg.addDevice', '+ Add device')}</button>
+          <button class="btn danger" onclick={() => onRemoveServer(w)} disabled={busy}>{tr('vpnServerWg.removeServer', 'Remove server')}</button>
+          {#if wgSupport === 'ready'}<button class="btn primary" onclick={() => onStartAdd(w)}>{tr('vpnServerWg.addDevice', '+ Add device')}</button>{/if}
         </div>
       {/if}
     </div>
   </div>
 {/each}
+
+<style>
+  .wg-reason{margin:0 0 12px;color:var(--warn-text)}
+</style>

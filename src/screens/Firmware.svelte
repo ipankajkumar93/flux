@@ -70,7 +70,11 @@
       sizeStr = formatBytes(up.size || file.size);
       const t = await testFirmware();
       if (t.code === 0) { stage = 'ready'; validMsg = 'Image looks valid for this device.'; }
-      else { stage = 'invalid'; validMsg = (t.stderr || t.stdout || 'The router rejected this image.').trim(); }
+      else {
+        stage = 'invalid';
+        validMsg = (t.stderr || t.stdout || 'The router rejected this image.').trim();
+        await cleanFirmware(); // a refused image is of no use; do not leave it in the router's RAM (HW-48)
+      }
     } catch (e) {
       stage = 'invalid';
       validMsg = errorText(e, '') === 'cgi-io missing'

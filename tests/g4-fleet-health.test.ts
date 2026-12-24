@@ -130,7 +130,7 @@ test('C-59 meshSync: removal reports failure when the Gateway could not drop the
   });
   resetAllBeaconSessions();
   try {
-    const res = await removeBeaconFromNetwork({ ip: '192.168.1.99', name: 'office', verifyLeaveMs: 0 });
+    const res = await removeBeaconFromNetwork({ ip: '192.168.1.99', name: 'office', verifyLeaveMs: 0, online: false });
     assert.equal(res.gatewayRemoved, false);
     assert.match(res.message, /Could not remove|could not be removed/);
     assert.doesNotMatch(res.message, /^Removed|^Dropped/);

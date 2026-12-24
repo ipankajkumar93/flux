@@ -19,10 +19,17 @@ export async function firmwareInfo(): Promise<FwInfo> {
 
 export interface UploadResult { size: number; checksum: string; sha256sum?: string }
 
+/**
+ * Where rpcd's rpc-sys upgrade_test / upgrade_start / upgrade_clean look (rpcsys.so, same as LuCI).
+ * HW-48 (VERIFIED 25.12.7): Flux uploaded to /tmp/firmware.img, so every check ran on a missing file
+ * ("Image metadata not present"), Flash was never possible and the upload stayed in RAM.
+ */
+export const FIRMWARE_PATH = '/tmp/firmware.bin';
+
 export async function uploadFirmware(file: File): Promise<UploadResult> {
   const fd = new FormData();
   fd.append('sessionid', getSession());
-  fd.append('filename', '/tmp/firmware.img');
+  fd.append('filename', FIRMWARE_PATH);
   fd.append('filemode', '600');
   fd.append('filedata', file, file.name);
   const res = await fetch('/cgi-bin/cgi-upload', { method: 'POST', body: fd });

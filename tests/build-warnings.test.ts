@@ -22,7 +22,7 @@ test('INEFFECTIVE_DYNAMIC_IMPORT stops the build; other warnings reach the defau
 test('vite.config wires the hook, and Shell imports apMode statically', () => {
   assert.match(readFileSync('vite.config.ts', 'utf8'), /rolldownOptions:\s*\{\s*onwarn:\s*onBuildWarning\s*\}/);
   const shell = readFileSync('src/components/Shell.svelte', 'utf8');
-  assert.match(shell, /import \{ finalizeApServices \} from '\.\.\/lib\/apMode';/);
+  assert.match(shell, /import \{ finalizeApServices, [^}]*\} from '\.\.\/lib\/apMode';/);
   assert.doesNotMatch(shell, /import\(\s*['"]\.\.\/lib\/apMode['"]\s*\)/);
 });
 

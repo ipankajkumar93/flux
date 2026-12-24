@@ -491,7 +491,10 @@ function extractDnsmasqDomain(dhcpValues: Record<string, UciSection> | null): st
   return 'lan';
 }
 
-export async function getClients(client: UbusClient = defaultUbusClient): Promise<Client[]> {
+export async function getClients(
+  client: UbusClient = defaultUbusClient,
+  opts: { includeUnaddressedWifi?: boolean } = {}
+): Promise<Client[]> {
   const reqs: BatchReq[] = [
     { object: 'luci-rpc', method: 'getHostHints' },
     { object: 'luci-rpc', method: 'getDHCPLeases' },
@@ -552,7 +555,8 @@ export async function getClients(client: UbusClient = defaultUbusClient): Promis
     arpOk: arp.ok,
     kernelClients,
     localDomain: extractDnsmasqDomain(dhcpValues),
-    scope
+    scope,
+    includeUnaddressedWifi: opts.includeUnaddressedWifi === true
   });
 }
 

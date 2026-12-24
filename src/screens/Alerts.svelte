@@ -5,7 +5,8 @@
   import { tr } from '../lib/i18n';
   import { pageMeta, session } from '../lib/stores';
   import { errorText } from '../lib/errors';
-  import { loadAlerts, type AlertChannels, type AlertSettings } from '../lib/alerts';
+  import { loadAlerts, wanAlertNeedsProbe, type AlertChannels, type AlertSettings } from '../lib/alerts';
+  import { meshMembership } from '../lib/meshMembership';
   import AlertEventsCard from '../components/alerts/AlertEventsCard.svelte';
   import AlertNtfyCard from '../components/alerts/AlertNtfyCard.svelte';
   import AlertTelegramCard from '../components/alerts/AlertTelegramCard.svelte';
@@ -16,6 +17,7 @@
   let error = $state('');
   let settings = $state<AlertSettings | null>(null);
   let channels = $state<AlertChannels | null>(null);
+  let probeEnabled = $state(false);
   /** Bumped after a load or save so the events card restarts from the saved values. */
   let rev = $state(0);
 
@@ -26,6 +28,7 @@
       const r = await loadAlerts();
       settings = r.settings;
       channels = r.channels;
+      probeEnabled = r.probeEnabled;
       rev++;
     } catch (e) {
       error = errorText(e, tr('alerts.loadFailed', 'Could not read the alert settings.'));
@@ -85,6 +88,7 @@
       <AlertEventsCard
         {settings}
         {channels}
+        wanNeedsProbe={wanAlertNeedsProbe($meshMembership, probeEnabled)}
         onSaved={(s, ch) => {
           settings = s;
           channels = ch;

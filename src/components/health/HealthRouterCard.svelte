@@ -83,7 +83,8 @@
     {#if !r.authenticated}
       <p class="hint" style="margin:0">
         {#if authFailMsg}
-          <b style="color:var(--crit-text)">{tr('healthRouterCard.signInFailed', 'Sign in failed:')}</b> {tr('healthRouterCard.couldNotSignInAutomatically', 'Could not sign in automatically (password differs from Gateway). Click')} <b>{tr('healthRouterCard.signIn', 'Sign in ›')}</b> {tr('healthRouterCard.toUnlockThisBeaconAnd', 'to unlock this beacon and return here.')}
+          <!-- The real reason (wrong password, or not yet confirmed for the Gateway password: HIL A9). -->
+          <b style="color:var(--crit-text)">{authFailMsg}</b> {tr('healthRouterCard.clickSignInToUnlock', 'Click')} <b>{tr('healthRouterCard.signIn', 'Sign in ›')}</b> {tr('healthRouterCard.toUnlockThisBeaconAnd', 'to unlock this beacon and return here.')}
         {:else}
           {tr('healthRouterCard.use', 'Use')} <b>{tr('healthRouterCard.signInAll', 'Sign In All')}</b> {tr('healthRouterCard.aboveOrClick', 'above or click')} <b>{tr('healthRouterCard.signIn', 'Sign in ›')}</b> {tr('healthRouterCard.toInspectLocalSecurityConfig', 'to inspect local security & config health for this beacon.')}
         {/if}

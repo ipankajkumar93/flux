@@ -697,7 +697,11 @@ export function buildSegmentWriteOps(
           }
         }
       } else {
-        ops.push({ op: 'add', config: 'wireless', type: 'wifi-iface', name: wName, values: wVals });
+        // HW-55: a new SSID gets only non-default flags (hidden/isolate '0' are the defaults).
+        const addVals = Object.fromEntries(
+          Object.entries(wVals).filter(([k, v]) => !((k === 'hidden' || k === 'isolate') && v === '0'))
+        );
+        ops.push({ op: 'add', config: 'wireless', type: 'wifi-iface', name: wName, values: addVals });
       }
     }
   }

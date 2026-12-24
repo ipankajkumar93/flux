@@ -12,6 +12,8 @@
     timezones: TzEntry[];
     country: string;
     countries: { code: string; name: string }[];
+    /** Adopted AP (HW-16): the country comes with the Gateway's Wi-Fi profile. */
+    countryFromGateway?: boolean;
     newPass: string;
     newPass2: string;
     onNext: () => void;
@@ -23,6 +25,7 @@
     timezones,
     country = $bindable(),
     countries,
+    countryFromGateway = false,
     newPass = $bindable(),
     newPass2 = $bindable(),
     onNext
@@ -53,10 +56,11 @@
 <div class="form-row">
   <div class="lbl">{tr('common.countryRegion', 'Country / region')}<small>{tr('wizStepRouter.setsLegalWiFiChannels', 'Sets legal Wi-Fi channels and transmit power limits')}</small></div>
   <div class="ctl">
-    <select bind:value={country}>
+    <select bind:value={country} disabled={countryFromGateway}>
       <option value="">{tr('common.driverDefault', 'Driver default')}</option>
       {#each countries as c, i (i)}<option value={c.code}>{c.code} — {c.name}</option>{/each}
     </select>
+    {#if countryFromGateway}<span class="hint">{tr('wizStepRouter.countryFromGateway', 'Set on the Gateway')}</span>{/if}
   </div>
 </div>
 <div class="form-row">

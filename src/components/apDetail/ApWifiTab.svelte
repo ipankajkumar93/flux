@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tabStrip } from '../../lib/tabStrip';
   import { tr } from '../../lib/i18n';
   import ApWifiGuest from './ApWifiGuest.svelte';
   import ApWifiIot from './ApWifiIot.svelte';
@@ -43,6 +44,8 @@
   let selectedRadio = $state(0);
   let selectedSsid = $state(0);
   let mainBandMode = $state<number | 'all'>(0);
+  /** Set once the user picks a band tab; until then a Monitored AP with 2+ radios opens on All Bands. */
+  let bandPicked = false;
   let wifiSubTab = $state<'main' | 'guest' | 'iot'>('main');
   let loadingWifi = $state(false);
   let savingWifi = $state(false);
@@ -68,6 +71,8 @@
       selectedSsid = 0;
       if (!isMonitored || loaded.length < 2) {
         mainBandMode = selectedRadio;
+      } else if (!bandPicked) {
+        mainBandMode = 'all';
       } else if (mainBandMode !== 'all') {
         mainBandMode = selectedRadio;
       }
@@ -146,7 +151,7 @@
   </div>
 {:else}
   <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;flex-wrap:wrap">
-    <div class="seg" role="tablist" aria-label={tr('apWifiTab.beaconWiFiCategories', 'Beacon Wi-Fi categories')}>
+    <div class="seg" use:tabStrip role="tablist" aria-label={tr('apWifiTab.beaconWiFiCategories', 'Beacon Wi-Fi categories')}>
       <button type="button" class:active={wifiSubTab === 'main'} onclick={() => (wifiSubTab = 'main')}>
         {tr('apWifiTab.mainWiFi', 'Main Wi-Fi')}
       </button>
@@ -205,13 +210,28 @@
 {:else if !radios.length}
   <p class="hint">{tr('apWifiTab.noWirelessRadiosReportedBy', 'No wireless radios reported by this beacon.')}</p>
 {:else}
-  <div class="seg" role="tablist" aria-label={tr('apWifiTab.wirelessBands', 'Wireless bands')} style="margin-bottom:16px">
+  <div class="seg" use:tabStrip role="tablist" aria-label={tr('apWifiTab.wirelessBands', 'Wireless bands')} style="margin-bottom:16px">
+    <!-- All Bands first and opened by default on a Monitored AP (2026-12-23). -->
+    {#if isMonitored && radios.length > 1}
+      <button
+        type="button"
+        class:active={mainBandMode === 'all'}
+        onclick={() => {
+          mainBandMode = 'all';
+          bandPicked = true;
+          showAddPerBand = false;
+        }}
+      >
+        {tr('apWifiTab.allBands', 'All Bands')}
+      </button>
+    {/if}
     {#each radios as rr, idx (rr.id)}
       <button
         type="button"
         class:active={mainBandMode !== 'all' && selectedRadio === idx}
         onclick={() => {
           mainBandMode = idx;
+          bandPicked = true;
           selectedRadio = idx;
           selectedSsid = 0;
           showAddPerBand = false;
@@ -220,18 +240,6 @@
         {rr.bandLabel}
       </button>
     {/each}
-    {#if isMonitored && radios.length > 1}
-      <button
-        type="button"
-        class:active={mainBandMode === 'all'}
-        onclick={() => {
-          mainBandMode = 'all';
-          showAddPerBand = false;
-        }}
-      >
-        {tr('apWifiTab.allBands', 'All Bands')}
-      </button>
-    {/if}
   </div>
 
   {#if isMonitored && mainBandMode === 'all'}

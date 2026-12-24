@@ -244,6 +244,7 @@ test('C-17 DDNS / Dual WAN report real read errors instead of "not installed"', 
 // C-18: dhcpv6 interfaces offered with family ipv4; track IPs fixed.
 test('C-18 Dual WAN excludes IPv6 interfaces and uses configurable health-check addresses', async () => {
   const router = createMockRouter({
+    stats: { '/usr/sbin/mwan3': { type: 'file' } }, // U-PKG: mwan3 installed
     uci: {
       network: {
         wan: { '.type': 'interface', proto: 'dhcp' },
@@ -293,7 +294,7 @@ test('C-20 service and restart failures come back as warnings', async () => {
     assert.deepEqual(await finalizeApServices(false), []);
     router.handlers['file.exec'] = () => ubusError(6);
     const dw = await saveDualWan('failover', 'wan', 'wanb');
-    assert.match(dw[0]!, /mwan3 did not restart/);
+    assert.match(dw[0]!, /mwan3 did not enable/); // HW-46: enable runs first, and a failure stops there
   } finally {
     router.restore();
   }
@@ -338,6 +339,52 @@ test('C-22 fast roaming reuses the mobility domain a radio already has', async (
       fastRoaming: true
     });
     assert.equal(router.uci.wireless.w0.mobility_domain, 'abcd');
+  } finally {
+    router.restore();
+  }
+});
+
+// HW-25 / HW-26 (approved 2026-12-23, HIL N2): IPv6 off → on and Relay → Server leave the config as it was.
+test('HW-25/HW-26 IPv6 WAN on removes disabled; leaving relay removes the master section it created', async () => {
+  const router = createMockRouter({
+    uci: {
+      network: { wan6: { '.type': 'interface', proto: 'dhcpv6' } },
+      dhcp: { lan: { '.type': 'dhcp', interface: 'lan', ra: 'server', dhcpv6: 'server' } }
+    }
+  });
+  try {
+    const cfg = await loadIpv6();
+    await saveIpv6({ ...cfg, wanEnabled: false });
+    assert.equal(router.uci.network.wan6.disabled, '1');
+    await saveIpv6({ ...cfg, wanEnabled: true });
+    assert.equal('disabled' in router.uci.network.wan6, false, 'HW-25: no disabled 0 left');
+    await saveIpv6({ ...cfg, lanMode: 'relay' });
+    assert.equal(router.uci.dhcp.wan6?.master, '1');
+    await saveIpv6({ ...cfg, lanMode: 'server' });
+    assert.equal(router.uci.dhcp.wan6, undefined, 'HW-26: relay master section removed');
+    assert.equal(router.uci.dhcp.lan.ndp, undefined);
+  } finally {
+    router.restore();
+  }
+});
+
+test('HW-26 a master section holding other settings keeps them; only the relay options go', async () => {
+  const router = createMockRouter({
+    uci: {
+      network: { wan6: { '.type': 'interface', proto: 'dhcpv6' } },
+      dhcp: {
+        lan: { '.type': 'dhcp', interface: 'lan', ra: 'relay', dhcpv6: 'relay', ndp: 'relay' },
+        up6: { '.type': 'dhcp', interface: 'wan6', ignore: '1', master: '1', ra: 'relay', dhcpv6: 'relay', ndp: 'relay', ra_maxinterval: '900' }
+      }
+    }
+  });
+  try {
+    const cfg = await loadIpv6();
+    await saveIpv6({ ...cfg, lanMode: 'server' });
+    assert.deepEqual(
+      Object.fromEntries(Object.entries(router.uci.dhcp.up6!).filter(([k]) => !k.startsWith('.'))),
+      { interface: 'wan6', ignore: '1', ra_maxinterval: '900' }
+    );
   } finally {
     router.restore();
   }

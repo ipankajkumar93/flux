@@ -216,9 +216,7 @@ export async function createGuest(
         ssid,
         encryption,
         ...(clearKey ? {} : { key }),
-        disabled: '0',
-        hidden: '0',
-        wmm: '1',
+        // HW-55: only non-default flags; guests are isolated from each other.
         isolate: '1'
       });
     }

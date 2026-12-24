@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tabStrip } from '../lib/tabStrip';
   import { tr } from '../lib/i18n';
   import { TIMEOUT_MS } from '../lib/defaults';
   import { pageMeta } from '../lib/stores';
@@ -123,7 +124,7 @@
 {#if error}
   <div class="panel"><div class="panel-b" style="color:var(--crit-text)">{error}</div></div>
 {:else}
-  <div class="seg">
+  <div class="seg" use:tabStrip>
     {#each radios as r, ki (ki)}
       <button class:active={selBand === r.band} on:click={() => (selBand = r.band)}>{tr('channelScanner.now', '{bandLabel} (now: {channel})', { bandLabel: r.bandLabel, channel: r.channel })}</button>
     {/each}

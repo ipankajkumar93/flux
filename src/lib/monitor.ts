@@ -480,7 +480,8 @@ export async function runSpeedTest(
     return parsed;
   }
   // Asynchronous background worker polling (prevents rpcd 30s timeout on slow/unreachable servers)
-  const deadline = Date.now() + 65_000;
+  // netperf may try 4 servers at up to 20 s each on the router (HW-45).
+  const deadline = Date.now() + 100_000;
   while (Date.now() < deadline) {
     await new Promise((res) => setTimeout(res, POLL_MS.speedJob));
     const job = await getSpeedJob();

@@ -102,11 +102,11 @@ const MOCK_UCI: Record<string, Record<string, MockSection>> = {
   },
   wireless: {
     radio0: { '.type': 'wifi-device', band: '5g', channel: '36', htmode: 'HE80', country: 'US' },
-    default_radio0: { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'lan', ssid: 'Home-5G', encryption: 'sae-mixed', key: 'FluxRouter1!', wmm: '1' },
+    default_radio0: { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'lan', ssid: 'Home-5G', encryption: 'sae-mixed', key: 'FluxRouter1!', wmm: '1', ieee80211r: '1', mobility_domain: '4f57', ft_over_ds: '0', ieee80211k: '1', ieee80211v: '1', bss_transition: '1' },
     radio1: { '.type': 'wifi-device', band: '2g', channel: '6', htmode: 'HE20', country: 'US' },
-    default_radio1: { '.type': 'wifi-iface', device: 'radio1', mode: 'ap', network: 'lan', ssid: 'Home-2.4G', encryption: 'sae-mixed', key: 'FluxRouter1!', wmm: '1' },
+    default_radio1: { '.type': 'wifi-iface', device: 'radio1', mode: 'ap', network: 'lan', ssid: 'Home-2.4G', encryption: 'sae-mixed', key: 'FluxRouter1!', wmm: '1', ieee80211r: '1', mobility_domain: '4f57', ft_over_ds: '0', ieee80211k: '1', ieee80211v: '1', bss_transition: '1' },
     radio2: { '.type': 'wifi-device', band: '6g', channel: '37', htmode: 'HE160', country: 'US' },
-    default_radio2: { '.type': 'wifi-iface', device: 'radio2', mode: 'ap', network: 'lan', ssid: 'Home-6G', encryption: 'sae', key: 'FluxRouter1!', ieee80211w: '2', wmm: '1' }
+    default_radio2: { '.type': 'wifi-iface', device: 'radio2', mode: 'ap', network: 'lan', ssid: 'Home-6G', encryption: 'sae', key: 'FluxRouter1!', ieee80211w: '2', wmm: '1', ieee80211r: '1', mobility_domain: '4f57', ft_over_ds: '0', ieee80211k: '1', ieee80211v: '1', bss_transition: '1' }
   },
   firewall: {
     '@defaults[0]': { '.type': 'defaults', synflood_protect: '1', drop_invalid: '1', flow_offloading: '0' },
@@ -132,6 +132,10 @@ const MOCK_UCI: Record<string, Record<string, MockSection>> = {
     config: { '.type': 'upnpd', enabled: '1', secure_mode: '1' }
   },
   ddns: {},
+  // HW-47: stock pbr (VERIFIED 25.12.7) ships turned off with uplink 'wan'; the demo can turn it on.
+  pbr: {
+    config: { '.type': 'pbr', enabled: '0', uplink_interface: 'wan', strict_enforcement: '1' }
+  },
   flux: {
     // Demo Wi-Fi schedule (U-SCHED-AP): copied to Adopted APs once they are signed in.
     wifisched_home_2_4g: { '.type': 'wifisched', ssid: 'Home-2.4G', enabled: '1', days: ['mon', 'tue', 'wed', 'thu', 'fri'], off_from: '23:30', off_to: '06:30', mirror: '1' },
@@ -294,6 +298,13 @@ let mockMesh = {
   profile_rev: '',
   join_id: 'demo00000001'
 };
+// Demo only: ?meshrole=adopt or ?meshrole=monitor opens the demo as an AP of the Gateway at .1.
+const MOCK_START_ROLE = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('meshrole') : null;
+if (MOCK_START_ROLE === 'adopt' || MOCK_START_ROLE === 'monitor') mockMesh = { ...mockMesh, role: 'agent', mode: MOCK_START_ROLE };
+// Demo only: ?meshrole=monitor&dhcpoff=1 is a Monitored AP whose own DHCP is off (HW-57, as a wired AP in the lab).
+if (MOCK_START_ROLE === 'monitor' && new URLSearchParams(location.search).get('dhcpoff') === '1' && MOCK_UCI.dhcp?.lan) {
+  MOCK_UCI.dhcp.lan = { ...MOCK_UCI.dhcp.lan, ignore: '1' };
+}
 
 function currentMockSsids(): JoinV3Ssid[] {
   const w = MOCK_UCI.wireless ?? {};
@@ -569,6 +580,9 @@ export function mockCall(object: string, method: string, params: Record<string, 
     case 'uci.order':
     case 'uci.rename':
       return {};
+    // HW-34: the demo router has WireGuard installed and loaded by netifd.
+    case 'network.get_proto_handlers':
+      return { static: {}, dhcp: {}, dhcpv6: {}, pppoe: {}, wireguard: {} };
     case 'network.interface.dump':
       return {
         interface: [
@@ -678,7 +692,9 @@ export function mockCall(object: string, method: string, params: Record<string, 
         txpower: 20,
         channel: Number(MOCK_UCI.wireless?.[radio]?.channel) || MOCK_FREQ[band][0]!.channel,
         hwmodes: band === '2g' ? ['b', 'g', 'n', 'ax'] : band === '6g' ? ['ax'] : ['a', 'n', 'ac', 'ax'],
-        htmodes: MOCK_HTMODES[band]
+        htmodes: MOCK_HTMODES[band],
+        // Like hardware: what runs = the UCI htmode (the 20/40 fallback is not simulated).
+        htmode: String(MOCK_UCI.wireless?.[radio]?.htmode || (band === '2g' ? 'HE20' : 'HE80'))
       };
     }
     case 'iwinfo.htmodes':
@@ -747,7 +763,9 @@ export function mockCall(object: string, method: string, params: Record<string, 
         dropbear: { instances: { instance1: { running: true } } },
         uhttpd: { instances: { instance1: { running: true } } },
         usteer: { instances: { instance1: { running: true } } },
-        umdns: { instances: { instance1: { running: true } } }
+        umdns: { instances: { instance1: { running: true } } },
+        // HW-47: pbr opens its procd instance only while config.enabled=1 (one-shot command, not running).
+        ...(MOCK_UCI.pbr?.config?.enabled === '1' ? { pbr: { data: { errors: [], gateways: [{ name: 'wan', default: true }] } } } : {})
       };
     case 'rc.init':
       return {};
@@ -775,6 +793,11 @@ export function mockCall(object: string, method: string, params: Record<string, 
           ...(MOCK_HOSTILE ? MOCK_HOSTILE_PAYLOADS.map((m, i) => ({ time: Date.now() - 4000 + i, priority: 3, source: 1, msg: `daemon.err x: ${m}` })) : [])
         ]
       };
+    case 'file.list':
+      // ddns-scripts provider files (HW-38); other directories are empty in the demo.
+      return String(params.path) === '/usr/share/ddns/default'
+        ? { entries: ['duckdns.org', 'dynv6.com', 'dyn.com', 'dynu.com', 'afraid.org-basicauth', 'desec.io', 'freedns.42.pl', 'ovh.com'].map((n) => ({ name: `${n}.json`, type: 'file' })) }
+        : { entries: [] };
     case 'file.stat':
       return { type: 'file', size: 1024 };
     case 'file.read': {
@@ -956,6 +979,13 @@ export function mockCall(object: string, method: string, params: Record<string, 
       if (tgt === 'speed' || tgt === 'all') mockSpeedResults = [];
       return { ok: true };
     }
+    // usteer hears every online adopted router on the LAN (as on R1/R2, 25.12.7): Roaming health reads it.
+    case 'usteer.remote_hosts':
+      return Object.fromEntries(
+        mockMesh.role === 'controller'
+          ? MOCK_BEACONS.filter((b) => !mockRemovedBeacons.has(b.ip)).map((b, i) => [b.ip, { id: 1000 + i }])
+          : []
+      );
     case 'flux.mesh.info':
       return { usteer: true, dawn: false, usteer_active: true, dawn_active: false, engine: 'usteer', umdns: true, wpad_mesh: true, wnm: true, monitor_join: true, pin_crypto: true, snapshot_available: mockMeshSnapshotSaved, version: '3' };
     case 'flux.mesh.status': {
@@ -1104,11 +1134,8 @@ export function mockCall(object: string, method: string, params: Record<string, 
         ? { ok: true, snapshot: { schema: 1, id: params.name, ts: Number(String(params.name).split('-')[0]), label: 'USB copy', reason: 'manual', hash: 'usb', manifest: { model: 'flux,demo', release: '25.12.6' }, files: mockSnapFiles } }
         : { ok: false, error: 'not_found' };
     case 'flux.snapshot.list_peer':
-      return { ok: true, peers: [{ from: 'garage-ap', id: '1797800000-0', ts: 1797800000, label: 'Manual snapshot', model: 'flux,demo-ap', release: '25.12.6', received: 1797800100, bytes: 16_200 }] };
     case 'flux.snapshot.get_peer':
-      return params.from === 'garage-ap'
-        ? { ok: true, snapshot: { schema: 1, id: '1797800000-0', ts: 1797800000, label: 'Manual snapshot', reason: 'manual', hash: 'peer', manifest: { model: 'flux,demo-ap', release: '25.12.6' }, files: mockSnapFiles } }
-        : { ok: false, error: 'not_found' };
+      return mockPeerCopies(method, params);
     case 'flux.snapshot.put_peer':
       return /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/.test(String(params.from ?? '')) ? { ok: true, from: params.from } : { ok: false, error: 'invalid_peer' };
     case 'flux.snapshot.delete_peer':
@@ -1133,9 +1160,20 @@ export function mockCall(object: string, method: string, params: Record<string, 
     case 'flux.alerts.test':
       if (!mockAlerts.ntfy && !mockAlerts.tg) return { ok: false, error: 'not_configured' };
       return { ok: true, ntfy: mockAlerts.ntfy ? 'ok' : 'off', telegram: mockAlerts.tg ? 'ok' : 'off' };
-    case 'flux.mesh.set_roaming':
-      mockMesh = { ...mockMesh, roaming: Boolean(params.enable ?? params.roaming) };
+    case 'flux.mesh.set_roaming': {
+      const on = Boolean(params.enable ?? params.roaming);
+      mockMesh = { ...mockMesh, roaming: on };
+      // Same as flux.mesh: 802.11r on every LAN AP network when on; removed (never '0') when off.
+      for (const sec of Object.values((MOCK_UCI.wireless ?? {}) as Record<string, Record<string, unknown>>)) {
+        if (sec?.['.type'] !== 'wifi-iface' || (sec.mode && sec.mode !== 'ap')) continue;
+        if (!` ${String(sec.network || 'lan')} `.includes(' lan ')) continue;
+        // As flux.mesh set_roaming (full wpad): on writes 802.11r/k/v + group 4f57; off removes them.
+        const ft: Record<string, string> = { ieee80211r: '1', mobility_domain: '4f57', ft_over_ds: '0', ieee80211k: '1', ieee80211v: '1', bss_transition: '1' };
+        for (const [k, v] of Object.entries(ft)) { if (on) sec[k] = v; else delete sec[k]; }
+        delete sec.ft_psk_generate_local; // never written (U-FT-KEYHOLDER)
+      }
       return { ok: true };
+    }
     case 'flux.mesh.set_role':
       mockMesh = {
         ...mockMesh,
@@ -1457,6 +1495,23 @@ function checkMockApSsrf(ip: string): string {
   return '';
 }
 
+/**
+ * Peer snapshot copies a mock router holds (HW-52 demo): this router's own copy (br-lan MAC
+ * 02:00:00:00:00:01), another router with the same default name, and a pre-HW-52 name-only copy.
+ */
+const MOCK_PEER_COPIES = [
+  { from: 'garage-ap', id: '1797800000-0', ts: 1797800000, label: 'Manual snapshot', model: 'flux,demo-ap', release: '25.12.6', received: 1797800100, bytes: 16_200 },
+  { from: 'OpenWrt-020000000001', id: '1797900000-0', ts: 1797900000, label: 'Manual snapshot', model: 'flux,demo-dsa', release: '25.12.6', received: 1797900100, bytes: 16_400 },
+  { from: 'OpenWrt-488c788ae479', id: '1797950000-0', ts: 1797950000, label: 'Manual snapshot', model: 'flux,demo-dsa', release: '25.12.6', received: 1797950100, bytes: 16_300 }
+];
+function mockPeerCopies(method: string, params: Record<string, unknown>): unknown {
+  if (method === 'list_peer') return { ok: true, peers: MOCK_PEER_COPIES };
+  const c = MOCK_PEER_COPIES.find((x) => x.from === String(params.from));
+  return c
+    ? { ok: true, snapshot: { schema: 1, id: c.id, ts: c.ts, label: c.label, reason: 'manual', hash: 'peer', manifest: { model: c.model, release: c.release }, files: mockSnapFiles } }
+    : { ok: false, error: 'not_found' };
+}
+
 function mockBeaconCall(ip: string, object: string, method: string, params: Record<string, unknown>): unknown {
   const b = MOCK_BEACONS.find((x) => x.ip === ip);
   if (!b) return { ok: false, error: `Beacon ${ip} unreachable` };
@@ -1464,6 +1519,10 @@ function mockBeaconCall(ip: string, object: string, method: string, params: Reco
   switch (key) {
     case 'session.login':
       return { ubus_rpc_session: `mockbeacon_${ip.replace(/\./g, '_')}`, timeout: 1800, expires: 1800, acls: { 'access-group': { flux: ['read', 'write'] } }, data: { username: String(params.username ?? 'root') } };
+    case 'flux.snapshot.list_peer':
+    case 'flux.snapshot.get_peer':
+      // A Gateway or AP keeps copies of its peers (Firmware → Restore this router from).
+      return mockPeerCopies(method, params);
     case 'session.access':
     case 'session.destroy':
       return {};

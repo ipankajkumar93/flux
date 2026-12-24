@@ -10,6 +10,7 @@
   import { toast } from '../../lib/toast';
   import { errorText } from '../../lib/errors';
   import { call } from '../../lib/ubus';
+  import { checkLocalRadios } from '../../lib/meshSync';
   import { SECRET_UI, cleanPastedSecret, type MeshInfo } from '../../lib/beaconsView';
 
   interface Props {
@@ -93,6 +94,11 @@
       await call('flux.mesh', 'set_role', { role: 'controller', backhaul: 'wired' }, { retries: 0 });
       toast(tr('beaconsStandalone.thisRouterIsNowThe', 'This router is now the mesh Gateway'), 'success');
       await load();
+      // The role change reloads every SSID (802.11r): say so if one did not come back (HIL HW-I2).
+      const warns = await checkLocalRadios().catch(() => []);
+      if (warns.length) {
+        toast(tr('beaconsStandalone.radiosAfterGateway', 'Wi-Fi check after the change: {warnings} Turn that band off and on in Wi-Fi to restart it.', { warnings: warns.join(' ') }), 'warning', 15000);
+      }
     } catch (err) {
       toast(errorText(err, tr('beaconsStandalone.couldNotChangeMeshRole', 'Could not change mesh role')), 'error');
     } finally {

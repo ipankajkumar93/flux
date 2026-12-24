@@ -6,6 +6,7 @@
   import { WEEKDAYS } from '../../lib/parental';
   import { session } from '../../lib/stores';
   import Help from '../Help.svelte';
+  import { monitoredDhcpOff } from '../../lib/meshMembership';
 
   interface Props {
     draft: ParentalDraft;
@@ -17,7 +18,9 @@
     onRemoveAll: () => void;
   }
   let { draft = $bindable(), hasRule, busy, canEdit, dirty, onSave, onRemoveAll }: Props = $props();
-  const off = $derived(!canEdit || busy || !draft.enabled);
+  // HW-57: on a Monitored AP with DHCP off a schedule can only be turned off (and saved) or removed.
+  const locked = $derived($monitoredDhcpOff);
+  const off = $derived(!canEdit || busy || !draft.enabled || locked);
 </script>
 
 <div class="pc-bw-head" style="margin-top:12px">
@@ -25,8 +28,8 @@
     <b>{tr('common.parentalSchedule', 'Parental schedule')}</b>
     <div class="hint" style="margin-top:2px">{tr('parentalSchedule.blockInternetAutomaticallyDuringBedtime', 'Block internet automatically during bedtime or study hours.')}</div>
   </div>
-  <label class="toggle" aria-label={tr('parentalSchedule.enableParentalSchedule', 'Enable parental schedule')}>
-    <input type="checkbox" bind:checked={draft.enabled} disabled={!canEdit || busy} />
+  <label class="toggle">
+    <input aria-label={tr('parentalSchedule.enableParentalSchedule', 'Enable parental schedule')} type="checkbox" bind:checked={draft.enabled} disabled={!canEdit || busy || (locked && !draft.enabled)} />
     <span class="track"></span><span class="knob"></span>
   </label>
 </div>
@@ -37,8 +40,10 @@
     <div class="ctl">
       <div class="days">
         {#each WEEKDAYS as d (d)}<button
+            type="button"
             class="day"
             class:on={draft.days.includes(d)}
+            aria-pressed={draft.days.includes(d)}
             onclick={() => (draft.days = toggleDay(draft.days, d))}
             disabled={off}
           >
@@ -69,7 +74,7 @@
     <button
       class="btn primary"
       onclick={onSave}
-      disabled={busy || !canEdit || !dirty || (draft.enabled && draft.days.length === 0)}
+      disabled={busy || !canEdit || !dirty || (draft.enabled && draft.days.length === 0) || (locked && draft.enabled)}
     >
       {tr('parentalSchedule.saveSchedule', 'Save schedule')}
     </button>

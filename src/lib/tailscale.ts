@@ -5,6 +5,18 @@
 // surface that URL rather than trying to complete auth from the router.
 import { tr } from './i18n';
 import { execErrorText, execFile } from './exec';
+import { statExists } from './capabilities';
+
+/** Where the tailscale package may put its CLI; the rpcd ACL grants exec on these absolute paths only. */
+export const TAILSCALE_PATHS = ['/usr/sbin/tailscale', '/usr/bin/tailscale'] as const;
+
+/** The absolute path of the tailscale CLI on the router, or null when it is not there. */
+async function tailscaleBin(): Promise<string | null> {
+  for (const p of TAILSCALE_PATHS) if (await statExists([p])) return p;
+  return null;
+}
+
+const notInstalledText = (): string => tr('tailscale.notInstalled', 'Tailscale is not installed on this router.');
 
 export interface TsPeer {
   name: string;
@@ -68,7 +80,9 @@ interface TsStatusJson {
 }
 
 export async function loadTailscale(): Promise<TsStatus> {
-  const r = await exec('tailscale', ['status', '--json']);
+  const bin = await tailscaleBin();
+  if (!bin) return { ...EMPTY, reason: notInstalledText() };
+  const r = await exec(bin, ['status', '--json']);
   if (typeof r === 'string') return { ...EMPTY, reason: r };
   // Binary present but no JSON: tailscaled not running, or it printed an error.
   if (!r.stdout.trim()) {
@@ -126,7 +140,9 @@ export async function loadTailscale(): Promise<TsStatus> {
  *  `tailscale up` would otherwise sit in the foreground until authenticated
  *  and hang the rpcd exec. It still prints the login URL before returning. */
 export async function tailscaleUp(): Promise<{ authUrl: string | null }> {
-  const r = await exec('tailscale', ['up', '--accept-routes', '--timeout=5s']);
+  const bin = await tailscaleBin();
+  if (!bin) throw new Error(notInstalledText());
+  const r = await exec(bin, ['up', '--accept-routes', '--timeout=5s']);
   if (typeof r === 'string') throw new Error(r);
   if (!r) throw new Error(tr('tailscale.tailscaleCommandUnavailable', 'tailscale command unavailable'));
   const text = r.stdout + '\n' + r.stderr;
@@ -137,7 +153,9 @@ export async function tailscaleUp(): Promise<{ authUrl: string | null }> {
 }
 
 export async function tailscaleDown(): Promise<void> {
-  const r = await exec('tailscale', ['down']);
+  const bin = await tailscaleBin();
+  if (!bin) throw new Error(notInstalledText());
+  const r = await exec(bin, ['down']);
   if (typeof r === 'string') throw new Error(r);
   if (!r) throw new Error(tr('tailscale.tailscaleCommandUnavailable', 'tailscale command unavailable'));
   if (r.code !== 0) throw new Error(r.stderr || `exit ${r.code}`);

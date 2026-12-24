@@ -58,7 +58,22 @@ function fake(over: Partial<Record<keyof AccessPointDeps, unknown>> = {}) {
     applyWirelessRepeater: async () => void calls.push('repeater'),
     applyRouterMode: async () => {
       calls.push('router');
-      return ['odhcpd did not start'];
+      return {
+        warnings: ['odhcpd did not start'],
+        prior: [
+          { name: 'firewall', enabled: false, active: false },
+          { name: 'odhcpd', enabled: false, active: false },
+          { name: 'dnsmasq', enabled: true, active: true }
+        ]
+      };
+    },
+    finalizeRouterServices: async (names: string[]) => {
+      calls.push(`enable:${names.join(',')}`);
+      return [];
+    },
+    revertRouterServices: async () => {
+      calls.push('revert-svc');
+      return [];
     },
     finalizeApServices: async (off: boolean) => {
       calls.push(`finalize:${off}`);
@@ -151,6 +166,8 @@ test('back to Gateway: address checked first, warnings shown, hand-off to the re
   assert.equal(f.toasts.at(-1), 'error:odhcpd did not start');
   assert.equal(f.confirm().opts.newIp, '192.168.1.1');
   assert.equal(f.confirm().opts.timeout, 90);
+  // HW-54: the new page (only it can Keep) gets the services to enable at boot.
+  assert.deepEqual(f.confirm().opts.confirmQuery, { gw_svc: 'firewall,odhcpd' });
 });
 
 test('form helpers', () => {

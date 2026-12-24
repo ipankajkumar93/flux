@@ -67,3 +67,65 @@
 - src/lib/* | Info | Branch coverage below 95% in the gated areas (API 84.6%, Validators 90.2%, Stores 87.5%); the gate checks lines + functions per the baseline wording. Raise branches if the target is extended. **RESOLVED 2026-12-22 (U-KI-coverage): 95.2 / 97.6 / 95.9% and the gate now checks branches too. The API margin is thin: new API code needs branch tests.**
 - repo | Info | 266 legacy ESLint warnings remain (errors are 0; CI blocks errors only). **RESOLVED 2026-12-22 (U-KI-lint): 0 warnings; CI runs `eslint . --max-warnings 0`.**
 - src/lib/validate.ts:208, src/lib/mgmtGuard.ts:15 | Info | `p === 0 ? 0 : …` cannot run: isNetmask rejects 0.0.0.0, so a /0 never reaches it. Drop the ternary when the file is next touched.
+| openwrt/ (router side) | Medium | HW-22 is fixed only while a Flux tab is open: if the browser is closed and the router's own rollback timer restores a network change, netifd can still leave a Wi-Fi uplink stuck (NO_DEVICE) until `ifup`/reboot (upstream netifd behaviour, 25.12.7) | Router-side watchdog (e.g. a hotplug/procd hook that does `ifdown`/`ifup` once for an autostart STA-linked interface with NO_DEVICE), needs network approval; or an upstream netifd report | U-HW22-uplink |
+| src/screens/Lan.svelte:runIfaceAction | Low | After Restart/Start the Interfaces list is read once, while netifd still reports the interface connecting, so it shows "Connecting" with a Start button until the page is reloaded (HIL IF1) | Re-read the list until the interface settles (up or down) or ~30 s, as Wan.svelte does after Reconnect | Phase 7 HIL IF1 |
+
+- (HIL W9b, 2026-12-23) Main Wi-Fi shows its loading skeleton for ~16 s right after a 5 GHz channel change on a router whose 5 GHz radio also carries the Wi-Fi uplink (the radio is reconnecting). It loads by itself; a progress hint or shorter per-call timeouts would help. Low.
+- (HIL A9, 2026-12-23) Config Health router card: the chip still says "Sign in failed" when the reason is only that the router is not yet confirmed for the Gateway password (the text next to it is now right). Low, UI wording.
+- (HIL LD3, 2026-12-23) Local Network > IP & DHCP: a subnet that overlaps the uplink is refused only after the "Apply with rollback timer" dialog (saveLan), and the toast names the router address (192.168.1.1) instead of the subnet (192.168.0.0/23). Better: check in lanFormProblem/lanPreflight and name the subnet. Low, UX only; the refusal itself is correct.
+- (HIL AM2, 2026-12-23) Access Map 'forwards-in' text says "Port forwards point into the guest network" also when the cause is traffic rules (stock Allow-IPSec-ESP / Allow-ISAKMP wan→lan), not redirects. Low, wording.
+- (HIL VPN3, 2026-12-23) VPN > Client · connect out lists a WireGuard connection by its interface id (`vpnc_hil_r2`), not the name the user typed ("HIL R2", kept as the peer description). Low, UX: show the peer description when there is one (vpnView clientRows).
+- (HIL VPN shots, 2026-12-23) Dark mode: `.devrow2 .ic` icon tiles (VPN device rows) keep a light background. Low, visual (existing markup).
+- (2026-12-23) Flux ACL grants no `stat` on file paths; package/feature detection via file.stat (capabilities statExists, WireGuard handler, sqm runner/state) is VERIFIED for root sessions only; non-root Flux users UNVERIFIED.
+- (2026-12-23) Dynamic DNS rows show Active/Paused from uci only; the updater's real outcome (e.g. 'private IP, no update sent', bad token) lives in /var/log/ddns/<section>.log and /var/run/ddns/<section>.ip and is not shown. Feature gap, found in PK-DDNS.
+- (2026-12-23) Resolved by HW-43: banIP refused restarts that `rc init` reported as success. Still open: adblock 4.5.11's init exits 1 even after a good restart, so Flux cannot tell a refused adblock restart from a good one (it uses `rc init`; no refusal seen in HIL). Checking `/etc/init.d/adblock status` afterwards would close this.
+- (2026-12-23) adguardhome 1.0.2 (upstream): apk del leaves its system user/group and /etc/adguardhome, /var/lib/adguardhome. Flux's Remove does not mention this.
+- (2026-12-23, U-PKG-PREFIX) samba4: a leftover /etc/config/samba4 after `apk del samba4-server` still reads as installed (usb.ts SMB.samba4 has no `bin`; /usr/sbin/smbd likely). Not gated because tests/system-admin-tools.test.ts (another session) relies on it.
+- (2026-12-23, U-PKG-PREFIX) ksmbd/samba4 `reload` and minidlna `stop` exit codes when the service is not running are UNVERIFIED; usb.ts now reports any non-zero exit, so HIL must confirm these do not exit non-zero on success (as adblock's init does).
+- **Dual WAN one-uplink hint counts configured, not live, interfaces** (2026-12-23, HIL PK-MWAN3 on R1): `src/screens/DualWan.svelte` ("Only one internet-type interface is configured.") uses the configured WAN-type interface list from `src/lib/dualwan.ts`; R1 has wan + wan6 configured but only `wwan` live, so the hint stays hidden and the primary/backup pickers offer a dead `wan`. Low: display only, Off/Failover saves are unaffected. Fix: base the hint and the default primary on interfaces with a live default route (network.interface dump).
+- **15 controls without an accessible name** (2026-12-23, HIL coverage scan; WCAG 2.2 AA 4.1.2): radio On switches in Main Wi-Fi (all bands), Firewall zone checkbox, Ports & Routes static-route fields (target, mask, gateway), Speed & Uptime toggles, OpenVPN config textarea. Listed in tests/hil/coverage.md "Controls without an accessible name". Fix: `<label for>` or aria-label from the visible text.
+- **pbr 1.2.4 (upstream) leaves empty nft chain shells** after stop/uninstall (6 `pbr_*` chains, no rules, nothing jumps to them) until the next fw4 reload/boot. Harmless; Flux could reload fw4 after removing pbr (needs approval: firewall).
+- **mwan3 removal leaves the inert /etc/config/mwan3 and /etc/config/mwan3.apk-new** (2026-12-23, HW-46): apk keeps changed configs; harmless (globals only) but a later reinstall reads it as existing config.
+- **Tailscale apk del leaves /var/lib/tailscale** (state incl. node key) (2026-12-23, PK-TAILSCALE). Flux's Remove does not mention it.
+- **pbr addPbrPolicy validates srcAddr/iface only in the screen**, not in src/lib/vpn.ts (2026-12-23, U-HW47 agent note).
+| src/lib/nav.ts GATEWAY_ONLY_PAGES / GATEWAY_ONLY_TABS | Low | Managed-by-Gateway reasons are plain English, not i18n keys (existing pattern; HIL s2-adopted reads them as strings) | Translate in ManagedByGateway via per-page tr keys when a second locale lands | U-AP-MANAGED |
+| src/components/drawer/DrawerAddress.svelte:35-50 (Friendly name / Static IP rows) | Low | At 320-375px the drawer's Save buttons overflow the panel's right edge (seen on Gateway and Adopted AP; pre-existing) | Let the input shrink (min-width:0 already) and give the row `flex-wrap` or the button `flex:none` within the panel padding | U-AP-MANAGED |
+
+## Product questions from the Monitored AP column (2026-12-24, HIL U-HIL-MON-FW), for the user
+- DMZ / port forwarding on an AP whose wan is disabled: Flux writes a valid-looking DNAT that can never match; no warning.
+- Firewall page changes that act on a zone with no live device (wan on a Wired AP) do nothing; no hint.
+- Firewall defaults (hardening/offload, `saveDefaults` → firewallApply(false)) and DMZ Turn off (`clearDmz`) apply without
+  the rollback timer; every other firewall write uses it. Neither changes a zone policy (not lockout-capable today).
+- Wired AP + "Turn off DHCP & firewall" stops fw4; a Monitored AP set up without it keeps fw4 running (lab R2). Both
+  are valid; the Firewall page is offered either way.
+- (U-HIL-MON-NET) Guest/IoT Wi-Fi on a Wired AP with wan off: leases from the AP but no route out ("Internet access"
+  forwards to an empty wan zone). Warn, hide, or offer a bridged guest network?
+- If fw4 is not loaded on an AP, guest/IoT isolation is not enforced; Flux does not check.
+- IPv6 "Hand out IPv6 = Server/Relay" on a Wired AP adds a second RA source on the Gateway's LAN; lock or warn?
+- WireGuard server (VPN0–VPN2) offered on a Monitored AP: intended?
+- IF2: Start/Stop offered on a Monitored AP's disabled wan/wan6.
+- (U-HIL-MON-DEV) On a Monitored AP whose DHCP is off, R2 probably never learns the IP of its own Wi-Fi clients (R1
+  leases them; R2 only sees the station), so Devices rows say "No address yet". Show the Gateway's lease IP?
+- (U-HIL-MON-DEV) An agent hides wired clients behind its uplink to the Gateway (fleet.ts "strictly isolate visibility"),
+  so on a Monitored AP the laptop wired to R1 has no row at all. Intended for a Monitored AP, which is its own router UI?
+- (U-HIL-MON-DEV) Local hostnames (DNS & Local Names) on a Monitored AP are answered only by the AP's dnsmasq, but its
+  clients get the Gateway as DNS from the Gateway's lease, so they never resolve them. Warn, or point to the Gateway?
+- (U-MON-DHCPOFF) Block / schedule / bandwidth limit on a Monitored AP with DHCP off: decided "lock all of them", done in U-MON-DHCPOFF-2.
+- (U-MON-DHCPOFF, observed in the mock at 1024 px) Parental Controls "By device" with the schedule on: the Blocked days
+  chips stack in one column at the right of the panel. Seen while taking HW-57 screenshots; not caused by this unit (not checked against the old build).
+- (U-HIL-X3 sweep, 2026-12-24, flaky) Diagnostics → Traceroute on an Adopted AP once showed "Could not run traceroute:
+  Request timed out" while the router's own traceroute reached 1.1.1.1 in 8 hops (hop 6 silent). Passed on 2 re-runs.
+  The run time with silent hops can exceed the ubus call deadline: bound it (e.g. per-hop wait/queries) or raise the deadline.
+- (HW-55 family, not yet fixed, logged 2026-12-24) Default-off options still written as '0' instead of removed:
+  src/lib/iotModel.ts selectMasterToggleTargets (`disabled: '0'`), src/lib/apMode.ts:554-555 (wan/wan6 `disabled: '0'`),
+  src/lib/iot.ts:218/342 (`ieee80211r: '0'` on IoT networks). Same rule as HW-55: delete the option on "off".
+  (Main Wi-Fi Fast roaming off: fixed in U-FT-OFF-REMOVE.)
+- (U-MESH-ROAM, 2026-12-24, pre-existing) meshCrypto.ts computeProfileRev hashes JSON.stringify (compact) while flux.mesh
+  hashes ucode sprintf("%J") (spaced: `{ "a": 1 }`), so the two never give the same profile_rev for the same input.
+  Harmless today (meshSync uses the router's profile_rev and computes its own only when the router sends none), but the
+  fallback can never agree with the router. Fix: hash a canonical form on both sides (e.g. ucode "%.J"/compact or a
+  hand-built string), with one coordinated APs resync.
+- (2026-12-24, U-FT-KEYHOLDER) Flux still writes `ft_over_ds '0'` with 802.11r, which is OpenWrt's default; harmless but
+  against the "default = option removed" rule. Not changed (out of the approved scope).
+- (2026-12-24, roam test) Real-roaming checks are scripts/hil/roamtest.sh (laptop nmcli/iw, no sudo). Worth a HIL spec with
+  a lab rig where the two APs are physically apart; on a desk usteer (correctly) keeps the laptop on the nearer AP.

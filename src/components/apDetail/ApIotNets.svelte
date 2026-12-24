@@ -225,8 +225,8 @@
       <h2>{tr('apIotNets.iot', '{bandLabel} IoT', { bandLabel: n.bandLabel })} <span class="sub mono">{n.ifaceId}</span></h2>
       <div style="display:flex;align-items:center;gap:8px;margin-left:auto">
         <span class="statechip {n.disabled ? 'st-paused' : 'st-ok'}">{n.disabled ? tr('common.off', 'Off') : tr('common.on', 'On')}</span>
-        <label class="toggle" aria-label={tr('apIotNets.enableIot', 'Enable {bandLabel} IoT', { bandLabel: n.bandLabel })}>
-          <input
+        <label class="toggle">
+          <input aria-label={tr('apIotNets.enableIot', 'Enable {bandLabel} IoT', { bandLabel: n.bandLabel })}
             type="checkbox"
             checked={!n.disabled}
             disabled={$session.readOnly}

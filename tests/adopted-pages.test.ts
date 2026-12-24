@@ -9,7 +9,8 @@ test('gateway-only pages are real routes, and only an Adopted AP gets the Manage
   const routes = new Set([...Object.values(HUBS).flatMap((h) => h.tabs.map((t) => t.id)), ...nav.flatMap((g) => g.items.map((i) => i.id))]);
   for (const id of Object.keys(GATEWAY_ONLY_PAGES)) assert.ok(routes.has(id), `${id} is a route`);
   // Pages an Adopted AP must keep: its own Wi-Fi radio tuning, LAN view, mesh, Beacons, system.
-  for (const keep of ['wireless', 'lan', 'mesh', 'beacons', 'devices', 'admin', 'software', 'parental']) assert.equal(GATEWAY_ONLY_PAGES[keep], undefined, keep);
+  // (Parental Controls became Gateway-only in U-AP-MANAGED, 2026-12-23.)
+  for (const keep of ['wireless', 'lan', 'mesh', 'beacons', 'devices', 'admin', 'software']) assert.equal(GATEWAY_ONLY_PAGES[keep], undefined, keep);
 
   for (const [st, adopted] of [[{ role: 'agent', mode: 'adopt', gateway_ip: '192.168.1.1' }, true], [{ role: 'agent', mode: 'monitor' }, false], [{ role: 'controller' }, false], [{ role: 'standalone' }, false]] as const) {
     const r = createMockRouter({ handlers: { 'flux.mesh.status': () => st } });

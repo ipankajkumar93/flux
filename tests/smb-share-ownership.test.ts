@@ -10,6 +10,7 @@ test('Flux only manages its own "Flux" SMB share and never touches others', asyn
   const media = { '.type': 'share', name: 'Media', path: '/mnt/sda1/media', read_only: 'yes' };
   const router = createMockRouter({
     uci: { ksmbd: { m1: { ...media } } },
+    stats: { '/usr/sbin/ksmbd.mountd': { type: 'file' } }, // U-PKG: ksmbd installed
     handlers: { 'file.exec': () => ({ code: 0 }), 'file.read': () => ({ data: '' }) }
   });
   try {

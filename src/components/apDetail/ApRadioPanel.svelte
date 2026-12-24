@@ -135,8 +135,8 @@
     </div>
     <div style="display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap">
       <span class="statechip {rr.disabled ? 'st-paused' : 'st-ok'}">{rr.disabled ? tr('apRadioPanel.radioOff', 'Radio Off') : tr('apRadioPanel.radioOn', 'Radio On')}</span>
-      <label class="toggle" aria-label={tr('apRadioPanel.enableRadio', 'Enable {bandLabel} radio', { bandLabel: rr.bandLabel })}>
-        <input
+      <label class="toggle">
+        <input aria-label={tr('apRadioPanel.enableRadio', 'Enable {bandLabel} radio', { bandLabel: rr.bandLabel })}
           type="checkbox"
           checked={!rr.disabled}
           disabled={$session.readOnly}

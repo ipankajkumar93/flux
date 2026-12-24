@@ -147,8 +147,8 @@
         <h2>{tr('apWifiGuest.guest', '{bandLabel} Guest', { bandLabel: g.bandLabel })} <span class="sub mono">{g.ifaceId}</span></h2>
         <div style="display:flex;align-items:center;gap:8px;margin-left:auto">
           <span class="statechip {g.disabled ? 'st-paused' : 'st-ok'}">{g.disabled ? tr('common.off', 'Off') : tr('common.on', 'On')}</span>
-          <label class="toggle" aria-label={tr('apWifiGuest.enableGuest', 'Enable {bandLabel} Guest', { bandLabel: g.bandLabel })}>
-            <input
+          <label class="toggle">
+            <input aria-label={tr('apWifiGuest.enableGuest', 'Enable {bandLabel} Guest', { bandLabel: g.bandLabel })}
               type="checkbox"
               checked={!g.disabled}
               disabled={$session.readOnly}

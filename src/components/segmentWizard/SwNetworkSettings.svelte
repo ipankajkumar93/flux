@@ -28,7 +28,7 @@
             {tr('swNetworkSettings.vlanNumber', 'VLAN Number')}
             <Help text={tr('swNetworkSettings.tagsWiredTrafficOnPorts', 'Tags wired traffic on ports and AP trunks so networks stay strictly separated (1–4094).')} />
           </span>
-          <input type="number" min="2" max="4094" bind:value={form.vlanId} />
+          <input type="number" min="2" max="4094" bind:value={form.vlanId} aria-label={tr('swNetworkSettings.vlanNumber', 'VLAN Number')} />
         </label>
       {:else}
         <div class="top-banner banner-warn" style="margin:0">

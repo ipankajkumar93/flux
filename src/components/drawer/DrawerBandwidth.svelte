@@ -2,6 +2,7 @@
   import { tr } from '../../lib/i18n';
   // Per-device bandwidth limit (download / upload Mbps) with its on/off toggle.
   import type { BwDraft } from '../../lib/deviceDrawer';
+  import { monitoredDhcpOff } from '../../lib/meshMembership';
 
   interface Props {
     draft: BwDraft;
@@ -14,6 +15,8 @@
     onRemove: () => void;
   }
   let { draft = $bindable(), busy, canEdit, hasRule, dirty, flowOffloading, onSave, onRemove }: Props = $props();
+  // HW-57: on a Monitored AP with DHCP off a limit can only be turned off (and saved) or removed.
+  const locked = $derived($monitoredDhcpOff);
 </script>
 
 <!-- Bandwidth limit -->
@@ -21,8 +24,8 @@
   <div class="panel-b" style="padding:14px;display:grid;gap:10px">
     <div class="dr-head">
       <span style="font-weight:600;font-size:14.5px">{tr('common.bandwidthLimit', 'Bandwidth limit')}</span>
-      <label class="toggle" aria-label={tr('drawerBandwidth.enableBandwidthLimit', 'Enable bandwidth limit')}>
-        <input type="checkbox" bind:checked={draft.enabled} disabled={busy || !canEdit} />
+      <label class="toggle">
+        <input aria-label={tr('drawerBandwidth.enableBandwidthLimit', 'Enable bandwidth limit')} type="checkbox" bind:checked={draft.enabled} disabled={busy || !canEdit || (locked && !draft.enabled)} />
         <span class="track"></span><span class="knob"></span>
       </label>
     </div>
@@ -43,7 +46,7 @@
           bind:value={draft.down}
           placeholder={tr('drawerBandwidth.noLimit', 'No limit')}
           style="width:100%"
-          disabled={busy || !canEdit || !draft.enabled}
+          disabled={busy || !canEdit || !draft.enabled || locked}
         />
       </div>
       <div>
@@ -57,7 +60,7 @@
           bind:value={draft.up}
           placeholder={tr('drawerBandwidth.noLimit', 'No limit')}
           style="width:100%"
-          disabled={busy || !canEdit || !draft.enabled}
+          disabled={busy || !canEdit || !draft.enabled || locked}
         />
       </div>
     </div>
@@ -78,7 +81,7 @@
         style="min-width:auto;padding:0 16px"
         type="button"
         onclick={onSave}
-        disabled={busy || !canEdit || !dirty}
+        disabled={busy || !canEdit || !dirty || (locked && draft.enabled)}
       >
         {tr('common.save', 'Save')}
       </button>
