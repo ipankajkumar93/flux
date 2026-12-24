@@ -535,6 +535,20 @@ _wpad_has_wnm() {
 }
 
 # Sync full Main LAN SSID list + country + 802.11r/k/v onto every radio, removing deleted/extra AP SSIDs.
+# Classify a Wi-Fi profile payload: 1 = it lists networks; E = the Gateway explicitly has none
+# (U-MESH-EMPTY: ssids is an empty list, no_networks is true and it carries a revision); 0 = refuse (C-52).
+_profile_kind() {
+	printf '%s' "$1" | ucode -e '
+		import { stdin } from "fs";
+		let p = {};
+		try { p = json(stdin.read("all") || "{}"); } catch (e) { p = {}; }
+		if (type(p) != "object") p = {};
+		let list = type(p.ssids) == "array";
+		if (list && length(p.ssids) > 0) print("1");
+		else if (list && p.no_networks === true && type(p.profile_rev) == "string" && length(p.profile_rev) > 0) print("E");
+		else print("0");' 2>/dev/null || printf '0'
+}
+
 _match_wifi_profile() {
 	local payload_json="$1" fallback_ssid="$2" fallback_key="$3" fallback_enc="$4" fallback_country="$5" wst wnm=0
 	wst="$(ubus -t 3 call network.wireless status 2>/dev/null || printf '{}')"
@@ -2205,9 +2219,9 @@ EOF
 					_enforce_usteer_only
 					_apply_default_steering 1
 					pjson="$(printf '%s' "$input" | ucode -e 'import { stdin } from "fs"; let d=json(stdin.read("all")||"{}"); print(sprintf("%J", d.payload||{}));' 2>/dev/null)"
-					has_ssids="$(printf '%s' "$pjson" | ucode -e 'import { stdin } from "fs"; let p=json(stdin.read("all")||"{}"); print(type(p.ssids)=="array" && length(p.ssids)>0 ? "1" : "0");' 2>/dev/null)"
+					has_ssids="$(_profile_kind "$pjson")"
 					rev="$(printf '%s' "$pjson" | ucode -e 'import { stdin } from "fs"; let p=json(stdin.read("all")||"{}"); print(p.profile_rev||"");' 2>/dev/null)"
-					if [ "$has_ssids" = "1" ]; then _match_wifi_profile "$pjson" "" "" "" ""; else _reload_steering; fi
+					if [ "$has_ssids" = "1" ] || [ "$has_ssids" = "E" ]; then _match_wifi_profile "$pjson" "" "" "" ""; else _reload_steering; fi
 					_set_state "agent" "$cur_bh" "$cur_mid" "adopt" "$rev" "$cur_gw"
 					json_init; json_add_boolean ok 1; json_add_string mode adopt; json_add_string profile_rev "${rev:-}"; json_dump
 				else
@@ -2304,9 +2318,10 @@ EOF
 					input="$(cat)"
 					pjson="$(printf '%s' "$input" | ucode -e 'import { stdin } from "fs"; let d=json(stdin.read("all")||"{}"); print(sprintf("%J", d.payload||d));' 2>/dev/null)"
 					rev="$(printf '%s' "$pjson" | ucode -e 'import { stdin } from "fs"; let p=json(stdin.read("all")||"{}"); print(p.profile_rev||"");' 2>/dev/null)"
-					# An empty profile would delete every LAN AP on this beacon (C-52): refuse it.
-					has_ssids="$(printf '%s' "$pjson" | ucode -e 'import { stdin } from "fs"; let p=json(stdin.read("all")||"{}"); print(type(p.ssids)=="array" && length(p.ssids)>0 ? "1" : "0");' 2>/dev/null)"
-					if [ "$has_ssids" = "1" ]; then
+					# An empty profile deletes every main LAN AP on this beacon, so it is applied only when the Gateway
+					# says so explicitly (U-MESH-EMPTY: no_networks + a revision); anything else is refused (C-52).
+					has_ssids="$(_profile_kind "$pjson")"
+					if [ "$has_ssids" = "1" ] || [ "$has_ssids" = "E" ]; then
 						_match_wifi_profile "$pjson" "" "" "" ""
 						[ -n "$rev" ] && { uci -q set flux.mesh.profile_rev="$rev"; uci -q commit flux; }
 						_sync_umdns

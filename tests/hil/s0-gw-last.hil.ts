@@ -11,20 +11,17 @@
 //            (boot id changes, uptime resets), Flux reconnects, every /etc/config file and the apk world
 //            are as before, the uplink and Wi-Fi come back.
 import { test, expect, type Page } from '@playwright/test';
-import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sh, trySh, uciChanges, waitFor } from './lib/router';
 import { DUT, rowId, expectColumn } from './lib/dut';
 import { signIn, openRoute, clickIfShown, keepChanges } from './lib/ui';
+import { firmwareImage } from './lib/firmware';
 
 // HIL_COLUMN=adopted|monitored re-runs these rows on R2 (tests/hil/lib/dut.ts); unset = the Gateway.
 test.beforeAll(expectColumn);
 const main = (page: Page) => page.locator('.main');
-// Official 25.12.7 image for this board (sha256 checked against downloads.openwrt.org sha256sums).
-const IMG = process.env.HIL_FW_IMG ?? '/tmp/claude-1000/s/900172884594/scratchpad/fw/official.bin';
-const IMG_SHA = 'c2792d7071bfc94512d43771676e73b42f4522c6a03de70ed05c8db44e288ddb';
 // The official image cut to 3 MB: the router's own check refuses it.
 const BAD_IMG = '/tmp/claude-1000/s/900172884594/scratchpad/fw/truncated.bin';
 const PASS = 'hil-import-pass-7';
@@ -83,9 +80,8 @@ test(`@mutate @gwlast ${rowId('FB-IMPORT')} Restore from file… (encrypted snap
 
 test(`@mutate @gwlast ${rowId('FW-UPV')} Upload & verify the 25.12.7 sysupgrade image: same bytes on the router, check passes, Cancel cleans up (never flashed)`, async ({ page }) => {
   test.setTimeout(600_000);
-  test.skip(!existsSync(IMG), `image not found: ${IMG}`);
-  const want = createHash('sha256').update(readFileSync(IMG)).digest('hex');
-  expect(want, 'the official image').toBe(IMG_SHA);
+  // The tester names the image every run (tests/hil/lib/firmware.ts): never a stock default.
+  const { path: IMG, sha: want } = firmwareImage();
   const boot0 = sh(DUT, 'cat /proc/sys/kernel/random/boot_id');
   await signIn(page, DUT);
   await openRoute(page, 'firmware');

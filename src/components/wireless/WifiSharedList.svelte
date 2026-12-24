@@ -18,17 +18,19 @@
     type WifiRadio,
     type WifiSsid
   } from '../../lib/wireless';
-  import { getSharedSsids } from '../../lib/wirelessView';
+  import { deletesLastMainNetwork, getSharedSsids } from '../../lib/wirelessView';
 
   interface Props {
     radios: WifiRadio[];
     managedByGateway: boolean;
+    /** This router is the mesh Gateway (U-MESH-EMPTY delete warning). */
+    meshGateway?: boolean;
     busy: boolean;
     /** Re-read, optionally check that every band broadcasts, and start the rollback confirm. */
     onApplied: (label: string, verify: boolean) => Promise<void>;
   }
 
-  let { radios, managedByGateway, busy = $bindable(), onApplied }: Props = $props();
+  let { radios, managedByGateway, meshGateway = false, busy = $bindable(), onApplied }: Props = $props();
 
   let editSharedOrig = $state('');
   let editSharedSsid = $state('');
@@ -195,7 +197,10 @@
     'wifiSharedList.thisRemovesFromEveryBand',
     'This removes {deleteSharedTarget} from every band while keeping your other Wi-Fi networks untouched.',
     { deleteSharedTarget }
-  )}
+  ) +
+    (meshGateway && deletesLastMainNetwork(radios, (x) => x.ssid === deleteSharedTarget)
+      ? ' ' + tr('wireless.lastMainNetworkAdopted', 'This is the last main Wi-Fi network, so Adopted APs stop broadcasting main Wi-Fi too.')
+      : '')}
   confirmLabel={tr('wifiSharedList.deleteFromAllBands', 'Delete from all bands')}
   danger={true}
   {busy}

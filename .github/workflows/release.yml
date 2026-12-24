@@ -226,7 +226,7 @@ jobs:
         run: ls -lR dist-packages
 
       - name: Create / update the release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3  # node24 runtime (v2 = node20, deprecated)
         with:
           files: dist-packages/*/pkgs/*
           fail_on_unmatched_files: true
@@ -338,3 +338,32 @@ jobs:
       - name: Deploy
         id: deploy
         uses: actions/deploy-pages@v5
+
+      # A green deploy is not proof: for v0.3.0 (2026-12-24) every job passed, yet Pages kept serving the older
+      # site and routers only ever saw 0.2.3. Fail the run unless the LIVE feed lists and serves this version.
+      # Pages caches for up to 10 min, so poll for 15 min with a cache-busting query.
+      - name: Verify the live apk feed serves this version
+        if: hashFiles('_site/apk/manifest.txt') != ''
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          PAGE_URL: ${{ steps.deploy.outputs.page_url }}
+        run: |
+          set -u
+          feed="${PAGE_URL%/}/apk"
+          pat="^flux-${VERSION//./\\.}-r[0-9]+\\.apk$"
+          grep -Eq "$pat" _site/apk/manifest.txt \
+            || { echo "::error title=Feed build::the assembled feed has no flux-${VERSION}-r*.apk"; exit 1; }
+          for i in $(seq 1 30); do
+            live="$(curl -fsSL "${feed}/manifest.txt?v=${VERSION}-${i}-$(date +%s)" || true)"
+            f="$(printf '%s\n' "$live" | grep -E "$pat" | head -n1 || true)"
+            if [ -n "$f" ]; then
+              curl -fsSI -o /dev/null "${feed}/${f}?v=$(date +%s)" \
+                || { echo "::error title=Feed incomplete::the live manifest lists $f but Pages does not serve it"; exit 1; }
+              echo "Live feed serves $f (attempt $i)"
+              exit 0
+            fi
+            echo "attempt $i/30: live feed lists: $(printf '%s' "$live" | tr '\n' ' ')"
+            sleep 30
+          done
+          echo "::error title=Feed not updated::GitHub Pages still serves an older apk feed 15 min after a successful deploy, so routers will not see v${VERSION}. Re-run this job; if it persists check Settings > Pages (Source = GitHub Actions)."
+          exit 1

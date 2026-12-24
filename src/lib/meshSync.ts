@@ -26,6 +26,12 @@ export interface GatewayWifiProfile {
   ssids: JoinV3Ssid[];
   /** The Gateway's roaming/steering (usteer), synced to Adopted APs (HIL HW-5); absent without usteer. */
   steering?: MeshSteering;
+  /**
+   * U-MESH-EMPTY: the Wi-Fi config was read, the Gateway has radios, and it broadcasts no main network
+   * (the user deleted or turned off the last one). Adopted APs then mirror that: sent as `no_networks`.
+   * Never set for an unreadable config (that throws, C-52) or a router without radios.
+   */
+  noNetworks?: boolean;
 }
 
 export interface MeshSyncState {
@@ -189,6 +195,7 @@ export async function readGatewayMainWifiProfile(client: UbusClient = defaultUbu
   };
 
   ssids.push(...collect());
+  const hasRadios = Object.values(wVals).some((s) => s['.type'] === 'wifi-device');
 
   const countryFinal = country;
   const profileRev = String(stRes?.profile_rev || '').trim() || computeProfileRev(countryFinal, ssids, steering);
@@ -198,7 +205,8 @@ export async function readGatewayMainWifiProfile(client: UbusClient = defaultUbu
     country: countryFinal,
     profileRev,
     ssids,
-    ...(steering ? { steering } : {})
+    ...(steering ? { steering } : {}),
+    ...(!ssids.length && hasRadios ? { noNetworks: true } : {})
   };
 }
 
@@ -232,7 +240,7 @@ export async function syncSingleAdoptedBeacon(
     markBeaconOutOfSync(targetIp, undefined, err);
     return { ok: false, ip: targetIp, error: err };
   }
-  if (!gw.ssids.length) {
+  if (!gw.ssids.length && !gw.noNetworks) {
     const err = t('mesh.syncProfileEmpty');
     markBeaconOutOfSync(targetIp, undefined, err);
     return { ok: false, ip: targetIp, error: err };
@@ -249,7 +257,8 @@ export async function syncSingleAdoptedBeacon(
           country: gw.country,
           profile_rev: gw.profileRev,
           ssids: gw.ssids,
-          ...(gw.steering ? { steering: gw.steering } : {})
+          ...(gw.steering ? { steering: gw.steering } : {}),
+          ...(gw.noNetworks ? { no_networks: true } : {})
         }
       },
       { retries: 0, timeoutMs: TIMEOUT_MS.meshAction },

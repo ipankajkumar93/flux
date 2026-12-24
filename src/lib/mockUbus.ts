@@ -35,6 +35,11 @@ const SEED: Seed[] = [
   { name: 'Office Printer', kind: 'printer', band: 'wired' }
 ];
 
+/** U-MESH-EMPTY (as flux.mesh _profile_kind): an empty list counts only with no_networks and a revision. */
+function mockExplicitNoNetworks(p: Record<string, unknown>): boolean {
+  return Array.isArray(p.ssids) && !p.ssids.length && p.no_networks === true && typeof p.profile_rev === 'string' && p.profile_rev !== '';
+}
+
 function mac(i: number): string {
   const h = (n: number) => n.toString(16).padStart(2, '0');
   return `DE:AD:BE:${h((i >> 8) & 0xff)}:${h(i & 0xff)}:${h((i * 37) & 0xff)}`.toUpperCase();
@@ -1257,7 +1262,7 @@ export function mockCall(object: string, method: string, params: Record<string, 
     }
     case 'flux.mesh.sync_wifi': {
       const pl = (params.payload && typeof params.payload === 'object' ? params.payload : params) as Record<string, unknown>;
-      if (!Array.isArray(pl.ssids) || !pl.ssids.length) return { ok: false, message: 'Refused: the Wi-Fi profile has no networks, so nothing was changed.' };
+      if ((!Array.isArray(pl.ssids) || !pl.ssids.length) && !mockExplicitNoNetworks(pl)) return { ok: false, message: 'Refused: the Wi-Fi profile has no networks, so nothing was changed.' };
       return { ok: true, profile_rev: buildMockJoinPayload().profile_rev };
     }
     case 'flux.ap.probe':
@@ -1676,9 +1681,10 @@ function mockBeaconCall(ip: string, object: string, method: string, params: Reco
     case 'flux.mesh.sync_wifi': {
       const payload = (params.payload && typeof params.payload === 'object' ? params.payload : params) as Record<string, unknown>;
       const rev = typeof payload.profile_rev === 'string' && payload.profile_rev ? payload.profile_rev : buildMockJoinPayload().profile_rev;
-      b.profile_rev = rev;
       const incoming: JoinV3Ssid[] = Array.isArray(payload.ssids) ? payload.ssids : [];
-      if (!incoming.length) return { ok: false, message: 'Refused: the Wi-Fi profile has no networks, so nothing was changed.' };
+      // As flux.mesh: an empty profile only when the Gateway says so (U-MESH-EMPTY), and a refusal changes nothing.
+      if (!incoming.length && !mockExplicitNoNetworks(payload)) return { ok: false, message: 'Refused: the Wi-Fi profile has no networks, so nothing was changed.' };
+      b.profile_rev = rev;
       if (b.uci.wireless) {
         const w = b.uci.wireless;
         if (typeof payload.country === 'string') {
