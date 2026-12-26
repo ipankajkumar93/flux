@@ -35,7 +35,7 @@
 </script>
 
 {#if loadingVpn}
-  <div class="skel" style="height:80px"></div>
+  <div class="skel u-h-80"></div>
 {:else if !vpnState || (!vpnState.wg.length && !vpnState.ovpn.length)}
   <p class="hint">{tr('apVpnTab.noWireguardOrOpenvpnTunnels', 'No WireGuard or OpenVPN tunnels configured on this Monitored AP.')}</p>
 {:else}

@@ -48,13 +48,13 @@ test('monitor pure helpers format durations, validate server hosts, and escape C
     { ts: 1700000000, iface: '=wan', action: 'down', ip: '', durationSec: 0, source: 'hotplug' },
     { ts: 1700000042, iface: 'wan', action: 'up', ip: '203.0.113.47', durationSec: 42, source: 'hotplug' }
   ]);
-  assert.match(csvD, /"'=wan"/);
-  assert.match(csvD, /"42"/);
+  assert.match(csvD, /,'=wan,down,/);
+  assert.match(csvD, /,hotplug,42,/);
 
   const csvS = speedHistoryCsv([
     { ts: 1700000100, backend: 'netperf', server: 'netperf.bufferbloat.net', downMbps: 250.4, upMbps: 50.2, pingMs: 11.2, loadedPingMs: 19.5 }
   ]);
-  assert.match(csvS, /"250\.40","50\.20","11\.2","19\.5"/);
+  assert.match(csvS, /,250\.40,50\.20,11\.2,19\.5$/m);
 });
 
 test('summarizeDowntime tracks completed outages, ongoing downtime, and availability', () => {
@@ -168,7 +168,8 @@ test('monitor.ts loads flux.monitor capabilities/logs, runs probe & speedtest, s
       probeTarget: '8.8.8.8',
       speedBackend: 'netperf',
       iperfServer: '',
-      speedCron: 'every6h'
+      speedCron: 'every6h',
+      speedCronTime: DEFAULT_MONITOR_CONFIG.speedCronTime
     });
     assert.equal(router.uci.flux.monitor.persist_flash, '1');
     assert.equal(router.uci.flux.monitor.probe_target, '8.8.8.8');
@@ -287,7 +288,7 @@ test('OpenWrt packaging, ACLs, hotplug, rpcd helper, and UI wiring stay in sync'
   assert.ok(!/<details class="adv"[\s\S]*Automated speed test/.test(speedUi), 'Automated speed test schedule should use a flat toggle instead of a nested details card');
 
   const ddns = readFileSync(join(process.cwd(), 'src/screens/Ddns.svelte'), 'utf8');
-  assert.match(ddns, /style="max-width:720px;width:100%;margin:0 auto;display:flex;justify-content:center"[\s\S]*Add a hostname/);
+  assert.match(ddns, /class="u-max-w-720 u-w-100p u-m-0-auto u-flex u-justify-center"[\s\S]*Add a hostname/);
 });
 
 test('monitor.ts surfaces backend speed_job errors and validates iperf3 empty server', async () => {

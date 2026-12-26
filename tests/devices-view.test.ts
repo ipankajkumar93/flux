@@ -244,13 +244,13 @@ test('toggleBlockAt blocks through the owning router and reports done; a failure
 // that carries the live AP name), so on an online device a typed address snapped back to the saved one,
 // Save stayed disabled and a poll dropped it. The table now writes the draft into the page's own rows.
 test('the static IP field writes its draft into the page rows, not into a render copy', () => {
-  const table = readFileSync('src/components/devices/DevicesTable.svelte', 'utf8');
+  const table = readFileSync('src/components/devices/DeviceIpCell.svelte', 'utf8');
   assert.doesNotMatch(table, /bind:value=\{r\.draftIp\}/);
   assert.match(table, /oninput=\{\(e\) => onDraftIp\(r\.mac, e\.currentTarget\.value\)\}/);
   const page = readFileSync('src/screens/Devices.svelte', 'utf8');
   assert.match(
     page,
-    /function setDraftIp\(mac: string, value: string\) \{\s*const row = rows\.find\(\(x\) => x\.mac === mac\);\s*if \(row\) row\.draftIp = value;/
+    /function setDraftIp\(mac: string, value: string\) \{\s*const row = data\.rows\.find\(\(x\) => x\.mac === mac\);\s*if \(row\) row\.draftIp = value;/
   );
   assert.match(page, /onDraftIp=\{setDraftIp\}/);
 });

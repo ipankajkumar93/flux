@@ -1,7 +1,6 @@
 // U-X6: the bundle budget check flags each limit and passes a build inside all of them.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-// @ts-expect-error -- plain ESM build script without type declarations
 import { checkBudget, BUDGET_KB, isDirectRun } from '../scripts/check-budget.mjs';
 import { pathToFileURL } from 'node:url';
 

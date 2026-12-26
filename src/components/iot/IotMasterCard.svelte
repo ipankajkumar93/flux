@@ -22,7 +22,7 @@
 </script>
 
 {#if policy.subnetClash}
-  <div class="caution" style="max-width:720px;margin-bottom:16px;justify-content:space-between;flex-wrap:wrap;gap:12px">
+  <div class="caution u-max-w-720 u-mb-16 u-justify-space-between u-flex-wrap u-gap-12">
     <span>
       <b>{tr('common.subnetConflict', 'Subnet conflict:')}</b> {tr('iotMasterCard.iotWiFi', 'IoT Wi-Fi (')}<span class="mono">{policy.subnetIp}/24</span>{tr('iotMasterCard.overlaps', ') overlaps')}
       <span class="mono">{policy.subnetClash}</span>.
@@ -34,19 +34,19 @@
     {/if}
   </div>
 {/if}
-<div class="panel" style="margin-bottom:18px;max-width:720px">
+<div class="panel u-mb-18 u-max-w-720">
   <div class="panel-b master-toggle-card">
     <div class="master-toggle-info">
-      <span class="hcard-ic tone-warn" style="width:34px;height:34px;border-radius:10px" aria-hidden="true">
+      <span class="hcard-ic tone-warn u-w-34 u-h-34 u-radius-10" aria-hidden="true">
         <Icon name="i-cpu" size={18} />
       </span>
       <div>
-        <h2 style="margin:0;font-size:15.5px;font-weight:700">
+        <h2 class="u-m-0 u-fs-15-5 u-fw-700">
           {tr('common.iotWiFi', 'IoT Wi-Fi')} <Help
             text={tr('iotMasterCard.turns24GhzIot', 'Turns 2.4 GHz IoT Wi-Fi on or turns all IoT bands off. Optional 5 GHz keeps its own switch below.')}
           />
         </h2>
-        <div class="hint" style="margin-top:2px">
+        <div class="hint u-mt-2">
           {bandActivitySummary(origNets.length ? origNets : nets, 'IoT Wi-Fi', ['5'])}
         </div>
       </div>

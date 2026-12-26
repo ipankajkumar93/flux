@@ -45,7 +45,11 @@
   const auth = $derived($beaconAuthStates[peerIp.trim()] ?? getBeaconAuthState(peerIp.trim()));
 
   onMount(async () => {
-    targets = await meshTargets().catch(() => []);
+    try {
+      targets = await meshTargets();
+    } catch {
+      toast(tr('mesh.apListFailed', 'Could not read the list of access points. Reload the page.'), 'error');
+    }
   });
 
   async function exchange() {
@@ -188,10 +192,12 @@
                 {#if p.match === 'own'}
                   <span class="statechip st-ok">{tr('firmware.peerOwn', 'This router')}</span>
                 {:else if p.match === 'nameOnly'}
-                  <span class="peer-caution">{tr(
+                  <span class="peer-caution">
+                    {tr(
                       'firmware.peerNameOnly',
                       'Matched by name only. Check that this copy is from this router before restoring.'
-                    )}</span>
+                    )}
+                  </span>
                 {:else}
                   <span class="peer-caution">{tr('firmware.peerOther', 'From another router.')}</span>
                 {/if}

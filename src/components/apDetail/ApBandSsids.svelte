@@ -80,8 +80,8 @@
 </script>
 
 {#if isMonitored && showAddPerBand}
-  <div class="mcard" style="margin-bottom:14px;display:grid;gap:8px">
-    <div class="form-row" style="padding:4px 0">
+  <div class="mcard u-mb-14 u-grid u-gap-8">
+    <div class="form-row u-p-4-0">
       <label class="lbl" for="ap-pb-ssid">{tr('apBandSsids.newSsid', 'New {bandLabel} SSID', { bandLabel: rr.bandLabel })}</label>
       <div class="ctl">
         <input
@@ -89,11 +89,11 @@
           type="text"
           bind:value={perBandNewSsid}
           placeholder={tr('apBandSsids.eGHome', 'e.g. Home-{bandLabel}', { bandLabel: rr.bandLabel })}
-          style="width:min(300px,100%)"
+          class="u-w-min-300-100p"
         />
       </div>
     </div>
-    <div class="form-row" style="padding:4px 0">
+    <div class="form-row u-p-4-0">
       <label class="lbl" for="ap-pb-enc">{tr('common.security', 'Security')}</label>
       <div class="ctl">
         <select id="ap-pb-enc" bind:value={perBandNewEnc}>
@@ -102,16 +102,16 @@
       </div>
     </div>
     {#if perBandNewEnc !== 'none' && perBandNewEnc !== 'owe'}
-      <div class="form-row" style="padding:4px 0">
+      <div class="form-row u-p-4-0">
         <div class="lbl">{tr('common.password', 'Password')}</div>
         <div class="ctl">
           <PasswordInput id="ap-pb-key" bind:value={perBandNewKey} policy={true} style="width:min(300px,100%)" />
         </div>
       </div>
     {/if}
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+    <div class="u-flex u-justify-space-between u-items-center u-gap-8 u-flex-wrap">
       <label class="followlbl"><input type="checkbox" bind:checked={perBandNewIso} /> {tr('common.clientIsolation', 'Client isolation')}</label>
-      <div style="display:flex;gap:8px">
+      <div class="u-flex u-gap-8">
         <button class="btn sm" type="button" onclick={() => (showAddPerBand = false)}>{tr('common.cancel', 'Cancel')}</button>
         <button
           class="btn sm primary"
@@ -127,10 +127,10 @@
 {/if}
 {#if isMonitored && rr.ssids.length}
   {@const ss = rr.ssids[selectedSsid]}
-  <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line-soft)">
+  <div class="u-mt-14 u-pt-14 u-border-top-1-solid-line-soft">
     <!-- Same layout as Main Wi-Fi: network tabs + "Add SSID" here, Delete in the footer. -->
-    <div class="ssid-subtabs-wrap" style="margin-bottom:6px">
-      <div class="seg" use:tabStrip role="tablist" aria-label={tr('apBandSsids.wiFiNetworksSsids', 'Wi-Fi networks (SSIDs)')} style="margin:0">
+    <div class="ssid-subtabs-wrap u-mb-6">
+      <div class="seg u-m-0" use:tabStrip role="tablist" aria-label={tr('apBandSsids.wiFiNetworksSsids', 'Wi-Fi networks (SSIDs)')}>
         {#each rr.ssids as ssItem, sIdx (sIdx)}
           <button
             type="button"
@@ -160,7 +160,7 @@
             id="ap-ssid"
             type="text"
             bind:value={ss.ssid}
-            style="width:min(320px,100%);min-width:0"
+            class="u-w-min-320-100p u-min-w-0"
             disabled={$session.readOnly}
           />
         </div>
@@ -233,8 +233,8 @@
 {:else if rr.ssids.length}
   <div class="form-row">
     <div class="lbl">{tr('apBandSsids.syncedWiFiNetworks', 'Synced Wi-Fi Networks')}<small>{tr('common.managedByGateway', 'Managed by Gateway')}</small></div>
-    <div class="ctl" style="width:100%">
-      <div class="ro-box" style="width:100%">
+    <div class="ctl u-w-100p">
+      <div class="ro-box u-w-100p">
         {#each rr.ssids as x, xi (xi)}
           <div class="ro-row">
             <span class="ro-tag">{x.ssid || 'SSID'}</span>

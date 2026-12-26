@@ -4,7 +4,6 @@
 | package.json:11 | Medium | No E2E (Playwright), component tests or coverage gate | Phase 6 | U-SA1 |
 | scripts/gzip-dist.mjs | Medium | No enforced gzip bundle budget | Add size check failing over budget | U-SA1 |
 | tests/hil/ | Medium | HIL matrix + harness absent | Phase 7 | U-SA1 |
-| openwrt/files-mesh/usr/libexec/rpcd/flux.mesh:424, etc/uci-defaults/92-flux-mesh:46 | Low | opkg fallback branches (pre-25.12). swconfig paths are intentional (R7 decision) | Remove opkg branches | U-SA1, classified U-P0 |
 | .agents/skills/flux-md-feedback-workflow/SKILL.md:21 | Low | Cites old AGENTS.md §9.1/§1.6 numbering | Point to openwrt-release-check Plan First | U-SA1 |
 | openwrt/files/usr/libexec/rpcd/flux.clients:34 | Medium | Neighbor probe is AF_INET only, so **wired** IPv6-only devices are still hidden when the kernel probe is active (`clients.ts` liveProbeOk filter) | Also dump AF_INET6 neighbors (skip fe80 for display), add HIL row | U-BUG1 |
 | src/lib/clients.ts:resolveClients | Low | An associated Wi-Fi station with no address from any source (no hint, no lease) is still not listed; LuCI lists it by MAC | Allow assoc-only rows with `ip: ''` once consumers handle an empty IP | U-BUG1 |
@@ -19,7 +18,6 @@
 | src/lib/vlanAdapters.ts (swconfig) | Medium | C-50 residual: swconfig `vid`/`num_vlans` not handled (UNVERIFIED, no hardware) | Fix with a swconfig fixture + HIL if hardware appears | U-M9 |
 | src/lib/segments.ts, segmentsModel.ts | Low | C-51 residual: `lan` interface name (resolveLanSubnet, vlanAdapters mainLanIface). The IP fallbacks moved to defaults.ts (U-R4a). mainLanIface drives the management-VLAN migration, a lockout path | Resolve the management interface from the interface holding the UI's address; needs HIL rows (Phase 7) | U-M9, U-R4c |
 | src/lib/audit.ts | Low | C-57 residual: SAE fix offered without checking wpad supports SAE (no verified detection method) | Detect via `hostapd`/wpad capability once verified on 25.12 | U-M10 |
-| src/lib/fleet.ts, src/lib/devices.ts:122 | Medium | C-58 residual: no shared snapshot per tick; beacons polled as often as Gateway; `loadDevices().catch(() => [])` hides a failed read as "no devices" | One snapshot per tick; error state instead of empty list | U-M10 |
 | src/lib/meshSync.ts, fleet.ts | Low | C-60 residual: dead IP-conflict check; `eth0`/`wan` uplink-port seeds in the beacon client scope (fleet.ts:561/824); `flux.mesh status` side-effect call in the fleet poll. 192.168.1.1 moved to defaults.ts (U-R4a) | Seed uplink ports from the beacon's board.json wan device; fix when touched | U-M10, U-R4c |
 | tests/g4-fleet-health.test.ts (C-55) | Low | Test takes ~22 s because applyUpdate's 2 s poll is real time | Injectable poll interval in update.ts | U-M13 |
 | src/lib/vpn.ts:addOvpnClient | Low | C-65 residual: an existing .ovpn file not referenced in UCI can still be overwritten | file.stat before write | U-M11 |
@@ -43,9 +41,6 @@
 | i18n leftovers (template-literal props, *View.ts/nav.ts/validate.ts labels, split sentences) | Low | Not yet in the catalog | Extend the codemods to template-literal props and view libs; merge split sentences when touched | U-X7 |
 | tests/helpers/source.ts:149 (`untr`) | Low | Source-scan helper only unwraps single-line `tr('k', '…')`; Prettier-formatted new files may wrap calls | Make `untr` skip whitespace between arguments like scripts/i18n-extract.mjs does now | U-TD11 |
 | src/screens/Doctor.svelte `.doc-ic.*` + src/components/ConnectionCheck.svelte `.cc-ic.*` | Low | Same status-tinted icon tile CSS in two scoped blocks | Move to one shared `.ic.st-*` rule in app.css when Doctor is next touched | U-TD11 |
-| openwrt/files-mesh/usr/libexec/rpcd/flux.mesh:1810 (`set_role`) | Medium | Stores any `role` string in `flux.mesh.role` (e.g. "bogus"), which the mesh state machine does not handle; found by plugin-checks.sh on 25.12.6 | Accept only standalone/controller/agent; answer `{ok:false}` otherwise; flip the KNOWN check in scripts/test/plugin-checks.sh | U-TD8a |
-| openwrt/files-mesh/usr/libexec/rpcd/flux.mesh:2015 (`remove_node`) | Low | Invalid `ip` is dropped silently but the reply is `{ok:true}` | Answer `{ok:false,error}` for an invalid address; flip the KNOWN check | U-TD8a |
-| openwrt/files/usr/libexec/rpcd/flux.monitor:655 (`clear_history`) | Low | An unknown `target` clears both histories instead of being refused | Accept only downtime/speed/all (empty = all); refuse anything else; flip the KNOWN check | U-TD8a |
 | src/screens/Doctor.svelte:43 (`Re-run`) | Low | Page re-check button has no `i-refresh` icon (design-language §2 pairs icon + text on refresh-type buttons) | Add `<Icon name="i-refresh" size={14} />` before the label; keep the text "Re-run" | U-UI-doctoralign |
 | site/index.html:957 & tests/ui-keyboard.test.ts:303-304 | Low | Truncated sentence `"report health in"` on marketing page; test expects old `Adopted</b> access points` / `Monitored</b> routers` wording | Complete line 957 sentence (`Config Health`) and align test regex with `<b>Adopted APs</b>` / `<b>Monitored APs</b>` | U-TD2 · **RESOLVED 2026-12-22 (U-SITE-copy)** |
 
@@ -75,7 +70,6 @@
 - (HIL LD3, 2026-12-23) Local Network > IP & DHCP: a subnet that overlaps the uplink is refused only after the "Apply with rollback timer" dialog (saveLan), and the toast names the router address (192.168.1.1) instead of the subnet (192.168.0.0/23). Better: check in lanFormProblem/lanPreflight and name the subnet. Low, UX only; the refusal itself is correct.
 - (HIL AM2, 2026-12-23) Access Map 'forwards-in' text says "Port forwards point into the guest network" also when the cause is traffic rules (stock Allow-IPSec-ESP / Allow-ISAKMP wan→lan), not redirects. Low, wording.
 - (HIL VPN3, 2026-12-23) VPN > Client · connect out lists a WireGuard connection by its interface id (`vpnc_hil_r2`), not the name the user typed ("HIL R2", kept as the peer description). Low, UX: show the peer description when there is one (vpnView clientRows).
-- (HIL VPN shots, 2026-12-23) Dark mode: `.devrow2 .ic` icon tiles (VPN device rows) keep a light background. Low, visual (existing markup).
 - (2026-12-23) Flux ACL grants no `stat` on file paths; package/feature detection via file.stat (capabilities statExists, WireGuard handler, sqm runner/state) is VERIFIED for root sessions only; non-root Flux users UNVERIFIED.
 - (2026-12-23) Dynamic DNS rows show Active/Paused from uci only; the updater's real outcome (e.g. 'private IP, no update sent', bad token) lives in /var/log/ddns/<section>.log and /var/run/ddns/<section>.ip and is not shown. Feature gap, found in PK-DDNS.
 - (2026-12-23) Resolved by HW-43: banIP refused restarts that `rc init` reported as success. Still open: adblock 4.5.11's init exits 1 even after a good restart, so Flux cannot tell a refused adblock restart from a good one (it uses `rc init`; no refusal seen in HIL). Checking `/etc/init.d/adblock status` afterwards would close this.
@@ -129,3 +123,7 @@
   against the "default = option removed" rule. Not changed (out of the approved scope).
 - (2026-12-24, roam test) Real-roaming checks are scripts/hil/roamtest.sh (laptop nmcli/iw, no sudo). Worth a HIL spec with
   a lab rig where the two APs are physically apart; on a desk usteer (correctly) keeps the laptop on the nearer AP.
+- (2026-12-26, U-FLEET-UPDATE) openwrt/Makefile postrm of flux-mesh still runs `rpcd restart` | Low | signs every user out when the
+  package is uninstalled; use `rpcd reload` as 92-flux-mesh does (needs a hardware check that the removed helper unloads).
+- src/screens/Devices.svelte (440), ParentalControls.svelte (404), src/components/DeviceDrawer.svelte (402) | Low | still above the 300-line guideline after U-SPLIT; the rest is page state and markup, split when next changed
+- src/components/beacons/BeaconsList.svelte | Low | at 1024 px the Beacons table is wider than its card, so Remove is cut off until scrolled sideways | narrower Link/Status columns or the card layout below ~1100 px (seen 2026-12-26, U-BH-3)

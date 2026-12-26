@@ -6,9 +6,12 @@ import { DEFAULT_NETMASK, OPENWRT_LAN_IP, TIMEOUT_MS } from './defaults';
 import { autoAuthenticateBeacons, getBeaconAuthState, getBeaconClient, signInAllBeacons } from './beaconSession';
 import { buildTopologyScope, resolveClients, type Client, type DeviceKind, type Band, type TopologyScope, MAC_RE } from './clients';
 import { loadBlockedByMac, loadDevices, type DeviceRow } from './devices';
+import { csvCell } from './csv';
 import { isIpInNetmask } from './meshCrypto';
 import { getBoard, getWan, formatBytes, pickWirelessStatus, WIRELESS_STATUS_REQS, type BoardInfo } from './net';
-import { type BatchReq, type UbusClient } from './ubus';
+import { registerLogoutHook, type BatchReq, type UbusClient } from './ubus';
+import { sharedReads } from './sharedReads';
+import { isRouterLink } from './routerLinks';
 import { isIpv4 } from './validate';
 import { parseAddressing, resolveControlTarget, type ControlTarget } from './controlPlacement';
 import { noteNodeName, noteSelfIp } from './nodeNames';
@@ -273,6 +276,7 @@ export function nodeClientScope(input: {
   ifaceDump: { interface?: InterfaceStatus[] } | null;
 }): { apIfaces: { ifname: string; band: Band }[]; scope: TopologyScope } {
   const apIfaces: { ifname: string; band: Band }[] = [];
+  const linkIfaces: string[] = [];
   const staIfaces: string[] = [];
   for (const radio of Object.values(input.wifiStatus ?? {})) {
     const b = String(radio?.config?.band || '');
@@ -281,7 +285,8 @@ export function nodeClientScope(input: {
       const ifname = String(iface?.ifname || iface?.config?.ifname || '');
       if (!ifname) continue;
       const mode = iface?.config?.mode || 'ap';
-      if (mode === 'ap') apIfaces.push({ ifname, band });
+      if (mode === 'ap' && isRouterLink(iface?.section)) linkIfaces.push(ifname); // other routers, not devices
+      else if (mode === 'ap') apIfaces.push({ ifname, band });
       else if (mode === 'sta') staIfaces.push(ifname);
     }
   }
@@ -290,19 +295,37 @@ export function nodeClientScope(input: {
     ifaceDump: input.ifaceDump,
     firewallValues: null,
     staIfaces,
-    wifiIfaces: apIfaces.map((w) => w.ifname)
+    wifiIfaces: [...apIfaces.map((w) => w.ifname), ...linkIfaces]
   });
   return { apIfaces, scope };
 }
 
 const rateHistory = new Map<string, ByteRateSample>();
+/** Last rates shown per `rateHistory` key: an AP whose answer is reused has no new byte counters. */
+const lastRates = new Map<string, { downMbps: number | null; upMbps: number | null }>();
+/** Last good answer per signed-in AP (`beaconMaxAgeMs`). */
+const nodeAnswers = new Map<string, { at: number; record: FleetBeaconNode; obs: ClientObservation[] }>();
 
 export function resetFleetRateHistory() {
   rateHistory.clear();
+  lastRates.clear();
+  nodeAnswers.clear();
+}
+registerLogoutHook(resetFleetRateHistory);
+
+export interface FleetSnapshotOptions {
+  refreshNodes?: boolean;
+  nowMs?: number;
+  /** Reuse an AP's last answer when it is younger than this (background polls only). Default: always ask. */
+  beaconMaxAgeMs?: number;
+  /** This router; pass the `sharedReads()` client of the refresh this snapshot belongs to. */
+  client?: UbusClient;
 }
 
-export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowMs?: number }): Promise<FleetSnapshot> {
+/** Throws when this router's devices cannot be read: "no devices" would be a wrong answer. */
+export async function collectFleetSnapshot(opts?: FleetSnapshotOptions): Promise<FleetSnapshot> {
   const nowMs = opts?.nowMs ?? Date.now();
+  const self = opts?.client ?? sharedReads();
   const [
     gwBoard,
     gwDevices,
@@ -315,16 +338,16 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
     gwNetRes,
     gwIfaceDump
   ] = await Promise.all([
-    getBoard().catch((): BoardInfo => ({ model: 'Router', hostname: 'Gateway', firmware: '' })),
-    loadDevices().catch(() => [] as DeviceRow[]),
-    getUciSection('network', 'lan').catch((): UciSection => ({})),
-    callChecked(MeshStatus, 'flux.mesh', 'status', {}, { retries: 0 }).catch(() => null),
-    callChecked(MeshNodes, 'flux.mesh', 'nodes', opts?.refreshNodes ? { refresh: true } : {}, { retries: 0 }).catch(() => ({ nodes: [] })),
-    callChecked(FluxClients, 'flux.clients', 'get', {}, { retries: 0 }).catch(() => null),
-    callChecked(DeviceStatusMap, 'network.device', 'status', {}, { retries: 0 }).catch(() => ({})),
-    getUciConfig('wireless').catch(noUci),
-    getUciConfig('network').catch(noUci),
-    callChecked(InterfaceDump, 'network.interface', 'dump', {}, { retries: 0 }).catch(() => null)
+    getBoard(self).catch((): BoardInfo => ({ model: 'Router', hostname: 'Gateway', firmware: '' })),
+    loadDevices(self),
+    getUciSection('network', 'lan', self).catch((): UciSection => ({})),
+    callChecked(MeshStatus, 'flux.mesh', 'status', {}, { retries: 0 }, self).catch(() => null),
+    callChecked(MeshNodes, 'flux.mesh', 'nodes', opts?.refreshNodes ? { refresh: true } : {}, { retries: 0 }, self).catch(() => ({ nodes: [] })),
+    callChecked(FluxClients, 'flux.clients', 'get', {}, { retries: 0 }, self).catch(() => null),
+    callChecked(DeviceStatusMap, 'network.device', 'status', {}, { retries: 0 }, self).catch(() => ({})),
+    getUciConfig('wireless', self).catch(noUci),
+    getUciConfig('network', self).catch(noUci),
+    callChecked(InterfaceDump, 'network.interface', 'dump', {}, { retries: 0 }, self).catch(() => null)
   ]);
 
   const lanRawIp = optStr(gwLanRes.ipaddr || OPENWRT_LAN_IP).split('/')[0]!; // split() always yields at least one element
@@ -480,6 +503,7 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
     await autoAuthenticateBeacons(remoteIps).catch(() => {});
   }
 
+  const reusedNodes = new Set<string>();
   await Promise.all(
     peerTargets.map(async (n) => {
       const ip = String(n.ip || '').trim();
@@ -515,6 +539,17 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
         beacons.push(nodeRecord);
         return;
       }
+
+      const last = nodeAnswers.get(ip);
+      if (last && opts?.beaconMaxAgeMs && nowMs - last.at < opts.beaconMaxAgeMs && nodeRecord.reachable) {
+        // The link facts are this router's own and fresh; what the AP said is a few seconds old.
+        beacons.push({ ...nodeRecord, name: last.record.name, model: last.record.model });
+        allObs.push(...last.obs);
+        reusedNodes.add(ip);
+        return;
+      }
+      nodeAnswers.delete(ip);
+      const nodeObs: ClientObservation[] = [];
 
       try {
         const bClient = getBeaconClient(ip);
@@ -628,7 +663,7 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
 
           const portSpdRaw = edgePort ? String(bDevStatus?.[edgePort]?.speed || '') : '';
           const pMatch = portSpdRaw.match(/(\d+)/);
-          allObs.push({
+          nodeObs.push({
             mac: macU,
             nodeIp: ip,
             nodeName: nodeRecord.name,
@@ -648,10 +683,12 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
             kind: c.kind
           });
         }
+        nodeAnswers.set(ip, { at: nowMs, record: nodeRecord, obs: nodeObs });
       } catch {
         nodeRecord.reachable = false;
       }
 
+      allObs.push(...nodeObs);
       beacons.push(nodeRecord);
     })
   );
@@ -669,17 +706,25 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
   const controlTargetOf = (deviceIp: string, apIp: string): ControlTarget =>
     resolveControlTarget({ deviceIp, apIp, selfIp: gwIp, isAgent, controllerIp: ctrlIp, self: selfAddressing });
 
+  const rateOf = (w: ClientObservation, mac: string): { downMbps: number | null; upMbps: number | null } => {
+    const key = `${w.nodeIp}|${mac}`;
+    if (reusedNodes.has(w.nodeIp)) return lastRates.get(key) ?? { downMbps: null, upMbps: null };
+    const { nextSample, ...rate } = computeByteRateMbps(rateHistory.get(key), w.rxBytes, w.txBytes, nowMs);
+    if (nextSample) rateHistory.set(key, nextSample);
+    lastRates.set(key, rate);
+    return rate;
+  };
+
   // Merge Fleet attributes onto Gateway's canonical DeviceRow list (preserving static/parental/bw/blocked fields)
   const deviceByMac = new Map<string, FleetDeviceRow>();
   for (const row of gwDevices) {
     const macU = row.mac.toUpperCase();
-    if (infrastructureMacs.has(macU)) continue;
+    // A mesh router is not a device, but one blocked before it joined keeps its row: the block still applies.
+    if (infrastructureMacs.has(macU) && !row.blocked) continue;
     if (isAgent && row.ip && infrastructureIps.has(row.ip.trim())) continue;
     const w = winners.get(macU);
     if (isAgent && row.online && !w) continue;
-    const rateKey = `${w?.nodeIp || gwIp}|${macU}`;
-    const rate = w ? computeByteRateMbps(rateHistory.get(rateKey), w.rxBytes, w.txBytes, nowMs) : { downMbps: null, upMbps: null };
-    if (rate.nextSample) rateHistory.set(rateKey, rate.nextSample);
+    const rate = w ? rateOf(w, macU) : { downMbps: null, upMbps: null };
 
     // Online if the Gateway or any signed-in node sees it: a device that moved from Gateway Wi-Fi to a
     // router-mode Monitored AP is invisible to the Gateway but still connected.
@@ -709,9 +754,7 @@ export async function collectFleetSnapshot(opts?: { refreshNodes?: boolean; nowM
   // Ensure any client discovered solely via signed-in Beacon appears in Fleet Devices even if Gateway missed ARP
   for (const [macU, w] of winners.entries()) {
     if (deviceByMac.has(macU)) continue;
-    const rateKey = `${w.nodeIp}|${macU}`;
-    const rate = computeByteRateMbps(rateHistory.get(rateKey), w.rxBytes, w.txBytes, nowMs);
-    if (rate.nextSample) rateHistory.set(rateKey, rate.nextSample);
+    const rate = rateOf(w, macU);
 
     deviceByMac.set(macU, {
       mac: macU,
@@ -877,11 +920,6 @@ export async function fetchIsolatedBeaconClients(
     if (edgePort && apUplinkPorts.has(edgePort)) return false;
     return true;
   });
-}
-
-function csvCell(v: unknown): string {
-  const s = String(v ?? '');
-  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
 export function exportFleetDevicesCsv(rows: FleetDeviceRow[]): string {

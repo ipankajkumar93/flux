@@ -16,19 +16,19 @@
 {#if !serverOvpn.length}
   <div class="panel">
     <div class="panel-b">
-      <p class="hint" style="margin:0">
+      <p class="hint u-m-0">
         {tr('vpnServerOvpn.noOpenvpnServerInstanceFound', 'No OpenVPN server instance found in')} <span class="mono">/etc/config/openvpn</span>.
       </p>
     </div>
   </div>
 {/if}
 {#each serverOvpn as o, i (i)}
-  <div class="panel" style="max-width:780px;margin-bottom:16px">
-    <div class="panel-b" style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+  <div class="panel u-max-w-780 u-mb-16">
+    <div class="panel-b u-flex u-items-center u-gap-14 u-flex-wrap">
       <div class="devicon"><Icon name="i-vpn" size={22} /></div>
-      <div style="flex:1;min-width:160px">
+      <div class="u-flex-1 u-min-w-160">
         <b>{o.name}</b>
-        <span class="statechip {o.enabled ? 'st-ok' : 'st-sched'}" style="margin-left:6px">
+        <span class="statechip {o.enabled ? 'st-ok' : 'st-sched'} u-ml-6">
           {o.enabled ? tr('common.active', 'Active') : tr('common.off', 'Off')}
         </span>
         <div class="hint">{tr('vpnServerOvpn.openvpn', 'OpenVPN · {role}', { role: o.role })}</div>

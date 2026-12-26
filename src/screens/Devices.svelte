@@ -1,68 +1,41 @@
-<script lang="ts" module>
-  // Last good device list for this tab session: a revisit renders it instantly and refreshes in
-  // the background (silent load). Cleared on logout; ignored when older than 5 minutes.
-  import { registerLogoutHook as _registerLogoutHook } from '../lib/ubus';
-  import type { FleetBeaconNode, FleetDeviceRow } from '../lib/fleet';
-  import type { WifiRadio } from '../lib/wireless';
-  import type { LimitLookups } from '../lib/devicesView';
-
-  interface DevicesSnapshot extends LimitLookups {
-    at: number;
-    rows: FleetDeviceRow[];
-    beacons: FleetBeaconNode[];
-    gatewayIp: string;
-    selfLabel: string;
-    meshRole: string;
-    meshMode: string;
-    controllerIp: string;
-    controllerLabel: string;
-    unauthenticatedIps: string[];
-    radios: WifiRadio[];
-  }
-  let devicesSnapshot: DevicesSnapshot | null = null;
-  _registerLogoutHook(() => {
-    devicesSnapshot = null;
-  });
-  const SNAPSHOT_MAX_AGE_MS = 5 * 60_000;
-  function saveDevicesSnapshot(data: DevicesSnapshot) {
-    devicesSnapshot = data;
-  }
-  function readDevicesSnapshot(): DevicesSnapshot | null {
-    return devicesSnapshot && Date.now() - devicesSnapshot.at < SNAPSHOT_MAX_AGE_MS ? devicesSnapshot : null;
-  }
-</script>
-
 <script lang="ts">
   import { tabStrip } from '../lib/tabStrip';
   import { tr } from '../lib/i18n';
   // Devices: every device on the network with static IP, block, kick and wake. This file loads and
   // polls the list; src/components/devices/ renders it, src/lib/devicesView.ts holds the filters.
-  import { OPENWRT_LAN_IP } from '../lib/defaults';
   import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy, untrack } from 'svelte';
   import Icon from '../components/Icon.svelte';
   import AutoRefreshBadge from '../components/AutoRefreshBadge.svelte';
   import Modal from '../components/Modal.svelte';
-  import LuciMap from '../components/LuciMap.svelte';
   import DeviceFilterBars from '../components/devices/DeviceFilterBars.svelte';
+  import DevicesDetails from '../components/devices/DevicesDetails.svelte';
   import DevicesTable from '../components/devices/DevicesTable.svelte';
   import DevicesUnlockModal from '../components/devices/DevicesUnlockModal.svelte';
   import DevicesAddModal from '../components/devices/DevicesAddModal.svelte';
   import StaticOnGateway from '../components/StaticOnGateway.svelte';
   import { meshMembership, monitoredDhcpOff, parentalChangeAllowed, staticLeasePlace } from '../lib/meshMembership';
-  import { loadWireless } from '../lib/wireless';
   import type { DeviceRow } from '../lib/devices';
   import {
     apRoleClass,
-    collectFleetSnapshot,
     exportFleetDevicesCsv,
     exportFleetDevicesJson,
     FLEET_DEFAULT_POLL_MS,
-    formatSelfRouterLabel
+    formatSelfRouterLabel,
+    type FleetDeviceRow
   } from '../lib/fleet';
-  import { limitMaps, loadFleetControls, withNodeReservations, type FleetControls } from '../lib/fleetControls';
+  import type { FleetControls } from '../lib/fleetControls';
+  import {
+    EMPTY_DEVICES,
+    mergeDevices,
+    readDevices,
+    recallDevices,
+    rememberDevices,
+    type DevicesData
+  } from '../lib/devicesPage';
   import { beaconAuthStates } from '../lib/beaconSession';
   import { deviceConfigTick, bumpDeviceConfig, pendingDevicesApFilter, session } from '../lib/stores';
+  import { downloadText } from '../lib/download';
   import { nodeNameOf } from '../lib/nodeNames';
   import {
     FILTERS,
@@ -70,7 +43,6 @@
     applicableWifiBands,
     connOptions,
     filterDevices,
-    keepDraftIps,
     keepOffered,
     statusFilter,
     togglePill,
@@ -87,17 +59,7 @@
     type DeviceCtx
   } from '../lib/devicesRun';
 
-  let rows = $state<FleetDeviceRow[]>([]);
-  let beacons = $state<FleetBeaconNode[]>([]);
-  let gatewayIp = $state(OPENWRT_LAN_IP);
-  let selfLabel = $state('Gateway');
-  let meshRole = $state('standalone');
-  let meshMode = $state('');
-  let controllerIp = $state('');
-  let controllerLabel = $state('');
-  let unauthenticatedIps = $state<string[]>([]);
-  let radios = $state<WifiRadio[]>([]);
-  let limits = $state<LimitLookups>({ parentalByMac: {}, bwByMac: {} });
+  let data = $state<DevicesData>(EMPTY_DEVICES);
   let controls: FleetControls = {};
   let loading = $state(true);
   let refreshing = $state(false);
@@ -110,7 +72,6 @@
   let connFilters = $state<Exclude<ConnFilter, 'all'>[]>([]);
   let apFilters = $state<string[]>([]);
   let pollTimer: ReturnType<typeof setInterval> | undefined;
-  let lastUpdatedAt = $state(0);
 
   let unlockModalOpen = $state(false);
   let showAdd = $state(false);
@@ -125,43 +86,12 @@
     if (!silent) loading = true;
     else refreshing = true;
     try {
-      const [snap, rads] = await Promise.all([collectFleetSnapshot(), loadWireless().catch(() => [] as WifiRadio[])]);
-      // Limits live on whichever router forwards each device (lib/controlPlacement.ts): read them all.
-      controls = await loadFleetControls(snap.gatewayIp, snap.beacons).catch(() => controls);
+      const fresh = await readDevices(controls);
       if (seq !== loadSeq) return;
-      const maps = limitMaps(controls);
-      // Devices a Monitored AP routes take their static IP + name from that AP's DHCP.
-      const fresh = withNodeReservations(snap.devices, controls, snap.gatewayIp).map((d) => ({
-        ...d,
-        blocked: Boolean(maps.blockedByMac[d.mac.toUpperCase()])
-      }));
-      rows = keepDraftIps(fresh, rows, force);
-      beacons = snap.beacons;
-      gatewayIp = snap.gatewayIp;
-      selfLabel = snap.selfLabel;
-      meshRole = snap.meshRole;
-      meshMode = snap.meshMode;
-      controllerIp = snap.controllerIp;
-      controllerLabel = snap.controllerLabel;
-      unauthenticatedIps = snap.unauthenticatedIps;
-      radios = rads;
-      limits = { parentalByMac: maps.parentalByMac, bwByMac: maps.bwByMac };
-      lastUpdatedAt = Date.now();
+      controls = fresh.controls;
+      data = mergeDevices(fresh.data, data.rows, force);
       error = '';
-      saveDevicesSnapshot({
-        at: lastUpdatedAt,
-        rows: $state.snapshot(rows),
-        beacons,
-        gatewayIp,
-        selfLabel,
-        meshRole,
-        meshMode,
-        controllerIp,
-        controllerLabel,
-        unauthenticatedIps,
-        radios,
-        ...limits
-      });
+      rememberDevices($state.snapshot(data));
     } catch {
       if (!silent) error = tr('devices.couldNotReadTheDevice', 'Could not read the device list from the router.');
     } finally {
@@ -178,30 +108,15 @@
     }, FLEET_DEFAULT_POLL_MS);
   }
 
-  function restore(sn: DevicesSnapshot) {
-    rows = sn.rows;
-    beacons = sn.beacons;
-    gatewayIp = sn.gatewayIp;
-    selfLabel = sn.selfLabel;
-    meshRole = sn.meshRole;
-    meshMode = sn.meshMode;
-    controllerIp = sn.controllerIp;
-    controllerLabel = sn.controllerLabel;
-    unauthenticatedIps = sn.unauthenticatedIps;
-    radios = sn.radios;
-    limits = { parentalByMac: sn.parentalByMac, bwByMac: sn.bwByMac };
-    lastUpdatedAt = sn.at;
-  }
-
   let mounted = false;
   let seenTick = $deviceConfigTick;
   onMount(() => {
     mounted = true;
     seenTick = $deviceConfigTick;
     // Instant revisit: render the session snapshot, then refresh silently.
-    const sn = readDevicesSnapshot();
-    if (sn) {
-      restore(sn);
+    const known = recallDevices();
+    if (known) {
+      data = known;
       loading = false;
       void load(true);
     } else {
@@ -232,24 +147,24 @@
   });
 
   // AP names render through the shared store (renames show without waiting for the next poll).
-  const selfName = $derived($nodeNameOf(gatewayIp, ''));
-  const liveSelfLabel = $derived(selfName ? formatSelfRouterLabel(selfName, meshRole) : selfLabel);
+  const selfName = $derived($nodeNameOf(data.gatewayIp, ''));
+  const liveSelfLabel = $derived(selfName ? formatSelfRouterLabel(selfName, data.meshRole) : data.selfLabel);
   const namedRows = $derived(
-    rows.map((r) =>
-      !r.apIp || !r.online ? r : { ...r, apName: r.apIp === gatewayIp ? liveSelfLabel : $nodeNameOf(r.apIp, r.apName) }
+    data.rows.map((r) =>
+      !r.apIp || !r.online ? r : { ...r, apName: r.apIp === data.gatewayIp ? liveSelfLabel : $nodeNameOf(r.apIp, r.apName) }
     )
   );
-  const statusRows = $derived(statusFilter(namedRows, filter, limits));
-  const connOpts = $derived(connOptions(statusRows, applicableWifiBands(radios, rows)));
+  const statusRows = $derived(statusFilter(namedRows, filter, data.limits));
+  const connOpts = $derived(connOptions(statusRows, applicableWifiBands(data.radios, data.rows)));
   const apOpts = $derived(
     apOptions(statusRows, {
-      gatewayIp,
+      gatewayIp: data.gatewayIp,
       selfLabel: liveSelfLabel,
-      meshRole,
-      meshMode,
-      controllerIp,
-      controllerLabel,
-      beacons,
+      meshRole: data.meshRole,
+      meshMode: data.meshMode,
+      controllerIp: data.controllerIp,
+      controllerLabel: data.controllerLabel,
+      beacons: data.beacons,
       nameOf: $nodeNameOf
     })
   );
@@ -273,17 +188,7 @@
   });
 
   function apRoleCls(ip: string): string {
-    return apRoleClass(beacons, ip, { ip: gatewayIp, role: meshRole, mode: meshMode, controllerIp });
-  }
-
-  function downloadText(filename: string, content: string, mime: string) {
-    if (typeof document === 'undefined') return;
-    const a = document.createElement('a');
-    a.href = `data:${mime};charset=utf-8,${encodeURIComponent(content)}`;
-    a.download = filename;
-    document.body.appendChild?.(a);
-    a.click();
-    a.remove?.();
+    return apRoleClass(data.beacons, ip, { ip: data.gatewayIp, role: data.meshRole, mode: data.meshMode, controllerIp: data.controllerIp });
   }
 
   function notifyOtherScreens() {
@@ -293,13 +198,13 @@
 
   const ctx = (): DeviceCtx => ({
     controls,
-    gatewayIp,
-    gateCtx: { nodes: beacons, auth: $beaconAuthStates, nameOf: $nodeNameOf }
+    gatewayIp: data.gatewayIp,
+    gateCtx: { nodes: data.beacons, auth: $beaconAuthStates, nameOf: $nodeNameOf }
   });
   const markBusy = (r: DeviceRow) => () => (busy = r.mac);
 
   function setDraftIp(mac: string, value: string) {
-    const row = rows.find((x) => x.mac === mac);
+    const row = data.rows.find((x) => x.mac === mac);
     if (row) row.draftIp = value;
   }
   /** After a saved change: tell other screens, then a forced reload (a poll may not skip it). */
@@ -341,7 +246,7 @@
     if (!r.ifname) return;
     busy = r.mac;
     try {
-      if (await kickDevice(r, gatewayIp)) await load(true, true);
+      if (await kickDevice(r, data.gatewayIp)) await load(true, true);
     } finally {
       busy = '';
     }
@@ -378,16 +283,16 @@
 
 {#if loading}
   <div class="panel">
-    <div class="panel-b" style="display:grid;gap:12px">
-      <div class="skel" style="height:36px"></div>
-      <div class="skel" style="height:36px"></div>
-      <div class="skel" style="height:36px"></div>
+    <div class="panel-b u-grid u-gap-12">
+      <div class="skel u-h-36"></div>
+      <div class="skel u-h-36"></div>
+      <div class="skel u-h-36"></div>
     </div>
   </div>
 {:else if error}
   <div class="panel">
-    <div class="panel-b" style="text-align:center;padding:40px">
-      <p style="color:var(--crit-text);margin:0 0 14px">{error}</p>
+    <div class="panel-b u-text-center u-p-40">
+      <p class="u-c-crit-text u-m-0-0-14">{error}</p>
       <button class="btn primary" onclick={() => void load()}>{tr('common.retry', 'Retry')}</button>
     </div>
   </div>
@@ -399,12 +304,12 @@
   </div>
 
   <div class="panel">
-    <div class="panel-h" style="flex-wrap:wrap;gap:10px">
+    <div class="panel-h u-flex-wrap u-gap-10">
       <h2 class="dev-head-l">
         {tr('devices.connectedKnownDevices', 'Connected & known devices')}
         <span class="cnt-pill">
-          {filtered.length}{#if filtered.length !== rows.length}
-            / {rows.length}{/if}
+          {filtered.length}{#if filtered.length !== data.rows.length}
+            / {data.rows.length}{/if}
         </span>
       </h2>
       <input
@@ -415,35 +320,32 @@
         aria-label={tr('devices.searchDevices', 'Search devices')}
       />
       <div class="dev-head-r">
-        <AutoRefreshBadge intervalMs={FLEET_DEFAULT_POLL_MS} active={true} {refreshing} updatedAt={lastUpdatedAt} />
+        <AutoRefreshBadge intervalMs={FLEET_DEFAULT_POLL_MS} active={true} {refreshing} updatedAt={data.at} />
         <button class="btn sm" type="button" disabled={refreshing} onclick={() => load(true)}>
           <span class="spin-ic" class:spinning={refreshing}><Icon name="i-refresh" size={14} /></span> {tr('common.refresh', 'Refresh')}
         </button>
         <button
-          class="btn sm ghost"
+          class="btn sm ghost u-min-w-auto u-h-36 u-p-0-10"
           type="button"
-          style="min-width:auto;height:36px;padding:0 10px"
           onclick={() => downloadText('flux-devices.csv', exportFleetDevicesCsv(filtered), 'text/csv')}
         >
           CSV
         </button>
         <button
-          class="btn sm ghost"
+          class="btn sm ghost u-min-w-auto u-h-36 u-p-0-10"
           type="button"
-          style="min-width:auto;height:36px;padding:0 10px"
           onclick={() => downloadText('flux-devices.json', exportFleetDevicesJson(filtered), 'application/json')}
         >
           JSON
         </button>
       </div>
     </div>
-    {#if unauthenticatedIps.length > 0 && !$session.readOnly}
+    {#if data.unauthenticatedIps.length > 0 && !$session.readOnly}
       <div
-        class="caution"
-        style="margin:12px 18px 0;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"
+        class="caution u-m-12-18-0 u-justify-space-between u-items-center u-flex-wrap u-gap-8"
       >
         <span>
-          <b>{tr('devices.beaconNotSignedIn', '{count} beacon{v} not signed in:', { count: unauthenticatedIps.length, v: unauthenticatedIps.length === 1 ? '' : 's' })}</b> {tr('devices.signInToViewExact', 'Sign in to view exact per-AP clients, VLANs & live rates.')}
+          <b>{tr('devices.beaconNotSignedIn', '{count} beacon{v} not signed in:', { count: data.unauthenticatedIps.length, v: data.unauthenticatedIps.length === 1 ? '' : 's' })}</b> {tr('devices.signInToViewExact', 'Sign in to view exact per-AP clients, VLANs & live rates.')}
         </span>
         <button class="btn sm primary" type="button" onclick={() => (unlockModalOpen = true)}>
           {tr('devices.signInToAllBeacons', 'Sign in to all beacons')}
@@ -451,7 +353,7 @@
       </div>
     {/if}
     <DeviceFilterBars
-      showAp={beacons.length > 0 && filter !== 'offline'}
+      showAp={data.beacons.length > 0 && filter !== 'offline'}
       showConn={filter !== 'offline' && connOpts.length > 1}
       {apOpts}
       {connOpts}
@@ -462,8 +364,8 @@
     />
     <DevicesTable
       rows={filtered}
-      total={rows.length}
-      {limits}
+      total={data.rows.length}
+      limits={data.limits}
       {busy}
       bind:editing
       bind:draftName
@@ -479,43 +381,10 @@
     />
   </div>
 
-  <details class="adv" style="max-width:900px">
-    <summary>{tr('common.advancedDetails', 'Advanced details')}</summary>
-    <div class="advb">
-      <b>{tr('devices.discovery', 'Discovery')}</b> {tr('devices.merges', 'merges')} <span class="mono">luci-rpc.getHostHints</span>, <span class="mono">{tr('devices.getdhcpleases', 'getDHCPLeases')}</span>,
-      <span class="mono">/proc/net/arp</span>{tr('devices.and', ', and')} <span class="mono">{tr('devices.hostapd', 'hostapd.*')}</span>.
-      <b>{tr('common.staticIp', 'Static IP')}</b> {tr('devices.writesA', 'writes a')} <span class="mono">{tr('devices.configHost', 'config host')}</span> {tr('devices.entryIn', 'entry in')}
-      <span class="mono">/etc/config/dhcp</span>.
-      <b>{tr('devices.blockInternet', 'Block internet')}</b> {tr('devices.writesA', 'writes a')} <span class="mono">{tr('devices.configRule', 'config rule')}</span> {tr('common.in', 'in')}
-      <span class="mono">/etc/config/firewall</span>
-      (<span class="mono">{tr('devices.srcLanDestWan', 'src lan → dest wan')}</span>, <span class="mono">src_mac</span>,
-      <span class="mono">REJECT</span>).
-      <b>{tr('common.kick', 'Kick')}</b> {tr('devices.calls', 'calls')} <span class="mono">{tr('devices.hostapdIfnameDelClient', 'hostapd.<ifname> del_client')}</span>.
-      <b>{tr('common.wake', 'Wake')}</b> {tr('devices.runs', 'runs')} <span class="mono">{tr('devices.etherwake', 'etherwake')}</span>.
-    </div>
-  </details>
-  <LuciMap
-    maxWidth="900px"
-    rows={[
-      {
-        what: 'Rename device or reserve / remove Static IP lease',
-        luci: 'Network → DHCP → Leases',
-        config: '/etc/config/dhcp'
-      },
-      {
-        what: 'Block or unblock device internet access',
-        luci: 'Network → Firewall → Traffic Rules',
-        config: '/etc/config/firewall'
-      },
-      {
-        what: 'Connected clients & signal stats',
-        luci: 'Status → Overview → Associated Stations / Active DHCPv4 Leases'
-      }
-    ]}
-  />
+  <DevicesDetails />
 {/if}
 
-<DevicesUnlockModal bind:open={unlockModalOpen} ips={unauthenticatedIps} onDone={() => load(true)} />
+<DevicesUnlockModal bind:open={unlockModalOpen} ips={data.unauthenticatedIps} onDone={() => load(true)} />
 
 <DevicesAddModal
   bind:open={showAdd}

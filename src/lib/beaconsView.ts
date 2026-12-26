@@ -2,7 +2,6 @@
 import { AP_SUGGESTED_IP, OPENWRT_LAN_IP } from './defaults';
 import type { ManagedBeacon } from './meshSync';
 import type { ApState } from './apMode';
-import { generateSyncKey } from './meshCrypto';
 
 /** flux.mesh status reply (fields the Beacons screen reads). */
 export interface MeshStatus {
@@ -10,19 +9,36 @@ export interface MeshStatus {
   backhaul?: string;
   roaming?: boolean;
   mode?: string;
-  pin?: string | undefined;
-  join_code?: string | undefined;
-  join_code_iat?: number | undefined;
-  pin_missing?: boolean;
   profile_rev?: string;
   ntp_server_ready?: boolean;
   gateway_ip?: string;
 }
 
+/** flux.mesh new_join_code reply. */
+export interface NewJoinCode {
+  ok?: boolean;
+  code?: string;
+  key?: string;
+  message?: string;
+}
+
+/** A Join code on screen with the key that opens it. Only in this tab's memory. */
+export interface JoinCodePair {
+  code: string;
+  key: string;
+  /** Browser time (ms) after which the joining router refuses it. */
+  expiresAt: number;
+}
+
+/** Time left as m:ss. */
+export function clockText(ms: number): string {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
 /** flux.mesh info reply. */
 export interface MeshInfo {
   monitor_join?: boolean;
-  pin_crypto?: boolean;
   snapshot_available?: boolean;
   engine?: string;
   usteer?: boolean;
@@ -70,15 +86,6 @@ export interface JoinPreview {
 
 /** How often the Beacons list re-scans in the background. */
 export const BEACONS_POLL_MS = 30_000;
-
-/** A fresh sync key for FM4P join codes, or '' if this browser cannot make one (no crypto RNG). */
-export function newSyncKey(): string {
-  try {
-    return generateSyncKey();
-  } catch {
-    return '';
-  }
-}
 
 /** A Beacons list status chip. */
 export interface NodeStatus {
@@ -196,41 +203,10 @@ export function managedFromNode(n: MeshNode, ip: string): ManagedBeacon {
   };
 }
 
-/** What to show for the join secret field: FM4P codes need the Sync key, FM3 codes the Pairing PIN. */
-export const SECRET_UI = {
-  sync_key: {
-    label: 'Sync key',
-    noun: 'sync key',
-    placeholder: 'XXXX-XXXX-XXXX-XXXX-XXXX',
-    inputmode: 'text',
-    maxlength: 29
-  },
-  pin: {
-    label: '8-digit Pairing PIN',
-    noun: 'Pairing PIN',
-    placeholder: '8-digit PIN',
-    inputmode: 'numeric',
-    maxlength: 8
-  },
-  unknown: {
-    label: 'Sync key or Pairing PIN',
-    noun: 'sync key or PIN',
-    placeholder: 'Paste the Join code first',
-    inputmode: 'text',
-    maxlength: 29
-  }
-} as const;
-
-/**
- * A pasted value cleaned for its field: a Join code loses all whitespace; a sync key is upper-cased
- * without whitespace (max 29); a PIN keeps its digits (max 8), or the first 8 characters if it has none.
- */
-export function cleanPastedSecret(which: 'code' | 'pin', raw: string, codeKind: 'sync_key' | 'pin'): string {
-  const clean = raw.trim();
-  if (which === 'code') return clean.replace(/\s+/g, '');
-  if (codeKind === 'sync_key') return clean.toUpperCase().replace(/\s+/g, '').slice(0, 29);
-  const digits = clean.replace(/\D+/g, '').slice(0, 8);
-  return digits || clean.slice(0, 8);
+/** A pasted value cleaned for its field: neither holds whitespace; a one-time key is upper-case (max 24). */
+export function cleanPastedSecret(which: 'code' | 'key', raw: string): string {
+  const clean = raw.replace(/\s+/g, '');
+  return which === 'code' ? clean : clean.toUpperCase().slice(0, 24);
 }
 
 type ApAddr = Pick<ApState, 'currentMode' | 'lanProto' | 'lanIp' | 'lanGateway'>;

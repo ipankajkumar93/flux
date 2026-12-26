@@ -54,15 +54,15 @@
   const s = $derived(r.ssids[ssidSel]);
 </script>
 
-<div class="panel" style="max-width:820px">
-  <div class="panel-h" style="flex-wrap:wrap">
-    <div style="display:flex;align-items:center;gap:10px">
-      <span class="hcard-ic tone-cyan" style="width:32px;height:32px;border-radius:9px" aria-hidden="true">
+<div class="panel u-max-w-820">
+  <div class="panel-h u-flex-wrap">
+    <div class="u-flex u-items-center u-gap-10">
+      <span class="hcard-ic tone-cyan u-w-32 u-h-32 u-radius-9" aria-hidden="true">
         <Icon name="i-wifi" size={17} />
       </span>
       <h2>{tr('wifiBandPanel.wirelessSettings', '{bandLabel} — Wireless Settings', { bandLabel: r.bandLabel })}</h2>
     </div>
-    <div style="display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap">
+    <div class="u-flex u-items-center u-gap-8 u-ml-auto u-flex-wrap">
       <span class="statechip {r.disabled ? 'st-paused' : 'st-ok'}">
         {r.disabled ? tr('wifiBandPanel.radioOff', 'Radio Off') : tr('wifiBandPanel.radioOn', 'Radio On')}
       </span>
@@ -89,10 +89,9 @@
     <div class="ssid-subtabs-wrap">
       {#if r.ssids.length}
         <div
-          class="seg"
+          class="seg u-m-0"
           role="tablist"
           aria-label={tr('wifiBandPanel.wiFiNetworksSsids', 'Wi-Fi networks (SSIDs)')}
-          style="margin:0"
         >
           {#each r.ssids as ss, si (si)}
             <button
@@ -113,7 +112,7 @@
     </div>
 
     {#if !r.ssids.length}
-      <p class="hint" style="margin:6px 0 14px;text-align:center">
+      <p class="hint u-m-6-0-14 u-text-center">
         {tr('wifiBandPanel.noWiFiNetworksSsids', 'No Wi-Fi networks (SSIDs) on this band. Click')}
         <strong>{tr('wifiBandPanel.addSsid', '+ Add SSID')}</strong>
         {tr('wifiBandPanel.aboveToCreateOne', 'above to create one.')}

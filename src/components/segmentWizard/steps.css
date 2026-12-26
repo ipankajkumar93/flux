@@ -1,0 +1,81 @@
+/* Fields and sections shared by the wizard's steps (SwDialog.svelte draws the frame around them). */
+.sw-dialog .sw-section {
+  display: grid;
+  gap: 10px;
+}
+.sw-dialog .sw-section + .sw-section {
+  padding-top: 14px;
+  border-top: 1px solid var(--line-soft);
+}
+.sw-dialog .sw-adv {
+  margin-top: 4px;
+}
+.sw-dialog .sw-adv > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ink-dim);
+}
+.sw-dialog .sw-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+.sw-dialog .sw-field-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(175px, 100%), 1fr));
+  gap: 10px;
+}
+.sw-dialog .sw-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  min-width: 0;
+}
+.sw-dialog .sw-field > span {
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.sw-dialog .sw-field > input,
+.sw-dialog .sw-field > select {
+  background: var(--panel-2);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font: inherit;
+  font-size: 13px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+.sw-dialog .sw-check,
+.sw-dialog .sw-radio {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  cursor: pointer;
+  font-size: 13px;
+}
+.sw-dialog .sw-check > input,
+.sw-dialog .sw-radio > input {
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+.sw-dialog .sw-radio-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sw-dialog .sw-wifi-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}

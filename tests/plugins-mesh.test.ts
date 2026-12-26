@@ -250,7 +250,7 @@ test('Beacons.svelte hosts two-step Adopt/Monitor modal, Beacons in network list
   assert.match(beaconsSrc, /meshStatus\?\.role === 'agent'/);
   assert.match(beaconsSrc, /beacon-join-code/);
   assert.match(beaconsSrc, /beacon-join-input/);
-  assert.match(beaconsSrc, /beacon-join-pin/);
+  assert.match(beaconsSrc, /beacon-join-key-input/);
   assert.match(beaconsSrc, /copyText/);
   assert.match(beaconsSrc, /openJoinModal/);
   assert.match(beaconsSrc, /cancelJoinModal/);
@@ -279,8 +279,7 @@ test('Beacons.svelte hosts two-step Adopt/Monitor modal, Beacons in network list
     beaconsSrc.indexOf('<h2>Add another router</h2>') < beaconsSrc.indexOf('Beacons in network'),
     'Add another router card should appear at top before Beacons in network'
   );
-  // Join code + (PIN or sync key, one rendered at a time) each have a reload button
-  assert.equal((beaconsSrc.match(/onclick=\{rotatePinAndCode\}/g) || []).length, 3, 'Join code, PIN and sync key rows should each have reload buttons');
+  assert.match(beaconsSrc, /beacon-join-key/);
 
   const mapSrc = readSource('src/screens/NetworkMap.svelte');
   assert.match(mapSrc, /label: 'Beacons'/);
@@ -289,27 +288,26 @@ test('Beacons.svelte hosts two-step Adopt/Monitor modal, Beacons in network list
 
   const status0 = mockCall('flux.mesh', 'status', {}) as Record<string, unknown>;
   assert.equal(status0.role, 'controller');
-  assert.match(String(status0.pin || ''), /^\d{8}$/);
-  assert.ok(typeof status0.join_code === 'string' && status0.join_code.startsWith('FM3.'));
+  assert.ok(!('pin' in status0) && !('join_code' in status0), 'status is readable by read-only users: no secrets');
   const nodesCtrl = (mockCall('flux.mesh', 'nodes', {}) as Record<string, unknown>).nodes as MeshNode[];
   assert.ok(nodesCtrl.some((n) => !n.self && n.mode === 'adopt'));
   assert.ok(nodesCtrl.some((n) => !n.self && n.mode === 'monitor'));
 
-  const rotated = mockCall('flux.mesh', 'rotate_pin', {}) as Record<string, unknown>;
-  assert.equal(rotated.ok, true);
-  assert.notEqual(rotated.pin, status0.pin);
+  const made = mockCall('flux.mesh', 'new_join_code', {}) as Record<string, unknown>;
+  assert.equal(made.ok, true);
+  assert.notEqual((mockCall('flux.mesh', 'new_join_code', {}) as Record<string, unknown>).key, made.key, 'a new key for every code');
 
   mockCall('flux.mesh', 'leave', {});
   assert.equal((mockCall('flux.mesh', 'status', {}) as Record<string, unknown>).role, 'standalone');
-  const badJoin = mockCall('flux.mesh', 'join', { code: '', pin: rotated.pin }) as Record<string, unknown>;
+  const badJoin = mockCall('flux.mesh', 'join', { code: '', key: made.key }) as Record<string, unknown>;
   assert.equal(badJoin.ok, false);
-  const wrongPinJoin = mockCall('flux.mesh', 'join', { code: rotated.join_code, pin: '00000000' }) as Record<string, unknown>;
-  assert.equal(wrongPinJoin.ok, false);
-  const monJoin = mockCall('flux.mesh', 'join', { code: rotated.join_code, pin: rotated.pin, monitor: true }) as Record<string, unknown>;
+  const wrongKeyJoin = mockCall('flux.mesh', 'join', { code: made.code, key: '00000000' }) as Record<string, unknown>;
+  assert.equal(wrongKeyJoin.ok, false);
+  const monJoin = mockCall('flux.mesh', 'join', { code: made.code, key: made.key, monitor: true }) as Record<string, unknown>;
   assert.equal(monJoin.ok, true);
   assert.equal(monJoin.mode, 'monitor');
   assert.equal((mockCall('flux.mesh', 'status', {}) as Record<string, unknown>).mode, 'monitor');
-  const adoptJoin = mockCall('flux.mesh', 'join', { code: rotated.join_code, pin: rotated.pin, monitor: false }) as Record<string, unknown>;
+  const adoptJoin = mockCall('flux.mesh', 'join', { code: made.code, key: made.key, monitor: false }) as Record<string, unknown>;
   assert.equal(adoptJoin.ok, true);
   assert.equal(adoptJoin.mode, 'adopt');
   assert.equal((mockCall('flux.mesh', 'status', {}) as Record<string, unknown>).role, 'agent');
@@ -458,28 +456,28 @@ test('mesh.js Smart Wi-Fi & Roaming configures usteer (primary), falls back to d
   assert.equal(h1.elements['.mx-bandsteer'].disabled, false);
   await flush();
   assert.equal(h1.assistBtns['-75'].disabled, false);
-  assert.equal(h1.elements['.mx-assist-row'].classList.contains('off'), false);
+  assert.equal(h1.elements['.mx-assist-row'].classList!.contains('off'), false);
   const setUsteer75 = uciOps.find((x) => x.op === 'set' && x.config === 'usteer');
-  assert.equal(setUsteer75.values.min_snr, '-75');
+  assert.equal(setUsteer75!.values!.min_snr, '-75');
 
   // Click Roaming assistant pill -80 dBm and verify scaled usteer thresholds + wireless bss_transition
   uciOps.length = 0;
   h1.handlers.get('assist:-80')?.();
   await flush();
-  assert.equal(h1.assistBtns['-80'].classList.contains('active'), true);
-  assert.equal(h1.assistBtns['-80'].attrs['aria-pressed'], 'true');
-  assert.equal(h1.assistBtns['-75'].classList.contains('active'), false);
+  assert.equal(h1.assistBtns['-80'].classList!.contains('active'), true);
+  assert.equal(h1.assistBtns['-80'].attrs!['aria-pressed'], 'true');
+  assert.equal(h1.assistBtns['-75'].classList!.contains('active'), false);
   const setUsteer80 = uciOps.find((x) => x.op === 'set' && x.config === 'usteer');
-  assert.equal(setUsteer80.section, 'cfg01');
-  assert.equal(setUsteer80.values.roam_scan_snr, '-70');
-  assert.equal(setUsteer80.values.roam_trigger_snr, '-75');
-  assert.equal(setUsteer80.values.min_snr, '-80');
-  assert.equal(setUsteer80.values.min_snr_kick_delay, '5000');
+  assert.equal(setUsteer80!.section, 'cfg01');
+  assert.equal(setUsteer80!.values!.roam_scan_snr, '-70');
+  assert.equal(setUsteer80!.values!.roam_trigger_snr, '-75');
+  assert.equal(setUsteer80!.values!.min_snr, '-80');
+  assert.equal(setUsteer80!.values!.min_snr_kick_delay, '5000');
 
   const setWifiLan = uciOps.find((x) => x.op === 'set' && x.config === 'wireless' && x.section === 'default_radio0');
   assert.ok(setWifiLan);
-  assert.equal(setWifiLan.values.bss_transition, '1');
-  assert.equal(setWifiLan.values.ieee80211k, '1');
+  assert.equal(setWifiLan.values!.bss_transition, '1');
+  assert.equal(setWifiLan.values!.ieee80211k, '1');
   assert.equal(uciOps.some((x) => x.config === 'wireless' && x.section === 'guest_radio0'), false);
   assert.ok(uciOps.some((x) => x.op === 'apply'));
   assert.equal(rcCalls[0]?.name, 'usteer');
@@ -492,10 +490,10 @@ test('mesh.js Smart Wi-Fi & Roaming configures usteer (primary), falls back to d
   assert.equal(h1.assistBtns['-80'].disabled, false);
   await flush();
   const setUsteerBs = uciOps.find((x) => x.op === 'set' && x.config === 'usteer');
-  assert.equal(setUsteerBs.values.assoc_steering, '1');
-  assert.equal(setUsteerBs.values.load_balancing_threshold, '1');
-  assert.equal(setUsteerBs.values.band_steering_threshold, '5');
-  assert.equal(setUsteerBs.values.band_steering_min_snr, '-65');
+  assert.equal(setUsteerBs!.values!.assoc_steering, '1');
+  assert.equal(setUsteerBs!.values!.load_balancing_threshold, '1');
+  assert.equal(setUsteerBs!.values!.band_steering_threshold, '5');
+  assert.equal(setUsteerBs!.values!.band_steering_min_snr, '-65');
 
   // External uncommitted LuCI changes abort save and revert both Band Steering & Roaming assistant cleanly
   uciOps.length = 0;
@@ -509,8 +507,8 @@ test('mesh.js Smart Wi-Fi & Roaming configures usteer (primary), falls back to d
 
   h1.handlers.get('assist:-70')?.();
   await flush();
-  assert.equal(h1.assistBtns['-80'].classList.contains('active'), true);
-  assert.equal(h1.assistBtns['-70'].classList.contains('active'), false);
+  assert.equal(h1.assistBtns['-80'].classList!.contains('active'), true);
+  assert.equal(h1.assistBtns['-70'].classList!.contains('active'), false);
 
   // Turning off Roaming assistant clears usteer thresholds and disables/dims slider while preserving -80 selection
   pendingChanges = {};
@@ -519,10 +517,10 @@ test('mesh.js Smart Wi-Fi & Roaming configures usteer (primary), falls back to d
   h1.handlers.get('.mx-roamassist-toggle')?.();
   await flush();
   const setUsteerOff = uciOps.find((x) => x.op === 'set' && x.config === 'usteer');
-  assert.equal(setUsteerOff.values.min_snr, '0');
+  assert.equal(setUsteerOff!.values!.min_snr, '0');
   assert.equal(h1.assistBtns['-80'].disabled, true);
-  assert.equal(h1.assistBtns['-80'].classList.contains('active'), true);
-  assert.equal(h1.elements['.mx-assist-row'].classList.contains('off'), true);
+  assert.equal(h1.assistBtns['-80'].classList!.contains('active'), true);
+  assert.equal(h1.elements['.mx-assist-row'].classList!.contains('off'), true);
   if (typeof cleanup === 'function') cleanup();
 
   // 2. Last-option fallback: dawn when usteer is absent
@@ -565,9 +563,9 @@ test('mesh.js Smart Wi-Fi & Roaming configures usteer (primary), falls back to d
   h2.elements['.mx-roamassist-toggle'].checked = true;
   h2.handlers.get('.mx-roamassist-toggle')?.();
   await flush();
-  assert.equal(h2.assistBtns['-75'].classList.contains('active'), true);
-  assert.equal(dawnOps.find((x) => x.section === 'global')?.values.kicking, '3');
-  assert.equal(dawnOps.find((x) => x.section === '802_11a')?.values.low_rssi_val, '-75');
+  assert.equal(h2.assistBtns['-75'].classList!.contains('active'), true);
+  assert.equal(dawnOps.find((x) => x.section === 'global')?.values?.kicking, '3');
+  assert.equal(dawnOps.find((x) => x.section === '802_11a')?.values?.low_rssi_val, '-75');
   assert.equal(dawnRc[0]?.name, 'dawn');
   if (typeof cleanup === 'function') cleanup();
 
@@ -638,7 +636,6 @@ test('Mesh Wi-Fi Leave on an Adopted AP uses the Beacons popup: same wording, sa
 test('U-TD0: Seamless roaming toggle shows configured state and hint when all LAN Wi-Fi APs are disabled', async () => {
   type Handler = () => unknown;
   type MeshMod = { mount: (el: unknown, api: unknown) => (() => void) | void };
-  // @ts-expect-error plain JS plugin without type declarations
   const mod = (await import('../public/plugins/mesh/mesh.js')) as { default: MeshMod };
   const meshPlugin = mod.default;
   const runCase = async (statusReply: Record<string, unknown>) => {

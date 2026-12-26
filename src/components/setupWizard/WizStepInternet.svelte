@@ -18,11 +18,11 @@
 </script>
 
 {#if fromLan}
-  <p style="margin:0 0 8px">
+  <p class="u-m-0-0-8">
     <b>{tr('wan.theWanPortIsTurned', 'The WAN port is turned off on this router.')}</b>
     {tr('wan.itWorksAsAnAccess', 'It works as an access point and gets its internet through the LAN{v}.', { v: gatewayIp ? ` from ${gatewayIp}` : '' })}
   </p>
-  <p class="hint" style="margin:0">{tr('wizStepInternet.nothingToSetHere', 'There is nothing to set here: the wizard leaves the internet connection as it is.')}</p>
+  <p class="hint u-m-0">{tr('wizStepInternet.nothingToSetHere', 'There is nothing to set here: the wizard leaves the internet connection as it is.')}</p>
 {:else}
 
 <div class="form-row">

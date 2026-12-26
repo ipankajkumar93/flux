@@ -136,21 +136,21 @@
 
 {#if loading}
   <div class="panel">
-    <div class="panel-b" style="display:grid;gap:12px">
-      <div class="skel" style="height:80px"></div>
-      <div class="skel" style="height:180px"></div>
+    <div class="panel-b u-grid u-gap-12">
+      <div class="skel u-h-80"></div>
+      <div class="skel u-h-180"></div>
     </div>
   </div>
 {:else if error || !st}
   <div class="panel">
-    <div class="panel-b" style="text-align:center;padding:40px">
-      <p style="color:var(--crit-text);margin:0 0 14px">{error}</p>
+    <div class="panel-b u-text-center u-p-40">
+      <p class="u-c-crit-text u-m-0-0-14">{error}</p>
       <button class="btn primary" onclick={() => void load()}>{tr('common.retry', 'Retry')}</button>
     </div>
   </div>
 {:else}
   {#if st.currentMode === 'wireless_repeater' && !st.lanDhcpOff}
-    <div class="caution" style="max-width:760px;margin:0 auto 16px">
+    <div class="caution u-max-w-760 u-m-0-auto-16">
       <Icon name="i-wifi" size={18} />
       <div>
         {tr('accessPoint.thisRouterIsCurrentlyUsing', 'This router is currently using')} <b>{tr('accessPoint.wiFi', 'Wi-Fi ({v})', { v: st.staUplink?.ssid || st.staUplink?.network || 'wwan' })}</b> {tr('accessPoint.asItsUpstreamInternetConnection', 'as its upstream internet connection while running DHCP and NAT on LAN (set up via')} <b>{tr('accessPoint.extendWiFi', 'Extend Wi-Fi')}</b> {tr('accessPoint.repeaterIfItIsYour', '/ Repeater). If it is your primary router, keep it here — or click')} <b>{tr('common.gateway', 'Gateway')}</b> {tr('accessPoint.ifYouSwitchBackTo', 'if you switch back to a wired Ethernet WAN cable.')}
@@ -207,10 +207,10 @@
     doSubmitRouter();
   }}
 >
-  <p style="margin:0 0 8px">
+  <p class="u-m-0-0-8">
     {tr('accessPoint.thisRestores', 'This restores')} <b>{tr('accessPoint.gatewayMode', 'Gateway mode')}</b> {tr('accessPoint.on', 'on')} <b class="mono">{restoreIp}</b>{tr('accessPoint.turnsOnLanDhcpWan', ': turns on LAN DHCP, WAN/WAN6, and the firewall, and removes any wireless bridge uplink.')}
   </p>
-  <p class="hint" style="margin:0">
+  <p class="hint u-m-0">
     {tr('accessPoint.ifThisDeviceStaysPlugged', 'If this device stays plugged LAN-to-LAN into another router, its DHCP server can conflict with your main network unless unplugged or moved to another subnet.')}
   </p>
 </Modal>

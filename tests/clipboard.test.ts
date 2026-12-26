@@ -65,5 +65,5 @@ test('screens copy through the shared helper and say when copying is blocked', (
     assert.doesNotMatch(s, /navigator\.clipboard/, f);
     assert.match(s, /Copy is blocked by the browser/, f);
   }
-  assert.match(readSource('src/components/beacons/BeaconsPairingCodes.svelte'), /copyToClipboard\(clean\)/);
+  assert.match(readSource('src/components/beacons/BeaconsPairingCodes.svelte'), /copyToClipboard\(val\)/);
 });

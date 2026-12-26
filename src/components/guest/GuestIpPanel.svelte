@@ -14,14 +14,14 @@
   let { subnetIp, netmask, dhcpStart, dhcpLimit, dhcpDisabled }: Props = $props();
 </script>
 
-<div class="panel" style="max-width:720px;margin-top:18px">
+<div class="panel u-max-w-720 u-mt-18">
   <div class="panel-h">
     <h2>{tr('guestIpPanel.ipDhcpRange', 'IP & DHCP range')}</h2>
     <Help text={tr('guestIpPanel.routerAddressIpv4SubnetAnd', 'Router address, IPv4 subnet, and DHCP pool assigned to devices connecting to Guest Wi-Fi.')} />
     <span class="sub mono">{tr('guestIpPanel.guest', 'guest')}</span>
   </div>
   <div class="panel-b">
-    <div class="ro-box" style="width:100%">
+    <div class="ro-box u-w-100p">
       <div class="ro-row">
         <span class="ro-tag">{tr('common.routerAddress', 'Router address')}</span>
         <span class="ro-val mono">{subnetIp ? `${subnetIp}/${maskToPrefix(netmask)}` : '—'}</span>

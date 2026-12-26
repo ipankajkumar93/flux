@@ -42,8 +42,8 @@
   }: Props = $props();
 </script>
 
-<div style="display:grid;gap:14px">
-  <div class="ro-box" style="width:100%">
+<div class="u-grid u-gap-14">
+  <div class="ro-box u-w-100p">
     <div class="ro-row"><span class="ro-tag">{tr('common.hostname', 'Hostname')}</span><span class="ro-val mono">{hostname}</span></div>
     <div class="ro-row"><span class="ro-tag">{tr('common.timeZone', 'Time zone')}</span><span class="ro-val">{zonename}</span></div>
     <div class="ro-row"><span class="ro-tag">{tr('common.countryRegion', 'Country / region')}</span><span class="ro-val">{countryText}</span></div>
@@ -60,7 +60,7 @@
     {/if}
   </div>
   {#if wifiMode === 'own' && hasRadios}
-    <div style="display:flex;justify-content:center;padding:8px 0">
+    <div class="u-flex u-justify-center u-p-8-0">
       <QrCode value={wifiQrPayload(ssid, wifiKey, wifiEnc)} size={150} label={tr('wizSummary.wiFiQrCode', 'Wi-Fi QR Code')} />
     </div>
   {/if}

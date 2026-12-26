@@ -18,14 +18,14 @@
 </script>
 
 <Modal {open} title={tr('beaconSignInModal.signInToBeacons', 'Sign in to Beacons')} {busy} {onCancel} onConfirm={() => onSubmit(false)}>
-  <p class="hint" style="margin:0 0 12px">
+  <p class="hint u-m-0-0-12">
     {tr('beaconSignInModal.intro', 'Sign in to the Beacons you are not signed in to yet, so they can be updated too. The password stays in this browser only.')}
   </p>
   <!-- Same form layout as the other in-app sign-in dialogs (HealthSignInModal); .field is the login screen's icon input. -->
   <div class="bs-form">
     <div>
       <label class="hint bs-label" for="sw-signin-user">{tr('common.username', 'Username')}</label>
-      <input id="sw-signin-user" type="text" bind:value={user} style="width:100%" autocomplete="username" />
+      <input id="sw-signin-user" type="text" bind:value={user} class="u-w-100p" autocomplete="username" />
     </div>
     <div>
       <label class="hint bs-label" for="sw-signin-pass">{tr('common.password', 'Password')}</label>
@@ -39,19 +39,21 @@
     </div>
   </div>
   {#if error}
-    <p class="hint" role="alert" style="color:var(--crit-text);margin:10px 0 0">{error}</p>
+    <p class="hint u-c-crit-text u-m-10-0-0" role="alert">{error}</p>
   {/if}
-  <div slot="actions" class="bs-actions" class:has-skip={canSkip}>
-    {#if canSkip}
-      <button class="btn bs-skip" type="button" disabled={busy} onclick={() => onSubmit(true)}>
-        {tr('beaconSignInModal.skipAndUpdateRest', 'Skip these & update the rest')}
+  {#snippet actions()}
+    <div class="bs-actions" class:has-skip={canSkip}>
+      {#if canSkip}
+        <button class="btn bs-skip" type="button" disabled={busy} onclick={() => onSubmit(true)}>
+          {tr('beaconSignInModal.skipAndUpdateRest', 'Skip these & update the rest')}
+        </button>
+      {/if}
+      <button class="btn" type="button" disabled={busy} onclick={onCancel}>{tr('common.cancel', 'Cancel')}</button>
+      <button class="btn primary" type="button" disabled={busy || !user.trim()} onclick={() => onSubmit(false)}>
+        {busy ? tr('common.signingIn', 'Signing in…') : tr('beaconSignInModal.signInContinue', 'Sign in & Continue')}
       </button>
-    {/if}
-    <button class="btn" type="button" disabled={busy} onclick={onCancel}>{tr('common.cancel', 'Cancel')}</button>
-    <button class="btn primary" type="button" disabled={busy || !user.trim()} onclick={() => onSubmit(false)}>
-      {busy ? tr('common.signingIn', 'Signing in…') : tr('beaconSignInModal.signInContinue', 'Sign in & Continue')}
-    </button>
-  </div>
+    </div>
+  {/snippet}
 </Modal>
 
 <style>

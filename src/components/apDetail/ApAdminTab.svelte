@@ -99,7 +99,12 @@
       adminPw1 = '';
       adminPw2 = '';
       // Refresh in-memory session immediately with the new password
-      await signInBeacon(beacon.ip, loginUser.trim() || 'root', targetPw).catch(() => {});
+      try {
+        await signInBeacon(beacon.ip, loginUser.trim() || 'root', targetPw);
+      } catch {
+        toast(tr('apAdminTab.passwordChangedSignInAgain', 'Password changed on {beacon}, but signing in again failed. Sign in with the new password.', { beacon: beaconLabel }), 'warning');
+        return;
+      }
       toast(
         syncWithGateway
           ? `Synced login password with Gateway on ${beaconLabel}`
@@ -121,22 +126,22 @@
 </script>
 
 {#if loadingAdmin}
-  <div class="skel" style="height:120px"></div>
+  <div class="skel u-h-120"></div>
 {:else}
-  <div class="panel" style="box-shadow:none;margin-bottom:16px">
+  <div class="panel u-shadow-none u-mb-16">
     <div class="panel-h"><h2>{tr('apAdminTab.identityHostname', 'Identity & Hostname')}</h2></div>
     <div class="panel-b">
-      <div class="form-row" style="border:0;padding-bottom:8px">
+      <div class="form-row u-border-0 u-pb-8">
         <label class="lbl" for="ap-admin-host">
           {tr('common.hostname', 'Hostname')}<small>{tr('apAdminTab.shownOnBeaconsListMdns', 'Shown on Beacons list, mDNS, and SSH prompt')}</small>
         </label>
-        <div class="ctl" style="display:flex;gap:8px;flex-wrap:wrap;width:100%">
+        <div class="ctl u-flex u-gap-8 u-flex-wrap u-w-100p">
           <input
             id="ap-admin-host"
             type="text"
             bind:value={adminHostname}
             placeholder={tr('apAdminTab.eGOfficeBeacon', 'e.g. office-beacon')}
-            style="flex:1 1 200px;min-width:0"
+            class="u-flex-1-1-200 u-min-w-0"
             disabled={$session.readOnly || savingAdmin}
           />
           <button
@@ -155,14 +160,13 @@
     </div>
   </div>
 
-  <div class="panel" style="box-shadow:none">
+  <div class="panel u-shadow-none">
     <div class="panel-h">
       <h2>{tr('apAdminTab.beaconLoginPassword', 'Beacon Login Password')}</h2>
       {#if getVolatileAuthCreds()?.password && !$session.readOnly}
         <button
-          class="btn sm"
+          class="btn sm u-ml-auto"
           type="button"
-          style="margin-left:auto"
           disabled={savingAdmin}
           onclick={() => void saveAdminPassword(true)}
         >
@@ -171,7 +175,7 @@
       {/if}
     </div>
     <div class="panel-b">
-      <p class="hint" style="margin:0 0 12px">
+      <p class="hint u-m-0-0-12">
         {tr('apAdminTab.changesThe', 'Changes the')} <span class="mono">{tr('apAdminTab.root', 'root')}</span> {tr('apAdminTab.webUiSshPasswordOn', 'Web UI & SSH password on {beaconLabel}. Keeping it identical to your Gateway password enables automatic seamless sign-in across your mesh.', { beaconLabel })}
       </p>
       <div class="form-row">
@@ -188,7 +192,7 @@
           />
         </div>
       </div>
-      <div class="form-row" style="border:0">
+      <div class="form-row u-border-0">
         <label class="lbl" for="ap-pw2">{tr('apAdminTab.confirmPassword', 'Confirm password')}</label>
         <div class="ctl">
           <PasswordInput

@@ -12,7 +12,7 @@ Object.assign(globalThis, {
   location: {
     hash: `#lan;flux_sid=${'d'.repeat(32)}`,
     pathname: '/flux/',
-    search: '',
+    search: '?confirm=1',
     hostname: '192.168.1.1',
     protocol: 'https:'
   },

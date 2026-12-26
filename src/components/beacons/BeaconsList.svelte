@@ -6,7 +6,7 @@
   import { nodeBadge, nodeKindOf } from '../../lib/fleet';
   import { beaconAuthStates } from '../../lib/beaconSession';
   import { meshSyncState, syncSingleAdoptedBeacon } from '../../lib/meshSync';
-  import { go, session } from '../../lib/stores';
+  import { backhaulWanted, go, session } from '../../lib/stores';
   import { toast } from '../../lib/toast';
   import { fleetUpdateState, pendingUpdateSummary } from '../../lib/update';
   import { BEACONS_POLL_MS, nodeStatuses, outOfSync, routerModeLabel, type MeshNode } from '../../lib/beaconsView';
@@ -56,6 +56,14 @@
     )
   );
 
+  let hasAdopted = $derived(
+    meshRole === 'controller' && visibleRouters.some((n) => nodeKindOf(n.role, n.mode) === 'adopt')
+  );
+  function openBackhaul() {
+    backhaulWanted.set(true);
+    go('hub-wifi', 'mesh');
+  }
+
   function isOutOfSync(n: MeshNode): boolean {
     return outOfSync(n, gatewayRev, $meshSyncState.outOfSyncIps);
   }
@@ -78,10 +86,10 @@
   }
 </script>
 
-<div class="panel" style="margin-bottom:16px">
+<div class="panel u-mb-16">
   <div class="panel-h">
     <h2>{tr('beaconsList.beaconsInNetwork', 'Beacons in network')} <span class="cnt-pill">{visibleRouters.length}</span></h2>
-    <div style="margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <div class="u-ml-auto u-flex u-gap-8 u-items-center u-flex-wrap">
       {#if meshRole !== 'standalone'}
         <AutoRefreshBadge
           intervalMs={BEACONS_POLL_MS}
@@ -102,13 +110,13 @@
   </div>
   {#if !visibleRouters.length}
     <div class="panel-b">
-      <p class="hint" style="margin:0">{tr('beaconsList.noBeaconsInNetworkDiscovered', 'No beacons in network discovered yet.')}</p>
+      <p class="hint u-m-0">{tr('beaconsList.noBeaconsInNetworkDiscovered', 'No beacons in network discovered yet.')}</p>
     </div>
   {:else}
-    <div class="tbl-desktop" style="overflow-x:auto">
+    <div class="tbl-desktop u-ox-auto">
       <table class="clients">
         <thead>
-          <tr><th>{tr('common.router', 'Router')}</th><th>{tr('common.mode', 'Mode')}</th><th>{tr('common.status', 'Status')}</th><th>{tr('beaconsList.link2', 'Link')}</th><th style="text-align:right">{tr('common.actions', 'Actions')}</th></tr>
+          <tr><th>{tr('common.router', 'Router')}</th><th>{tr('common.mode', 'Mode')}</th><th>{tr('common.status', 'Status')}</th><th>{tr('beaconsList.link2', 'Link')}</th><th class="u-text-right">{tr('common.actions', 'Actions')}</th></tr>
         </thead>
         <tbody>
           {#each visibleRouters as node, i (i)}
@@ -134,18 +142,17 @@
               </td>
               <td>
                 {#if node.signal != null && node.signal !== ''}
-                  <span class="chip" style="margin:0">{tr('beaconsList.wirelessDbm', 'Wireless ({signal} dBm)', { signal: node.signal })}</span>
+                  <span class="chip u-m-0">{tr('beaconsList.wirelessDbm', 'Wireless ({signal} dBm)', { signal: node.signal })}</span>
                 {:else}
-                  <span class="chip" style="margin:0">{node.backhaul === 'wireless' ? tr('beaconsList.wireless', 'Wireless') : tr('beaconsList.wired', 'Wired')}</span>
+                  <span class="chip u-m-0">{node.backhaul === 'wireless' ? tr('beaconsList.wireless', 'Wireless') : tr('beaconsList.wired', 'Wired')}</span>
                 {/if}
               </td>
-              <td style="text-align:right">
-                <div style="display:inline-flex;gap:8px;align-items:center">
+              <td class="u-text-right">
+                <div class="u-inline-flex u-gap-8 u-items-center">
                   {#if !isAgent && isOutOfSync(node) && !$session.readOnly && node.ip}
                     <button
-                      class="btn sm primary"
+                      class="btn sm primary u-min-w-auto u-h-30 u-p-0-11"
                       type="button"
-                      style="min-width:auto;height:30px;padding:0 11px"
                       disabled={syncingIp === node.ip || node.online === false}
                       onclick={() => void syncRowNow(node)}
                     >
@@ -154,9 +161,8 @@
                   {/if}
                   {#if !isAgent}
                     <button
-                      class="btn sm"
+                      class="btn sm u-min-w-auto u-h-30 u-p-0-11"
                       type="button"
-                      style="min-width:auto;height:30px;padding:0 11px"
                       disabled={$session.readOnly}
                       onclick={() => openManage(node)}
                     >
@@ -164,9 +170,8 @@
                     </button>
                   {/if}
                   <button
-                    class="btn sm danger"
+                    class="btn sm danger u-min-w-auto u-h-30 u-p-0-11"
                     type="button"
-                    style="min-width:auto;height:30px;padding:0 11px"
                     disabled={$session.readOnly}
                     onclick={() => openRemoveModal(node)}
                   >
@@ -183,7 +188,7 @@
       {#each visibleRouters as node, i (i)}
         <div class="mcard">
           <div class="mcard-h">
-            <div class="cname" style="min-width:0">
+            <div class="cname u-min-w-0">
               <span class="mi"><Icon name="d-router" size={17} /></span>
               <span><b>{node.name || node.ip || tr('common.router', 'Router')}</b><small class="mono">{node.ip || '—'}</small></span>
             </div>
@@ -232,10 +237,28 @@
         </div>
       {/each}
     </div>
+    {#if hasAdopted}
+      <div class="panel-b wireless-way">
+        <span class="hint">
+          {tr('beaconsList.wirelessWay', 'An Adopted AP can also work without its network cable, over Wi-Fi.')}
+        </span>
+        <button class="btn sm" type="button" onclick={openBackhaul}>
+          {tr('backhaul.title', 'Wireless Backhaul')}
+        </button>
+      </div>
+    {/if}
   {/if}
 </div>
 
 <style>
+  .wireless-way {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    border-top: 1px solid var(--line-soft);
+  }
   .node-status {
     display: flex;
     flex-wrap: wrap;

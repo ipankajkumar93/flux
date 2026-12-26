@@ -47,7 +47,7 @@ export const FLUX_STATE: readonly FluxStateEntry[] = [
   {
     path: '/etc/crontabs/root',
     where: 'file',
-    holds: 'Flux-tagged cron lines (# flux-speedtest, # flux-wan-probe, # flux-reboot, # flux-wifisched, # flux-tzwatch …)',
+    holds: 'Flux-tagged cron lines (# flux-speedtest, # flux-wan-probe, # flux-reboot, # flux-wifisched, # flux-tzwatch, # flux-usage, # flux-autochan …)',
     kept: 'openwrt',
     mustSurvive: true
   },
@@ -97,6 +97,21 @@ export const FLUX_STATE: readonly FluxStateEntry[] = [
     secret: true
   },
   {
+    path: '/etc/flux/restore-guard/',
+    where: 'dir',
+    holds: 'Settings from before a restore, kept until the router has checked its LAN (mesh-guard)',
+    kept: 'no',
+    mustSurvive: true,
+    secret: true
+  },
+  {
+    path: '/etc/flux/restore-failed',
+    where: 'file',
+    holds: 'When mesh-guard last went back from restored settings that did not work',
+    kept: 'no',
+    mustSurvive: false
+  },
+  {
     path: '/etc/flux/history/',
     where: 'dir',
     holds: 'Undo history: copies of /etc/config files before and after each change (flux.history helper)',
@@ -124,6 +139,13 @@ export const FLUX_STATE: readonly FluxStateEntry[] = [
     path: '/etc/flux/speed-history.json',
     where: 'file',
     holds: 'Speed test history (only when "keep history on flash" is on)',
+    kept: 'no',
+    mustSurvive: true
+  },
+  {
+    path: '/etc/flux/usage/',
+    where: 'dir',
+    holds: 'Copies of the vnStat and nlbwmon totals (only when Usage History "Save across reboots" is on)',
     kept: 'no',
     mustSurvive: true
   },
@@ -275,6 +297,13 @@ export const FLUX_STATE: readonly FluxStateEntry[] = [
     path: 'flux-beacon-allow-http',
     where: 'browser-session',
     holds: 'Beacons allowed over plain HTTP in this tab',
+    kept: 'n/a',
+    mustSurvive: false
+  },
+  {
+    path: 'flux-handoff-pending',
+    where: 'browser-session',
+    holds: 'Marks a handed-over session the router has not vouched for yet (S-22)',
     kept: 'n/a',
     mustSurvive: false
   },

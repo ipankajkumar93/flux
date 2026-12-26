@@ -239,6 +239,29 @@ export async function signOutBeacon(ip: string): Promise<void> {
   publish();
 }
 
+/** An AP's address change was kept: its sign-in, trust and HTTP choice belong to the new address now. */
+export function renameBeaconSession(oldIp: string, newIp: string): void {
+  const from = oldIp.trim();
+  const to = newIp.trim();
+  const token = clients.get(from)?.getSession() ?? '';
+  const cur = states.get(from);
+  if (cur?.authenticated && /^[0-9a-f]{32}$/.test(token)) {
+    saveStoredSession(to, { token, readOnly: cur.readOnly, scheme: cur.scheme, username: cur.username });
+    states.set(to, { ...cur, ip: to, lastError: '' });
+  }
+  setBeaconHttpAllowed(to, isBeaconHttpAllowed(from));
+  setIpInSet(BEACON_TRUSTED_KEY, to, isBeaconTrusted(from));
+  // Another device may get the old address later: nothing of this AP may stay behind there.
+  setBeaconHttpAllowed(from, false);
+  forgetBeaconTrust(from);
+  saveStoredSession(from, null);
+  autoAuthAttempted.delete(from);
+  clients.delete(to); // made again from the stored session, for the new address
+  clients.delete(from);
+  states.delete(from);
+  publish();
+}
+
 export function invalidateBeaconSession(ip: string): void {
   const clean = ip.trim();
   saveStoredSession(clean, null);

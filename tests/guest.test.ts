@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { findSubnetClash, suggestFreeSubnet } from '../src/lib/segmentsModel';
 import { formatDhcpPoolRange, formatSubnetRange } from '../src/lib/validate';
+import { fixture } from './helpers/fixture';
 
 test('guest subnet picker adapts to whatever LAN address the router uses and skips WAN overlaps', () => {
   assert.equal(
@@ -47,7 +48,7 @@ test('guest subnet picker adapts to whatever LAN address the router uses and ski
         firewall: {}
       },
       2,
-      { interface: [{ interface: 'wwan', 'ipv4-address': [{ address: '10.0.2.42', mask: 24 }] }] }
+      fixture({ interface: [{ interface: 'wwan', 'ipv4-address': [{ address: '10.0.2.42', mask: 24 }] }] })
     ),
     '10.0.3.1'
   );
@@ -66,7 +67,7 @@ test('guest subnet picker adapts to whatever LAN address the router uses and ski
       firewall: {}
     },
     'guest',
-    { interface: [{ interface: 'wan', 'ipv4-address': [{ address: '10.0.2.90', mask: 24 }] }] }
+    fixture({ interface: [{ interface: 'wan', 'ipv4-address': [{ address: '10.0.2.90', mask: 24 }] }] })
   );
   assert.equal(clash?.source, 'active interface wan');
 });

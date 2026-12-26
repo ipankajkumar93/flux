@@ -51,17 +51,18 @@ test('Shell defers background work and uses LazyScreen; nav + hub tabs prefetch 
   assert.match(shell, /deferredStart\?\.\(\);/, 'cancelled on destroy');
   assert.match(shell, /<LazyScreen id=\{\$route\} loader=\{screenLoader\} \/>/);
   // Hub tab changes close it too, and the Device Inspector closes with it.
+  assert.match(shell, /const \[r, tab\] = \[\$route, \$routeTab\];\s*untrack\(\(\) => closeDrawerOn\(r, tab\)\);/);
   assert.match(
     shell,
-    /\$: closeDrawerOn\(\$route, \$routeTab\);[\s\S]*function closeDrawerOn\(_route: unknown, _tab: unknown\) \{\s*sidebarOpen = false;\s*inspectedDeviceMac\.set\(null\);/,
+    /function closeDrawerOn\(_route: unknown, _tab: unknown\) \{\s*sidebarOpen = false;\s*inspectedDeviceMac\.set\(null\);/,
     'drawer + device inspector close on navigation and tab change'
   );
   assert.match(shell, /alerts: \(\) => import\('\.\.\/screens\/Alerts\.svelte'\)/, 'Alerts has its own tab');
   assert.match(read('src/screens/Hub.svelte'), /<LazyScreen id=\{activeTab\} \{loader\} \/>/);
   for (const f of ['src/components/Sidebar.svelte', 'src/screens/Hub.svelte']) {
     const s = read(f);
-    assert.match(s, /on:pointerenter=\{\(\) => prefetchRoute\(/, f);
-    assert.match(s, /on:touchstart\|passive=\{\(\) => prefetchRoute\(/, f);
+    assert.match(s, /onpointerenter=\{\(\) => prefetchRoute\(/, f);
+    assert.match(s, /ontouchstart=\{\(\) => prefetchRoute\(/, f);
   }
   const lazy = read('src/components/LazyScreen.svelte');
   assert.match(lazy, /setTimeout\(\(\) => \{ if \(run === seq && !comp\) showSkeleton = true; \}, 150\)/, 'no skeleton flicker under 150 ms');
@@ -69,8 +70,9 @@ test('Shell defers background work and uses LazyScreen; nav + hub tabs prefetch 
   assert.match(lazy, /guardNavigation\(\(\) => location\.reload\(\)\)/, 'Retry after a failed module reloads (unsaved edits guarded)');
 });
 
-test('Overview and Devices render their last session snapshot instantly, cleared on logout', () => {
-  for (const f of ['src/screens/NetworkMap.svelte', 'src/screens/Devices.svelte']) {
+test('Overview renders its last session snapshot instantly, cleared on logout', () => {
+  // Devices: tests/devices-page.test.ts.
+  for (const f of ['src/screens/NetworkMap.svelte']) {
     const s = readSource(f);
     assert.match(s, /<script lang="ts" (context="module"|module)>/, f);
     assert.match(s, /_registerLogoutHook\(\(\) => \{\s*\w+Snapshot = null;\s*\}\)/, f);

@@ -23,14 +23,14 @@
   }: Props = $props();
 </script>
 
-<div class="panel" style="max-width:720px">
-  <div class="panel-b" style="padding:28px 24px">
-    <p style="margin:0 0 6px;font-weight:700;font-size:15px">{tr('iotSetup.noIotWiFiNetwork', 'No IoT Wi-Fi network yet')}</p>
-    <p class="hint" style="margin:0 0 18px">
+<div class="panel u-max-w-720">
+  <div class="panel-b u-p-28-24">
+    <p class="u-m-0-0-6 u-fw-700 u-fs-15">{tr('iotSetup.noIotWiFiNetwork', 'No IoT Wi-Fi network yet')}</p>
+    <p class="hint u-m-0-0-18">
       {tr('iotSetup.createsA24Ghz', 'Creates a 2.4 GHz WPA2 network for maximum smart-home compatibility (5 GHz stays off unless you enable it). Router admin access, UPnP, and IoT → Main LAN connections are blocked automatically.')}
     </p>
     <div
-      style="display:grid;gap:10px;margin-bottom:18px;padding:12px 14px;border:1px solid var(--line);border-radius:10px"
+      class="u-grid u-gap-10 u-mb-18 u-p-12-14 u-border-1-solid-line u-radius-10"
     >
       <label class="followlbl">
         <input type="checkbox" bind:checked={allowLan} disabled={busy || $session.readOnly} aria-labelledby="iot-allow-lan" />
@@ -47,10 +47,10 @@
         />
       </label>
     </div>
-    <details class="adv" style="margin-bottom:16px">
+    <details class="adv u-mb-16">
       <summary>{tr('iotSetup.customIotSubnetOptionalAuto', 'Custom IoT subnet (optional · auto: {autoSubnetIp}/24)', { autoSubnetIp })}</summary>
       <div class="advb">
-        <div class="form-row" style="border:0;padding:4px 0">
+        <div class="form-row u-border-0 u-p-4-0">
           <div class="lbl">
             {tr('iotSetup.iotRouterAddress24', 'IoT router address (/24)')}
             <small>{tr('iotSetup.automaticallyChosenSoItNever', 'Automatically chosen so it never overlaps your main LAN, WAN, VPN, or Guest subnets.')}</small>

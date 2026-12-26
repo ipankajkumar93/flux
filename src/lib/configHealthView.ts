@@ -1,6 +1,7 @@
 // Config Health page helpers (U-R5n): labels, choice/passphrase slots after a scan, which fixes "Fix All"
 // may run, and the toasts after a fix or sign-in run.
-import type { AuditFinding } from './audit';
+import { tr } from './i18n';
+import type { AuditFinding, RouterAuditSummary } from './audit';
 
 /** Shortest Wi-Fi passphrase a passphrase fix accepts. */
 export const MIN_FIX_PASSPHRASE = 12;
@@ -15,6 +16,15 @@ export function sevChipCls(s: AuditFinding['severity']): string {
   if (s === 'critical') return 'st-paused';
   if (s === 'warning') return 'st-sched';
   return 'st-ok';
+}
+
+/** A router was scanned only when its settings were really read: signed in and answering. */
+export const wasScanned = (r: Pick<RouterAuditSummary, 'authenticated' | 'reachable'>) => r.authenticated && r.reachable;
+
+/** "5", or "1 of 5" when some routers could not be scanned. */
+export function scannedLabel(routers: Pick<RouterAuditSummary, 'authenticated' | 'reachable'>[]): string {
+  const n = routers.filter(wasScanned).length;
+  return n === routers.length ? String(n) : tr('configHealth.scannedOf', '{n} of {total}', { n, total: routers.length });
 }
 
 export function healthRoleLabel(role: string): string {
@@ -132,3 +142,27 @@ export function afterSignInAll(
 /** Fixes that can cut devices off make the confirm button red. */
 export const fixPlanDanger = (plan: AuditFinding[] | null): boolean =>
   plan?.some((f) => f.ruleId === 'guest-iot-lan-leak' || f.ruleId === 'weak-wifi-key' || f.requiresRestart) ?? false;
+
+/** Where each check looks (the "Where to verify in LuCI" table). */
+export const HEALTH_LUCI_ROWS = [
+  {
+    what: 'WAN firewall zones, offloading & traffic rules',
+    luci: 'Network → Firewall',
+    config: '/etc/config/firewall'
+  },
+  {
+    what: 'Wi-Fi security, passphrases, 802.11r & country',
+    luci: 'Network → Wireless',
+    config: '/etc/config/wireless'
+  },
+  {
+    what: 'DNS rebinding & DHCP AP suppression',
+    luci: 'Network → DNS → Filter (rebind) · Network → Interfaces → lan → Edit → DHCP Server (ignore)',
+    config: '/etc/config/dhcp'
+  },
+  {
+    what: 'HTTPS redirect & system time/NTP',
+    luci: 'System → Administration → HTTP(S) Access · System → System → Time Synchronization',
+    config: '/etc/config/system · /etc/config/uhttpd'
+  }
+];

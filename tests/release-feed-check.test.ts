@@ -12,7 +12,7 @@ const wf = readFileSync('.github/workflows/release.yml', 'utf8');
 const stepAt = wf.indexOf('- name: Verify the live apk feed serves this version');
 
 test('the live-feed check runs right after the Pages deploy, only when a feed was built', () => {
-  assert.ok(stepAt > wf.indexOf('uses: actions/deploy-pages@v5'), 'after Deploy');
+  assert.ok(stepAt > wf.indexOf('uses: actions/deploy-pages@'), 'after Deploy');
   const step = wf.slice(stepAt, stepAt + 2500);
   assert.match(step, /if: hashFiles\('_site\/apk\/manifest\.txt'\) != ''/);
   assert.match(step, /VERSION: \$\{\{ needs\.build\.outputs\.version \}\}/);
@@ -55,10 +55,42 @@ test('passes only when the live feed lists and serves the new flux package', () 
 });
 
 test('no deprecated Node 20 action: the release uses action-gh-release v3 (node24); v2 ran on node20', () => {
-  assert.match(wf, /uses: softprops\/action-gh-release@v3\b/);
+  assert.match(wf, /uses: softprops\/action-gh-release@[0-9a-f]{40} # v3\b/);
   assert.doesNotMatch(wf, /action-gh-release@v[12]\b/);
 });
 
 test('release title is set explicitly: action-gh-release v3 leaves an omitted name empty (v0.3.1 showed the merge commit subject)', () => {
-  assert.match(wf, /uses: softprops\/action-gh-release@v3\b[\s\S]*?\n {10}name: \$\{\{ github\.ref_name \}\}\n/);
+  assert.match(wf, /uses: softprops\/action-gh-release@[0-9a-f]{40} # v3\b[\s\S]*?\n {10}name: \$\{\{ github\.ref_name \}\}\n/);
+});
+
+const flows = ['ci', 'pages', 'release'].map((f) => [f, readFileSync(`.github/workflows/${f}.yml`, 'utf8')] as const);
+
+test('every action is pinned to a commit, with its version as a comment (S-02)', () => {
+  for (const [f, text] of flows) {
+    for (const line of text.split('\n').filter((l) => /^\s*(- )?uses:/.test(l))) {
+      if (line.includes('uses: ./')) continue;
+      assert.match(line, /uses: [\w./-]+@[0-9a-f]{40} # v\d+/, `${f}.yml: ${line.trim()}`);
+    }
+  }
+});
+
+test('a release runs all CI checks first, and only the release job may write (S-01)', () => {
+  assert.match(wf, /\n {2}verify:\n[^]*?uses: \.\/\.github\/workflows\/ci\.yml\n/);
+  assert.match(wf, /\n {2}build:\n[^]*?needs: verify\n/);
+  assert.match(wf, /\npermissions:\n {2}contents: read\n/);
+  assert.equal(wf.match(/contents: write/g)?.length, 1);
+  assert.ok(wf.indexOf('contents: write') > wf.indexOf('\n  release:\n'), 'granted inside the release job');
+  // Both would share one concurrency group on a pull request and cancel each other; ci.yml covers those.
+  assert.doesNotMatch(wf, /^ {2}pull_request:/m);
+  const ci = flows[0]![1];
+  assert.match(ci, /^ {2}workflow_call:/m);
+  assert.match(ci, /^ {2}pull_request:/m);
+  for (const step of ['svelte-check', 'eslint .', 'npm test', 'npm run coverage', 'npm run build:gz', 'npm run e2e']) assert.ok(ci.includes(step), step);
+});
+
+test('one Node version everywhere; the dev server listens on this computer only (S-03)', () => {
+  for (const [f, text] of flows) for (const m of text.matchAll(/node-version: (\S+)/g)) assert.equal(m[1], '26', f);
+  const vite = readFileSync('vite.config.ts', 'utf8');
+  assert.match(vite, /host: 'localhost'/);
+  assert.doesNotMatch(vite, /0\.0\.0\.0|allowedHosts/);
 });

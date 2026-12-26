@@ -28,3 +28,13 @@ test('flux-readonly cannot call anything that returns Wi-Fi keys or other secret
   assert.ok((ubus['iwinfo'] ?? []).includes('assoclist'));
   assert.ok((ubus['hostapd.*'] ?? []).includes('get_clients'));
 });
+
+// S-23: without `session destroy`, signing out left a read-only session valid on the router for up to 30 minutes.
+test('flux-readonly can end its own session and still has no write group', () => {
+  const acl = JSON.parse(
+    readFileSync(join(process.cwd(), 'openwrt/files/usr/share/rpcd/acl.d/flux.json'), 'utf8')
+  ) as Record<string, AclGroup>;
+  const ro = acl['flux-readonly'];
+  assert.deepEqual(ro?.read?.ubus?.session, ['access', 'get', 'list', 'destroy']);
+  assert.deepEqual(Object.keys(ro?.write ?? {}), []);
+});

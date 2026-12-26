@@ -152,10 +152,10 @@
   }
 </script>
 
-<div class="panel" style="box-shadow:none;margin-bottom:14px">
-  <div class="panel-h" style="flex-wrap:wrap;gap:8px">
+<div class="panel u-shadow-none u-mb-14">
+  <div class="panel-h u-flex-wrap u-gap-8">
     <h2>{tr('apIotNets.iotSubnetIsolationPolicy', 'IoT Subnet & Isolation Policy')}</h2>
-    <div style="display:flex;gap:8px;margin-left:auto;flex-wrap:wrap">
+    <div class="u-flex u-gap-8 u-ml-auto u-flex-wrap">
       <button
         class="btn sm"
         type="button"
@@ -187,7 +187,7 @@
   <div class="panel-b">
     <div class="form-row">
       <div class="lbl">{tr('apIotNets.iotIpv4Subnet', 'IoT IPv4 subnet')}</div>
-      <div class="ctl" style="gap:8px;flex-wrap:wrap">
+      <div class="ctl u-gap-8 u-flex-wrap">
         <span class="mono">{iotSnap.policy.subnetIp}/{iotSnap.policy.netmask}</span>
         {#if iotSnap.policy.subnetClash}
           <span class="statechip st-crit">{tr('apIotNets.overlaps', 'Overlaps {subnetClash}', { subnetClash: iotSnap.policy.subnetClash })}</span>
@@ -199,9 +199,9 @@
         {/if}
       </div>
     </div>
-    <div class="form-row" style="border:0">
+    <div class="form-row u-border-0">
       <div class="lbl">{tr('apIotNets.firewallRules', 'Firewall rules')}</div>
-      <div class="ctl" style="display:grid;gap:6px">
+      <div class="ctl u-grid u-gap-6">
         <label class="followlbl">
           <input type="checkbox" bind:checked={iotAllowWan} disabled={$session.readOnly} /> {tr('apIotNets.allowInternetIotWan', 'Allow Internet (IoT → WAN)')}
         </label>
@@ -220,10 +220,10 @@
   </div>
 </div>
 {#each iotSnap.nets as n (n.ifaceId)}
-  <div class="panel" style="box-shadow:none;margin-bottom:14px">
+  <div class="panel u-shadow-none u-mb-14">
     <div class="panel-h">
       <h2>{tr('apIotNets.iot', '{bandLabel} IoT', { bandLabel: n.bandLabel })} <span class="sub mono">{n.ifaceId}</span></h2>
-      <div style="display:flex;align-items:center;gap:8px;margin-left:auto">
+      <div class="u-flex u-items-center u-gap-8 u-ml-auto">
         <span class="statechip {n.disabled ? 'st-paused' : 'st-ok'}">{n.disabled ? tr('common.off', 'Off') : tr('common.on', 'On')}</span>
         <label class="toggle">
           <input aria-label={tr('apIotNets.enableIot', 'Enable {bandLabel} IoT', { bandLabel: n.bandLabel })}
@@ -247,7 +247,7 @@
             id="ap-iot-ssid-{n.ifaceId}"
             type="text"
             bind:value={n.ssid}
-            style="width:min(320px,100%)"
+            class="u-w-min-320-100p"
             disabled={$session.readOnly}
           />
         </div>
@@ -274,7 +274,7 @@
           </div>
         </div>
       {/if}
-      <div class="form-row" style="border:0">
+      <div class="form-row u-border-0">
         <div class="lbl">{tr('common.clientIsolation', 'Client isolation')}</div>
         <div class="ctl">
           <label class="followlbl">

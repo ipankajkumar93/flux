@@ -71,14 +71,15 @@ export async function loadRouterControls(owner: string, client: UbusClient): Pro
  */
 export async function loadFleetControls(
   selfIp: string,
-  nodes: { ip: string; authenticated: boolean; reachable: boolean }[]
+  nodes: { ip: string; authenticated: boolean; reachable: boolean }[],
+  self: UbusClient = defaultUbusClient
 ): Promise<FleetControls> {
   const readable = nodes.filter((n) => n.ip && n.ip !== selfIp && n.authenticated && n.reachable);
-  const [self, ...remote] = await Promise.all([
-    loadRouterControls(selfIp, defaultUbusClient),
+  const [own, ...remote] = await Promise.all([
+    loadRouterControls(selfIp, self),
     ...readable.map((n) => loadRouterControls(n.ip, getBeaconClient(n.ip)).catch(() => null))
   ]);
-  const out: FleetControls = { [selfIp]: self };
+  const out: FleetControls = { [selfIp]: own };
   for (const r of remote) if (r) out[r.owner] = r;
   return out;
 }
@@ -218,9 +219,10 @@ export function limitMaps(controls: FleetControls): LimitMaps {
 
 export async function loadLimitMaps(
   selfIp: string,
-  nodes: { ip: string; authenticated: boolean; reachable: boolean }[]
+  nodes: { ip: string; authenticated: boolean; reachable: boolean }[],
+  self: UbusClient = defaultUbusClient
 ): Promise<LimitMaps> {
-  return limitMaps(await loadFleetControls(selfIp, nodes));
+  return limitMaps(await loadFleetControls(selfIp, nodes, self));
 }
 
 /**

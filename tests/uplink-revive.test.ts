@@ -12,9 +12,10 @@ import {
   staNetworks,
   stuckWifiUplinks
 } from '../src/lib/uplinkRevive';
-import type { WirelessRadio } from '../src/lib/schemas';
+import type { InterfaceStatus, WirelessRadio } from '../src/lib/schemas';
+import { fixture, type Fixture } from './helpers/fixture';
 
-const radios = (staIfname = 'phy1-sta0'): Record<string, WirelessRadio> => ({
+const radios = (staIfname = 'phy1-sta0'): Record<string, WirelessRadio> => fixture({
   radio1: {
     up: true,
     interfaces: [
@@ -23,18 +24,22 @@ const radios = (staIfname = 'phy1-sta0'): Record<string, WirelessRadio> => ({
     ]
   }
 });
+type Tail<T extends unknown[]> = T extends [unknown, ...infer R] ? R : never;
 const STUCK = { interface: 'wwan', up: false, available: false, autostart: true };
+
+const stuck = (ifaces: Fixture<InterfaceStatus>[], ...rest: Tail<Parameters<typeof stuckWifiUplinks>>) =>
+  stuckWifiUplinks(fixture(ifaces), ...rest);
 
 test('stuckWifiUplinks: only an autostart STA uplink with NO_DEVICE (available:false) and not up', () => {
   assert.deepEqual([...staNetworks(radios())], ['wwan']);
-  assert.deepEqual(stuckWifiUplinks([STUCK, { interface: 'lan', up: true, available: true }], radios()), ['wwan']);
-  assert.deepEqual(stuckWifiUplinks([{ ...STUCK, available: true }], radios()), [], 'waiting for DHCP, not stuck');
-  assert.deepEqual(stuckWifiUplinks([{ ...STUCK, up: true }], radios()), []);
-  assert.deepEqual(stuckWifiUplinks([{ ...STUCK, autostart: false }], radios()), [], 'switched off on purpose');
-  assert.deepEqual(stuckWifiUplinks([{ ...STUCK, interface: 'wan' }], radios()), [], 'wired WAN is never touched');
-  assert.deepEqual(stuckWifiUplinks([STUCK], radios('')), [], 'STA not running');
-  assert.deepEqual(stuckWifiUplinks([STUCK], radios(), ['lan']), [], 'outside the probed list');
-  assert.deepEqual(stuckWifiUplinks([{ ...STUCK, available: undefined }], radios()), [], 'unknown is not stuck');
+  assert.deepEqual(stuck([STUCK, { interface: 'lan', up: true, available: true }], radios()), ['wwan']);
+  assert.deepEqual(stuck([{ ...STUCK, available: true }], radios()), [], 'waiting for DHCP, not stuck');
+  assert.deepEqual(stuck([{ ...STUCK, up: true }], radios()), []);
+  assert.deepEqual(stuck([{ ...STUCK, autostart: false }], radios()), [], 'switched off on purpose');
+  assert.deepEqual(stuck([{ ...STUCK, interface: 'wan' }], radios()), [], 'wired WAN is never touched');
+  assert.deepEqual(stuck([STUCK], radios('')), [], 'STA not running');
+  assert.deepEqual(stuck([STUCK], radios(), ['lan']), [], 'outside the probed list');
+  assert.deepEqual(stuck([{ ...STUCK, available: undefined }], radios()), [], 'unknown is not stuck');
 });
 
 /** Mock router: wwan rides on a STA; it goes stuck when `stuck()` and only down+up clears it. */

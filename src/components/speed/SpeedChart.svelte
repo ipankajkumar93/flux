@@ -17,8 +17,8 @@
 
 {#if runs.length}
   <div class="sp-legend hint">
-    <span><i class="lg" style="background:var(--rate-down)"></i> {tr('common.downloadMbps', 'Download (Mbps)')}</span>
-    <span><i class="lg" style="background:var(--rate-up)"></i> {tr('common.uploadMbps', 'Upload (Mbps)')}</span>
+    <span><i class="lg u-bg-rate-down"></i> {tr('common.downloadMbps', 'Download (Mbps)')}</span>
+    <span><i class="lg u-bg-rate-up"></i> {tr('common.uploadMbps', 'Upload (Mbps)')}</span>
   </div>
   <div class="sp-chart" role="group" aria-label={tr('speedChart.speedTestHistory', 'Speed test history')}>
     {#each runs as r, idx (idx)}

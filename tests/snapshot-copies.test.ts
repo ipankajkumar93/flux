@@ -60,8 +60,12 @@ test('readSnapshotFile: plain file, encrypted file, wrong or missing passphrase'
 });
 
 test('readSnapshotFile refuses damaged, foreign or hostile files', async () => {
-  const bad = async (text: string) =>
-    assert.rejects(readSnapshotFile(text), (e: unknown) => e instanceof SnapshotFileError && e.reason === 'invalid');
+  const bad = async (text: string, what?: string) =>
+    assert.rejects(
+      readSnapshotFile(text),
+      (e: unknown) => e instanceof SnapshotFileError && e.reason === 'invalid',
+      what
+    );
   await bad('not json');
   await bad(JSON.stringify({ hello: 'world' }));
   await bad(JSON.stringify(snapshot({ schema: 2 })));

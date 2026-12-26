@@ -28,7 +28,7 @@
     </select>
   </label>
   {#if usesServer(engine)}
-    <label class="sp-ctl" style="flex:1 1 240px">
+    <label class="sp-ctl u-flex-1-1-240">
       <span class="hint">
         {tr('speedEngineControls.testServer2', 'Test server ({v})', { v: engine === 'netperf' ? 'blank = auto bufferbloat.net mirrors' : 'iperf3 host' })}
       </span>
@@ -44,11 +44,10 @@
       />
     </label>
   {:else}
-    <div class="sp-ctl" style="flex:1 1 240px">
+    <div class="sp-ctl u-flex-1-1-240">
       <span class="hint">{tr('speedEngineControls.testServer', 'Test server')}</span>
       <div
-        class="mono"
-        style="padding:9px 12px;border:1px solid var(--line-soft);border-radius:10px;background:var(--panel-2);font-size:13.5px;color:var(--ink-dim)"
+        class="mono u-p-9-12 u-border-1-solid-line-soft u-radius-10 u-bg-panel-2 u-fs-13-5 u-c-ink-dim"
       >
         {tr('speedEngineControls.speedCloudflareComBuiltIn', 'speed.cloudflare.com (built-in HTTPS)')}
       </div>
@@ -61,8 +60,7 @@
     {#each hosts as host (host)}
       <button
         type="button"
-        class="btn sm ghost"
-        style="min-width:auto;height:28px;padding:0 10px;font-size:12px"
+        class="btn sm ghost u-min-w-auto u-h-28 u-p-0-10 u-fs-12"
         onclick={() => {
           cfg.iperfServer = host;
         }}
@@ -73,8 +71,7 @@
     {#if cfg.iperfServer}
       <button
         type="button"
-        class="btn sm ghost"
-        style="min-width:auto;height:28px;padding:0 10px;font-size:12px"
+        class="btn sm ghost u-min-w-auto u-h-28 u-p-0-10 u-fs-12"
         onclick={() => {
           cfg.iperfServer = '';
         }}
@@ -85,12 +82,12 @@
   </div>
 {/if}
 {#if dnsWarn}
-  <p class="hint" style="color:var(--crit-text);margin:6px 0 12px">
+  <p class="hint u-c-crit-text u-m-6-0-12">
     <b>{cfg.iperfServer.trim()}</b> {tr('speedEngineControls.isADnsPingIp', 'is a DNS/ping IP and does not run an iperf3/netperf speed server. Clear it or switch Engine to')} <b>{tr('speedEngineControls.builtInHttpsCloudflare', 'Built-in HTTPS (Cloudflare)')}</b>.
   </p>
 {/if}
 {#if engine === 'http' && snap.tools.http && snap.tools.curl === false}
-  <div class="caution" style="margin:6px 0 12px;justify-content:space-between;flex-wrap:wrap;gap:10px">
+  <div class="caution u-m-6-0-12 u-justify-space-between u-flex-wrap u-gap-10">
     <span>
       <b>{tr('speedEngineControls.downloadOnlyMode', 'Download-only mode:')}</b> {tr('speedEngineControls.builtIn', 'Built-in')} <span class="mono">{tr('speedEngineControls.uclientFetch', 'uclient-fetch')}</span> {tr('speedEngineControls.cannotUploadBinaryPayloadsTo', 'cannot upload binary payloads to Cloudflare. Install')} <span class="mono">{tr('speedEngineControls.curl', 'curl')}</span> {tr('speedEngineControls.forUploadSpeedTests', 'for upload speed tests.')}
     </span>

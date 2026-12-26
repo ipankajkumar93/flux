@@ -6,12 +6,16 @@
   import LazyScreen from '../components/LazyScreen.svelte';
   import { prefetchRoute, type ScreenLoader } from '../lib/screenCache';
 
-  export let hubId: string;
-  export let loaders: Record<string, ScreenLoader>;
+  interface Props {
+    hubId: string;
+    loaders: Record<string, ScreenLoader>;
+  }
 
-  $: hub = HUBS[hubId];
-  $: activeTab = hub?.tabs.some((t) => t.id === $routeTab) ? $routeTab : (hub?.tabs[0]?.id ?? '');
-  $: loader = loaders[activeTab] as ScreenLoader | undefined;
+  let { hubId, loaders }: Props = $props();
+
+  let hub = $derived(HUBS[hubId]);
+  let activeTab = $derived(hub?.tabs.some((t) => t.id === $routeTab) ? $routeTab : (hub?.tabs[0]?.id ?? ''));
+  let loader = $derived(loaders[activeTab] as ScreenLoader | undefined);
 
   /** Keeps the active tab visible when the tab strip scrolls sideways (phones). */
   function revealWhen(node: HTMLElement, active: boolean) {
@@ -23,21 +27,21 @@
 
 {#if hub}
   {#key hubId}
-    <div class="seg" role="tablist" style="margin:0 auto 18px">
+    <div class="seg u-m-0-auto-18" role="tablist">
       {#each hub.tabs as t, ki (ki)}
         <button
           role="tab"
           aria-selected={activeTab === t.id}
           class:active={activeTab === t.id}
           use:revealWhen={activeTab === t.id}
-          on:click={() => go(hubId, t.id)}
-          on:pointerenter={() => prefetchRoute(t.id)}
-          on:focus={() => prefetchRoute(t.id)}
-          on:touchstart|passive={() => prefetchRoute(t.id)}
+          onclick={() => go(hubId, t.id)}
+          onpointerenter={() => prefetchRoute(t.id)}
+          onfocus={() => prefetchRoute(t.id)}
+          ontouchstart={() => prefetchRoute(t.id)}
         >
           {t.label}
           {#if hubId === 'hub-system' && t.id === 'software' && $pendingUpdateSummary.totalCount + $pkgUpdateState.addons > 0}
-            <span class="statechip st-sched" style="margin-left:6px;padding:0 6px;font-size:10.5px;line-height:1.5">{$pendingUpdateSummary.totalCount + $pkgUpdateState.addons}</span>
+            <span class="statechip st-sched u-ml-6 u-p-0-6 u-fs-10-5 u-lh-1-5">{$pendingUpdateSummary.totalCount + $pkgUpdateState.addons}</span>
           {/if}
         </button>
       {/each}

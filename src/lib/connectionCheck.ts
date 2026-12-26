@@ -49,7 +49,7 @@ export interface ConnectionProbes {
 
 export const STEP_ORDER: readonly StepId[] = ['link', 'address', 'internet', 'dns'];
 
-// Must match the rpcd ACL entries `/bin/ping -c 3 -w 5 [!-]*` and `/usr/bin/nslookup [!-]*` (flux.json).
+// Must match the forms the router helper accepts (openwrt/files/usr/libexec/flux/run, see runHelper.ts).
 const PING_CMD = '/bin/ping';
 const PING_ARGS = ['-c', '3', '-w', '5'] as const;
 const NSLOOKUP_CMD = '/usr/bin/nslookup';

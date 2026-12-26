@@ -695,7 +695,8 @@ do_clear_history() {
 	case "${tgt}" in
 		downtime) rm -f "${RAM_WAN}" "${FLASH_WAN}" "${PROBE_STATE}" 2>/dev/null ;;
 		speed) rm -f "${RAM_SPEED}" "${FLASH_SPEED}" "${SPEED_JOB}" 2>/dev/null ;;
-		*) rm -f "${RAM_WAN}" "${FLASH_WAN}" "${PROBE_STATE}" "${RAM_SPEED}" "${FLASH_SPEED}" "${SPEED_JOB}" 2>/dev/null ;;
+		""|all) rm -f "${RAM_WAN}" "${FLASH_WAN}" "${PROBE_STATE}" "${RAM_SPEED}" "${FLASH_SPEED}" "${SPEED_JOB}" 2>/dev/null ;;
+		*) printf '{"ok":false,"error":"Unknown history"}\n'; return ;;
 	esac
 	printf '{"ok":true}\n'
 }

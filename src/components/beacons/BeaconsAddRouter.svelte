@@ -1,34 +1,30 @@
 <script lang="ts">
   import { tr } from '../../lib/i18n';
-  // Beacons (Gateway): "Add another router": pairing mode, Join code, Pairing PIN / sync key, NTP server.
-  import { untrack } from 'svelte';
-  import AutoRefreshBadge from '../AutoRefreshBadge.svelte';
+  // Beacons (Gateway): "Add another router": pairing mode, Join code with its one-time key, NTP server.
+  import { onMount, untrack } from 'svelte';
   import PasswordInput from '../PasswordInput.svelte';
-  import { wrapJoinCodeFm4 } from '../../lib/meshCrypto';
+  import { addPasswordToJoinCode } from '../../lib/meshCrypto';
   import { enableGatewayNtpServer } from '../../lib/timeSync';
   import { session } from '../../lib/stores';
   import { toast } from '../../lib/toast';
   import { errorText } from '../../lib/errors';
-  import { confirmAdminPassword, getVolatileAuthCreds } from '../../lib/ubus';
-  import { newSyncKey, type MeshStatus } from '../../lib/beaconsView';
+  import { call, confirmAdminPassword, getVolatileAuthCreds } from '../../lib/ubus';
+  import { clockText, type JoinCodePair, type MeshStatus, type NewJoinCode } from '../../lib/beaconsView';
   import BeaconsPairingCodes from './BeaconsPairingCodes.svelte';
 
   interface Props {
     meshStatus: MeshStatus | null;
-    /** Seconds until the page re-reads the Join code (the page runs the timer). */
-    codeCountdown: number;
     showAddRouter: boolean;
-    pairMode: '' | 'auto' | 'pin';
-    /** One-time key that locks FM4P codes; kept by the page so it survives opening Manage. */
-    syncKey: string;
+    pairMode: '' | 'auto' | 'plain';
+    /** The code on screen; kept by the page so it survives opening Manage. */
+    joinCode: JoinCodePair | null;
   }
 
   let {
     meshStatus = $bindable(),
-    codeCountdown = $bindable(),
     showAddRouter = $bindable(),
     pairMode = $bindable(),
-    syncKey = $bindable()
+    joinCode = $bindable()
   }: Props = $props();
 
   let enablingNtp = $state(false);
@@ -38,23 +34,41 @@
   let reauthBusy = $state(false);
 
   let gatewayAuthPw = $derived($session && credsTick >= 0 ? getVolatileAuthCreds()?.password || '' : '');
-  // Password-sync join codes (FM4P) are locked with a random sync key held only in this tab's
-  // memory; the 8-digit PIN travels inside the envelope. Without the password: plain FM3 + PIN.
-  let includeAdminPw = $derived(pairMode === 'auto');
   /** The auto mode needs the admin password in memory; until then no code is shown for it. */
-  let codesReady = $derived(pairMode === 'pin' || (pairMode === 'auto' && Boolean(gatewayAuthPw)));
-  let useFm4 = $derived(
-    includeAdminPw && Boolean(meshStatus?.join_code && meshStatus?.pin && gatewayAuthPw && syncKey)
-  );
-  let displayedJoinCode = $derived(
-    useFm4
-      ? safeWrapFm4(meshStatus?.join_code ?? '', meshStatus?.pin ?? '', gatewayAuthPw, syncKey)
-      : meshStatus?.join_code || ''
+  let codesReady = $derived(pairMode === 'plain' || (pairMode === 'auto' && Boolean(gatewayAuthPw)));
+  let displayedCode = $derived(
+    !joinCode ? '' : pairMode === 'auto' ? addPasswordToJoinCode(joinCode.code, joinCode.key, gatewayAuthPw) : joinCode.code
   );
 
-  $effect.pre(() => {
-    if (meshStatus?.role === 'controller' && !syncKey) untrack(() => (syncKey = newSyncKey()));
+  let makingCode = $state(false);
+  let codeError = $state('');
+  let now = $state(Date.now());
+  let msLeft = $derived(joinCode ? joinCode.expiresAt - now : 0);
+  onMount(() => {
+    const timer = setInterval(() => (now = Date.now()), 1000);
+    return () => clearInterval(timer);
   });
+  // The first code appears by itself. An expired one is never swapped silently: its key may be half typed.
+  $effect(() => {
+    if (showAddRouter && codesReady && !$session.readOnly) untrack(() => !joinCode && !codeError && void makeCode());
+  });
+
+  async function makeCode() {
+    if ($session.readOnly || makingCode) return;
+    makingCode = true;
+    codeError = '';
+    try {
+      const r = await call<NewJoinCode>('flux.mesh', 'new_join_code', {}, { retries: 0 });
+      if (!r?.ok || !r.code || !r.key) throw new Error(r?.message || tr('beaconsAddRouter.noCode', 'The router did not make a join code.'));
+      now = Date.now();
+      joinCode = { code: r.code, key: r.key, expiresAt: now + 600_000 };
+    } catch (err) {
+      // A code that is still valid stays on screen.
+      codeError = errorText(err, tr('beaconsAddRouter.couldNotMakeCode', 'Could not make a join code'));
+    } finally {
+      makingCode = false;
+    }
+  }
 
   async function useAdminPassword() {
     if (!reauthPw || reauthBusy) return;
@@ -66,13 +80,6 @@
       } else toast(tr('beaconsAddRouter.thatPasswordIsNotCorrect', 'That password is not correct for this router.'), 'error');
     } finally {
       reauthBusy = false;
-    }
-  }
-  function safeWrapFm4(code: string, pin: string, pw: string, key: string): string {
-    try {
-      return wrapJoinCodeFm4(code, pin, pw, key);
-    } catch {
-      return code;
     }
   }
   async function turnOnGatewayNtp() {
@@ -90,12 +97,12 @@
   }
 </script>
 
-<div class="panel" style="margin-bottom:16px">
+<div class="panel u-mb-16">
   <div class="panel-h">
     <h2>{tr('common.addAnotherRouter', 'Add another router')}</h2>
     <span class="sub">{tr('common.extendCoverage', 'extend coverage')}</span>
-    {#if showAddRouter && codesReady}
-      <AutoRefreshBadge prefix={tr('beaconsAddRouter.codeRotates', 'Code rotates')} intervalLabel="{codeCountdown}s" active={true} />
+    {#if showAddRouter && codesReady && msLeft > 0}
+      <span class="statechip st-off">{tr('beaconsAddRouter.validFor', 'Code valid for {time}', { time: clockText(msLeft) })}</span>
     {/if}
     <button
       class="btn sm {showAddRouter ? '' : 'primary'}"
@@ -108,12 +115,12 @@
   </div>
   {#if showAddRouter}
     <div class="panel-b">
-      <ol style="margin:0 0 14px;padding-left:20px;line-height:1.9">
+      <ol class="u-m-0-0-14 u-pl-20 u-lh-1-9">
         <li>{tr('beaconsAddRouter.installFlux', 'Install Flux +')} <span class="mono">{tr('beaconsAddRouter.fluxMesh', 'flux-mesh')}</span> {tr('beaconsAddRouter.onTheSecondRouter', 'on the second router.')}</li>
         <li>
           {tr('beaconsAddRouter.chooseBelowHowItShould', 'Choose below how it should sign in, then open')} <b>{tr('beaconsAddRouter.beaconsJoinAnExistingMesh', 'Beacons → Join an existing mesh')}</b> {tr('beaconsAddRouter.onItAndEnterThe', 'on it and enter the')}
           <b>{tr('common.joinCode', 'Join code')}</b>
-          {tr('beaconsAddRouter.andTheCodesExpireAfter', 'and the {v} (codes expire after 10 minutes).', { v: pairMode === 'pin' ? '8-digit Pairing PIN' : pairMode === 'auto' ? 'Sync key' : 'Sync key or PIN' })}
+          {tr('beaconsAddRouter.andItsKey', 'and its one-time key (valid for 10 minutes).')}
         </li>
         <li>{tr('beaconsAddRouter.connectAnEthernetCableFrom', 'Connect an Ethernet cable from any LAN port on this Gateway to the second router.')}</li>
       </ol>
@@ -125,14 +132,14 @@
           <span>
             <b>{tr('beaconsAddRouter.automatically', 'Automatically')} <span class="statechip st-ok">{tr('beaconsAddRouter.recommended', 'Recommended')}</span></b>
             <small>
-              {tr('beaconsAddRouter.theJoinCodeCarriesThis', 'The join code carries this Gateway\'s admin password, locked with a one-time sync key. The new router takes that password, so you manage it with one click on "Use my Gateway password", nothing to type.')}
+              {tr('beaconsAddRouter.theJoinCodeCarriesThis', 'The join code carries this Gateway\'s admin password, locked with the one-time key. The new router takes that password, so you manage it with one click on "Use my Gateway password", nothing to type.')}
             </small>
           </span>
         </label>
-        <label class="pair-mode" class:sel={pairMode === 'pin'}>
-          <input type="radio" name="pair-mode" value="pin" bind:group={pairMode} />
+        <label class="pair-mode" class:sel={pairMode === 'plain'}>
+          <input type="radio" name="pair-mode" value="plain" bind:group={pairMode} />
           <span>
-            <b>{tr('beaconsAddRouter.withAPairingPin', 'With a Pairing PIN')}</b>
+            <b>{tr('beaconsAddRouter.withoutThePassword', 'Without the password')}</b>
             <small>
               {tr('beaconsAddRouter.theCodeCarriesNoPassword', 'The code carries no password. Use this if the new router has a different password; sign in to it from Beacons afterwards.')}
             </small>
@@ -143,7 +150,7 @@
       {#if pairMode === 'auto' && !gatewayAuthPw}
         <div class="form-row">
           <span class="lbl">{tr('beaconsAddRouter.adminPassword', 'Admin password')}<small>{tr('beaconsAddRouter.keptInThisTabS', 'kept in this tab\'s memory only')}</small></span>
-          <div class="ctl" style="display:grid;gap:6px">
+          <div class="ctl u-grid u-gap-6">
             <span class="hint">
               {tr('beaconsAddRouter.forSafetyThePasswordIs', 'For safety the password is not stored and is gone after a page reload. Enter it to make the code.')}
             </span>
@@ -168,12 +175,16 @@
         </div>
       {/if}
 
-      {#if codesReady}
-        <BeaconsPairingCodes bind:meshStatus bind:codeCountdown bind:syncKey {pairMode} {useFm4} {displayedJoinCode} />
+      {#if codesReady && $session.readOnly}
+        <p class="hint u-m-10-0-0">
+          {tr('beaconsAddRouter.readOnly', 'You are signed in read-only. Making a join code needs full access, because it carries the Wi-Fi passwords.')}
+        </p>
+      {:else if codesReady}
+        <BeaconsPairingCodes code={displayedCode} key={joinCode?.key ?? ''} expired={Boolean(joinCode) && msLeft <= 0} busy={makingCode} error={codeError} onNew={makeCode} />
       {/if}
 
       {#if meshStatus?.ntp_server_ready === false && !$session.readOnly}
-        <div class="caution" style="margin-top:12px;justify-content:space-between;flex-wrap:wrap;gap:10px">
+        <div class="caution u-mt-12 u-justify-space-between u-flex-wrap u-gap-10">
           <span>
             <b>{tr('beaconsAddRouter.clockServerOff', 'Clock server off:')}</b> {tr('beaconsAddRouter.enableGatewayNtpServerSo', 'Enable Gateway NTP server so beacons stay time-synced automatically without an open browser tab.')}
           </span>

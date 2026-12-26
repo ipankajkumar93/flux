@@ -366,3 +366,11 @@ export function detailTitle(selected: string, beaconName: string | null): string
   if (beaconName !== null) return beaconName || 'Beacon';
   return 'Device';
 }
+
+/** The "Where to verify in LuCI" table. */
+export const OVERVIEW_LUCI_ROWS = [
+  {
+    what: 'Router overview, hardware port status, WAN status, radios & connected devices',
+    luci: 'Status → Overview (edit via Network → Interfaces / Wireless / Switch)'
+  }
+];

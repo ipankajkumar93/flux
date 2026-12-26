@@ -22,7 +22,7 @@ test('identity is public, read-only and carries no secrets; only it is granted t
   // Code only: the block's own comment says what it never returns.
   const id = block('identity', 'check_gateway').split('\n').filter((l) => !l.trim().startsWith('#')).join('\n');
   assert.ok(id.length > 200);
-  for (const forbidden of ['_ensure_pin', 'pin', 'join_code', 'key', 'password', 'uci -q set', 'commit', '_sync_umdns', '_ensure_umdns']) {
+  for (const forbidden of ['_join_code', '_new_join_key', 'pin', 'join_code', 'key', 'password', 'uci -q set', 'commit', '_sync_umdns', '_ensure_umdns']) {
     assert.ok(!id.includes(forbidden), `identity must not touch ${forbidden}`);
   }
   assert.match(id, /json_add_string join_id/);
@@ -45,7 +45,7 @@ test('Gateway nodes: live identities override the umdns cache; tombstones use th
   const rm = block('remove_node', 'apply');
   assert.match(rm, /rm_ident="\$\(_fetch_identities "\$target_ip"\)"/);
   assert.match(rm, /meta\[ip\] = \{ ts: .*jid: /);
-  assert.match(rm, /case "\$target_ip" in \*\[!0-9\.\]\*\) target_ip="" ;; esac/, 'IP validated before use');
+  assert.match(rm, /\*\[!0-9\.\]\*\|[^)]*\) target_ip="" ;;[\s\S]*Invalid IPv4 address/, 'IP validated before use');
   // join id lifecycle
   assert.match(mesh, /uci -q set flux\.mesh\.join_id="\$\(_new_join_id\)"/);
   assert.match(mesh, /uci -q delete flux\.mesh\.join_id/);
@@ -127,7 +127,7 @@ test('AP can ask its Gateway whether it was removed (no stuck "Managed by Gatewa
   assert.match(id, /\*\[!0-9a-f\]\*\) q_jid=""/);
   assert.match(id, /json_add_string member/);
 
-  const cg = block('check_gateway', 'rotate_pin');
+  const cg = block('check_gateway', 'new_join_code');
   for (const st of ['not_agent', 'unreachable', 'gateway_left', 'removed', 'member']) assert.ok(cg.includes(st), st);
   assert.doesNotMatch(cg, /uci -q (set|delete|commit)|leave|_set_state/, 'check_gateway is read-only');
 
@@ -148,7 +148,7 @@ test('AP can ask its Gateway whether it was removed (no stuck "Managed by Gatewa
   assert.match(block('set_roaming', 'set_role'), /roaming_pref=/);
 
   // Mock parity + UI wiring.
-  assert.deepEqual(mockCall('flux.mesh', 'check_gateway', {}).state !== undefined, true);
+  assert.deepEqual((mockCall('flux.mesh', 'check_gateway', {}) as { state?: unknown }).state !== undefined, true);
   const banner = read('src/components/MeshMembershipBanner.svelte');
   assert.match(banner, /'check_gateway'/);
   assert.match(banner, /\$session\.readOnly/);

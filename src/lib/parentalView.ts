@@ -1,10 +1,11 @@
 // Parental Controls screen logic (U-R5k): which devices are listed, their order and search, and opening a
-// device handed over by another screen. Pure helpers; drafts and checks are shared with the Device
+// device handed over by another screen; drafts and checks are shared with the Device
 // Inspector (deviceDrawer.ts).
 import type { DeviceRow } from './devices';
-import type { FleetDeviceRow } from './fleet';
-import type { DeviceLimits, FleetControls } from './fleetControls';
+import { collectFleetSnapshot, type FleetBeaconNode, type FleetDeviceRow } from './fleet';
+import { loadFleetControls, type DeviceLimits, type FleetControls } from './fleetControls';
 import type { Client } from './net';
+import { sharedReads } from './sharedReads';
 import type { ParentalTarget } from './stores';
 
 export const toClient = (d: FleetDeviceRow): Client => ({
@@ -85,3 +86,69 @@ export function filterClients(clients: Client[], query: string): Client[] {
   );
 }
 
+/** Where each part of the page is kept (the "Where to verify in LuCI" table). */
+export const PARENTAL_LUCI_ROWS = [
+  {
+    what: 'Pause/resume/block internet & blocked days/hours schedules per device MAC (rules named "Parental…" / "Block:")',
+    luci: 'Network → Firewall → Traffic Rules',
+    config: '/etc/config/firewall'
+  },
+  {
+    what: 'People groups, timed pause, and bedtime schedules (table inet flux forward hook, priority filter - 1)',
+    luci: 'Status → Firewall (inet flux chain forward)',
+    config: '/etc/config/flux · /etc/config/firewall (flux_fw)'
+  },
+  {
+    what: 'Per-device Download / Upload Mbps bandwidth limits (nftables fw4 include)',
+    luci: 'Status → Firewall (inet flux chain forward)',
+    config: '/etc/config/flux · /etc/config/firewall (flux_fw)'
+  },
+  {
+    what: 'Devices on a Monitored AP that runs its own network: the same rules, kept on that AP',
+    luci: "That AP's LuCI → Network → Firewall → Traffic Rules",
+    config: '/etc/config/firewall on that AP'
+  }
+];
+
+/** Everything the page reads, by MAC in upper case. */
+export interface ParentalData {
+  selfIp: string;
+  controls: FleetControls;
+  devByMac: Record<string, FleetDeviceRow>;
+  apByMac: Record<string, string>;
+  apIpByMac: Record<string, string>;
+  beacons: FleetBeaconNode[];
+  self: { ip?: string; role?: string; mode?: string; controllerIp?: string };
+}
+
+export const EMPTY_PARENTAL_DATA: ParentalData = {
+  selfIp: '',
+  controls: {},
+  devByMac: {},
+  apByMac: {},
+  apIpByMac: {},
+  beacons: [],
+  self: {}
+};
+
+/** Devices and every router's limits; throws when this router's devices or limits are unreadable. */
+export async function loadParentalData(): Promise<{ data: ParentalData; clients: Client[] }> {
+  const reads = sharedReads();
+  const snap = await collectFleetSnapshot({ client: reads });
+  const controls = await loadFleetControls(snap.gatewayIp, snap.beacons, reads);
+  const byMac = <T>(pick: (d: FleetDeviceRow) => T) =>
+    Object.fromEntries(snap.devices.map((d) => [d.mac.toUpperCase(), pick(d)]));
+  const devByMac = byMac((d) => d);
+  return {
+    data: {
+      selfIp: snap.gatewayIp,
+      controls,
+      devByMac,
+      apByMac: byMac((d) => d.apName),
+      apIpByMac: byMac((d) => d.apIp),
+      beacons: snap.beacons,
+      self: { ip: snap.gatewayIp, role: snap.meshRole, mode: snap.meshMode, controllerIp: snap.controllerIp }
+    },
+    clients: mergeKnownClients(snap.devices.filter((d) => d.online).map(toClient), controls, devByMac)
+  };
+}

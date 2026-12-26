@@ -93,6 +93,14 @@ flux_add_program_files() {
 	[ -x /usr/share/flux/heal-trigger ] || return 0
 	mkdir -p /etc/flux 2>/dev/null || return 0
 
+	# Usage History "Save across reboots": sysupgrade does not run the shutdown scripts, so save now.
+	if [ -x /usr/libexec/flux/usage-save ]; then
+		/usr/libexec/flux/usage-save save >/dev/null 2>&1
+		find /etc/flux/usage -type f 2>/dev/null | while read -r f; do
+			grep -qxF "$f" "$conffiles" || echo "$f" >> "$conffiles"
+		done
+	fi
+
 	flux_write_heal_manifest || return 0
 	flux_write_heal_stash
 	# HW-59: sysupgrade built the keep list (a file-level find over keep.d) BEFORE this hook ran, so the files

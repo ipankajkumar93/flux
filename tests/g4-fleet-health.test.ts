@@ -298,5 +298,5 @@ test('C-55 Software screen offers a Gateway-only override after a held update', 
   assert.match(sw, /\{ overrideHold \}/);
   assert.match(sw, /confirmTargets = \[heldGateway\]/);
   assert.match(sw, /Update Gateway anyway/);
-  assert.match(sw, /onConfirm=\{\(\) => executeFleetUpdate\(\)\}/, 'the click event must not become overrideHold');
+  assert.match(sw, /onConfirm=\{\(\) => void executeFleetUpdate\(\)\}/, 'the click event must not become overrideHold');
 });

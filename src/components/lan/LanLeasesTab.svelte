@@ -3,6 +3,8 @@
   // LAN → Active Leases: search and "Make static" (table on desktop, cards on mobile).
   import { session } from '../../lib/stores';
   import type { ActiveLease } from '../../lib/lan';
+  import { reserveIp } from '../../lib/devices';
+  import { toast } from '../../lib/toast';
   import { filterLeases, leaseExpiresText } from '../../lib/lanView';
   import { meshMembership, staticLeasePlace } from '../../lib/meshMembership';
   import StaticOnGateway from '../StaticOnGateway.svelte';
@@ -12,10 +14,23 @@
     busy: boolean;
     /** Kept by the page so the search survives switching tabs. */
     query: string;
-    onMakeStatic: (l: ActiveLease) => void;
+    onReload: () => Promise<void>;
   }
 
-  let { leases, busy, query = $bindable(), onMakeStatic }: Props = $props();
+  let { leases, busy = $bindable(), query = $bindable(), onReload }: Props = $props();
+
+  async function makeStatic(l: ActiveLease) {
+    busy = true;
+    try {
+      await reserveIp(l.mac, l.ip, l.hostname || l.mac, null);
+      toast(tr('lan.fixedIpSaved', 'Fixed IP {ip} saved', { ip: l.ip }));
+      await onReload();
+    } catch {
+      toast(tr('lan.couldNotSaveFixedIp', 'Could not save fixed IP'), 'error');
+    } finally {
+      busy = false;
+    }
+  }
 
   const filtered = $derived(filterLeases(leases, query));
   const emptyText = $derived(query.trim() ? 'No matching DHCP leases.' : 'No active DHCP leases.');
@@ -27,7 +42,7 @@
 <div class="panel">
   <div class="panel-h">
     <h2>{tr('lanLeasesTab.activeDhcpLeases', 'Active DHCP Leases')}</h2>
-    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+    <div class="u-flex u-items-center u-gap-10 u-flex-wrap">
       <span class="statechip st-ok">{tr('lanLeasesTab.active', '{count} active', { count: leases.length })}</span>
       {#if place === 'gateway'}<StaticOnGateway />{/if}
       {#if leases.length > 0}
@@ -41,28 +56,28 @@
       {/if}
     </div>
   </div>
-  <div class="tbl-desktop" style="overflow-x:auto">
+  <div class="tbl-desktop u-ox-auto">
     <table class="clients">
       <thead>
         <tr>
-          <th>{tr('common.hostname', 'Hostname')}</th><th>{tr('common.ipAddress2', 'IP Address')}</th><th>MAC</th><th>{tr('lanLeasesTab.expires2', 'Expires')}</th><th style="text-align:right">{tr('common.action', 'Action')}</th>
+          <th>{tr('common.hostname', 'Hostname')}</th><th>{tr('common.ipAddress2', 'IP Address')}</th><th>MAC</th><th>{tr('lanLeasesTab.expires2', 'Expires')}</th><th class="u-text-right">{tr('common.action', 'Action')}</th>
         </tr>
       </thead>
       <tbody>
         {#each filtered as l, i (i)}
-          <tr style="cursor:default">
+          <tr class="u-cursor-default">
             <td><b>{l.hostname || tr('lanLeasesTab.unnamed', '(unnamed)')}</b></td>
             <td class="mono">{l.ip}</td>
             <td class="mono hint">{l.mac}</td>
             <td class="mono hint">{leaseExpiresText(l.expiresSec)}</td>
-            <td style="text-align:right">
+            <td class="u-text-right">
               {#if canMakeStatic}
-                <button class="btn sm" onclick={() => onMakeStatic(l)} disabled={busy}>{tr('lanLeasesTab.makeStatic', 'Make static')}</button>
+                <button class="btn sm" onclick={() => void makeStatic(l)} disabled={busy}>{tr('lanLeasesTab.makeStatic', 'Make static')}</button>
               {/if}
             </td>
           </tr>
         {/each}
-        {#if !filtered.length}<tr><td colspan="5" style="color:var(--muted);padding:22px">{emptyText}</td></tr>{/if}
+        {#if !filtered.length}<tr><td colspan="5" class="u-c-muted u-p-22">{emptyText}</td></tr>{/if}
       </tbody>
     </table>
   </div>
@@ -79,7 +94,7 @@
         </div>
         {#if canMakeStatic}
           <div class="mcard-actions">
-            <button class="btn sm" onclick={() => onMakeStatic(l)} disabled={busy}>{tr('lanLeasesTab.makeStatic', 'Make static')}</button>
+            <button class="btn sm" onclick={() => void makeStatic(l)} disabled={busy}>{tr('lanLeasesTab.makeStatic', 'Make static')}</button>
           </div>
         {/if}
       </div>

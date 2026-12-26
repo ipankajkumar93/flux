@@ -2,6 +2,7 @@
 // Syncs Gateway Main LAN Wi-Fi SSIDs + country + profile_rev sequentially (leaf-first)
 // to signed-in Adopted APs via flux.ap, flagging offline/unsigned Adopted APs as Out of sync (Option B).
 import { tr } from './i18n';
+import { LEAVE_NETWORK } from './leaveNetwork';
 import { DEFAULT_NETMASK, TIMEOUT_MS } from './defaults';
 import { get, writable } from 'svelte/store';
 import { autoAuthenticateBeacons, forgetBeaconTrust, getBeaconAuthState, getBeaconClient, signOutBeacon } from './beaconSession';
@@ -458,6 +459,22 @@ export async function removeBeaconFromNetwork(opts: RemoveBeaconOptions): Promis
   if (!opts.dropOnly && getBeaconAuthState(ip).authenticated) {
     try {
       const client = getBeaconClient(ip);
+      // Leaving takes its wireless link away; without a cable nobody could reach it any more.
+      const way = await client
+        .call<{ cable?: boolean; link?: unknown }>('flux.backhaul', 'status', {}, { retries: 0 })
+        .catch(() => null);
+      if (way?.link && way.cable === false) {
+        return {
+          remoteCleared: false,
+          snapshotRestored: false,
+          gatewayRemoved: false,
+          message: tr(
+            'meshSync.wirelessOnly',
+            'Nothing was changed. {label} is connected over Wi-Fi only: connect its network cable first, then press Remove again.',
+            { label }
+          )
+        };
+      }
       // Its copies of Gateway Wi-Fi schedules go with it (the AP's leave also drops them; this covers
       // an AP running an older flux-mesh).
       await removeMirroredSchedules(client).catch(() => 0);
@@ -475,7 +492,8 @@ export async function removeBeaconFromNetwork(opts: RemoveBeaconOptions): Promis
       );
       if (r.ok !== false) {
         remoteCleared = true;
-        snapshotRestored = wantRestore;
+        // An older flux-mesh does not say whether it restored; then the request is all we know.
+        snapshotRestored = wantRestore && r.restored !== false;
         restoreNote = typeof r?.note === 'string' ? r.note : '';
       }
     } catch {
@@ -491,8 +509,8 @@ export async function removeBeaconFromNetwork(opts: RemoveBeaconOptions): Promis
 
   let gatewayRemoved: boolean;
   try {
-    await call('flux.mesh', 'remove_node', { ip }, { retries: 0 });
-    gatewayRemoved = true;
+    const r = await call<{ ok?: boolean } | null>('flux.mesh', 'remove_node', { ip }, { retries: 0 });
+    gatewayRemoved = r?.ok !== false;
   } catch {
     gatewayRemoved = false;
   }
@@ -507,8 +525,10 @@ export async function removeBeaconFromNetwork(opts: RemoveBeaconOptions): Promis
       : `Could not remove ${label}: it did not leave the mesh and the Gateway could not drop it. Check the Gateway and try again.`
     : remoteCleared
     ? snapshotRestored
-      ? `Removed ${label} and restored pre-Adopt settings (keeping non-conflicting IP).${restoreNote ? ` ${restoreNote}` : ''}`
-      : `Removed ${label} from network.`
+      ? `Removed ${label} and restored pre-Adopt settings (keeping non-conflicting IP).${restoreNote ? ` ${restoreNote}` : ''} ${LEAVE_NETWORK.checking()}`
+      : wantRestore
+        ? LEAVE_NETWORK.notRestored(tr('meshSync.removedLabel', 'Removed {label} from network.', { label }), restoreNote)
+        : `Removed ${label} from network.`
     : tr(
         'meshSync.droppedKeepsMeshSettings',
         'Dropped {label} from the Gateway beacon list. It did not leave the mesh, so it keeps its mesh settings: open Flux on {ip} and choose Leave Mesh to reset it.',

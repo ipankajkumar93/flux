@@ -147,6 +147,7 @@ test('the delete dialogs show the Adopted-AP warning only on a Gateway', () => {
   const w = readFileSync(join(process.cwd(), 'src/screens/Wireless.svelte'), 'utf8');
   const l = readFileSync(join(process.cwd(), 'src/components/wireless/WifiSharedList.svelte'), 'utf8');
   assert.match(w, /meshGateway = meshSt\?\.role === 'controller';/);
-  for (const src of [w, l]) assert.match(src, /meshGateway && deletesLastMainNetwork\(radios, [\s\S]{0,60}\)\s*\? ' ' \+ tr\('wireless\.lastMainNetworkAdopted'/);
+  const d = readFileSync(join(process.cwd(), 'src/components/wireless/WifiDeleteModal.svelte'), 'utf8');
+  for (const src of [d, l]) assert.match(src, /meshGateway && deletesLastMainNetwork\(radios, [\s\S]{0,60}\)\s*\? ' ' \+\s*tr\(\s*'wireless\.lastMainNetworkAdopted'/);
   assert.match(readFileSync(join(process.cwd(), 'src/components/apDetail/ApModeSwitch.svelte'), 'utf8'), /\.\.\.\(gw\.noNetworks \? \{ no_networks: true \} : \{\}\)/, 'adopt mirrors too');
 });

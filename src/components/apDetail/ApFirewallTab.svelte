@@ -9,6 +9,7 @@
   import { errorText } from '../../lib/errors';
   import { session } from '../../lib/stores';
   import type { UbusClient } from '../../lib/ubus';
+  import LoadFailed from '../LoadFailed.svelte';
 
   interface Props {
     client: () => UbusClient;
@@ -25,6 +26,7 @@
   let fwBoot = $state<ServiceBootState>('unknown');
   let protectionFeatures = $state<Feature[]>([]);
   let loadingFw = $state(false);
+  let readFailed = $state(false);
 
   async function loadFirewallTab() {
     loadingFw = true;
@@ -32,13 +34,14 @@
       const c = client();
       const [fw, prot, svc] = await Promise.all([
         loadFirewall(c).catch(() => null),
-        loadProtection(c).catch(() => []),
+        loadProtection(c).catch(() => null),
         serviceBootState('firewall', c)
       ]);
       fwBoot = svc;
       fwDefaults = fw?.defaults ?? null;
       fwZones = fw?.zones ?? [];
-      protectionFeatures = prot;
+      protectionFeatures = prot ?? [];
+      readFailed = !fw || !prot;
     } finally {
       loadingFw = false;
     }
@@ -74,12 +77,18 @@
 </script>
 
 {#if loadingFw}
-  <div class="skel" style="height:100px"></div>
+  <div class="skel u-h-100"></div>
 {:else}
   {#if fwBoot === 'disabled'}
-    <div class="caution" role="status" style="margin-bottom:12px">
+    <div class="caution u-mb-12" role="status">
       {tr('apFirewallTab.theFirewallIsTurnedOff', 'The firewall is turned off on {beaconLabel} (it does not start with the router): it works as an access point, so the Gateway\'s firewall protects its devices. The zones and settings below only take effect if the firewall is turned on.', { beaconLabel })}
     </div>
+  {/if}
+  {#if readFailed}
+    <LoadFailed
+      message={tr('apFirewallTab.couldNotReadFirewall', 'Could not read all firewall settings of {beaconLabel}.', { beaconLabel })}
+      onRetry={() => void loadFirewallTab()}
+    />
   {/if}
   {#if fwDefaults}
     <div class="form-row">
@@ -98,9 +107,9 @@
     </div>
   {/if}
   {#if fwZones.length}
-    <div class="form-row" style="display:block">
-      <div class="lbl" style="margin-bottom:8px">{tr('apFirewallTab.firewallZones', 'Firewall Zones')}</div>
-      <div style="overflow-x:auto">
+    <div class="form-row u-block">
+      <div class="lbl u-mb-8">{tr('apFirewallTab.firewallZones', 'Firewall Zones')}</div>
+      <div class="u-ox-auto">
         <table class="clients">
           <thead><tr><th>{tr('apFirewallTab.zone', 'Zone')}</th><th>{tr('apFirewallTab.incoming', 'Incoming')}</th><th>{tr('apFirewallTab.outgoing', 'Outgoing')}</th><th>{tr('apFirewallTab.forward', 'Forward')}</th></tr></thead>
           <tbody>

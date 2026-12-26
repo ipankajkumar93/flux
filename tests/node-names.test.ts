@@ -37,7 +37,7 @@ test('every screen that shows router names reads them from the shared store', ()
     assert.match(read(f), /\$nodeNameOf\b/, f);
   }
   // Writers: local rename, Manage rename, mesh poll, fleet snapshot.
-  assert.match(read('src/screens/Administration.svelte'), /noteSelfName\(cfg\.hostname\)/);
+  assert.match(read('src/screens/Administration.svelte'), /noteSelfName\(c\.hostname\)/);
   assert.match(read('src/components/ApDetailPage.svelte'), /noteNodeName\(beacon\.ip, h\)/);
   assert.match(read('src/screens/Beacons.svelte'), /noteNodeNames\(nextNodes\)/);
   assert.match(read('src/lib/fleet.ts'), /noteNodeName\(ip, liveHost\)/);

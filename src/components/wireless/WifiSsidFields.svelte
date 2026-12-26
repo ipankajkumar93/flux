@@ -31,12 +31,12 @@
     {tr('extend.hiddenNamePh', 'Network name (SSID)')}<Help
       text={tr('wifiSsidFields.theWiFiNameDevices', 'The Wi-Fi name devices see when they scan. 1–32 bytes.')}
     />
-    {#if managedByGateway}<span class="statechip st-ok" style="margin-left:6px">
+    {#if managedByGateway}<span class="statechip st-ok u-ml-6">
         {tr('common.managedByGateway', 'Managed by Gateway')}
       </span>{/if}
   </div>
   <div class="ctl">
-    <input type="text" bind:value={s.ssid} style="width:min(300px,100%);min-width:0" disabled={locked} />
+    <input type="text" bind:value={s.ssid} class="u-w-min-300-100p u-min-w-0" disabled={locked} />
   </div>
 </div>
 
@@ -86,7 +86,7 @@
     />
   </div>
   <div class="ctl">
-    <select bind:value={s.encryption} style="width:min(320px,100%);min-width:0" disabled={locked}>
+    <select bind:value={s.encryption} class="u-w-min-320-100p u-min-w-0" disabled={locked}>
       {#each bandEncs as o (o.v)}<option value={o.v}>{o.label}</option>{/each}
     </select>
   </div>
@@ -99,7 +99,7 @@
         text={tr('wifiSsidFields.useAtLeast12Characters', 'Use at least 12 characters for a strong network.')}
       />
     </div>
-    <div class="ctl" style="align-items:flex-start">
+    <div class="ctl u-items-flex-start">
       <PasswordInput bind:value={s.key} policy={true} style="width:min(300px,100%);min-width:0" disabled={locked} />
       <span class="strength" style="color:{strength.color};margin-top:10px">{strength.label}</span>
     </div>

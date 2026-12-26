@@ -8,7 +8,7 @@ import { probeWifi } from './lib/wifiClient';
 
 test.describe.configure({ mode: 'serial' });
 
-test('@mutate @s1 S1a Make R1 the Gateway: role controller, PIN, steering + 802.11r on its SSIDs; R2 untouched', async ({ page }) => {
+test('@mutate @s1 S1a Make R1 the Gateway: role controller, steering + 802.11r on its SSIDs; R2 untouched', async ({ page }) => {
   expect(uciGet(GW, 'flux.mesh.role')).toBe('standalone');
   expect(uciChanges(GW)).toBe('');
   const gw0 = uciFlat(GW);
@@ -129,7 +129,6 @@ test('@mutate @s1 S1d Ready to add -> Adopted AP (blank password): R2 joins, fol
   await page.screenshot({ path: 'tests/hil/.results/aria/s1d.png' });
 });
 
-const KEY = 'qv7Rk2mW#z9pLx4';
 const apBssid = (phy: string) => sh(AP, `cat /sys/class/net/${phy}-ap0/address`).trim();
 
 test('@mutate @s1 S1e Clients join the Adopted AP itself (pinned BSSID): WPA2 + WPA3, lease from the Gateway', () => {
@@ -137,12 +136,17 @@ test('@mutate @s1 S1e Clients join the Adopted AP itself (pinned BSSID): WPA2 + 
   expect(uciGet(AP, 'flux.mesh.mode')).toBe('adopt');
   // R1 is the client, pinned to R2's own radios, so the Gateway's identical SSID cannot answer instead.
   const b24 = apBssid('phy0');
-  const psk = probeWifi(GW, 'phy0', 'FluxHIL-24', KEY, 'psk', true, b24);
+  // The Gateway's own 2.4 GHz Main Wi-Fi, whatever it is called today (the key is never printed).
+  const main24 = Object.values(JSON.parse(sh(GW, `ubus call uci get '{"config":"wireless"}'`)).values as Record<string, Record<string, string>>)
+    .find((w) => w['.type'] === 'wifi-iface' && w.device === 'radio0' && w.mode === 'ap' && w.network === 'lan' && w.disabled !== '1');
+  if (!main24?.ssid || !main24.key) throw new Error('the Gateway has no 2.4 GHz Main Wi-Fi with a key');
+  const [SSID, KEY] = [main24.ssid, main24.key];
+  const psk = probeWifi(GW, 'phy0', SSID, KEY, 'psk', true, b24);
   console.log('2.4 WPA2 on R2', psk.bssid, psk.joined, psk.lease, psk.leaseServer);
   expect(psk.joined, psk.detail).toBe(true);
   expect(psk.leaseServer, 'DHCP comes from the Gateway, not the AP').toBe(GW);
-  const sae = probeWifi(GW, 'phy0', 'FluxHIL-24', KEY, 'sae', false, b24);
+  const sae = probeWifi(GW, 'phy0', SSID, KEY, 'sae', false, b24);
   expect(sae.joined, sae.detail).toBe(true);
-  const wrong = probeWifi(GW, 'phy0', 'FluxHIL-24', 'wrong-key-123!', 'psk', false, b24);
+  const wrong = probeWifi(GW, 'phy0', SSID, 'wrong-key-123!', 'psk', false, b24);
   expect(wrong.joined, 'wrong key refused on the AP').toBe(false);
 });

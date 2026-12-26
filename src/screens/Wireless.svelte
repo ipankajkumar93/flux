@@ -4,16 +4,16 @@
   import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy, untrack } from 'svelte';
   import Icon from '../components/Icon.svelte';
-  import Modal from '../components/Modal.svelte';
   import MeshMembershipBanner from '../components/MeshMembershipBanner.svelte';
-  import QrCode from '../components/QrCode.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import WifiAllBands from '../components/wireless/WifiAllBands.svelte';
   import WifiAddSsid from '../components/wireless/WifiAddSsid.svelte';
   import WifiBandPanel from '../components/wireless/WifiBandPanel.svelte';
-  import { loadWireless, saveWireless, deleteSsid, loadCountryList, type WifiRadio } from '../lib/wireless';
+  import WifiConfirmModal from '../components/wireless/WifiConfirmModal.svelte';
+  import WifiDeleteModal from '../components/wireless/WifiDeleteModal.svelte';
+  import WifiQrModal from '../components/wireless/WifiQrModal.svelte';
+  import { loadWireless, saveWireless, loadCountryList, type WifiRadio } from '../lib/wireless';
   import { loadNetworkRangeMap, type NetworkRangeSummary } from '../lib/net';
-  import { wifiQrPayload } from '../lib/qr';
   import { toast } from '../lib/toast';
   import { startRollbackConfirm } from '../lib/confirm';
   import { deviceConfigTick, session } from '../lib/stores';
@@ -23,7 +23,6 @@
     LUCI_ROWS_ALL,
     LUCI_ROWS_BAND,
     bandSsidProblem,
-    deletesLastMainNetwork,
     isManagedByGateway,
     uplinkWarning as uplinkWarningText
   } from '../lib/wirelessView';
@@ -43,13 +42,13 @@
   let meshGateway = $state(false);
 
   let qrOpen = $state(false);
-  let deleteTarget = $state('');
   let wifiConfirmOpen = $state(false);
   let wifiConfirmWarnings = $state<string[]>([]);
   /** Bumped when a band is reverted, so the MAC filter input clears. */
   let revertTick = $state(0);
   let allBands = $state<WifiAllBands>();
   let addSsid = $state<WifiAddSsid>();
+  let deleteSsidModal = $state<WifiDeleteModal>();
 
   async function load(opts: { selectSsidName?: string | undefined } = {}) {
     if (!radios.length) loading = true;
@@ -208,26 +207,11 @@
     guardNavigation(() => addSsid?.show(), [wirelessGuard]);
   }
 
-  async function confirmDeleteSsid() {
-    if (!deleteTarget || busy) return;
-    busy = true;
-    try {
-      await deleteSsid(deleteTarget);
-      deleteTarget = '';
-      ssidSel = 0;
-      await afterChange('Removed Wi-Fi network', null);
-    } catch {
-      toast(tr('wireless.couldNotRemoveWiFi', 'Could not remove Wi-Fi network'), 'error');
-    } finally {
-      busy = false;
-    }
-  }
-
-  function selectBandTab(i: number) {
+  function selectBandTab(i: number, ssid = 0) {
     if (tab === i) return;
     guardNavigation(() => {
       tab = i;
-      ssidSel = 0;
+      ssidSel = ssid;
     }, [wirelessGuard]);
   }
   function selectAllBandsTab() {
@@ -250,7 +234,7 @@
     <h1>
       {$pageMeta.title}
       {#if managedByGateway}
-        <span class="statechip st-ok" style="vertical-align:middle;margin-left:8px">{tr('common.managedByGateway', 'Managed by Gateway')}</span>
+        <span class="statechip st-ok u-va-middle u-ml-8">{tr('common.managedByGateway', 'Managed by Gateway')}</span>
       {/if}
     </h1>
     <p>{tr('wireless.configureYourWiFiNetworks', 'Configure your Wi-Fi networks, channels, and sharing QR code.')}</p>
@@ -260,8 +244,7 @@
 {#if managedByGateway}
   <MeshMembershipBanner onLeft={() => void load()} />
   <div
-    class="caution"
-    style="margin-bottom:14px;background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 30%,transparent);color:var(--ink)"
+    class="caution u-mb-14 u-bg-accent-soft u-border-color-color-mix-in-srgb-accent-30p-transparent u-c-ink"
   >
     <Icon name="i-wifi" size={18} />
     <span>
@@ -272,15 +255,15 @@
 
 {#if loading}
   <div class="panel">
-    <div class="panel-b" style="display:grid;gap:12px">
-      <div class="skel" style="height:40px"></div>
-      <div class="skel" style="height:180px"></div>
+    <div class="panel-b u-grid u-gap-12">
+      <div class="skel u-h-40"></div>
+      <div class="skel u-h-180"></div>
     </div>
   </div>
 {:else if error}
   <div class="panel">
-    <div class="panel-b" style="text-align:center;padding:40px">
-      <p style="color:var(--crit-text);margin:0 0 14px">{error}</p>
+    <div class="panel-b u-text-center u-p-40">
+      <p class="u-c-crit-text u-m-0-0-14">{error}</p>
       <button class="btn primary" onclick={() => void load()}>{tr('common.retry', 'Retry')}</button>
     </div>
   </div>
@@ -296,7 +279,7 @@
   </div>
 
   {#if uplinkWarning}
-    <div class="top-banner banner-warn" role="status" style="margin:0 0 14px">
+    <div class="top-banner banner-warn u-m-0-0-14" role="status">
       <span>{uplinkWarning}</span>
     </div>
   {/if}
@@ -311,6 +294,7 @@
           {meshGateway}
           bind:busy
           onApplied={(label, verify) => afterChange(label, verify ? 'all' : null)}
+          onOpenBand={selectBandTab}
         />
       {:else if r}
         <WifiBandPanel
@@ -327,7 +311,7 @@
           onSelectSsid={selectSsidTab}
           onAddSsid={openAddSsid}
           onShareQr={() => (qrOpen = true)}
-          onDelete={(id) => (deleteTarget = id)}
+          onDelete={(id) => deleteSsidModal?.ask(id)}
           onRevert={revert}
           onApply={() => void apply()}
         />
@@ -338,24 +322,6 @@
   <LuciMap maxWidth="900px" rows={tab === 'all' ? LUCI_ROWS_ALL : LUCI_ROWS_BAND} />
 {/if}
 
-<Modal
-  open={qrOpen}
-  title={tr('wireless.joinWiFiViaQr', 'Join Wi-Fi via QR Code')}
-  confirmLabel={tr('common.done', 'Done')}
-  onConfirm={() => {
-    qrOpen = false;
-  }}
-  onCancel={() => (qrOpen = false)}
->
-  {#if s}
-    <div style="display:grid;justify-items:center;gap:12px;padding:6px 0 10px">
-      <QrCode value={wifiQrPayload(s.ssid, s.key, s.encryption, s.hidden)} label={`Wi-Fi QR code for ${s.ssid}`} />
-      <div class="mono" style="font-size:13px;font-weight:700">{s.ssid}</div>
-      <div class="hint">{tr('wireless.pointAPhoneCameraAt', 'Point a phone camera at this code to connect automatically.')}</div>
-    </div>
-  {/if}
-</Modal>
-
 {#if r}
   <WifiAddSsid
     bind:this={addSsid}
@@ -365,35 +331,23 @@
   />
 {/if}
 
-<Modal
-  open={!!deleteTarget}
-  title={tr('wireless.deleteWiFiNetwork', 'Delete Wi-Fi network?')}
-  message={tr('wireless.devicesCurrentlyUsingThisSsid', 'Devices currently using this SSID will disconnect.') +
-    (meshGateway && deletesLastMainNetwork(radios, (x) => x.ifaceId === deleteTarget)
-      ? ' ' + tr('wireless.lastMainNetworkAdopted', 'This is the last main Wi-Fi network, so Adopted APs stop broadcasting main Wi-Fi too.')
-      : '')}
-  confirmLabel={tr('common.deleteSsid', 'Delete SSID')}
-  danger={true}
-  {busy}
-  onConfirm={confirmDeleteSsid}
-  onCancel={() => (deleteTarget = '')}
+<WifiQrModal open={qrOpen} ssid={s} onClose={() => (qrOpen = false)} />
+
+<WifiDeleteModal
+  bind:this={deleteSsidModal}
+  {radios}
+  {meshGateway}
+  bind:busy
+  onDeleted={() => {
+    ssidSel = 0;
+    return afterChange('Removed Wi-Fi network', null);
+  }}
 />
 
-<Modal
+<WifiConfirmModal
   open={wifiConfirmOpen}
-  title={tr('wireless.confirmWirelessChange', 'Confirm wireless change')}
-  confirmLabel={tr('wireless.applyWithRollbackTimer', 'Apply with rollback timer')}
-  danger={true}
+  warnings={wifiConfirmWarnings}
   {busy}
-  onConfirm={async () => {
-    await executeApplyWireless(wifiConfirmWarnings);
-  }}
+  onConfirm={() => void executeApplyWireless(wifiConfirmWarnings)}
   onCancel={() => (wifiConfirmOpen = false)}
->
-  <ul style="margin:0 0 8px;padding-left:18px;display:grid;gap:6px;font-size:13px;line-height:1.45">
-    {#each wifiConfirmWarnings as w, i (i)}<li>{w}</li>{/each}
-  </ul>
-  <p class="hint" style="margin:0">
-    {tr('wireless.ifYourDeviceLosesWi', 'If your device loses Wi-Fi reachability, the router will automatically roll back these changes.')}
-  </p>
-</Modal>
+/>

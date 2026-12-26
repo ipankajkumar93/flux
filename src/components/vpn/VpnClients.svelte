@@ -42,12 +42,12 @@
 </script>
 
 {#each rows as c, i (i)}
-  <div class="devrow2" style="cursor:default;max-width:780px">
+  <div class="devrow2 u-cursor-default u-max-w-780">
     <span class="ic"><Icon name="i-vpn" size={18} /></span>
     <span class="dn">
       <b>
         {c.name}
-        <span class="statechip {c.enabled ? 'st-ok' : 'st-sched'}" style="margin-left:6px">
+        <span class="statechip {c.enabled ? 'st-ok' : 'st-sched'} u-ml-6">
           {c.enabled ? tr('common.connected', 'Connected') : tr('common.off', 'Off')}
         </span>
       </b><small>{c.sub}</small>
@@ -62,8 +62,7 @@
     </label>
     {#if !$session.readOnly}
       <button
-        class="btn sm"
-        style="margin-left:4px"
+        class="btn sm u-ml-4"
         onclick={() => run(() => (c.kind === 'wg' ? deleteWgClient(c.id) : deleteOvpn(c.id)), 'Removed')}
         disabled={busy}
       >
@@ -73,7 +72,7 @@
   </div>
 {/each}
 {#if !$session.readOnly}
-  <div class="panel" style="max-width:780px;margin-top:16px">
+  <div class="panel u-max-w-780 u-mt-16">
     <div class="panel-h"><h2>{tr('vpnClients.addAConnection', 'Add a connection')}</h2></div>
     <div class="panel-b">
       <div class="form-row">
@@ -99,8 +98,8 @@
       <div class="form-row">
         <div class="lbl">{tr('vpnClients.config', 'Config')}</div>
         <div class="ctl">
-          <label class="btn" style="cursor:pointer">
-            {tr('vpnClients.importFile', 'Import file')}<input type="file" accept=".ovpn,.conf,.txt" onchange={onFile} style="display:none" />
+          <label class="btn u-cursor-pointer">
+            {tr('vpnClients.importFile', 'Import file')}<input type="file" accept=".ovpn,.conf,.txt" onchange={onFile} class="u-none" />
           </label><span class="hint">{tr('vpnClients.orPasteBelow', 'or paste below')}</span>
         </div>
       </div>

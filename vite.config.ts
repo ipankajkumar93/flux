@@ -40,15 +40,11 @@ export default defineConfig({
     rolldownOptions: { onwarn: onBuildWarning }
   },
   server: {
-    // Bind to all interfaces so the dev server is reachable from the LAN
-    // (and from the container host's published port). Override with
-    // `--host <ip>` on the CLI if you ever need to narrow it.
-    host: '0.0.0.0',
+    // This computer only: /ubus is forwarded to a real router, so anyone who can open this server reaches
+    // that router's sign-in. For a phone or another computer: `npm run dev:lan`.
+    host: 'localhost',
     port: 5173,
     strictPort: false,
-    // Accept requests regardless of the Host header — needed when reaching
-    // the server via the container host's LAN IP rather than localhost.
-    allowedHosts: true,
     proxy: {
       '/ubus': {
         target: `https://${ROUTER}`,

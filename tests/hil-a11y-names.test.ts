@@ -35,7 +35,7 @@ test('Snapshots: the repeat-passphrase field has a real label (not only a placeh
 });
 
 test('Devices: the rename box names its text field (not only a placeholder)', () => {
-  const s = src('src/components/devices/DevicesTable.svelte');
+  const s = src('src/components/devices/DeviceNameCell.svelte');
   assert.match(s, /bind:value=\{draftName\}\s+aria-label=\{tr\('common\.deviceName', 'Device name'\)\}/);
 });
 

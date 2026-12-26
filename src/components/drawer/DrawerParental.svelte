@@ -21,10 +21,10 @@
 </script>
 
 <!-- Parental schedule & pause -->
-<div class="panel" style="box-shadow:none">
-  <div class="panel-b" style="padding:14px;display:grid;gap:10px">
+<div class="panel u-shadow-none">
+  <div class="panel-b u-p-14 u-grid u-gap-10">
     <div class="dr-head">
-      <span style="display:inline-flex;align-items:center;gap:7px;font-weight:600;font-size:14.5px">
+      <span class="u-inline-flex u-items-center u-gap-7 u-fw-600 u-fs-14-5">
         <Icon name="i-clock" size={16} /> {tr('common.parentalSchedule', 'Parental schedule')}
       </span>
       <label class="toggle">
@@ -50,18 +50,18 @@
 
     <div class="dr-grid2" class:dr-disabled={!draft.enabled} aria-disabled={!draft.enabled}>
       <div>
-        <label class="hint" for="dr-p-from" style="display:block;margin-bottom:5px">{tr('drawerParental.from', 'From')}</label>
-        <input id="dr-p-from" type="time" bind:value={draft.from} style="width:100%" disabled={off} />
+        <label class="hint u-block u-mb-5" for="dr-p-from">{tr('drawerParental.from', 'From')}</label>
+        <input id="dr-p-from" type="time" bind:value={draft.from} class="u-w-100p" disabled={off} />
       </div>
       <div>
-        <label class="hint" for="dr-p-to" style="display:block;margin-bottom:5px">{tr('drawerParental.until', 'Until')}</label>
-        <input id="dr-p-to" type="time" bind:value={draft.to} style="width:100%" disabled={off} />
+        <label class="hint u-block u-mb-5" for="dr-p-to">{tr('drawerParental.until', 'Until')}</label>
+        <input id="dr-p-to" type="time" bind:value={draft.to} class="u-w-100p" disabled={off} />
       </div>
     </div>
 
-    <div class="hint" style="line-height:1.45">
+    <div class="hint u-lh-1-45">
       {#if rule?.paused}
-        <span style="color:var(--crit-text);font-weight:600">{tr('drawerParental.internetIsCurrentlyPaused', 'Internet is currently paused')}</span> {tr('drawerParental.forThisDevice', 'for this device.{v}', { v: rule?.scheduled
+        <span class="u-c-crit-text u-fw-600">{tr('drawerParental.internetIsCurrentlyPaused', 'Internet is currently paused')}</span> {tr('drawerParental.forThisDevice', 'for this device.{v}', { v: rule?.scheduled
           ? ` Saved schedule (${rule.from}–${rule.to}) stays active when resumed.`
           : '' })}
       {:else}
@@ -69,10 +69,9 @@
       {/if}
     </div>
 
-    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:2px">
+    <div class="u-flex u-justify-flex-end u-gap-8 u-mt-2">
       <button
-        class="btn sm primary"
-        style="min-width:auto;padding:0 16px"
+        class="btn sm primary u-min-w-auto u-p-0-16"
         type="button"
         onclick={onSave}
         disabled={busy || !canEdit || !dirty || (locked && draft.enabled)}

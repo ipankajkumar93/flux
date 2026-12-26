@@ -285,7 +285,7 @@ test('firmware.ts handles upload, upgrade_test/start/clean, backup/restore, keep
     capabilities.set({
       probed: true, objects: { 'rpc-sys': { factory: {} } },
       hasIwinfo: false, hasLuciRpc: true, hasLuci: true, hasRc: true, hasRpcSys: true,
-      hasMesh: false, hasMwan3: false, hasHostapd: false, pm: 'apk',
+      hasMesh: false, hasMonitor: false, hasMwan3: false, hasHostapd: false, pm: 'apk',
       bins: { wg: false, traceroute: false, nslookup: false, dmesg: false, ping: true, etherwake: false }
     });
 

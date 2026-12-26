@@ -8,6 +8,7 @@
   import Modal from '../Modal.svelte';
   import { type BoardInfo } from '../../lib/net';
   import {
+    firmwareFacts,
     listPackages,
     refreshPackageFeed,
     installPackage,
@@ -21,6 +22,7 @@
   import { toast } from '../../lib/toast';
   import { session } from '../../lib/stores';
   import type { UbusClient } from '../../lib/ubus';
+  import LoadFailed from '../LoadFailed.svelte';
 
   interface Props {
     client: () => UbusClient;
@@ -127,22 +129,18 @@
 </script>
 
 {#if swLoading && !swList}
-  <div class="skel" style="height:72px;margin-bottom:14px"></div>
-  <div class="skel" style="height:140px"></div>
+  <div class="skel u-h-72 u-mb-14"></div>
+  <div class="skel u-h-140"></div>
 {:else}
-  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap">
-    <div style="display:flex;align-items:center;gap:14px;flex:1;min-width:220px">
-      <div class="devicon" style="width:46px;height:46px"><Icon name="i-pkg" size={22} /></div>
-      <div style="min-width:0">
-        <div style="font-size:15px;font-weight:700">{tr('apSoftwareTab.firmware', 'Firmware · {v}', { v: swFw?.firmware ?? board?.firmware ?? 'OpenWrt' })}</div>
-        <div class="hint mono">
-          {swFw?.target ?? ''} · {swFw?.kernel ?? ''}{swFreeKb !== null
-            ? ` · ${(swFreeKb / 1024).toFixed(1)} MB free storage`
-            : ''}
-        </div>
+  <div class="u-flex u-items-center u-justify-space-between u-gap-12 u-mb-14 u-flex-wrap">
+    <div class="u-flex u-items-center u-gap-14 u-flex-1 u-min-w-220">
+      <div class="devicon u-w-46 u-h-46"><Icon name="i-pkg" size={22} /></div>
+      <div class="u-min-w-0">
+        <div class="u-fs-15 u-fw-700">{tr('apSoftwareTab.firmware', 'Firmware · {v}', { v: swFw?.firmware ?? board?.firmware ?? 'OpenWrt' })}</div>
+        <div class="hint mono">{firmwareFacts(swFw, swFreeKb)}</div>
       </div>
     </div>
-    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <div class="u-flex u-gap-8 u-items-center u-flex-wrap">
       <button class="btn sm" type="button" disabled={swLoading} onclick={loadSoftwareTab}>
         <span class="spin-ic" class:spinning={swLoading}><Icon name="i-refresh" size={14} /></span> {tr('common.refresh', 'Refresh')}
       </button>
@@ -157,7 +155,7 @@
   <ApSelfUpdate bind:this={selfUpdate} {client} {beaconLabel} onUpdated={loadSoftwareTab} {isMonitored} {gatewayIp} />
 
   <!-- One-click Router Feature Apps -->
-  <div class="panel" style="box-shadow:none;margin-bottom:16px">
+  <div class="panel u-shadow-none u-mb-16">
     <div class="panel-h">
       <h2>{tr('apSoftwareTab.routerFeaturesApps', 'Router Features & Apps')}</h2>
       <span class="sub">{tr('apSoftwareTab.1ClickInstall', '1-click install')}</span>
@@ -172,7 +170,7 @@
           </div>
           <div class="ap-apphint">{a.hint}</div>
           {#if !inst && swList?.pm && !$session.readOnly}
-            <div style="margin-top:10px">
+            <div class="u-mt-10">
               <button class="btn sm" type="button" onclick={() => doInstallPkg(a.pkg)} disabled={swBusy}>
                 {tr('apSoftwareTab.install', 'Install {pkg}', { pkg: a.pkg })}
               </button>
@@ -184,25 +182,30 @@
   </div>
 
   {#if swLog}
-    <div class="panel" style="box-shadow:none;margin-bottom:16px">
+    <div class="panel u-shadow-none u-mb-16">
       <div class="panel-h">
         <h2>{tr('apSoftwareTab.packageManagerOutput', 'Package Manager Output')}</h2>
-        <button class="btn sm ghost" type="button" style="margin-left:auto" onclick={() => (swLog = '')}>{tr('common.clear', 'Clear')}</button>
+        <button class="btn sm ghost u-ml-auto" type="button" onclick={() => (swLog = '')}>{tr('common.clear', 'Clear')}</button>
       </div>
       <div class="panel-b">
         <pre
-          class="mono"
-          style="margin:0;white-space:pre-wrap;font-size:12px;max-height:200px;overflow:auto">{swLog}</pre>
+          class="mono u-m-0 u-ws-pre-wrap u-fs-12 u-max-h-200 u-overflow-auto">{swLog}</pre>
       </div>
     </div>
   {/if}
 
   {#if swList && !swList.managed}
-    <div class="panel" style="box-shadow:none">
+    <div class="panel u-shadow-none">
       <div class="panel-b"><div class="caution"><Icon name="i-pkg" size={20} /><span>{swList.message}</span></div></div>
     </div>
   {:else if swList}
     <ApPackageList {client} {swList} {swBusy} {swInstalledNames} {doInstallPkg} bind:removePkgTarget />
+  {:else}
+    <LoadFailed
+      message={tr('apSoftwareTab.couldNotReadPackages', 'Could not read the packages on {beaconLabel}.', { beaconLabel })}
+      busy={swLoading}
+      onRetry={() => void loadSoftwareTab()}
+    />
   {/if}
 {/if}
 

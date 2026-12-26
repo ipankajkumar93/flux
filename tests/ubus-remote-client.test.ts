@@ -115,9 +115,11 @@ test('a denied call with a still-valid session is just "permission denied" (sess
   }
 });
 
-test('batch: each reply is matched to its request; one denial expires the session, others still answer', async () => {
+test('batch: each reply is matched to its request; a denial with a dead session expires it once', async () => {
   const expired: string[] = [];
-  const { router } = fakeAp((o, m) => loginOk(o, m) ?? (o === 'system' ? { hostname: 'ap' } : o === 'uci' ? 6 : 4));
+  const { router } = fakeAp(
+    (o, m) => loginOk(o, m) ?? (o === 'system' ? { hostname: 'ap' } : o === 'uci' || o === 'session' ? 6 : 4)
+  );
   try {
     const c = createUbusClient({ targetIp: IP, onSessionExpired: (ip) => expired.push(ip) });
     assert.deepEqual(await c.callBatch([]), []);
@@ -131,6 +133,46 @@ test('batch: each reply is matched to its request; one denial expires the sessio
     assert.equal(r[1]!.ok, false);
     assert.equal(r[2]!.ok, false);
     assert.deepEqual(expired, [IP]);
+  } finally {
+    router.restore();
+  }
+});
+
+test('batch: a missing permission does not sign the beacon out (session checked once, kept)', async () => {
+  const expired: string[] = [];
+  const { ap, router } = fakeAp(
+    (o, m) => loginOk(o, m) ?? (o === 'session' ? { access: true } : o === 'system' ? { hostname: 'ap' } : 6)
+  );
+  try {
+    const c = createUbusClient({ targetIp: IP, onSessionExpired: (ip) => expired.push(ip) });
+    await c.login('root', 'x');
+    const r = await c.callBatch([
+      { object: 'system', method: 'board' },
+      { object: 'usteer', method: 'remote_hosts' },
+      { object: 'network.wireless', method: 'status' }
+    ]);
+    assert.deepEqual(
+      r.map((x) => x.ok),
+      [true, false, false]
+    );
+    assert.deepEqual(expired, []);
+    assert.equal(c.getSession(), SID);
+    assert.equal(ap.log.filter((l) => l === 'session.access').length, 1, 'one check per batch');
+  } finally {
+    router.restore();
+  }
+});
+
+test('a beacon that does not answer the session check is not signed out', async () => {
+  const expired: string[] = [];
+  const { router } = fakeAp((o, m) => loginOk(o, m) ?? (o === 'session' ? 7 : 6)); // 7 = timeout
+  try {
+    const c = createUbusClient({ targetIp: IP, onSessionExpired: (ip) => expired.push(ip) });
+    await c.login('root', 'x');
+    await assert.rejects(c.call('uci', 'get', { config: 'network' }));
+    await c.callBatch([{ object: 'uci', method: 'get', params: { config: 'network' } }]);
+    assert.deepEqual(expired, []);
+    assert.equal(c.getSession(), SID);
   } finally {
     router.restore();
   }
@@ -249,7 +291,7 @@ test('apply with rollback: a lost reply after an address change still counts as 
       return { ok: true, response: { jsonrpc: '2.0', id: b.id, result: [0, {}] } };
     };
     await c.uciApplyRollback(30, true);
-    assert.deepEqual(c.lastAppliedConfigs(), ['network']);
+    assert.deepEqual(c.lastAppliedConfigs!(), ['network']);
   } finally {
     router.restore();
     resetRollbackGuard(true);
@@ -264,7 +306,7 @@ test('apply failure without an address change reverts the staged changes', async
     await c.uciSet('wireless', 'radio0', { channel: '6' });
     await assert.rejects(c.uciApplyRollback(30, false));
     assert.ok(ap.log.includes('uci.revert'));
-    assert.deepEqual(c.lastAppliedConfigs(), []);
+    assert.deepEqual(c.lastAppliedConfigs!(), []);
   } finally {
     router.restore();
     resetRollbackGuard(true);
@@ -309,7 +351,7 @@ test('read helpers pass only the arguments given; commit, confirm and rollback r
     await c.uciChanges('wireless');
     await c.uciSet('system', '@system[0]', { hostname: 'ap' });
     await c.uciCommit('system');
-    assert.deepEqual(c.lastAppliedConfigs(), ['system']);
+    assert.deepEqual(c.lastAppliedConfigs!(), ['system']);
     await c.uciConfirm();
     await c.uciRollback();
     assert.deepEqual(

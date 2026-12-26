@@ -136,11 +136,11 @@
 </script>
 
 {#if !isMonitored}
-  <div class="caution" style="margin-bottom:14px;justify-content:space-between;flex-wrap:wrap;gap:8px">
+  <div class="caution u-mb-14 u-justify-space-between u-flex-wrap u-gap-8">
     <span>
       {tr('apWifiTab.mainLanWiFiSsids', 'Main LAN Wi-Fi SSIDs, security, passwords, and Country are')} <b>{tr('common.managedByGateway', 'Managed by Gateway')}</b>{tr('apWifiTab.onlyModeChannelWidthTransmit', '. Only Mode, Channel, Width, Transmit power, and Radio On/Off can be tuned locally on an Adopted AP.')}
     </span>
-    <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <div class="u-flex u-gap-8 u-flex-wrap">
       <button class="btn sm" type="button" disabled={loadingWifi} onclick={loadWifiTab}>
         <span class="spin-ic" class:spinning={loadingWifi}><Icon name="i-refresh" size={14} /></span> {tr('common.refresh', 'Refresh')}
       </button>
@@ -150,7 +150,7 @@
     </div>
   </div>
 {:else}
-  <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;flex-wrap:wrap">
+  <div class="u-flex u-items-center u-justify-space-between u-gap-10 u-mb-14 u-flex-wrap">
     <div class="seg" use:tabStrip role="tablist" aria-label={tr('apWifiTab.beaconWiFiCategories', 'Beacon Wi-Fi categories')}>
       <button type="button" class:active={wifiSubTab === 'main'} onclick={() => (wifiSubTab = 'main')}>
         {tr('apWifiTab.mainWiFi', 'Main Wi-Fi')}
@@ -163,7 +163,7 @@
           if (!guestState) void loadGuestTab();
         }}
       >
-        {tr('common.guestWiFi', 'Guest Wi-Fi')} {#if guestState?.guests.length}<span class="cnt-pill" style="margin-left:6px">
+        {tr('common.guestWiFi', 'Guest Wi-Fi')} {#if guestState?.guests.length}<span class="cnt-pill u-ml-6">
             {guestState.guests.length}
           </span>{/if}
       </button>
@@ -175,7 +175,7 @@
           if (!iotSnap) void loadIotTab();
         }}
       >
-        {tr('common.iotWiFi', 'IoT Wi-Fi')} {#if iotSnap?.nets.length}<span class="cnt-pill" style="margin-left:6px">
+        {tr('common.iotWiFi', 'IoT Wi-Fi')} {#if iotSnap?.nets.length}<span class="cnt-pill u-ml-6">
             {iotSnap.nets.length}
           </span>{/if}
       </button>
@@ -206,11 +206,11 @@
     {syncBackAfterMutation}
   />
 {:else if loadingWifi}
-  <div class="skel" style="height:140px"></div>
+  <div class="skel u-h-140"></div>
 {:else if !radios.length}
   <p class="hint">{tr('apWifiTab.noWirelessRadiosReportedBy', 'No wireless radios reported by this beacon.')}</p>
 {:else}
-  <div class="seg" use:tabStrip role="tablist" aria-label={tr('apWifiTab.wirelessBands', 'Wireless bands')} style="margin-bottom:16px">
+  <div class="seg u-mb-16" use:tabStrip role="tablist" aria-label={tr('apWifiTab.wirelessBands', 'Wireless bands')}>
     <!-- All Bands first and opened by default on a Monitored AP (2026-12-23). -->
     {#if isMonitored && radios.length > 1}
       <button

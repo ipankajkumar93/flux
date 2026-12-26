@@ -47,6 +47,16 @@ if [ -z "$(uci -q get flux.monitor.probe_enabled 2>/dev/null)" ]; then
 	uci -q commit flux 2>/dev/null
 fi
 
+# Automatic channel (Channel Scanner): reads the radios' own busy counters every 15 minutes and suggests a
+# clearer channel. Moving on its own is opt-in (flux.autochan.mode=auto); 'off' stays off across upgrades.
+if [ "$(uci -q get flux.autochan.mode 2>/dev/null)" != "off" ] && ! grep -q '# flux-autochan' /etc/crontabs/root 2>/dev/null; then
+	mkdir -p /etc/crontabs
+	echo '*/15 * * * * /usr/libexec/flux/auto-channel.uc </dev/null >/dev/null 2>&1 # flux-autochan' >> /etc/crontabs/root
+	chmod 600 /etc/crontabs/root
+	/etc/init.d/cron enable 2>/dev/null
+	/etc/init.d/cron restart 2>/dev/null
+fi
+
 # U-TD7bw: register Flux's fw4 include (table inet flux) and drop legacy /etc/nftables.d/flux-bw.nft
 # Runs idempotently on install/upgrade; committed /etc/config/flux `bw_limit` sections stay untouched.
 if [ -f /usr/share/flux/fw-include.sh ] && [ -f /etc/config/firewall ]; then
@@ -67,6 +77,9 @@ if [ -f /etc/nftables.d/flux-bw.nft ]; then
 elif [ -x /usr/libexec/flux/fw-rules.uc ] && command -v nft >/dev/null 2>&1; then
 	/usr/libexec/flux/fw-rules.uc --apply 2>/dev/null || true
 fi
+
+# On a package upgrade OpenWrt starts a new service but does not enable it, so it would be gone after a restart.
+[ -x /etc/init.d/flux-usage ] && /etc/init.d/flux-usage enable 2>/dev/null
 
 # rpcd ACL groups (flux, flux-readonly) are installed under
 # /usr/share/rpcd/acl.d/. Assign them to a login in /etc/config/rpcd, e.g.:

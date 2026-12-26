@@ -73,6 +73,9 @@ test(`@mutate @s0w ${rowId('L4')} LAN IP change confirmed at the new address: UC
   await page.waitForURL(new RegExp(`^https://${NEW_IP.replace(/\./g, '\\.')}/`), { timeout: 60_000 });
   await keepChanges(page, 120_000);
   await page.waitForTimeout(140_000 - 120_000);
+  // S-22: the handed-over session became a normal sign-in once the router accepted Keep.
+  await expect(page.locator('button.auth-submit'), 'still signed in at the new address').toHaveCount(0);
+  expect(await page.evaluate(() => sessionStorage.getItem('flux-handoff-pending'))).toBeNull();
 
   // Flux keeps 25.12's CIDR form (no stray netmask option next to it).
   expect(uciGet(NEW_IP, 'network.lan.ipaddr')).toBe(`${NEW_IP}/24`);

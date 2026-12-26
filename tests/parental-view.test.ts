@@ -96,15 +96,15 @@ test('C-66: Parental Controls keys a download limit on the static reservation on
   assert.equal(bwSaveCheck({ enabled: true, down: '', up: '2' }, { mac, name: 'TV', reservedIp: null }).ok, true);
   // The screen uses this rule, not its own lease-IP fallback.
   const src = readSource('src/screens/ParentalControls.svelte');
-  assert.match(src, /bwSaveCheck\(bw, \{ mac: selMac, name: sel\.name, reservedIp: devByMac\[selMac\]\?\.reservedIp \?\? null \}\)/);
+  assert.match(src, /reservedIp: data\.devByMac\[selMac\]\?\.reservedIp \?\? null \}\);/);
+  assert.match(src, /bwSaveCheck\(draft, \{ mac: macOf\(dev\), name: dev\.name, reservedIp: dev\.reservedIp \?\? null \}\)/);
   assert.doesNotMatch(src, /parentalBwIp/);
 });
 
-test('the Parental page keeps its own time error text', () => {
+test('equal start and end times are refused', () => {
   const plan = parentalPlan(
     { enabled: true, days: ['Mon'], from: '10:00', to: '10:00' },
-    null,
-    'From and To times must be different.'
+    null
   );
-  assert.deepEqual(plan, { kind: 'error', error: 'From and To times must be different.' });
+  assert.deepEqual(plan, { kind: 'error', error: 'The start and end times must be set and different.' });
 });

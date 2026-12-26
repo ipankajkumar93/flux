@@ -24,7 +24,7 @@
 <div class="gcard" class:off={g.disabled}>
   <div class="gc-top">
     <b>{g.ssid || tr('guestWifiCard.guest', 'Guest')} · {g.bandLabel}</b>
-    <div style="display:flex;align-items:center;gap:8px">
+    <div class="u-flex u-items-center u-gap-8">
       <button class="btn icon-only" type="button" onclick={onQr} title={tr('guestWifiCard.shareQrCode', 'Share QR Code')}>
         <Icon name="i-qr" size={14} />
       </button>
@@ -42,18 +42,18 @@
       </label>
     </div>
   </div>
-  <div class="form-row" style="grid-template-columns:1fr;padding:6px 0;border:0;gap:6px">
+  <div class="form-row u-cols-1fr u-p-6-0 u-border-0 u-gap-6">
     <div class="lbl">{tr('extend.hiddenNamePh', 'Network name (SSID)')}<Help text={tr('guestWifiCard.theGuestWiFiName', 'The guest Wi-Fi name visitors see and join.')} /></div>
     <input type="text" bind:value={g.ssid} disabled={$session.readOnly} />
   </div>
-  <div class="form-row" style="grid-template-columns:1fr;padding:6px 0;border:0;gap:6px">
+  <div class="form-row u-cols-1fr u-p-6-0 u-border-0 u-gap-6">
     <div class="lbl">{tr('common.security', 'Security')}</div>
     <select bind:value={g.encryption} disabled={$session.readOnly}>
       {#each bandEncOptions(g.band, g.encryption) as o (o.v)}<option value={o.v}>{o.label}</option>{/each}
     </select>
   </div>
   {#if g.encryption !== 'none' && g.encryption !== 'owe'}
-    <div class="form-row" style="grid-template-columns:1fr;padding:6px 0;border:0;gap:6px">
+    <div class="form-row u-cols-1fr u-p-6-0 u-border-0 u-gap-6">
       <div class="lbl">{tr('common.password', 'Password')} <span class="strength" style="color:{st.color};margin-left:6px">{st.label}</span></div>
       <PasswordInput bind:value={g.key} policy={true} style="width:100%" disabled={$session.readOnly ?? false} />
     </div>
@@ -65,7 +65,7 @@
     <Help text={tr('guestWifiCard.whenOnGuestDevicesCan', 'When on, guest devices can\'t see or talk to each other — only the internet.')} />
   </div>
   {#if !$session.readOnly}
-    <div style="display:flex;justify-content:flex-end">
+    <div class="u-flex u-justify-flex-end">
       <button
         class="btn primary"
         onclick={onApply}

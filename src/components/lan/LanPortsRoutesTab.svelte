@@ -6,37 +6,50 @@
   import { go, session } from '../../lib/stores';
   import { toast } from '../../lib/toast';
   import { startRollbackConfirm } from '../../lib/confirm';
+  import { onMount } from 'svelte';
   import { DEFAULT_NETMASK } from '../../lib/defaults';
   import { isIpv4, isNetmask } from '../../lib/validate';
-  import type { SegmentsSnapshot } from '../../lib/segments';
+  import { loadSegmentsSnapshot, type SegmentsSnapshot } from '../../lib/segments';
   import { addStaticRoute, deleteNetworkSection, type NetInterfaceStatus, type StaticRoute } from '../../lib/lan';
   import { routeIfOptions, type RouteDraft } from '../../lib/lanView';
 
   interface Props {
+    /** Kept by the page, so it is read once and not on every tab change. */
     portSnap: SegmentsSnapshot | null;
-    portSnapLoading: boolean;
-    portSnapErr: string;
     routes: StaticRoute[];
     ifaces: NetInterfaceStatus[];
     busy: boolean;
     /** Kept by the page so a typed route survives switching tabs. */
     draft: RouteDraft;
-    onRetryPorts: () => void;
     /** Re-read the page (rollback confirm keep / revert). */
     onReload: () => Promise<void>;
   }
 
   let {
-    portSnap,
-    portSnapLoading,
-    portSnapErr,
+    portSnap = $bindable(),
     routes,
     ifaces,
     busy = $bindable(),
     draft = $bindable(),
-    onRetryPorts,
     onReload
   }: Props = $props();
+
+  let portSnapLoading = $state(false);
+  let portSnapErr = $state('');
+  async function loadPortSnap() {
+    portSnapLoading = true;
+    portSnapErr = '';
+    try {
+      portSnap = await loadSegmentsSnapshot();
+    } catch {
+      portSnapErr = 'Could not read the switch port layout from the router.';
+    } finally {
+      portSnapLoading = false;
+    }
+  }
+  onMount(() => {
+    if (!portSnap) void loadPortSnap();
+  });
 
   const ifOptions = $derived(routeIfOptions(ifaces, draft.iface));
 
@@ -90,27 +103,27 @@
   };
 </script>
 
-<div class="panel" style="max-width:820px;margin-bottom:16px">
+<div class="panel u-max-w-820 u-mb-16">
   <div class="panel-h">
     <h2>{tr('lanPortsRoutesTab.portsVlans', 'Ports & VLANs')}</h2>
-    <button class="btn sm" type="button" style="margin-left:auto" onclick={() => go('segments')}>
+    <button class="btn sm u-ml-auto" type="button" onclick={() => go('segments')}>
       {tr('lanPortsRoutesTab.manageInNetworkSegments', 'Manage in Network Segments ›')}
     </button>
   </div>
   <div class="panel-b">
-    <p class="hint" style="margin:0 0 12px">
+    <p class="hint u-m-0-0-12">
       {tr('lanPortsRoutesTab.whichNetworkEachWiredPort', 'Which network each wired port belongs to. To put ports on a separate VLAN (IoT, cameras, guests), use')} <b>
         {tr('lanPortsRoutesTab.networkSegments', 'Network Segments')}
       </b>{tr('lanPortsRoutesTab.itKeepsYourMainNetwork', ': it keeps your main network and the port you are connected through working.')}
     </p>
     {#if portSnapLoading && !portSnap}
-      <div class="skel" style="height:120px"></div>
+      <div class="skel u-h-120"></div>
     {:else if portSnapErr}
-      <p style="color:var(--crit-text);margin:0">
-        {portSnapErr} <button class="link-btn" type="button" onclick={onRetryPorts}>{tr('common.retry', 'Retry')}</button>
+      <p class="u-c-crit-text u-m-0">
+        {portSnapErr} <button class="link-btn" type="button" onclick={() => void loadPortSnap()}>{tr('common.retry', 'Retry')}</button>
       </p>
     {:else if portSnap && portSnap.inventory.model === 'none'}
-      <p class="hint" style="margin:0">
+      <p class="hint u-m-0">
         {tr('lanPortsRoutesTab.thisRouterHasNoConfigurable', 'This router has no configurable switch ports (single port or no VLAN-capable switch).')}
       </p>
     {:else if portSnap}
@@ -126,7 +139,7 @@
   </div>
 </div>
 
-<div class="panel" style="max-width:820px">
+<div class="panel u-max-w-820">
   <div class="panel-h">
     <h2>{tr('lanPortsRoutesTab.staticRoutes', 'Static Routes')}</h2>
     <span class="statechip {routes.length ? 'st-ok' : 'st-sched'}">{tr('lanPortsRoutesTab.configured', '{count} configured', { count: routes.length })}</span>
@@ -144,37 +157,34 @@
           </button>{/if}
       </div>
     {/each}
-    {#if !routes.length}<p class="hint" style="margin:0 0 10px">{tr('lanPortsRoutesTab.noStaticRoutesConfigured', 'No static routes configured.')}</p>{/if}
+    {#if !routes.length}<p class="hint u-m-0-0-10">{tr('lanPortsRoutesTab.noStaticRoutesConfigured', 'No static routes configured.')}</p>{/if}
     {#if !$session.readOnly}
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
-        <select bind:value={draft.iface} style="flex:0 1 120px;min-width:100px" aria-label={tr('lanPortsRoutesTab.routeInterface', 'Route interface')}>
+      <div class="u-flex u-gap-8 u-flex-wrap u-mt-10">
+        <select bind:value={draft.iface} class="u-flex-0-1-120 u-min-w-100" aria-label={tr('lanPortsRoutesTab.routeInterface', 'Route interface')}>
           {#each ifOptions as n (n)}<option value={n}>{n}</option>{/each}
         </select>
         <input
           type="text"
-          class="mono"
+          class="mono u-flex-1-1-140 u-min-w-0"
           bind:value={draft.target}
           aria-label={tr('lanPortsRoutesTab.targetNetwork', 'Target network')}
           placeholder={tr('lanPortsRoutesTab.targetIp10200', 'Target IP (10.20.0.0)')}
-          style="flex:1 1 140px;min-width:0"
           onkeydown={onEnter}
         />
         <input
           type="text"
-          class="mono"
+          class="mono u-flex-1-1-130 u-min-w-0"
           bind:value={draft.mask}
           aria-label={tr('common.subnetMask', 'Subnet mask')}
           placeholder={DEFAULT_NETMASK}
-          style="flex:1 1 130px;min-width:0"
           onkeydown={onEnter}
         />
         <input
           type="text"
-          class="mono"
+          class="mono u-flex-1-1-140 u-min-w-0"
           bind:value={draft.gateway}
           aria-label={tr('common.gateway', 'Gateway')}
           placeholder={tr('lanPortsRoutesTab.gateway19216812', 'Gateway (192.168.1.2)')}
-          style="flex:1 1 140px;min-width:0"
           onkeydown={onEnter}
         />
         <button class="btn primary" onclick={addRoute} disabled={busy}>{tr('lanPortsRoutesTab.addRoute', 'Add route')}</button>

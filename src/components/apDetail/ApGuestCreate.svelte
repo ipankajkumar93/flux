@@ -57,13 +57,13 @@
   }
 </script>
 
-<div class="panel" style="box-shadow:none">
+<div class="panel u-shadow-none">
   <div class="panel-h">
     <h2>{tr('common.guestWiFi', 'Guest Wi-Fi')}</h2>
     <span class="statechip st-paused">{tr('apGuestCreate.notSetUp', 'Not set up')}</span>
   </div>
   <div class="panel-b">
-    <p class="hint" style="margin:0 0 12px">
+    <p class="hint u-m-0-0-12">
       {tr('apGuestCreate.setUpAnIsolatedGuest', 'Set up an isolated Guest Wi-Fi network on {beaconLabel} with its own subnet, DHCP pool, and firewall zone.', { beaconLabel })}
     </p>
     <div class="form-row">
@@ -73,7 +73,7 @@
           id="ap-g-new-ssid"
           type="text"
           bind:value={newGuestSsid}
-          style="width:min(320px,100%)"
+          class="u-w-min-320-100p"
           disabled={$session.readOnly}
         />
       </div>

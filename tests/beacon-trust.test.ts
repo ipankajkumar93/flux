@@ -45,7 +45,7 @@ test('Gateway password is never sent to a beacon the admin has not confirmed', a
     assert.deepEqual(res.succeeded, []);
     assert.equal(res.failed[0]?.ip, '192.168.1.66');
     assert.match(res.failed[0]?.error ?? '', /sign in/i);
-    assert.deepEqual(loginsSentTo, [], 'Gateway password must not leave for an unconfirmed node');
+    assert.equal(loginsSentTo.length, 0, 'Gateway password must not leave for an unconfirmed node');
     assert.equal(isBeaconTrusted('192.168.1.66'), false);
 
     // Explicit consent for one beacon: sends the Gateway password to that IP only.

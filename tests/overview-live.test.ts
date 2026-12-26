@@ -75,7 +75,7 @@ test('auto-refresh indicators: Mesh card, Software update check, Live Monitor ti
   assert.match(mesh, /if \(!background\) setHTML\(loading\(/, 'no loading placeholder on background refresh');
   assert.match(mesh, /if \(isInteracting\(\)\) return;/, 'skips while the user is interacting');
   assert.equal(JSON.parse(read('public/plugins/index.json')).v, 14, 'plugin cache-buster bumped');
-  assert.match(read('src/screens/Software.svelte'), /<AutoRefreshBadge\s+prefix="Auto-check"\s+intervalMs=\{AUTO_UPDATE_INTERVAL_MS\}/);
+  assert.match(read('src/components/software/FluxUpdatePanel.svelte'), /<AutoRefreshBadge\s+prefix="Auto-check"\s+intervalMs=\{AUTO_UPDATE_INTERVAL_MS\}/);
   assert.match(readSource('src/screens/TrafficMonitor.svelte'), /lastSampleAt = Date\.now\(\);/);
 });
 
@@ -91,7 +91,7 @@ test('auto-refresh badges count down from their interval to 0 and restart on eac
   assert.equal(formatCountdown(65_000), '1m 05s');
   assert.equal(formatCountdown(12 * 3600_000 - 60_000), '11h 59m');
   const badge = read('src/components/AutoRefreshBadge.svelte');
-  assert.match(badge, /export let intervalMs = 0;/);
+  assert.match(badge, /intervalMs = 0,/);
   // Every screen badge passes an interval (shared with its timer), so it counts down.
   for (const f of ['Beacons', 'Devices', 'NetworkMap', 'SystemLog', 'Software', 'TrafficMonitor']) {
     const src = readSource(`src/screens/${f}.svelte`);

@@ -10,6 +10,7 @@
   import { pendingUpdateSummary, refreshFleetUpdateChecks } from '../lib/update';
   import { guardNavigation } from '../lib/unsaved';
   import { logout } from '../lib/ubus';
+  import { meshMembership, meshRoleLabel } from '../lib/meshMembership';
   import { getBoard, getWan } from '../lib/net';
   import { shortFirmware } from '../lib/firmwareLabel';
   import { alertRoutersOf, badgeText, wanPillText, wanPillTitle } from '../lib/topbarView';
@@ -37,6 +38,7 @@
         }, FIRMWARE_EXPAND_MS)
       : null;
   }
+  const role = $derived(meshRoleLabel($meshMembership));
   let wanUp = $state<boolean | null>(null);
   let timer: ReturnType<typeof setInterval> | undefined;
   let notifOpen = $state(false);
@@ -133,7 +135,10 @@
 <header class="topbar">
   <button class="hamburger" onclick={onMenu} aria-label={tr('topbar.openMenu', 'Open menu')}><Icon name="i-menu" size={20} /></button>
   <div class="model">
-    {model || tr('common.router', 'Router')}
+    <span class="model-line">
+      <span class="model-name">{model || tr('common.router', 'Router')}</span>
+      {#if role}<span class="statechip role-chip {role.cls}" title={role.title}>{role.text}</span>{/if}
+    </span>
     <!-- prettier-ignore -->
     <small>
       {#if firmware}
@@ -146,15 +151,14 @@
   {#if $session.readOnly}
     <span class="statechip st-sched" title={tr('topbar.signedInWithARead', 'Signed in with a read-only account')}>{tr('topbar.readOnly', 'Read-only')}</span>
   {/if}
-  <div class="notif-wrap" bind:this={notifWrapEl} style="position:relative">
+  <div class="notif-wrap u-position-relative" bind:this={notifWrapEl}>
     <button
-      class="tbtn icbtn notif-btn"
+      class="tbtn icbtn notif-btn u-position-relative"
       type="button"
       aria-label={totalNotifications > 0 ? `Notifications (${totalNotifications})` : tr('topbar.notifications', 'Notifications')}
       aria-expanded={notifOpen}
       title={tr('topbar.configHealthFleetUpdates', 'Config Health & Fleet Updates')}
       onclick={toggleNotifs}
-      style="position:relative"
     >
       <Icon name="i-bell" />
       {#if totalNotifications > 0}

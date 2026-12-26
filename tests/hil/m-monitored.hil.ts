@@ -1,12 +1,13 @@
 // M1-M3 Gateway + Monitored AP: R2 is watched by R1 but keeps its own config. Joining, monitored
 // browsing/writes, and leaving must not change R2's network/DHCP/firewall/Wi-Fi.
 import { test, expect } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { GW, AP, sh, uciGet, uciChanges, waitFor, configSnapshot, changedConfigs, runningAps, NTP_BEFORE, ntpOf } from './lib/router';
+import { GW, AP, sh, uciGet, uciChanges, waitFor, configSnapshot, changedConfigs, runningAps, reachable, trySh, NTP_BEFORE, ntpOf } from './lib/router';
 import { probeWifi, cleanupProbe } from './lib/wifiClient';
 import { sweepRoutes } from './lib/sweep';
 import { GATEWAY_ONLY_PAGES } from '../../src/lib/nav';
-import { signIn, openRoute, clickIfShown, keepChanges, pickTab } from './lib/ui';
+import { signIn, openRoute, clickIfShown, keepChanges, pickTab, toasts } from './lib/ui';
 import { uciFlat, diffFlat, printDiff } from './lib/diff';
 
 test.describe.configure({ mode: 'serial' });
@@ -140,6 +141,100 @@ test('@mutate @m2 M2-W A write from the Gateway (Manage > Wi-Fi) lands on the Mo
   expect(uciChanges(AP), 'nothing staged on R2').toBe('');
   if (!m2wWireless.includes(`'${SSID}'`)) expect(await waitFor(() => !runningAps(AP).includes(SSID), 90_000), `${SSID} no longer on air`).toBe(true);
   expect(uciGet(AP, 'flux.mesh.mode'), 'still Monitored after the restore').toBe('monitor');
+});
+
+// S-41: the Gateway changes the Monitored AP's own address. Flux must follow it there to keep the change.
+test('@mutate @m2 M2-IP Router address changed from the Gateway (Manage > LAN & WAN): refused when unusable, reverted, kept, moved back', async ({ page }) => {
+  test.setTimeout(900_000);
+  const NEW_IP = '192.168.1.5';
+  execFileSync('ssh-keygen', ['-R', NEW_IP, '-f', 'tests/hil/.results/known_hosts'], { stdio: 'ignore' });
+  expect(uciGet(AP, 'flux.mesh.mode')).toBe('monitor');
+  expect(uciChanges(AP), 'R2 starts clean').toBe('');
+  expect(reachable(NEW_IP), 'the test address is free').toBe(false);
+  const network0 = sh(AP, 'uci export network');
+  const gw0 = configSnapshot(GW);
+  const main = page.locator('.main');
+  const addr = main.getByRole('textbox', { name: 'Router address' });
+  const apply = main.getByRole('button', { name: 'Apply', exact: true }).first();
+  const move = async (from: string, to: string) => {
+    await expect(addr).toHaveValue(from, { timeout: 60_000 });
+    await addr.fill(to);
+    await apply.click();
+    const dlg = page.locator('[role="dialog"][aria-labelledby="ca-title"]');
+    const said = new Set<string>();
+    await expect(async () => {
+      for (const t of await toasts(page)) said.add(t);
+      expect(await dlg.isVisible(), `Keep/Revert dialog for ${from} -> ${to}; Flux said: ${[...said].join(' | ')}`).toBe(true);
+    }).toPass({ timeout: 60_000, intervals: [500] });
+  };
+  /** The Gateway shows R2 once, online and Monitored, at `ip`. */
+  const listedAt = (ip: string) =>
+    waitFor(() => {
+      const nodes = (JSON.parse(sh(GW, "ubus call flux.mesh nodes '{}'")) as { nodes: { ip: string; online: boolean; mode: string; self: boolean }[] }).nodes;
+      const others = nodes.filter((n) => !n.self);
+      return others.length === 1 && others[0]!.ip === ip && others[0]!.online && others[0]!.mode === 'monitor';
+    }, 60_000, 5000);
+  try {
+    await signIn(page, GW);
+    await openRoute(page, 'beacons');
+    await main.locator('tr').filter({ hasText: AP }).getByRole('button', { name: 'Manage' }).click();
+    await page.getByRole('button', { name: 'Use my Gateway password' }).click();
+    await clickIfShown(main.getByRole('button', { name: 'Connect', exact: true }), 5000);
+    await pickTab(main, 'LAN & WAN').click();
+
+    for (const [bad, why] of [[GW, /address of the Gateway/], ['10.77.0.2', /network of the Gateway/]] as const) {
+      await expect(addr).toBeVisible({ timeout: 60_000 });
+      await addr.fill(bad);
+      await apply.click();
+      await expect(page.locator('.toast').filter({ hasText: why }).first()).toBeVisible({ timeout: 30_000 });
+      await addr.fill(AP);
+    }
+    expect(uciChanges(AP), 'a refused address stages nothing').toBe('');
+
+    await move(AP, NEW_IP);
+    const revert = page.getByRole('button', { name: 'Revert now' });
+    await expect(revert).toBeVisible({ timeout: 60_000 });
+    expect(await waitFor(() => reachable(NEW_IP), 60_000, 2000), 'R2 moved').toBe(true);
+    await revert.click();
+    expect(await waitFor(() => reachable(AP), 120_000, 3000), 'R2 back after Revert').toBe(true);
+    expect(sh(AP, 'uci export network'), 'network byte-exact after Revert').toBe(network0);
+
+    await pickTab(main, 'LAN & WAN').click();
+    await move(AP, NEW_IP);
+    await keepChanges(page, 150_000);
+    expect(await waitFor(() => reachable(NEW_IP), 60_000, 3000), 'R2 answers at the new address').toBe(true);
+    expect(uciGet(NEW_IP, 'network.lan.ipaddr').split('/')[0]).toBe(NEW_IP);
+    await page.waitForTimeout(115_000); // longer than the router's own rollback timer
+    expect(reachable(NEW_IP), 'still there after the rollback window').toBe(true);
+    expect(reachable(AP), 'old address gone').toBe(false);
+    expect(await listedAt(NEW_IP), 'the Gateway lists R2 once, at the new address').toBe(true);
+    // The page went along: same sign-in, live data from the new address.
+    await pickTab(main, 'LAN & WAN').click();
+    await expect(addr).toHaveValue(NEW_IP, { timeout: 60_000 });
+    await page.screenshot({ path: 'tests/hil/.results/aria/m2-ip-moved.png', fullPage: true });
+
+    await move(NEW_IP, AP);
+    await keepChanges(page, 150_000);
+    expect(await waitFor(() => reachable(AP), 60_000, 3000), 'R2 back at its address').toBe(true);
+    expect(await listedAt(AP), 'the Gateway lists R2 once, back at its address').toBe(true);
+    await expect(addr).toHaveValue(AP, { timeout: 60_000 });
+  } finally {
+    if (!reachable(AP) && reachable(NEW_IP)) {
+      console.log('M2-IP: restoring the address over ssh');
+      trySh(NEW_IP, `uci set network.lan.ipaddr='${AP}/24'; uci commit network; (sleep 2; /etc/init.d/network reload) >/dev/null 2>&1 &`);
+      await waitFor(() => reachable(AP), 120_000, 3000);
+    }
+  }
+  // Flux writes a changed address the way 25.12 does (`list ipaddr` with the prefix, no netmask): same settings.
+  const settings = (text: string) =>
+    text.split('\n').filter((l) => !/option netmask/.test(l)).map((l) => l.replace('list ipaddr', 'option ipaddr')).sort();
+  const network1 = sh(AP, 'uci export network');
+  expect(settings(network1), 'R2 network settings as before').toEqual(settings(network0));
+  if (network1 !== network0) sh(AP, `uci import network <<'EOF'\n${network0}\nEOF\nuci commit network`);
+  expect(sh(AP, 'uci export network'), 'R2 network file put back').toBe(network0);
+  expect(uciChanges(AP)).toBe('');
+  expect(uciGet(AP, 'flux.mesh.mode'), 'still Monitored').toBe('monitor');
+  expect(changedConfigs(gw0, configSnapshot(GW)), 'the Gateway itself is untouched').toEqual([]);
 });
 
 test('@mutate @m3 M3 Stop monitoring (Gateway Remove): R2 standalone, its own config exactly as it was', async ({ page }) => {

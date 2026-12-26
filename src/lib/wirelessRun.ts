@@ -4,8 +4,9 @@ import { assessWirelessRisk, getAssociatedCountsByIfname } from './mgmtGuard';
 import { checkBeaconRadios, syncAdoptedBeacons } from './meshSync';
 import { toast } from './toast';
 import { getExternalConflictWarning } from './uciTx';
-import { waitForRadiosHealthy, type WifiRadio } from './wireless';
+import { waitForRadiosHealthy, type WifiRadio, type WifiSsid } from './wireless';
 import { bandSsidProblem, riskSsids, txpowerProblem } from './wirelessView';
+import { tr } from './i18n';
 
 export const wirelessDeps = {
   getAssociatedCountsByIfname,
@@ -40,6 +41,29 @@ export async function wirelessPreflight(
     ssids: riskSsids(r, orig, counts)
   });
   return { error: '', warnings: [...risk.warnings, ...(extWarn ? [extWarn] : [])] };
+}
+
+/** What deleting the matching Wi-Fi networks costs right now, for the confirmation dialog (S-39). */
+export async function deleteSsidWarnings(
+  radios: WifiRadio[],
+  goes: (s: WifiSsid) => boolean,
+  deps: Pick<WirelessDeps, 'getAssociatedCountsByIfname' | 'getExternalConflictWarning'> = wirelessDeps
+): Promise<string[]> {
+  const [counts, foreign] = await Promise.all([
+    deps.getAssociatedCountsByIfname(),
+    deps.getExternalConflictWarning(['wireless'])
+  ]);
+  const all = radios.flatMap((r) => r.ssids.map((s) => ({ s, on: !r.disabled && !s.disabled })));
+  const going = all.filter((x) => goes(x.s));
+  const out: string[] = [];
+  const n = going.reduce((sum, x) => sum + ((x.s.ifname && counts[x.s.ifname]) || 0), 0);
+  if (n > 0) out.push(tr('wirelessRun.connectedNow', 'Connected to it now: {n}.', { n }));
+  const reachesLan = (x: { s: WifiSsid; on: boolean }) => x.on && (x.s.network === 'lan' || !x.s.network);
+  if (going.some(reachesLan) && !all.some((x) => !goes(x.s) && reachesLan(x))) {
+    out.push(tr('wirelessRun.lastLanWifi', 'It is the last Wi-Fi network that reaches this router. Without a cable you cannot open Flux any more.'));
+  }
+  if (foreign) out.push(foreign);
+  return out;
 }
 
 /** Report any radio on this router whose Wi-Fi networks did not come up after an apply. */

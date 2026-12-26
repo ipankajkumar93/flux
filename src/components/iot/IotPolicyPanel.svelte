@@ -15,7 +15,7 @@
   let { policy = $bindable(), dirty, busy, onApply }: Props = $props();
 </script>
 
-<div class="panel" style="max-width:720px;margin-top:18px">
+<div class="panel u-max-w-720 u-mt-18">
   <div class="panel-h">
     <h2>{tr('iotPolicyPanel.iotFirewallIsolation', 'IoT Firewall & Isolation')}</h2>
     <span class="sub mono">{policy.subnetIp}/24</span>
@@ -57,7 +57,7 @@
       </div>
     </div>
 
-    <div class="form-row" style="border-bottom:0">
+    <div class="form-row u-border-bottom-0">
       <div class="lbl">
         {tr('iotPolicyPanel.alwaysBlockedFromIot', 'Always blocked from IoT')}
         <small>{tr('iotPolicyPanel.routerAdminFluxLuciSsh', 'Router admin (Flux, LuCI, SSH), IoT → Main/Guest LAN initiation, and UPnP port forwarding')}</small>
@@ -66,7 +66,7 @@
     </div>
 
     {#if !$session.readOnly}
-      <div style="display:flex;justify-content:flex-end;margin-top:10px">
+      <div class="u-flex u-justify-flex-end u-mt-10">
         <button class="btn primary" type="button" onclick={onApply} disabled={!dirty || busy}>
           {tr('iotPolicyPanel.applyRestrictions', 'Apply restrictions')}
         </button>
@@ -75,14 +75,14 @@
   </div>
 </div>
 
-<div class="panel" style="max-width:720px;margin-top:18px">
+<div class="panel u-max-w-720 u-mt-18">
   <div class="panel-h">
     <h2>{tr('iotPolicyPanel.ipDhcpRange', 'IP & DHCP range')}</h2>
     <Help text={tr('iotPolicyPanel.routerAddressIpv4SubnetAnd', 'Router address, IPv4 subnet, and DHCP pool assigned to devices connecting to IoT Wi-Fi.')} />
     <span class="sub mono">{policy.zoneName || tr('iotPolicyPanel.iot', 'iot')}</span>
   </div>
   <div class="panel-b">
-    <div class="ro-box" style="width:100%">
+    <div class="ro-box u-w-100p">
       <div class="ro-row">
         <span class="ro-tag">{tr('common.routerAddress', 'Router address')}</span>
         <span class="ro-val mono">{policy.subnetIp ? `${policy.subnetIp}/${maskToPrefix(policy.netmask)}` : '—'}</span>
@@ -105,7 +105,7 @@
   </div>
 </div>
 
-<details class="adv" style="max-width:720px;margin-top:18px">
+<details class="adv u-max-w-720 u-mt-18">
   <summary>{tr('common.advancedDetails', 'Advanced details')}</summary>
   <div class="advb">
     {tr('iotPolicyPanel.iotSsidsAttachToBridge', 'IoT SSIDs attach to bridge')} <span class="mono">{tr('iotPolicyPanel.brIot', 'br-iot')}</span> {tr('iotPolicyPanel.on', 'on')} <span class="mono">{policy.subnetIp}/24</span> {tr('iotPolicyPanel.with', 'with')}

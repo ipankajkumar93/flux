@@ -4,7 +4,7 @@ import { applyWiredAp, finalizeApServices, type ApState } from './apMode';
 import { startRollbackConfirm } from './confirm';
 import { DEFAULT_NETMASK, OPENWRT_LAN_IP } from './defaults';
 import { errorText } from './errors';
-import { unwrapJoinCodeEnvelope } from './meshCrypto';
+import { unwrapJoinCode } from './meshCrypto';
 import { setPassword } from './system';
 import { ensureRouterClockSynced, type ClockSyncResult } from './timeSync';
 import { call } from './ubus';
@@ -36,22 +36,22 @@ export interface JoinUi {
   load: (forceRefresh?: boolean, silent?: boolean) => Promise<void>;
 }
 
-/** The unwrapped Join code and the secret flux.mesh expects with it. */
+/** The unwrapped Join code and its one-time key, as flux.mesh expects them. */
 export interface JoinSecret {
   joinCode: string;
-  pin: string;
+  key: string;
 }
 
-/** The Join code unwrapped with the pasted secret (and any Gateway password it carries), or why not. */
+/** The Join code unwrapped with the pasted key (and any Gateway password it carries), or why not. */
 export function unwrapJoinSecret(
   code: string,
-  secret: string
+  key: string
 ): { ok: true; secret: JoinSecret; gwPassword: string } | { ok: false; message: string } {
-  const unwrapped = unwrapJoinCodeEnvelope(code, secret);
-  if (!unwrapped.ok) return { ok: false, message: unwrapped.message || "That join code or PIN isn't valid" };
+  const unwrapped = unwrapJoinCode(code, key);
+  if (!unwrapped.ok) return { ok: false, message: unwrapped.message || "That join code or key isn't valid" };
   return {
     ok: true,
-    secret: { joinCode: unwrapped.joinCode, pin: unwrapped.pin || secret },
+    secret: { joinCode: unwrapped.joinCode, key },
     gwPassword: unwrapped.gwPassword || ''
   };
 }
@@ -87,9 +87,9 @@ export async function previewJoin(
   if (!unwrapped.ok) return { kind: 'invalid', clock, message: unwrapped.message };
   const joinSecret = unwrapped.secret;
   const p = await deps
-    .call<JoinPreview>('flux.mesh', 'preview_join', { code: joinSecret.joinCode, pin: joinSecret.pin }, { retries: 0 })
+    .call<JoinPreview>('flux.mesh', 'preview_join', { code: joinSecret.joinCode, key: joinSecret.key }, { retries: 0 })
     .catch(() => null);
-  if (p && !p.ok) return { kind: 'invalid', clock, message: p.message || "That join code or PIN isn't valid" };
+  if (p && !p.ok) return { kind: 'invalid', clock, message: p.message || "That join code or key isn't valid" };
   return {
     kind: 'ok',
     clock,
@@ -127,7 +127,7 @@ export async function executeMonitorJoin(
     'join',
     {
       code: a.secret.joinCode,
-      pin: a.secret.pin,
+      key: a.secret.key,
       monitor: true,
       ntp_sync: a.syncTimeAndCountry,
       country_sync: a.syncTimeAndCountry
@@ -179,7 +179,7 @@ export async function executeAdoptJoin(a: AdoptJoinArgs, ui: JoinUi, deps: JoinR
   const r = await deps.call<{ ok?: boolean; ssid?: string; message?: string }>(
     'flux.mesh',
     'join',
-    { code: a.secret.joinCode, pin: a.secret.pin, monitor: false, ntp_sync: true, country_sync: true },
+    { code: a.secret.joinCode, key: a.secret.key, monitor: false, ntp_sync: true, country_sync: true },
     { retries: 0 }
   );
   if (!r || !r.ok) {

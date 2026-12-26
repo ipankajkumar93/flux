@@ -115,6 +115,28 @@ export function validateBedtime(input: { enabled: boolean; days: DayKey[]; from:
   return null;
 }
 
+/** A person's bedtime as edited in the form. */
+export type BedtimeDraft = Pick<BedtimeRule, 'enabled' | 'days' | 'from' | 'to'>;
+
+/** The bedtime form of every person: the saved one, or school nights 21:00-07:00 switched off. */
+export function bedtimeDrafts(st: PeopleState): Record<string, BedtimeDraft> {
+  const out: Record<string, BedtimeDraft> = {};
+  for (const p of st.people) {
+    const b = st.bedtimes[p.id];
+    out[p.id] = {
+      enabled: b?.enabled ?? false,
+      days: b?.days.length ? [...b.days] : ['mon', 'tue', 'wed', 'thu', 'fri'],
+      from: b?.from ?? '21:00',
+      to: b?.to ?? '07:00'
+    };
+  }
+  return out;
+}
+
+/** The days with one switched on or off, always in week order. */
+export const toggledDays = (days: DayKey[], day: DayKey): DayKey[] =>
+  days.includes(day) ? days.filter((x) => x !== day) : DAYS.filter((x) => x === day || days.includes(x));
+
 /** Earliest believable router clock (2024-01-01): below it the router has not synced time yet. */
 export const CLOCK_SANE_SEC = 1704067200;
 

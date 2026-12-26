@@ -70,7 +70,7 @@
         <div class="mbar"><i class="ok" style="width:{Math.min(100, Math.round(sys.load1 * 25))}%"></i></div>
         <span class="mv mono">{sys.load1.toFixed(2)}</span>
       {:else}
-        <div class="mbar"><i class="ok" style="width:0%"></i></div>
+        <div class="mbar"><i class="ok u-w-0p"></i></div>
         <span class="mv mono">—</span>
       {/if}
     </div>

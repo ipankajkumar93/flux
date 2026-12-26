@@ -54,25 +54,24 @@
   onCancel={() => (open = false)}
   onConfirm={saveManual}
 >
-  <div style="display:grid;gap:10px;margin-bottom:12px">
+  <div class="u-grid u-gap-10 u-mb-12">
     <div>
-      <label class="hint" for="ad-name" style="display:block;margin-bottom:4px">{tr('common.name', 'Name')}</label>
-      <input id="ad-name" type="text" bind:value={addName} placeholder={tr('devicesAddModal.eGHomeNas', 'e.g. Home NAS')} style="width:100%" />
+      <label class="hint u-block u-mb-4" for="ad-name">{tr('common.name', 'Name')}</label>
+      <input id="ad-name" type="text" bind:value={addName} placeholder={tr('devicesAddModal.eGHomeNas', 'e.g. Home NAS')} class="u-w-100p" />
     </div>
     <div>
-      <label class="hint" for="ad-mac" style="display:block;margin-bottom:4px">{tr('devicesAddModal.macAddress', 'MAC address')}</label>
+      <label class="hint u-block u-mb-4" for="ad-mac">{tr('devicesAddModal.macAddress', 'MAC address')}</label>
       <input
         id="ad-mac"
         type="text"
-        class="mono"
+        class="mono u-w-100p"
         bind:value={addMac}
         placeholder={tr('devicesAddModal.aaBbCcDdEe', 'AA:BB:CC:DD:EE:FF')}
-        style="width:100%"
       />
     </div>
     <div>
-      <label class="hint" for="ad-ip" style="display:block;margin-bottom:4px">{tr('devicesAddModal.ipv4Address', 'IPv4 address')}</label>
-      <input id="ad-ip" type="text" class="mono" bind:value={addIp} placeholder={EXAMPLE.hostIp} style="width:100%" />
+      <label class="hint u-block u-mb-4" for="ad-ip">{tr('devicesAddModal.ipv4Address', 'IPv4 address')}</label>
+      <input id="ad-ip" type="text" class="mono u-w-100p" bind:value={addIp} placeholder={EXAMPLE.hostIp} />
     </div>
   </div>
 </Modal>

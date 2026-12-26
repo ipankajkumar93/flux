@@ -47,10 +47,10 @@
 </script>
 
 {#if mode === 'gateway'}
-  <p style="margin:0 0 6px"><span class="statechip st-ok">{tr('common.managedByGateway', 'Managed by Gateway')}</span></p>
-  <p style="margin:8px 0 0">{tr('wizStepWifi.setOnTheGateway', 'Wi-Fi names, passwords and country are set on the Gateway{v} and synced to this access point. The wizard leaves them as they are.', { v: gatewayIp ? ` (${gatewayIp})` : '' })}</p>
+  <p class="u-m-0-0-6"><span class="statechip st-ok">{tr('common.managedByGateway', 'Managed by Gateway')}</span></p>
+  <p class="u-m-8-0-0">{tr('wizStepWifi.setOnTheGateway', 'Wi-Fi names, passwords and country are set on the Gateway{v} and synced to this access point. The wizard leaves them as they are.', { v: gatewayIp ? ` (${gatewayIp})` : '' })}</p>
 {:else if mode === 'off'}
-  <p style="margin:0 0 8px">{tr('wizStepWifi.wiFiIsOff', 'Wi-Fi is off on this router. The wizard does not turn it on and leaves its settings as they are.')}</p>
+  <p class="u-m-0-0-8">{tr('wizStepWifi.wiFiIsOff', 'Wi-Fi is off on this router. The wizard does not turn it on and leaves its settings as they are.')}</p>
   <button type="button" class="btn sm" onclick={() => go('wireless')}>{tr('wizStepWifi.openMainWiFi', 'Open Main Wi-Fi')}</button>
 {:else if !radios.length}
   <p class="hint">{tr('wizStepWifi.noWiFiRadiosDetected', 'No Wi-Fi radios detected on this router.')}</p>
@@ -58,12 +58,11 @@
   {#if radios.length > 1}
     <div class="form-row">
       <div class="lbl">{tr('wizStepWifi.wiFiBands', 'Wi-Fi bands')}<small>{tr('wizStepWifi.broadcastOnOneBandAny', 'Broadcast on one band, any supported combination, or all combined')}</small></div>
-      <div class="ctl" style="flex-direction:column;align-items:flex-start;gap:8px">
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <div class="ctl u-flex-column u-items-flex-start u-gap-8">
+        <div class="u-flex u-gap-8 u-flex-wrap">
           <button
             type="button"
-            class="btn sm {allBandsSelected ? 'primary' : ''}"
-            style="white-space:normal;max-width:100%;height:auto;min-height:36px;padding:8px 16px;line-height:1.3"
+            class="btn sm {allBandsSelected ? 'primary' : ''} u-ws-normal u-max-w-100p u-h-auto u-min-h-36 u-p-8-16 u-lh-1-3"
             onclick={() => setBandIds(radios.map((x) => x.id))}
           >
             {tr('wizStepWifi.allCombined', 'All combined ({v})', { v: bandsText(radios) })}
@@ -79,9 +78,9 @@
           {/each}
         </div>
         {#if radios.length > 2}
-          <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:13px">
+          <div class="u-flex u-gap-12 u-flex-wrap u-fs-13">
             {#each radios as rr, i (i)}
-              <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer">
+              <label class="u-inline-flex u-items-center u-gap-6 u-cursor-pointer">
                 <input
                   type="checkbox"
                   checked={selectedRadioIds.includes(rr.id)}
@@ -95,7 +94,7 @@
         {#if namesDiffer && selectedRadios.length === 1}<span class="hint">
             {tr('wizStepWifi.bandsHaveOwnNames', 'Your bands have their own names: change one band here, or pick All combined to give them one name.')}
           </span>{/if}
-        {#if !selectedRadios.length}<span class="hint" style="color:var(--crit-text)">
+        {#if !selectedRadios.length}<span class="hint u-c-crit-text">
             {tr('wizStepWifi.chooseAtLeastOneBand', 'Choose at least one band to continue.')}
           </span>{/if}
       </div>

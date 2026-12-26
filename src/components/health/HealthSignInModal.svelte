@@ -38,17 +38,17 @@
     if (!busy) onCancel();
   }}
 >
-  <p class="hint" style="margin:0 0 12px">
+  <p class="hint u-m-0-0-12">
     {tr('healthSignInModal.enterCredentialsSharedByYour', 'Enter credentials shared by your beacons ({remaining} remaining). Any beacon with a different password will be marked', { remaining })}
     <b>{tr('healthSignInModal.signInFailed', 'Sign in failed')}</b> {tr('healthSignInModal.cleanlyAndSkipped', 'cleanly and skipped.')}
   </p>
-  <div style="display:grid;gap:12px">
+  <div class="u-grid u-gap-12">
     <div>
-      <label class="hint" for="ch-signin-user" style="display:block;margin-bottom:4px">{tr('common.username', 'Username')}</label>
-      <input id="ch-signin-user" type="text" bind:value={user} style="width:100%" autocomplete="username" />
+      <label class="hint u-block u-mb-4" for="ch-signin-user">{tr('common.username', 'Username')}</label>
+      <input id="ch-signin-user" type="text" bind:value={user} class="u-w-100p" autocomplete="username" />
     </div>
     <div>
-      <label class="hint" for="ch-signin-pass" style="display:block;margin-bottom:4px">{tr('common.password', 'Password')}</label>
+      <label class="hint u-block u-mb-4" for="ch-signin-pass">{tr('common.password', 'Password')}</label>
       <PasswordInput
         id="ch-signin-pass"
         bind:value={pass}
@@ -58,15 +58,17 @@
       />
     </div>
   </div>
-  <div slot="actions" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;width:100%">
-    {#if fixAfter && canSkip}
-      <button class="btn sm" type="button" disabled={busy} onclick={onSkip}>
-        {tr('healthSignInModal.skipUnsignedInFixSigned', 'Skip unsigned-in & Fix Signed-In')}
+  {#snippet actions()}
+    <div class="u-flex u-gap-8 u-justify-flex-end u-flex-wrap u-w-100p">
+      {#if fixAfter && canSkip}
+        <button class="btn sm" type="button" disabled={busy} onclick={onSkip}>
+          {tr('healthSignInModal.skipUnsignedInFixSigned', 'Skip unsigned-in & Fix Signed-In')}
+        </button>
+      {/if}
+      <button class="btn" type="button" disabled={busy} onclick={onCancel}>{tr('common.cancel', 'Cancel')}</button>
+      <button class="btn primary" type="button" disabled={busy || !user.trim()} onclick={onSubmit}>
+        {busy ? tr('common.signingIn', 'Signing in…') : fixAfter ? tr('healthSignInModal.signInFixAll', 'Sign In & Fix All') : tr('healthSignInModal.signInAll', 'Sign In All')}
       </button>
-    {/if}
-    <button class="btn" type="button" disabled={busy} onclick={onCancel}>{tr('common.cancel', 'Cancel')}</button>
-    <button class="btn primary" type="button" disabled={busy || !user.trim()} onclick={onSubmit}>
-      {busy ? tr('common.signingIn', 'Signing in…') : fixAfter ? tr('healthSignInModal.signInFixAll', 'Sign In & Fix All') : tr('healthSignInModal.signInAll', 'Sign In All')}
-    </button>
-  </div>
+    </div>
+  {/snippet}
 </Modal>

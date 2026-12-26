@@ -21,12 +21,12 @@
   const apClass = $derived(apRoleClass(fleetBeacons, row.apIp, fleetSelf));
 </script>
 
-<div style="display:flex;gap:12px;align-items:center;padding-bottom:14px;border-bottom:1px solid var(--line-soft)">
+<div class="u-flex u-gap-12 u-items-center u-pb-14 u-border-bottom-1-solid-line-soft">
   <div class="devicon"><Icon name={row.kind} size={24} /></div>
-  <div style="min-width:0;flex:1">
-    <b style="font-size:15px;display:block;overflow:hidden;text-overflow:ellipsis">{row.name}</b>
+  <div class="u-min-w-0 u-flex-1">
+    <b class="u-fs-15 u-block u-overflow-hidden u-tov-ellipsis">{row.name}</b>
     <div class="hint mono">{row.mac}</div>
-    <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px">
+    <div class="u-flex u-gap-5 u-flex-wrap u-mt-6">
       {#if row.apName}
         <span class={apClass}>{row.apName}</span>
       {/if}
@@ -35,7 +35,7 @@
       {/each}
     </div>
   </div>
-  <span class="statechip {row.online ? 'st-ok' : 'st-sched'}" style="margin-left:auto;align-self:flex-start">
+  <span class="statechip {row.online ? 'st-ok' : 'st-sched'} u-ml-auto u-self-flex-start">
     {row.online ? tr('common.online', 'Online') : tr('common.offline', 'Offline')}
   </span>
 </div>

@@ -20,7 +20,7 @@ test('no validator throws, whatever the input', async () => {
         try {
           f(s);
         } catch (e) {
-          throw new Error(`${name}(${JSON.stringify(s)}) threw ${String(e)}`, { cause: e });
+          throw Object.assign(new Error(`${name}(${JSON.stringify(s)}) threw ${String(e)}`), { cause: e });
         }
       }
     }),

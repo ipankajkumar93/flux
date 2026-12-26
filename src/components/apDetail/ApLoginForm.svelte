@@ -65,14 +65,14 @@
   }
 </script>
 
-<div class="panel-b" style="max-width:480px;margin:8px auto">
-  <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
-    <span class="hcard-ic" style="width:32px;height:32px;border-radius:9px" aria-hidden="true">
+<div class="panel-b u-max-w-480 u-m-8-auto">
+  <div class="u-flex u-items-center u-gap-10 u-mb-8">
+    <span class="hcard-ic u-w-32 u-h-32 u-radius-9" aria-hidden="true">
       <Icon name="i-lock" size={16} />
     </span>
-    <h3 style="margin:0;font-size:15.5px">{tr('apLoginForm.signInTo', 'Sign in to {beaconLabel}', { beaconLabel })}</h3>
+    <h3 class="u-m-0 u-fs-15-5">{tr('apLoginForm.signInTo', 'Sign in to {beaconLabel}', { beaconLabel })}</h3>
   </div>
-  <p class="hint" style="margin:0 0 18px;line-height:1.5">
+  <p class="hint u-m-0-0-18 u-lh-1-5">
     {tr('apLoginForm.enterThisRouterSOpenwrt', 'Enter this router\'s OpenWrt credentials to inspect live stats, manage packages, sync Wi-Fi, or reboot it through the Gateway. Credentials stay strictly in browser memory.')}
   </p>
   <form
@@ -80,14 +80,14 @@
       e.preventDefault();
       void doLogin();
     }}
-    style="display:grid;gap:14px"
+    class="u-grid u-gap-14"
   >
-    <div style="display:grid;gap:6px">
-      <label for="ap-user" style="font-size:13px;font-weight:600;color:var(--ink-dim)">{tr('common.username', 'Username')}</label>
-      <input id="ap-user" type="text" bind:value={loginUser} autocomplete="username" style="width:100%" />
+    <div class="u-grid u-gap-6">
+      <label for="ap-user" class="u-fs-13 u-fw-600 u-c-ink-dim">{tr('common.username', 'Username')}</label>
+      <input id="ap-user" type="text" bind:value={loginUser} autocomplete="username" class="u-w-100p" />
     </div>
-    <div style="display:grid;gap:6px">
-      <label for="ap-pass" style="font-size:13px;font-weight:600;color:var(--ink-dim)">{tr('common.password', 'Password')}</label>
+    <div class="u-grid u-gap-6">
+      <label for="ap-pass" class="u-fs-13 u-fw-600 u-c-ink-dim">{tr('common.password', 'Password')}</label>
       <PasswordInput
         id="ap-pass"
         bind:value={loginPass}
@@ -96,11 +96,10 @@
         autocomplete="current-password"
       />
     </div>
-    {#if loginErr}<p style="color:var(--crit-text);font-size:13px;margin:0" role="alert">{loginErr}</p>{/if}
+    {#if loginErr}<p class="u-c-crit-text u-fs-13 u-m-0" role="alert">{loginErr}</p>{/if}
     {#if auth.httpsRequired && !isBeaconHttpAllowed(beacon.ip)}
       <div
-        class="hint"
-        style="display:grid;gap:8px;margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:10px"
+        class="hint u-grid u-gap-8 u-m-0 u-p-10-12 u-border-1-solid-line u-radius-10"
       >
         <span>
           <b>{tr('apLoginForm.unencryptedSignIn', 'Unencrypted sign-in?')}</b> {tr('apLoginForm.thisRouterDoesNotAnswer', 'This router does not answer over HTTPS. Signing in over plain HTTP sends your password across the local network unencrypted. Install')} <span class="mono">{tr('apLoginForm.fluxFull', 'flux-full')}</span> {tr('apLoginForm.onItForHttpsOr', 'on it for HTTPS, or allow HTTP for this router only (until you close this tab).')}
@@ -121,8 +120,7 @@
       </div>
     {/if}
     <div
-      class="hint"
-      style="display:grid;gap:8px;margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:10px"
+      class="hint u-grid u-gap-8 u-m-0 u-p-10-12 u-border-1-solid-line u-radius-10"
     >
       <span>{t('beacon.useGatewayPasswordHint', { ip: beacon.ip })}</span>
       <div>
@@ -131,9 +129,9 @@
         </button>
       </div>
     </div>
-    <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:4px">
+    <div class="u-flex u-justify-flex-end u-gap-10 u-mt-4">
       <button class="btn" type="button" onclick={onClose}>{tr('common.cancel', 'Cancel')}</button>
-      <button class="btn primary" type="submit" disabled={signingIn} style="min-width:120px;justify-content:center">
+      <button class="btn primary u-min-w-120 u-justify-center" type="submit" disabled={signingIn}>
         {signingIn ? tr('common.connecting', 'Connecting…') : tr('common.connect', 'Connect')}
       </button>
     </div>

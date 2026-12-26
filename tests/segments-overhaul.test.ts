@@ -243,7 +243,7 @@ test('ports in no VLAN at all are detected and can be returned to the main LAN; 
   assert.deepEqual(buildOrphanPortsReturnOps(inv, null), []);
   // Before VLAN mode (flat bridge) nothing is an orphan.
   assert.deepEqual(findOrphanPorts(detectSwitchInventory({}, { br: net.br, lan: { '.type': 'interface', device: 'br-lan' } })), []);
-  assert.match(read('src/screens/Segments.svelte'), /Return to Main LAN/);
+  assert.match(read('src/components/segments/SegmentPortsPanel.svelte'), /Return to Main LAN/);
 });
 
 test('port picker knows which wired devices sit behind each port (to warn before moving them)', async () => {

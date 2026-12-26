@@ -16,7 +16,7 @@
     <div class="toast toast-{t.kind}" role={t.kind === 'error' ? 'alert' : 'status'}>
       <Icon name={iconFor[t.kind]} size={22} />
       <span class="toast-msg">{t.msg}</span>
-      <button type="button" class="toast-x" on:click={() => dismissToast(t.id)} aria-label={tr('toasts.dismissNotification', 'Dismiss notification')}>
+      <button type="button" class="toast-x" onclick={() => dismissToast(t.id)} aria-label={tr('toasts.dismissNotification', 'Dismiss notification')}>
         <Icon name="i-x" size={16} />
       </button>
     </div>

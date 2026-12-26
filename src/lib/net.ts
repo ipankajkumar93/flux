@@ -32,6 +32,7 @@ import {
   type WirelessRadio
 } from './schemas';
 import { MOCK_ENABLED } from './mockUbus';
+import { isRouterLink } from './routerLinks';
 import { formatDhcpPoolRange, formatSubnetRange, isIpv4, maskToPrefix, prefixToMask } from './validate';
 import {
   type DeviceKind,
@@ -384,7 +385,7 @@ async function getWirelessAssoc(client: UbusClient = defaultUbusClient): Promise
   wifiIfaces: string[];
   ok: boolean;
 }> {
-  const isLocal = client === defaultUbusClient;
+  const isLocal = !client.targetIp;
   const map: Record<string, WirelessAssocEntry> = {};
   const ifaces: { ifname: string; band: Band }[] = [];
   const staIfaces: string[] = [];
@@ -408,6 +409,7 @@ async function getWirelessAssoc(client: UbusClient = defaultUbusClient): Promise
           continue;
         }
         aps++;
+        if (isRouterLink(iface.section)) continue; // other routers, not devices
         if (ifname) ifaces.push({ ifname: String(ifname), band });
       }
     }
@@ -514,6 +516,9 @@ export async function getClients(
       () => ({ map: {} as Record<string, WirelessAssocEntry>, staIfaces: [] as string[], wifiIfaces: [] as string[], ok: false })
     )
   ]);
+
+  // Nothing answered at all: that is an unreadable router, not a router without devices (C-58).
+  if (!wifi.ok && batch.every((b) => !b.ok)) throw new Error(tr('net.devicesUnreadable', 'The connected devices could not be read'));
 
   // A failed or malformed entry degrades to "no data from that source", as before; it never fails the list.
   const part = <S extends v.GenericSchema>(i: number, schema: S): v.InferOutput<S> | null => {

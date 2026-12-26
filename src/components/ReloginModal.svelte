@@ -1,20 +1,19 @@
 <script lang="ts">
   import { tr } from '../lib/i18n';
   import { dialogFocus } from '../lib/a11y';
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import PasswordInput from './PasswordInput.svelte';
   import { reloginRequired, session } from '../lib/stores';
   import { login, logout, UbusError } from '../lib/ubus';
 
-  let username = $session.username || 'root';
-  let password = '';
-  let error = '';
-  let busy = false;
-  let pwComp: PasswordInput | undefined;
+  let username = $state($session.username || 'root');
+  let password = $state('');
+  let error = $state('');
+  let busy = $state(false);
+  let pwComp = $state<PasswordInput>();
   let wasOpen = false;
 
-  $: onRequiredChange($reloginRequired);
   function onRequiredChange(required: boolean) {
     if (!required || wasOpen) {
       wasOpen = required;
@@ -40,30 +39,34 @@
       busy = false;
     }
   }
+  $effect.pre(() => {
+    const required = $reloginRequired;
+    untrack(() => onRequiredChange(required));
+  });
 </script>
 
 {#if $reloginRequired}
   <div class="overlay rl-overlay">
     <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="rl-title" use:dialogFocus>
-      <form on:submit|preventDefault={submit}>
+      <form onsubmit={submit}>
         <div class="rl-head">
           <span class="devicon"><Icon name="i-lock" size={22} /></span>
           <div>
             <h3 id="rl-title">{tr('reloginModal.sessionExpired', 'Session expired')}</h3>
-            <p class="hint" style="margin:2px 0 0">{tr('reloginModal.signBackInToKeep', 'Sign back in to keep working — your unsaved edits on screen are preserved.')}</p>
+            <p class="hint u-m-2-0-0">{tr('reloginModal.signBackInToKeep', 'Sign back in to keep working — your unsaved edits on screen are preserved.')}</p>
           </div>
         </div>
 
         {#if error}<div class="login-err" role="alert">{error}</div>{/if}
 
         <label class="rl-lbl" for="rl-u">{tr('common.username', 'Username')}</label>
-        <input id="rl-u" type="text" bind:value={username} autocomplete="username" style="width:100%;margin-bottom:12px" />
+        <input id="rl-u" type="text" bind:value={username} autocomplete="username" class="u-w-100p u-mb-12" />
 
         <label class="rl-lbl" for="rl-p">{tr('common.password', 'Password')}</label>
         <PasswordInput bind:this={pwComp} id="rl-p" bind:value={password} autocomplete="current-password" placeholder={tr('reloginModal.leaveEmptyIfNoPassword', 'Leave empty if no password is set')} style="width:100%;margin-bottom:18px" />
 
         <div class="row">
-          <button class="btn" type="button" on:click={logout} disabled={busy}>{tr('reloginModal.signOut', 'Sign out')}</button>
+          <button class="btn" type="button" onclick={logout} disabled={busy}>{tr('reloginModal.signOut', 'Sign out')}</button>
           <button class="btn primary" type="submit" disabled={busy}>{busy ? tr('common.signingIn', 'Signing in…') : tr('reloginModal.resumeSession', 'Resume session')}</button>
         </div>
       </form>

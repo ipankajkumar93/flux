@@ -53,16 +53,16 @@
   }}
   onConfirm={doUnlockAll}
 >
-  <p class="hint" style="margin:0 0 12px">
+  <p class="hint u-m-0-0-12">
     {tr('devicesUnlockModal.enterTheSharedRouterCredentials', 'Enter the shared router credentials used by your {count} beacon{plural} to unlock per-AP device counts, VLAN tags, and live throughput.', { count: ips.length, plural })}
   </p>
-  <div style="display:grid;gap:10px">
+  <div class="u-grid u-gap-10">
     <div>
-      <label class="hint" for="un-user" style="display:block;margin-bottom:4px">{tr('common.username', 'Username')}</label>
-      <input id="un-user" type="text" bind:value={unlockUser} autocomplete="username" style="width:100%" />
+      <label class="hint u-block u-mb-4" for="un-user">{tr('common.username', 'Username')}</label>
+      <input id="un-user" type="text" bind:value={unlockUser} autocomplete="username" class="u-w-100p" />
     </div>
     <div>
-      <label class="hint" for="un-pass" style="display:block;margin-bottom:4px">{tr('common.password', 'Password')}</label>
+      <label class="hint u-block u-mb-4" for="un-pass">{tr('common.password', 'Password')}</label>
       <PasswordInput
         id="un-pass"
         bind:value={unlockPass}

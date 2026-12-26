@@ -21,8 +21,8 @@
   }: Props = $props();
 </script>
 
-<p style="margin:0 0 12px">{tr('beaconsJoinChoose.chooseHowThisRouterShould', 'Choose how this router should join')} <b>{joinPreview?.mesh_id || tr('beaconsJoinChoose.mesh', 'mesh')}</b>:</p>
-<div class="ro-box" style="width:100%;margin-bottom:12px">
+<p class="u-m-0-0-12">{tr('beaconsJoinChoose.chooseHowThisRouterShould', 'Choose how this router should join')} <b>{joinPreview?.mesh_id || tr('beaconsJoinChoose.mesh', 'mesh')}</b>:</p>
+<div class="ro-box u-w-100p u-mb-12">
   <div class="ro-row">
     <span class="ro-tag">{tr('common.adopt', 'Adopt')}</span>
     <span class="ro-sub">
@@ -37,27 +37,27 @@
   </div>
 </div>
 <label
-  style="display:flex;align-items:flex-start;gap:9px;font-size:13px;color:var(--ink-dim);cursor:pointer;margin-bottom:10px"
+  class="u-flex u-items-flex-start u-gap-9 u-fs-13 u-c-ink-dim u-cursor-pointer u-mb-10"
 >
-  <input type="checkbox" bind:checked={monitorSyncTimeAndCountry} style="margin-top:2px" />
+  <input type="checkbox" bind:checked={monitorSyncTimeAndCountry} class="u-mt-2" />
   <span>
     <b>{tr('beaconsJoinChoose.forMonitoredAp', 'For Monitored AP:')}</b> {tr('beaconsJoinChoose.autoSyncClockGatewayNtp', 'Auto-sync clock (Gateway NTP) & Wi-Fi country (')}<span class="mono">
       {joinPreview?.country || tr('common.driverDefault', 'Driver default')}
     </span>{tr('beaconsJoinChoose.withTheGateway', ') with the Gateway')}
   </span>
 </label>
-<div style="border-top:1px solid var(--line);padding-top:10px">
-  <label style="display:flex;align-items:flex-start;gap:9px;font-size:13px;color:var(--ink-dim);cursor:pointer">
-    <input type="checkbox" bind:checked={syncGatewayPassword} style="margin-top:2px" />
+<div class="u-border-top-1-solid-line u-pt-10">
+  <label class="u-flex u-items-flex-start u-gap-9 u-fs-13 u-c-ink-dim u-cursor-pointer">
+    <input type="checkbox" bind:checked={syncGatewayPassword} class="u-mt-2" />
     <span>
       <b>{tr('beaconsJoinChoose.syncRouterLoginPasswordWith', 'Sync router login password with Gateway')}</b>
-      <span style="display:block;font-size:12px;color:var(--muted)">
+      <span class="u-block u-fs-12 u-c-muted">
         {tr('beaconsJoinChoose.usesTheSameRootPassword', 'Uses the same root password so the Gateway signs in automatically from Beacons.')}
       </span>
     </span>
   </label>
   {#if syncGatewayPassword}
-    <div style="margin-top:8px;padding-left:24px">
+    <div class="u-mt-8 u-pl-24">
       <PasswordInput
         id="beacon-join-sync-pw"
         bind:value={gatewaySyncPasswordInput}

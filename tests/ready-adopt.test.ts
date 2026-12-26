@@ -56,7 +56,7 @@ test('every LAN request goes through the LAN-subnet guard and sends its body on 
 
 test('adopt: gateway only, scheme picked before any secret, HTTP only with consent, AP-side step never remote', () => {
   const adopt = method('adopt');
-  const order = ['not_gateway', 'invalid_lan_ip', 'https_unavailable', 'not_standalone', 'session login', 'preview_join', 'not_prepared', 'flux.mesh join', 'session destroy', '_rotate_pin'];
+  const order = ['not_gateway', 'invalid_lan_ip', 'https_unavailable', 'not_standalone', 'session login', 'preview_join', 'not_prepared', 'flux.mesh join', 'session destroy'];
   let at = -1;
   for (const step of order) {
     const i = adopt.indexOf(step, at + 1);

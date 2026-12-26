@@ -1,17 +1,47 @@
 <script lang="ts">
-  import { tr } from '../../lib/i18n';
+  import { t, tr } from '../../lib/i18n';
   // LAN → Interfaces: netifd interfaces with Start / Stop / Restart (table on desktop, cards on mobile).
   import { session } from '../../lib/stores';
   import { formatUptime } from '../../lib/net';
-  import type { NetInterfaceStatus } from '../../lib/lan';
+  import { interfaceAction, loadInterfaces, type NetInterfaceStatus } from '../../lib/lan';
+  import { ifaceActionGate } from '../../lib/lanView';
+  import { carriesManagementPath } from '../../lib/mgmtGuard';
+  import { toast } from '../../lib/toast';
+  import Modal from '../Modal.svelte';
 
   interface Props {
     ifaces: NetInterfaceStatus[];
     busy: boolean;
-    onAction: (name: string, action: 'up' | 'down' | 'restart') => void;
   }
 
-  let { ifaces, busy, onAction }: Props = $props();
+  let { ifaces = $bindable(), busy = $bindable() }: Props = $props();
+
+  let stopIfaceTarget = $state('');
+
+  async function runIfaceAction(name: string, action: 'up' | 'down' | 'restart', confirmedLosingAccess = false) {
+    const iface = ifaces.find((i) => i.name === name);
+    const path = iface ? carriesManagementPath(iface, location.hostname) : 'unknown';
+    const gate = ifaceActionGate(path, action, confirmedLosingAccess);
+    if (gate === 'blocked') {
+      toast(t('iface.restartMgmtBlocked', { name }), 'error');
+      return;
+    }
+    if (gate === 'confirm') {
+      stopIfaceTarget = name;
+      return;
+    }
+    busy = true;
+    try {
+      await interfaceAction(name, action, { confirmedLosingAccess });
+      stopIfaceTarget = '';
+      ifaces = await loadInterfaces().catch(() => ifaces);
+      toast(tr('lan.interfaceUpdated', 'Interface "{name}" updated', { name }));
+    } catch {
+      toast(tr('lan.couldNotInterface', 'Could not {action} interface "{name}"', { action, name }), 'error');
+    } finally {
+      busy = false;
+    }
+  }
 
   const stateCls = (i: NetInterfaceStatus) => (i.up ? 'st-ok' : i.pending ? 'st-paused' : 'st-sched');
   const stateText = (i: NetInterfaceStatus) => (i.up ? 'Up' : i.pending ? 'Connecting' : 'Down');
@@ -20,10 +50,10 @@
 
 {#snippet actions(iface: NetInterfaceStatus)}
   {#if iface.up}
-    <button class="btn sm" onclick={() => onAction(iface.name, 'restart')} disabled={busy}>{tr('lanIfacesTab.restart', 'Restart')}</button>
-    <button class="btn sm ghost" onclick={() => onAction(iface.name, 'down')} disabled={busy}>{tr('lanIfacesTab.stop', 'Stop')}</button>
+    <button class="btn sm" onclick={() => void runIfaceAction(iface.name, 'restart')} disabled={busy}>{tr('lanIfacesTab.restart', 'Restart')}</button>
+    <button class="btn sm ghost" onclick={() => void runIfaceAction(iface.name, 'down')} disabled={busy}>{tr('lanIfacesTab.stop', 'Stop')}</button>
   {:else}
-    <button class="btn sm primary" onclick={() => onAction(iface.name, 'up')} disabled={busy}>{tr('lanIfacesTab.start', 'Start')}</button>
+    <button class="btn sm primary" onclick={() => void runIfaceAction(iface.name, 'up')} disabled={busy}>{tr('lanIfacesTab.start', 'Start')}</button>
   {/if}
 {/snippet}
 
@@ -34,18 +64,18 @@
       {tr('lanIfacesTab.up2', '{count} / {count2} up', { count: ifaces.filter((i) => i.up).length, count2: ifaces.length })}
     </span>
   </div>
-  <div class="tbl-desktop" style="overflow-x:auto">
+  <div class="tbl-desktop u-ox-auto">
     <table class="clients">
       <thead>
         <tr>
-          <th>{tr('common.interface', 'Interface')}</th><th>{tr('lanIfacesTab.protocolDevice', 'Protocol / Device')}</th><th>{tr('lanIfacesTab.addresses', 'Addresses')}</th><th>{tr('common.uptime', 'Uptime')}</th><th style="text-align:right">
+          <th>{tr('common.interface', 'Interface')}</th><th>{tr('lanIfacesTab.protocolDevice', 'Protocol / Device')}</th><th>{tr('lanIfacesTab.addresses', 'Addresses')}</th><th>{tr('common.uptime', 'Uptime')}</th><th class="u-text-right">
             {tr('common.actions', 'Actions')}
           </th>
         </tr>
       </thead>
       <tbody>
         {#each ifaces as iface (iface.name)}
-          <tr style="cursor:default">
+          <tr class="u-cursor-default">
             <td>
               <b>{iface.name}</b>
               <div><span class="statechip {stateCls(iface)}">{stateText(iface)}</span></div>
@@ -60,14 +90,14 @@
               {/if}
             </td>
             <td class="mono hint">{iface.up ? formatUptime(iface.uptimeSec) : '—'}</td>
-            <td style="text-align:right;white-space:nowrap">
+            <td class="u-text-right u-ws-nowrap">
               {#if !$session.readOnly}{@render actions(iface)}{/if}
             </td>
           </tr>
         {/each}
         {#if !ifaces.length}
           <tr>
-            <td colspan="5" style="color:var(--muted);padding:22px">
+            <td colspan="5" class="u-c-muted u-p-22">
               {tr('lanIfacesTab.noLogicalNetworkInterfacesReported', 'No logical network interfaces reported by netifd.')}
             </td>
           </tr>
@@ -104,3 +134,20 @@
     {/if}
   </div>
 </div>
+
+<Modal
+  open={!!stopIfaceTarget}
+  title={tr('lan.stopInterface2', 'Stop \'{stopIfaceTarget}\' interface?', { stopIfaceTarget })}
+  message={t('iface.stopMgmtNeedsConfirm', { name: stopIfaceTarget })}
+  confirmLabel={tr('lan.stopInterface', 'Stop interface')}
+  danger={true}
+  {busy}
+  onConfirm={() => {
+    const target = stopIfaceTarget;
+    stopIfaceTarget = '';
+    void runIfaceAction(target, 'down', true);
+  }}
+  onCancel={() => {
+    stopIfaceTarget = '';
+  }}
+/>

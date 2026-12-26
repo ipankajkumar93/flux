@@ -1,4 +1,222 @@
 # CHANGELOG_AUDIT
+
+## U-BH-4: Wireless Backhaul on hardware (2026-12-26)
+- HIL row BH1 passes on both routers: set up in the UI, 5 GHz at -7 dBm, 1.5 Gbit/s expected; reachable again 16 s after the cable port went off, 90 s on Wi-Fi only with internet, no loss when the cable was back, settings identical after removal.
+- Upgrade fix: OpenWrt starts a new service on a package upgrade but does not enable it, so after the next restart flux-backhaul and flux-usage ("Save across reboots") would not have run. Both are enabled in uci-defaults now; scripts/test/backhaul-checks.sh runs OpenWrt's own upgrade step.
+- 5 GHz first: when 2.4 GHz connected by itself before the service started, it was kept. With a cable plugged in, the service now looks for 5 GHz first.
+- 2.4 GHz gets its turn after a minute with the cable connected too, so a setup works where 5 GHz does not reach. Limits: 130 s to connect, 300 s until the router undoes the change by itself.
+- mt798x radios answer 0 dBm until they have measured; the last scan is used then.
+- A link service that does not run is reported as that, not as "place it closer".
+- Tests: tests/backhaul.test.ts (19), scripts/test/backhaul-rules.uc, lab runs with and without 5 GHz in reach.
+- Backup: AUDIT/.backup/U-BH-4/. Suggested commit: `fix(mesh): keep the wireless backhaul on 5 GHz and enable new services on upgrade`
+
+## U-BH-3: Wireless Backhaul, app side (2026-12-26)
+- Wi-Fi & Mesh > Mesh Wi-Fi has a "Wireless Backhaul" card on the Gateway, also reached with a button on the Beacons page. One row per access point: how it is connected, signal, expected speed, what happened, Set up / Remove. A Monitored AP is listed with the reason why it cannot use it.
+- Set up works over the cable: hidden networks on both bands (made once on the Gateway, one random key), loop protection on the access point's LAN, then the access point must connect and answer with its cable port switched off. Only then is the change kept; else it is undone at once, or by the router's own timer when it cannot be reached.
+- Never cut off: an access point without a cable cannot be removed, leave the mesh or lose its link, and the Gateway keeps its hidden networks while any access point uses them or could not be read.
+- The hidden networks are left out of every Wi-Fi list, sync, schedule and device list; snapshots and change history keep them.
+- Found in the virtual lab by running the app's own code against it: ubus refused every request a browser made to the new service (it did not accept the session argument), and the cable test switched the port off before its answer was out.
+- `applyWithVerifiedConfirm`: a check that fails before the confirm now undoes the change at once. Mesh Wi-Fi and the "Gateway left" banner show the router's reason when it refuses to leave.
+- Known: after Remove, OpenWrt keeps loop protection switched on in the running bridge until the next restart (harmless; the setting itself is gone).
+- Tests: tests/backhaul.test.ts (18), e2e/backhaul.spec.ts, HIL row BH1 (U-BH-4).
+- Backup: AUDIT/.backup/U-BH-3/. Suggested commit: `feat(mesh): set up a wireless backhaul for access points`
+
+## U-BH-1 + U-BH-2: Wireless Backhaul, router side (2026-12-26)
+- New service /etc/init.d/flux-backhaul (only runs while its networks exist): picks the router to connect to by signal, noise, busy time, expected speed and hops; 5 GHz first, another 5 GHz router when a link gets unstable, 2.4 GHz only when none is left, and back to 5 GHz when one returns.
+- flux.mesh leaves the hidden networks alone (sync, roaming, profile match), reports how each router is really connected, and refuses to leave or restore while the access point has no cable. Automatic channel keeps the channel of a radio that carries a link.
+- Checked in a virtual lab of 4 OpenWrt 25.12.7 routers: other parent after ~14 s, cable pulled ~9 s, no loop with cable and link together, 2.4 GHz after ~60 s, two hops, Wi-Fi restart, failing and crashing cable test. scripts/test/backhaul-rules.uc and scripts/test/backhaul-checks.sh.
+- Backup: AUDIT/.backup/U-BH-1/. Suggested commit: `feat(mesh): wireless backhaul service with parent selection`
+
+## U-AC-LIST: found on hardware by the automatic channel test (2026-12-26)
+- When the router answered the list of access points late (it was scanning), Flux took that for "no access points": the automatic channel setting was reported as saved although the Adopted AP never got it. A list that cannot be read is now an error, here and on Wi-Fi Schedule, Software and Snapshots.
+- "Switch automatically" waited for as long as rpcd's snapshot files existed, but rpcd leaves them behind after every apply, so after one saved change no night move could happen until a restart. Only files younger than 10 minutes count now.
+- Tests: tests/auto-channel.test.ts, scripts/test/autochan-checks.sh, hardware row AC1 (tests/hil/s2-auto-channel.hil.ts, pass on both routers).
+- Backup: AUDIT/.backup/U-AC-LIST/. Suggested commit: `fix(wifi): apply the automatic channel to every access point and never wait forever`
+
+## U-AC-ALIGN: Automatic channel card, toggle centred (2026-12-26)
+- `src/components/wireless/AutoChannelPanel.svelte`: Off / Suggest only / Switch automatically and its note are centred; 18 px above the note and around the divider. Checked at 320/375/1024/1440, light + dark.
+- Suggested commit: `fix(ui): center the automatic channel toggle and give its note room`
+
+## U-AUTO-CHANNEL (user request, 2026-12-26)
+- Channel Scanner has an "Automatic channel" card for this router and its Adopted APs: Off, Suggest only (default) or Switch automatically.
+- Every 15 minutes each router reads how busy its own channels are from the radio's counters, without a scan. Own sending is left out. More than 50 % for an hour: one scan a day, and a clearly better channel is suggested.
+- Switch automatically: moves between 3 and 5 in the morning, once per night, after looking again, so routers of one mesh do not all pick the same channel. A channel that does not start is undone. It waits while someone has unsaved or unconfirmed Wi-Fi changes.
+- Never moved: a radio that receives the internet over Wi-Fi or links routers (WDS, mesh). Radar channels and channels the country does not allow are never chosen.
+- The scanner's own "Use clearest" follows the same rules: whole channel blocks instead of single numbers (36 and 44 are the same 80 MHz), own networks count twice, no button on a radio that follows a Wi-Fi uplink.
+- New: /usr/libexec/flux/auto-channel.uc, cron line `# flux-autochan` (removed with the package), read permission for /tmp/flux-autochan.json, src/lib/autoChannel.ts, src/lib/channelPick.ts.
+- Tests: tests/channel-pick.test.ts and scripts/test/autochan-checks.sh run the same 12 cases, the second on OpenWrt 25.12.7 plus 19 checks of the router script; tests/auto-channel.test.ts. Not run on the routers (HIL row AC1).
+- Backup: AUDIT/.backup/U-AUTO-CHANNEL/. Suggested commit: `feat(wifi): suggest or switch to a clearer channel automatically`
+
+## U-AP-MOVE-2 (found on hardware, 2026-12-26)
+- After an access point changed its address, the Gateway could list it as Offline, at the old address, with an outdated mode. The network announces both addresses for up to 75 minutes and Flux kept only the last one listed. It now keeps all of them and shows the one where the router answers.
+- An access point can move back to an address it just left: the Gateway still remembers it there, and Flux took it for another device.
+- Hardware test rows no longer assume old lab names (Parental P1, PC2, PC3); new row M2-IP covers refuse, revert, keep and moving back.
+- Tests: tests/ap-address.test.ts, two checks in scripts/test/adopt-checks.sh (old helper fails, new one passes).
+- Backup: AUDIT/.backup/U-AP-MOVE-2/. Suggested commit: `fix(mesh): keep track of an access point that changed its address`
+
+## U-AP-MOVE (rest of S-41, 2026-12-26)
+- Changing a Monitored AP's own address from the Gateway could never be kept: Flux went on checking the AP at its old address, so every such change rolled back. It now follows the AP to the new address with the same session; Keep moves the sign-in there, Revert returns to the old one.
+- Before anything is written, an address the Gateway cannot reach, its own address, or one another device uses is refused with the reason.
+- Switching to Gateway mode: when the router refuses the change, the firewall and DHCP services started for it are stopped again.
+- Wake-on-LAN runs through the router helper, which accepts one interface and one MAC address; the two broad permissions are gone.
+- Tests: tests/ap-address.test.ts (4), run-helper and HW-54 rows; acl-probe in an OpenWrt 25.12.7 container.
+- Backup: AUDIT/.backup/U-AP-MOVE/. Suggested commit: `fix(beacons): let an access point's address change be kept from the Gateway`
+
+## U-SPLIT (cleanup batch 4, 2026-12-26)
+- 15 large screens and components split into parts of one job each: Software 562 -> 222 lines, SegmentWizard 495 -> 154, ParentalPeople 493 -> 290, DevicesTable 411 -> 256, Segments 408 -> 317, Lan 425 -> 343, ConfigHealth 439 -> 340, Wireless 413 -> 353, Administration 446 -> 369, ParentalControls 603 -> 404, DeviceDrawer 509 -> 402, Devices 570 -> 440; Vpn, SpeedUptime and NetworkMap below 352.
+- The steps for pausing, blocking, schedules and speed limits exist once now (src/lib/limitChanges.ts) and are shared by Parental Controls and the device panel. New tested helpers: devicesPage.ts, download.ts, `bedtimeDrafts`, `toggledDays`, `luciInstalled`.
+- Fixed on the way: the list of fixes in Config Health ran the title and the change together ("out of syncSync WiFi now").
+- Checked: computed styles of 78 views identical at 1440 light and 375 dark (except one wrapper around a note in Parental Controls), about 65 steps through dialogs and forms identical in the old and new build (not covered: the WireGuard QR dialog, the demo router has no server key), 44 E2E, 1312 unit tests.
+- Backup: AUDIT/.backup/U-SPLIT-1/. Suggested commit: `refactor(ui): split the largest screens and share the device limit steps`
+
+## U-RUNES (cleanup batch 3, 2026-12-26)
+- The last 47 components moved from the old Svelte syntax (`export let`, `$:`, `on:`, slots) to runes, with Svelte's own migrator plus hand work: no `svelte/legacy` helpers left; side effects are `$effect.pre` with `untrack`, so they depend on exactly what the old `$:` lines did; dialog buttons are snippets.
+- Checked: computed styles of 78 views identical at 1440 light and 375 dark, no console errors, 44 E2E, all unit tests. A test keeps the old syntax out.
+- Two "must not contain" tests looked for `on:click`; they now look for the current syntax, so they still catch a mistake.
+- Backup: AUDIT/.backup/U-RUNES/. Suggested commit: `refactor(ui): move the remaining components to Svelte 5 runes`
+
+## U-TEST-TYPES (cleanup batch 2, 2026-12-26)
+- Tests, E2E and HIL files are type-checked now: tsconfig.tests.json, part of `npm run check` (so also in CI and before a release). 144 errors fixed; `noUncheckedIndexedAccess` stays off there (a lookup that finds nothing already fails its test).
+- Two tests that proved nothing now do: HW-56 looked for band '2g' (never produced) and compared an empty list; the control-character check on an access point's client was run on the local client.
+- Test values the app never produces corrected: band '2g', mode 'schedule', kind 'i-laptop'. src/lib/wan.ts: `testWanPing` accepts any host in its type, not only '1.1.1.1'.
+- New helper tests/helpers/fixture.ts for partial, type-checked test values. Backup: AUDIT/.backup/U-TEST-TYPES/. Suggested commit: `test: type-check the tests and fix two that checked nothing`
+
+## U-STYLES (cleanup batch 1, 2026-12-26)
+- 1284 static inline styles moved to 307 one-declaration classes in src/utilities.css by AUDIT/tools/inline-style-codemod.mjs (repeatable; a test keeps new ones out). app.css selectors that looked for inline styles also match the classes.
+- No visual change: computed styles of 34,877 elements in 78 views are identical before and after at 1440 light, 1440 dark and 375 (apart from two timing-dependent values that also differ between two runs of the same build).
+- Inline styles still used: values computed at runtime, and the plugins (they build their own HTML), so the CSP keeps `unsafe-inline` for styles.
+- Backup: AUDIT/.backup/U-STYLES/. Suggested commit: `refactor(ui): replace static inline styles with utility classes`
+
+## U-GUARDS (S-32, S-37, S-38, S-39, S-41 partly, 2026-12-26)
+- Every value written to UCI (this router and APs) is refused if it has a line break or control character. The message names the option, never the value.
+- Config Health reloads the firewall inside the rollback window; the default-page switch and the AP country sync no longer reload a service after the change was confirmed (OpenWrt reloads it by itself).
+- Plugins: `api.ubus.uciApply()` now applies with rollback and a verified confirm.
+- Deleting a Wi-Fi network, on one band or on all, says how many devices are on it, whether it is the last one that reaches the router, and whether someone else has unsaved Wi-Fi changes.
+- Sign-in page: a notice with an HTTPS link when the page is open over plain HTTP.
+- ACL: removed grants nothing calls (network.wireless up/down/reconf, umdns, three usteer reads, getRealtimeStats).
+- Tests: tests/write-guards.test.ts (7); acl-probe passes in an OpenWrt 25.12.7 container.
+- Backup: AUDIT/.backup/U-GUARDS/. Suggested commit: `fix(security): refuse control characters in settings, reload services inside the rollback window, drop unused permissions`
+
+## U-RELEASE (S-01, S-02, S-03, 2026-12-26; workflows not run yet, that needs a push)
+- A release runs the same checks as every push first (release.yml calls ci.yml: lint, tests, coverage, bundle budget, translations, audit, E2E) before anything is built.
+- Only the job that creates the GitHub Release has write access. All actions are pinned to commits (the comment names the version). Node 26 everywhere. Fixed the README link in the release text.
+- release.yml no longer runs on pull requests: ci.yml covers them, and both would cancel each other. If branch protection requires the check "Typecheck, test & build SPA", change it to the two CI jobs.
+- `npm run dev` listens on this computer only, because it forwards to a real router; `npm run dev:lan` for a phone.
+- Tests: tests/release-feed-check.test.ts (+3). Suggested commit: `ci(release): run all checks before a release, pin actions and limit write access`
+- Backup: AUDIT/.backup/U-RELEASE/.
+
+## U-JOIN-KEY (S-14, S-15, S-17, S-33, S-42, 2026-12-26)
+- Join codes are `FM5.` now. The Gateway makes a new random 20-character one-time key for every code and stores neither; valid for 10 minutes. "Automatically" adds the Gateway password in the browser (`FM5P.`), locked with the same key. The 8-digit PIN and the sync key are gone; 92-flux-mesh deletes a stored `flux.mesh.pin`.
+- **Both routers need this version to pair.** Codes from older versions are refused with "Update Flux on the Gateway"; adopting an older router says to update that one first. Routers already joined are not affected.
+- `new_join_code` (write ACL) replaces `rotate_pin`; `status` (read ACL) no longer returns the PIN and the code, which let read-only users read the Wi-Fi passwords (S-42).
+- Every field of an opened code is checked before it can reach UCI. No secret is made without a random source.
+- Beacons: one "One-time key" field on both sides, "Code valid for m:ss", "New join code" when it has expired (never swapped by itself); read-only users see why there is no code. Demo: `?meshrole=standalone`.
+- Tests: unit tests for both formats, old codes and missing randomness; plugin-checks.sh has 14 new checks incl. a code made by the browser code opened by the router; adopt-checks.sh (Gateway adopts a second router) passes. HIL on R1 + R2: J0, J1, J2, M3, J3, S1d, S1e and leaving twice pass (R2 byte-exact, the LAN guard of U-MESH-RESTORE ran and kept the settings). S1e now reads the network name from the Gateway.
+- Backup: AUDIT/.backup/U-JOIN-KEY/. Suggested commit: `feat(mesh)!: pair with a random one-time key and refuse PIN-based join codes`
+
+## U-POLL-COST (C-58, 2026-12-26; on R1 + R2)
+- New src/lib/sharedReads.ts: one refresh sends each identical read once (Overview, Devices, Parental Controls, every fleet snapshot). Measured on R1, Overview open for 30 s: 318 -> 174 calls, 246 -> 144 requests (R2 not signed in; the WAN graph's own reads remain).
+- Overview's background poll reads a signed-in AP every second time (every 10 s); Refresh and every other screen always ask. Not measured on hardware (needs a signed-in AP).
+- When nothing answers, getClients / loadDevices / collectFleetSnapshot throw: Overview keeps the last good list, Devices and Parental Controls show their error instead of "no devices".
+- Tests: tests/shared-reads.test.ts (4), AP answer reuse incl. rates in tests/fleet-devices.test.ts.
+- Backup: AUDIT/.backup/U-POLL-COST/. Suggested commit: `perf(overview): ask the router each question once per refresh and stop showing unread devices as none`
+
+## U-MESH-RESTORE (2026-12-26; good restore also on R2, a broken one in the container only)
+- New /usr/libexec/flux/mesh-guard (flux-mesh): before old settings are restored (leave, switch to Monitored, restore_snapshot) the current ones are saved. The router then checks its own LAN: up with an address, and connected if it was before. Not within 2 minutes: it puts everything back (config, backup, mesh role, services), without a browser. hotplug 98-flux-mesh-guard continues after a power cut; a restore cut half-way goes back at once. Joining or being adopted again cancels a running check.
+- A damaged or incomplete backup is refused and the current settings stay. Replies carry `restored`; the UI no longer says "restored" when nothing was, and an AP shows "Old settings did not work" for a week or until its mode changes.
+- Tests: tests/mesh-guard.test.ts (6, the script runs for real); plugin-checks.sh has 7 new checks (damaged, broken, good restore) in an OpenWrt 25.12.7 container; two power cuts by hand there.
+- Backup: AUDIT/.backup/U-MESH-RESTORE/. Suggested commit: `feat(mesh): undo restored settings by itself when the router loses its LAN`
+
+## U-BACKEND (S-19 partly, 2026-12-26; on R1 + R2)
+- flux.mesh: the Flux version is read from apk only when its database changed (identity on R1/R2 about 70 -> 50 ms; Linux only, no extra files on flash). set_role accepts only known roles and backhauls, remove_node answers ok:false for a bad address (the UI now looks at the answer), clear_history refuses an unknown target.
+- 99-flux-wan: an uplink in a masquerading zone with another name than wan* is a WAN too (same view as flux.ap); VPN and masquerading LAN zones are not.
+- Removed: opkg branches (25.12 is apk only) and acl.d/flux-segments.json, which no package installed.
+- Tests: tests/router-inputs.test.ts (3, the shell runs for real); plugin-checks.sh 54/54 in an OpenWrt 25.12.7 container, its 3 KNOWN defects are normal checks now.
+- Backup: AUDIT/.backup/U-BACKEND/. Suggested commit: `fix(router): refuse unknown input in the helpers, cache the Flux version, recognise renamed WAN zones`
+
+## U-UI-HONEST (2026-12-26; seen on R1)
+- Config Health counts only the routers it read ("1 of 5"), shows a neutral "Sign in needed" (red only when a sign-in really failed), no red 0, and an error with Retry when the scan fails; Overview says "Scan failed".
+- Main Wi-Fi: networks on the air come before the Add form, including those on some bands only (new WifiBandNetworks.svelte). Parental Controls: one sign-in banner. Devices: no Reserve for IPv6-only devices. Beacon tabs Network, Firewall, Software: error with Retry (new LoadFailed.svelte); a router without a WAN section is not an error.
+- Icon tiles follow the dark theme; no stray dots in the firmware line; search uses the tab names; "Point at or tap the chart".
+- Tests: tests/ui-honest.test.ts (6); ui-keyboard adjusted to the tile token; the Keep timing test no longer depends on which probe comes first (one failure seen when the PC stalled; cause inferred from the code, not reproduced).
+- Backup: AUDIT/.backup/U-UI-HONEST/. Suggested commit: `fix(ui): never show unread data as healthy or empty`
+
+## U-BLOCKED-NODE (2026-12-26; HIL F3b pass)
+- A router blocked in Devices before it joined the mesh kept its block on the Gateway, but lost its row in Devices (Parental Controls showed it only as a MAC address). It now stays listed until it is unblocked (src/lib/fleet.ts).
+- Tests: tests/fleet-devices.test.ts (+1, failed before the fix). HIL: new F3b (block/unblock from Devices with R2 adopted, real traffic, firewall byte-exact); F3 skips when R2 is in the mesh; SW1 and SW5 allow for a newer Flux in the feed (SW5 itself needs an up-to-date AP, skipped now).
+- HIL pass on the review build, R1/R2: A8, A8b, PK-CURL, PK-TAILSCALE, SW1-SW4, SW6, F1, L4, L4-RB, A-PW, A-SHOWPW, FR-GUARD, RF1-RF4 (tests/hil/s0-review-fixes.hil.ts).
+- Backup: AUDIT/.backup/U-BLOCKED-NODE/. Suggested commit: `fix(devices): keep a blocked mesh router listed so it can be unblocked`
+
+## U-ACL-EXEC (S-28, S-30, 2026-12-26; HIL not run)
+- New router helper /usr/libexec/flux/run: the only way Flux starts apk add/del/search, ping, traceroute, nslookup and `tailscale set`. It accepts the exact forms Flux uses with one plain name or address and refuses everything else (exit 64). The 12 open-ended permissions in flux.json are gone, replaced by `/usr/libexec/flux/run *`.
+- src/lib/runHelper.ts + exec.ts: every caller uses it without changes. A beacon with an older Flux has no helper, so it gets the plain command; a timeout is never run twice. Updating Flux itself keeps its three fixed permissions.
+- Mixed versions: a Gateway still on 0.3.1 or older cannot install, remove or search packages, or run the WAN ping, on a beacon that already has this version. Updating the Gateway solves it; the Flux update itself is not affected.
+- Tailscale options moved to src/lib/tailscale.ts; subnets are checked (CIDR) and the real error is shown.
+- Tests: tests/run-helper.test.ts (7; the script runs for real), pkg-updates and connection-check adjusted. scripts/acl-probe.sh: new cases, two outdated lines fixed; 78/78 pass against rpcd in an OpenWrt 25.12.7 container.
+- Backup: AUDIT/.backup/U-ACL-EXEC/. Suggested commit: `fix(security): run package and network tools through a checking helper instead of open-ended permissions`
+
+## U-IMPORT-SAFE (S-31, S-05, S-04, 2026-12-26; HIL not run)
+- S-31: an .ovpn file that can run commands, load code, include another file, open a control socket or write files is refused, and the message names the options. src/lib/ovpnImport.ts splits lines as OpenVPN does (quotes, backslashes, `--`, `setenv opt`, fake inline blocks). `script-security` alone is allowed: it does nothing without a command. Files already on the router are not checked.
+- S-05: one `csvCell` (src/lib/csv.ts) for the Devices, downtime, speed and usage exports; formulas get an apostrophe, numbers such as `-55 dBm` do not. Downtime and speed cells are now quoted only when needed.
+- S-04: the Tailscale sign-in link is shown only when it is on https://login.tailscale.com/.
+- Tests: tests/import-safe.test.ts (7); monitor.test.ts adjusted to the quoting.
+- Backup: AUDIT/.backup/U-IMPORT-SAFE/. Suggested commit: `fix(security): refuse .ovpn files that run commands, share one safe CSV helper, check the Tailscale link`
+
+## U-HANDOFF (S-22, S-23, 2026-12-26; HIL not run)
+- S-22: any link with `#flux_sid=` signed the browser in with that session. It is now taken only on a Keep/Revert page (`?confirm=1`) and is provisional: kept once the router accepts Keep or Revert from it (rpcd does so only for the session that applied), otherwise signed out with a message on the sign-in screen. A reload without the question also drops it. Files: ubus.ts, confirm.ts, stores.ts, Login.svelte, fluxState.ts.
+- S-23: `flux-readonly` may call `session destroy`, so signing out ends its session on the router at once (it had stayed valid up to 30 min).
+- VERIFIED on OpenWrt 25.12.7 (container, over /ubus): Keep/Revert from another session = 6, nothing pending = 5, from the applying session = 0; a read-only user cannot end someone else's session.
+- Tests: tests/handoff-provisional.test.ts (5), readonly-acl-secrets (1), ubus-load adjusted. Also: UPD1 matrix row, safe restore note in s0-fleet-update.hil.ts.
+- Backup: AUDIT/.backup/U-HANDOFF/. Suggested commit: `fix(auth): trust a session from a link only after the router confirms it, and let read-only users sign out`
+
+## U-FLEET-UPDATE (2026-12-26, user bug report)
+- Updating Flux on an Adopted AP and the Gateway together: the AP updated, the Gateway was held back, and the AP kept its old status until a forced check. Cause (VERIFIED on 25.12.7): flux-mesh ran `rpcd restart` while installing, which drops every session, so Flux could not read the result and called it failed.
+- openwrt/files-mesh/etc/uci-defaults/92-flux-mesh: `rpcd reload` (keeps sessions, loads new helpers; VERIFIED on R2).
+- src/lib/update.ts: signs in again during an update with the password typed at login; if it cannot, says the result is not known instead of "did not update"; the AP's saved check is dropped as soon as its update starts, or when the AP reports a newer Flux than the check.
+- Tests: tests/update-session-loss.test.ts (5; 4 fail on the old code, the fifth covers the package script). HIL UPD1 on R1 + R2: both 0.3.0 -> 0.3.1 in one click, AP "Up to date" at once.
+- Backup: AUDIT/.backup/U-FLEET-UPDATE/. Suggested commit: `fix(update): follow a Flux update across the rpcd restart so the Gateway is not held back`
+
+## U-USAGE-PERSIST (2026-12-26, user request)
+- Usage History has a "Save across reboots" switch, off by default. vnStat and nlbwmon keep their totals in RAM on OpenWrt (VERIFIED: /var/lib on tmpfs), so a restart emptied the page.
+- Router: /usr/libexec/flux/usage-save (save / restore / forget) and /etc/init.d/flux-usage (START 59 before both services, STOP 60 after vnstat). Copies go to /etc/flux/usage/ every 6 hours (cron `# flux-usage`), at a restart and before a firmware upgrade; only when the content changed, only a consistent copy, never on nearly full storage. Restore runs once per boot. Off (default): no flash writes at all; switching off deletes the copies. Uninstall removes everything.
+- UI: src/lib/usageSave.ts, src/components/UsageSave.svelte. rpcd ACL: 2 fixed commands (`usage-save save`, `usage-save forget`), admin only. Hidden for read-only users, who cannot read the setting. State registered in fluxState.ts.
+- Tests: tests/usage-save.test.ts (11; the shell script runs for real). HIL UH2 on R1: 36,762,552 bytes before and after a simulated restart (rc.d scripts run by hand, RAM copies deleted; no real reboot). Screenshots at 320/375/1024/1440, light + dark.
+- Backup: AUDIT/.backup/U-USAGE-PERSIST/. Suggested commit: `feat(usage): option to keep usage history across reboots`
+
+## U-PW-VERIFY (2026-12-25; HIL not run)
+- S-35: `setPassword` (src/lib/system.ts) treats any reply but `{result: true}` as refused, then signs in once with the new password (10 s throwaway session, the current one is untouched; `UbusClient.checkPassword`, local and relay). "Refused", "does not work" and "could not check" are three different errors. The remembered password only follows when root is the signed-in user.
+- S-40: Manage beacon > Admin says so when signing in again with the new password fails, instead of a success message.
+- Tests: tests/password-verify.test.ts (6); mockRouter answers `luci.setPassword` like the router (VERIFIED on R1).
+- Backup: AUDIT/.backup/U-PW-VERIFY/. Suggested commit: `fix(auth): report a password change only after the new password signs in`
+
+## U-UI-SQUEEZE (2026-12-25, user bug reports)
+- Phones: the Create Network Segment step bar was squeezed and the Manage beacon tabs overlapped. Touch buttons in a tab strip no longer shrink below their text (app.css), the wizard's title, steps and buttons keep their height, Back/Next sit side by side.
+- Also found by the new check: Manage beacon rows were cut at 1024 px (Switch to Monitored AP, Mode/Channel, Apply, Sync Clock & Country). Rows now follow the width of that column (container query, ApDetailPage.svelte).
+- E2E: `squeezed` (e2e/helpers.ts) + e2e/inner-views.spec.ts (Manage beacon tabs, every wizard step, inner tabs of 10 pages) at 320/375/1024/1440: 16/16. Mock: `luci.setPassword`, `rpc-sys.upgrade_test`.
+- Backup: AUDIT/.backup/U-UI-SQUEEZE/. Suggested commit: `fix(ui): keep wizard steps and Manage beacon readable on narrow columns`
+
+## U-FW-RELOAD (2026-12-25; HIL not run)
+- `firewallApply` (ubus.ts): a failed firewall reload no longer hides Keep/Revert (warning instead); without the dialog the reload runs inside the rollback window (`beforeVerify`, confirm.ts).
+- Tests: tests/firewall-reload-window.test.ts (2). Backup: AUDIT/.backup/U-FW-RELOAD/. Suggested commit: `fix(firewall): always offer Keep/Revert and reload inside the rollback window`
+
+## U-BATCH-SESSION (2026-12-25; HIL not run)
+- One batched call that a beacon does not permit no longer signs that beacon out: one `session access` probe decides, and an unreachable beacon keeps its session (`remoteSessionValid`, ubus.ts).
+- Tests: tests/ubus-remote-client.test.ts (one test encoded the bug, corrected; +2). Backup: AUDIT/.backup/U-BATCH-SESSION/. Suggested commit: `fix(beacons): keep a beacon signed in when one batched call is not permitted`
+
+## U-FLASH-CONFIRM (2026-12-25; HIL not run)
+- S-36: Flash now opens a dialog with the consequence, a Download backup button, and a typed ERASE when settings are not kept. Checked at 320/375/1024/1440, light and dark, with and without Keep settings.
+- Tests: tests/firmware-confirm.test.ts (2). Backup: AUDIT/.backup/U-FLASH-CONFIRM/. Suggested commit: `fix(firmware): confirm before flashing and before erasing settings`
+
+## U-HDR-ROLE (2026-12-25, user request; HIL not run, routers offline)
+- The header shows this router's mesh role beside its name: Gateway (blue), Adopted AP (green), Monitored AP (amber); nothing outside a mesh. Phones up to 400 px get a second header row for name + role, wider phones show the role under the name. Pill size raised on user request.
+- src/lib/meshMembership.ts `meshRoleLabel`, `noteMeshStatus` (Beacons and the Leave banner report a changed role at once); Topbar.svelte; app.css (header column may shrink; Search is icon-only up to 1100 px so Logout is never pushed off at 1024 px).
+- Tests: tests/header-role.test.ts (4). E2E overflow check now covers the header. Measured at 320/375/400/401/412/700/1024/1440 for all three roles.
+- Backup: AUDIT/.backup/U-HDR-ROLE/. Suggested commit: `feat(header): show Gateway, Adopted AP or Monitored AP beside the router name`
+
+## U-UI-OVERFLOW (2026-12-25, user bug report)
+- Live Monitor's interface tabs and Auto pill ran out of the Throughput card on phones. Header groups can no longer be wider than their card, so the tabs scroll. Same family fixed: Parental Controls card at 320 px, long version chips in Software.
+- E2E: `cardOverflow` (e2e/helpers.ts) finds content running out of its card, which the old page-width check could not see; page list 28 → 43. It failed on the old build at 320 and 375 px, passes now.
+- Backup: AUDIT/.backup/U-UI-OVERFLOW/. Suggested commit: `fix(ui): keep card headers inside their card on phones`
 ## 2026-12-23 (Phase 7 HIL)
 
 ## U-REL-NAME (2026-12-24)

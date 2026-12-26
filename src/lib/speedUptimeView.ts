@@ -109,3 +109,17 @@ export function speedCronToggle(
   if (enabled) return { speedCron: last || 'daily', last };
   return { speedCron: 'off', last: current !== 'off' ? current : last };
 }
+
+/** The "Where to verify in LuCI" table. */
+export const SPEED_LUCI_ROWS = [
+  {
+    what: 'WAN ifup / ifdown downtime events',
+    luci: 'Status → System Log (netifd hotplug)',
+    config: '/etc/hotplug.d/iface/99-flux-wan'
+  },
+  {
+    what: 'Probe & speed-test preferences',
+    luci: 'System → Startup / Scheduled Tasks',
+    config: '/etc/config/flux · /etc/crontabs/root'
+  }
+];

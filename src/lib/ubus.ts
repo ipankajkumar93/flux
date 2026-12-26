@@ -14,25 +14,34 @@ import { get } from 'svelte/store';
 import { MOCK_ENABLED, activeMockFault, mockCall } from './mockUbus';
 import { splitHandoff } from './handoff';
 import { t } from './i18n';
-import { session, reloginRequired, routerReachable, stagedCount, externalUciConfigs, rebootingState } from './stores';
+import { session, reloginRequired, signInNotice, routerReachable, stagedCount, externalUciConfigs, rebootingState } from './stores';
 import { errorText, errorName } from './errors';
+import { hasControlChar } from './validate';
+import { toast } from './toast';
 
 const SESSION_KEY = 'flux-session';
+/** Set while this tab uses a session that arrived in the URL and the router has not vouched for it yet. */
+const HANDOFF_PENDING_KEY = 'flux-handoff-pending';
 const DEFAULT_TIMEOUT_MS: number = TIMEOUT_MS.call;
 
 /**
  * One-time session hand-off after a move to a new origin (HTTP->HTTPS redirect, LAN IP change).
  * rpcd only accepts `uci confirm` from the session that applied, and sessionStorage is
- * per-origin, so confirm.ts appends the token as `?flux_sid=`. Strip it from the URL at once.
+ * per-origin, so confirm.ts puts the token in the URL fragment (see handoff.ts). It is removed from
+ * the URL at once.
+ *
+ * S-22: anyone can write such a link, so the session is only taken on a Keep/Revert page
+ * (`?confirm=1`) and stays provisional: settleHandoff() keeps it once the router accepts Keep or
+ * Revert from it (rpcd does that only for the session that applied) and drops it otherwise.
  */
-/** Take a session hand-off from the URL fragment (see handoff.ts) and remove it from the URL. */
 export function consumeHandoffSession(): string | null {
   try {
     if (typeof location === 'undefined' || !location.hash) return null;
     const { hash, sid } = splitHandoff(location.hash);
     if (hash === location.hash) return null; // no hand-off part present
     history.replaceState(null, '', `${location.pathname}${location.search}${hash}`);
-    if (!sid) return null;
+    if (!sid || !isConfirmPage()) return null;
+    sessionStorage.setItem(HANDOFF_PENDING_KEY, '1');
     sessionStorage.setItem(SESSION_KEY, sid);
     return sid;
   } catch {
@@ -40,9 +49,43 @@ export function consumeHandoffSession(): string | null {
   }
 }
 
+function isConfirmPage(): boolean {
+  return new URLSearchParams(location.search).get('confirm') === '1';
+}
+
+/** Is this tab using a handed-over session the router has not vouched for yet? */
+export function isHandoffPending(): boolean {
+  try {
+    return sessionStorage.getItem(HANDOFF_PENDING_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function clearHandoffPending(): void {
+  try {
+    sessionStorage.removeItem(HANDOFF_PENDING_KEY);
+  } catch { /* storage may be unavailable */ }
+}
+
+/** End the provisional state: `accepted` = the router took Keep or Revert from this session. */
+export async function settleHandoff(accepted: boolean): Promise<void> {
+  if (!isHandoffPending()) return;
+  clearHandoffPending();
+  if (accepted) return;
+  signInNotice.set(tr('login.handoffNotConfirmed', 'The router did not confirm this sign-in link. Sign in to continue.'));
+  await logout();
+}
+
 function loadSession(): string {
   if (!MOCK_ENABLED) consumeHandoffSession();
   try {
+    // Reloaded without the Keep/Revert question: nothing can vouch for the session any more.
+    if (isHandoffPending() && !isConfirmPage()) {
+      sessionStorage.removeItem(SESSION_KEY);
+      clearHandoffPending();
+      return NULL_SESSION;
+    }
     const id = sessionStorage.getItem(SESSION_KEY);
     if (id && /^[0-9a-f]{32}$/.test(id)) return id;
   } catch { /* storage may be unavailable */ }
@@ -156,7 +199,8 @@ const IDEMPOTENT_OBJECTS = new Set([
   'luci-rpc', 'iwinfo', 'log', 'rc'
 ]);
 
-function isIdempotentRead(object: string, method: string): boolean {
+/** Reads that can be repeated or shared between callers without changing anything on the router. */
+export function isIdempotentRead(object: string, method: string): boolean {
   if (object === 'uci' && (method === 'get' || method === 'state' || method === 'changes')) return true;
   if (object === 'file' && (method === 'read' || method === 'stat' || method === 'list')) return true;
   if (object === 'luci' && method.startsWith('get')) return true;
@@ -406,6 +450,28 @@ export function setVolatileGatewayPassword(password: string): void {
   if (volatileCreds) volatileCreds = { ...volatileCreds, password };
 }
 
+/** A sign-in only to test a password: it uses no session of ours and the router drops it after 10 s. */
+const probeLoginParams = (username: string, password: string) =>
+  [NULL_SESSION, 'session', 'login', { username, password, timeout: 10 }];
+
+/** Did that sign-in work? A refusal is false; any other failure throws, because it says nothing about the password. */
+function probeLoginAccepted(reply: unknown): boolean {
+  try {
+    return Boolean((unwrapRpcReply(reply) as LoginResult | undefined)?.ubus_rpc_session);
+  } catch (e) {
+    if (errorCode(e) === 6 || errorCode(e) === -32002) return false;
+    throw e;
+  }
+}
+
+/** Does this router accept the password? Leaves the current session alone. Throws when it cannot be asked. */
+async function checkPassword(username: string, password: string): Promise<boolean> {
+  if (MOCK_ENABLED) return true;
+  return probeLoginAccepted(
+    await fetchJson({ jsonrpc: '2.0', id: rpcId++, method: 'call', params: probeLoginParams(username, password) })
+  );
+}
+
 /**
  * Check the signed-in user's password WITHOUT touching the current session (a separate, short-lived
  * probe login), then keep it in memory like a fresh sign-in does. Used after a page reload, when
@@ -419,12 +485,7 @@ export async function confirmAdminPassword(password: string): Promise<boolean> {
     volatileCreds = { username, password };
     return true;
   }
-  const json = await fetchJson(
-    { jsonrpc: '2.0', id: rpcId++, method: 'call', params: [NULL_SESSION, 'session', 'login', { username, password, timeout: 10 }] },
-    DEFAULT_TIMEOUT_MS
-  ).catch(() => null);
-  let ok: boolean;
-  try { ok = Boolean((unwrapRpcReply(json) as LoginResult)?.ubus_rpc_session); } catch { ok = false; }
+  const ok = await checkPassword(username, password).catch(() => false); // unreachable: not confirmed
   if (ok) volatileCreds = { username, password };
   return ok;
 }
@@ -439,6 +500,8 @@ export async function login(username: string, password: string): Promise<LoginRe
   try {
     const data = await call<LoginResult>('session', 'login', { username, password, timeout: 1800 }, { retries: 0 });
     setSession(data.ubus_rpc_session);
+    clearHandoffPending();
+    signInNotice.set('');
     volatileCreds = { username: data.data?.username ?? username, password };
     reloginRequired.set(false);
     rebootingState.set({ active: false, startedAt: 0, reason: '' });
@@ -718,11 +781,30 @@ async function applyStaged<T>(op: Promise<T>, skipDiscardOnNetErr = false): Prom
   }
 }
 
+/**
+ * The last check before a value reaches UCI (S-32): nothing Flux stores has line breaks or control characters,
+ * but names typed or pasted by the user can. The option is named, never its value (it may be a password).
+ */
+export function assertUciValues(section: string | undefined, values: Record<string, unknown>): void {
+  const bad = (v: unknown) => typeof v === 'string' && hasControlChar(v);
+  if (bad(section)) throw new Error(tr('ubus.unsafeSectionName', 'A settings name contains a line break or control character. Nothing was changed.'));
+  for (const [option, v] of Object.entries(values)) {
+    if (bad(option) || (Array.isArray(v) ? v.some(bad) : bad(v))) {
+      throw new Error(tr('ubus.unsafeUciValue', 'The value for "{option}" contains a line break or control character. Nothing was changed.', { option }));
+    }
+  }
+}
+/** Runs the check first; a refused value is treated like a write the router refused. */
+async function checkedWrite<T>(section: string | undefined, values: Record<string, unknown>, write: () => Promise<T>): Promise<T> {
+  assertUciValues(section, values);
+  return write();
+}
 export function uciSet(config: string, section: string, values: Record<string, unknown>) {
-  return stage(config, call('uci', 'set', { config, section, values }));
+  return stage(config, checkedWrite(section, values, () => call('uci', 'set', { config, section, values })));
 }
 export function uciAdd(config: string, type: string, name: string | undefined, values: Record<string, unknown> = {}) {
-  return stage(config, call<{ section: string }>('uci', 'add', name ? { config, type, name, values } : { config, type, values }));
+  return stage(config, checkedWrite(name, values, () =>
+    call<{ section: string }>('uci', 'add', name ? { config, type, name, values } : { config, type, values })));
 }
 export function uciDelete(config: string, section: string, option?: string) {
   return stage(
@@ -861,6 +943,11 @@ export function uciRollback() {
 
 export interface UbusClient {
   targetIp: string;
+  /**
+   * An applied, not yet confirmed change moved this router to `ip`: talk to it there with the same session.
+   * A confirm makes the new address the lasting one, a rollback returns to the old one. AP clients only.
+   */
+  followTo?: (ip: string) => void;
   getSession: () => string;
   setSession: (id: string) => void;
   getTransportScheme: () => 'https' | 'http' | '';
@@ -870,6 +957,8 @@ export interface UbusClient {
   listObjects: (pattern?: string) => Promise<Record<string, Record<string, unknown>>>;
   login: (username: string, password: string) => Promise<LoginResult>;
   logout: () => Promise<void>;
+  /** Does this router accept the password? Leaves the current session alone. Throws when it cannot be asked. */
+  checkPassword: (username: string, password: string) => Promise<boolean>;
   uciGet: (config: string, section?: string, option?: string) => Promise<Record<string, unknown>>;
   uciSet: (config: string, section: string, values: Record<string, unknown>) => Promise<unknown>;
   uciAdd: (config: string, type: string, name: string | undefined, values?: Record<string, unknown>) => Promise<{ section: string }>;
@@ -899,6 +988,7 @@ export const defaultUbusClient: UbusClient = {
   listObjects,
   login,
   logout,
+  checkPassword,
   uciGet,
   uciSet,
   uciAdd,
@@ -944,8 +1034,14 @@ export class HttpsRequiredError extends UbusError {
  * Passwords stay strictly in volatile JS memory (never written to web storage).
  */
 export function createUbusClient(options: CreateUbusClientOptions = {}): UbusClient {
-  const targetIp = (options.targetIp || '').trim();
+  let targetIp = (options.targetIp || '').trim();
   if (!targetIp) return defaultUbusClient;
+  /** Where the router answers while nothing is pending; differs from targetIp only in an address change. */
+  let homeIp = targetIp;
+  const goTo = (ip: string) => {
+    targetIp = ip;
+    client.targetIp = ip;
+  };
 
   const initTok = options.initialSession?.token && /^[0-9a-f]{32}$/.test(options.initialSession.token)
     ? options.initialSession.token
@@ -1005,17 +1101,31 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
       return unwrapRpcReply(raw) as T;
     } catch (err) {
       if (err instanceof UbusError && (err.code === 6 || err.code === -32002) && object !== 'session' && remoteSession !== NULL_SESSION) {
-        try {
-          await rCall('session', 'access', {}, { retries: 0 });
-          throw err;
-        } catch (accErr) {
-          if (accErr === err) throw err;
-          remoteSession = NULL_SESSION;
-          options.onSessionExpired?.(targetIp);
-          throw new UbusError(err.code, `Beacon ${targetIp} session expired. Sign in again.`);
-        }
+        if (await remoteSessionValid()) throw err; // the account may not do this; the session is fine
+        throw new UbusError(err.code, `Beacon ${targetIp} session expired. Sign in again.`);
       }
       throw err;
+    }
+  }
+
+  /**
+   * After a denied call: is the beacon session itself still good? Only an answer that says "no"
+   * ends it (once); a beacon that does not answer the check keeps its session.
+   */
+  async function remoteSessionValid(): Promise<boolean> {
+    const sid = remoteSession;
+    if (sid === NULL_SESSION) return false;
+    try {
+      await rCall('session', 'access', {}, { retries: 0 });
+      return true;
+    } catch (e) {
+      const code = errorCode(e);
+      if (code !== 6 && code !== -32002) return true;
+      if (remoteSession === sid) {
+        remoteSession = NULL_SESSION;
+        options.onSessionExpired?.(targetIp);
+      }
+      return false;
     }
   }
 
@@ -1034,20 +1144,21 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
       const e = new UbusError(raw.error.code ?? -1, raw.error.message ?? 'RPC error');
       return reqs.map(() => ({ ok: false, error: e }));
     }
-    return reqs.map((req, i) => { // ids and reqs have equal length
+    let wasDenied = false;
+    const results = reqs.map((req, i): BatchResult => { // ids and reqs have equal length
       const item = matchBatchReply(arr, ids[i]!, i);
       if (item === undefined) return { ok: false, error: new UbusError(-1, 'No reply from the router for this request') };
       try {
         return { ok: true, data: unwrapRpcReply(item) };
       } catch (e) {
         const uerr = e instanceof UbusError ? e : new UbusError(-1, errorText(e, String(e)));
-        if ((uerr.code === 6 || uerr.code === -32002) && req.object !== 'session' && remoteSession !== NULL_SESSION) {
-          remoteSession = NULL_SESSION;
-          options.onSessionExpired?.(targetIp);
-        }
+        if ((uerr.code === 6 || uerr.code === -32002) && req.object !== 'session') wasDenied = true;
         return { ok: false, error: uerr };
       }
     });
+    // One denied item is often just a missing permission (older Flux, read-only account): check once.
+    if (wasDenied) await remoteSessionValid();
+    return results;
   }
 
   async function rDiscardStaged() {
@@ -1119,6 +1230,10 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
       try { await rCall('session', 'destroy', {}, { retries: 0 }); } catch { /* ignore */ }
       finally { remoteSession = NULL_SESSION; remoteReadOnly = false; }
     },
+    checkPassword: async (username: string, password: string) =>
+      probeLoginAccepted(
+        await relayRpc({ jsonrpc: '2.0', id: remoteRpcId++, method: 'call', params: probeLoginParams(username, password) })
+      ),
     uciGet: (config: string, section?: string, option?: string) => {
       const args: Record<string, unknown> = { config };
       if (section) args.section = section;
@@ -1126,9 +1241,10 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
       return rCall<Record<string, unknown>>('uci', 'get', args);
     },
     uciSet: (config: string, section: string, values: Record<string, unknown>) =>
-      rStage(config, rCall('uci', 'set', { config, section, values })),
+      rStage(config, checkedWrite(section, values, () => rCall('uci', 'set', { config, section, values }))),
     uciAdd: (config: string, type: string, name: string | undefined, values: Record<string, unknown> = {}) =>
-      rStage(config, rCall<{ section: string }>('uci', 'add', name ? { config, type, name, values } : { config, type, values })),
+      rStage(config, checkedWrite(name, values, () =>
+        rCall<{ section: string }>('uci', 'add', name ? { config, type, name, values } : { config, type, values }))),
     uciDelete: (config: string, section: string, option?: string) =>
       rStage(config, rCall('uci', 'delete', option ? { config, section, option } : { config, section }), option !== undefined),
     uciRename: (config: string, section: string, name: string) =>
@@ -1171,8 +1287,19 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
       return r;
     },
     lastAppliedConfigs: () => [...remoteLastApplied],
-    uciConfirm: () => settleRollback(remoteRollback, rCall('uci', 'confirm', {})),
-    uciRollback: () => settleRollback(remoteRollback, rCall('uci', 'rollback', {})),
+    followTo: (ip: string) => goTo(ip.trim()),
+    uciConfirm: async () => {
+      const r = await settleRollback(remoteRollback, rCall('uci', 'confirm', {}));
+      homeIp = targetIp;
+      return r;
+    },
+    uciRollback: async () => {
+      try {
+        return await settleRollback(remoteRollback, rCall('uci', 'rollback', {}));
+      } finally {
+        goTo(homeIp); // rolled back now, or by the router's own timer: it is at its old address again
+      }
+    },
     findExternalUciChanges: async (targetConfigs?: string[]) => {
       try {
         const r = await rCall<{ changes?: Record<string, unknown[][]> }>('uci', 'changes', {});
@@ -1202,19 +1329,32 @@ export async function firewallApply(
   client: UbusClient = defaultUbusClient,
   extraConfigs: string[] = []
 ) {
-  if (rollback) {
-    await client.uciApplyRollback(timeout);
-  } else {
-    // Lazy import: confirm.ts depends on this module at load time.
-    const { applyWithVerifiedConfirm } = await import('./confirm');
-    const configs = [...new Set(['firewall', 'network', 'dhcp', ...extraConfigs])];
-    await applyWithVerifiedConfirm({ client, configs, timeout: Math.min(timeout, 90) });
-  }
-  try {
+  const reload = async () => {
     // Lazy import (exec.ts depends on this module). A non-zero exit is a failed reload too.
     const { execOk } = await import('./exec');
     await execOk('/etc/init.d/firewall', ['reload'], {}, client);
-  } catch (e) {
-    throw Object.assign(new Error(tr('ubus.settingsSavedButTheFirewall', 'Settings saved, but the firewall service did not reload: {v}', { v: (e as Error).message })), { cause: e });
+  };
+  if (rollback) {
+    await client.uciApplyRollback(timeout);
+    // The change is on trial, not saved: the caller must still get to its Keep/Revert dialog, so a
+    // failed reload is a warning there, never an error that hides the dialog.
+    await reload().catch((e) => {
+      toast(tr('ubus.firewallDidNotReloadOnTrial', 'The firewall service did not reload: {v}. The change may not be active yet; choose Revert if you are not sure.', { v: errorText(e, '') }), 'warning', 12_000);
+    });
+    return;
+  }
+  // Lazy import: confirm.ts depends on this module at load time.
+  const { applyWithVerifiedConfirm } = await import('./confirm');
+  const configs = [...new Set(['firewall', 'network', 'dhcp', ...extraConfigs])];
+  let reloadError: unknown = null;
+  await applyWithVerifiedConfirm({
+    client,
+    configs,
+    timeout: Math.min(timeout, 90),
+    // Inside the rollback window (S-37): rules that cut the browser off are then undone by the router.
+    beforeVerify: () => reload().catch((e) => { reloadError = e; })
+  });
+  if (reloadError) {
+    throw Object.assign(new Error(tr('ubus.settingsSavedButTheFirewall', 'Settings saved, but the firewall service did not reload: {v}', { v: errorText(reloadError, '') })), { cause: reloadError });
   }
 }

@@ -91,7 +91,7 @@ test('static-address actions everywhere follow staticLeasePlace (so they move to
   for (const f of [
     'src/screens/Devices.svelte',
     'src/components/lan/LanLeasesTab.svelte',
-    'src/components/devices/DevicesTable.svelte',
+    'src/components/devices/DeviceIpCell.svelte',
     'src/components/drawer/DrawerAddress.svelte'
   ]) {
     assert.match(src(f), /staticLeasePlace\(\$meshMembership\)/, f);
@@ -101,20 +101,21 @@ test('static-address actions everywhere follow staticLeasePlace (so they move to
 
 test('Pause is disabled with a Gateway notice on a Monitored AP with DHCP off; Resume stays', () => {
   const pc = src('src/screens/ParentalControls.svelte');
-  assert.match(pc, /\{#if \$monitoredDhcpOff\}\s*<ParentalOnGateway \/>\s*\{\/if\}\s*<div class="seg"/);
-  assert.match(pc, /function pause\(\) \{\s*if \(\$monitoredDhcpOff\) return;/);
+  assert.match(pc, /\{#if \$monitoredDhcpOff\}\s*<ParentalOnGateway \/>\s*\{\/if\}\s*<div class="seg\b/);
+  assert.match(pc, /pauseStep\(dev, selLimits, \$monitoredDhcpOff\)/);
   const head = src('src/components/parental/ParentalDeviceHead.svelte');
   assert.match(head, /onclick=\{onPause\}\s*disabled=\{busy \|\| !canEdit \|\| \$monitoredDhcpOff\}/);
   assert.match(src('src/components/ParentalOnGateway.svelte'), /Parental rules are set on the Gateway\./);
   assert.match(head, /onclick=\{onResume\} disabled=\{busy \|\| !canEdit\}/);
   const drawer = src('src/components/drawer/DrawerActions.svelte');
   assert.match(drawer, /onclick=\{onPause\}\s*disabled=\{busy \|\| !canEdit \|\| \$monitoredDhcpOff\}/);
-  assert.match(src('src/components/DeviceDrawer.svelte'), /if \(!row \|\| \$monitoredDhcpOff\) return;/);
+  assert.match(src('src/components/DeviceDrawer.svelte'), /pauseStep\(d, limits, \$monitoredDhcpOff\)/);
   const people = src('src/components/parental/ParentalPeople.svelte');
   assert.match(people, /pauseLocked = \$derived\(\$monitoredDhcpOff\)/);
-  assert.equal(people.match(/onclick=\{\(\) => doPause\(p, '[a-z0-9]+'\)\} disabled=\{busy \|\| pauseLocked\}/g)?.length, 3);
+  const card = src('src/components/parental/PersonCard.svelte');
+  assert.equal(card.match(/onclick=\{\(\) => onPause\('[a-z0-9]+'\)\}\s*disabled=\{busy \|\| pauseLocked\}/g)?.length, 3);
   assert.match(people, /async function doPause\(p: Person, mode: PauseMode\) \{\s*if \(pauseLocked\) return;/);
-  assert.match(people, /onclick=\{\(\) => doResume\(p\)\} disabled=\{busy\}/);
+  assert.match(card, /onclick=\{onResume\} disabled=\{busy\}/);
   // The notice links only to a validated Gateway address (gatewayFluxUrl), as StaticOnGateway.
   const note = src('src/components/ParentalOnGateway.svelte');
   assert.match(note, /gatewayFluxUrl\(gwIp, location\.protocol\)/);
@@ -160,8 +161,9 @@ test('Block Internet is disabled on a locked AP, Unblock stays (page header and 
     assert.match(s, /onclick=\{onToggleBlock\}\s*disabled=\{busy \|\| !canEdit \|\| \(\$monitoredDhcpOff && !blocked\)\}/, f);
     assert.ok(s.includes(`title={$monitoredDhcpOff && !blocked ? ${tip} : undefined}`), f);
   }
+  // The rule itself: tests/limit-changes.test.ts.
   for (const f of ['src/screens/ParentalControls.svelte', 'src/components/DeviceDrawer.svelte']) {
-    assert.match(src(f), /const next = !\w+\.blocked;\s*if \(!parentalChangeAllowed\(\$monitoredDhcpOff, next\)\) return;/, f);
+    assert.match(src(f), /toggleBlockStep\(\w+, \w+, \$monitoredDhcpOff\)/, f);
   }
 });
 
@@ -184,21 +186,25 @@ test('schedule and bandwidth limit: can be turned off, saved off or removed, nev
     assert.doesNotMatch(s, /onclick=\{onRemove(All)?\}[^>]*locked/, f);
   }
   const pc = src('src/screens/ParentalControls.svelte');
-  assert.match(pc, /async function saveSchedule\(\): Promise<boolean> \{\s*if \(!sel \|\| !parentalChangeAllowed\(\$monitoredDhcpOff, pd\.enabled\)\) return false;/);
-  assert.match(pc, /async function saveBandwidth\(\): Promise<boolean> \{\s*if \(!sel \|\| !parentalChangeAllowed\(\$monitoredDhcpOff, bw\.enabled\)\) return false;/);
+  assert.match(pc, /scheduleStep\(dev, selLimits, pd, \$monitoredDhcpOff\)/);
+  assert.match(pc, /bandwidthStep\(dev, bw, \$monitoredDhcpOff\)/);
   const dr = src('src/components/DeviceDrawer.svelte');
-  assert.match(dr, /function doSaveBw\(\): Promise<boolean> \{\s*if \(!row \|\| !parentalChangeAllowed\(\$monitoredDhcpOff, bw\.enabled\)\)/);
-  assert.match(dr, /function doSaveParental\(\): Promise<boolean> \{\s*if \(!row \|\| !parentalChangeAllowed\(\$monitoredDhcpOff, pd\.enabled\)\)/);
+  assert.match(dr, /bandwidthStep\(d, bw, \$monitoredDhcpOff\)/);
+  assert.match(dr, /scheduleStep\(d, limits, pd, \$monitoredDhcpOff\)/);
 });
 
 test('People bedtime: can be turned off and saved, not turned on or edited, on a locked AP', () => {
   const people = src('src/components/parental/ParentalPeople.svelte');
-  assert.match(people, /bind:checked=\{d\.enabled\} disabled=\{readOnly \|\| busy \|\| \(pauseLocked && !d\.enabled\)\}/);
-  assert.equal(people.match(/!d\.enabled \|\| pauseLocked\}/g)?.length, 3, 'days, From, To');
-  assert.match(people, /onclick=\{\(\) => doSaveBedtime\(p\)\} disabled=\{busy \|\| \(pauseLocked && d\.enabled\)\}/);
-  assert.match(people, /if \(!d \|\| readOnly \|\| !parentalChangeAllowed\(pauseLocked, d\.enabled\)\) return;/);
+  const card = src('src/components/parental/PersonCard.svelte');
+  assert.match(
+    card,
+    /bind:checked=\{bedtime\.enabled\}\s*disabled=\{readOnly \|\| busy \|\| \(pauseLocked && !bedtime\.enabled\)\}/
+  );
+  assert.equal(card.match(/!bedtime\.enabled \|\| pauseLocked\}/g)?.length, 3, 'days, From, To');
+  assert.match(card, /onclick=\{onSaveBedtime\}\s*disabled=\{busy \|\| \(pauseLocked && bedtime\.enabled\)\}/);
+  assert.match(people, /if \(!d \|\| !parentalChangeAllowed\(pauseLocked, d\.enabled\)\) return;/);
   // Remove person stays (it deletes rules).
-  assert.match(people, /onclick=\{\(\) => \(delTarget = p\)\} disabled=\{busy\}/);
+  assert.match(card, /onclick=\{onRemove\} disabled=\{busy\}/);
 });
 
 test('Devices table: the Block internet switch can only unblock on a locked AP', () => {

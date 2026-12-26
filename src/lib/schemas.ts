@@ -5,6 +5,7 @@
 //   screen. This is no stricter than the old `?.`/`typeof` code it replaces;
 // - unknown fields are kept (looseObject).
 import * as v from 'valibot';
+import { withoutRouterLinks } from './routerLinks';
 import { UbusError, UBUS_MALFORMED, defaultUbusClient, type BatchResult, type CallOptions, type UbusClient } from './ubus';
 
 // ---- Lenient field helpers ---------------------------------------------------------------------
@@ -79,8 +80,16 @@ function reply<E extends v.ObjectEntries>(entries: E) {
 /** One UCI section: metadata plus option values (string or list; read them with uciStr/uciList). */
 export const UciSection = v.looseObject({ '.type': str, '.name': str, '.anonymous': bool, '.index': num });
 export type UciSection = v.InferOutput<typeof UciSection>;
-/** `uci get {config}`: all sections by name. */
-export const UciConfigReply = reply({ values: dict(UciSection) });
+/** `uci get {config}`: really all sections by name. For copies and restores; everything else uses the next one. */
+export const UciWholeConfigReply = reply({ values: dict(UciSection) });
+/**
+ * `uci get {config}`: all sections by name, without the hidden links between routers (routerLinks.ts), so
+ * no screen can list, count, sync or delete them by accident.
+ */
+export const UciConfigReply = v.pipe(
+  UciWholeConfigReply,
+  v.transform((r) => ({ ...r, values: withoutRouterLinks(r.values) }))
+);
 /** `uci get {config, section, option}`: string or list, left unknown (read it with optStr/optList). */
 export const UciOptionReply = reply({ value: v.optional(v.unknown()) });
 /** `uci get {config, section}`: that section's options ({} when the reply carries none). */
@@ -248,7 +257,7 @@ export const MeshStatus = reply({
 /** `flux.mesh info`: steering daemons present (`usteer`/`dawn` truthy) and running. */
 export const MeshInfo = reply({ usteer_active: bool, dawn_active: bool, wnm: bool });
 /** `flux.mesh sync_wifi` / `leave` and similar actions: `ok` stays unknown (callers test it exactly). */
-export const MeshActionReply = reply({ message: str, note: str, profile_rev: str });
+export const MeshActionReply = reply({ message: str, note: str, profile_rev: str, restored: bool });
 /** `flux.mesh save_snapshot`: `ok` stays unknown (false or 0 both mean failure). */
 export const MeshSnapshotReply = reply({ message: str });
 /** `flux.mesh nodes` (fields Flux reads; the rest stay unknown). */
@@ -471,4 +480,11 @@ export async function getUciConfig(
   client: UbusClient = defaultUbusClient
 ): Promise<Record<string, UciSection>> {
   return (await callChecked(UciConfigReply, 'uci', 'get', { config }, {}, client)).values;
+}
+/** The same with the hidden links between routers: for restoring a saved copy and for Wireless Backhaul itself. */
+export async function getWholeUciConfig(
+  config: string,
+  client: UbusClient = defaultUbusClient
+): Promise<Record<string, UciSection>> {
+  return (await callChecked(UciWholeConfigReply, 'uci', 'get', { config }, {}, client)).values;
 }

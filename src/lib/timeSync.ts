@@ -263,8 +263,7 @@ export async function configureBeaconTimeAndCountry(opts: {
   }
 
   // Apply with rollback and confirm only once the router keeps answering (a wireless country
-  // change reloads radios). Without the confirm rpcd would silently revert this after its timer.
+  // change reloads radios by itself, so nothing is reloaded after the confirm: S-37). Without the confirm rpcd would silently revert this after its timer.
   await applyWithVerifiedConfirm({ client, configs: wifiChanged ? ['system', 'wireless'] : ['system'], timeout: 90 });
   await client.call('rc', 'init', { name: 'sysntpd', action: 'restart' }, { retries: 0 }).catch(() => {});
-  if (wifiChanged) await client.call('network', 'reload', {}, { retries: 0 }).catch(() => {});
 }

@@ -8,7 +8,6 @@ import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { get } from 'svelte/store';
 import { locale, registerMessages, tr } from '../src/lib/i18n';
-// @ts-expect-error plain .mjs build script without type declarations
 import { extract, CATALOG } from '../scripts/i18n-extract.mjs';
 import { untr } from './helpers/source';
 

@@ -20,7 +20,7 @@
 
 <details class="adv sw-adv" {open}>
   <summary>{tr('swNetworkSettings.networkSettingsVlanIpRange', 'Network settings (VLAN, IP range, DHCP) · filled in automatically')}</summary>
-  <div style="display:grid;gap:12px;margin-top:10px">
+  <div class="u-grid u-gap-12 u-mt-10">
     <div class="sw-field-row">
       {#if inventory.model !== 'none' && !inventory.needsVlanMigration}
         <label class="sw-field">
@@ -31,7 +31,7 @@
           <input type="number" min="2" max="4094" bind:value={form.vlanId} aria-label={tr('swNetworkSettings.vlanNumber', 'VLAN Number')} />
         </label>
       {:else}
-        <div class="top-banner banner-warn" style="margin:0">
+        <div class="top-banner banner-warn u-m-0">
           <span>
             {inventory.model === 'none'
               ? tr('swNetworkSettings.noSwitchVlanHardwareDetected', 'No switch VLAN hardware detected — creates an isolated Wi-Fi segment.')

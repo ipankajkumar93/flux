@@ -13,6 +13,8 @@ elif [ -f "$STASH" ]; then
 	tar -xzf "$STASH" -C / 2>/dev/null || true
 	rm -f "$STASH"
 fi
+# Usage History "Save across reboots": bring the totals back before vnStat/nlbwmon are installed again.
+[ -x /usr/libexec/flux/usage-save ] && /usr/libexec/flux/usage-save restore >/dev/null 2>&1
 if [ -f /etc/flux/heal-manifest.json ] && [ -x /usr/libexec/flux/heal ]; then
 	/usr/libexec/flux/heal --wait >/dev/null 2>&1 </dev/null &
 fi

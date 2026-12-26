@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { overlapShare } from '../src/lib/channelPick';
 import { createMockRouter, ubusError } from './helpers/mockRouter';
 import {
   loadWireless,
@@ -10,7 +11,6 @@ import {
   radioProblem,
   widthOptionsForMode,
   htmodeOptions,
-  channelsOverlap,
   htmodeWidthMhz
 } from '../src/lib/wireless';
 import { uciEncryption, joinNetwork, scan, type ScanResult } from '../src/lib/repeater';
@@ -102,11 +102,11 @@ test('C-37 EHT320 is not offered on 5 GHz', () => {
 // C-35
 test('C-35 channel overlap is width aware', () => {
   assert.equal(htmodeWidthMhz('VHT80'), 80);
-  assert.equal(channelsOverlap('5', 36, 40, 20), false);
-  assert.equal(channelsOverlap('5', 36, 40, 80), true);
-  assert.equal(channelsOverlap('5', 36, 149, 80), false);
-  assert.equal(channelsOverlap('24', 1, 3, 20), true);
-  assert.equal(channelsOverlap('24', 1, 6, 20), false);
+  assert.equal(overlapShare('5', 36, 40, 80), 1);
+  assert.equal(overlapShare('5', 36, 40, 20), 0.5, 'an 80 MHz neighbour probably reaches it');
+  assert.equal(overlapShare('5', 36, 149, 80), 0);
+  assert.equal(overlapShare('24', 1, 3, 20), 1);
+  assert.equal(overlapShare('24', 1, 6, 20), 0);
   const src = readFileSync('src/screens/ChannelScanner.svelte', 'utf8');
   assert.match(src, /applying/);
   assert.match(src, /waitForRadiosHealthy/);
@@ -224,7 +224,7 @@ test('C-31 IoT PMF follows the encryption', async () => {
   try {
     await createIot({ encryption: 'sae', key: 'Secret123!abc' });
     const ifc = Object.values<Record<string, unknown>>(r.uci.wireless).find((s) => s['.type'] === 'wifi-iface');
-    assert.equal(ifc.ieee80211w, '2');
+    assert.equal(ifc!.ieee80211w, '2');
     await saveIotWifi({
       ifaceId: Object.keys(r.uci.wireless).find((k) => k.startsWith('wifinet'))!,
       ssid: 'I',
@@ -237,7 +237,7 @@ test('C-31 IoT PMF follows the encryption', async () => {
       bandLabel: '2.4 GHz'
     });
     assert.equal(
-      Object.values<Record<string, unknown>>(r.uci.wireless).find((s) => s['.type'] === 'wifi-iface').ieee80211w,
+      Object.values<Record<string, unknown>>(r.uci.wireless).find((s) => s['.type'] === 'wifi-iface')!.ieee80211w,
       '1'
     );
   } finally {
@@ -304,7 +304,7 @@ test('C-34 a failed read inside the create transaction aborts instead of re-addi
   ]) {
     const r = createMockRouter({ uci: structuredClone(base) });
     const orig = r.handlers['uci.get'];
-    r.handlers['uci.get'] = (p: { config?: string }, ctx: never) =>
+    r.handlers['uci.get'] = (p: { config?: string }, ctx) =>
       p?.config === 'firewall' || p?.config === 'wireless'
         ? ubusError(6)
         : orig

@@ -96,14 +96,14 @@
 </script>
 
 {#if loadingGuest}
-  <div class="skel" style="height:140px"></div>
+  <div class="skel u-h-140"></div>
 {:else if !guestState || !guestState.guests.length}
   <ApGuestCreate {client} {beaconLabel} {syncBackAfterMutation} />
 {:else}
-  <div class="panel" style="box-shadow:none;margin-bottom:14px">
-    <div class="panel-h" style="flex-wrap:wrap;gap:8px">
+  <div class="panel u-shadow-none u-mb-14">
+    <div class="panel-h u-flex-wrap u-gap-8">
       <h2>{tr('apWifiGuest.guestSubnetQuickSwitch', 'Guest Subnet & Quick Switch')}</h2>
-      <div style="display:flex;gap:8px;margin-left:auto;flex-wrap:wrap">
+      <div class="u-flex u-gap-8 u-ml-auto u-flex-wrap">
         <button
           class="btn sm"
           type="button"
@@ -123,11 +123,11 @@
       </div>
     </div>
     <div class="panel-b">
-      <div class="form-row" style="border:0">
+      <div class="form-row u-border-0">
         <div class="lbl">
           {tr('apWifiGuest.guestIpv4Subnet', 'Guest IPv4 subnet')}<small>{tr('apWifiGuest.isolatedFromLan', 'Isolated from LAN ({subnetIp}/{netmask})', { subnetIp: guestState.subnetIp, netmask: guestState.netmask })}</small>
         </div>
-        <div class="ctl" style="gap:8px;flex-wrap:wrap">
+        <div class="ctl u-gap-8 u-flex-wrap">
           <span class="mono">{guestState.subnetIp}</span>
           {#if guestState.subnetClash}
             <span class="statechip st-crit">{tr('apWifiGuest.overlaps', 'Overlaps {subnetClash}', { subnetClash: guestState.subnetClash })}</span>
@@ -142,10 +142,10 @@
     </div>
   </div>
   {#each guestState.guests as g (g.ifaceId)}
-    <div class="panel" style="box-shadow:none;margin-bottom:14px">
+    <div class="panel u-shadow-none u-mb-14">
       <div class="panel-h">
         <h2>{tr('apWifiGuest.guest', '{bandLabel} Guest', { bandLabel: g.bandLabel })} <span class="sub mono">{g.ifaceId}</span></h2>
-        <div style="display:flex;align-items:center;gap:8px;margin-left:auto">
+        <div class="u-flex u-items-center u-gap-8 u-ml-auto">
           <span class="statechip {g.disabled ? 'st-paused' : 'st-ok'}">{g.disabled ? tr('common.off', 'Off') : tr('common.on', 'On')}</span>
           <label class="toggle">
             <input aria-label={tr('apWifiGuest.enableGuest', 'Enable {bandLabel} Guest', { bandLabel: g.bandLabel })}
@@ -169,7 +169,7 @@
               id="ap-g-ssid-{g.ifaceId}"
               type="text"
               bind:value={g.ssid}
-              style="width:min(320px,100%)"
+              class="u-w-min-320-100p"
               disabled={$session.readOnly}
             />
           </div>
@@ -196,7 +196,7 @@
             </div>
           </div>
         {/if}
-        <div class="form-row" style="border:0">
+        <div class="form-row u-border-0">
           <div class="lbl">{tr('common.clientIsolation', 'Client isolation')}</div>
           <div class="ctl">
             <label class="followlbl">

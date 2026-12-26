@@ -7,8 +7,8 @@
   import { go } from '../lib/stores';
   import LuciMap from '../components/LuciMap.svelte';
 
-  let findings: Finding[] = [];
-  let busy = true;
+  let findings = $state<Finding[]>([]);
+  let busy = $state(true);
 
   // Opening the page runs the checks without the third-party public-IP lookup (CGNAT check
   // uses an IP you already looked up); pressing "Re-run" is the explicit action that allows it.
@@ -22,8 +22,8 @@
   }
   onMount(() => run(false));
 
-  $: status = overall(findings);
-  $: issueCount = findings.filter((f) => f.severity !== 'ok').length;
+  let status = $derived(overall(findings));
+  let issueCount = $derived(findings.filter((f) => f.severity !== 'ok').length);
   const chipClass: Record<Severity, string> = { ok: 'st-ok', warn: 'st-sched', crit: 'st-paused' };
   const chipLabel: Record<Severity, string> = { ok: 'Healthy', warn: 'Warning', crit: 'Critical' };
   const iconName: Record<Severity, string> = { ok: 'i-check', warn: 'i-warn', crit: 'i-err' };
@@ -40,14 +40,14 @@
     <h1>{$pageMeta.title}</h1>
     <p>{tr('doctor.aQuickReadOnlyHealth', 'A quick, read-only health check of your router. Nothing is changed.')}</p>
   </div>
-  <button class="btn" on:click={() => run(true)} disabled={busy}>{busy ? tr('common.checking', 'Checking…') : tr('doctor.reRun', 'Re-run')}</button>
+  <button class="btn" onclick={() => run(true)} disabled={busy}>{busy ? tr('common.checking', 'Checking…') : tr('doctor.reRun', 'Re-run')}</button>
 </div>
 
 <div class="panel">
   <div class="panel-h">
     <h2>{busy ? tr('common.checking', 'Checking…') : headline[status]}</h2>
     {#if !busy && findings.length}
-      <span class="statechip {chipClass[status]}" style="margin-left:auto">
+      <span class="statechip {chipClass[status]} u-ml-auto">
         {tr('doctor.checks2', '{v}{count} checks', { v: issueCount ? `${issueCount} ${issueCount === 1 ? 'issue' : 'issues'} · ` : '', count: findings.length })}
       </span>
     {:else}
@@ -56,9 +56,9 @@
   </div>
   <div class="panel-b doc-list">
     {#if !findings.length && busy}
-      <div style="display:grid;gap:10px">
-        <div class="skel" style="height:52px"></div>
-        <div class="skel" style="height:52px"></div>
+      <div class="u-grid u-gap-10">
+        <div class="skel u-h-52"></div>
+        <div class="skel u-h-52"></div>
       </div>
     {:else}
       {#each findings as f (f.id)}
@@ -72,7 +72,7 @@
             {#if f.detail}<div class="hint mono doc-detail">{f.detail}</div>{/if}
           </div>
           {#if f.screen && f.severity !== 'ok'}
-            <button class="btn sm doc-open" on:click={() => go(f.screen!)}>{tr('common.open2', 'Open ›')}</button>
+            <button class="btn sm doc-open" onclick={() => go(f.screen!)}>{tr('common.open2', 'Open ›')}</button>
           {/if}
         </div>
       {/each}

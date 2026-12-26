@@ -22,9 +22,9 @@
     if (typeof window !== 'undefined') window.removeEventListener('keydown', onKey);
   });
 
-  $: labelText = $unsavedPrompt.labels.length
+  let labelText = $derived($unsavedPrompt.labels.length
     ? `You have unsaved changes in ${$unsavedPrompt.labels.join(', ')}. Save them before leaving, or discard your edits?`
-    : 'You have unsaved changes. Save them before leaving, or discard your edits?';
+    : 'You have unsaved changes. Save them before leaving, or discard your edits?');
 </script>
 
 {#if $unsavedPrompt.open}
@@ -32,7 +32,7 @@
     class="overlay"
     role="presentation"
     use:portal
-    on:click={(e) => { if (e.target === e.currentTarget && !$unsavedPrompt.busy) cancelUnsavedPrompt(); }}
+    onclick={(e) => { if (e.target === e.currentTarget && !$unsavedPrompt.busy) cancelUnsavedPrompt(); }}
   >
     <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="unsaved-title" use:dialogFocus>
       <div class="un-head">
@@ -41,9 +41,9 @@
       </div>
       <p>{labelText}</p>
       <div class="row">
-        <button class="btn" type="button" on:click={cancelUnsavedPrompt} disabled={$unsavedPrompt.busy}>{tr('common.cancel', 'Cancel')}</button>
-        <button class="btn danger" type="button" on:click={discardAndProceed} disabled={$unsavedPrompt.busy}>{tr('common.discard', 'Discard')}</button>
-        <button class="btn primary" type="button" on:click={() => { void saveAndProceed(); }} disabled={$unsavedPrompt.busy}>
+        <button class="btn" type="button" onclick={cancelUnsavedPrompt} disabled={$unsavedPrompt.busy}>{tr('common.cancel', 'Cancel')}</button>
+        <button class="btn danger" type="button" onclick={discardAndProceed} disabled={$unsavedPrompt.busy}>{tr('common.discard', 'Discard')}</button>
+        <button class="btn primary" type="button" onclick={() => { void saveAndProceed(); }} disabled={$unsavedPrompt.busy}>
           {$unsavedPrompt.busy ? tr('common.saving', 'Saving…') : tr('common.save', 'Save')}
         </button>
       </div>

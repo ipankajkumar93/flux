@@ -9,6 +9,8 @@ SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 REPO_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
 C=$1; fail=0
 docker cp "$REPO_ROOT/openwrt/files/usr/share/rpcd/acl.d/flux.json" "$C:/usr/share/rpcd/acl.d/flux.json"
+docker exec $C mkdir -p /usr/libexec/flux
+docker cp "$REPO_ROOT/openwrt/files/usr/libexec/flux/run" "$C:/usr/libexec/flux/run"
 docker exec $C sh -c '
 uci -q delete rpcd.ut; uci -q delete rpcd.ro
 uci set rpcd.ut=login; uci set rpcd.ut.username=ut; uci set rpcd.ut.password="\$p\$root"; uci add_list rpcd.ut.read=flux; uci add_list rpcd.ut.write=flux
@@ -48,8 +50,8 @@ expect ALLOW "read /etc/apk/repositories.d/flux.list" $SID file read '{"path":"/
 has apk  && expect ALLOW "exec apk list-upgradable (self-update)" $SID file exec '{"command":"apk","params":["list","--upgradable"]}'
 expect ALLOW "exec bare sysupgrade -b (PATH lookup)"     $SID file exec '{"command":"sysupgrade","params":["-b","/tmp/flux-backup.tar.gz"]}'
 expect ALLOW "exec rm -f backup"                         $SID file exec '{"command":"rm","params":["-f","/tmp/flux-backup.tar.gz"]}'
-expect ALLOW "exec ping plugin with host target"         $SID file exec '{"command":"ping","params":["-c","3","-w","5","127.0.0.1"]}'
-expect ALLOW "exec etherwake (absent -> NOT_FOUND ok)"   $SID file exec '{"command":"etherwake","params":["-i","br-lan","00:11:22:33:44:55"]}'
+expect ALLOW "exec ping through the helper"              $SID file exec '{"command":"/usr/libexec/flux/run","params":["ping","-c","3","-w","5","127.0.0.1"]}'
+expect ALLOW "exec etherwake through the helper"         $SID file exec '{"command":"/usr/libexec/flux/run","params":["etherwake","-i","br-lan","00:11:22:33:44:55"]}'
 expect ALLOW "file stat /bin/ping (symlink->busybox)"    $SID file stat '{"path":"/bin/ping"}'
 expect ALLOW "file stat /bin/busybox"                    $SID file stat '{"path":"/bin/busybox"}'
 expect ALLOW "file stat /www/cgi-bin/luci (absent ok)"   $SID file stat '{"path":"/www/cgi-bin/luci"}'
@@ -73,7 +75,19 @@ expect DENY  "exec /etc/init.d/cron stop (not granted)"       $SID file exec '{"
 expect DENY  "exec /etc/init.d/dropbear stop"            $SID file exec '{"command":"/etc/init.d/dropbear","params":["stop"]}'
 expect DENY  "exec /sbin/sysupgrade -n /tmp/evil.bin"    $SID file exec '{"command":"sysupgrade","params":["-n","/tmp/evil.bin"]}'
 expect DENY  "exec ping with flag-injection target"      $SID file exec '{"command":"ping","params":["-c","3","-w","5","-f"]}'
-has apk  && expect ALLOW "exec apk add (feature/package install)" $SID file exec '{"command":"apk","params":["add","htop"]}'
+expect DENY  "exec ping directly"                        $SID file exec '{"command":"ping","params":["-c","3","-w","5","127.0.0.1"]}'
+has apk  && expect DENY "exec apk add directly"          $SID file exec '{"command":"apk","params":["add","htop"]}'
+has apk  && expect DENY "exec apk del of several packages" $SID file exec '{"command":"apk","params":["del","dnsmasq","dropbear"]}'
+refused() { # refused <label> <params>: rpcd starts the helper, the helper refuses (exit 64)
+  out=$(rpc "$SID" file exec "{\"command\":\"/usr/libexec/flux/run\",\"params\":$2}")
+  case "$out" in *'"code": 64'*) echo "  PASS  REFUSE  $1";; *) echo "  FAIL  REFUSE  $1 -> $(printf %s "$out" | tr -d '\n' | cut -c1-120)"; fail=1;; esac
+}
+refused "helper: apk add with an extra option"  '["apk","add","htop","--allow-untrusted"]'
+refused "helper: apk del of several packages"   '["apk","del","dnsmasq","dropbear"]'
+refused "helper: ping flood"                    '["ping","-c","3","-w","5","-f"]'
+refused "helper: etherwake with an extra option" '["etherwake","-i","br-lan","00:11:22:33:44:55","-D"]'
+refused "helper: tailscale set --ssh"           '["tailscale","set","--accept-routes","--ssh"]'
+refused "helper: any other program"             '["sh","-c","id"]'
 has apk  && expect DENY "exec apk add --upgrade of another package" $SID file exec '{"command":"apk","params":["add","--upgrade","dropbear"]}'
 has apk  && expect DENY "exec apk add --allow-untrusted"          $SID file exec '{"command":"apk","params":["add","--allow-untrusted","--upgrade","flux"]}'
 has apk  && expect ALLOW "exec apk list --installed"      $SID file exec '{"command":"apk","params":["list","--installed"]}'
@@ -87,13 +101,13 @@ expect DENY  "write /etc/openvpn/x.sh (not .ovpn)"       $SID file write '{"path
 expect DENY  "file list /"                               $SID file list '{"path":"/"}'
 expect DENY  "file remove /etc/rc.local (outside grants)" $SID file remove '{"path":"/etc/rc.local"}'
 echo "[cgi-io scopes]"
-for q in '"cgi-io","upload","write"' '"cgi-io","download","read"' '"file","/tmp/firmware.img","write"' '"file","/tmp/flux-backup.tar.gz","read"'; do
+for q in '"cgi-io","upload","write"' '"cgi-io","download","read"' '"file","/tmp/firmware.bin","write"' '"file","/tmp/flux-backup.tar.gz","read"'; do
   set -- $(echo $q | tr -d '"' | tr ',' ' ')
   r=$(docker exec $C ubus call session access "{\"ubus_rpc_session\":\"$SID\",\"scope\":\"$1\",\"object\":\"$2\",\"function\":\"$3\"}" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["access"])')
   [ "$r" = True ] && echo "  PASS  access $1 $2 $3 = $r" || { echo "  FAIL  access $1 $2 $3 = $r"; fail=1; }
 done
 echo "[ubus-level gates]"
-expect_ubus ALLOW $SID hostapd.phy0-ap0 get_clients; expect_ubus ALLOW $RO hostapd.wlan1 get_clients; expect_ubus ALLOW $SID flux.clients get; expect_ubus ALLOW $RO flux.clients get; expect_ubus ALLOW $SID hostapd.phy0-ap0 del_client; expect_ubus DENY $RO hostapd.phy0-ap0 del_client; expect_ubus ALLOW $SID file exec; expect_ubus ALLOW $SID rpc-sys upgrade_start; expect_ubus DENY $SID rpc-sys factory; expect_ubus DENY $SID file list; expect_ubus DENY $SID file remove
+expect_ubus ALLOW $SID hostapd.phy0-ap0 get_clients; expect_ubus ALLOW $RO hostapd.wlan1 get_clients; expect_ubus ALLOW $SID flux.clients get; expect_ubus ALLOW $RO flux.clients get; expect_ubus ALLOW $SID hostapd.phy0-ap0 del_client; expect_ubus DENY $RO hostapd.phy0-ap0 del_client; expect_ubus ALLOW $SID file exec; expect_ubus ALLOW $SID rpc-sys upgrade_start; expect_ubus DENY $SID rpc-sys factory; expect_ubus ALLOW $SID file list; expect_ubus DENY $SID file remove
 expect_ubus DENY $RO file exec; expect_ubus DENY $RO uci set; expect_ubus ALLOW $RO log read
 echo "[readonly]"
 expect ALLOW "ro: system board"                          $RO system board '{}'

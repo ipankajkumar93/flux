@@ -34,7 +34,7 @@
   </div>
 
   {#if !radios.length}
-    <div class="top-banner banner-warn" style="margin:0">
+    <div class="top-banner banner-warn u-m-0">
       <span>{tr('swWifiSection.noWiFiRadiosFound', 'No Wi-Fi radios found. Continue to ports or review.')}</span>
     </div>
   {:else if !form.ssids.length}

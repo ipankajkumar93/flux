@@ -10,7 +10,7 @@ import { test, expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { GW, AP, sh, trySh, uciChanges, ubus, waitFor } from './lib/router';
 import { signIn, openRoute, keepChanges, clickIfShown } from './lib/ui';
-import { DUT, PEER, ON_AP, rowId, expectColumn } from './lib/dut';
+import { DUT, PEER, ON_AP, rowId, expectColumn, gwHasAdoptedAp } from './lib/dut';
 import { skipAdopted, expectDutReachable, expectFw4Loaded, restoreFirewall, keepIfReachable, awaitDutBack } from './lib/fwcol';
 
 skipAdopted();
@@ -115,6 +115,7 @@ const blockRules = () => sh(GW, `uci show firewall | grep -i "48:8c:78:8a:e4:79"
 
 test('@mutate @s0w F3 Block internet for a device: firewall rule + nft, its traffic through R1 stops; unblock restores it', async ({ page }) => {
   test.skip(ON_AP, 'Gateway only: blocks R2 in R1\'s forwarding (not parameterised)');
+  test.skip(gwHasAdoptedAp(), 'R2 is in the mesh, so it is not a device: F3b covers blocking');
   expect(uciChanges(GW)).toBe('');
   expect(blockRules(), 'precondition: R2 not blocked').toBe('');
   expect(viaR1Works(), 'baseline: R2 reaches 1.0.0.1 through R1').toBe(true);
@@ -142,4 +143,65 @@ test('@mutate @s0w F3 Block internet for a device: firewall rule + nft, its traf
   expect(sh(GW, 'nft list ruleset').toLowerCase()).not.toContain('48:8c:78:8a:e4:79');
   expect(await waitFor(() => viaR1Works(), 20_000, 3000), 'unblocked device gets out again').toBe(true);
   console.log('F3 rules left after unblock:', blockRules() || '(none)');
+});
+
+// F3b, for a lab where R2 is in the mesh: the laptop's cable address is blocked and unblocked from Devices
+// (its own internet is on Wi-Fi, and R1's LAN side is not forwarding, so nothing here is cut off). Then R2
+// gets the very same rule, as if it had been blocked before it joined: real traffic stops, Devices still
+// lists it, and Unblock there lets it out again.
+test('@mutate @s0w F3b Block internet: a device from Devices; a mesh router blocked before it joined can be unblocked', async ({ page }) => {
+  test.skip(ON_AP || !gwHasAdoptedAp(), 'needs the Gateway with R2 adopted');
+  test.setTimeout(420_000);
+  const R2_MAC = '48:8C:78:8A:E4:79';
+  const pcMac = execFileSync('sh', ['-c', `cat /sys/class/net/$(ip -o route get ${GW} | sed -n 's/.* dev \\([^ ]*\\).*/\\1/p')/address`], { encoding: 'utf8' }).trim().toUpperCase();
+  const start = sh(GW, 'uci export firewall');
+  const rules = (mac: string) => sh(GW, `uci show firewall | grep -i "src_mac='${mac}'" || true`);
+  const live = (mac: string) => sh(GW, 'nft list ruleset').toUpperCase().includes(mac);
+  const row = (mac: string) => page.locator('.main tr').filter({ hasText: new RegExp(mac, 'i') });
+  const block = (mac: string) => row(mac).getByRole('checkbox', { name: /^Block internet for / });
+  const settle = async () => {
+    await clickIfShown(page.getByRole('dialog').getByRole('button', { name: /Block|Apply|Confirm/ }), 6000);
+    if (await page.locator('[role="dialog"][aria-labelledby="ca-title"]').waitFor({ state: 'visible', timeout: 10_000 }).then(() => true, () => false)) await keepChanges(page, 120_000);
+  };
+  expect(uciChanges(GW)).toBe('');
+  expect(rules(pcMac) + rules(R2_MAC), 'precondition: neither is blocked').toBe('');
+  expect(viaR1Works(), 'baseline: R2 reaches 1.0.0.1 through R1').toBe(true);
+  try {
+    await signIn(page, GW);
+    await openRoute(page, 'devices');
+    await expect(block(pcMac)).toBeVisible({ timeout: 30_000 });
+    await expect(row(R2_MAC), 'a mesh router that is not blocked is not a device').toHaveCount(0);
+    await block(pcMac).check({ force: true });
+    await settle();
+    expect(await waitFor(() => rules(pcMac) !== '' && live(pcMac), 30_000, 2000), 'rule saved and live in nft').toBe(true);
+    expect(uciChanges(GW)).toBe('');
+    const sec = rules(pcMac).match(/firewall\.([^.]+)\.src_mac/)![1]!;
+    const opt = (o: string) => sh(GW, `uci -q get firewall.${sec}.${o}`);
+    const same = { src: opt('src'), dest: opt('dest'), proto: opt('proto'), target: opt('target'), enabled: opt('enabled') };
+    console.log(`F3b rule Flux wrote: ${JSON.stringify(same)}`);
+    await page.reload();
+    await signIn(page, GW, 'devices');
+    await expect(block(pcMac), 'shown as blocked after a reload').toBeChecked({ timeout: 30_000 });
+    await block(pcMac).uncheck({ force: true });
+    await settle();
+    expect(await waitFor(() => rules(pcMac) === '' && !live(pcMac), 30_000, 2000), 'unblocked: rule gone').toBe(true);
+    expect(sh(GW, 'uci export firewall'), 'firewall byte-exact').toBe(start);
+
+    sh(GW, `s=$(uci add firewall rule); uci set firewall.$s.name='Block: Adopted-AP'; uci set firewall.$s.src_mac='${R2_MAC}'; ${Object.entries(same).map(([k, v]) => `uci set firewall.$s.${k}='${v}'`).join('; ')}; uci commit firewall; fw4 reload >/dev/null 2>&1; true`);
+    expect(await waitFor(() => !viaR1Works(), 20_000, 3000), 'the rule Flux writes stops real traffic').toBe(true);
+    await page.reload();
+    await signIn(page, GW, 'devices');
+    await expect(block(R2_MAC), 'still listed, as blocked').toBeChecked({ timeout: 30_000 });
+    await block(R2_MAC).uncheck({ force: true });
+    await settle();
+    expect(await waitFor(() => rules(R2_MAC) === '' && viaR1Works(), 40_000, 3000), 'unblocked: traffic flows again').toBe(true);
+    await expect(row(R2_MAC), 'and it is no longer listed').toHaveCount(0, { timeout: 30_000 });
+  } finally {
+    if (sh(GW, 'uci export firewall') !== start) {
+      console.log('F3b: putting the firewall back');
+      restoreFirewall(GW, start);
+    }
+  }
+  expect(sh(GW, 'uci export firewall'), 'firewall byte-exact').toBe(start);
+  expect(uciChanges(GW)).toBe('');
 });

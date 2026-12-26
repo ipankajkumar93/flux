@@ -1,0 +1,6 @@
+#!/bin/sh
+# The router lost power while Flux was still checking restored settings: check them again after boot
+# (loopback always comes up, whatever the network settings are). See /usr/libexec/flux/mesh-guard.
+[ "$ACTION" = ifup ] && [ "$INTERFACE" = loopback ] && [ -e /etc/flux/restore-guard/armed ] || exit 0
+[ -x /usr/libexec/flux/mesh-guard ] && /usr/libexec/flux/mesh-guard watch </dev/null >/dev/null 2>&1 &
+exit 0

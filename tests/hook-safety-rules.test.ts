@@ -2,7 +2,6 @@
 // (user choice 2026-12-23); a mention of one as data returns no decision at all.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-// @ts-expect-error plain ESM module without types
 import { decideCommand, isDestructiveRouterCommand as d } from '../.claude/hooks/safety-rules.mjs';
 
 const ASK = [

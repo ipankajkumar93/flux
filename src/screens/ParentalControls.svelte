@@ -10,44 +10,49 @@
   import ParentalBandwidth from '../components/parental/ParentalBandwidth.svelte';
   import ParentalPeople from '../components/parental/ParentalPeople.svelte';
   import ParentalOnGateway from '../components/ParentalOnGateway.svelte';
-  import { monitoredDhcpOff, parentalChangeAllowed } from '../lib/meshMembership';
-  import { getClients, type Client } from '../lib/net';
-  import { loadDevices, setBlocked, type DeviceRow } from '../lib/devices';
-  import { collectFleetSnapshot, type FleetBeaconNode, type FleetDeviceRow } from '../lib/fleet';
-  import { pauseDevice, scheduleDevice, clearDevice } from '../lib/parental';
-  import { saveBandwidthLimit, removeBandwidthLimit } from '../lib/bandwidth';
+  import ParentalLocked from '../components/parental/ParentalLocked.svelte';
+  import ParentalPlace from '../components/parental/ParentalPlace.svelte';
+  import { monitoredDhcpOff } from '../lib/meshMembership';
+  import type { Client } from '../lib/net';
   import { targetOwner, type ControlTarget } from '../lib/controlPlacement';
   import {
-    changeLimits,
     clientForOwner,
     deviceGate,
     deviceTarget,
     limitsAt,
-    loadFleetControls,
     mergedLimits,
     ownersOf,
     removeDeviceLimits,
-    type DeviceLimits,
-    type FleetControls
+    type DeviceLimits
   } from '../lib/fleetControls';
   import {
     bwDraftFrom,
     bwKey,
-    bwSaveCheck,
     parentalDraftFrom,
     parentalKey,
-    parentalPlan,
     type BwDraft,
     type ParentalDraft
   } from '../lib/deviceDrawer';
   import {
+    bandwidthStep,
+    pauseStep,
+    removeBandwidthStep,
+    removeParentalStep,
+    resumeStep,
+    runLimitStep,
+    scheduleStep,
+    toggleBlockStep,
+    type LimitStep
+  } from '../lib/limitChanges';
+  import {
     clientForTarget,
+    EMPTY_PARENTAL_DATA,
     filterClients,
-    mergeKnownClients,
+    loadParentalData,
+    PARENTAL_LUCI_ROWS,
     sortClients,
-    toClient
+    type ParentalData
   } from '../lib/parentalView';
-  import type { UbusClient } from '../lib/ubus';
   import { beaconAuthStates } from '../lib/beaconSession';
   import { nodeNameOf } from '../lib/nodeNames';
   import { signInNodeOrOpenManage } from '../lib/nodeSignIn';
@@ -58,13 +63,7 @@
   const SELF: ControlTarget = { kind: 'self' };
 
   let clients = $state<Client[]>([]);
-  let controls = $state<FleetControls>({});
-  let selfIp = $state('');
-  let devByMac = $state<Record<string, DeviceRow | FleetDeviceRow>>({});
-  let apByMac = $state<Record<string, string>>({});
-  let apIpByMac = $state<Record<string, string>>({});
-  let fleetBeacons = $state<FleetBeaconNode[]>([]);
-  let fleetSelf = $state<{ ip?: string; role?: string; mode?: string; controllerIp?: string }>({});
+  let data = $state<ParentalData>(EMPTY_PARENTAL_DATA);
   let loading = $state(true);
   let error = $state('');
   let busy = $state(false);
@@ -87,22 +86,8 @@
     applySelect(r.match);
   }
 
-  /** Re-reads devices and every router's limits; throws when this router's own limits are unreadable. */
   async function reload() {
-    const snap = await collectFleetSnapshot().catch(() => null);
-    const [cList, devs] = snap
-      ? [snap.devices.filter((d) => d.online).map(toClient), snap.devices]
-      : await Promise.all([getClients().catch(() => [] as Client[]), loadDevices().catch(() => [] as DeviceRow[])]);
-    selfIp = snap?.gatewayIp ?? '';
-    controls = await loadFleetControls(selfIp, snap?.beacons ?? []);
-    devByMac = Object.fromEntries(devs.map((d) => [d.mac.toUpperCase(), d]));
-    fleetBeacons = snap?.beacons ?? [];
-    fleetSelf = snap
-      ? { ip: snap.gatewayIp, role: snap.meshRole, mode: snap.meshMode, controllerIp: snap.controllerIp }
-      : {};
-    apByMac = snap ? Object.fromEntries(snap.devices.map((d) => [d.mac.toUpperCase(), d.apName])) : {};
-    apIpByMac = snap ? Object.fromEntries(snap.devices.map((d) => [d.mac.toUpperCase(), d.apIp])) : {};
-    clients = mergeKnownClients(cList, controls, devByMac);
+    ({ data, clients } = await loadParentalData());
   }
 
   async function loadAll() {
@@ -149,7 +134,7 @@
   /** Limits on the router that owns this device's limits. */
   function limitsFor(mac: string): DeviceLimits {
     const m = mac.toUpperCase();
-    return limitsAt(controls, targetOwner(deviceTarget(m, controls, devByMac[m], selfIp), selfIp), mac);
+    return limitsAt(data.controls, targetOwner(deviceTarget(m, data.controls, data.devByMac[m], data.selfIp), data.selfIp), mac);
   }
   function syncDrafts(mac: string) {
     const l = limitsFor(mac);
@@ -170,26 +155,26 @@
   }
   const sel = $derived(clients.find((c) => c.id === selId) || null);
   const selMac = $derived(sel ? sel.mac.toUpperCase() : '');
-  const selTarget = $derived(selMac ? deviceTarget(selMac, controls, devByMac[selMac], selfIp) : SELF);
-  const selOwner = $derived(targetOwner(selTarget, selfIp));
-  const selLimits = $derived(limitsAt(controls, selOwner, selMac));
+  const selTarget = $derived(selMac ? deviceTarget(selMac, data.controls, data.devByMac[selMac], data.selfIp) : SELF);
+  const selOwner = $derived(targetOwner(selTarget, data.selfIp));
+  const selLimits = $derived(limitsAt(data.controls, selOwner, selMac));
   const selRule = $derived(selLimits.parental);
   const selBw = $derived(selLimits.bw ?? null);
   const selGate = $derived(
-    deviceGate(selTarget, { nodes: fleetBeacons, auth: $beaconAuthStates, nameOf: $nodeNameOf })
+    deviceGate(selTarget, { nodes: data.beacons, auth: $beaconAuthStates, nameOf: $nodeNameOf })
   );
-  const selOwnerName = $derived($nodeNameOf(selOwner, fleetBeacons.find((b) => b.ip === selOwner)?.name || selOwner));
+  const nameOf = $derived((ip: string) => $nodeNameOf(ip, data.beacons.find((b) => b.ip === ip)?.name || ip));
+  const selOwnerName = $derived(nameOf(selOwner));
   // Limits on a router that no longer forwards this device (it moved): they do nothing there now.
-  const strayOwners = $derived(selMac ? ownersOf(controls, selMac).filter((o) => o !== selOwner) : []);
-  const signInIp = $derived(selGate.ok ? '' : (selGate.signInIp ?? ''));
+  const strayOwners = $derived(selMac ? ownersOf(data.controls, selMac).filter((o) => o !== selOwner) : []);
   const canEdit = $derived(!$session.readOnly && selGate.ok);
   // Routers this page cannot read: devices they route themselves, and limits kept on them, are missing.
-  const lockedNodes = $derived(fleetBeacons.filter((b) => b.reachable && !$beaconAuthStates[b.ip]?.authenticated));
+  const lockedNodes = $derived(data.beacons.filter((b) => b.reachable && !$beaconAuthStates[b.ip]?.authenticated));
   const schedDirty = $derived(Boolean(sel && pOrig && parentalKey(pd) !== pOrig));
   const bwDirty = $derived(Boolean(sel && bwOrig && bwKey(bw) !== bwOrig));
 
   const mergedByMac = $derived(
-    Object.fromEntries(clients.map((c) => [c.mac.toUpperCase(), mergedLimits(controls, c.mac)]))
+    Object.fromEntries(clients.map((c) => [c.mac.toUpperCase(), mergedLimits(data.controls, c.mac)]))
   );
   const filteredClients = $derived(filterClients(sortClients(clients, mergedByMac), devQuery));
 
@@ -199,117 +184,23 @@
   }
 
   /** One change on the router that owns the device's limits; success only once it is re-read there. */
-  async function runChange(
-    change: (client: UbusClient) => Promise<void>,
-    applied: (l: DeviceLimits) => boolean,
-    okMsg: string,
-    failMsg: string
-  ): Promise<boolean> {
+  async function runChange(step: LimitStep): Promise<boolean> {
     if (!sel || !selGate.ok) return false;
-    busy = true;
-    try {
-      await changeLimits(selTarget, selfIp, selMac, change, applied);
-      toast(okMsg);
-      return true;
-    } catch (e) {
-      toast(e instanceof Error && e.message ? `${failMsg}: ${e.message}` : failMsg, 'error');
-      return false;
-    } finally {
+    const done = async () => {
       notifyOtherScreens();
       await refresh();
       busy = false;
-    }
+    };
+    return runLimitStep(step, { target: selTarget, selfIp: data.selfIp, mac: selMac }, { start: () => (busy = true), done });
   }
-
-  function pause() {
-    if ($monitoredDhcpOff) return;
-    if (!sel) return;
-    const { name } = sel;
-    const ids = selRule?.pauseIds ?? [];
-    void runChange(
-      (c) => pauseDevice(selMac, name, ids, c),
-      (l) => Boolean(l.parental?.paused),
-      `Paused ${name}`,
-      'Could not pause'
-    );
-  }
-  function resume() {
-    const ids = selRule?.pauseIds;
-    if (!ids?.length) return;
-    void runChange(
-      (c) => clearDevice(ids, c),
-      (l) => !l.parental?.paused,
-      'Resumed',
-      'Could not resume'
-    );
-  }
-  function toggleBlock() {
-    if (!sel) return;
-    const { name } = sel;
-    const next = !selLimits.blocked;
-    if (!parentalChangeAllowed($monitoredDhcpOff, next)) return;
-    const blockId = selLimits.blockId;
-    void runChange(
-      (c) => setBlocked(selMac, name, next, blockId, c),
-      (l) => l.blocked === next,
-      next ? `${name} blocked` : `${name} unblocked`,
-      'Could not change block state'
-    );
-  }
-  async function saveSchedule(): Promise<boolean> {
-    if (!sel || !parentalChangeAllowed($monitoredDhcpOff, pd.enabled)) return false;
-    const { name } = sel;
-    const plan = parentalPlan(pd, selRule ?? null, 'From and To times must be different.');
-    if (plan.kind === 'error') {
-      toast(plan.error, 'error');
-      return false;
-    }
-    if (plan.kind === 'schedule') {
-      const ids = selRule?.scheduleIds ?? [];
-      return runChange(
-        (c) => scheduleDevice(selMac, name, plan.days, plan.from, plan.to, ids, c),
-        (l) => Boolean(l.parental?.scheduled),
-        'Schedule saved',
-        'Could not save the schedule'
-      );
-    }
-    if (plan.kind === 'clear') {
-      return runChange(
-        (c) => clearDevice(plan.ids, c),
-        (l) => !l.parental?.scheduled,
-        'Parental schedule turned off',
-        'Could not turn off the schedule'
-      );
-    }
-    return true;
-  }
-
-  async function saveBandwidth(): Promise<boolean> {
-    if (!sel || !parentalChangeAllowed($monitoredDhcpOff, bw.enabled)) return false;
-    // Same rule as the Device Inspector: a download limit is keyed on the static reservation only (C-66).
-    const chk = bwSaveCheck(bw, { mac: selMac, name: sel.name, reservedIp: devByMac[selMac]?.reservedIp ?? null });
-    if (!chk.ok) {
-      toast(chk.error, 'error');
-      return false;
-    }
-    const { limit } = chk;
-    return runChange(
-      (c) => saveBandwidthLimit(limit, c),
-      (l) => Boolean(l.bw) && l.bw?.enabled === limit.enabled,
-      limit.enabled ? `Bandwidth limit saved for ${sel.name}` : `Bandwidth limit paused for ${sel.name}`,
-      'Could not apply bandwidth limit'
-    );
-  }
-
-  function removeBw() {
-    if (!sel || !selBw) return;
-    void runChange(
-      (c) => removeBandwidthLimit(selMac, c),
-      (l) => !l.bw,
-      `Bandwidth limit removed for ${sel.name}`,
-      'Could not remove bandwidth limit'
-    );
-  }
+  const dev = $derived({ mac: selMac, name: sel?.name ?? '', reservedIp: data.devByMac[selMac]?.reservedIp ?? null });
+  const pause = () => void runChange(pauseStep(dev, selLimits, $monitoredDhcpOff));
+  const resume = () => void runChange(resumeStep(dev, selLimits));
+  const toggleBlock = () => void runChange(toggleBlockStep(dev, selLimits, $monitoredDhcpOff));
+  const saveSchedule = () => runChange(scheduleStep(dev, selLimits, pd, $monitoredDhcpOff));
+  const saveBandwidth = () => runChange(bandwidthStep(dev, bw, $monitoredDhcpOff));
+  const removeBw = () => void runChange(removeBandwidthStep(dev, selLimits));
+  const removeLimits = () => void runChange(removeParentalStep(selLimits));
 
   const parentalGuard: UnsavedGuard = {
     label: 'Parental Controls & Bandwidth',
@@ -325,16 +216,6 @@
     }
   };
   onDestroy(registerUnsavedGuard(parentalGuard));
-  function removeLimits() {
-    const ids = selRule?.ids;
-    if (!ids) return;
-    void runChange(
-      (c) => clearDevice(ids, c),
-      (l) => !l.parental?.ids.length,
-      'Limits removed',
-      'Could not remove limits'
-    );
-  }
 
   /** Clears limits left on a router that no longer forwards this device. */
   async function removeStray(owner: string) {
@@ -342,10 +223,10 @@
     const mac = selMac;
     busy = true;
     try {
-      await removeDeviceLimits(mac, limitsAt(controls, owner, mac), clientForOwner(owner, selfIp));
+      await removeDeviceLimits(mac, limitsAt(data.controls, owner, mac), clientForOwner(owner, data.selfIp));
       notifyOtherScreens();
       await refresh();
-      const left = ownersOf(controls, mac).includes(owner);
+      const left = ownersOf(data.controls, mac).includes(owner);
       toast(left ? 'Some leftover limits could not be removed' : 'Leftover limits removed', left ? 'error' : 'success');
     } catch (e) {
       toast((e instanceof Error && e.message) || 'Could not remove leftover limits', 'error');
@@ -371,7 +252,7 @@
   <ParentalOnGateway />
 {/if}
 
-<div class="seg" use:tabStrip role="tablist" aria-label={tr('parentalControls.modeTabs', 'Parental controls view')} style="margin-bottom:16px">
+<div class="seg u-mb-16" use:tabStrip role="tablist" aria-label={tr('parentalControls.modeTabs', 'Parental data.controls view')}>
   <button
     type="button"
     role="tab"
@@ -400,37 +281,26 @@
   />
 {:else if loading}
   <div class="panel">
-    <div class="panel-b" style="display:grid;gap:12px"><div class="skel" style="height:120px"></div></div>
+    <div class="panel-b u-grid u-gap-12"><div class="skel u-h-120"></div></div>
   </div>
 {:else if error}
   <div class="panel">
-    <div class="panel-b" style="text-align:center;padding:40px">
-      <p style="color:var(--crit-text);margin:0 0 14px">{error}</p>
+    <div class="panel-b u-text-center u-p-40">
+      <p class="u-c-crit-text u-m-0-0-14">{error}</p>
       <button class="btn primary" onclick={loadAll}>{tr('common.retry', 'Retry')}</button>
     </div>
   </div>
 {:else}
-  {#each lockedNodes as n (n.ip)}
-    <div class="pc-note warn" role="status" style="margin:0 0 14px">
-      <span>
-        {tr('parentalControls.notSignedInTo', 'Not signed in to')} <b>{$nodeNameOf(n.ip, n.name)}</b>{tr('parentalControls.devicesThatGetTheirOwn', '. Devices that get their own network from it, and limits kept on it, are not shown until you sign in.')}
-      </span>
-      {#if !$session.readOnly}
-        <button class="btn sm" type="button" onclick={() => signIn(n.ip)} disabled={busy}>
-          {tr('parentalControls.signInTo2', 'Sign in to {v}', { v: $nodeNameOf(n.ip, n.name) })}
-        </button>
-      {/if}
-    </div>
-  {/each}
+  <ParentalLocked nodes={lockedNodes} {busy} onSignIn={signIn} />
   <div class="pc-grid">
     <ParentalDeviceList
       {clients}
       filtered={filteredClients}
       {mergedByMac}
-      {apByMac}
-      {apIpByMac}
-      {fleetBeacons}
-      {fleetSelf}
+      apByMac={data.apByMac}
+      apIpByMac={data.apIpByMac}
+      fleetBeacons={data.beacons}
+      fleetSelf={data.self}
       {selId}
       bind:query={devQuery}
       onSelect={select}
@@ -442,10 +312,10 @@
           <ParentalDeviceHead
             {sel}
             merged={mergedByMac[selMac]}
-            apName={apByMac[selMac] || ''}
-            apIp={apIpByMac[selMac]}
-            {fleetBeacons}
-            {fleetSelf}
+            apName={data.apByMac[selMac] || ''}
+            apIp={data.apIpByMac[selMac]}
+            fleetBeacons={data.beacons}
+            fleetSelf={data.self}
             paused={Boolean(selRule?.paused)}
             blocked={selLimits.blocked}
             {busy}
@@ -455,38 +325,16 @@
             onToggleBlock={toggleBlock}
           />
 
-          {#if !selGate.ok}
-            <div class="pc-note warn" role="status">
-              <span>{selGate.reason}</span>
-              {#if signInIp && !$session.readOnly}
-                <button class="btn sm" type="button" onclick={() => signIn(signInIp)} disabled={busy}>
-                  {tr('parentalControls.signInTo', 'Sign in to {selOwnerName}', { selOwnerName })}
-                </button>
-              {/if}
-            </div>
-          {:else if selTarget.kind === 'node'}
-            <p class="pc-note" role="note">
-              <span>
-                {tr('parentalControls.limitsForThisDeviceAre', 'Limits for this device are kept on')} <b>{selOwnerName}</b>{tr('parentalControls.thatRouterGivesItIts', ': that router gives it its own network, so the Gateway cannot tell it apart from other devices there.')}
-              </span>
-            </p>
-          {/if}
-          {#each strayOwners as owner (owner)}
-            {@const ownerName = $nodeNameOf(owner, fleetBeacons.find((b) => b.ip === owner)?.name || owner)}
-            <div class="pc-note" role="status">
-              <span>
-                {tr('parentalControls.thisDeviceAlsoHasLimits', 'This device also has limits on')} <b>{ownerName}</b> {tr('parentalControls.thatNoLongerApplyBecause', 'that no longer apply, because it now connects through {selOwnerName}.', { selOwnerName: selTarget.kind ===
-                'self'
-                  ? 'this router'
-                  : selOwnerName })}
-              </span>
-              {#if !$session.readOnly}
-                <button class="btn sm" type="button" onclick={() => removeStray(owner)} disabled={busy}>
-                  {tr('parentalControls.removeThem', 'Remove them')}
-                </button>
-              {/if}
-            </div>
-          {/each}
+          <ParentalPlace
+            gate={selGate}
+            onNode={selTarget.kind === 'node'}
+            self={selTarget.kind === 'self'}
+            ownerName={selOwnerName}
+            strays={strayOwners.map((ip) => ({ ip, name: nameOf(ip) }))}
+            {busy}
+            onSignIn={signIn}
+            onRemoveStray={removeStray}
+          />
 
           <ParentalSchedule
             bind:draft={pd}
@@ -500,7 +348,7 @@
           <ParentalBandwidth
             bind:draft={bw}
             hasRule={Boolean(selBw)}
-            flowOffloading={Boolean(controls[selOwner]?.flowOffloading)}
+            flowOffloading={Boolean(data.controls[selOwner]?.flowOffloading)}
             {busy}
             {canEdit}
             dirty={bwDirty}
@@ -514,31 +362,7 @@
     </div>
   </div>
 
-  <LuciMap
-    maxWidth="960px"
-    rows={[
-      {
-        what: 'Pause/resume/block internet & blocked days/hours schedules per device MAC (rules named "Parental…" / "Block:")',
-        luci: 'Network → Firewall → Traffic Rules',
-        config: '/etc/config/firewall'
-      },
-      {
-        what: 'People groups, timed pause, and bedtime schedules (table inet flux forward hook, priority filter - 1)',
-        luci: 'Status → Firewall (inet flux chain forward)',
-        config: '/etc/config/flux · /etc/config/firewall (flux_fw)'
-      },
-      {
-        what: 'Per-device Download / Upload Mbps bandwidth limits (nftables fw4 include)',
-        luci: 'Status → Firewall (inet flux chain forward)',
-        config: '/etc/config/flux · /etc/config/firewall (flux_fw)'
-      },
-      {
-        what: 'Devices on a Monitored AP that runs its own network: the same rules, kept on that AP',
-        luci: "That AP's LuCI → Network → Firewall → Traffic Rules",
-        config: '/etc/config/firewall on that AP'
-      }
-    ]}
-  />
+  <LuciMap maxWidth="960px" rows={PARENTAL_LUCI_ROWS} />
 {/if}
 
 <style>
@@ -553,22 +377,6 @@
       grid-template-columns: minmax(0, 1fr);
       gap: 8px;
     }
-  }
-  .pc-note {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    flex-wrap: wrap;
-    margin: 12px 0 0;
-    padding: 10px 12px;
-    border: 1px solid var(--line-soft);
-    border-radius: 10px;
-    background: var(--panel-2);
-    font-size: 13px;
-  }
-  .pc-note.warn {
-    border-color: var(--warn);
   }
   /* Shared by the list, header, schedule and bandwidth parts (src/components/parental/). */
   :global(.pc-grid .pc-disabled) {

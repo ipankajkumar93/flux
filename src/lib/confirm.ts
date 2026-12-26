@@ -5,7 +5,7 @@
 import { tr } from './i18n';
 import { TIMEOUT_MS } from './defaults';
 import { writable } from 'svelte/store';
-import { defaultUbusClient, ROLLBACK_MARGIN_S, type UbusClient } from './ubus';
+import { defaultUbusClient, ROLLBACK_MARGIN_S, settleHandoff, type UbusClient } from './ubus';
 import { isIpv4 } from './validate';
 import { toast } from './toast';
 import { MOCK_ENABLED } from './mockUbus';
@@ -341,6 +341,7 @@ async function keepRun(runId: number) {
       await clearRestoredStaging(client, configs);
       toast(tr('confirm.yourChangesWereNotKept', 'Your changes were not kept: the confirmation window ran out and the router restored the previous settings.'), 'warning', 6000);
       revert?.();
+      if (client === defaultUbusClient) void settleHandoff(false);
       return;
     }
     // Still pending on the router: keep the dialog (and its countdown) open so the user can
@@ -349,6 +350,7 @@ async function keepRun(runId: number) {
     toast.error(errorText(e, tr('confirm.couldNotConfirmConfigurationChanges', 'Could not confirm configuration changes with the router. Try Keep again or Revert.')));
     return;
   }
+  if (client === defaultUbusClient) void settleHandoff(true);
   void historyRecord(client, currentLabel || undefined);
   // HW-30: a kept Wi-Fi change can leave an AP next to a Wi-Fi uplink off the air; watch it.
   void reviveDarkAps(client, configs);
@@ -373,8 +375,10 @@ async function doRevert(runId = activeRunId) {
   onKeepCb = null;
   onRevertCb = null;
   resetToIdle('rolled-back');
+  let reverted = false;
   try {
     await client.uciRollback();
+    reverted = true;
   } catch {
     /* router auto-reverts on its own timer */
   }
@@ -384,6 +388,7 @@ async function doRevert(runId = activeRunId) {
   // HW-30: … and an AP next to a Wi-Fi uplink off the air.
   void reviveDarkAps(client, configs);
   cb?.();
+  if (client === defaultUbusClient) void settleHandoff(reverted);
 }
 
 /** URL of this page at a new origin; the session rides in the fragment (see handoff.ts), never the query. */
@@ -428,7 +433,13 @@ export class RollbackPendingError extends Error {
 }
 
 export async function applyWithVerifiedConfirm(
-  opts: { client?: UbusClient; configs?: string[]; timeout?: number } = {}
+  opts: {
+    client?: UbusClient;
+    configs?: string[];
+    timeout?: number;
+    /** Extra work or a check that belongs to the change, before it is confirmed; when it throws, the change is undone. */
+    beforeVerify?: () => Promise<void>;
+  } = {}
 ): Promise<void> {
   const client = opts.client ?? defaultUbusClient;
   const timeout = Math.max(30, Math.trunc(opts.timeout ?? 90));
@@ -443,6 +454,12 @@ export async function applyWithVerifiedConfirm(
     void reviveDarkAps(client, configs);
   };
 
+  try {
+    await opts.beforeVerify?.();
+  } catch (e) {
+    await undo();
+    throw e;
+  }
   await sleep(VERIFY_TIMING.settleMs);
   const deadline = Date.now() + VERIFY_TIMING.budgetMs;
   let okStreak = 0;

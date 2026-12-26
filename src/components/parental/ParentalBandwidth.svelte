@@ -39,30 +39,28 @@
 
   <div class="pc-bw-grid" class:pc-disabled={!draft.enabled} aria-disabled={!draft.enabled}>
     <div>
-      <label class="hint" for="pc-bw-down" style="display:block;margin-bottom:5px">{tr('common.downloadMbps', 'Download (Mbps)')}</label>
+      <label class="hint u-block u-mb-5" for="pc-bw-down">{tr('common.downloadMbps', 'Download (Mbps)')}</label>
       <input
         id="pc-bw-down"
         type="number"
         min="0.1"
         step="0.5"
-        class="mono"
+        class="mono u-w-100p"
         bind:value={draft.down}
         placeholder={tr('parentalBandwidth.noLimit', 'No limit')}
-        style="width:100%"
         disabled={off}
       />
     </div>
     <div>
-      <label class="hint" for="pc-bw-up" style="display:block;margin-bottom:5px">{tr('common.uploadMbps', 'Upload (Mbps)')}</label>
+      <label class="hint u-block u-mb-5" for="pc-bw-up">{tr('common.uploadMbps', 'Upload (Mbps)')}</label>
       <input
         id="pc-bw-up"
         type="number"
         min="0.1"
         step="0.5"
-        class="mono"
+        class="mono u-w-100p"
         bind:value={draft.up}
         placeholder={tr('parentalBandwidth.noLimit', 'No limit')}
-        style="width:100%"
         disabled={off}
       />
     </div>
@@ -75,11 +73,10 @@
   </p>
 
   {#if !$session.readOnly}
-    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px">
+    <div class="u-flex u-justify-flex-end u-gap-8 u-mt-12">
       {#if hasRule}
         <button
-          class="btn sm"
-          style="min-width:auto;padding:0 14px"
+          class="btn sm u-min-w-auto u-p-0-14"
           type="button"
           onclick={onRemove}
           disabled={busy || !canEdit}
@@ -88,8 +85,7 @@
         </button>
       {/if}
       <button
-        class="btn sm primary"
-        style="min-width:auto;padding:0 16px"
+        class="btn sm primary u-min-w-auto u-p-0-16"
         type="button"
         onclick={onSave}
         disabled={busy || !canEdit || !dirty || (locked && draft.enabled)}

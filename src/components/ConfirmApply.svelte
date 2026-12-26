@@ -5,9 +5,9 @@
   import { confirmState, keepChanges, revertChanges } from '../lib/confirm';
   import { t } from '../lib/i18n';
 
-  $: pct = $confirmState.totalSeconds > 0
+  let pct = $derived($confirmState.totalSeconds > 0
     ? Math.max(0, Math.min(100, ($confirmState.seconds / $confirmState.totalSeconds) * 100))
-    : 0;
+    : 0);
 
   // Move keyboard focus into the dialog when it opens (the page behind it is inert).
   function focusOnOpen(node: HTMLElement) {
@@ -47,11 +47,11 @@
       </div>
       <div class="cd-bar"><i style="width:{pct}%"></i></div>
       <div class="row">
-        <button class="btn" on:click={revertChanges} disabled={$confirmState.probing}>{t('confirm.revertNow')}</button>
+        <button class="btn" onclick={revertChanges} disabled={$confirmState.probing}>{t('confirm.revertNow')}</button>
         {#if $confirmState.newUrl}
-          <a class="btn primary" style="text-decoration:none" href={$confirmState.newUrl}>{tr('confirmApply.open', 'Open {newOrigin}', { newOrigin: $confirmState.newOrigin })}</a>
+          <a class="btn primary u-text-decoration-none" href={$confirmState.newUrl}>{tr('confirmApply.open', 'Open {newOrigin}', { newOrigin: $confirmState.newOrigin })}</a>
         {:else}
-          <button class="btn primary" on:click={keepChanges} disabled={$confirmState.probing}>
+          <button class="btn primary" onclick={keepChanges} disabled={$confirmState.probing}>
             {$confirmState.probing ? t('confirm.probing') : t('confirm.keep')}
           </button>
         {/if}

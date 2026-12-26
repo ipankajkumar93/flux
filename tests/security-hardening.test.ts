@@ -1,18 +1,17 @@
 // Regression tests for the Dec 2026 security / anti-lockout hardening pass:
-// FM4P sync-key join codes, verified rollback confirm, HTTPS redirect precheck + session hand-off,
+// join codes with a one-time key, verified rollback confirm, HTTPS redirect precheck + session hand-off,
 // opt-in public IP lookup, detect-only clock check, per-beacon HTTP opt-in, ACL scope, rpcd helpers.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  generateSyncKey,
-  isValidSyncKey,
-  joinSecretKind,
-  normalizeSyncKey,
-  SYNC_KEY_ALPHABET,
-  unwrapJoinCodeEnvelope,
-  wrapJoinCodeFm4,
-  wrapJoinCodeWithGatewayPw
+  addPasswordToJoinCode,
+  generateJoinKey,
+  isValidJoinKey,
+  JOIN_KEY_ALPHABET,
+  normalizeJoinKey,
+  randomHex,
+  unwrapJoinCode
 } from '../src/lib/meshCrypto';
 import {
   applyWithVerifiedConfirm,
@@ -51,65 +50,67 @@ import { readSource } from './helpers/source';
 const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
 function applies(calls: { object: string; method: string; params: Record<string, unknown> }[]) {
-  return calls.filter((c) => c.object === 'uci' && (c.method === 'apply' || c.method === 'confirm' || c.method === 'rollback'));
+  return calls.filter(
+    (c) => c.object === 'uci' && (c.method === 'apply' || c.method === 'confirm' || c.method === 'rollback')
+  );
 }
 
-// ---------------------------------------------------------------- 1. FM4P join codes
+// ---------------------------------------------------------------- 1. join codes
 /** The `code` of a thrown ubus/Flux error, if any. */
 const errCode = (e: unknown): unknown => (e as { code?: unknown } | null)?.code;
 
-test('FM4P: sync key format, round trip with PIN inside, wrong key / PIN-only / expiry rejected, FM3P legacy still decodes', () => {
-  const key = generateSyncKey();
+test('one-time key: format, random, forgiving input; a code with password needs the same key', () => {
+  const key = generateJoinKey();
   assert.match(key, /^[A-Z0-9]{4}(-[A-Z0-9]{4}){4}$/);
-  for (const ch of key.replace(/-/g, '')) assert.ok(SYNC_KEY_ALPHABET.includes(ch), `bad char ${ch}`);
+  for (const ch of key.replace(/-/g, '')) assert.ok(JOIN_KEY_ALPHABET.includes(ch), `bad char ${ch}`);
   assert.ok(!/[01OIL]/.test(key), 'no ambiguous characters');
-  assert.notEqual(generateSyncKey(), key, 'keys are random');
-  assert.equal(isValidSyncKey(key.toLowerCase().replace(/-/g, ' ')), true, 'case/separators ignored');
-  assert.equal(normalizeSyncKey('K7QM-2XPA-9RTD-4WNB-HC3O'), '', 'O is not in the alphabet');
-  assert.equal(isValidSyncKey('12345678'), false);
+  assert.notEqual(generateJoinKey(), key, 'keys are random');
+  assert.equal(isValidJoinKey(key.toLowerCase().replace(/-/g, ' ')), true, 'case/separators ignored');
+  assert.equal(normalizeJoinKey('K7QM-2XPA-9RTD-4WNB-HC3O'), '', 'O is not in the alphabet');
+  assert.equal(isValidJoinKey('12345678'), false);
 
   const now = 1_800_000_000;
-  const code = wrapJoinCodeFm4('FM3.innercode', '48291037', 'GwSecret!9', key, now);
-  assert.ok(code.startsWith('FM4P.'));
-  assert.equal(joinSecretKind(code), 'sync_key');
-  assert.equal(joinSecretKind('FM3.abc'), 'pin');
-  assert.ok(!code.includes('GwSecret') && !code.includes('48291037') && !code.includes('innercode'), 'nothing in clear text');
-
-  const ok = unwrapJoinCodeEnvelope(code, key.toLowerCase(), now + 30);
-  assert.deepEqual(ok, { ok: true, joinCode: 'FM3.innercode', pin: '48291037', gwPassword: 'GwSecret!9' });
-
-  // The 8-digit PIN alone (what an attacker could brute-force) is useless against FM4P.
-  assert.equal(unwrapJoinCodeEnvelope(code, '48291037', now).ok, false);
-  const other = generateSyncKey();
-  const wrong = unwrapJoinCodeEnvelope(code, other, now);
-  assert.equal(wrong.ok, false);
-  assert.match(wrong.message ?? '', /Wrong sync key/);
-  assert.match(unwrapJoinCodeEnvelope(code, key, now + 601).message ?? '', /expired/);
-  assert.match(unwrapJoinCodeEnvelope(code, key, now - 125).message ?? '', /future/);
-
-  // Tamper detection
-  const tampered = 'FM4P.' + Buffer.from(JSON.stringify({ salt: 'aa', ct: 'bb', tag: 'cc' })).toString('base64');
-  assert.equal(unwrapJoinCodeEnvelope(tampered, key, now).ok, false);
-
-  // wrapJoinCodeFm4 refuses to build an incomplete envelope
-  assert.throws(() => wrapJoinCodeFm4('FM3.x', '48291037', 'pw', 'not-a-key', now));
-  assert.throws(() => wrapJoinCodeFm4('FM3.x', '123', 'pw', key, now));
-
-  // Legacy FM3P (PIN-keyed) codes from older Gateways still decode with the PIN
-  const legacy = unwrapJoinCodeEnvelope(wrapJoinCodeWithGatewayPw('FM3.old', '48291037', 'OldPw!1'), '48291037');
-  assert.deepEqual(legacy, { ok: true, joinCode: 'FM3.old', pin: '48291037', gwPassword: 'OldPw!1' });
+  const code = addPasswordToJoinCode('FM5.innercode', key, 'GwSecret!9', now);
+  assert.ok(code.startsWith('FM5P.') && !code.includes('GwSecret') && !code.includes('innercode'));
+  assert.deepEqual(unwrapJoinCode(code, key.toLowerCase(), now + 30), {
+    ok: true,
+    joinCode: 'FM5.innercode',
+    gwPassword: 'GwSecret!9'
+  });
+  assert.match(unwrapJoinCode(code, generateJoinKey(), now).message ?? '', /Wrong one-time key/);
+  assert.match(unwrapJoinCode(code, key, now + 601).message ?? '', /expired/);
+  assert.match(unwrapJoinCode(code, key, now - 125).message ?? '', /future/);
+  const tampered = 'FM5P.' + Buffer.from(JSON.stringify({ salt: 'aa', ct: 'bb', tag: 'cc' })).toString('base64');
+  assert.equal(unwrapJoinCode(tampered, key, now).ok, false);
+  assert.throws(() => addPasswordToJoinCode('FM5.x', 'not-a-key', 'pw', now));
+  // PIN-keyed formats could be opened by trying all PINs: refused, whatever is typed (S-14, S-15).
+  for (const old of ['FM3.a', 'FM3P.a', 'FM4P.a'])
+    assert.match(unwrapJoinCode(old, key, now).message ?? '', /older Flux version/);
 });
 
-test('Beacons screen builds FM4P (not FM3P) codes and sends the PIN from inside the envelope', () => {
+test('without a random source nothing is made (S-17)', () => {
+  const real = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+  Object.defineProperty(globalThis, 'crypto', { value: undefined, configurable: true });
+  try {
+    assert.throws(() => randomHex(8), /no secure random/);
+    assert.throws(() => generateJoinKey(), /no secure random/);
+  } finally {
+    if (real) Object.defineProperty(globalThis, 'crypto', real);
+  }
+  const mesh = read('openwrt/files-mesh/usr/libexec/rpcd/flux.mesh');
+  assert.doesNotMatch(mesh, /48291037|2654435761|sha256\("" \+ time\(\)\)/, 'no fixed or time-based secrets');
+  assert.doesNotMatch(read('src/lib/meshCrypto.ts'), /Math\.random/);
+});
+
+test('Beacons screen: the password goes into a code only after "Automatically" was picked', () => {
   const src = readSource('src/screens/Beacons.svelte');
-  assert.match(src, /wrapJoinCodeFm4\(/);
-  assert.doesNotMatch(src, /wrapJoinCodeWithGatewayPw\(/);
-  assert.match(src, /pin: unwrapped\.pin \|\| secret/);
-  assert.equal((src.match(/pin: (pinVal|secret)\b/g) || []).length, 0, 'no flux.mesh call may send the raw typed secret as the PIN');
-  // The password is only included after the user explicitly picks "Automatically" (no default).
-  assert.match(src, /let pairMode = \$state<'' \| 'auto' \| 'pin'>\(''\);/);
-  assert.match(src, /let includeAdminPw = \$derived\(pairMode === 'auto'\);/);
-  assert.match(src, /\{#if codesReady\}/, 'no join code is shown before a sign-in choice is made');
+  assert.match(src, /let pairMode = \$state<'' \| 'auto' \| 'plain'>\(''\);/);
+  assert.match(src, /pairMode === 'auto' \? addPasswordToJoinCode\(/);
+  assert.match(
+    src,
+    /\{#if codesReady && \$session\.readOnly\}/,
+    'no join code before a choice is made, and none for read-only users'
+  );
 });
 
 // ---------------------------------------------------------------- 2/3. verified confirm
@@ -117,17 +118,25 @@ test('applyWithVerifiedConfirm confirms only after the router answers, and never
   const router = createMockRouter({ uci: { dhcp: {} } });
   try {
     await applyWithVerifiedConfirm({ configs: ['dhcp'] });
-    assert.deepEqual(applies(router.calls).map((c) => c.method), ['apply', 'confirm']);
+    assert.deepEqual(
+      applies(router.calls).map((c) => c.method),
+      ['apply', 'confirm']
+    );
     assert.deepEqual(applies(router.calls)[0].params, { rollback: true, timeout: 110 });
     const confirmIdx = router.calls.findIndex((c) => c.method === 'confirm');
-    const accessBefore = router.calls.slice(0, confirmIdx).filter((c) => c.object === 'session' && c.method === 'access').length;
+    const accessBefore = router.calls
+      .slice(0, confirmIdx)
+      .filter((c) => c.object === 'session' && c.method === 'access').length;
     assert.ok(accessBefore >= 2, 'two successful probes before confirm');
 
     // Router stops answering: no confirm, best-effort rollback, clear error
     router.calls.length = 0;
     router.handlers['session.access'] = () => ubusError(7);
     await assert.rejects(() => applyWithVerifiedConfirm({ configs: ['dhcp'] }), RollbackPendingError);
-    assert.deepEqual(applies(router.calls).map((c) => c.method), ['apply', 'rollback']);
+    assert.deepEqual(
+      applies(router.calls).map((c) => c.method),
+      ['apply', 'rollback']
+    );
 
     // Rollback timer already expired (confirm -> NO_DATA): reported as rolled back, not success
     delete router.handlers['session.access'];
@@ -148,8 +157,16 @@ test('Config Health fixes no longer confirm blindly: unreachable router -> not c
   });
   try {
     const f: AuditFinding = {
-      id: '192.168.1.1:wan-open-input:wan_zone', ruleId: 'wan-open-input', routerIp: '192.168.1.1', routerName: 'Gateway',
-      routerRole: 'gateway', severity: 'critical', category: 'security', title: 'WAN open', description: '', fixable: true,
+      id: '192.168.1.1:wan-open-input:wan_zone',
+      ruleId: 'wan-open-input',
+      routerIp: '192.168.1.1',
+      routerName: 'Gateway',
+      routerRole: 'gateway',
+      severity: 'critical',
+      category: 'security',
+      title: 'WAN open',
+      description: '',
+      fixable: true,
       meta: { section: 'wan_zone' }
     };
     const res = await applyAuditFixes([f], { gatewayIp: '192.168.1.1', localIp: '192.168.1.1' });
@@ -162,7 +179,10 @@ test('Config Health fixes no longer confirm blindly: unreachable router -> not c
     router.calls.length = 0;
     const ok = await applyAuditFixes([f], { gatewayIp: '192.168.1.1', localIp: '192.168.1.1' });
     assert.equal(ok.applied, 1);
-    assert.deepEqual(applies(router.calls).map((c) => c.method), ['apply', 'confirm']);
+    assert.deepEqual(
+      applies(router.calls).map((c) => c.method),
+      ['apply', 'confirm']
+    );
   } finally {
     router.restore();
   }
@@ -171,14 +191,25 @@ test('Config Health fixes no longer confirm blindly: unreachable router -> not c
 test('beacon clock/country sync now confirms its rollback (previously rpcd silently reverted it)', async () => {
   const router = createMockRouter({
     uci: {
-      system: { '@system[0]': { '.type': 'system', hostname: 'b' }, ntp: { '.type': 'timeserver', enabled: '1', server: [] } },
+      system: {
+        '@system[0]': { '.type': 'system', hostname: 'b' },
+        ntp: { '.type': 'timeserver', enabled: '1', server: [] }
+      },
       wireless: { radio0: { '.type': 'wifi-device', country: 'US' } }
     }
   });
   try {
-    await configureBeaconTimeAndCountry({ gatewayIp: '192.168.1.1', country: 'DE', applyTimezone: false, applyCountry: true });
+    await configureBeaconTimeAndCountry({
+      gatewayIp: '192.168.1.1',
+      country: 'DE',
+      applyTimezone: false,
+      applyCountry: true
+    });
     const seq = applies(router.calls);
-    assert.deepEqual(seq.map((c) => c.method), ['apply', 'confirm']);
+    assert.deepEqual(
+      seq.map((c) => c.method),
+      ['apply', 'confirm']
+    );
     assert.equal(seq[0].params.rollback, true);
     assert.equal(router.uci.wireless.radio0.country, 'DE');
   } finally {
@@ -199,7 +230,11 @@ test('DHCP leases, IPv6, uhttpd default page and non-interactive firewall applie
   try {
     const expectRollbackConfirm = (label: string) => {
       const seq = applies(router.calls);
-      assert.deepEqual(seq.map((c) => c.method), ['apply', 'confirm'], label);
+      assert.deepEqual(
+        seq.map((c) => c.method),
+        ['apply', 'confirm'],
+        label
+      );
       assert.equal(seq[0].params.rollback, true, label);
       router.calls.length = 0;
     };
@@ -214,7 +249,10 @@ test('DHCP leases, IPv6, uhttpd default page and non-interactive firewall applie
 
     // Interactive path: rollback armed, confirm left to the Keep/Revert dialog
     await firewallApply(true, 90);
-    assert.deepEqual(applies(router.calls).map((c) => c.method), ['apply']);
+    assert.deepEqual(
+      applies(router.calls).map((c) => c.method),
+      ['apply']
+    );
   } finally {
     router.restore();
   }
@@ -266,7 +304,15 @@ test('HTTPS redirect precheck and https:// hand-off carry the rpcd session to th
 test('public IP is never fetched automatically; login clock check is detect-only', async () => {
   let fetched = 0;
   const router = createMockRouter({
-    fetchRoutes: [{ match: (u) => u.includes('ipify'), respond: () => { fetched++; return new Response('{"ip":"1.2.3.4"}'); } }],
+    fetchRoutes: [
+      {
+        match: (u) => u.includes('ipify'),
+        respond: () => {
+          fetched++;
+          return new Response('{"ip":"1.2.3.4"}');
+        }
+      }
+    ],
     handlers: {
       'luci.getUnixtime': () => ({ result: Math.floor(Date.now() / 1000) - 3600 }),
       'system.board': () => ({ release: { builddate: '1700000000' } })
@@ -278,7 +324,11 @@ test('public IP is never fetched automatically; login clock check is detect-only
     for (const f of ['src/screens/NetworkMap.svelte', 'src/screens/Wan.svelte']) {
       const src = readSource(f);
       assert.match(src, /on:?click=\{lookupPublicIp\}/, f);
-      assert.equal((src.match(/getPublicIp\(\)/g) || []).length, 1, `${f}: only the button handler may call getPublicIp`);
+      assert.equal(
+        (src.match(/getPublicIp\(\)/g) || []).length,
+        1,
+        `${f}: only the button handler may call getPublicIp`
+      );
     }
 
     const res = await ensureRouterClockSynced({ detectOnly: true });
@@ -299,13 +349,24 @@ test('beacon client sends allow_http only when opted in and surfaces HttpsRequir
       'flux.ap.call': (p) => {
         seen.push(p.allow_http);
         if (!p.allow_http) return { ok: false, https_required: true, error: 'Beacon is not reachable over HTTPS' };
-        return { ok: true, scheme: 'http', response: { jsonrpc: '2.0', id: 1, result: [0, { ubus_rpc_session: 'ab'.repeat(16), acls: {}, data: { username: 'root' } }] } };
+        return {
+          ok: true,
+          scheme: 'http',
+          response: {
+            jsonrpc: '2.0',
+            id: 1,
+            result: [0, { ubus_rpc_session: 'ab'.repeat(16), acls: {}, data: { username: 'root' } }]
+          }
+        };
       }
     }
   });
   try {
     const c = createUbusClient({ targetIp: '192.168.1.9', allowHttp: () => allow });
-    await assert.rejects(() => c.login('root', 'pw'), (e: unknown) => e instanceof HttpsRequiredError && e.httpsRequired === true);
+    await assert.rejects(
+      () => c.login('root', 'pw'),
+      (e: unknown) => e instanceof HttpsRequiredError && e.httpsRequired === true
+    );
     allow = true;
     await c.login('root', 'pw');
     assert.equal(c.getTransportScheme(), 'http');
@@ -329,7 +390,8 @@ test('ACL lists UCI configs explicitly (no wildcard, no rpcd/luci) and allows th
     assert.ok(Array.isArray(list) && list.length > 5, side);
     assert.ok(!list.includes('*'), `${side}: no uci wildcard`);
     assert.ok(!list.includes('rpcd') && !list.includes('luci'), `${side}: no rpcd/luci`);
-    for (const need of ['network', 'wireless', 'firewall', 'dhcp', 'system', 'uhttpd', 'flux']) assert.ok(list.includes(need), `${side}: ${need}`);
+    for (const need of ['network', 'wireless', 'firewall', 'dhcp', 'system', 'uhttpd', 'flux'])
+      assert.ok(list.includes(need), `${side}: ${need}`);
   }
   assert.deepEqual(acl.flux.read.file['/lib/libustream-ssl.so'], ['list']);
   assert.match(acl.flux.description, /root-equivalent/);
@@ -337,10 +399,13 @@ test('ACL lists UCI configs explicitly (no wildcard, no rpcd/luci) and allows th
 
 test('rpcd helpers and packaging: escaped monitor JSON, side-effect-free mesh status, LAN device discovery, cron cleanup', () => {
   const mesh = read('openwrt/files-mesh/usr/libexec/rpcd/flux.mesh');
-  const status = mesh.slice(mesh.indexOf('\t\t\tstatus)'), mesh.indexOf('\t\t\trotate_pin)'));
+  const status = mesh.slice(mesh.indexOf('\t\t\tstatus)'), mesh.indexOf('\t\t\tidentity)'));
   assert.ok(status.length > 100);
-  assert.doesNotMatch(status, /_ensure_pin/, 'status (read ACL) must not create a PIN');
-  assert.match(status, /pin_missing/);
+  assert.doesNotMatch(
+    status,
+    /_join_code|_new_join_key|json_add_string (pin|key|code)/,
+    'status (read ACL) gives no secrets'
+  );
   assert.doesNotMatch(mesh, /\/sys\/class\/net\/br-lan/);
   assert.match(mesh, /_lan_dev\(\)/);
 
@@ -359,15 +424,24 @@ const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 test('Keep never reports "kept" when the router already rolled back (confirm -> NO_DATA)', async () => {
   const router = createMockRouter();
   try {
-    let kept = 0, reverted = 0;
-    startRollbackConfirm('LAN change', { timeout: 30, configs: ['network'], onKeep: () => kept++, onRevert: () => reverted++ });
+    let kept = 0,
+      reverted = 0;
+    startRollbackConfirm('LAN change', {
+      timeout: 30,
+      configs: ['network'],
+      onKeep: () => kept++,
+      onRevert: () => reverted++
+    });
     router.handlers['uci.confirm'] = () => ubusError(5);
     await keepChanges();
     assert.equal(kept, 0, 'onKeep must not fire');
     assert.equal(reverted, 1, 'UI reloads via onRevert');
     assert.equal(get(confirmState).lifecycle, 'rolled-back');
     assert.equal(get(confirmState).active, false);
-    assert.ok(router.calls.some((c) => c.method === 'revert' && c.params?.config === 'network'), 'restored staging cleared');
+    assert.ok(
+      router.calls.some((c) => c.method === 'revert' && c.params?.config === 'network'),
+      'restored staging cleared'
+    );
   } finally {
     router.restore();
   }
@@ -404,9 +478,18 @@ function fakeBeaconClient(opts: { reachable: boolean; confirmCode?: number }) {
       if (obj === 'session' && method === 'access' && !opts.reachable) throw err(-1);
       return {};
     },
-    uciConfirm: async () => { calls.push('uci.confirm'); if (opts.confirmCode) throw err(opts.confirmCode); return {}; },
-    uciRollback: async () => { calls.push('uci.rollback'); return {}; },
-    uciRevert: async (cfg?: string) => { calls.push(`uci.revert:${cfg ?? '*'}`); }
+    uciConfirm: async () => {
+      calls.push('uci.confirm');
+      if (opts.confirmCode) throw err(opts.confirmCode);
+      return {};
+    },
+    uciRollback: async () => {
+      calls.push('uci.rollback');
+      return {};
+    },
+    uciRevert: async (cfg?: string) => {
+      calls.push(`uci.revert:${cfg ?? '*'}`);
+    }
   } as unknown as UbusClient;
   return { client, calls };
 }
@@ -416,8 +499,14 @@ test('a still-open confirm for another router is confirmed only after that route
   try {
     // Reachable beacon: previous change is verified, then confirmed, and its onKeep fires
     const ok = fakeBeaconClient({ reachable: true });
-    let prevKept = 0, prevReverted = 0;
-    startRollbackConfirm('Beacon Wi-Fi', { timeout: 30, client: ok.client, onKeep: () => prevKept++, onRevert: () => prevReverted++ });
+    let prevKept = 0,
+      prevReverted = 0;
+    startRollbackConfirm('Beacon Wi-Fi', {
+      timeout: 30,
+      client: ok.client,
+      onKeep: () => prevKept++,
+      onRevert: () => prevReverted++
+    });
     startRollbackConfirm('Gateway LAN', { timeout: 30 });
     await tick();
     assert.deepEqual(ok.calls, ['session.access', 'uci.confirm', 'flux.history.record']);
@@ -438,8 +527,15 @@ test('a still-open confirm for another router is confirmed only after that route
 
     // Window already expired on the beacon: reported as rolled back, staging cleared, onRevert fires
     const gone = fakeBeaconClient({ reachable: true, confirmCode: 5 });
-    let goneKept = 0, goneReverted = 0;
-    startRollbackConfirm('Beacon guest', { timeout: 30, client: gone.client, configs: ['wireless'], onKeep: () => goneKept++, onRevert: () => goneReverted++ });
+    let goneKept = 0,
+      goneReverted = 0;
+    startRollbackConfirm('Beacon guest', {
+      timeout: 30,
+      client: gone.client,
+      configs: ['wireless'],
+      onKeep: () => goneKept++,
+      onRevert: () => goneReverted++
+    });
     startRollbackConfirm('Gateway DHCP', { timeout: 30 });
     await tick();
     assert.equal(goneKept, 0);
@@ -460,13 +556,19 @@ test('a still-open confirm for another router is confirmed only after that route
 
 test('uninstall removes every Flux-owned cron line, including the scheduled reboot', () => {
   const mk = read('openwrt/Makefile');
-  assert.match(mk, /grep -v '# flux-wan-probe\\\|# flux-speedtest\\\|# flux-reboot\\\|# flux-wifisched\\\|# flux-snapshot\\\|# flux-alerts-mesh\\\|# flux-tzwatch' \/etc\/crontabs\/root/);
+  assert.match(
+    mk,
+    /grep -v '# flux-wan-probe\\\|# flux-speedtest\\\|# flux-reboot\\\|# flux-wifisched\\\|# flux-snapshot\\\|# flux-alerts-mesh\\\|# flux-tzwatch\\\|# flux-usage\\\|# flux-autochan' \/etc\/crontabs\/root/
+  );
   assert.match(read('src/lib/system.ts'), /const CRON_MARK = '# flux-reboot';/);
 });
 
 // ---------------------------------------------------------------- pending-rollback guard
 test('while a rollback window is open, plain apply / commit / another rollback-apply are refused client-side', async () => {
-  const router = createMockRouter({ rollbackGuard: true, uci: { network: { lan: { '.type': 'interface' } }, system: { s: { '.type': 'system' } } } });
+  const router = createMockRouter({
+    rollbackGuard: true,
+    uci: { network: { lan: { '.type': 'interface' } }, system: { s: { '.type': 'system' } } }
+  });
   try {
     await uciSet('network', 'lan', { ipaddr: '192.168.9.1' });
     await uciApplyRollback(60);
@@ -475,15 +577,23 @@ test('while a rollback window is open, plain apply / commit / another rollback-a
 
     const appliesBefore = router.calls.filter((c) => c.method === 'apply').length;
     await uciSet('system', 's', { hostname: 'x' });
-    const isGuard = (e: unknown) => errCode(e) === ROLLBACK_PENDING_CODE && /press Keep or Revert/.test(String((e as Error | null)?.message));
+    const isGuard = (e: unknown) =>
+      errCode(e) === ROLLBACK_PENDING_CODE && /press Keep or Revert/.test(String((e as Error | null)?.message));
     await assert.rejects(() => uciApply(), isGuard);
-    assert.ok(router.calls.some((c) => c.method === 'revert' && c.params?.config === 'system'), 'refused save is discarded, not left staged');
+    assert.ok(
+      router.calls.some((c) => c.method === 'revert' && c.params?.config === 'system'),
+      'refused save is discarded, not left staged'
+    );
     await uciSet('system', 's', { hostname: 'y' });
     await assert.rejects(() => uciCommit('system'), isGuard);
     await uciSet('system', 's', { hostname: 'z' });
     await assert.rejects(() => uciApplyRollback(30), isGuard);
     await assert.rejects(() => applyWithVerifiedConfirm({ configs: ['system'] }), isGuard);
-    assert.equal(router.calls.filter((c) => c.method === 'apply' || c.method === 'commit').length, appliesBefore, 'nothing reached rpcd');
+    assert.equal(
+      router.calls.filter((c) => c.method === 'apply' || c.method === 'commit').length,
+      appliesBefore,
+      'nothing reached rpcd'
+    );
 
     // Keep -> window closed -> plain apply allowed again
     await uciConfirm();
@@ -537,7 +647,10 @@ test('each beacon client tracks its own rollback window', async () => {
     await b.uciSet('system', '@system[0]', { hostname: 'beacon-a' });
     await b.uciApplyRollback(60);
     await b.uciSet('system', '@system[0]', { hostname: 'beacon-b' });
-    await assert.rejects(() => b.uciApply(), (e: unknown) => errCode(e) === ROLLBACK_PENDING_CODE);
+    await assert.rejects(
+      () => b.uciApply(),
+      (e: unknown) => errCode(e) === ROLLBACK_PENDING_CODE
+    );
     // The Gateway's own window is independent
     assert.equal(pendingRollbackSeconds(), 0);
     await b.uciConfirm();
@@ -560,7 +673,10 @@ test('confirmAdminPassword re-checks the password without replacing the current 
   const { confirmAdminPassword, getSession, setSession, getVolatileAuthCreds } = await import('../src/lib/ubus');
   const router = createMockRouter({
     handlers: {
-      'session.login': (p: Record<string, unknown>) => (p.password === 'right-pass' ? { ubus_rpc_session: 'b'.repeat(32), timeout: 10, data: { username: 'root' } } : ubusError(6))
+      'session.login': (p: Record<string, unknown>) =>
+        p.password === 'right-pass'
+          ? { ubus_rpc_session: 'b'.repeat(32), timeout: 10, data: { username: 'root' } }
+          : ubusError(6)
     }
   });
   try {
@@ -575,5 +691,8 @@ test('confirmAdminPassword re-checks the password without replacing the current 
   } finally {
     router.restore();
   }
-  assert.match(read('vite.config.ts'), /process\.env\.ROUTER && process\.env\.VITE_MOCK === undefined\) process\.env\.VITE_MOCK = 'false'/);
+  assert.match(
+    read('vite.config.ts'),
+    /process\.env\.ROUTER && process\.env\.VITE_MOCK === undefined\) process\.env\.VITE_MOCK = 'false'/
+  );
 });

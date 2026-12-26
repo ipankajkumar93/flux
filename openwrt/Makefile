@@ -78,10 +78,12 @@ define Package/flux-mesh
   # degrades gracefully until this is installed). usteer = seamless 802.11k/v
   # roaming & band steering; umdns = mesh node discovery. For a WIRELESS 802.11s
   # backhaul also install a mesh-capable wpad (e.g. wpad-mesh-mbedtls); wired
-  # backhaul needs nothing extra.
+  # backhaul and Flux's own wireless backhaul (WDS) need nothing extra.
   # ucode + its fs module do the join code's base64 (no `base64` applet on
   # stock images); both are already installed wherever firewall4 is.
-  DEPENDS:=+flux +usteer +umdns +ucode +ucode-mod-fs +ucode-mod-digest
+  # ubus/uci/uloop: the wireless backhaul service. It also uses ucode-mod-nl80211, which every router with
+  # Wi-Fi has through wifi-scripts; without Wi-Fi it never runs, so it is not pulled in here.
+  DEPENDS:=+flux +usteer +umdns +ucode +ucode-mod-fs +ucode-mod-digest +ucode-mod-ubus +ucode-mod-uci +ucode-mod-uloop
   PKGARCH:=all
 endef
 
@@ -123,6 +125,11 @@ define Package/flux/install
 	$(INSTALL_BIN) ./files/usr/libexec/flux/tz-watch $(1)/usr/libexec/flux/tz-watch
 	$(INSTALL_BIN) ./files/usr/libexec/flux/heal $(1)/usr/libexec/flux/heal
 	$(INSTALL_BIN) ./files/usr/libexec/flux/notify $(1)/usr/libexec/flux/notify
+	$(INSTALL_BIN) ./files/usr/libexec/flux/usage-save $(1)/usr/libexec/flux/usage-save
+	$(INSTALL_BIN) ./files/usr/libexec/flux/run $(1)/usr/libexec/flux/run
+	$(INSTALL_BIN) ./files/usr/libexec/flux/auto-channel.uc $(1)/usr/libexec/flux/auto-channel.uc
+	$(INSTALL_DIR) $(1)/etc/init.d
+	$(INSTALL_BIN) ./files/etc/init.d/flux-usage $(1)/etc/init.d/flux-usage
 	$(INSTALL_DIR) $(1)/usr/share/flux
 	$(INSTALL_BIN) ./files/usr/share/flux/fw-include.sh $(1)/usr/share/flux/fw-include.sh
 	$(INSTALL_BIN) ./files/usr/share/flux/heal-trigger $(1)/usr/share/flux/heal-trigger
@@ -158,8 +165,8 @@ if [ -z "$${IPKG_INSTROOT}" ] && [ ! -e /www/flux/index.html ]; then
 		rm -f /etc/nftables.d/flux-bw.nft 2>/dev/null || true
 		/etc/init.d/firewall reload 2>/dev/null || true
 	fi
-	rm -f /tmp/flux-wan-events.jsonl /tmp/flux-speedtest.jsonl /tmp/flux-wan-probe.state /tmp/flux-wan-probe.notified /etc/flux/wan-history.json /etc/flux/speed-history.json /etc/flux/heal-manifest.json /etc/flux/heal-report.json /etc/flux/heal-stash.tar.gz /etc/uci-defaults/95-flux-heal 2>/dev/null || true
-	rm -rf /tmp/flux-wan-down /var/lock/flux-speedtest.lock 2>/dev/null || true
+	rm -f /tmp/flux-wan-events.jsonl /tmp/flux-speedtest.jsonl /tmp/flux-wan-probe.state /tmp/flux-wan-probe.notified /tmp/flux-autochan.json /etc/flux/wan-history.json /etc/flux/speed-history.json /etc/flux/heal-manifest.json /etc/flux/heal-report.json /etc/flux/heal-stash.tar.gz /etc/uci-defaults/95-flux-heal 2>/dev/null || true
+	rm -rf /tmp/flux-wan-down /var/lock/flux-speedtest.lock /etc/flux/usage /var/run/flux-usage 2>/dev/null || true
 	# Wi-Fi schedule: bring back every SSID the schedule had turned off (names checked like the helper does).
 	if [ -f /tmp/flux-wifisched.state ]; then
 		for i in $$(tr ',{}' '\n\n\n' < /tmp/flux-wifisched.state | sed -n 's/^[^"]*"\([A-Za-z0-9._-]*\)".*/\1/p'); do ip link set "$$i" up 2>/dev/null || true; done
@@ -168,11 +175,13 @@ if [ -z "$${IPKG_INSTROOT}" ] && [ ! -e /www/flux/index.html ]; then
 	if [ -f /etc/crontabs/root ]; then
 		# grep -v exits 1 when no lines remain (crontab held only Flux entries); 2 = real error.
 		# Flux-owned entries only: connectivity probe, scheduled speed test, scheduled reboot.
-		grep -v '# flux-wan-probe\|# flux-speedtest\|# flux-reboot\|# flux-wifisched\|# flux-snapshot\|# flux-alerts-mesh\|# flux-tzwatch' /etc/crontabs/root > /tmp/flux-cron.tmp 2>/dev/null
+		grep -v '# flux-wan-probe\|# flux-speedtest\|# flux-reboot\|# flux-wifisched\|# flux-snapshot\|# flux-alerts-mesh\|# flux-tzwatch\|# flux-usage\|# flux-autochan' /etc/crontabs/root > /tmp/flux-cron.tmp 2>/dev/null
 		if [ $$? -le 1 ]; then mv /tmp/flux-cron.tmp /etc/crontabs/root 2>/dev/null || true; else rm -f /tmp/flux-cron.tmp; fi
 		/etc/init.d/cron restart 2>/dev/null || true
 	fi
 	uci -q delete flux.monitor 2>/dev/null || true
+	uci -q delete flux.usage 2>/dev/null || true
+	uci -q delete flux.autochan 2>/dev/null || true
 	uci -q commit flux 2>/dev/null || true
 	/etc/init.d/rpcd reload 2>/dev/null || true
 fi
@@ -197,8 +206,10 @@ define Package/flux-mesh/postrm
 #!/bin/sh
 if [ -z "$${IPKG_INSTROOT}" ] && [ ! -e /usr/libexec/rpcd/flux.mesh ]; then
 	rm -f /etc/umdns/flux.json /tmp/flux-mesh-flush 2>/dev/null || true
-	rm -rf /etc/flux/pre-adopt 2>/dev/null || true
+	rm -rf /etc/flux/pre-adopt /etc/flux/restore-guard /etc/flux/restore-failed 2>/dev/null || true
 	rm -f /etc/flux/mesh-removed.json /etc/flux/mesh-peers.json /tmp/flux-mesh-removed.json /tmp/flux-mesh-peers.json 2>/dev/null || true
+	# wireless.flux_bh_* stays, like the synced Wi-Fi: it is plain WDS, and an access point without a
+	# cable would be cut off the moment it is removed.
 	uci -q delete flux.mesh 2>/dev/null || true
 	uci -q commit flux 2>/dev/null || true
 	/etc/init.d/rpcd restart 2>/dev/null || true
@@ -213,6 +224,14 @@ define Package/flux-mesh/install
 	$(INSTALL_DIR) $(1)/usr/libexec/rpcd
 	$(INSTALL_BIN) ./files-mesh/usr/libexec/rpcd/flux.mesh $(1)/usr/libexec/rpcd/flux.mesh
 	$(INSTALL_BIN) ./files-mesh/usr/libexec/rpcd/flux.ap $(1)/usr/libexec/rpcd/flux.ap
+	$(INSTALL_DIR) $(1)/usr/libexec/flux $(1)/etc/hotplug.d/iface
+	$(INSTALL_BIN) ./files-mesh/usr/libexec/flux/mesh-guard $(1)/usr/libexec/flux/mesh-guard
+	$(INSTALL_BIN) ./files-mesh/etc/hotplug.d/iface/98-flux-mesh-guard $(1)/etc/hotplug.d/iface/98-flux-mesh-guard
+	# Wireless backhaul: does nothing until /etc/config/wireless has its networks (flux_bh_*).
+	$(INSTALL_DIR) $(1)/etc/init.d
+	$(INSTALL_BIN) ./files-mesh/usr/libexec/flux/backhaul.uc $(1)/usr/libexec/flux/backhaul.uc
+	$(INSTALL_DATA) ./files-mesh/usr/libexec/flux/backhaul-rules.uc $(1)/usr/libexec/flux/backhaul-rules.uc
+	$(INSTALL_BIN) ./files-mesh/etc/init.d/flux-backhaul $(1)/etc/init.d/flux-backhaul
 	# Login-free `flux.mesh identity` only (live leave/re-join detection by the Gateway).
 	$(INSTALL_DIR) $(1)/usr/share/rpcd/acl.d
 	$(INSTALL_DATA) ./files-mesh/usr/share/rpcd/acl.d/flux-mesh-public.json $(1)/usr/share/rpcd/acl.d/flux-mesh-public.json

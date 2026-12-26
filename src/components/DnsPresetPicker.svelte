@@ -43,7 +43,7 @@
 </script>
 
 <div class="form-row"><div class="lbl">{presetLabel}<Help text={presetHelp} /></div>
-  <div class="ctl" style="flex-wrap:wrap;gap:6px" role="group" aria-label={presetLabel}>
+  <div class="ctl u-flex-wrap u-gap-6" role="group" aria-label={presetLabel}>
     {#each DNS_PRESETS as p, ki (ki)}
       <button
         class="btn sm {active === p.id ? 'primary' : ''}"

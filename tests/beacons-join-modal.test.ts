@@ -1,23 +1,18 @@
 // Join modal helpers moved to the libs in U-R5aa (one unwrap path for preview and join).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { wrapJoinCodeWithGatewayPw } from '../src/lib/meshCrypto';
+import { addPasswordToJoinCode, generateJoinKey } from '../src/lib/meshCrypto';
 import { unwrapJoinSecret } from '../src/lib/beaconsJoinRun';
 import { adoptJoinProblem, type AdoptReview } from '../src/lib/beaconsJoin';
 import { joinModalTitle } from '../src/lib/beaconsView';
 
-test('unwrapJoinSecret: plain code keeps the PIN; a wrapped code carries the Gateway password', () => {
-  assert.deepEqual(unwrapJoinSecret('FM3.plain', '48291037'), {
-    ok: true,
-    secret: { joinCode: 'FM3.plain', pin: '48291037' },
-    gwPassword: ''
-  });
-  const w = unwrapJoinSecret(wrapJoinCodeWithGatewayPw('FM3.abc', '48291037', 'GwSecret!9'), '48291037');
-  assert.equal(w.ok, true);
+test('unwrapJoinSecret: a plain code keeps the key; a code with password carries the Gateway password', () => {
+  const key = generateJoinKey();
+  assert.deepEqual(unwrapJoinSecret('FM5.plain', key), { ok: true, secret: { joinCode: 'FM5.plain', key }, gwPassword: '' });
+  const w = unwrapJoinSecret(addPasswordToJoinCode('FM5.abc', key, 'GwSecret!9'), key);
   assert.equal(w.ok && w.gwPassword, 'GwSecret!9');
-  assert.equal(w.ok && w.secret.joinCode, 'FM3.abc');
-  const bad = unwrapJoinSecret('FM3P.tampered', '00000000');
-  assert.equal(bad.ok, false);
+  assert.deepEqual(w.ok && w.secret, { joinCode: 'FM5.abc', key });
+  const bad = unwrapJoinSecret('FM5P.tampered', key);
   assert.ok(!bad.ok && bad.message.length > 0);
 });
 

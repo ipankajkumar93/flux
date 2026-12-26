@@ -4,7 +4,6 @@
   import { DEFAULT_NETMASK } from '../lib/defaults';
   import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
-  import Modal from '../components/Modal.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import LanIpTab from '../components/lan/LanIpTab.svelte';
   import LanIfacesTab from '../components/lan/LanIfacesTab.svelte';
@@ -15,13 +14,11 @@
   import ManagedByGateway from '../components/ManagedByGateway.svelte';
   import { gatewayOnlyTabReason } from '../lib/nav';
   import { isAdoptedAp, refreshMeshMembership } from '../lib/meshMembership';
-  import { loadSegmentsSnapshot, type SegmentsSnapshot } from '../lib/segments';
+  import type { SegmentsSnapshot } from '../lib/segments';
   import {
     saveLan,
     saveDnsCfg,
     noresolvFor,
-    loadInterfaces,
-    interfaceAction,
     splitDnsServers,
     type LanCfg,
     type DnsCfg,
@@ -31,9 +28,7 @@
     type StaticRoute,
     type NetInterfaceStatus
   } from '../lib/lan';
-  import { carriesManagementPath } from '../lib/mgmtGuard';
   import { t } from '../lib/i18n';
-  import { reserveIp } from '../lib/devices';
   import { isIpv4, isNetmask, isDnsmasqServer, dhcpPoolBlock, dhcpOctetsToStartLimit } from '../lib/validate';
   import { toast } from '../lib/toast';
   import { startRollbackConfirm } from '../lib/confirm';
@@ -41,7 +36,6 @@
   import { registerUnsavedGuard, guardNavigation, type UnsavedGuard } from '../lib/unsaved';
   import {
     LAN_LUCI,
-    ifaceActionGate,
     lanFormProblem,
     poolFromCfg,
     type DnsDrafts,
@@ -72,15 +66,12 @@
   let routes = $state<StaticRoute[]>([]);
   let ifaces = $state<NetInterfaceStatus[]>([]);
   let leaseQuery = $state('');
-  // Read-only port map (VLAN editing lives in Network Segments, the one validated VLAN engine).
+  /** Read-only port map of Ports & Routes, kept while switching tabs. */
   let portSnap = $state<SegmentsSnapshot | null>(null);
-  let portSnapLoading = $state(false);
-  let portSnapErr = $state('');
 
   let lanConfirmOpen = $state(false);
   let lanConfirmWarnings = $state<string[]>([]);
   let lanConfirmDiffs = $state<LanDiff[]>([]);
-  let stopIfaceTarget = $state('');
 
   let loading = $state(true);
   let error = $state('');
@@ -88,21 +79,6 @@
 
   let dnsDrafts = $state<DnsDrafts>({ domName: '', domIp: '', cnAlias: '', cnTarget: '' });
   let routeDraft = $state<RouteDraft>({ target: '', mask: DEFAULT_NETMASK, gateway: '', iface: 'lan' });
-
-  async function loadPortSnap() {
-    portSnapLoading = true;
-    portSnapErr = '';
-    try {
-      portSnap = await loadSegmentsSnapshot();
-    } catch {
-      portSnapErr = 'Could not read the switch port layout from the router.';
-    } finally {
-      portSnapLoading = false;
-    }
-  }
-  $effect(() => {
-    if (tab === 'adv' && !portSnap && !portSnapLoading && !portSnapErr) void loadPortSnap();
-  });
 
   async function load() {
     loading = true;
@@ -214,44 +190,6 @@
     return executeApplyLan(warnings);
   }
 
-  async function runIfaceAction(name: string, action: 'up' | 'down' | 'restart', confirmedLosingAccess = false) {
-    const iface = ifaces.find((i) => i.name === name);
-    const path = iface ? carriesManagementPath(iface, location.hostname) : 'unknown';
-    const gate = ifaceActionGate(path, action, confirmedLosingAccess);
-    if (gate === 'blocked') {
-      toast(t('iface.restartMgmtBlocked', { name }), 'error');
-      return;
-    }
-    if (gate === 'confirm') {
-      stopIfaceTarget = name;
-      return;
-    }
-    busy = true;
-    try {
-      await interfaceAction(name, action, { confirmedLosingAccess });
-      stopIfaceTarget = '';
-      ifaces = await loadInterfaces().catch(() => ifaces);
-      toast(tr('lan.interfaceUpdated', 'Interface "{name}" updated', { name }));
-    } catch {
-      toast(tr('lan.couldNotInterface', 'Could not {action} interface "{name}"', { action, name }), 'error');
-    } finally {
-      busy = false;
-    }
-  }
-
-  async function makeStatic(l: ActiveLease) {
-    busy = true;
-    try {
-      await reserveIp(l.mac, l.ip, l.hostname || l.mac, null);
-      toast(tr('lan.fixedIpSaved', 'Fixed IP {ip} saved', { ip: l.ip }));
-      await load();
-    } catch {
-      toast(tr('lan.couldNotSaveFixedIp', 'Could not save fixed IP'), 'error');
-    } finally {
-      busy = false;
-    }
-  }
-
   async function saveDns(): Promise<boolean> {
     if (!dns) return false;
     const servers = dnsUseIsp ? [] : splitDnsServers(dnsServersTxt);
@@ -336,15 +274,15 @@
 
 {#if loading}
   <div class="panel">
-    <div class="panel-b" style="display:grid;gap:12px">
-      <div class="skel" style="height:40px"></div>
-      <div class="skel" style="height:140px"></div>
+    <div class="panel-b u-grid u-gap-12">
+      <div class="skel u-h-40"></div>
+      <div class="skel u-h-140"></div>
     </div>
   </div>
 {:else if error || !cfg}
   <div class="panel">
-    <div class="panel-b" style="text-align:center;padding:40px">
-      <p style="color:var(--crit-text);margin:0 0 14px">{error}</p>
+    <div class="panel-b u-text-center u-p-40">
+      <p class="u-c-crit-text u-m-0-0-14">{error}</p>
       <button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button>
     </div>
   </div>
@@ -363,9 +301,9 @@
     onApply={() => void applyLan()}
   />
 {:else if tab === 'ifaces'}
-  <LanIfacesTab {ifaces} {busy} onAction={(name, action) => void runIfaceAction(name, action)} />
+  <LanIfacesTab bind:ifaces bind:busy />
 {:else if tab === 'leases'}
-  <LanLeasesTab {leases} {busy} bind:query={leaseQuery} onMakeStatic={(l) => void makeStatic(l)} />
+  <LanLeasesTab {leases} bind:busy bind:query={leaseQuery} onReload={load} />
 {:else if tab === 'dns'}
   <LanDnsTab
     bind:dns
@@ -380,14 +318,11 @@
   />
 {:else}
   <LanPortsRoutesTab
-    {portSnap}
-    {portSnapLoading}
-    {portSnapErr}
+    bind:portSnap
     {routes}
     {ifaces}
     bind:busy
     bind:draft={routeDraft}
-    onRetryPorts={() => void loadPortSnap()}
     onReload={load}
   />
 {/if}
@@ -405,21 +340,4 @@
     await executeApplyLan(lanConfirmWarnings);
   }}
   onCancel={() => (lanConfirmOpen = false)}
-/>
-
-<Modal
-  open={!!stopIfaceTarget}
-  title={tr('lan.stopInterface2', 'Stop \'{stopIfaceTarget}\' interface?', { stopIfaceTarget })}
-  message={t('iface.stopMgmtNeedsConfirm', { name: stopIfaceTarget })}
-  confirmLabel={tr('lan.stopInterface', 'Stop interface')}
-  danger={true}
-  {busy}
-  onConfirm={() => {
-    const target = stopIfaceTarget;
-    stopIfaceTarget = '';
-    void runIfaceAction(target, 'down', true);
-  }}
-  onCancel={() => {
-    stopIfaceTarget = '';
-  }}
 />

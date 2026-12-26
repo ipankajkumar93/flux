@@ -93,19 +93,19 @@ test('devices.ts merges online/offline/static/blocked devices, sanitizes hostnam
     // Reserve + sanitize hostname + avoid MAC-as-hostname
     await reserveIp('aa:bb:cc:00:00:02', '192.168.1.20', 'Kid Phone!!', null);
     const addedHost = Object.values(router.uci.dhcp ?? {}).find((s) => s['.type'] === 'host' && s.mac === 'AA:BB:CC:00:00:02');
-    assert.equal(addedHost.name, 'Kid-Phone');
+    assert.equal(addedHost!.name, 'Kid-Phone');
 
     await reserveIp('aa:bb:cc:00:00:03', '192.168.1.30', '', null);
     const anonHost = Object.values(router.uci.dhcp ?? {}).find((s) => s['.type'] === 'host' && s.mac === 'AA:BB:CC:00:00:03');
-    assert.equal(anonHost.name, undefined);
+    assert.equal(anonHost!.name, undefined);
 
     await reserveIp('aa:bb:cc:00:00:04', '192.168.1.31', 'aa:bb:cc:00:00:04', null);
     const colonMac = Object.values(router.uci.dhcp ?? {}).find((s) => s['.type'] === 'host' && s.mac === 'AA:BB:CC:00:00:04');
-    assert.equal(colonMac.name, undefined);
+    assert.equal(colonMac!.name, undefined);
 
     await reserveIp('aa:bb:cc:00:00:05', '192.168.1.32', 'aa-bb-cc-00-00-05', null);
     const dashMac = Object.values(router.uci.dhcp ?? {}).find((s) => s['.type'] === 'host' && s.mac === 'AA:BB:CC:00:00:05');
-    assert.equal(dashMac.name, undefined);
+    assert.equal(dashMac!.name, undefined);
 
     // Passing existingId=null for an already-reserved MAC updates in place instead of creating duplicate sections
     await reserveIp('aa:bb:cc:00:00:02', '192.168.1.25', '', null);
@@ -282,11 +282,11 @@ test('firewall.ts manages fw4 zones, forwarding, offloading defaults, DMZ, port 
     assert.equal(await resolveWanZoneName(), 'isp_edge');
     await addPortForward({ name: 'Web', proto: 'tcp', port: '443', destPort: '443', destIp: '192.168.1.50', srcIp: '', reflection: true });
     const addedPf = Object.values(customZoneRouter.uci.firewall ?? {}).find((s) => s['.type'] === 'redirect');
-    assert.equal(addedPf.src, 'isp_edge');
+    assert.equal(addedPf!.src, 'isp_edge');
     await setDmz('192.168.1.60');
     assert.equal(customZoneRouter.uci.firewall.dmz.src, 'isp_edge');
     assert.equal(await stageWanZone('vpnc_work', true), true);
-    assert.ok(customZoneRouter.uci.firewall.isp_edge.network.includes('vpnc_work'));
+    assert.ok(customZoneRouter.uci.firewall.isp_edge.network!.includes('vpnc_work'));
 
     const fwSrc = readSource('src/screens/Firewall.svelte');
     assert.ok(fwSrc.includes('assessFirewallRuleRisk'));
@@ -371,7 +371,7 @@ test('vpn.ts & tailscale.ts cover WireGuard server/client, OpenVPN, PBR, and Tai
   try {
     const srv = await createWgServer('10.66.66.1/24', '51820');
     assert.ok(srv.publicKey);
-    assert.ok(router.uci.firewall.lan.network.includes('wg0'));
+    assert.ok(router.uci.firewall.lan.network!.includes('wg0'));
 
     await addPeer('wg0', 'Phone', 'xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=', '10.66.66.2/32');
     assert.ok(router.calls.some((c) => c.object === 'network.interface.wg0' && c.method === 'down'));
@@ -401,11 +401,11 @@ test('vpn.ts & tailscale.ts cover WireGuard server/client, OpenVPN, PBR, and Tai
     await addWgClient('VeryLongProviderNameHere', '[Interface]\nPrivateKey = K1\nAddress = 10.0.0.2/32\n[Peer]\nPublicKey = P1\nEndpoint = [2001:db8::1]:51820\nAllowedIPs = 0.0.0.0/0, ::/0');
     const clientWg = (await loadVpn()).wg.find((w) => w.role === 'client')!;
     assert.ok(clientWg.id.length <= 15);
-    assert.ok(router.uci.firewall.wan.network.includes(clientWg.id));
+    assert.ok(router.uci.firewall.wan.network!.includes(clientWg.id));
 
     await deleteWgClient(clientWg.id);
     assert.equal(router.uci.network[clientWg.id], undefined);
-    assert.equal(router.uci.firewall.wan.network.includes(clientWg.id), false);
+    assert.equal(router.uci.firewall.wan.network!.includes(clientWg.id), false);
 
     // OpenVPN & PBR
     await addOvpnClient('Home VPN', 'client\ndev tun\n');

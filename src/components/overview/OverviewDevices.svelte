@@ -23,7 +23,7 @@
   const filtered = $derived(filterClients(clients, query, (mac) => apInfoFor(mac)?.apName || gatewayApLabel));
 </script>
 
-<div class="panel" style="margin-top:18px">
+<div class="panel u-mt-18">
   <div class="panel-h">
     <h2>
       {tr('overviewDevices.connectedDevices', 'Connected Devices')} <span class="cnt-pill">
@@ -39,7 +39,7 @@
       aria-label={tr('overviewDevices.searchConnectedDevices', 'Search connected devices')}
     />
   </div>
-  <div style="overflow-x:auto">
+  <div class="u-ox-auto">
     <table class="clients">
       <thead><tr><th>{tr('common.device', 'Device')}</th><th>{tr('common.apNode', 'AP / Node')}</th><th>{tr('common.ipAddress2', 'IP Address')}</th><th>{tr('common.connection', 'Connection')}</th><th>{tr('common.signal', 'Signal')}</th></tr></thead>
       <tbody>
@@ -70,10 +70,10 @@
             <td>
               <span class={apRoleCls(ap?.apIp || gatewayIp || 'gateway')}>{ap?.apName || gatewayApLabel}</span>
               {#if ap && ap.vlanId !== '—'}
-                <span class="statechip st-sched" style="margin-left:4px">VLAN {ap.vlanId}</span>
+                <span class="statechip st-sched u-ml-4">VLAN {ap.vlanId}</span>
               {/if}
               {#if ap?.portLabel}
-                <div class="hint mono" style="font-size:11.5px;margin-top:3px">
+                <div class="hint mono u-fs-11-5 u-mt-3">
                   {ap.portLabel}{ap.linkSpeedMbps ? ` · ${formatPortSpeed(ap.linkSpeedMbps)}` : ''}
                 </div>
               {/if}
@@ -88,9 +88,9 @@
           </tr>
         {/each}
         {#if !clients.length}
-          <tr><td colspan="5" style="color:var(--muted);padding:22px">{tr('overviewDevices.noConnectedDevicesSeenYet', 'No connected devices seen yet.')}</td></tr>
+          <tr><td colspan="5" class="u-c-muted u-p-22">{tr('overviewDevices.noConnectedDevicesSeenYet', 'No connected devices seen yet.')}</td></tr>
         {:else if !filtered.length}
-          <tr><td colspan="5" style="color:var(--muted);padding:22px">{tr('overviewDevices.noDevicesMatch', 'No devices match “{query}”.', { query })}</td></tr>
+          <tr><td colspan="5" class="u-c-muted u-p-22">{tr('overviewDevices.noDevicesMatch', 'No devices match “{query}”.', { query })}</td></tr>
         {/if}
       </tbody>
     </table>

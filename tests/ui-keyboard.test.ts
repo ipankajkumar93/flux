@@ -8,7 +8,7 @@ function read(rel: string): string {
 
 test('Login.svelte supports Enter on mount/focus, preserves focus on eye toggle, and keeps readOnly from login()', () => {
   const loginSrc = read('src/components/Login.svelte');
-  assert.match(loginSrc, /on:submit\|preventDefault=\{submit\}/);
+  assert.match(loginSrc, /onsubmit=\{submit\}/);
   assert.match(loginSrc, /pwEl\?\.focus/);
   assert.match(loginSrc, /onGlobalKey/);
   assert.doesNotMatch(
@@ -25,7 +25,7 @@ test('PasswordInput, ReloginModal, Modal, ChangesBar, and DeviceDrawer support E
 
   const rlSrc = read('src/components/ReloginModal.svelte');
   assert.match(rlSrc, /pwComp\?\.focus\(\)/);
-  assert.match(rlSrc, /on:submit\|preventDefault=\{submit\}/);
+  assert.match(rlSrc, /onsubmit=\{submit\}/);
 
   const modalSrc = read('src/components/Modal.svelte');
   assert.match(modalSrc, /e\.key === 'Enter'/);
@@ -48,8 +48,8 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(css, /minmax\(min\(280px,100%\),1fr\)/);
   assert.match(css, /\.nav-ic\{[^}]*#fcfbf8[^}]*color:#1f56c9/);
   assert.match(css, /\.hcard-ic\.tone-good[^}]*#fcfbf8[^}]*color:#1f9d55/);
-  assert.match(css, /\.devicon\{[^}]*background:#efeae0/);
-  assert.match(css, /\.cname \.mi\{[^}]*background:#efeae0/);
+  assert.match(css, /\.devicon\{[^}]*background:var\(--panel-2\)/);
+  assert.match(css, /\.cname \.mi\{[^}]*background:var\(--panel-2\)/);
 
   const tsSrc = read('src/screens/Tailscale.svelte');
   assert.match(tsSrc, /running:\s*'st-ok'/);
@@ -221,11 +221,11 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(beaconsSrc, /beacons-master/);
   assert.match(beaconsSrc, /beacon-side/);
   assert.match(beaconsSrc, /showAddRouter/);
-  assert.match(beaconsSrc, /beacon-join-pin[\s\S]*i-eye/);
+  assert.match(beaconsSrc, /beacon-join-key-input[\s\S]*i-eye/);
   assert.match(beaconsSrc, /class="btn sm primary"[\s\S]*?Sync now[\s\S]*?>\s*Manage\s*</);
 
   const detailSrc = read('src/components/ApDetailPage.svelte');
-  assert.match(detailSrc, /class="btn sm warn"[\s\S]*?>\s*Reboot\s*</);
+  assert.match(detailSrc, /class="btn sm warn\b[\s\S]*?>\s*Reboot\s*</);
   assert.match(detailSrc, /class="btn sm danger"[\s\S]*?>\s*Remove\s*</);
   assert.match(detailSrc, /tab === 'admin'/);
   assert.match(detailSrc, /Sync password with Gateway/);
@@ -305,13 +305,13 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(siteSrc, /Monitored<\/b> routers/);
   assert.match(siteSrc, /Config Health/);
 
-  // Beacons Add another router ordering (Join code above PIN, both readonly) & Join an existing mesh side-by-side Paste buttons + agent/offline/password sync
+  // Beacons Add another router ordering (Join code above its key, both readonly) & Join an existing mesh side-by-side Paste buttons + agent/offline/password sync
   const addCodeIdx = beaconsSrc.indexOf('id="beacon-join-code"');
-  const addPinIdx = beaconsSrc.indexOf('id="beacon-pair-pin"');
-  assert.ok(addCodeIdx > 0 && addPinIdx > addCodeIdx, 'Join code should be above Pairing PIN in Add another router');
+  const addKeyIdx = beaconsSrc.indexOf('id="beacon-join-key"');
+  assert.ok(addCodeIdx > 0 && addKeyIdx > addCodeIdx, 'Join code should be above its key in Add another router');
   assert.doesNotMatch(beaconsSrc, /paste-box/);
   assert.match(beaconsSrc, /id="beacon-join-input"[\s\S]*?pasteFromClipboard\('code'\)/);
-  assert.match(beaconsSrc, /id="beacon-join-pin"[\s\S]*?pasteFromClipboard\('pin'\)/);
+  assert.match(beaconsSrc, /id="beacon-join-key-input"[\s\S]*?pasteFromClipboard\('key'\)/);
   assert.match(beaconsSrc, /let isAgent = \$derived\(meshStatus\?\.role === 'agent'\)/);
   assert.match(beaconsSrc, /node\.online === false[\s\S]*?>Offline</);
   assert.match(beaconsSrc, /30_000/);
@@ -319,7 +319,7 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(beaconsSrc, /enrichLivePeerHostnames/);
   assert.match(beaconsSrc, /didInitialDeepScan/);
   assert.match(mapSrc, /const refreshNodes = kind === 'manual' \|\| fullNodeScan;/);
-  assert.match(mapSrc, /collectFleetSnapshot\(\{ refreshNodes \}\)/);
+  assert.match(mapSrc, /collectFleetSnapshot\(\{ client, refreshNodes,/);
   assert.match(beaconsSrc, /Sync router login password with Gateway/);
   assert.match(beaconsSrc, /removeRestoreSnapshot = false/);
 
@@ -355,15 +355,15 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(apDetailSrc, /addSharedSsidAcrossRadios/);
   assert.match(apDetailSrc, /Checking package feed for Flux updates/);
   assert.match(apDetailSrc, /applyWiredAp\([\s\S]*startRollbackConfirm/);
-  // Parental Controls lists the fleet's devices (every AP) whenever the fleet snapshot is available.
-  assert.match(read('src/screens/ParentalControls.svelte'), /const \[cList, devs\] = snap\s*\?\s*\[snap\.devices\.filter/);
-  assert.match(beaconsSrc, /wrapJoinCodeFm4/);
+  // Parental Controls lists the fleet's devices (every AP); an unreadable snapshot is an error, not an empty list (C-58).
+  assert.match(read('src/screens/ParentalControls.svelte'), /mergeKnownClients\(snap\.devices\.filter/);
+  assert.match(beaconsSrc, /addPasswordToJoinCode/);
   assert.doesNotMatch(beaconsSrc, /wrapJoinCodeWithGatewayPw\(/);
-  assert.match(beaconsSrc, /unwrapJoinCodeEnvelope/);
+  assert.match(beaconsSrc, /unwrapJoinCode/);
   assert.match(read('src/screens/Lan.svelte'), /Review LAN changes/);
   assert.match(read('src/screens/PortForwarding.svelte'), /Review port forward changes/);
   assert.match(read('src/screens/PortForwarding.svelte'), /Delete port forward\?/);
-  assert.match(read('src/screens/Administration.svelte'), /\/www\/cgi-bin\/luci/);
+  assert.match(read('src/screens/Administration.svelte'), /luciInstalled\(\)/);
   assert.match(read('src/screens/Services.svelte'), /s\.noBackgroundTask \? 'Applied'/);
   assert.match(mapSrc, /fw-ellipsis/);
 

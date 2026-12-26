@@ -35,6 +35,6 @@
   </div>
   <div class="tbox">
     <div class="k">{tr('common.interface', 'Interface')}</div>
-    <div class="v" style="font-size:18px">{selected || '—'}</div>
+    <div class="v u-fs-18">{selected || '—'}</div>
   </div>
 </div>

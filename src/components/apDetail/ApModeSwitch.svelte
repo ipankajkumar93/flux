@@ -96,10 +96,12 @@
         modeModal = false;
         await syncBackAfterMutation(true);
         toast(
-          modeRestoreSnapshot
-            ? `Switched ${beaconLabel} to Monitored AP and restored pre-Adopt settings.`
-            : `Switched ${beaconLabel} to Monitored AP.`,
-          'success'
+          !modeRestoreSnapshot
+            ? `Switched ${beaconLabel} to Monitored AP.`
+            : res.restored === false
+              ? LEAVE_NETWORK.notRestored(`Switched ${beaconLabel} to Monitored AP.`, res.note || '')
+              : `Switched ${beaconLabel} to Monitored AP and restored pre-Adopt settings. ${LEAVE_NETWORK.checking()}`,
+          modeRestoreSnapshot && res.restored === false ? 'info' : 'success'
         );
       } else {
         if (modeApIp.trim() && !isIpv4(modeApIp.trim())) {
@@ -200,20 +202,20 @@
   onCancel={() => (modeModal = false)}
 >
   {#if !isMonitored}
-    <label class="followlbl" style="margin-bottom:6px">
+    <label class="followlbl u-mb-6">
       <input type="checkbox" bind:checked={modeRestoreSnapshot} />
       <span>{LEAVE_NETWORK.restoreLabel}</span>
     </label>
-    <p class="hint" style="margin:0 0 12px">{LEAVE_NETWORK.restoreHint}</p>
+    <p class="hint u-m-0-0-12">{LEAVE_NETWORK.restoreHint}</p>
   {:else if modeLoading}
-    <div class="skel" style="height:80px;margin-bottom:10px"></div>
+    <div class="skel u-h-80 u-mb-10"></div>
   {:else if modeApState && modeApState.currentMode !== 'wired_ap'}
-    <div style="display:grid;gap:10px;margin-bottom:12px">
-      <div class="form-row" style="padding:6px 0">
+    <div class="u-grid u-gap-10 u-mb-12">
+      <div class="form-row u-p-6-0">
         <label class="lbl" for="mode-ap-ip">{tr('common.routerAddress', 'Router address')}</label>
         <div class="ctl"><input id="mode-ap-ip" type="text" class="mono" bind:value={modeApIp} /></div>
       </div>
-      <div class="form-row" style="padding:6px 0">
+      <div class="form-row u-p-6-0">
         <label class="lbl" for="mode-ap-gw">{tr('apModeSwitch.gatewayAddressDns', 'Gateway address & DNS')}</label>
         <div class="ctl"><input id="mode-ap-gw" type="text" class="mono" bind:value={modeApGw} /></div>
       </div>

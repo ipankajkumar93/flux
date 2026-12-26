@@ -10,17 +10,25 @@
   import { syncNavGlider } from '../lib/uiMotion';
   import { prefetchRoute } from '../lib/screenCache';
 
-  export let open: boolean = false;
-  export let onNavigate: () => void = () => {};
+  interface Props {
+    open?: boolean;
+    onNavigate?: () => void;
+  }
+
+  let { open = false, onNavigate = () => {} }: Props = $props();
 
   const version = __APP_VERSION__;
-  let navEl: HTMLElement | undefined;
-  let gliderEl: HTMLElement | undefined;
+  let navEl = $state<HTMLElement>();
+  let gliderEl = $state<HTMLElement>();
 
-  $: groups = buildNav(nav, $plugins);
-  $: if (navEl && gliderEl && ($route || groups)) {
-    tick().then(() => syncNavGlider(navEl, gliderEl));
-  }
+  let groups = $derived(buildNav(nav, $plugins));
+  $effect.pre(() => {
+    // Both are read, so a page change and a changed menu each move the marker.
+    const [current, menu] = [$route, groups];
+    if (navEl && gliderEl && (current || menu)) {
+      tick().then(() => syncNavGlider(navEl, gliderEl));
+    }
+  });
   onMount(() => {
     tick().then(() => syncNavGlider(navEl, gliderEl, true));
     const onResize = () => syncNavGlider(navEl, gliderEl, true);
@@ -47,7 +55,7 @@
 </script>
 
 {#if open}
-  <div class="nav-backdrop" role="presentation" on:click={onNavigate}></div>
+  <div class="nav-backdrop" role="presentation" onclick={onNavigate}></div>
 {/if}
 
 <nav bind:this={navEl} class="sidebar has-glider" class:open aria-label={tr('sidebar.mainNavigation', 'Main navigation')}>
@@ -59,17 +67,17 @@
         <button
           class="nav-item"
           class:active={isActive(item, $route)}
-          on:click={() => navigate(item.id)}
-          on:pointerenter={() => prefetchRoute(item.id)}
-          on:focus={() => prefetchRoute(item.id)}
-          on:touchstart|passive={() => prefetchRoute(item.id)}
+          onclick={() => navigate(item.id)}
+          onpointerenter={() => prefetchRoute(item.id)}
+          onfocus={() => prefetchRoute(item.id)}
+          ontouchstart={() => prefetchRoute(item.id)}
         >
           <span class="nav-ic tone-{item.tone ?? 'accent'}" aria-hidden="true">
             <Icon name={item.icon} size={16} />
           </span>
           <span class="nav-txt">{item.label}</span>
           {#if item.id === 'hub-system' && $pendingUpdateSummary.totalCount + $pkgUpdateState.addons > 0}
-            <span class="statechip st-sched" style="margin-left:auto;font-size:11px;padding:1px 7px">{$pendingUpdateSummary.totalCount + $pkgUpdateState.addons}</span>
+            <span class="statechip st-sched u-ml-auto u-fs-11 u-p-1-7">{$pendingUpdateSummary.totalCount + $pkgUpdateState.addons}</span>
           {:else if item.soon}
             <span class="tag">{tr('sidebar.soon', 'soon')}</span>
           {/if}

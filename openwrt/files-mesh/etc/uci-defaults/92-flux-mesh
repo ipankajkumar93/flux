@@ -37,15 +37,13 @@ elif [ -x /etc/init.d/dawn ]; then
 	/etc/init.d/dawn enable 2>/dev/null || true
 fi
 [ -x /etc/init.d/umdns ] && /etc/init.d/umdns enable 2>/dev/null
+# On a package upgrade OpenWrt starts a new service but does not enable it, so it would be gone after a restart.
+[ -x /etc/init.d/flux-backhaul ] && /etc/init.d/flux-backhaul enable 2>/dev/null
 
 # Strip unsupported WNM / bss_transition UCI flags when running wpad-basic* (avoids hostapd <inline> errors)
 if [ -x /usr/libexec/rpcd/flux.mesh ] && uci -q show wireless >/dev/null 2>&1; then
 	has_basic=0
-	if command -v apk >/dev/null 2>&1; then
-		case "$(apk list -I 'wpad*' 2>/dev/null)" in *wpad-basic*) has_basic=1 ;; esac
-	elif command -v opkg >/dev/null 2>&1; then
-		case "$(opkg list-installed 'wpad*' 2>/dev/null)" in *wpad-basic*) has_basic=1 ;; esac
-	fi
+	case "$(apk list -I 'wpad*' 2>/dev/null)" in *wpad-basic*) has_basic=1 ;; esac
 	if [ "$has_basic" = "1" ]; then
 		wchg=0
 		for sec in $(uci -q show wireless 2>/dev/null | sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do
@@ -59,13 +57,18 @@ if [ -x /usr/libexec/rpcd/flux.mesh ] && uci -q show wireless >/dev/null 2>&1; t
 	fi
 fi
 
-# Restart rpcd to load the updated flux.mesh helper and sync /etc/umdns/flux.json
-# directly from actual UCI state (never overwriting role=controller/agent).
-/etc/init.d/rpcd restart 2>/dev/null || true
-if command -v ubus >/dev/null 2>&1 && ubus -t 3 wait_for flux.mesh 2>/dev/null; then
-	ubus -t 5 call flux.mesh status >/dev/null 2>&1 || true
-elif [ -x /usr/libexec/rpcd/flux.mesh ]; then
-	/usr/libexec/rpcd/flux.mesh call status >/dev/null 2>&1 || true
+# Join codes no longer use a stored PIN.
+if [ -n "$(uci -q get flux.mesh.pin 2>/dev/null)" ]; then
+	uci -q delete flux.mesh.pin
+	uci -q commit flux
 fi
+
+# Sync /etc/umdns/flux.json directly from actual UCI state (never overwriting role=controller/agent), then let
+# rpcd load the updated flux.mesh helper. reload, not restart: a restart drops every sign-in (VERIFIED on
+# 25.12.7), so an update started from Flux lost its own session halfway and was reported as failed.
+if [ -x /usr/libexec/rpcd/flux.mesh ]; then
+	/usr/libexec/rpcd/flux.mesh call status >/dev/null 2>&1 </dev/null || true
+fi
+/etc/init.d/rpcd reload 2>/dev/null || true
 
 exit 0

@@ -211,15 +211,15 @@
 
 {#if loading}
   <div class="panel">
-    <div class="panel-b" style="display:grid;gap:12px">
-      <div class="skel" style="height:80px"></div>
-      <div class="skel" style="height:120px"></div>
+    <div class="panel-b u-grid u-gap-12">
+      <div class="skel u-h-80"></div>
+      <div class="skel u-h-120"></div>
     </div>
   </div>
 {:else if error}
   <div class="panel">
-    <div class="panel-b" style="text-align:center;padding:40px">
-      <p style="color:var(--crit-text);margin:0 0 14px">{error}</p>
+    <div class="panel-b u-text-center u-p-40">
+      <p class="u-c-crit-text u-m-0-0-14">{error}</p>
       <button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button>
     </div>
   </div>
@@ -271,10 +271,10 @@
     ruleConfirmOpen = false;
   }}
 >
-  <ul style="margin:0 0 8px;padding-left:18px;display:grid;gap:6px;font-size:13px;line-height:1.45">
+  <ul class="u-m-0-0-8 u-pl-18 u-grid u-gap-6 u-fs-13 u-lh-1-45">
     {#each ruleConfirmWarnings as w, i (i)}<li>{w}</li>{/each}
   </ul>
-  <p class="hint" style="margin:0">
+  <p class="hint u-m-0">
     {tr('firewall.ifThisRuleBlocksYour', 'If this rule blocks your connection to Flux, OpenWrt will roll back the change automatically.')}
   </p>
 </Modal>

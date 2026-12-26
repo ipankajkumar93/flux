@@ -65,7 +65,7 @@ Open **`https://<router-ip>/flux/`** and sign in with your router `root` passwor
 ## What Flux Includes
 
 - **Overview & Devices:** Network Map, physical link speeds (`100M`, `1GbE`, `2.5GbE`, `10GbE`), expandable Beacons topology hub, per-AP multi-select device filters, unified connected-clients drawer, static DHCP leases, per-device blocking, Wake-on-LAN, and `⌘K` command palette.
-- **Wi-Fi, Beacons & Mesh:** Multi-band / All-Bands SSID management (`802.11r` fast roaming on by default, WPA2/WPA3/OWE/6 GHz), guest & IoT network wizards, channel congestion scanner, AP/Repeater mode switcher, Wi-Fi QR codes, and multi-router **Beacons** powered by `flux-mesh` (`usteer` + `umdns`).
+- **Wi-Fi, Beacons & Mesh:** Multi-band / All-Bands SSID management (`802.11r` fast roaming on by default, WPA2/WPA3/OWE/6 GHz), guest & IoT network wizards, channel congestion scanner with automatic channel choice (suggest only, or switch at night), AP/Repeater mode switcher, Wi-Fi QR codes, multi-router **Beacons** powered by `flux-mesh` (`usteer` + `umdns`), and **Wireless Backhaul**: Adopted APs that work without a network cable and pick the best 5 GHz router on the way to the Gateway by themselves (2.4 GHz only as a last resort). Set up over the cable, from the Gateway.
 - **Network, VLANs & WAN:** WAN (`DHCP`/`PPPoE`/`Static`/VLAN), Dual-WAN (`mwan3`), DDNS, IPv6, LAN/DHCP/DNS (`dnsmasq` + static hosts/CNAMEs), interface controls, DSA `bridge-vlan`, and isolated VLAN + Wi-Fi **Network Segments**.
 - **Security & Traffic:** Live throughput chart, `vnstat2` + `nlbwmon` history, CAKE SQM QoS, `fw4` zones/rules & hardware offloading, port forwarding, DMZ, UPnP, Adblock/BanIP, and weekly Parental Controls with per-AP attribution.
 - **VPN:** WireGuard server (browser keygen, QR + `.conf`), WireGuard/OpenVPN clients, policy routing (`pbr`), and Tailscale.
@@ -78,7 +78,7 @@ Open **`https://<router-ip>/flux/`** and sign in with your router `root` passwor
 
 Add extra OpenWrt routers to your home network from the **Beacons** screen and manage the entire fleet directly from your **Gateway**:
 
-- **PIN-Protected Pairing (`30s` Rotating Join Codes):** The Gateway generates a 30-second rotating AES-GCM encrypted Join Code paired with an 8-digit Pairing PIN (`10`-minute validity), automatic clock sync, and pre-plug LAN IP/subnet conflict resolution before connecting cables.
+- **Pairing with a one-time key:** The Gateway makes an encrypted join code together with a random 20-character one-time key, new for every code, valid for 10 minutes and never stored. Joining also includes automatic clock sync and pre-plug LAN IP/subnet conflict resolution before connecting cables.
 - **Choose Adopted AP or Monitored AP:**
   - **Adopted AP** *(green pill)* — Converts the router into a Wired Access Point, copies all Gateway Main LAN Wi-Fi SSIDs, country, timezone, Gateway `sysntpd` clock, `usteer` steering/roaming rules, and `802.11r` fast roaming, and automatically pushes future Main Wi-Fi updates (`Sync now` flags any out-of-sync node).
   - **Monitored AP** *(amber pill)* — Joins the Gateway's network inventory without overwriting the router's own Wi-Fi, DHCP, or firewall config, with optional Gateway clock & Wi-Fi country sync.
@@ -165,6 +165,7 @@ Add extra OpenWrt routers to your home network from the **Beacons** screen and m
 npm install
 npm run dev                      # Interactive UI with mock router at http://localhost:5173
 ROUTER=192.168.1.1 npm run dev   # Proxy /ubus to a live OpenWrt router
+npm run dev:lan                  # The same, reachable from your phone (anyone on the LAN can open it)
 npm run check                    # Svelte + TypeScript checks
 npm test                         # Unit, 25.12 contract & failure-path tests
 npm run build                    # Build plain dist/ for OpenWrt packaging

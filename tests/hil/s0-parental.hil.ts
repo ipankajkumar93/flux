@@ -8,7 +8,9 @@ import { GW, sh, uciChanges, waitFor } from './lib/router';
 import { signIn, openRoute } from './lib/ui';
 
 const MAC = '80:CA:52:FD:54:6B';
-const NAME = 'fluxhil-laptop';
+/** The name Flux shows for the laptop: whatever it is called on this network right now. */
+let NAME = '';
+const laptopIp = () => sh(GW, `awk 'tolower($2) == "${MAC.toLowerCase()}" { print $3 }' /tmp/dhcp.leases`).trim();
 const main = (page: Page) => page.locator('.main');
 const fwRules = () => sh(GW, `uci show firewall | grep -iE "src_mac='?${MAC}" | cut -d. -f2 | sort -u; true`).split('\n').filter(Boolean);
 const ruleText = () => sh(GW, `for s in $(uci show firewall | grep -iE "src_mac='?${MAC}" | cut -d. -f2 | sort -u); do uci show firewall.$s; done; true`);
@@ -39,6 +41,7 @@ test('@mutate @p1 P1 Parental: pause, block, overnight schedule, upload limit â†
   test.setTimeout(900_000);
   await signIn(page, GW);
   await openRoute(page, 'parental');
+  NAME ||= (await main(page).locator('.devrow2').filter({ hasText: laptopIp() }).locator('b').first().innerText()).trim();
   await main(page).getByRole('button', { name: new RegExp(`^${NAME} `) }).first().click();
   const btn = (n: string) => main(page).getByRole('button', { name: n, exact: true });
 
@@ -46,7 +49,7 @@ test('@mutate @p1 P1 Parental: pause, block, overnight schedule, upload limit â†
   await btn('Pause Internet').click();
   await done(page, `Paused ${NAME}`);
   const pause = ruleText();
-  expect(pause).toMatch(/name='Parental Pause: fluxhil-laptop'/);
+  expect(pause).toContain(`name='Parental Pause: ${NAME}'`);
   expect(pause).toMatch(/dest='wan'/);
   expect(pause).toMatch(/target='(REJECT|DROP)'/);
   expect(nftHasMac(), 'pause is live in nft').toBe(true);
@@ -75,9 +78,9 @@ test('@mutate @p1 P1 Parental: pause, block, overnight schedule, upload limit â†
   const sched = ruleText();
   console.log('P1 schedule rules:\n' + sched);
   expect(fwRules().length, 'overnight = two rules').toBe(2);
-  expect(sched).toMatch(/name='Parental: fluxhil-laptop'[\s\S]*?start_time='22:30(:00)?'[\s\S]*?stop_time='23:59:59'/);
+  expect(sched).toMatch(/name='Parental: [^'(]+'[\s\S]*?start_time='22:30(:00)?'[\s\S]*?stop_time='23:59:59'/);
   expect(sched).toMatch(/weekdays='Mon Tue Wed Thu Fri'/);
-  expect(sched).toMatch(/name='Parental: fluxhil-laptop \(part 2\)'/);
+  expect(sched).toContain(`name='Parental: ${NAME} (part 2)'`);
   expect(sched).toMatch(/start_time='00:00:00'/);
   expect(sched).toMatch(/stop_time='06:45(:00)?'/);
   expect(sched).toMatch(/weekdays='Tue Wed Thu Fri Sat'/);

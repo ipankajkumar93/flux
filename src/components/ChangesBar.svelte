@@ -1,24 +1,23 @@
 <script lang="ts">
   import { tr } from '../lib/i18n';
   import { dialogFocus } from '../lib/a11y';
-  import { onMount, onDestroy } from 'svelte';
+  import { onMount, onDestroy, untrack } from 'svelte';
   import { stagedCount, externalUciConfigs } from '../lib/stores';
   import { findExternalUciChanges } from '../lib/ubus';
   import { fetchPendingDiffs, applyPendingChanges, discardPendingChanges, type DiffLine } from '../lib/uciTx';
   import { toast } from '../lib/toast';
 
-  let reviewOpen = false;
-  let diffs: DiffLine[] = [];
-  let loading = false;
-  let busy = false;
-  let showRaw = false;
+  let reviewOpen = $state(false);
+  let diffs = $state<DiffLine[]>([]);
+  let loading = $state(false);
+  let busy = $state(false);
+  let showRaw = $state(false);
 
   // Avoid flashing the bar mid-transaction during immediate Apply clicks (100-400ms);
   // only show it if staged UCI changes actually remain uncommitted on the router.
-  let barVisible = false;
+  let barVisible = $state(false);
   let showTimer: ReturnType<typeof setTimeout> | undefined;
 
-  $: onStagedCount($stagedCount);
   function onStagedCount(count: number) {
     if (count <= 0) {
       if (showTimer) { clearTimeout(showTimer); showTimer = undefined; }
@@ -90,31 +89,35 @@
       busy = false;
     }
   }
+  $effect.pre(() => {
+    const count = $stagedCount;
+    untrack(() => onStagedCount(count));
+  });
 </script>
 
 {#if barVisible && $stagedCount > 0}
   <div class="unsaved-bar" role="region" aria-label={tr('changesBar.unsavedRouterChanges', 'Unsaved router changes')}>
     <span><b>{tr('changesBar.unsavedChanges', 'Unsaved changes ({v})', { v: $stagedCount })}</b></span>
-    <button class="btn sm" type="button" on:click={openReview} disabled={busy}>{tr('changesBar.review', 'Review')}</button>
-    <button class="btn sm" type="button" on:click={discardAll} disabled={busy}>{tr('common.discard', 'Discard')}</button>
-    <button class="btn sm primary" type="button" on:click={applyAll} disabled={busy}>{tr('common.apply', 'Apply')}</button>
+    <button class="btn sm" type="button" onclick={openReview} disabled={busy}>{tr('changesBar.review', 'Review')}</button>
+    <button class="btn sm" type="button" onclick={discardAll} disabled={busy}>{tr('common.discard', 'Discard')}</button>
+    <button class="btn sm primary" type="button" onclick={applyAll} disabled={busy}>{tr('common.apply', 'Apply')}</button>
   </div>
 {:else if $externalUciConfigs.length > 0}
   <div class="unsaved-bar" role="region" aria-label={tr('changesBar.uncommittedExternalUciChanges', 'Uncommitted external UCI changes')}>
     <span><b>{tr('changesBar.externalChanges', 'External changes ({v})', { v: $externalUciConfigs.join(', ') })}</b></span>
-    <button class="btn sm" type="button" on:click={openReview} disabled={busy}>{tr('changesBar.review', 'Review')}</button>
-    <button class="btn sm" type="button" on:click={discardAll} disabled={busy}>{tr('common.discard', 'Discard')}</button>
+    <button class="btn sm" type="button" onclick={openReview} disabled={busy}>{tr('changesBar.review', 'Review')}</button>
+    <button class="btn sm" type="button" onclick={discardAll} disabled={busy}>{tr('common.discard', 'Discard')}</button>
   </div>
 {/if}
 
 {#if reviewOpen}
-  <div class="overlay" role="presentation" on:click={(e) => { if (e.target === e.currentTarget && !busy) reviewOpen = false; }}>
+  <div class="overlay" role="presentation" onclick={(e) => { if (e.target === e.currentTarget && !busy) reviewOpen = false; }}>
     <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="chg-title" use:dialogFocus>
       <div class="chg-head">
         <span class="hcard-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-edit" /></svg></span>
         <div>
           <h3 id="chg-title">{tr('changesBar.reviewPendingChanges', 'Review pending changes')}</h3>
-          {#if diffs.length}<span class="muted" style="font-size:12.5px">{tr('changesBar.stagedChange', '{count} staged change{v}', { count: diffs.length, v: diffs.length === 1 ? '' : 's' })}</span>{/if}
+          {#if diffs.length}<span class="muted u-fs-12-5">{tr('changesBar.stagedChange', '{count} staged change{v}', { count: diffs.length, v: diffs.length === 1 ? '' : 's' })}</span>{/if}
         </div>
       </div>
       {#if loading}
@@ -138,10 +141,10 @@
         <label class="raw-chk"><input type="checkbox" bind:checked={showRaw} /> {tr('changesBar.showTechnicalUciKeys', 'Show technical UCI keys')}</label>
       {/if}
       <div class="row">
-        <button class="btn" type="button" on:click={() => (reviewOpen = false)} disabled={busy}>{tr('common.close', 'Close')}</button>
+        <button class="btn" type="button" onclick={() => (reviewOpen = false)} disabled={busy}>{tr('common.close', 'Close')}</button>
         {#if diffs.length}
-          <button class="btn" type="button" on:click={discardAll} disabled={busy}>{tr('changesBar.discardAll', 'Discard all')}</button>
-          <button class="btn primary" type="button" on:click={applyAll} disabled={busy}>{busy ? tr('common.applying', 'Applying…') : tr('changesBar.applyChanges', 'Apply changes')}</button>
+          <button class="btn" type="button" onclick={discardAll} disabled={busy}>{tr('changesBar.discardAll', 'Discard all')}</button>
+          <button class="btn primary" type="button" onclick={applyAll} disabled={busy}>{busy ? tr('common.applying', 'Applying…') : tr('changesBar.applyChanges', 'Apply changes')}</button>
         {/if}
       </div>
     </div>

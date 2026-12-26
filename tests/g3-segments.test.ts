@@ -15,6 +15,7 @@ import { portTier } from '../src/lib/portView';
 import { createMockRouter, ubusError } from './helpers/mockRouter';
 
 import { readSource } from './helpers/source';
+import { fixture } from './helpers/fixture';
 
 const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 // The wizard is split (U-R5d): read it with its parts and the lib files that took its logic.
@@ -99,7 +100,7 @@ test('C-45 delete onRevert refreshes the segment list', () => {
 // C-46: runtime subnets (DHCP WAN etc.) count for overlap checks.
 test('C-46 validateSegment and suggestFreeSubnet see runtime-only subnets', () => {
   const uci = baseUci();
-  const dump = { interface: [{ interface: 'wwan', 'ipv4-address': [{ address: '192.168.30.77', mask: 24 }] }] };
+  const dump = fixture({ interface: [{ interface: 'wwan', 'ipv4-address': [{ address: '192.168.30.77', mask: 24 }] }] });
   assert.equal(
     validateSegment(seg, ctx(uci)).errors.some((e) => /overlaps/.test(e)),
     false,
@@ -109,9 +110,7 @@ test('C-46 validateSegment and suggestFreeSubnet see runtime-only subnets', () =
     validateSegment(seg, ctx(uci, { ifaceDump: dump })).errors.some((e) => /overlaps/.test(e)),
     true
   );
-  const free = suggestFreeSubnet(uci, 10, {
-    interface: [{ interface: 'wwan', 'ipv4-address': [{ address: '192.168.2.9', mask: 24 }] }]
-  });
+  const free = suggestFreeSubnet(uci, 10, fixture({ interface: [{ interface: 'wwan', 'ipv4-address': [{ address: '192.168.2.9', mask: 24 }] }] }));
   assert.notEqual(free.split('.').slice(0, 3).join('.'), '192.168.2');
 });
 
@@ -119,9 +118,7 @@ test('C-46 snapshot exposes ifaceDump and the wizard passes it through', async (
   const router = createMockRouter({
     uci: { network: baseUci().network, dhcp: {}, wireless: {}, firewall: {} },
     handlers: {
-      'network.interface.dump': () => ({
-        interface: [{ interface: 'wwan', 'ipv4-address': [{ address: '10.1.1.2', mask: 24 }] }]
-      })
+      'network.interface.dump': () => (fixture({ interface: [{ interface: 'wwan', 'ipv4-address': [{ address: '10.1.1.2', mask: 24 }] }] }))
     }
   });
   try {

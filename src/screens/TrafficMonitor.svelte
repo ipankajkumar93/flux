@@ -284,21 +284,21 @@
   <div>
     <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
-    <p>{tr('trafficMonitor.liveSpeedOfEachNetwork', 'Live speed of each network interface, updated every second. Hover the chart for exact readings.')}</p>
+    <p>{tr('trafficMonitor.liveSpeedOfEachNetwork', 'Live speed of each network interface, updated every second. Point at or tap the chart for exact readings.')}</p>
   </div>
 </div>
 
 {#if error}
-  <div class="panel"><div class="panel-b" style="color:var(--crit-text)">{error}</div></div>
+  <div class="panel"><div class="panel-b u-c-crit-text">{error}</div></div>
 {:else}
   <TrafficStats {curDown} {curUp} {peak} {selected} {isWan} />
 
   <div class="panel">
     <div class="panel-h">
       <h2>{tr('trafficMonitor.throughput', 'Throughput')}</h2>
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+      <div class="u-flex u-items-center u-gap-8 u-flex-wrap">
         {#if rows.length}
-          <div class="seg" use:tabStrip role="tablist" aria-label={tr('trafficMonitor.selectInterface', 'Select interface')} style="margin:0">
+          <div class="seg u-m-0" use:tabStrip role="tablist" aria-label={tr('trafficMonitor.selectInterface', 'Select interface')}>
             {#each rows.slice(0, 6) as r (r.name)}
               <button type="button" class:active={r.name === selected} onclick={() => select(r.name)}>{r.name}</button>
             {/each}
@@ -311,7 +311,7 @@
     <div class="chartwrap">
       <canvas
         bind:this={canvas}
-        style="width:100%;height:260px;touch-action:pan-y"
+        class="u-w-100p u-h-260 u-touch-action-pan-y"
         onpointermove={onPointerMove}
         onpointerdown={onPointerMove}
         onpointerleave={() => {

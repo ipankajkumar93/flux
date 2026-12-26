@@ -3,7 +3,7 @@
 // staged configs when anything after staging fails. Fake router deps record the order of calls.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { UciBundle } from '../src/lib/segments';
+import type { UciBundle } from '../src/lib/segmentsModel';
 import type { Segment } from '../src/lib/segmentsModel';
 import { detectSwitchInventory } from '../src/lib/vlanAdapters';
 import {

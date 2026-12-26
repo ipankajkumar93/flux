@@ -31,7 +31,7 @@
   }: Props = $props();
 </script>
 
-<div class="panel" style="max-width:740px;margin-bottom:18px">
+<div class="panel u-max-w-740 u-mb-18">
   <div class="panel-h">
     <h2>{tr('adminAccess.ntpTimeSync', 'NTP Time Sync')}</h2>
     <span class="statechip {ntpEnabled ? 'st-ok' : 'st-sched'}">{ntpEnabled ? tr('common.active', 'Active') : tr('common.off', 'Off')}</span>
@@ -65,7 +65,7 @@
   </div>
 </div>
 
-<div class="panel" style="max-width:740px;margin-bottom:18px">
+<div class="panel u-max-w-740 u-mb-18">
   <div class="panel-h"><h2>{tr('adminAccess.webAccessDefaultPage', 'Web Access & Default page')}</h2></div>
   <div class="panel-b">
     <div class="form-row">
@@ -83,7 +83,7 @@
         {#if hasLuci}<a class="hint" href="/cgi-bin/luci" target="_blank" rel="noopener">{tr('adminAccess.openLuci', 'Open LuCI')}</a>{/if}
       </div>
     </div>
-    <div class="form-row" style="border:0">
+    <div class="form-row u-border-0">
       <div class="lbl">
         {tr('adminAccess.redirectHttpToHttps', 'Redirect HTTP to HTTPS')}<Help
           text={tr('adminAccess.forcesEncryptedHttpsConnectionsTo', 'Forces encrypted HTTPS connections to the web UI (requires TLS certificate / flux-full).')}

@@ -24,6 +24,6 @@ test('the in-app logo symbol (i-flux) draws the site glyph, its cyan dot from th
     assert.ok(sym.includes(c) && glyph.includes(c), c);
   }
   assert.ok(sym.includes('d="M176 370V204a68 68 0 0168-68h104"') && sym.includes('d="M176 320a64 64 0 0164-64h60"'));
-  assert.ok(!/#[0-9a-f]{3,6}\b/i.test(sym) && sym.includes('var(--brand-dot)'));
+  assert.ok(!/#[0-9a-f]{3,6}\b/i.test(sym) && /u-fill-brand-dot/.test(sym) && /\.u-fill-brand-dot \{ fill: var\(--brand-dot\)/.test(readFileSync('src/utilities.css', 'utf8')));
   assert.match(readFileSync('src/app.css', 'utf8'), /--brand-dot:#22d3ee;/);
 });

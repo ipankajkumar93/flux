@@ -29,7 +29,7 @@
 </script>
 
 {#if loadingIot}
-  <div class="skel" style="height:140px"></div>
+  <div class="skel u-h-140"></div>
 {:else if !iotSnap || !iotSnap.nets.length || iotShowCreate}
   <ApIotCreate
     {client}

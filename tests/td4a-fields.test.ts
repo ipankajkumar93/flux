@@ -39,8 +39,11 @@ test('DeviceDrawer: unsaved drafts are guarded on close, Escape and navigation; 
   );
   assert.match(s, /guardNavigation\(\(\) => inspectedDeviceMac\.set\(null\), \[guard\]\)/);
   assert.match(s, /if \(\$inspectedDeviceMac && e\.key === 'Escape'\) close\(\);/, 'Escape goes through the guard');
-  for (const fn of ['doRename', 'doReserve', 'doSaveBw', 'doSaveParental']) {
+  for (const fn of ['doRename', 'doReserve']) {
     assert.match(s, new RegExp(`function ${fn}\\(\\): Promise<boolean>`), fn);
   }
-  assert.match(s, /return ok;\n {2}\}/, 'runChange reports failure, so the prompt stays open');
+  // Limits: runLimitStep answers false on a failure, so the prompt stays open (tests/limit-changes.test.ts).
+  assert.match(s, /const doSaveBw = \(\) => change\(/);
+  assert.match(s, /const doSaveParental = \(\) => change\(/);
+  assert.match(s, /return runLimitStep\(step, /);
 });

@@ -189,7 +189,7 @@
   });
 </script>
 
-<div class="panel" style="margin-bottom:18px">
+<div class="panel u-mb-18">
   <ApDetailHeader {client} {beacon} {beaconLabel} {isMonitored} {isOutOfSync} {auth} {backLabel} {syncingWifi} luciHref={luciUrl()} {onClose} {doSyncWifi} {onRemoveBeacon} />
 
   {#if !auth.authenticated}
@@ -197,8 +197,8 @@
       <ApLoginForm {beacon} {beaconLabel} {auth} bind:loginUser {onClose} {onSignedIn} />
     {/key}
   {:else}
-    <div class="panel-b" style="padding-top:12px">
-      <div class="seg ap-tabs" use:tabStrip role="tablist" aria-label={tr('apDetailPage.beaconManagementTabs', 'Beacon management tabs')} style="margin-bottom:16px">
+    <div class="panel-b ap-body u-pt-12">
+      <div class="seg ap-tabs u-mb-16" use:tabStrip role="tablist" aria-label={tr('apDetailPage.beaconManagementTabs', 'Beacon management tabs')}>
         <button class:active={tab === 'overview'} type="button" onclick={() => selectTab('overview')}>{tr('apDetailPage.overview', 'Overview')}</button>
         <button class:active={tab === 'clients'} type="button" onclick={() => selectTab('clients')}>{tr('apDetailPage.clients', 'Clients')}</button>
         <button class:active={tab === 'wifi'} type="button" onclick={() => selectTab('wifi')}>
@@ -226,7 +226,7 @@
         <ApWifiTab {client} {beaconLabel} {isMonitored} {syncBackAfterMutation} {reloadToken} {syncingWifi} {doSyncWifi} />
 
       {:else if tab === 'network' && isMonitored}
-        <ApNetworkTab {client} {beaconLabel} {syncBackAfterMutation} {reloadToken} />
+        <ApNetworkTab {client} beaconIp={beacon.ip} {beaconLabel} {syncBackAfterMutation} onMoved={(ip) => (beacon = { ...beacon, ip })} {reloadToken} />
 
       {:else if tab === 'firewall' && isMonitored}
         <ApFirewallTab {client} {beaconLabel} {reloadToken} />
@@ -260,6 +260,17 @@
 <ApModeSwitch bind:this={modeSwitch} {client} bind:beacon {beaconLabel} {isMonitored} {gatewayIp} {syncBackAfterMutation} {onAdopted} />
 
 <style>
+  /* This column is narrow beside the beacon list (tablets, small laptops), so rows follow its own
+     width, not the screen's: label over control, as .form-row does on phones. */
+  .ap-body {
+    container-type: inline-size;
+  }
+  @container (max-width: 620px) {
+    .ap-body :global(.form-row) {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 8px;
+    }
+  }
   .ap-tabs {
     width: 100%;
     flex-wrap: nowrap;
@@ -273,7 +284,8 @@
     padding: 8px 14px;
     font-size: 13.5px;
     white-space: nowrap;
-    flex: 1 1 auto;
+    /* Never narrower than its label: on touch screens min-width is 44px, so shrinking overlaps the text. */
+    flex: 1 0 auto;
     text-align: center;
   }
 </style>

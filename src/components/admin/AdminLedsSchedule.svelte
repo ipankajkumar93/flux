@@ -36,13 +36,13 @@
 </script>
 
 {#if !$session.readOnly}
-  <div class="panel" style="max-width:740px;margin-bottom:18px">
+  <div class="panel u-max-w-740 u-mb-18">
     <div class="panel-h">
       <h2>{tr('adminLedsSchedule.statusLedsNightMode', 'Status LEDs (Night Mode)')}</h2>
       <span class="sub">{tr('adminLedsSchedule.leds', '{count} LEDs', { count: leds.length })}</span>
     </div>
     <div class="panel-b">
-      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+      <div class="u-flex u-gap-10 u-flex-wrap u-mb-10">
         {#if leds.length}
           <button class="btn" onclick={() => onToggleLeds(false)} disabled={busy}>{tr('adminLedsSchedule.turnAllLedsOff', 'Turn all LEDs off')}</button>
           <button class="btn" onclick={() => onToggleLeds(true)} disabled={busy}>{tr('adminLedsSchedule.turnLedsOn', 'Turn LEDs on')}</button>
@@ -58,7 +58,7 @@
                 <div class="lbl">
                   <b>{led.name}</b>{#if led.sysfs}<small class="mono">{led.sysfs}</small>{/if}
                 </div>
-                <div class="ctl" style="flex-wrap:wrap">
+                <div class="ctl u-flex-wrap">
                   <select bind:value={leds[i]!.trigger} disabled={busy}>
                     {#each led.triggers as tr (tr.value)}<option value={tr.value}>{tr.label}</option>{/each}
                     {#if !led.triggers.some((x) => x.value === led.trigger)}<option value={led.trigger}>
@@ -87,7 +87,7 @@
   </div>
 {/if}
 
-<div class="panel" style="max-width:740px;margin-bottom:18px">
+<div class="panel u-max-w-740 u-mb-18">
   <div class="panel-h">
     <h2>{tr('adminLedsSchedule.scheduledReboot', 'Scheduled reboot')}</h2>
     <span class="statechip {sched.enabled ? 'st-ok' : 'st-sched'}">{sched.enabled ? tr('common.active', 'Active') : tr('adminLedsSchedule.optional', 'Optional')}</span>

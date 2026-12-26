@@ -43,10 +43,9 @@
     </h2>
   </div>
   {#if clients.length > 5}
-    <div style="padding:10px 14px 0">
+    <div class="u-p-10-14-0">
       <input
-        class="tsearch"
-        style="width:100%;max-width:100%;margin:0"
+        class="tsearch u-w-100p u-max-w-100p u-m-0"
         type="search"
         bind:value={query}
         placeholder={tr('parentalDeviceList.searchDeviceIpOrMac', 'Search device, IP, or MAC…')}

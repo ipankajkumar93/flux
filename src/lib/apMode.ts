@@ -7,6 +7,7 @@ import {
 } from './ubus';
 import { keyProblem } from './wireless';
 import { joinNetwork, type ScanResult } from './repeater';
+import { errorCode } from './errors';
 import { runServiceAction } from './services';
 import { isIpv4, isSsidValid, prefixToMask } from './validate';
 import { lanAddressWrite } from './lan';
@@ -569,6 +570,17 @@ export async function applyRouterMode(
     await runServiceAction(p.name, 'start', client).catch((e) => warnings.push(svcWarning(p.name, 'start', e)));
   }
   const expectIpChange = state.lanProto === 'dhcp' || lanIp.trim() !== state.lanIp;
-  await client.uciApplyRollback(90, expectIpChange);
+  try {
+    await client.uciApplyRollback(90, expectIpChange);
+  } catch (e) {
+    // The router refused the change: an access point must not keep the services started for Gateway mode.
+    // No answer (7, -1): it may have been applied, and then they are needed until the router undoes it.
+    if (errorCode(e) !== 7 && errorCode(e) !== -1) {
+      for (const p of prior.filter((x) => x.active === false)) {
+        await runServiceAction(p.name, 'stop', client).catch(() => {});
+      }
+    }
+    throw e;
+  }
   return { warnings, prior };
 }

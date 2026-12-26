@@ -57,7 +57,11 @@
     t.kind === 'mon' ? tr('pkgup.monitoredAp', 'Monitored AP') : tr('pkgup.adoptedAp', 'Adopted AP');
 
   onMount(async () => {
-    targets = await meshTargets().catch(() => []);
+    try {
+      targets = await meshTargets();
+    } catch {
+      toast(tr('mesh.apListFailed', 'Could not read the list of access points. Reload the page.'), 'error');
+    }
   });
 
   function clientFor(): UbusClient {

@@ -125,15 +125,15 @@
   let rMode = $derived(wifiModeFromHtmode(rr.htmode));
 </script>
 
-<div class="panel" style="box-shadow:none">
-  <div class="panel-h" style="flex-wrap:wrap">
-    <div style="display:flex;align-items:center;gap:10px">
-      <span class="hcard-ic tone-cyan" style="width:32px;height:32px;border-radius:9px" aria-hidden="true">
+<div class="panel u-shadow-none">
+  <div class="panel-h u-flex-wrap">
+    <div class="u-flex u-items-center u-gap-10">
+      <span class="hcard-ic tone-cyan u-w-32 u-h-32 u-radius-9" aria-hidden="true">
         <Icon name="i-wifi" size={17} />
       </span>
       <h2>{tr('apRadioPanel.wirelessSettings', '{bandLabel} — Wireless Settings', { bandLabel: rr.bandLabel })} <span class="cnt-pill">{rr.ssids.length}</span></h2>
     </div>
-    <div style="display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap">
+    <div class="u-flex u-items-center u-gap-8 u-ml-auto u-flex-wrap">
       <span class="statechip {rr.disabled ? 'st-paused' : 'st-ok'}">{rr.disabled ? tr('apRadioPanel.radioOff', 'Radio Off') : tr('apRadioPanel.radioOn', 'Radio On')}</span>
       <label class="toggle">
         <input aria-label={tr('apRadioPanel.enableRadio', 'Enable {bandLabel} radio', { bandLabel: rr.bandLabel })}
@@ -170,10 +170,9 @@
         />
       </div>
       <div
-        class="ctl"
-        style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;width:100%"
+        class="ctl u-grid u-cols-repeat-auto-fit-minmax-130-1fr u-gap-10 u-w-100p"
       >
-        <label style="display:grid;gap:4px">
+        <label class="u-grid u-gap-4">
           <span class="hint">{tr('common.mode', 'Mode')}</span>
           <select
             id="ap-wifi-mode"
@@ -191,7 +190,7 @@
               </option>{/each}
           </select>
         </label>
-        <label style="display:grid;gap:4px">
+        <label class="u-grid u-gap-4">
           <span class="hint">{tr('common.channel', 'Channel')}</span>
           <select id="ap-wifi-ch" bind:value={rr.channel} disabled={$session.readOnly}>
             {#each channelOptions(rr.band, rr.channel, rr.legalChannels) as ch (ch.channel)}<option value={ch.channel}>
@@ -199,7 +198,7 @@
               </option>{/each}
           </select>
         </label>
-        <label style="display:grid;gap:4px">
+        <label class="u-grid u-gap-4">
           <span class="hint">{tr('common.width', 'Width')}</span>
           <select aria-label={tr('apRadioPanel.channelWidth', 'Channel width')} bind:value={rr.htmode} disabled={$session.readOnly}>
             {#each widthOptionsForMode(rMode, rr.band, rr.supportedHtmodes, rr.htmode) as w (w.value)}<option

@@ -273,6 +273,15 @@ export function isDnsmasqServer(s: string): boolean {
   return target(v);
 }
 
+/** A character that would break a line of a config file (line breaks, NUL, other control characters; not tab). */
+export function hasControlChar(s: string): boolean {
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if ((c < 0x20 && c !== 0x09) || c === 0x7f) return true;
+  }
+  return false;
+}
+
 /** Free text safe to store in a UCI option: no control characters (newlines break the config), ≤255 chars. */
 export function isSafeUciText(s: string): boolean {
   if (s.length > 255) return false;

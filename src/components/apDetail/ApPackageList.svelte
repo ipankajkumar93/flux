@@ -36,27 +36,26 @@
   );
 </script>
 
-<div class="panel" style="box-shadow:none">
+<div class="panel u-shadow-none">
   <div class="panel-h">
     <h2>{tr('apPackageList.allPackages', 'All Packages')} <span class="cnt-pill">{swList.packages.length}</span></h2>
     <span class="sub">{swList.pm}</span>
   </div>
-  <div class="panel-b" style="padding-bottom:0;display:flex;gap:8px;flex-wrap:wrap">
+  <div class="panel-b u-pb-0 u-flex u-gap-8 u-flex-wrap">
     <input
       id="ap-pkg-search"
       type="search"
       bind:value={swSearch}
       placeholder={tr('apPackageList.searchInstalledOrAvailablePackages', 'Search installed or available packages…')}
-      style="flex:1;min-width:200px;margin-bottom:12px"
+      class="u-flex-1 u-min-w-200 u-mb-12"
       onkeydown={(e) => {
         if (e.key === 'Enter') void doSearchPkg();
       }}
     />
     {#if swList.pm && !$session.readOnly}
       <button
-        class="btn"
+        class="btn u-mb-12"
         type="button"
-        style="margin-bottom:12px"
         onclick={doSearchPkg}
         disabled={swSearching || !swSearch.trim()}
       >
@@ -66,8 +65,8 @@
   </div>
 
   {#if swSearchResults.length}
-    <div class="panel-b" style="padding-top:0;border-bottom:1px solid var(--line-soft)">
-      <div class="hint" style="margin-bottom:8px">{tr('apPackageList.availableInFeedFor', 'Available in feed for “{swSearch}”:', { swSearch })}</div>
+    <div class="panel-b u-pt-0 u-border-bottom-1-solid-line-soft">
+      <div class="hint u-mb-8">{tr('apPackageList.availableInFeedFor', 'Available in feed for “{swSearch}”:', { swSearch })}</div>
       {#each swSearchResults.slice(0, 15) as ap (ap.name)}
         <div class="kv">
           <span class="l mono"><b>{ap.name}</b> · {ap.version}</span>
@@ -85,19 +84,19 @@
     </div>
   {/if}
 
-  <div class="tbl-desktop" style="overflow-x:auto">
+  <div class="tbl-desktop u-ox-auto">
     <table class="clients">
-      <thead><tr><th>{tr('apPackageList.package', 'Package')}</th><th>{tr('apPackageList.version', 'Version')}</th><th style="text-align:right">{tr('common.action', 'Action')}</th></tr></thead>
+      <thead><tr><th>{tr('apPackageList.package', 'Package')}</th><th>{tr('apPackageList.version', 'Version')}</th><th class="u-text-right">{tr('common.action', 'Action')}</th></tr></thead>
       <tbody>
         {#each swFiltered.slice(0, 200) as p (p.name)}
-          <tr style="cursor:default">
+          <tr class="u-cursor-default">
             <td>
-              <b style="font-weight:600">{p.name}</b>{#if p.notable}<span class="ap-appbadge">
+              <b class="u-fw-600">{p.name}</b>{#if p.notable}<span class="ap-appbadge">
                   {p.notable.label}
                 </span>{/if}
             </td>
             <td class="mono">{p.version}</td>
-            <td style="text-align:right;white-space:nowrap">
+            <td class="u-text-right u-ws-nowrap">
               {#if swList.pm && !$session.readOnly}
                 <button class="btn sm ghost" type="button" onclick={() => (removePkgTarget = p.name)} disabled={swBusy}>
                   {tr('common.remove', 'Remove')}
@@ -107,7 +106,7 @@
           </tr>
         {/each}
         {#if !swFiltered.length}<tr>
-            <td colspan="3" style="color:var(--muted);padding:22px">{tr('apPackageList.noMatchingPackagesInstalled', 'No matching packages installed.')}</td>
+            <td colspan="3" class="u-c-muted u-p-22">{tr('apPackageList.noMatchingPackagesInstalled', 'No matching packages installed.')}</td>
           </tr>{/if}
       </tbody>
     </table>
@@ -117,7 +116,7 @@
       <div class="mcard">
         <div class="mcard-h">
           <div>
-            <b style="font-weight:600">{p.name}</b>{#if p.notable}<span class="ap-appbadge">
+            <b class="u-fw-600">{p.name}</b>{#if p.notable}<span class="ap-appbadge">
                 {p.notable.label}
               </span>{/if}
           </div>

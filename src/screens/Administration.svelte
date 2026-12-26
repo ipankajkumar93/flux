@@ -3,14 +3,15 @@
   import { pageMeta } from '../lib/stores';
   import { noteSelfName } from '../lib/nodeNames';
   import { onDestroy } from 'svelte';
-  import Modal from '../components/Modal.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import AdminGeneral from '../components/admin/AdminGeneral.svelte';
   import AdminAccess from '../components/admin/AdminAccess.svelte';
   import AdminSecurity from '../components/admin/AdminSecurity.svelte';
   import AdminLedsSchedule from '../components/admin/AdminLedsSchedule.svelte';
+  import AdminPower from '../components/admin/AdminPower.svelte';
   import {
     loadSystem,
+    luciInstalled,
     saveSystem,
     setPassword,
     reboot,
@@ -50,7 +51,6 @@
   import { failText, toast } from '../lib/toast';
   import { session, bumpDeviceConfig } from '../lib/stores';
   import { call } from '../lib/ubus';
-  import { FileStat, callChecked } from '../lib/schemas';
   import { registerUnsavedGuard } from '../lib/unsaved';
 
   let cfg = $state<SysCfg | null>(null);
@@ -69,7 +69,6 @@
   let busy = $state(false);
   let pw1 = $state('');
   let pw2 = $state('');
-  let confirmReboot = $state(false);
 
   let sched = $state<RebootSchedule>({ enabled: false, hour: 4, minute: 0, day: '*' });
   let schedBusy = $state(false);
@@ -81,25 +80,6 @@
   let home = $state(false);
   let homeBusy = $state(false);
   let hasLuci = $state(false);
-  async function checkLuciInstalled() {
-    try {
-      const r = await callChecked(FileStat, 'file', 'stat', { path: '/www/cgi-bin/luci' }, { retries: 0 });
-      if (r.type || r.size != null || r.inode != null) {
-        hasLuci = true;
-        return;
-      }
-    } catch {
-      /* fall back below */
-    }
-    if (typeof fetch !== 'undefined') {
-      fetch('/cgi-bin/luci', { method: 'HEAD' })
-        .then((res) => {
-          if (res.ok || res.status === 403) hasLuci = true;
-        })
-        .catch(() => {});
-    }
-  }
-
   async function load() {
     loading = true;
     try {
@@ -142,65 +122,67 @@
   }
   $effect(() => {
     void load();
-    void checkLuciInstalled();
+    void luciInstalled().then((yes) => (hasLuci = yes));
   });
 
   const dirty = $derived(cfg ? JSON.stringify(cfg) !== orig : false);
   const ntpNow = () => JSON.stringify({ enabled: ntpEnabled, servers: ntpServers });
 
-  async function applySystem(): Promise<boolean> {
-    if (!cfg) return false;
-    const badHost = hostnameChangeProblem(cfg, orig); // unchanged LuCI name is fine
-    if (badHost) {
-      toast(badHost, 'error');
-      return false;
-    }
+  /** One save: buttons off while it runs, then the result as a message. */
+  async function run(work: () => Promise<unknown>, ok: string, fail: string): Promise<boolean> {
     busy = true;
     try {
-      await saveSystem($state.snapshot(cfg));
-      noteSelfName(cfg.hostname); // every screen shows the new name now
-      orig = JSON.stringify(cfg);
-      await call('flux.mesh', 'status', {}, { retries: 0 }).catch(() => {});
-      bumpDeviceConfig();
-      toast(tr('administration.systemSettingsApplied', 'System settings applied'));
+      await work();
+      if (ok) toast(ok);
       return true;
     } catch (e) {
-      toast(failText('Could not apply changes', e), 'error');
+      toast(failText(fail, e), 'error');
       return false;
     } finally {
       busy = false;
     }
   }
-  async function syncTime() {
-    busy = true;
-    try {
-      await syncTimeWithBrowser();
-      routerTime = await getLocalTime();
-      toast(tr('administration.routerClockSynced', 'Router clock synced'));
-    } catch (e) {
-      toast(failText('Could not sync router time', e), 'error');
-    } finally {
-      busy = false;
-    }
+  /** Shows why a form cannot be saved; true when it cannot. */
+  function refused(problem: string | null | undefined): boolean {
+    if (problem) toast(problem, 'error');
+    return Boolean(problem);
   }
+
+  async function applySystem(): Promise<boolean> {
+    const c = cfg;
+    if (!c || refused(hostnameChangeProblem(c, orig))) return false; // unchanged LuCI name is fine
+    return run(
+      async () => {
+        await saveSystem($state.snapshot(c));
+        noteSelfName(c.hostname); // every screen shows the new name now
+        orig = JSON.stringify(c);
+        await call('flux.mesh', 'status', {}, { retries: 0 }).catch(() => {});
+        bumpDeviceConfig();
+      },
+      tr('administration.systemSettingsApplied', 'System settings applied'),
+      'Could not apply changes'
+    );
+  }
+  const syncTime = () =>
+    run(
+      async () => {
+        await syncTimeWithBrowser();
+        routerTime = await getLocalTime();
+      },
+      tr('administration.routerClockSynced', 'Router clock synced'),
+      'Could not sync router time'
+    );
   async function applyNtp(): Promise<boolean> {
     const { servers, problem } = ntpServerList(ntpServers);
-    if (problem) {
-      toast(problem, 'error');
-      return false;
-    }
-    busy = true;
-    try {
-      await saveNtp(ntpEnabled, servers);
-      ntpOrig = ntpNow();
-      toast(tr('administration.ntpTimeServersUpdated', 'NTP time servers updated'));
-      return true;
-    } catch (e) {
-      toast(failText('Could not update NTP settings', e), 'error');
-      return false;
-    } finally {
-      busy = false;
-    }
+    if (refused(problem)) return false;
+    return run(
+      async () => {
+        await saveNtp(ntpEnabled, servers);
+        ntpOrig = ntpNow();
+      },
+      tr('administration.ntpTimeServersUpdated', 'NTP time servers updated'),
+      'Could not update NTP settings'
+    );
   }
   async function toggleHome(e: Event) {
     const el = e.target as HTMLInputElement;
@@ -233,67 +215,38 @@
     }
   }
   async function changePassword(): Promise<boolean> {
-    const bad = adminPasswordProblem(pw1, pw2);
-    if (bad) {
-      toast(bad, 'error');
-      return false;
-    }
-    busy = true;
-    try {
-      await setPassword(pw1);
-      pw1 = pw2 = '';
-      toast(tr('administration.routerPasswordChanged', 'Router password changed'));
-      return true;
-    } catch (e) {
-      toast(failText('Could not change password', e), 'error');
-      return false;
-    } finally {
-      busy = false;
-    }
+    if (refused(adminPasswordProblem(pw1, pw2))) return false;
+    return run(
+      async () => {
+        await setPassword(pw1);
+        pw1 = pw2 = '';
+      },
+      tr('administration.routerPasswordChanged', 'Router password changed'),
+      'Could not change password'
+    );
   }
   async function applySsh(): Promise<boolean> {
-    if (!ssh) return false;
-    const bad = sshPortProblem(ssh.port);
-    if (bad) {
-      toast(bad, 'error');
-      return false;
-    }
-    busy = true;
-    try {
-      await saveSsh($state.snapshot(ssh));
-      sshOrig = JSON.stringify(ssh);
-      toast(tr('administration.sshSettingsSaved', 'SSH settings saved'));
-      return true;
-    } catch (e) {
-      toast(failText('Could not save SSH settings', e), 'error');
-      return false;
-    } finally {
-      busy = false;
-    }
+    const c = ssh;
+    if (!c || refused(sshPortProblem(c.port))) return false;
+    return run(
+      async () => {
+        await saveSsh($state.snapshot(c));
+        sshOrig = JSON.stringify(c);
+      },
+      tr('administration.sshSettingsSaved', 'SSH settings saved'),
+      'Could not save SSH settings'
+    );
   }
+  const rereadLeds = async () => {
+    leds = await loadLeds().catch(() => leds);
+  };
   async function toggleLeds(on: boolean) {
-    busy = true;
-    try {
-      await setAllLeds(on);
-      toast(on ? 'Status LEDs turned on' : 'Status LEDs turned off (Night mode)');
-      leds = await loadLeds().catch(() => leds);
-    } catch (e) {
-      toast(failText('Could not update LEDs', e), 'error');
-    } finally {
-      busy = false;
-    }
+    const ok = on ? 'Status LEDs turned on' : 'Status LEDs turned off (Night mode)';
+    await run(() => setAllLeds(on).then(rereadLeds), ok, 'Could not update LEDs');
   }
   async function saveSingleLed(led: LedCfg) {
-    busy = true;
-    try {
-      await saveLed($state.snapshot(led));
-      toast(tr('administration.ledUpdated', 'LED "{name}" updated', { name: led.name }));
-      leds = await loadLeds().catch(() => leds);
-    } catch (e) {
-      toast(failText(`Could not save LED "${led.name}"`, e), 'error');
-    } finally {
-      busy = false;
-    }
+    const ok = tr('administration.ledUpdated', 'LED "{name}" updated', { name: led.name });
+    await run(() => saveLed($state.snapshot(led)).then(rereadLeds), ok, `Could not save LED "${led.name}"`);
   }
   async function applySchedule(): Promise<boolean> {
     schedBusy = true;
@@ -340,17 +293,6 @@
       }
     })
   );
-  async function doReboot() {
-    confirmReboot = false;
-    busy = true;
-    try {
-      await reboot();
-    } catch (e) {
-      toast(failText('Could not reboot router', e), 'error');
-    } finally {
-      busy = false;
-    }
-  }
 </script>
 
 <div class="page-head">
@@ -363,15 +305,15 @@
 
 {#if loading}
   <div class="panel">
-    <div class="panel-b" style="display:grid;gap:12px">
-      <div class="skel" style="height:100px"></div>
-      <div class="skel" style="height:100px"></div>
+    <div class="panel-b u-grid u-gap-12">
+      <div class="skel u-h-100"></div>
+      <div class="skel u-h-100"></div>
     </div>
   </div>
 {:else if error || !cfg}
   <div class="panel">
-    <div class="panel-b" style="text-align:center;padding:40px">
-      <p style="color:var(--crit-text);margin:0 0 14px">{error}</p>
+    <div class="panel-b u-text-center u-p-40">
+      <p class="u-c-crit-text u-m-0-0-14">{error}</p>
       <button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button>
     </div>
   </div>
@@ -382,7 +324,7 @@
     {routerTime}
     {dirty}
     {busy}
-    onSyncTime={syncTime}
+    onSyncTime={() => void syncTime()}
     onApply={() => void applySystem()}
   />
 
@@ -420,27 +362,8 @@
   />
 
   {#if !$session.readOnly}
-    <div class="panel" style="max-width:740px">
-      <div class="panel-h"><h2>{tr('administration.power', 'Power')}</h2></div>
-      <div class="panel-b" style="display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center">
-        <p class="hint" style="margin:0">
-          {tr('administration.restartTheRouterManuallyWi', 'Restart the router manually. Wi-Fi and internet connections will drop briefly.')}
-        </p>
-        <button class="btn danger" onclick={() => (confirmReboot = true)} disabled={busy}>{tr('administration.rebootRouter', 'Reboot router')}</button>
-      </div>
-    </div>
+    <AdminPower {busy} onReboot={() => void run(reboot, '', 'Could not reboot router')} />
   {/if}
 
   <LuciMap maxWidth="740px" rows={ADMIN_LUCI_ROWS} />
 {/if}
-
-<Modal
-  open={confirmReboot}
-  title={tr('administration.rebootRouterNow', 'Reboot router now?')}
-  message={tr('administration.yourInternetAndWiFi', 'Your internet and Wi-Fi will drop for about a minute. This page will automatically reconnect when the router comes back.')}
-  confirmLabel={tr('administration.rebootNow', 'Reboot now')}
-  danger={true}
-  {busy}
-  onCancel={() => (confirmReboot = false)}
-  onConfirm={doReboot}
-/>

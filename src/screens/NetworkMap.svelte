@@ -48,6 +48,7 @@
   import {
     EMPTY_TELEMETRY,
     FULL_NODE_SCAN_EVERY,
+    OVERVIEW_LUCI_ROWS,
     SNAPSHOT_MAX_AGE_MS,
     TOPOLOGY_POLL_MS,
     activeDnsServers,
@@ -253,7 +254,7 @@
     <h1>{$pageMeta.title}</h1>
     <p>{tr('networkMap.everythingAtAGlanceStatus', 'Everything at a glance — status cards, connected devices, physical ports, and live topology.')}</p>
   </div>
-  <div style="display:flex;gap:8px;flex-wrap:wrap">
+  <div class="u-flex u-gap-8 u-flex-wrap">
     <button class="btn" onclick={() => go('speedlog')}>{tr('networkMap.speedUptime', 'Speed & Uptime')}</button>
     <button class="btn" onclick={() => go('wizard')}>{tr('networkMap.setupWizard', 'Setup Wizard')}</button>
     <button class="btn" onclick={() => go('diag')}>{tr('networkMap.diagnostics', 'Diagnostics')}</button>
@@ -264,15 +265,15 @@
   <div class="home-cards">
     {#each [1, 2, 3, 4, 5, 6] as n (n)}
       <div class="hcard">
-        <div class="skel" style="height:24px;width:60%"></div>
-        <div class="skel" style="height:16px"></div>
+        <div class="skel u-h-24 u-w-60p"></div>
+        <div class="skel u-h-16"></div>
       </div>
     {/each}
   </div>
 {:else if error}
   <div class="panel">
-    <div class="panel-b" style="text-align:center;padding:40px">
-      <p style="color:var(--crit-text);margin:0 0 14px">{error}</p>
+    <div class="panel-b u-text-center u-p-40">
+      <p class="u-c-crit-text u-m-0-0-14">{error}</p>
       <button
         class="btn primary"
         onclick={() => {
@@ -346,13 +347,5 @@
     apRoleCls={fleet.roleCls}
   />
 
-  <LuciMap
-    maxWidth="none"
-    rows={[
-      {
-        what: 'Router overview, hardware port status, WAN status, radios & connected devices',
-        luci: 'Status → Overview (edit via Network → Interfaces / Wireless / Switch)'
-      }
-    ]}
-  />
+  <LuciMap maxWidth="none" rows={OVERVIEW_LUCI_ROWS} />
 {/if}

@@ -4,14 +4,14 @@
   import Icon from '../Icon.svelte';
   import BeaconsJoinModal from './BeaconsJoinModal.svelte';
   import type { ApState } from '../../lib/apMode';
-  import { joinSecretKind } from '../../lib/meshCrypto';
   import type { ClockSyncResult } from '../../lib/timeSync';
   import { go, session } from '../../lib/stores';
   import { toast } from '../../lib/toast';
   import { errorText } from '../../lib/errors';
   import { call } from '../../lib/ubus';
   import { checkLocalRadios } from '../../lib/meshSync';
-  import { SECRET_UI, cleanPastedSecret, type MeshInfo } from '../../lib/beaconsView';
+  import { JOIN_KEY_SHAPE } from '../../lib/meshCrypto';
+  import { cleanPastedSecret, type MeshInfo } from '../../lib/beaconsView';
 
   interface Props {
     showAddRouter: boolean;
@@ -36,34 +36,26 @@
   let promoting = $state(false);
   let previewingJoin = $state(false);
   let joinCodeInput = $state('');
-  let joinPinInput = $state('');
+  let joinKeyInput = $state('');
   let joinInputEl = $state<HTMLInputElement | null>(null);
-  let joinPinEl = $state<HTMLInputElement | null>(null);
-  let showJoinPin = $state(false);
-  // Neutral until a code is pasted: FM4P codes need the Sync key, FM3 codes the Pairing PIN.
-  let joinSecret = $derived<'sync_key' | 'pin' | 'unknown'>(
-    joinCodeInput.trim() ? joinSecretKind(joinCodeInput) : 'unknown'
-  );
-  let secretUi = $derived(SECRET_UI[joinSecret]);
+  let joinKeyEl = $state<HTMLInputElement | null>(null);
+  let showJoinKey = $state(false);
 
-  function applyPastedValue(which: 'code' | 'pin', raw: string) {
+  function applyPastedValue(which: 'code' | 'key', raw: string) {
     if (!raw.trim()) {
       toast(tr('beaconsStandalone.clipboardIsEmpty', 'Clipboard is empty'), 'info');
       return;
     }
     if (which === 'code') {
-      joinCodeInput = cleanPastedSecret('code', raw, 'pin');
+      joinCodeInput = cleanPastedSecret('code', raw);
       toast(tr('beaconsStandalone.pastedJoinCode', 'Pasted Join code'), 'success');
-    } else if (joinSecretKind(joinCodeInput) === 'sync_key') {
-      joinPinInput = cleanPastedSecret('pin', raw, 'sync_key');
-      toast(tr('beaconsStandalone.pastedSyncKey', 'Pasted sync key'), 'success');
     } else {
-      joinPinInput = cleanPastedSecret('pin', raw, 'pin');
-      toast(tr('beaconsStandalone.pasted8DigitPin', 'Pasted 8-digit PIN'), 'success');
+      joinKeyInput = cleanPastedSecret('key', raw);
+      toast(tr('beaconsStandalone.pastedKey', 'Pasted one-time key'), 'success');
     }
   }
 
-  async function pasteFromClipboard(which: 'code' | 'pin') {
+  async function pasteFromClipboard(which: 'code' | 'key') {
     if ($session.readOnly || joining || promoting || previewingJoin) return;
     try {
       if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
@@ -74,14 +66,14 @@
     } catch {
       // Clipboard API requires HTTPS/permission; focus and select so Ctrl+V/Cmd+V replaces cleanly
     }
-    const el = which === 'code' ? joinInputEl : joinPinEl;
+    const el = which === 'code' ? joinInputEl : joinKeyEl;
     if (el) {
       el.focus();
       el.select();
     }
     toast(tr('beaconsStandalone.clipboardBlockedOverHttpPress', 'Clipboard blocked over HTTP — press Ctrl+V (or Cmd+V) to replace'), 'info');
   }
-  function onPasteEvent(which: 'code' | 'pin', e: ClipboardEvent) {
+  function onPasteEvent(which: 'code' | 'key', e: ClipboardEvent) {
     const txt = e.clipboardData?.getData('text');
     if (txt == null) return;
     e.preventDefault();
@@ -107,7 +99,7 @@
   }
 </script>
 
-<div class="panel" style="margin-bottom:16px">
+<div class="panel u-mb-16">
   <div class="panel-h">
     <h2>{tr('common.addAnotherRouter', 'Add another router')}</h2>
     <span class="sub">{tr('common.extendCoverage', 'extend coverage')}</span>
@@ -122,11 +114,11 @@
   </div>
   {#if showAddRouter}
     <div class="panel-b">
-      <p style="margin:0 0 6px"><b>{tr('beaconsStandalone.thisRouterIsCurrentlyStandalone', 'This router is currently standalone.')}</b></p>
-      <p class="hint" style="margin:0 0 14px">
-        {tr('beaconsStandalone.makeThisRouterTheMesh', 'Make this router the mesh Gateway to generate a PIN-protected Join code for adding satellite routers.')}
+      <p class="u-m-0-0-6"><b>{tr('beaconsStandalone.thisRouterIsCurrentlyStandalone', 'This router is currently standalone.')}</b></p>
+      <p class="hint u-m-0-0-14">
+        {tr('beaconsStandalone.makeThisRouterTheMesh', 'Make this router the mesh Gateway to make a Join code for adding satellite routers.')}
       </p>
-      <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <div class="u-flex u-gap-10 u-flex-wrap">
         <button
           class="btn primary"
           type="button"
@@ -141,25 +133,24 @@
   {/if}
 </div>
 
-<div class="panel" style="margin-bottom:16px">
+<div class="panel u-mb-16">
   <div class="panel-h">
     <h2>{tr('beaconsStandalone.joinAnExistingMesh', 'Join an existing mesh')}</h2>
     <span class="sub">{tr('beaconsStandalone.forASatelliteRouter', 'for a satellite router')}</span>
   </div>
   <div class="panel-b">
-    <div class="form-row" style="padding-bottom:8px">
+    <div class="form-row u-pb-8">
       <label class="lbl" for="beacon-join-input">{tr('common.joinCode', 'Join code')}<small>{tr('beaconsStandalone.fromTheGatewaySBeacons', 'from the Gateway’s Beacons page')}</small></label>
-      <div class="ctl" style="flex-wrap:nowrap;gap:8px;width:100%">
+      <div class="ctl u-flex-nowrap u-gap-8 u-w-100p">
         <input
           id="beacon-join-input"
           bind:this={joinInputEl}
           type="text"
-          class="mono"
+          class="mono u-flex-1-1-0 u-min-w-0"
           bind:value={joinCodeInput}
-          placeholder={tr('beaconsStandalone.pasteJoinCodeFm3Fm4p', 'Paste join code (FM3 / FM4P)')}
+          placeholder={tr('beaconsStandalone.pasteJoinCodeHere', 'Paste join code (FM5…)')}
           disabled={joining || promoting || previewingJoin || $session.readOnly}
           onpaste={(e) => onPasteEvent('code', e)}
-          style="flex:1 1 0;min-width:0"
         />
         <button
           class="btn icon-only"
@@ -174,49 +165,47 @@
       </div>
     </div>
 
-    <div class="form-row" style="border:0;padding-bottom:8px">
-      <label class="lbl" for="beacon-join-pin">{secretUi.label}<small>{tr('beaconsStandalone.shownOnTheGateway', 'shown on the Gateway')}</small></label>
-      <div class="ctl" style="flex-wrap:nowrap;gap:8px;width:100%">
-        <div style="position:relative;flex:1 1 0;min-width:0;max-width:260px;display:flex;align-items:center">
+    <div class="form-row u-border-0 u-pb-8">
+      <label class="lbl" for="beacon-join-key-input">{tr('common.oneTimeKey', 'One-time key')}<small>{tr('beaconsStandalone.shownWithTheCode', 'shown with the join code')}</small></label>
+      <div class="ctl key-row">
+        <div class="key-field">
           <input
-            id="beacon-join-pin"
-            bind:this={joinPinEl}
-            type={showJoinPin ? 'text' : 'password'}
-            inputmode={secretUi.inputmode}
-            maxlength={secretUi.maxlength}
+            id="beacon-join-key-input"
+            bind:this={joinKeyEl}
+            type={showJoinKey ? 'text' : 'password'}
+            maxlength={29}
+            autocomplete="off"
             autocapitalize="characters"
             spellcheck="false"
             class="mono"
-            bind:value={joinPinInput}
-            placeholder={secretUi.placeholder}
+            bind:value={joinKeyInput}
+            placeholder={JOIN_KEY_SHAPE}
             disabled={joining || promoting || previewingJoin || $session.readOnly}
-            onpaste={(e) => onPasteEvent('pin', e)}
-            style="width:100%;padding-right:38px"
+            onpaste={(e) => onPasteEvent('key', e)}
           />
           <button
             type="button"
             class="field-btn"
-            aria-label={`${showJoinPin ? 'Hide' : 'Show'} ${secretUi.noun}`}
-            title={showJoinPin ? tr('common.hide', 'Hide') : tr('beaconsStandalone.show', 'Show')}
-            onclick={() => (showJoinPin = !showJoinPin)}
+            aria-label={showJoinKey ? tr('beaconsPairingCodes.hideKey', 'Hide one-time key') : tr('beaconsPairingCodes.showKey', 'Show one-time key')}
+            title={showJoinKey ? tr('common.hide', 'Hide') : tr('beaconsStandalone.show', 'Show')}
+            onclick={() => (showJoinKey = !showJoinKey)}
           >
-            <Icon name={showJoinPin ? 'i-eye-off' : 'i-eye'} size={16} />
+            <Icon name={showJoinKey ? 'i-eye-off' : 'i-eye'} size={16} />
           </button>
         </div>
         <button
           class="btn icon-only"
           type="button"
-          title={`Paste ${secretUi.noun} (replaces current value)`}
-          aria-label={`Paste ${secretUi.noun}`}
+          title={tr('beaconsStandalone.pasteKeyReplaces', 'Paste one-time key (replaces current value)')}
+          aria-label={tr('beaconsStandalone.pasteKey', 'Paste one-time key')}
           disabled={joining || promoting || previewingJoin || $session.readOnly}
-          onclick={() => void pasteFromClipboard('pin')}
+          onclick={() => void pasteFromClipboard('key')}
         >
           <Icon name="i-paste" size={15} />
         </button>
         <button
-          class="btn primary"
+          class="btn primary u-min-w-96 u-flex-0-0-auto"
           type="button"
-          style="min-width:96px;flex:0 0 auto"
           disabled={joining || promoting || previewingJoin || $session.readOnly || !joinCodeInput.trim()}
           onclick={() => void joinModal?.openJoinModal()}
         >
@@ -225,8 +214,8 @@
       </div>
     </div>
 
-    <div class="hint" style="margin-top:4px">
-      {tr('beaconsStandalone.clicking', 'Clicking')} <b>{tr('beaconsStandalone.join', 'Join')}</b> {tr('beaconsStandalone.verifiesClockSyncDecryptsThe', 'verifies clock sync, decrypts the code using your 8-digit PIN, and lets you choose')}
+    <div class="hint u-mt-4">
+      {tr('beaconsStandalone.clicking', 'Clicking')} <b>{tr('beaconsStandalone.join', 'Join')}</b> {tr('beaconsStandalone.verifiesClockSyncDecryptsThe', 'checks the clock, opens the code with its key, and lets you choose')}
       <b>{tr('common.adopt', 'Adopt')}</b>
       {tr('common.or', 'or')} <b>{tr('common.monitor', 'Monitor')}</b>.
     </div>
@@ -240,9 +229,29 @@
   bind:clockBanner
   bind:joinModalOpen
   bind:joinCodeInput
-  bind:joinPinInput
+  bind:joinKeyInput
   bind:joining
   bind:previewingJoin
   {promoting}
   {load}
 />
+
+<style>
+  /* The key is typed by hand: it keeps its full length on screen and the buttons wrap below it. */
+  .key-row {
+    gap: 8px;
+    width: 100%;
+  }
+  .key-field {
+    position: relative;
+    flex: 1 1 290px;
+    min-width: 0;
+    max-width: 340px;
+    display: flex;
+    align-items: center;
+  }
+  .key-field input {
+    width: 100%;
+    padding-right: 38px;
+  }
+</style>

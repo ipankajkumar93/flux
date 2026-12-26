@@ -16,21 +16,21 @@
   const LOG_FOLLOW_MS = 3000;
 
   type Tab = 'syslog' | 'dmesg' | 'net';
-  let tab: Tab = 'syslog';
+  let tab: Tab = $state('syslog');
 
-  let entries: LogEntry[] = [];
-  let dmesgLines: string[] = [];
-  let arpRows: { ip: string; mac: string; dev: string; flags: string }[] = [];
-  let routes: { iface: string; target: string; gateway: string }[] = [];
+  let entries = $state<LogEntry[]>([]);
+  let dmesgLines = $state<string[]>([]);
+  let arpRows: { ip: string; mac: string; dev: string; flags: string }[] = $state([]);
+  let routes: { iface: string; target: string; gateway: string }[] = $state([]);
 
-  let loading = true;
-  let error = '';
-  let query = '';
-  let maxLevel = 7;
-  let follow = true;
-  let copied = false;
-  let lastLogAt = 0;
-  let listEl: HTMLDivElement;
+  let loading = $state(true);
+  let error = $state('');
+  let query = $state('');
+  let maxLevel = $state(7);
+  let follow = $state(true);
+  let copied = $state(false);
+  let lastLogAt = $state(0);
+  let listEl = $state<HTMLDivElement>();
   let timer: ReturnType<typeof setInterval> | undefined;
 
   let logInFlight = false; // the follow timer must not stack requests on a slow router (C-79)
@@ -91,10 +91,10 @@
     else loadNeighbors();
   }
 
-  $: filtered = entries.filter(
+  let filtered = $derived(entries.filter(
     (e) => e.priority <= maxLevel && (!query || e.msg.toLowerCase().includes(query.toLowerCase()))
-  );
-  $: filteredDmesg = dmesgLines.filter((l) => !query || l.toLowerCase().includes(query.toLowerCase()));
+  ));
+  let filteredDmesg = $derived(dmesgLines.filter((l) => !query || l.toLowerCase().includes(query.toLowerCase())));
 
   async function copyVisible() {
     const text = tab === 'syslog'
@@ -126,40 +126,40 @@
 </div>
 
 <div class="seg" use:tabStrip>
-  <button class:active={tab === 'syslog'} on:click={() => switchTab('syslog')}>{tr('systemLog.systemLog', 'System Log')}</button>
-  <button class:active={tab === 'dmesg'} on:click={() => switchTab('dmesg')}>{tr('systemLog.kernelLogDmesg', 'Kernel Log (dmesg)')}</button>
-  <button class:active={tab === 'net'} on:click={() => switchTab('net')}>{tr('systemLog.routesArp', 'Routes & ARP')}</button>
+  <button class:active={tab === 'syslog'} onclick={() => switchTab('syslog')}>{tr('systemLog.systemLog', 'System Log')}</button>
+  <button class:active={tab === 'dmesg'} onclick={() => switchTab('dmesg')}>{tr('systemLog.kernelLogDmesg', 'Kernel Log (dmesg)')}</button>
+  <button class:active={tab === 'net'} onclick={() => switchTab('net')}>{tr('systemLog.routesArp', 'Routes & ARP')}</button>
 </div>
 
 {#if tab === 'net'}
-  <div class="panel" style="margin-bottom:16px">
+  <div class="panel u-mb-16">
     <div class="panel-h"><h2>{tr('systemLog.activeRoutes', 'Active Routes')} <span class="cnt-pill">{routes.length}</span></h2></div>
-    <div style="overflow-x:auto"><table class="clients">
+    <div class="u-ox-auto"><table class="clients">
       <thead><tr><th>{tr('common.interface', 'Interface')}</th><th>{tr('systemLog.destination', 'Destination')}</th><th>{tr('common.gateway', 'Gateway')}</th></tr></thead>
       <tbody>
-        {#each routes as r, ki (ki)}<tr style="cursor:default"><td><b>{r.iface}</b></td><td class="mono">{r.target}</td><td class="mono">{r.gateway}</td></tr>{/each}
-        {#if !routes.length}<tr><td colspan="3" style="color:var(--muted);padding:18px">{tr('systemLog.noActiveRoutes', 'No active routes.')}</td></tr>{/if}
+        {#each routes as r, ki (ki)}<tr class="u-cursor-default"><td><b>{r.iface}</b></td><td class="mono">{r.target}</td><td class="mono">{r.gateway}</td></tr>{/each}
+        {#if !routes.length}<tr><td colspan="3" class="u-c-muted u-p-18">{tr('systemLog.noActiveRoutes', 'No active routes.')}</td></tr>{/if}
       </tbody>
     </table></div>
   </div>
   <div class="panel">
     <div class="panel-h"><h2>{tr('systemLog.arpNeighborTable', 'ARP Neighbor Table')} <span class="cnt-pill">{arpRows.length}</span></h2></div>
-    <div style="overflow-x:auto"><table class="clients">
+    <div class="u-ox-auto"><table class="clients">
       <thead><tr><th>{tr('common.ipAddress2', 'IP Address')}</th><th>{tr('systemLog.macAddress', 'MAC Address')}</th><th>{tr('common.interface', 'Interface')}</th><th>{tr('systemLog.state', 'State')}</th></tr></thead>
       <tbody>
-        {#each arpRows as a, ki (ki)}<tr style="cursor:default"><td class="mono">{a.ip}</td><td class="mono">{a.mac}</td><td class="mono">{a.dev}</td><td class="mono hint">{a.flags === '0x0' ? tr('systemLog.incomplete', 'incomplete') : tr('systemLog.reachable', 'reachable')}</td></tr>{/each}
-        {#if !arpRows.length}<tr><td colspan="4" style="color:var(--muted);padding:18px">{tr('systemLog.arpTableEmpty', 'ARP table empty.')}</td></tr>{/if}
+        {#each arpRows as a, ki (ki)}<tr class="u-cursor-default"><td class="mono">{a.ip}</td><td class="mono">{a.mac}</td><td class="mono">{a.dev}</td><td class="mono hint">{a.flags === '0x0' ? tr('systemLog.incomplete', 'incomplete') : tr('systemLog.reachable', 'reachable')}</td></tr>{/each}
+        {#if !arpRows.length}<tr><td colspan="4" class="u-c-muted u-p-18">{tr('systemLog.arpTableEmpty', 'ARP table empty.')}</td></tr>{/if}
       </tbody>
     </table></div>
   </div>
 {:else}
   <div class="panel">
-    <div class="panel-h" style="flex-wrap:wrap;gap:10px 12px">
+    <div class="panel-h u-flex-wrap u-gap-10-12">
       <h2>{tab === 'syslog' ? tr('systemLog.systemLog', 'System Log') : tr('systemLog.kernelLog', 'Kernel Log')}</h2>
       <div class="log-tools">
-        <input type="text" aria-label={tr('systemLog.filterMessages2', 'Filter messages')} bind:value={query} placeholder={tr('systemLog.filterMessages', 'Filter messages…')} style="flex:1 1 160px;min-width:0" />
+        <input type="text" aria-label={tr('systemLog.filterMessages2', 'Filter messages')} bind:value={query} placeholder={tr('systemLog.filterMessages', 'Filter messages…')} class="u-flex-1-1-160 u-min-w-0" />
         {#if tab === 'syslog'}
-          <select aria-label={tr('systemLog.logLevel', 'Log level')} bind:value={maxLevel} style="flex:0 1 auto">
+          <select aria-label={tr('systemLog.logLevel', 'Log level')} bind:value={maxLevel} class="u-flex-0-1-auto">
             <option value={7}>{tr('systemLog.allLevels', 'All levels')}</option>
             <option value={4}>{tr('systemLog.warningsErrors', 'Warnings & errors')}</option>
             <option value={3}>{tr('systemLog.errorsOnly', 'Errors only')}</option>
@@ -167,15 +167,15 @@
           <label class="followlbl"><input type="checkbox" bind:checked={follow} /> {tr('systemLog.follow', 'Follow')}</label>
           <AutoRefreshBadge intervalMs={LOG_FOLLOW_MS} active={follow} updatedAt={lastLogAt} />
         {/if}
-        <button class="btn sm" on:click={() => (tab === 'syslog' ? loadSyslog() : loadDmesg())}><Icon name="i-refresh" size={14} /> {tr('common.refresh', 'Refresh')}</button>
-        <button class="btn sm" on:click={copyVisible}>{copied ? tr('systemLog.copied', 'Copied') : tr('common.copy', 'Copy')}</button>
+        <button class="btn sm" onclick={() => (tab === 'syslog' ? loadSyslog() : loadDmesg())}><Icon name="i-refresh" size={14} /> {tr('common.refresh', 'Refresh')}</button>
+        <button class="btn sm" onclick={copyVisible}>{copied ? tr('systemLog.copied', 'Copied') : tr('common.copy', 'Copy')}</button>
       </div>
     </div>
 
     {#if loading}
-      <div class="panel-b" style="color:var(--muted);text-align:center;padding:40px">{tr('systemLog.readingLog', 'Reading log…')}</div>
+      <div class="panel-b u-c-muted u-text-center u-p-40">{tr('systemLog.readingLog', 'Reading log…')}</div>
     {:else if error}
-      <div class="panel-b" style="color:var(--crit-text)">{error}</div>
+      <div class="panel-b u-c-crit-text">{error}</div>
     {:else if tab === 'syslog'}
       <div class="logbox" bind:this={listEl}>
         {#each filtered as e, ki (ki)}
@@ -185,9 +185,9 @@
             <span class="lm mono">{e.msg}</span>
           </div>
         {/each}
-        {#if !filtered.length}<div class="logrow" style="color:var(--muted)">{tr('systemLog.noMessagesMatch', 'No messages match.')}</div>{/if}
+        {#if !filtered.length}<div class="logrow u-c-muted">{tr('systemLog.noMessagesMatch', 'No messages match.')}</div>{/if}
       </div>
-      <div class="panel-b" style="padding:10px 16px;border-top:1px solid var(--line-soft)">
+      <div class="panel-b u-p-10-16 u-border-top-1-solid-line-soft">
         <span class="hint">{tr('systemLog.ofLines', '{count} of {count2} lines{v}', { count: filtered.length, count2: entries.length, v: follow ? ' · following' : '' })}</span>
       </div>
     {:else}
@@ -195,7 +195,7 @@
         {#each filteredDmesg as line, ki (ki)}
           <div class="logrow"><span class="lm mono">{line}</span></div>
         {/each}
-        {#if !filteredDmesg.length}<div class="logrow" style="color:var(--muted)">{tr('systemLog.noKernelLogEntriesMatch', 'No kernel log entries match.')}</div>{/if}
+        {#if !filteredDmesg.length}<div class="logrow u-c-muted">{tr('systemLog.noKernelLogEntriesMatch', 'No kernel log entries match.')}</div>{/if}
       </div>
     {/if}
   </div>

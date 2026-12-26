@@ -20,10 +20,10 @@
 </script>
 
 <!-- Bandwidth limit -->
-<div class="panel" style="box-shadow:none">
-  <div class="panel-b" style="padding:14px;display:grid;gap:10px">
+<div class="panel u-shadow-none">
+  <div class="panel-b u-p-14 u-grid u-gap-10">
     <div class="dr-head">
-      <span style="font-weight:600;font-size:14.5px">{tr('common.bandwidthLimit', 'Bandwidth limit')}</span>
+      <span class="u-fw-600 u-fs-14-5">{tr('common.bandwidthLimit', 'Bandwidth limit')}</span>
       <label class="toggle">
         <input aria-label={tr('drawerBandwidth.enableBandwidthLimit', 'Enable bandwidth limit')} type="checkbox" bind:checked={draft.enabled} disabled={busy || !canEdit || (locked && !draft.enabled)} />
         <span class="track"></span><span class="knob"></span>
@@ -36,39 +36,36 @@
     </div>
     <div class="dr-grid2" class:dr-disabled={!draft.enabled} aria-disabled={!draft.enabled}>
       <div>
-        <label class="hint" for="dr-bw-down" style="display:block;margin-bottom:5px">{tr('common.downloadMbps', 'Download (Mbps)')}</label>
+        <label class="hint u-block u-mb-5" for="dr-bw-down">{tr('common.downloadMbps', 'Download (Mbps)')}</label>
         <input
           id="dr-bw-down"
           type="number"
           min="0.1"
           step="0.5"
-          class="mono"
+          class="mono u-w-100p"
           bind:value={draft.down}
           placeholder={tr('drawerBandwidth.noLimit', 'No limit')}
-          style="width:100%"
           disabled={busy || !canEdit || !draft.enabled || locked}
         />
       </div>
       <div>
-        <label class="hint" for="dr-bw-up" style="display:block;margin-bottom:5px">{tr('common.uploadMbps', 'Upload (Mbps)')}</label>
+        <label class="hint u-block u-mb-5" for="dr-bw-up">{tr('common.uploadMbps', 'Upload (Mbps)')}</label>
         <input
           id="dr-bw-up"
           type="number"
           min="0.1"
           step="0.5"
-          class="mono"
+          class="mono u-w-100p"
           bind:value={draft.up}
           placeholder={tr('drawerBandwidth.noLimit', 'No limit')}
-          style="width:100%"
           disabled={busy || !canEdit || !draft.enabled || locked}
         />
       </div>
     </div>
-    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:2px">
+    <div class="u-flex u-justify-flex-end u-gap-8 u-mt-2">
       {#if hasRule}
         <button
-          class="btn sm"
-          style="min-width:auto;padding:0 14px"
+          class="btn sm u-min-w-auto u-p-0-14"
           type="button"
           onclick={onRemove}
           disabled={busy || !canEdit}
@@ -77,8 +74,7 @@
         </button>
       {/if}
       <button
-        class="btn sm primary"
-        style="min-width:auto;padding:0 16px"
+        class="btn sm primary u-min-w-auto u-p-0-16"
         type="button"
         onclick={onSave}
         disabled={busy || !canEdit || !dirty || (locked && draft.enabled)}

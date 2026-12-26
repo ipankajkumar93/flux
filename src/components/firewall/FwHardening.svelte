@@ -55,7 +55,7 @@
         </label>
       </div>
     </div>
-    <div class="form-row" style="border:0">
+    <div class="form-row u-border-0">
       <div class="lbl">{tr('fwHardening.dropInvalidPackets', 'Drop invalid packets')}<Help text={tr('fwHardening.dropsMalformedOrOutOf', 'Drops malformed or out-of-state packets early.')} /></div>
       <div class="ctl">
         <label class="toggle">

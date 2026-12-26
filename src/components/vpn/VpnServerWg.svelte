@@ -52,10 +52,10 @@
     then={tr('vpnServerWg.thenComeBackToCreate', 'then come back here to create the server.')}
   />
 {:else if !serverWg.length && wgSupport === 'ready' && !$session.readOnly}
-  <div class="panel" style="max-width:780px">
+  <div class="panel u-max-w-780">
     <div class="panel-h"><h2>{tr('vpnServerWg.createWireguardServer2', 'Create WireGuard Server')}</h2></div>
     <div class="panel-b">
-      <p class="hint" style="margin:0 0 12px">
+      <p class="hint u-m-0-0-12">
         {tr('vpnServerWg.setsUpAPrivate', 'Sets up a private')} <span class="mono">{tr('vpnServerWg.wg0', 'wg0')}</span> {tr('vpnServerWg.tunnelGeneratesKeysInYour', 'tunnel, generates keys in your browser, and opens the UDP port on the firewall.')}
       </p>
       <div class="form-row">
@@ -64,7 +64,7 @@
       </div>
       <div class="form-row">
         <div class="lbl">{tr('vpnServerWg.listenPortUdp', 'Listen port (UDP)')}</div>
-        <div class="ctl"><input type="text" class="mono" bind:value={srvPort} style="width:110px" /></div>
+        <div class="ctl"><input type="text" class="mono u-w-110" bind:value={srvPort} /></div>
       </div>
       <div class="form-actions">
         <button class="btn primary" onclick={onCreate} disabled={busy}>
@@ -76,7 +76,7 @@
 {/if}
 {#each serverWg as w, wi (wi)}
   {@const st = wgIfaceState(w, wgSupport)}
-  <div class="panel" style="max-width:780px;margin-bottom:16px">
+  <div class="panel u-max-w-780 u-mb-16">
     <div class="panel-h">
       <h2>{w.name}</h2>
       <span class="statechip {st.cls}">{st.label}</span>
@@ -98,7 +98,7 @@
         </div>
       </div>
       {#each w.peers as p, pi (pi)}
-        <div class="devrow2" style="cursor:default">
+        <div class="devrow2 u-cursor-default">
           <span class="ic"><Icon name="d-phone" size={18} /></span>
           <span class="dn">
             <b>{p.description || tr('common.device', 'Device')}</b>
@@ -111,9 +111,9 @@
           {/if}
         </div>
       {/each}
-      {#if !w.peers.length}<p class="hint" style="padding:4px 0">{tr('vpnServerWg.noDevicesYet', 'No devices yet.')}</p>{/if}
+      {#if !w.peers.length}<p class="hint u-p-4-0">{tr('vpnServerWg.noDevicesYet', 'No devices yet.')}</p>{/if}
       {#if addingFor === w.id}
-        <div style="border-top:1px solid var(--line-soft);margin-top:12px;padding-top:14px">
+        <div class="u-border-top-1-solid-line-soft u-mt-12 u-pt-14">
           <div class="form-row">
             <div class="lbl">{tr('common.deviceName', 'Device name')}</div>
             <div class="ctl"><input type="text" bind:value={pName} placeholder={tr('vpnServerWg.myPhone', 'My phone')} /></div>
@@ -125,7 +125,7 @@
               />
             </div>
             <div class="ctl">
-              <input type="text" class="mono" bind:value={pKey} style="width:min(360px,100%);min-width:0" />
+              <input type="text" class="mono u-w-min-360-100p u-min-w-0" bind:value={pKey} />
             </div>
           </div>
           <div class="form-row">

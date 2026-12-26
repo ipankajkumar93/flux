@@ -9,6 +9,7 @@
   import { isSsidValid } from '../../lib/validate';
   import { ENC_OPTIONS, addSharedSsidAcrossRadios, keyProblem, pwStrength, type WifiRadio } from '../../lib/wireless';
   import { collidingBands } from '../../lib/wirelessView';
+  import WifiBandNetworks from './WifiBandNetworks.svelte';
   import WifiSharedList from './WifiSharedList.svelte';
 
   interface Props {
@@ -19,9 +20,11 @@
     busy: boolean;
     /** Re-read, optionally check that every band broadcasts, and start the rollback confirm. */
     onApplied: (label: string, verify: boolean) => Promise<void>;
+    /** Open one band's tab on one of its networks. */
+    onOpenBand: (radio: number, ssid: number) => void;
   }
 
-  let { radios, managedByGateway, meshGateway = false, busy = $bindable(), onApplied }: Props = $props();
+  let { radios, managedByGateway, meshGateway = false, busy = $bindable(), onApplied, onOpenBand }: Props = $props();
 
   // Create new all-band SSID form (always dedicated to creating, never overwrites existing SSIDs)
   let syncSsid = $state('');
@@ -70,14 +73,18 @@
   }
 </script>
 
+<!-- What is on the air first, then the form that adds to it. -->
+<WifiSharedList {radios} {managedByGateway} {meshGateway} bind:busy {onApplied} />
+<WifiBandNetworks {radios} onOpen={onOpenBand} />
+
 {#if !managedByGateway}
-  <div class="panel" style="max-width:820px;margin-bottom:16px">
+  <div class="panel u-max-w-820 u-mb-16">
     <div class="panel-h">
       <h2>{tr('wifiAllBands.addUnifiedWiFiAll', 'Add Unified Wi-Fi (All Bands)')}</h2>
       <span class="sub">{bandList.join(' + ')}</span>
     </div>
     <div class="panel-b">
-      <p class="hint" style="margin:0 0 12px">
+      <p class="hint u-m-0-0-12">
         {tr(
           'wifiAllBands.addANewWiFi',
           'Add a new Wi-Fi network broadcast simultaneously on {v}. Existing per-band SSIDs stay untouched.',
@@ -91,16 +98,16 @@
             text={tr('wifiAllBands.newSharedWiFiName', 'New shared Wi-Fi name broadcast on every band (1–32 bytes).')}
           />
         </div>
-        <div class="ctl" style="flex-direction:column;align-items:flex-start;gap:6px">
+        <div class="ctl u-flex-column u-items-flex-start u-gap-6">
           <input
             type="text"
             bind:value={syncSsid}
             placeholder={tr('wifiAllBands.eGHomeWifi', 'e.g. Home-WiFi')}
-            style="width:min(300px,100%);min-width:0"
+            class="u-w-min-300-100p u-min-w-0"
             disabled={$session.readOnly}
           />
           {#if colliding.length}
-            <span class="hint" style="color:var(--warn-text)">
+            <span class="hint u-c-warn-text">
               {tr(
                 'wifiAllBands.alreadyExistsOnChooseAnother',
                 '"{syncTrim}" already exists on {v} — choose another name or edit it below.',
@@ -145,7 +152,7 @@
               )}
             />
           </div>
-          <div class="ctl" style="align-items:flex-start">
+          <div class="ctl u-items-flex-start">
             <PasswordInput
               bind:value={syncKey}
               policy={true}
@@ -173,5 +180,3 @@
     </div>
   </div>
 {/if}
-
-<WifiSharedList {radios} {managedByGateway} {meshGateway} bind:busy {onApplied} />

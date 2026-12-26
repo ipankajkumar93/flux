@@ -1,10 +1,9 @@
 // Package + firmware + storage space + install/remove/upgrade via apk (OpenWrt 25.12+).
-import { tr } from './i18n';
 import { defaultUbusClient, UbusError, type UbusClient } from './ubus';
 import { isPkgName } from './validate';
 import { execFile, execOk } from './exec';
 import { BoardInfo, SystemInfo, callChecked } from './schemas';
-import { t } from './i18n';
+import { t, tr } from './i18n';
 import { GATEWAY_ONLY_PAGES } from './nav';
 import { errorText } from './errors';
 import { TIMEOUT_MS } from './defaults';
@@ -280,4 +279,10 @@ export async function removePackage(_pm: 'apk' = 'apk', name: string, client: Ub
   }
   if (settled === 'yes' && !r.ok) return { ok: true, log: `${clean} removed.` };
   return { ok: r.ok, log: r.out };
+}
+
+/** "mediatek/filogic · 6.12.63 · 41.2 MB free storage": only the parts the router reported. */
+export function firmwareFacts(fw: { target?: string; kernel?: string } | null, freeKb: number | null): string {
+  const free = freeKb === null ? '' : tr('software.freeStorage', '{mb} MB free storage', { mb: (freeKb / 1024).toFixed(1) });
+  return [fw?.target, fw?.kernel, free].filter(Boolean).join(' · ');
 }

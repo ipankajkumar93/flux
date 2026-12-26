@@ -232,12 +232,12 @@ export async function saveLan(c: LanCfg, client: UbusClient = defaultUbusClient)
   await client.uciApplyRollback(120, expectIpChange);
 }
 
-export async function loadDnsAndRecords(): Promise<{
+export async function loadDnsAndRecords(client: UbusClient = defaultUbusClient): Promise<{
   dns: DnsCfg;
   domains: LocalDomain[];
   cnames: LocalCname[];
 }> {
-  const values = await getUciConfig('dhcp').catch(() => ({}));
+  const values = await getUciConfig('dhcp', client).catch(() => ({}));
   let dns: DnsCfg = {
     id: '@dnsmasq[0]',
     domain: 'lan',

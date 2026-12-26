@@ -19,7 +19,7 @@ const base: GuestNet = {
   disabled: false,
   isolate: true,
   device: 'radio0',
-  band: '2g',
+  band: '24',
   bandLabel: '2.4 GHz'
 };
 

@@ -118,7 +118,7 @@
 {/snippet}
 
 {#if dns}
-  <div class="panel" style="max-width:760px;margin-bottom:16px">
+  <div class="panel u-max-w-760 u-mb-16">
     <div class="panel-h"><h2>{tr('lanDnsTab.dnsResolverDnsmasq', 'DNS Resolver (dnsmasq)')}</h2></div>
     <div class="panel-b">
       <div class="form-row">
@@ -145,7 +145,7 @@
           </label>
         </div>
       </div>
-      <details class="adv" style="margin-top:8px">
+      <details class="adv u-mt-8">
         <summary>{tr('lanDnsTab.advancedDnsDhcpDaemonOptions', 'Advanced DNS & DHCP daemon options')}</summary>
         <div class="advb">
           {@render toggleRow(
@@ -173,7 +173,7 @@
   </div>
 {/if}
 
-<div class="panel" style="max-width:760px;margin-bottom:16px">
+<div class="panel u-max-w-760 u-mb-16">
   <div class="panel-h">
     <h2>{tr('lanDnsTab.localHostnames', 'Local Hostnames')}</h2>
     <span class="statechip {domains.length ? 'st-ok' : 'st-sched'}">{tr('lanDnsTab.configured', '{count} configured', { count: domains.length })}</span>
@@ -191,24 +191,23 @@
           </button>{/if}
       </div>
     {/each}
-    {#if !domains.length}<p class="hint" style="margin:0 0 8px">{tr('lanDnsTab.noCustomLocalHostnamesAdded', 'No custom local hostnames added yet.')}</p>{/if}
+    {#if !domains.length}<p class="hint u-m-0-0-8">{tr('lanDnsTab.noCustomLocalHostnamesAdded', 'No custom local hostnames added yet.')}</p>{/if}
     {#if !$session.readOnly}
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+      <div class="u-flex u-gap-8 u-flex-wrap u-mt-12">
         <input
           type="text"
           bind:value={drafts.domName}
           aria-label={tr('common.hostname', 'Hostname')}
           placeholder="nas.lan"
-          style="flex:1;min-width:150px"
+          class="u-flex-1 u-min-w-150"
           onkeydown={onEnter(addDomain)}
         />
         <input
           type="text"
-          class="mono"
+          class="mono u-flex-1 u-min-w-140"
           bind:value={drafts.domIp}
           aria-label={tr('common.ipAddress', 'IP address')}
           placeholder={EXAMPLE.hostIp}
-          style="flex:1;min-width:140px"
           onkeydown={onEnter(addDomain)}
         />
         <button class="btn primary" onclick={addDomain} disabled={busy}>{tr('lanDnsTab.addHostname', 'Add hostname')}</button>
@@ -217,7 +216,7 @@
   </div>
 </div>
 
-<div class="panel" style="max-width:760px">
+<div class="panel u-max-w-760">
   <div class="panel-h">
     <h2>{tr('lanDnsTab.cnameAliases', 'CNAME Aliases')}</h2>
     <span class="statechip {cnames.length ? 'st-ok' : 'st-sched'}">{tr('lanDnsTab.configured', '{count} configured', { count: cnames.length })}</span>
@@ -235,15 +234,15 @@
           </button>{/if}
       </div>
     {/each}
-    {#if !cnames.length}<p class="hint" style="margin:0 0 8px">{tr('lanDnsTab.noCnameAliasesConfiguredYet', 'No CNAME aliases configured yet.')}</p>{/if}
+    {#if !cnames.length}<p class="hint u-m-0-0-8">{tr('lanDnsTab.noCnameAliasesConfiguredYet', 'No CNAME aliases configured yet.')}</p>{/if}
     {#if !$session.readOnly}
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+      <div class="u-flex u-gap-8 u-flex-wrap u-mt-12">
         <input
           type="text"
           bind:value={drafts.cnAlias}
           aria-label={tr('lanDnsTab.aliasName', 'Alias name')}
           placeholder="plex.lan"
-          style="flex:1;min-width:150px"
+          class="u-flex-1 u-min-w-150"
           onkeydown={onEnter(addCname)}
         />
         <input
@@ -251,7 +250,7 @@
           bind:value={drafts.cnTarget}
           aria-label={tr('lanDnsTab.aliasTarget', 'Points to hostname')}
           placeholder="nas.lan"
-          style="flex:1;min-width:150px"
+          class="u-flex-1 u-min-w-150"
           onkeydown={onEnter(addCname)}
         />
         <button class="btn primary" onclick={addCname} disabled={busy}>{tr('lanDnsTab.addAlias', 'Add alias')}</button>

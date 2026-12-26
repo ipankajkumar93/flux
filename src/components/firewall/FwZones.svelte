@@ -14,23 +14,23 @@
   let { zones = $bindable(), originals, busy, onApply }: Props = $props();
 </script>
 
-<div class="panel" style="margin-bottom:18px">
+<div class="panel u-mb-18">
   <div class="panel-h">
     <h2>{tr('fwZones.networkZones', 'Network Zones')}</h2>
     <span class="statechip st-ok">{zones.length} {zones.length === 1 ? tr('fwZones.zone', 'zone') : tr('fwZones.zones', 'zones')}</span>
   </div>
-  <div class="tbl-desktop" style="overflow-x:auto">
+  <div class="tbl-desktop u-ox-auto">
     <table class="clients">
       <thead>
         <tr>
           <th>{tr('fwZones.zoneNetworks', 'Zone (Networks)')}</th><th>{tr('fwZones.incoming', 'Incoming')}</th><th>{tr('fwZones.outgoing', 'Outgoing')}</th><th>{tr('fwZones.forward', 'Forward')}</th><th>{tr('fwZones.natMasq', 'NAT (Masq)')}</th><th
-            style="text-align:right"
+            class="u-text-right"
           ></th>
         </tr>
       </thead>
       <tbody>
         {#each zones as z, i (i)}
-          <tr style="cursor:default">
+          <tr class="u-cursor-default">
             <td>
               <span class="chip">{z.name}</span>
               <div class="hint mono">{z.networks.join(', ') || tr('common.none', 'none')}</div>
@@ -60,7 +60,7 @@
                 /><span class="track"></span><span class="knob"></span>
               </label>
             </td>
-            <td style="text-align:right">
+            <td class="u-text-right">
               {#if !$session.readOnly}
                 <button
                   class="btn sm primary"
@@ -109,7 +109,7 @@
           </label>
         </div>
         {#if !$session.readOnly}
-          <div class="mcard-actions" style="justify-content:flex-end">
+          <div class="mcard-actions u-justify-flex-end">
             <button class="btn sm primary" onclick={() => onApply(i)} disabled={!zoneDirty(z, originals[i]) || busy}>
               {tr('fwZones.apply', 'Apply {name}', { name: z.name })}
             </button>

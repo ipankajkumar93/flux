@@ -23,10 +23,10 @@
   const off = $derived(!canEdit || busy || !draft.enabled || locked);
 </script>
 
-<div class="pc-bw-head" style="margin-top:12px">
+<div class="pc-bw-head u-mt-12">
   <div>
     <b>{tr('common.parentalSchedule', 'Parental schedule')}</b>
-    <div class="hint" style="margin-top:2px">{tr('parentalSchedule.blockInternetAutomaticallyDuringBedtime', 'Block internet automatically during bedtime or study hours.')}</div>
+    <div class="hint u-mt-2">{tr('parentalSchedule.blockInternetAutomaticallyDuringBedtime', 'Block internet automatically during bedtime or study hours.')}</div>
   </div>
   <label class="toggle">
     <input aria-label={tr('parentalSchedule.enableParentalSchedule', 'Enable parental schedule')} type="checkbox" bind:checked={draft.enabled} disabled={!canEdit || busy || (locked && !draft.enabled)} />
@@ -65,7 +65,7 @@
     </div>
   </div>
 </div>
-{#if draft.enabled && draft.days.length === 0}<p class="hint" style="color:var(--warn-text);margin:4px 0 0">
+{#if draft.enabled && draft.days.length === 0}<p class="hint u-c-warn-text u-m-4-0-0">
     {tr('parentalSchedule.selectAtLeastOneDay', 'Select at least one day.')}
   </p>{/if}
 {#if !$session.readOnly}

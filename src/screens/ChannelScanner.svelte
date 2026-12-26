@@ -5,9 +5,11 @@
   import { pageMeta } from '../lib/stores';
   import { onMount } from 'svelte';
   import LuciMap from '../components/LuciMap.svelte';
+  import AutoChannelPanel from '../components/wireless/AutoChannelPanel.svelte';
+  import { channelWeight, overlapShare, sameBlock, type PickBand } from '../lib/channelPick';
   import { IwinfoScan, callChecked, type WirelessRadio } from '../lib/schemas';
   import { wirelessStatus } from '../lib/net';
-  import { loadWireless, setRadioChannel, waitForRadiosHealthy, channelsOverlap, htmodeWidthMhz, type WifiRadio } from '../lib/wireless';
+  import { loadWireless, setRadioChannel, waitForRadiosHealthy, htmodeWidthMhz, type WifiRadio } from '../lib/wireless';
   import { startRollbackConfirm } from '../lib/confirm';
   import { toast } from '../lib/toast';
   import { session } from '../lib/stores';
@@ -22,11 +24,11 @@
     band: string;
   }
 
-  let radios: WifiRadio[] = [];
-  let neighbors: Neighbor[] = [];
-  let scanning = false;
-  let error = '';
-  let selBand = '24';
+  let radios = $state<WifiRadio[]>([]);
+  let neighbors = $state<Neighbor[]>([]);
+  let scanning = $state(false);
+  let error = $state('');
+  let selBand = $state('24');
 
   async function scan() {
     scanning = true;
@@ -66,10 +68,10 @@
   }
   onMount(scan);
 
-  $: activeRadio = radios.find((r) => r.band === selBand) ?? radios[0];
-  $: bandNeighbors = neighbors.filter((n) => n.band === selBand);
-  $: legalNums = (activeRadio?.legalChannels ?? []).map((c) => Number(c.channel)).filter((n) => n > 0);
-  $: candidateChannels = (() => {
+  let activeRadio = $derived(radios.find((r) => r.band === selBand) ?? radios[0]);
+  let bandNeighbors = $derived(neighbors.filter((n) => n.band === selBand));
+  let legalNums = $derived((activeRadio?.legalChannels ?? []).map((c) => Number(c.channel)).filter((n) => n > 0));
+  let candidateChannels = $derived((() => {
     if (selBand === '24') {
       const pref = [1, 6, 11];
       const filtered = legalNums.length ? pref.filter((c) => legalNums.includes(c)) : pref;
@@ -83,18 +85,23 @@
     const pref5 = legalNums.length || activeRadio?.country ? [36, 40, 44, 48, 149, 153, 157, 161] : [36, 40, 44, 48];
     const filtered = legalNums.length ? pref5.filter((c) => legalNums.includes(c)) : pref5;
     return filtered.length ? filtered : (legalNums.length ? legalNums.slice(0, 10) : pref5);
-  })();
-  $: channelMhz = new Map((activeRadio?.legalChannels ?? []).map((c) => [Number(c.channel), c.mhz]));
-  $: chWidth = htmodeWidthMhz(activeRadio?.htmode ?? '');
-  $: channelLoad = candidateChannels.map((ch) => {
-    const hits = bandNeighbors.filter((n) => channelsOverlap(selBand === '24' ? '24' : '5', ch, n.channel, chWidth));
-    const score = hits.reduce((s, n) => s + Math.max(5, 100 + n.signalDbm), 0);
-    return { ch, mhz: channelMhz.get(ch) ?? null, count: hits.length, score };
-  });
-  $: clearest = [...channelLoad].sort((a, b) => a.score - b.score || a.count - b.count)[0];
-  $: maxScore = Math.max(40, ...channelLoad.map((c) => c.score));
+  })());
+  let channelMhz = $derived(new Map((activeRadio?.legalChannels ?? []).map((c) => [Number(c.channel), c.mhz])));
+  let chWidth = $derived(htmodeWidthMhz(activeRadio?.htmode ?? ''));
+  let pickBand = $derived<PickBand>(selBand === '24' || selBand === '6' ? selBand : '5');
+  // The same weights as the router's own check (Automatic channel), so both name the same channel.
+  let ownSsids = $derived(radios.flatMap((r) => r.ssids.map((s) => s.ssid)));
+  let near = $derived(bandNeighbors.map((n) => ({ ssid: n.ssid, channel: n.channel, signal: n.signalDbm })));
+  let channelLoad = $derived(candidateChannels.map((ch) => ({
+    ch,
+    mhz: channelMhz.get(ch) ?? null,
+    count: near.filter((n) => overlapShare(pickBand, ch, n.channel, chWidth) > 0).length,
+    score: channelWeight(pickBand, ch, chWidth, near, ownSsids)
+  })));
+  let clearest = $derived([...channelLoad].sort((a, b) => a.score - b.score || a.count - b.count)[0]);
+  let maxScore = $derived(Math.max(40, ...channelLoad.map((c) => c.score)));
 
-  let applying = false;
+  let applying = $state(false);
   async function applyChannel(ch: number) {
     if (!activeRadio || applying) return;
     applying = true;
@@ -118,27 +125,31 @@
     <h1>{$pageMeta.title}</h1>
     <p>{tr('channelScanner.seeNearbyWiFiInterference', 'See nearby Wi-Fi interference and switch to the clearest channel.')}</p>
   </div>
-  <button class="btn primary" on:click={scan} disabled={scanning}>{scanning ? tr('common.scanning', 'Scanning…') : tr('common.rescan', 'Rescan')}</button>
+  <button class="btn primary" onclick={scan} disabled={scanning}>{scanning ? tr('common.scanning', 'Scanning…') : tr('common.rescan', 'Rescan')}</button>
 </div>
 
+<AutoChannelPanel onChanged={scan} />
+
 {#if error}
-  <div class="panel"><div class="panel-b" style="color:var(--crit-text)">{error}</div></div>
+  <div class="panel"><div class="panel-b u-c-crit-text">{error}</div></div>
 {:else}
   <div class="seg" use:tabStrip>
     {#each radios as r, ki (ki)}
-      <button class:active={selBand === r.band} on:click={() => (selBand = r.band)}>{tr('channelScanner.now', '{bandLabel} (now: {channel})', { bandLabel: r.bandLabel, channel: r.channel })}</button>
+      <button class:active={selBand === r.band} onclick={() => (selBand = r.band)}>{tr('channelScanner.now', '{bandLabel} (now: {channel})', { bandLabel: r.bandLabel, channel: r.channel })}</button>
     {/each}
   </div>
 
-  <div class="panel" class:stale={scanning} aria-busy={scanning} style="margin-bottom:18px">
+  <div class="panel u-mb-18" class:stale={scanning} aria-busy={scanning}>
     <div class="panel-h">
       <h2>{tr('channelScanner.channelCongestion', 'Channel congestion')}</h2>
       {#if scanning}<span class="statechip st-sched">{tr('common.updating', 'Updating…')}</span>{/if}
       {#if clearest && activeRadio && !$session.readOnly}
-        {#if String(activeRadio.channel) === String(clearest.ch)}
-          <span class="statechip st-ok" style="margin-left:auto">{tr('channelScanner.alreadyOnTheClearestChannel', 'Already on the clearest channel ({ch})', { ch: clearest.ch })}</span>
+        {#if activeRadio.uplinks.length}
+          <span class="statechip st-off u-ml-auto">{tr('autoChannel.uplink', 'Stays: this radio also receives your internet over Wi-Fi')}</span>
+        {:else if sameBlock(pickBand, Number(activeRadio.channel), clearest.ch, chWidth)}
+          <span class="statechip st-ok u-ml-auto">{tr('channelScanner.alreadyOnTheClearestChannel', 'Already on the clearest channel ({ch})', { ch: activeRadio.channel })}</span>
         {:else}
-          <button class="btn sm primary" style="margin-left:auto" on:click={() => applyChannel(clearest.ch)} disabled={scanning || applying}>
+          <button class="btn sm primary u-ml-auto" onclick={() => applyChannel(clearest.ch)} disabled={scanning || applying}>
             {tr('channelScanner.useClearestCh', 'Use clearest (Ch {ch})', { ch: clearest.ch })}
           </button>
         {/if}
@@ -160,13 +171,13 @@
   <div class="panel" class:stale={scanning} aria-busy={scanning}>
     <div class="panel-h">
       <h2>{tr('channelScanner.nearbyNetworks', 'Nearby networks ({count})', { count: bandNeighbors.length })}</h2>
-      {#if scanning}<span class="statechip st-sched" style="margin-left:auto">{tr('common.updating', 'Updating…')}</span>{/if}
+      {#if scanning}<span class="statechip st-sched u-ml-auto">{tr('common.updating', 'Updating…')}</span>{/if}
     </div>
-    <div class="tbl-desktop" style="overflow-x:auto"><table class="clients">
+    <div class="tbl-desktop u-ox-auto"><table class="clients">
       <thead><tr><th>{tr('channelScanner.network', 'Network')}</th><th>{tr('common.channel', 'Channel')}</th><th>{tr('common.signal', 'Signal')}</th><th>BSSID</th></tr></thead>
       <tbody>
         {#each bandNeighbors as n, ki (ki)}
-          <tr style="cursor:default">
+          <tr class="u-cursor-default">
             <td><b>{n.ssid}</b></td>
             <td class="mono">{tr('channelScanner.ch', 'Ch {channel}', { channel: n.channel })}</td>
             <td class="mono">{tr('channelScanner.dbm', '{signalDbm} dBm', { signalDbm: n.signalDbm })}</td>
@@ -174,7 +185,7 @@
           </tr>
         {/each}
         {#if !bandNeighbors.length}
-          <tr><td colspan="4" style="color:var(--muted);padding:20px">{scanning ? tr('channelScanner.scanningAirwaves', 'Scanning airwaves…') : tr('channelScanner.noNearbyNetworksFoundOn', 'No nearby networks found on this band.')}</td></tr>
+          <tr><td colspan="4" class="u-c-muted u-p-20">{scanning ? tr('channelScanner.scanningAirwaves', 'Scanning airwaves…') : tr('channelScanner.noNearbyNetworksFoundOn', 'No nearby networks found on this band.')}</td></tr>
         {/if}
       </tbody>
     </table></div>

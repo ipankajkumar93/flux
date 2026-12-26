@@ -1,6 +1,6 @@
-// Pure SHA-256, HMAC-SHA256, and authenticated FM3 Join Code v3 codec + subnet conflict helpers.
-// Mirrors the exact crypto algorithm in `openwrt/files-mesh/usr/libexec/rpcd/flux.mesh` (ucode digest.sha256)
-// so router-side encryption and mock/test environments interoperate identically with zero external deps.
+// Pure SHA-256, HMAC-SHA256, the FM5 join code and subnet conflict helpers.
+// Same algorithm as `openwrt/files-mesh/usr/libexec/rpcd/flux.mesh` (ucode digest.sha256), so router, browser
+// and mock read each other's codes, with zero external deps.
 import { tr } from './i18n';
 import { AP_SUGGESTED_IP, AP_SUGGESTED_IP_ALT, DEFAULT_NETMASK } from './defaults';
 
@@ -34,7 +34,7 @@ export function inferMeshRadioBand(
 }
 
 export interface JoinV3Payload {
-  v: 3;
+  v: 5;
   mesh_id: string;
   main_ip: string;
   mask: string;
@@ -52,14 +52,13 @@ export interface JoinV3Payload {
 
 export interface JoinV3DecodeResult {
   ok: boolean;
-  error?: 'empty' | 'format' | 'pin' | 'expired' | 'future';
+  error?: 'empty' | 'format' | 'old' | 'key' | 'expired' | 'future';
   message?: string;
   payload?: JoinV3Payload;
 }
 
 const JOIN_CODE_TTL_SEC = 600;
 const JOIN_FUTURE_SKEW_SEC = 120;
-const KDF_ROUNDS = 1000;
 
 const K = new Uint32Array([
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -170,15 +169,6 @@ function b64DecBytes(b64: string): Uint8Array | null {
   }
 }
 
-function deriveKeys(pin: string, salt: string): { kEnc: string; kMac: string } {
-  let master = sha256Hex(`${pin}:${salt}`);
-  for (let i = 1; i < KDF_ROUNDS; i++) master = sha256Hex(master);
-  return {
-    kEnc: sha256Hex(`enc:${master}`),
-    kMac: sha256Hex(`mac:${master}`)
-  };
-}
-
 function xorStream(bytes: Uint8Array, kEnc: string, salt: string): Uint8Array {
   const out = new Uint8Array(bytes.length);
   let blkIdx = 0;
@@ -193,10 +183,6 @@ function xorStream(bytes: Uint8Array, kEnc: string, salt: string): Uint8Array {
     out[i] = bytes[i]! ^ block[off]!;
   }
   return out;
-}
-
-export function isValidPairingPin(pin: string): boolean {
-  return /^\d{8}$/.test(pin.trim());
 }
 
 /** Deterministic 12-hex revision hash over Gateway country and active Main LAN AP SSIDs. */
@@ -274,80 +260,182 @@ export function computeProfileRev(country: string, ssids: JoinV3Ssid[], steering
   return sha256Hex(JSON.stringify(src)).slice(0, 12);
 }
 
+/** Secrets are never made without a real random source (S-17). */
+function requireRandom(): void {
+  if (typeof crypto === 'undefined' || typeof crypto.getRandomValues !== 'function') {
+    throw new Error(tr('meshCrypto.thisBrowserHasNoSecure', 'This browser has no secure random generator, so it cannot lock the join code.'));
+  }
+}
+
 export function randomHex(byteCount = 16): string {
   const arr = new Uint8Array(byteCount);
-  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
-    crypto.getRandomValues(arr);
-  } else {
-    for (let i = 0; i < byteCount; i++) arr[i] = Math.floor(Math.random() * 256);
-  }
+  requireRandom();
+  crypto.getRandomValues(arr);
   let hex = '';
   // i < arr.length: in range
   for (let i = 0; i < arr.length; i++) hex += arr[i]!.toString(16).padStart(2, '0');
   return hex;
 }
 
-/** Encrypt Join v3 payload with 8-digit PIN into an `FM3.<b64>` envelope. */
-export function encryptJoinV3(payload: JoinV3Payload, pin: string, saltHex = randomHex(16)): string {
-  const cleanPin = pin.trim();
-  if (!isValidPairingPin(cleanPin)) throw new Error(tr('meshCrypto.pairingPinMustBe8', 'Pairing PIN must be 8 digits.'));
-  const { kEnc, kMac } = deriveKeys(cleanPin, saltHex);
-  const plainBytes = utf8Bytes(JSON.stringify(payload));
-  const ctB64 = b64EncBytes(xorStream(plainBytes, kEnc, saltHex));
-  const tag = hmacSha256Hex(kMac, `FM3:${saltHex}:${ctB64}`);
-  const envB64 = b64EncBytes(utf8Bytes(JSON.stringify({ salt: saltHex, ct: ctB64, tag })));
-  return `FM3.${envB64}`;
+// ---- Join code FM5 -------------------------------------------------------------------------
+// The Gateway makes a new 20-character key (about 99 random bits) for every code and stores neither, so a
+// captured code reveals nothing without its key. `FM5P.` is the same code with the Gateway password added by
+// the browser, locked with the same key. Older formats (FM3, FM3P, FM4P) relied on an 8-digit PIN: refused.
+
+/** Key alphabet: no 0/O/1/I/L to avoid typing mistakes (31 symbols, about 4.95 bits each). */
+export const JOIN_KEY_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export const JOIN_KEY_LENGTH = 20;
+/** How a key looks, for the empty field. */
+export const JOIN_KEY_SHAPE = 'XXXX-XXXX-XXXX-XXXX-XXXX';
+
+const OLD_CODE = /^FM(3|3P|4P)\./;
+const MSG = {
+  empty: () => tr('meshCrypto.pasteCodeFirst', 'Paste the join code first.'),
+  key: () => tr('meshCrypto.enterKey', 'Enter the 20-character one-time key shown with the join code on the Gateway.'),
+  old: () =>
+    tr('meshCrypto.oldCode', 'This join code comes from an older Flux version. Update Flux on the Gateway, then make a new join code there.'),
+  format: () => tr('meshCrypto.notACode', 'That is not a complete Flux join code. Copy it again from the Gateway.'),
+  wrong: () => tr('meshCrypto.wrongKey', 'Wrong one-time key, or the join code is damaged.'),
+  expired: () => tr('meshCrypto.expired', 'This join code has expired (valid for 10 minutes). Make a new one on the Gateway.'),
+  future: () => tr('meshCrypto.future', "This join code is from the future: check the Gateway's clock.")
+};
+
+/** A new one-time key, `XXXX-XXXX-XXXX-XXXX-XXXX` (the mock Gateway's; the real one makes its own). */
+export function generateJoinKey(): string {
+  requireRandom();
+  const n = JOIN_KEY_ALPHABET.length;
+  const limit = 256 - (256 % n); // rejection sampling: no modulo bias
+  let out = '';
+  const buf = new Uint8Array(32);
+  while (out.length < JOIN_KEY_LENGTH) {
+    crypto.getRandomValues(buf);
+    for (const b of buf) if (b < limit && out.length < JOIN_KEY_LENGTH) out += JOIN_KEY_ALPHABET.charAt(b % n);
+  }
+  return out.replace(/(.{4})(?=.)/g, '$1-');
 }
 
-/** Decrypt & authenticate `FM3.<b64>` envelope using the 8-digit PIN and verify 10-min TTL. */
-export function decryptJoinV3(rawCode: string, pin: string, nowSec: number): JoinV3DecodeResult {
-  const cleaned = String(rawCode || '').replace(/\s+/g, '');
-  if (!cleaned) return { ok: false, error: 'empty', message: 'Paste the join code first.' };
-  const cleanPin = String(pin || '').trim();
-  if (!isValidPairingPin(cleanPin)) {
-    return { ok: false, error: 'pin', message: 'Enter the 8-digit pairing PIN from the Gateway.' };
-  }
-  if (!cleaned.startsWith('FM3.')) {
-    return { ok: false, error: 'format', message: 'Join code must be an encrypted v3 code (starts with FM3.).' };
-  }
-  const envBytes = b64DecBytes(cleaned.slice(4));
-  if (!envBytes) return { ok: false, error: 'format', message: 'Join code is malformed.' };
-  let env: { salt?: string; ct?: string; tag?: string };
+/** Upper-case without separators; '' unless it is a well-formed key. */
+export function normalizeJoinKey(raw: string): string {
+  const k = String(raw || '').toUpperCase().replace(/[^A-Z0-9]+/g, '');
+  if (k.length !== JOIN_KEY_LENGTH) return '';
+  for (const ch of k) if (!JOIN_KEY_ALPHABET.includes(ch)) return '';
+  return k;
+}
+
+export function isValidJoinKey(raw: string): boolean {
+  return normalizeJoinKey(raw) !== '';
+}
+
+type CodeKind = 'FM5' | 'FM5P';
+
+function codeKeys(kind: CodeKind, normKey: string, salt: string): { kEnc: string; kMac: string } {
+  const master = hmacSha256Hex(normKey, `${kind}:${salt}`);
+  return { kEnc: sha256Hex(`enc:${master}`), kMac: sha256Hex(`mac:${master}`) };
+}
+
+function constTimeEq(a: string, b: string): boolean {
+  let diff = a.length ^ b.length;
+  const len = Math.min(a.length, b.length);
+  for (let i = 0; i < len; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+function lock(kind: CodeKind, plain: unknown, key: string, saltHex: string): string {
+  const normKey = normalizeJoinKey(key);
+  if (!normKey) throw new Error(MSG.key());
+  const { kEnc, kMac } = codeKeys(kind, normKey, saltHex);
+  const ct = b64EncBytes(xorStream(utf8Bytes(JSON.stringify(plain)), kEnc, saltHex));
+  const tag = hmacSha256Hex(kMac, `${kind}:${saltHex}:${ct}`);
+  return `${kind}.${b64EncBytes(utf8Bytes(JSON.stringify({ salt: saltHex, ct, tag })))}`;
+}
+
+type Unlocked = { ok: true; plain: unknown } | { ok: false; error: 'format' | 'key'; message: string };
+
+function unlock(kind: CodeKind, code: string, normKey: string): Unlocked {
+  const malformed: Unlocked = { ok: false, error: 'format', message: MSG.format() };
+  const envBytes = b64DecBytes(code.slice(kind.length + 1));
+  if (!envBytes) return malformed;
   try {
-    env = JSON.parse(new TextDecoder().decode(envBytes));
+    const env = JSON.parse(new TextDecoder().decode(envBytes)) as { salt?: unknown; ct?: unknown; tag?: unknown } | null;
+    if (typeof env?.salt !== 'string' || typeof env.ct !== 'string' || typeof env.tag !== 'string') return malformed;
+    const { kEnc, kMac } = codeKeys(kind, normKey, env.salt);
+    if (!constTimeEq(hmacSha256Hex(kMac, `${kind}:${env.salt}:${env.ct}`), env.tag)) {
+      return { ok: false, error: 'key', message: MSG.wrong() };
+    }
+    const ct = b64DecBytes(env.ct);
+    return ct ? { ok: true, plain: JSON.parse(new TextDecoder().decode(xorStream(ct, kEnc, env.salt))) as unknown } : malformed;
   } catch {
-    return { ok: false, error: 'format', message: 'Join code is malformed.' };
+    return malformed;
   }
-  if (!env?.salt || !env?.ct || !env?.tag) {
-    return { ok: false, error: 'format', message: 'Join code is incomplete.' };
+}
+
+function ageProblem(iat: unknown, nowSec: number): { error: 'expired' | 'future'; message: string } | null {
+  const at = Number(iat) || 0;
+  if (nowSec - at > JOIN_CODE_TTL_SEC) return { error: 'expired', message: MSG.expired() };
+  if (at - nowSec > JOIN_FUTURE_SKEW_SEC) return { error: 'future', message: MSG.future() };
+  return null;
+}
+
+/** Lock a join payload into an `FM5.` code. */
+export function encryptJoinCode(payload: JoinV3Payload, key: string, saltHex = randomHex(16)): string {
+  return lock('FM5', payload, key, saltHex);
+}
+
+/** Open an `FM5.` code: right key, unchanged, and not older than 10 minutes. */
+export function decryptJoinCode(rawCode: string, key: string, nowSec: number): JoinV3DecodeResult {
+  const code = String(rawCode || '').replace(/\s+/g, '');
+  if (!code) return { ok: false, error: 'empty', message: MSG.empty() };
+  if (OLD_CODE.test(code)) return { ok: false, error: 'old', message: MSG.old() };
+  if (!code.startsWith('FM5.')) return { ok: false, error: 'format', message: MSG.format() };
+  const normKey = normalizeJoinKey(key);
+  if (!normKey) return { ok: false, error: 'key', message: MSG.key() };
+  const u = unlock('FM5', code, normKey);
+  if (!u.ok) return { ok: false, error: u.error, message: u.message };
+  const payload = u.plain as JoinV3Payload | null;
+  if (payload?.v !== 5 || !payload.main_ip || !Array.isArray(payload.ssids)) {
+    return { ok: false, error: 'format', message: MSG.format() };
   }
-  const { kEnc, kMac } = deriveKeys(cleanPin, env.salt);
-  const expectTag = hmacSha256Hex(kMac, `FM3:${env.salt}:${env.ct}`);
-  let diff = expectTag.length ^ env.tag.length;
-  const len = Math.min(expectTag.length, env.tag.length);
-  for (let i = 0; i < len; i++) diff |= expectTag.charCodeAt(i) ^ env.tag.charCodeAt(i);
-  if (diff !== 0) {
-    return { ok: false, error: 'pin', message: 'Wrong 8-digit pairing PIN or tampered join code.' };
-  }
-  const ctBytes = b64DecBytes(env.ct);
-  if (!ctBytes) return { ok: false, error: 'format', message: 'Join code ciphertext is invalid.' };
-  let payload: JoinV3Payload;
-  try {
-    payload = JSON.parse(new TextDecoder().decode(xorStream(ctBytes, kEnc, env.salt)));
-  } catch {
-    return { ok: false, error: 'format', message: 'Could not read decoded join payload.' };
-  }
-  if (!payload || payload.v !== 3 || !payload.main_ip || !Array.isArray(payload.ssids)) {
-    return { ok: false, error: 'format', message: 'Join payload is missing required mesh fields.' };
-  }
-  const iat = Number(payload.iat || 0);
-  if (nowSec - iat > JOIN_CODE_TTL_SEC) {
-    return { ok: false, error: 'expired', message: 'Code expired (valid for 10 minutes). Copy the latest code from the Gateway.' };
-  }
-  if (iat - nowSec > JOIN_FUTURE_SKEW_SEC) {
-    return { ok: false, error: 'future', message: "Code is from the future — check the Gateway's clock." };
-  }
-  return { ok: true, payload };
+  const age = ageProblem(payload.iat, nowSec);
+  return age ? { ok: false, ...age } : { ok: true, payload };
+}
+
+/** Add the Gateway password to an `FM5.` code, locked with the code's own key. */
+export function addPasswordToJoinCode(
+  code: string,
+  key: string,
+  gwPassword: string,
+  nowSec = Math.floor(Date.now() / 1000),
+  saltHex = randomHex(16)
+): string {
+  if (!code.startsWith('FM5.') || !gwPassword) throw new Error(MSG.format());
+  return lock('FM5P', { v: 5, code, gw_pw: gwPassword, iat: nowSec }, key, saltHex);
+}
+
+export interface UnwrapJoinCodeResult {
+  ok: boolean;
+  /** The `FM5.` code to send to flux.mesh. */
+  joinCode: string;
+  gwPassword?: string | undefined;
+  message?: string;
+}
+
+/** What the joining router pasted: an `FM5P.` code gives the inner code + password, `FM5.` passes through. */
+export function unwrapJoinCode(rawCode: string, key: string, nowSec = Math.floor(Date.now() / 1000)): UnwrapJoinCodeResult {
+  const code = String(rawCode || '').replace(/\s+/g, '');
+  const fail = (message: string): UnwrapJoinCodeResult => ({ ok: false, joinCode: '', message });
+  if (!code) return fail(MSG.empty());
+  if (OLD_CODE.test(code)) return fail(MSG.old());
+  if (!/^FM5P?\./.test(code)) return fail(MSG.format());
+  const normKey = normalizeJoinKey(key);
+  if (!normKey) return fail(MSG.key());
+  if (code.startsWith('FM5.')) return { ok: true, joinCode: code };
+  const u = unlock('FM5P', code, normKey);
+  if (!u.ok) return fail(u.message);
+  const plain = u.plain as { v?: unknown; code?: unknown; gw_pw?: unknown; iat?: unknown } | null;
+  if (plain?.v !== 5 || typeof plain.code !== 'string' || !plain.code.startsWith('FM5.')) return fail(MSG.format());
+  const age = ageProblem(plain.iat, nowSec);
+  if (age) return fail(age.message);
+  return { ok: true, joinCode: plain.code, gwPassword: typeof plain.gw_pw === 'string' ? plain.gw_pw : undefined };
 }
 
 export function ipv4ToNum(ip: string): number {
@@ -395,207 +483,4 @@ export function checkBeaconIpConflict(ip: string, mainIp: string, mask: string, 
   if (ip.trim() === mainIp.trim()) return 'gateway';
   if (usedIps.some((u) => u.trim() === ip.trim())) return 'peer';
   return 'ok';
-}
-
-// ---- FM4P: join code + PIN + Gateway password, locked with a high-entropy sync key ----------
-// The legacy FM3P envelope was keyed by the 8-digit PIN (~26.6 bits), so anyone holding the code
-// could brute-force the PIN offline and recover the Gateway root password. FM4P is keyed by a
-// random 20-character sync key (~99 bits) that is generated in browser memory, shown only on the
-// Gateway screen, and never stored or embedded. The PIN travels INSIDE the envelope, so joining
-// needs just the code + sync key. Browser-only: router-side flux.mesh still receives FM3 + PIN.
-
-/** Sync-key alphabet: no 0/O/1/I/L to avoid transcription mistakes (31 symbols ≈ 4.95 bits each). */
-export const SYNC_KEY_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-export const SYNC_KEY_LENGTH = 20;
-
-/** Generate a fresh sync key, formatted `XXXX-XXXX-XXXX-XXXX-XXXX`. Requires crypto.getRandomValues. */
-export function generateSyncKey(): string {
-  if (typeof crypto === 'undefined' || typeof crypto.getRandomValues !== 'function') {
-    throw new Error(tr('meshCrypto.thisBrowserHasNoSecure', 'This browser has no secure random generator; cannot create a sync key.'));
-  }
-  const n = SYNC_KEY_ALPHABET.length;
-  const limit = 256 - (256 % n); // rejection sampling: no modulo bias
-  let out = '';
-  const buf = new Uint8Array(32);
-  while (out.length < SYNC_KEY_LENGTH) {
-    crypto.getRandomValues(buf);
-    // i < buf.length: in range
-    for (let i = 0; i < buf.length && out.length < SYNC_KEY_LENGTH; i++) {
-      if (buf[i]! < limit) out += SYNC_KEY_ALPHABET[buf[i]! % n];
-    }
-  }
-  return out.match(/.{1,4}/g)!.join('-');
-}
-
-/** Upper-case and drop separators/spaces; returns '' unless it is a well-formed sync key. */
-export function normalizeSyncKey(raw: string): string {
-  const k = String(raw || '').toUpperCase().replace(/[\s-]+/g, '');
-  if (k.length !== SYNC_KEY_LENGTH) return '';
-  for (const ch of k) if (!SYNC_KEY_ALPHABET.includes(ch)) return '';
-  return k;
-}
-
-export function isValidSyncKey(raw: string): boolean {
-  return normalizeSyncKey(raw) !== '';
-}
-
-function deriveSyncKeys(normKey: string, salt: string): { kEnc: string; kMac: string } {
-  // The key already carries ~99 bits of entropy, so an HMAC-based derivation is sufficient.
-  const master = hmacSha256Hex(normKey, `FM4P:${salt}`);
-  return { kEnc: sha256Hex(`enc:${master}`), kMac: sha256Hex(`mac:${master}`) };
-}
-
-function constTimeEq(a: string, b: string): boolean {
-  let diff = a.length ^ b.length;
-  const len = Math.min(a.length, b.length);
-  for (let i = 0; i < len; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
-
-/** Wrap FM3 code + 8-digit PIN + Gateway password into `FM4P.<b64>`, locked with `syncKey`. */
-export function wrapJoinCodeFm4(
-  joinCode: string,
-  pin: string,
-  gwPassword: string,
-  syncKey: string,
-  nowSec = Math.floor(Date.now() / 1000),
-  saltHex = randomHex(16)
-): string {
-  const cleanCode = String(joinCode || '').replace(/\s+/g, '');
-  const cleanPin = String(pin || '').trim();
-  const normKey = normalizeSyncKey(syncKey);
-  if (!cleanCode || !gwPassword || !normKey || !isValidPairingPin(cleanPin)) {
-    throw new Error(tr('meshCrypto.cannotBuildAPasswordSync', 'Cannot build a password-sync join code: missing code, PIN, password, or sync key.'));
-  }
-  const { kEnc, kMac } = deriveSyncKeys(normKey, saltHex);
-  const plainBytes = utf8Bytes(JSON.stringify({ v: 4, code: cleanCode, pin: cleanPin, gw_pw: gwPassword, iat: nowSec }));
-  const ctB64 = b64EncBytes(xorStream(plainBytes, kEnc, saltHex));
-  const tag = hmacSha256Hex(kMac, `FM4P:${saltHex}:${ctB64}`);
-  const envB64 = b64EncBytes(utf8Bytes(JSON.stringify({ salt: saltHex, ct: ctB64, tag })));
-  return `FM4P.${envB64}`;
-}
-
-/** What the joining router must type: FM4P codes need the sync key; FM3/FM3P codes need the PIN. */
-export function joinSecretKind(rawCode: string): 'sync_key' | 'pin' {
-  return String(rawCode || '').replace(/\s+/g, '').startsWith('FM4P.') ? 'sync_key' : 'pin';
-}
-
-/**
- * @deprecated Legacy FM3P envelope keyed by the 8-digit PIN (offline brute-forceable).
- * No longer produced by the UI; kept only so tests/old fixtures can build FM3P codes.
- */
-export function wrapJoinCodeWithGatewayPw(
-  joinCode: string,
-  pin: string,
-  gwPassword: string,
-  saltHex = randomHex(16)
-): string {
-  const cleanCode = String(joinCode || '').replace(/\s+/g, '');
-  const cleanPin = String(pin || '').trim();
-  if (!cleanCode || !gwPassword || !isValidPairingPin(cleanPin)) return cleanCode;
-  const { kEnc, kMac } = deriveKeys(cleanPin, saltHex);
-  const plainBytes = utf8Bytes(JSON.stringify({ code: cleanCode, gw_pw: gwPassword }));
-  const ctB64 = b64EncBytes(xorStream(plainBytes, kEnc, saltHex));
-  const tag = hmacSha256Hex(kMac, `FM3P:${saltHex}:${ctB64}`);
-  const envB64 = b64EncBytes(utf8Bytes(JSON.stringify({ salt: saltHex, ct: ctB64, tag })));
-  return `FM3P.${envB64}`;
-}
-
-export interface UnwrapJoinEnvelopeResult {
-  ok: boolean;
-  joinCode: string;
-  /** The 8-digit PIN to send to flux.mesh (from inside FM4P, else the value the user typed). */
-  pin?: string;
-  gwPassword?: string | undefined;
-  message?: string;
-}
-
-function decodeEnvelope(b64: string): { salt: string; ct: string; tag: string } | null {
-  const envBytes = b64DecBytes(b64);
-  if (!envBytes) return null;
-  try {
-    const env = JSON.parse(new TextDecoder().decode(envBytes));
-    if (!env?.salt || !env?.ct || !env?.tag) return null;
-    return { salt: String(env.salt), ct: String(env.ct), tag: String(env.tag) };
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Unwrap a join code for the joining router.
- *  - `FM4P.` : `secret` is the sync key; returns inner FM3 code + PIN + Gateway password.
- *  - `FM3P.` : legacy, `secret` is the 8-digit PIN.
- *  - `FM3.`  : passed through; `secret` is the PIN.
- */
-export function unwrapJoinCodeEnvelope(
-  rawCode: string,
-  secret: string,
-  nowSec = Math.floor(Date.now() / 1000)
-): UnwrapJoinEnvelopeResult {
-  const cleaned = String(rawCode || '').replace(/\s+/g, '');
-  if (!cleaned) return { ok: false, joinCode: '', message: 'Paste the join code first.' };
-
-  if (cleaned.startsWith('FM4P.')) {
-    const normKey = normalizeSyncKey(secret);
-    if (!normKey) {
-      return { ok: false, joinCode: '', message: 'Enter the 20-character sync key shown on the Gateway (e.g. K7QM-2XPA-9RTD-4WNB-HC3E).' };
-    }
-    const env = decodeEnvelope(cleaned.slice(5));
-    if (!env) return { ok: false, joinCode: '', message: 'Join code is malformed.' };
-    const { kEnc, kMac } = deriveSyncKeys(normKey, env.salt);
-    if (!constTimeEq(hmacSha256Hex(kMac, `FM4P:${env.salt}:${env.ct}`), env.tag)) {
-      return { ok: false, joinCode: '', message: 'Wrong sync key or tampered join code.' };
-    }
-    const ctBytes = b64DecBytes(env.ct);
-    if (!ctBytes) return { ok: false, joinCode: '', message: 'Join code is malformed.' };
-    let plain: { v?: unknown; code?: unknown; pin?: unknown; iat?: unknown; gw_pw?: unknown } | null;
-    try {
-      plain = JSON.parse(new TextDecoder().decode(xorStream(ctBytes, kEnc, env.salt)));
-    } catch {
-      return { ok: false, joinCode: '', message: 'Wrong sync key or corrupted join code.' };
-    }
-    if (plain?.v !== 4 || !plain?.code || !isValidPairingPin(String(plain.pin ?? ''))) {
-      return { ok: false, joinCode: '', message: 'Join code is incomplete.' };
-    }
-    const iat = Number(plain.iat) || 0;
-    if (nowSec - iat > JOIN_CODE_TTL_SEC) {
-      return { ok: false, joinCode: '', message: 'Code expired (valid for 10 minutes). Copy a fresh join code and sync key from the Gateway.' };
-    }
-    if (iat - nowSec > JOIN_FUTURE_SKEW_SEC) {
-      return { ok: false, joinCode: '', message: "Code is from the future — check this computer's clock and the Gateway's." };
-    }
-    return {
-      ok: true,
-      joinCode: String(plain.code),
-      pin: String(plain.pin),
-      gwPassword: typeof plain.gw_pw === 'string' ? plain.gw_pw : undefined
-    };
-  }
-
-  const cleanPin = String(secret || '').trim();
-  if (!cleaned.startsWith('FM3P.')) return { ok: true, joinCode: cleaned, pin: cleanPin };
-  if (!isValidPairingPin(cleanPin)) {
-    return { ok: false, joinCode: '', message: 'Enter the 8-digit pairing PIN from the Gateway.' };
-  }
-  const env = decodeEnvelope(cleaned.slice(5));
-  if (!env) return { ok: false, joinCode: '', message: 'Join code is malformed.' };
-  const { kEnc, kMac } = deriveKeys(cleanPin, env.salt);
-  if (!constTimeEq(hmacSha256Hex(kMac, `FM3P:${env.salt}:${env.ct}`), env.tag)) {
-    return { ok: false, joinCode: '', message: 'Wrong 8-digit pairing PIN or tampered join code.' };
-  }
-  const ctBytes = b64DecBytes(env.ct);
-  if (!ctBytes) return { ok: false, joinCode: '', message: 'Join code is malformed.' };
-  try {
-    const plain = JSON.parse(new TextDecoder().decode(xorStream(ctBytes, kEnc, env.salt)));
-    if (!plain?.code) return { ok: false, joinCode: '', message: 'Join code is incomplete.' };
-    return {
-      ok: true,
-      joinCode: String(plain.code),
-      pin: cleanPin,
-      gwPassword: typeof plain.gw_pw === 'string' ? plain.gw_pw : undefined
-    };
-  } catch {
-    return { ok: false, joinCode: '', message: 'Wrong 8-digit pairing PIN or corrupted join code.' };
-  }
 }

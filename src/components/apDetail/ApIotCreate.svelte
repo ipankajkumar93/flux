@@ -79,13 +79,13 @@
   }
 </script>
 
-<div class="panel" style="box-shadow:none">
+<div class="panel u-shadow-none">
   <div class="panel-h">
     <h2>{tr('common.iotWiFi', 'IoT Wi-Fi')}</h2>
     <span class="statechip st-paused">{tr('apIotCreate.notSetUp', 'Not set up')}</span>
   </div>
   <div class="panel-b">
-    <p class="hint" style="margin:0 0 12px">
+    <p class="hint u-m-0-0-12">
       {tr('apIotCreate.createADedicated24', 'Create a dedicated 2.4 GHz (plus optional 5 GHz) isolated IoT network for smart-home devices on {beaconLabel}.', { beaconLabel })}
     </p>
     <div class="form-row">
@@ -95,7 +95,7 @@
           id="ap-iot-new-ssid"
           type="text"
           bind:value={iotCreateSsid}
-          style="width:min(320px,100%)"
+          class="u-w-min-320-100p"
           disabled={$session.readOnly}
         />
       </div>
@@ -123,9 +123,9 @@
         </div>
       </div>
     {/if}
-    <div class="form-row" style="border:0">
+    <div class="form-row u-border-0">
       <div class="lbl">{tr('apIotCreate.bandsPolicy', 'Bands & policy')}</div>
-      <div class="ctl" style="display:grid;gap:6px">
+      <div class="ctl u-grid u-gap-6">
         <label class="followlbl">
           <input type="checkbox" bind:checked={iotCreate5g} disabled={$session.readOnly} /> {tr('apIotCreate.alsoBroadcastOn5Ghz', 'Also broadcast on 5 GHz')}
         </label>

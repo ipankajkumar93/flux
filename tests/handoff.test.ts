@@ -83,7 +83,7 @@ test('confirm dialog warns when the session hand-off goes to a plain http:// add
   const saved = g.location;
   const savedSid = getSession();
   setSession(SID); // signed in: the hand-off carries this session
-  const warningFor = (protocol: string, newIp: string, newProtocol?: string) => {
+  const warningFor = (protocol: string, newIp: string, newProtocol?: 'https:' | 'http:') => {
     g.location = { protocol, hostname: '192.168.1.1', pathname: '/flux/', search: '', hash: '#lan', port: '' };
     startRollbackConfirm('LAN IP', { timeout: 90, newIp, ...(newProtocol ? { newProtocol } : {}) });
     const st = get(confirmState);

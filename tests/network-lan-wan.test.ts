@@ -575,7 +575,7 @@ test('addStaticRoute stores the network address the kernel actually installs', a
     const stored = await addStaticRoute({ iface: 'lan', target: '10.20.0.5', netmask: '255.255.255.0', gateway: '192.168.1.2' });
     assert.equal(stored, '10.20.0.0');
     const r = Object.values(router.uci.network ?? {}).find((x) => x['.type'] === 'route');
-    assert.equal(r.target, '10.20.0.0');
+    assert.equal(r!.target, '10.20.0.0');
   } finally {
     router.restore();
   }

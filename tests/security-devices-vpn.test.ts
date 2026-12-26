@@ -196,7 +196,7 @@ test('wgKeys + vpn.ts generate RFC7748 keys, manage WG server/client/peers, Open
   try {
     const srv = await createWgServer('10.66.66.1/24', '51820');
     assert.equal(Buffer.from(srv.publicKey, 'base64').length, 32);
-    assert.ok(router.uci.firewall.lan.network.includes('wg0'));
+    assert.ok(router.uci.firewall.lan.network!.includes('wg0'));
 
     await addPeer('wg0', 'Phone', 'xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=', '10.66.66.2/32');
     const st = await loadVpn();
@@ -212,7 +212,7 @@ test('wgKeys + vpn.ts generate RFC7748 keys, manage WG server/client/peers, Open
     assert.match(conf, /AllowedIPs = 0\.0\.0\.0\/0/);
 
     await addWgClient('WorkVPN', '[Interface]\nPrivateKey = AAAA\nAddress = 10.7.0.2/32\n[Peer]\nPublicKey = BBBB\nEndpoint = [2001:db8::1]:51820\nAllowedIPs = 0.0.0.0/0');
-    assert.ok(router.uci.firewall.wan.network.includes('vpnc_workvpn'));
+    assert.ok(router.uci.firewall.wan.network!.includes('vpnc_workvpn'));
     await deleteWgClient('vpnc_workvpn');
     assert.equal(router.uci.network.vpnc_workvpn, undefined);
 

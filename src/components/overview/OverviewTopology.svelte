@@ -86,9 +86,9 @@
 </script>
 
 <div class="panel">
-  <div class="panel-h" style="flex-wrap:wrap;gap:8px">
+  <div class="panel-h u-flex-wrap u-gap-8">
     <h2>{tr('overviewTopology.topology', 'Topology')}</h2>
-    <div style="display:flex;align-items:center;gap:8px;margin-left:auto">
+    <div class="u-flex u-items-center u-gap-8 u-ml-auto">
       <AutoRefreshBadge
         intervalMs={TOPOLOGY_POLL_MS}
         active={true}
@@ -260,17 +260,17 @@
       {/if}
     </svg>
     <div class="legend">
-      <span><i class="lg" style="background:var(--accent)"></i> {tr('overviewTopology.5Ghz', '5 GHz')}</span>
-      <span><i class="lg" style="background:var(--band-24)"></i> {tr('overviewTopology.24Ghz', '2.4 GHz')}</span>
-      <span><i class="lg" style="background:var(--band-wired)"></i> {tr('overviewTopology.wired', 'Wired')}</span>
+      <span><i class="lg u-bg-accent"></i> {tr('overviewTopology.5Ghz', '5 GHz')}</span>
+      <span><i class="lg u-bg-band-24"></i> {tr('overviewTopology.24Ghz', '2.4 GHz')}</span>
+      <span><i class="lg u-bg-band-wired"></i> {tr('overviewTopology.wired', 'Wired')}</span>
       {#if fleetBeacons.length}
         <span>
-          <i class="lg" style="background:var(--band-beacon)"></i>
+          <i class="lg u-bg-band-beacon"></i>
           {tr('overviewTopology.beacons', 'Beacons')}
         </span>
         <span><i class="lg lg-dash" aria-hidden="true"></i> {tr('overviewTopology.wireless', 'Wireless')}</span>
       {/if}
-      <span style="opacity:.8">
+      <span class="u-opacity-0-8">
         {expandedBand
           ? tr('overviewTopology.tapAHubToCollapse', 'Tap a hub to collapse')
           : tr('overviewTopology.tapAHubToExpand', 'Tap a hub to expand')}

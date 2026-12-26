@@ -1,0 +1,18 @@
+#!/bin/sh /etc/rc.common
+# Usage History > Save across reboots: put the saved totals back before vnstat and nlbwmon (both START=60),
+# save them after vnstat stopped (STOP=50) and before the file systems go (K90). No-op unless turned on.
+
+START=59
+STOP=60
+
+start() {
+	/usr/libexec/flux/usage-save restore
+}
+
+stop() {
+	/usr/libexec/flux/usage-save save
+}
+
+shutdown() {
+	/usr/libexec/flux/usage-save shutdown
+}

@@ -131,7 +131,7 @@ test('logout clears Doctor and Config Health results; a run finishing after logo
 test('Doctor page: opening runs without the public-IP lookup; Re-run allows it', () => {
   const d = read('src/screens/Doctor.svelte');
   assert.match(d, /onMount\(\(\) => run\(false\)\)/);
-  assert.match(d, /on:click=\{\(\) => run\(true\)\}/);
+  assert.match(d, /onclick=\{\(\) => run\(true\)\}/);
   assert.match(d, /runDoctor\(0, \{ allowPublicIpLookup \}\)/);
   const a = read('src/lib/audit.ts');
   assert.match(a, /if \(gen === auditGeneration\) fleetAuditState\.set/, 'stale fleet scans are dropped');

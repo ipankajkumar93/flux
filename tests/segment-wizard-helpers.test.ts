@@ -75,7 +75,7 @@ test('initial form: preset defaults on a router without switch VLANs; editing ge
   assert.equal(makeInitialSegment(s, null, 'guest').ssids[0]?.encryption, 'sae-mixed');
   assert.deepEqual(makeInitialSegment(s, null, 'cameras').ssids, [], 'cameras are wired-only by default');
 
-  const ed = { ...iot, ports: { lan3: 'untagged' as const } };
+  const ed = { ...iot, ports: { lan3: 'untagged' } as (typeof iot)['ports'] };
   const copy = makeInitialSegment(s, ed, 'guest');
   copy.ssids[0]!.radios.push('radio2');
   copy.ports.lan4 = 'tagged';

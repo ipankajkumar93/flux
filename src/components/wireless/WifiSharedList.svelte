@@ -18,6 +18,7 @@
     type WifiRadio,
     type WifiSsid
   } from '../../lib/wireless';
+  import { deleteSsidWarnings } from '../../lib/wirelessRun';
   import { deletesLastMainNetwork, getSharedSsids } from '../../lib/wirelessView';
 
   interface Props {
@@ -38,6 +39,8 @@
   let editSharedKey = $state('');
   let syncQrTarget = $state<WifiSsid | null>(null);
   let deleteSharedTarget = $state('');
+  /** null while it is being checked. */
+  let deleteWarnings = $state<string[] | null>([]);
 
   const sharedSsids = $derived(getSharedSsids(radios));
   const editSharedInvalid = $derived(
@@ -74,6 +77,16 @@
     }
   }
 
+  function askDeleteShared(name: string) {
+    deleteSharedTarget = name;
+    deleteWarnings = null;
+    void deleteSsidWarnings(radios, (s) => s.ssid === name)
+      .catch(() => [])
+      .then((w) => {
+        if (deleteSharedTarget === name) deleteWarnings = w;
+      });
+  }
+
   async function confirmDeleteShared() {
     if (!deleteSharedTarget) return;
     busy = true;
@@ -90,7 +103,7 @@
 </script>
 
 {#if sharedSsids.length}
-  <div class="panel" style="max-width:820px">
+  <div class="panel u-max-w-820 u-mb-16">
     <div class="panel-h">
       <h2>
         {tr('wifiSharedList.activeOnAllBands', 'Active on All Bands')}
@@ -103,11 +116,11 @@
     <div class="panel-b">
       {#each sharedSsids as sh (sh.ssid)}
         <div class="shared-row">
-          <div style="min-width:0">
-            <b style="font-size:14px">{sh.ssid}</b>
+          <div class="u-min-w-0">
+            <b class="u-fs-14">{sh.ssid}</b>
             <div class="hint mono">{ENC_OPTIONS.find((e) => e.v === sh.encryption)?.label ?? sh.encryption}</div>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <div class="u-flex u-gap-8 u-flex-wrap">
             <button class="btn sm" type="button" onclick={() => (syncQrTarget = sh)}>
               <Icon name="i-qr" size={14} />
               {tr('common.shareQr', 'Share QR')}
@@ -116,7 +129,7 @@
               <button class="btn sm" type="button" onclick={() => openEditShared(sh)}>
                 {tr('common.edit', 'Edit')}
               </button>
-              <button class="btn sm danger" type="button" onclick={() => (deleteSharedTarget = sh.ssid)}>
+              <button class="btn sm danger" type="button" onclick={() => askDeleteShared(sh.ssid)}>
                 {tr('common.deleteSsid', 'Delete SSID')}
               </button>
             {/if}
@@ -137,12 +150,12 @@
   onCancel={() => (syncQrTarget = null)}
 >
   {#if syncQrTarget}
-    <div style="display:grid;justify-items:center;gap:12px;padding:6px 0 10px">
+    <div class="u-grid u-justify-items-center u-gap-12 u-p-6-0-10">
       <QrCode
         value={wifiQrPayload(syncQrTarget.ssid, syncQrTarget.key, syncQrTarget.encryption, syncQrTarget.hidden)}
         label={`Wi-Fi QR code for ${syncQrTarget.ssid}`}
       />
-      <div class="mono" style="font-size:13px;font-weight:700">{syncQrTarget.ssid}</div>
+      <div class="mono u-fs-13 u-fw-700">{syncQrTarget.ssid}</div>
       <div class="hint">
         {tr('wifiSharedList.pointAPhoneCameraAt', 'Point a phone camera at this code to connect automatically.')}
       </div>
@@ -159,20 +172,20 @@
   onConfirm={saveEditShared}
   onCancel={() => (editSharedOrig = '')}
 >
-  <div style="display:grid;gap:10px;margin-bottom:10px">
+  <div class="u-grid u-gap-10 u-mb-10">
     <div>
       <label class="hint" for="es-ssid">{tr('extend.hiddenNamePh', 'Network name (SSID)')}</label><input
         id="es-ssid"
         type="text"
         bind:value={editSharedSsid}
-        style="width:100%"
+        class="u-w-100p"
       />
     </div>
     <div>
       <label class="hint" for="es-enc">{tr('common.security', 'Security')}</label><select
         id="es-enc"
         bind:value={editSharedEnc}
-        style="width:100%"
+        class="u-w-100p"
       >
         {#each ENC_OPTIONS as o (o.v)}<option value={o.v}>{o.label}</option>{/each}
       </select>
@@ -200,8 +213,10 @@
   ) +
     (meshGateway && deletesLastMainNetwork(radios, (x) => x.ssid === deleteSharedTarget)
       ? ' ' + tr('wireless.lastMainNetworkAdopted', 'This is the last main Wi-Fi network, so Adopted APs stop broadcasting main Wi-Fi too.')
-      : '')}
+      : '') +
+    (deleteWarnings?.length ? ' ' + deleteWarnings.join(' ') : '')}
   confirmLabel={tr('wifiSharedList.deleteFromAllBands', 'Delete from all bands')}
+  confirmDisabled={deleteWarnings === null}
   danger={true}
   {busy}
   onConfirm={confirmDeleteShared}

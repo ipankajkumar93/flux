@@ -18,7 +18,7 @@ test('HW-31: the row\'s own Sign in signs in that router, even with nothing to u
   assert.deepEqual(signInIpsFor([], [node('192.168.1.1', { role: 'gateway' })]), [], 'never the Gateway');
   assert.deepEqual(signInIpsFor([], [node('192.168.1.3', { authenticated: true })]), [], 'already signed in');
   assert.deepEqual(signInIpsFor([node('192.168.1.4'), node('192.168.1.5', { authenticated: true })]), ['192.168.1.4']);
-  const src = readFileSync('src/screens/Software.svelte', 'utf8');
+  const src = readFileSync('src/components/software/FluxUpdatePanel.svelte', 'utf8');
   assert.match(src, /onSignIn=\{\(r\) => openSignIn\(r\.hasUpdate \? \[r\] : \[\], \[r\]\)\}/, 'nothing queued for update, the router signed in');
   assert.match(src, /const unsignedIps = signInIpsFor\(targets, deferredSignInOnly\);/);
 });

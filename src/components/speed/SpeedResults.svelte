@@ -15,12 +15,12 @@
 </script>
 
 {#if results.length}
-  <div class="tbl-desktop" style="overflow-x:auto">
+  <div class="tbl-desktop u-ox-auto">
     <table class="clients">
       <thead><tr><th>{tr('speedResults.date', 'Date')}</th><th>{tr('common.download', 'Download')}</th><th>{tr('common.upload', 'Upload')}</th><th>{tr('speedResults.latency', 'Latency')}</th><th>{tr('speedResults.toolServer', 'Tool / Server')}</th></tr></thead>
       <tbody>
         {#each results as r, i (i)}
-          <tr style="cursor:default">
+          <tr class="u-cursor-default">
             <td class="mono">{fmtTs(r.ts)}</td>
             <td class="mono"><b>{tr('speedResults.mbps3', '↓ {v} Mbps', { v: r.downMbps.toFixed(1) })}</b></td>
             <td class="mono">{tr('speedResults.mbps2', '↑ {v} Mbps', { v: r.upMbps.toFixed(1) })}</td>
@@ -47,7 +47,7 @@
     {/each}
   </div>
 {:else if hasTool}
-  <div class="panel-b" style="padding-top:0">
-    <p class="hint" style="margin:0">{tr('speedResults.noSpeedTestRunsRecorded', 'No speed test runs recorded yet. Click')} <b>{tr('speedResults.runSpeedTest', 'Run speed test')}</b> {tr('speedResults.above', 'above.')}</p>
+  <div class="panel-b u-pt-0">
+    <p class="hint u-m-0">{tr('speedResults.noSpeedTestRunsRecorded', 'No speed test runs recorded yet. Click')} <b>{tr('speedResults.runSpeedTest', 'Run speed test')}</b> {tr('speedResults.above', 'above.')}</p>
   </div>
 {/if}

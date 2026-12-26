@@ -1,9 +1,10 @@
 // This router's mesh membership (role/mode/Gateway), shared by every screen that behaves differently
 // on an Adopted AP, so each page does not ask flux.mesh on its own.
-import { derived, writable } from 'svelte/store';
+import { derived, get, writable } from 'svelte/store';
 import { registerLogoutHook } from './ubus';
 import { MeshStatus, callChecked, getUciSection } from './schemas';
 import { isIpv4 } from './validate';
+import { tr } from './i18n';
 
 export interface MeshMembership {
   role: string;
@@ -22,6 +23,24 @@ export function isAdopted(m: Pick<MeshMembership, 'role' | 'mode'>): boolean {
   return m.role === 'agent' && m.mode !== 'monitor';
 }
 export const isAdoptedAp = derived(meshMembership, isAdopted);
+
+export interface MeshRoleLabel {
+  text: string;
+  /** Status colour, the same as everywhere else: Gateway blue, Adopted AP green, Monitored AP amber. */
+  cls: 'st-gw' | 'st-ok' | 'st-sched';
+  title: string;
+}
+
+/** This router's role for the top bar; null outside a mesh or while the role is not known (never guessed). */
+export function meshRoleLabel(m: Pick<MeshMembership, 'role' | 'mode'>): MeshRoleLabel | null {
+  if (m.role === 'controller') {
+    return { text: tr('common.gateway', 'Gateway'), cls: 'st-gw', title: tr('meshRole.gatewayTitle', 'This router is the mesh Gateway') };
+  }
+  if (m.role !== 'agent') return null;
+  return m.mode === 'monitor'
+    ? { text: tr('common.monitoredAp', 'Monitored AP'), cls: 'st-sched', title: tr('meshRole.monitoredTitle', 'The Gateway watches this router; it keeps its own settings') }
+    : { text: tr('common.adoptedAp', 'Adopted AP'), cls: 'st-ok', title: tr('meshRole.adoptedTitle', 'This router gets its Wi-Fi settings from the Gateway') };
+}
 
 /**
  * HW-57: a Monitored AP that hands out no addresses itself. It only bridges its clients to the
@@ -83,6 +102,13 @@ export async function refreshMeshMembership(force = false): Promise<void> {
   } catch {
     meshMembership.update((m) => ({ ...m, loaded: true }));
   }
+}
+
+/** A page has just read the mesh status itself: when role or mode changed, re-read the membership now. */
+export function noteMeshStatus(st: { role?: string | undefined; mode?: string | undefined } | null | undefined): void {
+  if (!st?.role) return;
+  const m = get(meshMembership);
+  if (m.role !== st.role || m.mode !== (st.mode || '')) void refreshMeshMembership(true);
 }
 
 /** The same reading as the LAN page (lib/lan.ts `loadLan`): `dhcp.lan.ignore` is '1'. */

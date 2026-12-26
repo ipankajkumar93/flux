@@ -47,7 +47,7 @@
 {/snippet}
 
 {#snippet pkgName(p: Pkg)}
-  <b style="font-weight:600">{p.name}</b>{#if p.notable}<span class="appbadge">{p.notable.label}</span>{/if}
+  <b class="u-fw-600">{p.name}</b>{#if p.notable}<span class="appbadge">{p.notable.label}</span>{/if}
 {/snippet}
 
 <div class="panel">
@@ -55,24 +55,24 @@
     <h2>{tr('packageList.allPackages', 'All Packages')} <span class="cnt-pill">{list.packages.length}</span></h2>
     <span class="sub">{list.pm}</span>
   </div>
-  <div class="panel-b" style="padding-bottom:0;display:flex;gap:8px;flex-wrap:wrap">
+  <div class="panel-b u-pb-0 u-flex u-gap-8 u-flex-wrap">
     <input
       type="search"
       aria-label={tr('packageList.searchPackages', 'Search packages')}
       bind:value={q}
       placeholder={tr('packageList.searchInstalledOrAvailablePackages', 'Search installed or available packages…')}
-      style="flex:1;min-width:200px;margin-bottom:12px"
+      class="u-flex-1 u-min-w-200 u-mb-12"
     />
     {#if canEdit}
-      <button class="btn" style="margin-bottom:12px" onclick={onSearchFeed} disabled={busy || !q.trim()}>
+      <button class="btn u-mb-12" onclick={onSearchFeed} disabled={busy || !q.trim()}>
         {tr('packageList.searchFeed', 'Search feed')}
       </button>
     {/if}
   </div>
 
   {#if availResults.length}
-    <div class="panel-b" style="padding-top:0;border-bottom:1px solid var(--line-soft)">
-      <div class="hint" style="margin-bottom:8px">{tr('packageList.availableInFeedFor', 'Available in feed for “{q}”:', { q })}</div>
+    <div class="panel-b u-pt-0 u-border-bottom-1-solid-line-soft">
+      <div class="hint u-mb-8">{tr('packageList.availableInFeedFor', 'Available in feed for “{q}”:', { q })}</div>
       {#each availResults.slice(0, 15) as ap, i (i)}
         <div class="kv">
           <span class="l mono"><b>{ap.name}</b> · {ap.version}</span>
@@ -88,19 +88,19 @@
     </div>
   {/if}
 
-  <div class="tbl-desktop" style="overflow-x:auto">
+  <div class="tbl-desktop u-ox-auto">
     <table class="clients">
-      <thead><tr><th>{tr('packageList.package', 'Package')}</th><th>{tr('packageList.version', 'Version')}</th><th style="text-align:right">{tr('common.action', 'Action')}</th></tr></thead>
+      <thead><tr><th>{tr('packageList.package', 'Package')}</th><th>{tr('packageList.version', 'Version')}</th><th class="u-text-right">{tr('common.action', 'Action')}</th></tr></thead>
       <tbody>
         {#each filtered.slice(0, 200) as p, i (i)}
-          <tr style="cursor:default">
+          <tr class="u-cursor-default">
             <td>{@render pkgName(p)}</td>
             <td class="mono">{p.version}</td>
-            <td style="text-align:right;white-space:nowrap">{@render actions(p)}</td>
+            <td class="u-text-right u-ws-nowrap">{@render actions(p)}</td>
           </tr>
         {/each}
         {#if !filtered.length}<tr>
-            <td colspan="3" style="color:var(--muted);padding:22px">{tr('packageList.noMatchingPackagesInstalled', 'No matching packages installed.')}</td>
+            <td colspan="3" class="u-c-muted u-p-22">{tr('packageList.noMatchingPackagesInstalled', 'No matching packages installed.')}</td>
           </tr>{/if}
       </tbody>
     </table>

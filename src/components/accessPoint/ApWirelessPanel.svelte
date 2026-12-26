@@ -39,7 +39,7 @@
   }: Props = $props();
 </script>
 
-<div class="panel" style="max-width:760px">
+<div class="panel u-max-w-760">
   <div class="panel-h">
     <h2>{tr('apWirelessPanel.wirelessBackhaulSetup', 'Wireless Backhaul Setup')}</h2>
     <span class="sub">{wirelessType === 'wds' ? tr('apWirelessPanel.wdsBridge', 'WDS Bridge') : tr('apWirelessPanel.repeater', 'Repeater')}</span>
@@ -47,7 +47,7 @@
   <div class="panel-b">
     <div class="form-row">
       <div class="lbl">{tr('apWirelessPanel.1BridgeMode', '1. Bridge mode')}</div>
-      <div class="ctl" style="flex-direction:column;align-items:stretch;gap:8px">
+      <div class="ctl u-flex-column u-items-stretch u-gap-8">
         <label class="ap-radio">
           <input type="radio" name="wtype" value="wds" bind:group={wirelessType} />
           <div>
@@ -69,10 +69,10 @@
       </div>
     </div>
 
-    <div class="form-row" style="align-items:flex-start">
+    <div class="form-row u-items-flex-start">
       <div class="lbl">{tr('apWirelessPanel.2MainWiFiNetwork', '2. Main Wi-Fi network')}<small>{tr('apWirelessPanel.scanAndPickTheRouter', 'Scan and pick the router to extend')}</small></div>
-      <div class="ctl" style="flex-direction:column;align-items:stretch;gap:10px;width:100%">
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <div class="ctl u-flex-column u-items-stretch u-gap-10 u-w-100p">
+        <div class="u-flex u-items-center u-gap-10 u-flex-wrap">
           <button type="button" class="btn sm" disabled={scanning} onclick={onScan}>
             {scanning ? tr('common.scanning', 'Scanning…') : results.length ? tr('apWirelessPanel.rescanWiFi', 'Rescan Wi-Fi') : tr('apWirelessPanel.scanWiFi', 'Scan Wi-Fi')}
           </button>
@@ -81,10 +81,10 @@
           {/if}
         </div>
 
-        {#if scanErr}<p class="hint" style="color:var(--crit-text);margin:0">{scanErr}</p>{/if}
+        {#if scanErr}<p class="hint u-c-crit-text u-m-0">{scanErr}</p>{/if}
 
         {#if results.length}
-          <div class="ap-scan devlist" style="margin:0">
+          <div class="ap-scan devlist u-m-0">
             {#each results as n, ni (ni)}
               <button
                 type="button"
@@ -95,10 +95,10 @@
                   uplinkKey = '';
                 }}
               >
-                <span class="sig" style="color:var(--accent)">
+                <span class="sig u-c-accent">
                   {#each signalBars(n.signal) as on, i (i)}<i class:on style="height:{(i + 1) * 3 + 2}px"></i>{/each}
                 </span>
-                <span class="dn" style="margin-left:8px"><b>{n.ssid}</b><small>{n.bandLabel} · {n.radio}</small></span>
+                <span class="dn u-ml-8"><b>{n.ssid}</b><small>{n.bandLabel} · {n.radio}</small></span>
                 {#if n.locked}<Icon name="i-vpn" size={15} />{:else}<span class="hint">{tr('common.open', 'open')}</span>{/if}
               </button>
             {/each}

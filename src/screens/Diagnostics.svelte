@@ -12,12 +12,12 @@
 
   type Tool = 'ping' | 'traceroute' | 'nslookup';
   // The connection check is the first tool; the other three run one command each.
-  let view: 'conncheck' | Tool = 'conncheck';
-  let tool: Tool = 'ping';
-  let target = 'openwrt.org';
-  let busy = false;
-  let output = '';
-  let exitCode: number | null = null;
+  let view: 'conncheck' | Tool = $state('conncheck');
+  let tool: Tool = $state('ping');
+  let target = $state('openwrt.org');
+  let busy = $state(false);
+  let output = $state('');
+  let exitCode = $state<number | null>(null);
 
   const TOOL_META: Record<Tool, {
     title: string;
@@ -64,7 +64,7 @@
     }
   }
 
-  $: meta = TOOL_META[tool];
+  let meta = $derived(TOOL_META[tool]);
 
   async function run() {
     const t = target.trim();
@@ -115,33 +115,33 @@
 </div>
 
 <div class="seg" role="tablist" aria-label={tr('diagnostics.diagnosticTool', 'Diagnostic tool')}>
-  <button type="button" role="tab" aria-selected={view === 'conncheck'} class:active={view === 'conncheck'} on:click={() => (view = 'conncheck')}>{tr('conncheck.title', 'Connection check')}</button>
-  <button type="button" role="tab" aria-selected={view === 'ping'} class:active={view === 'ping'} on:click={() => selectTool('ping')}>{tr('diagnostics.ping', 'Ping')}</button>
-  <button type="button" role="tab" aria-selected={view === 'traceroute'} class:active={view === 'traceroute'} on:click={() => selectTool('traceroute')}>{tr('diagnostics.traceroute', 'Traceroute')}</button>
-  <button type="button" role="tab" aria-selected={view === 'nslookup'} class:active={view === 'nslookup'} on:click={() => selectTool('nslookup')}>{tr('diagnostics.dnsLookup', 'DNS Lookup')}</button>
+  <button type="button" role="tab" aria-selected={view === 'conncheck'} class:active={view === 'conncheck'} onclick={() => (view = 'conncheck')}>{tr('conncheck.title', 'Connection check')}</button>
+  <button type="button" role="tab" aria-selected={view === 'ping'} class:active={view === 'ping'} onclick={() => selectTool('ping')}>{tr('diagnostics.ping', 'Ping')}</button>
+  <button type="button" role="tab" aria-selected={view === 'traceroute'} class:active={view === 'traceroute'} onclick={() => selectTool('traceroute')}>{tr('diagnostics.traceroute', 'Traceroute')}</button>
+  <button type="button" role="tab" aria-selected={view === 'nslookup'} class:active={view === 'nslookup'} onclick={() => selectTool('nslookup')}>{tr('diagnostics.dnsLookup', 'DNS Lookup')}</button>
 </div>
 
-<div class="panel" style="max-width:780px">
+<div class="panel u-max-w-780">
   <div class="panel-h"><h2>{view === 'conncheck' ? tr('conncheck.title', 'Connection check') : meta.title}</h2></div>
   <!-- kept mounted (hidden) so a result survives switching to another tool and back -->
   <div class="panel-b" hidden={view !== 'conncheck'}><ConnectionCheck /></div>
   <div class="panel-b" hidden={view === 'conncheck'}>
     {#key tool}
       <div class="page-enter">
-        <p class="hint" style="margin:0 0 10px">{meta.desc}</p>
+        <p class="hint u-m-0-0-10">{meta.desc}</p>
 
         <div class="form-row">
           <div class="lbl">{meta.label}<Help text={tr('diagnostics.validatedStrictlyAgainstSafeHostname', 'Validated strictly against safe hostname/IP characters before running on the router.')} /></div>
-          <div class="ctl" style="flex-direction:column;align-items:stretch;gap:8px;width:100%">
-            <div style="display:flex;gap:10px;flex-wrap:wrap">
-              <input type="text" class="mono" bind:value={target} aria-label={meta.label} placeholder={meta.placeholder} style="flex:1 1 180px;min-width:0"
+          <div class="ctl u-flex-column u-items-stretch u-gap-8 u-w-100p">
+            <div class="u-flex u-gap-10 u-flex-wrap">
+              <input type="text" class="mono u-flex-1-1-180 u-min-w-0" bind:value={target} aria-label={meta.label} placeholder={meta.placeholder}
                 disabled={busy}
-                on:keydown={(e) => { if (e.key === 'Enter') run(); }} />
-              <button class="btn primary" type="button" on:click={run} disabled={busy || !target.trim()}>{busy ? tr('diagnostics.running', 'Running…') : meta.cta}</button>
+                onkeydown={(e) => { if (e.key === 'Enter') run(); }} />
+              <button class="btn primary" type="button" onclick={run} disabled={busy || !target.trim()}>{busy ? tr('diagnostics.running', 'Running…') : meta.cta}</button>
             </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <div class="u-flex u-gap-6 u-flex-wrap">
               {#each meta.presets as p, ki (ki)}
-                <button class="btn sm" type="button" disabled={busy} on:click={() => (target = p)}>{p}</button>
+                <button class="btn sm" type="button" disabled={busy} onclick={() => (target = p)}>{p}</button>
               {/each}
             </div>
           </div>
@@ -150,7 +150,7 @@
     {/key}
 
     {#if output}
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+      <div class="u-flex u-items-center u-justify-space-between u-mb-6">
         <span class="hint">{tr('diagnostics.output', 'Output')}</span>
         {#if exitCode !== null}
           <span class="statechip {exitCode === 0 ? 'st-ok' : 'st-paused'}">{exitCode === 0 ? tr('diagnostics.success', 'Success') : `Exit ${exitCode}`}</span>

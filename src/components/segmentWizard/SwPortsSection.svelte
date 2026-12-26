@@ -30,7 +30,7 @@
     </div>
   </div>
   {#if snapshot.inventory.needsVlanMigration}
-    <div class="top-banner banner-warn" style="margin:0">
+    <div class="top-banner banner-warn u-m-0">
       <span>{tr('swPortsSection.enableVlanModeOnThe', 'Enable VLAN Mode on the Segments page first to assign wired ports, or continue for Wi-Fi only.')}</span>
     </div>
   {:else}
@@ -46,7 +46,7 @@
       onChangePort={setPort}
     />
     {#if connected.length}
-      <p class="muted" style="margin:8px 0 0;font-size:12px">
+      <p class="muted u-m-8-0-0 u-fs-12">
         {tr('swPortsSection.connectedNow', 'Connected now: {v}', { v: connected.join(' · ') })}
       </p>
     {/if}

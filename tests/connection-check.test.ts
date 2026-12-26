@@ -203,12 +203,12 @@ test('routerProbes: exact ubus calls match the rpcd ACL (ping -c 3 -w 5, nslooku
 
 test('rpcd ACL still lists the exact commands the check runs', () => {
   const acl = readFileSync(new URL('../openwrt/files/usr/share/rpcd/acl.d/flux.json', import.meta.url), 'utf8');
-  assert.ok(acl.includes('"/bin/ping -c 3 -w 5 [!-]*": ["exec"]'));
-  assert.ok(acl.includes('"/usr/bin/nslookup [!-]*": ["exec"]'));
+  assert.ok(acl.includes('"/usr/libexec/flux/run *": ["exec"]'), 'ping and nslookup run through the helper');
+  assert.ok(!/"[^"]*(ping|nslookup)[^"]*": \["exec"\]/.test(acl), 'no direct permission');
   assert.ok(acl.includes('"network.device": ["status"]'));
 });
 
-test('ping/lookup targets cannot start with "-" (ACL glob [!-]* and no option injection)', () => {
+test('ping/lookup targets cannot start with "-" (no option injection)', () => {
   for (const t of [...DIAG_TARGETS.ip, DIAG_TARGETS.host]) assert.ok(!t.startsWith('-'));
 });
 
@@ -251,10 +251,10 @@ test('every step has a short name; skipped steps say why (U-TD11ui)', async () =
 
 test('Diagnostics: Connection check is the first, default tool and lives in the shared tool panel (U-TD11ui)', () => {
   const src = readFileSync(new URL('../src/screens/Diagnostics.svelte', import.meta.url), 'utf8');
-  assert.match(src, /let view: 'conncheck' \| Tool = 'conncheck';/);
+  assert.match(src, /let view: 'conncheck' \| Tool = \$state\('conncheck'\);/);
   const tabs = src.slice(src.indexOf('role="tablist"'));
   assert.ok(tabs.indexOf("view === 'conncheck'") < tabs.indexOf("view === 'ping'"), 'first tab');
-  const panel = src.slice(src.indexOf('<div class="panel" style="max-width:780px">'));
+  const panel = src.slice(src.indexOf('<div class="panel u-max-w-780">'));
   assert.ok(panel.indexOf('<ConnectionCheck />') > 0, 'rendered inside the centered tool panel, not as its own card');
   const cc = readFileSync(new URL('../src/components/ConnectionCheck.svelte', import.meta.url), 'utf8');
   assert.doesNotMatch(cc, /class="panel/, 'no card of its own');

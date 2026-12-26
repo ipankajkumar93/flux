@@ -3,13 +3,15 @@
   import { pageMeta } from '../lib/stores';
   import { onMount, tick } from 'svelte';
   import Icon from '../components/Icon.svelte';
+  import LoadFailed from '../components/LoadFailed.svelte';
   import LuciMap from '../components/LuciMap.svelte';
-  import Modal from '../components/Modal.svelte';
+  import HealthBatchBar from '../components/health/HealthBatchBar.svelte';
+  import HealthFixPlanModal from '../components/health/HealthFixPlanModal.svelte';
   import HealthRouterCard from '../components/health/HealthRouterCard.svelte';
   import HealthSignInModal from '../components/health/HealthSignInModal.svelte';
+  import HealthSummary from '../components/health/HealthSummary.svelte';
   import {
     applyAuditFixes,
-    fixChangeSummary,
     fleetAuditState,
     runFleetConfigAudit,
     type AuditFinding
@@ -20,7 +22,7 @@
     batchFixToast,
     fixAllPlan,
     fixFailuresFrom,
-    fixPlanDanger,
+    HEALTH_LUCI_ROWS,
     scanSlots,
     selectAllSafe,
     singleFixBlocked,
@@ -246,7 +248,7 @@
 <div class="page-head">
   <div>
     {#if originReturn?.beaconIp}
-      <div style="margin-bottom:8px">
+      <div class="u-mb-8">
         <button class="btn sm" type="button" onclick={returnToOriginBeacon}>{tr('configHealth.backTo', '← Back to {originBeaconName}', { originBeaconName })}</button>
       </div>
     {/if}
@@ -256,7 +258,7 @@
       {tr('configHealth.checksYourGatewayAndBeacons', 'Checks your Gateway and Beacons for security exposures, quiet misconfigurations, and Wi-Fi drift — with safe 1-click fixes.')}
     </p>
   </div>
-  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+  <div class="u-flex u-gap-8 u-flex-wrap u-items-center">
     <button class="btn" type="button" disabled={scanning || fixing} onclick={scan}>
       <Icon name="i-refresh" size={14} />
       {scanning ? tr('common.scanning', 'Scanning…') : routers.length > 1 ? tr('configHealth.rescanFleet', 'Rescan Fleet') : tr('common.rescan', 'Rescan')}
@@ -276,79 +278,23 @@
 
 {#if scanning && !report}
   <div class="panel">
-    <div class="panel-b" style="display:grid;gap:12px">
-      <div class="skel" style="height:100px"></div>
-      <div class="skel" style="height:100px"></div>
+    <div class="panel-b u-grid u-gap-12">
+      <div class="skel u-h-100"></div>
+      <div class="skel u-h-100"></div>
     </div>
   </div>
 {:else if report}
-  <div class="tiles" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin-bottom:18px">
-    <div class="tile">
-      <div class="k">{tr('configHealth.routersScanned', 'Routers Scanned')}</div>
-      <div class="v">{routers.length}</div>
-    </div>
-    <div class="tile">
-      <div class="k">{tr('configHealth.totalFindings', 'Total Findings')}</div>
-      <div class="v">{findings.length}</div>
-    </div>
-    <div class="tile">
-      <div class="k">{tr('configHealth.critical', 'Critical')}</div>
-      <div class="v" style="color:var(--crit-text)">{findings.filter((f) => f.severity === 'critical').length}</div>
-    </div>
-    <div class="tile">
-      <div class="k">{tr('configHealth.outOfSyncAps', 'Out-of-Sync APs')}</div>
-      <div class="v">{routers.filter((r) => r.outOfSync).length}</div>
-    </div>
-  </div>
-
-  {#if fixFailures.length}
-    <div class="panel" style="margin-bottom:16px" role="alert">
-      <div class="panel-b" style="padding:12px 18px">
-        <div style="font-size:13.5px;font-weight:600;margin-bottom:6px">
-          {tr('configHealth.fixDidNotApply', '{count} fix{v} did not apply', { count: fixFailures.length, v: fixFailures.length === 1 ? '' : 'es' })}
-        </div>
-        <ul style="margin:0;padding-left:18px;display:grid;gap:4px">
-          {#each fixFailures as x (x.findingId)}
-            <li class="hint"><b>{x.router}</b>: {x.title}: {x.error}</li>
-          {/each}
-        </ul>
-      </div>
-    </div>
-  {/if}
+  <HealthSummary {routers} {findings} {fixFailures} />
 
   {#if safeFixableFindings.length > 0 && !$session.readOnly}
-    <div class="panel" style="margin-bottom:16px">
-      <div
-        class="panel-b"
-        style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 18px"
-      >
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-          <span style="font-size:13.5px;font-weight:600">{tr('configHealth.batchSelection', 'Batch Selection')}</span>
-          <span class="cnt-pill">{tr('configHealth.selected', '{count} / {count2} selected', { count: selectedList.length, count2: safeFixableFindings.length })}</span>
-          <span class="hint">{tr('configHealth.checkFindingsBelowOrHighlight', 'Check findings below or highlight all safe automatic fixes before applying.')}</span>
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          {#if selectedList.length < safeFixableFindings.length}
-            <button
-              class="btn sm"
-              type="button"
-              disabled={fixing}
-              onclick={() => (selectedIds = selectAllSafe(findings))}
-            >
-              {tr('configHealth.selectAllSafe', 'Select All Safe ({count})', { count: safeFixableFindings.length })}
-            </button>
-          {/if}
-          {#if selectedList.length > 0}
-            <button class="btn sm ghost" type="button" disabled={fixing} onclick={() => (selectedIds = {})}>
-              {tr('common.clear', 'Clear')}
-            </button>
-            <button class="btn sm primary" type="button" disabled={fixing} onclick={runBatchFix}>
-              {fixing ? tr('common.applying', 'Applying…') : `Fix Selected (${selectedList.length})`}
-            </button>
-          {/if}
-        </div>
-      </div>
-    </div>
+    <HealthBatchBar
+      selected={selectedList.length}
+      total={safeFixableFindings.length}
+      {fixing}
+      onSelectAll={() => (selectedIds = selectAllSafe(findings))}
+      onClear={() => (selectedIds = {})}
+      onFix={runBatchFix}
+    />
   {/if}
 
   {#each routers as r (r.ip)}
@@ -369,33 +315,11 @@
       onManage={() => manageRouter(r.ip, r.authenticated)}
     />
   {/each}
+{:else if $fleetAuditState.lastError}
+  <div class="panel"><LoadFailed message={$fleetAuditState.lastError} busy={scanning} onRetry={() => void scan()} /></div>
 {/if}
 
-<LuciMap
-  maxWidth="none"
-  rows={[
-    {
-      what: 'WAN firewall zones, offloading & traffic rules',
-      luci: 'Network → Firewall',
-      config: '/etc/config/firewall'
-    },
-    {
-      what: 'Wi-Fi security, passphrases, 802.11r & country',
-      luci: 'Network → Wireless',
-      config: '/etc/config/wireless'
-    },
-    {
-      what: 'DNS rebinding & DHCP AP suppression',
-      luci: 'Network → DNS → Filter (rebind) · Network → Interfaces → lan → Edit → DHCP Server (ignore)',
-      config: '/etc/config/dhcp'
-    },
-    {
-      what: 'HTTPS redirect & system time/NTP',
-      luci: 'System → Administration → HTTP(S) Access · System → System → Time Synchronization',
-      config: '/etc/config/system · /etc/config/uhttpd'
-    }
-  ]}
-/>
+<LuciMap maxWidth="none" rows={HEALTH_LUCI_ROWS} />
 
 <HealthSignInModal
   open={signInModalOpen}
@@ -413,23 +337,4 @@
   onSubmit={submitSignInAll}
 />
 
-<Modal
-  open={fixPlan !== null}
-  title={`Apply ${fixPlan?.length ?? 0} fix${fixPlan?.length === 1 ? '' : 'es'}?`}
-  confirmLabel={tr('configHealth.applyFixes', 'Apply fixes')}
-  danger={fixPlanDanger(fixPlan)}
-  busy={fixing}
-  onConfirm={confirmFixPlan}
-  onCancel={() => {
-    fixPlan = null;
-  }}
->
-  <p class="hint" style="margin:0 0 10px">
-    {tr('configHealth.theseChangesWillBeWritten', 'These changes will be written to your routers. Rules removed or Wi-Fi keys changed can disconnect devices until they are updated.')}
-  </p>
-  <ul style="margin:0;padding-left:18px;display:grid;gap:6px;max-height:50vh;overflow:auto">
-    {#each fixPlan ?? [] as f (f.id)}
-      <li><b>{f.routerName}</b>: {f.title}<span class="hint"> {fixChangeSummary(f)}</span></li>
-    {/each}
-  </ul>
-</Modal>
+<HealthFixPlanModal plan={fixPlan} busy={fixing} onConfirm={() => void confirmFixPlan()} onCancel={() => (fixPlan = null)} />

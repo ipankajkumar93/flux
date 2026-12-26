@@ -214,7 +214,7 @@
     <p>{tr('leds.controlRouterIndicatorLedsNight', 'Control router indicator LEDs, Night Mode, network activity triggers, and blink timers.')}</p>
   </div>
   {#if !$session.readOnly}
-    <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <div class="u-flex u-gap-8 u-flex-wrap">
       {#if leds.length}
         <button class="btn" type="button" onclick={() => toggleAll(false)} disabled={busy}>{tr('leds.turnAllLedsOff', 'Turn all LEDs off')}</button>
         <button class="btn" type="button" onclick={() => toggleAll(true)} disabled={busy}>{tr('leds.turnLedsOn', 'Turn LEDs on')}</button>
@@ -258,12 +258,12 @@
   {/if}
 
   {#if !leds.length}
-    <div class="panel" style="max-width:820px">
+    <div class="panel u-max-w-820">
       <div class="panel-b">
-        <p style="margin:0 0 8px;font-weight:600">
+        <p class="u-m-0-0-8 u-fw-600">
           {tr('leds.noLedRulesYetThe', 'No LED rules yet: the router\'s lights follow their factory behaviour.')}
         </p>
-        <p class="hint" style="margin:0">
+        <p class="hint u-m-0">
           {#if $session.readOnly}
             {tr('leds.switchToAnAdministratorAccount', 'Switch to an administrator account to add or modify LED triggers.')}
           {:else}

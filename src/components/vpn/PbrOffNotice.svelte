@@ -21,9 +21,9 @@
   }
 </script>
 
-<div class="caution" role="status" style="max-width:780px;flex-wrap:wrap;gap:10px">
+<div class="caution u-max-w-780 u-flex-wrap u-gap-10" role="status">
   <Icon name="i-warn" size={18} />
-  <span style="flex:1 1 260px">
+  <span class="u-flex-1-1-260">
     <b>{tr('pbrOff.title', 'Policy routing is off, so these rules have no effect.')}</b>
     {tr('pbrOff.body', 'pbr is installed but turned off. You can still add and remove rules; they apply once it is on.')}
   </span>

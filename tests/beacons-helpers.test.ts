@@ -5,7 +5,7 @@ import {
   cleanPastedSecret,
   conflictText,
   managedFromNode,
-  newSyncKey,
+  clockText,
   nodeStatuses,
   nodesSignature,
   outOfSync,
@@ -33,12 +33,12 @@ import {
   type JoinUi
 } from '../src/lib/beaconsJoinRun';
 import { enrichLivePeerHostnames } from '../src/lib/beaconsLive';
-import { isValidSyncKey, wrapJoinCodeWithGatewayPw } from '../src/lib/meshCrypto';
+import { addPasswordToJoinCode, generateJoinKey } from '../src/lib/meshCrypto';
 import type { ApState } from '../src/lib/apMode';
 import type { ClockSyncResult } from '../src/lib/timeSync';
 import type { UbusClient } from '../src/lib/ubus';
 
-const PIN = '48291037';
+const KEY = 'K7QM-2XPA-9RTD-4WNB-HC3E';
 
 function preview(over: Partial<JoinPreview> = {}): JoinPreview {
   return {
@@ -141,15 +141,14 @@ test('managedFromNode copies only the fields that are set', () => {
   });
 });
 
-test('cleanPastedSecret: code, sync key and PIN', () => {
-  assert.equal(cleanPastedSecret('code', '  FM3.ab c\n', 'pin'), 'FM3.abc');
-  assert.equal(cleanPastedSecret('pin', ' k7qm-2xpa 9rtd ', 'sync_key'), 'K7QM-2XPA9RTD');
-  assert.equal(cleanPastedSecret('pin', 'PIN: 4829-1037-99', 'pin'), PIN);
-  assert.equal(cleanPastedSecret('pin', 'abcdefghij', 'pin'), 'abcdefgh');
+test('cleanPastedSecret: neither field keeps whitespace; a key is upper-case', () => {
+  assert.equal(cleanPastedSecret('code', '  FM5.ab c\n'), 'FM5.abc');
+  assert.equal(cleanPastedSecret('key', ' k7qm-2xpa-9rtd-4wnb-hc3e\n '), KEY);
+  assert.equal(cleanPastedSecret('key', `${KEY}-extra`), KEY);
 });
 
-test('newSyncKey makes a valid key', () => {
-  assert.equal(isValidSyncKey(newSyncKey()), true);
+test('clockText counts down as m:ss', () => {
+  assert.deepEqual([600_000, 61_000, 9_001, 0, -5].map(clockText), ['10:00', '1:01', '0:10', '0:00', '0:00']);
 });
 
 test('prefillFromPreview: new router takes the suggestion; an existing AP keeps its address', () => {
@@ -178,13 +177,13 @@ test('prefillFromApState: from this router when there is no preview', () => {
   });
 });
 
-test('joinSecretProblem: code first, sync key for FM4P, PIN for FM3 unless PIN crypto is off', () => {
-  assert.match(joinSecretProblem('', PIN, true), /Paste the join code/);
-  assert.match(joinSecretProblem('FM4P.x', PIN, true), /20-character sync key/);
-  assert.equal(joinSecretProblem('FM4P.x', newSyncKey(), true), '');
-  assert.match(joinSecretProblem('FM3.x', '123', true), /8-digit pairing PIN/);
-  assert.equal(joinSecretProblem('FM3.x', '123', false), '');
-  assert.equal(joinSecretProblem('FM3.x', PIN, undefined), '');
+test('joinSecretProblem: code first, then a well-formed key; codes from an older Flux say so', () => {
+  assert.match(joinSecretProblem('', KEY), /Paste the join code/);
+  assert.match(joinSecretProblem('FM5.x', '48291037'), /20-character one-time key/);
+  assert.equal(joinSecretProblem('FM5.x', KEY), '');
+  assert.match(joinSecretProblem(addPasswordToJoinCode('FM5.x', KEY, 'pw'), generateJoinKey()), /Wrong one-time key/);
+  for (const old of ['FM3.x', 'FM3P.x', 'FM4P.x']) assert.match(joinSecretProblem(old, KEY), /older Flux version/);
+  assert.match(joinSecretProblem('hello', KEY), /not a complete Flux join code/);
 });
 
 test('monitorIpPlan: only a resolved conflict moves the LAN, and only to a free address', () => {
@@ -288,34 +287,34 @@ function harness(replies: Record<string, unknown>, clock: ClockSyncResult['statu
 
 test('previewJoin: blocked clock, bad code, refused preview, older flux-mesh, and the Gateway password', async () => {
   const blocked = harness({}, 'clock_suspect');
-  assert.equal((await previewJoin('FM3.plain', PIN, false, blocked.deps)).kind, 'blocked');
+  assert.equal((await previewJoin('FM5.plain', KEY, false, blocked.deps)).kind, 'blocked');
   assert.equal(blocked.rec.calls.length, 0, 'nothing is asked before the clock is trusted');
 
   const bad = harness({});
-  const outBad = await previewJoin('FM3P.tampered', PIN, false, bad.deps);
+  const outBad = await previewJoin('FM5P.tampered', KEY, false, bad.deps);
   assert.equal(outBad.kind, 'invalid');
 
   const refused = harness({ 'flux.mesh.preview_join': { ok: false, message: 'expired' } });
-  const outRefused = await previewJoin('FM3.plain', PIN, false, refused.deps);
+  const outRefused = await previewJoin('FM5.plain', KEY, false, refused.deps);
   assert.deepEqual(outRefused.kind === 'invalid' && outRefused.message, 'expired');
 
   const legacy = harness({ 'flux.mesh.preview_join': new Error('no method') });
-  const outLegacy = await previewJoin('FM3.plain', PIN, false, legacy.deps);
+  const outLegacy = await previewJoin('FM5.plain', KEY, false, legacy.deps);
   assert.ok(outLegacy.kind === 'ok' && outLegacy.preview === null);
 
   const ok = harness({ 'flux.mesh.preview_join': preview() });
-  const code = wrapJoinCodeWithGatewayPw('FM3.abc', PIN, 'GwSecret!9');
-  const out = await previewJoin(code, PIN, false, ok.deps);
+  const code = addPasswordToJoinCode('FM5.abc', KEY, 'GwSecret!9');
+  const out = await previewJoin(code, KEY, false, ok.deps);
   assert.ok(out.kind === 'ok');
   if (out.kind === 'ok') {
     assert.equal(out.preview?.main_ip, '192.168.1.1');
     assert.equal(out.gwPassword, 'GwSecret!9');
-    assert.deepEqual(out.secret, { joinCode: 'FM3.abc', pin: PIN });
+    assert.deepEqual(out.secret, { joinCode: 'FM5.abc', key: KEY });
   }
-  assert.deepEqual(ok.rec.calls[0], ['flux.mesh', 'preview_join', { code: 'FM3.abc', pin: PIN }]);
+  assert.deepEqual(ok.rec.calls[0], ['flux.mesh', 'preview_join', { code: 'FM5.abc', key: KEY }]);
 });
 
-const SECRET = { joinCode: 'FM3.abc', pin: PIN };
+const SECRET = { joinCode: 'FM5.abc', key: KEY };
 
 test('executeMonitorJoin: plain join syncs the password, closes and reloads', async () => {
   const h = harness({ 'flux.mesh.join': { ok: true, message: 'Joined as monitor' } });
@@ -325,7 +324,7 @@ test('executeMonitorJoin: plain join syncs the password, closes and reloads', as
     h.deps
   );
   assert.deepEqual(h.rec.calls, [
-    ['flux.mesh', 'join', { code: 'FM3.abc', pin: PIN, monitor: true, ntp_sync: false, country_sync: false }]
+    ['flux.mesh', 'join', { code: 'FM5.abc', key: KEY, monitor: true, ntp_sync: false, country_sync: false }]
   ]);
   assert.deepEqual(h.rec.passwords, ['pw']);
   assert.equal(h.rec.closed, 1);

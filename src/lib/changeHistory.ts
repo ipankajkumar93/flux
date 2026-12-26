@@ -6,7 +6,7 @@
 // Recording never blocks an apply: a router without the helper (older Flux, a Beacon) just records nothing.
 import { tr } from './i18n';
 import { defaultUbusClient, registerApplyHooks, type UbusClient } from './ubus';
-import { callChecked, getUciConfig, HistoryAck, HistoryGet, HistoryList, type UciSection } from './schemas';
+import { callChecked, getWholeUciConfig, HistoryAck, HistoryGet, HistoryList, type UciSection } from './schemas';
 import { parseUciFile, type UciFileSection } from './uciText';
 import { pageMeta, titles } from './nav';
 
@@ -301,7 +301,7 @@ export async function undoEntry(detail: HistoryDetail, client: UbusClient = defa
   const plans: { name: string; ops: RestoreOp[] }[] = [];
   // parse and plan everything first, so a config that cannot be read stages nothing at all
   for (const c of detail.configs) {
-    const current = await getUciConfig(c.name, client);
+    const current = await getWholeUciConfig(c.name, client);
     plans.push({ name: c.name, ops: planRestore(parseUciFile(c.before), current) });
   }
   let n = 0;

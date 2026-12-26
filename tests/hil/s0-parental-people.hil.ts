@@ -14,7 +14,7 @@
 // firewall byte-exact.
 // PC3 is a Gateway row (signs R2 in from R1). Adopted: skipped (Parental is a Gateway-only page there).
 import { test, expect, type Page } from '@playwright/test';
-import { GW, AP, sh, trySh, uciGet, uciChanges, waitFor } from './lib/router';
+import { GW, AP, sh, trySh, uciGet, uciChanges, waitFor, mainWifi } from './lib/router';
 import { DUT, PEER, COLUMN, ON_AP, rowId, expectColumn } from './lib/dut';
 import { signIn, openRoute, clickIfShown } from './lib/ui';
 import { probeWifi, probeWifiHeld, cleanupProbe } from './lib/wifiClient';
@@ -28,7 +28,7 @@ const snap = () => ({ flux: sh(DUT, 'uci export flux'), firewall: sh(DUT, 'uci e
 const nftHasMac = () => (trySh(DUT, 'nft list ruleset') ?? '').toLowerCase().includes(MAC);
 const reach = () => {
   const bssid = sh(DUT, "iw dev phy0-ap0 info | sed -n 's/^\\s*addr //p'").trim();
-  return probeWifi(PEER, 'phy0', uciGet(DUT, 'wireless.default_radio0.ssid'), uciGet(DUT, 'wireless.default_radio0.key'), 'psk', true, bssid, MAC, { internet: '1.1.1.1' });
+  return probeWifi(PEER, 'phy0', uciGet(DUT, `${mainWifi(DUT)}.ssid`), uciGet(DUT, `${mainWifi(DUT)}.key`), 'psk', true, bssid, MAC, { internet: '1.1.1.1' });
 };
 let s0 = { flux: '', firewall: '' };
 test.beforeAll(() => {
@@ -54,7 +54,7 @@ test(`@mutate @pc2 ${rowId('PC2')} People: Add person, Pause → the device lose
   expect(r0.lease && r0.reach.internet === true, `before: online (${r0.detail})`).toBe(true);
 
   // The form offers the devices that are on the network now: keep the client there meanwhile.
-  const held = probeWifiHeld(PEER, 'phy0', uciGet(DUT, 'wireless.default_radio0.ssid'), uciGet(DUT, 'wireless.default_radio0.key'), 150, MAC);
+  const held = probeWifiHeld(PEER, 'phy0', uciGet(DUT, `${mainWifi(DUT)}.ssid`), uciGet(DUT, `${mainWifi(DUT)}.key`), 150, MAC);
   expect(await waitFor(() => (trySh(DUT, 'iw dev phy0-ap0 station dump') ?? '').includes(MAC), 90_000, 3000), 'client on the DUT').toBe(true);
   await signIn(page, DUT);
   const pick = main(page).locator('label.pp-check').filter({ hasText: new RegExp(MAC, 'i') }).locator('input');
@@ -111,7 +111,7 @@ test('@pc3 PC3 Parental "Sign in to <Adopted AP>" signs R2 in; the not-signed-in
   const page = await ctx.newPage();
   await signIn(page, GW);
   await openRoute(page, 'parental');
-  const note = main(page).locator('.pc-note').filter({ hasText: 'Not signed in to' });
+  const note = main(page).getByRole('status').filter({ hasText: 'Not signed in to' });
   await expect(note).toBeVisible({ timeout: 60_000 });
   await note.getByRole('button', { name: /^Sign in to / }).click();
   await page.getByRole('button', { name: 'Use my Gateway password' }).click({ timeout: 30_000 });
@@ -128,7 +128,7 @@ test('@pc3 PC3 Parental "Sign in to <Adopted AP>" signs R2 in; the not-signed-in
 /** PC2 on a Monitored AP with DHCP off (HW-57): Gateway notice, Pause disabled everywhere, nothing written. */
 async function monitoredPc2(page: Page) {
   expect(uciGet(DUT, 'dhcp.lan.ignore'), 'precondition: R2 hands out no addresses').toBe('1');
-  const held = probeWifiHeld(PEER, 'phy0', uciGet(DUT, 'wireless.default_radio0.ssid'), uciGet(DUT, 'wireless.default_radio0.key'), 240, MAC);
+  const held = probeWifiHeld(PEER, 'phy0', uciGet(DUT, `${mainWifi(DUT)}.ssid`), uciGet(DUT, `${mainWifi(DUT)}.key`), 240, MAC);
   expect(await waitFor(() => (trySh(DUT, 'iw dev phy0-ap0 station dump') ?? '').includes(MAC), 90_000, 3000), 'client on R2').toBe(true);
   await signIn(page, DUT);
   const notice = main(page).getByRole('note').filter({ hasText: 'Parental rules are set on the Gateway.' });

@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createMockRouter } from './helpers/mockRouter';
+import { createMockRouter, ubusError } from './helpers/mockRouter';
 import {
   applyRouterMode,
   finalizeRouterServices,
@@ -65,6 +65,23 @@ test('HW-54: Gateway mode only starts what was off, never enables before apply, 
     assert.deepEqual(servicesToEnable(prior), ['firewall', 'odhcpd']);
   } finally {
     r.restore();
+  }
+});
+
+test('S-41: a refused apply stops what was started for Gateway mode; without an answer it keeps running', async () => {
+  for (const [code, want] of [
+    [6, ['start firewall', 'start odhcpd', 'apply', 'stop firewall', 'stop odhcpd']],
+    [7, ['start firewall', 'start odhcpd', 'apply']]
+  ] as const) {
+    const r = apRouter();
+    r.handlers['uci.apply'] = () => ubusError(code);
+    try {
+      const st = await loadApState();
+      await assert.rejects(applyRouterMode(st, '192.168.1.2', '255.255.255.0'));
+      assert.deepEqual(steps(r), want, `code ${code}`);
+    } finally {
+      r.restore();
+    }
   }
 });
 

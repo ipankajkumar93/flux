@@ -246,7 +246,7 @@ export async function reconnectWan(iface?: string, client: UbusClient = defaultU
   await client.call(`network.interface.${target}`, 'up', {});
 }
 
-export async function testWanPing(host = PROBE_HOST, client: UbusClient = defaultUbusClient): Promise<{ ok: boolean; output: string }> {
+export async function testWanPing(host: string = PROBE_HOST, client: UbusClient = defaultUbusClient): Promise<{ ok: boolean; output: string }> {
   if (!isHostnameOrIp(host)) throw new Error(tr('wan.invalidHostOrIp', 'Invalid host or IP'));
   const r = await execFile('ping', ['-c', '3', '-w', '5', host.trim()], { timeoutMs: TIMEOUT_MS.wanPing, retries: 0 }, client);
   return { ok: r.ok, output: (r.stdout || r.stderr).trim() };

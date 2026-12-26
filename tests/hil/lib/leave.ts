@@ -3,7 +3,9 @@ import { expect } from '@playwright/test';
 import { GW, AP, sh, uciGet, uciChanges, waitFor } from './router';
 import { homedir } from 'node:os';
 
-export const PRE_ADOPT = `${homedir()}/flux-hil-backups/2026-12-22-pre-adopt/192.168.1.2.wiredap.uci`;
+/** What R2 must look like after it left. HIL_PRE_ADOPT: another export, when R2 was adopted from a newer state. */
+export const PRE_ADOPT =
+  process.env.HIL_PRE_ADOPT || `${homedir()}/flux-hil-backups/2026-12-22-pre-adopt/192.168.1.2.wiredap.uci`;
 const RESTORED = ['network', 'dhcp', 'firewall', 'wireless', 'system'];
 
 /** `uci export` text split by package. */

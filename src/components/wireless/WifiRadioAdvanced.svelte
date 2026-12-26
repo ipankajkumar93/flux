@@ -21,7 +21,7 @@
   const r = $derived(radios[sel]!);
 </script>
 
-<details class="adv" style="margin-top:8px">
+<details class="adv u-mt-8">
   <summary>{tr('wifiRadioAdvanced.advancedRadioAccessSettings', 'Advanced radio & access settings')}</summary>
   <div class="advb">
     <div class="form-row">
@@ -33,7 +33,7 @@
           )}
         />
       </div>
-      <div class="ctl" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+      <div class="ctl u-flex u-items-center u-gap-8 u-flex-wrap">
         <select bind:value={r.country} disabled={$session.readOnly || managedByGateway}>
           <option value="">{tr('common.driverDefault', 'Driver default')}</option>
           {#each countries as c, i (i)}<option value={c.code}>{c.code} — {c.name}</option>{/each}
@@ -52,7 +52,7 @@
           )}
         />
       </div>
-      <div class="ctl" style="flex-direction:column;align-items:flex-start;gap:6px">
+      <div class="ctl u-flex-column u-items-flex-start u-gap-6">
         {#if r.txpowerOptions.length}
           <select bind:value={r.txpower} disabled={$session.readOnly}>
             <option value="">{tr('wifiRadioAdvanced.driverDefaultAutoMax', 'Driver default (auto / max)')}</option>
@@ -72,7 +72,7 @@
             {/if}
           </select>
         {:else}
-          <div style="display:flex;align-items:center;gap:8px">
+          <div class="u-flex u-items-center u-gap-8">
             <input
               type="number"
               min="0"
@@ -80,7 +80,7 @@
               step="1"
               bind:value={r.txpower}
               placeholder={tr('wifiRadioAdvanced.autoMax', 'Auto (max)')}
-              style="width:120px"
+              class="u-w-120"
               disabled={$session.readOnly}
             />
             <span class="hint">{tr('wifiRadioAdvanced.dbm030', 'dBm (0–30)')}</span>

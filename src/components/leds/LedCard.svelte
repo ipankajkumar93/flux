@@ -36,9 +36,9 @@
 </script>
 
 <div class="panel">
-  <div class="panel-h" style="flex-wrap:wrap">
+  <div class="panel-h u-flex-wrap">
     <h2>{led.name || led.sysfs || led.id}</h2>
-    <div style="display:flex;align-items:center;gap:6px;margin-left:auto;flex-wrap:wrap">
+    <div class="u-flex u-items-center u-gap-6 u-ml-auto u-flex-wrap">
       <span class="statechip {led.trigger === 'none' && !led.defaultOn ? 'st-sched' : 'st-ok'}">
         {led.trigger === 'none' ? (led.defaultOn ? tr('ledCard.alwaysOn', 'Always On') : tr('common.off', 'Off')) : led.trigger}
       </span>
@@ -56,11 +56,10 @@
       <div class="ctl">
         {#if sysfsChoices.length}
           <select
-            class="mono"
+            class="mono u-w-min-280-100p u-min-w-0"
             bind:value={led.sysfs}
             onchange={onSysfsChange}
             disabled={locked}
-            style="width:min(280px,100%);min-width:0"
           >
             {#each choices as s (s)}
               <option value={s}>{s}</option>
@@ -107,7 +106,7 @@
             max="60000"
             bind:value={led.interval}
             placeholder="50"
-            style="width:110px"
+            class="u-w-110"
             disabled={locked}
           />
           <span class="hint">{tr('ledCard.ms', 'ms')}</span>
@@ -147,7 +146,7 @@
             min="1"
             max="60000"
             bind:value={led.delayon}
-            style="width:92px"
+            class="u-w-92"
             disabled={locked}
             aria-label={tr('ledCard.blinkOnDelayInMilliseconds', 'Blink on delay in milliseconds')}
           />
@@ -157,7 +156,7 @@
             min="1"
             max="60000"
             bind:value={led.delayoff}
-            style="width:92px"
+            class="u-w-92"
             disabled={locked}
             aria-label={tr('ledCard.blinkOffDelayInMilliseconds', 'Blink off delay in milliseconds')}
           />
@@ -167,7 +166,7 @@
     {/if}
 
     {#if !$session.readOnly}
-      <div class="form-actions" style="justify-content:space-between">
+      <div class="form-actions u-justify-space-between">
         <button class="btn sm danger" type="button" onclick={onDelete} disabled={busy}>{tr('common.delete', 'Delete')}</button>
         <button class="btn sm primary" type="button" onclick={onSave} disabled={busy || !rowDirty}>
           {rowDirty ? tr('ledCard.saveChanges', 'Save changes') : tr('ledCard.saved', 'Saved')}

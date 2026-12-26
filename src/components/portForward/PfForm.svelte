@@ -25,12 +25,12 @@
   }
 </script>
 
-<div class="panel" style="max-width:740px;margin-bottom:18px">
+<div class="panel u-max-w-740 u-mb-18">
   <div class="panel-h"><h2>{editing ? tr('pfForm.editPortForward', 'Edit port forward') : tr('pfForm.openAccess', 'Open access')}</h2></div>
   <div class="panel-b">
     {#if !editing}
-      <p style="margin:0 0 10px;color:var(--ink-dim);font-size:13px">{tr('pfForm.pickAnAppPresetOr', 'Pick an app preset or Custom:')}</p>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
+      <p class="u-m-0-0-10 u-c-ink-dim u-fs-13">{tr('pfForm.pickAnAppPresetOr', 'Pick an app preset or Custom:')}</p>
+      <div class="u-flex u-gap-8 u-flex-wrap u-mb-14">
         {#each PF_PRESETS as p (p.id)}
           <button
             class="btn sm"
@@ -49,7 +49,7 @@
           type="text"
           aria-label={tr('pfForm.ruleName', 'Rule name')}
           bind:value={form.name}
-          style="width:min(280px,100%);min-width:0"
+          class="u-w-min-280-100p u-min-w-0"
           onkeydown={enterSaves}
         />
       </div>
@@ -64,11 +64,10 @@
         </select>
         <span class="hint">{tr('common.or', 'or')}</span><input
           type="text"
-          class="mono"
+          class="mono u-w-min-180-100p u-min-w-0"
           aria-label={tr('pfForm.targetDeviceIp', 'Target device IP')}
           bind:value={form.destIp}
           placeholder="192.168.1.x"
-          style="width:min(180px,100%);min-width:0"
           onkeydown={enterSaves}
         />
       </div>
@@ -82,21 +81,19 @@
       <div class="ctl">
         <input
           type="text"
-          class="mono"
+          class="mono u-flex-0-1-110 u-min-w-84"
           aria-label={tr('pfForm.externalPort', 'External port')}
           bind:value={form.port}
           placeholder={tr('pfForm.externalEG443', 'External (e.g. 443)')}
-          style="flex:0 1 110px;min-width:84px"
           onkeydown={enterSaves}
         />
         <span class="hint">→</span>
         <input
           type="text"
-          class="mono"
+          class="mono u-flex-0-1-110 u-min-w-84"
           aria-label={tr('pfForm.internalPort', 'Internal port')}
           bind:value={form.destPort}
           placeholder={tr('pfForm.internal', 'Internal')}
-          style="flex:0 1 110px;min-width:84px"
           onkeydown={enterSaves}
         />
         <select aria-label={tr('pfForm.protocol', 'Protocol')} bind:value={form.proto}>
@@ -104,7 +101,7 @@
         </select>
       </div>
     </div>
-    <details class="adv" style="margin-top:4px">
+    <details class="adv u-mt-4">
       <summary>{tr('pfForm.advancedOptions', 'Advanced options')}</summary>
       <div class="advb">
         <div class="form-row">
@@ -122,7 +119,7 @@
             />
           </div>
         </div>
-        <div class="form-row" style="border:0">
+        <div class="form-row u-border-0">
           <div class="lbl">
             {tr('pfForm.natLoopbackReflection', 'NAT Loopback (Reflection)')}<Help
               text={tr('pfForm.letsDevicesInsideYourHome', 'Lets devices inside your home reach your public IP/domain using this forward.')}

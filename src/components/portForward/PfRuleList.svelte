@@ -19,22 +19,22 @@
   let { rules, wanIp, clients, busy, onToggle, onEdit, onRemove }: Props = $props();
 </script>
 
-<div class="panel" style="max-width:860px">
+<div class="panel u-max-w-860">
   <div class="panel-h">
     <h2>{tr('pfRuleList.configuredPortForwards', 'Configured Port Forwards')}</h2>
     <span class="statechip {rules.some((r) => r.enabled) ? 'st-ok' : 'st-sched'}">
       {tr('pfRuleList.active', '{count} active', { count: rules.filter((r) => r.enabled).length })}
     </span>
   </div>
-  <div class="panel-b" style="padding:12px">
+  <div class="panel-b u-p-12">
     {#each rules as r, i (i)}
       {@const title = pfRuleTitle(r, clients)}
-      <div class="devrow2" style="cursor:default">
+      <div class="devrow2 u-cursor-default">
         <span class="ic"><Icon name="i-port" size={20} /></span>
         <span class="dn">
           <b>
             {title}
-            <span class="statechip {r.enabled ? 'st-ok' : 'st-paused'}" style="margin-left:6px">
+            <span class="statechip {r.enabled ? 'st-ok' : 'st-paused'} u-ml-6">
               {r.enabled ? tr('common.active', 'Active') : tr('common.paused', 'Paused')}
             </span>
           </b>
@@ -60,7 +60,7 @@
       </div>
     {/each}
     {#if !rules.length}
-      <p class="hint" style="padding:16px;text-align:center">
+      <p class="hint u-p-16 u-text-center">
         {tr('pfRuleList.nothingIsOpenYetPress', 'Nothing is open yet. Press “Open access” to let a device be reached from the internet.')}
       </p>
     {/if}

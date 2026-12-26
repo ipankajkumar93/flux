@@ -69,6 +69,8 @@ export const TIMEOUT_MS = {
   /** Status read that confirms a beacon stored a pushed profile. */
   meshStatusConfirm: 10_000,
   meshCheckGateway: 15_000,
+  /** The backhaul service answers after the scan it may be in the middle of. */
+  backhaul: 20_000,
   /** Mesh join/leave/push: the node applies its config before answering. */
   meshAction: 30_000,
   /** Gateway-side adoption (U-TD13): sign-in + the router's join, bounded by rpcd's 30 s, plus transport. */
@@ -117,6 +119,8 @@ export const POLL_MS = {
   /** rpcd session keep-alive while the tab is visible. */
   sessionKeepAlive: 180_000,
   reachability: 4_000,
+  /** Overview's background poll reuses an AP's last answer this long: APs are read every second poll. */
+  beaconAnswer: 8_000,
   rebootProbe: 2_500,
   wanStatus: 5_000,
   wanReconnect: 2_500,

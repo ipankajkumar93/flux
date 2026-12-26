@@ -2,7 +2,7 @@
 // over the air (R2 listens) and with a real client (R2's 2.4 GHz radio as STA, pinned to the new BSSID):
 // W4 + Add SSID → new wifi-iface + its own BSS, a client joins; Delete SSID → section, BSS and beacon gone.
 // W5 Hide SSID on that extra network → hostapd ignore_broadcast_ssid, the beacon carries no name, a client
-//    that knows the name still joins. The main FluxHIL-24 / FluxHIL-5 networks are never touched.
+//    that knows the name still joins. The main networks are never touched.
 // W9 Channel Scanner (read-only) → lists the networks the router's own iwinfo scan really sees.
 // Every row restores what it changed; the afterAll removes the extra network over ssh if a row failed.
 // HIL_COLUMN=monitored re-runs W4/W5/W4-DEL on R2 (tests/hil/lib/dut.ts): R2 gets the extra network,
@@ -61,9 +61,15 @@ function heard(bssid: string, freq = '2412'): string | null {
 
 let wl0 = '';
 /** The router's own main 2.4 GHz network and whether it was on air at the start (checked again after each row). */
-let main24 = 'FluxHIL-24';
+let main24 = '';
 let main24On = true;
+/** Every wireless setting except those of the test network, whatever the router's own networks are called. */
+const otherWifi = () => {
+  const sec = sectionOf(NAME);
+  return sh(DUT, 'uci show wireless').split('\n').filter((l) => !sec || !new RegExp(`^wireless\\.${sec}[.=]`).test(l)).join('\n');
+};
 test.beforeAll(() => {
+  main24 = trySh(DUT, "iw dev phy0-ap0 info | sed -n 's/^[[:space:]]*ssid //p'")?.trim() ?? '';
   if (!ON_AP) return;
   expect(uciChanges(DUT), 'start clean').toBe('');
   wl0 = sh(DUT, 'uci export wireless');
@@ -106,7 +112,7 @@ test(`@mutate @w ${rowId('W4')} Add SSID on 2.4 GHz: new wifi-iface + its own BS
   test.skip(COLUMN === 'adopted', SSID_ROW);
   test.setTimeout(600_000);
   expect(sectionOf(NAME), 'starts without the test network').toBe('');
-  const mainBefore = sh(DUT, "uci show wireless | grep -E '^wireless\\.default_radio[01]\\.'");
+  const mainBefore = otherWifi();
   const apBefore = sh(PEER, 'uci export wireless');
   await signIn(page, DUT);
   await openBand(page, '2.4 GHz');
@@ -133,7 +139,7 @@ test(`@mutate @w ${rowId('W4')} Add SSID on 2.4 GHz: new wifi-iface + its own BS
   console.log('W4 join:', JSON.stringify(join).slice(0, 220));
   expect(join.joined, 'a client joins the new network').toBe(true);
   expect(join.leaseServer, 'lease from the Gateway (bridged to lan)').toBe('192.168.1.1');
-  expect(sh(DUT, "uci show wireless | grep -E '^wireless\\.default_radio[01]\\.'"), 'main networks untouched').toBe(mainBefore);
+  expect(otherWifi(), 'main networks untouched').toBe(mainBefore);
   await mainStillOnAir();
   // An extra network is the router's own: the other router's Wi-Fi does not change.
   expect(sh(PEER, 'uci export wireless'), `${PEER} wireless unchanged`).toBe(apBefore);
@@ -208,7 +214,9 @@ test(`@w ${rowId('W9')} Channel Scanner lists what the router really hears (iwin
   await signIn(page, DUT);
   await openRoute(page, 'channels');
   const table = main(page).locator('table').last();
-  await expect(table).toContainText(/FluxHIL-24|Restricted AirSpace/, { timeout: 90_000 });
+  const peer24 = sh(PEER, "iw dev phy0-ap0 info | sed -n 's/^[[:space:]]*ssid //p'").trim();
+  expect(peer24, 'the other router broadcasts on 2.4 GHz').not.toBe('');
+  await expect(table).toContainText(peer24, { timeout: 90_000 });
   // First cell of each row (the SSID): works for the desktop table and the stacked mobile rows alike.
   const ui = ['header', ...(await table.locator('tbody tr').evaluateAll((rows) => rows.map((r) => r.querySelector('td')?.textContent?.trim() ?? '')))].filter(Boolean);
   // The router's own scan on the same radio (iwinfo is what the screen calls).
@@ -216,7 +224,7 @@ test(`@w ${rowId('W9')} Channel Scanner lists what the router really hears (iwin
   const common = cli.filter((n) => ui.includes(n));
   console.log(`W9 UI 2.4 GHz rows=${ui.length - 1} | iwinfo=${cli.length} | in both=${common.length}: ${common.slice(0, 8).join(', ')}`);
   expect(common.length, 'most networks the router hears are listed').toBeGreaterThanOrEqual(Math.min(3, cli.length));
-  // The other router's 2.4 GHz network: R2 on the Gateway column, R1 (FluxHIL-24) on an AP column.
-  expect(ui, 'the other router on 2.4 GHz is listed').toContain('FluxHIL-24');
+  // The other router's 2.4 GHz network: R2 on the Gateway column, R1 on an AP column.
+  expect(ui, 'the other router on 2.4 GHz is listed').toContain(peer24);
   expect(uciChanges(DUT), 'read-only').toBe('');
 });

@@ -16,12 +16,11 @@ on:
   push:
     tags:
       - 'v*'
-  pull_request:
-    branches: [master]  # default branch; main never existed
   workflow_dispatch:
 
+# Only the job that creates the GitHub Release may write (S-01).
 permissions:
-  contents: write        # needed to create the GitHub Release
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -29,23 +28,12 @@ concurrency:
 
 jobs:
   verify:
-    name: Typecheck, test & build SPA
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run check
-      - run: npm test
-      - run: npm run build
+    name: All CI checks
+    uses: ./.github/workflows/ci.yml
 
   build:
     name: Build apk (OpenWrt ${{ matrix.release }})
     needs: verify
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -61,16 +49,16 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           # Full history so manual (workflow_dispatch) runs can read the latest
           # release tag for the package version — see "Determine package version".
           fetch-depth: 0
 
       - name: Set up Node
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
 
       - name: Install dependencies
@@ -204,7 +192,7 @@ jobs:
           [ -s "out/$FMT/feed/packages.adb" ] || { echo "::error::packages.adb was not produced; check the SDK index log above."; exit 1; }
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: flux-${{ matrix.fmt }}
           path: out
@@ -215,10 +203,13 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     if: github.ref_type == 'tag'
+    permissions:
+      contents: write
     steps:
       - name: Download all built packages
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
+          pattern: flux-*   # not the CI reports
           path: dist-packages
           merge-multiple: true
 
@@ -226,7 +217,7 @@ jobs:
         run: ls -lR dist-packages
 
       - name: Create / update the release
-        uses: softprops/action-gh-release@v3  # node24 runtime (v2 = node20, deprecated)
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3 # node24 runtime (v2 = node20, deprecated)
         with:
           # v3 leaves an omitted name empty (v2 used the tag); GitHub then shows "tag: commit subject".
           name: ${{ github.ref_name }}
@@ -256,7 +247,7 @@ jobs:
             **Manual feed setup & docs:**
             https://ipankajkumar93.github.io/flux/
 
-            See [openwrt/README.md](https://github.com/ipankajkumar93/flux/blob/main/openwrt/README.md)
+            See [openwrt/README.md](https://github.com/ipankajkumar93/flux/blob/master/openwrt/README.md)
             for minimal/core installs and post-install notes.
 
   pages:
@@ -277,12 +268,12 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - name: Checkout (for public keys + site page)
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
       - name: Set up Node
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
 
       - name: Install dependencies & build mock UI demo
@@ -291,8 +282,9 @@ jobs:
         run: npm ci && VITE_MOCK=true npx vite build --outDir _site/demo
 
       - name: Download built feeds
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
+          pattern: flux-*   # not the CI reports
           path: dist-packages
           merge-multiple: true
 
@@ -330,16 +322,16 @@ jobs:
       # rule for tags matching `v*` under Settings -> Environments ->
       # github-pages. Then re-run this job (or push the next tag).
       - name: Configure Pages
-        uses: actions/configure-pages@v6
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
 
       - name: Upload site
-        uses: actions/upload-pages-artifact@v5
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
         with:
           path: _site
 
       - name: Deploy
         id: deploy
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
 
       # A green deploy is not proof: for v0.3.0 (2026-12-24) every job passed, yet Pages kept serving the older
       # site and routers only ever saw 0.2.3. Fail the run unless the LIVE feed lists and serves this version.

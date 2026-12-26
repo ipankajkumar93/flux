@@ -63,21 +63,21 @@
   onConfirm={createSsid}
   onCancel={() => (open = false)}
 >
-  <div style="display:grid;gap:10px;margin-bottom:10px">
+  <div class="u-grid u-gap-10 u-mb-10">
     <div>
       <label class="hint" for="ns-ssid">{tr('extend.hiddenNamePh', 'Network name (SSID)')}</label><input
         id="ns-ssid"
         type="text"
         bind:value={newSsid}
         placeholder={tr('wifiAddSsid.eGHomeIot', 'e.g. Home-IoT')}
-        style="width:100%"
+        class="u-w-100p"
       />
     </div>
     <div>
       <label class="hint" for="ns-enc">{tr('common.security', 'Security')}</label><select
         id="ns-enc"
         bind:value={newEnc}
-        style="width:100%"
+        class="u-w-100p"
       >
         {#each addEncs as o (o.v)}<option value={o.v}>{o.label}</option>{/each}
       </select>
@@ -93,7 +93,7 @@
         />
       </div>
     {/if}
-    <label style="display:flex;gap:8px;align-items:center;font-size:13px">
+    <label class="u-flex u-gap-8 u-items-center u-fs-13">
       <input type="checkbox" bind:checked={newIso} />
       {tr('wifiAddSsid.isolateDevicesFromEachOther', 'Isolate devices from each other')}
     </label>

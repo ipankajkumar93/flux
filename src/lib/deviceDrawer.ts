@@ -5,7 +5,7 @@ import type { FleetDeviceRow, FleetSnapshot } from './fleet';
 import { offlineReservationRow, withNodeReservations, type FleetControls } from './fleetControls';
 import type { BandwidthLimit } from './bandwidth';
 import { validateBandwidthRate } from './bandwidth';
-import { t } from './i18n';
+import { t, tr } from './i18n';
 import { WEEKDAYS, type ParentalRule } from './parental';
 import { isIpv4 } from './validate';
 
@@ -160,12 +160,11 @@ export type ParentalPlan =
   | { kind: 'error'; error: string };
 export function parentalPlan(
   d: ParentalDraft,
-  rule: ParentalRule | null,
-  timeError = 'From and Until times must be set and different.'
+  rule: ParentalRule | null
 ): ParentalPlan {
   if (d.enabled) {
     if (!d.days.length) return { kind: 'error', error: 'Select at least one day.' };
-    if (!d.from || !d.to || d.from === d.to) return { kind: 'error', error: timeError };
+    if (!d.from || !d.to || d.from === d.to) return { kind: 'error', error: tr('deviceDrawer.startAndEndMustDiffer', 'The start and end times must be set and different.') };
     return { kind: 'schedule', days: WEEKDAYS.filter((x) => d.days.includes(x)), from: d.from, to: d.to };
   }
   if (rule?.scheduleIds?.length && rule.scheduled) return { kind: 'clear', ids: rule.scheduleIds };

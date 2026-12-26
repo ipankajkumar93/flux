@@ -309,11 +309,12 @@ test('the badge counts add-on updates and the auto check runs at most once per i
   }
 });
 
-test('the ACL grants only option-free names for the update and dry run', () => {
+test('the ACL sends the update and dry run of add-ons through the checking helper only', () => {
   const acl = JSON.parse(readFileSync('openwrt/files/usr/share/rpcd/acl.d/flux.json', 'utf8'));
   const exec = acl.flux.write.file as Record<string, string[]>;
-  assert.deepEqual(exec['/usr/bin/apk add --upgrade [!-]*'], ['exec']);
-  assert.deepEqual(exec['/usr/bin/apk add --simulate --upgrade [!-]*'], ['exec']);
+  assert.deepEqual(exec['/usr/libexec/flux/run *'], ['exec']);
+  const direct = Object.keys(exec).filter((k) => k.startsWith('/usr/bin/apk add'));
+  assert.deepEqual(direct, ['flux', 'flux-full', 'flux-mesh'].map((n) => `/usr/bin/apk add --upgrade ${n}`));
   const ro = JSON.stringify(acl['flux-readonly'] ?? {});
   assert.ok(!ro.includes('--upgrade'), 'the read-only role cannot update');
 });

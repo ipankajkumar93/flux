@@ -12,7 +12,7 @@
   let asking = $state(false);
 </script>
 
-<div class="panel wg-restart" role="status" style="max-width:780px;margin-bottom:16px">
+<div class="panel wg-restart u-max-w-780 u-mb-16" role="status">
   <div class="panel-b">
     <p class="wg-restart-t"><b>{tr('wgRestart.title', 'WireGuard is installed but not loaded yet.')}</b></p>
     <p class="hint">

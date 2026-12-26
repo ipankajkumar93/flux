@@ -15,7 +15,7 @@
   import type { ApState } from '../../lib/apMode';
   import { toast } from '../../lib/toast';
   import { errorText } from '../../lib/errors';
-  import { call } from '../../lib/ubus';
+  import { MeshActionReply, callChecked } from '../../lib/schemas';
   import { managedFromNode, type MeshNode, type MeshStatus } from '../../lib/beaconsView';
 
   interface Props {
@@ -85,8 +85,10 @@
     try {
       if (isAgent) {
         const restore = meshStatus?.mode !== 'monitor' && removeRestoreSnapshot;
-        await call('flux.mesh', 'leave', { restore_snapshot: restore }, { retries: 0 });
-        toast(LEAVE_NETWORK.left(restore), 'success');
+        const r = await callChecked(MeshActionReply, 'flux.mesh', 'leave', { restore_snapshot: restore }, { retries: 0 });
+        if (r.ok === false || r.ok === 0) throw new Error(r.message || tr('meshMembershipBanner.theRouterRefusedToLeave', 'The router refused to leave the mesh.'));
+        if (restore && r.restored === false) toast(LEAVE_NETWORK.notRestored(`${LEAVE_NETWORK.left(false)}.`, r.note || ''), 'info', 8000);
+        else toast(restore ? `${LEAVE_NETWORK.left(true)}. ${LEAVE_NETWORK.checking()}` : LEAVE_NETWORK.left(false), 'success');
         managedBeacon = null;
         removeTarget = null;
         await load(true);
@@ -154,7 +156,7 @@
   }}
 >
   {#if removeTarget}
-    <p class="hint" style="margin:0 0 12px">
+    <p class="hint u-m-0-0-12">
       {#if isMonitoredAgent}
         {LEAVE_NETWORK.monitored(removeTarget.ip || OPENWRT_LAN_IP)}
       {:else if isAgent}
@@ -166,37 +168,37 @@
       {/if}
     </p>
     {#if isAgent}
-      <p class="hint" style="margin:0 0 12px">{LEAVE_NETWORK.limitsNote}</p>
+      <p class="hint u-m-0-0-12">{LEAVE_NETWORK.limitsNote}</p>
     {:else if removeLimits.state === 'loading'}
-      <p class="hint" style="margin:0 0 12px">{tr('beaconsRemoveModal.checkingForInternetLimitsOn', 'Checking for internet limits on this router…')}</p>
+      <p class="hint u-m-0-0-12">{tr('beaconsRemoveModal.checkingForInternetLimitsOn', 'Checking for internet limits on this router…')}</p>
     {:else if removeLimits.state === 'unknown'}
-      <p class="hint" style="margin:0 0 12px">
+      <p class="hint u-m-0-0-12">
         {tr('beaconsRemoveModal.anyInternetLimitsOnThis', 'Any internet limits on this router (parental pause, schedules, blocks) stay active. Sign in to it first to see or remove them.')}
       </p>
     {:else if removeLimits.state === 'ok' && removeLimitCount}
-      <p class="hint" style="margin:0 0 8px">
+      <p class="hint u-m-0-0-8">
         {tr('beaconsRemoveModal.thisRouterKeepsInternetLimits', 'This router keeps internet limits for')} <b>{tr('beaconsRemoveModal.device', '{removeLimitCount} device{v}', { removeLimitCount, v: removeLimitCount === 1 ? '' : 's' })}</b> {tr('beaconsRemoveModal.parentalPauseSchedulesBlocksOr', '(parental pause, schedules, blocks or bandwidth). They stay active after removal and can still be changed in Flux on that router.')}
       </p>
-      <label class="followlbl" style="display:flex;align-items:flex-start;gap:8px;font-size:13.5px;margin-bottom:12px">
-        <input type="checkbox" bind:checked={removeAlsoLimits} style="margin-top:3px" />
+      <label class="followlbl u-flex u-items-flex-start u-gap-8 u-fs-13-5 u-mb-12">
+        <input type="checkbox" bind:checked={removeAlsoLimits} class="u-mt-3" />
         <span>{tr('beaconsRemoveModal.alsoDeleteTheseLimitsThose', 'Also delete these limits (those devices get unrestricted internet again)')}</span>
       </label>
     {/if}
     {#if !removeSignedIn && removeTarget.online !== false}
-      <p class="hint" style="margin:0 0 8px">
+      <p class="hint u-m-0-0-8">
         {tr('beaconsRemoveModal.notSignedInLeave', 'You are not signed in to this router, so Remove first opens its sign-in. It can only leave the mesh (and restore its backup) once you are signed in.')}
       </p>
-      <label class="followlbl" style="display:flex;align-items:flex-start;gap:8px;font-size:13.5px;margin-bottom:12px">
-        <input type="checkbox" bind:checked={removeDropOnly} style="margin-top:3px" />
+      <label class="followlbl u-flex u-items-flex-start u-gap-8 u-fs-13-5 u-mb-12">
+        <input type="checkbox" bind:checked={removeDropOnly} class="u-mt-3" />
         <span>{tr('beaconsRemoveModal.dropOnlyLabel', "Only drop it from this list, without signing in (for a router you don't recognise). It keeps its mesh settings.")}</span>
       </label>
     {/if}
     {#if (isAgent ? meshStatus?.mode !== 'monitor' : removeTarget.mode !== 'monitor') && !removeDropOnly}
-      <label class="followlbl" style="display:flex;align-items:flex-start;gap:8px;font-size:13.5px">
-        <input type="checkbox" bind:checked={removeRestoreSnapshot} style="margin-top:3px" />
+      <label class="followlbl u-flex u-items-flex-start u-gap-8 u-fs-13-5">
+        <input type="checkbox" bind:checked={removeRestoreSnapshot} class="u-mt-3" />
         <span>{LEAVE_NETWORK.restoreLabel}</span>
       </label>
-      {#if isAgent}<p class="hint" style="margin:6px 0 0">{LEAVE_NETWORK.restoreHint}</p>{/if}
+      {#if isAgent}<p class="hint u-m-6-0-0">{LEAVE_NETWORK.restoreHint}</p>{/if}
     {/if}
   {/if}
 </Modal>

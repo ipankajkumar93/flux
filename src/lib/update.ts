@@ -14,11 +14,11 @@ import { tr } from './i18n';
 import { OPENWRT_LAN_IP, TIMEOUT_MS } from './defaults';
 import { pollUntil } from './poll';
 import { derived, get, writable } from 'svelte/store';
-import { defaultUbusClient, type UbusClient } from './ubus';
+import { defaultUbusClient, getVolatileAuthCreds, type UbusClient } from './ubus';
 import { execFile } from './exec';
 import { BoardInfo, MeshNodes, callChecked, getUciSection, readFileText, type MeshNode, type UciSection } from './schemas';
 import { autoAuthenticateBeacons, getBeaconAuthState, getBeaconClient } from './beaconSession';
-import { rebootingState, session } from './stores';
+import { reloginRequired, rebootingState, session } from './stores';
 import { errorText, errorCode } from './errors';
 
 export const AUTO_UPDATE_INTERVAL_MS = 12 * 60 * 60 * 1000;
@@ -133,6 +133,24 @@ function upgradeArgs(name: string): string[] {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
+ * flux-mesh up to 0.3.1 restarts rpcd while it installs, and that drops every session. Sign in again with the
+ * password typed at login (memory only), so the update can be followed. False = still signed out.
+ */
+async function signInAgain(client: UbusClient): Promise<boolean> {
+  if (client.targetIp) {
+    if (getBeaconAuthState(client.targetIp).authenticated) return true;
+    return (await autoAuthenticateBeacons([client.targetIp], true)).succeeded.length > 0;
+  }
+  if (!get(reloginRequired)) return true;
+  const creds = getVolatileAuthCreds();
+  if (!creds) return false;
+  return client.login(creds.username, creds.password).then(
+    () => true,
+    () => false // rpcd still coming back
+  );
+}
+
+/**
  * Upgrade the given packages one at a time, the core package last (it replaces
  * the files of the page that is running this). The install scripts of the core
  * and mesh packages reload rpcd, which drops (or never sends) the reply to the
@@ -158,6 +176,7 @@ export async function applyUpdate(
     // reported back without the version changing, or after ~90 s in any case.
     let done = false;
     let graceLeft = 5;
+    let signedIn = true;
     for (let i = 0; i < 45 && !done && graceLeft > 0; i++) {
       await sleep(2000);
       try {
@@ -165,8 +184,16 @@ export async function applyUpdate(
         const state = await Promise.race([installed(client), sleep(6000).then(() => null)]);
         const now = state?.list.find((p) => p.name === item.name);
         done = !!now && now.version === item.to;
+        if (state && !state.pm) {
+          const was = signedIn;
+          signedIn = await Promise.race([signInAgain(client), sleep(6000).then(() => false)]);
+          if (signedIn && !was) graceLeft = 5; // only now can the result be read
+        }
       } catch { /* rpcd still coming back */ }
       if (finished !== null) graceLeft--;
+    }
+    if (!done && !signedIn) {
+      throw new Error(tr('update.signedOutMeanwhile', 'The router signed Flux out while {name} was updating, so the result is not known yet. Sign in again, then check for updates.', { name: item.name }));
     }
     const f = finished as Exec | 'lost' | null;
     const detail = f && f !== 'lost' && f.code !== 0 ? (f.stderr || f.stdout).trim().split('\n').slice(-2).join(' ') : '';
@@ -414,6 +441,15 @@ export function compareApkVersions(a: string, b: string): number {
   return 0;
 }
 
+const fluxVersionOf = (check: UpdateCheck): string => check.installed.find((i) => i.name === 'flux')?.version ?? '';
+
+/** Is version `a` newer than `b`? The apk release (-r1) counts only when both have one; unknown is never newer. */
+function isNewerVersion(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  const bare = (v: string) => v.replace(/-r\d+$/, '');
+  return a.includes('-r') && b.includes('-r') ? compareApkVersions(a, b) > 0 : compareApkVersions(bare(a), bare(b)) > 0;
+}
+
 function loadBeaconUpdateCache(): Record<string, { check: UpdateCheck; checkedAt: number }> {
   try {
     const raw = localStorage.getItem(FLEET_UPDATE_CACHE_KEY);
@@ -507,7 +543,9 @@ async function syncFleetCheckSnapshots(opts: { forceRefresh?: boolean } = {}): P
       const mdnsVer = String(n.flux_version || '').trim();
       const auth = getBeaconAuthState(ip);
 
-      const cachedEntry = cache[ip];
+      const saved = cache[ip];
+      // The node itself reports a newer Flux than the saved check: it was updated since, so check again.
+      const cachedEntry = saved && isNewerVersion(mdnsVer, fluxVersionOf(saved.check)) ? undefined : saved;
       let check: UpdateCheck | null = cachedEntry?.check ?? null;
       let checkedAt: number | null = cachedEntry?.checkedAt ?? null;
 
@@ -587,7 +625,7 @@ export async function refreshFleetUpdateChecks(opts: { forceRefresh?: boolean } 
  */
 /** A node is back once its mesh service answers again after the update reloaded rpcd. */
 function waitForBeaconBack(client: UbusClient, budgetMs = 120_000): Promise<boolean> {
-  return pollUntil(async () => Boolean(await client.call('flux.mesh', 'status', {}, { retries: 0, timeoutMs: TIMEOUT_MS.meshStatus })), budgetMs);
+  return pollUntil(async () => (await signInAgain(client)) && Boolean(await client.call('flux.mesh', 'status', {}, { retries: 0, timeoutMs: TIMEOUT_MS.meshStatus })), budgetMs);
 }
 
 /**
@@ -641,6 +679,7 @@ export async function applyFleetUpdates(
               return;
             }
             attempted = true;
+            delete cache[b.ip]; // whatever happens now, the old result is out of date
             await applyUpdate(fresh, (stepMsg) => {
               const full = `${b.name}: ${stepMsg}`;
               onStep(full);

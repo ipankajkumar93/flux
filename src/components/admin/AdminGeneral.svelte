@@ -26,7 +26,7 @@
   }
 </script>
 
-<div class="panel" style="max-width:740px;margin-bottom:18px">
+<div class="panel u-max-w-740 u-mb-18">
   <div class="panel-h"><h2>{tr('adminGeneral.general', 'General')}</h2></div>
   <div class="panel-b">
     <div class="form-row">
@@ -46,7 +46,7 @@
     {#if routerTime != null}
       <div class="form-row">
         <div class="lbl">{tr('adminGeneral.routerClock', 'Router clock')}</div>
-        <div class="ctl" style="flex-wrap:wrap">
+        <div class="ctl u-flex-wrap">
           <div class="ro-box">
             <div class="ro-row">
               <span class="ro-tag">{tr('common.time', 'Time')}</span><span class="ro-val mono">

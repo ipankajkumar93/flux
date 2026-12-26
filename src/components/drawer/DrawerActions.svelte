@@ -32,12 +32,11 @@
   }: Props = $props();
 </script>
 
-<div style="display:grid;gap:8px">
-  <div style="display:flex;gap:8px">
+<div class="u-grid u-gap-8">
+  <div class="u-flex u-gap-8">
     {#if paused}
       <button
-        class="btn"
-        style="flex:1;min-width:0;padding:0 10px"
+        class="btn u-flex-1 u-min-w-0 u-p-0-10"
         type="button"
         onclick={onResume}
         disabled={busy || !canEdit}
@@ -46,8 +45,7 @@
       </button>
     {:else}
       <button
-        class="btn primary"
-        style="flex:1;min-width:0;padding:0 10px"
+        class="btn primary u-flex-1 u-min-w-0 u-p-0-10"
         type="button"
         onclick={onPause}
         disabled={busy || !canEdit || $monitoredDhcpOff}
@@ -57,8 +55,7 @@
       </button>
     {/if}
     <button
-      class="btn {blocked ? '' : 'danger'}"
-      style="flex:1;min-width:0;padding:0 10px"
+      class="btn {blocked ? '' : 'danger'} u-flex-1 u-min-w-0 u-p-0-10"
       type="button"
       onclick={onToggleBlock}
       disabled={busy || !canEdit || ($monitoredDhcpOff && !blocked)}
@@ -71,11 +68,10 @@
   <button class="btn" type="button" onclick={onOpenParental}>
     <Icon name="i-kids" size={16} /> {tr('drawerActions.openParentalControlsPage', 'Open Parental Controls page')}
   </button>
-  <div style="display:flex;gap:8px">
+  <div class="u-flex u-gap-8">
     {#if canKick}
       <button
-        class="btn danger"
-        style="flex:1;min-width:0"
+        class="btn danger u-flex-1 u-min-w-0"
         type="button"
         onclick={doKick}
         disabled={busy}
@@ -85,8 +81,7 @@
       </button>
     {/if}
     <button
-      class="btn wake"
-      style="flex:1;min-width:0"
+      class="btn wake u-flex-1 u-min-w-0"
       type="button"
       onclick={doWake}
       disabled={busy}

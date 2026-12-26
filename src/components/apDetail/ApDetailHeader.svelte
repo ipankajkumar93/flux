@@ -61,21 +61,21 @@
   }
 </script>
 
-<div class="panel-h" style="flex-wrap:wrap;gap:12px">
-  <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0">
-    <button class="btn sm" type="button" style="min-width:auto;height:32px;padding:0 12px" onclick={onClose}>
+<div class="panel-h u-flex-wrap u-gap-12">
+  <div class="u-flex u-items-center u-gap-10 u-flex-wrap u-min-w-0">
+    <button class="btn sm u-min-w-auto u-h-32 u-p-0-12" type="button" onclick={onClose}>
       ← {backLabel}
     </button>
-    <span class="hcard-ic tone-good" style="width:34px;height:34px;border-radius:9px" aria-hidden="true">
+    <span class="hcard-ic tone-good u-w-34 u-h-34 u-radius-9" aria-hidden="true">
       <Icon name="d-router" size={17} />
     </span>
-    <div style="min-width:0">
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-        <h2 style="margin:0;font-size:16px">{beaconLabel}</h2>
+    <div class="u-min-w-0">
+      <div class="u-flex u-items-center u-gap-8 u-flex-wrap">
+        <h2 class="u-m-0 u-fs-16">{beaconLabel}</h2>
         <span class="statechip {isMonitored ? 'st-sched' : 'st-ok'}">
           {isMonitored ? tr('common.monitoredAp', 'Monitored AP') : tr('common.adoptedAp', 'Adopted AP')}
         </span>
-        <span class="chip" style="margin:0">
+        <span class="chip u-m-0">
           {beacon.backhaul === 'wireless'
             ? beacon.signal != null && beacon.signal !== ''
               ? `Wireless (${beacon.signal} dBm)`
@@ -86,19 +86,18 @@
           <span class="statechip st-paused">{tr('common.outOfSync', 'Out of sync')}</span>
         {/if}
       </div>
-      <div class="mono hint" style="font-size:12px">
+      <div class="mono hint u-fs-12">
         {beacon.ip}{auth.authenticated
           ? ` · signed in (${auth.scheme === 'http' ? 'http — unencrypted' : auth.scheme || 'https'})`
           : ''}
       </div>
     </div>
   </div>
-  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-left:auto">
+  <div class="u-flex u-gap-8 u-items-center u-flex-wrap u-ml-auto">
     {#if !isMonitored}
       <button
-        class="btn sm {isOutOfSync ? 'primary' : ''}"
+        class="btn sm {isOutOfSync ? 'primary' : ''} u-min-w-auto u-h-32 u-p-0-12"
         type="button"
-        style="min-width:auto;height:32px;padding:0 12px"
         disabled={syncingWifi || $session.readOnly || !auth.authenticated}
         title={tr('apDetailHeader.pushGatewayWiFiName', 'Push Gateway Wi-Fi name, password and security settings to this Adopted AP')}
         onclick={doSyncWifi}
@@ -107,28 +106,25 @@
       </button>
     {/if}
     <button
-      class="btn sm warn"
+      class="btn sm warn u-min-w-auto u-h-32 u-p-0-12"
       type="button"
-      style="min-width:auto;height:32px;padding:0 12px"
       disabled={$session.readOnly || !auth.authenticated}
       onclick={() => (rebootModal = true)}
     >
       {tr('apDetailHeader.reboot', 'Reboot')}
     </button>
     <a
-      class="btn sm"
+      class="btn sm u-min-w-auto u-h-32 u-p-0-12 u-text-decoration-none u-inline-flex u-items-center"
       href={luciHref}
       target="_blank"
       rel="noopener noreferrer"
-      style="min-width:auto;height:32px;padding:0 12px;text-decoration:none;display:inline-flex;align-items:center"
     >
       {tr('apDetailHeader.openLuci', 'Open LuCI ↗')}
     </a>
     {#if onRemoveBeacon}
       <button
-        class="btn sm danger"
+        class="btn sm danger u-min-w-auto u-h-32 u-p-0-12"
         type="button"
-        style="min-width:auto;height:32px;padding:0 12px"
         disabled={$session.readOnly}
         onclick={onRemoveBeacon}
       >

@@ -73,3 +73,17 @@ export function portModeLabel(inv: SwitchInventory, mgmtVlanId: number | null | 
 export function orphanPortsText(ports: string[]): string {
   return `${ports.map((p) => p.toUpperCase()).join(', ')} ${ports.length === 1 ? 'is' : 'are'} not on any network.`;
 }
+
+/** The "Where to verify in LuCI" table. */
+export const SEGMENTS_LUCI_ROWS = [
+  {
+    what: 'Segment bridge VLANs, subnet interfaces & DHCP pools',
+    luci: 'Network → Interfaces & Interfaces → Devices → br-lan → Bridge VLAN filtering',
+    config: '/etc/config/network · /etc/config/dhcp'
+  },
+  {
+    what: 'Segment Wi-Fi SSIDs & firewall zones / isolation rules',
+    luci: 'Network → Wireless & Network → Firewall → General Settings (Zones) / Traffic Rules',
+    config: '/etc/config/wireless · /etc/config/firewall'
+  }
+];

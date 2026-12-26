@@ -27,7 +27,7 @@
   }
 
   let {
-    managedBeacon,
+    managedBeacon = $bindable(),
     visibleRouters,
     addedRouters,
     gatewayIp,
@@ -48,7 +48,7 @@
     <div class="panel-h">
       <h2>{tr('beaconsManageView.beacons', 'Beacons')} <span class="cnt-pill">{visibleRouters.length}</span></h2>
     </div>
-    <div class="panel-b devlist" style="padding:10px;gap:6px">
+    <div class="panel-b devlist u-p-10 u-gap-6">
       {#each visibleRouters as node, i (i)}
         {@const active = node.ip && managedBeacon.ip === node.ip}
         <button type="button" class="devrow2" class:sel={active} onclick={() => openManage(node)}>
@@ -72,7 +72,7 @@
   </aside>
   <div class="beacon-main">
     <ApDetailPage
-      beacon={managedBeacon}
+      bind:beacon={managedBeacon}
       {gatewayIp}
       gatewayProfileRev={gatewayRev}
       backLabel={$pendingSignInReturn?.ip === managedBeacon.ip ? 'Back' : 'Beacons'}

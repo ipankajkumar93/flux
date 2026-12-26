@@ -110,7 +110,7 @@ test('createWgServer uses the real LAN and WAN zones', async () => {
     await createWgServer('10.66.66.1/24', '51820');
     assert.deepEqual(router.uci.firewall.zl.network, ['lan', 'wg0']);
     const rule = Object.values(router.uci.firewall).find((s) => s.name === 'Allow-WireGuard-wg0');
-    assert.equal(rule.src, 'internet');
+    assert.equal(rule!.src, 'internet');
   } finally {
     router.restore();
   }

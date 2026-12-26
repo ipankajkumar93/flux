@@ -21,7 +21,7 @@
 </script>
 
 {#if !$session.readOnly}
-  <div class="panel" style="max-width:740px;margin-bottom:18px">
+  <div class="panel u-max-w-740 u-mb-18">
     <div class="panel-h"><h2>{tr('common.routerPassword', 'Router password')}</h2></div>
     <div class="panel-b">
       <div class="form-row">
@@ -53,7 +53,7 @@
 {/if}
 
 {#if ssh?.installed}
-  <div class="panel" style="max-width:740px;margin-bottom:18px">
+  <div class="panel u-max-w-740 u-mb-18">
     <div class="panel-h">
       <h2>{tr('adminSecurity.sshAccessDropbear', 'SSH Access (Dropbear)')}</h2>
       <span class="statechip st-ok">{tr('adminSecurity.port', 'Port {v}', { v: ssh.port || '22' })}</span>
@@ -62,7 +62,7 @@
       <div class="form-row">
         <div class="lbl">{tr('adminSecurity.sshPort', 'SSH Port')}</div>
         <div class="ctl">
-          <input type="text" class="mono" bind:value={ssh.port} style="width:100px" disabled={$session.readOnly} />
+          <input type="text" class="mono u-w-100" bind:value={ssh.port} disabled={$session.readOnly} />
         </div>
       </div>
       <div class="form-row">
@@ -84,16 +84,16 @@
           </label>
         </div>
       </div>
-      <div class="form-row" style="align-items:flex-start">
+      <div class="form-row u-items-flex-start">
         <div class="lbl">
           {tr('adminSecurity.authorizedSshKeys', 'Authorized SSH Keys')}<Help text={tr('adminSecurity.publicKeysSshIdEd25519', 'Public keys (~/.ssh/id_ed25519.pub) allowed to log in without a password.')} />
         </div>
-        <div class="ctl" style="flex:1">
+        <div class="ctl u-flex-1">
           <textarea rows="3" bind:value={ssh.keys} placeholder={tr('adminSecurity.sshEd25519Aaaa', 'ssh-ed25519 AAAA…')} disabled={$session.readOnly}
           ></textarea>
         </div>
       </div>
-      {#if lockout}<div class="top-banner banner-warn" role="alert" style="margin:0 0 12px">{lockout}</div>{/if}
+      {#if lockout}<div class="top-banner banner-warn u-m-0-0-12" role="alert">{lockout}</div>{/if}
       {#if !$session.readOnly}<div class="form-actions">
           <button class="btn primary" onclick={onSaveSsh} disabled={busy || Boolean(lockout)}>{tr('adminSecurity.saveSsh', 'Save SSH')}</button>
         </div>{/if}

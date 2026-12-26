@@ -11,34 +11,34 @@
   import { toast } from '../lib/toast';
   import { registerUnsavedGuard } from '../lib/unsaved';
 
-  let state: DualWanState | null = null;
+  let data = $state<DualWanState | null>(null);
   let orig = '';
-  let loading = true;
-  let error = '';
-  let busy = false;
+  let loading = $state(true);
+  let error = $state('');
+  let busy = $state(false);
   // Sections of an mwan3 setup Flux did not create; non-empty = waiting for the user to confirm (C-07).
-  let replaceSections: string[] = [];
+  let replaceSections = $state<string[]>([]);
 
   async function load() {
     loading = true;
-    try { state = await loadDualWan(); orig = JSON.stringify(state); error = ''; }
+    try { data = await loadDualWan(); orig = JSON.stringify(data); error = ''; }
     catch { error = tr('dualWan.couldNotReadTheNetwork', 'Could not read the network configuration.'); }
     finally { loading = false; }
   }
   onMount(load);
 
   async function apply(replaceForeign = false): Promise<boolean> {
-    if (!state) return false;
-    if (state.mode !== 'off') {
-      if (!state.primary || !state.backup) { toast(tr('dualWan.pickBothAPrimaryAnd', 'Pick both a primary and a backup connection')); return false; }
-      if (state.primary === state.backup) { toast(tr('dualWan.primaryAndBackupMustBe', 'Primary and backup must be different')); return false; }
+    if (!data) return false;
+    if (data.mode !== 'off') {
+      if (!data.primary || !data.backup) { toast(tr('dualWan.pickBothAPrimaryAnd', 'Pick both a primary and a backup connection')); return false; }
+      if (data.primary === data.backup) { toast(tr('dualWan.primaryAndBackupMustBe', 'Primary and backup must be different')); return false; }
     }
     busy = true;
     try {
-      const mode = state.mode;
-      const warnings = await saveDualWan(state.mode, state.primary, state.backup, {
+      const mode = data.mode;
+      const warnings = await saveDualWan(data.mode, data.primary, data.backup, {
         replaceForeign,
-        trackIps: state.trackIps.trim().split(/[\s,;]+/).filter(Boolean)
+        trackIps: data.trackIps.trim().split(/[\s,;]+/).filter(Boolean)
       });
       await load(); // show what the router now holds before saying it worked (C-13)
       if (error) return false;
@@ -54,60 +54,60 @@
   }
   onDestroy(registerUnsavedGuard({
     label: 'Dual WAN settings',
-    isDirty: () => Boolean(state?.installed && orig && JSON.stringify(state) !== orig),
+    isDirty: () => Boolean(data?.installed && orig && JSON.stringify(data) !== orig),
     save: () => apply(),
-    discard: () => { if (orig) state = JSON.parse(orig); }
+    discard: () => { if (orig) data = JSON.parse(orig); }
   }));
 </script>
 
 <div class="page-head"><div><div class="breadcrumb">{$pageMeta.crumb}</div><h1>{$pageMeta.title}</h1><p>{tr('dualWan.useASecondInternetConnection', 'Use a second internet connection for automatic backup, or share the load across both.')}</p></div></div>
 
 {#if loading}
-  <div class="panel"><div class="panel-b" style="color:var(--muted);text-align:center;padding:44px">{tr('common.readingConfiguration', 'Reading configuration…')}</div></div>
-{:else if error || !state}
-  <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit-text);margin:0 0 14px">{error}</p><button class="btn primary" on:click={load}>{tr('common.retry', 'Retry')}</button></div></div>
-{:else if !state.installed}
+  <div class="panel"><div class="panel-b u-c-muted u-text-center u-p-44">{tr('common.readingConfiguration', 'Reading configuration…')}</div></div>
+{:else if error || !data}
+  <div class="panel"><div class="panel-b u-text-center u-p-40"><p class="u-c-crit-text u-m-0-0-14">{error}</p><button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button></div></div>
+{:else if !data.installed}
   <NotInstalled feature={tr('dualWan.dualWan', 'Dual WAN')} pkg="mwan3" />
 {:else}
-  <div class="panel" style="max-width:720px">
+  <div class="panel u-max-w-720">
     <div class="panel-h">
       <h2>{tr('dualWan.failoverLoadBalancing', 'Failover & Load Balancing')}</h2>
-      <span class="statechip {state.mode === 'off' ? 'st-sched' : 'st-ok'}">
-        {state.mode === 'off' ? tr('common.off', 'Off') : state.mode === 'failover' ? tr('dualWan.failoverActive', 'Failover Active') : tr('dualWan.loadBalanceActive', 'Load Balance Active')}
+      <span class="statechip {data.mode === 'off' ? 'st-sched' : 'st-ok'}">
+        {data.mode === 'off' ? tr('common.off', 'Off') : data.mode === 'failover' ? tr('dualWan.failoverActive', 'Failover Active') : tr('dualWan.loadBalanceActive', 'Load Balance Active')}
       </span>
     </div>
     <div class="panel-b">
-      {#if state.mode !== 'off'}
-        <div class="ro-box" style="margin-bottom:14px">
-          <div class="ro-row"><span class="ro-tag">{state.mode === 'balance' ? tr('dualWan.uplinkA', 'Uplink A') : tr('dualWan.primary', 'Primary')}</span><span class="ro-val mono">{state.primary || '—'}</span></div>
-          <div class="ro-row"><span class="ro-tag">{state.mode === 'balance' ? tr('dualWan.uplinkB', 'Uplink B') : tr('dualWan.backup', 'Backup')}</span><span class="ro-val mono">{state.backup || '—'}</span></div>
-          <div class="ro-row"><span class="ro-tag">{tr('dualWan.healthCheck', 'Health check')}</span><span class="ro-sub">{tr('dualWan.pingsViaMwan3', 'Pings {v} via mwan3', { v: state.trackIps.split(/\s+/).filter(Boolean).join(' & ') })}</span></div>
+      {#if data.mode !== 'off'}
+        <div class="ro-box u-mb-14">
+          <div class="ro-row"><span class="ro-tag">{data.mode === 'balance' ? tr('dualWan.uplinkA', 'Uplink A') : tr('dualWan.primary', 'Primary')}</span><span class="ro-val mono">{data.primary || '—'}</span></div>
+          <div class="ro-row"><span class="ro-tag">{data.mode === 'balance' ? tr('dualWan.uplinkB', 'Uplink B') : tr('dualWan.backup', 'Backup')}</span><span class="ro-val mono">{data.backup || '—'}</span></div>
+          <div class="ro-row"><span class="ro-tag">{tr('dualWan.healthCheck', 'Health check')}</span><span class="ro-sub">{tr('dualWan.pingsViaMwan3', 'Pings {v} via mwan3', { v: data.trackIps.split(/\s+/).filter(Boolean).join(' & ') })}</span></div>
         </div>
       {/if}
       <div class="form-row"><div class="lbl">{tr('common.mode', 'Mode')}<Help text={tr('dualWan.failoverUseTheBackupOnly', 'Failover: use the backup only when the primary goes down. Load balance: use both at once, spreading connections across them. Off: single connection as normal.')} /></div>
-        <div class="ctl"><select bind:value={state.mode}>
+        <div class="ctl"><select bind:value={data.mode}>
           <option value="off">{tr('dualWan.offSingleConnection', 'Off (single connection)')}</option>
           <option value="failover">{tr('dualWan.failoverBackupKicksIn', 'Failover (backup kicks in)')}</option>
           <option value="balance">{tr('dualWan.loadBalanceUseBoth', 'Load balance (use both)')}</option>
         </select></div></div>
 
-      {#if state.mode !== 'off'}
-        <div class="form-row"><div class="lbl">{state.mode === 'balance' ? tr('dualWan.firstConnection', 'First connection') : tr('dualWan.primary', 'Primary')}<Help text={tr('dualWan.theConnectionUsedFirstHealth', 'The connection used first. Health is checked by pinging the addresses below.')} /></div>
-          <div class="ctl"><select bind:value={state.primary}>{#each state.candidates as c, ki (ki)}<option value={c.name}>{c.name} ({c.proto})</option>{/each}</select></div></div>
-        <div class="form-row"><div class="lbl">{state.mode === 'balance' ? tr('dualWan.secondConnection', 'Second connection') : tr('dualWan.backup', 'Backup')}<Help text={tr('dualWan.theOtherConnectionInFailover', 'The other connection. In failover it\'s used only when the primary fails; in load balance it carries traffic too.')} /></div>
-          <div class="ctl"><select bind:value={state.backup}>{#each state.candidates as c, ki (ki)}<option value={c.name}>{c.name} ({c.proto})</option>{/each}</select></div></div>
+      {#if data.mode !== 'off'}
+        <div class="form-row"><div class="lbl">{data.mode === 'balance' ? tr('dualWan.firstConnection', 'First connection') : tr('dualWan.primary', 'Primary')}<Help text={tr('dualWan.theConnectionUsedFirstHealth', 'The connection used first. Health is checked by pinging the addresses below.')} /></div>
+          <div class="ctl"><select bind:value={data.primary}>{#each data.candidates as c, ki (ki)}<option value={c.name}>{c.name} ({c.proto})</option>{/each}</select></div></div>
+        <div class="form-row"><div class="lbl">{data.mode === 'balance' ? tr('dualWan.secondConnection', 'Second connection') : tr('dualWan.backup', 'Backup')}<Help text={tr('dualWan.theOtherConnectionInFailover', 'The other connection. In failover it\'s used only when the primary fails; in load balance it carries traffic too.')} /></div>
+          <div class="ctl"><select bind:value={data.backup}>{#each data.candidates as c, ki (ki)}<option value={c.name}>{c.name} ({c.proto})</option>{/each}</select></div></div>
         <div class="form-row"><div class="lbl">{tr('dualWan.healthCheckAddresses', 'Health-check addresses')}<Help text={tr('dualWan.publicAddressesPingedThroughEach', 'Public addresses pinged through each connection to decide whether it is up. Separate several with spaces.')} /></div>
-          <div class="ctl"><input type="text" class="mono" bind:value={state.trackIps} spellcheck="false" style="width:min(280px,100%);min-width:0" /></div></div>
+          <div class="ctl"><input type="text" class="mono u-w-min-280-100p u-min-w-0" bind:value={data.trackIps} spellcheck="false" /></div></div>
       {/if}
 
-      {#if state.candidates.length < 2}
-        <p class="hint" style="margin:0 0 4px">{tr('dualWan.onlyOneInternetTypeInterface', 'Only one internet-type interface is configured. Add a second WAN (for example a USB modem or a second port) on the Internet screen first.')}</p>
+      {#if data.candidates.length < 2}
+        <p class="hint u-m-0-0-4">{tr('dualWan.onlyOneInternetTypeInterface', 'Only one internet-type interface is configured. Add a second WAN (for example a USB modem or a second port) on the Internet screen first.')}</p>
       {/if}
 
-      <div class="form-actions"><button class="btn primary" on:click={() => apply()} disabled={busy}>{busy ? tr('common.applying', 'Applying…') : tr('common.apply', 'Apply')}</button></div>
+      <div class="form-actions"><button class="btn primary" onclick={() => apply()} disabled={busy}>{busy ? tr('common.applying', 'Applying…') : tr('common.apply', 'Apply')}</button></div>
     </div>
   </div>
-  <details class="adv" style="max-width:720px"><summary>{tr('common.advancedDetails', 'Advanced details')}</summary><div class="advb">{tr('dualWan.writesAClean', 'Writes a clean')} <span class="mono">{tr('dualWan.mwan3', 'mwan3')}</span> {tr('dualWan.configIn', 'config in')} <span class="mono">/etc/config/mwan3</span>{tr('dualWan.twoTracked', ': two tracked')} <span class="mono">{tr('dualWan.interface', 'interface')}</span>{tr('dualWan.sPingHealthCheckTwo', 's (ping health check), two')} <span class="mono">{tr('dualWan.member', 'member')}</span>{tr('dualWan.sEqualMetricBalanceStepped', 's (equal metric = balance, stepped = failover), one')} <span class="mono">{tr('dualWan.policy', 'policy')}</span> {tr('dualWan.andACatchAll', 'and a catch-all')} <span class="mono">{tr('dualWan.rule', 'rule')}</span>{tr('dualWan.applyingRewritesTheseSections', '. Applying rewrites these sections.')}</div></details>
+  <details class="adv u-max-w-720"><summary>{tr('common.advancedDetails', 'Advanced details')}</summary><div class="advb">{tr('dualWan.writesAClean', 'Writes a clean')} <span class="mono">{tr('dualWan.mwan3', 'mwan3')}</span> {tr('dualWan.configIn', 'config in')} <span class="mono">/etc/config/mwan3</span>{tr('dualWan.twoTracked', ': two tracked')} <span class="mono">{tr('dualWan.interface', 'interface')}</span>{tr('dualWan.sPingHealthCheckTwo', 's (ping health check), two')} <span class="mono">{tr('dualWan.member', 'member')}</span>{tr('dualWan.sEqualMetricBalanceStepped', 's (equal metric = balance, stepped = failover), one')} <span class="mono">{tr('dualWan.policy', 'policy')}</span> {tr('dualWan.andACatchAll', 'and a catch-all')} <span class="mono">{tr('dualWan.rule', 'rule')}</span>{tr('dualWan.applyingRewritesTheseSections', '. Applying rewrites these sections.')}</div></details>
   <LuciMap maxWidth="720px" rows={[
     { what: 'Failover / load-balance mode & primary / backup WAN interfaces', luci: 'Network → MultiWAN Manager → Interface / Member / Policy / Rule (status: Status → MultiWAN Manager)', config: '/etc/config/mwan3' }
   ]} />

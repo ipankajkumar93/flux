@@ -1,0 +1,135 @@
+#!/bin/sh
+# Flux: keep the Usage History totals across restarts (Usage History > Save across reboots).
+# vnStat (/var/lib/vnstat/vnstat.db) and nlbwmon (/var/lib/nlbwmon) keep their data in RAM on OpenWrt,
+# so a restart empties them. This copies it to /etc/flux/usage and back. Does nothing unless
+# flux.usage.persist is '1' (default: off, no flash writes).
+#   save     copy RAM -> flash; a file is written only when its content changed (cron every 6 h, restart, sysupgrade)
+#   restore  copy flash -> RAM, once per boot, before the two services start (/etc/init.d/flux-usage)
+#   forget   delete the copies (only when the option is off)
+
+VNSTAT_DB="${FLUX_USAGE_VNSTAT:-/var/lib/vnstat/vnstat.db}"
+NLBW_DIR="${FLUX_USAGE_NLBW:-/var/lib/nlbwmon}"
+KEEP="${FLUX_USAGE_KEEP:-/etc/flux/usage}"
+RUN="${FLUX_USAGE_RUN:-/var/run/flux-usage}"
+INITD="${FLUX_USAGE_INITD:-/etc/init.d}"
+READY="$RUN/ready"
+WORK="$RUN/work"
+MIN_FREE_KB=512
+
+enabled() { [ "$(uci -q get flux.usage.persist)" = 1 ]; }
+note() { logger -t flux-usage "$1" 2>/dev/null; }
+running() { pgrep -x "$1" >/dev/null 2>&1; }
+
+# put <new file> <destination on flash>: skip when equal, never leave a half-written file behind.
+put() {
+	local free
+	cmp -s "$1" "$2" && return 0
+	free="$(df -k "$KEEP" 2>/dev/null | awk 'END { print $4 }')"
+	if [ "${free:-0}" -lt "$(($(wc -c < "$1") / 1024 + MIN_FREE_KB))" ]; then
+		note "not saved: storage is almost full"
+		return 1
+	fi
+	cp "$1" "$2.tmp" && mv "$2.tmp" "$2" && return 0
+	rm -f "$2.tmp"
+	note "not saved: could not write $2"
+	return 1
+}
+
+# vnstatd writes its SQLite file every few minutes: take a copy only when nothing changed meanwhile.
+save_vnstat() {
+	local try=0 before
+	[ -s "$VNSTAT_DB" ] || return 0
+	while [ "$try" -lt 5 ]; do
+		try=$((try + 1))
+		before="$(md5sum < "$VNSTAT_DB")"
+		if [ ! -e "$VNSTAT_DB-journal" ] && cp "$VNSTAT_DB" "$WORK/vnstat.db" && [ ! -e "$VNSTAT_DB-journal" ] &&
+			[ "$(md5sum < "$WORK/vnstat.db")" = "$before" ] && [ "$(md5sum < "$VNSTAT_DB")" = "$before" ]; then
+			gzip -c < "$WORK/vnstat.db" > "$WORK/vnstat.db.gz" || return 1
+			put "$WORK/vnstat.db.gz" "$KEEP/vnstat.db.gz"
+			return
+		fi
+		sleep 1
+	done
+	note "not saved: the vnStat database stayed busy"
+	return 1
+}
+
+save_nlbw() {
+	local f name rc=0 live=0
+	[ -d "$NLBW_DIR" ] || return 0
+	running nlbwmon && nlbw -c commit >/dev/null 2>&1
+	for f in "$NLBW_DIR"/*.db "$NLBW_DIR"/*.db.gz; do
+		[ -s "$f" ] || continue
+		name="${f##*/}"
+		live=1
+		case "$name" in *.gz) gzip -t "$f" 2>/dev/null || continue ;; esac
+		mkdir -p "$KEEP/nlbwmon"
+		put "$f" "$KEEP/nlbwmon/$name" || rc=1
+	done
+	[ "$live" = 1 ] || return 0
+	# Months nlbwmon itself has dropped.
+	for f in "$KEEP/nlbwmon"/*; do
+		[ -e "$f" ] && [ ! -e "$NLBW_DIR/${f##*/}" ] && rm -f "$f"
+	done
+	return $rc
+}
+
+# Run <copy command> with the service stopped, and start it again only if it was running.
+with_stopped() {
+	local daemon="$1" service="$2" was=0
+	shift 2
+	if running "$daemon"; then
+		was=1
+		"$INITD/$service" stop >/dev/null 2>&1
+		wait_gone "$daemon"
+	fi
+	"$@"
+	[ "$was" = 0 ] || "$INITD/$service" start >/dev/null 2>&1
+}
+
+wait_gone() {
+	local i=0
+	while running "$1" && [ "$i" -lt 5 ]; do
+		sleep 1
+		i=$((i + 1))
+	done
+}
+
+restore_vnstat() {
+	mkdir -p "${VNSTAT_DB%/*}" && zcat "$KEEP/vnstat.db.gz" > "$VNSTAT_DB.flux" 2>/dev/null &&
+		[ -s "$VNSTAT_DB.flux" ] && mv "$VNSTAT_DB.flux" "$VNSTAT_DB" && return 0
+	rm -f "$VNSTAT_DB.flux"
+	note "the saved vnStat totals could not be read"
+}
+
+restore_nlbw() {
+	mkdir -p "$NLBW_DIR" && cp "$KEEP/nlbwmon"/* "$NLBW_DIR/" || note "the saved per-device totals could not be read"
+}
+
+# Once per boot: the copy is older than what the services count from then on. Whatever they counted
+# before this ran (they were installed or started first) is minutes; the copy holds the months.
+restore() {
+	[ -e "$READY" ] && return 0
+	mkdir -p "$RUN" && : > "$READY"
+	[ -s "$KEEP/vnstat.db.gz" ] && with_stopped vnstatd vnstat restore_vnstat
+	ls "$KEEP/nlbwmon"/* >/dev/null 2>&1 && with_stopped nlbwmon nlbwmon restore_nlbw
+	return 0
+}
+
+save() {
+	local rc=0
+	restore
+	mkdir -p "$WORK" "$KEEP" && chmod 700 "$KEEP" || return 1
+	save_vnstat || rc=1
+	save_nlbw || rc=1
+	rm -rf "$WORK"
+	return $rc
+}
+
+case "$1" in
+	save) enabled || exit 0; save ;;
+	shutdown) enabled || exit 0; wait_gone vnstatd; save ;;
+	restore) enabled || exit 0; restore ;;
+	forget) enabled && exit 1; rm -rf "$KEEP" ;;
+	*) echo "usage: usage-save save|shutdown|restore|forget" >&2; exit 2 ;;
+esac

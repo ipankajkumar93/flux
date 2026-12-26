@@ -1,21 +1,14 @@
 // Beacons → Join an existing mesh: the checks that run before a standalone router joins (pure).
 import { tr } from './i18n';
-import { checkBeaconIpConflict, isValidPairingPin, isValidSyncKey, joinSecretKind } from './meshCrypto';
+import { checkBeaconIpConflict, unwrapJoinCode } from './meshCrypto';
 import { isIpv4 } from './validate';
 import type { ApState } from './apMode';
 import { conflictText, type JoinPreview } from './beaconsView';
 
-/**
- * Why the pasted secret cannot unlock the Join code, or '' when it can. FM4P codes need the sync key;
- * FM3 codes need the 8-digit PIN unless the router has no PIN crypto (older flux-mesh).
- */
-export function joinSecretProblem(code: string, secret: string, pinCrypto: boolean | undefined): string {
-  if (!code) return 'Paste the join code first';
-  if (joinSecretKind(code) === 'sync_key') {
-    return isValidSyncKey(secret) ? '' : 'Enter the 20-character sync key shown on the Gateway';
-  }
-  if (pinCrypto !== false && !isValidPairingPin(secret)) return 'Enter the 8-digit pairing PIN from the Gateway';
-  return '';
+/** Why the pasted key cannot open the Join code, or '' when it can (or only the router can tell). */
+export function joinSecretProblem(code: string, key: string): string {
+  const u = unwrapJoinCode(code, key);
+  return u.ok ? '' : u.message || '';
 }
 
 export interface MonitorIpPlan {

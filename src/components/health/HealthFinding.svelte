@@ -36,8 +36,8 @@
     ? 'color-mix(in srgb,var(--accent) 6%,var(--panel))'
     : 'transparent'};border-radius:12px;display:grid;gap:8px;transition:.14s"
 >
-  <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap">
-    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+  <div class="u-flex u-items-flex-start u-justify-space-between u-gap-10 u-flex-wrap">
+    <div class="u-flex u-items-center u-gap-8 u-flex-wrap">
       {#if f.fixable && !$session.readOnly && !f.allowPassphraseInput}
         <label class="cbhit"><input type="checkbox" aria-label={`Select fix: ${f.title}`} bind:checked={selected} /></label>
       {/if}
@@ -53,20 +53,20 @@
       </button>
     {/if}
   </div>
-  <p class="hint" style="margin:0">{f.description}</p>
+  <p class="hint u-m-0">{f.description}</p>
 
   {#if f.options?.length && !$session.readOnly}
-    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-      <span class="hint" style="font-size:12px">{tr('healthFinding.preferredOption', 'Preferred option:')}</span>
-      <select aria-label={tr('healthFinding.preferredFixOption', 'Preferred fix option')} bind:value={choice} style="max-width:340px">
+    <div class="u-flex u-items-center u-gap-8 u-flex-wrap">
+      <span class="hint u-fs-12">{tr('healthFinding.preferredOption', 'Preferred option:')}</span>
+      <select aria-label={tr('healthFinding.preferredFixOption', 'Preferred fix option')} bind:value={choice} class="u-max-w-340">
         {#each f.options as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
       </select>
     </div>
   {/if}
 
   {#if f.allowPassphraseInput && !$session.readOnly}
-    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-      <div style="flex:1 1 240px;min-width:200px;max-width:340px">
+    <div class="u-flex u-items-center u-gap-8 u-flex-wrap">
+      <div class="u-flex-1-1-240 u-min-w-200 u-max-w-340">
         <PasswordInput
           value={passphrase ?? ''}
           oninput={onPassphrase}

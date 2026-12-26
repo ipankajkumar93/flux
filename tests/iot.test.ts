@@ -16,6 +16,7 @@ import {
   renumberIotSubnet,
   addOptional5gIot
 } from '../src/lib/iot';
+import { fixture } from './helpers/fixture';
 
 test('pickFreeIotSubnet derives from any main LAN address and avoids runtime WAN overlaps', () => {
   // Router on default 192.168.1.1 -> Guest takes +2 (.3.1), IoT takes +3 (.4.1)
@@ -40,7 +41,7 @@ test('pickFreeIotSubnet derives from any main LAN address and avoids runtime WAN
   assert.equal(
     pickFreeIotSubnet(
       { lan: { '.type': 'interface', ipaddr: '10.0.0.1', netmask: '255.255.255.0' }, wan: { '.type': 'interface', proto: 'dhcp' } },
-      { interface: [{ interface: 'wan', 'ipv4-address': [{ address: '10.0.3.50', mask: 24 }] }] }
+      fixture({ interface: [{ interface: 'wan', 'ipv4-address': [{ address: '10.0.3.50', mask: 24 }] }] })
     ),
     '10.0.4.1'
   );
@@ -64,12 +65,12 @@ test('parseIotSnapshot detects live WAN/IoT subnet overlap and suggests a free s
       lan: { '.type': 'interface', ipaddr: '10.0.0.1', netmask: '255.255.255.0' },
       iot: { '.type': 'interface', proto: 'static', device: 'br-iot', ipaddr: '10.0.3.1', netmask: '255.255.255.0' }
     },
-    ifaceDump: {
+    ifaceDump: fixture({
       interface: [
         { interface: 'wan', 'ipv4-address': [{ address: '10.0.3.99', mask: 24 }] },
         { interface: 'iot', 'ipv4-address': [{ address: '10.0.3.1', mask: 24 }] }
       ]
-    },
+    }),
     firewallValues: {
       iot: { '.type': 'zone', name: 'iot', network: ['iot'], input: 'REJECT', output: 'ACCEPT', forward: 'REJECT' },
       iot_wan: { '.type': 'forwarding', src: 'iot', dest: 'wan' },

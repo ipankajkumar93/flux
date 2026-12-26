@@ -1,6 +1,7 @@
 // Management-path detection & anti-lockout risk assessment (AGENTS.md §4).
 import { call } from './ubus';
 import { wirelessStatus } from './net';
+import { isRouterLink } from './routerLinks';
 import { isIpv4, isIpv6, isNetmask, ip4ToInt, maskToPrefix, prefixToMask } from './validate';
 
 export interface MgmtRiskReport {
@@ -127,7 +128,7 @@ export async function getAssociatedCountsByIfname(): Promise<Record<string, numb
     for (const radio of Object.values(ws ?? {})) {
       if (!radio || typeof radio !== 'object') continue;
       for (const iface of radio.interfaces ?? []) {
-        if (iface?.ifname) ifnames.push(String(iface.ifname));
+        if (iface?.ifname && !isRouterLink(iface.section)) ifnames.push(String(iface.ifname));
       }
     }
     await Promise.all(

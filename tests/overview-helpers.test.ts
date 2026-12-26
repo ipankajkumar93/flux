@@ -24,6 +24,8 @@ import {
   topoHeight,
   topologyHubs
 } from '../src/lib/overview';
+import { POLL_MS } from '../src/lib/defaults';
+import type { FleetSnapshotOptions } from '../src/lib/fleet';
 import { fetchOverview, overviewDeps, type OverviewPrev } from '../src/lib/overviewLoad';
 import type { Client } from '../src/lib/clients';
 import type { FleetSnapshot } from '../src/lib/fleet';
@@ -304,8 +306,10 @@ function fakeDeps(over: Partial<Record<keyof typeof overviewDeps, unknown>> = {}
       events: [{ ts: 10, iface: 'wan', action: 'down', ip: '', duration_sec: 5 }],
       results: [{ ts: 20, backend: 'http', server: 's', downMbps: 100, upMbps: 10, pingMs: 5 }]
     }),
-    collectFleetSnapshot: (opts?: unknown) => {
-      fleetArgs.push(opts);
+    collectFleetSnapshot: (opts?: FleetSnapshotOptions) => {
+      const { client, ...rest } = opts ?? {};
+      assert.ok(client, 'reads through the client of this refresh');
+      fleetArgs.push(rest);
       return Promise.resolve(snap());
     },
     ...over
@@ -326,7 +330,7 @@ test('fetchOverview initial: everything incl. radios and Monitor; board must ans
   const d = await fetchOverview('initial', prev, false, deps);
   assert.ok(calls.includes('wireless') && calls.includes('monitor') && calls.includes('board'));
   assert.ok(calls.includes('limits:192.168.1.9'), 'limits for the last known fleet');
-  assert.deepEqual(fleetArgs, [undefined], 'plain fleet snapshot');
+  assert.deepEqual(fleetArgs, [{}], 'plain fleet snapshot');
   assert.equal(d.radios?.length, 1);
   assert.deepEqual(d.dnsCfg, { servers: ['9.9.9.9'] });
   assert.equal(d.monitor?.events.length, 1);
@@ -366,7 +370,7 @@ test('fetchOverview poll: board and every node only on a full scan; last good va
   assert.ok(!light.calls.includes('board') && !light.calls.includes('wireless') && !light.calls.includes('monitor'));
   assert.equal(d.board, prev.board);
   assert.equal(d.radios, null, 'radios kept');
-  assert.deepEqual(light.fleetArgs, [{ refreshNodes: false }]);
+  assert.deepEqual(light.fleetArgs, [{ refreshNodes: false, beaconMaxAgeMs: POLL_MS.beaconAnswer }]);
 
   const full = fakeDeps({
     getBoard: fail,
@@ -382,7 +386,7 @@ test('fetchOverview poll: board and every node only on a full scan; last good va
   const scan = fakeDeps();
   await fetchOverview('poll', prev, true, scan.deps);
   assert.ok(scan.calls.includes('board'));
-  assert.deepEqual(scan.fleetArgs, [{ refreshNodes: true }]);
+  assert.deepEqual(scan.fleetArgs, [{ refreshNodes: true, beaconMaxAgeMs: POLL_MS.beaconAnswer }]);
 });
 
 test('fetchOverview manual: re-reads everything incl. every node; fleet error is not masked', async () => {

@@ -44,7 +44,7 @@
     clockBanner: ClockSyncResult | null;
     joinModalOpen: boolean;
     joinCodeInput: string;
-    joinPinInput: string;
+    joinKeyInput: string;
     joining: boolean;
     previewingJoin: boolean;
     promoting: boolean;
@@ -57,7 +57,7 @@
     clockBanner = $bindable(),
     joinModalOpen = $bindable(),
     joinCodeInput = $bindable(),
-    joinPinInput = $bindable(),
+    joinKeyInput = $bindable(),
     joining = $bindable(),
     previewingJoin = $bindable(),
     promoting,
@@ -90,16 +90,16 @@
     closeAndClear: () => {
       joinModalOpen = false;
       joinCodeInput = '';
-      joinPinInput = '';
+      joinKeyInput = '';
     },
     load: (forceRefresh, silent) => load(forceRefresh, silent)
   };
 
-  /** The trimmed code and PIN, or null when no code was pasted (after telling the user). */
-  function pastedCode(): { codeVal: string; pinVal: string } | null {
+  /** The trimmed code and key, or null when no code was pasted (after telling the user). */
+  function pastedCode(): { codeVal: string; keyVal: string } | null {
     const codeVal = joinCodeInput.trim();
     if (!codeVal) toast(tr('beaconsJoinModal.pasteTheJoinCodeFirst', 'Paste the join code first'), 'error');
-    return codeVal ? { codeVal, pinVal: joinPinInput.trim() } : null;
+    return codeVal ? { codeVal, keyVal: joinKeyInput.trim() } : null;
   }
 
   /** The Join code unwrapped with the pasted secret, or null (after telling the user why). */
@@ -112,8 +112,8 @@
   export async function openJoinModal() {
     if ($session.readOnly || joining || promoting || previewingJoin) return;
     const codeVal = joinCodeInput.trim();
-    const pinVal = joinPinInput.trim();
-    const secretProblem = joinSecretProblem(codeVal, pinVal, meshInfo?.pin_crypto);
+    const keyVal = joinKeyInput.trim();
+    const secretProblem = joinSecretProblem(codeVal, keyVal);
     if (secretProblem) {
       toast(secretProblem, 'error');
       return;
@@ -121,7 +121,7 @@
 
     previewingJoin = true;
     try {
-      const out = await previewJoin(codeVal, pinVal, Boolean($session.readOnly));
+      const out = await previewJoin(codeVal, keyVal, Boolean($session.readOnly));
       const clk = out.clock;
       clockBanner = clk.status === 'ok' || clk.status === 'corrected' ? null : clk;
       if (clk.status === 'corrected') toast(clk.message, 'info');
@@ -144,7 +144,7 @@
       }
 
       monitorSyncTimeAndCountry = true;
-      // Only the Gateway's own password (carried inside an FM4P code) may be pre-filled. Falling
+      // Only the Gateway's own password (carried inside an FM5P code) may be pre-filled. Falling
       // back to this router's sign-in password labelled it "Gateway password" and re-set root to the
       // value it already had (seen on hardware: "password for root changed" with no real sync).
       gatewaySyncPasswordInput = out.gwPassword;
@@ -190,7 +190,7 @@
       return;
     }
 
-    const secret = unwrapSecret(pasted.codeVal, pasted.pinVal);
+    const secret = unwrapSecret(pasted.codeVal, pasted.keyVal);
     if (!secret) return;
 
     joining = true;
@@ -223,7 +223,7 @@
     }
     const netChanged = adoptChangesNetwork(alreadyAp, apState, cleanIp, cleanGw, apProto);
 
-    const secret = unwrapSecret(pasted.codeVal, pasted.pinVal);
+    const secret = unwrapSecret(pasted.codeVal, pasted.keyVal);
     if (!secret) return;
 
     joining = true;
@@ -284,16 +284,18 @@
     />
   {/if}
 
-  <div slot="actions" style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;width:100%">
-    <BeaconsJoinActions
-      bind:joinStep
-      {joining}
-      monitorIpReady={monitorIpConflict === 'ok' && isIpv4(monitorIp.trim())}
-      adoptInvalid={review.invalid}
-      {alreadyAp}
-      {runMonitorJoin}
-      {runAdoptJoin}
-      {cancelJoinModal}
-    />
-  </div>
+  {#snippet actions()}
+    <div class="u-flex u-gap-10 u-justify-flex-end u-flex-wrap u-w-100p">
+      <BeaconsJoinActions
+        bind:joinStep
+        {joining}
+        monitorIpReady={monitorIpConflict === 'ok' && isIpv4(monitorIp.trim())}
+        adoptInvalid={review.invalid}
+        {alreadyAp}
+        {runMonitorJoin}
+        {runAdoptJoin}
+        {cancelJoinModal}
+      />
+    </div>
+  {/snippet}
 </Modal>

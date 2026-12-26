@@ -19,7 +19,7 @@
   let rr = $derived(radios[selectedRadio]!);
 </script>
 
-<details class="adv" style="margin-top:10px">
+<details class="adv u-mt-10">
   <summary>{tr('apRadioAdvanced.advancedRadioAccessSettings', 'Advanced radio & access settings')}</summary>
   <div class="advb">
     {#if isMonitored && rr.ssids[selectedSsid]}
@@ -49,7 +49,7 @@
       <div class="lbl">
         {tr('common.countryRegion', 'Country / region')}
         {#if !isMonitored}
-          <span class="statechip st-ok" style="margin-left:6px">{tr('common.managedByGateway', 'Managed by Gateway')}</span>
+          <span class="statechip st-ok u-ml-6">{tr('common.managedByGateway', 'Managed by Gateway')}</span>
         {/if}
       </div>
       <div class="ctl">
@@ -59,9 +59,9 @@
         </select>
       </div>
     </div>
-    <div class="form-row" style="border:0">
+    <div class="form-row u-border-0">
       <label class="lbl" for="ap-wifi-tx">{tr('apRadioAdvanced.transmitPowerDbm', 'Transmit power (dBm)')}<small>{txpowerRangeHint(rr)}</small></label>
-      <div class="ctl" style="flex-direction:column;align-items:flex-start;gap:6px">
+      <div class="ctl u-flex-column u-items-flex-start u-gap-6">
         {#if rr.txpowerOptions?.length}
           <select id="ap-wifi-tx" bind:value={rr.txpower} disabled={$session.readOnly}>
             <option value="">{tr('apRadioAdvanced.driverDefaultAutoMax', 'Driver default (auto / max)')}</option>
@@ -76,10 +76,9 @@
           <input
             id="ap-wifi-tx"
             type="text"
-            class="mono"
+            class="mono u-w-140"
             bind:value={rr.txpower}
             placeholder={tr('apRadioAdvanced.auto', 'Auto')}
-            style="width:140px"
             disabled={$session.readOnly}
           />
         {/if}

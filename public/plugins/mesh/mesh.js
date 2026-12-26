@@ -122,7 +122,7 @@ async function syncAdoptedAps(api, status) {
 const lanApIfacesFromWireless = (cfg) => {
   const out = [];
   for (const [sec, val] of Object.entries(cfg || {})) {
-    if (!val || val['.type'] !== 'wifi-iface') continue;
+    if (!val || val['.type'] !== 'wifi-iface' || sec.startsWith('flux_bh_')) continue; // not the links between routers
     const mode = String(val.mode || '');
     if (mode && mode !== 'ap') continue;
     const net = val.network;
@@ -603,6 +603,7 @@ export default {
         </div>
       </div>
 
+      ${status.role === 'controller' ? '<div class="mx-backhaul-slot"></div>' : ''}
       ${monitored ? `
       <div class="panel" style="max-width:${CARD_W}">
         <div class="panel-h"><h2>Not part of Mesh Wi-Fi</h2></div>
@@ -626,7 +627,13 @@ export default {
       </div>`}`;
     };
 
-    const setHTML = (html) => { if (alive) container.innerHTML = html; };
+    // Flux's own card. Flux keeps it alive and moves it into the slot of each new rendering, so a setup that
+    // runs in it is not lost when this page refreshes itself.
+    const placeBackhaul = () => {
+      const slot = container.querySelector ? container.querySelector('.mx-backhaul-slot') : null;
+      if (slot && api.mesh && typeof api.mesh.placeBackhaul === 'function') api.mesh.placeBackhaul(slot);
+    };
+    const setHTML = (html) => { if (alive) { container.innerHTML = html; placeBackhaul(); } };
 
     async function render(forceRefresh = false, background = false) {
       if (rendering) return;
@@ -932,6 +939,13 @@ export default {
           busy++;
           try {
             const r = await api.ubus.call('flux.mesh', 'leave', { restore_snapshot: restore });
+            // Refused, e.g. an access point that is connected over Wi-Fi only.
+            if (r && (r.ok === false || r.ok === 0)) {
+              busy = Math.max(0, busy - 1);
+              leave.disabled = false;
+              api.toast(r.message || 'The router refused to leave the mesh.');
+              return;
+            }
             const done = status.role === 'agent' && L ? L.left(restore) : restore ? 'Left the mesh and restored pre-Adopt settings.' : 'Left the mesh';
             api.toast(`${done}${r && r.note ? ' ' + r.note : ''}`);
             busy--; render();

@@ -149,5 +149,5 @@ test('Setup Wizard: settings it cannot read are an error with Retry, not editabl
 
 test('Services screen shows an error with Retry when the list cannot be read', () => {
   const src = readUi('src/screens/Services.svelte');
-  assert.match(src, /\{:else if loadError\}[\s\S]*on:click=\{load\}>Retry/);
+  assert.match(src, /\{:else if loadError\}[\s\S]*onclick=\{load\}>Retry/);
 });

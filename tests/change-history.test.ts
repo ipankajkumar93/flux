@@ -275,7 +275,7 @@ test('route and screen wiring: System hub tab, lazy loader, read-only guard, and
 
   assert.match(navSrc, /id:\s*'history',\s*label:\s*'Change History'/);
   assert.match(shellSrc, /history:\s*\(\)\s*=>\s*import\('\.\.\/screens\/ChangeHistory\.svelte'\)/);
-  assert.match(shellSrc, /setHistoryPage\(activePageId\)/);
+  assert.match(shellSrc, /const page = activePageId;\s*untrack\(\(\) => setHistoryPage\(page\)\)/);
   assert.match(screenSrc, /if \(readOnly\) return;/);
   assert.match(screenSrc, /<LuciMap/);
   assert.match(readFileSync('src/components/history/HistoryItem.svelte', 'utf8'), /\{#if !readOnly\}/);

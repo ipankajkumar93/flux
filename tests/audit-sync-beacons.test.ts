@@ -25,6 +25,7 @@ import { HUBS, resolveRoute } from '../src/lib/nav';
 import { mockCall } from '../src/lib/mockUbus';
 import { login, logout } from '../src/lib/ubus';
 import { createMockRouter, apCallBody, type MockUciSection } from './helpers/mockRouter';
+import { fixture } from './helpers/fixture';
 
 /** A `flux.ap.call` relay reply from the demo mock: the beacon's JSON-RPC reply in `response`. */
 type ApRelayReply = { response?: { result?: [number, { ok?: boolean; mode?: string; values?: Record<string, MockUciSection> }] } };
@@ -56,8 +57,8 @@ test('auditRouterSnapshot catches security exposures, quiet offloading/clock/cou
     dhcp: { '@dnsmasq[0]': { '.type': 'dnsmasq', rebind_protection: '0' } },
     uhttpd: { main: { '.type': 'uhttpd', cert: '/etc/uhttpd.crt', redirect_https: '0' } },
     network: { lan: { '.type': 'interface', ipaddr: '192.168.1.1', netmask: '255.255.255.0' } },
-    wanDump: { 'ipv4-address': [{ address: '192.168.1.50', mask: 24 }] },
-    sysInfo: { root: { total: 10000, free: 500 } },
+    wanDump: fixture({ 'ipv4-address': [{ address: '192.168.1.50', mask: 24 }] }),
+    sysInfo: fixture({ root: { total: 10000, free: 500 } }),
     routerEpochSec: 1700000000,
     buildDateSec: 1790000000
   };
@@ -622,7 +623,7 @@ test('Adopted AP is out of sync when its actual Wi-Fi differs, even with a match
     ip: '192.168.1.2', name: 'ap', role: 'adopt', profileRev: 'r1',
     dhcp: { lan: { '.type': 'dhcp', ignore: '1', ra: 'disabled', dhcpv6: 'disabled' } }, wireless: wifi(ssid)
   });
-  const ctx = { gatewayProfileRev: 'r1', gatewayCountry: 'IN', gatewaySnapshot: gw };
+  const ctx = { gatewayIp: '192.168.1.1', gatewayProfileRev: 'r1', gatewayCountry: 'IN', gatewaySnapshot: gw };
   const ok = auditRouterSnapshot(ap('Home'), ctx);
   assert.equal(ok.outOfSync, false);
   assert.equal(ok.findings.some((f) => f.ruleId === 'adopted-out-of-sync'), false);
@@ -650,14 +651,14 @@ test('country-unset: critical when a 5 GHz radio sits on a world-blocked channel
       radio1: { '.type': 'wifi-device', band: '5g', channel: ch, ...(country ? { country } : {}) }
     }
   });
-  const blocked = auditRouterSnapshot(snap('149'), {}).findings.find((f) => f.ruleId === 'country-unset');
+  const blocked = auditRouterSnapshot(snap('149'), { gatewayIp: '192.168.1.1' }).findings.find((f) => f.ruleId === 'country-unset');
   assert.equal(blocked?.severity, 'critical');
   assert.equal(blocked?.defaultOption, 'IN');
-  assert.equal(auditRouterSnapshot(snap('36'), {}).findings.find((f) => f.ruleId === 'country-unset')?.severity, 'warning');
-  assert.equal(auditRouterSnapshot(snap('149', 'IN'), {}).findings.some((f) => f.ruleId === 'country-unset'), false);
+  assert.equal(auditRouterSnapshot(snap('36'), { gatewayIp: '192.168.1.1' }).findings.find((f) => f.ruleId === 'country-unset')?.severity, 'warning');
+  assert.equal(auditRouterSnapshot(snap('149', 'IN'), { gatewayIp: '192.168.1.1' }).findings.some((f) => f.ruleId === 'country-unset'), false);
   // An Adopted AP whose Gateway has a country is covered by country-mismatch instead (no duplicate finding).
   const ap = { ...snap('149'), ip: '192.168.1.2', role: 'adopt' as const };
-  assert.equal(auditRouterSnapshot(ap, { gatewayCountry: 'IN' }).findings.some((f) => f.ruleId === 'country-unset'), false);
+  assert.equal(auditRouterSnapshot(ap, { gatewayIp: '192.168.1.1', gatewayCountry: 'IN' }).findings.some((f) => f.ruleId === 'country-unset'), false);
 });
 
 test('removal trusts the beacon\'s own status when a restore cut the leave reply (hardware: reply lost mid-reload)', async () => {

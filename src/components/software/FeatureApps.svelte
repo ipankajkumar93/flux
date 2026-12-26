@@ -15,7 +15,7 @@
   let { installedNames, installedFeatureIds, canInstall, busy, onInstall }: Props = $props();
 </script>
 
-<div class="panel" style="margin-bottom:18px">
+<div class="panel u-mb-18">
   <div class="panel-h">
     <h2>{tr('featureApps.routerFeaturesApps', 'Router Features & Apps')}</h2>
     <span class="sub">{tr('featureApps.1ClickInstall', '1-click install')}</span>
@@ -29,7 +29,7 @@
           <span class="statechip {inst ? 'st-ok' : 'st-sched'}">{inst ? tr('featureApps.installed', 'Installed') : tr('featureApps.available', 'Available')}</span>
         </div>
         <div class="apphint">{a.hint}</div>
-        <div style="display:flex;gap:8px;margin-top:10px">
+        <div class="u-flex u-gap-8 u-mt-10">
           {#if inst && a.screen}
             <button class="btn sm primary" onclick={() => go(a.screen!)}>{tr('common.open2', 'Open ›')}</button>
           {:else if !inst && canInstall && !$session.readOnly}

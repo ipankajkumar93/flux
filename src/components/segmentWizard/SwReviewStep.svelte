@@ -27,13 +27,13 @@
 
 <div class="sw-review">
   {#if moved.length}
-    <div class="top-banner banner-warn" role="alert" style="margin:0;align-items:flex-start">
+    <div class="top-banner banner-warn u-m-0 u-items-flex-start" role="alert">
       <div>
         <strong>{tr('swReviewStep.theseDevicesWillLoseThe', 'These devices will lose the Main LAN:')}</strong>
-        <ul style="margin:4px 0 0;padding-left:18px">
+        <ul class="u-m-4-0-0 u-pl-18">
           {#each moved as d, i (i)}<li>{d.port.toUpperCase()}: {d.label}</li>{/each}
         </ul>
-        <span class="muted" style="font-size:12px">
+        <span class="muted u-fs-12">
           {tr('swReviewStep.ifOneOfThemIs', 'If one of them is the computer you are using, you will not be able to confirm and the router restores the previous ports after 60 seconds.')}
         </span>
       </div>
@@ -63,10 +63,10 @@
   </div>
 
   {#if validation.errors.length}
-    <div class="top-banner banner-crit" style="margin:0;align-items:flex-start">
+    <div class="top-banner banner-crit u-m-0 u-items-flex-start">
       <div>
         <strong>{tr('swReviewStep.fixBeforeApplying', 'Fix before applying:')}</strong>
-        <ul style="margin:4px 0 0;padding-left:18px">
+        <ul class="u-m-4-0-0 u-pl-18">
           {#each validation.errors as e, i (i)}<li>{e}</li>{/each}
         </ul>
       </div>
@@ -74,8 +74,8 @@
   {/if}
 
   {#if validation.warnings.length}
-    <div class="top-banner banner-warn" style="margin:0;align-items:flex-start">
-      <ul style="margin:0;padding-left:18px">
+    <div class="top-banner banner-warn u-m-0 u-items-flex-start">
+      <ul class="u-m-0 u-pl-18">
         {#each validation.warnings as w, i (i)}<li>{w}</li>{/each}
       </ul>
     </div>
@@ -83,7 +83,7 @@
 
   {#if editing}
     {@const owned = collectOwnedSections(editing.slug, snapshot.uci)}
-    <div class="muted" style="font-size:12px;">
+    <div class="muted u-fs-12">
       {tr('swReviewStep.updatesManagedSections', 'Updates managed sections: {v}.', { v: [...owned.network, ...owned.dhcp, ...owned.wireless, ...owned.firewall].join(', ') })}
     </div>
   {/if}

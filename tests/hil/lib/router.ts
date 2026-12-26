@@ -134,3 +134,13 @@ export function uciParse(exp: string): string[] {
   return out;
 }
 export const uciEquivalent = (a: string, b: string): boolean => JSON.stringify(uciParse(a)) === JSON.stringify(uciParse(b));
+
+/** The router's own main Wi-Fi on a radio (`wireless.<section>`): the first access point on network lan. */
+export function mainWifi(ip: string, radio = 'radio0'): string {
+  const script = `for s in $(uci show wireless | sed -n 's/^wireless\\.\\([^.]*\\)=wifi-iface$/\\1/p'); do
+    [ "$(uci -q get wireless.$s.device)" = ${radio} ] && [ "$(uci -q get wireless.$s.mode)" = ap ] && [ "$(uci -q get wireless.$s.network)" = lan ] && { echo $s; break; }
+  done; true`;
+  const section = sh(ip, script).trim();
+  if (!section) throw new Error(`${ip}: no main Wi-Fi on ${radio}`);
+  return `wireless.${section}`;
+}

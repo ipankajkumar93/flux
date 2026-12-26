@@ -4,7 +4,8 @@
 // in is interactive (Tailscale prints an auth URL you open in a browser), so we
 // surface that URL rather than trying to complete auth from the router.
 import { tr } from './i18n';
-import { execErrorText, execFile } from './exec';
+import { execErrorText, execFile, execOk } from './exec';
+import { isCidr4, isCidr6 } from './validate';
 import { statExists } from './capabilities';
 
 /** Where the tailscale package may put its CLI; the rpcd ACL grants exec on these absolute paths only. */
@@ -79,6 +80,10 @@ interface TsStatusJson {
   AuthURL?: unknown;
 }
 
+/** The sign-in link as Tailscale reports it, or null unless it is Tailscale's own sign-in site (S-04). */
+const loginUrl = (v: unknown): string | null =>
+  String(v ?? '').match(/https:\/\/login\.tailscale\.com\/\S+/)?.[0] ?? null;
+
 export async function loadTailscale(): Promise<TsStatus> {
   const bin = await tailscaleBin();
   if (!bin) return { ...EMPTY, reason: notInstalledText() };
@@ -131,7 +136,7 @@ export async function loadTailscale(): Promise<TsStatus> {
     selfName: String(self?.HostName ?? ''),
     tailnet: String(magicDns ?? ''),
     peers,
-    authUrl: j?.AuthURL ? String(j.AuthURL) : null
+    authUrl: loginUrl(j?.AuthURL)
   };
 }
 
@@ -146,8 +151,8 @@ export async function tailscaleUp(): Promise<{ authUrl: string | null }> {
   if (typeof r === 'string') throw new Error(r);
   if (!r) throw new Error(tr('tailscale.tailscaleCommandUnavailable', 'tailscale command unavailable'));
   const text = r.stdout + '\n' + r.stderr;
-  const m = text.match(/https:\/\/login\.tailscale\.com\/\S+/);
-  if (m) return { authUrl: m[0] };          // needs login — not an error
+  const authUrl = loginUrl(text);
+  if (authUrl) return { authUrl };          // needs login — not an error
   if (r.code !== 0) throw new Error(r.stderr || `exit ${r.code}`);
   return { authUrl: null };
 }
@@ -159,4 +164,24 @@ export async function tailscaleDown(): Promise<void> {
   if (typeof r === 'string') throw new Error(r);
   if (!r) throw new Error(tr('tailscale.tailscaleCommandUnavailable', 'tailscale command unavailable'));
   if (r.code !== 0) throw new Error(r.stderr || `exit ${r.code}`);
+}
+
+/**
+ * Subnet routes this router offers to the tailnet (comma-separated CIDR; blank leaves them as they are) and
+ * whether it offers itself as an exit node. Throws in plain language.
+ */
+export async function setTailscaleOptions(routes: string, exitNode: boolean): Promise<void> {
+  const list = routes.split(',').map((r) => r.trim()).filter(Boolean);
+  const bad = list.find((r) => !isCidr4(r) && !isCidr6(r));
+  if (bad) {
+    throw new Error(
+      tr('tailscale.badSubnet', '"{value}" is not a subnet. Use the form 192.168.1.0/24, with commas between several.', { value: bad })
+    );
+  }
+  const bin = await tailscaleBin();
+  if (!bin) throw new Error(notInstalledText());
+  const params = ['set', '--accept-routes'];
+  if (list.length) params.push(`--advertise-routes=${list.join(',')}`);
+  params.push(exitNode ? '--advertise-exit-node' : '--advertise-exit-node=false');
+  await execOk(bin, params, { retries: 0 }); // a non-zero exit is a failure too
 }

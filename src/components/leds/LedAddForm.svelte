@@ -37,7 +37,7 @@
   const triggers = $derived(hwMap.get(draft.sysfs)?.triggers ?? LED_TRIGGERS);
 </script>
 
-<div class="panel" style="max-width:820px;margin-bottom:18px">
+<div class="panel u-max-w-820 u-mb-18">
   <div class="panel-h"><h2>{tr('ledAddForm.addLedConfigurationRule', 'Add LED Configuration Rule')}</h2></div>
   <div class="panel-b">
     {#if availableHints.length}
@@ -45,7 +45,7 @@
         <div class="lbl">
           {tr('ledAddForm.detectedBoardLeds', 'Detected board LEDs')}<Help text={tr('ledAddForm.ledSysfsIdentifiersReportedBy', 'LED sysfs identifiers reported by your router\'s board definition.')} />
         </div>
-        <div class="ctl" style="flex-wrap:wrap;gap:6px">
+        <div class="ctl u-flex-wrap u-gap-6">
           {#each availableHints as h, i (i)}
             <button class="btn sm" type="button" onclick={() => onApplyHint(h)} disabled={busy}>
               {h.name} ({h.sysfs})
@@ -58,7 +58,7 @@
     <div class="form-row">
       <div class="lbl">{tr('common.name', 'Name')}<Help text={tr('ledAddForm.friendlyLabelForThisIndicator', 'Friendly label for this indicator LED (e.g. WAN, Power, Status).')} /></div>
       <div class="ctl">
-        <input type="text" bind:value={draft.name} placeholder={tr('ledAddForm.eGWan', 'e.g. WAN')} style="width:min(280px,100%);min-width:0" />
+        <input type="text" bind:value={draft.name} placeholder={tr('ledAddForm.eGWan', 'e.g. WAN')} class="u-w-min-280-100p u-min-w-0" />
       </div>
     </div>
 
@@ -67,20 +67,18 @@
       <div class="ctl">
         {#if sysfsChoices.length}
           <select
-            class="mono"
+            class="mono u-w-min-300-100p u-min-w-0"
             bind:value={draft.sysfs}
             onchange={onSysfsChange}
-            style="width:min(300px,100%);min-width:0"
           >
             {#each sysfsChoices as s (s)}<option value={s}>{s}</option>{/each}
           </select>
         {:else}
           <input
             type="text"
-            class="mono"
+            class="mono u-w-min-300-100p u-min-w-0"
             bind:value={draft.sysfs}
             placeholder={tr('ledAddForm.eGBlueStatus', 'e.g. blue:status')}
-            style="width:min(300px,100%);min-width:0"
           />
         {/if}
       </div>
@@ -113,7 +111,7 @@
           {tr('ledAddForm.interval', 'Interval')}<Help text={tr('ledAddForm.ledFlashDurationInMilliseconds', 'LED flash duration in milliseconds (optional, LuCI default is 50 ms).')} />
         </div>
         <div class="ctl">
-          <input type="number" min="10" max="60000" bind:value={draft.interval} placeholder="50" style="width:110px" />
+          <input type="number" min="10" max="60000" bind:value={draft.interval} placeholder="50" class="u-w-110" />
           <span class="hint">{tr('ledAddForm.ms', 'ms')}</span>
         </div>
       </div>
@@ -142,9 +140,9 @@
         <div class="lbl">{tr('ledAddForm.blinkTimingMs', 'Blink timing (ms)')}<Help text={tr('ledAddForm.millisecondsTheLedStaysLit', 'Milliseconds the LED stays lit (On) and dark (Off).')} /></div>
         <div class="ctl">
           <label class="hint" for="new-delay-on">{tr('common.on', 'On')}</label>
-          <input id="new-delay-on" type="number" min="1" max="60000" bind:value={draft.delayOn} style="width:100px" />
+          <input id="new-delay-on" type="number" min="1" max="60000" bind:value={draft.delayOn} class="u-w-100" />
           <label class="hint" for="new-delay-off">{tr('common.off', 'Off')}</label>
-          <input id="new-delay-off" type="number" min="1" max="60000" bind:value={draft.delayOff} style="width:100px" />
+          <input id="new-delay-off" type="number" min="1" max="60000" bind:value={draft.delayOff} class="u-w-100" />
           <span class="hint">{tr('ledAddForm.ms', 'ms')}</span>
         </div>
       </div>

@@ -3,7 +3,7 @@
 # "Ready to adopt" (TO_DO 13, U-TD13) against two real OpenWrt 25.12 rootfs containers on a private
 # network: fx-gw (Gateway) and fx-ap (standalone router with a root password). Checks the scan, every
 # refusal, a full Monitored-AP adoption read back on the AP, that no secret ever appears in a process
-# command line on the Gateway, and that the join PIN is rotated afterwards. Never touches a real router.
+# command line on the Gateway, and that no pairing secret is stored there. Never touches a real router.
 # Adopted-AP mode is only checked up to the "not_prepared" refusal: inside a container `sysntpd restart`
 # and `network reload` each block for 30 s, so the AP's own join outlives rpcd's limit (HIL row instead).
 # Needs network for `apk add ucode-mod-digest`. Leaves the containers running; remove with
@@ -59,13 +59,12 @@ echo "--- scan"
 expect "AP listed" "$(G 'echo {} | /usr/libexec/rpcd/flux.mesh call ready_nodes')" "\"ip\": \"$AP_IP\""
 
 echo "--- monitored adoption, argv sampled on the Gateway"
-PIN_BEFORE=$(G 'uci -q get flux.mesh.pin')
 printf '%s' "{\"ip\":\"$AP_IP\",\"password\":\"adopt-pw\",\"mode\":\"monitor\"}" > /tmp/fx-adopt.json
 docker cp /tmp/fx-adopt.json fx-gw:/tmp/req.json; rm -f /tmp/fx-adopt.json
 docker exec -d fx-gw sh -c '/usr/libexec/rpcd/flux.mesh call adopt < /tmp/req.json > /tmp/adopt.out 2>&1'
 leak=0
 for _ in $(seq 1 60); do
-  n=$(G 'for p in /proc/[0-9]*; do c=$(tr "\0" " " < $p/cmdline 2>/dev/null); case "$c" in *for\ p\ in*) ;; *adopt-pw*|*FM3.*|*ubus_rpc_session*) echo x ;; esac; done' 2>/dev/null | wc -l)
+  n=$(G 'for p in /proc/[0-9]*; do c=$(tr "\0" " " < $p/cmdline 2>/dev/null); case "$c" in *for\ p\ in*) ;; *adopt-pw*|*FM5.*|*ubus_rpc_session*) echo x ;; esac; done' 2>/dev/null | wc -l)
   [ "$n" -gt 0 ] && leak=1
   sleep 0.3
 done
@@ -73,7 +72,25 @@ sleep 5
 [ "$leak" = 0 ] && ok "no password, join code or session id in any command line" || bad "secret seen in a command line"
 expect "adopt answered ok" "$(G 'cat /tmp/adopt.out')" '"ok": true'
 expect "AP is an agent in monitor mode" "$(A 'echo $(uci -q get flux.mesh.role) $(uci -q get flux.mesh.mode)')" 'agent monitor'
-[ "$(G 'uci -q get flux.mesh.pin')" != "$PIN_BEFORE" ] && ok "join PIN rotated after use" || bad "PIN not rotated"
+
+echo "--- an AP that changed its address: umdns lists the old one too, as a second \"ipv4\" key"
+OLD_IP="${GW_IP%.*}.251"
+moved() { # $1, $2: the two addresses in the order umdns prints them -> "ip online mode" of every other router
+  printf '#!/bin/sh\ncase "$*" in *"umdns browse"*) cat /tmp/fake/u.json ;; *) exec /bin/ubus "$@" ;; esac\n' > /tmp/fx-ubus
+  printf '{ "_flux._tcp": { "fx-ap": { "txt": "role=agent;mesh_id=flux;mode=adopt;name=fx-ap", "ipv4": "%s", "ipv4": "%s" } } }' "$1" "$2" > /tmp/fx-u.json
+  G 'mkdir -p /tmp/fake'
+  docker cp /tmp/fx-ubus fx-gw:/tmp/fake/ubus; docker cp /tmp/fx-u.json fx-gw:/tmp/fake/u.json; rm -f /tmp/fx-ubus /tmp/fx-u.json
+  G "chmod +x /tmp/fake/ubus; echo '{\"$OLD_IP\":{\"ip\":\"$OLD_IP\",\"name\":\"fx-ap\",\"role\":\"agent\",\"mode\":\"adopt\"}}' > /tmp/flux-mesh-peers.json
+     echo {} | PATH=/tmp/fake:\$PATH /usr/libexec/rpcd/flux.mesh call nodes" > /tmp/fx-nodes.json
+  python3 -I -c 'import json; print(" ".join("%s %s %s" % (n["ip"], n["online"], n["mode"]) for n in json.load(open("/tmp/fx-nodes.json"))["nodes"] if not n["self"]))'
+  rm -f /tmp/fx-nodes.json
+}
+for order in "$AP_IP $OLD_IP" "$OLD_IP $AP_IP"; do
+  # shellcheck disable=SC2086
+  got="$(moved $order 2>/dev/null)"
+  [ "$got" = "$AP_IP True monitor" ] && ok "one online router at its new address ($order)" || bad "moved AP ($order): $got"
+done
+G 'cat /etc/config/flux' | grep -qiE 'pin|key|FM5' && bad "a pairing secret is stored on the Gateway" || ok "no pairing secret stored on the Gateway"
 expect "already in a mesh" "$(adopt "{\"ip\":\"$AP_IP\",\"password\":\"adopt-pw\",\"mode\":\"monitor\"}")" '"not_standalone"'
 
 [ "$fail" = 0 ] && echo "ADOPT CHECKS: ALL PASSED" || echo "ADOPT CHECKS: FAILURES"

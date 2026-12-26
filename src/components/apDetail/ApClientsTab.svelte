@@ -63,8 +63,8 @@
   });
 </script>
 
-<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap">
-  <h3 style="margin:0;font-size:14.5px;display:inline-flex;align-items:center;gap:8px">
+<div class="u-flex u-items-center u-justify-space-between u-gap-10 u-mb-12 u-flex-wrap">
+  <h3 class="u-m-0 u-fs-14-5 u-inline-flex u-items-center u-gap-8">
     {tr('apClientsTab.connectedClients', 'Connected Clients')}
     <span class="cnt-pill">{clients.length}</span>
   </h3>
@@ -73,23 +73,23 @@
   </button>
 </div>
 {#if loadingClients}
-  <div class="skel" style="height:100px"></div>
+  <div class="skel u-h-100"></div>
 {:else if !clients.length}
   <p class="hint">{tr('apClientsTab.noDevicesAreConnectedTo', 'No devices are connected to this router right now.')}</p>
 {:else}
-  <div style="overflow-x:auto">
+  <div class="u-ox-auto">
     <table class="clients">
       <thead>
-        <tr><th>{tr('common.device', 'Device')}</th><th>{tr('apClientsTab.ipMac', 'IP / MAC')}</th><th>{tr('common.connection', 'Connection')}</th><th style="text-align:right">{tr('common.actions', 'Actions')}</th></tr>
+        <tr><th>{tr('common.device', 'Device')}</th><th>{tr('apClientsTab.ipMac', 'IP / MAC')}</th><th>{tr('common.connection', 'Connection')}</th><th class="u-text-right">{tr('common.actions', 'Actions')}</th></tr>
       </thead>
       <tbody>
         {#each clients as c (c.mac)}
           <tr>
             <td><b>{c.name || c.mac}</b></td>
-            <td class="mono" style="font-size:12px">{c.ip || '—'} · {c.mac}</td>
+            <td class="mono u-fs-12">{c.ip || '—'} · {c.mac}</td>
             <td>{bandName[c.band] ?? bandName['?']}{c.signalDbm ? ` (${c.signalDbm} dBm)` : ''}</td>
-            <td style="text-align:right">
-              <div style="display:inline-flex;gap:6px">
+            <td class="u-text-right">
+              <div class="u-inline-flex u-gap-6">
                 <!-- Same Kick/Wake buttons as the Devices page and device drawer. -->
                 {#if c.ifname}
                   <button

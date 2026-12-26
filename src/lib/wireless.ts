@@ -1025,17 +1025,3 @@ export function htmodeWidthMhz(htmode: string): number {
   const bw = m ? Number(m[1]) : 20;
   return bw >= 20 && bw <= 320 ? bw : 20;
 }
-
-/**
- * Does a neighbouring 20 MHz network on `neighbor` collide with a transmission on `candidate` at
- * `widthMhz`? Width-aware (C-35): an 80 MHz channel is hit by neighbours on any 20 MHz channel it
- * spans, not only on its centre. 2.4 GHz channels are 5 MHz apart, 5/6 GHz channel numbers also.
- */
-export function channelsOverlap(band: WBand, candidate: number, neighbor: number, widthMhz = 20): boolean {
-  if (!Number.isFinite(candidate) || !Number.isFinite(neighbor)) return false;
-  const distMhz = Math.abs(candidate - neighbor) * 5;
-  // Overlap when the centres are closer than half of each width. 2.4 GHz keeps the long-standing
-  // +/-2 channel rule for 20 MHz (neighbours are not always 20 MHz wide there).
-  if (band === '24') return distMhz <= (widthMhz > 20 ? 10 + (widthMhz - 20) / 2 : 10);
-  return distMhz < (widthMhz + 20) / 2;
-}

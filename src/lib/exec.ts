@@ -2,6 +2,7 @@
 // "four wrappers, four success rules" residual). The ACL decides which commands may run; callers pass
 // the absolute paths the ACL lists.
 import { UbusError, defaultUbusClient, type CallOptions, type UbusClient } from './ubus';
+import { RUN_HELPER, helperArgs } from './runHelper';
 import { ExecReply, parseReply } from './schemas';
 
 export interface ExecResult {
@@ -16,12 +17,31 @@ export interface ExecResult {
  * Run `command` and return its result. A non-zero exit does not throw (check `ok`); transport, ACL
  * (code 6), not-found (4) and timeout (7) errors throw `UbusError` as from any ubus call.
  * `params` is sent only when given, so the request the ACL sees is unchanged from before.
+ * Commands with a free argument go through the checking helper on the router (runHelper.ts); a beacon
+ * whose Flux is older has neither the helper (4) nor its permission (6), so it gets the plain command.
  */
 export async function execFile(
   command: string,
   params?: string[],
   opts: CallOptions = {},
   client: UbusClient = defaultUbusClient
+): Promise<ExecResult> {
+  const checked = helperArgs(command, params);
+  if (checked) {
+    try {
+      return await execDirect(RUN_HELPER, checked, opts, client);
+    } catch (e) {
+      if (!(e instanceof UbusError) || (e.code !== 4 && e.code !== 6)) throw e;
+    }
+  }
+  return execDirect(command, params, opts, client);
+}
+
+async function execDirect(
+  command: string,
+  params: string[] | undefined,
+  opts: CallOptions,
+  client: UbusClient
 ): Promise<ExecResult> {
   const req = params ? { command, params } : { command };
   const r = parseReply(ExecReply, await client.call<unknown>('file', 'exec', req, opts), `file.exec ${command}`);

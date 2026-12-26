@@ -90,7 +90,7 @@ test('static addresses: set on the Gateway for an Adopted AP only', async () => 
   const files = [
     'src/screens/Devices.svelte',
     'src/components/lan/LanLeasesTab.svelte',
-    'src/components/devices/DevicesTable.svelte',
+    'src/components/devices/DeviceIpCell.svelte',
     'src/components/drawer/DrawerAddress.svelte'
   ];
   for (const f of files) {
@@ -108,10 +108,10 @@ test('static addresses: set on the Gateway for an Adopted AP only', async () => 
     /\{#if staticLeasePlace\(\$meshMembership\) === 'gateway'\}\s*<StaticOnGateway \/>\s*\{:else if staticLeasePlace\(\$meshMembership\) === 'here' && !\$session\.readOnly\}\s*<button class="btn primary" onclick=\{\(\) => \(showAdd = true\)\}/
   );
   // Table "Reserve <ip>" / Save / Delete: the Gateway link on adopt, nothing while pending, then the old controls.
-  const table = readFileSync('src/components/devices/DevicesTable.svelte', 'utf8');
+  const table = readFileSync('src/components/devices/DeviceIpCell.svelte', 'utf8');
   assert.match(
     table,
-    /<td class="dev-td-ip">\s*\{#if staticPlace === 'gateway'\}\s*<StaticOnGateway short \/>\s*\{:else if staticPlace === 'pending'\}\s*<!--[^>]*-->\s*\{:else if r\.reservedIp\}/
+    /<\/script>\s*\{#if staticPlace === 'gateway'\}\s*<StaticOnGateway short \/>\s*\{:else if staticPlace === 'pending'\}\s*<!--[^>]*-->\s*\{:else if r\.reservedIp\}/
   );
   // Drawer Static IP: input + Save + Delete only when the place is 'here'.
   const drawer = readFileSync('src/components/drawer/DrawerAddress.svelte', 'utf8');

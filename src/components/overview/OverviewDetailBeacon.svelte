@@ -15,12 +15,12 @@
 
 <div class="big">
   <div class="devicon"><Icon name="d-router" size={24} /></div>
-  <div style="min-width:0">
+  <div class="u-min-w-0">
     <b>{node.name}</b>
     <div class="m mono">{node.ip}</div>
   </div>
 </div>
-<div class="ro-box" style="width:100%">
+<div class="ro-box u-w-100p">
   <div class="ro-row">
     <span class="ro-tag">{tr('common.mode', 'Mode')}</span><span class="ro-val">
       {node.mode === 'monitor' ? tr('common.monitoredAp', 'Monitored AP') : tr('common.adoptedAp', 'Adopted AP')}
@@ -41,10 +41,9 @@
     </span>
   </div>
 </div>
-<div style="display:flex;gap:8px;margin-top:12px">
+<div class="u-flex u-gap-8 u-mt-12">
   <button
-    class="btn primary"
-    style="flex:1;justify-content:center"
+    class="btn primary u-flex-1 u-justify-center"
     onclick={() => {
       pendingManageBeaconIp.set(node.ip);
       go('beacons');
@@ -53,8 +52,7 @@
     {tr('overviewDetailBeacon.manageBeacon', 'Manage Beacon')}
   </button>
   <button
-    class="btn"
-    style="flex:1;justify-content:center"
+    class="btn u-flex-1 u-justify-center"
     onclick={() => {
       pendingDevicesApFilter.set(node.ip);
       go('devices');

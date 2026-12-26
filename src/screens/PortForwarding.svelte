@@ -167,15 +167,15 @@
 
 {#if loading}
   <div class="panel">
-    <div class="panel-b" style="display:grid;gap:10px">
-      <div class="skel" style="height:46px"></div>
-      <div class="skel" style="height:46px"></div>
+    <div class="panel-b u-grid u-gap-10">
+      <div class="skel u-h-46"></div>
+      <div class="skel u-h-46"></div>
     </div>
   </div>
 {:else if error}
   <div class="panel">
-    <div class="panel-b" style="text-align:center;padding:40px">
-      <p style="color:var(--crit-text);margin:0 0 14px">{error}</p>
+    <div class="panel-b u-text-center u-p-40">
+      <p class="u-c-crit-text u-m-0-0-14">{error}</p>
       <button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button>
     </div>
   </div>
@@ -200,7 +200,7 @@
     onEdit={openEdit}
     onRemove={(r) => (removeTarget = r)}
   />
-  <details class="adv" style="max-width:860px">
+  <details class="adv u-max-w-860">
     <summary>{tr('common.advancedDetails', 'Advanced details')}</summary>
     <div class="advb">
       {tr('portForwarding.eachEntryIsA', 'Each entry is a')} <span class="mono">{tr('portForwarding.configRedirect', 'config redirect')}</span> {tr('portForwarding.dnatIn', '(DNAT) in')} <span class="mono">/etc/config/firewall</span>
@@ -223,7 +223,7 @@
     pfPendingPayload = null;
   }}
 >
-  <div class="ro-box" style="width:100%;margin-bottom:10px">
+  <div class="ro-box u-w-100p u-mb-10">
     {#each pfReviewDiffs as d (d.label)}
       <div class="ro-row">
         <span class="ro-tag">{d.label}</span>
@@ -231,7 +231,7 @@
       </div>
     {/each}
   </div>
-  <p class="hint" style="margin:0">{tr('portForwarding.appliedWithA90Second', 'Applied with a 90-second auto-rollback timer so firewall mistakes revert safely.')}</p>
+  <p class="hint u-m-0">{tr('portForwarding.appliedWithA90Second', 'Applied with a 90-second auto-rollback timer so firewall mistakes revert safely.')}</p>
 </Modal>
 
 <Modal

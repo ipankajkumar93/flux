@@ -51,7 +51,7 @@
       {#if wan?.proto}<small class="mono">{wan.proto}</small>{/if}
     </div>
     {#if wan?.up && isPrivateIp(wan?.ipv4) && publicIp && wan?.ipv4 && publicIp !== wan.ipv4}
-      <div class="hcard-sub mono" style="margin-top:4px">{tr('overviewStatusCards.wanIp', 'WAN IP: {ipv4}', { ipv4: wan.ipv4 })}</div>
+      <div class="hcard-sub mono u-mt-4">{tr('overviewStatusCards.wanIp', 'WAN IP: {ipv4}', { ipv4: wan.ipv4 })}</div>
     {/if}
   </div>
   <div class="hcard-foot">
@@ -120,9 +120,9 @@
       <span class="hcard-ic tone-teal"><Icon name="i-qos" size={18} /></span>
       <span class="hcard-title">{tr('overviewStatusCards.speed', 'Speed')}</span>
     </div>
-    <span style="display:inline-flex;align-items:center;gap:6px">
+    <span class="u-inline-flex u-items-center u-gap-6">
       <AutoRefreshBadge intervalMs={WAN_SAMPLE_MS} prefix={tr('overviewStatusCards.live', 'Live')} active={Boolean(wan?.device)} updatedAt={wanRateAt} />
-      <span class="chip mono" style="margin:0">{wan?.device || tr('common.wan', 'wan')}</span>
+      <span class="chip mono u-m-0">{wan?.device || tr('common.wan', 'wan')}</span>
     </span>
   </div>
   <WanSpeedGraph

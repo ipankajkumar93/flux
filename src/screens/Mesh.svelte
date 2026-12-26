@@ -5,7 +5,7 @@
   import LuciMap from '../components/LuciMap.svelte';
   import { plugins } from '../lib/plugins';
 
-  $: meshPlugin = $plugins.find((p) => p.id === 'mesh');
+  let meshPlugin = $derived($plugins.find((p) => p.id === 'mesh'));
 </script>
 
 {#if meshPlugin}
@@ -18,10 +18,10 @@
       <p>{tr('mesh.blanketYourHomeInOne', 'Blanket your home in one Wi-Fi name, with devices roaming smoothly between routers.')}</p>
     </div>
   </div>
-  <div class="panel" style="max-width:720px">
+  <div class="panel u-max-w-720">
     <div class="panel-b">
-      <p style="margin:0 0 6px"><b>{tr('mesh.meshPluginIsNotLoaded', 'Mesh plugin is not loaded.')}</b></p>
-      <p class="hint" style="margin:0">
+      <p class="u-m-0-0-6"><b>{tr('mesh.meshPluginIsNotLoaded', 'Mesh plugin is not loaded.')}</b></p>
+      <p class="hint u-m-0">
         {tr('common.install', 'Install')} <span class="mono">{tr('mesh.fluxMesh', 'flux-mesh')}</span> {tr('mesh.onYourRouterAndRefresh', 'on your router and refresh to configure multi-router Wi-Fi mesh.')}
       </p>
     </div>

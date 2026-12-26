@@ -87,7 +87,7 @@
   }
 </script>
 
-<div class="panel" style="max-width:820px">
+<div class="panel u-max-w-820">
   <div class="panel-b">
     <div class="form-row">
       <div class="lbl">
@@ -197,7 +197,7 @@
         </div>
       </div>
       {#if poolCrossesBlock}
-        <div class="top-banner banner-warn" role="note" style="margin:0 0 12px">
+        <div class="top-banner banner-warn u-m-0-0-12" role="note">
           {tr('lanIpTab.thisAddressPoolSpansMore', 'This address pool spans more than one block of 256 addresses ({v}), so it is kept as it is here. Change it in LuCI (Network → Interfaces → LAN → DHCP Server).', { v: formatDhcpPoolRange(
             cfg.ipaddr,
             cfg.netmask,

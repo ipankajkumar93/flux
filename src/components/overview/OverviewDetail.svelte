@@ -74,27 +74,27 @@
   <div class="panel-h">
     <h2>{title}</h2>
     {#if selected === 'router' || selected === 'internet'}
-      <span class="statechip {wan?.up ? 'st-ok' : 'st-paused'}" style="margin-left:auto">
+      <span class="statechip {wan?.up ? 'st-ok' : 'st-paused'} u-ml-auto">
         {wan?.up ? tr('common.connected', 'Connected') : tr('common.disconnected', 'Disconnected')}
       </span>
     {:else if selBeacon}
-      <span class="statechip {selBeacon.mode === 'monitor' ? 'st-sched' : 'st-ok'}" style="margin-left:auto">
+      <span class="statechip {selBeacon.mode === 'monitor' ? 'st-sched' : 'st-ok'} u-ml-auto">
         {selBeacon.mode === 'monitor' ? tr('common.monitoredAp', 'Monitored AP') : tr('common.adoptedAp', 'Adopted AP')}
       </span>
     {:else if selClient}
-      <span class="statechip st-ok" style="margin-left:auto">{tr('common.online', 'Online')}</span>
+      <span class="statechip st-ok u-ml-auto">{tr('common.online', 'Online')}</span>
     {/if}
   </div>
   <div class="panel-b">
     {#if selected === 'router'}
       <div class="big">
         <div class="devicon"><Icon name="d-router" size={24} /></div>
-        <div style="min-width:0">
+        <div class="u-min-w-0">
           <b>{board?.model ?? tr('common.router', 'Router')}</b>
           <div class="m mono">{board?.hostname ?? tr('overviewDetail.openwrt', 'openwrt')}</div>
         </div>
       </div>
-      <div class="ro-box" style="width:100%">
+      <div class="ro-box u-w-100p">
         <div class="ro-row">
           <span class="ro-tag">{tr('common.firmware', 'Firmware')}</span><span class="ro-val mono fw-ellipsis" title={board?.firmware ?? ''}>
             {board?.firmware ?? '—'}
@@ -132,7 +132,7 @@
         </div>
       </div>
       {#if diag && clients.length && clients.every((c) => c.band === '?')}
-        <div class="hint" style="margin-top:10px">{tr('overviewDetail.wiFiStatusUnavailable', 'Wi-Fi status unavailable: {diag}', { diag })}</div>
+        <div class="hint u-mt-10">{tr('overviewDetail.wiFiStatusUnavailable', 'Wi-Fi status unavailable: {diag}', { diag })}</div>
       {/if}
     {:else if selected === 'internet'}
       <div class="big">
@@ -142,7 +142,7 @@
           <div class="m">{wan?.proto || tr('common.wan', 'wan')}</div>
         </div>
       </div>
-      <div class="ro-box" style="width:100%">
+      <div class="ro-box u-w-100p">
         {#if isPrivateIp(wan?.ipv4)}
           <div class="ro-row">
             <span class="ro-tag">{tr('overviewDetail.publicIp', 'Public IP')}</span>
@@ -186,11 +186,11 @@
         </div>
       </div>
       {#if isPrivateIp(wan?.ipv4)}
-        <div class="hint" style="margin-top:10px">
+        <div class="hint u-mt-10">
           {tr('overviewDetail.yourIspPutsThisRouter', 'Your ISP puts this router behind carrier-grade NAT. Port forwarding and DMZ cannot be reached from outside; Tailscale or outbound WireGuard still work.')}
         </div>
       {/if}
-      <div style="margin-top:12px">
+      <div class="u-mt-12">
         <button class="btn sm" type="button" onclick={() => go('speedlog')}>{tr('overviewDetail.speedUptime', 'Speed & Uptime ›')}</button>
       </div>
     {:else if selClient}
@@ -203,7 +203,7 @@
           <div class="m mono">{selClient.mac}</div>
         </div>
       </div>
-      <div class="ro-box" style="width:100%">
+      <div class="ro-box u-w-100p">
         <div class="ro-row">
           <span class="ro-tag">{tr('common.apNode', 'AP / Node')}</span><span class="ro-val">{ap?.apName || gatewayApLabel}</span>
         </div>
@@ -224,15 +224,14 @@
         {#if badges.length}
           <div class="ro-row">
             <span class="ro-tag">{tr('overviewDetail.controls', 'Controls')}</span>
-            <span class="ro-val" style="display:flex;gap:5px;flex-wrap:wrap">
+            <span class="ro-val u-flex u-gap-5 u-flex-wrap">
               {#each badges as b (b.text)}<span class="statechip {b.cls}" title={b.title}>{b.text}</span>{/each}
             </span>
           </div>
         {/if}
       </div>
       <button
-        class="btn primary"
-        style="width:100%;justify-content:center;margin-top:12px"
+        class="btn primary u-w-100p u-justify-center u-mt-12"
         onclick={() => selClient && inspectedDeviceMac.set(selClient.mac)}
       >
         {tr('overviewDetail.manageDevice', 'Manage device')}

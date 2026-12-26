@@ -3,19 +3,22 @@
   import { onMount, onDestroy, tick } from 'svelte';
   import Icon from './Icon.svelte';
   import { login, UbusError } from '../lib/ubus';
-  import { theme, toggleTheme } from '../lib/stores';
+  import { get } from 'svelte/store';
+  import { signInNotice, theme, toggleTheme } from '../lib/stores';
+  import { httpsUrl, isPlainHttp } from '../lib/plainHttp';
   import { clearLoginBackoff, readBackoff, recordLoginFailure, remainingSeconds } from '../lib/loginBackoff';
 
   const version = __APP_VERSION__;
+  const plainHttp = isPlainHttp();
 
-  let username = 'root';
-  let password = '';
-  let error = '';
-  let busy = false;
-  let showPw = false;
-  let pwEl: HTMLInputElement | undefined;
-  let formEl: HTMLFormElement | undefined;
-  let waitSec = 0;
+  let username = $state('root');
+  let password = $state('');
+  let error = $state(get(signInNotice));
+  let busy = $state(false);
+  let showPw = $state(false);
+  let pwEl = $state<HTMLInputElement>();
+  let formEl = $state<HTMLFormElement>();
+  let waitSec = $state(0);
   let waitTimer: ReturnType<typeof setInterval> | null = null;
 
   function stopWaitTimer() {
@@ -70,7 +73,7 @@
     if (e.key !== 'Enter' || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     const t = e.target as HTMLElement | null;
     if (!t) return;
-    // Native <form on:submit> already handles Enter inside text/password inputs and submit buttons.
+    // Native <form onsubmit> already handles Enter inside text/password inputs and submit buttons.
     if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.tagName === 'A') return;
     // Allow Enter to submit from empty body/wrapper or the password-visibility toggle,
     // without hijacking unrelated buttons like the theme toggle.
@@ -144,13 +147,13 @@
     <button
       class="auth-theme"
       type="button"
-      on:click={toggleTheme}
+      onclick={toggleTheme}
       aria-label={$theme === 'dark' ? tr('login.switchToLightTheme', 'Switch to light theme') : tr('login.switchToDarkTheme', 'Switch to dark theme')}
     >
       <Icon name={$theme === 'dark' ? 'i-sun' : 'i-moon'} size={17} />
     </button>
 
-    <form bind:this={formEl} class="auth-card" on:submit|preventDefault={submit} novalidate>
+    <form bind:this={formEl} class="auth-card" onsubmit={submit} novalidate>
       <div class="auth-card-head">
         <span class="logo logo-lg"><Icon name="i-flux" size={34} /></span>
         <div class="auth-mobile-brand">{tr('login.fluxOpenwrtUi', 'Flux · OpenWrt UI')}</div>
@@ -208,7 +211,7 @@
         <button
           class="field-btn"
           type="button"
-          on:click={toggleShowPw}
+          onclick={toggleShowPw}
           aria-label={showPw ? tr('login.hidePassword', 'Hide password') : tr('login.showPassword', 'Show password')}
           aria-pressed={showPw}
           tabindex="-1"
@@ -227,6 +230,15 @@
         {/if}
       </button>
 
+      {#if plainHttp}
+        <p class="auth-http">
+          <Icon name="i-warn" size={16} />
+          <span>
+            {tr('login.notEncrypted', 'This page is not encrypted: others on this network could read your password.')}
+            <a href={httpsUrl()}>{tr('login.openHttps', 'Try HTTPS')}</a>
+          </span>
+        </p>
+      {/if}
       <p class="auth-foot">{tr('common.press', 'Press')} <kbd>{tr('login.enter', 'Enter')}</kbd> {tr('login.toSignInFlux', 'to sign in · Flux {version}', { version })}</p>
     </form>
   </main>

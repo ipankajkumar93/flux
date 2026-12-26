@@ -177,22 +177,22 @@
 </div>
 
 {#if wanClash}
-  <div class="caution" style="max-width:720px;margin-bottom:16px">
+  <div class="caution u-max-w-720 u-mb-16">
     <span><b>{tr('common.subnetConflict', 'Subnet conflict:')}</b> {wanClash}</span>
   </div>
 {/if}
 
 {#if loading}
   <div class="panel">
-    <div class="panel-b" style="display:grid;gap:12px">
-      <div class="skel" style="height:40px"></div>
-      <div class="skel" style="height:140px"></div>
+    <div class="panel-b u-grid u-gap-12">
+      <div class="skel u-h-40"></div>
+      <div class="skel u-h-140"></div>
     </div>
   </div>
 {:else if error || !cfg}
   <div class="panel">
-    <div class="panel-b" style="text-align:center;padding:40px">
-      <p style="color:var(--crit-text);margin:0 0 14px">{error}</p>
+    <div class="panel-b u-text-center u-p-40">
+      <p class="u-c-crit-text u-m-0-0-14">{error}</p>
       <button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button>
     </div>
   </div>
@@ -212,12 +212,12 @@
   />
 
   {#if cfg.wanDisabled}
-    <div class="panel" style="max-width:720px">
+    <div class="panel u-max-w-720">
       <div class="panel-b">
-        <p style="margin:0 0 8px">
+        <p class="u-m-0-0-8">
           <b>{tr('wan.theWanPortIsTurned', 'The WAN port is turned off on this router.')}</b> {tr('wan.itWorksAsAnAccess', 'It works as an access point and gets its internet through the LAN{v}.', { v: live?.gateway ? ` from ${live.gateway}` : '' })}
         </p>
-        <p class="hint" style="margin:0">
+        <p class="hint u-m-0">
           {tr('wan.toUseThisRouterS', 'To use this router\'s own internet connection again, change it back to Router mode in')} <button
             type="button"
             class="link-btn"
@@ -247,15 +247,15 @@
     reviewOpen = false;
   }}
 >
-  <div class="ro-box" style="width:100%;margin-bottom:10px">
+  <div class="ro-box u-w-100p u-mb-10">
     {#each reviewRows as d (d.label)}
       <div class="ro-row">
         <span class="ro-tag">{d.label}</span><span class="ro-val mono">{d.before} → {d.after}</span>
       </div>
     {/each}
   </div>
-  {#if reviewWarning}<div class="caution" style="margin-bottom:10px"><span>{reviewWarning}</span></div>{/if}
-  <p class="hint" style="margin:0">
+  {#if reviewWarning}<div class="caution u-mb-10"><span>{reviewWarning}</span></div>{/if}
+  <p class="hint u-m-0">
     {tr('wan.theInternetConnectionRestartsIf', 'The internet connection restarts. If the router becomes unreachable, it restores the previous settings automatically.')}
   </p>
 </Modal>

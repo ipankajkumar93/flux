@@ -30,7 +30,7 @@
   const actions: Cmd[] = [
     { label: 'Toggle dark / light theme', searchText: 'toggle dark light theme appearance', icon: 'i-moon', tone: 'violet', cat: 'Action', run: toggleTheme }
   ];
-  $: pluginPages = $plugins
+  let pluginPages = $derived($plugins
     .filter((p) => !QUICK_PAGES.some((qp) => qp.id === p.id))
     .map((p): Cmd => ({
       label: p.title,
@@ -39,8 +39,8 @@
       tone: 'violet',
       cat: 'Plugin',
       run: () => go(p.id)
-    }));
-  $: pluginCmds = $plugins.flatMap((p) => (p.commands ?? []).map((c): Cmd => ({
+    })));
+  let pluginCmds = $derived($plugins.flatMap((p) => (p.commands ?? []).map((c): Cmd => ({
     label: c.label,
     sub: p.title,
     searchText: `${c.label} ${p.title} plugin`,
@@ -48,15 +48,17 @@
     tone: 'violet',
     cat: 'Plugin',
     run: c.run
-  })));
-  $: all = [...pages, ...actions, ...pluginPages, ...pluginCmds] as Cmd[];
+  }))));
+  let all = $derived([...pages, ...actions, ...pluginPages, ...pluginCmds] as Cmd[]);
 
-  let q = '';
-  let active = 0;
-  let input: HTMLInputElement | undefined;
+  let q = $state('');
+  let active = $state(0);
+  let input = $state<HTMLInputElement>();
 
-  $: filtered = all.filter((c) => matchesQuery(c.searchText, q));
-  $: if (active >= filtered.length) active = 0;
+  let filtered = $derived(all.filter((c) => matchesQuery(c.searchText, q)));
+  $effect.pre(() => {
+    if (active >= filtered.length) active = 0;
+  });
 
   function run(c: Cmd) {
     paletteOpen.set(false);
@@ -64,7 +66,9 @@
   }
 
   // No navigation or commands while a change is waiting for Keep/Revert (see ConfirmApply).
-  $: if ($confirmState.active && $paletteOpen) paletteOpen.set(false);
+  $effect.pre(() => {
+    if ($confirmState.active && $paletteOpen) paletteOpen.set(false);
+  });
 
   function onKey(e: KeyboardEvent) {
     if ($confirmState.active) return;
@@ -85,18 +89,20 @@
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  $: if ($paletteOpen) {
-    q = '';
-    active = 0;
-    setTimeout(() => input?.focus(), 20);
-  }
+  $effect.pre(() => {
+    if ($paletteOpen) {
+      q = '';
+      active = 0;
+      setTimeout(() => input?.focus(), 20);
+    }
+  });
 </script>
 
 {#if $paletteOpen}
   <div
     class="overlay top"
     role="presentation"
-    on:click={(e) => { if (e.target === e.currentTarget) paletteOpen.set(false); }}
+    onclick={(e) => { if (e.target === e.currentTarget) paletteOpen.set(false); }}
   >
     <div class="cmdbox" role="dialog" aria-modal="true" aria-label={tr('commandPalette.searchFlux', 'Search Flux')} use:dialogFocus>
       <div class="cmd-in">
@@ -107,7 +113,7 @@
         {#if filtered.length}
           {#each filtered as c, i (i)}
             <button type="button" class="cmd-item" class:active={i === active} aria-current={i === active}
-              on:click={() => run(c)} on:mousemove={() => (active = i)}>
+              onclick={() => run(c)} onmousemove={() => (active = i)}>
               <span class="ci tone-{c.tone}" aria-hidden="true"><Icon name={c.icon} size={16} /></span>
               <span class="ct"><b>{c.label}</b>{#if c.sub}<small class="csub">{c.sub}</small>{/if}</span>
               <span class="cat">{c.cat}</span>

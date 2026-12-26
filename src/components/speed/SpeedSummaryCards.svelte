@@ -16,8 +16,8 @@
   const latestSpeed = $derived(snap.results[0] ?? null);
 </script>
 
-<div class="home-cards" style="grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));margin-bottom:18px">
-  <div class="hcard" style="cursor:default">
+<div class="home-cards u-cols-repeat-auto-fit-minmax-min-260-100p-1fr u-mb-18">
+  <div class="hcard u-cursor-default">
     <div class="hcard-top">
       <div class="hcard-id">
         <span class="hcard-ic {online ? 'tone-good' : 'tone-crit'}"><Icon name="i-wan" size={18} /></span>
@@ -33,7 +33,7 @@
           {summary.availabilityPct != null ? `${summary.availabilityPct.toFixed(2)}%` : '100%'}
         </span>
       </div>
-      <div class="hcard-sub" style="margin-top:4px">
+      <div class="hcard-sub u-mt-4">
         {tr('speedSummaryCards.outageLogged', '{outageCount} outage{v} logged', { outageCount: summary.outageCount, v: summary.outageCount === 1 ? '' : 's' })}
       </div>
     </div>
@@ -46,13 +46,13 @@
     </div>
   </div>
 
-  <div class="hcard" style="cursor:default">
+  <div class="hcard u-cursor-default">
     <div class="hcard-top">
       <div class="hcard-id">
         <span class="hcard-ic tone-violet"><Icon name="i-qos" size={18} /></span>
         <span class="hcard-title">{tr('speedSummaryCards.latestSpeedTest', 'Latest Speed Test')}</span>
       </div>
-      <span class="chip mono" style="margin:0">
+      <span class="chip mono u-m-0">
         {latestSpeed ? latestSpeed.backend : (snap.preferredBackend ?? tr('speedSummaryCards.noTool', 'no tool'))}
       </span>
     </div>

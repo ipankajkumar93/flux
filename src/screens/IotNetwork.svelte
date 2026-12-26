@@ -163,12 +163,12 @@
 
 {#if loading}
   <div class="panel">
-    <div class="panel-b" style="display:grid;gap:12px"><div class="skel" style="height:140px"></div></div>
+    <div class="panel-b u-grid u-gap-12"><div class="skel u-h-140"></div></div>
   </div>
 {:else if error}
   <div class="panel">
-    <div class="panel-b" style="text-align:center;padding:40px">
-      <p style="color:var(--crit-text);margin:0 0 14px">{error}</p>
+    <div class="panel-b u-text-center u-p-40">
+      <p class="u-c-crit-text u-m-0-0-14">{error}</p>
       <button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button>
     </div>
   </div>
@@ -208,7 +208,7 @@
   </div>
 
   {#if hasMissing5gRadio && !$session.readOnly}
-    <div style="max-width:720px;margin-top:12px">
+    <div class="u-max-w-720 u-mt-12">
       <button class="btn sm" type="button" disabled={busy} onclick={enableMissing5g}>
         {tr('iotNetwork.addOptional5GhzIot', '+ Add optional 5 GHz IoT radio')}
       </button>
@@ -232,12 +232,12 @@
   }}
 >
   {#if qrNet}
-    <div style="display:grid;justify-items:center;gap:12px;padding:6px 0 10px">
+    <div class="u-grid u-justify-items-center u-gap-12 u-p-6-0-10">
       <QrCode
         value={wifiQrPayload(qrNet.ssid, qrNet.key, qrNet.encryption)}
         label={`IoT Wi-Fi QR code for ${qrNet.ssid}`}
       />
-      <div class="mono" style="font-size:13px;font-weight:700">{qrNet.ssid}</div>
+      <div class="mono u-fs-13 u-fw-700">{qrNet.ssid}</div>
       <div class="hint">{tr('iotNetwork.scanToConnectAPhone', 'Scan to connect a phone or setup app to your {bandLabel} IoT Wi-Fi.', { bandLabel: qrNet.bandLabel })}</div>
     </div>
   {/if}
@@ -254,11 +254,11 @@
     removeOpen = false;
   }}
 >
-  <p style="margin:0 0 10px">
+  <p class="u-m-0-0-10">
     {tr('iotNetwork.smartDevicesOnTheIot', 'Smart devices on the IoT Wi-Fi are disconnected and the IoT Wi-Fi names stop broadcasting.')}
   </p>
-  <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px">
-    <input type="checkbox" bind:checked={removeAll} style="margin-top:2px" />
+  <label class="u-flex u-gap-8 u-items-flex-start u-fs-13">
+    <input type="checkbox" bind:checked={removeAll} class="u-mt-2" />
     <span>
       {tr('iotNetwork.alsoDeleteTheIotIp', 'Also delete the IoT IP range, DHCP and firewall rules ({v}/{v2}). Leave this off to keep them for later.', { v: policy.subnetIp || 'iot', v2: maskToPrefix(policy.netmask) })}
     </span>

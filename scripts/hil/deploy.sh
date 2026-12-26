@@ -37,12 +37,21 @@ openwrt/files/usr/libexec/flux/ap-revive.uc /usr/libexec/flux/ap-revive.uc 755
 openwrt/files/usr/libexec/flux/tz-watch /usr/libexec/flux/tz-watch 755
 openwrt/files/usr/libexec/flux/heal /usr/libexec/flux/heal 755
 openwrt/files/usr/libexec/flux/notify /usr/libexec/flux/notify 755
+openwrt/files/usr/libexec/flux/usage-save /usr/libexec/flux/usage-save 755
+openwrt/files/usr/libexec/flux/run /usr/libexec/flux/run 755
+openwrt/files/usr/libexec/flux/auto-channel.uc /usr/libexec/flux/auto-channel.uc 755
+openwrt/files/etc/init.d/flux-usage /etc/init.d/flux-usage 755
 openwrt/files/usr/share/flux/fw-include.sh /usr/share/flux/fw-include.sh 755
 openwrt/files/usr/share/flux/heal-trigger /usr/share/flux/heal-trigger 755
 openwrt/files/lib/upgrade/flux.sh /lib/upgrade/flux.sh 644
 openwrt/files/lib/upgrade/keep.d/flux /lib/upgrade/keep.d/flux 644
 openwrt/files-mesh/usr/libexec/rpcd/flux.mesh /usr/libexec/rpcd/flux.mesh 755
 openwrt/files-mesh/usr/libexec/rpcd/flux.ap /usr/libexec/rpcd/flux.ap 755
+openwrt/files-mesh/usr/libexec/flux/mesh-guard /usr/libexec/flux/mesh-guard 755
+openwrt/files-mesh/etc/hotplug.d/iface/98-flux-mesh-guard /etc/hotplug.d/iface/98-flux-mesh-guard 755
+openwrt/files-mesh/usr/libexec/flux/backhaul.uc /usr/libexec/flux/backhaul.uc 755
+openwrt/files-mesh/usr/libexec/flux/backhaul-rules.uc /usr/libexec/flux/backhaul-rules.uc 644
+openwrt/files-mesh/etc/init.d/flux-backhaul /etc/init.d/flux-backhaul 755
 openwrt/files-mesh/usr/share/rpcd/acl.d/flux-mesh-public.json /usr/share/rpcd/acl.d/flux-mesh-public.json 644
 EOF
 mkdir -p "$STAGE/pkg/www.flux" "$STAGE/pkg/files"
@@ -76,6 +85,9 @@ for ip in "$@"; do
     rm -rf /www/flux.hil-new /www/flux.hil-old
     cp -a www.flux /www/flux.hil-new
     mv /www/flux /www/flux.hil-old && mv /www/flux.hil-new /www/flux && rm -rf /www/flux.hil-old
+    /etc/init.d/flux-usage enabled || /etc/init.d/flux-usage enable # what the package postinst does
+    # start registers it with procd, so it reacts when its networks are added (nothing runs before that)
+    /etc/init.d/flux-backhaul enable; /etc/init.d/flux-backhaul start
     [ "$reload" = 1 ] && /etc/init.d/rpcd reload && echo "  rpcd reloaded"
     cd / && rm -rf /tmp/flux-hil; sync'
   GOT=$($SSH "root@$ip" 'md5sum /www/flux/index.html' | cut -d' ' -f1)

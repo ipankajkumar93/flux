@@ -1,18 +1,41 @@
 <script lang="ts">
-  import { onMount, onDestroy } from 'svelte';
+  import { mount, onMount, onDestroy, unmount, untrack } from 'svelte';
   import { makeApi } from '../lib/pluginApi';
   import type { FluxPlugin } from '../lib/plugins';
 
-  export let plugin: FluxPlugin;
+  interface Props {
+    plugin: FluxPlugin;
+  }
 
-  let container: HTMLElement;
+  let { plugin }: Props = $props();
+
+  let container = $state<HTMLElement>();
   let cleanup: void | (() => void);
   let mountedId = '';
-  const api = makeApi();
+  /** Flux's own card on the Mesh page: loaded when first shown, then the same one moves along. */
+  let cardEl: HTMLElement | null = null;
+  let card: Record<string, unknown> | null = null;
+  function placeBackhaul(slot: HTMLElement) {
+    if (!cardEl) {
+      const el = (cardEl = document.createElement('div'));
+      import('./mesh/BackhaulPanel.svelte')
+        .then((m) => {
+          if (cardEl === el) card = mount(m.default, { target: el });
+        })
+        .catch((e) => console.warn('[flux] backhaul card did not load:', e));
+    }
+    slot.appendChild(cardEl);
+  }
+  function dropCards() {
+    if (card) void unmount(card);
+    card = cardEl = null;
+  }
+  const api = makeApi({ placeBackhaul });
 
   function remount(p: FluxPlugin) {
     if (!container || mountedId === p.id) return;
     if (typeof cleanup === 'function') { try { cleanup(); } catch { /* ignore */ } }
+    dropCards();
     // eslint-disable-next-line svelte/no-dom-manipulating -- mount point: Svelte renders this div empty, the plugin owns its children
     container.innerHTML = '';
     mountedId = p.id;
@@ -27,8 +50,14 @@
   }
 
   onMount(() => remount(plugin));
-  onDestroy(() => { if (typeof cleanup === 'function') { try { cleanup(); } catch { /* ignore */ } } });
-  $: if (container && plugin) remount(plugin);
+  onDestroy(() => {
+    if (typeof cleanup === 'function') { try { cleanup(); } catch { /* ignore */ } }
+    dropCards();
+  });
+  $effect.pre(() => {
+    const p = plugin;
+    if (container && p) untrack(() => remount(p));
+  });
 </script>
 
 <div bind:this={container}></div>

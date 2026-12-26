@@ -11,13 +11,13 @@
   import Icon from '../components/Icon.svelte';
   import LuciMap from '../components/LuciMap.svelte';
 
-  let features: Feature[] = [];
-  let allow = '';
-  let block = '';
+  let features = $state<Feature[]>([]);
+  let allow = $state('');
+  let block = $state('');
   let listsOrig = '';
-  let loading = true;
-  let error = '';
-  let busy = false;
+  let loading = $state(true);
+  let error = $state('');
+  let busy = $state(false);
 
   async function load() {
     loading = true;
@@ -35,7 +35,7 @@
   }
   onMount(load);
 
-  $: hasAdblock = features.some((f) => f.id === 'adblock' && f.installed);
+  let hasAdblock = $derived(features.some((f) => f.id === 'adblock' && f.installed));
 
   async function toggle(f: Feature, on: boolean) {
     if (!f.installed) return;
@@ -77,11 +77,11 @@
 <div class="page-head"><div><div class="breadcrumb">{$pageMeta.crumb}</div><h1>{$pageMeta.title}</h1><p>{tr('networkProtection.networkWideAdBlockingMalicious', 'Network-wide ad blocking, malicious IP protection, and custom domain allow/block lists.')}</p></div></div>
 
 {#if loading}
-  <div class="panel"><div class="panel-b" style="display:grid;gap:12px"><div class="skel" style="height:90px"></div></div></div>
+  <div class="panel"><div class="panel-b u-grid u-gap-12"><div class="skel u-h-90"></div></div></div>
 {:else if error}
-  <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit-text);margin:0 0 14px">{error}</p><button class="btn primary" on:click={load}>{tr('common.retry', 'Retry')}</button></div></div>
+  <div class="panel"><div class="panel-b u-text-center u-p-40"><p class="u-c-crit-text u-m-0-0-14">{error}</p><button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button></div></div>
 {:else}
-  <div class="cardgrid" style="margin-bottom:18px">
+  <div class="cardgrid u-mb-18">
     {#each features as f, ki (ki)}
       <div class="gcard" class:off={!f.enabled || !f.installed}>
         <div class="gc-top"><b>{f.label}</b>
@@ -92,9 +92,9 @@
               <span class="statechip st-sched">{tr('common.notInstalled', 'Not installed')}</span>
             {/if}
           {:else if f.installed}
-            <div style="display:flex;align-items:center;gap:8px">
+            <div class="u-flex u-items-center u-gap-8">
               <span class="statechip {f.enabled ? 'st-ok' : 'st-paused'}">{f.enabled ? tr('common.active', 'Active') : tr('common.off', 'Off')}</span>
-              <label class="toggle"><input type="checkbox" aria-label={f.label} checked={f.enabled} on:change={(e) => toggle(f, e.currentTarget.checked)} disabled={busy || $session.readOnly} /><span class="track"></span><span class="knob"></span></label>
+              <label class="toggle"><input type="checkbox" aria-label={f.label} checked={f.enabled} onchange={(e) => toggle(f, e.currentTarget.checked)} disabled={busy || $session.readOnly} /><span class="track"></span><span class="knob"></span></label>
             </div>
           {:else}
             <span class="statechip st-sched">{tr('common.notInstalled', 'Not installed')}</span>
@@ -102,23 +102,23 @@
         </div>
         <div class="hint">{f.desc}</div>
         {#if !f.installed}
-          <div class="gc-meta"><button class="btn sm" on:click={() => go('software')}>{tr('networkProtection.install', 'Install {pkg} ›', { pkg: f.pkg })}</button></div>
+          <div class="gc-meta"><button class="btn sm" onclick={() => go('software')}>{tr('networkProtection.install', 'Install {pkg} ›', { pkg: f.pkg })}</button></div>
         {:else if (f.id === 'adblock' || f.id === 'banip') && f.enabled && !$session.readOnly}
-          <div class="gc-meta"><button class="btn sm" on:click={() => reload(f.id as 'adblock' | 'banip')} disabled={busy}><Icon name="i-refresh" size={14} /> {tr('networkProtection.refreshLists', 'Refresh lists')}</button></div>
+          <div class="gc-meta"><button class="btn sm" onclick={() => reload(f.id as 'adblock' | 'banip')} disabled={busy}><Icon name="i-refresh" size={14} /> {tr('networkProtection.refreshLists', 'Refresh lists')}</button></div>
         {/if}
       </div>
     {/each}
   </div>
 
   {#if hasAdblock && !$session.readOnly}
-    <div class="panel" style="max-width:780px">
+    <div class="panel u-max-w-780">
       <div class="panel-h"><h2>{tr('networkProtection.customDomainAllowlistBlocklist', 'Custom Domain Allowlist & Blocklist')}</h2><span class="sub">{tr('networkProtection.adblock', 'adblock')}</span></div>
       <div class="panel-b">
-        <div class="form-row" style="align-items:flex-start"><div class="lbl">{tr('networkProtection.alwaysAllowDomains', 'Always allow domains')}<small>{tr('networkProtection.oneDomainPerLineFixes', 'One domain per line (fixes broken sites)')}</small></div>
-          <div class="ctl" style="flex:1"><textarea rows="3" bind:value={allow} placeholder="analytics.example.com"></textarea></div></div>
-        <div class="form-row" style="align-items:flex-start;border:0"><div class="lbl">{tr('networkProtection.alwaysBlockDomains', 'Always block domains')}<small>{tr('networkProtection.oneDomainPerLine', 'One domain per line')}</small></div>
-          <div class="ctl" style="flex:1"><textarea rows="3" bind:value={block} placeholder="ads.example.com"></textarea></div></div>
-        <div class="form-actions"><button class="btn primary" on:click={saveLists} disabled={busy}>{tr('networkProtection.saveDomainLists', 'Save domain lists')}</button></div>
+        <div class="form-row u-items-flex-start"><div class="lbl">{tr('networkProtection.alwaysAllowDomains', 'Always allow domains')}<small>{tr('networkProtection.oneDomainPerLineFixes', 'One domain per line (fixes broken sites)')}</small></div>
+          <div class="ctl u-flex-1"><textarea rows="3" bind:value={allow} placeholder="analytics.example.com"></textarea></div></div>
+        <div class="form-row u-items-flex-start u-border-0"><div class="lbl">{tr('networkProtection.alwaysBlockDomains', 'Always block domains')}<small>{tr('networkProtection.oneDomainPerLine', 'One domain per line')}</small></div>
+          <div class="ctl u-flex-1"><textarea rows="3" bind:value={block} placeholder="ads.example.com"></textarea></div></div>
+        <div class="form-actions"><button class="btn primary" onclick={saveLists} disabled={busy}>{tr('networkProtection.saveDomainLists', 'Save domain lists')}</button></div>
       </div>
     </div>
   {/if}

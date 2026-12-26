@@ -9,6 +9,7 @@
   import SpeedSummaryCards from '../components/speed/SpeedSummaryCards.svelte';
   import SpeedEngineControls from '../components/speed/SpeedEngineControls.svelte';
   import SpeedChart from '../components/speed/SpeedChart.svelte';
+  import SpeedTestNotice from '../components/speed/SpeedTestNotice.svelte';
   import SpeedResults from '../components/speed/SpeedResults.svelte';
   import DowntimeLog from '../components/speed/DowntimeLog.svelte';
   import MonitorSettings from '../components/speed/MonitorSettings.svelte';
@@ -32,12 +33,14 @@
     effectiveEngine,
     hasAnySpeedTool,
     probeMessage,
+    SPEED_LUCI_ROWS,
     speedPreflight,
     speedText,
     toolsLabel,
     type SpeedCronOn
   } from '../lib/speedUptimeView';
-  import { go, session } from '../lib/stores';
+  import { session } from '../lib/stores';
+  import { downloadText } from '../lib/download';
   import { toast } from '../lib/toast';
   import { registerUnsavedGuard } from '../lib/unsaved';
 
@@ -118,15 +121,7 @@
   const engine = $derived(effectiveEngine(cfg.speedBackend, snap));
   const dnsWarn = $derived(dnsServerWarn(engine, cfg.iperfServer));
 
-  function downloadCsv(filename: string, content: string) {
-    const blob = new Blob([content], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
-  }
+  const downloadCsv = (filename: string, content: string) => downloadText(filename, content, 'text/csv');
 
   async function triggerSpeedTest(overrideBackend?: SpeedBackend, overrideServer?: string) {
     if (!snap || speedBusy) return;
@@ -226,7 +221,7 @@
     <h1>{$pageMeta.title}</h1>
     <p>{tr('speedUptime.logInternetConnectionDropsAnd', 'Log internet connection drops and measure ISP download, upload, and bufferbloat latency.')}</p>
   </div>
-  <div style="display:flex;gap:8px;flex-wrap:wrap">
+  <div class="u-flex u-gap-8 u-flex-wrap">
     {#if snap?.available && !$session.readOnly}
       <button class="btn" type="button" onclick={triggerProbe} disabled={probeBusy}>
         {probeBusy ? tr('common.checking', 'Checking…') : tr('speedUptime.checkConnectivity', 'Check connectivity')}
@@ -240,29 +235,29 @@
 
 {#if loading}
   <div class="panel">
-    <div class="panel-b" style="display:grid;gap:12px">
-      <div class="skel" style="height:110px"></div>
-      <div class="skel" style="height:160px"></div>
+    <div class="panel-b u-grid u-gap-12">
+      <div class="skel u-h-110"></div>
+      <div class="skel u-h-160"></div>
     </div>
   </div>
 {:else if error || !snap}
   <div class="panel">
-    <div class="panel-b" style="text-align:center;padding:40px">
-      <p style="color:var(--crit-text);margin:0 0 14px">{error}</p>
+    <div class="panel-b u-text-center u-p-40">
+      <p class="u-c-crit-text u-m-0-0-14">{error}</p>
       <button class="btn primary" onclick={() => load()}>{tr('common.retry', 'Retry')}</button>
     </div>
   </div>
 {:else if !snap.available}
-  <div class="panel" style="max-width:740px">
+  <div class="panel u-max-w-740">
     <div class="panel-h">
       <h2>{tr('speedUptime.monitorHelperUnavailable', 'Monitor helper unavailable')}</h2>
       <span class="statechip st-sched">{tr('common.notInstalled', 'Not installed')}</span>
     </div>
     <div class="panel-b">
-      <p style="margin:0 0 8px">
+      <p class="u-m-0-0-8">
         {tr('speedUptime.the', 'The')} <span class="mono">flux.monitor</span> {tr('speedUptime.rpcdServiceWasNotDetected', 'rpcd service was not detected on this router.')}
       </p>
-      <p class="hint" style="margin:0">
+      <p class="hint u-m-0">
         {tr('speedUptime.upgradeThe', 'Upgrade the')} <span class="mono">{tr('speedUptime.flux', 'flux')}</span> {tr('speedUptime.packageToIncludeTheOpenwrt', 'package to include the OpenWrt')} <span class="mono">{tr('speedUptime.99FluxWan', '99-flux-wan')}</span> {tr('speedUptime.hotplugLoggerAndSpeedTest', 'hotplug logger and speed-test helper.')}
       </p>
     </div>
@@ -271,14 +266,14 @@
   <SpeedSummaryCards {snap} {summary} {lastProbeMsg} />
 
   <!-- Speed Test & Trend Panel -->
-  <div class="panel" style="margin-bottom:18px">
+  <div class="panel u-mb-18">
     <div class="panel-h">
       <h2>
         {tr('speedUptime.speedTestHistory', 'Speed Test & History')} <Help
           text={tr('speedUptime.supportsBuiltInHttpsSpeed', 'Supports built-in HTTPS (speed.cloudflare.com via uclient-fetch/curl), speedtest-netperf (bufferbloat latency), or iperf3. Note: low-power router CPUs may cap below full gigabit ISP speeds.')}
         />
       </h2>
-      <div style="display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap">
+      <div class="u-flex u-items-center u-gap-8 u-ml-auto u-flex-wrap">
         <span class="statechip {hasTool ? 'st-ok' : 'st-sched'}">
           {toolsLabel(snap.tools)}
         </span>
@@ -301,32 +296,14 @@
         <SpeedEngineControls bind:cfg {snap} {engine} busy={speedBusy} {dnsWarn} />
       {/if}
 
-      {#if !hasTool}
-        <div class="caution" style="margin-bottom:14px;justify-content:space-between;flex-wrap:wrap;gap:12px">
-          <span>
-            <b>{tr('speedUptime.noSpeedTestToolFound', 'No speed test tool found.')}</b> {tr('common.install', 'Install')} <span class="mono">{tr('speedUptime.curl', 'curl')}</span> {tr('speedUptime.recommendedForCloudflareHttpsTests', '(recommended for Cloudflare HTTPS tests),')}
-            <span class="mono">{tr('speedUptime.speedtestNetperf', 'speedtest-netperf')}</span>{tr('speedUptime.or', ', or')} <span class="mono">{tr('speedUptime.iperf3', 'iperf3')}</span> {tr('speedUptime.fromSoftware', 'from Software.')}
-          </span>
-          <button class="btn sm primary" type="button" onclick={() => go('software')}>{tr('common.openSoftware', 'Open Software ›')}</button>
-        </div>
-      {:else if speedBusy}
-        <div class="ro-box" style="margin-bottom:14px">
-          <div class="ro-row">
-            <span class="ro-tag">{tr('speedUptime.running', 'Running')}</span><span class="ro-val">
-              {speedPhase || tr('speedUptime.measuringDownloadUploadLatency', 'Measuring download, upload & latency…')}
-            </span>
-          </div>
-        </div>
-      {:else if speedError}
-        <div class="caution" style="margin-bottom:14px;justify-content:space-between;flex-wrap:wrap;gap:12px">
-          <span><b>{tr('speedUptime.speedTestFailed', 'Speed test failed:')}</b> {speedError}</span>
-          {#if snap.tools.http}
-            <button class="btn sm primary" type="button" onclick={() => triggerSpeedTest('http', '')}>
-              {tr('speedUptime.runBuiltInHttpsTest', 'Run Built-in HTTPS Test')}
-            </button>
-          {/if}
-        </div>
-      {/if}
+      <SpeedTestNotice
+        {hasTool}
+        busy={speedBusy}
+        phase={speedPhase}
+        error={speedError}
+        httpFallback={snap.tools.http}
+        onRunHttp={() => void triggerSpeedTest('http', '')}
+      />
 
       <SpeedChart results={snap.results} />
     </div>
@@ -343,21 +320,7 @@
 
   <MonitorSettings bind:cfg bind:lastSpeedCron {dirty} busy={saveBusy} onSave={saveSettings} />
 
-  <LuciMap
-    maxWidth="780px"
-    rows={[
-      {
-        what: 'WAN ifup / ifdown downtime events',
-        luci: 'Status → System Log (netifd hotplug)',
-        config: '/etc/hotplug.d/iface/99-flux-wan'
-      },
-      {
-        what: 'Probe & speed-test preferences',
-        luci: 'System → Startup / Scheduled Tasks',
-        config: '/etc/config/flux · /etc/crontabs/root'
-      }
-    ]}
-  />
+  <LuciMap maxWidth="780px" rows={SPEED_LUCI_ROWS} />
 {/if}
 
 <Modal

@@ -45,10 +45,10 @@
 </script>
 
 {#if !pbrInstalled}
-  <div class="panel" style="max-width:780px">
+  <div class="panel u-max-w-780">
     <div class="panel-b">
-      <p style="margin:0 0 8px"><b>{tr('vpnRouting.perDeviceVpnRoutingVpn', 'Per-Device VPN Routing (VPN Director)')}</b></p>
-      <p class="hint" style="margin:0 0 14px">
+      <p class="u-m-0-0-8"><b>{tr('vpnRouting.perDeviceVpnRoutingVpn', 'Per-Device VPN Routing (VPN Director)')}</b></p>
+      <p class="hint u-m-0-0-14">
         {tr('common.installThe', 'Install the')} <span class="mono">{tr('vpnRouting.pbr', 'pbr')}</span> {tr('vpnRouting.packageToChooseWhichDevices', 'package to choose which devices route through a VPN tunnel vs. your direct ISP connection.')}
       </p>
       <button class="btn primary" onclick={() => go('software')}>{tr('vpnRouting.openSoftwareToInstallPbr', 'Open Software to install pbr ›')}</button>
@@ -56,14 +56,14 @@
   </div>
 {:else}
   {#if !pbrEnabled}<PbrOffNotice {pbrUplink} {uplinks} {busy} {onTurnOn} />{/if}
-  <div class="panel" style="max-width:780px">
+  <div class="panel u-max-w-780">
     <div class="panel-h">
       <h2>{tr('vpnRouting.deviceRoutingPolicies', 'Device Routing Policies')}</h2>
       <span class="sub">{tr('vpnRouting.pbr', 'pbr')}</span>
     </div>
     <div class="panel-b">
       {#each policies as p, i (i)}
-        <div class="devrow2" style="cursor:default">
+        <div class="devrow2 u-cursor-default">
           <span class="ic"><Icon name="i-vpn" size={18} /></span>
           <span class="dn"><b>{p.name}</b><small class="mono">{p.srcAddr} → {p.iface}</small></span>
           {#if !$session.readOnly}<button
@@ -75,21 +75,20 @@
         </div>
       {/each}
       {#if !$session.readOnly}
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
-          <select bind:value={pbrSrc} aria-label={tr('vpnRouting.deviceToRoute', 'Device to route')} style="flex:1 1 160px;min-width:0">
+        <div class="u-flex u-gap-8 u-flex-wrap u-mt-12">
+          <select bind:value={pbrSrc} aria-label={tr('vpnRouting.deviceToRoute', 'Device to route')} class="u-flex-1-1-160 u-min-w-0">
             <option value="">{tr('vpnRouting.chooseDevice', 'Choose device…')}</option>{#each clients as c, i (i)}<option value={c.ip}>
                 {c.name} ({c.ip})
               </option>{/each}
           </select>
           <input
             type="text"
-            class="mono"
+            class="mono u-flex-1-1-140 u-min-w-0"
             bind:value={pbrSrc}
             aria-label={tr('vpnRouting.deviceIpAddress', 'Device IP address')}
             placeholder={tr('vpnRouting.orIp1921681', 'or IP (192.168.1.50)')}
-            style="flex:1 1 140px;min-width:0"
           />
-          <select bind:value={pbrIf} aria-label={tr('vpnRouting.routeThrough', 'Route through')} style="flex:1 1 150px;min-width:0">
+          <select bind:value={pbrIf} aria-label={tr('vpnRouting.routeThrough', 'Route through')} class="u-flex-1-1-150 u-min-w-0">
             {#each uplinks as u (u)}<option value={u}>{tr('vpnRouting.directIsp', 'Direct ISP ({name})', { name: u })}</option>{/each}
             {#each clientWg as w, i (i)}<option value={w.name}>{tr('vpnRouting.vpn', 'VPN: {name}', { name: w.name })}</option>{/each}
             {#each otherIfaces as iface, i (i)}<option value={iface.name}>

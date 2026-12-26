@@ -1,0 +1,144 @@
+#!/bin/sh
+# Safety net for restoring the settings from before a router joined the mesh (flux.mesh leave / set_mode /
+# restore_snapshot). Those settings are often old and are applied without a browser that could confirm
+# them, so this script keeps the current ones and checks the router's own LAN afterwards:
+#   begin          copy the current settings aside and arm the guard (before anything is overwritten)
+#   watch          up to 2 minutes: LAN fine -> drop the copy; not fine -> put the copy back
+#   cancel         drop the copy (the router joins a mesh again, or the restore was refused)
+# The copy is on flash, so a power cut in between is covered: hotplug.d/iface/98-flux-mesh-guard starts
+# `watch` again at boot.
+ROOT="${FLUX_GUARD_ROOT:-}"
+CONF="$ROOT/etc/config"
+GUARD="$ROOT/etc/flux/restore-guard"
+SNAP="$ROOT/etc/flux/pre-adopt"
+FAILED="$ROOT/etc/flux/restore-failed"
+UMDNS="$ROOT/etc/umdns/flux.json"
+LOCK="$ROOT/tmp/flux-mesh-guard.pid"
+INITD="$ROOT/etc/init.d"
+SETTLE="${FLUX_GUARD_SETTLE:-15}"  # netifd and Wi-Fi reload asynchronously: do not judge before this
+EVERY="${FLUX_GUARD_EVERY:-5}"
+LIMIT="${FLUX_GUARD_LIMIT:-120}"
+NEED=3                             # checks in a row that must be fine
+CFGS="network dhcp firewall wireless system usteer flux"
+
+say() { logger -t flux-mesh "$1" 2>/dev/null || true; }
+uptime_s() { cut -d. -f1 /proc/uptime; }  # the wall clock can jump (NTP)
+
+lan_status() { ubus -t 3 call network.interface.lan status 2>/dev/null; }
+lan_carrier() {
+	local dev
+	dev="$(printf '%s' "$1" | jsonfilter -e '@.l3_device' 2>/dev/null)"
+	case "$dev" in ""|*[!A-Za-z0-9_.-]*) return 1 ;; esac
+	[ "$(cat "$ROOT/sys/class/net/$dev/carrier" 2>/dev/null)" = "1" ]
+}
+# Up with an address and, if something was plugged in or on its Wi-Fi before, connected again.
+lan_ok() {
+	local st
+	st="$(lan_status)"
+	[ "$(printf '%s' "$st" | jsonfilter -e '@.up' 2>/dev/null)" = "true" ] || return 1
+	[ -n "$(printf '%s' "$st" | jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null)" ] || return 1
+	[ ! -e "$GUARD/had-carrier" ] || lan_carrier "$st"
+}
+
+service_flags() {
+	local s
+	for s in firewall odhcpd dnsmasq; do
+		[ -x "$INITD/$s" ] && "$INITD/$s" enabled 2>/dev/null && : > "$GUARD/on-$s"
+	done
+	return 0
+}
+
+begin() {
+	local c
+	rm -rf "$GUARD"
+	mkdir -p "$GUARD/undo" && chmod 700 "$GUARD" "$GUARD/undo" || return 1
+	for c in $CFGS; do
+		[ -f "$CONF/$c" ] || continue
+		cp -p "$CONF/$c" "$GUARD/undo/$c" && cmp -s "$CONF/$c" "$GUARD/undo/$c" || { rm -rf "$GUARD"; return 1; }
+	done
+	[ -s "$GUARD/undo/network" ] || { rm -rf "$GUARD"; return 1; }
+	[ -f "$UMDNS" ] && cp -p "$UMDNS" "$GUARD/umdns.json"
+	lan_carrier "$(lan_status)" && : > "$GUARD/had-carrier"
+	service_flags
+	rm -f "$FAILED"
+	: > "$GUARD/armed" || { rm -rf "$GUARD"; return 1; }
+	sync
+}
+
+apply_services() {
+	local s
+	for s in firewall odhcpd dnsmasq; do
+		[ -x "$INITD/$s" ] || continue
+		if [ -e "$GUARD/on-$s" ]; then
+			"$INITD/$s" enable; "$INITD/$s" restart
+		else
+			"$INITD/$s" stop; "$INITD/$s" disable
+		fi
+	done >/dev/null 2>&1
+	for s in usteer umdns; do
+		[ -x "$INITD/$s" ] && "$INITD/$s" restart >/dev/null 2>&1
+	done
+	"$INITD/network" "${1:-reload}" >/dev/null 2>&1
+}
+
+put_back() {
+	local c start
+	for c in $CFGS; do
+		if [ -f "$GUARD/undo/$c" ]; then
+			# Rename, so a power cut never leaves half a file.
+			cp -p "$GUARD/undo/$c" "$CONF/.$c.guard" && mv "$CONF/.$c.guard" "$CONF/$c"
+		fi
+	done
+	[ -f "$GUARD/umdns.json" ] && cp -p "$GUARD/umdns.json" "$UMDNS"
+	[ -d "$GUARD/snap" ] && [ ! -d "$SNAP" ] && mv "$GUARD/snap" "$SNAP"
+	date +%s > "$FAILED" 2>/dev/null
+	sync
+	apply_services reload
+	start="$(uptime_s)"
+	until lan_ok; do
+		if [ $(( $(uptime_s) - start )) -ge 45 ]; then
+			apply_services restart  # a reload was not enough
+			break
+		fi
+		sleep "$EVERY"
+	done
+	rm -rf "$GUARD"
+	sync
+}
+
+watch() {
+	local start good=0 pid
+	pid="$(cat "$LOCK" 2>/dev/null)"
+	[ -n "$pid" ] && [ "$pid" != "$$" ] && kill -0 "$pid" 2>/dev/null && return 0
+	echo "$$" > "$LOCK"
+	trap 'rm -f "$LOCK"' EXIT
+	trap '' HUP
+	if [ -e "$GUARD/armed" ] && [ ! -e "$GUARD/applied" ]; then
+		say "restoring was interrupted; putting the previous settings back"
+		put_back
+		return 0
+	fi
+	start="$(uptime_s)"
+	sleep "$SETTLE"
+	while [ -e "$GUARD/armed" ]; do
+		if lan_ok; then good=$((good + 1)); else good=0; fi
+		if [ "$good" -ge "$NEED" ]; then
+			say "LAN is up with the restored settings; keeping them"
+			rm -rf "$GUARD"
+			return 0
+		fi
+		if [ "$good" = 0 ] && [ $(( $(uptime_s) - start )) -ge "$LIMIT" ]; then
+			say "LAN did not come up with the restored settings; putting the previous ones back"
+			put_back
+			return 0
+		fi
+		sleep "$EVERY"
+	done
+}
+
+case "$1" in
+	begin) begin ;;
+	watch) watch ;;
+	cancel) rm -rf "$GUARD" ;;
+	*) echo "usage: mesh-guard begin|watch|cancel" >&2; exit 64 ;;
+esac

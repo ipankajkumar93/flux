@@ -92,10 +92,10 @@
   });
 </script>
 
-<div class="panel" style="margin-bottom:18px">
+<div class="panel u-mb-18">
   <div class="panel-h">
     <h2>
-      {tr('common.physicalPorts', 'Physical Ports')} <span class={portPage?.cls} style="margin-left:4px">{portPage?.name}</span>
+      {tr('common.physicalPorts', 'Physical Ports')} <span class="{portPage?.cls} u-ml-4">{portPage?.name}</span>
       {#if shown.length}<span class="cnt-pill">{shown.filter((p) => p.up).length} / {shown.length}</span>{/if}
     </h2>
     {#if portPages.length > 1}
@@ -110,13 +110,13 @@
       </div>
     {/if}
   </div>
-  <div class="panel-b pp-body" style="padding:16px 20px">
+  <div class="panel-b pp-body u-p-16-20">
     {#key portPage?.ip}
       <div in:fly={{ x: 40 * portDir, duration: 180 }}>
         {#if portPage?.self}
           <PortRack ports={sortedPorts} {wanDevice} active={portTrafficActive} {labelForMac} />
         {:else if !np || np.state === 'loading'}
-          <div class="skel" style="height:96px"></div>
+          <div class="skel u-h-96"></div>
         {:else if np.state === 'locked'}
           <div class="pp-msg">
             <span>{tr('overviewPorts.signInTo', 'Sign in to')} <b>{portPage?.name}</b> {tr('overviewPorts.toSeeItsPorts', 'to see its ports.')}</span>

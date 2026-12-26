@@ -2,8 +2,12 @@
   import { tr } from '../lib/i18n';
   // Shown for a route that does not exist (old bookmark, mistyped link, removed page).
   import { go } from '../lib/stores';
-  export let id: string;
-  export let title: string;
+  interface Props {
+    id: string;
+    title: string;
+  }
+
+  let { id, title }: Props = $props();
 </script>
 
 <div class="page-head">
@@ -14,8 +18,8 @@
 </div>
 
 <div class="panel">
-  <div class="panel-b" style="padding:36px;text-align:center">
-    <p style="margin:0 0 14px;color:var(--muted)">{tr('placeholder.theLink', 'The link')} <code>#{id}</code> {tr('placeholder.mayBeFromAnOlder', 'may be from an older bookmark.')}</p>
-    <button type="button" class="btn primary" on:click={() => go('map')}>{tr('placeholder.goToOverview', 'Go to Overview')}</button>
+  <div class="panel-b u-p-36 u-text-center">
+    <p class="u-m-0-0-14 u-c-muted">{tr('placeholder.theLink', 'The link')} <code>#{id}</code> {tr('placeholder.mayBeFromAnOlder', 'may be from an older bookmark.')}</p>
+    <button type="button" class="btn primary" onclick={() => go('map')}>{tr('placeholder.goToOverview', 'Go to Overview')}</button>
   </div>
 </div>

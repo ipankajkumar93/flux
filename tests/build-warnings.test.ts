@@ -2,7 +2,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-// @ts-expect-error -- plain ESM build script without type declarations
 import { onBuildWarning, FATAL_BUILD_WARNINGS } from '../scripts/build-warnings.mjs';
 
 test('INEFFECTIVE_DYNAMIC_IMPORT stops the build; other warnings reach the default handler', () => {

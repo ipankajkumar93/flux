@@ -94,7 +94,7 @@
     </label>
   </div>
 </div>
-<div class="form-row" style="border:0;align-items:flex-start">
+<div class="form-row u-border-0 u-items-flex-start">
   <div class="lbl">
     {tr('wifiSsidAccess.macFilter', 'MAC filter')}<Help
       text={tr(
@@ -103,7 +103,7 @@
       )}
     />
   </div>
-  <div class="ctl" style="flex-direction:column;align-items:stretch;gap:8px;max-width:340px">
+  <div class="ctl u-flex-column u-items-stretch u-gap-8 u-max-w-340">
     <select bind:value={s.macfilter} disabled={locked}>
       <option value="">{tr('wifiSsidAccess.offAnyDeviceWithPassword', 'Off (any device with password)')}</option>
       <option value="deny">{tr('wifiSsidAccess.blockListedMacs', 'Block listed MACs')}</option>
@@ -111,13 +111,12 @@
     </select>
     {#if s.macfilter}
       {#if !managedByGateway}
-        <div style="display:flex;gap:6px">
+        <div class="u-flex u-gap-6">
           <input
             type="text"
-            class="mono"
+            class="mono u-flex-1"
             bind:value={newMac}
             placeholder={tr('wifiSsidAccess.aaBbCcDdEe', 'AA:BB:CC:DD:EE:FF')}
-            style="flex:1"
             onkeydown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault();
@@ -127,7 +126,7 @@
           />
           <button class="btn sm" type="button" onclick={addMacFilter}>{tr('common.add', 'Add')}</button>
         </div>
-        <span class="hint" style="font-size:11px">
+        <span class="hint u-fs-11">
           {tr('wifiSsidAccess.addOneOrMultipleMacs', 'Add one or multiple MACs separated by comma or space')}
         </span>
       {/if}

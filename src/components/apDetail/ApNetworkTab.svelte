@@ -7,30 +7,47 @@
   import { startRollbackConfirm } from '../../lib/confirm';
   import { toast } from '../../lib/toast';
   import { errorText } from '../../lib/errors';
+  import { apAddressProblem } from '../../lib/apAddress';
+  import { renameBeaconSession } from '../../lib/beaconSession';
   import { isIpv4 } from '../../lib/validate';
   import { session } from '../../lib/stores';
-  import type { UbusClient } from '../../lib/ubus';
+  import { UbusError, type UbusClient } from '../../lib/ubus';
+  import LoadFailed from '../LoadFailed.svelte';
 
   interface Props {
     client: () => UbusClient;
+    /** The address Flux manages this router at. */
+    beaconIp: string;
     beaconLabel: string;
     syncBackAfterMutation: (reloadCurrent?: boolean) => Promise<void>;
+    /** A kept change moved this router to another address. */
+    onMoved: (ip: string) => void;
     reloadToken: number;
   }
 
-  let { client, beaconLabel, syncBackAfterMutation, reloadToken }: Props = $props();
+  let { client, beaconIp, beaconLabel, syncBackAfterMutation, onMoved, reloadToken }: Props = $props();
 
   let lanCfg = $state<LanCfg | null>(null);
+  /** The address read from the router: tells whether Apply moves it. */
+  let savedIp = '';
   let wanCfg = $state<WanCfg | null>(null);
   let loadingNet = $state(false);
+  let readFailed = $state(false);
   let savingNet = $state(false);
 
   async function loadNetworkTab() {
     loadingNet = true;
+    readFailed = false;
+    // 4 = no such section: an access point without a WAN interface has nothing to show, which is not a failure.
+    const failed = (e: unknown) => {
+      if (!(e instanceof UbusError && e.code === 4)) readFailed = true;
+      return null;
+    };
     try {
       const c = client();
-      const [l, w] = await Promise.all([loadLan(c).catch(() => null), loadWan(c).catch(() => null)]);
+      const [l, w] = await Promise.all([loadLan(c).catch(failed), loadWan(c).catch(failed)]);
       lanCfg = l;
+      savedIp = l?.ipaddr.trim() ?? '';
       wanCfg = w;
     } finally {
       loadingNet = false;
@@ -43,12 +60,27 @@
       toast(tr('apNetworkTab.enterAValidIpv4Address', 'Enter a valid IPv4 address'), 'error');
       return;
     }
+    const next = lanCfg.ipaddr.trim();
+    // A router Flux reaches at another address (its WAN side) keeps that one: nothing to follow then.
+    const from = beaconIp;
+    const moves = next !== savedIp && savedIp === from;
     savingNet = true;
     try {
-      await saveLan(lanCfg, client());
+      const c = client();
+      const bad = moves ? await apAddressProblem(from, next, c) : '';
+      if (bad) {
+        toast(bad, 'error');
+        return;
+      }
+      await saveLan(lanCfg, c);
+      if (moves) c.followTo?.(next);
       startRollbackConfirm(`LAN IP update on ${beaconLabel}`, {
-        client: client(),
+        client: c,
         onKeep: () => {
+          if (moves) {
+            renameBeaconSession(from, next);
+            onMoved(next);
+          }
           void syncBackAfterMutation(true);
         },
         onRevert: () => {
@@ -70,10 +102,16 @@
 </script>
 
 {#if loadingNet}
-  <div class="skel" style="height:100px"></div>
+  <div class="skel u-h-100"></div>
 {:else}
+  {#if readFailed}
+    <LoadFailed
+      message={tr('apNetworkTab.couldNotReadNetwork', 'Could not read all network settings of {beaconLabel}.', { beaconLabel })}
+      onRetry={() => void loadNetworkTab()}
+    />
+  {/if}
   {#if lanCfg}
-    <h3 style="margin:0 0 8px;font-size:14px">{tr('apNetworkTab.lanAddressDhcp', 'LAN Address & DHCP')}</h3>
+    <h3 class="u-m-0-0-8 u-fs-14">{tr('apNetworkTab.lanAddressDhcp', 'LAN Address & DHCP')}</h3>
     <div class="form-row">
       <label class="lbl" for="ap-lan-ip">{tr('common.routerAddress', 'Router address')}</label>
       <div class="ctl">
@@ -86,14 +124,14 @@
         <input id="ap-lan-mask" type="text" class="mono" bind:value={lanCfg.netmask} disabled={$session.readOnly} />
       </div>
     </div>
-    <div style="display:flex;justify-content:flex-end;margin:10px 0 16px">
+    <div class="u-flex u-justify-flex-end u-m-10-0-16">
       <button class="btn primary" type="button" disabled={savingNet || $session.readOnly} onclick={saveBeaconLan}>
         {savingNet ? tr('common.applying', 'Applying…') : tr('common.apply', 'Apply')}
       </button>
     </div>
   {/if}
   {#if wanCfg}
-    <div class="form-row" style="border:0">
+    <div class="form-row u-border-0">
       <div class="lbl">{tr('apNetworkTab.connectionType', 'Connection type')}<small class="mono">{wanCfg.proto}</small></div>
       <div class="ctl">
         <button

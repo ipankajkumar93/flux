@@ -10,6 +10,7 @@ import { statExists } from './capabilities';
 import { applyWithVerifiedConfirm } from './confirm';
 import { stageWanZone, resolveWanZoneName } from './firewall';
 import { generateWgKeypair } from './wgKeys';
+import { refusedOvpnOptions } from './ovpnImport';
 import { stageKillSwitchOffFor } from './wgKillSwitch';
 import { ip4ToInt, isCidr4, isIfname } from './validate';
 
@@ -416,6 +417,14 @@ export function uniqueSlug(base: string, taken: Set<string>, max = 64): string {
 }
 
 export async function addOvpnClient(name: string, ovpnText: string, client: UbusClient = defaultUbusClient): Promise<void> {
+  const refused = refusedOvpnOptions(ovpnText);
+  if (refused.length) {
+    throw new Error(
+      tr('vpn.ovpnRefused', 'This .ovpn file was not added: it can run commands or write files on the router ({options}). Remove those lines, or ask your VPN provider for a file without them.', {
+        options: refused.join(', ')
+      })
+    );
+  }
   const ov = await uciValues('openvpn', client);
   const takenIds = new Set<string>(Object.keys(ov));
   const takenFiles = new Set<string>(Object.values(ov).map((s) => String(s?.config ?? '')));

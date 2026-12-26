@@ -12,6 +12,7 @@
   import BeaconsRemoveModal from '../components/beacons/BeaconsRemoveModal.svelte';
   import { loadApState, type ApState } from '../lib/apMode';
   import { nodeNameOf, noteNodeNames } from '../lib/nodeNames';
+  import { noteMeshStatus } from '../lib/meshMembership';
   import { reconcileOutOfSyncNodes, type ManagedBeacon } from '../lib/meshSync';
   import { ensureRouterClockSynced, type ClockSyncResult } from '../lib/timeSync';
   import { bumpDeviceConfig, pageMeta, pendingManageBeaconIp, returnFromSignIn, session } from '../lib/stores';
@@ -23,6 +24,7 @@
     BEACONS_POLL_MS,
     managedFromNode,
     nodesSignature,
+    type JoinCodePair,
     type MeshInfo,
     type MeshNode,
     type MeshStatus
@@ -46,10 +48,8 @@
 
   // Kept here (not in the add-router card) so they survive opening Manage and coming back.
   let showAddRouter = $state(false);
-  let pairMode = $state<'' | 'auto' | 'pin'>('');
-  let syncKey = $state('');
-  let codeCountdown = $state(30);
-  let rotateTimer: ReturnType<typeof setInterval> | undefined;
+  let pairMode = $state<'' | 'auto' | 'plain'>('');
+  let joinCode = $state<JoinCodePair | null>(null);
   let beaconsPollTimer: ReturnType<typeof setInterval> | undefined;
   let lastNodesSig = '';
   let didInitialDeepScan = false;
@@ -101,21 +101,6 @@
     removeModal?.openRemoveModal(n);
   }
 
-  function startRotationTicker() {
-    if (rotateTimer) clearInterval(rotateTimer);
-    codeCountdown = 30;
-    if (meshStatus?.role !== 'controller') return;
-    rotateTimer = setInterval(async () => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      codeCountdown--;
-      if (codeCountdown <= 0) {
-        codeCountdown = 30;
-        const fresh = await call<MeshStatus>('flux.mesh', 'status', {}, { retries: 0 }).catch(() => null);
-        if (fresh?.join_code) meshStatus = { ...meshStatus, ...fresh };
-      }
-    }, 1000);
-  }
-
   async function load(forceRefresh = false, silent = false) {
     if (forceRefresh && !silent) {
       refreshingNodes = true;
@@ -133,6 +118,7 @@
       const res = await call<MeshStatus>('flux.mesh', 'status', {}, { retries: 0 });
       meshInstalled = true;
       meshStatus = res ?? {};
+      noteMeshStatus(meshStatus); // join, leave or mode change: the role in the top bar follows at once
       const [infoRes, nodesRes, apRes] = await Promise.all([
         call<MeshInfo>('flux.mesh', 'info', {}, { retries: 0 }).catch(() => ({})),
         call<{ nodes?: MeshNode[] }>('flux.mesh', 'nodes', forceRefresh ? { refresh: true } : {}, {
@@ -183,7 +169,6 @@
         pendingManageBeaconIp.set(null);
         if (hit) openManage(hit);
       }
-      startRotationTicker();
       if (!$session.readOnly && meshStatus?.role !== 'agent') {
         void refreshFleetUpdateChecks({ forceRefresh: forceRefresh && !silent }).catch(() => {});
       }
@@ -217,7 +202,6 @@
     }, BEACONS_POLL_MS);
   });
   onDestroy(() => {
-    clearInterval(rotateTimer);
     clearInterval(beaconsPollTimer);
   });
 </script>
@@ -232,7 +216,7 @@
 
 {#if managedBeacon}
   <BeaconsManageView
-    {managedBeacon}
+    bind:managedBeacon={() => managedBeacon!, (v) => (managedBeacon = v)}
     {visibleRouters}
     {addedRouters}
     gatewayIp={apState?.lanIp || ''}
@@ -248,7 +232,7 @@
   />
 {:else}
   {#if clockBanner && (clockBanner.status === 'clock_suspect' || clockBanner.status === 'readonly_blocked' || clockBanner.status === 'mismatch')}
-    <div class="caution" style="margin-bottom:16px">
+    <div class="caution u-mb-16">
       <Icon name="i-warn" size={18} />
       <span>{clockBanner.message}</span>
     </div>
@@ -257,7 +241,7 @@
   {#if loading || !meshInstalled}
     <BeaconsInfoPanel kind={loading ? 'loading' : 'not-installed'} {isMonitoredAgent} {load} />
   {:else if meshStatus?.role === 'controller'}
-    <BeaconsAddRouter bind:meshStatus bind:codeCountdown bind:showAddRouter bind:pairMode bind:syncKey />
+    <BeaconsAddRouter bind:meshStatus bind:showAddRouter bind:pairMode bind:joinCode />
     <ReadyToAdoptCard onAdopted={() => load(true, false)} />
   {:else if meshStatus?.role === 'agent'}
     <BeaconsInfoPanel kind="agent" {isMonitoredAgent} {load} />

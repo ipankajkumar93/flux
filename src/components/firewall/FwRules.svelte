@@ -44,21 +44,21 @@
   };
 </script>
 
-<div class="panel" style="margin-bottom:18px">
+<div class="panel u-mb-18">
   <div class="panel-h">
     <h2>{tr('fwRules.trafficRules', 'Traffic rules')}</h2>
     <span class="statechip {rules.some((r) => r.enabled) ? 'st-ok' : 'st-sched'}">
       {tr('fwRules.active', '{count} active', { count: rules.filter((r) => r.enabled).length })}
     </span>
     {#if !$session.readOnly}
-      <button class="btn sm" style="margin-left:auto" onclick={onNew} disabled={busy || !!draft}>{tr('fwRules.addRule', '+ Add rule')}</button>
+      <button class="btn sm u-ml-auto" onclick={onNew} disabled={busy || !!draft}>{tr('fwRules.addRule', '+ Add rule')}</button>
     {/if}
   </div>
-  <div class="panel-b" style="padding-top:0">
-    <div class="tbl-desktop" style="overflow-x:auto">
+  <div class="panel-b u-pt-0">
+    <div class="tbl-desktop u-ox-auto">
       <table class="clients">
         <thead>
-          <tr><th>{tr('common.name', 'Name')}</th><th>{tr('fwRules.fromTo', 'From → To')}</th><th>{tr('fwRules.match', 'Match')}</th><th>{tr('common.action', 'Action')}</th><th style="text-align:right"></th></tr>
+          <tr><th>{tr('common.name', 'Name')}</th><th>{tr('fwRules.fromTo', 'From → To')}</th><th>{tr('fwRules.match', 'Match')}</th><th>{tr('common.action', 'Action')}</th><th class="u-text-right"></th></tr>
         </thead>
         <tbody>
           {#if draft}
@@ -69,7 +69,7 @@
                   aria-label={tr('fwRules.ruleName', 'Rule name')}
                   bind:value={draft.name}
                   placeholder={tr('fwRules.eGAllowSsh', 'e.g. Allow SSH')}
-                  style="min-width:130px"
+                  class="u-min-w-130"
                   onkeydown={enterSaves}
                 />
               </td>
@@ -93,7 +93,7 @@
                       {draft.proto}
                     </option>{/if}
                 </select>
-                <div style="margin-top:6px">
+                <div class="u-mt-6">
                   <TagInput
                     bind:value={draft.destPort}
                     sep=" "
@@ -108,7 +108,7 @@
                   {#each POLICIES as p (p)}<option value={p}>{p}</option>{/each}
                 </select>
               </td>
-              <td style="text-align:right;white-space:nowrap">
+              <td class="u-text-right u-ws-nowrap">
                 <button class="btn sm primary" onclick={onSave} disabled={busy}>{tr('common.save', 'Save')}</button>
                 <button class="btn icon-only ghost" onclick={onCancel} disabled={busy}>✕</button>
               </td>
@@ -116,24 +116,22 @@
             <tr class="srcrow">
               <td class="hint">{tr('fwRules.limitSource', 'Limit source')}</td>
               <td colspan="4">
-                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start">
+                <div class="u-flex u-gap-8 u-flex-wrap u-items-flex-start">
                   <input
                     type="text"
-                    class="mono"
+                    class="mono u-flex-1-1-160 u-min-w-0"
                     bind:value={draft.srcMac}
                     aria-label={tr('fwRules.sourceMac', 'Source MAC')}
                     placeholder={tr('fwRules.macAaBbCcDd', 'MAC (AA:BB:CC:DD:EE:FF)')}
-                    style="flex:1 1 160px;min-width:0"
                     spellcheck="false"
                     onkeydown={enterSaves}
                   />
                   <input
                     type="text"
-                    class="mono"
+                    class="mono u-flex-1-1-130 u-min-w-0"
                     bind:value={draft.srcIp}
                     aria-label={tr('fwRules.sourceIpOrCidr', 'Source IP or CIDR')}
                     placeholder={tr('fwRules.ipOrCidr', 'IP or CIDR')}
-                    style="flex:1 1 130px;min-width:0"
                     spellcheck="false"
                     onkeydown={enterSaves}
                   />
@@ -161,7 +159,7 @@
                   :{r.destPort}{/if}
               </td>
               <td><span class="chip">{r.target}</span></td>
-              <td style="text-align:right;white-space:nowrap">
+              <td class="u-text-right u-ws-nowrap">
                 {#if !$session.readOnly}
                   <button
                     class="btn icon-only ghost"
@@ -198,7 +196,7 @@
           {/each}
           {#if !rules.length && !draft}
             <tr>
-              <td colspan="5" style="color:var(--muted);padding:18px">
+              <td colspan="5" class="u-c-muted u-p-18">
                 {tr('fwRules.noCustomRulesYetDevice', 'No custom rules yet. Device blocks and parental schedules are managed on their own screens.')}
               </td>
             </tr>
@@ -206,7 +204,7 @@
         </tbody>
       </table>
     </div>
-    <div class="mcard-list" style="padding:12px 0 0">
+    <div class="mcard-list u-p-12-0-0">
       {#if draft}
         <div class="mcard sel">
           <div class="mcard-h"><b>{editId ? tr('fwRules.editRule', 'Edit Rule') : tr('fwRules.newTrafficRule', 'New Traffic Rule')}</b></div>
@@ -234,7 +232,7 @@
                 {#each PROTOS as p (p.v)}<option value={p.v}>{p.label}</option>{/each}
               </select>
             </label>
-            <div class="fw-zf" style="grid-column:span 2">
+            <div class="fw-zf u-col-span-2">
               <span class="hint">{tr('fwRules.destPorts', 'Dest ports')}</span><TagInput
                 bind:value={draft.destPort}
                 sep=" "
@@ -255,7 +253,7 @@
         <div class="mcard" style={!r.enabled ? 'opacity:.62' : ''}>
           <div class="mcard-h">
             <b>{r.name || tr('fwRules.unnamed', '(unnamed)')}</b>
-            <div style="display:flex;align-items:center;gap:6px">
+            <div class="u-flex u-items-center u-gap-6">
               <span class="chip">{r.target}</span>
               <span class="statechip {r.enabled ? 'st-ok' : 'st-paused'}">{r.enabled ? tr('common.on', 'On') : tr('common.off', 'Off')}</span>
             </div>

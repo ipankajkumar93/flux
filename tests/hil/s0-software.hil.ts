@@ -57,7 +57,9 @@ test(`@sw @sw1 ${rowId('SW1-SW3')} Software checks: add-on updates = apk list -u
   for (const n of ui1) expect(be1, `${n} is upgradable on ${DUT}`).toContain(n);
   const missing1 = be1.filter((n) => !ui1.includes(n));
   console.log(`SW1 R1 not listed as add-ons (firmware group): ${missing1.join(' ') || '-'}`);
-  expect(missing1.every((n) => /^(kernel|kmod-|base-files|libc|apk-|busybox|procd|ubus|netifd|fw4|mtd|uboot|opkg|firewall4|wpad|hostapd|mt76|mt79|jsonfilter|libubox|libuci|uci|ucode|rpcd|uhttpd|dnsmasq|odhcp|ppp|urandom|fstools|logd|libjson|libnl|libblobmsg)/.test(n)), 'only base/firmware packages are left out').toBe(true);
+  // Flux's own packages are offered in the Flux table above this list, not as add-ons.
+  if (missing1.includes('flux')) await expect(main(page).getByRole('checkbox', { name: /^Select .+ for update$/ }).first(), 'the newer Flux is offered in its own table').toBeVisible();
+  expect(missing1.every((n) => /^(flux(-full|-mesh)?$|kernel|kmod-|base-files|libc|apk-|busybox|procd|ubus|netifd|fw4|mtd|uboot|opkg|firewall4|wpad|hostapd|mt76|mt79|jsonfilter|libubox|libuci|uci|ucode|rpcd|uhttpd|dnsmasq|odhcp|ppp|urandom|fstools|logd|libjson|libnl|libblobmsg)/.test(n)), 'only base/firmware packages are left out').toBe(true);
 
   // Router → R2: a fresh tab is not signed in to it, so Check first asks for R2's sign-in (the
   // Gateway password, empty here), then the check reads R2 itself. An AP has no fleet: no Router picker.
@@ -153,6 +155,13 @@ test('@sw @sw5 SW5 Fleet table "Sign in" on an up-to-date Adopted AP signs it in
   await openRoute(page, 'software');
   const row = main(page).locator('tr').filter({ hasText: AP });
   const btn = row.getByRole('button', { name: 'Sign in', exact: true });
+  if (upgradable(AP).includes('flux')) {
+    // Not the state this row is about: a newer Flux is out, so the row offers Update and says what it needs.
+    await expect(row).toContainText('Sign in needed', { timeout: 60_000 });
+    await expect(row.getByRole('button', { name: 'Update', exact: true })).toBeVisible();
+    await ctx.close();
+    test.skip(true, 'R2 has a newer Flux to install: checked "Sign in needed" + Update; SW5 needs an up-to-date AP');
+  }
   await expect(btn).toBeVisible({ timeout: 60_000 });
   await page.waitForTimeout(15_000); // a stale "Sign in" stays after the page's own auto sign-in?
   console.log(`SW5 Sign in still shown 15 s after load: ${await btn.isVisible()}`);

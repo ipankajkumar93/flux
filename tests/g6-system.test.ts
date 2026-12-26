@@ -178,7 +178,7 @@ test('C-79: service action is re-checked; log poll and remove button are guarded
   assert.match(readFileSync('src/screens/SystemLog.svelte', 'utf8'), /logInFlight/);
   assert.match(
     readFileSync('src/screens/Software.svelte', 'utf8'),
-    /async function confirmRemove\(\) \{[\s\S]*?\} finally \{\s*pkgBusy = false;\s*\}\s*\}\s*\n\s*\/\/ ---- Flux self-update/
+    /async function confirmRemove\(\) \{[\s\S]*?\} finally \{\s*pkgBusy = false;\s*\}\s*\}\s*<\/script>/
   );
 });
 

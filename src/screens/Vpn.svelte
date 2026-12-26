@@ -4,12 +4,12 @@
   import { WG_DEFAULT_PEER_IP, WG_DEFAULT_SUBNET } from '../lib/defaults';
   import { pageMeta } from '../lib/stores';
   import Modal from '../components/Modal.svelte';
-  import QrCode from '../components/QrCode.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import VpnServerWg from '../components/vpn/VpnServerWg.svelte';
   import VpnServerOvpn from '../components/vpn/VpnServerOvpn.svelte';
   import VpnClients from '../components/vpn/VpnClients.svelte';
   import VpnRouting from '../components/vpn/VpnRouting.svelte';
+  import WgQrModal from '../components/vpn/WgQrModal.svelte';
   import WgRestartNotice from '../components/vpn/WgRestartNotice.svelte';
   import {
     loadVpn,
@@ -210,16 +210,6 @@
     r.readAsText(f);
   }
 
-  function downloadConf(text: string) {
-    const blob = new Blob([text], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'wireguard-client.conf';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
-  }
-
   async function savePbr() {
     const bad = pbrSourceProblem(pbrSrc) || (isIfname(pbrIf) ? '' : tr('vpn.chooseRouteThrough', 'Choose where to route it through'));
     if (bad) {
@@ -256,15 +246,15 @@
 
 {#if loading}
   <div class="panel">
-    <div class="panel-b" style="display:grid;gap:12px">
-      <div class="skel" style="height:40px"></div>
-      <div class="skel" style="height:140px"></div>
+    <div class="panel-b u-grid u-gap-12">
+      <div class="skel u-h-40"></div>
+      <div class="skel u-h-140"></div>
     </div>
   </div>
 {:else if error}
   <div class="panel">
-    <div class="panel-b" style="text-align:center;padding:40px">
-      <p style="color:var(--crit-text);margin:0 0 14px">{error}</p>
+    <div class="panel-b u-text-center u-p-40">
+      <p class="u-c-crit-text u-m-0-0-14">{error}</p>
       <button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button>
     </div>
   </div>
@@ -276,7 +266,7 @@
   </div>
 
   {#if section === 'server'}
-    <div class="seg" use:tabStrip style="margin-bottom:16px">
+    <div class="seg u-mb-16" use:tabStrip>
       <button class:active={serverProto === 'wireguard'} onclick={() => (serverProto = 'wireguard')}>{tr('vpn.wireguard', 'WireGuard')}</button>
       <button class:active={serverProto === 'openvpn'} onclick={() => (serverProto = 'openvpn')}>{tr('vpn.openvpn', 'OpenVPN')}</button>
     </div>
@@ -347,20 +337,4 @@
   onConfirm={() => void confirmRemoveServer()}
 />
 
-<Modal
-  open={!!qrConfig}
-  title={tr('vpn.scanWireguardClientConfig', 'Scan WireGuard Client Config')}
-  confirmLabel={tr('common.done', 'Done')}
-  onConfirm={() => {
-    qrConfig = '';
-  }}
-  onCancel={() => {
-    qrConfig = '';
-  }}
->
-  <div style="display:grid;justify-items:center;gap:12px;padding:6px 0">
-    <QrCode value={qrConfig} size={200} label={tr('vpn.wireguardClientQrCode', 'WireGuard client QR code')} />
-    <button class="btn sm" type="button" onclick={() => downloadConf(qrConfig)}>{tr('vpn.downloadConfFile', 'Download .conf file')}</button>
-    <div class="hint">{tr('vpn.scanInTheWireguardMobile', 'Scan in the WireGuard mobile app. The private key is shown only once.')}</div>
-  </div>
-</Modal>
+<WgQrModal config={qrConfig} onClose={() => (qrConfig = '')} />

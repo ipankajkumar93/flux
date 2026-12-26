@@ -115,7 +115,7 @@ test('wireless.ts loads radios, validates and saves SSIDs/shared SSIDs, and reve
 
     await addSsidToRadio('radio0', 'OpenLobby', 'none', '', false, 'lan', '5');
     const openSec = Object.values(router.uci.wireless ?? {}).find((s) => s?.ssid === 'OpenLobby');
-    assert.equal(openSec.ieee80211r, undefined, 'off = option removed (HW-55 rule), never written as 0');
+    assert.equal(openSec!.ieee80211r, undefined, 'off = option removed (HW-55 rule), never written as 0');
 
     await updateSharedSsidAcrossRadios(afterAdd, 'SharedWiFi', 'SharedWiFi2', 'sae-mixed', 'ValidPass123!');
     await deleteSharedSsidAcrossRadios(await loadWireless(), 'SharedWiFi2');
@@ -188,7 +188,7 @@ test('repeater.ts scans across radios, maps encryption, and joins upstream netwo
 
     await joinNetwork(res[0], 'UplinkPass1!');
     assert.equal(router.uci.network.wwan.proto, 'dhcp');
-    assert.ok(router.uci.firewall.wan.network.includes('wwan'));
+    assert.ok(router.uci.firewall.wan.network!.includes('wwan'));
     assert.ok(Object.values(router.uci.wireless ?? {}).some((s) => s.mode === 'sta' && s.network === 'wwan'));
   } finally {
     router.restore();
@@ -227,7 +227,7 @@ test('apMode.ts detects router/wired_ap/WDS modes and transitions safely with 90
       wifiKey: 'ValidPass12!', fastRoaming: true
     });
     assert.equal(router.uci.network.wan.disabled, '1');
-    assert.ok(router.uci.network.cfg_br.ports.includes('eth1'));
+    assert.ok(router.uci.network.cfg_br.ports!.includes('eth1'));
     assert.equal(router.uci.dhcp.lan.ignore, '1');
     // Firewall & odhcpd MUST NOT be stopped/disabled before rollback confirmation!
     assert.equal(

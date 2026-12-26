@@ -19,15 +19,31 @@ case "${INTERFACE}" in
 	*[!a-zA-Z0-9_]*|lo|lan|guest*|iot*|seg_*) exit 0 ;;
 esac
 
+# True for an interface that gets its address from a provider or upstream router, or has a fixed gateway.
+is_uplink_proto() {
+	case "$(uci -q get "network.$1.proto" 2>/dev/null)" in
+		dhcp|dhcpv6|pppoe|pppoa|3g|qmi|mbim|ncm|modemmanager) return 0 ;;
+		static) [ -n "$(uci -q get "network.$1.gateway" 2>/dev/null)" ] ;;
+		*) return 1 ;;
+	esac
+}
+
 # Dynamically determine if INTERFACE is a WAN-role interface (never hardcode eth/wan).
 is_wan_iface() {
 	local iface="$1" found=0
-	# 1. Check firewall zones whose name starts with or equals 'wan'
+	# 1. Firewall zones named wan*, and any other zone that masquerades (a renamed WAN zone, as flux.ap
+	#    sees it) when this interface is an uplink: VPN zones masquerade too, but are not the internet line.
 	for z in $(uci -q show firewall 2>/dev/null | sed -n 's/^firewall\.\([^.]*\)=zone$/\1/p'); do
 		local zname
 		zname="$(uci -q get "firewall.${z}.name" 2>/dev/null)"
 		case "${zname}" in
 			wan|wan*)
+				for net in $(uci -q get "firewall.${z}.network" 2>/dev/null); do
+					[ "${net}" = "${iface}" ] && found=1
+				done
+				;;
+			*)
+				[ "$(uci -q get "firewall.${z}.masq" 2>/dev/null)" = "1" ] && is_uplink_proto "${iface}" || continue
 				for net in $(uci -q get "firewall.${z}.network" 2>/dev/null); do
 					[ "${net}" = "${iface}" ] && found=1
 				done

@@ -12,12 +12,12 @@
   let { rows, selected, onSelect }: Props = $props();
 </script>
 
-<div class="panel" style="margin-top:18px">
+<div class="panel u-mt-18">
   <div class="panel-h">
     <h2>{tr('trafficTable.interfaces', 'Interfaces')} <span class="cnt-pill">{rows.length}</span></h2>
     <span class="sub">{tr('trafficTable.totalsSinceBoot', 'totals since boot')}</span>
   </div>
-  <div class="tbl-desktop" style="overflow-x:auto">
+  <div class="tbl-desktop u-ox-auto">
     <table class="clients">
       <thead>
         <tr>
@@ -39,7 +39,7 @@
           </tr>
         {/each}
         {#if !rows.length}
-          <tr><td colspan="4" style="color:var(--muted);padding:22px">{tr('trafficTable.collectingCounters', 'Collecting counters…')}</td></tr>
+          <tr><td colspan="4" class="u-c-muted u-p-22">{tr('trafficTable.collectingCounters', 'Collecting counters…')}</td></tr>
         {/if}
       </tbody>
     </table>
@@ -50,10 +50,9 @@
       {@const ru = fmtRate(r.up)}
       <button
         type="button"
-        class="mcard"
+        class="mcard u-text-left u-cursor-pointer u-font-inherit"
         class:sel={r.name === selected}
         onclick={() => onSelect(r.name)}
-        style="text-align:left;cursor:pointer;font:inherit"
       >
         <div class="mcard-h">
           <b class="mono">{r.name}</b>

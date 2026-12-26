@@ -21,10 +21,10 @@
   let { cfg = $bindable(), wanDevices, dirty, busy, onReview }: Props = $props();
 </script>
 
-<div class="panel" style="max-width:720px">
+<div class="panel u-max-w-720">
   <div class="panel-b">
     {#if cfg.wifiUplink}
-      <div class="caution" role="note" style="margin:0 0 12px">
+      <div class="caution u-m-0-0-12" role="note">
         <span>
           {tr('wanForm.thisRouterGetsItsInternet', 'This router gets its internet over Wi-Fi from')} <b>{cfg.wifiUplink}</b>{tr('wanForm.changeThatNetworkIn', '. Change that network in')}
           <button type="button" class="link-btn" onclick={() => go('hub-wifi', 'extend')}>{tr('wanForm.extendWiFi', 'Extend Wi-Fi')}</button>{tr('wanForm.ispVlanMacCloningAnd', '; ISP VLAN, MAC cloning and PPPoE do not apply here.')}
@@ -58,7 +58,7 @@
             type="text"
             autocomplete="off"
             bind:value={cfg.username}
-            style="width:min(300px,100%);min-width:0"
+            class="u-w-min-300-100p u-min-w-0"
             disabled={$session.readOnly}
           />
         </div>
@@ -113,7 +113,7 @@
       disabled={$session.readOnly}
     />
 
-    <details class="adv" style="margin-top:8px">
+    <details class="adv u-mt-8">
       <summary>{cfg.wifiUplink ? tr('wanForm.advancedWanMtu', 'Advanced WAN (MTU)') : tr('wanForm.advancedWanIspVlanMac', 'Advanced WAN (ISP VLAN, MAC Clone, MTU)')}</summary>
       <div class="advb">
         {#if !cfg.wifiUplink}
@@ -148,7 +148,7 @@
                 type="text"
                 bind:value={cfg.vlanId}
                 placeholder={tr('common.none', 'none')}
-                style="min-width:100px"
+                class="u-min-w-100"
                 disabled={$session.readOnly}
               /><span class="hint">{tr('wanForm.on', 'on {v}', { v: cfg.device || 'wan device' })}</span>
             </div>
@@ -162,26 +162,24 @@
             <div class="ctl">
               <input
                 type="text"
-                class="mono"
+                class="mono u-w-min-260-100p u-min-w-0"
                 bind:value={cfg.macaddr}
                 placeholder={tr('wanForm.defaultHardwareMac', 'default hardware MAC')}
-                style="width:min(260px,100%);min-width:0"
                 disabled={$session.readOnly}
               />
             </div>
           </div>
         {/if}
-        <div class="form-row" style="border:0">
+        <div class="form-row u-border-0">
           <div class="lbl">
             MTU<Help text={tr('wanForm.maximumPacketSize1500Standard', 'Maximum packet size (1500 standard, 1492 typical PPPoE). Leave blank for default.')} />
           </div>
           <div class="ctl">
             <input
               type="text"
-              class="mono"
+              class="mono u-min-w-100"
               bind:value={cfg.mtu}
               placeholder="1500"
-              style="min-width:100px"
               disabled={$session.readOnly}
             />
           </div>

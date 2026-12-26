@@ -31,7 +31,7 @@ test('interfaceAction refuses to restart, or stop unconfirmed, the management in
       })
     }
   });
-  const g = globalThis as { location?: { hostname: string } };
+  const g = globalThis as { location?: { hostname: string } | undefined };
   const saved = g.location;
   g.location = { ...(saved ?? {}), hostname: '192.168.1.1' } as { hostname: string };
   try {

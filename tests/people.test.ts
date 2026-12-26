@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
+  bedtimeDrafts,
   computePauseUntil,
   deletePerson,
   isPauseActive,
@@ -12,6 +13,7 @@ import {
   resumePerson,
   saveBedtime,
   savePerson,
+  toggledDays,
   validateBedtime,
   validatePersonName
 } from '../src/lib/people';
@@ -237,4 +239,26 @@ test('editCrontab edits the crontab of the router it is given (an AP), never the
   } finally {
     gw.restore();
   }
+});
+
+test('bedtime form: the saved bedtime, or school nights switched off; days stay in week order', () => {
+  const st = {
+    people: [
+      { id: 'maya', name: 'Maya', macs: [] },
+      { id: 'leo', name: 'Leo', macs: [] }
+    ],
+    pauses: {},
+    bedtimes: {
+      maya: { id: 'b1', personId: 'maya', enabled: true, days: ['sat' as const], from: '22:30', to: '08:00' }
+    },
+    flowOffloadingHw: false,
+    flowOffloading: false
+  };
+  const d = bedtimeDrafts(st);
+  assert.deepEqual(d.maya, { enabled: true, days: ['sat'], from: '22:30', to: '08:00' });
+  assert.deepEqual(d.leo, { enabled: false, days: ['mon', 'tue', 'wed', 'thu', 'fri'], from: '21:00', to: '07:00' });
+  d.maya!.days.push('sun');
+  assert.deepEqual(st.bedtimes.maya.days, ['sat'], 'editing the form leaves the loaded state alone');
+  assert.deepEqual(toggledDays(['sat'], 'tue'), ['tue', 'sat']);
+  assert.deepEqual(toggledDays(['tue', 'sat'], 'tue'), ['sat']);
 });

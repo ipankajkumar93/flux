@@ -135,13 +135,13 @@
   let sharedSsids = $derived(isMonitored ? ssidsOnEveryRadio(radios) : []);
 </script>
 
-<div class="panel" style="box-shadow:none;margin-bottom:14px">
+<div class="panel u-shadow-none u-mb-14">
   <div class="panel-h">
     <h2>{tr('apSharedSsids.addUnifiedWiFiAll', 'Add Unified Wi-Fi (All Bands)')}</h2>
     <span class="sub">{radios.map((rr) => rr.bandLabel).join(' + ')}</span>
   </div>
   <div class="panel-b">
-    <p class="hint" style="margin:0 0 12px">
+    <p class="hint u-m-0-0-12">
       {tr('apSharedSsids.addANewWiFi', 'Add a new Wi-Fi network broadcast simultaneously across {v}. Existing per-band SSIDs stay untouched.', { v: radios.map((rr) => rr.bandLabel).join(', ') })}
     </p>
     <div class="form-row">
@@ -152,7 +152,7 @@
           type="text"
           bind:value={allSsidNew}
           placeholder={tr('apSharedSsids.eGHomeWifi', 'e.g. Home-WiFi')}
-          style="width:min(320px,100%)"
+          class="u-w-min-320-100p"
           disabled={$session.readOnly}
         />
       </div>
@@ -166,7 +166,7 @@
       </div>
     </div>
     {#if allEncNew !== 'none' && allEncNew !== 'owe'}
-      <div class="form-row" style="border:0">
+      <div class="form-row u-border-0">
         <div class="lbl">{tr('common.password', 'Password')}</div>
         <div class="ctl">
           <PasswordInput
@@ -196,25 +196,25 @@
 </div>
 
 {#if sharedSsids.length}
-  <div class="panel" style="box-shadow:none">
+  <div class="panel u-shadow-none">
     <div class="panel-h"><h2>{tr('apSharedSsids.activeOnAllBands', 'Active on All Bands')} <span class="cnt-pill">{sharedSsids.length}</span></h2></div>
-    <div class="panel-b" style="display:grid;gap:10px">
+    <div class="panel-b u-grid u-gap-10">
       {#each sharedSsids as sh (sh.ssid)}
         {#if editSharedOrig === sh.ssid}
-          <div class="mcard" style="display:grid;gap:10px">
-            <div class="form-row" style="padding:4px 0">
+          <div class="mcard u-grid u-gap-10">
+            <div class="form-row u-p-4-0">
               <label class="lbl" for="ap-es-ssid">{tr('extend.hiddenNamePh', 'Network name (SSID)')}</label>
               <div class="ctl">
                 <input
                   id="ap-es-ssid"
                   type="text"
                   bind:value={editSharedSsid}
-                  style="width:min(300px,100%)"
+                  class="u-w-min-300-100p"
                   disabled={$session.readOnly}
                 />
               </div>
             </div>
-            <div class="form-row" style="padding:4px 0">
+            <div class="form-row u-p-4-0">
               <label class="lbl" for="ap-es-enc">{tr('common.security', 'Security')}</label>
               <div class="ctl">
                 <select id="ap-es-enc" bind:value={editSharedEnc} disabled={$session.readOnly}>
@@ -223,7 +223,7 @@
               </div>
             </div>
             {#if editSharedEnc !== 'none' && editSharedEnc !== 'owe'}
-              <div class="form-row" style="padding:4px 0;border:0">
+              <div class="form-row u-p-4-0 u-border-0">
                 <div class="lbl">{tr('common.password', 'Password')}</div>
                 <div class="ctl">
                   <PasswordInput
@@ -236,7 +236,7 @@
                 </div>
               </div>
             {/if}
-            <div style="display:flex;justify-content:flex-end;gap:8px">
+            <div class="u-flex u-justify-flex-end u-gap-8">
               <button class="btn sm" type="button" onclick={() => (editSharedOrig = '')}>{tr('common.cancel', 'Cancel')}</button>
               <button class="btn sm primary" type="button" disabled={savingWifi} onclick={saveEditSharedBeaconSsid}>
                 {tr('apSharedSsids.saveAcrossAllBands', 'Save across all bands')}
@@ -244,7 +244,7 @@
             </div>
           </div>
         {:else}
-          <div class="devrow2" style="cursor:default">
+          <div class="devrow2 u-cursor-default">
             <span class="ic"><Icon name="i-wifi" size={18} /></span>
             <span class="dn">
               <b>{sh.ssid}</b>

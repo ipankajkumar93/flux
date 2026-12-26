@@ -11,12 +11,12 @@ test('Sign in to Beacons: stacked labels and full-width inputs, never the login 
   assert.doesNotMatch(src, /class="field"/);
   assert.match(src, /<label class="hint bs-label" for="sw-signin-user">/);
   assert.match(src, /<label class="hint bs-label" for="sw-signin-pass">/);
-  assert.equal((src.match(/style="width:100%"/g) ?? []).length, 2, 'both inputs full width');
+  assert.equal((src.match(/style="width:100%"|\bu-w-100p\b/g) ?? []).length, 2, 'both inputs full width');
   assert.match(src, /\.bs-form\{display:grid;gap:12px\}/);
 });
 
 test('Sign in to Beacons: Skip takes its own row, Cancel + Sign in share the next; the HIL button name stays', () => {
-  assert.match(src, /<div slot="actions" class="bs-actions" class:has-skip=\{canSkip\}>/);
+  assert.match(src, /\{#snippet actions\(\)\}\s*<div class="bs-actions" class:has-skip=\{canSkip\}>/);
   assert.match(src, /\.bs-actions\{grid-column:1 \/ -1;/, 'spans Modal grid row on narrow screens');
   assert.match(src, /\.bs-actions\.has-skip\{display:grid;grid-template-columns:1fr 1fr\}/);
   assert.match(src, /\.bs-skip\{grid-column:1 \/ -1\}/);

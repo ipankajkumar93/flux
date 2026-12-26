@@ -4,6 +4,7 @@ import { resetRollbackGuard, setSession } from '../../src/lib/ubus';
 import { setVerifiedConfirmTiming } from '../../src/lib/confirm';
 import { setHealthTiming } from '../../src/lib/healthProbes';
 import { setUplinkTiming } from '../../src/lib/uplinkRevive';
+import { RUN_HELPER, realCommand } from '../../src/lib/runHelper';
 
 export interface RpcCall {
   object: string;
@@ -82,6 +83,8 @@ export interface MockRouterOptions {
   changes?: Record<string, unknown[][]>;
   objects?: Record<string, Record<string, unknown>>;
   handlers?: Record<string, RpcHandler>;
+  /** This router has the command helper (Flux newer than 0.3.1). Off: Flux falls back to the plain command. */
+  runHelper?: boolean;
   execHandlers?: Array<{
     match: (cmd: string, params: string[]) => boolean;
     reply: (cmd: string, params: string[]) => unknown;
@@ -92,6 +95,7 @@ export interface MockRouterOptions {
   rollbackGuard?: boolean;
 }
 
+export type MockRouter = ReturnType<typeof createMockRouter>;
 export function createMockRouter(opts: MockRouterOptions = {}) {
   ensureBrowserShims();
   // Apply-with-verified-confirm waits for services to settle on a real router; not in unit tests.
@@ -142,6 +146,9 @@ export function createMockRouter(opts: MockRouterOptions = {}) {
     const object = String(req?.params?.[1] ?? '');
     const method = String(req?.params?.[2] ?? '');
     const params = (req?.params?.[3] ?? {}) as Record<string, unknown>;
+    if (object === 'file' && method === 'exec' && params.command === RUN_HELPER && !opts.runHelper) {
+      return { jsonrpc: '2.0', id: req.id, result: [4] }; // an older Flux: no helper, not recorded so tests see the command that ran
+    }
     calls.push({ object, method, params });
 
     const key = `${object}.${method}`;
@@ -159,6 +166,9 @@ export function createMockRouter(opts: MockRouterOptions = {}) {
               acls: { 'access-group': { flux: ['read', 'write'] } },
               data: { username: String(params.username ?? 'root') }
             };
+            break;
+          case 'luci.setPassword':
+            res = { result: true };
             break;
           case 'session.access':
             res = { access: true };
@@ -277,8 +287,10 @@ export function createMockRouter(opts: MockRouterOptions = {}) {
             res = { static: {}, dhcp: {}, ...('/lib/netifd/proto/wireguard.sh' in stats ? { wireguard: {} } : {}) };
             break;
           case 'file.exec': {
-            const cmd = String(params.command ?? '');
-            const args = Array.isArray(params.params) ? params.params.map(String) : [];
+            const { command: cmd, params: args } = realCommand(
+              String(params.command ?? ''),
+              Array.isArray(params.params) ? params.params.map(String) : []
+            );
             const hit = execHandlers.find((h) => h.match(cmd, args));
             res = hit ? hit.reply(cmd, args) : { code: 0, stdout: '', stderr: '' };
             break;

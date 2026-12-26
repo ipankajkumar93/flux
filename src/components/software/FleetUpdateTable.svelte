@@ -52,11 +52,11 @@
         : `Select ${r.name}`;
 </script>
 
-<div class="tbl-desktop" style="overflow-x:auto;margin-bottom:14px">
+<div class="tbl-desktop u-ox-auto u-mb-14">
   <table class="clients">
     <thead>
       <tr>
-        <th style="width:32px">
+        <th class="u-w-32">
           <label class="cbhit"><input
             type="checkbox"
             aria-label={allPendingSelected ? tr('fleetUpdateTable.uncheckAllPendingRouters', 'Uncheck all pending routers') : tr('fleetUpdateTable.checkAllPendingRouters', 'Check all pending routers')}
@@ -74,7 +74,7 @@
         <th>{tr('common.router', 'Router')}</th>
         <th>{tr('fleetUpdateTable.role', 'Role')}</th>
         <th>{tr('fleetUpdateTable.fluxVersion', 'Flux Version')}</th>
-        <th style="text-align:right">{tr('common.action', 'Action')}</th>
+        <th class="u-text-right">{tr('common.action', 'Action')}</th>
       </tr>
     </thead>
     <tbody>
@@ -105,16 +105,16 @@
             {:else if r.hasUpdate}
               <span class="mono">{r.installedVersion || '—'} → <b>{r.availableVersion}</b></span>
               {#if r.mdnsHint && !r.authenticated && r.role !== 'gateway'}
-                <span class="statechip st-paused" style="margin-left:6px">{tr('fleetUpdateTable.signInRequired', 'Sign in required')}</span>
+                <span class="statechip st-off u-ml-6">{tr('fleetUpdateTable.signInRequired', 'Sign in needed')}</span>
               {/if}
             {:else if r.problem}
-              <span class="hint" style="color:var(--warn-text)">{r.problem}</span>
+              <span class="hint u-c-warn-text">{r.problem}</span>
             {:else}
-              <span style="color:var(--good-text);font-weight:600">{tr('fleetUpdateTable.upToDate2', 'Up to date')}</span>
+              <span class="u-c-good-text u-fw-600">{tr('fleetUpdateTable.upToDate2', 'Up to date')}</span>
               <span class="hint mono">({r.installedVersion || appVersion})</span>
             {/if}
           </td>
-          <td style="text-align:right;white-space:nowrap">
+          <td class="u-text-right u-ws-nowrap">
             {#if r.hasUpdate && !$session.readOnly}
               <button
                 class="btn sm {r.role === 'gateway' ? 'good' : 'primary'}"
@@ -132,11 +132,11 @@
     </tbody>
   </table>
 </div>
-<div class="mcard-list" style="margin-bottom:12px">
+<div class="mcard-list u-mb-12">
   {#each routers as r (r.ip)}
     <div class="mcard">
       <div class="mcard-h">
-        <label style="display:flex;align-items:center;gap:8px;min-width:0;cursor:pointer">
+        <label class="u-flex u-items-center u-gap-8 u-min-w-0 u-cursor-pointer">
           <input
             type="checkbox"
             title={rowTitle(r)}
@@ -144,7 +144,7 @@
             disabled={!r.hasUpdate || $session.readOnly}
             onchange={() => onToggle(r.ip)}
           />
-          <span><b>{r.name}</b><small class="mono" style="display:block">{r.ip}</small></span>
+          <span><b>{r.name}</b><small class="mono u-block">{r.ip}</small></span>
         </label>
         <span class={nodeBadge(nodeKindOf(r.role, r.role))}>{roleLabel(r.role)}</span>
       </div>
@@ -154,9 +154,9 @@
         {:else if r.hasUpdate}
           <span class="mono">{r.installedVersion || '—'} → <b>{r.availableVersion}</b></span>
         {:else if r.problem}
-          <span style="color:var(--warn-text)">{r.problem}</span>
+          <span class="u-c-warn-text">{r.problem}</span>
         {:else}
-          <span style="color:var(--good-text);font-weight:600">{tr('fleetUpdateTable.upToDate', 'Up to date ({appVersion})', { appVersion: r.installedVersion || appVersion })}</span>
+          <span class="u-c-good-text u-fw-600">{tr('fleetUpdateTable.upToDate', 'Up to date ({appVersion})', { appVersion: r.installedVersion || appVersion })}</span>
         {/if}
       </div>
       {#if (r.hasUpdate || (!r.authenticated && r.role !== 'gateway')) && !$session.readOnly}
@@ -177,8 +177,8 @@
     </div>
   {/each}
 </div>
-<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-  <div style="flex:1;min-width:200px">
+<div class="u-flex u-items-center u-gap-10 u-flex-wrap">
+  <div class="u-flex-1 u-min-w-200">
     <div class="hint">{formatCheckedAgo(checkedAt)}</div>
   </div>
   {#if pendingRouters.length > 0 && !$session.readOnly}
@@ -208,14 +208,14 @@
   {/if}
 </div>
 {#if notes.length > 0}
-  <ul class="hint" style="margin:10px 0 0;padding-left:18px">
+  <ul class="hint u-m-10-0-0 u-pl-18">
     {#each notes as note, i (i)}
       <li>{note}</li>
     {/each}
   </ul>
 {/if}
 {#if heldGateway && !$session.readOnly}
-  <button class="btn" type="button" style="margin-top:10px" onclick={onUpdateGatewayAnyway}>
+  <button class="btn u-mt-10" type="button" onclick={onUpdateGatewayAnyway}>
     {tr('fleetUpdateTable.updateGatewayAnyway', 'Update Gateway anyway')}
   </button>
 {/if}

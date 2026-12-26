@@ -6,12 +6,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildTopologyScope, resolveClients } from '../src/lib/clients';
+import { fixture } from './helpers/fixture';
 
-const scope = buildTopologyScope({
+const scope = buildTopologyScope(fixture({
   devStatus: { 'br-lan': { macaddr: '02:00:00:00:00:01' } },
   ifaceDump: { interface: [{ interface: 'lan', l3_device: 'br-lan', device: 'br-lan', 'ipv4-address': [{ address: '192.168.1.2', mask: 24 }] }] },
   wifiIfaces: ['phy0-ap0']
-});
+}));
 const base = {
   hints: { 'AA:00:00:00:00:02': { name: 'known-phone', ipaddrs: ['192.168.1.150'] } },
   leases: { dhcp_leases: [], dhcp6_leases: [] },

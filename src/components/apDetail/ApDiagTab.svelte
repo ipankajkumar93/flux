@@ -74,7 +74,7 @@
 </script>
 
 {#if loadingDiag}
-  <div class="skel" style="height:100px"></div>
+  <div class="skel u-h-100"></div>
 {:else}
   <div class="form-row">
     <div class="lbl">
@@ -101,17 +101,16 @@
     </div>
   </div>
 
-  <h3 style="margin:12px 0 8px;font-size:14px">{tr('apDiagTab.recentSystemLog', 'Recent System Log')}</h3>
+  <h3 class="u-m-12-0-8 u-fs-14">{tr('apDiagTab.recentSystemLog', 'Recent System Log')}</h3>
   <div
-    class="logbox"
-    style="max-height:240px;overflow:auto;font-family:var(--font-mono);font-size:12px;padding:10px;border:1px solid var(--line);border-radius:10px"
+    class="logbox u-max-h-240 u-overflow-auto u-font-family-font-mono u-fs-12 u-p-10 u-border-1-solid-line u-radius-10"
   >
     {#if !logs.length}
       <span class="hint">{tr('apDiagTab.noRecentLogLines', 'No recent log lines.')}</span>
     {:else}
       {#each logs.slice(-50) as l, i (i)}
         <div class={logLevelClass(l.priority)}>
-          <span style="opacity:.6">{formatClock(logTimeMs(l.time))} [{LOG_LEVELS[l.priority] || l.priority}]</span>
+          <span class="u-opacity-0-6">{formatClock(logTimeMs(l.time))} [{LOG_LEVELS[l.priority] || l.priority}]</span>
           {l.msg}
         </div>
       {/each}

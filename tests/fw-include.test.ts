@@ -174,5 +174,5 @@ test('DST: fw-rules records the compile-time UTC offset; tz-watch rebuilds only 
   assert.doesNotMatch(w, /firewall (reload|restart)/, 'touches only Flux table');
   const mk = read('openwrt/Makefile');
   assert.match(mk, /files\/usr\/libexec\/flux\/tz-watch \$\(1\)\/usr\/libexec\/flux\/tz-watch/);
-  assert.match(mk, /# flux-tzwatch'/, 'postrm strips the cron line');
+  assert.match(mk, /# flux-tzwatch\\\|# flux-usage\\\|# flux-autochan'/, 'postrm strips the cron line');
 });

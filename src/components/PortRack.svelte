@@ -7,18 +7,29 @@
   import { signalBars } from '../lib/overview';
   import { formatPortTitle, isWanPort, portSpeedLabel, portTier } from '../lib/portView';
 
-  export let ports: PortStatus[] = [];
-  export let wanDevice = '';
-  /** Ports that moved traffic since the previous sample. */
-  export let active: Record<string, boolean> = {};
-  /** Label for a learned device MAC (name / IP when known). */
-  export let labelForMac: (mac: string) => string = (mac) => mac;
+  interface Props {
+    ports?: PortStatus[];
+    wanDevice?: string;
+    /** Ports that moved traffic since the previous sample. */
+    active?: Record<string, boolean>;
+    /** Label for a learned device MAC (name / IP when known). */
+    labelForMac?: (mac: string) => string;
+  }
+
+  let {
+    ports = [],
+    wanDevice = '',
+    active = {},
+    labelForMac = (mac) => mac
+  }: Props = $props();
 
   // Random-but-stable LED blink pattern per port (cosmetic; see lib/portLeds.ts).
   const portLed = createPortLedStore();
-  let selectedPort: string | null = null;
-  $: if (selectedPort && !ports.some((p) => p.name === selectedPort)) selectedPort = null;
-  $: selected = selectedPort ? ports.find((p) => p.name === selectedPort) ?? null : null;
+  let selectedPort = $state<string | null>(null);
+  $effect.pre(() => {
+    if (selectedPort && !ports.some((p) => p.name === selectedPort)) selectedPort = null;
+  });
+  let selected = $derived(selectedPort ? ports.find((p) => p.name === selectedPort) ?? null : null);
   const title = (name: string) => formatPortTitle(name, wanDevice);
 </script>
 
@@ -36,7 +47,7 @@
       class:active={active[p.name]}
       class:sel={selectedPort === p.name}
       aria-expanded={selectedPort === p.name}
-      on:click={() => { selectedPort = selectedPort === p.name ? null : p.name; }}
+      onclick={() => { selectedPort = selectedPort === p.name ? null : p.name; }}
       title={tr('portRack.clickForMac', '{pTitle}: {v} — click for MAC', { pTitle, v: p.up ? `Connected${spd ? ` (${spd})` : ''}` : 'Disconnected' })}
       aria-label="{pTitle}: {p.up ? `Connected${spd ? ` at ${spd}` : ''}` : 'Disconnected'}"
     >
@@ -68,18 +79,18 @@
   {@const spTier = portTier(sp.up, sp.speedMbps)}
   <div class="port-detail" role="region" aria-label={tr('portRack.details', '{v} details', { v: title(sp.name) })}>
     <div class="port-detail-head">
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+      <div class="u-flex u-items-center u-gap-8 u-flex-wrap">
         <b>{title(sp.name)}</b>
         <span class="hint mono">({sp.name})</span>
         <span class="statechip {sp.up ? `port-tier ${spTier.cls}` : 'st-paused'}">{sp.up ? (spSpd ? `${spSpd} · Connected` : tr('common.connected', 'Connected')) : tr('common.disconnected', 'Disconnected')}</span>
       </div>
-      <button class="btn sm ghost" type="button" style="min-width:auto;height:28px;padding:0 10px" on:click={() => (selectedPort = null)}>{tr('common.close', 'Close')}</button>
+      <button class="btn sm ghost u-min-w-auto u-h-28 u-p-0-10" type="button" onclick={() => (selectedPort = null)}>{tr('common.close', 'Close')}</button>
     </div>
     <div class="kv"><span class="l">{tr('portRack.portMacAddress', 'Port MAC address')}</span><span class="r mono">{sp.mac || '—'}</span></div>
     {#if !isWanPort(sp.name, wanDevice)}
       <div class="kv">
         <span class="l">{tr('portRack.connectedDeviceMac', 'Connected device MAC{v}', { v: sp.learnedMacs.length > 1 ? 's' : '' })}</span>
-        <span class="r mono" style="flex-direction:column;align-items:flex-end;gap:2px">
+        <span class="r mono u-flex-column u-items-flex-end u-gap-2">
           {#if sp.learnedMacs.length}
             {#each sp.learnedMacs as lm, ki (ki)}<span>{labelForMac(lm)}</span>{/each}
           {:else}

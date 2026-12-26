@@ -5,6 +5,7 @@
   import { tr } from '../lib/i18n';
   import { pageMeta } from '../lib/stores';
   import { errorText } from '../lib/errors';
+  import { toast } from '../lib/toast';
   import { defaultUbusClient } from '../lib/ubus';
   import { getBeaconClient } from '../lib/beaconSession';
   import { loadWireless } from '../lib/wireless';
@@ -41,7 +42,11 @@
     }
   }
   onMount(async () => {
-    targets = await scheduleTargets().catch(() => []);
+    try {
+      targets = await scheduleTargets();
+    } catch {
+      toast(tr('mesh.apListFailed', 'Could not read the list of access points. Reload the page.'), 'error');
+    }
     await load();
   });
 

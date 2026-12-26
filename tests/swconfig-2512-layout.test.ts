@@ -30,7 +30,7 @@ test('legacy layout (lan.ifname eth0.1) still resolves the same way', () => {
     ...network,
     br: undefined,
     lan: { '.type': 'interface', ifname: 'eth0.1', proto: 'static' }
-  } as Record<string, unknown>);
+  } as unknown as typeof network);
   assert.equal(inv.vlanNetdev, 'eth0');
   assert.equal(inv.mgmtVlanId, 1);
 });
@@ -40,9 +40,9 @@ test('legacy layout (lan.ifname eth0.1) still resolves the same way', () => {
 test('rewriting a switch_vlan row keeps its own CPU port tag', () => {
   const inv = { ...detectSwitchInventory({}, network), cpuPorts: ['0', '6'] };
   const ops = SwconfigVlanAdapter.writeVlanOps('v2', 2, { '1': 'untagged', '6': 'tagged' }, inv);
-  assert.equal((ops[0] as { values: { ports: string } }).values.ports.split(' ').sort().join(' '), '1 6t');
+  assert.equal((ops[0] as unknown as { values: { ports: string } }).values.ports.split(' ').sort().join(' '), '1 6t');
   const fresh = SwconfigVlanAdapter.writeVlanOps('seg_cams_vlan', 30, { '4': 'untagged' }, inv);
-  assert.equal((fresh[0] as { values: { ports: string } }).values.ports, '0t 4', 'a new row gets the main CPU port');
+  assert.equal((fresh[0] as unknown as { values: { ports: string } }).values.ports, '0t 4', 'a new row gets the main CPU port');
 });
 
 test('segment screens build interface names from vlanNetdev', () => {

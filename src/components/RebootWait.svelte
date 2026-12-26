@@ -2,13 +2,13 @@
   import { tr } from '../lib/i18n';
   import { dialogFocus } from '../lib/a11y';
   import { POLL_MS, TIMEOUT_MS } from '../lib/defaults';
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import { rebootingState } from '../lib/stores';
   import { UBUS_URL, getSession } from '../lib/ubus';
   import { MOCK_ENABLED } from '../lib/mockUbus';
 
-  let elapsed = 0;
+  let elapsed = $state(0);
   let timer: ReturnType<typeof setInterval> | undefined;
   let probing = false;
 
@@ -39,7 +39,6 @@
     }
   }
 
-  $: onRebootingChange($rebootingState.active);
   function onRebootingChange(active: boolean) {
     if (!active) {
       if (timer) stop();
@@ -70,6 +69,10 @@
     if (timer) { clearInterval(timer); timer = undefined; }
   }
   onDestroy(stop);
+  $effect.pre(() => {
+    const active = $rebootingState.active;
+    untrack(() => onRebootingChange(active));
+  });
 </script>
 
 {#if $rebootingState.active}

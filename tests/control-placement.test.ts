@@ -130,7 +130,7 @@ const rule = (over: Partial<ParentalRule>): ParentalRule => ({
   mode: 'off', days: [], from: '21:00', to: '07:00', ...over
 });
 const router = (owner: string, over: Partial<RouterControls>): RouterControls => ({
-  owner, parental: {}, blocks: {}, bw: {}, flowOffloading: false, ...over
+  owner, parental: {}, blocks: {}, bw: {}, flowOffloading: false, reservations: {}, ...over
 });
 
 test('fleetControls merges limits from every router for badges and finds leftovers', () => {

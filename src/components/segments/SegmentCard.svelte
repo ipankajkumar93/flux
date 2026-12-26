@@ -91,7 +91,7 @@
       <div class="seg-meta-box">
         <span class="seg-k">{tr('common.devices', 'Devices')}</span>
         {#if hosts.length}
-          <button type="button" class="btn sm" style="width:max-content" onclick={() => (expanded = !expanded)}>
+          <button type="button" class="btn sm u-w-max-content" onclick={() => (expanded = !expanded)}>
             {tr('segmentCard.online', '{count} online {v}', { count: hosts.length, v: expanded ? '▲' : '▼' })}
           </button>
         {:else}

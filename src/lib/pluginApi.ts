@@ -1,7 +1,7 @@
 // The stable surface passed to every plugin's mount(). Keep this backwards
 // compatible — plugins depend on it, so additions are fine but don't break
 // existing shapes. Bump PLUGIN_API_VERSION only on a breaking change.
-import { call, uciGet, uciSet, uciAdd, uciDelete, uciApply, uciApplyRollback } from './ubus';
+import { call, uciGet, uciSet, uciAdd, uciDelete, uciApplyRollback } from './ubus';
 import { applyWithVerifiedConfirm, startRollbackConfirm } from './confirm';
 import { loadApState, applyWiredAp } from './apMode';
 import { toast } from './toast';
@@ -23,7 +23,8 @@ export interface PluginAPI {
     uciSet: typeof uciSet;
     uciAdd: typeof uciAdd;
     uciDelete: typeof uciDelete;
-    uciApply: typeof uciApply;
+    /** Kept for older plugins: the same as applyVerified(), so a plugin cannot apply without a way back (S-38). */
+    uciApply: () => Promise<void>;
     uciApplyRollback: typeof uciApplyRollback;
     /**
      * Apply staged changes with a rollback timer and confirm automatically once the router keeps
@@ -62,14 +63,18 @@ export interface PluginAPI {
     roamingHealth: () => Promise<GatewayRoamingHealth | null>;
     /** Fix the given (or all fixable) roaming findings: apply-with-rollback, then sync the Adopted APs. */
     fixRoaming: (h: GatewayRoamingHealth, ids?: string[]) => Promise<FixExecutionResult>;
+    /** Puts Flux's own Wireless Backhaul card into `slot`; the same card moves when called again. */
+    placeBackhaul: (slot: HTMLElement) => void;
   };
 }
 
-export function makeApi(): PluginAPI {
+/** `cards`: parts of Flux's own interface a plugin may place; PluginHost supplies them (this file has no UI). */
+export function makeApi(cards: Pick<PluginAPI['mesh'], 'placeBackhaul'> = { placeBackhaul: () => {} }): PluginAPI {
   return {
     version: PLUGIN_API_VERSION,
     ubus: {
-      call, uciGet, uciSet, uciAdd, uciDelete, uciApply, uciApplyRollback,
+      call, uciGet, uciSet, uciAdd, uciDelete, uciApplyRollback,
+      uciApply: () => applyWithVerifiedConfirm({}),
       applyVerified: (opts = {}) => applyWithVerifiedConfirm({
         ...(opts.configs !== undefined ? { configs: opts.configs } : {}),
         ...(opts.timeout !== undefined ? { timeout: opts.timeout } : {})
@@ -85,7 +90,8 @@ export function makeApi(): PluginAPI {
     mesh: {
       syncAdopted: () => autoSyncGatewayMesh(),
       roamingHealth: () => readGatewayRoamingHealth(),
-      fixRoaming: (h, ids) => fixGatewayRoamingHealth(h, ids)
+      fixRoaming: (h, ids) => fixGatewayRoamingHealth(h, ids),
+      placeBackhaul: cards.placeBackhaul
     }
   };
 }

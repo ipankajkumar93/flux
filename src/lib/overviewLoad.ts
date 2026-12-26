@@ -19,6 +19,9 @@ import { normEvent, normSpeed, type SpeedTestResult, type WanEvent } from './mon
 import { MonitorStatus, callChecked } from './schemas';
 import { collectFleetSnapshot, type FleetSnapshot } from './fleet';
 import { EMPTY_TELEMETRY } from './overview';
+import { sharedReads } from './sharedReads';
+import { POLL_MS } from './defaults';
+import type { UbusClient } from './ubus';
 
 /** What one load read. `null` members mean "keep what the page has". */
 export interface OverviewData {
@@ -54,17 +57,17 @@ export const overviewDeps = {
   getSysInfo,
   getWan,
   getClients,
-  getHardwareTelemetry: () => getHardwareTelemetry(),
+  getHardwareTelemetry,
   loadWireless,
   loadDnsAndRecords,
   loadLimitMaps,
-  monitorStatus: () => callChecked(MonitorStatus, 'flux.monitor', 'status', {}, { retries: 0 }),
+  monitorStatus: (client?: UbusClient) => callChecked(MonitorStatus, 'flux.monitor', 'status', {}, { retries: 0 }, client),
   collectFleetSnapshot
 };
 
 /** Limits from every router (a Monitored AP keeps those for devices it routes); null (keep last good) on error. */
-export function loadLimitsFor(fleet: FleetSnapshot | null, deps = overviewDeps): Promise<LimitMaps | null> {
-  return deps.loadLimitMaps(fleet?.gatewayIp ?? '', fleet?.beacons ?? []).catch(() => null);
+export function loadLimitsFor(fleet: FleetSnapshot | null, deps = overviewDeps, client?: UbusClient): Promise<LimitMaps | null> {
+  return deps.loadLimitMaps(fleet?.gatewayIp ?? '', fleet?.beacons ?? [], client).catch(() => null);
 }
 
 export async function fetchOverview(
@@ -75,21 +78,26 @@ export async function fetchOverview(
 ): Promise<OverviewData> {
   const initial = kind === 'initial';
   const refreshNodes = kind === 'manual' || fullNodeScan;
+  // Every source below reads through this one, so the router answers each question once per refresh.
+  const client = sharedReads();
   const [board, sys, wan, clients, radios, hw, dns, limits, mon, fleet] = await Promise.all([
-    initial ? deps.getBoard() : refreshNodes ? deps.getBoard().catch(() => prev.board) : Promise.resolve(prev.board),
-    deps.getSysInfo(),
-    deps.getWan(),
-    deps.getClients(),
+    initial ? deps.getBoard(client) : refreshNodes ? deps.getBoard(client).catch(() => prev.board) : Promise.resolve(prev.board),
+    deps.getSysInfo(client),
+    deps.getWan(client),
+    deps.getClients(client),
     initial
-      ? deps.loadWireless().catch((): WifiRadio[] => [])
+      ? deps.loadWireless(client).catch((): WifiRadio[] => [])
       : kind === 'manual'
-        ? deps.loadWireless().catch(() => prev.radios)
+        ? deps.loadWireless(client).catch(() => prev.radios)
         : Promise.resolve(null),
-    deps.getHardwareTelemetry().catch(() => (initial ? EMPTY_TELEMETRY : prev.hw)),
-    deps.loadDnsAndRecords().catch(() => null),
-    loadLimitsFor(prev.fleet, deps),
-    initial ? deps.monitorStatus().catch(() => null) : Promise.resolve(null),
-    (initial ? deps.collectFleetSnapshot() : deps.collectFleetSnapshot({ refreshNodes })).catch(() =>
+    deps.getHardwareTelemetry(client).catch(() => (initial ? EMPTY_TELEMETRY : prev.hw)),
+    deps.loadDnsAndRecords(client).catch(() => null),
+    loadLimitsFor(prev.fleet, deps, client),
+    initial ? deps.monitorStatus(client).catch(() => null) : Promise.resolve(null),
+    (initial
+      ? deps.collectFleetSnapshot({ client })
+      : deps.collectFleetSnapshot({ client, refreshNodes, ...(kind === 'poll' ? { beaconMaxAgeMs: POLL_MS.beaconAnswer } : {}) })
+    ).catch(() =>
       kind === 'poll' ? prev.fleet : null
     )
   ]);

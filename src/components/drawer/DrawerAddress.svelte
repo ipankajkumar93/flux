@@ -32,17 +32,17 @@
   const staticPlace = $derived(staticLeasePlace($meshMembership));
 </script>
 
-<div class="panel" style="box-shadow:none">
-  <div class="panel-b" style="padding:14px;display:grid;gap:12px">
+<div class="panel u-shadow-none">
+  <div class="panel-b u-p-14 u-grid u-gap-12">
     <div>
-      <label class="hint" for="dr-name" style="display:block;margin-bottom:5px">{tr('drawerAddress.friendlyName', 'Friendly name')}</label>
-      <div style="display:flex;gap:6px">
+      <label class="hint u-block u-mb-5" for="dr-name">{tr('drawerAddress.friendlyName', 'Friendly name')}</label>
+      <div class="u-flex u-gap-6">
         <input
           id="dr-name"
           type="text"
           bind:value={draftName}
           placeholder={tr('common.deviceName', 'Device name')}
-          style="flex:1;min-width:0"
+          class="u-flex-1 u-min-w-0"
           onkeydown={(e) => {
             if (e.key === 'Enter') {
               e.preventDefault();
@@ -56,20 +56,19 @@
 
     {#if staticPlace === 'gateway'}
       <div>
-        <span class="hint" style="display:block;margin-bottom:5px">{tr('drawerAddress.staticIpAddress', 'Static IP address')}</span>
+        <span class="hint u-block u-mb-5">{tr('drawerAddress.staticIpAddress', 'Static IP address')}</span>
         <StaticOnGateway />
       </div>
     {:else if staticPlace === 'here'}
     <div>
-      <label class="hint" for="dr-ip" style="display:block;margin-bottom:5px">{tr('drawerAddress.staticIpAddress', 'Static IP address')}</label>
-      <div style="display:flex;gap:6px">
+      <label class="hint u-block u-mb-5" for="dr-ip">{tr('drawerAddress.staticIpAddress', 'Static IP address')}</label>
+      <div class="u-flex u-gap-6">
         <input
           id="dr-ip"
           type="text"
-          class="mono"
+          class="mono u-flex-1 u-min-w-0"
           bind:value={draftIp}
           placeholder={EXAMPLE.hostIp}
-          style="flex:1;min-width:0"
           onkeydown={(e) => {
             if (e.key === 'Enter' && !ipUnchanged) {
               e.preventDefault();
@@ -78,8 +77,7 @@
           }}
         />
         <button
-          class="btn sm primary"
-          style="min-width:auto;padding:0 12px"
+          class="btn sm primary u-min-w-auto u-p-0-12"
           type="button"
           onclick={onReserve}
           disabled={busy || !gateOk || ipUnchanged}
@@ -89,8 +87,7 @@
       </div>
       {#if row.reserveId}
         <button
-          class="btn sm danger"
-          style="width:100%;margin-top:8px"
+          class="btn sm danger u-w-100p u-mt-8"
           type="button"
           onclick={onUnreserve}
           disabled={busy || !gateOk}

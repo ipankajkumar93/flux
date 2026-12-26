@@ -38,10 +38,10 @@
     {#await loadShell()}
       <div class="boot-splash" aria-hidden="true"></div>
     {:then mod}
-      <svelte:component this={mod.default} />
+      <mod.default />
     {:catch}
       <div class="boot-error" role="alert">
-        {tr('app.fluxCouldNotLoadCheck', 'Flux could not load. Check the connection to the router and')} <button type="button" on:click={() => location.reload()}>{tr('app.reload', 'reload')}</button>.
+        {tr('app.fluxCouldNotLoadCheck', 'Flux could not load. Check the connection to the router and')} <button type="button" onclick={() => location.reload()}>{tr('app.reload', 'reload')}</button>.
       </div>
     {/await}
   {:else}

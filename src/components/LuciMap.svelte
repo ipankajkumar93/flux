@@ -1,8 +1,12 @@
 <script lang="ts">
   import { tr } from '../lib/i18n';
-  export let rows: { what: string; luci: string; config?: string }[] = [];
-  export let maxWidth = '780px';
-  export let summary = 'Where to verify in LuCI';
+  interface Props {
+    rows?: { what: string; luci: string; config?: string }[];
+    maxWidth?: string;
+    summary?: string;
+  }
+
+  let { rows = [], maxWidth = '780px', summary = 'Where to verify in LuCI' }: Props = $props();
 </script>
 
 {#if rows.length}

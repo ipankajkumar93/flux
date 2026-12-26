@@ -13,7 +13,7 @@
 
 <details class="adv sw-adv">
   <summary>{tr('swAccessRules.accessRules', 'Access rules · {v}{v2}', { v: interLabel(form.interSegment), v2: form.internetAccess ? '' : ' · no internet' })}</summary>
-  <div style="display:grid;gap:12px;margin-top:10px">
+  <div class="u-grid u-gap-12 u-mt-10">
     <label class="sw-check">
       <input type="checkbox" bind:checked={form.internetAccess} />
       <div>

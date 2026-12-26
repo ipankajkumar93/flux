@@ -71,6 +71,6 @@ test('HW-11: an NTP change by the owner after joining is kept; a snapshot restor
 
 test('HW-11: leave calls _restore_ntp on both paths', () => {
   const leave = /\n\t\t\tleave\)[\s\S]*?;;/.exec(SRC)?.[0] ?? '';
-  assert.match(leave, /if _restore_pre_adopt_snapshot; then _restore_ntp 1; else _restore_ntp 0; fi/);
+  assert.match(leave, /if _restore_pre_adopt_snapshot; then restored=1; _restore_ntp 1; else _restore_ntp 0; fi/);
   assert.match(leave, /else\s+_restore_ntp 0/);
 });

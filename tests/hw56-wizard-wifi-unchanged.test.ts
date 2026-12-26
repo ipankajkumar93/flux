@@ -17,7 +17,8 @@ test('HW-56: an unchanged main SSID gets no write (no 802.11r turned on)', async
   const r = createMockRouter({ uci: { wireless: wl() } });
   try {
     const radios = await loadWireless();
-    const r24 = radios.filter((x) => x.band === '2g');
+    const r24 = radios.filter((x) => x.band === '24');
+    assert.equal(r24.length, 1);
     await stagePrimarySsidAcrossRadios(r24, 'Home-24', 'sae-mixed', 'Secret123!abc', undefined, radios);
     assert.equal(sets(r).filter((c) => (c.params as { section?: string }).section === 'a24').length, 0);
     assert.equal(r.uci.wireless.a24.ieee80211r, undefined);

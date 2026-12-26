@@ -34,14 +34,14 @@
   }: Props = $props();
 </script>
 
-<div class="panel" style="max-width:720px;margin-bottom:16px">
-  <div class="panel-h" style="flex-wrap:wrap">
+<div class="panel u-max-w-720 u-mb-16">
+  <div class="panel-h u-flex-wrap">
     <h2>{cfg.wanDisabled ? tr('wanLiveStatus.internetViaLan', 'Internet via LAN') : tr('wanLiveStatus.liveWanStatus', 'Live WAN Status')}</h2>
     {#if cfg.iface && !cfg.wanDisabled}<span class="chip mono">{cfg.iface}</span>{/if}
     {#if live}
       <span class="statechip {live.up ? 'st-ok' : 'st-paused'}">{live.up ? tr('common.connected', 'Connected') : tr('common.disconnected', 'Disconnected')}</span>
     {/if}
-    <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap">
+    <div class="u-ml-auto u-flex u-gap-8 u-flex-wrap">
       <button class="btn sm" onclick={onTest} disabled={testing}>{testing ? tr('wanLiveStatus.testing', 'Testing…') : tr('wanLiveStatus.testInternet', 'Test internet')}</button>
       {#if !$session.readOnly}
         {#if !cfg.wanDisabled}<button class="btn sm" onclick={onReconnect} disabled={busy}>{tr('wanLiveStatus.reconnect', 'Reconnect')}</button>{/if}
@@ -50,7 +50,7 @@
   </div>
   {#if live}
     <div class="panel-b">
-      <div class="ro-box" style="width:100%">
+      <div class="ro-box u-w-100p">
         {#if showPublicIpRow(live, publicIp)}
           <div class="ro-row">
             <span class="ro-tag">{tr('wanLiveStatus.publicIp', 'Public IP')}</span>
@@ -97,15 +97,15 @@
 </div>
 
 {#if pingResult}
-  <div class="panel" style="max-width:720px;margin-bottom:16px">
+  <div class="panel u-max-w-720 u-mb-16">
     <div class="panel-h">
       <h2>{tr('wanLiveStatus.connectivityTest', 'Connectivity test')}</h2>
-      <span class="statechip {pingOk ? 'st-ok' : 'st-paused'}" style="margin-left:auto">
+      <span class="statechip {pingOk ? 'st-ok' : 'st-paused'} u-ml-auto">
         {pingOk ? tr('wanLiveStatus.reachable', 'Reachable') : tr('wanLiveStatus.failed', 'Failed')}
       </span>
     </div>
     <div class="panel-b">
-      <pre class="mono" style="margin:0;white-space:pre-wrap;font-size:12px">{pingResult}</pre>
+      <pre class="mono u-m-0 u-ws-pre-wrap u-fs-12">{pingResult}</pre>
     </div>
   </div>
 {/if}

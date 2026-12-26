@@ -25,7 +25,7 @@ test('Dual WAN never replaces an mwan3 setup it did not create without explicit 
         e instanceof DualWanReplaceNeeded &&
         ['wan_m1_w3', 'balanced', 'default_rule_v4'].every((s) => e.sections.includes(s))
     );
-    assert.deepEqual(router.uci.mwan3, stock, 'nothing changed before consent');
+    assert.deepEqual({ ...router.uci.mwan3 }, stock, 'nothing changed before consent');
 
     await saveDualWan('failover', 'wan', 'wanb', { replaceForeign: true });
     assert.equal(router.uci.mwan3.default_rule_v4, undefined, 'replaced after consent');

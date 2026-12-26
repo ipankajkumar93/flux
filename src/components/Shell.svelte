@@ -20,7 +20,7 @@
   import { registerScreens, type ScreenLoader } from '../lib/screenCache';
   import { setHistoryPage } from '../lib/changeHistory';
   import Icon from './Icon.svelte';
-  import { onMount, onDestroy } from 'svelte';
+  import { onMount, onDestroy, untrack } from 'svelte';
   import { route, routeTab, routerReachable, httpWarnDismissed, inspectedDeviceMac, go } from '../lib/stores';
   import { hasUnsavedChanges } from '../lib/unsaved';
   import { titles, HUBS, pageVisual } from '../lib/nav';
@@ -36,19 +36,16 @@
   import { session } from '../lib/stores';
   import { attachSegGliders, attachPageHeadIcons } from '../lib/uiMotion';
   import { autoLabelFormRows } from '../lib/a11y';
+  import { isPlainHttp } from '../lib/plainHttp';
   import { refreshMeshMembership } from '../lib/meshMembership';
   // Static: apMode is already in this chunk via pluginApi, so a lazy import() split nothing (U-BUILD-apmode-import).
   import { finalizeApServices, finalizeRouterServices, gwSvcFromQuery } from '../lib/apMode';
 
-  let sidebarOpen = false;
-  let mainEl: HTMLElement | undefined;
+  let sidebarOpen = $state(false);
+  let mainEl = $state<HTMLElement>();
   let reachTimer: ReturnType<typeof setInterval> | undefined;
 
-  const isPlainHttp =
-    typeof location !== 'undefined' &&
-    location.protocol === 'http:' &&
-    location.hostname !== 'localhost' &&
-    location.hostname !== '127.0.0.1';
+  const plainHttp = isPlainHttp();
 
   let detachGliders: (() => void) | undefined;
   let detachPageIcons: (() => void) | undefined;
@@ -81,8 +78,6 @@
       e.returnValue = '';
     }
   }
-  // Pick up a join/leave/mode change made on another page (throttled inside).
-  $: if ($route) void refreshMeshMembership();
 
   onMount(() => {
     if (mainEl) {
@@ -107,6 +102,7 @@
       void runFleetConfigAudit().catch(() => {});
     });
     if (typeof location !== 'undefined') {
+      // eslint-disable-next-line svelte/prefer-svelte-reactivity -- read once at start, never shown
       const sp = new URLSearchParams(location.search);
       if (sp.get('confirm') === '1') {
         const disableApSvc = sp.get('ap_svc') === 'off';
@@ -199,8 +195,6 @@
     wizard: () => import('../screens/SetupWizard.svelte')
   };
 
-  // Close the phone nav drawer and Device Inspector sidebar whenever the route or hub tab changes (back button, card links, palette).
-  $: closeDrawerOn($route, $routeTab);
   function closeDrawerOn(_route: unknown, _tab: unknown) {
     sidebarOpen = false;
     inspectedDeviceMac.set(null);
@@ -208,13 +202,25 @@
 
   registerScreens(loaders);
 
-  $: isHub = $route in HUBS;
-  $: activePageId = isHub
+  // Pick up a join/leave/mode change made on another page (throttled inside).
+  $effect.pre(() => {
+    if ($route) untrack(() => void refreshMeshMembership());
+  });
+  // Close the phone nav drawer and Device Inspector sidebar whenever the route or hub tab changes (back button, card links, palette).
+  $effect.pre(() => {
+    const [r, tab] = [$route, $routeTab];
+    untrack(() => closeDrawerOn(r, tab));
+  });
+  let isHub = $derived($route in HUBS);
+  let activePageId = $derived(isHub
     ? (HUBS[$route]?.tabs.some((t) => t.id === $routeTab) ? $routeTab : (HUBS[$route]?.tabs[0]?.id ?? $route))
-    : $route;
-  $: setHistoryPage(activePageId);
-  $: screenLoader = loaders[$route];
-  $: activePlugin = $plugins.find((p) => p.id === $route) || null;
+    : $route);
+  $effect.pre(() => {
+    const page = activePageId;
+    untrack(() => setHistoryPage(page));
+  });
+  let screenLoader = $derived(loaders[$route]);
+  let activePlugin = $derived($plugins.find((p) => p.id === $route) || null);
 </script>
 
 <!-- While a change awaits Keep/Revert the page behind the dialog is inert: no clicks, no keyboard
@@ -236,14 +242,14 @@
       </div>
     {/if}
 
-    {#if isPlainHttp && !$httpWarnDismissed}
+    {#if plainHttp && !$httpWarnDismissed}
       <div class="top-banner banner-warn" role="status">
         <Icon name="i-lock" size={18} />
         <span>
           {tr('shell.connectedOverUnencryptedHttp', 'Connected over unencrypted HTTP.')}
-          <button class="link-btn" type="button" on:click={() => go('admin')}>{tr('shell.enableHttpsInAdministration', 'Enable HTTPS in Administration ›')}</button>
+          <button class="link-btn" type="button" onclick={() => go('admin')}>{tr('shell.enableHttpsInAdministration', 'Enable HTTPS in Administration ›')}</button>
         </span>
-        <button class="toast-x" type="button" on:click={() => httpWarnDismissed.set(true)} aria-label={tr('shell.dismissHttpWarning', 'Dismiss HTTP warning')}>
+        <button class="toast-x" type="button" onclick={() => httpWarnDismissed.set(true)} aria-label={tr('shell.dismissHttpWarning', 'Dismiss HTTP warning')}>
           <Icon name="i-x" size={14} />
         </button>
       </div>

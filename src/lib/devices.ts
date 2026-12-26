@@ -4,7 +4,7 @@ import { tr } from './i18n';
 import { defaultUbusClient, firewallApply, type UbusClient } from './ubus';
 import { getUciConfig } from './schemas';
 import { applyWithVerifiedConfirm } from './confirm';
-import { getClients, kickWifiClient, type Client, type Band, type DeviceKind } from './net';
+import { getClients, kickWifiClient, type Band, type DeviceKind } from './net';
 import type { ParentalRule } from './parental';
 import type { BandwidthLimit } from './bandwidth';
 import { isMac } from './validate';
@@ -121,7 +121,7 @@ export function countDeviceControlFlags(opts: {
 export async function loadDevices(client: UbusClient = defaultUbusClient): Promise<DeviceRow[]> {
   const [clients, reservations, blocks] = await Promise.all([
     // Devices lists every Wi-Fi station on this router, with or without an address (HW-58).
-    getClients(client, { includeUnaddressedWifi: true }).catch(() => [] as Client[]),
+    getClients(client, { includeUnaddressedWifi: true }),
     loadReservations(client).catch(() => []),
     loadBlockRules(client).catch(() => [])
   ]);
@@ -273,7 +273,7 @@ export async function wake(mac: string, iface = '', client: UbusClient = default
   const m = mac.trim().toUpperCase();
   if (!isMac(m)) throw new Error(tr('devices.invalidMacAddress', 'Invalid MAC address'));
   const dev = iface || (await lanDevice(client));
-  // Absolute paths: the rpcd ACL only grants exec for /usr/bin/etherwake and /usr/bin/ether-wake (C-67).
+  // Runs through the router's helper (runHelper.ts), which accepts exactly this form.
   try {
     await execOnce('/usr/bin/etherwake', ['-i', dev, m], client);
   } catch {

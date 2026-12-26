@@ -1,32 +1,49 @@
 <script lang="ts">
   import { tr } from '../lib/i18n';
   import { dialogFocus } from '../lib/a11y';
-  import { onDestroy, tick } from 'svelte';
+  import { onDestroy, tick, untrack, type Snippet } from 'svelte';
   import Icon from './Icon.svelte';
   import { portal } from '../lib/uiMotion';
 
   // Reusable accessible confirmation modal (replaces native browser confirm()).
-  export let open = false;
-  export let title = 'Confirm action';
-  export let message = '';
-  export let confirmLabel = 'Confirm';
-  export let cancelLabel = 'Cancel';
-  export let danger = false;
-  export let busy = false;
-  export let confirmDisabled = false;
-  /** Optional phrase the user must type to enable Confirm (e.g. "RESET"). */
-  export let requireText = '';
-  export let onConfirm: () => void | Promise<void> = () => {};
-  export let onCancel: () => void = () => {};
+  interface Props {
+    open?: boolean;
+    title?: string;
+    message?: string;
+    confirmLabel?: string;
+    cancelLabel?: string;
+    danger?: boolean;
+    busy?: boolean;
+    confirmDisabled?: boolean;
+    /** Optional phrase the user must type to enable Confirm (e.g. "RESET"). */
+    requireText?: string;
+    onConfirm?: () => void | Promise<void>;
+    onCancel?: () => void;
+    children?: Snippet;
+    actions?: Snippet;
+  }
 
-  let typed = '';
-  let dlg: HTMLDivElement | undefined;
+  let {
+    open = false,
+    title = 'Confirm action',
+    message = '',
+    confirmLabel = 'Confirm',
+    cancelLabel = 'Cancel',
+    danger = false,
+    busy = false,
+    confirmDisabled = false,
+    requireText = '',
+    onConfirm = () => {},
+    onCancel = () => {},
+    children,
+    actions
+  }: Props = $props();
+
+  let typed = $state('');
+  let dlg = $state<HTMLDivElement>();
   let wasOpen = false;
 
-  $: if (!open) typed = '';
-  $: canConfirm = !busy && !confirmDisabled && (!requireText || typed.trim() === requireText);
 
-  $: onOpenChange(open);
   function onOpenChange(isOpen: boolean) {
     if (!isOpen || wasOpen) {
       wasOpen = isOpen;
@@ -61,6 +78,14 @@
   onDestroy(() => {
     if (typeof window !== 'undefined') window.removeEventListener('keydown', onKey);
   });
+  $effect.pre(() => {
+    if (!open) typed = '';
+  });
+  let canConfirm = $derived(!busy && !confirmDisabled && (!requireText || typed.trim() === requireText));
+  $effect.pre(() => {
+    const isOpen = open;
+    untrack(() => onOpenChange(isOpen));
+  });
 </script>
 
 {#if open}
@@ -68,7 +93,7 @@
     class="overlay"
     role="presentation"
     use:portal
-    on:click={(e) => { if (e.target === e.currentTarget && !busy) onCancel(); }}
+    onclick={(e) => { if (e.target === e.currentTarget && !busy) onCancel(); }}
   >
     <div bind:this={dlg} class="dlg" role="dialog" aria-modal="true" aria-labelledby="mdl-title" use:dialogFocus>
       <div class="mdl-head">
@@ -76,7 +101,7 @@
         <h3 id="mdl-title">{title}</h3>
       </div>
       {#if message}<p>{message}</p>{/if}
-      <slot />
+      {@render children?.()}
       {#if requireText}
         <div class="req-box">
           <label for="mdl-req">{tr('modal.type', 'Type')} <b class="mono">{requireText}</b> {tr('modal.toContinue', 'to continue:')}</label>
@@ -84,15 +109,15 @@
         </div>
       {/if}
       <div class="row">
-        <slot name="actions">
-          <button class="btn" type="button" on:click={onCancel} disabled={busy}>{cancelLabel}</button>
+        {#if actions}{@render actions()}{:else}
+          <button class="btn" type="button" onclick={onCancel} disabled={busy}>{cancelLabel}</button>
           <button
             class="btn {danger ? 'danger' : 'primary'}"
             type="button"
-            on:click={onConfirm}
+            onclick={onConfirm}
             disabled={!canConfirm}
           >{busy ? tr('modal.working', 'Working…') : confirmLabel}</button>
-        </slot>
+        {/if}
       </div>
     </div>
   </div>

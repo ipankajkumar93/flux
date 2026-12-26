@@ -21,14 +21,14 @@
   </span>
 {/snippet}
 
-<div class="panel" style="margin-bottom:18px">
+<div class="panel u-mb-18">
   <div class="panel-h">
     <h2>
       {tr('downtimeLog.internetDowntimeLog', 'Internet Downtime Log')} <Help
         text={tr('downtimeLog.recordsNetifdWanInterfaceDrops', 'Records netifd WAN interface drops/recoveries automatically plus upstream outages if Active Connectivity Probe is enabled below.')}
       />
     </h2>
-    <div style="display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap">
+    <div class="u-flex u-items-center u-gap-8 u-ml-auto u-flex-wrap">
       <span class="statechip {outageCount > 0 ? 'st-paused' : 'st-ok'}">
         {events.length}
         {events.length === 1 ? tr('downtimeLog.event2', 'event') : tr('downtimeLog.events', 'events')}
@@ -43,12 +43,12 @@
   </div>
 
   {#if events.length}
-    <div class="tbl-desktop" style="overflow-x:auto">
+    <div class="tbl-desktop u-ox-auto">
       <table class="clients">
         <thead><tr><th>{tr('common.time', 'Time')}</th><th>{tr('downtimeLog.event', 'Event')}</th><th>{tr('common.interface', 'Interface')}</th><th>{tr('downtimeLog.outageDuration', 'Outage Duration')}</th><th>{tr('downtimeLog.details', 'Details')}</th></tr></thead>
         <tbody>
           {#each events as ev, i (i)}
-            <tr style="cursor:default">
+            <tr class="u-cursor-default">
               <td class="mono">{fmtTs(ev.ts)}</td>
               <td>{@render actionChip(ev)}</td>
               <td class="mono">{ev.iface} <span class="hint">({ev.source || tr('downtimeLog.hotplug', 'hotplug')})</span></td>
@@ -80,6 +80,6 @@
       {/each}
     </div>
   {:else}
-    <div class="panel-b"><p class="hint" style="margin:0">{tr('downtimeLog.noWanDropsOrProbe', 'No WAN drops or probe outages recorded since boot.')}</p></div>
+    <div class="panel-b"><p class="hint u-m-0">{tr('downtimeLog.noWanDropsOrProbe', 'No WAN drops or probe outages recorded since boot.')}</p></div>
   {/if}
 </div>

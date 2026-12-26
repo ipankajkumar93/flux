@@ -2,31 +2,42 @@
   import { onDestroy, onMount } from 'svelte';
   import { formatCountdown, refreshCountdownLabel } from '../lib/countdown';
 
-  /** Fallback label when no interval is known (e.g. "Code rotates · 12s" passes its own text). */
-  export let intervalLabel = '';
-  /** Refresh period; with `updatedAt` the badge counts down from this to 0. */
-  export let intervalMs = 0;
-  export let active = true;
-  export let refreshing = false;
-  export let prefix = 'Auto';
-  /** When the data was last refreshed (ms epoch); the countdown restarts from here. */
-  export let updatedAt = 0;
+  interface Props {
+    /** Fallback label when no interval is known (e.g. "Code rotates · 12s" passes its own text). */
+    intervalLabel?: string;
+    /** Refresh period; with `updatedAt` the badge counts down from this to 0. */
+    intervalMs?: number;
+    active?: boolean;
+    refreshing?: boolean;
+    prefix?: string;
+    /** When the data was last refreshed (ms epoch); the countdown restarts from here. */
+    updatedAt?: number;
+  }
 
-  let now = Date.now();
+  let {
+    intervalLabel = '',
+    intervalMs = 0,
+    active = true,
+    refreshing = false,
+    prefix = 'Auto',
+    updatedAt = 0
+  }: Props = $props();
+
+  let now = $state(Date.now());
   let tick: ReturnType<typeof setInterval> | undefined;
   onMount(() => { tick = setInterval(() => { now = Date.now(); }, 1000); });
   onDestroy(() => { if (tick) clearInterval(tick); });
 
-  $: counting = active && intervalMs > 0 && updatedAt > 0;
-  $: left = counting ? refreshCountdownLabel(updatedAt, intervalMs, now) : '';
-  $: label = !active ? 'Off' : refreshing && counting ? 'now' : left || intervalLabel || formatCountdown(intervalMs);
-  $: every = intervalLabel || formatCountdown(intervalMs);
-  $: formattedTime = updatedAt
+  let counting = $derived(active && intervalMs > 0 && updatedAt > 0);
+  let left = $derived(counting ? refreshCountdownLabel(updatedAt, intervalMs, now) : '');
+  let label = $derived(!active ? 'Off' : refreshing && counting ? 'now' : left || intervalLabel || formatCountdown(intervalMs));
+  let every = $derived(intervalLabel || formatCountdown(intervalMs));
+  let formattedTime = $derived(updatedAt
     ? new Date(updatedAt).toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })
-    : '';
-  $: tip = active
+    : '');
+  let tip = $derived(active
     ? `${prefix}-refreshes every ${every}${formattedTime ? ` · Last updated ${formattedTime}` : ''}`
-    : 'Auto-refresh is paused';
+    : 'Auto-refresh is paused');
 </script>
 
 <span

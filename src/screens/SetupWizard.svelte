@@ -173,18 +173,18 @@
 </div>
 
 {#if loading}
-  <div class="panel" style="max-width:720px"><div class="panel-b" style="display:grid;gap:12px"><div class="skel" style="height:44px"></div><div class="skel" style="height:44px"></div><div class="skel" style="height:44px"></div></div></div>
+  <div class="panel u-max-w-720"><div class="panel-b u-grid u-gap-12"><div class="skel u-h-44"></div><div class="skel u-h-44"></div><div class="skel u-h-44"></div></div></div>
 {:else if loadError}
-  <div class="panel" style="max-width:720px"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit-text);margin:0 0 14px">{loadError}</p><button class="btn primary" onclick={() => void init()}>{tr('common.retry', 'Retry')}</button></div></div>
+  <div class="panel u-max-w-720"><div class="panel-b u-text-center u-p-40"><p class="u-c-crit-text u-m-0-0-14">{loadError}</p><button class="btn primary" onclick={() => void init()}>{tr('common.retry', 'Retry')}</button></div></div>
 {:else}
-<div class="seg" use:tabStrip style="margin-bottom:18px">
+<div class="seg u-mb-18" use:tabStrip>
   <button class:active={step === 1} onclick={() => (step = 1)}>{tr('setupWizard.1RouterPassword', '1. Router & Password')}</button>
   <button class:active={step === 2} onclick={() => (step = 2)}>{tr('setupWizard.2Internet', '2. Internet')}</button>
   <button class:active={step === 3} onclick={() => (step = 3)}>{tr('setupWizard.3WiFi', '3. Wi-Fi')}</button>
   <button class:active={step === 4} onclick={() => (step = 4)}>{tr('setupWizard.4Summary', '4. Summary')}</button>
 </div>
 
-<div class="panel" style="max-width:720px">
+<div class="panel u-max-w-720">
   <div class="panel-b">
     {#if step === 1}
       <WizStepRouter

@@ -37,22 +37,22 @@
 </script>
 
 {#if alreadyAp}
-  <div class="statechip st-ok" style="margin-bottom:10px">{tr('beaconsAdoptForm.alreadyInApMode', 'Already in AP mode')}</div>
+  <div class="statechip st-ok u-mb-10">{tr('beaconsAdoptForm.alreadyInApMode', 'Already in AP mode')}</div>
 {/if}
 
-<div class="form-row" style="grid-template-columns:1fr;gap:6px;padding:8px 0">
+<div class="form-row u-cols-1fr u-gap-6 u-p-8-0">
   <label class="lbl" for="beacon-ap-proto">{tr('beaconsAdoptForm.accessPointIp', 'Access Point IP')}</label>
-  <select id="beacon-ap-proto" bind:value={apProto} disabled={joining} style="width:100%">
+  <select id="beacon-ap-proto" bind:value={apProto} disabled={joining} class="u-w-100p">
     <option value="static">{tr('common.fixedIpRecommended', 'Fixed IP (Recommended)')}</option>
     <option value="dhcp">{tr('beaconsAdoptForm.automaticDhcpFromGateway', 'Automatic (DHCP from Gateway)')}</option>
   </select>
 </div>
 
 {#if apProto === 'static'}
-  <div class="form-row" style="grid-template-columns:1fr;gap:6px;padding:8px 0">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+  <div class="form-row u-cols-1fr u-gap-6 u-p-8-0">
+    <div class="u-flex u-items-center u-justify-space-between u-gap-8">
       <label class="lbl" for="beacon-ap-ip">{tr('beaconsAdoptForm.apLanIp', 'AP LAN IP')}</label>
-      <div style="display:flex;gap:6px">
+      <div class="u-flex u-gap-6">
         {#if !editApIp}
           <button class="btn sm ghost" type="button" onclick={() => (editApIp = true)} title={tr('beaconsAdoptForm.editLanIp', 'Edit LAN IP')}>
             {tr('beaconsAdoptForm.edit', '✎ Edit')}
@@ -76,21 +76,20 @@
     <input
       id="beacon-ap-ip"
       type="text"
-      class="mono"
+      class="mono u-w-100p"
       bind:value={apIp}
       readonly={!editApIp}
       disabled={joining}
-      style="width:100%"
     />
     {#if !isIpv4(apIp.trim())}
-      <span class="hint" style="color:var(--crit-text)">{tr('beaconsAdoptForm.enterAValidIpv4Address', 'Enter a valid IPv4 address.')}</span>
+      <span class="hint u-c-crit-text">{tr('beaconsAdoptForm.enterAValidIpv4Address', 'Enter a valid IPv4 address.')}</span>
     {:else if adoptIpConflict !== 'ok'}
-      <span class="hint" style="color:var(--crit-text)">{conflictText(adoptIpConflict)}</span>
+      <span class="hint u-c-crit-text">{conflictText(adoptIpConflict)}</span>
     {/if}
   </div>
 
-  <div class="form-row" style="grid-template-columns:1fr;gap:6px;padding:8px 0">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+  <div class="form-row u-cols-1fr u-gap-6 u-p-8-0">
+    <div class="u-flex u-items-center u-justify-space-between u-gap-8">
       <label class="lbl" for="beacon-ap-gw">{tr('common.gatewayAddress', 'Gateway address')}</label>
       {#if !editApGw}
         <button class="btn sm ghost" type="button" onclick={() => (editApGw = true)} title={tr('beaconsAdoptForm.editGatewayAddress', 'Edit Gateway address')}>
@@ -101,22 +100,21 @@
     <input
       id="beacon-ap-gw"
       type="text"
-      class="mono"
+      class="mono u-w-100p"
       bind:value={apGw}
       readonly={!editApGw}
       disabled={joining}
-      style="width:100%"
     />
     {#if adoptGwDiffers}
-      <label class="hint" style="color:var(--warn-text);display:flex;gap:6px;align-items:flex-start">
-        <input type="checkbox" bind:checked={allowForeignGw} style="margin-top:2px" />
+      <label class="hint u-c-warn-text u-flex u-gap-6 u-items-flex-start">
+        <input type="checkbox" bind:checked={allowForeignGw} class="u-mt-2" />
         <span>{tr('beaconsAdoptForm.notThisMeshSGateway', 'Not this mesh\'s Gateway ({main_ip}); confirm to keep unreachable custom gateway.', { main_ip: joinPreview?.main_ip })}</span>
       </label>
     {/if}
   </div>
 {/if}
 
-<div class="ro-box" style="width:100%;margin-top:8px">
+<div class="ro-box u-w-100p u-mt-8">
   <div class="ro-row">
     <span class="ro-tag">{alreadyAp ? tr('beaconsAdoptForm.alreadySet', '✓ Already set') : tr('beaconsAdoptForm.willChange', '⚙ Will change')}</span>
     <span class="ro-sub">{tr('beaconsAdoptForm.dhcpv4OffIpv6RaDhcpv6', 'DHCPv4 off, IPv6 RA / DHCPv6 / NDP off, WAN disabled & firewall stopped')}</span>

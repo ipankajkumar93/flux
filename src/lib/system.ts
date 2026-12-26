@@ -1,5 +1,5 @@
 import { tr } from './i18n';
-import { call, callBatch, defaultUbusClient, setVolatileGatewayPassword, uciSet, uciAdd, uciDelete, uciApply, uciApplyRollback, UbusError, type UbusClient } from './ubus';
+import { call, callBatch, defaultUbusClient, getVolatileAuthCreds, setVolatileGatewayPassword, uciSet, uciAdd, uciDelete, uciApply, uciApplyRollback, UbusError, type UbusClient } from './ubus';
 import { execFile } from './exec';
 import { rebootingState } from './stores';
 import { applyWithVerifiedConfirm } from './confirm';
@@ -53,8 +53,22 @@ export async function stageSystem(c: SysCfg, client: UbusClient = defaultUbusCli
 }
 
 export async function setPassword(password: string, client: UbusClient = defaultUbusClient): Promise<void> {
-  await client.call('luci', 'setPassword', { username: 'root', password });
-  if (client === defaultUbusClient) setVolatileGatewayPassword(password);
+  // rpcd-mod-luci answers { result: true } only when `passwd` succeeded.
+  const reply = await client.call<{ result?: unknown } | undefined>('luci', 'setPassword', { username: 'root', password });
+  if (reply?.result !== true) {
+    throw new Error(tr('system.passwordRefused', 'The router did not accept the new password. The old password still works.'));
+  }
+  let works: boolean;
+  try {
+    works = await client.checkPassword('root', password);
+  } catch (e) {
+    throw Object.assign(new Error(tr('system.passwordUnchecked', 'The password was changed, but Flux could not check it. Stay signed in here and try the new password in another window.')), { cause: e });
+  }
+  if (!works) {
+    throw new Error(tr('system.passwordNotWorking', 'The router refused a test sign-in with the new password. Stay signed in here and set the password again.'));
+  }
+  // Only the root password changed: keep what another signed-in user typed.
+  if (client === defaultUbusClient && getVolatileAuthCreds()?.username === 'root') setVolatileGatewayPassword(password);
 }
 
 export async function reboot(reason = 'Rebooting router…', client: UbusClient = defaultUbusClient): Promise<void> {
@@ -900,6 +914,23 @@ export async function setDefaultPage(on: boolean): Promise<void> {
   } else {
     await uciDelete('uhttpd', 'main', 'index_page').catch(() => {});
   }
+  // Applying already reloads uhttpd (its procd trigger); a second reload here would run after the change was
+  // confirmed, when the router can no longer undo it (S-37).
   await applyWithVerifiedConfirm({ configs: ['uhttpd'] });
-  await execFile('/etc/init.d/uhttpd', ['reload']).catch(() => {});
+}
+
+/** True when LuCI's page is on this router: its file, or its answer when the file may not be read. */
+export async function luciInstalled(): Promise<boolean> {
+  try {
+    const r = await callChecked(FileStat, 'file', 'stat', { path: '/www/cgi-bin/luci' }, { retries: 0 });
+    if (r.type || r.size != null || r.inode != null) return true;
+  } catch {
+    /* ask the web server instead */
+  }
+  try {
+    const res = await fetch('/cgi-bin/luci', { method: 'HEAD' });
+    return res.ok || res.status === 403;
+  } catch {
+    return false;
+  }
 }

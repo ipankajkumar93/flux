@@ -1,0 +1,99 @@
+#!/bin/sh
+# The only package and network tools Flux may start with a free argument (S-28, S-30).
+# usage: run apk add|del|search NAME            run ping -c 3 -w 5 HOST   (or -c 4 -w 6)
+#        run apk add [--simulate] --upgrade NAME    run traceroute -m 15 -w 2 HOST
+#        run nslookup HOST                      run tailscale set --accept-routes [options]
+#        run etherwake|ether-wake -i DEVICE MAC
+#
+# An rpcd permission is a text pattern over the whole command line: it cannot say "one package name and
+# nothing else". rpcd passes real, separate arguments, so this script can: anything but the forms above,
+# with one plain name or address, is refused before a tool starts.
+LC_ALL=C
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export LC_ALL PATH
+
+refuse() {
+	echo "Flux does not allow this command." >&2
+	exit 64
+}
+pkg() {
+	case "$1" in
+	'' | [!A-Za-z0-9]* | *[!A-Za-z0-9._+-]*) refuse ;;
+	esac
+}
+host() {
+	case "$1" in
+	'' | -* | *[!A-Za-z0-9.:_%-]*) refuse ;;
+	esac
+}
+
+[ $# -ge 2 ] || refuse
+tool=$1
+shift
+
+case "$tool" in
+apk)
+	case "$#:$1" in
+	2:add | 2:del | 2:search) pkg "$2" ;;
+	3:add)
+		[ "$2" = --upgrade ] || refuse
+		pkg "$3"
+		;;
+	4:add)
+		[ "$2 $3" = "--simulate --upgrade" ] || refuse
+		pkg "$4"
+		;;
+	*) refuse ;;
+	esac
+	;;
+ping)
+	[ $# -eq 5 ] || refuse
+	case "$1 $2 $3 $4" in
+	"-c 3 -w 5" | "-c 4 -w 6") host "$5" ;;
+	*) refuse ;;
+	esac
+	;;
+traceroute)
+	[ $# -eq 5 ] && [ "$1 $2 $3 $4" = "-m 15 -w 2" ] || refuse
+	host "$5"
+	;;
+nslookup)
+	[ $# -eq 1 ] || refuse
+	host "$1"
+	;;
+etherwake | ether-wake)
+	[ $# -eq 3 ] && [ "$1" = -i ] || refuse
+	case "$2" in
+	'' | -* | *[!A-Za-z0-9_.:@-]*) refuse ;;
+	esac
+	h='[0-9A-Fa-f][0-9A-Fa-f]'
+	case "$3" in
+	$h:$h:$h:$h:$h:$h) ;;
+	*) refuse ;;
+	esac
+	;;
+tailscale)
+	[ "$1" = set ] && [ "$2" = --accept-routes ] || refuse
+	n=0
+	for a in "$@"; do
+		n=$((n + 1))
+		[ "$n" -gt 2 ] || continue
+		case "$a" in
+		--advertise-exit-node | --advertise-exit-node=false) ;;
+		--advertise-routes=*)
+			case "${a#--advertise-routes=}" in
+			*[!0-9A-Fa-f.:/,]*) refuse ;;
+			esac
+			;;
+		*) refuse ;;
+		esac
+	done
+	;;
+*) refuse ;;
+esac
+
+command -v "$tool" >/dev/null 2>&1 || {
+	echo "$tool: not found" >&2
+	exit 127
+}
+exec "$tool" "$@"

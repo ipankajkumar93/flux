@@ -2,7 +2,7 @@
 import { tr } from './i18n';
 import { defaultUbusClient, type UbusClient } from './ubus';
 import { editCrontab, readCrontab, replaceMarkedCronLines } from './services';
-import { getUciConfig, noUciIfMissing } from './schemas';
+import { getWholeUciConfig, noUciIfMissing } from './schemas';
 import { parseUciFile } from './uciText';
 import { planRestore, stageRestore, type RestoreOp } from './changeHistory';
 
@@ -171,7 +171,7 @@ export async function planFilesRestore(
     if (typeof raw !== 'string') {
       throw new Error(tr('firmware.snapMissingFile', 'The snapshot has no copy of {path}.', { path }));
     }
-    const current = await getUciConfig(cfg, client).catch(noUciIfMissing);
+    const current = await getWholeUciConfig(cfg, client).catch(noUciIfMissing);
     plans.push({ cfg, ops: planRestore(parseUciFile(raw), current) });
   }
   return { plans, nonUciFiles };

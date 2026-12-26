@@ -24,6 +24,7 @@ export type AdoptError =
   | 'auth_failed'
   | 'ip_conflict'
   | 'not_prepared'
+  | 'needs_update'
   | 'join_failed';
 
 export type AdoptResult =
@@ -38,6 +39,7 @@ const KNOWN: readonly string[] = [
   'auth_failed',
   'ip_conflict',
   'not_prepared',
+  'needs_update',
   'join_failed'
 ];
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
@@ -101,6 +103,8 @@ export function adoptErrorText(error: AdoptError | 'unknown', suggestedIp = ''):
         'readyAdopt.errNotPrepared',
         'That router still works as a router. Open its Flux and choose "Prepare as access point" first, or add it as a Monitored AP.'
       );
+    case 'needs_update':
+      return tr('readyAdopt.errNeedsUpdate', 'That router runs an older Flux version. Update Flux on it first, then adopt it.');
     case 'join_failed':
       return tr(
         'readyAdopt.errJoin',

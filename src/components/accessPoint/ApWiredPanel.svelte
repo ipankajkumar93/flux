@@ -20,7 +20,7 @@
   let { st, form = $bindable(), busy, dirty, onSubmit, onDisable }: Props = $props();
 </script>
 
-<div class="panel" style="max-width:760px">
+<div class="panel u-max-w-760">
   <div class="panel-h">
     <h2>{tr('apWiredPanel.wiredAccessPointSettings', 'Wired Access Point Settings')}</h2>
     <span class="sub">{tr('apWiredPanel.dumbAp', 'Dumb AP')}</span>
@@ -87,7 +87,7 @@
 
     <div class="form-row">
       <div class="lbl">
-        {tr('apWiredPanel.includeWanPortAs', 'Include WAN port as')} <span style="white-space:nowrap">
+        {tr('apWiredPanel.includeWanPortAs', 'Include WAN port as')} <span class="u-ws-nowrap">
           LAN/uplink<Help
             text={tr('apWiredPanel.addsTheRouterSWan', 'Adds the router\'s WAN Ethernet port into the main LAN bridge so you can plug the backhaul cable into ANY port.')}
           />
@@ -110,7 +110,7 @@
       </div>
     </div>
 
-    <div class="form-row" style="border:0">
+    <div class="form-row u-border-0">
       <div class="lbl">
         {tr('apWiredPanel.turnOffDhcpFirewall', 'Turn off DHCP & firewall')}<Help
           text={tr('apWiredPanel.turnsOffDhcpv4Dhcpv6Odhcpd', 'Turns off DHCPv4, DHCPv6 (odhcpd), and firewall on this AP so your Gateway handles all IP addresses.')}

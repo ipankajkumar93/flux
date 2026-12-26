@@ -26,7 +26,7 @@
   {onCancel}
 >
   {#if diffs.length}
-    <div class="ro-box" style="width:100%;margin-bottom:10px">
+    <div class="ro-box u-w-100p u-mb-10">
       {#each diffs as d (d.label)}
         <div class="ro-row">
           <span class="ro-tag">{d.label}</span>
@@ -36,11 +36,11 @@
     </div>
   {/if}
   {#if warnings.length}
-    <ul style="margin:0 0 8px;padding-left:18px;display:grid;gap:6px;font-size:13px;line-height:1.45">
+    <ul class="u-m-0-0-8 u-pl-18 u-grid u-gap-6 u-fs-13 u-lh-1-45">
       {#each warnings as w, i (i)}<li>{w}</li>{/each}
     </ul>
   {/if}
-  <p class="hint" style="margin:0">
+  <p class="hint u-m-0">
     {tr('lanApplyConfirm.autoRollbackWillRestoreYour', 'Auto-rollback will restore your previous settings if you cannot confirm within 120 seconds.')}
   </p>
 </Modal>

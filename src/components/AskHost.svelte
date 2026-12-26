@@ -1,16 +1,20 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { tr } from '../lib/i18n';
   // Renders requests from lib/ask.ts (plugin confirmations) with the shared Modal.
   import Modal from './Modal.svelte';
   import { askState, settleAsk } from '../lib/ask';
 
-  let checked = false;
+  let checked = $state(false);
   let shown: unknown = null;
   // Each new request starts unticked.
   function resetFor(s: unknown) {
     if (s !== shown) { shown = s; checked = false; }
   }
-  $: resetFor($askState);
+  $effect.pre(() => {
+    const ask = $askState;
+    untrack(() => resetFor(ask));
+  });
 </script>
 
 <Modal
@@ -24,14 +28,14 @@
 >
   {#if $askState}
     {#each $askState.paragraphs ?? [] as p, ki (ki)}
-      <p class="hint" style="margin:0 0 12px">{p}</p>
+      <p class="hint u-m-0-0-12">{p}</p>
     {/each}
     {#if $askState.checkbox}
-      <label class="followlbl" style="display:flex;align-items:flex-start;gap:8px;font-size:13.5px">
-        <input type="checkbox" bind:checked style="margin-top:3px" />
+      <label class="followlbl u-flex u-items-flex-start u-gap-8 u-fs-13-5">
+        <input type="checkbox" bind:checked class="u-mt-3" />
         <span>{$askState.checkbox}</span>
       </label>
-      {#if $askState.checkboxHint}<p class="hint" style="margin:6px 0 0">{$askState.checkboxHint}</p>{/if}
+      {#if $askState.checkboxHint}<p class="hint u-m-6-0-0">{$askState.checkboxHint}</p>{/if}
     {/if}
   {/if}
 </Modal>

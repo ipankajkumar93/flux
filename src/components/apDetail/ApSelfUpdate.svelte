@@ -88,8 +88,8 @@
 </script>
 
 <!-- Flux Self-Update (matches Gateway Software UI) -->
-<div class="panel" style="box-shadow:none;margin-bottom:16px">
-  <div class="panel-h" style="flex-wrap:wrap">
+<div class="panel u-shadow-none u-mb-16">
+  <div class="panel-h u-flex-wrap">
     <h2>{tr('apSelfUpdate.fluxUpdates', 'Flux updates')}</h2>
     {#if swHasUpdate}
       <span class="statechip st-sched update-avail-chip">
@@ -103,21 +103,21 @@
   </div>
   <div class="panel-b">
     {#if updApplying}
-      <p style="margin:0;font-weight:600">{updStepMsg || tr('common.updating', 'Updating…')}</p>
-      <p class="hint" style="margin:6px 0 0">{tr('apSelfUpdate.keepThisPageOpenWhile', 'Keep this page open while this beacon finishes updating.')}</p>
+      <p class="u-m-0 u-fw-600">{updStepMsg || tr('common.updating', 'Updating…')}</p>
+      <p class="hint u-m-6-0-0">{tr('apSelfUpdate.keepThisPageOpenWhile', 'Keep this page open while this beacon finishes updating.')}</p>
     {:else if updChecking && !updCheck}
-      <div style="display:flex;align-items:center;gap:10px">
-        <span class="spin" style="border-color:var(--line);border-top-color:var(--accent)"></span>
+      <div class="u-flex u-items-center u-gap-10">
+        <span class="spin u-border-color-line u-border-top-color-accent"></span>
         <span class="hint">{tr('apSelfUpdate.checkingPackageFeedForFlux', 'Checking package feed for Flux updates…')}</span>
       </div>
     {:else if updCheck?.problem}
-      <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
-        <div class="caution" style="margin:0;flex:1;min-width:220px">
+      <div class="u-flex u-items-center u-gap-14 u-flex-wrap">
+        <div class="caution u-m-0 u-flex-1 u-min-w-220">
           <Icon name="i-pkg" size={20} />
           <div>
             <div>{updCheck.problem}</div>
             {#if isMonitored}
-              <div class="hint" style="margin-top:4px">
+              <div class="hint u-mt-4">
                 {tr('apSelfUpdate.onAMonitoredApVerify', 'On a Monitored AP, verify its WAN port has Internet access or set LAN Gateway & DNS to your Gateway address ({OPENWRT_LAN_IP}) under', { OPENWRT_LAN_IP: gatewayIp || OPENWRT_LAN_IP })} <b>{tr('apSelfUpdate.lanWan', 'LAN & WAN')}</b>.
               </div>
             {/if}
@@ -128,8 +128,8 @@
         </button>
       </div>
     {:else if updCheck?.feed === false}
-      <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
-        <div class="caution" style="margin:0;flex:1;min-width:220px">
+      <div class="u-flex u-items-center u-gap-14 u-flex-wrap">
+        <div class="caution u-m-0 u-flex-1 u-min-w-220">
           <Icon name="i-pkg" size={20} /><span>{tr('apSelfUpdate.theFluxPackageFeedIs', 'The Flux package feed is not configured on this beacon yet.')}</span>
         </div>
         <button class="btn" type="button" onclick={doBeaconCheckUpdate} disabled={updChecking}>
@@ -137,11 +137,11 @@
         </button>
       </div>
     {:else if swHasUpdate && swTarget}
-      <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
-        <div style="flex:1;min-width:220px">
-          <div style="font-weight:700">{tr('apSelfUpdate.versionIsAvailable', 'Version {v} is available', { v: swTarget.to.replace(/-r?\d+$/, '') })}</div>
+      <div class="u-flex u-items-center u-gap-14 u-flex-wrap">
+        <div class="u-flex-1 u-min-w-220">
+          <div class="u-fw-700">{tr('apSelfUpdate.versionIsAvailable', 'Version {v} is available', { v: swTarget.to.replace(/-r?\d+$/, '') })}</div>
           <div class="hint mono">{updCheck?.items.map((i) => `${i.name} ${i.from} → ${i.to}`).join(' · ')}</div>
-          <div class="hint" style="margin-top:3px">
+          <div class="hint u-mt-3">
             {updCheckedAt ? tr('apSelfUpdate.checkedJustNowAutoChecks', 'Checked just now · auto-checks every 12h') : tr('apSelfUpdate.readyToUpdate', 'Ready to update')}
           </div>
         </div>
@@ -155,12 +155,12 @@
         </button>
       </div>
     {:else}
-      <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
-        <div style="flex:1;min-width:220px">
-          <div style="font-weight:600;color:var(--good-text)">
+      <div class="u-flex u-items-center u-gap-14 u-flex-wrap">
+        <div class="u-flex-1 u-min-w-220">
+          <div class="u-fw-600 u-c-good-text">
             {updCheck ? tr('apSelfUpdate.fluxIsUpToDate', 'Flux is up to date.') : tr('apSelfUpdate.checkThePackageFeedFor', 'Check the package feed for a newer version of Flux.')}
           </div>
-          <div class="hint" style="margin-top:2px">
+          <div class="hint u-mt-2">
             {updCheckedAt ? tr('apSelfUpdate.checkedJustNow', 'Checked just now') : tr('apSelfUpdate.tapToCheckPackageFeed', 'Tap to check package feed')}
           </div>
         </div>

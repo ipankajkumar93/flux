@@ -176,20 +176,20 @@
 
 {#if loading}
   <div class="panel">
-    <div class="panel-b" style="display:grid;gap:12px"><div class="skel" style="height:140px"></div></div>
+    <div class="panel-b u-grid u-gap-12"><div class="skel u-h-140"></div></div>
   </div>
 {:else if error}
   <div class="panel">
-    <div class="panel-b" style="text-align:center;padding:40px">
-      <p style="color:var(--crit-text);margin:0 0 14px">{error}</p>
+    <div class="panel-b u-text-center u-p-40">
+      <p class="u-c-crit-text u-m-0-0-14">{error}</p>
       <button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button>
     </div>
   </div>
 {:else if !guests.length}
-  <div class="panel" style="max-width:720px">
-    <div class="panel-b" style="text-align:center;padding:40px">
-      <p style="margin:0 0 6px;font-weight:600">{tr('guestNetwork.noGuestNetworkYet', 'No guest network yet')}</p>
-      <p class="hint" style="max-width:440px;margin:0 auto 18px">
+  <div class="panel u-max-w-720">
+    <div class="panel-b u-text-center u-p-40">
+      <p class="u-m-0-0-6 u-fw-600">{tr('guestNetwork.noGuestNetworkYet', 'No guest network yet')}</p>
+      <p class="hint u-max-w-440 u-m-0-auto-18">
         {tr('guestNetwork.createAnIsolatedGuestWi', 'Create an isolated guest Wi-Fi across your radios: visitors get internet, but can\'t reach your own devices or your main password.')}
       </p>
       <button class="btn primary" onclick={setup} disabled={busy || $session.readOnly}>
@@ -225,7 +225,7 @@
     {/each}
   </div>
   <GuestIpPanel {subnetIp} {netmask} {dhcpStart} {dhcpLimit} {dhcpDisabled} />
-  <details class="adv" style="max-width:720px;margin-top:18px">
+  <details class="adv u-max-w-720 u-mt-18">
     <summary>{tr('common.advancedDetails', 'Advanced details')}</summary>
     <div class="advb">
       {tr('guestNetwork.eachGuestSsidIsA', 'Each guest SSID is a')} <span class="mono">{tr('guestNetwork.wifiIface', 'wifi-iface')}</span> {tr('guestNetwork.onBridge', 'on bridge')} <span class="mono">{tr('guestNetwork.brGuest', 'br-guest')}</span> (<span
@@ -251,12 +251,12 @@
   }}
 >
   {#if qrGuest}
-    <div style="display:grid;justify-items:center;gap:12px;padding:6px 0 10px">
+    <div class="u-grid u-justify-items-center u-gap-12 u-p-6-0-10">
       <QrCode
         value={wifiQrPayload(qrGuest.ssid, qrGuest.key, qrGuest.encryption)}
         label={`Guest Wi-Fi QR code for ${qrGuest.ssid}`}
       />
-      <div class="mono" style="font-size:13px;font-weight:700">{qrGuest.ssid}</div>
+      <div class="mono u-fs-13 u-fw-700">{qrGuest.ssid}</div>
       <div class="hint">{tr('guestNetwork.visitorsCanScanThisTo', 'Visitors can scan this to join your guest Wi-Fi instantly.')}</div>
     </div>
   {/if}
@@ -273,11 +273,11 @@
     removeOpen = false;
   }}
 >
-  <p style="margin:0 0 10px">
+  <p class="u-m-0-0-10">
     {tr('guestNetwork.devicesConnectedToTheGuest', 'Devices connected to the guest Wi-Fi are disconnected and the guest Wi-Fi names stop broadcasting.')}
   </p>
-  <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px">
-    <input type="checkbox" bind:checked={removeAll} style="margin-top:2px" />
+  <label class="u-flex u-gap-8 u-items-flex-start u-fs-13">
+    <input type="checkbox" bind:checked={removeAll} class="u-mt-2" />
     <span>
       {tr('guestNetwork.alsoDeleteTheGuestIp', 'Also delete the guest IP range, DHCP and firewall rules ({v}/{v2}). Leave this off to keep them for later.', { v: subnetIp || 'guest', v2: maskToPrefix(netmask) })}
     </span>

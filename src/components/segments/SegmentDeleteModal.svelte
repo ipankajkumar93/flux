@@ -29,12 +29,12 @@
     {@const owned = collectOwnedSections(target.slug, snap.uci)}
     {@const hostCount = (snap.devicesBySeg[target.slug] ?? []).length}
     <div class="seg-del-body">
-      <p style="margin:0">
+      <p class="u-m-0">
         {tr('common.remove', 'Remove')} <strong>{target.name}</strong>
         ({target.vlanId !== null ? `VLAN ${target.vlanId}, ` : ''}{target.gatewayIp})?
       </p>
       {#if hostCount > 0}
-        <div class="top-banner banner-warn" style="margin:0">
+        <div class="top-banner banner-warn u-m-0">
           <Icon name="i-warn" size={17} />
           <span><strong>{hostCount}</strong> {tr('segmentDeleteModal.connectedDeviceWillDisconnect', 'connected device{v} will disconnect.', { v: hostCount === 1 ? '' : 's' })}</span>
         </div>

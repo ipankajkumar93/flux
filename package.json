@@ -13,11 +13,12 @@
   },
   "scripts": {
     "dev": "vite",
+    "dev:lan": "vite --host",
     "build": "vite build",
     "build:gz": "vite build && node scripts/gzip-dist.mjs && node scripts/check-budget.mjs",
     "build:demo": "VITE_MOCK=true vite build --outDir dist-demo",
     "preview": "vite preview",
-    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "check": "svelte-check --tsconfig ./tsconfig.json && tsc -p tsconfig.tests.json",
     "test": "node scripts/run-tests.mjs",
     "i18n:extract": "node scripts/i18n-extract.mjs",
     "lint": "eslint",

@@ -7,7 +7,7 @@ import {
   loadHttpsRedirect, setHttpsRedirect, loadDefaultPage, setDefaultPage,
   loadRebootSchedule, saveRebootSchedule,
   parseLedTriggers, buildLedTriggerOptions, parseLuciGetLeds, buildLedNetDevices,
-  loadLeds, saveLed, addLed, deleteLed, setAllLeds
+  loadLeds, saveLed, addLed, deleteLed, setAllLeds, luciInstalled
 } from '../src/lib/system';
 import { getFirmware, getFreeStorageKb, listPackages, refreshPackageFeed, searchAvailablePackages, installPackage, removePackage } from '../src/lib/software';
 import { listServices, runServiceAction, loadCronTasks, saveCronTasks } from '../src/lib/services';
@@ -444,7 +444,7 @@ test('services: lifeline services cannot be stopped/disabled; risky actions stat
   }
   const { readFileSync } = await import('node:fs');
   const ui = readFileSync(new URL('../src/screens/Services.svelte', import.meta.url), 'utf8');
-  assert.doesNotMatch(ui, /on:click=\{\(\) => act\(/, 'every button goes through request() (risk check)');
+  assert.doesNotMatch(ui, /onclick=\{\(\) => act\(/, 'every button goes through request() (risk check)');
 });
 
 test('cron: saving keeps comments, VAR= lines and @reboot entries; only Flux markers are protected', async () => {
@@ -541,4 +541,27 @@ test('serviceBootState reads whether a service starts at boot (node Firewall tab
   assert.equal(await serviceBootState('firewall', mk({ firewall: { enabled: true, running: false } })), 'enabled', 'fw4 loaded its rules and exited');
   assert.equal(await serviceBootState('firewall', mk({})), 'unknown');
   assert.equal(await serviceBootState('firewall', { call: async () => { throw new Error('denied'); } } as unknown as UbusClient), 'unknown');
+});
+
+test('luciInstalled: the file is enough; when it cannot be read, the web server decides', async () => {
+  const router = createMockRouter({
+    handlers: { 'file.stat': (p) => (p.path === '/www/cgi-bin/luci' ? { type: 'file', size: 900 } : ubusError(4)) }
+  });
+  try {
+    assert.equal(await luciInstalled(), true);
+  } finally {
+    router.restore();
+  }
+  const denied = createMockRouter({ handlers: { 'file.stat': () => ubusError(6) } });
+  const ubus = globalThis.fetch;
+  try {
+    for (const [status, want] of [[200, true], [403, true], [404, false]] as const) {
+      globalThis.fetch = ((url: string, init?: RequestInit) =>
+        url === '/cgi-bin/luci' ? Promise.resolve(new Response(null, { status })) : ubus(url, init)) as typeof fetch;
+      assert.equal(await luciInstalled(), want, String(status));
+    }
+  } finally {
+    globalThis.fetch = ubus;
+    denied.restore();
+  }
 });

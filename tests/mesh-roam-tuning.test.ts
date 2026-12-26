@@ -44,7 +44,7 @@ test('Custom values: whole numbers inside the range only', () => {
 });
 
 test('page state -> usteer: each parent off removes its effect; values are exact', () => {
-  const on = usteerValues({ roamingOn: true, bandSteering: true, roamAssist: '-72', tune: { diff: 15, band: -62, aggr: 2 } });
+  const on: Record<string, string> = usteerValues({ roamingOn: true, bandSteering: true, roamAssist: '-72', tune: { diff: 15, band: -62, aggr: 2 } });
   assert.equal(on.signal_diff_threshold, '15');
   assert.equal(on.band_steering_min_snr, '-62');
   assert.equal(on.band_steering_interval, undefined, 'on = usteer default 30 s: not written (removed by the save)');
@@ -52,7 +52,7 @@ test('page state -> usteer: each parent off removes its effect; values are exact
   assert.equal(on.aggressiveness, '2');
   assert.deepEqual([on.min_snr, on.roam_trigger_snr, on.roam_scan_snr, on.min_snr_kick_delay], ['-72', '-67', '-62', '5000']);
 
-  const off = usteerValues({ roamingOn: false, bandSteering: false, roamAssist: 'off', tune: { diff: 15, band: -62, aggr: 1 } });
+  const off: Record<string, string> = usteerValues({ roamingOn: false, bandSteering: false, roamAssist: 'off', tune: { diff: 15, band: -62, aggr: 1 } });
   assert.equal(off.signal_diff_threshold, '0', 'Seamless roaming off: no signal-based move');
   assert.equal(off.band_steering_interval, '0', 'Band Steering off: usteer band steering really off');
   assert.equal(off.band_steering_min_snr, '-62', 'the 5 GHz level is kept for next time');

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { csvCell } from '../lib/csv';
   import { tr } from '../lib/i18n';
   import { errorText } from '../lib/errors';
   import { pageMeta } from '../lib/stores';
@@ -6,6 +7,7 @@
   import Help from '../components/Help.svelte';
   import Icon from '../components/Icon.svelte';
   import LuciMap from '../components/LuciMap.svelte';
+  import UsageSave from '../components/UsageSave.svelte';
   import BarTip from '../components/BarTip.svelte';
   import { tipAlign } from '../lib/chartTip';
   import { configureVnstatInterfaces, EMPTY_VNSTAT, loadVnstat, loadPerDevice, type VnstatData, type PerDeviceData, type UsagePoint } from '../lib/history';
@@ -13,10 +15,10 @@
   import { go, session } from '../lib/stores';
   import { toast } from '../lib/toast';
 
-  let vnstat: VnstatData | null = null;
-  let perdev: PerDeviceData | null = null;
-  let loading = true;
-  let error = '';
+  let vnstat = $state<VnstatData | null>(null);
+  let perdev = $state<PerDeviceData | null>(null);
+  let loading = $state(true);
+  let error = $state('');
   /** Chart period; weeks are built from the daily totals, years come from vnstat (lib/history.ts). */
   const SPANS = [
     { id: 'days', label: 'Daily' },
@@ -25,10 +27,10 @@
     { id: 'years', label: 'Yearly' }
   ] as const;
   type Span = (typeof SPANS)[number]['id'];
-  let span: Span = 'days';
-  let editingIfaces = false;
-  let pickedIfaces: string[] = [];
-  let vnBusy = false;
+  let span: Span = $state('days');
+  let editingIfaces = $state(false);
+  let pickedIfaces = $state<string[]>([]);
+  let vnBusy = $state(false);
 
   async function load() {
     loading = true;
@@ -69,24 +71,24 @@
     }
   }
 
-  $: series = vnstat?.[span] ?? [];
+  let series = $derived(vnstat?.[span] ?? []);
   // Cards for the same four periods as the chart: the current day/week/month/year (latest entry).
   const card = (label: string, p: { rx: number; tx: number } | undefined) => ({ label, rx: p?.rx ?? 0, tx: p?.tx ?? 0 });
   const latest = (list: UsagePoint[]) => list[list.length - 1];
-  $: periodTotals = vnstat
+  let periodTotals = $derived(vnstat
     ? [
         card('Today', vnstat.today),
         card('This week', latest(vnstat.weeks)),
         card('This month', vnstat.month),
         card('This year', latest(vnstat.years))
       ]
-    : [];
-  $: peak = series.reduce((m: number, p: UsagePoint) => Math.max(m, p.rx + p.tx), 0) || 1;
+    : []);
+  let peak = $derived(series.reduce((m: number, p: UsagePoint) => Math.max(m, p.rx + p.tx), 0) || 1);
   const pct = (v: number) => Math.max(0, Math.round((v / peak) * 100));
 
   function exportCsv() {
     const lines = ['period,download_bytes,upload_bytes,total_bytes'];
-    for (const p of series) lines.push(`${p.label},${p.rx},${p.tx},${p.rx + p.tx}`);
+    for (const p of series) lines.push(`${csvCell(p.label)},${p.rx},${p.tx},${p.rx + p.tx}`);
     const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -100,22 +102,22 @@
 <div class="page-head">
   <div><div class="breadcrumb">{$pageMeta.crumb}</div><h1>{$pageMeta.title}</h1><p>{tr('usageHistory.howMuchDataYourInternet', 'How much data your internet and your devices have used over time.')}</p></div>
   {#if vnstat?.installed && series.length}
-    <button class="btn" on:click={exportCsv}>{tr('common.exportCsv', 'Export CSV')}</button>
+    <button class="btn" onclick={exportCsv}>{tr('common.exportCsv', 'Export CSV')}</button>
   {/if}
 </div>
 
 {#if loading}
-  <div class="panel"><div class="panel-b" style="display:grid;gap:12px"><div class="skel" style="height:140px"></div></div></div>
+  <div class="panel"><div class="panel-b u-grid u-gap-12"><div class="skel u-h-140"></div></div></div>
 {:else if error}
-  <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit-text);margin:0 0 14px">{error}</p><button class="btn primary" on:click={load}>{tr('common.retry', 'Retry')}</button></div></div>
+  <div class="panel"><div class="panel-b u-text-center u-p-40"><p class="u-c-crit-text u-m-0-0-14">{error}</p><button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button></div></div>
 {:else}
-  <div class="panel" style="margin-bottom:16px">
+  <div class="panel u-mb-16">
     <div class="panel-h">
       <h2>{tr('usageHistory.internetUsage', 'Internet usage')}</h2>
-      <div style="display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap">
-        <span class="sub" style="margin:0">{vnstat?.installed ? (vnstat.iface || vnstat.trackedInterfaces[0] || tr('usageHistory.vnstat2Ready', 'vnstat2 ready')) : tr('usageHistory.vnstat', 'vnstat')}</span>
+      <div class="u-flex u-items-center u-gap-8 u-ml-auto u-flex-wrap">
+        <span class="sub u-m-0">{vnstat?.installed ? (vnstat.iface || vnstat.trackedInterfaces[0] || tr('usageHistory.vnstat2Ready', 'vnstat2 ready')) : tr('usageHistory.vnstat', 'vnstat')}</span>
         {#if vnstat?.installed && !$session.readOnly && vnstat.availableInterfaces.length}
-          <button class="btn sm ghost" type="button" on:click={() => (editingIfaces = !editingIfaces)}>
+          <button class="btn sm ghost" type="button" onclick={() => (editingIfaces = !editingIfaces)}>
             {editingIfaces ? tr('usageHistory.hideInterfaces', 'Hide interfaces') : tr('usageHistory.interfaces', 'Interfaces')}
           </button>
         {/if}
@@ -123,72 +125,71 @@
     </div>
     <div class="panel-b">
       {#if !vnstat?.installed}
-        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px">
-          <p class="hint" style="margin:0">{tr('common.installThe', 'Install the')} <span class="mono">{tr('usageHistory.vnstat2', 'vnstat2')}</span> {tr('usageHistory.or', '(or')} <span class="mono">{tr('usageHistory.vnstat', 'vnstat')}</span>{tr('usageHistory.packageToKeepAHistory', ') package to keep a history of internet data use across reboots.')}</p>
-          {#if !$session.readOnly}<button class="btn sm primary" type="button" on:click={() => go('software')}>{tr('common.openSoftware', 'Open Software ›')}</button>{/if}
+        <div class="u-flex u-items-center u-justify-space-between u-flex-wrap u-gap-12">
+          <p class="hint u-m-0">{tr('common.installThe', 'Install the')} <span class="mono">{tr('usageHistory.vnstat2', 'vnstat2')}</span> {tr('usageHistory.or', '(or')} <span class="mono">{tr('usageHistory.vnstat', 'vnstat')}</span>{tr('usageHistory.packageToKeepAHistory', ') package to keep a history of internet data use across reboots.')}</p>
+          {#if !$session.readOnly}<button class="btn sm primary" type="button" onclick={() => go('software')}>{tr('common.openSoftware', 'Open Software ›')}</button>{/if}
         </div>
       {:else}
         {#if editingIfaces || (!vnstat.trackedInterfaces.length && vnstat.dbEmpty)}
-          <div class="caution" style="flex-direction:column;align-items:stretch;gap:10px;margin-bottom:16px">
+          <div class="caution u-flex-column u-items-stretch u-gap-10 u-mb-16">
             <div>
               <b>{vnstat.trackedInterfaces.length ? tr('usageHistory.monitoredInterfacesVnstat2', 'Monitored interfaces (vnstat2)') : tr('usageHistory.vnstat2IsInstalledChooseInterfaces', 'vnstat2 is installed — choose interfaces to monitor')}</b>
-              <p class="hint" style="margin:4px 0 0">{tr('usageHistory.selectTheWanLanInterfaces', 'Select the WAN/LAN interfaces for')} <span class="mono">{tr('usageHistory.vnstatd', 'vnstatd')}</span> {tr('usageHistory.toTrackIn', 'to track in')} <span class="mono">/etc/config/vnstat</span>.</p>
+              <p class="hint u-m-4-0-0">{tr('usageHistory.selectTheWanLanInterfaces', 'Select the WAN/LAN interfaces for')} <span class="mono">{tr('usageHistory.vnstatd', 'vnstatd')}</span> {tr('usageHistory.toTrackIn', 'to track in')} <span class="mono">/etc/config/vnstat</span>.</p>
             </div>
             {#if vnstat.availableInterfaces.length}
-              <div style="display:flex;flex-wrap:wrap;gap:8px">
+              <div class="u-flex u-flex-wrap u-gap-8">
                 {#each vnstat.availableInterfaces as iface, ki (ki)}
                   <button
                     type="button"
-                    class="btn sm {pickedIfaces.includes(iface) ? 'primary' : 'ghost'}"
-                    style="min-width:auto"
+                    class="btn sm {pickedIfaces.includes(iface) ? 'primary' : 'ghost'} u-min-w-auto"
                     disabled={vnBusy || $session.readOnly}
-                    on:click={() => togglePickedIface(iface)}
+                    onclick={() => togglePickedIface(iface)}
                   >{iface}</button>
                 {/each}
               </div>
               {#if !$session.readOnly}
-                <div style="display:flex;justify-content:flex-end;gap:8px">
-                  <button class="btn sm primary" type="button" disabled={!pickedIfaces.length || vnBusy} on:click={saveVnstatIfaces}>
+                <div class="u-flex u-justify-flex-end u-gap-8">
+                  <button class="btn sm primary" type="button" disabled={!pickedIfaces.length || vnBusy} onclick={saveVnstatIfaces}>
                     {vnBusy ? tr('common.applying', 'Applying…') : (vnstat.trackedInterfaces.length ? tr('usageHistory.saveRestartVnstat', 'Save & restart vnstat') : tr('usageHistory.startMonitoring', 'Start monitoring'))}
                   </button>
                 </div>
               {/if}
             {:else}
-              <p class="hint" style="margin:0">{tr('usageHistory.noActiveNetworkInterfacesDetected', 'No active network interfaces detected yet.')}</p>
+              <p class="hint u-m-0">{tr('usageHistory.noActiveNetworkInterfacesDetected', 'No active network interfaces detected yet.')}</p>
             {/if}
           </div>
         {/if}
 
         {#if vnstat.dbEmpty || !series.length}
-          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px">
-            <p class="hint" style="margin:0">
+          <div class="u-flex u-items-center u-justify-space-between u-flex-wrap u-gap-12">
+            <p class="hint u-m-0">
               {#if vnstat.trackedInterfaces.length}
                 {tr('usageHistory.tracking', 'Tracking')} <span class="mono">{vnstat.trackedInterfaces.join(', ')}</span> {tr('usageHistory.waitingFor', '— waiting for')} <span class="mono">{tr('usageHistory.vnstatd', 'vnstatd')}</span> {tr('usageHistory.toRecordItsFirstSample', 'to record its first sample (updates every few minutes).')}
               {:else}
                 {tr('usageHistory.selectAnInterfaceAboveAnd', 'Select an interface above and click')} <b>{tr('usageHistory.startMonitoring', 'Start monitoring')}</b> {tr('usageHistory.toInitializeTheVnstatDatabase', 'to initialize the vnStat database.')}
               {/if}
             </p>
-            <button class="btn sm" type="button" on:click={load}><Icon name="i-refresh" size={14} /> {tr('common.refresh', 'Refresh')}</button>
+            <button class="btn sm" type="button" onclick={load}><Icon name="i-refresh" size={14} /> {tr('common.refresh', 'Refresh')}</button>
           </div>
         {:else}
-          <div class="tiles uh-tiles" style="max-width:960px;margin:0 auto 18px">
+          <div class="tiles uh-tiles u-max-w-960 u-m-0-auto-18">
             {#each periodTotals as t (t.label)}
               <div class="tile">
                 <div class="k">{t.label}</div>
-                <div class="v" style="font-size:17px;margin-top:10px">{formatBytes(t.rx + t.tx)}</div>
-                <div class="hint mono" style="margin-top:4px"><span class="uh-dn">↓ {formatBytes(t.rx)}</span> · <span class="uh-up">↑ {formatBytes(t.tx)}</span></div>
+                <div class="v u-fs-17 u-mt-10">{formatBytes(t.rx + t.tx)}</div>
+                <div class="hint mono u-mt-4"><span class="uh-dn">↓ {formatBytes(t.rx)}</span> · <span class="uh-up">↑ {formatBytes(t.tx)}</span></div>
               </div>
             {/each}
           </div>
 
-          <div class="seg" role="tablist" style="margin:0 auto 10px">
+          <div class="seg u-m-0-auto-10" role="tablist">
             {#each SPANS as sp, ki (ki)}
-              <button role="tab" aria-selected={span === sp.id} class:active={span === sp.id} on:click={() => (span = sp.id)}>{sp.label}</button>
+              <button role="tab" aria-selected={span === sp.id} class:active={span === sp.id} onclick={() => (span = sp.id)}>{sp.label}</button>
             {/each}
           </div>
-          <div class="hint" style="display:flex;justify-content:center;gap:14px;margin-bottom:14px">
-            <span><i class="lg" style="background:var(--rate-down)"></i> {tr('common.download', 'Download')}</span>
-            <span><i class="lg" style="background:var(--rate-up)"></i> {tr('common.upload', 'Upload')}</span>
+          <div class="hint u-flex u-justify-center u-gap-14 u-mb-14">
+            <span><i class="lg u-bg-rate-down"></i> {tr('common.download', 'Download')}</span>
+            <span><i class="lg u-bg-rate-up"></i> {tr('common.upload', 'Upload')}</span>
           </div>
 
           <div class="chart" role="group" aria-label={tr('usageHistory.dataUsedPerPeriod', 'Data used per period')}>
@@ -208,14 +209,16 @@
     </div>
   </div>
 
+  {#if vnstat?.installed || perdev?.installed}<UsageSave />{/if}
+
   <div class="panel">
     <div class="panel-h"><h2>{tr('usageHistory.byDevice', 'By device')}<Help text={tr('usageHistory.dataUsedPerDeviceFor', 'Data used per device for the current period via nlbwmon.')} /></h2><span class="sub">{tr('usageHistory.nlbwmon', 'nlbwmon')}</span></div>
     {#if !perdev?.installed}
-      <div class="panel-b"><p class="hint" style="margin:0">{tr('common.installThe', 'Install the')} <span class="mono">{tr('usageHistory.nlbwmon', 'nlbwmon')}</span> {tr('usageHistory.packageToSeeHowMuch', 'package to see how much each device has used.')}</p></div>
+      <div class="panel-b"><p class="hint u-m-0">{tr('common.installThe', 'Install the')} <span class="mono">{tr('usageHistory.nlbwmon', 'nlbwmon')}</span> {tr('usageHistory.packageToSeeHowMuch', 'package to see how much each device has used.')}</p></div>
     {:else if !perdev.rows.length}
-      <div class="panel-b"><p class="hint" style="margin:0">{tr('usageHistory.noPerDeviceUsageRecorded', 'No per-device usage recorded yet.')}</p></div>
+      <div class="panel-b"><p class="hint u-m-0">{tr('usageHistory.noPerDeviceUsageRecorded', 'No per-device usage recorded yet.')}</p></div>
     {:else}
-      <div class="tbl-desktop" style="overflow-x:auto"><table class="clients">
+      <div class="tbl-desktop u-ox-auto"><table class="clients">
         <thead><tr><th>{tr('common.device', 'Device')}</th><th>{tr('common.download', 'Download')}</th><th>{tr('common.upload', 'Upload')}</th><th>{tr('usageHistory.total', 'Total')}</th></tr></thead>
         <tbody>
           {#each perdev.rows as r, ki (ki)}

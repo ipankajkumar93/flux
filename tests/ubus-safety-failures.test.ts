@@ -262,7 +262,8 @@ test('Keep never confirms before the post-apply settle time and needs consecutiv
     // A probe failing after the settle keeps the window open (no confirm).
     startRollbackConfirm('VLAN mode', { timeout: 50 });
     let n = 0;
-    router.handlers['session.access'] = () => (++n === 2 ? ubusError(-1) : {});
+    // Every probe after the first fails: on a stalled PC the 1 s background probe could use up a single failure.
+    router.handlers['session.access'] = () => (++n >= 2 ? ubusError(-1) : {});
     const before = router.calls.length;
     await keepChanges();
     assert.equal(router.calls.slice(before).some((c) => c.object === 'uci' && c.method === 'confirm'), false);

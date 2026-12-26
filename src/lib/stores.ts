@@ -37,6 +37,8 @@ export const session = writable<SessionState>({ username: null, readOnly: false 
 /** True when a session expires while the user is already inside the shell:
  *  renders a non-destructive Re-Login Modal over Shell so unsaved form state survives. */
 export const reloginRequired = writable<boolean>(false);
+/** Why the user was sent back to the sign-in screen (shown there once). */
+export const signInNotice = writable<string>('');
 
 /** Live router reachability indicator; drives the global "Router unreachable" banner. */
 export const routerReachable = writable<boolean>(true);
@@ -127,6 +129,9 @@ export function go(id: string, tab = '') {
   if (target.id === curRoute && target.tab === curTab) return;
   guardNavigation(() => commitGo(target.id, target.tab));
 }
+
+/** Set by a link to the Wireless Backhaul card: Mesh Wi-Fi scrolls to it once it is shown. */
+export const backhaulWanted = writable(false);
 
 // ---- Command palette -------------------------------------------------------
 export const paletteOpen = writable(false);

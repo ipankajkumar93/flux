@@ -1,220 +1,149 @@
 <script lang="ts">
   import { tr } from '../../lib/i18n';
-  // Beacons (Gateway) → Add another router: the Join code and the Pairing PIN or sync key to type on the new router.
+  // Beacons (Gateway) → Add another router: the Join code and the one-time key to enter on the new router.
   import { copyText as copyToClipboard } from '../../lib/clipboard';
   import Icon from '../Icon.svelte';
-  import { session } from '../../lib/stores';
   import { toast } from '../../lib/toast';
-  import { errorText } from '../../lib/errors';
-  import { call } from '../../lib/ubus';
-  import { newSyncKey, type MeshStatus } from '../../lib/beaconsView';
 
   interface Props {
-    meshStatus: MeshStatus | null;
-    codeCountdown: number;
-    syncKey: string;
-    pairMode: '' | 'auto' | 'pin';
-    /** Show the sync key (FM4P code) instead of the Pairing PIN. */
-    useFm4: boolean;
-    displayedJoinCode: string;
+    code: string;
+    key: string;
+    expired: boolean;
+    busy: boolean;
+    error: string;
+    /** Make a new code with a new key. */
+    onNew: () => void;
   }
 
-  let {
-    meshStatus = $bindable(),
-    codeCountdown = $bindable(),
-    syncKey = $bindable(),
-    pairMode,
-    useFm4,
-    displayedJoinCode
-  }: Props = $props();
+  let { code, key, expired, busy, error, onNew }: Props = $props();
 
-  let rotatingPin = $state(false);
-  let joinCodeEl = $state<HTMLInputElement | null>(null);
-  let showGatewayPin = $state(false);
-  let showSyncKey = $state(false);
+  let codeEl = $state<HTMLInputElement | null>(null);
+  let keyEl = $state<HTMLInputElement | null>(null);
+  let showKey = $state(false);
 
-  async function copyText(val: string, label: string) {
-    const clean = val.trim();
-    if (!clean) {
-      toast(tr('beaconsPairingCodes.noAvailable', 'No {v} available', { v: label.toLowerCase() }), 'info');
-      return;
-    }
-    if (await copyToClipboard(clean)) {
+  async function copy(val: string, label: string, el: HTMLInputElement | null) {
+    if (await copyToClipboard(val)) {
       toast(tr('beaconsPairingCodes.copied', '{label} copied', { label }), 'success');
       return;
     }
-    if (label === 'Join code' && joinCodeEl) {
-      joinCodeEl.focus();
-      joinCodeEl.select();
-    }
+    el?.focus();
+    el?.select();
     toast(tr('beaconsPairingCodes.selectAndCopyThe', 'Select and copy the {v}', { v: label.toLowerCase() }), 'info');
-  }
-
-  async function rotatePinAndCode() {
-    if ($session.readOnly || rotatingPin) return;
-    rotatingPin = true;
-    try {
-      const r = await call<{ ok?: boolean; pin?: string; join_code?: string; join_code_iat?: number }>(
-        'flux.mesh',
-        'rotate_pin',
-        {},
-        { retries: 0 }
-      );
-      if (r?.ok) {
-        meshStatus = {
-          ...meshStatus,
-          pin: r.pin,
-          join_code: r.join_code,
-          join_code_iat: r.join_code_iat,
-          pin_missing: false
-        };
-        codeCountdown = 30;
-        syncKey = newSyncKey();
-        toast(tr('beaconsPairingCodes.newPairingPinSyncKey', 'New pairing PIN, sync key and Join code generated'), 'success');
-      }
-    } catch (err) {
-      toast(errorText(err, tr('beaconsPairingCodes.couldNotRotatePairingPin', 'Could not rotate pairing PIN')), 'error');
-    } finally {
-      rotatingPin = false;
-    }
   }
 </script>
 
-<div class="form-row">
-  <label class="lbl" for="beacon-join-code">{tr('common.joinCode', 'Join code')}<small>{tr('beaconsPairingCodes.encryptedRotatesEvery30s', 'encrypted · rotates every 30s')}</small></label>
-  <div class="ctl" style="flex-wrap:nowrap;gap:8px;width:100%">
-    <input
-      id="beacon-join-code"
-      bind:this={joinCodeEl}
-      type="text"
-      class="mono"
-      readonly
-      value={displayedJoinCode}
-      style="flex:1 1 0;min-width:0"
-    />
-    <button
-      class="btn icon-only"
-      type="button"
-      title={tr('beaconsPairingCodes.generateFreshJoinCodePairing', 'Generate fresh Join code & Pairing PIN')}
-      aria-label={tr('beaconsPairingCodes.generateFreshJoinCodeAnd', 'Generate fresh Join code and Pairing PIN')}
-      disabled={rotatingPin || $session.readOnly}
-      onclick={rotatePinAndCode}
-    >
-      <Icon name="i-refresh" size={15} />
+{#if error || expired}
+  <div class="caution u-mt-12 u-justify-space-between u-flex-wrap u-gap-10" role="alert">
+    <span>{error || tr('beaconsPairingCodes.expired', 'This join code has expired. Make a new one to add a router.')}</span>
+    <button class="btn sm primary" type="button" disabled={busy} onclick={onNew}>
+      {busy ? tr('beaconsPairingCodes.making', 'Making…') : tr('beaconsPairingCodes.newCode', 'New join code')}
     </button>
-    <button
-      class="btn"
-      type="button"
-      style="min-width:86px;justify-content:center;flex:0 0 auto"
-      onclick={() => copyText(displayedJoinCode, 'Join code')}
-    >
-      {tr('common.copy', 'Copy')}
-    </button>
-  </div>
-</div>
-
-{#if meshStatus?.pin_missing}
-  <div class="caution" style="margin-top:12px">
-    <span>
-      <b>{tr('beaconsPairingCodes.noPairingPinYet', 'No pairing PIN yet.')}</b> {tr('common.press', 'Press')} <b>{tr('beaconsPairingCodes.generate', 'Generate')}</b> {tr('beaconsPairingCodes.theRefreshButtonToCreate', '(the refresh button) to create a PIN and join code.')}
-    </span>
   </div>
 {/if}
-
-{#if useFm4}
-  <div class="form-row" style="border:0;padding-bottom:0">
-    <label class="lbl" for="beacon-sync-key">
-      {tr('beaconsPairingCodes.syncKey', 'Sync key')}<small>{tr('beaconsPairingCodes.enterThisInsteadOfThe', 'enter this instead of the PIN · stays in this tab only')}</small>
+{#if !expired && (code || !error)}
+  <div class="form-row">
+    <label class="lbl" for="beacon-join-code">
+      {tr('common.joinCode', 'Join code')}<small>{tr('beaconsPairingCodes.encrypted', 'encrypted · opens only with its key')}</small>
     </label>
-    <div class="ctl" style="flex-wrap:nowrap;gap:8px;width:100%">
-      <div style="position:relative;flex:1 1 0;min-width:0;display:flex;align-items:center">
-        <input
-          id="beacon-sync-key"
-          type={showSyncKey ? 'text' : 'password'}
-          class="mono"
-          readonly
-          value={syncKey}
-          style="width:100%;padding-right:38px"
-        />
-        <button
-          type="button"
-          class="field-btn"
-          aria-label={showSyncKey ? tr('beaconsPairingCodes.hideSyncKey', 'Hide sync key') : tr('beaconsPairingCodes.showSyncKey', 'Show sync key')}
-          title={showSyncKey ? tr('common.hide', 'Hide') : tr('beaconsPairingCodes.show', 'Show')}
-          onclick={() => (showSyncKey = !showSyncKey)}
-        >
-          <Icon name={showSyncKey ? 'i-eye-off' : 'i-eye'} size={16} />
-        </button>
-      </div>
+    <div class="ctl code-row">
+      <input
+        id="beacon-join-code"
+        bind:this={codeEl}
+        type="text"
+        class="mono"
+        readonly
+        value={code}
+        placeholder={tr('beaconsPairingCodes.making', 'Making…')}
+      />
       <button
         class="btn icon-only"
         type="button"
-        title={tr('beaconsPairingCodes.generateFreshSyncKeyPairing2', 'Generate fresh sync key, Pairing PIN & Join code')}
-        aria-label={tr('beaconsPairingCodes.generateFreshSyncKeyPairing', 'Generate fresh sync key, Pairing PIN and Join code')}
-        disabled={rotatingPin || $session.readOnly}
-        onclick={rotatePinAndCode}
+        title={tr('beaconsPairingCodes.newCodeAndKey', 'New join code and key')}
+        aria-label={tr('beaconsPairingCodes.newCodeAndKey', 'New join code and key')}
+        disabled={busy}
+        onclick={onNew}
       >
         <Icon name="i-refresh" size={15} />
       </button>
-      <button
-        class="btn"
-        type="button"
-        style="min-width:86px;justify-content:center;flex:0 0 auto"
-        onclick={() => copyText(syncKey, 'Sync key')}
-      >
+      <button class="btn copy" type="button" disabled={!code} onclick={() => copy(code, tr('common.joinCode', 'Join code'), codeEl)}>
         {tr('common.copy', 'Copy')}
       </button>
     </div>
   </div>
-{:else}
-  <div class="form-row" style="border:0;padding-bottom:0">
-    <label class="lbl" for="beacon-pair-pin">
-      {tr('beaconsPairingCodes.8DigitPairingPin', '8-digit Pairing PIN')}<small>{tr('beaconsPairingCodes.requiredToDecryptJoinCodes', 'required to decrypt join codes')}</small>
+
+  <div class="form-row last">
+    <label class="lbl" for="beacon-join-key">
+      {tr('common.oneTimeKey', 'One-time key')}<small>{tr('beaconsPairingCodes.newForEveryCode', 'new for every code · never stored')}</small>
     </label>
-    <div class="ctl" style="flex-wrap:nowrap;gap:8px;width:100%">
-      <div style="position:relative;flex:1 1 0;min-width:0;display:flex;align-items:center">
+    <div class="ctl code-row key-row">
+      <div class="key-field">
         <input
-          id="beacon-pair-pin"
-          type={showGatewayPin ? 'text' : 'password'}
+          id="beacon-join-key"
+          bind:this={keyEl}
+          type={showKey ? 'text' : 'password'}
           class="mono"
           readonly
-          value={meshStatus?.pin || '••••••••'}
-          style="width:100%;padding-right:38px"
+          autocomplete="off"
+          value={key}
         />
         <button
           type="button"
           class="field-btn"
-          aria-label={showGatewayPin ? tr('beaconsPairingCodes.hidePairingPin', 'Hide Pairing PIN') : tr('beaconsPairingCodes.showPairingPin', 'Show Pairing PIN')}
-          title={showGatewayPin ? tr('common.hide', 'Hide') : tr('beaconsPairingCodes.show', 'Show')}
-          onclick={() => (showGatewayPin = !showGatewayPin)}
+          aria-label={showKey ? tr('beaconsPairingCodes.hideKey', 'Hide one-time key') : tr('beaconsPairingCodes.showKey', 'Show one-time key')}
+          title={showKey ? tr('common.hide', 'Hide') : tr('beaconsPairingCodes.show', 'Show')}
+          onclick={() => (showKey = !showKey)}
         >
-          <Icon name={showGatewayPin ? 'i-eye-off' : 'i-eye'} size={16} />
+          <Icon name={showKey ? 'i-eye-off' : 'i-eye'} size={16} />
         </button>
       </div>
-      <button
-        class="btn icon-only"
-        type="button"
-        title={tr('beaconsPairingCodes.generateFreshPairingPinJoin', 'Generate fresh Pairing PIN & Join code')}
-        aria-label={tr('beaconsPairingCodes.generateFreshPairingPinAnd', 'Generate fresh Pairing PIN and Join code')}
-        disabled={rotatingPin || $session.readOnly}
-        onclick={rotatePinAndCode}
-      >
-        <Icon name="i-refresh" size={15} />
-      </button>
-      <button
-        class="btn"
-        type="button"
-        style="min-width:86px;justify-content:center;flex:0 0 auto"
-        onclick={() => copyText(meshStatus?.pin || '', 'Pairing PIN')}
-      >
+      <button class="btn copy" type="button" disabled={!key} onclick={() => copy(key, tr('common.oneTimeKey', 'One-time key'), keyEl)}>
         {tr('common.copy', 'Copy')}
       </button>
     </div>
   </div>
-{/if}
 
-{#if pairMode === 'auto'}
-  <p class="hint" style="margin:10px 0 0">
-    {tr('beaconsPairingCodes.shareTheCodeAndThe', 'Share the code and the sync key separately where you can: the code alone reveals nothing.')}
+  <p class="hint share">
+    {tr('beaconsPairingCodes.shareSeparately', 'Share the code and the key separately where you can: the code alone reveals nothing.')}
   </p>
 {/if}
+
+<style>
+  .code-row {
+    flex-wrap: nowrap;
+    gap: 8px;
+    width: 100%;
+  }
+  .code-row > input,
+  .key-field {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .key-field {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+  .key-field input {
+    width: 100%;
+    padding-right: 38px;
+  }
+  /* Read out or typed elsewhere: the whole key stays visible, Copy wraps below it on phones. */
+  .key-row {
+    flex-wrap: wrap;
+  }
+  .key-row .key-field {
+    flex: 1 1 260px;
+  }
+  .copy {
+    min-width: 86px;
+    justify-content: center;
+    flex: 0 0 auto;
+  }
+  .last {
+    border: 0;
+    padding-bottom: 0;
+  }
+  .share {
+    margin: 10px 0 0;
+  }
+</style>

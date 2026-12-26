@@ -6,6 +6,7 @@
   import type { HardwareTelemetry } from '../../lib/net';
   import type { DeviceControlSummary } from '../../lib/devices';
   import { fleetAuditState } from '../../lib/audit';
+  import { scannedLabel } from '../../lib/configHealthView';
   import { doctorState, issueCounts } from '../../lib/doctor';
   import { meterTone } from '../../lib/overview';
   import { go } from '../../lib/stores';
@@ -25,13 +26,13 @@
   // Last fleet Config Health report (Shell runs the scan in the background) and the shared
   // Network Doctor result (re-run at most every DOCTOR_CACHE_MS).
   const auditReport = $derived($fleetAuditState.report);
-  const auditRouters = $derived(auditReport?.routers.length ?? 0);
+  const auditScanned = $derived(scannedLabel(auditReport?.routers ?? []));
   const auditFindings = $derived(auditReport?.findings.length ?? 0);
   const auditCritical = $derived(auditReport?.findings.filter((f) => f.severity === 'critical').length ?? 0);
   const auditOutOfSync = $derived(auditReport?.routers.filter((r) => r.outOfSync).length ?? 0);
   const healthSummaryLabel = $derived(
     auditReport
-      ? `${auditRouters} routers scanned, ${auditFindings} findings, ${auditCritical} critical, ${auditOutOfSync} access points out of sync`
+      ? `${auditScanned} routers scanned, ${auditFindings} findings, ${auditCritical} critical, ${auditOutOfSync} access points out of sync`
       : 'not scanned yet'
   );
   const doctorIssues = $derived(issueCounts($doctorState.findings));
@@ -120,7 +121,7 @@
       aria-label={tr('overviewSecurityHealth.configHealth', 'Config Health: {healthSummaryLabel}', { healthSummaryLabel })}
     >
       {#if auditReport}
-        <span class="hl-row"><span>{tr('overviewSecurityHealth.routersScanned', 'Routers scanned')}</span><b class="mono">{auditRouters}</b></span>
+        <span class="hl-row"><span>{tr('overviewSecurityHealth.routersScanned', 'Routers scanned')}</span><b class="mono">{auditScanned}</b></span>
         <span class="hl-row" class:warn={auditFindings > 0}>
           <span>{tr('overviewSecurityHealth.findings', 'Findings')}</span><b class="mono">{auditFindings}</b>
         </span>
@@ -132,6 +133,8 @@
         </span>
       {:else if $fleetAuditState.loading}
         <span class="hl-wait">{tr('overviewSecurityHealth.scanningConfig', 'Scanning config…')}</span>
+      {:else if $fleetAuditState.lastError}
+        <span class="hl-wait">{tr('overviewSecurityHealth.scanFailed', 'Scan failed')}</span>
       {:else}
         <span class="hl-wait">{tr('overviewSecurityHealth.notScannedYet', 'Not scanned yet')}</span>
       {/if}

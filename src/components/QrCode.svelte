@@ -2,11 +2,15 @@
   import { tr } from '../lib/i18n';
   import { qrSvgData } from '../lib/qr';
 
-  export let value = '';
-  export let size = 180;
-  export let label = 'QR code';
+  interface Props {
+    value?: string;
+    size?: number;
+    label?: string;
+  }
 
-  $: qr = value ? qrSvgData(value) : null;
+  let { value = '', size = 180, label = 'QR code' }: Props = $props();
+
+  let qr = $derived(value ? qrSvgData(value) : null);
 </script>
 
 {#if qr}

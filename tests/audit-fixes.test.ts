@@ -32,10 +32,12 @@ function rawFetch(respond: (body: RpcBody) => { status?: number; text: string })
   return () => { globalThis.fetch = prev; };
 }
 
+const batchReply = (...a: Parameters<typeof matchBatchReply>) => matchBatchReply(...a) as { result?: unknown[] } | undefined;
+
 test('batch replies match by id; a dropped reply is an error, never another call\'s data', async () => {
-  assert.equal(matchBatchReply([{ id: 2, result: [0, 'b'] }, { id: 1, result: [0, 'a'] }], 1, 0).result[1], 'a');
-  assert.equal(matchBatchReply([{ id: 9, result: [0, 'x'] }], 1, 0), undefined, 'positional fallback refused when the reply has an id');
-  assert.equal(matchBatchReply([{ result: [0, 'x'] }], 1, 0).result[1], 'x', 'id-less reply may match by position');
+  assert.equal(batchReply([{ id: 2, result: [0, 'b'] }, { id: 1, result: [0, 'a'] }], 1, 0)?.result?.[1], 'a');
+  assert.equal(batchReply([{ id: 9, result: [0, 'x'] }], 1, 0), undefined, 'positional fallback refused when the reply has an id');
+  assert.equal(batchReply([{ result: [0, 'x'] }], 1, 0)?.result?.[1], 'x', 'id-less reply may match by position');
 
   const restore = rawFetch((body) => ({ text: JSON.stringify([{ jsonrpc: '2.0', id: body[1].id, result: [0, { v: 2 }] }]) }));
   try {

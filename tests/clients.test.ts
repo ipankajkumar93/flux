@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseArpTable, buildTopologyScope, resolveClients, stripLocalDomain } from '../src/lib/clients';
+import { fixture } from './helpers/fixture';
 
 // Regression (user report 2026-12-14): Wi-Fi stations with only an IPv6 address were dropped while
 // LuCI listed them. luci-rpc field names verified in openwrt-25.12 libs/rpcd-mod-luci/src/luci.c:
 // getHostHints → { ipaddrs[], ip6addrs[], name }; getDHCPLeases → dhcp6_leases[{ ip6addr, ip6addrs[] (with /prefix), macaddr?, hostname }].
 test('IPv6-only Wi-Fi clients are listed alongside IPv4 ones (hints, DHCPv6 leases, dual-stack preference)', () => {
-  const scope = buildTopologyScope({
+  const scope = buildTopologyScope(fixture({
     devStatus: { 'br-lan': { macaddr: '02:00:00:00:00:01' } },
     ifaceDump: {
       interface: [{
@@ -16,7 +17,7 @@ test('IPv6-only Wi-Fi clients are listed alongside IPv4 ones (hints, DHCPv6 leas
       }]
     },
     wifiIfaces: ['phy1-ap0']
-  });
+  }));
   const assoc = Object.fromEntries(
     ['AA:00:00:00:00:01', 'AA:00:00:00:00:02', 'AA:00:00:00:00:03', 'AA:00:00:00:00:04', 'AA:00:00:00:00:05']
       .map((m) => [m, { band: '5' as const, signal: 3, signalDbm: -55, ifname: 'phy1-ap0' }])
@@ -72,7 +73,7 @@ test('parseArpTable preserves interface column and filters incomplete/loopback e
 });
 
 test('WWAN client mode excludes upstream Wi-Fi network neighbors and router self entries', () => {
-  const scope = buildTopologyScope({
+  const scope = buildTopologyScope(fixture({
     devStatus: {
       'br-lan': { macaddr: '48:8c:78:8a:e4:79' },
       'phy0-sta0': { macaddr: '4a:8c:78:8a:e4:7a' }
@@ -99,7 +100,7 @@ test('WWAN client mode excludes upstream Wi-Fi network neighbors and router self
       wan: { '.type': 'zone', name: 'wan', masq: '1', network: ['wwan'] }
     },
     staIfaces: ['phy0-sta0']
-  });
+  }));
 
   const arp = parseArpTable([
     'IP address       HW type     Flags       HW address            Mask     Device',
@@ -137,7 +138,7 @@ test('WWAN client mode excludes upstream Wi-Fi network neighbors and router self
 });
 
 test('Read-only ACL fallback (no firewall UCI) still filters WWAN sta & upstream hints', () => {
-  const scope = buildTopologyScope({
+  const scope = buildTopologyScope(fixture({
     devStatus: { 'br-lan': { macaddr: '48:8c:78:8a:e4:79' } },
     ifaceDump: {
       interface: [
@@ -158,7 +159,7 @@ test('Read-only ACL fallback (no firewall UCI) still filters WWAN sta & upstream
     },
     firewallValues: null,
     staIfaces: ['phy0-sta0']
-  });
+  }));
 
   const clients = resolveClients({
     hints: {
@@ -181,7 +182,7 @@ test('Read-only ACL fallback (no firewall UCI) still filters WWAN sta & upstream
 });
 
 test('Dumb AP with default route on lan keeps LAN clients and only excludes self', () => {
-  const scope = buildTopologyScope({
+  const scope = buildTopologyScope(fixture({
     devStatus: { 'br-lan': { macaddr: 'aa:bb:cc:00:00:02' } },
     ifaceDump: {
       interface: [
@@ -196,7 +197,7 @@ test('Dumb AP with default route on lan keeps LAN clients and only excludes self
     },
     firewallValues: { lan: { '.type': 'zone', name: 'lan', network: ['lan'] } },
     staIfaces: []
-  });
+  }));
 
   const arp = parseArpTable([
     'IP address       HW type     Flags       HW address            Mask     Device',
@@ -226,7 +227,7 @@ test('Dumb AP with default route on lan keeps LAN clients and only excludes self
 });
 
 test('Guest VLAN wired/wireless clients are kept while PPPoE/WAN upstream is excluded', () => {
-  const scope = buildTopologyScope({
+  const scope = buildTopologyScope(fixture({
     devStatus: {
       'br-lan': { macaddr: '02:00:00:00:00:01' },
       'eth1': { macaddr: '02:00:00:00:00:02' }
@@ -260,7 +261,7 @@ test('Guest VLAN wired/wireless clients are kept while PPPoE/WAN upstream is exc
       wan: { '.type': 'zone', name: 'wan', masq: '1', network: ['wan'] }
     },
     staIfaces: []
-  });
+  }));
 
   const arp = parseArpTable([
     'IP address       HW type     Flags       HW address            Mask     Device',
@@ -287,7 +288,7 @@ test('Guest VLAN wired/wireless clients are kept while PPPoE/WAN upstream is exc
 });
 
 test('Disconnected Wi-Fi phone with unexpired 12h DHCP lease is not shown as Wired when ARP is readable, and .lan suffix is stripped', () => {
-  const scope = buildTopologyScope({
+  const scope = buildTopologyScope(fixture({
     devStatus: { 'br-lan': { macaddr: '48:8c:78:8a:e4:79' } },
     ifaceDump: {
       interface: [
@@ -301,7 +302,7 @@ test('Disconnected Wi-Fi phone with unexpired 12h DHCP lease is not shown as Wir
     },
     firewallValues: { lan: { '.type': 'zone', name: 'lan', network: ['lan'] } },
     staIfaces: []
-  });
+  }));
 
   const arp = parseArpTable([
     'IP address       HW type     Flags       HW address            Mask     Device',
@@ -344,7 +345,7 @@ test('Disconnected Wi-Fi phone with unexpired 12h DHCP lease is not shown as Wir
 });
 
 test('flux.clients Netlink FDB + neighbor state drops stale disconnected Wi-Fi ghosts while keeping idle wired ports', () => {
-  const scope = buildTopologyScope({
+  const scope = buildTopologyScope(fixture({
     devStatus: {
       'br-lan': { macaddr: '48:8c:78:8a:e4:79', type: 'bridge', 'bridge-members': ['lan1', 'lan2', 'phy0-ap0', 'phy1-ap0'] },
       'phy0-sta0': { macaddr: '4a:8c:78:8a:e4:7a' }
@@ -372,7 +373,7 @@ test('flux.clients Netlink FDB + neighbor state drops stale disconnected Wi-Fi g
     },
     staIfaces: ['phy0-sta0'],
     wifiIfaces: ['phy0-ap0', 'phy1-ap0', 'phy0-sta0']
-  });
+  }));
 
   // Phone disconnected from Wi-Fi (so assoc is empty), yet kernel ARP keeps 4 STALE entries on br-lan.
   // Only the laptop (80:CA:52:FD:54:6B) is in the bridge FDB on Ethernet port lan1.
@@ -412,7 +413,7 @@ test('flux.clients Netlink FDB + neighbor state drops stale disconnected Wi-Fi g
 });
 
 test('Non-bridged LAN (x86 VM without FDB) keeps reachable neighbors and drops stale entries', () => {
-  const scope = buildTopologyScope({
+  const scope = buildTopologyScope(fixture({
     devStatus: { eth0: { macaddr: '02:00:00:00:00:01' } },
     ifaceDump: {
       interface: [
@@ -420,7 +421,7 @@ test('Non-bridged LAN (x86 VM without FDB) keeps reachable neighbors and drops s
       ]
     },
     firewallValues: { lan: { '.type': 'zone', name: 'lan', network: ['lan'] } }
-  });
+  }));
 
   const clients = resolveClients({
     hints: {},

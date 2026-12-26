@@ -19,12 +19,12 @@
 
 <Modal open={!!network} title={tr('wifiQrModal.joinWiFiViaQr', 'Join Wi-Fi via QR Code')} confirmLabel={tr('common.done', 'Done')} onConfirm={close} onCancel={close}>
   {#if network}
-    <div style="display:grid;justify-items:center;gap:12px;padding:6px 0 10px">
+    <div class="u-grid u-justify-items-center u-gap-12 u-p-6-0-10">
       <QrCode
         value={wifiQrPayload(network.ssid, network.key, network.encryption, network.hidden)}
         label={`Wi-Fi QR code for ${network.ssid}`}
       />
-      <div class="mono" style="font-size:13px;font-weight:700">{network.ssid}</div>
+      <div class="mono u-fs-13 u-fw-700">{network.ssid}</div>
       <div class="hint">{tr('wifiQrModal.pointAPhoneCameraAt', 'Point a phone camera at this code to connect automatically.')}</div>
     </div>
   {/if}

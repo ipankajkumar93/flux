@@ -5,12 +5,9 @@ import { join } from 'node:path';
 import {
   checkBeaconIpConflict,
   computeProfileRev,
-  decryptJoinV3,
-  encryptJoinV3,
-  isValidPairingPin,
+  decryptJoinCode,
+  encryptJoinCode,
   pickNextFreeMeshIp,
-  unwrapJoinCodeEnvelope,
-  wrapJoinCodeWithGatewayPw,
   type JoinV3Payload
 } from '../src/lib/meshCrypto';
 import {
@@ -26,14 +23,13 @@ import { createMockRouter } from './helpers/mockRouter';
 /** The ubus call function the time-sync helpers take (the fake answers only what they ask). */
 type CallFn = NonNullable<Parameters<typeof readRouterTimeState>[0]>;
 
-test('meshCrypto Join v3 enforces 8-digit PIN, rotates ciphertext every 30s, rejects tampering/expiry, and resolves IP conflicts', () => {
-  assert.equal(isValidPairingPin('48291037'), true);
-  assert.equal(isValidPairingPin('1234567'), false);
-  assert.equal(isValidPairingPin('1234abcd'), false);
+const KEY = 'K7QM-2XPA-9RTD-4WNB-HC3E';
+
+test('join code FM5: opens only with its key, rejects tampering, expiry and older formats, and resolves IP conflicts', () => {
 
   const now = 1_796_886_000;
   const payload: JoinV3Payload = {
-    v: 3,
+    v: 5,
     mesh_id: 'flux',
     main_ip: '192.168.1.1',
     mask: '255.255.255.0',
@@ -55,35 +51,38 @@ test('meshCrypto Join v3 enforces 8-digit PIN, rotates ciphertext every 30s, rej
     nonce: 'abcdef0123456789'
   };
 
-  const c1 = encryptJoinV3(payload, '48291037', '00112233445566778899aabbccddeeff');
-  const c2 = encryptJoinV3({ ...payload, iat: now + 30 }, '48291037', 'ffeeddccbbaa99887766554433221100');
-  assert.ok(c1.startsWith('FM3.'));
+  const c1 = encryptJoinCode(payload, KEY, '00112233445566778899aabbccddeeff');
+  const c2 = encryptJoinCode({ ...payload, iat: now + 30 }, KEY, 'ffeeddccbbaa99887766554433221100');
+  assert.ok(c1.startsWith('FM5.'));
   assert.notEqual(c1, c2);
 
-  // Both rotated codes decrypt within 10 minutes with the same PIN
-  const d1 = decryptJoinV3(c1, '48291037', now + 590);
-  const d2 = decryptJoinV3(c2, '48291037', now + 590);
+  // A code opens for 10 minutes
+  const d1 = decryptJoinCode(c1, KEY, now + 590);
+  const d2 = decryptJoinCode(c2, KEY, now + 590);
   assert.equal(d1.ok, true);
   assert.equal(d2.ok, true);
   assert.equal(d1.payload?.ssids.length, 2);
   assert.equal(d1.payload?.country, 'IN');
   assert.equal(d1.payload?.zonename, 'Asia/Kolkata');
 
-  // Wrong PIN rejected
-  const wrongPin = decryptJoinV3(c1, '11112222', now + 10);
-  assert.equal(wrongPin.ok, false);
-  assert.equal(wrongPin.error, 'pin');
+  assert.equal(decryptJoinCode(c1, 'K7QM-2XPA-9RTD-4WNB-HC3F', now + 10).error, 'key', 'one character off');
+  assert.equal(decryptJoinCode(c1, '11112222', now + 10).error, 'key', 'a PIN is not a key');
+  assert.equal(decryptJoinCode('FM3.abc', KEY, now).error, 'old');
 
   // Tampered envelope rejected
   const tampered = c1.slice(0, -4) + 'AAAA';
-  assert.equal(decryptJoinV3(tampered, '48291037', now + 10).ok, false);
+  assert.equal(decryptJoinCode(tampered, KEY, now + 10).ok, false);
+
+  // The router opens the same bytes: scripts/test/plugin-checks.sh carries this code (cross-checked there).
+  const vector = encryptJoinCode({ ...payload, iat: 1 }, KEY, '00112233445566778899aabbccddeeff');
+  assert.ok(readFileSync('scripts/test/plugin-checks.sh', 'utf8').includes(vector), `update JOIN_VECTOR: ${vector}`);
 
   // Expired (> 10 minutes) & future skew (> 120s)
-  const expired = decryptJoinV3(c1, '48291037', now + 601);
+  const expired = decryptJoinCode(c1, KEY, now + 601);
   assert.equal(expired.ok, false);
   assert.equal(expired.error, 'expired');
 
-  const future = decryptJoinV3(c1, '48291037', now - 125);
+  const future = decryptJoinCode(c1, KEY, now - 125);
   assert.equal(future.ok, false);
   assert.equal(future.error, 'future');
 
@@ -221,14 +220,6 @@ test('rpcd ucode blocks in flux.mesh and flux.ap avoid JS-only syntax (>>> / Boo
   assert.match(aclSrc, /"\/www\/cgi-bin\/luci":\s*\["list"\]/);
   assert.match(aclSrc, /"\/bin\/ping":\s*\["list"\]/);
   assert.doesNotMatch(aclSrc, /\["stat"\]/);
-
-  // FM3P PIN-protected password envelope unwraps Gateway password accurately & keeps plain FM3 compatible
-  const unwrapped = unwrapJoinCodeEnvelope(wrapJoinCodeWithGatewayPw('FM3.abc', '48291037', 'GwSecret!9'), '48291037');
-  assert.equal(unwrapped.ok, true);
-  assert.equal(unwrapped.joinCode, 'FM3.abc');
-  assert.equal(unwrapped.gwPassword, 'GwSecret!9');
-  assert.equal(unwrapJoinCodeEnvelope('FM3P.tampered', '00000000').ok, false);
-  assert.deepEqual(unwrapJoinCodeEnvelope('FM3.plain', '48291037'), { ok: true, joinCode: 'FM3.plain', pin: '48291037' });
 });
 
 test('timeSync falls back to system info unixtime, not the UTC-offset-shifted localtime, when luci time methods are unavailable', async () => {

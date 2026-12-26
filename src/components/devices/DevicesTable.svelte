@@ -8,8 +8,9 @@
   import type { FleetDeviceRow } from '../../lib/fleet';
   import type { LimitLookups } from '../../lib/devicesView';
   import { inspectedDeviceMac, session } from '../../lib/stores';
-  import { meshMembership, monitoredDhcpOff, staticLeasePlace } from '../../lib/meshMembership';
-  import StaticOnGateway from '../StaticOnGateway.svelte';
+  import { monitoredDhcpOff } from '../../lib/meshMembership';
+  import DeviceIpCell from './DeviceIpCell.svelte';
+  import DeviceNameCell from './DeviceNameCell.svelte';
 
   interface Props {
     rows: FleetDeviceRow[];
@@ -49,8 +50,6 @@
     onStartRename,
     onSaveRename
   }: Props = $props();
-  /** Adopted AP: static addresses are set on the Gateway; none while membership is not read yet. */
-  const staticPlace = $derived(staticLeasePlace($meshMembership));
 
   function handleDeviceRowClick(e: MouseEvent, mac: string) {
     const el = e.target as HTMLElement | null;
@@ -66,7 +65,7 @@
     });
 </script>
 
-<div style="overflow-x:auto">
+<div class="u-ox-auto">
   <table class="clients devtable">
     <thead>
       <tr>
@@ -78,12 +77,12 @@
             text={tr('devicesTable.alwaysGiveThisDeviceThe', 'Always give this device the same local address. Useful for port forwarding, printers, servers and NAS.')}
           />
         </th>
-        <th style="text-align:center">
+        <th class="u-text-center">
           {tr('devicesTable.blockInternet', 'Block internet')}<Help
             text={tr('devicesTable.cutsThisDeviceOffFrom', 'Cuts this device off from the internet (it can still reach the router). Toggle back any time.')}
           />
         </th>
-        <th style="text-align:right">
+        <th class="u-text-right">
           {tr('common.actions', 'Actions')}<Help text={tr('devicesTable.sendWakeOnLanOr', 'Send Wake-on-LAN or kick a Wi-Fi device off the network.')} />
         </th>
       </tr>
@@ -98,72 +97,27 @@
           onclick={(e) => handleDeviceRowClick(e, r.mac)}
         >
           <td>
-            <div class="cname">
-              <span class="mi"><Icon name={r.kind} size={17} /></span>
-              <span>
-                {#if editing === r.mac}
-                  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-                  <span class="renamebox" onclick={(e) => e.stopPropagation()}>
-                    <input
-                      class="nameden"
-                      type="text"
-                      bind:value={draftName}
-                      aria-label={tr('common.deviceName', 'Device name')}
-                      placeholder={tr('common.deviceName', 'Device name')}
-                      spellcheck="false"
-                    />
-                    <button class="btn sm" onclick={() => onSaveRename(r)} disabled={busy === r.mac}>{tr('common.save', 'Save')}</button>
-                    <button
-                      class="btn icon-only ghost"
-                      title={tr('common.cancel', 'Cancel')}
-                      onclick={() => (editing = '')}
-                      disabled={busy === r.mac}
-                    >
-                      ✕
-                    </button>
-                  </span>
-                {:else}
-                  <b>{r.name}</b>
-                  {#if !$session.readOnly}
-                    <button
-                      class="renamebtn"
-                      title={tr('devicesTable.renameDevice', 'Rename device')}
-                      aria-label={tr('devicesTable.renameDevice', 'Rename device')}
-                      onclick={(e) => {
-                        e.stopPropagation();
-                        onStartRename(r);
-                      }}
-                    >
-                      <Icon name="i-edit" size={13} />
-                    </button>
-                  {/if}
-                {/if}
-                <small class="mono">
-                  {r.mac}{#if !r.online}
-                    {tr('devicesTable.offline', '· offline')}{/if}{#if r.signalDbm != null}
-                    {tr('devicesTable.dbm', '· {signalDbm} dBm', { signalDbm: r.signalDbm })}{/if}
-                </small>
-                {#if badges.length}
-                  <div class="dev-flags">
-                    {#each badges as b, i (i)}
-                      <span class="statechip {b.cls}" title={b.title}>{b.text}</span>
-                    {/each}
-                  </div>
-                {/if}
-              </span>
-            </div>
+            <DeviceNameCell
+              {r}
+              {badges}
+              busy={busy === r.mac}
+              bind:editing
+              bind:draftName
+              {onStartRename}
+              {onSaveRename}
+            />
           </td>
           <td class="dev-td-ap">
             <span class={apRoleCls(r.apIp)}>{r.apName}</span>
             {#if r.vlanId !== '—'}
-              <span class="statechip st-sched" style="margin-left:4px">VLAN {r.vlanId}</span>
+              <span class="statechip st-sched u-ml-4">VLAN {r.vlanId}</span>
             {/if}
             {#if r.portLabel}
-              <div class="hint mono" style="font-size:11.5px;margin-top:3px">
+              <div class="hint mono u-fs-11-5 u-mt-3">
                 {r.portLabel}{r.linkSpeedMbps ? ` · ${formatPortSpeed(r.linkSpeedMbps)}` : ''}
               </div>
             {:else if r.downMbps != null || r.upMbps != null}
-              <div class="hint mono" style="font-size:11.5px;margin-top:3px">
+              <div class="hint mono u-fs-11-5 u-mt-3">
                 {tr('devicesTable.mbps', '↓ {v} · ↑ {v2} Mbps', { v: r.downMbps ?? 0, v2: r.upMbps ?? 0 })}
               </div>
             {/if}
@@ -171,64 +125,15 @@
           <td class="dev-td-conn">
             {#if r.online}
               <span class="bandchip {bandClass[r.band]}">{bandName[r.band]}</span>
-              <div class="hint mono" style="margin-top:3px">{r.ip}</div>
+              <div class="hint mono u-mt-3">{r.ip}</div>
             {:else}
               <span class="hint">{r.ip || '—'}</span>
             {/if}
           </td>
           <td class="dev-td-ip">
-            {#if staticPlace === 'gateway'}
-              <StaticOnGateway short />
-            {:else if staticPlace === 'pending'}
-              <!-- membership not read yet: no static-address action until it is known -->
-            {:else if r.reservedIp}
-              <div class="fixip">
-                <input
-                  class="ipin"
-                  type="text"
-                  aria-label={`Static IP address for ${r.name}`}
-                  value={r.draftIp}
-                  oninput={(e) => onDraftIp(r.mac, e.currentTarget.value)}
-                  spellcheck="false"
-                  disabled={$session.readOnly}
-                  onkeydown={(e) => {
-                    if (e.key === 'Enter' && r.draftIp.trim() !== r.reservedIp) {
-                      e.preventDefault();
-                      onReserve(r);
-                    }
-                  }}
-                />
-                {#if !$session.readOnly}
-                  <button
-                    type="button"
-                    class="btn sm primary fixbtn"
-                    onclick={() => onReserve(r)}
-                    disabled={busy === r.mac || r.draftIp.trim() === r.reservedIp}
-                  >
-                    {tr('common.save', 'Save')}
-                  </button>
-                  <button
-                    type="button"
-                    class="btn sm danger fixbtn"
-                    onclick={() => onUnreserve(r)}
-                    disabled={busy === r.mac}
-                  >
-                    {tr('common.deleteStaticIp', 'Delete static IP')}
-                  </button>
-                {/if}
-              </div>
-            {:else}
-              <button
-                type="button"
-                class="btn sm fixbtn"
-                onclick={() => onReserve(r)}
-                disabled={$session.readOnly || busy === r.mac || !r.ip}
-              >
-                {r.ip ? `Reserve ${r.ip}` : tr('devicesTable.noAddressYet', 'No address yet')}
-              </button>
-            {/if}
+            <DeviceIpCell {r} busy={busy === r.mac} {onDraftIp} {onReserve} {onUnreserve} />
           </td>
-          <td class="dev-td-block" style="text-align:center">
+          <td class="dev-td-block u-text-center">
             <span class="mob-lbl">{tr('devicesTable.blockInternet', 'Block internet')}</span>
             <label class="toggle">
               <input
@@ -242,7 +147,7 @@
               <span class="track"></span><span class="knob"></span>
             </label>
           </td>
-          <td class="dev-td-act" style="text-align:right;white-space:nowrap">
+          <td class="dev-td-act u-text-right u-ws-nowrap">
             {#if r.ifname && !$session.readOnly}
               <button
                 class="btn sm danger"
@@ -265,9 +170,9 @@
         </tr>
       {/each}
       {#if !total}
-        <tr><td colspan="6" style="color:var(--muted);padding:22px">{tr('devicesTable.noDevicesSeenYet', 'No devices seen yet.')}</td></tr>
+        <tr><td colspan="6" class="u-c-muted u-p-22">{tr('devicesTable.noDevicesSeenYet', 'No devices seen yet.')}</td></tr>
       {:else if !rows.length}
-        <tr><td colspan="6" style="color:var(--muted);padding:22px">{tr('devicesTable.noDevicesMatchThisFilter', 'No devices match this filter.')}</td></tr>
+        <tr><td colspan="6" class="u-c-muted u-p-22">{tr('devicesTable.noDevicesMatchThisFilter', 'No devices match this filter.')}</td></tr>
       {/if}
     </tbody>
   </table>
@@ -276,55 +181,6 @@
 <style>
   .devtable td {
     vertical-align: middle;
-  }
-  .devtable tr.offline .cname b {
-    color: var(--muted);
-  }
-  .fixip {
-    display: flex;
-    gap: 6px;
-    align-items: center;
-    flex-wrap: wrap;
-  }
-  .ipin {
-    min-width: 126px;
-    width: 126px;
-    height: 32px;
-    padding: 5px 9px;
-    font-family: var(--font-body);
-    font-variant-numeric: tabular-nums;
-    font-size: 13px;
-  }
-  .btn.sm.fixbtn {
-    min-width: auto;
-    height: 32px;
-    padding: 0 11px;
-    font-size: 13px;
-  }
-  .renamebtn {
-    background: none;
-    border: 0;
-    color: var(--muted);
-    cursor: pointer;
-    padding: 2px 5px;
-    opacity: 0.75;
-    vertical-align: middle;
-    border-radius: 6px;
-  }
-  .renamebtn:hover {
-    opacity: 1;
-    color: var(--hover-ink);
-    background: var(--hover-bg);
-  }
-  .renamebox {
-    display: inline-flex;
-    gap: 6px;
-    align-items: center;
-  }
-  .nameden {
-    min-width: 140px;
-    padding: 5px 8px;
-    font-size: 14px;
   }
   .mob-lbl {
     display: none;
@@ -380,14 +236,6 @@
     }
     .devtable tbody td.dev-td-ip {
       grid-column: 1 / -1;
-    }
-    .devtable tbody td.dev-td-ip .fixip {
-      width: 100%;
-    }
-    .devtable tbody td.dev-td-ip .ipin {
-      flex: 1 1 130px;
-      width: auto;
-      min-width: 0;
     }
     .devtable tbody td.dev-td-act {
       grid-column: 1 / -1;

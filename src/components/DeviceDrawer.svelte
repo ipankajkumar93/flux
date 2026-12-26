@@ -3,31 +3,28 @@
   import { dialogFocus } from '../lib/a11y';
   import { untrack } from 'svelte';
   import Icon from './Icon.svelte';
+  import LimitsNote from './LimitsNote.svelte';
   import Modal from './Modal.svelte';
   import DrawerSummary from './drawer/DrawerSummary.svelte';
   import DrawerAddress from './drawer/DrawerAddress.svelte';
   import DrawerBandwidth from './drawer/DrawerBandwidth.svelte';
   import DrawerParental from './drawer/DrawerParental.svelte';
   import DrawerActions from './drawer/DrawerActions.svelte';
-  import { monitoredDhcpOff, parentalChangeAllowed } from '../lib/meshMembership';
+  import { monitoredDhcpOff } from '../lib/meshMembership';
   import { inspectedDeviceMac, parentalTarget, bumpDeviceConfig, go, session } from '../lib/stores';
   import {
     loadDevices,
     reserveIp,
     removeReservation,
     renameDevice,
-    setBlocked,
     wake,
     kickClient,
     type DeviceRow
   } from '../lib/devices';
   import { collectFleetSnapshot, type FleetBeaconNode, type FleetDeviceRow } from '../lib/fleet';
   import { beaconAuthStates } from '../lib/beaconSession';
-  import { saveBandwidthLimit, removeBandwidthLimit } from '../lib/bandwidth';
-  import { pauseDevice, scheduleDevice, clearDevice } from '../lib/parental';
   import { targetOwner, type ControlTarget } from '../lib/controlPlacement';
   import {
-    changeLimits,
     clientForAp,
     clientForTarget,
     deviceGate,
@@ -40,15 +37,23 @@
   import {
     bwDraftFrom,
     bwKey,
-    bwSaveCheck,
     drawerRow,
     initialDraftIp,
     parentalDraftFrom,
     parentalKey,
-    parentalPlan,
     type BwDraft,
     type ParentalDraft
   } from '../lib/deviceDrawer';
+  import {
+    bandwidthStep,
+    pauseStep,
+    removeBandwidthStep,
+    resumeStep,
+    runLimitStep,
+    scheduleStep,
+    toggleBlockStep,
+    type LimitStep
+  } from '../lib/limitChanges';
   import { nodeNameOf } from '../lib/nodeNames';
   import { signInNodeOrOpenManage } from '../lib/nodeSignIn';
   import type { UbusClient } from '../lib/ubus';
@@ -214,120 +219,24 @@
   }
 
   /** One change on the router that owns this device's limits; success only once it is re-read there. */
-  async function runChange(
-    change: (client: UbusClient) => Promise<void>,
-    applied: (l: DeviceLimits) => boolean,
-    okMsg: string,
-    failMsg: string
-  ): Promise<boolean> {
+  async function runChange(step: LimitStep): Promise<boolean> {
     if (!row || !gate.ok) return false;
     const mac = row.mac;
-    busy = true;
-    let ok = false;
-    try {
-      await changeLimits(target, gatewayIp, mac.toUpperCase(), change, applied);
-      toast(okMsg);
-      ok = true;
-    } catch (e) {
-      toast(e instanceof Error && e.message ? `${failMsg}: ${e.message}` : failMsg, 'error');
-    } finally {
+    const done = async () => {
       bumpDeviceConfig();
       await loadTarget(mac);
       busy = false;
-    }
-    return ok;
+    };
+    return runLimitStep(step, { target, selfIp: gatewayIp, mac }, { start: () => (busy = true), done });
   }
-
-  function doSaveBw(): Promise<boolean> {
-    if (!row || !parentalChangeAllowed($monitoredDhcpOff, bw.enabled)) return Promise.resolve(false);
-    const chk = bwSaveCheck(bw, row);
-    if (!chk.ok) {
-      toast(chk.error, 'error');
-      return Promise.resolve(false);
-    }
-    const { limit } = chk;
-    return runChange(
-      (c) => saveBandwidthLimit(limit, c),
-      (l) => l.bw?.enabled === limit.enabled,
-      limit.enabled ? `Bandwidth limit saved for ${row.name}` : `Bandwidth limit paused for ${row.name}`,
-      'Could not apply bandwidth limit'
-    );
-  }
-
-  function doRemoveBw() {
-    if (!row || !bwRule) return;
-    const mac = row.mac;
-    void runChange(
-      (c) => removeBandwidthLimit(mac, c),
-      (l) => !l.bw,
-      `Bandwidth limit removed for ${row.name}`,
-      'Could not remove bandwidth limit'
-    );
-  }
-
-  function doPauseParental() {
-    // HW-57: DrawerActions disables Pause on a Monitored AP with DHCP off; never write one here either.
-    if (!row || $monitoredDhcpOff) return;
-    const { mac, name } = row;
-    const ids = pRule?.pauseIds ?? [];
-    void runChange(
-      (c) => pauseDevice(mac, name, ids, c),
-      (l) => Boolean(l.parental?.paused),
-      `Paused internet for ${name}`,
-      'Could not pause device internet'
-    );
-  }
-
-  function doResumeParental() {
-    if (!row || !pRule?.pauseIds?.length) return;
-    const ids = pRule.pauseIds;
-    void runChange(
-      (c) => clearDevice(ids, c),
-      (l) => !l.parental?.paused,
-      `Resumed internet for ${row.name}`,
-      'Could not resume device internet'
-    );
-  }
-
-  function doSaveParental(): Promise<boolean> {
-    if (!row || !parentalChangeAllowed($monitoredDhcpOff, pd.enabled)) return Promise.resolve(false);
-    const { mac, name } = row;
-    const plan = parentalPlan(pd, pRule);
-    if (plan.kind === 'error') {
-      toast(plan.error, 'error');
-      return Promise.resolve(false);
-    } else if (plan.kind === 'schedule') {
-      const ids = pRule?.scheduleIds ?? [];
-      return runChange(
-        (c) => scheduleDevice(mac, name, plan.days, plan.from, plan.to, ids, c),
-        (l) => Boolean(l.parental?.scheduled),
-        `Parental schedule saved for ${name}`,
-        'Could not save parental schedule'
-      );
-    } else if (plan.kind === 'clear') {
-      return runChange(
-        (c) => clearDevice(plan.ids, c),
-        (l) => !l.parental?.scheduled,
-        `Parental schedule disabled for ${name}`,
-        'Could not turn off parental schedule'
-      );
-    }
-    return Promise.resolve(true);
-  }
-
-  function toggleBlock() {
-    if (!row) return;
-    const { mac, name } = row;
-    const next = !limits.blocked;
-    if (!parentalChangeAllowed($monitoredDhcpOff, next)) return;
-    const blockId = limits.blockId;
-    void runChange(
-      (c) => setBlocked(mac, name, next, blockId, c),
-      (l) => l.blocked === next,
-      next ? `${name} blocked` : `${name} unblocked`,
-      'Could not change block state'
-    );
-  }
+  /** Builds the step for the shown device ('refused' when there is none). */
+  const change = (step: (dev: FleetDeviceRow) => LimitStep) => runChange(row ? step(row) : 'refused');
+  const doSaveBw = () => change((d) => bandwidthStep(d, bw, $monitoredDhcpOff));
+  const doRemoveBw = () => void change((d) => removeBandwidthStep(d, limits));
+  const doPauseParental = () => void change((d) => pauseStep(d, limits, $monitoredDhcpOff));
+  const doResumeParental = () => void change((d) => resumeStep(d, limits));
+  const doSaveParental = () => change((d) => scheduleStep(d, limits, pd, $monitoredDhcpOff));
+  const toggleBlock = () => void change((d) => toggleBlockStep(d, limits, $monitoredDhcpOff));
 
   function openParental() {
     if (!row) return;
@@ -378,16 +287,16 @@
     }}
   >
     <div class="drawer" role="dialog" aria-modal="true" aria-label={tr('deviceDrawer.deviceDetails', 'Device details')} use:dialogFocus>
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
-        <b style="font-size:16px">{tr('deviceDrawer.deviceInspector', 'Device Inspector')}</b>
+      <div class="u-flex u-items-center u-justify-space-between u-gap-10">
+        <b class="u-fs-16">{tr('deviceDrawer.deviceInspector', 'Device Inspector')}</b>
         <button class="btn icon-only ghost" type="button" onclick={close} aria-label={tr('deviceDrawer.closeDrawer', 'Close drawer')}>
           <Icon name="i-x" size={16} />
         </button>
       </div>
 
       {#if loading && !row}
-        <div class="skel" style="height:56px"></div>
-        <div class="skel" style="height:140px"></div>
+        <div class="skel u-h-56"></div>
+        <div class="skel u-h-140"></div>
       {:else if !row}
         <p class="hint">{tr('deviceDrawer.deviceDetailsNotFound', 'Device details not found.')}</p>
       {:else}
@@ -395,18 +304,18 @@
 
         {#if !$session.readOnly}
           {#if !gate.ok}
-            <div class="dr-note" role="status">
-              <span>{gate.reason}</span>
+            <LimitsNote warn flush>
+              {gate.reason}
+              {#snippet action()}
               {#if signInIp}
                 <button class="btn sm" type="button" onclick={() => signIn(signInIp)} disabled={busy}>{tr('common.signIn', 'Sign in')}</button>
               {/if}
-            </div>
+              {/snippet}
+            </LimitsNote>
           {:else if target.kind === 'node'}
-            <p class="dr-note" role="note">
-              <span>
+            <LimitsNote flush role="note">
                 {tr('deviceDrawer.itsNameStaticIpAnd', 'Its name, static IP and limits are kept on')} <b>{$nodeNameOf(target.ip, target.ip)}</b>{tr('deviceDrawer.thatRouterGivesItIts', ': that router gives it its network.')}
-              </span>
-            </p>
+            </LimitsNote>
           {/if}
 
           <DrawerAddress
@@ -468,22 +377,6 @@
 />
 
 <style>
-  .dr-note {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    flex-wrap: wrap;
-    margin: 0;
-    padding: 10px 12px;
-    border: 1px solid var(--warn);
-    border-radius: 10px;
-    background: var(--panel-2);
-    font-size: 13px;
-  }
-  p.dr-note {
-    border-color: var(--line-soft);
-  }
   /* Shared by the bandwidth and parental sections (src/components/drawer/). */
   :global(.drawer .dr-head) {
     display: flex;

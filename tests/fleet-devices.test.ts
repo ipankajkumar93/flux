@@ -168,11 +168,61 @@ test('collectFleetSnapshot discovers Tier 1 Gateway + Tier 2 authenticated beaco
     assert.deepEqual(tier2.devices.find((d) => d.name === 'Studio Work Laptop')?.controlAt, { kind: 'self' });
     assert.deepEqual(tier2.devices.find((d) => d.name === 'Upstairs Tablet')?.controlAt, { kind: 'node', ip: '192.168.1.3' });
 
+    // Overview's background poll: an AP's answer is used twice, then it is asked again (C-58).
+    const asked = () => router.calls.filter((c) => c.object === 'flux.ap' && c.method === 'call').length;
+    let before = asked();
+    const reused = await collectFleetSnapshot({ nowMs: 115_000, beaconMaxAgeMs: 8_000 });
+    assert.equal(asked(), before, 'no AP was asked');
+    const facts = (s: typeof tier2) => ({
+      devices: s.devices.map((d) => [d.mac, d.apIp, d.band, d.online, d.downMbps]).sort(),
+      beacons: s.beacons.map((b) => [b.ip, b.name, b.model, b.clientCount, b.reachable]).sort()
+    });
+    assert.deepEqual(facts(reused), facts(tier2), 'nothing on the screen changes, rates included');
+    before = asked();
+    await collectFleetSnapshot({ nowMs: 120_000, beaconMaxAgeMs: 8_000 });
+    assert.ok(asked() > before, 'too old: asked again');
+    before = asked();
+    await collectFleetSnapshot({ nowMs: 121_000 });
+    assert.ok(asked() > before, 'Refresh and other screens always ask');
+
     const csv = exportFleetDevicesCsv(tier2.devices);
     assert.ok(csv.includes('AP / Node'));
     assert.ok(csv.includes('Studio Work Laptop'));
     const json = JSON.parse(exportFleetDevicesJson(tier2.devices));
     assert.ok(Array.isArray(json) && json.length === tier2.devices.length);
+  } finally {
+    resetAllBeaconSessions();
+    resetFleetRateHistory();
+    router.restore();
+  }
+});
+
+test('collectFleetSnapshot keeps the row of a mesh router whose internet is still blocked, so it can be unblocked', async () => {
+  const nodes = (mockCall('flux.mesh', 'nodes', {}) as { nodes: { ip: string; mac?: string; role?: string }[] }).nodes;
+  const node = nodes.find((n) => n.ip === '192.168.1.2');
+  assert.ok(node?.mac, 'the mock mesh has a beacon with a MAC');
+  const mac = node.mac.toUpperCase();
+  let enabled = '1';
+  const router = createMockRouter({
+    handlers: {
+      'flux.mesh.status': (p) => mockCall('flux.mesh', 'status', p),
+      'flux.mesh.nodes': (p) => mockCall('flux.mesh', 'nodes', p),
+      'uci.get': (p) =>
+        p?.config === 'firewall'
+          ? { values: { b1: { '.type': 'rule', '.name': 'b1', name: 'Block: Attic', src_mac: mac, target: 'REJECT', enabled } } }
+          : mockCall('uci', 'get', p)
+    }
+  });
+  resetAllBeaconSessions();
+  resetFleetRateHistory();
+  try {
+    const row = (await collectFleetSnapshot({ nowMs: 100_000 })).devices.find((d) => d.mac.toUpperCase() === mac);
+    assert.equal(row?.blocked, true, 'blocked before it joined: still listed');
+    assert.equal(row?.blockId, 'b1');
+    assert.deepEqual(row?.controlAt, { kind: 'self' }, 'the Gateway holds the rule');
+    enabled = '0';
+    const after = await collectFleetSnapshot({ nowMs: 110_000 });
+    assert.ok(!after.devices.some((d) => d.mac.toUpperCase() === mac), 'not blocked: mesh routers are not devices');
   } finally {
     resetAllBeaconSessions();
     resetFleetRateHistory();

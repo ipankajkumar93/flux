@@ -29,6 +29,9 @@ JQ='import { stdin } from "fs"; let o = json(stdin.read("all") || "null"); if (t
 if (ARGV[0] == "keys") print(join("\n", sort(keys(o))), "\n"); else print(sprintf("%J", o[ARGV[1]]), "\n");'
 now_ms() { echo $(($(date +%s%N) / 1000000)); }
 
+# Never a real router: this suite breaks the network on purpose.
+docker inspect "$C" >/dev/null 2>&1 || { echo "no such container: $C"; exit 2; }
+
 echo "--- install helpers, ACLs, uci-defaults and declared dependencies"
 deps=$(sed -n 's/^[[:space:]]*DEPENDS:=//p' "$ROOT/openwrt/Makefile" | tr ' ' '\n' | sed -n 's/^+//p' | grep -v '^flux' | sort -u | tr '\n' ' ')
 x "mkdir -p /usr/libexec/rpcd /usr/share/rpcd/acl.d /etc/uci-defaults /etc/umdns /etc/hotplug.d/iface /var/lock"
@@ -36,7 +39,10 @@ for f in "$ROOT"/openwrt/files/usr/libexec/rpcd/* "$ROOT"/openwrt/files-mesh/usr
 for f in "$ROOT"/openwrt/files/usr/share/rpcd/acl.d/* "$ROOT"/openwrt/files-mesh/usr/share/rpcd/acl.d/*; do docker cp "$f" "$C:/usr/share/rpcd/acl.d/" >/dev/null 2>&1; done
 for f in "$ROOT"/openwrt/files*/etc/uci-defaults/*; do docker cp "$f" "$C:/root/" >/dev/null 2>&1; done
 docker cp "$ROOT/openwrt/files-mesh/etc/umdns/flux.json" "$C:/etc/umdns/" >/dev/null 2>&1
-x "chmod 755 /usr/libexec/rpcd/flux.*"
+x "mkdir -p /usr/libexec/flux"
+docker cp "$ROOT/openwrt/files-mesh/usr/libexec/flux/mesh-guard" "$C:/usr/libexec/flux/" >/dev/null 2>&1
+docker cp "$ROOT/openwrt/files-mesh/etc/hotplug.d/iface/98-flux-mesh-guard" "$C:/etc/hotplug.d/iface/" >/dev/null 2>&1
+x "chmod 755 /usr/libexec/rpcd/flux.* /usr/libexec/flux/mesh-guard"
 printf '%s\n' "$JQ" | docker exec -i "$C" sh -c 'cat > /root/jq.uc'
 jq() { docker exec -i "$C" ucode /root/jq.uc "$@" 2>/dev/null; }
 if x "apk update >/dev/null 2>&1 && apk add $deps >/dev/null 2>&1"; then pass "apk add DEPENDS: $deps"; else bad "apk add DEPENDS failed (needs network): $deps"; fi
@@ -103,7 +109,7 @@ call "mesh.nodes (no refresh)" 8000 flux.mesh nodes '{"refresh":false}' nodes
 echo "--- bad input is refused and changes nothing"
 cfg0=$(x "uci export flux | md5sum; ls -la /etc/flux 2>/dev/null | md5sum")
 call "monitor.run_speedtest rejects backend 'x;id'" 5000 flux.monitor run_speedtest '{"backend":"x;id"}' ok false
-call "mesh.join rejects a malformed code" 8000 flux.mesh join '{"code":"x","pin":"y"}' ok false
+call "mesh.join rejects a malformed code" 8000 flux.mesh join '{"code":"x","key":"y"}' ok false
 call "ap.probe rejects a non-IP" 5000 flux.ap probe '{"ip":"not-ip"}' ok false
 call "ap.probe refuses a non-LAN address (SSRF guard)" 5000 flux.ap probe '{"ip":"192.0.2.1"}' ok false
 call "ap.call rejects '1.2.3.4;id'" 5000 flux.ap call '{"ip":"1.2.3.4;id","body":{}}' ok false
@@ -112,16 +118,20 @@ cfg1=$(x "uci export flux | md5sum; ls -la /etc/flux 2>/dev/null | md5sum")
 
 out=$(x "ubus call flux.mesh remove_node '{\"ip\":\"1.2.3.4;id\"}'")
 x "uci -q get flux.mesh.removed_nodes" | grep -q ';' && bad "remove_node stored an invalid address" || pass "remove_node stores nothing for '1.2.3.4;id'"
-[ "$(printf %s "$out" | jq get ok)" = false ] && pass "remove_node answers ok=false for an invalid address" || known_bad "remove_node answers ok=true for an invalid address (TECH_DEBT U-TD8a)"
+[ "$(printf %s "$out" | jq get ok)" = false ] && pass "remove_node answers ok=false for an invalid address" || bad "remove_node answers ok=true for an invalid address"
 
 role0=$(x "uci -q get flux.mesh.role")
 out=$(x "ubus call flux.mesh set_role '{\"role\":\"bogus\"}'")
 role1=$(x "uci -q get flux.mesh.role")
-if [ "$role1" = "bogus" ]; then known_bad "set_role stores an unknown role (TECH_DEBT U-TD8a)"; else pass "set_role refuses an unknown role"; fi
+if [ "$role1" = "bogus" ]; then bad "set_role stores an unknown role"; else pass "set_role refuses an unknown role"; fi
 x "ubus call flux.mesh set_role '{\"role\":\"${role0:-standalone}\"}' >/dev/null"
 
 out=$(x "ubus call flux.monitor clear_history '{\"target\":\"bogus\"}'")
-[ "$(printf %s "$out" | jq get ok)" = false ] && pass "clear_history refuses an unknown target" || known_bad "clear_history clears everything for an unknown target (TECH_DEBT U-TD8a)"
+[ "$(printf %s "$out" | jq get ok)" = false ] && pass "clear_history refuses an unknown target" || bad "clear_history clears everything for an unknown target"
+
+x "rm -f /tmp/flux-version"
+v1=$(x "ubus call flux.mesh identity '{}'" | jq get ver); v2=$(x "ubus call flux.mesh identity '{}'" | jq get ver)
+[ "$v1" = "$v2" ] && pass "identity gives the same Flux version twice (${v1:-none installed})" || bad "identity version changed: '$v1' then '$v2'"
 
 echo "--- flux.history (U-TD2): begin/record/list/get, outside-Flux edits, refusals, file modes"
 x "rm -rf /etc/flux/history /var/run/flux-history"
@@ -155,6 +165,79 @@ refs=$(x "ucode -e 'import {readfile} from \"fs\"; let j=json(readfile(\"/etc/fl
 blobs=$(x "ls /etc/flux/history/blobs | wc -l")
 [ -n "$refs" ] && [ "$blobs" = "$refs" ] && pass "blob GC: $blobs blobs, all referenced" || bad "blob GC: $blobs blobs vs $refs referenced"
 x "uci set system.@system[0].hostname='${hn0:-OpenWrt}'; uci commit system"
+
+echo "--- join codes: one-time key, nothing stored, old and unusable codes refused"
+# Made by src/lib/meshCrypto.ts from fixed input (tests/join-v3-timesync.test.ts): opening it far enough to say
+# "expired" proves that browser and router use the same algorithm.
+JOIN_VECTOR='FM5.eyJzYWx0IjoiMDAxMTIyMzM0NDU1NjY3Nzg4OTlhYWJiY2NkZGVlZmYiLCJjdCI6InV3WW92eTNiR1JlYzBZdU95aFRuZVBtQjZCcFRHS1NwV3FhTU8rTXBrdGdsT0lDTjRzQ1hsd1RtWjlqNUdwK0llMGp3MHhTdEgrdHFBd1AzeTZ6bS9nbnUxVzh4clAyWGNkb0M2am84NnFFdTFZS01pTzZXeUJqOTdnMy9ZWjJEZDZDaDB0MEwvMzFvM2M2RmVCU3JocVV4cmpuUWdoTUJvMmJxZDZINDZaNEZjemVWaGtmZ0NCYVVKY1U0MGJNYmhtN2x0TlBGclViZWdWbXJmcmtmZDVoVGVwZ2sxWklCcGNKNGoyalpndm1CamIxaVAxQTh2dE9SS3NtbHEzL20zU0RzajZaUU5Gb2xZeU1VZmsvTjk0YXhzUnMya3Z1NDVXRlM3OWhqTmhSUjJnMERtQU0zL3J6YWEyQ0RBbi8yaFpuTlZ5RCt6a1YzUVVYdTcwKzZobUlReVJPdzFoYk04d1hEK1kxcXBOcFdIZUFiVEQ1QTRBNk5HanNrVUsvdWlhb05UL1Y2bGllNzBQMU03ODh4ZkNuRFZ0OTFDcXdwMUZBdkx4YjBNSFlmN3gwaWtnK2I0RFpQTnIrdGNYTURYUWJtSTRwdm0zd1F6WGdmRVJyT1A2SDNvV0hwUFd6L3hoN09MdzU1eEFBZXR4bWtTSWM0RWdobzgzcTNjVC9yK1JhVEU2eWRqNzZHeWcrMkZRVVU2a0F2MmpzeGd3VTBjQUhNdGEySDcyNWNBTDgvQ3hIV0NPWUUvdXpsVHIxZWRqVlMrbmpVQ2lCR3hUZm9QOHdsQks5ME9hOXgvei8yTE56MDZuMmFCYVk1TWRLMWtHTUM1MzdRaUIxUWE5Nm9OUXdTNGZCNG4rd1Z6ankvOTVkZ3k1THh6T3pCb3R1TzZwK2giLCJ0YWciOiJjZmNkNTRlZjk5Nzk0ZGE2YTk4OTI1NTUzODc2MmU1NjEwYjI0ZTQ2OWY1NDJiMGQ2ODlmZDU4Njc2NDcwMmM1In0='
+x "touch /etc/config/wireless; uci set wireless.radio0=wifi-device; uci set wireless.radio0.band=5g
+   uci set wireless.t=wifi-iface; uci set wireless.t.device=radio0; uci set wireless.t.network=lan; uci set wireless.t.mode=ap
+   uci set wireless.t.ssid=PairTest; uci set wireless.t.encryption=sae-mixed; uci set wireless.t.key=pair-test-key; uci commit wireless
+   uci set flux.mesh=mesh; uci set flux.mesh.role=standalone; uci commit flux"
+field() { printf '%s' "$1" | jq get "$2" | tr -d '"'; }
+newcode() { x "ubus call flux.mesh new_join_code"; }
+preview() { x "ubus call flux.mesh preview_join '{\"code\":\"$1\",\"key\":\"$2\"}'"; }
+says() { case "$(field "$2" message)" in *"$3"*) pass "$1" ;; *) bad "$1: $2" ;; esac; }
+out=$(newcode); [ "$(field "$out" ok)" = false ] && pass "only a Gateway makes join codes" || bad "new_join_code on a standalone router: $out"
+x "uci set flux.mesh.role=controller; uci commit flux"
+out=$(newcode); code=$(field "$out" code); key=$(field "$out" key); key2=$(field "$(newcode)" key)
+printf '%s' "$key" | grep -qE '^[A-HJKMNP-Z2-9]{4}(-[A-HJKMNP-Z2-9]{4}){4}$' && pass "a 20-character key comes with the code" || bad "key format: '$key' ($out)"
+[ -n "$key2" ] && [ "$key" != "$key2" ] && pass "every code gets a new key" || bad "same key twice"
+if x "ubus call flux.mesh status; cat /etc/config/flux /etc/umdns/flux.json; find /tmp /etc/flux -type f -exec cat {} +" | grep -qF -e "$key" -e "$code"; then bad "the key or code is stored or in status"; else pass "neither key nor code is stored or shown by status"; fi
+out=$(preview "$code" "$key"); [ "$(field "$out" ok)" = 1 ] && [ "$(field "$out" ssid_names | tr -d ' ')" = '[PairTest]' ] && pass "the code opens with its key" || bad "preview: $out"
+[ "$(field "$(preview "$code" "$(printf '%s' "$key" | tr 'A-Z' 'a-z' | tr -d '-')")" ok)" = 1 ] && pass "the key may be typed in lower case without dashes" || bad "lower case key refused"
+says "another key does not open it" "$(preview "$code" "$key2")" "Wrong"
+says "a PIN is not accepted as key" "$(preview "$code" 48291037)" "20-character"
+says "a code made by the browser code opens here (and is expired)" "$(preview "$JOIN_VECTOR" K7QM-2XPA-9RTD-4WNB-HC3E)" "expired"
+for old in FM3.abc FM3P.abc FM4P.abc; do says "${old%.*} codes are refused" "$(preview "$old" "$key")" "older Flux"; done
+tz0=$(x "uci -q get system.@system[0].zonename")
+x "uci set system.@system[0].zonename='UTC;id'; uci commit system"
+out=$(newcode); says "a value that must not reach UCI is refused" "$(preview "$(field "$out" code)" "$(field "$out" key)")" "cannot use"
+x "uci set system.@system[0].zonename='${tz0:-UTC}'; uci commit system; uci set flux.mesh.role=standalone; uci commit flux"
+out=$(x "ubus -t 60 call flux.mesh join '{\"code\":\"$code\",\"key\":\"$key\",\"monitor\":true,\"ntp_sync\":false,\"country_sync\":false}'")
+[ "$(field "$out" ok)" = true ] && [ "$(x "uci -q get flux.mesh.role; uci -q get flux.mesh.mode" | tr '\n' ' ')" = "agent monitor " ] &&
+  x "uci -q get flux.mesh.join_id" | grep -qE '^[0-9a-f]{16}$' && pass "joining with code and key works" || bad "join: $out"
+x "ubus call flux.mesh leave '{}' >/dev/null"
+
+echo "--- mesh leave: restored settings must give a working LAN, or the router goes back by itself"
+# A veth pair is the LAN cable (the container has no eth0 of its own).
+x "[ -e /sys/class/net/eth0 ] || ip link add eth0 type veth peer name eth0p; ip link set eth0p up; /etc/init.d/network reload; sleep 6"
+lan_addr() { x "ubus call network.interface.lan status" | jq get ipv4-address | sed -n 's/.*"address": "\([0-9.]*\)".*/\1/p'; }
+if [ -z "$(lan_addr)" ]; then bad "the container has no working LAN; the restore checks need one"; else
+  # Adopted AP with a backup whose LAN is changed by the uci commands in $1.
+  adopted_with_backup() {
+    x "rm -rf /etc/flux/restore-guard /etc/flux/restore-failed /etc/flux/pre-adopt; mkdir -p /etc/flux/pre-adopt
+       uci set flux.mesh=mesh; uci set flux.mesh.role=agent; uci set flux.mesh.mode=adopt; uci set flux.mesh.gateway_ip=192.168.1.254; uci commit flux
+       for c in network dhcp firewall wireless system; do [ -f /etc/config/\$c ] && cp /etc/config/\$c /etc/flux/pre-adopt/; done
+       cd /etc/flux/pre-adopt && $1"
+  }
+  sums() { x "cd /etc/config && md5sum network dhcp firewall system | md5sum"; }
+  gone() { i=0; while [ $i -lt "$1" ]; do [ "$(x "ls -d /etc/flux/restore-guard 2>/dev/null")" ] || return 0; sleep 3; i=$((i + 3)); done; return 1; }
+
+  ip0=$(lan_addr); was=$(sums)
+  adopted_with_backup "echo \"config interface 'lan\" > network"
+  out=$(x "ubus call flux.mesh leave '{\"restore_snapshot\":true}'")
+  [ "$(printf %s "$out" | jq get restored)" = false ] && [ "$(sums)" = "$was" ] && pass "a damaged backup is not restored: $(printf %s "$out" | jq get note)" || bad "damaged backup: $out"
+
+  adopted_with_backup "uci -c /etc/flux/pre-adopt set network.lan.proto=dhcp && uci -c /etc/flux/pre-adopt delete network.lan.ipaddr && uci -c /etc/flux/pre-adopt commit network"
+  was=$(sums)
+  out=$(x "ubus call flux.mesh leave '{\"restore_snapshot\":true}'")
+  [ "$(printf %s "$out" | jq get restored)" = true ] && [ "$(sums)" != "$was" ] && pass "leave restored the old settings" || bad "leave with restore: $out"
+  sleep 20
+  [ -z "$(lan_addr)" ] && pass "those settings leave the router without a LAN address" || bad "the broken settings still gave a LAN: $(lan_addr)"
+  if gone 200; then
+    [ "$(sums)" = "$was" ] && [ "$(lan_addr)" = "$ip0" ] && pass "no LAN: the router went back to $ip0 by itself" || bad "after going back: LAN '$(lan_addr)', configs $(sums) vs $was"
+    [ "$(x "uci -q get flux.mesh.role")" = agent ] && [ "$(x "ls /etc/flux/pre-adopt/network")" ] && pass "its mesh role and backup are back too" || bad "mesh role or backup missing after going back"
+    [ "$(x "ubus -t 60 call flux.mesh check_gateway" | jq get restore_failed)" = true ] && pass "the UI is told about it" || bad "check_gateway does not report it"
+  else bad "the guard did not finish within 200 s"; fi
+
+  adopted_with_backup "uci -c /etc/flux/pre-adopt set network.lan.ipaddr=192.168.1.50/24 && uci -c /etc/flux/pre-adopt commit network"
+  x "ubus call flux.mesh leave '{\"restore_snapshot\":true}' >/dev/null"
+  if gone 100; then
+    [ "$(lan_addr)" = 192.168.1.50 ] && [ "$(x "uci -q get flux.mesh.role")" = standalone ] && [ -z "$(x "ls -d /etc/flux/restore-failed /etc/flux/pre-adopt 2>/dev/null")" ] && pass "working old settings stay" || bad "good restore: LAN '$(lan_addr)'"
+  else bad "the guard did not finish within 100 s"; fi
+  x "uci set network.lan.ipaddr=$ip0/24; uci commit network; /etc/init.d/network reload"
+fi
 
 echo "--- rpcd keeps answering while a helper call runs"
 x "(ubus -t 60 call flux.mesh nodes '{\"refresh\":true}' >/dev/null 2>&1 &) ; true"

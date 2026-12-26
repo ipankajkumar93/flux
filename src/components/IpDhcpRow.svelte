@@ -5,8 +5,12 @@
   import Help from './Help.svelte';
   import type { NetworkRangeSummary } from '../lib/net';
 
-  export let network = 'lan';
-  export let info: NetworkRangeSummary | undefined = undefined;
+  interface Props {
+    network?: string;
+    info?: NetworkRangeSummary | undefined;
+  }
+
+  let { network = 'lan', info = undefined }: Props = $props();
 </script>
 
 <div class="form-row">

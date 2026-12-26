@@ -12,19 +12,19 @@
   import { startRollbackConfirm } from '../lib/confirm';
   import { registerUnsavedGuard } from '../lib/unsaved';
 
-  let state: DmzState = { enabled: false, host: '', redirectId: null };
-  let clients: Client[] = [];
-  let host = '';
+  let data: DmzState = $state({ enabled: false, host: '', redirectId: null });
+  let clients = $state<Client[]>([]);
+  let host = $state('');
   let hostOrig = '';
-  let loading = true;
-  let error = '';
-  let busy = false;
+  let loading = $state(true);
+  let error = $state('');
+  let busy = $state(false);
 
   async function load() {
     loading = true;
     try {
-      [state, clients] = await Promise.all([loadDmz(), getClients().catch(() => [])]);
-      host = state.host || '';
+      [data, clients] = await Promise.all([loadDmz(), getClients().catch(() => [])]);
+      host = data.host || '';
       hostOrig = host;
       error = '';
     } catch {
@@ -52,7 +52,7 @@
   }
   onDestroy(registerUnsavedGuard({
     label: 'DMZ configuration',
-    isDirty: () => !state.enabled && host.trim() !== hostOrig.trim(),
+    isDirty: () => !data.enabled && host.trim() !== hostOrig.trim(),
     save: enable,
     discard: () => { host = hostOrig; }
   }));
@@ -75,15 +75,15 @@
 </div>
 
 {#if loading}
-  <div class="panel"><div class="panel-b" style="color:var(--muted);text-align:center;padding:44px">{tr('common.readingConfiguration', 'Reading configuration…')}</div></div>
+  <div class="panel"><div class="panel-b u-c-muted u-text-center u-p-44">{tr('common.readingConfiguration', 'Reading configuration…')}</div></div>
 {:else if error}
-  <div class="panel"><div class="panel-b" style="text-align:center;padding:40px"><p style="color:var(--crit-text);margin:0 0 14px">{error}</p><button class="btn primary" on:click={load}>{tr('common.retry', 'Retry')}</button></div></div>
+  <div class="panel"><div class="panel-b u-text-center u-p-40"><p class="u-c-crit-text u-m-0-0-14">{error}</p><button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button></div></div>
 {:else}
-  <div class="panel" style="max-width:720px">
+  <div class="panel u-max-w-720">
     <div class="panel-h">
       <h2>{tr('dmz.dmzHost', 'DMZ Host')}</h2>
-      <span class="statechip {state.enabled ? 'st-paused' : 'st-ok'}" style="margin-left:auto">
-        {state.enabled ? tr('dmz.dmzActive', 'DMZ Active') : tr('dmz.offProtected', 'Off (Protected)')}
+      <span class="statechip {data.enabled ? 'st-paused' : 'st-ok'} u-ml-auto">
+        {data.enabled ? tr('dmz.dmzActive', 'DMZ Active') : tr('dmz.offProtected', 'Off (Protected)')}
       </span>
     </div>
     <div class="panel-b">
@@ -92,14 +92,14 @@
         <span><b>{tr('dmz.thisRemovesTheFirewallS', 'This removes the firewall\'s protection for one device.')}</b> {tr('dmz.everyPortReachesItFrom', 'Every port reaches it from the internet. Only use it for a device you intend to expose (a dedicated server), and prefer Port Forwarding for a single app.')}</span>
       </div>
 
-      {#if state.enabled}
-        <div class="ro-box" style="width:100%;margin-bottom:14px">
-          <div class="ro-row"><span class="ro-tag">{tr('dmz.exposedIp', 'Exposed IP')}</span><span class="ro-val mono">{state.host}</span></div>
-          {#if clients.find((c) => c.ip === state.host)}
-            <div class="ro-row"><span class="ro-tag">{tr('common.device', 'Device')}</span><span class="ro-val">{clients.find((c) => c.ip === state.host)?.name}</span></div>
+      {#if data.enabled}
+        <div class="ro-box u-w-100p u-mb-14">
+          <div class="ro-row"><span class="ro-tag">{tr('dmz.exposedIp', 'Exposed IP')}</span><span class="ro-val mono">{data.host}</span></div>
+          {#if clients.find((c) => c.ip === data.host)}
+            <div class="ro-row"><span class="ro-tag">{tr('common.device', 'Device')}</span><span class="ro-val">{clients.find((c) => c.ip === data.host)?.name}</span></div>
           {/if}
         </div>
-        <div class="form-actions"><button class="btn" on:click={disable} disabled={busy}>{tr('dmz.turnOffDmz', 'Turn off DMZ')}</button></div>
+        <div class="form-actions"><button class="btn" onclick={disable} disabled={busy}>{tr('dmz.turnOffDmz', 'Turn off DMZ')}</button></div>
       {:else}
         <div class="form-row">
           <div class="lbl">{tr('dmz.exposedDevice', 'Exposed device')}<Help text={tr('dmz.allInboundInternetTrafficIs', 'All inbound internet traffic is forwarded to this device. It should have a fixed local address.')} /></div>
@@ -109,14 +109,14 @@
               {#each clients as c, ki (ki)}<option value={c.ip}>{c.name} ({c.ip})</option>{/each}
             </select>
             <span class="hint">{tr('common.or', 'or')}</span>
-            <input type="text" class="mono" bind:value={host} aria-label={tr('dmz.exposedIp', 'Exposed IP')} placeholder="192.168.1.x" style="width:min(200px,100%);min-width:0" />
+            <input type="text" class="mono u-w-min-200-100p u-min-w-0" bind:value={host} aria-label={tr('dmz.exposedIp', 'Exposed IP')} placeholder="192.168.1.x" />
           </div>
         </div>
-        <div class="form-actions"><button class="btn primary" on:click={enable} disabled={busy}>{busy ? tr('common.applying', 'Applying…') : tr('dmz.enableDmz', 'Enable DMZ')}</button></div>
+        <div class="form-actions"><button class="btn primary" onclick={enable} disabled={busy}>{busy ? tr('common.applying', 'Applying…') : tr('dmz.enableDmz', 'Enable DMZ')}</button></div>
       {/if}
     </div>
   </div>
-  <details class="adv" style="max-width:720px"><summary>{tr('common.advancedDetails', 'Advanced details')}</summary><div class="advb">{tr('dmz.dmzIsA', 'DMZ is a')} <span class="mono">{tr('dmz.configRedirect', 'config redirect')}</span> {tr('dmz.named', 'named')} <span class="mono">DMZ</span> {tr('common.in', 'in')} <span class="mono">/etc/config/firewall</span>{tr('dmz.aFullDnatFrom', ': a full DNAT from')} <span class="mono">{tr('dmz.srcWan', 'src \'wan\'')}</span>, <span class="mono">{tr('dmz.protoAll', 'proto \'all\'')}</span> {tr('dmz.toTheChosen', 'to the chosen')} <span class="mono">dest_ip</span>{tr('dmz.disablingRemovesThatRedirect', '. Disabling removes that redirect.')}</div></details>
+  <details class="adv u-max-w-720"><summary>{tr('common.advancedDetails', 'Advanced details')}</summary><div class="advb">{tr('dmz.dmzIsA', 'DMZ is a')} <span class="mono">{tr('dmz.configRedirect', 'config redirect')}</span> {tr('dmz.named', 'named')} <span class="mono">DMZ</span> {tr('common.in', 'in')} <span class="mono">/etc/config/firewall</span>{tr('dmz.aFullDnatFrom', ': a full DNAT from')} <span class="mono">{tr('dmz.srcWan', 'src \'wan\'')}</span>, <span class="mono">{tr('dmz.protoAll', 'proto \'all\'')}</span> {tr('dmz.toTheChosen', 'to the chosen')} <span class="mono">dest_ip</span>{tr('dmz.disablingRemovesThatRedirect', '. Disabling removes that redirect.')}</div></details>
   <LuciMap maxWidth="720px" rows={[
     { what: 'Enable/disable DMZ & exposed host IP (all-ports DNAT)', luci: 'Network → Firewall → Port Forwards (DMZ)', config: '/etc/config/firewall' }
   ]} />

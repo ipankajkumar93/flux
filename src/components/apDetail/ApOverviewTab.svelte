@@ -129,36 +129,36 @@
 </script>
 
 {#if loading}
-  <div class="skel" style="height:120px"></div>
+  <div class="skel u-h-120"></div>
 {:else}
-  <div class="tiles" style="grid-template-columns:repeat(auto-fit,minmax(145px,1fr));margin-bottom:16px">
+  <div class="tiles u-cols-repeat-auto-fit-minmax-145-1fr u-mb-16">
     <div class="tile">
       <div class="k">{tr('apOverviewTab.model', 'Model')}</div>
-      <div class="v" style="font-size:14px">{board?.model || '—'}</div>
+      <div class="v u-fs-14">{board?.model || '—'}</div>
     </div>
     <div class="tile">
       <div class="k">{tr('common.firmware', 'Firmware')}</div>
-      <div class="v" style="font-size:15px" title={board?.firmware || ''}>
+      <div class="v u-fs-15" title={board?.firmware || ''}>
         {board?.firmware ? shortFirmware(board.firmware) : '—'}
       </div>
     </div>
     <div class="tile">
       <div class="k">{tr('common.uptime', 'Uptime')}</div>
-      <div class="v" style="font-size:15px">{formatUptime(uptimeSec)}</div>
+      <div class="v u-fs-15">{formatUptime(uptimeSec)}</div>
     </div>
     <div class="tile">
       <div class="k">{tr('apOverviewTab.cpuRam', 'CPU / RAM')}</div>
-      <div class="v" style="font-size:15px">{cpuUsedPct ?? '—'}% / {memUsedPct}%</div>
+      <div class="v u-fs-15">{cpuUsedPct ?? '—'}% / {memUsedPct}%</div>
     </div>
   </div>
 
   {#if shownPorts.length}
-    <h3 style="margin:0 0 8px;font-size:14px">{tr('common.physicalPorts', 'Physical Ports')}</h3>
+    <h3 class="u-m-0-0-8 u-fs-14">{tr('common.physicalPorts', 'Physical Ports')}</h3>
     <!-- Same port graphic and live activity/labels as the Overview page (components/PortRack.svelte). -->
-    <div style="margin-bottom:16px"><PortRack ports={shownPorts} {wanDevice} active={portActive} {labelForMac} /></div>
+    <div class="u-mb-16"><PortRack ports={shownPorts} {wanDevice} active={portActive} {labelForMac} /></div>
   {/if}
 
-  <div class="form-row" style="border:0;padding-top:6px">
+  <div class="form-row u-border-0 u-pt-6">
     <div class="lbl">
       {tr('apOverviewTab.beaconMode', 'Beacon mode')}
       <small>
@@ -167,7 +167,7 @@
           : tr('apOverviewTab.adoptedApFollowsGatewayWi', 'Adopted AP follows Gateway Wi-Fi and stays in Wired AP bridge mode.')}
       </small>
     </div>
-    <div class="ctl" style="gap:8px;flex-wrap:wrap">
+    <div class="ctl u-gap-8 u-flex-wrap">
       <button class="btn sm" type="button" disabled={$session.readOnly} onclick={onOpenMode}>
         {isMonitored ? tr('apOverviewTab.upgradeToAdoptedAp', 'Upgrade to Adopted AP') : tr('apOverviewTab.switchToMonitoredAp', 'Switch to Monitored AP')}
       </button>

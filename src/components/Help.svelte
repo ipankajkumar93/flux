@@ -5,13 +5,17 @@
 
   // Viewport-aware, touch-friendly "?" help tooltip that never clips inside
   // transformed cards (.hcard:hover), overflow-x tables, or near screen edges.
-  export let text: string;
+  interface Props {
+    text: string;
+  }
 
-  let btn: HTMLButtonElement;
-  let open = false;
-  let x = 0;
-  let y = 0;
-  let placeBelow = false;
+  let { text }: Props = $props();
+
+  let btn = $state<HTMLButtonElement>();
+  let open = $state(false);
+  let x = $state(0);
+  let y = $state(0);
+  let placeBelow = $state(false);
 
   function reposition() {
     if (!btn) return;
@@ -63,11 +67,11 @@
   class="help"
   aria-label={tr('help.help', 'Help')}
   aria-expanded={open}
-  on:mouseenter={show}
-  on:mouseleave={hide}
-  on:focus={show}
-  on:blur={hide}
-  on:click={toggle}
+  onmouseenter={show}
+  onmouseleave={hide}
+  onfocus={show}
+  onblur={hide}
+  onclick={toggle}
 >?</button>
 
 {#if open}

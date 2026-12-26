@@ -24,11 +24,11 @@
   }
 </script>
 
-<div class="panel" style="max-width:780px">
+<div class="panel u-max-w-780">
   <div class="panel-h">
     <h2>{tr('monitorSettings.monitoringStorageOptions', 'Monitoring & Storage Options')}</h2>
-    <div style="display:flex;align-items:center;gap:10px;margin-left:auto;flex-wrap:wrap">
-      <span class="hint" style="font-size:12.5px">
+    <div class="u-flex u-items-center u-gap-10 u-ml-auto u-flex-wrap">
+      <span class="hint u-fs-12-5">
         {tr('monitorSettings.saveAcrossReboots', 'Save across reboots')} <Help
           text={tr('monitorSettings.offDefaultLogsStayIn', 'Off (default): logs stay in RAM (/tmp) with zero storage wear. On: mirrors the latest 50 downtime & speed entries to /etc/flux/ when states change.')}
         />
@@ -111,9 +111,9 @@
     </div>
 
     {#if cfg.speedCron !== 'off'}
-      <div class="form-row" style="border:0">
+      <div class="form-row u-border-0">
         <div class="lbl">{tr('monitorSettings.schedule', 'Schedule')}</div>
-        <div class="ctl" style="flex-wrap:wrap;gap:8px">
+        <div class="ctl u-flex-wrap u-gap-8">
           <select
             bind:value={cfg.speedCron}
             onchange={() => {

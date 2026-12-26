@@ -463,7 +463,7 @@ export function auditRouterSnapshot(
       severity: 'warning',
       category: 'misconfig',
       title: clockUnset ? 'Router clock is not set' : `Router clock is off by ${Math.round(Math.abs(snap.timeDriftSec || 0))}s`,
-      description: 'TLS certificate checks, cron jobs, parental schedules, and PIN join-code expiry fail when the clock drifts.',
+      description: 'TLS certificate checks, cron jobs, parental schedules, and join-code expiry fail when the clock drifts.',
       fixable: true,
       fixLabel: 'Sync clock & NTP now'
     });
@@ -1296,11 +1296,13 @@ export async function applyAuditFixes(
     if (routerUciCount > 0) {
       try {
         // Confirm only after the router keeps answering; otherwise rpcd rolls the fixes back.
-        await applyWithVerifiedConfirm({ client, configs: configsNeeded, timeout: 90 });
-        applied += routerUciCount;
-        // The settings are saved at this point; a failed reload is reported, not hidden.
+        // A failed reload is reported, not hidden. The firewall reloads inside the rollback window (S-37).
         const reloadErrors: string[] = [];
-        if (reloadFw) await client.call('rc', 'init', { name: 'firewall', action: 'reload' }, { retries: 0 }).catch((e: unknown) => { reloadErrors.push(`firewall: ${e instanceof Error && e.message ? e.message : 'reload failed'}`); });
+        const reloadFirewall = async () => {
+          await client.call('rc', 'init', { name: 'firewall', action: 'reload' }, { retries: 0 }).catch((e: unknown) => { reloadErrors.push(`firewall: ${e instanceof Error && e.message ? e.message : 'reload failed'}`); });
+        };
+        await applyWithVerifiedConfirm({ client, configs: configsNeeded, timeout: 90, ...(reloadFw ? { beforeVerify: reloadFirewall } : {}) });
+        applied += routerUciCount;
         if (reloadSqm) await client.call('rc', 'init', { name: 'sqm', action: 'restart' }, { retries: 0 }).catch((e: unknown) => { reloadErrors.push(`sqm: ${e instanceof Error && e.message ? e.message : 'restart failed'}`); });
         if (reloadErrors.length) {
           failed.push({ findingId: uciFixes[0]!.id, error: `Saved on ${uciFixes[0]!.routerName}, but the service did not reload (${reloadErrors.join('; ')}). Reload it or reboot the router.` });
