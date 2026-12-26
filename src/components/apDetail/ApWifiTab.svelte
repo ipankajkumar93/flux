@@ -44,7 +44,7 @@
   let selectedRadio = $state(0);
   let selectedSsid = $state(0);
   let mainBandMode = $state<number | 'all'>(0);
-  /** Set once the user picks a band tab; until then a Monitored AP with 2+ radios opens on All Bands. */
+  /** Set once the user picks a band tab; until then a Monitored AP with 2+ radios opens on Unified Wi-Fi. */
   let bandPicked = false;
   let wifiSubTab = $state<'main' | 'guest' | 'iot'>('main');
   let loadingWifi = $state(false);
@@ -211,7 +211,7 @@
   <p class="hint">{tr('apWifiTab.noWirelessRadiosReportedBy', 'No wireless radios reported by this beacon.')}</p>
 {:else}
   <div class="seg u-mb-16" use:tabStrip role="tablist" aria-label={tr('apWifiTab.wirelessBands', 'Wireless bands')}>
-    <!-- All Bands first and opened by default on a Monitored AP (2026-12-23). -->
+    <!-- Unified Wi-Fi first and opened by default on a Monitored AP (2026-12-23). -->
     {#if isMonitored && radios.length > 1}
       <button
         type="button"
@@ -222,7 +222,7 @@
           showAddPerBand = false;
         }}
       >
-        {tr('apWifiTab.allBands', 'All Bands')}
+        {tr('wireless.unifiedWiFi', 'Unified Wi-Fi')}
       </button>
     {/if}
     {#each radios as rr, idx (rr.id)}

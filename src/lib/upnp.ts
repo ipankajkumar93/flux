@@ -86,7 +86,11 @@ export async function loadUpnp(): Promise<UpnpState> {
 }
 
 async function ensureSection(state: UpnpState): Promise<string> {
-  const v = await getUciConfig('upnpd').catch(() => ({}));
+  // Only a missing config means "add a section": after any other failed read there may already be one.
+  const v = await getUciConfig('upnpd').catch((e: unknown) => {
+    if (!isNotPresent(e)) throw e;
+    return {};
+  });
   if (findCfg(v)) return state.id;
   const wan = await resolveWanSection().catch(() => 'wan'); // not a hardcoded `wan` (C-70)
   await uciAdd('upnpd', 'upnpd', 'config', {

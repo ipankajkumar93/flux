@@ -33,7 +33,7 @@
 </script>
 
 <div class="panel u-shadow-none">
-  <div class="panel-b u-p-14 u-grid u-gap-12">
+  <div class="panel-b u-p-14 u-grid u-gap-12 rows">
     <div>
       <label class="hint u-block u-mb-5" for="dr-name">{tr('drawerAddress.friendlyName', 'Friendly name')}</label>
       <div class="u-flex u-gap-6">
@@ -50,7 +50,7 @@
             }
           }}
         />
-        <button class="btn sm" type="button" onclick={onRename} disabled={busy || !gateOk}>{tr('common.save', 'Save')}</button>
+        <button class="btn sm u-min-w-auto u-p-0-12" type="button" onclick={onRename} disabled={busy || !gateOk}>{tr('common.save', 'Save')}</button>
       </div>
     </div>
 
@@ -99,3 +99,10 @@
     {/if}
   </div>
 </div>
+
+<style>
+  /* The fields shrink with the drawer; otherwise their own width pushes Save past its edge on phones. */
+  .rows {
+    grid-template-columns: minmax(0, 1fr);
+  }
+</style>

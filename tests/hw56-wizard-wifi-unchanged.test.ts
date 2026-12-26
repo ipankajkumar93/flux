@@ -32,7 +32,7 @@ test('HW-56: a renamed SSID is still written (with the wizard defaults), the oth
   try {
     const radios = await loadWireless();
     await stagePrimarySsidAcrossRadios(radios, 'Home-24', 'sae-mixed', 'Secret123!abc', undefined, radios);
-    assert.equal(r.uci.wireless.a5.ssid, 'Home-24', 'All combined renames the 5 GHz band');
+    assert.equal(r.uci.wireless.a5.ssid, 'Home-24', 'All unified renames the 5 GHz band');
     assert.equal(r.uci.wireless.a5.ieee80211r, '1');
     assert.equal(r.uci.wireless.a24.ieee80211r, undefined, 'the matching 2.4 GHz band is left alone');
   } finally {

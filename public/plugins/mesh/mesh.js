@@ -1,7 +1,7 @@
 // Flux Mesh Wi-Fi — drives `flux.mesh` rpcd helper and `usteer` / `dawn` roaming & steering.
 
-const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => (
-  { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
+  { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
 ));
 
 /**

@@ -530,7 +530,7 @@ Fields named only by their placeholder: 0
 | `select:Transmit power` | W10 pass | W10-ADP pass, W-LOCK-ADP pass | W10-MON pass |
 | `select:Width 20 MHz 40 MHz 80 MHz 160 MHz` | W13 pass | W-LOCK-ADP pass | W13-MON pass |
 
-## Main Wi-Fi > All Bands
+## Main Wi-Fi > Unified Wi-Fi
 
 | Control | Gateway | Adopted AP | Monitored AP |
 |---|---|---|---|
@@ -779,7 +779,7 @@ Fields named only by their placeholder: 0
 
 | Control | Gateway | Adopted AP | Monitored AP |
 |---|---|---|---|
-| `button:All combined (2.4 GHz + 5 GHz)` | WZ1 pass | - | WZ-MON pass |
+| `button:All unified (2.4 GHz + 5 GHz)` | WZ1 pass | - | WZ-MON pass |
 | `button:Back` | WZ4 pass | WZ-ADOPTED pass | WZ-MON pass |
 | `button:GHz only` | WZ2 pass | - | WZ-MON pass |
 | `button:Next: Review ›` | WZ2 pass | WZ-ADOPTED pass | WZ-MON pass |

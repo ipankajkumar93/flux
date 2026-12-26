@@ -203,8 +203,9 @@ export async function loadVnstat(): Promise<VnstatData> {
     ifaces.find((i) => i?.name && i.name !== 'lo') ||
     ifaces[0];
   const t = pick?.traffic ?? {};
-  const dayArr: VnEntry[] = Array.isArray(t.day) ? t.day : (Array.isArray(t.days) ? t.days : []);
-  const monthArr: VnEntry[] = Array.isArray(t.month) ? t.month : (Array.isArray(t.months) ? t.months : []);
+  // A null entry (seen in vnStat's arrays) is skipped, not a reason to show nothing at all.
+  const dayArr: VnEntry[] = (Array.isArray(t.day) ? t.day : (Array.isArray(t.days) ? t.days : [])).filter(Boolean);
+  const monthArr: VnEntry[] = (Array.isArray(t.month) ? t.month : (Array.isArray(t.months) ? t.months : [])).filter(Boolean);
 
   const days: UsagePoint[] = dayArr.map((d) => ({ label: dayLabel(d), rx: num(d.rx), tx: num(d.tx) })).slice(-30);
   const months: UsagePoint[] = monthArr.map((m) => ({ label: monthLabel(m), rx: num(m.rx), tx: num(m.tx) })).slice(-12);

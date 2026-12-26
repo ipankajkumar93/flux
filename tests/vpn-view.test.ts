@@ -50,6 +50,15 @@ test('client rows and routing choices', () => {
   assert.equal(pbrSourceProblem('192.168.1.50/32'), '');
 });
 
+test('a WireGuard client is listed under the name that was typed, with the id LuCI shows', () => {
+  const row = (...descriptions: string[]) =>
+    clientRows([{ ...wg('vpnc_hq'), peers: descriptions.map((description) => ({ description })) } as WgIface], [])[0]!;
+  assert.deepEqual([row('Head office').name, row('Head office').sub], ['Head office', 'WireGuard · vpnc_hq · on']);
+  assert.equal(row('Head office 1', 'Head office 2').name, 'Head office');
+  assert.equal(row('Berlin', 'Paris').name, 'vpnc_hq', 'peers with names of their own do not name the connection');
+  assert.deepEqual([row('').name, row('').sub], ['vpnc_hq', 'WireGuard · on']);
+});
+
 test('QR config only for a key pair made here with a known server key', () => {
   const srv = { ...wg('wg0'), publicKey: 'SRVKEY=', listenPort: '' };
   assert.equal(peerConfigFor(srv, '', '10.8.0.2/32', '1.2.3.4'), '');

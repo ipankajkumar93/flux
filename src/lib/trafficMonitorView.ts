@@ -59,6 +59,10 @@ export function sampleRates(
   return { next, table };
 }
 
+/** A theme colour (`#rrggbb`) at this opacity, for the chart's fill. */
+export const fade = (hex: string, opacity: number): string =>
+  /^#[0-9a-f]{6}$/i.test(hex) ? hex + Math.round(opacity * 255).toString(16).padStart(2, '0') : hex;
+
 /** The ten busiest interfaces that moved any bytes. */
 export const topRows = (table: TrafficRow[]): TrafficRow[] =>
   table

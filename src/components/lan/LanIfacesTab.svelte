@@ -1,11 +1,13 @@
 <script lang="ts">
   import { t, tr } from '../../lib/i18n';
   // LAN → Interfaces: netifd interfaces with Start / Stop / Restart (table on desktop, cards on mobile).
+  import { onDestroy } from 'svelte';
   import { session } from '../../lib/stores';
   import { formatUptime } from '../../lib/net';
   import { interfaceAction, loadInterfaces, type NetInterfaceStatus } from '../../lib/lan';
   import { ifaceActionGate } from '../../lib/lanView';
   import { carriesManagementPath } from '../../lib/mgmtGuard';
+  import { pollUntil } from '../../lib/poll';
   import { toast } from '../../lib/toast';
   import Modal from '../Modal.svelte';
 
@@ -17,6 +19,19 @@
   let { ifaces = $bindable(), busy = $bindable() }: Props = $props();
 
   let stopIfaceTarget = $state('');
+
+  let watch = 0; // counts up with every action and when the tab closes: an older wait then stops
+  onDestroy(() => watch++);
+  /** netifd answers before the interface is up again: read on until it no longer says "Connecting". */
+  async function followIface(name: string) {
+    const mine = ++watch;
+    await pollUntil(async () => {
+      if (mine !== watch) return true;
+      const next = await loadInterfaces();
+      if (mine === watch) ifaces = next;
+      return !next.find((i) => i.name === name)?.pending;
+    }, 30_000, 2_000);
+  }
 
   async function runIfaceAction(name: string, action: 'up' | 'down' | 'restart', confirmedLosingAccess = false) {
     const iface = ifaces.find((i) => i.name === name);
@@ -35,6 +50,7 @@
       await interfaceAction(name, action, { confirmedLosingAccess });
       stopIfaceTarget = '';
       ifaces = await loadInterfaces().catch(() => ifaces);
+      void followIface(name);
       toast(tr('lan.interfaceUpdated', 'Interface "{name}" updated', { name }));
     } catch {
       toast(tr('lan.couldNotInterface', 'Could not {action} interface "{name}"', { action, name }), 'error');

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tr } from '../../lib/i18n';
-  // Wireless → All Bands → "Active on All Bands": share QR, edit or delete a Wi-Fi name on every band.
+  // Wireless → Unified Wi-Fi, first card: share QR, edit or delete a Wi-Fi name on every band.
   // Each change is applied under the page's rollback confirm (`onApplied`).
   import Icon from '../Icon.svelte';
   import Modal from '../Modal.svelte';
@@ -106,7 +106,7 @@
   <div class="panel u-max-w-820 u-mb-16">
     <div class="panel-h">
       <h2>
-        {tr('wifiSharedList.activeOnAllBands', 'Active on All Bands')}
+        {tr('wireless.unifiedWiFi', 'Unified Wi-Fi')}
         <span class="cnt-pill">{sharedSsids.length}</span>
       </h2>
       {#if managedByGateway}<span class="statechip st-ok">

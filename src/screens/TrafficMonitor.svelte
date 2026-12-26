@@ -12,6 +12,7 @@
   import {
     TRAFFIC_SAMPLES as N,
     chartMax,
+    fade,
     hoverIndexAt,
     hoverText,
     sampleRates,
@@ -215,15 +216,15 @@
       ctx.quadraticCurveTo(X(N - 2), Y(arr[N - 2]!), X(N - 1), Y(arr[N - 1]!));
     };
 
-    const series = (arr: number[], stroke: string, fillTop: string, fillBottom: string) => {
+    const series = (arr: number[], stroke: string, top: number, bottom: number) => {
       ctx.beginPath();
       traceSmooth(arr);
       ctx.lineTo(X(N - 1), padT + gh);
       ctx.lineTo(X(0), padT + gh);
       ctx.closePath();
       const g = ctx.createLinearGradient(0, padT, 0, padT + gh);
-      g.addColorStop(0, fillTop);
-      g.addColorStop(1, fillBottom);
+      g.addColorStop(0, fade(stroke, top));
+      g.addColorStop(1, fade(stroke, bottom));
       ctx.fillStyle = g;
       ctx.fill();
       ctx.beginPath();
@@ -238,8 +239,8 @@
       ctx.fillStyle = stroke;
       ctx.fill();
     };
-    series(dispDown, css('--rate-down'), 'rgba(22,163,74,.44)', 'rgba(22,163,74,.14)');
-    series(dispUp, css('--rate-up'), 'rgba(37,99,235,.42)', 'rgba(37,99,235,.12)');
+    series(dispDown, css('--rate-down'), 0.44, 0.14);
+    series(dispUp, css('--rate-up'), 0.42, 0.12);
 
     if (hoverIdx !== null && hoverIdx >= 0 && hoverIdx < N) {
       const hx = X(hoverIdx);

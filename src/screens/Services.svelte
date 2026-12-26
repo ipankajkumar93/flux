@@ -14,11 +14,13 @@
   import { toast } from '../lib/toast';
   import { session } from '../lib/stores';
   import LuciMap from '../components/LuciMap.svelte';
+  import LoadFailed from '../components/LoadFailed.svelte';
 
   let tab = $state<'svc' | 'cron'>('svc');
   let available = $state(true);
   let services = $state<RcService[]>([]);
   let tasks = $state<CronTask[]>([]);
+  let tasksError = $state('');
   let loading = $state(true);
   let loadError = $state('');
   let busy = $state('');
@@ -34,11 +36,12 @@
     try {
       const [s, c] = await Promise.all([
         listServices(),
-        loadCronTasks().catch(() => [] as CronTask[])
+        loadCronTasks().then((list) => ({ list, error: '' }), (e: unknown) => ({ list: [] as CronTask[], error: errorText(e, tr('services.noAnswer', 'no answer')) }))
       ]);
       available = s.available;
       services = s.services;
-      tasks = c;
+      tasks = c.list;
+      tasksError = c.error;
       loadError = '';
     } catch (e) {
       loadError = tr('services.couldNotReadTheRouter', 'Could not read the router\'s services: {v}', { v: errorText(e, tr('services.noAnswer', 'no answer')) });
@@ -121,7 +124,7 @@
 
 <div class="seg" use:tabStrip>
   <button class:active={tab === 'svc'} onclick={() => (tab = 'svc')}>{tr('services.startupServices', 'Startup Services')}</button>
-  <button class:active={tab === 'cron'} onclick={() => (tab = 'cron')}>{tr('services.scheduledTasks', 'Scheduled Tasks ({count})', { count: tasks.length })}</button>
+  <button class:active={tab === 'cron'} onclick={() => (tab = 'cron')}>{tasksError ? tr('services.scheduledTasksUnread', 'Scheduled Tasks') : tr('services.scheduledTasks', 'Scheduled Tasks ({count})', { count: tasks.length })}</button>
 </div>
 
 {#if loading}
@@ -201,7 +204,10 @@
   {/if}
 {:else}
   <div class="panel u-max-w-780">
-    <div class="panel-h"><h2>{tr('services.cronJobs', 'Cron Jobs')}</h2><span class="statechip {tasks.length ? 'st-ok' : 'st-sched'}">{tr('services.tasksEtcCrontabsRoot', '{count} tasks · /etc/crontabs/root', { count: tasks.length })}</span></div>
+    <div class="panel-h"><h2>{tr('services.cronJobs', 'Cron Jobs')}</h2>{#if !tasksError}<span class="statechip {tasks.length ? 'st-ok' : 'st-sched'}">{tr('services.tasksEtcCrontabsRoot', '{count} tasks · /etc/crontabs/root', { count: tasks.length })}</span>{/if}</div>
+    {#if tasksError}
+      <LoadFailed message={tr('services.couldNotReadTasks', 'Could not read the scheduled tasks: {v}', { v: tasksError })} busy={loading} onRetry={load} />
+    {:else}
     <div class="panel-b">
       {#each tasks as t, i (i)}
         <div class="devrow2 u-cursor-default">
@@ -229,6 +235,7 @@
         </div>
       {/if}
     </div>
+    {/if}
   </div>
 {/if}
 

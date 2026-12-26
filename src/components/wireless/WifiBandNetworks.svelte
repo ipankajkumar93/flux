@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tr } from '../../lib/i18n';
-  // Wireless → All Bands → "On some bands only": the networks on the air that not every band broadcasts,
+  // Wireless → Unified Wi-Fi → "Separate Wi-Fi per Band": the networks on the air that not every band broadcasts,
   // so the first tab never looks as if there were no Wi-Fi yet. Editing happens on the band's own tab.
   import { ENC_OPTIONS, type WifiRadio } from '../../lib/wireless';
   import { bandOnlyNetworks } from '../../lib/wirelessView';
@@ -18,7 +18,7 @@
   <div class="panel band-nets">
     <div class="panel-h">
       <h2>
-        {tr('wifiBandNetworks.onSomeBandsOnly', 'On Some Bands Only')}
+        {tr('wifiBandNetworks.separatePerBand', 'Separate Wi-Fi per Band')}
         <span class="cnt-pill">{rows.length}</span>
       </h2>
     </div>

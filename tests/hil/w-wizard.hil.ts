@@ -88,13 +88,13 @@ async function runWizard(page: Page, c: Choices): Promise<string[]> {
   // HW-16: Wi-Fi off (wired AP) or Adopted AP → a note, no fields; the Wi-Fi choices do not apply.
   const ownWifi = !/Wi-Fi is off on this router|Managed by Gateway/.test(wifiStep);
   if (ownWifi) {
-    // 2026-12-23: All combined is always first and selected; a warning shows when the bands differ now.
-    const all = m.getByRole('button', { name: /^All combined/ });
+    // 2026-12-23: All unified is always first and selected; a warning shows when the bands differ now.
+    const all = m.getByRole('button', { name: /^All unified/ });
     const unify = m.locator('.caution[role=status]').filter({ hasText: /Your bands now use different/ });
     if (await all.count()) {
       const bands = await m.locator('.form-row').filter({ hasText: 'Wi-Fi bands' }).getByRole('button').allInnerTexts();
-      expect(bands[0], 'All combined is the first band choice').toMatch(/^All combined/);
-      await expect(all, 'All combined starts selected').toHaveClass(/\bprimary\b/);
+      expect(bands[0], 'All unified is the first band choice').toMatch(/^All unified/);
+      await expect(all, 'All unified starts selected').toHaveClass(/\bprimary\b/);
       console.log(`WZ Wi-Fi step on ${IP}: unify warning ${(await unify.count()) ? `"${await unify.innerText()}"` : 'none (bands already match)'}`);
       if (c.keepBandsApart && !c.band && (await unify.count())) await m.getByRole('button', { name: /^2\.4 GHz only$/ }).click();
     }
@@ -351,7 +351,7 @@ test('@mutate @wz WZ-PW Wizard sets the root password (only change): router logi
   const before = exportOf(IP);
   try {
     await signIn(page, IP);
-    // Password only: where the bands carry different names, keep them apart (All combined would rename them).
+    // Password only: where the bands carry different names, keep them apart (All unified would rename them).
     const seen: string[] = [];
     const tick = setInterval(() => { void page.locator('.toast, [role="dialog"]').allInnerTexts().then((t) => { for (const x of t.map((y) => y.replace(/\s+/g, ' ').trim())) if (x && !seen.includes(x)) seen.push(x); }).catch(() => {}); }, 300);
     const [, summary] = await runWizard(page, { password: TMP_PW, keepBandsApart: true });

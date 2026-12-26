@@ -1,9 +1,9 @@
-// Wi-Fi & Mesh > Main Wi-Fi > All Bands on the Gateway (R1, R2 adopted): Clear empties the form; Create
+// Wi-Fi & Mesh > Main Wi-Fi > Unified Wi-Fi on the Gateway (R1, R2 adopted): Clear empties the form; Create
 // on all bands → one wifi-iface per radio, hostapd broadcasts it on both phys, a real client (R2's
 // radio, pinned to R1's BSSID) joins with the key; the SSID chip selects it on a band tab; Edit (new key)
 // → the old key fails, the new one joins; Delete SSID from all bands → wireless byte-exact on R1 and R2.
 // HIL_COLUMN=monitored re-runs W14 on R2 (tests/hil/lib/dut.ts; R1 is the client pinned to R2's BSSID),
-// plus the shared row's Share QR and the Edit dialog's Show password (no write). All Bands is not offered
+// plus the shared row's Share QR and the Edit dialog's Show password (no write). Unified Wi-Fi is not offered
 // on an Adopted AP (W-LOCK-ADP), so the row skips there. Unset = the Gateway, exactly as before.
 import { test, expect, type Page } from '@playwright/test';
 import { sh, uciChanges, waitFor } from './lib/router';
@@ -20,7 +20,7 @@ const vifs = (ip: string) =>
   sh(ip, `for o in $(ubus list 'hostapd.*' | grep -v '^hostapd$'); do st=$(ubus call $o get_status 2>/dev/null); [ "$(echo "$st" | jsonfilter -e @.ssid)" = '${SSID}' ] && [ "$(echo "$st" | jsonfilter -e @.status)" = ENABLED ] && echo \${o#hostapd.}; done; true`).split('\n').filter(Boolean);
 let wl1 = '';
 let wl2 = '';
-test.skip(COLUMN === 'adopted', 'All Bands is not offered on an Adopted AP: W-LOCK-ADP');
+test.skip(COLUMN === 'adopted', 'Unified Wi-Fi is not offered on an Adopted AP: W-LOCK-ADP');
 test.beforeAll(expectColumn);
 test.beforeAll(() => {
   expect(uciChanges(DUT), 'start clean').toBe('');
@@ -41,10 +41,10 @@ async function keep(page: Page) {
   expect(await waitFor(() => uciChanges(DUT) === '', 30_000), 'nothing staged').toBe(true);
 }
 
-test(`@mutate @w14 ${rowId('W14')} All Bands: Clear, Create on all bands, join, chip, Edit key, Delete → byte-exact`, async ({ page }) => {
+test(`@mutate @w14 ${rowId('W14')} Unified Wi-Fi: Clear, Create on all bands, join, chip, Edit key, Delete → byte-exact`, async ({ page }) => {
   test.setTimeout(1_200_000);
   await signIn(page, DUT);
-  await openBand(page, 'All Bands');
+  await openBand(page, 'Unified Wi-Fi');
   const name = main(page).getByRole('textbox', { name: 'Network name (SSID)' }).first();
   const pass = main(page).locator('input[type="password"], input[placeholder="Minimum 12 characters"]').first();
   await name.fill(SSID);
@@ -72,8 +72,8 @@ test(`@mutate @w14 ${rowId('W14')} All Bands: Clear, Create on all bands, join, 
   await expect(main(page).getByRole('textbox', { name: 'Network name (SSID)' }).first()).toHaveValue(SSID);
 
   // Edit: new key.
-  await pickTab(page, 'All Bands').click();
-  const row = main(page).locator('.panel').filter({ hasText: 'Active on All Bands' });
+  await pickTab(page, 'Unified Wi-Fi').click();
+  const row = main(page).locator('.panel').filter({ has: page.getByRole('heading', { name: /^Unified Wi-Fi/ }) });
   if (ON_AP) {
     // Share QR on the shared row: the QR dialog for this SSID, nothing written.
     const md5 = sh(DUT, 'md5sum /etc/config/wireless');

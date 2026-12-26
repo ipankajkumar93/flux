@@ -1,7 +1,7 @@
 // Gateway + Adopted AP, "joined" stage, on R2's own Flux: Wi-Fi & Mesh > Main Wi-Fi.
 //  W-LOCK-ADP  Every SSID-level control (name, password, security, enable, hide, isolation, 802.11r,
 //              MAC filter, country) shows the Gateway's values and cannot be changed; no Add / Delete SSID
-//              and no All Bands view; the radio fields stay editable; Share QR names the SSID. Writes nothing.
+//              and no Unified Wi-Fi view; the radio fields stay editable; Share QR names the SSID. Writes nothing.
 //  W-RADIO-ADP The fields an Adopted AP keeps (Radio On, Transmit power, Width, Mode, Channel) reach R2's
 //              radios only: 2.4 GHz 20 dBm in iw; 2.4 GHz radio off → phy0-ap0 gone and R1 no longer hears
 //              R2's BSSID, on → R1 joins it; 5 GHz channel 36 / 80 MHz really runs (R2 has no Wi-Fi uplink
@@ -80,11 +80,11 @@ test('@adpwifi W-LOCK-ADP Adopted AP Main Wi-Fi: SSID settings are the Gateway\'
   await signIn(page, AP);
   await openRoute(page, 'wireless');
   await expect(main(page)).toContainText('This Adopted AP syncs Wi-Fi names, passwords, security, and Country / region from the Gateway.');
-  // All Bands is shown (first, by default: user decision 2026-12-23) but offers nothing SSID-level to create here.
-  const allTab = main(page).getByRole('tab', { name: 'All Bands', exact: true });
+  // Unified Wi-Fi is shown (first, by default: user decision 2026-12-23) but offers nothing SSID-level to create here.
+  const allTab = main(page).getByRole('tab', { name: 'Unified Wi-Fi', exact: true });
   if (await allTab.count()) {
     await allTab.click();
-    await expect(main(page).getByRole('heading', { name: 'Add Unified Wi-Fi (All Bands)' }), 'no unified-network form on an Adopted AP').toHaveCount(0);
+    await expect(main(page).getByRole('heading', { name: 'Add Unified Wi-Fi' }), 'no unified-network form on an Adopted AP').toHaveCount(0);
     await expect(main(page).getByRole('button', { name: /^Create/ }), 'nothing to create on an Adopted AP').toHaveCount(0);
   }
   for (const [band, radio] of BANDS) {

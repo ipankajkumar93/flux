@@ -111,7 +111,7 @@ export const defaultNewEnc = (band: string | undefined) => (band === '6' ? 'sae'
 export const isManagedByGateway = (meshSt: { role?: string; mode?: string } | null) =>
   Boolean(meshSt && meshSt.role === 'agent' && meshSt.mode !== 'monitor');
 
-/** Where the All Bands view's settings live in LuCI. */
+/** Where the Unified Wi-Fi view's settings live in LuCI. */
 export const LUCI_ROWS_ALL = [
   {
     what: 'Add, rename, toggle, change security/password, or delete a shared SSID across radios',

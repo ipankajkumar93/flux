@@ -38,7 +38,7 @@ test('Search calls every tabbed page by the name on its tab', () => {
   }
 });
 
-test('All Bands also lists the networks that only some bands broadcast', () => {
+test('Unified Wi-Fi also lists the networks that only some bands broadcast', () => {
   const net = (ssid: string, mode = 'ap', disabled = false) => ({ ssid, mode, disabled, encryption: 'sae' });
   const radio = (bandLabel: string, ssids: ReturnType<typeof net>[]) => ({ bandLabel, disabled: false, ssids });
   const radios = [
@@ -55,11 +55,10 @@ test('All Bands also lists the networks that only some bands broadcast', () => {
   );
 });
 
-test('Main Wi-Fi shows the networks on the air before the form that adds one', () => {
+test('Main Wi-Fi: unified networks, the form that adds one, then separate names per band (user, 2026-12-26)', () => {
   const s = src('components/wireless/WifiAllBands.svelte');
-  assert.ok(
-    s.indexOf('<WifiSharedList ') > 0 && s.indexOf('<WifiSharedList ') < s.indexOf('wifiAllBands.addUnifiedWiFiAll')
-  );
+  const at = ['<WifiSharedList ', "'wireless.addUnifiedWiFi'", '<WifiBandNetworks '].map((x) => s.indexOf(x));
+  assert.ok(at[0]! > 0 && at[0]! < at[1]! && at[1]! < at[2]!, at.join(' < '));
 });
 
 test('A failed read on an AP tab or in Config Health offers Retry', () => {

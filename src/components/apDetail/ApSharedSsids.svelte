@@ -137,7 +137,7 @@
 
 <div class="panel u-shadow-none u-mb-14">
   <div class="panel-h">
-    <h2>{tr('apSharedSsids.addUnifiedWiFiAll', 'Add Unified Wi-Fi (All Bands)')}</h2>
+    <h2>{tr('wireless.addUnifiedWiFi', 'Add Unified Wi-Fi')}</h2>
     <span class="sub">{radios.map((rr) => rr.bandLabel).join(' + ')}</span>
   </div>
   <div class="panel-b">
@@ -197,7 +197,7 @@
 
 {#if sharedSsids.length}
   <div class="panel u-shadow-none">
-    <div class="panel-h"><h2>{tr('apSharedSsids.activeOnAllBands', 'Active on All Bands')} <span class="cnt-pill">{sharedSsids.length}</span></h2></div>
+    <div class="panel-h"><h2>{tr('wireless.unifiedWiFi', 'Unified Wi-Fi')} <span class="cnt-pill">{sharedSsids.length}</span></h2></div>
     <div class="panel-b u-grid u-gap-10">
       {#each sharedSsids as sh (sh.ssid)}
         {#if editSharedOrig === sh.ssid}

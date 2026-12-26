@@ -214,8 +214,8 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(pcSrc, /apRoleClass/);
 
   const tmSrc = read('src/screens/TrafficMonitor.svelte');
-  assert.match(tmSrc, /rgba\(22,163,74,\.44\)/); // download fill (green)
-  assert.match(tmSrc, /rgba\(37,99,235,\.42\)/); // upload fill (blue)
+  assert.match(tmSrc, /fade\(stroke, top\)/); // download fill (green)
+  assert.match(tmSrc, /css\('--rate-up'\), 0\.42/); // upload fill (blue)
 
   const beaconsSrc = read('src/screens/Beacons.svelte');
   assert.match(beaconsSrc, /beacons-master/);
@@ -247,7 +247,7 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(topSrc, /notif-scroll/);
   assert.match(topSrc, /notif-foot/);
   assert.match(tmSrc, /quadraticCurveTo/);
-  assert.match(tmSrc, /rgba\(22,163,74,\.44\)/); // download fill (green)
+  assert.match(tmSrc, /fade\(stroke, top\)/); // download fill (green)
   assert.match(mapSrc, /class="hub-cnt"[\s\S]*style="fill:\{h\.color\}"/);
   assert.match(mapSrc, /lg lg-dash[^>]*><\/i> Wireless/);
   assert.match(mapSrc, /const selBeacon = \$derived\(/);
@@ -351,7 +351,7 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
 
   // Additional bugfix & 25.12.6 PR port contracts
   assert.match(apDetailSrc, /fetchIsolatedBeaconClients/);
-  assert.match(apDetailSrc, /All Bands/);
+  assert.match(apDetailSrc, /Unified Wi-Fi/);
   assert.match(apDetailSrc, /addSharedSsidAcrossRadios/);
   assert.match(apDetailSrc, /Checking package feed for Flux updates/);
   assert.match(apDetailSrc, /applyWiredAp\([\s\S]*startRollbackConfirm/);

@@ -1,5 +1,19 @@
 # CHANGELOG_AUDIT
 
+## U-LEFT-UI: leftover screen fixes and clearer Wi-Fi names (2026-12-26)
+- Names (user): "All Bands" and "Active on All Bands" are "Unified Wi-Fi" (Main Wi-Fi and a Beacon's Wi-Fi tab), "On Some Bands Only" is "Separate Wi-Fi per Band" and sits below "Add Unified Wi-Fi", the wizard says "All unified (...)". Buttons that say what happens ("Create on all bands") are unchanged. HIL specs, matrix and coverage use the new names; not run.
+- Beacons: a card too narrow for the table (1024 px and below, beside the sidebar) shows the phone cards, so Remove is no longer cut off. Device drawer: Save fits at 320 and 375 px.
+- VPN lists a WireGuard client under the name that was typed, with its interface id beside it. Access Map no longer blames port forwards for a firewall rule. Interfaces: after Start or Restart the list is read until it stops connecting (30 s at most). Re-run has its icon. Live Monitor fills come from the theme colours.
+- Tests: tests/leftover-screens.test.ts (3), tests/vpn-view.test.ts (+1), ui-honest and ui-keyboard adjusted. Seen at 320/375/900/1024/1440.
+- Backup: AUDIT/.backup/U-LEFT-UI/. Suggested commit: `feat(ui): clearer names for unified and per-band Wi-Fi, fix cut-off buttons`
+
+## U-LEFT-SAFE: leftover safety fixes (2026-12-26)
+- S-24: Flux does not run inside another website's frame; it shows a link that opens it in its own tab (src/lib/framing.ts, src/main.ts). A page of the same router may still embed it.
+- S-06/S-07: the mesh page also escapes `'`; a test renders a hostile router name and address.
+- UPnP: a failed read of the settings stops the save (it could add a second section). Services: an unreadable crontab is an error with Retry, not "0 tasks". Usage History skips empty vnStat entries. The monitor status names the real internet interface.
+- Tests: tests/leftover-safety.test.ts (5; the 4 that cover old behaviour fail on the old code).
+- Backup: AUDIT/.backup/U-LEFT-SAFE/. Suggested commit: `fix(security): refuse to run in another site's frame and stop hiding failed reads`
+
 ## U-BH-4: Wireless Backhaul on hardware (2026-12-26)
 - HIL row BH1 passes on both routers: set up in the UI, 5 GHz at -7 dBm, 1.5 Gbit/s expected; reachable again 16 s after the cable port went off, 90 s on Wi-Fi only with internet, no loss when the cable was back, settings identical after removal.
 - Upgrade fix: OpenWrt starts a new service on a package upgrade but does not enable it, so after the next restart flux-backhaul and flux-usage ("Save across reboots") would not have run. Both are enabled in uci-defaults now; scripts/test/backhaul-checks.sh runs OpenWrt's own upgrade step.

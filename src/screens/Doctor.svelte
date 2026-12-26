@@ -40,7 +40,7 @@
     <h1>{$pageMeta.title}</h1>
     <p>{tr('doctor.aQuickReadOnlyHealth', 'A quick, read-only health check of your router. Nothing is changed.')}</p>
   </div>
-  <button class="btn" onclick={() => run(true)} disabled={busy}>{busy ? tr('common.checking', 'Checking…') : tr('doctor.reRun', 'Re-run')}</button>
+  <button class="btn" onclick={() => run(true)} disabled={busy}><Icon name="i-refresh" size={14} /> {busy ? tr('common.checking', 'Checking…') : tr('doctor.reRun', 'Re-run')}</button>
 </div>
 
 <div class="panel">

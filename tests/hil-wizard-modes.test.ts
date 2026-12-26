@@ -1,4 +1,4 @@
-// HIL HW-15: an unchanged Setup Wizard renamed every band to the first band's name ("All combined"
+// HIL HW-15: an unchanged Setup Wizard renamed every band to the first band's name ("All unified"
 // was preselected with the first band's values). HW-16: on an access point it offered WAN choices for
 // the disabled WAN and wrote Wi-Fi settings into networks that are off; on an Adopted AP it would
 // override the Gateway's Wi-Fi profile.
@@ -12,9 +12,9 @@ const radio = (id: string, ssid: string, key = 'k3y-0123456789', encryption = 's
   id, disabled: false, ssids: [{ ssid, key, encryption, disabled: off }]
 });
 
-// User decision 2026-12-23 (replaces HW-15's first-band pick): All combined always starts selected, and
+// User decision 2026-12-23 (replaces HW-15's first-band pick): All unified always starts selected, and
 // unifyNotice warns when that would change bands that differ now (the HW-15 rename risk, made visible).
-test('initialWifiPick: All combined always; unifyNotice says what would change', () => {
+test('initialWifiPick: All unified always; unifyNotice says what would change', () => {
   assert.deepEqual(initialWifiPick([radio('radio0', 'Home'), radio('radio1', 'Home')]), ['radio0', 'radio1']);
   assert.deepEqual(initialWifiPick([radio('radio0', 'Home-24'), radio('radio1', 'Home-5')]), ['radio0', 'radio1'], 'own names too');
   assert.deepEqual(initialWifiPick([]), []);
@@ -25,15 +25,15 @@ test('initialWifiPick: All combined always; unifyNotice says what would change',
   assert.equal(unifyNotice([radio('radio0', 'Home')]), null, 'one band');
 });
 
-test('Wi-Fi & Mesh, Beacons and the wizard put All Bands / All combined first and select it', () => {
+test('Wi-Fi & Mesh, Beacons and the wizard put Unified Wi-Fi / All unified first and select it', () => {
   const w = readFileSync('src/screens/Wireless.svelte', 'utf8');
   assert.match(w, /let tab = \$state<number \| 'all'>\('all'\)/);
-  assert.ok(w.indexOf("tr('wireless.allBands'") < w.indexOf('{#each radios as rr, i (rr.id)}'), 'All Bands tab first');
+  assert.ok(w.indexOf("tr('wireless.unifiedWiFi'") < w.indexOf('{#each radios as rr, i (rr.id)}'), 'Unified Wi-Fi tab first');
   const b = readFileSync('src/components/apDetail/ApWifiTab.svelte', 'utf8');
-  assert.ok(b.indexOf("tr('apWifiTab.allBands'") < b.indexOf('{#each radios as rr, idx (rr.id)}'), 'Beacons: All Bands first');
+  assert.ok(b.indexOf("tr('wireless.unifiedWiFi'") < b.indexOf('{#each radios as rr, idx (rr.id)}'), 'Beacons: Unified Wi-Fi first');
   assert.match(b, /else if \(!bandPicked\) \{\s*mainBandMode = 'all';/);
   const z = readFileSync('src/components/setupWizard/WizStepWifi.svelte', 'utf8');
-  assert.ok(z.indexOf("'wizStepWifi.allCombined'") < z.indexOf("'wizStepWifi.only'"), 'All combined first');
+  assert.ok(z.indexOf("'wizStepWifi.allUnified'") < z.indexOf("'wizStepWifi.only'"), 'All unified first');
   assert.match(z, /\{#if unify && allBandsSelected\}/);
 });
 

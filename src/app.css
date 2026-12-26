@@ -1064,3 +1064,5 @@ label:has(> input[type=checkbox]):not(.toggle),label:has(> input[type=radio]){mi
 }
 /* A dialog focused by script (no control focused itself) shows no ring around the whole box (U-X4). */
 [role="dialog"][tabindex="-1"]:focus{outline:none}
+/* Flux opened inside another website (src/lib/framing.ts). */
+.framed-notice{display:grid;justify-items:center;gap:14px;padding:48px 16px;text-align:center}

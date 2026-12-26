@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tr } from '../../lib/i18n';
-  // Wireless → All Bands: create a Wi-Fi name on every band; WifiSharedList edits / shares / deletes those that are.
+  // Wireless → Unified Wi-Fi: create a Wi-Fi name on every band; WifiSharedList edits / shares / deletes those that are.
   // Each change is applied under the page's rollback confirm (`onApplied`).
   import Help from '../Help.svelte';
   import PasswordInput from '../PasswordInput.svelte';
@@ -73,14 +73,13 @@
   }
 </script>
 
-<!-- What is on the air first, then the form that adds to it. -->
+<!-- Order (user, 2026-12-26): the unified networks, the form that adds one, then the names only some bands use. -->
 <WifiSharedList {radios} {managedByGateway} {meshGateway} bind:busy {onApplied} />
-<WifiBandNetworks {radios} onOpen={onOpenBand} />
 
 {#if !managedByGateway}
   <div class="panel u-max-w-820 u-mb-16">
     <div class="panel-h">
-      <h2>{tr('wifiAllBands.addUnifiedWiFiAll', 'Add Unified Wi-Fi (All Bands)')}</h2>
+      <h2>{tr('wireless.addUnifiedWiFi', 'Add Unified Wi-Fi')}</h2>
       <span class="sub">{bandList.join(' + ')}</span>
     </div>
     <div class="panel-b">
@@ -180,3 +179,5 @@
     </div>
   </div>
 {/if}
+
+<WifiBandNetworks {radios} onOpen={onOpenBand} />

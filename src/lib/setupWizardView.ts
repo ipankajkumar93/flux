@@ -126,7 +126,7 @@ export function wizardWifiRadios<T extends PickRadio>(radios: T[]): T[] {
 }
 
 /**
- * The bands that start selected: always "All combined", so a new user ends up with one Wi-Fi name
+ * The bands that start selected: always "All unified", so a new user ends up with one Wi-Fi name
  * on every band (user decision 2026-12-23, replacing HW-15's first-band pick). When the bands now
  * differ, the step shows `unifyNotice` so clicking through unifies them knowingly (HW-15 risk).
  */
@@ -134,7 +134,7 @@ export function initialWifiPick<T extends PickRadio>(radios: T[]): string[] {
   return radios.filter((r) => r.ssids[0]).map((r) => r.id);
 }
 
-/** Why "All combined" would change something: the bands' main networks differ now. null when they match. */
+/** Why "All unified" would change something: the bands' main networks differ now. null when they match. */
 export function unifyNotice<T extends PickRadio>(radios: T[]): { names: string[]; namesDiffer: boolean } | null {
   const mains = radios.map((r) => r.ssids[0]).filter((p): p is NonNullable<typeof p> => Boolean(p));
   const first = mains[0];

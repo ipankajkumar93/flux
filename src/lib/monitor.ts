@@ -164,7 +164,7 @@ export function validateMonitorConfig(cfg: MonitorConfig): string | null {
 }
 
 /** The two WAN fields the status line reads, from either getWan() or its fallback. */
-type WanFields = { interface?: unknown; uptimeSec?: unknown };
+type WanFields = { iface?: unknown; uptimeSec?: unknown };
 
 export function normEvent(input: unknown): WanEvent | null {
   if (!input || typeof input !== 'object') return null;
@@ -345,7 +345,7 @@ export async function loadMonitorSnapshot(): Promise<MonitorSnapshot> {
       results,
       job,
       wanUp: Boolean(wan?.up),
-      wanIface: String((wan as WanFields | null)?.interface || 'wan'),
+      wanIface: String((wan as WanFields | null)?.iface || 'wan'),
       wanUptimeSec: Number((wan as WanFields | null)?.uptimeSec) || 0
     };
   } catch {
@@ -361,7 +361,7 @@ export async function loadMonitorSnapshot(): Promise<MonitorSnapshot> {
       results: [],
       job: { running: false },
       wanUp: Boolean(wan?.up),
-      wanIface: String((wan as WanFields | null)?.interface || 'wan'),
+      wanIface: String((wan as WanFields | null)?.iface || 'wan'),
       wanUptimeSec: Number((wan as WanFields | null)?.uptimeSec) || 0
     };
   }

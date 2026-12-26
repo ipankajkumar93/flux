@@ -186,7 +186,7 @@
 
   const wirelessGuard: UnsavedGuard = {
     get label() {
-      if (tab === 'all') return 'All Bands Wi-Fi';
+      if (tab === 'all') return 'Unified Wi-Fi';
       const band = radios[sel]?.bandLabel;
       return band ? `${band} Wi-Fi settings` : 'Wireless settings';
     },
@@ -269,9 +269,9 @@
   </div>
 {:else}
   <div class="seg" use:tabStrip role="tablist">
-    <!-- All Bands first and opened by default: the unified network is the simple choice (2026-12-23). -->
+    <!-- Unified Wi-Fi first and opened by default: the unified network is the simple choice (2026-12-23). -->
     {#if radios.length > 1}
-      <button class:active={tab === 'all'} onclick={selectAllBandsTab}>{tr('wireless.allBands', 'All Bands')}</button>
+      <button class:active={tab === 'all'} onclick={selectAllBandsTab}>{tr('wireless.unifiedWiFi', 'Unified Wi-Fi')}</button>
     {/if}
     {#each radios as rr, i (rr.id)}
       <button class:active={tab === i} onclick={() => selectBandTab(i)}>{rr.bandLabel}</button>

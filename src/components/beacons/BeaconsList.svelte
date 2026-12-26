@@ -113,6 +113,7 @@
       <p class="hint u-m-0">{tr('beaconsList.noBeaconsInNetworkDiscovered', 'No beacons in network discovered yet.')}</p>
     </div>
   {:else}
+    <div class="routers">
     <div class="tbl-desktop u-ox-auto">
       <table class="clients">
         <thead>
@@ -237,6 +238,7 @@
         </div>
       {/each}
     </div>
+    </div>
     {#if hasAdopted}
       <div class="panel-b wireless-way">
         <span class="hint">
@@ -251,6 +253,22 @@
 </div>
 
 <style>
+  /* The table needs about 740 px, 840 with "Sync now". In a narrower card (beside the sidebar on a small
+     laptop) its last buttons were cut off: show the cards that phones get. */
+  .routers {
+    container-type: inline-size;
+  }
+  @container (max-width: 840px) {
+    .tbl-desktop {
+      display: none;
+    }
+    .mcard-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 12px 16px;
+    }
+  }
   .wireless-way {
     display: flex;
     flex-wrap: wrap;

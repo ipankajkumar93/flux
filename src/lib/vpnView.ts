@@ -28,12 +28,22 @@ export interface VpnClientRow {
   enabled: boolean;
 }
 
+/** The name typed when the connection was added: Flux keeps it on the peers, numbered when there are several. */
+export function wgClientName(w: WgIface): string {
+  const names = w.peers.map((p) => p.description);
+  if (!names[0]) return w.name;
+  if (names.length === 1) return names[0];
+  const base = names[0].replace(/ 1$/, '');
+  return names.every((n, i) => n === `${base} ${i + 1}`) ? base : w.name;
+}
+
 export const clientRows = (wg: WgIface[], ovpn: OvpnInstance[]): VpnClientRow[] => [
   ...wg.map((w) => ({
     kind: 'wg' as const,
     id: w.id,
-    name: w.name,
-    sub: 'WireGuard · ' + (w.disabled ? 'off' : 'on'),
+    name: wgClientName(w),
+    // The interface id is what LuCI shows: keep it findable.
+    sub: ['WireGuard', ...(wgClientName(w) === w.name ? [] : [w.name]), w.disabled ? 'off' : 'on'].join(' · '),
     enabled: !w.disabled
   })),
   ...ovpn.map((o) => ({

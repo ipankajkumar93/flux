@@ -57,7 +57,7 @@
 {:else}
   {#if radios.length > 1}
     <div class="form-row">
-      <div class="lbl">{tr('wizStepWifi.wiFiBands', 'Wi-Fi bands')}<small>{tr('wizStepWifi.broadcastOnOneBandAny', 'Broadcast on one band, any supported combination, or all combined')}</small></div>
+      <div class="lbl">{tr('wizStepWifi.wiFiBands', 'Wi-Fi bands')}<small>{tr('wizStepWifi.broadcastOnOneBandAny', 'Broadcast on one band, any supported combination, or all unified')}</small></div>
       <div class="ctl u-flex-column u-items-flex-start u-gap-8">
         <div class="u-flex u-gap-8 u-flex-wrap">
           <button
@@ -65,7 +65,7 @@
             class="btn sm {allBandsSelected ? 'primary' : ''} u-ws-normal u-max-w-100p u-h-auto u-min-h-36 u-p-8-16 u-lh-1-3"
             onclick={() => setBandIds(radios.map((x) => x.id))}
           >
-            {tr('wizStepWifi.allCombined', 'All combined ({v})', { v: bandsText(radios) })}
+            {tr('wizStepWifi.allUnified', 'All unified ({v})', { v: bandsText(radios) })}
           </button>
           {#each radios as rr, i (i)}
             <button
@@ -92,7 +92,7 @@
           </div>
         {/if}
         {#if namesDiffer && selectedRadios.length === 1}<span class="hint">
-            {tr('wizStepWifi.bandsHaveOwnNames', 'Your bands have their own names: change one band here, or pick All combined to give them one name.')}
+            {tr('wizStepWifi.bandsHaveOwnNames', 'Your bands have their own names: change one band here, or pick All unified to give them one name.')}
           </span>{/if}
         {#if !selectedRadios.length}<span class="hint u-c-crit-text">
             {tr('wizStepWifi.chooseAtLeastOneBand', 'Choose at least one band to continue.')}
