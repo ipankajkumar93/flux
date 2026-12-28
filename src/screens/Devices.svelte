@@ -269,7 +269,6 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
     <p>{tr('devices.everythingOnYourNetworkGive', 'Everything on your network. Give a device a static IP, block its internet, disconnect it, or wake it up.')}</p>
   </div>

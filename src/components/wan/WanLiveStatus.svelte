@@ -4,7 +4,10 @@
   import { formatUptime, type WanStatus } from '../../lib/net';
   import { session } from '../../lib/stores';
   import type { WanCfg } from '../../lib/wan';
-  import { liveIpText, liveSubnetText, showPublicIpRow } from '../../lib/wanView';
+  import { subnetParts } from '../../lib/validate';
+  import { liveIpText, PROTO_LABEL, showPublicIpRow } from '../../lib/wanView';
+  import Facts from '../Facts.svelte';
+  import Icon from '../Icon.svelte';
 
   interface Props {
     cfg: WanCfg;
@@ -32,9 +35,11 @@
     onTest,
     onReconnect
   }: Props = $props();
+
+  const subnet = $derived(subnetParts(live?.ipv4, live?.ipv4Mask));
 </script>
 
-<div class="panel u-max-w-720 u-mb-16">
+<div class="panel detail u-max-w-720 u-mb-16">
   <div class="panel-h u-flex-wrap">
     <h2>{cfg.wanDisabled ? tr('wanLiveStatus.internetViaLan', 'Internet via LAN') : tr('wanLiveStatus.liveWanStatus', 'Live WAN Status')}</h2>
     {#if cfg.iface && !cfg.wanDisabled}<span class="chip mono">{cfg.iface}</span>{/if}
@@ -50,16 +55,24 @@
   </div>
   {#if live}
     <div class="panel-b">
-      <div class="ro-box u-w-100p">
+      {#if !cfg.wanDisabled}
+        <div class="big">
+          <div class="devicon"><Icon name="d-cloud" size={24} /></div>
+          <div class="u-min-w-0">
+            <b>{PROTO_LABEL[live.proto] ?? live.proto}</b>
+            <div class="m">{tr('wanLiveStatus.connectionType', 'Connection type')}</div>
+          </div>
+        </div>
+      {/if}
+      <Facts pairs divided={!cfg.wanDisabled}>
         {#if showPublicIpRow(live, publicIp)}
-          <div class="ro-row">
-            <span class="ro-tag">{tr('wanLiveStatus.publicIp', 'Public IP')}</span>
+          <dt>{tr('wanLiveStatus.publicIp', 'Public IP')}</dt>
+          <dd>
             {#if publicIp}
-              <span class="ro-val mono">{publicIp}</span>
+              {publicIp}
             {:else}
-              <span class="ro-val">
-                <button
-                  class="btn sm"
+              <button
+                  class="btn sm fact-btn"
                   type="button"
                   onclick={lookupPublicIp}
                   disabled={publicIpBusy}
@@ -67,31 +80,20 @@
                 >
                   {publicIpBusy ? tr('wanLiveStatus.lookingUp', 'Looking up…') : tr('wanLiveStatus.lookUp', 'Look up')}
                 </button>
-              </span>
             {/if}
-          </div>
+          </dd>
         {/if}
-        <div class="ro-row">
-          <span class="ro-tag">{tr('common.ipAddress', 'IP address')}</span>
-          <span class="ro-val mono">{liveIpText(live)}</span>
-        </div>
-        <div class="ro-row">
-          <span class="ro-tag">{tr('common.subnet', 'Subnet')}</span>
-          <span class="ro-val mono">{liveSubnetText(live)}</span>
-        </div>
-        <div class="ro-row">
-          <span class="ro-tag">{tr('common.gateway', 'Gateway')}</span>
-          <span class="ro-val mono">{live.gateway ?? '—'}</span>
-        </div>
-        <div class="ro-row">
-          <span class="ro-tag">{tr('wanLiveStatus.activeDns', 'Active DNS')}</span>
-          <span class="ro-val mono">{live.dns.join(', ') || '—'}</span>
-        </div>
-        <div class="ro-row">
-          <span class="ro-tag">{tr('common.uptime', 'Uptime')}</span>
-          <span class="ro-val mono">{formatUptime(live.uptimeSec)}</span>
-        </div>
-      </div>
+        <dt>{tr('common.ipAddress', 'IP address')}</dt>
+        <dd>{liveIpText(live)}</dd>
+        <dt>{tr('common.subnet', 'Subnet')}</dt>
+        <dd>{subnet.net || '—'}{#if subnet.range}<small>{subnet.range}</small>{/if}</dd>
+        <dt>{tr('common.gateway', 'Gateway')}</dt>
+        <dd>{live.gateway ?? '—'}</dd>
+        <dt>{tr('wanLiveStatus.activeDns', 'Active DNS')}</dt>
+        <dd>{live.dns.join(', ') || '—'}</dd>
+        <dt>{tr('common.uptime', 'Uptime')}</dt>
+        <dd>{formatUptime(live.uptimeSec)}</dd>
+      </Facts>
     </div>
   {/if}
 </div>

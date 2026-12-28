@@ -82,7 +82,7 @@
   const providerLabel = (v: string) => data.providers.find((p) => p.value === v)?.label || DDNS_PROVIDERS.find((p) => p.value === v)?.label || v;
 </script>
 
-<div class="page-head"><div><div class="breadcrumb">{$pageMeta.crumb}</div><h1>{$pageMeta.title}</h1><p>{tr('ddns.reachYourRouterByName', 'Reach your router by name even when your internet provider changes its IP address.')}</p></div></div>
+<div class="page-head"><div><h1>{$pageMeta.title}</h1><p>{tr('ddns.reachYourRouterByName', 'Reach your router by name even when your internet provider changes its IP address.')}</p></div></div>
 
 {#if loading}
   <div class="panel"><div class="panel-b u-c-muted u-text-center u-p-44">{tr('common.readingConfiguration', 'Reading configuration…')}</div></div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Facts from '../components/Facts.svelte';
   import { tr } from '../lib/i18n';
   import { pageMeta } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
@@ -71,7 +72,7 @@
 </script>
 
 <div class="page-head">
-  <div><div class="breadcrumb">{$pageMeta.crumb}</div><h1>{$pageMeta.title}</h1><p>{tr('dmz.exposeASingleDeviceDirectly', 'Expose a single device directly to the internet. Use only when you understand the risk.')}</p></div>
+  <div><h1>{$pageMeta.title}</h1><p>{tr('dmz.exposeASingleDeviceDirectly', 'Expose a single device directly to the internet. Use only when you understand the risk.')}</p></div>
 </div>
 
 {#if loading}
@@ -90,12 +91,12 @@
       <Notice><b>{tr('dmz.thisRemovesTheFirewallS', 'This removes the firewall\'s protection for one device.')}</b> {tr('dmz.everyPortReachesItFrom', 'Every port reaches it from the internet. Only use it for a device you intend to expose (a dedicated server), and prefer Port Forwarding for a single app.')}</Notice>
 
       {#if data.enabled}
-        <div class="ro-box u-w-100p u-mb-14">
-          <div class="ro-row"><span class="ro-tag">{tr('dmz.exposedIp', 'Exposed IP')}</span><span class="ro-val mono">{data.host}</span></div>
+        <Facts class="u-mb-14">
+          <dt>{tr('dmz.exposedIp', 'Exposed IP')}</dt><dd>{data.host}</dd>
           {#if clients.find((c) => c.ip === data.host)}
-            <div class="ro-row"><span class="ro-tag">{tr('common.device', 'Device')}</span><span class="ro-val">{clients.find((c) => c.ip === data.host)?.name}</span></div>
+            <dt>{tr('common.device', 'Device')}</dt><dd>{clients.find((c) => c.ip === data.host)?.name}</dd>
           {/if}
-        </div>
+        </Facts>
         <div class="form-actions"><button class="btn" onclick={disable} disabled={busy}>{tr('dmz.turnOffDmz', 'Turn off DMZ')}</button></div>
       {:else}
         <div class="form-row">

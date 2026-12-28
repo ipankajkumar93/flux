@@ -54,20 +54,20 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   const tsSrc = read('src/screens/Tailscale.svelte');
   assert.match(tsSrc, /running:\s*'st-ok'/);
   assert.match(tsSrc, /stopped:\s*'st-paused'/);
-  assert.match(tsSrc, /ro-box/);
+  assert.match(tsSrc, /<Facts[ >]/);
 
   const dmzSrc = read('src/screens/Dmz.svelte');
   assert.match(dmzSrc, /statechip/);
-  assert.match(dmzSrc, /ro-box/);
+  assert.match(dmzSrc, /<Facts[ >]/);
   assert.doesNotMatch(dmzSrc, /class="pill"/);
 
   const docSrc = read('src/screens/Doctor.svelte');
   assert.match(docSrc, /chipClass/);
   assert.match(docSrc, /doc-row/);
 
-  assert.match(read('src/screens/Firmware.svelte'), /ro-box/);
+  assert.match(read('src/screens/Firmware.svelte'), /<Facts /);
   const wizSrc = read('src/screens/SetupWizard.svelte');
-  assert.match(wizSrc, /ro-box/);
+  assert.match(wizSrc, /wiz-sum/);
   assert.match(wizSrc, /loadCountryList/);
   assert.match(wizSrc, /<option value="">Driver default<\/option>/);
   assert.match(wizSrc, /stagePrimarySsidAcrossRadios\([\s\S]*country,\s*(c\.)?radios\)/);
@@ -83,11 +83,11 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
 
   const swSrc = read('src/components/SegmentWizard.svelte');
   assert.match(swSrc, /PRESET_VISUAL/);
-  assert.match(swSrc, /ro-box/);
+  assert.match(swSrc, /<Facts[ >]/);
   assert.match(swSrc, /@media \(max-width: 560px\)/);
 
   assert.match(read('src/components/SegmentPortMap.svelte'), /background: var\(--accent\)/);
-  assert.match(read('src/components/SegmentMigrationModal.svelte'), /ro-box/);
+  assert.match(read('src/components/SegmentMigrationModal.svelte'), /<Facts[ >]/);
   assert.match(read('src/screens/Segments.svelte'), /seg-preset-lbl/);
 
   for (const mdl of ['src/components/Modal.svelte', 'src/components/ConfirmApply.svelte', 'src/components/UnsavedModal.svelte', 'src/components/ChangesBar.svelte', 'src/components/ReloginModal.svelte']) {
@@ -102,7 +102,7 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
     assert.match(src, /mcard-list/, `${scr} should provide mobile card list`);
   }
 
-  assert.match(read('src/screens/DualWan.svelte'), /ro-box/);
+  assert.match(read('src/screens/DualWan.svelte'), /<Facts[ >]/);
   assert.match(read('src/screens/Ipv6.svelte'), /devrow2/);
   assert.match(read('src/screens/PortForwarding.svelte'), /statechip/);
   assert.match(read('src/screens/UsbApps.svelte'), /statechip st-ok">Mounted/);
@@ -113,7 +113,7 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(readSource('src/screens/IotNetwork.svelte'), /hcard-ic tone-warn/);
   assert.doesNotMatch(readSource('src/screens/GuestNetwork.svelte'), /<div class="panel-h">\s*<div[^>]*>\s*<span class="hcard-ic tone-good"/);
   assert.doesNotMatch(readSource('src/screens/IotNetwork.svelte'), /<div class="panel-h">\s*<div[^>]*>\s*<span class="hcard-ic tone-warn"/);
-  assert.match(read('src/screens/Administration.svelte'), /ro-box/);
+  assert.match(read('src/screens/Administration.svelte'), /<Facts>/);
 
   const sidebarSrc = read('src/components/Sidebar.svelte');
   const cmdSrc = read('src/components/CommandPalette.svelte');
@@ -165,7 +165,7 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(mapSrc, /Active sessions/);
   assert.match(mapSrc, /Active firewall and NAT network sessions/);
   assert.match(mapSrc, /WAN IP: \{wan\.ipv4\}/);
-  assert.match(read('src/screens/Wan.svelte'), /<span class="ro-tag">Public IP<\/span>/);
+  assert.match(read('src/screens/Wan.svelte'), /<dt>Public IP<\/dt>/);
   assert.match(read('src/lib/mockUbus.ts'), /'192\.168\.0\.210'/);
   assert.match(read('src/components/Help.svelte'), /use:portal/);
 
@@ -364,7 +364,6 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(read('src/screens/PortForwarding.svelte'), /Delete port forward\?/);
   assert.match(read('src/screens/Administration.svelte'), /luciInstalled\(\)/);
   assert.match(read('src/screens/Services.svelte'), /s\.noBackgroundTask \? 'Applied'/);
-  assert.match(mapSrc, /fw-ellipsis/);
 
   // 30s Beacons poll & unified AutoRefreshBadge indicator across all auto-refreshing views
   assert.match(css, /\.ar-pill/);

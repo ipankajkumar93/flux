@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Facts from '../Facts.svelte';
   import Icon from '../Icon.svelte';
   import { tr } from '../../lib/i18n';
   // Join modal, Adopt: this router's LAN address and gateway as a Wired Access Point, and what will change.
@@ -115,20 +116,12 @@
   </div>
 {/if}
 
-<div class="ro-box u-w-100p u-mt-8">
-  <div class="ro-row">
-    <span class="ro-tag"><Icon name={alreadyAp ? 'i-check' : 'i-edit'} size={12} />{alreadyAp ? tr('beaconsAdoptForm.alreadySetTag', 'Already set') : tr('beaconsAdoptForm.willChangeTag', 'Will change')}</span>
-    <span class="ro-sub">{tr('beaconsAdoptForm.dhcpv4OffIpv6RaDhcpv6', 'DHCPv4 off, IPv6 RA / DHCPv6 / NDP off, WAN disabled & firewall stopped')}</span>
-  </div>
-  <div class="ro-row">
-    <span class="ro-tag"><Icon name="i-refresh" size={12} />{tr('beaconsAdoptForm.willSyncTag', 'Will sync')}</span>
-    <span class="ro-sub">
-      {tr('beaconsAdoptForm.wiFiCountry80211r', 'Wi-Fi ({v}), country ({v2}), 802.11r, usteer, Gateway NTP & timezone', { v: (joinPreview?.ssid_names || []).join(', ') || 'Main SSID', v2: joinPreview?.country ||
-        'Driver default' })}
-    </span>
-  </div>
-  <div class="ro-row">
-    <span class="ro-tag">{tr('beaconsAdoptForm.preAdopt', 'Pre-Adopt')}</span>
-    <span class="ro-sub">{tr('beaconsAdoptForm.savesPreAdoptUciBackup', 'Saves pre-Adopt UCI backup on router (non-conflicting restore supported on Remove/Leave)')}</span>
-  </div>
-</div>
+<Facts wide class="u-mt-8">
+  <dt>{alreadyAp ? tr('beaconsAdoptForm.alreadySetTag', 'Already set') : tr('beaconsAdoptForm.willChangeTag', 'Will change')}</dt>
+  <dd class="quiet">{tr('beaconsAdoptForm.dhcpv4OffIpv6RaDhcpv6', 'DHCPv4 off, IPv6 RA / DHCPv6 / NDP off, WAN disabled & firewall stopped')}</dd>
+  <dt>{tr('beaconsAdoptForm.willSyncTag', 'Will sync')}</dt>
+  <dd class="quiet">{tr('beaconsAdoptForm.wiFiCountry80211r', 'Wi-Fi ({v}), country ({v2}), 802.11r, usteer, Gateway NTP & timezone', { v: (joinPreview?.ssid_names || []).join(', ') || 'Main SSID', v2: joinPreview?.country ||
+        'Driver default' })}</dd>
+  <dt>{tr('beaconsAdoptForm.preAdopt', 'Pre-Adopt')}</dt>
+  <dd class="quiet">{tr('beaconsAdoptForm.savesPreAdoptUciBackup', 'Saves pre-Adopt UCI backup on router (non-conflicting restore supported on Remove/Leave)')}</dd>
+</Facts>

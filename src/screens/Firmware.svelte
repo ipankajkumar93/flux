@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Facts from '../components/Facts.svelte';
+  import Icon from '../components/Icon.svelte';
   import { tr } from '../lib/i18n';
   import { errorText } from '../lib/errors';
   import { pageMeta } from '../lib/stores';
@@ -155,26 +157,31 @@
   }
 </script>
 
-<div class="page-head"><div><div class="breadcrumb">{$pageMeta.crumb}</div><h1>{$pageMeta.title}</h1><p>{tr('firmware.backUpSettingsUpgradeOpenwrt', 'Back up settings, upgrade OpenWrt firmware, or reset to factory defaults.')}</p></div></div>
+<div class="page-head"><div><h1>{$pageMeta.title}</h1><p>{tr('firmware.backUpSettingsUpgradeOpenwrt', 'Back up settings, upgrade OpenWrt firmware, or reset to factory defaults.')}</p></div></div>
 
 {#if loading}
   <div class="panel"><div class="panel-b u-grid u-gap-12"><div class="skel u-h-80"></div><div class="skel u-h-120"></div></div></div>
 {:else if error}
   <div class="panel"><div class="panel-b u-text-center u-p-40"><p class="u-c-crit-text u-m-0-0-14">{error}</p><button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button></div></div>
 {:else}
-  <div class="panel u-max-w-740 u-mb-16">
+  <div class="panel detail u-max-w-740 u-mb-16">
     <div class="panel-h"><h2>{tr('firmware.currentFirmware', 'Current Firmware')}</h2>
       <button class="btn sm u-ml-auto" onclick={checkAsu} disabled={asuChecking}>{asuChecking ? tr('common.checking', 'Checking…') : tr('firmware.checkOpenwrtReleases', 'Check OpenWrt releases')}</button>
     </div>
     <div class="panel-b">
-      <div class="ro-box u-w-100p">
-        <div class="ro-row"><span class="ro-tag">{tr('firmware.model', 'Model')}</span><span class="ro-val">{info?.model || '—'}</span></div>
-        <div class="ro-row"><span class="ro-tag">{tr('common.firmware', 'Firmware')}</span><span class="ro-val mono">{info?.firmware || '—'}</span></div>
-        {#if info?.target}<div class="ro-row"><span class="ro-tag">{tr('firmware.target', 'Target')}</span><span class="ro-val mono">{info.target}</span></div>{/if}
-        {#if asuInfo}
-          <div class="ro-row"><span class="ro-tag">{tr('firmware.latest', 'Latest')}</span><span class="ro-val"><a href={asuInfo.url} target="_blank" rel="noopener">{tr('firmware.firmwareSelector', '{latest} — Firmware Selector ›', { latest: asuInfo.latest })}</a></span></div>
-        {/if}
+      <div class="big">
+        <div class="devicon"><Icon name="d-router" size={24} /></div>
+        <div class="u-min-w-0"><b>{info?.model || '—'}</b><div class="m">{tr('firmware.model', 'Model')}</div></div>
       </div>
+      <Facts divided pairs>
+        <dt>{tr('common.firmware', 'Firmware')}</dt>
+        <dd>{info?.firmware || '—'}</dd>
+        {#if info?.target}<dt>{tr('firmware.target', 'Target')}</dt><dd>{info.target}</dd>{/if}
+        {#if asuInfo}
+          <dt>{tr('firmware.latest', 'Latest')}</dt>
+          <dd><a href={asuInfo.url} target="_blank" rel="noopener">{tr('firmware.firmwareSelector', '{latest} — Firmware Selector ›', { latest: asuInfo.latest })}</a></dd>
+        {/if}
+      </Facts>
     </div>
   </div>
 

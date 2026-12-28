@@ -1,4 +1,5 @@
 // Setup Wizard step rules (U-R5w): per-step checks, band selection, summary texts, LuCI map rows.
+import { tr } from './i18n';
 import { hostnameProblem, isIpv4, isNetmask, isSsidValid, passwordProblem } from './validate';
 import type { WanCfg } from './wan';
 import { keyProblem, type WBand, type WifiRadio } from './wireless';
@@ -120,13 +121,33 @@ export function wizardLuciRows(step: number) {
 type PickRadio = Pick<WifiRadio, 'id' | 'disabled'> & { ssids: Pick<WifiRadio['ssids'][number], 'ssid' | 'key' | 'encryption' | 'disabled'>[] };
 
 /** HIL HW-16: radios whose main Wi-Fi network is on. The wizard only edits those (a network that is
- *  off stays off: the wizard does not turn Wi-Fi on, so it must not ask for or write its settings). */
+ *  off stays off, unless all are off and the user switches "Turn on Wi-Fi" on: wizardOffRadios). */
 export function wizardWifiRadios<T extends PickRadio>(radios: T[]): T[] {
   return radios.filter((r) => !r.disabled && r.ssids[0] && !r.ssids[0].disabled);
 }
 
+/** Radios the wizard can turn on when no main network is on: each has a main network to switch on. */
+export function wizardOffRadios<T extends PickRadio>(radios: T[]): T[] {
+  return wizardWifiRadios(radios).length ? [] : radios.filter((r) => r.ssids[0]);
+}
+
+/** Wi-Fi as OpenWrt first writes it (25.12 mac80211.uc): off, named "OpenWrt", without a password. */
+export function isFactoryWifi(radios: PickRadio[]): boolean {
+  const off = wizardOffRadios(radios);
+  return off.length > 0 && off.every(({ ssids: [m] }) => m?.ssid === 'OpenWrt' && !m.key && ['none', 'owe'].includes(m.encryption));
+}
+
+/** Turning Wi-Fi on needs a real country: without one (or with '00', world) 5 and 6 GHz often do not start. */
+export const turnOnCountryProblem = (country: string): string =>
+  !country || country === '00' ? tr('wizStepWifi.chooseCountry', 'Choose your country to turn on Wi-Fi') : '';
+
+/** Other networks that come on with these radios, because only the radio itself was off. */
+export const alsoTurnedOn = (selected: PickRadio[]): string[] => [
+  ...new Set(selected.filter((r) => r.disabled).flatMap((r) => r.ssids.slice(1).filter((s) => !s.disabled).map((s) => s.ssid)))
+];
+
 /**
- * The bands that start selected: always "All unified", so a new user ends up with one Wi-Fi name
+ * The bands that start selected: always "Unified Wi-Fi", so a new user ends up with one Wi-Fi name
  * on every band (user decision 2026-12-23, replacing HW-15's first-band pick). When the bands now
  * differ, the step shows `unifyNotice` so clicking through unifies them knowingly (HW-15 risk).
  */
@@ -134,7 +155,7 @@ export function initialWifiPick<T extends PickRadio>(radios: T[]): string[] {
   return radios.filter((r) => r.ssids[0]).map((r) => r.id);
 }
 
-/** Why "All unified" would change something: the bands' main networks differ now. null when they match. */
+/** Why "Unified Wi-Fi" would change something: the bands' main networks differ now. null when they match. */
 export function unifyNotice<T extends PickRadio>(radios: T[]): { names: string[]; namesDiffer: boolean } | null {
   const mains = radios.map((r) => r.ssids[0]).filter((p): p is NonNullable<typeof p> => Boolean(p));
   const first = mains[0];

@@ -88,12 +88,12 @@ async function runWizard(page: Page, c: Choices): Promise<string[]> {
   const ownWifi = !/Wi-Fi is off on this router|Managed by Gateway/.test(wifiStep);
   if (ownWifi) {
     // 2026-12-23: All unified is always first and selected; a warning shows when the bands differ now.
-    const all = m.getByRole('button', { name: /^All unified/ });
-    const unify = m.locator('.notice[role=status]').filter({ hasText: /Your bands now use different/ });
+    const all = m.getByRole('button', { name: 'Unified Wi-Fi', exact: true });
+    const unify = m.locator('.notice[role=status]').filter({ hasText: /All bands will share the/ });
     if (await all.count()) {
       const bands = await m.locator('.form-row').filter({ hasText: 'Wi-Fi bands' }).getByRole('button').allInnerTexts();
-      expect(bands[0], 'All unified is the first band choice').toMatch(/^All unified/);
-      await expect(all, 'All unified starts selected').toHaveClass(/\bprimary\b/);
+      expect(bands[0], 'Unified Wi-Fi is the first band choice').toMatch(/^Unified Wi-Fi/);
+      await expect(all, 'Unified Wi-Fi starts selected').toHaveClass(/\bprimary\b/);
       console.log(`WZ Wi-Fi step on ${IP}: unify warning ${(await unify.count()) ? `"${await unify.innerText()}"` : 'none (bands already match)'}`);
       if (c.keepBandsApart && !c.band && (await unify.count())) await m.getByRole('button', { name: /^2\.4 GHz only$/ }).click();
     }

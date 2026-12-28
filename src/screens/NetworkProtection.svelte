@@ -74,7 +74,7 @@
   }));
 </script>
 
-<div class="page-head"><div><div class="breadcrumb">{$pageMeta.crumb}</div><h1>{$pageMeta.title}</h1><p>{tr('networkProtection.networkWideAdBlockingMalicious', 'Network-wide ad blocking, malicious IP protection, and custom domain allow/block lists.')}</p></div></div>
+<div class="page-head"><div><h1>{$pageMeta.title}</h1><p>{tr('networkProtection.networkWideAdBlockingMalicious', 'Network-wide ad blocking, malicious IP protection, and custom domain allow/block lists.')}</p></div></div>
 
 {#if loading}
   <div class="panel"><div class="panel-b u-grid u-gap-12"><div class="skel u-h-90"></div></div></div>

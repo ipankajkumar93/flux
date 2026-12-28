@@ -230,7 +230,6 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>
       {$pageMeta.title}
       {#if managedByGateway}

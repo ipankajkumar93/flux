@@ -1,7 +1,8 @@
 <script lang="ts">
+  import Facts from '../Facts.svelte';
   import { tr } from '../../lib/i18n';
   // Read-only guest addressing: router address, subnet and DHCP pool.
-  import { formatDhcpPoolRange, formatSubnetRange, maskToPrefix } from '../../lib/validate';
+  import { formatDhcpPoolRange, subnetParts, maskToPrefix } from '../../lib/validate';
   import Help from '../Help.svelte';
 
   interface Props {
@@ -12,6 +13,7 @@
     dhcpDisabled: boolean;
   }
   let { subnetIp, netmask, dhcpStart, dhcpLimit, dhcpDisabled }: Props = $props();
+  const subnet = $derived(subnetParts(subnetIp, netmask));
 </script>
 
 <div class="panel u-max-w-720 u-mt-18">
@@ -21,23 +23,17 @@
     <span class="sub mono">{tr('guestIpPanel.guest', 'guest')}</span>
   </div>
   <div class="panel-b">
-    <div class="ro-box u-w-100p">
-      <div class="ro-row">
-        <span class="ro-tag">{tr('common.routerAddress', 'Router address')}</span>
-        <span class="ro-val mono">{subnetIp ? `${subnetIp}/${maskToPrefix(netmask)}` : '—'}</span>
-      </div>
-      <div class="ro-row">
-        <span class="ro-tag">{tr('common.subnet', 'Subnet')}</span>
-        <span class="ro-val mono">{formatSubnetRange(subnetIp, netmask) || '—'}</span>
-      </div>
-      <div class="ro-row">
-        <span class="ro-tag">{tr('common.dhcpPool', 'DHCP pool')}</span>
+    <Facts>
+      <dt>{tr('common.routerAddress', 'Router address')}</dt>
+      <dd>{subnetIp ? `${subnetIp}/${maskToPrefix(netmask)}` : '—'}</dd>
+      <dt>{tr('common.subnet', 'Subnet')}</dt>
+      <dd>{subnet.net || '—'}{#if subnet.range}<small>{subnet.range}</small>{/if}</dd>
+      <dt>{tr('common.dhcpPool', 'DHCP pool')}</dt>
         {#if dhcpDisabled}
-          <span class="ro-sub">{tr('common.disabled', 'Disabled')}</span>
+          <dd class="quiet">{tr('common.disabled', 'Disabled')}</dd>
         {:else}
-          <span class="ro-val mono">{formatDhcpPoolRange(subnetIp, netmask, dhcpStart, dhcpLimit) || '—'}</span>
+          <dd>{formatDhcpPoolRange(subnetIp, netmask, dhcpStart, dhcpLimit) || '—'}</dd>
         {/if}
-      </div>
-    </div>
+    </Facts>
   </div>
 </div>

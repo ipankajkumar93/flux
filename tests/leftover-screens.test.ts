@@ -27,6 +27,6 @@ test('one name for the all-band view everywhere: Unified Wi-Fi', () => {
     texts.filter((t) => /All Bands|All combined|On Some Bands Only/.test(t)),
     []
   );
-  for (const t of ['Unified Wi-Fi', 'Separate Wi-Fi per Band', 'Add Unified Wi-Fi', 'All unified ({v})'])
+  for (const t of ['Unified Wi-Fi', 'Separate Wi-Fi per Band', 'Add Unified Wi-Fi'])
     assert.ok(texts.includes(t), t);
 });

@@ -217,7 +217,6 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
     <p>{tr('speedUptime.logInternetConnectionDropsAnd', 'Log internet connection drops and measure ISP download, upload, and bufferbloat latency.')}</p>
   </div>

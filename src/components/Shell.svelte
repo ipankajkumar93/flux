@@ -10,6 +10,7 @@
   import Toasts from './Toasts.svelte';
   import ConfirmApply from './ConfirmApply.svelte';
   import UnsavedModal from './UnsavedModal.svelte';
+  import BackToTop from './BackToTop.svelte';
   import ChangesBar from './ChangesBar.svelte';
   import { signInRequest } from '../lib/apSignIn';
   import ReloginModal from './ReloginModal.svelte';
@@ -247,7 +248,7 @@
   <Topbar onMenu={() => (sidebarOpen = !sidebarOpen)} />
   <Sidebar open={sidebarOpen} onNavigate={() => (sidebarOpen = false)} />
 
-  <main bind:this={mainEl} class="main" data-page-id={activePageId} use:autoLabelFormRows>
+  <main bind:this={mainEl} class="main" tabindex="-1" data-page-id={activePageId} use:autoLabelFormRows>
     {#if !$routerReachable}
       <Notice tone="crit" role="alert"><b>{tr('shell.routerUnreachable', 'Router unreachable.')}</b> {tr('shell.retryingConnectionAutomatically', 'Retrying connection automatically…')}</Notice>
     {/if}
@@ -285,6 +286,7 @@
 <CommandPalette />
 <ChangesBar />
 <DeviceDrawer />
+<BackToTop target={mainEl} />
 <Toasts />
 <ConfirmApply />
 <UnsavedModal />

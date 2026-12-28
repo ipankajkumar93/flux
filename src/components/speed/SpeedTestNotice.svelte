@@ -31,13 +31,10 @@
     {/snippet}
   </Notice>
 {:else if busy}
-  <div class="ro-box u-mb-14">
-    <div class="ro-row">
-      <span class="ro-tag">{tr('speedUptime.running', 'Running')}</span><span class="ro-val">
-        {phase || tr('speedUptime.measuringDownloadUploadLatency', 'Measuring download, upload & latency…')}
-      </span>
-    </div>
-  </div>
+  <Notice tone="info" role="status">
+    <b>{tr('speedUptime.running', 'Running')}</b>
+    {phase || tr('speedUptime.measuringDownloadUploadLatency', 'Measuring download, upload & latency…')}
+  </Notice>
 {:else if error}
   <Notice>
     <b>{tr('speedUptime.speedTestFailed', 'Speed test failed:')}</b> {error}

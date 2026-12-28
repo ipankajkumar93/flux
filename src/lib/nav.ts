@@ -276,21 +276,21 @@ export function resolveRoute(id: string, tab = ''): { id: string; tab: string } 
 }
 
 /**
- * Breadcrumb and page title for a route, taken from the navigation itself so every page names
+ * Page title for a route, taken from the navigation itself so every page names
  * itself exactly as the sidebar/tab the user clicked (one source of truth, never hand-typed).
- * Hub tabs: breadcrumb = the hub, title = the tab. Other pages: breadcrumb = sidebar group.
+ * No menu name above it: the sidebar and the tab strip already show where the page is.
  */
-export function pageMetaFor(route: string, tab = ''): { crumb: string; title: string } {
+export function pageMetaFor(route: string, tab = ''): { title: string } {
   const hub = HUBS[route];
   if (hub) {
     const t = hub.tabs.find((x) => x.id === tab) ?? hub.tabs[0];
-    return { crumb: hub.title, title: t?.label ?? hub.title };
+    return { title: t?.label ?? hub.title };
   }
   for (const g of nav) {
     const it = g.items.find((i) => i.id === route);
-    if (it) return { crumb: g.label, title: it.label };
+    if (it) return { title: it.label };
   }
-  return { crumb: '', title: '' };
+  return { title: '' };
 }
 
 /**

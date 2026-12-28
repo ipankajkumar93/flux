@@ -1,8 +1,8 @@
 <script lang="ts">
   import { tr } from '../../lib/i18n';
   // Step 3: bands, SSID, security and key for the primary Wi-Fi across the chosen radios.
-  import { bandsText, sixGhzNote, ssidHint, step3Problem, toggledBandIds, unifyNotice } from '../../lib/setupWizardView';
-  import type { WBand, WifiRadio } from '../../lib/wireless';
+  import { alsoTurnedOn, isFactoryWifi, sixGhzNote, ssidHint, toggledBandIds, unifyNotice } from '../../lib/setupWizardView';
+  import type { WifiRadio } from '../../lib/wireless';
   import { go } from '../../lib/stores';
   import PasswordInput from '../PasswordInput.svelte';
   import Notice from '../Notice.svelte';
@@ -11,7 +11,6 @@
     radios: WifiRadio[];
     selectedRadioIds: string[];
     selectedRadios: WifiRadio[];
-    scope: WBand;
     encOptions: { v: string; label: string }[];
     ssid: string;
     wifiEnc: string;
@@ -20,6 +19,13 @@
     /** HW-16: 'gateway' on an Adopted AP (read-only), 'off' when no main network is on. */
     mode?: 'own' | 'gateway' | 'off';
     gatewayIp?: string;
+    /** All Wi-Fi is off and can be turned on here. */
+    canTurnOn?: boolean;
+    turnOn?: boolean;
+    country?: string;
+    countries?: { code: string; name: string }[];
+    /** Why the step is not complete yet; '' when it is. */
+    problem?: string;
     onBack: () => void;
     onNext: () => void;
   }
@@ -27,7 +33,6 @@
     radios,
     selectedRadioIds,
     selectedRadios,
-    scope,
     encOptions,
     ssid = $bindable(),
     wifiEnc = $bindable(),
@@ -35,6 +40,11 @@
     setBandIds,
     mode = 'own',
     gatewayIp = '',
+    canTurnOn = false,
+    turnOn = $bindable(false),
+    country = $bindable(''),
+    countries = [],
+    problem = '',
     onBack,
     onNext
   }: Props = $props();
@@ -44,29 +54,51 @@
   const note = $derived(sixGhzNote(has6, selectedRadios.length, wifiEnc));
   // HW-15: bands with their own names start with one band selected; say why.
   const namesDiffer = $derived(radios.some((r) => r.ssids[0]?.ssid !== radios[0]?.ssids[0]?.ssid));
-  const unify = $derived(unifyNotice(radios));
+  const turningOn = $derived(canTurnOn && turnOn);
+  // A fresh router's bands differ only in how open they are: nothing to warn about.
+  const unify = $derived(isFactoryWifi(radios) ? null : unifyNotice(radios));
+  const alsoOn = $derived(turningOn ? alsoTurnedOn(selectedRadios) : []);
 </script>
 
+{#if canTurnOn}
+  <div class="form-row">
+    <div class="lbl">{tr('wizStepWifi.turnOnWiFi', 'Turn on Wi-Fi')}<small>{tr('wizStepWifi.allBandsAreOff', 'All Wi-Fi bands are off now')}</small></div>
+    <div class="ctl"><label class="toggle"><input type="checkbox" aria-label={tr('wizStepWifi.turnOnWiFi', 'Turn on Wi-Fi')} bind:checked={turnOn} /><span class="track"></span><span class="knob"></span></label></div>
+  </div>
+{/if}
 {#if mode === 'gateway'}
   <p class="u-m-0-0-6"><span class="statechip st-ok">{tr('common.managedByGateway', 'Managed by Gateway')}</span></p>
   <p class="u-m-8-0-0">{tr('wizStepWifi.setOnTheGateway', 'Wi-Fi names, passwords and country are set on the Gateway{v} and synced to this access point. The wizard leaves them as they are.', { v: gatewayIp ? ` (${gatewayIp})` : '' })}</p>
 {:else if mode === 'off'}
-  <p class="u-m-0-0-8">{tr('wizStepWifi.wiFiIsOff', 'Wi-Fi is off on this router. The wizard does not turn it on and leaves its settings as they are.')}</p>
-  <button type="button" class="btn sm" onclick={() => go('wireless')}>{tr('wizStepWifi.openMainWiFi', 'Open Main Wi-Fi')}</button>
+  <div class="u-m-8-0-0">
+    <p class="u-m-0-0-8">{tr('wizStepWifi.wiFiIsOff', 'Wi-Fi is off on this router. The wizard leaves it off and keeps its settings as they are.')}</p>
+    <button type="button" class="btn sm" onclick={() => go('wireless')}>{tr('wizStepWifi.openMainWiFi', 'Open Main Wi-Fi')}</button>
+  </div>
 {:else if !radios.length}
   <p class="hint">{tr('wizStepWifi.noWiFiRadiosDetected', 'No Wi-Fi radios detected on this router.')}</p>
 {:else}
+  {#if turningOn}
+    <div class="form-row">
+      <div class="lbl">{tr('common.countryRegion', 'Country / region')}<small>{tr('wizStepRouter.setsLegalWiFiChannels', 'Sets legal Wi-Fi channels and transmit power limits')}</small></div>
+      <div class="ctl">
+        <select bind:value={country} aria-label={tr('common.countryRegion', 'Country / region')}>
+          <option value="">{tr('wizStepWifi.chooseYourCountry', 'Choose your country')}</option>
+          {#each countries as c, i (i)}<option value={c.code}>{c.code} — {c.name}</option>{/each}
+        </select>
+      </div>
+    </div>
+  {/if}
   {#if radios.length > 1}
     <div class="form-row">
-      <div class="lbl">{tr('wizStepWifi.wiFiBands', 'Wi-Fi bands')}<small>{tr('wizStepWifi.broadcastOnOneBandAny', 'Broadcast on one band, any supported combination, or all unified')}</small></div>
+      <div class="lbl">{tr('wizStepWifi.wiFiBands', 'Wi-Fi bands')}<small>{tr('wizStepWifi.broadcastOnOneBandAny', 'One name on every band (Unified Wi-Fi), or only the bands you choose')}</small></div>
       <div class="ctl u-flex-column u-items-flex-start u-gap-8">
         <div class="u-flex u-gap-8 u-flex-wrap">
           <button
             type="button"
-            class="btn sm {allBandsSelected ? 'primary' : ''} u-ws-normal u-max-w-100p u-h-auto u-min-h-36 u-p-8-16 u-lh-1-3"
+            class="btn sm {allBandsSelected ? 'primary' : ''}"
             onclick={() => setBandIds(radios.map((x) => x.id))}
           >
-            {tr('wizStepWifi.allUnified', 'All unified ({v})', { v: bandsText(radios) })}
+            {tr('wireless.unifiedWiFi', 'Unified Wi-Fi')}
           </button>
           {#each radios as rr, i (i)}
             <button
@@ -93,7 +125,7 @@
           </div>
         {/if}
         {#if namesDiffer && selectedRadios.length === 1}<span class="hint">
-            {tr('wizStepWifi.bandsHaveOwnNames', 'Your bands have their own names: change one band here, or pick All unified to give them one name.')}
+            {tr('wizStepWifi.bandsHaveOwnNames', 'Your bands have their own names: change one band here, or pick Unified Wi-Fi to give them one name.')}
           </span>{/if}
         {#if !selectedRadios.length}<span class="hint u-c-crit-text">
             {tr('wizStepWifi.chooseAtLeastOneBand', 'Choose at least one band to continue.')}
@@ -101,12 +133,15 @@
       </div>
     </div>
   {/if}
+  {#if alsoOn.length}
+    <Notice role="status">{tr('wizStepWifi.alsoTurnedOn', 'These networks on the same bands come on too: {names}.', { names: alsoOn.join(', ') })}</Notice>
+  {/if}
   {#if unify && allBandsSelected}
     <Notice role="status">
       {#if unify.namesDiffer}
-        {tr('wizStepWifi.unifyNames', 'Your bands now use different names ({names}). Continuing gives every band the one name below; devices on the other names will need to reconnect.', { names: unify.names.join(', ') })}
+        {tr('wizStepWifi.unifyNames', 'All bands will share the name below. Devices using {names} may need to reconnect.', { names: unify.names.join(', ') })}
       {:else}
-        {tr('wizStepWifi.unifySecurity', 'Your bands now use different passwords or security. Continuing gives every band the settings below; some devices will need to reconnect.')}
+        {tr('wizStepWifi.unifySecurity', 'All bands will share the security and password below. Some devices may need to reconnect.')}
       {/if}
     </Notice>
   {/if}
@@ -139,12 +174,13 @@
     </div>
   {/if}
 {/if}
+{#if turningOn && problem}<p class="hint u-m-8-0-0">{problem}</p>{/if}
 <div class="form-actions">
   <button class="btn" onclick={onBack}>{tr('common.back', '‹ Back')}</button>
   <button
     class="btn primary"
     onclick={onNext}
-    disabled={mode === 'own' && Boolean(step3Problem(radios.length, selectedRadios.length, ssid, wifiEnc, wifiKey, scope))}
+    disabled={mode === 'own' && Boolean(problem)}
   >
     {tr('wizStepWifi.nextReview', 'Next: Review ›')}
   </button>

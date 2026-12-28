@@ -168,7 +168,6 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
     <p>{tr('guestNetwork.giveVisitorsInternetAccessWithout', 'Give visitors internet access without sharing your main password or exposing your devices.')}</p>
   </div>

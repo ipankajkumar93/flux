@@ -24,6 +24,7 @@ import {
   topoHeight,
   topologyHubs
 } from '../src/lib/overview';
+import { subnetParts } from '../src/lib/validate';
 import { POLL_MS } from '../src/lib/defaults';
 import type { FleetSnapshotOptions } from '../src/lib/fleet';
 import { fetchOverview, overviewDeps, type OverviewPrev } from '../src/lib/overviewLoad';
@@ -437,4 +438,11 @@ test('devLinks: many devices under one hub get a trunk + rail + one drop per dev
   const near = devLinks(400, [{ x: 410, y: 600 }])[0]!;
   assert.match(near, / Q400,\d+ 405,/, 'corner radius shrinks for a device close to the hub');
   assert.deepEqual(devLinks(hx, []), []);
+});
+
+test('This Router: network and range as two texts', () => {
+  assert.deepEqual(subnetParts('192.168.0.210', 24), { net: '192.168.0.0/24', range: '192.168.0.1 – 192.168.0.254' });
+  assert.deepEqual(subnetParts('10.1.2.3', 32), { net: '10.1.2.3/32', range: '10.1.2.3 – 10.1.2.3' });
+  assert.equal(subnetParts('192.168.0.210', undefined).net, '192.168.0.0/24');
+  for (const bad of [null, undefined, '', 'fe80::1']) assert.deepEqual(subnetParts(bad, 24), { net: '', range: '' });
 });

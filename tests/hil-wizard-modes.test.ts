@@ -33,7 +33,7 @@ test('Wi-Fi & Mesh, Beacons and the wizard put Unified Wi-Fi / All unified first
   assert.ok(b.indexOf("tr('wireless.unifiedWiFi'") < b.indexOf('{#each radios as rr, idx (rr.id)}'), 'Beacons: Unified Wi-Fi first');
   assert.match(b, /else if \(!bandPicked\) \{\s*mainBandMode = 'all';/);
   const z = readFileSync('src/components/setupWizard/WizStepWifi.svelte', 'utf8');
-  assert.ok(z.indexOf("'wizStepWifi.allUnified'") < z.indexOf("'wizStepWifi.only'"), 'All unified first');
+  assert.ok(z.indexOf("'wireless.unifiedWiFi'") > 0 && z.indexOf("'wireless.unifiedWiFi'") < z.indexOf("'wizStepWifi.only'"), 'Unified Wi-Fi first');
   assert.match(z, /\{#if unify && allBandsSelected\}/);
 });
 
@@ -82,7 +82,7 @@ test('HW-16 finishWizardRun stages only what the mode allows', async () => {
 
 test('HW-15/16 the screen uses the helpers', () => {
   const src = readFileSync('src/screens/SetupWizard.svelte', 'utf8');
-  assert.match(src, /selectedRadioIds = initialWifiPick\(on\)/);
+  assert.match(src, /selectedRadioIds = initialWifiPick\(on\.length \? on : off\)/);
   assert.match(src, /wizardWifiRadios\(radios\)/);
   assert.match(src, /fromLan=\{!scope\.internet\}/);
   assert.match(src, /mode=\{scope\.wifi\}/);

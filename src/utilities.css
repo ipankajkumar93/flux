@@ -41,7 +41,6 @@
 .u-flex-1-1-200 { flex: 1 1 200px !important; }
 .u-flex-1-1-240 { flex: 1 1 240px !important; }
 .u-font-inherit { font: inherit !important; }
-.u-gap-2 { gap: 2px !important; }
 .u-gap-4 { gap: 4px !important; }
 .u-gap-5 { gap: 5px !important; }
 .u-gap-6 { gap: 6px !important; }
@@ -79,7 +78,6 @@
 .u-h-160 { height: 160px !important; }
 .u-h-180 { height: 180px !important; }
 .u-h-260 { height: 260px !important; }
-.u-h-auto { height: auto !important; }
 .u-m-0 { margin: 0 !important; }
 .u-m-0-0-4 { margin: 0 0 4px !important; }
 .u-m-0-0-6 { margin: 0 0 6px !important; }
@@ -122,7 +120,6 @@
 .u-p-6-0-10 { padding: 6px 0 10px !important; }
 .u-p-8-0 { padding: 8px 0 !important; }
 .u-p-8-10 { padding: 8px 10px !important; }
-.u-p-8-16 { padding: 8px 16px !important; }
 .u-p-9-12 { padding: 9px 12px !important; }
 .u-p-10 { padding: 10px !important; }
 .u-p-10-0 { padding: 10px 0 !important; }
@@ -169,7 +166,6 @@
 .u-w-min-320-100p { width: min(320px, 100%) !important; }
 .u-w-min-360-100p { width: min(360px, 100%) !important; }
 .u-items-center { align-items: center !important; }
-.u-items-flex-end { align-items: flex-end !important; }
 .u-items-flex-start { align-items: flex-start !important; }
 .u-items-stretch { align-items: stretch !important; }
 .u-self-flex-start { align-self: flex-start !important; }
@@ -207,7 +203,6 @@
 .u-justify-flex-end { justify-content: flex-end !important; }
 .u-justify-space-between { justify-content: space-between !important; }
 .u-justify-items-center { justify-items: center !important; }
-.u-lh-1-3 { line-height: 1.3 !important; }
 .u-lh-1-5 { line-height: 1.5 !important; }
 .u-lh-1-9 { line-height: 1.9 !important; }
 .u-lh-1-45 { line-height: 1.45 !important; }
@@ -254,7 +249,6 @@
 .u-max-w-860 { max-width: 860px !important; }
 .u-max-w-900 { max-width: 900px !important; }
 .u-max-w-960 { max-width: 960px !important; }
-.u-min-h-36 { min-height: 36px !important; }
 .u-min-w-0 { min-width: 0 !important; }
 .u-min-w-84 { min-width: 84px !important; }
 .u-min-w-96 { min-width: 96px !important; }
@@ -289,7 +283,6 @@
 .u-tov-ellipsis { text-overflow: ellipsis !important; }
 .u-touch-action-pan-y { touch-action: pan-y !important; }
 .u-va-middle { vertical-align: middle !important; }
-.u-ws-normal { white-space: normal !important; }
 .u-ws-nowrap { white-space: nowrap !important; }
 .u-ws-pre-wrap { white-space: pre-wrap !important; }
 .u-break-break-all { word-break: break-all !important; }

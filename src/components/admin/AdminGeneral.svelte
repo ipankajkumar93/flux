@@ -3,6 +3,7 @@
   // Hostname, time zone and the router clock (sync from this browser).
   import { session } from '../../lib/stores';
   import { TIMEZONES, type SysCfg, type TzEntry } from '../../lib/system';
+  import Facts from '../Facts.svelte';
   import Help from '../Help.svelte';
 
   interface Props {
@@ -15,6 +16,8 @@
     onApply: () => void;
   }
   let { cfg = $bindable(), timezones, routerTime, dirty, busy, onSyncTime, onApply }: Props = $props();
+
+  const clock = $derived(new Date((routerTime ?? 0) * 1000));
 
   function onZone(e: Event) {
     const zn = (e.target as HTMLSelectElement).value;
@@ -47,12 +50,13 @@
       <div class="form-row">
         <div class="lbl">{tr('adminGeneral.routerClock', 'Router clock')}</div>
         <div class="ctl u-flex-wrap">
-          <div class="ro-box">
-            <div class="ro-row">
-              <span class="ro-tag">{tr('common.time', 'Time')}</span><span class="ro-val mono">
-                {new Date(routerTime * 1000).toLocaleString()}
-              </span>
-            </div>
+          <div class="clock">
+            <Facts>
+              <dt>{tr('common.time', 'Time')}</dt>
+              <dd>{clock.toLocaleTimeString()}</dd>
+              <dt>{tr('adminGeneral.date', 'Date')}</dt>
+              <dd>{clock.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</dd>
+            </Facts>
           </div>
           {#if !$session.readOnly}<button class="btn sm" type="button" onclick={onSyncTime} disabled={busy}>
               {tr('adminGeneral.syncWithBrowser', 'Sync with browser')}
@@ -65,3 +69,7 @@
       </div>{/if}
   </div>
 </div>
+
+<style>
+  .clock { flex: 1 1 260px; min-width: 0; }
+</style>

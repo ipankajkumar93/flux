@@ -87,7 +87,7 @@ test('Overview: Security and Health share one grid cell; Health shows audit coun
   const nm = readSource('src/screens/NetworkMap.svelte');
   assert.match(nm, /<div class="hcard-pair">[\s\S]*class="hcard hcard-half"[\s\S]*class="hcard hcard-half hcard-static"/);
   assert.match(nm, /<span class="hcard-ic tone-lime"><Icon name="i-diag" size=\{18\} \/><\/span>\s*<span class="hcard-title">Health<\/span>/, 'same icon as Diagnostics & Logs');
-  for (const label of ['Routers scanned', 'Findings', 'Critical', 'Out-of-sync APs']) assert.ok(nm.includes(`<span>${label}</span>`), label);
+  for (const label of ['Scanned', 'Findings', 'Critical', 'Out-of-sync APs']) assert.ok(nm.includes(`<span>${label}</span>`), label);
   assert.match(nm, /on:?click=\{\(\) => go\('health'\)\}/);
   assert.match(nm, /on:?click=\{\(\) => go\('doctor'\)\}/);
   assert.match(nm, /runDoctor\(DOCTOR_CACHE_MS, \{ allowPublicIpLookup: false \}\)/, 'Overview uses the cached Doctor result, no ipify call');
@@ -142,6 +142,8 @@ test('Security card footer and Health card copy', () => {
   assert.match(nm, /<span class="hl-doc-k">Network Doctor<\/span>/);
   for (const l of ['Blocked', 'Paused', 'Parental', 'Limited']) assert.match(nm, new RegExp(`<b class="mono">\\{flagSummary\\.\\w+\\}</b>${l}\\s*</span>`), l);
   const css = read('src/app.css');
+  assert.doesNotMatch(nm, /\{#if !?flagSummary\.restrictedDevices\}/, 'the four counters show at 0 too');
+  assert.match(css, /\.flag\.zero b\{color:var\(--good-text\)/, '0 is green');
   assert.match(css, /\.sec-body\{[^}]*margin:auto 0\}/, 'session figures sit in the middle of the free space');
   assert.match(css, /\.hl-row\{[^}]*font-weight:700/, 'Health labels bold');
 });

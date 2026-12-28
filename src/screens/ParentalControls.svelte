@@ -237,7 +237,6 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
     <p>{tr('parentalControls.pauseADeviceSInternet', 'Pause a device\'s internet immediately or set bedtime/study-hour blocks (supports overnight schedules).')}</p>
   </div>

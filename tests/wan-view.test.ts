@@ -7,7 +7,6 @@ import type { WanStatus } from '../src/lib/net';
 import {
   isOtherProto,
   liveIpText,
-  liveSubnetText,
   pingText,
   showPublicIpRow,
   wanDiff,
@@ -66,7 +65,6 @@ test('live texts', () => {
   const live = { up: true, ipv4: '192.168.0.210', ipv4Mask: 24 } as WanStatus;
   assert.equal(liveIpText(live), '192.168.0.210/24');
   assert.equal(liveIpText({ ipv4: null }), '—');
-  assert.notEqual(liveSubnetText(live), '—');
   assert.equal(showPublicIpRow(live, null), true);
   assert.equal(showPublicIpRow(live, '192.168.0.210'), false);
   assert.equal(showPublicIpRow({ ...live, ipv4: '203.0.113.5' }, null), false);

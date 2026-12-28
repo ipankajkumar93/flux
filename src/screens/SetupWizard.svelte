@@ -2,7 +2,7 @@
   import { tabStrip } from '../lib/tabStrip';
   import { tr } from '../lib/i18n';
   import { DEFAULT_NETMASK } from '../lib/defaults';
-  import { pageMeta } from '../lib/stores';
+  import { pageMeta, wizardSaving } from '../lib/stores';
   import LuciMap from '../components/LuciMap.svelte';
   import WizStepRouter from '../components/setupWizard/WizStepRouter.svelte';
   import WizStepInternet from '../components/setupWizard/WizStepInternet.svelte';
@@ -22,6 +22,9 @@
     wizardLuciRows,
     wizardWifiRadios,
     initialWifiPick,
+    isFactoryWifi,
+    turnOnCountryProblem,
+    wizardOffRadios,
     wizardScope
   } from '../lib/setupWizardView';
   import { isAdoptedAp, meshMembership, refreshMeshMembership } from '../lib/meshMembership';
@@ -63,10 +66,20 @@
   let wifiEnc = $state('sae-mixed');
   let wifiKey = $state('');
 
-  // HW-16: only networks that are on; the wizard does not turn Wi-Fi on.
-  const wifiRadios = $derived(wizardWifiRadios(radios));
+  // HW-16: only networks that are on. When all are off, the user can turn them on here.
+  const mainOnRadios = $derived(wizardWifiRadios(radios));
+  const offRadios = $derived($isAdoptedAp ? [] : wizardOffRadios(radios));
+  let turnOnWifi = $state(false);
+  const turnOn = $derived(turnOnWifi && offRadios.length > 0);
+  const wifiRadios = $derived(turnOn ? offRadios : mainOnRadios);
   const selectedRadios = $derived(wifiRadios.filter((x) => selectedRadioIds.includes(x.id)));
   const scope = $derived(wizardScope(Boolean(wan.wanDisabled), $isAdoptedAp, wifiRadios.length, radios.length));
+  const wifiProblem = $derived(
+    scope.wifi !== 'own'
+      ? ''
+      : (turnOn ? turnOnCountryProblem(country) : '') ||
+          step3Problem(wifiRadios.length, selectedRadios.length, ssid, wifiEnc, wifiKey, bandScope(selectedRadios))
+  );
   /** The values the form was filled with, so a band switch can refill an untouched form (HW-15). */
   let prefill = { ssid: '', key: '', enc: '' };
   function fillFrom(r: WifiRadio | undefined) {
@@ -112,11 +125,16 @@
       if (w) wan = w;
       radios = r;
       const on = wizardWifiRadios(r);
-      selectedRadioIds = initialWifiPick(on);
+      const off = wizardOffRadios(r);
+      selectedRadioIds = initialWifiPick(on.length ? on : off);
+      // A fresh router starts with the switch on. An access point's Wi-Fi may be off on purpose, so not there.
+      const factory = isFactoryWifi(r);
+      turnOnWifi = factory && !wan.wanDisabled;
       country = r.find((x) => x.country)?.country || '';
       const countryDev = r[0]?.ssids?.[0]?.ifname || r[0]?.id || '';
       countries = await loadCountryList(countryDev).catch(() => []);
-      fillFrom(on[0]);
+      // "OpenWrt" is no name to suggest: on a fresh router the form keeps its own.
+      if (!factory) fillFrom(on[0] ?? off[0]);
     } catch (e) {
       loadError = tr('setupWizard.couldNotReadTheRouter', 'Could not read the router\'s current settings: {v}', { v: errorText(e, tr('setupWizard.noAnswer', 'no answer')) });
     } finally {
@@ -142,7 +160,14 @@
       toast(badHost, 'error');
       return;
     }
+    // The tabs can skip step 3, and the switch may have started on.
+    if (turnOn && wifiProblem) {
+      step = 3;
+      toast(wifiProblem, 'error');
+      return;
+    }
     busy = true;
+    wizardSaving.set(true);
     try {
       await finishWizardRun({
         hostname,
@@ -156,26 +181,27 @@
         wifiKey,
         country,
         newPass,
-        scope
+        scope,
+        turnOn
       });
     } finally {
       busy = false;
+      wizardSaving.set(false);
     }
   }
 </script>
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
     <p>{tr('setupWizard.configureYourRouterSEssentials', 'Configure your router\'s essentials in 4 simple steps.')}</p>
   </div>
 </div>
 
 {#if loading}
-  <div class="panel u-max-w-720"><div class="panel-b u-grid u-gap-12"><div class="skel u-h-44"></div><div class="skel u-h-44"></div><div class="skel u-h-44"></div></div></div>
+  <div class="panel u-max-w-860"><div class="panel-b u-grid u-gap-12"><div class="skel u-h-44"></div><div class="skel u-h-44"></div><div class="skel u-h-44"></div></div></div>
 {:else if loadError}
-  <div class="panel u-max-w-720"><div class="panel-b u-text-center u-p-40"><p class="u-c-crit-text u-m-0-0-14">{loadError}</p><button class="btn primary" onclick={() => void init()}>{tr('common.retry', 'Retry')}</button></div></div>
+  <div class="panel u-max-w-860"><div class="panel-b u-text-center u-p-40"><p class="u-c-crit-text u-m-0-0-14">{loadError}</p><button class="btn primary" onclick={() => void init()}>{tr('common.retry', 'Retry')}</button></div></div>
 {:else}
 <div class="seg u-mb-18" use:tabStrip>
   <button class:active={step === 1} onclick={() => (step = 1)}>{tr('setupWizard.1RouterPassword', '1. Router & Password')}</button>
@@ -184,7 +210,7 @@
   <button class:active={step === 4} onclick={() => (step = 4)}>{tr('setupWizard.4Summary', '4. Summary')}</button>
 </div>
 
-<div class="panel u-max-w-720">
+<div class="panel u-max-w-860">
   <div class="panel-b">
     {#if step === 1}
       <WizStepRouter
@@ -211,33 +237,40 @@
       <WizStepWifi
         radios={wifiRadios}
         mode={scope.wifi}
+        canTurnOn={offRadios.length > 0}
+        bind:turnOn={turnOnWifi}
+        bind:country
+        {countries}
+        problem={wifiProblem}
         gatewayIp={$meshMembership.gatewayIp}
         {selectedRadioIds}
         {selectedRadios}
-        scope={selectedBandScope}
         {encOptions}
         bind:ssid
         bind:wifiEnc
         bind:wifiKey
         {setBandIds}
         onBack={() => (step = 2)}
-        onNext={() =>
-          advance(scope.wifi === 'own' ? step3Problem(wifiRadios.length, selectedRadios.length, ssid, wifiEnc, wifiKey, selectedBandScope) : '', 4)}
+        onNext={() => advance(wifiProblem, 4)}
       />
     {:else}
       <WizSummary
         {hostname}
         {zonename}
         countryText={countryLabel(countries, country)}
-        proto={wan.proto}
+        newPassword={newPass !== ''}
+        {wan}
         fromLan={!scope.internet}
         wifiMode={scope.wifi}
+        {turnOn}
         hasRadios={wifiRadios.length > 0}
         {selectedRadios}
         {ssid}
         {wifiKey}
         {wifiEnc}
+        encText={(encOptions.find((o) => o.v === wifiEnc)?.label ?? wifiEnc).split(' · ')[0] ?? ''}
         {busy}
+        onEdit={(n) => (step = n)}
         onBack={() => (step = 3)}
         onFinish={() => void finishWizard()}
       />
@@ -247,4 +280,4 @@
 
 {/if}
 
-<LuciMap maxWidth="720px" rows={wizardLuciRows(step)} />
+<LuciMap maxWidth="860px" rows={wizardLuciRows(step)} />

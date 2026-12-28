@@ -10,8 +10,8 @@ import { UbusError, uciApplyRollback, uciRevert } from './ubus';
 import type { WizardScope } from './setupWizardView';
 import type { WanCfg } from './wan';
 import { stageWan } from './wan';
-import { stagePrimarySsidAcrossRadios, stageRadiosCountry, type WifiRadio } from './wireless';
-import { autoSyncGatewayMesh } from './wirelessRun';
+import { stagePrimarySsidAcrossRadios, stageRadiosCountry, stageRadiosOn, type WifiRadio } from './wireless';
+import { autoSyncGatewayMesh, verifyBroadcast } from './wirelessRun';
 
 export const setupWizardDeps = {
   loadSystem,
@@ -19,6 +19,8 @@ export const setupWizardDeps = {
   stageWan,
   stagePrimarySsidAcrossRadios,
   stageRadiosCountry,
+  stageRadiosOn,
+  verifyBroadcast: (radioIds: string[]): void => verifyBroadcast(radioIds),
   uciApplyRollback,
   uciRevert,
   setPassword,
@@ -44,6 +46,8 @@ export interface WizardChoices {
   newPass: string;
   /** What this router's mode lets the wizard set (HW-16); absent = everything (a router). */
   scope?: WizardScope;
+  /** Wi-Fi was off and the user chose to turn it on: the selected radios and their main network. */
+  turnOn?: boolean;
 }
 
 export async function finishWizardRun(c: WizardChoices, deps: SetupWizardDeps = setupWizardDeps): Promise<void> {
@@ -60,9 +64,10 @@ export async function finishWizardRun(c: WizardChoices, deps: SetupWizardDeps = 
       // An access point gets its internet through the LAN: its (disabled) WAN is not the wizard's.
       if (scope.internet) await deps.stageWan(c.wan);
       // Adopted AP: Wi-Fi and country are the Gateway's profile. Wi-Fi off: only the country.
-      if (scope.wifi === 'own' && c.selected.length)
+      if (scope.wifi === 'own' && c.selected.length) {
         await deps.stagePrimarySsidAcrossRadios(c.selected, c.ssid.trim(), c.wifiEnc, c.wifiKey, c.country, c.radios);
-      else if (scope.wifi !== 'gateway' && c.radios.length) await deps.stageRadiosCountry(c.radios, c.country);
+        if (c.turnOn) await deps.stageRadiosOn(c.selected);
+      } else if (scope.wifi !== 'gateway' && c.radios.length) await deps.stageRadiosCountry(c.radios, c.country);
     } catch (e) {
       await deps.uciRevert().catch(() => {});
       throw e;
@@ -86,6 +91,8 @@ export async function finishWizardRun(c: WizardChoices, deps: SetupWizardDeps = 
       deps.go('map');
       return;
     }
+    // A band can stay silent although the apply went through: name it while the user can still go back.
+    if (c.turnOn) deps.verifyBroadcast(c.selected.map((r) => r.id));
     deps.startRollbackConfirm('Setup Wizard settings', {
       onKeep: () => {
         deps.toast('Router setup complete!');

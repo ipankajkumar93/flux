@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Facts from '../Facts.svelte';
   import { tr } from '../../lib/i18n';
   // LAN → Apply: review the changes and any lockout warnings before the 120 s rollback apply.
   import Modal from '../Modal.svelte';
@@ -26,14 +27,12 @@
   {onCancel}
 >
   {#if diffs.length}
-    <div class="ro-box u-w-100p u-mb-10">
+    <Facts wide class="u-mb-10">
       {#each diffs as d (d.label)}
-        <div class="ro-row">
-          <span class="ro-tag">{d.label}</span>
-          <span class="ro-val mono">{d.before} → {d.after}</span>
-        </div>
+        <dt>{d.label}</dt>
+        <dd><span class="was">{d.before}</span> → {d.after}</dd>
       {/each}
-    </div>
+    </Facts>
   {/if}
   {#if warnings.length}
     <ul class="u-m-0-0-8 u-pl-18 u-grid u-gap-6 u-fs-13 u-lh-1-45">

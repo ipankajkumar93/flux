@@ -13,7 +13,6 @@
 {:else}
   <div class="page-head">
     <div>
-      <div class="breadcrumb">{$pageMeta.crumb}</div>
       <h1>{$pageMeta.title}</h1>
       <p>{tr('mesh.blanketYourHomeInOne', 'Blanket your home in one Wi-Fi name, with devices roaming smoothly between routers.')}</p>
     </div>

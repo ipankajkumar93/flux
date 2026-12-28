@@ -3,10 +3,11 @@
   // Overview: detail of what the topology selected (this router, Internet, a device or a node).
   import Icon from '../Icon.svelte';
   import OverviewDetailBeacon from './OverviewDetailBeacon.svelte';
+  import OverviewDetailRouter from './OverviewDetailRouter.svelte';
+  import Facts from '../Facts.svelte';
   import {
     bandClass,
     bandName,
-    formatBytes,
     formatUptime,
     getPublicIp,
     isPrivateIp,
@@ -17,8 +18,8 @@
   import type { Client } from '../../lib/clients';
   import type { FleetBeaconNode } from '../../lib/fleet';
   import type { LimitMaps } from '../../lib/fleetControls';
-  import { formatSubnetRange } from '../../lib/validate';
   import { detailTitle, deviceBadges, ipWithMask, signalBars, type ApInfo } from '../../lib/overview';
+  import { subnetParts } from '../../lib/validate';
   import { go, inspectedDeviceMac } from '../../lib/stores';
 
   interface Props {
@@ -66,7 +67,7 @@
   const selBeacon = $derived(
     selected.startsWith('beacon:') ? fleetBeacons.find((b) => b.ip === selected.slice(7)) || null : null
   );
-  const subnet = $derived(wan?.ipv4 ? formatSubnetRange(wan.ipv4, wan.ipv4Mask ?? 24) || '—' : '—');
+  const subnet = $derived(subnetParts(wan?.ipv4, wan?.ipv4Mask));
   const title = $derived(detailTitle(selected, selBeacon ? selBeacon.name : null));
 </script>
 
@@ -87,53 +88,15 @@
   </div>
   <div class="panel-b">
     {#if selected === 'router'}
-      <div class="big">
-        <div class="devicon"><Icon name="d-router" size={24} /></div>
-        <div class="u-min-w-0">
-          <b>{board?.model ?? tr('common.router', 'Router')}</b>
-          <div class="m mono">{board?.hostname ?? tr('overviewDetail.openwrt', 'openwrt')}</div>
-        </div>
-      </div>
-      <div class="ro-box u-w-100p">
-        <div class="ro-row">
-          <span class="ro-tag">{tr('common.firmware', 'Firmware')}</span><span class="ro-val mono fw-ellipsis" title={board?.firmware ?? ''}>
-            {board?.firmware ?? '—'}
-          </span>
-        </div>
-        {#if wan?.up && isPrivateIp(wan?.ipv4) && publicIp && publicIp !== wan?.ipv4}
-          <div class="ro-row"><span class="ro-tag">{tr('overviewDetail.publicIp', 'Public IP')}</span><span class="ro-val mono">{publicIp}</span></div>
-        {/if}
-        <div class="ro-row">
-          <span class="ro-tag">{tr('overviewDetail.wanIp', 'WAN IP')}</span><span class="ro-val mono">{ipWithMask(wan?.ipv4, wan?.ipv4Mask)}</span>
-        </div>
-        <div class="ro-row"><span class="ro-tag">{tr('common.subnet', 'Subnet')}</span><span class="ro-val mono">{subnet}</span></div>
-        <div class="ro-row">
-          <span class="ro-tag">{tr('common.gateway', 'Gateway')}</span><span class="ro-val mono">{wan?.gateway ?? '—'}</span>
-        </div>
-        <div class="ro-row">
-          <span class="ro-tag">{tr('overviewDetail.activeDns', 'Active DNS')}</span><span class="ro-val mono">
-            {activeDns.length ? activeDns.join(', ') : '—'}
-          </span>
-        </div>
-        <div class="ro-row">
-          <span class="ro-tag">{tr('common.uptime', 'Uptime')}</span><span class="ro-val mono">{formatUptime(sys?.uptimeSec ?? 0)}</span>
-        </div>
-        {#if sys?.storageTotalKb != null && sys?.storageFreeKb != null}
-          <div class="ro-row">
-            <span class="ro-tag">{tr('overviewDetail.storage', 'Storage')}</span><span class="ro-val mono">
-              {tr('overviewDetail.free', '{v} / {v2} ({v3} free)', { v: formatBytes((sys.storageUsedKb ?? 0) * 1024), v2: formatBytes(sys.storageTotalKb * 1024), v3: formatBytes(
-                sys.storageFreeKb * 1024
-              ) })}
-            </span>
-          </div>
-        {/if}
-        <div class="ro-row">
-          <span class="ro-tag">{tr('common.devices', 'Devices')}</span><span class="ro-val mono">{tr('overviewDetail.online', '{count} online', { count: clients.length })}</span>
-        </div>
-      </div>
-      {#if diag && clients.length && clients.every((c) => c.band === '?')}
-        <div class="hint u-mt-10">{tr('overviewDetail.wiFiStatusUnavailable', 'Wi-Fi status unavailable: {diag}', { diag })}</div>
-      {/if}
+      <OverviewDetailRouter
+        {board}
+        {sys}
+        {wan}
+        deviceCount={clients.length}
+        {activeDns}
+        {publicIp}
+        wifiProblem={clients.length && clients.every((c) => c.band === '?') ? diag : ''}
+      />
     {:else if selected === 'internet'}
       <div class="big">
         <div class="devicon"><Icon name="d-cloud" size={24} /></div>
@@ -142,16 +105,15 @@
           <div class="m">{wan?.proto || tr('common.wan', 'wan')}</div>
         </div>
       </div>
-      <div class="ro-box u-w-100p">
+      <Facts divided>
         {#if isPrivateIp(wan?.ipv4)}
-          <div class="ro-row">
-            <span class="ro-tag">{tr('overviewDetail.publicIp', 'Public IP')}</span>
+          <dt>{tr('overviewDetail.publicIp', 'Public IP')}</dt>
+          <dd>
             {#if publicIp}
-              <span class="ro-val mono">{publicIp}</span>
+              {publicIp}
             {:else}
-              <span class="ro-val">
-                <button
-                  class="btn sm"
+              <button
+                  class="btn sm fact-btn"
                   type="button"
                   onclick={lookupPublicIp}
                   disabled={publicIpBusy}
@@ -159,34 +121,24 @@
                 >
                   {publicIpBusy ? tr('overviewDetail.lookingUp', 'Looking up…') : tr('overviewDetail.lookUp', 'Look up')}
                 </button>
-              </span>
             {/if}
-          </div>
-          <div class="ro-row">
-            <span class="ro-tag">{tr('overviewDetail.wanIp', 'WAN IP')}</span><span class="ro-val mono">
-              {wan?.ipv4}{wan?.ipv4Mask != null ? `/${wan.ipv4Mask}` : ''}
-            </span>
-          </div>
+          </dd>
+          <dt>{tr('overviewDetail.wanIp', 'WAN IP')}</dt>
         {:else}
-          <div class="ro-row">
-            <span class="ro-tag">{tr('common.ipAddress', 'IP address')}</span><span class="ro-val mono">
-              {ipWithMask(wan?.ipv4, wan?.ipv4Mask)}
-            </span>
-          </div>
+          <dt>{tr('common.ipAddress', 'IP address')}</dt>
         {/if}
-        <div class="ro-row"><span class="ro-tag">{tr('common.subnet', 'Subnet')}</span><span class="ro-val mono">{subnet}</span></div>
-        <div class="ro-row">
-          <span class="ro-tag">{tr('common.gateway', 'Gateway')}</span><span class="ro-val mono">{wan?.gateway ?? '—'}</span>
-        </div>
-        <div class="ro-row">
-          <span class="ro-tag">{tr('overviewDetail.activeDns', 'Active DNS')}</span><span class="ro-val mono">{wan?.dns?.join(', ') || '—'}</span>
-        </div>
-        <div class="ro-row">
-          <span class="ro-tag">{tr('common.uptime', 'Uptime')}</span><span class="ro-val mono">{formatUptime(wan?.uptimeSec ?? 0)}</span>
-        </div>
-      </div>
+        <dd>{ipWithMask(wan?.ipv4, wan?.ipv4Mask)}</dd>
+        <dt>{tr('common.subnet', 'Subnet')}</dt>
+        <dd>{subnet.net || '—'}{#if subnet.range}<small>{subnet.range}</small>{/if}</dd>
+        <dt>{tr('common.gateway', 'Gateway')}</dt>
+        <dd>{wan?.gateway ?? '—'}</dd>
+        <dt>{tr('overviewDetail.activeDns', 'Active DNS')}</dt>
+        <dd>{wan?.dns?.join(', ') || '—'}</dd>
+        <dt>{tr('common.uptime', 'Uptime')}</dt>
+        <dd>{formatUptime(wan?.uptimeSec ?? 0)}</dd>
+      </Facts>
       {#if isPrivateIp(wan?.ipv4)}
-        <div class="hint u-mt-10">
+        <div class="hint u-mt-14">
           {tr('overviewDetail.yourIspPutsThisRouter', 'Your ISP puts this router behind carrier-grade NAT. Port forwarding and DMZ cannot be reached from outside; Tailscale or outbound WireGuard still work.')}
         </div>
       {/if}
@@ -203,33 +155,26 @@
           <div class="m mono">{selClient.mac}</div>
         </div>
       </div>
-      <div class="ro-box u-w-100p">
-        <div class="ro-row">
-          <span class="ro-tag">{tr('common.apNode', 'AP / Node')}</span><span class="ro-val">{ap?.apName || gatewayApLabel}</span>
-        </div>
-        <div class="ro-row">
-          <span class="ro-tag">{tr('common.connection', 'Connection')}</span><span class="ro-val">
-            <span class="bandchip {bandClass[selClient.band]}">{bandName[selClient.band]}</span>
+      <Facts divided>
+        <dt>{tr('common.apNode', 'AP / Node')}</dt>
+        <dd>{ap?.apName || gatewayApLabel}</dd>
+        <dt>{tr('common.connection', 'Connection')}</dt>
+        <dd><span class="bandchip {bandClass[selClient.band]}">{bandName[selClient.band]}</span></dd>
+        <dt>{tr('common.ipAddress', 'IP address')}</dt>
+        <dd>{selClient.ip}</dd>
+        <dt>{tr('common.signal', 'Signal')}</dt>
+        <dd>
+          <span class="sig">
+            {#each signalBars(selClient.signal) as on, bi (bi)}<i class:on style="height:{(bi + 1) * 3 + 2}px"></i>{/each}
           </span>
-        </div>
-        <div class="ro-row"><span class="ro-tag">{tr('common.ipAddress', 'IP address')}</span><span class="ro-val mono">{selClient.ip}</span></div>
-        <div class="ro-row">
-          <span class="ro-tag">{tr('common.signal', 'Signal')}</span><span class="ro-val">
-            <span class="sig">
-              {#each signalBars(selClient.signal) as on, bi (bi)}<i class:on style="height:{(bi + 1) * 3 + 2}px"
-                ></i>{/each}
-            </span>
-          </span>
-        </div>
+        </dd>
         {#if badges.length}
-          <div class="ro-row">
-            <span class="ro-tag">{tr('overviewDetail.controls', 'Controls')}</span>
-            <span class="ro-val u-flex u-gap-5 u-flex-wrap">
-              {#each badges as b (b.text)}<span class="statechip {b.cls}" title={b.title}>{b.text}</span>{/each}
-            </span>
-          </div>
+          <dt>{tr('overviewDetail.controls', 'Controls')}</dt>
+          <dd class="u-flex u-gap-5 u-flex-wrap">
+            {#each badges as b (b.text)}<span class="statechip {b.cls}" title={b.title}>{b.text}</span>{/each}
+          </dd>
         {/if}
-      </div>
+      </Facts>
       <button
         class="btn primary u-w-100p u-justify-center u-mt-12"
         onclick={() => selClient && inspectedDeviceMac.set(selClient.mac)}
