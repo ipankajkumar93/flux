@@ -1,13 +1,27 @@
 name: Deploy Pages (Site & Demo)
+# release.yml finds its run by this title; empty = GitHub's default title.
+run-name: ${{ inputs.release_run_id != '' && format('Deploy release {0} (run {1}-{2})', inputs.version, inputs.release_run_id, inputs.release_attempt) || '' }}
 
-# Fast deployment of the marketing page (site/), screenshots, and live mock demo
-# to GitHub Pages WITHOUT rebuilding OpenWrt .apk packages in Docker.
+# The only workflow that deploys to GitHub Pages: the marketing page (site/), screenshots, the live mock demo
+# and the signed apk feed (/apk/, /snapshot/, /keys/).
 #
-# Preserves the live signed apk feed (/apk/, /snapshot/, /keys/) already hosted on
-# GitHub Pages so install.sh and router feeds stay untouched.
+# - Started by release.yml (release_run_id set): takes the feed that run built, then checks that it is live.
+# - Site changes and manual runs: keep the live feed, so install.sh and router feeds stay untouched.
+#
+# One at a time (concurrency), so a site change cannot put an older feed back over a release.
 
 on:
   workflow_dispatch:
+    inputs:
+      release_run_id:
+        description: 'Set by "Release packages": the run that built the packages. Leave empty.'
+        default: ''
+      release_attempt:
+        description: 'Set by "Release packages". Leave empty.'
+        default: ''
+      version:
+        description: 'Set by "Release packages": the released version. Leave empty.'
+        default: ''
   push:
     branches: [main, master]
     paths:
@@ -16,6 +30,7 @@ on:
 
 permissions:
   contents: read
+  actions: read # packages built by a release run
   pages: write
   id-token: write
 
@@ -44,10 +59,13 @@ jobs:
 
       - name: Determine demo version
         id: ver
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
         run: |
           VERSION="$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null | sed 's/^v//')"
           [ -n "$VERSION" ] || VERSION="$(node -e "console.log(require('./package.json').version)" 2>/dev/null || true)"
           [ -n "$VERSION" ] || VERSION="0.1.0"
+          [ -z "$RELEASE_VERSION" ] || VERSION="$RELEASE_VERSION"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Install dependencies & build mock UI demo
@@ -55,7 +73,27 @@ jobs:
           APP_VERSION: ${{ steps.ver.outputs.version }}
         run: npm ci && VITE_MOCK=true npx vite build --outDir _site/demo
 
+      - name: Download the feed built by the release run
+        if: inputs.release_run_id != ''
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: flux-apk
+          path: dist-packages
+          run-id: ${{ inputs.release_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Use the release feed
+        if: inputs.release_run_id != ''
+        run: |
+          set -eux
+          # Signed apk repository as emitted by the 25.12 SDK (INDEX=1): packages.adb + signed .apk packages.
+          [ -s dist-packages/apk/feed/packages.adb ] || { echo "::error::the release run has no apk feed"; exit 1; }
+          cp -r dist-packages/apk/feed _site/apk
+          (cd _site/apk && ls -1 -- *.apk > manifest.txt)
+          cp -r _site/apk _site/snapshot
+
       - name: Preserve live apk feed from GitHub Pages / latest release
+        if: inputs.release_run_id == ''
         env:
           GH_TOKEN: ${{ github.token }}
           PAGES_BASE: https://ipankajkumar93.github.io/flux
@@ -107,6 +145,11 @@ jobs:
           touch _site/.nojekyll
           ls -lhR _site
 
+      # ONE-TIME MANUAL SETUP: GitHub Pages must be enabled on the repository
+      # with Source = "GitHub Actions" (Settings -> Pages -> Build and
+      # deployment). The workflow token can deploy to an existing Pages site
+      # but is NOT allowed to create one (configure-pages' `enablement: true`
+      # fails with "Resource not accessible by integration").
       - name: Configure Pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
 
@@ -118,3 +161,32 @@ jobs:
       - name: Deploy
         id: deploy
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
+
+      # A green deploy is not proof: for v0.3.0 (2026-12-24) every job passed, yet Pages kept serving the older
+      # site and routers only ever saw 0.2.3. Fail the run unless the LIVE feed lists and serves this version.
+      # Pages caches for up to 10 min, so poll for 15 min with a cache-busting query.
+      - name: Verify the live apk feed serves this version
+        if: inputs.release_run_id != ''
+        env:
+          VERSION: ${{ inputs.version }}
+          PAGE_URL: ${{ steps.deploy.outputs.page_url }}
+        run: |
+          set -u
+          feed="${PAGE_URL%/}/apk"
+          pat="^flux-${VERSION//./\\.}-r[0-9]+\\.apk$"
+          grep -Eq "$pat" _site/apk/manifest.txt \
+            || { echo "::error title=Feed build::the assembled feed has no flux-${VERSION}-r*.apk"; exit 1; }
+          for i in $(seq 1 30); do
+            live="$(curl -fsSL "${feed}/manifest.txt?v=${VERSION}-${i}-$(date +%s)" || true)"
+            f="$(printf '%s\n' "$live" | grep -E "$pat" | head -n1 || true)"
+            if [ -n "$f" ]; then
+              curl -fsSI -o /dev/null "${feed}/${f}?v=$(date +%s)" \
+                || { echo "::error title=Feed incomplete::the live manifest lists $f but Pages does not serve it"; exit 1; }
+              echo "Live feed serves $f (attempt $i)"
+              exit 0
+            fi
+            echo "attempt $i/30: live feed lists: $(printf '%s' "$live" | tr '\n' ' ')"
+            sleep 30
+          done
+          echo "::error title=Feed not updated::GitHub Pages still serves an older apk feed 15 min after a successful deploy, so routers will not see v${VERSION}. Re-run the failed job of 'Release packages'; if it persists check Settings > Pages (Source = GitHub Actions)."
+          exit 1
