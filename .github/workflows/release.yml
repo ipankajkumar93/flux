@@ -250,114 +250,50 @@ jobs:
             See [openwrt/README.md](https://github.com/ipankajkumar93/flux/blob/master/openwrt/README.md)
             for minimal/core installs and post-install notes.
 
+  # Only pages.yml deploys. Pages knows a deployment by its commit: when a merge had already deployed site/, the
+  # deploy of the release tag on that same commit reported success and changed nothing (v0.3.0, v0.4.0, v0.4.3,
+  # v0.4.4). A deploy started with workflow_dispatch on the default branch does land, so start one and wait for it.
   pages:
     name: Publish package feed (GitHub Pages)
     needs: build
     runs-on: ubuntu-latest
-    # Deploy on release tags, and on manual runs so the landing site can be
-    # updated without cutting a release (the feed is rebuilt at the latest
-    # released version — see "Determine package version").
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
-    # Job-level permissions replace the workflow's. Pages deploys via OIDC.
+    timeout-minutes: 50
+    # On release tags, and on manual runs from the default branch (the feed is rebuilt at the latest released
+    # version, see "Determine package version"). A manual run on another branch only builds the packages.
+    if: github.ref_type == 'tag' || github.ref_name == github.event.repository.default_branch
     permissions:
-      contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      actions: write # start pages.yml and read its result
     steps:
-      - name: Checkout (for public keys + site page)
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-
-      - name: Set up Node
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with:
-          node-version: 26
-          cache: npm
-
-      - name: Install dependencies & build mock UI demo
+      - name: Start "Deploy Pages" and wait for it
         env:
-          APP_VERSION: ${{ needs.build.outputs.version }}
-        run: npm ci && VITE_MOCK=true npx vite build --outDir _site/demo
-
-      - name: Download built feeds
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
-        with:
-          pattern: flux-*   # not the CI reports
-          path: dist-packages
-          merge-multiple: true
-
-      - name: Assemble the feed site
-        run: |
-          set -eux
-          mkdir -p _site
-          # Signed apk repository as emitted by the 25.12 SDK (INDEX=1):
-          # packages.adb + individually signed .apk packages.
-          if [ -d dist-packages/apk/feed ]; then
-            cp -r dist-packages/apk/feed _site/apk
-            (cd _site/apk && ls -1 *.apk > manifest.txt)
-            cp -r _site/apk _site/snapshot
-          fi
-          # Public signing key (EC P-256).
-          if [ -f keys/flux.pem ]; then
-            mkdir -p _site/keys
-            cp keys/flux.pem _site/keys/
-          fi
-          # Landing site (site/ = page, logo, OG image, screenshots/{light,dark}).
-          [ -d site ] && cp -r site/. _site/
-          # Serve files verbatim (no Jekyll processing of Packages.gz etc.).
-          touch _site/.nojekyll
-          ls -lR _site
-
-      # ONE-TIME MANUAL SETUP: GitHub Pages must be enabled on the repository
-      # with Source = "GitHub Actions" (Settings -> Pages -> Build and
-      # deployment). The workflow token can deploy to an existing Pages site
-      # but is NOT allowed to create one (configure-pages' `enablement: true`
-      # fails with "Resource not accessible by integration").
-      # ALSO ONE-TIME: enabling Pages auto-creates the `github-pages`
-      # environment with a policy that only lets `main` deploy, so this
-      # tag-triggered job is rejected ("Tag v* is not allowed to deploy to
-      # github-pages due to environment protection rules"). Add a deployment
-      # rule for tags matching `v*` under Settings -> Environments ->
-      # github-pages. Then re-run this job (or push the next tag).
-      - name: Configure Pages
-        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
-
-      - name: Upload site
-        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
-        with:
-          path: _site
-
-      - name: Deploy
-        id: deploy
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
-
-      # A green deploy is not proof: for v0.3.0 (2026-12-24) every job passed, yet Pages kept serving the older
-      # site and routers only ever saw 0.2.3. Fail the run unless the LIVE feed lists and serves this version.
-      # Pages caches for up to 10 min, so poll for 15 min with a cache-busting query.
-      - name: Verify the live apk feed serves this version
-        if: hashFiles('_site/apk/manifest.txt') != ''
-        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.repository.default_branch }}
           VERSION: ${{ needs.build.outputs.version }}
-          PAGE_URL: ${{ steps.deploy.outputs.page_url }}
         run: |
           set -u
-          feed="${PAGE_URL%/}/apk"
-          pat="^flux-${VERSION//./\\.}-r[0-9]+\\.apk$"
-          grep -Eq "$pat" _site/apk/manifest.txt \
-            || { echo "::error title=Feed build::the assembled feed has no flux-${VERSION}-r*.apk"; exit 1; }
-          for i in $(seq 1 30); do
-            live="$(curl -fsSL "${feed}/manifest.txt?v=${VERSION}-${i}-$(date +%s)" || true)"
-            f="$(printf '%s\n' "$live" | grep -E "$pat" | head -n1 || true)"
-            if [ -n "$f" ]; then
-              curl -fsSI -o /dev/null "${feed}/${f}?v=$(date +%s)" \
-                || { echo "::error title=Feed incomplete::the live manifest lists $f but Pages does not serve it"; exit 1; }
-              echo "Live feed serves $f (attempt $i)"
-              exit 0
+          title="Deploy release ${VERSION} (run ${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT})"
+          gh api -X POST "repos/${REPO}/actions/workflows/pages.yml/dispatches" \
+            -f ref="$BRANCH" -f "inputs[release_run_id]=${GITHUB_RUN_ID}" \
+            -f "inputs[release_attempt]=${GITHUB_RUN_ATTEMPT}" -f "inputs[version]=${VERSION}" \
+            || { echo "::error title=Pages not started::could not start pages.yml"; exit 1; }
+          # 45 min: a deploy already running goes first, and the live feed check alone may take 15.
+          id=""
+          for _ in $(seq 1 180); do
+            sleep 15
+            if [ -z "$id" ]; then
+              id="$(gh api "repos/${REPO}/actions/workflows/pages.yml/runs?event=workflow_dispatch&per_page=30" \
+                --jq ".workflow_runs[] | select(.display_title == \"${title}\") | .id" | head -n1)" || id=""
+              [ -n "$id" ] || continue
+              echo "Deploying in https://github.com/${REPO}/actions/runs/${id}"
             fi
-            echo "attempt $i/30: live feed lists: $(printf '%s' "$live" | tr '\n' ' ')"
-            sleep 30
+            state="$(gh api "repos/${REPO}/actions/runs/${id}" --jq '.status + " " + (.conclusion // "")')" || continue
+            case "$state" in
+              "completed success") echo "Pages serves v${VERSION}"; exit 0 ;;
+              completed*)
+                echo "::error title=Pages deploy failed::${state#completed }: https://github.com/${REPO}/actions/runs/${id}. Re-run this job to deploy again; the packages are not rebuilt."
+                exit 1 ;;
+            esac
           done
-          echo "::error title=Feed not updated::GitHub Pages still serves an older apk feed 15 min after a successful deploy, so routers will not see v${VERSION}. Re-run this job; if it persists check Settings > Pages (Source = GitHub Actions)."
+          echo "::error title=Pages deploy not finished::no result after 45 min. See the 'Deploy Pages' runs, then re-run this job."
           exit 1

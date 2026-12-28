@@ -113,7 +113,7 @@ const MOCK_UCI: Record<string, Record<string, MockSection>> = {
   },
   dhcp: {
     '@dnsmasq[0]': { '.type': 'dnsmasq', domain: 'lan', rebind_protection: '1' },
-    lan: { '.type': 'dhcp', interface: 'lan', start: '100', limit: '150', leasetime: '12h' }
+    lan: { '.type': 'dhcp', interface: 'lan', start: '100', limit: '150', leasetime: '12h', ra: 'server', dhcpv6: 'server' }
   },
   wireless: {
     radio0: { '.type': 'wifi-device', band: '5g', channel: '36', htmode: 'HE80', country: 'US' },

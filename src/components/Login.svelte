@@ -2,6 +2,7 @@
   import { tr } from '../lib/i18n';
   import { onMount, onDestroy, tick } from 'svelte';
   import Icon from './Icon.svelte';
+  import Notice from './Notice.svelte';
   import { login, UbusError } from '../lib/ubus';
   import { get } from 'svelte/store';
   import { signInNotice, theme, toggleTheme } from '../lib/stores';
@@ -116,28 +117,28 @@
       <p>{tr('login.fullOpenwrtControlInA', 'Full OpenWrt control in a clean, fast interface built for everyday use.')}</p>
       <ul class="auth-points">
         <li>
-          <span class="auth-point-ic" aria-hidden="true"><Icon name="i-user" size={16} /></span>
+          <span class="nav-ic auth-point-ic tone-indigo" aria-hidden="true"><Icon name="i-user" size={16} /></span>
           <span>{tr('login.signsInWithYourExisting', 'Signs in with your existing router account')}</span>
         </li>
         <li>
-          <span class="auth-point-ic" aria-hidden="true"><Icon name="i-shield" size={16} /></span>
-          <span>{tr('login.runsEntirelyOnDeviceNothing', 'Runs entirely on-device — nothing leaves your LAN')}</span>
+          <span class="nav-ic auth-point-ic tone-warn" aria-hidden="true"><Icon name="i-shield" size={16} /></span>
+          <span>{tr('login.runsOnYourRouter', 'Runs on your router: no cloud account needed')}</span>
         </li>
         <li>
-          <span class="auth-point-ic" aria-hidden="true"><Icon name="i-beacon" size={16} /></span>
-          <span><b>{tr('login.beacons', 'Beacons:')}</b> {tr('login.entireApFleetControlFrom', 'Entire AP fleet control from your Gateway')}</span>
+          <span class="nav-ic auth-point-ic tone-orange" aria-hidden="true"><Icon name="i-beacon" size={16} /></span>
+          <span>{tr('login.manageAllAccessPoints', 'Manage all your access points from one place')}</span>
         </li>
         <li>
-          <span class="auth-point-ic" aria-hidden="true"><Icon name="i-undo" size={16} /></span>
-          <span>{tr('login.fullRollbackSafetyLuciStays', 'Full rollback safety; LuCI stays untouched')}</span>
+          <span class="nav-ic auth-point-ic tone-good" aria-hidden="true"><Icon name="i-undo" size={16} /></span>
+          <span>{tr('login.riskyChangesUndo', 'Risky changes undo themselves if you lose access')}</span>
         </li>
       </ul>
       <div class="auth-pills">
-        <span>{tr('login.beaconsFleet', 'Beacons Fleet')}</span>
         <span>{tr('login.wiFiMesh', 'Wi-Fi & Mesh')}</span>
-        <span>{tr('login.segments', 'Segments')}</span>
-        <span>{tr('login.firewall', 'Firewall')}</span>
-        <span>{tr('login.sqm', 'SQM')}</span>
+        <span>{tr('login.parentalControls', 'Parental Controls')}</span>
+        <span>{tr('login.networkDoctor', 'Network Doctor')}</span>
+        <span>{tr('login.usageHistory', 'Usage History')}</span>
+        <span>{tr('login.vpn', 'VPN')}</span>
       </div>
     </div>
   </aside>
@@ -196,7 +197,7 @@
             type="text"
             bind:value={password}
             autocomplete="current-password"
-            placeholder={tr('login.leaveEmptyIfNoPassword', 'Leave empty if no password is set')}
+            aria-describedby="p-hint"
           />
         {:else}
           <input
@@ -205,7 +206,7 @@
             type="password"
             bind:value={password}
             autocomplete="current-password"
-            placeholder={tr('login.leaveEmptyIfNoPassword', 'Leave empty if no password is set')}
+            aria-describedby="p-hint"
           />
         {/if}
         <button
@@ -219,6 +220,7 @@
           <Icon name={showPw ? 'i-eye-off' : 'i-eye'} size={17} />
         </button>
       </div>
+      <p class="hint auth-hint" id="p-hint">{tr('login.leaveEmptyIfNoPassword', 'Leave empty if no password is set')}</p>
 
       <button class="btn primary auth-submit" type="submit" disabled={busy || waitSec > 0}>
         {#if busy}
@@ -231,15 +233,17 @@
       </button>
 
       {#if plainHttp}
-        <p class="auth-http">
-          <Icon name="i-warn" size={16} />
-          <span>
+        <div class="auth-http">
+          <Notice role="note">
             {tr('login.notEncrypted', 'This page is not encrypted: others on this network could read your password.')}
-            <a href={httpsUrl()}>{tr('login.openHttps', 'Try HTTPS')}</a>
-          </span>
-        </p>
+            {#snippet action()}<a class="btn sm" href={httpsUrl()}>{tr('login.openHttps', 'Try HTTPS')}</a>{/snippet}
+          </Notice>
+        </div>
       {/if}
-      <p class="auth-foot">{tr('common.press', 'Press')} <kbd>{tr('login.enter', 'Enter')}</kbd> {tr('login.toSignInFlux', 'to sign in · Flux {version}', { version })}</p>
+      <p class="auth-foot">
+        <span class="auth-enter">{tr('common.press', 'Press')} <kbd>{tr('login.enter', 'Enter')}</kbd> {tr('login.toSignIn', 'to sign in')} ·</span>
+        {tr('login.fluxVersion', 'Flux {version}', { version })}
+      </p>
     </form>
   </main>
 </div>
