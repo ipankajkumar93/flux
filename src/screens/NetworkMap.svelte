@@ -250,7 +250,6 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
     <p>{tr('networkMap.everythingAtAGlanceStatus', 'Everything at a glance — status cards, connected devices, physical ports, and live topology.')}</p>
   </div>

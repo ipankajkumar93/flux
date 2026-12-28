@@ -52,6 +52,9 @@ export const stagedCount = writable<number>(0);
 /** Configs with uncommitted UCI changes staged outside Flux (e.g. LuCI or SSH). */
 export const externalUciConfigs = writable<string[]>([]);
 
+/** The Setup Wizard is staging and applying its own changes: the unsaved-changes bar stays away meanwhile. */
+export const wizardSaving = writable<boolean>(false);
+
 /** Active reboot-waiting state: true while polling for the router to come back online. */
 export const rebootingState = writable<{ active: boolean; startedAt: number; reason: string }>({
   active: false,
@@ -75,7 +78,7 @@ function parseHash(): { id: string; tab: string } {
 const init = parseHash();
 export const route = writable<string>(init.id);
 export const routeTab = writable<string>(init.tab);
-/** Breadcrumb + title of the current page (see nav.pageMetaFor). */
+/** Title of the current page (see nav.pageMetaFor). */
 export const pageMeta = derived([route, routeTab], ([r, t]) => pageMetaFor(r, t));
 
 let curRoute = init.id;

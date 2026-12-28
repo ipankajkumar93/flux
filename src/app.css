@@ -168,7 +168,8 @@ code,pre,kbd,samp{font-family:var(--font-body);font-size:.95em}
 .page-ic svg{width:20px;height:20px;color:currentColor}
 .page-title-txt{min-width:0}
 .page-head p{margin:5px 0 0;color:var(--muted);font-size:14px}
-.breadcrumb{font-size:12px;color:var(--muted);letter-spacing:1.3px;text-transform:uppercase;margin-bottom:4px;font-weight:600}
+/* Add-ons made for older versions still send a menu name line above their title. */
+.page-head .breadcrumb{display:none}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
 .panel-h{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;padding:16px 20px;border-bottom:1px solid var(--line-soft)}
 /* A header with no body below it (collapsed card) must not draw its divider on the card's rounded
@@ -431,6 +432,8 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);
 .clients th{text-align:left;font-size:11.5px;letter-spacing:.8px;text-transform:uppercase;color:var(--muted);font-weight:700;padding:10px 14px;border-bottom:1px solid var(--line)}
 .clients td{padding:12px 14px;border-bottom:1px solid var(--line-soft)}
 .clients tr:last-child td{border-bottom:0}
+/* A table that ends flush with its card: row colours follow the card's rounded bottom corners. */
+.panel > div:has(> table){overflow-x:auto;border-radius:0 0 calc(var(--radius) - 1px) calc(var(--radius) - 1px)}
 .clients tbody tr{cursor:pointer;transition:.12s}
 .clients tbody tr:not(.sel):hover{background:var(--hover-bg)}
 .clients tbody tr.sel{background:var(--accent-soft)}
@@ -483,18 +486,9 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);
 .form-row .lbl small{display:block;color:var(--muted);font-size:12px;margin-top:3px;font-weight:500}
 .ctl{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0;max-width:100%}
 .ctl select,.ctl input{max-width:100%;min-width:0}
-.ro-box{display:grid;gap:7px;width:fit-content;min-width:min(360px,100%);max-width:100%;padding:10px 13px;border-radius:10px;border:1px solid var(--line);background:var(--panel-2)}
-:root[data-theme="dark"] .ro-box{border-color:var(--line-strong)}
-.ro-row{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:start;gap:10px;min-width:0;font-size:14px;line-height:1.35}
-.ro-tag{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:86px;padding:2px 8px;border-radius:6px;font-size:11.5px;font-weight:700;letter-spacing:.2px;background:var(--panel);border:1px solid var(--line);color:var(--muted)}
-.ro-val{min-width:0;padding-top:1px;font-size:14px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 /* Inline action in a read-only row (e.g. Public IP "Look up"): sized to the row, not a form button.
    24 px tall (WCAG 2.5.8); the shared ::after hit area below makes it 44 px on touch. */
-.ro-row:has(> .ro-val > .btn){align-items:center}
-.ro-val > .btn{height:24px;min-width:0;padding:0 10px;font-size:12px;border-radius:6px;gap:6px;vertical-align:middle}
-.ro-val.fw-ellipsis{direction:ltr;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;overflow-wrap:normal}
-.ro-sub{min-width:0;padding-top:1px;font-size:13.5px;color:var(--muted);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.ro-err{color:var(--crit-text)}
+.btn.fact-btn{height:24px;min-width:0;padding:0 10px;font-size:12px;border-radius:6px;gap:6px;vertical-align:middle}
 .strength{font-size:12px;font-family:var(--font-body);font-weight:600}
 .form-actions{display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end;padding-top:20px;margin-top:6px;border-top:1px solid var(--line-soft)}
 details.adv + .form-actions,
@@ -562,7 +556,7 @@ input:disabled,select:disabled,textarea:disabled{background-color:var(--panel-2)
 @media(max-width:900px){.pc-grid{grid-template-columns:minmax(0,1fr)}}
 
 /* ---- Toasts, banners, unsaved bar, backdrop, home cards, drawer ---- */
-.toasts{position:fixed;bottom:22px;right:22px;display:flex;flex-direction:column;gap:12px;z-index:140;max-width:calc(100vw - 32px)}
+.toasts{position:fixed;top:72px;right:22px;display:flex;flex-direction:column;gap:12px;z-index:140;max-width:calc(100vw - 32px)}
 .toast{display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--good);border-radius:14px;padding:15px 18px;font-size:15.5px;line-height:1.45;font-weight:500;box-shadow:var(--shadow);min-width:300px;max-width:460px;width:min(460px,calc(100vw - 32px));animation:slidein .22s ease}
 .toast svg{color:var(--good-text);flex:0 0 auto}
 .toast-error{border-left-color:var(--crit)}
@@ -575,8 +569,9 @@ input:disabled,select:disabled,textarea:disabled{background-color:var(--panel-2)
 .toast-x{background:none;border:0;color:var(--muted);cursor:pointer;padding:4px;display:grid;place-items:center;border-radius:6px;flex:0 0 auto}
 .toast-x:hover{color:var(--hover-ink);background:var(--hover-bg)}
 /* Above the bars that hold buttons at the bottom of the window. */
-body:has(.unsaved-bar) .toasts{bottom:134px}
-@media (max-width:600px){.toasts{bottom:12px;right:12px;left:12px;max-width:none}body:has(.unsaved-bar) .toasts{bottom:170px}.toast{min-width:0;width:100%;max-width:none}}
+/* The back-to-top button makes way for the bar. */
+body:has(.unsaved-bar) .to-top{bottom:134px}
+@media (max-width:600px){.toasts{top:68px;right:12px;left:12px;max-width:none}body:has(.unsaved-bar) .to-top{bottom:170px}.toast{min-width:0;width:100%;max-width:none}}
 @keyframes slidein{from{opacity:0;transform:translateX(20px)}to{opacity:1;transform:none}}
 
 .link-btn{background:none;border:0;color:var(--accent-deep);font-weight:600;cursor:pointer;padding:0 4px;text-decoration:underline;font-size:inherit}
@@ -686,7 +681,6 @@ body:has(.unsaved-bar) .toasts{bottom:134px}
 .half-k .help{width:14px;height:14px;font-size:10px;margin-left:2px}
 .half-flags{display:grid;gap:8px;padding-top:10px;border-top:1px solid var(--line-soft);min-width:0}
 .half-flags-h{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px 10px;min-width:0}
-.half-flags-h .half-k{font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .half-flags .statechip{font-size:11px;padding:2px 8px}
 .flag-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 6px}
 /* Count in a small tinted box; the label sits below it. */
@@ -694,8 +688,7 @@ body:has(.unsaved-bar) .toasts{bottom:134px}
 .flag b{flex:0 0 auto;min-width:20px;height:20px;padding:0 5px;box-sizing:border-box;display:inline-grid;place-items:center;border-radius:6px;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;border:1px solid var(--line-soft);background:var(--panel-2);color:var(--muted)}
 .flag.crit b{color:var(--crit-text);background:color-mix(in srgb,var(--crit) 10%,var(--panel));border-color:color-mix(in srgb,var(--crit) 28%,var(--line-soft))}
 .flag.warn b{color:var(--warn-text);background:color-mix(in srgb,var(--warn) 10%,var(--panel));border-color:color-mix(in srgb,var(--warn) 28%,var(--line-soft))}
-.flag.zero{color:var(--muted)}
-.flag.zero b{color:var(--muted);background:var(--panel-2);border-color:var(--line-soft)}
+.flag.zero b{color:var(--good-text);background:color-mix(in srgb,var(--good) 10%,var(--panel));border-color:color-mix(in srgb,var(--good) 28%,var(--line-soft))}
 .hcard-static{cursor:default}
 .hcard-static:hover{background:linear-gradient(180deg,color-mix(in srgb,var(--panel-2) 26%,var(--panel)),var(--panel));border-color:var(--line);box-shadow:var(--shadow-sm);transform:none}
 .hl-link{all:unset;box-sizing:border-box;cursor:pointer;border-radius:10px;min-width:0;transition:background .15s,border-color .15s}
@@ -849,8 +842,6 @@ body:has(.unsaved-bar) .toasts{bottom:134px}
   .panel-h .tsearch + .sub{margin-left:auto}
   .seg:not(.seg-inline){justify-content:flex-start;flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;margin-bottom:16px}
   .seg:not(.seg-inline) button{flex:0 0 auto;white-space:nowrap;padding:7px 14px;font-size:13.5px}
-  .ro-box{min-width:0;width:100%}
-  .ro-tag{min-width:74px}
   .unsaved-bar{left:12px;right:12px;bottom:12px;transform:none;width:auto;justify-content:space-between}
   .tbox .v,.tile .v{font-size:22px}
   .drawer{width:min(420px,100vw);padding:16px 16px max(24px,env(safe-area-inset-bottom))}
@@ -1036,17 +1027,17 @@ body:has(.unsaved-bar) .toasts{bottom:134px}
    (pointer: coarse) ≥44 px. Small inline icon controls keep their look: a centred, invisible
    ::after carries the larger hit area, so layout does not move.
    ====================================================================== */
-.help,.nav-foot a,.ti-x,.chip-x,.renamebtn,.conn-pill,.fw-toggle,.ifname,a.hint,.toast-x,.ro-val > .btn{position:relative} /* .field-btn is already absolute */
+.help,.nav-foot a,.ti-x,.chip-x,.renamebtn,.conn-pill,.fw-toggle,.ifname,a.hint,.toast-x,.fact-btn{position:relative} /* .field-btn is already absolute */
 /* Bare checkbox (no visible label text): the wrapping label is the target. */
 .cbhit{display:inline-flex;align-items:center;justify-content:center;min-width:24px;min-height:24px;cursor:pointer;vertical-align:middle}
 .ti-in{min-height:24px}
 ::placeholder{color:var(--placeholder);opacity:1}
 label:has(> input[type=checkbox]):not(.toggle),label:has(> input[type=radio]){min-height:24px}
-.help::after,.nav-foot a::after,.ti-x::after,.chip-x::after,.renamebtn::after,.fw-toggle::after,.ifname::after,a.hint::after,.ro-val > .btn::after{
+.help::after,.nav-foot a::after,.ti-x::after,.chip-x::after,.renamebtn::after,.fw-toggle::after,.ifname::after,a.hint::after,.fact-btn::after{
   content:"";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
   width:max(100%,var(--hit,24px));height:max(100%,var(--hit,24px));border-radius:inherit}
 @media (pointer:coarse){
-  .help,.nav-foot a,.ti-x,.chip-x,.renamebtn,.conn-pill,.field-btn,.fw-toggle,.ifname,a.hint,.toast-x,.ro-val > .btn{--hit:44px}
+  .help,.nav-foot a,.ti-x,.chip-x,.renamebtn,.conn-pill,.field-btn,.fw-toggle,.ifname,a.hint,.toast-x,.fact-btn{--hit:44px}
   .btn.icon-only{width:44px;min-width:44px}
   .auth-theme{width:44px;height:44px}
   .cbhit{min-width:44px;min-height:44px}

@@ -1,7 +1,6 @@
 // Internet (WAN) page helpers (U-R5v): protocol choices, the review diff and live-status texts.
 import type { WanStatus } from './net';
 import { isPrivateIp } from './net';
-import { formatSubnetRange } from './validate';
 import type { WanCfg } from './wan';
 
 export const PROTO_LABEL: Record<string, string> = { dhcp: 'Automatic (DHCP)', static: 'Static IP', pppoe: 'PPPoE' };
@@ -57,9 +56,6 @@ export const showPublicIpRow = (live: WanStatus, publicIp: string | null): boole
 
 export const liveIpText = (live: Pick<WanStatus, 'ipv4' | 'ipv4Mask'>): string =>
   live.ipv4 ? `${live.ipv4}${live.ipv4Mask != null ? `/${live.ipv4Mask}` : ''}` : '—';
-
-export const liveSubnetText = (live: Pick<WanStatus, 'ipv4' | 'ipv4Mask'>): string =>
-  live.ipv4 ? formatSubnetRange(live.ipv4, live.ipv4Mask ?? 24) || '—' : '—';
 
 export const pingText = (res: { ok: boolean; output?: string }): string =>
   res.output || (res.ok ? 'Internet reachable (1.1.1.1)' : 'No response');

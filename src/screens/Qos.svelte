@@ -47,7 +47,7 @@
   }));
 </script>
 
-<div class="page-head"><div><div class="breadcrumb">{$pageMeta.crumb}</div><h1>{$pageMeta.title}</h1><p>{tr('qos.keepVideoCallsGamingAnd', 'Keep video calls, gaming and browsing smooth when the connection is busy, by taming bufferbloat.')}</p></div></div>
+<div class="page-head"><div><h1>{$pageMeta.title}</h1><p>{tr('qos.keepVideoCallsGamingAnd', 'Keep video calls, gaming and browsing smooth when the connection is busy, by taming bufferbloat.')}</p></div></div>
 
 {#if loading}
   <div class="panel"><div class="panel-b u-c-muted u-text-center u-p-44">{tr('common.readingConfiguration', 'Reading configuration…')}</div></div>

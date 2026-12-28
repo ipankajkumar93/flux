@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Facts from './Facts.svelte';
   import { tr } from '../lib/i18n';
   // One router's physical ports (jacks with link/activity LEDs and speed bars) plus the detail of
   // the selected port. Used for the Gateway and every Beacon on the Overview "Physical Ports" card.
@@ -86,18 +87,17 @@
       </div>
       <button class="btn sm ghost u-min-w-auto u-h-28 u-p-0-10" type="button" onclick={() => (selectedPort = null)}>{tr('common.close', 'Close')}</button>
     </div>
-    <div class="kv"><span class="l">{tr('portRack.portMacAddress', 'Port MAC address')}</span><span class="r mono">{sp.mac || '—'}</span></div>
-    {#if !isWanPort(sp.name, wanDevice)}
-      <div class="kv">
-        <span class="l">{tr('portRack.connectedDeviceMac', 'Connected device MAC{v}', { v: sp.learnedMacs.length > 1 ? 's' : '' })}</span>
-        <span class="r mono u-flex-column u-items-flex-end u-gap-2">
-          {#if sp.learnedMacs.length}
-            {#each sp.learnedMacs as lm, ki (ki)}<span>{labelForMac(lm)}</span>{/each}
-          {:else}
-            <span class="hint">{sp.up ? tr('portRack.noneLearnedYet', 'None learned yet') : tr('portRack.portDisconnected', 'Port disconnected')}</span>
-          {/if}
-        </span>
-      </div>
-    {/if}
+    <Facts wide>
+      <dt>{tr('portRack.portMacAddress', 'Port MAC address')}</dt>
+      <dd>{sp.mac || '—'}</dd>
+      {#if !isWanPort(sp.name, wanDevice)}
+        <dt>{tr('portRack.connectedDeviceMac', 'Connected device MAC{v}', { v: sp.learnedMacs.length > 1 ? 's' : '' })}</dt>
+        {#each sp.learnedMacs as lm, ki (ki)}
+          <dd>{labelForMac(lm)}</dd>
+        {:else}
+          <dd class="quiet">{sp.up ? tr('portRack.noneLearnedYet', 'None learned yet') : tr('portRack.portDisconnected', 'Port disconnected')}</dd>
+        {/each}
+      {/if}
+    </Facts>
   </div>
 {/if}

@@ -71,6 +71,12 @@ export function formatSubnetRange(ip: string, maskOrPrefix: string | number = DE
   return `${intToIp4(net)}/${prefix} (${intToIp4((net + 1) >>> 0)} – ${intToIp4((bcast - 1) >>> 0)})`;
 }
 
+/** formatSubnetRange as two texts: the network, and its first and last address ('' when unknown). */
+export function subnetParts(ip: string | null | undefined, maskOrPrefix: string | number | undefined): { net: string; range: string } {
+  const m = /^(\S+) \((.*)\)$/.exec(ip ? formatSubnetRange(ip, maskOrPrefix) : '');
+  return { net: m?.[1] ?? '', range: m?.[2] ?? '' };
+}
+
 export function ipv4Prefix3(ip: string): string {
   if (!isIpv4(ip)) return '';
   return `${ip.trim().split('.').slice(0, 3).join('.')}.`;

@@ -133,7 +133,7 @@
   .row { display: flex; gap: 10px; justify-content: flex-end; margin-top: 12px; flex-wrap: wrap; }
   @media (max-width: 520px) {
     .dlg { padding: 18px; }
-    .row { display: grid; grid-template-columns: 1fr 1fr; }
-    .row > :only-child { grid-column: 1 / -1; }
+    /* Two equal buttons; one below the other when a label needs more than half. */
+    .row > :global(.btn) { flex: 1 1 calc(50% - 5px); min-width: max-content; }
   }
 </style>

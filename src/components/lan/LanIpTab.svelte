@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tr } from '../../lib/i18n';
   // LAN → IP & DHCP: router address, subnet mask, DHCP server, pool (last octets), lease time, Option 6.
+  import Facts from '../Facts.svelte';
   import Help from '../Help.svelte';
   import TagInput from '../TagInput.svelte';
   import { EXAMPLE } from '../../lib/defaults';
@@ -13,7 +14,7 @@
   import {
     dhcpOctetsToStartLimit,
     formatDhcpPoolRange,
-    formatSubnetRange,
+    subnetParts,
     isIntIn,
     isIpv4,
     isNetmask
@@ -74,6 +75,7 @@
       (!isIntIn(toOctet, 0, 255) || (poolCheck && !poolCheck.ok && poolCheck.error.startsWith('To')))
     )
   );
+  const subnet = $derived(subnetParts(cfg.ipaddr, cfg.netmask));
   const poolText = $derived(
     poolCheck
       ? poolCheck.ok
@@ -108,22 +110,18 @@
           />
         </div>
         <div class="ctl">
-          <div class="ro-box">
-            <div class="ro-row">
-              <span class="ro-tag">{tr('common.subnet', 'Subnet')}</span>
-              <span class="ro-val mono">{formatSubnetRange(cfg.ipaddr, cfg.netmask)}</span>
-            </div>
-            <div class="ro-row">
-              <span class="ro-tag">{tr('common.dhcpPool', 'DHCP pool')}</span>
-              {#if !cfg.dhcp}
-                <span class="ro-sub">{tr('lanIpTab.disabledDhcpv4Ipv6RaDhcpv6', 'Disabled (DHCPv4 & IPv6 RA/DHCPv6)')}</span>
-              {:else if poolCheck && !poolCheck.ok}
-                <span class="ro-val ro-err">{tr('lanIpTab.invalidRange', 'Invalid range')}</span>
-              {:else}
-                <span class="ro-val mono">{poolText || '—'}</span>
-              {/if}
-            </div>
-          </div>
+          <Facts>
+            <dt>{tr('common.subnet', 'Subnet')}</dt>
+            <dd>{subnet.net || '—'}{#if subnet.range}<small>{subnet.range}</small>{/if}</dd>
+            <dt>{tr('common.dhcpPool', 'DHCP pool')}</dt>
+            {#if !cfg.dhcp}
+              <dd class="quiet">{tr('lanIpTab.disabledDhcpv4Ipv6RaDhcpv6', 'Disabled (DHCPv4 & IPv6 RA/DHCPv6)')}</dd>
+            {:else if poolCheck && !poolCheck.ok}
+              <dd class="bad">{tr('lanIpTab.invalidRange', 'Invalid range')}</dd>
+            {:else}
+              <dd>{poolText || '—'}</dd>
+            {/if}
+          </Facts>
         </div>
       </div>
     {/if}

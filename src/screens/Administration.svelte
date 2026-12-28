@@ -297,7 +297,6 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
     <p>{tr('administration.hostnameClockNtpPasswordSsh', 'Hostname, clock & NTP, password, SSH keys, HTTPS access, LEDs, and power.')}</p>
   </div>

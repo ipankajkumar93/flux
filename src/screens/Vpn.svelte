@@ -238,7 +238,6 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
     <p>{tr('vpn.hostAWireguardServerWith', 'Host a WireGuard server with QR code sharing, connect out to a VPN provider, or route specific devices.')}</p>
   </div>

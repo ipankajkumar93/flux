@@ -126,7 +126,6 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
     <p>
       {tr('accessPoint.runThisRouterAsYour', 'Run this router as your primary router, a wired Ethernet Access Point ("Dumb AP"), or a wireless bridge/extender.')}

@@ -88,22 +88,19 @@
     <div class="half-flags">
       <div class="half-flags-h">
         <span class="statechip st-ok">{tr('overviewSecurityHealth.fw4Active', 'fw4 active')}</span>
-        {#if !flagSummary.restrictedDevices}<span class="half-k">{tr('overviewSecurityHealth.noDeviceLimits', 'No device limits')}</span>{/if}
       </div>
-      {#if flagSummary.restrictedDevices}
-        <div class="flag-grid">
-          <span class="flag crit" class:zero={!flagSummary.blocked}>
-            <b class="mono">{flagSummary.blocked}</b>{tr('overviewSecurityHealth.blocked', 'Blocked')}
-          </span>
-          <span class="flag crit" class:zero={!flagSummary.paused}><b class="mono">{flagSummary.paused}</b>{tr('common.paused', 'Paused')}</span>
-          <span class="flag warn" class:zero={!flagSummary.scheduled}>
-            <b class="mono">{flagSummary.scheduled}</b>{tr('overviewSecurityHealth.parental', 'Parental')}
-          </span>
-          <span class="flag warn" class:zero={!flagSummary.limited}>
-            <b class="mono">{flagSummary.limited}</b>{tr('overviewSecurityHealth.limited', 'Limited')}
-          </span>
-        </div>
-      {/if}
+      <div class="flag-grid">
+        <span class="flag crit" class:zero={!flagSummary.blocked}>
+          <b class="mono">{flagSummary.blocked}</b>{tr('overviewSecurityHealth.blocked', 'Blocked')}
+        </span>
+        <span class="flag crit" class:zero={!flagSummary.paused}><b class="mono">{flagSummary.paused}</b>{tr('common.paused', 'Paused')}</span>
+        <span class="flag warn" class:zero={!flagSummary.scheduled}>
+          <b class="mono">{flagSummary.scheduled}</b>{tr('overviewSecurityHealth.parental', 'Parental')}
+        </span>
+        <span class="flag warn" class:zero={!flagSummary.limited}>
+          <b class="mono">{flagSummary.limited}</b>{tr('overviewSecurityHealth.limited', 'Limited')}
+        </span>
+      </div>
     </div>
   </div>
 
@@ -121,7 +118,7 @@
       aria-label={tr('overviewSecurityHealth.configHealth', 'Config Health: {healthSummaryLabel}', { healthSummaryLabel })}
     >
       {#if auditReport}
-        <span class="hl-row"><span>{tr('overviewSecurityHealth.routersScanned', 'Routers scanned')}</span><b class="mono">{auditScanned}</b></span>
+        <span class="hl-row"><span>{tr('overviewSecurityHealth.scanned', 'Scanned')}</span><b class="mono">{auditScanned}</b></span>
         <span class="hl-row" class:warn={auditFindings > 0}>
           <span>{tr('overviewSecurityHealth.findings', 'Findings')}</span><b class="mono">{auditFindings}</b>
         </span>

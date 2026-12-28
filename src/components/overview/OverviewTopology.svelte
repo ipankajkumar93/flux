@@ -259,7 +259,7 @@
         {/key}
       {/if}
     </svg>
-    <div class="legend">
+    <div class="legend u-justify-center">
       <span><i class="lg u-bg-accent"></i> {tr('overviewTopology.5Ghz', '5 GHz')}</span>
       <span><i class="lg u-bg-band-24"></i> {tr('overviewTopology.24Ghz', '2.4 GHz')}</span>
       <span><i class="lg u-bg-band-wired"></i> {tr('overviewTopology.wired', 'Wired')}</span>

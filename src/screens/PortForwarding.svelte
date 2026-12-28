@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Facts from '../components/Facts.svelte';
   import { tr } from '../lib/i18n';
   import { pageMeta } from '../lib/stores';
   import { onDestroy } from 'svelte';
@@ -156,7 +157,6 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
     <p>{tr('portForwarding.letPeopleOnTheInternet', 'Let people on the internet reach a game server, camera, or app in your home.')}</p>
   </div>
@@ -223,14 +223,12 @@
     pfPendingPayload = null;
   }}
 >
-  <div class="ro-box u-w-100p u-mb-10">
+  <Facts wide class="u-mb-10">
     {#each pfReviewDiffs as d (d.label)}
-      <div class="ro-row">
-        <span class="ro-tag">{d.label}</span>
-        <span class="ro-val mono">{d.before} → {d.after}</span>
-      </div>
+      <dt>{d.label}</dt>
+      <dd><span class="was">{d.before}</span> → {d.after}</dd>
     {/each}
-  </div>
+  </Facts>
   <p class="hint u-m-0">{tr('portForwarding.appliedWithA90Second', 'Applied with a 90-second auto-rollback timer so firewall mistakes revert safely.')}</p>
 </Modal>
 

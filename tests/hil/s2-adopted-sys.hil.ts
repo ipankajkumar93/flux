@@ -58,7 +58,7 @@ test('@adpsys WAN-ADP Adopted AP Internet: via LAN from the Gateway, Test intern
   } else {
     console.log('WAN-ADP FINDING: R2 (Wired AP) has its WAN interface enabled');
   }
-  const row = (tag: string) => main(page).locator('.ro-row').filter({ has: page.locator('.ro-tag', { hasText: new RegExp(`^${tag}$`) }) }).locator('.ro-val');
+  const row = (tag: string) => main(page).locator(`dt:text-is("${tag}") + dd`);
   await expect(row('Gateway'), 'Gateway = R2\'s default route').toHaveText(up.nexthop, { timeout: 30_000 });
   if (up.address) await expect(row('IP address')).toContainText(up.address);
 

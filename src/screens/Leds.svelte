@@ -214,7 +214,6 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
     <p>{tr('leds.controlRouterIndicatorLedsNight', 'Control router indicator LEDs, Night Mode, network activity triggers, and blink timers.')}</p>
   </div>

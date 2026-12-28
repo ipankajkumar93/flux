@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Facts from './Facts.svelte';
   import { tr } from '../lib/i18n';
   import { errorText } from '../lib/errors';
   import Modal from './Modal.svelte';
@@ -98,24 +99,16 @@
       {/if}
     </p>
 
-    <div class="ro-box">
-      <div class="ro-row">
-        <span class="ro-tag">{tr('segmentMigrationModal.switchVlan', 'Switch VLAN')}</span>
-        <span class="ro-val">{tr('segmentMigrationModal.creates', 'Creates')} <code>lan_vlan_1</code> {tr('segmentMigrationModal.vlan1KeepingPorts', '(VLAN 1) keeping ports')} <b>{inventory.mainLanPorts.join(', ') || tr('common.none', 'none')}</b> {tr('segmentMigrationModal.untagged', 'untagged')}</span>
-      </div>
-      <div class="ro-row">
-        <span class="ro-tag">{tr('segmentMigrationModal.lanDevice', 'LAN Device')}</span>
-        <span class="ro-val">{tr('segmentMigrationModal.switches', 'Switches')} <code>{inventory.mainLanIface}</code> {tr('common.to', 'to')} <code>{inventory.bridgeDevice}.1</code></span>
-      </div>
-      <div class="ro-row">
-        <span class="ro-tag">{tr('segmentMigrationModal.continuity', 'Continuity')}</span>
-        <span class="ro-val">{tr('segmentMigrationModal.wiFiAndWiredDevices', 'Wi-Fi and wired devices stay connected on your main network')}</span>
-      </div>
-      <div class="ro-row">
-        <span class="ro-tag">{tr('segmentMigrationModal.safety', 'Safety')}</span>
-        <span class="ro-val">{tr('segmentMigrationModal.60SecondAutoRollbackAutomatically', '60-second auto-rollback automatically reverts if contact is lost')}</span>
-      </div>
-    </div>
+    <Facts>
+      <dt>{tr('segmentMigrationModal.switchVlan', 'Switch VLAN')}</dt>
+      <dd class="quiet">{tr('segmentMigrationModal.creates', 'Creates')} <code>lan_vlan_1</code> {tr('segmentMigrationModal.vlan1KeepingPorts', '(VLAN 1) keeping ports')} <b>{inventory.mainLanPorts.join(', ') || tr('common.none', 'none')}</b> {tr('segmentMigrationModal.untagged', 'untagged')}</dd>
+      <dt>{tr('segmentMigrationModal.lanDevice', 'LAN Device')}</dt>
+      <dd class="quiet">{tr('segmentMigrationModal.switches', 'Switches')} <code>{inventory.mainLanIface}</code> {tr('common.to', 'to')} <code>{inventory.bridgeDevice}.1</code></dd>
+      <dt>{tr('segmentMigrationModal.continuity', 'Continuity')}</dt>
+      <dd class="quiet">{tr('segmentMigrationModal.wiFiAndWiredDevices', 'Wi-Fi and wired devices stay connected on your main network')}</dd>
+      <dt>{tr('segmentMigrationModal.safety', 'Safety')}</dt>
+      <dd class="quiet">{tr('segmentMigrationModal.60SecondAutoRollbackAutomatically', '60-second auto-rollback automatically reverts if contact is lost')}</dd>
+    </Facts>
 
     <button type="button" class="link-btn" onclick={() => showTech = !showTech}>
       {tr('segmentMigrationModal.technicalDetailsPlannedChange', '{v} Technical Details ({count} planned change{v2})', { v: showTech ? 'Hide' : 'Show', count: previewLines.length, v2: previewLines.length === 1 ? '' : 's' })}

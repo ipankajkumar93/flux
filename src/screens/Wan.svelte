@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Facts from '../components/Facts.svelte';
   import { tr } from '../lib/i18n';
   import { POLL_MS, PROBE_HOST } from '../lib/defaults';
   import { pageMeta } from '../lib/stores';
@@ -171,7 +172,6 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
     <p>{tr('wan.howTheRouterConnectsTo', 'How the router connects to your internet provider.')}</p>
   </div>
@@ -246,13 +246,11 @@
     reviewOpen = false;
   }}
 >
-  <div class="ro-box u-w-100p u-mb-10">
+  <Facts wide class="u-mb-10">
     {#each reviewRows as d (d.label)}
-      <div class="ro-row">
-        <span class="ro-tag">{d.label}</span><span class="ro-val mono">{d.before} → {d.after}</span>
-      </div>
+      <dt>{d.label}</dt><dd><span class="was">{d.before}</span> → {d.after}</dd>
     {/each}
-  </div>
+  </Facts>
   {#if reviewWarning}<Notice>{reviewWarning}</Notice>{/if}
   <p class="hint u-m-0">
     {tr('wan.theInternetConnectionRestartsIf', 'The internet connection restarts. If the router becomes unreachable, it restores the previous settings automatically.')}

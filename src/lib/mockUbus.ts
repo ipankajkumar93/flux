@@ -326,6 +326,22 @@ if (MOCK_START_ROLE === 'monitor' && new URLSearchParams(location.search).get('d
   MOCK_UCI.dhcp.lan = { ...MOCK_UCI.dhcp.lan, ignore: '1' };
 }
 
+// Demo only: ?wifi=factory is Wi-Fi as OpenWrt first writes it (off, open, no country); ?wifi=off is set up but off.
+const MOCK_START_WIFI = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('wifi') : null;
+if (MOCK_UCI.wireless && (MOCK_START_WIFI === 'factory' || MOCK_START_WIFI === 'off')) {
+  for (const [id, s] of Object.entries(MOCK_UCI.wireless)) {
+    if (id.startsWith('flux_bh')) delete MOCK_UCI.wireless[id];
+    else if (s['.type'] === 'wifi-iface') {
+      s.disabled = '1';
+      if (MOCK_START_WIFI === 'factory') {
+        s.ssid = 'OpenWrt';
+        s.encryption = s.device === 'radio2' ? 'owe' : 'none';
+        delete s.key;
+      }
+    } else if (MOCK_START_WIFI === 'factory') delete s.country;
+  }
+}
+
 function currentMockSsids(): JoinV3Ssid[] {
   const w = withoutRouterLinks(MOCK_UCI.wireless ?? {});
   const devBand: Record<string, string> = {};

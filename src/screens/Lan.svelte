@@ -258,7 +258,6 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
     <p>{tr('lan.yourHomeNetworkIpRange', 'Your home network IP range, active DHCP leases, local DNS names, VLANs, and routes.')}</p>
   </div>

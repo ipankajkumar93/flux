@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Facts from '../Facts.svelte';
   import { tr } from '../../lib/i18n';
   // Join modal, first step: Adopt or Monitor, clock/country sync and the router password.
   import PasswordInput from '../PasswordInput.svelte';
@@ -22,20 +23,12 @@
 </script>
 
 <p class="u-m-0-0-12">{tr('beaconsJoinChoose.chooseHowThisRouterShould', 'Choose how this router should join')} <b>{joinPreview?.mesh_id || tr('beaconsJoinChoose.mesh', 'mesh')}</b>:</p>
-<div class="ro-box u-w-100p u-mb-12">
-  <div class="ro-row">
-    <span class="ro-tag">{tr('common.adopt', 'Adopt')}</span>
-    <span class="ro-sub">
-      {tr('beaconsJoinChoose.syncsGatewaySMainWi', 'Syncs Gateway’s {v} Main Wi-Fi SSID(s), country, timezone, NTP, and 802.11r roaming into Wired Access Point mode.', { v: joinPreview?.ssids_count || 1 })}
-    </span>
-  </div>
-  <div class="ro-row">
-    <span class="ro-tag">{tr('common.monitor', 'Monitor')}</span>
-    <span class="ro-sub">
-      {tr('beaconsJoinChoose.addsThisRouterAsA', 'Adds this router as a Monitored AP without changing its routing, Wi-Fi SSIDs, or firewall settings.')}
-    </span>
-  </div>
-</div>
+<Facts wide class="u-mb-12">
+  <dt>{tr('common.adopt', 'Adopt')}</dt>
+  <dd class="quiet">{tr('beaconsJoinChoose.syncsGatewaySMainWi', 'Syncs Gateway’s {v} Main Wi-Fi SSID(s), country, timezone, NTP, and 802.11r roaming into Wired Access Point mode.', { v: joinPreview?.ssids_count || 1 })}</dd>
+  <dt>{tr('common.monitor', 'Monitor')}</dt>
+  <dd class="quiet">{tr('beaconsJoinChoose.addsThisRouterAsA', 'Adds this router as a Monitored AP without changing its routing, Wi-Fi SSIDs, or firewall settings.')}</dd>
+</Facts>
 <label
   class="u-flex u-items-flex-start u-gap-9 u-fs-13 u-c-ink-dim u-cursor-pointer u-mb-10"
 >

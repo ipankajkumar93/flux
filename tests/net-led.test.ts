@@ -244,8 +244,8 @@ test('packaged, started at boot, carried over a firmware upgrade, cleaned up, wi
   assert.match(read('openwrt/files/etc/init.d/flux-netled'), /START=97/); // after OpenWrt's own LED service (96)
 });
 
-test('toasts sit at the bottom right, above bars with buttons', () => {
+test('toasts sit at the top right; the back-to-top button makes way for the bar with buttons', () => {
   const css = read('src/app.css');
-  assert.match(css, /\.toasts\{position:fixed;bottom:22px;right:22px/);
-  assert.match(css, /body:has\(\.unsaved-bar[^)]*\) \.toasts\{bottom:/);
+  assert.match(css, /\.toasts\{position:fixed;top:72px;right:22px/);
+  assert.match(css, /body:has\(\.unsaved-bar[^)]*\) \.to-top\{bottom:/);
 });

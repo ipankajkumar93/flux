@@ -73,6 +73,8 @@
   .am-scroll {
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
+    /* The fixed first column has a solid background: clip it to the card's rounded corners. */
+    border-radius: 0 0 calc(var(--radius) - 1px) calc(var(--radius) - 1px);
   }
   .am-grid {
     width: 100%;
@@ -110,7 +112,8 @@
   .am-grid thead th:first-child {
     background: var(--panel-2);
   }
-  .am-sel th,
+  /* The chosen zone: the whole row, its fixed first cell included. */
+  .am-grid .am-sel th:first-child,
   .am-sel td {
     background: color-mix(in srgb, var(--accent) 7%, var(--panel));
   }

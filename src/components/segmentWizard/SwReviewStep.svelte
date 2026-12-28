@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Facts from '../Facts.svelte';
   import { tr } from '../../lib/i18n';
   // Segment wizard step 3: who loses the Main LAN, summary, errors/warnings, optional staged UCI diff.
   import Icon from '../Icon.svelte';
@@ -51,14 +52,12 @@
         {form.internetAccess ? tr('swReviewStep.internetAllowed', 'Internet Allowed') : tr('swReviewStep.localOnly', 'Local Only')}
       </span>
     </div>
-    <div class="ro-box">
+    <Facts wide>
       {#each rows as r (r.tag)}
-        <div class="ro-row">
-          <span class="ro-tag">{r.tag}</span>
-          <span class="ro-val" class:mono={r.mono}>{r.value}</span>
-        </div>
+        <dt>{r.tag}</dt>
+        <dd>{r.value}</dd>
       {/each}
-    </div>
+    </Facts>
   </div>
 
   {#if validation.errors.length}

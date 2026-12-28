@@ -108,7 +108,6 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
     <p>{tr('diagnostics.testInternetReachabilityTraceNetwork', 'Test internet reachability, trace network hops, and check DNS resolution directly from your router.')}</p>
   </div>

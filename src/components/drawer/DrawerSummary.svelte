@@ -5,6 +5,7 @@
   import { apRoleClass, type FleetBeaconNode, type FleetDeviceRow } from '../../lib/fleet';
   import type { DeviceLimits } from '../../lib/fleetControls';
   import { bandClass, bandName } from '../../lib/net';
+  import Facts from '../Facts.svelte';
   import Icon from '../Icon.svelte';
 
   interface Props {
@@ -40,51 +41,45 @@
   </span>
 </div>
 
-<div>
-  <div class="kv">
-    <span class="l">{tr('common.apNode', 'AP / Node')}</span><span class="r"><span class={apClass}>{row.apName || tr('common.gateway', 'Gateway')}</span></span>
-  </div>
-  <div class="kv"><span class="l">{tr('common.ipAddress', 'IP address')}</span><span class="r">{row.ip || '—'}</span></div>
-  <div class="kv">
-    <span class="l">{tr('common.connection', 'Connection')}</span><span class="r">
-      <span class="bandchip {bandClass[row.band]}">{bandName[row.band]}</span>
-    </span>
-  </div>
+<Facts wide class="u-mt-14 u-mb-14">
+  <dt>{tr('common.apNode', 'AP / Node')}</dt>
+  <dd><span class={apClass}>{row.apName || tr('common.gateway', 'Gateway')}</span></dd>
+  <dt>{tr('common.ipAddress', 'IP address')}</dt>
+  <dd>{row.ip || '—'}</dd>
+  <dt>{tr('common.connection', 'Connection')}</dt>
+  <dd><span class="bandchip {bandClass[row.band]}">{bandName[row.band]}</span></dd>
   {#if row.signalDbm != null}
-    <div class="kv"><span class="l">{tr('drawerSummary.signalStrength', 'Signal strength')}</span><span class="r">{tr('drawerSummary.dbm', '{signalDbm} dBm', { signalDbm: row.signalDbm })}</span></div>
+    <dt>{tr('drawerSummary.signalStrength', 'Signal strength')}</dt>
+    <dd>{tr('drawerSummary.dbm', '{signalDbm} dBm', { signalDbm: row.signalDbm })}</dd>
   {/if}
   {#if row.ifname}
-    <div class="kv"><span class="l">{tr('drawerSummary.wiFiRadioIface', 'Wi-Fi radio iface')}</span><span class="r">{row.ifname}</span></div>
+    <dt>{tr('drawerSummary.wiFiRadioIface', 'Wi-Fi radio iface')}</dt>
+    <dd>{row.ifname}</dd>
   {/if}
   {#if row.portLabel}
-    <div class="kv"><span class="l">{tr('drawerSummary.switchPort', 'Switch port')}</span><span class="r mono">{row.portLabel}</span></div>
+    <dt>{tr('drawerSummary.switchPort', 'Switch port')}</dt>
+    <dd>{row.portLabel}</dd>
   {/if}
   {#if row.vlanId && row.vlanId !== '—'}
-    <div class="kv"><span class="l">VLAN</span><span class="r mono">{row.vlanId}</span></div>
+    <dt>VLAN</dt>
+    <dd>{row.vlanId}</dd>
   {/if}
-  <div class="kv"><span class="l">{tr('common.staticIp', 'Static IP')}</span><span class="r">{row.reservedIp || tr('drawerSummary.dynamicDhcp', 'Dynamic (DHCP)')}</span></div>
+  <dt>{tr('common.staticIp', 'Static IP')}</dt>
+  <dd>{row.reservedIp || tr('drawerSummary.dynamicDhcp', 'Dynamic (DHCP)')}</dd>
   {#if limits.blocked}
-    <div class="kv">
-      <span class="l">{tr('drawerSummary.internetAccess', 'Internet access')}</span><span class="r"><span class="statechip st-paused">{tr('drawerSummary.blocked', 'Blocked')}</span></span>
-    </div>
+    <dt>{tr('drawerSummary.internetAccess', 'Internet access')}</dt>
+    <dd><span class="statechip st-paused">{tr('drawerSummary.blocked', 'Blocked')}</span></dd>
   {/if}
   {#if bwRule?.enabled && (bwRule.downMbps || bwRule.upMbps)}
-    <div class="kv">
-      <span class="l">{tr('common.bandwidthLimit', 'Bandwidth limit')}</span><span class="r mono">
-        {bwRule.downMbps ? `↓ ${bwRule.downMbps} Mbps` : '↓ ∞'} · {bwRule.upMbps ? `↑ ${bwRule.upMbps} Mbps` : '↑ ∞'}
-      </span>
-    </div>
+    <dt>{tr('common.bandwidthLimit', 'Bandwidth limit')}</dt>
+    <dd>{bwRule.downMbps ? `↓ ${bwRule.downMbps} Mbps` : '↓ ∞'} · {bwRule.upMbps ? `↑ ${bwRule.upMbps} Mbps` : '↑ ∞'}</dd>
   {/if}
   {#if pRule?.paused}
-    <div class="kv">
-      <span class="l">{tr('drawerSummary.internetStatus', 'Internet status')}</span><span class="r"><span class="statechip st-paused">{tr('common.paused', 'Paused')}</span></span>
-    </div>
+    <dt>{tr('drawerSummary.internetStatus', 'Internet status')}</dt>
+    <dd><span class="statechip st-paused">{tr('common.paused', 'Paused')}</span></dd>
   {/if}
   {#if pRule?.scheduled}
-    <div class="kv">
-      <span class="l">{tr('common.parentalSchedule', 'Parental schedule')}</span><span class="r">
-        <span class="statechip st-sched">{pRule.from}–{pRule.to}</span>
-      </span>
-    </div>
+    <dt>{tr('common.parentalSchedule', 'Parental schedule')}</dt>
+    <dd><span class="statechip st-sched">{pRule.from}–{pRule.to}</span></dd>
   {/if}
-</div>
+</Facts>

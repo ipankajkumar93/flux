@@ -109,7 +109,7 @@
 </script>
 
 <div class="page-head">
-  <div><div class="breadcrumb">{$pageMeta.crumb}</div><h1>{$pageMeta.title}</h1><p>{tr('usageHistory.howMuchDataYourInternet', 'How much data your internet and your devices have used over time.')}</p></div>
+  <div><h1>{$pageMeta.title}</h1><p>{tr('usageHistory.howMuchDataYourInternet', 'How much data your internet and your devices have used over time.')}</p></div>
   {#if vnstat?.installed && series.length}
     <button class="btn" onclick={exportCsv}>{tr('common.exportCsv', 'Export CSV')}</button>
   {/if}

@@ -20,7 +20,11 @@ export const SPLIT_PARTS: Record<string, string[]> = {
     'src/lib/beaconsLive.ts'
   ],
   'src/screens/NetworkMap.svelte': ['src/components/overview', 'src/lib/overview.ts', 'src/lib/overviewLoad.ts'],
-  'src/components/overview/OverviewDetail.svelte': ['src/components/overview/OverviewDetailBeacon.svelte', 'src/lib/overview.ts'],
+  'src/components/overview/OverviewDetail.svelte': [
+    'src/components/overview/OverviewDetailBeacon.svelte',
+    'src/components/overview/OverviewDetailRouter.svelte',
+    'src/lib/overview.ts'
+  ],
   'src/screens/Wireless.svelte': ['src/components/wireless', 'src/lib/wirelessView.ts', 'src/lib/wirelessRun.ts'],
   'src/screens/Lan.svelte': ['src/components/lan', 'src/lib/lanView.ts', 'src/lib/lanRun.ts'],
   'src/screens/Devices.svelte': [

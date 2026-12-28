@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Facts from '../Facts.svelte';
   import { tabStrip } from '../../lib/tabStrip';
   import { tr } from '../../lib/i18n';
   // Beacon radio panel → this band's SSIDs: the add form (Monitored AP) and each SSID's name, security and network.
@@ -234,14 +235,12 @@
   <div class="form-row">
     <div class="lbl">{tr('apBandSsids.syncedWiFiNetworks', 'Synced Wi-Fi Networks')}<small>{tr('common.managedByGateway', 'Managed by Gateway')}</small></div>
     <div class="ctl u-w-100p">
-      <div class="ro-box u-w-100p">
+      <Facts wide>
         {#each rr.ssids as x, xi (xi)}
-          <div class="ro-row">
-            <span class="ro-tag">{x.ssid || 'SSID'}</span>
-            <span class="ro-val mono">{x.encryption}{x.disabled ? tr('apBandSsids.off', ' · off') : ''}</span>
-          </div>
+          <dt>{x.ssid || 'SSID'}</dt>
+          <dd>{x.encryption}{x.disabled ? tr('apBandSsids.off', ' · off') : ''}</dd>
         {/each}
-      </div>
+      </Facts>
     </div>
   </div>
 {/if}

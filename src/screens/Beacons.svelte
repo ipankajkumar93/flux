@@ -216,7 +216,6 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
     <p>{tr('beacons.centralizedManagementAdoptionAndHealth', 'Centralized management, adoption, and health monitoring for all access points across your network.')}</p>
   </div>

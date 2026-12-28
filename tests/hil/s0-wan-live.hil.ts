@@ -43,7 +43,7 @@ test(`@mutate @n4 ${rowId('N4')} WAN live panel: Test internet, Reconnect, Look 
     await look.click();
     const routerIp = sh(GW, 'uclient-fetch -q -T 10 -O- "https://api.ipify.org" 2>/dev/null; true').trim();
     expect(routerIp, 'router got its public address').toMatch(/^[0-9a-f.:]+$/i);
-    await expect(main(page).locator('.ro-val.mono').filter({ hasText: routerIp }), 'UI shows the same public IP').toBeVisible({ timeout: 20_000 });
+    await expect(main(page).locator('dt:text-is("Public IP") + dd').filter({ hasText: routerIp }), 'UI shows the same public IP').toBeVisible({ timeout: 20_000 });
     console.log('N4: Look up matched the router-side address');
   } else {
     console.log('N4: Look up not offered (public IP already known)');
@@ -77,7 +77,7 @@ test(`@n4 ${rowId('N4')} AP Internet via LAN: gateway = R2's route, no Reconnect
   await expect(main(page)).toContainText('The WAN port is turned off on this router.');
   await expect(main(page)).toContainText(`It works as an access point and gets its internet through the LAN from ${GW}.`);
   await expect(main(page).getByRole('button', { name: 'Reconnect', exact: true }), 'no Reconnect on an AP').toHaveCount(0);
-  const row = (tag: string) => main(page).locator('.ro-row').filter({ has: page.locator('.ro-tag', { hasText: new RegExp(`^${tag}$`) }) }).locator('.ro-val');
+  const row = (tag: string) => main(page).locator(`dt:text-is("${tag}") + dd`);
   await expect(row('Gateway'), 'Gateway = R2\'s default route').toHaveText(up.nexthop, { timeout: 30_000 });
   if (up.address) await expect(row('IP address')).toContainText(up.address);
 

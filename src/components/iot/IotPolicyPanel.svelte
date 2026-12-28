@@ -1,9 +1,10 @@
 <script lang="ts">
+  import Facts from '../Facts.svelte';
   import { tr } from '../../lib/i18n';
   // IoT firewall choices (LAN → IoT, internet), the read-only address/DHCP box and advanced details.
   import type { IotPolicy } from '../../lib/iot';
   import { session } from '../../lib/stores';
-  import { formatDhcpPoolRange, formatSubnetRange, maskToPrefix } from '../../lib/validate';
+  import { formatDhcpPoolRange, subnetParts, maskToPrefix } from '../../lib/validate';
   import Help from '../Help.svelte';
 
   interface Props {
@@ -13,6 +14,7 @@
     onApply: () => void;
   }
   let { policy = $bindable(), dirty, busy, onApply }: Props = $props();
+  const subnet = $derived(subnetParts(policy.subnetIp, policy.netmask));
 </script>
 
 <div class="panel u-max-w-720 u-mt-18">
@@ -82,26 +84,18 @@
     <span class="sub mono">{policy.zoneName || tr('iotPolicyPanel.iot', 'iot')}</span>
   </div>
   <div class="panel-b">
-    <div class="ro-box u-w-100p">
-      <div class="ro-row">
-        <span class="ro-tag">{tr('common.routerAddress', 'Router address')}</span>
-        <span class="ro-val mono">{policy.subnetIp ? `${policy.subnetIp}/${maskToPrefix(policy.netmask)}` : '—'}</span>
-      </div>
-      <div class="ro-row">
-        <span class="ro-tag">{tr('common.subnet', 'Subnet')}</span>
-        <span class="ro-val mono">{formatSubnetRange(policy.subnetIp, policy.netmask) || '—'}</span>
-      </div>
-      <div class="ro-row">
-        <span class="ro-tag">{tr('common.dhcpPool', 'DHCP pool')}</span>
+    <Facts>
+      <dt>{tr('common.routerAddress', 'Router address')}</dt>
+      <dd>{policy.subnetIp ? `${policy.subnetIp}/${maskToPrefix(policy.netmask)}` : '—'}</dd>
+      <dt>{tr('common.subnet', 'Subnet')}</dt>
+      <dd>{subnet.net || '—'}{#if subnet.range}<small>{subnet.range}</small>{/if}</dd>
+      <dt>{tr('common.dhcpPool', 'DHCP pool')}</dt>
         {#if policy.dhcpDisabled}
-          <span class="ro-sub">{tr('common.disabled', 'Disabled')}</span>
+          <dd class="quiet">{tr('common.disabled', 'Disabled')}</dd>
         {:else}
-          <span class="ro-val mono">
-            {formatDhcpPoolRange(policy.subnetIp, policy.netmask, policy.dhcpStart, policy.dhcpLimit) || '—'}
-          </span>
+          <dd>{formatDhcpPoolRange(policy.subnetIp, policy.netmask, policy.dhcpStart, policy.dhcpLimit) || '—'}</dd>
         {/if}
-      </div>
-    </div>
+    </Facts>
   </div>
 </div>
 

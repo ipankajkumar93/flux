@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Facts from '../components/Facts.svelte';
   import { tr } from '../lib/i18n';
   import { copyText } from '../lib/clipboard';
   import { EXAMPLE } from '../lib/defaults';
@@ -74,7 +75,6 @@
 </script>
 
 <div class="page-head"><div>
-  <div class="breadcrumb">{$pageMeta.crumb}</div>
   <h1>{$pageMeta.title}</h1>
   <p>{tr('tailscale.aPrivateMeshVpnReach', 'A private mesh VPN. Reach your home devices from anywhere with no port forwarding.')}</p>
 </div></div>
@@ -90,10 +90,10 @@
       <div class="u-fs-15 u-fw-700 u-flex u-items-center u-gap-10 u-flex-wrap">
         {tr('tailscale.tailscale', 'Tailscale')} <span class="statechip {stateClass[st.state]}">{stateLabel[st.state]}</span>
       </div>
-      <div class="ro-box u-mt-10">
-        <div class="ro-row"><span class="ro-tag">{tr('tailscale.tailscaleIp', 'Tailscale IP')}</span><span class="ro-val mono">{st.selfIp || '—'}</span></div>
-        <div class="ro-row"><span class="ro-tag">{tr('tailscale.tailnet', 'Tailnet')}</span><span class="ro-val mono">{st.tailnet || '—'}</span></div>
-      </div>
+      <Facts class="u-mt-10">
+        <dt>{tr('tailscale.tailscaleIp', 'Tailscale IP')}</dt><dd>{st.selfIp || '—'}</dd>
+        <dt>{tr('tailscale.tailnet', 'Tailnet')}</dt><dd>{st.tailnet || '—'}</dd>
+      </Facts>
     </div>
     {#if !$session.readOnly}
       {#if st.state === 'running'}

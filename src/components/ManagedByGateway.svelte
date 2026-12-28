@@ -16,7 +16,7 @@
 </script>
 
 {#if head}
-  <div class="page-head"><div><div class="breadcrumb">{$pageMeta.crumb}</div><h1>{$pageMeta.title}</h1></div></div>
+  <div class="page-head"><div><h1>{$pageMeta.title}</h1></div></div>
 {/if}
 <div class="panel u-max-w-720">
   <div class="panel-b">

@@ -60,7 +60,7 @@
   }));
 </script>
 
-<div class="page-head"><div><div class="breadcrumb">{$pageMeta.crumb}</div><h1>{$pageMeta.title}</h1><p>{tr('ipv6.theNewerInternetAddressingAlongside', 'The newer internet addressing, alongside IPv4.')}</p></div></div>
+<div class="page-head"><div><h1>{$pageMeta.title}</h1><p>{tr('ipv6.theNewerInternetAddressingAlongside', 'The newer internet addressing, alongside IPv4.')}</p></div></div>
 
 {#if loading}
   <div class="panel"><div class="panel-b u-c-muted u-text-center u-p-44">{tr('common.readingConfiguration', 'Reading configuration…')}</div></div>

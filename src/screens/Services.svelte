@@ -116,7 +116,6 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
     <p>{tr('services.startStopOrAutoStart', 'Start, stop, or auto-start router services and manage scheduled tasks.')}</p>
   </div>

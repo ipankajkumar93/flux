@@ -7,7 +7,6 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
     <p>{tr('steering.lead', 'How this router shares network work between its CPU cores.')}</p>
   </div>

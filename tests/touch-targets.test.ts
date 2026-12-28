@@ -81,12 +81,31 @@ test('U-X3a: every control with an ::after hit area stays its containing block',
 
 test('read-only row inline action (Public IP "Look up"): compact, centred, 24 px with 44 px touch hit area', () => {
   const css = readFileSync(new URL('../src/app.css', import.meta.url), 'utf8');
-  assert.match(css, /\.ro-row:has\(> \.ro-val > \.btn\)\{align-items:center\}/);
-  assert.match(css, /\.ro-val > \.btn\{height:24px;min-width:0;[^}]*font-size:12px/);
-  assert.match(css, /,\.ro-val > \.btn::after\{/, 'shares the ::after hit-area rule');
-  assert.match(css, /@media \(pointer:coarse\)\{\s*[^{]*\.ro-val > \.btn\{--hit:44px\}/);
+  assert.match(css, /\.btn\.fact-btn\{height:24px;min-width:0;[^}]*font-size:12px/);
+  assert.match(css, /,\.fact-btn::after\{/, 'shares the ::after hit-area rule');
+  assert.match(css, /@media \(pointer:coarse\)\{\s*[^{]*\.fact-btn\{--hit:44px\}/);
   for (const f of ['src/components/wan/WanLiveStatus.svelte', 'src/components/overview/OverviewDetail.svelte']) {
     const src = readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
-    assert.match(src, /<span class="ro-val">\s*<button\s+class="btn sm"[^>]*onclick=\{lookupPublicIp\}/, f);
+    assert.match(src, /<button\s+class="btn sm fact-btn"[^>]*onclick=\{lookupPublicIp\}/, f);
   }
+});
+
+test('read-only details use Facts.svelte: the old grey box with tag pills is gone', () => {
+  const root = new URL('../src/', import.meta.url);
+  const old = (readdirSync(root, { recursive: true }) as string[])
+    .filter((f) => /\.(svelte|css|ts)$/.test(f))
+    .filter((f) => /[\s".]ro-(box|row|tag|val|sub|err)\b/.test(readFileSync(new URL(f, root), 'utf8')));
+  assert.deepEqual(old, []);
+});
+
+test('pages start with their title: no menu name line above it, add-on pages included', () => {
+  const old = ['../src/', '../public/plugins/'].flatMap((dir) => {
+    const root = new URL(dir, import.meta.url);
+    return (readdirSync(root, { recursive: true }) as string[])
+      .filter((f) => /\.(svelte|js)$/.test(f))
+      .filter((f) => /breadcrumb/.test(readFileSync(new URL(f, root), 'utf8')));
+  });
+  assert.deepEqual(old, []);
+  const css = readFileSync(new URL('../src/app.css', import.meta.url), 'utf8');
+  assert.match(css, /\.page-head \.breadcrumb\{display:none\}/, 'older add-ons');
 });

@@ -329,7 +329,7 @@ export default {
     };
 
     const notInstalled = () => `
-      <div class="page-head"><div><div class="breadcrumb">Wi-Fi &amp; Mesh</div><h1>Mesh Wi-Fi</h1>
+      <div class="page-head"><div><h1>Mesh Wi-Fi</h1>
         <p>Blanket your home in one Wi-Fi name, with devices roaming smoothly between routers.</p></div></div>
       <div class="panel" style="max-width:${CARD_W}"><div class="panel-b">
         <p style="margin:0 0 6px"><b>Mesh isn't set up on this router yet.</b></p>
@@ -339,7 +339,7 @@ export default {
       </div></div>`;
 
     const loading = (msg) => `
-      <div class="page-head"><div><div class="breadcrumb">Wi-Fi &amp; Mesh</div><h1>Mesh Wi-Fi</h1>
+      <div class="page-head"><div><h1>Mesh Wi-Fi</h1>
         <p>Blanket your home in one Wi-Fi name, with devices roaming smoothly between routers.</p></div></div>
       <div class="panel" style="max-width:${CARD_W}"><div class="panel-b" style="color:var(--muted);text-align:center;padding:44px">${esc(msg)}</div></div>`;
 
@@ -549,7 +549,7 @@ export default {
         @container (max-width:460px){.mx-ctl{grid-template-columns:minmax(0,1fr)}.mx-ctl.mx-ctl-notoggle{padding-left:0}}
         @media (max-width:480px){.mx-knob .seg-inline button{padding:7px 9px;font-size:13px}}
       </style>
-      <div class="page-head"><div><div class="breadcrumb">Wi-Fi &amp; Mesh</div><h1>Mesh Wi-Fi</h1>
+      <div class="page-head"><div><h1>Mesh Wi-Fi</h1>
         <p>Blanket your home in one Wi-Fi name, with devices roaming smoothly between routers.</p></div></div>
 
       <div class="tiles" style="grid-template-columns:repeat(3,1fr);max-width:${CARD_W};margin:0 auto 18px">

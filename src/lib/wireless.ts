@@ -571,6 +571,16 @@ export async function stagePrimarySsidAcrossRadios(
   }
 }
 
+/** Stages these radios and their main network on, without applying. On = no `disabled` option, as LuCI does (HW-28). */
+export async function stageRadiosOn(radios: Pick<WifiRadio, 'id' | 'ssids'>[], client: UbusClient = defaultUbusClient): Promise<void> {
+  const fresh = await getUciConfig('wireless', client);
+  for (const r of radios) {
+    for (const id of [r.id, r.ssids[0]?.ifaceId]) {
+      if (id && fresh[id]?.disabled !== undefined) await client.uciDelete('wireless', id, 'disabled');
+    }
+  }
+}
+
 async function makeWifinetAllocator(client: UbusClient = defaultUbusClient): Promise<() => string> {
   const existingCfg = await getUciConfig('wireless', client).catch(() => ({}));
   const taken = new Set(Object.keys(existingCfg));

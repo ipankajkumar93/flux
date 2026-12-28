@@ -283,7 +283,6 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
     <p>{tr('trafficMonitor.liveSpeedOfEachNetwork', 'Live speed of each network interface, updated every second. Point at or tap the chart for exact readings.')}</p>
   </div>

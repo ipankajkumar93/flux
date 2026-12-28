@@ -153,7 +153,6 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
     <p>
       {tr('iotNetwork.dedicated24GhzNetwork', 'Dedicated 2.4 GHz network for smart plugs, cameras, and sensors — isolated from your router admin and personal devices.')}

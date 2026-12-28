@@ -122,7 +122,6 @@
 
 <div class="page-head">
   <div>
-    <div class="breadcrumb">{$pageMeta.crumb}</div>
     <h1>{$pageMeta.title}</h1>
     <p>{tr('software.installRouterFeaturesManagePackages', 'Install router features, manage packages, and update Flux.')}</p>
   </div>

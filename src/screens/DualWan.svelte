@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Facts from '../components/Facts.svelte';
   import { tr } from '../lib/i18n';
   import NotInstalled from '../components/NotInstalled.svelte';
   import { pageMeta } from '../lib/stores';
@@ -60,7 +61,7 @@
   }));
 </script>
 
-<div class="page-head"><div><div class="breadcrumb">{$pageMeta.crumb}</div><h1>{$pageMeta.title}</h1><p>{tr('dualWan.useASecondInternetConnection', 'Use a second internet connection for automatic backup, or share the load across both.')}</p></div></div>
+<div class="page-head"><div><h1>{$pageMeta.title}</h1><p>{tr('dualWan.useASecondInternetConnection', 'Use a second internet connection for automatic backup, or share the load across both.')}</p></div></div>
 
 {#if loading}
   <div class="panel"><div class="panel-b u-c-muted u-text-center u-p-44">{tr('common.readingConfiguration', 'Reading configuration…')}</div></div>
@@ -78,11 +79,11 @@
     </div>
     <div class="panel-b">
       {#if data.mode !== 'off'}
-        <div class="ro-box u-mb-14">
-          <div class="ro-row"><span class="ro-tag">{data.mode === 'balance' ? tr('dualWan.uplinkA', 'Uplink A') : tr('dualWan.primary', 'Primary')}</span><span class="ro-val mono">{data.primary || '—'}</span></div>
-          <div class="ro-row"><span class="ro-tag">{data.mode === 'balance' ? tr('dualWan.uplinkB', 'Uplink B') : tr('dualWan.backup', 'Backup')}</span><span class="ro-val mono">{data.backup || '—'}</span></div>
-          <div class="ro-row"><span class="ro-tag">{tr('dualWan.healthCheck', 'Health check')}</span><span class="ro-sub">{tr('dualWan.pingsViaMwan3', 'Pings {v} via mwan3', { v: data.trackIps.split(/\s+/).filter(Boolean).join(' & ') })}</span></div>
-        </div>
+        <Facts class="u-mb-14">
+          <dt>{data.mode === 'balance' ? tr('dualWan.uplinkA', 'Uplink A') : tr('dualWan.primary', 'Primary')}</dt><dd>{data.primary || '—'}</dd>
+          <dt>{data.mode === 'balance' ? tr('dualWan.uplinkB', 'Uplink B') : tr('dualWan.backup', 'Backup')}</dt><dd>{data.backup || '—'}</dd>
+          <dt>{tr('dualWan.healthCheck', 'Health check')}</dt><dd class="quiet">{tr('dualWan.pingsViaMwan3', 'Pings {v} via mwan3', { v: data.trackIps.split(/\s+/).filter(Boolean).join(' & ') })}</dd>
+        </Facts>
       {/if}
       <div class="form-row"><div class="lbl">{tr('common.mode', 'Mode')}<Help text={tr('dualWan.failoverUseTheBackupOnly', 'Failover: use the backup only when the primary goes down. Load balance: use both at once, spreading connections across them. Off: single connection as normal.')} /></div>
         <div class="ctl"><select bind:value={data.mode}>

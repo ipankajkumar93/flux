@@ -65,7 +65,7 @@
   function bars(n: number) { return [1, 2, 3, 4].map((i) => i <= n); }
 </script>
 
-<div class="page-head"><div><div class="breadcrumb">{$pageMeta.crumb}</div><h1>{$pageMeta.title}</h1><p>{tr('extendWifi.connectThisRouterToA', 'Connect this router to a Wi-Fi network you already have, to extend its reach.')}</p></div></div>
+<div class="page-head"><div><h1>{$pageMeta.title}</h1><p>{tr('extendWifi.connectThisRouterToA', 'Connect this router to a Wi-Fi network you already have, to extend its reach.')}</p></div></div>
 
 <div class="panel u-max-w-660"><div class="panel-b">
   {#if step === 'scan'}

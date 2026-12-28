@@ -2,7 +2,7 @@
   import { tr } from '../lib/i18n';
   import { dialogFocus } from '../lib/a11y';
   import { onMount, onDestroy, untrack } from 'svelte';
-  import { stagedCount, externalUciConfigs } from '../lib/stores';
+  import { stagedCount, externalUciConfigs, wizardSaving } from '../lib/stores';
   import { findExternalUciChanges } from '../lib/ubus';
   import { fetchPendingDiffs, applyPendingChanges, discardPendingChanges, type DiffLine } from '../lib/uciTx';
   import { toast } from '../lib/toast';
@@ -95,7 +95,9 @@
   });
 </script>
 
-{#if barVisible && $stagedCount > 0}
+{#if $wizardSaving}
+  <!-- Apply or Discard here would cut into the wizard's own transaction. -->
+{:else if barVisible && $stagedCount > 0}
   <div class="unsaved-bar" role="region" aria-label={tr('changesBar.unsavedRouterChanges', 'Unsaved router changes')}>
     <span><b>{tr('changesBar.unsavedChanges', 'Unsaved changes ({v})', { v: $stagedCount })}</b></span>
     <button class="btn sm" type="button" onclick={openReview} disabled={busy}>{tr('changesBar.review', 'Review')}</button>

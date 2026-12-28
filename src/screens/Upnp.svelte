@@ -49,7 +49,7 @@
   }));
 </script>
 
-<div class="page-head"><div><div class="breadcrumb">{$pageMeta.crumb}</div><h1>{$pageMeta.title}</h1><p>{tr('upnp.letGamesAndAppsOpen', 'Let games and apps open ports automatically, and inspect active leases.')}</p></div></div>
+<div class="page-head"><div><h1>{$pageMeta.title}</h1><p>{tr('upnp.letGamesAndAppsOpen', 'Let games and apps open ports automatically, and inspect active leases.')}</p></div></div>
 
 {#if loading}
   <div class="panel"><div class="panel-b u-grid u-gap-12"><div class="skel u-h-80"></div></div></div>

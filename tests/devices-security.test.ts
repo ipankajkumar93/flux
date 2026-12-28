@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { readSource } from './helpers/source';
 import { createMockRouter, ubusError } from './helpers/mockRouter';
 import {
@@ -519,7 +518,5 @@ test('Overview status aggregation: loadBlockedByMac, countDeviceControlFlags, Ne
   assert.ok(!mapSrc.includes('Connected Clients'));
   assert.ok(mapSrc.includes('getDeviceStatusBadges'));
   assert.ok(mapSrc.includes('$deviceConfigTick'));
-  assert.ok(mapSrc.includes('ro-box') && mapSrc.includes('ro-row'));
-  const cssSrc = readFileSync('src/app.css', 'utf8');
-  assert.match(cssSrc, /\.ro-row\{display:grid;grid-template-columns:max-content minmax\(0,1fr\)/);
+  assert.ok(mapSrc.includes('<Facts divided'));
 });
