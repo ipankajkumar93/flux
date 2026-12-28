@@ -323,7 +323,7 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(beaconsSrc, /removeRestoreSnapshot = false/);
 
   // Login Beacons copy + ConfigHealth Svelte 5 safe PasswordInput prop + beaconSession crisp auth error
-  assert.match(read('src/components/Login.svelte'), /Beacons:<\/b>\s*Entire AP fleet control from your Gateway/);
+  assert.match(read('src/components/Login.svelte'), /Manage all your access points from one place/);
   assert.doesNotMatch(chSrc, /bind:value=\{(passphraseById\[|passphrase\})/);
   assert.match(chSrc, /value=\{passphrase \?\? ''\}/);
   assert.match(read('src/lib/beaconSession.ts'), /Invalid username or password\./);

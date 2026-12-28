@@ -51,8 +51,9 @@ export async function loadIpv6(): Promise<Ipv6Cfg> {
   const dv = dhcp[findLanDhcpSection(dhcp)] ?? {};
   // RA and DHCPv6 are separate options: when they differ (hybrid etc.) the mode is 'custom' and a
   // save leaves both alone instead of overwriting one with the other.
-  const ra = String(dv.ra ?? 'server');
-  const dh = String(dv.dhcpv6 ?? ra);
+  // A missing option is off: odhcpd's own default for both.
+  const ra = String(dv.ra ?? 'disabled');
+  const dh = String(dv.dhcpv6 ?? 'disabled');
   return {
     hasWan6: !!wv,
     wanEnabled: wv ? wv.disabled !== '1' : true,

@@ -389,3 +389,32 @@ test('HW-26 a master section holding other settings keeps them; only the relay o
     router.restore();
   }
 });
+
+// U-IPV6-UNSET: odhcpd starts every interface with ra and dhcpv6 disabled (config.c set_interface_defaults,
+// the version pinned by openwrt-25.12), so a missing option means off, never "Server".
+test('IPv6: a missing ra or dhcpv6 option reads as off, and changing only the WAN switch does not turn it on', async () => {
+  const router = createMockRouter({
+    uci: {
+      network: { wan6: { '.type': 'interface', proto: 'dhcpv6' } },
+      dhcp: { lan: { '.type': 'dhcp', interface: 'lan' } }
+    }
+  });
+  try {
+    const cfg = await loadIpv6();
+    assert.equal(cfg.lanMode, 'disabled');
+    await saveIpv6({ ...cfg, wanEnabled: false });
+    assert.equal(router.uci.dhcp.lan.ra, 'disabled');
+    assert.equal(router.uci.dhcp.lan.dhcpv6, 'disabled');
+
+    router.uci.dhcp.lan = { '.type': 'dhcp', interface: 'lan', ra: 'server' };
+    const raOnly = await loadIpv6();
+    assert.equal(raOnly.lanMode, 'custom', 'RA without DHCPv6 is not full server mode');
+    await saveIpv6({ ...raOnly, wanEnabled: true });
+    assert.equal(router.uci.dhcp.lan.dhcpv6, undefined, 'custom leaves both options alone');
+
+    router.uci.dhcp.lan = { '.type': 'dhcp', interface: 'lan', dhcpv6: 'server' };
+    assert.equal((await loadIpv6()).lanMode, 'custom');
+  } finally {
+    router.restore();
+  }
+});
