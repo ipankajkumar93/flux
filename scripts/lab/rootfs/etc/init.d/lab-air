@@ -1,0 +1,25 @@
+#!/bin/sh /etc/rc.common
+# Lab only. Puts the lab's own network card into its own namespace (the router never sees it), starts the
+# radios there, and a management ssh that works whatever happens to the router's network.
+# Kernel command line: lab.ip=10.99.0.x lab.radios=aa:bb:..,aa:bc:.. lab.clients=phone,tablet (one network namespace each)
+START=09
+
+value() { sed -n "s/.*\b$1=\([^ ]*\).*/\1/p" /proc/cmdline; }
+
+boot() {
+	local c ip="$(value lab.ip)" radios="$(value lab.radios | tr , ' ')" card
+	for card in /sys/class/net/*; do
+		case "$(cat "$card/address")" in 02:1a:b0:*) card="${card##*/}"; break ;; esac
+		card=
+	done
+	[ -n "$ip" ] && [ -n "$card" ] || return 0
+	ip netns attach router 1 # a name for the router's own network, for commands over the lab's ssh
+	for c in $(value lab.clients | tr , ' '); do ip netns add "$c"; ip -n "$c" link set lo up; done
+	ip netns add lab
+	ip link set "$card" netns lab
+	ip -n lab link set lo up
+	ip -n lab link set "$card" name air up
+	ip -n lab addr add "$ip/24" dev air
+	[ -z "$radios" ] || (ip netns exec lab /usr/sbin/air-agent 10.99.0.1 $radios >/tmp/air-agent.log 2>&1 &)
+	(ip netns exec lab dropbear -F -R -s -p 22 -D /usr/share/lab >/dev/null 2>&1 &)
+}

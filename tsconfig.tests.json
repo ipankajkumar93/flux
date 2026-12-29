@@ -9,5 +9,5 @@
     // A lookup that finds nothing already fails the test that uses it.
     "noUncheckedIndexedAccess": false
   },
-  "include": ["tests/**/*.ts", "e2e/**/*.ts", "src/**/*.d.ts", "playwright.config.ts", "playwright.hil.config.ts"]
+  "include": ["tests/**/*.ts", "e2e/**/*.ts", "src/**/*.d.ts", "playwright.config.ts", "playwright.hil.config.ts", "playwright.sheet.config.ts"]
 }

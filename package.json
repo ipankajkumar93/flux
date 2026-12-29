@@ -27,7 +27,9 @@
     "coverage": "c8 --include 'src/**' --exclude 'src/lib/mockUbus.ts' --reporter text-summary --reporter json-summary --reporter lcov --reports-dir coverage node --enable-source-maps --import ./scripts/ts-resolve.mjs --test 'tests/*.test.ts' && node scripts/coverage-gate.mjs",
     "e2e": "npm run build:demo && playwright test",
     "e2e:slow": "npm run build:demo && E2E_SLOW=6 playwright test",
-    "hil": "playwright test -c playwright.hil.config.ts"
+    "hil": "playwright test -c playwright.hil.config.ts",
+    "sheet": "python3 -I scripts/hil/test-sheet.py",
+    "sheet:ui": "npm run build:demo && playwright test -c playwright.sheet.config.ts && npm run sheet -- --ui"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

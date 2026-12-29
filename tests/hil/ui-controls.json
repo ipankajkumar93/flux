@@ -1,0 +1,4486 @@
+{
+ "Access Map": {
+  "button:Refresh": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:What is this network for?": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ]
+ },
+ "Administration": {
+  "button:Apply": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Change password": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Help": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Hide password": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Network device for Status LED": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Open LED Config ›": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Reboot now": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Reboot router": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Reboot router now?": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Remove 0.openwrt.pool.ntp.org": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Remove 1.openwrt.pool.ntp.org": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Save": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Save NTP": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Save SSH": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Save schedule": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Show password": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Sync with browser": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Turn LEDs on": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Turn all LEDs off": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:unspecified": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Allow root password login": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Enable NTP client": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Open Flux at http://router/": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Password authentication": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Reboot automatically": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Redirect HTTP to HTTPS": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Authorized SSH Keys": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Confirm": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Custom network device": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Hostname": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:NTP servers": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:New password": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:SSH Port": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:Status LED": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:Time zone": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ]
+ },
+ "Alerts": {
+  "button:Help": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Hide password": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Refresh": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Remove": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Remove ntfy?": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Save": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Send test": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Show password": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:A new device joins": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:An access point goes offline": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Internet goes down or comes back": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Send alerts": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Send to Telegram": [
+   "gateway"
+  ],
+  "checkbox:Send to ntfy": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Access token Only for protected topics; sent over HTTPS only": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Bot token From @BotFather": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Bot token Leave empty to keep the saved value": [
+   "gateway"
+  ],
+  "field:Chat ID Your user, group or channel ID": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Quiet from": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Quiet until": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Server Leave empty to keep the saved value": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Topic Anyone who knows it can read the alerts: treat it like a password": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ]
+ },
+ "Beacons": {
+  "button:Add": [
+   "gateway",
+   "standalone"
+  ],
+  "button:Add …": [
+   "gateway"
+  ],
+  "button:Admin": [
+   "gateway"
+  ],
+  "button:Adopted AP": [
+   "gateway"
+  ],
+  "button:Another password": [
+   "gateway"
+  ],
+  "button:Apply": [
+   "gateway"
+  ],
+  "button:Cancel": [
+   "gateway",
+   "adopted",
+   "monitored"
+  ],
+  "button:Change Password": [
+   "gateway"
+  ],
+  "button:Clients": [
+   "gateway"
+  ],
+  "button:Copy": [
+   "gateway"
+  ],
+  "button:Create on all bands": [
+   "gateway"
+  ],
+  "button:Firewall": [
+   "gateway"
+  ],
+  "button:Help": [
+   "gateway"
+  ],
+  "button:Hide": [
+   "gateway",
+   "standalone"
+  ],
+  "button:Hide one-time key": [
+   "standalone"
+  ],
+  "button:Join": [
+   "standalone"
+  ],
+  "button:Kick": [
+   "gateway"
+  ],
+  "button:LAN & WAN": [
+   "gateway"
+  ],
+  "button:Leave": [
+   "adopted",
+   "monitored"
+  ],
+  "button:Leave network": [
+   "adopted",
+   "monitored"
+  ],
+  "button:Logs & Clock": [
+   "gateway"
+  ],
+  "button:Make this the Gateway": [
+   "standalone"
+  ],
+  "button:Manage": [
+   "gateway"
+  ],
+  "button:Monitored AP": [
+   "gateway"
+  ],
+  "button:New join code and key": [
+   "gateway"
+  ],
+  "button:Open Config Health": [
+   "gateway"
+  ],
+  "button:Open Mesh Wi-Fi ›": [
+   "adopted",
+   "standalone"
+  ],
+  "button:Overview": [
+   "gateway"
+  ],
+  "button:Paste Join code": [
+   "standalone"
+  ],
+  "button:Paste one-time key": [
+   "standalone"
+  ],
+  "button:Radio Tuning": [
+   "gateway"
+  ],
+  "button:Reboot": [
+   "gateway"
+  ],
+  "button:Reconnect WAN": [
+   "gateway"
+  ],
+  "button:Refresh": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Remove": [
+   "gateway"
+  ],
+  "button:Remove Beacon": [
+   "gateway"
+  ],
+  "button:Remove …?": [
+   "gateway"
+  ],
+  "button:Revert": [
+   "gateway"
+  ],
+  "button:Share QR": [
+   "gateway"
+  ],
+  "button:Show one-time key": [
+   "gateway",
+   "standalone"
+  ],
+  "button:Show password": [
+   "gateway",
+   "adopted",
+   "monitored"
+  ],
+  "button:Sign in": [
+   "gateway"
+  ],
+  "button:Sign in to access points": [
+   "gateway"
+  ],
+  "button:Sign in to all": [
+   "gateway"
+  ],
+  "button:Switch to Monitored AP": [
+   "gateway"
+  ],
+  "button:Sync Clock & Country": [
+   "gateway"
+  ],
+  "button:Sync Wi-Fi": [
+   "gateway"
+  ],
+  "button:Sync now": [
+   "gateway"
+  ],
+  "button:Unified Wi-Fi": [
+   "gateway"
+  ],
+  "button:Update Beacons": [
+   "gateway"
+  ],
+  "button:Upgrade to Adopted AP": [
+   "gateway"
+  ],
+  "button:VPN": [
+   "gateway"
+  ],
+  "button:Wake": [
+   "gateway"
+  ],
+  "button:Wi-Fi": [
+   "gateway"
+  ],
+  "button:Wireless Backhaul": [
+   "gateway"
+  ],
+  "button:← Beacons": [
+   "gateway"
+  ],
+  "checkbox:Also reset to pre-Adopt backup settings (overwrites current Wi-Fi, firewall & DH": [
+   "gateway"
+  ],
+  "checkbox:Enable 5 GHz radio": [
+   "gateway"
+  ],
+  "checkbox:Erase this network’s passwords from the router": [
+   "adopted"
+  ],
+  "checkbox:Leave the network?": [
+   "adopted",
+   "monitored"
+  ],
+  "checkbox:Only drop it from this list, without signing in (for a router you don't recognis": [
+   "gateway"
+  ],
+  "checkbox:Software Flow Offloading": [
+   "gateway"
+  ],
+  "field:Confirm password": [
+   "gateway"
+  ],
+  "field:Hostname Shown on Beacons list, mDNS, and SSH prompt": [
+   "gateway"
+  ],
+  "field:Join code encrypted · opens only with its key": [
+   "gateway"
+  ],
+  "field:Join code from the Gateway’s Beacons page": [
+   "standalone"
+  ],
+  "field:Network name (SSID)": [
+   "gateway"
+  ],
+  "field:New admin password": [
+   "adopted",
+   "monitored"
+  ],
+  "field:New password": [
+   "gateway"
+  ],
+  "field:One-time key new for every code · never stored": [
+   "gateway"
+  ],
+  "field:One-time key shown with the join code": [
+   "standalone"
+  ],
+  "field:Password": [
+   "gateway"
+  ],
+  "field:Root password of …": [
+   "gateway"
+  ],
+  "field:Router address": [
+   "gateway"
+  ],
+  "field:Subnet mask": [
+   "gateway"
+  ],
+  "field:Transmit power (dBm) 0–30 dBm (blank = Driver default / regulatory max). Common": [
+   "gateway"
+  ],
+  "field:Username": [
+   "gateway"
+  ],
+  "link:Open LuCI": [
+   "gateway"
+  ],
+  "radio:Automatically Recommended The join code carries this Gateway's admin password, l": [
+   "gateway"
+  ],
+  "radio:Without the password The code carries no password. Use this if the new router ha": [
+   "gateway"
+  ],
+  "select:Channel auto 36 (5180 MHz) 40 (5200 MHz) 44 (5220 MHz) 48 (5240 MHz) 52 (5260 MH": [
+   "gateway"
+  ],
+  "select:Channel width": [
+   "gateway"
+  ],
+  "select:Country / region": [
+   "gateway"
+  ],
+  "select:Mode Legacy N AC AX BE": [
+   "gateway"
+  ],
+  "select:Security": [
+   "gateway"
+  ]
+ },
+ "Change History": {
+  "button:Hide diff": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Refresh": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Stage undo": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Stage undo for this change?": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Undo": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:View diff": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Show unchanged lines": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ]
+ },
+ "Channel Scanner": {
+  "button:Another password": [
+   "gateway"
+  ],
+  "button:Cancel": [
+   "gateway"
+  ],
+  "button:Help": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Keep changes": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Keep these changes?": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Off": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Refresh": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Rescan": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Sign in": [
+   "gateway"
+  ],
+  "button:Sign in to access points": [
+   "gateway"
+  ],
+  "button:Sign in to all": [
+   "gateway"
+  ],
+  "button:Suggest only": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Switch automatically": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Switch to": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Use clearest (Ch 11)": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Use clearest (Ch 149)": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ]
+ },
+ "Config Health": {
+  "button:Another password": [
+   "gateway"
+  ],
+  "button:Apply 1 fix?": [
+   "adopted"
+  ],
+  "button:Apply fixes": [
+   "adopted"
+  ],
+  "button:Cancel": [
+   "gateway"
+  ],
+  "button:Clear": [
+   "adopted"
+  ],
+  "button:Disable AP DHCPv4 & IPv6 RA": [
+   "adopted"
+  ],
+  "button:Fix All": [
+   "gateway",
+   "adopted"
+  ],
+  "button:Fix Selected": [
+   "adopted"
+  ],
+  "button:Manage": [
+   "adopted",
+   "monitored"
+  ],
+  "button:Rescan": [
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Rescan Fleet": [
+   "gateway"
+  ],
+  "button:Select All Safe": [
+   "adopted"
+  ],
+  "button:Sign in": [
+   "gateway"
+  ],
+  "button:Sign in and fix": [
+   "gateway"
+  ],
+  "button:Sign in to access points": [
+   "gateway"
+  ],
+  "button:Sign in to all": [
+   "gateway"
+  ],
+  "checkbox:Select fix: DHCP/RA server still active on Adopted AP": [
+   "adopted"
+  ]
+ },
+ "Connection & VLAN": {
+  "button:AdGuard DNS (…)": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Apply": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Cloudflare (…)": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Custom": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Google (…)": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Help": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Look up": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Quad9 Security (…)": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Reconnect": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Remove …": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Test internet": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Use ISP's DNS": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Clone MAC address": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Custom DNS servers": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:ISP VLAN ID (802.1Q)": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:MTU": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:Connection type": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:WAN device": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ]
+ },
+ "DMZ": {
+  "button:Enable DMZ": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Help": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Keep changes": [
+   "gateway"
+  ],
+  "button:Keep these changes?": [
+   "gateway"
+  ],
+  "button:Turn off DMZ": [
+   "gateway"
+  ],
+  "field:Exposed IP": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "link:Open the Gateway (…)": [
+   "adopted"
+  ],
+  "select:Exposed device": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ]
+ },
+ "Devices": {
+  "button:+ Add static device": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:All": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Another password": [
+   "gateway"
+  ],
+  "button:Block Internet": [
+   "gateway"
+  ],
+  "button:Blocked": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:CSV": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Cancel": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Device details": [
+   "gateway"
+  ],
+  "button:Fr": [
+   "gateway"
+  ],
+  "button:Help": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:JSON": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Kick": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Limited": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Mo": [
+   "gateway"
+  ],
+  "button:No IPv4 address": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Offline": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Online": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Open Parental Controls page": [
+   "gateway"
+  ],
+  "button:Parental": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Pause Internet": [
+   "gateway"
+  ],
+  "button:Refresh": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Rename device": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Reserve …": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Sa": [
+   "gateway"
+  ],
+  "button:Save": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Save Static device": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Sign in": [
+   "gateway"
+  ],
+  "button:Sign in to access points": [
+   "gateway"
+  ],
+  "button:Sign in to all": [
+   "gateway"
+  ],
+  "button:Static IP": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Su": [
+   "gateway"
+  ],
+  "button:Th": [
+   "gateway"
+  ],
+  "button:Tu": [
+   "gateway"
+  ],
+  "button:Wake": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:We": [
+   "gateway"
+  ],
+  "button:Wired": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Wireless": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Enable bandwidth limit": [
+   "gateway"
+  ],
+  "checkbox:Enable parental schedule": [
+   "gateway"
+  ],
+  "field:Add static device": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Device name": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Download (Mbps)": [
+   "gateway"
+  ],
+  "field:Friendly name": [
+   "gateway"
+  ],
+  "field:From": [
+   "gateway"
+  ],
+  "field:IPv4 address": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:MAC address": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Search devices": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Static IP address": [
+   "gateway"
+  ],
+  "field:Until": [
+   "gateway"
+  ],
+  "field:Upload (Mbps)": [
+   "gateway"
+  ]
+ },
+ "Diagnostics": {
+  "button:Check again": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Check my connection": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Connection check": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:DNS Lookup": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Help": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Ping": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Run DNS Lookup": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Run Ping": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Run Traceroute": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Traceroute": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:dns.google": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:one.one.one.one": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:openwrt.org": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Destination host or IP": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Domain or hostname": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Target host or IP": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ]
+ },
+ "Dual WAN": {
+  "button:Apply": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Help": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "link:Open the Gateway (…)": [
+   "adopted"
+  ],
+  "select:Mode": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ]
+ },
+ "Dynamic DNS": {
+  "button:+ Add a hostname": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Add hostname": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Cancel": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Help": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Show password": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Hostname": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Password / token": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Username": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "link:Open the Gateway (…)": [
+   "adopted"
+  ],
+  "select:Provider": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ]
+ },
+ "Extend Wi-Fi": {
+  "button:Back": [
+   "gateway"
+  ],
+  "button:Connect": [
+   "gateway"
+  ],
+  "button:Rescan": [
+   "gateway"
+  ],
+  "button:Scan": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Show password": [
+   "gateway"
+  ],
+  "field:?placeholder-only(Wi-Fi password)": [
+   "gateway"
+  ],
+  "link:Open the Gateway (…)": [
+   "adopted"
+  ]
+ },
+ "Firewall & Offload": {
+  "button:+ Add rule": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:+ Allow forwarding": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Apply": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Cancel": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Delete rule Test": [
+   "gateway"
+  ],
+  "button:Disable": [
+   "gateway"
+  ],
+  "button:Edit": [
+   "gateway"
+  ],
+  "button:Help": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Keep changes": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Keep these changes?": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Move down": [
+   "gateway"
+  ],
+  "button:Move up": [
+   "gateway"
+  ],
+  "button:Remove forwarding lan → wan": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Save": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Drop invalid packets": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:NAT masquerading for lan": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:NAT masquerading for wan": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:SYN-flood protection": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Software Flow Offloading": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:lan NAT (masquerade)": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:wan NAT (masquerade)": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:?placeholder-only(Ports (e.g. 80, 443))": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:?placeholder-only(Source ports (e.g. 1024-65535))": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Rule name": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Source IP or CIDR": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Source MAC": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "link:Open the Gateway (…)": [
+   "adopted"
+  ],
+  "select:Action": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "select:Forward from zone": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "select:Forward to zone": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "select:From zone": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "select:Protocol": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "select:To zone": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "select:lan forward": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "select:lan incoming": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "select:lan outgoing": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "select:wan forward": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "select:wan incoming": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "select:wan outgoing": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ]
+ },
+ "Firmware & Backup": {
+  "button:Cancel": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Check OpenWrt releases": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Copy latest snapshot to USB": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Delete": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Delete Before upgrade": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Delete Manual snapshot": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Delete snapshot?": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Download": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Download backup": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Download encrypted": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Erase & Reset": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Exchange with access points now": [
+   "gateway"
+  ],
+  "button:Help": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Refresh": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Save keep-list": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Show copies": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Show password": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Stage changes": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Stage snapshot restore?": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Take snapshot": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Take snapshot + download": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Upload & verify": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:?unnamed(Snapshots 2 Take snapshot + download Take snapshot Manual sn)": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Copy every new snapshot to USB": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Download without a passphrase Anyone who gets the file can read these secrets.": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Download snapshot": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Extra files and folders to keep": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Factory Reset Router?": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Repeat passphrase": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Restore this router from": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:Automatic schedule": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ]
+ },
+ "Guest Wi-Fi": {
+  "button:Apply": [
+   "gateway"
+  ],
+  "button:Create guest network": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Delete SSID": [
+   "gateway"
+  ],
+  "button:Help": [
+   "gateway"
+  ],
+  "button:Keep changes": [
+   "gateway"
+  ],
+  "button:Keep these changes?": [
+   "gateway"
+  ],
+  "button:Share QR Code": [
+   "gateway"
+  ],
+  "button:Show password": [
+   "gateway"
+  ],
+  "checkbox:Client isolation": [
+   "gateway"
+  ],
+  "checkbox:Enable all guest networks": [
+   "gateway"
+  ],
+  "checkbox:Guest Wi-Fi on 2.4 GHz": [
+   "gateway"
+  ],
+  "checkbox:Guest Wi-Fi on 5 GHz": [
+   "gateway"
+  ],
+  "field:Network name (SSID)": [
+   "gateway"
+  ],
+  "field:Password": [
+   "gateway"
+  ],
+  "link:Open the Gateway (…)": [
+   "adopted"
+  ],
+  "select:Security": [
+   "gateway"
+  ]
+ },
+ "IPv6": {
+  "button:Add": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Apply": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Help": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:IPv6 on the internet connection": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:IPv6 DNS servers": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "link:Open the Gateway (…)": [
+   "adopted"
+  ],
+  "select:Hand out IPv6 to devices": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ]
+ },
+ "IoT Wi-Fi": {
+  "button:Apply": [
+   "gateway"
+  ],
+  "button:Apply restrictions": [
+   "gateway"
+  ],
+  "button:Create IoT Wi-Fi": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Delete SSID": [
+   "gateway"
+  ],
+  "button:Help": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Keep changes": [
+   "gateway"
+  ],
+  "button:Keep these changes?": [
+   "gateway"
+  ],
+  "button:Share QR Code": [
+   "gateway"
+  ],
+  "button:Show password": [
+   "gateway"
+  ],
+  "checkbox:?unnamed(OpenWrt-IoT · 2.4 GHz)": [
+   "gateway"
+  ],
+  "checkbox:?unnamed(OpenWrt-IoT · 5 GHz Optional (off))": [
+   "gateway"
+  ],
+  "checkbox:Allow Internet access (uncheck for Local-Only cameras/sensors) ?": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Allow Main LAN → IoT (one-way)": [
+   "gateway"
+  ],
+  "checkbox:Allow Main LAN → IoT (one-way) ?": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Client isolation (block IoT ↔ IoT)": [
+   "gateway"
+  ],
+  "checkbox:Enable IoT Wi-Fi": [
+   "gateway"
+  ],
+  "checkbox:Internet access": [
+   "gateway"
+  ],
+  "field:IoT router address (/24)": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Network name (SSID)": [
+   "gateway"
+  ],
+  "field:Password": [
+   "gateway"
+  ],
+  "link:Open the Gateway (…)": [
+   "adopted"
+  ],
+  "select:Security": [
+   "gateway"
+  ]
+ },
+ "LED Config": {
+  "button:+ Add LED rule": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Add LED rule": [
+   "gateway",
+   "adopted"
+  ],
+  "button:Cancel": [
+   "gateway",
+   "adopted"
+  ],
+  "button:Close form": [
+   "gateway",
+   "adopted"
+  ],
+  "button:Delete": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Help": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Link On, Transmit +1": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Network device for Status LED": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Remove": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Remove LED rule?": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Saved": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Turn LEDs on": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Turn all LEDs off": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:unspecified": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Default state": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Full Duplex": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Half Duplex": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Internet status light": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Link 100M On": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Link 10G On": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Link 10M On": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Link 1G On": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Link 2.5G On": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Link 5G On": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Link On": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Receive": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Transmit": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Custom network device": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Interval": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Name": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:Internet works": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:LED Name": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:No connection": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:No internet": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:Shown as": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:Trigger": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ]
+ },
+ "Local Network": {
+  "button:Active Leases": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:AdGuard DNS (…)": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Add alias": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Add hostname": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Add route": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Apply": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Cloudflare (…)": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Custom": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:DNS & Local Names": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Google (…)": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Help": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:IP & DHCP": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Interfaces": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Manage in Network Segments ›": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Ports & Routes": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Quad9 Security (…)": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Remove …": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Restart": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Save DNS": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Stop": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Use ISP / Upstream DNS": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Authoritative DHCP server": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:DNS rebind protection": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Filter private reverse lookups": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Hand out addresses (DHCP)": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Log DNS queries": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Alias name": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Custom DHCP DNS (Option 6)": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Custom DNS forwarders": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:DHCP pool From last octet (192.168.1.)": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:DHCP pool To last octet (192.168.1.)": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Gateway": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Hostname": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:IP address": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Local domain suffix": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Points to hostname": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Router address": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Subnet mask": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Target network": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "link:Open the Gateway (…)": [
+   "adopted"
+  ],
+  "select:Route interface": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ]
+ },
+ "Main Wi-Fi": {
+  "button:+ Add SSID": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Apply": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Cancel": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Clear": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Create SSID": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Create on all bands": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Delete SSID": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Delete Wi-Fi network?": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Done": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Help": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Hide password": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Join Wi-Fi via QR Code": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Open 2.4 GHz": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Open 5 GHz": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Open 6 GHz": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Revert": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Share QR": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Show password": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Unified Wi-Fi": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Client isolation": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Enable 2.4 GHz radio": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Enable 5 GHz radio": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Enable 6 GHz radio": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Enable this SSID": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Fast roaming (802.11r)": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Hide SSID": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Isolate devices from each other": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Add another Wi-Fi network (SSID)": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Network name (SSID)": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Password": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:Channel auto 1 (2412 MHz) 6 (2437 MHz) 11 (2462 MHz)": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:Channel auto 1 (5955 MHz) 5 (5975 MHz) 21 (6055 MHz) 37 (6135 MHz) 53 (6215 MHz)": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:Channel auto 36 (5180 MHz) 40 (5200 MHz) 44 (5220 MHz) 48 (5240 MHz) 149 (5745 M": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:Country / region": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:MAC filter": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:Mode AX": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:Mode Legacy N AC AX": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:Mode Legacy N AX": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:Security": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:Transmit power": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:Width 20 MHz 40 MHz": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:Width 20 MHz 40 MHz 80 MHz 160 MHz": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ]
+ },
+ "Mesh Wi-Fi": {
+  "button:-60 dBm": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:-65 dBm": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:-70 dBm": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:-75 dBm": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:-80 dBm": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Another password": [
+   "gateway"
+  ],
+  "button:Ask only": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Ask, then insist": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Cancel": [
+   "gateway",
+   "adopted"
+  ],
+  "button:Custom": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Firm": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Help": [
+   "gateway"
+  ],
+  "button:Leave Mesh": [
+   "gateway",
+   "adopted"
+  ],
+  "button:Leave anyway": [
+   "gateway"
+  ],
+  "button:Leave network": [
+   "adopted"
+  ],
+  "button:Leave the mesh?": [
+   "gateway"
+  ],
+  "button:Open Beacons ›": [
+   "monitored"
+  ],
+  "button:Refresh": [
+   "gateway",
+   "adopted",
+   "standalone"
+  ],
+  "button:Set": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Sign in": [
+   "gateway"
+  ],
+  "button:Sign in to access points": [
+   "gateway"
+  ],
+  "button:Sign in to all": [
+   "gateway"
+  ],
+  "checkbox:Band Steering": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Leave the network?": [
+   "adopted"
+  ],
+  "checkbox:Roaming assistant": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Seamless roaming": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Move when another router is stronger by: custom value, 3 to 30 dB": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ]
+ },
+ "Network Segments": {
+  "button:+ Add Wi-Fi Name": [
+   "gateway"
+  ],
+  "button:+ New Segment": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Back": [
+   "gateway"
+  ],
+  "button:Cameras No internet access (local NVR only); reachable from your main network.": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Cameras VLAN 40 No internet · local only": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Cancel": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Create & apply": [
+   "gateway"
+  ],
+  "button:Custom Flexible Custom IP, Wi-Fi & ports": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Custom Start with balanced isolation defaults and tailor every policy.": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Delete": [
+   "gateway"
+  ],
+  "button:Edit": [
+   "gateway"
+  ],
+  "button:Enable VLAN Mode": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Enable VLAN Mode on br-lan": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Enable with 60s Rollback": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Guest VLAN 10 Internet only · isolated": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Guest Visitors get internet access only, isolated from your devices and each oth": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:IoT Smart plugs, TVs, and appliances. Your main devices can reach them, not vice": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:IoT VLAN 20 Smart home · one-way LAN": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Keep changes": [
+   "gateway"
+  ],
+  "button:Keep these changes?": [
+   "gateway"
+  ],
+  "button:Kids Safe internet access isolated from work computers and router admin.": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Kids VLAN 30 Safe internet · isolated": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:New Network Segment": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Next": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Remove": [
+   "gateway"
+  ],
+  "button:Servers Homelab / NAS network with controlled access from main LAN.": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Servers VLAN 50 Homelab · NAS access": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Show Technical Details (stage & inspect UCI diff)": [
+   "gateway"
+  ],
+  "button:Show password": [
+   "gateway"
+  ],
+  "checkbox:?unnamed()": [
+   "gateway"
+  ],
+  "checkbox:Hide Wi-Fi name": [
+   "gateway"
+  ],
+  "checkbox:Isolate wireless clients": [
+   "gateway"
+  ],
+  "field:Network Name 3/11": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Network Name 4/11": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Network Name 5/11": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Network Name 6/11": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Network Name 7/11": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Password": [
+   "gateway"
+  ],
+  "field:Wi-Fi Name (SSID)": [
+   "gateway"
+  ],
+  "link:Open the Gateway (…)": [
+   "adopted"
+  ],
+  "radio:?unnamed()": [
+   "gateway"
+  ],
+  "select:Security WPA2-PSK (strong security) WPA3-SAE (strong security) WPA2-PSK/WPA3-SAE": [
+   "gateway"
+  ]
+ },
+ "Operation Mode": {
+  "button:Enable Wired Access Point Mode": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Enable Wireless WDS Bridge": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Gateway Active Handles your internet connection, gives IP addresses (DHCP), and": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Help": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Remove …": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Scan Wi-Fi": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Switch to Gateway Mode": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Wired Access Point Connect by Ethernet cable to your Gateway. Extends Wi-Fi & LA": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Wireless AP / Bridge Connect wirelessly to your Gateway (same-network WDS bridge": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Include WAN port as LAN/uplink": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Turn off DHCP & firewall": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:DNS server(s)": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Gateway address": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Router address": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Subnet mask": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "link:Open the Gateway (…)": [
+   "adopted"
+  ],
+  "radio:Same-Network Bridge (WDS — Recommended for OpenWrt APs) Bridges devices straight": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "radio:Universal Routed Repeater (Works with any ISP router) Connects as a Wi-Fi client": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "select:Router address on main network": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ]
+ },
+ "Overview": {
+  "button:Close": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Config Health ›": [
+   "gateway",
+   "adopted"
+  ],
+  "button:Config Health: not scanned yet": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Devices 11 online 11 connected now 9 Wi-Fi 2 Wired 4 managed ›": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Diagnostics": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Gateway Flux 0.1.4 Gateway · 0.1.0 → 0.1.4-r1": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Help": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Internet Online …dhcp GW …· Up 6d 4h 23m · 2 outages ›": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Network Doctor Not run yet ›": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Next router": [
+   "gateway"
+  ],
+  "button:Notifications": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Open Software Updates ›": [
+   "monitored",
+   "standalone"
+  ],
+  "button:Previous router": [
+   "gateway"
+  ],
+  "button:Refresh topology": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Setup Wizard": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Sign in to all": [
+   "gateway"
+  ],
+  "button:Software ›": [
+   "gateway",
+   "adopted"
+  ],
+  "button:Speed & Uptime": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Wi-Fi 3/3 radios Home-2.4G +2 more 2.4 GHz 5 GHz 6 GHz ›": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:…1 issue DHCP/RA server still active on Adopted AP": [
+   "adopted"
+  ],
+  "button:…Out of sync Adopted AP Wi-Fi profile is out of sync": [
+   "gateway"
+  ],
+  "field:Search Flux": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Search connected devices": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ]
+ },
+ "Packet Steering": {
+  "button:Help": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ]
+ },
+ "Parental Controls": {
+  "button:Add person": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Another password": [
+   "gateway"
+  ],
+  "button:Block Internet": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:By device": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Cancel": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Fri": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Help": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Mon": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Pause Internet": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:People": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Refresh": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Remove": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Remove all limits": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Resume Internet": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Sat": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Save": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Save schedule": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Sign in": [
+   "gateway"
+  ],
+  "button:Sign in to access points": [
+   "gateway"
+  ],
+  "button:Sign in to all": [
+   "gateway"
+  ],
+  "button:Sun": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Thu": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Tue": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Unblock Internet": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Wed": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Enable bandwidth limit": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Enable parental schedule": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Blocked hours": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Download (Mbps)": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Name": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Search devices": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Upload (Mbps)": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "link:Open the Gateway (…)": [
+   "adopted"
+  ]
+ },
+ "Port Forwarding": {
+  "button:+ Open access": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Apply with rollback timer": [
+   "gateway"
+  ],
+  "button:Cancel": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Custom": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Delete Minecraft": [
+   "gateway"
+  ],
+  "button:Edit": [
+   "gateway"
+  ],
+  "button:Game console": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Help": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Keep changes": [
+   "gateway"
+  ],
+  "button:Keep these changes?": [
+   "gateway"
+  ],
+  "button:Minecraft": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Open access": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Plex Media": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Remote desktop": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Review new port forward": [
+   "gateway"
+  ],
+  "button:SSH": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Web (HTTPS)": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:?unnamed(Configured Port Forwards 1 active Minecraft Active 192.168.0)": [
+   "gateway"
+  ],
+  "checkbox:NAT loopback": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Allow only from IP": [
+   "gateway"
+  ],
+  "field:External port": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Internal port": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Rule name": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Target device IP": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "link:Open the Gateway (…)": [
+   "adopted"
+  ],
+  "select:Protocol": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "select:Target device": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ]
+ },
+ "Protection & Adblock": {
+  "button:Refresh lists": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Save domain lists": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Block ads & trackers": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Block dangerous sites": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Always allow domains": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Always block domains": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "link:Open the Gateway (…)": [
+   "adopted"
+  ],
+  "link:Open ›": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ]
+ },
+ "SQM": {
+  "button:Apply": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Help": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Turn on SQM": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Measured download speed": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Measured upload speed": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Per-packet overhead": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "link:Open the Gateway (…)": [
+   "adopted"
+  ],
+  "select:Link layer adaptation": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "select:Mode": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "select:WAN interface": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ]
+ },
+ "Services & Tasks": {
+  "button:Add task": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Disable": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Disable dnsmasq?": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Enabled": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Remove task": [
+   "gateway"
+  ],
+  "button:Restart": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Restart dnsmasq?": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Scheduled Tasks": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Start": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Startup Services": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Stop": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Stop dnsmasq?": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Command": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Filter services": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Schedule (cron syntax)": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:Schedule preset": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ]
+ },
+ "Setup Wizard": {
+  "button:Edit Internet": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Edit Router": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Edit Wi-Fi": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Hide password": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Next: Internet ›": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Next: Review ›": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Next: Wi-Fi ›": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Save & Apply": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Show password": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Unified Wi-Fi": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:‹ Back": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Confirm password": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Hostname": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:New admin password": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Wi-Fi name (SSID)": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Wi-Fi password": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "select:Country / region": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:Internet connection type": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:Security": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "select:Time zone": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ]
+ },
+ "Software": {
+  "button:Another password": [
+   "gateway"
+  ],
+  "button:Cancel": [
+   "gateway"
+  ],
+  "button:Check OpenWrt releases": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Check all": [
+   "gateway"
+  ],
+  "button:Check and Update": [
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Check and update Flux?": [
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Check for updates": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Clear": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Help": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Install adblock": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Install adguardhome": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Install banip": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Install curl": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Install iperf3": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Install ksmbd-server": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Install minidlna": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Install miniupnpd-nftables": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Install mwan3": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Install nlbwmon": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Install speedtest-netperf": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Install tailscale": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Install vnstat2": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Open": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Open ›": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Refresh package feed (apk)": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Remove": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Remove package?": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Search feed": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Sign in": [
+   "gateway"
+  ],
+  "button:Sign in and continue": [
+   "gateway"
+  ],
+  "button:Sign in to access points": [
+   "gateway"
+  ],
+  "button:Sign in to all": [
+   "gateway"
+  ],
+  "button:Skip these and update the rest": [
+   "gateway"
+  ],
+  "button:Uncheck all": [
+   "gateway"
+  ],
+  "button:Update": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Update All Selected": [
+   "gateway"
+  ],
+  "button:Update Flux on …?": [
+   "gateway"
+  ],
+  "button:Update Gateway only": [
+   "gateway"
+  ],
+  "button:Update Now": [
+   "gateway"
+  ],
+  "button:Update all add-ons": [
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Check all pending routers": [
+   "gateway"
+  ],
+  "checkbox:Select …for update": [
+   "gateway"
+  ],
+  "checkbox:Uncheck all pending routers": [
+   "gateway"
+  ],
+  "field:Search packages": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:Router": [
+   "gateway"
+  ]
+ },
+ "Speed & Uptime": {
+  "button:Check connectivity": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Clear": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Clear history": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Clear speed test history?": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Export CSV": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Help": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Run speed test": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Save settings": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Active connectivity probe": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Enable automated speed test schedule": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Save logs across reboots": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Probe target": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:Engine Auto (Cloudflare HTTPS · Recommended) Built-in HTTPS (Cloudflare) speedte": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:Probe interval": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ]
+ },
+ "System Log": {
+  "button:Copied": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Copy": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Kernel Log (dmesg)": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Refresh": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Routes & ARP": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Follow": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Filter messages": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:Log level": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ]
+ },
+ "Tailscale": {
+  "button:Open Software ›": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ]
+ },
+ "UPnP": {
+  "button:Apply": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Help": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Allow automatic port opening": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Secure mode": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "link:Open the Gateway (…)": [
+   "adopted"
+  ]
+ },
+ "USB Storage": {
+  "button:Apply": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Help": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Allow changes from the network": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Share over the network": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Stream media": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Folder": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Media folder": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ]
+ },
+ "Usage History": {
+  "button:Daily": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Export CSV": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Help": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Hide interfaces": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Interfaces": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Monthly": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Save & restart vnstat": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Weekly": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Yearly": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Save usage totals across reboots": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ]
+ },
+ "Wi-Fi Schedule": {
+  "button:Add schedule": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Another password": [
+   "gateway"
+  ],
+  "button:Cancel": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Edit": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Every day": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Fri": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Mon": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Refresh": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Remove": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Remove Wi-Fi schedule?": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Sat": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Save": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Sign in": [
+   "gateway"
+  ],
+  "button:Sign in to access points": [
+   "gateway"
+  ],
+  "button:Sign in to all": [
+   "gateway"
+  ],
+  "button:Sun": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Thu": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Tue": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Wed": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Weekdays": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "button:Weekends": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:?unnamed(Wi-Fi networks (SSID) Home-2.4G Home-2.4G Home-5G Home-6G)": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Also on adopted access points": [
+   "gateway"
+  ],
+  "checkbox:Enable schedule for Home-2.4G": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Schedule active": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Schedule all SSIDs": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Back on at": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "field:Off at": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:Router": [
+   "gateway"
+  ]
+ },
+ "WireGuard & OpenVPN": {
+  "button:Add connection": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Add device & get QR": [
+   "gateway"
+  ],
+  "button:Add rule": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Apply": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Cancel": [
+   "gateway"
+  ],
+  "button:Client · connect out": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Create WireGuard server": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Help": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:OpenVPN": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Remove": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Remove …": [
+   "gateway"
+  ],
+  "button:Server · let devices in": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Turn on": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Turn on policy routing": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Turn on policy routing?": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:VPN Routing": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:WireGuard": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:?unnamed()": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Block direct WAN leaks": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "checkbox:Enabled": [
+   "gateway"
+  ],
+  "field:Allowed address": [
+   "gateway"
+  ],
+  "field:Client public key": [
+   "gateway"
+  ],
+  "field:Config": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Device IP address": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Device name": [
+   "gateway"
+  ],
+  "field:Listen port (UDP)": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:Name": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "field:VPN Subnet": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "link:Open the Gateway (…)": [
+   "adopted"
+  ],
+  "select:Device to route": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "select:Route through": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "select:Type": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ]
+ }
+}

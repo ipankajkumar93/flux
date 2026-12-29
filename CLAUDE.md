@@ -10,7 +10,8 @@ Bugs here lock owners out of routers. Correctness and recoverability beat speed.
 5. Never invent ubus/UCI APIs; verify or mark `UNVERIFIED`. Plan first; wait for approval on network/wireless/firewall/DHCP/auth/packaging.
 6. Lockout-capable changes use apply-with-rollback + the management-path guard. Never render untrusted HTML. Validate everything reaching UCI/ubus.
 7. Every tab and sub tab is in the URL (`goSub`/`$subPath`), named by its label. Reuse the shared layers (`src/lib/ubus.ts`, `uciTx.ts`, `validate.ts`, `i18n.ts`, `src/components/`, `src/app.css` tokens). No hardcoding.
-8. Tests for every fix/feature. Full `npm test` + `npm run check` (0 warnings) pass before done. No regressions.
+8. Every new or changed feature gets its rows in the hardware test sheet (`tests/hil/matrix.yaml`, then `npm run sheet`), `retest` on rows it touches.
+   Tests for every fix/feature. Full `npm test` + `npm run check` (0 warnings) pass before done. No regressions.
 9. Never run destructive router commands (reboot, firstboot, sysupgrade, shared `uci revert`) or edit LuCI files unless the user asks.
 10. Work in units with backups + `AUDIT/STATE.md` + `AUDIT/CHANGELOG_AUDIT.md` (suggested commit msg). Short reports, no narration.
 11. New rules go in this file or `.claude/skills/`, never only in one agent's files: Gemini reads the same ones (`GEMINI.md`). After adding/renaming a skill: `node scripts/sync-agents.mjs`.

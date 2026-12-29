@@ -42,6 +42,12 @@ Baseline and Definition of Done: `openwrt-ui-quality` (`references/definition-of
 - Follow the HIL rules in `openwrt-ui-quality/references/workflow.md` (row to STATE.md first;
   destructive rows only with the user's go-ahead).
 
+## The hardware test sheet
+- One source: `tests/hil/matrix.yaml` (fields explained in its header). `npm run sheet` makes `tests/hil/TEST-SHEET.md` and
+  `AUDIT/TEST-SHEET.xlsx`; never edit those two.
+- After a router run: `npm run sheet -- --record` writes status, day and Flux version of every row in that run and clears its `retest`.
+- `npm run sheet -- --missing` lists UI controls without a row (links: `tests/hil/coverage-map.json`).
+
 ## Packaging (`openwrt/`)
 - apk only (25.12+). Clean install/upgrade/uninstall. The uninstall leaves LuCI and a working router.
 - Install only into Flux paths. `etc/uci-defaults/*` (`90-flux`, `91-flux-https`, `92-flux-mesh`) idempotent.
