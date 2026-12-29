@@ -16,24 +16,26 @@ for (const theme of ['light', 'dark'])
     await page.getByRole('button', { name: 'Send test' }).click();
     const real = page.locator('.toast-success');
     await expect(real).toHaveCSS('background-color', FILLS.success);
-    // The other kinds: copies of the real one, so the shared styles are checked without causing failures.
+    // All kinds: copies of the real one, so the shared styles are checked without causing failures. They sit in
+    // their own copy of the stack, because the app removes its stack when the real toast expires.
     await real.evaluate((el, kinds) => {
+      const stack = el.parentElement!.cloneNode(false) as HTMLElement;
       for (const k of kinds) {
         const c = el.cloneNode(true) as HTMLElement;
         c.className = `toast toast-${k} copy`;
-        el.parentElement!.append(c);
+        stack.append(c);
       }
+      document.body.append(stack);
     }, Object.keys(FILLS));
     for (const [kind, fill] of Object.entries(FILLS)) {
       const t = page.locator(`.toast-${kind}.copy`);
       await expect(t).toHaveCSS('background-color', fill);
       for (const part of ['.toast-msg', '.toast-x', 'svg >> nth=0'])
         await expect(t.locator(part)).toHaveCSS('color', 'rgb(255, 255, 255)');
+      await t.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished))); // slide-in finished
       const box = (await t.boundingBox())!;
       expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
     }
-    if (process.env.SHOT_DIR) {
-      await page.waitForTimeout(400); // slide-in finished
+    if (process.env.SHOT_DIR)
       await page.screenshot({ path: `${process.env.SHOT_DIR}/${theme}-${info.project.name}.png` });
-    }
   });

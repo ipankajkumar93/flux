@@ -37,6 +37,7 @@ test('turn ntfy off, keep Telegram on; the events card does not undo it', async 
   await save(events).click();
   await expect(save(events)).toBeDisabled();
   await page.locator('.page-head').getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.locator('.page-head').getByRole('button', { name: 'Refresh' })).toBeEnabled(); // reading is done
   await expect(ntfySwitch).not.toBeChecked();
   await expect(ntfy.locator('.statechip')).toHaveText('Off');
   await expect(ntfy.getByRole('button', { name: 'Remove', exact: true }), 'details kept').toBeVisible();
@@ -50,6 +51,23 @@ test('turn ntfy off, keep Telegram on; the events card does not undo it', async 
     await expect(c.getByRole('checkbox')).toBeDisabled();
     await expect(c.getByRole('checkbox'), 'last state kept').toBeChecked({ checked: on });
   }
+});
+
+test('a change cannot be made, and then lost, while Refresh is reading', async ({ page }) => {
+  await page.clock.install();
+  await signIn(page, '#alerts');
+  const main = page.getByRole('checkbox', { name: 'Send alerts' });
+  const refresh = page.locator('.page-head').getByRole('button', { name: 'Refresh' });
+  await expect(main).not.toBeChecked();
+  await page.clock.pauseAt(Date.now() + 60_000); // the router's answer waits
+  await refresh.click();
+  await expect(refresh).toBeDisabled();
+  await main.press('Space');
+  await expect(main, 'locked while reading').not.toBeChecked();
+  await page.clock.resume();
+  await expect(refresh).toBeEnabled();
+  await main.press('Space');
+  await expect(main).toBeChecked();
 });
 
 for (const theme of ['light', 'dark'])

@@ -64,7 +64,8 @@
   {/if}
 </div>
 
-<div class="alp-stack">
+<!-- Locked while reading: the answer restarts the events card, which would drop a change made meanwhile. -->
+<div class="alp-stack" inert={loading}>
   {#if $session.readOnly}
     <div class="panel narrow">
       <div class="panel-b">
