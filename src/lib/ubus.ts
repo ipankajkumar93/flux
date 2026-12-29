@@ -11,6 +11,7 @@ const NULL_SESSION = '00000000000000000000000000000000';
 import { tr } from './i18n';
 import { POLL_MS, TIMEOUT_MS } from './defaults';
 import { get } from 'svelte/store';
+import { forgetPrivate, learnPrivate } from './privacy';
 import { MOCK_ENABLED, activeMockFault, mockCall } from './mockUbus';
 import { splitHandoff } from './handoff';
 import { t } from './i18n';
@@ -253,7 +254,7 @@ function unwrapRpcReply(reply: unknown): unknown {
   if (Array.isArray(result)) {
     const [status, data] = result;
     if (status !== 0) throw new UbusError(status, STATUS[status] ?? `ubus status ${status}`);
-    return data;
+    return learnPrivate(data);
   }
   return result;
 }
@@ -267,7 +268,7 @@ export async function call<T = unknown>(
   if (MOCK_ENABLED) {
     await new Promise((r) => setTimeout(r, 80 + (activeMockFault(object, method)?.delayMs ?? 0)));
     try {
-      return mockCall(object, method, params) as T;
+      return learnPrivate(mockCall(object, method, params)) as T;
     } catch (e) {
       throw e instanceof UbusError ? e : new UbusError(errorCode(e) ?? -1, errorText(e, String(e)));
     }
@@ -321,7 +322,7 @@ export async function callBatch(reqs: BatchReq[], timeoutMs = DEFAULT_TIMEOUT_MS
     await new Promise((r) => setTimeout(r, 80 + delay));
     return reqs.map((r) => {
       try {
-        return { ok: true, data: mockCall(r.object, r.method, r.params ?? {}) };
+        return { ok: true, data: learnPrivate(mockCall(r.object, r.method, r.params ?? {})) };
       } catch (e) {
         return { ok: false, error: e instanceof UbusError ? e : new UbusError(errorCode(e) ?? -1, errorText(e, String(e))) };
       }
@@ -527,6 +528,7 @@ export async function logout(): Promise<void> {
   } catch {
     /* already expired or unreachable: local sign-out still applies */
   } finally {
+    forgetPrivate();
     setSession(NULL_SESSION);
     session.set({ username: null, readOnly: false });
   }

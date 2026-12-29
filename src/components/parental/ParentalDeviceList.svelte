@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PrivateNumbers from '../PrivateNumbers.svelte';
   import { tr } from '../../lib/i18n';
   // Parental Controls device list: search, limited devices first, AP and limit badges per device.
   import { getDeviceStatusBadges } from '../../lib/devices';
@@ -37,8 +38,7 @@
   <div class="panel-h">
     <h2>
       {tr('common.devices', 'Devices')} <span class="cnt-pill">
-        {filtered.length}{#if filtered.length !== clients.length}
-          / {clients.length}{/if}
+        <PrivateNumbers text={filtered.length === clients.length ? clients.length : `${filtered.length} / ${clients.length}`} />
       </span>
     </h2>
   </div>

@@ -636,6 +636,12 @@ export function mockCall(object: string, method: string, params: Record<string, 
       for (const k of Object.keys(MOCK_STAGED_CHANGES)) delete MOCK_STAGED_CHANGES[k];
       return {};
     }
+    case 'uci.commit': {
+      const cfg = String(params.config || '');
+      if (MOCK_STAGED_UCI[cfg]) MOCK_UCI[cfg] = structuredClone(MOCK_STAGED_UCI[cfg]);
+      delete MOCK_STAGED_CHANGES[cfg];
+      return {};
+    }
     case 'uci.confirm':
     case 'uci.rollback':
       return {};
@@ -1234,9 +1240,12 @@ export function mockCall(object: string, method: string, params: Record<string, 
       if (tg && params.tg_chat_id) mockAlerts = { ...mockAlerts, tg: true };
       return { ok: true, ntfy_configured: mockAlerts.ntfy, ntfy_token_set: mockAlerts.ntfyToken, tg_configured: mockAlerts.tg };
     }
-    case 'flux.alerts.test':
-      if (!mockAlerts.ntfy && !mockAlerts.tg) return { ok: false, error: 'not_configured' };
-      return { ok: true, ntfy: mockAlerts.ntfy ? 'ok' : 'off', telegram: mockAlerts.tg ? 'ok' : 'off' };
+    case 'flux.alerts.test': {
+      const sw = ((MOCK_UCI.flux ?? {}) as Record<string, Record<string, unknown>>).alerts;
+      const [ntfy, tg] = [mockAlerts.ntfy && sw?.ntfy_enabled !== '0', mockAlerts.tg && sw?.tg_enabled !== '0'];
+      if (!ntfy && !tg) return { ok: false, error: 'not_configured' };
+      return { ok: true, ntfy: ntfy ? 'ok' : 'off', telegram: tg ? 'ok' : 'off' };
+    }
     case 'flux.mesh.set_roaming': {
       const on = Boolean(params.enable ?? params.roaming);
       mockMesh = { ...mockMesh, roaming: on };

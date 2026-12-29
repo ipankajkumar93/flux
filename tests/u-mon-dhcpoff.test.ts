@@ -207,8 +207,7 @@ test('People bedtime: can be turned off and saved, not turned on or edited, on a
   assert.match(card, /onclick=\{onRemove\} disabled=\{busy\}/);
 });
 
-test('Devices table: the Block internet switch can only unblock on a locked AP', () => {
-  const t = src('src/components/devices/DevicesTable.svelte');
-  assert.match(t, /onchange=\{\(\) => onToggleBlock\(r\)\}\s*disabled=\{\$session\.readOnly \|\| busy === r\.mac \|\| \(\$monitoredDhcpOff && !r\.blocked\)\}/);
-  assert.match(src('src/screens/Devices.svelte'), /async function toggleBlock\(r: FleetDeviceRow\) \{[^}]*if \(!parentalChangeAllowed\(\$monitoredDhcpOff, !r\.blocked\)\) return;/);
+test('Devices table has no block switch of its own: the drawer holds the one (locked-AP rule above)', () => {
+  assert.doesNotMatch(src('src/components/devices/DevicesTable.svelte'), /[Bb]lock internet|onToggleBlock/);
+  assert.doesNotMatch(src('src/screens/Devices.svelte'), /toggleBlock/);
 });

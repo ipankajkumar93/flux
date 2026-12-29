@@ -7,15 +7,18 @@
   import PasswordInput from '../PasswordInput.svelte';
   import Modal from '../Modal.svelte';
   import Help from '../Help.svelte';
+  import AlertChannelSwitch from './AlertChannelSwitch.svelte';
   import AlertTestButton from './AlertTestButton.svelte';
   import Icon from '../Icon.svelte';
 
   interface Props {
+    /** "Send alerts" is on; off locks only the switch, the details stay editable. */
+    sending: boolean;
     settings: AlertSettings;
     channels: AlertChannels;
     onSaved: (ch: AlertChannels) => void;
   }
-  let { settings, channels, onSaved }: Props = $props();
+  let { sending, settings, channels, onSaved }: Props = $props();
 
   let url = $state('');
   let topic = $state('');
@@ -23,7 +26,9 @@
   let busy = $state(false);
   let removeOpen = $state(false);
 
-  const edit = $derived({ ntfyUrl: url, ntfyTopic: topic, ntfyToken: token });
+  // Details saved for the first time switch the channel on.
+  const on = $derived(!channels.ntfyConfigured || channels.ntfyOn);
+  const edit = $derived({ ntfyUrl: url, ntfyTopic: topic, ntfyToken: token, ntfyOn: on });
   const errs = $derived(validateAlerts({ ...settings, enabled: false }, edit, channels));
   const dirty = $derived(!!(url.trim() || topic.trim() || token.trim()));
   const fieldErr = $derived(errs.ntfyUrl || errs.ntfyTopic || errs.ntfyToken);
@@ -56,9 +61,15 @@
         )}
       />
     </h2>
-    <span class="statechip {channels.ntfyConfigured ? 'st-ok' : 'st-sched'}">
-      {channels.ntfyConfigured ? tr('alerts.setUp', 'Set up') : tr('alerts.notSetUp', 'Not set up')}
-    </span>
+    <AlertChannelSwitch
+      channel="ntfy"
+      name={tr('alerts.ntfyName', 'ntfy')}
+      {sending}
+      {settings}
+      {channels}
+      bind:busy
+      {onSaved}
+    />
   </div>
   <div class="panel-b">
     <div class="form-row">
@@ -130,7 +141,7 @@
           <Icon name="i-trash" size={14} />
           {tr('alerts.remove', 'Remove')}
         </button>
-        <AlertTestButton disabled={busy || dirty} />
+        <AlertTestButton disabled={busy || dirty || !on} />
       {/if}
       <button
         class="btn primary"
@@ -150,7 +161,7 @@
   title={tr('alerts.removeNtfyTitle', 'Remove ntfy?')}
   message={tr(
     'alerts.removeNtfyMsg',
-    'Deletes the saved server, topic and token from the router. Alerts then go only to Telegram, if it is set up.'
+    'Deletes the saved server, topic and token from the router. Alerts then go only to Telegram, if it is set up and on.'
   )}
   confirmLabel={tr('alerts.remove', 'Remove')}
   cancelLabel={tr('common.cancel', 'Cancel')}

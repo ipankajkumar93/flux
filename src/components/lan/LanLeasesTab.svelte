@@ -8,6 +8,7 @@
   import { filterLeases, leaseExpiresText } from '../../lib/lanView';
   import { meshMembership, staticLeasePlace } from '../../lib/meshMembership';
   import StaticOnGateway from '../StaticOnGateway.svelte';
+  import PrivateNumbers from '../PrivateNumbers.svelte';
 
   interface Props {
     leases: ActiveLease[];
@@ -43,7 +44,7 @@
   <div class="panel-h">
     <h2>{tr('lanLeasesTab.activeDhcpLeases', 'Active DHCP Leases')}</h2>
     <div class="u-flex u-items-center u-gap-10 u-flex-wrap">
-      <span class="statechip st-ok">{tr('lanLeasesTab.active', '{count} active', { count: leases.length })}</span>
+      <span class="statechip st-ok"><PrivateNumbers text={tr('lanLeasesTab.active', '{count} active', { count: leases.length })} /></span>
       {#if place === 'gateway'}
         <StaticOnGateway />
       {:else}

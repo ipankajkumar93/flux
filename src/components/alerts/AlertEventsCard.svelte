@@ -13,13 +13,16 @@
     channels: AlertChannels;
     /** Access point with the connectivity probe off: the internet alert cannot fire (HW-51). */
     wanNeedsProbe?: boolean;
+    /** The "Send alerts" switch as shown, saved or not: the channel switches follow it at once. */
+    onSending: (on: boolean) => void;
     onSaved: (s: AlertSettings, ch: AlertChannels) => void;
   }
-  let { settings, channels, wanNeedsProbe = false, onSaved }: Props = $props();
+  let { settings, channels, wanNeedsProbe = false, onSending, onSaved }: Props = $props();
 
   // The parent re-creates this card after each save ({#key}), so the form starts from the saved values once.
   let s = $state<AlertSettings>(untrack(() => ({ ...settings })));
   let busy = $state(false);
+  $effect(() => onSending(s.enabled));
 
   const errs = $derived(validateAlerts(s, {}, channels));
   const dirty = $derived(JSON.stringify(s) !== JSON.stringify(settings));
@@ -52,7 +55,7 @@
     <div class="form-row">
       <div class="lbl">
         {tr('alerts.enable', 'Send alerts')}<Help
-          text={tr('alerts.enableHelp', 'Messages go to every channel set up below (ntfy, Telegram).')}
+          text={tr('alerts.enableHelp', 'Messages go to every channel below that is on (ntfy, Telegram).')}
         />
       </div>
       <div class="ctl">

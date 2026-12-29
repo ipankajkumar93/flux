@@ -19,7 +19,6 @@ import {
   renameDeviceAt,
   reserveAddress,
   reserveDevice,
-  toggleBlockAt,
   unreserveDevice,
   wakeDevice,
   type DeviceCtx
@@ -169,13 +168,8 @@ function fakeDeps(over: Record<string, unknown> = {}) {
     reserveIp: async (mac: string, ip: string) => void calls.push(`reserve ${mac} ${ip}`),
     removeReservation: async (id: string) => void calls.push(`unreserve ${id}`),
     renameDevice: async (mac: string, name: string) => void calls.push(`rename ${mac} ${name}`),
-    setBlocked: async () => void calls.push('setBlocked'),
     wake: async (mac: string) => void calls.push(`wake ${mac}`),
     kickClient: async (ifname: string, mac: string) => void calls.push(`kick ${ifname} ${mac}`),
-    changeLimits: async (_t: unknown, _g: string, _m: string, change: (c: unknown) => Promise<void>) => {
-      calls.push('changeLimits');
-      await change({});
-    },
     toast: (m: string, k = 'success') => void toasts.push(`${k}:${m}`),
     ...over
   };
@@ -224,20 +218,6 @@ test('unreserve without a reservation and kick without a Wi-Fi interface do noth
   assert.equal(await unreserveDevice(row(), ctx, () => {}, f.deps), false);
   assert.equal(await kickDevice(row(), GW, f.deps), false);
   assert.deepEqual(f.calls, []);
-});
-
-test('toggleBlockAt blocks through the owning router and reports done; a failure says why', async () => {
-  const f = fakeDeps();
-  assert.equal(await toggleBlockAt(row(), ctx, () => {}, f.deps), 'done');
-  assert.deepEqual(f.calls, ['changeLimits', 'setBlocked']);
-  assert.match(f.toasts.at(-1)!, /Laptop blocked from the internet/);
-  const g = fakeDeps({
-    changeLimits: async () => {
-      throw new Error('not applied');
-    }
-  });
-  assert.equal(await toggleBlockAt(row(), ctx, () => {}, g.deps), 'failed');
-  assert.match(g.toasts.at(-1)!, /^error:Could not change the block setting: not applied/);
 });
 
 // Regression (found in the U-R5g tour): the static IP field bound to a per-render copy of the row (the copy

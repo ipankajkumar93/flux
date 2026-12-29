@@ -2,6 +2,7 @@
   import { tr } from '../../lib/i18n';
   // Overview detail for this router: what it is, how it reaches the internet, how it is doing.
   import Icon from '../Icon.svelte';
+  import PrivateNumbers from '../PrivateNumbers.svelte';
   import Facts from '../Facts.svelte';
   import { formatUptime, isPrivateIp, type BoardInfo, type SysInfo, type WanStatus } from '../../lib/net';
   import { ipWithMask } from '../../lib/overview';
@@ -53,9 +54,9 @@
       <dt>{tr('common.firmware', 'Firmware')}</dt>
       <dd>{board?.firmware ?? '—'}</dd>
       <dt>{tr('common.uptime', 'Uptime')}</dt>
-      <dd>{formatUptime(sys?.uptimeSec ?? 0)}</dd>
+      <dd><PrivateNumbers text={formatUptime(sys?.uptimeSec ?? 0)} /></dd>
       <dt>{tr('common.devices', 'Devices')}</dt>
-      <dd>{tr('overviewDetail.online', '{count} online', { count: deviceCount })}</dd>
+      <dd><PrivateNumbers text={tr('overviewDetail.online', '{count} online', { count: deviceCount })} /></dd>
     </Facts>
   </div>
 </div>

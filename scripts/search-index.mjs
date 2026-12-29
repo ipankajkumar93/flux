@@ -57,6 +57,11 @@ function classOf(node) {
     ? v.map((p) => (p.type === 'Text' ? p.data : ' ')).join('')
     : (exprText(v?.expression)?.text ?? '');
 }
+/** The expression of `name={…}`. */
+function attrExpr(node, name) {
+  const v = node.attributes.find((a) => a.type === 'Attribute' && a.name === name)?.value;
+  return (Array.isArray(v) ? v[0] : v)?.expression ?? null;
+}
 const INLINE = new Set(['b', 'strong', 'em', 'i', 'span']);
 /** The words written directly in an element (not those of chips, inputs or components inside it). */
 function ownText(node) {
@@ -66,8 +71,10 @@ function ownText(node) {
     n.fragment.nodes
       .map((c) => {
         if (c.type === 'Text') return c.data;
-        if (c.type === 'ExpressionTag') {
-          const t = exprText(c.expression);
+        // <PrivateNumbers text={tr(…)} /> shows its text as it is, with the numbers blurred while the eye is closed.
+        const numbers = c.type === 'Component' && c.name === 'PrivateNumbers' ? attrExpr(c, 'text') : null;
+        if (c.type === 'ExpressionTag' || numbers) {
+          const t = exprText(numbers ?? c.expression);
           if (!t) return '{}';
           key = t.key;
           parts++;

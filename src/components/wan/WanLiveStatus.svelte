@@ -7,6 +7,7 @@
   import { subnetParts } from '../../lib/validate';
   import { liveIpText, PROTO_LABEL, showPublicIpRow } from '../../lib/wanView';
   import Facts from '../Facts.svelte';
+  import PrivateNumbers from '../PrivateNumbers.svelte';
   import Icon from '../Icon.svelte';
 
   interface Props {
@@ -92,7 +93,7 @@
         <dt>{tr('wanLiveStatus.activeDns', 'Active DNS')}</dt>
         <dd>{live.dns.join(', ') || '—'}</dd>
         <dt>{tr('common.uptime', 'Uptime')}</dt>
-        <dd>{formatUptime(live.uptimeSec)}</dd>
+        <dd><PrivateNumbers text={formatUptime(live.uptimeSec)} /></dd>
       </Facts>
     </div>
   {/if}

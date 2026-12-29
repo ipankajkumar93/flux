@@ -2,6 +2,7 @@
   import { tr } from '../../lib/i18n';
   // Overview detail for a selected Beacon (Adopted or Monitored AP): mode, backhaul, devices, session.
   import Icon from '../Icon.svelte';
+  import PrivateNumbers from '../PrivateNumbers.svelte';
   import Facts from '../Facts.svelte';
   import { formatPortSpeed } from '../../lib/net';
   import type { FleetBeaconNode } from '../../lib/fleet';
@@ -28,7 +29,7 @@
   <dd>{beaconBackhaulText(node, formatPortSpeed)}</dd>
   <dt>{tr('common.devices', 'Devices')}</dt>
   <dd>
-    {node.clientCount}
+    <PrivateNumbers text={node.clientCount} />
     {node.authenticated ? tr('overviewDetailBeacon.verifiedOnAp', 'verified on AP') : tr('overviewDetailBeacon.estimated', 'estimated')}
   </dd>
   <dt>{tr('overviewDetailBeacon.beaconSession', 'Beacon session')}</dt>

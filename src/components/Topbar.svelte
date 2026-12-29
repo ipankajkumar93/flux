@@ -10,6 +10,7 @@
   import { pendingUpdateSummary, refreshFleetUpdateChecks } from '../lib/update';
   import { guardNavigation } from '../lib/unsaved';
   import { logout } from '../lib/ubus';
+  import { privacyHidden } from '../lib/privacy';
   import { meshMembership, meshRoleLabel } from '../lib/meshMembership';
   import { getBoard, getWan } from '../lib/net';
   import { shortFirmware } from '../lib/firmwareLabel';
@@ -152,6 +153,19 @@
   {#if $session.readOnly}
     <span class="statechip st-sched" title={tr('topbar.signedInWithARead', 'Signed in with a read-only account')}>{tr('topbar.readOnly', 'Read-only')}</span>
   {/if}
+  <button
+    class="tbtn icbtn eye"
+    class:closed={$privacyHidden}
+    type="button"
+    onclick={() => privacyHidden.update((h) => !h)}
+    aria-label={tr('topbar.hidePrivate', 'Hide private details')}
+    aria-pressed={$privacyHidden}
+    title={$privacyHidden
+      ? tr('topbar.privateHidden', 'Private details are hidden. Click to show them.')
+      : tr('topbar.privateShown', 'Hide private details such as names, addresses, uptime and device counts')}
+  >
+    <Icon name={$privacyHidden ? 'i-eye-off' : 'i-eye'} />
+  </button>
   <div class="notif-wrap u-position-relative" bind:this={notifWrapEl}>
     <button
       class="tbtn icbtn notif-btn u-position-relative"
@@ -197,6 +211,17 @@
 </header>
 
 <style>
+  /* Green: everything is readable. Red: private details are hidden. The icon changes too. */
+  .eye {
+    background: var(--good-soft);
+    border-color: color-mix(in srgb, var(--good) 45%, transparent);
+    color: var(--good-text);
+  }
+  .eye.closed {
+    background: var(--crit-soft);
+    border-color: color-mix(in srgb, var(--crit) 45%, transparent);
+    color: var(--crit-text);
+  }
   .notif-badge {
     position: absolute;
     top: -4px;

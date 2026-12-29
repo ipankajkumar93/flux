@@ -2,6 +2,7 @@
   import { tr } from '../../lib/i18n';
   // Overview: detail of what the topology selected (this router, Internet, a device or a node).
   import Icon from '../Icon.svelte';
+  import PrivateNumbers from '../PrivateNumbers.svelte';
   import OverviewDetailBeacon from './OverviewDetailBeacon.svelte';
   import OverviewDetailRouter from './OverviewDetailRouter.svelte';
   import Facts from '../Facts.svelte';
@@ -135,7 +136,7 @@
         <dt>{tr('overviewDetail.activeDns', 'Active DNS')}</dt>
         <dd>{wan?.dns?.join(', ') || '—'}</dd>
         <dt>{tr('common.uptime', 'Uptime')}</dt>
-        <dd>{formatUptime(wan?.uptimeSec ?? 0)}</dd>
+        <dd><PrivateNumbers text={formatUptime(wan?.uptimeSec ?? 0)} /></dd>
       </Facts>
       {#if isPrivateIp(wan?.ipv4)}
         <div class="hint u-mt-14">
