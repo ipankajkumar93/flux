@@ -3,6 +3,7 @@
   // Per-device bandwidth limit (download / upload Mbps) with its on/off toggle.
   import type { BwDraft } from '../../lib/deviceDrawer';
   import { monitoredDhcpOff } from '../../lib/meshMembership';
+  import Icon from '../Icon.svelte';
 
   interface Props {
     draft: BwDraft;
@@ -70,6 +71,7 @@
           onclick={onRemove}
           disabled={busy || !canEdit}
         >
+          <Icon name="i-trash" size={14} />
           {tr('common.remove', 'Remove')}
         </button>
       {/if}

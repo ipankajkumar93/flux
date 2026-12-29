@@ -38,8 +38,15 @@
         ],
         "colour": true,
         "main": "green:status",
-        "red": "red:status",
-        "green": "green:status"
+        "can": [
+          "green",
+          "yellow",
+          "red",
+          "blue",
+          "purple",
+          "cyan",
+          "white"
+        ]
       }
     ],
     "auto": "green:status"
@@ -77,8 +84,15 @@
         ],
         "colour": true,
         "main": "green:status",
-        "red": "red:status",
-        "green": "green:status"
+        "can": [
+          "green",
+          "yellow",
+          "red",
+          "blue",
+          "purple",
+          "cyan",
+          "white"
+        ]
       },
       {
         "id": "power",
@@ -86,7 +100,8 @@
           "white:power"
         ],
         "colour": false,
-        "main": "white:power"
+        "main": "white:power",
+        "can": []
       }
     ],
     "auto": "white:power"
@@ -114,7 +129,7 @@
         ],
         "colour": false,
         "main": "green:status",
-        "green": "green:status"
+        "can": []
       },
       {
         "id": "lan-1",
@@ -123,7 +138,7 @@
         ],
         "colour": false,
         "main": "green:lan-1",
-        "green": "green:lan-1"
+        "can": []
       }
     ],
     "auto": null
@@ -154,8 +169,7 @@
         ],
         "colour": false,
         "main": "tp-link:green:internet",
-        "green": "tp-link:green:internet",
-        "amber": "tp-link:orange:internet"
+        "can": []
       },
       {
         "id": "tp-link:lan",
@@ -164,7 +178,7 @@
         ],
         "colour": false,
         "main": "tp-link:green:lan",
-        "green": "tp-link:green:lan"
+        "can": []
       }
     ],
     "auto": "tp-link:green:internet"
@@ -196,9 +210,11 @@
         ],
         "colour": true,
         "main": "green:power",
-        "red": "red:power",
-        "green": "green:power",
-        "amber": "orange:power"
+        "can": [
+          "green",
+          "yellow",
+          "red"
+        ]
       }
     ],
     "auto": "green:power"
@@ -225,7 +241,7 @@
         ],
         "colour": false,
         "main": "blue:status",
-        "red": "red:status"
+        "can": []
       }
     ],
     "auto": "blue:status"
@@ -246,7 +262,16 @@
           "rgb:status"
         ],
         "colour": true,
-        "main": "rgb:status"
+        "main": "rgb:status",
+        "can": [
+          "green",
+          "yellow",
+          "red",
+          "blue",
+          "purple",
+          "cyan",
+          "white"
+        ]
       }
     ],
     "auto": "rgb:status"
@@ -283,7 +308,8 @@
           "power"
         ],
         "colour": false,
-        "main": "power"
+        "main": "power",
+        "can": []
       },
       {
         "id": "enp2s0-0:lan",
@@ -291,7 +317,8 @@
           "enp2s0-0::lan"
         ],
         "colour": false,
-        "main": "enp2s0-0::lan"
+        "main": "enp2s0-0::lan",
+        "can": []
       }
     ],
     "auto": "power"

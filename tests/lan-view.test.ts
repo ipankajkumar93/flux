@@ -119,8 +119,8 @@ test('poolFromCfg reads the saved pool as last octets', () => {
 });
 
 test('LAN_LUCI covers every tab', () => {
-  for (const t of ['ip', 'ifaces', 'leases', 'dns', 'adv'] as const) assert.ok(LAN_LUCI[t].rows.length > 0);
-  assert.equal(LAN_LUCI.ifaces.maxWidth, 'none');
+  for (const t of ['ip-dhcp', 'interfaces', 'active-leases', 'dns-local-names', 'ports-routes'] as const) assert.ok(LAN_LUCI[t].rows.length > 0);
+  assert.equal(LAN_LUCI.interfaces.maxWidth, 'none');
 });
 
 test('lanPreflight: lockout warnings, foreign edits and the change list', async () => {

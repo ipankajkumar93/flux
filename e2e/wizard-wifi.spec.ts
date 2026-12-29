@@ -8,7 +8,7 @@ const next = (page: Page) => page.getByRole('button', { name: /Next: Review/ });
 
 test('fresh router: the switch is on, country and password are asked for, Wi-Fi comes on', async ({ page }) => {
   const errors = watchErrors(page);
-  await signIn(page, '?wifi=factory#wizard');
+  await signIn(page, '?wifi=factory#setup-wizard');
   await wifiTab(page).click();
   await expect(toggle(page)).toBeChecked();
   await expect(next(page)).toBeDisabled();
@@ -27,14 +27,14 @@ test('fresh router: the switch is on, country and password are asked for, Wi-Fi 
 });
 
 test('Summary cannot be used to skip the missing country', async ({ page }) => {
-  await signIn(page, '?wifi=factory#wizard');
+  await signIn(page, '?wifi=factory#setup-wizard');
   await page.getByRole('tab', { name: '4. Summary' }).click();
   await page.getByRole('button', { name: 'Save & Apply' }).click();
   await expect(page.getByLabel('Country / region')).toBeVisible();
 });
 
 test('Wi-Fi that was set up and turned off: the switch is off and nothing is asked', async ({ page }) => {
-  await signIn(page, '?wifi=off#wizard');
+  await signIn(page, '?wifi=off#setup-wizard');
   await wifiTab(page).click();
   await expect(toggle(page)).not.toBeChecked();
   await expect(page.locator('.panel')).toContainText('The wizard leaves it off');
@@ -46,7 +46,7 @@ test('Wi-Fi that was set up and turned off: the switch is off and nothing is ask
 });
 
 test('Wi-Fi already on: no switch', async ({ page }) => {
-  await signIn(page, '#wizard');
+  await signIn(page, '#setup-wizard');
   await wifiTab(page).click();
   await expect(next(page)).toBeVisible();
   await expect(toggle(page)).toHaveCount(0);
@@ -54,7 +54,7 @@ test('Wi-Fi already on: no switch', async ({ page }) => {
 
 test('band buttons and checkboxes: one line each on a desktop', async ({ page }) => {
   test.skip((page.viewportSize()?.width ?? 0) < 1400, 'they wrap where the page is narrower than the card');
-  await signIn(page, '#wizard');
+  await signIn(page, '#setup-wizard');
   await wifiTab(page).click();
   const row = page.locator('.form-row').filter({ hasText: 'Wi-Fi bands' });
   for (const [what, n] of [
@@ -71,7 +71,7 @@ test('band buttons and checkboxes: one line each on a desktop', async ({ page })
 });
 
 test('Summary: one section per step, Edit goes back to it, the PPPoE password is not shown', async ({ page }) => {
-  await signIn(page, '#wizard');
+  await signIn(page, '#setup-wizard');
   const main = page.locator('.main');
   await main.getByLabel('New admin password').fill('Str0ng-Admin#2026');
   await main.getByLabel('Confirm password').fill('Str0ng-Admin#2026');
@@ -97,7 +97,7 @@ test('Summary: one section per step, Edit goes back to it, the PPPoE password is
 });
 
 test('saving: the unsaved-changes bar stays away, also when the save fails', async ({ page }) => {
-  await signIn(page, '#wizard');
+  await signIn(page, '#setup-wizard');
   await page.evaluate(() => {
     const w = window as unknown as { __fluxMockFault?: unknown; barSeen?: boolean };
     // Slow apply that then fails: without the hold, the bar appears one second after staging.

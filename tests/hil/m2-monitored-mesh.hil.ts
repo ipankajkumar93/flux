@@ -57,7 +57,7 @@ test('@monmesh MESH-MON-RO Monitored AP Mesh Wi-Fi: not part of the mesh, own ro
   test.setTimeout(240_000);
   const cfg0 = configSnapshot(AP);
   await signIn(page, AP);
-  await openRoute(page, 'mesh');
+  await openRoute(page, 'mesh-wi-fi');
   const tile = main(page).locator('.tile').filter({ has: page.locator('.k', { hasText: /^This router$/ }) });
   await expect(tile.locator('.v')).toHaveText('Monitored AP', { timeout: 30_000 });
   await expect(main(page).getByRole('heading', { name: 'Not part of Mesh Wi-Fi' })).toBeVisible();
@@ -81,7 +81,7 @@ test('@monmesh MESH-MON-RO Monitored AP Mesh Wi-Fi: not part of the mesh, own ro
 });
 
 async function toggle(page: Page, name: string, on: boolean, toast: RegExp) {
-  await openRoute(page, 'mesh');
+  await openRoute(page, 'mesh-wi-fi');
   const cb = main(page).getByRole('checkbox', { name, exact: true });
   await expect(cb).toBeEnabled({ timeout: 30_000 });
   if (on) await cb.check({ force: true });
@@ -109,7 +109,7 @@ test('@mutate @monmesh MESH-MON Monitored AP Mesh Wi-Fi: steering, roaming assis
   // Roaming assistant: on (if off), every dBm level, then back to how it was.
   if (!assist0) await toggle(page, 'Roaming assistant', true, /Roaming assistant turned on \(-\d+ dBm\)/);
   for (const lvl of [-80, -70, -75]) {
-    await openRoute(page, 'mesh');
+    await openRoute(page, 'mesh-wi-fi');
     const btn = main(page).getByRole('button', { name: `${lvl} dBm`, exact: true });
     await expect(btn).toBeEnabled({ timeout: 30_000 });
     if ((await btn.getAttribute('aria-pressed')) !== 'true') {

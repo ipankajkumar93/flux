@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { signIn } from './helpers';
 
 test('Throughput header: tabs centred, refresh badge at the right edge', async ({ page }) => {
-  await signIn(page, '#traffic');
+  await signIn(page, '#live-monitor');
   const head = page.locator('.panel-h').filter({ has: page.getByRole('heading', { name: 'Throughput' }) });
   const badge = head.locator('.ar-pill');
   await expect(badge).toBeVisible();

@@ -8,6 +8,7 @@
   import Modal from '../Modal.svelte';
   import Help from '../Help.svelte';
   import AlertTestButton from './AlertTestButton.svelte';
+  import Icon from '../Icon.svelte';
 
   interface Props {
     settings: AlertSettings;
@@ -103,6 +104,7 @@
     <div class="form-actions">
       {#if channels.tgConfigured}
         <button class="btn danger al-left" type="button" onclick={() => (removeOpen = true)} disabled={busy}>
+          <Icon name="i-trash" size={14} />
           {tr('alerts.remove', 'Remove')}
         </button>
         <AlertTestButton disabled={busy || dirty} />

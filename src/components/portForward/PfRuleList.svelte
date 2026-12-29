@@ -46,7 +46,7 @@
               class="knob"
             ></span>
           </label>
-          <button class="btn sm" onclick={() => onEdit(r)} disabled={busy}>{tr('common.edit', 'Edit')}</button>
+          <button class="btn sm" onclick={() => onEdit(r)} disabled={busy}><Icon name="i-edit" size={14} /> {tr('common.edit', 'Edit')}</button>
           <button
             class="btn icon-only ghost"
             onclick={() => onRemove(r)}

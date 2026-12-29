@@ -63,7 +63,7 @@ test('@mutate @s1 S1c R2 Operation Mode -> Wired Access Point (form defaults), c
   expect(uciChanges(AP)).toBe('');
   const ap0 = uciFlat(AP);
   await signIn(page, AP);
-  await openRoute(page, 'apmode');
+  await openRoute(page, 'operation-mode');
   // Re-run safe: when a previous run already made R2 a Wired AP, only the checks below run again.
   if (!(uciGet(AP, 'network.wan.disabled') === '1' && uciGet(AP, 'dhcp.lan.ignore') === '1')) {
     const main = page.locator('.main');

@@ -252,6 +252,7 @@
             </span>
             {#if !$session.readOnly}
               <button class="btn sm" type="button" disabled={savingWifi} onclick={() => startEditSharedBeaconSsid(sh)}>
+                <Icon name="i-edit" size={14} />
                 {tr('common.edit', 'Edit')}
               </button>
               <button
@@ -260,6 +261,7 @@
                 disabled={savingWifi}
                 onclick={() => removeSharedBeaconSsid(sh.ssid)}
               >
+                <Icon name="i-trash" size={14} />
                 {tr('common.remove', 'Remove')}
               </button>
             {/if}

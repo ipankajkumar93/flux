@@ -7,6 +7,7 @@
   import { session } from '../../lib/stores';
   import Help from '../Help.svelte';
   import { monitoredDhcpOff } from '../../lib/meshMembership';
+  import Icon from '../Icon.svelte';
 
   interface Props {
     draft: ParentalDraft;
@@ -70,7 +71,7 @@
   </p>{/if}
 {#if !$session.readOnly}
   <div class="form-actions">
-    {#if hasRule}<button class="btn" onclick={onRemoveAll} disabled={busy || !canEdit}>{tr('parentalSchedule.removeAllLimits', 'Remove all limits')}</button>{/if}
+    {#if hasRule}<button class="btn" onclick={onRemoveAll} disabled={busy || !canEdit}><Icon name="i-trash" size={14} /> {tr('parentalSchedule.removeAllLimits', 'Remove all limits')}</button>{/if}
     <button
       class="btn primary"
       onclick={onSave}

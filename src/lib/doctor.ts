@@ -39,13 +39,13 @@ export async function runChecks(opts: CheckOptions = {}): Promise<Finding[]> {
       // Access point: no WAN of its own; internet arrives through the LAN from another router.
       out.push({ id: 'wan', title: wan.up && wan.gateway ? `Internet comes through the LAN from ${wan.gateway} (access point).` : 'This router is an access point; its LAN has no internet route.', severity: wan.up && wan.gateway ? 'ok' : 'warn' });
     } else if (!wan.up) {
-      out.push({ id: 'wan', title: 'Internet connection (WAN) is down.', severity: 'crit', screen: 'wan' });
+      out.push({ id: 'wan', title: 'Internet connection (WAN) is down.', severity: 'crit', screen: 'connection-vlan' });
     } else if (!wan.ipv4) {
-      out.push({ id: 'wan', title: 'WAN is up but has no IP address yet.', severity: 'crit', screen: 'wan' });
+      out.push({ id: 'wan', title: 'WAN is up but has no IP address yet.', severity: 'crit', screen: 'connection-vlan' });
     } else {
       out.push({ id: 'wan', title: 'Internet connection is up.', severity: 'ok' });
       if (!wan.dns.length) {
-        out.push({ id: 'dns', title: 'No DNS servers on the WAN — names may not resolve.', severity: 'warn', screen: 'wan' });
+        out.push({ id: 'dns', title: 'No DNS servers on the WAN — names may not resolve.', severity: 'warn', screen: 'connection-vlan' });
       }
       // A private WAN address means another NAT in front of this router. 100.64/10 is the ISP's
       // carrier-grade NAT; an RFC 1918 address is another router/modem on your side (double NAT,
@@ -70,7 +70,7 @@ export async function runChecks(opts: CheckOptions = {}): Promise<Finding[]> {
       }
     }
   } catch {
-    out.push({ id: 'wan', title: 'Could not read the WAN status from the router.', severity: 'warn', screen: 'wan' });
+    out.push({ id: 'wan', title: 'Could not read the WAN status from the router.', severity: 'warn', screen: 'connection-vlan' });
   }
 
   // 4. Memory pressure.
@@ -93,12 +93,12 @@ export async function runChecks(opts: CheckOptions = {}): Promise<Finding[]> {
     if (wifiAbsent) {
       out.push({ id: 'wifi', title: 'This router has no Wi-Fi radios (wired only).', severity: 'ok' });
     } else if (wifiDiag) {
-      out.push({ id: 'wifi', title: 'The Wi-Fi subsystem did not report cleanly.', severity: 'warn', detail: wifiDiag, screen: 'wireless' });
+      out.push({ id: 'wifi', title: 'The Wi-Fi subsystem did not report cleanly.', severity: 'warn', detail: wifiDiag, screen: 'main-wi-fi' });
     } else {
       out.push({ id: 'wifi', title: 'Wi-Fi radios are responding.', severity: 'ok' });
     }
   } catch {
-    out.push({ id: 'wifi', title: 'Could not query the Wi-Fi subsystem.', severity: 'warn', screen: 'wireless' });
+    out.push({ id: 'wifi', title: 'Could not query the Wi-Fi subsystem.', severity: 'warn', screen: 'main-wi-fi' });
   }
 
   // 6. Error-level events in the recent system log (level <= 3 = err/crit/
@@ -123,13 +123,13 @@ export async function runChecks(opts: CheckOptions = {}): Promise<Finding[]> {
         title: `${errs.length} error-level event${errs.length > 1 ? 's' : ''} in the recent system log.`,
         severity: errs.length >= 10 ? 'crit' : 'warn',
         detail: errs.slice(-5).map((e) => e.msg).join('\n'),
-        screen: 'log'
+        screen: 'system-log'
       });
     } else {
       out.push({ id: 'log', title: 'No error-level events in the recent system log.', severity: 'ok' });
     }
   } catch {
-    out.push({ id: 'log', title: 'Could not read the system log.', severity: 'warn', screen: 'log' });
+    out.push({ id: 'log', title: 'Could not read the system log.', severity: 'warn', screen: 'system-log' });
   }
 
   return out;

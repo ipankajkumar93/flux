@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tr } from '../../lib/i18n';
   // LAN → Active Leases: search and "Make static" (table on desktop, cards on mobile).
-  import { session } from '../../lib/stores';
+  import { go, session } from '../../lib/stores';
   import type { ActiveLease } from '../../lib/lan';
   import { reserveIp } from '../../lib/devices';
   import { toast } from '../../lib/toast';
@@ -44,7 +44,13 @@
     <h2>{tr('lanLeasesTab.activeDhcpLeases', 'Active DHCP Leases')}</h2>
     <div class="u-flex u-items-center u-gap-10 u-flex-wrap">
       <span class="statechip st-ok">{tr('lanLeasesTab.active', '{count} active', { count: leases.length })}</span>
-      {#if place === 'gateway'}<StaticOnGateway />{/if}
+      {#if place === 'gateway'}
+        <StaticOnGateway />
+      {:else}
+        <button class="btn sm" type="button" onclick={() => go('devices', 'static-ip')}>
+          {tr('lanLeasesTab.staticDevices', 'Static devices')}
+        </button>
+      {/if}
       {#if leases.length > 0}
         <input
           class="tsearch"
@@ -60,7 +66,7 @@
     <table class="clients">
       <thead>
         <tr>
-          <th>{tr('common.hostname', 'Hostname')}</th><th>{tr('common.ipAddress2', 'IP Address')}</th><th>MAC</th><th>{tr('lanLeasesTab.expires2', 'Expires')}</th><th class="u-text-right">{tr('common.action', 'Action')}</th>
+          <th>{tr('common.hostname', 'Hostname')}</th><th>{tr('common.ipAddress2', 'IP Address')}</th><th>MAC</th><th>{tr('lanLeasesTab.expires2', 'Expires')}</th><th>{tr('common.action', 'Action')}</th>
         </tr>
       </thead>
       <tbody>
@@ -70,7 +76,7 @@
             <td class="mono">{l.ip}</td>
             <td class="mono hint">{l.mac}</td>
             <td class="mono hint">{leaseExpiresText(l.expiresSec)}</td>
-            <td class="u-text-right">
+            <td>
               {#if canMakeStatic}
                 <button class="btn sm" onclick={() => void makeStatic(l)} disabled={busy}>{tr('lanLeasesTab.makeStatic', 'Make static')}</button>
               {/if}

@@ -28,5 +28,5 @@ test('no user-facing "QoS" label is left for the SQM feature', () => {
   }
   const nav = readFileSync('src/lib/nav.ts', 'utf8');
   assert.match(nav, /label: 'Traffic & Performance'/);
-  assert.match(nav, /\{ id: 'qos', label: 'SQM' \}/);
+  assert.match(nav, /\{ id: 'sqm', label: 'SQM' \}/);
 });

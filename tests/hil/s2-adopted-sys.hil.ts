@@ -49,7 +49,7 @@ test('@adpsys WAN-ADP Adopted AP Internet: via LAN from the Gateway, Test intern
   expect(up.nexthop, 'R2 reaches the internet through R1').toBe(GW);
   const wanOff = uciGet(AP, 'network.wan.disabled') === '1';
   await signIn(page, AP);
-  await openRoute(page, 'wan');
+  await openRoute(page, 'connection-vlan');
   if (wanOff) {
     await expect(main(page).getByRole('heading', { name: 'Internet via LAN' })).toBeVisible({ timeout: 30_000 });
     await expect(main(page)).toContainText('The WAN port is turned off on this router.');
@@ -235,7 +235,7 @@ test('@adpsys CH-ADP Adopted AP Config Health: Rescan = R2\'s own card, role rul
   const httpOpen = Boolean(uciGet(AP, 'uhttpd.main.listen_https') || uciGet(AP, 'uhttpd.main.cert')) && !truthy(uciGet(AP, 'uhttpd.main.redirect_https'));
   console.log(`CH-ADP R2: dhcp.lan ignore=${uciGet(AP, 'dhcp.lan.ignore')} ra=${uciGet(AP, 'dhcp.lan.ra') || '-'} dhcpv6=${uciGet(AP, 'dhcp.lan.dhcpv6') || '-'}; redirect_https=${uciGet(AP, 'uhttpd.main.redirect_https') || '-'}`);
   await signIn(page, AP);
-  await openRoute(page, 'health');
+  await openRoute(page, 'config-health');
   const rescan = main(page).getByRole('button', { name: 'Rescan', exact: true });
   await expect(rescan, 'one router: "Rescan", not "Rescan Fleet"').toBeEnabled({ timeout: 90_000 });
   await rescan.click();
@@ -281,7 +281,7 @@ test('@adpsys CH-MON Monitored AP Config Health: Rescan = R2\'s own card, role r
   const rebindOff = uciGet(AP, 'dhcp.@dnsmasq[0].rebind_protection') === '0';
   console.log(`CH-MON R2: dhcp.lan ignore=${uciGet(AP, 'dhcp.lan.ignore')} ra=${uciGet(AP, 'dhcp.lan.ra') || '-'}; rebind_protection=${uciGet(AP, 'dhcp.@dnsmasq[0].rebind_protection') || '-'}; redirect_https=${uciGet(AP, 'uhttpd.main.redirect_https') || '-'}; country=${uciGet(AP, 'wireless.radio0.country') || '-'} (R1 ${uciGet(GW, 'wireless.radio0.country') || '-'})`);
   await signIn(page, AP);
-  await openRoute(page, 'health');
+  await openRoute(page, 'config-health');
   const rescan = main(page).getByRole('button', { name: 'Rescan', exact: true });
   await expect(rescan, 'one router: "Rescan", not "Rescan Fleet"').toBeEnabled({ timeout: 90_000 });
   await rescan.click();

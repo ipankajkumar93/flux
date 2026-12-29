@@ -2,6 +2,7 @@
   import { tr } from '../../lib/i18n';
   // Restart the router, after a confirmation that says what drops.
   import Modal from '../Modal.svelte';
+  import Icon from '../Icon.svelte';
 
   let { busy, onReboot }: { busy: boolean; onReboot: () => void } = $props();
   let confirmReboot = $state(false);
@@ -17,6 +18,7 @@
       )}
     </p>
     <button class="btn danger" onclick={() => (confirmReboot = true)} disabled={busy}>
+      <Icon name="i-restart" size={14} />
       {tr('administration.rebootRouter', 'Reboot router')}
     </button>
   </div>

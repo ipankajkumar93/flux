@@ -1,6 +1,6 @@
 import { derived, writable } from 'svelte/store';
-import { guardNavigation, hasUnsavedChanges } from './unsaved';
-import { pageMetaFor, resolveRoute } from './nav';
+import { guardNavigation, hasUnsavedChanges, tabGuards } from './unsaved';
+import { addressOf, locatePage, openHubTab, pageMetaFor, type Place } from './nav';
 import type { DeviceKind } from './clients';
 import { splitHandoff } from './handoff';
 
@@ -62,69 +62,112 @@ export const rebootingState = writable<{ active: boolean; startedAt: number; rea
   reason: ''
 });
 
-// ---- Hash routing (#screen-id or #screen-id/tab) ---------------------------
-function parseHash(): { id: string; tab: string } {
+// ---- Hash routing (#page, #menu/tab, then the tabs inside the page) ------------------------------
+function decodePart(part: string): string {
   try {
-    // This module loads before ubus.ts strips a session hand-off from the fragment.
-    const raw = splitHandoff(location.hash || '').hash.replace(/^#/, '');
-    if (!raw) return { id: 'map', tab: '' };
-    const [id, tab = ''] = raw.split('/');
-    return resolveRoute(id || 'map', tab);
+    return decodeURIComponent(part);
   } catch {
-    return { id: 'map', tab: '' };
+    return '';
   }
 }
 
-const init = parseHash();
-export const route = writable<string>(init.id);
-export const routeTab = writable<string>(init.tab);
+function parseHash(): Place {
+  try {
+    // This module loads before ubus.ts strips a session hand-off from the fragment.
+    const raw = splitHandoff(location.hash || '').hash.replace(/^#/, '');
+    const [id = 'overview', ...parts] = raw.split('/').map(decodePart).filter(Boolean);
+    return locatePage(id, parts);
+  } catch {
+    return { id: 'overview', tab: '', sub: [] };
+  }
+}
+
+const samePage = (a: Place, b: Place): boolean =>
+  a.id === b.id && openHubTab(a.id, a.tab) === openHubTab(b.id, b.tab);
+
+let cur = parseHash();
+export const route = writable<string>(cur.id);
+export const routeTab = writable<string>(cur.tab);
+/** Open tabs inside the page, outermost first. Read it with the helpers of subTabs.ts; change it with goSub. */
+export const subPath = writable<string[]>(cur.sub);
 /** Title of the current page (see nav.pageMetaFor). */
 export const pageMeta = derived([route, routeTab], ([r, t]) => pageMetaFor(r, t));
 
-let curRoute = init.id;
-let curTab = init.tab;
-let curHash = init.tab ? `${init.id}/${init.tab}` : init.id;
+function show(next: Place) {
+  cur = next;
+  route.set(next.id);
+  routeTab.set(next.tab);
+  subPath.set(next.sub);
+}
 
-function commitGo(id: string, tab = '') {
-  const nextHash = tab ? `${id}/${tab}` : id;
-  curRoute = id;
-  curTab = tab;
-  curHash = nextHash;
+function commitGo(next: Place, replace = false) {
+  const hash = addressOf(next);
+  cur = next; // before the address changes: its hashchange is then recognised as our own
   try {
-    if (location.hash.replace(/^#/, '') !== nextHash) {
-      location.hash = nextHash;
-    }
+    if (replace) history.replaceState(history.state, '', `#${hash}`);
+    else if (location.hash.replace(/^#/, '') !== hash) location.hash = hash;
   } catch { /* ignore */ }
-  route.set(id);
-  routeTab.set(tab);
+  show(next);
+}
+
+/** An address without a page, or a tab without its menu (#guest-wi-fi), is written out in full. */
+function tidyAddress() {
+  try {
+    // A session hand-off is removed by ubus.ts, which has not read it yet.
+    if (splitHandoff(location.hash).sid || location.hash === `#${addressOf(cur)}`) return;
+    history.replaceState(history.state, '', `#${addressOf(cur)}`);
+  } catch { /* no history here (embedded view, tests) */ }
 }
 
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   window.addEventListener('hashchange', () => {
-    const p = parseHash();
-    const nextHash = p.tab ? `${p.id}/${p.tab}` : p.id;
+    const next = parseHash();
     // Also ignores the echo of Flux setting the hash itself (commitGo, or putting it back below).
-    if (nextHash === curHash) return;
-    if (hasUnsavedChanges()) {
-      const revertHash = curHash;
+    if (addressOf(next) === addressOf(cur)) return tidyAddress();
+    const guards = samePage(next, cur) ? tabGuards() : undefined;
+    if (hasUnsavedChanges(guards)) {
       try {
-        location.hash = revertHash;
+        location.hash = addressOf(cur);
       } catch { /* ignore */ }
-      guardNavigation(() => commitGo(p.id, p.tab));
+      guardNavigation(() => commitGo(next), guards);
       return;
     }
-    curRoute = p.id;
-    curTab = p.tab;
-    curHash = nextHash;
-    route.set(p.id);
-    routeTab.set(p.tab);
+    show(next);
+    tidyAddress();
   });
+  tidyAddress();
 }
 
-export function go(id: string, tab = '') {
-  const target = resolveRoute(id, tab);
-  if (target.id === curRoute && target.tab === curTab) return;
-  guardNavigation(() => commitGo(target.id, target.tab));
+/** Opens a page. `parts`: the hub tab, or the tabs inside the page. Without inner tabs, the open page stays as it is. */
+export function go(id: string, ...parts: string[]) {
+  const next = locatePage(id, parts.filter(Boolean));
+  if (samePage(next, cur) && (!next.sub.length || addressOf(next) === addressOf(cur))) return;
+  guardNavigation(() => commitGo(next));
+}
+
+let oneStep = false;
+/** Runs clicks on inner tabs that belong to a jump already made (a search result): no extra steps for Back. */
+export function asOneStep(run: () => void) {
+  oneStep = true;
+  try {
+    run();
+  } finally {
+    oneStep = false;
+  }
+}
+
+/**
+ * Switches the tabs inside the open page. Each switch is a step for Back. `replace` corrects the address without a
+ * step and without asking (the tab is gone, or a new network was just added).
+ */
+export function goSub(path: readonly string[], opts: { replace?: boolean } = {}) {
+  const next: Place = { id: cur.id, tab: openHubTab(cur.id, cur.tab), sub: path.filter(Boolean) };
+  if (next.sub.join('/') === cur.sub.join('/')) return;
+  if (opts.replace) commitGo(next, true);
+  else {
+    const merge = oneStep;
+    guardNavigation(() => commitGo(next, merge), tabGuards());
+  }
 }
 
 /** Set by a link to the Wireless Backhaul card: Mesh Wi-Fi scrolls to it once it is shown. */

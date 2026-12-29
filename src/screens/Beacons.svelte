@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tr } from '../lib/i18n';
-  import { onMount, onDestroy } from 'svelte';
+  import { onMount, onDestroy, untrack } from 'svelte';
   import BeaconsInfoPanel from '../components/beacons/BeaconsInfoPanel.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import BeaconsManageView from '../components/beacons/BeaconsManageView.svelte';
@@ -16,7 +16,7 @@
   import { pairSignedIn } from '../lib/beaconSession';
   import { reconcileOutOfSyncNodes, type ManagedBeacon } from '../lib/meshSync';
   import { ensureRouterClockSynced, type ClockSyncResult } from '../lib/timeSync';
-  import { bumpDeviceConfig, pageMeta, pendingManageBeaconIp, session } from '../lib/stores';
+  import { bumpDeviceConfig, pageMeta, pendingManageBeaconIp, session, goSub, subPath } from '../lib/stores';
   import { toast } from '../lib/toast';
   import { call } from '../lib/ubus';
   import { refreshFleetUpdateChecks } from '../lib/update';
@@ -96,7 +96,22 @@
       toast(tr('beacons.beaconHasNoIpAddress', 'Beacon has no IP address yet'), 'error');
       return;
     }
-    managedBeacon = managedFromNode(n, n.ip);
+    // The open tab stays when another router is picked in the list next to it.
+    goSub([n.ip, managedBeacon ? ($subPath[1] ?? '') : '']);
+  }
+
+  // The address says which router is managed (#beacons/192.168.1.2/wifi): Back closes it, Forward opens it again.
+  $effect.pre(() => {
+    const ip = $subPath[0] ?? '';
+    const node = isAgent ? undefined : meshNodes.find((n) => n.ip === ip && !n.self);
+    untrack(() => {
+      if (ip !== (managedBeacon?.ip ?? '')) managedBeacon = ip && node ? managedFromNode(node, ip) : null;
+    });
+  });
+  /** Changed by its page or by Remove: the address follows without a step for Back. */
+  function setManaged(v: ManagedBeacon | null) {
+    managedBeacon = v;
+    if ((v?.ip ?? '') !== ($subPath[0] ?? '')) goSub(v?.ip ? [v.ip, ...$subPath.slice(1)] : [], { replace: true });
   }
 
   function openRemoveModal(n: MeshNode) {
@@ -223,7 +238,7 @@
 
 {#if managedBeacon}
   <BeaconsManageView
-    bind:managedBeacon={() => managedBeacon!, (v) => (managedBeacon = v)}
+    bind:managedBeacon={() => managedBeacon!, setManaged}
     {visibleRouters}
     {addedRouters}
     gatewayIp={apState?.lanIp || ''}
@@ -231,9 +246,7 @@
     {openManage}
     {openRemoveModal}
     {load}
-    onClose={() => {
-      managedBeacon = null;
-    }}
+    onClose={() => goSub([])}
   />
 {:else}
   {#if clockBanner && (clockBanner.status === 'clock_suspect' || clockBanner.status === 'readonly_blocked' || clockBanner.status === 'mismatch')}
@@ -291,7 +304,7 @@
 <BeaconsRemoveModal
   bind:this={removeModal}
   bind:removeTarget
-  bind:managedBeacon
+  bind:managedBeacon={() => managedBeacon, setManaged}
   {isAgent}
   {isMonitoredAgent}
   {meshStatus}

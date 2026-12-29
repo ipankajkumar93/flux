@@ -1634,7 +1634,7 @@ case "$1" in
 {
   "info": {},
   "status": {},
-  "identity": { "ip": "", "join_id": "", "joined": 0, "nonce": "", "at": "", "kid": "" },
+  "identity": { "ip": "", "join_id": "", "joined": 0, "nonce": "", "at": "", "kid": "", "colours": false },
   "check_gateway": {},
   "nodes": { "refresh": true },
   "new_join_code": {},
@@ -1728,16 +1728,26 @@ EOF
 				json_add_int joined "$(uci -q get $CFG.mesh.joined_at 2>/dev/null || echo 0)"
 				json_add_boolean pairing 1
 				i_light=""
+				q_in="$(cat)"
 				# Internet status light: Adopted APs do the same as their Gateway (net-led.uc).
 				if [ "$i_role" = "controller" ]; then
 					i_light="$(uci -q get $CFG.netled.style 2>/dev/null)"
 					[ "$i_light" = "blink" ] || i_light="colour"
 					[ "$(uci -q get $CFG.netled.enabled 2>/dev/null)" = "0" ] && i_light="off"
+					# With the colours it shows, for an access point that asks for them ("colour:green,blue,red").
+					if [ "$i_light" = "colour" ] && [ "$(jsonfilter -s "$q_in" -e '@.colours' 2>/dev/null)" = "true" ]; then
+						i_cols=""
+						for i_s in online nonet down; do
+							i_c="$(jsonfilter -i /tmp/flux-netled.json -e "@.colours.$i_s" 2>/dev/null)"
+							case "$i_c" in ""|*[!a-z]*) i_cols=""; break ;; esac
+							i_cols="$i_cols,$i_c"
+						done
+						[ -n "$i_cols" ] && i_light="colour:${i_cols#,}"
+					fi
 					json_add_string light "$i_light"
 				fi
 				# Optional membership question from an AP ("was I removed?"), answered only by a
 				# Gateway. Reveals solely whether this exact ip + random join id was removed.
-				q_in="$(cat)"
 				q_member=""; q_ans=""
 				q_nonce="$(jsonfilter -s "$q_in" -e '@.nonce' 2>/dev/null)"
 				case "$q_nonce" in *[!0-9a-f]*) q_nonce="" ;; esac

@@ -16,6 +16,21 @@ Keep every screen visually cohesive across light and dark modes (`src/app.css`, 
 - All page, card, toolbar, and table Refresh buttons **must** pair `<Icon name="i-refresh" size={14} />` with visible `"Refresh"` text (e.g., `<button class="btn sm" ...><Icon name="i-refresh" size={14} /> Refresh</button>`).
 - **Only exception**: compact inline reload icons embedded in input rows (such as Pairing PIN and Join Code regeneration inside `Beacons`) stay icon-only (`↻`) so input fields stay uncluttered.
 
+## 2b. Icons on Action Buttons (user decision 2026-12-29)
+- The same action always shows the same icon before its words (`size={14}`): Refresh / Rescan / Check for updates `i-refresh`, Restart / Reboot `i-restart`, Start `i-play` (next to Restart), Stop `i-stop`, Edit `i-edit`, Remove / Delete `i-trash`, Leave mesh `i-logout`. `tests/button-icons.test.ts` checks it.
+- Stop is `btn danger`. Dialog buttons (Cancel / confirm) stay without icons.
+
+## 2c. Every Tab Is in the Address (user decision 2026-12-29)
+- Every tab and sub tab that changes the view is part of the URL, so Back, Forward, reload and bookmarks return to the
+  exact view. Read the open tab from `$subPath` with `pickTab`/`bandSlugs`/`ssidIndex` (`src/lib/subTabs.ts`) in a
+  `$derived`, switch with `goSub([...])` (`src/lib/stores.ts`). No own `$state` copy, no `onclick={() => (tab = x)}`.
+- The first tab has no part of its own (`goSub([])`); clicking the open tab is no step. Data that a tab loads hangs on
+  an effect of the tab, not on the click. `{ replace: true }` only when the address must be corrected.
+- The id of a page, tab or sub tab IS its name in the URL, and that is its label: `overview`, `main-wi-fi`,
+  `active-leases`. No separate internal ids and no mapping. A new or renamed entry gets the id of its label.
+- Never in the URL: network names, device names, secrets. Not tabs: value pickers (`role="group"`) and dialog steps.
+- Edits that are lost on a tab switch: `tabs: true` on the page's `UnsavedGuard`. `tests/sub-tabs.test.ts` checks the rule.
+
 ## 3. Count Pills Next to Card Titles
 - Render section and card counts in a subtle grayed-out badge right beside the card heading (`<h2>Title <span class="cnt-pill">{count}</span></h2>`) instead of placing bare unstyled numbers off to the far right of `.panel-h`.
 

@@ -47,7 +47,7 @@ test('@mutate @s0w L1 DHCP pool 120-199 + lease 1h: UCI, dnsmasq dhcp-range, a r
   expect(uciChanges(GW)).toBe('');
   sh(GW, `uci set dhcp.lan.start='100'; uci set dhcp.lan.limit='150'; uci set dhcp.lan.leasetime='12h'; uci commit dhcp; /etc/init.d/dnsmasq reload`);
   await signIn(page, GW);
-  await openRoute(page, 'lan');
+  await openRoute(page, 'local-network');
   const main = page.locator('.main');
   await main.getByRole('textbox', { name: /DHCP pool From/ }).fill('120');
   await main.getByRole('textbox', { name: /DHCP pool To/ }).fill('199');
@@ -76,7 +76,7 @@ test(`@mutate @s0w ${rowId('L3')} Local hostname: dhcp domain section, dnsmasq a
   else sh(GW, `for s in $(uci show dhcp | sed -n "s/^dhcp\\.\\([^.]*\\)\\.name='${NAME}'$/\\1/p"); do uci delete dhcp.$s; done; uci commit dhcp; /etc/init.d/dnsmasq reload`);
   if (ON_AP) expect(sh(DUT, `uci show dhcp | grep -c "\\.name='${NAME}'$" || true`).trim(), `${NAME} not on R2 yet`).toBe('0');
   await signIn(page, DUT);
-  await openRoute(page, 'lan');
+  await openRoute(page, 'local-network');
   const main = page.locator('.main');
   await pickTab(main, 'DNS & Local Names').click();
   await main.getByRole('textbox', { name: 'Hostname', exact: true }).first().fill(NAME); // aria-label, not the placeholder
@@ -115,7 +115,7 @@ test('@mutate @s0w L2 Active lease -> Make static: dhcp host + dnsmasq dhcp-host
   const ip1 = renewLaptopLease();
   expect(await waitFor(() => sh(GW, 'cat /tmp/dhcp.leases').toLowerCase().includes(LAPTOP_MAC), 20_000), 'R1 leased the laptop').toBe(true);
   await signIn(page, GW);
-  await openRoute(page, 'lan');
+  await openRoute(page, 'local-network');
   const main = page.locator('.main');
   await main.getByRole('button', { name: /Active Leases/ }).click();
   const row = main.getByRole('row').filter({ hasText: new RegExp(LAPTOP_MAC, 'i') });

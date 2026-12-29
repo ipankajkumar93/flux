@@ -62,7 +62,7 @@ function login(key: string | null): 'pubkey' | 'blank' | 'refused' {
 test(`@mutate @a13 ${rowId('A13')} Administration: NTP servers + on/off, Sync with browser, SSH keys + password login → system/dropbear; byte-exact after`, async ({ page }) => {
   test.setTimeout(900_000);
   await signIn(page, DUT);
-  await openRoute(page, 'admin');
+  await openRoute(page, 'administration');
   const btn = (n: string) => main(page).getByRole('button', { name: n, exact: true });
   const toggle = (n: string) => main(page).getByRole('checkbox', { name: n, exact: true });
 
@@ -137,7 +137,7 @@ test(`@mutate @a13 ${rowId('A13')} Administration: NTP servers + on/off, Sync wi
 test(`@mutate @a14 ${rowId('A14')} Administration: Allow root password login off/on → dropbear -g, blank root login refused then allowed`, async ({ page }) => {
   test.setTimeout(600_000);
   await signIn(page, DUT);
-  await openRoute(page, 'admin');
+  await openRoute(page, 'administration');
   const toggle = main(page).getByRole('checkbox', { name: 'Allow root password login', exact: true });
   const save = main(page).getByRole('button', { name: 'Save SSH', exact: true });
   expect(login(null), 'start: blank password lets root in').toBe('blank');

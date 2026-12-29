@@ -27,7 +27,7 @@ test.afterAll(() => {
 test(`@mutate @rt1 ${rowId('RT1')} static route add (lan, 10.20.0.0/24 via the other router) → uci + kernel route → remove; byte-exact`, async ({ page }) => {
   test.setTimeout(300_000);
   await signIn(page, DUT);
-  await openRoute(page, 'lan');
+  await openRoute(page, 'local-network');
   await pickTab(page, 'Ports & Routes').click();
   await main(page).getByRole('combobox', { name: 'Route interface' }).selectOption('lan');
   await main(page).getByRole('textbox', { name: 'Target network' }).fill('10.20.0.0');

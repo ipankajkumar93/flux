@@ -248,6 +248,7 @@
                 <div class="bh-act">
                   {#if r.ready}
                     <button class="btn sm danger" type="button" disabled={working !== null} onclick={() => remove(r)}>
+                      <Icon name="i-trash" size={14} />
                       {tr('common.remove', 'Remove')}
                     </button>
                   {:else}

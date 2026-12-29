@@ -59,8 +59,8 @@ test(`@mutate @pc2 ${rowId('PC2')} People: Add person, Pause → the device lose
   await signIn(page, DUT);
   const pick = main(page).locator('label.pp-check').filter({ hasText: new RegExp(MAC, 'i') }).locator('input');
   await expect(async () => {
-    await openRoute(page, 'map');
-    await openRoute(page, 'parental');
+    await openRoute(page, 'overview');
+    await openRoute(page, 'parental-controls');
     await main(page).getByRole('tab', { name: 'People' }).click();
     await main(page).getByRole('button', { name: 'Add person' }).click();
     await expect(pick).toHaveCount(1, { timeout: 5000 });
@@ -110,13 +110,13 @@ test('@pc3 PC3 Parental "Sign in to <Adopted AP>" signs R2 in; the not-signed-in
   const ctx = await browser.newContext({ ignoreHTTPSErrors: true });
   const page = await ctx.newPage();
   await signIn(page, GW);
-  await openRoute(page, 'parental');
+  await openRoute(page, 'parental-controls');
   const note = main(page).getByRole('status').filter({ hasText: 'Not signed in to' });
   await expect(note).toBeVisible({ timeout: 60_000 });
   await note.getByRole('button', { name: /^Sign in to / }).click();
   expect(await useGatewayPassword(page), 'sign-in form shown').toBe(true);
-  await openRoute(page, 'map');
-  await openRoute(page, 'parental');
+  await openRoute(page, 'overview');
+  await openRoute(page, 'parental-controls');
   await expect(main(page).getByRole('heading', { level: 1 })).toHaveText('Parental Controls');
   await expect(note, 'R2 signed in').toHaveCount(0, { timeout: 60_000 });
   expect(uciChanges(GW)).toBe('');
@@ -134,8 +134,8 @@ async function monitoredPc2(page: Page) {
   const gwLink = notice.getByRole('link', { name: `Open the Gateway (${PEER})` });
   const device = main(page).locator('button.devrow2').filter({ hasText: new RegExp(MAC, 'i') });
   await expect(async () => {
-    await openRoute(page, 'map');
-    await openRoute(page, 'parental');
+    await openRoute(page, 'overview');
+    await openRoute(page, 'parental-controls');
     await expect(device).toHaveCount(1, { timeout: 5000 });
   }).toPass({ timeout: 90_000 });
   await expect(notice, 'Gateway notice').toBeVisible();

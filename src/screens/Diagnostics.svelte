@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { tr } from '../lib/i18n';
   import { errorText } from '../lib/errors';
   import { DIAG_TARGETS, TIMEOUT_MS } from '../lib/defaults';
-  import { pageMeta } from '../lib/stores';
+  import { pageMeta, goSub, subPath } from '../lib/stores';
+  import { pickTab } from '../lib/subTabs';
   import Help from '../components/Help.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import ConnectionCheck from '../components/ConnectionCheck.svelte';
@@ -12,7 +14,7 @@
 
   type Tool = 'ping' | 'traceroute' | 'nslookup';
   // The connection check is the first tool; the other three run one command each.
-  let view: 'conncheck' | Tool = $state('conncheck');
+  const view = $derived(pickTab($subPath[0], ['connection-check', 'ping', 'traceroute', 'dns-lookup'] as const));
   let tool: Tool = $state('ping');
   let target = $state('openwrt.org');
   let busy = $state(false);
@@ -53,8 +55,12 @@
     }
   };
 
-  function selectTool(next: Tool) {
-    view = next;
+  $effect.pre(() => {
+    const v = view;
+    untrack(() => (v === 'connection-check' ? undefined : prepareTool(v === 'dns-lookup' ? 'nslookup' : v)));
+  });
+
+  function prepareTool(next: Tool) {
     if (tool === next) return;
     tool = next;
     output = '';
@@ -114,17 +120,17 @@
 </div>
 
 <div class="seg" role="tablist" aria-label={tr('diagnostics.diagnosticTool', 'Diagnostic tool')}>
-  <button type="button" role="tab" aria-selected={view === 'conncheck'} class:active={view === 'conncheck'} onclick={() => (view = 'conncheck')}>{tr('conncheck.title', 'Connection check')}</button>
-  <button type="button" role="tab" aria-selected={view === 'ping'} class:active={view === 'ping'} onclick={() => selectTool('ping')}>{tr('diagnostics.ping', 'Ping')}</button>
-  <button type="button" role="tab" aria-selected={view === 'traceroute'} class:active={view === 'traceroute'} onclick={() => selectTool('traceroute')}>{tr('diagnostics.traceroute', 'Traceroute')}</button>
-  <button type="button" role="tab" aria-selected={view === 'nslookup'} class:active={view === 'nslookup'} onclick={() => selectTool('nslookup')}>{tr('diagnostics.dnsLookup', 'DNS Lookup')}</button>
+  <button type="button" role="tab" aria-selected={view === 'connection-check'} class:active={view === 'connection-check'} onclick={() => goSub([])}>{tr('conncheck.title', 'Connection check')}</button>
+  <button type="button" role="tab" aria-selected={view === 'ping'} class:active={view === 'ping'} onclick={() => goSub(['ping'])}>{tr('diagnostics.ping', 'Ping')}</button>
+  <button type="button" role="tab" aria-selected={view === 'traceroute'} class:active={view === 'traceroute'} onclick={() => goSub(['traceroute'])}>{tr('diagnostics.traceroute', 'Traceroute')}</button>
+  <button type="button" role="tab" aria-selected={view === 'dns-lookup'} class:active={view === 'dns-lookup'} onclick={() => goSub(['dns-lookup'])}>{tr('diagnostics.dnsLookup', 'DNS Lookup')}</button>
 </div>
 
 <div class="panel u-max-w-780">
-  <div class="panel-h"><h2>{view === 'conncheck' ? tr('conncheck.title', 'Connection check') : meta.title}</h2></div>
+  <div class="panel-h"><h2>{view === 'connection-check' ? tr('conncheck.title', 'Connection check') : meta.title}</h2></div>
   <!-- kept mounted (hidden) so a result survives switching to another tool and back -->
-  <div class="panel-b" hidden={view !== 'conncheck'}><ConnectionCheck /></div>
-  <div class="panel-b" hidden={view === 'conncheck'}>
+  <div class="panel-b" hidden={view !== 'connection-check'}><ConnectionCheck /></div>
+  <div class="panel-b" hidden={view === 'connection-check'}>
     {#key tool}
       <div class="page-enter">
         <p class="hint u-m-0-0-10">{meta.desc}</p>

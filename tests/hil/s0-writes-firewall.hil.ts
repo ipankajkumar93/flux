@@ -63,7 +63,7 @@ test(`@mutate @s0w ${rowId('F1')} Port forward wwan:8080 -> R2:80: firewall redi
   const dnatRe = new RegExp(`dport 8080 .*dnat ip to ${HOST.replace(/\./g, '\\.')}:80`);
 
   await signIn(page, DUT);
-  await openRoute(page, 'portfwd');
+  await openRoute(page, 'port-forwarding');
   const main = page.locator('.main');
   await main.getByRole('button', { name: '+ Open access' }).click();
   await main.getByRole('button', { name: 'Custom' }).click();
@@ -91,7 +91,7 @@ test(`@mutate @s0w ${rowId('F1')} Port forward wwan:8080 -> R2:80: firewall redi
   // Delete in the UI: the forward must stop working.
   await page.reload();
   await signIn(page, DUT);
-  await openRoute(page, 'portfwd');
+  await openRoute(page, 'port-forwarding');
   await expect(main).toContainText('HIL-web');
   await main.getByRole('button', { name: /Delete|Remove/ }).first().click();
   await clickIfShown(page.getByRole('dialog').getByRole('button', { name: /Delete|Remove|Close access/ }), 6000);

@@ -92,10 +92,10 @@ test('every reason and mismatch has a sentence; rule names are quoted', () => {
 });
 
 test('route: accessmap is a Security & Firewall tab, a quick page and has a lazy loader', () => {
-  assert.ok(HUBS['hub-security']!.tabs.some((t) => t.id === 'accessmap'));
-  assert.ok(QUICK_PAGES.some((p) => p.id === 'accessmap'));
+  assert.ok(HUBS['security-firewall']!.tabs.some((t) => t.id === 'access-map'));
+  assert.ok(QUICK_PAGES.some((p) => p.id === 'access-map'));
   const shell = readFileSync(new URL('../src/components/Shell.svelte', import.meta.url), 'utf8');
-  assert.match(shell, /accessmap: \(\) => import\('\.\.\/screens\/AccessMap\.svelte'\)/);
+  assert.match(shell, /'access-map': \(\) => import\('\.\.\/screens\/AccessMap\.svelte'\)/);
 });
 
 test('Access Map read model never writes; write side goes through rollback confirm and read-only guard (U-TD9c)', () => {

@@ -27,7 +27,7 @@
     {#if cfg.wifiUplink}
       <Notice role="note">
         {tr('wanForm.thisRouterGetsItsInternet', 'This router gets its internet over Wi-Fi from')} <b>{cfg.wifiUplink}</b>{tr('wanForm.changeThatNetworkIn', '. Change that network in')}
-        <button type="button" class="link-btn" onclick={() => go('hub-wifi', 'extend')}>{tr('wanForm.extendWiFi', 'Extend Wi-Fi')}</button>{tr('wanForm.ispVlanMacCloningAnd', '; ISP VLAN, MAC cloning and PPPoE do not apply here.')}
+        <button type="button" class="link-btn" onclick={() => go('wi-fi-mesh', 'extend-wi-fi')}>{tr('wanForm.extendWiFi', 'Extend Wi-Fi')}</button>{tr('wanForm.ispVlanMacCloningAnd', '; ISP VLAN, MAC cloning and PPPoE do not apply here.')}
       </Notice>
     {/if}
     <div class="form-row">

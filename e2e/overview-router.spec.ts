@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { signIn } from './helpers';
 
 test('This Router: Internet and System groups, every value lined up, nothing cut off', async ({ page }) => {
-  await signIn(page, '#map');
+  await signIn(page, '#overview');
   const card = page.locator('.panel.detail');
   await expect(card.getByRole('heading', { level: 3 })).toHaveText(['Internet', 'System']);
   await expect(card).toContainText('192.168.0.1 – 192.168.0.254');
@@ -21,7 +21,7 @@ test('This Router: Internet and System groups, every value lined up, nothing cut
 });
 
 test('Health card: no label is cut off', async ({ page }) => {
-  await signIn(page, '#map');
+  await signIn(page, '#overview');
   const labels = page.locator('.hl-row > span');
   await expect(labels.first()).toHaveText('Scanned', { timeout: 20_000 }); // after the first scan
   const cut = await labels.evaluateAll((els) =>

@@ -94,7 +94,7 @@ test(`@mutate @vpn ${rowId('VPN0-VPN2')} WireGuard server: not installed → ins
   test.setTimeout(1_500_000);
   test.skip(ON_AP, 'Gateway rows: a WireGuard server on an AP is a product question (VPN3-MON runs the client side)');
   await signIn(page, GW);
-  await openRoute(page, 'vpn');
+  await openRoute(page, 'wireguard-openvpn');
 
   // VPN0
   const card = main(page).locator('.not-installed');
@@ -117,7 +117,7 @@ test(`@mutate @vpn ${rowId('VPN0-VPN2')} WireGuard server: not installed → ins
   expect(sh(GW, 'apk info -e wireguard-tools kmod-wireguard; true').trim().split('\n')).toEqual(['wireguard-tools', 'kmod-wireguard']);
 
   // HW-34: netifd has not loaded the handler yet: the page says so, offers one restart, and blocks Create.
-  await openRoute(page, 'vpn');
+  await openRoute(page, 'wireguard-openvpn');
   const notice = main(page).locator('.wg-restart');
   await expect(notice).toContainText('WireGuard is installed but not loaded yet.');
   expect(sh(GW, 'ubus call network get_proto_handlers').includes('"wireguard"'), 'netifd really lacks it').toBe(false);
@@ -203,7 +203,7 @@ async function installOnAp(page: Page) {
   await main(page).getByRole('button', { name: 'Install wireguard-tools', exact: true }).click();
   await expect(page.locator('.toast').filter({ hasText: 'Installed wireguard-tools' }).first()).toBeVisible({ timeout: 240_000 });
   expect(sh(DUT, 'apk info -e wireguard-tools kmod-wireguard; true').trim().split('\n')).toEqual(['wireguard-tools', 'kmod-wireguard']);
-  await openRoute(page, 'vpn');
+  await openRoute(page, 'wireguard-openvpn');
   const notice = main(page).locator('.wg-restart');
   await expect(notice).toContainText('WireGuard is installed but not loaded yet.');
   await notice.getByRole('button', { name: 'Restart network service' }).click();
@@ -235,7 +235,7 @@ test(`@mutate @vpn ${rowId('VPN3')} WireGuard client: R1 connects out to a test 
   const quick = `[Interface]\nPrivateKey = ${cliPriv}\nAddress = 10.77.0.2/32\n\n[Peer]\nPublicKey = ${srvPub}\nEndpoint = ${PEER}:51821\nAllowedIPs = 10.77.0.1/32\nPersistentKeepalive = 5\n`;
 
   await signIn(page, DUT);
-  await openRoute(page, 'vpn');
+  await openRoute(page, 'wireguard-openvpn');
   await seg(page, 'Client · connect out').click();
   await main(page).getByPlaceholder('e.g. Office VPN').fill('HIL R2');
   await main(page).locator('.form-row').filter({ hasText: 'Type' }).getByRole('combobox').selectOption('wg');
@@ -272,6 +272,6 @@ test(`@mutate @vpn ${rowId('VPN3')} WireGuard client: R1 connects out to a test 
   await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
   await expect(page.locator('.toast').filter({ hasText: 'Removed wireguard-tools' }).first()).toBeVisible({ timeout: 180_000 });
   expect(await waitFor(() => pkgState() === p0, 60_000), '/etc/apk/world + /etc/config as at the start').toBe(true);
-  await openRoute(page, 'vpn');
+  await openRoute(page, 'wireguard-openvpn');
   await expect(main(page).locator('.not-installed')).toContainText("WireGuard isn't installed yet.");
 });

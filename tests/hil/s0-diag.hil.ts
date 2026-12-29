@@ -26,7 +26,7 @@ async function runTool(page: Page, tab: string, target: string, cta: RegExp): Pr
 test(`@a8 ${rowId('A8')} Diagnostics: ping / traceroute / DNS lookup match the router CLI; unsafe input refused; writes nothing`, async ({ page }) => {
   test.setTimeout(400_000);
   await signIn(page, DUT);
-  await openRoute(page, 'diag');
+  await openRoute(page, 'diagnostics');
 
   // Ping the other router on the LAN: 4 sent, 4 back, like the CLI.
   const ping = await runTool(page, 'Ping', PEER, /^Run Ping$/);
@@ -75,7 +75,7 @@ test(`@a8b ${rowId('A8b')} Diagnostics: Connection check verdict + double-NAT no
   const online = /[1-9] packets received/.test(sh(DUT, 'ping -c2 -W3 1.1.1.1 2>&1; true', 20_000));
   expect(online, 'R1 online').toBe(true);
   await signIn(page, DUT);
-  await openRoute(page, 'diag');
+  await openRoute(page, 'diagnostics');
   await main(page).getByRole('tab', { name: 'Connection check' }).click();
   await main(page).getByRole('button', { name: 'Check my connection', exact: true }).click();
   const result = main(page).locator('.cc-result');

@@ -129,7 +129,7 @@ test('@mutate @s2 S2-R Roaming: usteer peers see each other; a Gateway steering 
     expect(names, `${me} usteer sees ${other}'s SSIDs`).toEqual(['radio0', 'radio1'].map((r) => uciGet(other, `${mainWifi(other, r)}.ssid`)).sort());
   }
   const level = async (v: '-70' | '-75') => {
-    await openRoute(page, 'mesh');
+    await openRoute(page, 'mesh-wi-fi');
     await page.getByRole('group', { name: 'Ask devices to move when their signal drops below' }).getByRole('button', { name: `${v} dBm` }).click();
     await expect(page.locator('.toast').filter({ hasText: /Roaming assistant/ }).first()).toBeVisible({ timeout: 60_000 });
   };
@@ -176,7 +176,7 @@ test('@mutate @s2 S2-R Roaming: usteer peers see each other; a Gateway steering 
   // 3. On the Adopted AP the controls are read-only and say where they are set.
   const ap = await page.context().newPage();
   await signIn(ap, AP);
-  await openRoute(ap, 'mesh');
+  await openRoute(ap, 'mesh-wi-fi');
   await expect(ap.locator('.main')).toContainText('Set on the Gateway', { timeout: 30_000 });
   await expect(ap.getByRole('checkbox', { name: 'Band Steering' })).toBeDisabled();
   await expect(ap.getByRole('group', { name: 'Ask devices to move when their signal drops below' }).getByRole('button', { name: '-70 dBm' })).toBeDisabled();

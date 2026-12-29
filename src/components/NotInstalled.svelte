@@ -28,6 +28,6 @@
     <p class="u-m-0-0-6"><b>{tr('notInstalled.isnTInstalledYet', '{feature} isn\'t installed yet.', { feature })}</b></p>
     <p class="hint u-m-0-0-14">{tr('common.installThe', 'Install the')} <span class="mono">{pkg}</span> {tr('notInstalled.packageFromSoftware', 'package from Software, {then}', { then })}</p>
     {#if detail}<p class="hint mono u-m-0-0-14 u-ws-pre-wrap">{detail}</p>{/if}
-    <button class="btn primary" type="button" onclick={() => go('hub-system', 'software')}>{tr('common.openSoftware', 'Open Software ›')}</button>
+    <button class="btn primary" type="button" onclick={() => go('system-admin', 'software')}>{tr('common.openSoftware', 'Open Software ›')}</button>
   </div>
 </div>

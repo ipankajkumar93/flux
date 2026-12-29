@@ -4,6 +4,7 @@
   import { session } from '../../lib/stores';
   import Modal from '../Modal.svelte';
   import Notice from '../Notice.svelte';
+  import Icon from '../Icon.svelte';
 
   interface Props {
     busy: boolean;
@@ -22,6 +23,7 @@
   {#snippet action()}
     {#if !$session.readOnly}
       <button class="btn sm" type="button" disabled={busy} onclick={() => (asking = true)}>
+        <Icon name="i-restart" size={14} />
         {busy ? tr('wgRestart.restarting', 'Restarting…') : tr('wgRestart.restart', 'Restart network service')}
       </button>
     {/if}

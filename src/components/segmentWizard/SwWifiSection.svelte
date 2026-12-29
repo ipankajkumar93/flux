@@ -5,6 +5,7 @@
   import { WIFI_ENC_LABELS, type RadioInfo, type Segment } from '../../lib/segmentsModel';
   import { newSsid, toggleSsidRadio } from '../../lib/segmentWizard';
   import Notice from '../Notice.svelte';
+  import Icon from '../Icon.svelte';
 
   interface Props {
     form: Segment;
@@ -44,7 +45,7 @@
         <div class="sw-ssid-card">
           <div class="sw-ssid-top">
             <strong>{tr('swWifiSection.wiFiNetwork', 'Wi-Fi Network #{v}', { v: idx + 1 })}</strong>
-            <button type="button" class="btn sm danger" onclick={() => removeSsid(idx)}>{tr('common.remove', 'Remove')}</button>
+            <button type="button" class="btn sm danger" onclick={() => removeSsid(idx)}><Icon name="i-trash" size={14} /> {tr('common.remove', 'Remove')}</button>
           </div>
 
           <div class="sw-field-row">

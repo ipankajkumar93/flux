@@ -68,7 +68,7 @@ async function fastRoaming(page: Page, on: boolean) {
 }
 
 async function seamless(page: Page, on: boolean) {
-  await openRoute(page, 'mesh');
+  await openRoute(page, 'mesh-wi-fi');
   const cb = main(page).getByRole('checkbox', { name: 'Seamless roaming', exact: true });
   await expect(cb).toBeEnabled({ timeout: 30_000 });
   if (on) await cb.check({ force: true });

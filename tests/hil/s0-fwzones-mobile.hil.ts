@@ -52,7 +52,7 @@ test(`@mutate @fz1m ${ID} Firewall zone cards (375 px): lan + wan NAT switches â
   test.setTimeout(900_000);
   await page.setViewportSize({ width: 375, height: 812 });
   await signIn(page, DUT);
-  await openRoute(page, 'firewall');
+  await openRoute(page, 'firewall-offload');
 
   await nat(page, 'lan', true);
   expect(await waitFor(() => masq('lan'), 30_000), 'srcnat_lan masquerades').toBe(true);

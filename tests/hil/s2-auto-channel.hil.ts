@@ -92,7 +92,7 @@ test('@mutate @ac1 AC1 Automatic channel: UI to both routers, measuring, suggest
   await openRoute(page, 'devices');
   await main(page).getByRole('button', { name: /^Sign in to / }).first().click();
   expect(await useGatewayPassword(page), 'sign-in window shown').toBe(true);
-  await openRoute(page, 'channels');
+  await openRoute(page, 'channel-scanner');
 
   // 1. The choice reaches both routers.
   await chooseMode(page, 'Switch automatically');

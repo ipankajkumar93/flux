@@ -11,11 +11,15 @@
     lightLabel,
     lightOf,
     loadNetLed,
+    pickColour,
     readNetLedNow,
     saveNetLed,
+    stateColours,
     statusLights,
     tellAccessPoints,
     testNetLed,
+    type NetLedColour,
+    type NetLedColours as Colours,
     type NetLedNow,
     type NetLedSetting,
     type NetLedState,
@@ -25,6 +29,7 @@
   import type { LedCfg, SysfsLedInfo } from '../../lib/system';
   import { toast } from '../../lib/toast';
   import Help from '../Help.svelte';
+  import NetLedColours from './NetLedColours.svelte';
   import NetLedStates from './NetLedStates.svelte';
 
   interface Props {
@@ -43,6 +48,7 @@
   let failed = $state('');
   let main = $state('');
   let style = $state<NetLedStyle>('colour');
+  let chosen = $state<Partial<Colours>>({});
   let busy = $state(false);
   let testing = $state<NetLedState | null>(null);
   let gone = false;
@@ -50,8 +56,11 @@
   const lights = $derived(statusLights(hwLeds));
   const light = $derived(lightOf(lights, main) ?? lights[0]);
   const shown = $derived<NetLedStyle>(light?.colour ? style : 'blink');
-  /** An Adopted AP: on/off and style come from the Gateway. */
+  /** An Adopted AP: on/off, style and colours come from the Gateway. */
   const follows = $derived(Boolean(now?.gateway));
+  /** The router knows best what its light can show; until it says so, the LED names tell. */
+  const can = $derived(now?.main === light?.main && now?.can.length ? now.can : (light?.can ?? []));
+  const colours = $derived(light ? stateColours({ ...light, can }, follows ? now?.colours : chosen) : null);
   /** On by default, but a router without a free light to pick has nothing on. */
   const on = $derived(follows ? now?.state !== 'off' : Boolean(saved?.on && (saved.main || !now || now.works)));
   const lit = $derived.by((): NetLedState | null => {
@@ -78,7 +87,10 @@
       const cur = lightOf(lights, s?.main || n?.main || '');
       inUse = on && cur ? [...cur.leds] : null;
       main = cur?.main ?? lights[0]?.main ?? '';
-      if (s) style = n?.gateway ? n.style : s.style;
+      if (s) {
+        style = n?.gateway ? n.style : s.style;
+        chosen = s.colours;
+      }
       failed = '';
     } catch (e) {
       failed = errorText(e, tr('netLed.unreadable', 'Could not read the internet status light.'));
@@ -124,7 +136,7 @@
     busy = true;
     try {
       if (want !== false && !(await mayTake())) return;
-      await saveNetLed(want, light, shown);
+      await saveNetLed(want, light, shown, chosen);
       const aps = want === null ? 0 : await tellAccessPoints();
       const done =
         want === false
@@ -142,6 +154,15 @@
   function changed() {
     if (follows) void save(null);
     else if (on) void save(true);
+  }
+  function changedLight() {
+    chosen = {}; // another light may not have these colours
+    changed();
+  }
+  function pick(state: NetLedState, colour: NetLedColour) {
+    if (!colours) return;
+    chosen = pickColour(colours, state, colour);
+    changed();
   }
   async function toggle(e: Event & { currentTarget: HTMLInputElement }) {
     const box = e.currentTarget;
@@ -182,12 +203,24 @@
         {tr('netLed.title', 'Internet status light')}<Help
           text={tr(
             'netLed.help',
-            'The router checks its connection every 10 seconds with a ping to 1.1.1.1 or 9.9.9.9 (or your own test address from Speed & Uptime) and shows the result on one light, which blinks slowly. A change shows after about 20 seconds. No connection means the modem or router in front of this one does not answer. On many routers yellow is red and green together: if the test does not look yellow, or colours are hard to tell apart, choose One colour: steady, slow or fast blinking then tells the difference.'
+            'The router checks its connection every 10 seconds with a ping to 1.1.1.1 or 9.9.9.9 (or your own test address from Speed & Uptime) and shows the result on one light, which blinks slowly. A change shows after about 20 seconds. No connection means the modem or router in front of this one does not answer. Choose a colour for each state and press Test to see all three on the router: many colours are two LEDs together and look different on every router. If colours are hard to tell apart, choose One colour: steady, slow or fast blinking then tells the difference. Adopted APs use the same colours as their Gateway.'
           )}
         />
       </h2>
       {#if light}
         {#if chip}<span class="statechip {chip.cls}" role="status">{chip.text}</span>{/if}
+        {#if light.colour}
+          <select
+            class="net-led-style"
+            aria-label={tr('netLed.style', 'Shown as')}
+            bind:value={style}
+            onchange={changed}
+            disabled={busy || follows || $session.readOnly}
+          >
+            <option value="colour">{tr('netLed.colours', 'Colours')}</option>
+            <option value="blink">{tr('netLed.oneColour', 'One colour')}</option>
+          </select>
+        {/if}
         <label class="toggle">
           <input
             type="checkbox"
@@ -203,27 +236,27 @@
       {#if !light}
         <p class="hint u-m-0">{tr('netLed.noLight', 'This router has no light that Flux can use for this.')}</p>
       {:else}
-        <NetLedStates style={shown} {lit} />
+        {#if shown === 'colour' && colours}
+          <NetLedColours
+            {light}
+            {can}
+            {colours}
+            {lit}
+            disabled={busy || follows || !!$session.readOnly}
+            onpick={pick}
+          />
+        {:else}
+          <NetLedStates {lit} />
+        {/if}
         <div class="net-led-opts">
           {#if lights.length > 1}
             <select
               aria-label={tr('netLed.light', 'Light')}
               bind:value={main}
-              onchange={changed}
+              onchange={changedLight}
               disabled={busy || $session.readOnly}
             >
               {#each lights as l (l.id)}<option value={l.main}>{lightLabel(l)}</option>{/each}
-            </select>
-          {/if}
-          {#if light.colour}
-            <select
-              aria-label={tr('netLed.style', 'Shown as')}
-              bind:value={style}
-              onchange={changed}
-              disabled={busy || follows || $session.readOnly}
-            >
-              <option value="colour">{tr('netLed.colours', 'Colours')}</option>
-              <option value="blink">{tr('netLed.oneColour', 'One colour')}</option>
             </select>
           {/if}
           {#if on && now?.works && !saved.dark && !$session.readOnly}
@@ -255,6 +288,10 @@
     margin: 0 auto 0 0;
     font-size: 15.5px;
   }
+  .net-led-style {
+    min-width: 0;
+    margin-right: 8px;
+  }
   .net-led-opts {
     display: flex;
     align-items: center;
@@ -265,5 +302,13 @@
   .net-led-opts select {
     min-width: 0;
     max-width: 100%;
+  }
+  @media (max-width: 480px) {
+    h2 {
+      flex: 1 1 100%;
+    }
+    .net-led-row .toggle {
+      margin-left: auto;
+    }
   }
 </style>

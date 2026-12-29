@@ -4,6 +4,7 @@
   import { searchAvailablePackages, type SoftwareList, type Pkg } from '../../lib/software';
   import { session } from '../../lib/stores';
   import type { UbusClient } from '../../lib/ubus';
+  import Icon from '../Icon.svelte';
 
   interface Props {
     client: () => UbusClient;
@@ -99,6 +100,7 @@
             <td class="u-text-right u-ws-nowrap">
               {#if swList.pm && !$session.readOnly}
                 <button class="btn sm ghost" type="button" onclick={() => (removePkgTarget = p.name)} disabled={swBusy}>
+                  <Icon name="i-trash" size={14} />
                   {tr('common.remove', 'Remove')}
                 </button>
               {/if}
@@ -125,6 +127,7 @@
         {#if swList.pm && !$session.readOnly}
           <div class="mcard-actions">
             <button class="btn sm ghost" type="button" onclick={() => (removePkgTarget = p.name)} disabled={swBusy}>
+              <Icon name="i-trash" size={14} />
               {tr('common.remove', 'Remove')}
             </button>
           </div>

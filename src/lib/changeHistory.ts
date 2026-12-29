@@ -35,7 +35,7 @@ export function setHistoryPage(title: string): void {
   currentPage = title.slice(0, 64);
 }
 
-/** Page name for a recorded page id ("wifischedule" → "Wi-Fi Schedule"); unknown values as they are. */
+/** Page name for a recorded page id ("wi-fi-schedule" → "Wi-Fi Schedule"); unknown values as they are. */
 export function historyPageLabel(page: string): string {
   if (!page) return '';
   return pageMeta(page).tabLabel ?? titles[page] ?? page;

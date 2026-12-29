@@ -1,7 +1,8 @@
 <script lang="ts">
   import { tabStrip } from '../lib/tabStrip';
   import { tr } from '../lib/i18n';
-  import { pageMeta } from '../lib/stores';
+  import { pageMeta, goSub, subPath } from '../lib/stores';
+  import { pickTab } from '../lib/subTabs';
   import { onMount, onDestroy, untrack } from 'svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import ParentalDeviceList from '../components/parental/ParentalDeviceList.svelte';
@@ -68,7 +69,7 @@
   let busy = $state(false);
   let devQuery = $state('');
   let selId = $state('');
-  let pcTab = $state<'devices' | 'people'>('devices');
+  const pcTab = $derived(pickTab($subPath[0], ['by-device', 'people']));
 
   // Drafts and their saved form ('' until a device is selected, so nothing is dirty before that)
   let pd = $state<ParentalDraft>(parentalDraftFrom(null));
@@ -250,9 +251,9 @@
   <button
     type="button"
     role="tab"
-    aria-selected={pcTab === 'devices'}
-    class:active={pcTab === 'devices'}
-    onclick={() => (pcTab = 'devices')}
+    aria-selected={pcTab === 'by-device'}
+    class:active={pcTab === 'by-device'}
+    onclick={() => goSub([])}
   >
     {tr('parentalControls.tabDevices', 'By device')}
   </button>
@@ -261,7 +262,7 @@
     role="tab"
     aria-selected={pcTab === 'people'}
     class:active={pcTab === 'people'}
-    onclick={() => (pcTab = 'people')}
+    onclick={() => goSub(['people'])}
   >
     {tr('parentalControls.tabPeople', 'People')}
   </button>

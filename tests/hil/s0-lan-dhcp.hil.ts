@@ -74,14 +74,14 @@ test('@mutate @ld1 LD1 Custom DHCP DNS (Option 6) → dhcp_option + dnsmasq; rem
   test.skip(ON_AP, 'Gateway row');
   test.setTimeout(600_000);
   await signIn(page, GW);
-  await openRoute(page, 'lan');
+  await openRoute(page, 'local-network');
   const row = main(page).locator('.form-row').filter({ hasText: 'Custom DHCP DNS (Option 6)' });
   await row.getByRole('textbox').fill('192.168.1.53');
   await row.getByRole('textbox').press('Enter');
   await applyKeep(page);
   expect(sh(GW, 'uci -q get dhcp.lan.dhcp_option || true')).toContain('6,192.168.1.53');
   expect(await waitFor(() => /dhcp-option=lan,6,192\.168\.1\.53/.test(dnsmasq()), 30_000), dnsmasq()).toBe(true);
-  await openRoute(page, 'lan');
+  await openRoute(page, 'local-network');
   await main(page).locator('.form-row').filter({ hasText: 'Custom DHCP DNS (Option 6)' }).getByRole('button', { name: 'Remove 192.168.1.53' }).click();
   await applyKeep(page);
   expect(await waitFor(() => !/dhcp-option=lan,6,/.test(dnsmasq()), 30_000), 'dnsmasq without it').toBe(true);
@@ -92,7 +92,7 @@ test(`@mutate @ld2 ${rowId('LD2')} Hand out addresses (DHCP) off → no lease fr
   test.setTimeout(900_000);
   if (ON_AP) return monitoredLd2(page);
   await signIn(page, GW);
-  await openRoute(page, 'lan');
+  await openRoute(page, 'local-network');
   const sw = main(page).getByRole('checkbox', { name: 'Hand out addresses (DHCP)' });
   await sw.uncheck({ force: true });
   await applyKeep(page);
@@ -102,7 +102,7 @@ test(`@mutate @ld2 ${rowId('LD2')} Hand out addresses (DHCP) off → no lease fr
   const off = probe();
   expect(off.joined, off.detail).toBe(true);
   expect(off.lease, `no lease while DHCP is off (${off.detail})`).toBe('');
-  await openRoute(page, 'lan');
+  await openRoute(page, 'local-network');
   await main(page).getByRole('checkbox', { name: 'Hand out addresses (DHCP)' }).check({ force: true });
   await applyKeep(page);
   expect(await waitFor(() => /dhcp-range=set:lan,/.test(dnsmasq()), 30_000), 'lan range back').toBe(true);
@@ -117,7 +117,7 @@ test('@mutate @ld3 LD3 Subnet mask 255.255.254.0 overlaps the Wi-Fi uplink → r
   const wwan = sh(GW, "ip -4 addr show phy1-sta0 | sed -n 's/.*inet \\([0-9.]*\\).*/\\1/p'").trim();
   expect(wwan.startsWith('192.168.0.'), `uplink ${wwan} is inside 192.168.0.0/23`).toBe(true);
   await signIn(page, GW);
-  await openRoute(page, 'lan');
+  await openRoute(page, 'local-network');
   await main(page).locator('.form-row').filter({ hasText: /^\s*Subnet mask/ }).getByRole('textbox').fill('255.255.254.0');
   await main(page).getByRole('button', { name: 'Apply', exact: true }).click();
   await page.getByRole('dialog', { name: 'Confirm LAN connection change' }).getByRole('button', { name: 'Apply with rollback timer' }).click({ timeout: 30_000 });
@@ -137,7 +137,7 @@ async function monitoredLd2(page: Page) {
   expect(before.joined, before.detail).toBe(true);
   expect(before.leaseServer, `off: the lease comes from R1 (${before.detail})`).toBe(PEER);
   await signIn(page, DUT);
-  await openRoute(page, 'lan');
+  await openRoute(page, 'local-network');
   const sw = () => main(page).getByRole('checkbox', { name: 'Hand out addresses (DHCP)' });
   await expect(sw(), 'switch = R2 uci (off)').not.toBeChecked();
   await expect(sw(), 'editable on a Monitored AP').toBeEnabled();
@@ -162,7 +162,7 @@ async function monitoredLd2(page: Page) {
   expect(uciGet(DUT, 'dhcp.lan.ignore'), 'on: ignore cleared').not.toBe('1');
   expect(await waitFor(() => /dhcp-range=set:lan,/.test(dnsmasq()), 30_000), 'on: R2 dnsmasq has a lan range').toBe(true);
 
-  await openRoute(page, 'lan');
+  await openRoute(page, 'local-network');
   await sw().uncheck({ force: true });
   await applyKeep(page);
   expect(uciGet(DUT, 'dhcp.lan.ignore')).toBe('1');

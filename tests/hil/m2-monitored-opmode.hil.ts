@@ -48,7 +48,7 @@ test('@monopmode OPMODE-MON Monitored AP Operation Mode: form = R2\'s uci; Disab
   expect(wiredAp && !sta, 'lab: R2 is a Wired AP (S1c)').toBe(true);
 
   await signIn(page, AP);
-  await openRoute(page, 'apmode');
+  await openRoute(page, 'operation-mode');
   await expect(main(page)).not.toContainText('Managed by Gateway', { timeout: 30_000 });
   const card = (name: string) => main(page).getByRole('button', { name: new RegExp(`^${name}`) });
   await expect(card('Wired Access Point'), 'Wired AP is the Active mode').toContainText('Active', { timeout: 30_000 });
@@ -109,7 +109,7 @@ async function unkeptSwitch(page: Page, label: string): Promise<void> {
   const s0 = sessions();
   console.log(`OPMODE-MON-RB ${label}: boot ${boot0}`);
   await signIn(page, AP);
-  await openRoute(page, 'apmode');
+  await openRoute(page, 'operation-mode');
   await main(page).getByRole('button', { name: /^Gateway/ }).click();
   await expect(main(page).getByRole('heading', { name: 'Gateway Mode' })).toBeVisible({ timeout: 30_000 });
   const ip = main(page).locator('.panel').filter({ hasText: 'Gateway Mode' }).locator('input').first();

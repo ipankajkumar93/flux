@@ -28,7 +28,7 @@ test.beforeAll(() => {
 
 async function syncRefused(page: Page) {
   const before = wifi(AP);
-  await openRoute(page, 'mesh');
+  await openRoute(page, 'mesh-wi-fi');
   await openRoute(page, 'beacons');
   await expect(row(page).getByText('Not paired', { exact: true })).toBeVisible({ timeout: 90_000 });
   await expect(row(page).getByText('In sync', { exact: true })).toHaveCount(0);

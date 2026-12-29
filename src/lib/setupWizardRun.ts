@@ -88,7 +88,7 @@ export async function finishWizardRun(c: WizardChoices, deps: SetupWizardDeps = 
           : 'Nothing to change: your router already has these settings.',
         'info'
       );
-      deps.go('map');
+      deps.go('overview');
       return;
     }
     // A band can stay silent although the apply went through: name it while the user can still go back.
@@ -97,7 +97,7 @@ export async function finishWizardRun(c: WizardChoices, deps: SetupWizardDeps = 
       onKeep: () => {
         deps.toast('Router setup complete!');
         void deps.syncAdoptedBeacons().catch(() => {});
-        deps.go('map');
+        deps.go('overview');
       },
       onRevert: () => deps.toast('Settings reverted', 'warning')
     });

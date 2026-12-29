@@ -107,6 +107,7 @@
           </span>
           {#if !$session.readOnly}
             <button class="btn sm" onclick={() => run(() => deletePeer(p.id), 'Removed')} disabled={busy}>
+              <Icon name="i-trash" size={14} />
               {tr('common.remove', 'Remove')}
             </button>
           {/if}
@@ -147,7 +148,7 @@
         </div>
       {:else if !$session.readOnly}
         <div class="form-actions">
-          <button class="btn danger" onclick={() => onRemoveServer(w)} disabled={busy}>{tr('vpnServerWg.removeServer', 'Remove server')}</button>
+          <button class="btn danger" onclick={() => onRemoveServer(w)} disabled={busy}><Icon name="i-trash" size={14} /> {tr('vpnServerWg.removeServer', 'Remove server')}</button>
           {#if wgSupport === 'ready'}<button class="btn primary" onclick={() => onStartAdd(w)}>{tr('vpnServerWg.addDevice', '+ Add device')}</button>{/if}
         </div>
       {/if}

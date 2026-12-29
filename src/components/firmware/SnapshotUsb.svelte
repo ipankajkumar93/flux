@@ -14,6 +14,9 @@
     type UsbState
   } from '../../lib/snapshotCopies';
 
+  import Icon from '../Icon.svelte';
+  import SnapshotSource from './SnapshotSource.svelte';
+
   interface Props {
     latestId: string;
     readOnly: boolean;
@@ -68,14 +71,24 @@
     }
   }
 
+  const status = $derived.by(() => {
+    if (error) return tr('firmware.usbUnread', 'Could not be checked');
+    if (!usb) return tr('firmware.usbChecking', 'Looking for USB drives…');
+    if (!drive) return tr('firmware.usbNoDrive', 'No drive found');
+    const n = drive.copies.length;
+    const copies =
+      n === 0
+        ? tr('firmware.usbNoCopies', 'no copies yet')
+        : n === 1
+          ? tr('firmware.usbOneCopy', '1 copy')
+          : tr('firmware.usbCopies', '{n} copies', { n });
+    return `${drive.mount} (${drive.fs}), ${copies}`;
+  });
+
   const stamp = (id: string) => new Date(Number(id.split('-')[0]) * 1000).toLocaleString();
 </script>
 
-<section class="sc-sec" aria-labelledby="{uid}-h">
-  <div class="sc-h">
-    <h3 id="{uid}-h">{tr('firmware.usbTitle', 'USB drive')}</h3>
-    <button class="btn sm" type="button" onclick={load} disabled={busy}>{tr('common.refresh', 'Refresh')}</button>
-  </div>
+<SnapshotSource icon="i-usb" title={tr('firmware.usbTitle', 'USB drive')} {status}>
   {#if error}
     <p class="sc-err" role="alert">{error}</p>
   {:else if !usb}
@@ -95,8 +108,6 @@
           {#each usb.targets as t (t.mount)}<option value={t.mount}>{t.mount} ({t.fs})</option>{/each}
         </select>
       </div>
-    {:else if drive}
-      <p class="hint">{tr('firmware.usbFound', 'Drive {mount} ({fs})', { mount: drive.mount, fs: drive.fs })}</p>
     {/if}
     {#if !readOnly && drive}
       <div class="sc-acts">
@@ -148,4 +159,10 @@
       <p class="hint">{tr('firmware.usbEmpty', 'No snapshots on this drive yet (it keeps the last 5).')}</p>
     {/if}
   {/if}
-</section>
+  <div class="sc-acts">
+    <button class="btn sm" type="button" onclick={load} disabled={busy}>
+      <Icon name="i-refresh" size={14} />
+      {tr('common.refresh', 'Refresh')}
+    </button>
+  </div>
+</SnapshotSource>

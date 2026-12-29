@@ -200,8 +200,8 @@ function pageIndex(file) {
 /** { page: [[kind, name, key, sub tabs], ...] }, trailing empty columns left out. */
 export function buildIndex() {
   const shell = readFileSync(SHELL, 'utf8');
-  const pages = { map: 'src/screens/NetworkMap.svelte' };
-  for (const m of shell.matchAll(/^\s+(\w+): \(\) => import\('\.\.\/(screens\/\w+\.svelte)'\)/gm))
+  const pages = { overview: 'src/screens/NetworkMap.svelte' };
+  for (const m of shell.matchAll(/^\s+'?([\w-]+)'?: \(\) => import\('\.\.\/(screens\/\w+\.svelte)'\)/gm))
     pages[m[1]] = `src/${m[2]}`;
   const out = {};
   for (const [id, file] of Object.entries(pages)) {

@@ -125,7 +125,7 @@ test('finish: no band chosen still stages the country; unchanged settings are no
     'country',
     'apply',
     'toast:Nothing to change: your router already has these settings.',
-    'go:map'
+    'go:overview'
   ]);
 });
 

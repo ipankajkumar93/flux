@@ -32,7 +32,7 @@ test.afterAll(() => {
 test(`@mutate @a3 ${rowId('A3')} LED rule: Blink 100/900 on green:status → kernel timer trigger; Delete → byte-exact`, async ({ page }) => {
   test.setTimeout(300_000);
   await signIn(page, DUT);
-  await openRoute(page, 'leds');
+  await openRoute(page, 'led-config');
   await main(page).getByRole('button', { name: '+ Add LED rule' }).click();
   const form = main(page).locator('.panel').filter({ has: page.getByRole('heading', { name: 'Add LED Configuration Rule' }) });
   await form.getByRole('textbox', { name: 'Name' }).fill('HIL blink');

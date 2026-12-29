@@ -4,7 +4,8 @@
   import { errorText } from '../lib/errors';
   // Services like firewall/network set things up and exit: nothing stays running, which is normal.
   const ONE_SHOT_HELP = 'Sets things up when started, then exits; no process keeps running. This is normal.';
-  import { pageMeta } from '../lib/stores';
+  import { pageMeta, goSub, subPath } from '../lib/stores';
+  import { pickTab } from '../lib/subTabs';
   import { onMount } from 'svelte';
   import {
     listServices, runServiceAction, serviceActionTookEffect, loadCronTasks, addCronTask, removeCronTask, serviceActionRisk,
@@ -15,8 +16,9 @@
   import { session } from '../lib/stores';
   import LuciMap from '../components/LuciMap.svelte';
   import LoadFailed from '../components/LoadFailed.svelte';
+  import Icon from '../components/Icon.svelte';
 
-  let tab = $state<'svc' | 'cron'>('svc');
+  const tab = $derived(pickTab($subPath[0], ['startup-services', 'scheduled-tasks']));
   let available = $state(true);
   let services = $state<RcService[]>([]);
   let tasks = $state<CronTask[]>([]);
@@ -122,15 +124,15 @@
 </div>
 
 <div class="seg" use:tabStrip>
-  <button class:active={tab === 'svc'} onclick={() => (tab = 'svc')}>{tr('services.startupServices', 'Startup Services')}</button>
-  <button class:active={tab === 'cron'} onclick={() => (tab = 'cron')}>{tasksError ? tr('services.scheduledTasksUnread', 'Scheduled Tasks') : tr('services.scheduledTasks', 'Scheduled Tasks ({count})', { count: tasks.length })}</button>
+  <button class:active={tab === 'startup-services'} onclick={() => goSub([])}>{tr('services.startupServices', 'Startup Services')}</button>
+  <button class:active={tab === 'scheduled-tasks'} onclick={() => goSub(['scheduled-tasks'])}>{tasksError ? tr('services.scheduledTasksUnread', 'Scheduled Tasks') : tr('services.scheduledTasks', 'Scheduled Tasks ({count})', { count: tasks.length })}</button>
 </div>
 
 {#if loading}
   <div class="panel"><div class="panel-b u-grid u-gap-10"><div class="skel u-h-44"></div><div class="skel u-h-44"></div></div></div>
 {:else if loadError}
   <div class="panel"><div class="panel-b u-text-center u-p-40"><p class="u-c-crit-text u-m-0-0-14">{loadError}</p><button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button></div></div>
-{:else if tab === 'svc'}
+{:else if tab === 'startup-services'}
   {#if !available}
     <div class="panel"><div class="panel-b"><p class="hint u-m-0">{tr('services.the', 'The')} <span class="mono">{tr('services.rc', 'rc')}</span> {tr('services.ubusServiceManagerIsNot', 'ubus service manager is not available or not granted in this router\'s ACL.')}</p></div></div>
   {:else}
@@ -161,10 +163,11 @@
                   <!-- Fixed slots so Restart/Start line up whether or not the row can be stopped. -->
                   <span class="svc-ctl">
                     <button class="btn sm" disabled={!!busy} onclick={() => request(s.name, s.running ? 'restart' : 'start')}>
+                      <Icon name={s.running ? 'i-restart' : 'i-play'} size={14} />
                       {s.running ? tr('services.restart', 'Restart') : tr('services.start', 'Start')}
                     </button>
                     {#if s.running && canStop(s.name)}
-                      <button class="btn sm ghost" disabled={!!busy} onclick={() => request(s.name, 'stop')}>{tr('services.stop', 'Stop')}</button>
+                      <button class="btn sm danger" disabled={!!busy} onclick={() => request(s.name, 'stop')}><Icon name="i-stop" size={14} /> {tr('services.stop', 'Stop')}</button>
                     {/if}
                   </span>
                 {/if}
@@ -188,10 +191,11 @@
               </button>
               {#if !$session.readOnly}
                 <button class="btn sm" disabled={!!busy} onclick={() => request(s.name, s.running ? 'restart' : 'start')}>
+                  <Icon name={s.running ? 'i-restart' : 'i-play'} size={14} />
                   {s.running ? tr('services.restart', 'Restart') : tr('services.start', 'Start')}
                 </button>
                 {#if s.running && canStop(s.name)}
-                  <button class="btn sm ghost" disabled={!!busy} onclick={() => request(s.name, 'stop')}>{tr('services.stop', 'Stop')}</button>
+                  <button class="btn sm danger" disabled={!!busy} onclick={() => request(s.name, 'stop')}><Icon name="i-stop" size={14} /> {tr('services.stop', 'Stop')}</button>
                 {/if}
               {/if}
             </div>
@@ -212,7 +216,7 @@
         <div class="devrow2 u-cursor-default">
           <div><b class="mono">{t.schedule}</b><small class="mono u-break-break-all">{t.command}</small></div>
           {#if !$session.readOnly && !t.isSystemManaged}
-            <button class="btn sm ghost" onclick={() => removeTask(i)} disabled={busy === 'cron'} aria-label={tr('services.removeTask', 'Remove task')}>{tr('common.remove', 'Remove')}</button>
+            <button class="btn sm ghost" onclick={() => removeTask(i)} disabled={busy === 'cron'} aria-label={tr('services.removeTask', 'Remove task')}><Icon name="i-trash" size={14} /> {tr('common.remove', 'Remove')}</button>
           {/if}
         </div>
       {/each}
@@ -239,7 +243,7 @@
 {/if}
 
 {#if !loading}
-<LuciMap maxWidth="780px" rows={tab === 'svc'
+<LuciMap maxWidth="780px" rows={tab === 'startup-services'
   ? [
       { what: 'Enable, disable, start, stop, or restart init.d services', luci: 'System → Startup → Initscripts', config: '/etc/init.d/*' }
     ]
@@ -260,6 +264,6 @@
 />
 
 <style>
-  .svc-ctl { display: inline-grid; grid-template-columns: 92px 64px; gap: 6px; justify-items: stretch; }
+  .svc-ctl { display: inline-grid; grid-template-columns: 104px 84px; gap: 6px; justify-items: stretch; }
   .svc-ctl > .btn { min-width: 0; }
 </style>

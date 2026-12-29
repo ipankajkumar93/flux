@@ -36,7 +36,7 @@ test('@mutate @rhealth RH1 Roaming health: healthy, broken k/v + usteer network 
     // 1. Healthy.
     expect(await waitFor(() => peers(GW).includes(AP), 60_000), 'R1 usteer hears R2').toBe(true);
     await signIn(page, GW);
-    await openRoute(page, 'mesh');
+    await openRoute(page, 'mesh-wi-fi');
     await expect(card(page)).toContainText('All good', { timeout: 90_000 });
     console.log(`RH1 healthy: ${(await card(page).innerText()).replace(/\s+/g, ' ')}`);
 
@@ -49,14 +49,14 @@ test('@mutate @rhealth RH1 Roaming health: healthy, broken k/v + usteer network 
     await card(page).screenshot({ path: info.outputPath('rh1-broken.png') });
     console.log(`RH1 broken, Mesh card: ${(await card(page).innerText()).replace(/\s+/g, ' ')}`);
 
-    await openRoute(page, 'health');
+    await openRoute(page, 'config-health');
     await clickIfShown(main(page).getByRole('button', { name: 'Rescan Fleet' }), 30_000);
     await expect(main(page)).toContainText(`Roaming help (802.11k/v) off on "${ssid5}"`, { timeout: 120_000 });
     await expect(main(page)).toContainText('Roaming service listens on the wrong network');
     console.log('RH1 Config Health lists both');
 
     // 3. Fix all from the Mesh card.
-    await openRoute(page, 'mesh');
+    await openRoute(page, 'mesh-wi-fi');
     await expect(card(page)).toContainText('Roaming service listens on the wrong network', { timeout: 90_000 });
     await card(page).getByRole('button', { name: 'Fix all' }).click();
     const ask = page.getByRole('dialog').filter({ hasText: /Fix \d+ roaming settings\?/ });

@@ -28,7 +28,7 @@ test.afterAll(() => {
 test(`@mutate @a4p ${rowId('A4-PRESET')} Schedule preset → cron field → crontab line; removed`, async ({ page }) => {
   test.setTimeout(300_000);
   await signIn(page, DUT);
-  await openRoute(page, 'services');
+  await openRoute(page, 'services-tasks');
   await main(page).getByRole('tab', { name: /^Scheduled Tasks \(\d+\)$/ }).or(main(page).getByRole('button', { name: /^Scheduled Tasks \(\d+\)$/ })).first().click();
   const preset = main(page).getByRole('combobox', { name: 'Schedule preset' });
   const field = main(page).getByRole('textbox', { name: 'Schedule (cron syntax)' });
@@ -49,10 +49,10 @@ test(`@mutate @a4p ${rowId('A4-PRESET')} Schedule preset → cron field → cron
 
 test(`@prlink ${rowId('PR-LINK')} Ports & Routes → Manage in Network Segments opens Network Segments`, async ({ page }) => {
   await signIn(page, DUT);
-  await openRoute(page, 'lan');
+  await openRoute(page, 'local-network');
   await pickTab(page, 'Ports & Routes').click();
   await main(page).getByRole('button', { name: 'Manage in Network Segments ›' }).click();
-  await expect(page).toHaveURL(/#segments/);
+  await expect(page).toHaveURL(/#network-segments/);
   await expect(main(page).getByRole('heading', { level: 1 })).toContainText('Network Segments');
   // Network Segments is a Gateway-only page: an Adopted AP shows the Managed by Gateway panel there.
   if (COLUMN === 'adopted') await expect(main(page)).toContainText('Managed by Gateway', { timeout: 20_000 });

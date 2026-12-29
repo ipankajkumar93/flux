@@ -6,7 +6,7 @@ import { bandName, bandStroke } from './net';
 import type { ParentalRule } from './parental';
 import type { WifiRadio } from './wireless';
 
-export type DeviceFilter = 'all' | 'online' | 'offline' | 'fixed' | 'parental' | 'limited' | 'blocked';
+export type DeviceFilter = 'all' | 'online' | 'offline' | 'static-ip' | 'parental' | 'limited' | 'blocked';
 export type ConnFilter = 'all' | 'wired' | 'wireless' | '24' | '5' | '6';
 export type WifiBand = '24' | '5' | '6';
 
@@ -14,7 +14,7 @@ export const FILTERS: [DeviceFilter, string][] = [
   ['all', 'All'],
   ['online', 'Online'],
   ['offline', 'Offline'],
-  ['fixed', 'Static IP'],
+  ['static-ip', 'Static IP'],
   ['parental', 'Parental'],
   ['limited', 'Limited'],
   ['blocked', 'Blocked']
@@ -34,7 +34,7 @@ export function statusFilter<T extends FleetDeviceRow>(rows: T[], filter: Device
     const mac = r.mac.toUpperCase();
     if (filter === 'online' && !r.online) return false;
     if (filter === 'offline' && r.online) return false;
-    if (filter === 'fixed' && !r.reservedIp) return false;
+    if (filter === 'static-ip' && !r.reservedIp) return false;
     if (filter === 'parental') {
       const p = lim.parentalByMac[mac];
       if (!p || p.mode === 'off') return false;

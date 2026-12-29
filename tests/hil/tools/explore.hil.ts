@@ -5,7 +5,7 @@ import { signIn, openRoute } from '../lib/ui';
 
 test('@explore', async ({ page }) => {
   const ip = process.env.HIL_DUMP_IP ?? '192.168.1.1';
-  const route = process.env.HIL_ROUTE ?? 'map';
+  const route = process.env.HIL_ROUTE ?? 'overview';
   mkdirSync('tests/hil/.results/aria', { recursive: true });
   await signIn(page, ip);
   await openRoute(page, route);

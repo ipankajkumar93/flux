@@ -27,11 +27,11 @@ test('initialWifiPick: All unified always; unifyNotice says what would change', 
 
 test('Wi-Fi & Mesh, Beacons and the wizard put Unified Wi-Fi / All unified first and select it', () => {
   const w = readFileSync('src/screens/Wireless.svelte', 'utf8');
-  assert.match(w, /let tab = \$state<number \| 'all'>\('all'\)/);
+  assert.match(w, /return i >= 0 \? i : radios\.length === 1 \? 0 : 'all';/);
   assert.ok(w.indexOf("tr('wireless.unifiedWiFi'") < w.indexOf('{#each radios as rr, i (rr.id)}'), 'Unified Wi-Fi tab first');
   const b = readFileSync('src/components/apDetail/ApWifiTab.svelte', 'utf8');
   assert.ok(b.indexOf("tr('wireless.unifiedWiFi'") < b.indexOf('{#each radios as rr, idx (rr.id)}'), 'Beacons: Unified Wi-Fi first');
-  assert.match(b, /else if \(!bandPicked\) \{\s*mainBandMode = 'all';/);
+  assert.match(b, /return i >= 0 \? i : isMonitored && radios\.length > 1 \? 'all' : 0;/);
   const z = readFileSync('src/components/setupWizard/WizStepWifi.svelte', 'utf8');
   assert.ok(z.indexOf("'wireless.unifiedWiFi'") > 0 && z.indexOf("'wireless.unifiedWiFi'") < z.indexOf("'wizStepWifi.only'"), 'Unified Wi-Fi first');
   assert.match(z, /\{#if unify && allBandsSelected\}/);

@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { signIn } from './helpers';
 
 test('usage chart: side-by-side bars, tooltip, few dates in the daily view, newest day in view', async ({ page }) => {
-  await signIn(page, '#usage');
+  await signIn(page, '#usage-history');
   const chart = page.getByRole('group', { name: 'Data used per period' });
   const cols = chart.getByRole('button');
   await expect(cols).toHaveCount(28);
@@ -26,7 +26,7 @@ test('usage chart: side-by-side bars, tooltip, few dates in the daily view, newe
 });
 
 test('usage chart: no tooltip is cut off, also in a scrolled chart', async ({ page }) => {
-  await signIn(page, '#usage');
+  await signIn(page, '#usage-history');
   const chart = page.getByRole('group', { name: 'Data used per period' });
   await expect(chart.getByRole('button')).toHaveCount(28);
   const cut = await chart.evaluate(async (el) => {

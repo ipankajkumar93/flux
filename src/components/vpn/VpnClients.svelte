@@ -66,6 +66,7 @@
         onclick={() => run(() => (c.kind === 'wg' ? deleteWgClient(c.id) : deleteOvpn(c.id)), 'Removed')}
         disabled={busy}
       >
+        <Icon name="i-trash" size={14} />
         {tr('common.remove', 'Remove')}
       </button>
     {/if}
@@ -88,7 +89,7 @@
           {#if cType === 'wg' && wgSupport === 'missing'}
             <span class="hint wg-missing" role="status">
               {tr('vpnClients.wgNotInstalled', 'WireGuard is not installed on this router.')}
-              <button class="btn sm" type="button" onclick={() => go('hub-system', 'software')}>{tr('common.openSoftware', 'Open Software ›')}</button>
+              <button class="btn sm" type="button" onclick={() => go('system-admin', 'software')}>{tr('common.openSoftware', 'Open Software ›')}</button>
             </span>
           {:else if cType === 'wg' && wgSupport === 'needs-restart'}
             <span class="hint wg-missing" role="status">{tr('vpnClients.wgNotLoaded', 'WireGuard is not loaded yet: restart the network service (above).')}</span>

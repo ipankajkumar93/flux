@@ -10,8 +10,8 @@ test('messages on different pages share one look', async ({ page }) => {
   const looks = new Set<string>();
   for (const [id, text] of [
     ['devices', 'Not signed in to'],
-    ['segments', 'Switch ports need VLAN mode enabled'],
-    ['firmware', "Flashing replaces the router's software."],
+    ['network-segments', 'Switch ports need VLAN mode enabled'],
+    ['firmware-backup', "Flashing replaces the router's software."],
     ['dmz', "This removes the firewall's protection"]
   ] as const) {
     await open(page, id);
@@ -33,12 +33,12 @@ test('messages on different pages share one look', async ({ page }) => {
 test('states start in one column, whatever the length of the name', async ({ page }) => {
   await signIn(page);
   for (const [id, chips] of [
-    ['wifischedule', '.wsa-state .statechip:first-child'],
-    ['doctor', '.doc-title .statechip'],
-    ['diag', '.cc-head .statechip']
+    ['wi-fi-schedule', '.wsa-state .statechip:first-child'],
+    ['network-doctor', '.doc-title .statechip'],
+    ['diagnostics', '.cc-head .statechip']
   ] as const) {
     await open(page, id);
-    if (id === 'diag')
+    if (id === 'diagnostics')
       await page
         .getByRole('tab', { name: /Connection/ })
         .first()
@@ -53,7 +53,7 @@ test('states start in one column, whatever the length of the name', async ({ pag
 });
 
 test('Ping Test: the result area appears only with a result', async ({ page }) => {
-  await signIn(page, '#ping');
+  await signIn(page, '#ping-test');
   const out = page.locator('.pg-out');
   await expect(page.getByRole('button', { name: 'Ping', exact: true })).toBeVisible();
   await expect(out).toBeHidden();

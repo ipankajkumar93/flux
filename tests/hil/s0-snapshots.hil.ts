@@ -3,7 +3,7 @@
 //  "already matches"; hostname changed behind Flux's back → Restore… → Stage changes → Changes Bar
 //  Apply → the hostname is back (uci + kernel). Take snapshot + download: with a passphrase the file
 //  is AES-GCM (decrypted here with the same PBKDF2 settings = the router's files); without one the
-//  "Download without encryption?" warning comes first. Automatic schedule Daily → crontab line, Off →
+//  "Download without a passphrase" has to be ticked first. Automatic schedule Daily → crontab line, Off →
 //  gone. Delete removes it. Snapshot store, system and crontab end as they began.
 // HIL_COLUMN=adopted|monitored re-runs these rows on R2 (tests/hil/lib/dut.ts); unset = the Gateway, as before.
 import { test, expect, type Page } from '@playwright/test';
@@ -49,7 +49,7 @@ const filesOf = (j: unknown): Record<string, string> => ((j as { files?: Record<
 test(`@mutate @fb1 ${rowId('FB1')} Snapshots: take = router files, restore after an outside change, encrypted download, schedule, delete`, async ({ page }) => {
   test.setTimeout(900_000);
   await signIn(page, DUT);
-  await openRoute(page, 'firmware');
+  await openRoute(page, 'firmware-backup');
   const panel = main(page).locator('.panel').filter({ has: page.getByRole('heading', { name: /^Snapshots/ }) });
 
   // Take: a new id whose files are the router's files byte for byte.
@@ -66,7 +66,7 @@ test(`@mutate @fb1 ${rowId('FB1')} Snapshots: take = router files, restore after
   }
 
   // Restore right away: nothing to do.
-  const row = panel.locator('.form-row').filter({ hasText: /Manual snapshot/ }).first();
+  const row = panel.locator('.snp-list li').filter({ hasText: /Manual snapshot/ }).first();
   await row.getByRole('button', { name: 'Restore…' }).click();
   await expect(page.locator('.toast, [role="dialog"]').filter({ hasText: /already matches this snapshot|No files differ/ }).first()).toBeVisible({ timeout: 30_000 });
   await clickIfShown(page.getByRole('dialog').getByRole('button', { name: /Cancel|Close/ }), 2000);
@@ -87,13 +87,14 @@ test(`@mutate @fb1 ${rowId('FB1')} Snapshots: take = router files, restore after
   expect(await waitFor(() => uciChanges(DUT) === '' && sh(DUT, 'cat /proc/sys/kernel/hostname') === host0, 60_000), 'hostname restored live').toBe(true);
   expect(sh(DUT, 'uci export system'), 'system byte-exact').toBe(sys0);
 
-  // Encrypted download.
-  await panel.getByRole('textbox', { name: 'Download passphrase' }).fill(PASS);
-  const again = panel.getByRole('textbox', { name: 'Repeat passphrase' });
-  await expect(again, 'a repeat field appears for a passphrase').toBeVisible({ timeout: 5000 });
-  await again.fill(PASS);
-  let dl = page.waitForEvent('download');
+  // Encrypted download: the dialog wants the passphrase twice.
   await panel.getByRole('button', { name: 'Take snapshot + download' }).click();
+  const ask = page.getByRole('dialog', { name: 'Download snapshot' });
+  await ask.getByLabel('Passphrase', { exact: true }).fill(PASS);
+  await expect(ask.getByRole('button', { name: 'Download encrypted' }), 'not before the repeat').toBeDisabled();
+  await ask.getByLabel('Repeat passphrase').fill(PASS);
+  let dl = page.waitForEvent('download');
+  await ask.getByRole('button', { name: 'Download encrypted' }).click();
   const encText = readFileSync(await (await dl).path(), 'utf8');
   const env = JSON.parse(encText) as { format: string; iter: number; salt: string; iv: string; ct: string };
   expect(env.format).toBe('flux-snapshot-enc-v1');
@@ -102,12 +103,11 @@ test(`@mutate @fb1 ${rowId('FB1')} Snapshots: take = router files, restore after
   expect((filesOf(plain)['/etc/config/network'] ?? '').trimEnd(), 'decrypted = router network').toBe(sh(DUT, 'cat /etc/config/network'));
   await expect(decrypt(env, 'wrong-pass')).rejects.toThrow();
 
-  // Plain download asks first.
-  await panel.getByRole('textbox', { name: 'Download passphrase' }).fill('');
-  if (await again.isVisible().catch(() => false)) await again.fill('');
-  dl = page.waitForEvent('download');
+  // A plain download has to be chosen.
   await panel.getByRole('button', { name: 'Take snapshot + download' }).click();
-  await page.getByRole('dialog', { name: 'Download without encryption?' }).getByRole('button', { name: 'Download anyway' }).click();
+  await ask.getByRole('checkbox', { name: /Download without a passphrase/ }).check();
+  dl = page.waitForEvent('download');
+  await ask.getByRole('button', { name: 'Download anyway' }).click();
   const plainFile = JSON.parse(readFileSync(await (await dl).path(), 'utf8'));
   expect((filesOf(plainFile)['/etc/config/system'] ?? '').trimEnd()).toBe(sh(DUT, 'cat /etc/config/system'));
 
@@ -124,7 +124,7 @@ test(`@mutate @fb1 ${rowId('FB1')} Snapshots: take = router files, restore after
   for (;;) {
     const mine = list().filter((i) => !ids0.includes(i));
     if (!mine.length) break;
-    await panel.locator('.form-row').filter({ hasText: /Manual snapshot/ }).first().getByRole('button', { name: 'Delete' }).click();
+    await panel.locator('.snp-list li').filter({ hasText: /Manual snapshot/ }).first().getByRole('button', { name: /^Delete/ }).click();
     await page.getByRole('dialog', { name: 'Delete snapshot?' }).getByRole('button', { name: 'Delete' }).click();
     await expect(page.locator('.toast').filter({ hasText: 'Snapshot deleted' }).first()).toBeVisible({ timeout: 30_000 });
     expect(await waitFor(() => list().length < mine.length + ids0.length, 15_000)).toBe(true);

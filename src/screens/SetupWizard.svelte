@@ -2,7 +2,8 @@
   import { tabStrip } from '../lib/tabStrip';
   import { tr } from '../lib/i18n';
   import { DEFAULT_NETMASK } from '../lib/defaults';
-  import { pageMeta, wizardSaving } from '../lib/stores';
+  import { pageMeta, wizardSaving, goSub, subPath } from '../lib/stores';
+  import { pickTab } from '../lib/subTabs';
   import LuciMap from '../components/LuciMap.svelte';
   import WizStepRouter from '../components/setupWizard/WizStepRouter.svelte';
   import WizStepInternet from '../components/setupWizard/WizStepInternet.svelte';
@@ -32,7 +33,9 @@
   import { toast } from '../lib/toast';
   import { errorText } from '../lib/errors';
 
-  let step = $state(1);
+  const STEPS = ['router-password', 'internet', 'wi-fi', 'summary'] as const;
+  const step = $derived(STEPS.indexOf(pickTab($subPath[0], STEPS)) + 1);
+  const setStep = (n: number) => goSub(n > 1 ? [STEPS[n - 1] ?? ''] : []);
   let busy = $state(false);
   // The wizard writes every field it shows: never offer it on defaults when the current settings could not be read (U-X5).
   let loading = $state(true);
@@ -150,19 +153,19 @@
       toast(problem, 'error');
       return;
     }
-    step = next;
+    setStep(next);
   }
 
   async function finishWizard() {
     const badHost = wizardHostProblem(hostname);
     if (badHost) {
-      step = 1;
+      setStep(1);
       toast(badHost, 'error');
       return;
     }
     // The tabs can skip step 3, and the switch may have started on.
     if (turnOn && wifiProblem) {
-      step = 3;
+      setStep(3);
       toast(wifiProblem, 'error');
       return;
     }
@@ -204,10 +207,10 @@
   <div class="panel u-max-w-860"><div class="panel-b u-text-center u-p-40"><p class="u-c-crit-text u-m-0-0-14">{loadError}</p><button class="btn primary" onclick={() => void init()}>{tr('common.retry', 'Retry')}</button></div></div>
 {:else}
 <div class="seg u-mb-18" use:tabStrip>
-  <button class:active={step === 1} onclick={() => (step = 1)}>{tr('setupWizard.1RouterPassword', '1. Router & Password')}</button>
-  <button class:active={step === 2} onclick={() => (step = 2)}>{tr('setupWizard.2Internet', '2. Internet')}</button>
-  <button class:active={step === 3} onclick={() => (step = 3)}>{tr('setupWizard.3WiFi', '3. Wi-Fi')}</button>
-  <button class:active={step === 4} onclick={() => (step = 4)}>{tr('setupWizard.4Summary', '4. Summary')}</button>
+  <button class:active={step === 1} onclick={() => setStep(1)}>{tr('setupWizard.1RouterPassword', '1. Router & Password')}</button>
+  <button class:active={step === 2} onclick={() => setStep(2)}>{tr('setupWizard.2Internet', '2. Internet')}</button>
+  <button class:active={step === 3} onclick={() => setStep(3)}>{tr('setupWizard.3WiFi', '3. Wi-Fi')}</button>
+  <button class:active={step === 4} onclick={() => setStep(4)}>{tr('setupWizard.4Summary', '4. Summary')}</button>
 </div>
 
 <div class="panel u-max-w-860">
@@ -230,7 +233,7 @@
         bind:wan
         fromLan={!scope.internet}
         gatewayIp={$meshMembership.gatewayIp}
-        onBack={() => (step = 1)}
+        onBack={() => setStep(1)}
         onNext={() => advance(scope.internet ? step2Problem(wan) : '', 3)}
       />
     {:else if step === 3}
@@ -250,7 +253,7 @@
         bind:wifiEnc
         bind:wifiKey
         {setBandIds}
-        onBack={() => (step = 2)}
+        onBack={() => setStep(2)}
         onNext={() => advance(wifiProblem, 4)}
       />
     {:else}
@@ -270,8 +273,8 @@
         {wifiEnc}
         encText={(encOptions.find((o) => o.v === wifiEnc)?.label ?? wifiEnc).split(' · ')[0] ?? ''}
         {busy}
-        onEdit={(n) => (step = n)}
-        onBack={() => (step = 3)}
+        onEdit={(n) => setStep(n)}
+        onBack={() => setStep(3)}
         onFinish={() => void finishWizard()}
       />
     {/if}

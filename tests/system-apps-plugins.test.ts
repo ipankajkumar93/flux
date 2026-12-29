@@ -415,12 +415,12 @@ test('qr.ts, plugins.ts, and nav.ts maintain QR payloads, plugin nav merging, an
   assert.equal(qrSvgData('x'.repeat(500)), null);
 
   const merged = buildNav(nav, [
-    { id: 'mesh', title: 'Mesh', mount: () => {} }, // hosted in hub-wifi -> skipped
-    { id: 'ping', title: 'Ping Tool', icon: 'bad-icon', group: 'System', mount: () => {} }
+    { id: 'mesh-wi-fi', title: 'Mesh', mount: () => {} }, // hosted in wi-fi-mesh -> skipped
+    { id: 'ping-test', title: 'Ping Tool', icon: 'bad-icon', group: 'System', mount: () => {} }
   ]);
   const sysGroup = merged.find((g) => g.label === 'System')!;
-  assert.equal(sysGroup.items.some((i) => i.id === 'ping' && i.icon === 'i-plugin'), true);
-  assert.equal(merged.some((g) => g.items.some((i) => i.id === 'mesh')), false);
+  assert.equal(sysGroup.items.some((i) => i.id === 'ping-test' && i.icon === 'i-plugin'), true);
+  assert.equal(merged.some((g) => g.items.some((i) => i.id === 'mesh-wi-fi')), false);
 
   // Every HUB tab must resolve via resolveRoute and have a title + pageVisual icon in QUICK_PAGES
   for (const [hubId, hub] of Object.entries(HUBS)) {
@@ -436,16 +436,16 @@ test('qr.ts, plugins.ts, and nav.ts maintain QR payloads, plugin nav merging, an
   for (const p of QUICK_PAGES) {
     assert.match(pageVisual(p.id).icon, /^i-/);
   }
-  assert.equal(pageVisual('iot').icon, 'i-smart-home');
-  assert.equal(pageVisual('guest').tone, 'good');
+  assert.equal(pageVisual('iot-wi-fi').icon, 'i-smart-home');
+  assert.equal(pageVisual('guest-wi-fi').tone, 'good');
 
   // Global search matches both tab names and full page titles (e.g. "Operation Mode" & "Access Point")
-  const apPage = QUICK_PAGES.find((p) => p.id === 'apmode')!;
+  const apPage = QUICK_PAGES.find((p) => p.id === 'operation-mode')!;
   const apSearch = buildPageSearchText(apPage);
   assert.equal(matchesQuery(apSearch, 'operation mode'), true);
   assert.equal(matchesQuery(apSearch, 'access point'), true);
 
-  const wanPage = QUICK_PAGES.find((p) => p.id === 'wan')!;
+  const wanPage = QUICK_PAGES.find((p) => p.id === 'connection-vlan')!;
   assert.equal(matchesQuery(buildPageSearchText(wanPage), 'connection vlan'), true);
 });
 

@@ -227,6 +227,7 @@
               disabled={savingWifi}
               onclick={() => deletePerBandBeaconSsid(rr.ssids[selectedSsid]!)}
             >
+              <Icon name="i-trash" size={14} />
               {tr('common.deleteSsid', 'Delete SSID')}
             </button>
           {/if}

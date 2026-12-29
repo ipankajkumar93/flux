@@ -103,7 +103,7 @@
           </span>
           <span class="statechip {s.enabled ? 'st-ok' : 'st-sched'}">{s.enabled ? tr('common.active', 'Active') : tr('common.paused', 'Paused')}</span>
           <label class="toggle"><input type="checkbox" checked={s.enabled} onchange={(e) => toggle(s.id, e.currentTarget.checked)} disabled={busy} /><span class="track"></span><span class="knob"></span></label>
-          <button class="btn sm" onclick={() => remove(s.id)} disabled={busy}>{tr('common.remove', 'Remove')}</button>
+          <button class="btn sm" onclick={() => remove(s.id)} disabled={busy}><Icon name="i-trash" size={14} /> {tr('common.remove', 'Remove')}</button>
         </div>
       {/each}
       {#if !data.services.length}

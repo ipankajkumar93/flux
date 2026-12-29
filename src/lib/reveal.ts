@@ -5,7 +5,7 @@ import { tr } from './i18n';
 import { isAdoptedAp } from './meshMembership';
 import { GATEWAY_ONLY_PAGES, foldText } from './nav';
 import type { SearchEntry } from './search';
-import { go } from './stores';
+import { asOneStep, go } from './stores';
 import { toast } from './toast';
 
 const STEP_MS = 100;
@@ -93,6 +93,9 @@ const wait = () => new Promise<void>((r) => setTimeout(r, STEP_MS));
 
 export async function openResult(e: Pick<SearchEntry, 'page' | 'kind' | 'label' | 'tabs'>): Promise<void> {
   const mine = ++run;
+  const from = location.hash;
+  // The whole jump is one step for Back, however many tabs it opens.
+  const press = (b: HTMLElement) => (location.hash === from ? b.click() : asOneStep(() => b.click()));
   go(e.page);
   const page = () => document.querySelector(`main[data-page-id="${e.page}"]`);
   for (let t = 0; !page() && t < PAGE_MS; t += STEP_MS) {
@@ -113,7 +116,7 @@ export async function openResult(e: Pick<SearchEntry, 'page' | 'kind' | 'label' 
     const next = todo[0];
     const tab = next && next !== '+' && next !== '@manage' ? tabButton(main, next) : undefined;
     if (tab) {
-      if (!tab.classList.contains('active')) tab.click();
+      if (!tab.classList.contains('active')) press(tab);
       todo.shift();
       if (e.kind === 't' && !todo.length) return mark(tab, () => tabButton(main, e.label) ?? null);
     } else if (!next || next === '+') {
@@ -122,7 +125,7 @@ export async function openResult(e: Pick<SearchEntry, 'page' | 'kind' | 'label' 
       const other =
         next && [...main.querySelectorAll('.seg')].at(-1)?.querySelector<HTMLElement>('button.active + button');
       if (other) {
-        other.click();
+        press(other);
         todo.shift();
       }
     } else if (next === '@manage') break;

@@ -2,7 +2,8 @@
   import { tabStrip } from '../lib/tabStrip';
   import { tr } from '../lib/i18n';
   import { WG_DEFAULT_PEER_IP, WG_DEFAULT_SUBNET } from '../lib/defaults';
-  import { pageMeta } from '../lib/stores';
+  import { pageMeta, goSub, subPath } from '../lib/stores';
+  import { pickTab } from '../lib/subTabs';
   import Modal from '../components/Modal.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import VpnServerWg from '../components/vpn/VpnServerWg.svelte';
@@ -54,8 +55,8 @@
   let error = $state('');
   let busy = $state(false);
 
-  let section = $state<VpnSection>('server');
-  let serverProto = $state<ServerProto>('wireguard');
+  const section = $derived(pickTab<VpnSection>($subPath[0], ['server', 'client', 'vpn-routing']));
+  const serverProto = $derived(pickTab<ServerProto>($subPath[1], ['wireguard', 'openvpn']));
 
   // WireGuard server wizard
   let srvSubnet = $state(WG_DEFAULT_SUBNET);
@@ -259,15 +260,15 @@
   </div>
 {:else}
   <div class="seg" use:tabStrip>
-    <button class:active={section === 'server'} onclick={() => (section = 'server')}>{tr('vpn.serverLetDevicesIn', 'Server · let devices in')}</button>
-    <button class:active={section === 'client'} onclick={() => (section = 'client')}>{tr('vpn.clientConnectOut', 'Client · connect out')}</button>
-    <button class:active={section === 'routing'} onclick={() => (section = 'routing')}>{tr('vpn.vpnRouting', 'VPN Routing')}</button>
+    <button class:active={section === 'server'} onclick={() => goSub([])}>{tr('vpn.serverLetDevicesIn', 'Server · let devices in')}</button>
+    <button class:active={section === 'client'} onclick={() => goSub(['client'])}>{tr('vpn.clientConnectOut', 'Client · connect out')}</button>
+    <button class:active={section === 'vpn-routing'} onclick={() => goSub(['vpn-routing'])}>{tr('vpn.vpnRouting', 'VPN Routing')}</button>
   </div>
 
   {#if section === 'server'}
     <div class="seg u-mb-16" use:tabStrip>
-      <button class:active={serverProto === 'wireguard'} onclick={() => (serverProto = 'wireguard')}>{tr('vpn.wireguard', 'WireGuard')}</button>
-      <button class:active={serverProto === 'openvpn'} onclick={() => (serverProto = 'openvpn')}>{tr('vpn.openvpn', 'OpenVPN')}</button>
+      <button class:active={serverProto === 'wireguard'} onclick={() => goSub([])}>{tr('vpn.wireguard', 'WireGuard')}</button>
+      <button class:active={serverProto === 'openvpn'} onclick={() => goSub(['server', 'openvpn'])}>{tr('vpn.openvpn', 'OpenVPN')}</button>
     </div>
 
     {#if serverProto === 'wireguard'}

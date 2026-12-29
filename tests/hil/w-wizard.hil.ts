@@ -56,8 +56,8 @@ async function syncNow(page: Page) {
 }
 
 async function openWizard(page: Page) {
-  await openRoute(page, 'map'); // leave first: re-opening #wizard would stay on the step it was on
-  await openRoute(page, 'wizard');
+  await openRoute(page, 'overview'); // leave first: re-opening #wizard would stay on the step it was on
+  await openRoute(page, 'setup-wizard');
   await expect(page.locator('.main').getByRole('button', { name: /Next: Internet/ })).toBeVisible({ timeout: 30_000 });
 }
 const main = (page: Page) => page.locator('.main');

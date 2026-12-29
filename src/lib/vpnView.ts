@@ -6,7 +6,7 @@ import { formatBytes } from './net';
 import { generatePeerConfig, pbrUplinkPlan, type OvpnInstance, type WgIface, type WgPeer, type WgSupport } from './vpn';
 import { isIpv4 } from './validate';
 
-export type VpnSection = 'server' | 'client' | 'routing';
+export type VpnSection = 'server' | 'client' | 'vpn-routing';
 export type ServerProto = 'wireguard' | 'openvpn';
 
 export function fmtHandshake(ts: number | undefined, nowSec: number = Math.floor(Date.now() / 1000)): string {

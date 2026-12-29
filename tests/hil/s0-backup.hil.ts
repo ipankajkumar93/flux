@@ -19,7 +19,7 @@ test(`@a6 ${rowId('A6')} Download backup: a real sysupgrade archive of /etc/conf
   const dir = mkdtempSync(join(tmpdir(), 'flux-hil-backup-'));
   try {
     await signIn(page, DUT);
-    await openRoute(page, 'firmware');
+    await openRoute(page, 'firmware-backup');
     const dl = page.waitForEvent('download', { timeout: 120_000 });
     await page.locator('.main').getByRole('button', { name: 'Download backup' }).click();
     const d = await dl;

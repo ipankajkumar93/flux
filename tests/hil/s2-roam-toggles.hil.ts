@@ -38,7 +38,7 @@ test.afterAll(() => {
 });
 
 async function toggle(page: Page, name: string, on: boolean, toast: RegExp) {
-  await openRoute(page, 'mesh');
+  await openRoute(page, 'mesh-wi-fi');
   const cb = main(page).getByRole('checkbox', { name, exact: true });
   await expect(cb).toBeEnabled({ timeout: 30_000 });
   if (on) await cb.check({ force: true });

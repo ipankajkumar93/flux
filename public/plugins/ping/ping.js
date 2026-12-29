@@ -3,12 +3,12 @@
 // renders into a container using the host API. It reuses core CSS classes so
 // it looks native, and never imports core internals (future-proof).
 export default {
-  id: 'ping',
+  id: 'ping-test',
   title: 'Ping Test',
   group: 'Tools',
   order: 10,
   icon: 'i-ping', // an id from Flux's icon set; omitted -> the puzzle-piece plugin icon
-  commands: [{ label: 'Run a ping test', run: () => { location.hash = 'ping'; } }],
+  commands: [{ label: 'Run a ping test', run: () => { location.hash = 'ping-test'; } }],
 
   mount(container, api) {
     container.innerHTML = `

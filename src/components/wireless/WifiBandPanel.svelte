@@ -141,6 +141,7 @@
             </button>
             {#if !$session.readOnly && !managedByGateway}
               <button class="btn danger" type="button" onclick={() => onDelete(s.ifaceId)}>
+                <Icon name="i-trash" size={14} />
                 {tr('common.deleteSsid', 'Delete SSID')}
               </button>
             {/if}

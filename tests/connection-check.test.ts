@@ -251,9 +251,9 @@ test('every step has a short name; skipped steps say why (U-TD11ui)', async () =
 
 test('Diagnostics: Connection check is the first, default tool and lives in the shared tool panel (U-TD11ui)', () => {
   const src = readFileSync(new URL('../src/screens/Diagnostics.svelte', import.meta.url), 'utf8');
-  assert.match(src, /let view: 'conncheck' \| Tool = \$state\('conncheck'\);/);
+  assert.ok(src.includes("pickTab($subPath[0], ['connection-check', "), 'first and default');
   const tabs = src.slice(src.indexOf('role="tablist"'));
-  assert.ok(tabs.indexOf("view === 'conncheck'") < tabs.indexOf("view === 'ping'"), 'first tab');
+  assert.ok(tabs.indexOf("view === 'connection-check'") < tabs.indexOf("view === 'ping'"), 'first tab');
   const panel = src.slice(src.indexOf('<div class="panel u-max-w-780">'));
   assert.ok(panel.indexOf('<ConnectionCheck />') > 0, 'rendered inside the centered tool panel, not as its own card');
   const cc = readFileSync(new URL('../src/components/ConnectionCheck.svelte', import.meta.url), 'utf8');

@@ -30,7 +30,7 @@ test('@adplan LAN-LOCK-ADP Adopted AP IP & DHCP: DHCP off + Managed by Gateway l
   expect(uciGet(AP, 'dhcp.lan.ignore'), 'R2 hands out no addresses').toBe('1');
   expect(trySh(AP, 'cat /var/etc/dnsmasq.conf.* 2>/dev/null | grep -c "^dhcp-range=set:lan" || true'), 'no lan dhcp-range on R2').toBe('0');
   await signIn(page, AP);
-  await openRoute(page, 'lan');
+  await openRoute(page, 'local-network');
   const dhcpRow = main(page).locator('.form-row').filter({ hasText: 'Hand out addresses (DHCP)' }).first();
   const dhcp = dhcpRow.locator('input[type="checkbox"]');
   await expect(dhcp).not.toBeChecked();
@@ -61,7 +61,7 @@ test('@mutate @adplan IF1-ADP Adopted AP Interfaces: lan protected (Restart refu
   const st = (i: string) => JSON.parse(sh(AP, `ubus call network.interface.${i} status`)) as { up: boolean; uptime?: number };
   const row = (name: string) => main(page).locator('.tbl-desktop tbody tr').filter({ has: page.locator('b', { hasText: new RegExp(`^${name}$`) }) });
   await signIn(page, AP);
-  await openRoute(page, 'lan');
+  await openRoute(page, 'local-network');
   await main(page).getByRole('tab', { name: /^Interfaces \(\d+\)$/ }).or(main(page).getByRole('button', { name: /^Interfaces \(\d+\)$/ })).first().click();
   const lanUp0 = st('lan').uptime ?? 0;
   await row('lan').getByRole('button', { name: 'Restart', exact: true }).click();
@@ -88,7 +88,7 @@ test('@adplan ND1-ADP Adopted AP Network Doctor: internet through the Gateway, n
   };
   expect(sh(AP, 'ip route show default'), 'R2 routes via the Gateway').toContain(`via ${GW}`);
   await signIn(page, AP);
-  await openRoute(page, 'doctor');
+  await openRoute(page, 'network-doctor');
   await rerun();
   await expect(finding(`Internet comes through the LAN from ${GW} (access point).`)).toBeVisible();
   await expect(finding('This router is behind another router (double NAT).'), 'an AP does no NAT').toHaveCount(0);

@@ -6,6 +6,7 @@
   import { session } from '../../lib/stores';
   import ApSignInNote from '../ApSignInNote.svelte';
   import Notice from '../Notice.svelte';
+  import Icon from '../Icon.svelte';
 
   interface Props {
     gate: ReturnType<typeof deviceGate>;
@@ -52,6 +53,7 @@
     {#snippet action()}
       {#if !$session.readOnly}
         <button class="btn sm" type="button" onclick={() => onRemoveStray(stray.ip)} disabled={busy}>
+          <Icon name="i-trash" size={14} />
           {tr('parentalControls.removeThem', 'Remove them')}
         </button>
       {/if}

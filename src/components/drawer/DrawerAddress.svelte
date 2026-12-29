@@ -5,6 +5,7 @@
   import type { FleetDeviceRow } from '../../lib/fleet';
   import { meshMembership, staticLeasePlace } from '../../lib/meshMembership';
   import StaticOnGateway from '../StaticOnGateway.svelte';
+  import Icon from '../Icon.svelte';
 
   interface Props {
     row: FleetDeviceRow;
@@ -92,6 +93,7 @@
           onclick={onUnreserve}
           disabled={busy || !gateOk}
         >
+          <Icon name="i-trash" size={14} />
           {tr('drawerAddress.deleteStaticIp', 'Delete static IP ({reservedIp})', { reservedIp: row.reservedIp })}
         </button>
       {/if}

@@ -30,7 +30,7 @@ test.afterAll(() => {
 test(`@mutate @w9b ${rowId('W9b')} Channel Scanner Use clearest on 5 GHz → radio1 channel; uplink online; back byte-exact`, async ({ page }) => {
   test.setTimeout(900_000);
   await signIn(page, DUT);
-  await openRoute(page, 'channels');
+  await openRoute(page, 'channel-scanner');
   await main(page).getByRole('tab', { name: /^5 GHz/ }).or(main(page).getByRole('button', { name: /^5 GHz/ })).first().click();
   const btn = main(page).getByRole('button', { name: /^Use clearest \(Ch \d+\)$/ });
   await expect(btn).toBeVisible({ timeout: 90_000 });
@@ -43,7 +43,7 @@ test(`@mutate @w9b ${rowId('W9b')} Channel Scanner Use clearest on 5 GHz → rad
   expect(await waitFor(online, 120_000), 'uplink online').toBe(true);
   console.log(`W9b clearest ${ch}; AP runs: ${sh(DUT, 'iw dev phy1-ap0 info | grep channel')}`);
 
-  await openRoute(page, 'wireless');
+  await openRoute(page, 'main-wi-fi');
   const t0 = Date.now();
   await expect(main(page).getByRole('tab', { name: '5 GHz', exact: true }).or(main(page).getByRole('button', { name: '5 GHz', exact: true })).first()).toBeVisible({ timeout: 120_000 });
   console.log(`W9b Main Wi-Fi loaded ${Math.round((Date.now() - t0) / 1000)} s after the channel change`);
@@ -65,7 +65,7 @@ test(`@w16 ${rowId('W16')} Extend Wi-Fi Scan lists what the router hears; writes
   test.setTimeout(300_000);
   const before = configSnapshot(DUT);
   await signIn(page, DUT);
-  await openRoute(page, 'extend');
+  await openRoute(page, 'extend-wi-fi');
   await main(page).getByRole('button', { name: 'Scan', exact: true }).click();
   await expect(main(page).getByRole('button', { name: 'Rescan' })).toBeVisible({ timeout: 90_000 });
   const ui = await main(page).locator('.dn b').allInnerTexts();

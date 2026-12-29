@@ -118,8 +118,8 @@ test('unknown is an error, never a guess; a login that may not read it sees no c
 });
 
 test('has its own tab, also on an Adopted AP; the select is locked with one core', () => {
-  assert.deepEqual(resolveRoute('steering'), { id: 'hub-traffic', tab: 'steering' });
-  assert.ok(!('steering' in GATEWAY_ONLY_PAGES));
+  assert.deepEqual(resolveRoute('packet-steering'), { id: 'traffic-performance', tab: 'packet-steering' });
+  assert.ok(!('packet-steering' in GATEWAY_ONLY_PAGES));
   const card = readFileSync('src/components/traffic/PacketSteering.svelte', 'utf8');
   assert.match(card, /disabled=\{busy \|\| single \|\| \$session\.readOnly\}/);
 });

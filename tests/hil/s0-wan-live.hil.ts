@@ -29,7 +29,7 @@ test(`@mutate @n4 ${rowId('N4')} WAN live panel: Test internet, Reconnect, Look 
   test.skip(ON_AP, 'Gateway row (Reconnect restarts the uplink): on an AP column N4-MON below');
   const net0 = sh(GW, 'uci export network');
   await signIn(page, GW);
-  await openRoute(page, 'wan');
+  await openRoute(page, 'connection-vlan');
 
   // Test internet: the result panel shows the router's ping summary.
   const mark = `hil-n4-${Date.now()}`;
@@ -72,7 +72,7 @@ test(`@n4 ${rowId('N4')} AP Internet via LAN: gateway = R2's route, no Reconnect
   expect(up.nexthop, 'R2 reaches the internet through R1').toBe(GW);
   expect(uciGet(DUT, 'network.wan.disabled'), 'precondition: R2\'s WAN is off (Wired AP)').toBe('1');
   await signIn(page, DUT);
-  await openRoute(page, 'wan');
+  await openRoute(page, 'connection-vlan');
   await expect(main(page).getByRole('heading', { name: 'Internet via LAN' })).toBeVisible({ timeout: 30_000 });
   await expect(main(page)).toContainText('The WAN port is turned off on this router.');
   await expect(main(page)).toContainText(`It works as an access point and gets its internet through the LAN from ${GW}.`);

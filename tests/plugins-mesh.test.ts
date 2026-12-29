@@ -58,13 +58,13 @@ test('plugins.ts skips hub-embedded plugins in buildNav, merges external plugins
     await loadPlugins();
     assert.equal(get(plugins).length, 0);
 
-    const mockMesh: FluxPlugin = { id: 'mesh', title: 'Mesh Wi-Fi', group: 'Network', mount: () => {} };
+    const mockMesh: FluxPlugin = { id: 'mesh-wi-fi', title: 'Mesh Wi-Fi', group: 'Network', mount: () => {} };
     const standalone: FluxPlugin = { id: 'custom-tool', title: 'Custom Tool', group: 'Tools', icon: 'i-diag', mount: () => {} };
     const built = buildNav(nav, [mockMesh, standalone]);
 
-    // `mesh` lives inside hub-wifi tabs so it must not duplicate in sidebar
+    // `mesh` lives inside the Wi-Fi & Mesh tabs so it must not duplicate in sidebar
     const flatIds = built.flatMap((g) => g.items.map((i) => i.id));
-    assert.equal(flatIds.includes('mesh'), false);
+    assert.equal(flatIds.includes('mesh-wi-fi'), false);
     assert.equal(flatIds.includes('custom-tool'), true);
     assert.equal(built.find((g) => g.label === 'Tools')?.items[0].icon, 'i-diag');
   } finally {
@@ -186,7 +186,7 @@ test('mesh.js plugin renders controller/standalone views, handles join validatio
   assert.doesNotMatch(html, /Join an existing mesh/);
   assert.doesNotMatch(html, /mx-copy/);
   assert.doesNotMatch(html, /mx-code/);
-  assert.match(html, /class="btn sm danger mx-leave"[^>]*>Leave Mesh<\/button>/);
+  assert.match(html, /class="btn sm danger mx-leave"[^>]*><svg[^>]*>.*?<\/svg> Leave Mesh<\/button>/);
   await ctrlHandlers.get('.mx-leave')?.();
   assert.equal(leftMeshCalls, 0, 'Cancel in the popup leaves nothing');
   assert.equal(asked[0]?.title, 'Leave the mesh?');
@@ -226,7 +226,7 @@ test('mesh.js plugin renders controller/standalone views, handles join validatio
   assert.doesNotMatch(html, /mon-ap/);
   assert.doesNotMatch(html, /Monitored AP/);
   assert.doesNotMatch(html, /<h2>Role<\/h2>/);
-  assert.match(html, /class="btn sm danger mx-leave"[^>]*>Leave Mesh<\/button>/);
+  assert.match(html, /class="btn sm danger mx-leave"[^>]*><svg[^>]*>.*?<\/svg> Leave Mesh<\/button>/);
   assert.doesNotMatch(html, /Make this the (main router|Gateway)/);
   assert.doesNotMatch(html, /mx-makemain/);
   assert.doesNotMatch(html, /Join an existing mesh/);
@@ -689,7 +689,7 @@ test('U-TD0: Seamless roaming toggle shows configured state and hint when all LA
   assert.match(disabled.html, /class="mx-roam" checked/);
   assert.match(disabled.html, /No Wi-Fi network is turned on\. Roaming starts when one is\./);
   assert.match(disabled.html, /mx-open-wireless/);
-  assert.equal(disabled.navTarget, 'wireless');
+  assert.equal(disabled.navTarget, 'main-wi-fi');
   assert.equal(disabled.statusCalls, 2, 're-reads status after set_roaming');
   assert.match(disabled.hintAfterToggle, /No Wi-Fi network is turned on\./);
 

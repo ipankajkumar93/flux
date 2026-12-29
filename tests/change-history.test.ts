@@ -273,8 +273,8 @@ test('route and screen wiring: System hub tab, lazy loader, read-only guard, and
   const screenSrc = readFileSync('src/screens/ChangeHistory.svelte', 'utf8');
   const diffSrc = readFileSync('src/components/history/HistoryDiff.svelte', 'utf8');
 
-  assert.match(navSrc, /id:\s*'history',\s*label:\s*'Change History'/);
-  assert.match(shellSrc, /history:\s*\(\)\s*=>\s*import\('\.\.\/screens\/ChangeHistory\.svelte'\)/);
+  assert.match(navSrc, /id:\s*'change-history',\s*label:\s*'Change History'/);
+  assert.match(shellSrc, /'change-history':\s*\(\)\s*=>\s*import\('\.\.\/screens\/ChangeHistory\.svelte'\)/);
   assert.match(shellSrc, /const page = activePageId;\s*untrack\(\(\) => setHistoryPage\(page\)\)/);
   assert.match(screenSrc, /if \(readOnly\) return;/);
   assert.match(screenSrc, /<LuciMap/);
@@ -317,7 +317,7 @@ test('undo consequences: later changes to the same configs, risky configs, reada
   assert.deepEqual(laterChangesTouching(all, target).map((x) => x.id), ['120-0', '100-1']);
   assert.deepEqual(riskyUndoConfigs(['flux', 'network', 'wireless']), ['network', 'wireless']);
   assert.deepEqual(riskyUndoConfigs(['flux', 'sqm']), []);
-  assert.equal(historyPageLabel('wifischedule'), 'Wi-Fi Schedule');
+  assert.equal(historyPageLabel('wi-fi-schedule'), 'Wi-Fi Schedule');
   assert.equal(historyPageLabel('alerts'), 'Alerts');
   assert.equal(historyPageLabel('Some old title'), 'Some old title');
   assert.equal(historyPageLabel(''), '');

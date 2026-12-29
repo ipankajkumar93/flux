@@ -111,7 +111,7 @@ test('HW-51: the Alerts hint shows only on an access point with the probe off', 
   assert.equal(parseProbeEnabled({ monitor: { probe_enabled: '0' } }), false);
   assert.equal(parseProbeEnabled({}), false);
   const card = readFileSync('src/components/alerts/AlertEventsCard.svelte', 'utf8');
-  assert.match(card, /\{#if wanNeedsProbe\}[\s\S]*alerts\.wanNeedsProbe[\s\S]*go\('speedlog'\)/);
+  assert.match(card, /\{#if wanNeedsProbe\}[\s\S]*alerts\.wanNeedsProbe[\s\S]*go\('speed-uptime'\)/);
   assert.match(
     readFileSync('src/screens/Alerts.svelte', 'utf8'),
     /wanNeedsProbe=\{wanAlertNeedsProbe\(\$meshMembership, probeEnabled\)\}/

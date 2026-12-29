@@ -243,7 +243,7 @@
     const t = { mac: row.mac, name: row.name, ip: row.ip, kind: row.kind };
     close();
     parentalTarget.set(t);
-    go('parental');
+    go('parental-controls');
   }
 
   async function doKick() {

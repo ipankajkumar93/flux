@@ -212,7 +212,7 @@ test(`@mutate @w ${rowId('W4-DEL')} Delete SSID: section, BSS and beacon gone; m
 test(`@w ${rowId('W9')} Channel Scanner lists what the router really hears (iwinfo scan), writes nothing`, async ({ page }) => {
   test.setTimeout(300_000);
   await signIn(page, DUT);
-  await openRoute(page, 'channels');
+  await openRoute(page, 'channel-scanner');
   const table = main(page).locator('table').last();
   const peer24 = sh(PEER, "iw dev phy0-ap0 info | sed -n 's/^[[:space:]]*ssid //p'").trim();
   expect(peer24, 'the other router broadcasts on 2.4 GHz').not.toBe('');

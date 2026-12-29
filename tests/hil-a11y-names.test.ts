@@ -30,8 +30,8 @@ test('Parental schedule: each day button says whether it is on (not colour only)
 });
 
 test('Snapshots: the repeat-passphrase field has a real label (not only a placeholder)', () => {
-  const s = src('src/components/firmware/SnapshotsPanel.svelte');
-  assert.match(s, /<label class="sr-only" for="\{uid\}-pass2">\{tr\('firmware\.snapPassAgain', 'Repeat passphrase'\)\}<\/label>\s*<PasswordInput\s+id="\{uid\}-pass2"/);
+  const s = src('src/components/firmware/SnapshotDownload.svelte');
+  assert.match(s, /<label for="\{uid\}-pass2">\{tr\('firmware\.snapPassAgain', 'Repeat passphrase'\)\}<\/label>\s*<PasswordInput\s+id="\{uid\}-pass2"/);
 });
 
 test('Devices: the rename box names its text field (not only a placeholder)', () => {

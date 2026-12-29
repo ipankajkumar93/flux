@@ -19,7 +19,7 @@ export function isHandoffSid(sid: string): boolean {
   return SID_RE.test(sid) && !/^0+$/.test(sid);
 }
 
-/** Append a hand-off to a fragment (`''`, `#`, `#lan` or `#lan/dhcp`). Invalid IDs are not added. */
+/** Append a hand-off to a fragment (`''`, `#`, `#local-network` or `#local-network/active-leases`). Invalid IDs are not added. */
 export function withHandoff(hash: string, sid: string): string {
   const route = hash.replace(/^#/, '');
   if (!isHandoffSid(sid)) return route ? `#${route}` : '';

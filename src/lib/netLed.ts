@@ -1,7 +1,7 @@
 // LED Config > Internet status light. One light on the router shows whether the internet works. The router does
 // it by itself (/usr/libexec/flux/net-led.uc, service flux-netled); this finds the lights a router has, writes
 // the choice to flux.netled and reads what the light shows. The service follows the setting (config.change).
-// On by default. An Adopted AP takes on/off and style from its Gateway and only has its own choice of light.
+// On by default. An Adopted AP takes on/off, style and colours from its Gateway and only has its own choice of light.
 import { errorCode, isDenied } from './errors';
 import { execOk } from './exec';
 import { tr } from './i18n';
@@ -16,6 +16,20 @@ export type NetLedState = 'online' | 'nonet' | 'down';
 export type NetLedStyle = 'colour' | 'blink';
 export const NET_LED_STATES: readonly NetLedState[] = ['online', 'nonet', 'down'];
 
+/** A colour and the LEDs that make it together, unless the light has an LED of that very colour (OWN). */
+const COLOUR = {
+  green: ['green'],
+  yellow: ['red', 'green'],
+  red: ['red'],
+  blue: ['blue'],
+  purple: ['red', 'blue'],
+  cyan: ['green', 'blue'],
+  white: ['red', 'green', 'blue']
+} as const;
+export type NetLedColour = keyof typeof COLOUR;
+const NET_LED_COLOURS = Object.keys(COLOUR) as NetLedColour[];
+export type NetLedColours = Record<NetLedState, NetLedColour>;
+
 const HELPER = '/usr/libexec/flux/net-led.uc';
 const STATE_PATH = '/tmp/flux-netled.json';
 const NOT_FOUND = 4;
@@ -29,13 +43,12 @@ export interface StatusLight {
   /** What it is called, without the colour: 'status', 'wan', … */
   id: string;
   leds: string[];
-  /** It can show green, yellow and red. */
+  /** It can show at least green, yellow and red. */
   colour: boolean;
   /** The LED that blinks when colours are not used. */
   main: string;
-  red?: string | undefined;
-  green?: string | undefined;
-  amber?: string | undefined;
+  /** The colours it can show; empty when it has only one. */
+  can: NetLedColour[];
 }
 
 export interface NetLedSetting {
@@ -45,6 +58,8 @@ export interface NetLedSetting {
   style: NetLedStyle;
   /** The LED that names the chosen light; '' = the router picks one. */
   main: string;
+  /** Chosen by hand; a state that is missing has the colour that suits the light. */
+  colours: Partial<NetLedColours>;
 }
 
 const COLOURS = new Set([
@@ -62,6 +77,7 @@ const COLOURS = new Set([
   'lime'
 ]);
 const AMBER = ['amber', 'yellow', 'orange'];
+const OWN: Partial<Record<NetLedColour, string[]>> = { yellow: AMBER, purple: ['purple', 'violet'] };
 const MULTI = new Set(['rgb', 'multicolor']);
 /** Which LED blinks when there is a choice: the calm colours first, red last. */
 const MAIN_ORDER = ['green', 'white', 'blue', 'cyan', 'lime'];
@@ -75,6 +91,44 @@ const suits = (l: StatusLight): number => {
   return i < 0 ? 50 : i;
 };
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** The LEDs of a light that make a colour, or null (ledsFor in net-led.uc). */
+function ledsFor(leds: string[], colour: NetLedColour): string[] | null {
+  const named = (list: readonly string[]) =>
+    list.map((c) => leds.find((n) => n.split(':').includes(c))).find((n) => n !== undefined);
+  const own = named(OWN[colour] ?? [colour]);
+  if (own) return [own];
+  const parts = COLOUR[colour].map((c) => named([c])).filter((n) => n !== undefined);
+  return parts.length > 1 && parts.length === COLOUR[colour].length ? parts : null;
+}
+
+/** An LED that is yellow by itself, not red and green together: its name says which kind. */
+export const ownYellow = (l: StatusLight): string | undefined =>
+  AMBER.find((c) => l.leds.some((n) => n.split(':').includes(c)));
+
+/** The colour of each state: the chosen one, or what suits this light (stateColours in net-led.uc). */
+export function stateColours(l: StatusLight, chosen: Partial<NetLedColours> = {}): NetLedColours {
+  const pick = (s: NetLedState, auto: NetLedColour) => {
+    const c = chosen[s];
+    return c && l.can.includes(c) ? c : auto;
+  };
+  return {
+    online: pick('online', 'green'),
+    nonet: pick('nonet', ownYellow(l) || !l.can.includes('blue') ? 'yellow' : 'blue'),
+    down: pick('down', 'red')
+  };
+}
+
+/** Another colour for one state. Two states never share one: the state that had it gets the old one. */
+export function pickColour(cur: NetLedColours, state: NetLedState, colour: NetLedColour): NetLedColours {
+  const other = NET_LED_STATES.find((s) => s !== state && cur[s] === colour);
+  return { ...cur, ...(other ? { [other]: cur[state] } : {}), [state]: colour };
+}
+
+const readColours = (get: (s: NetLedState) => unknown): Partial<NetLedColours> =>
+  Object.fromEntries(
+    NET_LED_STATES.map((s) => [s, NET_LED_COLOURS.find((c) => c === get(s))]).filter(([, c]) => c !== undefined)
+  ) as Partial<NetLedColours>;
 
 /** The lights of this router, the best one first (keep equal to lightsOf in net-led.uc). `green:status`, `red:status` and `blue:status` are one light with three colours. */
 export function statusLights(hw: SysfsLedInfo[]): StatusLight[] {
@@ -92,13 +146,14 @@ export function statusLights(hw: SysfsLedInfo[]): StatusLight[] {
   for (const [id, g] of groups) {
     const name = (...colours: string[]) => colours.map((c) => g.get(c)?.sysfs).find(Boolean);
     const multi = name(...MULTI);
-    const [red, green, amber] = [name('red'), name('green'), name(...AMBER)];
     const first = [...g.values()][0]!;
     const main = multi ?? name(...MAIN_ORDER) ?? first.sysfs;
-    const colour = Boolean(multi || (red && green));
+    const colour = Boolean(multi || (name('red') && name('green')));
     const canBlink = [...g.values()].some((l) => l.sysfs === main && l.triggers.some((t) => t.value === 'timer'));
     if (!colour && !canBlink) continue;
-    lights.push({ id, leds: [...g.values()].map((l) => l.sysfs), colour, main, red, green, amber });
+    const leds = [...g.values()].map((l) => l.sysfs);
+    const can = colour ? NET_LED_COLOURS.filter((c) => multi || ledsFor(leds, c)) : [];
+    lights.push({ id, leds, colour, main, can });
   }
   const rank = (l: StatusLight) => (l.colour ? 0 : 100) + suits(l);
   return lights.sort((a, b) => rank(a) - rank(b) || byText(a.id, b.id));
@@ -124,7 +179,8 @@ const readSetting = (s: UciSection | undefined): NetLedSetting => ({
   on: s?.enabled !== '0',
   dark: s?.dark === '1',
   style: s?.style === 'blink' ? 'blink' : 'colour',
-  main: typeof s?.main === 'string' ? s.main : ''
+  main: typeof s?.main === 'string' ? s.main : '',
+  colours: readColours((c) => s?.[`colour_${c}`])
 });
 
 /** The saved choice, or null when this user may not read it (the card stays hidden). */
@@ -146,6 +202,9 @@ export interface NetLedNow {
   gateway: string;
   style: NetLedStyle;
   main: string;
+  /** What the router uses for each state, and the colours its light can really show. */
+  colours: Partial<NetLedColours>;
+  can: NetLedColour[];
 }
 
 /** What the light shows now; null while the service does not run. */
@@ -166,12 +225,16 @@ export async function readNetLedNow(): Promise<NetLedNow | null> {
     return null;
   }
   const state = NET_LED_STATES.find((s) => s === j.state) ?? 'checking';
+  const colours = (typeof j.colours === 'object' ? j.colours : null) as Record<string, unknown> | null;
+  const can = Array.isArray(j.can) ? (j.can as unknown[]) : [];
   return {
     state: j.shows === 'off' ? 'off' : state,
     works: j.shows !== '',
     gateway: typeof j.gateway === 'string' ? j.gateway : '',
     style: j.style === 'blink' ? 'blink' : 'colour',
-    main: typeof j.main === 'string' ? j.main : ''
+    main: typeof j.main === 'string' ? j.main : '',
+    colours: readColours((s) => colours?.[s]),
+    can: NET_LED_COLOURS.filter((c) => can.includes(c))
   };
 }
 
@@ -186,26 +249,33 @@ async function assertNoForeignChanges(): Promise<void> {
 /**
  * Saves the choice and waits until the router follows it. Throws when it does not.
  * `on` null: an Adopted AP, where only the light is its own choice.
+ * `colours`: chosen by hand; colours that are the light's own choice anyway are not written.
  */
 export async function saveNetLed(
   on: boolean | null,
   light: StatusLight,
   style: NetLedStyle,
+  colours: Partial<NetLedColours> = {},
   follow: { budgetMs: number; stepMs: number } = FOLLOW
 ): Promise<void> {
   await assertNoForeignChanges();
   const use: NetLedStyle = light.colour ? style : 'blink';
+  const want = stateColours(light, colours);
+  const auto = stateColours(light);
+  const chosen = light.colour && NET_LED_STATES.some((s) => want[s] !== auto[s]);
   const cur = (await getUciConfig('flux').catch(noUciIfMissing)).netled;
   const values: Record<string, string | string[]> = {
     ...(on === null ? {} : { enabled: on ? '1' : '0', style: use }),
     main: light.main,
     leds: light.leds
   };
-  for (const c of ['red', 'green', 'amber'] as const) if (light[c]) values[c] = light[c];
+  if (on !== null && chosen) for (const s of NET_LED_STATES) values[`colour_${s}`] = want[s];
+  // red, green and amber: written by Flux up to 0.4; the LED names say it.
+  const drop = ['red', 'green', 'amber', 'dark', ...(on === null ? [] : NET_LED_STATES.map((s) => `colour_${s}`))];
   try {
     if (cur) {
       await uciSet('flux', 'netled', values);
-      for (const c of ['red', 'green', 'amber', 'dark']) if (cur[c] && !values[c]) await uciDelete('flux', 'netled', c);
+      for (const c of drop) if (cur[c] && !values[c]) await uciDelete('flux', 'netled', c);
     } else {
       await uciAdd('flux', 'netled', 'netled', values);
     }
@@ -218,7 +288,10 @@ export async function saveNetLed(
     async () => {
       const now = await readNetLedNow();
       if (on === false) return now === null;
-      return now?.main === light.main && now.works && (on === null || now.style === use);
+      if (now?.main !== light.main || !now.works) return false;
+      if (on === null) return true;
+      const same = NET_LED_STATES.every((s) => now.colours[s] === want[s] || !now.can.includes(want[s]));
+      return now.style === use && (use === 'blink' || same);
     },
     follow.budgetMs,
     follow.stepMs

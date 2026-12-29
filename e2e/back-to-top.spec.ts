@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { signIn } from './helpers';
 
 test('Back to top: hidden at the top, shown after scrolling, does not cover the last card', async ({ page }) => {
-  await signIn(page, '#map');
+  await signIn(page, '#overview');
   const main = page.locator('main.main');
   const button = page.getByRole('button', { name: 'Back to top' });
   await expect(main.locator('.panel.detail')).toBeVisible();
@@ -28,7 +28,7 @@ test('Back to top: hidden at the top, shown after scrolling, does not cover the 
 });
 
 test('messages appear at the top right', async ({ page }) => {
-  await signIn(page, '#admin');
+  await signIn(page, '#administration');
   await page.getByRole('button', { name: 'Sync with browser' }).click();
   const toast = page.locator('.toast').first();
   await expect(toast).toBeVisible();

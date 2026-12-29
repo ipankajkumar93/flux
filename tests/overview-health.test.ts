@@ -88,11 +88,11 @@ test('Overview: Security and Health share one grid cell; Health shows audit coun
   assert.match(nm, /<div class="hcard-pair">[\s\S]*class="hcard hcard-half"[\s\S]*class="hcard hcard-half hcard-static"/);
   assert.match(nm, /<span class="hcard-ic tone-lime"><Icon name="i-diag" size=\{18\} \/><\/span>\s*<span class="hcard-title">Health<\/span>/, 'same icon as Diagnostics & Logs');
   for (const label of ['Scanned', 'Findings', 'Critical', 'Out-of-sync APs']) assert.ok(nm.includes(`<span>${label}</span>`), label);
-  assert.match(nm, /on:?click=\{\(\) => go\('health'\)\}/);
-  assert.match(nm, /on:?click=\{\(\) => go\('doctor'\)\}/);
+  assert.match(nm, /on:?click=\{\(\) => go\('config-health'\)\}/);
+  assert.match(nm, /on:?click=\{\(\) => go\('network-doctor'\)\}/);
   assert.match(nm, /runDoctor\(DOCTOR_CACHE_MS, \{ allowPublicIpLookup: false \}\)/, 'Overview uses the cached Doctor result, no ipify call');
   assert.doesNotMatch(nm, /runFleetConfigAudit/, 'Overview never starts its own fleet scan (Shell does)');
-  assert.match(read('src/lib/nav.ts'), /id: 'hub-diag', label: 'Diagnostics & Logs', icon: 'i-diag', tone: 'lime'/);
+  assert.match(read('src/lib/nav.ts'), /id: 'diagnostics-logs', label: 'Diagnostics & Logs', icon: 'i-diag', tone: 'lime'/);
   assert.match(read('src/screens/Doctor.svelte'), /findings = await runDoctor\(0, \{ allowPublicIpLookup \}\);/, 'Doctor page feeds the shared result');
   const css = read('src/app.css');
   assert.match(css, /\.hcard-pair\{display:grid;grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\)/);

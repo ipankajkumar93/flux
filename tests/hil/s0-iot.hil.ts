@@ -49,7 +49,7 @@ test.afterAll(() => {
 test(`@mutate @w8 ${rowId('W8')} IoT Wi-Fi: create Local-only + Keep, R2 joins and gets an IoT lease, Internet on, delete byte-exact`, async ({ page }) => {
   test.setTimeout(900_000);
   await signIn(page, DUT);
-  await openRoute(page, 'iot');
+  await openRoute(page, 'iot-wi-fi');
   await main(page).getByRole('checkbox', { name: /Allow Internet access/ }).uncheck({ force: true });
   await expect(main(page).getByRole('checkbox', { name: /Allow Main LAN → IoT/ })).toBeChecked();
   await main(page).getByRole('button', { name: 'Create IoT Wi-Fi' }).click();
@@ -110,7 +110,7 @@ test(`@mutate @w8 ${rowId('W8')} IoT Wi-Fi: create Local-only + Keep, R2 joins a
   // Policy: Internet on.
   await page.reload();
   await signIn(page, DUT);
-  await openRoute(page, 'iot');
+  await openRoute(page, 'iot-wi-fi');
   await main(page).getByRole('checkbox', { name: 'Internet access', exact: true }).check({ force: true });
   await main(page).getByRole('button', { name: 'Apply restrictions' }).click();
   await keepChanges(page, 120_000);

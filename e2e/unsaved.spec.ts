@@ -4,7 +4,7 @@ import { signIn } from './helpers';
 
 test('Back with unsaved edits asks first; Cancel stays, Discard leaves', async ({ page }) => {
   await signIn(page, '#devices');
-  await page.evaluate(() => (location.hash = 'firmware'));
+  await page.evaluate(() => (location.hash = 'firmware-backup'));
   await page.getByText('Files preserved across backups').click();
   await page.getByLabel('Extra files and folders to keep').fill('/etc/custom/e2e');
 

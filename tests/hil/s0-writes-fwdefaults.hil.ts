@@ -33,7 +33,7 @@ const hasSynFlood = (r: string) => /jump syn_flood/.test(r);
 const hasFlowtable = (r: string) => /flow add @ft/.test(r);
 
 async function hardening(page: Page) {
-  await openRoute(page, 'firewall');
+  await openRoute(page, 'firewall-offload');
   const p = page.locator('.main .panel').filter({ has: page.getByRole('heading', { name: 'Performance & Hardening' }) });
   await expect(p).toBeVisible({ timeout: 30_000 });
   return p;

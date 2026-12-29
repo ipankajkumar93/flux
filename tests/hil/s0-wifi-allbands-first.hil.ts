@@ -7,7 +7,7 @@ import { signIn, openRoute } from './lib/ui';
 test('@wl-allfirst WL-ALLFIRST Wi-Fi & Mesh: Unified Wi-Fi first and selected on a router with 2+ radios', async ({ page }) => {
   const before = sh(GW, 'uci export wireless');
   await signIn(page, GW);
-  await openRoute(page, 'wireless');
+  await openRoute(page, 'main-wi-fi');
   const strip = page.locator('.main .seg[role=tablist]').filter({ hasText: 'Unified Wi-Fi' }).first();
   await expect(strip).toBeVisible({ timeout: 60_000 });
   const tabs = await strip.locator('button').allInnerTexts();

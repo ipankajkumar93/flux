@@ -74,7 +74,7 @@
       <div class="ctl u-flex-column u-items-stretch u-gap-10 u-w-100p">
         <div class="u-flex u-items-center u-gap-10 u-flex-wrap">
           <button type="button" class="btn sm" disabled={scanning} onclick={onScan}>
-            {scanning ? tr('common.scanning', 'Scanning…') : results.length ? tr('apWirelessPanel.rescanWiFi', 'Rescan Wi-Fi') : tr('apWirelessPanel.scanWiFi', 'Scan Wi-Fi')}
+            <Icon name="i-refresh" size={14} /> {scanning ? tr('common.scanning', 'Scanning…') : results.length ? tr('apWirelessPanel.rescanWiFi', 'Rescan Wi-Fi') : tr('apWirelessPanel.scanWiFi', 'Scan Wi-Fi')}
           </button>
           {#if chosen}
             <span class="hint">{tr('apWirelessPanel.selected', 'Selected:')} <b>{chosen.ssid}</b> ({chosen.bandLabel})</span>

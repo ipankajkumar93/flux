@@ -10,6 +10,7 @@
   import { pollUntil } from '../../lib/poll';
   import { toast } from '../../lib/toast';
   import Modal from '../Modal.svelte';
+  import Icon from '../Icon.svelte';
 
   interface Props {
     ifaces: NetInterfaceStatus[];
@@ -66,10 +67,10 @@
 
 {#snippet actions(iface: NetInterfaceStatus)}
   {#if iface.up}
-    <button class="btn sm" onclick={() => void runIfaceAction(iface.name, 'restart')} disabled={busy}>{tr('lanIfacesTab.restart', 'Restart')}</button>
-    <button class="btn sm ghost" onclick={() => void runIfaceAction(iface.name, 'down')} disabled={busy}>{tr('lanIfacesTab.stop', 'Stop')}</button>
+    <button class="btn sm" onclick={() => void runIfaceAction(iface.name, 'restart')} disabled={busy}><Icon name="i-restart" size={14} /> {tr('lanIfacesTab.restart', 'Restart')}</button>
+    <button class="btn sm danger" onclick={() => void runIfaceAction(iface.name, 'down')} disabled={busy}><Icon name="i-stop" size={14} /> {tr('lanIfacesTab.stop', 'Stop')}</button>
   {:else}
-    <button class="btn sm primary" onclick={() => void runIfaceAction(iface.name, 'up')} disabled={busy}>{tr('lanIfacesTab.start', 'Start')}</button>
+    <button class="btn sm primary" onclick={() => void runIfaceAction(iface.name, 'up')} disabled={busy}><Icon name="i-play" size={14} /> {tr('lanIfacesTab.start', 'Start')}</button>
   {/if}
 {/snippet}
 

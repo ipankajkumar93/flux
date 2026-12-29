@@ -98,9 +98,79 @@ test('browser back/forward with unsaved changes, then Cancel, stays put', () => 
 test('go(): same page is a no-op; another page updates route, tab and hash', () => {
   stores.go('devices');
   assert.equal(get(stores.route), 'devices');
-  stores.go('hub-system', 'software');
+  stores.go('system-admin', 'software');
   assert.equal(get(stores.routeTab), 'software');
   assert.match(fakeLocation.hash, /software/);
+});
+
+test('goSub(): inner tabs go into the address; the page asks only when its guard covers tabs', () => {
+  stores.go('local-network');
+  stores.goSub(['active-leases']);
+  assert.equal(fakeLocation.hash.replace(/^#/, ''), 'local-network/active-leases');
+  assert.deepEqual(get(stores.subPath), ['active-leases']);
+  stores.go('local-network');
+  assert.deepEqual(get(stores.subPath), ['active-leases'], 'the page is already open: its tab stays');
+  browserNavigates('#local-network');
+  assert.deepEqual(get(stores.subPath), [], 'Back to the first tab');
+
+  let dirty = true;
+  const guard = { isDirty: () => dirty, save: () => true, discard: () => (dirty = false) };
+  let off = unsaved.registerUnsavedGuard(guard);
+  stores.goSub(['dns-local-names']);
+  assert.deepEqual(get(stores.subPath), ['dns-local-names'], 'edits that survive a tab switch do not ask');
+  off();
+  off = unsaved.registerUnsavedGuard({ ...guard, tabs: true });
+  try {
+    browserNavigates('#local-network');
+    assert.deepEqual(get(stores.subPath), ['dns-local-names'], 'Back keeps the tab with edits');
+    assert.equal(get(unsaved.unsavedPrompt).open, true);
+    unsaved.discardAndProceed();
+    assert.deepEqual(get(stores.subPath), []);
+  } finally {
+    off();
+  }
+});
+
+test('goSub(): names from the router are encoded, a hub without a tab gets its first one', () => {
+  stores.go('wi-fi-mesh');
+  stores.goSub(['a/b;c']);
+  assert.equal(fakeLocation.hash.replace(/^#/, ''), 'wi-fi-mesh/main-wi-fi/a%2Fb%3Bc');
+  browserNavigates('#local-network/%E0%A4%A');
+  assert.deepEqual(get(stores.subPath), [], 'a broken address opens the first tab');
+  browserNavigates('#wi-fi-mesh/main-wi-fi/a%2Fb%3Bc');
+  assert.deepEqual(get(stores.subPath), ['a/b;c']);
+});
+
+test('steps for Back: a correction and a search jump replace the address, a click adds a step', () => {
+  const replaced: string[] = [];
+  Object.assign(globalThis, {
+    history: {
+      state: null,
+      replaceState: (_s: unknown, _t: string, url: string) => {
+        replaced.push(url);
+        fakeLocation.hash = url;
+      }
+    }
+  });
+  try {
+    stores.go('devices');
+    stores.go('local-network');
+    stores.goSub(['interfaces']);
+    stores.goSub(['interfaces']);
+    assert.deepEqual(replaced, []);
+    stores.goSub(['ports-routes'], { replace: true });
+    stores.asOneStep(() => stores.goSub(['dns-local-names']));
+    assert.deepEqual(replaced, ['#local-network/ports-routes', '#local-network/dns-local-names']);
+    stores.goSub(['interfaces']);
+    assert.equal(replaced.length, 2, 'only the jump itself is merged');
+    browserNavigates('#guest-wi-fi');
+    assert.equal(replaced.at(-1), '#wi-fi-mesh/guest-wi-fi', 'a tab without its menu is written out');
+    browserNavigates('');
+    assert.equal(replaced.at(-1), '#overview');
+    assert.equal(get(stores.route), 'overview');
+  } finally {
+    Reflect.deleteProperty(globalThis, 'history');
+  }
 });
 
 test('bumpDeviceConfig ticks the shared refresh counter', () => {

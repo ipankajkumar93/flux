@@ -143,7 +143,7 @@
         </div>
       {/if}
       <div class="u-mt-12">
-        <button class="btn sm" type="button" onclick={() => go('speedlog')}>{tr('overviewDetail.speedUptime', 'Speed & Uptime ›')}</button>
+        <button class="btn sm" type="button" onclick={() => go('speed-uptime')}>{tr('overviewDetail.speedUptime', 'Speed & Uptime ›')}</button>
       </div>
     {:else if selClient}
       {@const ap = apInfoFor(selClient.mac)}

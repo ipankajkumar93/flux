@@ -18,7 +18,7 @@ const main = (page: Page) => page.locator('.main');
 const panel = (page: Page, title: string) => main(page).locator('.panel').filter({ has: page.getByRole('heading', { name: title }) });
 
 async function openAdmin(page: Page) {
-  await openRoute(page, 'admin');
+  await openRoute(page, 'administration');
   await expect(main(page).getByRole('button', { name: 'Save NTP' })).toBeVisible({ timeout: 30_000 });
 }
 

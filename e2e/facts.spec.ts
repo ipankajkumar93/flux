@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 import { signIn } from './helpers';
 
 test('review internet changes: rows line up and the buttons hold their words', async ({ page }) => {
-  await signIn(page, '#wan');
+  await signIn(page, '#connection-vlan');
   const main = page.locator('.main');
   await main.locator('select').first().selectOption('pppoe');
   await main

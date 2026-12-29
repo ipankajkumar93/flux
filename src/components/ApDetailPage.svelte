@@ -24,7 +24,8 @@
   import { errorText } from '../lib/errors';
   import { SystemInfo, callChecked } from '../lib/schemas';
   import { autoAuthenticateBeacons, beaconAuthStates, getBeaconClient, getBeaconAuthState } from '../lib/beaconSession';
-  import { bumpDeviceConfig, session } from '../lib/stores';
+  import { bumpDeviceConfig, session, goSub, subPath } from '../lib/stores';
+  import { pickTab } from '../lib/subTabs';
 
   
   interface Props {
@@ -47,13 +48,14 @@
     onRemoveBeacon = null
   }: Props = $props();
 
-  let tab = $state<DetailTab>('overview');
+  const TABS = Object.keys(AP_TAB_LUCI) as DetailTab[];
+  const tab = $derived(tabForMode(pickTab($subPath[1], TABS, 'overview'), beacon.mode === 'monitor'));
   /** Tab components load their own data when they open; bumping this makes the open one load again. */
   let reloadToken = $state(0);
   let modeSwitch = $state<ReturnType<typeof ApModeSwitch>>();
   /** After a switch to Adopted AP: tabs that only a Monitored AP has are gone. */
   function onAdopted() {
-    tab = tabForMode(tab, false);
+    goSub([beacon.ip, tabForMode(tab, false)], { replace: true });
   }
 
   let loadingOverview = $state(false);
@@ -132,9 +134,10 @@
   }
 
   function selectTab(next: DetailTab) {
-    if (next === tab && auth.authenticated) reloadToken++;
-    tab = next;
-    if (auth.authenticated) void loadTabData(next);
+    if (next !== tab) return goSub([beacon.ip, next]);
+    if (!auth.authenticated) return;
+    reloadToken++;
+    void loadTabData(next);
   }
 
   async function doSyncWifi() {
@@ -164,15 +167,18 @@
   let authMap = $derived($beaconAuthStates);
   let auth = $derived(authMap[beacon.ip] || getBeaconAuthState(beacon.ip));
   let isOutOfSync = $derived(Boolean(!isMonitored && gatewayProfileRev && beacon.profile_rev && beacon.profile_rev !== gatewayProfileRev));
-  // Reload when a different beacon is shown; only beacon.ip is a dependency (the rest is read untracked).
+  let lastTab: DetailTab | '' = '';
+  // Reload when a different beacon or tab is shown; the rest is read untracked.
   $effect.pre(() => {
     const ip = beacon.ip;
+    const open = tab;
     untrack(() => {
-      if (!ip || ip === lastLoadedIp) return;
+      if (!ip || (ip === lastLoadedIp && open === lastTab)) return;
+      const sameRouter = ip === lastLoadedIp;
       lastLoadedIp = ip;
-      tab = tabForMode(tab, isMonitored);
-      if (auth.authenticated) void loadTabData(tab);
-      else {
+      lastTab = open;
+      if (auth.authenticated) void loadTabData(open);
+      else if (!sameRouter) {
         board = null;
         hw = null;
         void ensureAutoAuthAndLoad();
@@ -195,17 +201,17 @@
       <div class="seg ap-tabs u-mb-16" use:tabStrip role="tablist" aria-label={tr('apDetailPage.beaconManagementTabs', 'Beacon management tabs')}>
         <button class:active={tab === 'overview'} type="button" onclick={() => selectTab('overview')}>{tr('apDetailPage.overview', 'Overview')}</button>
         <button class:active={tab === 'clients'} type="button" onclick={() => selectTab('clients')}>{tr('apDetailPage.clients', 'Clients')}</button>
-        <button class:active={tab === 'wifi'} type="button" onclick={() => selectTab('wifi')}>
+        <button class:active={tab === 'wi-fi'} type="button" onclick={() => selectTab('wi-fi')}>
           {isMonitored ? tr('common.wiFi', 'Wi-Fi') : tr('apDetailPage.radioTuning', 'Radio Tuning')}
         </button>
         {#if isMonitored}
-          <button class:active={tab === 'network'} type="button" onclick={() => selectTab('network')}>{tr('apDetailPage.lanWan', 'LAN & WAN')}</button>
+          <button class:active={tab === 'lan-wan'} type="button" onclick={() => selectTab('lan-wan')}>{tr('apDetailPage.lanWan', 'LAN & WAN')}</button>
           <button class:active={tab === 'firewall'} type="button" onclick={() => selectTab('firewall')}>{tr('apDetailPage.firewall', 'Firewall')}</button>
           <button class:active={tab === 'vpn'} type="button" onclick={() => selectTab('vpn')}>VPN</button>
         {/if}
         <button class:active={tab === 'software'} type="button" onclick={() => selectTab('software')}>{tr('apDetailPage.software', 'Software')}</button>
         <button class:active={tab === 'admin'} type="button" onclick={() => selectTab('admin')}>{tr('apDetailPage.admin', 'Admin')}</button>
-        <button class:active={tab === 'diag'} type="button" onclick={() => selectTab('diag')}>{tr('apDetailPage.logsClock', 'Logs & Clock')}</button>
+        <button class:active={tab === 'logs-clock'} type="button" onclick={() => selectTab('logs-clock')}>{tr('apDetailPage.logsClock', 'Logs & Clock')}</button>
       </div>
 
       <!-- A different beacon, or the same one after a mode switch, starts every tab fresh. -->
@@ -216,10 +222,10 @@
       {:else if tab === 'clients'}
         <ApClientsTab {client} {gatewayIp} {reloadToken} />
 
-      {:else if tab === 'wifi'}
+      {:else if tab === 'wi-fi'}
         <ApWifiTab {client} {beaconLabel} {isMonitored} {syncBackAfterMutation} {reloadToken} {syncingWifi} {doSyncWifi} />
 
-      {:else if tab === 'network' && isMonitored}
+      {:else if tab === 'lan-wan' && isMonitored}
         <ApNetworkTab {client} beaconIp={beacon.ip} {beaconLabel} {syncBackAfterMutation} onMoved={(ip) => (beacon = { ...beacon, ip })} {reloadToken} />
 
       {:else if tab === 'firewall' && isMonitored}
@@ -234,7 +240,7 @@
       {:else if tab === 'admin'}
         <ApAdminTab {client} {beacon} {beaconLabel} {syncBackAfterMutation} loginUser={auth.username || 'root'} {reloadToken} />
 
-      {:else if tab === 'diag'}
+      {:else if tab === 'logs-clock'}
         <ApDiagTab {client} {gatewayIp} {reloadToken} />
       {/if}
       {/key}

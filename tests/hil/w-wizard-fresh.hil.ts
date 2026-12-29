@@ -101,7 +101,7 @@ const next = (page: Page, name: RegExp) => main(page).getByRole('button', { name
 const wifiSwitch = (page: Page) => main(page).getByRole('checkbox', { name: 'Turn on Wi-Fi' });
 
 async function open(page: Page) {
-  await page.goto(`${UI}#wizard`);
+  await page.goto(`${UI}#setup-wizard`);
   const user = page.locator('input[autocomplete="username"]');
   if (
     await user.waitFor({ state: 'visible', timeout: 15_000 }).then(
@@ -112,7 +112,7 @@ async function open(page: Page) {
     await user.fill('root');
     await page.locator('button.auth-submit').click();
   }
-  await openRoute(page, 'wizard');
+  await openRoute(page, 'setup-wizard');
   await expect(next(page, /Next: Internet/)).toBeVisible({ timeout: 30_000 });
 }
 
@@ -258,7 +258,7 @@ test('@mutate @wzf WZ6e Wi-Fi turned off by its owner stays off; one band can be
   await expect(page.locator('.toast').filter({ hasText: /Nothing to change/ })).toBeVisible({ timeout: 60_000 });
   expect(changedConfigs(before, configSnapshot(IP)), 'left off').toEqual([]);
 
-  await openRoute(page, 'wizard');
+  await openRoute(page, 'setup-wizard');
   await next(page, /Next: Internet/).click();
   await main(page).locator('select').first().selectOption('dhcp');
   await next(page, /Next: Wi-Fi/).click();

@@ -23,7 +23,7 @@
   import { setHistoryPage } from '../lib/changeHistory';
   import Icon from './Icon.svelte';
   import { onMount, onDestroy, untrack } from 'svelte';
-  import { route, routeTab, routerReachable, httpWarnDismissed, inspectedDeviceMac, go } from '../lib/stores';
+  import { route, routeTab, routerReachable, httpWarnDismissed, inspectedDeviceMac, go, subPath } from '../lib/stores';
   import { hasUnsavedChanges } from '../lib/unsaved';
   import { titles, HUBS, pageVisual } from '../lib/nav';
   import { plugins, loadPlugins } from '../lib/plugins';
@@ -152,48 +152,48 @@
   // consolidated hubs AND legacy direct #hash routes.
   const loaders: Record<string, ScreenLoader> = {
     devices: () => import('../screens/Devices.svelte'),
-    traffic: () => import('../screens/TrafficMonitor.svelte'),
-    speedlog: () => import('../screens/SpeedUptime.svelte'),
-    usage: () => import('../screens/UsageHistory.svelte'),
-    log: () => import('../screens/SystemLog.svelte'),
-    wireless: () => import('../screens/Wireless.svelte'),
-    wifischedule: () => import('../screens/WifiSchedule.svelte'),
-    guest: () => import('../screens/GuestNetwork.svelte'),
-    iot: () => import('../screens/IotNetwork.svelte'),
-    channels: () => import('../screens/ChannelScanner.svelte'),
-    firewall: () => import('../screens/Firewall.svelte'),
-    accessmap: () => import('../screens/AccessMap.svelte'),
+    'live-monitor': () => import('../screens/TrafficMonitor.svelte'),
+    'speed-uptime': () => import('../screens/SpeedUptime.svelte'),
+    'usage-history': () => import('../screens/UsageHistory.svelte'),
+    'system-log': () => import('../screens/SystemLog.svelte'),
+    'main-wi-fi': () => import('../screens/Wireless.svelte'),
+    'wi-fi-schedule': () => import('../screens/WifiSchedule.svelte'),
+    'guest-wi-fi': () => import('../screens/GuestNetwork.svelte'),
+    'iot-wi-fi': () => import('../screens/IotNetwork.svelte'),
+    'channel-scanner': () => import('../screens/ChannelScanner.svelte'),
+    'firewall-offload': () => import('../screens/Firewall.svelte'),
+    'access-map': () => import('../screens/AccessMap.svelte'),
     dmz: () => import('../screens/Dmz.svelte'),
-    portfwd: () => import('../screens/PortForwarding.svelte'),
-    parental: () => import('../screens/ParentalControls.svelte'),
-    extend: () => import('../screens/ExtendWifi.svelte'),
-    apmode: () => import('../screens/AccessPoint.svelte'),
-    mesh: () => import('../screens/Mesh.svelte'),
+    'port-forwarding': () => import('../screens/PortForwarding.svelte'),
+    'parental-controls': () => import('../screens/ParentalControls.svelte'),
+    'extend-wi-fi': () => import('../screens/ExtendWifi.svelte'),
+    'operation-mode': () => import('../screens/AccessPoint.svelte'),
+    'mesh-wi-fi': () => import('../screens/Mesh.svelte'),
     beacons: () => import('../screens/Beacons.svelte'),
-    aiprotect: () => import('../screens/NetworkProtection.svelte'),
-    vpn: () => import('../screens/Vpn.svelte'),
+    'protection-adblock': () => import('../screens/NetworkProtection.svelte'),
+    'wireguard-openvpn': () => import('../screens/Vpn.svelte'),
     tailscale: () => import('../screens/Tailscale.svelte'),
-    wan: () => import('../screens/Wan.svelte'),
-    ddns: () => import('../screens/Ddns.svelte'),
-    qos: () => import('../screens/Qos.svelte'),
-    steering: () => import('../screens/Steering.svelte'),
-    dualwan: () => import('../screens/DualWan.svelte'),
+    'connection-vlan': () => import('../screens/Wan.svelte'),
+    'dynamic-dns': () => import('../screens/Ddns.svelte'),
+    sqm: () => import('../screens/Qos.svelte'),
+    'packet-steering': () => import('../screens/Steering.svelte'),
+    'dual-wan': () => import('../screens/DualWan.svelte'),
     upnp: () => import('../screens/Upnp.svelte'),
-    usb: () => import('../screens/UsbApps.svelte'),
-    services: () => import('../screens/Services.svelte'),
-    firmware: () => import('../screens/Firmware.svelte'),
-    lan: () => import('../screens/Lan.svelte'),
-    segments: () => import('../screens/Segments.svelte'),
+    'usb-storage': () => import('../screens/UsbApps.svelte'),
+    'services-tasks': () => import('../screens/Services.svelte'),
+    'firmware-backup': () => import('../screens/Firmware.svelte'),
+    'local-network': () => import('../screens/Lan.svelte'),
+    'network-segments': () => import('../screens/Segments.svelte'),
     ipv6: () => import('../screens/Ipv6.svelte'),
-    admin: () => import('../screens/Administration.svelte'),
+    administration: () => import('../screens/Administration.svelte'),
     alerts: () => import('../screens/Alerts.svelte'),
-    history: () => import('../screens/ChangeHistory.svelte'),
-    leds: () => import('../screens/Leds.svelte'),
+    'change-history': () => import('../screens/ChangeHistory.svelte'),
+    'led-config': () => import('../screens/Leds.svelte'),
     software: () => import('../screens/Software.svelte'),
-    doctor: () => import('../screens/Doctor.svelte'),
-    health: () => import('../screens/ConfigHealth.svelte'),
-    diag: () => import('../screens/Diagnostics.svelte'),
-    wizard: () => import('../screens/SetupWizard.svelte')
+    'network-doctor': () => import('../screens/Doctor.svelte'),
+    'config-health': () => import('../screens/ConfigHealth.svelte'),
+    diagnostics: () => import('../screens/Diagnostics.svelte'),
+    'setup-wizard': () => import('../screens/SetupWizard.svelte')
   };
 
   function closeDrawerOn(_route: unknown, _tab: unknown) {
@@ -209,7 +209,7 @@
   });
   // Close the phone nav drawer and Device Inspector sidebar whenever the route or hub tab changes (back button, card links, palette).
   $effect.pre(() => {
-    const [r, tab] = [$route, $routeTab];
+    const [r, tab] = [$route, [$routeTab, $subPath]];
     untrack(() => closeDrawerOn(r, tab));
   });
   let isHub = $derived($route in HUBS);
@@ -256,7 +256,7 @@
     {#if plainHttp && !$httpWarnDismissed}
       <Notice role="status">
         {tr('shell.connectedOverUnencryptedHttp', 'Connected over unencrypted HTTP.')}
-        <button class="link-btn" type="button" onclick={() => go('admin')}>{tr('shell.enableHttpsInAdministration', 'Enable HTTPS in Administration ›')}</button>
+        <button class="link-btn" type="button" onclick={() => go('administration')}>{tr('shell.enableHttpsInAdministration', 'Enable HTTPS in Administration ›')}</button>
         {#snippet action()}
           <button class="toast-x" type="button" onclick={() => httpWarnDismissed.set(true)} aria-label={tr('shell.dismissHttpWarning', 'Dismiss HTTP warning')}>
             <Icon name="i-x" size={14} />
@@ -267,7 +267,7 @@
 
     {#key $route}
       <div class="page-enter">
-        {#if $route === 'map'}
+        {#if $route === 'overview'}
           <NetworkMap />
         {:else if isHub}
           <Hub hubId={$route} {loaders} />

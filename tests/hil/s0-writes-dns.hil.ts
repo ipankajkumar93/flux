@@ -20,7 +20,7 @@ const lookup = (name: string) =>
   (trySh(PEER, `nslookup ${name} ${DUT} 2>/dev/null | sed -n '/^Name:/,$p' | sed -n 's/^Address[^:]*: *//p'`) ?? '').trim();
 
 async function openDns(page: Page) {
-  await openRoute(page, 'lan');
+  await openRoute(page, 'local-network');
   await pickTab(page, 'DNS & Local Names').click();
   await expect(page.locator('.main').getByRole('button', { name: 'Save DNS' })).toBeVisible({ timeout: 20_000 });
   // The daemon toggles sit in "Advanced DNS & DHCP daemon options" (closed by default).

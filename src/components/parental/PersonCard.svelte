@@ -11,6 +11,7 @@
     type PauseMode,
     type Person
   } from '../../lib/people';
+  import Icon from '../Icon.svelte';
 
   interface Props {
     person: Person;
@@ -102,9 +103,11 @@
           </button>
         {/if}
         <button class="btn sm" type="button" onclick={onEdit} disabled={busy}>
+          <Icon name="i-edit" size={14} />
           {tr('common.edit', 'Edit')}
         </button>
         <button class="btn sm danger" type="button" onclick={onRemove} disabled={busy}>
+          <Icon name="i-trash" size={14} />
           {tr('common.remove', 'Remove')}
         </button>
       </div>

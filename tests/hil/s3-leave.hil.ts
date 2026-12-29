@@ -14,7 +14,7 @@ test('@mutate @s3 S3-AP Leave from the AP itself (Mesh Wi-Fi > Leave Mesh, reset
   const want = packages(readFileSync(PRE_ADOPT, 'utf8'));
   const ap0 = uciFlat(AP);
   await signIn(page, AP);
-  await openRoute(page, 'mesh');
+  await openRoute(page, 'mesh-wi-fi');
   await page.locator('.main').getByRole('button', { name: 'Leave Mesh' }).click();
   const dlg = page.getByRole('dialog', { name: 'Leave the network?' });
   await dlg.getByRole('checkbox', { name: /pre-Adopt backup/ }).check({ force: true });

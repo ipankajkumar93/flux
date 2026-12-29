@@ -9,7 +9,7 @@ test('@dbg-vpn-nowg probe', async ({ page }) => {
   const net0 = sh(GW, 'uci export network'); const fw0 = sh(GW, 'uci export firewall');
   try {
     await signIn(page, GW);
-    await openRoute(page, 'vpn');
+    await openRoute(page, 'wireguard-openvpn');
     const m = page.locator('.main');
     console.log('screen text:', (await m.innerText()).replace(/\s+/g, ' ').slice(0, 900));
     await m.getByRole('button', { name: 'Create WireGuard server' }).click();

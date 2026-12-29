@@ -4,7 +4,7 @@
   import { onMount, onDestroy } from 'svelte';
   import Icon from './Icon.svelte';
   import NotificationsPanel from './topbar/NotificationsPanel.svelte';
-  import { theme, toggleTheme, paletteOpen, session, rebootingState, go, pendingHealthTargetIp, route, routeTab } from '../lib/stores';
+  import { theme, toggleTheme, paletteOpen, session, rebootingState, go, pendingHealthTargetIp, route, routeTab, subPath } from '../lib/stores';
   import { fleetAuditState, runFleetConfigAudit } from '../lib/audit';
   import { meshSyncState } from '../lib/meshSync';
   import { pendingUpdateSummary, refreshFleetUpdateChecks } from '../lib/update';
@@ -48,6 +48,7 @@
   $effect(() => {
     void $route;
     void $routeTab;
+    void $subPath;
     notifOpen = false;
   });
 
@@ -115,12 +116,12 @@
   function openConfigHealth(targetIp?: string) {
     notifOpen = false;
     if (targetIp) pendingHealthTargetIp.set(targetIp);
-    go('hub-diag', 'health');
+    go('diagnostics-logs', 'config-health');
   }
 
   function openSoftwareUpdates() {
     notifOpen = false;
-    go('hub-system', 'software');
+    go('system-admin', 'software');
   }
 
   function doLogout() {

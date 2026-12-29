@@ -10,6 +10,7 @@
   import { session } from '../../lib/stores';
   import type { UbusClient } from '../../lib/ubus';
   import Notice from '../Notice.svelte';
+  import Icon from '../Icon.svelte';
 
   interface Props {
     client: () => UbusClient;
@@ -121,6 +122,7 @@
           {/if}
         </Notice>
         <button class="btn primary" type="button" onclick={doBeaconCheckUpdate} disabled={updChecking}>
+          <Icon name="i-refresh" size={14} />
           {updChecking ? tr('common.checking', 'Checking…') : tr('common.checkForUpdates', 'Check for updates')}
         </button>
       </div>
@@ -128,6 +130,7 @@
       <div class="u-flex u-items-center u-gap-14 u-flex-wrap">
         <Notice class="u-m-0 u-flex-1 u-min-w-220">{tr('apSelfUpdate.theFluxPackageFeedIs', 'The Flux package feed is not configured on this beacon yet.')}</Notice>
         <button class="btn" type="button" onclick={doBeaconCheckUpdate} disabled={updChecking}>
+          <Icon name="i-refresh" size={14} />
           {updChecking ? tr('common.checking', 'Checking…') : tr('common.checkForUpdates', 'Check for updates')}
         </button>
       </div>
@@ -160,6 +163,7 @@
           </div>
         </div>
         <button class="btn primary" type="button" onclick={doBeaconCheckUpdate} disabled={updChecking}>
+          <Icon name="i-refresh" size={14} />
           {updChecking ? tr('common.checking', 'Checking…') : tr('common.checkForUpdates', 'Check for updates')}
         </button>
       </div>

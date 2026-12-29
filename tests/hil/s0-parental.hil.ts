@@ -40,7 +40,7 @@ async function done(page: Page, text: string) {
 test('@mutate @p1 P1 Parental: pause, block, overnight schedule, upload limit → fw4/flux + nft; all removed byte-exact', async ({ page }) => {
   test.setTimeout(900_000);
   await signIn(page, GW);
-  await openRoute(page, 'parental');
+  await openRoute(page, 'parental-controls');
   NAME ||= (await main(page).locator('.devrow2').filter({ hasText: laptopIp() }).locator('b').first().innerText()).trim();
   await main(page).getByRole('button', { name: new RegExp(`^${NAME} `) }).first().click();
   const btn = (n: string) => main(page).getByRole('button', { name: n, exact: true });

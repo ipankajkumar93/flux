@@ -35,7 +35,7 @@ test('@mutate @ls1 LS1 Active Leases: search + Make static → dhcp host + dnsma
   expect(await waitFor(() => !!(ip = leaseIp()), 90_000, 3000), 'the client has a lease from R1').toBe(true);
 
   await signIn(page, GW);
-  await openRoute(page, 'lan');
+  await openRoute(page, 'local-network');
   await main(page).getByRole('tab', { name: /^Active Leases \(\d+\)$/ }).or(main(page).getByRole('button', { name: /^Active Leases \(\d+\)$/ })).first().click();
   const search = main(page).getByRole('searchbox', { name: 'Search DHCP leases' }).or(main(page).getByLabel('Search DHCP leases')).first();
   const rows = main(page).locator('.tbl-desktop tbody tr, table tbody tr').filter({ has: page.getByRole('button', { name: 'Make static' }) });
@@ -73,7 +73,7 @@ test(`@ls1 ${rowId('LS1')} AP Active Leases: rows = R2's lease file, Search filt
   const leases = (trySh(DUT, 'cat /tmp/dhcp.leases') ?? '').split('\n').map((l) => l.trim().split(/\s+/)).filter((f) => f.length >= 3 && /^[0-9a-f:]{17}$/i.test(f[1]!));
   test.skip(!leases.length, 'R2 holds no lease, so the page has no lease table to search');
   await signIn(page, DUT);
-  await openRoute(page, 'lan');
+  await openRoute(page, 'local-network');
   await main(page).getByRole('tab', { name: /^Active Leases \(\d+\)$/ }).or(main(page).getByRole('button', { name: /^Active Leases \(\d+\)$/ })).first().click();
   const search = main(page).getByRole('searchbox', { name: 'Search DHCP leases' }).or(main(page).getByLabel('Search DHCP leases')).first();
   const rows = main(page).locator('.tbl-desktop tbody tr, table tbody tr').filter({ hasText: /\d+\.\d+\.\d+\.\d+/ });

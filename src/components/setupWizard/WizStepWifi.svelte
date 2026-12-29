@@ -72,7 +72,7 @@
 {:else if mode === 'off'}
   <div class="u-m-8-0-0">
     <p class="u-m-0-0-8">{tr('wizStepWifi.wiFiIsOff', 'Wi-Fi is off on this router. The wizard leaves it off and keeps its settings as they are.')}</p>
-    <button type="button" class="btn sm" onclick={() => go('wireless')}>{tr('wizStepWifi.openMainWiFi', 'Open Main Wi-Fi')}</button>
+    <button type="button" class="btn sm" onclick={() => go('main-wi-fi')}>{tr('wizStepWifi.openMainWiFi', 'Open Main Wi-Fi')}</button>
   </div>
 {:else if !radios.length}
   <p class="hint">{tr('wizStepWifi.noWiFiRadiosDetected', 'No Wi-Fi radios detected on this router.')}</p>

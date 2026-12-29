@@ -38,7 +38,7 @@ test(`@mutate @nd1 ${rowId('ND1')} Network Doctor Re-run: double NAT, a logged e
   const gw = s.route?.find((r) => r.target === '0.0.0.0')?.nexthop ?? '';
   expect(ip && gw, 'uplink address and gateway').toBeTruthy();
   await signIn(page, GW);
-  await openRoute(page, 'doctor');
+  await openRoute(page, 'network-doctor');
   await rerun(page);
   await expect(finding(page, 'Internet connection is up.')).toBeVisible();
   const nat = finding(page, 'This router is behind another router (double NAT).');
@@ -71,7 +71,7 @@ test(`@nd1 ${rowId('ND1')} AP Network Doctor Re-run: internet through the LAN fr
   const up = uplinkOf(DUT);
   expect(up, 'R2 routes via R1 on its LAN').toMatchObject({ iface: 'lan', nexthop: GW });
   await signIn(page, DUT);
-  await openRoute(page, 'doctor');
+  await openRoute(page, 'network-doctor');
   await rerun(page);
   await expect(finding(page, `Internet comes through the LAN from ${GW} (access point).`)).toBeVisible();
   await expect(finding(page, 'This router is behind another router (double NAT).'), 'an AP does no NAT').toHaveCount(0);

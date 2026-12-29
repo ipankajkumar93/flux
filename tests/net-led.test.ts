@@ -8,8 +8,10 @@ import {
   autoLight,
   lightLabel,
   loadNetLed,
+  pickColour,
   readNetLedNow,
   saveNetLed,
+  stateColours,
   statusLights,
   tellAccessPoints,
   testNetLed,
@@ -54,6 +56,16 @@ test('LED names become lights, and the free one that suits is picked: the same c
 
 const LIGHT: StatusLight = statusLights(hw('blue:status', 'green:status', 'red:status'))[0]!;
 
+/** What net-led.uc writes about colours. */
+const shownColours = (s: Record<string, unknown>) => ({
+  can: LIGHT.can,
+  colours: {
+    online: s.colour_online ?? 'green',
+    nonet: s.colour_nonet ?? 'blue',
+    down: s.colour_down ?? 'red'
+  }
+});
+
 /** A router whose service follows flux.netled, unless `deaf`. */
 function lab(flux: Record<string, object> = {}, deaf = false): MockRouter {
   const router = createMockRouter({ uci: { flux, system: {} } });
@@ -62,7 +74,9 @@ function lab(flux: Record<string, object> = {}, deaf = false): MockRouter {
     if (p.path !== STATE) return plain ? plain(p, ctx) : ubusError(4);
     const s = router.uci.flux?.netled;
     if (deaf || s?.enabled === '0') return ubusError(4);
-    return { data: JSON.stringify({ state: 'nonet', shows: s.style, style: s.style, main: s.main }) };
+    return {
+      data: JSON.stringify({ state: 'nonet', shows: s.style, style: s.style, main: s.main, ...shownColours(s) })
+    };
   };
   setSession('a'.repeat(32));
   return router;
@@ -71,15 +85,15 @@ function lab(flux: Record<string, object> = {}, deaf = false): MockRouter {
 test('on by default; on writes the light, off keeps the choice', async () => {
   const router = lab();
   try {
-    assert.deepEqual(await loadNetLed(), { on: true, dark: false, style: 'colour', main: '' });
-    await saveNetLed(true, LIGHT, 'colour', FAST);
+    assert.deepEqual(await loadNetLed(), { on: true, dark: false, style: 'colour', main: '', colours: {} });
+    await saveNetLed(true, LIGHT, 'colour', {}, FAST);
     const s = router.uci.flux!.netled!;
     assert.deepEqual(
-      [s.enabled, s.style, s.main, s.red, s.green, s.leds],
-      ['1', 'colour', 'green:status', 'red:status', 'green:status', ['blue:status', 'green:status', 'red:status']]
+      [s.enabled, s.style, s.main, s.leds, s.colour_nonet],
+      ['1', 'colour', 'green:status', ['blue:status', 'green:status', 'red:status'], undefined]
     );
     assert.equal((await readNetLedNow())?.state, 'nonet');
-    await saveNetLed(false, LIGHT, 'colour', FAST);
+    await saveNetLed(false, LIGHT, 'colour', {}, FAST);
     assert.equal(router.uci.flux!.netled!.enabled, '0');
     assert.equal((await loadNetLed())?.main, 'green:status');
     assert.equal(await readNetLedNow(), null);
@@ -88,16 +102,51 @@ test('on by default; on writes the light, off keeps the choice', async () => {
   }
 });
 
+test('no internet: a real yellow LED, else blue, else red and green together', () => {
+  const nonet = (...names: string[]) => stateColours(statusLights(hw(...names))[0]!).nonet;
+  assert.equal(nonet('red:a', 'green:a', 'blue:a', 'amber:a'), 'yellow');
+  assert.equal(nonet('red:a', 'green:a', 'blue:a'), 'blue');
+  assert.equal(nonet('red:a', 'green:a'), 'yellow');
+  assert.equal(nonet('rgb:a'), 'blue');
+  assert.deepEqual(statusLights(hw('red:a', 'green:a'))[0]!.can, ['green', 'yellow', 'red']);
+  assert.deepEqual(statusLights(hw('red:a', 'green:a', 'white:a'))[0]!.can, ['green', 'yellow', 'red', 'white']);
+  assert.equal(
+    stateColours(statusLights(hw('red:a', 'green:a'))[0]!, { down: 'purple' }).down,
+    'red',
+    'not possible here'
+  );
+});
+
+test('two states never share a colour: they swap', () => {
+  const start = stateColours(LIGHT);
+  assert.deepEqual(pickColour(start, 'nonet', 'red'), { online: 'green', nonet: 'red', down: 'blue' });
+  assert.deepEqual(pickColour(start, 'nonet', 'cyan'), { online: 'green', nonet: 'cyan', down: 'red' });
+});
+
+test('chosen colours are saved and read back; the normal ones are not written; an unknown one is ignored', async () => {
+  const router = lab({ netled: { '.type': 'netled', red: 'red:status', amber: 'x:status' } });
+  try {
+    await saveNetLed(true, LIGHT, 'colour', { online: 'blue', nonet: 'purple', down: 'red' }, FAST);
+    assert.deepEqual((await loadNetLed())?.colours, { online: 'blue', nonet: 'purple', down: 'red' });
+    const s = router.uci.flux!.netled!;
+    assert.deepEqual([s.red, s.amber], [undefined, undefined], 'options of older versions are gone');
+    s.colour_online = '<b>';
+    assert.deepEqual((await loadNetLed())?.colours, { nonet: 'purple', down: 'red' });
+    await saveNetLed(true, LIGHT, 'colour', stateColours(LIGHT), FAST);
+    assert.deepEqual((await loadNetLed())?.colours, {});
+  } finally {
+    router.restore();
+  }
+});
+
 test('changing to a light without colours drops the old colours and blinks', async () => {
   const router = lab();
   try {
-    await saveNetLed(true, LIGHT, 'colour', FAST);
-    await saveNetLed(true, statusLights(hw('white:power'))[0]!, 'colour', FAST);
+    await saveNetLed(true, LIGHT, 'colour', { nonet: 'purple' }, FAST);
+    assert.equal(router.uci.flux!.netled!.colour_nonet, 'purple');
+    await saveNetLed(true, statusLights(hw('white:power'))[0]!, 'colour', {}, FAST);
     const s = router.uci.flux!.netled!;
-    assert.deepEqual(
-      [s.style, s.main, s.red, s.green, s.leds],
-      ['blink', 'white:power', undefined, undefined, ['white:power']]
-    );
+    assert.deepEqual([s.style, s.main, s.colour_nonet, s.leds], ['blink', 'white:power', undefined, ['white:power']]);
   } finally {
     router.restore();
   }
@@ -106,7 +155,7 @@ test('changing to a light without colours drops the old colours and blinks', asy
 test('a router that does not follow is an error, not a success', async () => {
   const router = lab({}, true);
   try {
-    await assert.rejects(saveNetLed(true, LIGHT, 'colour', FAST), /did not respond/);
+    await assert.rejects(saveNetLed(true, LIGHT, 'colour', {}, FAST), /did not respond/);
   } finally {
     router.restore();
   }
@@ -116,11 +165,11 @@ test("someone else's pending changes stop it; a failed write leaves nothing behi
   const router = lab();
   try {
     router.handlers['uci.changes'] = () => ({ changes: { flux: [['set', 'monitor', 'x', '1']] } });
-    await assert.rejects(saveNetLed(true, LIGHT, 'colour', FAST), /Pending LuCI changes/);
+    await assert.rejects(saveNetLed(true, LIGHT, 'colour', {}, FAST), /Pending LuCI changes/);
     assert.equal(router.uci.flux?.netled, undefined);
     delete router.handlers['uci.changes'];
     router.handlers['uci.apply'] = () => ubusError(9);
-    await assert.rejects(saveNetLed(true, LIGHT, 'colour', FAST));
+    await assert.rejects(saveNetLed(true, LIGHT, 'colour', {}, FAST));
     assert.ok(router.calls.some((c) => c.object === 'uci' && c.method === 'revert' && c.params.config === 'flux'));
   } finally {
     router.restore();
@@ -181,7 +230,7 @@ test('on an Adopted AP only the light is saved; on/off and style stay the Gatewa
         gateway: '192.168.1.1'
       })
     });
-    await saveNetLed(null, LIGHT, 'colour', FAST);
+    await saveNetLed(null, LIGHT, 'colour', {}, FAST);
     const s = router.uci.flux!.netled!;
     assert.deepEqual([s.enabled, s.style, s.main], ['0', 'blink', 'green:status']);
     const now = await readNetLedNow();

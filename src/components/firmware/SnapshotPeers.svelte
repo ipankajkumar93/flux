@@ -23,6 +23,7 @@
   } from '../../lib/snapshotCopies';
   import { signInToAp } from '../../lib/apSignIn';
   import ApSignInNote from '../ApSignInNote.svelte';
+  import SnapshotSource from './SnapshotSource.svelte';
 
   interface Props {
     readOnly: boolean;
@@ -105,8 +106,13 @@
   }
 </script>
 
-<section class="sc-sec" aria-labelledby="{uid}-h">
-  <div class="sc-h"><h3 id="{uid}-h">{tr('firmware.peerTitle', 'Copies on other routers')}</h3></div>
+<SnapshotSource
+  icon="i-beacon"
+  title={tr('firmware.peerTitle', 'Copies on other routers')}
+  status={adopted.length > 0
+    ? tr('firmware.peerStatusMesh', 'Adopted access points keep the latest one')
+    : tr('firmware.peerStatus', 'Kept by another Flux router in your mesh')}
+>
   {#if adopted.length > 0 && !readOnly}
     <p class="hint">
       {tr(
@@ -198,7 +204,7 @@
       {/if}
     {/if}
   {/if}
-</section>
+</SnapshotSource>
 
 <style>
   /* The longest name sets the first column, so every state starts at the same place. */

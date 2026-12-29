@@ -7,6 +7,7 @@
   import Help from '../Help.svelte';
   import LedDeviceSelect from '../LedDeviceSelect.svelte';
   import LedModeDropdown from './LedModeDropdown.svelte';
+  import Icon from '../Icon.svelte';
 
   interface Props {
     led: LedCfg;
@@ -43,7 +44,11 @@
     <h2>{led.name || led.sysfs || led.id}</h2>
     <div class="u-flex u-items-center u-gap-6 u-ml-auto u-flex-wrap">
       <span class="statechip {led.trigger === 'none' && !led.defaultOn ? 'st-sched' : 'st-ok'}">
-        {led.trigger === 'none' ? (led.defaultOn ? tr('ledCard.alwaysOn', 'Always On') : tr('common.off', 'Off')) : led.trigger}
+        {led.trigger === 'none'
+          ? led.defaultOn
+            ? tr('ledCard.alwaysOn', 'Always On')
+            : tr('common.off', 'Off')
+          : led.trigger}
       </span>
       {#if led.sysfs}<span class="sub mono">{led.sysfs}</span>{/if}
     </div>
@@ -51,7 +56,10 @@
   <div class="panel-b">
     {#if taken}
       <p class="hint u-m-0-0-8">
-        {tr('ledCard.taken', 'Paused: the internet status light uses this LED. The rule comes back when you turn that off.')}
+        {tr(
+          'ledCard.taken',
+          'Paused: the internet status light uses this LED. The rule comes back when you turn that off.'
+        )}
       </p>
     {/if}
     <div class="form-row">
@@ -60,7 +68,11 @@
     </div>
 
     <div class="form-row">
-      <div class="lbl">{tr('ledCard.ledName', 'LED Name')}<Help text={tr('ledCard.physicalLedUnderSysClass', 'Physical LED under /sys/class/leds/.')} /></div>
+      <div class="lbl">
+        {tr('ledCard.ledName', 'LED Name')}<Help
+          text={tr('ledCard.physicalLedUnderSysClass', 'Physical LED under /sys/class/leds/.')}
+        />
+      </div>
       <div class="ctl">
         {#if sysfsChoices.length}
           <select
@@ -105,7 +117,12 @@
     {#if led.trigger === 'netdev'}
       <div class="form-row">
         <div class="lbl">
-          {tr('ledCard.interval', 'Interval')}<Help text={tr('ledCard.ledFlashDurationInMilliseconds', 'LED flash duration in milliseconds (optional, LuCI default is 50 ms).')} />
+          {tr('ledCard.interval', 'Interval')}<Help
+            text={tr(
+              'ledCard.ledFlashDurationInMilliseconds',
+              'LED flash duration in milliseconds (optional, LuCI default is 50 ms).'
+            )}
+          />
         </div>
         <div class="ctl">
           <input
@@ -175,7 +192,10 @@
 
     {#if !$session.readOnly}
       <div class="form-actions u-justify-space-between">
-        <button class="btn sm danger" type="button" onclick={onDelete} disabled={busy}>{tr('common.delete', 'Delete')}</button>
+        <button class="btn sm danger" type="button" onclick={onDelete} disabled={busy}>
+          <Icon name="i-trash" size={14} />
+          {tr('common.delete', 'Delete')}
+        </button>
         <button class="btn sm primary" type="button" onclick={onSave} disabled={busy || !rowDirty}>
           {rowDirty ? tr('ledCard.saveChanges', 'Save changes') : tr('ledCard.saved', 'Saved')}
         </button>

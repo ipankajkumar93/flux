@@ -14,7 +14,8 @@
   import { loadIot, type IotSnapshot } from '../../lib/iot';
   import { toast } from '../../lib/toast';
   import { errorText } from '../../lib/errors';
-  import { session } from '../../lib/stores';
+  import { session, goSub, subPath } from '../../lib/stores';
+  import { bandSlugs, pickTab, ssidIndex, ssidPart } from '../../lib/subTabs';
   import { loadWireless, loadCountryList, type WifiRadio } from '../../lib/wireless';
   import type { UbusClient } from '../../lib/ubus';
   import Notice from '../Notice.svelte';
@@ -42,12 +43,21 @@
 
   let countries: { code: string; name: string }[] = $state([]);
 
-  let selectedRadio = $state(0);
-  let selectedSsid = $state(0);
-  let mainBandMode = $state<number | 'all'>(0);
-  /** Set once the user picks a band tab; until then a Monitored AP with 2+ radios opens on Unified Wi-Fi. */
-  let bandPicked = false;
-  let wifiSubTab = $state<'main' | 'guest' | 'iot'>('main');
+  // Address: #beacons/<router>/wi-fi/<main-wi-fi|guest-wi-fi|iot-wi-fi>/<band>/<ssid>. Without a band, a Monitored AP with 2+ radios
+  // opens on Unified Wi-Fi.
+  const wifiSubTab = $derived(isMonitored ? pickTab($subPath[2], ['main-wi-fi', 'guest-wi-fi', 'iot-wi-fi']) : 'main-wi-fi');
+  const slugs = $derived(bandSlugs(radios.map((r) => r.bandLabel)));
+  const mainBandMode = $derived.by((): number | 'all' => {
+    const i = slugs.indexOf($subPath[3] ?? '');
+    return i >= 0 ? i : isMonitored && radios.length > 1 ? 'all' : 0;
+  });
+  const selectedRadio = $derived(mainBandMode === 'all' ? 0 : mainBandMode);
+  const selectedSsid = $derived(ssidIndex($subPath[4], radios[selectedRadio]?.ssids.length ?? 0));
+  const openWifi = (...parts: string[]) => goSub([...$subPath.slice(0, 2), ...parts]);
+  $effect(() => {
+    void mainBandMode;
+    showAddPerBand = false;
+  });
   let loadingWifi = $state(false);
   let savingWifi = $state(false);
   let guestState = $state<GuestState | null>(null);
@@ -68,23 +78,10 @@
       netRanges = ranges;
       radios = loaded;
       radioOrigs = loaded.map((r) => JSON.stringify(r));
-      selectedRadio = Math.min(selectedRadio, Math.max(0, loaded.length - 1));
-      selectedSsid = 0;
-      if (!isMonitored || loaded.length < 2) {
-        mainBandMode = selectedRadio;
-      } else if (!bandPicked) {
-        mainBandMode = 'all';
-      } else if (mainBandMode !== 'all') {
-        mainBandMode = selectedRadio;
-      }
       if (loaded[0]?.id) {
         countries = await loadCountryList(loaded[0].id, c).catch(() => []);
       }
-      if (!isMonitored) {
-        wifiSubTab = 'main';
-      } else {
-        await Promise.all([loadGuestTab(), loadIotTab()]);
-      }
+      if (isMonitored) await Promise.all([loadGuestTab(), loadIotTab()]);
     } catch (e) {
       toast(errorText(e, tr('apWifiTab.couldNotLoadBeaconWi', 'Could not load beacon Wi-Fi')), 'error');
     } finally {
@@ -120,8 +117,8 @@
   }
 
   function refreshActiveWifiSubTab() {
-    if (!isMonitored || wifiSubTab === 'main') void loadWifiTab();
-    else if (wifiSubTab === 'guest') void loadGuestTab();
+    if (!isMonitored || wifiSubTab === 'main-wi-fi') void loadWifiTab();
+    else if (wifiSubTab === 'guest-wi-fi') void loadGuestTab();
     else void loadIotTab();
   }
 
@@ -153,14 +150,14 @@
 {:else}
   <div class="u-flex u-items-center u-justify-space-between u-gap-10 u-mb-14 u-flex-wrap">
     <div class="seg" use:tabStrip role="tablist" aria-label={tr('apWifiTab.beaconWiFiCategories', 'Beacon Wi-Fi categories')}>
-      <button type="button" class:active={wifiSubTab === 'main'} onclick={() => (wifiSubTab = 'main')}>
+      <button type="button" class:active={wifiSubTab === 'main-wi-fi'} onclick={() => openWifi()}>
         {tr('apWifiTab.mainWiFi', 'Main Wi-Fi')}
       </button>
       <button
         type="button"
-        class:active={wifiSubTab === 'guest'}
+        class:active={wifiSubTab === 'guest-wi-fi'}
         onclick={() => {
-          wifiSubTab = 'guest';
+          openWifi('guest-wi-fi');
           if (!guestState) void loadGuestTab();
         }}
       >
@@ -170,9 +167,9 @@
       </button>
       <button
         type="button"
-        class:active={wifiSubTab === 'iot'}
+        class:active={wifiSubTab === 'iot-wi-fi'}
         onclick={() => {
-          wifiSubTab = 'iot';
+          openWifi('iot-wi-fi');
           if (!iotSnap) void loadIotTab();
         }}
       >
@@ -194,9 +191,9 @@
   </div>
 {/if}
 
-{#if isMonitored && wifiSubTab === 'guest'}
+{#if isMonitored && wifiSubTab === 'guest-wi-fi'}
   <ApWifiGuest {client} {beaconLabel} {guestState} {loadingGuest} {syncBackAfterMutation} />
-{:else if isMonitored && wifiSubTab === 'iot'}
+{:else if isMonitored && wifiSubTab === 'iot-wi-fi'}
   <ApWifiIot
     {client}
     {beaconLabel}
@@ -217,11 +214,7 @@
       <button
         type="button"
         class:active={mainBandMode === 'all'}
-        onclick={() => {
-          mainBandMode = 'all';
-          bandPicked = true;
-          showAddPerBand = false;
-        }}
+        onclick={() => openWifi()}
       >
         {tr('wireless.unifiedWiFi', 'Unified Wi-Fi')}
       </button>
@@ -230,13 +223,7 @@
       <button
         type="button"
         class:active={mainBandMode !== 'all' && selectedRadio === idx}
-        onclick={() => {
-          mainBandMode = idx;
-          bandPicked = true;
-          selectedRadio = idx;
-          selectedSsid = 0;
-          showAddPerBand = false;
-        }}
+        onclick={() => mainBandMode !== idx && openWifi('main-wi-fi', slugs[idx] ?? '')}
       >
         {rr.bandLabel}
       </button>
@@ -253,7 +240,7 @@
       bind:radios
       bind:radioOrigs
       {selectedRadio}
-      bind:selectedSsid
+      bind:selectedSsid={() => selectedSsid, (i) => openWifi('main-wi-fi', slugs[selectedRadio] ?? '', ...ssidPart(i))}
       {countries}
       {netRanges}
       bind:savingWifi

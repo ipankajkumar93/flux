@@ -22,19 +22,19 @@ test('the index is up to date and covers every page', () => {
 test('cards and sub tabs are found with the way to them', () => {
   assert.deepEqual(
     [first('internet status light')?.page, first('internet status light')?.path],
-    ['leds', 'System & Admin › LED Config']
+    ['led-config', 'System & Admin › LED Config']
   );
-  assert.deepEqual([first('routes arp')?.kind, first('routes arp')?.page], ['t', 'log']);
+  assert.deepEqual([first('routes arp')?.kind, first('routes arp')?.page], ['t', 'system-log']);
   assert.deepEqual([first('dns local names')?.kind, first('dns local names')?.path], ['t', 'Local Network']);
   assert.deepEqual(first('cron jobs')?.tabs, ['Scheduled Tasks']);
-  assert.equal(first('smart wifi roaming')?.page, 'mesh'); // written by the Mesh plugin
-  assert.equal(first('wireless backhaul')?.page, 'mesh');
+  assert.equal(first('smart wifi roaming')?.page, 'mesh-wi-fi'); // written by the Mesh plugin
+  assert.equal(first('wireless backhaul')?.page, 'mesh-wi-fi');
 });
 
 test('menu and page names, Packet Steering included, are found', () => {
   const page = (q: string) => QUICK_PAGES.filter((p) => matchesQuery(buildPageSearchText(p), q)).map((p) => p.id);
-  assert.deepEqual(page('packet steering'), ['steering']);
-  assert.deepEqual(page('traffic & performance'), ['traffic', 'speedlog', 'usage', 'qos', 'steering']);
+  assert.deepEqual(page('packet steering'), ['packet-steering']);
+  assert.deepEqual(page('traffic & performance'), ['live-monitor', 'speed-uptime', 'usage-history', 'sqm', 'packet-steering']);
 });
 
 test('page words narrow a common name; the name of a page alone does not list all its cards', () => {

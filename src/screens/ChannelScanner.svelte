@@ -2,7 +2,9 @@
   import { tabStrip } from '../lib/tabStrip';
   import { tr } from '../lib/i18n';
   import { TIMEOUT_MS } from '../lib/defaults';
-  import { pageMeta } from '../lib/stores';
+  import { pageMeta, goSub, subPath } from '../lib/stores';
+  import { bandSlugs } from '../lib/subTabs';
+  import Icon from '../components/Icon.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import AutoChannelPanel from '../components/wireless/AutoChannelPanel.svelte';
   import { channelWeight, overlapShare, sameBlock, type PickBand } from '../lib/channelPick';
@@ -27,7 +29,10 @@
   let neighbors = $state<Neighbor[]>([]);
   let scanning = $state(true); // the first scan starts when the card above has loaded
   let error = $state('');
-  let selBand = $state('24');
+  const slugs = $derived(bandSlugs(radios.map((r) => r.bandLabel)));
+  const selBand = $derived(
+    (radios[slugs.indexOf($subPath[0] ?? '')] ?? radios.find((r) => r.band === '24') ?? radios[0])?.band ?? '24'
+  );
 
   async function scan() {
     scanning = true;
@@ -38,7 +43,6 @@
         wirelessStatus().catch(() => ({}) as Record<string, WirelessRadio>)
       ]);
       radios = rList;
-      if (!radios.some((r) => r.band === selBand) && radios[0]) selBand = radios[0].band;
 
       const found: Neighbor[] = [];
       for (const radio of radios) {
@@ -122,7 +126,7 @@
     <h1>{$pageMeta.title}</h1>
     <p>{tr('channelScanner.seeNearbyWiFiInterference', 'See nearby Wi-Fi interference and switch to the clearest channel.')}</p>
   </div>
-  <button class="btn primary" onclick={scan} disabled={scanning}>{scanning ? tr('common.scanning', 'Scanning…') : tr('common.rescan', 'Rescan')}</button>
+  <button class="btn primary" onclick={scan} disabled={scanning}><Icon name="i-refresh" size={14} /> {scanning ? tr('common.scanning', 'Scanning…') : tr('common.rescan', 'Rescan')}</button>
 </div>
 
 <AutoChannelPanel onChanged={scan} onReady={scan} />
@@ -132,7 +136,7 @@
 {:else}
   <div class="seg" use:tabStrip>
     {#each radios as r, ki (ki)}
-      <button class:active={selBand === r.band} onclick={() => (selBand = r.band)}>{tr('channelScanner.now', '{bandLabel} (now: {channel})', { bandLabel: r.bandLabel, channel: r.channel })}</button>
+      <button class:active={selBand === r.band} onclick={() => selBand !== r.band && goSub([slugs[radios.indexOf(r)] ?? ''])}>{tr('channelScanner.now', '{bandLabel} (now: {channel})', { bandLabel: r.bandLabel, channel: r.channel })}</button>
     {/each}
   </div>
 

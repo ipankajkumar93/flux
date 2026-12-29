@@ -127,8 +127,8 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(navSrc, /tone:\s*'indigo'/);
   assert.match(navSrc, /tone:\s*'teal'/);
   assert.match(navSrc, /tone:\s*'slate'/);
-  assert.match(navSrc, /id:\s*'lan'[^}]*icon:\s*'i-lan'/);
-  assert.match(navSrc, /id:\s*'segments'[^}]*icon:\s*'i-segments'/);
+  assert.match(navSrc, /id:\s*'local-network'[^}]*icon:\s*'i-lan'/);
+  assert.match(navSrc, /id:\s*'network-segments'[^}]*icon:\s*'i-segments'/);
   assert.match(navSrc, /id:\s*'beacons'[^}]*icon:\s*'i-beacon'/);
   assert.match(read('src/screens/Beacons.svelte'), /Beacons in network/);
   assert.match(css, /\.sidebar\{[^}]*padding:8px 0 14px/);
@@ -261,8 +261,8 @@ test('Responsive mobile layout, status chips, and QoL polish across app.css and 
   assert.match(topSrc, /Open Config Health/);
   assert.match(topSrc, /Fleet Updates/);
   // U-UPD-COUNT: the counters show Flux updates only, not add-on packages with a newer version (user 2026-12-27).
-  assert.match(sidebarSrc, /item\.id === 'hub-system' && \$pendingUpdateSummary\.totalCount > 0/);
-  assert.match(read('src/screens/Hub.svelte'), /hubId === 'hub-system' && t\.id === 'software' && \$pendingUpdateSummary\.totalCount > 0/);
+  assert.match(sidebarSrc, /item\.id === 'system-admin' && \$pendingUpdateSummary\.totalCount > 0/);
+  assert.match(read('src/screens/Hub.svelte'), /hubId === 'system-admin' && t\.id === 'software' && \$pendingUpdateSummary\.totalCount > 0/);
   assert.match(beaconsSrc, /Update Beacons \(/);
   // Update chips come from the per-router update map, passed explicitly into the Status column.
   assert.match(beaconsSrc, /updates: updateByIp/);

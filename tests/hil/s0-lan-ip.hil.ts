@@ -17,7 +17,7 @@ const lanHost = (ip: string) => uciGet(ip, 'network.lan.ipaddr').split('/')[0];
 
 async function changeLanIp(page: import('@playwright/test').Page) {
   await signIn(page, DUT);
-  await openRoute(page, 'lan');
+  await openRoute(page, 'local-network');
   await page.locator('.main').getByRole('textbox', { name: 'Router address' }).fill(NEW_IP);
   await page.locator('.main').getByRole('button', { name: 'Apply', exact: true }).click();
   await clickIfShown(page.getByRole('button', { name: /Apply with rollback timer/ }));
@@ -84,8 +84,8 @@ test(`@mutate @s0w ${rowId('L4')} LAN IP change confirmed at the new address: UC
   expect(sh(NEW_IP, 'ip -4 addr show br-lan')).toContain(`inet ${NEW_IP}/24`);
   expect(sh(NEW_IP, 'cat /var/etc/dnsmasq.conf.*'), 'dnsmasq still serves the LAN').toContain('dhcp-range=set:lan,');
   expect(reachable(DUT), 'old address gone').toBe(false);
-  await page.goto(base(NEW_IP) + '#lan');
-  await signIn(page, NEW_IP, 'lan');
+  await page.goto(base(NEW_IP) + '#local-network');
+  await signIn(page, NEW_IP, 'local-network');
   await expect(page.locator('.main').getByRole('textbox', { name: 'Router address' })).toHaveValue(NEW_IP);
 
   // Restore for the next rows.
@@ -97,7 +97,7 @@ test(`@mutate @s0w ${rowId('L4')} LAN IP change confirmed at the new address: UC
 // address; the Gateway must still find and manage it there; then moved back the same way through Flux.
 async function moveKept(page: import('@playwright/test').Page, from: string, to: string) {
   await signIn(page, from);
-  await openRoute(page, 'lan');
+  await openRoute(page, 'local-network');
   const addr = page.locator('.main').getByRole('textbox', { name: 'Router address' });
   await expect(addr).toHaveValue(from);
   await expect(page.locator('.main').getByRole('textbox', { name: 'Subnet mask' }), 'mask = the router\'s /24').toHaveValue('255.255.255.0');

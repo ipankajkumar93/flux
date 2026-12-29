@@ -54,9 +54,11 @@
         /><span class="track"></span><span class="knob"></span>
       </label>
       <button class="btn sm" type="button" onclick={onEdit} disabled={busy || formOpen}>
+        <Icon name="i-edit" size={14} />
         {tr('common.edit', 'Edit')}
       </button>
       <button class="btn sm danger" type="button" onclick={onRemove} disabled={busy}>
+        <Icon name="i-trash" size={14} />
         {tr('common.remove', 'Remove')}
       </button>
     </div>

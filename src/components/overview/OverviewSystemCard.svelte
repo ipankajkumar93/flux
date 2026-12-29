@@ -35,7 +35,7 @@
   );
 </script>
 
-<button class="hcard" type="button" onclick={() => go('admin')}>
+<button class="hcard" type="button" onclick={() => go('administration')}>
   <div class="hcard-top">
     <div class="hcard-id">
       <span class="hcard-ic tone-slate"><Icon name="i-cpu" size={18} /></span>

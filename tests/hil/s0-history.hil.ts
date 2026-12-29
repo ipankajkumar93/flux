@@ -33,7 +33,7 @@ test(`@mutate @a5 ${rowId('A5')} Change History: change recorded; Undo stages th
   test.setTimeout(400_000);
   await signIn(page, DUT);
   // 1. A real change through Flux.
-  await openRoute(page, 'admin');
+  await openRoute(page, 'administration');
   const gen = panel(page, 'General');
   await gen.getByRole('textbox', { name: 'Hostname' }).fill(TMP);
   await gen.getByRole('button', { name: 'Apply' }).click();
@@ -42,7 +42,7 @@ test(`@mutate @a5 ${rowId('A5')} Change History: change recorded; Undo stages th
   expect(await waitFor(() => sh(DUT, 'cat /proc/sys/kernel/hostname').trim() === TMP, 30_000)).toBe(true);
 
   // 2. Recorded at the top of Change History, with its config.
-  await openRoute(page, 'history');
+  await openRoute(page, 'change-history');
   const item = main(page).locator('.ch-item').first();
   await expect(item).toContainText('system', { timeout: 30_000 });
   console.log('A5 newest entry:', (await item.innerText()).replace(/\s+/g, ' ').slice(0, 160));

@@ -4,6 +4,7 @@
   import type { BwDraft } from '../../lib/deviceDrawer';
   import { session } from '../../lib/stores';
   import { monitoredDhcpOff } from '../../lib/meshMembership';
+  import Icon from '../Icon.svelte';
 
   interface Props {
     draft: BwDraft;
@@ -81,6 +82,7 @@
           onclick={onRemove}
           disabled={busy || !canEdit}
         >
+          <Icon name="i-trash" size={14} />
           {tr('common.remove', 'Remove')}
         </button>
       {/if}

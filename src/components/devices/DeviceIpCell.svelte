@@ -6,6 +6,7 @@
   import { session } from '../../lib/stores';
   import { isIpv4 } from '../../lib/validate';
   import StaticOnGateway from '../StaticOnGateway.svelte';
+  import Icon from '../Icon.svelte';
 
   interface Props {
     r: FleetDeviceRow;
@@ -50,6 +51,7 @@
         {tr('common.save', 'Save')}
       </button>
       <button type="button" class="btn sm danger fixbtn" onclick={() => onUnreserve(r)} disabled={busy}>
+        <Icon name="i-trash" size={14} />
         {tr('common.deleteStaticIp', 'Delete static IP')}
       </button>
     {/if}

@@ -101,7 +101,7 @@ async function downgrade(page: Page, id: string, reset: boolean): Promise<void> 
   expect(listedOnce(), `${id}: R2 listed once on the Gateway`).toBe(true);
   expect(uciGet(AP, 'flux.mesh.profile_rev'), `${id}: no Gateway profile kept`).toBe('');
   await signIn(page, AP);
-  for (const r of ['parental', 'vpn', 'lan', 'wifi']) {
+  for (const r of ['parental-controls', 'wireguard-openvpn', 'local-network', 'main-wi-fi']) {
     await openRoute(page, r);
     await expect(page.locator('.main'), `${id}: ${r} is R2's own page again`).not.toContainText('Managed by Gateway', { timeout: 20_000 });
   }
