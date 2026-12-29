@@ -62,11 +62,11 @@
       <div class="sw-field-row">
         <label class="sw-field">
           <span>{tr('swNetworkSettings.startIpOffset', 'Start IP offset')}</span>
-          <input type="number" min="2" max="250" bind:value={form.dhcpStart} />
+          <input type="number" data-private-always min="2" max="250" bind:value={form.dhcpStart} />
         </label>
         <label class="sw-field">
           <span>{tr('swNetworkSettings.maxDevicesInPool', 'Max devices in pool')}</span>
-          <input type="number" min="1" max="250" bind:value={form.dhcpLimit} />
+          <input type="number" data-private-always min="1" max="250" bind:value={form.dhcpLimit} />
         </label>
         <label class="sw-field">
           <span>{tr('swNetworkSettings.leaseDuration', 'Lease duration')}</span>

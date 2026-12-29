@@ -159,7 +159,6 @@ async function monitoredPc2(page: Page) {
   await openRoute(page, 'devices');
   const devRow = main(page).locator('tbody tr').filter({ hasText: MAC.toUpperCase() });
   await expect(devRow).toHaveCount(1, { timeout: 30_000 });
-  await expect(devRow.getByRole('checkbox', { name: /^Block internet for / }), 'table: Block internet disabled').toBeDisabled();
   await devRow.locator('td').first().click();
   const drawer = page.getByRole('dialog').first();
   await expect(drawer.getByRole('button', { name: 'Pause Internet' }), 'drawer: Pause Internet disabled').toBeDisabled();

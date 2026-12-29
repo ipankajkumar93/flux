@@ -1,52 +1,37 @@
-import { decideCommand } from '../../.claude/hooks/safety-rules.mjs';
+// Antigravity hooks (.agents/hooks.json): the same session start and the same guard as Claude.
+// Antigravity ignores a hook that crashes, so any error in the guard answers "deny".
+import { geminiContext } from '../../.claude/hooks/session-context.mjs';
+import { decideCommand, decideWritePath } from '../../.claude/hooks/safety-rules.mjs';
+import { ROOT, syncLocal, syncPointers } from '../../scripts/sync-agents.mjs';
 
-async function readStdin() {
-  let data = '';
-  for await (const chunk of process.stdin) data += chunk;
-  return data;
+function sessionStart() {
+  try {
+    syncPointers();
+    syncLocal();
+  } catch { /* the last copy is still there */ }
+  return { injectSteps: [{ systemMessage: { systemMessage: geminiContext(ROOT) } }] };
 }
 
-async function main() {
-  const raw = await readStdin().catch(() => '');
-  let payload = {};
-  if (raw.trim()) {
-    try {
-      payload = JSON.parse(raw);
-    } catch {
-      payload = {};
-    }
-  }
-
-  const event = payload.hookEventName || '';
-
-  if (event === 'SessionStart') {
-    const msg = [
-      '=== FLUX SESSION START (Baseline v1) ===',
-      'NO GIT, ever: the user does all version control. Follow AGENTS.md and GEMINI.md.',
-      'Baseline (single source of truth): .claude/skills/openwrt-ui-quality/SKILL.md and its references/.',
-      'Run the release check (.claude/skills/openwrt-release-check/SKILL.md) once before changing code or router state,',
-      'and read AUDIT/STATE.md first; if a unit is WIP, diff -u it against AUDIT/.backup/<unit>/ before continuing.',
-      'Skills in .agents/skills/ point to .claude/skills/<same name>/SKILL.md: read the target file.'
-    ].join('\n');
-
-    process.stdout.write(
-      JSON.stringify({
-        injectSteps: [{ systemMessage: { systemMessage: msg } }]
-      })
-    );
-    return;
-  }
-
-  if (event === 'PreToolUse') {
-    const toolName = payload?.toolCall?.name || '';
-    const cmd = String(payload?.toolCall?.args?.CommandLine || '');
-    const d = toolName === 'run_command' && cmd ? decideCommand(cmd) : null;
-    // force_ask is the only blocking value this hook has used; a git command is never run unasked.
-    process.stdout.write(JSON.stringify(d ? { decision: 'force_ask', reason: d[1] } : {}));
-    return;
-  }
-
-  process.stdout.write('{}');
+function preToolUse({ name = '', args = {} } = {}) {
+  const d =
+    name === 'run_command'
+      ? decideCommand(String(args.CommandLine ?? ''))
+      : decideWritePath(String(args.Path ?? args.TargetFile ?? ''));
+  if (!d) return {};
+  if (d[0] === 'deny') return { decision: 'deny', reason: d[1] };
+  // Claude runs destructive router commands unasked (user choice 2026-12-23); that was not decided for Gemini.
+  return { decision: 'force_ask', reason: 'Destructive OpenWrt router command: only when the user asked for it.' };
 }
 
-await main();
+let answer;
+try {
+  let raw = '';
+  for await (const chunk of process.stdin) raw += chunk;
+  const event = JSON.parse(raw);
+  if (event.hookEventName === 'SessionStart') answer = sessionStart();
+  else if (event.hookEventName === 'PreToolUse') answer = preToolUse(event.toolCall);
+  else answer = {};
+} catch (e) {
+  answer = { decision: 'deny', reason: `Flux safety hook failed: ${e instanceof Error ? e.message : e}` };
+}
+process.stdout.write(JSON.stringify(answer));

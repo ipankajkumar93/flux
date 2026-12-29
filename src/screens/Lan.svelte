@@ -5,6 +5,7 @@
   import { pageMeta, goSub, subPath } from '../lib/stores';
   import { pickTab } from '../lib/subTabs';
   import { onMount, onDestroy } from 'svelte';
+  import PrivateNumbers from '../components/PrivateNumbers.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import LanIpTab from '../components/lan/LanIpTab.svelte';
   import LanIfacesTab from '../components/lan/LanIfacesTab.svelte';
@@ -263,7 +264,7 @@
 <div class="seg" use:tabStrip role="tablist">
   <button class:active={tab === 'ip-dhcp'} onclick={() => selectTab('ip-dhcp')}>{tr('lan.ipDhcp', 'IP & DHCP')}</button>
   <button class:active={tab === 'interfaces'} onclick={() => selectTab('interfaces')}>{tr('lan.interfaces', 'Interfaces ({count})', { count: ifaces.length })}</button>
-  <button class:active={tab === 'active-leases'} onclick={() => selectTab('active-leases')}>{tr('lan.activeLeases', 'Active Leases ({count})', { count: leases.length })}</button>
+  <button class:active={tab === 'active-leases'} onclick={() => selectTab('active-leases')}><PrivateNumbers text={tr('lan.activeLeases', 'Active Leases ({count})', { count: leases.length })} /></button>
   <button class:active={tab === 'dns-local-names'} onclick={() => selectTab('dns-local-names')}>{tr('lan.dnsLocalNames', 'DNS & Local Names')}</button>
   <button class:active={tab === 'ports-routes'} onclick={() => selectTab('ports-routes')}>{tr('lan.portsRoutes', 'Ports & Routes')}</button>
 </div>

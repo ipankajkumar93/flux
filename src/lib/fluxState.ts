@@ -259,6 +259,13 @@ export const FLUX_STATE: readonly FluxStateEntry[] = [
     mustSurvive: false
   },
   {
+    path: 'flux-privacy',
+    where: 'browser-local',
+    holds: 'Eye button in the top bar: private details shown or hidden',
+    kept: 'n/a',
+    mustSurvive: false
+  },
+  {
     path: 'flux-update-check-v1',
     where: 'browser-local',
     holds: 'Cache of the last Flux update check',

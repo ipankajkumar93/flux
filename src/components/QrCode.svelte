@@ -14,7 +14,7 @@
 </script>
 
 {#if qr}
-  <div class="qr-frame" style="width:{size}px;height:{size}px">
+  <div class="qr-frame" data-private-content style="width:{size}px;height:{size}px">
     <!-- 4-module white margin ("quiet zone") as the QR spec requires; 2 made some cameras miss it. -->
     <svg viewBox="-4 -4 {qr.size + 8} {qr.size + 8}" width={size} height={size} role="img" aria-label={label}>
       <rect x="-4" y="-4" width={qr.size + 8} height={qr.size + 8} fill="var(--qr-bg)" />

@@ -8,13 +8,25 @@
   "hooks": {
     "SessionStart": [
       {
-        "matcher": "startup|resume|clear",
         "hooks": [
           {
-            "name": "openwrt-flux-bootstrap",
+            "name": "flux-session-start",
             "type": "command",
-            "command": "node \"${GEMINI_PROJECT_DIR:-.}/.gemini/hooks/session-start.mjs\"",
-            "timeout": 5000
+            "command": "node \"${GEMINI_PROJECT_DIR:-.}/.gemini/hooks/flux-hook.mjs\"",
+            "timeout": 10000
+          }
+        ]
+      }
+    ],
+    "BeforeTool": [
+      {
+        "matcher": "run_shell_command|write_file|replace",
+        "hooks": [
+          {
+            "name": "flux-safety-gate",
+            "type": "command",
+            "command": "node \"${GEMINI_PROJECT_DIR:-.}/.gemini/hooks/flux-hook.mjs\"",
+            "timeout": 10000
           }
         ]
       }

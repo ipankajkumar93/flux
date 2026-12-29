@@ -2,6 +2,7 @@
   import { tr } from '../../lib/i18n';
   // Overview: Internet, Wi-Fi, Devices and Speed cards (each opens its screen).
   import Icon from '../Icon.svelte';
+  import PrivateNumbers from '../PrivateNumbers.svelte';
   import AutoRefreshBadge from '../AutoRefreshBadge.svelte';
   import WanSpeedGraph, { WAN_SAMPLE_MS } from '../WanSpeedGraph.svelte';
   import { formatUptime, isPrivateIp, bandClass, type WanStatus } from '../../lib/net';
@@ -56,9 +57,9 @@
   </div>
   <div class="hcard-foot">
     <span class="hcard-sub mono">
-      {wan?.gateway ? `GW ${wan.gateway}` : tr('overviewStatusCards.wanLink', 'WAN link')}{wan?.uptimeSec
-        ? ` · Up ${formatUptime(wan.uptimeSec)}`
-        : ''}{outageCount > 0 ? ` · ${outageCount} outage${outageCount === 1 ? '' : 's'}` : ''}
+      <span>{wan?.gateway ? `GW ${wan.gateway}` : tr('overviewStatusCards.wanLink', 'WAN link')}</span>{#if wan?.uptimeSec}<PrivateNumbers
+          text={` · Up ${formatUptime(wan.uptimeSec)}`}
+        />{/if}{outageCount > 0 ? ` · ${outageCount} outage${outageCount === 1 ? '' : 's'}` : ''}
     </span>
     <span class="hcard-chev" aria-hidden="true">›</span>
   </div>
@@ -96,18 +97,18 @@
       <span class="hcard-ic tone-indigo"><Icon name="i-devices" size={18} /></span>
       <span class="hcard-title">{tr('common.devices', 'Devices')}</span>
     </div>
-    <span class="statechip st-ok">{tr('overviewStatusCards.online', '{count} online', { count: clients.length })}</span>
+    <span class="statechip st-ok"><PrivateNumbers text={tr('overviewStatusCards.online', '{count} online', { count: clients.length })} /></span>
   </div>
   <div class="hcard-hero">
-    <span class="hero-main">{clients.length}</span>
+    <span class="hero-main"><PrivateNumbers text={clients.length} /></span>
     <small>{tr('overviewStatusCards.connectedNow', 'connected now')}</small>
   </div>
   <div class="hcard-foot">
     <div class="hcard-chips">
-      <span class="bandchip b5">{tr('overviewStatusCards.wiFi', '{wifiClientsCount} Wi-Fi', { wifiClientsCount })}</span>
-      <span class="bandchip bwired">{tr('overviewStatusCards.wired', '{wiredClientsCount} Wired', { wiredClientsCount })}</span>
+      <span class="bandchip b5"><PrivateNumbers text={tr('overviewStatusCards.wiFi', '{wifiClientsCount} Wi-Fi', { wifiClientsCount })} /></span>
+      <span class="bandchip bwired"><PrivateNumbers text={tr('overviewStatusCards.wired', '{wiredClientsCount} Wired', { wiredClientsCount })} /></span>
       {#if restrictedDevices > 0}
-        <span class="statechip st-sched">{tr('overviewStatusCards.managed', '{restrictedDevices} managed', { restrictedDevices })}</span>
+        <span class="statechip st-sched"><PrivateNumbers text={tr('overviewStatusCards.managed', '{restrictedDevices} managed', { restrictedDevices })} /></span>
       {/if}
     </div>
     <span class="hcard-chev" aria-hidden="true">›</span>

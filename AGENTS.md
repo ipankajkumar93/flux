@@ -4,11 +4,13 @@ Flux is a Svelte 5 + TypeScript + Vite web UI for OpenWrt that talks to rpcd/ubu
 and runs alongside LuCI. A bug here can lock the owner out of a router, so correctness and
 recoverability outrank speed and features.
 
-**The rules live in one place:** `.claude/skills/openwrt-ui-quality/SKILL.md` (Baseline v1) and its
+**Read `CLAUDE.md` first and follow it in full:** it is the current list of project rules, for every agent.
+
+**The baseline lives in one place:** `.claude/skills/openwrt-ui-quality/SKILL.md` (Baseline v1) and its
 `references/`. Every agent (Claude, Codex, Gemini, Copilot, Cursor…) must read and follow that file
 before changing code, tests, mocks, packaging or ACLs. Don't copy its rules here.
 
-## Non-negotiables (summary; details in the baseline skill)
+## Non-negotiables (summary; `CLAUDE.md` has the full, current list)
 1. **No git.** Never run any git command or touch `.git/`/hooks. The user does all version control.
 2. **Forward, not backward.** New code meets the baseline in full. In existing code, fix only the
    lines you touch. Log the rest in `AUDIT/TECH_DEBT.md`. Report Critical/High security issues immediately.

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { privacyHidden } from '../../lib/privacy';
   import { tr } from '../../lib/i18n';
   import TopoFlow from './TopoFlow.svelte';
   // Overview: live topology. Internet → this router → one hub per client band (+ Beacons); a tapped hub
@@ -22,6 +23,10 @@
     topologyHubs
   } from '../../lib/overview';
   import { inspectedDeviceMac } from '../../lib/stores';
+
+  /** A blur looks like a smudge in a drawing, so hidden counts and names are dots here. */
+  const HIDDEN_COUNT = '•••';
+  const nameShown = (name: string) => ($privacyHidden ? '•••••' : name);
 
   interface Props {
     clients: Client[];
@@ -176,7 +181,7 @@
       >
         <circle class="nbg-router" cx="400" cy="205" r="40" />
         <use class="router-ic" href="#d-router" x="378" y="183" width="44" height="44" />
-        <text x="454" y="209" text-anchor="start" font-size="12.5" font-weight="700">{routerModel}</text>
+        <text x="454" y="209" text-anchor="start" font-size="12.5" font-weight="700">{nameShown(routerModel)}</text>
       </g>
       {#each topoHubs as h, i (h.key)}
         {@const x = hubX(i, topoHubs.length)}
@@ -200,7 +205,7 @@
             font-weight="700"
             style="fill:{h.color}"
           >
-            {h.count}
+            {$privacyHidden ? HIDDEN_COUNT : h.count}
           </text>
           <text class="nlabel" {x} y={Y + 47} text-anchor="middle" font-size="11">{h.label}</text>
         </g>
@@ -223,10 +228,10 @@
             <use href="#d-router" x={dx - 13} y={dy - 13} width="26" height="26" color={bColor} />
             <circle cx={dx + 18} cy={dy - 17} r="10" fill="var(--accent)" />
             <text class="beacon-cnt" x={dx + 18} y={dy - 13.5} text-anchor="middle" font-size="10" font-weight="700">
-              {b.clientCount}
+              {$privacyHidden ? HIDDEN_COUNT : b.clientCount}
             </text>
             <text class="nlabel" x={dx} y={dy + 38} text-anchor="middle" font-size="10.5" font-weight="600">
-              {b.name}
+              {nameShown(b.name)}
             </text>
             <text x={dx} y={dy + 51} text-anchor="middle" font-size="9.5" fill="var(--muted)">
               {b.mode === 'monitor'
@@ -252,7 +257,7 @@
               <circle class="nbg" cx={dx} cy={dy} r="24" />
               <use href={'#' + c.kind} x={dx - 13} y={dy - 13} width="26" height="26" color={bandStroke[c.band]} />
               <text class="nlabel" x={dx} y={dy + 38} text-anchor="middle" font-size="10.5">
-                {c.name.split(' ')[0]}
+                {nameShown(c.name.split(' ')[0] ?? '')}
               </text>
             </g>
           {/each}

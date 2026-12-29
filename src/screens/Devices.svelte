@@ -6,6 +6,7 @@
   import { pageMeta, goSub, subPath } from '../lib/stores';
   import { pickTab } from '../lib/subTabs';
   import { onMount, onDestroy, untrack } from 'svelte';
+  import PrivateNumbers from '../components/PrivateNumbers.svelte';
   import Icon from '../components/Icon.svelte';
   import AutoRefreshBadge from '../components/AutoRefreshBadge.svelte';
   import Modal from '../components/Modal.svelte';
@@ -15,7 +16,7 @@
   import ApSignInNote from '../components/ApSignInNote.svelte';
   import DevicesAddModal from '../components/devices/DevicesAddModal.svelte';
   import StaticOnGateway from '../components/StaticOnGateway.svelte';
-  import { meshMembership, monitoredDhcpOff, parentalChangeAllowed, staticLeasePlace } from '../lib/meshMembership';
+  import { meshMembership, staticLeasePlace } from '../lib/meshMembership';
   import type { DeviceRow } from '../lib/devices';
   import {
     apRoleClass,
@@ -54,7 +55,6 @@
     kickDevice,
     renameDeviceAt,
     reserveDevice,
-    toggleBlockAt,
     unreserveDevice,
     wakeDevice,
     type DeviceCtx
@@ -229,14 +229,6 @@
       busy = '';
     }
   }
-  async function toggleBlock(r: FleetDeviceRow) {
-    // HW-57: a Monitored AP with DHCP off can unblock but not block (the table disables it too).
-    if (!parentalChangeAllowed($monitoredDhcpOff, !r.blocked)) return;
-    const res = await toggleBlockAt(r, ctx(), markBusy(r));
-    if (res === 'done') notifyOtherScreens();
-    busy = '';
-    await load(true, true);
-  }
   async function doWake(r: DeviceRow) {
     busy = r.mac;
     await wakeDevice(r);
@@ -313,8 +305,7 @@
       <h2 class="dev-head-l">
         {tr('devices.connectedKnownDevices', 'Connected & known devices')}
         <span class="cnt-pill">
-          {filtered.length}{#if filtered.length !== data.rows.length}
-            / {data.rows.length}{/if}
+          <PrivateNumbers text={filtered.length === data.rows.length ? data.rows.length : `${filtered.length} / ${data.rows.length}`} />
         </span>
       </h2>
       <input
@@ -366,7 +357,6 @@
       onDraftIp={setDraftIp}
       onReserve={(r) => void doReserve(r)}
       onUnreserve={(r) => (unreserveTarget = r)}
-      onToggleBlock={(r) => void toggleBlock(r)}
       doWake={(r) => void doWake(r)}
       doKick={(r) => void doKick(r)}
       onStartRename={startRename}

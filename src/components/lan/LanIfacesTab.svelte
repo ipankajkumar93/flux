@@ -2,6 +2,7 @@
   import { t, tr } from '../../lib/i18n';
   // LAN → Interfaces: netifd interfaces with Start / Stop / Restart (table on desktop, cards on mobile).
   import { onDestroy } from 'svelte';
+  import PrivateNumbers from '../PrivateNumbers.svelte';
   import { session } from '../../lib/stores';
   import { formatUptime } from '../../lib/net';
   import { interfaceAction, loadInterfaces, type NetInterfaceStatus } from '../../lib/lan';
@@ -106,7 +107,7 @@
                 <span class="hint">—</span>
               {/if}
             </td>
-            <td class="mono hint">{iface.up ? formatUptime(iface.uptimeSec) : '—'}</td>
+            <td class="mono hint"><PrivateNumbers text={iface.up ? formatUptime(iface.uptimeSec) : '—'} /></td>
             <td class="u-text-right u-ws-nowrap">
               {#if !$session.readOnly}{@render actions(iface)}{/if}
             </td>
@@ -139,7 +140,7 @@
           {:else}
             <span>{tr('lanIfacesTab.noIpAssigned', 'No IP assigned')}</span>
           {/if}
-          {#if iface.up}<span>{tr('lanIfacesTab.up', 'Up {v}', { v: formatUptime(iface.uptimeSec) })}</span>{/if}
+          {#if iface.up}<span><PrivateNumbers text={tr('lanIfacesTab.up', 'Up {v}', { v: formatUptime(iface.uptimeSec) })} /></span>{/if}
         </div>
         {#if !$session.readOnly}
           <div class="mcard-actions">{@render actions(iface)}</div>

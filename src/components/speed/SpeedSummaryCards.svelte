@@ -4,6 +4,7 @@
   import { formatDuration, type DowntimeSummary, type MonitorSnapshot } from '../../lib/monitor';
   import { fmtTs } from '../../lib/speedUptimeView';
   import Icon from '../Icon.svelte';
+  import PrivateNumbers from '../PrivateNumbers.svelte';
 
   interface Props {
     snap: MonitorSnapshot;
@@ -39,9 +40,13 @@
     </div>
     <div class="hcard-foot">
       <span class="hcard-sub mono">
-        {summary.totalDowntimeSec > 0
-          ? `Total downtime ${formatDuration(summary.totalDowntimeSec)}`
-          : lastProbeMsg || `Up ${formatDuration(snap.wanUptimeSec)}`}
+        {#if summary.totalDowntimeSec > 0}
+          {tr('speedSummaryCards.totalDowntime', 'Total downtime {time}', { time: formatDuration(summary.totalDowntimeSec) })}
+        {:else if lastProbeMsg}
+          {lastProbeMsg}
+        {:else}
+          <PrivateNumbers text={`Up ${formatDuration(snap.wanUptimeSec)}`} />
+        {/if}
       </span>
     </div>
   </div>

@@ -1,16 +1,12 @@
 // Devices screen actions with injectable deps (tested in tests/devices-view.test.ts): each picks the
 // router that owns the setting (lib/controlPlacement.ts), refuses with a reason when that router
 // cannot be changed now, runs the change and reports it. Each returns true when the router changed.
-import { targetOwner } from './controlPlacement';
-import { kickClient, removeReservation, renameDevice, reserveIp, setBlocked, wake, type DeviceRow } from './devices';
+import { kickClient, removeReservation, renameDevice, reserveIp, wake, type DeviceRow } from './devices';
 import type { FleetDeviceRow } from './fleet';
 import {
-  changeLimits,
   clientForAp,
   deviceGate,
   deviceRouter,
-  deviceTarget,
-  limitsAt,
   type FleetControls
 } from './fleetControls';
 import { failText, toast } from './toast';
@@ -20,10 +16,8 @@ export const deviceActionDeps = {
   reserveIp,
   removeReservation,
   renameDevice,
-  setBlocked,
   wake,
   kickClient,
-  changeLimits,
   toast
 };
 export type DeviceActionDeps = typeof deviceActionDeps;
@@ -106,40 +100,6 @@ export async function renameDeviceAt(
   } catch (e) {
     deps.toast(failText('Could not rename the device', e), 'error');
     return false;
-  }
-}
-
-/** Block or unblock internet on the router that forwards the device. 'refused' when that router is not usable now. */
-export async function toggleBlockAt(
-  r: FleetDeviceRow,
-  ctx: DeviceCtx,
-  start: () => void,
-  deps = deviceActionDeps
-): Promise<'refused' | 'done' | 'failed'> {
-  const mac = r.mac.toUpperCase();
-  const target = deviceTarget(mac, ctx.controls, r, ctx.gatewayIp);
-  const gate = deviceGate(target, ctx.gateCtx);
-  if (!gate.ok) {
-    deps.toast(gate.reason, 'error');
-    return 'refused';
-  }
-  const current = limitsAt(ctx.controls, targetOwner(target, ctx.gatewayIp), mac);
-  const next = !current.blocked;
-  start();
-  try {
-    await deps.changeLimits(
-      target,
-      ctx.gatewayIp,
-      mac,
-      (c) => deps.setBlocked(mac, r.name, next, current.blockId, c),
-      (l) => l.blocked === next
-    );
-    deps.toast(next ? `${r.name} blocked from the internet` : `${r.name} unblocked`);
-    return 'done';
-  } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : '';
-    deps.toast(msg ? `Could not change the block setting: ${msg}` : 'Could not change the block setting', 'error');
-    return 'failed';
   }
 }
 

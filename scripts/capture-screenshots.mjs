@@ -1,17 +1,28 @@
 // Captures the landing-page / README screenshots from the mock UI, in light and dark.
 // Usage: start the mock dev server (`npm run dev`), then
 //   node scripts/capture-screenshots.mjs [baseURL] [only,names]
-// Writes site/screenshots/{light,dark}/<name>.png at 1232x726 CSS px, device scale 1.5,
-// and the link preview site/og.png (1200x630, name "og") from the dark overview shot.
+// Writes site/screenshots/{light,dark}/<name>.png at 1440x848 CSS px, device scale 1.5
+// (wide enough that every tab strip stays on one line; a strip that wraps counts as a failure),
+// and the link preview site/og.png (1200x630, name "og") with the overview in a browser window.
 import { chromium } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { BUDGET_KB } from './check-budget.mjs';
 
 const BASE = process.argv[2] || 'http://127.0.0.1:5173/';
 const ONLY = process.argv[3] ? new Set(process.argv[3].split(',')) : null;
 const OUT = fileURLToPath(new URL('../site/screenshots/', import.meta.url));
 const THEMES = ['light', 'dark'];
+const SIZE = { width: 1440, height: 848 };
+
+/** Tab strips whose buttons do not fit on one line. */
+const wrappedTabs = (page) =>
+  page.locator('.main .seg').evaluateAll(
+    (strips) =>
+      strips.filter((s) => {
+        const tops = [...s.querySelectorAll('button')].filter((b) => b.offsetParent).map((b) => Math.round(b.getBoundingClientRect().top));
+        return new Set(tops).size > 1;
+      }).length
+  );
 
 /** @type {{ name: string, hash?: string, signIn?: boolean, prep?: (page: import('@playwright/test').Page) => Promise<void> }[]} */
 /** Creates a network from its empty state in the mock, then keeps the change. */
@@ -175,37 +186,51 @@ const SHOTS = [
   }
 ];
 
-/** The link preview: headline on the left, the dark overview screenshot tilted on the right. */
-const ogHtml = () => {
-  const uri = (path, type) =>
-    `data:${type};base64,${readFileSync(fileURLToPath(new URL(`../site/${path}`, import.meta.url))).toString('base64')}`;
-  const tick = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#22c55e" stroke-width="4"><path d="M20 6 9 17l-5-5"/></svg>';
-  const facts = [`Under ${BUDGET_KB.total} KB gzipped`, 'Offline-first', 'Runs alongside LuCI'];
+/** The overview for the link preview, narrow enough to stay readable when it is scaled down; as a data URI. */
+const ogShot = async () => {
+  const ctx = await browser.newContext({
+    viewport: { width: 1024, height: 800 },
+    deviceScaleFactor: 2,
+    colorScheme: 'light',
+    reducedMotion: 'reduce'
+  });
+  await ctx.addInitScript(() => localStorage.setItem('flux-theme', 'light'));
+  const page = await ctx.newPage();
+  await page.goto(BASE);
+  await page.getByRole('button', { name: /^Sign in/ }).click();
+  await page.locator('.main h1').first().waitFor();
+  await page.mouse.move(0, 0); // no hover state
+  await page.waitForTimeout(12_000); // live speed chart fills
+  const png = await page.screenshot();
+  await ctx.close();
+  return `data:image/png;base64,${png.toString('base64')}`;
+};
+
+/** The link preview: the site's headline, and Flux in a browser window so it reads as a web page, not a phone app. */
+const ogHtml = (shot) => {
+  const logo = readFileSync(fileURLToPath(new URL('../site/logo-mark.svg', import.meta.url))).toString('base64');
   return `<!DOCTYPE html><meta charset="utf-8"><style>
     *{box-sizing:border-box;margin:0}
-    body{width:1200px;height:630px;overflow:hidden;position:relative;color:#f5f7fa;font-family:Inter,system-ui,sans-serif;
-      background:radial-gradient(700px 480px at 72% 18%,#13264f 0,transparent 70%),#07090e}
-    .copy{position:absolute;left:62px;top:130px;width:530px}
-    .brand{display:flex;align-items:center;gap:14px;font-size:27px;font-weight:700;line-height:1.15}
-    .brand img{width:54px;height:54px}
-    .brand small{display:block;margin-top:4px;font-size:11px;font-weight:600;letter-spacing:.17em;color:#8b93a3}
-    h1{margin-top:32px;font-size:70px;line-height:1;font-weight:800;letter-spacing:-.045em}
-    h1 em{font-style:normal;color:#3b82f6}
-    p{margin-top:32px;font-size:21px;line-height:1.45;color:#c3c9d4;white-space:nowrap}
-    ul{display:flex;gap:20px;margin-top:36px;padding:0;list-style:none;font-size:16px;white-space:nowrap}
-    li{display:flex;align-items:center;gap:6px}
-    .shot{position:absolute;left:606px;top:106px;width:750px;border-radius:12px;border:1px solid #333b4b;
-      transform:perspective(1700px) rotateY(-9deg);transform-origin:0 50%;box-shadow:0 30px 80px #000}
-    .tag{position:absolute;right:28px;top:38px;padding:10px 20px;border-radius:99px;background:#2563eb;font-size:16px;font-weight:600}
+    body{width:1200px;height:630px;overflow:hidden;position:relative;color:#121316;background:#f6f4ef;font-family:Inter,system-ui,sans-serif}
+    .band{position:absolute;inset:0 0 0 760px;background:#2563eb}
+    .brand{position:absolute;left:56px;top:56px;display:flex;align-items:center;gap:16px;font-size:34px;font-weight:700;letter-spacing:-.02em}
+    .brand img{width:60px;height:60px}
+    h1{position:absolute;left:56px;top:172px;font-size:70px;line-height:1.06;font-weight:800;letter-spacing:-.045em}
+    h1 em{font-style:normal;color:#2563eb}
+    p{position:absolute;left:56px;bottom:56px;font-size:24px;line-height:1.4;color:#43464f}
+    .win{position:absolute;left:556px;top:84px;width:800px;height:600px;border-radius:16px;overflow:hidden;background:#fff;
+      border:1px solid #c9c4b8;box-shadow:0 34px 70px -20px rgba(8,16,48,.5)}
+    .bar{display:flex;align-items:center;gap:9px;height:54px;padding:0 20px;background:#e4e4e7;border-bottom:1px solid #d4d4d8}
+    .bar i{width:13px;height:13px;border-radius:50%;background:#b4b4bb}
+    .url{margin-left:14px;width:400px;height:34px;padding:0 16px;border-radius:10px;background:#fff;font-size:18px;line-height:34px;color:#43464f}
+    .url b{color:#121316;font-weight:600}
+    .win img{display:block;width:800px}
   </style>
-  <img class="shot" src="${uri('screenshots/dark/network-map.png', 'image/png')}" alt="">
-  <div class="tag">for OpenWrt 25.12+</div>
-  <div class="copy">
-    <div class="brand"><img src="${uri('logo-mark.svg', 'image/svg+xml')}" alt=""><div>Flux<small>OPENWRT UI</small></div></div>
-    <h1>Your router,<br><em>flux.</em></h1>
-    <p>A modern, offline-first web UI for OpenWrt 25.12+.<br>The power of LuCI, without the maze.</p>
-    <ul>${facts.map((f) => `<li>${tick}${f}</li>`).join('')}</ul>
-  </div>`;
+  <div class="band"></div>
+  <div class="win"><div class="bar"><i></i><i></i><i></i><div class="url"><b>192.168.1.1</b>/flux</div></div><img src="${shot}" alt=""></div>
+  <div class="brand"><img src="data:image/svg+xml;base64,${logo}" alt="">Flux</div>
+  <h1>The OpenWrt<br>interface you<br>can <em>hand to<br>anyone.</em></h1>
+  <p>The web interface for OpenWrt 25.12+,<br>right next to LuCI</p>`;
 };
 
 const browser = await chromium.launch(process.env.CI ? {} : { channel: 'chrome' });
@@ -216,7 +241,7 @@ for (const theme of THEMES) {
     if (ONLY && !ONLY.has(shot.name)) continue;
     // A fresh context per shot keeps the mock state and scroll position clean.
     const ctx = await browser.newContext({
-      viewport: { width: 1232, height: 726 },
+      viewport: SIZE,
       deviceScaleFactor: 1.5,
       colorScheme: theme,
       reducedMotion: 'reduce'
@@ -238,7 +263,8 @@ for (const theme of THEMES) {
         await shot.prep(page);
         await page.waitForTimeout(700);
       }
-      await page.mouse.move(0, 725); // no hover state on the subject
+      await page.mouse.move(0, SIZE.height - 1); // no hover state on the subject
+      if (await wrappedTabs(page)) throw new Error('a tab strip wraps to a second line');
       await page.screenshot({ path: `${OUT}${theme}/${shot.name}.png` });
       console.log(`ok   ${theme}/${shot.name}`);
     } catch (e) {
@@ -251,7 +277,7 @@ for (const theme of THEMES) {
 }
 if (!ONLY || ONLY.has('og')) {
   const page = await browser.newPage({ viewport: { width: 1200, height: 630 } });
-  await page.setContent(ogHtml(), { waitUntil: 'load' });
+  await page.setContent(ogHtml(await ogShot()), { waitUntil: 'load' });
   await page.screenshot({ path: fileURLToPath(new URL('../site/og.png', import.meta.url)) });
   console.log('ok   og');
 }

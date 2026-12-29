@@ -2,6 +2,7 @@
   import { tr } from '../../lib/i18n';
   // Overview: System card (router clock, CPU, RAM, storage, RAM disk); opens System & Admin.
   import { onDestroy } from 'svelte';
+  import PrivateNumbers from '../PrivateNumbers.svelte';
   import Icon from '../Icon.svelte';
   import { formatBytes, formatUptime, type BoardInfo, type HardwareTelemetry, type SysInfo } from '../../lib/net';
   import { meterTone, tempTone } from '../../lib/overview';
@@ -48,7 +49,7 @@
         </span>
       {/if}
       <span class="sys-stat" title={tr('overviewSystemCard.uptimeTitle', 'Time since the router last started')}>
-        <Icon name="i-timer" size={12} /><span class="sr-only">{tr('common.uptime', 'Uptime')}</span><b class="mono">{formatUptime(sys?.uptimeSec ?? 0)}</b>
+        <Icon name="i-timer" size={12} /><span class="sr-only">{tr('common.uptime', 'Uptime')}</span><b class="mono"><PrivateNumbers text={formatUptime(sys?.uptimeSec ?? 0)} /></b>
       </span>
     </span>
   </div>

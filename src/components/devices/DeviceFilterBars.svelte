@@ -33,7 +33,7 @@
           onclick={() => onToggleAp(opt.id)}
         >
           <span>{opt.label}</span>
-          <span class="ccnt">{opt.count}</span>
+          <span class="ccnt" data-private-always>{opt.count}</span>
         </button>
       {/each}
     </div>
@@ -53,7 +53,7 @@
         >
           {#if opt.dot}<i class="cdot" style="background:{opt.dot}" aria-hidden="true"></i>{/if}
           <span>{opt.label}</span>
-          <span class="ccnt">{opt.count}</span>
+          <span class="ccnt" data-private-always>{opt.count}</span>
         </button>
       {/each}
     </div>

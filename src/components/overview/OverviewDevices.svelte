@@ -2,6 +2,7 @@
   import { tr } from '../../lib/i18n';
   // Overview: Connected Devices table with search; a row opens the device drawer.
   import Icon from '../Icon.svelte';
+  import PrivateNumbers from '../PrivateNumbers.svelte';
   import { bandClass, bandName, formatPortSpeed } from '../../lib/net';
   import type { Client } from '../../lib/clients';
   import type { LimitMaps } from '../../lib/fleetControls';
@@ -27,8 +28,7 @@
   <div class="panel-h">
     <h2>
       {tr('overviewDevices.connectedDevices', 'Connected Devices')} <span class="cnt-pill">
-        {filtered.length}{#if filtered.length !== clients.length}
-          / {clients.length}{/if}
+        <PrivateNumbers text={filtered.length === clients.length ? clients.length : `${filtered.length} / ${clients.length}`} />
       </span>
     </h2>
     <input

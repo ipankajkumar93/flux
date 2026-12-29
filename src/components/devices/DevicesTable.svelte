@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tr } from '../../lib/i18n';
-  // Devices → table (cards below 760 px): rename, static IP, block internet, kick from Wi-Fi, wake.
+  // Devices → table (cards below 760 px): rename, static IP, kick from Wi-Fi, wake. A click opens the drawer (block, pause, limits).
   import Help from '../Help.svelte';
   import Icon from '../Icon.svelte';
   import { bandClass, bandName, formatPortSpeed } from '../../lib/net';
@@ -8,7 +8,6 @@
   import type { FleetDeviceRow } from '../../lib/fleet';
   import type { LimitLookups } from '../../lib/devicesView';
   import { inspectedDeviceMac, session } from '../../lib/stores';
-  import { monitoredDhcpOff } from '../../lib/meshMembership';
   import DeviceIpCell from './DeviceIpCell.svelte';
   import DeviceNameCell from './DeviceNameCell.svelte';
 
@@ -26,7 +25,6 @@
     onDraftIp: (mac: string, value: string) => void;
     onReserve: (r: FleetDeviceRow) => void;
     onUnreserve: (r: FleetDeviceRow) => void;
-    onToggleBlock: (r: FleetDeviceRow) => void;
     doWake: (r: FleetDeviceRow) => void;
     doKick: (r: FleetDeviceRow) => void;
     onStartRename: (r: DeviceRow) => void;
@@ -44,7 +42,6 @@
     onDraftIp,
     onReserve,
     onUnreserve,
-    onToggleBlock,
     doWake,
     doKick,
     onStartRename,
@@ -65,7 +62,7 @@
     });
 </script>
 
-<div class="u-ox-auto">
+<div class="u-ox-auto dev-wrap">
   <table class="clients devtable">
     <thead>
       <tr>
@@ -75,11 +72,6 @@
         <th>
           {tr('common.staticIp', 'Static IP')}<Help
             text={tr('devicesTable.alwaysGiveThisDeviceThe', 'Always give this device the same local address. Useful for port forwarding, printers, servers and NAS.')}
-          />
-        </th>
-        <th class="u-text-center">
-          {tr('devicesTable.blockInternet', 'Block internet')}<Help
-            text={tr('devicesTable.cutsThisDeviceOffFrom', 'Cuts this device off from the internet (it can still reach the router). Toggle back any time.')}
           />
         </th>
         <th class="u-text-right">
@@ -133,46 +125,34 @@
           <td class="dev-td-ip">
             <DeviceIpCell {r} busy={busy === r.mac} {onDraftIp} {onReserve} {onUnreserve} />
           </td>
-          <td class="dev-td-block u-text-center">
-            <span class="mob-lbl">{tr('devicesTable.blockInternet', 'Block internet')}</span>
-            <label class="toggle">
-              <input
-                type="checkbox"
-                aria-label={`Block internet for ${r.name}`}
-                checked={r.blocked}
-                onchange={() => onToggleBlock(r)}
-                disabled={$session.readOnly || busy === r.mac || ($monitoredDhcpOff && !r.blocked)}
-                title={$monitoredDhcpOff && !r.blocked ? tr('parentalOnGateway.title', 'Parental rules are set on the Gateway.') : undefined}
-              />
-              <span class="track"></span><span class="knob"></span>
-            </label>
-          </td>
           <td class="dev-td-act u-text-right u-ws-nowrap">
-            {#if r.ifname && !$session.readOnly}
+            <div class="dev-acts">
+              {#if r.ifname && !$session.readOnly}
+                <button
+                  class="btn sm kick"
+                  onclick={() => doKick(r)}
+                  disabled={busy === r.mac}
+                  title={tr('common.disconnectFromWiFi', 'Disconnect from Wi-Fi')}
+                >
+                  <Icon name="i-wifi-off" size={14} /> {tr('common.kick', 'Kick')}
+                </button>
+              {/if}
               <button
-                class="btn sm danger"
-                onclick={() => doKick(r)}
-                disabled={busy === r.mac}
-                title={tr('common.disconnectFromWiFi', 'Disconnect from Wi-Fi')}
+                class="btn sm wake"
+                onclick={() => doWake(r)}
+                disabled={$session.readOnly || busy === r.mac}
+                title={tr('common.wakeOnLan', 'Wake-on-LAN')}
               >
-                <Icon name="i-wifi-off" size={14} /> {tr('common.kick', 'Kick')}
+                <Icon name="i-power" size={14} /> {tr('common.wake', 'Wake')}
               </button>
-            {/if}
-            <button
-              class="btn sm wake"
-              onclick={() => doWake(r)}
-              disabled={$session.readOnly || busy === r.mac}
-              title={tr('common.wakeOnLan', 'Wake-on-LAN')}
-            >
-              <Icon name="i-power" size={14} /> {tr('common.wake', 'Wake')}
-            </button>
+            </div>
           </td>
         </tr>
       {/each}
       {#if !total}
-        <tr><td colspan="6" class="u-c-muted u-p-22">{tr('devicesTable.noDevicesSeenYet', 'No devices seen yet.')}</td></tr>
+        <tr><td colspan="5" class="u-c-muted u-p-22">{tr('devicesTable.noDevicesSeenYet', 'No devices seen yet.')}</td></tr>
       {:else if !rows.length}
-        <tr><td colspan="6" class="u-c-muted u-p-22">{tr('devicesTable.noDevicesMatchThisFilter', 'No devices match this filter.')}</td></tr>
+        <tr><td colspan="5" class="u-c-muted u-p-22">{tr('devicesTable.noDevicesMatchThisFilter', 'No devices match this filter.')}</td></tr>
       {/if}
     </tbody>
   </table>
@@ -182,10 +162,55 @@
   .devtable td {
     vertical-align: middle;
   }
-  .mob-lbl {
-    display: none;
+  .dev-wrap {
+    container-type: inline-size;
   }
-  @media (max-width: 760px) {
+  .dev-acts {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+  }
+  /* Room to breathe: the columns share the width, so the actions do not drift away from the rest. */
+  @container (min-width: 1080px) {
+    .devtable th {
+      padding: 13px 20px;
+    }
+    .devtable td {
+      padding: 17px 20px;
+    }
+    .devtable th:nth-child(1) {
+      width: 29%;
+    }
+    .devtable th:nth-child(2) {
+      width: 19%;
+    }
+    .devtable th:nth-child(3) {
+      width: 15%;
+    }
+    .devtable td :global(.cname) {
+      gap: 14px;
+    }
+  }
+  /* Little room (a tablet next to the menu): Kick above Wake, so nothing is cut off. */
+  @container (min-width: 716px) and (max-width: 1079.9px) {
+    .devtable th,
+    .devtable td {
+      padding-inline: 8px;
+    }
+    .dev-acts {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+      width: fit-content;
+      margin-left: auto;
+    }
+    .dev-acts .btn {
+      min-width: 84px;
+      padding-inline: 10px;
+    }
+  }
+  /* One card per device where the table does not fit: phones, and small windows next to the menu. */
+  @container (max-width: 715.9px) {
     .devtable thead {
       position: absolute;
       width: 1px;
@@ -199,8 +224,10 @@
       padding: 12px;
     }
     .devtable tbody tr {
-      display: grid;
-      grid-template-columns: 1fr auto;
+      /* Access point and connection share a line when both fit; nothing is cut off when they do not. */
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
       gap: 10px 12px;
       padding: 13px 14px;
       border: 1px solid var(--line);
@@ -211,9 +238,10 @@
     .devtable tbody td {
       padding: 0;
       border-bottom: 0;
+      max-width: 100%;
     }
     .devtable tbody td:first-child {
-      grid-column: 1 / -1;
+      flex: 0 0 100%;
     }
     .devtable tbody td.dev-td-conn {
       display: flex;
@@ -221,32 +249,16 @@
       gap: 8px;
       flex-wrap: wrap;
     }
-    .devtable tbody td.dev-td-block {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      justify-content: flex-end;
-      text-align: left !important;
-    }
-    .mob-lbl {
-      display: inline;
-      font-size: 12.5px;
-      color: var(--muted);
-      font-weight: 600;
-    }
     .devtable tbody td.dev-td-ip {
-      grid-column: 1 / -1;
+      flex: 0 0 100%;
     }
     .devtable tbody td.dev-td-act {
-      grid-column: 1 / -1;
-      display: flex;
-      gap: 8px;
-      justify-content: flex-end;
+      flex: 0 0 100%;
       text-align: left !important;
       padding-top: 8px;
       border-top: 1px solid var(--line-soft);
     }
-    .devtable tbody td.dev-td-act .btn {
+    .dev-acts .btn {
       flex: 1;
       min-width: 0;
     }

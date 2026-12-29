@@ -2,6 +2,7 @@
   import { tr } from '../../lib/i18n';
   // Beacon detail → Clients tab: devices on this access point, with Kick / Wake.
   import { untrack } from 'svelte';
+  import PrivateNumbers from '../PrivateNumbers.svelte';
   import Icon from '../Icon.svelte';
   import { bandName, type Client } from '../../lib/net';
   import { fetchIsolatedBeaconClients } from '../../lib/fleet';
@@ -66,7 +67,7 @@
 <div class="u-flex u-items-center u-justify-space-between u-gap-10 u-mb-12 u-flex-wrap">
   <h3 class="u-m-0 u-fs-14-5 u-inline-flex u-items-center u-gap-8">
     {tr('apClientsTab.connectedClients', 'Connected Clients')}
-    <span class="cnt-pill">{clients.length}</span>
+    <span class="cnt-pill"><PrivateNumbers text={clients.length} /></span>
   </h3>
   <button class="btn sm" type="button" disabled={loadingClients} onclick={loadClientsList}>
     <span class="spin-ic" class:spinning={loadingClients}><Icon name="i-refresh" size={14} /></span> {tr('common.refresh', 'Refresh')}
@@ -93,7 +94,7 @@
                 <!-- Same Kick/Wake buttons as the Devices page and device drawer. -->
                 {#if c.ifname}
                   <button
-                    class="btn sm danger"
+                    class="btn sm kick"
                     type="button"
                     disabled={$session.readOnly}
                     onclick={() => doKick(c)}

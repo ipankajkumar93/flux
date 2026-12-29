@@ -9,6 +9,7 @@ export type Theme = 'light' | 'dark';
 
 function readTheme(): Theme {
   try {
+    localStorage.removeItem('untangled-theme'); // left by the app Flux started from; nothing uses it
     const t = localStorage.getItem('flux-theme');
     if (t === 'light' || t === 'dark') return t;
     if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches) {

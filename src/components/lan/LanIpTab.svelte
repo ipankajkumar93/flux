@@ -160,6 +160,7 @@
             <span class="ip-prefix mono" aria-hidden="true">{poolPrefix}</span>
             <input
               id="lan-dhcp-from"
+              data-private-always
               type="text"
               class="mono"
               inputmode="numeric"
@@ -183,6 +184,7 @@
             <span class="ip-prefix mono" aria-hidden="true">{poolPrefix}</span>
             <input
               id="lan-dhcp-to"
+              data-private-always
               type="text"
               class="mono"
               inputmode="numeric"

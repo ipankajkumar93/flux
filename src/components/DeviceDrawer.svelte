@@ -297,7 +297,22 @@
       {:else if !row}
         <p class="hint">{tr('deviceDrawer.deviceDetailsNotFound', 'Device details not found.')}</p>
       {:else}
-        <DrawerSummary {row} {limits} {fleetBeacons} {fleetSelf} />
+        <DrawerSummary {row} {limits} {fleetBeacons} {fleetSelf}>
+          {#if !$session.readOnly}
+            <DrawerActions
+              paused={Boolean(pRule?.paused)}
+              blocked={limits.blocked}
+              canKick={Boolean(row.ifname)}
+              {busy}
+              {canEdit}
+              onPause={doPauseParental}
+              onResume={doResumeParental}
+              onToggleBlock={toggleBlock}
+              {doKick}
+              {doWake}
+            />
+          {/if}
+        </DrawerSummary>
 
         {#if !$session.readOnly}
           {#if signInIp}
@@ -336,19 +351,10 @@
             onRemove={doRemoveBw}
           />
           <DrawerParental bind:draft={pd} rule={pRule} {busy} {canEdit} dirty={pDirty} onSave={doSaveParental} />
-          <DrawerActions
-            paused={Boolean(pRule?.paused)}
-            blocked={limits.blocked}
-            canKick={Boolean(row.ifname)}
-            {busy}
-            {canEdit}
-            onPause={doPauseParental}
-            onResume={doResumeParental}
-            onToggleBlock={toggleBlock}
-            onOpenParental={openParental}
-            {doKick}
-            {doWake}
-          />
+          <button class="btn dr-wide" type="button" onclick={openParental}>
+            <Icon name="i-kids" size={16} />
+            {tr('drawerActions.openParentalControlsPage', 'Open Parental Controls page')}
+          </button>
         {/if}
       {/if}
     </div>
@@ -374,6 +380,10 @@
 />
 
 <style>
+  /* The drawer is a scrolling column: without this a single button is squeezed to fit. */
+  .dr-wide {
+    flex: none;
+  }
   /* Shared by the bandwidth and parental sections (src/components/drawer/). */
   :global(.drawer .dr-head) {
     display: flex;

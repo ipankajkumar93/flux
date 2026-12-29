@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tr } from '../../lib/i18n';
-  // Device Inspector actions: pause / resume, block, Parental Controls page, kick from Wi-Fi, Wake-on-LAN.
+  // Device Inspector actions: pause / resume, block, kick from Wi-Fi, Wake-on-LAN. Shown right under the name.
   import Icon from '../Icon.svelte';
   import { monitoredDhcpOff } from '../../lib/meshMembership';
 
@@ -13,7 +13,6 @@
     onPause: () => void;
     onResume: () => void;
     onToggleBlock: () => void;
-    onOpenParental: () => void;
     doKick: () => void;
     doWake: () => void;
   }
@@ -26,17 +25,15 @@
     onPause,
     onResume,
     onToggleBlock,
-    onOpenParental,
     doKick,
     doWake
   }: Props = $props();
 </script>
 
-<div class="u-grid u-gap-8">
-  <div class="u-flex u-gap-8">
+<div class="acts">
     {#if paused}
       <button
-        class="btn u-flex-1 u-min-w-0 u-p-0-10"
+        class="btn"
         type="button"
         onclick={onResume}
         disabled={busy || !canEdit}
@@ -45,7 +42,7 @@
       </button>
     {:else}
       <button
-        class="btn primary u-flex-1 u-min-w-0 u-p-0-10"
+        class="btn primary"
         type="button"
         onclick={onPause}
         disabled={busy || !canEdit || $monitoredDhcpOff}
@@ -55,7 +52,7 @@
       </button>
     {/if}
     <button
-      class="btn {blocked ? '' : 'danger'} u-flex-1 u-min-w-0 u-p-0-10"
+      class="btn {blocked ? '' : 'danger'}"
       type="button"
       onclick={onToggleBlock}
       disabled={busy || !canEdit || ($monitoredDhcpOff && !blocked)}
@@ -64,14 +61,9 @@
       <Icon name={blocked ? 'i-shield' : 'i-ban'} size={15} />
       {blocked ? tr('drawerActions.unblockInternet', 'Unblock Internet') : tr('drawerActions.blockInternet', 'Block Internet')}
     </button>
-  </div>
-  <button class="btn" type="button" onclick={onOpenParental}>
-    <Icon name="i-kids" size={16} /> {tr('drawerActions.openParentalControlsPage', 'Open Parental Controls page')}
-  </button>
-  <div class="u-flex u-gap-8">
     {#if canKick}
       <button
-        class="btn danger u-flex-1 u-min-w-0"
+        class="btn kick"
         type="button"
         onclick={doKick}
         disabled={busy}
@@ -81,7 +73,7 @@
       </button>
     {/if}
     <button
-      class="btn wake u-flex-1 u-min-w-0"
+      class="btn wake"
       type="button"
       onclick={doWake}
       disabled={busy}
@@ -89,5 +81,21 @@
     >
       <Icon name="i-power" size={15} /> {tr('common.wake', 'Wake')}
     </button>
-  </div>
 </div>
+
+<style>
+  .acts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  /* "Block Internet" fits half of a 320 px phone. */
+  .acts .btn {
+    min-width: 0;
+    padding-inline: 4px;
+  }
+  /* No Kick on a wired device: Wake takes the whole row. */
+  .acts .btn:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+</style>

@@ -2,6 +2,7 @@
   import { tr } from '../../lib/i18n';
   // Beacon detail → Overview tab: model, firmware, uptime, load, ports (with live activity LEDs), and the mode switch entry point.
   import { onDestroy, untrack } from 'svelte';
+  import PrivateNumbers from '../PrivateNumbers.svelte';
   import PortRack from '../PortRack.svelte';
   import { POLL_MS } from '../../lib/defaults';
   import { portActivity, sortPorts } from '../../lib/portView';
@@ -144,7 +145,7 @@
     </div>
     <div class="tile">
       <div class="k">{tr('common.uptime', 'Uptime')}</div>
-      <div class="v u-fs-15">{formatUptime(uptimeSec)}</div>
+      <div class="v u-fs-15"><PrivateNumbers text={formatUptime(uptimeSec)} /></div>
     </div>
     <div class="tile">
       <div class="k">{tr('apOverviewTab.cpuRam', 'CPU / RAM')}</div>

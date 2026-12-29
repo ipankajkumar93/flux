@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PrivateNumbers from '../components/PrivateNumbers.svelte';
   import Facts from '../components/Facts.svelte';
   import { tr } from '../lib/i18n';
   import { copyText } from '../lib/clipboard';
@@ -129,7 +130,7 @@
   {/if}
 
   <div class="panel">
-    <div class="panel-h"><h2>{tr('tailscale.machines', 'Machines')}</h2><span class="sub">{st.peers.length}</span></div>
+    <div class="panel-h"><h2>{tr('tailscale.machines', 'Machines')}</h2><span class="sub"><PrivateNumbers text={st.peers.length} /></span></div>
     <div class="u-ox-auto"><table class="clients">
       <thead><tr><th>{tr('tailscale.machine', 'Machine')}</th><th>{tr('tailscale.tailscaleIp', 'Tailscale IP')}</th><th>OS</th><th class="u-text-right">{tr('common.status', 'Status')}</th></tr></thead>
       <tbody>

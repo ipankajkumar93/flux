@@ -9,6 +9,7 @@ Keep every screen visually cohesive across light and dark modes (`src/app.css`, 
   - **Positive / safe bulk apply**: `.btn.good` (green)
   - **Impactful / disruptive actions (e.g., Reboot)**: `.btn.warn` (ember/amber)
   - **Destructive actions (e.g., Disconnect, Remove, Delete, Leave Mesh)**: `.btn.danger` (red)
+  - **Kick / Wake a device**: `.btn.kick` (soft red) and `.btn.wake` (soft green), the same everywhere (user 2026-12-29)
   - **Secondary / neutral actions**: `.btn` (or `.btn.ghost`)
 - Keep sibling action buttons at the same height/padding scale (`.btn` or `.btn.sm`) unless explicitly compact (e.g., `.btn.icon-only` inside input rows).
 
@@ -53,3 +54,9 @@ Keep every screen visually cohesive across light and dark modes (`src/app.css`, 
 
 ## 7. Lists of Name + State
 - States start in one column: put `grid-template-columns: fit-content(…) minmax(0, 1fr)` on the list and `subgrid` on the rows, so the longest name moves all states together. Never let a chip simply follow a name of varying length.
+
+## 8. Private Values (user decision 2026-12-29)
+- The eye button in the top bar hides private values everywhere. What is private is listed ONLY in `src/lib/privacyList.ts`;
+  its header says how to add something. A new feature that shows a name, address, account or key: check that the list covers it
+  and add an example to `tests/privacy.test.ts`. A value shown shortened needs `data-private-always`, a picture `data-private-content`,
+  a device count or uptime `<PrivateNumbers text={…} />`.

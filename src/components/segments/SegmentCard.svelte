@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from '../Icon.svelte';
+  import PrivateNumbers from '../PrivateNumbers.svelte';
   import { tr } from '../../lib/i18n';
   // One network segment: VLAN / internet / policy pills, repair notice, subnet, Wi-Fi, ports and devices.
   import type { ConnectedHost } from '../../lib/segments';
@@ -96,11 +97,11 @@
         <span class="seg-k">{tr('common.devices', 'Devices')}</span>
         {#if hosts.length}
           <button type="button" class="btn sm u-w-max-content" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>
-            {tr('segmentCard.onlineCount', '{count} online', { count: hosts.length })}
+            <PrivateNumbers text={tr('segmentCard.onlineCount', '{count} online', { count: hosts.length })} />
             <span class="chev" class:up={expanded} aria-hidden="true"><Icon name="i-chevron" size={13} /></span>
           </button>
         {:else}
-          <span class="muted">{tr('segmentCard.0Online', '0 online')}</span>
+          <span class="muted"><PrivateNumbers text={tr('segmentCard.0Online', '0 online')} /></span>
         {/if}
       </div>
     </div>

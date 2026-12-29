@@ -6,7 +6,7 @@
 // real on R2 (the uci redirect Flux writes, the DNAT fw4 loaded into dstnat_wan, gone after delete), R2 SSH +
 // Flux before each Keep, and firewall byte-exact after; it claims no reachability from outside. F3 (device
 // block in R1's forwarding) stays Gateway-only. Adopted: Port Forwarding is Managed by Gateway (skipped).
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { GW, AP, sh, trySh, uciChanges, ubus, waitFor } from './lib/router';
 import { signIn, openRoute, keepChanges, clickIfShown } from './lib/ui';
@@ -113,6 +113,14 @@ const viaR1Works = () =>
   /[1-9] packets received/.test(trySh(AP, `ip route replace 1.0.0.1/32 via ${GW} dev br-lan; ping -c2 -W2 1.0.0.1; ip route del 1.0.0.1/32 via ${GW} dev br-lan`, 20_000) ?? '');
 const blockRules = () => sh(GW, `uci show firewall | grep -i "48:8c:78:8a:e4:79" || true`);
 
+/** Block / Unblock Internet of one device: a button in the drawer its row in Devices opens. */
+async function openDeviceDrawer(page: Page, row: Locator): Promise<Locator> {
+  const drawer = page.getByRole('dialog', { name: 'Device details' });
+  if (!(await drawer.isVisible())) await row.locator('td').nth(1).click();
+  await expect(drawer).toBeVisible();
+  return drawer;
+}
+
 test('@mutate @s0w F3 Block internet for a device: firewall rule + nft, its traffic through R1 stops; unblock restores it', async ({ page }) => {
   test.skip(ON_AP, 'Gateway only: blocks R2 in R1\'s forwarding (not parameterised)');
   test.skip(gwHasAdoptedAp(), 'R2 is in the mesh, so it is not a device: F3b covers blocking');
@@ -121,8 +129,8 @@ test('@mutate @s0w F3 Block internet for a device: firewall rule + nft, its traf
   expect(viaR1Works(), 'baseline: R2 reaches 1.0.0.1 through R1').toBe(true);
   await signIn(page, GW);
   await openRoute(page, 'devices');
-  const sw = page.locator('.main').getByRole('checkbox', { name: `Block internet for ${AP}`, exact: true });
-  await sw.check({ force: true });
+  const devRow = page.locator('.main tr').filter({ hasText: /48:8c:78:8a:e4:79/i });
+  await (await openDeviceDrawer(page, devRow)).getByRole('button', { name: 'Block Internet' }).click();
   await clickIfShown(page.getByRole('dialog').getByRole('button', { name: /Block|Apply|Confirm/ }), 6000);
   if (await page.locator('[role="dialog"][aria-labelledby="ca-title"]').waitFor({ state: 'visible', timeout: 10_000 }).then(() => true, () => false)) await keepChanges(page, 120_000);
   await page.waitForTimeout(3000);
@@ -134,9 +142,10 @@ test('@mutate @s0w F3 Block internet for a device: firewall rule + nft, its traf
   await page.reload();
   await signIn(page, GW);
   await openRoute(page, 'devices');
-  await expect(sw, 'UI shows it blocked after reload').toBeChecked();
+  const unblock = (await openDeviceDrawer(page, devRow)).getByRole('button', { name: 'Unblock Internet' });
+  await expect(unblock, 'UI shows it blocked after reload').toBeVisible();
 
-  await sw.uncheck({ force: true });
+  await unblock.click();
   await clickIfShown(page.getByRole('dialog').getByRole('button', { name: /Unblock|Apply|Confirm/ }), 6000);
   if (await page.locator('[role="dialog"][aria-labelledby="ca-title"]').waitFor({ state: 'visible', timeout: 10_000 }).then(() => true, () => false)) await keepChanges(page, 120_000);
   await page.waitForTimeout(3000);
@@ -158,7 +167,8 @@ test('@mutate @s0w F3b Block internet: a device from Devices; a mesh router bloc
   const rules = (mac: string) => sh(GW, `uci show firewall | grep -i "src_mac='${mac}'" || true`);
   const live = (mac: string) => sh(GW, 'nft list ruleset').toUpperCase().includes(mac);
   const row = (mac: string) => page.locator('.main tr').filter({ hasText: new RegExp(mac, 'i') });
-  const block = (mac: string) => row(mac).getByRole('checkbox', { name: /^Block internet for / });
+  const act = async (mac: string, name: 'Block Internet' | 'Unblock Internet') =>
+    (await openDeviceDrawer(page, row(mac))).getByRole('button', { name });
   const settle = async () => {
     await clickIfShown(page.getByRole('dialog').getByRole('button', { name: /Block|Apply|Confirm/ }), 6000);
     if (await page.locator('[role="dialog"][aria-labelledby="ca-title"]').waitFor({ state: 'visible', timeout: 10_000 }).then(() => true, () => false)) await keepChanges(page, 120_000);
@@ -169,9 +179,9 @@ test('@mutate @s0w F3b Block internet: a device from Devices; a mesh router bloc
   try {
     await signIn(page, GW);
     await openRoute(page, 'devices');
-    await expect(block(pcMac)).toBeVisible({ timeout: 30_000 });
+    await expect(row(pcMac)).toBeVisible({ timeout: 30_000 });
     await expect(row(R2_MAC), 'a mesh router that is not blocked is not a device').toHaveCount(0);
-    await block(pcMac).check({ force: true });
+    await (await act(pcMac, 'Block Internet')).click();
     await settle();
     expect(await waitFor(() => rules(pcMac) !== '' && live(pcMac), 30_000, 2000), 'rule saved and live in nft').toBe(true);
     expect(uciChanges(GW)).toBe('');
@@ -181,8 +191,8 @@ test('@mutate @s0w F3b Block internet: a device from Devices; a mesh router bloc
     console.log(`F3b rule Flux wrote: ${JSON.stringify(same)}`);
     await page.reload();
     await signIn(page, GW, 'devices');
-    await expect(block(pcMac), 'shown as blocked after a reload').toBeChecked({ timeout: 30_000 });
-    await block(pcMac).uncheck({ force: true });
+    await expect(await act(pcMac, 'Unblock Internet'), 'shown as blocked after a reload').toBeVisible({ timeout: 30_000 });
+    await (await act(pcMac, 'Unblock Internet')).click();
     await settle();
     expect(await waitFor(() => rules(pcMac) === '' && !live(pcMac), 30_000, 2000), 'unblocked: rule gone').toBe(true);
     expect(sh(GW, 'uci export firewall'), 'firewall byte-exact').toBe(start);
@@ -191,8 +201,8 @@ test('@mutate @s0w F3b Block internet: a device from Devices; a mesh router bloc
     expect(await waitFor(() => !viaR1Works(), 20_000, 3000), 'the rule Flux writes stops real traffic').toBe(true);
     await page.reload();
     await signIn(page, GW, 'devices');
-    await expect(block(R2_MAC), 'still listed, as blocked').toBeChecked({ timeout: 30_000 });
-    await block(R2_MAC).uncheck({ force: true });
+    await expect(await act(R2_MAC, 'Unblock Internet'), 'still listed, as blocked').toBeVisible({ timeout: 30_000 });
+    await (await act(R2_MAC, 'Unblock Internet')).click();
     await settle();
     expect(await waitFor(() => rules(R2_MAC) === '' && viaR1Works(), 40_000, 3000), 'unblocked: traffic flows again').toBe(true);
     await expect(row(R2_MAC), 'and it is no longer listed').toHaveCount(0, { timeout: 30_000 });

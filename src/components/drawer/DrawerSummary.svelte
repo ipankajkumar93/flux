@@ -1,6 +1,7 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { tr } from '../../lib/i18n';
-  // Device Inspector header (icon, name, badges, online state) and the read-only facts.
+  // Device Inspector header (icon, name, badges, online state), the main buttons, and the read-only facts.
   import { getDeviceStatusBadges } from '../../lib/devices';
   import { apRoleClass, type FleetBeaconNode, type FleetDeviceRow } from '../../lib/fleet';
   import type { DeviceLimits } from '../../lib/fleetControls';
@@ -13,8 +14,10 @@
     limits: DeviceLimits;
     fleetBeacons: FleetBeaconNode[];
     fleetSelf: { ip?: string; role?: string; mode?: string; controllerIp?: string };
+    /** The main buttons, between the header and the facts. */
+    children?: Snippet;
   }
-  let { row, limits, fleetBeacons, fleetSelf }: Props = $props();
+  let { row, limits, fleetBeacons, fleetSelf, children }: Props = $props();
 
   const pRule = $derived(limits.parental ?? null);
   const bwRule = $derived(limits.bw ?? null);
@@ -40,6 +43,8 @@
     {row.online ? tr('common.online', 'Online') : tr('common.offline', 'Offline')}
   </span>
 </div>
+
+{@render children?.()}
 
 <Facts wide class="u-mt-14 u-mb-14">
   <dt>{tr('common.apNode', 'AP / Node')}</dt>

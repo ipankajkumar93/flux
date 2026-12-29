@@ -16,7 +16,7 @@
     {tr('devices.writesA', 'writes a')} <span class="mono">{tr('devices.configHost', 'config host')}</span>
     {tr('devices.entryIn', 'entry in')}
     <span class="mono">/etc/config/dhcp</span>.
-    <b>{tr('devices.blockInternet', 'Block internet')}</b>
+    <b>{tr('drawerActions.blockInternet', 'Block Internet')}</b>
     {tr('devices.writesA', 'writes a')} <span class="mono">{tr('devices.configRule', 'config rule')}</span>
     {tr('common.in', 'in')}
     <span class="mono">/etc/config/firewall</span>

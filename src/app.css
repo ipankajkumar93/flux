@@ -218,6 +218,11 @@ a.btn{text-decoration:none}
 .btn.wake:hover:not(:disabled){background:#d4efdd;border-color:#5fbf86;color:#11542f;box-shadow:0 0 12px 0 rgba(31,157,85,.22)}
 :root[data-theme="dark"] .btn.wake{background:#16301f;border-color:#2f6b45;color:#8fe0ae}
 :root[data-theme="dark"] .btn.wake:hover:not(:disabled){background:#1c3d28;border-color:#3f8d5c;color:#b4efc9}
+/* Kick (disconnect from Wi-Fi): the red twin of Wake. The device can come back, so it is softer than .danger. */
+.btn.kick{background:#fdecec;border-color:#eab0b0;color:#9d2d2d}
+.btn.kick:hover:not(:disabled){background:#f9dada;border-color:#d97a7a;color:#842323;box-shadow:0 0 12px 0 rgba(181,56,56,.22)}
+:root[data-theme="dark"] .btn.kick{background:#371b1b;border-color:#7a3a3a;color:#f0a8a8}
+:root[data-theme="dark"] .btn.kick:hover:not(:disabled){background:#462222;border-color:#a04c4c;color:#f7c6c6}
 .btn.warn{background:#d97706;border-color:transparent;color:#ffffff}
 .btn.warn:hover:not(:disabled){background:#b45309;color:#ffffff;border-color:transparent;box-shadow:0 0 16px 0 rgba(217,119,6,.32)}
 :root[data-theme="dark"] .btn.warn{background:#b45309;border-color:#d97706;color:#fef3c7}
@@ -862,14 +867,22 @@ body:has(.unsaved-bar) .to-top{bottom:134px}
   .topbar .tb-logout{width:36px;padding:0;justify-content:center;flex:0 0 36px}
   .topbar .tb-logout .tb-label{display:none}
 }
-/* Narrowest phones: the icons fill the row, so name and role get a row of their own. */
-@media (max-width:400px){
-  .app:has(.role-chip){grid-template-rows:100px 1fr}
-  .topbar:has(.role-chip){flex-wrap:wrap;align-content:center;gap:6px 8px}
-  .topbar:has(.role-chip) .model{order:1;flex:1 0 100%}
-  .topbar:has(.role-chip) .model-line{flex-direction:row;align-items:center;gap:8px}
-  .topbar:has(.role-chip) .role-chip{font-size:13px;padding:4px 12px}
+/* Phones: the icons fill the row, so name and role get a row of their own. */
+@media (max-width:480px){
+  .app{grid-template-rows:100px 1fr}
+  .topbar{flex-wrap:wrap;align-content:center;gap:6px 4px;justify-content:space-between}
+  .topbar .model{order:1;flex:1 0 100%}
+  .topbar .model-line{flex-direction:row;align-items:center;gap:8px}
+  .topbar .role-chip{font-size:13px;padding:4px 12px}
 }
+/* Private values while the eye in the top bar is closed (privacyList.ts, privacyScreen.ts). */
+[data-privacy] [data-private]{filter:blur(6px);user-select:none}
+/* A field being edited is readable. */
+[data-privacy] :is(input,textarea,select)[data-private]:focus{filter:none}
+/* Not every browser blurs text inside an SVG: a soft bar over the letters instead. */
+[data-privacy] svg :is(text,tspan)[data-private]{filter:none;fill:transparent!important;stroke:var(--line)!important;stroke-width:10px;stroke-linejoin:round}
+/* Pictures: strong enough that a QR code cannot be scanned. */
+[data-privacy] [data-private-content]{filter:blur(16px)}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.001ms!important;transition-duration:.001ms!important}}
 
 /* ======================================================================
