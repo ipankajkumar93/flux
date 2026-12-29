@@ -35,7 +35,7 @@ test('@mutate @usagesave UH2 Save across reboots: off by default; on keeps the t
       90_000
     );
     await signIn(page, GW);
-    await openRoute(page, 'usage');
+    await openRoute(page, 'usage-history');
     const box = main(page).getByRole('checkbox', { name: 'Save usage totals across reboots' });
     await expect(box).toBeVisible();
     await expect(box, 'off by default').not.toBeChecked();
@@ -77,7 +77,7 @@ test('@mutate @usagesave UH2 Save across reboots: off by default; on keeps the t
 
     await page.reload();
     await signIn(page, GW);
-    await openRoute(page, 'usage');
+    await openRoute(page, 'usage-history');
     await expect(box, 'the page shows the stored state').toBeChecked();
     await box.uncheck({ force: true });
     await expect(page.locator('.toast').filter({ hasText: 'memory only' }).first()).toBeVisible({ timeout: 60_000 });

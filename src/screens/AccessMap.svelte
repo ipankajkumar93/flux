@@ -3,7 +3,7 @@
   // Access Map (TO_DO item 9): read-only map + router-stored zone purposes & rollback-protected fixes (U-TD9c).
   import { onMount, tick } from 'svelte';
   import { tr } from '../lib/i18n';
-  import { pageMeta, session } from '../lib/stores';
+  import { pageMeta, session, goSub, subPath } from '../lib/stores';
   import { toast } from '../lib/toast';
   import { errorText } from '../lib/errors';
   import Icon from '../components/Icon.svelte';
@@ -33,7 +33,7 @@
   let map = $state<AccessMap | null>(null);
   let loading = $state(true);
   let error = $state('');
-  let selected = $state('');
+  const selected = $derived(map?.zones.find((z) => z.name === $subPath[0])?.name ?? map?.zones[0]?.name ?? '');
   let purposes: Record<string, Purpose | undefined> = $state({});
   let busy = $state(false);
   let pendingFix = $state<{ m: Mismatch; plan: FixPlan } | null>(null);
@@ -51,7 +51,6 @@
       if (zp.fromBrowser && !readOnly) {
         await importBrowserPurposes(zp.purposes).catch(() => undefined);
       }
-      if (!map.zones.some((z) => z.name === selected)) selected = map.zones[0]?.name ?? '';
     } catch (e) {
       error = errorText(e, tr('accessmap.loadFailed', 'Could not read the firewall settings from the router.'));
     } finally {
@@ -111,7 +110,7 @@
     }
   }
   async function openZone(name: string) {
-    selected = name;
+    if (name !== selected) goSub([name]);
     await tick();
     detailEl?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
@@ -166,7 +165,7 @@
           role="tab"
           aria-selected={z.name === selected}
           class:active={z.name === selected}
-          onclick={() => (selected = z.name)}
+          onclick={() => z.name !== selected && goSub([z.name])}
         >
           {z.name}
         </button>

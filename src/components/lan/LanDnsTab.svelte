@@ -16,6 +16,7 @@
     type LocalCname,
     type LocalDomain
   } from '../../lib/lan';
+  import Icon from '../Icon.svelte';
 
   interface Props {
     dns: DnsCfg | null;
@@ -187,6 +188,7 @@
             onclick={() => delDhcp(d.id)}
             aria-label={`Remove ${d.name}`}
           >
+            <Icon name="i-trash" size={14} />
             {tr('common.remove', 'Remove')}
           </button>{/if}
       </div>
@@ -230,6 +232,7 @@
             onclick={() => delDhcp(c.id)}
             aria-label={`Remove ${c.cname}`}
           >
+            <Icon name="i-trash" size={14} />
             {tr('common.remove', 'Remove')}
           </button>{/if}
       </div>

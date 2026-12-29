@@ -19,8 +19,8 @@ test('@shots wizard steps at 4 widths x 2 themes (read-only)', async ({ page }) 
     await page.evaluate((t) => { localStorage.setItem('flux-theme', t); document.documentElement.setAttribute('data-theme', t); }, theme);
     for (const w of [320, 375, 1024, 1440]) {
       await page.setViewportSize({ width: w, height: 900 });
-      await openRoute(page, 'map'); // leave first: the wizard starts again at step 1
-      await openRoute(page, 'wizard');
+      await openRoute(page, 'overview'); // leave first: the wizard starts again at step 1
+      await openRoute(page, 'setup-wizard');
       await expect(page.locator('.main').getByRole('button', { name: /Next: Internet/ })).toBeVisible({ timeout: 30_000 });
       for (const [name, next] of STEPS) {
         if (next) {

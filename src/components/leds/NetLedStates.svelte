@@ -1,33 +1,21 @@
 <script lang="ts">
-  // What the internet status light shows and what it means, in one line; the current state is marked.
+  // What the internet status light shows in one colour and what it means; the current state is marked.
   import { tr } from '../../lib/i18n';
-  import { NET_LED_STATES, type NetLedState, type NetLedStyle } from '../../lib/netLed';
+  import { NET_LED_STATES, type NetLedState } from '../../lib/netLed';
 
-  interface Props {
-    style: NetLedStyle;
-    lit: NetLedState | null;
-  }
-  let { style, lit }: Props = $props();
+  let { lit }: { lit: NetLedState | null } = $props();
 
-  const names = $derived<Record<NetLedState, string>>(
-    style === 'colour'
-      ? {
-          online: tr('netLed.green', 'Green: internet works'),
-          nonet: tr('netLed.yellow', 'Yellow: no internet'),
-          down: tr('netLed.red', 'Red: no connection')
-        }
-      : {
-          online: tr('netLed.steady', 'Steady: internet works'),
-          nonet: tr('netLed.slowBlink', 'Slow blink: no internet'),
-          down: tr('netLed.fastBlink', 'Fast blink: no connection')
-        }
-  );
+  const names: Record<NetLedState, string> = {
+    online: tr('netLed.steady', 'Steady: internet works'),
+    nonet: tr('netLed.slowBlink', 'Slow blink: no internet'),
+    down: tr('netLed.fastBlink', 'Fast blink: no connection')
+  };
 </script>
 
 <ul>
   {#each NET_LED_STATES as s (s)}
     <li class:lit={lit === s} aria-current={lit === s ? 'true' : undefined}>
-      <span class="bulb {style} {s}" aria-hidden="true"></span>{names[s]}
+      <span class="bulb {s}" aria-hidden="true"></span>{names[s]}
     </li>
   {/each}
 </ul>
@@ -58,25 +46,16 @@
     font-weight: 700;
   }
   .bulb {
-    --c: var(--dot-good);
     flex: 0 0 auto;
     width: 9px;
     height: 9px;
     border-radius: 50%;
-    background: var(--c);
+    background: var(--dot-good);
   }
-  .bulb.colour.nonet {
-    --c: var(--warn);
-  }
-  .bulb.colour.down {
-    --c: var(--dot-crit);
-  }
-  /* Like the light itself: every colour blinks slowly. */
-  .bulb.colour,
-  .bulb.blink.nonet {
+  .bulb.nonet {
     animation: net-led-blink 2s steps(1) infinite;
   }
-  .bulb.blink.down {
+  .bulb.down {
     animation: net-led-blink 0.6s steps(1) infinite;
   }
   @keyframes net-led-blink {

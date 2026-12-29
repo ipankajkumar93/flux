@@ -60,8 +60,8 @@ test.afterAll(() => {
 });
 
 async function wizard(page: Page, country: string, enc: string, peek: boolean) {
-  await openRoute(page, 'map');
-  await openRoute(page, 'wizard');
+  await openRoute(page, 'overview');
+  await openRoute(page, 'setup-wizard');
   const m = main(page);
   await expect(m.getByRole('button', { name: /Next: Internet/ })).toBeVisible({ timeout: 30_000 });
   if (peek) {

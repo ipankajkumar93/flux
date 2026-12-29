@@ -7,9 +7,11 @@
   import SnapshotUsb from './SnapshotUsb.svelte';
   import SnapshotPeers from './SnapshotPeers.svelte';
   import SnapshotImport from './SnapshotImport.svelte';
+  import SnapshotSource from './SnapshotSource.svelte';
 
   let { latestId, readOnly }: { latestId: string; readOnly: boolean } = $props();
 
+  const uid = $props.id();
   let source = $state<ImportedSnapshot | null>(null);
   let origin = $state('');
 
@@ -19,48 +21,47 @@
   }
 </script>
 
-<div class="scw">
-  <section class="sc-sec">
-    <div class="sc-h">
-      <h3>{tr('firmware.offRouterTitle', 'Restore from a copy')}</h3>
-      {#if !readOnly}<SnapshotFileImport disabled={false} {onRead} />{/if}
-    </div>
-    <p class="hint">
-      {tr(
-        'firmware.offRouterHint',
-        'Use a snapshot you downloaded, one on a USB drive, or one kept by another router. You see what changes before anything is staged.'
-      )}
-    </p>
-  </section>
-  <SnapshotUsb {latestId} {readOnly} {onRead} />
-  <SnapshotPeers {readOnly} {onRead} />
-</div>
+<section class="scw" aria-labelledby="{uid}-h">
+  <h3 id="{uid}-h">{tr('firmware.offRouterTitle2', 'Copies outside this router')}</h3>
+  <p class="hint">
+    {tr('firmware.offRouterHint2', 'Restore from any of them. You see what changes before anything is staged.')}
+  </p>
+  <div class="scw-list">
+    {#if !readOnly}
+      <SnapshotSource
+        icon="i-paste"
+        title={tr('firmware.fileTitle', 'Downloaded file')}
+        status={tr('firmware.fileStatus', 'A snapshot you saved on this device')}
+      >
+        {#snippet action()}<SnapshotFileImport disabled={false} {onRead} />{/snippet}
+      </SnapshotSource>
+    {/if}
+    <SnapshotUsb {latestId} {readOnly} {onRead} />
+    <SnapshotPeers {readOnly} {onRead} />
+  </div>
+</section>
 
 <SnapshotImport {source} {origin} onDone={() => (source = null)} />
 
 <style>
   .scw {
-    display: grid;
-    gap: 0;
-    margin-top: 6px;
+    margin-top: 22px;
   }
-  .scw :global(.sc-sec) {
-    display: grid;
-    gap: 8px;
-    padding: 14px 0;
-    border-top: 1px solid var(--line);
-  }
-  .scw :global(.sc-h) {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-  .scw :global(.sc-h h3) {
+  h3 {
     margin: 0;
-    font-size: 13.5px;
+    font-size: 14px;
     font-weight: 600;
+  }
+  .scw > .hint {
+    margin: 3px 0 10px;
+  }
+  .scw-list {
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .scw-list > :global(* + *) {
+    border-top: 1px solid var(--line-soft);
   }
   .scw :global(.sc-sec .hint) {
     margin: 0;

@@ -32,7 +32,7 @@ test('Manage beacon: every tab fits', async ({ page }) => {
 });
 
 test('Segment wizard: title, steps and buttons stay whole on every step', async ({ page }) => {
-  await signIn(page, '#segments');
+  await signIn(page, '#network-segments');
   const found: string[] = [];
   await page.getByRole('button', { name: /IoT/ }).first().click();
   const dialog = page.locator('.sw-dialog');
@@ -55,7 +55,7 @@ test('Segment wizard: title, steps and buttons stay whole on every step', async 
   expect(found).toEqual([]);
 });
 
-const WITH_TABS = ['lan', 'wireless', 'vpn', 'services', 'log', 'parental', 'channels', 'devices', 'usage', 'diag'];
+const WITH_TABS = ['local-network', 'main-wi-fi', 'wireguard-openvpn', 'services-tasks', 'system-log', 'parental-controls', 'channel-scanner', 'devices', 'usage-history', 'diagnostics'];
 test('inner tabs of every page fit', async ({ page }) => {
   test.setTimeout(180_000);
   await signIn(page);

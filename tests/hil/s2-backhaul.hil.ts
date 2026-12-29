@@ -47,7 +47,7 @@ test.afterAll(async () => {
 });
 
 async function openCard(page: Page) {
-  await openRoute(page, 'mesh');
+  await openRoute(page, 'mesh-wi-fi');
   const row = page.locator('.bh-row', { hasNotText: 'Monitored AP' }).first();
   await expect(row).toBeVisible({ timeout: 60_000 });
   return row;

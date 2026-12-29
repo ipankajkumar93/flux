@@ -20,11 +20,19 @@ test('device drawer rows line up', async ({ page }) => {
 });
 
 test('port details rows line up', async ({ page }) => {
-  await signIn(page, '#map');
+  await signIn(page, '#overview');
   await page
     .locator('.port-lbl')
     .filter({ hasText: /lan ?1/i })
     .first()
     .click();
   await straight(page.locator('.port-detail'));
+});
+
+test('a single-band Wi-Fi card names the address rows like the other cards', async ({ page }) => {
+  await signIn(page, '#main-wi-fi');
+  await page.getByRole('tab', { name: '2.4 GHz', exact: true }).click();
+  const row = page.locator('.form-row').filter({ hasText: 'IP & DHCP range' }).first();
+  await straight(row);
+  await expect(row.locator('dt')).toHaveText(['Router address', 'Subnet', 'DHCP pool']);
 });

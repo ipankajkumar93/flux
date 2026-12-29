@@ -78,7 +78,7 @@
       onOpenHealth={(ip) => {
         pendingHealthOrigin.set({ route: 'beacons', beaconIp: ip });
         pendingHealthTargetIp.set(ip);
-        go('hub-diag', 'health');
+        go('diagnostics-logs', 'config-health');
       }}
       onRemoveBeacon={() => {
         if (!managedBeacon) return;

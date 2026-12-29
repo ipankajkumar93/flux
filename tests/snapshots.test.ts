@@ -129,15 +129,17 @@ test('restore from another model needs an explicit OK; restore plans every confi
 
 test('snapshot UI: own components, load/error states, passphrase confirm, plain-download warning, device warning', () => {
   const panel = readFileSync('src/components/firmware/SnapshotsPanel.svelte', 'utf8');
+  const download = readFileSync('src/components/firmware/SnapshotDownload.svelte', 'utf8');
   const restore = readFileSync('src/components/firmware/SnapshotRestore.svelte', 'utf8');
   const fw = readFileSync('src/screens/Firmware.svelte', 'utf8');
   assert.match(fw, /<SnapshotsPanel \/>/);
   assert.doesNotMatch(fw, /listSnapshots|deleteSnapshot/);
   assert.match(panel, /\{#if loading\}/);
   assert.match(panel, /\{:else if loadError\}/);
-  assert.match(panel, /passMismatch/);
-  assert.match(panel, /firmware\.snapPlainTitle/);
-  assert.match(panel, /else plainId = id;/, 'no passphrase → ask before downloading');
+  assert.doesNotMatch(panel, /triggerJsonDownload/, 'every download goes through the dialog');
+  assert.match(download, /ready = \$derived\(plain \|\| \(pass !== '' && pass2 === pass\)\)/, 'passphrase twice, or an explicit choice');
+  assert.match(download, /if \(!id \|\| !ready\) return;/);
+  assert.match(download, /confirmDisabled=\{!ready\}/);
   assert.match(restore, /allowOtherDevice: otherDeviceOk/);
   assert.match(restore, /!preview\.sameDevice && !otherDeviceOk/);
   assert.match(restore, /firmware\.snapStagedFirst/);

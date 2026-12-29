@@ -72,7 +72,7 @@
     <div class="ext-head u-flex u-items-center u-gap-13 u-flex-wrap u-mb-16">
       <div class="devicon"><Icon name="i-ext" size={22} /></div>
       <div class="u-flex-1-1-180 u-min-w-0"><b class="u-fs-15">{tr('extendWifi.chooseANetworkToExtend', 'Choose a network to extend')}</b><div class="hint">{tr('extendWifi.scanForNearbyWiFi', 'Scan for nearby Wi-Fi the router can see.')}</div></div>
-      <button class="btn u-ml-auto" onclick={doScan} disabled={scanning}>{scanning ? tr('common.scanning', 'Scanning…') : scanned ? tr('common.rescan', 'Rescan') : tr('extendWifi.scan', 'Scan')}</button>
+      <button class="btn u-ml-auto" onclick={doScan} disabled={scanning}><Icon name="i-refresh" size={14} /> {scanning ? tr('common.scanning', 'Scanning…') : scanned ? tr('common.rescan', 'Rescan') : tr('extendWifi.scan', 'Scan')}</button>
     </div>
     {#if scanError}<p class="hint u-c-crit-text">{scanError}</p>{/if}
     {#each results as n, ki (ki)}

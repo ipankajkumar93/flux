@@ -45,14 +45,14 @@ test.afterAll(() => {
 test('@mutate @pkadblock PK-ADBLOCK adblock: install, real DNS blocking, custom block/allow lists, off, uninstall', async ({ page }) => {
   test.setTimeout(1_500_000);
   await signIn(page, GW);
-  await openRoute(page, 'aiprotect');
+  await openRoute(page, 'protection-adblock');
   const card = main(page).locator('.gcard').filter({ hasText: 'Block ads & trackers' });
   await expect(card).toContainText('Not installed');
   await card.getByRole('button', { name: 'Install adblock ›' }).click();
   await main(page).getByRole('button', { name: 'Install adblock', exact: true }).click();
   await expect(page.locator('.toast').filter({ hasText: 'Installed adblock' }).first()).toBeVisible({ timeout: 300_000 });
 
-  await openRoute(page, 'aiprotect');
+  await openRoute(page, 'protection-adblock');
   const chip = card.locator('.statechip');
   await expect(chip).toBeVisible({ timeout: 30_000 });
   console.log(`PK-ADBLOCK right after install: Flux says "${await chip.innerText()}", uci adb_enabled=${sh(GW, 'uci -q get adblock.global.adb_enabled; true').trim()}, service:\n${status()}`);
@@ -103,6 +103,6 @@ test('@mutate @pkadblock PK-ADBLOCK adblock: install, real DNS blocking, custom 
   expect(await waitFor(() => world() === world0, 60_000), '/etc/apk/world as at the start').toBe(true);
   console.log(`PK-ADBLOCK left by apk: ${configs() !== configs0 ? sh(GW, 'ls -la /etc/config/adblock') : 'no config'}; ${trySh(GW, 'ls /etc/adblock 2>/dev/null') || 'no /etc/adblock'}`);
   expect(resolves(AD), 'DNS normal after removal').toBe(true);
-  await openRoute(page, 'aiprotect');
+  await openRoute(page, 'protection-adblock');
   await expect(card, 'not installed after removal').toContainText('Not installed');
 });

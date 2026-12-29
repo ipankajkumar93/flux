@@ -127,7 +127,7 @@
         >
           {promoting ? tr('beaconsStandalone.settingUp', 'Setting up…') : tr('beaconsStandalone.makeThisTheGateway', 'Make this the Gateway')}
         </button>
-        <button class="btn" type="button" onclick={() => go('hub-wifi', 'mesh')}>{tr('beaconsStandalone.openMeshWiFi', 'Open Mesh Wi-Fi ›')}</button>
+        <button class="btn" type="button" onclick={() => go('wi-fi-mesh', 'mesh-wi-fi')}>{tr('beaconsStandalone.openMeshWiFi', 'Open Mesh Wi-Fi ›')}</button>
       </div>
     </div>
   {/if}

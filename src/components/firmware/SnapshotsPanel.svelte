@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Configuration snapshots on the router (U-TD7b): take, schedule, download (optionally encrypted in
-  // the browser), restore (staged into the Changes Bar, never applied here) and delete.
+  // Configuration snapshots on the router (U-TD7b): take, schedule, download (SnapshotDownload),
+  // restore (staged into the Changes Bar, never applied here) and delete.
   import { onMount } from 'svelte';
   import { tr } from '../../lib/i18n';
   import { errorText } from '../../lib/errors';
@@ -9,20 +9,16 @@
   import {
     createSnapshot,
     deleteSnapshot,
-    encryptSnapshot,
-    getSnapshot,
     listSnapshots,
     loadSnapshotSchedule,
     saveSnapshotSchedule,
-    triggerJsonDownload,
     type SnapshotMeta,
     type SnapshotSchedule
   } from '../../lib/snapshots';
   import Modal from '../Modal.svelte';
-  import PasswordInput from '../PasswordInput.svelte';
   import Icon from '../Icon.svelte';
-  import SnapshotPackages from './SnapshotPackages.svelte';
   import SnapshotCopies from './SnapshotCopies.svelte';
+  import SnapshotDownload from './SnapshotDownload.svelte';
   import { latestOf } from '../../lib/snapshotCopies';
   import { session } from '../../lib/stores';
   import SnapshotRestore from './SnapshotRestore.svelte';
@@ -33,13 +29,9 @@
   let loading = $state(true);
   let loadError = $state('');
   let busy = $state(false);
-  let pass = $state('');
-  let pass2 = $state('');
   let deleteId = $state<string | null>(null);
-  let plainId = $state<string | null>(null);
+  let downloadId = $state<string | null>(null);
   let restoreTarget = $state<SnapshotMeta | null>(null);
-
-  const passMismatch = $derived(pass !== '' && pass2 !== pass);
 
   async function load() {
     loading = true;
@@ -89,7 +81,7 @@
           : tr('firmware.snapLabelManual', 'Manual snapshot');
         const res = await createSnapshot(label, andDownload ? 'pre-upgrade' : 'manual');
         await load();
-        if (andDownload) requestDownload(res.id);
+        if (andDownload) downloadId = res.id;
         else
           toast(
             res.dedup
@@ -99,34 +91,6 @@
           );
       },
       tr('firmware.snapFailed', 'Could not create snapshot')
-    );
-
-  /** A plain download holds Wi-Fi passwords and keys readable by anyone: ask first. */
-  function requestDownload(id: string) {
-    if (passMismatch) {
-      toast(tr('firmware.snapPassMismatch', 'The two passphrases do not match.'), 'error');
-      return;
-    }
-    if (pass) void download(id);
-    else plainId = id;
-  }
-
-  const download = (id: string) =>
-    run(
-      async () => {
-        const raw = JSON.stringify(await getSnapshot(id), null, 2);
-        if (pass) {
-          triggerJsonDownload(
-            `flux-snapshot-${id}.enc.json`,
-            JSON.stringify(await encryptSnapshot(raw, pass), null, 2)
-          );
-          toast(tr('firmware.snapDownloadedEnc', 'Encrypted snapshot downloaded'), 'success');
-        } else {
-          triggerJsonDownload(`flux-snapshot-${id}.json`, raw);
-          toast(tr('firmware.snapDownloaded', 'Snapshot downloaded'), 'success');
-        }
-      },
-      tr('firmware.snapDownloadFailed', 'Could not download snapshot')
     );
 
   const confirmDelete = () =>
@@ -146,14 +110,19 @@
 <div class="panel narrow snp">
   <div class="panel-h">
     <h2>{tr('firmware.snapshots', 'Snapshots')} <span class="cnt-pill">{snaps.length}</span></h2>
-    <button
-      class="btn sm primary snp-take"
-      type="button"
-      onclick={() => take(false)}
-      disabled={busy || loading || !!loadError}
-    >
-      {tr('firmware.takeSnapshot', 'Take snapshot')}
-    </button>
+    <div class="snp-take">
+      <button class="btn sm" type="button" onclick={() => take(true)} disabled={busy || loading || !!loadError}>
+        {tr('firmware.snapAndDownload', 'Take snapshot + download')}
+      </button>
+      <button
+        class="btn sm primary"
+        type="button"
+        onclick={() => take(false)}
+        disabled={busy || loading || !!loadError}
+      >
+        {tr('firmware.takeSnapshot', 'Take snapshot')}
+      </button>
+    </div>
   </div>
   <div class="panel-b">
     {#if loading}
@@ -166,95 +135,59 @@
         </button>
       </div>
     {:else}
-      <div class="form-row">
-        <label class="lbl" for="{uid}-sched">{tr('firmware.snapSchedule', 'Automatic schedule')}</label>
-        <div class="ctl">
-          <select id="{uid}-sched" value={schedule} onchange={changeSchedule} disabled={busy}>
-            <option value="off">{tr('common.off', 'Off')}</option>
-            <option value="daily">{tr('firmware.schedDaily', 'Daily (03:00)')}</option>
-            <option value="weekly">{tr('firmware.schedWeekly', 'Weekly (Sunday 03:00)')}</option>
-            <option value="monthly">{tr('firmware.schedMonthly', 'Monthly (1st 03:00)')}</option>
-          </select>
-        </div>
-      </div>
-      <div class="form-row">
-        <label class="lbl" for="{uid}-pass">{tr('firmware.snapPass', 'Download passphrase')}</label>
-        <div class="ctl snp-pass">
-          <PasswordInput
-            id="{uid}-pass"
-            bind:value={pass}
-            policy={false}
-            autocomplete="new-password"
-            placeholder={tr('firmware.snapPassHint', 'Optional (AES-GCM in browser)')}
-          />
-          {#if pass}
-            <label class="sr-only" for="{uid}-pass2">{tr('firmware.snapPassAgain', 'Repeat passphrase')}</label>
-            <PasswordInput
-              id="{uid}-pass2"
-              bind:value={pass2}
-              policy={false}
-              autocomplete="new-password"
-              placeholder={tr('firmware.snapPassAgain', 'Repeat passphrase')}
-            />
-            {#if passMismatch}<span class="snp-bad" role="alert">
-                {tr('firmware.snapPassMismatch', 'The two passphrases do not match.')}
-              </span>{/if}
-          {/if}
-        </div>
-      </div>
       {#if snaps.length === 0}
-        <p class="hint snp-empty">{tr('firmware.noSnapshots', 'No snapshots saved yet (keeps last 5, max 1 MB).')}</p>
+        <p class="snp-empty">
+          {tr(
+            'firmware.snapEmpty',
+            'No snapshots yet. A snapshot saves this router’s settings so you can go back to them. The last 5 are kept.'
+          )}
+        </p>
       {:else}
-        {#each snaps as s (s.id)}
-          <div class="form-row">
-            <div class="lbl snp-meta">
-              <span>{s.label}</span><span class="hint">
-                {new Date(s.ts * 1000).toLocaleString()} · {formatBytes(s.bytes)}
-              </span>
-            </div>
-            <div class="ctl snp-acts">
-              <button class="btn sm" type="button" onclick={() => (restoreTarget = s)} disabled={busy}>
-                {tr('firmware.previewRestore', 'Restore…')}
-              </button>
-              <button class="btn sm" type="button" onclick={() => requestDownload(s.id)} disabled={busy}>
-                {tr('firmware.download', 'Download')}
-              </button>
-              <button class="btn sm danger" type="button" onclick={() => (deleteId = s.id)} disabled={busy}>
-                {tr('common.delete', 'Delete')}
-              </button>
-            </div>
-          </div>
-        {/each}
+        <ul class="snp-list">
+          {#each snaps as s (s.id)}
+            <li>
+              <div class="snp-meta">
+                <b>{s.label}</b>
+                <span class="hint">{new Date(s.ts * 1000).toLocaleString()} · {formatBytes(s.bytes)}</span>
+              </div>
+              <div class="snp-acts">
+                <button class="btn sm" type="button" onclick={() => (restoreTarget = s)} disabled={busy}>
+                  {tr('firmware.previewRestore', 'Restore…')}
+                </button>
+                <button class="btn sm" type="button" onclick={() => (downloadId = s.id)} disabled={busy}>
+                  {tr('firmware.download', 'Download')}
+                </button>
+                <button
+                  class="btn icon-only ghost"
+                  type="button"
+                  title={tr('common.delete', 'Delete')}
+                  aria-label={tr('firmware.deleteSnap', 'Delete {v}', { v: s.label })}
+                  onclick={() => (deleteId = s.id)}
+                  disabled={busy}
+                >
+                  <Icon name="i-trash" size={15} />
+                </button>
+              </div>
+            </li>
+          {/each}
+        </ul>
       {/if}
-      <div class="form-actions">
-        <button class="btn" type="button" onclick={() => take(true)} disabled={busy}>
-          {tr('firmware.snapAndDownload', 'Take snapshot + download')}
-        </button>
+      <div class="snp-sched">
+        <label for="{uid}-sched">{tr('firmware.snapSchedule', 'Automatic schedule')}</label>
+        <select id="{uid}-sched" value={schedule} onchange={changeSchedule} disabled={busy}>
+          <option value="off">{tr('common.off', 'Off')}</option>
+          <option value="daily">{tr('firmware.schedDaily', 'Daily (03:00)')}</option>
+          <option value="weekly">{tr('firmware.schedWeekly', 'Weekly (Sunday 03:00)')}</option>
+          <option value="monthly">{tr('firmware.schedMonthly', 'Monthly (1st 03:00)')}</option>
+        </select>
       </div>
       <SnapshotCopies latestId={latestOf(snaps)?.id ?? ''} readOnly={$session.readOnly === true} />
-      <SnapshotPackages />
     {/if}
   </div>
 </div>
 
 <SnapshotRestore target={restoreTarget} onDone={() => (restoreTarget = null)} />
-
-<Modal
-  open={plainId !== null}
-  title={tr('firmware.snapPlainTitle', 'Download without encryption?')}
-  message={tr(
-    'firmware.snapPlainMsg',
-    'The file holds your Wi-Fi passwords, VPN keys and other secrets in readable form. Anyone who gets the file can read them. Set a passphrase to encrypt it instead.'
-  )}
-  confirmLabel={tr('firmware.snapPlainOk', 'Download anyway')}
-  danger={true}
-  onCancel={() => (plainId = null)}
-  onConfirm={() => {
-    const id = plainId;
-    plainId = null;
-    if (id) void download(id);
-  }}
-/>
+<SnapshotDownload id={downloadId} onDone={() => (downloadId = null)} />
 
 <Modal
   open={deleteId !== null}
@@ -272,6 +205,9 @@
     margin-bottom: 16px;
   }
   .snp-take {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
     margin-left: auto;
   }
   .snp-skel {
@@ -286,30 +222,80 @@
   }
   .snp-err p {
     margin: 0;
-  }
-  .snp-err p,
-  .snp-bad {
     color: var(--crit-text);
   }
-  .snp-pass {
-    display: grid;
-    gap: 8px;
-    width: 100%;
-    max-width: 320px;
-  }
-  .snp-bad {
-    font-size: 12.5px;
-  }
   .snp-empty {
-    margin: 8px 0 0;
+    margin: 0;
+    padding: 4px 0 18px;
+    color: var(--muted);
+  }
+  .snp-list {
+    list-style: none;
+    margin: -8px 0 0;
+    padding: 0;
+  }
+  .snp-list li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line-soft);
   }
   .snp-meta {
     display: grid;
+    flex: 1 1 200px;
     gap: 2px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .snp-meta b {
+    font-weight: 600;
   }
   .snp-acts {
-    justify-content: flex-end;
+    display: flex;
+    align-items: center;
     gap: 6px;
+  }
+  .snp-acts .btn.sm {
+    min-width: 96px;
+  }
+  .snp-sched {
+    display: flex;
     flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    padding: 14px 0 0;
+  }
+  .snp-empty + .snp-sched {
+    border-top: 1px solid var(--line-soft);
+  }
+  .snp-sched label {
+    font-size: 14px;
+    font-weight: 500;
+  }
+  .snp-sched select {
+    flex: 0 1 230px;
+    min-width: 0;
+  }
+  @media (max-width: 520px) {
+    .snp-take {
+      width: 100%;
+      margin-left: 0;
+    }
+    .snp-take .btn {
+      flex: 1 1 auto;
+    }
+    .snp-sched select {
+      flex: 1 1 100%;
+    }
+    .snp-acts {
+      flex: 1 1 100%;
+    }
+    .snp-acts .btn.sm {
+      flex: 1 1 0;
+    }
   }
 </style>

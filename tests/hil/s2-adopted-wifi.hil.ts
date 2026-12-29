@@ -47,7 +47,7 @@ async function openAdv(page: Page) {
   await page.evaluate(() => document.querySelectorAll('.main details').forEach((d) => ((d as HTMLDetailsElement).open = true)));
 }
 async function openBandOnAp(page: Page, band: string) {
-  await openRoute(page, 'wireless');
+  await openRoute(page, 'main-wi-fi');
   await pickTab(page, band).click();
   await openAdv(page);
 }
@@ -78,7 +78,7 @@ test('@adpwifi W-LOCK-ADP Adopted AP Main Wi-Fi: SSID settings are the Gateway\'
   test.setTimeout(300_000);
   const md5 = sh(AP, 'md5sum /etc/config/wireless');
   await signIn(page, AP);
-  await openRoute(page, 'wireless');
+  await openRoute(page, 'main-wi-fi');
   await expect(main(page)).toContainText('This Adopted AP syncs Wi-Fi names, passwords, security, and Country / region from the Gateway.');
   // Unified Wi-Fi is shown (first, by default: user decision 2026-12-23) but offers nothing SSID-level to create here.
   const allTab = main(page).getByRole('tab', { name: 'Unified Wi-Fi', exact: true });
@@ -191,7 +191,7 @@ test('@mutate @adpwifi CH24-ADP Adopted AP Channel Scanner 2.4 GHz: Rescan + Use
   test.setTimeout(600_000);
   const ch0 = uciGet(AP, 'wireless.radio0.channel');
   await signIn(page, AP);
-  await openRoute(page, 'channels');
+  await openRoute(page, 'channel-scanner');
   await main(page).getByRole('tab', { name: /^2\.4 GHz/ }).or(main(page).getByRole('button', { name: /^2\.4 GHz/ })).first().click();
   const rescan = main(page).getByRole('button', { name: 'Rescan', exact: true });
   await expect(rescan).toBeEnabled({ timeout: 90_000 });
@@ -221,7 +221,7 @@ test('@adpwifi MESH-LOCK-ADP Adopted AP Mesh Wi-Fi: roaming and steering shown, 
   test.setTimeout(240_000);
   const before = sh(AP, 'md5sum /etc/config/wireless /etc/config/usteer /etc/config/flux');
   await signIn(page, AP);
-  await openRoute(page, 'mesh');
+  await openRoute(page, 'mesh-wi-fi');
   await expect(main(page).locator('.mx-managed-hint')).toContainText(`Set on the Gateway (${GW})`, { timeout: 30_000 });
   for (const cls of ['mx-roam', 'mx-bandsteer', 'mx-roamassist-toggle']) {
     const el = main(page).locator(`input.${cls}`);

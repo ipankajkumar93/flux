@@ -15,7 +15,7 @@ test('@dbg-pbron probe Turn on policy routing', async ({ page }) => {
   const ts = () => `+${Math.round((Date.now() - t0) / 1000)}s`;
   page.on('pageerror', (e) => console.log(`${ts()} PAGEERROR ${e.message.slice(0, 300)}`));
   await signIn(page, GW);
-  await openRoute(page, 'vpn');
+  await openRoute(page, 'wireguard-openvpn');
   await pickTab(page, 'VPN Routing').click();
   await page.waitForTimeout(3000);
   page.on('request', (r) => { if (r.url().endsWith('/ubus')) { const b = (r.postData() ?? '').replace(/"[0-9a-f]{32}",?/g, ''); if (!/"session","access"|network.interface","dump/.test(b)) console.log(`${ts()} req ${b.slice(0, 200)}`); } });

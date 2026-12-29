@@ -45,12 +45,12 @@ test('@mutate @si1 SI1 Sign-in window: nothing sent before Sign in; Gateway pass
   await signIn(page, GW);
 
   // Same window on every page, opened in place.
-  for (const id of ['devices', 'health', 'parental', 'mesh', 'channels', 'beacons']) {
+  for (const id of ['devices', 'config-health', 'parental-controls', 'mesh-wi-fi', 'channel-scanner', 'beacons']) {
     await page.evaluate((h) => (location.hash = h), id);
     // Also on Channel Scanner, whose Wi-Fi scan holds up every other answer for 15 s.
     await main(page).getByRole('button', { name: /^Sign in( to |$)/ }).first().click({ timeout: 10_000 });
     await expect(form(page), id).toBeVisible({ timeout: 20_000 });
-    await expect(page).toHaveURL(new RegExp(`#${id}`));
+    await expect(page.locator(`main[data-page-id="${id}"]`), id).toHaveCount(1);
     await form(page).getByRole('button', { name: 'Cancel' }).click();
     await expect(form(page)).toHaveCount(0);
   }
@@ -65,7 +65,7 @@ test('@mutate @si1 SI1 Sign-in window: nothing sent before Sign in; Gateway pass
   // A reload keeps it.
   await page.reload();
   await expect(main(page).locator('h1').first()).toBeVisible({ timeout: 30_000 });
-  await openRoute(page, 'health');
+  await openRoute(page, 'config-health');
   await openRoute(page, 'devices');
   await page.waitForTimeout(5000);
   await expect(signInButton(page), 'signed in after a reload').toHaveCount(0);
@@ -91,7 +91,7 @@ test('@mutate @si1 SI1 Sign-in window: nothing sent before Sign in; Gateway pass
   sh(AP, '/etc/init.d/rpcd restart');
   await waitFor(() => trySh(AP, 'ubus list session') !== null, 20_000);
   expect(rootSessions(), 'no session left on R2').toBe('0');
-  for (const id of ['health', 'devices', 'mesh', 'devices']) await openRoute(page, id);
+  for (const id of ['config-health', 'devices', 'mesh-wi-fi', 'devices']) await openRoute(page, id);
   expect(await waitFor(() => rootSessions() !== '0', 60_000), 'signed in again by itself').toBe(true);
   await page.waitForTimeout(5000);
   await expect(signInButton(page), 'never asked').toHaveCount(0);

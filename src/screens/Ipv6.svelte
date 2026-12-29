@@ -8,6 +8,7 @@
   import { isIpv6 } from '../lib/validate';
   import { toast } from '../lib/toast';
   import { registerUnsavedGuard } from '../lib/unsaved';
+  import Icon from '../components/Icon.svelte';
 
   let cfg = $state<Ipv6Cfg | null>(null);
   let orig = $state('');
@@ -90,7 +91,7 @@
             {#each cfg.dns as addr, i (i)}
               <div class="devrow2 u-p-8-10">
                 <span class="mono u-flex-1 u-overflow-hidden u-tov-ellipsis u-fs-13">{addr}</span>
-                <button class="btn sm ghost" type="button" onclick={() => removeDns(i)} aria-label={`Remove ${addr}`}>{tr('common.remove', 'Remove')}</button>
+                <button class="btn sm ghost" type="button" onclick={() => removeDns(i)} aria-label={`Remove ${addr}`}><Icon name="i-trash" size={14} /> {tr('common.remove', 'Remove')}</button>
               </div>
             {/each}
             {#if !cfg.dns.length}

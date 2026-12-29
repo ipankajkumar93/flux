@@ -70,7 +70,7 @@
   );
   function openBackhaul() {
     backhaulWanted.set(true);
-    go('hub-wifi', 'mesh');
+    go('wi-fi-mesh', 'mesh-wi-fi');
   }
 
   function isOutOfSync(n: MeshNode): boolean {
@@ -111,7 +111,7 @@
         />
       {/if}
       {#if !isAgent && $pendingUpdateSummary.beaconCount > 0 && !$session.readOnly}
-        <button class="btn sm primary" type="button" onclick={() => go('hub-system', 'software')}>
+        <button class="btn sm primary" type="button" onclick={() => go('system-admin', 'software')}>
           {tr('beaconsList.updateBeacons', 'Update Beacons ({beaconCount})', { beaconCount: $pendingUpdateSummary.beaconCount })}
         </button>
       {/if}
@@ -188,6 +188,7 @@
                     disabled={$session.readOnly}
                     onclick={() => openRemoveModal(node)}
                   >
+                    <Icon name={isAgent ? 'i-logout' : 'i-trash'} size={14} />
                     {isAgent ? tr('beaconsList.leave', 'Leave') : tr('common.remove', 'Remove')}
                   </button>
                 </div>
@@ -244,6 +245,7 @@
               disabled={$session.readOnly}
               onclick={() => openRemoveModal(node)}
             >
+              <Icon name={isAgent ? 'i-logout' : 'i-trash'} size={14} />
               {isAgent ? tr('beaconsList.leave', 'Leave') : tr('common.remove', 'Remove')}
             </button>
           </div>

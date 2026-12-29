@@ -18,7 +18,7 @@ test('@dbg-dwapply probe Dual WAN Apply', async ({ page }) => {
   page.on('console', (m) => console.log(`${ts()} console.${m.type()}: ${m.text().slice(0, 200)}`));
   page.on('pageerror', (e) => console.log(`${ts()} PAGEERROR ${e.message.slice(0, 300)}`));
   await signIn(page, GW);
-  await openRoute(page, 'dualwan');
+  await openRoute(page, 'dual-wan');
   await page.waitForTimeout(3000);
   page.on('request', (r) => { if (r.url().endsWith('/ubus')) console.log(`${ts()} req ${(r.postData() ?? '').replace(/"[0-9a-f]{32}",?/g, '').slice(0, 200)}`); });
   page.on('response', async (r) => { if (r.url().endsWith('/ubus')) console.log(`${ts()} res ${(await r.text().catch(() => '?')).slice(0, 160)}`); });

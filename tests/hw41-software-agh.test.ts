@@ -13,7 +13,7 @@ test('HW-41: every package the Protection cards install is offered on Software (
   assert.deepEqual(pkgs.sort(), ['adblock', 'adguardhome', 'banip']);
   const offered = new Set(featureAppsFor(false).map((a) => a.pkg));
   for (const p of pkgs) assert.ok(offered.has(p), `${p} offered on Software`);
-  assert.equal(FEATURE_APPS.find((a) => a.pkg === 'adguardhome')?.screen, 'aiprotect');
+  assert.equal(FEATURE_APPS.find((a) => a.pkg === 'adguardhome')?.screen, 'protection-adblock');
   assert.ok(!featureAppsFor(true).some((a) => a.pkg === 'adguardhome'), 'not offered on an Adopted AP (DNS stays on the Gateway)');
 });
 

@@ -178,7 +178,7 @@
                   >
                     <Icon name="i-arrow-down" size={14} />
                   </button>
-                  <button class="btn sm" onclick={() => onEdit(r)} disabled={busy}>{tr('common.edit', 'Edit')}</button>
+                  <button class="btn sm" onclick={() => onEdit(r)} disabled={busy}><Icon name="i-edit" size={14} /> {tr('common.edit', 'Edit')}</button>
                   <button class="btn sm" onclick={() => onToggle(r)} disabled={busy}>
                     {r.enabled ? tr('common.disable', 'Disable') : tr('fwRules.enable', 'Enable')}
                   </button>
@@ -266,7 +266,7 @@
           </div>
           {#if !$session.readOnly}
             <div class="mcard-actions">
-              <button class="btn sm" onclick={() => onEdit(r)} disabled={busy}>{tr('common.edit', 'Edit')}</button>
+              <button class="btn sm" onclick={() => onEdit(r)} disabled={busy}><Icon name="i-edit" size={14} /> {tr('common.edit', 'Edit')}</button>
               <button class="btn sm" onclick={() => onToggle(r)} disabled={busy}>
                 {r.enabled ? tr('common.disable', 'Disable') : tr('fwRules.enable', 'Enable')}
               </button>

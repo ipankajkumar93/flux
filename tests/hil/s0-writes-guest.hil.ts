@@ -47,7 +47,7 @@ test(`@mutate @s0w ${rowId('W7-RB')} Guest create, NOT confirmed: rpcd rolls bac
   expect(uciChanges(DUT)).toBe('');
   const before = configSnapshot(DUT);
   await signIn(page, DUT);
-  await openRoute(page, 'guest');
+  await openRoute(page, 'guest-wi-fi');
   await page.getByRole('button', { name: 'Create guest network' }).click();
   await expect.poll(() => confirmPending(page), { timeout: 60_000 }).toBe(true);
   expect(hasGuest(), 'applied while the countdown runs').toBe(true);
@@ -65,7 +65,7 @@ test(`@mutate @s0w ${rowId('W7')} Guest create + Keep: configs, nft guest input,
   test.setTimeout(420_000);
   expect(hasGuest()).toBe(false);
   await signIn(page, DUT);
-  await openRoute(page, 'guest');
+  await openRoute(page, 'guest-wi-fi');
   await page.getByRole('button', { name: 'Create guest network' }).click();
   await keepChanges(page, 120_000);
   await page.waitForTimeout(150_000 - 120_000); // past rpcd's 120 s timer: a kept change must stay
@@ -134,7 +134,7 @@ test(`@mutate @s0w ${rowId('W7')} Guest create + Keep: configs, nft guest input,
 
   await page.reload();
   await signIn(page, DUT);
-  await openRoute(page, 'guest');
+  await openRoute(page, 'guest-wi-fi');
   await expect(page.locator('.main')).toContainText(ssid);
 });
 
@@ -142,7 +142,7 @@ test(`@mutate @s0w ${rowId('W7-DEL')} Delete guest network (with IP range): no g
   test.setTimeout(300_000);
   expect(hasGuest(), 'precondition: a guest network').toBe(true);
   await signIn(page, DUT);
-  await openRoute(page, 'guest');
+  await openRoute(page, 'guest-wi-fi');
   await page.getByRole('button', { name: 'Delete SSID' }).first().click();
   const dlg = page.getByRole('dialog', { name: 'Delete guest Wi-Fi?' });
   await dlg.getByRole('checkbox').check();

@@ -220,7 +220,7 @@
           {tr('wan.toUseThisRouterS', 'To use this router\'s own internet connection again, change it back to Router mode in')} <button
             type="button"
             class="link-btn"
-            onclick={() => go('hub-wifi', 'apmode')}
+            onclick={() => go('wi-fi-mesh', 'operation-mode')}
           >
             {tr('wan.operationMode', 'Operation Mode')}
           </button>.

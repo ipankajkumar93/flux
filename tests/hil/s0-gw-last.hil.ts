@@ -37,12 +37,14 @@ test(`@mutate @gwlast ${rowId('FB-IMPORT')} Restore from file… (encrypted snap
   const host0 = sh(DUT, 'uci get system.@system[0].hostname').trim();
   const ids0 = sh(DUT, 'ls /etc/flux/snapshots 2>/dev/null; true');
   await signIn(page, DUT);
-  await openRoute(page, 'firmware');
+  await openRoute(page, 'firmware-backup');
   const panel = main(page).locator('.panel').filter({ has: page.getByRole('heading', { name: /^Snapshots/ }) });
-  await panel.getByRole('textbox', { name: 'Download passphrase' }).fill(PASS);
-  await panel.getByRole('textbox', { name: 'Repeat passphrase' }).fill(PASS);
-  const dl = page.waitForEvent('download');
   await panel.getByRole('button', { name: 'Take snapshot + download' }).click();
+  const save = page.getByRole('dialog', { name: 'Download snapshot' });
+  await save.getByLabel('Passphrase', { exact: true }).fill(PASS);
+  await save.getByLabel('Repeat passphrase').fill(PASS);
+  const dl = page.waitForEvent('download');
+  await save.getByRole('button', { name: 'Download encrypted' }).click();
   const file = join(mkdtempSync(join(tmpdir(), 'fbimp-')), 'snap.json');
   writeFileSync(file, readFileSync(await (await dl).path()));
 
@@ -84,7 +86,7 @@ test(`@mutate @gwlast ${rowId('FW-UPV')} Upload & verify the 25.12.7 sysupgrade 
   const { path: IMG, sha: want } = firmwareImage();
   const boot0 = sh(DUT, 'cat /proc/sys/kernel/random/boot_id');
   await signIn(page, DUT);
-  await openRoute(page, 'firmware');
+  await openRoute(page, 'firmware-backup');
   await main(page).getByLabel('Firmware image').setInputFiles(IMG);
   await main(page).getByRole('button', { name: 'Upload & verify' }).click();
   const flash = main(page).getByRole('button', { name: 'Flash now' });
@@ -106,7 +108,7 @@ test(`@mutate @gwlast ${rowId('A-SHOWPW')} Administration password: Show passwor
   const shadow0 = sh(DUT, 'grep "^root:" /etc/shadow');
   const cfg0 = etcSnap();
   await signIn(page, DUT);
-  await openRoute(page, 'admin');
+  await openRoute(page, 'administration');
   const field = main(page).locator('input[type=password], input[data-pw]').first();
   await field.fill('NotSaved-123!x');
   const show = main(page).getByRole('button', { name: 'Show password' }).first();
@@ -129,7 +131,7 @@ test(`@mutate @gwreboot ${rowId('X-REBOOT')} Administration > Reboot router: rea
   const world0 = sh(DUT, 'md5sum /etc/apk/world');
   const ssids0 = sh(DUT, "iwinfo | grep ESSID | sed 's/.*ESSID: //' | sort");
   await signIn(page, DUT);
-  await openRoute(page, 'admin');
+  await openRoute(page, 'administration');
   await main(page).getByRole('button', { name: 'Reboot router' }).click();
   await page.getByRole('dialog', { name: 'Reboot router now?' }).getByRole('button', { name: 'Reboot now' }).click();
   const t0 = Date.now();
@@ -152,7 +154,7 @@ test(`@mutate @gwlast ${rowId('FW-UPV-BAD')} Upload & verify an image the router
   test.skip(!existsSync(BAD_IMG), `image not found: ${BAD_IMG}`);
   const boot0 = sh(DUT, 'cat /proc/sys/kernel/random/boot_id');
   await signIn(page, DUT);
-  await openRoute(page, 'firmware');
+  await openRoute(page, 'firmware-backup');
   await main(page).getByLabel('Firmware image').setInputFiles(BAD_IMG);
   await main(page).getByRole('button', { name: 'Upload & verify' }).click();
   await expect(main(page).getByText('Image check failed.', { exact: false }), 'the router\'s own refusal is shown').toBeVisible({ timeout: 300_000 });
@@ -169,7 +171,7 @@ test(`@gwlast ${rowId('FR-GUARD')} Factory reset… confirm guards the wipe; Can
   const boot0 = sh(DUT, 'cat /proc/sys/kernel/random/boot_id');
   const etc0 = etcSnap();
   await signIn(page, DUT);
-  await openRoute(page, 'firmware');
+  await openRoute(page, 'firmware-backup');
   await main(page).getByRole('button', { name: 'Factory reset…' }).click();
   const dlg = page.getByRole('dialog', { name: 'Factory Reset Router?' });
   await expect(dlg).toContainText('permanently wipes all settings');
@@ -197,7 +199,7 @@ test(`@mutate @gwlast ${rowId('A-PW')} Administration Change password: router lo
   const cfg0 = etcSnap();
   try {
     await signIn(page, DUT);
-    await openRoute(page, 'admin');
+    await openRoute(page, 'administration');
     await main(page).getByLabel('New password', { exact: true }).fill(TMP_PW);
     await main(page).getByLabel('Confirm', { exact: true }).fill(TMP_PW);
     await main(page).getByRole('button', { name: 'Change password' }).click();

@@ -30,7 +30,7 @@ test.afterAll(() => {
 test(`@mutate @am2 ${rowId('AM2')} Access Map purpose for lan: Guests → mismatches; Trusted → none; Not set → removed`, async ({ page }) => {
   test.setTimeout(300_000);
   await signIn(page, DUT);
-  await openRoute(page, 'accessmap');
+  await openRoute(page, 'access-map');
   const sel = main(page).getByLabel('What is this network for?');
   await expect(sel).toBeVisible({ timeout: 30_000 });
   const panelTitle = await main(page).locator('.panel-h h2').filter({ hasText: /^Zone “/ }).first().innerText();

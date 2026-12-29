@@ -36,7 +36,7 @@ test.afterAll(() => {
 });
 
 async function svcRow(page: Page): Promise<Locator> {
-  await openRoute(page, 'services');
+  await openRoute(page, 'services-tasks');
   await main(page).getByRole('searchbox', { name: 'Filter services' }).fill(SVC);
   const row = main(page).locator('tr').filter({ has: page.locator('td b').getByText(SVC, { exact: true }) }).first();
   await expect(row).toBeVisible({ timeout: 30_000 });
@@ -86,7 +86,7 @@ test(`@mutate @a4 ${rowId('A4')} Services: Stop / Start / Restart / Disable / En
 test(`@mutate @a4 ${rowId('A4-CRON')} Scheduled task: Add lands in /etc/crontabs/root and crond runs it; Remove restores the file`, async ({ page }) => {
   test.setTimeout(300_000);
   await signIn(page, DUT);
-  await openRoute(page, 'services');
+  await openRoute(page, 'services-tasks');
   await main(page).getByRole('tab', { name: /^Scheduled Tasks \(\d+\)$/ }).or(main(page).getByRole('button', { name: /^Scheduled Tasks \(\d+\)$/ })).first().click();
   await main(page).getByRole('textbox', { name: 'Schedule (cron syntax)' }).fill('* * * * *');
   await main(page).getByRole('textbox', { name: 'Command' }).fill(CMD);

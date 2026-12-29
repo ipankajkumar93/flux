@@ -2,7 +2,8 @@
   import { csvCell } from '../lib/csv';
   import { tr } from '../lib/i18n';
   import { errorText } from '../lib/errors';
-  import { pageMeta } from '../lib/stores';
+  import { pageMeta, goSub, subPath } from '../lib/stores';
+  import { pickTab } from '../lib/subTabs';
   import { onMount } from 'svelte';
   import Help from '../components/Help.svelte';
   import Icon from '../components/Icon.svelte';
@@ -23,13 +24,19 @@
   let error = $state('');
   /** Chart period; weeks are built from the daily totals, years come from vnstat (lib/history.ts). */
   const SPANS = [
-    { id: 'days', label: 'Daily' },
-    { id: 'weeks', label: 'Weekly' },
-    { id: 'months', label: 'Monthly' },
-    { id: 'years', label: 'Yearly' }
+    { id: 'daily', key: 'days', label: 'Daily' },
+    { id: 'weekly', key: 'weeks', label: 'Weekly' },
+    { id: 'monthly', key: 'months', label: 'Monthly' },
+    { id: 'yearly', key: 'years', label: 'Yearly' }
   ] as const;
   type Span = (typeof SPANS)[number]['id'];
-  let span: Span = $state('days');
+  const span = $derived(
+    pickTab<Span>(
+      $subPath[0],
+      SPANS.map((x) => x.id),
+      'daily'
+    )
+  );
   let editingIfaces = $state(false);
   let pickedIfaces = $state<string[]>([]);
   let vnBusy = $state(false);
@@ -73,7 +80,7 @@
     }
   }
 
-  let series = $derived(vnstat?.[span] ?? []);
+  let series = $derived(vnstat?.[SPANS.find((x) => x.id === span)?.key ?? 'days'] ?? []);
   /** The period tabs and legend sit in the card header, only while there is a chart to switch. */
   let hasChart = $derived(!!vnstat?.installed && !vnstat.dbEmpty && series.length > 0);
   // Cards for the same four periods as the chart: the current day/week/month/year (latest entry).
@@ -127,7 +134,7 @@
         <div class="mid">
           <div class="seg u-m-0" role="tablist" aria-label={tr('usageHistory.dataUsedPerPeriod', 'Data used per period')}>
             {#each SPANS as sp, ki (ki)}
-              <button role="tab" aria-selected={span === sp.id} class:active={span === sp.id} onclick={() => (span = sp.id)}>{sp.label}</button>
+              <button role="tab" aria-selected={span === sp.id} class:active={span === sp.id} onclick={() => goSub(sp.id === 'daily' ? [] : [sp.id])}>{sp.label}</button>
             {/each}
           </div>
           <div class="hint uh-legend">

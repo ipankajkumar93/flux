@@ -12,6 +12,7 @@
   import { loadSegmentsSnapshot, type SegmentsSnapshot } from '../../lib/segments';
   import { addStaticRoute, deleteNetworkSection, type NetInterfaceStatus, type StaticRoute } from '../../lib/lan';
   import { routeIfOptions, type RouteDraft } from '../../lib/lanView';
+  import Icon from '../Icon.svelte';
 
   interface Props {
     /** Kept by the page, so it is read once and not on every tab change. */
@@ -106,7 +107,7 @@
 <div class="panel u-max-w-820 u-mb-16">
   <div class="panel-h">
     <h2>{tr('lanPortsRoutesTab.portsVlans', 'Ports & VLANs')}</h2>
-    <button class="btn sm u-ml-auto" type="button" onclick={() => go('segments')}>
+    <button class="btn sm u-ml-auto" type="button" onclick={() => go('network-segments')}>
       {tr('lanPortsRoutesTab.manageInNetworkSegments', 'Manage in Network Segments ›')}
     </button>
   </div>
@@ -153,6 +154,7 @@
             onclick={() => delNet(r.id)}
             aria-label={`Remove route ${r.target}`}
           >
+            <Icon name="i-trash" size={14} />
             {tr('common.remove', 'Remove')}
           </button>{/if}
       </div>

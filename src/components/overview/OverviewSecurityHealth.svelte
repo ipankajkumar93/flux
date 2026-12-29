@@ -39,14 +39,14 @@
 
   function onSecurityClick(e: MouseEvent) {
     if (e.target instanceof Element && e.target.closest('.help')) return;
-    go('firewall');
+    go('firewall-offload');
   }
 
   function onSecurityKeydown(e: KeyboardEvent) {
     if (e.key !== 'Enter' && e.key !== ' ') return;
     if (e.target instanceof Element && e.target.closest('.help')) return;
     e.preventDefault();
-    go('firewall');
+    go('firewall-offload');
   }
 </script>
 
@@ -114,7 +114,7 @@
     <button
       type="button"
       class="hl-link hl-list"
-      onclick={() => go('health')}
+      onclick={() => go('config-health')}
       aria-label={tr('overviewSecurityHealth.configHealth', 'Config Health: {healthSummaryLabel}', { healthSummaryLabel })}
     >
       {#if auditReport}
@@ -136,7 +136,7 @@
         <span class="hl-wait">{tr('overviewSecurityHealth.notScannedYet', 'Not scanned yet')}</span>
       {/if}
     </button>
-    <button type="button" class="hl-link hl-doc" onclick={() => go('doctor')}>
+    <button type="button" class="hl-link hl-doc" onclick={() => go('network-doctor')}>
       <span class="hl-doc-k">{tr('overviewSecurityHealth.networkDoctor', 'Network Doctor')}</span>
       {#if $doctorState.lastRunAt}
         {#if doctorIssues.crit}

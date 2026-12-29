@@ -38,7 +38,7 @@ test('@mutate @a9 A9 Config Health: Sign in (empty password), Rescan, Fix All â†
   expect(await waitFor(() => !nftPing() && !rebind(), 30_000), 'misconfigured: no Allow-Ping, no stop-dns-rebind').toBe(true);
 
   await signIn(page, GW);
-  await openRoute(page, 'health');
+  await openRoute(page, 'config-health');
   await main(page).getByRole('button', { name: /^Sign in to / }).first().click();
   expect(await useGatewayPassword(page), 'sign-in window shown').toBe(true);
   await expect(main(page).getByRole('button', { name: /^Sign in to / }), 'no router left to sign in').toHaveCount(0, { timeout: 60_000 });
@@ -60,13 +60,13 @@ test('@mutate @a9 A9 Config Health: Sign in (empty password), Rescan, Fix All â†
   const fresh = await page.context().browser()!.newContext({ ignoreHTTPSErrors: true });
   const p2 = await fresh.newPage();
   await signIn(p2, GW);
-  await openRoute(p2, 'health');
+  await openRoute(p2, 'config-health');
   const card = (pg: Page) => main(pg).locator('.panel').filter({ hasText: '192.168.1.2' });
   await expect(card(p2)).toContainText('Gateway password', { timeout: 60_000 });
   console.log(`A9 fresh-tab R2 card: ${(await card(p2).innerText()).replace(/\n+/g, ' | ').slice(0, 300)}`);
   await main(p2).getByRole('button', { name: /^Sign in to / }).click();
   expect(await useGatewayPassword(p2), 'sign-in form shown').toBe(true);
-  await openRoute(p2, 'health');
+  await openRoute(p2, 'config-health');
   await expect(card(p2).getByRole('button', { name: 'Manage' }), 'R2 signed in').toBeVisible({ timeout: 90_000 });
   await fresh.close();
 

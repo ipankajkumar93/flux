@@ -43,7 +43,12 @@
     {#if availableHints.length}
       <div class="form-row">
         <div class="lbl">
-          {tr('ledAddForm.detectedBoardLeds', 'Detected board LEDs')}<Help text={tr('ledAddForm.ledSysfsIdentifiersReportedBy', 'LED sysfs identifiers reported by your router\'s board definition.')} />
+          {tr('ledAddForm.detectedBoardLeds', 'Detected board LEDs')}<Help
+            text={tr(
+              'ledAddForm.ledSysfsIdentifiersReportedBy',
+              "LED sysfs identifiers reported by your router's board definition."
+            )}
+          />
         </div>
         <div class="ctl u-flex-wrap u-gap-6">
           {#each availableHints as h, i (i)}
@@ -56,21 +61,36 @@
     {/if}
 
     <div class="form-row">
-      <div class="lbl">{tr('common.name', 'Name')}<Help text={tr('ledAddForm.friendlyLabelForThisIndicator', 'Friendly label for this indicator LED (e.g. WAN, Power, Status).')} /></div>
+      <div class="lbl">
+        {tr('common.name', 'Name')}<Help
+          text={tr(
+            'ledAddForm.friendlyLabelForThisIndicator',
+            'Friendly label for this indicator LED (e.g. WAN, Power, Status).'
+          )}
+        />
+      </div>
       <div class="ctl">
-        <input type="text" bind:value={draft.name} placeholder={tr('ledAddForm.eGWan', 'e.g. WAN')} class="u-w-min-280-100p u-min-w-0" />
+        <input
+          type="text"
+          bind:value={draft.name}
+          placeholder={tr('ledAddForm.eGWan', 'e.g. WAN')}
+          class="u-w-min-280-100p u-min-w-0"
+        />
       </div>
     </div>
 
     <div class="form-row">
-      <div class="lbl">{tr('ledAddForm.ledName', 'LED Name')}<Help text={tr('ledAddForm.physicalLedDiscoveredByThe', 'Physical LED discovered by the router under /sys/class/leds/.')} /></div>
+      <div class="lbl">
+        {tr('ledAddForm.ledName', 'LED Name')}<Help
+          text={tr(
+            'ledAddForm.physicalLedDiscoveredByThe',
+            'Physical LED discovered by the router under /sys/class/leds/.'
+          )}
+        />
+      </div>
       <div class="ctl">
         {#if sysfsChoices.length}
-          <select
-            class="mono u-w-min-300-100p u-min-w-0"
-            bind:value={draft.sysfs}
-            onchange={onSysfsChange}
-          >
+          <select class="mono u-w-min-300-100p u-min-w-0" bind:value={draft.sysfs} onchange={onSysfsChange}>
             {#each sysfsChoices as s (s)}<option value={s}>{s}</option>{/each}
           </select>
         {:else}
@@ -85,7 +105,11 @@
     </div>
 
     <div class="form-row">
-      <div class="lbl">{tr('ledAddForm.defaultState', 'Default state')}<Help text={tr('ledAddForm.whetherTheLedStartsOn', 'Whether the LED starts On or Off before events occur.')} /></div>
+      <div class="lbl">
+        {tr('ledAddForm.defaultState', 'Default state')}<Help
+          text={tr('ledAddForm.whetherTheLedStartsOn', 'Whether the LED starts On or Off before events occur.')}
+        />
+      </div>
       <div class="ctl">
         <label class="toggle">
           <input type="checkbox" bind:checked={draft.defaultOn} /><span class="track"></span><span class="knob"></span>
@@ -96,7 +120,12 @@
 
     <div class="form-row">
       <div class="lbl">
-        {tr('ledAddForm.trigger', 'Trigger')}<Help text={tr('ledAddForm.kernelEventThatDrivesThis', 'Kernel event that drives this LED (populated from the selected LED\'s supported triggers).')} />
+        {tr('ledAddForm.trigger', 'Trigger')}<Help
+          text={tr(
+            'ledAddForm.kernelEventThatDrivesThis',
+            "Kernel event that drives this LED (populated from the selected LED's supported triggers)."
+          )}
+        />
       </div>
       <div class="ctl">
         <select bind:value={draft.trigger}>
@@ -108,7 +137,12 @@
     {#if draft.trigger === 'netdev'}
       <div class="form-row">
         <div class="lbl">
-          {tr('ledAddForm.interval', 'Interval')}<Help text={tr('ledAddForm.ledFlashDurationInMilliseconds', 'LED flash duration in milliseconds (optional, LuCI default is 50 ms).')} />
+          {tr('ledAddForm.interval', 'Interval')}<Help
+            text={tr(
+              'ledAddForm.ledFlashDurationInMilliseconds',
+              'LED flash duration in milliseconds (optional, LuCI default is 50 ms).'
+            )}
+          />
         </div>
         <div class="ctl">
           <input type="number" min="10" max="60000" bind:value={draft.interval} placeholder="50" class="u-w-110" />
@@ -118,12 +152,21 @@
       <div class="form-row">
         <div class="lbl">{tr('common.device', 'Device')}</div>
         <div class="ctl">
-          <LedDeviceSelect bind:value={draft.dev} options={netDevices} ariaLabel={tr('ledAddForm.deviceForNewLedRule', 'Device for new LED rule')} />
+          <LedDeviceSelect
+            bind:value={draft.dev}
+            options={netDevices}
+            ariaLabel={tr('ledAddForm.deviceForNewLedRule', 'Device for new LED rule')}
+          />
         </div>
       </div>
       <div class="form-row">
         <div class="lbl">
-          {tr('ledAddForm.triggerMode', 'Trigger Mode')}<Help text={tr('ledAddForm.linkLinkSpeedDuplexAnd', 'Link, link speed, duplex, and TX/RX events that illuminate or blink this LED.')} />
+          {tr('ledAddForm.triggerMode', 'Trigger Mode')}<Help
+            text={tr(
+              'ledAddForm.linkLinkSpeedDuplexAnd',
+              'Link, link speed, duplex, and TX/RX events that illuminate or blink this LED.'
+            )}
+          />
         </div>
         <div class="ctl">
           <LedModeDropdown
@@ -137,7 +180,11 @@
       </div>
     {:else if draft.trigger === 'timer'}
       <div class="form-row">
-        <div class="lbl">{tr('ledAddForm.blinkTimingMs', 'Blink timing (ms)')}<Help text={tr('ledAddForm.millisecondsTheLedStaysLit', 'Milliseconds the LED stays lit (On) and dark (Off).')} /></div>
+        <div class="lbl">
+          {tr('ledAddForm.blinkTimingMs', 'Blink timing (ms)')}<Help
+            text={tr('ledAddForm.millisecondsTheLedStaysLit', 'Milliseconds the LED stays lit (On) and dark (Off).')}
+          />
+        </div>
         <div class="ctl">
           <label class="hint" for="new-delay-on">{tr('common.on', 'On')}</label>
           <input id="new-delay-on" type="number" min="1" max="60000" bind:value={draft.delayOn} class="u-w-100" />

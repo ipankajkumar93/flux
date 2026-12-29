@@ -130,6 +130,7 @@
           {#if s.chip}<span class="statechip st-ok">{s.chip}</span>{/if}
           {#if s.edit}
             <button class="btn sm" aria-label={tr('wizSummary.editSection', 'Edit {v}', { v: s.title })} disabled={busy} onclick={() => onEdit(s.step)}>
+              <Icon name="i-edit" size={14} />
               {tr('common.edit', 'Edit')}
             </button>
           {/if}

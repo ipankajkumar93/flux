@@ -14,6 +14,7 @@
   import { session } from '../lib/stores';
   import { toast } from '../lib/toast';
   import Notice from './Notice.svelte';
+  import Icon from './Icon.svelte';
 
   interface Props {
     onLeft?: () => void;
@@ -79,7 +80,7 @@
     {notice === 'unproven' ? tr('meshMembershipBanner.orLeave', 'Or leave the mesh to manage this router on its own.') : tr('meshMembershipBanner.leaveTheMeshToManage', 'Leave the mesh to manage this router on its own again.')}
     {#snippet action()}
       {#if !$session.readOnly}
-        <button class="btn sm danger" type="button" onclick={() => (confirmOpen = true)}>{tr('meshMembershipBanner.leaveMesh', 'Leave mesh')}</button>
+        <button class="btn sm danger" type="button" onclick={() => (confirmOpen = true)}><Icon name="i-logout" size={14} /> {tr('meshMembershipBanner.leaveMesh', 'Leave mesh')}</button>
       {/if}
     {/snippet}
   </Notice>

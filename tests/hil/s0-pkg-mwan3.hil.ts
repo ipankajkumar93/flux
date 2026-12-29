@@ -53,7 +53,7 @@ test.afterAll(() => {
 test('@mutate @pkmwan3 PK-MWAN3 Dual WAN: install, honest one-uplink state, Off save (uci, route + internet unchanged), uninstall', async ({ page }) => {
   test.setTimeout(1_200_000);
   await signIn(page, GW);
-  await openRoute(page, 'dualwan');
+  await openRoute(page, 'dual-wan');
   const card = main(page).locator('.not-installed');
   await expect(card).toContainText("Dual WAN isn't installed yet.");
   await card.getByRole('button', { name: 'Open Software ›' }).click();
@@ -87,7 +87,7 @@ test('@mutate @pkmwan3 PK-MWAN3 Dual WAN: install, honest one-uplink state, Off 
   console.log(`PK-MWAN3 mwan3 status:\n${trySh(GW, 'mwan3 status 2>&1 | head -40', 30_000) ?? '?'}`);
   expect(defRoute(), 'default route unchanged by the install').toBe(route0);
 
-  await openRoute(page, 'dualwan');
+  await openRoute(page, 'dual-wan');
   await expect(main(page).getByRole('heading', { name: 'Failover & Load Balancing' })).toBeVisible({ timeout: 30_000 });
   const chip = (await main(page).locator('.panel-h .statechip').innerText()).trim();
   const mode = await row(page, 'Mode').first().getByRole('combobox').inputValue();
@@ -152,6 +152,6 @@ test('@mutate @pkmwan3 PK-MWAN3 Dual WAN: install, honest one-uplink state, Off 
   expect(defRoute(), 'default route as at the start').toBe(route0);
   expect(netOk(), 'R1 internet after removal').toBe(true);
   console.log(`PK-MWAN3 config left by apk: ${configs() !== configs0 ? `${sh(GW, 'ls -la /etc/config/mwan3')} (stock was ${stock.split('\n').length} lines)` : 'none'}`);
-  await openRoute(page, 'dualwan');
+  await openRoute(page, 'dual-wan');
   await expect(main(page).locator('.not-installed'), 'not installed after removal').toContainText("Dual WAN isn't installed yet.");
 });

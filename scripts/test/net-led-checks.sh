@@ -46,7 +46,8 @@ rgb() { echo "$(b red:status)/$(b green:status)/$(b blue:status)"; }
 state() { x 'jsonfilter -i /tmp/flux-netled.json -e @.state'; }
 set_cfg() { x "touch /etc/config/flux; uci -q delete flux.netled; uci set flux.netled=netled; $1 uci commit flux"; }
 apply() { x '/sbin/reload_config'; sleep 3; }
-COLOUR="uci set flux.netled.style=colour; uci set flux.netled.red=red:status; uci set flux.netled.green=green:status; uci set flux.netled.main=green:status; for l in red:status green:status blue:status; do uci add_list flux.netled.leds=\$l; done;"
+LIGHT="uci set flux.netled.style=colour; uci set flux.netled.main=green:status; for l in red:status green:status blue:status; do uci add_list flux.netled.leds=\$l; done;"
+COLOUR="$LIGHT uci set flux.netled.colour_nonet=yellow;"
 ON='uci set flux.netled.enabled=1;'
 fresh() {
 	x '/etc/init.d/flux-netled stop; rm -rf /t/leds /t/ledcalls; rm -f /tmp/flux-netled.json'
@@ -99,6 +100,18 @@ net online; sleep 2
 is "back: green" "$(state) $(rgb)" "online 0/255/0"
 x 'echo none > /t/leds/green:status/trigger; echo 9 > /t/leds/blue:status/brightness'; sleep 2
 is "something else changed the light: put right" "$(rgb) $(slow green:status)" "0/255/0 timer 700 700"
+echo "--- chosen colours"
+net nonet; set_cfg "$ON $LIGHT"; apply; sleep 1
+is "nothing chosen: no internet is blue" "$(state) $(rgb)" "nonet 0/0/255"
+set_cfg "$ON $LIGHT uci set flux.netled.colour_nonet=purple; uci set flux.netled.colour_online=white;"; apply
+is "purple" "$(rgb) $(x 'jsonfilter -i /tmp/flux-netled.json -e @.colours.nonet')" "255/0/255 purple"
+net online; sleep 2
+is "white: all three" "$(rgb)" "255/255/255"
+set_cfg "$ON $LIGHT uci set flux.netled.colour_online='a;b';"; apply
+is "a colour that does not exist: as if nothing was chosen" "$(rgb)" "0/255/0"
+led amber:status none 0; net nonet; set_cfg "$ON $LIGHT uci add_list flux.netled.leds=amber:status;"; apply; sleep 1
+is "a real yellow LED is used alone" "$(rgb) $(b amber:status)" "0/0/0 255"
+x 'rm -rf /t/leds/amber:status'; net online; set_cfg "$ON $COLOUR"; apply; sleep 1
 echo "--- one failed check changes nothing"
 x 'rm -f /t/once; cat > /t/ping' <<'P'
 #!/bin/sh
@@ -139,14 +152,14 @@ x 'uci -q delete system.r; uci commit system'
 echo "--- one LED with every colour inside"
 fresh; led rgb:status none 0; x 'echo "red green blue" > /t/leds/rgb:status/multi_index; echo "0 0 9" > /t/leds/rgb:status/multi_intensity'
 net nonet; set_cfg "$ON uci set flux.netled.style=colour; uci set flux.netled.main=rgb:status;"; apply
-is "yellow, slowly" "$(x 'cat /t/leds/rgb:status/multi_intensity') $(slow rgb:status)" "255 255 0 timer 700 700"
+is "blue, slowly" "$(x 'cat /t/leds/rgb:status/multi_intensity') $(slow rgb:status)" "0 0 255 timer 700 700"
 x '/etc/init.d/flux-netled stop'
 is "colour given back" "$(x 'cat /t/leds/rgb:status/multi_intensity')" "0 0 9"
 echo "--- colours on LEDs that cannot blink"
 fresh; for l in red green; do x "echo 'none netdev' > /t/leds/$l:status/trigger"; done; net nonet; set_cfg "$ON $COLOUR"; apply
 is "stay on" "$(rgb) $(t red:status)" "255/255/0 none"
 echo "--- bad names and LEDs this router does not have"
-net online; fresh; set_cfg "$ON uci set flux.netled.main=../../etc; uci add_list flux.netled.leds='a;reboot'; uci set flux.netled.red=gone:led;"; apply
+net online; fresh; set_cfg "$ON uci set flux.netled.main=../../etc; uci add_list flux.netled.leds='a;reboot'; uci add_list flux.netled.leds=gone:led;"; apply
 is "runs, touches nothing, says so" "$(state) '$(x 'jsonfilter -i /tmp/flux-netled.json -e @.shows')' $(rgb)" "checking '' 0/0/255"
 echo "--- test: three states, then the real one"
 fresh; set_cfg "$ON $COLOUR"; apply
@@ -175,6 +188,11 @@ x 'touch /t/gwoff; /etc/init.d/flux-netled restart'; sleep 2
 is "Gateway away after a restart: still off" "$(rgb)" "0/0/255"
 x '/etc/init.d/flux-netled stop'; led green:status none 0; x 'rm /t/gwoff; echo blink > /t/gwlight'; net nonet; x '/etc/init.d/flux-netled start'; sleep 2
 is "Gateway on, blinking" "$(t green:status) $(rgb | cut -d/ -f1,3)" "timer 0/0"
+x '/etc/init.d/flux-netled stop'; led red:status none 0; led green:status none 0; led blue:status default-on 255; x 'echo colour:cyan,purple,red > /t/gwlight; /etc/init.d/flux-netled start'; sleep 2
+is "Gateway's colours, asked for" "$(rgb) $(x 'tail -1 /t/asked | grep -c "\"colours\": *true"')" "255/0/255 1"
+x 'echo "colour:no,such,thing" > /t/gwlight'; sleep 3
+is "colours this router cannot show: its own" "$(rgb)" "0/0/255"
+x '/etc/init.d/flux-netled stop'; led red:status none 0; led green:status none 0; led blue:status default-on 255; x 'echo blink > /t/gwlight; /etc/init.d/flux-netled start'; sleep 2
 x 'echo agent > /t/gwrole; echo off > /t/gwlight'; sleep 3
 is "an answer that is not from a Gateway is ignored" "$(t green:status)" "timer"
 # Paired (U-PAIR): only an answer its own Gateway signed counts. The real helper; the Gateway's keys are in /t/gwkeys.
@@ -183,7 +201,7 @@ x 'apk update >/dev/null; apk add ucode-mod-digest >/dev/null; FLUX_PAIR_DIR=/t/
 is "paired: an unsigned answer is ignored" "$(t green:status)" "timer"
 x 'cat > /t/fetch; chmod 755 /t/fetch' <<'P'
 #!/bin/sh
-q=$(echo "$*" | sed -n 's/.*"nonce":"\([0-9a-f]*\)","kid":"\([0-9a-f]*\)".*/"nonce":"\1","kid":"\2"/p')
+q=$(echo "$*" | sed -n 's/.*"nonce": *"\([0-9a-f]*\)", *"kid": *"\([0-9a-f]*\)".*/"nonce":"\1","kid":"\2"/p')
 b="\"role\":\"controller\",\"mesh_id\":\"flux\",\"light\":\"$(cat /t/gwlight)\""
 a=$(echo "{$q,$b}" | FLUX_PAIR_DIR=/t/gwkeys ucode /usr/libexec/flux/mesh-pair.uc answer)
 echo "{\"result\":[0,{$b,${a#?}]}"
@@ -196,6 +214,8 @@ if [ -f "$ROOT/openwrt/files-mesh/usr/libexec/rpcd/flux.mesh" ]; then
 	$D cp "$ROOT/openwrt/files-mesh/usr/libexec/rpcd/flux.mesh" "$C:/t/mesh" >/dev/null 2>&1
 	says() { x "uci set flux.mesh.role=$1; uci -q delete flux.netled; uci set flux.netled=netled; $2 uci commit flux; echo '{}' | sh /t/mesh call identity | jsonfilter -e @.light"; }
 	is "Gateway says: default, off, blink; an AP says nothing" "$(says controller '') $(says controller 'uci set flux.netled.enabled=0;') $(says controller 'uci set flux.netled.style=blink;') '$(says agent '')'" "colour off blink ''"
+	asks() { x "echo '{\"state\":\"online\",\"colours\":{\"online\":\"green\",\"nonet\":\"purple\",\"down\":\"red\"}}' > /tmp/flux-netled.json; uci set flux.mesh.role=controller; uci -q delete flux.netled.enabled; uci -q delete flux.netled.style; uci commit flux; echo '$1' | sh /t/mesh call identity | jsonfilter -e @.light"; }
+	is "Gateway says its colours only to one that asks" "$(asks '{"colours":true}') $(asks '{}')" "colour:green,purple,red colour"
 fi
 
 x '/etc/init.d/flux-netled disable; cp /t/led.real /etc/init.d/led; rm -rf /t /etc/init.d/flux-netled /usr/libexec/flux/net-led.uc; uci -q delete flux.netled; uci -q delete flux.mesh; uci commit flux'

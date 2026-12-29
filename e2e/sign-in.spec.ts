@@ -65,7 +65,7 @@ test('Devices: all at once, a router with its own password is asked for it in it
 
 test('Mesh Wi-Fi: signing in on top of the page, and the row can be used', async ({ page }) => {
   const errors = watchErrors(page);
-  await signIn(page, '#mesh');
+  await signIn(page, '#mesh-wi-fi');
   const row = page.locator('.bh-row').filter({ hasText: 'office-beacon' });
   await expect(row.getByText('Not signed in', { exact: true })).toBeVisible();
   await signInOnly(page, 'office-beacon');
@@ -84,7 +84,7 @@ test('Mesh Wi-Fi: signing in on top of the page, and the row can be used', async
 test('the same window from Channel Scanner, Parental Controls, Config Health and Beacons', async ({ page }) => {
   const errors = watchErrors(page);
   await signIn(page);
-  for (const id of ['channels', 'parental', 'health', 'beacons', 'devices']) {
+  for (const id of ['channel-scanner', 'parental-controls', 'config-health', 'beacons', 'devices']) {
     await page.evaluate((h) => (location.hash = h), id);
     await main(page)
       .getByRole('button', { name: /^Sign in to all/ })
@@ -97,7 +97,7 @@ test('the same window from Channel Scanner, Parental Controls, Config Health and
 });
 
 test('Channel Scanner: the first Wi-Fi scan runs after the card has loaded', async ({ page }) => {
-  await signIn(page, '#channels');
+  await signIn(page, '#channel-scanner');
   await page.locator('.ac-router').first().waitFor();
   await expect(page.getByRole('button', { name: 'Rescan' })).toBeEnabled({ timeout: 20_000 });
   await expect(main(page).getByRole('button', { name: /^Sign in to all/ })).toBeVisible();
@@ -125,7 +125,7 @@ test('Beacons > Manage opens the same window, then shows the same notice; a refu
 });
 
 test('a router without HTTPS: nothing is sent over plain HTTP until it is allowed', async ({ page }) => {
-  await signIn(page, '#mesh');
+  await signIn(page, '#mesh-wi-fi');
   await note(page).getByRole('button').click();
   await dialog(page)
     .getByRole('checkbox', { name: /garage-ap/ })
@@ -194,7 +194,7 @@ test('every page asks with the same card: names, reason, one button; none in row
   const errors = watchErrors(page);
   await signIn(page);
   const looks = new Set<string>();
-  for (const id of ['devices', 'parental', 'health', 'beacons', 'software', 'mesh', 'channels']) {
+  for (const id of ['devices', 'parental-controls', 'config-health', 'beacons', 'software', 'mesh-wi-fi', 'channel-scanner']) {
     await page.evaluate((h) => (location.hash = h), id);
     await expect(note(page), id).toHaveCount(1);
     await expect(note(page), id).toContainText(/^Not signed in to .+ until you sign in\./);
@@ -228,7 +228,7 @@ test('every page asks with the same card: names, reason, one button; none in row
 
 test('Remove: the notice signs in and the dialog comes back; the ports card uses the same notice', async ({ page }) => {
   const errors = watchErrors(page);
-  await signIn(page, '#map');
+  await signIn(page, '#overview');
   await page.getByRole('button', { name: 'Next router' }).click();
   await expect(note(page)).toContainText('Ports there are not shown until you sign in.');
   await page.evaluate(() => (location.hash = 'beacons'));

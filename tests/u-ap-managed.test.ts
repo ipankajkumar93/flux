@@ -29,7 +29,7 @@ test('Parental Controls, VPN and IPv6 are Gateway-only pages with a plain-langua
     ...Object.values(HUBS).flatMap((h) => h.tabs.map((t) => t.id)),
     ...nav.flatMap((g) => g.items.map((i) => i.id))
   ]);
-  for (const id of ['parental', 'vpn', 'ipv6']) {
+  for (const id of ['parental-controls', 'wireguard-openvpn', 'ipv6']) {
     assert.ok(routes.has(id), `${id} is a route`);
     assert.match(GATEWAY_ONLY_PAGES[id] ?? '', /Gateway/, id);
   }
@@ -38,10 +38,10 @@ test('Parental Controls, VPN and IPv6 are Gateway-only pages with a plain-langua
 });
 
 test('LAN → DNS & Local Names is a Gateway-only tab; the other LAN tabs stay', () => {
-  assert.match(gatewayOnlyTabReason('lan', 'dns'), /Gateway's DNS/);
-  for (const tab of ['ip', 'ifaces', 'leases', 'adv']) assert.equal(gatewayOnlyTabReason('lan', tab), '', tab);
+  assert.match(gatewayOnlyTabReason('local-network', 'dns-local-names'), /Gateway's DNS/);
+  for (const tab of ['ip-dhcp', 'interfaces', 'active-leases', 'ports-routes']) assert.equal(gatewayOnlyTabReason('local-network', tab), '', tab);
   assert.equal(gatewayOnlyTabReason('nope', 'dns'), '');
-  assert.deepEqual(Object.keys(GATEWAY_ONLY_TABS), ['lan']);
+  assert.deepEqual(Object.keys(GATEWAY_ONLY_TABS), ['local-network']);
 });
 
 test('the managed panel is chosen only for an adopted session (page and tab)', async () => {
@@ -63,10 +63,10 @@ test('the managed panel is chosen only for an adopted session (page and tab)', a
   const lan = readFileSync('src/screens/Lan.svelte', 'utf8');
   assert.match(
     lan,
-    /\{:else if \$isAdoptedAp && gatewayOnlyTabReason\('lan', tab\)\}\s*<ManagedByGateway head=\{false\} reason=\{gatewayOnlyTabReason\('lan', tab\)\} \/>/
+    /\{:else if \$isAdoptedAp && gatewayOnlyTabReason\('local-network', tab\)\}\s*<ManagedByGateway head=\{false\} reason=\{gatewayOnlyTabReason\('local-network', tab\)\} \/>/
   );
   // ...and the tab check comes before any tab's own settings.
-  assert.ok(lan.indexOf("gatewayOnlyTabReason('lan', tab)}") < lan.indexOf("{:else if tab === 'ip'}"));
+  assert.ok(lan.indexOf("gatewayOnlyTabReason('local-network', tab)}") < lan.indexOf("{:else if tab === 'ip-dhcp'}"));
 });
 
 test('static addresses: set on the Gateway for an Adopted AP only', async () => {

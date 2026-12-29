@@ -68,7 +68,7 @@ test('statusFilter: online, offline, static IP, blocked, parental and limited ta
     statusFilter(rows, f, lim).map((r) => r.name);
   assert.equal(names('all').length, 4);
   assert.deepEqual(names('offline'), ['Old']);
-  assert.deepEqual(names('fixed'), ['TV']);
+  assert.deepEqual(names('static-ip'), ['TV']);
   assert.deepEqual(names('blocked'), ['Phone']);
   const lim = {
     parentalByMac: { 'AA:BB:CC:00:00:01': { mode: 'schedule' }, 'AA:BB:CC:00:00:02': { mode: 'off' } },

@@ -41,8 +41,8 @@
     </div>
     {#if !$session.readOnly}
       <div class="seg-card-actions">
-        <button type="button" class="btn sm" onclick={onEdit}>{tr('common.edit', 'Edit')}</button>
-        <button type="button" class="btn sm danger" onclick={onDelete}>{tr('common.delete', 'Delete')}</button>
+        <button type="button" class="btn sm" onclick={onEdit}><Icon name="i-edit" size={14} /> {tr('common.edit', 'Edit')}</button>
+        <button type="button" class="btn sm danger" onclick={onDelete}><Icon name="i-trash" size={14} /> {tr('common.delete', 'Delete')}</button>
       </div>
     {/if}
   </div>

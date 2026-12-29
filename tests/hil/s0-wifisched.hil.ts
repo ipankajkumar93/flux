@@ -45,7 +45,7 @@ test(`@mutate @w6 ${rowId('W6')} Wi-Fi Schedule: quiet hours now → runner take
   const from = hhmm(new Date(now.getTime() - 60_000));
   const to = hhmm(new Date(now.getTime() + 8 * 60_000));
   await signIn(page, DUT);
-  await openRoute(page, 'wifischedule');
+  await openRoute(page, 'wi-fi-schedule');
   await main(page).getByRole('button', { name: 'Add schedule' }).click();
   const picker = main(page).locator('details.ws-multi summary, details summary').filter({ hasText: new RegExp(`FluxHIL|network|${SSID.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) }).first();
   if ((await picker.innerText()).trim() !== SSID) {

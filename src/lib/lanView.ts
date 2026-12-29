@@ -10,7 +10,7 @@ import {
   isNetmask
 } from './validate';
 
-export type LanTab = 'ip' | 'ifaces' | 'leases' | 'dns' | 'adv';
+export type LanTab = 'ip-dhcp' | 'interfaces' | 'active-leases' | 'dns-local-names' | 'ports-routes';
 
 export const LEASE_PRESETS = [
   { label: '1h', value: '1h' },
@@ -106,7 +106,7 @@ type LuciRow = { what: string; luci: string; config: string };
 
 /** Where each tab's settings live in LuCI, and the width its panels use. */
 export const LAN_LUCI: Record<LanTab, { maxWidth: string; rows: LuciRow[] }> = {
-  ip: {
+  'ip-dhcp': {
     maxWidth: '820px',
     rows: [
       {
@@ -121,7 +121,7 @@ export const LAN_LUCI: Record<LanTab, { maxWidth: string; rows: LuciRow[] }> = {
       }
     ]
   },
-  ifaces: {
+  interfaces: {
     maxWidth: 'none',
     rows: [
       {
@@ -131,7 +131,7 @@ export const LAN_LUCI: Record<LanTab, { maxWidth: string; rows: LuciRow[] }> = {
       }
     ]
   },
-  leases: {
+  'active-leases': {
     maxWidth: '820px',
     rows: [
       {
@@ -142,7 +142,7 @@ export const LAN_LUCI: Record<LanTab, { maxWidth: string; rows: LuciRow[] }> = {
       { what: 'Reserve / pin a device IP statically', luci: 'Network → DHCP → Leases', config: '/etc/config/dhcp' }
     ]
   },
-  dns: {
+  'dns-local-names': {
     maxWidth: '760px',
     rows: [
       {
@@ -153,7 +153,7 @@ export const LAN_LUCI: Record<LanTab, { maxWidth: string; rows: LuciRow[] }> = {
       { what: 'Local Hostnames & CNAME aliases', luci: 'Network → DNS → Hostnames / CNAME', config: '/etc/config/dhcp' }
     ]
   },
-  adv: {
+  'ports-routes': {
     maxWidth: '820px',
     rows: [
       {

@@ -33,7 +33,7 @@ for (const ip of [GW, AP]) {
     const wan = dump.interface.find((i) => i.up && i.route?.some((r) => r.target === '0.0.0.0' && r.mask === 0));
     const wanIp = wan?.['ipv4-address']?.[0]?.address ?? '';
     expect(wanIp, 'router has an IPv4 default route').not.toBe('');
-    await signIn(page, ip, 'map');
+    await signIn(page, ip, 'overview');
     const main = page.locator('.main');
     await expect(main).toContainText(board.release.version, { timeout: 20_000 });
     await expect(main).toContainText(wanIp);

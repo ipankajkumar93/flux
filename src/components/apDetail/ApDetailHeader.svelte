@@ -109,6 +109,7 @@
       disabled={$session.readOnly || !auth.authenticated}
       onclick={() => (rebootModal = true)}
     >
+      <Icon name="i-restart" size={14} />
       {tr('apDetailHeader.reboot', 'Reboot')}
     </button>
     <a
@@ -126,6 +127,7 @@
         disabled={$session.readOnly}
         onclick={onRemoveBeacon}
       >
+        <Icon name="i-trash" size={14} />
         {tr('common.remove', 'Remove')}
       </button>
     {/if}

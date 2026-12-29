@@ -35,7 +35,7 @@ const engineOptions = async (page: Page) =>
 test('@mutate @pknetperf PK-NETPERF speedtest-netperf: install, engine offered, a real netperf run (or an honest failure), uninstall', async ({ page }) => {
   test.setTimeout(1_200_000);
   await signIn(page, GW);
-  await openRoute(page, 'speedlog');
+  await openRoute(page, 'speed-uptime');
   await expect(main(page).locator('.sp-ctl').filter({ hasText: 'Engine' })).toBeVisible({ timeout: 30_000 });
   expect(await engineOptions(page), 'no netperf engine before install').not.toContain('netperf');
 
@@ -44,7 +44,7 @@ test('@mutate @pknetperf PK-NETPERF speedtest-netperf: install, engine offered, 
   await expect(page.locator('.toast').filter({ hasText: 'Installed speedtest-netperf' }).first()).toBeVisible({ timeout: 300_000 });
   console.log(`PK-NETPERF files: ${sh(GW, 'apk info -L speedtest-netperf | grep bin/').replace(/\n/g, ' ')}; deps added: ${sh(GW, 'apk info -R speedtest-netperf 2>/dev/null | tail -n +2').replace(/\n/g, ' ')}`);
 
-  await openRoute(page, 'speedlog');
+  await openRoute(page, 'speed-uptime');
   await expect.poll(() => engineOptions(page), { timeout: 30_000 }).toContain('netperf');
   const engine = main(page).locator('.sp-ctl').filter({ hasText: 'Engine' }).locator('select');
   const engine0 = await engine.inputValue();
@@ -75,6 +75,6 @@ test('@mutate @pknetperf PK-NETPERF speedtest-netperf: install, engine offered, 
   await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
   await expect(page.locator('.toast').filter({ hasText: 'Removed speedtest-netperf' }).first()).toBeVisible({ timeout: 180_000 });
   expect(await waitFor(() => world() === world0, 60_000), '/etc/apk/world as at the start').toBe(true);
-  await openRoute(page, 'speedlog');
+  await openRoute(page, 'speed-uptime');
   await expect.poll(() => engineOptions(page), { timeout: 30_000 }).not.toContain('netperf');
 });

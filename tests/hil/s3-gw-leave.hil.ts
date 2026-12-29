@@ -21,7 +21,7 @@ test('@mutate @s3gw S3-GW Gateway leaves the mesh with an Adopted AP online: orp
   const apName = uciGet(AP, 'system.@system[0].hostname');
 
   await signIn(page, GW);
-  await openRoute(page, 'mesh');
+  await openRoute(page, 'mesh-wi-fi');
   await page.locator('.main').getByRole('button', { name: 'Leave Mesh' }).click();
   const dlg = page.getByRole('dialog', { name: 'Leave the mesh?' });
   await expect(dlg, 'the popup names the Adopted AP that will be orphaned').toContainText(/1 Adopted AP still online/);
@@ -57,7 +57,7 @@ test('@mutate @s3gw S3-GW-AP After the Gateway left: R2 (Wi-Fi & Mesh) says so a
   expect(uciGet(GW, 'flux.mesh.role'), 'R1 left (run S3-GW first)').toBe('standalone');
   expect(uciGet(AP, 'flux.mesh.role')).toBe('agent');
   await signIn(p2, AP);
-  await openRoute(p2, 'wireless'); // the banner is on Wi-Fi & Mesh and Beacons
+  await openRoute(p2, 'main-wi-fi'); // the banner is on Wi-Fi & Mesh and Beacons
   const banner = p2.locator('.notice[role=alert]').filter({ hasText: /Gateway left the mesh|Removed from the mesh/ });
   await expect(banner).toBeVisible({ timeout: 60_000 });
   await banner.getByRole('button', { name: 'Leave mesh' }).click();

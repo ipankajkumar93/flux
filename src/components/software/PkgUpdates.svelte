@@ -160,7 +160,7 @@
         </select>
       {/if}
       <button class="btn" type="button" onclick={checkRelease}>
-        {tr('pkgup.checkRelease', 'Check OpenWrt releases')}
+        <Icon name="i-refresh" size={14} /> {tr('pkgup.checkRelease', 'Check OpenWrt releases')}
       </button>
     </div>
 

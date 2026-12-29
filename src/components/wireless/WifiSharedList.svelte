@@ -127,9 +127,11 @@
             </button>
             {#if !$session.readOnly && !managedByGateway}
               <button class="btn sm" type="button" onclick={() => openEditShared(sh)}>
+                <Icon name="i-edit" size={14} />
                 {tr('common.edit', 'Edit')}
               </button>
               <button class="btn sm danger" type="button" onclick={() => askDeleteShared(sh.ssid)}>
+                <Icon name="i-trash" size={14} />
                 {tr('common.deleteSsid', 'Delete SSID')}
               </button>
             {/if}

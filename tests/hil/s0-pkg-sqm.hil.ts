@@ -36,7 +36,7 @@ test.afterAll(() => {
 });
 
 async function speedDown(page: Page): Promise<number> {
-  await openRoute(page, 'speedlog');
+  await openRoute(page, 'speed-uptime');
   await main(page).getByRole('button', { name: 'Run speed test' }).click();
   const res = page.locator('.toast').filter({ hasText: /Speed test: ↓ [\d.]+ Mbps/ }).first();
   await expect(res).toBeVisible({ timeout: 240_000 });
@@ -54,7 +54,7 @@ test('@mutate @pksqm PK-SQM SQM shapes the real uplink: cake at the set rates, s
   console.log(`PK-SQM baseline ↓ ${base} Mbps`);
   expect(base, 'baseline well above the limit we set').toBeGreaterThan(50);
 
-  await openRoute(page, 'qos');
+  await openRoute(page, 'sqm');
   const card = main(page).locator('.not-installed');
   await expect(card).toContainText("SQM isn't installed yet.");
   await card.getByRole('button', { name: 'Open Software ›' }).click();
@@ -62,7 +62,7 @@ test('@mutate @pksqm PK-SQM SQM shapes the real uplink: cake at the set rates, s
   await expect(page.locator('.toast').filter({ hasText: 'Installed sqm-scripts' }).first()).toBeVisible({ timeout: 300_000 });
   console.log(`PK-SQM installed; /etc/config/sqm:\n${sh(GW, 'cat /etc/config/sqm')}`);
 
-  await openRoute(page, 'qos');
+  await openRoute(page, 'sqm');
   await expect(main(page).getByRole('heading', { name: 'SQM (CAKE)' })).toBeVisible({ timeout: 30_000 });
   await row(page, 'Turn on SQM').locator('input[type=checkbox]').check({ force: true });
   await row(page, 'Measured download speed').locator('input').fill('30');
@@ -91,7 +91,7 @@ test('@mutate @pksqm PK-SQM SQM shapes the real uplink: cake at the set rates, s
   expect(shaped, 'the router\'s own download is held near the limit').toBeLessThan(33);
   expect(shaped, 'still working').toBeGreaterThan(10);
 
-  await openRoute(page, 'qos');
+  await openRoute(page, 'sqm');
   await row(page, 'Turn on SQM').locator('input[type=checkbox]').uncheck({ force: true });
   await main(page).getByRole('button', { name: 'Apply' }).click();
   await expect(page.locator('.toast').filter({ hasText: 'SQM turned off' }).first()).toBeVisible({ timeout: 180_000 });
@@ -109,6 +109,6 @@ test('@mutate @pksqm PK-SQM SQM shapes the real uplink: cake at the set rates, s
   const left = configs() !== configs0 ? sh(GW, 'ls -la /etc/config/sqm* 2>/dev/null; true') : '';
   console.log(`PK-SQM after uninstall, config left by apk: ${left || 'none'}`);
   // HW-36: apk keeps the changed /etc/config/sqm; the page must still say not installed.
-  await openRoute(page, 'qos');
+  await openRoute(page, 'sqm');
   await expect(main(page).locator('.not-installed')).toContainText("SQM isn't installed yet.");
 });

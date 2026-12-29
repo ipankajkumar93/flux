@@ -52,11 +52,11 @@ const signInToAll = async (page) => {
 
 const SHOTS = [
   { name: 'login', signIn: false },
-  { name: 'wizard', hash: 'wizard' },
-  { name: 'network-map', hash: 'map', prep: (page) => page.waitForTimeout(5000) }, // live speed chart fills
+  { name: 'wizard', hash: 'setup-wizard' },
+  { name: 'network-map', hash: 'overview', prep: (page) => page.waitForTimeout(5000) }, // live speed chart fills
   {
     name: 'topology-devices',
-    hash: 'map',
+    hash: 'overview',
     prep: (page) => scrollToCard(page, 'Topology')
   },
   { name: 'devices', hash: 'devices' },
@@ -70,40 +70,40 @@ const SHOTS = [
   },
   {
     name: 'parental',
-    hash: 'parental',
+    hash: 'parental-controls',
     prep: async (page) => {
       await page.locator('.main').getByText("Krish's iPhone 15", { exact: true }).first().click();
     }
   },
-  { name: 'wireless', hash: 'wireless' },
-  { name: 'wifi-schedule', hash: 'wifischedule' },
-  { name: 'guest-wifi', hash: 'guest', prep: createThenKeep('Create guest network') },
-  { name: 'iot-wifi', hash: 'iot', prep: createThenKeep('Create IoT Wi-Fi') },
-  { name: 'channel-scanner', hash: 'channels' },
-  { name: 'mesh', hash: 'mesh' },
+  { name: 'wireless', hash: 'main-wi-fi' },
+  { name: 'wifi-schedule', hash: 'wi-fi-schedule' },
+  { name: 'guest-wifi', hash: 'guest-wi-fi', prep: createThenKeep('Create guest network') },
+  { name: 'iot-wifi', hash: 'iot-wi-fi', prep: createThenKeep('Create IoT Wi-Fi') },
+  { name: 'channel-scanner', hash: 'channel-scanner' },
+  { name: 'mesh', hash: 'mesh-wi-fi' },
   { name: 'beacons', hash: 'beacons' },
-  { name: 'operation-mode', hash: 'apmode' },
-  { name: 'wan', hash: 'wan' },
-  { name: 'lan', hash: 'lan' },
+  { name: 'operation-mode', hash: 'operation-mode' },
+  { name: 'wan', hash: 'connection-vlan' },
+  { name: 'lan', hash: 'local-network' },
   {
     name: 'dns-local-names',
-    hash: 'lan',
+    hash: 'local-network',
     prep: async (page) => {
       await page.getByRole('tab', { name: 'DNS & Local Names' }).click();
     }
   },
-  { name: 'segments', hash: 'segments' },
-  { name: 'qos', hash: 'qos' },
-  { name: 'live-monitor', hash: 'traffic', prep: (page) => page.waitForTimeout(62_000) }, // the chart shows 60 s
-  { name: 'speed-uptime', hash: 'speedlog' },
-  { name: 'vpn', hash: 'vpn' },
-  { name: 'access-map', hash: 'accessmap' },
-  { name: 'doctor', hash: 'doctor' },
-  { name: 'change-history', hash: 'history' },
+  { name: 'segments', hash: 'network-segments' },
+  { name: 'qos', hash: 'sqm' },
+  { name: 'live-monitor', hash: 'live-monitor', prep: (page) => page.waitForTimeout(62_000) }, // the chart shows 60 s
+  { name: 'speed-uptime', hash: 'speed-uptime' },
+  { name: 'vpn', hash: 'wireguard-openvpn' },
+  { name: 'access-map', hash: 'access-map' },
+  { name: 'doctor', hash: 'network-doctor' },
+  { name: 'change-history', hash: 'change-history' },
   { name: 'software', hash: 'software' },
   {
     name: 'leds',
-    hash: 'leds',
+    hash: 'led-config',
     prep: async (page) => {
       await page.getByRole('checkbox', { name: 'Internet status light' }).check({ force: true });
       await page.getByRole('button', { name: 'Use this light' }).click();
@@ -113,7 +113,7 @@ const SHOTS = [
   },
   {
     name: 'search',
-    hash: 'map',
+    hash: 'overview',
     prep: async (page) => {
       await page.keyboard.press('Control+k');
       await page.getByPlaceholder('Search pages, tabs and cards…').fill('roaming');
@@ -121,7 +121,7 @@ const SHOTS = [
   },
   {
     name: 'people',
-    hash: 'parental',
+    hash: 'parental-controls',
     prep: async (page) => {
       await page.getByRole('tab', { name: 'People' }).click();
       const people = { Krish: [/iPhone 15/, /iPad Pro/, /PlayStation/], Maya: [/MacBook Pro/] };
@@ -138,7 +138,7 @@ const SHOTS = [
   },
   {
     name: 'wireless-backhaul',
-    hash: 'mesh',
+    hash: 'mesh-wi-fi',
     prep: async (page) => {
       await signInToAll(page);
       await scrollToCard(page, 'Wireless Backhaul');
@@ -159,11 +159,11 @@ const SHOTS = [
       await openSignIn(page);
     }
   },
-  { name: 'packet-steering', hash: 'steering' },
-  { name: 'usage-history', hash: 'usage' },
-  { name: 'config-health', hash: 'health', prep: signInToAll },
+  { name: 'packet-steering', hash: 'packet-steering' },
+  { name: 'usage-history', hash: 'usage-history' },
+  { name: 'config-health', hash: 'config-health', prep: signInToAll },
   { name: 'alerts', hash: 'alerts' },
-  { name: 'snapshots', hash: 'firmware', prep: (page) => scrollToCard(page, 'Snapshots') },
+  { name: 'snapshots', hash: 'firmware-backup', prep: (page) => scrollToCard(page, 'Snapshots') },
   {
     name: 'package-updates',
     hash: 'software',
@@ -228,7 +228,7 @@ for (const theme of THEMES) {
       if (shot.signIn !== false) {
         await page.getByRole('button', { name: /^Sign in/ }).click();
         await page.locator('.main h1').first().waitFor();
-        await page.evaluate((h) => (location.hash = h), shot.hash || 'map');
+        await page.evaluate((h) => (location.hash = h), shot.hash || 'overview');
         await page.locator('.main h1').first().waitFor();
       } else {
         await page.getByRole('button', { name: /^Sign in/ }).waitFor();

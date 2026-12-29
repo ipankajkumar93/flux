@@ -46,6 +46,7 @@
           onclick={() => run(() => deleteOvpn(o.id), 'Removed')}
           disabled={busy}
         >
+          <Icon name="i-trash" size={14} />
           {tr('common.remove', 'Remove')}
         </button>{/if}
     </div>

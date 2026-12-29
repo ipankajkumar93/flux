@@ -1,8 +1,8 @@
 <script lang="ts">
   import { tabStrip } from '../lib/tabStrip';
   import { tr } from '../lib/i18n';
-  import { pageMeta } from '../lib/stores';
-  import { onMount, onDestroy } from 'svelte';
+  import { pageMeta, goSub, subPath } from '../lib/stores';
+  import { onMount, onDestroy, untrack } from 'svelte';
   import { getDevices, getWan } from '../lib/net';
   import { theme } from '../lib/stores';
   import LuciMap from '../components/LuciMap.svelte';
@@ -46,7 +46,13 @@
   let curUp = $state(0);
   let peak = $state(0);
   let wanDev = $state('');
-  let selected = $state('');
+  /** Shown when the address names no interface (or one this router does not have): the internet port. */
+  let preferred = $state('');
+  let names = $state<string[]>([]);
+  const selected = $derived.by(() => {
+    const want = $subPath[0];
+    return want && (!names.length || names.includes(want)) ? want : preferred;
+  });
   let rows = $state<TrafficRow[]>([]);
   let error = $state('');
   let lastSampleAt = $state(0);
@@ -72,7 +78,8 @@
       prev = next;
       prevTs = now;
 
-      if (!selected) selected = wanDev || table[0]?.name || '';
+      names = table.map((x) => x.name);
+      if (!preferred) preferred = wanDev || table[0]?.name || '';
       rows = topRows(table);
       error = '';
       lastSampleAt = Date.now(); // wall-clock for the badge's "Last updated" (now is performance.now())
@@ -153,10 +160,13 @@
     if ($theme && canvas) requestAnimationFrame(draw);
   });
 
-  function select(name: string) {
-    selected = name;
-    showSelected(true);
-  }
+  const select = (name: string) => {
+    if (name !== selected) goSub([name]);
+  };
+  $effect(() => {
+    void selected;
+    untrack(() => showSelected(true));
+  });
 
   function draw() {
     if (!canvas) return;

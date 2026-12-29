@@ -1,10 +1,10 @@
 // Beacon detail page (components/ApDetailPage.svelte): its tabs, and where each tab's settings live in LuCI.
 
 export type DetailTab =
-  'overview' | 'clients' | 'wifi' | 'network' | 'firewall' | 'vpn' | 'admin' | 'software' | 'diag';
+  'overview' | 'clients' | 'wi-fi' | 'lan-wan' | 'firewall' | 'vpn' | 'admin' | 'software' | 'logs-clock';
 
 /** Tabs only a Monitored AP has (an Adopted AP's LAN/WAN, firewall and VPN follow the Gateway). */
-export const MONITORED_ONLY_TABS: readonly DetailTab[] = ['network', 'firewall', 'vpn'];
+export const MONITORED_ONLY_TABS: readonly DetailTab[] = ['lan-wan', 'firewall', 'vpn'];
 
 /** The tab to show for a beacon in this mode: a Monitored-only tab falls back to Overview on an Adopted AP. */
 export function tabForMode(tab: DetailTab, isMonitored: boolean): DetailTab {
@@ -18,7 +18,7 @@ export const AP_TAB_LUCI: Record<DetailTab, { what: string; luci: string; config
     { what: 'Wi-Fi clients & DHCP leases', luci: 'Status → Overview → Associated Stations / Active DHCPv4 Leases' },
     { what: 'Static IP reservations', luci: 'Network → DHCP → Leases', config: '/etc/config/dhcp' }
   ],
-  wifi: [
+  'wi-fi': [
     {
       what: 'Radios, channels, width & power',
       luci: 'Network → Wireless → [Radio] → Edit → General Setup / Advanced Settings',
@@ -30,7 +30,7 @@ export const AP_TAB_LUCI: Record<DetailTab, { what: string; luci: string; config
       config: '/etc/config/wireless'
     }
   ],
-  network: [
+  'lan-wan': [
     {
       what: 'LAN / WAN interfaces & bridge',
       luci: 'Network → Interfaces (Devices tab for br-lan)',
@@ -61,7 +61,7 @@ export const AP_TAB_LUCI: Record<DetailTab, { what: string; luci: string; config
     { what: 'Hostname & time zone', luci: 'System → System → General Settings', config: '/etc/config/system' },
     { what: 'Login password', luci: 'System → Administration → Router Password' }
   ],
-  diag: [
+  'logs-clock': [
     { what: 'System & kernel log', luci: 'Status → System Log → System Log / Kernel Log' },
     { what: 'Clock & NTP', luci: 'System → System → Time Synchronization', config: '/etc/config/system' }
   ]

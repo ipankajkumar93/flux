@@ -19,6 +19,7 @@
   import { session } from '../lib/stores';
   import { registerUnsavedGuard } from '../lib/unsaved';
   import { loadHealReport, type HealReport } from '../lib/snapshots';
+  import SnapshotPackages from '../components/firmware/SnapshotPackages.svelte';
   import SnapshotsPanel from '../components/firmware/SnapshotsPanel.svelte';
   import Notice from '../components/Notice.svelte';
 
@@ -166,7 +167,7 @@
 {:else}
   <div class="panel detail u-max-w-740 u-mb-16">
     <div class="panel-h"><h2>{tr('firmware.currentFirmware', 'Current Firmware')}</h2>
-      <button class="btn sm u-ml-auto" onclick={checkAsu} disabled={asuChecking}>{asuChecking ? tr('common.checking', 'Checking…') : tr('firmware.checkOpenwrtReleases', 'Check OpenWrt releases')}</button>
+      <button class="btn sm u-ml-auto" onclick={checkAsu} disabled={asuChecking}><Icon name="i-refresh" size={14} /> {asuChecking ? tr('common.checking', 'Checking…') : tr('firmware.checkOpenwrtReleases', 'Check OpenWrt releases')}</button>
     </div>
     <div class="panel-b">
       <div class="big">
@@ -269,6 +270,7 @@
             </button>
           {/if}
         </div>
+        <SnapshotPackages />
       {/if}
     </div></div>
 

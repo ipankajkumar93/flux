@@ -3,19 +3,19 @@ import { expect, test } from '@playwright/test';
 import { signIn } from './helpers';
 
 const PAGES = [
-  'map',
+  'overview',
   'devices',
-  'channels',
-  'mesh',
-  'traffic',
-  'speedlog',
-  'usage',
+  'channel-scanner',
+  'mesh-wi-fi',
+  'live-monitor',
+  'speed-uptime',
+  'usage-history',
   'upnp',
-  'firewall',
-  'accessmap',
-  'services',
+  'firewall-offload',
+  'access-map',
+  'services-tasks',
   'software',
-  'log'
+  'system-log'
 ];
 
 test('tables stay inside the rounded corners of their card', async ({ page }) => {
@@ -57,7 +57,7 @@ test('tables stay inside the rounded corners of their card', async ({ page }) =>
 });
 
 test('Access Map: the chosen row is tinted from the first cell to the last', async ({ page }) => {
-  await signIn(page, '#accessmap');
+  await signIn(page, '#access-map');
   const row = page.locator('tr.am-sel');
   await expect(row).toHaveCount(1);
   const colours = await row

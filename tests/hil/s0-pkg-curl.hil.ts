@@ -40,15 +40,15 @@ async function speed(page: Page) {
 test(`@mutate @pkcurl ${rowId('PK-CURL')} Install curl from Speed & Uptime → upload measured; Remove → download-only, byte-exact`, async ({ page }) => {
   test.setTimeout(900_000);
   await signIn(page, DUT);
-  await openRoute(page, 'speedlog');
+  await openRoute(page, 'speed-uptime');
   await expect(main(page)).toContainText('Download-only mode');
   await main(page).getByRole('button', { name: 'Install curl ›' }).click();
-  await expect(page).toHaveURL(/#(hub-system\/)?software$/);
+  await expect(page).toHaveURL(/#system-admin\/software$/);
   await main(page).getByRole('button', { name: 'Install curl', exact: true }).click();
   await expect(page.locator('.toast').filter({ hasText: 'Installed curl' }).first()).toBeVisible({ timeout: 180_000 });
   expect(sh(DUT, 'apk info -e curl; true').trim()).toBe('curl');
 
-  await openRoute(page, 'speedlog');
+  await openRoute(page, 'speed-uptime');
   await expect(main(page)).not.toContainText('Download-only mode', { timeout: 30_000 });
   const r = await speed(page);
   console.log(`PK-CURL with curl: UI ↓${r.down} ↑${r.up}; router ${JSON.stringify(r.rec).slice(0, 220)}`);
@@ -64,6 +64,6 @@ test(`@mutate @pkcurl ${rowId('PK-CURL')} Install curl from Speed & Uptime → u
   await expect(page.locator('.toast').filter({ hasText: 'Removed curl' }).first()).toBeVisible({ timeout: 120_000 });
   expect(await waitFor(() => sh(DUT, 'apk info -e curl; true').trim() === '', 30_000)).toBe(true);
   expect(state(), '/etc/apk/world + /etc/config as before').toBe(s0);
-  await openRoute(page, 'speedlog');
+  await openRoute(page, 'speed-uptime');
   await expect(main(page)).toContainText('Download-only mode', { timeout: 30_000 });
 });

@@ -63,7 +63,7 @@ test(`@mutate @f ${rowId('F2')} Traffic rule: block R2 ICMP lan→wan; nft drop;
   // Routed-traffic effect only on the Gateway (an AP routes nothing lan→wan: its wan has no device).
   if (!ON_AP) expect(r2PingsOut(), 'R2 pings out through R1 before').toBe(true);
   await signIn(page, DUT);
-  await openRoute(page, 'firewall');
+  await openRoute(page, 'firewall-offload');
   await main(page).getByRole('button', { name: /Add rule/ }).click();
   await main(page).getByRole('textbox', { name: 'Rule name', exact: true }).fill(NAME);
   await main(page).getByRole('combobox', { name: 'From zone', exact: true }).selectOption('lan');

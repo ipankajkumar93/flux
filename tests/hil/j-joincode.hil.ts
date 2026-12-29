@@ -140,7 +140,7 @@ test('@mutate @j J3 Join code with password ("Automatically") -> Adopt: the AP t
     // 5. Leave from R2 (its new password) with the pre-Adopt reset: byte-exact back.
     const ap2 = await page.context().newPage();
     await signIn(ap2, AP, '', LAB_PW);
-    await openRoute(ap2, 'mesh');
+    await openRoute(ap2, 'mesh-wi-fi');
     await ap2.locator('.main').getByRole('button', { name: 'Leave Mesh' }).click();
     const leave = ap2.getByRole('dialog', { name: 'Leave the network?' });
     await leave.getByRole('checkbox', { name: /pre-Adopt backup/ }).check({ force: true });

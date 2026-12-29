@@ -42,7 +42,7 @@ const preset = (page: Page, n: string) => main(page).getByRole('group', { name: 
 test('@mutate @n3 N3 WAN DNS presets on the Wi-Fi uplink → netifd dns-server, resolv.conf; online throughout', async ({ page }) => {
   test.setTimeout(900_000);
   await signIn(page, GW);
-  await openRoute(page, 'wan');
+  await openRoute(page, 'connection-vlan');
 
   await preset(page, 'Cloudflare (1.1.1.1)').click();
   await apply(page);
@@ -75,7 +75,7 @@ test('@mutate @n3 N3 WAN DNS presets on the Wi-Fi uplink → netifd dns-server, 
 test('@mutate @n3b N3b WAN DNS presets Quad9 / Google / AdGuard on the Wi-Fi uplink → netifd dns-server; back to ISP', async ({ page }) => {
   test.setTimeout(900_000);
   await signIn(page, GW);
-  await openRoute(page, 'wan');
+  await openRoute(page, 'connection-vlan');
   for (const [label, servers] of [
     ['Quad9 Security (9.9.9.9)', ['9.9.9.9', '149.112.112.112']],
     ['Google (8.8.8.8)', ['8.8.8.8', '8.8.4.4']],
@@ -104,7 +104,7 @@ test('@mutate @n1 N1 WAN connection type DHCP → Static (same address) → DHCP
   const gw = sh(GW, 'ip route show default dev ' + s0.l3_device + ' | sed -n "s/^default via \\([0-9.]*\\).*/\\1/p" | head -1').trim();
   expect(addr && gw, 'have the DHCP address and gateway').toBeTruthy();
   await signIn(page, GW);
-  await openRoute(page, 'wan');
+  await openRoute(page, 'connection-vlan');
   const type = main(page).getByRole('combobox', { name: 'Connection type' });
   await type.selectOption({ label: 'Static IP' });
   await main(page).getByRole('textbox', { name: 'IP address', exact: true }).fill(addr);
@@ -127,7 +127,7 @@ test('@mutate @n1 N1 WAN connection type DHCP → Static (same address) → DHCP
 test('@mutate @n3mtu N3-MTU WAN MTU on the Wi-Fi uplink (HW-22: Flux brings wwan back)', async ({ page }) => {
   test.setTimeout(900_000);
   await signIn(page, GW);
-  await openRoute(page, 'wan');
+  await openRoute(page, 'connection-vlan');
   // MTU 1400 on the uplink, then back.
   const dev = st().l3_device;
   const mtu = () => Number(/mtu (\d+)/.exec(sh(GW, `ip link show ${dev}`))?.[1]);
@@ -158,7 +158,7 @@ test('@mutate @n3rb N3-RB WAN MTU on the Wi-Fi uplink, then Revert now → wwan 
   const mark = `hil-n3rb-${Date.now()}`;
   sh(GW, `logger -t hil ${mark}`);
   await signIn(page, GW);
-  await openRoute(page, 'wan');
+  await openRoute(page, 'connection-vlan');
   await main(page).locator('summary').filter({ hasText: /^Advanced WAN/ }).click();
   const mtuBox = main(page).getByRole('textbox', { name: 'MTU' }).or(main(page).getByRole('spinbutton', { name: 'MTU' })).first();
   await mtuBox.fill('1400');

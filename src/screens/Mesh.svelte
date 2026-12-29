@@ -5,7 +5,7 @@
   import LuciMap from '../components/LuciMap.svelte';
   import { plugins } from '../lib/plugins';
 
-  let meshPlugin = $derived($plugins.find((p) => p.id === 'mesh'));
+  let meshPlugin = $derived($plugins.find((p) => p.id === 'mesh-wi-fi'));
 </script>
 
 {#if meshPlugin}

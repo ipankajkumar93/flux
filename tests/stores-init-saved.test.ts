@@ -45,7 +45,7 @@ test('a saved theme wins over the system preference; toggling from dark gives li
 });
 
 test('an empty hash opens the Map', () => {
-  assert.equal(get(stores.route), 'map');
+  assert.equal(get(stores.route), 'overview');
   assert.equal(get(stores.routeTab), '');
 });
 

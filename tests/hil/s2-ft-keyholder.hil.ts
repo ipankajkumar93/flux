@@ -29,7 +29,7 @@ test('@mutate @ftkey RH2 old ft_psk_generate_local 1 found by Roaming health, Fi
   let done = false;
   try {
     await signIn(page, GW);
-    await openRoute(page, 'mesh');
+    await openRoute(page, 'mesh-wi-fi');
     await expect(card(page)).toContainText('Fast roaming keys are not shared on', { timeout: 90_000 });
     console.log(`RH2 Mesh card: ${(await card(page).innerText()).replace(/\s+/g, ' ')}`);
     await card(page).getByRole('button', { name: /^Fix( all)?$/ }).first().click();
@@ -64,7 +64,7 @@ test('@mutate @ftkey RH2 old ft_psk_generate_local 1 found by Roaming health, Fi
     }
     expect(await waitFor(() => uciChanges(GW) === '' && uciChanges(AP) === '', 60_000), 'nothing staged').toBe(true);
 
-    await openRoute(page, 'mesh');
+    await openRoute(page, 'mesh-wi-fi');
     let good = false;
     for (const end = Date.now() + 120_000; !good && Date.now() < end; await page.waitForTimeout(5000)) {
       await card(page).getByRole('button', { name: 'Refresh' }).click();

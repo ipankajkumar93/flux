@@ -38,7 +38,7 @@ test.afterAll(() => {
 });
 
 async function install(page: Page, cardText: string, pkg: string): Promise<void> {
-  await openRoute(page, 'aiprotect');
+  await openRoute(page, 'protection-adblock');
   const card = main(page).locator('.gcard').filter({ hasText: cardText });
   await expect(card).toContainText('Not installed');
   await card.getByRole('button', { name: `Install ${pkg} ›` }).click();
@@ -55,7 +55,7 @@ async function uninstall(page: Page, pkg: string, cardText: string): Promise<voi
   await expect(page.locator('.toast').filter({ hasText: `Removed ${pkg}` }).first()).toBeVisible({ timeout: 240_000 });
   expect(await waitFor(() => world() === world0, 60_000), '/etc/apk/world as at the start').toBe(true);
   console.log(`${pkg} left by apk: ${trySh(GW, `ls -la /etc/config/${pkg} 2>/dev/null`) || 'no config'}`);
-  await openRoute(page, 'aiprotect');
+  await openRoute(page, 'protection-adblock');
   await expect(main(page).locator('.gcard').filter({ hasText: cardText }), 'not installed after removal').toContainText('Not installed');
 }
 
@@ -64,7 +64,7 @@ test('@mutate @pkbanip PK-BANIP banIP: install, on → nft table + active servic
   await signIn(page, GW);
   await install(page, 'Block dangerous sites', 'banip');
   console.log(`PK-BANIP defaults: ${sh(GW, "uci show banip.global | grep -E 'ban_enabled|ban_feed|ban_autodetect|ban_dev|ban_ifv4|ban_trigger'").replace(/\n/g, ' ')}`);
-  await openRoute(page, 'aiprotect');
+  await openRoute(page, 'protection-adblock');
   const card = main(page).locator('.gcard').filter({ hasText: 'Block dangerous sites' });
   await expect(card.locator('.statechip')).toHaveText('Off');
   const table = () => (trySh(GW, 'nft list tables 2>/dev/null') ?? '').includes('banIP');
@@ -124,7 +124,7 @@ test('@mutate @pkagh PK-AGH AdGuard Home: install, Open link reaches its dashboa
   test.setTimeout(1_200_000);
   await signIn(page, GW);
   await install(page, 'AdGuard Home', 'adguardhome');
-  await openRoute(page, 'aiprotect');
+  await openRoute(page, 'protection-adblock');
   const card = main(page).locator('.gcard').filter({ hasText: 'AdGuard Home' });
   const open = card.getByRole('link', { name: 'Open ›' });
   await expect(open).toBeVisible({ timeout: 30_000 });

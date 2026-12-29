@@ -73,7 +73,7 @@ test('@mutate @mroam MR1 Mesh roaming tuning: presets + Custom reach R1 usteer a
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') console.log(`MR1 console ${m.type()}: ${m.text().slice(0, 200)}`); });
   try {
     await signIn(page, GW);
-    await openRoute(page, 'mesh');
+    await openRoute(page, 'mesh-wi-fi');
     const knob = (k: string) => main(page).locator(`.mx-knob[data-knob="${k}"]`);
     await expect(knob('diff')).toBeVisible({ timeout: 30_000 });
     // The page shows the running firmness (unset = usteer's own default 3, "Firm").
@@ -84,7 +84,7 @@ test('@mutate @mroam MR1 Mesh roaming tuning: presets + Custom reach R1 usteer a
     await ready(page, knob('diff').locator('button[data-val="12"]'));
     await knob('diff').locator('button[data-val="12"]').click();
     await expectBoth(page, 'diff preset 12 dB', 'signal_diff_threshold', '12', true);
-    await openRoute(page, 'mesh');
+    await openRoute(page, 'mesh-wi-fi');
     await expect(knob('diff').locator('button[data-val="12"]'), 'the page reads 12 dB back').toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 });
 
     // 2. Band Steering level: Custom -62 dBm (invalid first: refused, nothing written).

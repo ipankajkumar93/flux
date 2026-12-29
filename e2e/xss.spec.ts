@@ -7,7 +7,7 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('flux-mock-hostile', '1'));
 });
 
-for (const id of ['map', 'devices', 'channels', 'log', 'diag']) {
+for (const id of ['overview', 'devices', 'channel-scanner', 'system-log', 'diagnostics']) {
   test(`#${id}: hostile router data is shown as text and never runs`, async ({ page }) => {
     page.on('dialog', (d) => {
       throw new Error(`a dialog opened: ${d.message()}`);

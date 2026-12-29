@@ -74,5 +74,5 @@ test('misc', () => {
   assert.match(CLIENT_PLACEHOLDER.wg, /\[Peer\]/);
   assert.equal(vpnLuciRows('server', 'wireguard').length, 2);
   assert.equal(vpnLuciRows('server', 'openvpn').length, 1);
-  assert.equal(vpnLuciRows('routing', 'wireguard')[0]!.config, '/etc/config/pbr');
+  assert.equal(vpnLuciRows('vpn-routing', 'wireguard')[0]!.config, '/etc/config/pbr');
 });

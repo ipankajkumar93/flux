@@ -34,7 +34,7 @@ test.afterAll(() => {
 test('@mutate @pkddns PK-DDNS DDNS: install, add a DuckDNS hostname, the updater runs for it, pause, remove, uninstall', async ({ page }) => {
   test.setTimeout(900_000);
   await signIn(page, GW);
-  await openRoute(page, 'ddns');
+  await openRoute(page, 'dynamic-dns');
   const card = main(page).locator('.not-installed');
   await expect(card).toContainText("Dynamic DNS isn't installed yet.");
   await card.getByRole('button', { name: 'Open Software ›' }).click();
@@ -42,7 +42,7 @@ test('@mutate @pkddns PK-DDNS DDNS: install, add a DuckDNS hostname, the updater
   await expect(page.locator('.toast').filter({ hasText: 'Installed ddns-scripts' }).first()).toBeVisible({ timeout: 300_000 });
   const stock = sh(GW, 'uci show ddns');
 
-  await openRoute(page, 'ddns');
+  await openRoute(page, 'dynamic-dns');
   await expect(main(page).getByRole('heading', { name: 'Hostnames' })).toBeVisible({ timeout: 30_000 });
   const rows0 = await main(page).locator('.devrow2').allInnerTexts();
   console.log(`PK-DDNS entries after install: ${rows0.map((r) => r.replace(/\s+/g, ' ')).join(' | ')}`);
@@ -97,6 +97,6 @@ test('@mutate @pkddns PK-DDNS DDNS: install, add a DuckDNS hostname, the updater
   await expect(page.locator('.toast').filter({ hasText: 'Removed ddns-scripts' }).first()).toBeVisible({ timeout: 180_000 });
   expect(await waitFor(() => world() === world0, 60_000), '/etc/apk/world as at the start').toBe(true);
   console.log(`PK-DDNS config left by apk: ${configs() !== configs0 ? sh(GW, 'ls -la /etc/config/ddns') : 'none'}`);
-  await openRoute(page, 'ddns');
+  await openRoute(page, 'dynamic-dns');
   await expect(main(page).locator('.not-installed'), 'not installed after removal').toContainText("Dynamic DNS isn't installed yet.");
 });

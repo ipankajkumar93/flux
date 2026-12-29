@@ -16,7 +16,7 @@ test(`@sl1 ${rowId('SL1')} System Log: Follow, Filter, Log level, Refresh and Ke
   test.setTimeout(300_000);
   const mark = `hilsl${Date.now()}`;
   await signIn(page, DUT);
-  await openRoute(page, 'log');
+  await openRoute(page, 'system-log');
   const follow = main(page).getByRole('checkbox', { name: 'Follow' });
   await expect(follow).toBeChecked();
   const filter = main(page).getByRole('textbox', { name: 'Filter messages' });

@@ -2,7 +2,8 @@
   import { tabStrip } from '../lib/tabStrip';
   import { tr } from '../lib/i18n';
   import { DEFAULT_NETMASK } from '../lib/defaults';
-  import { pageMeta } from '../lib/stores';
+  import { pageMeta, goSub, subPath } from '../lib/stores';
+  import { pickTab } from '../lib/subTabs';
   import { onMount, onDestroy } from 'svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import LanIpTab from '../components/lan/LanIpTab.svelte';
@@ -33,7 +34,7 @@
   import { toast } from '../lib/toast';
   import { startRollbackConfirm } from '../lib/confirm';
   import { session } from '../lib/stores';
-  import { registerUnsavedGuard, guardNavigation, type UnsavedGuard } from '../lib/unsaved';
+  import { registerUnsavedGuard, type UnsavedGuard } from '../lib/unsaved';
   import {
     LAN_LUCI,
     lanFormProblem,
@@ -45,7 +46,7 @@
   } from '../lib/lanView';
   import { fetchLanPage, lanPreflight } from '../lib/lanRun';
 
-  let tab = $state<LanTab>('ip');
+  const tab = $derived(pickTab<LanTab>($subPath[0], ['ip-dhcp', 'interfaces', 'active-leases', 'dns-local-names', 'ports-routes']));
 
   let cfg = $state<LanCfg | null>(null);
   let orig = $state('');
@@ -223,6 +224,7 @@
     );
   }
   const lanGuard: UnsavedGuard = {
+    tabs: true,
     get label() {
       if (isDnsDirty() && !isLanDirty()) return 'DNS settings';
       return 'LAN settings';
@@ -248,12 +250,7 @@
     }
   };
   onDestroy(registerUnsavedGuard(lanGuard));
-  function selectTab(next: LanTab) {
-    if (tab === next) return;
-    guardNavigation(() => {
-      tab = next;
-    }, [lanGuard]);
-  }
+  const selectTab = (next: LanTab) => goSub(next === 'ip-dhcp' ? [] : [next]);
 </script>
 
 <div class="page-head">
@@ -264,11 +261,11 @@
 </div>
 
 <div class="seg" use:tabStrip role="tablist">
-  <button class:active={tab === 'ip'} onclick={() => selectTab('ip')}>{tr('lan.ipDhcp', 'IP & DHCP')}</button>
-  <button class:active={tab === 'ifaces'} onclick={() => selectTab('ifaces')}>{tr('lan.interfaces', 'Interfaces ({count})', { count: ifaces.length })}</button>
-  <button class:active={tab === 'leases'} onclick={() => selectTab('leases')}>{tr('lan.activeLeases', 'Active Leases ({count})', { count: leases.length })}</button>
-  <button class:active={tab === 'dns'} onclick={() => selectTab('dns')}>{tr('lan.dnsLocalNames', 'DNS & Local Names')}</button>
-  <button class:active={tab === 'adv'} onclick={() => selectTab('adv')}>{tr('lan.portsRoutes', 'Ports & Routes')}</button>
+  <button class:active={tab === 'ip-dhcp'} onclick={() => selectTab('ip-dhcp')}>{tr('lan.ipDhcp', 'IP & DHCP')}</button>
+  <button class:active={tab === 'interfaces'} onclick={() => selectTab('interfaces')}>{tr('lan.interfaces', 'Interfaces ({count})', { count: ifaces.length })}</button>
+  <button class:active={tab === 'active-leases'} onclick={() => selectTab('active-leases')}>{tr('lan.activeLeases', 'Active Leases ({count})', { count: leases.length })}</button>
+  <button class:active={tab === 'dns-local-names'} onclick={() => selectTab('dns-local-names')}>{tr('lan.dnsLocalNames', 'DNS & Local Names')}</button>
+  <button class:active={tab === 'ports-routes'} onclick={() => selectTab('ports-routes')}>{tr('lan.portsRoutes', 'Ports & Routes')}</button>
 </div>
 
 {#if loading}
@@ -285,9 +282,9 @@
       <button class="btn primary" onclick={load}>{tr('common.retry', 'Retry')}</button>
     </div>
   </div>
-{:else if $isAdoptedAp && gatewayOnlyTabReason('lan', tab)}
-  <ManagedByGateway head={false} reason={gatewayOnlyTabReason('lan', tab)} />
-{:else if tab === 'ip'}
+{:else if $isAdoptedAp && gatewayOnlyTabReason('local-network', tab)}
+  <ManagedByGateway head={false} reason={gatewayOnlyTabReason('local-network', tab)} />
+{:else if tab === 'ip-dhcp'}
   <LanIpTab
     bind:cfg={() => cfg!, (v) => (cfg = v)}
     bind:fromOctet
@@ -299,11 +296,11 @@
     {busy}
     onApply={() => void applyLan()}
   />
-{:else if tab === 'ifaces'}
+{:else if tab === 'interfaces'}
   <LanIfacesTab bind:ifaces bind:busy />
-{:else if tab === 'leases'}
+{:else if tab === 'active-leases'}
   <LanLeasesTab {leases} bind:busy bind:query={leaseQuery} onReload={load} />
-{:else if tab === 'dns'}
+{:else if tab === 'dns-local-names'}
   <LanDnsTab
     bind:dns
     bind:dnsUseIsp

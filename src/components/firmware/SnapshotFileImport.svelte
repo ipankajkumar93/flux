@@ -72,7 +72,7 @@
   aria-hidden="true"
   onchange={pick}
 />
-<button class="btn" type="button" {disabled} onclick={() => input?.click()}>
+<button class="btn sm" type="button" {disabled} onclick={() => input?.click()}>
   {tr('firmware.importFile', 'Restore from file…')}
 </button>
 

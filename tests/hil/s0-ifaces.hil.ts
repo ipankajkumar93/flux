@@ -30,7 +30,7 @@ test(`@mutate @if1 ${rowId('IF1')} Interfaces: lan protected (Restart refused, S
   if (ON_AP) expect(online(), 'R2 online through R1').toBe(true);
   else expect(st('wwan').up && online(), 'R1 online').toBe(true);
   await signIn(page, DUT);
-  await openRoute(page, 'lan');
+  await openRoute(page, 'local-network');
   await page.getByRole('tab', { name: /^Interfaces \(\d+\)$/ }).or(page.getByRole('button', { name: /^Interfaces \(\d+\)$/ })).first().click();
 
   const lanUp0 = st('lan').uptime ?? 0;

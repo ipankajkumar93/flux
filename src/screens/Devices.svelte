@@ -3,7 +3,8 @@
   import { tr } from '../lib/i18n';
   // Devices: every device on the network with static IP, block, kick and wake. This file loads and
   // polls the list; src/components/devices/ renders it, src/lib/devicesView.ts holds the filters.
-  import { pageMeta } from '../lib/stores';
+  import { pageMeta, goSub, subPath } from '../lib/stores';
+  import { pickTab } from '../lib/subTabs';
   import { onMount, onDestroy, untrack } from 'svelte';
   import Icon from '../components/Icon.svelte';
   import AutoRefreshBadge from '../components/AutoRefreshBadge.svelte';
@@ -68,7 +69,7 @@
   let editing = $state('');
   let draftName = $state('');
   let query = $state('');
-  let filter = $state<DeviceFilter>('all');
+  const filter = $derived(pickTab<DeviceFilter>($subPath[0], FILTERS.map(([id]) => id)));
   let connFilters = $state<Exclude<ConnFilter, 'all'>[]>([]);
   let apFilters = $state<string[]>([]);
   let pollTimer: ReturnType<typeof setInterval> | undefined;
@@ -303,7 +304,7 @@
   </ApSignInNote>
   <div class="seg" use:tabStrip role="tablist">
     {#each FILTERS as [id, lbl] (id)}
-      <button class:active={filter === id} onclick={() => (filter = id)}>{lbl}</button>
+      <button class:active={filter === id} onclick={() => goSub(id === 'all' ? [] : [id])}>{lbl}</button>
     {/each}
   </div>
 

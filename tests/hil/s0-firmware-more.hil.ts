@@ -6,10 +6,16 @@
 //       (flux.snapshot peers) and Show copies (R2) lists it; everything this made is removed.
 // HIL_COLUMN=adopted|monitored re-runs FB2a/FB2b on R2 (tests/hil/lib/dut.ts); FB2c is Gateway-only
 // (it exchanges with the Adopted AP) and skips there. Unset = the Gateway, as before.
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page, type Locator } from '@playwright/test';
 import { sh, trySh, uciChanges, waitFor } from './lib/router';
 import { signIn, openRoute, useGatewayPassword } from './lib/ui';
 import { DUT, PEER, ON_AP, COLUMN, rowId, expectColumn, gwHasAdoptedAp } from './lib/dut';
+
+/** "Copies on other routers" is a row that opens; leave it open when it already is. */
+async function openPeerCopies(scope: Locator): Promise<void> {
+  const row = scope.locator('details.sc-sec').filter({ hasText: 'Copies on other routers' });
+  if ((await row.getAttribute('open')) === null) await row.locator('summary').click();
+}
 
 test.describe.configure({ mode: 'serial' });
 const main = (page: Page) => page.locator('.main');
@@ -52,7 +58,7 @@ test(`@mutate @fb2 ${rowId('FB2a')} keep-list → /etc/sysupgrade.conf + sysupgr
   sh(DUT, `echo hil > ${KEEP}`);
   expect(sh(DUT, 'sysupgrade -l'), 'not kept yet').not.toContain(KEEP);
   await signIn(page, DUT);
-  await openRoute(page, 'firmware');
+  await openRoute(page, 'firmware-backup');
   await main(page).locator('summary').filter({ hasText: /Files preserved across backups/ }).click();
   const box = main(page).getByRole('textbox', { name: 'Extra files and folders to keep' });
   await expect(box).toHaveValue(conf0);
@@ -75,7 +81,7 @@ test(`@fb2 ${rowId('FB2b')} Check OpenWrt releases shows what the router reads f
   const latest = sh(DUT, "uclient-fetch -q -T 15 -O- https://sysupgrade.openwrt.org/json/v1/overview.json | jsonfilter -e '@.latest[0]'", 30_000).trim();
   expect(latest, 'router read the overview').toMatch(/^\d+\.\d+/);
   await signIn(page, DUT);
-  await openRoute(page, 'firmware');
+  await openRoute(page, 'firmware-backup');
   await main(page).getByRole('button', { name: 'Check OpenWrt releases', exact: true }).click();
   await expect(main(page).getByRole('link', { name: `${latest} — Firmware Selector ›` })).toBeVisible({ timeout: 30_000 });
   const running = sh(DUT, '. /etc/openwrt_release; echo $DISTRIB_RELEASE').trim();
@@ -87,7 +93,7 @@ test('@mutate @fb2 FB2c Exchange with the Adopted AP → R1 snapshot on R2; Show
   test.skip(!gwHasAdoptedAp(), 'precondition: the Gateway has an online Adopted AP (Exchange is offered only then)');
   test.setTimeout(300_000);
   await signIn(page, DUT);
-  await openRoute(page, 'firmware');
+  await openRoute(page, 'firmware-backup');
   const panel = main(page).locator('.panel').filter({ hasText: 'Take snapshot' }).first();
   await panel.getByRole('button', { name: 'Take snapshot', exact: true }).click();
   await expect(page.locator('.toast').filter({ hasText: /Snapshot saved|Unchanged since last snapshot/ }).first()).toBeVisible({ timeout: 60_000 });
@@ -97,13 +103,14 @@ test('@mutate @fb2 FB2c Exchange with the Adopted AP → R1 snapshot on R2; Show
 
   // Show copies on R2 first: this tab is not signed in to R2 yet, so it asks; "Use my Gateway password"
   // (blank in the lab) signs in, then the list is read. The exchange then reuses that AP session.
+  await openPeerCopies(main(page));
   await main(page).getByRole('textbox', { name: 'Restore this router from' }).fill(PEER);
   await main(page).getByRole('button', { name: 'Show copies', exact: true }).click();
   expect(await useGatewayPassword(page), 'sign-in form shown').toBe(true);
   await expect(main(page).getByText('That router holds no copies yet.'), 'R2 holds nothing before').toBeVisible({ timeout: 30_000 });
 
   await main(page).getByRole('button', { name: 'Exchange with access points now', exact: true }).click();
-  const li = main(page).locator('.sc-list li').first();
+  const li = main(page).locator('.peer-rows li').first();
   await expect(li).toContainText('Exchanged', { timeout: 60_000 });
   const peers = JSON.parse(sh(PEER, 'ubus call flux.snapshot list_peer')) as { peers?: { from: string; id?: string }[] };
   console.log(`FB2c R2 peers: ${JSON.stringify(peers.peers)}`);
@@ -121,7 +128,7 @@ test('@mutate @fb2 FB2c Exchange with the Adopted AP → R1 snapshot on R2; Show
 
   // Clean up: R1's snapshot via the UI, the copies over ubus on both routers.
   await page.reload();
-  const row = main(page).locator('.form-row').filter({ hasText: /Manual snapshot/ }).first();
+  const row = main(page).locator('.snp-list li').filter({ hasText: /Manual snapshot/ }).first();
   await row.getByRole('button', { name: 'Delete' }).click();
   await page.getByRole('dialog', { name: 'Delete snapshot?' }).getByRole('button', { name: 'Delete' }).click();
   await expect(page.locator('.toast').filter({ hasText: 'Snapshot deleted' }).first()).toBeVisible({ timeout: 30_000 });
@@ -146,7 +153,7 @@ test(`@mutate @fb2 ${rowId('FB2c')} AP: Show copies from the Gateway lists the A
   const apPeers0 = sh(DUT, 'ubus call flux.snapshot list_peer');
   try {
     await signIn(page, DUT);
-    await openRoute(page, 'firmware');
+    await openRoute(page, 'firmware-backup');
     const panel = main(page).locator('.panel').filter({ hasText: 'Take snapshot' }).first();
     await panel.getByRole('button', { name: 'Take snapshot', exact: true }).click();
     await expect(page.locator('.toast').filter({ hasText: /Snapshot saved|Unchanged since last snapshot/ }).first()).toBeVisible({ timeout: 60_000 });
@@ -157,8 +164,9 @@ test(`@mutate @fb2 ${rowId('FB2c')} AP: Show copies from the Gateway lists the A
     const ctx = await browser.newContext({ ignoreHTTPSErrors: true });
     const gw = await ctx.newPage();
     await signIn(gw, PEER);
-    await openRoute(gw, 'firmware');
+    await openRoute(gw, 'firmware-backup');
     // The Gateway needs a session on the AP: Show copies there asks once ("Use my Gateway password").
+    await openPeerCopies(gw.locator('.main'));
     await gw.locator('.main').getByRole('textbox', { name: 'Restore this router from' }).fill(DUT);
     await gw.locator('.main').getByRole('button', { name: 'Show copies', exact: true }).click();
     await useGatewayPassword(gw, 30_000);
@@ -169,6 +177,7 @@ test(`@mutate @fb2 ${rowId('FB2c')} AP: Show copies from the Gateway lists the A
       await expect(gw.locator('.main').getByRole('button', { name: 'Exchange with access points now' }), 'no Exchange without an Adopted AP').toHaveCount(0);
       await ctx.close();
       expect(sh(PEER, 'ubus call flux.snapshot list_peer'), 'the Gateway holds nothing of the Monitored AP').toBe(peersGw0);
+      await openPeerCopies(main(page));
       await main(page).getByRole('textbox', { name: 'Restore this router from' }).fill(PEER);
       await main(page).getByRole('button', { name: 'Show copies', exact: true }).click();
       await useGatewayPassword(page, 15_000);
@@ -177,7 +186,7 @@ test(`@mutate @fb2 ${rowId('FB2c')} AP: Show copies from the Gateway lists the A
       return;
     }
     await gw.locator('.main').getByRole('button', { name: 'Exchange with access points now', exact: true }).click();
-    await expect(gw.locator('.main .sc-list li').first()).toContainText('Exchanged', { timeout: 90_000 });
+    await expect(gw.locator('.main .peer-rows li').first()).toContainText('Exchanged', { timeout: 90_000 });
     await ctx.close();
     const held = sh(PEER, 'ubus call flux.snapshot list_peer');
     console.log(`FB2c-AP Gateway holds: ${held.replace(/\s+/g, ' ').slice(0, 300)}`);
@@ -186,6 +195,7 @@ test(`@mutate @fb2 ${rowId('FB2c')} AP: Show copies from the Gateway lists the A
     const apMac = sh(DUT, 'cat /sys/class/net/br-lan/address').trim().replace(/:/g, '').toLowerCase();
     expect(held, `the copy's key carries the AP's MAC (${apMac})`).toMatch(new RegExp(`"from": "[A-Za-z0-9._-]+-${apMac}"`));
 
+    await openPeerCopies(main(page));
     await main(page).getByRole('textbox', { name: 'Restore this router from' }).fill(PEER);
     await main(page).getByRole('button', { name: 'Show copies', exact: true }).click();
     await useGatewayPassword(page, 15_000);

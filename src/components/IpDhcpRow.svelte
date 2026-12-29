@@ -5,6 +5,8 @@
   // (the node's own interface and DHCP pool, read from that node).
   import Help from './Help.svelte';
   import type { NetworkRangeSummary } from '../lib/net';
+  import { subnetParts } from '../lib/validate';
+  import { prefixToMask } from '../lib/validate';
 
   interface Props {
     network?: string;
@@ -12,21 +14,24 @@
   }
 
   let { network = 'lan', info = undefined }: Props = $props();
+  const subnet = $derived(info ? subnetParts(info.ip, prefixToMask(info.prefix)) : null);
 </script>
 
 <div class="form-row">
   <div class="lbl">{tr('ipDhcpRow.ipDhcpRange', 'IP & DHCP range')}<Help text={tr('ipDhcpRow.theRouterInterfaceAndIpv4', 'The router interface and IPv4 address pool assigned to devices connecting to this Wi-Fi network.')} /></div>
   <div class="ctl">
-    <Facts wide>
-      <dt>{network || tr('ipDhcpRow.lan', 'lan')}</dt>
-        {#if info}
-          <dd>{info.ip}/{info.prefix}</dd>
-        {:else}
-          <dd class="quiet">{tr('ipDhcpRow.interfaceAddressUnavailable', 'Interface address unavailable')}</dd>
-        {/if}
+    <Facts>
+      <dt>{tr('common.routerAddress', 'Router address')}</dt>
       {#if info}
-        <dt>{info.dhcpRange ? tr('ipDhcpRow.dhcpRange', 'DHCP range') : tr('common.subnet', 'Subnet')}</dt>
-        <dd>{info.dhcpRange || info.subnetRange}</dd>
+        <dd>{info.ip}/{info.prefix}<small>{network}</small></dd>
+        <dt>{tr('common.subnet', 'Subnet')}</dt>
+        <dd>{subnet?.net || '—'}{#if subnet?.range}<small>{subnet.range}</small>{/if}</dd>
+        {#if info.dhcpRange}
+          <dt>{tr('common.dhcpPool', 'DHCP pool')}</dt>
+          <dd>{info.dhcpRange}</dd>
+        {/if}
+      {:else}
+        <dd class="quiet">{tr('ipDhcpRow.interfaceAddressUnavailable', 'Interface address unavailable')}<small>{network}</small></dd>
       {/if}
     </Facts>
   </div>

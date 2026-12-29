@@ -55,7 +55,7 @@ test('@mutate @rf RF2 A crafted sign-in link: ignored without a Keep/Revert ques
 test('@mutate @rf RF3 An .ovpn file with commands is refused; nothing is written', async ({ page }) => {
   const files = () => sh(GW, 'ls -la /etc/openvpn 2>/dev/null; true');
   const before = { cfg: configSnapshot(GW), files: files() };
-  await signIn(page, GW, 'vpn');
+  await signIn(page, GW, 'wireguard-openvpn');
   const box = main(page).locator('textarea');
   if (!(await box.isVisible()))
     await main(page)
@@ -82,7 +82,7 @@ test('@mutate @rf RF4 Router password change: confirmed by a real sign-in; then 
   const shadow = () => sh(GW, 'md5sum < /etc/shadow');
   const before = shadow();
   await signIn(page, GW);
-  await openRoute(page, 'admin');
+  await openRoute(page, 'administration');
   sh(GW, 'umask 077; cp -p /etc/shadow /etc/shadow.hil && cmp /etc/shadow /etc/shadow.hil');
   try {
     const card = main(page)

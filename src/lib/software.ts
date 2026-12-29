@@ -22,23 +22,23 @@ export interface SoftwareList {
 }
 
 export const FEATURE_APPS: NotableApp[] = [
-  { id: 'sqm', pkg: 'sqm-scripts', label: 'SQM (Smart Queue)', screen: 'qos', hint: 'Eliminate bufferbloat & lag during downloads.' },
-  { id: 'ddns', pkg: 'ddns-scripts', label: 'Dynamic DNS', screen: 'ddns', hint: 'Reach your home by hostname when IP changes.' },
+  { id: 'sqm', pkg: 'sqm-scripts', label: 'SQM (Smart Queue)', screen: 'sqm', hint: 'Eliminate bufferbloat & lag during downloads.' },
+  { id: 'ddns', pkg: 'ddns-scripts', label: 'Dynamic DNS', screen: 'dynamic-dns', hint: 'Reach your home by hostname when IP changes.' },
   { id: 'upnp', pkg: 'miniupnpd-nftables', label: 'UPnP', screen: 'upnp', hint: 'Automatic port mapping for consoles & apps.' },
-  { id: 'dualwan', pkg: 'mwan3', label: 'Dual WAN', screen: 'dualwan', hint: 'Failover or load balancing across two ISPs.' },
+  { id: 'dualwan', pkg: 'mwan3', label: 'Dual WAN', screen: 'dual-wan', hint: 'Failover or load balancing across two ISPs.' },
   { id: 'tailscale', pkg: 'tailscale', label: 'Tailscale VPN', screen: 'tailscale', hint: 'Zero-config mesh VPN from anywhere.' },
-  { id: 'wireguard', pkg: 'wireguard-tools', label: 'WireGuard VPN', screen: 'vpn', hint: 'Fast modern VPN server & client.' },
-  { id: 'adblock', pkg: 'adblock', label: 'Ad & Tracker Blocking', screen: 'aiprotect', hint: 'Network-wide DNS ad blocking.' },
-  { id: 'banip', pkg: 'banip', label: 'Threat IP Blocking', screen: 'aiprotect', hint: 'Block known malicious & abuse IPs.' },
-  { id: 'adguardhome', pkg: 'adguardhome', label: 'AdGuard Home', screen: 'aiprotect', hint: 'DNS ad blocking with its own dashboard (port 3000).' },
-  { id: 'vnstat', pkg: 'vnstat2', label: 'Usage History (vnStat)', screen: 'usage', hint: 'Track daily/monthly internet data totals.' },
-  { id: 'nlbwmon', pkg: 'nlbwmon', label: 'Per-Device Usage', screen: 'usage', hint: 'See data used by each household device.' },
-  { id: 'speedtest', pkg: 'curl', label: 'Internet Speed Test (Cloudflare)', screen: 'speedlog', hint: 'Recommended: reliable Cloudflare HTTPS download, upload & ping test.' },
-  { id: 'netperf', pkg: 'speedtest-netperf', label: 'Bufferbloat Test (netperf)', screen: 'speedlog', hint: 'Measure loaded latency on netperf servers (when available).' },
-  { id: 'iperf3', pkg: 'iperf3', label: 'Throughput Benchmark (iperf3)', screen: 'speedlog', hint: 'Test raw bandwidth to your own LAN or public iperf3 server.' },
-  { id: 'ksmbd', pkg: 'ksmbd-server', label: 'USB File Sharing (SMB)', screen: 'usb', hint: 'Share USB drives over the LAN.' },
-  { id: 'minidlna', pkg: 'minidlna', label: 'Media Server (DLNA)', screen: 'usb', hint: 'Stream USB media to smart TVs.' },
-  { id: 'pbr', pkg: 'pbr', label: 'VPN Policy Routing', screen: 'vpn', hint: 'Route specific devices through VPN or ISP.' }
+  { id: 'wireguard', pkg: 'wireguard-tools', label: 'WireGuard VPN', screen: 'wireguard-openvpn', hint: 'Fast modern VPN server & client.' },
+  { id: 'adblock', pkg: 'adblock', label: 'Ad & Tracker Blocking', screen: 'protection-adblock', hint: 'Network-wide DNS ad blocking.' },
+  { id: 'banip', pkg: 'banip', label: 'Threat IP Blocking', screen: 'protection-adblock', hint: 'Block known malicious & abuse IPs.' },
+  { id: 'adguardhome', pkg: 'adguardhome', label: 'AdGuard Home', screen: 'protection-adblock', hint: 'DNS ad blocking with its own dashboard (port 3000).' },
+  { id: 'vnstat', pkg: 'vnstat2', label: 'Usage History (vnStat)', screen: 'usage-history', hint: 'Track daily/monthly internet data totals.' },
+  { id: 'nlbwmon', pkg: 'nlbwmon', label: 'Per-Device Usage', screen: 'usage-history', hint: 'See data used by each household device.' },
+  { id: 'speedtest', pkg: 'curl', label: 'Internet Speed Test (Cloudflare)', screen: 'speed-uptime', hint: 'Recommended: reliable Cloudflare HTTPS download, upload & ping test.' },
+  { id: 'netperf', pkg: 'speedtest-netperf', label: 'Bufferbloat Test (netperf)', screen: 'speed-uptime', hint: 'Measure loaded latency on netperf servers (when available).' },
+  { id: 'iperf3', pkg: 'iperf3', label: 'Throughput Benchmark (iperf3)', screen: 'speed-uptime', hint: 'Test raw bandwidth to your own LAN or public iperf3 server.' },
+  { id: 'ksmbd', pkg: 'ksmbd-server', label: 'USB File Sharing (SMB)', screen: 'usb-storage', hint: 'Share USB drives over the LAN.' },
+  { id: 'minidlna', pkg: 'minidlna', label: 'Media Server (DLNA)', screen: 'usb-storage', hint: 'Stream USB media to smart TVs.' },
+  { id: 'pbr', pkg: 'pbr', label: 'VPN Policy Routing', screen: 'wireguard-openvpn', hint: 'Route specific devices through VPN or ISP.' }
 ];
 
 /**

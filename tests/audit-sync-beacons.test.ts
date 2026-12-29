@@ -403,10 +403,10 @@ test('removeBeaconFromNetwork removes beacon, triggers leave w/ safe snapshot re
   }
 });
 
-test('Navigation maps Config Health inside hub-diag without adding a Config Drift tab', () => {
-  const diagTabs = HUBS['hub-diag'].tabs.map((t) => t.id);
-  assert.deepEqual(diagTabs, ['doctor', 'health', 'diag', 'log']);
-  assert.deepEqual(resolveRoute('health'), { id: 'hub-diag', tab: 'health' });
+test('Navigation maps Config Health inside Diagnostics & Logs without adding a Config Drift tab', () => {
+  const diagTabs = HUBS['diagnostics-logs'].tabs.map((t) => t.id);
+  assert.deepEqual(diagTabs, ['network-doctor', 'config-health', 'diagnostics', 'system-log']);
+  assert.deepEqual(resolveRoute('config-health'), { id: 'diagnostics-logs', tab: 'config-health' });
 });
 
 test('readGatewayMainWifiProfile tracks per-band SSIDs and sync_wifi deletes removed LAN SSIDs without band bleeding', async () => {

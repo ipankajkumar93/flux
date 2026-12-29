@@ -44,7 +44,7 @@ export function clearPasswords() {
 /** Administration > Router password on the Gateway, as a user does it. The page is signed out afterwards. */
 export async function setGatewayPassword(page: Page, pw: string) {
   await signIn(page, GW);
-  await openRoute(page, 'admin');
+  await openRoute(page, 'administration');
   const main = page.locator('.main');
   await main.getByRole('textbox', { name: 'New password' }).fill(pw);
   await main.getByRole('textbox', { name: 'Confirm', exact: true }).fill(pw);

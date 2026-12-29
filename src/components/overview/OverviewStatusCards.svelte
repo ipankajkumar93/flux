@@ -35,7 +35,7 @@
   const testAgo = $derived(latestSpeedTest ? speedTestAgo(latestSpeedTest.ts) : '');
 </script>
 
-<button class="hcard" type="button" onclick={() => go('wan')}>
+<button class="hcard" type="button" onclick={() => go('connection-vlan')}>
   <div class="hcard-top">
     <div class="hcard-id">
       <span class="hcard-ic {wan?.up ? 'tone-good' : 'tone-crit'}"><Icon name="i-wan" size={18} /></span>
@@ -64,7 +64,7 @@
   </div>
 </button>
 
-<button class="hcard" type="button" onclick={() => go('wireless')}>
+<button class="hcard" type="button" onclick={() => go('main-wi-fi')}>
   <div class="hcard-top">
     <div class="hcard-id">
       <span class="hcard-ic tone-cyan"><Icon name="i-wifi" size={18} /></span>
@@ -114,7 +114,7 @@
   </div>
 </button>
 
-<button class="hcard" type="button" onclick={() => go('speedlog')}>
+<button class="hcard" type="button" onclick={() => go('speed-uptime')}>
   <div class="hcard-top">
     <div class="hcard-id">
       <span class="hcard-ic tone-teal"><Icon name="i-gauge" size={18} /></span>

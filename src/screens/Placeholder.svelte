@@ -20,6 +20,6 @@
 <div class="panel">
   <div class="panel-b u-p-36 u-text-center">
     <p class="u-m-0-0-14 u-c-muted">{tr('placeholder.theLink', 'The link')} <code>#{id}</code> {tr('placeholder.mayBeFromAnOlder', 'may be from an older bookmark.')}</p>
-    <button type="button" class="btn primary" onclick={() => go('map')}>{tr('placeholder.goToOverview', 'Go to Overview')}</button>
+    <button type="button" class="btn primary" onclick={() => go('overview')}>{tr('placeholder.goToOverview', 'Go to Overview')}</button>
   </div>
 </div>

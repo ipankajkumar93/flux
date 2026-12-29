@@ -48,7 +48,7 @@ test.afterAll(() => {
 
 async function exercise(page: Page, s: Svc): Promise<void> {
   await signIn(page, GW);
-  await openRoute(page, 'usb');
+  await openRoute(page, 'usb-storage');
   await expect(main(page)).toContainText('No USB storage detected.');
   await expect(panel(page, s), 'install hint before install').toContainText(s.hint);
 
@@ -61,7 +61,7 @@ async function exercise(page: Page, s: Svc): Promise<void> {
   const stock = sh(GW, `uci export ${s.config}`);
   console.log(`${s.id} stock uci:\n${stock}\n${s.id} enabled at boot: ${trySh(GW, `${s.init} enabled`) !== null}; ${s.daemon} running: ${(trySh(GW, `pidof ${s.daemon}`) ?? '').trim() !== ''}`);
 
-  await openRoute(page, 'usb');
+  await openRoute(page, 'usb-storage');
   await expect(main(page)).toContainText('No USB storage detected.');
   await expect(main(page).locator('.panel-h .statechip').first()).toHaveText('0 mounted');
   const p = panel(page, s);
@@ -95,7 +95,7 @@ async function exercise(page: Page, s: Svc): Promise<void> {
   expect(await waitFor(() => world() === world0, 60_000), '/etc/apk/world as at the start').toBe(true);
   expect(await waitFor(() => (trySh(GW, `pidof ${s.daemon}`) ?? '').trim() === '', 60_000), `${s.daemon} not running after removal`).toBe(true);
   console.log(`${s.id} left by apk: ${trySh(GW, `ls -la /etc/config/${s.config} 2>/dev/null`) ?? 'no config'}`);
-  await openRoute(page, 'usb');
+  await openRoute(page, 'usb-storage');
   await expect(panel(page, s), 'install hint again after removal').toContainText(s.hint);
 }
 

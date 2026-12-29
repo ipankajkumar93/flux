@@ -57,7 +57,7 @@ test(`@mutate @fz1 ${rowId('FZ1')} Firewall zones policies + NAT + zone forwardi
   const p0 = { input: sh(DUT, `uci get firewall.${w}.input`), forward: sh(DUT, `uci get firewall.${w}.forward`), output: sh(DUT, `uci get firewall.${w}.output`) };
   const other = (p: string) => (p === 'DROP' ? 'REJECT' : 'DROP');
   await signIn(page, DUT);
-  await openRoute(page, 'firewall');
+  await openRoute(page, 'firewall-offload');
 
   // 1. wan incoming and forward to the other refusing policy.
   const inc = other(p0.input), fwd = other(p0.forward);

@@ -42,7 +42,7 @@ test.afterAll(() => {
 test(`@mutate @su1 ${rowId('SU1')} Speed & Uptime: connectivity check, speed test, CSV = router log, Clear`, async ({ page }) => {
   test.setTimeout(600_000);
   await signIn(page, DUT);
-  await openRoute(page, 'speedlog');
+  await openRoute(page, 'speed-uptime');
 
   await main(page).getByRole('button', { name: 'Check connectivity' }).click();
   const probe = page.locator('.toast').filter({ hasText: /Internet probe OK \([\d.]+ ms\)/ }).first();
@@ -93,7 +93,7 @@ test(`@mutate @su1 ${rowId('SU1')} Speed & Uptime: connectivity check, speed tes
 test(`@mutate @su2 ${rowId('SU2')} Active connectivity probe every 1 min → the router probes on its own`, async ({ page }) => {
   test.setTimeout(600_000);
   await signIn(page, DUT);
-  await openRoute(page, 'speedlog');
+  await openRoute(page, 'speed-uptime');
   await main(page).getByRole('checkbox', { name: 'Active connectivity probe' }).check({ force: true });
   await main(page).getByRole('combobox').filter({ has: page.getByRole('option', { name: 'Every 1 minute' }) }).selectOption({ label: 'Every 1 minute' });
   await main(page).getByRole('button', { name: 'Save settings' }).click();
@@ -137,7 +137,7 @@ test(`@mutate @su3 ${rowId('SU3')} Engine + Save across reboots + Automated spee
     const at = new Date((start + 180) * 1000);
     const hhmm = `${String(at.getUTCHours()).padStart(2, '0')}:${String(at.getUTCMinutes()).padStart(2, '0')}`;
     await signIn(page, DUT);
-    await openRoute(page, 'speedlog');
+    await openRoute(page, 'speed-uptime');
     await main(page).getByRole('combobox').filter({ has: page.getByRole('option', { name: 'Built-in HTTPS (Cloudflare)' }) }).selectOption('http');
     await main(page).getByRole('checkbox', { name: 'Save logs across reboots' }).check({ force: true });
     await main(page).getByRole('checkbox', { name: 'Enable automated speed test schedule' }).check({ force: true });
@@ -168,7 +168,7 @@ test(`@mutate @su3 ${rowId('SU3')} Engine + Save across reboots + Automated spee
     // All off.
     await page.reload();
     await signIn(page, DUT);
-    await openRoute(page, 'speedlog');
+    await openRoute(page, 'speed-uptime');
     await main(page).getByRole('checkbox', { name: 'Enable automated speed test schedule' }).uncheck({ force: true });
     await main(page).getByRole('checkbox', { name: 'Save logs across reboots' }).uncheck({ force: true });
     await main(page).getByRole('button', { name: 'Save settings' }).click();

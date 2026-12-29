@@ -270,12 +270,12 @@ async function saveSteeringState(api, state, next) {
 }
 
 export default {
-  id: 'mesh',
+  id: 'mesh-wi-fi',
   title: 'Mesh Wi-Fi',
   group: 'Network',
   icon: 'i-mesh',
   order: 5,
-  commands: [{ label: 'Open Mesh Wi-Fi', run: () => { location.hash = 'hub-wifi/mesh'; } }],
+  commands: [{ label: 'Open Mesh Wi-Fi', run: () => { location.hash = 'wi-fi-mesh/mesh-wi-fi'; } }],
 
   mount(container, api) {
     let alive = true;
@@ -389,7 +389,7 @@ export default {
       return '';
     };
 
-    const REFRESH_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 11-2.64-6.36"/><path d="M21 3v6h-6"/></svg>';
+    const REFRESH_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 11A8.7 8.7 0 005.3 6.3L3.5 8.2M3.5 3.5v4.7h4.7M3.5 13a8.7 8.7 0 0015.2 4.7l1.8-1.9M20.5 20.5v-4.7h-4.7"/></svg>';
     const healthCard = () => {
       if (healthState === 'idle' || (healthState === 'ready' && (!health || !health.peers))) return '';
       const f = health && Array.isArray(health.findings) ? health.findings : [];
@@ -617,8 +617,8 @@ export default {
         <div class="panel-h">
           <h2>Routers in this mesh <span class="cnt-pill">${n.length || 1}</span></h2>
           ${autoBadge()}
-          <button class="btn sm mx-refresh" type="button" style="min-width:auto;height:30px;padding:0 10px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 11-2.64-6.36"/><path d="M21 3v6h-6"/></svg> Refresh</button>
-          ${inMesh ? '<button class="btn sm danger mx-leave" type="button" style="min-width:auto;height:30px;padding:0 12px">Leave Mesh</button>' : ''}
+          <button class="btn sm mx-refresh" type="button" style="min-width:auto;height:30px;padding:0 10px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 11A8.7 8.7 0 005.3 6.3L3.5 8.2M3.5 3.5v4.7h4.7M3.5 13a8.7 8.7 0 0015.2 4.7l1.8-1.9M20.5 20.5v-4.7h-4.7"/></svg> Refresh</button>
+          ${inMesh ? '<button class="btn sm danger mx-leave" type="button" style="min-width:auto;height:30px;padding:0 12px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9"/></svg> Leave Mesh</button>' : ''}
         </div>
         <div style="overflow-x:auto"><table class="clients">
           <thead><tr><th>Router</th><th>Role</th><th>Link</th></tr></thead>
@@ -754,8 +754,8 @@ export default {
       const bindOpenWireless = () => {
         const ow = container.querySelector('.mx-open-wireless');
         if (ow) ow.addEventListener('click', () => {
-          if (typeof api.navigate === 'function') api.navigate('wireless');
-          else location.hash = 'wireless';
+          if (typeof api.navigate === 'function') api.navigate('main-wi-fi');
+          else location.hash = 'main-wi-fi';
         });
       };
       bindOpenWireless();

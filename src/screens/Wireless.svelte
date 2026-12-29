@@ -1,7 +1,8 @@
 <script lang="ts">
   import { tabStrip } from '../lib/tabStrip';
   import { tr } from '../lib/i18n';
-  import { pageMeta } from '../lib/stores';
+  import { pageMeta, goSub, subPath } from '../lib/stores';
+  import { bandSlugs, ssidIndex, ssidPart } from '../lib/subTabs';
   import { onMount, onDestroy, untrack } from 'svelte';
   import MeshMembershipBanner from '../components/MeshMembershipBanner.svelte';
   import LuciMap from '../components/LuciMap.svelte';
@@ -32,8 +33,13 @@
   let originals = $state<string[]>([]);
   let netRanges = $state<Record<string, NetworkRangeSummary>>({});
   let countries = $state<{ code: string; name: string }[]>([]);
-  let tab = $state<number | 'all'>('all'); // falls back to band 0 when there is only one radio
-  let ssidSel = $state(0);
+  const slugs = $derived(bandSlugs(radios.map((x) => x.bandLabel)));
+  /** Open band, from the address; Unified Wi-Fi when it names none, or the only radio there is. */
+  const tab = $derived.by((): number | 'all' => {
+    const i = slugs.indexOf($subPath[0] ?? '');
+    return i >= 0 ? i : radios.length === 1 ? 0 : 'all';
+  });
+  const ssidSel = $derived(ssidIndex($subPath[1], radios[typeof tab === 'number' ? tab : 0]?.ssids.length ?? 0));
   let loading = $state(true);
   let error = $state('');
   let busy = $state(false);
@@ -67,14 +73,9 @@
         countries = await loadCountryList(countryDev);
       }
       originals = next.map((x) => JSON.stringify(x));
-      if (typeof tab === 'number' && tab >= next.length) tab = 0;
-      if (tab === 'all' && next.length <= 1) tab = 0;
-      const band = next[typeof tab === 'number' ? tab : 0];
-      if (opts.selectSsidName && band) {
-        const idx = band.ssids.findIndex((x) => x.ssid === opts.selectSsidName);
-        ssidSel = idx >= 0 ? idx : 0;
-      } else if (band && ssidSel >= band.ssids.length) {
-        ssidSel = 0;
+      if (opts.selectSsidName && typeof tab === 'number') {
+        const idx = next[tab]?.ssids.findIndex((x) => x.ssid === opts.selectSsidName) ?? 0;
+        goSub([slugs[tab] ?? '', ...ssidPart(idx)], { replace: true });
       }
       error = next.length ? '' : tr('wireless.noWiFiRadiosFound', 'No Wi-Fi radios found on this device.');
     } catch {
@@ -185,6 +186,7 @@
   }
 
   const wirelessGuard: UnsavedGuard = {
+    tabs: true,
     get label() {
       if (tab === 'all') return 'Unified Wi-Fi';
       const band = radios[sel]?.bandLabel;
@@ -208,23 +210,13 @@
   }
 
   function selectBandTab(i: number, ssid = 0) {
-    if (tab === i) return;
-    guardNavigation(() => {
-      tab = i;
-      ssidSel = ssid;
-    }, [wirelessGuard]);
+    if (tab !== i) goSub([slugs[i] ?? '', ...ssidPart(ssid)]);
   }
   function selectAllBandsTab() {
-    if (tab === 'all') return;
-    guardNavigation(() => {
-      tab = 'all';
-    }, [wirelessGuard]);
+    goSub([]);
   }
   function selectSsidTab(si: number) {
-    if (ssidSel === si) return;
-    guardNavigation(() => {
-      ssidSel = si;
-    }, [wirelessGuard]);
+    if (typeof tab === 'number') goSub([slugs[tab] ?? '', ...ssidPart(si)]);
   }
 </script>
 
@@ -331,7 +323,7 @@
   {meshGateway}
   bind:busy
   onDeleted={() => {
-    ssidSel = 0;
+    if (typeof tab === 'number') goSub([slugs[tab] ?? ''], { replace: true });
     return afterChange('Removed Wi-Fi network', null);
   }}
 />

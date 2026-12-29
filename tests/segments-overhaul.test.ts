@@ -153,7 +153,7 @@ test('Local Network: raw VLAN editor gone, read-only port map + link to Network 
   const lanSvelte = readSource('src/screens/Lan.svelte');
   assert.doesNotMatch(lanSvelte, /addBridgeVlan|Add VLAN<\/button>/);
   assert.match(lanSvelte, /<SegmentPortMap\s+mode="matrix"/);
-  assert.match(lanSvelte, /go\('segments'\)/);
+  assert.match(lanSvelte, /go\('network-segments'\)/);
   assert.doesNotMatch(read('src/lib/lan.ts'), /export async function addBridgeVlan/);
 });
 

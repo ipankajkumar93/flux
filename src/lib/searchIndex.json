@@ -1,5 +1,5 @@
 {
-"map": [
+"overview": [
 ["c","Internet","common.internet"],
 ["c","Devices","common.devices"],
 ["c","Speed","overviewStatusCards.speed"],
@@ -12,11 +12,11 @@
 "devices": [
 ["c","Connected & known devices","devices.connectedKnownDevices"]
 ],
-"traffic": [
+"live-monitor": [
 ["c","Throughput","trafficMonitor.throughput"],
 ["c","Interfaces","trafficTable.interfaces"]
 ],
-"speedlog": [
+"speed-uptime": [
 ["c","Monitor helper unavailable","speedUptime.monitorHelperUnavailable"],
 ["c","Internet Availability","speedSummaryCards.internetAvailability"],
 ["c","Latest Speed Test","speedSummaryCards.latestSpeedTest"],
@@ -24,49 +24,49 @@
 ["c","Internet Downtime Log","downtimeLog.internetDowntimeLog"],
 ["c","Monitoring & Storage Options","monitorSettings.monitoringStorageOptions"]
 ],
-"usage": [
+"usage-history": [
 ["c","Internet usage","usageHistory.internetUsage"],
 ["c","Save across reboots","monitorSettings.saveAcrossReboots"],
 ["c","By device","usageHistory.byDevice"]
 ],
-"log": [
+"system-log": [
 ["t","System Log","",["System Log"]],
 ["t","Kernel Log (dmesg)","",["Kernel Log (dmesg)"]],
 ["t","Routes & ARP","",["Routes & ARP"]],
 ["c","Active Routes","systemLog.activeRoutes",["Routes & ARP"]],
 ["c","ARP Neighbor Table","systemLog.arpNeighborTable",["Routes & ARP"]]
 ],
-"wireless": [
+"main-wi-fi": [
 ["t","Unified Wi-Fi","",["Unified Wi-Fi"]],
 ["c","Add Unified Wi-Fi","wireless.addUnifiedWiFi",["Unified Wi-Fi"]],
 ["c","Separate Wi-Fi per Band","wifiBandNetworks.separatePerBand",["Unified Wi-Fi"]],
 ["c","Wireless Settings","",["+"]]
 ],
-"wifischedule": [
+"wi-fi-schedule": [
 ["c","Wi-Fi Schedule","wifisched.title"],
 ["c","Adopted access points","wifisched.apsTitle"]
 ],
-"guest": [
+"guest-wi-fi": [
 ["c","Guest Wi-Fi","common.guestWiFi"],
 ["c","IP & DHCP range","guestIpPanel.ipDhcpRange"]
 ],
-"iot": [
+"iot-wi-fi": [
 ["c","IoT Wi-Fi","common.iotWiFi"],
 ["c","IoT Firewall & Isolation","iotPolicyPanel.iotFirewallIsolation"],
 ["c","IP & DHCP range","iotPolicyPanel.ipDhcpRange"]
 ],
-"channels": [
+"channel-scanner": [
 ["c","Automatic channel","autoChannel.title"],
 ["c","Channel congestion","channelScanner.channelCongestion"],
 ["c","Nearby networks"]
 ],
-"firewall": [
+"firewall-offload": [
 ["c","Network Zones","fwZones.networkZones"],
 ["c","Who can reach what (Zone Forwarding)","fwForwarding.whoCanReachWhatZone"],
 ["c","Traffic rules","fwRules.trafficRules"],
 ["c","Performance & Hardening","fwHardening.performanceHardening"]
 ],
-"accessmap": [
+"access-map": [
 ["c","Who can reach what","accessmap.gridTitle"],
 ["c","Zone “…”"],
 ["c","Outgoing from “…”"],
@@ -75,25 +75,25 @@
 "dmz": [
 ["c","DMZ Host","dmz.dmzHost"]
 ],
-"portfwd": [
+"port-forwarding": [
 ["c","Open access","pfForm.openAccess"],
 ["c","Configured Port Forwards","pfRuleList.configuredPortForwards"]
 ],
-"parental": [
+"parental-controls": [
 ["t","By device","",["By device"]],
 ["t","People","",["People"]],
 ["c","Add person","people.addPerson",["People"]],
 ["c","Devices","common.devices",["By device"]]
 ],
-"extend": [
+"extend-wi-fi": [
 
 ],
-"apmode": [
+"operation-mode": [
 ["c","Wired Access Point Settings","apWiredPanel.wiredAccessPointSettings"],
 ["c","Wireless Backhaul Setup","apWirelessPanel.wirelessBackhaulSetup"],
 ["c","Gateway Mode","apGatewayPanel.gatewayMode"]
 ],
-"mesh": [
+"mesh-wi-fi": [
 ["c","Roaming health"],
 ["c","Smart Wi-Fi & Roaming"],
 ["c","Not part of Mesh Wi-Fi"],
@@ -127,10 +127,10 @@
 ["c","Join an existing mesh","beaconsStandalone.joinAnExistingMesh"],
 ["c","Beacons in network","beaconsList.beaconsInNetwork"]
 ],
-"aiprotect": [
+"protection-adblock": [
 ["c","Custom Domain Allowlist & Blocklist","networkProtection.customDomainAllowlistBlocklist"]
 ],
-"vpn": [
+"wireguard-openvpn": [
 ["t","Server · let devices in","",["Server · let devices in"]],
 ["t","Client · connect out","",["Client · connect out"]],
 ["t","VPN Routing","",["VPN Routing"]],
@@ -145,50 +145,51 @@
 ["c","Subnet Router & Exit Node","tailscale.subnetRouterExitNode"],
 ["c","Machines","tailscale.machines"]
 ],
-"wan": [
+"connection-vlan": [
 ["c","Live WAN Status","wanLiveStatus.liveWanStatus"],
 ["c","Connectivity test","wanLiveStatus.connectivityTest"]
 ],
-"ddns": [
+"dynamic-dns": [
 ["c","Hostnames","ddns.hostnames"],
 ["c","Add a hostname","ddns.addAHostname2"]
 ],
-"qos": [
+"sqm": [
 ["c","SQM (CAKE)","qos.sqmCake"]
 ],
-"steering": [
+"packet-steering": [
 ["c","Packet Steering","steering.title"]
 ],
-"dualwan": [
+"dual-wan": [
 ["c","Failover & Load Balancing","dualWan.failoverLoadBalancing"]
 ],
 "upnp": [
 ["c","UPnP Service","upnp.upnpService"],
 ["c","Active UPnP Port Mappings","upnp.activeUpnpPortMappings"]
 ],
-"usb": [
+"usb-storage": [
 ["c","Attached storage","usbApps.attachedStorage"],
 ["c","Network file sharing (SMB)","usbApps.networkFileSharingSmb"],
 ["c","Media server (DLNA)","usbApps.mediaServerDlna"]
 ],
-"services": [
+"services-tasks": [
 ["t","Startup Services","",["Startup Services"]],
 ["t","Scheduled Tasks","",["Scheduled Tasks"]],
 ["c","Init Services","services.initServices",["Startup Services"]],
 ["c","Cron Jobs","services.cronJobs",["Scheduled Tasks"]]
 ],
-"firmware": [
+"firmware-backup": [
 ["c","Current Firmware","firmware.currentFirmware"],
 ["c","Backup & restore","firmware.backupRestore"],
 ["c","Post-upgrade restore report","firmware.healTitle"],
 ["c","Snapshots","firmware.snapshots"],
-["c","Restore from a copy","firmware.offRouterTitle"],
+["c","Copies outside this router","firmware.offRouterTitle2"],
+["c","Downloaded file","firmware.fileTitle"],
 ["c","USB drive","firmware.usbTitle"],
 ["c","Copies on other routers","firmware.peerTitle"],
 ["c","Upgrade Firmware","firmware.upgradeFirmware"],
 ["c","Factory Reset","firmware.factoryReset2"]
 ],
-"lan": [
+"local-network": [
 ["t","IP & DHCP","",["IP & DHCP"]],
 ["t","Interfaces","",["Interfaces"]],
 ["t","Active Leases","",["Active Leases"]],
@@ -202,14 +203,14 @@
 ["c","Ports & VLANs","lanPortsRoutesTab.portsVlans",["Ports & Routes"]],
 ["c","Static Routes","lanPortsRoutesTab.staticRoutes",["Ports & Routes"]]
 ],
-"segments": [
+"network-segments": [
 ["c","Quick Templates","segmentQuickTemplates.quickTemplates"],
 ["c","Physical Ports","common.physicalPorts"]
 ],
 "ipv6": [
 ["c","IPv6 Addressing & DNS","ipv6.ipv6AddressingDns"]
 ],
-"admin": [
+"administration": [
 ["c","General","adminGeneral.general"],
 ["c","NTP Time Sync","adminAccess.ntpTimeSync"],
 ["c","Web Access & Default page","adminAccess.webAccessDefaultPage"],
@@ -224,10 +225,10 @@
 ["c","ntfy","alerts.ntfyName"],
 ["c","Telegram","alerts.tgName"]
 ],
-"history": [
+"change-history": [
 ["c","Recorded changes","history.listTitle"]
 ],
-"leds": [
+"led-config": [
 ["c","Internet status light","netLed.title"],
 ["c","Add LED Configuration Rule","ledAddForm.addLedConfigurationRule"]
 ],
@@ -239,19 +240,19 @@
 ["c","Package Manager Output","software.packageManagerOutput"],
 ["c","All Packages","packageList.allPackages"]
 ],
-"doctor": [
+"network-doctor": [
 ["c","Checking"]
 ],
-"health": [
+"config-health": [
 
 ],
-"diag": [
+"diagnostics": [
 ["t","Connection check","",["Connection check"]],
 ["t","Ping","",["Ping"]],
 ["t","Traceroute","",["Traceroute"]],
 ["t","DNS Lookup","",["DNS Lookup"]]
 ],
-"wizard": [
+"setup-wizard": [
 ["t","1. Router & Password","",["1. Router & Password"]],
 ["t","2. Internet","",["2. Internet"]],
 ["t","4. Summary","",["4. Summary"]]

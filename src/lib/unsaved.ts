@@ -9,6 +9,8 @@ export interface UnsavedGuard {
   save: () => Promise<boolean> | boolean;
   /** Reverts local unsaved edits back to saved data. */
   discard: () => void;
+  /** Also ask before switching tabs inside the page (its edits do not survive that). */
+  tabs?: boolean;
 }
 
 export interface UnsavedPromptState {
@@ -40,9 +42,12 @@ export function registerUnsavedGuard(guard: UnsavedGuard): () => void {
   };
 }
 
-/** True if any active registered guard currently has unapplied edits. */
-export function hasUnsavedChanges(): boolean {
-  for (const g of guards.values()) {
+/** Guards that also hold for a tab switch inside the page. */
+export const tabGuards = (): UnsavedGuard[] => [...guards.values()].filter((g) => g.tabs);
+
+/** True if any of the guards (by default every registered one) currently has unapplied edits. */
+export function hasUnsavedChanges(list: Iterable<UnsavedGuard> = guards.values()): boolean {
+  for (const g of list) {
     try {
       if (g.isDirty()) return true;
     } catch { /* ignore unmounting state access */ }

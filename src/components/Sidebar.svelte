@@ -75,7 +75,7 @@
             <Icon name={item.icon} size={16} />
           </span>
           <span class="nav-txt">{item.label}</span>
-          {#if item.id === 'hub-system' && $pendingUpdateSummary.totalCount > 0}
+          {#if item.id === 'system-admin' && $pendingUpdateSummary.totalCount > 0}
             <span class="statechip st-sched u-ml-auto u-fs-11 u-p-1-7">{$pendingUpdateSummary.totalCount}</span>
           {:else if item.soon}
             <span class="tag">{tr('sidebar.soon', 'soon')}</span>

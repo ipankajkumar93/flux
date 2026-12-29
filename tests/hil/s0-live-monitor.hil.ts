@@ -61,7 +61,7 @@ async function measure(page: Page, dev: string, dir: 'rx' | 'tx', boxIdx: number
 test('@tm1 TM1 Live Monitor: lo and phy1-ap0 rates = kernel byte counters under real traffic', async ({ page }) => {
   test.setTimeout(600_000);
   await signIn(page, GW);
-  await openRoute(page, 'traffic');
+  await openRoute(page, 'live-monitor');
   await expect(main(page).getByRole('tablist', { name: 'Select interface' })).toBeVisible({ timeout: 30_000 });
 
   const asset = sh(GW, 'ls /www/flux/assets | grep "^Shell-.*\\.js$" | head -1').trim();

@@ -16,7 +16,7 @@ test('screen cache: one load per screen, synchronous hits afterwards, hub ids pr
   const W = { name: 'Wireless' } as unknown as ScreenComponent;
   registerScreens({
     devices: async () => { loads++; return { default: A }; },
-    wireless: async () => { loads++; return { default: W }; }
+    'main-wi-fi': async () => { loads++; return { default: W }; }
   });
   assert.equal(cachedScreen('devices'), null);
   const [x, y] = await Promise.all([loadScreen('devices'), loadScreen('devices')]);
@@ -24,9 +24,9 @@ test('screen cache: one load per screen, synchronous hits afterwards, hub ids pr
   assert.equal(y, A);
   assert.equal(loads, 1, 'concurrent loads are de-duplicated');
   assert.equal(cachedScreen('devices'), A, 'revisit renders synchronously');
-  prefetchRoute('hub-wifi'); // first tab of the Wi-Fi hub is "wireless"
+  prefetchRoute('wi-fi-mesh'); // first tab of the Wi-Fi hub is "main-wi-fi"
   await new Promise((r) => setTimeout(r, 0));
-  assert.equal(cachedScreen('wireless'), W);
+  assert.equal(cachedScreen('main-wi-fi'), W);
   prefetchRoute('nope');
   await assert.rejects(() => loadScreen('missing'));
   // A failed load is not cached, so Retry can succeed later.
@@ -51,7 +51,7 @@ test('Shell defers background work and uses LazyScreen; nav + hub tabs prefetch 
   assert.match(shell, /deferredStart\?\.\(\);/, 'cancelled on destroy');
   assert.match(shell, /<LazyScreen id=\{\$route\} loader=\{screenLoader\} \/>/);
   // Hub tab changes close it too, and the Device Inspector closes with it.
-  assert.match(shell, /const \[r, tab\] = \[\$route, \$routeTab\];\s*untrack\(\(\) => closeDrawerOn\(r, tab\)\);/);
+  assert.match(shell, /const \[r, tab\] = \[\$route, \[\$routeTab, \$subPath\]\];\s*untrack\(\(\) => closeDrawerOn\(r, tab\)\);/);
   assert.match(
     shell,
     /function closeDrawerOn\(_route: unknown, _tab: unknown\) \{\s*sidebarOpen = false;\s*inspectedDeviceMac\.set\(null\);/,

@@ -54,7 +54,7 @@ test('@mutate @pkpbr PK-PBR VPN policy routing: install, one unused LAN IP via w
   test.setTimeout(1_200_000);
   console.log(`PK-PBR network interfaces: ${sh(GW, "uci show network | grep '=interface'").replace(/\n/g, ' ')}`);
   await signIn(page, GW);
-  await openRoute(page, 'vpn');
+  await openRoute(page, 'wireguard-openvpn');
   await pickTab(page, 'VPN Routing').click();
   await expect(main(page)).toContainText('Per-Device VPN Routing (VPN Director)');
   await main(page).getByRole('button', { name: 'Open Software to install pbr ›' }).click();
@@ -68,7 +68,7 @@ test('@mutate @pkpbr PK-PBR VPN policy routing: install, one unused LAN IP via w
   const fwInstall = sh(GW, 'uci export firewall');
   console.log(`PK-PBR firewall changed by the install: ${fwInstall !== firewall0}`);
 
-  await openRoute(page, 'vpn');
+  await openRoute(page, 'wireguard-openvpn');
   await pickTab(page, 'VPN Routing').click();
   await expect(main(page).getByRole('heading', { name: 'Device Routing Policies' })).toBeVisible({ timeout: 30_000 });
   const through = main(page).getByRole('combobox', { name: 'Route through' });
@@ -153,7 +153,7 @@ test('@mutate @pkpbr PK-PBR VPN policy routing: install, one unused LAN IP via w
   expect(defRoute(), 'default route as at the start').toBe(route0);
   expect(netOk(), 'R1 internet after removal').toBe(true);
   console.log(`PK-PBR config left by apk: ${configs() !== configs0 ? sh(GW, 'ls -la /etc/config/pbr') : 'none'}`);
-  await openRoute(page, 'vpn');
+  await openRoute(page, 'wireguard-openvpn');
   await pickTab(page, 'VPN Routing').click();
   await expect(main(page), 'not installed after removal').toContainText('Per-Device VPN Routing (VPN Director)');
   await expect(main(page).getByRole('button', { name: 'Open Software to install pbr ›' })).toBeVisible();

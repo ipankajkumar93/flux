@@ -73,7 +73,7 @@
         {#if wanNeedsProbe}
           <small>
             {tr('alerts.wanNeedsProbe', 'On an access point this needs the Active connectivity probe')}
-            (<button class="link-btn al-inline" type="button" onclick={() => go('speedlog')}
+            (<button class="link-btn al-inline" type="button" onclick={() => go('speed-uptime')}
               >{tr('alerts.wanNeedsProbeLink', 'Speed & Uptime ›')}</button
             >)
           </small>

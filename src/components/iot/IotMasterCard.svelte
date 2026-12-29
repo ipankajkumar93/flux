@@ -64,7 +64,7 @@
         <span class="track"></span><span class="knob"></span>
       </label>
       {#if !$session.readOnly}
-        <button class="btn sm danger" type="button" disabled={busy} onclick={onDelete}>{tr('common.deleteSsid', 'Delete SSID')}</button>
+        <button class="btn sm danger" type="button" disabled={busy} onclick={onDelete}><Icon name="i-trash" size={14} /> {tr('common.deleteSsid', 'Delete SSID')}</button>
       {/if}
     </div>
   </div>

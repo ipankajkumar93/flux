@@ -39,7 +39,7 @@
           ontouchstart={() => prefetchRoute(t.id)}
         >
           {t.label}
-          {#if hubId === 'hub-system' && t.id === 'software' && $pendingUpdateSummary.totalCount > 0}
+          {#if hubId === 'system-admin' && t.id === 'software' && $pendingUpdateSummary.totalCount > 0}
             <span class="statechip st-sched u-ml-6 u-p-0-6 u-fs-10-5 u-lh-1-5">{$pendingUpdateSummary.totalCount}</span>
           {/if}
         </button>

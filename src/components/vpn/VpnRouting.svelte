@@ -70,6 +70,7 @@
               class="btn sm ghost"
               onclick={() => run(() => deletePbrPolicy(p.id), 'Removed')}
             >
+              <Icon name="i-trash" size={14} />
               {tr('common.remove', 'Remove')}
             </button>{/if}
         </div>

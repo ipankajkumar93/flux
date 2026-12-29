@@ -7,18 +7,20 @@
 //
 // On by default. /etc/config/flux, section netled, all optional:
 //   enabled 0 = off · style colour|blink · dark 1 = keep the light off ("Turn all LEDs off")
-//   main = the LED that blinks, or one LED that can show every colour · red, green, amber = LEDs of one light
+//   main = the LED that blinks, or one LED that can show every colour
 //   list leds = every LED of that light; the ones a state does not use are kept off
 // Without main it picks the light that suits best, but never one that has an LED rule: only the owner may decide that.
 //
-// An Adopted AP takes on/off and style from its Gateway (public call flux.mesh identity, field light) and uses its
-// own light. The last answer is kept in /etc/flux/netled-gateway for when the Gateway cannot be asked.
+// An Adopted AP takes on/off, style and colours from its Gateway (public call flux.mesh identity, field light) and
+// uses its own light. The last answer is kept in /etc/flux/netled-gateway for when the Gateway cannot be asked.
 //
-//             colour                      blink
-//   online    green                       steady
-//   nonet     yellow (amber, red+green)   slow blink     connected, but no internet
-//   down      red                         fast blink     no connection to the router or modem in front
-// Every colour blinks slowly.
+//             colour (unless chosen)                          blink
+//   online    green                                           steady
+//   nonet     yellow with a yellow LED, else blue, else       slow blink   connected, but no internet
+//             red+green
+//   down      red                                             fast blink   no connection to the router in front
+// Every colour blinks slowly. colour_online, colour_nonet and colour_down choose another one (COLOUR below); one that
+// this light cannot make counts as not chosen.
 //
 // It changes no settings. An LED is written only when it does not already show what it should, so the light is
 // also right again after OpenWrt's own LED service has run.
@@ -43,7 +45,7 @@ const ORIG = RUN + '/flux-netled.orig';   // the lights before Flux touched them
 const LOCK = RUN + '/flux-netled.lock';
 const TEST = RUN + '/flux-netled.test';   // a test is showing: the service waits
 
-const HEARD = (getenv('FLUX_LED_KEEP') || '/etc/flux') + '/netled-gateway'; // off | colour | blink
+const HEARD = (getenv('FLUX_LED_KEEP') || '/etc/flux') + '/netled-gateway'; // off | blink | colour | colour:green,blue,red
 
 const EVERY = 10, AGAIN = 3;              // seconds between checks: all well / something is wrong
 const IDLE = 60;                          // nothing to show it on
@@ -67,13 +69,37 @@ function save(path, text) {
 const COLOURS = ['red', 'green', 'blue', 'amber', 'yellow', 'orange', 'white', 'cyan', 'purple', 'violet', 'pink', 'lime'];
 const AMBER = ['amber', 'yellow', 'orange'], MULTI = ['rgb', 'multicolor'];
 const MAIN_ORDER = ['green', 'white', 'blue', 'cyan', 'lime'];
+// A colour: the LEDs that make it together, unless the light has an LED of that very colour (OWN).
+const COLOUR = {
+	green: ['green'], yellow: ['red', 'green'], red: ['red'], blue: ['blue'],
+	purple: ['red', 'blue'], cyan: ['green', 'blue'], white: ['red', 'green', 'blue']
+};
+const OWN = { yellow: AMBER, purple: ['purple', 'violet'] };
+const STATES = ['online', 'nonet', 'down'];
 const PREFERRED = ['internet', 'status', 'system', 'power', 'indicator'];
 
 function suits(l) {
 	for (let i = 0; i < length(PREFERRED); i++) if (index(lc(l.id), PREFERRED[i]) >= 0) return i;
 	return 50;
 }
-// leds: [{ name, timer }] -> [{ id, leds, colour, main, red, green, amber }], the best one first
+// The LEDs of this light that make a colour, or null.
+function ledsFor(leds, colour) {
+	let named = (list) => {
+		for (let c in list) for (let n in leds) if (index(split(n, ':'), c) >= 0) return n;
+		return null;
+	};
+	let own = named(OWN[colour] || [colour]);
+	if (own) return [own];
+	let parts = map(COLOUR[colour] || [], (c) => named([c]));
+	return length(parts) > 1 && index(parts, null) < 0 ? parts : null;
+}
+// The colour of each state: the chosen one, or what suits this light (keep equal to stateColours in netLed.ts).
+function stateColours(can, realYellow, chosen) {
+	let auto = { online: 'green', nonet: realYellow || index(can, 'blue') < 0 ? 'yellow' : 'blue', down: 'red' }, out = {};
+	for (let s in STATES) out[s] = index(can, chosen?.[s]) >= 0 ? chosen[s] : auto[s];
+	return out;
+}
+// leds: [{ name, timer }] -> [{ id, leds, colour, main, can }], the best one first
 function lightsOf(leds) {
 	let groups = {}, out = [];
 	for (let led in sort([...leds], (a, b) => a.name < b.name ? -1 : 1)) {
@@ -91,10 +117,8 @@ function lightsOf(leds) {
 	for (let id, g in groups) {
 		let name = (list) => { for (let c in list) if (g[c]) return g[c].name; return null; };
 		let multi = name(MULTI), first = values(g)[0], l = { id, leds: map(values(g), (x) => x.name) };
-		l.red = name(['red']);
-		l.green = name(['green']);
-		l.amber = name(AMBER);
-		l.colour = !!(multi || (l.red && l.green));
+		l.colour = !!(multi || (g.red && g.green));
+		l.can = l.colour ? filter(keys(COLOUR), (c) => multi || ledsFor(l.leds, c)) : [];
 		l.main = multi || name(MAIN_ORDER) || first.name;
 		if (l.colour || length(filter(values(g), (x) => x.name == l.main && x.timer))) push(out, l);
 	}
@@ -121,12 +145,18 @@ function config() {
 	}
 	let led = (name) => isLed(s[name]) && access(`${LEDS}/${s[name]}/brightness`) ? s[name] : null;
 	let all = filter(type(s.leds) == 'array' ? s.leds : [], isLed);
-	for (let n in ['main', 'red', 'green', 'amber']) if (led(n) && index(all, s[n]) < 0) push(all, s[n]);
+	if (led('main') && index(all, s.main) < 0) push(all, s.main);
+	all = filter(all, (n) => access(`${LEDS}/${n}/brightness`));
+	let inside = led('main') ? split(get(s.main, 'multi_index'), /[ \n]+/) : [];
+	let multi = index(inside, 'red') >= 0 && index(inside, 'green') >= 0, can = [];
+	if (multi) can = filter(keys(COLOUR), (c) => !length(filter(COLOUR[c], (p) => index(inside, p) < 0)));
+	else if (ledsFor(all, 'red') && ledsFor(all, 'green')) can = filter(keys(COLOUR), (c) => ledsFor(all, c));
+	let chosen = {};
+	for (let x in STATES) chosen[x] = s['colour_' + x];
 	let target = c.get('flux', 'monitor', 'probe_target'), m = c.get_all('flux', 'mesh') || {};
 	return {
 		on: s.enabled != '0', style: s.style == 'blink' ? 'blink' : 'colour', dark: s.dark == '1' || off,
-		main: led('main'), red: led('red'), green: led('green'), amber: led('amber'),
-		leds: filter(all, (n) => access(`${LEDS}/${n}/brightness`)),
+		main: led('main'), leds: all, multi, can, chosen,
 		targets: isHost(target) && index(TARGETS, target) < 0 ? [target, ...TARGETS] : TARGETS,
 		gateway: m.role == 'agent' && m.mode != 'monitor' && match(m.gateway_ip || '', /^[0-9.]{7,15}$/) ? m.gateway_ip : null,
 		mesh: m.mesh_id || 'flux'
@@ -138,6 +168,7 @@ function config() {
 const now = () => clock(true)[0];
 const CALL = '{"jsonrpc":"2.0","id":1,"method":"call","params":["00000000000000000000000000000000","flux.mesh","identity",%s]}';
 let asked = null; // when
+let plain = false; // the Gateway's Flux does not know the question about colours yet
 
 // Pairing (flux-mesh, mesh-pair.uc): with a key only an answer signed by this router's own Gateway counts.
 function pairing(what) {
@@ -153,17 +184,23 @@ function signed(nonce, reply) {
 
 function askGateway(c) {
 	let kid = access(PAIR) ? pairing('kid') : '', nonce = kid ? pairing('nonce') : '';
-	let call = sprintf(CALL, kid ? sprintf('{"nonce":"%s","kid":"%s"}', nonce, kid) : '{}');
 	for (let scheme in ['https', 'http']) {
+		let q = kid ? { nonce, kid } : {};
+		if (!plain) q.colours = true;
+		let call = sprintf(CALL, sprintf('%J', q));
 		// The address has only digits and dots (config()).
 		let p = popen(`${FETCH} -q -T 3 --no-check-certificate --header='Content-Type: application/json' --post-data='${call}' -O - ${scheme}://${c.gateway}/ubus 2>/dev/null`);
 		let r = null;
 		try { r = json(p.read('all')); } catch (e) {}
 		p?.close();
+		if (!plain && r?.result?.[0] == 2) { // invalid argument
+			plain = true;
+			return askGateway(c);
+		}
 		let d = r?.result?.[1];
 		if (type(d) != 'object') continue;
 		if (kid && !signed(nonce, d)) return null;
-		return d.role == 'controller' && d.mesh_id == c.mesh && index(['off', 'colour', 'blink'], d.light) >= 0 ? d.light : null;
+		return d.role == 'controller' && d.mesh_id == c.mesh && match('' + d.light, /^(off|blink|colour(:[a-z]+,[a-z]+,[a-z]+)?)$/) ? d.light : null;
 	}
 	return null;
 }
@@ -182,6 +219,8 @@ function follow(c) {
 	}
 	c.on = last != 'off';
 	c.style = last == 'blink' ? 'blink' : 'colour';
+	let said = split(split(last, ':')[1] || '', ',');
+	for (let i = 0; i < length(STATES); i++) c.chosen[STATES[i]] = said[i];
 	return c;
 }
 
@@ -264,25 +303,23 @@ function mix(led, want) {
 	if (get(led, 'multi_intensity') != line) put(led, 'multi_intensity', line);
 	pulse([led]);
 }
-function isMulti(led) {
-	let c = led ? split(get(led, 'multi_index'), /[ \n]+/) : [];
-	return index(c, 'red') >= 0 && index(c, 'green') >= 0;
-}
+const coloursOf = (c) => length(c.can) ? stateColours(c.can, !c.multi && ledsFor(c.leds, 'yellow')?.[0] != ledsFor(c.leds, 'red')?.[0], c.chosen) : null;
 
 // Shows a state. Returns how: 'colour', 'blink', 'dark', or '' when this router has none of the LEDs.
 function show(c, state) {
 	if (!length(c.leds)) return '';
-	let lit = [], how = 'dark';
-	if (!c.dark && c.style == 'colour' && isMulti(c.main)) {
-		mix(c.main, state == 'online' ? ['green'] : (state == 'down' ? ['red'] : ['red', 'green']));
-		lit = [c.main];
-		how = 'colour';
-	} else if (!c.dark && c.style == 'colour' && c.red && c.green) {
-		lit = state == 'online' ? [c.green] : (state == 'down' ? [c.red] : (c.amber ? [c.amber] : [c.red, c.green]));
-		pulse(lit);
+	let lit = [], how = 'dark', colour = coloursOf(c)?.[state];
+	if (!c.dark && c.style == 'colour' && colour) {
+		lit = c.multi ? [c.main] : ledsFor(c.leds, colour);
+		if (c.multi) mix(c.main, COLOUR[colour]);
+		else {
+			// First the ones it does not use: two colours never mix, not even for a moment.
+			for (let n in c.leds) if (index(lit, n) < 0) steady(n, 0);
+			pulse(lit);
+		}
 		how = 'colour';
 	} else if (!c.dark) {
-		let n = c.main || c.green || c.leds[0];
+		let n = c.main || c.leds[0];
 		if (state == 'online') steady(n, full(n));
 		else blink(n, state == 'down' ? FAST : SLOW);
 		lit = [n];
@@ -407,7 +444,8 @@ function run() {
 			if (!testing()) how = state == 'checking' && !c.dark ? c.style : show(c, state);
 			else how = c.style;
 		}
-		save(STATE, sprintf('%J\n', { state, since, checked: time(), shows: how, style: c.style, main: c.main, gateway: c.gateway }));
+		save(STATE, sprintf('%J\n', { state, since, checked: time(), shows: how, style: c.style, main: c.main, gateway: c.gateway,
+			colours: coloursOf(c), can: c.can }));
 		sleep(wait * STEP);
 	}
 }
@@ -426,6 +464,7 @@ function test() {
 	try { last = json(readfile(STATE)); } catch (e) {}
 	if (!last || c.dark || !length(c.leds) || last.shows == 'off') exit(1); // only while the light is in use
 	c.style = last.style;
+	if (last.colours) c.chosen = last.colours; // an Adopted AP: those of its Gateway
 	writefile(TEST, '' + (now() + 3 * TEST_S + 2));
 	for (let s in ['online', 'nonet', 'down']) {
 		show(c, s);

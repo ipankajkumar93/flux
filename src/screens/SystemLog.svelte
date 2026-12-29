@@ -3,8 +3,9 @@
   import { tr } from '../lib/i18n';
   import { copyText } from '../lib/clipboard';
   import { toast } from '../lib/toast';
-  import { pageMeta } from '../lib/stores';
-  import { onMount, onDestroy, tick } from 'svelte';
+  import { pageMeta, goSub, subPath } from '../lib/stores';
+  import { pickTab } from '../lib/subTabs';
+  import { onMount, onDestroy, tick, untrack } from 'svelte';
   import { InterfaceDump, callChecked, readFileText } from '../lib/schemas';
   import { execFile } from '../lib/exec';
   import { getLog, LOG_LEVELS, logLevelClass, logTimeMs, formatClock, type LogEntry } from '../lib/net';
@@ -15,8 +16,8 @@
   /** Poll period, shared by the timer and its <AutoRefreshBadge> countdown. */
   const LOG_FOLLOW_MS = 3000;
 
-  type Tab = 'syslog' | 'dmesg' | 'net';
-  let tab: Tab = $state('syslog');
+  type Tab = 'system-log' | 'kernel-log' | 'routes-arp';
+  const tab = $derived(pickTab<Tab>($subPath[0], ['system-log', 'kernel-log', 'routes-arp']));
 
   let entries = $state<LogEntry[]>([]);
   let dmesgLines = $state<string[]>([]);
@@ -83,11 +84,16 @@
     finally { loading = false; }
   }
 
-  function switchTab(t: Tab) {
-    tab = t;
+  /** The open tab again: read it anew. Another one: the effect below reads it. */
+  const switchTab = (t: Tab) => (t === tab ? readTab(t) : goSub(t === 'system-log' ? [] : [t]));
+  $effect(() => {
+    const t = tab;
+    untrack(() => readTab(t));
+  });
+  function readTab(t: Tab) {
     error = '';
-    if (t === 'syslog') loadSyslog();
-    else if (t === 'dmesg') loadDmesg();
+    if (t === 'system-log') loadSyslog();
+    else if (t === 'kernel-log') loadDmesg();
     else loadNeighbors();
   }
 
@@ -97,7 +103,7 @@
   let filteredDmesg = $derived(dmesgLines.filter((l) => !query || l.toLowerCase().includes(query.toLowerCase())));
 
   async function copyVisible() {
-    const text = tab === 'syslog'
+    const text = tab === 'system-log'
       ? filtered.map((e) => `${formatClock(logTimeMs(e.time))} ${LOG_LEVELS[e.priority] ?? ''} ${e.msg}`).join('\n')
       : filteredDmesg.join('\n');
     if (await copyText(text)) {
@@ -109,9 +115,8 @@
   }
 
   onMount(() => {
-    loadSyslog();
     timer = setInterval(() => {
-      if (tab === 'syslog' && follow && (typeof document === 'undefined' || !document.hidden)) loadSyslog();
+      if (tab === 'system-log' && follow && (typeof document === 'undefined' || !document.hidden)) loadSyslog();
     }, LOG_FOLLOW_MS);
   });
   onDestroy(() => clearInterval(timer));
@@ -125,12 +130,12 @@
 </div>
 
 <div class="seg" use:tabStrip>
-  <button class:active={tab === 'syslog'} onclick={() => switchTab('syslog')}>{tr('systemLog.systemLog', 'System Log')}</button>
-  <button class:active={tab === 'dmesg'} onclick={() => switchTab('dmesg')}>{tr('systemLog.kernelLogDmesg', 'Kernel Log (dmesg)')}</button>
-  <button class:active={tab === 'net'} onclick={() => switchTab('net')}>{tr('systemLog.routesArp', 'Routes & ARP')}</button>
+  <button class:active={tab === 'system-log'} onclick={() => switchTab('system-log')}>{tr('systemLog.systemLog', 'System Log')}</button>
+  <button class:active={tab === 'kernel-log'} onclick={() => switchTab('kernel-log')}>{tr('systemLog.kernelLogDmesg', 'Kernel Log (dmesg)')}</button>
+  <button class:active={tab === 'routes-arp'} onclick={() => switchTab('routes-arp')}>{tr('systemLog.routesArp', 'Routes & ARP')}</button>
 </div>
 
-{#if tab === 'net'}
+{#if tab === 'routes-arp'}
   <div class="panel u-mb-16">
     <div class="panel-h"><h2>{tr('systemLog.activeRoutes', 'Active Routes')} <span class="cnt-pill">{routes.length}</span></h2></div>
     <div class="u-ox-auto"><table class="clients">
@@ -154,10 +159,10 @@
 {:else}
   <div class="panel">
     <div class="panel-h u-flex-wrap u-gap-10-12">
-      <h2>{tab === 'syslog' ? tr('systemLog.systemLog', 'System Log') : tr('systemLog.kernelLog', 'Kernel Log')}</h2>
+      <h2>{tab === 'system-log' ? tr('systemLog.systemLog', 'System Log') : tr('systemLog.kernelLog', 'Kernel Log')}</h2>
       <div class="log-tools">
         <input type="text" aria-label={tr('systemLog.filterMessages2', 'Filter messages')} bind:value={query} placeholder={tr('systemLog.filterMessages', 'Filter messages…')} class="u-flex-1-1-160 u-min-w-0" />
-        {#if tab === 'syslog'}
+        {#if tab === 'system-log'}
           <select aria-label={tr('systemLog.logLevel', 'Log level')} bind:value={maxLevel} class="u-flex-0-1-auto">
             <option value={7}>{tr('systemLog.allLevels', 'All levels')}</option>
             <option value={4}>{tr('systemLog.warningsErrors', 'Warnings & errors')}</option>
@@ -166,7 +171,7 @@
           <label class="followlbl"><input type="checkbox" bind:checked={follow} /> {tr('systemLog.follow', 'Follow')}</label>
           <AutoRefreshBadge intervalMs={LOG_FOLLOW_MS} active={follow} updatedAt={lastLogAt} />
         {/if}
-        <button class="btn sm" onclick={() => (tab === 'syslog' ? loadSyslog() : loadDmesg())}><Icon name="i-refresh" size={14} /> {tr('common.refresh', 'Refresh')}</button>
+        <button class="btn sm" onclick={() => (tab === 'system-log' ? loadSyslog() : loadDmesg())}><Icon name="i-refresh" size={14} /> {tr('common.refresh', 'Refresh')}</button>
         <button class="btn sm" onclick={copyVisible}>{copied ? tr('systemLog.copied', 'Copied') : tr('common.copy', 'Copy')}</button>
       </div>
     </div>
@@ -175,7 +180,7 @@
       <div class="panel-b u-c-muted u-text-center u-p-40">{tr('systemLog.readingLog', 'Reading log…')}</div>
     {:else if error}
       <div class="panel-b u-c-crit-text">{error}</div>
-    {:else if tab === 'syslog'}
+    {:else if tab === 'system-log'}
       <div class="logbox" bind:this={listEl}>
         {#each filtered as e, ki (ki)}
           <div class="logrow">
@@ -200,9 +205,9 @@
   </div>
 {/if}
 
-<LuciMap maxWidth="none" rows={tab === 'syslog'
+<LuciMap maxWidth="none" rows={tab === 'system-log'
   ? [{ what: 'System daemon logs (logread)', luci: 'Status → System Log' }]
-  : tab === 'dmesg'
+  : tab === 'kernel-log'
   ? [{ what: 'Linux kernel ring buffer messages (dmesg)', luci: 'Status → System Log → Kernel Log' }]
   : [{ what: 'ARP neighbor cache & active IPv4 routing table', luci: 'Status → Routing', config: '/proc/net/arp' }]} />
 

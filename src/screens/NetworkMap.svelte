@@ -254,9 +254,9 @@
     <p>{tr('networkMap.everythingAtAGlanceStatus', 'Everything at a glance — status cards, connected devices, physical ports, and live topology.')}</p>
   </div>
   <div class="u-flex u-gap-8 u-flex-wrap">
-    <button class="btn" onclick={() => go('speedlog')}>{tr('networkMap.speedUptime', 'Speed & Uptime')}</button>
-    <button class="btn" onclick={() => go('wizard')}>{tr('networkMap.setupWizard', 'Setup Wizard')}</button>
-    <button class="btn" onclick={() => go('diag')}>{tr('networkMap.diagnostics', 'Diagnostics')}</button>
+    <button class="btn" onclick={() => go('speed-uptime')}>{tr('networkMap.speedUptime', 'Speed & Uptime')}</button>
+    <button class="btn" onclick={() => go('setup-wizard')}>{tr('networkMap.setupWizard', 'Setup Wizard')}</button>
+    <button class="btn" onclick={() => go('diagnostics')}>{tr('networkMap.diagnostics', 'Diagnostics')}</button>
   </div>
 </div>
 

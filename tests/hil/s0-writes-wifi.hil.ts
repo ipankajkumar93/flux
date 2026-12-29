@@ -112,7 +112,7 @@ test('@mutate @s0w W3 Wi-Fi country on 5 GHz: UCI + kernel regdomain; Config Hea
   console.log(`W3 radio0.country=[${uciGet(GW, 'wireless.radio0.country')}] radio1.country=[${uciGet(GW, 'wireless.radio1.country')}]`);
 
   // Config Health re-scan must no longer report the country problem as critical.
-  await openRoute(page, 'health');
+  await openRoute(page, 'config-health');
   await page.getByRole('button', { name: /scan|re-?scan|refresh/i }).first().click().catch(() => {});
   await page.waitForTimeout(8000);
   const health = await page.locator('.main').innerText();

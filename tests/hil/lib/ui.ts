@@ -92,7 +92,7 @@ export function pickTab(scope: Page | Locator, name: string): Locator {
 
 /** Wi-Fi & Mesh > Main Wi-Fi, one band's panel ('2.4 GHz' / '5 GHz'). */
 export async function openBand(page: Page, band: string) {
-  await openRoute(page, 'wireless');
+  await openRoute(page, 'main-wi-fi');
   await pickTab(page, band).click();
 }
 

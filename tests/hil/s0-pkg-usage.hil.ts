@@ -66,7 +66,7 @@ async function remove(page: Page, pkg: string): Promise<void> {
 test('@mutate @pkusage PK-USAGE vnstat2 + nlbwmon: install, monitor the uplink, real traffic counted, per-device, uninstall', async ({ page }) => {
   test.setTimeout(2_400_000);
   await signIn(page, GW);
-  await openRoute(page, 'usage');
+  await openRoute(page, 'usage-history');
   const inet = main(page).locator('.panel').filter({ hasText: 'Internet usage' });
   const bydev = main(page).locator('.panel').filter({ hasText: 'By device' });
   await expect(inet).toContainText('to keep a history of internet data use');
@@ -76,7 +76,7 @@ test('@mutate @pkusage PK-USAGE vnstat2 + nlbwmon: install, monitor the uplink, 
   await install(page, 'nlbwmon');
   console.log(`PK-USAGE installed: vnstat uci ${sh(GW, 'uci -q show vnstat; true').replace(/\n/g, ' ')}; nlbwmon running: ${(trySh(GW, 'pidof nlbwmon') ?? '').trim() !== ''}`);
 
-  await openRoute(page, 'usage');
+  await openRoute(page, 'usage-history');
   await expect(inet.getByRole('button', { name: DEV, exact: true })).toBeVisible({ timeout: 30_000 });
   const pick = inet.getByRole('button', { name: DEV, exact: true });
   console.log(`PK-USAGE ${DEV} preselected: ${/\bprimary\b/.test((await pick.getAttribute('class')) ?? '')}`);
@@ -123,7 +123,7 @@ test('@mutate @pkusage PK-USAGE vnstat2 + nlbwmon: install, monitor the uplink, 
   expect(await waitFor(() => world() === world0, 60_000), '/etc/apk/world as at the start').toBe(true);
   // `ls a b` exits 1 when either is missing, so list each one (the old line hid a kept vnstat config: HW-44).
   console.log(`PK-USAGE left by apk: ${sh(GW, 'for f in /etc/config/vnstat /etc/config/nlbwmon; do [ -e $f ] && echo "$f kept: $(uci -q show ${f##*/} | tr "\\n" " ")"; done; true').trim() || 'no configs'}`);
-  await openRoute(page, 'usage');
+  await openRoute(page, 'usage-history');
   // HW-44: apk keeps the changed /etc/config/vnstat; Flux must still read vnstat as not installed.
   const t0 = Date.now();
   await expect(async () => {

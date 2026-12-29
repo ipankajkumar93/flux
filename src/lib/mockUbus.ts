@@ -417,7 +417,12 @@ function mockAutoChannel(better: number, ch5: unknown = 36, ch24: unknown = 6): 
 /** Nobody chose a light: the demo's status LED has a rule (blue:status), so nothing is picked, as on a router. */
 function mockNetLedLight(s: MockSection | undefined): Record<string, unknown> {
   const style = s?.style ?? 'colour';
-  return { shows: !s?.main ? '' : s.dark === '1' ? 'dark' : style, style, main: s?.main ?? null, gateway: null };
+  const colours = {
+    online: s?.colour_online ?? 'green',
+    nonet: s?.colour_nonet ?? 'blue',
+    down: s?.colour_down ?? 'red'
+  };
+  return { shows: !s?.main ? '' : s.dark === '1' ? 'dark' : style, style, main: s?.main ?? null, gateway: null, colours };
 }
 /** What net-led.uc writes while the internet status light is on; no file while it is off. */
 function mockNetLed(s: MockSection | undefined): string {

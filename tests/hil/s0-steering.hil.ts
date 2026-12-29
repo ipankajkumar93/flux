@@ -29,7 +29,7 @@ test('@mutate @ps1 PS1 Packet Steering: All cores / Off / Automatic reach the ke
   const auto = rps();
   console.log(`PS1 start (never set): ${used().join(' ')}`);
   await signIn(page, GW);
-  await openRoute(page, 'steering');
+  await openRoute(page, 'packet-steering');
   const box = main(page).getByRole('combobox', { name: 'Packet Steering' });
   await expect(main(page).locator('.steer')).toContainText('4 cores');
   await expect(box).toHaveValue('auto');
@@ -67,7 +67,7 @@ test('@mutate @ps1 PS1 Packet Steering: All cores / Off / Automatic reach the ke
 test('@srch SRCH Search finds tabs and cards', async ({ page }) => {
   test.setTimeout(120_000);
   await signIn(page, GW);
-  for (const [text, hash] of [['Packet Steering', /steering/], ['Internet status light', /leds/], ['Wireless Backhaul', /mesh/]] as const) {
+  for (const [text, hash] of [['Packet Steering', /packet-steering/], ['Internet status light', /led-config/], ['Wireless Backhaul', /mesh/]] as const) {
     await page.keyboard.press('Control+k');
     await page.locator('.cmd-in input').fill(text);
     await page.locator('.cmd-item').filter({ hasText: text }).first().click({ timeout: 10_000 });

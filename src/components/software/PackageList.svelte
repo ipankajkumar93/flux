@@ -4,6 +4,7 @@
   import { isEssentialPackage, type Pkg, type SoftwareList } from '../../lib/software';
   import { filterPackages } from '../../lib/softwareView';
   import { go, session } from '../../lib/stores';
+  import Icon from '../Icon.svelte';
 
   interface Props {
     list: SoftwareList;
@@ -32,7 +33,7 @@
 
 {#snippet actions(p: Pkg)}
   {#if p.notable?.screen}
-    <button class="btn sm" onclick={() => go(p.notable?.screen ?? 'map')}>{tr('packageList.open', 'Open')}</button>
+    <button class="btn sm" onclick={() => go(p.notable?.screen ?? 'overview')}>{tr('packageList.open', 'Open')}</button>
   {/if}
   {#if canEdit}
     <button
@@ -41,6 +42,7 @@
       disabled={busy || isEssentialPackage(p.name)}
       title={isEssentialPackage(p.name) ? t('pkg.essential', { name: p.name }) : undefined}
     >
+      <Icon name="i-trash" size={14} />
       {tr('common.remove', 'Remove')}
     </button>
   {/if}

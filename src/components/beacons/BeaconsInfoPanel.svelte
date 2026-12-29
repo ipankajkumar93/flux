@@ -32,7 +32,7 @@
       <p class="hint u-m-0-0-14">
         {tr('beaconsInfoPanel.installTheFluxMeshBackend', 'Install the Flux Mesh backend (')}<span class="mono">{tr('beaconsInfoPanel.apkAddFluxFullFlux', 'apk add flux-full flux-mesh')}</span>{tr('beaconsInfoPanel.toAddSatelliteRoutersOr', ') to add satellite routers or join an existing mesh.')}
       </p>
-      <button class="btn primary" type="button" onclick={() => go('hub-wifi', 'mesh')}>{tr('beaconsInfoPanel.openMeshWiFi', 'Open Mesh Wi-Fi ›')}</button>
+      <button class="btn primary" type="button" onclick={() => go('wi-fi-mesh', 'mesh-wi-fi')}>{tr('beaconsInfoPanel.openMeshWiFi', 'Open Mesh Wi-Fi ›')}</button>
     </div>
   </div>
 {:else}
@@ -57,7 +57,7 @@
         <p class="hint u-m-0-0-14">
           {tr('beaconsInfoPanel.manageRoamingSettingsInspectMesh', 'Manage roaming settings, inspect mesh routers, or leave this mesh from Mesh Wi-Fi.')}
         </p>
-        <button class="btn primary" type="button" onclick={() => go('hub-wifi', 'mesh')}>{tr('beaconsInfoPanel.openMeshWiFi', 'Open Mesh Wi-Fi ›')}</button>
+        <button class="btn primary" type="button" onclick={() => go('wi-fi-mesh', 'mesh-wi-fi')}>{tr('beaconsInfoPanel.openMeshWiFi', 'Open Mesh Wi-Fi ›')}</button>
       {/if}
     </div>
   </div>
