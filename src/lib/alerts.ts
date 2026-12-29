@@ -20,8 +20,11 @@ export interface AlertChannels {
   ntfyUrl: string;
   ntfyTokenSet: boolean;
   tgConfigured: boolean;
+  /** Channel switches (UCI, missing = on). They live here so the events card never writes an old value. */
+  ntfyOn: boolean;
+  tgOn: boolean;
 }
-/** Secret edits: a field left undefined keeps the saved value. */
+/** Channel edits: a field left undefined keeps the saved value. */
 export interface AlertSecretEdit {
   ntfyUrl?: string;
   ntfyTopic?: string;
@@ -30,6 +33,8 @@ export interface AlertSecretEdit {
   tgChatId?: string;
   clearNtfy?: boolean;
   clearTg?: boolean;
+  ntfyOn?: boolean;
+  tgOn?: boolean;
 }
 
 const HHMM = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
@@ -74,14 +79,31 @@ export function validateAlerts(s: AlertSettings, e: AlertSecretEdit, ch: AlertCh
     s.enabled &&
     !e.clearNtfy &&
     !e.clearTg &&
-    !ch.ntfyConfigured &&
-    !ch.tgConfigured &&
+    e.ntfyOn === undefined &&
+    e.tgOn === undefined &&
+    !(ch.ntfyConfigured && ch.ntfyOn) &&
+    !(ch.tgConfigured && ch.tgOn) &&
     !(url && topic) &&
     !(tgTok && tgChat)
   ) {
-    err.channel = tr('alerts.errNoChannel', 'Set up ntfy or Telegram to receive alerts.');
+    err.channel = tr('alerts.errNoChannel', 'Set up ntfy or Telegram and turn it on to receive alerts.');
   }
   return err;
+}
+
+/** Channel switches: on unless switched off, so routers set up before the switches keep sending. */
+export function parseChannelSwitches(
+  flux: Record<string, Record<string, unknown>>
+): Pick<AlertChannels, 'ntfyOn' | 'tgOn'> {
+  return { ntfyOn: flux.alerts?.ntfy_enabled !== '0', tgOn: flux.alerts?.tg_enabled !== '0' };
+}
+
+/** State chip of a channel card. */
+export function channelChip(configured: boolean, on: boolean): { text: string; cls: string } {
+  if (!configured) return { text: tr('alerts.notSetUp', 'Not set up'), cls: 'st-sched' };
+  return on
+    ? { text: tr('alerts.on', 'On'), cls: 'st-ok' }
+    : { text: tr('alerts.off', 'Off'), cls: 'st-sched' };
 }
 
 export function parseAlertSettings(flux: Record<string, Record<string, unknown>>): AlertSettings {
@@ -118,11 +140,13 @@ interface ChannelReply {
   ntfy_token_set?: boolean;
   tg_configured?: boolean;
 }
-const channelsOf = (r: ChannelReply, url = ''): AlertChannels => ({
+const channelsOf = (r: ChannelReply, on: Pick<AlertChannels, 'ntfyOn' | 'tgOn'>, url = ''): AlertChannels => ({
   ntfyConfigured: !!r.ntfy_configured,
   ntfyUrl: typeof r.ntfy_url === 'string' ? r.ntfy_url : url,
   ntfyTokenSet: !!r.ntfy_token_set,
-  tgConfigured: !!r.tg_configured
+  tgConfigured: !!r.tg_configured,
+  ntfyOn: on.ntfyOn,
+  tgOn: on.tgOn
 });
 
 export function alertErrorText(code: string | undefined): string {
@@ -140,7 +164,7 @@ export function alertErrorText(code: string | undefined): string {
     case 'invalid_tg_chat_id':
       return tr('alerts.errTgChat', 'A chat ID is a number, for example -1001234567890.');
     case 'not_configured':
-      return tr('alerts.errNoChannel', 'Set up ntfy or Telegram to receive alerts.');
+      return tr('alerts.errNoChannel', 'Set up ntfy or Telegram and turn it on to receive alerts.');
     case 'write_failed':
       return tr('alerts.errWrite', 'The router could not store the alert settings.');
     default:
@@ -156,7 +180,7 @@ export async function loadAlerts(
     client.call<ChannelReply>('flux.alerts', 'get', {})
   ]);
   if (!sec?.ok) throw new Error(alertErrorText(sec?.error));
-  return { settings: parseAlertSettings(flux), channels: channelsOf(sec), probeEnabled: parseProbeEnabled(flux) };
+  return { settings: parseAlertSettings(flux), channels: channelsOf(sec, parseChannelSwitches(flux)), probeEnabled: parseProbeEnabled(flux) };
 }
 
 export async function saveAlerts(
@@ -179,10 +203,14 @@ export async function saveAlerts(
   if (Object.keys(payload).length) {
     const res = await client.call<ChannelReply>('flux.alerts', 'set_secret', payload);
     if (!res?.ok) throw new Error(alertErrorText(res?.error));
-    channels = channelsOf(res, payload.ntfy_url === undefined ? ch.ntfyUrl : String(payload.ntfy_url));
+    channels = channelsOf(res, ch, payload.ntfy_url === undefined ? ch.ntfyUrl : String(payload.ntfy_url));
   }
   const flux = await getUciConfig('flux', client).catch(noUciIfMissing);
-  const vals = {
+  // A removed channel starts switched on when it is set up again.
+  const saved = parseChannelSwitches(flux);
+  const ntfyOn = e.clearNtfy ? true : (e.ntfyOn ?? saved.ntfyOn);
+  const tgOn = e.clearTg ? true : (e.tgOn ?? saved.tgOn);
+  const vals: Record<string, string> = {
     enabled: s.enabled ? '1' : '0',
     ev_wan: s.evWan ? '1' : '0',
     ev_new_device: s.evNewDevice ? '1' : '0',
@@ -190,11 +218,13 @@ export async function saveAlerts(
     quiet_from: s.quietFrom.trim(),
     quiet_to: s.quietTo.trim()
   };
+  if (ntfyOn !== saved.ntfyOn) vals.ntfy_enabled = ntfyOn ? '1' : '0';
+  if (tgOn !== saved.tgOn) vals.tg_enabled = tgOn ? '1' : '0';
   if (flux.alerts) await client.uciSet('flux', 'alerts', vals);
   else await client.uciAdd('flux', 'alerts', 'alerts', vals);
   await client.uciCommit('flux');
   await syncAlertsMeshCron(s.enabled && s.evMesh);
-  return channels;
+  return { ...channels, ntfyOn, tgOn };
 }
 
 export type AlertTestResult = { ok: boolean; ntfy: string; telegram: string; error?: string };

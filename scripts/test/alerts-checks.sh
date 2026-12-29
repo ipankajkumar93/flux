@@ -6,7 +6,7 @@
 # set_secret validates before writing and stores 0600; get never returns the topic or tokens;
 # test reports not_configured; ntfy + Telegram deliver with the token in the header/body only, and
 # the token never appears on any process command line; an ntfy token over plain HTTP is refused;
-# rate limit and quiet hours; a WAN-down alert that cannot be sent is delivered with the next WAN-up;
+# nothing is sent while alerts are off; a channel that is switched off gets nothing; rate limit and quiet hours; a WAN-down alert that cannot be sent is delivered with the next WAN-up;
 # check_mesh alerts once on the online→offline transition (peers cache keyed by IP) and once on return.
 # Never run it against a real router or a container sharing the host's network namespace.
 set -u
@@ -68,6 +68,30 @@ out=$(xs 'cat /tmp/al/out'); case "$out" in *'"ntfy": "ok"'*'"telegram": "ok"'*)
 l=$(log)
 echo "$l" | grep -q '^POST  auth=\[\] body=\[hello from test\]' && ok "ntfy body delivered" || bad "ntfy log: $l"
 echo "$l" | grep -q "^POST /bot$TOKEN/sendMessage .*\"chat_id\": *\"-100123\".*hello from test" && ok "telegram JSON delivered" || bad "tg log: $l"
+
+echo "--- channel switches"
+xe 'rm -f /tmp/echo.log'
+xs 'uci set flux.alerts.ntfy_enabled=0; uci commit flux'
+r=$(rpc test '{}'); case "$r" in *'"ok": true'*'"ntfy": "off"'*'"telegram": "ok"'*) ok "ntfy off: only Telegram reports ok" ;; *) bad "ntfy off: $r" ;; esac
+notify mesh_online 'switch one' >/dev/null
+[ "$(log | grep -c '^POST /bot')" = 2 ] && [ "$(log | grep -c '^POST ')" = 2 ] && ok "ntfy off: nothing sent to ntfy" || bad "ntfy off log: $(log)"
+xe 'rm -f /tmp/echo.log'; xs 'uci set flux.alerts.ntfy_enabled=1; uci set flux.alerts.tg_enabled=0; uci commit flux; rm -rf /tmp/al/rl'
+notify mesh_online 'switch two' >/dev/null
+[ "$(log | grep -c '^POST ')" = 1 ] && ! log | grep -q '/bot' && ok "Telegram off: only ntfy gets the alert" || bad "tg off log: $(log)"
+xe 'rm -f /tmp/echo.log'; xs 'uci set flux.alerts.ntfy_enabled=0; uci commit flux; rm -rf /tmp/al/rl'
+r=$(rpc test '{}'); case "$r" in *not_configured*) ok "both off: test says so" ;; *) bad "both off: $r" ;; esac
+notify wan_down 'nobody' >/dev/null
+[ -z "$(log)" ] && xs '[ ! -f /tmp/al/rl/wan_down.pending ]' && ok "both off: nothing sent or kept" || bad "both off sent or kept: $(log)"
+xs 'uci delete flux.alerts.ntfy_enabled; uci delete flux.alerts.tg_enabled; uci commit flux; rm -rf /tmp/al/rl'
+
+echo "--- main switch off (both channels set up and on)"
+xe 'rm -f /tmp/echo.log'
+for v in 0 ''; do # '' = option missing
+	xs "uci -q delete flux.alerts.enabled; [ -z '$v' ] || uci set flux.alerts.enabled=$v; uci set flux.alerts.ev_new_device=1; uci commit flux; rm -rf /tmp/al/rl"
+	for ev in wan_down wan_up new_device mesh_offline mesh_online; do notify $ev "main off" >/dev/null; done
+done
+[ -z "$(log)" ] && xs '[ ! -f /tmp/al/rl/wan_down.pending ]' && ok "no event is sent or kept" || bad "sent while off: $(log)"
+xs 'uci set flux.alerts.enabled=1; uci delete flux.alerts.ev_new_device; uci commit flux; rm -rf /tmp/al/rl'
 
 echo "--- gating"
 xe 'rm -f /tmp/echo.log'

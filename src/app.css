@@ -35,6 +35,8 @@
   /* QR codes stay dark-on-white in both themes so phones can scan them. */
   --qr-bg:#ffffff; --qr-ink:#111827;
   --on-crit:#ffffff;
+  /* Solid message colours, the same in both themes; white text on each is at least 4.5:1. */
+  --toast-good:#187a42; --toast-crit:#b53838; --toast-warn:#a85a08; --toast-info:#1f56c9; --on-toast:#ffffff;
   --accent-text:var(--accent-deep); --accent-text-soft:var(--accent);
   --shadow:0 4px 16px rgba(31,29,26,.09),0 1px 3px rgba(31,29,26,.05);
   --shadow-sm:0 1px 2px rgba(31,29,26,.05);
@@ -557,17 +559,15 @@ input:disabled,select:disabled,textarea:disabled{background-color:var(--panel-2)
 
 /* ---- Toasts, banners, unsaved bar, backdrop, home cards, drawer ---- */
 .toasts{position:fixed;top:72px;right:22px;display:flex;flex-direction:column;gap:12px;z-index:140;max-width:calc(100vw - 32px)}
-.toast{display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--good);border-radius:14px;padding:15px 18px;font-size:15.5px;line-height:1.45;font-weight:500;box-shadow:var(--shadow);min-width:300px;max-width:460px;width:min(460px,calc(100vw - 32px));animation:slidein .22s ease}
-.toast svg{color:var(--good-text);flex:0 0 auto}
-.toast-error{border-left-color:var(--crit)}
-.toast-error svg{color:var(--crit-text)}
-.toast-warning{border-left-color:var(--warn)}
-.toast-warning svg{color:var(--warn-text)}
-.toast-info{border-left-color:var(--accent)}
-.toast-info svg{color:var(--accent)}
+.toast{display:flex;align-items:center;gap:12px;background:var(--toast-good);color:var(--on-toast);border-radius:14px;padding:15px 18px;font-size:15.5px;line-height:1.45;font-weight:500;box-shadow:var(--shadow);min-width:300px;max-width:460px;width:min(460px,calc(100vw - 32px));animation:slidein .22s ease}
+.toast svg{flex:0 0 auto}
+.toast-error{background:var(--toast-crit)}
+.toast-warning{background:var(--toast-warn)}
+.toast-info{background:var(--toast-info)}
 .toast-msg{flex:1;min-width:0;overflow-wrap:anywhere}
-.toast-x{background:none;border:0;color:var(--muted);cursor:pointer;padding:4px;display:grid;place-items:center;border-radius:6px;flex:0 0 auto}
-.toast-x:hover{color:var(--hover-ink);background:var(--hover-bg)}
+.toast-x{background:none;border:0;color:inherit;cursor:pointer;padding:4px;display:grid;place-items:center;border-radius:6px;flex:0 0 auto}
+.toast-x:hover{background:color-mix(in srgb,var(--on-toast) 20%,transparent)}
+.toast-x:focus-visible{outline-color:var(--on-toast)}
 /* Above the bars that hold buttons at the bottom of the window. */
 /* The back-to-top button makes way for the bar. */
 body:has(.unsaved-bar) .to-top{bottom:134px}

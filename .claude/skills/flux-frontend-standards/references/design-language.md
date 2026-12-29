@@ -49,6 +49,7 @@ Keep every screen visually cohesive across light and dark modes (`src/app.css`, 
 - Every important message uses `src/components/Notice.svelte`: text on the left (what is wrong in bold, then why), optional `btn sm` buttons on the right (`action` snippet, never `primary`), no icon. `tone`: `warn` (default), `crit`, `good`, `info`. Only the words, the button and its action differ. No other banner styles.
 - A sign-in to access points is always asked for with `ApSignInNote.svelte`: one notice per page or card, "Sign in to all (n)". Rows only show the `Not signed in` chip (`apSignIn.notSignedIn`), never their own button.
 - Not notices: field validation errors (under the field), full-page load failures with Retry (`LoadFailed`), toasts.
+- Toasts are filled completely with their status colour (`--toast-good/crit/warn/info`, white text and icon), same in light and dark (user decision 2026-12-29).
 
 ## 7. Lists of Name + State
 - States start in one column: put `grid-template-columns: fit-content(…) minmax(0, 1fr)` on the list and `subgrid` on the rows, so the longest name moves all states together. Never let a chip simply follow a name of varying length.

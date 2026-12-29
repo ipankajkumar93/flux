@@ -155,6 +155,8 @@ if (method == 'test') {
 	try { res = json(p?.read('all') || '{}'); } catch (e) {}
 	p?.close();
 	if (type(res) != 'object') res = {};
+	// Set up, but switched off: the sender skipped every channel.
+	if (res.ntfy == 'off' && res.telegram == 'off') out({ ok: false, error: 'not_configured' });
 	let sent = res.ntfy == 'ok' || res.telegram == 'ok';
 	out({ ok: sent, ntfy: res.ntfy || 'off', telegram: res.telegram || 'off', error: sent ? null : 'send_failed' });
 }

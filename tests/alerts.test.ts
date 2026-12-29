@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { ALERTS_MESH_CRON_LINE, updateAlertsMeshCron } from '../src/lib/alertsCron';
 import {
   alertErrorText,
+  channelChip,
   loadAlerts,
   saveAlerts,
   testResultText,
@@ -15,7 +16,7 @@ import {
 import { createMockRouter, ubusError } from './helpers/mockRouter';
 
 const S: AlertSettings = { enabled: true, evWan: true, evNewDevice: false, evMesh: true, quietFrom: '', quietTo: '' };
-const NONE: AlertChannels = { ntfyConfigured: false, ntfyUrl: '', ntfyTokenSet: false, tgConfigured: false };
+const NONE: AlertChannels = { ntfyConfigured: false, ntfyUrl: '', ntfyTokenSet: false, tgConfigured: false, ntfyOn: true, tgOn: true };
 const NTFY: AlertChannels = { ...NONE, ntfyConfigured: true, ntfyUrl: 'https://ntfy.sh' };
 const TG = '123456:ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
@@ -145,6 +146,67 @@ test('save: writes UCI + mesh cron; a failed crontab read aborts the cron edit (
   } finally {
     broken.restore();
   }
+});
+
+test('channel switches: missing = on; each saved on its own; removing a channel resets its switch', async () => {
+  const BOTH: AlertChannels = { ...NTFY, tgConfigured: true };
+  const uci = { flux: { alerts: { '.type': 'alerts', '.name': 'alerts', enabled: '1' } as Record<string, string> } };
+  const router = createMockRouter({
+    uci,
+    handlers: {
+      'flux.alerts.get': () => ({ ok: true, ntfy_configured: true, ntfy_url: 'https://ntfy.sh', tg_configured: true }),
+      'flux.alerts.set_secret': () => ({ ok: true, ntfy_configured: false, tg_configured: true }),
+      'file.read': () => ({ data: '' }),
+      'file.write': () => ({})
+    }
+  });
+  const saved = () => router.uci.flux.alerts as Record<string, unknown>;
+  try {
+    const first = await loadAlerts();
+    assert.deepEqual([first.channels.ntfyOn, first.channels.tgOn], [true, true], 'old routers keep sending');
+    const off = await saveAlerts(S, { ntfyOn: false }, BOTH);
+    assert.deepEqual([off.ntfyOn, off.tgOn, off.ntfyConfigured], [false, true, true]);
+    assert.deepEqual([saved().ntfy_enabled, saved().tg_enabled], ['0', undefined]);
+    assert.ok(!router.calls.some((c) => c.method === 'set_secret'), 'a switch never touches the saved secrets');
+    await saveAlerts(S, {}, BOTH);
+    assert.equal(saved().ntfy_enabled, '0', 'saving the events card (even with old channel state) keeps the switch');
+    assert.equal((await loadAlerts()).channels.ntfyOn, false);
+    await saveAlerts(S, { tgOn: false }, off);
+    assert.deepEqual([saved().ntfy_enabled, saved().tg_enabled], ['0', '0'], 'both may be off');
+    const gone = await saveAlerts(S, { clearNtfy: true }, off);
+    assert.equal(gone.ntfyOn, true);
+    assert.equal(saved().ntfy_enabled, '1');
+  } finally {
+    router.restore();
+  }
+});
+
+test('channel switch: a refused save is reported, not shown as done', async () => {
+  const router = createMockRouter({
+    uci: { flux: { alerts: { '.type': 'alerts', '.name': 'alerts', enabled: '1' } } },
+    handlers: { 'uci.set': () => ubusError(6), 'file.read': () => ({ data: '' }), 'file.write': () => ({}) }
+  });
+  try {
+    await assert.rejects(saveAlerts(S, { ntfyOn: false }, NTFY));
+  } finally {
+    router.restore();
+  }
+  const sw = readFileSync('src/components/alerts/AlertChannelSwitch.svelte', 'utf8');
+  assert.match(sw, /catch \(err\)[\s\S]*loadAlerts\(\)[\s\S]*box\.checked = now/, 'switch goes back to the router state');
+});
+
+test('channel switches: alerts need a channel that is set up and on', () => {
+  assert.ok(validateAlerts(S, {}, { ...NTFY, ntfyOn: false }).channel);
+  assert.deepEqual(validateAlerts(S, {}, { ...NTFY, ntfyOn: false, tgConfigured: true }), {});
+  assert.deepEqual(validateAlerts(S, { ntfyOn: false }, NTFY), {}, 'switching the last channel off is allowed');
+  assert.deepEqual(validateAlerts({ ...S, enabled: false }, {}, { ...NTFY, ntfyOn: false }), {});
+  assert.deepEqual(
+    [channelChip(false, true).text, channelChip(true, true).text, channelChip(true, false).text],
+    ['Not set up', 'On', 'Off']
+  );
+  const notify = readFileSync('openwrt/files/usr/libexec/flux/notify', 'utf8');
+  assert.match(notify, /length\(topic\) && uciGet\('ntfy_enabled'\) != '0'/);
+  assert.match(notify, /length\(chat\) && uciGet\('tg_enabled'\) != '0'/);
 });
 
 test('load surfaces a helper failure instead of showing an empty form', async () => {

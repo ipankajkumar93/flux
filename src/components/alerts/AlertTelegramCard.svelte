@@ -7,22 +7,27 @@
   import PasswordInput from '../PasswordInput.svelte';
   import Modal from '../Modal.svelte';
   import Help from '../Help.svelte';
+  import AlertChannelSwitch from './AlertChannelSwitch.svelte';
   import AlertTestButton from './AlertTestButton.svelte';
   import Icon from '../Icon.svelte';
 
   interface Props {
+    /** "Send alerts" is on; off locks only the switch, the details stay editable. */
+    sending: boolean;
     settings: AlertSettings;
     channels: AlertChannels;
     onSaved: (ch: AlertChannels) => void;
   }
-  let { settings, channels, onSaved }: Props = $props();
+  let { sending, settings, channels, onSaved }: Props = $props();
 
   let token = $state('');
   let chat = $state('');
   let busy = $state(false);
   let removeOpen = $state(false);
 
-  const edit = $derived({ tgToken: token, tgChatId: chat });
+  // Details saved for the first time switch the channel on.
+  const on = $derived(!channels.tgConfigured || channels.tgOn);
+  const edit = $derived({ tgToken: token, tgChatId: chat, tgOn: on });
   const errs = $derived(validateAlerts({ ...settings, enabled: false }, edit, channels));
   const dirty = $derived(!!(token.trim() || chat.trim()));
   const fieldErr = $derived(errs.tgToken || errs.tgChatId);
@@ -54,9 +59,15 @@
         )}
       />
     </h2>
-    <span class="statechip {channels.tgConfigured ? 'st-ok' : 'st-sched'}">
-      {channels.tgConfigured ? tr('alerts.setUp', 'Set up') : tr('alerts.notSetUp', 'Not set up')}
-    </span>
+    <AlertChannelSwitch
+      channel="tg"
+      name={tr('alerts.tgName', 'Telegram')}
+      {sending}
+      {settings}
+      {channels}
+      bind:busy
+      {onSaved}
+    />
   </div>
   <div class="panel-b">
     <div class="form-row">
@@ -107,7 +118,7 @@
           <Icon name="i-trash" size={14} />
           {tr('alerts.remove', 'Remove')}
         </button>
-        <AlertTestButton disabled={busy || dirty} />
+        <AlertTestButton disabled={busy || dirty || !on} />
       {/if}
       <button
         class="btn primary"
@@ -127,7 +138,7 @@
   title={tr('alerts.removeTgTitle', 'Remove Telegram?')}
   message={tr(
     'alerts.removeTgMsg',
-    'Deletes the saved bot token and chat ID from the router. Alerts then go only to ntfy, if it is set up.'
+    'Deletes the saved bot token and chat ID from the router. Alerts then go only to ntfy, if it is set up and on.'
   )}
   confirmLabel={tr('alerts.remove', 'Remove')}
   cancelLabel={tr('common.cancel', 'Cancel')}

@@ -39,6 +39,12 @@ test(`@mutate @a ${rowId('A10')} Alerts: settings in UCI, ntfy secret only in a 
   await events.getByRole('button', { name: 'Save', exact: true }).click();
   expect(await waitFor(() => uciGet(DUT, 'flux.alerts.enabled') === '1', 30_000)).toBe(true);
   expect([uciGet(DUT, 'flux.alerts.ev_mesh_offline'), uciGet(DUT, 'flux.alerts.ev_new_device'), uciGet(DUT, 'flux.alerts.quiet_from'), uciGet(DUT, 'flux.alerts.quiet_to')]).toEqual(['1', '0', '23:00', '07:00']);
+  // Its own switch: off is saved in UCI and keeps the details; back on before the rest.
+  for (const [want, saved] of [[false, '0'], [true, '1']] as const) {
+    await ntfy.getByRole('checkbox', { name: 'Send to ntfy' }).setChecked(want, { force: true });
+    // Saved at once, no Save button.
+    expect(await waitFor(() => uciGet(DUT, 'flux.alerts.ntfy_enabled') === saved, 30_000), `ntfy switch ${saved}`).toBe(true);
+  }
   // The secret: root-only file, not UCI.
   expect(sh(DUT, `ls -l ${SECRET}`).trim(), 'root-only (0600)').toMatch(/^-rw------- +1 root /);
   const secret = sh(DUT, `cat ${SECRET}`);

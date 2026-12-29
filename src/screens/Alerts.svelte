@@ -18,6 +18,8 @@
   let settings = $state<AlertSettings | null>(null);
   let channels = $state<AlertChannels | null>(null);
   let probeEnabled = $state(false);
+  /** "Send alerts" as shown in the events card. Off: the channel switches are locked as they are. */
+  let sending = $state(false);
   /** Bumped after a load or save so the events card restarts from the saved values. */
   let rev = $state(0);
 
@@ -88,6 +90,7 @@
         {settings}
         {channels}
         wanNeedsProbe={wanAlertNeedsProbe($meshMembership, probeEnabled)}
+        onSending={(on) => (sending = on)}
         onSaved={(s, ch) => {
           settings = s;
           channels = ch;
@@ -95,8 +98,8 @@
         }}
       />
     {/key}
-    <AlertNtfyCard {settings} {channels} onSaved={(ch) => (channels = ch)} />
-    <AlertTelegramCard {settings} {channels} onSaved={(ch) => (channels = ch)} />
+    <AlertNtfyCard {sending} {settings} {channels} onSaved={(ch) => (channels = ch)} />
+    <AlertTelegramCard {sending} {settings} {channels} onSaved={(ch) => (channels = ch)} />
   {/if}
 
   <LuciMap
