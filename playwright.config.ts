@@ -7,6 +7,8 @@ const widths = [320, 375, 1024, 1440];
 export default defineConfig({
   testDir: 'e2e',
   fullyParallel: true,
+  // E2E_SLOW (e2e/helpers.ts) slows the browser: a whole test gets more time, a single check does not.
+  timeout: Number(process.env.E2E_SLOW ?? 1) > 1 ? 120_000 : 30_000,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]] : 'list',

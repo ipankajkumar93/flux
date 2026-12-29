@@ -1,7 +1,17 @@
 import { expect, type Page } from '@playwright/test';
 
+/**
+ * E2E_SLOW=6 makes the browser six times slower: GitHub's machines are much slower than a desktop, and a test (or a
+ * screen) that depends on speed passes here and fails there. Run it before saying a change is done.
+ */
+async function slowDown(page: Page): Promise<void> {
+  const rate = Number(process.env.E2E_SLOW ?? 1);
+  if (rate > 1) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate });
+}
+
 /** Opens the demo and signs in (the mock router accepts the demo login). */
 export async function signIn(page: Page, hash = ''): Promise<void> {
+  await slowDown(page);
   await page.goto('/' + hash);
   const button = page.getByRole('button', { name: /^Sign in/ });
   await button.click();

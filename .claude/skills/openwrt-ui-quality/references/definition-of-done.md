@@ -8,6 +8,8 @@ Mark each item ✅ VERIFIED (with the command/source), ⚠️ UNVERIFIED (with t
 - [ ] `npm run check`: 0 errors, 0 warnings (run after the final edit).
 - [ ] `npm run lint:changed -- --backup AUDIT/.backup/U-xxx <changed files>` passes (new files clean + formatted; changed files no new problems).
 - [ ] `npm test`: full suite passes.
+- [ ] UI or `e2e/` changed: `npm run e2e` and `npm run e2e:slow` pass. GitHub's machines are much slower than this one;
+      the slow run finds tests and screens that only work when everything is fast.
 - [ ] `npm run build:gz` succeeds, and the gzip size is within budget (report the size and the delta).
 - [ ] `npm run build:demo` succeeds (mock UI parity).
 - [ ] `sh -n` for every edited shell/rpcd file. `node --check` for every edited plugin JS file.

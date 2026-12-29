@@ -26,6 +26,7 @@
     "format:check": "prettier --check",
     "coverage": "c8 --include 'src/**' --exclude 'src/lib/mockUbus.ts' --reporter text-summary --reporter json-summary --reporter lcov --reports-dir coverage node --enable-source-maps --import ./scripts/ts-resolve.mjs --test 'tests/*.test.ts' && node scripts/coverage-gate.mjs",
     "e2e": "npm run build:demo && playwright test",
+    "e2e:slow": "npm run build:demo && E2E_SLOW=6 playwright test",
     "hil": "playwright test -c playwright.hil.config.ts"
   },
   "devDependencies": {
