@@ -10,11 +10,13 @@
     readOnly: boolean;
     busy: boolean;
     formOpen: boolean;
+    /** No network on this router has the schedule's name (renamed or deleted elsewhere): it does nothing. */
+    orphan: boolean;
     onToggle: (on: boolean) => void;
     onEdit: () => void;
     onRemove: () => void;
   }
-  let { s, now, readOnly, busy, formOpen, onToggle, onEdit, onRemove }: Props = $props();
+  let { s, now, readOnly, busy, formOpen, orphan, onToggle, onEdit, onRemove }: Props = $props();
 </script>
 
 <div class="ws-row" class:ws-row-paused={!s.enabled}>
@@ -23,13 +25,17 @@
     <div class="ws-row-info">
       <div class="ws-row-title">
         <b>{s.ssid}</b>
-        <span class="statechip {s.enabled ? 'st-ok' : 'st-paused'}">
-          {s.enabled ? tr('wifisched.on', 'Active') : tr('wifisched.off', 'Paused')}
-        </span>
+        {#if orphan}
+          <span class="statechip st-paused">{tr('wifisched.noNetwork', 'No network')}</span>
+        {:else}
+          <span class="statechip {s.enabled ? 'st-ok' : 'st-paused'}">
+            {s.enabled ? tr('wifisched.on', 'Active') : tr('wifisched.off', 'Paused')}
+          </span>
+        {/if}
         {#if s.origin === 'gateway'}
           <span class="node-badge node-gw">{tr('wifisched.fromGatewayChip', 'From Gateway')}</span>
         {/if}
-        {#if isInQuietWindow(s, now)}
+        {#if !orphan && isInQuietWindow(s, now)}
           <span class="statechip st-sched">{tr('wifisched.offNow', 'Off now')}</span>
         {:else if s.offFrom > s.offTo}
           <span class="statechip st-sched">{tr('wifisched.overnight', 'Overnight')}</span>
@@ -40,6 +46,14 @@
         <span aria-hidden="true">·</span>
         <span>{formatScheduleDays(s.days)}</span>
       </div>
+      {#if orphan}
+        <span class="hint">
+          {tr(
+            'wifisched.noNetworkWhy',
+            'No Wi-Fi network has this name now, so nothing is turned off. Remove this schedule and add one for the new name.'
+          )}
+        </span>
+      {/if}
     </div>
   </div>
   {#if !readOnly && s.origin !== 'gateway'}

@@ -3,9 +3,16 @@
 # nft converts bedtime hours from local time to UTC when the rules load, and `meta day` uses the
 # kernel timezone set at boot. When the router's UTC offset no longer matches the one the rules were
 # compiled with (/var/run/flux-fw-rules.tz, written by fw-rules.uc), re-sync the kernel timezone the
-# same way /etc/init.d/system does and rebuild Flux's own table. Touches nothing else.
+# same way /etc/init.d/system does and rebuild Flux's own table. The firewall itself is reloaded only when
+# it holds hours too (a device's Schedule), or in the minute a schedule starts while flow offloading is on:
+# offloaded connections skip every rule, and a reload ends the offloading (HW-75).
 STATE=/var/run/flux-fw-rules.tz
+STARTS=/var/run/flux-fw-rules.starts
 [ -f "$STATE" ] || exit 0
+
+if [ -f "$STARTS" ] && grep -qxF "$(date '+%u %H:%M')" "$STARTS"; then
+	/etc/init.d/firewall reload || logger -t flux-fw "tz-watch: reload at the start of a schedule failed"
+fi
 
 now=$(ucode -e 'let t = time(); print(timegm(localtime(t)) - t);') || exit 1
 case "$now" in '' | *[!0-9-]*) exit 1 ;; esac
@@ -13,4 +20,8 @@ case "$now" in '' | *[!0-9-]*) exit 1 ;; esac
 
 logger -t flux-fw "UTC offset changed to ${now}s: rebuilding bedtime rules"
 hwclock -u --systz 2>/dev/null
+if [ -f /var/run/flux-fw-rules.fw4 ]; then
+	/etc/init.d/firewall reload || logger -t flux-fw "tz-watch: firewall reload failed"
+	exit 0
+fi
 /usr/libexec/flux/fw-rules.uc --apply || logger -t flux-fw "tz-watch: rebuild failed (see /tmp/flux-fw-rules.err)"

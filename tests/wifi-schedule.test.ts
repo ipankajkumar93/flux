@@ -7,6 +7,9 @@ import {
   deleteWifiSchedule,
   formatScheduleDays,
   isInQuietWindow,
+  loadWifiSchedules,
+  moveSchedules,
+  renamedNetworks,
   routerWallClock,
   scheduleNetworks,
   scheduleRisk,
@@ -20,6 +23,9 @@ import {
   WIFISCHED_CRON_LINE,
   WIFISCHED_CRON_PATH
 } from '../src/lib/wifiSchedule';
+import type { DayKey } from '../src/lib/people';
+import type { WifiRadio } from '../src/lib/wireless';
+import { followRenames } from '../src/lib/wirelessRun';
 import { createMockRouter, ubusError } from './helpers/mockRouter';
 
 test('wifi schedule validation and overnight quiet-window calculation', () => {
@@ -154,11 +160,87 @@ test('a failed flux read aborts before any write (no duplicate sections)', async
   }
 });
 
-test('section ids never collide: same slug gets a suffix, same SSID reuses its section', () => {
-  const vals = { wifisched_home_5g: { '.type': 'wifisched', '.name': 'wifisched_home_5g', ssid: 'Home 5G' } } as never;
-  assert.deepEqual(sectionIdFor('Home 5G', vals), { id: 'wifisched_home_5g', exists: true });
-  assert.deepEqual(sectionIdFor('Home-5G', vals), { id: 'wifisched_home_5g_2', exists: false });
-  assert.deepEqual(sectionIdFor('📶', {}), { id: 'wifisched_ssid', exists: false });
+test('section ids never collide: same slug gets a suffix; only the very same schedule reuses its section (HW-98)', () => {
+  const t = { days: ['mon', 'tue'] as DayKey[], offFrom: '22:00', offTo: '06:00' };
+  const vals = {
+    wifisched_home_5g: { '.type': 'wifisched', ssid: 'Home 5G', days: ['mon', 'tue'], off_from: '22:00', off_to: '06:00' }
+  } as never;
+  assert.deepEqual(sectionIdFor('Home 5G', vals, t), { id: 'wifisched_home_5g', exists: true });
+  assert.deepEqual(sectionIdFor('Home 5G', vals, { ...t, offFrom: '13:00' }), { id: 'wifisched_home_5g_2', exists: false });
+  assert.deepEqual(sectionIdFor('Home 5G', vals, { ...t, days: ['mon'] }), { id: 'wifisched_home_5g_2', exists: false });
+  assert.deepEqual(sectionIdFor('Home-5G', vals, t), { id: 'wifisched_home_5g_2', exists: false });
+  assert.deepEqual(sectionIdFor('📶', {}, t), { id: 'wifisched_ssid', exists: false });
+});
+
+test('a second schedule for the same network does not replace the first (HW-98)', async () => {
+  const router = createMockRouter({ uci: { flux: {} }, handlers: { 'file.read': () => ({ data: '' }), 'file.write': () => ({}) } });
+  try {
+    const base = { ssid: 'Kids', enabled: true, days: ['mon'] as DayKey[] };
+    const noon = await saveWifiSchedule({ ...base, offFrom: '13:00', offTo: '14:00' });
+    const night = await saveWifiSchedule({ ...base, offFrom: '22:00', offTo: '06:00' });
+    assert.notEqual(noon, night);
+    assert.equal(router.uci.flux[noon]?.off_from, '13:00');
+    assert.equal(await saveWifiSchedule({ ...base, offFrom: '22:00', offTo: '06:00' }), night, 'pressed twice: one schedule');
+    assert.equal((await loadWifiSchedules()).length, 2);
+  } finally {
+    router.restore();
+  }
+});
+
+test('schedules follow a renamed network, not a name another network still has (HW-99)', async () => {
+  const before = [
+    { ifaceId: 'a', ssid: 'Home' },
+    { ifaceId: 'b', ssid: 'Home' },
+    { ifaceId: 'c', ssid: 'Kids' },
+    { ifaceId: 'd', ssid: 'Old' }
+  ];
+  const after = [
+    { ifaceId: 'a', ssid: 'Home-new' },
+    { ifaceId: 'b', ssid: 'Home' },
+    { ifaceId: 'c', ssid: 'Teens' }
+  ];
+  const renamed = renamedNetworks(before, after);
+  assert.deepEqual([...renamed], [['Kids', 'Teens']], 'Home is still on air on the other band; Old was deleted');
+  const sec = (ssid: string, more = {}) => ({ '.type': 'wifisched', ssid, days: ['mon'], off_from: '22:00', off_to: '06:00', ...more });
+  const router = createMockRouter({
+    uci: { flux: { s1: sec('Kids'), s2: sec('Kids'), s3: sec('Home'), s4: sec('Kids', { origin: 'gateway' }) } }
+  });
+  try {
+    assert.equal(await moveSchedules(renamed), 2);
+    const name = (id: string) => router.uci.flux[id]?.ssid;
+    assert.deepEqual([name('s1'), name('s2'), name('s3'), name('s4')], ['Teens', 'Teens', 'Home', 'Kids'], "the Gateway's copy stays");
+    const n = router.calls.length;
+    assert.equal(await moveSchedules(new Map()), 0);
+    assert.equal(router.calls.length, n, 'nothing renamed: nothing asked');
+  } finally {
+    router.restore();
+  }
+});
+
+test('followRenames: moves schedules, then the access points; says when one of them fails', async () => {
+  const net = (ssid: string) => [{ ssids: [{ ifaceId: 'a', ssid }] }] as unknown as WifiRadio[];
+  const run = async (from: string, to: string, over: Record<string, unknown> = {}) => {
+    const log: string[] = [];
+    await followRenames(net(from), net(to), {
+      moveSchedules: async (m: ReadonlyMap<string, string>) => (log.push(`move ${[...m].join()}`), 1),
+      mirrorToAdoptedAps: async () => (log.push('mirror'), [{ ok: true }]),
+      toast: (_: string, kind: string) => void log.push(kind),
+      ...over
+    } as never);
+    return log;
+  };
+  assert.deepEqual(await run('A', 'A'), []);
+  assert.deepEqual(await run('A', 'B'), ['move A,B', 'mirror']);
+  assert.deepEqual(await run('A', 'B', { moveSchedules: async () => 0 }), [], 'no schedule: nothing to copy');
+  assert.deepEqual(await run('A', 'B', { mirrorToAdoptedAps: async () => [{ ok: false }] }), ['move A,B', 'warning']);
+  assert.deepEqual(await run('A', 'B', { moveSchedules: async () => Promise.reject(new Error('no')) }), ['error']);
+});
+
+test('the runner turns nothing off while the clock is not set after a start (HW-100)', () => {
+  const uc = readFileSync('openwrt/files/usr/libexec/flux/wifi-sched.uc', 'utf8');
+  assert.match(uc, /if \(known && inQuietWindow\(/);
+  assert.match(uc, /\/var\/state\/dnsmasqsec/, "OpenWrt's own marker (/etc/hotplug.d/ntp/25-dnsmasqsec, read on 25.12.7)");
+  assert.match(uc, /CLOCK_WAIT_SEC = 900/, 'without internet it counts after 15 minutes');
 });
 
 test('SSID length is checked in UTF-8 bytes', () => {

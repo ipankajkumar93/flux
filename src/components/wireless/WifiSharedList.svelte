@@ -19,10 +19,14 @@
     type WifiSsid
   } from '../../lib/wireless';
   import { deleteSsidWarnings } from '../../lib/wirelessRun';
+  import { newRadioEdit, radioEditProblem, stageRadioEdit, type RadioEdit } from '../../lib/wifiRadioEdit';
+  import WifiRadioFields from './WifiRadioFields.svelte';
   import { deletesLastMainNetwork, getSharedSsids } from '../../lib/wirelessView';
 
   interface Props {
     radios: WifiRadio[];
+    /** ISO codes and names the driver knows. */
+    countries: { code: string; name: string }[];
     managedByGateway: boolean;
     /** This router is the mesh Gateway (U-MESH-EMPTY delete warning). */
     meshGateway?: boolean;
@@ -31,12 +35,13 @@
     onApplied: (label: string, verify: boolean) => Promise<void>;
   }
 
-  let { radios, managedByGateway, meshGateway = false, busy = $bindable(), onApplied }: Props = $props();
+  let { radios, countries, managedByGateway, meshGateway = false, busy = $bindable(), onApplied }: Props = $props();
 
   let editSharedOrig = $state('');
   let editSharedSsid = $state('');
   let editSharedEnc = $state('sae-mixed');
   let editSharedKey = $state('');
+  let radioEdit = $state<RadioEdit>(newRadioEdit());
   let syncQrTarget = $state<WifiSsid | null>(null);
   let deleteSharedTarget = $state('');
   /** null while it is being checked. */
@@ -44,7 +49,8 @@
 
   const sharedSsids = $derived(getSharedSsids(radios));
   const editSharedInvalid = $derived(
-    !isSsidValid(editSharedSsid.trim()) || Boolean(keyProblem(editSharedEnc, editSharedKey))
+    !isSsidValid(editSharedSsid.trim()) ||
+      Boolean(keyProblem(editSharedEnc, editSharedKey) || radioEditProblem(radios, radioEdit))
   );
 
   function openEditShared(sh: WifiSsid) {
@@ -52,6 +58,7 @@
     editSharedSsid = sh.ssid;
     editSharedEnc = sh.encryption || 'sae-mixed';
     editSharedKey = sh.key;
+    radioEdit = newRadioEdit();
   }
 
   async function saveEditShared() {
@@ -67,7 +74,15 @@
     }
     busy = true;
     try {
-      await updateSharedSsidAcrossRadios(radios, editSharedOrig, nextName, editSharedEnc, editSharedKey);
+      await updateSharedSsidAcrossRadios(
+        radios,
+        editSharedOrig,
+        nextName,
+        editSharedEnc,
+        editSharedKey,
+        undefined,
+        (c) => stageRadioEdit(radios, radioEdit, c)
+      );
       editSharedOrig = '';
       await onApplied(`Updated "${nextName}" on all bands`, true);
     } catch (e: unknown) {
@@ -202,6 +217,7 @@
         />
       </div>
     {/if}
+    <WifiRadioFields {radios} {countries} bind:edit={radioEdit} id="uw-edit" stacked />
   </div>
 </Modal>
 

@@ -7,7 +7,7 @@ import { DEFAULT_NETMASK, TIMEOUT_MS } from './defaults';
 import { get, writable } from 'svelte/store';
 import { autoAuthenticateBeacons, forgetBeaconTrust, getBeaconAuthState, getBeaconClient, pairSignedIn, signOutBeacon } from './beaconSession';
 import { isUnpaired, notePairing } from './meshPairing';
-import { checkBeaconIpConflict, computeProfileRev, inferMeshRadioBand, steeringFromUsteer, type JoinV3Ssid, type MeshSteering } from './meshCrypto';
+import { checkBeaconIpConflict, computeProfileRev, inferMeshRadioBand, steeringFromUsteer, type JoinV3Ssid, type MeshSteering, macFilterOf } from './meshCrypto';
 import { call, defaultUbusClient, UbusError, type UbusClient } from './ubus';
 import { radioIdsOf, waitForRadiosHealthy } from './wireless';
 
@@ -191,7 +191,8 @@ export async function readGatewayMainWifiProfile(client: UbusClient = defaultUbu
         band,
         hidden: truthy(s.hidden),
         isolate: truthy(s.isolate),
-        roaming: truthy(s.ieee80211r) // unset means off in OpenWrt (C-54)
+        roaming: truthy(s.ieee80211r), // unset means off in OpenWrt (C-54)
+        ...macFilterOf(s)
       });
     }
     return out;

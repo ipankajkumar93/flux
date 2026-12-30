@@ -135,6 +135,7 @@ define Package/flux/install
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) ./files/etc/init.d/flux-usage $(1)/etc/init.d/flux-usage
 	$(INSTALL_BIN) ./files/etc/init.d/flux-netled $(1)/etc/init.d/flux-netled
+	$(INSTALL_BIN) ./files/etc/init.d/flux-fw $(1)/etc/init.d/flux-fw
 	$(INSTALL_DIR) $(1)/usr/share/flux
 	$(INSTALL_BIN) ./files/usr/share/flux/fw-include.sh $(1)/usr/share/flux/fw-include.sh
 	$(INSTALL_BIN) ./files/usr/share/flux/heal-trigger $(1)/usr/share/flux/heal-trigger

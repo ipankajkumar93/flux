@@ -1,5 +1,6 @@
 // Fleet-wide Config Health Auditor, Safe Fix Engine (with Option B Adopted-AP Auto-Sync),
 // and Role-Aware Normalized Config Drift Analyzer (never exposing secrets).
+import { hasNoRootPassword, NO_ROOT_PASSWORD, noteRootPasswords } from './rootPassword';
 import { tr } from './i18n';
 import { DEFAULT_NETMASK, OPENWRT_LAN_IP, TIMEOUT_MS } from './defaults';
 import { get, writable } from 'svelte/store';
@@ -75,6 +76,8 @@ export interface DriftEntry {
 }
 
 export interface RouterAuditSummary {
+  /** Undefined when the router could not be asked. */
+  noRootPassword?: boolean;
   ip: string;
   name: string;
   role: 'gateway' | 'adopt' | 'monitor';
@@ -120,6 +123,8 @@ registerLogoutHook(() => {
 });
 
 export interface RouterRawSnapshot {
+  /** No root password is set; undefined when the router could not be asked. */
+  noRootPassword?: boolean;
   ip: string;
   name: string;
   role: 'gateway' | 'adopt' | 'monitor';
@@ -396,6 +401,18 @@ export function auditRouterSnapshot(
     }
   }
 
+  // HW-85: no root password. Not fixable here: only the owner can choose one (the finding opens the page).
+  if (snap.noRootPassword) {
+    add({
+      ruleId: NO_ROOT_PASSWORD,
+      severity: 'critical',
+      category: 'security',
+      title: tr('audit.noRootPassword', 'No router password is set'),
+      description: tr('audit.noRootPasswordText', 'Anyone on your network can sign in to this router and change everything, in Flux, in LuCI and over SSH.'),
+      fixable: false
+    });
+  }
+
   // 4. Plain HTTP UI without redirect_https
   for (const [id, s] of Object.entries(uhttpd)) {
     const hasHttps = Boolean((Array.isArray(s?.listen_https) ? s.listen_https.length : s?.listen_https) || s?.cert);
@@ -626,6 +643,7 @@ export function auditRouterSnapshot(
     authenticated: true,
     reachable: true,
     profileRev: snap.profileRev || '',
+    ...(snap.noRootPassword === undefined ? {} : { noRootPassword: snap.noRootPassword }),
     outOfSync,
     findings,
     drift
@@ -780,9 +798,10 @@ async function fetchRouterRawSnapshot(
     { object: 'uci', method: 'get', params: { config: 'usteer' } },
     { object: 'usteer', method: 'remote_hosts' }
   ];
-  const [batch, timeSt] = await Promise.all([
+  const [batch, timeSt, noPassword] = await Promise.all([
     client.callBatch(reqs, TIMEOUT_MS.nodeBatch),
-    readRouterTimeState((obj, meth, p, o) => client.call(obj, meth, p, o)).catch(() => null)
+    readRouterTimeState((obj, meth, p, o) => client.call(obj, meth, p, o)).catch(() => null),
+    hasNoRootPassword(client)
   ]);
   // A failed or malformed entry reads as "no data" ({} / null), as before.
   const vals = (i: number) => batchReply(batch[i], UciConfigReply, 'uci.get')?.values ?? {};
@@ -815,6 +834,7 @@ async function fetchRouterRawSnapshot(
     name,
     role,
     profileRev,
+    ...(noPassword === null ? {} : { noRootPassword: noPassword }),
     wireless: vals(0),
     network: vals(1),
     dhcp: vals(2),
@@ -980,6 +1000,7 @@ export async function runFleetConfigAudit(): Promise<FleetAuditReport> {
       findings: allFindings
     };
     if (gen === auditGeneration) fleetAuditState.set({ loading: false, lastRunAt: report.generatedAt, report, lastError: '' });
+    if (gen === auditGeneration) noteRootPasswords(summaries, localIp);
     return report;
   } catch (e) {
     const msg = errorText(e, tr('audit.couldNotCompleteConfigHealth', 'Could not complete Config Health scan.'));

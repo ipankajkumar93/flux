@@ -55,7 +55,11 @@ function fake(over: Partial<Record<keyof AccessPointDeps, unknown>> = {}) {
   const deps = {
     applyWiredAp: async () => void calls.push('wired'),
     applyWirelessWds: async () => void calls.push('wds'),
-    applyWirelessRepeater: async () => void calls.push('repeater'),
+    applyWirelessRepeater: async () => {
+      calls.push('repeater');
+      return [];
+    },
+    gatewayAnswers: async () => true,
     applyRouterMode: async () => {
       calls.push('router');
       return {
@@ -192,4 +196,31 @@ test('form helpers', () => {
   assert.notEqual(wiredSnapshot(form()), wiredSnapshot(form({ includeWanPort: false })));
   assert.deepEqual(signalBars(2), [true, true, false, false]);
   assert.match(apLuciRows('wireless', 'repeater')[0]!.what, /repeater/);
+});
+
+test('WDS bridge: an automatic address is refused; the Keep window says what to check first', async () => {
+  const none = async () => {};
+  const up: string[] = [];
+  const f = fake({ gatewayAnswers: async (gw: string) => up.push(gw) > 1 });
+  await submitWireless(st(), net, 'pw', 'wds', form({ lanProto: 'dhcp' }), none, f.deps);
+  assert.deepEqual(f.calls, []);
+
+  // A new address: the page cannot look there, the user does.
+  await submitWireless(st(), net, 'pw', 'wds', form(), none, f.deps);
+  assert.match(String(f.confirm().opts.warnings), /check that the internet works/);
+  assert.deepEqual(up, []);
+
+  // The same address: the main router is asked over the link.
+  const same = form({ lanIp: '192.168.1.1', lanGateway: '192.168.1.9' });
+  await submitWireless(st(), net, 'pw', 'wds', same, none, f.deps);
+  assert.match(String(f.confirm().opts.warnings), /192\.168\.1\.9.*does not answer/);
+  await submitWireless(st(), net, 'pw', 'wds', same, none, f.deps);
+  assert.equal(f.confirm().opts.warnings, undefined);
+  assert.deepEqual(up, ['192.168.1.9', '192.168.1.9']);
+});
+
+test('repeater: what the join found out is shown before Keep', async () => {
+  const f = fake({ applyWirelessRepeater: async () => ['no address yet'] });
+  await submitWireless(st(), net, 'pw', 'repeater', form(), async () => {}, f.deps);
+  assert.deepEqual(f.confirm().opts.warnings, ['no address yet']);
 });

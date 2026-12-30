@@ -5,11 +5,11 @@ import { tr } from './i18n';
 import { DEFAULT_NETMASK, OPENWRT_LAN_IP, TIMEOUT_MS } from './defaults';
 import { autoAuthenticateBeacons, getBeaconAuthState, getBeaconClient } from './beaconSession';
 import { notePairing } from './meshPairing';
-import { buildTopologyScope, resolveClients, type Client, type DeviceKind, type Band, type TopologyScope, MAC_RE } from './clients';
+import { buildTopologyScope, resolveClients, stripLocalDomain, type Client, type DeviceKind, type Band, type TopologyScope, MAC_RE } from './clients';
 import { loadBlockedByMac, loadDevices, type DeviceRow } from './devices';
 import { csvCell } from './csv';
 import { isIpInNetmask } from './meshCrypto';
-import { getBoard, getWan, formatBytes, pickWirelessStatus, WIRELESS_STATUS_REQS, type BoardInfo } from './net';
+import { extractDnsmasqDomain, getBoard, getWan, formatBytes, pickWirelessStatus, savedDeviceNames, WIRELESS_STATUS_REQS, type BoardInfo } from './net';
 import { registerLogoutHook, type BatchReq, type UbusClient } from './ubus';
 import { sharedReads } from './sharedReads';
 import { isRouterLink } from './routerLinks';
@@ -814,9 +814,11 @@ export async function fetchIsolatedBeaconClients(
   bClient: UbusClient,
   opts?: { gatewayIp?: string; excludeIps?: string[]; excludeMacs?: string[] }
 ): Promise<Client[]> {
-  const [gwDevRes, localNodesRes, batch] = await Promise.all([
+  const [gwDevRes, localNodesRes, gwHints, gwDhcp, batch] = await Promise.all([
     callChecked(DeviceStatusMap, 'network.device', 'status', {}, { retries: 0 }).catch(() => ({})),
     callChecked(MeshNodes, 'flux.mesh', 'nodes', {}, { retries: 0 }).catch(() => ({ nodes: [] })),
+    callChecked(HostHints, 'luci-rpc', 'getHostHints', {}, { retries: 0 }).catch(() => null),
+    getUciConfig('dhcp').catch(() => null),
     bClient.callBatch(
       [
         { object: 'network.device', method: 'status' },
@@ -905,10 +907,24 @@ export async function fetchIsolatedBeaconClients(
     arpOk: false,
     kernelClients: bKernel,
     localDomain: 'lan',
-    scope: nodeScope
+    scope: nodeScope,
+    // An access point often knows no address of its own Wi-Fi devices: the Gateway hands them out (HW-105).
+    includeUnaddressedWifi: true
   });
 
-  return rawClients.filter((c) => {
+  // Name and address as this router knows them, like the Devices page.
+  const savedNames = savedDeviceNames(gwDhcp);
+  const gwDomain = extractDnsmasqDomain(gwDhcp);
+  const known = new Map(Object.entries(gwHints ?? {}).map(([m, h]) => [m.toUpperCase(), h]));
+  const named = rawClients.map((c) => {
+    const macU = c.mac.toUpperCase();
+    const h = known.get(macU);
+    const ip = c.ip || h?.ipaddrs?.find(isIpv4) || '';
+    const ownName = c.name && c.name !== c.mac && c.name !== c.ip ? c.name : '';
+    return { ...c, ip, name: savedNames.get(macU) || ownName || stripLocalDomain(h?.name ?? '', gwDomain) || ip || c.mac };
+  });
+
+  return named.filter((c) => {
     const macU = c.mac.toUpperCase();
     if (excludeMacs.has(macU)) return false;
     if (c.ip && excludeIps.has(c.ip.trim())) return false;

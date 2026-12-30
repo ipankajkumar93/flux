@@ -3,6 +3,7 @@
 import { DEFAULT_NETMASK, OPENWRT_LAN_IP, SEGMENT_DEFAULT_GW, SEGMENT_FALLBACK_GW } from './defaults';
 import { isIpv4, isNetmask, isIntIn, isSsidValid, passwordProblem, subnetsOverlap, ip4ToInt, maskToPrefix } from './validate';
 import type { InterfaceStatus, UciSection } from './schemas';
+import { tr } from './i18n';
 
 export type SegmentPreset = 'guest' | 'iot' | 'kids' | 'cameras' | 'servers' | 'custom';
 export type InterSegmentPolicy = 'none' | 'lan_to_seg' | 'full';
@@ -105,6 +106,12 @@ export function isValidZoneName(name: string): boolean {
 function segFirewallIds(slug: string): string[] {
   return [segZoneName(slug), segFwdWanName(slug), segFwdLanName(slug), segFwdBothName(slug),
     segRuleDhcpName(slug), segRuleDnsName(slug), segRuleAdminName(slug)];
+}
+/** Another segment whose internal names meet the ones of `slug`: "x_lan" and the way "x" to the main network. */
+export function sharesIds(slug: string, others: readonly string[]): string | undefined {
+  const ids = (s: string) => [segIfaceName(s), segVlanSection(s), segDeviceSection(s), ...segFirewallIds(s)];
+  const mine = new Set(ids(slug));
+  return others.find((o) => o !== slug && ids(o).some((id) => mine.has(id)));
 }
 export function segFwdWanName(slug: string): string { return `${SEG_PREFIX}${slug}_wan`; }
 export function segFwdLanName(slug: string): string { return `${SEG_PREFIX}${slug}_lan`; }
@@ -403,6 +410,17 @@ export function validateSegment(seg: Segment, ctx: ValidationContext): Validatio
   }
   if (!ctx.isEdit && ctx.existingSegments.some((s) => s.slug === seg.slug)) {
     errors.push(`A network named "${seg.name}" (${seg.slug}) already exists.`);
+  }
+  const near = ctx.isEdit ? undefined : sharesIds(seg.slug, ctx.existingSegments.map((s) => s.slug));
+  if (near) {
+    const other = ctx.existingSegments.find((s) => s.slug === near)?.name || near;
+    errors.push(
+      tr(
+        'segmentsModel.sharesIds',
+        'The name "{name}" is too close to "{other}": both would use the same internal names. Choose another name.',
+        { name: label, other }
+      )
+    );
   }
 
   // Subnet checks

@@ -71,17 +71,13 @@ test('parsePeopleState ignores orphaned pauses/bedtimes and reports hardware flo
         from: '21:00',
         to: '07:00'
       }
-    },
-    { '@defaults[0]': { '.type': 'defaults', flow_offloading_hw: '1' } }
+    }
   );
   assert.equal(st.people.length, 1);
   assert.deepEqual(st.people[0]?.macs, ['AA:BB:CC:11:22:01']);
   assert.ok(st.pauses.p_maya);
   assert.equal(st.pauses.p_gone, undefined);
   assert.deepEqual(st.bedtimes.p_maya?.days, ['mon', 'fri']);
-  assert.equal(st.flowOffloadingHw, true);
-  assert.equal(st.flowOffloading, false);
-  assert.equal(parsePeopleState({}, { d: { '.type': 'defaults', flow_offloading: '1' } }).flowOffloading, true);
 });
 
 test('People CRUD registers firewall.flux_fw, reloads fw4, and removes orphaned pause/bedtime on delete', async () => {
@@ -113,13 +109,12 @@ test('People CRUD registers firewall.flux_fw, reloads fw4, and removes orphaned 
   }
 });
 
-test('ParentalPeople surfaces hw offload warning, DST/IPv6 notes, and read-only guard', () => {
+test('ParentalPeople says open connections stop too, DST/IPv6 notes, and read-only guard', () => {
   const ui = readFileSync('src/components/parental/ParentalPeople.svelte', 'utf8');
-  assert.match(ui, /flowOffloadingHw/);
   assert.match(ui, /IPv6 privacy addresses/);
   assert.match(ui, /daylight-saving change/);
-  assert.match(ui, /peopleState\.flowOffloadingHw \|\| peopleState\.flowOffloading/, 'software offloading warns too');
-  assert.doesNotMatch(ui, /stop immediately when paused/, 'not true with offloading');
+  assert.match(ui, /Open connections stop too, not only new ones\./);
+  assert.doesNotMatch(ui, /flowOffloading|keep running after a pause/, 'HW-75: true with offloading too');
   assert.match(ui, /if \(readOnly\) return;/);
   assert.match(ui, /<Modal/);
   assert.match(readFileSync('src/screens/ParentalControls.svelte', 'utf8'), /<ParentalPeople/);
@@ -183,7 +178,7 @@ test('writes refuse on failed reads, unknown ids and duplicate names; expired pa
 });
 
 test('DST watcher: cron line only while an enabled bedtime exists; crontab untouched when already right', async () => {
-  const { TZWATCH_CRON_LINE, hasActiveBedtime } = await import('../src/lib/people');
+  const { TZWATCH_CRON_LINE, hasActiveBedtime } = await import('../src/lib/scheduleWatch');
   let cron = '0 3 * * * /bin/true # mine\n';
   const writes: string[] = [];
   const router = createMockRouter({
@@ -250,9 +245,7 @@ test('bedtime form: the saved bedtime, or school nights switched off; days stay 
     pauses: {},
     bedtimes: {
       maya: { id: 'b1', personId: 'maya', enabled: true, days: ['sat' as const], from: '22:30', to: '08:00' }
-    },
-    flowOffloadingHw: false,
-    flowOffloading: false
+    }
   };
   const d = bedtimeDrafts(st);
   assert.deepEqual(d.maya, { enabled: true, days: ['sat'], from: '22:30', to: '08:00' });

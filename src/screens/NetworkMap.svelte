@@ -16,6 +16,7 @@
   // This file loads and polls the data; src/components/overview/ renders it, src/lib/overview.ts holds the logic.
   import { onMount, onDestroy, untrack } from 'svelte';
   import LuciMap from '../components/LuciMap.svelte';
+  import NoPasswordNotice from '../components/overview/NoPasswordNotice.svelte';
   import OverviewStatusCards from '../components/overview/OverviewStatusCards.svelte';
   import OverviewSecurityHealth from '../components/overview/OverviewSecurityHealth.svelte';
   import OverviewSystemCard from '../components/overview/OverviewSystemCard.svelte';
@@ -248,6 +249,7 @@
   });
 </script>
 
+<NoPasswordNotice />
 <div class="page-head">
   <div>
     <h1>{$pageMeta.title}</h1>

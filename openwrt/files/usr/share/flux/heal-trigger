@@ -12,7 +12,7 @@ if apk info -e flux >/dev/null 2>&1; then
 elif [ -f "$STASH" ]; then
 	tar -xzf "$STASH" -C / 2>/dev/null || true
 	rm -f "$STASH"
-	for s in flux-usage flux-netled flux-backhaul flux-roam; do
+	for s in flux-usage flux-netled flux-fw flux-backhaul flux-roam; do
 		[ -x "/etc/init.d/$s" ] && "/etc/init.d/$s" enable 2>/dev/null
 	done
 	# This boot's list of services was made before this file ran, so an enabled service starts only at the

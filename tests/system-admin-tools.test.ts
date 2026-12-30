@@ -14,7 +14,8 @@ import { listServices, runServiceAction, loadCronTasks, saveCronTasks } from '..
 import { shareablePath, loadUsb, setSmb, setDlna, ejectMount } from '../src/lib/usb';
 import { loadKeepList, saveKeepList, downloadBackup, uploadFirmware, restoreBackup, factoryReset } from '../src/lib/firmware';
 import { checkForUpdate, parseApkUpgradable } from '../src/lib/update';
-import { runChecks, overall } from '../src/lib/doctor';
+import { overall, type Finding } from '../src/lib/doctor';
+import { runChecks } from '../src/lib/doctorChecks';
 import { loadVnstat, loadPerDevice } from '../src/lib/history';
 import { wifiQrPayload, qrSvgData } from '../src/lib/qr';
 import { setSession, type UbusClient } from '../src/lib/ubus';
@@ -52,7 +53,7 @@ test('system.ts handles timezones, NTP, Dropbear SSH + keys, cron reboot schedul
   try {
     const sys = await loadSystem();
     assert.equal(sys.hostname, 'MyRouter');
-    await saveSystem({ ...sys, hostname: 'HomeRouter' });
+    await saveSystem({ ...sys, hostname: 'HomeRouter' }, sys);
     assert.equal(router.uci.system['@system[0]'].hostname, 'HomeRouter');
 
     const tzs = await loadTimezones();
@@ -564,4 +565,53 @@ test('luciInstalled: the file is enough; when it cannot be read, the web server 
     globalThis.fetch = ubus;
     denied.restore();
   }
+});
+
+// Regression (HW-80, HIL 2026-12-29): with every DNS server dead the Doctor said "Internet connection is up" and nothing else.
+test('HW-80: the Doctor says when names do not resolve, and tells dead DNS from a dead line', async () => {
+  const run = async (o: { lookup: number | 'denied'; ping?: number; iface?: string; dns?: string[] }) => {
+    const router = createMockRouter({
+      files: { '/proc/net/arp': '' },
+      handlers: {
+        'network.interface.dump': () => ({
+          interface: [
+            {
+              interface: o.iface ?? 'wan',
+              up: true,
+              proto: 'dhcp',
+              'ipv4-address': [{ address: '203.0.113.5', mask: 24 }],
+              'dns-server': o.dns ?? ['192.0.2.1'],
+              route: [{ target: '0.0.0.0', mask: 0, nexthop: '203.0.113.1' }]
+            }
+          ]
+        }),
+        'network.wireless.status': () => ({}),
+        'log.read': () => ({ log: [] })
+      },
+      execHandlers: [
+        {
+          match: (c) => /nslookup$/.test(c),
+          reply: () => (o.lookup === 'denied' ? ubusError(6) : { code: o.lookup, stdout: '', stderr: '' })
+        },
+        { match: (c) => /ping$/.test(c), reply: () => ({ code: o.ping ?? 0, stdout: '', stderr: '' }) }
+      ]
+    });
+    try {
+      return (await runChecks({ allowPublicIpLookup: false })).filter((f) => f.id === 'wan' || f.id === 'dns');
+    } finally {
+      router.restore();
+    }
+  };
+  const brief = (f: Finding[]) => f.map((x) => `${x.id} ${x.severity} ${x.screen ?? ''}`.trim());
+
+  assert.deepEqual(brief(await run({ lookup: 0 })), ['wan ok']);
+  const dead = await run({ lookup: 1 });
+  assert.deepEqual(brief(dead), ['wan ok', 'dns crit local-network/dns-local-names']);
+  assert.match(dead[1]!.title, /Names do not resolve/);
+  assert.deepEqual(brief(await run({ lookup: 1, dns: [] })), ['wan ok', 'dns crit local-network/dns-local-names'], 'one line about DNS');
+  const line = await run({ lookup: 1, ping: 1 });
+  assert.deepEqual(brief(line), ['wan crit connection-vlan'], 'never "connection is up" next to it');
+  assert.match(line[0]!.title, /internet does not answer/);
+  assert.deepEqual(brief(await run({ lookup: 1, iface: 'lan' })), ['wan ok', 'dns crit local-network'], 'access point');
+  assert.deepEqual(brief(await run({ lookup: 'denied' })), ['wan ok'], 'not able to test is not a fault');
 });

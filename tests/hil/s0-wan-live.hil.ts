@@ -1,107 +1,168 @@
-// Internet > Connection & VLAN, live panel on the Gateway (R1, Wi-Fi uplink wwan). Each button is
-// checked on the router: Test internet runs the router's own ping; Reconnect restarts wwan in netifd
-// (uptime resets, a new DHCP client) and the router is online again; Look up matches the address the
-// router itself sees from the same service (compared, never printed).
-// HIL_COLUMN=monitored runs N4-MON on R2 instead (tests/hil/lib/dut.ts): R2's WAN is off, so the panel
-// must say "Internet via LAN" with the LAN gateway = R2's default route (R1) and no Reconnect; Test
-// internet = R2's own ping through R1; Look up = the public address R2 itself reads. Read-only. The
-// Adopted column has its own row (WAN-ADP in s2-adopted-sys) and skips here. Unset = the Gateway.
+// Internet > Connection & VLAN, the live panel (N4, WAN-ADP, N4-MON, WAN-15). Each button is checked on the router:
+// Test internet runs the router's own ping, Reconnect restarts the uplink in netifd, Look up is the address the router
+// itself reads from the same service. On an access point the page says that the internet comes through the LAN.
+// HIL_COLUMN=adopted|monitored: the same on R2. The way to the internet is blocked only in the router's memory.
 import { test, expect, type Page } from '@playwright/test';
-import { GW, sh, trySh, uciGet, uciChanges, waitFor, configSnapshot, changedConfigs } from './lib/router';
-import { signIn, openRoute, toasts } from './lib/ui';
-import { DUT, COLUMN, ON_AP, rowId, expectColumn, uplinkOf } from './lib/dut';
+import { COLUMN, DUT, ON_AP, expectColumn, uplinkOf } from './lib/dut';
+import { proof } from './lib/proof';
+import { GW, changedConfigs, configSnapshot, sh, trySh, uciChanges, uciGet, waitFor } from './lib/router';
+import { openRoute, signIn } from './lib/ui';
 
-test.skip(COLUMN === 'adopted', 'Adopted AP: WAN-ADP (s2-adopted-sys)');
-
+const ROW = COLUMN === 'adopted' ? 'WAN-ADP' : COLUMN === 'monitored' ? 'N4-MON' : 'N4';
 const main = (page: Page) => page.locator('.main');
-const st = () => JSON.parse(sh(GW, 'ubus call network.interface.wwan status')) as { up: boolean; uptime?: number };
-const online = (ip = GW) => /[1-9] packets received/.test(trySh(ip, 'ping -c2 -W3 1.1.1.1', 20_000) ?? '');
+const button = (page: Page, name: string) => main(page).getByRole('button', { name, exact: true });
+const fact = (page: Page, name: string) => main(page).locator(`dt:text-is("${name}") + dd`);
+const result = (page: Page) =>
+  main(page)
+    .locator('.panel')
+    .filter({ has: page.getByRole('heading', { name: 'Connectivity test' }) });
+const online = () => /[1-9] packets received/.test(trySh(DUT, 'ping -c2 -W3 1.1.1.1', 20_000) ?? '');
+const publicIp = () =>
+  (trySh(DUT, 'uclient-fetch -q -T 10 -O- https://api.ipify.org 2>/dev/null', 30_000) ?? '').trim();
+const BLOCK = 'hil_noline';
+const unblock = () => trySh(DUT, `rm -f /tmp/hil-noline; nft delete table inet ${BLOCK} 2>/dev/null; true`);
 
+let before: Record<string, string> = {};
 test.beforeAll(() => {
   expectColumn();
   expect(uciChanges(DUT), 'start clean').toBe('');
-  if (ON_AP) return;
-  expect(st().up && online(), 'R1 online at the start').toBe(true);
+  expect(online(), 'online at the start').toBe(true);
+  before = configSnapshot(DUT);
 });
+test.afterAll(() => {
+  unblock();
+});
+const nothingWritten = () => {
+  expect(uciChanges(DUT), 'nothing staged').toBe('');
+  expect(changedConfigs(before, configSnapshot(DUT)), 'configuration unchanged').toEqual([]);
+};
 
-test(`@mutate @n4 ${rowId('N4')} WAN live panel: Test internet, Reconnect, Look up public IP`, async ({ page }) => {
+/** Pings the router started itself while `act` ran: how many went to this address. */
+async function pingsDuring(act: () => Promise<void>): Promise<number> {
+  sh(
+    DUT,
+    `rm -f /tmp/hil-pings; (i=0; while [ $i -lt 60 ]; do for p in $(pidof ping); do tr '\\0' ' ' < /proc/$p/cmdline 2>/dev/null; echo; done >> /tmp/hil-pings; i=$((i+1)); usleep 200000 2>/dev/null || sleep 1; done) >/dev/null 2>&1 </dev/null &`
+  );
+  await act();
+  return Number(sh(DUT, "grep -c '1\\.1\\.1\\.1' /tmp/hil-pings; rm -f /tmp/hil-pings; true").split('\n')[0]);
+}
+
+test(`@mutate @n4 ${ROW} WAN-15 Test internet and Look up are the router's own results; nothing written`, async ({
+  page
+}) => {
   test.setTimeout(300_000);
-  test.skip(ON_AP, 'Gateway row (Reconnect restarts the uplink): on an AP column N4-MON below');
-  const net0 = sh(GW, 'uci export network');
-  await signIn(page, GW);
-  await openRoute(page, 'connection-vlan');
-
-  // Test internet: the result panel shows the router's ping summary.
-  const mark = `hil-n4-${Date.now()}`;
-  sh(GW, `logger -t hil ${mark}`);
-  await main(page).getByRole('button', { name: 'Test internet', exact: true }).click();
-  await expect(main(page).getByText(/packets? (transmitted|received)|round-trip|0% packet loss|Reachable/i).first()).toBeVisible({ timeout: 30_000 });
-
-  // Look up public IP (shown because the uplink address is private): same address the router sees.
-  const look = main(page).getByRole('button', { name: 'Look up', exact: true });
-  if (await look.isVisible()) {
-    await look.click();
-    const routerIp = sh(GW, 'uclient-fetch -q -T 10 -O- "https://api.ipify.org" 2>/dev/null; true').trim();
-    expect(routerIp, 'router got its public address').toMatch(/^[0-9a-f.:]+$/i);
-    await expect(main(page).locator('dt:text-is("Public IP") + dd').filter({ hasText: routerIp }), 'UI shows the same public IP').toBeVisible({ timeout: 20_000 });
-    console.log('N4: Look up matched the router-side address');
-  } else {
-    console.log('N4: Look up not offered (public IP already known)');
-  }
-  // Reconnect: netifd restarts wwan (uptime starts again, a new udhcpc) and the router is online again.
-  const up0 = st().uptime ?? 0;
-  const dhcp0 = sh(GW, 'for p in $(pidof udhcpc); do grep -q phy1-sta0 /proc/$p/cmdline && echo $p; done; true').trim();
-  expect(up0, 'wwan has been up a while').toBeGreaterThan(20);
-  await main(page).getByRole('button', { name: 'Reconnect', exact: true }).click();
-  await expect.poll(() => toasts(page), { timeout: 15_000 }).toContainEqual(expect.stringMatching(/Reconnecting wwan/));
-  expect(await waitFor(() => { const s = st(); return s.up && (s.uptime ?? 1e9) < up0; }, 60_000), 'wwan restarted and up again').toBe(true);
-  const dhcp1 = sh(GW, 'for p in $(pidof udhcpc); do grep -q phy1-sta0 /proc/$p/cmdline && echo $p; done; true').trim();
-  expect(dhcp1 && dhcp1 !== dhcp0, 'a new DHCP client on the uplink').toBe(true);
-  expect(await waitFor(() => online(), 30_000), 'online after Reconnect').toBe(true);
-
-  expect(uciChanges(GW), 'nothing staged').toBe('');
-  expect(sh(GW, 'uci export network'), 'network unchanged').toBe(net0);
-});
-
-test(`@n4 ${rowId('N4')} AP Internet via LAN: gateway = R2's route, no Reconnect, Test internet = R2 ping, Look up = R2's public IP; read-only`, async ({ page }) => {
-  test.setTimeout(240_000);
-  test.skip(!ON_AP, 'AP columns only (the Gateway column runs N4 above)');
-  const cfg0 = configSnapshot(DUT);
-  const up = uplinkOf(DUT);
-  console.log(`${rowId('N4')} R2 uplink ${JSON.stringify(up)}; wan.disabled=${uciGet(DUT, 'network.wan.disabled') || '-'}`);
-  expect(up.nexthop, 'R2 reaches the internet through R1').toBe(GW);
-  expect(uciGet(DUT, 'network.wan.disabled'), 'precondition: R2\'s WAN is off (Wired AP)').toBe('1');
   await signIn(page, DUT);
   await openRoute(page, 'connection-vlan');
-  await expect(main(page).getByRole('heading', { name: 'Internet via LAN' })).toBeVisible({ timeout: 30_000 });
-  await expect(main(page)).toContainText('The WAN port is turned off on this router.');
-  await expect(main(page)).toContainText(`It works as an access point and gets its internet through the LAN from ${GW}.`);
-  await expect(main(page).getByRole('button', { name: 'Reconnect', exact: true }), 'no Reconnect on an AP').toHaveCount(0);
-  const row = (tag: string) => main(page).locator(`dt:text-is("${tag}") + dd`);
-  await expect(row('Gateway'), 'Gateway = R2\'s default route').toHaveText(up.nexthop, { timeout: 30_000 });
-  if (up.address) await expect(row('IP address')).toContainText(up.address);
-
-  // Test internet: the result follows R2's own ping (its route goes through R1).
-  const r2Online = online(DUT);
-  await main(page).getByRole('button', { name: 'Test internet', exact: true }).click();
-  const result = main(page).locator('.panel').filter({ has: page.getByRole('heading', { name: 'Connectivity test' }) });
-  await expect(result).toBeVisible({ timeout: 60_000 });
-  await expect(result.locator('.statechip')).toHaveText(r2Online ? 'Reachable' : 'Failed');
-  console.log(`${rowId('N4')} Test internet: R2 ping online=${r2Online}; UI: ${(await result.innerText()).replace(/\s+/g, ' ').slice(0, 200)}`);
-
-  // Look up (offered while the shown address is private): the address R2 itself reads (compared, never printed).
-  const look = main(page).getByRole('button', { name: 'Look up', exact: true });
-  const r2Public = (trySh(DUT, 'uclient-fetch -q -T 10 -O- "https://api.ipify.org" 2>/dev/null; true', 30_000) ?? '').trim();
-  expect(r2Public, 'R2 got its public address').toMatch(/^[0-9a-f.:]+$/i);
-  if (await look.isVisible()) {
-    await look.click();
-    await expect(row('Public IP'), 'UI shows the public IP R2 reads').toHaveText(r2Public, { timeout: 30_000 });
-    console.log(`${rowId('N4')} Look up matched the address R2 reads`);
-  } else {
-    const shown = await row('Public IP').innerText().catch(() => '');
-    console.log(`${rowId('N4')} Look up not offered; Public IP row ${shown ? 'shown' : 'absent'}`);
-    if (shown) expect(shown.trim(), 'cached Public IP = what R2 reads').toBe(r2Public);
+  if (ON_AP) {
+    const up = uplinkOf(DUT);
+    expect(up.nexthop, 'R2 reaches the internet through R1').toBe(GW);
+    await expect(main(page).getByRole('heading', { name: 'Internet via LAN' })).toBeVisible({ timeout: 30_000 });
+    await expect(main(page)).toContainText(`gets its internet through the LAN from ${GW}`);
+    await expect(fact(page, 'Gateway')).toHaveText(GW, { timeout: 30_000 });
+    await expect(fact(page, 'IP address')).toContainText(DUT);
+    proof(ROW, "shown as Internet via LAN from the Gateway, with the access point's own address");
+    await expect(button(page, 'Reconnect')).toHaveCount(0);
+    await expect(main(page).getByRole('combobox')).toHaveCount(0);
+    await expect(button(page, 'Apply')).toHaveCount(0);
+    proof(ROW, 'no Reconnect and no form');
+    proof(
+      'WAN-15',
+      'Reconnect: the interface starts again and the router is online; an access point does not offer it'
+    );
   }
-  expect(uciChanges(DUT), 'nothing staged').toBe('');
-  expect(changedConfigs(cfg0, configSnapshot(DUT)), 'R2 /etc/config unchanged').toEqual([]);
+
+  const pings = await pingsDuring(async () => {
+    await button(page, 'Test internet').click();
+    await expect(result(page).locator('.statechip')).toHaveText('Reachable', { timeout: 60_000 });
+  });
+  expect(pings, 'the router itself pinged').toBeGreaterThan(0);
+  await expect(result(page)).toContainText(/3 packets transmitted, [1-3] packets received/);
+  proof(
+    ROW,
+    ON_AP ? "Test internet is the access point's own ping" : "Test internet shows the router's own ping output"
+  );
+  proof('WAN-15', "Test internet: Reachable, with the router's own ping output");
+
+  const own = publicIp();
+  expect(own, 'the router reads its public address').toMatch(/^[0-9a-f.:]+$/i);
+  await button(page, 'Look up').click();
+  await expect(fact(page, 'Public IP')).toHaveText(own, { timeout: 30_000 });
+  proof(
+    ROW,
+    ON_AP
+      ? 'Look up is the public address the access point sees'
+      : 'Look up shows the public address the router itself sees'
+  );
+  proof('WAN-15', 'Look up: the public address the router itself sees');
+
+  // The way to the internet is blocked; the router lifts it by itself after two minutes.
+  sh(
+    DUT,
+    `nft -f - <<'EOF'
+table inet ${BLOCK} { chain out { type filter hook output priority -5; ip daddr 1.1.1.1 drop; } }
+EOF
+touch /tmp/hil-noline; (sleep 120; [ ! -e /tmp/hil-noline ] || nft delete table inet ${BLOCK}) >/dev/null 2>&1 </dev/null &`
+  );
+  await button(page, 'Test internet').click();
+  await expect(result(page).locator('.statechip')).toHaveText('Failed', { timeout: 60_000 });
+  await expect(result(page), 'no numbers of the good test left').not.toContainText(/[1-9] packets received/);
+  unblock();
+  proof('WAN-15', 'Test internet with the line down: Failed, the result of before is gone');
+  nothingWritten();
+  proof('WAN-15', 'nothing is written to the router');
+  if (ON_AP) proof(ROW, 'nothing is written');
+});
+
+test('@mutate @n4 N4 WAN-15 Reconnect restarts the uplink; the facts are the ones of the router', async ({ page }) => {
+  test.setTimeout(300_000);
+  test.skip(ON_AP, 'an access point has no uplink of its own');
+  const up = uplinkOf(GW);
+  const state = () =>
+    JSON.parse(sh(GW, `ubus call network.interface.${up.iface} status`)) as {
+      up: boolean;
+      uptime?: number;
+      l3_device: string;
+      'dns-server': string[];
+      'ipv4-address': { address: string; mask: number }[];
+    };
+  const s = state();
+  const client = () =>
+    sh(GW, `for p in $(pidof udhcpc); do grep -q ${s.l3_device} /proc/$p/cmdline && echo $p; done; true`).trim();
+  await signIn(page, GW);
+  await openRoute(page, 'connection-vlan');
+  const addr = s['ipv4-address'][0]!;
+  await expect(fact(page, 'IP address')).toHaveText(`${addr.address}/${addr.mask}`, { timeout: 30_000 });
+  await expect(fact(page, 'Subnet')).toContainText(`/${addr.mask}`);
+  await expect(fact(page, 'Gateway')).toHaveText(up.nexthop);
+  await expect(fact(page, 'Active DNS')).toHaveText(s['dns-server'].join(', '));
+  const secs = (t: string) =>
+    [...t.matchAll(/(\d+)\s*([dhms])/g)].reduce(
+      (n, m) => n + Number(m[1]) * { d: 86400, h: 3600, m: 60, s: 1 }[m[2] as 'd'],
+      0
+    );
+  const shown = secs(await fact(page, 'Uptime').innerText());
+  expect(Math.abs(shown - state().uptime!), `uptime shown ${shown} s, router ${state().uptime} s`).toBeLessThan(3700);
+  if (state().uptime! < 3600) expect(Math.abs(shown - state().uptime!)).toBeLessThan(90);
+  proof('N4', "address, subnet, gateway, DNS and uptime are the router's");
+
+  if (s.uptime! < 20) await page.waitForTimeout(20_000);
+  const up0 = state().uptime!;
+  const pid0 = client();
+  expect(pid0, 'a DHCP client runs on the uplink').not.toBe('');
+  await button(page, 'Reconnect').click();
+  await expect(
+    page
+      .locator('.toast')
+      .filter({ hasText: `Reconnecting ${up.iface}` })
+      .first()
+  ).toBeVisible();
+  expect(await waitFor(() => state().up && state().uptime! < up0, 60_000), 'restarted and up').toBe(true);
+  expect(client()).not.toBe(pid0);
+  expect(client()).not.toBe('');
+  expect(await waitFor(online, 45_000), 'online after Reconnect').toBe(true);
+  proof('N4', 'Reconnect: the uplink starts again with a new DHCP client, online after it');
+  proof('WAN-15', 'Reconnect: the interface starts again and the router is online; an access point does not offer it');
+  nothingWritten();
+  proof('N4', 'network unchanged, nothing staged');
+  expect(uciGet(GW, `network.${up.iface}.proto`)).toBe('dhcp');
 });

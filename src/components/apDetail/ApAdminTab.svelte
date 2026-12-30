@@ -55,8 +55,7 @@
     }
     savingAdmin = true;
     try {
-      await saveSystem({ ...adminSys, hostname: h }, client());
-      adminSys.hostname = h;
+      adminSys = await saveSystem({ ...adminSys, hostname: h }, adminSys, client());
       adminOrigHostname = h;
       noteNodeName(beacon.ip, h); // every screen shows the new name now
       // Trigger beacon's _ensure_umdns immediately so Gateway discovers the new hostname

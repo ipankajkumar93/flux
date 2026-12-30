@@ -9,7 +9,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { changedConfigs, configSnapshot, runningAps, sh, shIn, trySh, uciChanges, uciGet, waitFor } from './lib/router';
-import { keepChanges, openRoute, watchErrors } from './lib/ui';
+import { keepChanges, openRoute, pageNotices, watchErrors } from './lib/ui';
 
 const IP = process.env.HIL_WZF_IP ?? '';
 const UI = process.env.HIL_WZF_UI ?? '';
@@ -142,7 +142,7 @@ async function fillFresh(page: Page, shots = false) {
   console.log(`WZ6 countries offered with Wi-Fi off: ${n - 1}`);
   expect(n, 'the full list, not the built-in short one').toBeGreaterThan(50);
   await country.selectOption('IN');
-  await expect(m.locator('.notice'), 'no unify message on a fresh router').toHaveCount(0);
+  await expect(pageNotices(page), 'no unify message on a fresh router').toHaveCount(0);
   await m.locator('.form-row').filter({ hasText: 'Wi-Fi name (SSID)' }).locator('input').fill(WIFI.ssid);
   await m.locator('.form-row').filter({ hasText: 'Wi-Fi password' }).locator('input').fill(WIFI.key);
   await expect(next(page, /Next: Review/)).toBeEnabled();

@@ -1,7 +1,8 @@
 import { tr } from './i18n';
 import { OPENWRT_LAN_IP } from './defaults';
 import { defaultUbusClient, type UbusClient } from './ubus';
-import { getUciConfig, readFileText, type UciSection } from './schemas';
+import { getUciConfig, readFileOrEmpty, type UciSection } from './schemas';
+import { isHostnameOrIp, isIpv4, isIpv6 } from './validate';
 import { isNotPresent } from './errors';
 import { statExists } from './capabilities';
 import { execFile, type ExecResult } from './exec';
@@ -148,15 +149,29 @@ async function adblockBlockFile(client: UbusClient): Promise<string> {
 export async function loadAdblockLists(client: UbusClient = defaultUbusClient): Promise<{ allow: string; block: string }> {
   const blockFile = await adblockBlockFile(client);
   const [a, b] = await Promise.all([
-    readFileText('/etc/adblock/adblock.allowlist', client).catch(() => ''),
-    readFileText(blockFile, client).catch(() => '')
+    readFileOrEmpty('/etc/adblock/adblock.allowlist', client),
+    readFileOrEmpty(blockFile, client)
   ]);
   return { allow: a, block: b };
 }
 
+/** The first line that is no domain (blank lines and "# remark" are fine), or ''. */
+export function badDomainLine(text: string): string {
+  const lines = text.split(/\r?\n/).map((l) => l.replace(/#.*$/, '').trim());
+  // Some ad servers have an underscore in their name.
+  const domain = (l: string) => isHostnameOrIp(l.replace(/_/g, 'x')) && !isIpv4(l) && !isIpv6(l);
+  return lines.find((l) => l && !domain(l)) ?? '';
+}
+const asFile = (text: string) => {
+  const t = text.replace(/\r/g, '').trim();
+  return t ? t + '\n' : '';
+};
+
 export async function saveAdblockLists(allow: string, block: string, client: UbusClient = defaultUbusClient): Promise<void> {
+  const bad = badDomainLine(allow) || badDomainLine(block);
+  if (bad) throw new Error(tr('protection.notADomain', '"{line}" is not a domain. Write one per line, like ads.example.com.', { line: bad.slice(0, 60) }));
   const blockFile = await adblockBlockFile(client);
-  await client.call('file', 'write', { path: '/etc/adblock/adblock.allowlist', data: allow, mode: 0o644 });
-  await client.call('file', 'write', { path: blockFile, data: block, mode: 0o644 });
+  await client.call('file', 'write', { path: '/etc/adblock/adblock.allowlist', data: asFile(allow), mode: 0o644 });
+  await client.call('file', 'write', { path: blockFile, data: asFile(block), mode: 0o644 });
   await refreshProtection('adblock', client);
 }

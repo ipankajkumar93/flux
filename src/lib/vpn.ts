@@ -8,10 +8,11 @@ import { parseAddressing } from './controlPlacement';
 import { execFile, type ExecResult } from './exec';
 import { statExists } from './capabilities';
 import { applyWithVerifiedConfirm } from './confirm';
-import { stageWanZone, resolveWanZoneName } from './firewall';
+import { stageDmzLast, stageWanZone, resolveWanZoneName } from './firewall';
 import { generateWgKeypair } from './wgKeys';
 import { refusedOvpnOptions } from './ovpnImport';
 import { stageKillSwitchOffFor } from './wgKillSwitch';
+import { tunnelRangeProblem, vpnServerProblem } from './addressRules';
 import { ip4ToInt, isCidr4, isIfname } from './validate';
 
 const truthy = (v: unknown) => v === '1' || v === 1 || v === true;
@@ -256,12 +257,14 @@ export async function createWgServer(
   await requireWg(client);
   const existing = await uciValues('network', client);
   if ('wg0' in existing) throw new Error(tr('vpn.anInterfaceNamedWg0Already', 'An interface named wg0 already exists; remove or rename it first.'));
+  const bad = await vpnServerProblem(subnet.trim(), client);
+  if (bad) throw new Error(bad);
   const { privateKey, publicKey } = generateWgKeypair();
   await client.uciAdd('network', 'interface', 'wg0', {
     proto: 'wireguard',
     private_key: privateKey,
     listen_port: listenPort,
-    addresses: [subnet]
+    addresses: [subnet.trim()]
   });
   // Add wg0 to the LAN firewall zone (the zone holding the `lan` network, not just one named "lan")
   // and open the port on the real WAN zone (C-65: both were hardcoded).
@@ -279,6 +282,7 @@ export async function createWgServer(
     dest_port: listenPort,
     target: 'ACCEPT'
   });
+  await stageDmzLast(client);
   await firewallApply(false, 120, client);
   return { publicKey };
 }
@@ -355,8 +359,10 @@ export async function addPeer(
     (s) => s['.type'] === `wireguard_${ifaceName}` && (Array.isArray(s.allowed_ips) ? s.allowed_ips : [s.allowed_ips]).map(String).includes(allowedIp.trim())
   );
   if (taken) throw new Error(tr('vpn.isAlreadyUsedByAnother', '{v} is already used by another device on this VPN.', { v: allowedIp.trim() }));
+  const bad = await tunnelRangeProblem([allowedIp.trim()], (n) => n === ifaceName, client);
+  if (bad) throw new Error(bad);
   await client.uciAdd('network', `wireguard_${ifaceName}`, undefined, {
-    description, public_key: publicKey, allowed_ips: [allowedIp], route_allowed_ips: '1'
+    description, public_key: publicKey, allowed_ips: [allowedIp.trim()], route_allowed_ips: '1'
   });
   await applyWithVerifiedConfirm({ client, configs: ['network', 'firewall', 'openvpn', 'pbr'] });
   await bounceWgInterface(ifaceName, client);
@@ -392,6 +398,7 @@ export async function deleteWgServer(id: string, client: UbusClient = defaultUbu
       await client.uciDelete('firewall', sid);
     }
   }
+  await stageDmzLast(client);
   await firewallApply(false, 120, client);
 }
 
@@ -478,6 +485,10 @@ export async function addWgClient(name: string, wgQuick: string, client: UbusCli
   const cfg = parseWgQuick(wgQuick);
   const peers = cfg.peers.filter((p) => p.publicKey);
   if (!cfg.privateKey || !peers.length) throw new Error(tr('vpn.notAValidWireguardConfig', 'Not a valid WireGuard config'));
+  const allowedOf = (p: WgQuickPeer) => (p.allowed || '0.0.0.0/0').split(',').map((x) => x.trim()).filter(Boolean);
+  // Other clients may share a range: many providers give every customer the same address.
+  const bad = await tunnelRangeProblem([...cfg.addresses, ...peers.flatMap(allowedOf)], (n) => n.startsWith('vpnc_'), client);
+  if (bad) throw new Error(bad);
   const net = await uciValues('network', client);
   const base = `vpnc_${slug(name)}`;
   let ifn = uniqueSlug(base, new Set(Object.keys(net)), 15);
@@ -494,7 +505,7 @@ export async function addWgClient(name: string, wgQuick: string, client: UbusCli
       public_key: p.publicKey,
       endpoint_host: host || '',
       endpoint_port: port || '51820',
-      allowed_ips: (p.allowed || '0.0.0.0/0').split(',').map((x) => x.trim()).filter(Boolean),
+      allowed_ips: allowedOf(p),
       route_allowed_ips: '1',
       persistent_keepalive: p.keepalive || '25'
     };

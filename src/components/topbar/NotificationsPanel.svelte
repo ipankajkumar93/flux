@@ -7,13 +7,16 @@
   import { refreshFleetUpdateChecks, type FleetRouterUpdateStatus } from '../../lib/update';
 
   interface Props {
+    /** Routers without a root password; '' is this one. */
+    noPassword: { ip: string; name: string }[];
+    onOpenPassword: (ip: string) => void;
     pendingUpdates: FleetRouterUpdateStatus[];
     alertRouters: AlertRouter[];
     hasReport: boolean;
     onOpenHealth: (targetIp?: string) => void;
     onOpenSoftware: () => void;
   }
-  let { pendingUpdates, alertRouters, hasReport, onOpenHealth, onOpenSoftware }: Props = $props();
+  let { noPassword, onOpenPassword, pendingUpdates, alertRouters, hasReport, onOpenHealth, onOpenSoftware }: Props = $props();
 
   function scan() {
     void runFleetConfigAudit().catch(() => {});
@@ -33,6 +36,17 @@
     </button>
   </div>
   <div class="notif-scroll">
+    {#each noPassword as r (r.ip)}
+      <button type="button" class="notif-row" onclick={() => onOpenPassword(r.ip)}>
+        <div class="u-flex u-justify-space-between u-items-center u-gap-6">
+          <b>{r.name}</b>
+          <span class="statechip st-paused">{tr('notificationsPanel.critical', 'Critical')}</span>
+        </div>
+        <div class="hint u-fs-12 u-text-left">
+          {tr('notificationsPanel.noPassword', 'No router password is set. Stays here until you set one.')}
+        </div>
+      </button>
+    {/each}
     {#if pendingUpdates.length > 0}
       <div class="notif-sec-lbl">{tr('notificationsPanel.fleetUpdates', 'Fleet Updates ({count})', { count: pendingUpdates.length })}</div>
       {#each pendingUpdates as pu (pu.ip)}
@@ -66,7 +80,7 @@
           <div class="hint u-fs-12 u-text-left">{ar.topTitle}</div>
         </button>
       {/each}
-    {:else if !pendingUpdates.length}
+    {:else if !pendingUpdates.length && !noPassword.length}
       <div class="u-fs-13 u-c-good-text">{tr('notificationsPanel.noSecurityRisksConfigDrift', 'No security risks, config drift, or pending updates.')}</div>
     {/if}
   </div>

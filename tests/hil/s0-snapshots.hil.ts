@@ -12,6 +12,7 @@ import { webcrypto } from 'node:crypto';
 import { sh, ubus, uciChanges, waitFor } from './lib/router';
 import { signIn, openRoute, clickIfShown, keepChanges } from './lib/ui';
 import { DUT, rowId, expectColumn } from './lib/dut';
+import { proof } from './lib/proof';
 
 test.beforeAll(expectColumn);
 
@@ -62,13 +63,15 @@ test(`@mutate @fb1 ${rowId('FB1')} Snapshots: take = router files, restore after
   const snapFiles = filesOf(full);
   for (const f of TRACKED) {
     const disk = sh(DUT, `cat ${f} 2>/dev/null; true`);
-    expect((snapFiles[f] ?? '').trimEnd(), `snapshot ${f} = disk`).toBe(disk);
+    expect((snapFiles[f] ?? '').replace(/\n+$/, ''), `snapshot ${f} = disk`).toBe(disk);
   }
+  proof(rowId('FB1'), 'the snapshot holds every tracked file byte for byte');
 
   // Restore right away: nothing to do.
   const row = panel.locator('.snp-list li').filter({ hasText: /Manual snapshot/ }).first();
   await row.getByRole('button', { name: 'Restore…' }).click();
   await expect(page.locator('.toast, [role="dialog"]').filter({ hasText: /already matches this snapshot|No files differ/ }).first()).toBeVisible({ timeout: 30_000 });
+  proof(rowId('FB1'), 'nothing changed: Restore says that no file differs');
   await clickIfShown(page.getByRole('dialog').getByRole('button', { name: /Cancel|Close/ }), 2000);
 
   // Change the hostname outside Flux, then restore it from the snapshot.
@@ -86,6 +89,7 @@ test(`@mutate @fb1 ${rowId('FB1')} Snapshots: take = router files, restore after
   if (await page.locator('[role="dialog"][aria-labelledby="ca-title"]').isVisible().catch(() => false)) await keepChanges(page, 120_000);
   expect(await waitFor(() => uciChanges(DUT) === '' && sh(DUT, 'cat /proc/sys/kernel/hostname') === host0, 60_000), 'hostname restored live').toBe(true);
   expect(sh(DUT, 'uci export system'), 'system byte-exact').toBe(sys0);
+  proof(rowId('FB1'), 'after an outside change Restore stages the way back, Apply puts it into effect');
 
   // Encrypted download: the dialog wants the passphrase twice.
   await panel.getByRole('button', { name: 'Take snapshot + download' }).click();
@@ -100,8 +104,10 @@ test(`@mutate @fb1 ${rowId('FB1')} Snapshots: take = router files, restore after
   expect(env.format).toBe('flux-snapshot-enc-v1');
   expect(encText, 'no config text in clear').not.toMatch(/config interface|option proto/);
   const plain = JSON.parse(await decrypt(env, PASS));
-  expect((filesOf(plain)['/etc/config/network'] ?? '').trimEnd(), 'decrypted = router network').toBe(sh(DUT, 'cat /etc/config/network'));
+  for (const f of TRACKED)
+    expect((filesOf(plain)[f] ?? '').trimEnd(), `decrypted ${f} = the router's`).toBe(sh(DUT, `cat ${f} 2>/dev/null; true`));
   await expect(decrypt(env, 'wrong-pass')).rejects.toThrow();
+  proof(rowId('FB1'), "the downloaded file opens with its passphrase only; the content equals the router's files");
 
   // A plain download has to be chosen.
   await panel.getByRole('button', { name: 'Take snapshot + download' }).click();
@@ -115,10 +121,12 @@ test(`@mutate @fb1 ${rowId('FB1')} Snapshots: take = router files, restore after
   const sched = panel.getByRole('combobox', { name: 'Automatic schedule' });
   await sched.selectOption({ label: 'Daily (03:00)' });
   await expect(page.locator('.toast').filter({ hasText: 'Snapshot schedule saved' }).first()).toBeVisible({ timeout: 30_000 });
+  expect(sh(DUT, 'cat /etc/crontabs/root').split('\n').length).toBe(cron0 ? cron0.split('\n').length + 1 : 1);
   expect(sh(DUT, 'cat /etc/crontabs/root')).toMatch(/^0 3 \* \* \* \/usr\/libexec\/rpcd\/flux\.snapshot call create --cron /m);
   await sched.selectOption({ label: 'Off' });
   await expect(page.locator('.toast').filter({ hasText: 'Scheduled snapshots turned off' }).first()).toBeVisible({ timeout: 30_000 });
   expect(sh(DUT, 'cat /etc/crontabs/root 2>/dev/null; true'), 'crontab back as before').toBe(cron0);
+  proof(rowId('FB1'), 'the schedule adds one line to the crontab and Off removes it');
 
   // Delete what this test made, through the UI.
   for (;;) {
@@ -131,5 +139,8 @@ test(`@mutate @fb1 ${rowId('FB1')} Snapshots: take = router files, restore after
     await page.waitForTimeout(1500);
   }
   expect(list()).toEqual(ids0);
+  const files = sh(DUT, 'ls /etc/flux/snapshots 2>/dev/null; true').split('\n').filter((n) => /^\d.*\.json$/.test(n));
+  expect(files.map((n) => n.replace('.json', '')).sort()).toEqual([...ids0].sort());
+  proof(rowId('FB1'), 'Delete removes the file and the entry');
   console.log(`FB1 index.json same as before: ${sh(DUT, 'cat /etc/flux/snapshots/index.json 2>/dev/null; true') === index0}`);
 });

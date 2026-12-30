@@ -38,7 +38,8 @@ export function drawerRow(
       ...fleetRow,
       name: baseRow?.name || fleetRow.name,
       reservedIp: baseRow?.reservedIp ?? fleetRow.reservedIp,
-      reserveId: baseRow?.reserveId ?? fleetRow.reserveId
+      reserveId: baseRow?.reserveId ?? fleetRow.reserveId,
+      savedName: baseRow?.savedName ?? fleetRow.savedName ?? ''
     };
   } else if (baseRow) {
     row = {
@@ -64,9 +65,41 @@ export function drawerRow(
   return row ? (withNodeReservations([row], controls, gatewayIp)[0] ?? null) : null;
 }
 
+/**
+ * The row after a re-read (HW-81): a device whose Wi-Fi reconnects in that very second (Pause and Kick cause it) is in
+ * no list, but the open panel must keep it, or there is nothing left to press "Resume Internet" on. Its limits do not
+ * come from the row, they are read fresh. Another device's row is never kept.
+ */
+export function rowAfterReload<T extends { mac: string }>(normMac: string, read: T | null, shown: T | null): T | null {
+  return read ?? (shown?.mac.toUpperCase() === normMac ? shown : null);
+}
+
 /** Static reservations are IPv4 (dhcp host ip); an IPv6-only device starts with an empty field. */
 export function initialDraftIp(row: { reservedIp: string | null; ip: string }): string {
   return row.reservedIp || (isIpv4(row.ip) ? row.ip : '');
+}
+
+/** The panel's four forms as text, to compare what is typed with what was there. */
+export interface DrawerDrafts {
+  name: string;
+  ip: string;
+  bw: string;
+  parental: string;
+}
+export type DrawerField = keyof DrawerDrafts;
+
+/**
+ * Fields whose typed text must survive the reload after a change (HW-72): typed while it was running, or unsaved
+ * before it and not part of it (`saved` = the field the change stored).
+ */
+export function draftsToKeep(o: {
+  atStart: DrawerDrafts;
+  now: DrawerDrafts;
+  dirtyAtStart: Record<DrawerField, boolean>;
+  saved: DrawerField | null;
+}): Set<DrawerField> {
+  const fields = Object.keys(o.now) as DrawerField[];
+  return new Set(fields.filter((f) => o.now[f] !== o.atStart[f] || (o.dirtyAtStart[f] && f !== o.saved)));
 }
 
 export interface BwDraft {

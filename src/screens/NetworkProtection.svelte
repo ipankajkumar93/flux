@@ -5,16 +5,19 @@
   import {
     loadProtection, setFeature, refreshProtection, loadAdblockLists, saveAdblockLists, type Feature
   } from '../lib/protection';
-  import { toast } from '../lib/toast';
+  import { failText, toast } from '../lib/toast';
   import { go, session } from '../lib/stores';
   import { registerUnsavedGuard } from '../lib/unsaved';
   import Icon from '../components/Icon.svelte';
+  import Notice from '../components/Notice.svelte';
   import LuciMap from '../components/LuciMap.svelte';
 
   let features = $state<Feature[]>([]);
   let allow = $state('');
   let block = $state('');
   let listsOrig = '';
+  /** The lists on the router could not be read: no editor, a Save would erase them. */
+  let listsUnread = $state(false);
   let loading = $state(true);
   let error = $state('');
   let busy = $state(false);
@@ -24,10 +27,11 @@
     try {
       features = await loadProtection();
       if (features.find((f) => f.id === 'adblock' && f.installed)) {
-        const lists = await loadAdblockLists();
-        allow = lists.allow;
-        block = lists.block;
-        listsOrig = JSON.stringify({ allow, block });
+        const lists = await loadAdblockLists().catch(() => null);
+        listsUnread = !lists;
+        allow = lists?.allow ?? '';
+        block = lists?.block ?? '';
+        listsOrig = lists ? JSON.stringify({ allow, block }) : '';
       }
       error = '';
     } catch { error = tr('networkProtection.couldNotReadTheConfiguration', 'Could not read the configuration.'); }
@@ -57,7 +61,7 @@
   async function saveLists(): Promise<boolean> {
     busy = true;
     try { await saveAdblockLists(allow, block); listsOrig = JSON.stringify({ allow, block }); toast(tr('networkProtection.customAdblockDomainsSaved', 'Custom adblock domains saved')); return true; }
-    catch { toast(tr('networkProtection.couldNotSaveCustomLists', 'Could not save custom lists'), 'error'); return false; }
+    catch (e) { toast(failText('Could not save custom lists', e), 'error'); return false; }
     finally { busy = false; }
   }
   onDestroy(registerUnsavedGuard({
@@ -114,11 +118,19 @@
     <div class="panel u-max-w-780">
       <div class="panel-h"><h2>{tr('networkProtection.customDomainAllowlistBlocklist', 'Custom Domain Allowlist & Blocklist')}</h2><span class="sub">{tr('networkProtection.adblock', 'adblock')}</span></div>
       <div class="panel-b">
+        {#if listsUnread}
+          <Notice>
+            <b>{tr('networkProtection.listsUnread', 'Your lists could not be read from the router.')}</b>
+            {tr('networkProtection.listsUnreadWhy', 'They are still there. They can be edited here once they are read.')}
+            {#snippet action()}<button class="btn sm" type="button" onclick={load}>{tr('common.retry', 'Retry')}</button>{/snippet}
+          </Notice>
+        {:else}
         <div class="form-row u-items-flex-start"><div class="lbl">{tr('networkProtection.alwaysAllowDomains', 'Always allow domains')}<small>{tr('networkProtection.oneDomainPerLineFixes', 'One domain per line (fixes broken sites)')}</small></div>
           <div class="ctl u-flex-1"><textarea rows="3" bind:value={allow} placeholder="analytics.example.com"></textarea></div></div>
         <div class="form-row u-items-flex-start u-border-0"><div class="lbl">{tr('networkProtection.alwaysBlockDomains', 'Always block domains')}<small>{tr('networkProtection.oneDomainPerLine', 'One domain per line')}</small></div>
           <div class="ctl u-flex-1"><textarea rows="3" bind:value={block} placeholder="ads.example.com"></textarea></div></div>
         <div class="form-actions"><button class="btn primary" onclick={saveLists} disabled={busy}>{tr('networkProtection.saveDomainLists', 'Save domain lists')}</button></div>
+        {/if}
       </div>
     </div>
   {/if}

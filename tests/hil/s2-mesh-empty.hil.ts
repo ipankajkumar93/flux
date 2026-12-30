@@ -7,15 +7,22 @@
 // Run: npm run hil -- --project=desktop --grep @meshempty
 import { test, expect, type Page } from '@playwright/test';
 import { AP, GW, sh, shIn, uciChanges, waitFor } from './lib/router';
+import { proofBoth } from './lib/proof';
 import { clickIfShown, keepChanges, openBand, openRoute, signIn, toasts, useGatewayPassword } from './lib/ui';
 
 const main = (page: Page) => page.locator('.main');
 const raw = (ip: string) => sh(ip, 'cat /etc/config/wireless; echo .').slice(0, -1);
 /** Main LAN AP SSIDs in UCI (as the Wi-Fi profile counts them). */
 const lanAps = (ip: string) =>
-  sh(ip, `for s in $(uci -q show wireless | sed -n "s/^wireless\\.\\([^.=]*\\)=wifi-iface$/\\1/p"); do m=$(uci -q get wireless.$s.mode); n=$(uci -q get wireless.$s.network); case " $n " in *" lan "*) [ "\${m:-ap}" = ap ] && uci -q get wireless.$s.ssid;; esac; done | sort; echo .`)
-    .slice(0, -1).split('\n').filter(Boolean);
-const onAir = (ip: string) => sh(ip, "iw dev | sed -n 's/^\\s*ssid //p' | sort; echo .").slice(0, -1).split('\n').filter(Boolean);
+  sh(
+    ip,
+    `for s in $(uci -q show wireless | sed -n "s/^wireless\\.\\([^.=]*\\)=wifi-iface$/\\1/p"); do m=$(uci -q get wireless.$s.mode); n=$(uci -q get wireless.$s.network); case " $n " in *" lan "*) [ "\${m:-ap}" = ap ] && uci -q get wireless.$s.ssid;; esac; done | sort; echo .`
+  )
+    .slice(0, -1)
+    .split('\n')
+    .filter(Boolean);
+const onAir = (ip: string) =>
+  sh(ip, "iw dev | sed -n 's/^\\s*ssid //p' | sort; echo .").slice(0, -1).split('\n').filter(Boolean);
 
 async function syncR2(page: Page) {
   await openRoute(page, 'beacons');
@@ -25,7 +32,13 @@ async function syncR2(page: Page) {
   await useGatewayPassword(page, 5000);
   // Signed in already in this tab: Sync now syncs directly, without the Sync Wi-Fi step.
   await clickIfShown(main(page).getByRole('button', { name: 'Sync Wi-Fi' }), 10_000);
-  await clickIfShown(page.getByRole('dialog').getByRole('button', { name: /Sync|Continue|Confirm/ }).last(), 5000);
+  await clickIfShown(
+    page
+      .getByRole('dialog')
+      .getByRole('button', { name: /Sync|Continue|Confirm/ })
+      .last(),
+    5000
+  );
 }
 
 /** Wi-Fi & Mesh > Main Wi-Fi > band: delete its one network; returns the delete dialog's text. */
@@ -39,7 +52,9 @@ async function deleteOnly(page: Page, band: string): Promise<string> {
   return text;
 }
 
-test('@mutate @meshempty ME1 deleting the Gateway networks one by one: the Adopted AP follows each, the last one too', async ({ page }) => {
+test('@mutate @meshempty ME1 deleting the Gateway networks one by one: the Adopted AP follows each, the last one too', async ({
+  page
+}) => {
   test.setTimeout(900_000);
   const r1 = raw(GW);
   const gwAps = lanAps(GW);
@@ -49,9 +64,15 @@ test('@mutate @meshempty ME1 deleting the Gateway networks one by one: the Adopt
   expect(uciChanges(AP)).toBe('');
   await signIn(page, GW);
   if (JSON.stringify(lanAps(AP)) !== JSON.stringify(gwAps)) await syncR2(page);
-  expect(await waitFor(() => JSON.stringify(lanAps(AP)) === JSON.stringify(gwAps), 180_000, 5000), 'R2 mirrors R1 before the test').toBe(true);
+  expect(
+    await waitFor(() => JSON.stringify(lanAps(AP)) === JSON.stringify(gwAps), 180_000, 5000),
+    'R2 mirrors R1 before the test'
+  ).toBe(true);
   const r2 = raw(AP);
-  const [n24, n5] = [sh(GW, 'uci -q get wireless.default_radio0.ssid'), sh(GW, 'uci -q get wireless.default_radio1.ssid')];
+  const [n24, n5] = [
+    sh(GW, 'uci -q get wireless.default_radio0.ssid'),
+    sh(GW, 'uci -q get wireless.default_radio1.ssid')
+  ];
   try {
     // 1. Delete the 2.4 GHz network: no last-network warning; the auto-sync removes it on R2 only.
     const d1 = await deleteOnly(page, '2.4 GHz');
@@ -59,15 +80,28 @@ test('@mutate @meshempty ME1 deleting the Gateway networks one by one: the Adopt
     // A fresh tab has not confirmed R2 yet (S-10), so this first change leaves it Out of sync: confirm it once
     // with Sync now (as the user had); from then on the auto-sync reaches R2, which step 2 relies on.
     if (!(await waitFor(() => JSON.stringify(lanAps(AP)) === JSON.stringify([n5]), 60_000, 5000))) await syncR2(page);
-    expect(await waitFor(() => JSON.stringify(lanAps(AP)) === JSON.stringify([n5]), 180_000, 5000), `R2 keeps only ${n5}`).toBe(true);
-    expect(await waitFor(() => !onAir(AP).includes(n24) && onAir(AP).includes(n5), 120_000, 3000), 'R2 hostapd follows').toBe(true);
+    expect(
+      await waitFor(() => JSON.stringify(lanAps(AP)) === JSON.stringify([n5]), 180_000, 5000),
+      `R2 keeps only ${n5}`
+    ).toBe(true);
+    expect(
+      await waitFor(() => !onAir(AP).includes(n24) && onAir(AP).includes(n5), 120_000, 3000),
+      'R2 hostapd follows'
+    ).toBe(true);
+    proofBoth('ME1', '2.4 GHz deleted: the access point removes only that network');
 
     // 2. Delete the 5 GHz network, the last main one: the dialog warns, and R2 removes its main Wi-Fi too.
     const d2 = await deleteOnly(page, '5 GHz');
     console.log(`ME1 last-network dialog: ${d2}`);
     expect(d2).toContain('This is the last main Wi-Fi network, so Adopted APs stop broadcasting main Wi-Fi too.');
-    expect(await waitFor(() => lanAps(AP).length === 0, 180_000, 5000), 'R2: no main LAN AP in UCI (auto-sync)').toBe(true);
-    expect(await waitFor(() => !onAir(AP).some((s) => s === n24 || s === n5), 120_000, 3000), 'R2: none on air').toBe(true);
+    proofBoth('ME1', 'the last network: the dialog warns that access points go silent too');
+    expect(await waitFor(() => lanAps(AP).length === 0, 180_000, 5000), 'R2: no main LAN AP in UCI (auto-sync)').toBe(
+      true
+    );
+    expect(await waitFor(() => !onAir(AP).some((s) => s === n24 || s === n5), 120_000, 3000), 'R2: none on air').toBe(
+      true
+    );
+    proofBoth('ME1', 'the access point removes its last main network as well');
     const seen = (await toasts(page)).join(' | ');
     console.log(`ME1 toasts: ${seen}`);
     expect(sh(AP, 'uci -q get flux.mesh.profile_rev'), 'R2 stored the empty profile revision').toBe(
@@ -77,13 +111,20 @@ test('@mutate @meshempty ME1 deleting the Gateway networks one by one: the Adopt
   } finally {
     // 3. Put R1 back (its own start bytes) and sync R2 through the UI to its start state.
     if (raw(GW) !== r1) shIn(GW, 'cat > /etc/config/wireless; wifi reload', r1);
-    expect(await waitFor(() => onAir(GW).includes(n24) && onAir(GW).includes(n5), 120_000, 3000), 'R1 back on air').toBe(true);
+    expect(
+      await waitFor(() => onAir(GW).includes(n24) && onAir(GW).includes(n5), 120_000, 3000),
+      'R1 back on air'
+    ).toBe(true);
     if (raw(AP) !== r2) {
       await page.reload();
       await syncR2(page);
     }
     expect(await waitFor(() => raw(AP) === r2, 180_000, 5000), 'R2 wireless byte-exact to the start').toBe(true);
-    expect(await waitFor(() => onAir(AP).includes(n24) && onAir(AP).includes(n5), 120_000, 3000), 'R2 broadcasts both again').toBe(true);
+    expect(
+      await waitFor(() => onAir(AP).includes(n24) && onAir(AP).includes(n5), 120_000, 3000),
+      'R2 broadcasts both again'
+    ).toBe(true);
+    proofBoth('ME1', 'put back: the access point broadcasts both again');
     console.log(`ME1 end: R1 ${onAir(GW).join(', ')} / R2 ${onAir(AP).join(', ')}`);
   }
 });

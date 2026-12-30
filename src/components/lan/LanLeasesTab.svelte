@@ -4,7 +4,7 @@
   import { go, session } from '../../lib/stores';
   import type { ActiveLease } from '../../lib/lan';
   import { reserveIp } from '../../lib/devices';
-  import { toast } from '../../lib/toast';
+  import { failText, toast } from '../../lib/toast';
   import { filterLeases, leaseExpiresText } from '../../lib/lanView';
   import { meshMembership, staticLeasePlace } from '../../lib/meshMembership';
   import StaticOnGateway from '../StaticOnGateway.svelte';
@@ -26,8 +26,8 @@
       await reserveIp(l.mac, l.ip, l.hostname || l.mac, null);
       toast(tr('lan.fixedIpSaved', 'Fixed IP {ip} saved', { ip: l.ip }));
       await onReload();
-    } catch {
-      toast(tr('lan.couldNotSaveFixedIp', 'Could not save fixed IP'), 'error');
+    } catch (e) {
+      toast(failText(tr('lan.couldNotSaveFixedIp', 'Could not save fixed IP'), e), 'error');
     } finally {
       busy = false;
     }

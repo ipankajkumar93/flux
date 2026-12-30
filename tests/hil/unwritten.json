@@ -1,0 +1,129 @@
+{
+ "OV-03": {
+  "100 Mbit and 2.5 Gbit links": "needs a 2.5 Gbit device and one that only does 100 Mbit"
+ },
+ "OV-04": {
+  "swconfig router": "needs a router with a swconfig switch",
+  "one-port router": "needs a router with one port",
+  "SFP port or no WAN port": "needs a router with an SFP port or without a WAN port"
+ },
+ "DEV-12": {
+  "a sleeping computer starts": "needs a second computer that can sleep and start by network"
+ },
+ "WIFI-09": {
+  "6 GHz: hostapd runs SAE or OWE with protected frames required": "needs a router with a 6 GHz radio",
+  "a Wi-Fi 6E client joins on 6 GHz": "needs a router with a 6 GHz radio and a Wi-Fi 6E device"
+ },
+ "WIFI-14": {
+  "an old client that never knew fast roaming joins (real device)": "needs an old device (person); a client that does not offer it is tested"
+ },
+ "WIFI-21": {
+  "an Android phone and an iPhone join by scanning": "needs both phones (person); the code itself is read back by a program"
+ },
+ "IOT-02": {
+  "a real Chromecast, AirPlay device or printer in the IoT network": "needs such a device"
+ },
+ "IOT-04": {
+  "a real old 2.4 GHz device joins at the first try": "needs an old 2.4 GHz device"
+ },
+ "MESH-01": {
+  "a phone keeps a video call while walking": "needs a phone and a person who walks; a long connection during the move is tested"
+ },
+ "MESH-02": {
+  "an old phone or smart plug stays joined (real device)": "needs an old device (person); a client without 802.11k, v and r is tested"
+ },
+ "MESH-07": {
+  "both are listed with their kind": "needs a third router (one Adopted and one Monitored AP at once)"
+ },
+ "BHL-03": {
+  "the page shows two hops": "needs a third router",
+  "the access point in the middle carries the last one, a speed test passes": "needs a third router",
+  "the best parent is chosen": "needs a third router",
+  "a third hop is refused": "needs a third router (better a fourth)"
+ },
+ "BHL-04": {
+  "the parent is switched off: another parent within 2 minutes": "needs a third router",
+  "clients are online again without help": "needs a third router",
+  "the page tells what happened": "needs a third router"
+ },
+ "WAN-12": {
+  "a real DS-Lite or MAP-E line carries IPv4": "needs an internet line of that type"
+ },
+ "DDNS-01": {
+  "with a real account the name resolves to the new address": "needs an account at a provider and a public address"
+ },
+ "DNS-06": {
+  "a phone with private DNS passes it too": "needs a phone (person)"
+ },
+ "SEG-08": {
+  "swconfig: the segment is in switch_vlan sections with the CPU port tagged": "needs a router with a swconfig switch",
+  "devices get the segment's address and rules as on DSA": "needs a router with a swconfig switch"
+ },
+ "PROT-02": {
+  "the page says that the list is too big for this router": "needs a router with 128 MB of memory; both routers have 512 MB",
+  "no out-of-memory line in the log": "needs a router with 128 MB of memory; both routers have 512 MB",
+  "DNS and the internet keep working while the list loads": "needs a router with 128 MB of memory; both routers have 512 MB"
+ },
+ "FW-05": {
+  "the line runs at full speed at low CPU load": "needs a wired internet line of about 1 Gbit/s; the line here is Wi-Fi, which hardware offloading cannot take"
+ },
+ "VPN-01": {
+  "a real phone over mobile data": "needs a phone with mobile data and a public address in front of R1 (R1 is behind another router)"
+ },
+ "TS-01": {
+  "signed in: the page shows its address and network": "needs a Tailscale account (sign-in in a browser, a second device in the same network); without a sign-in the page does not even show these options",
+  "the offered LAN is in the list of the service": "needs a Tailscale account (sign-in in a browser, a second device in the same network); without a sign-in the page does not even show these options",
+  "a device outside reaches a LAN device": "needs a Tailscale account (sign-in in a browser, a second device in the same network); without a sign-in the page does not even show these options",
+  "a value that is no network is refused": "needs a Tailscale account (sign-in in a browser, a second device in the same network); without a sign-in the page does not even show these options"
+ },
+ "TS-02": {
+  "with the WireGuard server: both ranges are in the routes and do not clash": "needs a Tailscale account (sign-in in a browser, a second device in the same network); without a sign-in the page does not even show these options",
+  "as exit node the LAN keeps the internet": "needs a Tailscale account (sign-in in a browser, a second device in the same network); without a sign-in the page does not even show these options"
+ },
+ "TS-03": {
+  "after a restart it is signed in again": "needs a Tailscale account (sign-in in a browser, a second device in the same network); without a sign-in the page does not even show these options",
+  "after a firmware upgrade too": "needs a Tailscale account (sign-in in a browser, a second device in the same network); without a sign-in the page does not even show these options",
+  "Disconnect stays off after a restart": "needs a Tailscale account (sign-in in a browser, a second device in the same network); without a sign-in the page does not even show these options",
+  "removed: no interface, zone or rule is left": "needs a Tailscale account (sign-in in a browser, a second device in the same network); without a sign-in the page does not even show these options"
+ },
+ "USB-01": {
+  "Windows, macOS, a phone and a TV": "needs those devices. The file is read and written with smbclient (SMB 3) and the media server is asked as a TV does"
+ },
+ "USB-02": {
+  "an unknown file system says so": "needs a real USB drive: only a /dev/sdX that is not mounted shows what the page makes of it; a loop device does not take that way (finding 49)"
+ },
+ "CFG-03": {
+  "a finding can be ignored": "not a matter of the lab: Flux has no function to ignore a finding (finding 14). Write the test when it is built",
+  "it does not come back after a new scan": "not a matter of the lab: Flux has no function to ignore a finding (finding 14). Write the test when it is built",
+  "it is still listed as ignored": "not a matter of the lab: Flux has no function to ignore a finding (finding 14). Write the test when it is built",
+  "another browser sees the same": "not a matter of the lab: Flux has no function to ignore a finding (finding 14). Write the test when it is built",
+  "the ignored one is not in Fix All": "not a matter of the lab: Flux has no function to ignore a finding (finding 14). Write the test when it is built"
+ },
+ "ADM-07": {
+  "the choice by time does so": "Flux has no switch for the lights by time (looked in Administration, LED Config, system.ts); the row speaks of a function that does not exist. Drop the case or build it"
+ },
+ "ADM-08": {
+  "no restart while a firmware is being written": "needs a real flash in the very minute of the scheduled restart; if the restart comes through, the router needs a person to revive it"
+ },
+ "ALR-01": {
+  "a real phone": "needs a phone with the ntfy or Telegram app and a real account; no test may send to a real service"
+ },
+ "HIST-04": {
+  "an entry still opens after a firmware upgrade": "needs a real firmware upgrade; look at Change History once in the round that flashes a router (agent B's upgrade rows)"
+ },
+ "LIFE-02": {
+  "the installed size is not larger than documented": "no size is documented anywhere in the README or docs, and no router with 8 MB of free flash is here",
+  "Flux runs with 128 MB of memory without an out-of-memory kill": "no router with 128 MB",
+  "the pages open in usable time on a slowed browser and router": "no slow router; a slowed browser alone would not prove it"
+ },
+ "LIFE-03": {
+  "Flux on 24.10 says that this version is not supported": "no 24.10 system: both routers run 25.12.7 and must not be downgraded; needs a virtual machine. The text exists only in the update check (finding 21)",
+  "the package does not install where apk is missing": "as above, needs a 24.10 system",
+  "nothing is written": "as above, needs a 24.10 system"
+ },
+ "LIFE-07": {
+  "every page opens without errors on the other model": "only one model is here; needs ath79, ipq40xx, x86 or a Raspberry Pi. Run @s0, @s0w, @ov there with HIL_GW",
+  "ports, radios and LEDs are the ones the model has": "as above",
+  "LAN and Wi-Fi changes work there": "as above"
+ }
+}

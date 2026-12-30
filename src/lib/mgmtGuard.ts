@@ -121,7 +121,13 @@ export function assessWirelessRisk(params: {
 
 /** Probe currently associated stations per wifi interface (best-effort read-only). */
 export async function getAssociatedCountsByIfname(): Promise<Record<string, number>> {
-  const counts: Record<string, number> = {};
+  const macs = await getAssociatedMacsByIfname();
+  return Object.fromEntries(Object.entries(macs).map(([ifname, list]) => [ifname, list.length]));
+}
+
+/** The connected stations (upper-case MACs) per Wi-Fi interface; an interface that does not answer is left out. */
+export async function getAssociatedMacsByIfname(): Promise<Record<string, string[]>> {
+  const macs: Record<string, string[]> = {};
   try {
     const ws = await wirelessStatus();
     const ifnames: string[] = [];
@@ -135,10 +141,10 @@ export async function getAssociatedCountsByIfname(): Promise<Record<string, numb
       ifnames.map(async (ifname) => {
         try {
           const res = await call<{ clients?: Record<string, unknown> }>(`hostapd.${ifname}`, 'get_clients', {}, { retries: 0 });
-          counts[ifname] = Object.keys(res?.clients ?? {}).length;
+          macs[ifname] = Object.keys(res?.clients ?? {}).map((m) => m.toUpperCase());
         } catch { /* ignore */ }
       })
     );
   } catch { /* ignore */ }
-  return counts;
+  return macs;
 }

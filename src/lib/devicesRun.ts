@@ -94,8 +94,8 @@ export async function renameDeviceAt(
   if (!client) return false;
   start();
   try {
-    await deps.renameDevice(r.mac, name, r.reserveId, client);
-    deps.toast('Device renamed');
+    const note = await deps.renameDevice(r.mac, name, r.reserveId, client);
+    deps.toast(note ? `Device renamed. ${note}` : 'Device renamed');
     return true;
   } catch (e) {
     deps.toast(failText('Could not rename the device', e), 'error');

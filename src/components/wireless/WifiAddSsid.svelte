@@ -2,20 +2,23 @@
   import { tr } from '../../lib/i18n';
   // Wireless band → "+ Add SSID" dialog. Applied under the page's rollback confirm (`onApplied`).
   import Modal from '../Modal.svelte';
+  import Notice from '../Notice.svelte';
   import PasswordInput from '../PasswordInput.svelte';
   import { toast } from '../../lib/toast';
   import { isSsidValid } from '../../lib/validate';
-  import { addSsidToRadio, bandEncOptions, keyProblem, type WifiRadio } from '../../lib/wireless';
-  import { defaultNewEnc } from '../../lib/wirelessView';
+  import { addSsidToRadio, apLimitProblem, bandEncOptions, keyProblem, type WifiRadio } from '../../lib/wireless';
+  import { defaultNewEnc, otherPasswordWarning } from '../../lib/wirelessView';
 
   interface Props {
     radio: WifiRadio;
+    /** Every band, to compare the password of the same name. */
+    radios: WifiRadio[];
     busy: boolean;
     /** Re-read selecting the new SSID, check the band broadcasts, start the rollback confirm. */
     onApplied: (name: string, radio: WifiRadio) => Promise<void>;
   }
 
-  let { radio, busy = $bindable(), onApplied }: Props = $props();
+  let { radio, radios, busy = $bindable(), onApplied }: Props = $props();
 
   let open = $state(false);
   let newSsid = $state('');
@@ -23,7 +26,13 @@
   let newKey = $state('');
   let newIso = $state(false);
 
-  const addInvalid = $derived(!isSsidValid(newSsid.trim()) || Boolean(keyProblem(newEnc, newKey, radio.band)));
+  const full = $derived(apLimitProblem(radio, 1));
+  const addInvalid = $derived(
+    Boolean(full) || !isSsidValid(newSsid.trim()) || Boolean(keyProblem(newEnc, newKey, radio.band))
+  );
+  const otherPassword = $derived(
+    addInvalid ? '' : otherPasswordWarning(radios, radio.id, { ssid: newSsid.trim(), encryption: newEnc, key: newKey })
+  );
   const addEncs = $derived(bandEncOptions(radio.band));
 
   export function show() {
@@ -63,6 +72,7 @@
   onConfirm={createSsid}
   onCancel={() => (open = false)}
 >
+  {#if full}<Notice role="note">{full}</Notice>{/if}
   <div class="u-grid u-gap-10 u-mb-10">
     <div>
       <label class="hint" for="ns-ssid">{tr('extend.hiddenNamePh', 'Network name (SSID)')}</label><input
@@ -98,4 +108,5 @@
       {tr('wifiAddSsid.isolateDevicesFromEachOther', 'Isolate devices from each other')}
     </label>
   </div>
+  {#if otherPassword}<Notice role="note">{otherPassword}</Notice>{/if}
 </Modal>

@@ -145,8 +145,15 @@
             aria-label={tr('alerts.quietFrom', 'Quiet from')}
             disabled={busy}
           />
-          <span class="al-to">{tr('alerts.to', 'to')}</span>
-          <input type="time" bind:value={s.quietTo} aria-label={tr('alerts.quietTo', 'Quiet until')} disabled={busy} />
+          <span class="time-to">
+            <span class="hint">{tr('alerts.to', 'to')}</span>
+            <input
+              type="time"
+              bind:value={s.quietTo}
+              aria-label={tr('alerts.quietTo', 'Quiet until')}
+              disabled={busy}
+            />
+          </span>
         </div>
         {#if errs.quiet}<p class="al-err" role="alert">{errs.quiet}</p>{/if}
       </div>
@@ -163,19 +170,9 @@
 <style>
   .al-times {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 10px;
-  }
-  /* Both times share one line down to 320 px instead of wrapping and leaving "to" behind. */
-  .al-times input {
-    flex: 1 1 0;
-    min-width: 0;
-    max-width: 140px;
-  }
-  .al-to {
-    flex: 0 0 auto;
-    color: var(--muted);
-    font-size: 13px;
   }
   .al-err {
     margin: 6px 0 0;

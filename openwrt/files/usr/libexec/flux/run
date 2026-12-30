@@ -31,10 +31,41 @@ host() {
 tool=$1
 shift
 
+# The user asked for this package by name: it stands in apk's list, also as "name=1.0", "name~1" or "name@feed".
+WORLD=/etc/apk/world
+wanted() {
+	while read -r w || [ -n "$w" ]; do
+		case "$w" in
+		"$1" | "$1"[=\<\>~@]*) return 0 ;;
+		esac
+	done 2>/dev/null <"$WORLD"
+	return 1
+}
+
+# HW-78: apk writes the name into its list before it fetches anything and leaves it there when that fails; every later
+# package job then tries it again and can fail because of it. Take out exactly that name, only if this run put it there.
+# In the background, deaf to a closed pipe: rpcd ends this script when it runs too long, apk must not stop halfway.
+install() {
+	(
+		trap '' PIPE HUP
+		apk add "$1"
+		rc=$?
+		[ "$rc" -eq 0 ] || ! wanted "$1" || apk info -e "$1" >/dev/null 2>&1 || apk del "$1" >/dev/null 2>&1
+		exit "$rc"
+	) &
+	wait $!
+	exit $?
+}
+
+new=
 case "$tool" in
 apk)
 	case "$#:$1" in
-	2:add | 2:del | 2:search) pkg "$2" ;;
+	2:add)
+		pkg "$2"
+		wanted "$2" || new=$2
+		;;
+	2:del | 2:search) pkg "$2" ;;
 	3:add)
 		[ "$2" = --upgrade ] || refuse
 		pkg "$3"
@@ -96,4 +127,5 @@ command -v "$tool" >/dev/null 2>&1 || {
 	echo "$tool: not found" >&2
 	exit 127
 }
+[ -z "$new" ] || install "$new"
 exec "$tool" "$@"

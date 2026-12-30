@@ -3,10 +3,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { FwRule, FwZone } from '../src/lib/firewall';
+import { zoneLockout } from '../src/lib/firewallLockout';
 import {
   draftFromRule,
   movedRuleIds,
   newRuleDraft,
+  removeForwardMessage,
   removeRuleMessage,
   ruleDraftProblem,
   ruleSourceText,
@@ -22,6 +24,7 @@ import {
   toggleRuleRun,
   type FirewallDeps
 } from '../src/lib/firewallRun';
+import { createMockRouter } from './helpers/mockRouter';
 
 const zone = (name: string, networks: string[]): FwZone => ({
   id: name,
@@ -56,6 +59,7 @@ function fake(over: Partial<Record<keyof FirewallDeps, unknown>> = {}) {
     async (...a: unknown[]) =>
       void calls.push(`${n}:${JSON.stringify(a)}`);
   const deps = {
+    zoneLockout: async () => null,
     saveZone: rec('zone'),
     saveDefaults: rec('defaults'),
     addForwarding: rec('addfwd'),
@@ -193,4 +197,63 @@ test('display helpers', () => {
   assert.equal(ruleSourceText(rule('a', { srcIp: '10.0.0.1', srcPort: '1024' })), 'from 10.0.0.1 :1024');
   assert.match(removeRuleMessage(rule('a')), /allowed will fall back/);
   assert.match(removeRuleMessage(rule('a', { target: 'DROP', name: '' })), /^Delete "Unnamed"\? Traffic it blocked/);
+});
+
+test('HW-110: a zone policy that shuts this browser out is refused before anything is written', async () => {
+  const f = fake({ zoneLockout: async () => 'Not applied: you are connected through "lan".' });
+  assert.equal(await applyZoneRun({ ...zone('lan', ['lan']), input: 'REJECT' }, () => {}, async () => {}, f.deps), false);
+  assert.deepEqual(f.calls, [], 'nothing written, no countdown');
+  assert.match(f.toasts[0]!, /Not applied/);
+  assert.match(removeForwardMessage({ id: 'f', src: 'lan', dest: 'wan' }), /"lan".*"wan".*lose the internet/);
+});
+
+test('HW-110: which zone and which rules count', async () => {
+  const rules = {
+    page: { '.type': 'rule', src: 'lan', proto: 'tcp', dest_port: '22 443', target: 'ACCEPT' }
+  };
+  const router = (more: Record<string, unknown> = {}) =>
+    createMockRouter({
+      uci: {
+        network: {
+          lan: { '.type': 'interface', proto: 'static', ipaddr: '192.168.1.1', netmask: '255.255.255.0' },
+          guest: { '.type': 'interface', proto: 'static', ipaddr: '192.168.9.1', netmask: '255.255.255.0' }
+        },
+        firewall: {
+          lan: { '.type': 'zone', name: 'lan', network: ['lan'], input: 'ACCEPT' },
+          guest: { '.type': 'zone', name: 'guest', network: ['guest'], input: 'ACCEPT' },
+          ...more
+        }
+      },
+      handlers: {
+        'network.interface.dump': () => ({
+          interface: [
+            { interface: 'lan', up: true, 'ipv4-address': [{ address: '192.168.1.1', mask: 24 }] },
+            { interface: 'guest', up: true, 'ipv4-address': [{ address: '192.168.9.1', mask: 24 }] }
+          ]
+        })
+      }
+    });
+  const ask = async (name: string, more?: Record<string, unknown>, hostname = '192.168.1.1', input = 'REJECT') => {
+    const r = router(more);
+    try {
+      return await zoneLockout({ ...zone(name, [name]), input } as FwZone, undefined, {
+        hostname,
+        port: '',
+        protocol: 'https:'
+      });
+    } finally {
+      r.restore();
+    }
+  };
+  assert.match((await ask('lan')) ?? '', /connected through "lan".*TCP port 443/);
+  assert.match((await ask('lan', {}, '192.168.1.1', 'DROP')) ?? '', /Not applied/);
+  assert.equal(await ask('lan', {}, '192.168.1.1', 'ACCEPT'), null);
+  assert.equal(await ask('guest'), null, 'another network may be closed');
+  assert.match((await ask('lan', {}, 'router.lan')) ?? '', /Not applied/, 'opened by name');
+  assert.equal(await ask('guest', {}, 'router.lan'), null);
+  assert.equal(await ask('lan', rules), null, 'a rule lets the page through');
+  for (const bad of [{ enabled: '0' }, { src_ip: '192.168.1.9' }, { dest_port: '22' }, { proto: 'udp' }, { family: 'ipv6' }, { dest: 'wan' }])
+    assert.match((await ask('lan', { page: { ...rules.page, ...bad } })) ?? '', /Not applied/, JSON.stringify(bad));
+  const blocked = { no: { '.type': 'rule', src: 'lan', proto: 'tcp', target: 'DROP' }, ...rules };
+  assert.match((await ask('lan', blocked)) ?? '', /Not applied/, 'an earlier rule blocks it');
 });

@@ -15,6 +15,8 @@ import {
   uplinkWarning
 } from '../src/lib/wirelessView';
 import { autoSyncGatewayMesh, verifyBroadcast, wirelessPreflight } from '../src/lib/wirelessRun';
+import { addSharedSsidAcrossRadios, apLimitProblem, liveChannelNote } from '../src/lib/wireless';
+import { countryChannelWarnings, otherPasswordWarning, ssidChangeWarnings } from '../src/lib/wirelessView';
 
 const KEY = 'Str0ng!Passw0rd#';
 
@@ -148,35 +150,35 @@ test('defaultNewEnc and isManagedByGateway', () => {
 test('wirelessPreflight: invalid input stops before any router read; warnings for a LAN SSID being disabled', async () => {
   let reads = 0;
   const deps = {
-    getAssociatedCountsByIfname: async () => {
+    getAssociatedMacsByIfname: async () => {
       reads++;
-      return { 'phy0-ap0': 2 };
+      return { 'phy0-ap0': ['02:00:00:00:00:01', '02:00:00:00:00:02'] };
     },
     getExternalConflictWarning: async () => {
       reads++;
       return null;
     }
   };
-  const bad = await wirelessPreflight(radio({ txpower: '99' }), undefined, false, deps);
+  const bad = await wirelessPreflight(radio({ txpower: '99' }), undefined, false, [], deps);
   assert.match(bad.error, /Transmit power/);
   assert.equal(reads, 0);
 
-  const ok = await wirelessPreflight(radio(), radio(), false, deps);
+  const ok = await wirelessPreflight(radio(), radio(), false, [], deps);
   assert.deepEqual(ok, { error: '', warnings: [] });
 
-  const off = await wirelessPreflight(radio({ ssids: [ssid({ disabled: true })] }), radio(), false, deps);
+  const off = await wirelessPreflight(radio({ ssids: [ssid({ disabled: true })] }), radio(), false, [], deps);
   assert.equal(off.warnings.length, 1);
   assert.match(off.warnings[0]!, /Disabling LAN Wi-Fi "Home" \(2 device\(s\) connected\)/);
 
   reads = 0;
-  const skipped = await wirelessPreflight(radio({ ssids: [ssid({ disabled: true })] }), radio(), true, deps);
+  const skipped = await wirelessPreflight(radio({ ssids: [ssid({ disabled: true })] }), radio(), true, [], deps);
   assert.deepEqual(skipped, { error: '', warnings: [] });
   assert.equal(reads, 0, 'the unsaved-changes Save path skips the prompt');
 });
 
 test('wirelessPreflight adds a foreign pending-edit warning', async () => {
-  const res = await wirelessPreflight(radio(), radio(), false, {
-    getAssociatedCountsByIfname: async () => ({}),
+  const res = await wirelessPreflight(radio(), radio(), false, [], {
+    getAssociatedMacsByIfname: async () => ({}),
     getExternalConflictWarning: async () => 'LuCI has pending wireless changes'
   });
   assert.deepEqual(res.warnings, ['LuCI has pending wireless changes']);
@@ -216,4 +218,82 @@ test('autoSyncGatewayMesh: silent with no Adopted APs or without flux-mesh; repo
     full.sort(),
     ['error:Adopted AP 10.0.0.2: 5 GHz not broadcasting', 'success:Main Wi-Fi synced to 1 Adopted AP.'].sort()
   );
+});
+
+// HW-92 (WIFI-04): nothing said that the same name had another password on the other band.
+test('otherPasswordWarning: names the bands where the same Wi-Fi has another password', () => {
+  const here = radio();
+  const five = (over: Partial<WifiSsid>) =>
+    radio({ id: 'radio1', band: '5', bandLabel: '5 GHz', ssids: [ssid({ ifaceId: 'five', ifname: 'phy1-ap0', ...over })] });
+  assert.equal(otherPasswordWarning([here, five({})], 'radio0', ssid()), '', 'same password');
+  assert.match(otherPasswordWarning([here, five({ key: 'other-Passw0rd!' })], 'radio0', ssid()), /another password on 5 GHz/);
+  assert.match(otherPasswordWarning([here, five({ encryption: 'none' })], 'radio0', ssid()), /5 GHz/, 'open there');
+  assert.equal(otherPasswordWarning([here, five({ ssid: 'Else', key: 'x' })], 'radio0', ssid()), '', 'another name');
+  assert.equal(
+    otherPasswordWarning([here, five({ encryption: 'owe', key: '' })], 'radio0', ssid({ encryption: 'none' })),
+    '',
+    'open and enhanced open have no password'
+  );
+  assert.equal(otherPasswordWarning([here, five({ ssid: '' })], 'radio0', ssid({ ssid: '', key: 'x' })), '');
+});
+
+// HW-93 (WIFI-11, WIFI-15): connected devices were cut off without a word.
+test('ssidChangeWarnings: joining again, and connected devices missing from the allow list', () => {
+  const macs = { 'phy0-ap0': ['AA:00:00:00:00:01', 'AA:00:00:00:00:02'] };
+  const warn = (over: Partial<WifiSsid>, was: Partial<WifiSsid> = {}, m: Record<string, string[]> = macs) =>
+    ssidChangeWarnings(radio({ ssids: [ssid(over)] }), radio({ ssids: [ssid(was)] }), [], m);
+  assert.deepEqual(warn({}), [], 'nothing changed');
+  assert.match(warn({ ssid: 'New' })[0]!, /"Home" must join again.*now: 2/);
+  assert.match(warn({ key: 'Other-Passw0rd!' })[0]!, /must join again/);
+  assert.deepEqual(warn({ ssid: 'New' }, {}, {}), [], 'nobody connected');
+  assert.deepEqual(warn({ ssid: 'New', disabled: true }), [], 'turned off: the other check says so');
+  assert.match(warn({ macfilter: 'allow', maclist: ['aa:00:00:00:00:01'] })[0]!, /not on the allow list of "Home": 1/);
+  assert.deepEqual(warn({ macfilter: 'allow', maclist: macs['phy0-ap0'] }), [], 'everybody is listed');
+  assert.deepEqual(warn({ macfilter: 'deny', maclist: ['AA:00:00:00:00:01'] }), [], 'a block is meant to cut off');
+  const same = { macfilter: 'allow' as const, maclist: ['AA:00:00:00:00:01'] };
+  assert.deepEqual(warn({ ...same, hidden: true }, same), [], 'the list did not change');
+  assert.deepEqual(ssidChangeWarnings(radio({ disabled: true, ssids: [ssid({ ssid: 'New' })] }), radio(), [], macs), []);
+});
+
+// HW-95 (WIFI-07): a new country can forbid the set channel; that band then stays off.
+test('countryChannelWarnings: fixed channels that a new country may forbid, on every band', () => {
+  const five = radio({ id: 'radio1', band: '5', bandLabel: '5 GHz', channel: '149' });
+  const all = (over: Partial<WifiRadio>, others = [five]) => countryChannelWarnings(radio(over), radio(), others);
+  assert.deepEqual(all({ channel: '13' }), [], 'same country');
+  assert.equal(all({ channel: '13', country: 'DE' }).length, 2);
+  assert.match(all({ channel: '13', country: 'DE' })[0]!, /2\.4 GHz is set to channel 13.*in DE/);
+  assert.match(all({ channel: '6', country: 'DE' })[0]!, /5 GHz is set to channel 149/);
+  assert.deepEqual(all({ channel: '6', country: 'DE' }, []), [], 'channels 1 to 11 work everywhere');
+  assert.deepEqual(all({ channel: 'auto', country: 'DE' }, [radio({ ...five, channel: 'auto' })]), []);
+  assert.deepEqual(all({ channel: '6', country: '' }), []);
+});
+
+// HW-95 (WIFI-06, WIFI-20): the page showed only the set channel.
+test('liveChannelNote: the channel that runs, and why it is another one', () => {
+  const note = (over: Partial<WifiRadio>) => liveChannelNote(radio({ savedChannel: '36', activeChannel: 36, ...over }));
+  const legal = ['36', '44', '149'].map((channel) => ({ channel, mhz: null }));
+  assert.equal(note({}), '');
+  assert.match(note({ activeChannel: 44 }), /channel 44, not 36.*radar/);
+  assert.match(note({ activeChannel: 149, uplinks: ['Upstairs'] }), /channel 149: the Wi-Fi uplink "Upstairs"/);
+  assert.equal(note({ uplinks: ['Upstairs'] }), '', 'both on the set channel');
+  assert.equal(note({ savedChannel: 'auto' }), 'Running on channel 36.');
+  assert.match(note({ savedChannel: '13', activeChannel: 0, legalChannels: legal }), /Channel 13 is not allowed/);
+  assert.equal(note({ activeChannel: 0 }), '', 'still starting');
+  assert.equal(note({ activeChannel: 44, disabled: true }), '');
+});
+
+// HW-94 (WIFI-16): one network too many was written, and the radio then ran without some of them.
+test('the number of networks a radio can run: refused with the number, before anything is written', async () => {
+  const two = radio({ apLimit: 2, ssids: [ssid(), ssid({ ifaceId: 'b', ssid: 'Guest' })] });
+  assert.match(apLimitProblem(two, 1), /2\.4 GHz can run 2 Wi-Fi networks/);
+  assert.equal(apLimitProblem(two), '');
+  assert.equal(apLimitProblem(radio(), 99), '', 'the router does not say');
+  const off = radio({ apLimit: 1, ssids: [ssid(), ssid({ ifaceId: 'b', ssid: 'Guest', disabled: true })] });
+  assert.equal(apLimitProblem(off), '', 'networks that are off do not count');
+  const deps = { getAssociatedMacsByIfname: async () => ({}), getExternalConflictWarning: async () => null };
+  const on = { ...off, ssids: off.ssids.map((s) => ({ ...s, disabled: false })) };
+  assert.match((await wirelessPreflight(on, off, false, [], deps)).error, /can run 1 Wi-Fi/);
+  const over = { ...on, apLimit: 1 };
+  assert.equal((await wirelessPreflight(over, over, false, [], deps)).error, '', 'an old excess does not block other changes');
+  await assert.rejects(addSharedSsidAcrossRadios([two], 'New', 'psk2', KEY), /can run 2 Wi-Fi/);
 });

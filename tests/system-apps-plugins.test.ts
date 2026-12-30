@@ -81,7 +81,7 @@ test('system.ts handles hostname/timezone/NTP, SSH, uhttpd HTTPS/default-page, L
   try {
     const sys = await loadSystem();
     assert.equal(sys.hostname, 'flux-rt');
-    await saveSystem({ ...sys, hostname: 'my-router' });
+    await saveSystem({ ...sys, hostname: 'my-router' }, sys);
     assert.equal(router.uci.system['@system[0]'].hostname, 'my-router');
 
     const tzs = await loadTimezones();

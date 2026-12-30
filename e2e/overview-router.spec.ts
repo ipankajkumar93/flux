@@ -29,3 +29,32 @@ test('Health card: no label is cut off', async ({ page }) => {
   );
   expect(cut).toEqual([]);
 });
+
+test('Topology: an access point that is off is named, without a flow and without a device count', async ({ page }) => {
+  await signIn(page, '?apoff=1#overview');
+  const topo = page.locator('svg.topo');
+  const hub = topo.getByRole('button', { name: /^Beacons — / });
+  await expect(hub).toContainText('1 offline', { timeout: 20_000 });
+  await hub.click();
+  const off = topo.getByRole('button', { name: /AP\) — Offline$/ });
+  await expect(off).toHaveCount(1);
+  await expect(off).toContainText('Offline');
+  await expect(off.locator('.beacon-cnt')).toHaveCount(0);
+  await expect(topo.getByRole('button', { name: /AP\) — \d+ devices$/ }).first()).toBeVisible();
+  if (process.env.SHOT_DIR)
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
+      await topo.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(800);
+      await page
+        .locator('.mapwrap')
+        .screenshot({ path: `${process.env.SHOT_DIR}/topo-${test.info().project.name}-${theme}.png` });
+    }
+});
+
+test('Topology: with every access point on, nothing says offline', async ({ page }) => {
+  await signIn(page, '#overview');
+  const hub = page.locator('svg.topo').getByRole('button', { name: /^Beacons — / });
+  await expect(hub).toBeVisible({ timeout: 20_000 });
+  await expect(hub).not.toContainText('offline');
+});

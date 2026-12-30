@@ -54,6 +54,10 @@
   let expandedBand: Band | 'beacons' | null = $state(null);
 
   const topoHubs = $derived(topologyHubs(clients, fleetBeacons.length, bandName, bandStroke));
+  const offline = tr('common.offline', 'Offline');
+  const away = $derived(fleetBeacons.filter((b) => !b.reachable).length);
+  /** Said at the hub too, so it is seen without opening it. */
+  const awayText = $derived(away ? ` · ${tr('overviewTopology.nOffline', '{n} offline', { n: away })}` : '');
   // A hub that disappeared (its last device left, or the fleet emptied) collapses.
   $effect(() => {
     if (expandedBand && !topoHubs.some((h) => h.key === expandedBand)) expandedBand = null;
@@ -143,12 +147,14 @@
           <path
             class="link"
             d={devPaths[i] ?? ''}
-            stroke={isWifiBackhaul ? 'var(--band-24)' : 'var(--band-wired)'}
+            stroke={!b.reachable ? 'var(--line-strong)' : isWifiBackhaul ? 'var(--band-24)' : 'var(--band-wired)'}
             stroke-width="2.6"
             stroke-dasharray={isWifiBackhaul ? '6 4' : undefined}
             opacity="0.85"
           />
-          <TopoFlow d={devPaths[i] ?? ''} stroke={isWifiBackhaul ? 'var(--band-24)' : 'var(--band-wired)'} />
+          {#if b.reachable}
+            <TopoFlow d={devPaths[i] ?? ''} stroke={isWifiBackhaul ? 'var(--band-24)' : 'var(--band-wired)'} />
+          {/if}
         {/each}
       {:else if expandedBand && expandedHubIdx >= 0}
         {#key expandedBand}
@@ -190,7 +196,7 @@
           class:sel={expandedBand === h.key}
           role="button"
           tabindex="0"
-          aria-label={`${h.label} — ${h.count}`}
+          aria-label={`${h.label} — ${h.count}${h.key === 'beacons' ? awayText : ''}`}
           aria-pressed={expandedBand === h.key}
           onclick={() => toggleBand(h.key)}
           onkeydown={(e) => onKey(e, () => toggleBand(h.key))}
@@ -207,36 +213,40 @@
           >
             {$privacyHidden ? HIDDEN_COUNT : h.count}
           </text>
-          <text class="nlabel" {x} y={Y + 47} text-anchor="middle" font-size="11">{h.label}</text>
+          <text class="nlabel" {x} y={Y + 47} text-anchor="middle" font-size="11"
+            >{h.label}{h.key === 'beacons' ? awayText : ''}</text
+          >
         </g>
       {/each}
       {#if expandedBand === 'beacons'}
         {#each expandedBeacons as b, i (b.ip)}
           {@const dx = devX(i, expandedBeacons.length)}
           {@const dy = devY(i, rowGap)}
-          {@const bColor = b.mode === 'monitor' ? 'var(--warn)' : 'var(--good)'}
+          {@const bColor = !b.reachable ? 'var(--faint)' : b.mode === 'monitor' ? 'var(--warn)' : 'var(--good)'}
           <g
             class="node"
             class:sel={selected === `beacon:${b.ip}`}
             role="button"
             tabindex="0"
-            aria-label={`${b.name} (${b.mode === 'monitor' ? 'Monitored AP' : 'Adopted AP'}) — ${b.clientCount} devices`}
+            aria-label={`${b.name} (${b.mode === 'monitor' ? 'Monitored AP' : 'Adopted AP'}) — ${b.reachable ? `${b.clientCount} devices` : offline}`}
             onclick={() => (selected = `beacon:${b.ip}`)}
             onkeydown={(e) => onKey(e, () => (selected = `beacon:${b.ip}`))}
           >
             <circle class="nbg" cx={dx} cy={dy} r="24" style="stroke:{bColor}" />
             <use href="#d-router" x={dx - 13} y={dy - 13} width="26" height="26" color={bColor} />
-            <circle cx={dx + 18} cy={dy - 17} r="10" fill="var(--accent)" />
-            <text class="beacon-cnt" x={dx + 18} y={dy - 13.5} text-anchor="middle" font-size="10" font-weight="700">
-              {$privacyHidden ? HIDDEN_COUNT : b.clientCount}
-            </text>
+            {#if b.reachable}
+              <circle cx={dx + 18} cy={dy - 17} r="10" fill="var(--accent)" />
+              <text class="beacon-cnt" x={dx + 18} y={dy - 13.5} text-anchor="middle" font-size="10" font-weight="700">
+                {$privacyHidden ? HIDDEN_COUNT : b.clientCount}
+              </text>
+            {/if}
             <text class="nlabel" x={dx} y={dy + 38} text-anchor="middle" font-size="10.5" font-weight="600">
               {nameShown(b.name)}
             </text>
             <text x={dx} y={dy + 51} text-anchor="middle" font-size="9.5" fill="var(--muted)">
               {b.mode === 'monitor'
                 ? tr('overviewTopology.monitored', 'Monitored')
-                : tr('overviewTopology.adopted', 'Adopted')} · {beaconLinkText(b, formatPortSpeed)}
+                : tr('overviewTopology.adopted', 'Adopted')} · {b.reachable ? beaconLinkText(b, formatPortSpeed) : offline}
             </text>
           </g>
         {/each}

@@ -4,6 +4,7 @@
 // Needs R1 = Gateway, R2 = Adopted AP. Run: npm run hil -- --project=desktop --grep @mroam
 import { test, expect, type Page } from '@playwright/test';
 import { AP, GW, sh, shIn, uciChanges, uciGet, waitFor } from './lib/router';
+import { proofBoth } from './lib/proof';
 import { clickIfShown, keepChanges, openRoute, signIn, toasts, useGatewayPassword } from './lib/ui';
 
 const main = (page: Page) => page.locator('.main');
@@ -34,7 +35,13 @@ async function trustAndSyncR2(page: Page) {
   await row.getByRole('button', { name: 'Sync now' }).click();
   expect(await useGatewayPassword(page), 'sign-in form shown').toBe(true);
   await main(page).getByRole('button', { name: 'Sync Wi-Fi' }).click({ timeout: 30_000 });
-  await clickIfShown(page.getByRole('dialog').getByRole('button', { name: /Sync|Continue|Confirm/ }).last(), 5000);
+  await clickIfShown(
+    page
+      .getByRole('dialog')
+      .getByRole('button', { name: /Sync|Continue|Confirm/ })
+      .last(),
+    5000
+  );
   console.log('MR1 R2 confirmed in this tab and synced from Beacons (first change only)');
 }
 
@@ -44,22 +51,41 @@ async function expectBoth(page: Page, what: string, opt: string, want: string, f
   const seen = new Set<string>();
   let synced = false;
   for (const end = Date.now() + 150_000; !synced && Date.now() < end; await page.waitForTimeout(500)) {
-    if (await dlg.isVisible().catch(() => false)) { seen.add('[Keep dialog]'); await keepChanges(page, 120_000); }
+    if (await dlg.isVisible().catch(() => false)) {
+      seen.add('[Keep dialog]');
+      await keepChanges(page, 120_000);
+    }
     for (const t of await toasts(page)) seen.add(t.replace(/\s+/g, ' '));
     synced = [...seen].some((t) => /synced to|Out of sync/i.test(t));
   }
   console.log(`MR1 ${what}: ${[...seen].join(' | ') || 'no toast'}${synced ? '' : ' (NO SYNC TOAST)'}`);
-  if (!firstSync) expect([...seen].some((t) => /synced to 1 Adopted AP/.test(t)), `${what}: the save synced R2 by itself`).toBe(true);
-  expect(await waitFor(() => usteerOpt(GW, opt) === uciWant, 60_000), `${what}: R1 uci ${opt}='${uciWant}' (got ${usteerOpt(GW, opt)})`).toBe(true);
-  expect(await waitFor(() => String(running(GW)[opt]) === want, 60_000), `${what}: R1 running usteer ${opt}`).toBe(true);
+  if (!firstSync)
+    expect(
+      [...seen].some((t) => /synced to 1 Adopted AP/.test(t)),
+      `${what}: the save synced R2 by itself`
+    ).toBe(true);
+  expect(
+    await waitFor(() => usteerOpt(GW, opt) === uciWant, 60_000),
+    `${what}: R1 uci ${opt}='${uciWant}' (got ${usteerOpt(GW, opt)})`
+  ).toBe(true);
+  expect(await waitFor(() => String(running(GW)[opt]) === want, 60_000), `${what}: R1 running usteer ${opt}`).toBe(
+    true
+  );
   expect(uciChanges(GW), 'R1: nothing left staged').toBe('');
   if (firstSync) await trustAndSyncR2(page);
-  expect(await waitFor(() => usteerOpt(AP, opt) === uciWant, 120_000, 5000), `${what}: R2 synced uci ${opt}='${uciWant}' (got ${usteerOpt(AP, opt)})`).toBe(true);
-  expect(await waitFor(() => String(running(AP)[opt]) === want, 60_000), `${what}: R2 running usteer ${opt}`).toBe(true);
+  expect(
+    await waitFor(() => usteerOpt(AP, opt) === uciWant, 120_000, 5000),
+    `${what}: R2 synced uci ${opt}='${uciWant}' (got ${usteerOpt(AP, opt)})`
+  ).toBe(true);
+  expect(await waitFor(() => String(running(AP)[opt]) === want, 60_000), `${what}: R2 running usteer ${opt}`).toBe(
+    true
+  );
   console.log(`MR1 ${what}: ${opt}=${want} on R1 + R2 (uci and running usteer)`);
 }
 
-test('@mutate @mroam MR1 Mesh roaming tuning: presets + Custom reach R1 usteer and sync to the Adopted AP; parents gate; byte-exact after', async ({ page }) => {
+test('@mutate @mroam MR1 Mesh roaming tuning: presets + Custom reach R1 usteer and sync to the Adopted AP; parents gate; byte-exact after', async ({
+  page
+}) => {
   test.setTimeout(1_500_000);
   expect(uciGet(GW, 'flux.mesh.role'), 'R1 is the Gateway').toBe('controller');
   expect(uciGet(AP, 'flux.mesh.role'), 'R2 is in the mesh').toBe('agent');
@@ -68,16 +94,24 @@ test('@mutate @mroam MR1 Mesh roaming tuning: presets + Custom reach R1 usteer a
   const gw0 = snap(GW);
   const ap0 = snap(AP);
   const aggr0 = String(running(GW).aggressiveness);
-  console.log(`MR1 before: R1 running aggressiveness ${aggr0}, signal_diff ${running(GW).signal_diff_threshold}, band_steering_min_snr ${running(GW).band_steering_min_snr}`);
+  console.log(
+    `MR1 before: R1 running aggressiveness ${aggr0}, signal_diff ${running(GW).signal_diff_threshold}, band_steering_min_snr ${running(GW).band_steering_min_snr}`
+  );
 
-  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') console.log(`MR1 console ${m.type()}: ${m.text().slice(0, 200)}`); });
+  page.on('console', (m) => {
+    if (m.type() === 'error' || m.type() === 'warning')
+      console.log(`MR1 console ${m.type()}: ${m.text().slice(0, 200)}`);
+  });
   try {
     await signIn(page, GW);
     await openRoute(page, 'mesh-wi-fi');
     const knob = (k: string) => main(page).locator(`.mx-knob[data-knob="${k}"]`);
     await expect(knob('diff')).toBeVisible({ timeout: 30_000 });
     // The page shows the running firmness (unset = usteer's own default 3, "Firm").
-    await expect(knob('aggr').locator(`button.mx-knob-opt[data-val="${aggr0}"]`), 'shown firmness = running').toHaveAttribute('aria-pressed', 'true');
+    await expect(
+      knob('aggr').locator(`button.mx-knob-opt[data-val="${aggr0}"]`),
+      'shown firmness = running'
+    ).toHaveAttribute('aria-pressed', 'true');
 
     // 1. Seamless roaming: move to a router stronger by 12 dB (preset).
     await expect(main(page).locator('input.mx-roam')).toBeChecked();
@@ -85,7 +119,11 @@ test('@mutate @mroam MR1 Mesh roaming tuning: presets + Custom reach R1 usteer a
     await knob('diff').locator('button[data-val="12"]').click();
     await expectBoth(page, 'diff preset 12 dB', 'signal_diff_threshold', '12', true);
     await openRoute(page, 'mesh-wi-fi');
-    await expect(knob('diff').locator('button[data-val="12"]'), 'the page reads 12 dB back').toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 });
+    await expect(knob('diff').locator('button[data-val="12"]'), 'the page reads 12 dB back').toHaveAttribute(
+      'aria-pressed',
+      'true',
+      { timeout: 30_000 }
+    );
 
     // 2. Band Steering level: Custom -62 dBm (invalid first: refused, nothing written).
     await expect(main(page).locator('input.mx-bandsteer')).toBeChecked();
@@ -98,6 +136,7 @@ test('@mutate @mroam MR1 Mesh roaming tuning: presets + Custom reach R1 usteer a
     await expect(knob('band').locator('.mx-knob-err')).toHaveText('Enter a whole number from -85 to -40 dBm.');
     await page.waitForTimeout(3000);
     expect(sh(GW, 'md5sum /etc/config/usteer'), 'invalid Custom writes nothing').toBe(before);
+    proofBoth('MR1', 'an invalid value is refused, nothing written');
     await num.fill('-62');
     await expect(page.locator('.toast')).toHaveCount(0, { timeout: 60_000 });
     await num.press('Enter');
@@ -115,6 +154,7 @@ test('@mutate @mroam MR1 Mesh roaming tuning: presets + Custom reach R1 usteer a
     await ready(page, knob('aggr').locator('button[data-val="1"]'));
     await knob('aggr').locator('button[data-val="1"]').click();
     await expectBoth(page, 'firmness Ask only', 'aggressiveness', '1');
+    proofBoth('MR1', 'presets and custom values run on both routers');
 
     // 5. Band Steering off: usteer band steering really off (interval 0) on both; its level is greyed out.
     await ready(page, main(page).locator('input.mx-bandsteer'));
@@ -134,22 +174,34 @@ test('@mutate @mroam MR1 Mesh roaming tuning: presets + Custom reach R1 usteer a
     await main(page).locator('input.mx-roam').click({ force: true });
     await expectBoth(page, 'Seamless roaming off', 'signal_diff_threshold', '0');
     await expect(knob('diff').locator('button[data-val="12"]')).toBeDisabled();
+    proofBoth('MR1', 'a switch that is off locks its setting');
     await ready(page, main(page).locator('input.mx-roam'));
     await main(page).locator('input.mx-roam').click({ force: true });
     await expectBoth(page, 'Seamless roaming on', 'signal_diff_threshold', '12');
+    proofBoth('MR1', 'off and on again: the value from before is back');
   } finally {
     // Restore both routers byte-exact (files + running services).
-    for (const [ip, s0] of [[GW, gw0], [AP, ap0]] as const) {
+    for (const [ip, s0] of [
+      [GW, gw0],
+      [AP, ap0]
+    ] as const) {
       const now = snap(ip);
       for (const f of FILES) if (now[f] !== s0[f]) shIn(ip, `cat > /etc/config/${f}`, s0[f]!);
       sh(ip, '/etc/init.d/usteer restart >/dev/null 2>&1; true');
       if (now.wireless !== s0.wireless) sh(ip, 'wifi reload; true', 90_000);
     }
   }
-  for (const [ip, s0, name] of [[GW, gw0, 'R1'], [AP, ap0, 'R2']] as const) {
+  for (const [ip, s0, name] of [
+    [GW, gw0, 'R1'],
+    [AP, ap0, 'R2']
+  ] as const) {
     const now = snap(ip);
     for (const f of FILES) expect(now[f], `${name} ${f} byte-exact`).toBe(s0[f]);
-    expect(await waitFor(() => String(running(ip).aggressiveness) === aggr0, 30_000), `${name} running usteer back`).toBe(true);
+    expect(
+      await waitFor(() => String(running(ip).aggressiveness) === aggr0, 30_000),
+      `${name} running usteer back`
+    ).toBe(true);
     expect(uciChanges(ip)).toBe('');
   }
+  proofBoth('MR1', 'settings as before at the end');
 });

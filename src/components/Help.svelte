@@ -35,6 +35,11 @@
   function hide() {
     open = false;
   }
+  // A tap also sends "mouse over" and "focus" before its click: opening on those made the click close it again (HW-96).
+  const isMouse = (e: PointerEvent) => e.pointerType === 'mouse';
+  function onFocus() {
+    if (btn?.matches(':focus-visible')) show();
+  }
   function toggle(e: MouseEvent) {
     e.stopPropagation();
     if (open) hide();
@@ -43,6 +48,13 @@
   function onDocClick(e: MouseEvent) {
     if (open && btn && !btn.contains(e.target as Node)) open = false;
   }
+  /** Reaching the button with Tab can scroll the page: the text follows then, other scrolling closes it. */
+  function onScroll() {
+    if (!open) return;
+    const r = btn?.getBoundingClientRect();
+    if (r && r.bottom > 0 && r.top < window.innerHeight && btn?.matches(':focus-visible')) reposition();
+    else hide();
+  }
   function onKey(e: KeyboardEvent) {
     if (open && e.key === 'Escape') open = false;
   }
@@ -50,13 +62,13 @@
   if (typeof window !== 'undefined') {
     window.addEventListener('click', onDocClick);
     window.addEventListener('keydown', onKey);
-    window.addEventListener('scroll', hide, true);
+    window.addEventListener('scroll', onScroll, true);
   }
   onDestroy(() => {
     if (typeof window !== 'undefined') {
       window.removeEventListener('click', onDocClick);
       window.removeEventListener('keydown', onKey);
-      window.removeEventListener('scroll', hide, true);
+      window.removeEventListener('scroll', onScroll, true);
     }
   });
 </script>
@@ -67,9 +79,9 @@
   class="help"
   aria-label={tr('help.help', 'Help')}
   aria-expanded={open}
-  onmouseenter={show}
-  onmouseleave={hide}
-  onfocus={show}
+  onpointerenter={(e) => isMouse(e) && show()}
+  onpointerleave={(e) => isMouse(e) && hide()}
+  onfocus={onFocus}
   onblur={hide}
   onclick={toggle}
 >?</button>

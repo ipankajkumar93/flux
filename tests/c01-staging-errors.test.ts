@@ -41,7 +41,7 @@ test('saveDnsCfg stops instead of applying a partial change when a delete really
       saveDnsCfg({
         id: 'cfg01',
         domain: 'lan',
-        rebindProtection: true,
+        rebindProtection: true, rebindDomains: [],
         boguspriv: true,
         authoritative: true,
         logqueries: false,

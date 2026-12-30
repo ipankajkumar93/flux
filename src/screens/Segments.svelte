@@ -188,9 +188,9 @@
     </Notice>
   {/if}
 
-  {#if !snap.segments.length}
-    <SegmentQuickTemplates onPick={openCreate} />
-  {:else}
+  <SegmentQuickTemplates {snap} onPick={openCreate} />
+
+  {#if snap.segments.length}
     <div class="seg-cards seg-gap">
       {#each snap.segments as seg (seg.slug)}
         <SegmentCard

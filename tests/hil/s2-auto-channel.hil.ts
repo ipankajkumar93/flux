@@ -5,6 +5,7 @@
 //  Everything is put back: wireless, flux and crontab byte-exact.
 import { test, expect, type Page } from '@playwright/test';
 import { sh, trySh, uciGet, uciChanges, waitFor, GW, AP } from './lib/router';
+import { proofBoth } from './lib/proof';
 import { signIn, openRoute, keepChanges, toasts, useGatewayPassword } from './lib/ui';
 import { apBssidOf, uplinkOf } from './lib/dut';
 
@@ -90,7 +91,10 @@ test('@mutate @ac1 AC1 Automatic channel: UI to both routers, measuring, suggest
   const uplink = uplinkOf(GW);
   await signIn(page, GW);
   await openRoute(page, 'devices');
-  await main(page).getByRole('button', { name: /^Sign in to / }).first().click();
+  await main(page)
+    .getByRole('button', { name: /^Sign in to / })
+    .first()
+    .click();
   expect(await useGatewayPassword(page), 'sign-in window shown').toBe(true);
   await openRoute(page, 'channel-scanner');
 
@@ -106,6 +110,7 @@ test('@mutate @ac1 AC1 Automatic channel: UI to both routers, measuring, suggest
     expect(uciGet(ip, 'flux.autochan.mode')).toBe('suggest');
     expect(cronLines(ip)).toBe('1');
   }
+  proofBoth('AC1', 'the choice reaches both routers, with one job each');
 
   // 2. The real script, with the real limits, against the radio's own counters.
   for (const ip of [GW, AP]) {
@@ -140,11 +145,13 @@ test('@mutate @ac1 AC1 Automatic channel: UI to both routers, measuring, suggest
     });
   }
   expect(stateOf(GW).radio1!.fixed, 'R1 5 GHz carries the internet').toBe('uplink');
+  proofBoth('AC1', 'the busy share is that of the radio, no scan while it is quiet');
   await main(page).getByRole('button', { name: 'Refresh', exact: true }).first().click();
   await expect(main(page).getByText('Stays: this radio also receives your internet over Wi-Fi')).toBeVisible({
     timeout: 30_000
   });
   await expect(main(page).locator('.ac-router')).toHaveCount(2);
+  proofBoth('AC1', 'the 5 GHz radio with the uplink stays, the page says why');
   await page.screenshot({ path: 'tests/hil/.results/ac1-measured.png' });
 
   // 3. Forced suggestion on R2, then "Switch to N" with Keep.
@@ -171,6 +178,7 @@ test('@mutate @ac1 AC1 Automatic channel: UI to both routers, measuring, suggest
   expect(await waitFor(() => airChannel(AP, 'phy0-ap0') === suggested.better!.ch, 60_000), 'on the air there').toBe(
     true
   );
+  proofBoth('AC1', 'a suggestion is shown and Switch to applies it on the access point');
 
   // 4. Back to channel 1, then the move at a pretended 03:00: once, and not again that night.
   sh(AP, `uci import wireless <<'EOF'\n${before[AP]!.wireless}\nEOF\nuci commit wireless && wifi reload`);
@@ -220,6 +228,7 @@ test('@mutate @ac1 AC1 Automatic channel: UI to both routers, measuring, suggest
   runAt([three + 900, three + 1800], FORCED_STATE);
   expect(exportOf(AP, 'wireless'), 'only one move a night').toBe(afterMove);
   expect(online(AP), 'R2 online').toBe(true);
+  proofBoth('AC1', 'switched automatically: one move in the night, heard by the other router');
 
   // 5. Off: no cron line, nothing kept; both routers as they were.
   await chooseMode(page, 'Off');
@@ -232,4 +241,5 @@ test('@mutate @ac1 AC1 Automatic channel: UI to both routers, measuring, suggest
   expect(exportOf(GW, 'wireless'), 'R1 Wi-Fi untouched').toBe(before[GW]!.wireless);
   expect(uplinkOf(GW).iface).toBe(uplink.iface);
   expect(online(GW), 'R1 online').toBe(true);
+  proofBoth('AC1', 'Off removes the job and what was measured');
 });

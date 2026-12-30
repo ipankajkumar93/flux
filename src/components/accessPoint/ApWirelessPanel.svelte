@@ -6,7 +6,9 @@
   import { AP_SUGGESTED_IP, OPENWRT_LAN_IP } from '../../lib/defaults';
   import type { ScanResult } from '../../lib/repeater';
   import { session } from '../../lib/stores';
+  import { toast } from '../../lib/toast';
   import Icon from '../Icon.svelte';
+  import Notice from '../Notice.svelte';
   import PasswordInput from '../PasswordInput.svelte';
 
   interface Props {
@@ -37,6 +39,15 @@
     onSubmit,
     onDisable
   }: Props = $props();
+
+  function pick(n: ScanResult) {
+    if (n.unsupported) {
+      toast(n.unsupported, 'error');
+      return;
+    }
+    chosen = { ...n }; // a copy: the name of a hidden network is typed into it
+    uplinkKey = '';
+  }
 </script>
 
 <div class="panel u-max-w-760">
@@ -77,7 +88,7 @@
             <Icon name="i-refresh" size={14} /> {scanning ? tr('common.scanning', 'Scanning…') : results.length ? tr('apWirelessPanel.rescanWiFi', 'Rescan Wi-Fi') : tr('apWirelessPanel.scanWiFi', 'Scan Wi-Fi')}
           </button>
           {#if chosen}
-            <span class="hint">{tr('apWirelessPanel.selected', 'Selected:')} <b>{chosen.ssid}</b> ({chosen.bandLabel})</span>
+            <span class="hint">{tr('apWirelessPanel.selected', 'Selected:')} <b>{chosen.ssid || tr('extend.hiddenNetwork', '(hidden network)')}</b> ({chosen.bandLabel})</span>
           {/if}
         </div>
 
@@ -89,16 +100,13 @@
               <button
                 type="button"
                 class="devrow2 devlist-row"
-                class:sel={chosen?.bssid === n.bssid && chosen?.ssid === n.ssid}
-                onclick={() => {
-                  chosen = n;
-                  uplinkKey = '';
-                }}
+                class:sel={chosen?.bssid === n.bssid && chosen?.radio === n.radio}
+                onclick={() => pick(n)}
               >
                 <span class="sig u-c-accent">
                   {#each signalBars(n.signal) as on, i (i)}<i class:on style="height:{(i + 1) * 3 + 2}px"></i>{/each}
                 </span>
-                <span class="dn u-ml-8"><b>{n.ssid}</b><small>{n.bandLabel} · {n.radio}</small></span>
+                <span class="dn u-ml-8"><b>{n.ssid || tr('extend.hiddenNetwork', '(hidden network)')}</b><small>{n.bandLabel} · {n.radio}{n.unsupported ? ` · ${tr('extend.unsupported', 'not supported')}` : ''}</small></span>
                 {#if n.locked}<Icon name="i-lock" size={15} />{:else}<span class="hint">{tr('common.open', 'open')}</span>{/if}
               </button>
             {/each}
@@ -107,9 +115,24 @@
       </div>
     </div>
 
+    {#if chosen?.hidden}
+      <div class="form-row">
+        <div class="lbl">{tr('extend.hiddenName', 'Enter the name of this network.')}</div>
+        <div class="ctl">
+          <input
+            type="text"
+            class="u-w-min-300-100p u-min-w-0"
+            bind:value={chosen.ssid}
+            aria-label={tr('extend.hiddenNamePh', 'Network name (SSID)')}
+            placeholder={tr('extend.hiddenNamePh', 'Network name (SSID)')}
+          />
+        </div>
+      </div>
+    {/if}
+
     {#if chosen?.locked}
       <div class="form-row">
-        <div class="lbl">{tr('apWirelessPanel.passwordFor', 'Password for {ssid}', { ssid: chosen.ssid })}</div>
+        <div class="lbl">{tr('apWirelessPanel.passwordFor', 'Password for {ssid}', { ssid: chosen.ssid || tr('extend.hiddenNetwork', '(hidden network)') })}</div>
         <div class="ctl">
           <PasswordInput
             bind:value={uplinkKey}
@@ -121,12 +144,16 @@
     {/if}
 
     {#if wirelessType === 'wds'}
+      <Notice class="u-mb-14">
+        <b>{tr('apWirelessPanel.unplugFirst', 'Unplug the cable to the main router before you turn this on.')}</b>
+        {tr('apWirelessPanel.unplugFirstWhy', 'With the cable and the wireless link together, one of the two stays blocked.')}
+      </Notice>
       <div class="form-row">
         <div class="lbl">{tr('apWirelessPanel.routerAddressOnMainNetwork', 'Router address on main network')}</div>
         <div class="ctl">
           <select bind:value={form.lanProto} disabled={$session.readOnly}>
             <option value="static">{tr('common.fixedIpRecommended', 'Fixed IP (Recommended)')}</option>
-            <option value="dhcp">{tr('apWirelessPanel.automaticDhcp', 'Automatic (DHCP)')}</option>
+            <option value="dhcp" disabled>{tr('apWiredPanel.automaticFromGatewayDhcpNot', 'Automatic from Gateway (DHCP) - not available')}</option>
           </select>
         </div>
       </div>

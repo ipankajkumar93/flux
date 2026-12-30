@@ -3,8 +3,27 @@ import { expect, type Locator, type Page } from '@playwright/test';
 
 export const base = (ip: string) => `https://${ip}/flux/`;
 
+/**
+ * Flux locks a card's switches while a save is running. A forced click on a locked switch does nothing, so every
+ * forced check/uncheck waits until the switch is free (installed once, by signIn).
+ */
+function forcedClicksWait(page: Page): void {
+  const proto = Object.getPrototypeOf(page.locator('body')) as Locator & { hilWaits?: boolean };
+  if (proto.hilWaits) return;
+  proto.hilWaits = true;
+  for (const name of ['check', 'uncheck', 'setChecked'] as const) {
+    const plain = proto[name] as (...a: unknown[]) => Promise<void>;
+    (proto as unknown as Record<string, unknown>)[name] = async function (this: Locator, ...a: unknown[]) {
+      const opts = a[name === 'setChecked' ? 1 : 0] as { force?: boolean } | undefined;
+      if (opts?.force) await expect(this, 'the switch is not locked by a running save').toBeEnabled({ timeout: 40_000 });
+      return plain.apply(this, a);
+    };
+  }
+}
+
 /** Signs in as root and waits for the shell. The lab routers have no root password unless a row set one. */
 export async function signIn(page: Page, ip: string, hash = '', password = ''): Promise<void> {
+  forcedClicksWait(page);
   await page.goto(base(ip) + (hash ? `#${hash}` : ''));
   const user = page.locator('input[autocomplete="username"]');
   if (await user.waitFor({ state: 'visible', timeout: 15_000 }).then(() => true, () => false)) {
@@ -47,6 +66,16 @@ export function watchErrors(page: Page): string[] {
   });
   return errors;
 }
+
+/** Notices of the page itself, without "No router password is set." (HW-85: the lab routers have none, so Overview shows it). */
+export const pageNotices = (page: Page): Locator =>
+  page.locator('.main .notice').filter({ hasNotText: 'No router password is set.' });
+
+/** The page's own text. The notice of HW-85 would make a blank Overview look filled. */
+export const pageText = async (page: Page): Promise<string> =>
+  (await page.locator('.main').innerText())
+    .replace(/No router password is set\.\s*Anyone on your network can sign in and change this router\.\s*(Set password)?/, '')
+    .trim();
 
 /** Pixels the page scrolls sideways (should be 0). */
 export async function sidewaysOverflow(page: Page): Promise<number> {

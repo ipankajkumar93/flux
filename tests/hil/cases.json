@@ -1,0 +1,4128 @@
+{
+  "LOGIN-01": [
+    "opens the page named in the address",
+    "session ends after 30 minutes without use",
+    "the password is not in the system log"
+  ],
+  "LOGIN-02": [
+    "clear message each time",
+    "waits 1, 2, 4, 8, 16 s",
+    "no session is made",
+    "no typed password in the system log",
+    "the right password works after the wait"
+  ],
+  "LOGIN-03": [
+    "signs in with an empty password",
+    "a banner at the top of Overview that cannot be closed",
+    "a notification in the bell",
+    "the banner and the notification open Administration at the password card",
+    "Config Health warns that there is no password",
+    "banner and notification go by themselves once a password is set over SSH"
+  ],
+  "LOGIN-04": [
+    "nothing is written without a session",
+    "sign-in window over the page",
+    "typed value is still there after signing in"
+  ],
+  "LOGIN-05": [
+    "router refuses uci, file, service and alert writes",
+    "secrets cannot be read",
+    "marked Read-only",
+    "no page has a write button that works"
+  ],
+  "LOGIN-06": ["no sign-in form in a foreign frame", "notice with a link instead"],
+  "LOGIN-07": ["LuCI session still exists on the router", "LuCI page opens without signing in"],
+  "LOGIN-08": [
+    "second browser shows the new name after reading again",
+    "saving something else does not write the old name back"
+  ],
+  "LOGIN-09": ["new rpcd process, sign-in window", "works again after signing in", "no error storm while it waits"],
+  "LOGIN-10": ["Flux accepts it", "LuCI accepts it", "the router itself accepts it"],
+  "LOGIN-11": ["session is gone from the router", "Back shows no router page", "no session id left in the browser"],
+  "LOGIN-12": ["http warns or moves to https", "https shows no such warning"],
+  "LOGIN-13": [
+    "the finding is on the access point's card",
+    "a notification in the bell names the access point",
+    "Set password opens the access point's page",
+    "once signed in there, it goes on to the password card",
+    "nothing is written"
+  ],
+  "SHELL-01": [
+    "nothing private is readable on any page",
+    "the router name is hidden",
+    "stays hidden after a reload",
+    "green when shown, red when hidden",
+    "nothing is written"
+  ],
+  "SHELL-02": [
+    "device drawer, search, notifications and apply review show nothing private",
+    "the QR code is blurred",
+    "toasts show nothing private"
+  ],
+  "SHELL-03": ["the typed value is saved, not dots or blurred text", "correct after showing again"],
+  "SHELL-04": ["page, tab and card names open the exact place", "works with the keyboard only"],
+  "SHELL-05": [
+    "the finding is in the list and the badge counts it",
+    "the row opens Config Health",
+    "Software opens Software",
+    "gone after the fix"
+  ],
+  "SHELL-06": ["kept after a reload, no flash of the other theme"],
+  "SHELL-07": ["every tab and sub tab has its own address that opens it again", "Back and Forward"],
+  "SHELL-08": ["unknown address: way to Overview", "old address is not blank"],
+  "SHELL-09": ["menu entry and Back ask; Cancel keeps, Discard drops", "closing the tab asks", "nothing is written"],
+  "SHELL-10": [
+    "one notice, no storm of messages",
+    "works again by itself",
+    "the real cable: out for 60 s and in again"
+  ],
+  "SHELL-11": ["shown with its config name", "a Flux apply neither commits nor drops it"],
+  "SHELL-12": [
+    "light: no sideways scrolling at 320, 375, 1024 and 1440 px",
+    "light: touch targets at least 44 px",
+    "dark: no sideways scrolling at 320, 375, 1024 and 1440 px",
+    "dark: touch targets at least 44 px",
+    "nothing is cut off"
+  ],
+  "SHELL-13": [
+    "every control has a name",
+    "focus is visible on Local Network",
+    "search: Escape closes, focus returns",
+    "every other dialog: Escape closes, focus returns"
+  ],
+  "SHELL-14": ["no request to an outside host from any page", "router without internet: every page still loads"],
+  "SHELL-15": ["exactly one rollback timer", "the other tab says why", "nothing half applied"],
+  "SHELL-16": ["config byte-identical after the window", "the service runs again"],
+  "SHELL-17": ["the old config is active after the power cut", "reachable at the old address"],
+  "SHELL-18": [
+    "hostname: text on every page that shows it, in the log and in search",
+    "network name with quotes and emoji in the Scanner",
+    "exports hold it as plain text"
+  ],
+  "SHELL-19": [
+    "the bar and the review list what is staged, in plain words",
+    "a password is not readable",
+    "Discard leaves nothing staged and changes nothing",
+    "Apply changes the router"
+  ],
+  "SHELL-20": [
+    "a broken or missing plugin file does not stop Flux",
+    "Ping Test and Open Mesh Wi-Fi open from the search",
+    "without flux-mesh the rest works"
+  ],
+  "SHELL-21": [
+    "the LuCI menu entry named on each page exists",
+    "the config file named on each page exists",
+    "Help opens, Escape closes it",
+    "Back to top"
+  ],
+  "OV-01": [
+    "Internet: state, address and gateway as netifd says",
+    "Wi-Fi: radios on air and network name",
+    "Devices: the parts add up, every Wi-Fi client is listed, nobody twice",
+    "Speed: the live rate matches the kernel counters",
+    "each card opens its page"
+  ],
+  "OV-02": ["Offline within 10 s", "Online again without a reload"],
+  "OV-03": [
+    "number of ports with a link, and their speeds, as in the kernel",
+    "a cable pulled and plugged in is followed",
+    "100 Mbit and 2.5 Gbit links"
+  ],
+  "OV-04": ["swconfig router", "one-port router", "SFP port or no WAN port"],
+  "OV-05": [
+    "the access point with its own number of clients",
+    "no client twice",
+    "clients of both bands under the right router",
+    "wireless access point"
+  ],
+  "OV-06": ["the drawing follows within two polls", "never on both routers"],
+  "OV-07": ["marked offline", "back without a reload"],
+  "OV-08": [
+    "asks to sign in where needed",
+    "the ports of the access point as its own kernel says",
+    "and back",
+    "board, uptime, temperature and clock of each router"
+  ],
+  "OV-09": ["no temperature shown without a sensor", "double NAT is named"],
+  "OV-10": ["150 devices: listed, search under 2 s, no slow answers"],
+  "OV-11": [
+    "finds by name, IP and MAC",
+    "says when nothing matches",
+    "a row opens the device panel",
+    "finds by the access point a device is on"
+  ],
+  "DEV-01": [
+    "Wi-Fi device: Pause, Block, Kick and Wake; the buttons follow the state at once",
+    "wired device: no Kick, Wake is there"
+  ],
+  "DEV-02": [
+    "Kick in the row: the router drops it, it comes back, nothing is blocked or written",
+    "Kick in the device panel",
+    "Kick in Clients of an access point"
+  ],
+  "DEV-03": [
+    "not signed in: no Kick reaches the Gateway's own Wi-Fi, the page asks to sign in",
+    "after signing in the device is dropped on R2 and comes back"
+  ],
+  "DEV-04": [
+    "marked as a private address, with what that means for a static IP or a block",
+    "with a new address it is a new device: not blocked, another lease"
+  ],
+  "DEV-05": [
+    "IPv6 only: listed, no Reserve that cannot work",
+    "no address at all: listed, no Reserve that cannot work"
+  ],
+  "DEV-06": ["the leased address of another device is refused and names it"],
+  "DEV-07": ["same IP: refused, names the other device", "same MAC: refused, names the other device"],
+  "DEV-08": [
+    "network, broadcast, router, other subnet and text are refused with a reason",
+    "an address outside the pool but inside the subnet is saved and served"
+  ],
+  "DEV-09": [
+    "63 characters: saved, DNS answers it",
+    "64 characters: refused, nothing written, DNS and DHCP keep running",
+    "umlauts and spaces: saved as a valid name and the page says which",
+    "only emoji: refused, the old name stays",
+    "two devices with one name: saved and said, DNS keeps running"
+  ],
+  "DEV-10": ["CSV and JSON hold the filtered rows only", "a name starting with = is not run as a formula"],
+  "DEV-11": ["blocked and limited device: Delete static IP leaves block and limit in place"],
+  "DEV-12": [
+    "Wake sends one magic packet on the LAN",
+    "without the package: a clear hint",
+    "a sleeping computer starts"
+  ],
+  "DEV-13": [
+    "typed text stays while the panel saves",
+    "Save is off for an unchanged name",
+    "no Delete static IP without one"
+  ],
+  "WIFI-22": ["5 GHz with a Wi-Fi uplink on the radio: on the air again, uplink online"],
+  "WIFI-04": [
+    "changing the password on one band only: warned before Apply",
+    "adding the name on the other band with another password: warned"
+  ],
+  "WIFI-07": [
+    "only the channels of the country are offered",
+    "a set channel that the new country forbids is named before Apply",
+    "after the change of country the forbidden channel is not offered"
+  ],
+  "WIFI-08": [
+    "2.4 GHz: 160 MHz is not offered",
+    "5 GHz: offered when the radio can, the page shows the width that runs"
+  ],
+  "WIFI-15": ["a connected device is not on the allow list: warned before Apply", "a listed device keeps working"],
+  "WIFI-16": ["one more than the driver allows: refused with the number, the others stay on air"],
+  "WIFI-19": ["one network per radio, the band stays off as chosen", "the page says which band is off"],
+  "WIFI-20": [
+    "the uplink keeps its channel, the access point follows, internet comes back",
+    "the page names the running channel and the reason"
+  ],
+  "WIFI-05": [
+    "channel 100: DFS check, then on air; kept, no false rollback",
+    "a country without radar rules: 5 GHz runs, or the change is rolled back"
+  ],
+  "WIFI-06": [
+    "the access point leaves the channel and is on air again",
+    "the page shows the running channel, not only the set one"
+  ],
+  "WIFI-11": [
+    "warned before Apply that connected devices must join again",
+    "not rejoined: the router puts the old name back",
+    "rejoined with the new name in time: Keep works",
+    "back after the rollback: nothing of the undone change is left staged",
+    "page reloaded before Keep: undone, and nothing is left staged"
+  ],
+  "WIFI-12": ["warned before the radio goes off", "nobody can press Keep: the Wi-Fi comes back within the window"],
+  "WIFI-13": ["the access point is away: shown as out of sync", "back again: synced without a manual step"],
+  "SCHED-01": [
+    "every hour of the weekend is judged right, over midnight too",
+    "the router turns it off on Friday night and on again on Saturday at 06:00"
+  ],
+  "SCHED-02": [
+    "the longer night in October: on again at 06:00 on the wall clock",
+    "the shorter night in March, also when the end falls into the missing hour"
+  ],
+  "SCHED-03": [
+    "a Wi-Fi reload in quiet hours: off again within a minute",
+    "clock not set yet after a start: nothing is turned off",
+    "a restart in quiet hours: off within a minute of the start, on again at the end"
+  ],
+  "SCHED-04": [
+    "all networks off: uplink, internet and the link to another router stay",
+    "after the quiet hours all are on again"
+  ],
+  "SCHED-05": [
+    "a second schedule does not replace the first; both are followed",
+    "renamed in Main Wi-Fi: its schedules follow",
+    "the network is gone: the schedule says that it does nothing",
+    "all removed: no cron line is left"
+  ],
+  "SCHED-06": [
+    "the access point is away: said and named",
+    "it is back: Update copies the schedule and starts it there",
+    "removed on the Gateway: the copy goes too"
+  ],
+  "SCHED-07": ["changed while off: saved, stays off, no false alarm", "back on: joins with the new password"],
+  "GUEST-01": [
+    "a guest has internet and names, but not the LAN, the router or its admin page",
+    "guests do not reach each other on one band",
+    "guests do not reach each other across bands",
+    "the LAN does not reach a guest",
+    "IPv6: the router and the LAN do not answer a guest",
+    "IPv6 with an IPv6 uplink: internet yes, LAN no"
+  ],
+  "GUEST-02": [
+    "the range Flux picks is used by nothing else",
+    "the uplink uses the same range: named, and moved in one click",
+    "after the move the guest name is on air on every band"
+  ],
+  "GUEST-03": [
+    "Guest Wi-Fi and the segment template Guest work side by side with ranges, zones and bridges of their own",
+    "a device on one of them does not reach the other",
+    "deleting the segment leaves the guest network working"
+  ],
+  "GUEST-05": [
+    "off on one band: only that name is gone",
+    "new password: the old one is refused, the new one joins",
+    "the QR code holds the new name and password"
+  ],
+  "GUEST-06": ["the guest is off and nothing of the network is left", "the LAN loses no more than one ping"],
+  "GUEST-07": [
+    "the LAN has a DNS server of its own: guests still get the router and names resolve",
+    "ad blocking on: a blocked name is blocked for a guest too, other names resolve"
+  ],
+  "IOT-01": [
+    "the LAN opens a connection to an IoT device and gets its answer",
+    "the IoT device reaches neither the LAN nor the admin page"
+  ],
+  "IOT-02": [
+    "the page explains that casting and printer search do not cross networks",
+    "a real Chromecast, AirPlay device or printer in the IoT network"
+  ],
+  "IOT-04": [
+    "plain WPA2 without 802.11r is what is really on the air",
+    "a real old 2.4 GHz device joins at the first try"
+  ],
+  "WIFI-23": [
+    "the power of every band in one line, entries in dBm only",
+    "created with a power per band: saved and really transmitted on each band",
+    "edited: the new power replaces the old one, the other band keeps its own",
+    "the band tab and the unified form show the same value, whichever changed it",
+    "one country on every band, and the networks stay on the air",
+    "Auto removes the setting",
+    "not kept: power and country are as before"
+  ],
+  "BCN-14": [
+    "a Wi-Fi device is listed although the access point knows no address of it (HW-105)",
+    "Refresh shows a new client and drops one that has left",
+    "Kick drops the client on the access point's own Wi-Fi and it comes back; other clients stay",
+    "Wake sends one magic packet with the device's MAC on the LAN",
+    "the count next to Connected Clients equals the access point's stations"
+  ],
+  "WIFI-01": [
+    "2.4 GHz: each security mode is what hostapd runs, protected frames required for WPA3 and OWE",
+    "2.4 GHz: a client that knows the mode joins and gets an address",
+    "2.4 GHz: WPA3 only refuses a WPA2 client, OWE an open one",
+    "5 GHz: each security mode is what hostapd runs, protected frames required for WPA3 and OWE",
+    "5 GHz: a client that knows the mode joins",
+    "after a reload the page shows the mode that runs"
+  ],
+  "WIFI-02": [
+    "11 characters are refused with the reason, nothing written",
+    "64 characters that are no hex key are refused with the reason, nothing written",
+    "a password of 63 characters is saved as typed and a client joins with it",
+    "a space, a quote, a backslash and an umlaut are refused, the message names them",
+    "every special character that is allowed works: a client joins",
+    "a raw key of 64 hex digits is saved and hostapd runs with it"
+  ],
+  "WIFI-03": [
+    "names of 1 byte, 32 bytes, emoji, quotes and spaces at the ends are equal in uci and hostapd",
+    "a client joins a network with such a name",
+    "33 bytes and an emoji too many are refused, nothing written",
+    "an empty name is refused, nothing written"
+  ],
+  "WIFI-09": [
+    "6 GHz: WPA2 and open cannot be chosen, only WPA3 and OWE",
+    "6 GHz: hostapd runs SAE or OWE with protected frames required",
+    "a Wi-Fi 6E client joins on 6 GHz",
+    "a router without 6 GHz shows no 6 GHz tab"
+  ],
+  "WIFI-10": [
+    "a radio section without its networks: the band opens, without an error",
+    "no Wi-Fi at all: the page says so, without empty tabs or an error",
+    "one radio: only its band is offered, no unified network for one band",
+    "two 5 GHz radios have their own tabs and each saves its own radio"
+  ],
+  "WIFI-14": [
+    "fast roaming on: hostapd offers FT-PSK next to WPA-PSK",
+    "a WPA2 client without fast roaming joins and gets an address",
+    "an old client that never knew fast roaming joins (real device)",
+    "a separate IoT network runs without fast roaming"
+  ],
+  "WIFI-17": [
+    "the lowest and the highest power offered are what the driver runs",
+    "back to automatic removes the option",
+    "the driver caps a power set too high: the page shows the real one",
+    "no value above the limit of the country is offered"
+  ],
+  "WIFI-18": [
+    "options changed in LuCI on the same network while the form is open are kept",
+    "the change made in Flux is saved",
+    "the same field changed on both sides: Flux shows or says it before it overwrites it",
+    "changes staged but not applied in LuCI stop the Apply with the reason"
+  ],
+  "WIFI-21": [
+    "the code holds the exact name and password, special characters escaped",
+    "a program that reads the code gets the name and password that the router runs",
+    "a hidden network is marked as hidden in the code",
+    "an Android phone and an iPhone join by scanning"
+  ],
+  "W1": [
+    "turned on, renamed and with a key: saved and nothing left staged",
+    "the router broadcasts the new name",
+    "WPA2 and WPA3 clients join with the key, a wrong key is refused",
+    "after a reload the page shows the saved name and the network on"
+  ],
+  "W2": [
+    "the page says that the radio also carries the internet",
+    "the network runs on the channel of the uplink",
+    "the uplink is back after the change",
+    "a client joins on 5 GHz"
+  ],
+  "W3": ["the saved country is what the radio and the kernel run", "Config Health no longer reports the country"],
+  "W4": [
+    "a new network has its own section and its own BSSID on the air",
+    "a client joins and gets an address from the Gateway",
+    "the main networks and the other router are not changed"
+  ],
+  "W5": [
+    "the beacon carries no name",
+    "a client that knows the name joins",
+    "shown again: the name is back on the air"
+  ],
+  "W10": [
+    "channel, width and power reach the radio and the other router hears it there",
+    "the page says so when the radio runs a narrower width than set",
+    "mode N runs without 802.11ax and a client joins",
+    "after a reload the page shows the saved mode",
+    "everything back: settings as before and a client joins"
+  ],
+  "W11": [
+    "client isolation and fast roaming off reach hostapd",
+    "a blocked device is refused, another one joins",
+    "unblocked: the device joins again, settings as before"
+  ],
+  "W12": [
+    "Revert puts the fields back",
+    "Show password shows the real password",
+    "Share QR shows the network",
+    "nothing is written on the router"
+  ],
+  "W13": [
+    "2.4 GHz off: gone from the air, on: a client joins again",
+    "5 GHz width 40 and mode AX are what hostapd runs",
+    "the internet works after every change",
+    "wireless settings as before at the end",
+    "channel 36 is saved while the network follows the uplink"
+  ],
+  "W13a": ["shown as On, without a switch", "hostapd runs WMM", "saving the band writes no WMM option"],
+  "W14-AIR": [
+    "fast roaming off and on: 5 GHz on the air again, uplink online",
+    "seamless roaming off and on: 5 GHz on the air again, uplink online",
+    "wireless settings as before at the end"
+  ],
+  "W14": [
+    "Clear empties the form",
+    "created on all bands: one network per radio on the air, a client joins",
+    "the network is listed on the band tab",
+    "a new password: the old one no longer works, the new one does",
+    "deleted from all bands: off the air, settings as before"
+  ],
+  "W3b": ["the country is saved on every radio", "the kernel runs the new country"],
+  "WL-ALLFIRST": [
+    "Unified Wi-Fi is the first tab and selected",
+    "one tab per radio follows",
+    "opening the page writes nothing"
+  ],
+  "O1a": ["a network hidden over SSH is shown as hidden", "renamed in Flux: it stays hidden on the air"],
+  "O1b": ["a change staged over SSH is not saved by a Flux Apply", "the Flux change itself is saved"],
+  "W-LOCK-ADP": [
+    "name, password, security, switches, filter and country show the values of the Gateway and are locked",
+    "the radio fields can be changed",
+    "nothing to add or delete, no form for a unified network",
+    "Show password and Share QR work, nothing is written"
+  ],
+  "W12-ADP": [
+    "the name is shown and locked, Revert puts a radio field back",
+    "Show password shows the real password",
+    "Share QR shows the network",
+    "nothing is written on the router"
+  ],
+  "W-RADIO-ADP": [
+    "Revert drops a change that was not applied",
+    "power 20 dBm is what the radio runs",
+    "2.4 GHz off: the Gateway no longer hears it, on: a client joins and gets an address from the Gateway",
+    "5 GHz runs on channel 36 with 80 MHz",
+    "only the radios of the access point changed, settings as before at the end"
+  ],
+  "W10-ADP": [
+    "channel, width and power reach the radio and the other router hears it there",
+    "the page says so when the radio runs a narrower width than set",
+    "mode N runs without 802.11ax and a client joins",
+    "after a reload the page shows the saved mode",
+    "everything back: settings as before and a client joins"
+  ],
+  "W11-ADP": [
+    "isolation, fast roaming and the MAC filter are shown and locked",
+    "a blocked device of the Gateway is refused at this access point too"
+  ],
+  "W3b-ADP": [
+    "the country is shown and locked: it comes from the Gateway",
+    "every radio runs the country of the Gateway"
+  ],
+  "W1-MON": [
+    "turned on, renamed and with a key: saved and nothing left staged",
+    "the router broadcasts the new name",
+    "WPA2 and WPA3 clients join with the key, a wrong key is refused",
+    "after a reload the page shows the saved name and the network on",
+    "the Wi-Fi of the Gateway is not changed"
+  ],
+  "W10-MON": [
+    "channel, width and power reach the radio and the other router hears it there",
+    "the page says so when the radio runs a narrower width than set",
+    "mode N runs without 802.11ax and a client joins",
+    "after a reload the page shows the saved mode",
+    "everything back: settings as before and a client joins"
+  ],
+  "W11-MON": [
+    "client isolation and fast roaming off reach hostapd",
+    "a blocked device is refused, another one joins",
+    "unblocked: the device joins again, settings as before"
+  ],
+  "W12-MON": [
+    "Revert puts the fields back",
+    "Show password shows the real password",
+    "Share QR shows the network",
+    "nothing is written on the router"
+  ],
+  "W13-MON": [
+    "2.4 GHz off: gone from the air, on: a client joins again",
+    "5 GHz width 40 and mode AX are what hostapd runs",
+    "the internet works after every change",
+    "wireless settings as before at the end",
+    "5 GHz runs on channel 36"
+  ],
+  "W13a-MON": ["shown as On, without a switch", "hostapd runs WMM", "saving the band writes no WMM option"],
+  "W14-MON": [
+    "Clear empties the form",
+    "created on all bands: one network per radio on the air, a client joins",
+    "the network is listed on the band tab",
+    "a new password: the old one no longer works, the new one does",
+    "deleted from all bands: off the air, settings as before"
+  ],
+  "W3b-MON": ["the country is saved on every radio", "the kernel runs the new country"],
+  "W4-DEL-MON": ["section, BSSID and beacon are gone", "the main network stays on the air and the internet works"],
+  "W4-MON": [
+    "a new network has its own section and its own BSSID on the air",
+    "a client joins and gets an address from the Gateway",
+    "the main networks and the other router are not changed"
+  ],
+  "W5-MON": [
+    "the beacon carries no name",
+    "a client that knows the name joins",
+    "shown again: the name is back on the air"
+  ],
+  "W6": [
+    "saved for the hours around now: the router takes the network down by itself",
+    "after a reload the row says Off now",
+    "removed: the network is back and the router keeps no job for it",
+    "settings and jobs as before at the end"
+  ],
+  "W6-ADP": [
+    "saved for the hours around now: the router takes the network down by itself",
+    "after a reload the row says Off now",
+    "removed: the network is back and the router keeps no job for it",
+    "settings and jobs as before at the end"
+  ],
+  "W6-MON": [
+    "saved for the hours around now: the router takes the network down by itself",
+    "after a reload the row says Off now",
+    "removed: the network is back and the router keeps no job for it",
+    "settings and jobs as before at the end"
+  ],
+  "GUEST-04": [
+    "the guest network of the Gateway is on the air at the access point",
+    "a guest at the access point gets a guest address from the Gateway",
+    "a guest at the access point has internet, but not the LAN or a router",
+    "until it is carried there, the page says that guests are only served by the Gateway"
+  ],
+  "W7-RB": [
+    "applied while the countdown runs",
+    "not kept: every setting is as before",
+    "the page shows no guest network again"
+  ],
+  "W7": [
+    "kept: still there after the countdown, nothing left staged",
+    "the firewall lets guests ask for an address and names only",
+    "a client joins and gets a guest address",
+    "after a reload the page shows the guest network"
+  ],
+  "W7-DEL": [
+    "no setting names the guest network any more",
+    "the guest bridge and its live firewall rules are gone",
+    "the page shows no guest network again"
+  ],
+  "W7-ISO": [
+    "the internet answers a guest",
+    "the router does not answer a guest, at neither address",
+    "a LAN device does not answer a guest, but answers the router"
+  ],
+  "W7-DEL-MON": [
+    "no setting names the guest network any more",
+    "the guest bridge and its live firewall rules are gone",
+    "the page shows no guest network again",
+    "settings as before the network was created"
+  ],
+  "W7-MON": [
+    "kept: still there after the countdown, nothing left staged",
+    "a client joins and gets a guest address",
+    "a guest reaches neither the access point nor a LAN device",
+    "after a reload the page shows the guest network"
+  ],
+  "W7-RB-MON": [
+    "applied while the countdown runs",
+    "not kept: every setting is as before",
+    "the page shows no guest network again"
+  ],
+  "IOT-03": [
+    "an address in the LAN range is refused",
+    "an address in the guest range is refused",
+    "an address in the uplink range is refused",
+    "the message names the network that has the range",
+    "a free address is taken and an IoT device gets one from it"
+  ],
+  "IOT-05": [
+    "the IoT network of the Gateway is on the air at the access point",
+    "an IoT device at the access point gets an IoT address from the Gateway",
+    "an IoT device at the access point reaches neither the LAN nor a router",
+    "until it is carried there, the page says that IoT devices are only served by the Gateway"
+  ],
+  "IOT-06": [
+    "no forwarding to the internet is left in the firewall",
+    "the device has no internet",
+    "the device still gets names from the router",
+    "the admin page and the LAN stay closed",
+    "switched on again: internet is back"
+  ],
+  "W8": [
+    "created as local only: no way to the internet in the firewall, the LAN reaches IoT",
+    "a client gets an IoT address and reaches neither the internet, the router nor a LAN device",
+    "Internet access on: the firewall forwards to the internet",
+    "deleted: settings as before, the bridge is gone"
+  ],
+  "W8-MON": [
+    "created as local only: no way to the internet in the firewall, the LAN reaches IoT",
+    "a client gets an IoT address and reaches neither the internet, the router nor a LAN device",
+    "Internet access on: the firewall forwards to the internet",
+    "deleted: settings as before, the bridge is gone"
+  ],
+  "SCAN-01": [
+    "a busy channel is only judged after an hour: no scan, no suggestion before",
+    "outside the night window nothing moves",
+    "in the window it moves once, to a channel that is clearly lighter",
+    "settings, air and the log line name the same new channel",
+    "not again that night, and not back to the left channel for a week",
+    "it waits while a change is staged or waits for Keep",
+    "a client on that band is back by itself within a minute",
+    "a channel that does not start: back to the old one, and the page says so"
+  ],
+  "SCAN-02": [
+    "a radio with the Wi-Fi uplink never moves, even when busy",
+    "the page gives the uplink as the reason, on the band tab and in the panel",
+    "an access point that uses the wireless backhaul keeps that radio, the reason is shown",
+    "no radar channel is ever chosen"
+  ],
+  "SCAN-03": [
+    "the two routers look at different minutes of the night",
+    "both on automatic over a whole night: each moves at most once",
+    "a second night with the same neighbours: neither goes back",
+    "no router ends on a heavier channel than it started on"
+  ],
+  "SCAN-04": [
+    "a client stays joined during Rescan",
+    "its traffic pauses for a few seconds at most",
+    "Rescan twice in a row: the list is there, without an error",
+    "a scan without results says so and is no error"
+  ],
+  "SCAN-05": [
+    "a hidden network is listed as (hidden)",
+    "names with emoji, 32 bytes and quotes are shown as they are",
+    "a name with HTML is shown as text and runs nothing",
+    "names have no effect on the page width"
+  ],
+  "W9": [
+    "the networks that the router hears are listed",
+    "the other router is listed",
+    "opening the page writes nothing"
+  ],
+  "W9b": ["the radio with the Wi-Fi uplink offers no change and gives the reason", "nothing is written"],
+  "AC1": [
+    "the choice reaches both routers, with one job each",
+    "the busy share is that of the radio, no scan while it is quiet",
+    "the 5 GHz radio with the uplink stays, the page says why",
+    "a suggestion is shown and Switch to applies it on the access point",
+    "switched automatically: one move in the night, heard by the other router",
+    "Off removes the job and what was measured"
+  ],
+  "W9-ADP": [
+    "the networks that the router hears are listed",
+    "the other router is listed",
+    "opening the page writes nothing"
+  ],
+  "CH24-ADP": [
+    "the clearest channel is saved and on the air",
+    "only the radio of the access point changed",
+    "back to the old channel: settings as before"
+  ],
+  "W9b-ADP": [
+    "the clearest channel is saved and on the air",
+    "the internet works after the change",
+    "back to the old channel: settings as before"
+  ],
+  "W9-MON": [
+    "the networks that the router hears are listed",
+    "the other router is listed",
+    "opening the page writes nothing"
+  ],
+  "W9b-MON": [
+    "the clearest channel is saved and on the air",
+    "the internet works after the change",
+    "back to the old channel: settings as before"
+  ],
+  "MODE-01": [
+    "LAN address, gateway and DNS saved, DHCP server off, WAN off",
+    "the WAN port is part of the LAN",
+    "a client behind it gets its address from the main router and has internet",
+    "firewall and DHCP services are off after Keep, as chosen",
+    "Flux opens at the new address and shows Wired Access Point as active",
+    "not kept: every setting as before"
+  ],
+  "MODE-02": [
+    "the address of the main router is refused",
+    "an address that another device uses is refused",
+    "the message names the conflict",
+    "nothing is written"
+  ],
+  "MODE-03": [
+    "the scan lists the main router, a password is asked for",
+    "the link is up in 4-address mode and part of the LAN bridge",
+    "a device behind the bridge gets its address from the main router",
+    "the bridge itself is reachable and has internet",
+    "after a reload the page shows Wireless AP / Bridge as active"
+  ],
+  "MODE-04": [
+    "a wrong password: the page says that there is no connection",
+    "a wrong password: not kept, every setting as before",
+    "a main router without 4-address support: the page says that there is no connection",
+    "a main router without 4-address support: not kept, every setting as before",
+    "a password that is too short is refused before anything is written"
+  ],
+  "MODE-05": [
+    "a WPA2 network: address from it, internet for a LAN client",
+    "an open network: joined without a password",
+    "LAN clients are hidden behind the router",
+    "a sign-in page of the network opens for a LAN client",
+    "own networks stay on the air"
+  ],
+  "MODE-06": [
+    "an upstream network with the range of the LAN is refused or the LAN is moved",
+    "the message names both ranges",
+    "the router stays reachable at its address"
+  ],
+  "MODE-07": [
+    "from Wired Access Point: DHCP server, firewall and WAN are on again",
+    "from the wireless bridge: the link is gone, WAN is on again",
+    "from the repeater: the Wi-Fi uplink is gone, WAN is on again",
+    "services start on Keep only",
+    "not kept: still an access point, services as before",
+    "a client gets its address from this router again"
+  ],
+  "MODE-08": [
+    "guest, IoT, VPN, port forwards and schedule are listed before the change",
+    "the settings are kept while it is an access point",
+    "back in Gateway Mode they work again"
+  ],
+  "S1c": [
+    "static LAN address with the Gateway as gateway and DNS, WAN off",
+    "no addresses are handed out on the access point",
+    "a Wi-Fi uplink is removed",
+    "internet through the Gateway",
+    "nothing left staged"
+  ],
+  "S1c-RB": [
+    "Revert: every setting as before",
+    "no Keep: every setting as before by itself",
+    "the page says that the change was not kept"
+  ],
+  "OPMODE-MON": [
+    "Wired Access Point is active and the form shows the settings of the router",
+    "Update is off until something changed",
+    "Disable asks first, Cancel changes nothing",
+    "the other cards only show their panels",
+    "nothing is written"
+  ],
+  "OPMODE-MON-RB": [
+    "the switch really reaches the router while the countdown runs",
+    "not kept: every setting as before, the page says so",
+    "with firewall and DHCPv6 service off at boot they stay off",
+    "still monitored, the Gateway sees it online"
+  ],
+  "EXT-01": [
+    "the network is listed with its signal and joined with the password",
+    "the uplink has an address and a default route",
+    "internet over it for the router and a LAN client",
+    "own networks stay on the air on every band",
+    "after a reload the page and Connection show the uplink",
+    "a network whose security is not supported is refused with the reason"
+  ],
+  "EXT-02": [
+    "a wrong password: the page says so and Revert restores the settings",
+    "not kept: every setting as before by itself",
+    "the upstream is gone: own networks come back on the air",
+    "the upstream is back: connected again without help"
+  ],
+  "EXT-03": [
+    "the uplink is back after the upstream changed its channel",
+    "the own network on that radio follows to the new channel",
+    "the own network is on the air again within 40 s",
+    "the page shows the channel that runs"
+  ],
+  "EXT-04": [
+    "cable and Wi-Fi together: the cable carries the internet",
+    "the cable is pulled: the Wi-Fi uplink takes over",
+    "the cable is back: it carries the internet again"
+  ],
+  "UP1": [
+    "a change of the uplink over SSH: online again without a browser",
+    "a rollback of that change: online again without a browser",
+    "the upstream restarts: online again without a browser",
+    "one repair per fault in the log, none when nothing is wrong"
+  ],
+  "W16": [
+    "the network of the uplink is listed",
+    "the strongest networks that the router hears are listed",
+    "nothing is written"
+  ],
+  "W16-ADP": [
+    "the page says that the Gateway does this, with a link to it",
+    "no scan and no Connect are offered",
+    "opening the page writes nothing"
+  ],
+  "W16-MON": ["the strongest networks that the router hears are listed", "nothing is written"],
+  "MESH-01": [
+    "2.4 GHz: a client moves to the other router with fast roaming",
+    "5 GHz: a client moves to the other router with fast roaming",
+    "the gap is below 1 s",
+    "it keeps its address and its connections",
+    "a phone keeps a video call while walking"
+  ],
+  "MESH-02": [
+    "a client without 802.11k, v and r stays joined for 10 minutes on Firm",
+    "the roaming service does not disconnect it again and again",
+    "an old phone or smart plug stays joined (real device)"
+  ],
+  "MESH-03": [
+    "the strictest values run on both routers",
+    "a client between two routers does not go back and forth for 30 minutes",
+    "it stays online the whole time"
+  ],
+  "MESH-04": [
+    "the lowest and the highest value of each setting reach the roaming service",
+    "one beyond each limit is refused with the range, nothing written",
+    "text, an empty field and a fraction are refused, nothing written"
+  ],
+  "MESH-05": [
+    "roaming service stopped: named by Roaming health and Config Health",
+    "the start button starts it and the message is gone",
+    "roaming service not installed: the Mesh page says what is missing and offers no steering",
+    "a second steering service: Config Health names the conflict"
+  ],
+  "MESH-06": [
+    "the Gateway restarts: the access point keeps its networks on the air",
+    "a client of the access point stays joined",
+    "after the restart fast roaming works in both directions",
+    "roaming services find each other again"
+  ],
+  "MESH-07": [
+    "a change of the Main Wi-Fi reaches the Adopted AP",
+    "the Monitored AP keeps its own names",
+    "both are listed with their kind",
+    "a client roams between the Gateway and the Adopted AP"
+  ],
+  "MESH-08": [
+    "the warning names the access point that has no cable",
+    "it says that this access point will be cut off",
+    "Cancel changes nothing"
+  ],
+  "MESH-09": [
+    "with a second LAN address it is listed once, at its known address",
+    "it is shown online",
+    "without the second address: still once, nothing else remembered"
+  ],
+  "S2-R": [
+    "each roaming service knows the networks of the other router",
+    "a new level runs on the Gateway, an access point that is not signed in is shown as out of sync",
+    "Sync now brings it to the access point",
+    "signed in: the next change follows by itself",
+    "the access point shows the settings locked"
+  ],
+  "S2-R2": [
+    "off: neither band steering nor fast roaming runs on the Gateway",
+    "Sync now turns both off on the access point",
+    "on again: the access point follows by itself",
+    "settings as before at the end"
+  ],
+  "MR1": [
+    "presets and custom values run on both routers",
+    "an invalid value is refused, nothing written",
+    "a switch that is off locks its setting",
+    "off and on again: the value from before is back",
+    "settings as before at the end"
+  ],
+  "RN1": [
+    "the roaming service has the name of every network again within a minute",
+    "the access point hears both names",
+    "no setting changed and the internet is back"
+  ],
+  "RH1": [
+    "healthy routers: All good",
+    "two faults are named on the Mesh page and in Config Health",
+    "Fix all repairs both and the roaming services hear each other again",
+    "All good after the repair"
+  ],
+  "RH2": [
+    "the old key option is found and named",
+    "Fix all removes only that option on the Gateway",
+    "the sync removes it on the access point",
+    "both routers share their roaming keys, All good"
+  ],
+  "ME1": [
+    "2.4 GHz deleted: the access point removes only that network",
+    "the last network: the dialog warns that access points go silent too",
+    "the access point removes its last main network as well",
+    "put back: the access point broadcasts both again"
+  ],
+  "S3-AP": ["the router leaves and is standalone", "its settings are exactly those from before it joined"],
+  "S3-GW": [
+    "the warning names the access point that stays behind",
+    "the Gateway is standalone, only mesh and roaming settings changed",
+    "the internet of the Gateway is back",
+    "the Wi-Fi of the access point is not changed and it learns that the Gateway left"
+  ],
+  "S3-GW-AP": [
+    "the page says that the Gateway left the mesh",
+    "Leave mesh makes it standalone, nothing left staged",
+    "it keeps its internet through the main router"
+  ],
+  "MESH-LOCK-ADP": [
+    "roaming and steering are shown and locked",
+    "the page says that they are set on the Gateway",
+    "Leave Mesh stays possible",
+    "nothing is written"
+  ],
+  "MESH-MON": [
+    "the page says that it is not part of Mesh Wi-Fi",
+    "roaming and steering show what the router runs",
+    "band steering, assistant levels and seamless roaming reach its own services",
+    "the Gateway is not changed",
+    "settings as before at the end"
+  ],
+  "BHL-01": [
+    "cable pulled: the access point answers again within 60 s",
+    "a client of the access point is online over the link",
+    "the link runs in 4-address mode and is part of the LAN bridge",
+    "cable back: it carries the traffic again, no packet lost, no loop"
+  ],
+  "BHL-02": [
+    "cable and link together: only one path forwards",
+    "broadcasts do not multiply",
+    "each router is learned on one port only",
+    "cable in and out three times: reachable each time"
+  ],
+  "BHL-03": [
+    "the page shows two hops",
+    "the access point in the middle carries the last one, a speed test passes",
+    "the best parent is chosen",
+    "a third hop is refused"
+  ],
+  "BHL-04": [
+    "the parent is switched off: another parent within 2 minutes",
+    "clients are online again without help",
+    "the page tells what happened"
+  ],
+  "BHL-05": [
+    "no 5 GHz parent: linked over 2.4 GHz",
+    "online over 2.4 GHz and shown in the page",
+    "5 GHz is there again: back to 5 GHz by itself"
+  ],
+  "BHL-06": [
+    "new password of the Main Wi-Fi: the backhaul network and key stay",
+    "new channel on 5 GHz: the access point returns by itself",
+    "new country: the access point returns by itself",
+    "it returns without its cable"
+  ],
+  "BHL-07": [
+    "Remove is refused while the access point has no cable, the reason is shown",
+    "Turn off is not offered while an access point uses the link",
+    "nothing changes and the link stays up"
+  ],
+  "BHL-08": [
+    "after the upgrade the access point is back without a cable",
+    "the service and the backhaul networks are there again",
+    "its clients are online",
+    "Flux is the same version"
+  ],
+  "BHL-09": [
+    "the network is hidden: scans show no name",
+    "the key is not the Wi-Fi password and has at least 128 bits",
+    "the Wi-Fi password and an open join are refused",
+    "Main Wi-Fi does not list the backhaul network"
+  ],
+  "BH1": [
+    "set up in the page: linked on 5 GHz, one child at the Gateway",
+    "90 s without the cable: reachable and online, shown as wireless",
+    "Remove is refused without the cable",
+    "the cable is back: no packet lost",
+    "removed and turned off: settings as before, service stopped"
+  ],
+  "S0-R": [
+    "every page opens at 1440 and 375 px without an error on the page, in the console, in the network or from the router",
+    "no page scrolls sideways at 1440 and 375 px",
+    "looking at every page writes nothing: /etc/config unchanged, nothing staged"
+  ],
+  "S2-P": [
+    "Gateway: every page opens without errors and without sideways scrolling, 1440 and 375 px",
+    "access point: every page opens without errors and without sideways scrolling, 1440 and 375 px",
+    "access point: every page the Gateway manages says so, gives the reason and links to the Gateway",
+    "Gateway: no page says that it is managed by a Gateway",
+    "looking at every page writes nothing on either router"
+  ],
+  "M2": [
+    "every page opens on the Monitored AP without errors",
+    "no page says that it is managed by the Gateway",
+    "looking at every page writes nothing on the access point"
+  ],
+  "S0-ID": [
+    "the firmware shown is the router's own release",
+    "the internet address shown is the one of the default route"
+  ],
+  "S2-F": [
+    "each Wi-Fi client is listed once, under the router that has it",
+    "a client of the access point shows its address and name from the Gateway's leases",
+    "the ports of both routers show the link and speed the kernel reports",
+    "Config Health has one card for each router"
+  ],
+  "DV2": [
+    "Add static device writes one host with name, MAC and address, and dnsmasq uses it",
+    "Static IP shows exactly the reservations of the router",
+    "All, Online and Offline add up; a device is in one of the two",
+    "search finds the device by name, address and MAC",
+    "CSV and JSON hold the router's own values",
+    "Delete static IP removes the reservation; dhcp is byte-identical to before",
+    "a second static device with the same address is refused before anything is written"
+  ],
+  "DV3": [
+    "the filter pills count the rows they show; the laptop is under Wired and the Gateway, not under Wireless",
+    "Rename writes the name to dhcp and the row shows it after a reload",
+    "Reserve and a new static address are in dhcp and in the running dnsmasq",
+    "Wake sends exactly one magic packet out of the LAN bridge",
+    "Delete static IP keeps the name; clearing the name removes the host",
+    "dhcp is byte-identical to before at the end"
+  ],
+  "DV4": [
+    "an empty password signs in to an access point without a password",
+    "an access point with another password: the failure is counted and named, no session is made",
+    "after the test neither router has a password"
+  ],
+  "DV5": [
+    "band and Wireless pills count the stations both routers report",
+    "a client on the Gateway's 2.4 GHz is under that band and the Gateway, not under the access point",
+    "Static IP shows the hosts with an address in dhcp",
+    "Parental, Limited and Blocked are empty while no rule exists",
+    "Add static device opens in every view and Cancel writes nothing"
+  ],
+  "D1": [
+    "the name and the reserved address are in dhcp and dnsmasq uses them",
+    "the new name is answered by the router's DNS",
+    "Delete static IP in the drawer removes the reservation; dhcp is byte-identical to before",
+    "the drawer shows the saved name after a reload"
+  ],
+  "DV-ADP": [
+    "the Wi-Fi clients listed are the stations of the access point's own radios",
+    "the counts equal the rows of each filter",
+    "CSV and JSON hold the same devices as the list",
+    "no static address can be saved here: the page says that the Gateway does it",
+    "looking and searching writes nothing"
+  ],
+  "DV2-MON": [
+    "adding a static device is not offered in any view; the page sends to the Gateway",
+    "Static IP shows exactly the reservations of the router",
+    "All, Online and Offline add up; a device is in one of the two",
+    "search finds the device by name, address and MAC",
+    "CSV and JSON hold the router's own values"
+  ],
+  "DV3-MON": [
+    "the filter pills count the rows they show; there is no AP / Node bar",
+    "Rename writes the name to dhcp and the row shows it after a reload",
+    "Wake sends exactly one magic packet out of the LAN bridge",
+    "dhcp is byte-identical to before at the end"
+  ],
+  "DV5-MON": [
+    "band and Wireless pills count the stations both routers report",
+    "Static IP shows the hosts with an address in the access point's own dhcp",
+    "Parental, Limited and Blocked are empty while no rule exists",
+    "every view links to the Gateway instead of Add static device"
+  ],
+  "BCN-01": [
+    "a standalone router with Flux announces itself on the LAN and appears under Ready to add, by Refresh and without it within 10 minutes",
+    "the card shows its real name, address and Flux version",
+    "it can be added as Adopted AP and as Monitored AP from there",
+    "after joining it is gone from Ready to add and is in the list once",
+    "a wrong password is refused with the reason; the router stays standalone and unchanged"
+  ],
+  "BCN-02": [
+    "a router with the Gateway's own address is not taken in with that address; the page says why",
+    "the join page suggests a free address inside the Gateway's network, and that one is used",
+    "an address another access point has is refused the same way",
+    "at no moment do two routers answer for one address",
+    "after joining the Gateway lists it once, at the new address"
+  ],
+  "BCN-03": [
+    "link lost while it joins: afterwards the router is either untouched or fully joined, never half",
+    "the backup from before is kept while it is joined",
+    "the page says what happened within its time limit",
+    "Add works again when the link is back, without a cleanup by hand"
+  ],
+  "BCN-04": [
+    "a code older than 10 minutes is refused on the router that wants to join, with the reason",
+    "the Gateway page marks the code as expired and offers a new one",
+    "a code that a router has used gives a second use no trusted membership: Not paired on the Gateway",
+    "the second use is refused and the page says that the code was used",
+    "a damaged code and a code of another kind are refused with their own reason",
+    "a refused code leaves the router's settings unchanged and nothing staged"
+  ],
+  "BCN-05": [
+    "a router that claims to be an access point of this mesh without the pairing key is not accepted as one",
+    "it is marked as Not paired, whatever name it uses",
+    "no password and no Wi-Fi setting is sent to it, also not by Sync or an automatic sign-in",
+    "an answer copied from the real access point is refused"
+  ],
+  "BCN-06": [
+    "Overview: model, firmware, uptime, memory and ports are the access point's own",
+    "Clients: the list equals the stations of its radios",
+    "Wi-Fi tab: networks, channel, width and power equal its own wireless settings",
+    "LAN & WAN is there on a Monitored AP only and shows its own address and mask",
+    "Firewall and VPN tabs are there on a Monitored AP only and show its own values",
+    "Software: the package list equals apk on the access point",
+    "Admin and Logs & Clock: name, clock and log lines are its own",
+    "a change made there is written on the access point only; the Gateway's settings stay byte-identical",
+    "not kept in time: the access point goes back by itself"
+  ],
+  "BCN-07": [
+    "a change on the access point's own page is shown in Manage after Refresh",
+    "of two changes the one kept last is on the router, complete and without a mix",
+    "a save in Manage of one value does not write back an older value of another field",
+    "both pages show the same true value after a reload"
+  ],
+  "BCN-08": [
+    "after the password was changed on the access point a new sign-in with the old one is refused",
+    "the page asks to sign in again and says that the password is wrong",
+    "the new password signs in and Manage works again",
+    "Sync password with Gateway sets the Gateway's password on the access point; the old one no longer works"
+  ],
+  "BCN-09": [
+    "an access point with an older Flux is listed with its version and Update is offered",
+    "Sync Wi-Fi works with it: names and keys are the Gateway's, its radios are on air",
+    "settings the older version does not know do no harm: its other settings stay unchanged",
+    "after the update the access point is paired and in sync without a new join"
+  ],
+  "BCN-10": [
+    "an access point that does not answer is shown offline by name; the others stay usable",
+    "Sign in to all names the one that failed with its reason; the others are signed in",
+    "Sync finishes for the reachable ones and marks the others Out of sync",
+    "an update of all skips the unreachable one with the reason and finishes the others"
+  ],
+  "BCN-11": [
+    "after joining as Monitored AP its network, dhcp, firewall and wireless files are as before, except a missing Wi-Fi country",
+    "its own guest network still gives addresses to a client",
+    "its own firewall rule is still loaded in nftables",
+    "only its flux settings hold the new role; leaving brings them back"
+  ],
+  "BCN-12": [
+    "an offline access point can be dropped from the list without a sign-in",
+    "the entry is gone from the Gateway and stays gone after Refresh and a reload",
+    "back online, the access point's own page says that the Gateway removed it and offers Leave mesh",
+    "Leave mesh works there: standalone, its Wi-Fi password of the network erased when chosen",
+    "without that choice an online access point is not dropped: the page asks to sign in first"
+  ],
+  "BCN-13": [
+    "after a reset the same router at the same address is no longer accepted by its name: not paired, no settings sent",
+    "it appears under Ready to add again",
+    "added again it is paired and in sync, and in the list once"
+  ],
+  "BCN-15": [
+    "channel, width and power are set on the access point's radio and on air",
+    "power 0 is written and sent as 0 dBm; Auto removes the option",
+    "Revert in the panel puts the fields back and writes nothing",
+    "the radio switch turns the band off and on again; its clients come back",
+    "names, passwords and security are shown as the Gateway's and cannot be changed",
+    "the access point stays in sync; the Gateway's own wireless settings are unchanged",
+    "not kept in time: the old radio settings are on air again",
+    "Share QR holds the name and password that join this access point"
+  ],
+  "BCN-16": [
+    "Add on all bands writes the network on both radios of the access point and a client joins it",
+    "a new name, security and password are on air after Keep",
+    "a network of one band can be added, edited and deleted alone",
+    "a password that is too short and a name over 32 bytes are refused with the reason",
+    "Remove takes only this network away; the others stay on air",
+    "not kept in time: the old networks are back",
+    "the Gateway's wireless settings stay byte-identical"
+  ],
+  "BCN-17": [
+    "the Gateway's own address, an address outside its network and a wrong mask are refused with the reason",
+    "Revert keeps the old address",
+    "after Keep the access point answers at the new address only and Manage goes on there without a new sign-in",
+    "the Gateway lists it once",
+    "Reconnect WAN restarts the access point's own WAN interface and says so"
+  ],
+  "BCN-18": [
+    "Software Flow Offloading off and on again is in the access point's firewall settings and in nftables",
+    "the page shows the values of its own firewall page",
+    "the VPN tab shows the tunnels wg reports, or that there is none",
+    "the Gateway's firewall is unchanged",
+    "an error is shown when the access point refuses the change"
+  ],
+  "BCN-19": [
+    "Check for updates shows the access point's own version and packages",
+    "one package is installed on the access point and not on the Gateway",
+    "Remove takes it away; /etc/apk/world is byte-identical to before",
+    "packages the router needs to stay reachable cannot be removed",
+    "the installed list equals apk list on the access point"
+  ],
+  "BCN-20": [
+    "a new name is in the access point's settings, in its kernel and in the Gateway's list",
+    "a name with invalid characters is refused with the reason",
+    "different repeated passwords: Change Password stays off, nothing is changed",
+    "a new password opens the access point and the old one does not",
+    "the Gateway stays signed in and Manage works on without a new sign-in",
+    "the Gateway's own password and name are unchanged"
+  ],
+  "BCN-21": [
+    "the log lines shown are in the access point's own log",
+    "a wrong clock is reported in Config Health",
+    "Sync Clock & Country sets the access point's clock to the Gateway's time, within 5 seconds",
+    "the Wi-Fi country equals the Gateway's afterwards",
+    "the finding is gone in Config Health"
+  ],
+  "BCN-22": [
+    "Reboot asks first; Cancel does nothing",
+    "the access point starts again exactly once",
+    "the page shows it as restarting or offline meanwhile",
+    "it is back in the list by itself and Manage works without a typed password",
+    "its settings are as before and its Wi-Fi is on air",
+    "the Gateway is not restarted"
+  ],
+  "BCN-23": [
+    "Open LuCI opens the shown router's LuCI in a new tab",
+    "switching the router with an unsaved change asks first",
+    "Stay keeps the typed value; Leave drops it, nothing is written",
+    "another tab of Manage with an unsaved change asks first",
+    "after switching, name, address and values are those of the other router"
+  ],
+  "BCN-24": [
+    "Make this the Gateway sets the role in the flux settings and the router announces itself as Gateway",
+    "a new code and key replace the ones on the page and are different",
+    "Copy puts exactly the shown code and key on the clipboard",
+    "the key is hidden until Show and hidden again with Hide",
+    "the page counts down 10 minutes and then marks the code as expired",
+    "the key is in no file of the router and not in the browser's storage",
+    "on an access point no code can be made"
+  ],
+  "SI1": [
+    "one sign-in window: the Gateway password in one click when the access point has the same",
+    "a password of its own can be typed and is remembered until logout",
+    "a refused password is named; no session on the access point",
+    "after its rpcd restarted the page signs in again by itself",
+    "35 minutes without use: still signed in",
+    "logout ends the sessions on the access point too"
+  ],
+  "PK0": [
+    "an access point with a Flux from before pairing is listed as Not paired with the hint to update",
+    "its wireless settings are untouched"
+  ],
+  "PK1": [
+    "before the sign-in it is Not paired and gets no sync",
+    "one sign-in pairs it: both routers hold the key, files readable by root only",
+    "the key never reaches the browser"
+  ],
+  "PK2": [
+    "the Gateway accepts the access point only with the right proof, also after both services restarted",
+    "the access point accepts the Gateway only with the right proof",
+    "the light follows a signed answer and ignores an unsigned one"
+  ],
+  "PK3": [
+    "Remove deletes the key on the access point",
+    "with the old key it is told that it was removed and is not listed",
+    "with a new join id it is a stranger, never a member"
+  ],
+  "PK4": ["added again it is paired without a further step", "the access point recognises its Gateway"],
+  "PN1": [
+    "the Gateway stores the key of the certificate the access point really uses",
+    "a wrong stored key is replaced only after a fresh proof",
+    "without a proof no sign-in is sent",
+    "sign-in from the page works"
+  ],
+  "S1a": [
+    "role Gateway in the flux settings and roaming on every main network of the Gateway",
+    "steering is set up and running",
+    "the access point is unchanged",
+    "WPA2 and WPA3 clients without fast roaming still join"
+  ],
+  "S1b-NP": [
+    "a router that still routes is not adopted; the page says to prepare it first",
+    "its settings are unchanged"
+  ],
+  "S1d": [
+    "the access point holds role, mode and the Gateway's address",
+    "names, passwords, roaming, country and time server are the Gateway's",
+    "both radios run them on air",
+    "the Gateway lists it as Adopted AP"
+  ],
+  "S1e": [
+    "a WPA2 and a WPA3 client join the access point's own radio",
+    "the client's address comes from the Gateway",
+    "a wrong password is refused",
+    "only the Gateway answers a wired device that asks for an address"
+  ],
+  "S2": [
+    "a new name on the Gateway marks an access point that is not signed in as Out of sync",
+    "Sync now brings name and revision over; nothing is staged",
+    "a signed-in access point is synced by Keep alone",
+    "a client joins the access point under the new name with an address from the Gateway"
+  ],
+  "S3": [
+    "Remove without a sign-in changes nothing and asks to sign in",
+    "after signing in the access point is standalone and its settings are byte-exact as before it joined",
+    "the Gateway no longer lists it",
+    "it still reaches the internet"
+  ],
+  "ER1": [
+    "no file on the access point holds the Gateway's Wi-Fi password, on flash or in memory",
+    "it is standalone, its main Wi-Fi is off, nothing is staged",
+    "the Gateway's settings are unchanged",
+    "it still works as a wired router"
+  ],
+  "ER2": [
+    "an access point with the Gateway's password: a new one is required and the same is refused",
+    "afterwards the old password does not open it, the new one does",
+    "the Gateway keeps its own password"
+  ],
+  "ER3": [
+    "leaving from the access point itself brings its earlier network back",
+    "no file holds a password of the Gateway"
+  ],
+  "ER4": [
+    "a Monitored AP keeps its own network, dhcp, firewall and wireless settings",
+    "saved copies of other routers are gone from it"
+  ],
+  "M1": [
+    "role Monitored and the Gateway's address are set",
+    "its own settings are unchanged except a missing Wi-Fi country",
+    "the Gateway lists it as Monitored AP"
+  ],
+  "M2-GW": ["opening Manage writes nothing on the access point", "firmware, ports and role shown are its own"],
+  "M2-W": [
+    "a Wi-Fi change from the Gateway is written and on air on the access point",
+    "a client joins it with the password",
+    "the Gateway's settings are unchanged",
+    "Revert brings the old network back"
+  ],
+  "M2-IP": [
+    "the Gateway's own address and one outside its network are refused with a reason",
+    "Revert keeps the old address",
+    "after Keep it stays at the new address; the Gateway lists it once and online",
+    "moved back, its network settings are as before; the Gateway is unchanged"
+  ],
+  "M3": [
+    "standalone again, its own settings unchanged",
+    "its time servers are its own again",
+    "the Gateway no longer lists it, nothing is staged"
+  ],
+  "J0": [
+    "a wrong one-time key is refused with the reason",
+    "the router's settings are unchanged and nothing is staged"
+  ],
+  "J1": [
+    "joined as Adopted AP with the Gateway's names, security, roaming, steering and revision",
+    "the Gateway lists it as Adopted AP"
+  ],
+  "J2": ["joined as Monitored AP with its own settings kept", "the Gateway lists it as Monitored AP"],
+  "J3": [
+    "the access point takes over the Gateway's password",
+    "the Gateway manages it with one click, nothing typed",
+    "leaving brings its settings back byte-exact",
+    "afterwards neither router has a password"
+  ],
+  "MODE-UP-1": [
+    "the access point is adopted on both sides and listed once",
+    "names, passwords and country are the Gateway's; no network of its own is left",
+    "DHCP and firewall are off on it"
+  ],
+  "MODE-DOWN-RESTORE": [
+    "its network, dhcp, firewall, wireless and services are byte-exact as before it was adopted",
+    "its own pages are back",
+    "the Gateway lists it as Monitored AP"
+  ],
+  "MODE-UP-2": [
+    "the access point is adopted on both sides and listed once",
+    "names, passwords and country are the Gateway's; no network of its own is left"
+  ],
+  "MODE-DOWN": [
+    "it keeps the names, security and passwords it has",
+    "only the mesh roaming settings are gone",
+    "the Gateway lists it as Monitored AP"
+  ],
+  "MODE-RESET": ["its own Wi-Fi and services are as before the switch rows"],
+  "FIRM-01": [
+    "with a passphrase the file holds no readable name, password or key",
+    "different repeated passphrases: the button stays off and the page says so",
+    "without a passphrase the page warns and the file is readable",
+    "the encrypted file opens with its passphrase only",
+    "the snapshot on the router is readable by root only",
+    "Cancel keeps the snapshot on the router and saves no file"
+  ],
+  "FIRM-02": [
+    "a cut file and a file that is no snapshot are refused with the reason, nothing is staged",
+    "a snapshot of another model warns and needs a tick before it can be staged",
+    "a snapshot of an older Flux without the newer sections restores its own ones",
+    "the preview names every setting that differs before anything is staged",
+    "network ports and radios of another model are not taken over"
+  ],
+  "FIRM-03": [
+    "restoring a snapshot with another LAN address is applied under rollback",
+    "the page goes on at the restored address after Keep",
+    "not kept in time: the router is back at its old address",
+    "a snapshot from before the join on an access point: the page says what happens to the mesh role"
+  ],
+  "FIRM-04": [
+    "with too little space the snapshot is refused and the free space is named",
+    "no partial file is left, the older snapshots are still readable",
+    "the sixth snapshot removes the oldest; never more than 5",
+    "space back: the next snapshot works"
+  ],
+  "FIRM-05": [
+    "Daily, Weekly and Monthly each write their one line to the crontab; other lines stay",
+    "the scheduled command makes a snapshot, and none when nothing changed",
+    "Copy to USB: the drive holds the snapshot and never more than 5",
+    "USB wanted but no drive: the snapshot is still made and the page says that no drive was found"
+  ],
+  "FIRM-11": ["a snapshot goes to every signed-in access point; one that is not signed in is named"],
+  "FIRM-06": [
+    "the router starts the new image with its settings byte-identical",
+    "Flux and the packages installed before are back by themselves",
+    "the restore report on the page names what was installed again",
+    "Wi-Fi is on air, the access point is still paired",
+    "password and sign-in work as before"
+  ],
+  "FIRM-07": [
+    "an image of another model, a factory image and a cut file are refused with the router's own reason",
+    "no Flash button for any of them",
+    "the refused file is gone from the router's memory",
+    "a text file is refused the same way"
+  ],
+  "FIRM-08": [
+    "without internet the router and LuCI work; Flux says or logs that it waits",
+    "when the internet is back Flux returns by itself",
+    "the settings are as before"
+  ],
+  "FIRM-09": [
+    "the word must be typed exactly before the button works",
+    "the router starts empty at 192.168.1.1 without a password",
+    "the page says at which address to go on",
+    "installed again from the rescue copy it is as before"
+  ],
+  "FIRM-10": [
+    "an upload cut in the middle leaves the router running and unchanged",
+    "no part of the image stays in memory after the next upload or Cancel",
+    "the page says that the upload failed and can be tried again"
+  ],
+  "FB1": [
+    "the snapshot holds every tracked file byte for byte",
+    "nothing changed: Restore says that no file differs",
+    "after an outside change Restore stages the way back, Apply puts it into effect",
+    "the downloaded file opens with its passphrase only; the content equals the router's files",
+    "the schedule adds one line to the crontab and Off removes it",
+    "Delete removes the file and the entry"
+  ],
+  "FB2a": [
+    "Save keep-list writes the line and sysupgrade lists the file",
+    "removed again: the file is byte-identical with the same mode"
+  ],
+  "FB2b": ["the release shown is the newest one openwrt.org names", "a failed check says so and shows no version"],
+  "FB2c": [
+    "the access point holds the Gateway's latest snapshot after Exchange",
+    "Show copies lists it as this router's own",
+    "without a sign-in the page asks for one and nothing is copied"
+  ],
+  "FB-IMPORT": [
+    "a wrong passphrase is refused and nothing is staged",
+    "the preview names the changed settings",
+    "Apply with Keep makes the setting byte-exact as in the file",
+    "a file that is no snapshot is refused"
+  ],
+  "FW-UPV": [
+    "the image on the router is the same, byte for byte, and passes the router's own check",
+    "Flash now is offered and asks before it does anything",
+    "Cancel removes the image; the router did not restart"
+  ],
+  "FW-UPV-BAD": [
+    "the router's own reason is shown",
+    "no Flash button",
+    "the refused image is removed from memory at once"
+  ],
+  "FR-GUARD": [
+    "the dialog says what is lost and at which address the router comes back",
+    "Erase & Reset stays off until the word is typed exactly",
+    "Cancel: the router did not restart, its settings are unchanged"
+  ],
+  "A6": [
+    "the file is an archive sysupgrade can read; its settings equal the router's",
+    "no copy stays in the router's memory",
+    "a session without rights gets no file"
+  ],
+  "A6-ADP": [
+    "the file is an archive sysupgrade can read; its settings equal the router's",
+    "no copy stays in the router's memory"
+  ],
+  "FB1-ADP": [
+    "the snapshot holds every tracked file byte for byte",
+    "nothing changed: Restore says that no file differs",
+    "after an outside change Restore stages the way back, Apply puts it into effect",
+    "the downloaded file opens with its passphrase only; the content equals the router's files",
+    "the schedule adds one line to the crontab and Off removes it",
+    "Delete removes the file and the entry"
+  ],
+  "FB2b-ADP": ["the release shown is the newest one openwrt.org names"],
+  "FB2a-ADP": [
+    "Save keep-list writes the line and sysupgrade lists the file",
+    "removed again: the file is byte-identical with the same mode"
+  ],
+  "FB-IMPORT-ADP": [
+    "a wrong passphrase is refused and nothing is staged",
+    "the preview names the changed settings",
+    "Apply with Keep makes the setting byte-exact as in the file",
+    "a file that is no snapshot is refused"
+  ],
+  "FR-GUARD-ADP": [
+    "the dialog says what is lost and at which address the router comes back",
+    "Erase & Reset stays off until the word is typed exactly",
+    "Cancel: the router did not restart, its settings are unchanged"
+  ],
+  "FW-UPV-ADP": [
+    "the image on the router is the same, byte for byte, and passes the router's own check",
+    "Flash now is offered and asks before it does anything",
+    "Cancel removes the image; the router did not restart"
+  ],
+  "FW-UPV-BAD-ADP": [
+    "the router's own reason is shown",
+    "no Flash button",
+    "the refused image is removed from memory at once"
+  ],
+  "FB2c-ADP": [
+    "Show copies from the Gateway lists the access point's own snapshot held there",
+    "without a sign-in the page asks for one"
+  ],
+  "A6-MON": [
+    "the file is an archive sysupgrade can read; its settings equal the router's",
+    "no copy stays in the router's memory"
+  ],
+  "FB-IMPORT-MON": [
+    "a wrong passphrase is refused and nothing is staged",
+    "the preview names the changed settings",
+    "Apply with Keep makes the setting byte-exact as in the file",
+    "a file that is no snapshot is refused"
+  ],
+  "FB1-MON": [
+    "the snapshot holds every tracked file byte for byte",
+    "nothing changed: Restore says that no file differs",
+    "after an outside change Restore stages the way back, Apply puts it into effect",
+    "the downloaded file opens with its passphrase only; the content equals the router's files",
+    "the schedule adds one line to the crontab and Off removes it",
+    "Delete removes the file and the entry"
+  ],
+  "FB2a-MON": [
+    "Save keep-list writes the line and sysupgrade lists the file",
+    "removed again: the file is byte-identical with the same mode"
+  ],
+  "FB2b-MON": ["the release shown is the newest one openwrt.org names"],
+  "FB2c-MON": [
+    "the Gateway holds no snapshot of a Monitored AP, and the page says so",
+    "without a sign-in the page asks for one"
+  ],
+  "FR-GUARD-MON": [
+    "the dialog says what is lost and at which address the router comes back",
+    "Erase & Reset stays off until the word is typed exactly",
+    "Cancel: the router did not restart, its settings are unchanged"
+  ],
+  "FW-UPV-BAD-MON": [
+    "the router's own reason is shown",
+    "no Flash button",
+    "the refused image is removed from memory at once"
+  ],
+  "FW-UPV-MON": [
+    "the image on the router is the same, byte for byte, and passes the router's own check",
+    "Flash now is offered and asks before it does anything",
+    "Cancel removes the image; the router did not restart"
+  ],
+  "SW-01": [
+    "the access points are updated first, the Gateway last",
+    "all routers run the same new version afterwards",
+    "/etc/config of both is unchanged",
+    "the page reloads by itself and shows the new version",
+    "the sign-ins and the pairing still work"
+  ],
+  "SW-02": [
+    "the access point that does not answer is named with the reason",
+    "the others are updated all the same",
+    "the Gateway is held back and can be updated with Update Gateway anyway",
+    "when it is back the update can be repeated and works"
+  ],
+  "SW-03": [
+    "feed not reachable: said in plain words with the feed's name",
+    "an index with a wrong signature is refused and said so",
+    "/etc/apk/world and the installed packages are unchanged",
+    "feed back: Refresh works again"
+  ],
+  "SW-04": [
+    "while apk is busy Install waits and then finishes",
+    "longer than the waiting time: says that another package task runs",
+    "nothing is half installed, /etc/apk/world as expected"
+  ],
+  "SW-05": [
+    "a name with ; or $() or ../ or a leading -- never reaches apk",
+    "the page says that the name is not valid",
+    "the router refuses such a call without the page too",
+    "a search text with markup is shown as text"
+  ],
+  "SW-06": [
+    "Remove is off for packages the router needs, with the reason",
+    "a library another package needs cannot be removed alone; apk's reason is shown",
+    "both routers stay reachable, nothing is removed"
+  ],
+  "SW-07": [
+    "every offered package installs from its page and the page then shows it as installed",
+    "it runs or answers afterwards",
+    "Remove takes it away; world and /etc/config are as before",
+    "the page shows Not installed again",
+    "packages that were there before stay untouched"
+  ],
+  "SW-08": [
+    "from an older version to this one the settings files keep their content",
+    "the start-up scripts ran once and are gone",
+    "old schedules, alerts, limits and snapshots are still there and work",
+    "a second update of the same version changes nothing"
+  ],
+  "SW-09": [
+    "the list equals apk list -u on the chosen router",
+    "an update changes only the chosen router",
+    "the settings of the updated package are kept",
+    "Update all add-ons goes through the list one by one and names a failure",
+    "kernel parts are listed but not offered"
+  ],
+  "SW-010": [
+    "with less than 256 KB free Install is refused and names the free space",
+    "apk was not started: world and the installed list are unchanged",
+    "with space back the same package installs"
+  ],
+  "SW-10": [
+    "Update All Selected asks for the sign-in of the routers that need it",
+    "Skip updates only the signed-in ones; the skipped ones stay listed as not updated",
+    "Sign in and continue updates those too",
+    "Cancel updates nothing"
+  ],
+  "SW1": [
+    "the add-on updates shown equal apk list -u on the Gateway",
+    "the access point's list equals its own apk list -u"
+  ],
+  "SW2": ["the newest OpenWrt release shown is the one openwrt.org names"],
+  "SW3": ["the box of a router without an update is off and says why", "ticking changes nothing on either router"],
+  "SW4": [
+    "Install puts exactly this package into apk and world, and it runs",
+    "Remove takes it away; /etc/apk/world is byte-identical",
+    "pressed right after the page opened it waits for the running check (HW-32)"
+  ],
+  "SW5": [
+    "the notice names the access point that is not signed in",
+    "after signing in a session exists on the access point and the notice is gone",
+    "no update was started"
+  ],
+  "UPD1": [
+    "one click brings both routers to the new version",
+    "the access point's row says Up to date at once",
+    "the sign-ins survive the update",
+    "/etc/config is unchanged on both"
+  ],
+  "SW6": [
+    "Refresh feed reports success only when every feed answered",
+    "Search feed lists what apk search finds",
+    "Install and Remove from the search result; world byte-identical after"
+  ],
+  "EQ-PKG-ADP": [
+    "packages of pages the Gateway manages are not offered here",
+    "one offered package is installed and removed here on the same path as on the Gateway",
+    "world and /etc/config are as before"
+  ],
+  "A7": [
+    "the installed list equals apk list -I",
+    "after Install the package is in apk and world",
+    "after Remove world and the installed list are as before"
+  ],
+  "SW1-SW3-ADP": ["the add-on updates shown equal apk list -u on this router", "the newest OpenWrt release is named"],
+  "SW4-ADP": [
+    "Install puts exactly this package into apk and world, and it runs",
+    "Remove takes it away; /etc/apk/world is byte-identical"
+  ],
+  "SW6-ADP": [
+    "Refresh feed reports success only when every feed answered",
+    "Search feed lists what apk search finds",
+    "Install and Remove from the search result; world byte-identical after"
+  ],
+  "SW1-SW3-MON": ["the add-on updates shown equal apk list -u on this router", "the newest OpenWrt release is named"],
+  "SW4-MON": [
+    "Install puts exactly this package into apk and world, and it runs",
+    "Remove takes it away; /etc/apk/world is byte-identical"
+  ],
+  "SW6-MON": [
+    "Refresh feed reports success only when every feed answered",
+    "Search feed lists what apk search finds",
+    "Install and Remove from the search result; world byte-identical after"
+  ],
+  "EQ-PKG-MON": [
+    "the same packages are offered as on the Gateway",
+    "one offered package is installed and removed here on the same path as on the Gateway",
+    "world and /etc/config are as before"
+  ],
+  "WIZ-01": [
+    "on an empty router the wizard starts with Wi-Fi off, the default name and no password",
+    "after Save & Apply and Keep: name, time zone, country, internet and both Wi-Fi bands are as entered",
+    "the router is online",
+    "a client joins the new Wi-Fi with the new password",
+    "the next sign-in needs the new password; an empty one is refused"
+  ],
+  "WIZ-02": [
+    "the summary shows every value that was entered",
+    "each Edit opens its own step and the summary shows the change",
+    "passwords are not readable in the summary",
+    "nothing is written or staged before Save & Apply"
+  ],
+  "WIZ-03": [
+    "the change is applied under rollback while the browser is on the old Wi-Fi",
+    "the page says to join the new network",
+    "back within the time over the new network it can be kept",
+    "nobody comes back: the old name is on air again"
+  ],
+  "WIZ-04": [
+    "Back keeps what was typed",
+    "a reload or another page in the middle has written and staged nothing",
+    "run again it starts with the router's own values, not with defaults",
+    "a second run without a change says that there is nothing to change"
+  ],
+  "WIZ-05": [
+    "bands with different names or passwords: Unified Wi-Fi says so and names them",
+    "one band chosen: only that band changes, the other stays byte-identical",
+    "unified and kept: both bands have the one name and password"
+  ],
+  "WZ1": [
+    "nothing changed: says so, no settings file changes and nothing is staged",
+    "also with an adopted access point: it stays in sync"
+  ],
+  "WZ2": [
+    "name, time zone and Wi-Fi name are in the settings, in the kernel and on air",
+    "a client joins under the new name and gets an address",
+    "the internet stays up",
+    "the way back leaves every file as before",
+    "the access point is reported Out of sync and follows with Sync now"
+  ],
+  "WZ3": ["Revert now: every settings file is exactly as before", "the old name is on air again"],
+  "WZ4": ["PPPoE on a Wi-Fi uplink is refused with the reason", "nothing is staged"],
+  "WZ5": [
+    "Show password shows the typed password and hides it again, in step 1 and 3",
+    "the country is on every radio and in the kernel; the internet stays up",
+    "WPA2 only is what the radio runs, and a WPA2 client joins",
+    "the admin password is untouched",
+    "back again: settings as before"
+  ],
+  "WZ6": [
+    "with every band off the wizard offers to turn Wi-Fi on",
+    "the chosen bands are on with name, password and country",
+    "Revert now turns them off again",
+    "a band that does not start is named"
+  ],
+  "WZ1-AP": [
+    "nothing changed: says so, no settings file changes and nothing is staged",
+    "Wi-Fi off and internet off are explained in their steps"
+  ],
+  "WZ2-AP": [
+    "only the system settings change",
+    "its Wi-Fi settings stay byte-identical",
+    "the way back leaves every file as before"
+  ],
+  "WZ3-AP": ["Revert now: every settings file is exactly as before"],
+  "WZ4-AP": ["no internet choices; says that the internet comes through the LAN and from which address"],
+  "WZ-PW": [
+    "the router takes the new password; an empty one is refused",
+    "no settings file changes",
+    "a new sign-in to Flux works with it",
+    "afterwards the router has no password again"
+  ],
+  "WZ-ADOPTED": [
+    "country and Wi-Fi are shown as managed by the Gateway, the internet as coming through the LAN",
+    "a new name changes the system settings only; network, wireless, dhcp and firewall stay byte-identical",
+    "the Gateway still sees it in sync",
+    "the way back leaves every file as before"
+  ],
+  "WZ-MON": [
+    "internet through the LAN; the Wi-Fi fields hold its own values",
+    "the new Wi-Fi name is on air on the access point and a client joins it",
+    "network, dhcp and firewall stay byte-identical",
+    "the Gateway's settings are unchanged",
+    "Revert now and the way back leave every file as before"
+  ],
+  "WZ-PW-ADP": [
+    "the router takes the new password; an empty one is refused",
+    "no settings file changes",
+    "a new sign-in to Flux works with it",
+    "afterwards the router has no password again"
+  ],
+  "WZ-PW-MON": [
+    "the router takes the new password; an empty one is refused",
+    "no settings file changes",
+    "a new sign-in to Flux works with it",
+    "afterwards the router has no password again"
+  ],
+  "WZ5-MON": [
+    "Show password shows the typed password and hides it again, in step 1 and 3",
+    "the country is on every radio and in the kernel",
+    "WPA2 only is what the radio runs, and a WPA2 client joins",
+    "the admin password is untouched",
+    "back again: settings as before"
+  ],
+  "LIFE-01": [
+    "flux alone installs from the signed feed on a clean router and the page opens over http and https",
+    "with flux-mesh the Beacons page works; flux-full brings its helper packages",
+    "only files of Flux are added; no file of LuCI changes",
+    "network, wireless, dhcp and firewall are as before, except Flux's own include"
+  ],
+  "LIFE-02": [
+    "the installed size is not larger than documented",
+    "Flux runs with 128 MB of memory without an out-of-memory kill",
+    "the pages open in usable time on a slowed browser and router"
+  ],
+  "LIFE-03": [
+    "Flux on 24.10 says that this version is not supported",
+    "nothing is written",
+    "the package does not install where apk is missing"
+  ],
+  "LIFE-04": [
+    "access point: Wi-Fi, address and internet work on after the removal",
+    "Gateway: internet, Wi-Fi and DHCP work on after the removal",
+    "cron lines, start-up scripts, firewall include and rpcd methods of Flux are gone",
+    "what stays in /etc/flux is what the documentation says",
+    "installed again it is a working router with Flux"
+  ],
+  "LIFE-05": [
+    "an empty wireless file: Flux opens and says what is wrong; other pages work",
+    "a damaged flux file: Flux opens and names it",
+    "a full overlay: Flux opens, a save is refused with the reason, no file is cut",
+    "repaired: everything works without a reinstall"
+  ],
+  "LIFE-06": [
+    "both routers are back within 5 minutes without help",
+    "roles, pairing and sync are as before",
+    "both radios are on air and a client gets an address and internet",
+    "an access point that starts before its Gateway finds it"
+  ],
+  "LIFE-07": [
+    "every page opens without errors on the other model",
+    "ports, radios and LEDs are the ones the model has",
+    "LAN and Wi-Fi changes work there"
+  ],
+  "X1": [
+    "after a cold start roles, settings and pairing are as before, nothing is staged",
+    "every network is on air and the internet is back",
+    "Flux answers over https",
+    "the clock is right and the access point takes it from the Gateway"
+  ],
+  "X2": [
+    "the removal takes no system or LuCI package with it",
+    "while Flux is gone SSH, LuCI, network and Wi-Fi work unchanged",
+    "Flux's files, methods, rights and cron lines are gone",
+    "installed again: same version, packages and world as before; sign-in works"
+  ],
+  "X3": [
+    "the files Flux needs are on sysupgrade's keep list before anything is flashed",
+    "after the upgrade /etc/config is byte-exact",
+    "Flux and the listed packages are back by themselves, world as before",
+    "password, name and access points are as before; sign-in works"
+  ],
+  "COMBO-01": [
+    "every feature is on at the same time and each still works",
+    "no crash, no out-of-memory kill and no new kind of error in the log for the time it runs",
+    "free memory and load stay stable",
+    "nothing piles up: cron lines, firewall rules and Flux's processes stay the same number"
+  ],
+  "COMBO-02": [
+    "after the new address range every feature points to it: forwards, reservations, guest, VPN, limits",
+    "a client gets an address of the new range and internet",
+    "the access point is found and managed at its new address",
+    "the way back leaves every file as before"
+  ],
+  "COMBO-03": [
+    "the restored settings equal the snapshot except keys made new by design",
+    "every feature works again after the restore",
+    "the access point is paired again without a new join"
+  ],
+  "COMBO-04": [
+    "Wi-Fi change, access point change and Config Health fix from three tabs run one after the other or are refused with a reason",
+    "the access point has one complete set of settings, never a mix",
+    "one rollback timer at a time on each router"
+  ],
+  "COMBO-05": [
+    "all jobs of the same minute run to the end",
+    "no lock and no half file is left",
+    "none of them runs twice",
+    "the router answers during that minute"
+  ],
+  "COMBO-06": [
+    "blocked wins over VPN routing, guest and forward: no packet gets out",
+    "paused, then resumed: the other rules work again unchanged",
+    "the firewall holds the rules in that order"
+  ],
+  "COMBO-07": [
+    "not kept: the Gateway has its old network again",
+    "the access point has the same old network, in sync, never the dropped name",
+    "a client joins both routers with the old password"
+  ],
+  "COMBO-08": [
+    "a value saved in LuCI is shown in Flux after a reload",
+    "a save in Flux keeps options Flux does not know",
+    "a value saved in Flux is what LuCI shows",
+    "a change LuCI has staged is neither lost nor applied by Flux"
+  ],
+  "WAN-01": [
+    "R2 as the PPPoE provider: pppd is up, the default route is on pppoe-wan, MTU 1492",
+    "with an ISP VLAN the session runs over the tagged port",
+    "a name resolves and an https download of 5 MB works through the line",
+    "a device's connections get their packet size lowered to the line (MSS clamp)",
+    "the password is masked on the page and in the review, and is not in the system log",
+    "a reload shows PPPoE, the user name and the live address",
+    "back to DHCP takes user name and password out of the configuration"
+  ],
+  "WAN-02": [
+    "R2 as the PPPoE provider refuses the password: no address, the refusal is in the system log",
+    "the page says that the provider refused user name or password, not only Disconnected",
+    "with the right password the line comes up without a restart",
+    "an empty user name is refused, nothing written"
+  ],
+  "WAN-03": [
+    "ISP VLAN 35 with R2 as the provider: the WAN device is the tagged one and gets an address on it",
+    "online through the tagged line",
+    "the LAN is not interrupted",
+    "IPv6 of the provider (wan6) uses the tagged device as well",
+    "a reload shows device and VLAN in their own fields",
+    "the VLAN taken out: the untagged device is back, no tagged device is left"
+  ],
+  "WAN-04": [
+    "0, 4095, a negative number, a fraction and text are refused with the range, nothing written",
+    "1 and 4094 reach the review as typed",
+    "an empty field means no VLAN"
+  ],
+  "WAN-05": [
+    "an address in the LAN range is refused before anything is written",
+    "the message names the other network and its address",
+    "a wider mask that takes in the LAN is refused too",
+    "the old connection goes on"
+  ],
+  "WAN-06": [
+    "a gateway outside the subnet is refused",
+    "the own address as gateway is refused",
+    "network and broadcast address are refused",
+    "/31: accepted and online with R2 as the other end, or refused with a reason",
+    "/32 with a gateway: accepted with an on-link route, or refused with a reason",
+    "the old connection goes on after every refusal"
+  ],
+  "WAN-07": [
+    "the typed address is on the WAN device",
+    "R2 as the provider sees the request from the cloned address and gives it a lease",
+    "cleared: the port has its own address again",
+    "a value that is no MAC address is refused, nothing written",
+    "a group address (first byte odd) and all zeros are refused",
+    "a reload shows the cloned address"
+  ],
+  "WAN-08": [
+    "575, 9001, 0 and text are refused, nothing written",
+    "576, 1280 and 1500 are on the device after Apply",
+    "below 1280 the page says that IPv6 stops",
+    "large packets pass up to the set size and not above",
+    "empty: the default again, no option left"
+  ],
+  "WAN-09": [
+    "a provider (R2) that hands out the LAN's own range: the page shows a conflict with both networks",
+    "Config Health lists it",
+    "the fix is named: change the LAN address",
+    "the router stays reachable on the LAN",
+    "the notice goes once the provider gives another range"
+  ],
+  "WAN-10": [
+    "line lost: shown as disconnected without a reload",
+    "line back: online again by itself, no restart",
+    "the outage is in Speed & Uptime once, with its length",
+    "the lease is renewed before it ends and the address stays",
+    "the provider does not answer DHCP: no address; it comes by itself once the provider answers"
+  ],
+  "WAN-11": [
+    "a provider address in 100.64.0.0/10 (R2): the Network Doctor names carrier-grade NAT, not double NAT",
+    "Port Forwarding says that forwards cannot work on such a line",
+    "Dynamic DNS says that the name cannot lead here",
+    "Look up offers the public address"
+  ],
+  "WAN-12": [
+    "an interface of another type (ds-lite, map-e) made in LuCI is shown with its own name, not as DHCP",
+    "saving another field of the page keeps type and options of that interface",
+    "an IPv6-only line: the page says that there is no IPv4 address instead of an error",
+    "a real DS-Lite or MAP-E line carries IPv4"
+  ],
+  "WAN-13": [
+    "only the provider's servers: the router asks those",
+    "servers on the Internet page: the router asks those, the provider's are out",
+    "servers on DNS & Local Names win over those of the Internet page",
+    "DHCP DNS (Option 6): devices get exactly these, the router's own lookups do not change",
+    "each of the three help texts says who uses its servers, and which one wins"
+  ],
+  "WAN-14": [
+    "a port of the LAN is not offered as WAN device",
+    "the LAN bridge itself is not offered",
+    "a port taken out of the LAN bridge is offered and is only in one place after Apply",
+    "a saved WAN device that is a LAN port is still shown, with a warning"
+  ],
+  "WAN-15": [
+    "Test internet: Reachable, with the router's own ping output",
+    "Test internet with the line down: Failed, the result of before is gone",
+    "Reconnect: the interface starts again and the router is online; an access point does not offer it",
+    "Look up: the public address the router itself sees",
+    "nothing is written to the router"
+  ],
+  "N1": [
+    "DHCP to Static with the same address: up and online, no DHCP client left on the uplink",
+    "back to DHCP: a new client, online",
+    "the review names each change before it is applied",
+    "ISP VLAN, MAC cloning and PPPoE are not offered on a Wi-Fi uplink",
+    "network is byte for byte as before"
+  ],
+  "N3": [
+    "Cloudflare: only its servers are in use, names resolve",
+    "Custom: exactly the typed server",
+    "Custom without a server, and text that is no address, are refused",
+    "Use ISP's DNS: the provider's servers are back",
+    "network is byte for byte as before"
+  ],
+  "N3b": [
+    "Quad9: exactly its two servers are in use, names resolve",
+    "Google: exactly its two servers are in use, names resolve",
+    "AdGuard: exactly its two servers are in use, names resolve",
+    "Use ISP's DNS: network is byte for byte as before"
+  ],
+  "N3-MTU": [
+    "1400 is on the uplink device and the router is online",
+    "empty: the default size again, online",
+    "network is byte for byte as before"
+  ],
+  "N3-RB": [
+    "Revert now takes the change back",
+    "the Wi-Fi uplink comes up again by itself and the router is online",
+    "network is byte for byte as before, nothing staged"
+  ],
+  "N4": [
+    "Test internet shows the router's own ping output",
+    "Look up shows the public address the router itself sees",
+    "Reconnect: the uplink starts again with a new DHCP client, online after it",
+    "address, subnet, gateway, DNS and uptime are the router's",
+    "network unchanged, nothing staged"
+  ],
+  "WAN-ADP": [
+    "shown as Internet via LAN from the Gateway, with the access point's own address",
+    "no Reconnect and no form",
+    "Test internet is the access point's own ping",
+    "Look up is the public address the access point sees",
+    "nothing is written"
+  ],
+  "N4-MON": [
+    "shown as Internet via LAN from the Gateway, with the access point's own address",
+    "no Reconnect and no form",
+    "Test internet is the access point's own ping",
+    "Look up is the public address the access point sees",
+    "nothing is written"
+  ],
+  "DWAN-01": [
+    "two lines (one through R2, one the Wi-Fi uplink): traffic uses the first",
+    "first line dead behind the modem (cable still in): traffic is on the second within the time shown",
+    "a running download goes on or starts again within that time",
+    "first line back: traffic returns to it",
+    "the page shows which line is in use"
+  ],
+  "DWAN-02": [
+    "new connections go out on both lines",
+    "both lines carry a share near their weights",
+    "one site keeps one line for a device (sign-ins hold)",
+    "one line dead: everything goes over the other"
+  ],
+  "DWAN-03": [
+    "WireGuard kill switch and Dual WAN: with the tunnel down nothing of the device leaves over the second line",
+    "policy routing (pbr) and Dual WAN: the packet marks do not overlap",
+    "SQM shapes the first line and still does so after a change of line",
+    "a port forward answers on the line the request came in on"
+  ],
+  "DWAN-04": [
+    "one health-check address blocked, the other answers: the line stays in use",
+    "both blocked: the line counts as down",
+    "a bad health-check address is refused, nothing written",
+    "no health-check address is refused"
+  ],
+  "DWAN-05": [
+    "both lines are offered; one line twice is refused",
+    "the config holds exactly the two chosen lines, one policy and one rule",
+    "each line gets its own route metric",
+    "rules made outside Flux are replaced only after a question that names them",
+    "Off: no policy left, the router is online on its usual line",
+    "a reload shows mode and lines"
+  ],
+  "PK-MWAN3": [
+    "installed from the page: the router stays online",
+    "with one line only the page says that a second one is missing",
+    "Off keeps mwan3 stopped, also at boot, and changes no route",
+    "removed: the not-installed card is back, packages as before"
+  ],
+  "DDNS-01": [
+    "an own provider entry on the lab server: an update with the WAN address is sent and answered good",
+    "the WAN address changes: a second update carries the new one",
+    "the page shows the last update and its address",
+    "Pause stops the updates, Resume starts them",
+    "with a real account the name resolves to the new address"
+  ],
+  "DDNS-02": [
+    "wrong token: the refusal is in the log of ddns-scripts",
+    "the page shows that updates fail and why, not only Active",
+    "tries are at least a minute apart",
+    "provider does not answer: named as such, the next try works once it is back",
+    "a host name or provider that is not valid is refused, nothing written"
+  ],
+  "DDNS-03": [
+    "a private WAN address (double NAT) is not published",
+    "a carrier-grade NAT address is not published",
+    "the page says that the name cannot lead here on such a line",
+    "an IPv6 name can be added, or the page says that only IPv4 is kept up to date"
+  ],
+  "DDNS-04": [
+    "the password field is masked",
+    "the token is never sent back to the page after saving",
+    "flux-readonly cannot read it",
+    "it is not in the system log, the ddns log or a Flux export",
+    "a token with quotes, spaces and $() is stored exactly as typed"
+  ],
+  "PK-DDNS": [
+    "every provider of the router is offered",
+    "a new name: the updater runs for the uplink and refuses the private address of the lab",
+    "Pause ends the updater",
+    "Remove: the configuration is the package's own again",
+    "package removed: the not-installed card is back although its configuration stays"
+  ],
+  "IP6-01": [
+    "with a prefix from the provider the LAN has a global /64 and announces it",
+    "a device gets a global address by itself and by DHCPv6",
+    "a device opens a page of an IPv6-only site",
+    "the page shows the prefix"
+  ],
+  "IP6-02": [
+    "only a /64 from the provider: devices get addresses out of it",
+    "only a WAN address: the page says why devices have no IPv6",
+    "Relay on such a line: a device gets an address of the provider's network"
+  ],
+  "IP6-03": [
+    "from outside, a device's open port is not reachable over IPv6",
+    "the router's own pages and SSH are not reachable over IPv6 from outside",
+    "ping and the ICMPv6 types IPv6 needs are answered",
+    "a port opened on purpose is reachable, only that one"
+  ],
+  "IP6-04": [
+    "new prefix: the old one is announced with preferred time 0",
+    "a device uses the new address for new connections within a minute",
+    "no address of the old prefix is left on the LAN"
+  ],
+  "IP6-05": [
+    "advertisements turned on on the access point: Config Health on the Gateway names them",
+    "the fix turns them off and the finding goes",
+    "only the Gateway's advertisements reach a device after it",
+    "on an Adopted AP the IPv6 page is managed by the Gateway and offers no switch"
+  ],
+  "IP6-06": [
+    "Pause stops a device's IPv6 packets too",
+    "Block stops them too",
+    "a schedule stops them too",
+    "the rules match the MAC address and are not for IPv4 only"
+  ],
+  "N2": [
+    "an announced DNS server reaches the laptop",
+    "text that is no IPv6 address, an IPv4 address and a duplicate are refused",
+    "Off: no advertisements on the LAN any more",
+    "Relay: the LAN relays from the internet side",
+    "IPv6 off on the internet connection: the interface is gone, IPv4 goes on",
+    "back to the defaults: network and dhcp byte for byte as before"
+  ],
+  "N2-MON": [
+    "the form shows the access point's own settings",
+    "no new advertisements reach the Gateway's LAN",
+    "IPv6 off and on for its internet side changes only that",
+    "the LAN is not interrupted",
+    "the configuration is as before"
+  ],
+  "LAN-01": [
+    "192.168.1.1/24 to 10.x.0.1/16: the page moves to the new address and asks there to keep",
+    "the address pool lies in the new range and a device gets an address and a gateway from it",
+    "reservations outside the new range are named before Apply",
+    "kept: Flux, LuCI and SSH answer at the new address",
+    "moved back: configuration as before"
+  ],
+  "LAN-02": [
+    "port forwards, reservations and local names that point to the old range are listed before Apply or changed with it",
+    "a device with a reservation still gets a working address",
+    "guest, IoT and VPN keep working",
+    "the Adopted AP stays managed or the page says what to do there",
+    "after it Config Health names every reference that points nowhere"
+  ],
+  "LAN-03": [
+    "a range of the internet uplink is refused and names it",
+    "a range of guest, IoT or a segment is refused and names it",
+    "a range of a VPN is refused and names it",
+    "network, broadcast, loopback and multicast addresses and text are refused",
+    "nothing is written"
+  ],
+  "LAN-04": [
+    "From after To, and network or broadcast address in the pool, are refused",
+    "the router's own address in the pool is never given to a device",
+    "a pool of one serves one device",
+    "a /30 and a /16 network show a pool that fits, or say what is wrong"
+  ],
+  "LAN-05": [
+    "pool of two: the third device gets no address",
+    "the system log names it and the log page shows it",
+    "a device that already has an address keeps it",
+    "a wider pool: the third device gets an address"
+  ],
+  "LAN-06": [
+    "a second DHCP server on R2: both offers reach a device",
+    "the page or Config Health names the second server",
+    "the finding goes when it stops"
+  ],
+  "LAN-07": [
+    "each of the offered times is what a device gets",
+    "2 minutes and infinite, set outside Flux, are shown as they are and kept when something else is saved",
+    "a device renews at half time and keeps its address",
+    "nonsense set outside Flux is not applied again: refused with a message"
+  ],
+  "LAN-08": [
+    "Make static writes MAC and address of that device",
+    "Static devices opens Devices on Static IP with the new entry",
+    "the device gets this address after it asks again",
+    "a second press adds no second entry"
+  ],
+  "LAN-09": [
+    "second browser at the old address: a clear notice that the router does not answer there",
+    "its unsaved values are not written to the router later",
+    "at the new address the second person signs in and sees the new settings"
+  ],
+  "LAN-10": [
+    "a VLAN bridge (br-lan.1): the port map and the interfaces show the true layout",
+    "lan on a plain port and a bridge without ports: the page opens without an error",
+    "no switch: the page says that there is nothing to configure"
+  ],
+  "LAN-11": [
+    "Restart, Stop and Start of the internet uplink: the state on the page is netifd's after each",
+    "the same for a guest network and a WireGuard server",
+    "a stopped interface stays stopped while others are changed",
+    "lan: Restart is refused, Stop asks first",
+    "nothing is written"
+  ],
+  "L1": [
+    "pool and lease time reach dnsmasq",
+    "a new device gets an address inside the pool with that time",
+    "a reload shows them",
+    "back: dhcp as before"
+  ],
+  "L2": [
+    "the device gets the reserved address",
+    "the reservation is in Devices on Static IP",
+    "removed: gone from the configuration and from dnsmasq"
+  ],
+  "LS1": [
+    "the list is the router's lease file",
+    "the search finds a device by part of its MAC, IP or name, and says when nothing fits",
+    "Make static writes the reservation and dnsmasq has it",
+    "dhcp is byte for byte as before"
+  ],
+  "LD1": [
+    "the typed server goes to devices as DNS (Option 6)",
+    "other DHCP options stay",
+    "text that is no address is refused",
+    "removed: devices get the router again, dhcp byte for byte as before"
+  ],
+  "LD2": [
+    "off: a device joins but gets no address, no IPv6 advertisements",
+    "Apply warns before DHCP goes off",
+    "on: a device gets an address from this router",
+    "dhcp is byte for byte as before"
+  ],
+  "LD3": [
+    "a mask that takes in the uplink's network is refused and names it",
+    "the address stays as it was, nothing staged"
+  ],
+  "L4-RB": [
+    "the new address answers during the countdown",
+    "not kept: the old address is back by itself",
+    "every configuration file is byte for byte as before",
+    "Flux and SSH work at the old address"
+  ],
+  "L4": [
+    "new address live, dnsmasq serves it",
+    "the page moves to the new address and asks there to keep",
+    "kept: address and mask in the configuration, Flux works there",
+    "a device that renews gets the new gateway"
+  ],
+  "IF1": [
+    "lan: Restart is refused, Stop asks; cancelled, it never stopped",
+    "Restart of the uplink: up again with a new start time, online",
+    "Stop: down and offline; Start: up and online",
+    "nothing is staged"
+  ],
+  "IF1-ADP": [
+    "lan: Restart is refused, Stop asks; cancelled, it never stopped",
+    "the list is netifd's: names, addresses, state",
+    "nothing is staged"
+  ],
+  "LAN-LOCK-ADP": [
+    "Hand out addresses is off and locked, marked Managed by Gateway",
+    "the router refuses to turn it on, also when the switch is unlocked by hand",
+    "DNS & Local Names is managed by the Gateway, with a link to it",
+    "Active Leases are the access point's own and point to the Gateway for static addresses"
+  ],
+  "L4-ADP": [
+    "new address live, the old one gone",
+    "the page moves to the new address and asks there to keep",
+    "kept: address and mask in the configuration, Flux works there",
+    "still in the mesh, internet through the Gateway"
+  ],
+  "L4-RB-ADP": [
+    "the new address answers during the countdown",
+    "not kept: the old address is back by itself",
+    "every configuration file is byte for byte as before",
+    "Flux and SSH work at the old address"
+  ],
+  "LAN-MOVE-ADP": [
+    "kept: the access point answers at the new address only",
+    "the Gateway finds it there and still manages it, listed once",
+    "moved back: the old address answers, configuration as before"
+  ],
+  "L4-MON": [
+    "new address live, the old one gone",
+    "the page moves to the new address and asks there to keep",
+    "kept: address and mask in the configuration, Flux works there",
+    "still in the mesh, internet through the Gateway"
+  ],
+  "L4-RB-MON": [
+    "the new address answers during the countdown",
+    "not kept: the old address is back by itself",
+    "every configuration file is byte for byte as before",
+    "Flux and SSH work at the old address"
+  ],
+  "LAN-MOVE-MON": [
+    "kept: the access point answers at the new address only",
+    "the Gateway finds it there and still manages it, listed once",
+    "moved back: the old address answers, configuration as before"
+  ],
+  "IF1-MON": [
+    "lan: Restart is refused, Stop asks; cancelled, it never stopped",
+    "the list is netifd's: names, addresses, state",
+    "nothing is staged"
+  ],
+  "LD2-MON": [
+    "turning it on asks first and names the Gateway as the other server",
+    "on: the access point's own server answers",
+    "off again: no address from it, configuration as before"
+  ],
+  "LS1-MON": [
+    "the list is the access point's own lease file",
+    "the search finds a device and says when nothing fits",
+    "no Make static; the button leads to the Gateway",
+    "nothing is written"
+  ],
+  "DNS-01": [
+    "a name answers short and with the local suffix, from the router and from another device",
+    "ping by name works",
+    "a device's own DHCP name answers",
+    "a guest device gets no answer for names of the main network, or the page says that it does"
+  ],
+  "DNS-02": [
+    "names, addresses and aliases that are not valid are refused",
+    "a local name equal to a real site: only that name changes, other sites open",
+    "an alias to a name that does not exist gives no answer and stops nothing",
+    "a wildcard is refused with a message",
+    "DNS and DHCP run after each"
+  ],
+  "DNS-03": [
+    "a public name with a private address is blocked while the protection is on",
+    "the allowed domain resolves",
+    "another domain stays blocked and the protection stays on",
+    "taken out of the list: blocked again"
+  ],
+  "DNS-04": [
+    "one program owns port 53 in every state",
+    "names resolve in every state: adblock, custom DNS, banIP, AdGuard Home, and mixes of them",
+    "a listed name stays blocked with custom DNS on",
+    "after removing one of them the others still work"
+  ],
+  "DNS-05": [
+    "names do not resolve while the line works",
+    "the Network Doctor names DNS as the fault, not the internet",
+    "back to working servers: the finding goes"
+  ],
+  "DNS-06": [
+    "a device that asks another DNS server passes the blocklist",
+    "the page that offers blocking says so",
+    "a phone with private DNS passes it too"
+  ],
+  "L3": ["a host name is written once and answered by the router", "removed: no answer and no section left"],
+  "D2": [
+    "Cloudflare: names are asked only at its servers",
+    "Log DNS queries: another device's question is in the system log",
+    "the preset is still chosen after a reload"
+  ],
+  "D2b": [
+    "Quad9, Google and AdGuard: questions go only to the chosen one's servers",
+    "Custom: questions go to the typed servers",
+    "names resolve with each choice",
+    "back to the provider's DNS: no server left in the configuration"
+  ],
+  "D3": [
+    "the names of the router use the new suffix",
+    "an unknown name with that suffix is not asked outside",
+    "the old suffix is back after changing it back"
+  ],
+  "D4": [
+    "rebind protection off and on reaches dnsmasq",
+    "private reverse lookups off and on reaches dnsmasq",
+    "authoritative off and on reaches dnsmasq",
+    "DNS and DHCP answer after each change"
+  ],
+  "D5": [
+    "a host name answers another device",
+    "an alias answers with the address of its target",
+    "removed: neither answers"
+  ],
+  "D-RESTORE-MON": ["the page is back at its first state", "dhcp is as before the DNS rows", "names resolve"],
+  "D2-MON": [
+    "Cloudflare: names are asked only at its servers",
+    "Log DNS queries: another device's question is in the system log",
+    "the preset is still chosen after a reload"
+  ],
+  "D2b-MON": [
+    "Quad9, Google and AdGuard: questions go only to the chosen one's servers",
+    "Custom: questions go to the typed servers",
+    "names resolve with each choice",
+    "back to the provider's DNS: no server left in the configuration"
+  ],
+  "D3-MON": [
+    "the names of the router use the new suffix",
+    "an unknown name with that suffix is not asked outside",
+    "the old suffix is back after changing it back"
+  ],
+  "D4-MON": [
+    "rebind protection off and on reaches dnsmasq",
+    "private reverse lookups off and on reaches dnsmasq",
+    "authoritative off and on reaches dnsmasq",
+    "DNS and DHCP answer after each change"
+  ],
+  "D5-MON": [
+    "a host name answers another device",
+    "an alias answers with the address of its target",
+    "removed: neither answers"
+  ],
+  "L3-MON": ["a host name is written once and answered by the router", "removed: no answer and no section left"],
+  "ROUTE-01": [
+    "both ways: this router and a LAN device reach the far network",
+    "the LAN zone forwards it",
+    "still there after a network restart",
+    "still there after a restart of the router"
+  ],
+  "ROUTE-02": [
+    "a gateway that is not on the chosen network is refused and named",
+    "the router's own address as gateway is refused",
+    "a network this router is on is refused",
+    "a default route is refused: the way to the internet stays",
+    "an IPv6 target is refused with a message that says why",
+    "a host address with a mask is stored as its network, and the page says so"
+  ],
+  "ROUTE-03": [
+    "the second route to a target is refused and names gateway and interface of the first",
+    "a target that a VPN already serves is refused and names it",
+    "network unchanged",
+    "after removing the first the second is accepted"
+  ],
+  "RT1": [
+    "the route is in the configuration and in the routing table",
+    "the page lists it after a reload",
+    "removed: gone from both, network byte for byte as before"
+  ],
+  "PR-LINK": [
+    "the button opens Network Segments",
+    "Ports & Routes shows the ports with their link as the router sees it",
+    "nothing is written or staged"
+  ],
+  "PR-LINK-ADP": [
+    "the button opens Network Segments",
+    "Ports & Routes shows the ports with their link as the router sees it",
+    "nothing is written or staged"
+  ],
+  "RT1-ADP": [
+    "the route is in the configuration and in the routing table",
+    "the page lists it after a reload",
+    "removed: gone from both, network byte for byte as before"
+  ],
+  "PR-LINK-MON": [
+    "the button opens Network Segments",
+    "Ports & Routes shows the ports with their link as the router sees it",
+    "nothing is written or staged"
+  ],
+  "RT1-MON": [
+    "the route is in the configuration and in the routing table",
+    "the page lists it after a reload",
+    "removed: gone from both, network byte for byte as before"
+  ],
+  "SEG-01": [
+    "Guest: internet yes, main network and router pages no",
+    "IoT: the main network reaches it, it does not reach the main network",
+    "Kids: internet yes, main network and router pages no",
+    "Cameras: no internet, reachable from the main network",
+    "Servers: internet yes, reachable from the main network, not the other way",
+    "Custom with every rule changed: exactly those rules",
+    "every template: own address range, DNS answers, one zone",
+    "the card shows the same access as the Review"
+  ],
+  "SEG-02": [
+    "during the countdown the LAN runs on VLAN 1 and answers",
+    "browser closed: network is byte for byte as before after the time",
+    "the LAN is reachable again without a person",
+    "kept: every port is in VLAN 1 untagged, laptop and access point stay connected",
+    "Disable VLAN Mode: the flat bridge is back"
+  ],
+  "SEG-03": [
+    "the Review names the devices that lose the main network",
+    "the last port of the main network cannot be moved",
+    "applied anyway: the router takes it back after the time and the laptop is connected again"
+  ],
+  "SEG-04": [
+    "a port untagged: a device there gets the segment's address",
+    "a port tagged: the main network stays on it and the segment comes tagged (R2 as the switch)",
+    "bridge vlan show equals the port map",
+    "a port cannot be untagged in two networks"
+  ],
+  "SEG-05": [
+    "the network reaches R2 tagged over the cable",
+    "the Wi-Fi name is on air at R2, in the right bridge",
+    "a device at R2 gets the segment's address and its rules",
+    "if Flux does not do this, the page says that the segment's Wi-Fi is on this router only"
+  ],
+  "SEG-06": [
+    "the range of the LAN or the uplink is named and Next stays off",
+    "the range of the guest network or another segment is named",
+    "a VLAN number of another segment is refused and names it",
+    "the number of the main network is refused"
+  ],
+  "SEG-07": [
+    "rules changed: the firewall has exactly the new ones",
+    "Wi-Fi name and password changed: devices join with the new ones only",
+    "deleted with a device on it: the question counts it, the device is off",
+    "no section is left in network, dhcp, wireless and firewall, no bridge and no zone in the kernel",
+    "the LAN is not interrupted",
+    "another segment whose name starts the same is not touched"
+  ],
+  "SEG-08": [
+    "swconfig: the segment is in switch_vlan sections with the CPU port tagged",
+    "devices get the segment's address and rules as on DSA"
+  ],
+  "SEG-09": [
+    "11 characters at most, empty and sign-only names are refused",
+    "a name that exists is refused",
+    "names that would share internal ids (x and x_lan) are refused or do not touch each other",
+    "more Wi-Fi names than the radio can run are refused with the number",
+    "a lease time, a pool or a DNS server that dnsmasq cannot read is refused",
+    "eight segments without Wi-Fi run side by side"
+  ],
+  "SEG-10": [
+    "offloading on: a device in the segment still cannot reach the main network",
+    "SQM on: internet of the segment works, isolation holds",
+    "policy routing on: isolation holds"
+  ],
+  "SEG-11": [
+    "two names in one segment: one Wi-Fi network each, both in its bridge",
+    "devices on both get addresses of the segment",
+    "hidden: not in a scan, but a device that knows it joins",
+    "isolated: two devices on it do not reach each other",
+    "different security: each name joins with its own password only"
+  ],
+  "SEG-12": [
+    "nothing is written before Create",
+    "the technical details equal what is in the files after Create",
+    "Cancel after looking at the details leaves nothing staged",
+    "Back and a change: the new value is applied, the old one nowhere",
+    "changes someone else has staged are not applied and not dropped: refused with their names"
+  ],
+  "SEG-13": [
+    "the templates stay on the page after a segment from a template and after one made by hand",
+    "a used template offers the next free name, the wizard starts with it, and other templates keep theirs",
+    "the same template twice: both segments give addresses from their own range and do not reach each other",
+    "without VLAN Mode the card says Wi-Fi Only and the segment gets no VLAN",
+    "with VLAN Mode a used template offers a VLAN nobody uses, and exactly that one is written",
+    "with VLAN Mode no two templates offer the same VLAN, also after several of them were used",
+    "after deleting the first segment its plain name is offered again",
+    "a name typed by hand counts as used too"
+  ],
+  "MON-01": [
+    "a steady stream of a known rate: the page is within 5 % of the router's byte counters",
+    "download and upload are not swapped, on a LAN port and on the uplink",
+    "the unit is Mbps, not MB/s",
+    "the strip, the four boxes and the table show the same interface with the same rate",
+    "nothing is written"
+  ],
+  "MON-02": [
+    "flow offloading on: the rate still follows the real traffic",
+    "more than 4 GB counted: the total goes on, no jump and no negative rate",
+    "an interface that goes away leaves the list, the page goes on",
+    "it comes back with counters from zero: no negative rate and no huge peak"
+  ],
+  "TM1": [
+    "lo: the rate is the kernel's while the router downloads",
+    "5 GHz: the rate is the kernel's while a client gets data",
+    "nothing is written"
+  ],
+  "SPD-01": [
+    "Auto uses the built-in HTTPS test when it can",
+    "the built-in test is close to a download of the same router by hand",
+    "iperf3 against a server in the LAN: the result is the server's own number",
+    "netperf: the result is in the log with this engine",
+    "every engine ends: no process and no lock file is left",
+    "when the router's CPU is the limit the page says so"
+  ],
+  "SPD-02": [
+    "no internet: a clear message, no result stored as 0",
+    "the test server blocked: the message names it",
+    "page closed during a test: the test ends by itself and its result is in the log",
+    "the next test works",
+    "no process and no lock file is left",
+    "a second start during a test is refused as already running"
+  ],
+  "SPD-03": [
+    "SQM on: the page says that the result is limited by SQM",
+    "VPN for the router's own traffic: the page says through which line the test went",
+    "two lines: the page says which one was tested"
+  ],
+  "SPD-04": [
+    "10000 entries: the log is cut to 200 events and 50 speed tests",
+    "the page and the CSV open within 5 seconds with a full log",
+    "storage full: the test still runs and the saved log is not destroyed",
+    "clock set back: no negative length of an outage, order stays",
+    "a broken line in the log does not empty the page"
+  ],
+  "SPD-05": [
+    "speed test, connectivity check and channel move in the same minute: each runs once or is skipped with a reason in the log",
+    "the schedule holds each of them once",
+    "a test that a restart cuts off is not shown as still running afterwards"
+  ],
+  "SU1": [
+    "Check connectivity: the page shows the router's own answer time",
+    "Run speed test: the number on the page is the one in the router's log",
+    "Export CSV: one row for each event of the router's log",
+    "Clear empties the log on the router and on the page"
+  ],
+  "SU2": [
+    "on: a check every minute is in the router's schedule",
+    "the router pings the target by itself, with no page open",
+    "off: the schedule line is gone, configuration and schedule as before"
+  ],
+  "SU3": [
+    "the router runs the test by itself at the set time",
+    "the chosen engine is the one that ran",
+    "Save across reboots: the result is copied to storage",
+    "off: schedule line gone, configuration as before"
+  ],
+  "PK-CURL": [
+    "without curl only the download is measured and the page says so",
+    "installed from the page: upload is measured and equals the router's log",
+    "removed: download only again, package list and configuration byte for byte as before"
+  ],
+  "PK-NETPERF": [
+    "installed from Software: the engine is offered",
+    "a test with it ends with a result in the router's log and on the page",
+    "removed: the engine is gone, package list as before"
+  ],
+  "PK-CURL-ADP": [
+    "without curl only the download is measured and the page says so",
+    "installed from the page: upload is measured and equals the router's log",
+    "removed: download only again, package list and configuration byte for byte as before"
+  ],
+  "SU1-ADP": [
+    "Check connectivity: the page shows the router's own answer time",
+    "Run speed test: the number on the page is the one in the router's log",
+    "Export CSV: one row for each event of the router's log",
+    "Clear empties the log on the router and on the page"
+  ],
+  "SU2-ADP": [
+    "on: a check every minute is in the router's schedule",
+    "the router pings the target by itself, with no page open",
+    "off: the schedule line is gone, configuration and schedule as before"
+  ],
+  "SU3-ADP": [
+    "the router runs the test by itself at the set time",
+    "the chosen engine is the one that ran",
+    "Save across reboots: the result is copied to storage",
+    "off: schedule line gone, configuration as before"
+  ],
+  "PK-CURL-MON": [
+    "without curl only the download is measured and the page says so",
+    "installed from the page: upload is measured and equals the router's log",
+    "removed: download only again, package list and configuration byte for byte as before"
+  ],
+  "SU1-MON": [
+    "Check connectivity: the page shows the router's own answer time",
+    "Run speed test: the number on the page is the one in the router's log",
+    "Export CSV: one row for each event of the router's log",
+    "Clear empties the log on the router and on the page"
+  ],
+  "SU2-MON": [
+    "on: a check every minute is in the router's schedule",
+    "the router pings the target by itself, with no page open",
+    "off: the schedule line is gone, configuration and schedule as before"
+  ],
+  "SU3-MON": [
+    "the router runs the test by itself at the set time",
+    "the chosen engine is the one that ran",
+    "Save across reboots: the result is copied to storage",
+    "off: schedule line gone, configuration as before"
+  ],
+  "USE-01": [
+    "today, this month and this year are vnstat's own numbers for the uplink",
+    "the week starts on Monday and is the sum of its days",
+    "each device's row is nlbwmon's own number",
+    "units are decimal (1 MB = 1000000 bytes) in chart, tiles and table",
+    "a download of a known size raises both by that size"
+  ],
+  "USE-02": [
+    "first day: one bar, no error",
+    "month change: the new month starts at zero, the old one stays",
+    "clock wrong by years: no bar of 1970, no negative bar",
+    "br-lan and the uplink both watched: the totals are those of the uplink only",
+    "an interface twice in the configuration counts once"
+  ],
+  "USE-03": [
+    "off: the page says that a restart loses the totals",
+    "on: the page says how much can be lost at a power cut",
+    "power cut with it on: at most one save interval is lost",
+    "a copy that is damaged is not used and does not stop the service"
+  ],
+  "USE-04": [
+    "the chosen interfaces are the ones vnstat watches, the service was restarted",
+    "none chosen: the button is off, nothing written",
+    "daily, weekly, monthly and yearly each have their own address",
+    "Export CSV holds the same numbers as the chart",
+    "changes made in LuCI and not applied are not overwritten: refused with a message"
+  ],
+  "PK-USAGE": [
+    "a download of the router is counted, the page shows vnstat's number",
+    "a download of a LAN device is in its own row, the page shows nlbwmon's number",
+    "removed: both cards say what to install, package list as before",
+    "the user's own packages are never removed by this row"
+  ],
+  "UH2": [
+    "off by default: no copy in storage",
+    "on: copies are written and the save is in the schedule",
+    "after a restart the totals are at least those of before",
+    "off: copies and schedule line gone, live totals stay"
+  ],
+  "SQM-01": [
+    "without SQM the ping rises under full load (measured first)",
+    "with SQM ping rises less than 20 ms under full download",
+    "with SQM ping rises less than 20 ms under full upload",
+    "cake is on the uplink at the set rates in both directions",
+    "the download stays below the set rate"
+  ],
+  "SQM-02": [
+    "flow offloading on: Config Health names it together with SQM",
+    "the fix turns one of them off",
+    "after the fix a download is shaped to the set rate",
+    "the finding goes"
+  ],
+  "SQM-03": [
+    "0 and empty: refused with a message while SQM is on, nothing written",
+    "a negative number and text are refused, nothing written",
+    "overhead that is not a number is refused, not dropped",
+    "a rate above what the router can shape: the page says so",
+    "0.5 Mbps is stored as 500 kbit"
+  ],
+  "SQM-04": [
+    "the internet moves to another device (R2 as the provider): SQM follows or the page warns",
+    "PPPoE line: cake is on pppoe-wan",
+    "never shown as Active while nothing is shaped"
+  ],
+  "SQM-05": [
+    "a device limited below the SQM rate gets its own limit",
+    "a device limited above the SQM rate gets the SQM rate",
+    "both stay in place when one of them is changed",
+    "no stall: a download ends"
+  ],
+  "PK-SQM": [
+    "not installed: the card leads to Software",
+    "turned on: cake at the set rates in both directions, a download slows to it",
+    "turned off: no cake left",
+    "removed: shown as not installed although the configuration file stays",
+    "the user's own SQM settings are byte for byte as before"
+  ],
+  "STEER-01": [
+    "one core: the page says that there is nothing to share, no choice offered",
+    "own script of the model: only Automatic and Off are offered and the script stays as it is",
+    "on this router the number of cores and the choices are the real ones"
+  ],
+  "STEER-02": [
+    "All cores: still in the kernel after a network restart",
+    "All cores: still in the kernel after a restart of the router",
+    "the page shows the same setting after both"
+  ],
+  "PS1": [
+    "All cores, Off and Automatic reach the kernel",
+    "uplink, access point and Wi-Fi networks stay up at each change",
+    "Automatic gives back the start state"
+  ],
+  "DIAG-01": [
+    "an IPv6 address: ping, traceroute and DNS lookup take it",
+    "a name: each tool takes it",
+    "a web address with https:// is refused with a message",
+    "; reboot, $(id), backticks, | and a leading dash are refused, nothing runs",
+    "empty: the button does nothing",
+    "the router is given a list of arguments, never a shell line"
+  ],
+  "DIAG-02": [
+    "192.0.2.1: ping ends by itself and says that nothing answers",
+    "traceroute to it ends by itself with a result",
+    "a name that does not exist: DNS lookup says so",
+    "a tool that is missing: the page says which one",
+    "no process is left after it, also when the page was closed"
+  ],
+  "A8": [
+    "ping: the page shows the router's own result",
+    "traceroute: the first hop is the router's gateway",
+    "DNS lookup: the answers are those of the router",
+    "unsafe input is refused and nothing runs",
+    "nothing is written"
+  ],
+  "A8b": [
+    "the verdict fits what the router can really reach",
+    "double NAT is named when the uplink has a private address",
+    "each preset chip fills the target and runs on the router",
+    "nothing is written"
+  ],
+  "A8-ADP": [
+    "ping: the page shows the router's own result",
+    "traceroute: the first hop is the router's gateway",
+    "DNS lookup: the answers are those of the router",
+    "unsafe input is refused and nothing runs",
+    "nothing is written"
+  ],
+  "A8b-ADP": [
+    "the verdict fits what the router can really reach",
+    "no double NAT note: an access point does no NAT",
+    "each preset chip fills the target and runs on the router",
+    "nothing is written"
+  ],
+  "A8-MON": [
+    "ping: the page shows the router's own result",
+    "traceroute: the first hop is the router's gateway",
+    "DNS lookup: the answers are those of the router",
+    "unsafe input is refused and nothing runs",
+    "nothing is written"
+  ],
+  "A8b-MON": [
+    "the verdict fits what the router can really reach",
+    "no double NAT note: an access point does no NAT",
+    "each preset chip fills the target and runs on the router",
+    "nothing is written"
+  ],
+  "LED-01": [
+    "Always on, Off, Heartbeat and Blink: the LED has this trigger and brightness",
+    "Network activity on a port with link, speed, sent and received: all are set in the kernel",
+    "Blink times and interval outside the limits are refused, nothing written",
+    "a rule with the same LED twice is refused or named",
+    "a rule still works after the LED service starts again and after a restart"
+  ],
+  "LED-02": [
+    "a rule on the LED of the internet light: the page asks first",
+    "the rule shows Paused while the light has it",
+    "the light turned off: the rule has its LED again",
+    "Turn all LEDs off: every LED is dark, the internet light too",
+    "Turn LEDs on: rules and internet light are back as before"
+  ],
+  "LED-03": [
+    "only LEDs the router really has are offered",
+    "a rule for an LED that does not exist, set outside Flux, is shown and can be deleted",
+    "no LED at all: the page says so and offers no form that cannot work",
+    "an LED with several colours works"
+  ],
+  "NL1": [
+    "on by default: green, blinking slowly while the internet works",
+    "off: every LED has its old state",
+    "on again without a restart",
+    "uplink down: red, blinking slowly, within 25 seconds",
+    "uplink back: green again"
+  ],
+  "NL2": [
+    "the router in front answers but not the internet: state No internet, not Offline",
+    "another colour for each state is shown on the LED",
+    "one-colour style: a slow blink instead of a colour",
+    "internet back: the state follows by itself"
+  ],
+  "NL3": [
+    "off, on, style and colours of the Gateway are on R2 within 40 seconds",
+    "it works without a sign-in to R2",
+    "on R2 the card says Managed by Gateway",
+    "R2 out of the mesh: it uses its own setting again"
+  ],
+  "NL5": [
+    "a change on the Gateway changes nothing on the Monitored AP",
+    "a change on the Monitored AP itself is kept there and changes nothing on the Gateway",
+    "after leaving the mesh both keep their own choice"
+  ],
+  "NL4": [
+    "the Gateway turned off: light and setting of the Monitored AP are unchanged",
+    "the Gateway's message does not say that access points follow"
+  ],
+  "A3": [
+    "Blink 100/900: the LED really has the timer with these times",
+    "the rule is in the configuration and still on the page after a reload",
+    "deleted: configuration byte for byte as before, the LED has its old trigger"
+  ],
+  "A3-ADP": [
+    "Blink 100/900: the LED really has the timer with these times",
+    "the rule is in the configuration and still on the page after a reload",
+    "deleted: configuration byte for byte as before, the LED has its old trigger"
+  ],
+  "A3-MON": [
+    "Blink 100/900: the LED really has the timer with these times",
+    "the rule is in the configuration and still on the page after a reload",
+    "deleted: configuration byte for byte as before, the LED has its old trigger"
+  ],
+  "PROT-01": [
+    "a domain of the block list does not resolve for a LAN device",
+    "the same for a device in the guest network",
+    "the same for a client of the access point",
+    "an allowed domain resolves although it is on a list",
+    "a domain on no list still resolves for all three"
+  ],
+  "PROT-02": [
+    "the page says that the list is too big for this router",
+    "no out-of-memory line in the log",
+    "DNS and the internet keep working while the list loads"
+  ],
+  "PROT-03": [
+    "no answer from the list servers: the old list still blocks",
+    "names that are not blocked still resolve",
+    "after a start without internet DNS answers",
+    "the page does not say that the lists are fresh",
+    "the lists load by themselves when the internet is back"
+  ],
+  "PROT-04": [
+    "the LAN range on the banIP block list: a LAN device keeps the internet",
+    "the router still answers on the LAN",
+    "the access point stays reachable",
+    "a VPN peer stays reachable",
+    "an outside address on the block list is dropped"
+  ],
+  "PROT-05": [
+    "a full web address is stored as its domain or refused by name",
+    "a wildcard is stored as its domain or refused by name",
+    "an umlaut domain is stored in the form the resolver knows",
+    "500 lines are all stored and blocked",
+    "a line that is no domain is named, nothing is written",
+    "a failed read never shows an empty list that Save would write"
+  ],
+  "PROT-06": [
+    "turning on the second blocker warns that both filter DNS",
+    "dnsmasq still answers on port 53",
+    "names resolve for a LAN device with both on",
+    "turning one off leaves the other working"
+  ],
+  "PK-ADBLOCK": [
+    "not installed: a card with Install, nothing else",
+    "Install brings the package and its service",
+    "on: a listed domain does not resolve for the laptop, others do",
+    "an own blocked domain does not resolve",
+    "an own allowed domain resolves again",
+    "off: everything resolves",
+    "Remove puts the package list back and the card says Not installed"
+  ],
+  "PK-BANIP": [
+    "Install brings the package and its service",
+    "on: the block sets are loaded and the service runs",
+    "the internet and LAN names work with it on",
+    "Refresh loads the lists again",
+    "busy service: Off says that nothing was changed, and it is so",
+    "off: the block sets are gone",
+    "Remove puts the package list back"
+  ],
+  "PK-AGH": [
+    "Install brings the package and its service",
+    "the Open link leads to its own page",
+    "LAN names are still answered by the router",
+    "Remove puts the package list back"
+  ],
+  "PAR-01": [
+    "pause, block, schedule and limit are all on the router for the one device",
+    "the device has no internet while any of the first three holds",
+    "removing one leaves the others as they are",
+    "with only the limit left the download runs at the limit",
+    "all removed: firewall and flux settings as before",
+    "a reload shows what is really set"
+  ],
+  "PAR-02": [
+    "a device paused on the Gateway has no internet through the access point",
+    "a limited device keeps its limit after moving to the access point",
+    "Resume on the Gateway lets it out there too",
+    "no rule is written on the access point"
+  ],
+  "PAR-03": [
+    "a time over midnight becomes two rules with the days moved",
+    "blocked inside the hours, free outside, before and after midnight",
+    "a change to or from daylight saving moves the hours by itself",
+    "all seven days block every day",
+    "a clock that is not set does not block for ever",
+    "the same start and end is refused by name"
+  ],
+  "PAR-04": [
+    "a paused device cannot reach the internet over IPv6",
+    "it can still open the router page and LAN devices as the page says",
+    "a new MAC address gets around it, and the page says so",
+    "the guest network gets around it, and the page says so",
+    "an open VPN connection of the device is cut too"
+  ],
+  "PAR-05": [
+    "0.05 is refused by name",
+    "an empty field sets no limit",
+    "0.1 and 10000 are stored and are in the live rule",
+    "the measured download is within 10 % of the limit",
+    "the measured upload is within 10 % of its own limit",
+    "Remove gives the full speed back"
+  ],
+  "PAR-06": [
+    "software offloading on: the page names the conflict or handles it",
+    "the download stays at the limit with offloading on",
+    "a download that ran before the limit is limited too",
+    "the limit removed: the speed is back and offloading is still on"
+  ],
+  "PAR-07": [
+    "a person with two devices: Pause stops both",
+    "Resume lets both out",
+    "the rule has both addresses",
+    "a device of one person given to another leaves the first",
+    "the devices of the other person are not touched"
+  ],
+  "PAR-08": [
+    "a running download stops in seconds after Pause",
+    "no old connection of the device is still open to the internet",
+    "a new connection is refused",
+    "the device keeps its address and the LAN",
+    "Resume lets it out"
+  ],
+  "PAR-09": [
+    "the end time is on the router, not in the browser",
+    "after a restart the device is still paused",
+    "the pause ends at its time without the page open",
+    "the page shows the same end time before and after"
+  ],
+  "PAR-10": [
+    "the device you are using: a warning or a refusal before it is blocked",
+    "the router page still answers this device",
+    "an access point is not offered or is refused with a reason",
+    "the access point and its clients keep the internet"
+  ],
+  "PAR-11": [
+    "Block Internet stops a running download when Flux says so",
+    "Pause Internet does the same",
+    "new connections are refused",
+    "the device still reaches the LAN",
+    "Unblock and Resume let it out"
+  ],
+  "PAR-12": [
+    "an offloaded download stops at Pause Internet",
+    "new connections are refused",
+    "offloading is still on",
+    "Resume lets it out"
+  ],
+  "PAR-13": [
+    "the running download stops in the minute the schedule begins",
+    "the same with offloading on",
+    "a new connection inside the hours is refused",
+    "the device is out again after its hours"
+  ],
+  "PAR-14": [
+    "Pause 1h of a person stops the running download",
+    "the rule has the end time and all addresses of the person",
+    "the card says until when",
+    "Resume lets the device out"
+  ],
+  "PAR-15": [
+    "the unconfirmed pause is taken back by the router itself",
+    "the device is online again",
+    "the live rules follow the settings",
+    "a new browser shows nothing as paused"
+  ],
+  "BW6": [
+    "one limit for IPv4 and IPv6 together",
+    "an IPv6 download stays near the limit",
+    "a new IPv6 address of the device is limited too",
+    "Remove leaves nothing in the live rules"
+  ],
+  "F3": [
+    "Block writes one rule for the device",
+    "its traffic to the internet stops, the LAN goes on",
+    "a reload shows it as blocked",
+    "Unblock lets it out and the settings are as before"
+  ],
+  "F3b": [
+    "a mesh router of the list can be unblocked if it was blocked before it joined",
+    "Block stops its own traffic to the internet",
+    "Unblock lets it out",
+    "settings as before"
+  ],
+  "P1": [
+    "Pause and Resume of one device by its card",
+    "Block and Unblock",
+    "a schedule over midnight on five days: two rules, the mornings one day later",
+    "the live rules carry these hours and days",
+    "an upload limit is in the live rules and Remove takes it out",
+    "firewall and flux settings as before"
+  ],
+  "PC2": [
+    "Add person stores the name and the address of the device",
+    "Pause: the device keeps its lease and has no internet",
+    "Resume: the internet is back",
+    "a reload shows the state of the router",
+    "Remove leaves nothing"
+  ],
+  "PC3": [
+    "a new tab says which access point is not signed in",
+    "one click with the password signs it in",
+    "the note goes",
+    "nothing is staged on either router"
+  ],
+  "PC2-MON": [
+    "the page says that the rules are set on the Gateway and links to it",
+    "Pause, Block, schedule and limit cannot be turned on for its client",
+    "the device panel says the same",
+    "the client gets its address from the Gateway",
+    "nothing is written on the access point"
+  ],
+  "FWD-01": [
+    "each preset fills name, ports and protocol",
+    "each preset writes these ports, and the live rule has them",
+    "a program behind each preset port answers from outside",
+    "deleted: the port is closed from outside",
+    "the custom form does the same with other outside and inside ports",
+    "not confirmed: closed and settings as before"
+  ],
+  "FWD-02": [
+    "loopback on: the outside address answers from the LAN",
+    "loopback off: it does not",
+    "from outside it answers both times"
+  ],
+  "FWD-03": [
+    "0, 65536 and text are refused with a message",
+    "80-90 is stored as a range and each port of it answers",
+    "90-80 is refused",
+    "a range to a range of another length is refused",
+    "a range to one port: each port of it reaches that one port",
+    "nothing is written for a refused entry"
+  ],
+  "FWD-04": [
+    "an outside port already used by another forward: that forward is named",
+    "the same port for another protocol is accepted",
+    "a port opened by UPnP is named",
+    "the port of the VPN server is named",
+    "a port the router itself has open to the internet (SSH, its page) is named"
+  ],
+  "FWD-05": [
+    "a target with a changing address: a fixed address is offered",
+    "accepted: the reservation is on the router",
+    "after a new lease the forward still reaches the device"
+  ],
+  "FWD-06": [
+    "behind another router the page says that the port is not open from the internet",
+    "it names the address of the outside connection",
+    "Network Doctor says the same"
+  ],
+  "FWD-07": [
+    "SSH, remote desktop, file sharing and the pages of the router: a warning before saving",
+    "the warning says what the danger is",
+    "Cancel writes nothing",
+    "a harmless port gives no warning"
+  ],
+  "FWD-08": [
+    "Edit changes the same rule, the old port is closed and the new one open",
+    "off: closed from outside, the rule is still there",
+    "on: open again",
+    "only TCP or only UDP: the other protocol is closed",
+    "Allow only from IP: another address is refused",
+    "the allowed address gets through",
+    "a reload shows the values of the router"
+  ],
+  "F1": [
+    "the forward is in the settings and in the live rules",
+    "the outside client reaches the device",
+    "deleted: closed, settings as before"
+  ],
+  "F1-MON": [
+    "the forward is in the settings and in the live rules",
+    "the access point stays reachable and online",
+    "deleted: gone from both, settings as before"
+  ],
+  "DMZ-01": [
+    "a port forward still goes to its own device with the DMZ on",
+    "a forward added after the DMZ does too",
+    "the VPN server of the router still answers from outside",
+    "all other ports go to the DMZ device",
+    "off: only the forwards are left"
+  ],
+  "DMZ-02": [
+    "the address of the router is refused with a message",
+    "the address of an access point is refused",
+    "an address outside the LAN is refused",
+    "text and an empty field are refused",
+    "nothing is written"
+  ],
+  "DMZ-03": [
+    "a device that is off: a warning that another one may get the address",
+    "a device with a changing address: a fixed one is offered",
+    "the page still shows the DMZ as on after the device has gone"
+  ],
+  "F4": [
+    "on: the live rule sends everything to the device",
+    "the outside client gets the page of the device",
+    "a reload shows the device",
+    "off: closed from outside, settings as before"
+  ],
+  "F4-MON": [
+    "on: the live rule sends everything to the device",
+    "a reload shows the device",
+    "the access point stays reachable and online",
+    "off: gone from the live rules, settings as before"
+  ],
+  "UPNP-01": [
+    "a program on the LAN opens a port and the list shows its address and port",
+    "the outside client reaches the program",
+    "the port closes when its time is over",
+    "the list is empty again after a reload"
+  ],
+  "UPNP-02": [
+    "secure mode: a device cannot open a port for another device",
+    "secure mode off: it can, and the page says so",
+    "a guest device cannot open a port",
+    "a smart home device cannot open a port",
+    "the router does not answer such requests from outside"
+  ],
+  "UPNP-03": [
+    "a port with a forward made by hand: the forward keeps it",
+    "the forward still reaches its device",
+    "the page says that another router is in front"
+  ],
+  "PK-UPNP": [
+    "Install brings the package and its service",
+    "on with secure mode: the service runs",
+    "a program opens a port: listed on the page and in the live rules",
+    "the program closes it: gone from both",
+    "off: the service is stopped",
+    "Remove puts the package list back"
+  ],
+  "FW-01": [
+    "incoming LAN set to refuse: a warning or a refusal first",
+    "LAN to internet removed: a warning first",
+    "not confirmed: the router takes it back by itself",
+    "the page and SSH answer again after it",
+    "no LAN device has lost the internet for good"
+  ],
+  "FW-02": [
+    "every field of the form is in the settings",
+    "every field is in the live rule",
+    "matching traffic is blocked",
+    "another source address gets through",
+    "another port gets through",
+    "Edit shows every field as it was saved, also on a phone"
+  ],
+  "FW-03": [
+    "IPv4 and IPv6 mixed is refused with a message",
+    "a port that is no number is refused",
+    "an empty name is refused or gets a default",
+    "a second rule with the same name is refused or named",
+    "nothing is written, the firewall check passes"
+  ],
+  "FW-04": [
+    "a rule with set, time, mark and limit is shown",
+    "it is marked as having more options",
+    "saving another rule leaves every option of it",
+    "disable and enable leave its other options"
+  ],
+  "FW-05": [
+    "on: the flow table has the hardware flag",
+    "the flows are marked as offloaded by the hardware",
+    "a router without support has no switch or says so",
+    "the line runs at full speed at low CPU load"
+  ],
+  "FW-06": [
+    "with SQM on: the conflict is named before Apply",
+    "with a device limit on: named before Apply",
+    "with Usage History on: named before Apply",
+    "with a VPN on: named before Apply",
+    "without any of them: no warning"
+  ],
+  "FW-07": [
+    "two rules that contradict: the first in the list counts",
+    "the live rules have the same order as the page",
+    "the page shows that the second one has no effect"
+  ],
+  "FW-08": [
+    "every port that answers from outside over IPv4 is one that was opened",
+    "the ports of the router pages and SSH do not answer",
+    "a new forward appears in the scan and goes with it",
+    "the Access Map shows the same open ports",
+    "the same over IPv6"
+  ],
+  "FW-09": [
+    "Move up changes the order in the settings and the live rules",
+    "the other rule counts from then on",
+    "Move down puts it back",
+    "Disable takes it out of the live rules only",
+    "Delete asks and leaves the other rule",
+    "settings as before"
+  ],
+  "F2": [
+    "the rule is in the settings and in the live rules",
+    "ping of the LAN device through the router stops, the router itself still pings",
+    "Disable: it goes through again",
+    "Edit changes the same rule",
+    "Delete leaves nothing"
+  ],
+  "F5": [
+    "Drop invalid packets is in the live rules and goes with it off",
+    "SYN-flood protection too",
+    "software offloading makes a flow table, off removes it",
+    "the internet works in each state",
+    "settings as before"
+  ],
+  "FZ1": [
+    "incoming, forward and outgoing of a zone change the live rules",
+    "outgoing refused: the router itself cannot ping outside",
+    "NAT on a zone is in the live rules",
+    "a forwarding between zones is added and removed",
+    "settings as before"
+  ],
+  "FZ1m": [
+    "the zone cards work on a phone screen",
+    "NAT off for the internet zone: a LAN device has no internet",
+    "NAT on: it is back",
+    "settings as before"
+  ],
+  "F2-MON": [
+    "the rule is in the settings and in the live rules",
+    "the access point itself still pings outside",
+    "Disable takes it out of the live rules",
+    "Edit changes the same rule",
+    "Delete leaves nothing"
+  ],
+  "F5-MON": [
+    "Drop invalid packets is in the live rules and goes with it off",
+    "SYN-flood protection too",
+    "software offloading makes a flow table, off removes it",
+    "the internet works in each state",
+    "settings as before"
+  ],
+  "FZ1-MON": [
+    "incoming, forward and outgoing of a zone change the live rules",
+    "outgoing of the unused internet zone refused: the access point stays online and reachable",
+    "NAT on a zone is in the live rules",
+    "a forwarding between zones is added and removed",
+    "settings as before"
+  ],
+  "FZ1m-MON": [
+    "the zone cards work on a phone screen",
+    "NAT on and off is in the live rules",
+    "NAT of the unused internet zone off: the access point stays online",
+    "settings as before"
+  ],
+  "AMAP-01": [
+    "LAN to router, internet and back: the cell says what a packet does",
+    "guest: the same for each cell",
+    "smart home: the same for each cell",
+    "an own network: the same for each cell",
+    "the VPN network: the same for each cell"
+  ],
+  "AMAP-02": [
+    "a rule for one port makes the cell Partly and names the port",
+    "the port gets through and another one does not",
+    "a rule for one address does the same",
+    "a zone with two networks has its own row to itself",
+    "without an internet zone the page says so and does not break"
+  ],
+  "AMAP-03": [
+    "each purpose lists only the gaps that are really there",
+    "a gap goes after it is fixed",
+    "the other networks keep their purpose",
+    "another browser shows the same purpose"
+  ],
+  "AM2": [
+    "the purpose is stored on the router",
+    "Guests lists the gaps the settings really have",
+    "Trusted lists none",
+    "Not set removes it",
+    "firewall and Wi-Fi are not touched"
+  ],
+  "AM2-ADP": [
+    "the purpose is stored on the router",
+    "Guests lists the gaps the settings really have",
+    "Trusted lists none",
+    "Not set removes it",
+    "firewall and Wi-Fi are not touched"
+  ],
+  "AM2-MON": [
+    "the purpose is stored on the router",
+    "Guests lists the gaps the settings really have",
+    "Trusted lists none",
+    "Not set removes it",
+    "firewall and Wi-Fi are not touched"
+  ],
+  "VPN-01": [
+    "the code of the page is a complete configuration",
+    "a peer outside connects with it",
+    "it reaches a LAN device through the tunnel",
+    "it reaches the internet through the tunnel",
+    "names resolve through the tunnel",
+    "a real phone over mobile data"
+  ],
+  "VPN-02": [
+    "ten devices get ten different addresses",
+    "two devices with the same name are both kept",
+    "each of the ten can connect",
+    "the removed one cannot connect from then on",
+    "the others stay connected"
+  ],
+  "VPN-03": [
+    "the range of the LAN is refused and the network is named",
+    "the range of the guest network is refused and named",
+    "the range of another tunnel is refused and named",
+    "a client file with the LAN range is refused",
+    "nothing is written"
+  ],
+  "VPN-04": [
+    "a second server on the same port is refused",
+    "a port that a forward uses is named",
+    "the opened port in the firewall is the port of the server",
+    "a server on another port answers on that port from outside"
+  ],
+  "VPN-05": [
+    "the private key of a device is not on the router",
+    "it is shown once, with the note",
+    "after a reload it cannot be shown again",
+    "it is not in the system log nor in Change History",
+    "the key of the server never leaves the router"
+  ],
+  "VPN-06": [
+    "a file with certificates inside is stored, readable by root only",
+    "the connection runs with it",
+    "the connection reaches the other side",
+    "a file that can run commands is refused and the lines are named",
+    "a file with a missing part says what is missing",
+    "a server made in LuCI is on the Server tab"
+  ],
+  "VPN-07": [
+    "on: with the tunnel up the device is online through it",
+    "tunnel stopped: the device has no internet over IPv4",
+    "IPv6 to the internet is refused too",
+    "tunnel back: the device is online again",
+    "only the chosen devices are held back",
+    "an address on the bypass list is reached directly",
+    "off: rules and zone are gone"
+  ],
+  "VPN-08": [
+    "no private key: refused with the reason",
+    "no public key: refused",
+    "text that is no configuration: refused",
+    "a bad address or port is named",
+    "two peers: both are stored",
+    "nothing is written for a refused file"
+  ],
+  "VPN-09": [
+    "two clients for everything: only one carries the traffic and the page says which",
+    "the first one off: the other takes over",
+    "a client and the server together: the server still answers from outside",
+    "LAN devices keep the internet"
+  ],
+  "VPN-10": [
+    "the name of the server does not resolve at the start: the tunnel comes up when it does",
+    "after the outside address has changed the tunnel is back by itself",
+    "the page shows Not running in between"
+  ],
+  "VPN0": [
+    "a card that says WireGuard is not installed, with the way to Software",
+    "no Create button, Add connection locked",
+    "nothing is written",
+    "right at every width, light and dark"
+  ],
+  "VPN1": [
+    "after the installation the page says that a network restart is needed",
+    "the server runs on its port, in the LAN zone, with the port open",
+    "a device made on the page connects with its file",
+    "it reaches the router through the tunnel",
+    "the page shows the handshake"
+  ],
+  "VPN2": [
+    "a removed device cannot connect any more",
+    "Remove server asks first and names what goes",
+    "the interface, the zone entry and the open port are gone",
+    "settings as before"
+  ],
+  "VPN3": [
+    "the connection from a file is up and reaches the other side",
+    "the page shows it as connected with its name",
+    "the normal internet line is not touched",
+    "Remove leaves nothing"
+  ],
+  "VPN3-MON": [
+    "the connection from a file is up and reaches the other side",
+    "the page shows it as connected with its name",
+    "the normal internet line is not touched",
+    "Remove leaves nothing"
+  ],
+  "PBR-01": [
+    "the device with a rule goes through the tunnel",
+    "another device goes out directly",
+    "the router itself goes out directly",
+    "the names of the device do not leak past the tunnel",
+    "rule removed: it goes out directly"
+  ],
+  "PBR-02": [
+    "two rules for one device: the first counts",
+    "the page shows the order",
+    "tunnel down: the device does what the page says",
+    "a rule for an uplink of two goes out there"
+  ],
+  "PBR-03": [
+    "the page asks for a fixed address or uses the MAC address",
+    "after a new address the device still goes through the tunnel",
+    "the IPv6 of the device does not go around the tunnel"
+  ],
+  "PK-PBR": [
+    "installed and off: the page says that rules have no effect",
+    "Turn on names what it changes",
+    "the rule is in the live rules",
+    "the internet of the others is not touched",
+    "rule deleted: gone",
+    "Remove puts the package list back"
+  ],
+  "TS-01": [
+    "signed in: the page shows its address and network",
+    "the offered LAN is in the list of the service",
+    "a device outside reaches a LAN device",
+    "a value that is no network is refused"
+  ],
+  "TS-02": [
+    "with the WireGuard server: both ranges are in the routes and do not clash",
+    "as exit node the LAN keeps the internet",
+    "an outside address in 100.64.0.0/10: the conflict is named"
+  ],
+  "TS-03": [
+    "after a restart it is signed in again",
+    "after a firmware upgrade too",
+    "Disconnect stays off after a restart",
+    "removed: no interface, zone or rule is left"
+  ],
+  "PK-TAILSCALE": [
+    "Install brings the package and its service",
+    "the page says Needs login, as the service does",
+    "Connect shows the sign-in link of the service",
+    "nothing is staged",
+    "Remove puts the package list back"
+  ],
+  "USB-01": [
+    "the drive is listed with its file system",
+    "a file on it is read over the network",
+    "read-only: writing is refused",
+    "the media server lists the file",
+    "ext4, exFAT and NTFS",
+    "Windows, macOS, a phone and a TV"
+  ],
+  "USB-02": [
+    "a drive pulled out: the page says so and does not hang",
+    "the share is back when it is plugged in",
+    "a full drive says so",
+    "an unknown file system says so",
+    "two partitions are listed one by one"
+  ],
+  "USB-03": [
+    "a guest device cannot open the share",
+    "a smart home device cannot open it",
+    "it is closed from outside",
+    "a LAN device opens it"
+  ],
+  "USB-04": [
+    "a folder with spaces and umlauts can be shared",
+    ".. is refused",
+    "/etc is refused",
+    "a folder that is not on the drive is refused",
+    "nothing is written for a refused folder"
+  ],
+  "USB-05": [
+    "changes not allowed: writing a file is refused",
+    "changes allowed: a file is written and is on the drive",
+    "the page warns that there is no password",
+    "off again: refused again"
+  ],
+  "PK-KSMBD": [
+    "Install brings the package and its service",
+    "without a drive the page says so",
+    "sharing without a drive is refused with a message",
+    "nothing is written",
+    "Remove puts the package list back"
+  ],
+  "PK-DLNA": [
+    "Install brings the package and its service",
+    "without a drive the page says so",
+    "sharing without a drive is refused with a message",
+    "nothing is written",
+    "Remove puts the package list back"
+  ],
+  "SVC-01": [
+    "dropbear, network, rpcd and uhttpd have no Stop",
+    "their Boot button is locked and says why",
+    "firewall: the consequence is named before it stops",
+    "Cancel does nothing",
+    "they all still run"
+  ],
+  "SVC-02": [
+    "a schedule with bad fields is refused",
+    "a % in the command does what the page shows",
+    "quotes arrive unchanged",
+    "a very long line is stored whole",
+    "comments, variables and lines of others are unchanged",
+    "the lines of Flux have no Remove"
+  ],
+  "SVC-03": [
+    "a line added in LuCI while the page is open is kept when Flux adds one",
+    "it is kept when Flux removes one",
+    "a line removed in LuCI does not come back",
+    "a reload shows both"
+  ],
+  "SVC-04": [
+    "a service that cannot start is not reported as done",
+    "the message says that it does not run",
+    "the row says Stopped",
+    "after the fault is fixed Start works"
+  ],
+  "A4": [
+    "Stop, Start and Restart do so on the router, Restart with a new process",
+    "Disable and Enable change what starts at boot",
+    "the page shows the state of the router after each",
+    "SSH has no Stop",
+    "a task added on the page runs at its time",
+    "a removed task leaves the file as before"
+  ],
+  "A4-PRESET": ["each preset fills its schedule", "Add writes that line", "Remove leaves the file as before"],
+  "A4-ADP": [
+    "Stop, Start and Restart do so on the router, Restart with a new process",
+    "Disable and Enable change what starts at boot",
+    "the page shows the state of the router after each",
+    "SSH has no Stop"
+  ],
+  "A4-CRON-ADP": ["a task added on the page runs at its time", "a removed task leaves the file as before"],
+  "A4-PRESET-ADP": ["each preset fills its schedule", "Add writes that line", "Remove leaves the file as before"],
+  "A4-CRON-MON": ["a task added on the page runs at its time", "a removed task leaves the file as before"],
+  "A4-MON": [
+    "Stop, Start and Restart do so on the router, Restart with a new process",
+    "Disable and Enable change what starts at boot",
+    "the page shows the state of the router after each",
+    "SSH has no Stop"
+  ],
+  "A4-PRESET-MON": ["each preset fills its schedule", "Add writes that line", "Remove leaves the file as before"],
+  "DOC-01": [
+    "names do not resolve: found, with the way to the DNS page",
+    "no route to the internet: found",
+    "the internet line is down: found",
+    "memory nearly full: found",
+    "a radio that does not start: found",
+    "another router in front: found and named",
+    "each line is green again after the repair"
+  ],
+  "DOC-02": [
+    "internet through the main router: said so, no word of a WAN",
+    "the main router cannot be reached: it says that, not that the WAN is down",
+    "names do not resolve: the way leads to a page this access point has",
+    "green again after the repair"
+  ],
+  "ND1": [
+    "Re-run reads the router again",
+    "an error in the log is quoted",
+    "the internet line stopped: critical",
+    "started: healthy",
+    "nothing is written"
+  ],
+  "ND1-ADP": [
+    "internet through the main router: said so",
+    "no word of another router in front",
+    "an error in the log is quoted",
+    "nothing is written"
+  ],
+  "ND1-MON": [
+    "Re-run reads the router again",
+    "an error in the log is quoted",
+    "the internet line stopped: critical",
+    "started: healthy",
+    "nothing is written"
+  ],
+  "CFG-01": [
+    "open internet zone and a router port open to it: found and fixed",
+    "old encryption, weak password and WPS on a Wi-Fi: found and fixed",
+    "no redirect to https and no protection of DNS: found and fixed",
+    "offloading with SQM: found and fixed",
+    "wrong clock and a missing or other country: found and fixed",
+    "each fault is on the card of its router",
+    "a fix changes only the named values, with the way back armed"
+  ],
+  "CFG-05": ["an access point with other Wi-Fi or its own DHCP: found and fixed"],
+  "CFG-02": [
+    "one access point does not answer: its card says so",
+    "the fixes of the other routers are done",
+    "the result names what failed and where",
+    "a refused password is asked for again"
+  ],
+  "CFG-03": [
+    "a finding can be ignored",
+    "it does not come back after a new scan",
+    "it is still listed as ignored",
+    "another browser sees the same",
+    "the ignored one is not in Fix All"
+  ],
+  "CFG-04": [
+    "no internet zone: the scan ends without an error",
+    "a LAN with another name: no false finding",
+    "radios that are off: no finding for them",
+    "no finding for a rule that lets in only one address"
+  ],
+  "A9": [
+    "one password signs in all access points",
+    "the findings of both routers are shown",
+    "Fix All repairs them on the router",
+    "the findings are gone after it",
+    "settings as before"
+  ],
+  "CH-ADP": [
+    "the card is this router with its role",
+    "only the rules of its role",
+    "Manage opens its page and writes nothing"
+  ],
+  "CH-MON": [
+    "the card is this router with its role",
+    "only the rules of its role",
+    "Manage opens its page and writes nothing"
+  ],
+  "LOG-01": [
+    "10000 lines: the page opens and filters without a stop",
+    "100 lines a second: Follow keeps up",
+    "<script> in a line is shown as text and does not run",
+    "colour codes do not break the row",
+    "a filter without a match says so"
+  ],
+  "LOG-02": [
+    "no Wi-Fi password in the log after a change",
+    "no VPN key in it",
+    "no alert token in it",
+    "no password of a sign-in in it"
+  ],
+  "LOG-03": [
+    "Copy gives the lines that are shown, over https",
+    "the same over http",
+    "the routes are those of the router",
+    "the neighbours are those of the router"
+  ],
+  "SL1": [
+    "a line written on the router appears by itself",
+    "Filter and Log level show only the matching lines",
+    "Follow off: nothing new until Refresh",
+    "the kernel log has its own lines and filter",
+    "nothing is written"
+  ],
+  "SL1-ADP": [
+    "a line written on the router appears by itself",
+    "Filter and Log level show only the matching lines",
+    "Follow off: nothing new until Refresh",
+    "the kernel log has its own lines and filter",
+    "nothing is written"
+  ],
+  "SL1-MON": [
+    "a line written on the router appears by itself",
+    "Filter and Log level show only the matching lines",
+    "Follow off: nothing new until Refresh",
+    "the kernel log has its own lines and filter",
+    "nothing is written"
+  ],
+  "ADM-01": [
+    "two different entries: the button stays locked",
+    "a weak password: the button stays locked and says why",
+    "the stored password is unchanged",
+    "64 characters are accepted and sign in",
+    "a refused change keeps the session"
+  ],
+  "ADM-02": [
+    "the password of the access point stays as it was",
+    "Flux offers to set it there too",
+    "the session of the page goes on after the change",
+    "a new sign-in needs the new password"
+  ],
+  "ADM-03": [
+    "password login off without a key is refused with the reason",
+    "SSH port 80 or 443 is refused by name or never leaves SSH dead",
+    "a port a forward uses is named",
+    "SSH answers after each try"
+  ],
+  "ADM-04": [
+    "ed25519, rsa and ecdsa keys each sign in",
+    "a key with options keeps them and signs in",
+    "a broken line is named and nothing is written",
+    "20 keys are all stored",
+    "the file is readable by root only"
+  ],
+  "ADM-05": [
+    "no certificate: the redirect is refused with the reason",
+    "no TLS in the web server: the redirect is refused",
+    "an expired certificate: the page still opens after accepting it",
+    "not confirmed: the router takes the redirect back",
+    "the page answers over http or https after each"
+  ],
+  "ADM-06": [
+    "every zone of the list has the rule the router knows",
+    "a half-hour zone gives the right time",
+    "a southern zone has its summer at the right side of the year",
+    "the clock of the page is the clock of the router"
+  ],
+  "ADM-07": [
+    "all off: every light of the router is dark",
+    "on: each is back to what it showed",
+    "off is kept after a restart of the light service",
+    "the choice by time does so"
+  ],
+  "ADM-08": [
+    "the restart is written with its time and day",
+    "no restart while a firmware is being written",
+    "a page with unsaved values is told before the router restarts",
+    "the router comes back by itself"
+  ],
+  "ADM-09": [
+    "63 characters are accepted, 64 are refused",
+    "a dot, an underscore and an umlaut are refused with a message",
+    "the name of an access point is refused or named",
+    "the new name is on the page, in the kernel and answers as .local",
+    "not a letter is written for a refused name"
+  ],
+  "A1": [
+    "the name is in the settings and in the running system",
+    "the time zone too, and the clock follows",
+    "the title bar shows the new name",
+    "settings as before"
+  ],
+  "A1b": [
+    "a removed and an added server are in the settings",
+    "the running time service asks exactly these",
+    "settings as before"
+  ],
+  "A2": [
+    "redirect on: http leads to https",
+    "off: http shows the page",
+    "Open Flux at the address: the root opens Flux, off opens the page of before",
+    "not confirmed: taken back by the router",
+    "settings as before"
+  ],
+  "A11": ["SSH answers on the new port only", "the page says the new port", "port 22 again: settings as before"],
+  "A13": [
+    "NTP off stops the time service, on starts it",
+    "Sync with browser sets a clock that was an hour off",
+    "a new key signs in",
+    "password login off: a password is refused, the key still signs in",
+    "back on: settings and key file as before"
+  ],
+  "A14": ["root password login off: refused, the key still signs in", "on: accepted again", "settings as before"],
+  "A12": ["the line is in the crontab with its time and day", "off removes only this line", "a reload shows the time"],
+  "A-SHOWPW": ["Show makes the typed text readable, Hide hides it", "nothing is written"],
+  "X-REBOOT": [
+    "it asks first and Cancel does nothing",
+    "the router really restarts",
+    "the page connects again by itself",
+    "settings, packages, internet and Wi-Fi are as before",
+    "roles of both routers are as before"
+  ],
+  "A1-ADP": [
+    "the name is in the settings and in the running system",
+    "the time zone too, and the clock follows",
+    "the title bar shows the new name",
+    "settings as before"
+  ],
+  "A12-ADP": [
+    "the line is in the crontab with its time and day",
+    "off removes only this line",
+    "a reload shows the time"
+  ],
+  "A13-ADP": [
+    "NTP off stops the time service, on starts it",
+    "Sync with browser sets a clock that was an hour off",
+    "a new key signs in",
+    "password login off: a password is refused, the key still signs in",
+    "back on: settings and key file as before"
+  ],
+  "A1b-ADP": [
+    "a removed and an added server are in the settings",
+    "the running time service asks exactly these",
+    "settings as before"
+  ],
+  "A2-ADP": [
+    "redirect on: http leads to https",
+    "off: http shows the page",
+    "Open Flux at the address: the root opens Flux, off opens the page of before",
+    "not confirmed: taken back by the router",
+    "settings as before"
+  ],
+  "A11-ADP": ["SSH answers on the new port only", "the page says the new port", "port 22 again: settings as before"],
+  "A14-ADP": ["root password login off: refused, the key still signs in", "on: accepted again", "settings as before"],
+  "A-PW-ADP": [
+    "the new password signs in",
+    "an empty one is refused",
+    "the page stays signed in",
+    "removed: as before",
+    "the Gateway asks for the new password of the access point"
+  ],
+  "A-SHOWPW-ADP": ["Show makes the typed text readable, Hide hides it", "nothing is written"],
+  "X-REBOOT-ADP": [
+    "it asks first and Cancel does nothing",
+    "the router really restarts",
+    "the page connects again by itself",
+    "settings, packages, internet and Wi-Fi are as before",
+    "roles of both routers are as before"
+  ],
+  "A-PW-MON": [
+    "the new password signs in",
+    "an empty one is refused",
+    "the page stays signed in",
+    "removed: as before"
+  ],
+  "A-SHOWPW-MON": ["Show makes the typed text readable, Hide hides it", "nothing is written"],
+  "A1-MON": [
+    "the name is in the settings and in the running system",
+    "the time zone too, and the clock follows",
+    "the title bar shows the new name",
+    "settings as before"
+  ],
+  "A11-MON": ["SSH answers on the new port only", "the page says the new port", "port 22 again: settings as before"],
+  "A12-MON": [
+    "the line is in the crontab with its time and day",
+    "off removes only this line",
+    "a reload shows the time"
+  ],
+  "A13-MON": [
+    "NTP off stops the time service, on starts it",
+    "Sync with browser sets a clock that was an hour off",
+    "a new key signs in",
+    "password login off: a password is refused, the key still signs in",
+    "back on: settings and key file as before"
+  ],
+  "A14-MON": ["root password login off: refused, the key still signs in", "on: accepted again", "settings as before"],
+  "A1b-MON": [
+    "a removed and an added server are in the settings",
+    "the running time service asks exactly these",
+    "settings as before"
+  ],
+  "A2-MON": [
+    "redirect on: http leads to https",
+    "off: http shows the page",
+    "Open Flux at the address: the root opens Flux, off opens the page of before",
+    "not confirmed: taken back by the router",
+    "settings as before"
+  ],
+  "X-REBOOT-MON": [
+    "it asks first and Cancel does nothing",
+    "the router really restarts",
+    "the page connects again by itself",
+    "settings, packages, internet and Wi-Fi are as before",
+    "roles of both routers are as before"
+  ],
+  "ALR-01": [
+    "internet down and back: one message each, with the name of the line",
+    "a new device: one message with its name and address, once",
+    "an access point off and back: one message each, with its name",
+    "the text says what happened",
+    "it is there within five minutes",
+    "a real phone"
+  ],
+  "ALR-02": [
+    "off: an event sends nothing",
+    "both channels keep their state and are locked",
+    "the details stay saved",
+    "on again: an event arrives"
+  ],
+  "ALR-03": [
+    "ntfy off: only Telegram gets the message",
+    "Telegram off: only ntfy gets it",
+    "the saved details are unchanged"
+  ],
+  "ALR-04": [
+    "equal times are refused",
+    "inside the hours nothing is sent, also over midnight",
+    "outside it is sent",
+    "no flood when the hours end"
+  ],
+  "ALR-05": [
+    "a server that does not answer: the test says which one",
+    "a refused token: the test says so",
+    "a mix: it says which one worked",
+    "the message of a lost internet is sent when it is back"
+  ],
+  "ALR-06": [
+    "a device name with emoji, tags and 200 characters arrives readable",
+    "line breaks do not make a second message",
+    "the page shows no tag as code"
+  ],
+  "ALR-07": [
+    "ten new devices at once: one message, not ten",
+    "a line that goes up and down: one message in ten minutes",
+    "all ten devices are known afterwards"
+  ],
+  "ALR-08": [
+    "a token with an http server is refused",
+    "the file is readable by root only",
+    "not in the settings, not in the log",
+    "a read-only account cannot read it"
+  ],
+  "ALR-09": [
+    "the cards are locked while the page loads",
+    "a switch pressed right after Refresh is not lost",
+    "the router has what the page shows"
+  ],
+  "AL3": [
+    "off is saved at once",
+    "a reload shows it off, the details are still there",
+    "on again is saved at once",
+    "the secret file is unchanged"
+  ],
+  "A10": [
+    "the settings are on the router",
+    "the secret is only in its own file, readable by root only, and never shown",
+    "the check of the access points runs only while it is on",
+    "Remove deletes the secret",
+    "settings as before"
+  ],
+  "AL2": [
+    "the internet line goes down: the message arrives",
+    "it comes back: the message arrives",
+    "the Telegram token and chat are only in the secret file",
+    "Remove deletes them",
+    "settings as before"
+  ],
+  "A10-ADP": [
+    "the settings are on the router",
+    "the secret is only in its own file, readable by root only, and never shown",
+    "the check of the access points runs only while it is on",
+    "Remove deletes the secret",
+    "settings as before"
+  ],
+  "AL2-ADP": [
+    "the page says that this alert needs the connectivity probe",
+    "the access point loses its route: the message arrives",
+    "it comes back: the message arrives",
+    "settings as before"
+  ],
+  "A10-MON": [
+    "the settings are on the router",
+    "the secret is only in its own file, readable by root only, and never shown",
+    "the check of the access points runs only while it is on",
+    "Remove deletes the secret",
+    "settings as before"
+  ],
+  "AL2-MON": [
+    "the internet line goes down: the message arrives",
+    "it comes back: the message arrives",
+    "the Telegram token and chat are only in the secret file",
+    "Remove deletes them",
+    "settings as before"
+  ],
+  "HIST-01": [
+    "the dialog says how many later changes go too",
+    "only the named value is staged",
+    "applied: the first value is back",
+    "the undo is an entry of its own"
+  ],
+  "HIST-02": [
+    "a change made outside Flux is marked as outside",
+    "a password in it is hidden until asked for",
+    "200 lines are readable",
+    "unchanged lines appear on request"
+  ],
+  "HIST-03": [
+    "the dialog warns that you may lose the router",
+    "applied with the way back armed",
+    "the firewall is as before the change"
+  ],
+  "HIST-04": [
+    "more than 100 entries: the oldest go",
+    "the folder stays small",
+    "the page opens with a full history",
+    "an entry still opens after a firmware upgrade"
+  ],
+  "A5": [
+    "a change is listed with who, page and what",
+    "View diff shows the old and the new value",
+    "Undo only stages",
+    "applied: settings as before and the running name too"
+  ],
+  "A5-ADP": [
+    "a change is listed with who, page and what",
+    "View diff shows the old and the new value",
+    "Undo only stages",
+    "applied: settings as before and the running name too"
+  ],
+  "A5-MON": [
+    "a change is listed with who, page and what",
+    "View diff shows the old and the new value",
+    "Undo only stages",
+    "applied: settings as before and the running name too"
+  ]
+}

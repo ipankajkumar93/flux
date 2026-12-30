@@ -6,6 +6,7 @@
 //  between parents and 2.4 GHz as the last resort are covered in the virtual lab (AUDIT/CHANGELOG_AUDIT.md, U-BH).
 import { test, expect, type Page } from '@playwright/test';
 import { sh, trySh, uciChanges, waitFor, ubus, GW, AP } from './lib/router';
+import { proofBoth } from './lib/proof';
 import { signIn, openRoute, useGatewayPassword } from './lib/ui';
 
 interface Status {
@@ -57,7 +58,11 @@ test('@mutate @bh1 BH1 Wireless Backhaul: set up, 90 s without the cable, remove
   test.setTimeout(900_000);
   await signIn(page, GW);
   await openRoute(page, 'devices');
-  await page.locator('.main').getByRole('button', { name: /^Sign in to / }).first().click();
+  await page
+    .locator('.main')
+    .getByRole('button', { name: /^Sign in to / })
+    .first()
+    .click();
   expect(await useGatewayPassword(page), 'sign-in window shown').toBe(true);
 
   let row = await openCard(page);
@@ -70,6 +75,7 @@ test('@mutate @bh1 BH1 Wireless Backhaul: set up, 90 s without the cable, remove
   console.log('BH1 link', JSON.stringify(s.link));
   expect(s.link).toMatchObject({ phase: 'linked', band: '5', connected: true });
   expect(status(GW).children).toBe(1);
+  proofBoth('BH1', 'set up in the page: linked on 5 GHz, one child at the Gateway');
 
   // Without the cable. The timer on R2 brings the port back on its own.
   const [port, ...more] = cabled(AP);
@@ -95,13 +101,16 @@ test('@mutate @bh1 BH1 Wireless Backhaul: set up, 90 s without the cable, remove
     ubus<{ nodes: { ip: string; backhaul: string }[] }>(GW, 'flux.mesh', 'nodes').nodes.find((n) => n.ip === AP)
       ?.backhaul;
   expect(way(), 'the router list says how it is connected').toBe('wireless');
+  proofBoth('BH1', '90 s without the cable: reachable and online, shown as wireless');
   await row.getByRole('button', { name: 'Remove' }).click();
   await expect(page.getByText('connected over Wi-Fi only')).toBeVisible();
+  proofBoth('BH1', 'Remove is refused without the cable');
 
   // The cable is back: it carries the traffic again, and there is no loop.
   await waitFor(() => trySh(AP, 'echo ok', 5000) === 'ok' && status(AP).cable, 180_000);
   const loss = sh(GW, `ping -c 15 -q ${AP} | grep -o '[0-9]*% packet loss'`);
   expect(loss).toBe('0% packet loss');
+  proofBoth('BH1', 'the cable is back: no packet lost');
 
   row = await openCard(page);
   await expect(row).toContainText('is ready', { timeout: 60_000 });
@@ -116,4 +125,5 @@ test('@mutate @bh1 BH1 Wireless Backhaul: set up, 90 s without the cable, remove
     expect(exported(ip), `${ip} as before`).toEqual(before[ip]);
     expect(trySh(ip, `pgrep -f 'flux/[b]ackhaul.uc'; true`), `${ip} service stopped`).toBe('');
   }
+  proofBoth('BH1', 'removed and turned off: settings as before, service stopped');
 });

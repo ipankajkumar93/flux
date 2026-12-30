@@ -1,7 +1,8 @@
 // Parental controls: independent immediate Pause/Resume and timed Schedule rules
 // (supporting overnight schedules, e.g. 21:00 -> 07:00) in /etc/config/firewall of the router that
 // forwards the device's traffic (see lib/controlPlacement.ts for which router that is).
-import { defaultUbusClient, firewallApply, type UbusClient } from './ubus';
+import { applyDeviceCut, updateScheduleWatch } from './bandwidth';
+import { defaultUbusClient, type UbusClient } from './ubus';
 import { getUciConfig } from './schemas';
 import { internetRule, loadUpstreamZone } from './controlPlacement';
 
@@ -93,7 +94,7 @@ export async function pauseDevice(
   const dest = await loadUpstreamZone(client);
   await clearRuleIds(existingPauseIds, client);
   await client.uciAdd('firewall', 'rule', undefined, internetRule(`Parental Pause: ${name}`, mac, dest));
-  await firewallApply(false, 120, client);
+  await applyDeviceCut(client);
 }
 
 export async function scheduleDevice(
@@ -118,12 +119,14 @@ export async function scheduleDevice(
       ...internetRule(w.label, mac, dest), start_time: w.start, stop_time: w.stop, ...w.wk
     });
   }
-  await firewallApply(false, 120, client);
+  await applyDeviceCut(client);
+  await updateScheduleWatch(client);
 }
 
 export async function clearDevice(ids: string[] | string, client: UbusClient = defaultUbusClient): Promise<void> {
   const arr = Array.isArray(ids) ? ids : [ids];
   if (!arr.length) return;
   await clearRuleIds(arr, client);
-  await firewallApply(false, 120, client);
+  await applyDeviceCut(client);
+  await updateScheduleWatch(client);
 }

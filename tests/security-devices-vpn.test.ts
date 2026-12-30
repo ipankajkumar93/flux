@@ -17,7 +17,8 @@ import {
 } from '../src/lib/vpn';
 import { generateWgKeypair } from '../src/lib/wgKeys';
 import { loadTailscale, tailscaleUp, tailscaleDown } from '../src/lib/tailscale';
-import { runChecks, overall } from '../src/lib/doctor';
+import { overall } from '../src/lib/doctor';
+import { runChecks } from '../src/lib/doctorChecks';
 
 test('devices.ts merges online/offline/reserved/blocked clients and executes reserve/rename/block/wake/kick', async () => {
   const router = createMockRouter({

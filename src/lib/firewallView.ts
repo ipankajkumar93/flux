@@ -1,5 +1,6 @@
 // Firewall page helpers (U-R5q): policy and protocol choices, rule drafts and their checks, rule order.
-import type { FwRule, FwZone, Policy } from './firewall';
+import type { FwForward, FwRule, FwZone, Policy } from './firewall';
+import { tr } from './i18n';
 import { isCidr4, isCidr6, isIpv4, isIpv6, isMac, isPortOrRange } from './validate';
 
 export const POLICIES: Policy[] = ['ACCEPT', 'REJECT', 'DROP'];
@@ -92,6 +93,13 @@ export const removeRuleMessage = (r: FwRule): string =>
       ? 'allowed will fall back to the zone defaults (often blocked)'
       : 'blocked will be allowed again by the zone defaults'
   }. You can undo it from the rollback timer.`;
+
+export const removeForwardMessage = (f: FwForward): string =>
+  tr(
+    'firewallView.removeForward',
+    'Devices in "{src}" can no longer reach "{dest}". If that is their way to the internet, they lose the internet at once. The router undoes it by itself unless you press Keep.',
+    { src: f.src, dest: f.dest }
+  );
 
 export const FIREWALL_LUCI_ROWS = [
   {

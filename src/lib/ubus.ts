@@ -259,6 +259,12 @@ function unwrapRpcReply(reply: unknown): unknown {
   return result;
 }
 
+/**
+ * While the "Session expired" window is open every request would be refused: do not send it (HW-87). `session` calls
+ * still go out: signing in, and the check that a network change can be kept.
+ */
+const waitsForSignIn = (object: string) => object !== 'session' && sessionId === NULL_SESSION && get(reloginRequired);
+
 export async function call<T = unknown>(
   object: string,
   method: string,
@@ -273,6 +279,8 @@ export async function call<T = unknown>(
       throw e instanceof UbusError ? e : new UbusError(errorCode(e) ?? -1, errorText(e, String(e)));
     }
   }
+
+  if (waitsForSignIn(object)) throw sessionExpiredError();
 
   const maxRetries = opts.retries ?? (isIdempotentRead(object, method) ? 1 : 0);
   let lastErr: unknown;
@@ -328,6 +336,8 @@ export async function callBatch(reqs: BatchReq[], timeoutMs = DEFAULT_TIMEOUT_MS
       }
     });
   }
+
+  if (reqs.every((r) => waitsForSignIn(r.object))) return reqs.map(() => ({ ok: false, error: sessionExpiredError() }));
 
   const ids = reqs.map(() => rpcId++);
   const payload = reqs.map((r, i) => ({
@@ -406,7 +416,8 @@ async function denied(err: UbusError, object: string): Promise<UbusError> {
 let expiredSid: string | null = null;
 let accessProbe: { sid: string; p: Promise<boolean> } | null = null;
 
-const sessionExpiredError = (err: UbusError) => new UbusError(err.code, 'Your session expired. Please sign in again.');
+const sessionExpiredError = (err: { code: number } = { code: -32002 }) =>
+  new UbusError(err.code, 'Your session expired. Please sign in again.');
 
 /** One `session access` probe shared by every request denied at the same moment. */
 function sessionStillValid(sid: string): Promise<boolean> {

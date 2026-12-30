@@ -28,6 +28,8 @@
     onUnreserve
   }: Props = $props();
 
+  /** Nothing to save: what is typed is the name saved on the router (none saved and none typed counts too). */
+  const nameUnchanged = $derived(draftName.trim() === (row.savedName ?? ''));
   const ipUnchanged = $derived(draftIp.trim() === (row.reservedIp || ''));
   /** Adopted AP: the AP's DHCP is off, so the static IP is set on the Gateway (none while unknown). */
   const staticPlace = $derived(staticLeasePlace($meshMembership));
@@ -45,13 +47,20 @@
           placeholder={tr('common.deviceName', 'Device name')}
           class="u-flex-1 u-min-w-0"
           onkeydown={(e) => {
-            if (e.key === 'Enter') {
+            if (e.key === 'Enter' && !nameUnchanged) {
               e.preventDefault();
               onRename();
             }
           }}
         />
-        <button class="btn sm u-min-w-auto u-p-0-12" type="button" onclick={onRename} disabled={busy || !gateOk}>{tr('common.save', 'Save')}</button>
+        <button
+          class="btn sm u-min-w-auto u-p-0-12"
+          type="button"
+          onclick={onRename}
+          disabled={busy || !gateOk || nameUnchanged}
+        >
+          {tr('common.save', 'Save')}
+        </button>
       </div>
     </div>
 
@@ -61,43 +70,40 @@
         <StaticOnGateway />
       </div>
     {:else if staticPlace === 'here'}
-    <div>
-      <label class="hint u-block u-mb-5" for="dr-ip">{tr('drawerAddress.staticIpAddress', 'Static IP address')}</label>
-      <div class="u-flex u-gap-6">
-        <input
-          id="dr-ip"
-          type="text"
-          class="mono u-flex-1 u-min-w-0"
-          bind:value={draftIp}
-          placeholder={EXAMPLE.hostIp}
-          onkeydown={(e) => {
-            if (e.key === 'Enter' && !ipUnchanged) {
-              e.preventDefault();
-              onReserve();
-            }
-          }}
-        />
-        <button
-          class="btn sm primary u-min-w-auto u-p-0-12"
-          type="button"
-          onclick={onReserve}
-          disabled={busy || !gateOk || ipUnchanged}
-        >
-          {tr('common.save', 'Save')}
-        </button>
+      <div>
+        <label class="hint u-block u-mb-5" for="dr-ip">
+          {tr('drawerAddress.staticIpAddress', 'Static IP address')}
+        </label>
+        <div class="u-flex u-gap-6">
+          <input
+            id="dr-ip"
+            type="text"
+            class="mono u-flex-1 u-min-w-0"
+            bind:value={draftIp}
+            placeholder={EXAMPLE.hostIp}
+            onkeydown={(e) => {
+              if (e.key === 'Enter' && !ipUnchanged) {
+                e.preventDefault();
+                onReserve();
+              }
+            }}
+          />
+          <button
+            class="btn sm primary u-min-w-auto u-p-0-12"
+            type="button"
+            onclick={onReserve}
+            disabled={busy || !gateOk || ipUnchanged}
+          >
+            {tr('common.save', 'Save')}
+          </button>
+        </div>
+        {#if row.reserveId && row.reservedIp}
+          <button class="btn sm danger u-w-100p u-mt-8" type="button" onclick={onUnreserve} disabled={busy || !gateOk}>
+            <Icon name="i-trash" size={14} />
+            {tr('drawerAddress.deleteStaticIp', 'Delete static IP ({reservedIp})', { reservedIp: row.reservedIp })}
+          </button>
+        {/if}
       </div>
-      {#if row.reserveId}
-        <button
-          class="btn sm danger u-w-100p u-mt-8"
-          type="button"
-          onclick={onUnreserve}
-          disabled={busy || !gateOk}
-        >
-          <Icon name="i-trash" size={14} />
-          {tr('drawerAddress.deleteStaticIp', 'Delete static IP ({reservedIp})', { reservedIp: row.reservedIp })}
-        </button>
-      {/if}
-    </div>
     {/if}
   </div>
 </div>

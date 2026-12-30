@@ -8,7 +8,8 @@ import { loadWireless, keyProblem } from './wireless';
 import { wirelessStatus } from './net';
 import { stageWanZone } from './firewall';
 import { isSsidValid } from './validate';
-import { InterfaceStatus, IwinfoScan, callChecked, getUciConfig, type WirelessRadio } from './schemas';
+import { inNet, networksOf } from './addressRules';
+import { InterfaceDump, InterfaceStatus, IwinfoScan, callChecked, getUciConfig, type WirelessRadio } from './schemas';
 
 export interface ScanResult {
   ssid: string;
@@ -124,10 +125,15 @@ export async function joinNetwork(n: ScanResult, key: string): Promise<{ warning
   return { warning };
 }
 
+/** Behind every wired uplink (Two internet lines uses 10 and 20). */
+const WWAN_METRIC = '100';
+
 async function stageAndApplyJoin(n: ScanResult, key: string): Promise<void> {
 
   const net = await getUciConfig('network');
-  if (!net.wwan) await uciAdd('network', 'interface', 'wwan', { proto: 'dhcp' });
+  // The metric: with a cable in the WAN port as well, the cable carries the internet (netifd's default is 0).
+  if (!net.wwan) await uciAdd('network', 'interface', 'wwan', { proto: 'dhcp', metric: WWAN_METRIC });
+  else if (!net.wwan.metric) await uciSet('network', 'wwan', { metric: WWAN_METRIC });
 
   // Reuse only the uplink client on `wwan` (C-25): any other station (e.g. a mesh backhaul) is not ours.
   const wv = await getUciConfig('wireless');
@@ -173,4 +179,28 @@ export async function waitForUplink(timeoutMs = 25_000, intervalMs = 2_000): Pro
     if (Date.now() + intervalMs > deadline) return false;
     await new Promise((r) => setTimeout(r, intervalMs));
   }
+}
+
+/** The LAN (or another network here) that uses the same addresses as the joined network, '' when none. */
+async function sameRangeAs(): Promise<string> {
+  const dump = await callChecked(InterfaceDump, 'network.interface', 'dump', {}, { retries: 0 }).catch(() => null);
+  const nets = dump ? networksOf({}, dump).filter((n) => n.name !== 'loopback') : [];
+  const up = nets.find((n) => n.name === 'wwan');
+  const own = up && nets.find((n) => n.name !== 'wwan' && !n.name.startsWith('wan') && (inNet(n.ip, up) || inNet(up.ip, n)));
+  return own ? `${own.ip}/${own.prefix}` : '';
+}
+
+/** After a join: is the uplink there, and what must the user know before Keep? */
+export async function checkJoin(warning: string, timeoutMs?: number): Promise<{ up: boolean; warnings: string[] }> {
+  const up = await waitForUplink(timeoutMs);
+  const warnings = warning ? [warning] : [];
+  if (!up) {
+    warnings.push(tr('extend.notConnected', 'The router has not got an address from that network yet. The password may be wrong. Choose Revert to restore the previous settings.'));
+    return { up, warnings };
+  }
+  const range = await sameRangeAs();
+  if (range) {
+    warnings.push(tr('extend.sameRange', 'That network uses the same addresses as this router ({range}), so there is no internet through it. Choose Revert, give this router another address under LAN, then join again.', { range }));
+  }
+  return { up, warnings };
 }

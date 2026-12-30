@@ -3,17 +3,22 @@
   // Wireless → Unified Wi-Fi: create a Wi-Fi name on every band; WifiSharedList edits / shares / deletes those that are.
   // Each change is applied under the page's rollback confirm (`onApplied`).
   import Help from '../Help.svelte';
+  import Notice from '../Notice.svelte';
   import PasswordInput from '../PasswordInput.svelte';
   import { session } from '../../lib/stores';
   import { toast } from '../../lib/toast';
   import { isSsidValid } from '../../lib/validate';
-  import { ENC_OPTIONS, addSharedSsidAcrossRadios, keyProblem, pwStrength, type WifiRadio } from '../../lib/wireless';
+  import { ENC_OPTIONS, addSharedSsidAcrossRadios, apLimitProblem, keyProblem, pwStrength, type WifiRadio } from '../../lib/wireless';
   import { collidingBands } from '../../lib/wirelessView';
   import WifiBandNetworks from './WifiBandNetworks.svelte';
+  import WifiRadioFields from './WifiRadioFields.svelte';
   import WifiSharedList from './WifiSharedList.svelte';
+  import { newRadioEdit, radioEditDirty, radioEditProblem, stageRadioEdit, type RadioEdit } from '../../lib/wifiRadioEdit';
 
   interface Props {
     radios: WifiRadio[];
+    /** ISO codes and names the driver knows. */
+    countries: { code: string; name: string }[];
     managedByGateway: boolean;
     /** This router is the mesh Gateway (U-MESH-EMPTY delete warning). */
     meshGateway?: boolean;
@@ -24,27 +29,32 @@
     onOpenBand: (radio: number, ssid: number) => void;
   }
 
-  let { radios, managedByGateway, meshGateway = false, busy = $bindable(), onApplied, onOpenBand }: Props = $props();
+  let { radios, countries, managedByGateway, meshGateway = false, busy = $bindable(), onApplied, onOpenBand }: Props = $props();
 
   // Create new all-band SSID form (always dedicated to creating, never overwrites existing SSIDs)
   let syncSsid = $state('');
   let syncEnc = $state('sae-mixed');
   let syncKey = $state('');
+  let radioEdit = $state<RadioEdit>(newRadioEdit());
 
   const has6Ghz = $derived(radios.some((rr) => rr.band === '6'));
   const syncStrength = $derived(pwStrength(syncKey));
   const syncTrim = $derived(syncSsid.trim());
   const colliding = $derived(collidingBands(radios, syncTrim));
-  const syncCanCreate = $derived(isSsidValid(syncTrim) && !keyProblem(syncEnc, syncKey) && colliding.length === 0);
+  const full = $derived(radios.map((rr) => apLimitProblem(rr, 1)).find(Boolean) ?? '');
+  const syncCanCreate = $derived(isSsidValid(syncTrim) && !keyProblem(syncEnc, syncKey) && colliding.length === 0 && !full && !radioEditProblem(radios, radioEdit));
+  const formDirty = $derived(Boolean(syncSsid.trim() || syncKey) || radioEditDirty(radios, radioEdit));
   const bandList = $derived(radios.map((rr) => rr.bandLabel));
+  const offBands = $derived(radios.filter((rr) => rr.disabled).map((rr) => rr.bandLabel));
 
   /** Unsaved-changes guard: a half-typed new all-band network. */
-  export const isDirty = () => Boolean(syncSsid.trim() || syncKey);
+  export const isDirty = () => formDirty;
 
   export function resetCreateShared() {
     syncSsid = '';
     syncEnc = 'sae-mixed';
     syncKey = '';
+    radioEdit = newRadioEdit();
   }
 
   export async function createShared(): Promise<boolean> {
@@ -59,7 +69,9 @@
     }
     busy = true;
     try {
-      await addSharedSsidAcrossRadios(radios, syncTrim, syncEnc, syncKey);
+      await addSharedSsidAcrossRadios(radios, syncTrim, syncEnc, syncKey, undefined, (c) =>
+        stageRadioEdit(radios, radioEdit, c)
+      );
       const createdName = syncTrim;
       resetCreateShared();
       await onApplied(`Created "${createdName}" on all bands`, true);
@@ -74,7 +86,7 @@
 </script>
 
 <!-- Order (user, 2026-12-26): the unified networks, the form that adds one, then the names only some bands use. -->
-<WifiSharedList {radios} {managedByGateway} {meshGateway} bind:busy {onApplied} />
+<WifiSharedList {radios} {countries} {managedByGateway} {meshGateway} bind:busy {onApplied} />
 
 {#if !managedByGateway}
   <div class="panel u-max-w-820 u-mb-16">
@@ -90,6 +102,16 @@
           { v: bandList.join(', ') }
         )}
       </p>
+      {#if full}<Notice role="note">{full}</Notice>{/if}
+      {#if offBands.length}
+        <Notice role="note">
+          {tr(
+            'wifiAllBands.bandIsOff',
+            '{bands} is off. The network is saved there too, and starts when you turn that band on.',
+            { bands: offBands.join(', ') }
+          )}
+        </Notice>
+      {/if}
 
       <div class="form-row">
         <div class="lbl">
@@ -166,9 +188,11 @@
         </div>
       {/if}
 
+      <WifiRadioFields {radios} {countries} bind:edit={radioEdit} id="uw-new" />
+
       {#if !$session.readOnly}
         <div class="form-actions">
-          <button class="btn" type="button" onclick={resetCreateShared} disabled={(!syncSsid && !syncKey) || busy}>
+          <button class="btn" type="button" onclick={resetCreateShared} disabled={(!syncSsid && !syncKey && !formDirty) || busy}>
             {tr('common.clear', 'Clear')}
           </button>
           <button class="btn primary" type="button" onclick={createShared} disabled={!syncCanCreate || busy}>

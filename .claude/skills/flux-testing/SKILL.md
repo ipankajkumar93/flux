@@ -45,7 +45,11 @@ Baseline and Definition of Done: `openwrt-ui-quality` (`references/definition-of
 ## The hardware test sheet
 - One source: `tests/hil/matrix.yaml` (fields explained in its header). `npm run sheet` makes `tests/hil/TEST-SHEET.md` and
   `AUDIT/TEST-SHEET.xlsx`; never edit those two.
-- After a router run: `npm run sheet -- --record` writes status, day and Flux version of every row in that run and clears its `retest`.
+- Order for anything new: row in `matrix.yaml` → its cases in `cases.json` (what must be proven, one sentence each) → a test with `proof()` per case →
+  `npm run sheet:ui` for new controls → `npm run sheet`. `npm test` fails while a row has no cases, a case no test, or a page new controls.
+  `tests/hil/unwritten.json` only shrinks; add to it only a case the lab cannot test, with the reason.
+- `AUDIT/GEMINI-HANDOVER.md` tells either agent the status and the next step. The status part is generated; correct the rest at the end of a unit.
+- After a router run (`AUDIT/hil-run/run.sh` does it by itself): `npm run sheet -- --record` writes status, day and Flux version of every row in that run and clears its `retest`.
 - `npm run sheet -- --missing` lists UI controls without a row (links: `tests/hil/coverage-map.json`).
 
 ## Packaging (`openwrt/`)

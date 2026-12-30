@@ -6,6 +6,7 @@
   import Modal from '../components/Modal.svelte';
   import QrCode from '../components/QrCode.svelte';
   import LuciMap from '../components/LuciMap.svelte';
+  import OwnRouterOnly from '../components/OwnRouterOnly.svelte';
   import GuestMasterCard from '../components/guest/GuestMasterCard.svelte';
   import GuestWifiCard from '../components/guest/GuestWifiCard.svelte';
   import GuestIpPanel from '../components/guest/GuestIpPanel.svelte';
@@ -197,6 +198,7 @@
     </div>
   </div>
 {:else}
+  <OwnRouterOnly network={tr('common.guestWiFi', 'Guest Wi-Fi')} />
   <GuestMasterCard
     {guests}
     {originals}

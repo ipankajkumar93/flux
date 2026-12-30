@@ -17,7 +17,10 @@ const dir = mkdtempSync(join(tmpdir(), 'flux-run-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
 const src = readFileSync('openwrt/files/usr/libexec/flux/run', 'utf8');
 assert.match(src, /^PATH=\/usr\/sbin:\/usr\/bin:\/sbin:\/bin$/m, 'fixed PATH: rpcd callers cannot swap a tool');
-writeFileSync(join(dir, 'run'), src.replace(/^PATH=.*$/m, `PATH=${dir}`));
+assert.match(src, /^WORLD=\/etc\/apk\/world$/m);
+const world = join(dir, 'world');
+writeFileSync(world, '');
+writeFileSync(join(dir, 'run'), src.replace(/^PATH=.*$/m, `PATH=${dir}`).replace(/^WORLD=.*$/m, `WORLD=${world}`));
 for (const t of ['apk', 'ping', 'nslookup', 'tailscale', 'etherwake', 'ether-wake']) {
   writeFileSync(join(dir, t), `#!/bin/sh\nprintf '[%s]' ${t} "$@"\n`);
   chmodSync(join(dir, t), 0o755);
@@ -170,4 +173,41 @@ test('the ACL has no open-ended package, ping or Tailscale permission left, and 
   assert.deepEqual(open, []);
   assert.match(readFileSync('openwrt/Makefile', 'utf8'), /INSTALL_BIN\) \.\/files\/usr\/libexec\/flux\/run /);
   assert.match(readFileSync('scripts/hil/deploy.sh', 'utf8'), /flux\/run \/usr\/libexec\/flux\/run 755/);
+});
+
+// Regression (HW-78, HIL 2026-12-29): with the feed out of reach apk left the name in /etc/apk/world, and the next
+// package job failed because of it. This apk does the same: it writes the name first, then installs or fails.
+test('HW-78: a failed install takes its own name out of the list again, and nothing else', () => {
+  const real = readFileSync(join(dir, 'apk'), 'utf8');
+  const log = join(dir, 'log');
+  const add = (before: string, o: { fails?: boolean; installed?: boolean } = {}) => {
+    writeFileSync(world, before);
+    writeFileSync(log, '');
+    writeFileSync(
+      join(dir, 'apk'),
+      `#!/bin/sh
+echo "$*" >>${log}
+case "$1" in
+add) echo "$2" >>${world}; echo "ERROR: feed"; exit ${o.fails ? 4 : 0} ;;
+info) exit ${o.installed ? 0 : 1} ;;
+esac
+`
+    );
+    const r = run('apk', 'add', 'tree');
+    return { ...r, calls: readFileSync(log, 'utf8').trim().split('\n') };
+  };
+  try {
+    const failed = add('flux\n', { fails: true });
+    assert.equal(failed.code, 4, "apk's own exit code");
+    assert.match(failed.out, /ERROR: feed/, "apk's own words");
+    assert.deepEqual(failed.calls, ['add tree', 'info -e tree', 'del tree']);
+    assert.deepEqual(add('flux\n').calls, ['add tree'], 'installed: nothing to take out');
+    for (const before of ['tree\n', 'flux\ntree', 'tree=2.0-r1\n', 'tree~2\n', 'tree@edge\n', 'tree>1\n'])
+      assert.deepEqual(add(before, { fails: true }).calls, ['add tree'], `was wanted before: ${before}`);
+    assert.deepEqual(add('tree-sitter\n', { fails: true }).calls.at(-1), 'del tree', 'another package with a longer name');
+    const script = add('flux\n', { fails: true, installed: true });
+    assert.deepEqual(script.calls, ['add tree', 'info -e tree'], 'installed although a script of it failed: it stays');
+  } finally {
+    writeFileSync(join(dir, 'apk'), real);
+  }
 });

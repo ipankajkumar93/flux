@@ -4,6 +4,7 @@ import { createHash, X509Certificate } from 'node:crypto';
 import { test, expect } from '@playwright/test';
 import { GW, AP, sh, ubus, uciChanges } from './lib/router';
 import { signIn, openRoute, useGatewayPassword } from './lib/ui';
+import { proofAs } from './lib/proofAs';
 
 const KEYS = '/etc/flux/mesh-keys.json';
 const stored = (): string => {
@@ -34,6 +35,7 @@ test('@mutate @pn1 PN1 Sign-in goes to the proven HTTPS key only, and a changed 
   sh(GW, "ubus call flux.mesh nodes '{}' >/dev/null");
   expect(stored(), 'the key of the certificate R2 really uses').toBe(certKey());
   expect(board()).toMatchObject({ ok: true, scheme: 'https' });
+  proofAs('PN1', 'the Gateway stores the key of the certificate the access point really uses', 'Gateway', 'Adopted AP');
 
   sh(GW, `cp -p ${KEYS} /tmp/hil-keys`);
   sh(AP, 'cp -p /etc/flux/mesh-key /tmp/hil-key');
@@ -41,9 +43,11 @@ test('@mutate @pn1 PN1 Sign-in goes to the proven HTTPS key only, and a changed 
     makeWrong();
     expect(board(), 'asked again, proved, went on').toMatchObject({ ok: true, scheme: 'https' });
     expect(stored()).toBe(certKey());
+    proofAs('PN1', 'a wrong stored key is replaced only after a fresh proof', 'Gateway', 'Adopted AP');
     makeWrong();
     sh(AP, 'rm /etc/flux/mesh-key');
     expect(board(), 'another key and no proof: nothing is sent').toMatchObject({ ok: false, unproven: true });
+    proofAs('PN1', 'without a proof no sign-in is sent', 'Gateway', 'Adopted AP');
   } finally {
     sh(AP, 'cp -p /tmp/hil-key /etc/flux/mesh-key; rm -f /tmp/hil-key');
     sh(GW, `cp -p /tmp/hil-keys ${KEYS}; rm -f /tmp/hil-keys`);
@@ -59,5 +63,6 @@ test('@mutate @pn1 PN1 Sign-in goes to the proven HTTPS key only, and a changed 
     .click({ timeout: 90_000 });
   expect(await useGatewayPassword(page), 'signed in from the page').toBe(true);
   await expect(page.locator('.main').getByRole('button', { name: 'Reboot' }).first()).toBeEnabled({ timeout: 30_000 });
+  proofAs('PN1', 'sign-in from the page works', 'Gateway', 'Adopted AP');
   for (const ip of [GW, AP]) expect(uciChanges(ip)).toBe('');
 });

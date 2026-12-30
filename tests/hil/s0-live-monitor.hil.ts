@@ -9,6 +9,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { GW, AP, sh, trySh, uciGet, waitFor, configSnapshot, changedConfigs } from './lib/router';
 import { signIn, openRoute } from './lib/ui';
 import { probeWifiHeld, cleanupProbe } from './lib/wifiClient';
+import { proof } from './lib/proof';
 
 const MAC = '02:48:11:00:00:07';
 const main = (page: Page) => page.locator('.main');
@@ -67,6 +68,7 @@ test('@tm1 TM1 Live Monitor: lo and phy1-ap0 rates = kernel byte counters under 
   const asset = sh(GW, 'ls /www/flux/assets | grep "^Shell-.*\\.js$" | head -1').trim();
   sh(GW, `(e=$(( $(date +%s)+45 )); while [ $(date +%s) -lt $e ]; do uclient-fetch -q --no-check-certificate -O /dev/null https://127.0.0.1/flux/assets/${asset}; done) >/dev/null 2>&1 </dev/null &`);
   await measure(page, 'lo', 'rx', 0);
+  proof('TM1', "lo: the rate is the kernel's while the router downloads");
   trySh(GW, 'killall -q uclient-fetch; true');
 
   // R2's own 5 GHz AP shares its radio with the probe: move it at runtime (CSA, no uci) to R1's primary
@@ -88,6 +90,7 @@ test('@tm1 TM1 Live Monitor: lo and phy1-ap0 rates = kernel byte counters under 
   expect(await waitFor(() => !!(ip = (trySh(GW, `awk 'tolower($2)=="${MAC}"{print $3}' /tmp/dhcp.leases`) ?? '').trim()), 60_000, 2000), 'client lease').toBe(true);
   sh(GW, `for i in $(seq 1 30); do ping -q -s 1400 -c 45 ${ip} >/dev/null 2>&1 & done; true`);
   await measure(page, 'phy1-ap0', 'tx', 1);
+  proof('TM1', "5 GHz: the rate is the kernel's while a client gets data");
   trySh(GW, 'killall -q ping; true');
   cleanupProbe(AP);
   await held.catch(() => undefined);
@@ -96,4 +99,5 @@ test('@tm1 TM1 Live Monitor: lo and phy1-ap0 rates = kernel byte counters under 
   r2Freq0 = '';
 
   expect(changedConfigs(before, configSnapshot(GW)), 'nothing written').toEqual([]);
+  proof('TM1', "nothing is written");
 });

@@ -62,7 +62,7 @@ test('every service, hotplug script, helper and permission file of flux and flux
 
 test('first boot after an upgrade enables the unpacked services and starts the wireless link; newer package files win', () => {
   const trigger = readFileSync('openwrt/files/usr/share/flux/heal-trigger', 'utf8');
-  assert.match(trigger, /for s in flux-usage flux-netled flux-backhaul flux-roam; do/);
+  assert.match(trigger, /for s in flux-usage flux-netled flux-fw flux-backhaul flux-roam; do/);
   assert.match(trigger, /ubus -t 300 wait_for network\.interface && \/etc\/init\.d\/flux-backhaul start/);
   // Behaviour on a real rootfs: scripts/test/heal-checks.sh.
   assert.match(readFileSync('openwrt/files/usr/libexec/flux/heal', 'utf8'), /mv -f "\$f" "\$\{f%\.apk-new\}"/);

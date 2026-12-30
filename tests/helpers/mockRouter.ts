@@ -179,10 +179,22 @@ export function createMockRouter(opts: MockRouterOptions = {}) {
           case 'session.destroy':
           case 'uci.confirm':
           case 'uci.rollback':
-          case 'uci.order':
           case 'uci.rename':
             res = {};
             break;
+          case 'uci.order': {
+            const all = uci[String(params.config ?? '')];
+            const first = (Array.isArray(params.sections) ? params.sections.map(String) : []).filter((id) => all && id in all);
+            if (all) {
+              for (const id of [...first, ...Object.keys(all).filter((x) => !first.includes(x))]) {
+                const s = all[id]!;
+                delete all[id];
+                all[id] = s;
+              }
+            }
+            res = {};
+            break;
+          }
           case 'uci.get': {
             const cfg = String(params.config ?? '');
             if (!(cfg in uci)) {

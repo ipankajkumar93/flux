@@ -20,6 +20,8 @@ export function sessionContext(root) {
     'AUDIT/STATE.md (top 25 lines) — if a unit is WIP, diff -u it against AUDIT/.backup/<unit>/ first:',
     state
   ];
+  if (existsSync(join(root, 'AUDIT/GEMINI-HANDOVER.md')))
+    lines.push('Hardware test (status, next step, order, how to run): AUDIT/GEMINI-HANDOVER.md. "Continue the hardware test" = follow it.');
   const dir = join(root, GEMINI_NOTES);
   const fromGemini = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.md')) : [];
   if (fromGemini.length) lines.push(`Notes written by Gemini, read them (${GEMINI_NOTES}/): ${fromGemini.join(', ')}`);

@@ -37,11 +37,15 @@
   import {
     bwDraftFrom,
     bwKey,
+    draftsToKeep,
     drawerRow,
+    rowAfterReload,
     initialDraftIp,
     parentalDraftFrom,
     parentalKey,
     type BwDraft,
+    type DrawerDrafts,
+    type DrawerField,
     type ParentalDraft
   } from '../lib/deviceDrawer';
   import {
@@ -91,7 +95,16 @@
     else row = null;
   });
 
-  async function loadTarget(mac: string) {
+  const drafts = (): DrawerDrafts => ({ name: draftName, ip: draftIp, bw: bwKey(bw), parental: parentalKey(pd) });
+  /** The forms as a change starts; the reload after it uses this to leave other typing alone (HW-72). */
+  function markDrafts(saved: DrawerField | null) {
+    const atStart = drafts();
+    const dirtyAtStart = { name: nameDirty, ip: ipDirty, bw: bwDirty, parental: pDirty };
+    return () => draftsToKeep({ atStart, now: drafts(), dirtyAtStart, saved });
+  }
+
+  /** `kept`: fields to leave as typed (reload after a change); none when another device is opened. */
+  async function loadTarget(mac: string, kept: () => Set<DrawerField> = () => new Set()) {
     loading = true;
     confirmUnreserve = false;
     try {
@@ -109,18 +122,21 @@
         ...(snap?.meshMode !== undefined ? { mode: snap.meshMode } : {}),
         ...(snap?.controllerIp !== undefined ? { controllerIp: snap.controllerIp } : {})
       };
-      row = drawerRow(normMac, snap, list, controls, gatewayIp);
+      row = rowAfterReload(normMac, drawerRow(normMac, snap, list, controls, gatewayIp), row);
       if (row) {
-        draftName = row.name === row.mac ? '' : row.name;
-        draftIp = initialDraftIp(row);
+        const keep = kept();
+        if (!keep.has('name')) draftName = row.name === row.mac ? '' : row.name;
+        if (!keep.has('ip')) draftIp = initialDraftIp(row);
         target = deviceTarget(normMac, controls, row, gatewayIp);
         const owner = targetOwner(target, gatewayIp);
         limits = limitsAt(controls, owner, normMac);
         flowOffloading = Boolean(controls[owner]?.flowOffloading);
-        bw = bwDraftFrom(limits.bw ?? null);
-        bwOrig = bwKey(bw);
-        pd = parentalDraftFrom(limits.parental ?? null);
-        pOrig = parentalKey(pd);
+        const savedBw = bwDraftFrom(limits.bw ?? null);
+        bwOrig = bwKey(savedBw);
+        if (!keep.has('bw')) bw = savedBw;
+        const savedPd = parentalDraftFrom(limits.parental ?? null);
+        pOrig = parentalKey(savedPd);
+        if (!keep.has('parental')) pd = savedPd;
       }
     } catch {
       row = null;
@@ -167,9 +183,11 @@
 
   /** Runs a DHCP-reservation change (name / static IP) on the router that hands out this device's address. */
   async function onDeviceRouter(
-    change: (client: UbusClient) => Promise<void>,
+    /** May return a remark for the person; it follows okMsg. */
+    change: (client: UbusClient) => Promise<string | void>,
     okMsg: string,
     failMsg: string,
+    saved: DrawerField,
     info = false
   ): Promise<boolean> {
     if (!row) return false;
@@ -178,12 +196,13 @@
       return false;
     }
     const mac = row.mac;
+    const kept = markDrafts(saved);
     busy = true;
     try {
-      await change(clientForTarget(target));
-      toast(okMsg, info ? 'info' : 'success');
+      const note = await change(clientForTarget(target));
+      toast(note ? `${okMsg}. ${note}` : okMsg, info ? 'info' : 'success');
       bumpDeviceConfig();
-      await loadTarget(mac);
+      await loadTarget(mac, kept);
       return true;
     } catch (e) {
       toast(failText(failMsg, e), 'error');
@@ -196,7 +215,7 @@
     if (!row) return Promise.resolve(false);
     const { mac, reserveId } = row;
     const name = draftName;
-    return onDeviceRouter((c) => renameDevice(mac, name, reserveId, c), 'Device renamed', 'Could not rename device');
+    return onDeviceRouter((c) => renameDevice(mac, name, reserveId, c), 'Device renamed', 'Could not rename device', 'name');
   }
   function doReserve(): Promise<boolean> {
     if (!row) return Promise.resolve(false);
@@ -209,33 +228,36 @@
     return onDeviceRouter(
       (c) => reserveIp(mac, ip, name, reserveId, c),
       `Static IP ${ip} saved`,
-      'Could not save static IP'
+      'Could not save static IP',
+      'ip'
     );
   }
   function doUnreserve() {
     if (!row?.reserveId) return;
     const id = row.reserveId;
-    void onDeviceRouter((c) => removeReservation(id, c), 'Static IP removed', 'Could not remove static IP', true);
+    void onDeviceRouter((c) => removeReservation(id, c), 'Static IP removed', 'Could not remove static IP', 'ip', true);
   }
 
   /** One change on the router that owns this device's limits; success only once it is re-read there. */
-  async function runChange(step: LimitStep): Promise<boolean> {
+  async function runChange(step: LimitStep, saved: DrawerField | null): Promise<boolean> {
     if (!row || !gate.ok) return false;
     const mac = row.mac;
+    const kept = markDrafts(saved);
     const done = async () => {
       bumpDeviceConfig();
-      await loadTarget(mac);
+      await loadTarget(mac, kept);
       busy = false;
     };
     return runLimitStep(step, { target, selfIp: gatewayIp, mac }, { start: () => (busy = true), done });
   }
   /** Builds the step for the shown device ('refused' when there is none). */
-  const change = (step: (dev: FleetDeviceRow) => LimitStep) => runChange(row ? step(row) : 'refused');
-  const doSaveBw = () => change((d) => bandwidthStep(d, bw, $monitoredDhcpOff));
-  const doRemoveBw = () => void change((d) => removeBandwidthStep(d, limits));
+  const change = (step: (dev: FleetDeviceRow) => LimitStep, saved: DrawerField | null = null) =>
+    runChange(row ? step(row) : 'refused', saved);
+  const doSaveBw = () => change((d) => bandwidthStep(d, bw, $monitoredDhcpOff), 'bw');
+  const doRemoveBw = () => void change((d) => removeBandwidthStep(d, limits), 'bw');
   const doPauseParental = () => void change((d) => pauseStep(d, limits, $monitoredDhcpOff));
   const doResumeParental = () => void change((d) => resumeStep(d, limits));
-  const doSaveParental = () => change((d) => scheduleStep(d, limits, pd, $monitoredDhcpOff));
+  const doSaveParental = () => change((d) => scheduleStep(d, limits, pd, $monitoredDhcpOff), 'parental');
   const toggleBlock = () => void change((d) => toggleBlockStep(d, limits, $monitoredDhcpOff));
 
   function openParental() {
@@ -252,7 +274,7 @@
     try {
       await kickClient(row.ifname, row.mac, clientForAp(row.apIp, gatewayIp));
       toast(tr('deviceDrawer.disconnectedFromWiFi', 'Disconnected {name} from Wi-Fi', { name: row.name }));
-      await loadTarget(row.mac);
+      await loadTarget(row.mac, markDrafts(null));
     } catch {
       toast(tr('deviceDrawer.couldNotDisconnectWiFi', 'Could not disconnect Wi-Fi client'), 'error');
     } finally {

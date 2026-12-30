@@ -80,7 +80,7 @@ test('C-11 saveDnsCfg keeps the loaded noresolv and accepts dnsmasq server synta
   const base: DnsCfg = {
     id: 'cfg01',
     domain: 'lan',
-    rebindProtection: true,
+    rebindProtection: true, rebindDomains: [],
     boguspriv: true,
     authoritative: false,
     logqueries: false,

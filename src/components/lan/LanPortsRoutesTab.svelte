@@ -4,7 +4,7 @@
   // VLAN engine) and static IPv4 routes, each change under a rollback confirm.
   import SegmentPortMap from '../SegmentPortMap.svelte';
   import { go, session } from '../../lib/stores';
-  import { toast } from '../../lib/toast';
+  import { failText, toast } from '../../lib/toast';
   import { startRollbackConfirm } from '../../lib/confirm';
   import { onMount } from 'svelte';
   import { DEFAULT_NETMASK } from '../../lib/defaults';
@@ -77,8 +77,8 @@
       draft.target = '';
       draft.gateway = '';
       startRollbackConfirm('Static route', { onKeep: onReload, onRevert: onReload });
-    } catch {
-      toast(tr('lanPortsRoutesTab.couldNotAddRoute', 'Could not add route'), 'error');
+    } catch (e) {
+      toast(failText(tr('lanPortsRoutesTab.couldNotAddRoute', 'Could not add route'), e), 'error');
     } finally {
       busy = false;
     }

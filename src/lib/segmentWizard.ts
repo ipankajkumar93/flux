@@ -1,10 +1,12 @@
 // Segment wizard (src/components/SegmentWizard.svelte) pure helpers: initial form, preset defaults,
 // SSID edits, per-step errors, review texts. The stage/apply flow is in segmentWizardRun.ts.
 import { DEFAULT_NETMASK } from './defaults';
+import { tr } from './i18n';
 import type { SegmentsSnapshot, PortDevice } from './segments';
 import {
   PRESET_DEFAULTS,
   buildSegmentWriteOps,
+  sharesIds,
   suggestFreeSubnet,
   suggestFreeVlan,
   toSlug,
@@ -35,15 +37,63 @@ export const PRESET_VISUAL: Record<SegmentPreset, { icon: string; tone: string }
   custom: { icon: 'i-sliders', tone: '' }
 };
 
-type Snap = Pick<SegmentsSnapshot, 'inventory' | 'uci' | 'ifaceDump' | 'radios'>;
+type Snap = Pick<SegmentsSnapshot, 'inventory' | 'uci' | 'ifaceDump' | 'radios'> &
+  Partial<Pick<SegmentsSnapshot, 'segments' | 'mgmtVlanId'>>;
 
 const hasSwitchVlan = (snapshot: Pick<SegmentsSnapshot, 'inventory'>) =>
   snapshot.inventory.model !== 'none' && !snapshot.inventory.needsVlanMigration;
 
-/** Free VLAN for a preset (null without switch VLANs). */
-function presetVlan(snapshot: Snap, preset: SegmentPreset): number | null {
-  const usedVlans = snapshot.inventory.vlanRows.map((v) => v.vlan);
-  return hasSwitchVlan(snapshot) ? suggestFreeVlan(usedVlans, PRESET_DEFAULTS[preset].suggestedVlan) : null;
+/**
+ * Name and VLAN of every template, given out together: nothing that a segment uses (or that validateSegment would
+ * refuse) and nothing twice. A template whose own name or VLAN is free keeps it; the others get what is left.
+ */
+export function templateOffers(snapshot: Snap): Record<SegmentPreset, { name: string; vlanId: number | null }> {
+  const segments = snapshot.segments ?? [];
+  const own = PRESET_DEFAULTS;
+
+  const slugs = segments.map((s) => s.slug);
+  const shown = segments.map((s) => s.name.trim().toLowerCase());
+  const nameTaken = (name: string, given: string[]) => {
+    const slug = toSlug(name);
+    const all = [...slugs, ...given.map(toSlug)];
+    return all.includes(slug) || sharesIds(slug, all) !== undefined || shown.includes(name.toLowerCase());
+  };
+  const names = new Map<SegmentPreset, string>();
+  for (const p of PRESET_ORDER) if (!nameTaken(own[p].label, [])) names.set(p, own[p].label);
+  for (const p of PRESET_ORDER)
+    if (!names.has(p)) {
+      const given = [...names.values()];
+      let n = 2;
+      while (nameTaken(`${own[p].label} ${n}`, given)) n++;
+      names.set(p, `${own[p].label} ${n}`);
+    }
+
+  const vlans = new Map<SegmentPreset, number>();
+  if (hasSwitchVlan(snapshot)) {
+    const used = [
+      ...snapshot.inventory.vlanRows.map((v) => v.vlan),
+      ...segments.flatMap((s) => s.vlanId ?? []),
+      ...(snapshot.mgmtVlanId ? [snapshot.mgmtVlanId] : [])
+    ];
+    for (const p of PRESET_ORDER) if (!used.includes(own[p].suggestedVlan)) vlans.set(p, own[p].suggestedVlan);
+    for (const p of PRESET_ORDER)
+      if (!vlans.has(p)) vlans.set(p, suggestFreeVlan([...used, ...vlans.values()], own[p].suggestedVlan));
+  }
+  return Object.fromEntries(
+    PRESET_ORDER.map((p) => [p, { name: names.get(p) ?? own[p].label, vlanId: vlans.get(p) ?? null }])
+  ) as Record<SegmentPreset, { name: string; vlanId: number | null }>;
+}
+
+/** Name and label of a template on the page: what a new segment really gets, never a name or VLAN in use. */
+export function templateOffer(snapshot: Snap, preset: SegmentPreset): { name: string; tag: string } {
+  const { name, vlanId: vlan } = templateOffers(snapshot)[preset];
+  const tag =
+    preset === 'custom'
+      ? tr('segmentQuickTemplates.flexible', 'Flexible')
+      : vlan
+        ? `VLAN ${vlan}`
+        : tr('segmentCard.wiFiOnly', 'Wi-Fi Only');
+  return { name, tag };
 }
 
 /** Form when the wizard opens: a deep copy of the edited segment, or the preset's defaults. */
@@ -56,7 +106,7 @@ export function makeInitialSegment(snapshot: Snap, ed: Segment | null, preset: S
     };
   }
   const p = PRESET_DEFAULTS[preset];
-  const vlanId = presetVlan(snapshot, preset);
+  const { name, vlanId } = templateOffers(snapshot)[preset];
   const oct = vlanId ? Math.min(250, vlanId) : 10;
   const gw = suggestFreeSubnet(snapshot.uci, oct, snapshot.ifaceDump);
   const defaultSsid: SegmentSsid[] =
@@ -64,7 +114,7 @@ export function makeInitialSegment(snapshot: Snap, ed: Segment | null, preset: S
       ? []
       : [
           {
-            ssid: `Home-${p.label}`,
+            ssid: `Home-${name.replace(' ', '-')}`,
             encryption: preset === 'iot' ? 'psk2' : 'sae-mixed',
             key: '',
             radios: snapshot.radios.map((r) => r.id).slice(0, 2),
@@ -74,8 +124,8 @@ export function makeInitialSegment(snapshot: Snap, ed: Segment | null, preset: S
           }
         ];
   return {
-    slug: toSlug(p.label),
-    name: p.label,
+    slug: toSlug(name),
+    name,
     preset,
     vlanId,
     gatewayIp: gw,
@@ -97,11 +147,11 @@ export function makeInitialSegment(snapshot: Snap, ed: Segment | null, preset: S
 /** Fields a preset pick changes on a new segment (name, slug unless typed, VLAN, subnet, access rules). */
 export function presetPatch(snapshot: Snap, preset: SegmentPreset, keepSlug: boolean): Partial<Segment> {
   const p = PRESET_DEFAULTS[preset];
-  const vlanId = presetVlan(snapshot, preset);
+  const { name, vlanId } = templateOffers(snapshot)[preset];
   return {
     preset,
-    name: p.label,
-    ...(keepSlug ? {} : { slug: toSlug(p.label) }),
+    name,
+    ...(keepSlug ? {} : { slug: toSlug(name) }),
     vlanId,
     gatewayIp: suggestFreeSubnet(snapshot.uci, vlanId ?? p.suggestedVlan, snapshot.ifaceDump),
     internetAccess: p.internetAccess,

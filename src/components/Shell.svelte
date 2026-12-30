@@ -16,7 +16,6 @@
   import ReloginModal from './ReloginModal.svelte';
   import AskHost from './AskHost.svelte';
   import RebootWait from './RebootWait.svelte';
-  import DeviceDrawer from './DeviceDrawer.svelte';
   import PluginHost from './PluginHost.svelte';
   import LazyScreen from './LazyScreen.svelte';
   import { registerScreens, type ScreenLoader } from '../lib/screenCache';
@@ -30,7 +29,7 @@
   import { probeCapabilities } from '../lib/capabilities';
   import { startAutoUpdateLoop } from '../lib/update';
   import { runFleetConfigAudit } from '../lib/audit';
-  import { confirmState, startRollbackConfirm } from '../lib/confirm';
+  import { confirmState, resumeKeepWindow, startRollbackConfirm } from '../lib/confirm';
   import { ensureRouterClockSynced } from '../lib/timeSync';
   import { call } from '../lib/ubus';
   import { toast } from '../lib/toast';
@@ -42,6 +41,7 @@
   // Static: apMode is already in this chunk via pluginApi, so a lazy import() split nothing (U-BUILD-apmode-import).
   import { finalizeApServices, finalizeRouterServices, gwSvcFromQuery } from '../lib/apMode';
   import Notice from './Notice.svelte';
+  import { refreshRootPassword } from '../lib/rootPassword';
 
   let sidebarOpen = $state(false);
   let mainEl = $state<HTMLElement>();
@@ -89,11 +89,14 @@
     window.addEventListener('beforeunload', onBeforeUnload);
     loadPlugins();
     probeCapabilities();
+    resumeKeepWindow();
     void refreshMeshMembership(true);
+    void loadDrawer().catch(() => {}); // a click on a device tries again and says so
     // Background work (12 h update check, clock check, fleet config audit) waits until the first
     // screen has loaded and the browser is idle, so it does not compete with the page's own
     // requests on the router's single rpcd.
     deferredStart = whenSettled(() => {
+      void refreshRootPassword();
       stopAutoUpdate = startAutoUpdateLoop();
       // Detect only: never change the router clock without an explicit user action.
       void ensureRouterClockSynced({ readOnly: Boolean($session.readOnly), detectOnly: true }).then((res) => {
@@ -235,6 +238,20 @@
       }
     );
   });
+
+  // The device drawer: loaded right after the app is on screen, or at once when a device is opened before that.
+  let DeviceDrawer = $state<typeof import('./DeviceDrawer.svelte').default>();
+  const loadDrawer = () =>
+    import('./DeviceDrawer.svelte').then((m) => {
+      DeviceDrawer = m.default;
+    });
+  $effect(() => {
+    if (!$inspectedDeviceMac || untrack(() => DeviceDrawer)) return;
+    loadDrawer().catch(() => {
+      toast(tr('shell.drawerFailed', 'Could not open the device. Reload the page.'), 'error');
+      inspectedDeviceMac.set(null);
+    });
+  });
 </script>
 
 <!-- While a change awaits Keep/Revert the page behind the dialog is inert: no clicks, no keyboard
@@ -285,7 +302,7 @@
 
 <CommandPalette />
 <ChangesBar />
-<DeviceDrawer />
+{#if DeviceDrawer}<DeviceDrawer />{/if}
 <BackToTop target={mainEl} />
 <Toasts />
 <ConfirmApply />

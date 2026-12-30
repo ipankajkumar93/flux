@@ -1,15 +1,21 @@
 #!/usr/bin/env python3
 # The hardware test sheet (npm run sheet). Source: tests/hil/matrix.yaml (one line per scenario, rules in its header).
 #   test-sheet.py            writes tests/hil/TEST-SHEET.md and AUDIT/TEST-SHEET.xlsx
-#   test-sheet.py --record   first takes the results of the last router run (tests/hil/.results/last.json) into matrix.yaml:
-#                            a pass sets status, day and Flux version and clears `retest`; a failure sets fail
+#   test-sheet.py --record [json...]  first takes router runs (default tests/hil/.results/last.json) into matrix.yaml:
+#                            pass only when every case in cases.json is proven on every role of the row, else partial or fail
+#   test-sheet.py --open     lists every case that is not proven yet, with its role
 #   test-sheet.py --missing  lists controls of the UI that no row tests
-#   test-sheet.py --ui       first joins the UI crawl of the demo (npm run sheet:ui) into tests/hil/ui-controls.json
-import json, os, re, subprocess, sys, zipfile
+#   test-sheet.py --unwritten lists rows without cases and cases without a test (not those named in tests/hil/unwritten.json)
+#   test-sheet.py --new-ui   lists UI files with more controls than at the last crawl: run npm run sheet:ui
+#   test-sheet.py --status   only brings the status in AUDIT/GEMINI-HANDOVER.md up to date (every session start does this)
+#   test-sheet.py --ui       first joins the UI crawl of the demo (npm run sheet:ui) into ui-controls.json and ui-seen.json
+import glob, json, os, re, subprocess, sys, time, zipfile
 from collections import Counter, OrderedDict
 from xml.sax.saxutils import escape
 
 MATRIX, UI, MD, XLSX = 'tests/hil/matrix.yaml', 'tests/hil/ui-controls.json', 'tests/hil/TEST-SHEET.md', 'AUDIT/TEST-SHEET.xlsx'
+CASES, PROOF = 'tests/hil/cases.json', 'tests/hil/proof.json'
+UNWRITTEN, SEEN, HANDOVER = 'tests/hil/unwritten.json', 'tests/hil/ui-seen.json', 'AUDIT/GEMINI-HANDOVER.md'
 FIELDS = ['id', 'stage', 'roles', 'kind', 'feature', 'ui', 'backend', 'functional', 'needs', 'spec', 'status', 'why', 'tested', 'on', 'retest', 'note']
 SPLIT = re.compile(r'(?:^|, )(' + '|'.join(FIELDS) + r'): ')
 ROLE = {'gateway': 'Gateway', 'adopted': 'Adopted AP', 'monitored': 'Monitored AP', 'standalone': 'Standalone'}
@@ -36,36 +42,157 @@ def load():
     return rows
 
 
-def record():
-    """Row ids are the first known id in a spec's title (tests/hil/lib/dut.ts rowId adds the role)."""
-    rows, res = load(), json.load(open('tests/hil/.results/last.json'))
-    day, version = res['stats']['startTime'][:10], json.load(open('package.json'))['version']
-    seen = {}
+def record(files):
+    """Takes router runs, oldest first. A row passes only when every case of it (tests/hil/cases.json) was proven on every
+    role it names; a case counts when a passing test called proof() for it (tests/hil/lib/proof.ts). A test that names a
+    row and fails makes the row fail until that same test passes. Everything else that ran is `partial`."""
+    rows, cases = load(), json.load(open(CASES))
+    db = json.load(open(PROOF)) if os.path.exists(PROOF) else {}
+    version = json.load(open('package.json'))['version']
+    touched = {}
 
-    def walk(suite):
+    def walk(suite, day):
         for s in suite.get('specs', []):
-            ids = [i for i in re.findall(r'[A-Z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*', s['title']) if i in rows]
-            states = {t['status'] for t in s['tests']}
-            if ids and states != {'skipped'}:
-                seen[ids[0]] = seen.get(ids[0], True) and s['ok']
+            # A row for several roles has one id; its test on an access point is titled LOGIN-01-ADP or -MON.
+            named = re.findall(r'[A-Z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*', s['title'])
+            ids = [i for n in named for i in (n, re.sub('-(ADP|MON)$', '', n)) if i in rows]
+            for t in s['tests']:
+                if t['status'] == 'skipped':
+                    continue
+                name = f"{t['projectName']}: {s['title']}"
+                proofs = {tuple(a['description'].split(' :: ')) for a in t.get('annotations', []) if a['type'] == 'proof'}
+                for i in {*ids[:1], *(p[0] for p in proofs)} & rows.keys():
+                    e = touched[i] = db.setdefault(i, {'proven': {}, 'failed': []})
+                    e['failed'] = [x for x in e['failed'] if x != name] + ([] if s['ok'] else [name])
+                    e['day'] = day
+                if s['ok']:
+                    for i, case, role in proofs:
+                        if i in rows and case in cases.get(i, []):
+                            db[i]['proven'].setdefault(case, {})[role] = f'{day} {version}'
         for c in suite.get('suites', []):
-            walk(c)
+            walk(c, day)
 
-    for s in res['suites']:
-        walk(s)
+    for f in files:
+        res = json.load(open(f))
+        for s in res['suites']:
+            walk(s, res['stats']['startTime'][:10])
     out = []
     for line in open(MATRIX):
         r = parse(line) if line.startswith('  - {') else None
-        if r and r['id'] in seen:
-            if seen[r['id']]:
-                r.update(status='pass', tested=day, on=version)
-                r.pop('retest', None)
-            else:
+        if r and r['id'] in touched:
+            e = touched[r['id']]
+            if e['failed']:
                 r['status'] = 'fail'
+            elif missing(r, cases, db):
+                r['status'] = 'partial'
+            else:
+                r.update(status='pass', tested=e['day'], on=version)
+                r.pop('retest', None)
             line = write(r) + '\n'
         out.append(line)
+    json.dump(db, open(PROOF, 'w'), indent=1, sort_keys=True, ensure_ascii=False)
     open(MATRIX, 'w').writelines(out)
-    print(f'{day}, Flux {version}:', ', '.join(f"{i} {'pass' if ok else 'FAIL'}" for i, ok in seen.items()) or 'no known row in the last run')
+    now = load()
+    print(', '.join(f"{i} {now[i]['status']}" for i in touched) or 'no known row in these runs')
+
+
+def missing(row, cases, db):
+    """What a row still lacks before it may pass, as [case, role]; a row without written cases always lacks them."""
+    if not cases.get(row['id']):
+        return [['cases not written yet', '']]
+    done = db.get(row['id'], {}).get('proven', {})
+    return [[c, r] for c in cases[row['id']] for r in row['roles'].split(' + ') if r not in done.get(c, {})]
+
+
+def open_work(rows):
+    cases, db = json.load(open(CASES)), json.load(open(PROOF)) if os.path.exists(PROOF) else {}
+    for i, r in rows.items():
+        for case, role in missing(r, cases, db):
+            print(' | '.join(x for x in (i, role, case, r.get('needs') and 'needs: ' + r['needs']) if x))
+
+
+def without_test(rows):
+    """[row, case] for every case without a test file (drafts included) that has its text and the id of its row."""
+    files = [open(f).read() for f in glob.glob('tests/hil/*.ts') + glob.glob('tests/hil/lib/*.ts')]
+    cases = json.load(open(CASES))
+    # The whole string, not a part of a longer one. A test adds -ADP, -MON or -AP to the id for the access point.
+    quoted = lambda t: [q + x + q for q in '\'"`' for x in (t, t.replace("'", "\\'"))]
+    ids = lambda i: [q + n + q for n in (i, re.sub('-(ADP|MON|AP)$', '', i)) for q in '\'"`']
+
+    def has(i, c):
+        return any(any(t in f for t in quoted(c)) and any(n in f for n in ids(i)) for f in files)
+
+    return [[i, c] for i in rows for c in cases.get(i) or ['no cases written'] if not has(i, c)]
+
+
+def excused():
+    """{row: {case: why}}: '' = from before the rule and still to be written, else why the lab cannot test it."""
+    return json.load(open(UNWRITTEN)) if os.path.exists(UNWRITTEN) else {}
+
+
+def shrink(rows):
+    """Takes cases out of the list as soon as they have a test. Nothing is ever added by itself."""
+    old, left = excused(), without_test(rows)
+    new = {i: k for i, v in old.items() if (k := {c: why for c, why in v.items() if [i, c] in left})}
+    if new != old:
+        json.dump(new, open(UNWRITTEN, 'w'), indent=1, ensure_ascii=False)
+
+
+CONTROL = re.compile(r'<(?:button|input|select|textarea|summary|[A-Z]\w*(?:Select|Input|Switch|Toggle|Picker|Field|Button))\b')
+
+
+def ui_files():
+    return {f: n for f in sorted(glob.glob('src/**/*.svelte', recursive=True)) if (n := len(CONTROL.findall(open(f).read())))}
+
+
+def gateway_round():
+    """Where the Gateway round is: the next step as text, or '' when every file of its order has a result."""
+    try:
+        order = [l.split()[0] for l in open('AUDIT/hil-run/gw-order.txt') if l.strip()]
+    except OSError:
+        return ''
+    left = [n for n in order if not glob.glob('AUDIT/hil-run/*-gw-f_' + re.sub('[^A-Za-z0-9]', '_', n) + '.json')]
+    if not left:
+        return ''
+    runs = subprocess.run(['pgrep', '-f', r'hil-run/run\.sh'], capture_output=True).returncode == 0
+    where = f'{len(order) - len(left)} of {len(order)} files have a result, next: `{left[0]}`'
+    if runs:
+        return (f'the Gateway round RUNS by itself ({where}). **Start no second run and kill nothing.** Meanwhile do the "To do now" list below; '
+                'look at `AUDIT/hil-run/batch-gw1.log` for failures.')
+    return (f'the Gateway round is NOT running ({where}). Read the end of `AUDIT/hil-run/batch-gw1.log`: when it says STOPPED, put that router right first. '
+            'Then go on with `AUDIT/hil-run/resume-gw.sh` (it runs only what has no result yet).')
+
+
+def handover(rows):
+    """The status part of the handover, so that another agent can go on at any time."""
+    if not os.path.exists(HANDOVER):
+        return
+    head, rest = open(HANDOVER).read().split('<!-- status -->\n', 1)
+    tail = rest.split('<!-- /status -->', 1)[1]
+    cases, db, known = json.load(open(CASES)), json.load(open(PROOF)) if os.path.exists(PROOF) else {}, excused()
+    left = without_test(rows)
+    cannot = [x for x in left if known.get(x[0], {}).get(x[1])]
+    write_now = [x for x in left if x not in cannot]
+    drafts = sorted(os.path.basename(f)[:-9] for f in glob.glob('tests/hil/*.draft.ts'))
+    total, st = sum(map(len, cases.values())), Counter(map(state, rows.values()))
+    todo = list(OrderedDict.fromkeys(i for i, _ in write_now))
+    short = lambda ids, n=25: ', '.join(ids[:n]) + (f' and {len(ids) - n} more' if len(ids) > n else '')
+    out = [f"Made by `npm run sheet` on {time.strftime('%Y-%m-%d %H:%M')}. Do not edit this part.", '',
+           f"- **Rows:** {len(rows)}: " + ', '.join(f'{n} {k.lower()}' for k, n in st.most_common()) + '.',
+           f'- **Cases:** {total}. With a test: {total - len(left)}. Still to write: {len(write_now)} (in {len(todo)} rows). The lab cannot test: {len(cannot)}.',
+           f'- **Written but never taken into use:** {len(drafts)} draft files.', '', '| Round | Rows | Rows proven | Cases | Cases proven |', '|---|---|---|---|---|']
+    for role in OrderedDict.fromkeys(r for x in rows.values() for r in x['roles'].split(' + ')):
+        mine = [i for i, x in rows.items() if role in x['roles'].split(' + ') and x['status'] != 'n/a']
+        done = {i: sum(role in db.get(i, {}).get('proven', {}).get(c, {}) for c in cases.get(i, [])) for i in mine}
+        out.append(f"| {role} | {len(mine)} | {sum(bool(cases.get(i)) and done[i] == len(cases[i]) for i in mine)} | {sum(len(cases.get(i, [])) for i in mine)} | {sum(done.values())} |")
+    failed = [i for i, r in rows.items() if state(r) == 'FAIL']
+    out += ['', '**Next step:** ' + (f'write the missing tests, starting with {short(todo)}.' if todo else gateway_round() or (f'take the drafts into use and run them: {short(drafts)}.' if drafts else 'run what is open: `npm run sheet -- --open`.'))]
+    if failed:
+        out.append(f'\n**Failed, to be fixed and run again:** {short(failed, 60)}.')
+    faults = [f'- `{i}` {n[1]}' for i, r in rows.items() if (n := re.search(r'KNOWN FAULT (.+?)(?=\. |$)', r.get('note', '')))]
+    if faults:
+        out += ['', '**Known faults in Flux, to be fixed** (details: `AUDIT/HARDWARE_TEST_REPORT.md`; take the note out of the row when it is fixed):', *faults]
+    open(HANDOVER, 'w').write(head + '<!-- status -->\n' + '\n'.join(out) + '\n<!-- /status -->' + tail)
 
 
 def clean(name):
@@ -129,7 +256,7 @@ def coverage(rows):
 def state(r):
     if r['status'] == 'pass':
         return 'Re-test' if r.get('retest') else 'Pass'
-    return {'pending': 'Pending', 'n/a': 'Not applicable'}.get(r['status'], 'FAIL')
+    return {'pending': 'Pending', 'partial': 'Partly', 'n/a': 'Not applicable'}.get(r['status'], 'FAIL')
 
 
 COLS = [('Test', 'id'), ('State', state), ('Last tested', 'tested'), ('Flux', 'on'), ('Kind', 'kind'), ('Routers', 'roles'), ('What is tested', 'feature'),
@@ -143,10 +270,10 @@ def cell(r, get):
 
 def markdown(rows):
     areas = list(OrderedDict.fromkeys(r['area'] for r in rows.values()))
-    st = ['Pass', 'Re-test', 'Pending', 'FAIL', 'Not applicable']
+    st = ['Pass', 'Partly', 'Re-test', 'Pending', 'FAIL', 'Not applicable']
     esc = lambda t: t.replace('|', '\\|').replace('<', '&lt;')
     out = ['# Hardware test sheet', '', 'Made by `npm run sheet` from `matrix.yaml`. Do not edit this file: edit `matrix.yaml` (its header explains every field).', '',
-           '**Re-test** = it passed, but that part of Flux changed afterwards. **Last tested** = the last pass, also from before a reset. **~** before a date = about that day. **Needs** = missing in the lab, or can cut off a router (ask first).', '',
+           '**Pass** = every case of the row was proven on every router role it names. **Partly** = it ran, but cases or roles are still open (`npm run sheet -- --open`). **Re-test** = it passed, but that part of Flux changed afterwards. **Last tested** = the last pass, also from before a reset. **~** before a date = about that day. **Needs** = missing in the lab, or can cut off a router (ask first).', '',
            '| Area | Tests | ' + ' | '.join(st) + ' |', '|---|---|' + '---|' * len(st)]
     for a in areas:
         c = Counter(state(r) for r in rows.values() if r['area'] == a)
@@ -164,7 +291,7 @@ def markdown(rows):
 
 def excel(rows):
     """A plain .xlsx without extra packages: header, filter, frozen first row, wrapped text, one colour per state."""
-    style = {'Pass': 2, 'Re-test': 3, 'Pending': 4, 'FAIL': 5}
+    style = {'Pass': 2, 'Partly': 3, 'Re-test': 3, 'Pending': 4, 'FAIL': 5}
     ref = lambda c, r: (chr(64 + c) if c <= 26 else 'A' + chr(38 + c)) + str(r)
 
     def sheet(head, widths, data, state_col=None):
@@ -180,15 +307,15 @@ def excel(rows):
         return ''.join(x) + f'</sheetData><autoFilter ref="A1:{ref(len(head), len(data) + 1)}"/></worksheet>'
 
     areas = list(OrderedDict.fromkeys(r['area'] for r in rows.values()))
-    st = ['Pass', 'Re-test', 'Pending', 'FAIL', 'Not applicable']
+    st = ['Pass', 'Partly', 'Re-test', 'Pending', 'FAIL', 'Not applicable']
     summary = [[a, len([1 for r in rows.values() if r['area'] == a]), *[len([1 for r in rows.values() if r['area'] == a and state(r) == s]) for s in st]] for a in areas]
     def joined(ids):
         states = [state(rows[i]) for i in ids]
-        return next((s for s in ('FAIL', 'Re-test', 'Pending', 'Pass') if s in states), 'No test') if 'Pass' not in states or 'FAIL' in states else 'Pass'
+        return next((s for s in ('FAIL', 'Partly', 'Re-test', 'Pending', 'Pass') if s in states), 'No test') if 'Pass' not in states or 'FAIL' in states else 'Pass'
 
     controls = [[p, c, kind, joined(ids), ', '.join(ids), ', '.join(ROLE[r] for r in roles)] for p, c, kind, roles, ids in coverage(rows)]
     sheets = [('Tests', sheet(['Area', *[n for n, _ in COLS]], [20, 15, 12, 12, 8, 10, 20, 38, 42, 46, 46, 18, 34, 20], [[r['area'], *[cell(r, g) for _, g in COLS]] for r in rows.values()], 3)),
-              ('Summary', sheet(['Area', 'Tests', *st], [26, 8, 8, 9, 8, 8, 14], summary)),
+              ('Summary', sheet(['Area', 'Tests', *st], [26, 8, 8, 8, 9, 8, 8, 14], summary)),
               ('Every control in the UI', sheet(['Page', 'Control', 'Type', 'Best result', 'Tests', 'Seen on'], [26, 60, 12, 10, 50, 52], controls, 4))]
     fill = lambda c: f'<fill><patternFill patternType="solid"><fgColor rgb="FF{c}"/></patternFill></fill>'
     xf = lambda f, i: f'<xf numFmtId="0" fontId="{f}" fillId="{i}" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>'
@@ -211,14 +338,32 @@ def excel(rows):
 
 
 if '--record' in sys.argv:
-    record()
+    i = sys.argv.index('--record') + 1
+    record([a for a in sys.argv[i:] if not a.startswith('--')] or ['tests/hil/.results/last.json'])
 if '--ui' in sys.argv:
     HUBS, NAMES = nav()
     join_ui()
+    json.dump(ui_files(), open(SEEN, 'w'), indent=1)
 ROWS = load()
+if '--unwritten' in sys.argv:
+    known = excused()
+    print('\n'.join(f'{i} | {c}' for i, c in without_test(ROWS) if c not in known.get(i, {})))
+    sys.exit()
+if '--new-ui' in sys.argv:
+    seen = json.load(open(SEEN))
+    print('\n'.join(f'{f}: {n} controls, {seen.get(f, 0)} at the last crawl' for f, n in ui_files().items() if n > seen.get(f, 0)))
+    sys.exit()
+if '--status' in sys.argv:
+    handover(ROWS)
+    sys.exit()
+if '--open' in sys.argv:
+    open_work(ROWS)
+    sys.exit()
 if '--missing' in sys.argv:
     print('\n'.join(f'{p} | {k}:{c}' for p, c, k, _, ids in coverage(ROWS) if not ids))
     sys.exit()
+shrink(ROWS)
 markdown(ROWS)
 excel(ROWS)
+handover(ROWS)
 print(len(ROWS), 'rows:', ', '.join(f'{v} {k.lower()}' for k, v in Counter(map(state, ROWS.values())).items()))

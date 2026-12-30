@@ -230,7 +230,8 @@ test('lan.ts manages LAN IP/DHCP, DNS records, leases, DSA bridge-vlans, static 
 
     await addLocalDomain('nas.lan', '192.168.1.50');
     await addLocalCname('plex.lan', 'nas.lan');
-    await addStaticRoute({ iface: 'lan', target: '10.20.0.0', netmask: '255.255.255.0', gateway: '192.168.1.2' });
+    // The router itself is 192.168.1.2 by now (moved above), so another device is the gateway (HW-64).
+    await addStaticRoute({ iface: 'lan', target: '10.20.0.0', netmask: '255.255.255.0', gateway: '192.168.1.3' });
     // Raw bridge-vlan editing was removed from lan.ts (could cut LAN ports off); VLANs go through Segments.
     assert.equal('addBridgeVlan' in (await import('../src/lib/lan')), false);
 

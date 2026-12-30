@@ -229,7 +229,9 @@ export async function stageWan(c: WanCfg, client: UbusClient = defaultUbusClient
     await client.uciDelete('network', iface, 'username');
     await client.uciDelete('network', iface, 'password');
   }
-  if (c.proto !== 'static') {
+  // Another type can keep its own values there: MAP-E and MAP-T their address range, 6in4 the end of the tunnel.
+  const before = (netVals[iface] as Record<string, unknown> | undefined)?.proto;
+  if (c.proto === 'dhcp' || c.proto === 'pppoe' || (c.proto !== 'static' && before !== c.proto)) {
     await client.uciDelete('network', iface, 'ipaddr');
     await client.uciDelete('network', iface, 'netmask');
     await client.uciDelete('network', iface, 'gateway');

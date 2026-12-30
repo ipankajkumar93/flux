@@ -171,8 +171,10 @@
     <div class="lbl">{tr('wifisched.quietHours', 'Quiet hours')}</div>
     <div class="ctl">
       <input type="time" aria-label={tr('wifisched.offFrom', 'Off at')} bind:value={offFrom} />
-      <span class="hint">{tr('common.to', 'to')}</span>
-      <input type="time" aria-label={tr('wifisched.offTo', 'Back on at')} bind:value={offTo} />
+      <span class="time-to">
+        <span class="hint">{tr('common.to', 'to')}</span>
+        <input type="time" aria-label={tr('wifisched.offTo', 'Back on at')} bind:value={offTo} />
+      </span>
       {#if isOvernight}<span class="statechip st-sched">{tr('wifisched.overnight', 'Overnight')}</span>{/if}
     </div>
   </div>

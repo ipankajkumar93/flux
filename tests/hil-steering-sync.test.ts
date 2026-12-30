@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { computeProfileRev, steeringFromUsteer, type JoinV3Ssid } from '../src/lib/meshCrypto';
+import { computeProfileRev, macFilterOf, steeringFromUsteer, type JoinV3Ssid } from '../src/lib/meshCrypto';
 import { readGatewayMainWifiProfile } from '../src/lib/meshSync';
 import { createMockRouter } from './helpers/mockRouter';
 
@@ -110,4 +110,34 @@ test('Mesh page: Gateway changes sync to Adopted APs; on an Adopted AP the contr
   assert.match(PLUGIN, /Set on the Gateway/);
   const api = readFileSync('src/lib/pluginApi.ts', 'utf8');
   assert.match(api, /mesh: \{\s*syncAdopted: \(\) => autoSyncGatewayMesh\(\)/);
+});
+
+test('HW-107: the block list of the Gateway goes to the access points and marks them Out of sync', async () => {
+  assert.deepEqual(macFilterOf({ macfilter: 'deny', maclist: ['02:00:00:00:00:0b', '02:00:00:00:00:0A', '02:00:00:00:00:0a', "x'; reboot"] }), {
+    macfilter: 'deny',
+    maclist: ['02:00:00:00:00:0A', '02:00:00:00:00:0B']
+  });
+  assert.deepEqual(macFilterOf({ macfilter: 'allow', maclist: '02:00:00:00:00:0a 02:00:00:00:00:0b' }).maclist?.length, 2);
+  for (const none of [{}, { macfilter: 'disable', maclist: ['02:00:00:00:00:0a'] }, { macfilter: 'deny' }, { macfilter: 'deny', maclist: ['junk'] }])
+    assert.deepEqual(macFilterOf(none), {}, JSON.stringify(none));
+
+  const ap = { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'lan', ssid: 'Home', encryption: 'psk2', key: 'k'.repeat(12) };
+  const read = async (more: Record<string, unknown>) => {
+    const router = createMockRouter({
+      uci: { wireless: { radio0: { '.type': 'wifi-device', band: '2g' }, home: { ...ap, ...more } }, usteer: {} },
+      handlers: { 'flux.mesh.status': () => ({ role: 'controller' }), 'network.wireless.status': () => ({}) }
+    });
+    try {
+      return await readGatewayMainWifiProfile();
+    } finally {
+      router.restore();
+    }
+  };
+  const [plain, blocked] = [await read({}), await read({ macfilter: 'deny', maclist: ['02:00:00:00:00:0a'] })];
+  assert.equal('macfilter' in plain.ssids[0]!, false, 'nothing new without a filter: older versions stay in sync');
+  assert.deepEqual([blocked.ssids[0]!.macfilter, blocked.ssids[0]!.maclist], ['deny', ['02:00:00:00:00:0A']]);
+  assert.notEqual(plain.profileRev, blocked.profileRev);
+  // The router side: the same text in the revision, and the list is written or taken away with the profile.
+  assert.match(MESH, /n\.macs = s\.macfilter \+ ":" \+ join\(",", s\.maclist\)/);
+  assert.match(MESH, /c\.set\("wireless", targetSec, "maclist", macs\);\s*\} else \{\s*c\.delete\("wireless", targetSec, "macfilter"\);/);
 });

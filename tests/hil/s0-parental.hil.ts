@@ -6,6 +6,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { GW, sh, uciChanges, waitFor } from './lib/router';
 import { signIn, openRoute } from './lib/ui';
+import { proof } from './lib/proof';
 
 const MAC = '80:CA:52:FD:54:6B';
 /** The name Flux shows for the laptop: whatever it is called on this network right now. */
@@ -57,6 +58,7 @@ test('@mutate @p1 P1 Parental: pause, block, overnight schedule, upload limit â†
   await done(page, 'Resumed');
   expect(fwRules()).toEqual([]);
   expect(nftHasMac()).toBe(false);
+  proof('P1', 'Pause and Resume of one device by its card');
 
   // Block â†’ Flux block rule; Unblock â†’ gone.
   await btn('Block Internet').click();
@@ -65,9 +67,12 @@ test('@mutate @p1 P1 Parental: pause, block, overnight schedule, upload limit â†
   expect(nftHasMac(), 'block is live in nft').toBe(true);
   await btn('Unblock Internet').click();
   await done(page, `${NAME} unblocked`);
+  proof('P1', 'Block and Unblock');
   expect(fwRules()).toEqual([]);
 
   // Schedule 22:30 â†’ 06:45, Mon-Fri: evening rule on Mon-Fri, morning rule on Tue-Sat (C-61).
+  // The card is locked until the save before it has finished.
+  await expect(main(page).getByRole('checkbox', { name: 'Enable parental schedule' })).toBeEnabled({ timeout: 30_000 });
   await main(page).getByRole('checkbox', { name: 'Enable parental schedule' }).check({ force: true });
   for (const d of ['Sat', 'Sun']) await btn(d).click();
   const hours = main(page).getByRole('textbox', { name: 'Blocked hours' });
@@ -84,10 +89,12 @@ test('@mutate @p1 P1 Parental: pause, block, overnight schedule, upload limit â†
   expect(sched).toMatch(/start_time='00:00:00'/);
   expect(sched).toMatch(/stop_time='06:45(:00)?'/);
   expect(sched).toMatch(/weekdays='Tue Wed Thu Fri Sat'/);
+  proof('P1', 'a schedule over midnight on five days: two rules, the mornings one day later');
   const nft = sh(GW, 'nft list ruleset');
   expect(nft.toLowerCase(), 'schedule is in nft').toContain(MAC.toLowerCase());
   expect(nft, 'nft: evening window on Mon-Fri').toMatch(/meta hour "22:30"-"23:59:59" meta day \{ "Monday", "Tuesday", "Wednesday", "Thursday", "Friday" \}/);
   expect(nft, 'nft: morning window on Tue-Sat').toMatch(/meta hour "00:00"-"06:45" meta day \{ "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" \}/);
+  proof('P1', 'the live rules carry these hours and days');
   // The page reads it back after reload.
   await page.reload();
   await main(page).getByRole('button', { name: new RegExp(`^${NAME} `) }).first().click();
@@ -113,7 +120,9 @@ test('@mutate @p1 P1 Parental: pause, block, overnight schedule, upload limit â†
   await main(page).getByRole('button', { name: 'Remove', exact: true }).click();
   await done(page, `Bandwidth limit removed for ${NAME}`);
   expect(nftHasMac(), 'nothing for the laptop in nft').toBe(false);
+  proof('P1', 'an upload limit is in the live rules and Remove takes it out');
 
   expect(sh(GW, 'uci export firewall'), 'firewall byte-exact').toBe(fw0);
   expect(sh(GW, 'uci export flux'), 'flux byte-exact').toBe(flux0);
+  proof('P1', 'firewall and flux settings as before');
 });

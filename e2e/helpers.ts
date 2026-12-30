@@ -99,3 +99,23 @@ export async function squeezed(page: Page): Promise<string[]> {
     return out;
   });
 }
+
+/** Buttons, links and fields inside a part that is hidden by clipping: the focus would jump to something unseen. */
+export async function hiddenFocus(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const out: string[] = [];
+    for (const el of document.querySelectorAll(
+      '.main button, .main a[href], .main input, .main select, .main textarea'
+    )) {
+      if (!(el as HTMLElement).checkVisibility({ visibilityProperty: true })) continue;
+      for (let p = el.parentElement; p && !p.matches('.main'); p = p.parentElement) {
+        const r = p.getBoundingClientRect();
+        if (getComputedStyle(p).position === 'absolute' && r.width <= 1 && r.height <= 1) {
+          out.push(`hidden but focusable: ${el.tagName.toLowerCase()}.${el.getAttribute('class') ?? ''}`);
+          break;
+        }
+      }
+    }
+    return out.slice(0, 3);
+  });
+}

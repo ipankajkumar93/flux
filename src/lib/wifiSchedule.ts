@@ -121,14 +121,25 @@ export function scheduleSectionId(ssid: string): string {
 }
 
 /**
- * Section for `ssid`: the one already holding that SSID, else a new name that no other section uses
- * ("Home 5G" and "Home-5G" share a slug, so the second gets a numeric suffix instead of overwriting).
+ * Section for a new schedule of `ssid`: a name that no other section uses ("Home 5G" and "Home-5G" share a slug, so the
+ * second gets a numeric suffix). A network can have several schedules (an hour at noon and the night), so one that
+ * exists is only reused for the very same days and hours (HW-98).
  */
-export function sectionIdFor(ssid: string, fluxVals: Record<string, UciSection>): { id: string; exists: boolean } {
+export function sectionIdFor(
+  ssid: string,
+  fluxVals: Record<string, UciSection>,
+  t: Pick<ScheduleTimes, 'days' | 'offFrom' | 'offTo'>
+): { id: string; exists: boolean } {
   const want = ssid.trim();
   // A copy of a Gateway schedule is never reused for a local one (the next sync would replace it).
   const hit = Object.entries(fluxVals).find(
-    ([, v]) => v?.['.type'] === 'wifisched' && text(v.origin) !== 'gateway' && text(v.ssid).trim() === want
+    ([, v]) =>
+      v?.['.type'] === 'wifisched' &&
+      text(v.origin) !== 'gateway' &&
+      text(v.ssid).trim() === want &&
+      text(v.off_from).trim() === t.offFrom &&
+      text(v.off_to).trim() === t.offTo &&
+      DAYS.every((d) => toArray(v.days).includes(d) === t.days.includes(d))
   );
   if (hit) return { id: hit[0], exists: true };
   const base = scheduleSectionId(want);
@@ -273,7 +284,7 @@ export async function saveWifiSchedule(
     throw new Error(tr('wifisched.fromGateway', 'This schedule comes from the Gateway. Change it there.'));
   }
   const own = sched.id && cur?.['.type'] === 'wifisched' ? { id: sched.id, exists: true } : null;
-  const { id, exists } = own ?? sectionIdFor(ssid, fluxVals);
+  const { id, exists } = own ?? sectionIdFor(ssid, fluxVals, sched);
   const values = sectionValues(ssid, sched);
   if (exists) await client.uciSet('flux', id, values);
   else await client.uciAdd('flux', 'wifisched', id, values);
@@ -296,7 +307,7 @@ export async function saveWifiSchedulesForAll(
   const fluxVals = { ...(await getUciConfig('flux', client).catch(noUciIfMissing)) };
   const ids: string[] = [];
   for (const ssid of unique) {
-    const { id, exists } = sectionIdFor(ssid, fluxVals);
+    const { id, exists } = sectionIdFor(ssid, fluxVals, template);
     const values = sectionValues(ssid, template);
     if (exists) await client.uciSet('flux', id, values);
     else await client.uciAdd('flux', 'wifisched', id, values);
@@ -306,6 +317,31 @@ export async function saveWifiSchedulesForAll(
   await client.uciApply();
   await ensureWifiSchedCron(await loadWifiSchedules(client), client);
   return ids;
+}
+
+type NamedNetwork = { ifaceId: string; ssid: string };
+
+/** Networks that got another name: old name → new name. A name that another network still has did not move. */
+export function renamedNetworks(before: readonly NamedNetwork[], after: readonly NamedNetwork[]): Map<string, string> {
+  const left = new Set(after.map((s) => s.ssid));
+  const moved = new Map<string, string>();
+  for (const s of before) {
+    const now = after.find((x) => x.ifaceId === s.ifaceId)?.ssid;
+    if (s.ssid && now && now !== s.ssid && !left.has(s.ssid) && !moved.has(s.ssid)) moved.set(s.ssid, now);
+  }
+  return moved;
+}
+
+/** A schedule belongs to the network, not to its name: after a rename it goes on (HW-99). Returns how many moved. */
+export async function moveSchedules(
+  renamed: ReadonlyMap<string, string>,
+  client: UbusClient = defaultUbusClient
+): Promise<number> {
+  if (!renamed.size) return 0;
+  const hits = (await loadWifiSchedules(client)).filter((s) => s.origin === 'local' && renamed.has(s.ssid));
+  for (const s of hits) await client.uciSet('flux', s.id, { ssid: renamed.get(s.ssid)! });
+  if (hits.length) await client.uciApply();
+  return hits.length;
 }
 
 export async function deleteWifiSchedule(id: string, client: UbusClient = defaultUbusClient): Promise<void> {

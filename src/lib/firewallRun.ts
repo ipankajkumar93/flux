@@ -16,10 +16,12 @@ import {
   type FwRule,
   type FwZone
 } from './firewall';
+import { zoneLockout } from './firewallLockout';
 import { movedRuleIds, type RuleDraft } from './firewallView';
 import { failText, toast } from './toast';
 
 export const firewallDeps = {
+  zoneLockout,
   saveZone,
   saveDefaults,
   addForwarding,
@@ -48,6 +50,8 @@ async function attempt(fallback: string, deps: FirewallDeps, fn: () => Promise<v
 /** Zone policies. On keep the page's saved copy stays as written; a revert reloads. */
 export const applyZoneRun = (z: FwZone, onKeep: () => void, reload: Reload, deps: FirewallDeps = firewallDeps) =>
   attempt('Could not apply changes', deps, async () => {
+    const locked = await deps.zoneLockout(z);
+    if (locked) throw new Error(locked);
     await deps.saveZone(z);
     deps.startRollbackConfirm('Firewall zone "' + z.name + '"', { onKeep, onRevert: reload });
   });

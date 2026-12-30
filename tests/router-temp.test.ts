@@ -116,3 +116,14 @@ test('System card: temperature and uptime are separate labelled pills; temperatu
   const css = read('src/app.css');
   for (const t of ['ok', 'warn', 'crit']) assert.match(css, new RegExp(`\\.sys-stat\\.t-${t}\\{[^}]*color:var\\(--${t === 'ok' ? 'good' : t}-text\\)`));
 });
+
+// HW-94: the limit per radio comes from the driver and is part of a reply every Wi-Fi page may read.
+test('flux.monitor capabilities: networks per radio, from the driver, nothing without Wi-Fi', () => {
+  const sh = read('openwrt/files/usr/libexec/rpcd/flux.monitor');
+  const fn = sh.slice(sh.indexOf('wifi_ap_limits() {'), sh.indexOf('emit_downtime_log() {'));
+  assert.match(fn, /\[ -f \/usr\/lib\/ucode\/nl80211\.so \] \|\| return 0/, 'no Wi-Fi, no error');
+  assert.match(fn, /interface_combinations/);
+  const src = fn.slice(fn.indexOf("ucode -e '") + 10, fn.lastIndexOf("' 2>/dev/null"));
+  assert.doesNotMatch(src, /'/, 'ucode source has no single quote (would end the shell string)');
+  assert.match(sh, /json_add_object apLimits/);
+});

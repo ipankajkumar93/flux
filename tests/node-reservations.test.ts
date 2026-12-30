@@ -32,6 +32,6 @@ test('static IP + friendly name of a device a Monitored AP routes come from that
   assert.equal(offline.name, 'old-phone');
   // An offline device reserved only on the AP is still edited on that AP.
   assert.deepEqual(deviceTarget(offline.mac, controls, offline, '192.168.1.1'), { kind: 'node', ip: '192.168.1.2' });
-  // A user-chosen name on the Gateway side is not overwritten.
-  assert.equal(withNodeReservations([row({ name: 'My Tablet' })], controls, '192.168.1.1')[0].name, 'My Tablet');
+  // The AP keeps this device's name, and a rename is saved there: it wins over any other name (HW-97).
+  assert.equal(withNodeReservations([row({ name: 'My Tablet' })], controls, '192.168.1.1')[0].name, 'kids-tablet');
 });

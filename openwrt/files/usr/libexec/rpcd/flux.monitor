@@ -274,7 +274,31 @@ emit_capabilities() {
 	json_add_string speedCron "${spd_cron}"
 	json_add_string speedCronTime "${spd_time}"
 	json_close_object
+	# HW-94: how many Wi-Fi networks each radio can run at once ("phy0 16"), as its driver says.
+	json_add_object apLimits
+	local phy max
+	while read -r phy max; do
+		[ -n "${max}" ] && json_add_int "${phy}" "${max}"
+	done <<-EOF
+	$(wifi_ap_limits)
+	EOF
+	json_close_object
 	json_dump
+}
+
+# Nothing on a router without Wi-Fi: ucode-mod-nl80211 comes with OpenWrt's own wifi-scripts.
+wifi_ap_limits() {
+	[ -f /usr/lib/ucode/nl80211.so ] || return 0
+	ucode -e '
+		let nl = require("nl80211"), c = nl.const;
+		for (let w in nl.request(c.NL80211_CMD_GET_WIPHY, c.NLM_F_DUMP, { split_wiphy_dump: true }) || []) {
+			let max = 0;
+			for (let comb in w.interface_combinations || [])
+				for (let l in comb.limits || [])
+					if (l.types?.ap && l.max > max) max = l.max;
+			if (max && match(w.wiphy_name || "", /^[A-Za-z0-9_-]+$/)) printf("%s %d\n", w.wiphy_name, max);
+		}
+	' 2>/dev/null
 }
 
 emit_downtime_log() {

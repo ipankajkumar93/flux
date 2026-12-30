@@ -29,7 +29,7 @@ test('HW-14 localFollowingDomain: follows only the plain /<old>/ value', () => {
 test('HW-13/14 saveDnsCfg writes the moved local and the given noresolv; Lan.svelte passes noresolvFor', async () => {
   const router = createMockRouter({ uci: { dhcp: { cfg01: { '.type': 'dnsmasq', domain: 'lan', local: '/lan/', noresolv: '0' } } } });
   const base: DnsCfg = {
-    id: 'cfg01', domain: 'hil', rebindProtection: true, boguspriv: true, authoritative: true, logqueries: false,
+    id: 'cfg01', domain: 'hil', rebindProtection: true, rebindDomains: [], boguspriv: true, authoritative: true, logqueries: false,
     servers: [...PUBLIC_DNS.cloudflare], noresolv: noresolvFor(false, [...PUBLIC_DNS.cloudflare], false)
   };
   try {

@@ -1,15 +1,16 @@
 // Device management: fixed IP (static DHCP lease), block internet (fw4 rule),
 // Wake-on-LAN, and Wi-Fi client kick.
 import { tr } from './i18n';
-import { defaultUbusClient, firewallApply, type UbusClient } from './ubus';
-import { getUciConfig } from './schemas';
+import { defaultUbusClient, type UbusClient } from './ubus';
+import { getUciConfig, noUciIfMissing } from './schemas';
 import { applyWithVerifiedConfirm } from './confirm';
 import { getClients, kickWifiClient, type Band, type DeviceKind } from './net';
 import type { ParentalRule } from './parental';
-import type { BandwidthLimit } from './bandwidth';
-import { isMac } from './validate';
+import { applyDeviceCut, type BandwidthLimit } from './bandwidth';
+import { asHostname, isMac } from './validate';
 import { execOk } from './exec';
 import { internetRule, loadUpstreamZone } from './controlPlacement';
+import { addressHolder, deviceAddressProblem } from './addressRules';
 
 const BLOCK_PREFIX = 'Block:';
 
@@ -25,6 +26,8 @@ export interface DeviceRow {
   kind: DeviceKind;
   reservedIp: string | null;
   reserveId: string | null;
+  /** The friendly name saved on the router (the shown name can be the one the device gives itself). */
+  savedName?: string;
   draftIp: string;
   blocked: boolean;
   blockId: string | null;
@@ -148,7 +151,7 @@ export async function loadDevices(client: UbusClient = defaultUbusClient): Promi
 
   for (const r of reservations) {
     const row = ensure(r.mac);
-    row.reservedIp = r.ip; row.reserveId = r.id;
+    row.reservedIp = r.ip; row.reserveId = r.id; row.savedName = r.name;
     if (!row.ip) row.ip = r.ip;
     row.draftIp = r.ip || row.draftIp;
     if ((!row.name || row.name === row.mac) && r.name) row.name = r.name;
@@ -170,6 +173,14 @@ export async function loadDevices(client: UbusClient = defaultUbusClient): Promi
 
 const hexOnly = (s: string): string => s.replace(/[^A-Fa-f0-9]/g, '').toUpperCase();
 
+/** Why a typed device name cannot be saved. dnsmasq does not start with a name over 63 characters (HW-88). */
+export function deviceNameProblem(raw: string): string {
+  const name = asHostname(raw);
+  if (raw.trim() && !name) return tr('deviceName.lettersNeeded', 'Use letters A to Z or digits: the router cannot save this name.');
+  return name.length > 63 ? tr('deviceName.tooLong', 'The name can be at most 63 characters.') : '';
+}
+
+/** Refuses an address that is taken or no device address at home, before anything is written (HW-65, HW-66). */
 export async function reserveIp(
   mac: string,
   ip: string,
@@ -181,20 +192,49 @@ export async function reserveIp(
   const rawName = name.trim();
   const v: Record<string, unknown> = { mac: macUpper, ip: ip.trim() };
   const nameLooksLikeMac = isMac(macUpper) && hexOnly(rawName) === hexOnly(macUpper);
-  const hn = nameLooksLikeMac ? '' : rawName.replace(/[^A-Za-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
+  // Often the name the device gives itself: shortened instead of refused (over 63 characters stops dnsmasq, HW-88).
+  const hn = nameLooksLikeMac ? '' : asHostname(asHostname(rawName).slice(0, 63));
   if (hn) v.name = hn;
 
   let targetId = existingId;
   if (!targetId) {
-    const existing = await loadReservations(client).catch(() => []);
+    const existing = await loadReservations(client).catch((e: unknown): Reservation[] => {
+      noUciIfMissing(e); // no dhcp config yet; any other failure refuses the write
+      return [];
+    });
     targetId = existing.find((r) => r.mac.toUpperCase() === macUpper)?.id ?? null;
   }
+  const bad = await deviceAddressProblem(ip.trim(), macUpper, client);
+  if (bad) throw new Error(bad);
+  const holder = await addressHolder(ip.trim(), macUpper, targetId, client);
+  if (holder) throw new Error(tr('address.taken', '{ip} already belongs to "{name}"', { ip: ip.trim(), name: holder }));
   if (targetId) {
     // Updating an existing host: leave `mac` alone, it may be a list of several addresses (C-67).
     delete v.mac;
     await client.uciSet('dhcp', targetId, v);
   } else await client.uciAdd('dhcp', 'host', undefined, v);
   await applyWithVerifiedConfirm({ client, configs: ['dhcp'] });
+}
+
+/** "Add static device": a device that already has a static IP is named, not silently moved to the new address (HW-66). */
+export async function addStaticDevice(
+  mac: string,
+  ip: string,
+  name: string,
+  client: UbusClient = defaultUbusClient
+): Promise<void> {
+  const problem = deviceNameProblem(name);
+  if (problem) throw new Error(problem);
+  const known = (await loadReservations(client)).find((r) => r.mac === mac.trim().toUpperCase() && r.ip);
+  if (known) {
+    throw new Error(
+      tr('address.deviceHasStatic', '"{name}" already has the static IP {ip}. Change it in the Devices list.', {
+        name: known.name || known.mac,
+        ip: known.ip
+      })
+    );
+  }
+  await reserveIp(mac, ip, name, null, client);
 }
 
 /** Host options that belong to the reserved address and go with it (`dns` only works with an `ip`). */
@@ -217,13 +257,18 @@ export async function removeReservation(id: string, client: UbusClient = default
   await applyWithVerifiedConfirm({ client, configs: ['dhcp'] });
 }
 
+/** Saves a device name. Returns what the person should know: a name saved differently than typed, or used twice. */
 export async function renameDevice(
   mac: string,
   name: string,
   existingId: string | null,
   client: UbusClient = defaultUbusClient
-): Promise<void> {
-  const hn = name.trim().replace(/[^A-Za-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
+): Promise<string> {
+  const problem = deviceNameProblem(name);
+  if (problem) throw new Error(problem);
+  const hn = asHostname(name);
+  // Nothing to change: the router answers an apply without changes with an error (HW-73).
+  if (existingId ? text((await getUciConfig('dhcp', client))[existingId]?.name) === hn : !hn) return '';
   if (existingId && hn) await client.uciSet('dhcp', existingId, { name: hn });
   else if (existingId) {
     // Name cleared (HW-20 rule): drop the option; drop the entry once it holds nothing but its MAC.
@@ -234,6 +279,16 @@ export async function renameDevice(
     } else if (s) await client.uciDelete('dhcp', existingId);
   } else if (hn) await client.uciAdd('dhcp', 'host', undefined, { mac: mac.toUpperCase(), name: hn });
   await applyWithVerifiedConfirm({ client, configs: ['dhcp'] });
+  if (!hn) return '';
+  const twin = (await loadReservations(client).catch(() => [])).find(
+    (r) => r.name?.toLowerCase() === hn.toLowerCase() && r.mac !== mac.trim().toUpperCase()
+  );
+  return [
+    hn === name.trim() ? '' : tr('deviceName.savedAs', 'Saved as "{name}".', { name: hn }),
+    twin ? tr('deviceName.usedTwice', '"{name}" is also the name of {mac}.', { name: hn, mac: twin.mac }) : ''
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 export async function setBlocked(
@@ -252,7 +307,7 @@ export async function setBlocked(
   } else if (existingId) {
     await client.uciDelete('firewall', existingId);
   }
-  await firewallApply(false, 120, client);
+  await applyDeviceCut(client);
 }
 
 async function execOnce(command: string, params: string[], client: UbusClient = defaultUbusClient): Promise<void> {

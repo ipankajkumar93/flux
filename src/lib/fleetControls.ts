@@ -233,7 +233,6 @@ export async function loadLimitMaps(
  */
 export function withNodeReservations(rows: FleetDeviceRow[], controls: FleetControls, selfIp: string): FleetDeviceRow[] {
   const seen = new Set(rows.map((r) => r.mac.toUpperCase()));
-  const looksAuto = (name: string, row: FleetDeviceRow) => !name || name === row.mac || name === row.ip;
   const out = rows.map((row) => {
     const owner = targetOwner(deviceTarget(row.mac, controls, row, selfIp), selfIp);
     if (owner === selfIp) return row;
@@ -242,8 +241,9 @@ export function withNodeReservations(rows: FleetDeviceRow[], controls: FleetCont
       ...row,
       reservedIp: res?.ip || null,
       reserveId: res?.id || null,
+      savedName: res?.name ?? '',
       draftIp: res?.ip || row.ip,
-      name: res?.name && looksAuto(row.name, row) ? res.name : row.name
+      name: res?.name || row.name // the name saved where it is edited (HW-97)
     };
   });
   for (const r of Object.values(controls)) {
@@ -261,7 +261,7 @@ export function withNodeReservations(rows: FleetDeviceRow[], controls: FleetCont
 export function offlineReservationRow(res: Reservation, owner: string): FleetDeviceRow {
   return {
     mac: res.mac, name: res.name || res.mac, ip: res.ip, online: false, band: '?', signal: 0, kind: 'd-generic',
-    reservedIp: res.ip || null, reserveId: res.id, draftIp: res.ip, blocked: false, blockId: null,
+    reservedIp: res.ip || null, reserveId: res.id, savedName: res.name, draftIp: res.ip, blocked: false, blockId: null,
     apIp: 'offline', apName: 'Offline', vlanId: '—', portLabel: '', linkSpeedMbps: null,
     downMbps: null, upMbps: null, rxBytes: null, txBytes: null, controlAt: { kind: 'node', ip: owner }
   };

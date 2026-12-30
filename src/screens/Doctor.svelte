@@ -22,6 +22,12 @@
   }
   onMount(() => run(false));
 
+  /** "page" or "page/tab". */
+  const openScreen = (at: string) => {
+    const [id = '', ...tabs] = at.split('/');
+    go(id, ...tabs);
+  };
+
   let status = $derived(overall(findings));
   let issueCount = $derived(findings.filter((f) => f.severity !== 'ok').length);
   const chipClass: Record<Severity, string> = { ok: 'st-ok', warn: 'st-sched', crit: 'st-paused' };
@@ -71,7 +77,7 @@
             {#if f.detail}<div class="hint mono doc-detail">{f.detail}</div>{/if}
           </div>
           {#if f.screen && f.severity !== 'ok'}
-            <button class="btn sm doc-open" onclick={() => go(f.screen!)}>{tr('common.open2', 'Open ›')}</button>
+            <button class="btn sm doc-open" onclick={() => openScreen(f.screen!)}>{tr('common.open2', 'Open ›')}</button>
           {/if}
         </div>
       {/each}

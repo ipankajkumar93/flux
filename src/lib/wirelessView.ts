@@ -1,6 +1,7 @@
 // Wireless screen (src/screens/Wireless.svelte) pure helpers: shared SSIDs, per-band checks before
 // apply, uplink warning, MAC filter input. Backend calls stay in lib/wireless.ts.
 import { isMac } from './validate';
+import { tr } from './i18n';
 import { ssidProblem, type WifiRadio, type WifiSsid } from './wireless';
 
 /** SSIDs present on every radio (only with two or more radios), in the first radio's order. */
@@ -43,6 +44,87 @@ export function bandOnlyNetworks(list: WifiRadio[]): BandNetwork[] {
 /** Bands that already broadcast this (trimmed) name. */
 export function collidingBands(radios: WifiRadio[], name: string): string[] {
   return name ? radios.filter((rr) => rr.ssids.some((x) => x.ssid === name)).map((rr) => rr.bandLabel) : [];
+}
+
+const passwordOf = (s: Pick<WifiSsid, 'encryption' | 'key'>) =>
+  s.encryption === 'none' || s.encryption === 'owe' ? '' : s.key;
+
+/** The same name has another password on another band: devices fail when they change bands. '' when all agree. */
+export function otherPasswordWarning(
+  radios: WifiRadio[],
+  radioId: string,
+  s: Pick<WifiSsid, 'ssid' | 'encryption' | 'key'>
+): string {
+  const bands = radios
+    .filter((r) => r.id !== radioId && r.ssids.some((x) => x.ssid === s.ssid && passwordOf(x) !== passwordOf(s)))
+    .map((r) => r.bandLabel);
+  if (!s.ssid || !bands.length) return '';
+  return tr(
+    'wirelessView.otherPassword',
+    '"{ssid}" has another password on {bands}. Devices lose the connection when they change bands. Use the same password, or another name.',
+    { ssid: s.ssid, bands: bands.join(', ') }
+  );
+}
+
+/** What a band's changed networks mean for devices: another password elsewhere, joining again, a missing allow-list entry. */
+export function ssidChangeWarnings(
+  r: WifiRadio,
+  orig: WifiRadio | undefined,
+  radios: WifiRadio[],
+  macs: Record<string, string[]>
+): string[] {
+  if (r.disabled) return [];
+  const out: string[] = [];
+  for (const s of r.ssids) {
+    const was = orig?.ssids.find((x) => x.ifaceId === s.ifaceId);
+    if (s.disabled || !was) continue;
+    const connected = (s.ifname && macs[s.ifname]) || [];
+    const access = s.ssid !== was.ssid || s.encryption !== was.encryption || passwordOf(s) !== passwordOf(was);
+    if (access) {
+      const other = otherPasswordWarning(radios, r.id, s);
+      if (other) out.push(other);
+      if (connected.length)
+        out.push(
+          tr(
+            'wirelessView.joinAgain',
+            'Devices on "{ssid}" must join again with the new name or password. Connected now: {n}.',
+            { ssid: was.ssid, n: connected.length }
+          )
+        );
+    }
+    const newList = s.macfilter !== was.macfilter || s.maclist.join() !== was.maclist.join();
+    if (s.macfilter === 'allow' && newList) {
+      const listed = new Set(s.maclist.map((m) => m.toUpperCase()));
+      const missing = connected.filter((m) => !listed.has(m)).length;
+      if (missing)
+        out.push(
+          tr(
+            'wirelessView.notOnList',
+            'Connected devices that are not on the allow list of "{ssid}": {n}. They lose this Wi-Fi. Check that your own device is on the list.',
+            { ssid: s.ssid, n: missing }
+          )
+        );
+    }
+  }
+  return out;
+}
+
+/** A new country can forbid a fixed channel; that band then stays off. Channels 1 to 11 are allowed everywhere. */
+export function countryChannelWarnings(r: WifiRadio, orig: WifiRadio | undefined, radios: WifiRadio[]): string[] {
+  const country = r.country.trim().toUpperCase();
+  if (!orig || !country || country === orig.country.trim().toUpperCase()) return [];
+  const all = [r, ...radios.filter((x) => x.id !== r.id)];
+  return all.flatMap((x) =>
+    x.disabled || !/^\d+$/.test(x.channel) || (x.band === '24' && Number(x.channel) <= 11)
+      ? []
+      : [
+          tr(
+            'wirelessView.countryChannel',
+            '{band} is set to channel {channel}, which may not be allowed in {country}: that Wi-Fi would stay off. Channel "auto" always works.',
+            { band: x.bandLabel, channel: x.channel, country }
+          )
+        ]
+  );
 }
 
 /** First SSID problem on a band (compared with its saved state), or '' when every SSID is valid. */

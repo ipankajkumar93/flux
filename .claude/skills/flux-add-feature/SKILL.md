@@ -24,5 +24,6 @@ New code must fully meet `openwrt-ui-quality`. Steps, in order:
 6. **Navigation:** add the entry in `src/lib/nav.ts` with a unique `NavTone`.
 7. **Mock parity:** realistic 25.12 fixtures + stateful handlers in `src/lib/mockUbus.ts`, so
    `npm run dev` / `build:demo` work end-to-end.
-8. **Tests:** unit + failure paths + edge cases (`flux-testing`). Add HIL matrix rows for backend effects.
+8. **Tests:** unit + failure paths + edge cases (`flux-testing`). Then the hardware test
+   sheet: rows, cases and a `proof()` test per case (order in `flux-testing`), also for pure UI features.
 9. **Done:** `openwrt-ui-quality/references/definition-of-done.md`.

@@ -201,5 +201,5 @@ See [`openwrt/README.md`](openwrt/README.md), [`keys/README.md`](keys/README.md)
 
 ## Credits
 
-Maintained by **Pankaj Kumar** · <https://pankaj.xyz> · Originally created by **Krish Paul** (<https://github.com/bidhata/untangled>) · Licensed **GPL-3.0-or-later**<br>
+Maintained by **Pankaj Kumar** · <https://pankaj.xyz> · Licensed **GPL-3.0-or-later**<br>
 Source: <https://github.com/ipankajkumar93/flux> · Issues: <https://github.com/ipankajkumar93/flux/issues>

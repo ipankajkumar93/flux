@@ -3,7 +3,7 @@ import { DEFAULT_NETMASK, PUBLIC_DNS } from './defaults';
 import { defaultUbusClient, uciSet, uciAdd, uciDelete, uciApplyRollback, type UbusClient } from './ubus';
 import { applyWithVerifiedConfirm } from './confirm';
 import {
-  ip4ToInt, isDnsmasqServer, isHostnameOrIp, isIfname, isIntIn, isIpv4, isLeaseTime, isNetmask, maskToPrefix, prefixToMask,
+  ip4ToInt, isDnsmasqServer, isRebindDomain, isHostnameOrIp, isIfname, isIntIn, isIpv4, isLeaseTime, isNetmask, maskToPrefix, prefixToMask,
   subnetsOverlap
 } from './validate';
 import { collectExistingSubnets } from './segmentsModel';
@@ -33,6 +33,8 @@ export interface DnsCfg {
   id: string;
   domain: string;
   rebindProtection: boolean;
+  /** Domains whose names may point to private addresses although the protection is on (HW-77). */
+  rebindDomains: string[];
   boguspriv: boolean;
   authoritative: boolean;
   logqueries: boolean;
@@ -242,6 +244,7 @@ export async function loadDnsAndRecords(client: UbusClient = defaultUbusClient):
     id: '@dnsmasq[0]',
     domain: 'lan',
     rebindProtection: true,
+    rebindDomains: [],
     boguspriv: true,
     authoritative: false,
     logqueries: false,
@@ -257,6 +260,7 @@ export async function loadDnsAndRecords(client: UbusClient = defaultUbusClient):
         id,
         domain: text(s.domain) || 'lan',
         rebindProtection: s.rebind_protection !== '0',
+        rebindDomains: toArr(s.rebind_domain),
         boguspriv: s.boguspriv !== '0',
         authoritative: s.authoritative === '1',
         logqueries: s.logqueries === '1',
@@ -296,6 +300,8 @@ export function localFollowingDomain(curLocal: string, curDomain: string, newDom
 export async function saveDnsCfg(d: DnsCfg): Promise<void> {
   const badServer = d.servers.find((x) => !isDnsmasqServer(x));
   if (badServer) throw new Error(tr('lan.isNotAValidDns', '"{badServer}" is not a valid DNS server entry.', { badServer }));
+  const badDomain = d.rebindDomains.find((x) => !isRebindDomain(x));
+  if (badDomain) throw new Error(tr('lan.isNotAValidDomain', '"{badDomain}" is not a valid domain name.', { badDomain }));
   const domain = d.domain.trim() || 'lan';
   const cur = await getUciSection('dhcp', d.id).catch(() => null); // unreadable: leave `local` alone
   const local = cur ? localFollowingDomain(text(cur.local), text(cur.domain), domain) : null;
@@ -310,8 +316,10 @@ export async function saveDnsCfg(d: DnsCfg): Promise<void> {
     noresolv: d.noresolv ? '1' : '0'
   };
   if (d.servers.length) vals.server = d.servers;
+  if (d.rebindDomains.length) vals.rebind_domain = [...d.rebindDomains];
   await uciSet('dhcp', d.id, vals);
   if (!d.servers.length) await uciDelete('dhcp', d.id, 'server');
+  if (!d.rebindDomains.length) await uciDelete('dhcp', d.id, 'rebind_domain');
   await applyWithVerifiedConfirm({ configs: ['dhcp'] });
 }
 
@@ -390,12 +398,17 @@ export function routeNetwork(ip: string, mask: string): string {
  * Add a static route. The target is stored as the NETWORK address: the kernel installs
  * 10.20.0.0/24 for "10.20.0.5 / 255.255.255.0" (verified on 25.12.6), so storing the host form
  * made Flux show a route that does not match the live routing table. Returns the stored target.
+ * Refused: a network this router is on, a gateway that cannot work (HW-64) and a target that already has a route
+ * (HW-76), all in routeRules.ts.
  */
 export async function addStaticRoute(rt: Omit<StaticRoute, 'id'>): Promise<string> {
   if (!isIfname(rt.iface) || !isIpv4(rt.target) || !isNetmask(rt.netmask) || !isIpv4(rt.gateway)) {
     throw new Error(tr('lan.enterValidTargetNetmaskAnd', 'Enter valid target, netmask, and gateway IPs'));
   }
   const target = routeNetwork(rt.target.trim(), rt.netmask.trim());
+  const { routeProblem } = await import('./routeRules'); // on demand: this module is loaded with every page
+  const bad = await routeProblem({ iface: rt.iface, target, netmask: rt.netmask.trim(), gateway: rt.gateway.trim() });
+  if (bad) throw new Error(bad);
   await uciAdd('network', 'route', undefined, {
     interface: rt.iface,
     target,

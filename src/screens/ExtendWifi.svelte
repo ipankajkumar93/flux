@@ -4,7 +4,7 @@
   import Icon from '../components/Icon.svelte';
   import PasswordInput from '../components/PasswordInput.svelte';
   import LuciMap from '../components/LuciMap.svelte';
-  import { scan, joinNetwork, waitForUplink, type ScanResult } from '../lib/repeater';
+  import { checkJoin, scan, joinNetwork, waitForUplink, type ScanResult } from '../lib/repeater';
   import { toast } from '../lib/toast';
   import { startRollbackConfirm } from '../lib/confirm';
   import { t } from '../lib/i18n';
@@ -40,11 +40,7 @@
       const { warning } = await joinNetwork(target, password);
       chosen = target;
       // Did the uplink really come up? A wrong password leaves it down (C-26).
-      const up = await waitForUplink();
-      const warnings = [
-        ...(warning ? [warning] : []),
-        ...(up ? [] : [t('extend.notConnected', {}, 'The router has not got an address from that network yet. The password may be wrong. Choose Revert to restore the previous settings.')])
-      ];
+      const { up, warnings } = await checkJoin(warning);
       // Joining can move or drop this router's own Wi-Fi; keep it only if the
       // person can still reach this page, otherwise the router reverts.
       startRollbackConfirm('Wi-Fi uplink to ' + target.ssid, {

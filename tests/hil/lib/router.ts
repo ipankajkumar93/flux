@@ -29,15 +29,42 @@ export function assertNotEmptyConfig(cmd: string, input?: string) {
   if (emptyHeredoc || emptyStdin) throw new Error(`Refused: this would write an empty config to the router (no copy was taken): ${cmd.slice(0, 80)}`);
 }
 
+const wifiSections = new Map<string, string>();
+/**
+ * Rows say `wireless.default_radio0` / `default_radio1` for "the main Wi-Fi of that radio", the names of a fresh
+ * install. A router set up by Flux or LuCI has others (wifinet0, flux_radio0): use the section it really has.
+ */
+function ownWifi(ip: string, cmd: string): string {
+  return cmd.replace(/\bwireless\.default_(radio\d)\b/g, (_all, radio: string) => {
+    const id = `${ip} ${radio}`;
+    if (!wifiSections.has(id)) wifiSections.set(id, mainWifi(ip, radio));
+    return wifiSections.get(id)!;
+  });
+}
+
+/** Packages the owner installed on the Gateway. No test may remove them, their settings or what they collected. */
+const OWNER_PACKAGES = ['sqm-scripts', 'vnstat2', 'nlbwmon', 'wpad-mbedtls', 'curl'];
+const OWNER_DATA = /\brm\b[^;|&]*(\/etc\/config\/(sqm|vnstat|nlbwmon)\b|\/var\/lib\/(vnstat|nlbwmon)\b)/;
+
+export function assertOwnerPackagesStay(ip: string, cmd: string): void {
+  if (ip !== GW) return;
+  const dels = [...cmd.matchAll(/\bapk\s+del\b([^;|&\n]*)/g)].filter((m) => !m[1]!.includes('--simulate'));
+  const hit = dels.flatMap((m) => m[1]!.split(/[\s'"]+/)).find((w) => OWNER_PACKAGES.includes(w));
+  if (hit) throw new Error(`refused: ${hit} belongs to the owner of ${ip}`);
+  if (OWNER_DATA.test(cmd)) throw new Error(`refused: this removes settings or data of the owner's packages on ${ip}`);
+}
+
 /** Run a shell command on the router; throws with stderr on a non-zero exit. */
 export function sh(ip: string, cmd: string, timeoutMs = 60_000): string {
   assertNotEmptyConfig(cmd);
-  return execFileSync('ssh', [...SSH_OPTS, `root@${ip}`, cmd], { encoding: 'utf8', timeout: timeoutMs }).trimEnd();
+  assertOwnerPackagesStay(ip, cmd);
+  return execFileSync('ssh', [...SSH_OPTS, `root@${ip}`, ownWifi(ip, cmd)], { encoding: 'utf8', timeout: timeoutMs }).trimEnd();
 }
 
 /** Run a shell command on the router with `input` on its stdin (e.g. a `uci import` snapshot). */
 export function shIn(ip: string, cmd: string, input: string, timeoutMs = 60_000): string {
   assertNotEmptyConfig(cmd, input);
+  assertOwnerPackagesStay(ip, cmd);
   return execFileSync('ssh', [...SSH_OPTS, `root@${ip}`, cmd], { encoding: 'utf8', timeout: timeoutMs, input }).trimEnd();
 }
 
@@ -156,4 +183,34 @@ export function mainWifi(ip: string, radio = 'radio0'): string {
   const section = sh(ip, script).trim();
   if (!section) throw new Error(`${ip}: no main Wi-Fi on ${radio}`);
   return `wireless.${section}`;
+}
+
+/**
+ * Takes a line out of the lease file in place. Never `sed -i`: it replaces the file, and dnsmasq then keeps writing to
+ * the deleted one, so no new lease shows up any more until it restarts.
+ */
+export function dropLease(host: string, mac: string): void {
+  if (!/^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/.test(mac)) throw new Error(`bad MAC ${mac}`);
+  sh(host, `awk '$2 != "${mac}"' /tmp/dhcp.leases > /tmp/hil.leases && cat /tmp/hil.leases > /tmp/dhcp.leases; rm -f /tmp/hil.leases`);
+}
+
+/**
+ * Puts back every config file that differs from `before` and makes the router run it. `reload_config` is not enough:
+ * it compares with the files of its own last call, so after a Flux apply it sees nothing to do. This sends the event
+ * rpcd's own apply sends. Returns what was put back.
+ */
+export function restoreConfigs(host: string, before: Record<string, string>): string[] {
+  const left = changedConfigs(before, configSnapshot(host));
+  for (const c of left) {
+    shIn(
+      host,
+      `cat > /tmp/hil.cfg && [ -s /tmp/hil.cfg ] && cat /tmp/hil.cfg > /etc/config/${c}; rm -f /tmp/hil.cfg`,
+      before[c]!
+    );
+  }
+  for (const c of left) {
+    trySh(host, `ubus call service event '{"type":"config.change","data":{"package":"${c}"}}'`);
+  }
+  if (left.length) sh(host, `sleep ${left.includes('wireless') || left.includes('network') ? 25 : 4}`, 60_000);
+  return left;
 }

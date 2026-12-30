@@ -6,6 +6,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { GW, sh, trySh, uciChanges, waitFor } from './lib/router';
 import { signIn, openRoute } from './lib/ui';
+import { proof } from './lib/proof';
 
 const main = (page: Page) => page.locator('.main');
 const SPEED = '/tmp/flux-speedtest.jsonl';
@@ -30,9 +31,15 @@ test.afterAll(() => {
 });
 
 const engineOptions = async (page: Page) =>
-  main(page).locator('.sp-ctl').filter({ hasText: 'Engine' }).locator('option').evaluateAll((o) => o.map((x) => (x as HTMLOptionElement).value));
+  main(page)
+    .locator('.sp-ctl')
+    .filter({ hasText: 'Engine' })
+    .locator('option')
+    .evaluateAll((o) => o.map((x) => (x as HTMLOptionElement).value));
 
-test('@mutate @pknetperf PK-NETPERF speedtest-netperf: install, engine offered, a real netperf run (or an honest failure), uninstall', async ({ page }) => {
+test('@mutate @pknetperf PK-NETPERF speedtest-netperf: install, engine offered, a real netperf run (or an honest failure), uninstall', async ({
+  page
+}) => {
   test.setTimeout(1_200_000);
   await signIn(page, GW);
   await openRoute(page, 'speed-uptime');
@@ -41,18 +48,29 @@ test('@mutate @pknetperf PK-NETPERF speedtest-netperf: install, engine offered, 
 
   await openRoute(page, 'software');
   await main(page).getByRole('button', { name: 'Install speedtest-netperf', exact: true }).click();
-  await expect(page.locator('.toast').filter({ hasText: 'Installed speedtest-netperf' }).first()).toBeVisible({ timeout: 300_000 });
-  console.log(`PK-NETPERF files: ${sh(GW, 'apk info -L speedtest-netperf | grep bin/').replace(/\n/g, ' ')}; deps added: ${sh(GW, 'apk info -R speedtest-netperf 2>/dev/null | tail -n +2').replace(/\n/g, ' ')}`);
+  await expect(page.locator('.toast').filter({ hasText: 'Installed speedtest-netperf' }).first()).toBeVisible({
+    timeout: 300_000
+  });
+  console.log(
+    `PK-NETPERF files: ${sh(GW, 'apk info -L speedtest-netperf | grep bin/').replace(/\n/g, ' ')}; deps added: ${sh(GW, 'apk info -R speedtest-netperf 2>/dev/null | tail -n +2').replace(/\n/g, ' ')}`
+  );
 
   await openRoute(page, 'speed-uptime');
   await expect.poll(() => engineOptions(page), { timeout: 30_000 }).toContain('netperf');
+  proof('PK-NETPERF', 'installed from Software: the engine is offered');
   const engine = main(page).locator('.sp-ctl').filter({ hasText: 'Engine' }).locator('select');
   const engine0 = await engine.inputValue();
   await engine.selectOption('netperf');
   const before = lastLine();
   await main(page).getByRole('button', { name: 'Run speed test' }).click();
-  const ok = page.locator('.toast').filter({ hasText: /Speed test: ↓ [\d.]+ Mbps/ }).first();
-  const fail = page.locator('.toast').filter({ hasText: /speedtest-netperf could not complete|could not|failed/i }).first();
+  const ok = page
+    .locator('.toast')
+    .filter({ hasText: /Speed test: ↓ [\d.]+ Mbps/ })
+    .first();
+  const fail = page
+    .locator('.toast')
+    .filter({ hasText: /speedtest-netperf could not complete|could not|failed/i })
+    .first();
   await expect(ok.or(fail)).toBeVisible({ timeout: 600_000 });
   const after = lastLine();
   if (await ok.isVisible()) {
@@ -61,20 +79,30 @@ test('@mutate @pknetperf PK-NETPERF speedtest-netperf: install, engine offered, 
     expect(after, 'a new record').not.toBe(before);
     const rec = JSON.parse(after) as { backend?: string; downMbps?: number; server?: string };
     expect(rec.backend, 'recorded as a netperf run').toBe('netperf');
-    expect(Math.abs((rec.downMbps ?? -1) - shown), 'Flux shows the router\'s number').toBeLessThan(0.15);
+    expect(Math.abs((rec.downMbps ?? -1) - shown), "Flux shows the router's number").toBeLessThan(0.15);
+    proof('PK-NETPERF', "a test with it ends with a result in the router's log and on the page");
   } else {
-    console.log(`PK-NETPERF honest failure: "${await fail.innerText()}"; servers: ${trySh(GW, 'for h in netperf.bufferbloat.net netperf-east.bufferbloat.net netperf-west.bufferbloat.net netperf-eu.bufferbloat.net; do printf "%s " $h; nslookup $h 2>/dev/null | grep -c Address; done', 30_000)}`);
+    console.log(
+      `PK-NETPERF honest failure: "${await fail.innerText()}"; servers: ${trySh(GW, 'for h in netperf.bufferbloat.net netperf-east.bufferbloat.net netperf-west.bufferbloat.net netperf-eu.bufferbloat.net; do printf "%s " $h; nslookup $h 2>/dev/null | grep -c Address; done', 30_000)}`
+    );
     expect(after, 'no fake record written').toBe(before);
   }
 
   await engine.selectOption(engine0); // the Engine is a monitoring setting: leave nothing unsaved
   await openRoute(page, 'software');
   await main(page).getByRole('searchbox', { name: 'Search packages' }).fill('speedtest-netperf');
-  const row = main(page).locator('tr').filter({ has: page.locator('b', { hasText: /^speedtest-netperf$/ }) }).filter({ has: page.getByRole('button', { name: 'Remove' }) }).first();
+  const row = main(page)
+    .locator('tr')
+    .filter({ has: page.locator('b', { hasText: /^speedtest-netperf$/ }) })
+    .filter({ has: page.getByRole('button', { name: 'Remove' }) })
+    .first();
   await row.getByRole('button', { name: 'Remove' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
-  await expect(page.locator('.toast').filter({ hasText: 'Removed speedtest-netperf' }).first()).toBeVisible({ timeout: 180_000 });
+  await expect(page.locator('.toast').filter({ hasText: 'Removed speedtest-netperf' }).first()).toBeVisible({
+    timeout: 180_000
+  });
   expect(await waitFor(() => world() === world0, 60_000), '/etc/apk/world as at the start').toBe(true);
   await openRoute(page, 'speed-uptime');
   await expect.poll(() => engineOptions(page), { timeout: 30_000 }).not.toContain('netperf');
+  proof('PK-NETPERF', 'removed: the engine is gone, package list as before');
 });

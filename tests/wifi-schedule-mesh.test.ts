@@ -140,7 +140,7 @@ test('copies of Gateway schedules are read-only on the AP, and a local schedule 
       /comes from the Gateway/
     );
     await assert.rejects(deleteWifiSchedule(id), /comes from the Gateway/);
-    assert.deepEqual(sectionIdFor('Home', router.uci.flux as never), { id: 'wifisched_home', exists: false });
+    assert.deepEqual(sectionIdFor('Home', router.uci.flux as never, { days: ['mon'], offFrom: '22:00', offTo: '06:00' }), { id: 'wifisched_home', exists: false });
     const newId = await saveWifiSchedule({
       ssid: 'Home',
       enabled: true,

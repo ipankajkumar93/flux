@@ -123,13 +123,16 @@ export function createApReviver(client: UbusClient = defaultUbusClient, now: () 
 
 const sleep = (ms: number) => (ms > 0 ? new Promise<void>((r) => setTimeout(r, ms)) : Promise.resolve());
 
+/** `network` too: moving a network to other addresses rebuilds its bridge with the same result (HW-74). */
+const REVIVE_CONFIGS = ['wireless', 'network'];
+
 /**
- * After a kept or rolled-back change that touched `wireless`: watch for watchMs and bring back any AP
+ * After a kept or rolled-back change that touched `wireless` or `network`: watch for watchMs and bring back any AP
  * the reload left off the air. Returns the radios brought back; returns at once when no radio runs a
- * STA next to an AP, or the change did not cover wireless.
+ * STA next to an AP, or the change covered neither.
  */
 export async function reviveDarkAps(client: UbusClient = defaultUbusClient, configs: readonly string[] = []): Promise<string[]> {
-  if (configs.length && !configs.includes('wireless')) return [];
+  if (configs.length && !configs.some((c) => REVIVE_CONFIGS.includes(c))) return [];
   try {
     if (!staApRadios(await wirelessStatus(client)).length) return [];
   } catch {

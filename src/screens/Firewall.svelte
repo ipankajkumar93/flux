@@ -21,6 +21,7 @@
     FIREWALL_LUCI_ROWS,
     draftFromRule,
     newRuleDraft,
+    removeForwardMessage,
     removeRuleMessage,
     ruleDraftProblem,
     zoneDirty,
@@ -50,6 +51,7 @@
   let error = $state('');
   let busy = $state(false);
   let removeTarget = $state<FwRule | null>(null);
+  let removeFwd = $state<FwForward | null>(null);
 
   let fwdSrc = $state('lan');
   let fwdDest = $state('wan');
@@ -232,7 +234,7 @@
     bind:dest={fwdDest}
     {busy}
     onAdd={() => void withBusy(() => addForwardRun(fwdSrc, fwdDest, load))}
-    onDelete={(id) => void withBusy(() => deleteForwardRun(id, load))}
+    onDelete={(id) => (removeFwd = forwards.find((f) => f.id === id) ?? null)}
   />
 
   <FwRules
@@ -277,6 +279,22 @@
     {tr('firewall.ifThisRuleBlocksYour', 'If this rule blocks your connection to Flux, OpenWrt will roll back the change automatically.')}
   </p>
 </Modal>
+
+<Modal
+  open={!!removeFwd}
+  title={tr('firewall.removeForwardTitle', 'Remove this forwarding?')}
+  message={removeFwd ? removeForwardMessage(removeFwd) : ''}
+  confirmLabel={tr('firewall.removeForwardOk', 'Remove with rollback timer')}
+  danger={true}
+  {busy}
+  onConfirm={async () => {
+    const id = removeFwd?.id;
+    if (id && (await withBusy(() => deleteForwardRun(id, load)))) removeFwd = null;
+  }}
+  onCancel={() => {
+    removeFwd = null;
+  }}
+/>
 
 <Modal
   open={!!removeTarget}

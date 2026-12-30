@@ -395,6 +395,73 @@ test('collectFleetSnapshot on an Adopted AP never labels itself Gateway and attr
   }
 });
 
+test('HW-105: Clients of an access point lists its Wi-Fi devices although it knows no address of them', async () => {
+  const here = {
+    'network.device.status': () => ({ 'br-lan': { macaddr: '02:11:22:33:44:01' } }),
+    'flux.mesh.nodes': () => ({
+      nodes: [
+        { name: 'MainGw', ip: '192.168.1.1', mac: '02:11:22:33:44:01', role: 'controller' },
+        { name: 'other-ap', ip: '192.168.1.3', mac: '02:11:22:33:44:03', role: 'agent' }
+      ]
+    }),
+    'luci-rpc.getHostHints': () => ({
+      'AA:BB:CC:DD:EE:01': { name: 'phone.lan', ipaddrs: ['192.168.1.51'] },
+      'AA:BB:CC:DD:EE:02': { name: 'android-1234', ipaddrs: ['192.168.1.52'] },
+      '02:11:22:33:44:05': { ipaddrs: ['192.168.1.3'] }
+    })
+  };
+  const router = createMockRouter({
+    uci: { dhcp: { h1: { '.type': 'host', name: "Mum's phone", mac: 'aa:bb:cc:dd:ee:02', ip: '192.168.1.52' } } },
+    handlers: here
+  });
+  const station = { assoc: true, signal: -50 };
+  const replies: Record<string, unknown> = {
+    'network.device.status': { 'br-lan': { macaddr: '02:11:22:33:44:02' }, 'phy0-ap0': { macaddr: '02:11:22:33:44:02' } },
+    'flux.clients.get': {
+      available: true,
+      neighbors: [{ ip: '192.168.1.1', mac: '02:11:22:33:44:01', dev: 'br-lan', nud: 'reachable' }],
+      fdb: [{ mac: 'AA:BB:CC:DD:EE:01', dev: 'phy0-ap0', master: 'br-lan', local: false }]
+    },
+    'luci-rpc.getHostHints': {},
+    'luci-rpc.getDHCPLeases': { dhcp_leases: [] },
+    'uci.get': { values: { gateway: '192.168.1.1' } },
+    'network.wireless.status': {
+      radio0: { up: true, config: { band: '2g' }, interfaces: [{ ifname: 'phy0-ap0', config: { mode: 'ap', network: ['lan'] } }] }
+    },
+    'network.interface.dump': {
+      interface: [{ interface: 'lan', device: 'br-lan', l3_device: 'br-lan', 'ipv4-address': [{ address: '192.168.1.2', mask: 24 }] }]
+    },
+    'hostapd.phy0-ap0.get_clients': {
+      freq: 2412,
+      clients: {
+        'aa:bb:cc:dd:ee:01': station,
+        'aa:bb:cc:dd:ee:02': station,
+        'aa:bb:cc:dd:ee:03': station,
+        '02:11:22:33:44:03': station,
+        '02:11:22:33:44:05': station
+      }
+    }
+  };
+  const ap = {
+    callBatch: async (reqs: { object: string; method: string }[]) =>
+      reqs.map((r) => {
+        const data = replies[`${r.object}.${r.method}`];
+        return data === undefined ? { ok: false, error: new Error('none') } : { ok: true, data };
+      })
+  } as unknown as typeof defaultUbusClient;
+  try {
+    const list = await fetchIsolatedBeaconClients(ap, { gatewayIp: '192.168.1.1', excludeIps: ['192.168.1.1', '192.168.1.3'] });
+    const seen = Object.fromEntries(list.map((c) => [c.mac.slice(-2), [c.name, c.ip, c.ifname]]));
+    assert.deepEqual(seen, {
+      '01': ['phone', '192.168.1.51', 'phy0-ap0'],
+      '02': ["Mum's phone", '192.168.1.52', 'phy0-ap0'],
+      '03': ['AA:BB:CC:DD:EE:03', '', 'phy0-ap0']
+    });
+  } finally {
+    router.restore();
+  }
+});
+
 test('pickWirelessStatus falls back to luci-rpc when 25.12 netifd rejects network.wireless status', () => {
   const radios = { radio0: { up: true, interfaces: [{ ifname: 'phy0-ap0', config: { mode: 'ap' } }] } };
   // Hardware (25.12.6): /ubus network.wireless status -> result [2] (INVALID_ARGUMENT) on every call.

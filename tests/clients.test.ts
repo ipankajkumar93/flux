@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseArpTable, buildTopologyScope, resolveClients, stripLocalDomain } from '../src/lib/clients';
+import { savedDeviceNames } from '../src/lib/net';
 import { fixture } from './helpers/fixture';
 
 // Regression (user report 2026-12-14): Wi-Fi stations with only an IPv6 address were dropped while
@@ -444,4 +445,38 @@ test('Non-bridged LAN (x86 VM without FDB) keeps reachable neighbors and drops s
     clients.map((c) => ({ ip: c.ip, band: c.band })),
     [{ ip: '192.168.1.50', band: 'wired' }]
   );
+});
+
+// HW-97: after a rename the device still announced its old name, and Flux went on showing that one.
+test('the name saved on the router wins over what the device calls itself', () => {
+  const saved = savedDeviceNames(
+    fixture({
+      a: { '.type': 'host', mac: 'aa:00:00:00:00:01', name: 'Kids-Tablet' },
+      b: { '.type': 'host', mac: ['AA:00:00:00:00:02', 'AA:00:00:00:00:03'], name: 'Laptop' },
+      c: { '.type': 'host', mac: 'AA:00:00:00:00:04', ip: '192.168.1.14' },
+      lan: { '.type': 'dhcp', name: 'no-host', mac: 'AA:00:00:00:00:05' }
+    })
+  );
+  assert.deepEqual(
+    [...saved],
+    [
+      ['AA:00:00:00:00:01', 'Kids-Tablet'],
+      ['AA:00:00:00:00:02', 'Laptop'],
+      ['AA:00:00:00:00:03', 'Laptop']
+    ]
+  );
+  const macs = ['AA:00:00:00:00:01', 'AA:00:00:00:00:04'];
+  const clients = resolveClients({
+    hints: Object.fromEntries(macs.map((m, i) => [m, { name: `hint-${i}`, ipaddrs: [`192.168.1.1${i}`] }])),
+    leases: { dhcp_leases: macs.map((macaddr, i) => ({ macaddr, ipaddr: `192.168.1.1${i}`, hostname: `lease-${i}` })) },
+    assoc: Object.fromEntries(macs.map((m) => [m, { band: '5' as const, signal: 3, signalDbm: -55, ifname: 'phy1-ap0' }])),
+    wifiOk: true,
+    arp: [],
+    scope: buildTopologyScope(fixture({ wifiIfaces: ['phy1-ap0'] })),
+    savedNames: saved
+  });
+  assert.deepEqual(Object.fromEntries(clients.map((c) => [c.mac, c.name])), {
+    'AA:00:00:00:00:01': 'Kids-Tablet',
+    'AA:00:00:00:00:04': 'hint-1'
+  });
 });

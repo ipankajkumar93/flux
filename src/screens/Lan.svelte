@@ -31,7 +31,7 @@
     type NetInterfaceStatus
   } from '../lib/lan';
   import { t } from '../lib/i18n';
-  import { isIpv4, isNetmask, isDnsmasqServer, dhcpPoolBlock, dhcpOctetsToStartLimit } from '../lib/validate';
+  import { isIpv4, isNetmask, isDnsmasqServer, isRebindDomain, dhcpPoolBlock, dhcpOctetsToStartLimit } from '../lib/validate';
   import { toast } from '../lib/toast';
   import { startRollbackConfirm } from '../lib/confirm';
   import { session } from '../lib/stores';
@@ -200,6 +200,11 @@
         t('lan.dnsServerInvalid', {}, 'Upstream DNS entries must be an IP address, IP#port, or /domain/IP'),
         'error'
       );
+      return false;
+    }
+    const badDomain = dns.rebindDomains.find((d) => !isRebindDomain(d));
+    if (badDomain) {
+      toast(tr('lan.isNotAValidDomain', '"{badDomain}" is not a valid domain name.', { badDomain }), 'error');
       return false;
     }
     busy = true;

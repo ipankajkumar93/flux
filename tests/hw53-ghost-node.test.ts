@@ -129,3 +129,25 @@ test(
     assert.deepEqual(ips(out[2]), ['192.168.1.1', '192.168.1.2', '192.168.1.5'], 'both offline: both kept');
   }
 );
+
+const BLOCK71 = MESH.slice(MESH.indexOf('// HW-71 begin'), MESH.indexOf('// HW-71 end'));
+type Second = (l: Node[], c: Record<string, unknown>, known: Record<string, unknown>, j: (ip: string) => string) => Node[];
+const dropSecondAddresses = runInNewContext(`${BLOCK71}\ndropSecondAddresses;`, {
+  length: (x: unknown[]) => x.length,
+  uc: (s: string) => s.toUpperCase(),
+  push: (a: unknown[], v: unknown) => a.push(v)
+}) as Second;
+
+test('HW-71: an AP that answers at two addresses is listed once, at the address known from before', () => {
+  const list = [node('192.168.1.1', '', true, true), node('192.168.1.222', MAC, true), node('192.168.1.2', MAC, true)];
+  const ips = (l: Node[]) => [...l].map((n) => n.ip);
+  const cache: Record<string, unknown> = { '192.168.1.2': {}, '192.168.1.222': {} };
+  assert.deepEqual(ips(dropSecondAddresses(list, cache, { '192.168.1.2': {} }, () => 'j1')), ['192.168.1.1', '192.168.1.2']);
+  assert.deepEqual(Object.keys(cache), ['192.168.1.2']);
+  // Two routers behind a wireless repeater can show one MAC: their join ids differ. No join id: no proof.
+  assert.equal(dropSecondAddresses(list, {}, {}, (ip) => ip).length, 3);
+  assert.equal(dropSecondAddresses(list, {}, {}, () => '').length, 3);
+  // A copied configuration (same join id) on another router: another MAC.
+  const other = [list[1]!, node('192.168.1.3', '48:8C:78:00:00:01', true)];
+  assert.equal(dropSecondAddresses(other, {}, {}, () => 'j1').length, 2);
+});

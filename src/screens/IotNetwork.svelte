@@ -6,6 +6,7 @@
   import Modal from '../components/Modal.svelte';
   import QrCode from '../components/QrCode.svelte';
   import LuciMap from '../components/LuciMap.svelte';
+  import OwnRouterOnly from '../components/OwnRouterOnly.svelte';
   import IotSetup from '../components/iot/IotSetup.svelte';
   import IotMasterCard from '../components/iot/IotMasterCard.svelte';
   import IotWifiCard from '../components/iot/IotWifiCard.svelte';
@@ -181,6 +182,7 @@
     onSetup={setup}
   />
 {:else}
+  <OwnRouterOnly network={tr('iotNetwork.name', 'IoT Wi-Fi')} />
   <IotMasterCard
     {nets}
     {origNets}

@@ -4,9 +4,8 @@
 import { tr } from './i18n';
 import { defaultUbusClient, type UbusClient } from './ubus';
 import { getUciConfig, noUciIfMissing, type UciSection } from './schemas';
-import { ensureFirewallIncludeAndReload } from './bandwidth';
+import { ensureFirewallIncludeAndReload, updateScheduleWatch } from './bandwidth';
 import { isMac } from './validate';
-import { editCrontab, readCrontab, replaceMarkedCronLines } from './services';
 
 export const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
 export type DayKey = (typeof DAYS)[number];
@@ -58,9 +57,6 @@ export interface PeopleState {
   people: Person[];
   pauses: Record<string, PauseRule>;
   bedtimes: Record<string, BedtimeRule>;
-  flowOffloadingHw: boolean;
-  /** Software flow offloading: offloaded (already open) connections skip the forward hook. */
-  flowOffloading: boolean;
 }
 
 const PERSON_ID = /^[a-zA-Z0-9_]{1,48}$/;
@@ -198,10 +194,7 @@ export function isPauseActive(rule: PauseRule | undefined, nowSec = Math.floor(D
   return rule.until === 0 || rule.until > nowSec;
 }
 
-export function parsePeopleState(
-  fluxVals: Record<string, UciSection>,
-  fwVals: Record<string, UciSection>
-): PeopleState {
+export function parsePeopleState(fluxVals: Record<string, UciSection>): PeopleState {
   const people: Person[] = [];
   const pauses: Record<string, PauseRule> = {};
   const bedtimes: Record<string, BedtimeRule> = {};
@@ -239,23 +232,11 @@ export function parsePeopleState(
     }
   }
 
-  let flowOffloadingHw = false;
-  let flowOffloading = false;
-  for (const s of Object.values(fwVals)) {
-    if (s?.['.type'] !== 'defaults') continue;
-    if (text(s.flow_offloading_hw) === '1') flowOffloadingHw = true;
-    if (text(s.flow_offloading) === '1') flowOffloading = true;
-  }
-
-  return { people, pauses, bedtimes, flowOffloadingHw, flowOffloading };
+  return { people, pauses, bedtimes };
 }
 
 export async function loadPeopleState(client: UbusClient = defaultUbusClient): Promise<PeopleState> {
-  const [fluxVals, fwVals] = await Promise.all([
-    getUciConfig('flux', client).catch(noUciIfMissing),
-    getUciConfig('firewall', client).catch(noUciIfMissing)
-  ]);
-  return parsePeopleState(fluxVals, fwVals);
+  return parsePeopleState(await getUciConfig('flux', client).catch(noUciIfMissing));
 }
 
 export async function savePerson(
@@ -293,40 +274,6 @@ export async function savePerson(
   return id;
 }
 
-// ---- DST / timezone watcher ----------------------------------------------------------------------
-export const TZWATCH_CRON_MARK = '# flux-tzwatch';
-/** Every 5 min: a no-op unless the router's UTC offset changed since the bedtime rules were built. */
-export const TZWATCH_CRON_LINE = `*/5 * * * * /usr/libexec/flux/tz-watch ${TZWATCH_CRON_MARK}`;
-
-/** True when an enabled bedtime remains (ignoring `skipPerson`, whose sections are being removed). */
-export function hasActiveBedtime(fluxVals: Record<string, UciSection>, skipPerson = '', extra = false): boolean {
-  if (extra) return true;
-  return Object.values(fluxVals).some(
-    (s) => s['.type'] === 'bedtime' && text(s.enabled) !== '0' && text(s.person) !== skipPerson
-  );
-}
-
-/**
- * Bedtime hours are compiled to UTC when the rules load, so the watcher runs only while a bedtime
- * exists. The crontab is rewritten (and cron restarted) only when the line has to appear or go.
- */
-async function syncTzWatchCron(active: boolean, client: UbusClient): Promise<void> {
-  const has = (await readCrontab(client)).includes(TZWATCH_CRON_MARK);
-  if (has === active) return;
-  try {
-    await editCrontab((c) => replaceMarkedCronLines(c, [TZWATCH_CRON_MARK], active ? [TZWATCH_CRON_LINE] : []), client);
-  } catch (e) {
-    throw Object.assign(
-      new Error(
-        tr('people.tzWatchFailed', 'Bedtime saved, but the daylight-saving check could not be scheduled: {error}', {
-          error: e instanceof Error ? e.message : String(e)
-        })
-      ),
-      { cause: e }
-    );
-  }
-}
-
 export async function deletePerson(personId: string, client: UbusClient = defaultUbusClient): Promise<void> {
   if (!PERSON_ID.test(personId)) throw new Error(tr('people.badId', 'Unknown person.'));
   const [fluxVals, fwVals] = await Promise.all([
@@ -341,7 +288,7 @@ export async function deletePerson(personId: string, client: UbusClient = defaul
   }
   if (fluxVals[personId]) await client.uciDelete('flux', personId);
   await ensureFirewallIncludeAndReload(fwVals, client);
-  await syncTzWatchCron(hasActiveBedtime(fluxVals, personId), client);
+  await updateScheduleWatch(client);
 }
 
 export async function pausePerson(
@@ -408,5 +355,5 @@ export async function saveBedtime(
   if (fluxVals[bedId]) await client.uciSet('flux', bedId, values);
   else await client.uciAdd('flux', 'bedtime', bedId, values);
   await ensureFirewallIncludeAndReload(fwVals, client);
-  await syncTzWatchCron(hasActiveBedtime(fluxVals, personId, input.enabled), client);
+  await updateScheduleWatch(client);
 }

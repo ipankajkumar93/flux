@@ -12,7 +12,7 @@
   import WifiConfirmModal from '../components/wireless/WifiConfirmModal.svelte';
   import WifiDeleteModal from '../components/wireless/WifiDeleteModal.svelte';
   import WifiQrModal from '../components/wireless/WifiQrModal.svelte';
-  import { loadWireless, saveWireless, loadCountryList, type WifiRadio } from '../lib/wireless';
+  import { loadApLimits, loadWireless, saveWireless, loadCountryList, type WifiRadio } from '../lib/wireless';
   import { loadNetworkRangeMap, type NetworkRangeSummary } from '../lib/net';
   import { toast } from '../lib/toast';
   import { startRollbackConfirm } from '../lib/confirm';
@@ -26,7 +26,7 @@
     isManagedByGateway,
     uplinkWarning as uplinkWarningText
   } from '../lib/wirelessView';
-  import { autoSyncGatewayMesh, verifyBroadcast, wirelessPreflight } from '../lib/wirelessRun';
+  import { autoSyncGatewayMesh, followRenames, verifyBroadcast, wirelessPreflight } from '../lib/wirelessRun';
   import Notice from '../components/Notice.svelte';
 
   let radios = $state<WifiRadio[]>([]);
@@ -59,13 +59,18 @@
   async function load(opts: { selectSsidName?: string | undefined } = {}) {
     if (!radios.length) loading = true;
     try {
-      const [next, ranges, meshSt] = await Promise.all([
+      const [next, limits, ranges, meshSt] = await Promise.all([
         loadWireless(),
+        loadApLimits(),
         loadNetworkRangeMap().catch(() => ({}) as Record<string, NetworkRangeSummary>),
         call<{ role?: string; mode?: string }>('flux.mesh', 'status', {}, { retries: 0 }).catch(() => null)
       ]);
       managedByGateway = isManagedByGateway(meshSt);
       meshGateway = meshSt?.role === 'controller';
+      for (const x of next) {
+        const max = limits[x.phy ?? ''];
+        if (max) x.apLimit = max;
+      }
       radios = next;
       netRanges = ranges;
       if (!countries.length) {
@@ -114,14 +119,24 @@
   const bandInvalid = $derived(!managedByGateway && r ? Boolean(bandSsidProblem(r, origRadio)) : false);
   const uplinkWarning = $derived(uplinkWarningText(radios, r, tab === 'all'));
 
+  /** The networks as saved before a change; schedules of renamed ones follow once it is kept. */
+  const savedRadios = () => originals.map((o) => JSON.parse(o) as WifiRadio);
+  async function afterKeep(before: WifiRadio[], selectSsidName?: string) {
+    await load({ selectSsidName });
+    if (managedByGateway) return;
+    const after = savedRadios();
+    await autoSyncGatewayMesh();
+    await followRenames(before, after);
+  }
+
   /** After an SSID add/delete or an all-bands change: re-read, then rollback confirm (keep → re-read + mesh sync). */
   async function afterChange(label: string, verify: 'all' | string[] | null, selectSsidName?: string) {
+    const before = savedRadios();
     await load({ selectSsidName });
     if (verify) verifyBroadcast(verify === 'all' ? radios.map((x) => x.id) : verify);
     startRollbackConfirm(label, {
       onKeep: () => {
-        void load();
-        void autoSyncGatewayMesh();
+        void afterKeep(before);
       },
       onRevert: () => {
         void load();
@@ -133,6 +148,7 @@
     if (!r || busy) return false;
     const radio = r;
     const appliedRadioId = radio.id;
+    const before = savedRadios();
     busy = true;
     try {
       await saveWireless(radio, origRadio, defaultUbusClient, { radioOnly: managedByGateway });
@@ -142,8 +158,7 @@
       startRollbackConfirm('Wireless settings for ' + radio.bandLabel, {
         warnings,
         onKeep: () => {
-          void load({ selectSsidName: keepName });
-          if (!managedByGateway) void autoSyncGatewayMesh();
+          void afterKeep(before, keepName);
         },
         onRevert: () => {
           void load();
@@ -161,7 +176,7 @@
 
   async function apply(skipPrompt = false): Promise<boolean> {
     if (!r) return false;
-    const { error: err, warnings } = await wirelessPreflight(r, origRadio, skipPrompt);
+    const { error: err, warnings } = await wirelessPreflight(r, origRadio, skipPrompt, radios);
     if (err) {
       toast(err, 'error');
       return false;
@@ -274,6 +289,7 @@
         <WifiAllBands
           bind:this={allBands}
           {radios}
+          {countries}
           {managedByGateway}
           {meshGateway}
           bind:busy
@@ -310,6 +326,7 @@
   <WifiAddSsid
     bind:this={addSsid}
     radio={r}
+    {radios}
     bind:busy
     onApplied={(name, radio) => afterChange('New Wi-Fi network on ' + radio.bandLabel, [radio.id], name)}
   />

@@ -12,6 +12,7 @@ import { GW, AP, sh, trySh, uciChanges, ubus, waitFor } from './lib/router';
 import { signIn, openRoute, keepChanges, clickIfShown } from './lib/ui';
 import { DUT, PEER, ON_AP, rowId, expectColumn, gwHasAdoptedAp } from './lib/dut';
 import { skipAdopted, expectDutReachable, expectFw4Loaded, restoreFirewall, keepIfReachable, awaitDutBack } from './lib/fwcol';
+import { proof } from './lib/proof';
 
 skipAdopted();
 test.beforeAll(expectColumn);
@@ -52,7 +53,8 @@ test(`@mutate @s0w ${rowId('F1')} Port forward wwan:8080 -> R2:80: firewall redi
   // Precondition: no forwards (a failed earlier run may have left HIL-web).
   if (redirects().length) sh(DUT, `for s in $(uci show firewall | sed -n "s/^firewall\\.\\([^.]*\\)\\.name='HIL-web'$/\\1/p"); do uci delete firewall.$s; done; uci commit firewall; fw4 reload`);
   expect(redirects(), 'precondition: no port forwards').toEqual([]);
-  if (ON_AP) fw0 = sh(DUT, 'uci export firewall');
+  const start = sh(DUT, 'uci export firewall');
+  if (ON_AP) fw0 = start;
   // Outside-client checks only on the Gateway (an AP's wan has no device, nothing can come in there).
   let direct = '';
   if (!ON_AP) {
@@ -83,9 +85,17 @@ test(`@mutate @s0w ${rowId('F1')} Port forward wwan:8080 -> R2:80: firewall redi
   expect(get('proto')).toMatch(/tcp/);
   expect(uciChanges(DUT)).toBe('');
   expect(sh(DUT, 'nft list chain inet fw4 dstnat_wan'), 'live dnat rule').toMatch(dnatRe);
+  proof(rowId('F1'), 'the forward is in the settings and in the live rules');
   if (!ON_AP) {
     const outside = await waitFor(() => { const c = curlFromOutside(8080); return c !== '000' ? c : ''; }, 20_000);
     expect(outside, `outside client reaches R2 through the forward (R2 itself answers ${direct})`).toBe(direct);
+    proof('F1', 'the outside client reaches the device');
+  } else {
+    expectDutReachable('with the forward');
+    expect(sh(DUT, 'ping -c 3 -W 2 1.1.1.1 >/dev/null 2>&1 && echo ok || echo no'), 'the access point is online').toBe(
+      'ok'
+    );
+    proof('F1-MON', 'the access point stays reachable and online');
   }
 
   // Delete in the UI: the forward must stop working.
@@ -101,6 +111,9 @@ test(`@mutate @s0w ${rowId('F1')} Port forward wwan:8080 -> R2:80: firewall redi
   const after = ON_AP ? (trySh(DUT, 'nft list chain inet fw4 dstnat_wan 2>/dev/null; true') ?? '') : sh(DUT, 'nft list chain inet fw4 dstnat_wan');
   expect(after).not.toContain('dport 8080');
   if (!ON_AP) expect(await waitFor(() => curlFromOutside(8080) === '000', 15_000), 'closed again from outside').toBe(true);
+  expect([after.includes('dport 8080'), sh(DUT, 'uci export firewall') === start], 'closed, settings as before').toEqual([false, true]);
+  if (ON_AP) proof('F1-MON', 'deleted: gone from both, settings as before');
+  else proof('F1', 'deleted: closed, settings as before');
   if (ON_AP) {
     expect(sh(DUT, 'uci export firewall'), 'R2 firewall byte-exact').toBe(fw0);
     expect(uciChanges(DUT), 'nothing staged').toBe('');
@@ -114,6 +127,9 @@ const viaR1Works = () =>
 const blockRules = () => sh(GW, `uci show firewall | grep -i "48:8c:78:8a:e4:79" || true`);
 
 /** Block / Unblock Internet of one device: a button in the drawer its row in Devices opens. */
+/** A question window. The device panel is a dialog too: its own Block button pressed again undoes the block. */
+const askDialog = (page: Page) => page.locator('[role="dialog"]:not([aria-label="Device details"])');
+
 async function openDeviceDrawer(page: Page, row: Locator): Promise<Locator> {
   const drawer = page.getByRole('dialog', { name: 'Device details' });
   if (!(await drawer.isVisible())) await row.locator('td').nth(1).click();
@@ -131,27 +147,31 @@ test('@mutate @s0w F3 Block internet for a device: firewall rule + nft, its traf
   await openRoute(page, 'devices');
   const devRow = page.locator('.main tr').filter({ hasText: /48:8c:78:8a:e4:79/i });
   await (await openDeviceDrawer(page, devRow)).getByRole('button', { name: 'Block Internet' }).click();
-  await clickIfShown(page.getByRole('dialog').getByRole('button', { name: /Block|Apply|Confirm/ }), 6000);
+  await clickIfShown(askDialog(page).getByRole('button', { name: /Block|Apply|Confirm/ }), 6000);
   if (await page.locator('[role="dialog"][aria-labelledby="ca-title"]').waitFor({ state: 'visible', timeout: 10_000 }).then(() => true, () => false)) await keepChanges(page, 120_000);
   await page.waitForTimeout(3000);
 
   expect(blockRules(), 'a firewall rule for the MAC').not.toBe('');
+  proof('F3', 'Block writes one rule for the device');
   expect(uciChanges(GW)).toBe('');
   expect(sh(GW, 'nft list ruleset').toLowerCase(), 'live nft match on the MAC').toContain('48:8c:78:8a:e4:79');
   expect(await waitFor(() => !viaR1Works(), 20_000, 3000), 'blocked device cannot get out through R1').toBe(true);
+  proof('F3', 'its traffic to the internet stops, the LAN goes on');
   await page.reload();
   await signIn(page, GW);
   await openRoute(page, 'devices');
   const unblock = (await openDeviceDrawer(page, devRow)).getByRole('button', { name: 'Unblock Internet' });
   await expect(unblock, 'UI shows it blocked after reload').toBeVisible();
+  proof('F3', 'a reload shows it as blocked');
 
   await unblock.click();
-  await clickIfShown(page.getByRole('dialog').getByRole('button', { name: /Unblock|Apply|Confirm/ }), 6000);
+  await clickIfShown(askDialog(page).getByRole('button', { name: /Unblock|Apply|Confirm/ }), 6000);
   if (await page.locator('[role="dialog"][aria-labelledby="ca-title"]').waitFor({ state: 'visible', timeout: 10_000 }).then(() => true, () => false)) await keepChanges(page, 120_000);
   await page.waitForTimeout(3000);
   expect(sh(GW, 'nft list ruleset').toLowerCase()).not.toContain('48:8c:78:8a:e4:79');
   expect(await waitFor(() => viaR1Works(), 20_000, 3000), 'unblocked device gets out again').toBe(true);
-  console.log('F3 rules left after unblock:', blockRules() || '(none)');
+  expect(blockRules(), 'as at the start').toBe('');
+  proof('F3', 'Unblock lets it out and the settings are as before');
 });
 
 // F3b, for a lab where R2 is in the mesh: the laptop's cable address is blocked and unblocked from Devices
@@ -170,7 +190,7 @@ test('@mutate @s0w F3b Block internet: a device from Devices; a mesh router bloc
   const act = async (mac: string, name: 'Block Internet' | 'Unblock Internet') =>
     (await openDeviceDrawer(page, row(mac))).getByRole('button', { name });
   const settle = async () => {
-    await clickIfShown(page.getByRole('dialog').getByRole('button', { name: /Block|Apply|Confirm/ }), 6000);
+    await clickIfShown(askDialog(page).getByRole('button', { name: /Block|Apply|Confirm/ }), 6000);
     if (await page.locator('[role="dialog"][aria-labelledby="ca-title"]').waitFor({ state: 'visible', timeout: 10_000 }).then(() => true, () => false)) await keepChanges(page, 120_000);
   };
   expect(uciChanges(GW)).toBe('');
@@ -199,12 +219,15 @@ test('@mutate @s0w F3b Block internet: a device from Devices; a mesh router bloc
 
     sh(GW, `s=$(uci add firewall rule); uci set firewall.$s.name='Block: Adopted-AP'; uci set firewall.$s.src_mac='${R2_MAC}'; ${Object.entries(same).map(([k, v]) => `uci set firewall.$s.${k}='${v}'`).join('; ')}; uci commit firewall; fw4 reload >/dev/null 2>&1; true`);
     expect(await waitFor(() => !viaR1Works(), 20_000, 3000), 'the rule Flux writes stops real traffic').toBe(true);
+    proof('F3b', 'Block stops its own traffic to the internet');
     await page.reload();
     await signIn(page, GW, 'devices');
     await expect(await act(R2_MAC, 'Unblock Internet'), 'still listed, as blocked').toBeVisible({ timeout: 30_000 });
     await (await act(R2_MAC, 'Unblock Internet')).click();
     await settle();
     expect(await waitFor(() => rules(R2_MAC) === '' && viaR1Works(), 40_000, 3000), 'unblocked: traffic flows again').toBe(true);
+    proof('F3b', 'a mesh router of the list can be unblocked if it was blocked before it joined');
+    proof('F3b', 'Unblock lets it out');
     await expect(row(R2_MAC), 'and it is no longer listed').toHaveCount(0, { timeout: 30_000 });
   } finally {
     if (sh(GW, 'uci export firewall') !== start) {
@@ -213,5 +236,6 @@ test('@mutate @s0w F3b Block internet: a device from Devices; a mesh router bloc
     }
   }
   expect(sh(GW, 'uci export firewall'), 'firewall byte-exact').toBe(start);
+  proof('F3b', 'settings as before');
   expect(uciChanges(GW)).toBe('');
 });

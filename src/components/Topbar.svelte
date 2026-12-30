@@ -4,6 +4,7 @@
   import { onMount, onDestroy } from 'svelte';
   import Icon from './Icon.svelte';
   import NotificationsPanel from './topbar/NotificationsPanel.svelte';
+  import { openPasswordCard } from '../lib/jump';
   import { theme, toggleTheme, paletteOpen, session, rebootingState, go, pendingHealthTargetIp, route, routeTab, subPath } from '../lib/stores';
   import { fleetAuditState, runFleetConfigAudit } from '../lib/audit';
   import { meshSyncState } from '../lib/meshSync';
@@ -14,6 +15,7 @@
   import { meshMembership, meshRoleLabel } from '../lib/meshMembership';
   import { getBoard, getWan } from '../lib/net';
   import { shortFirmware } from '../lib/firmwareLabel';
+  import { apsWithoutPassword, refreshRootPassword, rootPasswordMissing } from '../lib/rootPassword';
   import { alertRoutersOf, badgeText, wanPillText, wanPillTitle } from '../lib/topbarView';
 
   interface Props {
@@ -42,6 +44,7 @@
   const role = $derived(meshRoleLabel($meshMembership));
   let wanUp = $state<boolean | null>(null);
   let timer: ReturnType<typeof setInterval> | undefined;
+  let passwordTimer: ReturnType<typeof setInterval> | undefined;
   let notifOpen = $state(false);
   let notifWrapEl = $state<HTMLElement>();
 
@@ -57,7 +60,14 @@
   const alertRouters = $derived(alertRoutersOf(report, $meshSyncState));
   const totalAlerts = $derived(alertRouters.reduce((sum, r) => sum + r.count, 0));
   const pendingUpdates = $derived($pendingUpdateSummary.pendingRouters);
-  const totalNotifications = $derived(totalAlerts + $pendingUpdateSummary.totalCount);
+  // Routers without a root password ('' = this one): stays until a password is set, whatever was closed or scanned.
+  const noPassword = $derived([
+    ...($rootPasswordMissing
+      ? [{ ip: '', name: report?.routers.find((r) => r.ip === report.localIp)?.name || tr('autoChannel.thisRouter', 'This router') }]
+      : []),
+    ...Object.entries($apsWithoutPassword).map(([ip, name]) => ({ ip, name }))
+  ]);
+  const totalNotifications = $derived(noPassword.length + totalAlerts + $pendingUpdateSummary.totalCount);
 
   async function refreshWan() {
     if (typeof document !== 'undefined' && document.hidden) return;
@@ -75,6 +85,11 @@
     }
   }
 
+  /** A password set in LuCI or over SSH ends the warnings too. */
+  function recheckPassword() {
+    if (!document.hidden && !$rebootingState.active && noPassword.length) void refreshRootPassword();
+  }
+
   function onDocKeydown(e: KeyboardEvent) {
     if (e.key === 'Escape' && notifOpen) notifOpen = false;
   }
@@ -90,22 +105,27 @@
       });
     void refreshWan();
     timer = setInterval(refreshWan, POLL_MS.wanStatus);
+    passwordTimer = setInterval(recheckPassword, POLL_MS.rootPassword);
     if (typeof document !== 'undefined') {
       document.addEventListener('click', onDocClick);
       document.addEventListener('keydown', onDocKeydown);
+      document.addEventListener('visibilitychange', recheckPassword);
     }
   });
   onDestroy(() => {
     if (firmwareTimer) clearTimeout(firmwareTimer);
     clearInterval(timer);
+    clearInterval(passwordTimer);
     if (typeof document !== 'undefined') {
       document.removeEventListener('click', onDocClick);
       document.removeEventListener('keydown', onDocKeydown);
+      document.removeEventListener('visibilitychange', recheckPassword);
     }
   });
 
   function toggleNotifs() {
     notifOpen = !notifOpen;
+    if (notifOpen) void refreshRootPassword();
     if (notifOpen && !report && !$fleetAuditState.loading) {
       void runFleetConfigAudit().catch(() => {});
     }
@@ -118,6 +138,11 @@
     notifOpen = false;
     if (targetIp) pendingHealthTargetIp.set(targetIp);
     go('diagnostics-logs', 'config-health');
+  }
+
+  function openPassword(ip: string) {
+    notifOpen = false;
+    void openPasswordCard(ip);
   }
 
   function openSoftwareUpdates() {
@@ -182,6 +207,8 @@
     </button>
     {#if notifOpen}
       <NotificationsPanel
+        {noPassword}
+        onOpenPassword={openPassword}
         {pendingUpdates}
         {alertRouters}
         hasReport={Boolean(report)}

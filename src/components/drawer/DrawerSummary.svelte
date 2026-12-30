@@ -8,6 +8,8 @@
   import { bandClass, bandName } from '../../lib/net';
   import Facts from '../Facts.svelte';
   import Icon from '../Icon.svelte';
+  import Notice from '../Notice.svelte';
+  import { isPrivateMac } from '../../lib/validate';
 
   interface Props {
     row: FleetDeviceRow;
@@ -88,3 +90,12 @@
     <dd><span class="statechip st-sched">{pRule.from}–{pRule.to}</span></dd>
   {/if}
 </Facts>
+{#if isPrivateMac(row.mac) && row.band !== 'wired'}
+  <Notice tone="info" role="note">
+    <b>{tr('drawerSummary.privateAddress', 'Private Wi-Fi address.')}</b>
+    {tr(
+      'drawerSummary.privateAddressWhy',
+      'This device can change its address. A static IP, block, pause or speed limit then no longer applies. To keep them working, turn off the private address for this Wi-Fi network on the device.'
+    )}
+  </Notice>
+{/if}

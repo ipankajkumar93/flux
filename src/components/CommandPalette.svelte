@@ -7,7 +7,7 @@
   import { paletteOpen, go, toggleTheme } from '../lib/stores';
   import { QUICK_PAGES, pageMeta, navToneFor, pageVisual, buildPageSearchText, matchesQuery, type NavTone } from '../lib/nav';
   import { plugins } from '../lib/plugins';
-  import { openResult } from '../lib/reveal';
+  import { openResult } from '../lib/jump';
   import { buildEntries, searchEntries, type SearchEntry, type SearchIndex } from '../lib/search';
 
   interface Cmd { label: string; sub?: string | undefined; searchText: string; icon: string; tone: NavTone; cat: string; run: () => void; }

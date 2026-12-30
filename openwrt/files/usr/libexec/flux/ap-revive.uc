@@ -15,11 +15,15 @@
 //
 //   ap-revive.uc check    → {"dark":["radio1"]}
 //   ap-revive.uc revive   → restarts the dark radios now → {"revived":["radio1"]}
-//   ap-revive.uc watch    → dark twice, 8 s apart, then revive (for background use after a reload)
-import { readfile, popen } from 'fs';
+//   ap-revive.uc watch    → dark twice, 8 s apart, then revive (for background use after a reload: flux.mesh, and
+//                           every change of the wireless settings, see /etc/init.d/flux-fw)
+// The page and a watch may both see the same dark radio: a watch leaves one alone that was restarted under 20 s ago.
+import { readfile, writefile, popen } from 'fs';
 
 const SYSNET = getenv('FLUX_SYSNET') || '/sys/class/net';
 const DRY_RUN = getenv('FLUX_AP_REVIVE_DRY') == '1';
+const STAMP = getenv('FLUX_AP_REVIVE_STAMP') || '/tmp/flux-ap-revive';
+const uptime = () => +split(readfile('/proc/uptime') || '0', ' ')[0];
 
 function wirelessStatus() {
 	// Test hook: read a saved `network.wireless status` reply instead of ubus.
@@ -62,6 +66,7 @@ function darkRadios() {
 }
 
 function restart(radios) {
+	if (length(radios)) writefile(STAMP, '' + uptime());
 	for (let r in radios) {
 		if (DRY_RUN) continue;
 		system(['logger', '-t', 'flux', `HW-30: ${r} AP left off the air after a Wi-Fi reload; restarting the radio`], 5000);
@@ -83,7 +88,8 @@ if (mode == 'check') {
 	if (length(first)) {
 		system(['sleep', '' + wait]);
 		let still = filter(darkRadios(), (r) => index(first, r) >= 0);
-		print(sprintf('%J\n', { revived: restart(still) }));
+		let last = +(readfile(STAMP) ?? '-100');
+		print(sprintf('%J\n', { revived: uptime() - last < 20 ? [] : restart(still) }));
 	} else {
 		print('{"revived":[]}\n');
 	}

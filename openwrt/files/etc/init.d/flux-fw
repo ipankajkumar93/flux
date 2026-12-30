@@ -1,0 +1,23 @@
+#!/bin/sh /etc/rc.common
+# Keeps Flux's own firewall table (limits, a person's pause and bedtime) equal to /etc/config/flux. No process runs:
+# this only tells procd to rebuild the table when that file changes, also when rpcd puts the old settings back by
+# itself because nobody confirmed a change (HW-75). fw4 watches its own file only.
+
+START=98
+USE_PROCD=1
+
+# At boot fw4 has loaded the table already.
+start_service() {
+	return 0
+}
+
+service_triggers() {
+	procd_add_reload_trigger flux
+	# A Wi-Fi change from LuCI can leave a 5 GHz network off the air (HW-30, HW-91). Flux repairs its own changes from
+	# the page; this looks after everybody else's, a few seconds after the reload.
+	procd_add_config_trigger "config.change" "wireless" /usr/bin/ucode /usr/libexec/flux/ap-revive.uc watch
+}
+
+reload_service() {
+	/usr/libexec/flux/fw-rules.uc --apply || logger -t flux-fw "rules not rebuilt after a settings change (see /tmp/flux-fw-rules.err)"
+}

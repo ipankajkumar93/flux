@@ -10,6 +10,7 @@ import {
   IwinfoHtmodes,
   IwinfoHwmodes,
   IwinfoInfo,
+  MonitorCapabilities,
   DeviceStatusMap,
   IwinfoTxpowerList,
   callChecked,
@@ -68,6 +69,14 @@ export interface WifiRadio {
   activeHtmode?: string;
   /** htmode as saved in UCI when loaded (the edited copy is `htmode`). */
   savedHtmode?: string;
+  /** Channel the radio runs right now; 0 when unknown (radio off, or starting). */
+  activeChannel?: number;
+  /** Channel as saved in UCI when loaded (the edited copy is `channel`). */
+  savedChannel?: string;
+  /** The radio's kernel name, e.g. phy0; '' when unknown. */
+  phy?: string;
+  /** Networks this radio can run at once (loadApLimits); missing when the router does not say. */
+  apLimit?: number;
   ssids: WifiSsid[];
   /** Wi-Fi client (sta) uplinks on this radio, e.g. the Gateway's internet over Wi-Fi. Any change
    *  that reloads this radio briefly drops them (verified on hardware: the WAN reconnects). */
@@ -154,7 +163,7 @@ export function parseTxpowerList(results: unknown): TxPowerOption[] {
   return [...byDbm.values()].sort((a, b) => a.dbm - b.dbm);
 }
 
-async function fetchRadioCaps(ifnameOrDev: string, client: UbusClient = defaultUbusClient): Promise<{ options: TxPowerOption[]; activeDbm: number | null; hwmodes: string[]; htmodes: string[]; activeHtmode: string }> {
+async function fetchRadioCaps(ifnameOrDev: string, client: UbusClient = defaultUbusClient): Promise<{ options: TxPowerOption[]; activeDbm: number | null; hwmodes: string[]; htmodes: string[]; activeHtmode: string; activeChannel: number; phy: string }> {
   const [listRes, infoRes, htRes, hwRes] = await Promise.all([
     callChecked(IwinfoTxpowerList, 'iwinfo', 'txpowerlist', { device: ifnameOrDev }, { retries: 0 }, client).catch(() => null),
     callChecked(IwinfoInfo, 'iwinfo', 'info', { device: ifnameOrDev }, { retries: 0 }, client).catch(() => null),
@@ -170,7 +179,7 @@ async function fetchRadioCaps(ifnameOrDev: string, client: UbusClient = defaultU
   const rawHt = infoRes?.htmodes.length ? infoRes.htmodes : (htRes?.htmodes ?? []);
   const htmodes = rawHt.filter((m) => m && m !== 'NOHT');
   const activeHtmode = /^(HT|VHT|HE|EHT)\d+$/.test(infoRes?.htmode ?? '') ? String(infoRes?.htmode) : '';
-  return { options, activeDbm: activeFromList ?? validInfo, hwmodes, htmodes, activeHtmode };
+  return { options, activeDbm: activeFromList ?? validInfo, hwmodes, htmodes, activeHtmode, activeChannel: infoRes?.channel ?? 0, phy: infoRes?.phy ?? '' };
 }
 
 export function txpowerRangeHint(radio: Pick<WifiRadio, 'txpowerOptions' | 'activeTxPower'>): string {
@@ -178,10 +187,10 @@ export function txpowerRangeHint(radio: Pick<WifiRadio, 'txpowerOptions' | 'acti
     const min = radio.txpowerOptions[0]!.dbm; // length checked above
     const max = radio.txpowerOptions[radio.txpowerOptions.length - 1]!.dbm;
     const activeNote = radio.activeTxPower != null ? ` · active: ${radio.activeTxPower} dBm` : '';
-    return `Allowed by driver & region: ${min}–${max} dBm${activeNote}. Driver default uses the regulatory maximum.`;
+    return `Allowed by driver & region: ${min}–${max} dBm${activeNote}. Auto uses the maximum.`;
   }
   const activeNote = radio.activeTxPower != null ? ` (currently ${radio.activeTxPower} dBm)` : '';
-  return `0–30 dBm (blank = Driver default / regulatory max${activeNote}). Common steps: 10 dBm (low), 15 dBm (medium), 20 dBm (high / 100 mW).`;
+  return `0–30 dBm (blank = Auto, the regulatory maximum${activeNote}). Common steps: 10 dBm (low), 15 dBm (medium), 20 dBm (high).`;
 }
 
 /** Countries the radio accepts; `device` is a radio or Wi-Fi interface name. With no radio, the built-in short list. */
@@ -271,6 +280,9 @@ export async function loadWireless(client: UbusClient = defaultUbusClient): Prom
       activeTxPower: caps.activeDbm,
       activeHtmode: caps.activeHtmode,
       savedHtmode: String(dev.htmode ?? ''),
+      activeChannel: liveIf && !truthy(dev.disabled) ? caps.activeChannel : 0,
+      savedChannel: String(dev.channel ?? 'auto'),
+      phy: caps.phy,
       ssids,
       uplinks,
       ifaceId: ap?.ifaceId ?? '',
@@ -284,6 +296,20 @@ export async function loadWireless(client: UbusClient = defaultUbusClient): Prom
     };
   }));
   return list.sort((a, b) => BAND_ORDER[a.band] - BAND_ORDER[b.band]);
+}
+
+/** Networks each radio can run at once, by phy name. Empty when the router does not say. */
+export async function loadApLimits(client: UbusClient = defaultUbusClient): Promise<Record<string, number>> {
+  const caps = await callChecked(MonitorCapabilities, 'flux.monitor', 'capabilities', {}, { retries: 0 }, client).catch(() => null);
+  return caps?.apLimits ?? {};
+}
+
+/** Why this radio cannot run `extra` more networks (the driver would leave one or all of them off), or ''. */
+export function apLimitProblem(r: Pick<WifiRadio, 'bandLabel' | 'ssids' | 'apLimit'>, extra = 0): string {
+  const on = r.ssids.filter((s) => !s.disabled).length + extra;
+  return r.apLimit && on > r.apLimit
+    ? tr('wireless.tooManyNetworks', '{band} can run {max} Wi-Fi networks at once. Turn off or delete one first.', { band: r.bandLabel, max: r.apLimit })
+    : '';
 }
 
 /** Validate an SSID before staging any UCI writes. */
@@ -620,7 +646,9 @@ export async function addSharedSsidAcrossRadios(
   ssid: string,
   encryption: string,
   key: string,
-  client: UbusClient = defaultUbusClient
+  client: UbusClient = defaultUbusClient,
+  /** More to stage in the same change (country and transmit power). */
+  also: (client: UbusClient) => Promise<void> = async () => {}
 ): Promise<void> {
   if (!isSsidValid(ssid)) throw new Error(tr('wireless.wiFiNameMustBe', 'Wi-Fi name must be 1–32 bytes.'));
   const bad = keyProblem(encryption, key);
@@ -629,7 +657,10 @@ export async function addSharedSsidAcrossRadios(
   if (collision) {
     throw new Error(tr('wireless.aWiFiNetworkNamed', 'A Wi-Fi network named "{ssid}" already exists on {bandLabel}. Choose a different name or edit it below.', { ssid, bandLabel: collision.bandLabel }));
   }
+  const full = radios.map((r) => apLimitProblem(r, 1)).find(Boolean);
+  if (full) throw new Error(full);
   await runWirelessTx(async () => {
+    await also(client);
     const allocName = await makeWifinetAllocator(client);
     for (const r of radios) {
       await addWifinetIface(allocName(), r.id, ssid, bandEncryptionFor(r.band, encryption), key, client);
@@ -644,12 +675,15 @@ export async function updateSharedSsidAcrossRadios(
   ssid: string,
   encryption: string,
   key: string,
-  client: UbusClient = defaultUbusClient
+  client: UbusClient = defaultUbusClient,
+  /** More to stage in the same change (country and transmit power). */
+  also: (client: UbusClient) => Promise<void> = async () => {}
 ): Promise<void> {
   if (!isSsidValid(ssid)) throw new Error(tr('wireless.wiFiNameMustBe', 'Wi-Fi name must be 1–32 bytes.'));
   const bad = keyProblem(encryption, key);
   if (bad) throw new Error(bad);
   await runWirelessTx(async () => {
+    await also(client);
     const allocName = await makeWifinetAllocator(client);
     for (const r of radios) {
       const bandEnc = bandEncryptionFor(r.band, encryption);
@@ -1028,6 +1062,27 @@ export function liveWidthNote(r: Pick<WifiRadio, 'band' | 'htmode'> & { activeHt
   return r.band === '24'
     ? tr('wireless.liveWidth2g', 'Running at {live} MHz: nearby Wi-Fi networks overlap, so the router stays at {live} MHz to share the 2.4 GHz band fairly (a Wi-Fi rule). Pick 20 MHz to match.', { live })
     : tr('wireless.liveWidthOther', 'Running at {live} MHz, not {want} MHz: the driver or your country rules limit this channel. Try another channel or width.', { live, want });
+}
+
+/**
+ * What to say about the saved channel: it is not allowed here, or another one runs than the one that was set
+ * (a Wi-Fi uplink on the same radio decides it, or radar was found). '' when there is nothing to add.
+ */
+export function liveChannelNote(
+  r: Pick<WifiRadio, 'disabled' | 'legalChannels' | 'uplinks' | 'activeChannel' | 'savedChannel'>
+): string {
+  const set = r.savedChannel || 'auto';
+  const live = r.activeChannel ?? 0;
+  if (r.disabled) return '';
+  if (set !== 'auto' && String(live) !== set && r.legalChannels.length && !r.legalChannels.some((c) => c.channel === set))
+    return tr('wireless.channelNotAllowed', 'Channel {set} is not allowed in your country, so this band can stay off. Choose another channel.', { set });
+  if (!live) return '';
+  if (r.uplinks.length && (set === 'auto' || String(live) !== set))
+    return tr('wireless.channelFromUplink', 'Running on channel {live}: the Wi-Fi uplink "{uplink}" uses the same radio and decides the channel.', { live, uplink: r.uplinks.join('", "') });
+  if (set === 'auto') return tr('wireless.channelAuto', 'Running on channel {live}.', { live });
+  return String(live) === set
+    ? ''
+    : tr('wireless.channelMoved', 'Running on channel {live}, not {set}: the router had to leave it, for example because radar was found there.', { live, set });
 }
 
 export function htmodeWidthMhz(htmode: string): number {

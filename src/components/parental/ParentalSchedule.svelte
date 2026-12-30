@@ -60,8 +60,11 @@
       />
     </div>
     <div class="ctl">
-      <input type="time" bind:value={draft.from} disabled={off} /> <span class="hint">{tr('common.to', 'to')}</span>
-      <input type="time" bind:value={draft.to} disabled={off} />
+      <input type="time" bind:value={draft.from} disabled={off} />
+      <span class="time-to">
+        <span class="hint">{tr('common.to', 'to')}</span>
+        <input type="time" bind:value={draft.to} disabled={off} />
+      </span>
       {#if draft.from > draft.to}<span class="statechip st-sched">{tr('parentalSchedule.overnight', 'Overnight')}</span>{/if}
     </div>
   </div>

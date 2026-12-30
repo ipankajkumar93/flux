@@ -31,9 +31,7 @@
   let peopleState = $state<PeopleState>({
     people: [],
     pauses: {},
-    bedtimes: {},
-    flowOffloadingHw: false,
-    flowOffloading: false
+    bedtimes: {}
   });
   let loading = $state(true);
   let error = $state('');
@@ -161,18 +159,6 @@
 </script>
 
 <div class="pp-wrap">
-  {#if peopleState.flowOffloadingHw || peopleState.flowOffloading}
-    <div class="note pp-warn" role="status">
-      <Icon name="i-warn" size={16} />
-      <span>
-        {tr(
-          'people.offloadWarn',
-          'Flow offloading is on (Security & Firewall): connections that are already open keep running after a pause or at bedtime until they end. New connections are blocked.'
-        )}
-      </span>
-    </div>
-  {/if}
-
   <div class="panel">
     <div class="panel-h">
       <h2>{tr('people.title', 'People')} <span class="cnt-pill">{peopleState.people.length}</span></h2>
@@ -238,9 +224,7 @@
           'people.limitsNote',
           'Matches devices by MAC address, so IPv6 privacy addresses are covered. Bedtimes follow the router’s time zone; a daylight-saving change applies at the next firewall reload.'
         )}
-        {#if !peopleState.flowOffloadingHw && !peopleState.flowOffloading}
-          {tr('people.stopsOpen', 'Open connections stop too, not only new ones.')}
-        {/if}
+        {tr('people.stopsOpen', 'Open connections stop too, not only new ones.')}
       </p>
     </div>
   </div>
@@ -264,11 +248,6 @@
   .pp-wrap {
     display: grid;
     gap: 14px;
-  }
-  .pp-warn {
-    display: flex;
-    align-items: center;
-    gap: 10px;
   }
   .pp-head-acts {
     display: flex;

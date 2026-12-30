@@ -1,0 +1,1556 @@
+{
+ "A1": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "A10": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "A11": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "A12": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "A13": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "A14": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "A1b": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "A2": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "A3": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "A4": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "A4-PRESET": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "A5": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "A6": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "A8": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "A8b": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "A9": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "AL2": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "AL2-ADP": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "ALR-02": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "ALR-03": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "ALR-04": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "ALR-05": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "ALR-06": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "ALR-07": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "ALR-08": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "ALR-09": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "AM2": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "BCN-14": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "a Wi-Fi device is listed although the access point knows no address of it (HW-105)": {
+    "Gateway": "2026-12-30 0.1.0"
+   }
+  }
+ },
+ "CH-ADP": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "CH24-ADP": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "D1": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "D2": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "D2b": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "D3": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "D4": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "D5": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "DEV-01": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "Wi-Fi device: Pause, Block, Kick and Wake; the buttons follow the state at once": {
+    "Gateway": "2026-12-30 0.1.0"
+   },
+   "wired device: no Kick, Wake is there": {
+    "Gateway": "2026-12-30 0.1.0"
+   }
+  }
+ },
+ "DEV-02": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "Kick in Clients of an access point": {
+    "Gateway": "2026-12-30 0.1.0"
+   },
+   "Kick in the device panel": {
+    "Gateway": "2026-12-30 0.1.0"
+   },
+   "Kick in the row: the router drops it, it comes back, nothing is blocked or written": {
+    "Gateway": "2026-12-30 0.1.0"
+   }
+  }
+ },
+ "DEV-03": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "after signing in the device is dropped on R2 and comes back": {
+    "Gateway": "2026-12-30 0.1.0"
+   },
+   "not signed in: no Kick reaches the Gateway's own Wi-Fi, the page asks to sign in": {
+    "Gateway": "2026-12-30 0.1.0"
+   }
+  }
+ },
+ "DEV-04": {
+  "day": "2026-12-30",
+  "failed": [
+   "desktop: @mutate @devs DEV-04 A phone with a private address: marked; with the next address a new device"
+  ],
+  "proven": {}
+ },
+ "DEV-05": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "IPv6 only: listed, no Reserve that cannot work": {
+    "Gateway": "2026-12-30 0.1.0"
+   },
+   "no address at all: listed, no Reserve that cannot work": {
+    "Gateway": "2026-12-30 0.1.0"
+   }
+  }
+ },
+ "DEV-06": {
+  "day": "2026-12-30",
+  "failed": [
+   "desktop: @mutate @limits DEV-06 Reserving the address another device uses now is refused and names it"
+  ],
+  "proven": {}
+ },
+ "DEV-07": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "same IP: refused, names the other device": {
+    "Gateway": "2026-12-30 0.1.0"
+   },
+   "same MAC: refused, names the other device": {
+    "Gateway": "2026-12-30 0.1.0"
+   }
+  }
+ },
+ "DEV-08": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "an address outside the pool but inside the subnet is saved and served": {
+    "Gateway": "2026-12-30 0.1.0"
+   },
+   "network, broadcast, router, other subnet and text are refused with a reason": {
+    "Gateway": "2026-12-30 0.1.0"
+   }
+  }
+ },
+ "DEV-09": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "63 characters: saved, DNS answers it": {
+    "Gateway": "2026-12-30 0.1.0"
+   },
+   "64 characters: refused, nothing written, DNS and DHCP keep running": {
+    "Gateway": "2026-12-30 0.1.0"
+   },
+   "only emoji: refused, the old name stays": {
+    "Gateway": "2026-12-30 0.1.0"
+   },
+   "two devices with one name: saved and said, DNS keeps running": {
+    "Gateway": "2026-12-30 0.1.0"
+   },
+   "umlauts and spaces: saved as a valid name and the page says which": {
+    "Gateway": "2026-12-30 0.1.0"
+   }
+  }
+ },
+ "DEV-11": {
+  "day": "2026-12-30",
+  "failed": [
+   "desktop: @mutate @devs DEV-11 Delete static IP of a blocked and limited device"
+  ],
+  "proven": {}
+ },
+ "DEV-12": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "Wake sends one magic packet on the LAN": {
+    "Gateway": "2026-12-30 0.1.0"
+   },
+   "without the package: a clear hint": {
+    "Gateway": "2026-12-30 0.1.0"
+   }
+  }
+ },
+ "DEV-13": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {
+   "Save is off for an unchanged name": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "no Delete static IP without one": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "typed text stays while the panel saves": {
+    "Gateway": "2026-12-29 0.1.0"
+   }
+  }
+ },
+ "DMZ-02": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {}
+ },
+ "DNS-01": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "DNS-03": {
+  "day": "2026-12-29",
+  "failed": [
+   "desktop: @mutate @netmore DNS-03 A public name with a private address: blocked by rebind protection, and Flux says so or offers an exception"
+  ],
+  "proven": {}
+ },
+ "DNS-05": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "DV-ADP": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "DV2": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "DV3": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "DV4": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "DV5": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "F1": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "F2": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "F3b": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "F4": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "F5": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "FB1": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "FB2a": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "FB2b": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "FB2c": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "FWD-03": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {}
+ },
+ "FWD-04": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {}
+ },
+ "FZ1": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "FZ1m": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "GUEST-01": {
+  "day": "2026-12-30",
+  "failed": [
+   "desktop: @mutate @giso GUEST-01 Guests reach the internet and nothing else: no other guest, no LAN, not the router"
+  ],
+  "proven": {}
+ },
+ "GUEST-02": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "GUEST-05": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "GUEST-06": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "HIST-01": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "HIST-02": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "HIST-03": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "HIST-04": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "IF1": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "IF1-ADP": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "IOT-06": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "L1": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "L2": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "L3": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "L4": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "L4-RB": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "LAN-05": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "LAN-07": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {}
+ },
+ "LAN-LOCK-ADP": {
+  "day": "2026-12-29",
+  "failed": [
+   "desktop: @adplan LAN-LOCK-ADP Adopted AP IP & DHCP: DHCP off + Managed by Gateway like R2's config; leases = R2's own",
+   "mobile: @adplan LAN-LOCK-ADP Adopted AP IP & DHCP: DHCP off + Managed by Gateway like R2's config; leases = R2's own"
+  ],
+  "proven": {}
+ },
+ "LD1": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "LD2": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "LD3": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "LOGIN-01": {
+  "day": "2026-12-29",
+  "failed": [
+   "desktop: @mutate @login LOGIN-01 Right password: opens the page asked for, 5 min session, no password in the log"
+  ],
+  "proven": {
+   "opens the page named in the address": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "session ends after 30 minutes without use": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "the password is not in the system log": {
+    "Gateway": "2026-12-29 0.1.0"
+   }
+  }
+ },
+ "LOGIN-02": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {
+   "clear message each time": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "no session is made": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "no typed password in the system log": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "the right password works after the wait": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "waits 1, 2, 4, 8, 16 s": {
+    "Gateway": "2026-12-29 0.1.0"
+   }
+  }
+ },
+ "LOGIN-03": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {
+   "Config Health warns that there is no password": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "a banner at the top of Overview that cannot be closed": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "a notification in the bell": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "banner and notification go by themselves once a password is set over SSH": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "signs in with an empty password": {
+    "Gateway": "2026-12-29 0.1.0"
+   }
+  }
+ },
+ "LOGIN-04": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {
+   "nothing is written without a session": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "sign-in window over the page": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "typed value is still there after signing in": {
+    "Gateway": "2026-12-29 0.1.0"
+   }
+  }
+ },
+ "LOGIN-05": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {
+   "marked Read-only": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "no page has a write button that works": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "router refuses uci, file, service and alert writes": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "secrets cannot be read": {
+    "Gateway": "2026-12-29 0.1.0"
+   }
+  }
+ },
+ "LOGIN-06": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {
+   "no sign-in form in a foreign frame": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "notice with a link instead": {
+    "Gateway": "2026-12-29 0.1.0"
+   }
+  }
+ },
+ "LOGIN-07": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {
+   "LuCI page opens without signing in": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "LuCI session still exists on the router": {
+    "Gateway": "2026-12-29 0.1.0"
+   }
+  }
+ },
+ "LOGIN-08": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {
+   "saving something else does not write the old name back": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "second browser shows the new name after reading again": {
+    "Gateway": "2026-12-29 0.1.0"
+   }
+  }
+ },
+ "LOGIN-09": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {
+   "new rpcd process, sign-in window": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "no error storm while it waits": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "works again after signing in": {
+    "Gateway": "2026-12-29 0.1.0"
+   }
+  }
+ },
+ "LOGIN-10": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {
+   "Flux accepts it": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "LuCI accepts it": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "the router itself accepts it": {
+    "Gateway": "2026-12-29 0.1.0"
+   }
+  }
+ },
+ "LOGIN-11": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {
+   "Back shows no router page": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "no session id left in the browser": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "session is gone from the router": {
+    "Gateway": "2026-12-29 0.1.0"
+   }
+  }
+ },
+ "LOGIN-12": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {
+   "http warns or moves to https": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "https shows no such warning": {
+    "Gateway": "2026-12-29 0.1.0"
+   }
+  }
+ },
+ "LOGIN-13": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {
+   "Set password opens the access point's page": {
+    "Adopted AP": "2026-12-29 0.1.0",
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "a notification in the bell names the access point": {
+    "Adopted AP": "2026-12-29 0.1.0",
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "nothing is written": {
+    "Adopted AP": "2026-12-29 0.1.0",
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "the finding is on the access point's card": {
+    "Adopted AP": "2026-12-29 0.1.0",
+    "Gateway": "2026-12-29 0.1.0"
+   }
+  }
+ },
+ "LS1": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "MESH-09": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "MESH-LOCK-ADP": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "N1": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "N2": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "N3": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "N3-MTU": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "N3-RB": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "N3b": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "N4": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "ND1": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "ND1-ADP": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "NL1": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "NL2": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "NL3": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "O1a": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "O1b": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "OV-01": {
+  "day": "2026-12-29",
+  "failed": [
+   "desktop: @mutate @ov OV-01 Status cards show the router's own values and open their pages"
+  ],
+  "proven": {
+   "Devices: the parts add up, every Wi-Fi client is listed, nobody twice": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "Internet: state, address and gateway as netifd says": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "Speed: the live rate matches the kernel counters": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "Wi-Fi: radios on air and network name": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "each card opens its page": {
+    "Gateway": "2026-12-29 0.1.0"
+   }
+  }
+ },
+ "OV-02": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {
+   "Offline within 10 s": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "Online again without a reload": {
+    "Gateway": "2026-12-29 0.1.0"
+   }
+  }
+ },
+ "OV-03": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {
+   "number of ports with a link, and their speeds, as in the kernel": {
+    "Gateway": "2026-12-29 0.1.0"
+   }
+  }
+ },
+ "OV-05": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {
+   "no client twice": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "the access point with its own number of clients": {
+    "Gateway": "2026-12-29 0.1.0"
+   }
+  }
+ },
+ "OV-08": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {
+   "and back": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "asks to sign in where needed": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "the ports of the access point as its own kernel says": {
+    "Gateway": "2026-12-29 0.1.0"
+   }
+  }
+ },
+ "OV-10": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {
+   "150 devices: listed, search under 2 s, no slow answers": {
+    "Gateway": "2026-12-29 0.1.0"
+   }
+  }
+ },
+ "OV-11": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {
+   "a row opens the device panel": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "finds by name, IP and MAC": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "says when nothing matches": {
+    "Gateway": "2026-12-29 0.1.0"
+   }
+  }
+ },
+ "P1": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "PAR-01": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "PAR-05": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "PAR-08": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "PAR-10": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "PAR-11": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "PAR-12": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "PAR-13": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "PAR-14": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "PAR-15": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "PC2": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "PC3": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "PK0": {
+  "day": "2026-12-29",
+  "failed": [
+   "desktop: @pk0 PK0 An access point with an older Flux is shown as Not paired",
+   "mobile: @pk0 PK0 An access point with an older Flux is shown as Not paired"
+  ],
+  "proven": {}
+ },
+ "PR-LINK": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "PS1": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "ROUTE-01": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "ROUTE-02": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {}
+ },
+ "ROUTE-03": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "RT1": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "S2": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "S2-P": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "S2-R": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "SHELL-01": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {
+   "green when shown, red when hidden": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "nothing is written": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "nothing private is readable on any page": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "stays hidden after a reload": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "the router name is hidden": {
+    "Gateway": "2026-12-29 0.1.0"
+   }
+  }
+ },
+ "SHELL-02": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {
+   "toasts show nothing private": {
+    "Gateway": "2026-12-29 0.1.0"
+   }
+  }
+ },
+ "SHELL-05": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {
+   "Software opens Software": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "gone after the fix": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "the finding is in the list and the badge counts it": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "the row opens Config Health": {
+    "Gateway": "2026-12-29 0.1.0"
+   }
+  }
+ },
+ "SHELL-14": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {
+   "router without internet: every page still loads": {
+    "Gateway": "2026-12-29 0.1.0"
+   }
+  }
+ },
+ "SHELL-18": {
+  "day": "2026-12-29",
+  "failed": [
+   "desktop: @mutate @shellmore SHELL-18 A hostile device name in the exported list is plain text"
+  ],
+  "proven": {}
+ },
+ "SHELL-19": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {
+   "Apply changes the router": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "Discard leaves nothing staged and changes nothing": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "a password is not readable": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "the bar and the review list what is staged, in plain words": {
+    "Gateway": "2026-12-29 0.1.0"
+   }
+  }
+ },
+ "SHELL-20": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {
+   "Ping Test and Open Mesh Wi-Fi open from the search": {
+    "Gateway": "2026-12-29 0.1.0"
+   }
+  }
+ },
+ "SHELL-21": {
+  "day": "2026-12-29",
+  "failed": [
+   "desktop: @shellmore SHELL-21 Help, Where to verify in LuCI and Back to top on every page",
+   "mobile: @shellmore SHELL-21 Help, Where to verify in LuCI and Back to top on every page"
+  ],
+  "proven": {}
+ },
+ "SL1": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "SU1": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "SU2": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "SU3": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "SW-03": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "SW-04": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "SW-05": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "SW-06": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "SW4": {
+  "day": "2026-12-29",
+  "failed": [
+   "desktop: @mutate @sw @sw4 SW4 Install curl → apk has it; Remove → gone, /etc/apk/world byte-exact"
+  ],
+  "proven": {}
+ },
+ "SW5": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "SW6": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "TM1": {
+  "day": "2026-12-29",
+  "failed": [
+   "desktop: @tm1 TM1 Live Monitor: lo and phy1-ap0 rates = kernel byte counters under real traffic",
+   "mobile: @tm1 TM1 Live Monitor: lo and phy1-ap0 rates = kernel byte counters under real traffic"
+  ],
+  "proven": {}
+ },
+ "UH2": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "VPN-03": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "VPN3": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "W-LOCK-ADP": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "W-RADIO-ADP": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "W1": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "W10": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "W11": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "W12": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "W13": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "W13a": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "W14": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "W14-AIR": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "W16": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "W2": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "W3": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "W3b": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "W4": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "W5": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "W6": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "W7": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "W7-DEL": {
+  "day": "2026-12-29",
+  "failed": [
+   "desktop: @mutate @s0w W7-DEL Delete guest network (with IP range): no guest left anywhere; network/dhcp/firewall as before"
+  ],
+  "proven": {}
+ },
+ "W7-RB": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "W8": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "W9": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "W9b": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "WAN-ADP": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {}
+ },
+ "WIFI-04": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "adding the name on the other band with another password: warned": {
+    "Gateway": "2026-12-30 0.1.0"
+   },
+   "changing the password on one band only: warned before Apply": {
+    "Gateway": "2026-12-30 0.1.0"
+   }
+  }
+ },
+ "WIFI-05": {
+  "day": "2026-12-29",
+  "failed": [
+   "desktop: @mutate @wdfs WIFI-05 Channel 100 with 80 MHz: the countdown waits for the radar check, nothing is rolled back"
+  ],
+  "proven": {
+   "a country without radar rules: 5 GHz runs, or the change is rolled back": {
+    "Gateway": "2026-12-29 0.1.0"
+   }
+  }
+ },
+ "WIFI-06": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {
+   "the access point leaves the channel and is on air again": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "the page shows the running channel, not only the set one": {
+    "Gateway": "2026-12-29 0.1.0"
+   }
+  }
+ },
+ "WIFI-07": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "a set channel that the new country forbids is named before Apply": {
+    "Gateway": "2026-12-30 0.1.0"
+   },
+   "after the change of country the forbidden channel is not offered": {
+    "Gateway": "2026-12-30 0.1.0"
+   },
+   "only the channels of the country are offered": {
+    "Gateway": "2026-12-30 0.1.0"
+   }
+  }
+ },
+ "WIFI-08": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "2.4 GHz: 160 MHz is not offered": {
+    "Gateway": "2026-12-30 0.1.0"
+   },
+   "5 GHz: offered when the radio can, the page shows the width that runs": {
+    "Gateway": "2026-12-30 0.1.0"
+   }
+  }
+ },
+ "WIFI-11": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {
+   "back after the rollback: nothing of the undone change is left staged": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "not rejoined: the router puts the old name back": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "page reloaded before Keep: undone, and nothing is left staged": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "rejoined with the new name in time: Keep works": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "warned before Apply that connected devices must join again": {
+    "Gateway": "2026-12-29 0.1.0"
+   }
+  }
+ },
+ "WIFI-12": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {
+   "nobody can press Keep: the Wi-Fi comes back within the window": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "warned before the radio goes off": {
+    "Gateway": "2026-12-29 0.1.0"
+   }
+  }
+ },
+ "WIFI-13": {
+  "day": "2026-12-29",
+  "failed": [
+   "desktop: @mutate @wpath WIFI-13 A change while the access point is away: shown as out of sync, then synced by itself"
+  ],
+  "proven": {}
+ },
+ "WIFI-15": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "a connected device is not on the allow list: warned before Apply": {
+    "Gateway": "2026-12-30 0.1.0"
+   },
+   "a listed device keeps working": {
+    "Gateway": "2026-12-30 0.1.0"
+   }
+  }
+ },
+ "WIFI-16": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "one more than the driver allows: refused with the number, the others stay on air": {
+    "Gateway": "2026-12-30 0.1.0"
+   }
+  }
+ },
+ "WIFI-19": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "one network per radio, the band stays off as chosen": {
+    "Gateway": "2026-12-30 0.1.0"
+   },
+   "the page says which band is off": {
+    "Gateway": "2026-12-30 0.1.0"
+   }
+  }
+ },
+ "WIFI-20": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "the page names the running channel and the reason": {
+    "Gateway": "2026-12-30 0.1.0"
+   },
+   "the uplink keeps its channel, the access point follows, internet comes back": {
+    "Gateway": "2026-12-30 0.1.0"
+   }
+  }
+ },
+ "WIFI-22": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {
+   "5 GHz with a Wi-Fi uplink on the radio: on the air again, uplink online": {
+    "Gateway": "2026-12-29 0.1.0"
+   }
+  }
+ },
+ "WIFI-23": {
+  "day": "2026-12-29",
+  "failed": [],
+  "proven": {
+   "Auto removes the setting": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "created with a power per band: saved and really transmitted on each band": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "edited: the new power replaces the old one, the other band keeps its own": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "not kept: power and country are as before": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "one country on every band, and the networks stay on the air": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "the band tab and the unified form show the same value, whichever changed it": {
+    "Gateway": "2026-12-29 0.1.0"
+   },
+   "the power of every band in one line, entries in dBm only": {
+    "Gateway": "2026-12-29 0.1.0"
+   }
+  }
+ },
+ "WL-ALLFIRST": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "Unified Wi-Fi is the first tab and selected": {
+    "Gateway": "2026-12-30 0.1.0"
+   },
+   "one tab per radio follows": {
+    "Gateway": "2026-12-30 0.1.0"
+   },
+   "opening the page writes nothing": {
+    "Gateway": "2026-12-30 0.1.0"
+   }
+  }
+ }
+}

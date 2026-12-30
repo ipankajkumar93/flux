@@ -257,6 +257,8 @@ export function resolveClients(input: {
   scope: TopologyScope;
   /** Also list Wi-Fi stations associated here that have no address yet (Devices only; pickers need an IP). */
   includeUnaddressedWifi?: boolean;
+  /** Names the owner saved on this router, by MAC: they win over what a device calls itself (HW-97). */
+  savedNames?: ReadonlyMap<string, string>;
 }): Client[] {
   const { hints, leases, assoc, wifiOk, arp, arpOk = false, kernelClients, localDomain = 'lan', scope } = input;
   const keepNoIp = input.includeUnaddressedWifi === true;
@@ -401,7 +403,7 @@ export function resolveClients(input: {
     if (!confirmedLocal && ip && isUpstreamIp(ip)) continue;
 
     const a = assoc[c.mac];
-    const name = c.name || ip || c.mac;
+    const name = input.savedNames?.get(c.mac) || c.name || ip || c.mac;
     const band: Band = a ? a.band : wifiOk ? 'wired' : '?';
     const signal = a ? a.signal : band === 'wired' ? 4 : 0;
     out.push({

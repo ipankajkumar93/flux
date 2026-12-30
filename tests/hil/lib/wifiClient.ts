@@ -17,25 +17,29 @@ export interface WifiProbe {
 }
 
 const IFACE = 'hilsta';
-const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+/** Its presence ends a held client early (releaseProbe). */
+const STOP = '/tmp/hilsta.stop';
+export const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 /**
  * @param probeIp  router used as the client
  * @param phy      its radio (phy0 = 2.4 GHz, phy1 = 5 GHz on the lab boards)
- * @param key      null = open network; 'sae' / 'psk' choose the key management offered to the AP
+ * @param key      null = open network ('owe' = Enhanced Open); 'sae' / 'psk' choose the key management offered to the AP
  * @param pinBssid join only this AP (lower-case MAC), when the same SSID runs on several routers
  * @param mac      fixed client MAC (locally administered), e.g. to test a MAC filter; default random
  * @param reach    with dhcp: name → IPv4 to ping FROM the leased address, as a client on that network
  *                 would. No netns on the lab routers, so the lease is put on the probe interface and a
  *                 `from <lease>` policy rule (table 177) routes only that source via the AP's gateway;
  *                 the probe router's own traffic is untouched. Removed afterwards.
+ *                 A name that starts with `dns` asks that address for a name (only the network's own router
+ *                 address), `web` opens its HTTPS page.
  */
 export function probeWifi(
   probeIp: string,
   phy: string,
   ssid: string,
   key: string | null,
-  keyMgmt: 'psk' | 'sae' = 'psk',
+  keyMgmt: 'psk' | 'sae' | 'owe' = 'psk',
   dhcp = false,
   pinBssid = '',
   mac = '',
@@ -55,9 +59,10 @@ export function probeWifiHeld(
   ssid: string,
   key: string | null,
   holdSec: number,
-  mac = ''
+  mac = '',
+  pinBssid = ''
 ): Promise<WifiProbe> {
-  const { script, parse } = buildProbe(phy, ssid, key, 'psk', true, '', mac, {}, holdSec);
+  const { script, parse } = buildProbe(phy, ssid, key, 'psk', true, pinBssid, mac, {}, holdSec);
   return new Promise((resolve, reject) => {
     execFile(
       'ssh',
@@ -72,7 +77,7 @@ function buildProbe(
   phy: string,
   ssid: string,
   key: string | null,
-  keyMgmt: 'psk' | 'sae' = 'psk',
+  keyMgmt: 'psk' | 'sae' | 'owe' = 'psk',
   dhcp = false,
   pinBssid = '',
   mac = '',
@@ -83,20 +88,33 @@ function buildProbe(
     if (!/^\w+$/.test(n) || !/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) throw new Error(`bad reach target ${n}=${ip}`);
   }
   const reachCmds = Object.entries(reach)
-    .map(([n, ip]) => `ping -c 2 -W 2 -I "$L" ${ip} >/dev/null 2>&1 && echo "REACH:${n}:ok" || echo "REACH:${n}:fail"`)
+    .map(([n, ip]) => {
+      // Bound to the lease, or the probe router would ask over its own LAN. `dns` cannot be bound: only for an address
+      // of the leased subnet, which is connected on the probe interface.
+      const cmd = n.startsWith('dns')
+        ? `nslookup openwrt.org ${ip}`
+        : n.startsWith('web')
+          ? `curl -sk -m 5 --interface "$L" -o /dev/null https://${ip}/`
+          : `ping -c 2 -W 2 -I "$L" ${ip}`;
+      return `${cmd} >/dev/null 2>&1 && echo "REACH:${n}:ok" || echo "REACH:${n}:fail"`;
+    })
     .join('\n');
   const pin = pinBssid.toLowerCase();
-  if (mac && !/^02(:[0-9a-f]{2}){5}$/.test(mac)) throw new Error(`bad client MAC ${mac}`);
+  if (mac && !/^0[26ae](:[0-9a-f]{2}){5}$/.test(mac)) throw new Error(`bad client MAC ${mac}`);
   if (pin && !/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(pin)) throw new Error(`bad BSSID ${pinBssid}`);
   const net =
     key === null
-      ? 'key_mgmt=NONE'
+      ? keyMgmt === 'owe'
+        ? 'key_mgmt=OWE\n  ieee80211w=2'
+        : 'key_mgmt=NONE'
       : keyMgmt === 'sae'
         ? `key_mgmt=SAE\n  sae_password=${JSON.stringify(key)}\n  ieee80211w=2`
         : `key_mgmt=WPA-PSK\n  psk=${JSON.stringify(key)}\n  ieee80211w=1`;
   const conf = `ctrl_interface=/var/run/hilsta\nnetwork={\n  ssid=${JSON.stringify(ssid)}\n  scan_ssid=1\n${pin ? `  bssid=${pin}\n` : ''}  ${net}\n}\n`;
+  // An old stop request goes first of all: one made while the client is still joining must count.
   const script = `
 set +e
+rm -f ${STOP}
 iw dev ${IFACE} del 2>/dev/null; kill $(cat /var/run/hilsta.pid 2>/dev/null) 2>/dev/null
 iw phy ${phy} interface add ${IFACE} type managed || { echo "ERR add"; exit 0; }
 # Own locally administered MAC: the radio's MAC may already be used by another vif (e.g. a STA uplink).
@@ -134,10 +152,11 @@ fi`
     : ''
 }
 echo "LINK:$(iw dev ${IFACE} link 2>/dev/null | tr '\\n' ' ')"
-${holdSec > 0 ? `sleep ${Math.trunc(holdSec)}` : ''}
+${holdSec > 0 ? `i=0; while [ $i -lt ${Math.trunc(holdSec)} ] && [ ! -e ${STOP} ]; do sleep 1; i=$((i+1)); done; rm -f ${STOP}` : ''}
 kill $(cat /var/run/hilsta.pid 2>/dev/null) 2>/dev/null; sleep 1
 iw dev ${IFACE} del 2>/dev/null; rm -f /tmp/hilsta.conf /var/run/hilsta.pid; rm -rf /var/run/hilsta
 while ip rule del prio 177 2>/dev/null; do :; done; ip route flush table 177 2>/dev/null
+true # iproute2 (not busybox) exits 2 when table 177 never existed
 `;
   const parse = (out: string): WifiProbe => {
     const scan = /SCAN:(\S*)\s?(\S*)/.exec(out);
@@ -154,6 +173,11 @@ while ip rule del prio 177 2>/dev/null; do :; done; ip route flush table 177 2>/
     };
   };
   return { script, parse };
+}
+
+/** Lets a held client (probeWifiHeld) leave now instead of at the end of its time. */
+export function releaseProbe(probeIp: string): void {
+  trySh(probeIp, `touch ${STOP}`);
 }
 
 /** Removes a leftover probe interface (after an aborted run). */

@@ -2,6 +2,17 @@
 import { defaultUbusClient, firewallApply, type UbusClient } from './ubus';
 import { getUciConfig, getUciSection, noUci, optStr, type UciSection } from './schemas';
 import { resolveWanSection } from './wan';
+import { deviceAddressProblem } from './addressRules';
+import {
+  forwardsBehindDmz,
+  isDmz,
+  isKeep,
+  keepChanges,
+  orderWithDmzLast,
+  portsLost,
+  routerPorts,
+  type RouterPort
+} from './dmzRules';
 
 const truthy = (v: unknown) => v === '1' || v === 1 || v === true;
 function toArr(v: unknown): string[] {
@@ -144,6 +155,44 @@ export async function stageWanZone(iface: string, member: boolean, client: UbusC
 // ---- DMZ -------------------------------------------------------------------
 export interface DmzState { enabled: boolean; host: string; redirectId: string | null; }
 
+/**
+ * Stages the DMZ as the last forward, behind the ports the router itself has open: both keep working. Call it after
+ * every staged change of a forward or of a rule that opens a port.
+ */
+export async function stageDmzLast(client: UbusClient): Promise<void> {
+  const [values, wanZone] = await Promise.all([getUciConfig('firewall', client), resolveWanZoneName(client)]);
+  const { drop, write } = keepChanges(values, wanZone);
+  for (const id of drop) await client.uciDelete('firewall', id);
+  for (const w of write) {
+    if (w.isNew) await client.uciAdd('firewall', 'redirect', w.id, w.values);
+    else await client.uciSet('firewall', w.id, w.values);
+  }
+  const order = orderWithDmzLast(await getUciConfig('firewall', client));
+  if (order) await client.uciOrder('firewall', order);
+}
+
+export interface ForwardContext {
+  /** Active forwards that never work, because the DMZ stands before them. */
+  dead: string[];
+  /** Ports the router itself opens to the internet: a forward takes them over. */
+  routerPorts: RouterPort[];
+  /** Of these, the ones the DMZ takes now. */
+  lost: RouterPort[];
+}
+export async function loadForwardContext(client: UbusClient = defaultUbusClient): Promise<ForwardContext> {
+  const [values, wanZone] = await Promise.all([getUciConfig('firewall', client), resolveWanZoneName(client)]);
+  return {
+    dead: forwardsBehindDmz(values),
+    routerPorts: routerPorts(values, wanZone),
+    lost: portsLost(values, wanZone)
+  };
+}
+/** Puts forwards and the router's own ports before the DMZ (made in LuCI or by an older Flux). */
+export async function repairForwardOrder(client: UbusClient = defaultUbusClient): Promise<void> {
+  await stageDmzLast(client);
+  await firewallApply(true, 90, client);
+}
+
 export async function loadDmz(client: UbusClient = defaultUbusClient): Promise<DmzState> {
   const values = await getUciConfig('firewall', client);
   for (const [id, s] of Object.entries(values)) {
@@ -154,7 +203,10 @@ export async function loadDmz(client: UbusClient = defaultUbusClient): Promise<D
   return { enabled: false, host: '', redirectId: null };
 }
 
+/** Refuses a host that is no device at home: the router, an access point, an outside address (HW-67). */
 export async function setDmz(host: string, client: UbusClient = defaultUbusClient): Promise<void> {
+  const bad = await deviceAddressProblem(host.trim(), '', client);
+  if (bad) throw new Error(bad);
   const [cur, fwRes, wanIface] = await Promise.all([
     loadDmz(client),
     getUciConfig('firewall', client).catch(noUci),
@@ -164,12 +216,13 @@ export async function setDmz(host: string, client: UbusClient = defaultUbusClien
   const srcZone = pickZoneForNetwork(fwValues, [wanIface, 'wan', 'wwan'], 'wan');
   const destZone = pickZoneForNetwork(fwValues, ['lan'], 'lan');
   if (cur.redirectId) {
-    await client.uciSet('firewall', cur.redirectId, { dest_ip: host, enabled: '1' });
+    await client.uciSet('firewall', cur.redirectId, { dest_ip: host.trim(), enabled: '1' });
   } else {
     await client.uciAdd('firewall', 'redirect', 'dmz', {
-      name: 'DMZ', src: srcZone, dest: destZone, proto: 'all', target: 'DNAT', dest_ip: host
+      name: 'DMZ', src: srcZone, dest: destZone, proto: 'all', target: 'DNAT', dest_ip: host.trim()
     });
   }
+  await stageDmzLast(client);
   await firewallApply(true, 120, client);
 }
 
@@ -177,6 +230,7 @@ export async function clearDmz(client: UbusClient = defaultUbusClient): Promise<
   const cur = await loadDmz(client);
   if (cur.redirectId) {
     await client.uciDelete('firewall', cur.redirectId);
+    await stageDmzLast(client);
     await firewallApply(false, 120, client);
   }
 }
@@ -203,9 +257,6 @@ function protoCanon(v: unknown, fallback = 'tcp'): string {
 function protoVal(p: string): string | string[] {
   return p === 'tcp udp' ? ['tcp', 'udp'] : p;
 }
-function isDmzLike(s: UciSection, id: string): boolean {
-  return s.name === 'DMZ' || s.name === 'dmz' || id === 'dmz' || (String(s.proto) === 'all' && !s.src_dport);
-}
 
 export async function loadPortForwards(client: UbusClient = defaultUbusClient): Promise<PortFwd[]> {
   const values = await getUciConfig('firewall', client);
@@ -213,7 +264,7 @@ export async function loadPortForwards(client: UbusClient = defaultUbusClient): 
   for (const [id, s] of Object.entries(values)) {
     if (s['.type'] !== 'redirect') continue;
     if (String(s.target ?? 'DNAT').toUpperCase() !== 'DNAT') continue;
-    if (isDmzLike(s, id) || !s.src_dport) continue;
+    if (isDmz(id, s) || isKeep(id) || !s.src_dport) continue;
     out.push({
       id,
       name: optStr(s.name),
@@ -234,6 +285,8 @@ export async function addPortForward(
   client: UbusClient = defaultUbusClient,
   rollback = false
 ): Promise<void> {
+  const bad = await deviceAddressProblem(p.destIp.trim(), '', client);
+  if (bad) throw new Error(bad);
   const [fwRes, wanIface] = await Promise.all([
     getUciConfig('firewall', client).catch(noUci),
     resolveWanSection(client).catch(() => 'wan')
@@ -254,6 +307,7 @@ export async function addPortForward(
   };
   if (p.srcIp.trim()) vals.src_ip = p.srcIp.trim();
   await client.uciAdd('firewall', 'redirect', undefined, vals);
+  await stageDmzLast(client);
   await firewallApply(rollback, rollback ? 90 : 120, client);
 }
 
@@ -262,6 +316,10 @@ export async function savePortForward(
   client: UbusClient = defaultUbusClient,
   rollback = false
 ): Promise<void> {
+  // An address that was fine when the forward was made may stay: only a new one is checked.
+  const stored = await getUciSection('firewall', p.id, client).catch(() => null);
+  const bad = optStr(stored?.dest_ip) === p.destIp ? '' : await deviceAddressProblem(p.destIp.trim(), '', client);
+  if (bad) throw new Error(bad);
   const vals: Record<string, unknown> = {
     name: p.name,
     proto: protoVal(p.proto),
@@ -274,6 +332,7 @@ export async function savePortForward(
   if (p.srcIp.trim()) vals.src_ip = p.srcIp.trim();
   await client.uciSet('firewall', p.id, vals);
   if (!p.srcIp.trim()) await client.uciDelete('firewall', p.id, 'src_ip').catch(() => {});
+  await stageDmzLast(client);
   await firewallApply(rollback, rollback ? 90 : 120, client);
 }
 
@@ -373,6 +432,7 @@ export function assessFirewallRuleRisk(r: Omit<FwRule, 'id'>): string[] {
 
 export async function addRule(r: Omit<FwRule, 'id'>, client: UbusClient = defaultUbusClient): Promise<void> {
   await client.uciAdd('firewall', 'rule', undefined, ruleValues(r));
+  await stageDmzLast(client);
   await firewallApply(true, 120, client);
 }
 
@@ -387,11 +447,13 @@ export async function saveRule(r: FwRule, client: UbusClient = defaultUbusClient
   await client.uciSet('firewall', r.id, values);
   // Absent options are no-ops (ignoreMissing); any other failure stops the save.
   for (const option of cleared) await client.uciDelete('firewall', r.id, option);
+  await stageDmzLast(client);
   await firewallApply(true, 120, client);
 }
 
 export async function deleteRule(id: string, client: UbusClient = defaultUbusClient): Promise<void> {
   await client.uciDelete('firewall', id);
+  await stageDmzLast(client);
   await firewallApply(true, 120, client);
 }
 

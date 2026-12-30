@@ -218,6 +218,10 @@
       overflow: hidden;
       clip: rect(0 0 0 0);
     }
+    /* An unseen button must not take the focus: it scrolls the page out of place. */
+    .devtable thead :global(.help) {
+      display: none;
+    }
     .devtable tbody {
       display: grid;
       gap: 10px;

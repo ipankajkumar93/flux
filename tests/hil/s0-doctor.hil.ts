@@ -9,11 +9,15 @@ import { test, expect, type Page } from '@playwright/test';
 import { GW, sh, trySh, uciChanges, waitFor, configSnapshot, changedConfigs } from './lib/router';
 import { signIn, openRoute } from './lib/ui';
 import { DUT, COLUMN, ON_AP, rowId, expectColumn, uplinkOf } from './lib/dut';
-
-test.skip(COLUMN === 'adopted', 'Adopted AP: ND1-ADP (s2-adopted-lan)');
+import { proof } from './lib/proof';
 
 const main = (page: Page) => page.locator('.main');
-const st = () => JSON.parse(sh(GW, 'ubus call network.interface.wwan status')) as { up: boolean; 'ipv4-address'?: { address: string }[]; route?: { target: string; nexthop: string }[] };
+const st = () =>
+  JSON.parse(sh(GW, 'ubus call network.interface.wwan status')) as {
+    up: boolean;
+    'ipv4-address'?: { address: string }[];
+    route?: { target: string; nexthop: string }[];
+  };
 const online = () => /[1-9] packets received/.test(trySh(GW, 'ping -c2 -W3 1.1.1.1', 20_000) ?? '');
 async function rerun(page: Page) {
   const b = main(page).getByRole('button', { name: 'Re-run', exact: true });
@@ -26,13 +30,19 @@ const finding = (page: Page, text: string | RegExp) => main(page).locator('.doc-
 test.beforeAll(expectColumn);
 test.afterAll(() => {
   if (ON_AP) return; // ND1-MON stops nothing on R2
-  if (!st().up) { console.log('ND1 afterAll: ifup wwan'); sh(GW, 'ifup wwan'); }
+  if (!st().up) {
+    console.log('ND1 afterAll: ifup wwan');
+    sh(GW, 'ifup wwan');
+  }
 });
 
-test(`@mutate @nd1 ${rowId('ND1')} Network Doctor Re-run: double NAT, a logged error, and WAN down/up match the router`, async ({ page }) => {
+test(`@mutate @nd1 ${rowId('ND1')} Network Doctor Re-run: double NAT, a logged error, and WAN down/up match the router`, async ({
+  page
+}) => {
   test.setTimeout(400_000);
   test.skip(ON_AP, 'Gateway row (stops the uplink): on an AP column ND1-MON below');
   expect(uciChanges(GW), 'start clean').toBe('');
+  const cfg0 = configSnapshot(GW);
   const s = st();
   const ip = s['ipv4-address']?.[0]?.address ?? '';
   const gw = s.route?.find((r) => r.target === '0.0.0.0')?.nexthop ?? '';
@@ -47,23 +57,35 @@ test(`@mutate @nd1 ${rowId('ND1')} Network Doctor Re-run: double NAT, a logged e
 
   const mark = `hilnd${Date.now()}`;
   sh(GW, `logger -t hil -p daemon.err "${mark} injected error"`);
+  await page.waitForTimeout(3000);
+  await expect(main(page), 'not before Re-run').not.toContainText(mark);
+  proof('ND1', 'Re-run reads the router again');
+  proof('ND1', 'an error in the log is quoted');
   await rerun(page);
-  await expect(finding(page, /error-level events? in the recent system log/), 'logged error reported').toContainText(mark);
+  await expect(finding(page, /error-level events? in the recent system log/), 'logged error reported').toContainText(
+    mark
+  );
 
   sh(GW, 'ubus call network.interface.wwan down');
   expect(await waitFor(() => !st().up, 20_000)).toBe(true);
   await rerun(page);
   await expect(finding(page, 'Internet connection (WAN) is down.')).toBeVisible();
   await expect(finding(page, 'Internet connection (WAN) is down.')).toContainText('Critical');
+  proof('ND1', 'the internet line stopped: critical');
   sh(GW, 'ubus call network.interface.wwan up');
   expect(await waitFor(() => st().up, 60_000), 'wwan up again').toBe(true);
   expect(await waitFor(() => online(), 30_000), 'online again').toBe(true);
   await rerun(page);
-  await expect(finding(page, 'Internet connection is up.')).toBeVisible();
+  await expect(finding(page, 'Internet connection is up.'), 'healthy again').toContainText('Healthy');
+  proof('ND1', 'started: healthy');
   expect(uciChanges(GW), 'read-only').toBe('');
+  expect(changedConfigs(cfg0, configSnapshot(GW)), '/etc/config unchanged').toEqual([]);
+  proof('ND1', 'nothing is written');
 });
 
-test(`@nd1 ${rowId('ND1')} AP Network Doctor Re-run: internet through the LAN from R1, no double NAT, a logged error shows; read-only`, async ({ page }) => {
+test(`@mutate @nd1 ${rowId('ND1')} AP Network Doctor Re-run: internet through the LAN from R1, no double NAT, a logged error shows; read-only`, async ({
+  page
+}) => {
   test.setTimeout(240_000);
   test.skip(!ON_AP, 'AP columns only (the Gateway column runs ND1 above)');
   expect(uciChanges(DUT), 'start clean').toBe('');
@@ -75,12 +97,50 @@ test(`@nd1 ${rowId('ND1')} AP Network Doctor Re-run: internet through the LAN fr
   await rerun(page);
   await expect(finding(page, `Internet comes through the LAN from ${GW} (access point).`)).toBeVisible();
   await expect(finding(page, 'This router is behind another router (double NAT).'), 'an AP does no NAT').toHaveCount(0);
-  await expect(finding(page, 'Internet connection (WAN) is down.'), 'the turned-off WAN port is not reported as an outage').toHaveCount(0);
+  await expect(
+    finding(page, 'Internet connection (WAN) is down.'),
+    'the turned-off WAN port is not reported as an outage'
+  ).toHaveCount(0);
+  if (COLUMN === 'adopted') {
+    proof('ND1-ADP', 'internet through the main router: said so');
+    proof('ND1-ADP', 'no word of another router in front');
+  }
   const mark = `hilnd${Date.now()}`;
   sh(DUT, `logger -t hil -p daemon.err "${mark} injected error"`);
+  await page.waitForTimeout(3000);
+  await expect(main(page), 'not before Re-run').not.toContainText(mark);
   await rerun(page);
-  await expect(finding(page, /error-level events? in the recent system log/), 'logged error reported').toContainText(mark);
-  console.log(`${rowId('ND1')} findings: ${(await main(page).locator('.doc-row').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').slice(0, 90)).join(' | ')}`);
+  await expect(finding(page, /error-level events? in the recent system log/), 'logged error reported').toContainText(
+    mark
+  );
+  proof(rowId('ND1'), 'an error in the log is quoted');
+  if (COLUMN === 'monitored') {
+    proof('ND1-MON', 'Re-run reads the router again');
+    // Its line to the internet stops: nothing leaves R2 except to the LAN. The rule removes itself after three minutes.
+    sh(
+      DUT,
+      `nft add table inet hil_nd1; nft add chain inet hil_nd1 out '{ type filter hook output priority 0; }'; nft add rule inet hil_nd1 out oifname "br-lan" ip daddr != 192.168.0.0/16 drop; (sleep 180; nft delete table inet hil_nd1) >/dev/null 2>&1 </dev/null &`
+    );
+    try {
+      await rerun(page);
+      await expect(
+        main(page)
+          .locator('.doc-row')
+          .filter({ hasText: 'Critical' })
+          .filter({ hasText: /internet/i })
+      ).toBeVisible();
+      proof('ND1-MON', 'the internet line stopped: critical');
+    } finally {
+      trySh(DUT, 'nft delete table inet hil_nd1');
+    }
+    await rerun(page);
+    await expect(finding(page, `Internet comes through the LAN from ${GW} (access point).`)).toContainText('Healthy');
+    proof('ND1-MON', 'started: healthy');
+  }
+  console.log(
+    `${rowId('ND1')} findings: ${(await main(page).locator('.doc-row').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').slice(0, 90)).join(' | ')}`
+  );
   expect(uciChanges(DUT), 'read-only').toBe('');
   expect(changedConfigs(cfg0, configSnapshot(DUT)), 'R2 /etc/config unchanged').toEqual([]);
+  proof(rowId('ND1'), 'nothing is written');
 });

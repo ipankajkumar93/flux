@@ -152,7 +152,7 @@ test('HW-55b: segments and station uplinks create without the 0 flags (edits sti
     const src = readFileSync(f, 'utf8');
     assert.match(
       src,
-      /const \{ disabled: _on, \.\.\.newSta \} = (staCfg|cfg);\n\s*await uciAdd\('wireless', 'wifi-iface', [^,]+, newSta\);/,
+      /const \{ disabled: _on, \.\.\.newSta \} = (staCfg|cfg);\n\s*await (?:client\.)?uciAdd\('wireless', 'wifi-iface', [^,]+, newSta\);/,
       f
     );
   }

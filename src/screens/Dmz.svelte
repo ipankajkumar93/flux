@@ -1,11 +1,12 @@
 <script lang="ts">
   import Facts from '../components/Facts.svelte';
   import { tr } from '../lib/i18n';
-  import { pageMeta } from '../lib/stores';
+  import { pageMeta, session } from '../lib/stores';
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
   import LuciMap from '../components/LuciMap.svelte';
-  import { loadDmz, setDmz, clearDmz, type DmzState } from '../lib/firewall';
+  import { loadDmz, loadForwardContext, repairForwardOrder, setDmz, clearDmz, type DmzState } from '../lib/firewall';
+  import { routerPortLabel } from '../lib/dmzRules';
   import { getClients, type Client } from '../lib/net';
   import { isIpv4 } from '../lib/validate';
   import { failText, toast } from '../lib/toast';
@@ -16,6 +17,8 @@
   let data: DmzState = $state({ enabled: false, host: '', redirectId: null });
   let clients = $state<Client[]>([]);
   let host = $state('');
+  /** Ports of the router itself that a DMZ from LuCI or an older Flux takes. */
+  let lost = $state('');
   let hostOrig = '';
   let loading = $state(true);
   let error = $state('');
@@ -24,7 +27,9 @@
   async function load() {
     loading = true;
     try {
-      [data, clients] = await Promise.all([loadDmz(), getClients().catch(() => [])]);
+      let context;
+      [data, clients, context] = await Promise.all([loadDmz(), getClients().catch(() => []), loadForwardContext()]);
+      lost = context.lost.map(routerPortLabel).join(', ');
       host = data.host || '';
       hostOrig = host;
       error = '';
@@ -57,6 +62,17 @@
     save: enable,
     discard: () => { host = hostOrig; }
   }));
+  async function repair() {
+    busy = true;
+    try {
+      await repairForwardOrder();
+      startRollbackConfirm('DMZ', { configs: ['firewall'], onKeep: load, onRevert: load });
+    } catch (e) {
+      toast(failText('Could not change the order', e), 'error');
+    } finally {
+      busy = false;
+    }
+  }
   async function disable() {
     busy = true;
     try {
@@ -89,6 +105,17 @@
     </div>
     <div class="panel-b">
       <Notice><b>{tr('dmz.thisRemovesTheFirewallS', 'This removes the firewall\'s protection for one device.')}</b> {tr('dmz.everyPortReachesItFrom', 'Every port reaches it from the internet. Only use it for a device you intend to expose (a dedicated server), and prefer Port Forwarding for a single app.')}</Notice>
+      {#if lost}
+        <Notice>
+          <b>{tr('dmz.takesRouterPorts', 'The DMZ takes ports of the router itself: {list}.', { list: lost })}</b>
+          {tr('dmz.takesRouterPortsWhy', 'They do not answer from the internet now.')}
+          {#snippet action()}
+            {#if !$session.readOnly}
+              <button class="btn sm" type="button" disabled={busy} onclick={repair}>{tr('dmz.keepRouterPorts', 'Keep them on the router')}</button>
+            {/if}
+          {/snippet}
+        </Notice>
+      {/if}
 
       {#if data.enabled}
         <Facts class="u-mb-14">

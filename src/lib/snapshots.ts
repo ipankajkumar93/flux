@@ -1,4 +1,5 @@
 // U-TD7b: Flux configuration snapshots + browser-side WebCrypto AES-GCM download encryption.
+import { fitOtherModel } from './otherModel';
 import { tr } from './i18n';
 import { defaultUbusClient, type UbusClient } from './ubus';
 import { editCrontab, readCrontab, replaceMarkedCronLines } from './services';
@@ -139,7 +140,7 @@ export async function stageSnapshotRestore(
       })
     );
   }
-  const { plans, nonUciFiles } = await planFilesRestore(full.files, preview.changed, client);
+  const { plans, nonUciFiles } = await planFilesRestore(full.files, preview.changed, client, !preview.sameDevice);
   const stagedCount = await stagePlans(plans, client);
   return { stagedCount, changedFiles: preview.changed, nonUciFiles };
 }
@@ -157,7 +158,9 @@ export interface FilePlan {
 export async function planFilesRestore(
   files: Record<string, string>,
   paths: readonly string[],
-  client: UbusClient = defaultUbusClient
+  client: UbusClient = defaultUbusClient,
+  /** Taken on another model: its ports, radios and LEDs are left out (otherModel.ts). */
+  otherModel = false
 ): Promise<{ plans: FilePlan[]; nonUciFiles: string[] }> {
   const plans: FilePlan[] = [];
   const nonUciFiles: string[] = [];
@@ -172,7 +175,8 @@ export async function planFilesRestore(
       throw new Error(tr('firmware.snapMissingFile', 'The snapshot has no copy of {path}.', { path }));
     }
     const current = await getWholeUciConfig(cfg, client).catch(noUciIfMissing);
-    plans.push({ cfg, ops: planRestore(parseUciFile(raw), current) });
+    const old = parseUciFile(raw);
+    plans.push({ cfg, ops: planRestore(otherModel ? fitOtherModel(cfg, old, current) : old, current) });
   }
   return { plans, nonUciFiles };
 }

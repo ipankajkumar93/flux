@@ -2,6 +2,7 @@
 // lockout-capable stage/apply flow with every step recorded.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   connectedSummary,
   devLabel,
@@ -11,6 +12,7 @@ import {
   movedDevices,
   newSsid,
   presetPatch,
+  templateOffer,
   radiosForEdit,
   reviewRows,
   stepErrorsFor,
@@ -19,7 +21,7 @@ import {
 } from '../src/lib/segmentWizard';
 import { SEGMENT_ROLLBACK_SEC, applySegmentWizard, stagePreview, wizardDeps } from '../src/lib/segmentWizardRun';
 import type { SegmentsSnapshot } from '../src/lib/segments';
-import type { RadioInfo } from '../src/lib/segmentsModel';
+import { toSlug, type RadioInfo } from '../src/lib/segmentsModel';
 
 const radios: RadioInfo[] = [
   { id: 'radio0', bandLabel: '2.4 GHz', band: '24', maxSsids: 4, existingOtherSsids: 1 },
@@ -302,4 +304,95 @@ test('Technical Details preview stages and returns the diff, after the foreign-e
   const blocked = fakeDeps({ ensureNoOtherStagedChanges: async () => Promise.reject(new Error('pending')) });
   await assert.rejects(stagePreview(validForm(), snapshot(), blocked.deps), /pending/);
   assert.deepEqual(blocked.steps, [], 'nothing staged over foreign edits');
+});
+
+test('U-SEGTPL: a template that is in use offers the next free name and VLAN, and the wizard starts with them', () => {
+  const vlans = { model: 'dsa', vlanRows: [{ vlan: 1 }, { vlan: 10 }], needsVlanMigration: false, vlanNetdev: 'br-lan' };
+  const guest = { name: 'Guest', slug: 'guest', vlanId: 10 };
+  const s = snapshot({ inventory: vlans, segments: [guest] } as unknown as Partial<SegmentsSnapshot>);
+  assert.deepEqual(templateOffer(s, 'guest'), { name: 'Guest 2', tag: 'VLAN 70' }, 'the numbers of the other templates stay theirs');
+  assert.deepEqual(templateOffer(s, 'iot'), { name: 'IoT', tag: 'VLAN 20' });
+  const form = makeInitialSegment(s, null, 'guest');
+  assert.deepEqual([form.name, form.slug, form.vlanId, form.ssids[0]?.ssid], ['Guest 2', 'guest_2', 70, 'Home-Guest-2']);
+  const patch = presetPatch(s, 'guest', false);
+  assert.deepEqual([patch.name, patch.slug, patch.vlanId], ['Guest 2', 'guest_2', 70]);
+
+  // A gap is used again; the same internal name counts as taken whatever the shown name is.
+  const names = (list: { name: string; slug: string }[]) =>
+    templateOffer(snapshot({ segments: list } as unknown as Partial<SegmentsSnapshot>), 'guest').name;
+  assert.equal(names([]), 'Guest');
+  assert.equal(names([guest, { name: 'Guest 3', slug: 'guest_3' }]), 'Guest 2');
+  assert.equal(names([{ name: 'Visitors', slug: 'guest' }]), 'Guest 2');
+  assert.equal(names([{ name: ' GUEST ', slug: 'x' }]), 'Guest 2');
+  assert.equal(names([{ name: 'Holiday', slug: 'holiday' }]), 'Guest', 'another segment takes nothing away');
+});
+
+test('U-SEGTPL: no two templates offer the same VLAN, whatever is in use, and the wizard starts with the shown one', () => {
+  const PRESETS = ['guest', 'iot', 'kids', 'cameras', 'servers', 'custom'] as const;
+  const offers = (used: number[]) => {
+    const s = snapshot({
+      inventory: { model: 'dsa', vlanRows: used.map((vlan) => ({ vlan })), needsVlanMigration: false, vlanNetdev: 'br-lan' }
+    } as unknown as Partial<SegmentsSnapshot>);
+    return PRESETS.map((p) => {
+      const vlan = makeInitialSegment(s, null, p).vlanId!;
+      if (p !== 'custom') assert.equal(templateOffer(s, p).tag, `VLAN ${vlan}`);
+      return vlan;
+    });
+  };
+  assert.deepEqual(offers([1]), [10, 20, 30, 40, 50, 60]);
+  assert.deepEqual(offers([1, 10, 20]), [70, 80, 30, 40, 50, 60], 'one Guest and one IoT (reported by the user)');
+  assert.deepEqual(offers([1, 10, 20, 70]), [80, 90, 30, 40, 50, 60]);
+  for (const used of [[1, 10, 20, 30, 40, 50, 60], [1, 50, 70, 80], Array.from({ length: 420 }, (_, i) => i * 10)]) {
+    const got = offers(used);
+    assert.equal(new Set(got).size, 6, String(got));
+    assert.deepEqual(got.filter((v) => used.includes(v) || v < 2 || v > 4094), []);
+  }
+});
+
+test('U-SEGTPL: names and VLANs are checked against the segments and the other templates; the wizard accepts them', () => {
+  const PRESETS = ['guest', 'iot', 'kids', 'cameras', 'servers', 'custom'] as const;
+  const seg = (name: string, vlanId: number | null) => ({
+    ...makeInitialSegment(snapshot(), null, 'cameras'),
+    name,
+    slug: toSlug(name),
+    vlanId
+  });
+  const worlds = [
+    [seg('Guest', 10), seg('IoT', 20)],
+    [seg('Guest', 70), seg('Guest 2', 10), seg('IoT 2', 80), seg('Kids', 60)], // typed by hand, numbers mixed up
+    [seg('Guest LAN', 11), seg('Servers wan', 12)], // would share internal names with "Guest" and "Servers"
+    [seg('Custom', 30), seg('Custom 2', 40), seg('Cameras', 50), seg('Custom 3', 90)]
+  ];
+  for (const segments of worlds) {
+    const s = snapshot({
+      segments,
+      mgmtVlanId: 1,
+      inventory: {
+        model: 'dsa',
+        // the last segment is known only from its own section: its number still counts as used
+        vlanRows: [{ vlan: 1, sectionId: 'lan_vlan_1', ports: {} }, ...segments.slice(0, -1).map((x) => ({ vlan: x.vlanId, sectionId: `seg_${x.slug}_vlan`, ports: {} }))],
+        needsVlanMigration: false,
+        vlanNetdev: 'br-lan'
+      }
+    } as unknown as Partial<SegmentsSnapshot>);
+    const forms = PRESETS.map((p) => makeInitialSegment(s, null, p));
+    const label = segments.map((x) => `${x.name}=${x.vlanId}`).join(', ');
+    assert.equal(new Set(forms.map((f) => f.slug)).size, 6, `names: ${label}`);
+    assert.equal(new Set(forms.map((f) => f.vlanId)).size, 6, `VLANs: ${label}`);
+    for (const f of forms) {
+      assert.ok(!segments.some((x) => x.vlanId === f.vlanId || x.slug === f.slug), `${f.name} ${f.vlanId} | ${label}`);
+      const refused = validateWizard(f, s, radios, false).errors.filter((e) => /already|too close|management/.test(e));
+      assert.deepEqual(refused, [], `${f.name} ${f.vlanId} | ${label}`);
+    }
+  }
+});
+
+test('U-SEGTPL: without switch VLANs no VLAN number is promised', () => {
+  assert.equal(templateOffer(snapshot(), 'guest').tag, 'Wi-Fi Only');
+  assert.equal(templateOffer(snapshot(), 'custom').tag, 'Flexible');
+});
+
+test('U-SEGTPL: the templates stay on the page when there are segments', () => {
+  const page = readFileSync('src/screens/Segments.svelte', 'utf8');
+  assert.match(page, /\{\/if\}\s*<SegmentQuickTemplates \{snap\} onPick=\{openCreate\} \/>\s*\{#if snap\.segments\.length\}/, 'always, above the segments');
 });

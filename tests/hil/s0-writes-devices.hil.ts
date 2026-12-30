@@ -76,8 +76,11 @@ test('@mutate @d1 D1 Devices: rename + static IP for the laptop land in dhcp + d
   const left = hostSection();
   console.log(`D1 after Delete static IP: host entry ${left ? `kept (${sh(GW, `uci show dhcp.${left}`).replace(/\n/g, ' ')})` : 'removed'}`);
   if (left) {
-    await openLaptop(page);
+    // The device panel stays open after the delete.
+    if (!(await page.locator('#dr-name').isVisible())) await openLaptop(page);
+    // Save is off while nothing changed and while the panel still saves (HW-72): type first, the text stays.
     await page.locator('#dr-name').fill('');
+    await expect(page.locator('#dr-name').locator('xpath=..').getByRole('button', { name: 'Save' })).toBeEnabled({ timeout: 40_000 });
     await page.locator('#dr-name').locator('xpath=..').getByRole('button', { name: 'Save' }).click();
     await expect(page.locator('.toast').filter({ hasText: 'Device renamed' }).first()).toBeVisible({ timeout: 60_000 });
     await waitFor(() => uciChanges(GW) === '', 60_000);

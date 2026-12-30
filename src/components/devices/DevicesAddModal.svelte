@@ -3,8 +3,8 @@
   // Devices → "+ Add static device": a DHCP reservation for a device that is not connected yet.
   import Modal from '../Modal.svelte';
   import { EXAMPLE } from '../../lib/defaults';
-  import { reserveIp } from '../../lib/devices';
-  import { toast } from '../../lib/toast';
+  import { addStaticDevice } from '../../lib/devices';
+  import { failText, toast } from '../../lib/toast';
   import { isIpv4, isMac } from '../../lib/validate';
 
   interface Props {
@@ -31,15 +31,15 @@
     }
     busy = true;
     try {
-      await reserveIp(addMac.trim(), addIp.trim(), addName.trim() || addMac.trim(), null);
+      await addStaticDevice(addMac.trim(), addIp.trim(), addName.trim() || addMac.trim());
       toast(tr('devicesAddModal.staticDeviceAdded', 'Static device added'));
       open = false;
       addMac = '';
       addIp = '';
       addName = '';
       await onSaved();
-    } catch {
-      toast(tr('devicesAddModal.couldNotAddStaticDevice', 'Could not add static device'), 'error');
+    } catch (e) {
+      toast(failText(tr('devicesAddModal.couldNotAddStaticDevice', 'Could not add static device'), e), 'error');
     } finally {
       busy = false;
     }

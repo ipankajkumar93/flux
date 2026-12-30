@@ -4,7 +4,6 @@
 // only. Each check returns one Finding; the UI renders one line per finding.
 import { writable, get } from 'svelte/store';
 import { registerLogoutHook } from './ubus';
-import { getWan, getSysInfo, getPublicIp, cachedPublicIp, isPrivateIp, isCgnatIp, getClients, getLog, wifiDiag, wifiAbsent } from './net';
 
 export type Severity = 'ok' | 'warn' | 'crit';
 
@@ -13,12 +12,8 @@ export interface Finding {
   title: string;    // plain-language, one sentence
   severity: Severity;
   detail?: string;  // optional extra context (log lines, the raw diag string)
-  screen?: string;  // nav id to jump to for the fix, when there is one
+  screen?: string;  // nav id to jump to for the fix, when there is one; "page/tab" opens a tab inside it
 }
-
-// Thresholds kept conservative and visible. memUsedPct is Linux "used incl.
-// cache" via net.ts (total-available), so only flag when genuinely high.
-const MEM_WARN = 90;
 
 export interface CheckOptions {
   /**
@@ -26,113 +21,6 @@ export interface CheckOptions {
    * runs (Overview) pass false and only use an IP the user already looked up (AGENTS.md §5).
    */
   allowPublicIpLookup?: boolean;
-}
-
-export async function runChecks(opts: CheckOptions = {}): Promise<Finding[]> {
-  const allowLookup = opts.allowPublicIpLookup !== false;
-  const out: Finding[] = [];
-
-  // 1–3. WAN reachability, DNS, and CGNAT/double-NAT — all from one dump.
-  try {
-    const wan = await getWan();
-    if (wan.iface === 'lan') {
-      // Access point: no WAN of its own; internet arrives through the LAN from another router.
-      out.push({ id: 'wan', title: wan.up && wan.gateway ? `Internet comes through the LAN from ${wan.gateway} (access point).` : 'This router is an access point; its LAN has no internet route.', severity: wan.up && wan.gateway ? 'ok' : 'warn' });
-    } else if (!wan.up) {
-      out.push({ id: 'wan', title: 'Internet connection (WAN) is down.', severity: 'crit', screen: 'connection-vlan' });
-    } else if (!wan.ipv4) {
-      out.push({ id: 'wan', title: 'WAN is up but has no IP address yet.', severity: 'crit', screen: 'connection-vlan' });
-    } else {
-      out.push({ id: 'wan', title: 'Internet connection is up.', severity: 'ok' });
-      if (!wan.dns.length) {
-        out.push({ id: 'dns', title: 'No DNS servers on the WAN — names may not resolve.', severity: 'warn', screen: 'connection-vlan' });
-      }
-      // A private WAN address means another NAT in front of this router. 100.64/10 is the ISP's
-      // carrier-grade NAT; an RFC 1918 address is another router/modem on your side (double NAT,
-      // seen on hardware: 192.168.0.x was wrongly reported as CGNAT). The fixes differ.
-      if (isPrivateIp(wan.ipv4)) {
-        const pub = allowLookup ? await getPublicIp() : cachedPublicIp();
-        if (pub && !isPrivateIp(pub)) {
-          out.push(isCgnatIp(wan.ipv4)
-            ? {
-                id: 'cgnat',
-                title: 'Your ISP puts you behind carrier-grade NAT.',
-                severity: 'warn',
-                detail: `WAN address ${wan.ipv4} is in the ISP's shared range; the internet sees ${pub}. Port forwarding and inbound VPN will not work unless your ISP gives you a public IP.`
-              }
-            : {
-                id: 'double-nat',
-                title: 'This router is behind another router (double NAT).',
-                severity: 'warn',
-                detail: `WAN address ${wan.ipv4} comes from ${wan.gateway || 'another router or modem'}; the internet sees ${pub}. For port forwarding or inbound VPN, forward the ports on that device too, or put it in bridge / IP-passthrough mode.`
-              });
-        }
-      }
-    }
-  } catch {
-    out.push({ id: 'wan', title: 'Could not read the WAN status from the router.', severity: 'warn', screen: 'connection-vlan' });
-  }
-
-  // 4. Memory pressure.
-  try {
-    const sys = await getSysInfo();
-    if (sys.memUsedPct >= MEM_WARN) {
-      out.push({ id: 'mem', title: `Memory is ${sys.memUsedPct}% used — services may restart under load.`, severity: 'warn' });
-    } else {
-      out.push({ id: 'mem', title: `Memory use is healthy (${sys.memUsedPct}%).`, severity: 'ok' });
-    }
-  } catch {
-    out.push({ id: 'mem', title: 'Could not read system memory info.', severity: 'warn' });
-  }
-
-  // 5. Wireless subsystem answered. getClients() populates net.ts's wifiDiag
-  //    live binding: '' means the radios answered, otherwise it holds the first
-  //    problem (e.g. a hostapd error) that the rest of the UI only whispers.
-  try {
-    await getClients();
-    if (wifiAbsent) {
-      out.push({ id: 'wifi', title: 'This router has no Wi-Fi radios (wired only).', severity: 'ok' });
-    } else if (wifiDiag) {
-      out.push({ id: 'wifi', title: 'The Wi-Fi subsystem did not report cleanly.', severity: 'warn', detail: wifiDiag, screen: 'main-wi-fi' });
-    } else {
-      out.push({ id: 'wifi', title: 'Wi-Fi radios are responding.', severity: 'ok' });
-    }
-  } catch {
-    out.push({ id: 'wifi', title: 'Could not query the Wi-Fi subsystem.', severity: 'warn', screen: 'main-wi-fi' });
-  }
-
-  // 6. Error-level events in the recent system log (level <= 3 = err/crit/
-  //    alert/emerg; getLog strips the syslog facility). Ignore routine BusyBox notices
-  //    that log at error priority on every boot/password change.
-  try {
-    const log = await getLog(200);
-    const errs = log.filter(
-      (e) =>
-        e.priority <= 3 &&
-        !/\bcrond(?:\[\d+\])?:\s.*\bstarted\b/i.test(e.msg) &&
-        // BusyBox crond logs EVERY job start at err level ("USER root pid N cmd ..."), incl.
-        // Flux's own 5-minute WAN probe: that alone raised a false "critical" (seen on 25.12.6).
-        !/\bcrond(?:\[\d+\])?:\s+USER\s+\S+\s+pid\s+\d+\s+cmd\b/.test(e.msg) &&
-        // hostapd on every Wi-Fi reload (25.12.6): harmless cleanup of its control directory.
-        !/\bhostapd:\s+rmdir\[ctrl_interface=[^\]]*\]:\s+Permission denied\b/.test(e.msg) &&
-        !/\bpasswd:\s+password\b.*\bchanged\b/i.test(e.msg)
-    );
-    if (errs.length) {
-      out.push({
-        id: 'log',
-        title: `${errs.length} error-level event${errs.length > 1 ? 's' : ''} in the recent system log.`,
-        severity: errs.length >= 10 ? 'crit' : 'warn',
-        detail: errs.slice(-5).map((e) => e.msg).join('\n'),
-        screen: 'system-log'
-      });
-    } else {
-      out.push({ id: 'log', title: 'No error-level events in the recent system log.', severity: 'ok' });
-    }
-  } catch {
-    out.push({ id: 'log', title: 'Could not read the system log.', severity: 'warn', screen: 'system-log' });
-  }
-
-  return out;
 }
 
 /** Worst severity across findings, for the screen's overall headline. */
@@ -177,7 +65,9 @@ export function runDoctor(maxAgeMs = 0, opts: CheckOptions = {}): Promise<Findin
   if (inflight && inflightLookup === wantLookup) return inflight;
   const gen = doctorGeneration;
   doctorState.update((s) => ({ ...s, loading: true }));
-  const run: Promise<Finding[]> = runChecks(opts)
+  // Loaded when needed: this file is part of the main bundle (the Overview shows the result).
+  const run: Promise<Finding[]> = import('./doctorChecks')
+    .then((m) => m.runChecks(opts))
     .then((findings) => {
       // Logged out meanwhile: hand the result to the caller but keep it out of the shared store.
       if (gen === doctorGeneration) doctorState.set({ loading: false, lastRunAt: Date.now(), findings });

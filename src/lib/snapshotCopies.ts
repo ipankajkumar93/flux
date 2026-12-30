@@ -150,15 +150,14 @@ export async function previewImported(
   snap: ImportedSnapshot,
   client: UbusClient = defaultUbusClient
 ): Promise<ImportPreview> {
-  const [model, planned] = await Promise.all([
-    routerModel(client),
-    planFilesRestore(snap.files, Object.keys(snap.files), client)
-  ]);
+  const model = await routerModel(client);
+  // Unknown on either side counts as different: the user then confirms.
+  const sameDevice = !!model && model === snap.manifest.model;
+  const planned = await planFilesRestore(snap.files, Object.keys(snap.files), client, !sameDevice);
   return {
     plans: planned.plans.filter((p) => p.ops.length > 0),
     nonUciFiles: planned.nonUciFiles,
-    // Unknown on either side counts as different: the user then confirms.
-    sameDevice: !!model && model === snap.manifest.model,
+    sameDevice,
     fromModel: snap.manifest.model,
     model
   };

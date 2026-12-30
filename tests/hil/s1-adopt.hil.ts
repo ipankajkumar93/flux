@@ -2,7 +2,7 @@
 // exact UCI diff printed for review. R1 = Gateway, R2 = the AP being adopted.
 import { test, expect } from '@playwright/test';
 import { GW, AP, sh, uciGet, uciChanges, waitFor } from './lib/router';
-import { signIn, openRoute, keepChanges, clickIfShown } from './lib/ui';
+import { signIn, openRoute, keepChanges, clickIfShown, pageNotices } from './lib/ui';
 import { uciFlat, diffFlat, printDiff } from './lib/diff';
 import { probeWifi } from './lib/wifiClient';
 
@@ -46,7 +46,7 @@ test('@mutate @s1 S1b-NP Ready to add -> Adopted AP while R2 still routes: refus
   const gw0 = uciFlat(GW);
   const ap0 = uciFlat(AP);
   await readyToAdd(page, 'Adopted AP');
-  const msg = page.locator('.toast, .main [role="alert"], .main .err, .main .notice').first();
+  const msg = page.locator('.toast, .main [role="alert"], .main .err').or(pageNotices(page)).first();
   await expect(msg).toBeVisible({ timeout: 90_000 });
   const text = (await page.locator('.toast').allInnerTexts()).join(' | ') + ' | ' + (await page.locator('.main').innerText()).slice(0, 0);
   console.log('S1b-NP message:', text);

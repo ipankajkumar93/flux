@@ -2,6 +2,7 @@
 // Same algorithm as `openwrt/files-mesh/usr/libexec/rpcd/flux.mesh` (ucode digest.sha256), so router, browser
 // and mock read each other's codes, with zero external deps.
 import { tr } from './i18n';
+import { isMac } from './validate';
 import { AP_SUGGESTED_IP, AP_SUGGESTED_IP_ALT, DEFAULT_NETMASK } from './defaults';
 
 
@@ -13,6 +14,18 @@ export interface JoinV3Ssid {
   hidden?: boolean;
   isolate?: boolean;
   roaming?: boolean;
+  /** The block or allow list of the network; both left out without one. */
+  macfilter?: 'allow' | 'deny';
+  maclist?: string[];
+}
+
+/** Block or allow list of a Wi-Fi network as it goes to the access points (same as `macList` in flux.mesh). */
+export function macFilterOf(s: Record<string, unknown> | JoinV3Ssid): Pick<JoinV3Ssid, 'macfilter' | 'maclist'> {
+  const mode = s.macfilter;
+  if (mode !== 'allow' && mode !== 'deny') return {};
+  const raw = Array.isArray(s.maclist) ? s.maclist.map(String) : String(s.maclist ?? '').split(/\s+/);
+  const maclist = [...new Set(raw.map((m) => m.trim().toUpperCase()))].filter((m) => isMac(m)).sort();
+  return maclist.length ? { macfilter: mode, maclist } : {};
 }
 
 /** Infer canonical OpenWrt band (`2g`/`5g`/`6g`) from UCI wifi-device fields + optional runtime wireless status config. */
@@ -248,7 +261,8 @@ export function computeProfileRev(country: string, ssids: JoinV3Ssid[], steering
       keyHash: sha256Hex(String(s.key || '')).slice(0, 16),
       hidden: Boolean(s.hidden),
       isolate: Boolean(s.isolate),
-      roaming: s.roaming !== false && s.enc !== 'none' && s.enc !== 'owe'
+      roaming: s.roaming !== false && s.enc !== 'none' && s.enc !== 'owe',
+      ...(s.macfilter ? { macs: `${s.macfilter}:${(s.maclist ?? []).join(',')}` } : {})
     }))
     .sort((a, b) => (a.band + a.ssid + a.enc).localeCompare(b.band + b.ssid + b.enc));
   const src: Record<string, unknown> = { country: String(country || '').toUpperCase(), ssids: norm };

@@ -1,32 +1,40 @@
 <script lang="ts">
   import { tr } from '../../lib/i18n';
-  // Starting points shown while no segment exists yet.
+  // Starting points for a new segment. Always shown: they also tell what segments are good for (user 2026-12-30).
   import type { SegmentPreset } from '../../lib/segmentsModel';
+  import type { SegmentsSnapshot } from '../../lib/segments';
+  import { templateOffer } from '../../lib/segmentWizard';
   import { QUICK_TEMPLATES } from '../../lib/segmentsView';
   import { session } from '../../lib/stores';
   import Icon from '../Icon.svelte';
 
   interface Props {
+    snap: SegmentsSnapshot;
     onPick: (preset: SegmentPreset) => void;
   }
-  let { onPick }: Props = $props();
+  let { snap, onPick }: Props = $props();
 </script>
 
 <div class="panel seg-gap">
   <div class="panel-h">
     <h2>{tr('segmentQuickTemplates.quickTemplates', 'Quick Templates')}</h2>
-    <span class="sub">{tr('segmentQuickTemplates.pickAStartingPoint', 'Pick a starting point')}</span>
+    <span class="sub">
+      {snap.segments.length
+        ? tr('segmentQuickTemplates.addAnother', 'Pick one to add another segment')
+        : tr('segmentQuickTemplates.pickAStartingPoint', 'Pick a starting point')}
+    </span>
   </div>
   <div class="panel-b">
     <div class="seg-presets">
       {#each QUICK_TEMPLATES as t (t.key)}
+        {@const offer = templateOffer(snap, t.key)}
         <button type="button" class="seg-preset-btn" disabled={$session.readOnly} onclick={() => onPick(t.key)}>
           <div class="seg-preset-top">
             <div class="seg-preset-lbl">
               <span class="hcard-ic {t.tone}" aria-hidden="true"><Icon name={t.icon} size={17} /></span>
-              <strong>{t.title}</strong>
+              <strong>{offer.name}</strong>
             </div>
-            <span class="seg-tag">{t.tag}</span>
+            <span class="seg-tag">{offer.tag}</span>
           </div>
           <span>{t.blurb}</span>
         </button>

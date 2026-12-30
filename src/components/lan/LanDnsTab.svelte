@@ -6,7 +6,8 @@
   import { EXAMPLE } from '../../lib/defaults';
   import { session } from '../../lib/stores';
   import { toast } from '../../lib/toast';
-  import { isDnsmasqServer, isHostnameOrIp, isIpv4 } from '../../lib/validate';
+  import TagInput from '../TagInput.svelte';
+  import { isDnsmasqServer, isHostnameOrIp, isIpv4, isRebindDomain } from '../../lib/validate';
   import type { DnsDrafts } from '../../lib/lanView';
   import {
     addLocalCname,
@@ -144,6 +145,29 @@
               class="track"
             ></span><span class="knob"></span>
           </label>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="lbl">
+          {tr('lanDnsTab.allowedDomains', 'Allowed domains')}<Help
+            text={tr('lanDnsTab.allowedDomainsHelp', 'The protection blocks a public name that leads to a device in your home, such as your own server. Names of the domains listed here, and everything below them, are let through.')}
+          />
+        </div>
+        <div class="ctl">
+          <TagInput
+            bind:value={
+              () => dns?.rebindDomains.join(' ') ?? '',
+              (v) => {
+                if (dns) dns.rebindDomains = v.split(/\s+/).filter(Boolean);
+              }
+            }
+            placeholder={EXAMPLE.domain}
+            hint={dns.rebindProtection
+              ? tr('lanDnsTab.allowedDomainsHint', 'Only domains you trust. Press Enter after each one.')
+              : tr('lanDnsTab.allowedDomainsOff', 'Not needed while the protection is off.')}
+            validate={isRebindDomain}
+            disabled={$session.readOnly || !dns.rebindProtection}
+          />
         </div>
       </div>
       <details class="adv u-mt-8">

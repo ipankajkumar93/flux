@@ -231,7 +231,7 @@
   </div>
 
   {#if isMonitored && mainBandMode === 'all'}
-    <ApSharedSsids {client} {beaconLabel} {isMonitored} {radios} bind:savingWifi {syncBackAfterMutation} />
+    <ApSharedSsids {client} {beaconLabel} {isMonitored} {radios} {countries} bind:savingWifi {syncBackAfterMutation} />
   {:else}
     <ApRadioPanel
       {client}

@@ -41,8 +41,8 @@ test('@adplan LAN-LOCK-ADP Adopted AP IP & DHCP: DHCP off + Managed by Gateway l
   await expect(main(page).getByRole('textbox', { name: 'Router address' })).toHaveValue(AP);
 
   const leases = (JSON.parse(sh(AP, 'ubus call luci-rpc getDHCPLeases')) as { dhcp_leases?: { macaddr: string; ipaddr: string; hostname?: string }[] }).dhcp_leases ?? [];
-  const tab = main(page).getByRole('tab', { name: /^Active Leases \(\d+\)$/ }).or(main(page).getByRole('button', { name: /^Active Leases \(\d+\)$/ })).first();
-  const shown = Number(/\((\d+)\)/.exec(await tab.innerText())?.[1]);
+  const tab = main(page).getByRole('tab', { name: /^Active Leases \(\s*\d+\s*\)$/ }).or(main(page).getByRole('button', { name: /^Active Leases \(\s*\d+\s*\)$/ })).first();
+  const shown = Number(/\(\s*(\d+)\s*\)/.exec(await tab.innerText())?.[1]);
   console.log(`LAN-LOCK-ADP R2 leases (luci-rpc): ${JSON.stringify(leases)}; /tmp/dhcp.leases: ${trySh(AP, 'cat /tmp/dhcp.leases') ?? '-'}`);
   expect(shown, 'Active Leases count = R2\'s own lease list').toBe(leases.length);
   await tab.click();

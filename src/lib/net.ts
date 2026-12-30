@@ -484,13 +484,24 @@ async function readArpTable(client: UbusClient = defaultUbusClient): Promise<{ e
   }
 }
 
-function extractDnsmasqDomain(dhcpValues: Record<string, UciSection> | null): string {
+export function extractDnsmasqDomain(dhcpValues: Record<string, UciSection> | null): string {
   for (const s of Object.values(dhcpValues ?? {})) {
     if (s['.type'] === 'dnsmasq' && typeof s.domain === 'string' && s.domain.trim()) {
       return s.domain.trim();
     }
   }
   return 'lan';
+}
+
+/** Names saved for devices in /etc/config/dhcp, by MAC (`option mac` or `list mac`). */
+export function savedDeviceNames(dhcpValues: Record<string, UciSection> | null): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const s of Object.values(dhcpValues ?? {})) {
+    if (s?.['.type'] !== 'host' || typeof s.name !== 'string' || !s.name) continue;
+    const macs: unknown[] = Array.isArray(s.mac) ? s.mac : String(s.mac ?? '').split(/\s+/);
+    for (const mac of macs) if (mac) names.set(String(mac).toUpperCase(), s.name);
+  }
+  return names;
 }
 
 export async function getClients(
@@ -561,7 +572,8 @@ export async function getClients(
     kernelClients,
     localDomain: extractDnsmasqDomain(dhcpValues),
     scope,
-    includeUnaddressedWifi: opts.includeUnaddressedWifi === true
+    includeUnaddressedWifi: opts.includeUnaddressedWifi === true,
+    savedNames: savedDeviceNames(dhcpValues)
   });
 }
 

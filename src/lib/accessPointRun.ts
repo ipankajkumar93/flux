@@ -10,6 +10,7 @@ import {
   applyWirelessWds,
   finalizeApServices,
   finalizeRouterServices,
+  gatewayAnswers,
   revertRouterServices,
   servicesToEnable,
   wiredApAddressProblem,
@@ -29,6 +30,7 @@ export const accessPointDeps = {
   applyRouterMode,
   finalizeApServices,
   finalizeRouterServices,
+  gatewayAnswers,
   revertRouterServices,
   startRollbackConfirm,
   toast
@@ -47,12 +49,14 @@ function confirmBridged(
   st: ApState,
   f: ApLanForm,
   reload: () => Promise<void>,
-  deps: AccessPointDeps
+  deps: AccessPointDeps,
+  warnings: string[] = []
 ): void {
   const newIp = apNewIp(f.lanProto, f.lanIp, st.lanIp);
   const wantDisableSvc = f.disableServices;
   deps.startRollbackConfirm(label, {
     timeout: AP_ROLLBACK_SEC,
+    ...(warnings.length ? { warnings } : {}),
     ...(newIp !== undefined ? { newIp } : {}),
     ...(wantDisableSvc ? { confirmQuery: { ap_svc: 'off' } } : {}),
     onKeep: () => {
@@ -103,6 +107,17 @@ export async function submitWired(
   }
 }
 
+/** A wrong password leaves a bridge that answers here but has no way to the main router. */
+async function bridgeWarnings(st: ApState, f: ApLanForm, deps: AccessPointDeps): Promise<string[]> {
+  const gw = f.lanGateway.trim();
+  // At a new address this page cannot ask the router any more: the user looks for themselves.
+  if (!gw || apNewIp(f.lanProto, f.lanIp, st.lanIp) !== undefined) {
+    return [tr('ap.checkBridge', 'Before you keep this, check that the internet works. With a wrong Wi-Fi password this router has no way to the main router.')];
+  }
+  if (await deps.gatewayAnswers(gw)) return [];
+  return [tr('ap.noBridgeLink', 'The main router ({gw}) does not answer over Wi-Fi. The password may be wrong, or it does not support WDS. Choose Revert to restore the previous settings.', { gw })];
+}
+
 export async function submitWireless(
   st: ApState,
   chosen: ScanResult,
@@ -114,7 +129,7 @@ export async function submitWireless(
 ): Promise<void> {
   try {
     if (wirelessType === 'wds') {
-      const bad = validateStaticLan(f);
+      const bad = wiredApAddressProblem(f.lanProto) || validateStaticLan(f);
       if (bad) {
         deps.toast(bad, 'error');
         return;
@@ -130,11 +145,12 @@ export async function submitWireless(
         lanDns: f.lanDns,
         disableServices: f.disableServices
       });
-      confirmBridged(`Wireless WDS Bridge to ${chosen.ssid}`, st, f, reload, deps);
+      confirmBridged(`Wireless WDS Bridge to ${chosen.ssid}`, st, f, reload, deps, await bridgeWarnings(st, f, deps));
     } else {
-      await deps.applyWirelessRepeater(chosen, uplinkKey);
+      const warnings = await deps.applyWirelessRepeater(chosen, uplinkKey);
       deps.startRollbackConfirm(`Wireless Repeater to ${chosen.ssid}`, {
         timeout: REPEATER_ROLLBACK_SEC,
+        ...(warnings.length ? { warnings } : {}),
         onKeep: () => void reload(),
         onRevert: () => void reload()
       });

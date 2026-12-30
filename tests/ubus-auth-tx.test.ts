@@ -391,3 +391,40 @@ test('probeCapabilities detects OpenWrt 25.12+ apk and probes optional tools', a
     rMinimal.restore();
   }
 });
+
+test('HW-87: while a sign-in is needed nothing is sent but session calls; signing in resumes', async () => {
+  let valid = true;
+  const router = createMockRouter({
+    uci: { system: { sys: { '.type': 'system', hostname: 'r' } } },
+    handlers: {
+      'session.login': () => {
+        valid = true;
+        return { ubus_rpc_session: 'cccc0000000000000000000000000003', data: { username: 'root' } };
+      },
+      'session.access': () => (valid ? { access: true } : ubusError(6)),
+      'system.info': () => (valid ? { uptime: 1 } : ubusError(6))
+    }
+  });
+  const expired = (e: unknown) => e instanceof UbusError && e.code !== -1 && /session expired/i.test(e.message);
+  try {
+    await login('root', 'secret');
+    valid = false;
+    await assert.rejects(() => call('system', 'info'), expired);
+    assert.equal(get(reloginRequired), true);
+    const sent = router.calls.length;
+    await assert.rejects(() => call('system', 'info'), expired);
+    await assert.rejects(() => call('uci', 'get', { config: 'system' }), expired);
+    const batch = await callBatch([{ object: 'system', method: 'info' }, { object: 'uci', method: 'get' }]);
+    assert.ok(batch.length === 2 && batch.every((r) => !r.ok && expired(r.error)), 'every call of a batch has its answer');
+    assert.equal(router.calls.length, sent, 'nothing reached the router');
+    // The check that keeps a network change asks for real: a local refusal must not stand for contact.
+    await assert.rejects(() => call('session', 'access', {}, { retries: 0 }));
+    assert.equal(router.calls.length, sent + 1);
+    await login('root', 'secret');
+    assert.deepEqual(await call('system', 'info'), { uptime: 1 });
+  } finally {
+    reloginRequired.set(false);
+    setSession('00000000000000000000000000000000');
+    router.restore();
+  }
+});

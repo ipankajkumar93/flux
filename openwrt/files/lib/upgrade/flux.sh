@@ -75,6 +75,7 @@ flux_write_heal_stash() {
 		/etc/hotplug.d/dhcp/99-flux-newdev \
 		/etc/init.d/flux-usage \
 		/etc/init.d/flux-netled \
+		/etc/init.d/flux-fw \
 		/etc/init.d/flux-backhaul \
 		/etc/init.d/flux-roam \
 		/lib/upgrade/flux.sh \

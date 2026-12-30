@@ -19,17 +19,21 @@
   } from '../../lib/wireless';
   import type { UbusClient } from '../../lib/ubus';
   import { ssidsOnEveryRadio } from '../../lib/apWifi';
+  import { newRadioEdit, radioEditProblem, stageRadioEdit, type RadioEdit } from '../../lib/wifiRadioEdit';
+  import WifiRadioFields from '../wireless/WifiRadioFields.svelte';
 
   interface Props {
     client: () => UbusClient;
     beaconLabel: string;
     isMonitored: boolean;
     radios: WifiRadio[];
+    /** ISO codes and names the driver knows. */
+    countries: { code: string; name: string }[];
     savingWifi: boolean;
     syncBackAfterMutation: (reloadCurrent?: boolean) => Promise<void>;
   }
 
-  let { client, beaconLabel, isMonitored, radios, savingWifi = $bindable(), syncBackAfterMutation }: Props = $props();
+  let { client, beaconLabel, isMonitored, radios, countries, savingWifi = $bindable(), syncBackAfterMutation }: Props = $props();
 
   let allSsidNew = $state('');
   let allEncNew = $state('sae-mixed');
@@ -38,6 +42,8 @@
   let editSharedSsid = $state('');
   let editSharedEnc = $state('sae-mixed');
   let editSharedKey = $state('');
+  let newEdit = $state<RadioEdit>(newRadioEdit());
+  let sharedEdit = $state<RadioEdit>(newRadioEdit());
 
   async function createSharedBeaconSsid() {
     if ($session.readOnly || savingWifi || !radios.length) return;
@@ -53,9 +59,10 @@
     }
     savingWifi = true;
     try {
-      await addSharedSsidAcrossRadios(radios, s, allEncNew, allKeyNew, client());
+      await addSharedSsidAcrossRadios(radios, s, allEncNew, allKeyNew, client(), (c) => stageRadioEdit(radios, newEdit, c));
       allSsidNew = '';
       allKeyNew = '';
+      newEdit = newRadioEdit();
       startRollbackConfirm(`Add shared Wi-Fi "${s}" on ${beaconLabel}`, {
         client: client(),
         onKeep: () => {
@@ -77,6 +84,7 @@
     editSharedSsid = sh.ssid;
     editSharedEnc = sh.encryption;
     editSharedKey = sh.key;
+    sharedEdit = newRadioEdit();
   }
 
   async function saveEditSharedBeaconSsid() {
@@ -93,7 +101,7 @@
     }
     savingWifi = true;
     try {
-      await updateSharedSsidAcrossRadios(radios, editSharedOrig, next, editSharedEnc, editSharedKey, client());
+      await updateSharedSsidAcrossRadios(radios, editSharedOrig, next, editSharedEnc, editSharedKey, client(), (c) => stageRadioEdit(radios, sharedEdit, c));
       editSharedOrig = '';
       startRollbackConfirm(`Update shared Wi-Fi "${next}" on ${beaconLabel}`, {
         client: client(),
@@ -180,12 +188,13 @@
         </div>
       </div>
     {/if}
+    <WifiRadioFields {radios} {countries} bind:edit={newEdit} id="ap-all" />
     {#if !$session.readOnly}
       <div class="form-actions">
         <button
           class="btn primary"
           type="button"
-          disabled={savingWifi || !allSsidNew.trim()}
+          disabled={savingWifi || !allSsidNew.trim() || Boolean(radioEditProblem(radios, newEdit))}
           onclick={createSharedBeaconSsid}
         >
           {savingWifi ? tr('common.creating', 'Creating…') : tr('apSharedSsids.createOnAllBands', 'Create on all bands')}
@@ -236,9 +245,10 @@
                 </div>
               </div>
             {/if}
+            <WifiRadioFields {radios} {countries} bind:edit={sharedEdit} id="ap-es" />
             <div class="u-flex u-justify-flex-end u-gap-8">
               <button class="btn sm" type="button" onclick={() => (editSharedOrig = '')}>{tr('common.cancel', 'Cancel')}</button>
-              <button class="btn sm primary" type="button" disabled={savingWifi} onclick={saveEditSharedBeaconSsid}>
+              <button class="btn sm primary" type="button" disabled={savingWifi || Boolean(radioEditProblem(radios, sharedEdit))} onclick={saveEditSharedBeaconSsid}>
                 {tr('apSharedSsids.saveAcrossAllBands', 'Save across all bands')}
               </button>
             </div>

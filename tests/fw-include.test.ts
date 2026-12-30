@@ -181,8 +181,21 @@ test('DST: fw-rules records the compile-time UTC offset; tz-watch rebuilds only 
   assert.match(w, /\[ "\$now" = "\$\(cat "\$STATE" 2>\/dev\/null\)" \] && exit 0/);
   assert.match(w, /hwclock -u --systz/, 'kernel timezone for meta day, as /etc/init.d/system does');
   assert.match(w, /\/usr\/libexec\/flux\/fw-rules\.uc --apply/);
-  assert.doesNotMatch(w, /firewall (reload|restart)/, 'touches only Flux table');
+  assert.match(w, /if \[ -f \/var\/run\/flux-fw-rules\.fw4 \]; then\n\t\/etc\/init\.d\/firewall reload/, 'fw4 is reloaded only when it holds hours');
+  assert.match(w, /grep -qxF "\$\(date '\+%u %H:%M'\)" "\$STARTS"/, 'HW-75: … or in the minute a schedule starts, with offloading');
   const mk = read('openwrt/Makefile');
   assert.match(mk, /files\/usr\/libexec\/flux\/tz-watch \$\(1\)\/usr\/libexec\/flux\/tz-watch/);
   assert.match(mk, /# flux-tzwatch\\\|# flux-usage\\\|# flux-autochan'/, 'postrm strips the cron line');
+});
+
+test("HW-75: the router rebuilds Flux's table on any change of its settings, also its own restore", () => {
+  const init = read('openwrt/files/etc/init.d/flux-fw');
+  assert.match(init, /procd_add_reload_trigger flux\n/);
+  assert.match(init, /reload_service\(\) \{\n\t\/usr\/libexec\/flux\/fw-rules\.uc --apply/);
+  assert.doesNotMatch(init, /procd_open_instance/, 'no process of its own');
+  // HW-91: a Wi-Fi change from LuCI is looked after by the router itself.
+  assert.match(init, /procd_add_config_trigger "config\.change" "wireless" \/usr\/bin\/ucode \/usr\/libexec\/flux\/ap-revive\.uc watch/);
+  assert.match(read('openwrt/Makefile'), /INSTALL_BIN\) \.\/files\/etc\/init\.d\/flux-fw /);
+  assert.match(read('openwrt/files/etc/uci-defaults/90-flux'), /flux-fw enable/);
+  assert.match(read('openwrt/files/lib/upgrade/flux.sh'), /\/etc\/init\.d\/flux-fw /);
 });

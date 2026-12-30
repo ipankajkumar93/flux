@@ -2,6 +2,7 @@
 // bandwidth and parental drafts (dirty check, save checks) and the parental save plan.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import type { DeviceRow } from '../src/lib/devices';
 import type { FleetDeviceRow, FleetSnapshot } from '../src/lib/fleet';
 import type { FleetControls } from '../src/lib/fleetControls';
@@ -10,7 +11,9 @@ import {
   bwDraftFrom,
   bwKey,
   bwSaveCheck,
+  draftsToKeep,
   drawerRow,
+  rowAfterReload,
   initialDraftIp,
   parentalDraftFrom,
   parentalKey,
@@ -143,4 +146,40 @@ test('parentalPlan: schedule, refuse bad input, turn off a saved schedule, or no
   assert.equal(parentalPlan({ ...d, to: '22:00' }, rule()).kind, 'error');
   assert.deepEqual(parentalPlan({ ...d, enabled: false }, rule()), { kind: 'clear', ids: ['s1'] });
   assert.deepEqual(parentalPlan({ ...d, enabled: false }, null), { kind: 'none' });
+});
+
+test('HW-72: the reload after a save keeps what was typed meanwhile and other unsaved fields', () => {
+  const atStart = { name: 'Tab', ip: '192.168.1.50', bw: 'a', parental: 'p' };
+  const clean = { name: false, ip: false, bw: false, parental: false };
+  const keep = (o: Partial<Parameters<typeof draftsToKeep>[0]>) =>
+    [...draftsToKeep({ atStart, now: atStart, dirtyAtStart: clean, saved: null, ...o })].sort();
+  assert.deepEqual(keep({ saved: 'name', dirtyAtStart: { ...clean, name: true } }), [], 'the saved field is read back');
+  assert.deepEqual(keep({ saved: 'name', now: { ...atStart, name: 'Tab 2' } }), ['name'], 'typed while saving');
+  assert.deepEqual(keep({ saved: 'name', dirtyAtStart: { ...clean, name: true, ip: true } }), ['ip'], 'unsaved before');
+  assert.deepEqual(keep({ now: { ...atStart, parental: 'q' } }), ['parental']);
+});
+
+test('HW-70, HW-73: no "Delete static IP" without one, and nothing to save when the name is unchanged', () => {
+  const ui = readFileSync('src/components/drawer/DrawerAddress.svelte', 'utf8');
+  assert.match(ui, /\{#if row\.reserveId && row\.reservedIp\}/);
+  assert.match(ui, /disabled=\{busy \|\| !gateOk \|\| nameUnchanged\}/);
+});
+
+// Regression (HW-81, HIL 2026-12-29): right after Pause the device was in no list for a second (its Wi-Fi reconnected);
+// the open panel turned into "Device details not found." for good, without "Resume Internet".
+test('HW-81: an open panel keeps its device when one re-read misses it, never another device', () => {
+  const shown = { mac: MAC.toLowerCase(), name: 'before' };
+  const read = { mac: MAC, name: 'after' };
+  assert.equal(rowAfterReload(MAC, read, shown), read);
+  assert.equal(rowAfterReload(MAC, null, shown), shown);
+  assert.equal(rowAfterReload(MAC, null, { mac: 'AA:BB:CC:00:00:99', name: 'other' }), null);
+  assert.equal(rowAfterReload(MAC, null, null), null);
+  assert.match(readFileSync('src/components/DeviceDrawer.svelte', 'utf8'), /row = rowAfterReload\(normMac, drawerRow\(/);
+});
+
+test('U-NOMOCK: the drawer is loaded after the start; a click before that opens it, a failed load is said', () => {
+  const s = readFileSync('src/components/Shell.svelte', 'utf8');
+  assert.doesNotMatch(s, /import DeviceDrawer from/);
+  assert.match(s, /onMount\(\(\) => \{[\s\S]*void loadDrawer\(\)\.catch/);
+  assert.match(s, /if \(!\$inspectedDeviceMac [\s\S]{0,120}loadDrawer\(\)\.catch\(\(\) => \{\s*toast\([\s\S]{0,140}inspectedDeviceMac\.set\(null\)/);
 });

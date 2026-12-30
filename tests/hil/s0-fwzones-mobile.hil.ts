@@ -12,7 +12,15 @@ import { test, expect, type Page } from '@playwright/test';
 import { AP, sh, trySh, uciChanges, uciEquivalent, waitFor } from './lib/router';
 import { signIn, openRoute } from './lib/ui';
 import { DUT, ON_AP, rowId, expectColumn } from './lib/dut';
-import { skipAdopted, expectDutReachable, expectFw4Loaded, restoreFirewall, keepIfReachable, awaitDutBack } from './lib/fwcol';
+import {
+  skipAdopted,
+  expectDutReachable,
+  expectFw4Loaded,
+  restoreFirewall,
+  keepIfReachable,
+  awaitDutBack
+} from './lib/fwcol';
+import { proof } from './lib/proof';
 
 skipAdopted();
 test.beforeAll(expectColumn);
@@ -42,13 +50,17 @@ async function nat(page: Page, z: string, on: boolean) {
   const t = main(page).getByRole('checkbox', { name: `NAT masquerading for ${z}`, exact: true });
   await expect(t).toBeVisible();
   if ((await t.isChecked()) !== on) await t.click({ force: true });
-  await main(page).getByRole('button', { name: `Apply ${z}`, exact: true }).click();
+  await main(page)
+    .getByRole('button', { name: `Apply ${z}`, exact: true })
+    .click();
   await keepIfReachable(page, 120_000);
   expect(await waitFor(() => uciChanges(DUT) === '', 60_000), 'nothing left staged').toBe(true);
   expectDutReachable(`${z} NAT kept`);
 }
 
-test(`@mutate @fz1m ${ID} Firewall zone cards (375 px): lan + wan NAT switches → fw4 srcnat + R2 internet; config restored`, async ({ page }) => {
+test(`@mutate @fz1m ${ID} Firewall zone cards (375 px): lan + wan NAT switches → fw4 srcnat + R2 internet; config restored`, async ({
+  page
+}) => {
   test.setTimeout(900_000);
   await page.setViewportSize({ width: 375, height: 812 });
   await signIn(page, DUT);
@@ -64,17 +76,25 @@ test(`@mutate @fz1m ${ID} Firewall zone cards (375 px): lan + wan NAT switches �
   // Gateway: R2 is a LAN client behind R1's wan NAT. AP: R2 itself is the DUT and leaves through lan.
   if (ON_AP) expect(r2Online(), 'R2 still online: its uplink is lan, not wan').toBe(true);
   else expect(await waitFor(() => !r2Online(), 60_000, 5000), 'R2 (LAN client) cut off from the internet').toBe(true);
+  if (ON_AP) proof('FZ1m-MON', 'NAT of the unused internet zone off: the access point stays online');
+  else proof('FZ1m', 'NAT off for the internet zone: a LAN device has no internet');
   await nat(page, 'wan', true);
   expect(await waitFor(() => masq('wan'), 30_000), 'srcnat_wan masquerades again').toBe(true);
   expect(await waitFor(() => r2Online(), 60_000, 5000), 'R2 online again').toBe(true);
+  if (ON_AP) proof('FZ1m-MON', 'NAT on and off is in the live rules');
+  else proof('FZ1m', 'NAT on: it is back');
+  await expect(main(page).locator('.tbl-desktop').first(), 'the cards, not the table').toBeHidden();
+  proof(rowId('FZ1m'), 'the zone cards work on a phone screen');
 
   const fw1 = sh(DUT, 'uci export firewall');
   expect(uciEquivalent(fw1, fw0), 'firewall: same sections, options and values (lists in order)').toBe(true);
-  if (fw1 !== fw0) console.log(`${ID} firewall: only option order differs (wan masq re-added at the end of its section)`);
+  if (fw1 !== fw0)
+    console.log(`${ID} firewall: only option order differs (wan masq re-added at the end of its section)`);
   if (ON_AP) {
     if (fw1 !== fw0) restoreFirewall(DUT, fw0);
     expect(sh(DUT, 'uci export firewall'), 'R2 firewall byte-exact').toBe(fw0);
     expect(uciChanges(DUT), 'nothing staged').toBe('');
     expectDutReachable('after restore');
   }
+  proof(rowId('FZ1m'), 'settings as before');
 });

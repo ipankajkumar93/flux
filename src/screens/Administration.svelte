@@ -153,9 +153,10 @@
     if (!c || refused(hostnameChangeProblem(c, orig))) return false; // unchanged LuCI name is fine
     return run(
       async () => {
-        await saveSystem($state.snapshot(c));
-        noteSelfName(c.hostname); // every screen shows the new name now
-        orig = JSON.stringify(c);
+        const saved = await saveSystem($state.snapshot(c), JSON.parse(orig) as SysCfg);
+        noteSelfName(saved.hostname); // every screen shows the new name now
+        cfg = saved;
+        orig = JSON.stringify(saved);
         await call('flux.mesh', 'status', {}, { retries: 0 }).catch(() => {});
         bumpDeviceConfig();
       },

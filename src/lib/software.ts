@@ -162,9 +162,36 @@ export async function listPackages(client: UbusClient = defaultUbusClient): Prom
   };
 }
 
+/**
+ * apk's own words in plain ones, put above its output ('' = nothing known). VERIFIED on 25.12.7: the reasons stand
+ * after "opening <feed>: " or "ERROR: <package>: ".
+ */
+export function plainApkReason(out: string): string {
+  if (/UNTRUSTED|not trusted/i.test(out))
+    return tr('software.reasonUntrusted', 'The signature of a package list or package is not trusted, so the router did not use it.');
+  if (/format is invalid|inconsistent|BAD (?:archive|signature)/i.test(out))
+    return tr('software.reasonDamaged', 'A package list or package is damaged, so the router did not use it. Try again later.');
+  if (/unexpected end of file|wget: exited|Failed to send request|temporary error|network|DNS/i.test(out))
+    return tr('software.reasonUnreachable', 'The package server could not be reached. Check the internet connection of this router, then try again.');
+  return '';
+}
+const withReason = (out: string) => [plainApkReason(out), out].filter(Boolean).join('\n');
+/** The router gave no answer in time and the package did not change either (never the bare word "TIMEOUT", HW-83). */
+const noAnswer = () =>
+  tr('software.reasonNoAnswer', 'The router did not finish this in time. The package server may not be reachable: check the internet connection of this router, then try again.');
+
+/** apk ends with success although a feed failed and only warns (HW-82): that is not "refreshed". */
+const FEED_FAILED = /^(?:WARNING|ERROR): (?:updating and )?opening (\S+): /gm;
+
 export async function refreshPackageFeed(_pm: 'apk' = 'apk', client: UbusClient = defaultUbusClient): Promise<{ ok: boolean; log: string }> {
   const r = await exec('apk', ['update'], 45_000, client);
-  return { ok: r.ok, log: r.out };
+  if (r.unknown) return { ok: false, log: noAnswer() };
+  const failed = [...r.out.matchAll(FEED_FAILED)].map((m) => m[1]!); // the group is not optional
+  if (r.ok && !failed.length) return { ok: true, log: r.out };
+  const which = failed.length
+    ? tr('software.feedsFailed', 'Not refreshed: {feeds}. The other package lists are up to date.', { feeds: failed.join(', ') })
+    : '';
+  return { ok: false, log: [r.ok ? which : '', withReason(r.out)].filter(Boolean).join('\n') };
 }
 
 export async function searchAvailablePackages(_pm: 'apk' = 'apk', query: string, client: UbusClient = defaultUbusClient): Promise<Pkg[]> {
@@ -256,15 +283,16 @@ export async function installPackage(_pm: 'apk' = 'apk', name: string, client: U
     const extra = clean === 'mwan3' ? ' ' + tr('software.mwan3SafeSignedOut', 'Your internet is not affected: mwan3 has nothing to route until you set up Dual WAN.') : '';
     return { ok: false, log: text, signedOut: true, notice: { kind: 'info', text: text + extra } };
   }
-  const res: InstallResult = r.ok || settled !== 'yes' ? { ok: r.ok, log: r.out } : { ok: true, log: `${clean} installed.` };
+  const res: InstallResult = r.ok || settled !== 'yes' ? { ok: r.ok, log: r.ok ? r.out : r.unknown ? noAnswer() : withReason(r.out) } : { ok: true, log: `${clean} installed.` };
   if (settled === 'yes' && clean === 'mwan3') res.notice = await keepMwan3Off(client);
   return res;
 }
 
-// Removing any of these cuts off management (web UI/API, SSH, DHCP, firewall, the package manager)
-// or breaks the base system, so Flux refuses (S-27). LuCI can still remove them if really needed.
+// Removing any of these cuts off management (web UI/API, SSH, DHCP, firewall, the package manager), stops all
+// Wi-Fi including a Wi-Fi uplink (HW-79: wpad or its two halves, hostapd and wpa-supplicant), or breaks the
+// base system, so Flux refuses (S-27). LuCI can still remove them if really needed.
 const ESSENTIAL_PACKAGE_RE =
-  /^(?:base-files|busybox|procd|ubus|ubusd|uci|netifd|firewall4|dropbear|rpcd|rpcd-mod-.+|uhttpd|uhttpd-mod-.+|apk|apk-.+|dnsmasq|dnsmasq-.+|odhcpd|odhcpd-.+|flux|flux-full|flux-mesh)$/;
+  /^(?:base-files|busybox|procd|ubus|ubusd|uci|netifd|firewall4|dropbear|rpcd|rpcd-mod-.+|uhttpd|uhttpd-mod-.+|apk|apk-.+|dnsmasq|dnsmasq-.+|odhcpd|odhcpd-.+|wpad|wpad-.+|hostapd|hostapd-.+|wpa-supplicant|wpa-supplicant-.+|flux|flux-full|flux-mesh)$/;
 
 export function isEssentialPackage(name: string): boolean {
   return ESSENTIAL_PACKAGE_RE.test(name.trim());
@@ -282,7 +310,7 @@ export async function removePackage(_pm: 'apk' = 'apk', name: string, client: Ub
     return { ok: false, log: text, signedOut: true, notice: { kind: 'info', text } };
   }
   if (settled === 'yes' && !r.ok) return { ok: true, log: `${clean} removed.` };
-  return { ok: r.ok, log: r.out };
+  return { ok: r.ok, log: r.ok ? r.out : r.unknown ? noAnswer() : withReason(r.out) };
 }
 
 /** "mediatek/filogic · 6.12.63 · 41.2 MB free storage": only the parts the router reported. */

@@ -3,6 +3,7 @@
   // Beacon radio panel → Advanced radio & access settings: client isolation, country, transmit power.
   import Help from '../Help.svelte';
   import { session } from '../../lib/stores';
+  import TxPowerSelect from '../wireless/TxPowerSelect.svelte';
   import { txpowerRangeHint, type WifiRadio } from '../../lib/wireless';
 
   interface Props {
@@ -62,26 +63,7 @@
     <div class="form-row u-border-0">
       <label class="lbl" for="ap-wifi-tx">{tr('apRadioAdvanced.transmitPowerDbm', 'Transmit power (dBm)')}<small>{txpowerRangeHint(rr)}</small></label>
       <div class="ctl u-flex-column u-items-flex-start u-gap-6">
-        {#if rr.txpowerOptions?.length}
-          <select id="ap-wifi-tx" bind:value={rr.txpower} disabled={$session.readOnly}>
-            <option value="">{tr('apRadioAdvanced.driverDefaultAutoMax', 'Driver default (auto / max)')}</option>
-            {#each rr.txpowerOptions as tp (tp.dbm)}
-              <option value={String(tp.dbm)}>{tr('apRadioAdvanced.dbmMw', '{dbm} dBm ({mw} mW){v}', { dbm: tp.dbm, mw: tp.mw, v: tp.active ? ' · active' : '' })}</option>
-            {/each}
-            {#if rr.txpower && !rr.txpowerOptions.some((o) => String(o.dbm) === rr.txpower)}
-              <option value={rr.txpower}>{tr('apRadioAdvanced.dbmSaved', '{txpower} dBm (saved)', { txpower: rr.txpower })}</option>
-            {/if}
-          </select>
-        {:else}
-          <input
-            id="ap-wifi-tx"
-            type="text"
-            class="mono u-w-140"
-            bind:value={rr.txpower}
-            placeholder={tr('apRadioAdvanced.auto', 'Auto')}
-            disabled={$session.readOnly}
-          />
-        {/if}
+        <TxPowerSelect id="ap-wifi-tx" bind:value={rr.txpower} options={rr.txpowerOptions ?? []} label={tr('apRadioAdvanced.transmitPowerDbm', 'Transmit power (dBm)')} />
       </div>
     </div>
   </div>

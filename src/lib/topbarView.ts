@@ -2,6 +2,7 @@
 // Internet pill texts.
 import type { FleetAuditReport } from './audit';
 import type { MeshSyncState } from './meshSync';
+import { NO_ROOT_PASSWORD } from './rootPassword';
 import type { FleetRouterUpdateStatus } from './update';
 
 export interface AlertRouter {
@@ -13,7 +14,10 @@ export interface AlertRouter {
   topTitle: string;
 }
 
-/** One row per router with findings or out of sync; Adopted APs only known from mesh sync are added. */
+/**
+ * One row per router with findings or out of sync; Adopted APs only known from mesh sync are added.
+ * A missing router password has a row of its own in the bell, so it is not counted here.
+ */
 export function alertRoutersOf(
   report: FleetAuditReport | null | undefined,
   sync: Pick<MeshSyncState, 'outOfSyncIps' | 'outOfSyncNames'>
@@ -21,14 +25,15 @@ export function alertRoutersOf(
   const map = new Map<string, AlertRouter>();
   for (const r of report?.routers ?? []) {
     const oos = r.outOfSync || sync.outOfSyncIps.includes(r.ip);
-    if (r.findings.length > 0 || oos) {
+    const findings = r.findings.filter((f) => f.ruleId !== NO_ROOT_PASSWORD);
+    if (findings.length > 0 || oos) {
       map.set(r.ip, {
         ip: r.ip,
         name: r.name,
         role: r.role,
-        count: r.findings.length || (oos ? 1 : 0),
+        count: findings.length || (oos ? 1 : 0),
         outOfSync: oos,
-        topTitle: r.findings[0]?.title || 'Wi-Fi configuration out of sync'
+        topTitle: findings[0]?.title || 'Wi-Fi configuration out of sync'
       });
     }
   }

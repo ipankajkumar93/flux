@@ -5,7 +5,7 @@ import { tr } from './i18n';
 import { isAdoptedAp } from './meshMembership';
 import { GATEWAY_ONLY_PAGES, foldText } from './nav';
 import type { SearchEntry } from './search';
-import { asOneStep, go } from './stores';
+import { asOneStep, go, pendingManageBeaconIp } from './stores';
 import { toast } from './toast';
 
 const STEP_MS = 100;
@@ -91,7 +91,8 @@ function mark(found: HTMLElement, again: () => HTMLElement | null): void {
 let run = 0;
 const wait = () => new Promise<void>((r) => setTimeout(r, STEP_MS));
 
-export async function openResult(e: Pick<SearchEntry, 'page' | 'kind' | 'label' | 'tabs'>): Promise<void> {
+/** `hint`: say so when the place is not on the page now. */
+export async function openResult(e: Pick<SearchEntry, 'page' | 'kind' | 'label' | 'tabs'>, hint = true): Promise<void> {
   const mine = ++run;
   const from = location.hash;
   // The whole jump is one step for Back, however many tabs it opens.
@@ -131,7 +132,7 @@ export async function openResult(e: Pick<SearchEntry, 'page' | 'kind' | 'label' 
     } else if (next === '@manage') break;
     await wait();
   }
-  if (mine !== run || !page() || (get(isAdoptedAp) && e.page in GATEWAY_ONLY_PAGES)) return;
+  if (!hint || mine !== run || !page() || (get(isAdoptedAp) && e.page in GATEWAY_ONLY_PAGES)) return;
   toast.info(
     e.tabs.includes('@manage')
       ? tr('search.inManage', 'Choose Manage on a router to see “{name}”.', { name: e.label })
@@ -142,5 +143,21 @@ export async function openResult(e: Pick<SearchEntry, 'page' | 'kind' | 'label' 
             name: e.label
           }
         )
+  );
+}
+
+/** The card where the root password is set: of this router, or of the access point `ip` (it may ask to sign in first). */
+export function openPasswordCard(ip = ''): void {
+  if (ip) pendingManageBeaconIp.set(ip);
+  void openResult(
+    ip
+      ? {
+          page: 'beacons',
+          kind: 'c',
+          label: tr('apAdminTab.beaconLoginPassword', 'Beacon Login Password'),
+          tabs: [tr('apDetailPage.admin', 'Admin')]
+        }
+      : { page: 'administration', kind: 'c', label: tr('common.routerPassword', 'Router password'), tabs: [] },
+    false
   );
 }

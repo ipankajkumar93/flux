@@ -42,6 +42,7 @@ export const EXAMPLE = {
   segmentGw: '192.168.20.1',
   /** A filtering resolver, as an example of a custom DNS server for a segment. */
   segmentDns: '1.1.1.3',
+  domain: 'example.org',
   /** RFC 5737 documentation addresses for a static WAN. */
   wanIp: '203.0.113.42',
   wanGw: '203.0.113.1',
@@ -116,6 +117,8 @@ export const APPLY_WINDOW_S = { default: 60, wireless: 90 } as const;
 
 /** Poll intervals (ms) for router state. */
 export const POLL_MS = {
+  /** Only while a router password is missing: how soon one set in LuCI or over SSH ends the warnings. */
+  rootPassword: 10_000,
   /** rpcd session keep-alive while the tab is visible. */
   sessionKeepAlive: 180_000,
   /** The same for access point sessions, which last 30 minutes idle and cost a relayed request each. */

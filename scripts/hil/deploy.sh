@@ -45,6 +45,7 @@ openwrt/files/usr/libexec/flux/auto-channel.uc /usr/libexec/flux/auto-channel.uc
 openwrt/files/etc/init.d/flux-usage /etc/init.d/flux-usage 755
 openwrt/files/usr/libexec/flux/net-led.uc /usr/libexec/flux/net-led.uc 755
 openwrt/files/etc/init.d/flux-netled /etc/init.d/flux-netled 755
+openwrt/files/etc/init.d/flux-fw /etc/init.d/flux-fw 755
 openwrt/files/usr/share/flux/fw-include.sh /usr/share/flux/fw-include.sh 755
 openwrt/files/usr/share/flux/heal-trigger /usr/share/flux/heal-trigger 755
 openwrt/files/lib/upgrade/flux.sh /lib/upgrade/flux.sh 644
@@ -97,6 +98,7 @@ for ip in "$@"; do
     # start registers it with procd, so it reacts when its networks are added (nothing runs before that)
     /etc/init.d/flux-backhaul enable; /etc/init.d/flux-backhaul start
     /etc/init.d/flux-netled enable; /etc/init.d/flux-netled restart 2>/dev/null
+    /etc/init.d/flux-fw enable; /etc/init.d/flux-fw start 2>/dev/null
     /etc/init.d/flux-roam enable; /etc/init.d/flux-roam restart 2>/dev/null
     [ "$reload" = 1 ] && /etc/init.d/rpcd reload && echo "  rpcd reloaded"
     cd / && rm -rf /tmp/flux-hil; sync'

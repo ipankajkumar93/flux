@@ -119,7 +119,7 @@ export function uciList(s: UciSection | undefined, key: string): string[] {
 
 // ---- network.interface / network.device ------------------------------------------------------
 const Addr = v.looseObject({ address: str, mask: num });
-const Route = v.looseObject({ target: str, mask: num, nexthop: str });
+const Route = v.looseObject({ target: str, mask: num, nexthop: str, metric: num });
 export const InterfaceStatus = v.looseObject({
   interface: str,
   up: bool,
@@ -220,6 +220,7 @@ export const IwinfoFreqlist = reply({
 export const IwinfoTxpowerList = reply({ results: list(v.unknown()) });
 /** `iwinfo info` (only the fields Flux reads). */
 export const IwinfoInfo = reply({
+  phy: str,
   channel: numish,
   txpower: numish,
   /** What the radio runs now, e.g. "HE20" while UCI asks HE40 (2.4 GHz 20/40 coexistence; HIL HW-10). */
@@ -321,7 +322,9 @@ export const MonitorCapabilities = reply({
     iperfServer: str,
     speedCron: v.fallback(v.picklist(['off', 'hourly', 'every6h', 'every12h', 'daily', 'weekly']), 'off'),
     speedCronTime: str
-  })
+  }),
+  /** Wi-Fi networks each radio can run at once, by phy name; empty without Wi-Fi or on an older helper. */
+  apLimits: v.fallback(v.optional(v.record(v.string(), v.pipe(v.number(), v.integer(), v.minValue(1))), {}), {})
 });
 export const MonitorStatus = reply({
   available: v.optional(v.unknown()),
@@ -461,6 +464,17 @@ export async function readFileText(
   opts: CallOptions = {}
 ): Promise<string> {
   return (await callChecked(FileReadReply, 'file', 'read', { path }, opts, client)).data;
+}
+
+/**
+ * The text of a file, '' when it does not exist. Any other failure is thrown: an editor that shows '' for a file it
+ * could not read erases it with the next Save.
+ */
+export async function readFileOrEmpty(path: string, client: UbusClient = defaultUbusClient): Promise<string> {
+  return readFileText(path, client).catch((e: unknown) => {
+    if (e instanceof UbusError && e.code === 4) return '';
+    throw e;
+  });
 }
 
 /** Empty config, for `.catch(noUci)` where a failed read means "no sections". */

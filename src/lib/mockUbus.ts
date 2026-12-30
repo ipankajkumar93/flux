@@ -1,6 +1,7 @@
 // Mock ubus backend for `vite dev` and static GitHub Pages demo (`VITE_MOCK=true`).
 // Tree-shaken from normal router production builds (`npm run build`).
 import { isIpv4 } from './validate';
+export { MOCK_ENABLED } from './mockFlag';
 import { realCommand } from './runHelper';
 import { withoutRouterLinks } from './routerLinks';
 import {
@@ -12,17 +13,12 @@ import {
   inferMeshRadioBand,
   pickNextFreeMeshIp,
   type JoinV3Payload,
-  type JoinV3Ssid
+  type JoinV3Ssid,
+  macFilterOf
 } from './meshCrypto';
 import { createMockHistory, uciFileText } from './mockHistory';
 const MOCK_WAN_IP = (typeof location !== 'undefined' && new URLSearchParams(location.search).get('wan')) || '192.168.0.210';
 const MOCK_WAN_GW = MOCK_WAN_IP.startsWith('192.168.0.') ? '192.168.0.1' : '203.0.113.1';
-
-export const MOCK_ENABLED =
-  typeof import.meta !== 'undefined' && import.meta.env
-    ? import.meta.env.VITE_MOCK === 'true' ||
-      (import.meta.env.DEV && import.meta.env.VITE_MOCK !== 'false')
-    : false;
 
 type Seed = { name: string; kind: string; band: '5' | '24' | 'wired'; dbm?: number };
 
@@ -370,7 +366,8 @@ function currentMockSsids(): JoinV3Ssid[] {
       band,
       hidden: s.hidden === '1',
       isolate: s.isolate === '1',
-      roaming: s.ieee80211r === '1'
+      roaming: s.ieee80211r === '1',
+      ...macFilterOf(s)
     });
   }
   return out;
@@ -447,6 +444,26 @@ const MOCK_FILES: Record<string, string> = {
 function mockRadioIds(): string[] {
   return Object.entries(MOCK_UCI.wireless ?? {}).filter(([, v]) => v?.['.type'] === 'wifi-device').map(([k]) => k);
 }
+/** As rpcd: the named sections come first, in that order. */
+function mockOrder(all: Record<string, unknown>, sections: unknown) {
+  const first = (Array.isArray(sections) ? sections.map(String) : []).filter((id) => id in all);
+  for (const id of [...first, ...Object.keys(all).filter((x) => !first.includes(x))]) {
+    const s = all[id];
+    delete all[id];
+    all[id] = s;
+  }
+}
+const mockTxpowerList = (device: unknown) => ({
+  results: [
+    { dbm: 0, mw: 1, active: false },
+    { dbm: 5, mw: 3, active: false },
+    { dbm: 10, mw: 10, active: false },
+    { dbm: 14, mw: 25, active: false },
+    { dbm: 17, mw: 50, active: false },
+    { dbm: 20, mw: 100, active: true },
+    ...(mockBandOf(mockRadioOf(device)) !== '2g' ? [{ dbm: 23, mw: 199, active: false }] : [])
+  ]
+});
 /** 'phy2-ap1' | 'phy2' | 'radio2' -> 'radio2' (phy index == radio index in the demo). */
 function mockRadioOf(device: unknown): string {
   const d = String(device ?? '');
@@ -654,7 +671,11 @@ export function mockCall(object: string, method: string, params: Record<string, 
       }
       return {};
     }
-    case 'uci.order':
+    case 'uci.order': {
+      const all = MOCK_STAGED_UCI[String(params?.config || '')];
+      if (all) mockOrder(all, params?.sections);
+      return {};
+    }
     case 'uci.rename':
       return {};
     // HW-34: the demo router has WireGuard installed and loaded by netifd.
@@ -763,8 +784,7 @@ export function mockCall(object: string, method: string, params: Record<string, 
       const radio = mockRadioOf(params.device);
       const band = mockBandOf(radio);
       return {
-        max_ap: 4,
-        mbssid_support: 1,
+        phy: radio.replace('radio', 'phy'),
         country: String(MOCK_UCI.wireless?.[radio]?.country || 'US'),
         txpower: 20,
         channel: Number(MOCK_UCI.wireless?.[radio]?.channel) || MOCK_FREQ[band][0]!.channel,
@@ -791,17 +811,7 @@ export function mockCall(object: string, method: string, params: Record<string, 
         ]
       };
     case 'iwinfo.txpowerlist':
-      return {
-        results: [
-          { dbm: 0, mw: 1, active: false },
-          { dbm: 5, mw: 3, active: false },
-          { dbm: 10, mw: 10, active: false },
-          { dbm: 14, mw: 25, active: false },
-          { dbm: 17, mw: 50, active: false },
-          { dbm: 20, mw: 100, active: true },
-          ...(mockBandOf(mockRadioOf(params.device)) !== '2g' ? [{ dbm: 23, mw: 199, active: false }] : [])
-        ]
-      };
+      return mockTxpowerList(params.device);
     case 'iwinfo.assoclist': {
       const b = mockBandOf(mockRadioOf(params.device));
       const band = b === '2g' ? '24' : b === '6g' ? '6' : '5';
@@ -1005,7 +1015,12 @@ export function mockCall(object: string, method: string, params: Record<string, 
           iperfServer: String(m.iperf_server || ''),
           speedCron: String(m.speed_cron || 'off'),
           speedCronTime: String(m.speed_cron_time || '04:15')
-        }
+        },
+        apLimits: Object.fromEntries(
+          Object.entries(MOCK_UCI.wireless ?? {}).flatMap(([id, s]) =>
+            s['.type'] === 'wifi-device' ? [[id.replace('radio', 'phy'), 8]] : []
+          )
+        )
       };
     }
     case 'flux.monitor.status':
@@ -1165,6 +1180,8 @@ export function mockCall(object: string, method: string, params: Record<string, 
                   flux_version: b.version,
                   clientCount: b.clients.length,
                   self: false,
+                  // ?apoff: the first access point has no power.
+                  ...(b === MOCK_BEACONS[0] && /[?&]apoff\b/.test(globalThis.location?.search ?? '') ? { online: false } : {}),
                   paired: mockUnpaired.has(b.ip) ? 'no' : 'yes'
                 }))
             : mockMesh.role === 'agent'
@@ -1672,6 +1689,8 @@ function mockBeaconCall(ip: string, object: string, method: string, params: Reco
       return {};
     case 'luci.setPassword':
       return { result: true };
+    case 'iwinfo.txpowerlist':
+      return mockTxpowerList(params.device);
     case 'iwinfo.countrylist':
       return {
         results: [
@@ -1870,6 +1889,7 @@ function mockBeaconCall(ip: string, object: string, method: string, params: Reco
               disabled: '0',
               hidden: spec.hidden ? '1' : '0',
               isolate: spec.isolate ? '1' : '0',
+              ...macFilterOf(spec),
               ...(isOpen ? { ieee80211r: '0' } : {
                 key: String(spec.key || ''),
                 ieee80211r: spec.roaming === false ? '0' : '1'

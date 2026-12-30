@@ -1,3 +1,4 @@
+import { rootPasswordSet } from './rootPassword';
 import { tr } from './i18n';
 import { stageNetLedDark } from './netLed';
 import { call, callBatch, defaultUbusClient, getVolatileAuthCreds, setVolatileGatewayPassword, uciSet, uciAdd, uciDelete, uciApply, uciApplyRollback, UbusError, type UbusClient } from './ubus';
@@ -18,6 +19,8 @@ import {
   getUciConfig,
   getUciOption,
   getUciSection,
+  noUciIfMissing,
+  readFileOrEmpty,
   readFileText,
   type UciSection
 } from './schemas';
@@ -39,9 +42,25 @@ export async function loadSystem(client: UbusClient = defaultUbusClient): Promis
   return { id: '@system[0]', hostname: 'OpenWrt', timezone: 'UTC', zonename: 'UTC' };
 }
 
-export async function saveSystem(c: SysCfg, client: UbusClient = defaultUbusClient): Promise<void> {
-  await stageSystem(c, client);
+/**
+ * Saves what the person changed since `loaded` was read, and returns the settings the router has now. A name or time
+ * zone set meanwhile in another browser or in LuCI stays (HW-86).
+ */
+export async function saveSystem(c: SysCfg, loaded: SysCfg, client: UbusClient = defaultUbusClient): Promise<SysCfg> {
+  const now = await loadSystem(client);
+  // The two time zone options are one setting.
+  const zone = c.zonename === loaded.zonename && c.timezone === loaded.timezone ? now : c;
+  const next = {
+    id: now.id,
+    hostname: c.hostname === loaded.hostname ? now.hostname : c.hostname,
+    timezone: zone.timezone,
+    zonename: zone.zonename
+  };
+  // The router answers an apply without changes with an error (HW-73).
+  if (next.hostname === now.hostname && next.timezone === now.timezone && next.zonename === now.zonename) return now;
+  await stageSystem(next, client);
   await client.uciApply();
+  return next;
 }
 
 /** Stages hostname and time zone without applying (callers batch them into one apply). */
@@ -68,6 +87,7 @@ export async function setPassword(password: string, client: UbusClient = default
   if (!works) {
     throw new Error(tr('system.passwordNotWorking', 'The router refused a test sign-in with the new password. Stay signed in here and set the password again.'));
   }
+  if (password) rootPasswordSet(client.targetIp);
   // Only the root password changed: keep what another signed-in user typed.
   if (client === defaultUbusClient && getVolatileAuthCreds()?.username === 'root') setVolatileGatewayPassword(password);
 }
@@ -198,6 +218,8 @@ export interface SshCfg {
   passwordAuth: boolean;
   rootPasswordAuth: boolean;
   keys: string;
+  /** The key file could not be read: saving would erase it. */
+  keysUnread?: boolean;
 }
 
 export async function loadSsh(): Promise<SshCfg> {
@@ -207,14 +229,15 @@ export async function loadSsh(): Promise<SshCfg> {
     for (const [k, v] of Object.entries(values)) {
       if (v['.type'] === 'dropbear') { id = k; s = v; break; }
     }
-    const keys = await readFileText('/etc/dropbear/authorized_keys').catch(() => '');
+    const keys = await readFileOrEmpty('/etc/dropbear/authorized_keys').catch(() => null);
     return {
       id,
       installed: true,
       port: optOr(s.Port, '22'),
       passwordAuth: s.PasswordAuth !== 'off' && s.PasswordAuth !== '0',
       rootPasswordAuth: s.RootPasswordAuth !== 'off' && s.RootPasswordAuth !== '0',
-      keys
+      keys: keys ?? '',
+      ...(keys === null ? { keysUnread: true } : {})
     };
   } catch {
     return { id: '', installed: false, port: '22', passwordAuth: true, rootPasswordAuth: true, keys: '' };
@@ -236,11 +259,30 @@ export function sshLockoutProblem(c: Pick<SshCfg, 'passwordAuth' | 'rootPassword
   return '';
 }
 
+/** What else on this router answers on `port` (TCP): SSH there would not start, or would take the page away. */
+async function sshPortTaken(port: string): Promise<string> {
+  const web = await getUciConfig('uhttpd').catch(noUciIfMissing);
+  const ports = Object.values(web)
+    .filter((s) => s['.type'] === 'uhttpd')
+    .flatMap((s) => [s.listen_http, s.listen_https])
+    .flatMap((v) => (Array.isArray(v) ? v.map(String) : typeof v === 'string' ? v.split(/\s+/) : []))
+    .map((v) => v.slice(v.lastIndexOf(':') + 1));
+  if (ports.includes(port)) {
+    return tr('system.sshPortIsWeb', 'Port {port} is used by the web page of this router. Choose another port for SSH.', { port });
+  }
+  return port === '53' ? tr('system.sshPortIsDns', 'Port 53 is used by the DNS server of this router. Choose another port for SSH.') : '';
+}
+
 export async function saveSsh(c: SshCfg): Promise<void> {
+  if (c.keysUnread) {
+    throw new Error(tr('system.sshKeysUnread', 'The SSH keys on the router could not be read, so nothing was saved. Reload the page and try again.'));
+  }
   const problem = sshLockoutProblem(c);
   if (problem) throw new Error(problem);
   const port = c.port.trim() || '22';
   if (!isIntIn(port, 1, 65535)) throw new Error(tr('system.sshPortMustBeBetween', 'SSH port must be between 1 and 65535.'));
+  const taken = await sshPortTaken(port);
+  if (taken) throw new Error(taken);
   // Keys first: password login is only switched off once the keys that replace it are on disk.
   try {
     await call('file', 'write', { path: '/etc/dropbear/authorized_keys', data: c.keys, mode: 0o600 });

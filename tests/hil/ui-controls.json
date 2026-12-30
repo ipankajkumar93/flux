@@ -34,9 +34,7 @@
   ],
   "button:Hide password": [
    "gateway",
-   "adopted",
-   "monitored",
-   "standalone"
+   "adopted"
   ],
   "button:Network device for Status LED": [
    "gateway",
@@ -594,9 +592,6 @@
   "field:Subnet mask": [
    "gateway"
   ],
-  "field:Transmit power (dBm) 0–30 dBm (blank = Driver default / regulatory max). Common": [
-   "gateway"
-  ],
   "field:Username": [
    "gateway"
   ],
@@ -622,6 +617,15 @@
    "gateway"
   ],
   "select:Security": [
+   "gateway"
+  ],
+  "select:Transmit power (dBm)": [
+   "gateway"
+  ],
+  "select:Transmit power on 2.4 GHz": [
+   "gateway"
+  ],
+  "select:Transmit power on 5 GHz": [
    "gateway"
   ]
  },
@@ -2267,6 +2271,11 @@
    "monitored",
    "standalone"
   ],
+  "field:Allowed domains": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
   "field:Custom DHCP DNS (Option 6)": [
    "gateway",
    "adopted",
@@ -2573,6 +2582,21 @@
   "select:Transmit power": [
    "gateway",
    "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:Transmit power on 2.4 GHz": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "select:Transmit power on 5 GHz": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "select:Transmit power on 6 GHz": [
+   "gateway",
    "monitored",
    "standalone"
   ],

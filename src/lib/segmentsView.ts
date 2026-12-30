@@ -4,48 +4,39 @@ import type { SwitchInventory } from './vlanAdapters';
 
 export interface QuickTemplate {
   key: SegmentPreset;
-  title: string;
-  tag: string;
   blurb: string;
   icon: string;
   tone: string;
 }
 
+/** Their names and VLAN labels: templateOffer in segmentWizard.ts. */
 export const QUICK_TEMPLATES: QuickTemplate[] = [
   {
     key: 'guest',
-    title: 'Guest',
-    tag: 'VLAN 10',
     blurb: 'Internet only · isolated',
     icon: 'i-guest',
     tone: 'tone-good'
   },
-  { key: 'iot', title: 'IoT', tag: 'VLAN 20', blurb: 'Smart home · one-way LAN', icon: 'i-smart-home', tone: 'tone-warn' },
+  { key: 'iot', blurb: 'Smart home · one-way LAN', icon: 'i-smart-home', tone: 'tone-warn' },
   {
     key: 'kids',
-    title: 'Kids',
-    tag: 'VLAN 30',
     blurb: 'Safe internet · isolated',
     icon: 'i-kids',
     tone: 'tone-violet'
   },
   {
     key: 'cameras',
-    title: 'Cameras',
-    tag: 'VLAN 40',
     blurb: 'No internet · local only',
     icon: 'i-camera',
     tone: 'tone-crit'
   },
   {
     key: 'servers',
-    title: 'Servers',
-    tag: 'VLAN 50',
     blurb: 'Homelab · NAS access',
     icon: 'i-services',
     tone: 'tone-cyan'
   },
-  { key: 'custom', title: 'Custom', tag: 'Flexible', blurb: 'Custom IP, Wi-Fi & ports', icon: 'i-sliders', tone: '' }
+  { key: 'custom', blurb: 'Custom IP, Wi-Fi & ports', icon: 'i-sliders', tone: '' }
 ];
 
 export function policySummary(seg: Pick<Segment, 'interSegment'>): string {

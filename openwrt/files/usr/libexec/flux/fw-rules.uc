@@ -2,11 +2,18 @@
 // Flux firewall include builder (U-TD7bw; extended by U-TD10 for People pause/bedtime).
 // Reads COMMITTED /etc/config/flux directly so uncommitted staged edits never leak into the firewall,
 // validates every value strictly, and atomically replaces `table inet flux` via `nft -f -`.
+// It also cuts devices off at once (HW-75): fw4 accepts packets of open connections before it looks at
+// any rule, so Flux's own Block, Pause and Schedule rules (/etc/config/firewall) would only stop new
+// connections. This chain runs before fw4's and stops both directions, open connections included.
 // Usage: fw-rules.uc [--print | --apply]
 import { readfile, writefile, unlink, popen } from 'fs';
 
 const mode = ARGV[0] == '--apply' ? 'apply' : 'print';
 const cfgPath = getenv('FLUX_UCI_FILE') || '/etc/config/flux';
+const fwCfgPath = getenv('FLUX_FW_UCI_FILE') || '/etc/config/firewall';
+// Written by fw4 just before it runs this include: the devices of each zone. (`fw4 zone <name>` would
+// wait forever for the lock that fw4 holds while it runs its includes.)
+const FW4_STATE = getenv('FLUX_FW4_STATE') || '/var/run/fw4.state';
 // Last --apply failure, read by the UI after a firewall reload (fw4 only logs include errors).
 const ERR_PATH = '/tmp/flux-fw-rules.err';
 // UTC offset the bedtime hours were compiled with (nft turns local times into UTC at load).
@@ -14,6 +21,13 @@ const ERR_PATH = '/tmp/flux-fw-rules.err';
 // (DST change, timezone edit). Absent when no rule depends on the time of day.
 const TZ_STATE = '/var/run/flux-fw-rules.tz';
 let usesLocalHours = false;
+// Present while fw4 itself has Flux schedule rules: their hours need a firewall reload after a DST change.
+const FW4_HOURS = '/var/run/flux-fw-rules.fw4';
+let fw4Hours = false;
+// Present while flow offloading is on: the moments ("<weekday 1-7> HH:MM") a schedule starts. Offloaded
+// connections skip every chain, so tz-watch reloads the firewall then, which ends the offloading.
+const STARTS = '/var/run/flux-fw-rules.starts';
+let starts = {};
 
 function utcOffset() {
 	let t = time();
@@ -172,6 +186,110 @@ function daySetExpr(keys) {
 	return 'meta day { ' + join(', ', map(keys, (k) => `"${DAY_NAME[k]}"`)) + ' } ';
 }
 
+// Sets and limits the rules refer to (written before the chain in the table).
+let objects = [];
+
+function noteStarts(days, from) {
+	for (let i, d in DAY_ORDER)
+		if (!length(days) || index(days, d) >= 0) starts[`${i + 1} ${substr(from, 0, 5)}`] = true;
+}
+
+let neighbours = null;
+// Addresses a device uses right now, so its downloads stop before it sends another packet.
+function knownAddresses(macs, v6) {
+	if (neighbours == null) {
+		neighbours = [];
+		let p = popen('ip neigh show 2>/dev/null', 'r');
+		for (let line in split(p?.read('all') || '', '\n')) {
+			let m = match(line, /^([0-9a-fA-F.:]+) dev [^ ]+ lladdr ([0-9a-fA-F:]{17}) /);
+			if (m) push(neighbours, { ip: lc(m[1]), mac: lc(m[2]) });
+		}
+		p?.close();
+	}
+	let seen = {};
+	for (let n in neighbours) {
+		if (index(macs, n.mac) < 0) continue;
+		if (v6 ? (index(n.ip, ':') >= 0 && !match(n.ip, /^fe[89ab]/)) : isIpv4(n.ip)) seen[n.ip] = true;
+	}
+	return slice(keys(seen), 0, 64);
+}
+
+// Packets towards a device carry its IP address, not its MAC address: note the addresses it sends from.
+// They are forgotten after 5 quiet minutes, so an address handed to another device is not held back.
+function addAddressSets(rules, id, mExpr, macs) {
+	for (let v6 in [false, true]) {
+		let ips = knownAddresses(macs, v6), fam = v6 ? 'ip6' : 'ip', name = `cut${v6 ? 6 : 4}_${id}`;
+		push(objects, `\tset ${name} {\n\t\ttype ${v6 ? 'ipv6_addr' : 'ipv4_addr'}\n\t\tsize 256\n\t\tflags dynamic,timeout\n\t\ttimeout 5m\n` +
+			(length(ips) ? `\t\telements = { ${join(', ', ips)} }\n` : '') + '\t}');
+		push(rules, `\t\t${mExpr} ${v6 ? 'ip6 saddr != fe80::/10 ' : ''}update @${name} { ${fam} saddr }`);
+	}
+}
+
+// Both directions; `when` = time condition, `out`/`back` = devices of the zone (or '' for any network).
+function addCut(rules, id, mExpr, when, out, back) {
+	push(rules, `\t\t${mExpr} ${out}${when}meta l4proto tcp reject with tcp reset`);
+	push(rules, `\t\t${mExpr} ${out}${when}reject`);
+	push(rules, `\t\t${back}ip daddr @cut4_${id} ${when}drop`);
+	push(rules, `\t\t${back}ip6 daddr @cut6_${id} ${when}drop`);
+}
+
+// Devices of a firewall zone, from fw4's own state.
+function zoneDevices(name) {
+	let st = null;
+	try { st = json(readfile(FW4_STATE) || 'null'); } catch (e) {}
+	let seen = {};
+	for (let z in (type(st) == 'object' && type(st.zones) == 'array' ? st.zones : [])) {
+		if (z?.name != name || type(z.match_devices) != 'array') continue;
+		for (let d in z.match_devices)
+			if (type(d) == 'string' && match(d, /^[A-Za-z0-9_.@-]{1,15}$/)) seen[d] = true;
+	}
+	return sort(keys(seen));
+}
+
+const CUT_KEYS = ['name', 'src', 'dest', 'src_mac', 'proto', 'target', 'enabled', 'start_time', 'stop_time', 'weekdays'];
+
+// Flux's Block / Pause / Schedule rules in /etc/config/firewall, exactly as Flux writes them. A rule that
+// somebody narrowed by hand (a port, an address, other hours) stays with fw4 alone.
+function buildCutRules(sections) {
+	let rules = [], known = {}, zones = {};
+	for (let sec in sections) {
+		let v = sec.values;
+		if (sec.type != 'rule' || type(v.name) != 'string' || !match(v.name, /^(Block:|Parental)/)) continue;
+		if (v.enabled == '0' || (v.target != 'REJECT' && v.target != 'DROP') || v.proto != 'all') continue;
+		if (length(filter(keys(v), (k) => index(CUT_KEYS, k) < 0))) continue;
+		let mac = lc(trim(type(v.src_mac) == 'array' ? (length(v.src_mac) == 1 ? v.src_mac[0] : '') : '' + (v.src_mac || '')));
+		if (!isMac(mac) || type(v.dest) != 'string') continue;
+
+		let when = '';
+		let rawDays = type(v.weekdays) == 'array' ? v.weekdays : filter(split(trim('' + (v.weekdays || '')), /[ \t]+/), (d) => length(d) > 0);
+		let days = parseDays(rawDays);
+		if (length(days) != length(rawDays)) continue;
+		if (v.start_time || v.stop_time || length(days)) {
+			let from = '' + (v.start_time || '00:00:00'), to = '' + (v.stop_time || '23:59:59');
+			let hhmmss = /^([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$/;
+			if (!match(from, hhmmss) || !match(to, hhmmss)) continue;
+			if (length(from) == 5) from += ':00';
+			if (length(to) == 5) to += ':00';
+			// nft refuses a range that runs backwards, and would then refuse the whole table.
+			if (from >= to) continue;
+			when = daySetExpr(days) + hourRangeExpr(from, to);
+			usesLocalHours = fw4Hours = true;
+			noteStarts(days, from);
+		}
+
+		zones[v.dest] ??= zoneDevices(v.dest);
+		if (!length(zones[v.dest])) continue;
+		let devs = '{ ' + join(', ', map(zones[v.dest], (d) => `"${d}"`)) + ' } ';
+		let id = replace(mac, /:/g, ''), mExpr = `ether saddr ${mac}`;
+		if (!known[id]) {
+			known[id] = true;
+			addAddressSets(rules, id, mExpr, [mac]);
+		}
+		addCut(rules, id, mExpr, when, 'oifname ' + devs, 'iifname ' + devs);
+	}
+	return rules;
+}
+
 function buildPeopleRules(sections) {
 	let personMacs = {};
 	let personOrder = [];
@@ -220,33 +338,32 @@ function buildPeopleRules(sections) {
 	sort(pauses, (a, b) => a.pid < b.pid ? -1 : (a.pid > b.pid ? 1 : 0));
 	sort(bedtimes, (a, b) => a.pid < b.pid ? -1 : (a.pid > b.pid ? 1 : 0));
 
-	for (let p in pauses) {
-		let mExpr = 'ether saddr { ' + join(', ', personMacs[p.pid]) + ' }';
-		if (p.until > 0) {
-			push(rules, `\t\t${mExpr} meta time < ${p.until} reject`);
-		} else {
-			push(rules, `\t\t${mExpr} reject`);
-		}
+	let macSet = (pid) => 'ether saddr { ' + join(', ', personMacs[pid]) + ' }';
+	let known = {};
+	for (let c in [...pauses, ...bedtimes]) {
+		if (known[c.pid]) continue;
+		known[c.pid] = true;
+		addAddressSets(rules, `p_${c.pid}`, macSet(c.pid), personMacs[c.pid]);
 	}
+	for (let p in pauses)
+		addCut(rules, `p_${p.pid}`, macSet(p.pid), p.until > 0 ? `meta time < ${p.until} ` : '', '', '');
 	for (let b in bedtimes) {
-		let mExpr = 'ether saddr { ' + join(', ', personMacs[b.pid]) + ' }';
+		let id = `p_${b.pid}`, mExpr = macSet(b.pid);
+		noteStarts(b.days, b.from);
 		if (b.from < b.to) {
-			push(rules, `\t\t${mExpr} ${daySetExpr(b.days)}${hourRangeExpr(b.from, endExclusive(b.to))}reject`);
+			addCut(rules, id, mExpr, daySetExpr(b.days) + hourRangeExpr(b.from, endExclusive(b.to)), '', '');
 		} else {
 			// Overnight window: split at midnight and shift morning days forward by one day.
 			let nextSeen = {};
 			for (let d in b.days) nextSeen[DAY_NEXT[d]] = true;
 			let nextDays = filter(DAY_ORDER, (d) => nextSeen[d]);
-			push(rules, `\t\t${mExpr} ${daySetExpr(b.days)}${hourRangeExpr(b.from, '23:59:59')}reject`);
+			addCut(rules, id, mExpr, daySetExpr(b.days) + hourRangeExpr(b.from, '23:59:59'), '', '');
 			if (b.to != '00:00')
-				push(rules, `\t\t${mExpr} ${daySetExpr(nextDays)}${hourRangeExpr('00:00', endExclusive(b.to))}reject`);
+				addCut(rules, id, mExpr, daySetExpr(nextDays) + hourRangeExpr('00:00', endExclusive(b.to)), '', '');
 		}
 	}
 	return rules;
 }
-
-// Sets and limits the rules refer to (written before the chain in the table).
-let objects = [];
 
 // Download limit. The packets to a device carry its IP address, not its MAC address, and a device keeps
 // changing its IPv6 addresses. So the firewall notes the source address of every IPv6 packet the device
@@ -260,8 +377,8 @@ function addDownloadLimit(rules, r, id) {
 	if (isIpv4(r.ip)) push(rules, `\t\tip daddr ${r.ip} limit name "dl_${id}" drop`);
 }
 
-function buildRules(sections) {
-	let rules = buildPeopleRules(sections);
+function buildRules(sections, fwSections) {
+	let rules = [...buildPeopleRules(sections), ...buildCutRules(fwSections)];
 	let limits = [];
 	for (let sec in sections) {
 		if (sec.type != 'bw_limit') continue;
@@ -299,7 +416,11 @@ function buildRules(sections) {
 
 let raw = '';
 try { raw = readfile(cfgPath) || ''; } catch (e) { raw = ''; }
-let rules = buildRules(parseUci(raw));
+let fwRaw = '';
+try { fwRaw = readfile(fwCfgPath) || ''; } catch (e) { fwRaw = ''; }
+let fwSections = parseUci(fwRaw);
+let rules = buildRules(parseUci(raw), fwSections);
+let offload = length(filter(fwSections, (s) => s.type == 'defaults' && s.values.flow_offloading == '1')) > 0;
 
 if (!length(rules)) {
 	if (mode == 'print') {
@@ -311,6 +432,8 @@ if (!length(rules)) {
 	if (d != 0) fail(`nft destroy exited with ${d}`);
 	unlink(ERR_PATH);
 	unlink(TZ_STATE);
+	unlink(FW4_HOURS);
+	unlink(STARTS);
 	exit(0);
 }
 
@@ -341,4 +464,8 @@ if (rc != 0) fail(`nft rejected the rules (exit ${rc}); the previous rules stay 
 unlink(ERR_PATH);
 if (usesLocalHours) writefile(TZ_STATE, `${utcOffset()}\n`);
 else unlink(TZ_STATE);
+if (fw4Hours) writefile(FW4_HOURS, '');
+else unlink(FW4_HOURS);
+if (offload && length(starts)) writefile(STARTS, join('\n', sort(keys(starts))) + '\n');
+else unlink(STARTS);
 exit(0);

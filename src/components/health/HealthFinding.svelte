@@ -1,8 +1,10 @@
 <script lang="ts">
   import { tr } from '../../lib/i18n';
   // One finding: select box (safe fixes), severity, Fix button, preferred option and new passphrase.
-  import type { AuditFinding } from '../../lib/audit';
+  import { fleetAuditState, type AuditFinding } from '../../lib/audit';
+  import { NO_ROOT_PASSWORD } from '../../lib/rootPassword';
   import { sevChipCls } from '../../lib/configHealthView';
+  import { openPasswordCard } from '../../lib/jump';
   import { session } from '../../lib/stores';
   import { generateWifiPassphrase } from '../../lib/wifiNetTx';
   import PasswordInput from '../PasswordInput.svelte';
@@ -50,6 +52,14 @@
     {#if f.fixable && !$session.readOnly}
       <button class="btn sm primary" type="button" disabled={fixing} onclick={onFix}>
         {fixingId === f.id ? tr('healthFinding.fixing', 'Fixing…') : f.fixLabel || tr('healthFinding.fixNow', 'Fix Now')}
+      </button>
+    {:else if f.ruleId === NO_ROOT_PASSWORD && !$session.readOnly}
+      <button
+        class="btn sm"
+        type="button"
+        onclick={() => openPasswordCard(f.routerIp === $fleetAuditState.report?.localIp ? '' : f.routerIp)}
+      >
+        {tr('common.setPassword', 'Set password')}
       </button>
     {/if}
   </div>

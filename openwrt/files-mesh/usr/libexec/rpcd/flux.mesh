@@ -309,6 +309,16 @@ _UC_BAND_HELPER='
 		}
 		return "";
 	};
+	// The devices of a Wi-Fi block or allow list; empty when there is no filter. Same as macFilterOf in meshCrypto.ts.
+	let macList = (mode, list) => {
+		if (mode != "deny" && mode != "allow") return [];
+		let out = [];
+		for (let m in (type(list) == "array" ? list : split("" + (list || ""), /[ \t]+/))) {
+			m = uc(trim("" + m));
+			if (match(m, /^([0-9A-F][0-9A-F]:){5}[0-9A-F][0-9A-F]$/) && index(out, m) < 0) push(out, m);
+		}
+		return sort(out);
+	};
 '
 
 # Build canonical Main LAN SSID summary JSON + profile_rev hash via ucode.
@@ -349,7 +359,7 @@ _main_wifi_json() {
 				let sig = band + "|" + ssid + "|" + enc + "|" + key;
 				if (seen[sig]) continue;
 				seen[sig] = true;
-				push(out, {
+				let spec = {
 					ssid: ssid,
 					enc: enc,
 					key: key,
@@ -357,7 +367,11 @@ _main_wifi_json() {
 					hidden: s.hidden == "1",
 					isolate: s.isolate == "1",
 					roaming: (enc == "none" || enc == "owe") ? false : (s.ieee80211r == "1")
-				});
+				};
+				// HW-107: the block (or allow) list of the network. Left out without one: same revision as before.
+				let macs = macList(s.macfilter, s.maclist);
+				if (length(macs)) { spec.macfilter = s.macfilter; spec.maclist = macs; }
+				push(out, spec);
 			}
 			return out;
 		};
@@ -391,15 +405,19 @@ _main_wifi_json() {
 			}
 			break;
 		}
-		let norm = map(ssids, (s) => ({
-			band: "" + (s.band || ""),
-			ssid: s.ssid,
-			enc: s.enc,
-			keyHash: substr(sha256(s.key || ""), 0, 16),
-			hidden: s.hidden,
-			isolate: s.isolate,
-			roaming: s.roaming && s.enc != "none" && s.enc != "owe"
-		}));
+		let norm = map(ssids, (s) => {
+			let n = {
+				band: "" + (s.band || ""),
+				ssid: s.ssid,
+				enc: s.enc,
+				keyHash: substr(sha256(s.key || ""), 0, 16),
+				hidden: s.hidden,
+				isolate: s.isolate,
+				roaming: s.roaming && s.enc != "none" && s.enc != "owe"
+			};
+			if (s.macfilter) n.macs = s.macfilter + ":" + join(",", s.maclist);
+			return n;
+		});
 		norm = sort(norm, (a, b) => (a.band + a.ssid + a.enc) < (b.band + b.ssid + b.enc) ? -1 : ((a.band + a.ssid + a.enc) > (b.band + b.ssid + b.enc) ? 1 : 0));
 		let revSrc = { country: country, ssids: norm };
 		if (steering) revSrc.steering = steering;
@@ -610,6 +628,14 @@ _match_wifi_profile() {
 				c.delete("wireless", targetSec, "disabled");
 				if (spec.hidden) c.set("wireless", targetSec, "hidden", "1"); else c.delete("wireless", targetSec, "hidden");
 				if (spec.isolate) c.set("wireless", targetSec, "isolate", "1"); else c.delete("wireless", targetSec, "isolate");
+				let macs = macList(spec.macfilter, spec.maclist);
+				if (length(macs)) {
+					c.set("wireless", targetSec, "macfilter", spec.macfilter);
+					c.set("wireless", targetSec, "maclist", macs);
+				} else {
+					c.delete("wireless", targetSec, "macfilter");
+					c.delete("wireless", targetSec, "maclist");
+				}
 				if (isOpen) {
 					c.delete("wireless", targetSec, "key");
 					c.set("wireless", targetSec, "ieee80211r", "0");
@@ -2348,6 +2374,28 @@ EOF
 					};
 					// HW-53 end
 
+					// HW-71 begin: an AP that answers at two addresses of the LAN is one router, not two. The
+					// proof is its own join id together with its MAC (behind a wireless repeater different
+					// routers can show the same MAC). The address known from before stays.
+					let dropSecondAddresses = (list, cache, known, joinOf) => {
+						let keepIp = {};
+						for (let i = 0; i < length(list); i++) {
+							let n = list[i], jid = joinOf(n.ip);
+							if (n.self || !jid || !n.mac) continue;
+							let id = jid + " " + uc("" + n.mac);
+							if (!keepIp[id] || (known[n.ip] && !known[keepIp[id]])) keepIp[id] = n.ip;
+						}
+						let kept = [];
+						for (let i = 0; i < length(list); i++) {
+							let n = list[i], jid = joinOf(n.ip);
+							let first = (n.self || !jid || !n.mac) ? n.ip : keepIp[jid + " " + uc("" + n.mac)];
+							if (first == n.ip) push(kept, n);
+							else delete cache[n.ip];
+						}
+						return kept;
+					};
+					// HW-71 end
+
 					if (selfRole == "controller") {
 						let dropIps = [];
 						let cachedIps = {};
@@ -2401,6 +2449,10 @@ EOF
 						}
 						// After every live record (umdns, cache, ident) is known.
 						nodes = dropMovedGhosts(nodes, peersCache, cachedIps);
+						let knownBefore = {};
+						try { knownBefore = json(prevCacheStr || "{}"); } catch (e) {}
+						if (type(knownBefore) != "object") knownBefore = {};
+						nodes = dropSecondAddresses(nodes, peersCache, knownBefore, (ip) => "" + (liveOf(ip)?.join_id || ""));
 						let nextCacheStr = sprintf("%J\n", peersCache);
 						writefile("/tmp/flux-mesh-peers.json", nextCacheStr);
 						if (nextCacheStr != prevCacheStr) {

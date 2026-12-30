@@ -1,15 +1,20 @@
 // Wireless screen flows with injectable deps (tested in tests/wireless-view.test.ts): checks before
 // Apply, the broadcast check after it, and the Gateway → Adopted AP sync after a kept change.
-import { assessWirelessRisk, getAssociatedCountsByIfname } from './mgmtGuard';
+import { assessWirelessRisk, getAssociatedCountsByIfname, getAssociatedMacsByIfname } from './mgmtGuard';
 import { checkBeaconRadios, syncAdoptedBeacons } from './meshSync';
 import { toast } from './toast';
 import { getExternalConflictWarning } from './uciTx';
-import { waitForRadiosHealthy, type WifiRadio, type WifiSsid } from './wireless';
-import { bandSsidProblem, riskSsids, txpowerProblem } from './wirelessView';
+import { apLimitProblem, waitForRadiosHealthy, type WifiRadio, type WifiSsid } from './wireless';
+import { bandSsidProblem, countryChannelWarnings, riskSsids, ssidChangeWarnings, txpowerProblem } from './wirelessView';
 import { tr } from './i18n';
+import { moveSchedules, renamedNetworks } from './wifiSchedule';
+import { mirrorToAdoptedAps } from './wifiScheduleMesh';
 
 export const wirelessDeps = {
+  moveSchedules,
+  mirrorToAdoptedAps,
   getAssociatedCountsByIfname,
+  getAssociatedMacsByIfname,
   getExternalConflictWarning,
   waitForRadiosHealthy,
   syncAdoptedBeacons,
@@ -26,21 +31,60 @@ export async function wirelessPreflight(
   r: WifiRadio,
   orig: WifiRadio | undefined,
   skipPrompt: boolean,
-  deps: Pick<WirelessDeps, 'getAssociatedCountsByIfname' | 'getExternalConflictWarning'> = wirelessDeps
+  /** Every band as saved, for what the change means on the others. */
+  radios: WifiRadio[] = [],
+  deps: Pick<WirelessDeps, 'getAssociatedMacsByIfname' | 'getExternalConflictWarning'> = wirelessDeps
 ): Promise<{ error: string; warnings: string[] }> {
-  const error = bandSsidProblem(r, orig) || txpowerProblem(r);
+  const more = r.ssids.filter((s) => !s.disabled).length > (orig?.ssids.filter((s) => !s.disabled).length ?? 0);
+  const error = bandSsidProblem(r, orig) || txpowerProblem(r) || (more ? apLimitProblem(r) : '');
   if (error || skipPrompt) return { error, warnings: [] };
-  const [counts, extWarn] = await Promise.all([
-    deps.getAssociatedCountsByIfname(),
+  const [macs, extWarn] = await Promise.all([
+    deps.getAssociatedMacsByIfname(),
     deps.getExternalConflictWarning(['wireless'])
   ]);
   const risk = assessWirelessRisk({
     bandLabel: r.bandLabel,
     radioDisabled: r.disabled,
     prevRadioDisabled: Boolean(orig?.disabled),
-    ssids: riskSsids(r, orig, counts)
+    ssids: riskSsids(r, orig, Object.fromEntries(Object.entries(macs).map(([i, list]) => [i, list.length])))
   });
-  return { error: '', warnings: [...risk.warnings, ...(extWarn ? [extWarn] : [])] };
+  return {
+    error: '',
+    warnings: [
+      ...risk.warnings,
+      ...ssidChangeWarnings(r, orig, radios, macs),
+      ...countryChannelWarnings(r, orig, radios),
+      ...(extWarn ? [extWarn] : [])
+    ]
+  };
+}
+
+/**
+ * After a kept change: the quiet hours of a renamed network follow its new name (HW-99), here and on the Adopted APs.
+ * Call it after the access points got the new name; the Wi-Fi change itself is saved whatever happens here.
+ */
+export async function followRenames(
+  before: WifiRadio[],
+  after: WifiRadio[],
+  deps: Pick<WirelessDeps, 'moveSchedules' | 'mirrorToAdoptedAps' | 'toast'> = wirelessDeps
+): Promise<void> {
+  const nets = (list: WifiRadio[]) => list.flatMap((r) => r.ssids);
+  const renamed = renamedNetworks(nets(before), nets(after));
+  if (!renamed.size) return;
+  try {
+    if (!(await deps.moveSchedules(renamed))) return;
+    const aps = await deps.mirrorToAdoptedAps();
+    if (aps.some((a) => !a.ok))
+      deps.toast(
+        tr('wirelessRun.schedulesNotOnAps', 'The Wi-Fi schedule follows the new name here, but not on every access point. Open Wi-Fi Schedule to update them.'),
+        'warning'
+      );
+  } catch {
+    deps.toast(
+      tr('wirelessRun.scheduleNotMoved', 'The Wi-Fi schedule still has the old network name. Open Wi-Fi Schedule and add it again.'),
+      'error'
+    );
+  }
 }
 
 /** What deleting the matching Wi-Fi networks costs right now, for the confirmation dialog (S-39). */

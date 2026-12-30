@@ -254,7 +254,8 @@ async function staged(
   await applyWithVerifiedConfirm({ client, configs, ...opts });
 }
 
-const LOOP_PROTECTION = { stp: '1', forward_delay: '4', max_age: '6' };
+/** A cable and a wireless link to the same network form a loop: the bridge closes one of the two. */
+export const LOOP_PROTECTION = { stp: '1', forward_delay: '4', max_age: '6' };
 
 /** The bridge the LAN is on: a cable and the wireless link meet there, so it needs loop protection. */
 export function lanBridge(

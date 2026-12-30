@@ -247,6 +247,19 @@ export function isCidr6(s: string): boolean {
 }
 
 /** Router hostname (RFC 1123 label): 1-63 letters, digits or hyphens, not starting/ending with '-'. '' when valid. */
+/** A name as the router can keep it: ü becomes u, spaces and other signs become '-'. '' when nothing is left. */
+export function asHostname(raw: string): string {
+  return raw
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/ß/g, 'ss')
+    .replace(/[^A-Za-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+/** A private Wi-Fi address (locally administered): a phone made it up and may change it. */
+export const isPrivateMac = (mac: string): boolean => /^[0-9a-f][26ae]/i.test(mac.trim());
+
 export function hostnameProblem(name: string): string {
   const v = name.trim();
   if (!v) return 'Enter a name.';
@@ -255,6 +268,12 @@ export function hostnameProblem(name: string): string {
     return 'Use only letters, numbers and hyphens (no spaces or underscores), not starting or ending with a hyphen.';
   }
   return '';
+}
+
+/** A domain whose names may point to private addresses (dnsmasq rebind_domain): `example.org`, or `/a.org/b.org/`. */
+export function isRebindDomain(s: string): boolean {
+  const parts = s.trim().replace(/^\/(.+)\/$/, '$1').split('/');
+  return parts.every((d) => HOST_RE.test(d) && !isIpv4(d));
 }
 
 /**

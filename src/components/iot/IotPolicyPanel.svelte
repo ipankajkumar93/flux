@@ -59,6 +59,19 @@
       </div>
     </div>
 
+    <div class="form-row">
+      <div class="lbl">
+        {tr('iotPolicyPanel.searching', 'Casting, AirPlay and printer search')}
+        <small>
+          {tr(
+            'iotPolicyPanel.searchingWhy',
+            'Apps on the main Wi-Fi do not find devices here by themselves. Keep a TV, speaker or printer on the main Wi-Fi, or enter its IP address in the app.'
+          )}
+        </small>
+      </div>
+      <div class="ctl"><span class="statechip st-paused">{tr('iotPolicyPanel.notForwarded', 'Not forwarded')}</span></div>
+    </div>
+
     <div class="form-row u-border-bottom-0">
       <div class="lbl">
         {tr('iotPolicyPanel.alwaysBlockedFromIot', 'Always blocked from IoT')}

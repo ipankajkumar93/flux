@@ -54,7 +54,21 @@ export const FLUX_STATE: readonly FluxStateEntry[] = [
   {
     path: '/var/run/flux-fw-rules.tz',
     where: 'file',
-    holds: 'UTC offset the bedtime rules were built with; tz-watch rebuilds them when it changes (DST)',
+    holds: 'UTC offset the bedtime and schedule rules were built with; tz-watch rebuilds them when it changes (DST)',
+    kept: 'no',
+    mustSurvive: false
+  },
+  {
+    path: '/var/run/flux-fw-rules.fw4',
+    where: 'file',
+    holds: 'Present while the firewall holds device schedules; tz-watch then reloads it when the UTC offset changes',
+    kept: 'no',
+    mustSurvive: false
+  },
+  {
+    path: '/var/run/flux-fw-rules.starts',
+    where: 'file',
+    holds: 'With flow offloading on: when schedules start; tz-watch reloads the firewall then to end open connections',
     kept: 'no',
     mustSurvive: false
   },

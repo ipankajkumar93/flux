@@ -94,7 +94,7 @@ test('C-76: hostname, NTP server and SSH port are validated in the lib', async (
   });
   try {
     const c = { id: '@system[0]', hostname: 'bad_name', timezone: 'UTC', zonename: 'UTC' };
-    await assert.rejects(() => saveSystem(c));
+    await assert.rejects(() => saveSystem(c, { ...c, hostname: 'r' }));
     await assert.rejects(() => stageSystem({ ...c, hostname: '-x' }));
     assert.ok(!router.calls.some((x) => x.object === 'uci' && x.method === 'set'), 'nothing staged');
     await assert.rejects(() => saveNtp(true, ['pool.ntp.org', 'bad host;rm']), /not a valid NTP/);
@@ -198,6 +198,27 @@ test('C-76 stageSystem accepts an unchanged LuCI hostname but rejects a new inva
     });
     assert.equal(router.uci.system.sys.zonename, 'Europe/Berlin');
     await assert.rejects(() => stageSystem({ id: 'sys', hostname: 'new_name', zonename: 'UTC', timezone: 'UTC0' }));
+  } finally {
+    router.restore();
+  }
+});
+
+test('HW-86: saving one setting does not write back an old value of the other', async () => {
+  const loaded = { id: 'sys', hostname: 'old', zonename: 'UTC', timezone: 'UTC0' };
+  const berlin = { zonename: 'Europe/Berlin', timezone: 'CET-1CEST,M3.5.0,M10.5.0/3' };
+  const router = createMockRouter({ uci: { system: { sys: { '.type': 'system', ...loaded, hostname: 'renamed-in-luci' } } } });
+  const sets = () => router.calls.filter((x) => x.object === 'uci' && x.method === 'apply').length;
+  try {
+    const now = await saveSystem({ ...loaded, ...berlin }, loaded);
+    assert.equal(router.uci.system.sys.hostname, 'renamed-in-luci');
+    assert.equal(router.uci.system.sys.zonename, 'Europe/Berlin');
+    assert.deepEqual(now, { id: 'sys', hostname: 'renamed-in-luci', ...berlin }, 'the page shows what the router has');
+    await saveSystem({ ...loaded, hostname: 'mine' }, loaded);
+    assert.equal(router.uci.system.sys.hostname, 'mine', 'a name the person typed is saved');
+    assert.equal(router.uci.system.sys.timezone, berlin.timezone, 'and the newer time zone stays');
+    const before = sets();
+    await saveSystem({ ...loaded, hostname: 'mine' }, loaded);
+    assert.equal(sets(), before, 'already so on the router: no empty apply');
   } finally {
     router.restore();
   }

@@ -15,6 +15,9 @@ const CRON_PATH = getenv('FLUX_CRONTAB') || '/etc/crontabs/root';
 const CRON_MARK = '# flux-wifisched';
 const SYSNET = getenv('FLUX_SYSNET') || '/sys/class/net';
 const DRY_RUN = ARGV[0] == '--dry-run';
+// OpenWrt writes this file (RAM) when the time service first says that the clock is right.
+const TIME_VALID = getenv('FLUX_TIME_VALID') || '/var/state/dnsmasqsec';
+const CLOCK_WAIT_SEC = 900;
 
 // In OpenWrt ucode, localtime().wday is 1..7 (Mon=1 .. Sun=7).
 const WDAY_KEY = ['', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
@@ -131,6 +134,14 @@ function isUp(ifname) {
 	return (hex(trim(f)) & 1) == 1;
 }
 
+// HW-100: most routers have no clock battery. After a power cut they run on an old time until the internet sets it,
+// so nothing is turned off then. Without internet the time never gets confirmed: after 15 minutes it counts anyway.
+function clockKnown() {
+	if (readfile(TIME_VALID) != null) return true;
+	let up = +(getenv('FLUX_UPTIME') ?? split(readfile('/proc/uptime') || '0', ' ')[0]);
+	return up >= CLOCK_WAIT_SEC;
+}
+
 function readState() {
 	try {
 		let d = json(readfile(STATE_PATH) || '{}');
@@ -148,6 +159,7 @@ let now = localtime();
 let dayKey = WDAY_KEY[now.wday] || '';
 let curMins = now.hour * 60 + now.min;
 
+let known = clockKnown();
 let quietSsids = {};
 let enabledCount = 0;
 if (dayKey) {
@@ -160,7 +172,7 @@ if (dayKey) {
 		let days = parseDays(s.values.days);
 		if (!ssid || !isTimeHHMM(from) || !isTimeHHMM(to) || !length(keys(days))) continue;
 		enabledCount++;
-		if (inQuietWindow({ off_from: from, off_to: to, days }, dayKey, curMins)) {
+		if (known && inQuietWindow({ off_from: from, off_to: to, days }, dayKey, curMins)) {
 			quietSsids[ssid] = true;
 		}
 	}

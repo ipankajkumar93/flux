@@ -115,7 +115,7 @@
     <Notice>
       {tr(
           'firmware.snapDevWarn',
-          'Taken on {from} ({release}); this router is {model}. Network ports, radios and switch settings may not fit and could cut you off until rollback.',
+          'Taken on {from} ({release}); this router is {model}. Its settings may not fit. Ports, radios and LEDs stay as they are on this router.',
           {
             from: preview.fromModel || tr('firmware.snapUnknownModel', 'different or unknown model'),
             release: source?.manifest.release || '—',

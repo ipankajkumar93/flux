@@ -4,10 +4,12 @@
   import { pageMeta } from '../lib/stores';
   import { onDestroy } from 'svelte';
   import Modal from '../components/Modal.svelte';
+  import Notice from '../components/Notice.svelte';
   import LuciMap from '../components/LuciMap.svelte';
   import PfFormPanel from '../components/portForward/PfForm.svelte';
   import PfRuleList from '../components/portForward/PfRuleList.svelte';
-  import { loadPortForwards, type PortFwd } from '../lib/firewall';
+  import { loadForwardContext, loadPortForwards, type ForwardContext, type PortFwd } from '../lib/firewall';
+  import { routerPortLabel, routerPortTaken } from '../lib/dmzRules';
   import { getWan, getClients, type Client } from '../lib/net';
   import {
     PF_LUCI_ROWS,
@@ -17,13 +19,14 @@
     pfFormProblem,
     pfFormSnap,
     pfPayload,
+    pfPortClash,
     pfReviewDiffs as buildReviewDiffs,
     pfRuleTitle,
     type DiffRow,
     type PfForm,
     type PfPayload
   } from '../lib/portForwardView';
-  import { removePfRun, savePfRun, togglePfRun } from '../lib/portForwardRun';
+  import { removePfRun, repairPfOrderRun, savePfRun, togglePfRun } from '../lib/portForwardRun';
   import { toast } from '../lib/toast';
   import { session } from '../lib/stores';
   import { registerUnsavedGuard } from '../lib/unsaved';
@@ -39,6 +42,23 @@
   let pfReviewOpen = $state(false);
   let pfReviewDiffs = $state<DiffRow[]>([]);
   let pfPendingPayload = $state<PfPayload | null>(null);
+  /** Another active forward on the same port, named in the review. A paused rule being edited clashes with nothing. */
+  const pfClash = $derived(
+    pfPendingPayload && (rules.find((x) => x.id === editId)?.enabled ?? true)
+      ? pfPortClash(rules, pfPendingPayload, editId)
+      : null
+  );
+  let context = $state<ForwardContext>({ dead: [], routerPorts: [], lost: [] });
+  const deadNames = $derived(
+    rules
+      .filter((r) => context.dead.includes(r.id))
+      .map((r) => pfRuleTitle(r, clients))
+      .join(', ')
+  );
+  /** A port the router itself has open to the internet, e.g. its VPN server: this forward would take it over. */
+  const pfTaken = $derived(
+    pfPendingPayload ? routerPortTaken(context.routerPorts, pfPendingPayload.port, pfPendingPayload.proto) : null
+  );
   let removeTarget = $state<PortFwd | null>(null);
 
   let form = $state<PfForm>(newPfForm());
@@ -47,12 +67,14 @@
   async function load() {
     loading = true;
     try {
-      const [r, w, c] = await Promise.all([
+      const [r, x, w, c] = await Promise.all([
         loadPortForwards(),
+        loadForwardContext(),
         getWan().catch(() => ({ ipv4: null })),
         getClients().catch(() => [])
       ]);
       rules = r;
+      context = x;
       wanIp = w?.ipv4 ?? '';
       clients = c;
       error = '';
@@ -137,6 +159,14 @@
       busy = false;
     }
   }
+  async function repairOrder() {
+    busy = true;
+    try {
+      await repairPfOrderRun(load);
+    } finally {
+      busy = false;
+    }
+  }
   async function confirmRemove() {
     if (!removeTarget) return;
     const tgt = removeTarget;
@@ -191,6 +221,17 @@
     />
   {/if}
 
+  {#if deadNames}
+    <Notice class="u-mb-14">
+      <b>{tr('portForwarding.behindDmz', 'The DMZ takes these ports first: {names}.', { names: deadNames })}</b>
+      {tr('portForwarding.behindDmzWhy', 'They do not work, because the DMZ comes before them in the firewall.')}
+      {#snippet action()}
+        {#if !$session.readOnly}
+          <button class="btn sm" type="button" disabled={busy} onclick={repairOrder}>{tr('portForwarding.putDmzLast', 'Put the DMZ last')}</button>
+        {/if}
+      {/snippet}
+    </Notice>
+  {/if}
   <PfRuleList
     {rules}
     {wanIp}
@@ -229,6 +270,21 @@
       <dd><span class="was">{d.before}</span> → {d.after}</dd>
     {/each}
   </Facts>
+  {#if pfClash}
+    <Notice class="u-mb-10">
+      <b>{tr('portForwarding.portAlreadyUsed', 'Port {port} is already forwarded.', { port: pfClash.port })}</b>
+      {tr('portForwarding.portAlreadyUsedBy', '"{name}" sends it to {ip}. Only one of the two forwards will work.', {
+        name: pfRuleTitle(pfClash, clients),
+        ip: pfClash.destIp
+      })}
+    </Notice>
+  {/if}
+  {#if pfTaken}
+    <Notice class="u-mb-10">
+      <b>{tr('portForwarding.portIsRouters', 'The router itself uses this port: {name}.', { name: routerPortLabel(pfTaken) })}</b>
+      {tr('portForwarding.portIsRoutersWhy', 'With this forward it is no longer reachable from the internet.')}
+    </Notice>
+  {/if}
   <p class="hint u-m-0">{tr('portForwarding.appliedWithA90Second', 'Applied with a 90-second auto-rollback timer so firewall mistakes revert safely.')}</p>
 </Modal>
 

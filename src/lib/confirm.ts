@@ -23,6 +23,13 @@ import {
 import { historyRecord, installHistoryHooks } from './changeHistory';
 import { reviveAfterRollback } from './uplinkRevive';
 import { reviveDarkAps } from './apRevive';
+import {
+  dropStaged,
+  dropStagedWhenBack,
+  forgetKeepWindow,
+  rememberKeepWindow,
+  rememberedKeepWindow
+} from './undoneChange';
 
 // U-TD1: snapshot the probed services before every apply with rollback (both this router and Beacons).
 installHealthHook();
@@ -79,6 +86,10 @@ let deadlineAt = 0;
 /** A Keep is talking to the router: the countdown must not roll back underneath it. */
 let keepInFlight = false;
 let currentLabel = '';
+/** Counts changes with a rollback: cleaning up after an old one stops when a new one begins. */
+let startedChanges = 0;
+/** When the router's own timer has undone the current change for sure (ms). */
+let undoneBy = 0;
 
 interface PendingConfirm {
   client: UbusClient;
@@ -89,19 +100,24 @@ interface PendingConfirm {
 }
 
 /**
- * rpcd's rollback restores the config files AND re-populates the session's staged deltas;
- * clear them so the reverted edits are not re-applied by the next save.
+ * rpcd's rollback restores the config files AND re-populates the session's staged deltas; clear them so the reverted
+ * edits are not re-applied by the next save. When the router does not answer now, go on until it does (HW-104).
  */
-async function clearRestoredStaging(client: UbusClient, configs: string[]): Promise<void> {
-  try {
-    if (configs.length) {
-      for (const cfg of configs) await client.uciRevert(cfg).catch(() => {});
-    } else {
-      await client.uciRevert();
-    }
-  } catch {
-    /* ignore */
+async function clearRestoredStaging(
+  client: UbusClient,
+  configs: string[],
+  opts: { undone?: boolean; undoneBy?: number } = {}
+): Promise<void> {
+  const started = startedChanges;
+  const own = client === defaultUbusClient;
+  const cleared = await dropStaged(client, configs);
+  if (cleared && opts.undone !== false) {
+    if (own) forgetKeepWindow();
+    return;
   }
+  void dropStagedWhenBack(client, configs, opts.undone === false ? (opts.undoneBy ?? 0) : 0, () => started === startedChanges).then((done) => {
+    if (done && own) forgetKeepWindow();
+  });
 }
 
 /**
@@ -199,6 +215,8 @@ export function startRollbackConfirm(
   const timeout = Math.max(5, Math.trunc(opts.timeout ?? 90));
   curSeconds = timeout;
   deadlineAt = activeStartedAt + timeout * 1000;
+  undoneBy = deadlineAt + (ROLLBACK_MARGIN_S + 2) * 1000;
+  startedChanges++;
   keepInFlight = false;
   activeClient = opts.client ?? defaultUbusClient;
   activeConfigs = rollbackScope(activeClient, opts.configs);
@@ -225,6 +243,10 @@ export function startRollbackConfirm(
   // The hand-off still happens over http:// (only the new page can press Keep), but say so plainly.
   const warnings = [...(opts.warnings ?? [])];
   if (newUrl?.startsWith('http:') && splitHandoff(new URL(newUrl).hash).sid) warnings.push(t('confirm.httpHandoff'));
+
+  // After a hand-off the new address confirms; this one only cleans up.
+  if (activeClient === defaultUbusClient && !newUrl)
+    rememberKeepWindow({ label, configs: activeConfigs, deadline: deadlineAt, undoneBy });
 
   confirmState.set({
     active: true,
@@ -350,7 +372,10 @@ async function keepRun(runId: number) {
     toast.error(errorText(e, tr('confirm.couldNotConfirmConfigurationChanges', 'Could not confirm configuration changes with the router. Try Keep again or Revert.')));
     return;
   }
-  if (client === defaultUbusClient) void settleHandoff(true);
+  if (client === defaultUbusClient) {
+    forgetKeepWindow();
+    void settleHandoff(true);
+  }
   void historyRecord(client, currentLabel || undefined);
   // HW-30: a kept Wi-Fi change can leave an AP next to a Wi-Fi uplink off the air; watch it.
   void reviveDarkAps(client, configs);
@@ -375,20 +400,31 @@ async function doRevert(runId = activeRunId) {
   onKeepCb = null;
   onRevertCb = null;
   resetToIdle('rolled-back');
-  let reverted = false;
-  try {
-    await client.uciRollback();
-    reverted = true;
-  } catch {
-    /* router auto-reverts on its own timer */
-  }
-  await clearRestoredStaging(client, configs);
+  const by = undoneBy;
+  // When this fails, the router reverts on its own timer.
+  const reverted = await client.uciRollback().then(
+    () => true,
+    (e: unknown) => isAlreadyRolledBack(e)
+  );
+  await clearRestoredStaging(client, configs, { undone: reverted, undoneBy: by });
   // HW-22: the restored config can leave a Wi-Fi uplink down; watch it in the background.
   void reviveAfterRollback(client, configs);
   // HW-30: … and an AP next to a Wi-Fi uplink off the air.
   void reviveDarkAps(client, configs);
   cb?.();
   if (client === defaultUbusClient) void settleHandoff(reverted);
+}
+
+/**
+ * The page was reloaded while a change waited for Keep: show the countdown again, or, when the time is over, take away
+ * what the rollback left staged. Call once after sign-in was restored.
+ */
+export function resumeKeepWindow(): void {
+  const w = rememberedKeepWindow();
+  if (!w || timer) return;
+  const left = secondsLeft(w.deadline);
+  if (left >= 5) startRollbackConfirm(w.label, { timeout: left, configs: w.configs });
+  else void clearRestoredStaging(defaultUbusClient, w.configs, { undone: Date.now() > w.undoneBy, undoneBy: w.undoneBy });
 }
 
 /** URL of this page at a new origin; the session rides in the fragment (see handoff.ts), never the query. */
@@ -444,12 +480,21 @@ export async function applyWithVerifiedConfirm(
   const client = opts.client ?? defaultUbusClient;
   const timeout = Math.max(30, Math.trunc(opts.timeout ?? 90));
   const appliedAt = Date.now();
+  startedChanges++;
   await client.uciApplyRollback(timeout);
   const configs = rollbackScope(client, opts.configs);
+  // A page reloaded in the middle only cleans up after the rollback: nobody is asked to keep this change.
+  const own = client === defaultUbusClient;
+  const undoneAt = appliedAt + (timeout + ROLLBACK_MARGIN_S + 2) * 1000;
+  if (own && configs.length) rememberKeepWindow({ label: '', configs, deadline: 0, undoneBy: undoneAt });
   const undo = async () => {
     // Do not confirm: rpcd reverts automatically. Best-effort immediate rollback + clear restored staging.
-    await client.uciRollback().catch(() => {});
-    for (const cfg of configs) await client.uciRevert(cfg).catch(() => {});
+    const undone = await client.uciRollback().then(
+      () => true,
+      (e: unknown) => isAlreadyRolledBack(e)
+    );
+    if (configs.length)
+      await clearRestoredStaging(client, configs, { undone, undoneBy: undoneAt });
     void reviveAfterRollback(client, configs);
     void reviveDarkAps(client, configs);
   };
@@ -499,6 +544,7 @@ export async function applyWithVerifiedConfirm(
     }
     throw e;
   }
+  if (own) forgetKeepWindow();
   void historyRecord(client);
   // HW-30: see the kept path above.
   void reviveDarkAps(client, configs);

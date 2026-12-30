@@ -133,7 +133,7 @@
     align-items: center;
     flex-wrap: wrap;
     gap: 10px;
-    flex: 1;
+    flex: 1 1 220px; /* narrow phones: the buttons go below instead of over the pills */
   }
   .seg-pills {
     display: flex;

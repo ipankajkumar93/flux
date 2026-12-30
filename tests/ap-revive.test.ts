@@ -83,10 +83,10 @@ test('reviver: waits until the AP was dark for stuckMs, then asks the router to 
   }
 });
 
-test('reviveDarkAps: nothing without a STA radio, outside wireless, or when the AP is on the air', async () => {
+test('reviveDarkAps: nothing without a STA radio, outside wireless and network, or when the AP is on the air', async () => {
   for (const [opts, configs] of [
     [{ sta: false }, ['wireless']],
-    [{}, ['network']],
+    [{}, ['firewall', 'dhcp']],
     [{ dark: false }, ['wireless']]
   ] as const) {
     const { router, wCalls } = apRouter(opts);
@@ -96,6 +96,17 @@ test('reviveDarkAps: nothing without a STA radio, outside wireless, or when the 
     } finally {
       router.restore();
     }
+  }
+});
+
+test('HW-74: a network-only change (Guest "Move to …") brings the dark access point back too', async () => {
+  const { router, wCalls } = apRouter();
+  try {
+    const client = Object.create(defaultUbusClient) as typeof defaultUbusClient; // the quiet guard is per client
+    assert.deepEqual(await reviveDarkAps(client, ['network', 'dhcp', 'firewall']), ['radio1']);
+    assert.deepEqual(wCalls(), ['revive_ap']);
+  } finally {
+    router.restore();
   }
 });
 

@@ -60,3 +60,7 @@ Keep every screen visually cohesive across light and dark modes (`src/app.css`, 
   its header says how to add something. A new feature that shows a name, address, account or key: check that the list covers it
   and add an example to `tests/privacy.test.ts`. A value shown shortened needs `data-private-always`, a picture `data-private-content`,
   a device count or uptime `<PrivateNumbers text={…} />`.
+
+## 9. Time Fields (user decision 2026-12-29)
+- `input[type=time]` is at least 150 px wide (rule in `src/app.css`): Firefox puts no gap between "10:30 PM" and its clock button and covers the text in a narrower field. Never set a smaller width or `min-width: 0` on one.
+- Two times in a row: put the word "to" and the second field in one `<span class="time-to">`, so they wrap together. `e2e/time-fields.spec.ts` checks both.

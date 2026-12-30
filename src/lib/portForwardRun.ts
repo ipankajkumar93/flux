@@ -1,12 +1,19 @@
 // Port Forwarding writes (U-R5x). Lockout path (firewall): every change is staged with rollback and
 // confirmed within PF_ROLLBACK_SEC, reverting on its own otherwise. Router calls are injectable.
 import { startRollbackConfirm } from './confirm';
-import { addPortForward, deletePortForward, savePortForward, type PortFwd } from './firewall';
+import { addPortForward, deletePortForward, repairForwardOrder, savePortForward, type PortFwd } from './firewall';
 import type { PfPayload } from './portForwardView';
 import { failText, toast } from './toast';
 import { defaultUbusClient } from './ubus';
 
-export const portForwardDeps = { addPortForward, savePortForward, deletePortForward, startRollbackConfirm, toast };
+export const portForwardDeps = {
+  addPortForward,
+  savePortForward,
+  deletePortForward,
+  repairForwardOrder,
+  startRollbackConfirm,
+  toast
+};
 export type PortForwardDeps = typeof portForwardDeps;
 
 export const PF_ROLLBACK_SEC = 90;
@@ -82,5 +89,19 @@ export async function removePfRun(
     await reload();
   } catch (e) {
     deps.toast(failText('Could not remove', e), 'error');
+  }
+}
+
+/** Forwards behind the DMZ get their ports back. */
+export async function repairPfOrderRun(
+  reload: () => Promise<void>,
+  deps: PortForwardDeps = portForwardDeps
+): Promise<void> {
+  try {
+    await deps.repairForwardOrder(defaultUbusClient);
+    confirmChange('Port Forwarding order', reload, deps);
+    await reload();
+  } catch (e) {
+    deps.toast(failText('Could not change the order', e), 'error');
   }
 }

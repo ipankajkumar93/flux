@@ -144,7 +144,7 @@ test('Option A volatile auto-auth unlocks matching beacons, flags mismatch clean
     const bClient = getBeaconClient('192.168.1.2');
     const sysCfg = await loadSystem(bClient);
     assert.equal(sysCfg.hostname, 'office-beacon');
-    await saveSystem({ ...sysCfg, hostname: 'office-beacon-v2' }, bClient);
+    await saveSystem({ ...sysCfg, hostname: 'office-beacon-v2' }, sysCfg, bClient);
     const boardAfter = await getBoard(bClient);
     assert.equal(boardAfter.hostname, 'office-beacon-v2');
     await setPassword('NewBeaconPass!123', bClient);

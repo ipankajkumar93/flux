@@ -221,6 +221,7 @@
             {readOnly}
             {busy}
             {formOpen}
+            orphan={!uniqueSsids.includes(s.ssid)}
             onToggle={(on) => toggleEnabled(s, on)}
             onEdit={() => openEdit(s)}
             onRemove={() => (delTarget = s)}

@@ -1,7 +1,8 @@
 // Port Forwarding page rules (U-R5x): presets, the form checks (every value reaching UCI is
 // validated here and again by the lib), payload naming, the review diff and row texts.
 import type { PortFwd } from './firewall';
-import { isCidr4, isIpv4, isPortOrRange } from './validate';
+import { portSpan } from './dmzRules';
+import { isCidr4, isIpv4, isPortOrRange, prefixToMask, subnetsOverlap } from './validate';
 
 export const PF_PRESETS = [
   { id: 'mc', label: 'Minecraft', port: '25565', proto: 'tcp' },
@@ -74,6 +75,9 @@ export function pfFormProblem(f: Pick<PfForm, 'destIp' | 'port' | 'destPort' | '
   if (!f.destIp) return 'Choose a device';
   if (!isPortOrRange(f.port)) return 'Enter a valid external port (1–65535 or a-b)';
   if (f.destPort.trim() && !isPortOrRange(f.destPort)) return 'Enter a valid internal port';
+  const [ea, eb] = portSpan(f.port);
+  const [ia, ib] = portSpan(f.destPort || f.port);
+  if (ib !== ia && ib - ia !== eb - ea) return 'The internal port range must be as long as the external one';
   if (!isIpv4(f.destIp)) return 'Device address must be a valid IPv4 address';
   if (srcIp.trim() && !isIpv4(srcIp.trim()) && !isCidr4(srcIp.trim()))
     return 'Source must be an IPv4 address or network such as 203.0.113.0/24';
@@ -101,6 +105,27 @@ export function pfPayload(f: PfForm): PfPayload {
     srcIp: f.srcIp.trim(),
     reflection: f.reflection
   };
+}
+
+const protosOf = (p: string): string[] => (p === 'all' ? ['tcp', 'udp'] : p.split(' '));
+function sourcesMeet(a: string, b: string): boolean {
+  if (!a.trim() || !b.trim()) return true; // no source: anyone
+  const [ipA = '', pA = '32'] = a.trim().split('/');
+  const [ipB = '', pB = '32'] = b.trim().split('/');
+  return subnetsOverlap(ipA, prefixToMask(Number(pA)), ipB, prefixToMask(Number(pB)));
+}
+
+/** The active forward that already takes (part of) these outside ports, or null. Only one of the two can work (HW-68). */
+export function pfPortClash(rules: PortFwd[], payload: PfPayload, editId: string | null): PortFwd | null {
+  const [from, to] = portSpan(payload.port);
+  return (
+    rules.find((r) => {
+      if (r.id === editId || !r.enabled) return false;
+      const [a, b] = portSpan(r.port);
+      if (a > to || b < from) return false;
+      return protosOf(r.proto).some((x) => protosOf(payload.proto).includes(x)) && sourcesMeet(r.srcIp, payload.srcIp);
+    }) ?? null
+  );
 }
 
 export const protoLabel = (p: string): string => (p === 'tcp udp' ? 'TCP/UDP' : p.toUpperCase());

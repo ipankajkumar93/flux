@@ -1,6 +1,6 @@
 // Every page opens at every width without errors and without sideways scrolling.
 import { test, expect } from '@playwright/test';
-import { cardOverflow, signIn, squeezed, watchErrors } from './helpers';
+import { cardOverflow, hiddenFocus, signIn, squeezed, watchErrors } from './helpers';
 
 const PAGES = [
   'overview',
@@ -60,8 +60,12 @@ test('every page opens without errors and fits the width', async ({ page }) => {
     await page.waitForTimeout(400); // let the page's first ubus calls settle
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, `#${id} scrolls sideways by ${overflow}px`).toBeLessThanOrEqual(1);
-    outside.push(...[...(await cardOverflow(page)), ...(await squeezed(page))].map((o) => `#${id}: ${o}`));
+    outside.push(
+      ...[...(await cardOverflow(page)), ...(await squeezed(page)), ...(await hiddenFocus(page))].map(
+        (o) => `#${id}: ${o}`
+      )
+    );
   }
-  expect(outside, 'elements running out of their card or squeezed').toEqual([]);
+  expect(outside, 'elements running out of their card squeezed, or focusable while hidden').toEqual([]);
   expect(errors).toEqual([]);
 });

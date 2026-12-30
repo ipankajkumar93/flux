@@ -24,11 +24,16 @@ test('isEssentialPackage: packages that keep the router reachable and manageable
     'flux-mesh',
     'dnsmasq',
     'dnsmasq-full',
-    'odhcpd-ipv6only'
+    'odhcpd-ipv6only',
+    'wpad-basic-mbedtls',
+    'wpad-mbedtls',
+    'wpad',
+    'hostapd-common',
+    'wpa-supplicant'
   ]) {
     assert.equal(isEssentialPackage(p), true, p);
   }
-  for (const p of ['tailscale', 'adblock', 'luci-app-sqm', 'wireguard-tools', 'rpcdx', 'apkx']) {
+  for (const p of ['tailscale', 'adblock', 'luci-app-sqm', 'wireguard-tools', 'rpcdx', 'apkx', 'wpadx']) {
     assert.equal(isEssentialPackage(p), false, p);
   }
 });
@@ -40,6 +45,17 @@ test('removePackage refuses essential packages without calling apk', async () =>
   try {
     await assert.rejects(() => removePackage('apk', 'rpcd'), /keeps this router reachable/);
     await assert.rejects(() => removePackage('apk', ' uhttpd '), /keeps this router reachable/);
+    assert.ok(!router.calls.some((c) => c.object === 'file' && c.method === 'exec'));
+  } finally {
+    router.restore();
+  }
+});
+
+// Regression (HW-79 High, HIL 2026-12-29): the running Wi-Fi service could be removed after a plain "Remove?".
+test('HW-79: the Wi-Fi service cannot be removed; apk is not called', async () => {
+  const router = createMockRouter({});
+  try {
+    await assert.rejects(() => removePackage('apk', 'wpad-mbedtls'), /will not remove it/);
     assert.ok(!router.calls.some((c) => c.object === 'file' && c.method === 'exec'));
   } finally {
     router.restore();

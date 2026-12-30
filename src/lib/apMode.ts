@@ -1,15 +1,16 @@
 // Router Operation Mode: switch cleanly between Main Router, Wired Access Point (Dumb AP),
 // Wireless WDS Bridge, and Wireless Routed Repeater across DSA, swconfig, and single-NIC devices.
 import { tr } from './i18n';
-import { DEFAULT_NETMASK, OPENWRT_LAN_IP } from './defaults';
-import {
-  defaultUbusClient, uciAdd, uciApplyRollback, uciDelete, uciSet, type BatchReq, type UbusClient
-} from './ubus';
+import { DEFAULT_NETMASK, OPENWRT_LAN_IP, TIMEOUT_MS } from './defaults';
+import { defaultUbusClient, type BatchReq, type UbusClient } from './ubus';
 import { keyProblem } from './wireless';
-import { joinNetwork, type ScanResult } from './repeater';
+import { checkJoin, joinNetwork, type ScanResult } from './repeater';
+import { LOOP_PROTECTION, lanBridge } from './backhaul';
+import { inNet, isBroadcast, isNetworkAddress } from './addressRules';
+import { execFile } from './exec';
 import { errorCode } from './errors';
 import { runServiceAction } from './services';
-import { isIpv4, isSsidValid, prefixToMask } from './validate';
+import { isIpv4, isSsidValid, maskToPrefix, prefixToMask } from './validate';
 import { lanAddressWrite } from './lan';
 import { t } from './i18n';
 import type * as v from 'valibot';
@@ -22,6 +23,8 @@ import {
   batchReply,
   callChecked,
   getUciConfig,
+  noUciIfMissing,
+  readFileText,
   type UciSection
 } from './schemas';
 
@@ -298,8 +301,67 @@ export async function savePreAdoptBackup(client: UbusClient = defaultUbusClient)
   }
 }
 
+/** Stages and applies; when a step fails nothing stays behind for the next Apply of any page. */
+async function undoneOnFailure(configs: string[], client: UbusClient, run: () => Promise<void>): Promise<void> {
+  const dirty = Object.keys(await client.findExternalUciChanges(configs));
+  if (dirty.length) {
+    throw new Error(tr('apMode.pendingOutside', 'There are unsaved changes from outside Flux ({v}). Save or revert them in LuCI first.', { v: dirty.join(', ') }));
+  }
+  try {
+    await run();
+  } catch (e) {
+    for (const c of configs) await client.uciRevert(c).catch(() => {});
+    throw e;
+  }
+}
+
+/** The MAC of the device that has `ip`, or ''. The ping only makes the router ask: a device may not answer pings. */
+async function deviceAt(ip: string, client: UbusClient): Promise<string> {
+  await execFile('ping', ['-c', '1', '-w', '2', ip], { timeoutMs: TIMEOUT_MS.wanPing, retries: 0 }, client).catch(() => null);
+  const arp = await readFileText('/proc/net/arp', client).catch(() => '');
+  const row = arp.split('\n').map((l) => l.trim().split(/\s+/)).find((c) => c[0] === ip && Number(c[2]) > 0);
+  return (row?.[3] ?? '').toUpperCase();
+}
+
+type NewAddress = Pick<WiredApOpts, 'state' | 'lanProto' | 'lanIp' | 'lanNetmask' | 'lanGateway'>;
+
+/** An access point with the address of the main router, or of any other device, takes that device off the network. */
+async function refuseTakenAddress(o: NewAddress, client: UbusClient): Promise<void> {
+  if (o.lanProto === 'dhcp') return;
+  const ip = o.lanIp.trim();
+  const gw = o.lanGateway.trim();
+  if (ip === gw) throw new Error(tr('apMode.isGateway', '{ip} is the address of the main router. Give this one another address.', { ip }));
+  const net = { name: '', dev: '', ip, prefix: maskToPrefix(o.lanNetmask.trim()) };
+  if (gw && !inNet(gw, net)) {
+    throw new Error(tr('apMode.gatewayOutside', 'The gateway {gw} is not in the same network as {ip}.', { gw, ip }));
+  }
+  if (isNetworkAddress(ip, net) || isBroadcast(ip, net)) {
+    throw new Error(tr('apMode.notAnAddress', '{ip} cannot be the address of a router.', { ip }));
+  }
+  if (ip === o.state.lanIp) return;
+  const mac = await deviceAt(ip, client);
+  if (mac) {
+    throw new Error(tr('apMode.addressTaken', 'Another device ({mac}) already uses {ip}. Choose another address.', { mac, ip }));
+  }
+}
+
+/** Does the main router answer? Over a wireless bridge that proves the link. */
+export async function gatewayAnswers(gw: string, client: UbusClient = defaultUbusClient, tries = 8): Promise<boolean> {
+  for (let i = 0; i < tries; i++) {
+    const r = await execFile('ping', ['-c', '1', '-w', '3', gw], { timeoutMs: TIMEOUT_MS.wanPing, retries: 0 }, client).catch(() => null);
+    if (r?.ok) return true;
+    if (i < tries - 1) await new Promise((done) => setTimeout(done, 1000));
+  }
+  return false;
+}
+
 /** Configure the router as a Wired Access Point ("Dumb AP") with 90s rollback safety. */
 export async function applyWiredAp(opts: WiredApOpts, client: UbusClient = defaultUbusClient): Promise<void> {
+  await refuseTakenAddress(opts, client);
+  await undoneOnFailure(['network', 'dhcp', 'wireless', 'flux'], client, () => stageWiredAp(opts, client));
+}
+
+async function stageWiredAp(opts: WiredApOpts, client: UbusClient): Promise<void> {
   const st = opts.state;
   const dnsList = opts.lanDns.trim().split(/[\s,;]+/).filter(Boolean);
 
@@ -325,6 +387,8 @@ export async function applyWiredAp(opts: WiredApOpts, client: UbusClient = defau
   const netAll = await getUciConfig('network', client);
   if (netAll.wan) await client.uciSet('network', 'wan', { disabled: '1' });
   if (netAll.wan6) await client.uciSet('network', 'wan6', { disabled: '1' });
+
+  await dropWdsLoopProtection(netAll, client);
 
   // Optionally add WAN physical port into br-lan bridge on DSA hardware
   if (st.canBridgeWanPort && st.bridgeSection) {
@@ -368,17 +432,34 @@ export interface WirelessWdsOpts {
   disableServices: boolean;
 }
 
+/** The loop protection that the wireless bridge switched on (its mark is `flux.wds`) goes away with the bridge. */
+async function dropWdsLoopProtection(net: Record<string, UciSection>, client: UbusClient): Promise<void> {
+  const mark = (await getUciConfig('flux', client).catch(noUciIfMissing)).wds;
+  if (!mark) return;
+  const bridge = lanBridge(net);
+  if (bridge && bridge.name === text(mark.stp_dev)) {
+    for (const opt of Object.keys(LOOP_PROTECTION)) await client.uciDelete('network', bridge.section, opt);
+  }
+  await client.uciDelete('flux', 'wds');
+}
+
 /** Configure same-subnet Wireless Bridge (WDS 4-address STA on `lan` bridge) with 90s rollback. */
-export async function applyWirelessWds(opts: WirelessWdsOpts): Promise<void> {
+export async function applyWirelessWds(opts: WirelessWdsOpts, client: UbusClient = defaultUbusClient): Promise<void> {
+  if (opts.uplink.unsupported) throw new Error(opts.uplink.unsupported);
+  if (!isSsidValid(opts.uplink.ssid)) throw new Error(tr('apMode.wiFiNameMustBe', 'Wi-Fi name must be 1–32 bytes.'));
   const bad = opts.uplink.locked ? keyProblem(opts.uplink.encryption, opts.uplinkKey, '?', false) : '';
   if (bad) throw new Error(bad);
+  await refuseTakenAddress(opts, client);
+  await undoneOnFailure(['network', 'dhcp', 'wireless', 'flux'], client, () => stageWirelessWds(opts, client));
+}
 
+async function stageWirelessWds(opts: WirelessWdsOpts, client: UbusClient): Promise<void> {
   const st = opts.state;
   const dnsList = opts.lanDns.trim().split(/[\s,;]+/).filter(Boolean);
   if (opts.lanProto === 'dhcp') {
-    await uciSet('network', 'lan', { proto: 'dhcp' });
+    await client.uciSet('network', 'lan', { proto: 'dhcp' });
     for (const opt of ['ipaddr', 'netmask', 'gateway', 'dns'] as const) {
-      await uciDelete('network', 'lan', opt);
+      await client.uciDelete('network', 'lan', opt);
     }
   } else {
     const vals: Record<string, unknown> = {
@@ -388,15 +469,24 @@ export async function applyWirelessWds(opts: WirelessWdsOpts): Promise<void> {
     };
     if (opts.lanGateway.trim()) vals.gateway = opts.lanGateway.trim();
     if (dnsList.length) vals.dns = dnsList;
-    await uciSet('network', 'lan', vals);
+    await client.uciSet('network', 'lan', vals);
   }
 
-  const netAll = await getUciConfig('network');
-  if (netAll.wan) await uciSet('network', 'wan', { disabled: '1' });
-  if (netAll.wan6) await uciSet('network', 'wan6', { disabled: '1' });
-  await uciSet('dhcp', 'lan', { ignore: '1', ra: 'disabled', dhcpv6: 'disabled' });
+  const netAll = await getUciConfig('network', client);
+  // The cable to the main router may still be in: with the link it would form a loop and stop the whole network.
+  const bridge = lanBridge(netAll);
+  if (!bridge) throw new Error(tr('apMode.noBridge', 'The LAN of this router is not a bridge, so Wi-Fi cannot be linked to it.'));
+  if (!bridge.protected) {
+    await client.uciSet('network', bridge.section, LOOP_PROTECTION);
+    const mark = { stp_dev: bridge.name };
+    if ((await getUciConfig('flux', client).catch(noUciIfMissing)).wds) await client.uciSet('flux', 'wds', mark);
+    else await client.uciAdd('flux', 'wds', 'wds', mark);
+  }
+  if (netAll.wan) await client.uciSet('network', 'wan', { disabled: '1' });
+  if (netAll.wan6) await client.uciSet('network', 'wan6', { disabled: '1' });
+  await client.uciSet('dhcp', 'lan', { ignore: '1', ra: 'disabled', dhcpv6: 'disabled' });
 
-  const wifiAll = await getUciConfig('wireless');
+  const wifiAll = await getUciConfig('wireless', client);
   const staCfg: Record<string, unknown> = {
     device: opts.uplink.radio,
     mode: 'sta',
@@ -408,21 +498,23 @@ export async function applyWirelessWds(opts: WirelessWdsOpts): Promise<void> {
     disabled: '0'
   };
   if (st.staUplink) {
-    await uciSet('wireless', st.staUplink.sectionId, staCfg);
-    if (!opts.uplink.locked) await uciDelete('wireless', st.staUplink.sectionId, 'key');
+    await client.uciSet('wireless', st.staUplink.sectionId, staCfg);
+    if (!opts.uplink.locked) await client.uciDelete('wireless', st.staUplink.sectionId, 'key');
+    await client.uciDelete('wireless', st.staUplink.sectionId, 'bssid'); // it would hold on to the old network
   } else {
     // HW-55: a new station is on without disabled='0' (kept above: it turns an existing one back on).
     const { disabled: _on, ...newSta } = staCfg;
-    await uciAdd('wireless', 'wifi-iface', nextWifiName(wifiAll), newSta);
+    await client.uciAdd('wireless', 'wifi-iface', nextWifiName(wifiAll), newSta);
   }
 
   const expectIpChange = opts.lanProto === 'dhcp' || opts.lanProto !== st.lanProto || opts.lanIp.trim() !== st.lanIp;
-  await uciApplyRollback(90, expectIpChange);
+  await client.uciApplyRollback(90, expectIpChange);
 }
 
-/** Connect wireless uplink in Routed Repeater mode (wraps shared `joinNetwork`). */
-export async function applyWirelessRepeater(uplink: ScanResult, key: string): Promise<void> {
-  await joinNetwork(uplink, key);
+/** Connect wireless uplink in Routed Repeater mode; returns what the user must know before Keep. */
+export async function applyWirelessRepeater(uplink: ScanResult, key: string): Promise<string[]> {
+  const { warning } = await joinNetwork(uplink, key);
+  return (await checkJoin(warning)).warnings;
 }
 
 /** Default LAN IP when restoring Main Router mode: keep this router's own IP rather than adopting the upstream gateway. */
@@ -563,6 +655,7 @@ export async function applyRouterMode(
   if (state.staUplink) {
     await client.uciDelete('wireless', state.staUplink.sectionId);
   }
+  await dropWdsLoopProtection(netAll, client);
 
   const warnings: string[] = [];
   for (const p of prior) {

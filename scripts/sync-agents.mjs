@@ -1,8 +1,10 @@
 // Lets Gemini (CLI and Antigravity) follow exactly what Claude follows. Rules are written once: CLAUDE.md,
 // .claude/skills, .claude/commands and .claude/agents. This script makes what Gemini cannot read from there directly:
 //  - .agents/skills/<name>/SKILL.md: a pointer per Claude skill, command and agent (in the repo, tests check it);
+//  - the status in AUDIT/GEMINI-HANDOVER.md (hardware test), brought up to date;
 //  - AUDIT/SHARED/: a local copy of Claude's notes about this project and of the frontend-design skill (never published).
 // The session hooks of both agents run it. By hand: node scripts/sync-agents.mjs
+import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -88,6 +90,9 @@ export function syncLocal(root = ROOT, home = homedir()) {
     mkdirSync(shared, { recursive: true });
     cpSync(design, join(shared, 'frontend-design.md'));
   }
+  // The status in AUDIT/GEMINI-HANDOVER.md, so that either agent can take over the hardware test at any time.
+  if (existsSync(join(root, 'AUDIT/GEMINI-HANDOVER.md')))
+    spawnSync('python3', ['-I', 'scripts/hil/test-sheet.py', '--status'], { cwd: root, timeout: 8000 });
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

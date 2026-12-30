@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createMockRouter } from './helpers/mockRouter';
-import { installPackage, removePackage } from '../src/lib/software';
+import { createMockRouter, ubusError } from './helpers/mockRouter';
+import { installPackage, refreshPackageFeed, removePackage } from '../src/lib/software';
 import { signInIpsFor } from '../src/lib/softwareView';
 import type { FleetRouterUpdateStatus } from '../src/lib/update';
 
@@ -62,4 +62,47 @@ test('HW-32: a lock that never frees ends with a plain message; other failures a
   } finally {
     r2.restore();
   }
+});
+
+/** One apk answer for every call; `code` 7 as a ubus error means the router gave no answer in time. */
+async function withApk<T>(reply: unknown, use: () => Promise<T>): Promise<T> {
+  const router = createMockRouter({ execHandlers: [{ match: (c) => c === 'apk', reply: () => reply }] });
+  try {
+    return await use();
+  } finally {
+    router.restore();
+  }
+}
+const quick = { polls: 1, pollMs: 1 };
+
+// Regression (HW-82, HIL 2026-12-29): one feed was broken, apk only warned and ended with 0, Flux said "refreshed".
+test('HW-82: a feed that apk only warns about is named, and the refresh is no success', async () => {
+  const good = '[https://downloads.openwrt.org/a/packages.adb]\nOK: 11142 distinct packages available';
+  assert.deepEqual(await withApk({ code: 0, stdout: good, stderr: '' }, () => refreshPackageFeed()), { ok: true, log: good });
+  const bad = 'WARNING: opening /tmp/hilrepo/packages.adb: file format is invalid or inconsistent';
+  const r = await withApk({ code: 0, stdout: good, stderr: bad }, () => refreshPackageFeed());
+  assert.equal(r.ok, false);
+  assert.match(r.log, /^Not refreshed: \/tmp\/hilrepo\/packages\.adb\. The other/);
+  assert.match(r.log, /damaged/);
+  assert.ok(r.log.includes(bad), "apk's own words stay");
+  const sig = 'WARNING: updating and opening https://x.example/packages.adb: UNTRUSTED signature';
+  assert.match((await withApk({ code: 0, stdout: good, stderr: sig }, () => refreshPackageFeed())).log, /signature .* is not trusted/);
+});
+
+// Regression (HW-83, HIL 2026-12-29): with the feed out of reach the page said "Install failed" and "TIMEOUT".
+test('HW-83: why an install, removal or refresh failed, in plain words', async () => {
+  for (const run of [
+    () => installPackage('apk', 'tree', undefined, quick),
+    () => removePackage('apk', 'absent', undefined, quick),
+    () => refreshPackageFeed()
+  ]) {
+    const r = await withApk(ubusError(7), run);
+    assert.equal(r.ok, false);
+    assert.match(r.log, /did not finish this in time/);
+    assert.doesNotMatch(r.log, /TIMEOUT/);
+  }
+  const refused = { code: 1, stdout: '', stderr: 'ERROR: wget: exited with error 5\nERROR: tree-2.3.1-r1: unexpected end of file' };
+  const r = await withApk(refused, () => installPackage('apk', 'tree', undefined, quick));
+  assert.match(r.log, /^The package server could not be reached/);
+  assert.match(r.log, /tree-2\.3\.1-r1: unexpected end of file/);
 });

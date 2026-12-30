@@ -173,8 +173,10 @@ export interface CronTask {
 
 // "m h dom mon dow cmd" or "@reboot|@daily|... cmd" (busybox crond + cronie syntaxes).
 const CRON_LINE = /^(@[a-z]+|\S+\s+\S+\s+\S+\s+\S+\s+\S+)\s+(.+)$/;
-// Only the entries Flux itself writes (WAN probe, speed test, scheduled reboot) are protected.
-const FLUX_MARKERS = /# flux-(wan-probe|speedtest|reboot)\b/;
+// The lines Flux itself writes: the page they belong to changes them, not this list. The same marks as in the
+// uninstall part of openwrt/Makefile (a test compares the two).
+const FLUX_MARKERS =
+  /# flux-(wan-probe|speedtest|reboot|wifisched|snapshot|alerts-mesh|tzwatch|usage|autochan)\b/;
 
 function parseCronLine(line: string): { schedule: string; command: string } | null {
   const t = line.trim();

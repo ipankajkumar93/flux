@@ -958,6 +958,9 @@
   ],
   "Ports & Routes": [
    "RT1"
+  ],
+  "^field:Allowed domains$": [
+   "DNS-03"
   ]
  },
  "Main Wi-Fi": {
@@ -1106,6 +1109,9 @@
   "SSID|Delete Wi-Fi|Isolate": [
    "W4",
    "WIFI-16"
+  ],
+  "^select:Transmit power on [\\d.]+ GHz$": [
+   "WIFI-23"
   ]
  },
  "Mesh Wi-Fi": {
