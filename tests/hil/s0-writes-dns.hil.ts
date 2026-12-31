@@ -6,7 +6,7 @@
 // changed and R1 is the client asking R2 (nslookup against 192.168.1.2). Unset = the Gateway, as before.
 // On an AP column the afterAll also puts R2's dhcp back byte-exact (uci export) and asserts it.
 import { test, expect, type Page } from '@playwright/test';
-import { sh, trySh, uciEquivalent, uciGet, uciChanges, waitFor } from './lib/router';
+import { configSnapshot, restoreConfigs, sh, trySh, uciEquivalent, uciGet, uciChanges, waitFor } from './lib/router';
 import { askDhcp } from './lib/dhcpAsk';
 import { dnsmasqUp } from './lib/refused';
 import { signIn, openRoute, pickTab, clickIfShown } from './lib/ui';
@@ -53,7 +53,9 @@ async function settle(page: Page) {
 let before: Record<string, string>;
 let dhcp0 = '';
 test.beforeAll(expectColumn);
+let files: Record<string, string> = {};
 test.beforeAll(() => {
+  files = configSnapshot(DUT);
   if (ON_AP) {
     expect(uciChanges(DUT), 'start clean').toBe('');
     dhcp0 = sh(DUT, 'uci export dhcp');
@@ -80,6 +82,8 @@ test.afterAll(() => {
   );
   if (cmds.length > 1) console.log('D afterAll restoring over ssh:', cmds.join('; '));
   sh(DUT, `${cmds.join('; ')}; uci commit dhcp; /etc/init.d/dnsmasq reload`);
+  // The same values in another order are a changed file too.
+  restoreConfigs(DUT, files);
   // AP columns: R2's dhcp is its own (or the Gateway's adopted copy), so it goes back byte-exact.
   if (ON_AP && sh(DUT, 'uci export dhcp') !== dhcp0) {
     console.log('D afterAll: restoring R2 dhcp byte-exact');
@@ -165,7 +169,8 @@ test(`@mutate @d ${rowId('D2b')} Upstream presets Quad9 / Google / AdGuard and C
     const to = forwardedTo(tag);
     console.log(`D2b ${label} forwarded to: ${to.join(', ')}`);
     for (const ip of to) expect(servers, `${label}: forwarded only to its servers`).toContain(ip);
-    expect(lookup('openwrt.org'), `${label}: R2 still resolves`).not.toBe('');
+    // The first question to a new server may time out.
+    expect(await waitFor(() => lookup('openwrt.org') !== '', 20_000), `${label}: R2 still resolves`).toBe(true);
   };
   for (const [label, servers] of [
     ['Quad9 Security (9.9.9.9)', ['9.9.9.9', '149.112.112.112']],

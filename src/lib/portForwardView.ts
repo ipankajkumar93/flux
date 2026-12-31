@@ -115,6 +115,17 @@ function sourcesMeet(a: string, b: string): boolean {
   return subnetsOverlap(ipA, prefixToMask(Number(pA)), ipB, prefixToMask(Number(pB)));
 }
 
+/** The port a program has open through UPnP right now and this forward would take over, or null. */
+export function pfUpnpClash<T extends { proto: string; extPort: string }>(leases: T[], payload: PfPayload): T | null {
+  const [from, to] = portSpan(payload.port);
+  return (
+    leases.find((l) => {
+      const p = Number(l.extPort);
+      return p >= from && p <= to && protosOf(payload.proto).includes(l.proto.toLowerCase());
+    }) ?? null
+  );
+}
+
 /** The active forward that already takes (part of) these outside ports, or null. Only one of the two can work (HW-68). */
 export function pfPortClash(rules: PortFwd[], payload: PfPayload, editId: string | null): PortFwd | null {
   const [from, to] = portSpan(payload.port);

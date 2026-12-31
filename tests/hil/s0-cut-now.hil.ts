@@ -8,6 +8,7 @@ import { joinLan, type LanDevice } from './lib/lanDevice';
 import { proof } from './lib/proof';
 import { AP, changedConfigs, configSnapshot, restoreConfigs, sh, shIn, trySh, uciChanges, waitFor } from './lib/router';
 import { openRoute, pickTab, signIn } from './lib/ui';
+import { chooseTime, clock } from './lib/clock';
 
 test.skip(ON_AP, 'Gateway rows');
 
@@ -186,10 +187,10 @@ for (const off of [false, true]) {
     await expect(box).toBeEnabled({ timeout: 40_000 });
     await box.setChecked(true, { force: true });
     const start = Math.ceil((now(DUT) + 75) / 60) * 60;
-    const clock = (t: number) => sh(DUT, `date -d @${t} +%H:%M`);
-    const hours = main(page).getByRole('textbox', { name: 'Blocked hours' });
-    await hours.nth(0).fill(clock(start));
-    await hours.nth(1).fill(clock(start + 120));
+    const hhmm = (t: number) => sh(DUT, `date -d @${t} +%H:%M`);
+    const hours = [clock(main(page), 'Blocked from'), clock(main(page), 'Blocked until')] as const;
+    await chooseTime(hours[0], hhmm(start));
+    await chooseTime(hours[1], hhmm(start + 120));
     // Every day, so the test does not depend on the weekday it runs on.
     for (const d of await main(page)
       .locator('button[aria-pressed]')
@@ -206,7 +207,7 @@ for (const off of [false, true]) {
     while (now(DUT) < start + 20) await page.waitForTimeout(2000);
     const last = lastTraffic() - skew;
     console.log(
-      `PAR-13 offloading ${off ? 'on' : 'off'}: start ${clock(start)}, last traffic ${last - start} s after it`
+      `PAR-13 offloading ${off ? 'on' : 'off'}: start ${hhmm(start)}, last traffic ${last - start} s after it`
     );
     expect(last - start, 'ran until the schedule began').toBeGreaterThanOrEqual(-3);
     expect(last - start, 'stopped as it began').toBeLessThanOrEqual(6);

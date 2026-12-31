@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { t, tr } from '../../lib/i18n';
+  import { tr } from '../../lib/i18n';
   // One router's card: role, sync / sign-in state, its findings and the config comparison vs the Gateway.
   import type { AuditFinding, RouterAuditSummary } from '../../lib/audit';
-  import { healthRoleLabel, wasScanned } from '../../lib/configHealthView';
+  import { healthRoleLabel, signInFailed, wasScanned } from '../../lib/configHealthView';
   import { nodeBadge, nodeKindOf } from '../../lib/fleet';
   import { session } from '../../lib/stores';
   import Help from '../Help.svelte';
@@ -38,8 +38,7 @@
     onManage
   }: Props = $props();
 
-  // Not confirmed yet is a step to take, not a sign-in that failed.
-  const signInFailed = $derived(Boolean(authFailMsg) && authFailMsg !== t('beacon.confirmNeeded'));
+  const failed = $derived(signInFailed(authFailMsg));
   const driftDiffs = $derived(r.drift.filter((d) => d.status === 'differs').length);
 </script>
 
@@ -65,10 +64,8 @@
       {#if r.outOfSync}
         <span class="statechip st-paused">{tr('common.outOfSync', 'Out of sync')}</span>
       {/if}
-      {#if signInFailed}
+      {#if failed}
         <span class="statechip st-paused" title={authFailMsg}>{tr('healthRouterCard.signInFailed2', 'Sign in failed')}</span>
-      {:else if !r.authenticated}
-        <span class="statechip st-sched">{tr('apSignIn.notSignedIn', 'Not signed in')}</span>
       {/if}
     </div>
     <div class="u-ml-auto u-flex u-gap-8 u-items-center u-flex-wrap">
@@ -88,7 +85,7 @@
       <p class="hint u-m-0">
         {#if authFailMsg}
           <!-- The real reason (wrong password, or not yet confirmed for the Gateway password: HIL A9). -->
-          <b style={signInFailed ? 'color:var(--crit-text)' : ''}>{authFailMsg}</b> 
+          <b style={failed ? 'color:var(--crit-text)' : ''}>{authFailMsg}</b> 
         {:else}
           {tr('healthRouterCard.notChecked', 'Not checked yet.')}
         {/if}

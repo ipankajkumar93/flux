@@ -4,9 +4,10 @@
   import Help from '../Help.svelte';
   import TagInput from '../TagInput.svelte';
   import { DEFAULT_NETMASK, EXAMPLE } from '../../lib/defaults';
+  import { LEASE_PRESETS } from '../../lib/lanView';
   import type { SegmentsSnapshot } from '../../lib/segments';
   import type { Segment } from '../../lib/segmentsModel';
-  import { isIpv4, isIpv6 } from '../../lib/validate';
+  import { isIpv4 } from '../../lib/validate';
   import Notice from '../Notice.svelte';
 
   interface Props {
@@ -70,7 +71,10 @@
         </label>
         <label class="sw-field">
           <span>{tr('swNetworkSettings.leaseDuration', 'Lease duration')}</span>
-          <input type="text" bind:value={form.dhcpLeasetime} placeholder="12h" />
+          <select bind:value={form.dhcpLeasetime}>
+            {#each LEASE_PRESETS as p (p.value)}<option value={p.value}>{p.label}</option>{/each}
+            {#if !LEASE_PRESETS.some((p) => p.value === form.dhcpLeasetime)}<option value={form.dhcpLeasetime}>{form.dhcpLeasetime}</option>{/if}
+          </select>
         </label>
         <div class="sw-field">
           <span>{tr('swNetworkSettings.customDnsOptional', 'Custom DNS (optional)')}</span>
@@ -78,7 +82,7 @@
             bind:value={form.dhcpDns}
             sep=","
             placeholder={EXAMPLE.segmentDns}
-            validate={(d) => isIpv4(d) || isIpv6(d)}
+            validate={isIpv4}
             compact
           />
         </div>

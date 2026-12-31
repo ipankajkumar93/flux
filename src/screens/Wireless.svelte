@@ -2,6 +2,7 @@
   import { tabStrip } from '../lib/tabStrip';
   import { tr } from '../lib/i18n';
   import { pageMeta, goSub, subPath } from '../lib/stores';
+  import { mainPositions } from '../lib/wifiOwner';
   import { bandSlugs, ssidIndex, ssidPart } from '../lib/subTabs';
   import { onMount, onDestroy, untrack } from 'svelte';
   import MeshMembershipBanner from '../components/MeshMembershipBanner.svelte';
@@ -39,7 +40,9 @@
     const i = slugs.indexOf($subPath[0] ?? '');
     return i >= 0 ? i : radios.length === 1 ? 0 : 'all';
   });
-  const ssidSel = $derived(ssidIndex($subPath[1], radios[typeof tab === 'number' ? tab : 0]?.ssids.length ?? 0));
+  /** The main networks of the open band; guests, IoT devices and segments have their own pages. */
+  const mine = $derived(mainPositions(radios[typeof tab === 'number' ? tab : 0]));
+  const ssidSel = $derived(mine[ssidIndex($subPath[1], mine.length)] ?? -1);
   let loading = $state(true);
   let error = $state('');
   let busy = $state(false);
@@ -79,7 +82,7 @@
       }
       originals = next.map((x) => JSON.stringify(x));
       if (opts.selectSsidName && typeof tab === 'number') {
-        const idx = next[tab]?.ssids.findIndex((x) => x.ssid === opts.selectSsidName) ?? 0;
+        const idx = mainPositions(next[tab]).findIndex((i) => next[tab]?.ssids[i]?.ssid === opts.selectSsidName);
         goSub([slugs[tab] ?? '', ...ssidPart(idx)], { replace: true });
       }
       error = next.length ? '' : tr('wireless.noWiFiRadiosFound', 'No Wi-Fi radios found on this device.');
@@ -225,13 +228,13 @@
   }
 
   function selectBandTab(i: number, ssid = 0) {
-    if (tab !== i) goSub([slugs[i] ?? '', ...ssidPart(ssid)]);
+    if (tab !== i) goSub([slugs[i] ?? '', ...ssidPart(mainPositions(radios[i]).indexOf(ssid))]);
   }
   function selectAllBandsTab() {
     goSub([]);
   }
   function selectSsidTab(si: number) {
-    if (typeof tab === 'number') goSub([slugs[tab] ?? '', ...ssidPart(si)]);
+    if (typeof tab === 'number') goSub([slugs[tab] ?? '', ...ssidPart(mine.indexOf(si))]);
   }
 </script>
 

@@ -11,10 +11,11 @@ import { FT_OPTION_KEYS, fastRoamingOptions, loadWireless, saveWireless } from '
 import { createMockRouter } from './helpers/mockRouter';
 
 // What Flux writes for 802.11r on; ft_psk_generate_local is never written (U-FT-KEYHOLDER) but an old one is removed.
-const FT = { ieee80211r: '1', mobility_domain: '4f57', ft_over_ds: '0' };
-const OLD_FT = { ...FT, ft_psk_generate_local: '1' };
+// Nor is a roaming code: OpenWrt makes it from the name (roamCode.ts).
+const FT = { ieee80211r: '1', ft_over_ds: '0' };
+const OLD_FT = { ieee80211r: '1', mobility_domain: '4f57', ft_over_ds: '0', ft_psk_generate_local: '1' };
 
-test('fastRoamingOptions: on = the 3 FT options; off/open = nothing to write', () => {
+test('fastRoamingOptions: on = the 2 FT options; off/open = nothing to write', () => {
   assert.deepEqual(fastRoamingOptions('sae-mixed', true), FT);
   assert.deepEqual(fastRoamingOptions('sae-mixed', false), {});
   assert.deepEqual(fastRoamingOptions('none', true), {});
@@ -39,6 +40,7 @@ test('Main Wi-Fi: turning Fast roaming off removes every 802.11r option (no "0")
     assert.equal(off.ssids[0]!.roaming, false, 'reads back as off');
     await saveWireless({ ...off, ssids: off.ssids.map((s) => ({ ...s, roaming: true })) }, off);
     for (const [k, v] of Object.entries(FT)) assert.equal(router.uci.wireless.home[k], v, `${k} back on`);
+    assert.equal(router.uci.wireless.home.mobility_domain, undefined, 'OpenWrt makes the code from the name');
     assert.equal(router.uci.wireless.home.ft_psk_generate_local, undefined, 'not written back (OpenWrt default per security type)');
   } finally {
     router.restore();

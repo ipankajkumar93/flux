@@ -7,6 +7,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { GW, sh, uciChanges, waitFor } from './lib/router';
 import { signIn, openRoute } from './lib/ui';
 import { proof } from './lib/proof';
+import { chooseTime, clock, expectClock } from './lib/clock';
 
 const MAC = '80:CA:52:FD:54:6B';
 /** The name Flux shows for the laptop: whatever it is called on this network right now. */
@@ -75,9 +76,9 @@ test('@mutate @p1 P1 Parental: pause, block, overnight schedule, upload limit â†
   await expect(main(page).getByRole('checkbox', { name: 'Enable parental schedule' })).toBeEnabled({ timeout: 30_000 });
   await main(page).getByRole('checkbox', { name: 'Enable parental schedule' }).check({ force: true });
   for (const d of ['Sat', 'Sun']) await btn(d).click();
-  const hours = main(page).getByRole('textbox', { name: 'Blocked hours' });
-  await hours.nth(0).fill('22:30');
-  await hours.nth(1).fill('06:45');
+  const hours = [clock(main(page), 'Blocked from'), clock(main(page), 'Blocked until')] as const;
+  await chooseTime(hours[0], '22:30');
+  await chooseTime(hours[1], '06:45');
   await btn('Save schedule').click();
   await done(page, 'Schedule saved');
   const sched = ruleText();
@@ -98,8 +99,8 @@ test('@mutate @p1 P1 Parental: pause, block, overnight schedule, upload limit â†
   // The page reads it back after reload.
   await page.reload();
   await main(page).getByRole('button', { name: new RegExp(`^${NAME} `) }).first().click();
-  await expect(hours.nth(0)).toHaveValue('22:30');
-  await expect(hours.nth(1)).toHaveValue('06:45');
+  await expectClock(hours[0], '22:30');
+  await expectClock(hours[1], '06:45');
   await expect(btn('Sat')).toHaveAttribute('aria-pressed', 'false');
   await main(page).getByRole('checkbox', { name: 'Enable parental schedule' }).uncheck({ force: true });
   await btn('Save schedule').click();

@@ -48,10 +48,14 @@
 ],
 "guest-wi-fi": [
 ["c","Guest Wi-Fi","common.guestWiFi"],
+["c","Broadcast on access points","netShare.title"],
+["c","IPv6","netIpv6.title"],
 ["c","IP & DHCP range","guestIpPanel.ipDhcpRange"]
 ],
 "iot-wi-fi": [
 ["c","IoT Wi-Fi","common.iotWiFi"],
+["c","Broadcast on access points","netShare.title"],
+["c","IPv6","netIpv6.title"],
 ["c","IoT Firewall & Isolation","iotPolicyPanel.iotFirewallIsolation"],
 ["c","IP & DHCP range","iotPolicyPanel.ipDhcpRange"]
 ],
@@ -175,7 +179,8 @@
 ["t","Startup Services","",["Startup Services"]],
 ["t","Scheduled Tasks","",["Scheduled Tasks"]],
 ["c","Init Services","services.initServices",["Startup Services"]],
-["c","Cron Jobs","services.cronJobs",["Scheduled Tasks"]]
+["c","Cron Jobs","services.cronJobs",["Scheduled Tasks"]],
+["c","Scheduled Jobs","services.scheduledJobs",["Scheduled Tasks"]]
 ],
 "firmware-backup": [
 ["c","Current Firmware","firmware.currentFirmware"],

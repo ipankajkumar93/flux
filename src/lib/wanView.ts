@@ -1,4 +1,5 @@
 // Internet (WAN) page helpers (U-R5v): protocol choices, the review diff and live-status texts.
+import { tr } from './i18n';
 import type { WanStatus } from './net';
 import { isPrivateIp } from './net';
 import type { WanCfg } from './wan';
@@ -54,8 +55,13 @@ export function wanDiff(a: WanCfg, b: WanCfg): DiffRow[] {
 export const showPublicIpRow = (live: WanStatus, publicIp: string | null): boolean =>
   live.up && isPrivateIp(live.ipv4) && publicIp !== live.ipv4;
 
-export const liveIpText = (live: Pick<WanStatus, 'ipv4' | 'ipv4Mask'>): string =>
-  live.ipv4 ? `${live.ipv4}${live.ipv4Mask != null ? `/${live.ipv4Mask}` : ''}` : '—';
+/** A line that is up with IPv6 only says so (WAN-12); one that is down has no address yet. */
+export const liveIpText = (live: Pick<WanStatus, 'ipv4' | 'ipv4Mask'> & { up?: boolean }): string =>
+  live.ipv4
+    ? `${live.ipv4}${live.ipv4Mask != null ? `/${live.ipv4Mask}` : ''}`
+    : live.up
+      ? tr('wanView.noIpv4', 'No IPv4 address')
+      : '—';
 
 export const pingText = (res: { ok: boolean; output?: string }): string =>
   res.output || (res.ok ? 'Internet reachable (1.1.1.1)' : 'No response');

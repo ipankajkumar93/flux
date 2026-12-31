@@ -12,11 +12,13 @@
     formOpen: boolean;
     /** No network on this router has the schedule's name (renamed or deleted elsewhere): it does nothing. */
     orphan: boolean;
+    /** Left over on an Adopted AP: it can only be removed. */
+    removeOnly?: boolean;
     onToggle: (on: boolean) => void;
     onEdit: () => void;
     onRemove: () => void;
   }
-  let { s, now, readOnly, busy, formOpen, orphan, onToggle, onEdit, onRemove }: Props = $props();
+  let { s, now, readOnly, busy, formOpen, orphan, removeOnly = false, onToggle, onEdit, onRemove }: Props = $props();
 </script>
 
 <div class="ws-row" class:ws-row-paused={!s.enabled}>
@@ -58,6 +60,7 @@
   </div>
   {#if !readOnly && s.origin !== 'gateway'}
     <div class="ws-row-acts">
+      {#if !removeOnly}
       <label class="toggle">
         <input
           type="checkbox"
@@ -71,6 +74,7 @@
         <Icon name="i-edit" size={14} />
         {tr('common.edit', 'Edit')}
       </button>
+      {/if}
       <button class="btn sm danger" type="button" onclick={onRemove} disabled={busy}>
         <Icon name="i-trash" size={14} />
         {tr('common.remove', 'Remove')}

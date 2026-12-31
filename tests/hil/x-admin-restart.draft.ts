@@ -5,6 +5,7 @@ import { DUT, ON_AP, PEER, expectColumn, rowId, uplinkOf } from './lib/dut';
 import { proof } from './lib/proof';
 import { AP, GW, changedConfigs, configSnapshot, sh, trySh, uciChanges, waitFor } from './lib/router';
 import { openRoute, signIn } from './lib/ui';
+import { chooseTime, clock } from './lib/clock';
 
 const main = (page: Page) => page.locator('.main');
 const boot = () => sh(DUT, 'cat /proc/sys/kernel/random/boot_id');
@@ -90,7 +91,7 @@ test('@mutate @risky @admboot ADM-08 The scheduled restart, and unsaved values b
     .filter({ has: page.locator('option[value="*"]') })
     .last()
     .selectOption(day!);
-  await main(page).locator('input[type="time"]').last().fill(`${hour}:${min}`);
+  await chooseTime(clock(main(page), 'Time of the reboot'), `${hour}:${min}`);
   await main(page).getByRole('button', { name: 'Save schedule' }).click();
   const line = () => sh(GW, 'grep flux-reboot /etc/crontabs/root; true');
   expect(await waitFor(() => line() !== '', 30_000)).toBe(true);

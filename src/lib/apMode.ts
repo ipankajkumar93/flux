@@ -1,5 +1,6 @@
 // Router Operation Mode: switch cleanly between Main Router, Wired Access Point (Dumb AP),
 // Wireless WDS Bridge, and Wireless Routed Repeater across DSA, swconfig, and single-NIC devices.
+import { OLD_SHARED_CODE } from './roamCode';
 import { tr } from './i18n';
 import { DEFAULT_NETMASK, OPENWRT_LAN_IP, TIMEOUT_MS } from './defaults';
 import { defaultUbusClient, type BatchReq, type UbusClient } from './ubus';
@@ -30,8 +31,6 @@ import {
 
 /** Stock 25.12 LAN address, used only when nothing else is known. */
 export const DEFAULT_LAN_IP = OPENWRT_LAN_IP;
-/** Fast-roaming mobility domain used when no radio already has one (any 2-byte hex value works). */
-export const DEFAULT_MOBILITY_DOMAIN = '4f57';
 /** Stock 25.12 LAN IPv6 prefix size, restored when leaving AP mode if the router's own value is unknown. */
 const DEFAULT_IP6ASSIGN = '60';
 
@@ -270,12 +269,13 @@ async function stageOptionalWifiSync(
       ieee80211r: fastRoaming ? '1' : '0'
     };
     if (fastRoaming) {
-      vals.mobility_domain = ap.mobilityDomain || DEFAULT_MOBILITY_DOMAIN;
+      if (ap.mobilityDomain && ap.mobilityDomain !== OLD_SHARED_CODE) vals.mobility_domain = ap.mobilityDomain;
       vals.ft_over_ds = '0';
     }
     await client.uciSet('wireless', ap.ifaceId, vals);
     // U-FT-KEYHOLDER: OpenWrt picks it per security type (see wireless.ts FT_KEY_LOCAL); an old '1' is removed.
     if (fastRoaming) await client.uciDelete('wireless', ap.ifaceId, 'ft_psk_generate_local'); // absent = fine (ignoreMissing)
+    if (fastRoaming && ap.mobilityDomain === OLD_SHARED_CODE) await client.uciDelete('wireless', ap.ifaceId, 'mobility_domain');
     if (clearKey) await client.uciDelete('wireless', ap.ifaceId, 'key');
   }
 }

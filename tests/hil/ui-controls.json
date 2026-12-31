@@ -33,8 +33,7 @@
    "standalone"
   ],
   "button:Hide password": [
-   "gateway",
-   "adopted"
+   "gateway"
   ],
   "button:Network device for Status LED": [
    "gateway",
@@ -326,18 +325,6 @@
    "monitored",
    "standalone"
   ],
-  "field:Quiet from": [
-   "gateway",
-   "adopted",
-   "monitored",
-   "standalone"
-  ],
-  "field:Quiet until": [
-   "gateway",
-   "adopted",
-   "monitored",
-   "standalone"
-  ],
   "field:Server Leave empty to keep the saved value": [
    "gateway",
    "adopted",
@@ -345,6 +332,30 @@
    "standalone"
   ],
   "field:Topic Anyone who knows it can read the alerts: treat it like a password": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:Quiet from: hour": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:Quiet from: minute": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:Quiet until: hour": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:Quiet until: minute": [
    "gateway",
    "adopted",
    "monitored",
@@ -687,16 +698,10 @@
    "standalone"
   ],
   "button:Keep changes": [
-   "gateway",
-   "adopted",
-   "monitored",
-   "standalone"
+   "gateway"
   ],
   "button:Keep these changes?": [
-   "gateway",
-   "adopted",
-   "monitored",
-   "standalone"
+   "gateway"
   ],
   "button:Off": [
    "gateway",
@@ -1154,9 +1159,6 @@
   "field:Friendly name": [
    "gateway"
   ],
-  "field:From": [
-   "gateway"
-  ],
   "field:IPv4 address": [
    "gateway",
    "monitored",
@@ -1176,10 +1178,19 @@
   "field:Static IP address": [
    "gateway"
   ],
-  "field:Until": [
+  "field:Upload (Mbps)": [
    "gateway"
   ],
-  "field:Upload (Mbps)": [
+  "select:Blocked from: hour": [
+   "gateway"
+  ],
+  "select:Blocked from: minute": [
+   "gateway"
+  ],
+  "select:Blocked until: hour": [
+   "gateway"
+  ],
+  "select:Blocked until: minute": [
    "gateway"
   ]
  },
@@ -1428,6 +1439,16 @@
    "gateway"
   ],
   "button:Remove forwarding lan → wan": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Remove this forwarding?": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:Remove with rollback timer": [
    "gateway",
    "monitored",
    "standalone"
@@ -1747,19 +1768,16 @@
   ]
  },
  "Guest Wi-Fi": {
-  "button:Apply": [
-   "gateway"
-  ],
   "button:Create guest network": [
    "gateway",
    "monitored",
    "standalone"
   ],
-  "button:Delete SSID": [
-   "gateway"
+  "button:Done": [
+   "adopted"
   ],
-  "button:Help": [
-   "gateway"
+  "button:Join Wi-Fi via QR Code": [
+   "adopted"
   ],
   "button:Keep changes": [
    "gateway"
@@ -1767,35 +1785,14 @@
   "button:Keep these changes?": [
    "gateway"
   ],
-  "button:Share QR Code": [
-   "gateway"
+  "button:Refresh": [
+   "adopted"
   ],
-  "button:Show password": [
-   "gateway"
-  ],
-  "checkbox:Client isolation": [
-   "gateway"
-  ],
-  "checkbox:Enable all guest networks": [
-   "gateway"
-  ],
-  "checkbox:Guest Wi-Fi on 2.4 GHz": [
-   "gateway"
-  ],
-  "checkbox:Guest Wi-Fi on 5 GHz": [
-   "gateway"
-  ],
-  "field:Network name (SSID)": [
-   "gateway"
-  ],
-  "field:Password": [
-   "gateway"
+  "button:Share QR": [
+   "adopted"
   ],
   "link:Open the Gateway (…)": [
    "adopted"
-  ],
-  "select:Security": [
-   "gateway"
   ]
  },
  "IPv6": {
@@ -1834,24 +1831,21 @@
   ]
  },
  "IoT Wi-Fi": {
-  "button:Apply": [
-   "gateway"
-  ],
-  "button:Apply restrictions": [
-   "gateway"
-  ],
   "button:Create IoT Wi-Fi": [
    "gateway",
    "monitored",
    "standalone"
   ],
-  "button:Delete SSID": [
-   "gateway"
+  "button:Done": [
+   "adopted"
   ],
   "button:Help": [
    "gateway",
    "monitored",
    "standalone"
+  ],
+  "button:Join Wi-Fi via QR Code": [
+   "adopted"
   ],
   "button:Keep changes": [
    "gateway"
@@ -1859,56 +1853,29 @@
   "button:Keep these changes?": [
    "gateway"
   ],
-  "button:Share QR Code": [
-   "gateway"
+  "button:Refresh": [
+   "adopted"
   ],
-  "button:Show password": [
-   "gateway"
-  ],
-  "checkbox:?unnamed(OpenWrt-IoT · 2.4 GHz)": [
-   "gateway"
-  ],
-  "checkbox:?unnamed(OpenWrt-IoT · 5 GHz Optional (off))": [
-   "gateway"
+  "button:Share QR": [
+   "adopted"
   ],
   "checkbox:Allow Internet access (uncheck for Local-Only cameras/sensors) ?": [
    "gateway",
    "monitored",
    "standalone"
   ],
-  "checkbox:Allow Main LAN → IoT (one-way)": [
-   "gateway"
-  ],
   "checkbox:Allow Main LAN → IoT (one-way) ?": [
    "gateway",
    "monitored",
    "standalone"
-  ],
-  "checkbox:Client isolation (block IoT ↔ IoT)": [
-   "gateway"
-  ],
-  "checkbox:Enable IoT Wi-Fi": [
-   "gateway"
-  ],
-  "checkbox:Internet access": [
-   "gateway"
   ],
   "field:IoT router address (/24)": [
    "gateway",
    "monitored",
    "standalone"
   ],
-  "field:Network name (SSID)": [
-   "gateway"
-  ],
-  "field:Password": [
-   "gateway"
-  ],
   "link:Open the Gateway (…)": [
    "adopted"
-  ],
-  "select:Security": [
-   "gateway"
   ]
  },
  "LED Config": {
@@ -1919,15 +1886,12 @@
    "standalone"
   ],
   "button:Add LED rule": [
-   "gateway",
    "adopted"
   ],
   "button:Cancel": [
-   "gateway",
    "adopted"
   ],
   "button:Close form": [
-   "gateway",
    "adopted"
   ],
   "button:Delete": [
@@ -2757,7 +2721,7 @@
    "monitored",
    "standalone"
   ],
-  "button:Cameras VLAN 40 No internet · local only": [
+  "button:Cameras Wi-Fi Only No internet · local only": [
    "gateway",
    "monitored",
    "standalone"
@@ -2801,22 +2765,25 @@
    "monitored",
    "standalone"
   ],
-  "button:Guest VLAN 10 Internet only · isolated": [
-   "gateway",
-   "monitored",
-   "standalone"
-  ],
   "button:Guest Visitors get internet access only, isolated from your devices and each oth": [
    "gateway",
    "monitored",
    "standalone"
+  ],
+  "button:Guest Wi-Fi Only Internet only · isolated": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "button:IoT 2 Wi-Fi Only Smart home · one-way LAN": [
+   "gateway"
   ],
   "button:IoT Smart plugs, TVs, and appliances. Your main devices can reach them, not vice": [
    "gateway",
    "monitored",
    "standalone"
   ],
-  "button:IoT VLAN 20 Smart home · one-way LAN": [
+  "button:IoT Wi-Fi Only Smart home · one-way LAN": [
    "gateway",
    "monitored",
    "standalone"
@@ -2832,7 +2799,7 @@
    "monitored",
    "standalone"
   ],
-  "button:Kids VLAN 30 Safe internet · isolated": [
+  "button:Kids Wi-Fi Only Safe internet · isolated": [
    "gateway",
    "monitored",
    "standalone"
@@ -2855,7 +2822,7 @@
    "monitored",
    "standalone"
   ],
-  "button:Servers VLAN 50 Homelab · NAS access": [
+  "button:Servers Wi-Fi Only Homelab · NAS access": [
    "gateway",
    "monitored",
    "standalone"
@@ -3111,7 +3078,7 @@
    "monitored",
    "standalone"
   ],
-  "button:…1 issue DHCP/RA server still active on Adopted AP": [
+  "button:…4 issues Weak Wi-Fi password on \"Home-Guest\"": [
    "adopted"
   ],
   "button:…Out of sync Adopted AP Wi-Fi profile is out of sync": [
@@ -3266,11 +3233,6 @@
    "monitored",
    "standalone"
   ],
-  "field:Blocked hours": [
-   "gateway",
-   "monitored",
-   "standalone"
-  ],
   "field:Download (Mbps)": [
    "gateway",
    "monitored",
@@ -3293,6 +3255,26 @@
   ],
   "link:Open the Gateway (…)": [
    "adopted"
+  ],
+  "select:Blocked from: hour": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "select:Blocked from: minute": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "select:Blocked until: hour": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "select:Blocked until: minute": [
+   "gateway",
+   "monitored",
+   "standalone"
   ]
  },
  "Port Forwarding": {
@@ -3416,32 +3398,26 @@
  },
  "Protection & Adblock": {
   "button:Refresh lists": [
-   "gateway",
    "monitored",
    "standalone"
   ],
   "button:Save domain lists": [
-   "gateway",
    "monitored",
    "standalone"
   ],
   "checkbox:Block ads & trackers": [
-   "gateway",
    "monitored",
    "standalone"
   ],
   "checkbox:Block dangerous sites": [
-   "gateway",
    "monitored",
    "standalone"
   ],
   "field:Always allow domains": [
-   "gateway",
    "monitored",
    "standalone"
   ],
   "field:Always block domains": [
-   "gateway",
    "monitored",
    "standalone"
   ],
@@ -3449,7 +3425,6 @@
    "adopted"
   ],
   "link:Open ›": [
-   "gateway",
    "monitored",
    "standalone"
   ]
@@ -3529,6 +3504,12 @@
    "monitored",
    "standalone"
   ],
+  "button:Help": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
   "button:Remove task": [
    "gateway"
   ],
@@ -3586,13 +3567,19 @@
    "monitored",
    "standalone"
   ],
-  "field:Schedule (cron syntax)": [
+  "select:Hour": [
    "gateway",
    "adopted",
    "monitored",
    "standalone"
   ],
-  "select:Schedule preset": [
+  "select:How often": [
+   "gateway",
+   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:Minute": [
    "gateway",
    "adopted",
    "monitored",
@@ -4206,7 +4193,6 @@
  "Wi-Fi Schedule": {
   "button:Add schedule": [
    "gateway",
-   "adopted",
    "monitored",
    "standalone"
   ],
@@ -4215,31 +4201,26 @@
   ],
   "button:Cancel": [
    "gateway",
-   "adopted",
    "monitored",
    "standalone"
   ],
   "button:Edit": [
    "gateway",
-   "adopted",
    "monitored",
    "standalone"
   ],
   "button:Every day": [
    "gateway",
-   "adopted",
    "monitored",
    "standalone"
   ],
   "button:Fri": [
    "gateway",
-   "adopted",
    "monitored",
    "standalone"
   ],
   "button:Mon": [
    "gateway",
-   "adopted",
    "monitored",
    "standalone"
   ],
@@ -4263,13 +4244,11 @@
   ],
   "button:Sat": [
    "gateway",
-   "adopted",
    "monitored",
    "standalone"
   ],
   "button:Save": [
    "gateway",
-   "adopted",
    "monitored",
    "standalone"
   ],
@@ -4284,43 +4263,36 @@
   ],
   "button:Sun": [
    "gateway",
-   "adopted",
    "monitored",
    "standalone"
   ],
   "button:Thu": [
    "gateway",
-   "adopted",
    "monitored",
    "standalone"
   ],
   "button:Tue": [
    "gateway",
-   "adopted",
    "monitored",
    "standalone"
   ],
   "button:Wed": [
    "gateway",
-   "adopted",
    "monitored",
    "standalone"
   ],
   "button:Weekdays": [
    "gateway",
-   "adopted",
    "monitored",
    "standalone"
   ],
   "button:Weekends": [
    "gateway",
-   "adopted",
    "monitored",
    "standalone"
   ],
   "checkbox:?unnamed(Wi-Fi networks (SSID) Home-2.4G Home-2.4G Home-5G Home-6G)": [
    "gateway",
-   "adopted",
    "monitored",
    "standalone"
   ],
@@ -4329,31 +4301,39 @@
   ],
   "checkbox:Enable schedule for Home-2.4G": [
    "gateway",
-   "adopted",
    "monitored",
    "standalone"
   ],
   "checkbox:Schedule active": [
    "gateway",
-   "adopted",
    "monitored",
    "standalone"
   ],
   "checkbox:Schedule all SSIDs": [
    "gateway",
-   "adopted",
    "monitored",
    "standalone"
   ],
-  "field:Back on at": [
+  "link:Open the Gateway (…)": [
+   "adopted"
+  ],
+  "select:Back on at: hour": [
    "gateway",
-   "adopted",
    "monitored",
    "standalone"
   ],
-  "field:Off at": [
+  "select:Back on at: minute": [
    "gateway",
-   "adopted",
+   "monitored",
+   "standalone"
+  ],
+  "select:Off at: hour": [
+   "gateway",
+   "monitored",
+   "standalone"
+  ],
+  "select:Off at: minute": [
+   "gateway",
    "monitored",
    "standalone"
   ],

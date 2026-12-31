@@ -23,6 +23,15 @@ export async function openFirewall(page: Page): Promise<void> {
   await openRoute(page, 'firewall-offload');
   await expect(main(page).getByRole('heading', { name: 'Traffic rules' })).toBeVisible({ timeout: 60_000 });
 }
+/** Types into a field that keeps its values as chips; what was in it goes. */
+async function fillChips(page: Page, rowWith: string, value: string): Promise<void> {
+  const box = main(page)
+    .locator('tr')
+    .filter({ has: page.getByRole('textbox', { name: rowWith, exact: true }) })
+    .locator('.ti-box');
+  while (await box.locator('.ti-x').count()) await box.locator('.ti-x').first().click();
+  await box.locator('.ti-in').fill(value);
+}
 export async function fillRule(page: Page, f: RuleForm): Promise<void> {
   const text = (n: string) => main(page).getByRole('textbox', { name: n, exact: true });
   const pick = (n: string, v: string) => main(page).getByRole('combobox', { name: n, exact: true }).selectOption(v);
@@ -31,10 +40,10 @@ export async function fillRule(page: Page, f: RuleForm): Promise<void> {
   if (f.to !== undefined) await pick('To zone', f.to);
   if (f.proto) await pick('Protocol', f.proto);
   if (f.action) await pick('Action', f.action);
-  if (f.ports !== undefined) await main(page).getByPlaceholder('Ports (e.g. 80, 443)').fill(f.ports);
+  if (f.ports !== undefined) await fillChips(page, 'Rule name', f.ports);
   if (f.mac !== undefined) await text('Source MAC').fill(f.mac);
   if (f.ip !== undefined) await text('Source IP or CIDR').fill(f.ip);
-  if (f.sport !== undefined) await main(page).getByPlaceholder('Source ports (e.g. 1024-65535)').fill(f.sport);
+  if (f.sport !== undefined) await fillChips(page, 'Source MAC', f.sport);
 }
 export const saveDraft = (page: Page) =>
   main(page)

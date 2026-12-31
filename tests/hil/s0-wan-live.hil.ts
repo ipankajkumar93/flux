@@ -98,11 +98,17 @@ test(`@mutate @n4 ${ROW} WAN-15 Test internet and Look up are the router's own r
   // The way to the internet is blocked; the router lifts it by itself after two minutes.
   sh(
     DUT,
-    `nft -f - <<'EOF'
-table inet ${BLOCK} { chain out { type filter hook output priority -5; ip daddr 1.1.1.1 drop; } }
+    `nft -f - <<'EOF' || exit 1
+table inet ${BLOCK} {
+  chain out {
+    type filter hook output priority -5;
+    ip daddr 1.1.1.1 drop
+  }
+}
 EOF
 touch /tmp/hil-noline; (sleep 120; [ ! -e /tmp/hil-noline ] || nft delete table inet ${BLOCK}) >/dev/null 2>&1 </dev/null &`
   );
+  expect(online(), 'the block works').toBe(false);
   await button(page, 'Test internet').click();
   await expect(result(page).locator('.statechip')).toHaveText('Failed', { timeout: 60_000 });
   await expect(result(page), 'no numbers of the good test left').not.toContainText(/[1-9] packets received/);

@@ -2,11 +2,13 @@
 // before Apply, the interface button guard, pool inputs, and the page load / preflight with fake deps.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { ActiveLease, LanCfg, NetInterfaceStatus } from '../src/lib/lan';
+import { saveLan, type ActiveLease, type LanCfg, type NetInterfaceStatus } from '../src/lib/lan';
+import { createMockRouter } from './helpers/mockRouter';
 import {
   LAN_LUCI,
   filterLeases,
   ifaceActionGate,
+  ifaceSettled,
   lanDiffs,
   lanFormProblem,
   leaseExpiresText,
@@ -73,6 +75,7 @@ test('lanFormProblem: address, mask, pool and lease time; a pool spanning blocks
   assert.equal(lanFormProblem(lan(), pool), '');
   assert.match(lanFormProblem(lan({ ipaddr: '192.168.1' }), pool), /valid router address/);
   assert.match(lanFormProblem(lan({ netmask: '255.0.255.0' }), pool), /valid subnet mask/);
+  assert.match(lanFormProblem(lan({ ipaddr: '192.168.1.255' }), pool), /broadcast address/);
   assert.notEqual(lanFormProblem(lan(), { ...pool, fromOctet: '250', toOctet: '100' }), '');
   assert.equal(lanFormProblem(lan(), { ...pool, fromOctet: '250', toOctet: '100', poolCrossesBlock: true }), '');
   assert.match(lanFormProblem(lan({ leasetime: 'forever' }), pool), /Lease time/);
@@ -159,4 +162,34 @@ test('fetchLanPage: only the LAN read is required; the rest fall back to empty',
       loadInterfaces: fail
     } as never)
   );
+});
+
+test('HW-117: Start and Restart wait until the interface is up, Stop until it is down', () => {
+  const connecting = { up: false, pending: true };
+  const between = { up: false, pending: false }; // a Wi-Fi uplink right after "up"
+  const up = { up: true, pending: false };
+  for (const action of ['up', 'restart'] as const)
+    assert.deepEqual(
+      [connecting, between, up, undefined].map((s) => ifaceSettled(action, s)),
+      [false, false, true, false]
+    );
+  assert.deepEqual(
+    [up, connecting, between, undefined].map((s) => ifaceSettled('down', s)),
+    [false, false, true, true]
+  );
+});
+
+test('HW-119: Custom DHCP DNS takes IPv4 addresses only, in the form and before anything is written', async () => {
+  for (const bad of ['dns.example', '1.2.3', '300.1.1.1', '1.1.1.1, x', 'fd00::53']) {
+    assert.match(lanFormProblem(lan({ dhcpDnsOption: bad }), pool), /is not an IPv4 address/, bad);
+    const router = createMockRouter({ uci: { network: {}, dhcp: {} } });
+    try {
+      await assert.rejects(saveLan(lan({ dhcpDnsOption: bad })), /is not an IPv4 address/);
+      assert.ok(!router.calls.some((c) => c.object === 'uci' && c.method !== 'get'), 'nothing written');
+    } finally {
+      router.restore();
+    }
+  }
+  for (const good of ['', '1.1.1.1', '192.168.1.53,9.9.9.9']) assert.equal(lanFormProblem(lan({ dhcpDnsOption: good }), pool), '');
+  assert.equal(lanFormProblem(lan({ dhcp: false, dhcpDnsOption: 'x' }), pool), '', 'not written while DHCP is off');
 });

@@ -3,9 +3,10 @@
 // Enforced here, in the lib, so no screen can go around it. A failed read refuses: nothing is written on a guess.
 import { DEFAULT_NETMASK, WG_DEFAULT_SUBNET } from './defaults';
 import { tr } from './i18n';
+import { dumpWithUplink } from './uplinkRange';
 import {
   DhcpLeases,
-  InterfaceDump,
+  type InterfaceDump,
   MeshNodes,
   callChecked,
   getUciConfig,
@@ -37,7 +38,7 @@ export const isBroadcast = (ip: string, n: Net): boolean =>
 
 /** Every IPv4 network this router is on: what runs now, plus the static addresses in the config. */
 async function connectedNetworks(network: Record<string, UciSection>, client: UbusClient): Promise<Net[]> {
-  return networksOf(network, await callChecked(InterfaceDump, 'network.interface', 'dump', {}, {}, client));
+  return networksOf(network, await dumpWithUplink(client));
 }
 export function networksOf(network: Record<string, UciSection>, dump: InterfaceDump): Net[] {
   const out: Net[] = [];
@@ -65,6 +66,35 @@ export function networksOf(network: Record<string, UciSection>, dump: InterfaceD
     }
   }
   return out;
+}
+
+/** Why this router cannot have `ip` with this netmask on one of its own interfaces, or ''. Both are valid by themselves. */
+export function ownAddressProblem(ip: string, netmask: string): string {
+  const first = Number(ip.trim().split('.')[0]);
+  if (first === 0 || first === 127 || first >= 224) {
+    return tr('address.notForARouter', '{ip} cannot be the address of a router', { ip: ip.trim() });
+  }
+  const own: Net = { name: '', dev: '', ip: ip.trim(), prefix: maskToPrefix(netmask) };
+  if (isNetworkAddress(own.ip, own))
+    return tr('address.isNetwork', '{ip} is the network address, not a device address', { ip: own.ip });
+  if (isBroadcast(own.ip, own))
+    return tr('address.isBroadcast', '{ip} is the broadcast address, not a device address', { ip: own.ip });
+  return '';
+}
+
+/** Why `gateway` cannot be the next router for `ip`, or ''. A single address (/32) has its gateway outside by design. */
+export function gatewayProblem(gateway: string, ip: string, netmask: string): string {
+  const gw = gateway.trim();
+  const own: Net = { name: '', dev: '', ip: ip.trim(), prefix: maskToPrefix(netmask) };
+  if (gw === own.ip) return tr('address.gatewayIsOwn', 'The gateway address cannot be the same as the IP address');
+  if (own.prefix === 32) return '';
+  if (!inNet(gw, own) || isNetworkAddress(gw, own) || isBroadcast(gw, own)) {
+    return tr('address.gatewayOutside', 'The gateway {gateway} is not a device address in {net}', {
+      gateway: gw,
+      net: netText(own)
+    });
+  }
+  return '';
 }
 
 const badIp = () => tr('address.enterIpv4', 'Enter a valid IPv4 address');

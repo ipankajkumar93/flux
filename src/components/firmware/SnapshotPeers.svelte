@@ -34,6 +34,8 @@
   const uid = $props.id();
   let targets = $state<MeshTarget[]>([]);
   let rows = $state<PeerOutcome[]>([]);
+  // The note names the ones that need a sign-in; the list holds only the others.
+  const listed = $derived(rows.filter((r) => !r.signIn));
   let busy = $state(false);
   let peerIp = $state('');
   /** Copies on the peer, this router's own first (HW-52: matched by MAC, not by name). */
@@ -129,23 +131,23 @@
       <ApSignInNote nodes={rows.filter((r) => r.signIn)} disabled={busy} onSignedIn={exchange}>
         {tr('firmware.signInWhy', 'Snapshots are not exchanged there until you sign in.')}
       </ApSignInNote>
-      <ul class="peer-rows">
-        {#each rows as r (r.ip)}
-          <li>
-            <span class="node-badge node-adopt">{r.name}</span>
-            <div class="peer-state">
-              {#if r.ok}
-                <span class="statechip st-ok">{tr('firmware.peerOk', 'Exchanged')}</span>
-              {:else if r.signIn}
-                <span class="statechip st-sched">{tr('apSignIn.notSignedIn', 'Not signed in')}</span>
-              {:else}
-                <span class="statechip st-paused">{tr('wifisched.apsNotUpdated', 'Not updated')}</span>
-                <span class="hint">{r.error}</span>
-              {/if}
-            </div>
-          </li>
-        {/each}
-      </ul>
+      {#if listed.length}
+        <ul class="peer-rows">
+          {#each listed as r (r.ip)}
+            <li>
+              <span class="node-badge node-adopt">{r.name}</span>
+              <div class="peer-state">
+                {#if r.ok}
+                  <span class="statechip st-ok">{tr('firmware.peerOk', 'Exchanged')}</span>
+                {:else}
+                  <span class="statechip st-paused">{tr('wifisched.apsNotUpdated', 'Not updated')}</span>
+                  <span class="hint">{r.error}</span>
+                {/if}
+              </div>
+            </li>
+          {/each}
+        </ul>
+      {/if}
     {/if}
   {/if}
 

@@ -12,6 +12,12 @@
     type RcService, type RcAction, type CronTask
   } from '../lib/services';
   import Modal from '../components/Modal.svelte';
+  import Help from '../components/Help.svelte';
+  import RebootTask from '../components/RebootTask.svelte';
+  import { isRebootTask } from '../lib/system';
+  import SchedulePicker from '../components/SchedulePicker.svelte';
+  import { cronProblem } from '../lib/cronCheck';
+  import { DEFAULT_PICK, cronOf, type SchedulePick } from '../lib/cronPick';
   import { toast } from '../lib/toast';
   import { session } from '../lib/stores';
   import LuciMap from '../components/LuciMap.svelte';
@@ -29,8 +35,11 @@
   let pending: { name: string; action: RcAction; message: string } | null = $state(null);
   let query = $state('');
 
-  // Cron builder draft
-  let cronPreset = $state('0 4 * * *');
+  // New task: the schedule is chosen from lists, never typed (user 2026-12-30).
+  let pick = $state<SchedulePick>({ ...DEFAULT_PICK });
+  const schedule = $derived(cronOf(pick));
+  /** Only a page changed in the browser gets here; the save checks it too. */
+  const cronBad = $derived(cronProblem(schedule));
   let cronCmd = $state('');
 
   async function load() {
@@ -84,17 +93,15 @@
 
   async function addTask() {
     if (!cronCmd.trim()) { toast(tr('services.enterACommandToSchedule', 'Enter a command to schedule'), 'error'); return; }
-    if (!/^\S+\s+\S+\s+\S+\s+\S+\s+\S+$/.test(cronPreset.trim())) {
-      toast(tr('services.cronScheduleMustHave5', 'Cron schedule must have 5 fields (e.g. 0 4 * * *)'), 'error'); return;
-    }
+    if (cronBad) { toast(cronBad, 'error'); return; }
     busy = 'cron';
     try {
-      await addCronTask({ schedule: cronPreset.trim(), command: cronCmd.trim() });
+      await addCronTask({ schedule, command: cronCmd.trim() });
       cronCmd = '';
       toast(tr('services.scheduledTaskSaved', 'Scheduled task saved'));
       await load();
-    } catch {
-      toast(tr('services.couldNotSaveScheduledTask', 'Could not save scheduled task'), 'error');
+    } catch (e) {
+      toast(errorText(e, tr('services.couldNotSaveScheduledTask', 'Could not save scheduled task')), 'error');
     } finally {
       busy = '';
     }
@@ -206,37 +213,45 @@
     </div>
   {/if}
 {:else}
-  <div class="panel u-max-w-780">
-    <div class="panel-h"><h2>{tr('services.cronJobs', 'Cron Jobs')}</h2>{#if !tasksError}<span class="statechip {tasks.length ? 'st-ok' : 'st-sched'}">{tr('services.tasksEtcCrontabsRoot', '{count} tasks · /etc/crontabs/root', { count: tasks.length })}</span>{/if}</div>
+  {#if !$session.readOnly && !tasksError}
+    <div class="panel u-max-w-780 u-mb-18">
+      <div class="panel-h"><h2>{tr('services.cronJobs', 'Cron Jobs')}</h2></div>
+      <div class="panel-b">
+        <div class="form-row">
+          <div class="lbl">{tr('services.when', 'When')}<Help text={tr('services.whenHelp', 'In the time of the router. Choose how often, then the time and day.')} /></div>
+          <div class="ctl">
+            <div class="u-w-100p"><SchedulePicker bind:pick problem={cronBad} disabled={busy === 'cron'} /></div>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="lbl">{tr('services.command', 'Command')}</div>
+          <div class="ctl"><input type="text" class="mono u-w-100p" bind:value={cronCmd} aria-label={tr('services.command', 'Command')} placeholder={tr('services.commandEGSbinWifi', 'Command (e.g. /sbin/wifi down)')} /></div>
+        </div>
+        <div class="form-actions">
+          <button class="btn primary" onclick={addTask} disabled={busy === 'cron' || cronBad !== ''}>{tr('services.addTask', 'Add task')}</button>
+        </div>
+      </div>
+    </div>
+  {/if}
+  <div class="panel u-max-w-780" data-jobs>
+    <div class="panel-h"><h2>{tr('services.scheduledJobs', 'Scheduled Jobs')}</h2>{#if !tasksError}<span class="statechip {tasks.length ? 'st-ok' : 'st-sched'}">{tr('services.tasksEtcCrontabsRoot', '{count} tasks · /etc/crontabs/root', { count: tasks.length })}</span>{/if}</div>
     {#if tasksError}
       <LoadFailed message={tr('services.couldNotReadTasks', 'Could not read the scheduled tasks: {v}', { v: tasksError })} busy={loading} onRetry={load} />
     {:else}
     <div class="panel-b">
       {#each tasks as t, i (i)}
+        {#if isRebootTask(t.command)}
+          <RebootTask schedule={t.schedule} disabled={busy === 'cron'} onChanged={load} />
+        {:else}
         <div class="devrow2 u-cursor-default">
-          <div><b class="mono">{t.schedule}</b><small class="mono u-break-break-all">{t.command}</small></div>
+          <div class="u-flex-1 u-min-w-0"><b class="mono">{t.schedule}</b><small class="mono u-block u-break-break-all">{t.command}</small></div>
           {#if !$session.readOnly && !t.isSystemManaged}
-            <button class="btn sm ghost" onclick={() => removeTask(i)} disabled={busy === 'cron'} aria-label={tr('services.removeTask', 'Remove task')}><Icon name="i-trash" size={14} /> {tr('common.remove', 'Remove')}</button>
+            <button class="btn sm danger" onclick={() => removeTask(i)} disabled={busy === 'cron'} aria-label={tr('services.removeTask', 'Remove task')}><Icon name="i-trash" size={14} /> {tr('common.remove', 'Remove')}</button>
           {/if}
         </div>
+        {/if}
       {/each}
-      {#if !tasks.length}<p class="hint u-m-0-0-12">{tr('services.noScheduledTasksConfigured', 'No scheduled tasks configured.')}</p>{/if}
-
-      {#if !$session.readOnly}
-        <div class="u-border-top-1-solid-line-soft u-mt-14 u-pt-14 u-grid u-gap-10">
-          <div class="u-flex u-gap-8 u-flex-wrap">
-            <select aria-label={tr('services.schedulePreset', 'Schedule preset')} bind:value={cronPreset}>
-              <option value="0 * * * *">{tr('services.everyHour', 'Every hour')}</option>
-              <option value="0 4 * * *">{tr('services.dailyAt0400', 'Daily at 04:00')}</option>
-              <option value="0 4 * * 0">{tr('services.weeklySunday0400', 'Weekly (Sunday 04:00)')}</option>
-              <option value="*/15 * * * *">{tr('services.every15Minutes', 'Every 15 minutes')}</option>
-            </select>
-            <input type="text" class="mono u-flex-0-1-140 u-min-w-100" bind:value={cronPreset} aria-label={tr('services.scheduleCronSyntax', 'Schedule (cron syntax)')} placeholder="* * * * *" />
-            <input type="text" class="mono u-flex-1-1-180 u-min-w-0" bind:value={cronCmd} aria-label={tr('services.command', 'Command')} placeholder={tr('services.commandEGSbinWifi', 'Command (e.g. /sbin/wifi down)')} />
-            <button class="btn primary" onclick={addTask} disabled={busy === 'cron'}>{tr('services.addTask', 'Add task')}</button>
-          </div>
-        </div>
-      {/if}
+      {#if !tasks.length}<p class="hint u-m-0">{tr('services.noScheduledTasksConfigured', 'No scheduled tasks configured.')}</p>{/if}
     </div>
     {/if}
   </div>

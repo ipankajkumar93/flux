@@ -1,10 +1,152 @@
 # Changelog
 
-All notable changes to Flux will be documented here under `[Unreleased]` and promoted on each tagged release.
+Every new feature and every bug fix in Flux, by day, newest first. On a release, `[Unreleased]` gets the version and date, and a new `[Unreleased]` starts above it.
 
 ## [Unreleased]
 
-### Security
+### 2026-12-31
+
+#### Changed
+- **Band Steering no longer turns devices away while they connect.** A simple device that knows only one access point could be kept out for minutes because another router heard it better. Every device is now let in first and moved to the better access point or band afterwards. Only a device with a signal below the limit of the Roaming assistant is still refused. Routers in use change over with the update.
+
+#### Fixed
+- **A phone with a weak signal is no longer thrown off the Wi-Fi.** With the Roaming assistant on, the router disconnected every device below the chosen level after 5 seconds and refused to let it back in, even where no router was closer. In far corners phones lost the connection again and again. Devices are now only asked to move, and only to a router that hears them better. Routers in use change over with the update; the chosen level stays.
+- **A phone on the Wi-Fi of an access point is no longer listed as "Wired".** Devices, Overview and the device panel on the Gateway now show its band, signal and access point, also when you are not signed in to that access point. If the router cannot tell how a device behind an access point is connected, it says "Unknown". In the seconds right after it moves from one router to the other it reads "Unknown" until the access point answers.
+- **Walking between the router and an access point is now fast every time**, on the main and the Guest Wi-Fi. A router remembered a device that had left and turned it away when it came back within minutes; the device was then offline for 10 seconds or more. The router now forgets a device as soon as it shows up at another one.
+- **Changing from the main Wi-Fi to the Guest or IoT Wi-Fi of an access point.** A device that had just been connected to the router could stay without an address and internet for up to 5 minutes. It now gets online within seconds.
+- **Guest and IoT Wi-Fi on an access point: a restart right after switching it on is no longer missed.** The access point could keep showing "On the air" and broadcast the network although the way to the Gateway was blocked, and did not renew the filter that keeps guests of different access points apart.
+- **Guest and IoT Wi-Fi on an access point go off the air when the Gateway cannot be reached through them for 3 minutes**, because devices would get no address. They come back by themselves, however long it took; before, the access point gave up after 10 minutes.
+- **Switching IPv6 off for the Guest or IoT Wi-Fi.** A device that missed the message (a sleeping phone, for example) went on trying IPv6 and waited for answers that never came. It is now refused at once and goes on over IPv4.
+- **Walking back to an access point on the same channel.** Now and then an access point kept the old registration of a device that had just left, and refused its fast return: the phone needed a second attempt. The old registration is now removed reliably.
+- **Guests walking between the router and an access point.** Fast roaming never worked on the Guest Wi-Fi: the access point blocked the message with which the routers hand over a device. Guests lost the connection for seconds. They now move as quickly as on the main Wi-Fi.
+- **A new Guest or IoT network gives out addresses at once.** After every Wi-Fi change, Flux's own check of the radios held up the restart of the address service, so new devices could wait up to 20 seconds.
+- **Fast roaming after a restart of the network service.** When the router's network service was restarted, one Wi-Fi band could lose fast roaming without a message: phones walking between the routers were offline for 10 seconds or more. Flux now notices this and repairs that band by itself within a minute.
+- **IPv6 for the second of the Guest and IoT networks.** When one of them was already there, a newly created second one got no IPv6 addresses until the internet connection was renewed. Now it gets them at once.
+- **Creating two network segments one after the other:** the window for the second one could jump back to its first step, or close, and lose what was typed, while the router was still confirming the first.
+- **The Overview shows the signal of an access point that is connected over Wi-Fi.** It only said "Wireless", because the signal was never passed on.
+- **"Broadcast on access points" stays up to date while the page is open.** An access point that lost its way to the Gateway still read "On the air" until the page was opened again.
+- **The Wi-Fi schedule of a renamed guest or IoT network reaches the access points** also when both bands are renamed quickly one after the other.
+- **Putting back a backup on an access point** now always removes the filter of a guest or IoT network that the backup does not contain.
+
+### 2026-12-30
+
+#### Security
+- **Firewall changes that would lock you out are refused before they are written.** This covers a zone policy, a rule, its order, switching it off and deleting it, checked against the network your browser is on.
+- **DMZ keeps the router's own ports**, so the router stays reachable for you.
+- **IPv6 for guests and IoT devices is as closed as IPv4**: they reach neither the router nor a device of your main network, whatever address they give themselves.
+- **Guest, IoT and segment devices are kept apart across Wi-Fi bands too**, not only on the same band. Config Health finds older networks without this and offers a fix.
+
+#### Added
+- **Port Forwarding names a program that already has the port open through UPnP** before you apply.
+- **UPnP page: two notes.** It says when another router or your provider stands in front, so that opened ports do not reach the internet, and what it means to switch secure mode off.
+- **Guest and IoT Wi-Fi on your access points.** The new switch "Broadcast on access points" brings the Gateway's guest or IoT network, with the same name and password, to every Adopted AP. Guests keep their connection while they walk through the house. The traffic still goes through the Gateway and stays separate from your main network. New networks have it on; existing ones wait for your click. The page shows what each access point says, and why a network is off there.
+- **IPv6 for Guest and IoT Wi-Fi.** Guests: on or off. IoT: off, private only, or with internet. If your main network uses the provider's whole range, Flux asks before it makes room. The page says why when IPv6 is not possible.
+- **Scheduled Tasks: choose instead of type.** How often, hour, minute, weekday, day and month come from lists, and the choice is shown in words with its cron pattern. A month offers only the days it has.
+- **The scheduled reboot also appears under Scheduled Tasks.** Edit or remove it there or in Administration; both pages show the same reboot.
+- **Every time is chosen from hour and minute lists**: scheduled reboot, blocked hours, bedtime, Wi-Fi schedule, quiet hours of alerts and speed test. Impossible times are also refused when they are saved.
+- **Access points catch up by themselves.** An Adopted AP that was away during a Wi-Fi change gets the current Wi-Fi once it answers again, while Flux is open.
+- **Config Health names a second DHCP server** on your network, for example an old router that was plugged in.
+- **Network Segments: Quick Templates stay visible**, above your segments, and always offer a name and VLAN that are still free.
+- **Firewall page says what offloading switches off** (SQM, device limits, Usage History, VPN) before you apply, and marks rules that have no effect.
+- **"Set password" goes straight to the password card**, from Overview, the bell and Config Health.
+- **Tailscale:** a notice when your provider uses the same address range as Tailscale.
+
+#### Changed
+- **Every Wi-Fi page lists only its own networks.** Main Wi-Fi no longer shows guest, IoT or segment names, neither under Unified Wi-Fi nor per band. An Adopted AP shows the Gateway's guest and IoT network on their own pages, to read only, with the bands, the state and a QR code.
+- **Wi-Fi Schedule is now the tab after IoT Wi-Fi**, because it lists the networks of all of them.
+- **Every Wi-Fi name has its own code for fast roaming**, the same on all routers. Before, all names shared one. Mesh Wi-Fi and Config Health find older settings and fix them.
+- **IoT devices are never moved between routers or bands by the roaming service.** Many of them lose their connection when asked to move.
+- Scheduled Tasks has two cards: "Cron Jobs" for a new task and "Scheduled Jobs" for the list below it. Edit and Remove follow the design of the other pages.
+- **Wi-Fi Schedule on an Adopted AP says "Managed by Gateway"**, like the other pages the Gateway sets up. A schedule made there earlier stays listed, so you can remove it.
+- **Access points that need a sign-in are named once**, in the notice, on every page. The list below it shows only those with something else to say.
+- Router builds no longer contain the demo router, so the sign-in page loads less.
+
+#### Fixed
+- **Renaming or deleting a unified network leaves a guest network with the same name alone.**
+- **Restarting the network service** (after installing WireGuard) could bring the router back without its internet connection. Flux now checks for this, restarts once more, and says so if something is still missing.
+- **A Wi-Fi schedule follows a guest or IoT network to its new name.** Before, the renamed network stayed on at night.
+- **Wireless Backhaul:** "Turn off" appears by itself after the last link is removed.
+- **Overview** blamed your provider (carrier-grade NAT) when the reason was only another router in front of this one. It names the right one now.
+- **Adopted AP:** the Guest, IoT and Network Segments pages now say correctly which networks come from the Gateway.
+- **A new network could take the address range of your internet line** while that line was just reconnecting. Flux now waits for the line before it checks.
+- **DNS aliases that point at each other, or exist twice,** stopped DNS and DHCP for the whole network. They are refused now, and so are DHCP DNS servers the router cannot read.
+- **Internet and Local Network:** addresses that cannot work (network or broadcast address, a gateway outside the network) are refused in the form, and an overlap is named before the review.
+- **Network Doctor** called a dead line healthy when it still remembered a name. It asks the line itself now.
+- **Software** said a package was removed although other packages still need it. It says so now, and an invalid search text gets a message.
+- **Roaming between routers** did not come back on 5 GHz after a Wi-Fi change, because the network returned later than expected.
+- **Beacons:** an access point that missed a sync stays "Out of sync", with its Sync button, until it is synced.
+- **Wi-Fi Schedule:** a network that came back without a signal is restarted. If the interface is gone, it is no longer remembered as switched off.
+- **Firewall rules:** "Any" covers every protocol. Lists of ports, MAC and IP addresses are saved in the form the router reads. A refused save leaves nothing waiting.
+- **Diagnostics:** ping and traceroute end in time when the target does not answer.
+- **Block and allow lists of Main Wi-Fi** now also reach the Adopted APs.
+- **Overview** draws an access point that is off as Offline.
+- **Snapshots** of another router model leave ports, switch, radios and LEDs alone.
+- **Internet page** keeps the settings of connection types it does not manage (MAP-E, MAP-T).
+- **Network Segments:** two names that would collide inside the router are refused.
+- Local Network → Interfaces waits for the real state after Start, Stop and Restart.
+- The Internet page no longer asks about unsaved changes when nothing was changed.
+- Help in Parental Controls opens on phones while the schedule is off.
+
+### 2026-12-29
+
+#### Security
+- **Flux warns when the router has no password**: at the top of Overview, in the bell and in Config Health, until one is set. Access points you are signed in to are checked too.
+- **Hide private details with one click.** The eye button blurs names, addresses, accounts, keys and QR codes on every page.
+
+#### Added
+- **Unified Wi-Fi: country and transmit power per band** when creating and editing. Transmit power is a plain dBm list, with all bands in one line.
+- **Main Wi-Fi says what a change costs** before you apply it: devices that must join again, a password that differs between bands, a channel the country may forbid, too many networks for the radio.
+- **Alerts:** ntfy and Telegram can be switched off separately.
+- **Internet status light:** choose a colour for each state.
+- **DNS & Local Names: Allowed domains** lets single domains through the DNS rebind protection.
+- **Every tab has its own address**, so Back, Forward and reload return to the exact view.
+- Guest and IoT pages say that these networks are on this router only, not on its access points.
+- The device panel explains private Wi-Fi addresses.
+
+#### Changed
+- Main device buttons (Pause, Block, Kick, Wake) are at the top of the device panel.
+- Action buttons have the same icon everywhere, and messages are filled with the colour of their status.
+- The Snapshots card is simpler: the list first, one schedule row, then copies outside the router.
+
+#### Fixed
+- **Pause, Block and schedules end running connections at once**, not only new ones.
+- **5 GHz stayed silent after a Wi-Fi change made in LuCI.** The router brings it back by itself.
+- **Addresses that can cut your home off are refused** for static routes, static devices, DMZ and WireGuard, and a port that is already forwarded is named.
+- **Device names that would stop DNS and DHCP** are refused. A name you saved wins over the one the device gives itself.
+- **Software:** the package Wi-Fi needs can no longer be removed, and a failed install leaves nothing behind.
+- **Network Doctor** reports names that do not resolve.
+- **Wi-Fi Schedule:** a network can have several schedules, they follow a rename, and nothing is switched off before the clock is right.
+- **After a rollback nothing stays waiting**, and a reloaded page shows the countdown again.
+- **Administration:** saving the time zone no longer brings back an old hostname.
+- **"Session expired"** stops all requests until you sign in again.
+- **Beacons → Manage → Clients** lists Wi-Fi devices whose address is not known.
+- **Help texts open with a tap** on touch screens.
+- **Alerts:** a switch changed during a refresh was silently put back.
+- The clock button no longer covers the time in 12-hour mode.
+- The Devices table fits every window width.
+
+### 2026-12-28
+
+#### Added
+- **Setup Wizard can turn on Wi-Fi** on a freshly flashed router, where OpenWrt leaves every band off.
+- Back-to-top button after scrolling, and a Live Monitor picture on the website.
+
+#### Changed
+- **One notice design** for sign-in and every important message.
+- **New look for details**: "This Router" on Overview, the device panel, port details and the review windows show names and values in clear columns.
+- Setup Wizard: new Summary with one section per step and an Edit button.
+- Usage History uses the same bars as Speed & Uptime.
+- Clearer wording on the sign-in page, and page titles no longer repeat the menu name.
+
+#### Fixed
+- **IPv6** no longer says "Server Active" when nothing is handed out.
+- Changing only the internet switch on the IPv6 tab no longer turns on IPv6 for the LAN as well.
+- A release no longer hangs while its package feed is published.
+- Card corners stay round next to tables, and long button labels fit at 320 px.
+
+### 2026-12-27 and earlier
+
+#### Security
 - **The Gateway checks each access point's HTTPS key before it sends a password or session.** The access point names its key in its pairing proof, so a device in between that passes everything on gets nothing, and a renewed certificate is accepted without a question. A router that is not paired is only signed in to by hand. `flux-mesh` now needs the `curl` package (about 0.4 MB to download).
 - **Access points prove that they belong to your network.** Each router gets its own key when it joins (inside the locked join code) and must answer a fresh question with it. A router that only claims to be an access point is shown as **Not paired**: no Wi-Fi settings, schedules or copies are sent to it and it is never ticked in advance in the sign-in window. Access points check their Gateway the same way. Access points that joined earlier are paired when you sign in to them; update Flux on them first. Removing a router withdraws its key.
 - **Mesh join codes no longer expose the admin password to offline guessing.** Password-sync codes are now `FM4P.` envelopes locked with a random 20-character sync key (~99 bits) that is held only in the Gateway tab's memory; the 8-digit PIN travels inside the envelope, so joining needs the code + sync key. Codes without the password stay plain `FM3.` + PIN. Legacy `FM3P.` codes still decode. Router-side `flux.mesh` is unchanged.
@@ -12,7 +154,7 @@ All notable changes to Flux will be documented here under `[Unreleased]` and pro
 - **`flux.ap` relay**: plain-HTTP fallback for beacon calls now requires a per-beacon, per-tab opt-in; beacon sign-ins otherwise use HTTPS only.
 - **No automatic third-party requests**: the public-IP lookup (api.ipify.org) now runs only when you press "Look up".
 
-### Fixed
+#### Fixed
 - **Check for updates on the Gateway could show an older version for an access point.** When the access point was not signed in, or an earlier check finished late, its last saved answer stayed on screen. Now the version the Gateway found is shown with a **Sign in** button in the row, a signed-in access point is asked again, and a router that does not answer says so.
 - **The update counter** on System & Admin and the Software tab counts Flux updates only. It used to add every add-on package with a newer version; those are listed on the Software tab when you check for them. **Router Features & Apps** shows how many apps you can still install.
 - **"Reset to pre-Adopt backup" could not undo an upgrade from Monitored to Adopted AP.** The router saved its backup only after Flux had already converted it (WAN port bridged into LAN, WAN/DHCP/firewall off), so the backup held the converted settings. The upgrade now asks the router to save its backup first (new `flux.mesh save_snapshot`, refused while Adopted so the real backup is never overwritten); Switch to Monitored / Leave with reset then returns the original setup, WAN port included. Without reset the router stays an access point and a bridged WAN port stays bridged; every reset option now says so. Verified on hardware: call order `save_snapshot > set_mode`, old backup replaced, refused while Adopted.
@@ -112,7 +254,7 @@ Segments / VLANs, Services and WAN on the same hardware:
 - `ROUTER=<ip> npm run dev` now really talks to that router. Previously dev always used the built-in mock unless `VITE_MOCK=false` was also set; plain `npm run dev` still uses the mock.
 - "Where to verify in LuCI" updated to the OpenWrt 25.12 menus (read from the router's own menus and the 25.12 LuCI app packages). DHCP and DNS are now separate pages (Network → DHCP → Leases, Network → DNS → Hostnames / CNAME / Filter / Forwards). Also: Status → Routing, Status → System Log → Kernel Log, Realtime Graphs → Bandwidth, Firewall → General Settings (zones), System → Administration → HTTP(S) Access, VPN → OpenVPN, Services → UPnP IGD & PCP, Status → Traffic Monitor (vnstat), Services → Bandwidth Monitor (nlbwmon), Services → Tailscale, MultiWAN Manager tab names, and Network → Usteer. The Mesh Wi-Fi page gained the section, and Beacon → Manage shows rows for the active tab.
 
-### Changed
+#### Changed
 - **Packet Steering (Traffic & Performance → Packet Steering).** Choose how network work is shared between the CPU cores: Automatic (recommended), All cores or Off. On a router with one core it is off and locked, with a note.
 - **Traffic & SQM is now called Traffic & Performance.**
 - **Search finds tabs and cards.** Besides pages, it lists every sub tab and card and takes you to the place. "wifi" also finds "Wi-Fi".
@@ -146,7 +288,7 @@ Segments / VLANs, Services and WAN on the same hardware:
 - **Network Segments wizard**: 3 steps instead of 6 (Purpose → Connect: Wi-Fi and/or ports → Review). Subnet, VLAN, DHCP and access rules are filled in from the purpose and stay editable under collapsed "Network settings" / "Access rules"; Next is blocked with the step's problems listed inline; tapping outside no longer discards the form; write actions are hidden for read-only accounts.
 - **Local Network → Ports & Routes** shows a read-only map of which network each port belongs to, with "Manage in Network Segments".
 
-### Known limitations
+#### Known limitations
 - Removing the last bandwidth limit leaves an empty, accept-all `flux_bw_forward` chain until the next firewall restart (`fw4 reload` flushes rules but keeps chains).
 - Parental schedules use each router's own clock and time zone.
 - A pre-Adopt backup taken before this release by a Monitored → Adopted upgrade holds the converted (access point) settings; it is replaced the next time that router is upgraded from Monitored.

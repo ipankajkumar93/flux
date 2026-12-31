@@ -11,8 +11,9 @@ for (const route of ['overview', 'main-wi-fi', 'administration']) {
     for (let i = 0; i < Math.min(await help.count(), 4); i++) {
       const q = help.nth(i);
       if (!(await q.isVisible())) continue;
-      await q.scrollIntoViewIfNeeded();
-      await page.waitForTimeout(400); // scrolling closes it
+      // To the middle: at the window's edge hover() scrolls a few pixels itself, and scrolling closes the text.
+      await q.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      await page.waitForTimeout(400);
       if (hasTouch) {
         await q.tap();
         await expect(tip, `Help ${i} opens`).toBeVisible();
@@ -40,3 +41,32 @@ for (const route of ['overview', 'main-wi-fi', 'administration']) {
     await expect(tip).toHaveCount(0);
   });
 }
+
+test('Parental Controls Help stays tappable when the schedule switch is off', async ({ page, hasTouch }) => {
+  await signIn(page, '#parental-controls');
+  const firstDev = page.locator('.main .pc-grid button').first();
+  if (await firstDev.isVisible()) await firstDev.click();
+  const on = page.getByRole('checkbox', { name: 'Enable parental schedule' });
+  if (await on.isChecked()) await on.locator('xpath=ancestor::label').click();
+  await expect(on).not.toBeChecked();
+  const days = page.locator('.main .form-row').filter({ hasText: 'Blocked days' });
+  await expect(days.locator('button.day').first(), 'the setting itself is off').toBeDisabled();
+  const help = days.getByRole('button', { name: 'Help', exact: true });
+  await help.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400); // scrolling closes it
+  const tip = page.locator('.help-float');
+  if (hasTouch) await help.tap();
+  else await help.hover();
+  await expect(tip).toBeVisible();
+  await expect(tip).toContainText('Days the block applies');
+});
+
+test('HW-115: opening Connection & VLAN without editing does not trigger Unsaved changes', async ({ page }) => {
+  await signIn(page, '#connection-vlan');
+  await expect(page.getByRole('heading', { name: 'Connection & VLAN' })).toBeVisible();
+  const menu = page.getByRole('button', { name: 'Open menu' });
+  if (await menu.isVisible()) await menu.click(); // phones: the menu is closed
+  await page.getByRole('button', { name: 'Overview', exact: true }).click();
+  await expect(page).toHaveURL(/overview/);
+  await expect(page.getByRole('heading', { name: 'Unsaved changes' })).toHaveCount(0);
+});

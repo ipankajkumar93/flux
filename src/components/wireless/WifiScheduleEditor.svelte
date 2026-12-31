@@ -15,6 +15,7 @@
     type WifiSchedule
   } from '../../lib/wifiSchedule';
   import WifiSsidPicker from './WifiSsidPicker.svelte';
+  import TimePick from '../TimePick.svelte';
 
   interface Props {
     ssids: string[];
@@ -170,10 +171,10 @@
   <div class="form-row" class:ws-row-last={adoptedAps === 0}>
     <div class="lbl">{tr('wifisched.quietHours', 'Quiet hours')}</div>
     <div class="ctl">
-      <input type="time" aria-label={tr('wifisched.offFrom', 'Off at')} bind:value={offFrom} />
+      <TimePick label={tr('wifisched.offFrom', 'Off at')} bind:value={offFrom} />
       <span class="time-to">
         <span class="hint">{tr('common.to', 'to')}</span>
-        <input type="time" aria-label={tr('wifisched.offTo', 'Back on at')} bind:value={offTo} />
+        <TimePick label={tr('wifisched.offTo', 'Back on at')} bind:value={offTo} />
       </span>
       {#if isOvernight}<span class="statechip st-sched">{tr('wifisched.overnight', 'Overnight')}</span>{/if}
     </div>

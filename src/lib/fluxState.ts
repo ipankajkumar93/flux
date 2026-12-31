@@ -352,6 +352,13 @@ export const FLUX_STATE: readonly FluxStateEntry[] = [
     mustSurvive: false
   },
   {
+    path: 'flux-missed-syncs',
+    where: 'browser-session',
+    holds: 'Access points that missed a Wi-Fi change',
+    kept: 'n/a',
+    mustSurvive: false
+  },
+  {
     path: 'flux-beacon-unproven',
     where: 'browser-session',
     holds: 'Routers signed in to by hand in this tab although they are not paired',

@@ -53,6 +53,11 @@ test.afterAll(() => {
   if (configs() !== configs0) trySh(GW, 'rm -f /etc/config/mwan3');
   if (sh(GW, 'uci export network') !== network0)
     console.log('PK-MWAN3 afterAll: WARNING network config differs from the start (not restored automatically)');
+  // iptables-nft leaves its mangle tables behind, empty: away with them, but never with one that holds a rule.
+  trySh(
+    GW,
+    'for f in ip ip6; do nft list table $f mangle 2>/dev/null | grep -qvE "^table|chain|hook|^[[:space:]]*}|^$" || nft delete table $f mangle 2>/dev/null; done; true'
+  );
   trySh(GW, 'fw4 reload >/dev/null 2>&1; true');
 });
 

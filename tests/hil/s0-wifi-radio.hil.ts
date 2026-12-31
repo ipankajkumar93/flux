@@ -34,7 +34,7 @@ test.afterAll(() => {
   cleanupProbe(PEER);
   if (sh(DUT, 'uci export wireless') !== wl0) {
     console.log('W13 afterAll: restoring wireless');
-    sh(DUT, `uci import wireless <<'EOF'\n${wl0}\nEOF\nuci commit wireless; wifi reload; true`);
+    sh(DUT, `uci import wireless <<'EOF'\n${wl0}\nEOF\nuci commit wireless; wifi reload; ucode /usr/libexec/flux/ap-revive.uc watch; true`);
   }
   if (ON_AP) {
     expect(sh(DUT, 'uci export wireless'), 'R2 wireless byte-exact').toBe(wl0);

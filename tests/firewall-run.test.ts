@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { FwRule, FwZone } from '../src/lib/firewall';
-import { zoneLockout } from '../src/lib/firewallLockout';
+import { orderLockout, ruleLockout, zoneLockout } from '../src/lib/firewallLockout';
 import {
   draftFromRule,
   movedRuleIds,
@@ -60,6 +60,8 @@ function fake(over: Partial<Record<keyof FirewallDeps, unknown>> = {}) {
       void calls.push(`${n}:${JSON.stringify(a)}`);
   const deps = {
     zoneLockout: async () => null,
+    ruleLockout: async () => null,
+    orderLockout: async () => null,
     saveZone: rec('zone'),
     saveDefaults: rec('defaults'),
     addForwarding: rec('addfwd'),
@@ -256,4 +258,116 @@ test('HW-110: which zone and which rules count', async () => {
     assert.match((await ask('lan', { page: { ...rules.page, ...bad } })) ?? '', /Not applied/, JSON.stringify(bad));
   const blocked = { no: { '.type': 'rule', src: 'lan', proto: 'tcp', target: 'DROP' }, ...rules };
   assert.match((await ask('lan', blocked)) ?? '', /Not applied/, 'an earlier rule blocks it');
+});
+
+test('HW-110: adding, toggling or removing a rule that shuts out the management zone is refused', async () => {
+  const f = fake({ ruleLockout: async () => 'Not applied: you are connected through "lan".' });
+  assert.equal(await saveRuleDraftRun(rule('new', { src: 'lan', dest: '', target: 'DROP', destPort: '443' }), null, [], () => {}, async () => {}, f.deps), false);
+  assert.equal(await toggleRuleRun(rule('r1', { enabled: false, src: 'lan', dest: '', target: 'DROP', destPort: '443' }), async () => {}, f.deps), false);
+  assert.equal(await removeRuleRun(rule('allow'), () => {}, async () => {}, f.deps), false);
+  assert.deepEqual(f.calls, [], 'nothing written on rule lockout');
+
+  const mkRouter = (input: string, more: Record<string, unknown> = {}) =>
+    createMockRouter({
+      uci: {
+        network: {
+          lan: { '.type': 'interface', proto: 'static', ipaddr: '192.168.1.1', netmask: '255.255.255.0' },
+          guest: { '.type': 'interface', proto: 'static', ipaddr: '192.168.9.1', netmask: '255.255.255.0' }
+        },
+        firewall: {
+          lan: { '.type': 'zone', name: 'lan', network: ['lan'], input },
+          guest: { '.type': 'zone', name: 'guest', network: ['guest'], input: 'ACCEPT' },
+          ...more
+        }
+      },
+      handlers: {
+        'network.interface.dump': () => ({
+          interface: [
+            { interface: 'lan', up: true, 'ipv4-address': [{ address: '192.168.1.1', mask: 24 }] },
+            { interface: 'guest', up: true, 'ipv4-address': [{ address: '192.168.9.1', mask: 24 }] }
+          ]
+        })
+      }
+    });
+  const at = { hostname: '192.168.1.1', port: '', protocol: 'https:' };
+
+  // Zone input ACCEPT: plain DROP on lan/443 (or *) refused; narrowed / guest / port 23 / disabled allowed.
+  let r = mkRouter('ACCEPT');
+  try {
+    assert.match((await ruleLockout(rule('b', { src: 'lan', dest: '', destPort: '443', target: 'DROP' }), null, undefined, at)) ?? '', /Not applied/);
+    assert.match((await ruleLockout(rule('b', { src: '*', dest: '', destPort: '', target: 'REJECT' }), null, undefined, at)) ?? '', /Not applied/);
+    assert.equal(await ruleLockout(rule('b', { src: 'lan', dest: '', destPort: '443', target: 'DROP', srcIp: '192.168.1.99' }), null, undefined, at), null);
+    assert.equal(await ruleLockout(rule('b', { src: 'guest', dest: '', destPort: '443', target: 'DROP' }), null, undefined, at), null);
+    assert.equal(await ruleLockout(rule('b', { src: 'lan', dest: '', destPort: '23', target: 'DROP' }), null, undefined, at), null);
+    assert.equal(await ruleLockout(rule('b', { src: 'lan', dest: '', destPort: '443', target: 'DROP', enabled: false }), null, undefined, at), null);
+  } finally {
+    r.restore();
+  }
+
+  // Zone input REJECT with sole ACCEPT rule: deleting or disabling it refused.
+  r = mkRouter('REJECT', { allow_ui: { '.type': 'rule', '.index': 2, src: 'lan', proto: 'tcp', dest_port: '443', target: 'ACCEPT', enabled: '1' } });
+  try {
+    assert.match((await ruleLockout(null, 'allow_ui', undefined, at)) ?? '', /Not applied/);
+    assert.match((await ruleLockout(rule('allow_ui', { src: 'lan', dest: '', destPort: '443', target: 'ACCEPT', enabled: false }), 'allow_ui', undefined, at)) ?? '', /Not applied/);
+    assert.equal(await ruleLockout(rule('allow_ui', { src: 'lan', dest: '', destPort: '443', target: 'ACCEPT', enabled: true }), 'allow_ui', undefined, at), null);
+  } finally {
+    r.restore();
+  }
+});
+
+test('HW-110: what a rule really does decides: order, any zone, own traffic of the router, options the form does not show', async () => {
+  const at = { hostname: '192.168.1.1', port: '', protocol: 'https:' };
+  const page = { '.type': 'rule', src: 'lan', proto: 'tcp', dest_port: '443', target: 'ACCEPT' };
+  const block = { '.type': 'rule', src: 'lan', target: 'DROP' };
+  const withRules = async <T>(input: string, rules: Record<string, Record<string, unknown>>, run: () => Promise<T>) => {
+    const firewall: Record<string, Record<string, unknown>> = {
+      lan: { '.type': 'zone', '.index': 0, name: 'lan', network: ['lan'], input }
+    };
+    Object.entries(rules).forEach(([id, s], i) => (firewall[id] = { '.index': i + 1, ...s }));
+    const r = createMockRouter({
+      uci: { network: { lan: { '.type': 'interface', proto: 'static', ipaddr: '192.168.1.1', netmask: '255.255.255.0' } }, firewall },
+      handlers: {
+        'network.interface.dump': () => ({
+          interface: [{ interface: 'lan', up: true, 'ipv4-address': [{ address: '192.168.1.1', mask: 24 }] }]
+        })
+      }
+    });
+    try {
+      return await run();
+    } finally {
+      r.restore();
+    }
+  };
+  const drop = rule('d', { src: 'lan', proto: 'all', destPort: '', target: 'DROP' });
+  const order = (rules: Record<string, Record<string, unknown>>, ids: string[]) =>
+    withRules('ACCEPT', rules, () => orderLockout(ids, undefined, at));
+
+  assert.match((await order({ page, block }, ['block', 'page'])) ?? '', /Not applied/, 'the block moves above the rule');
+  assert.equal(await order({ page, block: { ...block, src: 'guest' } }, ['block', 'page']), null);
+  assert.equal(await order({ block, page }, ['page', 'block']), null, 'the way out is never refused');
+
+  // A rule without a source is about what the router itself sends (fw4): neither a block nor a help here.
+  const own = { own: { '.type': 'rule', proto: 'tcp', dest_port: '443', target: 'REJECT' } };
+  assert.match((await withRules('ACCEPT', own, () => ruleLockout(drop, null, undefined, at))) ?? '', /Not applied/);
+  assert.equal(await withRules('ACCEPT', {}, () => ruleLockout({ ...drop, src: '' }, null, undefined, at)), null);
+
+  // Rules of any zone come first in fw4, wherever they stand in the list.
+  const all = { block, all: { ...page, src: '*' } };
+  assert.match((await withRules('REJECT', all, () => ruleLockout(null, 'all', undefined, at))) ?? '', /Not applied/);
+
+  // The whole main network as the source is everybody; a part of it is not.
+  for (const [srcIp, refused] of [['192.168.1.0/24', true], ['192.168.0.0/16', true], ['192.168.1.0/28', false], ['10.0.0.0/8', false]] as const)
+    assert.equal((await withRules('ACCEPT', {}, () => ruleLockout({ ...drop, srcIp }, null, undefined, at))) !== null, refused, srcIp);
+
+  // A rule that only marks traffic decides nothing.
+  const mark = { mark: { ...block, target: 'MARK', set_mark: '1' } };
+  assert.match((await withRules('ACCEPT', mark, () => ruleLockout(drop, null, undefined, at))) ?? '', /Not applied/);
+
+  // Options the form does not know stay in the stored rule: this one blocks at night only and may be switched on again.
+  const night = { d: { ...block, enabled: '0', start_time: '22:00:00' } };
+  assert.equal(await withRules('ACCEPT', night, () => ruleLockout(drop, 'd', undefined, at)), null);
+
+  const f = fake({ orderLockout: async () => 'Not applied: x' });
+  assert.equal(await moveRuleRun([rule('a'), rule('b')], 0, 1, async () => {}, f.deps), false);
+  assert.deepEqual(f.calls, [], 'nothing written');
 });

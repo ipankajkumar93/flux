@@ -10,8 +10,10 @@
   import Help from '../components/Help.svelte';
   import Icon from '../components/Icon.svelte';
   import LuciMap from '../components/LuciMap.svelte';
+  import Notice from '../components/Notice.svelte';
   import { errorText } from '../lib/errors';
   import { loadTailscale, setTailscaleOptions, tailscaleUp, tailscaleDown, type TsStatus } from '../lib/tailscale';
+  import { getWan, isCgnatIp } from '../lib/net';
   import { toast } from '../lib/toast';
   import { session } from '../lib/stores';
   import { registerUnsavedGuard } from '../lib/unsaved';
@@ -22,13 +24,21 @@
   let authUrl = $state('');
   let advertiseSubnet = $state('');
   let exitNode = $state(false);
+  /** The address of the internet line when it is in the range Tailscale uses for its own devices (TS-02). */
+  let sameRange = $state('');
 
   async function load() {
     loading = true;
     try { st = await loadTailscale(); authUrl = st.authUrl ?? ''; }
     finally { loading = false; }
   }
-  onMount(load);
+  onMount(() => {
+    void load();
+    void getWan().then(
+      (w) => (sameRange = isCgnatIp(w.ipv4) ? (w.ipv4 ?? '') : ''),
+      () => undefined // no answer, no remark
+    );
+  });
 
   async function connect() {
     busy = true;
@@ -85,6 +95,12 @@
 {:else if !st.installed}
   <NotInstalled feature={tr('tailscale.tailscale', 'Tailscale')} pkg="tailscale" then={tr('tailscale.thenComeBackHereTo', 'then come back here to sign in.')} detail={st.reason || ''} />
 {:else}
+  {#if sameRange}
+    <Notice>
+      <b>{tr('tailscale.sameRange', 'Your provider uses the same address range as Tailscale.')}</b>
+      {tr('tailscale.sameRangeWhy', 'The internet line has the address {ip}, and 100.64.0.0/10 is also the range of Tailscale devices. If the internet or name lookups fail while Tailscale is connected, this is a likely reason.', { ip: sameRange })}
+    </Notice>
+  {/if}
   <div class="panel u-mb-18"><div class="panel-b u-flex u-items-center u-gap-16 u-flex-wrap">
     <div class="devicon u-w-52 u-h-52"><Icon name="i-vpn" size={24} /></div>
     <div class="u-flex-1 u-min-w-200">

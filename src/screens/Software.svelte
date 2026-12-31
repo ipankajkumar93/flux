@@ -24,6 +24,7 @@
   } from '../lib/software';
   import { MIN_INSTALL_FREE_KB, installedSets } from '../lib/softwareView';
   import { toast } from '../lib/toast';
+  import { errorText } from '../lib/errors';
   import { fluxUpdateState, refreshFleetUpdateChecks, shouldAutoCheckUpdate } from '../lib/update';
   import Notice from '../components/Notice.svelte';
 
@@ -70,6 +71,8 @@
     pkgBusy = true;
     try {
       availResults = await searchAvailablePackages(list.pm, q);
+    } catch (e) {
+      toast(errorText(e, tr('software.searchFailed', 'The search failed')), 'error');
     } finally {
       pkgBusy = false;
     }

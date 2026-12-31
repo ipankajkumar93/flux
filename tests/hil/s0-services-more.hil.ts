@@ -5,6 +5,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { ON_AP, expectColumn } from './lib/dut';
 import { proof } from './lib/proof';
 import { GW, configSnapshot, restoreConfigs, sh, shIn, trySh, uciChanges, waitFor } from './lib/router';
+import { force, pressAnyway } from './lib/tamper';
+import { chooseSchedule, farAway, scheduleList } from './lib/taskPage';
 import { openRoute, signIn } from './lib/ui';
 
 test.skip(ON_AP, 'Gateway rows');
@@ -49,13 +51,13 @@ async function tasks(page: Page): Promise<void> {
     .or(main(page).getByRole('tab', { name: /^Scheduled Tasks/ }))
     .first()
     .click();
-  await expect(main(page).getByRole('heading', { name: 'Cron Jobs' })).toBeVisible({ timeout: 60_000 });
+  await expect(main(page).getByRole('heading', { name: 'Scheduled Jobs' })).toBeVisible({ timeout: 60_000 });
 }
 const quiet = (page: Page) => expect(page.locator('.toast')).toHaveCount(0, { timeout: 40_000 });
 /** Presses Add task and returns what the page says. */
 async function add(page: Page, schedule: string, command: string): Promise<string> {
   await quiet(page);
-  await main(page).getByRole('textbox', { name: 'Schedule (cron syntax)' }).fill(schedule);
+  await chooseSchedule(page, schedule);
   await main(page).getByRole('textbox', { name: 'Command' }).fill(command);
   await main(page).getByRole('button', { name: 'Add task' }).click();
   await expect(page.locator('.toast').first()).toBeVisible({ timeout: 30_000 });
@@ -116,11 +118,19 @@ test('@mutate @svcmore SVC-02 Bad schedules, percent, quotes, a long line, lines
   await signIn(page, GW);
   await tasks(page);
   for (const m of marks) {
-    await expect(task(page, `hil-own-${m} `), m).toHaveCount(1);
+    await expect(
+      m === 'reboot' ? main(page).locator('[data-reboot-task]') : task(page, `hil-own-${m} `),
+      m
+    ).toHaveCount(1);
+    // The reboot is shown in words, with its own buttons (A12).
+    if (m === 'reboot') continue;
     await expect(task(page, `hil-own-${m} `).getByRole('button'), `${m}: Remove`).toHaveCount(0);
   }
+  await expect(
+    main(page).locator('[data-reboot-task]').getByRole('button', { name: 'Remove the scheduled reboot' })
+  ).toBeVisible();
   await expect(task(page, 'hil-tabs').getByRole('button', { name: 'Remove task' }), 'control').toHaveCount(1);
-  proof('SVC-02', 'the lines of Flux have no Remove');
+  proof('SVC-02', 'the lines of Flux have no Remove, except the scheduled reboot');
 
   // It runs in the next minute: the file holds what a shell makes of the line as it was typed.
   const typed = `printf '%s|' "100% %H" 'it is "so"' a\\'b > /tmp/hil-cron-out`;
@@ -133,8 +143,9 @@ test('@mutate @svcmore SVC-02 Bad schedules, percent, quotes, a long line, lines
   proof('SVC-02', 'quotes arrive unchanged');
 
   const long = `/bin/true ${'abcdefghi '.repeat(400)}end`;
-  expect(await add(page, '0 0 31 2 *', long)).toBe('Scheduled task saved');
-  expect(sh(GW, `tail -n 1 ${CRON}`)).toBe(`0 0 31 2 * ${long}`);
+  const far = farAway();
+  expect(await add(page, far, long)).toBe('Scheduled task saved');
+  expect(sh(GW, `tail -n 1 ${CRON}`)).toBe(`${far} ${long}`);
   proof('SVC-02', 'a very long line is stored whole');
 
   for (const part of ['abcdefghi end', 'hil-cron-out']) {
@@ -146,21 +157,42 @@ test('@mutate @svcmore SVC-02 Bad schedules, percent, quotes, a long line, lines
   expect(crontab().slice(0, -1), 'the file as it was').toBe(start);
   proof('SVC-02', 'comments, variables and lines of others are unchanged');
 
+  // Nothing but the command can be typed; a value that is in no list can only come from a page changed in the browser.
+  await quiet(page);
+  await expect(main(page).getByRole('textbox')).toHaveCount(1);
+  await main(page).getByRole('textbox', { name: 'Command' }).fill('/bin/true hil-bad');
+  await scheduleList(page, 'How often').selectOption('year');
+  for (const name of ['Minute', 'Hour', 'Day of the month', 'Month', 'How often'])
+    expect((await scheduleList(page, name).locator('option').allInnerTexts()).join(' '), name).not.toMatch(
+      /\b(60|99|-1|undefined|NaN)\b/
+    );
+  proof('SVC-02', 'time, day and month are chosen from lists, nothing is typed');
   const taken: string[] = [];
-  for (const s of ['* * * *', '99 4 * * *', '0 25 * * *', '0 4 32 * *', '0 4 * 13 *', 'a b c d e', '*/0 * * * *']) {
-    const said = await add(page, s, '/bin/true hil-bad');
-    if (crontab().slice(0, -1) !== start || !/schedule/i.test(said) || said === 'Scheduled task saved') {
-      taken.push(s);
+  for (const [name, bad, good] of [
+    ['Minute', '99', '0'],
+    ['Hour', '25', '4'],
+    ['Day of the month', '32', '1'],
+    ['Month', '13', '1'],
+    ['Month', 'x; reboot', '1']
+  ] as const) {
+    await force(scheduleList(page, name), bad);
+    await pressAnyway(page, main(page).getByRole('button', { name: 'Add task' }), /not a valid|5 fields/);
+    if (crontab().slice(0, -1) !== start) {
+      taken.push(`${name} ${bad}`);
       putCron(start);
     }
+    await scheduleList(page, name).selectOption(good);
+    await quiet(page);
   }
   expect(taken, 'bad schedules that were taken').toEqual([]);
   proof('SVC-02', 'a schedule with bad fields is refused');
+  proof('SVC-02', 'the button switched on in the browser changes nothing');
 });
 
 test('@mutate @svcmore SVC-03 LuCI changes the tasks while the page is open', async ({ page }) => {
   test.setTimeout(240_000);
-  const line = (n: string) => `0 0 31 2 * /bin/true hil-${n}`;
+  const far = farAway();
+  const line = (n: string) => `${far} /bin/true hil-${n}`;
   const start = `${cron.replace(/\n*$/, '\n')}${line('old')}\n${line('mine')}\n`;
   putCron(start);
   await signIn(page, GW);
@@ -169,7 +201,7 @@ test('@mutate @svcmore SVC-03 LuCI changes the tasks while the page is open', as
   // LuCI writes the whole file: one line more, one line less. The open page does not know.
   putCron(`${start.replace(`${line('old')}\n`, '')}${line('luci')}\n`);
   await expect(task(page, 'hil-old'), 'the page is still the old one').toHaveCount(1);
-  expect(await add(page, '0 0 31 2 *', '/bin/true hil-flux')).toBe('Scheduled task saved');
+  expect(await add(page, far, '/bin/true hil-flux')).toBe('Scheduled task saved');
   const has = (n: string) => crontab().split('\n').includes(line(n));
   expect(has('luci') && has('flux') && has('mine')).toBe(true);
   proof('SVC-03', 'a line added in LuCI while the page is open is kept when Flux adds one');

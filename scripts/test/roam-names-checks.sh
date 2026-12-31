@@ -2,7 +2,7 @@
 # usage: scripts/test/roam-names-checks.sh <throw-away-openwrt-container>
 # roam-names.uc on a real 25.12 rootfs, with stand-ins for usteer and hostapd on ubus: the roaming service is
 # restarted when it has no name for a running access point, and only then. The real thing: matrix row RN1.
-# e.g.: docker run -d --name fx-rn ghcr.io/openwrt/rootfs:x86_64-25.12.7 /sbin/init
+# e.g.: docker run -d --cap-add=NET_ADMIN --name fx-rn ghcr.io/openwrt/rootfs:x86_64-25.12.7 /sbin/init
 # Needs network for `apk add ucode-mod-uloop ucode-mod-ubus`.
 set -u
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -81,6 +81,22 @@ x 'rm /tmp/rn.up'; end hostapd; run hostapd; end usteer; run usteer; x 'touch /t
 sleep 18
 is "restarted once more" "$(count)" 2
 is "the name is there" "$(name)" Home
+
+echo "== off the air after a Wi-Fi reload, hostapd says ENABLED (HW-134)"
+if x 'ip link add phy1-ap0 type veth peer name rn-peer 2>/dev/null && ip link set phy1-ap0 up'; then
+	# busybox ip ignores the name of the other end
+	peer=$(x 'ls /sys/class/net | grep -E "^(veth|rn-peer)" | head -1')
+	begin 'up never'
+	sleep 25
+	is "no restart is spent while it has no carrier" "$(count)" 0
+	x "rm /tmp/rn.never; ip link set $peer up"
+	sleep 16
+	is "one restart once it is on the air" "$(count)" 1
+	is "the name is there" "$(name)" Home
+	x 'ip link del phy1-ap0'
+else
+	bad "needs a container with --cap-add=NET_ADMIN"
+fi
 
 echo "== the name never comes: it gives up"
 begin 'up never'

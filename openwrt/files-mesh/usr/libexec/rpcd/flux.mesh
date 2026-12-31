@@ -198,7 +198,7 @@ _kv_needed_by_steering() {
 	if [ "$eng" = "usteer" ]; then
 		sec="$(_usteer_section)"
 		[ -n "$sec" ] || return 1
-		min_s="$(uci -q get usteer.$sec.min_snr 2>/dev/null || echo 0)"
+		min_s="$(uci -q get usteer.$sec.roam_trigger_snr 2>/dev/null || echo 0)"
 		lb_t="$(uci -q get usteer.$sec.load_balancing_threshold 2>/dev/null || echo 0)"
 		[ "${min_s:-0}" != "0" ] || [ "${lb_t:-0}" -gt 0 ] 2>/dev/null
 		return $?
@@ -227,7 +227,7 @@ _apply_roaming() {
 				uci -q delete wireless.$s.ieee80211v 2>/dev/null || true
 				uci -q delete wireless.$s.bss_transition 2>/dev/null || true
 			fi
-			uci -q set wireless.$s.mobility_domain='4f57'
+			_own_roam_code "$s"
 			uci -q set wireless.$s.ft_over_ds='0'
 			# U-FT-KEYHOLDER: never written; netifd picks it per security type (WPA3 needs 0 + shared key holders).
 			uci -q delete wireless.$s.ft_psk_generate_local 2>/dev/null || true
@@ -248,6 +248,13 @@ _apply_roaming() {
 		uci -q commit wireless
 		_wifi_reload
 	fi
+}
+
+# Older versions gave every network the same roaming code (mobility domain). Without the option OpenWrt makes one from
+# the name of the network, the same on every router. A code of the owner's own stays.
+_own_roam_code() {
+	[ "$(uci -q get wireless.$1.mobility_domain 2>/dev/null)" = "4f57" ] || return 0
+	uci -q delete wireless.$1.mobility_domain
 }
 
 # Output: "<configured:0|1> <active:0|1> <lan_ap_total> <lan_ap_enabled>"
@@ -371,6 +378,8 @@ _main_wifi_json() {
 				// HW-107: the block (or allow) list of the network. Left out without one: same revision as before.
 				let macs = macList(s.macfilter, s.maclist);
 				if (length(macs)) { spec.macfilter = s.macfilter; spec.maclist = macs; }
+				// Its roaming code; empty = made from the name by OpenWrt. As in meshSync.ts.
+				if (spec.roaming) spec.mdomain = lc("" + (s.mobility_domain || ""));
 				push(out, spec);
 			}
 			return out;
@@ -382,8 +391,10 @@ _main_wifi_json() {
 		let steering = null;
 		for (let k, s in (c.get_all("usteer") || {})) {
 			if (type(s) != "object" || s[".type"] != "usteer") continue;
-			let n = +(s.min_snr != null ? s.min_snr : (s.roam_trigger_snr != null ? s.roam_trigger_snr : "0"));
 			let whole = (v) => (v != null && match("" + v, /^-?[0-9]{1,4}$/)) ? +v : null;
+			// Roaming assistant level: 5 below roam_trigger_snr, or min_snr as Flux wrote it before (HW-163); 0 = off.
+			let min = whole(s.min_snr) || 0, trigger = whole(s.roam_trigger_snr) || 0;
+			let n = min < 0 ? min : (trigger < 0 ? trigger - 5 : 0);
 			let bandOn = +(s.load_balancing_threshold || 0) > 0 && +(s.band_steering_threshold || 0) > 0;
 			let aggr = whole(s.aggressiveness);
 			if (aggr == null) {
@@ -394,12 +405,11 @@ _main_wifi_json() {
 				};
 			} else {
 				// U-MESH-ROAM: exact values + tuning (same shape and key order as meshCrypto.ts steeringFromUsteer).
-				let ex = whole(s.min_snr != null ? s.min_snr : s.roam_trigger_snr);
 				let diff = whole(s.signal_diff_threshold);
 				let bmin = whole(s.band_steering_min_snr);
 				steering = {
 					band_steering: bandOn && whole(s.band_steering_interval) !== 0,
-					roam_assist: (ex != null && ex < 0) ? ("" + ex) : "off",
+					roam_assist: n < 0 ? ("" + n) : "off",
 					tune: { diff: (diff != null && diff > 0) ? diff : 0, band_min: bmin != null ? bmin : -65, aggr: aggr }
 				};
 			}
@@ -416,13 +426,32 @@ _main_wifi_json() {
 				roaming: s.roaming && s.enc != "none" && s.enc != "owe"
 			};
 			if (s.macfilter) n.macs = s.macfilter + ":" + join(",", s.maclist);
+			if (n.roaming && s.mdomain != "4f57") n.md = s.mdomain; // the old code for all: same revision as before
 			return n;
 		});
 		norm = sort(norm, (a, b) => (a.band + a.ssid + a.enc) < (b.band + b.ssid + b.enc) ? -1 : ((a.band + a.ssid + a.enc) > (b.band + b.ssid + b.enc) ? 1 : 0));
 		let revSrc = { country: country, ssids: norm };
 		if (steering) revSrc.steering = steering;
+		// TO_DO F-1: Guest and IoT Wi-Fi that the access points broadcast too. Same revision as before without any.
+		let net = c.get_all("network") || {}, nets = [];
+		for (let id in ["guest", "iot"]) {
+			let lane = net["flux_share_" + id], dev = "" + (net[id]?.device || "");
+			if (type(lane) != "object" || !net[id]) continue;
+			let br = filter(values(net), (s) => type(s) == "object" && s[".type"] == "device" && s.name == dev)[0];
+			let wifi = [];
+			for (let k, s in w) {
+				if (type(s) != "object" || s[".type"] != "wifi-iface" || (s.mode && s.mode != "ap")) continue;
+				if (index(type(s.network) == "array" ? s.network : split("" + (s.network || ""), " "), id) < 0) continue;
+				if (s.disabled == "1" || disabledDevs[s.device]) continue;
+				push(wifi, [devBand["" + (s.device || "")] || "", s.ssid, s.encryption, substr(sha256("" + (s.key || "")), 0, 16), s.hidden == "1", s.isolate == "1",
+					s.ieee80211r == "1", "" + (s.ieee80211w || ""), "" + (s.macfilter || ""), macList(s.macfilter, s.maclist)]);
+			}
+			push(nets, [id, lane.vid, net[id].ipaddr, br?.macaddr, sort(wifi, (a, b) => sprintf("%J", a) < sprintf("%J", b) ? -1 : 1)]);
+		}
+		if (length(nets)) revSrc.nets = nets;
 		let profile_rev = substr(sha256(sprintf("%J", revSrc)), 0, 12);
 		let out = { country: country, ssids: ssids, profile_rev: profile_rev };
+		if (length(nets)) out.nets = true;
 		if (steering) out.steering = steering;
 		print(sprintf("%J", out));
 	' 2>/dev/null || printf '{"country":"","ssids":[],"profile_rev":""}'
@@ -645,7 +674,11 @@ _match_wifi_profile() {
 					let hasWnm = getenv("FLUX_WNM") == "1";
 					c.set("wireless", targetSec, "ieee80211r", roamOn ? "1" : "0");
 					if (roamOn) {
-						c.set("wireless", targetSec, "mobility_domain", "4f57");
+						// The code of the Gateway; empty = OpenWrt makes it from the name. A Gateway that says nothing is
+						// an older Flux with one code for every network.
+						let code = spec.mdomain == null ? "4f57" : "" + spec.mdomain;
+						if (match(code, /^[0-9A-Fa-f]{4}$/)) c.set("wireless", targetSec, "mobility_domain", code);
+						else c.delete("wireless", targetSec, "mobility_domain");
 						c.set("wireless", targetSec, "ft_over_ds", "0");
 						// U-FT-KEYHOLDER: left to netifd, per security type (a written 1 breaks FT-SAE between routers).
 						c.delete("wireless", targetSec, "ft_psk_generate_local");
@@ -672,10 +705,32 @@ _match_wifi_profile() {
 	_reload_steering
 }
 
+# The Gateway's Guest and IoT Wi-Fi on this access point (ap-nets.uc). $1 = 1: the lanes changed.
+_ap_nets_start() {
+	[ "$1" = 1 ] || return 0
+	ubus call network reload >/dev/null 2>&1
+	setsid sh -c 'sleep 3; exec ucode /usr/libexec/flux/ap-nets.uc up' >/dev/null 2>&1 </dev/null &
+}
+_ap_nets_drop() {
+	[ "$(ucode /usr/libexec/flux/ap-nets.uc drop 2>/dev/null)" = 1 ] || return 0
+	ubus call network reload >/dev/null 2>&1
+	_wifi_reload
+}
+_ap_nets_keys() {
+	ucode -e '
+		import { cursor } from "uci";
+		let keys = {};
+		for (let k, s in (cursor().get_all("wireless") || {})) if (substr(k, 0, 9) == "flux_net_" && s.key) keys[s.key] = true;
+		let out = [];
+		for (let k in keys) push(out, k);
+		printf("%J", out);
+	' 2>/dev/null || echo '[]'
+}
+
 # HIL HW-5: apply the Gateway's steering carried in a Wi-Fi profile (band steering + roaming assistant),
 # with the same usteer values the Mesh page writes. Absent or not one of the known levels: left as is.
 _apply_payload_steering() {
-	local st bs ra sec scan trig min kick tdiff tband taggr
+	local st bs ra sec scan trig tdiff tband taggr
 	[ -x /etc/init.d/usteer ] || return 0
 	# Prints "<band 0|1> <assist> [<diff> <band_min> <aggr>]"; every field is validated in ucode, again below.
 	st="$(printf '%s' "$1" | ucode -e '
@@ -707,8 +762,9 @@ _apply_payload_steering() {
 	sec="$(_usteer_section)"
 	[ -n "$sec" ] || { _apply_default_steering 1 >/dev/null 2>&1; sec="$(_usteer_section)"; }
 	[ -n "$sec" ] || return 0
+	# HW-156: never refuse a device that wants in (one that knows a single access point would stay out); move it afterwards.
+	uci -q set usteer.$sec.assoc_steering='0'
 	if [ "$bs" = "1" ]; then
-		uci -q set usteer.$sec.assoc_steering='1'
 		uci -q set usteer.$sec.load_balancing_threshold='1'
 		uci -q set usteer.$sec.band_steering_threshold='5'
 		if [ -z "$tdiff" ]; then
@@ -716,7 +772,6 @@ _apply_payload_steering() {
 			uci -q set usteer.$sec.signal_diff_threshold='8'
 		fi
 	else
-		uci -q set usteer.$sec.assoc_steering='0'
 		uci -q set usteer.$sec.load_balancing_threshold='0'
 		uci -q set usteer.$sec.band_steering_threshold='0'
 	fi
@@ -732,14 +787,15 @@ _apply_payload_steering() {
 		fi
 	fi
 	if [ "$ra" = "off" ]; then
-		scan=0; trig=0; min=0; kick=0
+		scan=0; trig=0
 	else
-		scan=$((ra + 10)); trig=$((ra + 5)); min="$ra"; kick=5000
+		scan=$((ra + 10)); trig=$((ra + 5))
 	fi
 	uci -q set usteer.$sec.roam_scan_snr="$scan"
 	uci -q set usteer.$sec.roam_trigger_snr="$trig"
-	uci -q set usteer.$sec.min_snr="$min"
-	uci -q set usteer.$sec.min_snr_kick_delay="$kick"
+	# HW-163: min_snr throws out every device below it, also where no router is closer. Never used.
+	uci -q set usteer.$sec.min_snr='0'
+	uci -q set usteer.$sec.min_snr_kick_delay='0'
 	uci -q commit usteer
 }
 
@@ -754,6 +810,9 @@ _save_pre_adopt_snapshot() {
 			chmod 600 "$SNAP_DIR/$cfg" 2>/dev/null || true
 		fi
 	done
+	# Fast roaming in these settings is Flux's own: it goes when they come back.
+	[ "$(uci -q get $CFG.mesh.role 2>/dev/null)" != "controller" ] || : > "$SNAP_DIR/flux-roaming"
+	return 0
 }
 
 # A new membership replaces whatever a restore was still checking.
@@ -807,10 +866,14 @@ _restore_pre_adopt_snapshot() {
 		fi
 	fi
 	# The backup can itself carry Flux mesh roaming (taken while an earlier membership was active).
-	# Flux's roaming is recognisable by its mobility domain; a user's own 802.11r setup is left alone.
+	# Flux's roaming is recognisable by its old mobility domain or the mark of the backup; a user's own 802.11r setup is left alone.
 	local w opt
 	for w in $(_ap_ifaces); do
-		[ "$(uci -q get wireless.$w.mobility_domain 2>/dev/null)" = "4f57" ] || continue
+		case "$(uci -q get wireless.$w.mobility_domain 2>/dev/null)" in
+			4f57) ;;
+			"") [ -e "$SNAP_DIR/flux-roaming" ] || continue ;;
+			*) continue ;;
+		esac
 		for opt in ieee80211r mobility_domain ft_over_ds ft_psk_generate_local ieee80211k ieee80211v bss_transition; do
 			uci -q delete wireless.$w.$opt 2>/dev/null || true
 		done
@@ -942,7 +1005,7 @@ _fetch_identities() {
 				role: role, mode: "" + (d.mode || ""), mesh_id: "" + (d.mesh_id || ""),
 				name: "" + (d.name || ""), ver: "" + (d.ver || ""), rev: "" + (d.rev || ""),
 				backhaul: "" + (d.backhaul || ""), join_id: "" + (d.join_id || ""), joined: +(d.joined || 0),
-				pairing: !!d.pairing, kid: "" + (d.kid || ""), proof: "" + (d.proof || ""), https_key: "" + (d.https_key || "")
+				signal: +(d.signal || 0), pairing: !!d.pairing, kid: "" + (d.kid || ""), proof: "" + (d.proof || ""), https_key: "" + (d.https_key || "")
 			};
 		}
 		printf("%J", out);
@@ -1111,21 +1174,21 @@ _apply_default_steering() {
 			set usteer.$sec.debug_level='2'
 		EOF
 	elif [ "$force" != "1" ]; then
-		min_s="$(uci -q get usteer.$sec.min_snr 2>/dev/null || echo 0)"
+		min_s="$(uci -q get usteer.$sec.roam_trigger_snr 2>/dev/null || echo 0)"
 		lb_t="$(uci -q get usteer.$sec.load_balancing_threshold 2>/dev/null || echo 0)"
 		{ [ "${min_s:-0}" != "0" ] || [ "${lb_t:-0}" != "0" ]; } && return 2
 	fi
 	uci -q batch <<-EOF
 		set usteer.$sec.local_mode='0'
-		set usteer.$sec.assoc_steering='1'
+		set usteer.$sec.assoc_steering='0'
 		set usteer.$sec.load_balancing_threshold='1'
 		set usteer.$sec.band_steering_threshold='5'
 		set usteer.$sec.band_steering_min_snr='-65'
 		set usteer.$sec.signal_diff_threshold='8'
 		set usteer.$sec.roam_scan_snr='-65'
 		set usteer.$sec.roam_trigger_snr='-70'
-		set usteer.$sec.min_snr='-75'
-		set usteer.$sec.min_snr_kick_delay='5000'
+		set usteer.$sec.min_snr='0'
+		set usteer.$sec.min_snr_kick_delay='0'
 		set usteer.$sec.aggressiveness='1'
 	EOF
 	uci -q commit usteer
@@ -1193,6 +1256,15 @@ _backhaul() {
 	case "$way" in wired|wireless) echo "$way"; return ;; esac
 	way="$(uci -q get $CFG.mesh.backhaul 2>/dev/null)"
 	echo "${way:-wired}"
+}
+
+# Signal (dBm) of that wireless link, empty over the cable or when it is not known.
+_backhaul_signal() {
+	local dbm
+	_only_wireless || return 0
+	dbm="$(ubus -S -t 2 call flux.backhaul status 2>/dev/null | jsonfilter -e @.link.signal 2>/dev/null)"
+	case "${dbm#-}" in ""|*[!0-9]*) return 0 ;; esac
+	echo "$dbm"
 }
 
 # True when the Gateway is reached only over the wireless link: undoing it now would cut this router off.
@@ -1551,7 +1623,8 @@ _join_code() {
 			zonename: getenv("FLUX_ZN") || "UTC",
 			timezone: getenv("FLUX_TZ") || "UTC",
 			ntp_server_ready: getenv("FLUX_NTP") == "1",
-			profile_rev: w.profile_rev || "",
+			// The code brings the main Wi-Fi only: with Guest or IoT Wi-Fi to come, the router shows as out of sync until its first sync.
+			profile_rev: (w.profile_rev || "") + (w.nets ? ".main" : ""),
 			used_ips: used,
 			used_macs: usedMacs,
 			ssids: type(w.ssids) == "array" ? w.ssids : [],
@@ -1733,6 +1806,7 @@ EOF
 				json_add_string profile_rev "${rev:-}"
 				json_add_string gateway_ip "$(uci -q get $CFG.mesh.gateway_ip 2>/dev/null)"
 				json_add_boolean ntp_server_ready "$ntp_ready"
+				[ "$role" = "agent" ] && json_add_string nets "$(ucode /usr/libexec/flux/ap-nets.uc status 2>/dev/null)"
 				json_dump
 				;;
 
@@ -1747,6 +1821,7 @@ EOF
 				json_add_string mode "$i_mode"
 				json_add_string mesh_id "$(uci -q get $CFG.mesh.mesh_id 2>/dev/null || echo flux)"
 				json_add_string backhaul "$(_backhaul)"
+				i_dbm="$(_backhaul_signal)"; [ -n "$i_dbm" ] && json_add_int signal "$i_dbm"
 				json_add_string name "$(_hostname)"
 				json_add_string ver "$(_flux_ver)"
 				json_add_string rev "$(uci -q get $CFG.mesh.profile_rev 2>/dev/null)"
@@ -2458,6 +2533,11 @@ EOF
 						if (nextCacheStr != prevCacheStr) {
 							writefile("/etc/flux/mesh-peers.json", nextCacheStr);
 						}
+						// Only now: the saved lists above must not change with every signal (flash).
+						for (let n in nodes) {
+							let dbm = int(liveOf(n.ip)?.signal);
+							if (!n.self && n.backhaul == "wireless" && dbm < 0) n.signal = dbm;
+						}
 					} else if (selfRole == "agent" && selfGw && !seenIps[selfGw]) {
 						let hasCtrl = false;
 						for (let n in nodes) { if (n.role == "controller") { hasCtrl = true; break; } }
@@ -2534,6 +2614,7 @@ EOF
 					json_init; json_add_boolean ok 0; json_add_string message "$WIRELESS_ONLY_MSG"; json_dump
 				elif [ "$next_mode" = "monitor" ]; then
 					_drop_gateway_schedules
+					_ap_nets_drop
 					if [ "$restore_snap" = "1" ] || [ "$restore_snap" = "true" ]; then
 						restored=0; _restore_pre_adopt_snapshot && restored=1
 						_clear_mesh_roaming "$restored"
@@ -2552,7 +2633,11 @@ EOF
 					pjson="$(printf '%s' "$input" | ucode -e 'import { stdin } from "fs"; let d=json(stdin.read("all")||"{}"); print(sprintf("%J", d.payload||{}));' 2>/dev/null)"
 					has_ssids="$(_profile_kind "$pjson")"
 					rev="$(printf '%s' "$pjson" | ucode -e 'import { stdin } from "fs"; let p=json(stdin.read("all")||"{}"); print(p.profile_rev||"");' 2>/dev/null)"
-					if [ "$has_ssids" = "1" ] || [ "$has_ssids" = "E" ]; then _match_wifi_profile "$pjson" "" "" "" ""; else _reload_steering; fi
+					if [ "$has_ssids" = "1" ] || [ "$has_ssids" = "E" ]; then
+						nets_new="$(printf '%s' "$pjson" | ucode /usr/libexec/flux/ap-nets.uc apply 2>/dev/null)"
+						_match_wifi_profile "$pjson" "" "" "" ""
+						_ap_nets_start "$nets_new"
+					else _reload_steering; fi
 					_set_state "agent" "$cur_bh" "$cur_mid" "adopt" "$rev" "$cur_gw"
 					json_init; json_add_boolean ok 1; json_add_string mode adopt; json_add_string profile_rev "${rev:-}"; json_dump
 				else
@@ -2666,10 +2751,12 @@ EOF
 					# says so explicitly (U-MESH-EMPTY: no_networks + a revision); anything else is refused (C-52).
 					has_ssids="$(_profile_kind "$pjson")"
 					if [ "$has_ssids" = "1" ] || [ "$has_ssids" = "E" ]; then
+						nets_new="$(printf '%s' "$pjson" | ucode /usr/libexec/flux/ap-nets.uc apply 2>/dev/null)"
 						_match_wifi_profile "$pjson" "" "" "" ""
+						_ap_nets_start "$nets_new"
 						[ -n "$rev" ] && { uci -q set flux.mesh.profile_rev="$rev"; uci -q commit flux; }
 						_sync_umdns
-						json_init; json_add_boolean ok 1; json_add_string profile_rev "$rev"; json_dump
+						json_init; json_add_boolean ok 1; json_add_string profile_rev "$rev"; json_add_boolean nets 1; json_dump
 					else
 						json_init; json_add_boolean ok 0; json_add_string message "Refused: the Wi-Fi profile has no networks, so nothing was changed."; json_dump
 					fi
@@ -2689,10 +2776,13 @@ EOF
 				fi
 				_drop_backhaul
 				_drop_gateway_schedules
+				ram_nets="$(_ap_nets_keys)"
+				_ap_nets_drop
 				if _truthy "$erase"; then
 					ram_keys='[]'; [ "$was_mode" = "monitor" ] || ram_keys="$(_lan_ap_keys)"
 					[ "$(_erase_gateway_data "$was_mode")" = "0" ] && erased=1
 					_erase_ram_keys "$ram_keys"
+					_erase_ram_keys "$ram_nets"
 				fi
 				if [ "$restore" = "1" ] || [ "$restore" = "true" ]; then
 					if _restore_pre_adopt_snapshot; then restored=1; _restore_ntp 1; else _restore_ntp 0; fi

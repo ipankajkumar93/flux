@@ -18,7 +18,7 @@
     type WifiSsid
   } from '../../lib/wireless';
   import type { UbusClient } from '../../lib/ubus';
-  import { ssidsOnEveryRadio } from '../../lib/apWifi';
+  import { mainOnEveryRadio } from '../../lib/wifiOwner';
   import { newRadioEdit, radioEditProblem, stageRadioEdit, type RadioEdit } from '../../lib/wifiRadioEdit';
   import WifiRadioFields from '../wireless/WifiRadioFields.svelte';
 
@@ -140,7 +140,7 @@
     }
   }
 
-  let sharedSsids = $derived(isMonitored ? ssidsOnEveryRadio(radios) : []);
+  let sharedSsids = $derived(isMonitored ? mainOnEveryRadio(radios) : []);
 </script>
 
 <div class="panel u-shadow-none u-mb-14">

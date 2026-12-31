@@ -1,6 +1,7 @@
 // LAN screen (src/screens/Lan.svelte) pure helpers: lease presets, lease search, the form checks and
 // the change list shown before Apply, and where each tab's settings live in LuCI.
-import type { ActiveLease, LanCfg, NetInterfaceStatus } from './lan';
+import { ownAddressProblem } from './addressRules';
+import { lanDnsProblem, type ActiveLease, type LanCfg, type NetInterfaceStatus } from './lan';
 import {
   dhcpOctetsToStartLimit,
   dhcpPoolToOctets,
@@ -61,12 +62,14 @@ export interface PoolInput {
 export function lanFormProblem(c: LanCfg, pool: PoolInput): string {
   if (!isIpv4(c.ipaddr)) return 'Enter a valid router address (e.g. 192.168.1.1)';
   if (!isNetmask(c.netmask)) return 'Enter a valid subnet mask (e.g. 255.255.255.0)';
+  const wrong = ownAddressProblem(c.ipaddr, c.netmask);
+  if (wrong) return wrong;
   if (c.dhcp) {
     const res = dhcpOctetsToStartLimit(c.ipaddr, c.netmask, pool.fromOctet, pool.toOctet, pool.poolBlock);
     if (!pool.poolCrossesBlock && !res.ok) return res.error;
-    if (!isLeaseTime(c.leasetime)) return 'Lease time looks like 12h, 30m or 7d';
+    if (!isLeaseTime(c.leasetime)) return 'Lease time looks like 12h, 30m or 7d, two minutes or more';
   }
-  return '';
+  return lanDnsProblem(c);
 }
 
 export interface LanDiff {
@@ -178,6 +181,14 @@ export function ifaceActionGate(
   if (action === 'restart' && mgmtPath === 'yes') return 'blocked';
   if (action === 'down' && mgmtPath !== 'no' && !confirmedLosingAccess) return 'confirm';
   return 'go';
+}
+
+/** Has netifd reached what the button asked for? A Wi-Fi uplink is down, and not yet connecting, for a moment (HW-117). */
+export function ifaceSettled(
+  action: 'up' | 'down' | 'restart',
+  now: { up: boolean; pending?: boolean | undefined } | undefined
+): boolean {
+  return action === 'down' ? !now?.up && !now?.pending : Boolean(now?.up);
 }
 
 /** Entries typed on the DNS tab, kept by the page so they survive switching tabs. */

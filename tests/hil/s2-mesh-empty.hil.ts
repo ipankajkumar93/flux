@@ -110,7 +110,7 @@ test('@mutate @meshempty ME1 deleting the Gateway networks one by one: the Adopt
     expect(uciChanges(GW) + uciChanges(AP), 'nothing staged').toBe('');
   } finally {
     // 3. Put R1 back (its own start bytes) and sync R2 through the UI to its start state.
-    if (raw(GW) !== r1) shIn(GW, 'cat > /etc/config/wireless; wifi reload', r1);
+    if (raw(GW) !== r1) shIn(GW, 'cat > /etc/config/wireless; wifi reload; ucode /usr/libexec/flux/ap-revive.uc watch', r1);
     expect(
       await waitFor(() => onAir(GW).includes(n24) && onAir(GW).includes(n5), 120_000, 3000),
       'R1 back on air'

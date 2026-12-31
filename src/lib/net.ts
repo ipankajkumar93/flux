@@ -41,6 +41,7 @@ import {
   type ArpEntry,
   type WirelessAssocEntry,
   MAC_RE,
+  bandFromFreq,
   parseArpTable,
   buildTopologyScope,
   resolveClients
@@ -372,13 +373,6 @@ export async function wirelessStatus(client: UbusClient = defaultUbusClient): Pr
   }
 }
 
-function bandFromFreq(mhz: number): Band {
-  if (mhz >= 5925) return '6';
-  if (mhz >= 4900) return '5';
-  if (mhz >= 2400) return '24';
-  return '?';
-}
-
 async function getWirelessAssoc(client: UbusClient = defaultUbusClient): Promise<{
   map: Record<string, WirelessAssocEntry>;
   staIfaces: string[];
@@ -704,7 +698,7 @@ export function formatPortSpeed(speed: number | string | null | undefined): stri
   return `${Math.round(mbps)}M`;
 }
 
-export const bandName: Record<Band, string> = { '5': '5 GHz', '24': '2.4 GHz', '6': '6 GHz', wired: 'Wired', '?': 'Other' };
+export const bandName: Record<Band, string> = { '5': '5 GHz', '24': '2.4 GHz', '6': '6 GHz', wired: 'Wired', '?': 'Unknown' };
 /** CSS colours per band (tokens in app.css); usable in style and SVG paint attributes, not on a canvas. */
 export const bandStroke: Record<Band, string> = { '5': 'var(--band-5)', '24': 'var(--band-24)', '6': 'var(--band-6)', wired: 'var(--band-wired)', '?': 'var(--band-other)' };
 export const bandClass: Record<Band, string> = { '5': 'b5', '24': 'b24', '6': 'b6', wired: 'bwired', '?': 'bunk' };

@@ -5,7 +5,10 @@ import { defaultUbusClient, type UbusClient } from './ubus';
 import { InterfaceDump, callChecked, getUciConfig, noUci, type UciSection } from './schemas';
 import { loadWireless } from './wireless';
 import { collectExistingSubnets } from './segmentsModel';
+import { dumpWithUplink } from './uplinkRange';
 import { isIpv4, subnetsOverlap } from './validate';
+import { stageV6, v6Default } from './netIpv6';
+import { isMeshGateway, stageShare, stageShareFollows } from './netShare';
 import { asStringArray, generateWifiPassphrase, readUciValues, runWifiNetTx } from './wifiNetTx';
 import {
   parseIotSnapshot,
@@ -51,18 +54,21 @@ export async function loadIot(client: UbusClient = defaultUbusClient): Promise<I
 
 export async function saveIotWifi(n: IotNet, client: UbusClient = defaultUbusClient): Promise<void> {
   const clearKey = n.encryption === 'none' || n.encryption === 'owe';
-  await runWifiNetTx('IoT Wi-Fi', ['wireless'], async () => {
+  await runWifiNetTx('IoT Wi-Fi', ['wireless', 'network'], async () => {
     const vals: Record<string, unknown> = {
       ssid: n.ssid,
       encryption: n.encryption,
       disabled: n.disabled ? '1' : '0',
-      isolate: n.isolate ? '1' : '0'
+      isolate: n.isolate ? '1' : '0',
+      ...(n.isolate ? { bridge_isolate: '1' } : {})
     };
     if (!clearKey) vals.key = n.key;
     // Switching to a WPA3/OWE mode needs PMF; other modes keep whatever the SSID already has.
     if (pmfFor(n.encryption) !== '0') vals.ieee80211w = pmfFor(n.encryption);
     await client.uciSet('wireless', n.ifaceId, vals);
+    if (!n.isolate) await client.uciDelete('wireless', n.ifaceId, 'bridge_isolate').catch(() => {});
     if (clearKey) await client.uciDelete('wireless', n.ifaceId, 'key').catch(() => {});
+    await stageShareFollows('iot', client);
   }, client);
 }
 
@@ -164,7 +170,11 @@ export async function saveIotPolicy(
     }
 
     const hasDhcpDnsRule = Object.values(fw).some(
-      (s) => s?.['.type'] === 'rule' && String(s.src ?? '') === zoneName && String(s.target ?? '') === 'ACCEPT'
+      (s) =>
+        s?.['.type'] === 'rule' &&
+        String(s.src ?? '') === zoneName &&
+        String(s.target ?? '') === 'ACCEPT' &&
+        s.icmp_type === undefined // the rule of netIpv6.ts opens no DHCP or DNS
     );
     if (!hasDhcpDnsRule) {
       await client.uciAdd('firewall', 'rule', fw.iot_dhcp_dns ? undefined : 'iot_dhcp_dns', {
@@ -185,7 +195,7 @@ export async function renumberIotSubnet(targetIp?: string, client: UbusClient = 
   await runWifiNetTx('IoT Wi-Fi', ['network'], async () => {
     const [netVals, ifaceDump] = await Promise.all([
       readUciValues(client, 'network'),
-      callChecked(InterfaceDump, 'network.interface', 'dump', {}, {}, client).catch(() => null)
+      dumpWithUplink(client).catch(() => null)
     ]);
     const existing = collectExistingSubnets({ network: netVals, dhcp: {}, wireless: {}, firewall: {} }, 'iot', ifaceDump);
     if (chosen) {
@@ -213,8 +223,8 @@ export async function addOptional5gIot(referenceNet: IotNet, deviceId: string, c
       ssid: referenceNet.ssid || 'OpenWrt-IoT',
       encryption: referenceNet.encryption || 'psk2',
       ...(clearKey ? {} : { key: referenceNet.key || generateWifiPassphrase() }),
-      // HW-55: only non-default flags.
-      ...(referenceNet.isolate ? { isolate: '1' } : {}),
+      // HW-55: only non-default flags (HW-102: cross-band isolation).
+      ...(referenceNet.isolate ? { isolate: '1', bridge_isolate: '1' } : {}),
       ieee80211r: '0',
       ieee80211w: pmfFor(referenceNet.encryption || 'psk2')
     });
@@ -236,6 +246,8 @@ export async function createIot(opts: {
   const allowWan = opts.allowWan ?? true;
   const allowLanToIot = opts.allowLanToIot ?? true;
 
+  // A new IoT network is on the access points from the start (user decision 2026-12-30).
+  const share = await isMeshGateway(client);
   await runWifiNetTx('IoT Wi-Fi', ['network', 'dhcp', 'firewall', 'wireless'], async () => {
     // A failed read must abort (and revert) the transaction, not look like an empty config (C-34).
     const [netVals, dhcpVals, fwVals, wlVals, ifaceDump, radios] = await Promise.all([
@@ -243,7 +255,7 @@ export async function createIot(opts: {
       readUciValues(client, 'dhcp'),
       readUciValues(client, 'firewall'),
       readUciValues(client, 'wireless'),
-      callChecked(InterfaceDump, 'network.interface', 'dump', {}, {}, client).catch(() => null),
+      dumpWithUplink(client).catch(() => null),
       loadWireless(client)
     ]);
 
@@ -336,12 +348,17 @@ export async function createIot(opts: {
         encryption,
         ...(clearKey ? {} : { key }),
         // 2.4 GHz active by default; 5 GHz stays optional (off until enabled by user).
-        // HW-55: only non-default flags (no disabled/hidden '0'); IoT devices are isolated.
+        // HW-55: only non-default flags (no disabled/hidden '0'); IoT devices are isolated (HW-102: across bands too).
         ...(is5g && !opts.enable5g ? { disabled: '1' } : {}),
         isolate: '1',
+        bridge_isolate: '1',
         ieee80211r: '0',
         ieee80211w: pmfFor(encryption)
       });
     }
+    if (share) await stageShare('iot', false, client);
+    // Only for a network made here; one that was kept has its own choice already.
+    const v6 = netVals.iot ? 'off' : v6Default(netVals, ifaceDump, 'iot');
+    if (v6 !== 'off') await stageV6('iot', v6, false, client, true);
   }, client);
 }

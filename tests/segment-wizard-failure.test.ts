@@ -12,11 +12,12 @@ test('segment wizard discards a failed batch and refreshes after a rollback', ()
   const apply = src.slice(src.indexOf('export async function applySegmentWizard'));
   const catchBlock = apply.slice(apply.indexOf('} catch'));
   assert.match(catchBlock, /discardSegmentStagedChanges\(\)/, 'failed batch is discarded');
-  assert.match(apply, /onRevert: \(\) => \{[\s\S]{0,240}?onSaved\(\)/, 'list refreshed after an automatic rollback');
+  assert.match(apply, /onRevert: \(\) => \{[\s\S]{0,240}?onSettled\(\)/, 'list refreshed after an automatic rollback');
   const wizard = readFileSync(join(process.cwd(), 'src/components/SegmentWizard.svelte'), 'utf8');
   assert.match(
     wizard,
-    /await applySegmentWizard\(\{ form, editing, stagedPreview, radios: editRadioList, onSaved \}\)/,
+    /await applySegmentWizard\(\{ form, editing, stagedPreview, radios: editRadioList, onSaved, onSettled \}\)/,
     'the wizard uses it'
   );
+  assert.match(wizard, /if \(open\) untrack\(start\)/, 'a new reading of the router never resets what was typed');
 });

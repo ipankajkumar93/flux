@@ -3,6 +3,7 @@
 // and mock read each other's codes, with zero external deps.
 import { tr } from './i18n';
 import { isMac } from './validate';
+import { OLD_SHARED_CODE } from './roamCode';
 import { AP_SUGGESTED_IP, AP_SUGGESTED_IP_ALT, DEFAULT_NETMASK } from './defaults';
 
 
@@ -14,6 +15,8 @@ export interface JoinV3Ssid {
   hidden?: boolean;
   isolate?: boolean;
   roaming?: boolean;
+  /** Its roaming code on the Gateway; '' = OpenWrt makes it from the name (roamCode.ts). Missing = an older Flux. */
+  mdomain?: string;
   /** The block or allow list of the network; both left out without one. */
   macfilter?: 'allow' | 'deny';
   maclist?: string[];
@@ -228,22 +231,28 @@ const wholeNum = (v: unknown): number | null => {
   return /^-?\d{1,4}$/.test(s) ? Number(s) : null;
 };
 
+/** Roaming assistant level: 5 below roam_trigger_snr, or min_snr as Flux wrote it before (HW-163); 0 = off. */
+function assistLevelOf(sec: Record<string, unknown>): number {
+  const min = wholeNum(sec.min_snr) ?? 0;
+  const trigger = wholeNum(sec.roam_trigger_snr) ?? 0;
+  return min < 0 ? min : trigger < 0 ? trigger - 5 : 0;
+}
+
 /** usteer section -> MeshSteering (same rules as flux.mesh `_main_wifi_json` and the Mesh page). */
 export function steeringFromUsteer(sec: Record<string, unknown>): MeshSteering {
   const num = (v: unknown) => {
     const n = Number(v ?? 0);
     return Number.isFinite(n) ? n : 0;
   };
-  const n = num(sec.min_snr ?? sec.roam_trigger_snr ?? 0);
+  const n = assistLevelOf(sec);
   const aggr = wholeNum(sec.aggressiveness);
   const bandOn = num(sec.load_balancing_threshold) > 0 && num(sec.band_steering_threshold) > 0;
   if (aggr == null) {
     return { band_steering: bandOn, roam_assist: n < 0 ? (n <= -78 ? '-80' : n <= -73 ? '-75' : '-70') : 'off' };
   }
-  const exact = wholeNum(sec.min_snr ?? sec.roam_trigger_snr);
   return {
     band_steering: bandOn && wholeNum(sec.band_steering_interval) !== 0,
-    roam_assist: exact != null && exact < 0 ? String(exact) : 'off',
+    roam_assist: n < 0 ? String(n) : 'off',
     tune: {
       diff: Math.max(0, wholeNum(sec.signal_diff_threshold) ?? 0),
       band_min: wholeNum(sec.band_steering_min_snr) ?? -65,
@@ -252,7 +261,7 @@ export function steeringFromUsteer(sec: Record<string, unknown>): MeshSteering {
   };
 }
 
-export function computeProfileRev(country: string, ssids: JoinV3Ssid[], steering?: MeshSteering): string {
+export function computeProfileRev(country: string, ssids: JoinV3Ssid[], steering?: MeshSteering, nets?: unknown[]): string {
   const norm = ssids
     .map((s) => ({
       band: String(s.band || ''),
@@ -262,7 +271,9 @@ export function computeProfileRev(country: string, ssids: JoinV3Ssid[], steering
       hidden: Boolean(s.hidden),
       isolate: Boolean(s.isolate),
       roaming: s.roaming !== false && s.enc !== 'none' && s.enc !== 'owe',
-      ...(s.macfilter ? { macs: `${s.macfilter}:${(s.maclist ?? []).join(',')}` } : {})
+      ...(s.macfilter ? { macs: `${s.macfilter}:${(s.maclist ?? []).join(',')}` } : {}),
+      // The old code for all networks keeps the revision it had.
+      ...(s.roaming && s.mdomain !== undefined && s.mdomain !== OLD_SHARED_CODE ? { md: s.mdomain } : {})
     }))
     .sort((a, b) => (a.band + a.ssid + a.enc).localeCompare(b.band + b.ssid + b.enc));
   const src: Record<string, unknown> = { country: String(country || '').toUpperCase(), ssids: norm };
@@ -271,6 +282,7 @@ export function computeProfileRev(country: string, ssids: JoinV3Ssid[], steering
     if (steering.tune) st.tune = { diff: steering.tune.diff, band_min: steering.tune.band_min, aggr: steering.tune.aggr };
     src.steering = st;
   }
+  if (nets?.length) src.nets = nets; // hashed only, never sent or kept
   return sha256Hex(JSON.stringify(src)).slice(0, 12);
 }
 

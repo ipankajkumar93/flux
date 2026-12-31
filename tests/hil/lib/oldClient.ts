@@ -61,7 +61,7 @@ wpa_supplicant -B -P /var/run/${DEV}.pid -i ${DEV} -c /tmp/${DEV}.conf >/dev/nul
     mac: o.mac,
     joinedFor,
     signal: () =>
-      Number(/signal avg:\s*(-?\d+)/.exec(station())?.[1] ?? /signal:\s*(-?\d+)/.exec(station())?.[1] ?? NaN),
+      Number(/signal avg:\s*(-\d+)/.exec(station())?.[1] ?? /signal:\s*(-?\d+)/.exec(station())?.[1] ?? NaN),
     knows: {
       k: (seen!.rrm ?? []).some((b) => b !== 0),
       v: ((seen!.extended_capabilities?.[2] ?? 0) & 8) !== 0,

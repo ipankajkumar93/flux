@@ -196,6 +196,10 @@ export function dhcpOctetsToStartLimit(
   if (toInt < fromInt) {
     return { ok: false, error: 'To address must be the same as or higher than From address' };
   }
+  // OpenWrt would quietly give out the address behind it instead, which may belong to another device.
+  if (fromInt === toInt && fromInt === ip4ToInt(gatewayIp)) {
+    return { ok: false, error: `The pool holds only ${gatewayIp}, the router's own address` };
+  }
   return {
     ok: true,
     start: String((fromInt - net) >>> 0),
@@ -369,9 +373,28 @@ export function isIntIn(s: string | number, min: number, max: number): boolean {
   return /^\d+$/.test(t) && +t >= min && +t <= max;
 }
 
-/** dnsmasq lease time: 12h, 30m, 7d, a number of seconds, or "infinite". */
+/** Servers typed for DHCP option 6. */
+export const dhcpDnsList = (s: string): string[] => s.trim().split(/[\s,;]+/).filter(Boolean);
+/**
+ * HW-119: the first one dnsmasq cannot take, or undefined. IPv4 only: any other text, IPv6 too, stops dnsmasq from
+ * starting (VERIFIED with `dnsmasq --test` on 25.12.7), and with it DHCP and DNS on every network.
+ */
+export const badDhcpDns = (s: string): string | undefined => dhcpDnsList(s).find((ip) => !isIpv4(ip));
+
+/** A time of day as "HH:MM", 00:00 to 23:59. A time field gives '' when it is emptied, and any text when tampered with. */
+export const isClockTime = (s: string): boolean => /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
+
+const LEASE_UNIT: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86400, w: 604800 };
+/**
+ * dnsmasq lease time: 12h, 30m, 7d, a number of seconds, or "infinite". At least two minutes, the shortest dnsmasq
+ * gives, and small enough for the signed 32-bit number of seconds it is counted in.
+ */
 export function isLeaseTime(s: string): boolean {
-  return /^(\d+[smhdw]?|infinite)$/.test(s.trim());
+  const v = s.trim();
+  const m = /^(\d{1,10})([smhdw]?)$/.exec(v);
+  if (!m) return v === 'infinite';
+  const seconds = Number(m[1]) * (LEASE_UNIT[m[2] || 's'] ?? 1);
+  return seconds >= 120 && seconds <= 0x7fffffff;
 }
 
 /**

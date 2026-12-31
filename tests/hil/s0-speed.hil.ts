@@ -11,6 +11,7 @@ import { sh, trySh, uciChanges, waitFor } from './lib/router';
 import { signIn, openRoute } from './lib/ui';
 import { DUT, rowId, expectColumn } from './lib/dut';
 import { proof } from './lib/proof';
+import { chooseTime, clock } from './lib/clock';
 
 test.beforeAll(expectColumn);
 
@@ -220,9 +221,7 @@ test(`@mutate @su3 ${rowId('SU3')} Engine + Save across reboots + Automated spee
       .getByRole('combobox')
       .filter({ has: page.getByRole('option', { name: 'Every 24 hours (daily)' }) })
       .selectOption('daily');
-    const t = main(page).getByLabel('Scheduled speed test time');
-    await t.fill(hhmm);
-    await t.dispatchEvent('change');
+    await chooseTime(clock(main(page), 'Scheduled speed test time'), hhmm);
     await main(page).getByRole('button', { name: 'Save settings' }).click();
     await expect(page.locator('.toast').filter({ hasText: 'Monitoring settings saved' }).first()).toBeVisible({
       timeout: 60_000

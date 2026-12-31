@@ -6,7 +6,7 @@ import { BoardInfo, SystemInfo, callChecked } from './schemas';
 import { t, tr } from './i18n';
 import { GATEWAY_ONLY_PAGES } from './nav';
 import { errorText } from './errors';
-import { TIMEOUT_MS } from './defaults';
+import { PACKAGE_SERVER, TIMEOUT_MS } from './defaults';
 import { statExists } from './capabilities';
 
 export interface FwInfo { firmware: string; kernel: string; target: string; }
@@ -178,7 +178,7 @@ export function plainApkReason(out: string): string {
 const withReason = (out: string) => [plainApkReason(out), out].filter(Boolean).join('\n');
 /** The router gave no answer in time and the package did not change either (never the bare word "TIMEOUT", HW-83). */
 const noAnswer = () =>
-  tr('software.reasonNoAnswer', 'The router did not finish this in time. The package server may not be reachable: check the internet connection of this router, then try again.');
+  tr('software.reasonNoAnswer', 'The router did not finish this in time. The package server ({server}) may not be reachable: check the internet connection of this router, then try again.', { server: PACKAGE_SERVER });
 
 /** apk ends with success although a feed failed and only warns (HW-82): that is not "refreshed". */
 const FEED_FAILED = /^(?:WARNING|ERROR): (?:updating and )?opening (\S+): /gm;
@@ -196,7 +196,7 @@ export async function refreshPackageFeed(_pm: 'apk' = 'apk', client: UbusClient 
 
 export async function searchAvailablePackages(_pm: 'apk' = 'apk', query: string, client: UbusClient = defaultUbusClient): Promise<Pkg[]> {
   const q = query.trim();
-  if (!isPkgName(q)) return [];
+  if (!isPkgName(q)) throw new Error(tr('software.notAPackageName', '"{name}" is not a valid package name', { name: q }));
   const r = await exec('apk', ['search', q], 20_000, client);
   if (!r.out) return [];
   return parseApk(r.out, false);
@@ -298,6 +298,8 @@ export function isEssentialPackage(name: string): boolean {
   return ESSENTIAL_PACKAGE_RE.test(name.trim());
 }
 
+const KEPT_FOR_OTHERS = /packages are not removed due to/i;
+
 export async function removePackage(_pm: 'apk' = 'apk', name: string, client: UbusClient = defaultUbusClient, opts: PollOpts = {}): Promise<InstallResult> {
   const clean = name.trim();
   if (!isPkgName(clean)) throw new Error(tr('software.invalidPackageName', 'Invalid package name'));
@@ -310,6 +312,11 @@ export async function removePackage(_pm: 'apk' = 'apk', name: string, client: Ub
     return { ok: false, log: text, signedOut: true, notice: { kind: 'info', text } };
   }
   if (settled === 'yes' && !r.ok) return { ok: true, log: `${clean} removed.` };
+  // apk ends with success and keeps the package while others need it (HW-138).
+  if (r.ok && KEPT_FOR_OTHERS.test(r.out)) {
+    const why = tr('software.neededByOthers', '{name} was not removed: other packages need it.', { name: clean });
+    return { ok: false, log: `${why}\n${r.out}` };
+  }
   return { ok: r.ok, log: r.ok ? r.out : r.unknown ? noAnswer() : withReason(r.out) };
 }
 

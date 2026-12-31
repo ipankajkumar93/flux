@@ -69,6 +69,7 @@ flux_write_heal_stash() {
 		/usr/libexec/rpcd/flux.ap \
 		/usr/libexec/flux \
 		/usr/share/flux \
+		/etc/hotplug.d/iface/96-flux-ap-roaming \
 		/etc/hotplug.d/iface/97-flux-uplink \
 		/etc/hotplug.d/iface/98-flux-mesh-guard \
 		/etc/hotplug.d/iface/99-flux-wan \
@@ -78,6 +79,8 @@ flux_write_heal_stash() {
 		/etc/init.d/flux-fw \
 		/etc/init.d/flux-backhaul \
 		/etc/init.d/flux-roam \
+		/etc/init.d/flux-ap-nets \
+		/etc/hotplug.d/iface/97-flux-ap-nets \
 		/lib/upgrade/flux.sh \
 		/lib/upgrade/keep.d/flux; do
 		[ -e "$p" ] && echo "${p#/}" >> "$list"

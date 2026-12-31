@@ -1,0 +1,4 @@
+#!/bin/sh
+# udhcpc script of ap-nets.uc: says who offered an address and sets nothing.
+[ "$1" = bound ] && echo "heard $serverid"
+exit 0

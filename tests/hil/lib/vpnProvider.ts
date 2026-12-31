@@ -163,12 +163,12 @@ export function v6Leak(dev: string): () => number {
   const ll = sh(GW, "ip -6 addr show dev br-lan scope link | sed -n 's/.*inet6 \\([0-9a-f:]*\\)\\/.*/\\1/p' | head -1");
   sh(
     GW,
-    `ip -6 addr add ${V6}1/64 dev ${up} nodad; ip -6 neigh replace ${V6}2 lladdr 02:48:06:00:00:02 dev ${up} nud permanent
+    `ip -6 addr add ${V6}1/64 dev ${up}; ip -6 neigh replace ${V6}2 lladdr 02:48:06:00:00:02 dev ${up} nud permanent
 nft add table inet hil_v6; nft add chain inet hil_v6 out '{ type filter hook postrouting priority 300; }'; nft add rule inet hil_v6 out oifname ${up} ip6 daddr ${V6}2 counter`
   );
   sh(
     AP,
-    `ip -6 addr add ${me}/128 dev ${dev} nodad; ip -6 route add default via ${ll} dev ${dev} table 196; ip -6 rule add from ${me} lookup 196 prio 196`
+    `ip -6 addr add ${me}/128 dev ${dev}; sleep 2; ip -6 route add default via ${ll} dev ${dev} table 196; ip -6 rule add from ${me} lookup 196 prio 196`
   );
   const packets = () => Number(/packets (\d+)/.exec(sh(GW, 'nft list chain inet hil_v6 out'))?.[1] ?? 0);
   return () => {

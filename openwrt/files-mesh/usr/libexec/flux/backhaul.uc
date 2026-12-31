@@ -36,7 +36,7 @@ if (!conn) exit(1);
 let ifs = { ap: {}, sta: {} };   // band -> {ifname, radio, width}
 let mesh = '', ssid = '', bridge = '', self = '', gatewayIp = '', role = '';
 let st = null, link = {}, want = {}, seen = {}, gateway = null, cable = '', busy = {}, counters = {};
-let look = null, looked = null, announced = {}, test = null, testTimer = null, ticks = 0, steeringIsOurs = false;
+let look = null, looked = null, announced = {}, test = null, testTimer = null, ticks = 0;
 
 // ---- Reading the router --------------------------------------------------------------------------
 
@@ -52,21 +52,16 @@ function readRouter() {
 	if (isDev(dev) && !access(NET + dev + '/bridge')) dev = replace(dev, /\.[0-9]+$/, '');
 	bridge = isDev(dev) && access(NET + dev + '/bridge') ? dev : '';
 	self = bridge ? lc(word(NET + bridge + '/address')) : '';
-	let others = {};
 	for (let radio, r in (conn.call('network.wireless', 'status') || {})) {
 		for (let i in (r?.interfaces || [])) {
 			let s = SECTIONS[i.section];
-			if (!s) {
-				if ((i.config?.mode || 'ap') == 'ap' && i.config?.ssid) others['' + i.config.ssid] = true;
-				continue;
-			}
+			if (!s) continue;
 			ssid = i.config?.ssid || ssid;
 			if (isDev(i.ifname) && access(NET + i.ifname)) found[s[0]][s[1]] = { ifname: i.ifname, width: widthOf(r.config?.htmode) };
 		}
 	}
 	mesh = substr(sha256('flux-backhaul:' + ssid), 0, 6);
 	ifs = found;
-	return keys(others);
 }
 
 const wpa = (band, cmd) => {
@@ -260,16 +255,6 @@ function announce() {
 	}
 }
 
-// usteer moves phones between routers; it must leave the links between routers alone.
-function shieldFromSteering(names) {
-	let cfg = conn.call('usteer', 'get_config');
-	if (!cfg || !length(names)) return;
-	let has = sort([...(cfg.ssid_list || [])]), need = sort([...names]);
-	if (length(has) && index(has, ssid) < 0 && !steeringIsOurs) return; // the owner's own list
-	steeringIsOurs = true;
-	if (join('\n', has) != join('\n', need)) conn.call('usteer', 'update_config', { ssid_list: need });
-}
-
 // ---- The cable test: does everything still work without the cable? ---------------------------------
 // Switches off the port the Gateway is on, waits for the wireless link to take over, switches it on again.
 
@@ -357,8 +342,7 @@ function begin() {
 }
 
 function round() {
-	let names = ticks % 6 == 0 || !length(ifs.ap) ? readRouter() : null;
-	if (names) shieldFromSteering(names);
+	if (ticks % 6 == 0 || !length(ifs.ap)) readRouter();
 	let list = bands();
 	if (ticks % 2 == 0) for (let b in ['5', '24']) measure(b);
 	for (let b in list) {

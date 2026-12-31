@@ -6,6 +6,7 @@
   import { errorText } from '../../lib/errors';
   import { saveAlerts, validateAlerts, type AlertChannels, type AlertSettings } from '../../lib/alerts';
   import Help from '../Help.svelte';
+  import TimePick from '../TimePick.svelte';
   import { go } from '../../lib/stores';
 
   interface Props {
@@ -131,28 +132,22 @@
       </div>
     </div>
     <div class="form-row">
-      <label class="lbl" for="al-qf">
+      <div class="lbl">
         {tr('alerts.quiet', 'Quiet hours')}<small>
-          {tr('alerts.quietHint', 'No alerts in this window (router time). Leave empty for none.')}
+          {tr('alerts.quietHint', 'No alerts in this window (router time). Choose -- for none.')}
         </small>
-      </label>
+      </div>
       <div class="ctl">
         <div class="al-times">
-          <input
-            id="al-qf"
-            type="time"
+          <TimePick
             bind:value={s.quietFrom}
-            aria-label={tr('alerts.quietFrom', 'Quiet from')}
+            label={tr('alerts.quietFrom', 'Quiet from')}
+            optional
             disabled={busy}
           />
           <span class="time-to">
             <span class="hint">{tr('alerts.to', 'to')}</span>
-            <input
-              type="time"
-              bind:value={s.quietTo}
-              aria-label={tr('alerts.quietTo', 'Quiet until')}
-              disabled={busy}
-            />
+            <TimePick bind:value={s.quietTo} label={tr('alerts.quietTo', 'Quiet until')} optional disabled={busy} />
           </span>
         </div>
         {#if errs.quiet}<p class="al-err" role="alert">{errs.quiet}</p>{/if}

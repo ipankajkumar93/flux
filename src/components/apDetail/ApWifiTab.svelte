@@ -15,6 +15,7 @@
   import { toast } from '../../lib/toast';
   import { errorText } from '../../lib/errors';
   import { session, goSub, subPath } from '../../lib/stores';
+  import { mainPositions } from '../../lib/wifiOwner';
   import { bandSlugs, pickTab, ssidIndex, ssidPart } from '../../lib/subTabs';
   import { loadWireless, loadCountryList, type WifiRadio } from '../../lib/wireless';
   import type { UbusClient } from '../../lib/ubus';
@@ -52,7 +53,8 @@
     return i >= 0 ? i : isMonitored && radios.length > 1 ? 'all' : 0;
   });
   const selectedRadio = $derived(mainBandMode === 'all' ? 0 : mainBandMode);
-  const selectedSsid = $derived(ssidIndex($subPath[4], radios[selectedRadio]?.ssids.length ?? 0));
+  const mine = $derived(mainPositions(radios[selectedRadio]));
+  const selectedSsid = $derived(mine[ssidIndex($subPath[4], mine.length)] ?? -1);
   const openWifi = (...parts: string[]) => goSub([...$subPath.slice(0, 2), ...parts]);
   $effect(() => {
     void mainBandMode;
@@ -240,7 +242,7 @@
       bind:radios
       bind:radioOrigs
       {selectedRadio}
-      bind:selectedSsid={() => selectedSsid, (i) => openWifi('main-wi-fi', slugs[selectedRadio] ?? '', ...ssidPart(i))}
+      bind:selectedSsid={() => selectedSsid, (i) => openWifi('main-wi-fi', slugs[selectedRadio] ?? '', ...ssidPart(mine.indexOf(i)))}
       {countries}
       {netRanges}
       bind:savingWifi

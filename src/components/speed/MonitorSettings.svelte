@@ -7,6 +7,7 @@
   import { DEFAULT_CRON_TIME, speedCronToggle, type SpeedCronOn } from '../../lib/speedUptimeView';
   import { session } from '../../lib/stores';
   import Help from '../Help.svelte';
+  import TimePick from '../TimePick.svelte';
 
   interface Props {
     cfg: MonitorConfig;
@@ -129,14 +130,10 @@
           </select>
           {#if cfg.speedCron === 'daily' || cfg.speedCron === 'weekly'}
             <span class="hint">{tr('monitorSettings.at', 'at')}</span>
-            <input
-              type="time"
-              value={cfg.speedCronTime || DEFAULT_CRON_TIME}
-              onchange={(e) => {
-                cfg.speedCronTime = e.currentTarget.value || DEFAULT_CRON_TIME;
-              }}
+            <TimePick
+              bind:value={() => cfg.speedCronTime || DEFAULT_CRON_TIME, (v) => (cfg.speedCronTime = v || DEFAULT_CRON_TIME)}
+              label={tr('monitorSettings.scheduledSpeedTestTime', 'Scheduled speed test time')}
               disabled={$session.readOnly}
-              aria-label={tr('monitorSettings.scheduledSpeedTestTime', 'Scheduled speed test time')}
             />
           {/if}
         </div>

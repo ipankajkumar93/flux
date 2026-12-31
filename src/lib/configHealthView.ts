@@ -1,6 +1,6 @@
 // Config Health page helpers (U-R5n): labels, choice/passphrase slots after a scan, which fixes "Fix All"
 // may run, and the toasts after a fix or sign-in run.
-import { tr } from './i18n';
+import { t, tr } from './i18n';
 import type { AuditFinding, RouterAuditSummary } from './audit';
 
 /** Shortest Wi-Fi passphrase a passphrase fix accepts. */
@@ -20,6 +20,13 @@ export function sevChipCls(s: AuditFinding['severity']): string {
 
 /** A router was scanned only when its settings were really read: signed in and answering. */
 export const wasScanned = (r: Pick<RouterAuditSummary, 'authenticated' | 'reachable'>) => r.authenticated && r.reachable;
+
+/** Not confirmed yet is a step to take, not a sign-in that failed. */
+export const signInFailed = (lastError: string) => Boolean(lastError) && lastError !== t('beacon.confirmNeeded');
+
+/** The sign-in note already names a router that only waits for a sign-in: it gets a card when there is more to say. */
+export const hasCard = (r: Pick<RouterAuditSummary, 'role' | 'authenticated' | 'outOfSync'>, lastError: string) =>
+  r.role === 'gateway' || r.authenticated || r.outOfSync || signInFailed(lastError);
 
 /** "5", or "1 of 5" when some routers could not be scanned. */
 export function scannedLabel(routers: Pick<RouterAuditSummary, 'authenticated' | 'reachable'>[]): string {

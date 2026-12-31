@@ -17,6 +17,7 @@ cat >/dev/null
 
 exec ucode -e '
 import * as rtnl from "rtnl";
+import { readfile, writefile, rename } from "fs";
 
 let c = rtnl.const;
 let NUD_INCOMPLETE = c.NUD_INCOMPLETE || 1;
@@ -28,7 +29,7 @@ let NUD_FAILED     = c.NUD_FAILED     || 32;
 let NUD_NOARP      = c.NUD_NOARP      || 64;
 let NUD_PERMANENT  = c.NUD_PERMANENT  || 128;
 let dumpFlag = c.NLM_F_DUMP || 768;
-let out = { available: true, neighbors: [], fdb: [] };
+let out = { available: true, neighbors: [], fdb: [], ap_wifi: [], wifi_seen: [] };
 
 try {
 	let neighs = rtnl.request(c.RTM_GETNEIGH, dumpFlag, { family: c.AF_INET }) || [];
@@ -67,6 +68,43 @@ try {
 			local: is_local
 		});
 	}
+} catch (e) {}
+
+// Wi-Fi devices on the access points, as the roaming service (usteer) shares them between the routers. From here
+// such a device is only "somewhere behind that cable", which looks the same as a wired one. Only the Gateway
+// speaks for its access points: an access point lists its own devices.
+try {
+	if (require("uci").cursor().get("flux", "mesh", "role") != "controller") die("not the Gateway");
+	let bus = require("ubus").connect();
+	let nodes = bus.call("usteer", "remote_info") || {};
+	let seen = bus.call("usteer", "get_clients") || {};
+	for (let mac, at in seen) {
+		for (let name, st in at) {
+			let node = nodes[name];
+			if (!node || !st.connected) continue;
+			push(out.ap_wifi, { mac: uc(mac), ap: split(name, "#")[0], freq: node.freq, signal: st.signal });
+		}
+	}
+
+	// For some seconds after a move the device is already behind the cable and the access point has not told yet
+	// (HW-167). So the Gateway remembers which devices it knows from Wi-Fi; the list is gone after a restart.
+	const FILE = "/var/run/flux-wifi-seen", KEEP = 256;
+	let known = [];
+	try { known = filter(json(readfile(FILE) || "[]"), (m) => type(m) == "string"); } catch (e) {}
+	let is_known = {}, fresh = false;
+	for (let m in known) is_known[m] = true;
+	let in_network = {};
+	for (let n in out.neighbors) in_network[n.mac] = true;
+	for (let m in keys(seen)) {
+		m = uc(m);
+		if (is_known[m] || !in_network[m]) continue; // the roaming service also hears phones of strangers
+		is_known[m] = fresh = true;
+		push(known, m);
+	}
+	if (fresh && writefile(FILE + ".new", sprintf("%J", slice(known, -KEEP)))) rename(FILE + ".new", FILE);
+	let told = {};
+	for (let w in out.ap_wifi) told[w.mac] = true;
+	for (let n in out.neighbors) if (is_known[n.mac] && !told[n.mac]) { push(out.wifi_seen, n.mac); told[n.mac] = true; }
 } catch (e) {}
 
 printf("%J\n", out);

@@ -9,12 +9,14 @@ import {
   NO_PREFIX,
   ONE_64,
   OTHER,
+  SITE,
   SITE_NAME,
   WIDE,
   askFrom6,
   connect6,
   inside,
   isp6Stop,
+  laptopWay,
   lanPrefix,
   myAddresses,
   openSite,
@@ -25,6 +27,7 @@ import { onLan, run } from './lib/laptop';
 import { proof } from './lib/proof';
 import { AP, GW, changedConfigs, configSnapshot, sh, trySh, uciChanges, waitFor } from './lib/router';
 import { openRoute, signIn } from './lib/ui';
+import { chooseTime, clock } from './lib/clock';
 
 test.skip(ON_AP, 'Gateway rows');
 const main = (page: Page) => page.locator('.main');
@@ -77,7 +80,7 @@ test('@mutate @ip6more IP6-01 A prefix from the provider reaches the devices', a
   const lan = status6('lan')['ipv6-prefix-assignment']!.find((p) => p.address === lanPrefix())!;
   expect(inside(WIDE, lan.address), lan.address).toBe(true);
   expect(sh(GW, 'ip -6 addr show dev br-lan scope global')).toContain(`inet6 ${lan.address}1/`);
-  await device6(head(lan.address));
+  await laptopWay(await device6(head(lan.address)));
   proof('IP6-01', 'with a prefix from the provider the LAN has a global /64 and announces it');
   const both = () => {
     const mine = current().filter((a) => inside(WIDE, a.address));
@@ -86,7 +89,7 @@ test('@mutate @ip6more IP6-01 A prefix from the provider reaches the devices', a
   expect(await waitFor(both, 90_000), JSON.stringify(myAddresses())).toBe(true);
   proof('IP6-01', 'a device gets a global address by itself and by DHCPv6');
   expect(run('dig', ['+short', `@${GW}`, SITE_NAME, 'A']), 'the site has no IPv4 address').toBe('');
-  expect(run('dig', ['+short', `@${GW}`, SITE_NAME, 'AAAA'])).toContain('2001:db8:dead::1');
+  expect(run('dig', ['+short', `@${GW}`, SITE_NAME, 'AAAA'])).toContain(SITE);
   expect(openSite()).toBe(true);
   proof('IP6-01', 'a device opens a page of an IPv6-only site');
 });
@@ -104,7 +107,8 @@ test('@mutate @ip6more IP6-02 Only a /64 from the provider', async () => {
   expect(status6('wan6')['ipv6-prefix']![0]!.mask, 'no more than a /64').toBe(64);
   expect(await waitFor(() => lanPrefix() !== '', 60_000)).toBe(true);
   const mine = await device6(head(lanPrefix()));
-  expect(await waitFor(() => openSite(mine), 30_000)).toBe(true);
+  await laptopWay(mine);
+  expect(openSite(mine)).toBe(true);
   proof('IP6-02', 'only a /64 from the provider: devices get addresses out of it');
 });
 test('@mutate @ip6more IP6-02 Only an address on the line: the page says why devices have none', async ({ page }) => {
@@ -128,6 +132,7 @@ test('@mutate @ip6more IP6-02 Relay on a line without a prefix', async ({ page }
   await main(page).getByRole('combobox', { name: 'Hand out IPv6 to devices' }).selectOption('relay');
   await apply(page);
   const mine = await device6('2001:db8:400:');
+  await laptopWay(mine);
   expect(await waitFor(() => openSite(mine), 60_000), 'and it is online with it').toBe(true);
   proof('IP6-02', "Relay on such a line: a device gets an address of the provider's network");
 });
@@ -136,6 +141,7 @@ test('@mutate @ip6more IP6-03 The firewall for IPv6: closed, pings, one port ope
   await connect6(WIDE);
   expect(await waitFor(() => lanPrefix() !== '', 60_000)).toBe(true);
   const mine = await device6(head(lanPrefix()));
+  await laptopWay(mine);
   const servers: Server[] = [];
   try {
     for (const p of [18544, 18545]) {
@@ -166,19 +172,16 @@ test('@mutate @ip6more IP6-03 The firewall for IPv6: closed, pings, one port ope
     proof('IP6-03', "the router's own pages and SSH are not reachable over IPv6 from outside");
 
     for (const at of [wan, lan, mine])
-      expect(
-        trySh(AP, `ping -6 -c 3 -W 3 -I 2001:db8:dead::1 ${at} >/dev/null 2>&1 && echo ok`, 20_000),
-        `ping ${at}`
-      ).toBe('ok');
+      expect(trySh(AP, `ping -6 -c 3 -W 3 -I ${SITE} ${at} >/dev/null 2>&1 && echo ok`, 20_000), `ping ${at}`).toBe(
+        'ok'
+      );
     // A hop too many: "time exceeded" has to come back from the Gateway and through it.
-    const hop = run('ping', ['-6', '-c', '2', '-W', '3', '-t', '2', '-I', mine, '2001:db8:dead::1']);
+    const hop = run('ping', ['-6', '-c', '2', '-W', '3', '-t', '2', '-I', mine, SITE]);
     expect(hop, 'two hops are enough for the site').toMatch(/bytes from/);
-    expect(run('sh', ['-c', `ping -6 -c 2 -W 3 -t 1 -I ${mine} 2001:db8:dead::1; true`])).toMatch(
-      /time exceeded|hop limit/i
-    );
+    expect(run('sh', ['-c', `ping -6 -c 2 -W 3 -t 1 -I ${mine} ${SITE}; true`])).toMatch(/time exceeded|hop limit/i);
     // A large packet: the Gateway must say "too big" on a line with a smaller size.
     sh(GW, 'echo 1280 > /proc/sys/net/ipv6/conf/hilwan/mtu');
-    expect(run('sh', ['-c', `ping -6 -M do -s 1400 -c 3 -W 3 -I ${mine} 2001:db8:dead::1 2>&1; true`])).toMatch(
+    expect(run('sh', ['-c', `ping -6 -M do -s 1400 -c 3 -W 3 -I ${mine} ${SITE} 2>&1; true`])).toMatch(
       /too big|message too long|mtu[= ]*1280/i
     );
     proof('IP6-03', 'ping and the ICMPv6 types IPv6 needs are answered');
@@ -204,7 +207,7 @@ test('@mutate @ip6more IP6-04 The provider gives a new prefix', async () => {
   await connect6(WIDE);
   expect(await waitFor(() => lanPrefix() !== '', 60_000)).toBe(true);
   const old = head(lanPrefix());
-  await device6(old);
+  await laptopWay(await device6(old));
   expect(openSite()).toBe(true);
   await connect6(OTHER);
   const t0 = Date.now();
@@ -212,6 +215,7 @@ test('@mutate @ip6more IP6-04 The provider gives a new prefix', async () => {
   const outdated = () => myAddresses().filter((a) => a.address.startsWith(`${old}:`));
   expect(await waitFor(() => outdated().every((a) => a.old), 60_000), JSON.stringify(myAddresses())).toBe(true);
   proof('IP6-04', 'new prefix: the old one is announced with preferred time 0');
+  await laptopWay(await device6(head(lanPrefix())));
   expect(
     await waitFor(() => inside(OTHER, sourceNow()) && openSite(), Math.max(1000, 60_000 - (Date.now() - t0)), 1000)
   ).toBe(true);
@@ -235,6 +239,7 @@ test('@mutate @ip6more IP6-06 Pause, Block and a schedule stop IPv6 too', async 
   await connect6(WIDE);
   expect(await waitFor(() => lanPrefix() !== '', 60_000)).toBe(true);
   const mine = await device6(head(lanPrefix()));
+  await laptopWay(mine);
   const me = onLan();
   const reach = async (want: boolean, why: string) =>
     expect(await waitFor(() => openSite(mine) === want, 30_000, 1500), why).toBe(true);
@@ -274,10 +279,10 @@ test('@mutate @ip6more IP6-06 Pause, Block and a schedule stop IPv6 too', async 
     const b = main(page).getByRole('button', { name: d, exact: true });
     if ((await b.getAttribute('aria-pressed')) !== 'true') await b.click();
   }
-  const clock = (plus: number) => sh(GW, `date -d @$(( $(date +%s) + ${plus} )) +%H:%M`);
-  const hours = main(page).getByRole('textbox', { name: 'Blocked hours' });
-  await hours.nth(0).fill(clock(-600));
-  await hours.nth(1).fill(clock(3600));
+  const hhmm = (plus: number) => sh(GW, `date -d @$(( $(date +%s) + ${plus} )) +%H:%M`);
+  const hours = [clock(main(page), 'Blocked from'), clock(main(page), 'Blocked until')] as const;
+  await chooseTime(hours[0], hhmm(-600));
+  await chooseTime(hours[1], hhmm(3600));
   await press('Save schedule');
   await reach(false, 'inside the blocked hours');
   anyFamily('schedule');

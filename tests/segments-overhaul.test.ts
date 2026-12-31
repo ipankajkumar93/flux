@@ -272,3 +272,15 @@ test('port picker knows which wired devices sit behind each port (to warn before
   assert.doesNotMatch(w, /port your browser uses is locked/, 'no false safety claim');
   assert.match(w, /These devices will lose the Main LAN/);
 });
+
+test('HW-119: a DNS server or lease time that dnsmasq cannot read is refused in the segment wizard', () => {
+  const ctx = {
+    uci: baseUci(), vlanRows: [], radios: [], hasSwitchVlan: true, mgmtVlanId: 1, mgmtIfaceName: 'lan',
+    mgmtUntaggedPorts: ['lan1'], isEdit: false, existingSegments: [], bridgeDevice: 'br-lan'
+  };
+  const errors = (over: Parameters<typeof seg>[0]) => validateSegment(seg({ dhcpEnabled: true, ...over }), ctx).errors.join();
+  for (const dhcpDns of ['dns.example', '1.1.1.1, 1.2.3', 'fd00::53']) assert.match(errors({ dhcpDns }), /DHCP DNS .* is not an IPv4 address/, dhcpDns);
+  assert.match(errors({ dhcpLeasetime: 'soon' }), /DHCP lease duration/);
+  assert.equal(errors({ dhcpDns: '1.1.1.1,9.9.9.9', dhcpLeasetime: '7d' }), '');
+  assert.equal(errors({ dhcpEnabled: false, dhcpDns: 'x', dhcpLeasetime: 'soon' }), '', 'not written while DHCP is off');
+});

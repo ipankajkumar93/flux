@@ -174,7 +174,11 @@ test(`@mutate @w8 ${rowId('W8')} IoT Wi-Fi: create Local-only + Keep, R2 joins a
   const diff = changedConfigs(before, after).filter((c) => CFGS.includes(c));
   for (const c of diff) console.log(`W8 ${c} differs:\n--- before\n${before[c]}\n--- after\n${after[c]}`);
   expect(diff, 'network/dhcp/firewall/wireless byte-exact').toEqual([]);
-  expect(sh(DUT, 'ip link show br-iot >/dev/null 2>&1 && echo present || echo gone')).toBe('gone');
+  // netifd takes the bridge down after the reload, a moment after the settings.
+  expect(
+    await waitFor(() => sh(DUT, 'ip link show br-iot >/dev/null 2>&1 && echo present || echo gone') === 'gone', 60_000),
+    'the bridge is gone'
+  ).toBe(true);
   await expect(main(page)).toContainText(/No IoT Wi-Fi network yet/, { timeout: 30_000 });
   proof(rowId('W8'), 'deleted: settings as before, the bridge is gone');
 });

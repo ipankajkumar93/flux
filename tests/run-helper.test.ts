@@ -39,6 +39,7 @@ test('the forms Flux uses run with their arguments unchanged', () => {
     ['apk', 'add', '--simulate', '--upgrade', 'pbr'],
     ['ping', '-c', '3', '-w', '5', '1.1.1.1'],
     ['ping', '-c', '4', '-w', '6', 'fe80::1%br-lan'],
+    ['ping', '-c', '4', '-W', '2', '-w', '6', '1.1.1.1'],
     ['nslookup', 'one.one.one.one'],
     ['etherwake', '-i', 'br-lan.10', 'AA:BB:CC:00:00:01'],
     ['ether-wake', '-i', 'br-lan', 'aa:bb:cc:00:00:01'],
@@ -67,6 +68,9 @@ test('everything else is refused and no tool starts', () => {
     ['apk', 'del', 'dnsmasq', 'dropbear'],
     ['apk', 'fix', 'x'],
     ['ping', '-c', '3', '-w', '5', '-f'],
+    ['ping', '-c', '4', '-W', '2', '-w', '6', '-f'],
+    ['ping', '-c', '4', '-W', '2', '-w', '999', '1.1.1.1'],
+    ['ping', '-c', '4', '-W', '2', '1.1.1.1'],
     ['ping', '-c', '3', '-w', '5', '1.1.1.1', '-f'],
     ['ping', '-c 3', '-w', '5', '1.1.1.1'],
     ['ping', '-c', '9999', '-w', '5', '1.1.1.1'],
@@ -94,6 +98,9 @@ test('everything else is refused and no tool starts', () => {
   }
   const missing = run('traceroute', '-m', '15', '-w', '2', 'openwrt.org');
   assert.equal(missing.code, 127, 'a tool that is not installed is reported as such');
+  const missingFast = run('traceroute', '-m', '15', '-q', '1', '-w', '1', 'openwrt.org');
+  assert.equal(missingFast.code, 127, 'fast traceroute form is permitted');
+  assert.equal(run('traceroute', '-m', '15', '-q', '99', '-w', '1', 'openwrt.org').code, 64, 'arbitrary -q refused');
 });
 
 test('only commands with a free argument go through the helper; updating Flux itself does not', () => {

@@ -16,12 +16,13 @@ import { httpsRedirectProblem } from './system';
 import { isIpv4, prefixToMask } from './validate';
 import { FT_KEY_LOCAL, fastRoamingOptions } from './wireless';
 import { ROAM_RULES, roamingHealthIssues, usteerSectionName, type RoamRuleId } from './roamingHealth';
-import { DEFAULT_MOBILITY_DOMAIN } from './apMode';
+import { stageRoamCodes } from './roamCode';
 import {
   BoardInfo,
   InterfaceDump,
   MeshInfo,
   MeshNodes,
+  MonitorDhcpServers,
   MeshStatus,
   RcList,
   SystemInfo,
@@ -150,6 +151,8 @@ export interface RouterRawSnapshot {
   /** `uci get usteer` and the peers in `usteer remote_hosts` (null = not readable), for Roaming health. */
   usteer?: Record<string, UciSection>;
   usteerPeers?: string[] | null;
+  /** Other DHCP servers that answered on this router's own networks (Gateway only). */
+  otherDhcp?: { network: string; ip: string }[];
   /** flux.mesh info `wnm`: this router's wpad has 802.11v. */
   wnm?: boolean;
 }
@@ -262,6 +265,21 @@ export function auditRouterSnapshot(
   const uhttpd = snap.uhttpd ?? {};
   const sqm = snap.sqm ?? {};
   const flux = snap.flux ?? {};
+
+  // LAN-06: a second server gives devices a wrong gateway and DNS, or the same address twice.
+  for (const { network, ip } of snap.otherDhcp ?? []) {
+    add({
+      ruleId: 'second-dhcp-server',
+      severity: 'warning',
+      category: 'misconfig',
+      title: tr('audit.secondDhcp', 'Another DHCP server on "{network}": {ip}', { network, ip }),
+      description: tr(
+        'audit.secondDhcpDesc',
+        'Devices may take their address, internet route and DNS from it instead of from this router, and then lose the connection or get past your filters. If it is your own second router or access point, turn off DHCP there. If you do not know it, look for this address under Devices and disconnect it.'
+      ),
+      fixable: false
+    }, `${network}-${ip}`);
+  }
 
   // 1. Services open to internet (WAN zone input ACCEPT or unrestricted TCP/UDP/all admin port rule)
   const SAFE_WAN_PROTOS = new Set(['icmp', 'icmpv6', 'ipv6-icmp', 'igmp', 'esp', 'ah']);
@@ -387,6 +405,23 @@ export function auditRouterSnapshot(
       }, id);
     }
 
+    // HW-102: isolate only separates clients on the same band; non-main networks also need bridge_isolate.
+    if (toArr(s.network).length > 0 && !isLan && truthy(s.isolate) && !truthy(s.bridge_isolate)) {
+      add({
+        ruleId: 'missing-bridge-isolate',
+        severity: 'warning',
+        category: 'security',
+        title: tr('audit.missingBridgeIsolate', 'Cross-band isolation missing on "{ssid}"', { ssid }),
+        description: tr(
+          'audit.missingBridgeIsolateDesc',
+          'Client isolation is on, but devices on different Wi-Fi bands (e.g. 2.4 GHz and 5 GHz) can still reach each other across the bridge. Turn on bridge isolation to separate them.'
+        ),
+        fixable: snap.role !== 'adopt',
+        fixLabel: snap.role === 'adopt' ? 'Fix on Gateway & Sync' : tr('audit.fixBridgeIsolate', 'Enable bridge isolation'),
+        meta: { section: id, ssid }
+      }, id);
+    }
+
     if (snap.role === 'gateway' && ctx.hasAdoptedBeacons && isLan && !isGuestOpen && String(s.ieee80211r ?? '') !== '1') { // unset = off (C-54)
       add({
         ruleId: 'fast-roaming-off',
@@ -435,7 +470,7 @@ export function auditRouterSnapshot(
   const fwDefEntry = Object.entries(fw).find(([, s]) => s?.['.type'] === 'defaults');
   if (fwDefEntry && truthy(fwDefEntry[1].flow_offloading)) {
     const sqmActive = Object.values(sqm).some((q) => q?.['.type'] === 'queue' && truthy(q.enabled));
-    const bwActive = Object.values(flux).some((x) => x?.['.type'] === 'limit' && x.enabled !== '0');
+    const bwActive = Object.values(flux).some((x) => x?.['.type'] === 'bw_limit' && x.enabled !== '0');
     if (sqmActive || bwActive) {
       add({
         ruleId: 'offload-bypasses-sqm',
@@ -798,11 +833,14 @@ async function fetchRouterRawSnapshot(
     { object: 'uci', method: 'get', params: { config: 'usteer' } },
     { object: 'usteer', method: 'remote_hosts' }
   ];
-  const [batch, timeSt, noPassword] = await Promise.all([
+  const [batch, timeSt, noPassword, dhcpAsk] = await Promise.all([
     client.callBatch(reqs, TIMEOUT_MS.nodeBatch),
     readRouterTimeState((obj, meth, p, o) => client.call(obj, meth, p, o)).catch(() => null),
-    hasNoRootPassword(client)
+    hasNoRootPassword(client),
+    // An access point is not meant to hand out addresses. A refusal (read-only sign-in, older helper) = not known.
+    role === 'gateway' ? client.callBatch([{ object: 'flux.monitor', method: 'dhcp_servers' }], TIMEOUT_MS.dhcpAsk) : []
   ]);
+  const otherDhcp = batchReply(dhcpAsk[0], MonitorDhcpServers, 'flux.monitor.dhcp_servers')?.servers;
   // A failed or malformed entry reads as "no data" ({} / null), as before.
   const vals = (i: number) => batchReply(batch[i], UciConfigReply, 'uci.get')?.values ?? {};
   const ifaceList = batchReply(batch[9], InterfaceDump, 'network.interface.dump')?.interface ?? [];
@@ -852,6 +890,7 @@ async function fetchRouterRawSnapshot(
     usteer: vals(12),
     usteerPeers,
     ...(typeof meshInfo?.wnm === 'boolean' ? { wnm: meshInfo.wnm } : {}),
+    ...(otherDhcp ? { otherDhcp } : {}),
     timeDriftSec: timeSt?.driftSec,
     routerEpochSec: timeSt?.routerEpochSec,
     buildDateSec: timeSt?.buildDateSec
@@ -1188,6 +1227,7 @@ export async function applyAuditFixes(
             const enc = chosen || 'sae-mixed';
             const roam = fastRoamingOptions(enc, true);
             await client.uciSet('wireless', sec, { encryption: enc, ...roam });
+            await stageRoamCodes(client);
             if (isGw) gatewayWifiTouched = true;
             routerUciCount++;
             break;
@@ -1204,9 +1244,14 @@ export async function applyAuditFixes(
             await client.uciSet('wireless', sec, { wps_pushbutton: '0' });
             routerUciCount++;
             break;
+          case 'missing-bridge-isolate':
+            await client.uciSet('wireless', sec, { bridge_isolate: '1' });
+            routerUciCount++;
+            break;
           case 'fast-roaming-off':
-            await client.uciSet('wireless', sec, { ieee80211r: '1', mobility_domain: '4f57', ft_over_ds: '0' });
+            await client.uciSet('wireless', sec, { ieee80211r: '1', ft_over_ds: '0' });
             await client.uciDelete('wireless', sec, FT_KEY_LOCAL).catch(() => {}); // OpenWrt's per-security default (U-FT-KEYHOLDER)
+            await stageRoamCodes(client);
             if (isGw) gatewayWifiTouched = true;
             routerUciCount++;
             break;
@@ -1285,7 +1330,7 @@ export async function applyAuditFixes(
             routerUciCount++;
             break;
           case 'roam-mobility-domain':
-            await client.uciSet('wireless', sec, { mobility_domain: DEFAULT_MOBILITY_DOMAIN });
+            await client.uciDelete('wireless', sec, 'mobility_domain');
             if (isGw) gatewayWifiTouched = true;
             routerUciCount++;
             break;

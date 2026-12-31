@@ -63,9 +63,13 @@ test.afterAll(() => {
   if (ON_AP) expect(sh(DUT, 'cat /etc/apk/world'), 'R2 /etc/apk/world byte-exact').toBe(world0);
 });
 
+/** The box of one router: "Select … for update" in the table, its name and address on a phone. */
+const ROUTER_BOX = /^Select .+ for update$| ?\d+\.\d+\.\d+\.\d+$/;
+
 async function addonNames(page: Page): Promise<string[]> {
   const panel = main(page).locator('.pu-panel');
-  await panel.getByRole('button', { name: 'Check for updates' }).click();
+  // A check that runs already (after the sign-in to an access point) shows "Checking…" until it ends.
+  await panel.getByRole('button', { name: 'Check for updates' }).click({ timeout: 180_000 });
   await expect(panel.getByRole('button', { name: 'Check for updates' })).toBeEnabled({ timeout: 180_000 });
   // textContent: the Firmware parts list sits in a closed <details>, where innerText reads "".
   return (await panel.locator('.pu-list .pu-name').allTextContents()).map((s) => s.trim()).sort();
@@ -101,11 +105,9 @@ test(`@sw @sw1 ${rowId('SW1-SW3')} Software checks: add-on updates = apk list -u
   );
   if (missing1.includes('flux'))
     await expect(
-      main(page)
-        .getByRole('checkbox', { name: /^Select .+ for update$/ })
-        .first(),
+      main(page).getByRole('checkbox', { name: ROUTER_BOX }).first(),
       'the newer Flux is offered in its own table'
-    ).toBeVisible();
+    ).toBeVisible({ timeout: 60_000 });
   expect(
     missing1.every((n) =>
       /^(flux(-full|-mesh)?$|kernel|kmod-|base-files|libc|apk-|busybox|procd|ubus|netifd|fw4|mtd|uboot|opkg|firewall4|wpad|hostapd|mt76|mt79|jsonfilter|libubox|libuci|uci|ucode|rpcd|uhttpd|dnsmasq|odhcp|ppp|urandom|fstools|logd|libjson|libnl|libblobmsg)/.test(
@@ -157,7 +159,7 @@ test(`@sw @sw1 ${rowId('SW1-SW3')} Software checks: add-on updates = apk list -u
   // SW3: selection only.
   const state0 = [GW, AP].map((ip) => ({ ip, conf: configSnapshot(ip), world: sh(ip, 'cat /etc/apk/world') }));
   const all = main(page).getByRole('checkbox', { name: /^(Check|Uncheck) all pending routers$/ });
-  const rows = main(page).getByRole('checkbox', { name: /^Select .+ for update$/ });
+  const rows = main(page).getByRole('checkbox', { name: ROUTER_BOX });
   const n = await rows.count();
   if (ON_AP) {
     // R2 manages only itself: no fleet table, nothing to pick.
@@ -170,7 +172,13 @@ test(`@sw @sw1 ${rowId('SW1-SW3')} Software checks: add-on updates = apk list -u
     for (let i = 0; i < n; i++)
       if (await rows.nth(i).isEnabled()) enabled.push((await rows.nth(i).getAttribute('aria-label')) ?? '');
     console.log(`SW3 rows=${n} with a newer Flux: ${enabled.join(', ') || 'none'}`);
-    if (enabled.length) {
+    if (enabled.length && (page.viewportSize()?.width ?? 0) < 700) {
+      // On a phone the rows are cards and a button takes the place of the box in the table header.
+      await main(page).getByRole('button', { name: 'Check all', exact: true }).click();
+      for (let i = 0; i < n; i++) if (await rows.nth(i).isEnabled()) await expect(rows.nth(i)).toBeChecked();
+      await main(page).getByRole('button', { name: 'Uncheck all', exact: true }).click();
+      for (let i = 0; i < n; i++) await expect(rows.nth(i)).not.toBeChecked();
+    } else if (enabled.length) {
       await all.check();
       for (let i = 0; i < n; i++) if (await rows.nth(i).isEnabled()) await expect(rows.nth(i)).toBeChecked();
       await all.uncheck();
@@ -223,6 +231,13 @@ test(`@mutate @sw @sw4 ${rowId('SW4')} Install iperf3 → apk has it; Remove →
   page.on('requestfinished', (r) => void (isCheck(r.postData()) && checks.open--));
   page.on('requestfailed', (r) => void (isCheck(r.postData()) && checks.open--));
   await page.reload();
+  // The page checks by itself only when the last check is old: if it does not, the button starts the same check.
+  if (!(await waitFor(() => checks.sent > 0, 8000)))
+    await main(page)
+      .locator('.panel:not(.pu-panel)')
+      .getByRole('button', { name: 'Check for updates' })
+      .first()
+      .click({ timeout: 60_000 });
   await expect.poll(() => checks.sent, { timeout: 60_000 }).toBeGreaterThan(0);
   // HW-32: pressed right away, while the page's own update check may still hold the apk lock.
   await main(page).getByRole('button', { name: 'Install iperf3', exact: true }).click();
@@ -289,8 +304,10 @@ test('@sw @sw5 SW5 Fleet table "Sign in" on an up-to-date Adopted AP signs it in
   const apName = sh(AP, 'uci -q get system.@system[0].hostname').trim();
   await expect(main(page).locator('.ap-note')).toContainText(apName);
   proof('SW5', 'the notice names the access point that is not signed in');
-  const sessions = () => Number(sh(AP, `ubus call session list | grep -c '"username": "root"'; true`).split('\n')[0]);
-  const had = sessions();
+  // Old sessions end while this runs, so a new one is found by its id, not by the number of them.
+  const sessions = () =>
+    sh(AP, `ubus call session list | sed -n 's/.*"ubus_rpc_session": "\\([0-9a-f]*\\)".*/\\1/p'`).split('\n');
+  const had = new Set(sessions());
   const flux0 = [GW, AP].map((ip) => sh(ip, 'apk list -I 2>/dev/null | md5sum'));
   const started: string[] = [];
   page.on('request', (r) => {
@@ -307,7 +324,7 @@ test('@sw @sw5 SW5 Fleet table "Sign in" on an up-to-date Adopted AP signs it in
   );
   expect(logins, 'R2 really signed in (a login on R2 itself)').toContain(AP);
   await expect(btn, 'R2 signed in: no Sign in left').toHaveCount(0, { timeout: 60_000 });
-  expect(sessions(), 'one more session on R2').toBeGreaterThan(had);
+  expect(sessions().filter((id) => !had.has(id)).length, 'a new session on R2').toBeGreaterThan(0);
   proof('SW5', 'after signing in a session exists on the access point and the notice is gone');
   await expect(page.getByRole('dialog'), 'nothing queued for update').toHaveCount(0);
   await page.waitForTimeout(10_000);
@@ -359,7 +376,12 @@ test(`@mutate @sw @sw6 ${rowId('SW6')} Refresh feed, Search feed = apk search, I
   await expect(page.locator('.toast').filter({ hasText: 'Package list refreshed' }).first()).toBeVisible({
     timeout: 60_000
   });
-  const failed = sh(DUT, 'apk update 2>&1 | grep -cE "^(WARNING|ERROR)"; true').split('\n')[0];
+  // Not while the page's own check holds the package lock.
+  const failed = sh(
+    DUT,
+    'for i in $(seq 30); do apk update >/tmp/hil.apk 2>&1; grep -q "lock database" /tmp/hil.apk || break; sleep 2; done; grep -cE "^(WARNING|ERROR)" /tmp/hil.apk; rm -f /tmp/hil.apk; true',
+    120_000
+  ).split('\n')[0];
   expect(failed, 'every feed answers').toBe('0');
   // One feed that does not answer: no success is reported.
   sh(DUT, 'printf "https://downloads.openwrt.org/hil-no-such-feed/packages.adb\\n" > /etc/apk/repositories.d/hil.list');

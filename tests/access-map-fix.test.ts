@@ -140,7 +140,7 @@ test('block-zone and isolation are idempotent; a disabled identical rule is re-e
   const router = createMockRouter({
     uci: {
       firewall: { old: { '.type': 'rule', name: 'mine', src: 'guest', dest: 'lan', target: 'REJECT', enabled: '0' } },
-      wireless: { w: { '.type': 'wifi-iface', mode: 'ap', ssid: 'G', isolate: '1' } }
+      wireless: { w: { '.type': 'wifi-iface', mode: 'ap', ssid: 'G', isolate: '1', bridge_isolate: '1' } }
     }
   });
   setVerifiedConfirmTiming({ settleMs: 0, intervalMs: 0, requiredOk: 1 });

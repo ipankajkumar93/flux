@@ -84,7 +84,7 @@ define Package/flux-mesh
   # curl: signs in to access points only over the HTTPS key they proved (uclient-fetch cannot check a key).
   # ubus/uci/uloop: the wireless backhaul service. It also uses ucode-mod-nl80211, which every router with
   # Wi-Fi has through wifi-scripts; without Wi-Fi it never runs, so it is not pulled in here.
-  DEPENDS:=+flux +usteer +umdns +ucode +ucode-mod-fs +ucode-mod-digest +ucode-mod-ubus +ucode-mod-uci +ucode-mod-uloop +curl
+  DEPENDS:=+flux +usteer +umdns +ucode +ucode-mod-fs +ucode-mod-digest +ucode-mod-nl80211 +ucode-mod-rtnl +ucode-mod-socket +ucode-mod-ubus +ucode-mod-uci +ucode-mod-uloop +curl
   PKGARCH:=all
 endef
 
@@ -115,6 +115,7 @@ define Package/flux/install
 	$(INSTALL_DIR) $(1)/etc/hotplug.d/dhcp
 	$(INSTALL_BIN) ./files/etc/hotplug.d/dhcp/99-flux-newdev $(1)/etc/hotplug.d/dhcp/99-flux-newdev
 	$(INSTALL_DIR) $(1)/etc/hotplug.d/iface
+	$(INSTALL_BIN) ./files/etc/hotplug.d/iface/96-flux-ap-roaming $(1)/etc/hotplug.d/iface/96-flux-ap-roaming
 	$(INSTALL_BIN) ./files/etc/hotplug.d/iface/97-flux-uplink $(1)/etc/hotplug.d/iface/97-flux-uplink
 	$(INSTALL_BIN) ./files/etc/hotplug.d/iface/99-flux-wan $(1)/etc/hotplug.d/iface/99-flux-wan
 	$(INSTALL_DIR) $(1)/etc/uci-defaults
@@ -130,6 +131,7 @@ define Package/flux/install
 	$(INSTALL_BIN) ./files/usr/libexec/flux/notify $(1)/usr/libexec/flux/notify
 	$(INSTALL_BIN) ./files/usr/libexec/flux/usage-save $(1)/usr/libexec/flux/usage-save
 	$(INSTALL_BIN) ./files/usr/libexec/flux/run $(1)/usr/libexec/flux/run
+	$(INSTALL_BIN) ./files/usr/libexec/flux/dhcp-ask $(1)/usr/libexec/flux/dhcp-ask
 	$(INSTALL_BIN) ./files/usr/libexec/flux/auto-channel.uc $(1)/usr/libexec/flux/auto-channel.uc
 	$(INSTALL_BIN) ./files/usr/libexec/flux/net-led.uc $(1)/usr/libexec/flux/net-led.uc
 	$(INSTALL_DIR) $(1)/etc/init.d
@@ -215,6 +217,16 @@ if [ -z "$${IPKG_INSTROOT}" ] && [ ! -e /usr/libexec/rpcd/flux.mesh ]; then
 	rm -f /etc/umdns/flux.json /tmp/flux-mesh-flush 2>/dev/null || true
 	rm -rf /etc/flux/pre-adopt /etc/flux/restore-guard /etc/flux/restore-failed 2>/dev/null || true
 	rm -f /etc/flux/mesh-keys.json /etc/flux/mesh-key /etc/flux/mesh-removed.json /etc/flux/mesh-peers.json /tmp/flux-mesh-removed.json /tmp/flux-mesh-peers.json 2>/dev/null || true
+	# The Gateway's Guest and IoT Wi-Fi goes: without its filter these networks could reach this router.
+	if uci -q show network | grep -q '^network\.flux_net_'; then
+		for c in wireless network; do
+			for s in $$(uci -q show $$c | sed -n "s/^$$c\.\(flux_net_[A-Za-z0-9_]*\)=.*/\1/p"); do uci -q delete $$c.$$s; done
+			uci -q commit $$c
+		done
+		nft delete table inet flux_ap_nets 2>/dev/null; nft delete table netdev flux_ap_nets 2>/dev/null
+		rm -f /var/run/flux-ap-nets.*
+		ubus call network reload 2>/dev/null; wifi reload 2>/dev/null
+	fi
 	# wireless.flux_bh_* stays, like the synced Wi-Fi: it is plain WDS, and an access point without a
 	# cable would be cut off the moment it is removed.
 	uci -q delete flux.mesh 2>/dev/null || true
@@ -241,8 +253,14 @@ define Package/flux-mesh/install
 	$(INSTALL_BIN) ./files-mesh/etc/init.d/flux-backhaul $(1)/etc/init.d/flux-backhaul
 	# Roaming service: gives usteer the names of Wi-Fi networks that started late.
 	$(INSTALL_BIN) ./files-mesh/usr/libexec/flux/roam-names.uc $(1)/usr/libexec/flux/roam-names.uc
+	$(INSTALL_BIN) ./files-mesh/usr/libexec/flux/roam-leftover.uc $(1)/usr/libexec/flux/roam-leftover.uc
 	$(INSTALL_BIN) ./files-mesh/usr/libexec/flux/mesh-pair.uc $(1)/usr/libexec/flux/mesh-pair.uc
 	$(INSTALL_BIN) ./files-mesh/etc/init.d/flux-roam $(1)/etc/init.d/flux-roam
+	# The Gateway's Guest and IoT Wi-Fi on an Adopted AP: does nothing until the settings have flux_net_*.
+	$(INSTALL_BIN) ./files-mesh/usr/libexec/flux/ap-nets.uc $(1)/usr/libexec/flux/ap-nets.uc
+	$(INSTALL_BIN) ./files-mesh/usr/libexec/flux/ap-nets-ask $(1)/usr/libexec/flux/ap-nets-ask
+	$(INSTALL_BIN) ./files-mesh/etc/init.d/flux-ap-nets $(1)/etc/init.d/flux-ap-nets
+	$(INSTALL_BIN) ./files-mesh/etc/hotplug.d/iface/97-flux-ap-nets $(1)/etc/hotplug.d/iface/97-flux-ap-nets
 	# Login-free `flux.mesh identity` only (live leave/re-join detection by the Gateway).
 	$(INSTALL_DIR) $(1)/usr/share/rpcd/acl.d
 	$(INSTALL_DATA) ./files-mesh/usr/share/rpcd/acl.d/flux-mesh-public.json $(1)/usr/share/rpcd/acl.d/flux-mesh-public.json

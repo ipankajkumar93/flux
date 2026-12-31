@@ -229,9 +229,7 @@ a.btn{text-decoration:none}
 :root[data-theme="dark"] .btn.warn:hover:not(:disabled){background:#c26a0c;border-color:#f59e0b;color:#fffbeb;box-shadow:0 0 16px 0 rgba(245,158,11,.28)}
 input[type=checkbox],input[type=radio]{width:18px;height:18px;flex:0 0 auto;accent-color:var(--accent);cursor:pointer;margin:0}
 input[type=checkbox]:disabled,input[type=radio]:disabled{cursor:not-allowed;opacity:.55}
-input[type=text],input[type=password],input[type=number],input[type=time],input[type=search],input[type=email],input[type=url],select,textarea{background-color:var(--panel);border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:10px 12px;font-size:14px;font-family:inherit;max-width:100%;min-width:0;transition:border-color .15s,box-shadow .15s,background-color .15s}
-/* Room for "10:30 PM" and the browser's own clock button: Firefox gives them no gap and covers the text in a narrower field. */
-input[type=time],.ctl input[type=time]{min-width:150px}
+input[type=text],input[type=password],input[type=number],input[type=search],input[type=email],input[type=url],select,textarea{background-color:var(--panel);border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:10px 12px;font-size:14px;font-family:inherit;max-width:100%;min-width:0;transition:border-color .15s,box-shadow .15s,background-color .15s}
 /* "to" and the second of two times: they move to the next line together. */
 .time-to{display:inline-flex;align-items:center;gap:10px}
 select{
@@ -1073,7 +1071,7 @@ label:has(> input[type=checkbox]):not(.toggle),label:has(> input[type=radio]){mi
   .seg button{min-height:44px}
   .day{height:44px}
   .adv summary{min-height:44px}
-  input[type=text],input[type=password],input[type=number],input[type=time],input[type=search],input[type=email],input[type=url],select{min-height:44px}
+  input[type=text],input[type=password],input[type=number],input[type=search],input[type=email],input[type=url],select{min-height:44px}
   .toggle{height:44px}
   .toggle .track{inset:9px 0}
   .toggle .knob{top:12px}

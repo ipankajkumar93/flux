@@ -3,14 +3,22 @@
   // Flow offloading, SYN-flood protection and invalid-packet dropping.
   import type { FwDefaults } from '../../lib/firewall';
   import { session } from '../../lib/stores';
+  import { hardwareNotUsed, offloadConflicts, type OffloadFacts } from '../../lib/offload';
   import Help from '../Help.svelte';
+  import Notice from '../Notice.svelte';
 
   interface Props {
     defaults: FwDefaults;
+    /** The switches as they are saved. */
+    saved: FwDefaults;
+    /** What else is on; null until it is read. */
+    facts: OffloadFacts | null;
     busy: boolean;
     onApply: () => void;
   }
-  let { defaults = $bindable(), busy, onApply }: Props = $props();
+  let { defaults = $bindable(), saved, facts, busy, onApply }: Props = $props();
+
+  const conflicts = $derived(offloadConflicts(defaults, facts));
 </script>
 
 <div class="panel">
@@ -43,6 +51,18 @@
           </label>
         </div>
       </div>
+    {/if}
+    {#if conflicts.length}
+      <Notice class="u-mt-12">
+        <b>{tr('fwHardening.offloadTakes', 'Flow offloading affects what is on:')}</b>
+        {#each conflicts as c (c)}<div>{c}</div>{/each}
+      </Notice>
+    {/if}
+    {#if defaults.hwOffload && hardwareNotUsed(saved, facts)}
+      <Notice tone="info" class="u-mt-12">
+        <b>{tr('fwHardening.hardwareNotUsed', 'The hardware is not used.')}</b>
+        {tr('fwHardening.hardwareNotUsedWhy', 'This router, or one of its connections, does not support it. The router offloads in software only.')}
+      </Notice>
     {/if}
     <div class="form-row">
       <div class="lbl">

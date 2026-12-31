@@ -179,6 +179,10 @@ test(`@mutate @vpn ${rowId('VPN0-VPN2')} WireGuard server: not installed → ins
     await waitFor(() => /[1-9] packets received/.test(trySh(GW, 'ping -c 2 -W 3 1.1.1.1', 20_000) ?? ''), 90_000, 5000),
     'uplink back'
   ).toBe(true);
+  // HW-143: once, netifd came back without `dhcp`.
+  const loaded = sh(GW, 'ubus call network get_proto_handlers');
+  for (const p of ['dhcp', 'dhcpv6', 'pppoe', 'static']) expect(loaded, `${p} is loaded`).toContain(`"${p}": {`);
+  proof('VPN1', 'after the restart every connection type is loaded again and the internet is back');
   expect(
     await waitFor(() => (trySh(GW, 'cat /sys/class/net/phy1-ap0/carrier') ?? '').trim() === '1', 90_000, 5000),
     '5 GHz AP back on the air'

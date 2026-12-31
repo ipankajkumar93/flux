@@ -252,9 +252,32 @@ test('@mutate @limitslan DNS-02 A real site as local name, an alias to nothing: 
     true
   );
   await page.waitForTimeout(3000);
-  expect(ask('hil-nowhere.lan')).toMatch(/NXDOMAIN|can't find|No answer/i);
+  // BusyBox names the alias and its target, and no address.
+  expect(ask('hil-nowhere.lan')).toContain('canonical name = hil-missing.lan');
+  expect(ask('hil-nowhere.lan').split('hil-nowhere.lan').slice(1).join(''), 'no address').not.toMatch(/Address/);
   expect(ask('openwrt.org')).toMatch(/Address[^\n]*: ?\d+\./);
   proof('DNS-02', 'an alias to a name that does not exist gives no answer and stops nothing');
+  // The form empties itself when the alias is confirmed.
+  await expect(box(page, 'Alias name')).toHaveValue('', { timeout: 60_000 });
+  // Each of these stops dnsmasq when it is written: DNS and DHCP of the home are gone (HW-135).
+  const start = before;
+  before = configSnapshot(GW);
+  try {
+    await expectRefused(
+      page,
+      before,
+      ['hil-missing.lan>hil-nowhere.lan', 'hil-nowhere.lan>other.lan', 'HIL-NOWHERE.lan>other.lan'],
+      async (v) => {
+        const [alias, target] = v.split('>') as [string, string];
+        await addAlias(page, alias, target);
+      },
+      undefined,
+      /point back to itself|already exists/
+    );
+  } finally {
+    before = start;
+  }
+  proof('DNS-02', 'an alias that exists already, and a loop over two aliases, are refused with the reason');
   expect(dnsmasqUp()).toBe('up');
   expect(uciGet(GW, 'dhcp.lan.ignore')).not.toBe('1');
   expect(sh(GW, "netstat -lnu | grep -c ':67 '; true").trim(), 'the DHCP server listens').not.toBe('0');

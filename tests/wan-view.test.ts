@@ -65,6 +65,8 @@ test('live texts', () => {
   const live = { up: true, ipv4: '192.168.0.210', ipv4Mask: 24 } as WanStatus;
   assert.equal(liveIpText(live), '192.168.0.210/24');
   assert.equal(liveIpText({ ipv4: null }), '—');
+  assert.equal(liveIpText({ ipv4: null, up: true }), 'No IPv4 address', 'WAN-12: up with IPv6 only');
+  assert.equal(liveIpText({ ipv4: null, up: false }), '—');
   assert.equal(showPublicIpRow(live, null), true);
   assert.equal(showPublicIpRow(live, '192.168.0.210'), false);
   assert.equal(showPublicIpRow({ ...live, ipv4: '203.0.113.5' }, null), false);

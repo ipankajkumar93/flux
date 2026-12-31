@@ -83,7 +83,7 @@ test('@mutate @docfault DOC-01 Every fault is found and is green after the repai
   await bad(row(page, names));
   await row(page, names).getByRole('button', { name: /^Open/ }).click();
   await expect(page).toHaveURL(/#local-network\/dns-local-names/);
-  await expect(main(page)).toContainText(/DNS server/i, { timeout: 60_000 });
+  await expect(main(page)).toContainText('DNS Resolver', { timeout: 60_000 });
   proof('DOC-01', 'names do not resolve: found, with the way to the DNS page');
   mend();
   await good();

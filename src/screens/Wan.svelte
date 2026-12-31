@@ -13,6 +13,7 @@
     loadWan,
     loadWanDeviceChoices,
     wanProblem,
+    wanOverlap,
     reconnectWan,
     testWanPing,
     getWanLive,
@@ -51,7 +52,7 @@
 
   async function openReview() {
     if (!cfg) return;
-    const bad = problem(cfg);
+    const bad = problem(cfg) || (await wanOverlap($state.snapshot(cfg)).catch(() => '')); // a failed read stops the save itself
     if (bad) {
       toast(bad, 'error');
       return;
@@ -77,7 +78,10 @@
         getDevices().catch(() => []),
         findActiveWanConflict().catch(() => '')
       ]);
-      cfg = c;
+      const devices = await loadWanDeviceChoices(
+        devs.map((d) => d.name).filter((n) => n && n !== 'lo'),
+        c.device
+      );
       live = lv;
       if (lv?.up && isPrivateIp(lv.ipv4)) {
         // Only reuse an explicit lookup; never contact a third-party service automatically.
@@ -86,11 +90,10 @@
         publicIp = null;
       }
       wanClash = clash;
-      wanDevices = await loadWanDeviceChoices(
-        devs.map((d) => d.name).filter((n) => n && n !== 'lo'),
-        c.device
-      );
-      orig = JSON.stringify(cfg);
+      wanDevices = devices;
+      // HW-115: assign cfg and orig together after all awaits so dirty is never true on initial load.
+      cfg = c;
+      orig = JSON.stringify(c);
       error = '';
     } catch {
       error = tr('wan.couldNotReadTheInternet', 'Could not read the internet configuration.');

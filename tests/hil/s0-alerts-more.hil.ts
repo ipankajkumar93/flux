@@ -8,6 +8,7 @@ import { DUT, ON_AP, expectColumn, rowId } from './lib/dut';
 import { SSH_OPTS, configSnapshot, restoreConfigs, sh, shIn, trySh, uciChanges, uciGet, waitFor } from './lib/router';
 import { openRoute, signIn, toasts } from './lib/ui';
 import { proof } from './lib/proof';
+import { chooseTime, clock } from './lib/clock';
 
 test.skip(ON_AP, 'Gateway rows');
 test.describe.configure({ mode: 'serial' });
@@ -205,8 +206,8 @@ test(`@mutate @alrmore ${rowId('ALR-04')} Quiet hours: over midnight, a window t
   const at = (n: number) => `${String((h + n + 24) % 24).padStart(2, '0')}:00`;
   const set = (a: string, b: string) =>
     saveEvents(page, async () => {
-      await page.getByRole('textbox', { name: 'Quiet from' }).or(page.getByLabel('Quiet from')).first().fill(a);
-      await page.getByRole('textbox', { name: 'Quiet until' }).or(page.getByLabel('Quiet until')).first().fill(b);
+      await chooseTime(clock(page, 'Quiet from'), a);
+      await chooseTime(clock(page, 'Quiet until'), b);
     });
   const cases: [string, string, boolean][] = [
     [at(-1), at(-2), true], // 23 hours, so it runs over midnight at any time of day
@@ -224,8 +225,8 @@ test(`@mutate @alrmore ${rowId('ALR-04')} Quiet hours: over midnight, a window t
   proof('ALR-04', 'inside the hours nothing is sent, also over midnight');
   proof('ALR-04', 'outside it is sent');
   // Equal times could mean "never" or "all day": refused with the reason.
-  await page.getByLabel('Quiet from').first().fill('09:00');
-  await page.getByLabel('Quiet until').first().fill('09:00');
+  await chooseTime(clock(page, 'Quiet from'), '09:00');
+  await chooseTime(clock(page, 'Quiet until'), '09:00');
   await expect(panel(page, 'Alert events').getByText('Start and end must differ.')).toBeVisible();
   await expect(panel(page, 'Alert events').getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
   proof('ALR-04', 'equal times are refused');

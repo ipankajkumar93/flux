@@ -13,6 +13,7 @@ import {
   pfRuleSummary,
   withPreset
 } from '../src/lib/portForwardView';
+import { pfUpnpClash } from '../src/lib/portForwardView';
 import { PF_ROLLBACK_SEC, removePfRun, savePfRun, togglePfRun, type PortForwardDeps } from '../src/lib/portForwardRun';
 
 const clients = [{ ip: '192.168.1.20', name: 'nas' }];
@@ -134,4 +135,14 @@ test('a failed write keeps the form open and starts no confirm', async () => {
   assert.match(f.log.at(-1)!, /^toast:Could not save port forward/);
   const t = fake(true);
   assert.equal(await togglePfRun(rule, reload(t.log), t.deps), false);
+});
+
+test('pfUpnpClash: a port that a program has open through UPnP is named, by port, range and protocol', () => {
+  const lease = { proto: 'TCP', extPort: '18196', intIp: '192.168.1.50' };
+  const ask = (port: string, proto = 'tcp') =>
+    pfUpnpClash([lease], { name: '', proto, port, destPort: port, destIp: '192.168.1.9', srcIp: '', reflection: true });
+  assert.equal(ask('18196'), lease);
+  assert.equal(ask('18000-18200', 'tcp udp'), lease);
+  assert.equal(ask('18197'), null);
+  assert.equal(ask('18196', 'udp'), null);
 });

@@ -285,8 +285,15 @@ export async function applyMismatchFix(
       if (s.mode && text(s.mode) !== 'ap') continue;
       if (text(s.ssid) !== m.other) continue;
       matched++;
-      if (text(s.isolate) === '1') continue;
-      await client.uciSet('wireless', id, { isolate: '1' });
+      const nets = Array.isArray(s.network) ? s.network.map(String) : s.network ? [String(s.network)] : [];
+      const needIso = text(s.isolate) !== '1';
+      // HW-102: separate clients across bands on non-main networks without cutting LAN Wi-Fi off from wired ports.
+      const needBridge = !nets.includes('lan') && text(s.bridge_isolate) !== '1';
+      if (!needIso && !needBridge) continue;
+      await client.uciSet('wireless', id, {
+        ...(needIso ? { isolate: '1' } : {}),
+        ...(needBridge ? { bridge_isolate: '1' } : {})
+      });
       staged++;
     }
     if (!matched) {

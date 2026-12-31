@@ -1,0 +1,50 @@
+#!/bin/sh
+# LAN-06: which OTHER DHCP servers answer on the networks this router hands out addresses on?
+# usage: dhcp-ask   → {"available":true,"servers":[{"network":"lan","ip":"192.168.1.2"}]}
+#
+# The router asks for an address itself, the way /etc/init.d/dnsmasq (dhcp_check) looks for a running server.
+# Its own server never hears that question. The offered address is set nowhere: this file is also the udhcpc script
+# and only says who answered. The other server keeps one address for this router, the same one every time.
+# Up to 6 s; all networks at the same time.
+case "$1" in
+bound)
+	echo "heard $serverid"
+	exit 0
+	;;
+deconfig | renew | nak | leasefail) exit 0 ;;
+esac
+
+. /lib/functions.sh
+. /lib/functions/network.sh
+
+ask() {
+	local net ignore v4 dev
+	config_get net "$1" interface
+	config_get_bool ignore "$1" ignore 0
+	config_get v4 "$1" dhcpv4 server
+	# Where this router does not hand out addresses, another server is meant to.
+	[ "$ignore" = 0 ] && [ "$v4" != disabled ] || return 0
+	case "$net" in '' | *[!A-Za-z0-9_]*) return 0 ;; esac
+	[ "$(uci -q get "network.$net.proto")" = static ] || return 0
+	network_is_up "$net" && network_get_device dev "$net" || return 0
+	udhcpc -f -q -n -t 3 -T 2 -i "$dev" -s "$0" 2>/dev/null | while read -r word ip _; do
+		[ "$word" = heard ] || continue
+		case "$ip" in '' | *[!0-9.]*) continue ;; esac
+		# An answer of this router itself (a wired loop) is no other server.
+		ip -4 -o addr show | grep -qF " $ip/" || echo "$net $ip"
+	done &
+}
+
+config_load dhcp
+{
+	config_foreach ask dhcp
+	wait
+} | sort -u | {
+	sep=
+	printf '{"available":true,"servers":['
+	while read -r net ip; do
+		printf '%s{"network":"%s","ip":"%s"}' "$sep" "$net" "$ip"
+		sep=,
+	done
+	printf ']}\n'
+}

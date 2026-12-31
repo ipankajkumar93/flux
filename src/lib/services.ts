@@ -3,6 +3,7 @@ import { tr } from './i18n';
 import { isDenied, isNotPresent } from './errors';
 import { defaultUbusClient, UbusError, type UbusClient } from './ubus';
 import { execFile } from './exec';
+import { cronProblem } from './cronCheck';
 import { RcList, ServiceList, callChecked, readFileText } from './schemas';
 
 export interface RcService {
@@ -285,7 +286,14 @@ export function replaceMarkedCronLines(current: string, markers: string[], lines
   return [...kept, ...lines].join('\n') + (kept.length || lines.length ? '\n' : '');
 }
 
-export const addCronTask = (task: CronEntry) => editCrontab((c) => addCronLine(c, task));
+export async function addCronTask(task: CronEntry): Promise<void> {
+  const bad = cronProblem(task.schedule);
+  if (bad) throw new Error(bad);
+  // A line break would add a second line to the file, with a schedule nobody checked.
+  if (/^(#|$)|[\r\n\0]/.test(task.command.trim()))
+    throw new Error(tr('services.commandOneLine', 'Enter a command on one line.'));
+  await editCrontab((c) => addCronLine(c, task));
+}
 export const removeCronTask = (task: CronEntry) => editCrontab((c) => removeCronLine(c, task));
 
 /** Replace the whole task set. Only for a list read moments ago; the UI uses addCronTask/removeCronTask. */

@@ -6,7 +6,7 @@
   import Modal from '../Modal.svelte';
   import QrCode from '../QrCode.svelte';
 
-  let { open, ssid, onClose }: { open: boolean; ssid: WifiSsid | undefined; onClose: () => void } = $props();
+  let { open, ssid, onClose }: { open: boolean; ssid: Pick<WifiSsid, 'ssid' | 'key' | 'encryption' | 'hidden'> | undefined; onClose: () => void } = $props();
 </script>
 
 <Modal

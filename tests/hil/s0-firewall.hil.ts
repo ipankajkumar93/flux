@@ -2,6 +2,7 @@
 // front of the Gateway. FW-02 every field | FW-03 bad input | FW-04 rules of LuCI | FW-05 hardware offloading | FW-06 what
 // offloading breaks | FW-07 contradicting rules | FW-08 open ports seen from outside | FW-09 order, off, delete.
 // FW-01 (rules that lock out) is in x-firewall-lockout.
+import { outside } from './lib/laptop';
 import { test, expect, type Page } from '@playwright/test';
 import { DUT, ON_AP, PEER, expectColumn, uplinkOf } from './lib/dut';
 import { putBoth, takeBoth, type Both } from './lib/both';
@@ -35,8 +36,8 @@ import { WG_PKG, wgInstall } from './lib/wgPeer';
 
 test.skip(ON_AP, 'Gateway rows');
 const main = (page: Page) => page.locator('.main');
-let before: Both;
-let pkgs: PackageState;
+let before: Both | undefined;
+let pkgs: PackageState | undefined;
 let usage = false;
 
 test.beforeEach(() => {
@@ -52,6 +53,7 @@ test.afterEach(() => {
   forgetOutsideRoute();
   stopLanServers();
   trySh(DUT, 'ip link del hilnohw 2>/dev/null; true');
+  if (!before || !pkgs) return; // the start was refused: nothing was changed
   dropPackages(pkgs, [WG_PKG]);
   putBoth(before);
   sh(DUT, `fw4 -q reload; ${usage ? '/etc/init.d/nlbwmon enable; /etc/init.d/nlbwmon start' : 'true'}; true`);
@@ -69,7 +71,7 @@ function await0(ok: () => boolean): boolean {
   }
   return false;
 }
-const asBefore = () => changedConfigs(before[DUT]!, configSnapshot(DUT));
+const asBefore = () => changedConfigs(before![DUT]!, configSnapshot(DUT));
 const lanMac = (ip: string) => sh(ip, 'cat /sys/class/net/br-lan/address').toUpperCase();
 
 test('@mutate @fwmore FW-02 A rule with every field blocks exactly that traffic', async ({ page }) => {
@@ -125,10 +127,10 @@ test('@mutate @fwmore FW-02 A rule with every field blocks exactly that traffic'
     await row.getByRole('button', { name: 'Edit' }).click();
     const text = (n: string) => main(page).getByRole('textbox', { name: n, exact: true });
     await expect(text('Rule name')).toHaveValue(form.name);
-    await expect(main(page).getByRole('combobox', { name: 'From zone' })).toHaveValue('lan');
-    await expect(main(page).getByRole('combobox', { name: 'To zone' })).toHaveValue('wan');
-    await expect(main(page).getByRole('combobox', { name: 'Protocol' })).toHaveValue('tcp');
-    await expect(main(page).getByRole('combobox', { name: 'Action' })).toHaveValue('DROP');
+    await expect(main(page).getByRole('combobox', { name: 'From zone', exact: true })).toHaveValue('lan');
+    await expect(main(page).getByRole('combobox', { name: 'To zone', exact: true })).toHaveValue('wan');
+    await expect(main(page).getByRole('combobox', { name: 'Protocol', exact: true })).toHaveValue('tcp');
+    await expect(main(page).getByRole('combobox', { name: 'Action', exact: true })).toHaveValue('DROP');
     await expect(main(page)).toContainText(form.ports);
     await expect(text('Source MAC'), `the MAC address at ${width} px`).toHaveValue(new RegExp(form.mac, 'i'));
     await expect(text('Source IP or CIDR')).toHaveValue(form.ip);
@@ -136,6 +138,16 @@ test('@mutate @fwmore FW-02 A rule with every field blocks exactly that traffic'
     await main(page).getByRole('button', { name: 'Cancel', exact: true }).first().click();
   }
   proof('FW-02', 'Edit shows every field as it was saved, also on a phone');
+
+  // HW-123: a rule without a protocol would let ping through.
+  await page.setViewportSize({ width: 1440, height: 850 });
+  const ping = () => trySh(PEER, `ping -c 2 -W 2 ${outside().address} >/dev/null && echo y`, 20_000) === 'y';
+  deviceReaches(PEER, 18443); // sets the way to this computer through the Gateway
+  expect(ping(), 'ping before').toBe(true);
+  await addRule(page, { name: 'hil-any', from: 'lan', to: 'wan', proto: 'all', action: 'DROP', ip: PEER });
+  expect(await waitFor(() => !ping(), 30_000), 'ping is blocked too').toBe(true);
+  expect(deviceReaches(PEER, 18444)).toBe(false);
+  proof('FW-02', 'protocol Any blocks everything, ping too');
 });
 
 test('@mutate @fwmore FW-03 Bad input for a rule is refused and writes nothing', async ({ page }) => {
@@ -157,32 +169,42 @@ test('@mutate @fwmore FW-03 Bad input for a rule is refused and writes nothing',
     sport: ''
   };
   const act = async (v: string) => {
+    // Open again when the value before was taken by mistake.
+    if (!(await main(page).getByRole('textbox', { name: 'Rule name', exact: true }).isVisible()))
+      await main(page)
+        .getByRole('button', { name: /Add rule/ })
+        .click();
     const [k, x] = v.split('=') as [string, string];
     await fillRule(page, { ...good, [k]: x });
     await saveDraft(page);
   };
   await expectRefused(
     page,
-    before[DUT]!,
-    ['ip=192.168.1.5 2001:db8::5', 'ip=192.168.1.999', 'ip=192.168.1.0/40', 'mac=AA:BB:CC'],
+    before![DUT]!,
+    ['ip=192.168.1.5, 2001:db8::zz', 'ip=192.168.1.999', 'ip=192.168.1.0/40', 'mac=AA:BB:CC'],
     act
   );
-  proof('FW-03', 'IPv4 and IPv6 mixed is refused with a message');
+  proof('FW-03', 'an address or MAC address that is none is refused with a message');
   await expectRefused(
     page,
-    before[DUT]!,
+    before![DUT]!,
     ['ports=http', 'ports=70000', 'ports=90-80', 'sport=x'],
     act,
     undefined,
     /port/i
   );
   proof('FW-03', 'a port that is no number is refused');
-  await expectRefused(page, before[DUT]!, ['name=', 'name=   '], act, undefined, /name/i);
+  await expectRefused(page, before![DUT]!, ['name=', 'name=   '], act, undefined, /name/i);
   proof('FW-03', 'an empty name is refused or gets a default');
   expect([asBefore(), uciChanges(DUT)]).toEqual([[], '']);
   expect(sh(DUT, 'fw4 check 2>&1; true')).toContain('passes nftables check');
   proof('FW-03', 'nothing is written, the firewall check passes');
   await main(page).getByRole('button', { name: 'Cancel', exact: true }).first().click();
+  // HW-121: fw4 takes both families in one rule, but skips the whole rule when a comma is between them.
+  await addRule(page, { ...good, name: 'hil-mixed', ports: '18445', ip: '192.168.1.5, 2001:db8::5' });
+  expect(await waitFor(() => liveRules('hil-mixed').length === 2, 30_000), 'one live rule per family').toBe(true);
+  expect(liveRules('hil-mixed').join()).toMatch(/192\.168\.1\.5.*2001:db8::5/s);
+  proof('FW-03', 'an IPv4 and an IPv6 address with a comma between them: both are in the live rules');
   await addRule(page, { ...good, name: 'hil-twice', ports: '18445' });
   const with1 = configSnapshot(DUT);
   await main(page)
@@ -263,8 +285,9 @@ test('@mutate @fwmore FW-04 A rule of LuCI with other options stays complete', a
   expect(await waitFor(() => liveRules('hil-luci').length > 0, 30_000), 'on again').toBe(true);
   expect(luci(), 'after Enable').toEqual(own);
   proof('FW-04', 'disable and enable leave its other options');
-  expect((await ruleRow(page, 'hil-luci').innerText()).replace(/\s+/g, ' '), 'a word about the other options').toMatch(
-    /more options|other options|LuCI|limit|set times?|advanced/i
+  // The row's own name and columns must not count as the word.
+  expect((await ruleRow(page, 'hil-luci').innerText()).replace(/\s+/g, ' '), 'the other options by name').toMatch(
+    /More conditions[^:]*: .*ipset.*start_time.*limit/
   );
   proof('FW-04', 'it is marked as having more options');
 });
@@ -294,13 +317,16 @@ test('@mutate @fwmore FW-05 Hardware offloading, and an uplink that cannot do it
       120_000
     )
   ).toBe(true);
+  // Flux keeps the change after its own checks; before that the page still counts it as unsaved.
+  await expect(page.locator('.toast').filter({ hasText: 'performance & hardening updated' })).toBeVisible({ timeout: 150_000 });
   expect(await waitFor(() => /flowtable ft/.test(flowtable()), 60_000), 'a flow table').toBe(true);
   const hardware = /flags offload/.test(flowtable());
   console.log(`FW-05 with the uplink ${uplinkOf(DUT).iface}: ${hardware ? 'hardware' : 'software only'}`);
   if (hardware) {
     proof('FW-05', 'on: the flow table has the hardware flag');
-    // Cable to cable only: a Wi-Fi uplink passes the chip of the switch by.
-    const wired = trySh(DUT, `[ -e /sys/class/net/${uplinkOf(DUT).iface}/phy80211 ] || echo y`) === 'y';
+    // Cable to cable only: a Wi-Fi uplink passes the chip of the switch by. The device, not the interface name (wwan).
+    const wired =
+      trySh(DUT, "d=$(ip route show default | sed -n 's/.* dev \\([^ ]*\\).*/\\1/p' | head -1); [ -e /sys/class/net/$d/phy80211 ] || echo y") === 'y';
     if (wired) {
       await outsideServers([18449]);
       expect(deviceReaches(PEER, 18449)).toBe(true);
@@ -309,14 +335,10 @@ test('@mutate @fwmore FW-05 Hardware offloading, and an uplink that cannot do it
       proof('FW-05', 'the flows are marked as offloaded by the hardware');
     }
   }
-  // A tunnel in the internet zone: no hardware can take it, so the firewall falls back to software by itself.
-  const zone = sh(DUT, 'uci show firewall | sed -n "s/^firewall\\.\\(@zone\\[[0-9]*\\]\\)\\.name=\'wan\'$/\\1/p"');
-  sh(
-    DUT,
-    `ip link add hilnohw type wireguard && ip link set hilnohw up; uci add_list firewall.${zone}.device=hilnohw; uci commit firewall; fw4 -q reload`
-  );
-  expect(flowtable(), 'software only now').toMatch(/flowtable ft/);
-  expect(flowtable()).not.toMatch(/flags offload/);
+  // This router's nft takes the hardware flag for every device (even lo and wg0, 2026-12-31), so fw4 never falls back
+  // here. The rules fw4 would load on a router without support: its own ones without the flag.
+  sh(DUT, "fw4 -q print | sed 's/flags offload;//' | nft -f -");
+  expect(await waitFor(() => /flowtable ft/.test(flowtable()) && !/flags offload/.test(flowtable()), 60_000), 'software only now').toBe(true);
   await page.reload();
   await openFirewall(page);
   await expect(hardening(page)).toBeVisible();
@@ -339,11 +361,13 @@ test('@mutate @fwmore FW-06 What offloading breaks is named before Apply', async
   expect(sh(DUT, 'uci -q show sqm | grep -c "enabled=\'1\'"; true'), 'SQM is off').toBe('0');
   await signIn(page, DUT);
   /** What the page says about it after the switch is on, before Apply (Apply is asked too: a window may come). */
-  const warning = async (): Promise<string> => {
+  const warning = async (hardware = false): Promise<string> => {
     await openRoute(page, 'overview');
     await openFirewall(page);
     const calm = await hardening(page).innerText();
     await flip(page, 'Software Flow Offloading', true);
+    // The conntrack counters and a tunnel suffer from the hardware only.
+    if (hardware) await flip(page, 'Hardware Flow Offloading', true);
     await page.waitForTimeout(2000);
     let text = `${(await hardening(page).innerText()).replace(calm, '')} ${await said(page)}`;
     if (!text.match(/SQM|limit|usage|VPN/i)) {
@@ -355,16 +379,21 @@ test('@mutate @fwmore FW-06 What offloading breaks is named before Apply', async
         .toBe(true);
       text = uciGet(DUT, 'firewall.@defaults[0].flow_offloading') === '1' ? '' : await said(page);
     }
+    // Flux keeps it by itself after its checks: a reload before that would leave the change waiting.
+    if (uciGet(DUT, 'firewall.@defaults[0].flow_offloading') === '1')
+      await expect(page.locator('.toast').filter({ hasText: 'performance & hardening updated' })).toBeVisible({ timeout: 150_000 });
     const cancel = page.getByRole('dialog').getByRole('button', { name: /^Cancel/ });
     if (await cancel.isVisible()) await cancel.click();
     await expect.poll(() => uciChanges(DUT), { timeout: 60_000 }).toBe('');
-    sh(DUT, "uci set firewall.@defaults[0].flow_offloading='0'; uci commit firewall; fw4 -q reload");
+    sh(DUT, "uci set firewall.@defaults[0].flow_offloading='0'; uci set firewall.@defaults[0].flow_offloading_hw='0'; uci commit firewall; fw4 -q reload");
     await page.reload(); // drops the switch without the question about unsaved changes
     return text;
   };
   const missing: string[] = [];
-  const none = await warning();
-  if (none.match(/SQM|limit|usage|VPN/i)) missing.push(`a warning without a reason: ${none}`);
+  for (const hardware of [false, true]) {
+    const none = await warning(hardware);
+    if (none.match(/SQM|limit|usage|VPN/i)) missing.push(`a warning without a reason: ${none}`);
+  }
   const cases: [string, RegExp, () => unknown, () => unknown][] = [
     [
       'with SQM on: the conflict is named before Apply',
@@ -400,7 +429,7 @@ test('@mutate @fwmore FW-06 What offloading breaks is named before Apply', async
   ];
   for (const [what, word, on, off] of cases) {
     await on();
-    const text = await warning();
+    const text = await warning(/Usage|VPN/.test(what));
     console.log(`FW-06 ${what}: "${text.slice(0, 200)}"`);
     if (word.test(text)) proof('FW-06', what);
     else missing.push(what);
@@ -447,7 +476,8 @@ test('@mutate @fwmore FW-08 Every TCP port of the Gateway asked from outside', a
   expect([22, 53, 80, 443].filter(tcpOpen), 'the router itself').toEqual([]);
   proof('FW-08', 'the ports of the router pages and SSH do not answer');
   const six = scanGateway(true);
-  expect(six.closed, 'over IPv6 too').toBeGreaterThan(65_000);
+  // A link address gets no refusal from the firewall: silence, while the port let through for the scan answers.
+  expect(six.closed + six.silentCount, 'over IPv6 too').toBeGreaterThan(65_000);
   expect(six.open).toEqual([]);
   proof('FW-08', 'the same over IPv6');
 

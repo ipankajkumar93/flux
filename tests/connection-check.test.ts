@@ -40,6 +40,7 @@ function probes(
       log.push(`carrier:${d}`);
       return true;
     },
+    answersNow: async () => true,
     ping: async () => {
       log.push('ping');
       return true;

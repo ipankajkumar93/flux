@@ -16,6 +16,8 @@ import {
   type JoinV3Ssid,
   macFilterOf
 } from './meshCrypto';
+import { sharedNets, type SharedNet } from './sharedNets';
+import type { UciSection } from './schemas';
 import { createMockHistory, uciFileText } from './mockHistory';
 const MOCK_WAN_IP = (typeof location !== 'undefined' && new URLSearchParams(location.search).get('wan')) || '192.168.0.210';
 const MOCK_WAN_GW = MOCK_WAN_IP.startsWith('192.168.0.') ? '192.168.0.1' : '203.0.113.1';
@@ -92,7 +94,7 @@ const MOCK_UCI: Record<string, Record<string, MockSection>> = {
   network: {
     globals: { '.type': 'globals', ula_prefix: 'fd12:3456:789a::/48' },
     cfg_br_lan: { '.type': 'device', name: 'br-lan', type: 'bridge', ports: ['lan1', 'lan2', 'lan3', 'lan4'] },
-    lan: { '.type': 'interface', device: 'br-lan', proto: 'static', ipaddr: '192.168.1.1', netmask: '255.255.255.0' },
+    lan: { '.type': 'interface', device: 'br-lan', proto: 'static', ipaddr: '192.168.1.1', netmask: '255.255.255.0', ip6assign: '60' },
     wan: { '.type': 'interface', proto: 'dhcp', device: 'eth1' },
     wan6: { '.type': 'interface', proto: 'dhcpv6', disabled: '0' },
     // Demo WireGuard client (VPN → Client tab, kill switch card). Keys are documentation placeholders.
@@ -113,11 +115,11 @@ const MOCK_UCI: Record<string, Record<string, MockSection>> = {
   },
   wireless: {
     radio0: { '.type': 'wifi-device', band: '5g', channel: '36', htmode: 'HE80', country: 'US' },
-    default_radio0: { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'lan', ssid: 'Home-5G', encryption: 'sae-mixed', key: 'FluxRouter1!', wmm: '1', ieee80211r: '1', mobility_domain: '4f57', ft_over_ds: '0', ieee80211k: '1', ieee80211v: '1', bss_transition: '1' },
+    default_radio0: { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'lan', ssid: 'Home-5G', encryption: 'sae-mixed', key: 'FluxRouter1!', wmm: '1', ieee80211r: '1', ft_over_ds: '0', ieee80211k: '1', ieee80211v: '1', bss_transition: '1' },
     radio1: { '.type': 'wifi-device', band: '2g', channel: '6', htmode: 'HE20', country: 'US' },
-    default_radio1: { '.type': 'wifi-iface', device: 'radio1', mode: 'ap', network: 'lan', ssid: 'Home-2.4G', encryption: 'sae-mixed', key: 'FluxRouter1!', wmm: '1', ieee80211r: '1', mobility_domain: '4f57', ft_over_ds: '0', ieee80211k: '1', ieee80211v: '1', bss_transition: '1' },
+    default_radio1: { '.type': 'wifi-iface', device: 'radio1', mode: 'ap', network: 'lan', ssid: 'Home-2.4G', encryption: 'sae-mixed', key: 'FluxRouter1!', wmm: '1', ieee80211r: '1', ft_over_ds: '0', ieee80211k: '1', ieee80211v: '1', bss_transition: '1' },
     radio2: { '.type': 'wifi-device', band: '6g', channel: '37', htmode: 'HE160', country: 'US' },
-    default_radio2: { '.type': 'wifi-iface', device: 'radio2', mode: 'ap', network: 'lan', ssid: 'Home-6G', encryption: 'sae', key: 'FluxRouter1!', ieee80211w: '2', wmm: '1', ieee80211r: '1', mobility_domain: '4f57', ft_over_ds: '0', ieee80211k: '1', ieee80211v: '1', bss_transition: '1' },
+    default_radio2: { '.type': 'wifi-iface', device: 'radio2', mode: 'ap', network: 'lan', ssid: 'Home-6G', encryption: 'sae', key: 'FluxRouter1!', ieee80211w: '2', wmm: '1', ieee80211r: '1', ft_over_ds: '0', ieee80211k: '1', ieee80211v: '1', bss_transition: '1' },
     flux_bh_ap: { ...MOCK_LINK, device: 'radio0', mode: 'ap', hidden: '1' },
     flux_bh_ap2: { ...MOCK_LINK, device: 'radio1', mode: 'ap', hidden: '1' }
   },
@@ -185,15 +187,15 @@ const MOCK_UCI: Record<string, Record<string, MockSection>> = {
       local_mode: '0',
       ipv6: '0',
       debug_level: '2',
-      assoc_steering: '1',
+      assoc_steering: '0',
       load_balancing_threshold: '1',
       band_steering_threshold: '5',
       band_steering_min_snr: '-65',
       signal_diff_threshold: '8',
       roam_scan_snr: '-65',
       roam_trigger_snr: '-70',
-      min_snr: '-75',
-      min_snr_kick_delay: '5000'
+      min_snr: '0',
+      min_snr_kick_delay: '0'
     }
   }
 };
@@ -226,6 +228,50 @@ let rxCounter = 42_000_000, txCounter = 18_000_000;
 // is the same no matter how many screens poll the counters (and how often).
 let mockCounterAt = Date.now();
 let mockDownMbps = 38, mockUpMbps = 9;
+// Demo only: ?v6=56 (default), 60, 62, 64 or none is the IPv6 range of the provider.
+const MOCK_V6 = (typeof location !== 'undefined' && new URLSearchParams(location.search).get('v6')) || '56';
+/**
+ * Shares the range out as netifd 25.12.7 does (scripts/test/net-ipv6-checks.sh): higher ip6weight first, then the
+ * bigger wish; a wish that does not fit gets the biggest part that is left, or nothing.
+ */
+function mockIpv6(): Record<string, unknown>[] {
+  const net = (MOCK_UCI.network ?? {}) as Record<string, Record<string, unknown>>;
+  if (net.wan6?.disabled === '1') return [];
+  const size = MOCK_V6 === 'none' ? 0 : Number(MOCK_V6);
+  const asks = ['lan', 'guest', 'iot']
+    .filter((id) => net[id])
+    .map((id) => ({ id, want: Number(net[id]?.ip6assign ?? (id === 'lan' ? 60 : 0)), weight: Number(net[id]?.ip6weight ?? 0), local: String(net[id]?.ip6class ?? '') === 'local' }))
+    .filter((a) => a.want)
+    .sort((a, b) => b.weight - a.weight || a.want - b.want);
+  const share = (base: string, bits: number, skip: (a: (typeof asks)[number]) => boolean) => {
+    const out: Record<string, { address: string; mask: number }> = {};
+    let next = 0;
+    for (const a of asks.filter((x) => !skip(x)))
+      for (let mask = Math.max(a.want, bits); mask <= 64; mask++) {
+        const span = 2 ** (64 - mask);
+        const at = Math.ceil(next / span) * span;
+        if (at + span > 2 ** (64 - bits)) continue;
+        out[a.id] = { address: `${base}:${(0x100 + at).toString(16)}::`, mask };
+        next = at + span;
+        break;
+      }
+    return out;
+  };
+  const wide = size ? share('2001:db8:0', size, (a) => a.local) : {};
+  const own = share('fd12:3456:789a', 48, () => false);
+  return [
+    {
+      interface: 'wan6', up: size > 0, proto: 'dhcpv6', l3_device: 'eth1', device: 'eth1', uptime: UPTIME,
+      'ipv6-prefix': size ? [{ address: '2001:db8:0:100::', mask: size, class: 'wan6', assigned: wide }] : []
+    },
+    ...['guest', 'iot'].filter((id) => net[id]?.['.type'] === 'interface').map((id) => ({
+      interface: id, up: true, proto: 'static', l3_device: `br-${id}`, device: `br-${id}`, uptime: UPTIME,
+      'ipv4-address': net[id]?.ipaddr ? [{ address: String(net[id]?.ipaddr).split('/')[0], mask: 24 }] : [],
+      'ipv6-prefix-assignment': [wide[id], own[id]].filter(Boolean)
+    }))
+  ];
+}
+
 function advanceMockCounters(): void {
   const now = Date.now();
   const dt = Math.min(10, Math.max(0, (now - mockCounterAt) / 1000));
@@ -315,6 +361,13 @@ let mockMesh = {
 // Demo only: ?meshrole=adopt or ?meshrole=monitor opens the demo as an AP of the Gateway at .1.
 const MOCK_START_ROLE = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('meshrole') : null;
 if (MOCK_START_ROLE === 'adopt' || MOCK_START_ROLE === 'monitor') mockMesh = { ...mockMesh, role: 'agent', mode: MOCK_START_ROLE };
+// An Adopted AP carries the Gateway's Guest and IoT networks (ap-nets.uc writes these sections); ?nets=none: it has none.
+const MOCK_AP_NETS = MOCK_START_ROLE === 'adopt' && new URLSearchParams(location.search).get('nets') !== 'none';
+if (MOCK_AP_NETS && MOCK_UCI.wireless) {
+  const net = (id: string, device: string, ssid: string, encryption: string, key: string): MockSection => ({ '.type': 'wifi-iface', device, mode: 'ap', network: `flux_net_${id}`, ssid, encryption, key });
+  for (const r of ['radio0', 'radio1']) MOCK_UCI.wireless[`flux_net_guest_${r}`] = net('guest', r, 'Home-Guest', 'sae-mixed', 'GuestPass1!');
+  MOCK_UCI.wireless.flux_net_iot_radio1 = net('iot', 'radio1', 'Home-IoT', 'psk2', 'IotPass12!');
+}
 // Demo only: ?meshrole=standalone opens the demo as a router that is in no mesh yet (Join an existing mesh).
 if (MOCK_START_ROLE === 'standalone') mockMesh = { ...mockMesh, role: 'standalone', mode: '' };
 // Demo only: ?meshrole=monitor&dhcpoff=1 is a Monitored AP whose own DHCP is off (HW-57, as a wired AP in the lab).
@@ -367,10 +420,23 @@ function currentMockSsids(): JoinV3Ssid[] {
       hidden: s.hidden === '1',
       isolate: s.isolate === '1',
       roaming: s.ieee80211r === '1',
+      ...(s.ieee80211r === '1' ? { mdomain: String(s.mobility_domain ?? '') } : {}),
       ...macFilterOf(s)
     });
   }
   return out;
+}
+
+/** Guest and IoT Wi-Fi shared with the access points, as flux.mesh puts them into the revision. */
+function currentMockNets(): SharedNet[] {
+  const w = withoutRouterLinks(MOCK_UCI.wireless ?? {}) as Record<string, UciSection>;
+  const radios = Object.entries(w).filter(([, s]) => s['.type'] === 'wifi-device');
+  return sharedNets(
+    (MOCK_UCI.network ?? {}) as Record<string, UciSection>,
+    w,
+    Object.fromEntries(radios.map(([id, s]) => [id, inferMeshRadioBand(s)])),
+    new Set(radios.filter(([, s]) => s.disabled === '1').map(([id]) => id))
+  );
 }
 
 function buildMockJoinPayload(): JoinV3Payload {
@@ -379,7 +445,7 @@ function buildMockJoinPayload(): JoinV3Payload {
   const country = String(firstDev?.country || 'US').toUpperCase();
   const sys = MOCK_UCI.system?.['@system[0]'] ?? {};
   const ssids = currentMockSsids();
-  const profile_rev = computeProfileRev(country, ssids);
+  const profile_rev = computeProfileRev(country, ssids, undefined, currentMockNets());
   return {
     v: 5,
     mesh_id: mockMesh.mesh_id || 'flux',
@@ -594,7 +660,8 @@ export function mockCall(object: string, method: string, params: Record<string, 
     case 'uci.get': {
       const cfg = String(params.config || '');
       const sec = params.section ? String(params.section) : '';
-      const tbl = MOCK_UCI[cfg] ?? {};
+      // As rpcd: the session that staged a change reads it back before it is applied (25.12.7).
+      const tbl = (MOCK_STAGED_CHANGES[cfg]?.length ? MOCK_STAGED_UCI[cfg] : MOCK_UCI[cfg]) ?? {};
       if (sec) return { values: tbl[sec] ?? {} };
       return { values: tbl };
     }
@@ -694,6 +761,7 @@ export function mockCall(object: string, method: string, params: Record<string, 
             interface: 'lan', up: true, proto: 'static', l3_device: 'br-lan', device: 'br-lan', uptime: UPTIME,
             'ipv4-address': [{ address: '192.168.1.1', mask: 24 }]
           },
+          ...mockIpv6(),
           { interface: 'loopback', up: true, proto: 'static', l3_device: 'lo', device: 'lo', uptime: UPTIME }
         ]
       };
@@ -907,6 +975,7 @@ export function mockCall(object: string, method: string, params: Record<string, 
       }
       if (p === '/proc/sys/net/netfilter/nf_conntrack_count') return { data: '184\n' };
       if (p === '/proc/sys/net/netfilter/nf_conntrack_max') return { data: '16384\n' };
+      if (p === '/tmp/run/miniupnpd.leases') return { data: 'UDP:3074:192.168.1.132:3074:0:Game console\n' };
       if (p === '/usr/share/ddns/list') {
         return { data: 'duckdns.org\ncloudflare.com-v4\nno-ip.com\ndynv6.com\nfreedns.afraid.org\nhe.net\n' };
       }
@@ -1016,6 +1085,9 @@ export function mockCall(object: string, method: string, params: Record<string, 
           speedCron: String(m.speed_cron || 'off'),
           speedCronTime: String(m.speed_cron_time || '04:15')
         },
+        offload: ((d) => (d?.flow_offloading !== '1' ? 'off' : d.flow_offloading_hw === '1' ? 'hardware' : 'software'))(
+          Object.values(MOCK_UCI.firewall ?? {}).find((x) => x['.type'] === 'defaults')
+        ),
         apLimits: Object.fromEntries(
           Object.entries(MOCK_UCI.wireless ?? {}).flatMap(([id, s]) =>
             s['.type'] === 'wifi-device' ? [[id.replace('radio', 'phy'), 8]] : []
@@ -1032,6 +1104,8 @@ export function mockCall(object: string, method: string, params: Record<string, 
         results: [...mockSpeedResults].reverse(),
         job: { running: false }
       };
+    case 'flux.monitor.dhcp_servers':
+      return { available: true, servers: [] };
     case 'flux.monitor.speed_job':
       return { running: false };
     case 'flux.monitor.downtime_log':
@@ -1117,6 +1191,7 @@ export function mockCall(object: string, method: string, params: Record<string, 
         roaming_active: roamingActive,
         lan_ap_total: lanApTotal,
         lan_ap_enabled: lanApEnabled,
+        ...(mockMesh.role === 'agent' && mockMesh.mode === 'adopt' ? { nets: MOCK_AP_NETS ? 'guest:ok iot:checking' : '' } : {}),
         profile_rev: rev,
         ntp_server_ready: String(MOCK_UCI.system?.ntp?.enable_server || '1') === '1'
       };
@@ -1270,8 +1345,9 @@ export function mockCall(object: string, method: string, params: Record<string, 
       for (const sec of Object.values(withoutRouterLinks((MOCK_UCI.wireless ?? {}) as Record<string, Record<string, unknown>>))) {
         if (sec?.['.type'] !== 'wifi-iface' || (sec.mode && sec.mode !== 'ap')) continue;
         if (!` ${String(sec.network || 'lan')} `.includes(' lan ')) continue;
-        // As flux.mesh set_roaming (full wpad): on writes 802.11r/k/v + group 4f57; off removes them.
-        const ft: Record<string, string> = { ieee80211r: '1', mobility_domain: '4f57', ft_over_ds: '0', ieee80211k: '1', ieee80211v: '1', bss_transition: '1' };
+        // As flux.mesh set_roaming (full wpad): on writes 802.11r/k/v; off removes them.
+        const ft: Record<string, string> = { ieee80211r: '1', ft_over_ds: '0', ieee80211k: '1', ieee80211v: '1', bss_transition: '1' };
+        delete sec.mobility_domain;
         for (const [k, v] of Object.entries(ft)) { if (on) sec[k] = v; else delete sec[k]; }
         delete sec.ft_psk_generate_local; // never written (U-FT-KEYHOLDER)
       }
@@ -1435,6 +1511,8 @@ interface MockBeaconState {
   backhaul: 'wired' | 'wireless';
   signal?: number;
   profile_rev: string;
+  /** Shared Guest/IoT Wi-Fi here, as `flux.mesh status` says it. */
+  nets?: string;
   model: string;
   version: string;
   /** Non-Flux packages and their feed updates (U-PKG-UPDATES). */
@@ -1447,6 +1525,12 @@ interface MockBeaconState {
   clients: { name: string; mac: string; ip: string; kind: string; band: '5' | '24' | 'wired'; port?: string; signal?: number }[];
 }
 
+/** Demo only: ?lane=blocked, mixed or filter shows why an access point keeps a shared network off. */
+const mockNetsOf = (ip: string, nets: { id: string }[]) => {
+  const said = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('lane') : null;
+  return nets.map((n) => `${n.id}:${said && ip.endsWith('.2') ? said : 'ok'}`).join(' ');
+};
+
 const mockRemovedBeacons = new Set<string>();
 // Demo only: ?unpaired=192.168.1.2 shows that access point as not paired until someone signs in to it.
 const mockUnpaired = new Set<string>(
@@ -1455,9 +1539,9 @@ const mockUnpaired = new Set<string>(
 
 // Mirrors flux.mesh _apply_default_steering / _clear_mesh_roaming for the demo.
 const MOCK_STEER_DEFAULTS = {
-  local_mode: '0', assoc_steering: '1', load_balancing_threshold: '1', band_steering_threshold: '5',
+  local_mode: '0', assoc_steering: '0', load_balancing_threshold: '1', band_steering_threshold: '5',
   band_steering_min_snr: '-65', signal_diff_threshold: '8', roam_scan_snr: '-65', roam_trigger_snr: '-70',
-  min_snr: '-75', min_snr_kick_delay: '5000'
+  min_snr: '0', min_snr_kick_delay: '0'
 };
 const MOCK_STEER_OFF = {
   local_mode: '1', assoc_steering: '0', load_balancing_threshold: '0', band_steering_threshold: '0',
@@ -1545,8 +1629,8 @@ const MOCK_BEACONS: MockBeaconState[] = [
         radio0: { '.type': 'wifi-device', band: '5g', channel: '36', htmode: 'HE80', country: 'IN' },
         radio1: { '.type': 'wifi-device', band: '2g', channel: '1', htmode: 'HE20', country: 'IN' },
         default_radio0: { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'lan', ssid: 'Upstairs-WiFi', encryption: 'psk2', key: 'short', wps_pushbutton: '1', ieee80211r: '0' },
-        guest_radio0: { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'guest', ssid: 'Upstairs-Guest', encryption: 'sae-mixed', key: 'GuestPass1!', isolate: '1', disabled: '0' },
-        iot_radio1: { '.type': 'wifi-iface', device: 'radio1', mode: 'ap', network: 'iot', ssid: 'Upstairs-IoT', encryption: 'psk2', key: 'IotPass12!', isolate: '1', disabled: '0' }
+        guest_radio0: { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'guest', ssid: 'Upstairs-Guest', encryption: 'sae-mixed', key: 'GuestPass1!', isolate: '1', bridge_isolate: '1', disabled: '0' },
+        iot_radio1: { '.type': 'wifi-iface', device: 'radio1', mode: 'ap', network: 'iot', ssid: 'Upstairs-IoT', encryption: 'psk2', key: 'IotPass12!', isolate: '1', bridge_isolate: '1', disabled: '0' }
       },
       sqm: { eth1: { '.type': 'queue', enabled: '1', download: '200000', upload: '50000' } },
       uhttpd: { main: { '.type': 'uhttpd', redirect_https: '0' } }
@@ -1813,7 +1897,7 @@ function mockBeaconCall(ip: string, object: string, method: string, params: Reco
       mockLinkTests.set(b.ip, Date.now());
       return { ok: true };
     case 'flux.mesh.status':
-      return { role: 'agent', mode: b.mode, backhaul: b.backhaul, profile_rev: b.profile_rev === '__MATCH__' ? buildMockJoinPayload().profile_rev : b.profile_rev };
+      return { role: 'agent', mode: b.mode, backhaul: b.backhaul, profile_rev: b.profile_rev === '__MATCH__' ? buildMockJoinPayload().profile_rev : b.profile_rev, ...(b.mode === 'adopt' ? { nets: mockNetsOf(b.ip, (b.nets ?? '').split(' ').filter(Boolean).map((n) => ({ id: n.split(':')[0]! }))) } : {}) };
     case 'hostapd.phy0-ap0.get_clients': {
       const clients: Record<string, unknown> = {};
       for (const c of b.clients.filter((x) => x.band !== 'wired')) {
@@ -1827,7 +1911,9 @@ function mockBeaconCall(ip: string, object: string, method: string, params: Reco
       return {
         available: true,
         neighbors: b.clients.map((c) => ({ ip: c.ip, mac: c.mac, dev: 'br-lan', nud: 'reachable' })),
-        fdb: b.clients.filter((c) => c.port).map((c) => ({ mac: c.mac, dev: c.port, master: 'br-lan', local: false }))
+        fdb: b.clients.filter((c) => c.port).map((c) => ({ mac: c.mac, dev: c.port, master: 'br-lan', local: false })),
+        ap_wifi: [],
+        wifi_seen: []
       };
     case 'flux.mesh.sync_wifi': {
       const payload = (params.payload && typeof params.payload === 'object' ? params.payload : params) as Record<string, unknown>;
@@ -1836,6 +1922,7 @@ function mockBeaconCall(ip: string, object: string, method: string, params: Reco
       // As flux.mesh: an empty profile only when the Gateway says so (U-MESH-EMPTY), and a refusal changes nothing.
       if (!incoming.length && !mockExplicitNoNetworks(payload)) return { ok: false, message: 'Refused: the Wi-Fi profile has no networks, so nothing was changed.' };
       b.profile_rev = rev;
+      if (Array.isArray(payload.nets)) b.nets = mockNetsOf(b.ip, payload.nets as SharedNet[]);
       if (b.uci.wireless) {
         const w = b.uci.wireless;
         if (typeof payload.country === 'string') {
@@ -1901,7 +1988,7 @@ function mockBeaconCall(ip: string, object: string, method: string, params: Reco
           }
         }
       }
-      return { ok: true, profile_rev: rev };
+      return { ok: true, profile_rev: rev, nets: true };
     }
     case 'flux.mesh.save_snapshot':
       // Same rule as the router: refused while Adopted (the real pre-Adopt backup is kept).
@@ -1915,6 +2002,7 @@ function mockBeaconCall(ip: string, object: string, method: string, params: Reco
       if (nextMode === 'adopt') mockSetSteering(b.uci, MOCK_STEER_DEFAULTS);
       if (nextMode === 'monitor') {
         b.profile_rev = '';
+        b.nets = '';
         return { ok: true, mode: 'monitor' };
       }
       const payload = (params.payload && typeof params.payload === 'object' ? params.payload : {}) as Record<string, unknown>;

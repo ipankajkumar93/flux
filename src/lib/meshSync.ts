@@ -8,7 +8,7 @@ import { get, writable } from 'svelte/store';
 import { autoAuthenticateBeacons, forgetBeaconTrust, getBeaconAuthState, getBeaconClient, pairSignedIn, signOutBeacon } from './beaconSession';
 import { isUnpaired, notePairing } from './meshPairing';
 import { checkBeaconIpConflict, computeProfileRev, inferMeshRadioBand, steeringFromUsteer, type JoinV3Ssid, type MeshSteering, macFilterOf } from './meshCrypto';
-import { call, defaultUbusClient, UbusError, type UbusClient } from './ubus';
+import { call, defaultUbusClient, registerLogoutHook, UbusError, type UbusClient } from './ubus';
 import { radioIdsOf, waitForRadiosHealthy } from './wireless';
 
 const UBUS_NOT_FOUND = 4;
@@ -16,9 +16,11 @@ import { wirelessStatus } from './net';
 import { pollUntil } from './poll';
 import { t } from './i18n';
 import { MeshActionReply, MeshNodes, MeshStatus, callChecked, getUciConfig, noUci, optStr, type WirelessRadio } from './schemas';
-import { errorText } from './errors';
+import { errorCode, errorText } from './errors';
+import { isIpv4 } from './validate';
 import { mirrorSchedulesToAp, removeMirroredSchedules } from './wifiScheduleMesh';
 import { loadWifiSchedules } from './wifiSchedule';
+import { sharedNets, type SharedNet } from './sharedNets';
 import { eraseConfirmed, eraseResult, prepareErase, type EraseChoice } from './beaconErase';
 
 export interface GatewayWifiProfile {
@@ -35,12 +37,16 @@ export interface GatewayWifiProfile {
    * Never set for an unreadable config (that throws, C-52) or a router without radios.
    */
   noNetworks?: boolean;
+  /** Guest and IoT Wi-Fi shared with the access points (netShare.ts); empty = none, and they remove theirs. */
+  nets: SharedNet[];
 }
 
 export interface MeshSyncState {
   gatewayProfileRev: string;
   outOfSyncIps: string[];
   outOfSyncNames: Record<string, string>;
+  /** Missed a sync while their revision equals the Gateway's (roaming keys are not part of it): only a sync clears these. */
+  sameRevIps?: string[];
   lastErrorByIp: Record<string, string>;
   lastSyncedAt: number;
   syncing: boolean;
@@ -83,6 +89,32 @@ const isNetworkLan = (net: unknown): boolean => {
   return false;
 };
 
+/** Access points that did not answer while a change was sent (WIFI-13); a page reload keeps the list. */
+const MISSED_KEY = 'flux-missed-syncs';
+function readMissed(): string[] {
+  try {
+    const list: unknown = JSON.parse(sessionStorage.getItem(MISSED_KEY) || '[]');
+    return Array.isArray(list) ? list.filter((ip): ip is string => typeof ip === 'string' && isIpv4(ip)) : [];
+  } catch {
+    return [];
+  }
+}
+export const missedSyncs = writable<string[]>(readMissed());
+function setMissed(ips: string[]) {
+  missedSyncs.set(ips);
+  try {
+    if (ips.length) sessionStorage.setItem(MISSED_KEY, JSON.stringify(ips));
+    else sessionStorage.removeItem(MISSED_KEY);
+  } catch { /* storage unavailable */ }
+}
+export const forgetMissedSync = (ip: string) => setMissed(get(missedSyncs).filter((x) => x !== ip.trim()));
+const noteMissedSync = (ip: string) => setMissed([...new Set([...get(missedSyncs), ip])]);
+registerLogoutHook(() => setMissed([]));
+
+/** The join code carries the main Wi-Fi only; flux.mesh marks the revision so while Guest or IoT Wi-Fi is to come. */
+const JOINED_MAIN_ONLY = '.main';
+const joinedNoted = new Set<string>();
+
 export function markBeaconOutOfSync(ip: string, name?: string, err?: string) {
   const cleanIp = ip.trim();
   if (!cleanIp) return;
@@ -96,6 +128,7 @@ export function markBeaconOutOfSync(ip: string, name?: string, err?: string) {
 
 export function clearBeaconOutOfSync(ip: string) {
   const cleanIp = ip.trim();
+  forgetMissedSync(cleanIp);
   meshSyncState.update((st) => {
     const nextNames = { ...st.outOfSyncNames };
     const nextErrs = { ...st.lastErrorByIp };
@@ -104,6 +137,7 @@ export function clearBeaconOutOfSync(ip: string) {
     return {
       ...st,
       outOfSyncIps: st.outOfSyncIps.filter((x) => x !== cleanIp),
+      sameRevIps: (st.sameRevIps ?? []).filter((x) => x !== cleanIp),
       outOfSyncNames: nextNames,
       lastErrorByIp: nextErrs
     };
@@ -117,8 +151,14 @@ export function reconcileOutOfSyncNodes(nodes: MeshNodeLite[], gatewayProfileRev
   for (const n of nodes) {
     const ip = String(n.ip || '').trim();
     if (!ip || n.self || n.role === 'controller' || n.mode === 'monitor') continue;
+    if (gatewayProfileRev && n.profile_rev === gatewayProfileRev + JOINED_MAIN_ONLY && !joinedNoted.has(ip)) {
+      joinedNoted.add(ip);
+      noteMissedSync(ip); // meshCatchUp.ts brings the rest
+    }
     const revMismatch = Boolean(gatewayProfileRev && n.profile_rev && n.profile_rev !== gatewayProfileRev);
-    const prevMarked = existing.outOfSyncIps.includes(ip) && !n.profile_rev;
+    // Equal revisions mean it was synced meanwhile (e.g. from another computer), unless they were equal when it missed.
+    const prevMarked =
+      existing.outOfSyncIps.includes(ip) && (!n.profile_rev || Boolean(existing.sameRevIps?.includes(ip)));
     if (revMismatch || prevMarked) {
       outIps.push(ip);
       if (n.name) names[ip] = n.name;
@@ -132,20 +172,24 @@ export function reconcileOutOfSyncNodes(nodes: MeshNodeLite[], gatewayProfileRev
   }));
 }
 
+const noneIfAbsent = (e: unknown) => {
+  if (e instanceof UbusError && e.code === UBUS_NOT_FOUND) return noUci();
+  throw e;
+};
+
 /** Read Gateway active Main LAN Wi-Fi SSIDs + country + profile_rev directly from UCI/flux.mesh. */
 export async function readGatewayMainWifiProfile(client: UbusClient = defaultUbusClient): Promise<GatewayWifiProfile> {
-  const [stRes, wRes, wstRes, uRes] = await Promise.all([
+  const [stRes, wRes, wstRes, uRes, nRes] = await Promise.all([
     callChecked(MeshStatus, 'flux.mesh', 'status', {}, {}, client).catch(() => null),
     // Only "no wireless config" (NOT_FOUND: a router without Wi-Fi) means an empty profile. Any other
     // failure, a garbled reply included, throws (C-52): an empty profile would make every beacon
     // delete its LAN Wi-Fi.
-    getUciConfig('wireless', client).catch((e: unknown) => {
-      if (e instanceof UbusError && e.code === UBUS_NOT_FOUND) return noUci();
-      throw e;
-    }),
+    getUciConfig('wireless', client).catch(noneIfAbsent),
     wirelessStatus(client).catch(() => ({}) as Record<string, WirelessRadio>),
     // No usteer (not installed / unreadable): the profile carries no steering and APs keep theirs.
-    getUciConfig('usteer', client).catch(() => null)
+    getUciConfig('usteer', client).catch(() => null),
+    // Not readable: throws, as above. "Nothing shared" would take Guest and IoT Wi-Fi off every access point.
+    getUciConfig('network', client).catch(noneIfAbsent)
   ]);
   const usteerSec = Object.values(uRes ?? {}).find((s) => s['.type'] === 'usteer');
   const steering = usteerSec ? steeringFromUsteer(usteerSec) : undefined;
@@ -192,6 +236,7 @@ export async function readGatewayMainWifiProfile(client: UbusClient = defaultUbu
         hidden: truthy(s.hidden),
         isolate: truthy(s.isolate),
         roaming: truthy(s.ieee80211r), // unset means off in OpenWrt (C-54)
+        ...(truthy(s.ieee80211r) ? { mdomain: optStr(s.mobility_domain).toLowerCase() } : {}),
         ...macFilterOf(s)
       });
     }
@@ -201,14 +246,16 @@ export async function readGatewayMainWifiProfile(client: UbusClient = defaultUbu
   ssids.push(...collect());
   const hasRadios = Object.values(wVals).some((s) => s['.type'] === 'wifi-device');
 
+  const nets = sharedNets(nRes, wVals, devBand, disabledDevs);
   const countryFinal = country;
-  const profileRev = String(stRes?.profile_rev || '').trim() || computeProfileRev(countryFinal, ssids, steering);
+  const profileRev = String(stRes?.profile_rev || '').trim() || computeProfileRev(countryFinal, ssids, steering, nets);
   return {
     meshId: String(stRes?.mesh_id || 'flux'),
     role: String(stRes?.role || 'standalone'),
     country: countryFinal,
     profileRev,
     ssids,
+    nets,
     ...(steering ? { steering } : {}),
     ...(!ssids.length && hasRadios ? { noNetworks: true } : {})
   };
@@ -268,6 +315,7 @@ export async function syncSingleAdoptedBeacon(
           country: gw.country,
           profile_rev: gw.profileRev,
           ssids: gw.ssids,
+          nets: gw.nets,
           ...(gw.steering ? { steering: gw.steering } : {}),
           ...(gw.noNetworks ? { no_networks: true } : {})
         }
@@ -297,6 +345,7 @@ export async function syncSingleAdoptedBeacon(
     return { ok: true, ip: targetIp, profileRev: gw.profileRev, ...(scheduleError ? { scheduleError } : {}) };
   } catch (e) {
     const msg = errorText(e, tr('meshSync.couldNotReachBeacon', 'Could not reach beacon'));
+    if ((errorCode(e) === -1 || errorCode(e) === 7) && !(e as { httpsRequired?: unknown }).httpsRequired) noteMissedSync(targetIp); // no answer
     markBeaconOutOfSync(targetIp, undefined, msg);
     return { ok: false, ip: targetIp, error: msg };
   }
@@ -361,6 +410,7 @@ export async function syncAdoptedBeacons(opts?: {
     const outOfSyncIps: string[] = [];
     const outNames: Record<string, string> = {};
     const errs: Record<string, string> = {};
+    const sameRevIps: string[] = [];
     const failed: { ip: string; name: string; error: string }[] = [];
 
     for (const n of adopted) {
@@ -371,6 +421,7 @@ export async function syncAdoptedBeacons(opts?: {
         syncedIps.push(ip);
       } else {
         outOfSyncIps.push(ip);
+        if (n.profile_rev && n.profile_rev === gw.profileRev) sameRevIps.push(ip);
         outNames[ip] = name;
         const msg = outcome.error || 'Out of sync';
         errs[ip] = msg;
@@ -382,6 +433,7 @@ export async function syncAdoptedBeacons(opts?: {
       gatewayProfileRev: gw.profileRev,
       outOfSyncIps,
       outOfSyncNames: outNames,
+      sameRevIps,
       lastErrorByIp: errs,
       lastSyncedAt: Date.now(),
       syncing: false

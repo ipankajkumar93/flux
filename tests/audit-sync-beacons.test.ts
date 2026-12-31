@@ -79,6 +79,11 @@ test('auditRouterSnapshot catches security exposures, quiet offloading/clock/cou
   assert.ok(ids.has('fast-roaming-off'));
   assert.ok(ids.has('plain-http-ui'));
   assert.ok(ids.has('offload-bypasses-sqm'));
+  // HW-122: a device limit alone counts too (Flux stores it as bw_limit); one that is off does not.
+  const limited = (enabled: string) =>
+    auditRouterSnapshot({ ...gw, sqm: {}, flux: { l: { '.type': 'bw_limit', mac: 'AA:BB:CC:00:00:01', enabled } } }, { gatewayIp: '192.168.1.1' })
+      .findings.some((f) => f.ruleId === 'offload-bypasses-sqm');
+  assert.deepEqual([limited('1'), limited('0')], [true, false]);
   assert.ok(ids.has('dns-rebind-off'));
   assert.ok(ids.has('clock-drift'));
   assert.ok(ids.has('wan-lan-overlap'));

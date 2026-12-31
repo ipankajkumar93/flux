@@ -45,17 +45,27 @@ export const knobLabel = (key, n) => {
   return `${n} ${k.unit}`;
 };
 
+/**
+ * usteer's `min_snr` is never used: it disconnects and refuses every device below the limit, also where no router is
+ * closer, so a phone in a far corner is thrown out again and again (HW-163). The two roam_* limits only ask it to move
+ * to a router that hears it better.
+ */
 const usteerThresholds = (level) => {
   const v = intOrNull(level);
-  if (level === 'off' || v == null || v >= 0) {
-    return { roam_scan_snr: '0', roam_trigger_snr: '0', min_snr: '0', min_snr_kick_delay: '0' };
-  }
+  const on = level !== 'off' && v != null && v < 0;
   return {
-    roam_scan_snr: String(v + 10),
-    roam_trigger_snr: String(v + 5),
-    min_snr: String(v),
-    min_snr_kick_delay: '5000'
+    roam_scan_snr: on ? String(v + 10) : '0',
+    roam_trigger_snr: on ? String(v + 5) : '0',
+    min_snr: '0',
+    min_snr_kick_delay: '0'
   };
+};
+
+/** The Roaming assistant level saved in the usteer section: 5 below roam_trigger_snr, or min_snr as Flux wrote it before. */
+const assistLevelOf = (sec) => {
+  const min = intOrNull(sec.min_snr);
+  const trigger = intOrNull(sec.roam_trigger_snr);
+  return min != null && min < 0 ? min : trigger != null && trigger < 0 ? trigger - 5 : 0;
 };
 
 /** Saved Roaming assistant level, exact ('off' or e.g. '-72'): never rounded to a preset. */
@@ -91,14 +101,15 @@ export const usteerValues = (next) => {
     signal_diff_threshold: next.roamingOn ? String(diff) : '0',
     aggressiveness: String(aggr),
     band_steering_min_snr: String(band),
+    // Never refuse a device that wants in: one that knows a single access point would stay out for good (HW-156).
+    // It is moved once it is connected.
+    assoc_steering: '0',
     ...(next.bandSteering
       ? {
-          assoc_steering: '1',
           load_balancing_threshold: '1',
           band_steering_threshold: '5'
         }
       : {
-          assoc_steering: '0',
           load_balancing_threshold: '0',
           band_steering_threshold: '0',
           band_steering_interval: '0'
@@ -161,7 +172,7 @@ async function loadSteeringState(info, api) {
     // band_steering_interval 0 turns usteer's band steering off (unset = its 30 s default).
     const bandSteering = Number(sec.load_balancing_threshold || 0) > 0 && Number(sec.band_steering_threshold || 0) > 0 &&
       intOrNull(sec.band_steering_interval) !== 0;
-    const roamAssist = normalizeRoamAssist(sec.min_snr ?? sec.roam_trigger_snr ?? '0');
+    const roamAssist = normalizeRoamAssist(assistLevelOf(sec));
     return { engine, usteerSection: secName, usteerRaw: { ...sec }, dawnVals, bandSteering, roamAssist, tune: tuningFromUsteer(sec), wnm: Boolean(info?.wnm) };
   }
 
@@ -580,7 +591,7 @@ export default {
           </div>
           <div class="form-row"${usteer ? '' : ' style="border:0"'}>
             <div class="lbl">Roaming assistant
-              <small>Helps devices that hold on to a far router. One that stays weak for 5 seconds is disconnected, so it rejoins a closer one.</small></div>
+              <small>Helps devices that hold on to a far router: they are asked to move to a closer one. No device is disconnected only because its signal is weak.</small></div>
             <div class="ctl mx-ctl">
               <label class="toggle"><input type="checkbox" class="mx-roamassist-toggle" ${assistEnabled ? 'checked' : ''} ${steer.engine === 'none' || managed ? 'disabled' : ''} aria-label="Roaming assistant"/>
                 <span class="track"></span><span class="knob"></span></label>

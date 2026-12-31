@@ -219,7 +219,7 @@ test('@mutate @s0w W2 Main Wi-Fi 5 GHz on the radio with the STA uplink: AP foll
     .split('\n')
     .find((l) => l.endsWith(SSID5))!
     .split(' ')[0];
-  const apFreq = sh(GW, `iw dev ${apIf} info | awk '/channel/{print $5}' | tr -d '('`);
+  const apFreq = sh(GW, `iw dev ${apIf} info | awk '/channel/{print $3}' | tr -d '('`);
   console.log(`W2 sta freq ${staFreq} / ap ${apIf} ${apFreq}`);
   expect(apFreq, "the network is on the uplink's channel").toBe(
     sh(GW, `iw dev phy1-sta0 link | awk '/freq:/{print int($2)}'`)

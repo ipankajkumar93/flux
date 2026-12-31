@@ -8,6 +8,7 @@ import { proof } from './lib/proof';
 
 const main = (page: Page) => page.locator('.main');
 const KEEP = '/etc/flux/usage';
+const ASIDE = '/tmp/hil-usage';
 const totals = () => {
   const j = JSON.parse(sh(GW, '/usr/bin/vnstat --json', 20_000)) as {
     interfaces: { name: string; traffic: { total: { rx: number; tx: number } } }[];
@@ -62,7 +63,8 @@ test('@mutate @usagesave UH2 Save across reboots: off by default; on keeps the t
     const before = totals()[dev] ?? 0;
     expect(before, 'vnStat counted real traffic').toBeGreaterThan(5_000_000);
     sh(GW, '/etc/init.d/flux-usage shutdown; /etc/init.d/nlbwmon stop; sleep 2', 60_000);
-    sh(GW, 'rm -rf /var/lib/vnstat /var/lib/nlbwmon /var/run/flux-usage');
+    // Moved, not deleted: these are the owner's totals, and the finally block brings them back if the restore fails.
+    sh(GW, `rm -rf /var/run/flux-usage; mkdir ${ASIDE} && mv /var/lib/vnstat /var/lib/nlbwmon ${ASIDE}/`);
     sh(GW, '/etc/init.d/flux-usage boot; /etc/init.d/nlbwmon start; /etc/init.d/vnstat start; sleep 6', 60_000);
     const after = totals();
     console.log(
@@ -72,6 +74,7 @@ test('@mutate @usagesave UH2 Save across reboots: off by default; on keeps the t
     expect(sh(GW, 'ls /var/lib/nlbwmon')).toMatch(/\.db/);
     expect(trySh(GW, 'pidof vnstatd nlbwmon'), 'both services run').toBeTruthy();
     proof('UH2', 'after a restart the totals are at least those of before');
+    sh(GW, `rm -rf ${ASIDE}`);
 
     // Unchanged data is not written to flash again; cron's own command works from a bare environment.
     sh(
@@ -91,6 +94,11 @@ test('@mutate @usagesave UH2 Save across reboots: off by default; on keeps the t
     expect(totals()[dev] ?? 0, 'the live totals stay').toBeGreaterThanOrEqual(before);
     proof('UH2', 'off: copies and schedule line gone, live totals stay');
   } finally {
+    sh(
+      GW,
+      `[ ! -d ${ASIDE} ] || { /etc/init.d/vnstat stop; /etc/init.d/nlbwmon stop; sleep 2; for d in vnstat nlbwmon; do mkdir -p /var/lib/$d; cp -p ${ASIDE}/$d/* /var/lib/$d/; done; rm -rf ${ASIDE}; /etc/init.d/nlbwmon start; }`,
+      60_000
+    );
     sh(
       GW,
       `rm -rf ${KEEP}; sed -i '/# flux-usage$/d' /etc/crontabs/root; uci import flux <<'EOT'\n${flux0}\nEOT\nuci commit flux`

@@ -1,6 +1,7 @@
 // IoT Wi-Fi changes (U-R5p). Each one writes through the IoT lib and is handed to the rollback confirm
 // (default window) with a reload on keep and on revert; failures are shown. Router calls are injectable.
 import { startRollbackConfirm } from './confirm';
+import { followRename, syncSharedNets } from './wirelessRun';
 import {
   addOptional5gIot,
   createIot,
@@ -25,6 +26,8 @@ export const iotDeps = {
   renumberIotSubnet,
   removeIsolatedWifiNetwork,
   startRollbackConfirm,
+  followRename,
+  syncSharedNets,
   toast
 };
 export type IotDeps = typeof iotDeps;
@@ -39,11 +42,19 @@ async function guarded(
   write: () => Promise<unknown>,
   fallback: string,
   reload: Reload,
-  deps: IotDeps
+  deps: IotDeps,
+  /** Runs after Keep, before the access points are synced. */
+  first?: () => Promise<boolean>
 ): Promise<boolean> {
   try {
     await write();
-    deps.startRollbackConfirm(label(), { onKeep: reload, onRevert: reload });
+    deps.startRollbackConfirm(label(), {
+      onKeep: () => {
+        reload();
+        void (first?.() ?? Promise.resolve(false)).then((moved) => deps.syncSharedNets(moved));
+      },
+      onRevert: reload
+    });
     return true;
   } catch (e) {
     deps.toast(errText(e, fallback), 'error');
@@ -68,7 +79,8 @@ export async function applyIotWifi(
     () => deps.saveIotWifi(n),
     'Could not apply IoT Wi-Fi changes',
     reload,
-    deps
+    deps,
+    orig && orig.ssid !== n.ssid ? () => deps.followRename(orig) : undefined
   );
 }
 

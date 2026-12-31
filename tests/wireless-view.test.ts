@@ -8,12 +8,12 @@ import {
   bandSsidProblem,
   collidingBands,
   defaultNewEnc,
-  getSharedSsids,
   isManagedByGateway,
   riskSsids,
   txpowerProblem,
   uplinkWarning
 } from '../src/lib/wirelessView';
+import { mainOnEveryRadio } from '../src/lib/wifiOwner';
 import { autoSyncGatewayMesh, verifyBroadcast, wirelessPreflight } from '../src/lib/wirelessRun';
 import { addSharedSsidAcrossRadios, apLimitProblem, liveChannelNote } from '../src/lib/wireless';
 import { countryChannelWarnings, otherPasswordWarning, ssidChangeWarnings } from '../src/lib/wirelessView';
@@ -70,18 +70,18 @@ function radio(over: Partial<WifiRadio> = {}): WifiRadio {
   };
 }
 
-test('getSharedSsids: names on every radio, first radio order, no duplicates; none with one radio', () => {
+test('mainOnEveryRadio: names on every radio, first radio order, no duplicates; none with one radio', () => {
   const a = radio({
     ssids: [ssid({ ssid: 'Home' }), ssid({ ssid: 'IoT', ifaceId: 'b' }), ssid({ ssid: 'Home', ifaceId: 'c' })]
   });
   const b = radio({ id: 'radio1', band: '5', bandLabel: '5 GHz', ssids: [ssid({ ssid: 'Home', ifaceId: 'd' })] });
   assert.deepEqual(
-    getSharedSsids([a, b]).map((x) => x.ssid),
+    mainOnEveryRadio([a, b]).map((x) => x.ssid),
     ['Home']
   );
-  assert.deepEqual(getSharedSsids([a]), []);
+  assert.deepEqual(mainOnEveryRadio([a]), []);
   assert.deepEqual(
-    getSharedSsids([radio({ ssids: [ssid({ ssid: '' })] }), radio({ ssids: [ssid({ ssid: '' })] })]),
+    mainOnEveryRadio([radio({ ssids: [ssid({ ssid: '' })] }), radio({ ssids: [ssid({ ssid: '' })] })]),
     []
   );
 });
@@ -216,7 +216,7 @@ test('autoSyncGatewayMesh: silent with no Adopted APs or without flux-mesh; repo
   const full = await run({ attempted: 1, syncedIps: ['10.0.0.2'], outOfSyncIps: [] });
   assert.deepEqual(
     full.sort(),
-    ['error:Adopted AP 10.0.0.2: 5 GHz not broadcasting', 'success:Main Wi-Fi synced to 1 Adopted AP.'].sort()
+    ['error:Adopted AP 10.0.0.2: 5 GHz not broadcasting', 'success:Wi-Fi synced to 1 Adopted AP.'].sort()
   );
 });
 

@@ -14,6 +14,8 @@
   }
   let { rows, checking, busy, readOnly, onUpdate, onSignedIn }: Props = $props();
 
+  // The note names the ones that need a sign-in; the list holds only the others.
+  const listed = $derived(rows.filter((r) => !r.signIn));
   const behind = $derived(rows.some((r) => (!r.ok && !r.signIn) || r.changed > 0));
 </script>
 
@@ -32,25 +34,25 @@
     <ApSignInNote nodes={rows.filter((r) => r.signIn)} disabled={busy || checking} {onSignedIn}>
       {tr('wifisched.signInWhy', 'These schedules are not copied there until you sign in.')}
     </ApSignInNote>
-    <ul class="wsa-list">
-      {#each rows as r (r.ip)}
-        <li class="wsa-row">
-          <span class="wsa-name"><span class="node-badge node-adopt">{r.name}</span></span>
-          <div class="wsa-state">
-            {#if r.signIn}
-              <span class="statechip st-sched">{tr('apSignIn.notSignedIn', 'Not signed in')}</span>
-            {:else if !r.ok}
-              <span class="statechip st-paused">{tr('wifisched.apsNotUpdated', 'Not updated')}</span>
-              <span class="hint wsa-why">{r.error}</span>
-            {:else if r.changed > 0}
-              <span class="statechip st-sched">{tr('wifisched.apsBehind', 'Not up to date')}</span>
-            {:else}
-              <span class="statechip st-ok">{tr('wifisched.apsSynced', 'Up to date')}</span>
-            {/if}
-          </div>
-        </li>
-      {/each}
-    </ul>
+    {#if listed.length}
+      <ul class="wsa-list">
+        {#each listed as r (r.ip)}
+          <li class="wsa-row">
+            <span class="wsa-name"><span class="node-badge node-adopt">{r.name}</span></span>
+            <div class="wsa-state">
+              {#if !r.ok}
+                <span class="statechip st-paused">{tr('wifisched.apsNotUpdated', 'Not updated')}</span>
+                <span class="hint wsa-why">{r.error}</span>
+              {:else if r.changed > 0}
+                <span class="statechip st-sched">{tr('wifisched.apsBehind', 'Not up to date')}</span>
+              {:else}
+                <span class="statechip st-ok">{tr('wifisched.apsSynced', 'Up to date')}</span>
+              {/if}
+            </div>
+          </li>
+        {/each}
+      </ul>
+    {/if}
   {/if}
 </section>
 

@@ -77,6 +77,20 @@ async function uplink(): Promise<void> {
 export const online = (ip = GW): boolean =>
   trySh(ip, 'ping -c 2 -W 3 1.1.1.1 >/dev/null 2>&1 && echo ok', 20_000) === 'ok';
 
+/**
+ * R2's firewall lets the line in, and questions to the test devices on its radio (hilg*). Its next reload forgets that, and a new Guest or IoT network on the access point
+ * reloads it: call this again before the provider is asked. Does nothing while the rules are there.
+ */
+export function letIn(): void {
+  sh(
+    AP,
+    `nft list chain inet fw4 input | grep -q ${NFT} && exit 0
+nft insert rule inet fw4 input iifname { "${ISP}*", "hilg*" } accept comment \\"${NFT}\\"
+nft insert rule inet fw4 input iifname "ppp*" accept comment \\"${NFT}\\"
+nft insert rule inet fw4 forward iifname { "${ISP}*", "ppp*" } accept comment \\"${NFT}\\"`
+  );
+}
+
 /** Plugs the line in. Nothing answers on it until a provider is started. */
 export async function openLine(): Promise<void> {
   for (const ip of [GW, AP]) expect(uciChanges(ip), `${ip} starts clean`).toBe('');
@@ -90,12 +104,7 @@ export async function openLine(): Promise<void> {
   ispStop();
   addVlan(ISP, 'br-lan', TAG);
   sh(GW, `ip link add link br-lan name ${LINE} type vlan id ${TAG} && ip link set ${LINE} up`);
-  sh(
-    AP,
-    `nft insert rule inet fw4 input iifname "${ISP}*" accept comment \\"${NFT}\\"
-nft insert rule inet fw4 input iifname "ppp*" accept comment \\"${NFT}\\"
-nft insert rule inet fw4 forward iifname { "${ISP}*", "ppp*" } accept comment \\"${NFT}\\"`
-  );
+  letIn();
   shIn(
     AP,
     'nft -f -',
@@ -105,6 +114,11 @@ nft insert rule inet fw4 forward iifname { "${ISP}*", "ppp*" } accept comment \\
   chain nat { type nat hook postrouting priority 90; iifname { "${ISP}*", "ppp*" } oifname "br-lan" masquerade; }
 }
 `
+  );
+  // The interface without a protocol makes the line known to the network service: only then the WAN form offers it.
+  sh(
+    GW,
+    `uci set network.hilline=interface; uci set network.hilline.proto=none; uci set network.hilline.device=${LINE}`
   );
   sh(GW, 'uci set network.wwan.defaultroute=0; uci commit network; ubus call network reload; sleep 3', 30_000);
   await uplink();

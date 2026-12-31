@@ -6,7 +6,8 @@
   import Modal from '../components/Modal.svelte';
   import QrCode from '../components/QrCode.svelte';
   import LuciMap from '../components/LuciMap.svelte';
-  import OwnRouterOnly from '../components/OwnRouterOnly.svelte';
+  import NetIpv6Card from '../components/NetIpv6Card.svelte';
+  import NetShareCard from '../components/NetShareCard.svelte';
   import GuestMasterCard from '../components/guest/GuestMasterCard.svelte';
   import GuestWifiCard from '../components/guest/GuestWifiCard.svelte';
   import GuestIpPanel from '../components/guest/GuestIpPanel.svelte';
@@ -27,6 +28,7 @@
   import { session } from '../lib/stores';
   import { registerUnsavedGuard } from '../lib/unsaved';
   import { removeIsolatedWifiNetwork } from '../lib/wifiNetTx';
+  import { followRename, syncSharedNets } from '../lib/wirelessRun';
 
   let guests = $state<GuestNet[]>([]);
   let originals = $state<GuestNet[]>([]);
@@ -49,7 +51,7 @@
     try {
       const r = await removeIsolatedWifiNetwork('Guest Wi-Fi', 'guest', { alsoNetwork: removeAll });
       removeOpen = false;
-      startRollbackConfirm(guestRemoveLabel(removeAll, r.ssidsRemoved), { onKeep: load, onRevert: load });
+      startRollbackConfirm(guestRemoveLabel(removeAll, r.ssidsRemoved), { onKeep: kept, onRevert: load });
     } catch (e) {
       toast(errorText(e, tr('guestNetwork.couldNotRemoveTheGuest', 'Could not remove the guest network')), 'error');
     } finally {
@@ -81,11 +83,18 @@
     void load();
   });
 
+  async function kept(renamed?: { ifaceId: string; ssid: string }) {
+    await load();
+    const moved = renamed ? await followRename(renamed) : false;
+    void syncSharedNets(moved);
+  }
+
   // Indices i come from the {#each guests} rows or the bounded loops below, so guests[i] exists.
   const dirty = (i: number): boolean => guestNetDirty(guests[i]!, originals[i]);
 
   async function apply(i: number): Promise<boolean> {
     const g = $state.snapshot(guests[i]!);
+    const old = $state.snapshot(originals[i]);
     const bad = guestWifiProblem(g, originals[i]);
     if (bad) {
       toast(bad, 'error');
@@ -98,7 +107,7 @@
       await saveGuest(g);
       // Show what the router now has, not the local edit (C-33).
       await load();
-      startRollbackConfirm(label, { onKeep: load, onRevert: load });
+      startRollbackConfirm(label, { onKeep: () => kept(old && old.ssid !== g.ssid ? old : undefined), onRevert: load });
       return true;
     } catch (e) {
       toast(errorText(e, tr('guestNetwork.couldNotApplyChanges', 'Could not apply changes')), 'error');
@@ -131,7 +140,7 @@
       await setAllGuestsEnabled($state.snapshot(guests), enabled);
       await load(); // re-read instead of trusting the local snapshot (C-33)
       startRollbackConfirm(enabled ? 'Enabled all guest networks' : 'Disabled all guest networks', {
-        onKeep: load,
+        onKeep: kept,
         onRevert: load
       });
     } catch (e) {
@@ -146,7 +155,7 @@
     busy = true;
     try {
       await createGuest();
-      startRollbackConfirm('Guest network setup', { onKeep: load, onRevert: load });
+      startRollbackConfirm('Guest network setup', { onKeep: kept, onRevert: load });
     } catch (e) {
       toast(errorText(e, tr('guestNetwork.couldNotCreateTheGuest', 'Could not create the guest network')), 'error');
     } finally {
@@ -158,7 +167,7 @@
     busy = true;
     try {
       const nextIp = await renumberGuestSubnet(suggestedFreeIp);
-      startRollbackConfirm(`Move Guest Wi-Fi to ${nextIp}/24`, { onKeep: load, onRevert: load });
+      startRollbackConfirm(`Move Guest Wi-Fi to ${nextIp}/24`, { onKeep: kept, onRevert: load });
     } catch (e) {
       toast(errorText(e, tr('guestNetwork.couldNotRenumberGuestSubnet', 'Could not renumber Guest subnet')), 'error');
     } finally {
@@ -198,7 +207,6 @@
     </div>
   </div>
 {:else}
-  <OwnRouterOnly network={tr('common.guestWiFi', 'Guest Wi-Fi')} />
   <GuestMasterCard
     {guests}
     {originals}
@@ -224,6 +232,10 @@
         onApply={() => void apply(i)}
       />
     {/each}
+  </div>
+  <div class="u-mt-18">
+    <NetShareCard id="guest" network={tr('common.guestWiFi', 'Guest Wi-Fi')} bind:busy onChanged={load} />
+    <NetIpv6Card id="guest" network={tr('common.guestWiFi', 'Guest Wi-Fi')} bind:busy />
   </div>
   <GuestIpPanel {subnetIp} {netmask} {dhcpStart} {dhcpLimit} {dhcpDisabled} />
   <details class="adv u-max-w-720 u-mt-18">

@@ -143,6 +143,8 @@ export function isValidHHMM(raw: string): boolean {
   return /^([01]\d|2[0-3]):([0-5]\d)$/.test(raw.trim());
 }
 
+const SPEED_CRONS: readonly string[] = ['off', 'hourly', 'every6h', 'every12h', 'daily', 'weekly'] satisfies SpeedCron[];
+
 export function validateMonitorConfig(cfg: MonitorConfig): string | null {
   if (!isHostnameOrIp(cfg.probeTarget.trim())) {
     return 'Probe target must be a valid IPv4/IPv6 address or hostname.';
@@ -157,6 +159,7 @@ export function validateMonitorConfig(cfg: MonitorConfig): string | null {
   if (srv && DNS_ONLY_IPS.has(srv)) {
     return `${srv} is a DNS/ping IP and does not run an iperf3/netperf speed server.`;
   }
+  if (!SPEED_CRONS.includes(cfg.speedCron)) return tr('monitor.badSchedule', 'Choose one of the schedules in the list.');
   if (cfg.speedCronTime && !isValidHHMM(cfg.speedCronTime)) {
     return 'Schedule time must be a valid 24-hour time (HH:MM).';
   }

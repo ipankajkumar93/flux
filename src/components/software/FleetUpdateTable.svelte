@@ -118,9 +118,7 @@
             {/if}
           </td>
           <td class="u-text-right u-ws-nowrap">
-            {#if locked(r)}
-              <span class="statechip st-sched">{tr('apSignIn.notSignedIn', 'Not signed in')}</span>
-            {:else if r.hasUpdate && !$session.readOnly}
+            {#if r.hasUpdate && !locked(r) && !$session.readOnly}
               <button
                 class="btn sm {r.role === 'gateway' ? 'good' : 'primary'}"
                 type="button"
@@ -163,19 +161,15 @@
           <span class="u-c-good-text u-fw-600">{tr('fleetUpdateTable.upToDate', 'Up to date ({appVersion})', { appVersion: r.installedVersion || appVersion })}</span>
         {/if}
       </div>
-      {#if locked(r) || (r.hasUpdate && !$session.readOnly)}
+      {#if r.hasUpdate && !locked(r) && !$session.readOnly}
         <div class="mcard-actions">
-          {#if locked(r)}
-            <span class="statechip st-sched">{tr('apSignIn.notSignedIn', 'Not signed in')}</span>
-          {:else}
-            <button
-              class="btn sm {r.role === 'gateway' ? 'good' : 'primary'}"
-              type="button"
-              onclick={() => onUpdate([r])}
-            >
-              {tr('common.update', 'Update')}
-            </button>
-          {/if}
+          <button
+            class="btn sm {r.role === 'gateway' ? 'good' : 'primary'}"
+            type="button"
+            onclick={() => onUpdate([r])}
+          >
+            {tr('common.update', 'Update')}
+          </button>
         </div>
       {/if}
     </div>

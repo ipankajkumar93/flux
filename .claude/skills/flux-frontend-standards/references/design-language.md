@@ -48,7 +48,8 @@ Keep every screen visually cohesive across light and dark modes (`src/app.css`, 
 
 ## 6. Messages in a Page or Card (user decision 2026-12-28)
 - Every important message uses `src/components/Notice.svelte`: text on the left (what is wrong in bold, then why), optional `btn sm` buttons on the right (`action` snippet, never `primary`), no icon. `tone`: `warn` (default), `crit`, `good`, `info`. Only the words, the button and its action differ. No other banner styles.
-- A sign-in to access points is always asked for with `ApSignInNote.svelte`: one notice per page or card, "Sign in to all (n)". Rows only show the `Not signed in` chip (`apSignIn.notSignedIn`), never their own button.
+- A sign-in to access points is always asked for with `ApSignInNote.svelte`: one notice per page or card, "Sign in to all (n)". Rows never have their own sign-in button.
+- What the note says is not said again (user decision 2026-12-30): a list beside it has no rows for the access points it names, only for those with something else to say (up to date, failed, offline), and is not drawn when none is left. Tables with more about each router (Beacons, Software) keep the row, without a `Not signed in` chip.
 - Not notices: field validation errors (under the field), full-page load failures with Retry (`LoadFailed`), toasts.
 - Toasts are filled completely with their status colour (`--toast-good/crit/warn/info`, white text and icon), same in light and dark (user decision 2026-12-29).
 
@@ -64,3 +65,10 @@ Keep every screen visually cohesive across light and dark modes (`src/app.css`, 
 ## 9. Time Fields (user decision 2026-12-29)
 - `input[type=time]` is at least 150 px wide (rule in `src/app.css`): Firefox puts no gap between "10:30 PM" and its clock button and covers the text in a narrower field. Never set a smaller width or `min-width: 0` on one.
 - Two times in a row: put the word "to" and the second field in one `<span class="time-to">`, so they wrap together. `e2e/time-fields.spec.ts` checks both.
+- **Times, days, months and schedules are chosen, never typed (user decision 2026-12-30).** A time is `TimePick.svelte` (hour and
+  minute lists; never `input[type=time]`, browsers let people type in it), everything else a list or day buttons; a repeating schedule is `SchedulePicker.svelte` (`src/lib/cronPick.ts`). Never a text field, also not "for experts". The lists offer only what
+  exists (no 31 February). The save function refuses everything else again, because a page can be changed in the browser (`tests/hil/lib/tamper.ts`).
+
+## 10. Every Wi-Fi Page Lists Only Its Own Networks (user decision 2026-12-30)
+- Main Wi-Fi: main networks only (unified, per band, band tabs). Guest, IoT and segment networks appear on their own pages. The page of a network comes from `wifiOwner()` (`src/lib/wifiOwner.ts`), never from its name; a network no page knows stays on Main Wi-Fi.
+- Adopted AP: "Managed by Gateway" on every Wi-Fi page, and below it the networks of that page, to read only. Wi-Fi Schedule is the last of these four tabs: it lists the networks of all of them.

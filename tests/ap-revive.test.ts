@@ -145,3 +145,20 @@ test('hooks: kept and rolled-back changes watch the APs; flux.mesh reloads Wi-Fi
   assert.match(readFileSync('openwrt/Makefile', 'utf8'), /files\/usr\/libexec\/flux\/ap-revive\.uc/, 'packaged');
   assert.doesNotMatch(readFileSync('src/lib/apRevive.ts', 'utf8'), /call\('network\.wireless'/, 'the browser never calls network.wireless');
 });
+
+test('HW-160: the check after a Wi-Fi change never holds up the reloads of other services', () => {
+  const init = readFileSync('openwrt/files/etc/init.d/flux-fw', 'utf8').replace(/\\\n\s*/g, '');
+  const job = init.split('\n').find((l) => /^\s*procd_add.*ap-revive\.uc/.test(l))!;
+  assert.match(job, /"wireless" \/bin\/sh -c "ucode \S+ap-revive\.uc watch <\/dev\/null >\/dev\/null 2>&1 &"$/);
+});
+
+test('HW-157: fast roaming after a restart of the network is packaged, survives an upgrade and starts on ifup', () => {
+  const file = 'etc/hotplug.d/iface/96-flux-ap-roaming';
+  assert.ok(readFileSync('openwrt/Makefile', 'utf8').includes(`./files/${file} $(1)/${file}`));
+  assert.ok(readFileSync('scripts/hil/deploy.sh', 'utf8').includes(`openwrt/files/${file} /${file} 755`));
+  assert.match(readFileSync('openwrt/files/lib/upgrade/flux.sh', 'utf8'), /iface\/96-flux-ap-roaming/);
+  const event = readFileSync(`openwrt/files/${file}`, 'utf8');
+  assert.match(event, /"\$ACTION" = "ifup"/);
+  assert.match(event, /ieee80211r='1'/, 'nothing runs on a router without fast roaming');
+  assert.match(event, /flock -n 8 \|\| exit 0/, 'one looks, one waits');
+});

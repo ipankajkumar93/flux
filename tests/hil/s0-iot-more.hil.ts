@@ -86,7 +86,7 @@ test('@mutate @iotmore IOT-01 IOT-02 IOT-04 The LAN opens the IoT device, never 
     PEER,
     `ip rule add from ${ip} lookup 177 prio 177; ip route add default via ${gw} dev ${c.dev} onlink table 177; nft insert rule inet fw4 input iifname "${c.dev}" accept comment '"hil"'; true`
   );
-  const fromR1 = trySh(DUT, `wget -q -T 5 -O /dev/null http://${ip}/ && echo ok`);
+  const fromR1 = trySh(DUT, `wget --no-check-certificate -q -T 5 -O /dev/null http://${ip}/ && echo ok`);
   expect(fromR1, 'control: the IoT device has a page that answers').toBe('ok');
   sh(
     DUT,

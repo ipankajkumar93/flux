@@ -28,9 +28,11 @@ const MEM_WARN = 90;
 async function lookupProblem(accessPoint: boolean): Promise<Finding | null> {
   const probes = routerProbes();
   try {
-    if (await probes.lookup(DIAG_TARGETS.host)) return null;
-    // No name and no answer from any address either: the line is the fault, not DNS.
-    if (!(await probes.ping(DIAG_TARGETS.ip)))
+    const [named, reached] = await Promise.all([probes.lookup(DIAG_TARGETS.host), probes.ping(DIAG_TARGETS.ip)]);
+    // The router remembers names for a while, also without internet (HW-137). Some lines do not let a ping through.
+    if (named && (reached || (await probes.answersNow()))) return null;
+    // No answer from any address either: the line is the fault, not DNS.
+    if (!reached)
       return {
         id: 'wan',
         title: tr('conncheck.netFail', 'The internet does not answer.'),

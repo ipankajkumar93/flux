@@ -108,6 +108,8 @@ export const TIMEOUT_MS = {
   apReviveQuiet: 60_000,
   /** HW-30: flux.monitor revive_ap restarts a radio (down + up), a few seconds. */
   apRevive: 30_000,
+  /** LAN-06: flux.monitor dhcp_servers waits up to 6 s for an answer. */
+  dhcpAsk: 15_000,
   /** Probes stop this long before the confirm window closes, so the decision lands before the router's own rollback. */
   healthMargin: 10_000
 } as const;
@@ -123,6 +125,15 @@ export const POLL_MS = {
   sessionKeepAlive: 180_000,
   /** The same for access point sessions, which last 30 minutes idle and cost a relayed request each. */
   beaconKeepAlive: 600_000,
+  /** A refused edit the router would not take back yet (another change waits for Keep). */
+  leftoverEdits: 10_000,
+  /** An access point that missed a Wi-Fi change: is it back? */
+  missedSync: 30_000,
+  /** Guest/IoT page: an access point that still checks a shared network. */
+  apNets: 5_000,
+  /** The same page when every access point has it on the air: one can still lose the way to the Gateway. */
+  apNetsOk: 20_000,
+  netIpv6: 5_000,
   reachability: 4_000,
   /** Overview's background poll reuses an AP's last answer this long: APs are read every second poll. */
   beaconAnswer: 8_000,
@@ -135,3 +146,5 @@ export const POLL_MS = {
   /** "Ready to adopt" rescan while the Beacons page is open (TO_DO 13: every 10 min). */
   readyAdoptScan: 600_000
 } as const;
+/** Where the package lists of a stock OpenWrt come from. */
+export const PACKAGE_SERVER = 'downloads.openwrt.org';

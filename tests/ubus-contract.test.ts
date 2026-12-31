@@ -302,7 +302,7 @@ test('Wireless LuCI Operating Frequency (Mode, Channel+MHz, Width) and Firewall 
   assert.equal(switchWifiMode('VHT80', 'N', '5', ['HT20', 'HT40', 'VHT80']), 'HT40');
   assert.equal(switchWifiMode('HT40', 'Legacy', '5', ['HT20', 'HT40']), 'NOHT');
 
-  // Firewall rule omitted or 'all' protocol preserves 'all' instead of defaulting to 'tcp'
+  // 'all' stays 'all'; without a protocol fw4 takes TCP and UDP (container, HW-123)
   installMockFetch((obj, method, params) => {
     if (obj === 'uci' && method === 'get' && params.config === 'firewall') {
       return {
@@ -319,7 +319,7 @@ test('Wireless LuCI Operating Frequency (Mode, Channel+MHz, Width) and Firewall 
   assert.deepEqual(fwRules.map((r) => [r.name, r.proto]), [
     ['Allow-Ping', 'icmp'],
     ['Allow-Any-Explicit', 'all'],
-    ['Allow-Any-Omitted', 'all']
+    ['Allow-Any-Omitted', 'tcp udp']
   ]);
 
   // Wireless security options match OpenWrt 25.12 LuCI keys & labels

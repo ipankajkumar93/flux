@@ -87,10 +87,14 @@ test('system.ts handles timezones, NTP, Dropbear SSH + keys, cron reboot schedul
     assert.equal(await loadDefaultPage(), false);
     assert.equal(router.uci.uhttpd.main.index_page, undefined);
 
-    // Scheduled reboot clamps out-of-range fields and preserves other cron entries
+    // Scheduled reboot refuses out-of-range fields and preserves other cron entries
     const rb = await loadRebootSchedule();
     assert.deepEqual(rb, { enabled: true, hour: 4, minute: 15, day: '0' });
-    await saveRebootSchedule({ enabled: true, hour: 99, minute: -5, day: 'bad' });
+    const cronBefore = router.files['/etc/crontabs/root'];
+    for (const bad of [{ hour: 99 }, { minute: -5 }, { hour: NaN }, { minute: 2.5 }, { day: 'bad' }, { day: '7' }])
+      await assert.rejects(saveRebootSchedule({ enabled: true, hour: 4, minute: 0, day: '*', ...bad }), /between 00:00 and 23:59/);
+    assert.equal(router.files['/etc/crontabs/root'], cronBefore, 'nothing written');
+    await saveRebootSchedule({ enabled: true, hour: 23, minute: 0, day: '*' });
     assert.match(router.files['/etc/crontabs/root'], /0 23 \* \* \* \/sbin\/reboot # flux-reboot/);
     assert.match(router.files['/etc/crontabs/root'], /0 2 \* \* \* \/usr\/bin\/custom/);
     await saveRebootSchedule({ enabled: false, hour: 4, minute: 0, day: '*' });
@@ -215,7 +219,7 @@ test('software.ts, services.ts, and usb.ts validate names/paths and handle apk/r
     assert.equal(sw.packages[0].notable?.id, 'ksmbd');
     assert.equal(sw.packages[1].notable?.id, 'tailscale');
 
-    assert.deepEqual(await searchAvailablePackages('apk', 'bad pkg; id'), []);
+    await assert.rejects(() => searchAvailablePackages('apk', 'bad pkg; id'), /not a valid package name/);
     assert.equal((await searchAvailablePackages('apk', 'sqm')).length, 1);
     await assert.rejects(() => installPackage('apk', 'bad;pkg'), /Invalid package name/);
     await assert.rejects(() => removePackage('apk', '../bad'), /Invalid package name/);

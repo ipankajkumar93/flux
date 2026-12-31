@@ -14,6 +14,9 @@
 // Run each row with its own --grep, in order; the baseline is kept in tests/hil/.results/mode-base.json.
 import { test, expect, type Page } from '@playwright/test';
 import { GW, AP, sh, trySh, uciGet, uciChanges, waitFor, configSnapshot, changedConfigs, runningAps } from './lib/router';
+import { proof } from './lib/proof';
+import { makeNet, onAirAt } from './lib/ownNet';
+import { restoreConfigs } from './lib/router';
 import { signIn, openRoute, useGatewayPassword } from './lib/ui';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { uciFlat, diffFlat, printDiff } from './lib/diff';
@@ -71,7 +74,8 @@ async function upgrade(page: Page, id: string): Promise<void> {
   expect(uciGet(AP, 'flux.mesh.profile_rev'), `${id}: R2 follows the Gateway's profile`).toBe(gwRev);
   expect(sh(AP, 'uci show wireless'), `${id}: no default-valued flags (HW-28/55)`).not.toMatch(/\.(disabled|hidden|isolate)='0'/);
   const running = ssidsOn(AP);
-  const strays = running.filter((x) => !want.some((w) => w.ssid === x));
+  const guest = uciGet(GW, 'network.flux_net_guest') ? sh(GW, `uci show wireless | sed -n "s/^wireless\\.\\([^.]*\\)\\.network='guest'$/\\1/p"`).split('\n').map((x) => uciGet(GW, `wireless.${x}.ssid`)) : [];
+  const strays = running.filter((x) => !want.some((w) => w.ssid === x) && !guest.includes(x));
   expect(strays, `${id}: none of R2's own SSIDs left beside the Gateway's`).toEqual([]);
   for (const w of want) {
     expect(await waitFor(() => ssidsOn(AP).includes(w.ssid), 120_000, 3000), `${id}: R2 broadcasts ${w.ssid}`).toBe(true);
@@ -123,7 +127,7 @@ async function downgrade(page: Page, id: string, reset: boolean): Promise<void> 
     printDiff(`${id}: R2 vs its adopted state`, d);
     expect(d.added, `${id}: nothing added`).toEqual([]);
     expect(d.changed, `${id}: nothing rewritten`).toEqual([]);
-    expect(d.removed.filter((k) => !ROAM.test(k)), `${id}: only mesh roaming removed`).toEqual([]);
+    expect(d.removed.filter((k) => !ROAM.test(k) && !/\.flux_net_/.test(k)), `${id}: only mesh roaming removed`).toEqual([]);
     expect([...now.keys()].filter((k) => k.startsWith('wireless.') && ROAM.test(k)), `${id}: no mesh roaming left`).toEqual([]);
   }
 }
@@ -146,6 +150,26 @@ test('@mutate @modeswitch MODE-UP-2 Upgrade to Adopted AP again', async ({ page 
 test('@mutate @modeswitch MODE-DOWN Switch to Monitored AP without reset: monitor, keeps the Gateway Wi-Fi as its own', async ({ page }) => {
   test.setTimeout(600_000);
   await downgrade(page, 'MODE-DOWN', false);
+});
+test('@mutate @modeswitch MESH-11 The guest network of the Gateway comes and goes with the role of the access point', async ({ page }) => {
+  test.setTimeout(1_200_000);
+  const gw0 = configSnapshot(GW);
+  const own = () => sh(AP, 'uci show network | grep flux_net_; uci show wireless | grep flux_net_; true');
+  try {
+    await signIn(page, GW);
+    const net = await makeNet(page, 'guest');
+    expect(own(), 'a Monitored AP does not get it').toBe('');
+    proof('MESH-11', 'a Monitored AP does not broadcast the guest network of the Gateway', 'Gateway');
+    await upgrade(page, 'MESH-11');
+    expect(await onAirAt(AP, net), 'adopted: on the air').not.toBe('');
+    proof('MESH-11', 'when it becomes an Adopted AP, the guest network is on the air there', 'Gateway');
+    await downgrade(page, 'MESH-11', false);
+    expect(await waitFor(() => own() === '', 60_000), 'monitored again: nothing left').toBe(true);
+    expect(sh(AP, 'ip link show br-fx-guest >/dev/null 2>&1 && echo there || echo gone')).toBe('gone');
+    proof('MESH-11', 'when it becomes a Monitored AP again, nothing of the guest network is left there', 'Gateway');
+  } finally {
+    restoreConfigs(GW, gw0);
+  }
 });
 test('@mutate @modeswitch MODE-RESET R2 own Wi-Fi + services back to the baseline (ssh), still Monitored', () => {
   test.setTimeout(300_000);

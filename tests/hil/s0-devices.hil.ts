@@ -254,6 +254,9 @@ test.describe('with a device on the Gateway', () => {
 
     panel = await openPanel(page, dev.mac);
     await panel.getByRole('button', { name: /^Delete static IP/ }).click();
+    const confirmModal = page.getByRole('dialog', { name: /^Delete static IP for / });
+    await expect(confirmModal).toBeVisible({ timeout: 10_000 });
+    await confirmModal.getByRole('button', { name: 'Delete static IP', exact: true }).click();
     await expect(said(page, /^Static IP removed/)).toBeVisible({ timeout: 120_000 });
     expect(sh(DUT, `uci show dhcp | grep -c "\\.ip='${dev.ip}'" || true`), 'no reservation left').toBe('0');
     expect(changedConfigs(limited, others(configSnapshot(DUT))), 'block and limit untouched').toEqual([]);
@@ -333,7 +336,10 @@ test.describe('with a device on the Gateway', () => {
         proof('DEV-05', name);
       }
     } finally {
-      trySh(AP, `ip addr add ${dev.ip}/32 dev hilsta; true`);
+      trySh(
+        AP,
+        `ip addr add ${dev.ip}/32 dev hilsta 2>/dev/null; ip route replace ${GW}/32 dev hilsta src ${dev.ip} table 177; ip route replace default via ${GW} dev hilsta src ${dev.ip} onlink table 177; true`
+      );
       sh(DUT, `grep -qi '${mac}' /tmp/dhcp.leases || echo '${lease}' >> /tmp/dhcp.leases`);
     }
   });

@@ -3,6 +3,7 @@
 import { resetRollbackGuard, setSession } from '../../src/lib/ubus';
 import { setVerifiedConfirmTiming } from '../../src/lib/confirm';
 import { setHealthTiming } from '../../src/lib/healthProbes';
+import { setUplinkRangeTiming } from '../../src/lib/uplinkRange';
 import { setUplinkTiming } from '../../src/lib/uplinkRevive';
 import { RUN_HELPER, realCommand } from '../../src/lib/runHelper';
 
@@ -101,6 +102,7 @@ export function createMockRouter(opts: MockRouterOptions = {}) {
   // Apply-with-verified-confirm waits for services to settle on a real router; not in unit tests.
   setVerifiedConfirmTiming({ settleMs: 0, intervalMs: 0, budgetMs: 50 });
   setHealthTiming({ budgetMs: 200, dfsBudgetMs: 200, intervalMs: 20 });
+  setUplinkRangeTiming(60, 10);
   setUplinkTiming({ stuckMs: 30, watchMs: 200, intervalMs: 10 });
   resetRollbackGuard(opts.rollbackGuard ?? false);
 

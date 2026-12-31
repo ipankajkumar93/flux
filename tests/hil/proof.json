@@ -1,13 +1,42 @@
 {
  "A1": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "settings as before": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the name is in the settings and in the running system": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the page shows the new name and time zone after a reload": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the time zone too, and the clock follows": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "A10": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "Remove deletes the secret": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "settings as before": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the check of the access points runs only while it is on": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the secret is only in its own file, readable by root only, and never shown": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the settings are on the router": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "A11": {
   "day": "2026-12-29",
@@ -15,9 +44,31 @@
   "proven": {}
  },
  "A12": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "a reload shows the time": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "an emptied or impossible time is refused, also when the page is changed in the browser": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "changed in Scheduled Tasks, Administration shows the new time": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "it stands in Scheduled Tasks with its day and time": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "off removes only this line": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "removed in Scheduled Tasks, it is off in Administration and other lines stay": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the line is in the crontab with its time and day": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "A13": {
   "day": "2026-12-29",
@@ -30,9 +81,19 @@
   "proven": {}
  },
  "A1b": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "a removed and an added server are in the settings": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "settings as before": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the running time service asks exactly these": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "A2": {
   "day": "2026-12-29",
@@ -40,49 +101,185 @@
   "proven": {}
  },
  "A3": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "Blink 100/900: the LED really has the timer with these times": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "deleted: configuration byte for byte as before, the LED has its old trigger": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the rule is in the configuration and still on the page after a reload": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "A4": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "Disable and Enable change what starts at boot": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "SSH has no Stop": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Stop, Start and Restart do so on the router, Restart with a new process": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a removed task leaves the file as before": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a task added on the page runs at its time": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the page shows the state of the router after each": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "A4-PRESET": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "Add writes that line": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Remove leaves the file as before": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "each choice makes its schedule": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "each preset fills its schedule": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "A5": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "Undo only stages": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "View diff shows the old and the new value": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a change is listed with who, page and what": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "applied: settings as before and the running name too": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "A6": {
   "day": "2026-12-29",
   "failed": [],
   "proven": {}
  },
- "A8": {
-  "day": "2026-12-29",
+ "A7": {
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "after Install the package is in apk and world": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "after Remove world and the installed list are as before": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the installed list equals apk list -I": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "A8": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "DNS lookup: the answers are those of the router": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "nothing is written": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "ping: the page shows the router's own result": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "traceroute: the first hop is the router's gateway": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "unsafe input is refused and nothing runs": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "A8b": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "double NAT is named when the uplink has a private address": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "each preset chip fills the target and runs on the router": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "nothing is written": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the verdict fits what the router can really reach": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "A9": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "Fix All repairs them on the router": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "one password signs in all access points": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "settings as before": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the findings are gone after it": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the findings of both routers are shown": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "AL2": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "Remove deletes them": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "it comes back: the message arrives": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "settings as before": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the Telegram token and chat are only in the secret file": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the internet line goes down: the message arrives": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "AL2-ADP": {
   "day": "2026-12-29",
@@ -90,24 +287,64 @@
   "proven": {}
  },
  "ALR-02": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "both channels keep their state and are locked": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "off: an event sends nothing": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "on again: an event arrives": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the details stay saved": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "ALR-03": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "Telegram off: only ntfy gets it": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "ntfy off: only Telegram gets the message": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the saved details are unchanged": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "ALR-04": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "equal times are refused": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "inside the hours nothing is sent, also over midnight": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "no flood when the hours end": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "outside it is sent": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "ALR-05": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "the message of a lost internet is sent when it is back": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "ALR-06": {
   "day": "2026-12-29",
@@ -120,9 +357,19 @@
   "proven": {}
  },
  "ALR-08": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "a token with an http server is refused": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "not in the settings, not in the log": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the file is readable by root only": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "ALR-09": {
   "day": "2026-12-29",
@@ -130,18 +377,74 @@
   "proven": {}
  },
  "AM2": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "Guests lists the gaps the settings really have": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Not set removes it": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Trusted lists none": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "firewall and Wi-Fi are not touched": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the purpose is stored on the router": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "BCN-14": {
   "day": "2026-12-30",
   "failed": [],
   "proven": {
    "a Wi-Fi device is listed although the access point knows no address of it (HW-105)": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
+ },
+ "BCN-15": {
+  "day": "2026-12-30",
+  "failed": [
+   "desktop: @mutate @bcnradio BCN-15 channel, width, power and the radio switch of an Adopted AP"
+  ],
+  "proven": {
+   "not kept in time: the old radio settings are on air again": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "BH1": {
+  "day": "2026-12-30",
+  "failed": [
+   "desktop: @mutate @bh1 BH1 Wireless Backhaul: set up, 90 s without the cable, remove"
+  ],
+  "proven": {}
+ },
+ "BHL-10": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "the cable is back: the guest network goes on": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "without the cable the guest network at the access point still reaches the Gateway": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "BW6": {
+  "day": "2026-12-30",
+  "failed": [
+   "desktop: @mutate @bw6 BW6 One limit for IPv4 and IPv6"
+  ],
+  "proven": {}
  },
  "CH-ADP": {
   "day": "2026-12-29",
@@ -159,39 +462,95 @@
   "proven": {}
  },
  "D2": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "Cloudflare: names are asked only at its servers": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Log DNS queries: another device's question is in the system log": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the preset is still chosen after a reload": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "D2b": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "Custom: questions go to the typed servers": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Quad9, Google and AdGuard: questions go only to the chosen one's servers": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "back to the provider's DNS: no server left in the configuration": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "names resolve with each choice": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "D3": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "an unknown name with that suffix is not asked outside": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the names of the router use the new suffix": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the old suffix is back after changing it back": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "D4": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "DNS and DHCP answer after each change": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "authoritative off and on reaches dnsmasq": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "private reverse lookups off and on reaches dnsmasq": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "rebind protection off and on reaches dnsmasq": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "D5": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "a host name answers another device": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "an alias answers with the address of its target": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "removed: neither answers": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "DEV-01": {
   "day": "2026-12-30",
   "failed": [],
   "proven": {
    "Wi-Fi device: Pause, Block, Kick and Wake; the buttons follow the state at once": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "wired device: no Kick, Wake is there": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
@@ -200,13 +559,13 @@
   "failed": [],
   "proven": {
    "Kick in Clients of an access point": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "Kick in the device panel": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "Kick in the row: the router drops it, it comes back, nothing is blocked or written": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
@@ -215,48 +574,55 @@
   "failed": [],
   "proven": {
    "after signing in the device is dropped on R2 and comes back": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "not signed in: no Kick reaches the Gateway's own Wi-Fi, the page asks to sign in": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
  "DEV-04": {
   "day": "2026-12-30",
-  "failed": [
-   "desktop: @mutate @devs DEV-04 A phone with a private address: marked; with the next address a new device"
-  ],
-  "proven": {}
+  "failed": [],
+  "proven": {
+   "marked as a private address, with what that means for a static IP or a block": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "with a new address it is a new device: not blocked, another lease": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "DEV-05": {
   "day": "2026-12-30",
   "failed": [],
   "proven": {
    "IPv6 only: listed, no Reserve that cannot work": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "no address at all: listed, no Reserve that cannot work": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
  "DEV-06": {
   "day": "2026-12-30",
-  "failed": [
-   "desktop: @mutate @limits DEV-06 Reserving the address another device uses now is refused and names it"
-  ],
-  "proven": {}
+  "failed": [],
+  "proven": {
+   "the leased address of another device is refused and names it": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "DEV-07": {
   "day": "2026-12-30",
   "failed": [],
   "proven": {
    "same IP: refused, names the other device": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "same MAC: refused, names the other device": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
@@ -265,10 +631,10 @@
   "failed": [],
   "proven": {
    "an address outside the pool but inside the subnet is saved and served": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "network, broadcast, router, other subnet and text are refused with a reason": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
@@ -277,38 +643,40 @@
   "failed": [],
   "proven": {
    "63 characters: saved, DNS answers it": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "64 characters: refused, nothing written, DNS and DHCP keep running": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "only emoji: refused, the old name stays": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "two devices with one name: saved and said, DNS keeps running": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "umlauts and spaces: saved as a valid name and the page says which": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
  "DEV-11": {
   "day": "2026-12-30",
-  "failed": [
-   "desktop: @mutate @devs DEV-11 Delete static IP of a blocked and limited device"
-  ],
-  "proven": {}
+  "failed": [],
+  "proven": {
+   "blocked and limited device: Delete static IP leaves block and limit in place": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "DEV-12": {
   "day": "2026-12-30",
   "failed": [],
   "proven": {
    "Wake sends one magic packet on the LAN": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "without the package: a clear hint": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
@@ -317,13 +685,58 @@
   "failed": [],
   "proven": {
    "Save is off for an unchanged name": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-29 0.4.2"
    },
    "no Delete static IP without one": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-29 0.4.2"
    },
    "typed text stays while the panel saves": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-29 0.4.2"
+   }
+  }
+ },
+ "DIAG-01": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "; reboot, $(id), backticks, | and a leading dash are refused, nothing runs": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a name: each tool takes it": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a web address with https:// is refused with a message": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "an IPv6 address: ping, traceroute and DNS lookup take it": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "empty: the button does nothing": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the router is given a list of arguments, never a shell line": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "DIAG-02": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "192.0.2.1: ping ends by itself and says that nothing answers": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a name that does not exist: DNS lookup says so": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a tool that is missing: the page says which one": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "no process is left after it, also when the page was closed": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "traceroute to it ends by itself with a result": {
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
@@ -333,20 +746,82 @@
   "proven": {}
  },
  "DNS-01": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "a device's own DHCP name answers": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a name answers short and with the local suffix, from the router and from another device": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "ping by name works": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "DNS-02": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "DNS and DHCP run after each": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a local name equal to a real site: only that name changes, other sites open": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a wildcard is refused with a message": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "an alias that exists already, and a loop over two aliases, are refused with the reason": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "an alias to a name that does not exist gives no answer and stops nothing": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "names, addresses and aliases that are not valid are refused": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "DNS-03": {
-  "day": "2026-12-29",
-  "failed": [
-   "desktop: @mutate @netmore DNS-03 A public name with a private address: blocked by rebind protection, and Flux says so or offers an exception"
-  ],
-  "proven": {}
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "a public name with a private address is blocked while the protection is on": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "another domain stays blocked and the protection stays on": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "taken out of the list: blocked again": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the allowed domain resolves": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "DNS-05": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
+  "proven": {
+   "back to working servers: the finding goes": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "names do not resolve while the line works": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the Network Doctor names DNS as the fault, not the internet": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "DOC-01": {
+  "day": "2026-12-30",
+  "failed": [
+   "desktop: @mutate @docfault DOC-01 Every fault is found and is green after the repair"
+  ],
   "proven": {}
  },
  "DV-ADP": {
@@ -374,15 +849,40 @@
   "failed": [],
   "proven": {}
  },
+ "DWAN-03": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "WireGuard kill switch and Dual WAN: with the tunnel down nothing of the device leaves over the second line": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
  "F1": {
   "day": "2026-12-29",
   "failed": [],
   "proven": {}
  },
  "F2": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "Delete leaves nothing": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Disable: it goes through again": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Edit changes the same rule": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "ping of the LAN device through the router stops, the router itself still pings": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the rule is in the settings and in the live rules": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "F3b": {
   "day": "2026-12-29",
@@ -390,19 +890,67 @@
   "proven": {}
  },
  "F4": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "a reload shows the device": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "off: closed from outside, settings as before": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "on: the live rule sends everything to the device": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the outside client gets the page of the device": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "F5": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "Drop invalid packets is in the live rules and goes with it off": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "SYN-flood protection too": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "settings as before": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "software offloading makes a flow table, off removes it": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the internet works in each state": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "FB1": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "Delete removes the file and the entry": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "after an outside change Restore stages the way back, Apply puts it into effect": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "nothing changed: Restore says that no file differs": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the downloaded file opens with its passphrase only; the content equals the router's files": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the schedule adds one line to the crontab and Off removes it": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the snapshot holds every tracked file byte for byte": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "FB2a": {
   "day": "2026-12-29",
@@ -419,6 +967,240 @@
   "failed": [],
   "proven": {}
  },
+ "FIRM-01": {
+  "day": "2026-12-30",
+  "failed": [
+   "desktop: @mutate @snapmore FIRM-01 the download window: passphrase, none, Cancel"
+  ],
+  "proven": {}
+ },
+ "FIRM-02": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "a cut file and a file that is no snapshot are refused with the reason, nothing is staged": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a snapshot of an older Flux without the newer sections restores its own ones": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a snapshot of another model warns and needs a tick before it can be staged": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "network ports and radios of another model are not taken over": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the preview names every setting that differs before anything is staged": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "FIRM-04": {
+  "day": "2026-12-30",
+  "failed": [
+   "desktop: @mutate @snapmore FIRM-04 five are kept, and a full storage"
+  ],
+  "proven": {}
+ },
+ "FIRM-05": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "Copy to USB: the drive holds the snapshot and never more than 5": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Daily, Weekly and Monthly each write their one line to the crontab; other lines stay": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "USB wanted but no drive: the snapshot is still made and the page says that no drive was found": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the scheduled command makes a snapshot, and none when nothing changed": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "FIRM-07": {
+  "day": "2026-12-30",
+  "failed": [
+   "desktop: @mutate @fwbad FIRM-07 wrong images are refused"
+  ],
+  "proven": {}
+ },
+ "FIRM-10": {
+  "day": "2026-12-30",
+  "failed": [
+   "desktop: @mutate @fwbad FIRM-10 the connection is lost in the middle of the upload"
+  ],
+  "proven": {}
+ },
+ "FIRM-11": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "a snapshot goes to every signed-in access point; one that is not signed in is named": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "FW-02": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "Edit shows every field as it was saved, also on a phone": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "another port gets through": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "another source address gets through": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "every field is in the live rule": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "every field of the form is in the settings": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "matching traffic is blocked": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "protocol Any blocks everything, ping too": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "FW-03": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "a port that is no number is refused": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a second rule with the same name is refused or named": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "an IPv4 and an IPv6 address with a comma between them: both are in the live rules": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "an address or MAC address that is none is refused with a message": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "an empty name is refused or gets a default": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "nothing is written, the firewall check passes": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "FW-04": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "a rule with set, time, mark and limit is shown": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "disable and enable leave its other options": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "it is marked as having more options": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "saving another rule leaves every option of it": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "FW-05": {
+  "day": "2026-12-30",
+  "failed": [
+   "desktop: @mutate @fwmore FW-05 Hardware offloading, and an uplink that cannot do it"
+  ],
+  "proven": {}
+ },
+ "FW-06": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "with SQM on: the conflict is named before Apply": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "with Usage History on: named before Apply": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "with a VPN on: named before Apply": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "with a device limit on: named before Apply": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "without any of them: no warning": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "FW-07": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "the live rules have the same order as the page": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the page shows that the second one has no effect": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "two rules that contradict: the first in the list counts": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "FW-08": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "a new forward appears in the scan and goes with it": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "every port that answers from outside over IPv4 is one that was opened": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the Access Map shows the same open ports": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the ports of the router pages and SSH do not answer": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the same over IPv6": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "FW-09": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "Delete asks and leaves the other rule": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Disable takes it out of the live rules only": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Move down puts it back": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Move up changes the order in the settings and the live rules": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "settings as before": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the other rule counts from then on": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
  "FWD-03": {
   "day": "2026-12-30",
   "failed": [],
@@ -430,86 +1212,635 @@
   "proven": {}
  },
  "FZ1": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "NAT on a zone is in the live rules": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a forwarding between zones is added and removed": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "incoming, forward and outgoing of a zone change the live rules": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "outgoing refused: the router itself cannot ping outside": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "settings as before": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "FZ1m": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "NAT off for the internet zone: a LAN device has no internet": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "NAT on: it is back": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "settings as before": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the zone cards work on a phone screen": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "GUEST-01": {
-  "day": "2026-12-30",
-  "failed": [
-   "desktop: @mutate @giso GUEST-01 Guests reach the internet and nothing else: no other guest, no LAN, not the router"
-  ],
-  "proven": {}
+  "day": "2026-12-31",
+  "failed": [],
+  "proven": {
+   "IPv6 off: a guest gets no IPv6 address, and one it takes itself does not reach the LAN": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "IPv6: the router and the LAN do not answer a guest": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "a guest has internet and names, but not the LAN, the router or its admin page": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "guests do not reach each other across bands": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "guests do not reach each other on one band": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "the LAN does not reach a guest": {
+    "Gateway": "2026-12-31 0.4.2"
+   }
+  }
  },
  "GUEST-02": {
-  "day": "2026-12-29",
+  "day": "2026-12-31",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "after the move the guest name is on air on every band": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "the range Flux picks is used by nothing else": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "the uplink uses the same range: named, and moved in one click": {
+    "Gateway": "2026-12-31 0.4.2"
+   }
+  }
+ },
+ "GUEST-03": {
+  "day": "2026-12-31",
+  "failed": [],
+  "proven": {
+   "Guest Wi-Fi and the segment template Guest work side by side with ranges, zones and bridges of their own": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "a device on one of them does not reach the other": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "deleting the segment leaves the guest network working": {
+    "Gateway": "2026-12-31 0.4.2"
+   }
+  }
+ },
+ "GUEST-04": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "the guest network of the Gateway is on the air at the access point": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the page names the access point with the state it reports itself": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "until it is carried there, the page says that guests are only served by the Gateway": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "GUEST-05": {
-  "day": "2026-12-29",
+  "day": "2026-12-31",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "new password: the old one is refused, the new one joins": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "off on one band: only that name is gone": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "the QR code holds the new name and password": {
+    "Gateway": "2026-12-31 0.4.2"
+   }
+  }
  },
  "GUEST-06": {
-  "day": "2026-12-29",
+  "day": "2026-12-31",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "the LAN loses no more than one ping": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "the guest is off and nothing of the network is left": {
+    "Gateway": "2026-12-31 0.4.2"
+   }
+  }
+ },
+ "GUEST-07": {
+  "day": "2026-12-31",
+  "failed": [
+   "desktop: @mutate @gwith GUEST-07 Guests and DNS: a DNS server of the LAN's own, then ad blocking"
+  ],
+  "proven": {
+   "ad blocking on: a blocked name is blocked for a guest too, other names resolve": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the LAN has a DNS server of its own: guests still get the router and names resolve": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "GUEST-08": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "a network without the switch stays on the Gateway only until somebody turns it on": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a new network is switched on for the access points by itself": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "not kept: the Gateway goes back by itself and the access point was never changed": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "off: gone from the access point and from the settings, still on the air at the Gateway": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "on again: it is on the air at the access point": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "GUEST-09": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "a new name and password are on the air at the access point, the old ones are gone": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "deleted: nothing of it is left on the access point": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "quiet hours follow the new name and switch the guest network at the access point too": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the network off and on again: the access point follows": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "GUEST-10": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "the way is blocked: after 3 minutes the network is off the air at the access point and the page says why": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the way is free again: it comes on the air by itself": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "GUEST-11": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "the access point has no address and no DHCP in the guest network, and its filter is loaded": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "GUEST-12": {
+  "day": "2026-12-31",
+  "failed": [],
+  "proven": {
+   "a guest keeps its address and its connection from the Gateway to the access point and back": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "the other router takes the guest with fast roaming (auth_alg=ft), in both directions": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   }
+  }
+ },
+ "GUEST-13": {
+  "day": "2026-12-31",
+  "failed": [],
+  "proven": {
+   "a new guest network gives addresses of the provider and the way to the IPv6 internet": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "off: guests are told at once that there is no IPv6 way out, and nothing is left in the settings": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "off: guests are told at once that there is no IPv6 way out, and only the rules that refuse IPv6 to the internet at once are left in the settings": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "over IPv6 a guest reaches neither the router nor a device of the main network": {
+    "Gateway": "2026-12-31 0.4.2"
+   }
+  }
+ },
+ "GUEST-14": {
+  "day": "2026-12-31",
+  "failed": [],
+  "proven": {
+   "another range of the provider: guests move to it, the old one is not used any more": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "one range only, or none: guests stay on IPv4, the main network keeps its range, the page says why": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "the main network takes the whole range: Flux asks first, makes room, and gives it back when off": {
+    "Gateway": "2026-12-31 0.4.2"
+   }
+  }
+ },
+ "GUEST-15": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "the network service of the Gateway restarts: both have the guest network again": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the network service of the access point restarts: the guest network comes back by itself": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "GUEST-16": {
+  "day": "2026-12-31",
+  "failed": [],
+  "proven": {
+   "a guest at the Gateway and one at the access point have an address of the guest range and open an IPv6-only site": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "a guest walks to the access point: the same IPv6 address, a pause below 2 seconds": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "at both they reach neither a router nor the main network over IPv6, and nobody outside reaches them": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "two guests at different routers do not reach each other over IPv6": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   }
+  }
  },
  "HIST-01": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "applied: the first value is back": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "only the named value is staged": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the dialog says how many later changes go too": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the undo is an entry of its own": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "HIST-02": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "200 lines are readable": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a change made outside Flux is marked as outside": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a password in it is hidden until asked for": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "unchanged lines appear on request": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "HIST-03": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "applied with the way back armed": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the dialog warns that you may lose the router": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the firewall is as before the change": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "HIST-04": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "more than 100 entries: the oldest go": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the folder stays small": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the page opens with a full history": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "IF1": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "Restart of the uplink: up again with a new start time, online": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Stop: down and offline; Start: up and online": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "lan: Restart is refused, Stop asks; cancelled, it never stopped": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "nothing is staged": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "IF1-ADP": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
   "proven": {}
+ },
+ "IOT-01": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "the IoT device reaches neither the LAN nor the admin page": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the LAN opens a connection to an IoT device and gets its answer": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "IOT-02": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "the page explains that casting and printer search do not cross networks": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "IOT-03": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "a free address is taken and an IoT device gets one from it": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "an address in the LAN range is refused": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "an address in the guest range is refused": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "an address in the uplink range is refused": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the message names the network that has the range": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "IOT-04": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "plain WPA2 without 802.11r is what is really on the air": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "IOT-05": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "the IoT network of the Gateway is on the air at the access point": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the page names the access point with the state it reports itself": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "until it is carried there, the page says that IoT devices are only served by the Gateway": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "IOT-06": {
-  "day": "2026-12-29",
+  "day": "2026-12-31",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "no forwarding to the internet is left in the firewall": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "switched on again: internet is back": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "the admin page and the LAN stay closed": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "the device has no internet": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "the device still gets names from the router": {
+    "Gateway": "2026-12-31 0.4.2"
+   }
+  }
+ },
+ "IOT-07": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "802.11r is off for IoT on both routers": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the roaming service moves main and guest devices, never those of IoT, on both routers": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "IOT-08": {
+  "day": "2026-12-31",
+  "failed": [],
+  "proven": {
+   "Off: devices are told at once that there is no IPv6 way out, and nothing is left in the settings": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "Off: devices are told at once that there is no IPv6 way out, and only the rules that refuse IPv6 to the internet at once are left in the settings": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "With internet: addresses of the provider and the way out, still not to the main network": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "new network: private addresses only, and no IPv6 way to the internet, whatever address a device takes": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "over IPv6 an IoT device reaches neither the router nor a device of the main network": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "the main network reaches an IoT device over IPv6": {
+    "Gateway": "2026-12-31 0.4.2"
+   }
+  }
+ },
+ "IOT-09": {
+  "day": "2026-12-31",
+  "failed": [],
+  "proven": {
+   "Off: a device at the access point has no IPv6 way out any more": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "Off: a device at the access point is refused over IPv6 at once and goes on over IPv4, also when it missed the message that there is no way out": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "With internet: a device at the access point opens the site, still not the main network": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "at both routers a device gets private addresses only, no IPv6 internet and no way to a router or the main network": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   }
+  }
+ },
+ "IP6-07": {
+  "day": "2026-12-31",
+  "failed": [],
+  "proven": {
+   "at the Gateway: a device on the main Wi-Fi has an address of the provider and opens an IPv6-only site; nobody outside reaches it": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "it walks to the access point and back: the same IPv6 addresses, a pause below 2 seconds": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "joined at the access point: the same range, the site opens, and only the Gateway announces itself as router": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   }
+  }
+ },
+ "IP6-08": {
+  "day": "2026-12-31",
+  "failed": [],
+  "proven": {
+   "IPv6 off for guests changes nothing for the main and the IoT network": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "after a restart of the network service all three are back, each at the same place in the range of the provider": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "another range of the provider: all three move to it": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "main, guest and IoT network each have a range of their own out of the one of the provider": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   }
+  }
  },
  "L1": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "a new device gets an address inside the pool with that time": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a reload shows them": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "back: dhcp as before": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "pool and lease time reach dnsmasq": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "L2": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "removed: gone from the configuration and from dnsmasq": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the device gets the reserved address": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the reservation is in Devices on Static IP": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "L3": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "a host name is written once and answered by the router": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "removed: no answer and no section left": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "L4": {
   "day": "2026-12-29",
@@ -521,275 +1852,727 @@
   "failed": [],
   "proven": {}
  },
- "LAN-05": {
-  "day": "2026-12-29",
+ "LAN-03": {
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "a range of a VPN is refused and names it": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a range of guest, IoT or a segment is refused and names it": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a range of the internet uplink is refused and names it": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "network, broadcast, loopback and multicast addresses and text are refused": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "nothing is written": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "LAN-04": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "From after To, and network or broadcast address in the pool, are refused": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a /30 and a /16 network show a pool that fits, or say what is wrong": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a pool of one serves one device": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a pool with nothing but the router's own address is refused: OpenWrt would give out the next one": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the router's own address in the pool is never given to a device": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "LAN-05": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "a device that already has an address keeps it": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a wider pool: the third device gets an address": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "pool of two: the third device gets no address": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the system log names it and the log page shows it": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "LAN-06": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "DHCP switched off on the Gateway: the other server is the right one and is not named": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a second DHCP server on R2: both offers reach a device": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the finding goes when it stops": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the page or Config Health names the second server": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "LAN-07": {
   "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "2 minutes and infinite, set outside Flux, are shown as they are and kept when something else is saved": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a device renews at half time and keeps its address": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "each of the offered times is what a device gets": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "nonsense set outside Flux is not applied again: refused with a message": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "LAN-08": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "Make static writes MAC and address of that device": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Static devices opens Devices on Static IP with the new entry": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a second press adds no second entry": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the device gets this address after it asks again": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "LAN-10": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "lan on a plain port and a bridge without ports: the page opens without an error": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "no switch: the page says that there is nothing to configure": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "LAN-11": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "Restart, Stop and Start of the internet uplink: the state on the page is netifd's after each": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a stopped interface stays stopped while others are changed": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "lan: Restart is refused, Stop asks first": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "nothing is written": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "LAN-LOCK-ADP": {
-  "day": "2026-12-29",
-  "failed": [
-   "desktop: @adplan LAN-LOCK-ADP Adopted AP IP & DHCP: DHCP off + Managed by Gateway like R2's config; leases = R2's own",
-   "mobile: @adplan LAN-LOCK-ADP Adopted AP IP & DHCP: DHCP off + Managed by Gateway like R2's config; leases = R2's own"
-  ],
+  "day": "2026-12-30",
+  "failed": [],
   "proven": {}
  },
  "LD1": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "other DHCP options stay": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "removed: devices get the router again, dhcp byte for byte as before": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "text that is no address is refused": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the typed server goes to devices as DNS (Option 6)": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "LD2": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "Apply warns before DHCP goes off": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "dhcp is byte for byte as before": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "off: a device joins but gets no address, no IPv6 advertisements": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "on: a device gets an address from this router": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "LD3": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "a mask that takes in the uplink's network is refused and names it": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the address stays as it was, nothing staged": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "LED-01": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "Always on, Off, Heartbeat and Blink: the LED has this trigger and brightness": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Blink times and interval outside the limits are refused, nothing written": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Network activity on a port with link, speed, sent and received: all are set in the kernel": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a rule with the same LED twice is refused or named": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "LED-02": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "Turn LEDs on: rules and internet light are back as before": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Turn all LEDs off: every LED is dark, the internet light too": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a rule on the LED of the internet light: the page asks first": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the light turned off: the rule has its LED again": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the rule shows Paused while the light has it": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "LED-03": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "a rule for an LED that does not exist, set outside Flux, is shown and can be deleted": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "an LED with several colours works": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "no LED at all: the page says so and offers no form that cannot work": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "only LEDs the router really has are offered": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "LOGIN-01": {
-  "day": "2026-12-29",
-  "failed": [
-   "desktop: @mutate @login LOGIN-01 Right password: opens the page asked for, 5 min session, no password in the log"
-  ],
+  "day": "2026-12-30",
+  "failed": [],
   "proven": {
    "opens the page named in the address": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "session ends after 30 minutes without use": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "the password is not in the system log": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
  "LOGIN-02": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
   "proven": {
    "clear message each time": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "no session is made": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "no typed password in the system log": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "the right password works after the wait": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "waits 1, 2, 4, 8, 16 s": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
  "LOGIN-03": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
   "proven": {
    "Config Health warns that there is no password": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "a banner at the top of Overview that cannot be closed": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "a notification in the bell": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "banner and notification go by themselves once a password is set over SSH": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "signs in with an empty password": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the banner and the notification open Administration at the password card": {
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
  "LOGIN-04": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
   "proven": {
    "nothing is written without a session": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "sign-in window over the page": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "typed value is still there after signing in": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
  "LOGIN-05": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
   "proven": {
    "marked Read-only": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "no page has a write button that works": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "router refuses uci, file, service and alert writes": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "secrets cannot be read": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
  "LOGIN-06": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
   "proven": {
    "no sign-in form in a foreign frame": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "notice with a link instead": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
  "LOGIN-07": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
   "proven": {
    "LuCI page opens without signing in": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "LuCI session still exists on the router": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
  "LOGIN-08": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
   "proven": {
    "saving something else does not write the old name back": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "second browser shows the new name after reading again": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
  "LOGIN-09": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
   "proven": {
    "new rpcd process, sign-in window": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "no error storm while it waits": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "works again after signing in": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
  "LOGIN-10": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
   "proven": {
    "Flux accepts it": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "LuCI accepts it": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "the router itself accepts it": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
  "LOGIN-11": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
   "proven": {
    "Back shows no router page": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "no session id left in the browser": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "session is gone from the router": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
  "LOGIN-12": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
   "proven": {
    "http warns or moves to https": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "https shows no such warning": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
  "LOGIN-13": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
   "proven": {
    "Set password opens the access point's page": {
-    "Adopted AP": "2026-12-29 0.1.0",
-    "Gateway": "2026-12-29 0.1.0"
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
    },
    "a notification in the bell names the access point": {
-    "Adopted AP": "2026-12-29 0.1.0",
-    "Gateway": "2026-12-29 0.1.0"
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
    },
    "nothing is written": {
-    "Adopted AP": "2026-12-29 0.1.0",
-    "Gateway": "2026-12-29 0.1.0"
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "once signed in there, it goes on to the password card": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
    },
    "the finding is on the access point's card": {
-    "Adopted AP": "2026-12-29 0.1.0",
-    "Gateway": "2026-12-29 0.1.0"
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
  "LS1": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
+  "proven": {
+   "Make static writes the reservation and dnsmasq has it": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "dhcp is byte for byte as before": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the list is the router's lease file": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the search finds a device by part of its MAC, IP or name, and says when nothing fits": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "MESH-02": {
+  "day": "2026-12-31",
+  "failed": [
+   "desktop: @mutate @meshmore MESH-02 a client without 802.11k, v and r stays joined on Firm"
+  ],
   "proven": {}
  },
- "MESH-09": {
-  "day": "2026-12-29",
+ "MESH-04": {
+  "day": "2026-12-31",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "one beyond each limit is refused with the range, nothing written": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "text, an empty field and a fraction are refused, nothing written": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "the lowest and the highest value of each setting reach the roaming service": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   }
+  }
+ },
+ "MESH-05": {
+  "day": "2026-12-31",
+  "failed": [
+   "desktop: @mutate @meshmore MESH-05 the roaming service is stopped: named, also for the access point",
+   "desktop: @mutate @meshmore MESH-05 the roaming service is not installed (Gateway)",
+   "desktop: @mutate @meshmore MESH-05 the roaming service is not installed (Adopted AP)"
+  ],
+  "proven": {
+   "a second steering service: Config Health names the conflict": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "the start button starts it and the message is gone": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   }
+  }
+ },
+ "MESH-09": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "it is shown online": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "with a second LAN address it is listed once, at its known address": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "without the second address: still once, nothing else remembered": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "MESH-10": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "every name has a roaming code of its own, the same on both routers": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "names that share the old code are reported, and the fix gives each its own on both routers": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "MESH-12": {
+  "day": "2026-12-31",
+  "failed": [],
+  "proven": {
+   "a device walks in both directions with fast roaming (auth_alg=ft) and a pause below 2 seconds": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "after a restart of the network service no access point of either router is left without the keys for fast roaming": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   }
+  }
+ },
+ "MESH-13": {
+  "day": "2026-12-31",
+  "failed": [],
+  "proven": {
+   "Band Steering is on and both running services refuse nobody at the door (assoc_steering off)": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "a device that tries only the Gateway and then only the access point is connected within 30 seconds each time": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   }
+  }
+ },
+ "MESH-14": {
+  "day": "2026-12-31",
+  "failed": [],
+  "proven": {
+   "5 GHz, both routers on one channel: the router a device left sends it more frames, which its radio still confirms; the router forgets it all the same within 8 seconds, and the way back is fast": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "Guest Wi-Fi: eight walks to and fro, every one with fast roaming and a pause below 2 seconds": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "a device that was on the main Wi-Fi of one router a moment ago joins the Guest Wi-Fi of the other: an address within 20 seconds, and internet": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "a device that was on the main Wi-Fi of one router a moment ago joins the IoT Wi-Fi of the other: an address within 20 seconds, and internet": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "main Wi-Fi 2.4 GHz: 12 walks to and fro within minutes, every one with fast roaming and a pause below 2 seconds": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "main Wi-Fi 5 GHz: 8 walks to and fro within minutes, every one with fast roaming and a pause below 2 seconds": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "main Wi-Fi: twelve walks to and fro within minutes, every one with fast roaming and a pause below 2 seconds": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "the router a device left forgets it within 5 seconds": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "the router a device left forgets it within 5 seconds, on the main and the Guest Wi-Fi": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   }
+  }
  },
  "MESH-LOCK-ADP": {
   "day": "2026-12-29",
   "failed": [],
   "proven": {}
  },
- "N1": {
-  "day": "2026-12-29",
+ "MON-01": {
+  "day": "2026-12-30",
   "failed": [],
+  "proven": {}
+ },
+ "MON-02": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {}
+ },
+ "MR1": {
+  "day": "2026-12-31",
+  "failed": [],
+  "proven": {
+   "a switch that is off locks its setting": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "an invalid value is refused, nothing written": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "off and on again: the value from before is back": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "presets and custom values run on both routers": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "settings as before at the end": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   }
+  }
+ },
+ "N1": {
+  "day": "2026-12-30",
+  "failed": [
+   "desktop: @mutate @n1 N1 WAN connection type DHCP → Static (same address) → DHCP on the Wi-Fi uplink; online throughout"
+  ],
   "proven": {}
  },
  "N2": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "IPv6 off on the internet connection: the interface is gone, IPv4 goes on": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Off: no advertisements on the LAN any more": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Relay: the LAN relays from the internet side": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "an announced DNS server reaches the laptop": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "back to the defaults: network and dhcp byte for byte as before": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "text that is no IPv6 address, an IPv4 address and a duplicate are refused": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "N3": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "Cloudflare: only its servers are in use, names resolve": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Custom without a server, and text that is no address, are refused": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Custom: exactly the typed server": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Use ISP's DNS: the provider's servers are back": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "network is byte for byte as before": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "N3-MTU": {
   "day": "2026-12-29",
@@ -802,22 +2585,56 @@
   "proven": {}
  },
  "N3b": {
-  "day": "2026-12-29",
-  "failed": [],
+  "day": "2026-12-30",
+  "failed": [
+   "desktop: @mutate @n3b N3b WAN DNS presets Quad9 / Google / AdGuard on the Wi-Fi uplink → netifd dns-server; back to ISP"
+  ],
   "proven": {}
  },
  "N4": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "Look up shows the public address the router itself sees": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Reconnect: the uplink starts again with a new DHCP client, online after it": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Test internet shows the router's own ping output": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "address, subnet, gateway, DNS and uptime are the router's": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "network unchanged, nothing staged": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "ND1": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "Re-run reads the router again": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "an error in the log is quoted": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "nothing is written": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "started: healthy": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the internet line stopped: critical": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "ND1-ADP": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
   "proven": {}
  },
@@ -837,133 +2654,259 @@
   "proven": {}
  },
  "O1a": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "a network hidden over SSH is shown as hidden": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "renamed in Flux: it stays hidden on the air": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "O1b": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "a change staged over SSH is not saved by a Flux Apply": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the Flux change itself is saved": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "OV-01": {
-  "day": "2026-12-29",
-  "failed": [
-   "desktop: @mutate @ov OV-01 Status cards show the router's own values and open their pages"
-  ],
+  "day": "2026-12-30",
+  "failed": [],
   "proven": {
    "Devices: the parts add up, every Wi-Fi client is listed, nobody twice": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "Internet: state, address and gateway as netifd says": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "Speed: the live rate matches the kernel counters": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "Wi-Fi: radios on air and network name": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "each card opens its page": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
  "OV-02": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
   "proven": {
    "Offline within 10 s": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "Online again without a reload": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
  "OV-03": {
-  "day": "2026-12-29",
-  "failed": [],
+  "day": "2026-12-30",
+  "failed": [
+   "desktop: @mutate @ovmore OV-03 A cable is pulled and plugged in again: the port and the number follow"
+  ],
   "proven": {
    "number of ports with a link, and their speeds, as in the kernel": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
  "OV-05": {
-  "day": "2026-12-29",
-  "failed": [],
+  "day": "2026-12-30",
+  "failed": [
+   "desktop: @mutate @ovwless OV-05 The access point without its cable is drawn as a wireless one",
+   "desktop: @mutate @ovmore OV-05 OV-11 Clients of both bands under the right router; search by access point"
+  ],
   "proven": {
    "no client twice": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "the access point with its own number of clients": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "OV-06": {
+  "day": "2026-12-30",
+  "failed": [
+   "desktop: @mutate @ovmore OV-06 A client walks from the Gateway to the access point: the drawing follows"
+  ],
+  "proven": {}
+ },
+ "OV-07": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "back without a reload": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "marked offline": {
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
  "OV-08": {
-  "day": "2026-12-29",
-  "failed": [],
+  "day": "2026-12-30",
+  "failed": [
+   "desktop: @ovmore OV-08 Board, uptime, temperature and clock of each router",
+   "mobile: @ovmore OV-08 Board, uptime, temperature and clock of each router"
+  ],
   "proven": {
    "and back": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "asks to sign in where needed": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "the ports of the access point as its own kernel says": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "OV-09": {
+  "day": "2026-12-30",
+  "failed": [
+   "desktop: @ovmore OV-09 Behind another router: the page names it and what it means",
+   "mobile: @ovmore OV-09 Behind another router: the page names it and what it means"
+  ],
+  "proven": {
+   "no temperature shown without a sensor": {
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
  "OV-10": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
   "proven": {
    "150 devices: listed, search under 2 s, no slow answers": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
  "OV-11": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
   "proven": {
    "a row opens the device panel": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "finds by name, IP and MAC": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "says when nothing matches": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
  "P1": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "Block and Unblock": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Pause and Resume of one device by its card": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a schedule over midnight on five days: two rules, the mornings one day later": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "an upload limit is in the live rules and Remove takes it out": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "firewall and flux settings as before": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the live rules carry these hours and days": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "PAR-01": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "a reload shows what is really set": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "all removed: firewall and flux settings as before": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "pause, block, schedule and limit are all on the router for the one device": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "removing one leaves the others as they are": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the device has no internet while any of the first three holds": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "with only the limit left the download runs at the limit": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "PAR-05": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "0.05 is refused by name": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "0.1 and 10000 are stored and are in the live rule": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Remove gives the full speed back": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "an empty field sets no limit": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the measured download is within 10 % of the limit": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the measured upload is within 10 % of its own limit": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "PAR-08": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "Resume lets it out": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a new connection is refused": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a running download stops in seconds after Pause": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "no old connection of the device is still open to the internet": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the device keeps its address and the LAN": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "PAR-10": {
-  "day": "2026-12-29",
-  "failed": [],
+  "day": "2026-12-30",
+  "failed": [
+   "desktop: @mutate @parmore PAR-10 Block the device Flux is open on: Flux stays reachable; access points are not offered"
+  ],
   "proven": {}
  },
  "PAR-11": {
@@ -1001,6 +2944,144 @@
   "failed": [],
   "proven": {}
  },
+ "PK-DDNS": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "Pause ends the updater": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Remove: the configuration is the package's own again": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a new name: the updater runs for the uplink and refuses the private address of the lab": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "every provider of the router is offered": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "package removed: the not-installed card is back although its configuration stays": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "PK-DLNA": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "Install brings the package and its service": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Remove puts the package list back": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "nothing is written": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "sharing without a drive is refused with a message": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "without a drive the page says so": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "PK-KSMBD": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "Install brings the package and its service": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Remove puts the package list back": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "nothing is written": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "sharing without a drive is refused with a message": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "without a drive the page says so": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "PK-MWAN3": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "Off keeps mwan3 stopped, also at boot, and changes no route": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "installed from the page: the router stays online": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "removed: the not-installed card is back, packages as before": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "PK-NETPERF": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "a test with it ends with a result in the router's log and on the page": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "installed from Software: the engine is offered": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "removed: the engine is gone, package list as before": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "PK-PBR": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "Remove puts the package list back": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Turn on names what it changes": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "installed and off: the page says that rules have no effect": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "rule deleted: gone": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the internet of the others is not touched": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the rule is in the live rules": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "PK-TAILSCALE": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "Connect shows the sign-in link of the service": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Install brings the package and its service": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Remove puts the package list back": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "nothing is staged": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the page says Needs login, as the service does": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
  "PK0": {
   "day": "2026-12-29",
   "failed": [
@@ -1010,39 +3091,185 @@
   "proven": {}
  },
  "PR-LINK": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "Ports & Routes shows the ports with their link as the router sees it": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "nothing is written or staged": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the button opens Network Segments": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "PS1": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
+  "proven": {
+   "All cores, Off and Automatic reach the kernel": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Automatic gives back the start state": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "uplink, access point and Wi-Fi networks stay up at each change": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "RH1": {
+  "day": "2026-12-31",
+  "failed": [],
+  "proven": {
+   "All good after the repair": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "Fix all repairs both and the roaming services hear each other again": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "healthy routers: All good": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "two faults are named on the Mesh page and in Config Health": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   }
+  }
+ },
+ "RH2": {
+  "day": "2026-12-31",
+  "failed": [
+   "desktop: @mutate @ftkey RH2 old ft_psk_generate_local 1 found by Roaming health, Fix all + sync removes it on R1 and R2; hostapd shares FT keys"
+  ],
   "proven": {}
  },
- "ROUTE-01": {
-  "day": "2026-12-29",
+ "RN1": {
+  "day": "2026-12-31",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "no setting changed and the internet is back": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "the access point hears both names": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "the roaming service has the name of every network again within a minute": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   }
+  }
+ },
+ "ROUTE-01": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "both ways: this router and a LAN device reach the far network": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "still there after a network restart": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the LAN zone forwards it": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "ROUTE-02": {
   "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "a default route is refused: the way to the internet stays": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a gateway that is not on the chosen network is refused and named": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a host address with a mask is stored as its network, and the page says so": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a network this router is on is refused": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "an IPv6 target is refused with a message that says why": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the router's own address as gateway is refused": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "ROUTE-03": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "after removing the first the second is accepted": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "network unchanged": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the second route to a target is refused and names gateway and interface of the first": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "RT1": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "removed: gone from both, network byte for byte as before": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the page lists it after a reload": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the route is in the configuration and in the routing table": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "S2": {
   "day": "2026-12-29",
   "failed": [],
   "proven": {}
+ },
+ "S2-F": {
+  "day": "2026-12-31",
+  "failed": [],
+  "proven": {
+   "Config Health has one card for each router": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "a client of the access point shows its address and name from the Gateway's leases": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "a device that moves between the two routers never reads Wired on the Gateway, in any second of five moves": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "a phone on the access point's Wi-Fi never reads Wired on the Gateway, also while nobody is signed in to the access point": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "each Wi-Fi client is listed once, under the router that has it": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "the ports of both routers show the link and speed the kernel reports": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   }
+  }
  },
  "S2-P": {
   "day": "2026-12-29",
@@ -1050,182 +3277,642 @@
   "proven": {}
  },
  "S2-R": {
-  "day": "2026-12-29",
+  "day": "2026-12-31",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "Sync now brings it to the access point": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "a new level runs on the Gateway, an access point that is not signed in is shown as out of sync": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "each roaming service knows the networks of the other router": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "no level makes a router disconnect or refuse a device for its weak signal": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "signed in: the next change follows by itself": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "the access point shows the settings locked": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   }
+  }
+ },
+ "S2-R2": {
+  "day": "2026-12-31",
+  "failed": [],
+  "proven": {
+   "Sync now turns both off on the access point": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "off: neither band steering nor fast roaming runs on the Gateway": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "on again: neither running service refuses devices at the door (assoc_steering off)": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "on again: the access point follows by itself": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "settings as before at the end": {
+    "Adopted AP": "2026-12-31 0.4.2",
+    "Gateway": "2026-12-31 0.4.2"
+   }
+  }
+ },
+ "SCHED-01": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "every hour of the weekend is judged right, over midnight too": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the router turns it off on Friday night and on again on Saturday at 06:00": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "SCHED-02": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "the longer night in October: on again at 06:00 on the wall clock": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the shorter night in March, also when the end falls into the missing hour": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "SCHED-03": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "a Wi-Fi reload in quiet hours: off again within a minute": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "clock not set yet after a start: nothing is turned off": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "SCHED-04": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "after the quiet hours all are on again": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "all networks off: uplink, internet and the link to another router stay": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "SCHED-05": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "a second schedule does not replace the first; both are followed": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "all removed: no cron line is left": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "renamed in Main Wi-Fi: its schedules follow": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the network is gone: the schedule says that it does nothing": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "SCHED-06": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "it is back: Update copies the schedule and starts it there": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "removed on the Gateway: the copy goes too": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the access point is away: said and named": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "SCHED-07": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "back on: joins with the new password": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "changed while off: saved, stays off, no false alarm": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "SHELL-01": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
   "proven": {
    "green when shown, red when hidden": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "nothing is written": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "nothing private is readable on any page": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "stays hidden after a reload": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "the router name is hidden": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
  "SHELL-02": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
   "proven": {
    "toasts show nothing private": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
  "SHELL-05": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
   "proven": {
    "Software opens Software": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "gone after the fix": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "the finding is in the list and the badge counts it": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "the row opens Config Health": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
  "SHELL-14": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
   "proven": {
    "router without internet: every page still loads": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
  "SHELL-18": {
-  "day": "2026-12-29",
-  "failed": [
-   "desktop: @mutate @shellmore SHELL-18 A hostile device name in the exported list is plain text"
-  ],
-  "proven": {}
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "exports hold it as plain text": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "SHELL-19": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
   "proven": {
    "Apply changes the router": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "Discard leaves nothing staged and changes nothing": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "a password is not readable": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "the bar and the review list what is staged, in plain words": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
  "SHELL-20": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
   "proven": {
    "Ping Test and Open Mesh Wi-Fi open from the search": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
  "SHELL-21": {
-  "day": "2026-12-29",
-  "failed": [
-   "desktop: @shellmore SHELL-21 Help, Where to verify in LuCI and Back to top on every page",
-   "mobile: @shellmore SHELL-21 Help, Where to verify in LuCI and Back to top on every page"
-  ],
-  "proven": {}
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "Back to top": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Help opens, Escape closes it": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the LuCI menu entry named on each page exists": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the config file named on each page exists": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "SL1": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "Filter and Log level show only the matching lines": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Follow off: nothing new until Refresh": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a line written on the router appears by itself": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "nothing is written": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the kernel log has its own lines and filter": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "STEER-01": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "on this router the number of cores and the choices are the real ones": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "one core: the page says that there is nothing to share, no choice offered": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "own script of the model: only Automatic and Off are offered and the script stays as it is": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "SU1": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "Check connectivity: the page shows the router's own answer time": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Clear empties the log on the router and on the page": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Export CSV: one row for each event of the router's log": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Run speed test: the number on the page is the one in the router's log": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "SU2": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "off: the schedule line is gone, configuration and schedule as before": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "on: a check every minute is in the router's schedule": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the router pings the target by itself, with no page open": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "SU3": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "Save across reboots: the result is copied to storage": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "off: schedule line gone, configuration as before": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the chosen engine is the one that ran": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the router runs the test by itself at the set time": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "SVC-01": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "Cancel does nothing": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "dropbear, network, rpcd and uhttpd have no Stop": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "firewall: the consequence is named before it stops": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "their Boot button is locked and says why": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "they all still run": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "SVC-02": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "a % in the command does what the page shows": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a schedule with bad fields is refused": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a very long line is stored whole": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "comments, variables and lines of others are unchanged": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "quotes arrive unchanged": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the button switched on in the browser changes nothing": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the lines of Flux have no Remove, except the scheduled reboot": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "time, day and month are chosen from lists, nothing is typed": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "SVC-03": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "a line added in LuCI while the page is open is kept when Flux adds one": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a line removed in LuCI does not come back": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a reload shows both": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "it is kept when Flux removes one": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "SVC-04": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "a service that cannot start is not reported as done": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "after the fault is fixed Start works": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the message says that it does not run": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the row says Stopped": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "SW-03": {
-  "day": "2026-12-29",
-  "failed": [],
+  "day": "2026-12-30",
+  "failed": [
+   "desktop: @mutate @swmore SW-03 Feed not reachable, wrong signature: the reason in plain words, nothing installed"
+  ],
   "proven": {}
  },
  "SW-04": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "longer than the waiting time: says that another package task runs": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "nothing is half installed, /etc/apk/world as expected": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "while apk is busy Install waits and then finishes": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "SW-05": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "a name with ; or $() or ../ or a leading -- never reaches apk": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a search text with markup is shown as text": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the page says that the name is not valid": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the router refuses such a call without the page too": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "SW-06": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
+  "proven": {
+   "Remove is off for packages the router needs, with the reason": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a library another package needs cannot be removed alone; apk's reason is shown": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "both routers stay reachable, nothing is removed": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "SW1": {
+  "day": "2026-12-30",
+  "failed": [
+   "desktop: @sw @sw1 SW1-SW3 Software checks: add-on updates = apk list -u (R1 and R2), latest release, fleet selection",
+   "mobile: @sw @sw1 SW1-SW3 Software checks: add-on updates = apk list -u (R1 and R2), latest release, fleet selection"
+  ],
+  "proven": {}
+ },
+ "SW2": {
+  "day": "2026-12-30",
+  "failed": [
+   "desktop: @sw @sw1 SW1-SW3 Software checks: add-on updates = apk list -u (R1 and R2), latest release, fleet selection",
+   "mobile: @sw @sw1 SW1-SW3 Software checks: add-on updates = apk list -u (R1 and R2), latest release, fleet selection"
+  ],
+  "proven": {}
+ },
+ "SW3": {
+  "day": "2026-12-30",
+  "failed": [
+   "desktop: @sw @sw1 SW1-SW3 Software checks: add-on updates = apk list -u (R1 and R2), latest release, fleet selection"
+  ],
   "proven": {}
  },
  "SW4": {
-  "day": "2026-12-29",
-  "failed": [
-   "desktop: @mutate @sw @sw4 SW4 Install curl → apk has it; Remove → gone, /etc/apk/world byte-exact"
-  ],
-  "proven": {}
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "Install puts exactly this package into apk and world, and it runs": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Remove takes it away; /etc/apk/world is byte-identical": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "pressed right after the page opened it waits for the running check (HW-32)": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "SW5": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "after signing in a session exists on the access point and the notice is gone": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "no update was started": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the notice names the access point that is not signed in": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "SW6": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "Install and Remove from the search result; world byte-identical after": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Refresh feed reports success only when every feed answered": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Search feed lists what apk search finds": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "TM1": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "5 GHz: the rate is the kernel's while a client gets data": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "lo: the rate is the kernel's while the router downloads": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "nothing is written": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "TS-02": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "an outside address in 100.64.0.0/10: the conflict is named": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "UH2": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "after a restart the totals are at least those of before": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "off by default: no copy in storage": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "off: copies and schedule line gone, live totals stay": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "on: copies are written and the save is in the schedule": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "UPNP-01": {
+  "day": "2026-12-30",
   "failed": [
-   "desktop: @tm1 TM1 Live Monitor: lo and phy1-ap0 rates = kernel byte counters under real traffic",
-   "mobile: @tm1 TM1 Live Monitor: lo and phy1-ap0 rates = kernel byte counters under real traffic"
+   "desktop: @mutate @upnpmore UPNP-01 A program opens a port: listed, open from outside, closed when its time is over"
   ],
   "proven": {}
  },
- "UH2": {
-  "day": "2026-12-29",
-  "failed": [],
+ "UPNP-02": {
+  "day": "2026-12-30",
+  "failed": [
+   "desktop: @mutate @upnpmore UPNP-02 Secure mode, guests, smart home and requests from outside"
+  ],
+  "proven": {}
+ },
+ "UPNP-03": {
+  "day": "2026-12-30",
+  "failed": [
+   "desktop: @mutate @upnpmore UPNP-03 A port that has a forward made by hand; another router in front"
+  ],
   "proven": {}
  },
  "VPN-03": {
   "day": "2026-12-29",
   "failed": [],
+  "proven": {}
+ },
+ "VPN0": {
+  "day": "2026-12-30",
+  "failed": [
+   "desktop: @mutate @vpn VPN0-VPN2 WireGuard server: not installed → install → create → R2 peer handshake + ping → remove device + server"
+  ],
+  "proven": {}
+ },
+ "VPN1": {
+  "day": "2026-12-30",
+  "failed": [
+   "desktop: @mutate @vpn VPN0-VPN2 WireGuard server: not installed → install → create → R2 peer handshake + ping → remove device + server"
+  ],
   "proven": {}
  },
  "VPN3": {
@@ -1244,9 +3931,22 @@
   "proven": {}
  },
  "W1": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "WPA2 and WPA3 clients join with the key, a wrong key is refused": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "after a reload the page shows the saved name and the network on": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the router broadcasts the new name": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "turned on, renamed and with a key: saved and nothing left staged": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "W10": {
   "day": "2026-12-29",
@@ -1274,14 +3974,40 @@
   "proven": {}
  },
  "W14": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "Clear empties the form": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a new password: the old one no longer works, the new one does": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "created on all bands: one network per radio on the air, a client joins": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "deleted from all bands: off the air, settings as before": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the network is listed on the band tab": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "W14-AIR": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "fast roaming off and on: 5 GHz on the air again, uplink online": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "seamless roaming off and on: 5 GHz on the air again, uplink online": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "wireless settings as before at the end": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "W16": {
   "day": "2026-12-29",
@@ -1289,14 +4015,23 @@
   "proven": {}
  },
  "W2": {
-  "day": "2026-12-29",
-  "failed": [],
+  "day": "2026-12-30",
+  "failed": [
+   "desktop: @mutate @s0w W2 Main Wi-Fi 5 GHz on the radio with the STA uplink: AP follows the uplink channel, joins"
+  ],
   "proven": {}
  },
  "W3": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "Config Health no longer reports the country": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the saved country is what the radio and the kernel run": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "W3b": {
   "day": "2026-12-29",
@@ -1314,31 +4049,103 @@
   "proven": {}
  },
  "W6": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "after a reload the row says Off now": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "removed: the network is back and the router keeps no job for it": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "saved for the hours around now: the router takes the network down by itself": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "settings and jobs as before at the end": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "W7": {
-  "day": "2026-12-29",
+  "day": "2026-12-31",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "a client joins and gets a guest address": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "after a reload the page shows the guest network": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "kept: still there after the countdown, nothing left staged": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "the firewall lets guests ask for an address and names only": {
+    "Gateway": "2026-12-31 0.4.2"
+   }
+  }
  },
  "W7-DEL": {
-  "day": "2026-12-29",
-  "failed": [
-   "desktop: @mutate @s0w W7-DEL Delete guest network (with IP range): no guest left anywhere; network/dhcp/firewall as before"
-  ],
-  "proven": {}
+  "day": "2026-12-31",
+  "failed": [],
+  "proven": {
+   "no setting names the guest network any more": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "the guest bridge and its live firewall rules are gone": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "the page shows no guest network again": {
+    "Gateway": "2026-12-31 0.4.2"
+   }
+  }
+ },
+ "W7-ISO": {
+  "day": "2026-12-31",
+  "failed": [],
+  "proven": {
+   "a LAN device does not answer a guest, but answers the router": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "the internet answers a guest": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "the router does not answer a guest, at neither address": {
+    "Gateway": "2026-12-31 0.4.2"
+   }
+  }
  },
  "W7-RB": {
-  "day": "2026-12-29",
+  "day": "2026-12-31",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "applied while the countdown runs": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "not kept: every setting is as before": {
+    "Gateway": "2026-12-31 0.4.2"
+   },
+   "the page shows no guest network again": {
+    "Gateway": "2026-12-31 0.4.2"
+   }
+  }
  },
  "W8": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
-  "proven": {}
+  "proven": {
+   "Internet access on: the firewall forwards to the internet": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a client gets an IoT address and reaches neither the internet, the router nor a LAN device": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "created as local only: no way to the internet in the firewall, the LAN reaches IoT": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "deleted: settings as before, the bridge is gone": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "W9": {
   "day": "2026-12-29",
@@ -1350,6 +4157,103 @@
   "failed": [],
   "proven": {}
  },
+ "WAN-01": {
+  "day": "2026-12-30",
+  "failed": [
+   "desktop: @mutate @isppp WAN-01 PPPoE: session, route, MTU, large download, MSS clamp, password hidden, back to DHCP",
+   "desktop: @mutate @isppp WAN-01 PPPoE over an ISP VLAN"
+  ],
+  "proven": {}
+ },
+ "WAN-02": {
+  "day": "2026-12-30",
+  "failed": [
+   "desktop: @mutate @isppp WAN-02 The Internet page gives the reason: user name or password refused"
+  ],
+  "proven": {
+   "R2 as the PPPoE provider refuses the password: no address, the refusal is in the system log": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "an empty user name is refused, nothing written": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "with the right password the line comes up without a restart": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "WAN-05": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "a wider mask that takes in the LAN is refused too": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "an address in the LAN range is refused before anything is written": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the message names the other network and its address": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the old connection goes on": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "WAN-06": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "a gateway outside the subnet is refused": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "network and broadcast address are refused": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the old connection goes on after every refusal": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the own address as gateway is refused": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "WAN-12": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "an IPv6-only line: the page says that there is no IPv4 address instead of an error": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "an interface of another type (ds-lite, map-e) made in LuCI is shown with its own name, not as DHCP": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "saving another field of the page keeps type and options of that interface": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
+ "WAN-15": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "Look up: the public address the router itself sees": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Reconnect: the interface starts again and the router is online; an access point does not offer it": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Test internet with the line down: Failed, the result of before is gone": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Test internet: Reachable, with the router's own ping output": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "nothing is written to the router": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
+ },
  "WAN-ADP": {
   "day": "2026-12-29",
   "failed": [],
@@ -1360,10 +4264,10 @@
   "failed": [],
   "proven": {
    "adding the name on the other band with another password: warned": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "changing the password on one band only: warned before Apply": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
@@ -1374,7 +4278,7 @@
   ],
   "proven": {
    "a country without radar rules: 5 GHz runs, or the change is rolled back": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-29 0.4.2"
    }
   }
  },
@@ -1383,10 +4287,10 @@
   "failed": [],
   "proven": {
    "the access point leaves the channel and is on air again": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-29 0.4.2"
    },
    "the page shows the running channel, not only the set one": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-29 0.4.2"
    }
   }
  },
@@ -1395,13 +4299,13 @@
   "failed": [],
   "proven": {
    "a set channel that the new country forbids is named before Apply": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "after the change of country the forbidden channel is not offered": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "only the channels of the country are offered": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
@@ -1410,62 +4314,67 @@
   "failed": [],
   "proven": {
    "2.4 GHz: 160 MHz is not offered": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "5 GHz: offered when the radio can, the page shows the width that runs": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
  "WIFI-11": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
   "proven": {
    "back after the rollback: nothing of the undone change is left staged": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "not rejoined: the router puts the old name back": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "page reloaded before Keep: undone, and nothing is left staged": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "rejoined with the new name in time: Keep works": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "warned before Apply that connected devices must join again": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
  "WIFI-12": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
   "proven": {
    "nobody can press Keep: the Wi-Fi comes back within the window": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "warned before the radio goes off": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
  "WIFI-13": {
-  "day": "2026-12-29",
-  "failed": [
-   "desktop: @mutate @wpath WIFI-13 A change while the access point is away: shown as out of sync, then synced by itself"
-  ],
-  "proven": {}
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "back again: synced without a manual step": {
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "the access point is away: shown as out of sync": {
+    "Gateway": "2026-12-30 0.4.2"
+   }
+  }
  },
  "WIFI-15": {
   "day": "2026-12-30",
   "failed": [],
   "proven": {
    "a connected device is not on the allow list: warned before Apply": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "a listed device keeps working": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
@@ -1474,7 +4383,7 @@
   "failed": [],
   "proven": {
    "one more than the driver allows: refused with the number, the others stay on air": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
@@ -1483,10 +4392,10 @@
   "failed": [],
   "proven": {
    "one network per radio, the band stays off as chosen": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "the page says which band is off": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
@@ -1495,19 +4404,19 @@
   "failed": [],
   "proven": {
    "the page names the running channel and the reason": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "the uplink keeps its channel, the access point follows, internet comes back": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
  "WIFI-22": {
-  "day": "2026-12-29",
+  "day": "2026-12-30",
   "failed": [],
   "proven": {
    "5 GHz with a Wi-Fi uplink on the radio: on the air again, uplink online": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
@@ -1516,25 +4425,51 @@
   "failed": [],
   "proven": {
    "Auto removes the setting": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-29 0.4.2"
    },
    "created with a power per band: saved and really transmitted on each band": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-29 0.4.2"
    },
    "edited: the new power replaces the old one, the other band keeps its own": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-29 0.4.2"
    },
    "not kept: power and country are as before": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-29 0.4.2"
    },
    "one country on every band, and the networks stay on the air": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-29 0.4.2"
    },
    "the band tab and the unified form show the same value, whichever changed it": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-29 0.4.2"
    },
    "the power of every band in one line, entries in dBm only": {
-    "Gateway": "2026-12-29 0.1.0"
+    "Gateway": "2026-12-29 0.4.2"
+   }
+  }
+ },
+ "WIFI-24": {
+  "day": "2026-12-30",
+  "failed": [],
+  "proven": {
+   "Gateway: a guest and an IoT network are not in Unified Wi-Fi, not per band and not in the tabs of a band": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "Gateway: each of them is on its own page": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "a change saved on Main Wi-Fi leaves the guest and IoT networks as they are": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "access point: Main Wi-Fi lists only the main networks": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
+   },
+   "access point: the Guest and IoT pages show their network read-only with bands and state under Managed by Gateway": {
+    "Adopted AP": "2026-12-30 0.4.2",
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  },
@@ -1543,13 +4478,13 @@
   "failed": [],
   "proven": {
    "Unified Wi-Fi is the first tab and selected": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "one tab per radio follows": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    },
    "opening the page writes nothing": {
-    "Gateway": "2026-12-30 0.1.0"
+    "Gateway": "2026-12-30 0.4.2"
    }
   }
  }

@@ -104,8 +104,9 @@ test('@mutate @a9 A9 Config Health: Sign in (empty password), Rescan, Fix All â†
   await signIn(p2, GW);
   await openRoute(p2, 'config-health');
   const card = (pg: Page) => main(pg).locator('.panel').filter({ hasText: '192.168.1.2' });
-  await expect(card(p2)).toContainText('Gateway password', { timeout: 60_000 });
-  console.log(`A9 fresh-tab R2 card: ${(await card(p2).innerText()).replace(/\n+/g, ' | ').slice(0, 300)}`);
+  // The note names R2; R2 has no card of its own before the sign-in, unless it is out of sync.
+  await expect(main(p2).locator('.ap-note')).toContainText('Not signed in to', { timeout: 60_000 });
+  await expect(card(p2).filter({ hasNotText: 'Out of sync' })).toHaveCount(0);
   await main(p2)
     .getByRole('button', { name: /^Sign in to / })
     .click();

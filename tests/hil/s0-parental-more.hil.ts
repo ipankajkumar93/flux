@@ -8,6 +8,7 @@ import { proof } from './lib/proof';
 import { expectRefused } from './lib/refused';
 import { AP, changedConfigs, configSnapshot, sh, restoreConfigs, trySh, uciChanges, waitFor } from './lib/router';
 import { openRoute, signIn } from './lib/ui';
+import { chooseTime, clock, expectClock } from './lib/clock';
 
 test.skip(ON_AP, 'Gateway rows');
 
@@ -146,9 +147,9 @@ test(`@mutate @parmore ${rowId('PAR-01')} Pause, block, schedule and limit on on
   const h = Number(sh(DUT, 'date +%H'));
   const at = (n: number) => `${String((h + n) % 24).padStart(2, '0')}:00`;
   await flip(page, 'Enable parental schedule', true);
-  const hours = main(page).getByRole('textbox', { name: 'Blocked hours' });
-  await hours.nth(0).fill(at(6));
-  await hours.nth(1).fill(at(7));
+  const hours = [clock(main(page), 'Blocked from'), clock(main(page), 'Blocked until')] as const;
+  await chooseTime(hours[0], at(6));
+  await chooseTime(hours[1], at(7));
   await press(page, btn(page, 'Save schedule'), /Schedule saved/);
   expect(dev.online(), 'limit + schedule outside its hours').toBe(true);
   const scheduled = rules(dev.mac);
@@ -177,8 +178,8 @@ test(`@mutate @parmore ${rowId('PAR-01')} Pause, block, schedule and limit on on
   await expect(up, 'the limit is still there').toHaveValue('4');
   proof(rowId('PAR-01'), 'removing one leaves the others as they are');
 
-  await hours.nth(0).fill('00:00');
-  await hours.nth(1).fill('23:59');
+  await chooseTime(hours[0], '00:00');
+  await chooseTime(hours[1], '23:59');
   for (const d of ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'])
     if ((await btn(page, d).getAttribute('aria-pressed')) !== 'true') await btn(page, d).click();
   await press(page, btn(page, 'Save schedule'), /Schedule saved/);
@@ -189,7 +190,7 @@ test(`@mutate @parmore ${rowId('PAR-01')} Pause, block, schedule and limit on on
   await expect(btn(page, 'Pause Internet')).toBeVisible();
   await expect(btn(page, 'Block Internet')).toBeVisible();
   await expect(main(page).getByRole('checkbox', { name: 'Enable parental schedule' })).toBeChecked();
-  await expect(hours.nth(1)).toHaveValue('23:59');
+  await expectClock(hours[1], '23:59');
   await expect(down(page), 'everything of the router after a reload').toHaveValue('4');
   proof(rowId('PAR-01'), 'a reload shows what is really set');
   await flip(page, 'Enable parental schedule', false);

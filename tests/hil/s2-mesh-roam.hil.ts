@@ -34,7 +34,8 @@ async function trustAndSyncR2(page: Page) {
   await expect(row).toContainText('Out of sync', { timeout: 60_000 });
   await row.getByRole('button', { name: 'Sync now' }).click();
   expect(await useGatewayPassword(page), 'sign-in form shown').toBe(true);
-  await main(page).getByRole('button', { name: 'Sync Wi-Fi' }).click({ timeout: 30_000 });
+  // The sign-in goes on with the sync by itself; the button is only there when it did not.
+  await clickIfShown(main(page).getByRole('button', { name: 'Sync Wi-Fi' }), 8000);
   await clickIfShown(
     page
       .getByRole('dialog')
@@ -143,12 +144,12 @@ test('@mutate @mroam MR1 Mesh roaming tuning: presets + Custom reach R1 usteer a
     await expectBoth(page, 'band Custom -62 dBm', 'band_steering_min_snr', '-62');
     await expect(knob('band').locator('button.mx-knob-custom')).toHaveText('Custom: -62 dBm');
 
-    // 3. Roaming assistant -80 dBm (preset) -> min_snr and the derived trigger/scan levels.
+    // 3. Roaming assistant -80 dBm (preset) -> the limits from which devices are asked to move; nobody is thrown out.
     await expect(main(page).locator('input.mx-roamassist-toggle')).toBeChecked();
     await ready(page, knob('assist').locator('button[data-val="-80"]'));
     await knob('assist').locator('button[data-val="-80"]').click();
-    await expectBoth(page, 'assist -80 dBm', 'min_snr', '-80');
-    expect([String(running(GW).roam_trigger_snr), String(running(GW).roam_scan_snr)]).toEqual(['-75', '-70']);
+    await expectBoth(page, 'assist -80 dBm', 'roam_trigger_snr', '-75');
+    expect([String(running(GW).min_snr), String(running(GW).roam_scan_snr)]).toEqual(['0', '-70']);
 
     // 4. How firmly: Ask only (1).
     await ready(page, knob('aggr').locator('button[data-val="1"]'));
@@ -188,7 +189,8 @@ test('@mutate @mroam MR1 Mesh roaming tuning: presets + Custom reach R1 usteer a
       const now = snap(ip);
       for (const f of FILES) if (now[f] !== s0[f]) shIn(ip, `cat > /etc/config/${f}`, s0[f]!);
       sh(ip, '/etc/init.d/usteer restart >/dev/null 2>&1; true');
-      if (now.wireless !== s0.wireless) sh(ip, 'wifi reload; true', 90_000);
+      if (now.wireless !== s0.wireless)
+        sh(ip, 'wifi reload; ucode /usr/libexec/flux/ap-revive.uc watch; true', 120_000);
     }
   }
   for (const [ip, s0, name] of [

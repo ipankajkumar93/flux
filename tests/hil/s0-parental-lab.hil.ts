@@ -18,8 +18,10 @@ import { proof } from './lib/proof';
 import { putBoth, takeBoth, type Both } from './lib/both';
 import { endOldClock, setClock, startOldClock } from './lib/routerClock';
 import { changedConfigs, configSnapshot, sh, trySh, uciChanges, uciGet, waitFor } from './lib/router';
+import { pressAnyway } from './lib/tamper';
 import { keepChanges, openRoute, pickTab, signIn } from './lib/ui';
 import { WG_PKG, wgInstall } from './lib/wgPeer';
+import { chooseTime, clock, forceClock } from './lib/clock';
 
 test.skip(ON_AP, 'Gateway rows');
 
@@ -87,9 +89,9 @@ async function schedule(page: Page, from: string, to: string, days: string[], sa
     const b = btn(page, d);
     if (((await b.getAttribute('aria-pressed')) === 'true') !== days.includes(d)) await b.click();
   }
-  const hours = main(page).getByRole('textbox', { name: 'Blocked hours' });
-  await hours.nth(0).fill(from);
-  await hours.nth(1).fill(to);
+  const hours = [clock(main(page), 'Blocked from'), clock(main(page), 'Blocked until')] as const;
+  await chooseTime(hours[0], from);
+  await chooseTime(hours[1], to);
   await press(page, btn(page, 'Save schedule'), said);
 }
 const online = async (d: { online(): boolean }, want: boolean, sec = 20) =>
@@ -218,9 +220,9 @@ test('@mutate @parlab PAR-03 A schedule over midnight, on all days, with the sam
 
   await pick(page, dev.ip);
   const saved = sh(DUT, 'uci export firewall');
-  const hours = main(page).getByRole('textbox', { name: 'Blocked hours' });
-  await hours.nth(0).fill('21:00');
-  await hours.nth(1).fill('21:00');
+  const hours = [clock(main(page), 'Blocked from'), clock(main(page), 'Blocked until')] as const;
+  await chooseTime(hours[0], '21:00');
+  await chooseTime(hours[1], '21:00');
   const save = btn(page, 'Save schedule');
   if (await save.isEnabled()) await save.click();
   await page.waitForTimeout(3000);
@@ -228,6 +230,12 @@ test('@mutate @parlab PAR-03 A schedule over midnight, on all days, with the sam
   expect(sh(DUT, 'uci export firewall'), 'nothing written').toBe(saved);
   expect(said, 'the page says why').toMatch(/same time|cannot be the same|must be different|differ/i);
   proof('PAR-03', 'the same start and end is refused by name');
+  for (const bad of ['', '25:00', '21:60']) {
+    await forceClock(hours[0], bad);
+    await pressAnyway(page, save, /start and end times/);
+    expect(sh(DUT, 'uci export firewall'), `"${bad}" is not written`).toBe(saved);
+  }
+  proof('PAR-03', 'an emptied or impossible time is refused, also when the page is changed in the browser');
 
   await page.reload();
   await pick(page, dev.ip);
@@ -323,7 +331,7 @@ function v6Out(d: LanDevice): () => number {
   const me = `${prefix}4809`;
   sh(
     DUT,
-    `d=$(ip -4 route get 1.1.1.1 | sed -n 's/.* dev \\([^ ]*\\).*/\\1/p'); ip -6 addr add ${V6}1/64 dev $d nodad; ip -6 neigh replace ${V6}2 lladdr 02:48:06:00:00:02 dev $d nud permanent
+    `d=$(ip -4 route get 1.1.1.1 | sed -n 's/.* dev \\([^ ]*\\).*/\\1/p'); ip -6 addr add ${V6}1/64 dev $d; ip -6 neigh replace ${V6}2 lladdr 02:48:06:00:00:02 dev $d nud permanent
 nft add table inet hil_v6; nft add chain inet hil_v6 out '{ type filter hook postrouting priority 300; }'; nft add rule inet hil_v6 out ip6 daddr ${V6}2 counter`
   );
   const ll = sh(
@@ -332,7 +340,7 @@ nft add table inet hil_v6; nft add chain inet hil_v6 out '{ type filter hook pos
   );
   sh(
     PEER,
-    `ip -6 addr add ${me}/128 dev hilsta nodad; ip -6 route add default via ${ll} dev hilsta table 177; ip -6 rule add from ${me} lookup 177 prio 177`
+    `ip -6 addr add ${me}/128 dev hilsta; sleep 2; ip -6 route add default via ${ll} dev hilsta table 177; ip -6 rule add from ${me} lookup 177 prio 177`
   );
   const packets = () => Number(/packets (\d+)/.exec(sh(DUT, 'nft list chain inet hil_v6 out'))?.[1] ?? 0);
   expect(d.ip).not.toBe('');

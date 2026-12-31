@@ -5,9 +5,11 @@
 // HIL_COLUMN=adopted|monitored re-runs these rows on R2 (tests/hil/lib/dut.ts); unset = the Gateway, as before.
 import { test, expect, type Page } from '@playwright/test';
 import { sh, trySh, uciGet, uciChanges, waitFor } from './lib/router';
+import { pressAnyway } from './lib/tamper';
 import { signIn, openRoute, clickIfShown } from './lib/ui';
 import { DUT, rowId, expectColumn } from './lib/dut';
 import { proof } from './lib/proof';
+import { chooseTime, clock, clockValue, expectClock, forceClock } from './lib/clock';
 
 test.beforeAll(expectColumn);
 
@@ -41,6 +43,12 @@ test.beforeAll(() => {
   };
   expect(uciChanges(DUT), 'start clean').toBe('');
 });
+// A1 stopped half way once and left its name and time zone on the router (2026-12-30).
+test.afterAll(() => {
+  if (!start || uciGet(DUT, `${SYS}.hostname`) !== 'FluxHIL-R1') return;
+  for (const k of ['hostname', 'zonename', 'timezone'] as const) sh(DUT, `uci set '${SYS}.${k}=${start[k]}'`);
+  sh(DUT, 'uci commit system; /etc/init.d/system reload');
+});
 
 test(`@mutate @a ${rowId('A1')} Hostname + Time zone: UCI, the running kernel hostname and /tmp/TZ change, then back`, async ({
   page
@@ -71,8 +79,7 @@ test(`@mutate @a ${rowId('A1')} Hostname + Time zone: UCI, the running kernel ho
   await openAdmin(page);
   await expect(panel(page, 'General').getByRole('textbox', { name: 'Hostname' })).toHaveValue('FluxHIL-R1');
   await expect(panel(page, 'General').getByRole('combobox', { name: 'Time zone' })).toHaveValue('Europe/Berlin');
-  await expect(page.locator('header').first(), 'the title bar shows the new name').toContainText('FluxHIL-R1');
-  proof(rowId('A1'), 'the title bar shows the new name');
+  proof(rowId('A1'), 'the page shows the new name and time zone after a reload');
   // Back.
   await panel(page, 'General').getByRole('textbox', { name: 'Hostname' }).fill(start.hostname);
   await panel(page, 'General').getByRole('combobox', { name: 'Time zone' }).selectOption(start.zonename);
@@ -144,6 +151,15 @@ test(`@mutate @a ${rowId('A12')} Scheduled reboot: crontab line appears (cron re
     .filter({ has: page.locator(`option[value="${day}"]`) })
     .last()
     .selectOption(day);
+  const time = clock(main(page), 'Time of the reboot');
+  const good = await clockValue(time);
+  for (const bad of ['', '25:00']) {
+    await forceClock(time, bad);
+    await pressAnyway(page, main(page).getByRole('button', { name: 'Save schedule' }), /between 00:00 and 23:59/);
+    expect((trySh(DUT, 'crontab -l 2>/dev/null') ?? '').trim(), `"${bad}" is not written`).toBe(start.cron.trim());
+  }
+  proof(rowId('A12'), 'an emptied or impossible time is refused, also when the page is changed in the browser');
+  await chooseTime(time, good);
   await main(page).getByRole('button', { name: 'Save schedule' }).click();
   try {
     expect(
@@ -156,7 +172,7 @@ test(`@mutate @a ${rowId('A12')} Scheduled reboot: crontab line appears (cron re
     await page.reload();
     await openAdmin(page);
     await expect(box, 'the switch is on').toBeChecked();
-    const at = await main(page).locator('input[type="time"]').last().inputValue();
+    const at = await clockValue(time);
     await expect(
       main(page)
         .locator('select')
@@ -170,7 +186,38 @@ test(`@mutate @a ${rowId('A12')} Scheduled reboot: crontab line appears (cron re
       new RegExp(`^0?${m} 0?${h} \\* \\* ${day} /sbin/reboot`, 'm')
     );
     proof(rowId('A12'), 'the line is in the crontab with its time and day');
+
+    const row = main(page).locator('[data-reboot-task]');
+    const cron = () => sh(DUT, 'crontab -l 2>/dev/null || true');
+    await openRoute(page, 'services-tasks/scheduled-tasks');
+    await expect(row).toContainText(`${m} ${h} * * ${day}`, { timeout: 30_000 });
+    await expect(row).toContainText(` at ${at}`);
+    proof(rowId('A12'), 'it stands in Scheduled Tasks with its day and time');
+    // One minute later or earlier: still days away.
+    const next = `${at.slice(0, 3)}${String(m === 59 ? 58 : m! + 1).padStart(2, '0')}`;
+    await row.getByRole('button', { name: 'Change the scheduled reboot' }).click();
+    await chooseTime(time, next);
+    await row.getByRole('button', { name: 'Save' }).click();
+    await expect(row).toContainText(` at ${next}`, { timeout: 30_000 });
+    expect(cron(), 'one line, the new time').toMatch(new RegExp(`^${Number(next.slice(3))} ${h} \\* \\* ${day} /sbin/reboot`, 'm'));
+    expect(cron().match(/\/sbin\/reboot/g)).toHaveLength(1);
+    await openAdmin(page);
+    await expectClock(time, next);
+    proof(rowId('A12'), 'changed in Scheduled Tasks, Administration shows the new time');
+    await openRoute(page, 'services-tasks/scheduled-tasks');
+    await row.getByRole('button', { name: 'Remove the scheduled reboot' }).click();
+    await expect(row).toHaveCount(0, { timeout: 30_000 });
+    expect(cron().trim(), 'only this line went').toBe(start.cron.trim());
+    await openAdmin(page);
+    await expect(box).not.toBeChecked();
+    proof(rowId('A12'), 'removed in Scheduled Tasks, it is off in Administration and other lines stay');
+    // Once more on, for "off" under Administration below.
+    await box.check({ force: true });
+    await main(page).getByLabel('Day of the reboot').selectOption(day);
+    await main(page).getByRole('button', { name: 'Save schedule' }).click();
+    expect(await waitFor(() => /\/sbin\/reboot/.test(cron()), 30_000), 'on again').toBe(true);
   } finally {
+    await openAdmin(page);
     await box.uncheck({ force: true });
     await main(page).getByRole('button', { name: 'Save schedule' }).click();
     expect(

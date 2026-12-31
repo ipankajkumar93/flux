@@ -31,6 +31,10 @@ test('messages on different pages share one look', async ({ page }) => {
 });
 
 test('states start in one column, whatever the length of the name', async ({ page }) => {
+  // Signed in to the access points with the Gateway's password: only those have a state of their own.
+  await page.addInitScript(() =>
+    sessionStorage.setItem('flux-beacon-trusted', JSON.stringify(['192.168.1.2', '192.168.1.3', '192.168.1.5']))
+  );
   await signIn(page);
   for (const [id, chips] of [
     ['wi-fi-schedule', '.wsa-state .statechip:first-child'],

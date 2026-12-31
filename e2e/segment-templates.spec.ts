@@ -81,3 +81,23 @@ test('VLAN Mode: after Guest and IoT were used no two templates offer the same V
     }
   }
 });
+
+test('what is typed in the wizard stays when the page reads the router again', async ({ page }) => {
+  test.setTimeout(90_000);
+  await signIn(page, '#network-segments');
+  const dialog = page.locator('.sw-dialog');
+  await card(page, 'Guest').click();
+  await dialog.getByRole('button', { name: 'Next', exact: true }).click();
+  await dialog.getByPlaceholder('Minimum 12 characters').first().fill('Demo-Password-123');
+  await dialog.getByRole('button', { name: 'Next', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Create & apply' }).click();
+  await page.getByRole('button', { name: /^Keep/ }).first().click({ timeout: 30_000 });
+
+  // The next one is started at once: the page still reads the result of the change before.
+  await card(page, 'IoT').click({ timeout: 30_000 });
+  await dialog.getByRole('button', { name: 'Next', exact: true }).click();
+  await dialog.getByPlaceholder('Minimum 12 characters').first().fill('Other-Password-456');
+  await page.waitForTimeout(12_000);
+  await expect(dialog).toContainText('Step 2 of 3');
+  await expect(dialog.getByPlaceholder('Minimum 12 characters').first()).toHaveValue('Other-Password-456');
+});

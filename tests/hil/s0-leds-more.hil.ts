@@ -117,7 +117,14 @@ test('@mutate @ledmore LED-01 Every trigger reaches the LED; limits; the rule ho
     name: 'HIL port',
     trigger: 'netdev',
     more: async (f) => {
-      await f.getByLabel('Device for new LED rule').selectOption(port);
+      const device = f.getByRole('button', { name: 'Device for new LED rule' });
+      await device.click();
+      await f
+        .getByRole('option')
+        .filter({ hasText: new RegExp(`\\b${port}\\b`) })
+        .first()
+        .click();
+      await expect(device).toContainText(port);
       await f.locator('.mode-btn').click();
       const modes = f.getByRole('group', { name: 'Trigger Mode' });
       for (const m of [`Link ${label} On`, 'Transmit', 'Receive']) await modes.getByLabel(m, { exact: true }).check();
@@ -241,6 +248,6 @@ test('@mutate @ledmore LED-03 Only real LEDs are offered; a rule for a missing L
   await page.reload();
   await expect(ruleCard(page, 'HIL ghost')).toContainText('hil:ghost', { timeout: 30_000 });
   await remove(page, 'HIL ghost');
-  expect(sh(GW, 'uci export system'), 'system as before').toBe(before.system);
+  expect(configSnapshot(GW).system?.trim(), 'system as before').toBe(before.system?.trim());
   proof('LED-03', 'a rule for an LED that does not exist, set outside Flux, is shown and can be deleted');
 });

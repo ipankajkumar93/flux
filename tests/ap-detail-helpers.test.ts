@@ -1,7 +1,7 @@
 // U-R5a: logic taken out of components/ApDetailPage.svelte into src/lib (beacon detail tabs and Wi-Fi panels).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { radioDirty, radioSsidsProblem, ssidProblem, ssidsOnEveryRadio } from '../src/lib/apWifi';
+import { radioDirty, radioSsidsProblem, ssidProblem } from '../src/lib/apWifi';
 import { AP_TAB_LUCI, MONITORED_ONLY_TABS, tabForMode, type DetailTab } from '../src/lib/apDetailTabs';
 import { errorText } from '../src/lib/errors';
 import type { WifiRadio, WifiSsid } from '../src/lib/wireless';
@@ -76,17 +76,6 @@ test('radioDirty: only true when a loaded copy exists and differs', () => {
   assert.equal(radioDirty(r, undefined), false);
   r.channel = '36';
   assert.equal(radioDirty(r, orig), true);
-});
-
-test('ssidsOnEveryRadio: names on every radio, once each, in first-radio order', () => {
-  const r24 = radio('radio0', '24', [ssid('Home'), ssid('Guest'), ssid('Home', { ifaceId: 'dup' }), ssid('')]);
-  const r5 = radio('radio1', '5', [ssid('Guest'), ssid('Home'), ssid('Only5')]);
-  assert.deepEqual(
-    ssidsOnEveryRadio([r24, r5]).map((s) => s.ssid),
-    ['Home', 'Guest']
-  );
-  assert.deepEqual(ssidsOnEveryRadio([r24]), []);
-  assert.deepEqual(ssidsOnEveryRadio([]), []);
 });
 
 test('tabForMode: Monitored-only tabs fall back to Overview on an Adopted AP', () => {

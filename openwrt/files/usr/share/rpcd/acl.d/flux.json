@@ -91,7 +91,7 @@
         "flux.mesh": ["set_roaming", "set_role", "set_mode", "join", "leave", "apply", "new_join_code", "sync_wifi", "restore_snapshot", "save_snapshot", "remove_node", "adopt", "pair_node", "set_pair_key"],
         "flux.ap": ["probe", "call"],
         "flux.backhaul": ["test"],
-        "flux.monitor": ["probe_now", "run_speedtest", "clear_history", "revive_ap"],
+        "flux.monitor": ["probe_now", "run_speedtest", "clear_history", "revive_ap", "dhcp_servers"],
         "flux.history": ["begin", "record"],
         "flux.snapshot": ["create", "delete", "copy_usb", "put_peer", "delete_peer"],
         "flux.alerts": ["set_secret", "test"]

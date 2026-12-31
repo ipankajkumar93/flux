@@ -148,7 +148,7 @@ test(`@mutate @gmore ${rowId('GUEST-06')} Delete the guest network while a guest
   } finally {
     const g = await done;
     if (g instanceof Error) console.log(`GUEST-06 client: ${g.message.slice(0, 200)}`);
-    else expect(g.joined || g.lease !== '', `the guest had joined\n${g.detail}`).toBe(true);
+    else expect(g.joined || g.lease !== '' || /AUTH:yes/.test(g.detail), `the guest had joined\n${g.detail}`).toBe(true);
   }
 });
 
@@ -184,7 +184,12 @@ test(`@mutate @gmore ${rowId('IOT-06')} IoT "Internet access" off: no internet, 
   };
   expect(reach(), 'created with internet').toEqual({ internet: true, dns: true, web: false, lanhost: false });
   await setInternet(false);
-  expect(sh(DUT, 'nft list chain inet fw4 forward_iot'), 'no way to the uplink').not.toContain('accept_to_wan');
+  // The settings first, then the firewall, which procd loads a moment after the change.
+  const chain = () => sh(DUT, 'nft list chain inet fw4 forward_iot; uci show firewall | grep iot');
+  const t0 = Date.now();
+  const closed = await waitFor(() => !chain().includes('accept_to_wan'), 20_000, 1000);
+  console.log(`IOT-06 off: way out ${closed ? 'gone' : 'still there'} ${Date.now() - t0} ms after Keep`);
+  expect(closed, `no way to the uplink: ${chain()}`).toBe(true);
   proof('IOT-06', 'no forwarding to the internet is left in the firewall');
   expect(reach(), 'local only').toEqual({ internet: false, dns: true, web: false, lanhost: false });
   proof('IOT-06', 'the device has no internet');

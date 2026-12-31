@@ -471,6 +471,8 @@ test('@mutate @shell SHELL-15 Apply in two tabs at once: one rollback timer, the
         .click()
         .catch(() => {});
   expect(await waitFor(unchanged, 150_000), 'back to the start').toBe(true);
+  expect(await waitFor(() => uciChanges(DUT) === '', 60_000), 'the refused change is taken back').toBe(true);
+  proof('SHELL-15', 'the refused change is taken back: the next save does not carry it');
   expect(open.filter(Boolean).length, 'exactly one rollback timer').toBe(1);
   expect(said[open.indexOf(false)], 'the other tab says why').not.toBe('');
   proof('SHELL-15', 'exactly one rollback timer');

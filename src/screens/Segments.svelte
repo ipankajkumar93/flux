@@ -231,6 +231,7 @@
       wizardOpen = false;
       void refresh();
     }}
+    onSettled={refreshLater}
     onClose={() => {
       wizardOpen = false;
     }}

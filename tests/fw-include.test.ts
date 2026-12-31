@@ -194,7 +194,7 @@ test("HW-75: the router rebuilds Flux's table on any change of its settings, als
   assert.match(init, /reload_service\(\) \{\n\t\/usr\/libexec\/flux\/fw-rules\.uc --apply/);
   assert.doesNotMatch(init, /procd_open_instance/, 'no process of its own');
   // HW-91: a Wi-Fi change from LuCI is looked after by the router itself.
-  assert.match(init, /procd_add_config_trigger "config\.change" "wireless" \/usr\/bin\/ucode \/usr\/libexec\/flux\/ap-revive\.uc watch/);
+  assert.match(init, /procd_add_config_trigger "config\.change" "wireless" [^#]*ucode \/usr\/libexec\/flux\/ap-revive\.uc watch/);
   assert.match(read('openwrt/Makefile'), /INSTALL_BIN\) \.\/files\/etc\/init\.d\/flux-fw /);
   assert.match(read('openwrt/files/etc/uci-defaults/90-flux'), /flux-fw enable/);
   assert.match(read('openwrt/files/lib/upgrade/flux.sh'), /\/etc\/init\.d\/flux-fw /);

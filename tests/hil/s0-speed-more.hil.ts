@@ -9,6 +9,7 @@ import { addPackage, dropPackages, packageState, type PackageState } from './lib
 import { proof } from './lib/proof';
 import { AP, GW, configSnapshot, restoreConfigs, sh, shIn, trySh, uciChanges, uciGet, waitFor } from './lib/router';
 import { openRoute, signIn } from './lib/ui';
+import { chooseTime, clock } from './lib/clock';
 
 test.skip(ON_AP, 'Gateway rows');
 const main = (page: Page) => page.locator('.main');
@@ -460,9 +461,7 @@ test('@mutate @speedmore SPD-05 Speed test, connectivity check and channel move 
     .filter({ has: page.getByRole('option', { name: 'Every 1 minute' }) })
     .selectOption({ label: 'Every 1 minute' });
   await main(page).getByRole('checkbox', { name: 'Enable automated speed test schedule' }).check({ force: true });
-  const time = main(page).getByLabel('Scheduled speed test time');
-  await time.fill(hhmm);
-  await time.dispatchEvent('change');
+  await chooseTime(clock(main(page), 'Scheduled speed test time'), hhmm);
   for (let i = 0; i < 2; i++) {
     const save = main(page).getByRole('button', { name: 'Save settings' });
     if (i) await main(page).getByRole('checkbox', { name: 'Save logs across reboots' }).check({ force: true });

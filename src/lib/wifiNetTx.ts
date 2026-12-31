@@ -1,13 +1,10 @@
 // Shared UCI transaction guards and helpers for isolated Wi-Fi networks (Guest Wi-Fi & IoT Wi-Fi).
 import { tr } from './i18n';
 import { defaultUbusClient, type UbusClient } from './ubus';
-import { getUciConfig, noUci, type UciSection } from './schemas';
+import { stageV6Gone } from './netIpv6';
+import { getUciConfig, noUci } from './schemas';
 
-export function asStringArray(v: unknown): string[] {
-  if (Array.isArray(v)) return v.map(String).filter(Boolean);
-  if (typeof v === 'string' && v.trim()) return v.trim().split(/\s+/);
-  return [];
-}
+export { asStringArray, readUciValues } from './uciRead';
 
 export function generateWifiPassphrase(): string {
   const lower = 'abcdefghjkmnpqrstuvwxyz';
@@ -24,20 +21,6 @@ export function generateWifiPassphrase(): string {
     special[b[3]! % special.length],
     ...Array.from(b.slice(4), (v) => all[v % all.length])
   ].join('');
-}
-
-/**
- * Read a whole UCI config for use INSIDE a write transaction (C-34). Only "config does not exist"
- * (ubus code 4) counts as empty; any other failure throws so the transaction reverts, instead of
- * a failed read being taken for "nothing there yet" and re-adding sections or clashing subnets.
- */
-export async function readUciValues(client: UbusClient, config: string): Promise<Record<string, UciSection>> {
-  try {
-    return await getUciConfig(config, client);
-  } catch (e) {
-    if ((e as { code?: number } | null)?.code === 4) return {};
-    throw e;
-  }
 }
 
 export async function runWifiNetTx(
@@ -82,6 +65,8 @@ export async function removeIsolatedWifiNetwork(
   const removed: string[] = [];
   let ssids = 0;
   await runWifiNetTx(label, ['wireless', 'network', 'dhcp', 'firewall'], async () => {
+    // First what its IPv6 needs in the main network and in the firewall.
+    if (opts.alsoNetwork && (net === 'guest' || net === 'iot')) await stageV6Gone(net, client);
     const [w = {}, n = {}, d = {}, f = {}] = await Promise.all(['wireless', 'network', 'dhcp', 'firewall'].map((config) =>
       getUciConfig(config, client).catch(noUci)
     ));
@@ -91,6 +76,9 @@ export async function removeIsolatedWifiNetwork(
       }
     }
     if (!opts.alsoNetwork) return;
+    // Its lane to the access points (netShare.ts) goes first: it would stay behind as a port without a network.
+    for (const id of [`flux_share_${net}`, `flux_share_${net}_tag`])
+      if (n[id]) { await client.uciDelete('network', id); removed.push(`network.${id}`); }
     const iface = n[net];
     if (iface?.['.type'] === 'interface') {
       const dev = String(iface.device ?? '');

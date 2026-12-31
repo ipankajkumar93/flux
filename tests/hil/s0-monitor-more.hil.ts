@@ -4,6 +4,7 @@ import { createSocket } from 'node:dgram';
 import { expect, test, type Page } from '@playwright/test';
 import { ON_AP, expectColumn, uplinkOf } from './lib/dut';
 import { proof } from './lib/proof';
+import { neighbour } from './lib/guests';
 import { AP, GW, changedConfigs, configSnapshot, restoreConfigs, sh, trySh, waitFor } from './lib/router';
 import { openRoute, signIn } from './lib/ui';
 
@@ -35,7 +36,7 @@ test.beforeAll(() => {
 });
 test.afterEach(() => {
   trySh(AP, 'kill $(cat /tmp/hil-mon.pid) 2>/dev/null; rm -f /tmp/hil-mon.pid; true');
-  trySh(GW, 'ip link del hilgone 2>/dev/null; true');
+  trySh(GW, 'killall -q ping; true');
   restoreConfigs(GW, before);
 });
 /** R2 pulls data from the internet at 2.5 MB/s for `sec` seconds. */
@@ -84,7 +85,7 @@ async function compare(page: Page, dev: string, sec = 20) {
   return r;
 }
 
-test('@monmore MON-01 A steady stream: page = kernel, both directions, one interface everywhere', async ({ page }) => {
+test('@mutate @monmore MON-01 A steady stream: page = kernel, both directions, one interface everywhere', async ({ page }) => {
   test.setTimeout(400_000);
   await signIn(page, GW);
   await openRoute(page, 'live-monitor');
@@ -108,7 +109,7 @@ test('@monmore MON-01 A steady stream: page = kernel, both directions, one inter
 
   // One reading of all places at the same moment.
   const once = await main(page).evaluate((m) => ({
-    strip: m.querySelector('[role="tablist"] .active')?.textContent?.trim() ?? '',
+    strip: [...m.querySelectorAll('[role="tablist"] .active')].pop()?.textContent?.trim() ?? '',
     boxes: [...m.querySelectorAll('.traffic-big .tbox .v')].map((e) => e.textContent!.replace(/\s+/g, '')),
     table: [...(m.querySelector('.tbl-desktop tr.sel')?.querySelectorAll('td') ?? [])].map((e) =>
       e.textContent!.replace(/\s+/g, '')
@@ -121,7 +122,7 @@ test('@monmore MON-01 A steady stream: page = kernel, both directions, one inter
   proof('MON-01', 'nothing is written');
 });
 
-test('@monmore MON-02 Flow offloading is on: the rate still follows the traffic', async ({ page }) => {
+test('@mutate @monmore MON-02 Flow offloading is on: the rate still follows the traffic', async ({ page }) => {
   test.setTimeout(300_000);
   sh(
     GW,
@@ -150,7 +151,7 @@ test('@monmore MON-02 Flow offloading is on: the rate still follows the traffic'
   proof('MON-02', 'flow offloading on: the rate still follows the real traffic');
 });
 
-test('@monmore MON-02 More than 4 GB on one interface', async ({ page }) => {
+test('@mutate @monmore MON-02 More than 4 GB on one interface', async ({ page }) => {
   test.setTimeout(900_000);
   await signIn(page, GW);
   await openRoute(page, 'live-monitor');
@@ -200,13 +201,25 @@ test('@monmore MON-02 More than 4 GB on one interface', async ({ page }) => {
   }
 });
 
-test('@monmore MON-02 An interface goes away and comes back with counters from zero', async ({ page }) => {
+test('@mutate @monmore MON-02 An interface goes away and comes back with counters from zero', async ({ page }) => {
   test.setTimeout(200_000);
-  const make = () =>
+  // The page lists what the network service knows: the interface goes through the settings.
+  const make = () => {
     sh(
       GW,
-      `ip link add link br-lan name hilgone type vlan id 905; ip addr add 192.168.249.1/30 dev hilgone; ip link set hilgone up; ip neigh replace 192.168.249.2 lladdr 02:48:0e:00:00:02 dev hilgone nud permanent
-for i in $(seq 1 40); do (ping -q -s 1400 -c 60 192.168.249.2 >/dev/null 2>&1 &); done`
+      `uci set network.hilgone_dev=device; uci set network.hilgone_dev.type=8021q; uci set network.hilgone_dev.ifname=br-lan; uci set network.hilgone_dev.vid=905; uci set network.hilgone_dev.name=hilgone
+uci set network.hilgone=interface; uci set network.hilgone.proto=static; uci set network.hilgone.device=hilgone; uci set network.hilgone.ipaddr=192.168.249.1/30; uci commit network; ubus call network reload
+i=0; until ip -4 addr show dev hilgone 2>/dev/null | grep -q 192.168.249.1 || [ $i = 20 ]; do i=$((i+1)); sleep 1; done`,
+      60_000
+    );
+    neighbour(GW, 'NEWNEIGH', { dev: 'hilgone', dst: '192.168.249.2', lladdr: '02:48:0e:00:00:02' });
+    sh(GW, 'for i in $(seq 1 40); do (ping -q -s 1400 -c 60 192.168.249.2 >/dev/null 2>&1 &); done');
+  };
+  const remove = () =>
+    sh(
+      GW,
+      'killall -q ping; uci delete network.hilgone; uci delete network.hilgone_dev; uci commit network; ubus call network reload; sleep 3',
+      60_000
     );
   make();
   await signIn(page, GW);
@@ -214,7 +227,7 @@ for i in $(seq 1 40); do (ping -q -s 1400 -c 60 192.168.249.2 >/dev/null 2>&1 &)
   await expect(row(page, 'hilgone')).toBeVisible({ timeout: 30_000 });
   await select(page, 'hilgone');
   await expect.poll(async () => bits(await box(page, 1).innerText()), { timeout: 20_000 }).toBeGreaterThan(1e5);
-  sh(GW, 'ip link del hilgone; killall -q ping; true');
+  remove();
   await expect(row(page, 'hilgone')).toHaveCount(0, { timeout: 15_000 });
   await expect(box(page, 3), 'the page shows the internet line instead').toHaveText(uplink);
   await expect(main(page)).not.toContainText('Could not read traffic counters');
@@ -233,6 +246,6 @@ for i in $(seq 1 40); do (ping -q -s 1400 -c 60 192.168.249.2 >/dev/null 2>&1 &)
     await page.waitForTimeout(1000);
   }
   proof('MON-02', 'it comes back with counters from zero: no negative rate and no huge peak');
-  sh(GW, 'killall -q ping; true');
+  remove();
   expect(changedConfigs(before, configSnapshot(GW))).toEqual([]);
 });

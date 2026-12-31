@@ -17,6 +17,7 @@ SSH="ssh -o BatchMode=yes -o ConnectTimeout=8"
 VER=$($SSH "root@$1" "apk list -I flux 2>/dev/null | sed -n 's/^flux-\\([0-9][^ ]*\\)-r[0-9]* .*/\\1/p'")
 [ -n "$VER" ] || { echo "cannot read the installed flux version on $1" >&2; exit 1; }
 echo "building as Flux $VER"
+echo "$VER" > AUDIT/hil-run/flux-version  # what the test sheet writes down as the tested version
 APP_VERSION="$VER" npm run --silent build:gz >/dev/null
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
@@ -30,6 +31,7 @@ openwrt/files/usr/libexec/rpcd/flux.history /usr/libexec/rpcd/flux.history 755
 openwrt/files/usr/libexec/rpcd/flux.snapshot /usr/libexec/rpcd/flux.snapshot 755
 openwrt/files/usr/libexec/rpcd/flux.alerts /usr/libexec/rpcd/flux.alerts 755
 openwrt/files/etc/hotplug.d/dhcp/99-flux-newdev /etc/hotplug.d/dhcp/99-flux-newdev 755
+openwrt/files/etc/hotplug.d/iface/96-flux-ap-roaming /etc/hotplug.d/iface/96-flux-ap-roaming 755
 openwrt/files/etc/hotplug.d/iface/97-flux-uplink /etc/hotplug.d/iface/97-flux-uplink 755
 openwrt/files/etc/hotplug.d/iface/99-flux-wan /etc/hotplug.d/iface/99-flux-wan 755
 openwrt/files/usr/libexec/flux/fw-rules.uc /usr/libexec/flux/fw-rules.uc 755
@@ -41,6 +43,7 @@ openwrt/files/usr/libexec/flux/heal /usr/libexec/flux/heal 755
 openwrt/files/usr/libexec/flux/notify /usr/libexec/flux/notify 755
 openwrt/files/usr/libexec/flux/usage-save /usr/libexec/flux/usage-save 755
 openwrt/files/usr/libexec/flux/run /usr/libexec/flux/run 755
+openwrt/files/usr/libexec/flux/dhcp-ask /usr/libexec/flux/dhcp-ask 755
 openwrt/files/usr/libexec/flux/auto-channel.uc /usr/libexec/flux/auto-channel.uc 755
 openwrt/files/etc/init.d/flux-usage /etc/init.d/flux-usage 755
 openwrt/files/usr/libexec/flux/net-led.uc /usr/libexec/flux/net-led.uc 755
@@ -59,7 +62,12 @@ openwrt/files-mesh/usr/libexec/flux/backhaul.uc /usr/libexec/flux/backhaul.uc 75
 openwrt/files-mesh/usr/libexec/flux/backhaul-rules.uc /usr/libexec/flux/backhaul-rules.uc 644
 openwrt/files-mesh/etc/init.d/flux-backhaul /etc/init.d/flux-backhaul 755
 openwrt/files-mesh/usr/libexec/flux/roam-names.uc /usr/libexec/flux/roam-names.uc 755
+openwrt/files-mesh/usr/libexec/flux/roam-leftover.uc /usr/libexec/flux/roam-leftover.uc 755
 openwrt/files-mesh/etc/init.d/flux-roam /etc/init.d/flux-roam 755
+openwrt/files-mesh/usr/libexec/flux/ap-nets.uc /usr/libexec/flux/ap-nets.uc 755
+openwrt/files-mesh/usr/libexec/flux/ap-nets-ask /usr/libexec/flux/ap-nets-ask 755
+openwrt/files-mesh/etc/init.d/flux-ap-nets /etc/init.d/flux-ap-nets 755
+openwrt/files-mesh/etc/hotplug.d/iface/97-flux-ap-nets /etc/hotplug.d/iface/97-flux-ap-nets 755
 openwrt/files-mesh/usr/share/rpcd/acl.d/flux-mesh-public.json /usr/share/rpcd/acl.d/flux-mesh-public.json 644
 EOF
 mkdir -p "$STAGE/pkg/www.flux" "$STAGE/pkg/files"
@@ -99,6 +107,7 @@ for ip in "$@"; do
     /etc/init.d/flux-backhaul enable; /etc/init.d/flux-backhaul start
     /etc/init.d/flux-netled enable; /etc/init.d/flux-netled restart 2>/dev/null
     /etc/init.d/flux-fw enable; /etc/init.d/flux-fw start 2>/dev/null
+    /etc/init.d/flux-ap-nets enable; /etc/init.d/flux-ap-nets start
     /etc/init.d/flux-roam enable; /etc/init.d/flux-roam restart 2>/dev/null
     [ "$reload" = 1 ] && /etc/init.d/rpcd reload && echo "  rpcd reloaded"
     cd / && rm -rf /tmp/flux-hil; sync'

@@ -48,9 +48,9 @@ test('page state -> usteer: each parent off removes its effect; values are exact
   assert.equal(on.signal_diff_threshold, '15');
   assert.equal(on.band_steering_min_snr, '-62');
   assert.equal(on.band_steering_interval, undefined, 'on = usteer default 30 s: not written (removed by the save)');
-  assert.equal(on.assoc_steering, '1');
+  assert.equal(on.assoc_steering, '0', 'HW-156: nobody is refused at the door');
   assert.equal(on.aggressiveness, '2');
-  assert.deepEqual([on.min_snr, on.roam_trigger_snr, on.roam_scan_snr, on.min_snr_kick_delay], ['-72', '-67', '-62', '5000']);
+  assert.deepEqual([on.min_snr, on.roam_trigger_snr, on.roam_scan_snr, on.min_snr_kick_delay], ['0', '-67', '-62', '0'], 'HW-163: asked to move, never thrown out');
 
   const off: Record<string, string> = usteerValues({ roamingOn: false, bandSteering: false, roamAssist: 'off', tune: { diff: 15, band: -62, aggr: 1 } });
   assert.equal(off.signal_diff_threshold, '0', 'Seamless roaming off: no signal-based move');
@@ -106,7 +106,10 @@ test('backend parity: flux.mesh builds the same steering object, in the same key
   const cases: Record<string, string>[] = [
     LEGACY,
     { ...LEGACY, min_snr: '-72', aggressiveness: '1', band_steering_min_snr: '-62', band_steering_interval: '30000' },
-    { load_balancing_threshold: '0', band_steering_threshold: '0', min_snr: '0', signal_diff_threshold: '0', aggressiveness: '2', band_steering_interval: '0' }
+    { load_balancing_threshold: '0', band_steering_threshold: '0', min_snr: '0', signal_diff_threshold: '0', aggressiveness: '2', band_steering_interval: '0' },
+    { ...LEGACY, min_snr: '0', roam_trigger_snr: '-70' },
+    { ...LEGACY, min_snr: '0', roam_trigger_snr: '-67', aggressiveness: '1' },
+    { ...LEGACY, min_snr: '-72', roam_trigger_snr: '-67', aggressiveness: '1' }
   ];
   const files: Record<string, string> = { 'steer.uc': `import { cursor } from "uci";\nlet c = cursor();\n${block}\nprint(sprintf("%J", { steering: steering }), "\\n");\n` };
   let script = 'set -e\n';
@@ -145,14 +148,46 @@ test('Adopted AP applies the Gateway tuning exactly (real ucode + uci)', SKIP, (
   const a = applyOnAp({ steering: { band_steering: true, roam_assist: '-72', tune: { diff: 15, band_min: -62, aggr: 2 } } }, { min_snr: '-75' });
   assert.deepEqual(
     [a.signal_diff_threshold, a.band_steering_min_snr, a.aggressiveness, a.band_steering_interval, a.min_snr, a.roam_trigger_snr, a.roam_scan_snr, a.assoc_steering],
-    ['15', '-62', '2', undefined, '-72', '-67', '-62', '1']
+    ['15', '-62', '2', undefined, '0', '-67', '-62', '0']
   );
   const back = applyOnAp({ steering: { band_steering: true, roam_assist: '-75', tune: { diff: 8, band_min: -65, aggr: 1 } } }, { band_steering_interval: '0' });
   assert.equal(back.band_steering_interval, undefined, 'Band Steering on again: the 0 is removed (usteer default)');
   const off = applyOnAp({ steering: { band_steering: false, roam_assist: 'off', tune: { diff: 0, band_min: -65, aggr: 1 } } }, { min_snr: '-75' });
   assert.deepEqual([off.signal_diff_threshold, off.band_steering_interval, off.min_snr, off.assoc_steering, off.aggressiveness], ['0', '0', '0', '0', '1']);
   const legacy = applyOnAp({ steering: { band_steering: true, roam_assist: '-75' } }, {});
-  assert.deepEqual([legacy.signal_diff_threshold, legacy.band_steering_min_snr, legacy.min_snr, legacy.aggressiveness], ['8', '-65', '-75', undefined], 'older Gateway: as before');
+  assert.deepEqual([legacy.signal_diff_threshold, legacy.band_steering_min_snr, legacy.roam_trigger_snr, legacy.min_snr, legacy.aggressiveness], ['8', '-65', '-70', '0', undefined], 'older Gateway: as before');
+});
+
+test('HW-156: no way of Flux lets usteer refuse a device at the door, and an update corrects it', () => {
+  assert.doesNotMatch(MESH, /assoc_steering='1'/);
+  for (const bandSteering of [true, false])
+    assert.equal((usteerValues({ roamingOn: true, bandSteering, roamAssist: '-75', tune: {} }) as Record<string, string>).assoc_steering, '0');
+  const update = readFileSync('openwrt/files-mesh/etc/uci-defaults/92-flux-mesh', 'utf8');
+  const [fix, start] = [update.indexOf("assoc_steering='0'"), update.indexOf('/etc/init.d/usteer restart')];
+  assert.ok(fix > 0 && fix < start, 'before the service starts again');
+});
+
+test('HW-163: an update stops throwing out weak devices and keeps the level; the owner\'s own limit stays', SKIP, () => {
+  const update = readFileSync('openwrt/files-mesh/etc/uci-defaults/92-flux-mesh', 'utf8');
+  const [from, to] = [update.indexOf('\tweak="$('), update.indexOf('\tif [ -x /etc/init.d/dawn ]')];
+  assert.ok(from > 0 && from < to && to < update.indexOf('/etc/init.d/usteer restart'), 'before the service starts again');
+  const starts: Record<string, string>[] = [
+    { min_snr: '-75', roam_trigger_snr: '-70', roam_scan_snr: '-65', min_snr_kick_delay: '5000' },
+    { min_snr: '-85', roam_trigger_snr: '-70', min_snr_kick_delay: '3000' }, // set in LuCI
+    { min_snr: '0', roam_trigger_snr: '0' },
+    { roam_trigger_snr: '-70' }
+  ];
+  const files: Record<string, string> = { 'fix.sh': update.slice(from, to) };
+  let script = '';
+  starts.forEach((s, i) => {
+    files[`u${i}`] = usteerCfg(s);
+    script += `cp /w/u${i} /etc/config/usteer; . /w/fix.sh; . /w/fix.sh; echo $(uci -q get usteer.s1.min_snr) $(uci -q get usteer.s1.roam_trigger_snr) $(uci -q get usteer.s1.min_snr_kick_delay)\n`;
+  });
+  assert.deepEqual(inRootfs(files, script).trim().split('\n'), ['0 -70 0', '-85 -70 3000', '0 0', '-70']);
+  assert.equal(steeringFromUsteer({ ...starts[0], min_snr: '0' }).roam_assist, steeringFromUsteer(starts[0]!).roam_assist, 'access points stay in sync');
+  assert.doesNotMatch(MESH, /[^_]min_snr='-|\.min_snr="/);
+  for (const roamAssist of ['-90', '-75', '-55', 'off'])
+    assert.equal((usteerValues({ roamingOn: true, bandSteering: true, roamAssist, tune: {} }) as Record<string, string>).min_snr, '0');
 });
 
 test('Adopted AP refuses invalid steering and leaves usteer untouched', SKIP, () => {

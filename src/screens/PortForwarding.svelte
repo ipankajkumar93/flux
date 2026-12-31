@@ -20,6 +20,7 @@
     pfFormSnap,
     pfPayload,
     pfPortClash,
+    pfUpnpClash,
     pfReviewDiffs as buildReviewDiffs,
     pfRuleTitle,
     type DiffRow,
@@ -27,6 +28,7 @@
     type PfPayload
   } from '../lib/portForwardView';
   import { removePfRun, repairPfOrderRun, savePfRun, togglePfRun } from '../lib/portForwardRun';
+  import { loadUpnp, type UpnpLease } from '../lib/upnp';
   import { toast } from '../lib/toast';
   import { session } from '../lib/stores';
   import { registerUnsavedGuard } from '../lib/unsaved';
@@ -59,6 +61,9 @@
   const pfTaken = $derived(
     pfPendingPayload ? routerPortTaken(context.routerPorts, pfPendingPayload.port, pfPendingPayload.proto) : null
   );
+  let leases = $state<UpnpLease[]>([]);
+  /** A port that a program has open through UPnP right now. */
+  const pfUpnp = $derived(pfPendingPayload ? pfUpnpClash(leases, pfPendingPayload) : null);
   let removeTarget = $state<PortFwd | null>(null);
 
   let form = $state<PfForm>(newPfForm());
@@ -135,6 +140,8 @@
     const payload = pfPayload(form);
     if (skipReview) return executeSave(payload);
     const prev = editId ? rules.find((x) => x.id === editId) : null;
+    // Read now: programs open and close ports at any time. Without an answer the forward is still possible.
+    leases = (await loadUpnp().catch(() => null))?.leases ?? [];
     pfPendingPayload = payload;
     pfReviewDiffs = buildReviewDiffs(prev, payload, clients);
     pfReviewOpen = true;
@@ -283,6 +290,12 @@
     <Notice class="u-mb-10">
       <b>{tr('portForwarding.portIsRouters', 'The router itself uses this port: {name}.', { name: routerPortLabel(pfTaken) })}</b>
       {tr('portForwarding.portIsRoutersWhy', 'With this forward it is no longer reachable from the internet.')}
+    </Notice>
+  {/if}
+  {#if pfUpnp}
+    <Notice class="u-mb-10">
+      <b>{tr('portForwarding.portOpenByUpnp', 'A program on {ip} has port {port} open through UPnP.', { ip: pfUpnp.intIp, port: pfUpnp.extPort })}</b>
+      {tr('portForwarding.portOpenByUpnpWhy', 'With this forward the port leads to the device you chose instead.')}
     </Notice>
   {/if}
   <p class="hint u-m-0">{tr('portForwarding.appliedWithA90Second', 'Applied with a 90-second auto-rollback timer so firewall mistakes revert safely.')}</p>

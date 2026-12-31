@@ -9,6 +9,7 @@
   import WifiSsidFields from './WifiSsidFields.svelte';
   import { session } from '../../lib/stores';
   import type { NetworkRangeSummary } from '../../lib/net';
+  import { mainPositions } from '../../lib/wifiOwner';
   import type { WifiRadio } from '../../lib/wireless';
 
   interface Props {
@@ -52,6 +53,7 @@
   // Rendered only while radios[sel] exists (the page renders this inside {:else if r}).
   const r = $derived(radios[sel]!);
   const s = $derived(r.ssids[ssidSel]);
+  const mine = $derived(mainPositions(r));
 </script>
 
 <div class="panel u-max-w-820">
@@ -87,13 +89,13 @@
 
   <div class="panel-b">
     <div class="ssid-subtabs-wrap">
-      {#if r.ssids.length}
+      {#if mine.length}
         <div
           class="seg u-m-0"
           role="tablist"
           aria-label={tr('wifiBandPanel.wiFiNetworksSsids', 'Wi-Fi networks (SSIDs)')}
         >
-          {#each r.ssids as ss, si (si)}
+          {#each mine as si, n (si)}
             <button
               type="button"
               role="tab"
@@ -101,7 +103,7 @@
               class:active={si === ssidSel}
               onclick={() => onSelectSsid(si)}
             >
-              {ss.ssid || `Network ${si + 1}`}
+              {r.ssids[si]?.ssid || `Network ${n + 1}`}
             </button>
           {/each}
         </div>
@@ -111,7 +113,7 @@
       {/if}
     </div>
 
-    {#if !r.ssids.length}
+    {#if !mine.length}
       <p class="hint u-m-6-0-14 u-text-center">
         {tr('wifiBandPanel.noWiFiNetworksSsids', 'No Wi-Fi networks (SSIDs) on this band. Click')}
         <strong>{tr('wifiBandPanel.addSsid', '+ Add SSID')}</strong>

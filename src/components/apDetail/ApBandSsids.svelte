@@ -14,6 +14,7 @@
   import { addSsidToRadio, bandEncOptions, pwStrength, type WifiRadio } from '../../lib/wireless';
   import type { UbusClient } from '../../lib/ubus';
   import { ssidProblem } from '../../lib/apWifi';
+  import { mainPositions, wifiOwner, type WifiOwner } from '../../lib/wifiOwner';
 
   interface Props {
     client: () => UbusClient;
@@ -78,6 +79,12 @@
 
   // The radio panel only renders this when radios is non-empty and selectedRadio is clamped on load.
   let rr = $derived(radios[selectedRadio]!);
+  /** Guest and IoT networks have tabs of their own on a Monitored AP. */
+  const mine = $derived(mainPositions(rr));
+  const OWNER_LABEL: Partial<Record<WifiOwner, string>> = {
+    guest: tr('common.guestWiFi', 'Guest Wi-Fi') + ' · ',
+    iot: tr('common.iotWiFi', 'IoT Wi-Fi') + ' · '
+  };
 </script>
 
 {#if isMonitored && showAddPerBand}
@@ -126,13 +133,13 @@
     </div>
   </div>
 {/if}
-{#if isMonitored && rr.ssids.length}
+{#if isMonitored && (mine.length || !$session.readOnly)}
   {@const ss = rr.ssids[selectedSsid]}
   <div class="u-mt-14 u-pt-14 u-border-top-1-solid-line-soft">
     <!-- Same layout as Main Wi-Fi: network tabs + "Add SSID" here, Delete in the footer. -->
     <div class="ssid-subtabs-wrap u-mb-6">
       <div class="seg u-m-0" use:tabStrip role="tablist" aria-label={tr('apBandSsids.wiFiNetworksSsids', 'Wi-Fi networks (SSIDs)')}>
-        {#each rr.ssids as ssItem, sIdx (sIdx)}
+        {#each mine as sIdx, n (sIdx)}
           <button
             type="button"
             role="tab"
@@ -140,7 +147,7 @@
             class:active={selectedSsid === sIdx}
             onclick={() => (selectedSsid = sIdx)}
           >
-            {ssItem.ssid || `Network ${sIdx + 1}`}
+            {rr.ssids[sIdx]?.ssid || `Network ${n + 1}`}
           </button>
         {/each}
       </div>
@@ -238,7 +245,7 @@
       <Facts wide>
         {#each rr.ssids as x, xi (xi)}
           <dt>{x.ssid || 'SSID'}</dt>
-          <dd>{x.encryption}{x.disabled ? tr('apBandSsids.off', ' · off') : ''}</dd>
+          <dd>{OWNER_LABEL[wifiOwner(x)] ?? ''}{x.encryption}{x.disabled ? tr('apBandSsids.off', ' · off') : ''}</dd>
         {/each}
       </Facts>
     </div>

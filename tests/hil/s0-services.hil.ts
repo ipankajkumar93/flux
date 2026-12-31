@@ -8,6 +8,7 @@ import { sh, trySh, uciChanges, waitFor } from './lib/router';
 import { signIn, openRoute, clickIfShown } from './lib/ui';
 import { DUT, ON_AP, rowId, expectColumn } from './lib/dut';
 import { proof } from './lib/proof';
+import { chooseSchedule } from './lib/taskPage';
 
 test.beforeAll(expectColumn);
 
@@ -121,7 +122,7 @@ test(`@mutate @a4 ${rowId('A4-CRON')} Scheduled task: Add lands in /etc/crontabs
     .or(main(page).getByRole('button', { name: /^Scheduled Tasks \(\d+\)$/ }))
     .first()
     .click();
-  await main(page).getByRole('textbox', { name: 'Schedule (cron syntax)' }).fill('* * * * *');
+  await chooseSchedule(page, '* * * * *');
   await main(page).getByRole('textbox', { name: 'Command' }).fill(CMD);
   await main(page).getByRole('button', { name: 'Add task' }).click();
   await expect(page.locator('.toast').filter({ hasText: 'Scheduled task saved' }).first()).toBeVisible({

@@ -57,7 +57,7 @@ test('@mutate @j J1 Join code + one-time key -> Adopt: R2 becomes an Adopted AP 
     const q = `grep -E "^(ssid2?|wpa_key_mgmt|mobility_domain|ieee80211w)=" /var/run/hostapd-${phy}.conf || true`;
     expect(sh(AP, q), `${phy} hostapd security matches`).toBe(sh(GW, q));
   }
-  for (const k of ['min_snr', 'load_balancing_threshold']) {
+  for (const k of ['roam_trigger_snr', 'load_balancing_threshold']) {
     expect(uciGet(AP, `usteer.@usteer[0].${k}`), `steering ${k} from the join code (HW-5)`).toBe(uciGet(GW, `usteer.@usteer[0].${k}`));
   }
   expect(uciChanges(GW)).toBe('');

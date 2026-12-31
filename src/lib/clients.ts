@@ -20,6 +20,8 @@ export interface Client {
   signal: number;
   signalDbm?: number | undefined;
   ifname?: string | undefined;
+  /** Address of the access point whose Wi-Fi it is on, when that is not this router's own. */
+  viaAp?: string | undefined;
 }
 
 export interface ArpEntry {
@@ -58,6 +60,39 @@ export interface KernelClientsData {
   available: boolean;
   neighbors: KernelNeighbor[];
   fdb: KernelFdbEntry[];
+  ap_wifi?: ApWifiClient[] | undefined;
+  wifi_seen?: string[] | undefined;
+}
+
+/** A device on an access point's Wi-Fi, as the roaming service on this router knows it. */
+export interface ApWifiClient {
+  mac: string;
+  ap: string;
+  freq?: number | undefined;
+  signal?: number | undefined;
+}
+
+export function bandFromFreq(mhz: number): Band {
+  if (mhz >= 5925) return '6';
+  if (mhz >= 4900) return '5';
+  if (mhz >= 2400) return '24';
+  return '?';
+}
+
+/** Signal bars (1 to 4) for a level in dBm; 3 when it is not known. */
+export const signalBars = (dbm: number | undefined): number =>
+  dbm == null ? 3 : dbm >= -55 ? 4 : dbm >= -66 ? 3 : dbm >= -77 ? 2 : 1;
+
+/** By MAC; a device both routers still list for a moment while it moves counts where it is heard best. */
+function apWifiByMac(list: ApWifiClient[]): Map<string, ApWifiClient> {
+  const out = new Map<string, ApWifiClient>();
+  for (const c of list) {
+    const mac = c.mac.trim().toUpperCase();
+    if (!MAC_RE.test(mac) || ipv4ToUint(c.ap) == null) continue;
+    const prev = out.get(mac);
+    if (!prev || (c.signal ?? -100) > (prev.signal ?? -100)) out.set(mac, c);
+  }
+  return out;
 }
 
 export interface TopologyScope {
@@ -391,6 +426,8 @@ export function resolveClients(input: {
     if (MAC_RE.test(mac) && !selfMacs.has(mac)) put(mac, {});
   }
 
+  const apWifi = apWifiByMac(kernelClients?.ap_wifi ?? []);
+  const wifiSeen = new Set((kernelClients?.wifi_seen ?? []).map((m) => m.trim().toUpperCase()));
   const liveProbeOk = useKernel || arpOk;
   const out: Client[] = [];
   for (const c of byMac.values()) {
@@ -404,8 +441,10 @@ export function resolveClients(input: {
 
     const a = assoc[c.mac];
     const name = input.savedNames?.get(c.mac) || c.name || ip || c.mac;
-    const band: Band = a ? a.band : wifiOk ? 'wired' : '?';
-    const signal = a ? a.signal : band === 'wired' ? 4 : 0;
+    // On an access point's Wi-Fi this router only sees it behind that access point's cable: not a wired device.
+    const via = a ? undefined : apWifi.get(c.mac);
+    const band: Band = a ? a.band : via ? bandFromFreq(via.freq ?? 0) : wifiOk && !wifiSeen.has(c.mac) ? 'wired' : '?';
+    const signal = a ? a.signal : via ? signalBars(via.signal) : band === 'wired' ? 4 : 0;
     out.push({
       ...c,
       ip,
@@ -413,8 +452,9 @@ export function resolveClients(input: {
       kind: guessKind(name),
       band,
       signal,
-      signalDbm: a?.signalDbm,
-      ifname: a?.ifname
+      signalDbm: a?.signalDbm ?? via?.signal,
+      ifname: a?.ifname,
+      ...(via ? { viaAp: via.ap } : {})
     });
   }
   return out.filter((c) => c.ip || (keepNoIp && assoc[c.mac])).sort((a, b) => a.name.localeCompare(b.name));

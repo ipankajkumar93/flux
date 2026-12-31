@@ -114,10 +114,14 @@ test(`@mutate @histmore ${rowId('HIST-01')} Undo the first of three changes of t
   proof('HIST-01', 'applied: the first value is back');
   await openRoute(page, 'change-history');
   await main(page).getByRole('button', { name: 'Refresh' }).click();
-  await items(page).first().getByRole('button', { name: 'View diff' }).click();
-  await expect(items(page).first(), 'the undo itself is in the history').toContainText('FluxHIL-H3', {
-    timeout: 30_000
-  });
+  // The refresh puts the new entry on top: open whatever is first then.
+  await expect(async () => {
+    const view = items(page).first().getByRole('button', { name: 'View diff' });
+    if (await view.isVisible()) await view.click();
+    await expect(items(page).first(), 'the undo itself is in the history').toContainText('FluxHIL-H3', {
+      timeout: 5_000
+    });
+  }).toPass({ timeout: 40_000 });
   proof('HIST-01', 'the undo is an entry of its own');
 });
 

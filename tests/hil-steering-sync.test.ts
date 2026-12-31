@@ -18,7 +18,11 @@ test('steeringFromUsteer normalises like the Mesh page (band on/off, roaming ass
   assert.deepEqual(steeringFromUsteer({ load_balancing_threshold: '0', band_steering_threshold: '5', min_snr: '-70' }), { band_steering: false, roam_assist: '-70' });
   assert.deepEqual(steeringFromUsteer({ min_snr: '-82' }), { band_steering: false, roam_assist: '-80' });
   assert.deepEqual(steeringFromUsteer({ min_snr: '0' }), { band_steering: false, roam_assist: 'off' });
-  assert.deepEqual(steeringFromUsteer({ roam_trigger_snr: '-74' }), { band_steering: false, roam_assist: '-75' });
+  // The level is 5 below the limit for asking; an older section with min_snr reads the same, so the profile revision stays.
+  assert.deepEqual(steeringFromUsteer({ min_snr: '0', roam_trigger_snr: '-70' }), { band_steering: false, roam_assist: '-75' });
+  assert.deepEqual(steeringFromUsteer({ min_snr: '-75', roam_trigger_snr: '-70' }), { band_steering: false, roam_assist: '-75' });
+  assert.deepEqual(steeringFromUsteer({ roam_trigger_snr: '-70' }), { band_steering: false, roam_assist: '-75' });
+  assert.deepEqual(steeringFromUsteer({ roam_trigger_snr: '-74' }), { band_steering: false, roam_assist: '-80' });
   assert.deepEqual(steeringFromUsteer({ min_snr: 'junk' }), { band_steering: false, roam_assist: 'off' });
 });
 
@@ -52,7 +56,7 @@ test('readGatewayMainWifiProfile carries the Gateway steering (and none without 
     assert.equal((await readGatewayMainWifiProfile()).steering, undefined);
   } finally { r.restore(); }
   const ms = readFileSync('src/lib/meshSync.ts', 'utf8');
-  assert.match(ms, /ssids: gw\.ssids,\s*\.\.\.\(gw\.steering \? \{ steering: gw\.steering \} : \{\}\)/, 'sync_wifi payload carries it');
+  assert.match(ms, /ssids: gw\.ssids,\s*nets: gw\.nets,\s*\.\.\.\(gw\.steering \? \{ steering: gw\.steering \} : \{\}\)/, 'sync_wifi payload carries it');
 });
 
 /** Runs flux.mesh `_apply_payload_steering` on a stub usteer section; jq stands in for ucode's parse. */
@@ -85,10 +89,10 @@ _apply_payload_steering '${JSON.stringify(payload)}'
 
 test('AP side: _apply_payload_steering writes the Mesh page values, ignores absent/invalid steering', () => {
   const on = applySteering({ steering: { band_steering: true, roam_assist: '-70' } }, { min_snr: '-75' });
-  assert.equal(on.min_snr, '-70');
+  assert.equal(on.min_snr, '0', 'HW-163: a weak device is never thrown out');
   assert.equal(on.roam_trigger_snr, '-65');
   assert.equal(on.roam_scan_snr, '-60');
-  assert.equal(on.min_snr_kick_delay, '5000');
+  assert.equal(on.min_snr_kick_delay, '0');
   assert.equal(on.load_balancing_threshold, '1');
   assert.equal(on.band_steering_threshold, '5');
   assert.equal(on.commit, '1');

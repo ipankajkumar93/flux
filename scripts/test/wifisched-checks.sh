@@ -62,6 +62,25 @@ mode=$(x "ls -l /tmp/ws/crontab | cut -c1-10")
 [ "$mode" = "-rw-------" ] && ok "crontab mode 0600" || bad "crontab mode $mode"
 [ "$(x 'cat /tmp/ws/cron.update')" = crontab ] && ok "crond told to re-read" || bad "no cron.update"
 
+echo "--- HW-118: the radio is silent after its quiet hours"
+# Stand-ins: `iw` says no SSID while /tmp/ws/silent exists; `ubus ... up` ends that and starts every network of the radio.
+x 'mkdir -p /tmp/ws/bin && cd /tmp/ws/bin
+   printf "#!/bin/sh\necho \"Interface \$2\"; [ -e /tmp/ws/silent ] || printf \"\\tssid Kids\\n\"\n" > iw
+   printf "#!/bin/sh\necho \"\$*\" >> /tmp/ws/calls\ncase \"\$3\" in up) rm -f /tmp/ws/silent; ip link set fxs1 up;; esac\n" > ubus
+   chmod +x iw ubus'
+wake() { # $1 = Home is in its quiet hours as well
+	x "cd /tmp/ws && rm -f calls && ip link set fxs0 down && ip link set fxs1 down && printf '{\"fxs0\":true,\"fxs1\":true}' > state
+	   printf 'config wifisched home\n\toption ssid Home\n\toption enabled $1\n\tlist days mon\n\tlist days tue\n\tlist days wed\n\tlist days thu\n\tlist days fri\n\tlist days sat\n\tlist days sun\n\toption off_from 00:00\n\toption off_to 23:59\n' > flux
+	   PATH=/tmp/ws/bin:\$PATH FLUX_UCI_FILE=flux FLUX_WIFISCHED_STATE=state FLUX_CRONTAB=/tmp/ws/crontab FLUX_WIFI_STATUS_FILE=status.json ucode /tmp/wifi-sched.uc"
+}
+x 'touch /tmp/ws/silent'
+wake 1
+[ "$(x 'cat /tmp/ws/calls')" = "$(printf 'call network.wireless down { "device": "radio0" }\ncall network.wireless up { "device": "radio0" }')" ] && ok "that radio is restarted once" || bad "calls: $(x 'cat /tmp/ws/calls')"
+isup fxs0 && ok "Kids AP up" || bad "Kids AP down"
+isup fxs1 && bad "Home AP left on in its quiet hours" || ok "Home AP, still in quiet hours, is off again"
+wake 0
+[ -z "$(x 'cat /tmp/ws/calls 2>/dev/null')" ] && ok "a network that is on the air: no restart" || bad "restarted without a reason"
+
 x 'for i in fxs0 fxs1 fxs2; do ip link del $i; done; rm -rf /tmp/ws /tmp/wifi-sched.uc'
 [ "$fail" = 0 ] && echo "WIFISCHED CHECKS: ALL PASSED" || echo "WIFISCHED CHECKS: FAILURES"
 exit $fail

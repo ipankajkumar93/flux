@@ -6,7 +6,8 @@
   import Modal from '../components/Modal.svelte';
   import QrCode from '../components/QrCode.svelte';
   import LuciMap from '../components/LuciMap.svelte';
-  import OwnRouterOnly from '../components/OwnRouterOnly.svelte';
+  import NetIpv6Card from '../components/NetIpv6Card.svelte';
+  import NetShareCard from '../components/NetShareCard.svelte';
   import IotSetup from '../components/iot/IotSetup.svelte';
   import IotMasterCard from '../components/iot/IotMasterCard.svelte';
   import IotWifiCard from '../components/iot/IotWifiCard.svelte';
@@ -182,7 +183,6 @@
     onSetup={setup}
   />
 {:else}
-  <OwnRouterOnly network={tr('iotNetwork.name', 'IoT Wi-Fi')} />
   <IotMasterCard
     {nets}
     {origNets}
@@ -216,6 +216,10 @@
     </div>
   {/if}
 
+  <div class="u-mt-18">
+    <NetShareCard id="iot" network={tr('iotNetwork.name', 'IoT Wi-Fi')} bind:busy onChanged={load} />
+    <NetIpv6Card id="iot" network={tr('iotNetwork.name', 'IoT Wi-Fi')} bind:busy />
+  </div>
   <IotPolicyPanel bind:policy dirty={policyDirty} {busy} onApply={() => void applyPolicy()} />
 
   <LuciMap maxWidth="720px" rows={iotLuciRows(policy.subnetIp)} />

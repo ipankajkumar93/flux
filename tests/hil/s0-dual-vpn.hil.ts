@@ -6,7 +6,7 @@ import { ON_AP, expectColumn } from './lib/dut';
 import { ispDead } from './lib/ispLine';
 import { proof } from './lib/proof';
 import { GW, sh, trySh, uciChanges, waitFor } from './lib/router';
-import { clickIfShown, openRoute, signIn } from './lib/ui';
+import { clickIfShown, openRoute, pickTab, signIn } from './lib/ui';
 import { WG_PKG, wgInstall } from './lib/wgPeer';
 import { dropPackages, packageState, type PackageState } from './lib/packages';
 
@@ -61,6 +61,7 @@ ubus call network reload; /etc/init.d/firewall reload >/dev/null 2>&1`
   ).toBe(true);
 
   await openRoute(page, 'wireguard-openvpn');
+  await pickTab(page, 'Client · connect out').click();
   const card = main(page)
     .locator('.panel')
     .filter({ has: page.getByRole('heading', { name: /^WireGuard kill switch/ }) });
@@ -70,8 +71,7 @@ ubus call network reload; /etc/init.d/firewall reload >/dev/null 2>&1`
   await card.locator('#ks-devs').fill(MAC);
   await card.locator('button.btn.primary').click();
   await clickIfShown(page.getByRole('dialog').getByRole('button', { name: 'Apply', exact: true }), 5000);
-  const rule = () =>
-    new RegExp(`${MAC}.*Flux-WG-KS-Block-v4`, 'i').test(sh(GW, 'nft list table inet fw4'));
+  const rule = () => new RegExp(`${MAC}.*Flux-WG-KS-Block-v4`, 'i').test(sh(GW, 'nft list table inet fw4'));
   expect(await waitFor(rule, 90_000), 'the rule is in the kernel').toBe(true);
   expect(await waitFor(() => uciChanges(GW) === '', 60_000)).toBe(true);
   sh(GW, 'conntrack -D -s ' + device.ip + ' >/dev/null 2>&1; true');

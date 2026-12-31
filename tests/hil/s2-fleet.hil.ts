@@ -125,3 +125,50 @@ test('@mutate @fleet S2-F clients, ports and health across both routers', async 
   }
   for (const ip of [GW, AP]) expect(changedConfigs(before[ip]!, configSnapshot(ip)), ip).toEqual([]);
 });
+
+test('@mutate @fleet S2-F a phone behind the access point is not "Wired" without signing in there', async ({
+  page
+}) => {
+  test.setTimeout(300_000);
+  const sec = mainWifi(AP, 'radio0');
+  const ssid = uciGet(AP, `${sec}.ssid`);
+  const mac = MACS[AP]!;
+  const phone = await station({
+    on: GW,
+    ssid,
+    key: uciGet(AP, `${sec}.key`),
+    bssid: apBssidOf(AP, ssid),
+    leaseFrom: GW,
+    gateway: GW,
+    behind: true,
+    mac
+  });
+  try {
+    expect(stationsOf(AP).map((m) => m.toLowerCase())).toContain(mac);
+    await signIn(page, GW);
+    // Every sign-in to an access point fails here, so that the Gateway only has what it knows itself.
+    await page.route('**/ubus', async (route) => {
+      const body = route.request().postData() ?? '';
+      if (body.includes('"flux.ap"')) return route.abort();
+      return route.continue();
+    });
+    await page.reload();
+    await openRoute(page, 'devices');
+    const row = main(page)
+      .locator('tbody tr')
+      .filter({ hasText: new RegExp(mac, 'i') });
+    await expect(async () => {
+      await main(page).getByRole('button', { name: 'Refresh' }).first().click();
+      await expect(row).toContainText('2.4 GHz', { timeout: 5000 });
+    }).toPass({ timeout: 90_000 });
+    await expect(row).toContainText(host(AP));
+    await expect(row).not.toContainText('Wired');
+    await expect(main(page), 'nobody is signed in to the access point').toContainText(/sign in/i);
+    proofBoth(
+      'S2-F',
+      "a phone on the access point's Wi-Fi never reads Wired on the Gateway, also while nobody is signed in to the access point"
+    );
+  } finally {
+    await phone.leave();
+  }
+});

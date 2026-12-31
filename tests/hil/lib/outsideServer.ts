@@ -7,14 +7,21 @@ import { wanIp } from './outside';
 
 const running: ChildProcess[] = [];
 
+/** A process of its own: the tests wait for the routers in a way that would stop a server inside them too. */
+const ANSWER = `import http.server,sys
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        b=('port '+sys.argv[2]).encode()
+        self.send_response(200); self.send_header('Content-Length',str(len(b))); self.end_headers(); self.wfile.write(b)
+http.server.ThreadingHTTPServer((sys.argv[1],int(sys.argv[2])),H).serve_forever()`;
+
 /** One server per port; each answers with its port number. */
 export async function outsideServers(ports: number[]): Promise<void> {
   const at = outside().address;
   for (const p of ports) {
     if (p < 1025) throw new Error(`this computer lets in ports above 1024 only, not ${p}`);
-    const answer = `HTTP/1.0 200 OK\\r\\nConnection: close\\r\\n\\r\\nport ${p}`;
     running.push(
-      spawn('socat', [`TCP4-LISTEN:${p},bind=${at},fork,reuseaddr`, `SYSTEM:printf '${answer}'`], {
+      spawn('python3', ['-I', '-c', ANSWER, at, String(p)], {
         stdio: 'ignore',
         detached: true
       })
@@ -43,26 +50,34 @@ export function deviceReaches(from: string, port: number, fromPort = 0): boolean
 export const forgetOutsideRoute = (): void =>
   void trySh(AP, `ip route del ${outside().address}/32 via ${GW} dev br-lan 2>/dev/null; true`);
 
-const SCAN = `import asyncio,json,sys
-host,src=sys.argv[1],sys.argv[2]
+const SCAN = `import asyncio,json,socket,sys
+host,src,control=sys.argv[1],sys.argv[2],int(sys.argv[3])
+six=':' in host
+def at(a,p): return (a.split('%')[0],p,0,socket.if_nametoindex(a.split('%')[1])) if six else (a,p)
 async def one(p,sem,again=True):
     async with sem:
+        s=socket.socket(socket.AF_INET6 if six else socket.AF_INET); s.setblocking(False)
         try:
-            r,w=await asyncio.wait_for(asyncio.open_connection(host,p,local_addr=(src,0)),3)
-            w.close(); return ('open',p)
+            s.bind(at(src,0))
+            await asyncio.wait_for(asyncio.get_running_loop().sock_connect(s,at(host,p)),2)
+            return ('open',p)
         except ConnectionRefusedError: return ('closed',p)
         except (asyncio.TimeoutError,OSError): pass
+        finally: s.close()
     return await one(p,sem,False) if again else ('silent',p)
 async def main():
-    sem=asyncio.Semaphore(250)
+    sem=asyncio.Semaphore(800 if six else 250)
+    few=await asyncio.gather(*(one(p,sem) for p in ([control] if control else range(60001,60051))))
+    if all(s=='silent' for s,_ in few): sys.exit('no answer at all')
     res=await asyncio.gather(*(one(p,sem) for p in range(1,65536)))
-    print(json.dumps({k:[p for s,p in res if s==k][:200] for k in ('open','silent')}|{'closed':sum(s=='closed' for s,_ in res)}))
+    print(json.dumps({k:[p for s,p in res if s==k][:200] for k in ('open','silent')}|{k:sum(s==v for s,_ in res) for k,v in (('closed','closed'),('silentCount','silent'))}))
 asyncio.run(main())`;
 
 export interface Scan {
   open: number[];
   /** Ports that never answered, the first 200. */
   silent: number[];
+  silentCount: number;
   closed: number;
 }
 /**
@@ -86,11 +101,20 @@ export function scanGateway(ipv6 = false): Scan {
     GW,
     `nft list chain inet fw4 syn_flood >/dev/null 2>&1 && nft insert rule inet fw4 syn_flood ${mine} return; true`
   );
-  const out = run('python3', ['-c', SCAN, host, src], 900_000);
-  if (!out) throw new Error('the scan did not finish');
+  // Over IPv6 the firewall's refusal never leaves a link address: one port is let through to the router itself, which
+  // answers "closed", so that silence on the others means blocked and not unreachable.
+  const control = ipv6 ? 60001 : 0;
+  if (control) sh(GW, `nft insert rule inet fw4 input_wan ${mine} tcp dport ${control} accept`);
+  const out = run('python3', ['-I', '-c', SCAN, host, src, String(control)], 1_500_000);
+  if (control)
+    sh(
+      GW,
+      `h=$(nft -a list chain inet fw4 input_wan | sed -n '/tcp dport ${control} accept/s/.*handle //p'); [ -z "$h" ] || nft delete rule inet fw4 input_wan handle $h`
+    );
+  if (!out) throw new Error(`the scan of ${host} did not finish, or nothing answered`);
   const scan = JSON.parse(out) as Scan;
   console.log(
-    `scan of ${host}: open ${scan.open.join() || 'none'}, refused ${scan.closed}, silent ${scan.silent.length}`
+    `scan of ${host}: open ${scan.open.join() || 'none'}, refused ${scan.closed}, silent ${scan.silentCount}`
   );
   return scan;
 }

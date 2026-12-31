@@ -57,7 +57,7 @@ async function feedOffer(page: Page) {
 test(`@mutate @swmore ${rowId('SW-03')} Feed not reachable, wrong signature: the reason in plain words, nothing installed`, async ({
   page
 }) => {
-  test.setTimeout(600_000);
+  test.setTimeout(1_000_000);
   const installed0 = sh(DUT, 'apk list -I 2>/dev/null | sort');
   await openSoftware(page);
   const install = await feedOffer(page);
@@ -76,6 +76,8 @@ test(`@mutate @swmore ${rowId('SW-03')} Feed not reachable, wrong signature: the
   sh(DUT, 'cat /tmp/hil.hosts > /etc/hosts; rm -f /tmp/hil.hosts; /etc/init.d/dnsmasq reload; sleep 2');
   await expect(page.locator('.toast')).toHaveCount(0, { timeout: 30_000 });
 
+  // The install that got no answer still waits for the server and holds apk's lock.
+  expect(await waitFor(() => trySh(DUT, 'pidof apk') === null, 400_000, 5000), 'apk has given up').toBe(true);
   // A real index with one byte changed: the signature no longer fits.
   sh(
     DUT,

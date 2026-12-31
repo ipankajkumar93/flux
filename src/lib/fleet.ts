@@ -442,9 +442,32 @@ export async function collectFleetSnapshot(opts?: FleetSnapshotOptions): Promise
     }
   }
 
+  // On an access point's Wi-Fi, as the roaming service told this router: used where that access point itself says nothing.
+  const heardByAps: ClientObservation[] = [];
+  // Devices behind an access point's cable, by MAC: the port they are seen on.
+  const behindAp = new Map<string, string>();
+
   for (const d of gwDevices) {
     const mac = d.mac.toUpperCase();
     if (!d.online || infrastructureMacs.has(mac)) continue;
+    if (d.viaAp && !isAgent) {
+      const node = remoteNodes.find((n) => String(n.ip) === d.viaAp);
+      heardByAps.push({
+        mac,
+        nodeIp: d.viaAp,
+        nodeName: String(node?.name || d.viaAp),
+        isGateway: false,
+        band: d.band,
+        signal: d.signal,
+        signalDbm: d.signalDbm,
+        isWifiAssociated: true,
+        vlanId: resolveClientVlanId({ ip: d.ip, bridgeVlans, ifaceSubnets }),
+        ip: d.ip,
+        name: d.name,
+        kind: d.kind
+      });
+      continue;
+    }
     if (isAgent && d.ip && infrastructureIps.has(d.ip.trim())) continue;
     const port = macPortOnGw.get(mac) || '';
     const isWifi = d.band === '24' || d.band === '5' || d.band === '6';
@@ -455,6 +478,7 @@ export async function collectFleetSnapshot(opts?: FleetSnapshotOptions): Promise
     if (isAgent && !isWifi && ctrlPort && port === ctrlPort) {
       continue;
     }
+    if (isBehindUplink) behindAp.set(mac, port);
     if (isWifi || !isBehindUplink) {
       const portSpeedRaw = port ? String(gwDevMap[port]?.speed || '') : '';
       const spdMatch = portSpeedRaw.match(/(\d+)/);
@@ -483,10 +507,8 @@ export async function collectFleetSnapshot(opts?: FleetSnapshotOptions): Promise
         nodeIp: singleBeaconIp,
         nodeName: String(bNode?.name || singleBeaconIp),
         isGateway: false,
-        band: d.band,
-        signal: d.signal,
-        signalDbm: d.signalDbm,
-        ifname: d.ifname,
+        band: '?',
+        signal: 0,
         portLabel: port,
         isWifiAssociated: false,
         vlanId: resolveClientVlanId({ ip: d.ip, port, bridgeVlans, ifaceSubnets }),
@@ -695,6 +717,15 @@ export async function collectFleetSnapshot(opts?: FleetSnapshotOptions): Promise
     })
   );
 
+  // An access point's own answer has more (traffic, interface), so what was only heard fills the gaps.
+  const answeredFor = new Set(allObs.filter((o) => o.isWifiAssociated).map((o) => o.mac.toUpperCase()));
+  allObs.push(...heardByAps.filter((o) => !answeredFor.has(o.mac)));
+
+  // Nobody to say how a device is connected behind an access point that gave no answer: "Unknown", never "Wired".
+  const answered = new Set(beacons.filter((b) => b.authenticated && b.reachable).map((b) => b.ip));
+  const linkUnknown = (mac: string): boolean =>
+    (topoClass.portToBeacons.get(behindAp.get(mac) ?? '') ?? []).some((ip) => !answered.has(ip));
+
   // Dedupe roamed devices & assign final per-beacon counts
   const winners = dedupeRoamingClients(allObs);
   const countByNodeIp = new Map<string, number>();
@@ -736,8 +767,8 @@ export async function collectFleetSnapshot(opts?: FleetSnapshotOptions): Promise
       ...row,
       online,
       ip: w?.ip || row.ip,
-      band: w?.band ?? row.band,
-      signal: w?.signal ?? row.signal,
+      band: w?.band ?? (linkUnknown(macU) ? '?' : row.band),
+      signal: w?.signal ?? (linkUnknown(macU) ? 0 : row.signal),
       signalDbm: w?.signalDbm ?? row.signalDbm,
       ifname: w?.ifname ?? row.ifname,
       apIp,

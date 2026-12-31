@@ -106,3 +106,17 @@ test('HW-83: why an install, removal or refresh failed, in plain words', async (
   assert.match(r.log, /^The package server could not be reached/);
   assert.match(r.log, /tree-2\.3\.1-r1: unexpected end of file/);
 });
+
+// HW-138: apk ends with success and keeps a package that others need; the page said "Removed".
+test('HW-138: a package that others need is not reported as removed', async () => {
+  const stdout =
+    'World updated, but the following packages are not removed due to:\n  libcurl4: curl flux-mesh\n\nOK: 31.1 MiB in 197 packages';
+  const router = createMockRouter({ execHandlers: [{ match: (c) => c === 'apk', reply: () => ({ code: 0, stdout, stderr: '' }) }] });
+  try {
+    const r = await removePackage('apk', 'libcurl4');
+    assert.equal(r.ok, false);
+    assert.match(r.log, /libcurl4 was not removed: other packages need it\.[\s\S]*curl flux-mesh/);
+  } finally {
+    router.restore();
+  }
+});

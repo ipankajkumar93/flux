@@ -4,10 +4,9 @@
 // (apply-with-rollback, then sync to the Adopted APs).
 //
 // Verified on OpenWrt 25.12.7 (R1/R2, 2026-12-24): `ubus call usteer remote_hosts` = { "<peer ip>": { id } } for
-// every router usteer hears on the LAN; Flux writes mobility_domain 4f57 on the Gateway and on every Adopted AP
-// (flux.mesh), so FT only works across routers when the Gateway uses it too.
+// every router usteer hears on the LAN. The roaming code (mobility_domain) belongs to one name: see roamCode.ts.
 import { tr } from './i18n';
-import { DEFAULT_MOBILITY_DOMAIN } from './apMode';
+import { roamCodeConflicts } from './roamCode';
 import type { UciSection } from './schemas';
 
 export const ROAM_RULES = [
@@ -82,17 +81,6 @@ export function roamingHealthIssues(i: RoamHealthInput): RoamIssue[] {
         meta: { section: sec, ssid, wnm: i.wnm === false ? '0' : '1' }
       });
     }
-    if (str(s.mobility_domain) !== DEFAULT_MOBILITY_DOMAIN) {
-      out.push({
-        ruleId: 'roam-mobility-domain', subject: sec, severity: 'warning', fixable: true,
-        title: tr('roamHealth.mdTitle', 'Fast roaming group differs on "{ssid}"', { ssid }),
-        description: str(s.mobility_domain)
-          ? tr('roamHealth.mdDesc', 'Adopted APs use roaming group {md}; this network uses {cur}. Fast roaming (802.11r) only works between routers in the same group.', { md: DEFAULT_MOBILITY_DOMAIN, cur: str(s.mobility_domain) })
-          : tr('roamHealth.mdNoneDesc', 'Adopted APs use roaming group {md}; this network has none set. Fast roaming (802.11r) only works between routers in the same group.', { md: DEFAULT_MOBILITY_DOMAIN }),
-        fixLabel: tr('roamHealth.mdFix', 'Use group {md} and sync APs', { md: DEFAULT_MOBILITY_DOMAIN }),
-        meta: { section: sec, ssid }
-      });
-    }
     // U-FT-KEYHOLDER: '1' only suits WPA2-PSK; on WPA3 / WPA2+WPA3 / Enterprise it breaks FT between routers
     // (verified R1↔R2: Invalid PMKID, ~5 s reconnect). Removed = OpenWrt's per-security default.
     if (on(s.ft_psk_generate_local) && !PSK_ONLY.has(str(s.encryption).split('+')[0]!)) {
@@ -113,6 +101,17 @@ export function roamingHealthIssues(i: RoamHealthInput): RoamIssue[] {
         meta: { section: sec, ssid }
       });
     }
+  }
+
+  for (const sec of roamCodeConflicts(i.wireless)) {
+    const ssid = str(i.wireless?.[sec]?.ssid) || sec;
+    out.push({
+      ruleId: 'roam-mobility-domain', subject: sec, severity: 'warning', fixable: true,
+      title: tr('roamHealth.codeTitle', 'Wrong roaming code on "{ssid}"', { ssid }),
+      description: tr('roamHealth.codeDesc', 'Every network name needs a roaming code of its own, the same on all bands. This one is shared with another name or differs between bands, so devices may fail to move quickly between routers.'),
+      fixLabel: tr('roamHealth.codeFix', 'Give each name its own code and sync APs'),
+      meta: { section: sec, ssid }
+    });
   }
 
   if (!i.usteerPresent || i.dawnActive) return out;

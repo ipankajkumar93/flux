@@ -95,7 +95,6 @@ test('outOfSync: only Adopted APs, by revision or by a failed sync', () => {
 test('nodeStatuses: chips for an Adopted AP, a Gateway row and an AP looking at its Gateway', () => {
   const ctx: NodeStatusCtx = {
     isAgent: false,
-    auth: {},
     syncing: '',
     updates: new Map([['192.168.1.3', { hasUpdate: true, availableVersion: '1.4.0-r2' }]]),
     gwRev: 'r2',
@@ -104,12 +103,10 @@ test('nodeStatuses: chips for an Adopted AP, a Gateway row and an AP looking at 
   const n: MeshNode = { ip: '192.168.1.3', role: 'agent', mode: 'adopt', profile_rev: 'r1', online: true };
   assert.deepEqual(
     nodeStatuses(n, ctx).map((s) => s.label),
-    ['Online', 'Out of sync', 'Not signed in', 'Update 1.4.0']
+    ['Online', 'Out of sync', 'Update 1.4.0']
   );
   assert.deepEqual(
-    nodeStatuses(n, { ...ctx, syncing: '192.168.1.3', auth: { '192.168.1.3': { authenticated: true } } }).map(
-      (s) => s.label
-    ),
+    nodeStatuses(n, { ...ctx, syncing: '192.168.1.3' }).map((s) => s.label),
     ['Online', 'Syncing…', 'Update 1.4.0']
   );
   assert.deepEqual(
@@ -122,7 +119,7 @@ test('nodeStatuses: chips for an Adopted AP, a Gateway row and an AP looking at 
   );
   assert.deepEqual(
     nodeStatuses({ ...n, mode: 'monitor' }, { ...ctx, updates: new Map() }).map((s) => s.label),
-    ['Online', 'Not signed in']
+    ['Online']
   );
 });
 

@@ -58,7 +58,7 @@ test('Gateway nodes: live identities override the umdns cache; tombstones use th
 
 test('adoption turns on Band Steering + Roaming Assistant (-75 dBm); the Gateway only if never configured', () => {
   assert.match(mesh, /_apply_default_steering\(\) \{/);
-  for (const kv of ["load_balancing_threshold='1'", "band_steering_threshold='5'", "min_snr='-75'", "roam_trigger_snr='-70'", "local_mode='0'"]) {
+  for (const kv of ["load_balancing_threshold='1'", "band_steering_threshold='5'", "min_snr='0'", "roam_trigger_snr='-70'", "local_mode='0'"]) {
     assert.ok(mesh.includes(`.${kv}`), kv);
   }
   const join = block('join', 'sync_wifi');
@@ -75,7 +75,8 @@ test('mock parity: steering defaults on adopt, off on leave; beacon re-adoption 
   mockCall('flux.mesh', 'set_role', { role: 'agent' });
   mockCall('flux.mesh', 'set_mode', { mode: 'adopt' });
   const on = (mockCall('uci', 'get', { config: 'usteer' }) as UciGetReply).values['@usteer[0]'];
-  assert.equal(on.min_snr, '-75');
+  assert.equal(on.min_snr, '0');
+  assert.equal(on.roam_trigger_snr, '-70');
   assert.equal(on.load_balancing_threshold, '1');
   assert.equal(on.band_steering_threshold, '5');
   const id = mockCall('flux.mesh', 'identity', {}) as Record<string, unknown>;

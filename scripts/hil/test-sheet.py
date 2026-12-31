@@ -42,13 +42,19 @@ def load():
     return rows
 
 
+def installed_version():
+    """The version on the routers (written by deploy.sh); package.json always says 0.1.0."""
+    installed = 'AUDIT/hil-run/flux-version'
+    return open(installed).read().strip() if os.path.exists(installed) else json.load(open('package.json'))['version']
+
+
 def record(files):
     """Takes router runs, oldest first. A row passes only when every case of it (tests/hil/cases.json) was proven on every
     role it names; a case counts when a passing test called proof() for it (tests/hil/lib/proof.ts). A test that names a
     row and fails makes the row fail until that same test passes. Everything else that ran is `partial`."""
     rows, cases = load(), json.load(open(CASES))
     db = json.load(open(PROOF)) if os.path.exists(PROOF) else {}
-    version = json.load(open('package.json'))['version']
+    version = installed_version()
     touched = {}
 
     def walk(suite, day):
@@ -76,6 +82,11 @@ def record(files):
         res = json.load(open(f))
         for s in res['suites']:
             walk(s, res['stats']['startTime'][:10])
+    judge(rows, cases, db, touched, version)
+
+
+def judge(rows, cases, db, touched, version):
+    """Writes proof.json and the status of the touched rows."""
     out = []
     for line in open(MATRIX):
         r = parse(line) if line.startswith('  - {') else None
@@ -94,6 +105,31 @@ def record(files):
     open(MATRIX, 'w').writelines(out)
     now = load()
     print(', '.join(f"{i} {now[i]['status']}" for i in touched) or 'no known row in these runs')
+
+
+def renamed(listing):
+    """A failure ends when the same test passes; one whose test was renamed would stay for ever. Drops the failures whose
+    title no test has any more; the row still needs every case proven. `listing`: playwright test --list --reporter=json."""
+    base = lambda t: re.sub(r'-(ADP|MON)\b', '', t)
+    titles = set()
+
+    def walk(suite):
+        titles.update(base(s['title']) for s in suite.get('specs', []))
+        for c in suite.get('suites', []):
+            walk(c)
+
+    for s in json.load(open(listing))['suites']:
+        walk(s)
+    if not titles:
+        sys.exit('no tests in the list: nothing changed')
+    db, touched = json.load(open(PROOF)), {}
+    for i, e in db.items():
+        gone = [x for x in e['failed'] if base(x.split(': ', 1)[1]) not in titles]
+        if gone:
+            print(f'{i}: no such test any more: {gone}')
+            e['failed'] = [x for x in e['failed'] if x not in gone]
+            touched[i] = e
+    judge(load(), json.load(open(CASES)), db, touched, installed_version())
 
 
 def missing(row, cases, db):
@@ -167,8 +203,6 @@ def handover(rows):
     """The status part of the handover, so that another agent can go on at any time."""
     if not os.path.exists(HANDOVER):
         return
-    head, rest = open(HANDOVER).read().split('<!-- status -->\n', 1)
-    tail = rest.split('<!-- /status -->', 1)[1]
     cases, db, known = json.load(open(CASES)), json.load(open(PROOF)) if os.path.exists(PROOF) else {}, excused()
     left = without_test(rows)
     cannot = [x for x in left if known.get(x[0], {}).get(x[1])]
@@ -192,7 +226,12 @@ def handover(rows):
     faults = [f'- `{i}` {n[1]}' for i, r in rows.items() if (n := re.search(r'KNOWN FAULT (.+?)(?=\. |$)', r.get('note', '')))]
     if faults:
         out += ['', '**Known faults in Flux, to be fixed** (details: `AUDIT/HARDWARE_TEST_REPORT.md`; take the note out of the row when it is fixed):', *faults]
-    open(HANDOVER, 'w').write(head + '<!-- status -->\n' + '\n'.join(out) + '\n<!-- /status -->' + tail)
+    # Read only now and replaced in one step: a router run may write the status while somebody edits the rest.
+    head, rest = open(HANDOVER).read().split('<!-- status -->\n', 1)
+    tail = rest.split('<!-- /status -->', 1)[1]
+    with open(HANDOVER + '.tmp', 'w') as f:
+        f.write(head + '<!-- status -->\n' + '\n'.join(out) + '\n<!-- /status -->' + tail)
+    os.replace(HANDOVER + '.tmp', HANDOVER)
 
 
 def clean(name):
@@ -289,45 +328,100 @@ def markdown(rows):
     open(MD, 'w').write('\n'.join(out))
 
 
-def excel(rows):
-    """A plain .xlsx without extra packages: header, filter, frozen first row, wrapped text, one colour per state."""
-    style = {'Pass': 2, 'Partly': 3, 'Re-test': 3, 'Pending': 4, 'FAIL': 5}
-    ref = lambda c, r: (chr(64 + c) if c <= 26 else 'A' + chr(38 + c)) + str(r)
+def case_states(row, cases, db, known):
+    """[case, state, proven on, still open on, why] for every case of a row."""
+    e, out = db.get(row['id'], {}), []
+    for c in cases.get(row['id'], []):
+        roles = row['roles'].split(' + ')
+        done = [r for r in roles if r in e.get('proven', {}).get(c, {})]
+        left = [r for r in roles if r not in done]
+        cannot = known.get(row['id'], {}).get(c, '')
+        if not left:
+            out.append([c, 'Pass', ', '.join(done), '', ''])
+        elif row['status'] == 'n/a':
+            out.append([c, 'Not applicable', '', '', row.get('why', '')])
+        elif cannot:
+            out.append([c, 'Cannot test here', ', '.join(done), ', '.join(left), cannot])
+        else:
+            why = 'A test of this row failed: ' + '; '.join(x.split(': ', 1)[1] for x in e['failed']) if e.get('failed') else ''
+            out.append([c, 'Partly' if done else 'Pending', ', '.join(done), ', '.join(left), why])
+    return out
 
-    def sheet(head, widths, data, state_col=None):
-        x = ['<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>']
+
+def excel(rows):
+    """A plain .xlsx without extra packages, made to be read: Overview, one line per test, one line per case, then the details."""
+    colour = {'Pass': 2, 'Partly': 3, 'Re-test': 3, 'Pending': 4, 'FAIL': 5, 'Cannot test here': 4, 'Not applicable': 4}
+    ref = lambda c, r: chr(64 + c) + str(r)
+
+    def value(v, at, s):
+        if isinstance(v, tuple):  # a formula and its result now, so that a preview shows a number too
+            return f'<c r="{at}" s="{s}"><f>{escape(v[0])}</f><v>{v[1]}</v></c>'
+        if isinstance(v, int):
+            return f'<c r="{at}" s="{s}"><v>{v}</v></c>'
+        return f'<c r="{at}" s="{s}" t="inlineStr"><is><t xml:space="preserve">{escape(v)}</t></is></c>'
+
+    def sheet(widths, lines, head=1, state_col=0, freeze=0):
+        """`head`: the number of the header line; everything above it is a title."""
+        left = f' xSplit="{freeze}"' if freeze else ''
+        pane = 'bottomRight' if freeze else 'bottomLeft'
+        x = ['<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0">'
+             f'<pane{left} ySplit="{head}" topLeftCell="{ref(freeze + 1, head + 1)}" activePane="{pane}" state="frozen"/></sheetView></sheetViews><cols>']
         x += [f'<col min="{i}" max="{i}" width="{w}" customWidth="1"/>' for i, w in enumerate(widths, 1)] + ['</cols><sheetData>']
-        for n, line in enumerate([head, *data], 1):
-            x.append(f'<row r="{n}">')
-            for i, v in enumerate(line, 1):
-                s = 1 if n == 1 else style.get(v, 0) if i == state_col else 0
-                num = f'<c r="{ref(i, n)}" s="{s}"><v>{v}</v></c>' if isinstance(v, int) else f'<c r="{ref(i, n)}" s="{s}" t="inlineStr"><is><t xml:space="preserve">{escape(v)}</t></is></c>'
-                x.append(num)
-            x.append('</row>')
-        return ''.join(x) + f'</sheetData><autoFilter ref="A1:{ref(len(head), len(data) + 1)}"/></worksheet>'
+        for n, line in enumerate(lines, 1):
+            style = lambda i, v: 1 if n == head else 6 if n < head else colour.get(v, 0) if i == state_col else 0
+            x.append(f'<row r="{n}">' + ''.join(value(v, ref(i, n), style(i, v)) for i, v in enumerate(line, 1)) + '</row>')
+        return ''.join(x) + f'</sheetData><autoFilter ref="A{head}:{ref(len(lines[head - 1]), len(lines))}"/><pageSetup orientation="landscape" fitToHeight="0"/></worksheet>'
+
+    cases, db, known = json.load(open(CASES)), json.load(open(PROOF)) if os.path.exists(PROOF) else {}, excused()
+    mark = {'Pass': '\u2713', 'Partly': '~', 'Cannot test here': '\u2715'}
+    tests, single = [], []
+    for i, r in rows.items():
+        cs = case_states(r, cases, db, known)
+        note = '. '.join(x for x in (r.get('retest') and 'Re-test: ' + r['retest'], r.get('needs') and 'Needs: ' + r['needs'], r.get('why'), r.get('note')) if x)
+        tests.append([i, state(r), f"{sum(c[1] == 'Pass' for c in cs)} of {len(cs)}", r.get('feature', ''),
+                      '\n'.join(f"{mark.get(c[1], chr(0x25cb))} {c[0]}" for c in cs), r.get('tested') or db.get(i, {}).get('day', ''), r['area'], r['roles'].replace(' + ', ', '), note])
+        single += [[i, r.get('feature', ''), *c] for c in cs]
 
     areas = list(OrderedDict.fromkeys(r['area'] for r in rows.values()))
     st = ['Pass', 'Partly', 'Re-test', 'Pending', 'FAIL', 'Not applicable']
-    summary = [[a, len([1 for r in rows.values() if r['area'] == a]), *[len([1 for r in rows.values() if r['area'] == a and state(r) == s]) for s in st]] for a in areas]
+    count = lambda a, s: sum(r['area'] == a and state(r) == s for r in rows.values())
+    top = [[f"Hardware test of Flux, {time.strftime('%Y-%m-%d %H:%M')}"],
+           ['Made again after every group of tests: close and open the file for the newest state. Do not write into it, changes are lost.'],
+           ['Pass: every case proven on every router it names. Partly: some cases or routers are still open. Pending: not proven yet. FAIL: a test failed.'],
+           ['Marks in front of a case: \u2713 passed, ~ passed on some routers, \u25cb open, \u2715 cannot be tested with the equipment here.'],
+           ['Area', 'Tests', *st]]
+    first, last = len(top) + 1, len(top) + len(areas)
+    body = [[a, (f"COUNTIF(Tests!$G:$G,$A{n})", sum(count(a, s) for s in st)),
+             *[(f"COUNTIFS(Tests!$G:$G,$A{n},Tests!$B:$B,{ref(k, len(top))[0]}${len(top)})", count(a, s)) for k, s in enumerate(st, 3)]] for n, a in enumerate(areas, first)]
+    total = lambda k, v: (f'SUM({ref(k, first)}:{ref(k, last)})', v)
+    body.append(['All', total(2, len(rows)), *[total(k, sum(count(a, s) for a in areas)) for k, s in enumerate(st, 3)]])
+    cst = ['Pass', 'Partly', 'Pending', 'Cannot test here', 'Not applicable']
+    n = last + 3
+    body += [[''], ['Test cases', 'Number'], *[[s, (f"COUNTIF('Test cases'!$D:$D,A{k})", sum(c[3] == s for c in single))] for k, s in enumerate(cst, n + 1)]]
+
     def joined(ids):
         states = [state(rows[i]) for i in ids]
         return next((s for s in ('FAIL', 'Partly', 'Re-test', 'Pending', 'Pass') if s in states), 'No test') if 'Pass' not in states or 'FAIL' in states else 'Pass'
 
     controls = [[p, c, kind, joined(ids), ', '.join(ids), ', '.join(ROLE[r] for r in roles)] for p, c, kind, roles, ids in coverage(rows)]
-    sheets = [('Tests', sheet(['Area', *[n for n, _ in COLS]], [20, 15, 12, 12, 8, 10, 20, 38, 42, 46, 46, 18, 34, 20], [[r['area'], *[cell(r, g) for _, g in COLS]] for r in rows.values()], 3)),
-              ('Summary', sheet(['Area', 'Tests', *st], [26, 8, 8, 8, 9, 8, 8, 14], summary)),
-              ('Every control in the UI', sheet(['Page', 'Control', 'Type', 'Best result', 'Tests', 'Seen on'], [26, 60, 12, 10, 50, 52], controls, 4))]
+    details = [[r['area'], *[cell(r, g) for _, g in COLS]] for r in rows.values()]
+    sheets = [('Overview', sheet([30, 11, 11, 11, 11, 11, 11, 16], top + body, head=len(top))),
+              ('Tests', sheet([12, 12, 11, 44, 80, 13, 22, 24, 50], [['Test', 'Status', 'Cases passed', 'What is tested', 'Test cases', 'Last run', 'Area', 'Routers', 'Note'], *tests], state_col=2, freeze=1)),
+              ('Test cases', sheet([12, 40, 70, 17, 24, 24, 56], [['Test', 'What is tested', 'Test case', 'Status', 'Passed on', 'Still open on', 'Why'], *single], state_col=4, freeze=1)),
+              ('How each test works', sheet([20, 15, 12, 12, 8, 10, 20, 38, 42, 46, 46, 18, 34, 20], [['Area', *[n for n, _ in COLS]], *details], state_col=3)),
+              ('Every control in the UI', sheet([26, 60, 12, 12, 50, 52], [['Page', 'Control', 'Type', 'Best result', 'Tests', 'Seen on'], *controls], state_col=4))]
     fill = lambda c: f'<fill><patternFill patternType="solid"><fgColor rgb="FF{c}"/></patternFill></fill>'
-    xf = lambda f, i: f'<xf numFmtId="0" fontId="{f}" fillId="{i}" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>'
-    styles = ('<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="10"/><name val="Calibri"/></font><font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts>'
+    xf = lambda f, i: f'<xf numFmtId="0" fontId="{f}" fillId="{i}" borderId="1" xfId="0" applyBorder="1" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>'
+    styles = ('<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Arial"/></font></fonts>'
               '<fills count="7"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' + ''.join(map(fill, ['1F3A5F', 'CDEFD8', 'FFE9B8', 'E3E8EF', 'F8C9C9'])) + '</fills>'
-              '<borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="6">' + xf(0, 0) + xf(1, 2) + ''.join(xf(0, i) for i in (3, 4, 5, 6)) + '</cellXfs></styleSheet>')
+              '<borders count="2"><border/><border><left/><right/><top/><bottom style="thin"><color rgb="FFC9D1DA"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="7">' + xf(0, 0) + xf(1, 2) + ''.join(xf(0, i) for i in (3, 4, 5, 6)) + '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs></styleSheet>')
     types = 'application/vnd.openxmlformats-officedocument.spreadsheetml.'
     rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
     pkg = 'http://schemas.openxmlformats.org/package/2006/'
     n = range(1, len(sheets) + 1)
     os.makedirs('AUDIT', exist_ok=True)
-    with zipfile.ZipFile(XLSX, 'w', zipfile.ZIP_DEFLATED) as z:
+    # Replaced in one step: it may be open or be opened while a router run writes it.
+    with zipfile.ZipFile(XLSX + '.tmp', 'w', zipfile.ZIP_DEFLATED) as z:
         z.writestr('[Content_Types].xml', f'<Types xmlns="{pkg}content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/xl/workbook.xml" ContentType="{types}sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="{types}styles+xml"/>' + ''.join(f'<Override PartName="/xl/worksheets/sheet{i}.xml" ContentType="{types}worksheet+xml"/>' for i in n) + '</Types>')
         z.writestr('_rels/.rels', f'<Relationships xmlns="{pkg}relationships"><Relationship Id="r1" Type="{rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>')
         z.writestr('xl/workbook.xml', f'<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="{rel}"><sheets>' + ''.join(f'<sheet name="{s[0]}" sheetId="{i}" r:id="r{i}"/>' for i, s in enumerate(sheets, 1)) + '</sheets></workbook>')
@@ -335,15 +429,21 @@ def excel(rows):
         z.writestr('xl/styles.xml', styles)
         for i, s in enumerate(sheets, 1):
             z.writestr(f'xl/worksheets/sheet{i}.xml', s[1])
+    os.replace(XLSX + '.tmp', XLSX)
 
 
 if '--record' in sys.argv:
     i = sys.argv.index('--record') + 1
     record([a for a in sys.argv[i:] if not a.startswith('--')] or ['tests/hil/.results/last.json'])
+if '--renamed' in sys.argv:
+    renamed(sys.argv[sys.argv.index('--renamed') + 1])
 if '--ui' in sys.argv:
     HUBS, NAMES = nav()
     join_ui()
     json.dump(ui_files(), open(SEEN, 'w'), indent=1)
+if '--next' in sys.argv:
+    print(gateway_round())
+    sys.exit()
 ROWS = load()
 if '--unwritten' in sys.argv:
     known = excused()

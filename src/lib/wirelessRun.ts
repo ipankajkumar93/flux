@@ -1,10 +1,12 @@
 // Wireless screen flows with injectable deps (tested in tests/wireless-view.test.ts): checks before
 // Apply, the broadcast check after it, and the Gateway → Adopted AP sync after a kept change.
+import { MeshNodes, callChecked } from './schemas';
 import { assessWirelessRisk, getAssociatedCountsByIfname, getAssociatedMacsByIfname } from './mgmtGuard';
-import { checkBeaconRadios, syncAdoptedBeacons } from './meshSync';
+import { get } from 'svelte/store';
+import { checkBeaconRadios, missedSyncs, syncAdoptedBeacons, readGatewayMainWifiProfile } from './meshSync';
 import { toast } from './toast';
 import { getExternalConflictWarning } from './uciTx';
-import { apLimitProblem, waitForRadiosHealthy, type WifiRadio, type WifiSsid } from './wireless';
+import { apLimitProblem, loadWireless, waitForRadiosHealthy, type WifiRadio, type WifiSsid } from './wireless';
 import { bandSsidProblem, countryChannelWarnings, riskSsids, ssidChangeWarnings, txpowerProblem } from './wirelessView';
 import { tr } from './i18n';
 import { moveSchedules, renamedNetworks } from './wifiSchedule';
@@ -73,19 +75,39 @@ export async function followRenames(
   if (!renamed.size) return;
   try {
     if (!(await deps.moveSchedules(renamed))) return;
-    const aps = await deps.mirrorToAdoptedAps();
-    if (aps.some((a) => !a.ok))
-      deps.toast(
-        tr('wirelessRun.schedulesNotOnAps', 'The Wi-Fi schedule follows the new name here, but not on every access point. Open Wi-Fi Schedule to update them.'),
-        'warning'
-      );
+    await schedulesToAps(deps);
   } catch {
-    deps.toast(
-      tr('wirelessRun.scheduleNotMoved', 'The Wi-Fi schedule still has the old network name. Open Wi-Fi Schedule and add it again.'),
-      'error'
-    );
+    deps.toast(notMoved(), 'error');
   }
 }
+
+async function schedulesToAps(deps: Pick<WirelessDeps, 'mirrorToAdoptedAps' | 'toast'>): Promise<void> {
+  const aps = await deps.mirrorToAdoptedAps();
+  if (aps.some((a) => !a.ok))
+    deps.toast(
+      tr('wirelessRun.schedulesNotOnAps', 'The Wi-Fi schedule follows the new name here, but not on every access point. Open Wi-Fi Schedule to update them.'),
+      'warning'
+    );
+}
+
+/**
+ * After a kept change of one guest or IoT network: its quiet hours follow a new name; true when some did. Call it before
+ * the access points are synced and hand the answer to `syncSharedNets`.
+ */
+export async function followRename(
+  before: { ifaceId: string; ssid: string },
+  deps: Pick<WirelessDeps, 'moveSchedules' | 'toast'> = wirelessDeps
+): Promise<boolean> {
+  try {
+    const now = (await loadWireless()).flatMap((r) => r.ssids);
+    return (await deps.moveSchedules(renamedNetworks([before], now))) > 0;
+  } catch {
+    deps.toast(notMoved(), 'error');
+    return false;
+  }
+}
+const notMoved = () =>
+  tr('wirelessRun.scheduleNotMoved', 'The Wi-Fi schedule still has the old network name. Open Wi-Fi Schedule and add it again.');
 
 /** What deleting the matching Wi-Fi networks costs right now, for the confirmation dialog (S-39). */
 export async function deleteSsidWarnings(
@@ -120,6 +142,32 @@ export function verifyBroadcast(
   });
 }
 
+/**
+ * After a kept change on the Guest or IoT page: syncs only when it changed something the access points have
+ * (their revision is another one then), because a sync restarts their Wi-Fi.
+ */
+export async function syncSharedNets(
+  /** Quiet hours moved to a new name (followRename). */
+  schedulesMoved = false,
+  deps: Pick<WirelessDeps, 'syncAdoptedBeacons' | 'checkBeaconRadios' | 'mirrorToAdoptedAps' | 'toast'> = wirelessDeps
+): Promise<void> {
+  try {
+    const [gw, res] = await Promise.all([
+      readGatewayMainWifiProfile(),
+      callChecked(MeshNodes, 'flux.mesh', 'nodes', { refresh: false })
+    ]);
+    const behind = res.nodes.some(
+      (n) => n.ip && !n.self && n.role !== 'controller' && n.mode !== 'monitor' && n.profile_rev !== gw.profileRev
+    );
+    if (gw.role !== 'controller') return;
+    if (behind) await autoSyncGatewayMesh(deps);
+    // An earlier sync may have taken the new name along before the quiet hours moved: they still have to go.
+    else if (schedulesMoved) await schedulesToAps(deps);
+  } catch {
+    /* no mesh, or it did not answer: the Beacons page shows who is out of sync */
+  }
+}
+
 /** Push the kept Wi-Fi to Adopted APs (Gateway only; silent without flux-mesh) and report the result. */
 export async function autoSyncGatewayMesh(
   deps: Pick<WirelessDeps, 'syncAdoptedBeacons' | 'checkBeaconRadios' | 'toast'> = wirelessDeps
@@ -138,12 +186,16 @@ export async function autoSyncGatewayMesh(
     }
     if (res.outOfSyncIps.length > 0) {
       deps.toast(
-        `${res.syncedIps.length}/${res.attempted} Adopted APs synced. ${res.outOfSyncIps.length} marked Out of sync (open Beacons to sync).`,
+        `${res.syncedIps.length}/${res.attempted} Adopted APs synced. ${res.outOfSyncIps.length} marked Out of sync (open Beacons to sync).${
+          res.outOfSyncIps.some((ip) => get(missedSyncs).includes(ip))
+            ? ` ${tr('wirelessRun.missedSync', 'One that did not answer is synced when it is back, while Flux stays open.')}`
+            : ''
+        }`,
         'info'
       );
     } else if (res.syncedIps.length > 0) {
       deps.toast(
-        `Main Wi-Fi synced to ${res.syncedIps.length} Adopted AP${res.syncedIps.length === 1 ? '' : 's'}.`,
+        `Wi-Fi synced to ${res.syncedIps.length} Adopted AP${res.syncedIps.length === 1 ? '' : 's'}.`,
         'success'
       );
     }

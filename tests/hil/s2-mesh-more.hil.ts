@@ -25,7 +25,8 @@ const md5 = () => sh(GW, 'md5sum /etc/config/usteer');
 const LIMITS = [
   { knob: 'diff', opt: 'signal_diff_threshold', low: 3, high: 30, unit: ' dB' },
   { knob: 'band', opt: 'band_steering_min_snr', low: -85, high: -40, unit: ' dBm' },
-  { knob: 'assist', opt: 'min_snr', low: -90, high: -55, unit: ' dBm' },
+  // The level itself is not an option of the service: it asks from 5 above it.
+  { knob: 'assist', opt: 'roam_trigger_snr', shift: 5, low: -90, high: -55, unit: ' dBm' },
   { knob: 'aggr', opt: 'aggressiveness', low: 0, high: 4, unit: '' }
 ] as const;
 type Limit = (typeof LIMITS)[number];
@@ -48,7 +49,8 @@ async function custom(page: Page, k: string, type: (num: ReturnType<Page['locato
   await type(num);
   await knob(page, k).locator('button.mx-knob-set').click();
 }
-async function runsOnBoth(l: Limit, v: number): Promise<void> {
+async function runsOnBoth(l: Limit, level: number): Promise<void> {
+  const v = level + ('shift' in l ? l.shift : 0);
   for (const ip of [GW, AP]) {
     const seen = () => Number(running(ip)[l.opt]);
     expect(await waitFor(() => seen() === v, 120_000, 3000), `${ip} runs ${l.opt} ${v} (got ${seen()})`).toBe(true);
@@ -110,7 +112,13 @@ test('@mutate @meshmore MESH-02 a client without 802.11k, v and r stays joined o
     { on: GW, at: AP, mac: '02:48:0c:0a:00:02' }
   ];
   const clients: (OldClient & { at: string })[] = [];
-  const level = Object.fromEntries([GW, AP].map((ip) => [ip, Number(running(ip).min_snr)]));
+  const level = Object.fromEntries(
+    [GW, AP].map((ip) => [
+      ip,
+      { roam_scan_snr: running(ip).roam_scan_snr, roam_trigger_snr: running(ip).roam_trigger_snr }
+    ])
+  );
+  for (const ip of [GW, AP]) expect(running(ip).min_snr, `${ip} throws nobody out for a weak signal`).toBe(0);
   try {
     for (const p of pairs) {
       const sec = 'wireless.default_radio0';
@@ -140,19 +148,19 @@ test('@mutate @meshmore MESH-02 a client without 802.11k, v and r stays joined o
       const min = Math.min(-20, c.signal() + 8);
       expect(c.signal(), 'weaker than the level').toBeLessThan(min);
       weak[c.at] = markLog(c.at);
-      sh(c.at, `ubus call usteer update_config '{"min_snr":${min}}'`);
-      expect(Number(running(c.at).min_snr)).toBe(min);
+      sh(c.at, `ubus call usteer update_config '{"roam_scan_snr":${min + 10},"roam_trigger_snr":${min + 5}}'`);
+      expect(Number(running(c.at).roam_trigger_snr)).toBe(min + 5);
     }
     await new Promise((r) => setTimeout(r, 180_000));
     for (const c of clients) {
       const n = countSince(c.at, weak[c.at]!, 'AP-STA-DISCONNECTED', c.mac);
       console.log(`MESH-02 weak client at ${c.at}: disconnected ${n} times in 3 minutes`);
-      expect(n, `disconnected at ${c.at} in 3 minutes`).toBeLessThanOrEqual(2);
+      expect(n, `disconnected at ${c.at} in 3 minutes`).toBe(0);
     }
     proofBoth('MESH-02', 'the roaming service does not disconnect it again and again');
   } finally {
     for (const c of clients) c.leave();
-    for (const ip of [GW, AP]) trySh(ip, `ubus call usteer update_config '{"min_snr":${level[ip]}}'`);
+    for (const ip of [GW, AP]) trySh(ip, `ubus call usteer update_config '${JSON.stringify(level[ip])}'`);
   }
 });
 

@@ -75,6 +75,14 @@
 
 {#if $isAdoptedAp && GATEWAY_ONLY_PAGES[id]}
   <ManagedByGateway reason={GATEWAY_ONLY_PAGES[id] ?? ''} />
+  {#if id === 'guest-wi-fi' || id === 'iot-wi-fi'}
+    <!-- Its own file: the first page load does not need it. Without it the message above is still there. -->
+    {#await import('./wireless/ApGatewayNets.svelte') then { default: ApGatewayNets }}
+      {#key id}<ApGatewayNets id={id === 'guest-wi-fi' ? 'guest' : 'iot'} />{/key}
+    {:catch}
+      <!-- The message above says it all. -->
+    {/await}
+  {/if}
 {:else if comp}
   {@const SvelteComponent = comp}
   <SvelteComponent />

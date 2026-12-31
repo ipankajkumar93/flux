@@ -9,6 +9,7 @@
   import { startRollbackConfirm } from '../../lib/confirm';
   import { toast } from '../../lib/toast';
   import { errorText } from '../../lib/errors';
+  import { mainPositions } from '../../lib/wifiOwner';
   import { session } from '../../lib/stores';
   import {
     saveWireless,
@@ -131,7 +132,7 @@
       <span class="hcard-ic tone-cyan u-w-32 u-h-32 u-radius-9" aria-hidden="true">
         <Icon name="i-wifi" size={17} />
       </span>
-      <h2>{tr('apRadioPanel.wirelessSettings', '{bandLabel} — Wireless Settings', { bandLabel: rr.bandLabel })} <span class="cnt-pill">{rr.ssids.length}</span></h2>
+      <h2>{tr('apRadioPanel.wirelessSettings', '{bandLabel} — Wireless Settings', { bandLabel: rr.bandLabel })} <span class="cnt-pill">{isMonitored ? mainPositions(rr).length : rr.ssids.length}</span></h2>
     </div>
     <div class="u-flex u-items-center u-gap-8 u-ml-auto u-flex-wrap">
       <span class="statechip {rr.disabled ? 'st-paused' : 'st-ok'}">{rr.disabled ? tr('apRadioPanel.radioOff', 'Radio Off') : tr('apRadioPanel.radioOn', 'Radio On')}</span>

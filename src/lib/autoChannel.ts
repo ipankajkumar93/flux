@@ -172,6 +172,8 @@ export async function loadAutoChannel(
 
 /** Sets the mode on one router and its cron line. Throws when it did not work. */
 export async function setAutoChannelMode(mode: AutoChannelMode, client: UbusClient = defaultUbusClient): Promise<void> {
+  if (!['off', 'suggest', 'auto'].includes(mode))
+    throw new Error(tr('monitor.badSchedule', 'Choose one of the schedules in the list.'));
   if (Object.keys(await client.findExternalUciChanges(['flux'])).length > 0) {
     throw new Error(
       tr('usageSave.pendingChanges', 'Pending LuCI changes exist in /etc/config/flux. Review or discard them first.')

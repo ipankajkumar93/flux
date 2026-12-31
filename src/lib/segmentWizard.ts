@@ -72,6 +72,7 @@ export function templateOffers(snapshot: Snap): Record<SegmentPreset, { name: st
   if (hasSwitchVlan(snapshot)) {
     const used = [
       ...snapshot.inventory.vlanRows.map((v) => v.vlan),
+      ...(snapshot.inventory.sharedLanes ?? []).map((l) => l.vid),
       ...segments.flatMap((s) => s.vlanId ?? []),
       ...(snapshot.mgmtVlanId ? [snapshot.mgmtVlanId] : [])
     ];

@@ -136,7 +136,7 @@ test('@mutate @monmesh MESH-MON Monitored AP Mesh Wi-Fi: steering, roaming assis
   // Band Steering: flip, check uci + the running usteer, flip back.
   await toggle(page, 'Band Steering', !steer0, steer0 ? /Band steering turned off/ : /Band steering turned on/);
   const want = steer0 ? 0 : 5;
-  expect([ust('band_steering_threshold'), ust('assoc_steering')]).toEqual(steer0 ? ['0', '0'] : ['5', '1']);
+  expect([ust('band_steering_threshold'), ust('assoc_steering')]).toEqual(steer0 ? ['0', '0'] : ['5', '0']);
   expect(
     await waitFor(() => Number(rt().band_steering_threshold) === want, 60_000, 3000),
     `R2 usteer band_steering_threshold ${want}`

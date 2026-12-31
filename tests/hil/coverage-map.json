@@ -90,6 +90,11 @@
    "A11-ADP",
    "A11-MON"
   ],
+  "^(select:(Day|Time) of the reboot.*|button:(Change|Remove) the scheduled reboot|button:Also under Administration.*)$": [
+   "A12",
+   "A12-ADP",
+   "A12-MON"
+  ],
   "^checkbox:Reboot\\ automatically$": [
    "A12",
    "A12-ADP",
@@ -211,12 +216,12 @@
    "A10-ADP",
    "A10-MON"
   ],
-  "^field:Quiet\\ from$": [
+  "^select:Quiet\\ from: (hour|minute)$": [
    "A10",
    "A10-ADP",
    "A10-MON"
   ],
-  "^field:Quiet\\ until$": [
+  "^select:Quiet\\ until: (hour|minute)$": [
    "A10",
    "A10-ADP",
    "A10-MON"
@@ -667,6 +672,10 @@
   "Offload": [
    "FW-05",
    "FW-06"
+  ],
+  "^button:Remove\\ with\\ rollback\\ timer$": [
+   "F2",
+   "F2-MON"
   ]
  },
  "Firmware & Backup": {
@@ -1238,7 +1247,7 @@
   "^button:(Mon|Tue|Wed|Thu|Fri|Sat|Sun)$": [
    "P1"
   ],
-  "^field:Blocked hours$": [
+  "^select:Blocked (from|until): (hour|minute)$": [
    "P1"
   ],
   "^button:Save schedule$": [
@@ -1351,7 +1360,7 @@
    "A4-ADP",
    "A4-MON"
   ],
-  "^field:(Schedule \\(cron syntax\\)|Command)$": [
+  "^field:Command$": [
    "A4",
    "A4-ADP",
    "A4-MON"
@@ -1361,7 +1370,7 @@
    "A4-ADP",
    "A4-MON"
   ],
-  "^select:Schedule preset$": [
+  "^select:(How often|Minutes between runs|Hour|Minute|Day of the week|Day of the month|Month)$": [
    "A4-PRESET",
    "A4-PRESET-ADP",
    "A4-PRESET-MON"

@@ -12,6 +12,7 @@
     type Person
   } from '../../lib/people';
   import Icon from '../Icon.svelte';
+  import TimePick from '../TimePick.svelte';
 
   interface Props {
     person: Person;
@@ -139,14 +140,22 @@
         {/each}
       </div>
       <div class="pp-times">
-        <label>
-          {tr('people.from', 'From')}
-          <input type="time" bind:value={bedtime.from} disabled={readOnly || busy || !bedtime.enabled || pauseLocked} />
-        </label>
-        <label>
-          {tr('people.to', 'To')}
-          <input type="time" bind:value={bedtime.to} disabled={readOnly || busy || !bedtime.enabled || pauseLocked} />
-        </label>
+        <span class="pp-time">
+          <span>{tr('people.from', 'From')}</span>
+          <TimePick
+            bind:value={bedtime.from}
+            label={tr('people.bedFrom', 'Bedtime from')}
+            disabled={readOnly || busy || !bedtime.enabled || pauseLocked}
+          />
+        </span>
+        <span class="pp-time">
+          <span>{tr('people.to', 'To')}</span>
+          <TimePick
+            bind:value={bedtime.to}
+            label={tr('people.bedTo', 'Bedtime until')}
+            disabled={readOnly || busy || !bedtime.enabled || pauseLocked}
+          />
+        </span>
         {#if !readOnly}
           <button
             class="btn sm primary"
@@ -193,6 +202,14 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
+  }
+  .pp-time {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .pp-time > span:first-child {
+    min-width: 34px;
   }
   .pp-bed {
     border-top: 1px solid var(--line);

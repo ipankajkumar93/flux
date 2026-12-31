@@ -915,23 +915,37 @@ async function readCron(): Promise<string> {
   }
 }
 
+/** Is this line of the task list the reboot set under Administration? */
+export const isRebootTask = (command: string): boolean => command.includes(CRON_MARK);
+
+/** Day and time of the reboot line; null when it was given a schedule by hand that this form cannot show. */
+export function rebootOf(schedule: string): RebootSchedule | null {
+  const m = schedule.trim().match(/^(\d+)\s+(\d+)\s+\*\s+\*\s+(\S+)$/);
+  if (!m) return null;
+  const s = { enabled: true, minute: Number(m[1]), hour: Number(m[2]), day: m[3] === '7' ? '0' : m[3]! };
+  return rebootTimeProblem(s) ? null : s;
+}
+
 export async function loadRebootSchedule(): Promise<RebootSchedule> {
   const line = (await readCron().catch(() => '')).split('\n').find((l) => l.includes(CRON_MARK));
   const def: RebootSchedule = { enabled: false, hour: 4, minute: 0, day: '*' };
   if (!line) return def;
-  const m = line.trim().match(/^(\d+)\s+(\d+)\s+\S+\s+\S+\s+(\S+)/);
-  if (!m) return { ...def, enabled: true };
-  return { enabled: true, minute: +m[1]!, hour: +m[2]!, day: m[3]! }; // all three groups are mandatory in the regex above
+  // Set by hand to something else: no time is shown, instead of one the router does not use.
+  return rebootOf(line.trim().split(/\s+/).slice(0, 5).join(' ')) ?? { ...def, enabled: true, hour: NaN, minute: NaN };
+}
+
+/** Why the router cannot restart at this time, or ''. Never turned into another time: midnight is a time someone chooses. */
+export function rebootTimeProblem(s: RebootSchedule): string {
+  const whole = (v: number, max: number) => Number.isInteger(v) && v >= 0 && v <= max;
+  if (s.enabled && !(whole(s.hour, 23) && whole(s.minute, 59) && /^(\*|[0-6])$/.test(s.day)))
+    return tr('system.rebootTime', 'Choose a day and a time between 00:00 and 23:59.');
+  return '';
 }
 
 export async function saveRebootSchedule(s: RebootSchedule): Promise<void> {
-  const lines: string[] = [];
-  if (s.enabled) {
-    const min = Math.min(59, Math.max(0, Math.trunc(Number(s.minute) || 0)));
-    const hr = Math.min(23, Math.max(0, Math.trunc(Number(s.hour) || 0)));
-    const dow = /^[0-6]$/.test(String(s.day)) ? String(s.day) : '*';
-    lines.push(`${min} ${hr} * * ${dow} /sbin/reboot ${CRON_MARK}`);
-  }
+  const bad = rebootTimeProblem(s);
+  if (bad) throw new Error(bad);
+  const lines = s.enabled ? [`${s.minute} ${s.hour} * * ${s.day} /sbin/reboot ${CRON_MARK}`] : [];
   // Shared crontab writer (C-79): one re-read, only the marker line changes.
   await editCrontab((cur) => replaceMarkedCronLines(cur, [CRON_MARK], lines));
 }

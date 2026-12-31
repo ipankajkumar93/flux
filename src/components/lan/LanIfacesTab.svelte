@@ -6,7 +6,7 @@
   import { session } from '../../lib/stores';
   import { formatUptime } from '../../lib/net';
   import { interfaceAction, loadInterfaces, type NetInterfaceStatus } from '../../lib/lan';
-  import { ifaceActionGate } from '../../lib/lanView';
+  import { ifaceActionGate, ifaceSettled } from '../../lib/lanView';
   import { carriesManagementPath } from '../../lib/mgmtGuard';
   import { pollUntil } from '../../lib/poll';
   import { toast } from '../../lib/toast';
@@ -24,15 +24,16 @@
 
   let watch = 0; // counts up with every action and when the tab closes: an older wait then stops
   onDestroy(() => watch++);
-  /** netifd answers before the interface is up again: read on until it no longer says "Connecting". */
-  async function followIface(name: string) {
+  /** netifd answers before the interface settles: wait for the target state (not just !pending; Wi-Fi STA starts down briefly). */
+  async function followIface(name: string, action: 'up' | 'down' | 'restart') {
     const mine = ++watch;
+    const timeoutMs = action === 'down' ? 30_000 : 45_000;
     await pollUntil(async () => {
       if (mine !== watch) return true;
       const next = await loadInterfaces();
       if (mine === watch) ifaces = next;
-      return !next.find((i) => i.name === name)?.pending;
-    }, 30_000, 2_000);
+      return ifaceSettled(action, next.find((i) => i.name === name));
+    }, timeoutMs, 2_000);
   }
 
   async function runIfaceAction(name: string, action: 'up' | 'down' | 'restart', confirmedLosingAccess = false) {
@@ -52,7 +53,7 @@
       await interfaceAction(name, action, { confirmedLosingAccess });
       stopIfaceTarget = '';
       ifaces = await loadInterfaces().catch(() => ifaces);
-      void followIface(name);
+      void followIface(name, action);
       toast(tr('lan.interfaceUpdated', 'Interface "{name}" updated', { name }));
     } catch {
       toast(tr('lan.couldNotInterface', 'Could not {action} interface "{name}"', { action, name }), 'error');

@@ -639,6 +639,52 @@ async function guarded<T>(tracker: RollbackTracker, fn: () => Promise<T>): Promi
   return fn();
 }
 
+const OTHER_CHANGE_WAITS =
+  'The router is still waiting for an earlier change to be kept or reverted (maybe in another tab). Try again in up to 2 minutes.';
+
+/**
+ * HW-120: while a change waits for Keep, rpcd refuses `uci revert` too, so a refused edit would stay staged in this
+ * session and go along with the next save. It is taken away as soon as the router allows it, and before any new edit.
+ */
+function createLeftovers(revert: (config: string) => Promise<unknown>) {
+  const left = new Set<string>();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let tries = 0;
+  const clean = async (): Promise<void> => {
+    for (const config of [...left]) {
+      try {
+        await revert(config);
+        left.delete(config);
+      } catch (e) {
+        if (errorCode(e) !== 6) left.delete(config); // best effort, as for any discarded edit
+      }
+    }
+  };
+  const later = () => {
+    if (timer || !left.size || ++tries > LEFTOVER_TRIES) return;
+    timer = setTimeout(() => {
+      timer = undefined;
+      void clean().then(later);
+    }, POLL_MS.leftoverEdits);
+    (timer as { unref?: () => void }).unref?.(); // Node (tests) only
+  };
+  return {
+    async revert(config: string): Promise<void> {
+      left.add(config);
+      await clean();
+      tries = 0;
+      later();
+    },
+    /** Before an edit is staged. */
+    async assertNone(): Promise<void> {
+      if (left.size) await clean();
+      if (left.size) throw new UbusError(6, OTHER_CHANGE_WAITS);
+    }
+  };
+}
+const LEFTOVER_TRIES = 30;
+const leftovers = createLeftovers((config) => call('uci', 'revert', { config }));
+
 function updateStagedStore() {
   stagedCount.set(staged.size ? Math.max(mutationOps, staged.size) : 0);
 }
@@ -706,7 +752,7 @@ async function discardBurst(): Promise<void> {
   for (const config of configs) {
     staged.delete(config);
     stagedAt.delete(config);
-    try { await call('uci', 'revert', { config }); } catch { /* best effort */ }
+    await leftovers.revert(config);
   }
   if (!staged.size) mutationOps = 0;
   updateStagedStore();
@@ -719,7 +765,7 @@ async function discardStaged(): Promise<void> {
   mutationOps = 0;
   updateStagedStore();
   for (const config of configs) {
-    try { await call('uci', 'revert', { config }); } catch { /* best effort */ }
+    await leftovers.revert(config);
   }
 }
 
@@ -731,16 +777,18 @@ function errorCode(e: unknown): number | null {
 
 async function stage<T>(
   config: string,
-  op: Promise<T>,
+  write: () => Promise<T>,
   opts: { ignoreMissing?: boolean } = {}
 ): Promise<T> {
+  if (rollbackGuardEnabled) localRollback.assertNone(); // nothing may be staged that could not be saved or taken back
+  await leftovers.assertNone();
   const hadConfig = staged.has(config);
   staged.add(config);
   stagedAt.set(config, Date.now());
   mutationOps++;
   updateStagedStore();
   try {
-    return await op;
+    return await write();
   } catch (e) {
     const code = errorCode(e);
     // OpenWrt rpcd returns NOT_FOUND (4) or NO_DATA (5) when deleting an absent UCI option;
@@ -788,7 +836,7 @@ async function applyStaged<T>(op: Promise<T>, skipDiscardOnNetErr = false): Prom
     if (errorCode(e) === 6) {
       // rpcd allows one rollback-protected apply at a time per router; another session's change
       // (another tab, LuCI) still waiting for Keep/Revert refuses ours (seen on hardware, 25.12.6).
-      throw new UbusError(6, 'The router is still waiting for an earlier change to be kept or reverted (maybe in another tab). Try again in up to 2 minutes.');
+      throw new UbusError(6, OTHER_CHANGE_WAITS);
     }
     throw e;
   }
@@ -813,24 +861,24 @@ async function checkedWrite<T>(section: string | undefined, values: Record<strin
   return write();
 }
 export function uciSet(config: string, section: string, values: Record<string, unknown>) {
-  return stage(config, checkedWrite(section, values, () => call('uci', 'set', { config, section, values })));
+  return stage(config, () => checkedWrite(section, values, () => call('uci', 'set', { config, section, values })));
 }
 export function uciAdd(config: string, type: string, name: string | undefined, values: Record<string, unknown> = {}) {
-  return stage(config, checkedWrite(name, values, () =>
+  return stage(config, () => checkedWrite(name, values, () =>
     call<{ section: string }>('uci', 'add', name ? { config, type, name, values } : { config, type, values })));
 }
 export function uciDelete(config: string, section: string, option?: string) {
   return stage(
     config,
-    call('uci', 'delete', option ? { config, section, option } : { config, section }),
+    () => call('uci', 'delete', option ? { config, section, option } : { config, section }),
     { ignoreMissing: option !== undefined }
   );
 }
 export function uciRename(config: string, section: string, name: string) {
-  return stage(config, call('uci', 'rename', { config, section, name }));
+  return stage(config, () => call('uci', 'rename', { config, section, name }));
 }
 export function uciOrder(config: string, sections: string[]) {
-  return stage(config, call('uci', 'order', { config, sections }));
+  return stage(config, () => call('uci', 'order', { config, sections }));
 }
 export function uciChanges(config?: string) {
   return call<{ changes?: Record<string, unknown[][]> }>('uci', 'changes', config ? { config } : {});
@@ -1067,6 +1115,7 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
   let remoteRpcId = 1;
   const remoteStaged = new Set<string>();
   const remoteRollback = createRollbackTracker();
+  const remoteLeftovers = createLeftovers((config) => rCall('uci', 'revert', { config }));
 
   async function relayRpc(payload: unknown, timeoutMs = 10_000): Promise<unknown> {
     const res = await call<{
@@ -1181,14 +1230,16 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
     const cfgs = [...remoteStaged];
     remoteStaged.clear();
     for (const cfg of cfgs) {
-      await rCall('uci', 'revert', { config: cfg }).catch(() => {});
+      await remoteLeftovers.revert(cfg);
     }
   }
 
-  async function rStage<T>(config: string, op: Promise<T>, ignoreMissing = false): Promise<T> {
+  async function rStage<T>(config: string, write: () => Promise<T>, ignoreMissing = false): Promise<T> {
+    if (rollbackGuardEnabled) remoteRollback.assertNone();
+    await remoteLeftovers.assertNone();
     remoteStaged.add(config);
     try {
-      return await op;
+      return await write();
     } catch (e) {
       const code = errorCode(e);
       if (ignoreMissing && (code === 4 || code === 5)) return undefined as T;
@@ -1257,16 +1308,16 @@ export function createUbusClient(options: CreateUbusClientOptions = {}): UbusCli
       return rCall<Record<string, unknown>>('uci', 'get', args);
     },
     uciSet: (config: string, section: string, values: Record<string, unknown>) =>
-      rStage(config, checkedWrite(section, values, () => rCall('uci', 'set', { config, section, values }))),
+      rStage(config, () => checkedWrite(section, values, () => rCall('uci', 'set', { config, section, values }))),
     uciAdd: (config: string, type: string, name: string | undefined, values: Record<string, unknown> = {}) =>
-      rStage(config, checkedWrite(name, values, () =>
+      rStage(config, () => checkedWrite(name, values, () =>
         rCall<{ section: string }>('uci', 'add', name ? { config, type, name, values } : { config, type, values }))),
     uciDelete: (config: string, section: string, option?: string) =>
-      rStage(config, rCall('uci', 'delete', option ? { config, section, option } : { config, section }), option !== undefined),
+      rStage(config, () => rCall('uci', 'delete', option ? { config, section, option } : { config, section }), option !== undefined),
     uciRename: (config: string, section: string, name: string) =>
-      rStage(config, rCall('uci', 'rename', { config, section, name })),
+      rStage(config, () => rCall('uci', 'rename', { config, section, name })),
     uciOrder: (config: string, sections: string[]) =>
-      rStage(config, rCall('uci', 'order', { config, sections })),
+      rStage(config, () => rCall('uci', 'order', { config, sections })),
     uciChanges: (config?: string) => rCall<{ changes?: Record<string, unknown[][]> }>('uci', 'changes', config ? { config } : {}),
     uciRevert: async (config?: string) => {
       if (config) {

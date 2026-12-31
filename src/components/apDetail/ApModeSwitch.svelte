@@ -118,6 +118,7 @@
           country: gw.country,
           profile_rev: gw.profileRev,
           ssids: gw.ssids,
+          nets: gw.nets,
           // U-MESH-EMPTY: a Gateway with no main network: the AP mirrors it (removes its main Wi-Fi).
           ...(gw.noNetworks ? { no_networks: true } : {})
         };

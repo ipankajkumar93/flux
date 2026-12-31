@@ -12,13 +12,19 @@ Bugs here lock owners out of routers. Correctness and recoverability beat speed.
 7. Every tab and sub tab is in the URL (`goSub`/`$subPath`), named by its label. Reuse the shared layers (`src/lib/ubus.ts`, `uciTx.ts`, `validate.ts`, `i18n.ts`, `src/components/`, `src/app.css` tokens). No hardcoding.
 8. **Hardware test sheet, always and without being asked.** Every new or changed feature gets, in the same unit: its rows (`tests/hil/matrix.yaml`), what each
    must prove (`tests/hil/cases.json`), a test per case (`proof()`), `retest` on rows it touches, `npm run sheet:ui` for new controls, `npm run sheet`. `npm test` enforces it.
+   **`AUDIT/TEST-SHEET.xlsx` is the user's view and must always match these files:** `npm run sheet` in the same unit as every change to rows, cases or
+   tests (new feature, fix, renamed control), before you report. Never edit it by hand; Claude and Gemini alike.
    Status, order and next step for Claude and Gemini: `AUDIT/GEMINI-HANDOVER.md`. Its status updates itself; keep its other parts true at the end of every unit.
    Tests for every fix/feature. Full `npm test` + `npm run check` (0 warnings) pass before done. No regressions.
 9. Never run destructive router commands (reboot, firstboot, sysupgrade, shared `uci revert`) or edit LuCI files unless the user asks.
 10. Work in units with backups + `AUDIT/STATE.md` + `AUDIT/CHANGELOG_AUDIT.md` (suggested commit msg). Short reports, no narration.
+    **`CHANGELOG.md` (committed, public):** every bug fixed and every feature added or changed, under today's date (`### YYYY-MM-DD`, newest on top; Added, Changed,
+    Fixed, Security), in the same unit, in plain words for users. No unit names, HW-numbers, file paths or private details. Test-only work does not go in.
+    **`TO_DO.md` (local):** a feature you notice is missing goes there as the next F-number, checked in the code first, with all parts its header asks for.
     **Two commands of the user, the same for Claude and Gemini** (details: `AUDIT/GEMINI-HANDOVER.md`):
     - **"Take over"** (also "continue", "resume"): do its part "Taking over", then its "To do now" from the top, without asking what to do.
     - **"Hand over"** (also "stop", "pause", "wrap up", or quota low): start nothing new, finish or restore the current change, then do every line of
       its part "Before you stop" (logs, STATE, sheet, "To do now", shift log) BEFORE answering. The other agent goes on from exactly there.
+    - **Every task gets its own entry with proof in `AUDIT/WORK-RECORD.md`** the moment it ends (form at its top), Claude and Gemini alike. No entry = not done.
 11. New rules go in this file or `.claude/skills/`, never only in one agent's files: Gemini reads the same ones (`GEMINI.md`). After adding/renaming a skill: `node scripts/sync-agents.mjs`.
 Commands: `npm run dev` (mock) · `ROUTER=<ip> npm run dev` · `npm test` · `npm run check` · `npm run build:gz` · `npm run build:demo`

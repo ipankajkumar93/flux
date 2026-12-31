@@ -42,7 +42,7 @@ test.beforeAll(() => {
 test.afterAll(() => {
   if (!uciEquivalent(sh(GW, 'uci export wireless'), wl0)) {
     console.log('W14-AIR afterAll: restoring wireless');
-    sh(GW, `uci import wireless <<'EOF'\n${wl0}\nEOF\nuci commit wireless; wifi reload; true`);
+    sh(GW, `uci import wireless <<'EOF'\n${wl0}\nEOF\nuci commit wireless; wifi reload; ucode /usr/libexec/flux/ap-revive.uc watch; true`);
   }
   if (!pref0) sh(GW, 'uci -q delete flux.mesh.roaming_pref; uci commit flux; true');
   // Seamless roaming saves its "move when stronger by" margin (U-MESH-ROAM), which also records the running

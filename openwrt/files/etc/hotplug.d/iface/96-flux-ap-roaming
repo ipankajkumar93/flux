@@ -1,0 +1,16 @@
+#!/bin/sh
+# A bridge interface came up: after a restart of the network service an access point may have lost fast roaming (HW-157).
+# The reasons and the repair are in /usr/libexec/flux/ap-revive.uc.
+[ "$ACTION" = "ifup" ] && [ -x /usr/libexec/flux/ap-revive.uc ] || exit 0
+[ -n "$DEVICE" ] && [ -d "/sys/class/net/${DEVICE%%.*}/bridge" ] || exit 0
+uci -q show wireless | grep -q "\.ieee80211r='1'$" || exit 0
+
+mkdir -p /var/lock
+# One looks and one waits: a restart brings up several interfaces at once.
+(
+	flock -n 8 || exit 0
+	flock 9
+	flock -u 8
+	exec ucode /usr/libexec/flux/ap-revive.uc settle 8>&-
+) 8>/var/lock/flux-ap-roaming.next 9>/var/lock/flux-ap-roaming </dev/null >/dev/null 2>&1 &
+exit 0

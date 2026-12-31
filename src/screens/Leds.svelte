@@ -83,6 +83,8 @@
     void load();
   });
 
+  /** Only after a complete answer: while it loads or when it failed, nothing is known. */
+  const noLeds = $derived(!loading && !error && !hwLeds.length);
   const hwMap = $derived(new Map(hwLeds.map((h) => [h.sysfs, h])));
   const sysfsChoices = $derived(sysfsChoicesOf(hwLeds, boardHints, leds));
   const availableHints = $derived(boardHints.filter((h) => !leds.some((l) => l.sysfs === h.sysfs)));
@@ -223,9 +225,11 @@
         <button class="btn" type="button" onclick={() => toggleAll(false)} disabled={busy}>{tr('leds.turnAllLedsOff', 'Turn all LEDs off')}</button>
         <button class="btn" type="button" onclick={() => toggleAll(true)} disabled={busy}>{tr('leds.turnLedsOn', 'Turn LEDs on')}</button>
       {/if}
-      <button class="btn primary" type="button" onclick={() => (showAdd = !showAdd)} disabled={busy}>
-        {showAdd ? tr('leds.closeForm', 'Close form') : tr('leds.addLedRule', '+ Add LED rule')}
-      </button>
+      {#if !noLeds}
+        <button class="btn primary" type="button" onclick={() => (showAdd = !showAdd)} disabled={busy}>
+          {showAdd ? tr('leds.closeForm', 'Close form') : tr('leds.addLedRule', '+ Add LED rule')}
+        </button>
+      {/if}
     </div>
   {/if}
 </div>
@@ -247,7 +251,7 @@
 {:else}
   <InternetLight {hwLeds} rules={leds} rev={lightRev} bind:inUse={lightLeds} />
 
-  {#if showAdd && !$session.readOnly}
+  {#if showAdd && !noLeds && !$session.readOnly}
     <LedAddForm
       bind:draft
       bind:openModeMenu
@@ -263,7 +267,14 @@
     />
   {/if}
 
-  {#if !leds.length}
+  {#if noLeds && !leds.length}
+    <div class="panel u-max-w-820">
+      <div class="panel-b">
+        <p class="u-m-0-0-8 u-fw-600">{tr('leds.noLeds', 'This router has no LED that OpenWrt can control.')}</p>
+        <p class="hint u-m-0">{tr('leds.noLedsWhy', 'There is nothing to set on this page.')}</p>
+      </div>
+    </div>
+  {:else if !leds.length}
     <div class="panel u-max-w-820">
       <div class="panel-b">
         <p class="u-m-0-0-8 u-fw-600">

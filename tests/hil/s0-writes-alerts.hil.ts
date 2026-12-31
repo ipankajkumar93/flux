@@ -7,6 +7,7 @@ import { sh, shIn, trySh, uciGet, uciChanges, waitFor } from './lib/router';
 import { signIn, openRoute, clickIfShown } from './lib/ui';
 import { DUT, rowId, expectColumn } from './lib/dut';
 import { proof } from './lib/proof';
+import { chooseTime, clock } from './lib/clock';
 
 const SECRET = '/etc/flux/alerts.secret';
 const TOPIC = `flux-hil-${Date.now().toString(36)}-do-not-use`;
@@ -68,8 +69,8 @@ test(`@mutate @a ${rowId('A10')} Alerts: settings in UCI, ntfy secret only in a 
   await events.getByRole('checkbox', { name: 'Send alerts' }).check({ force: true });
   await events.getByRole('checkbox', { name: 'An access point goes offline' }).check({ force: true });
   await events.getByRole('checkbox', { name: 'A new device joins' }).uncheck({ force: true });
-  await events.getByRole('textbox', { name: 'Quiet from' }).fill('23:00');
-  await events.getByRole('textbox', { name: 'Quiet until' }).fill('07:00');
+  await chooseTime(clock(events, 'Quiet from'), '23:00');
+  await chooseTime(clock(events, 'Quiet until'), '07:00');
   await events.getByRole('button', { name: 'Save', exact: true }).click();
   expect(await waitFor(() => uciGet(DUT, 'flux.alerts.enabled') === '1', 30_000)).toBe(true);
   expect([
@@ -114,8 +115,8 @@ test(`@mutate @a ${rowId('A10')} Alerts: settings in UCI, ntfy secret only in a 
   // Alerts off first (needs the channel still there to save), then remove ntfy.
   await events.getByRole('checkbox', { name: 'Send alerts' }).uncheck({ force: true });
   await events.getByRole('checkbox', { name: 'A new device joins' }).check({ force: true });
-  await events.getByRole('textbox', { name: 'Quiet from' }).fill('');
-  await events.getByRole('textbox', { name: 'Quiet until' }).fill('');
+  await chooseTime(clock(events, 'Quiet from'), '');
+  await chooseTime(clock(events, 'Quiet until'), '');
   await events.getByRole('button', { name: 'Save', exact: true }).click();
   await clickIfShown(page.getByRole('dialog').getByRole('button', { name: /Save|Confirm/ }), 3000);
   expect(await waitFor(() => uciGet(DUT, 'flux.alerts.enabled') === '0', 30_000)).toBe(true);

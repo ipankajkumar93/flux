@@ -48,7 +48,6 @@
         n.ip || n.name || '',
         nodeStatuses(n, {
           isAgent,
-          auth: $beaconAuthStates,
           syncing: syncingIp,
           updates: updateByIp,
           gwRev: gatewayRev,

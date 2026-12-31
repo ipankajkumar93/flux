@@ -25,8 +25,13 @@ export const hasPackage = (ip: string, name: string): boolean => sh(ip, `apk inf
 export function addPackage(ip: string, name: string): void {
   if (!NAME.test(name)) throw new Error(`bad package name ${name}`);
   expect(hasPackage(ip, name), `starts without ${name}`).toBe(false);
-  sh(ip, `apk update >/dev/null 2>&1; apk add ${name} 2>&1 | tail -3`, 300_000);
-  expect(hasPackage(ip, name), `${name} is installed`).toBe(true);
+  // Flux's own update check may hold the package lock for a moment.
+  const said = sh(
+    ip,
+    `for i in $(seq 30); do { apk update && apk add ${name}; } >/tmp/hil.apk 2>&1 && break; sleep 4; done; tail -3 /tmp/hil.apk; rm -f /tmp/hil.apk`,
+    300_000
+  );
+  expect(hasPackage(ip, name), `${name} is installed: ${said}`).toBe(true);
 }
 
 /** Removes what `addPackage` or the page added. `paths` = folders the package leaves behind, below /etc or /tmp. */

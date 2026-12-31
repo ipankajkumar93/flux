@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { HUBS, nav } from '../src/lib/nav';
@@ -87,6 +87,37 @@ test('every control of the UI list has a test, and the readable sheet is current
   });
 });
 
+test('the spreadsheet holds every row and every case with its state', () => {
+  inCopy((dir, sheet) => {
+    const cases = JSON.parse(readFileSync('tests/hil/cases.json', 'utf8')) as Record<string, string[]>;
+    const proven = { [cases['LOGIN-04']![0]!]: { Gateway: '2026-12-30 0.4.2' } };
+    writeFileSync(join(dir, 'tests/hil/proof.json'), JSON.stringify({ 'LOGIN-04': { proven, failed: [] } }));
+    sheet();
+    const read = `import json,re,sys,zipfile
+from xml.sax.saxutils import unescape
+z=zipfile.ZipFile('AUDIT/TEST-SHEET.xlsx')
+rows=lambda n:[[unescape(c) for c in re.findall(r'<t [^>]*>(.*?)</t>',r,re.S)] for r in re.findall(r'<row .*?</row>',z.read(f'xl/worksheets/sheet{n}.xml').decode(),re.S)[1:]]
+print(json.dumps([rows(2),rows(3)]))`;
+    const r = spawnSync('python3', ['-I', '-c', read], { cwd: dir, encoding: 'utf8', maxBuffer: 50e6 });
+    assert.equal(r.status, 0, r.stderr);
+    const [tests, single] = JSON.parse(r.stdout) as [string[][], string[][]];
+    assert.deepEqual(
+      tests.map((t) => t[0]),
+      rows.map((x) => x.id)
+    );
+    assert.deepEqual(
+      single.map((c) => [c[0], c[2]]),
+      rows.flatMap((x) => (cases[x.id] ?? []).map((c) => [x.id, c]))
+    );
+    const mine = cases['LOGIN-04']!;
+    assert.equal(tests.find((t) => t[0] === 'LOGIN-04')![2], `1 of ${mine.length}`);
+    assert.deepEqual(
+      single.filter((c) => c[0] === 'LOGIN-04').map((c) => c[3]),
+      mine.map((_, i) => (i ? 'Pending' : 'Pass'))
+    );
+  });
+});
+
 const ask = (question: string) => {
   const r = spawnSync('python3', ['-I', 'scripts/hil/test-sheet.py', question], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
@@ -133,17 +164,46 @@ test('the handover for the other agent gets the status and keeps its text', () =
 });
 
 test('the handover names the next file of the Gateway round, and nothing when all have a result', () => {
-  inCopy((dir) => {
+  inCopy((dir, sheet) => {
     mkdirSync(join(dir, 'AUDIT/hil-run'), { recursive: true });
     writeFileSync(join(dir, 'AUDIT/hil-run/gw-order.txt'), 's0-first 2\ns2-second-one 5\n');
-    const code = `import importlib.util as u; s = u.spec_from_file_location('t', ${JSON.stringify(join(process.cwd(), 'scripts/hil/test-sheet.py'))}); m = u.module_from_spec(s); s.loader.exec_module(m); print(m.gateway_round())`;
-    const say = () => spawnSync('python3', ['-c', code], { cwd: dir, encoding: 'utf8' }).stdout.trim();
+    const say = () => sheet('--next').trim();
     assert.match(say(), /0 of 2 files have a result, next: `s0-first`/);
     writeFileSync(join(dir, 'AUDIT/hil-run/1230-1-gw-f_s0_first.json'), '{}');
     assert.match(say(), /1 of 2 files have a result, next: `s2-second-one`/);
     writeFileSync(join(dir, 'AUDIT/hil-run/1230-2-gw-f_s2_second_one.json'), '{}');
     assert.equal(say(), '');
   });
+});
+
+test('the spreadsheet the user reads matches the rows, cases and results of now', (t) => {
+  const mine = 'AUDIT/TEST-SHEET.xlsx';
+  if (!existsSync('AUDIT')) return t.skip('AUDIT/ is not in the repository');
+  assert.ok(existsSync(mine), 'run npm run sheet');
+  inCopy((dir, sheet) => {
+    for (const f of ['tests/hil/proof.json', 'tests/hil/unwritten.json']) if (existsSync(f)) cpSync(f, join(dir, f));
+    sheet();
+    // Every tab but the Overview, which holds the time; its numbers are formulas over the others.
+    const read = `import sys,zipfile
+a,b=(zipfile.ZipFile(f) for f in sys.argv[1:])
+print(','.join(n for n in b.namelist() if n!='xl/worksheets/sheet1.xml' and (n not in a.namelist() or a.read(n)!=b.read(n))))`;
+    const r = spawnSync('python3', ['-I', '-c', read, resolve(mine), join(dir, mine)], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout.trim(), '', 'the spreadsheet is old: run npm run sheet');
+  });
+});
+
+test('both agents have the rule to keep the spreadsheet of the user up to date', () => {
+  for (const f of ['CLAUDE.md', 'GEMINI.md', 'AUDIT/GEMINI-HANDOVER.md']) {
+    const said = readFileSync(f, 'utf8');
+    assert.ok(said.includes('AUDIT/TEST-SHEET.xlsx') && said.includes('npm run sheet'), f);
+  }
+});
+
+test('both agents know the two commands of the user, "Take over" and "Hand over"', () => {
+  for (const f of ['CLAUDE.md', 'GEMINI.md', 'AUDIT/GEMINI-HANDOVER.md'])
+    for (const command of ['"Take over"', '"Hand over"'])
+      assert.ok(readFileSync(f, 'utf8').includes(command), `${f}: ${command}`);
 });
 
 type Proof = [row: string, what: string, role: string];
@@ -232,4 +292,43 @@ test('cases belong to a row of the sheet and are named once', () => {
   }
   for (const { line, id } of rows)
     if (field(line, 'status') === 'pass') assert.ok(cases[id], `${id}: passed without written cases`);
+});
+
+test('the sheet writes down the version that is on the routers, not the one of package.json', () => {
+  inCopy((dir, sheet) => {
+    mkdirSync(join(dir, 'AUDIT/hil-run'), { recursive: true });
+    writeFileSync(join(dir, 'AUDIT/hil-run/flux-version'), '9.8.7\n');
+    writeFileSync(join(dir, 'tests/hil/cases.json'), JSON.stringify({ W1: ['a'] }));
+    const suites = [{ specs: [run('W1 x', 'expected', [['W1', 'a', GW]])] }];
+    writeFileSync(
+      join(dir, 'tests/hil/.results/last.json'),
+      JSON.stringify({ stats: { startTime: '2027-01-02T10:00:00Z' }, suites })
+    );
+    sheet('--record');
+    assert.match(readFileSync(join(dir, MATRIX), 'utf8'), /\{ id: W1,.*status: pass, tested: 2027-01-02, on: 9\.8\.7/);
+  });
+});
+
+test('a failure whose test was renamed is dropped, one whose test still exists stays', () => {
+  inCopy((dir, sheet) => {
+    writeFileSync(join(dir, 'tests/hil/cases.json'), JSON.stringify({ W1: ['a'], W2: ['a'] }));
+    const failed = (id: string, what: string) => ({
+      [id]: { day: '2027-01-02', failed: [`desktop: ${id}-ADP ${what}`], proven: {} }
+    });
+    writeFileSync(
+      join(dir, 'tests/hil/proof.json'),
+      JSON.stringify({ ...failed('W1', 'old title'), ...failed('W2', 'same title') })
+    );
+    writeFileSync(
+      join(dir, 'list.json'),
+      JSON.stringify({ suites: [{ specs: [run('W1 new title', 'expected'), run('W2 same title', 'expected')] }] })
+    );
+    sheet('--renamed', 'list.json');
+    const proof = JSON.parse(readFileSync(join(dir, 'tests/hil/proof.json'), 'utf8')) as Record<
+      string,
+      { failed: string[] }
+    >;
+    assert.deepEqual([proof.W1!.failed.length, proof.W2!.failed.length], [0, 1]);
+    assert.match(readFileSync(join(dir, MATRIX), 'utf8'), /\{ id: W1,.*status: partial/, 'nothing proven: no pass');
+  });
 });

@@ -141,9 +141,9 @@ test('@mutate @n3b N3b WAN DNS presets Quad9 / Google / AdGuard on the Wi-Fi upl
     expect(resolv(), `${label}: resolv.conf.auto`).toMatch(
       new RegExp(`nameserver ${servers[0].replace(/\./g, '\\.')}`)
     );
-    expect(sh(GW, 'nslookup openwrt.org 127.0.0.1 2>&1'), `${label}: router resolves`).toMatch(
-      /Address:?\s+\d+\.\d+\.\d+\.\d+/
-    );
+    // dnsmasq reads its new servers a moment after netifd has them.
+    const asked = () => trySh(GW, 'nslookup openwrt.org 127.0.0.1 2>&1') ?? '';
+    expect(await waitFor(() => /Address:?\s+\d+\.\d+\.\d+\.\d+/.test(asked()), 30_000), `${label}: router resolves`).toBe(true);
     if (label.startsWith('Quad9')) proof('N3b', 'Quad9: exactly its two servers are in use, names resolve');
     else if (label.startsWith('Google')) proof('N3b', 'Google: exactly its two servers are in use, names resolve');
     else proof('N3b', 'AdGuard: exactly its two servers are in use, names resolve');

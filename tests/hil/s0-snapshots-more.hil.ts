@@ -441,7 +441,8 @@ test('@mutate @snapmore FIRM-05 schedule, drive and access points', async ({ pag
       const name = uciGet(AP, 'system.@system[0].hostname');
       await exchange.click();
       const line2 = sec.locator('.peer-rows li').filter({ hasText: name });
-      await expect(line2).toContainText('Not signed in', { timeout: 60_000 });
+      await expect(sec.locator('.ap-note')).toContainText(`Not signed in to ${name}.`, { timeout: 60_000 });
+      await expect(line2, 'only the note names it').toHaveCount(0);
       expect(peers(), 'nothing was sent').toBe(peers0);
       await sec
         .getByRole('button', { name: /Sign in/ })

@@ -101,9 +101,24 @@ is "not part of the Wi-Fi profile" "$r1" "$r2"
 echo "--- link type and leaving"
 is "the LAN bridge is still found" "$(x 'sed -n "/^_lan_dev()/,/^}/p" /usr/libexec/rpcd/flux.mesh | grep -c "A-Za-z0-9._@-"')" 1
 seed; before=$(links)
+signal() { x '/usr/libexec/rpcd/flux.mesh call identity </dev/null | jsonfilter -e @.signal'; }
 is "cable by default" "$(x '/usr/libexec/rpcd/flux.mesh call identity </dev/null | jsonfilter -e @.backhaul')" wired
 x 'echo wireless > /tmp/flux-backhaul.way'
 is "reports the wireless link" "$(x '/usr/libexec/rpcd/flux.mesh call identity </dev/null | jsonfilter -e @.backhaul')" wireless
+is "no signal while nobody knows it" "$(signal)" ""
+x 'cat > /tmp/fake-bh.uc <<EOF
+import * as uloop from "uloop";
+import { connect } from "ubus";
+uloop.init();
+let c = connect();
+c.publish("flux.backhaul", { status: { call: (req) => req.reply({ link: { signal: -58 } }) } });
+uloop.run();
+EOF
+(ucode /tmp/fake-bh.uc >/tmp/fake-bh.log 2>&1 & echo $! > /tmp/fake-bh.pid); sleep 1'
+is "with the signal of the link" "$(signal)" -58
+x 'echo wired > /tmp/flux-backhaul.way'
+is "no signal over the cable" "$(signal)" ""
+x 'echo wireless > /tmp/flux-backhaul.way; kill $(cat /tmp/fake-bh.pid)'
 has "leaving over the link is refused" "$(mesh leave '{"restore_snapshot":0}')" 'network cable first'
 has "restoring over the link is refused" "$(mesh restore_snapshot '{}')" 'network cable first'
 has "monitored + restore over the link is refused" "$(mesh set_mode '{"mode":"monitor","restore_snapshot":1}')" 'network cable first'

@@ -83,8 +83,10 @@
     exitCode = null;
     try {
       const cmdMap: Record<Tool, { cmds: string[]; params: string[] }> = {
-        ping: { cmds: ['/bin/ping', '/usr/bin/ping', 'ping'], params: ['-c', '4', '-w', '6', t] },
-        traceroute: { cmds: ['/usr/bin/traceroute', '/bin/traceroute', 'traceroute'], params: ['-m', '15', '-w', '2', t] },
+        // -W 2: without it BusyBox waits 10 s more for an answer after the last packet, whatever -w says (DIAG-02).
+        ping: { cmds: ['/bin/ping', '/usr/bin/ping', 'ping'], params: ['-c', '4', '-W', '2', '-w', '6', t] },
+        // -q 1 -w 1 keeps worst-case runtime to ~15 s (under rpcd's timeout), avoiding orphan processes on unreachable hosts (DIAG-02).
+        traceroute: { cmds: ['/usr/bin/traceroute', '/bin/traceroute', 'traceroute'], params: ['-m', '15', '-q', '1', '-w', '1', t] },
         nslookup: { cmds: ['/usr/bin/nslookup', '/bin/nslookup', 'nslookup'], params: [t] }
       };
       const spec = cmdMap[tool];
@@ -92,7 +94,7 @@
       let lastErr: unknown = null;
       for (const cmd of spec.cmds) {
         try {
-          // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","file","exec",{"command":"/bin/ping","params":["-c","4","-w","6","openwrt.org"]}]}'
+          // VERIFY: curl -s http://ROUTER/ubus -d '{"jsonrpc":"2.0","id":1,"method":"call","params":["SESSION","file","exec",{"command":"/bin/ping","params":["-c","4","-W","2","-w","6","openwrt.org"]}]}'
           r = await execFile(cmd, spec.params, { timeoutMs: TIMEOUT_MS.diagnostics, retries: 0 });
           break;
         } catch (err) {

@@ -185,6 +185,7 @@ function fakeDeps(over: Partial<Record<keyof typeof wizardDeps, unknown>> = {}) 
   const deps = {
     ensureNoOtherStagedChanges: async () => void steps.push('ensure'),
     discardSegmentStagedChanges: async () => void steps.push('discard'),
+    dumpWithUplink: async () => void steps.push('uplink'),
     loadSegmentsSnapshot: async (slug?: string) => {
       steps.push(`load:${slug ?? ''}`);
       return snapshot();
@@ -217,40 +218,42 @@ test('the test form is valid on the fixture', () => {
 test('apply: checks for other staged edits, re-reads, stages, applies with a 60 s rollback, then refreshes', async () => {
   const f = fakeDeps();
   let saved = 0;
+  let settled = 0;
   const ok = await applySegmentWizard(
-    { form: validForm(), editing: null, stagedPreview: false, radios, onSaved: () => saved++ },
+    { form: validForm(), editing: null, stagedPreview: false, radios, onSaved: () => saved++, onSettled: () => settled++ },
     f.deps
   );
   assert.equal(ok, true);
   assert.equal(f.steps[0], 'ensure');
-  assert.equal(f.steps[1], 'load:');
-  assert.match(f.steps[2] ?? '', /^stage:\d+$/);
-  assert.equal(f.steps[3], 'apply');
-  assert.equal(f.steps.length, 4, 'nothing discarded');
+  assert.deepEqual(f.steps.slice(1, 3), ['uplink', 'load:']);
+  assert.match(f.steps[3] ?? '', /^stage:\d+$/);
+  assert.equal(f.steps[4], 'apply');
+  assert.equal(f.steps.length, 5, 'nothing discarded');
   assert.equal(f.rollback()?.sec, SEGMENT_ROLLBACK_SEC);
   assert.equal(SEGMENT_ROLLBACK_SEC, 60);
   assert.equal(f.rollback()?.label, 'Create Cameras segment');
   assert.equal(saved, 1);
   f.rollback()?.opts.onRevert?.();
-  assert.equal(saved, 2, 'list re-read after an automatic rollback (C-45)');
+  assert.equal(settled, 1, 'list re-read after an automatic rollback (C-45)');
   assert.ok(f.toasts.some((t) => t.startsWith('warn:Cameras changes reverted')));
   f.rollback()?.opts.onKeep?.();
-  assert.equal(saved, 3);
+  assert.equal(settled, 2);
+  assert.equal(saved, 1, 'neither closes a window that was opened for the next segment meanwhile');
 
   const edit = fakeDeps();
   const form = validForm();
-  await applySegmentWizard({ form, editing: form, stagedPreview: false, radios, onSaved: () => {} }, edit.deps);
-  assert.equal(edit.steps[1], 'load:cameras', 'fresh read for the edited segment');
+  await applySegmentWizard({ form, editing: form, stagedPreview: false, radios, onSaved: () => {}, onSettled: () => {} }, edit.deps);
+  assert.equal(edit.steps[2], 'load:cameras', 'fresh read for the edited segment');
   assert.equal(edit.rollback()?.label, 'Update Cameras segment');
 });
 
 test('apply after Technical Details: our own stage is replaced, not checked as foreign', async () => {
   const f = fakeDeps();
   await applySegmentWizard(
-    { form: validForm(), editing: null, stagedPreview: true, radios, onSaved: () => {} },
+    { form: validForm(), editing: null, stagedPreview: true, radios, onSaved: () => {}, onSettled: () => {} },
     f.deps
   );
-  assert.deepEqual(f.steps.slice(0, 2), ['discard', 'load:']);
+  assert.deepEqual(f.steps.slice(0, 3), ['discard', 'uplink', 'load:']);
   assert.ok(!f.steps.includes('ensure'));
 });
 
@@ -261,7 +264,7 @@ test('apply failures: a partial batch is always discarded; nothing of anyone els
   const stageFail = fakeDeps({ stageUciOps: boom });
   let saved = 0;
   const r = await applySegmentWizard(
-    { form: validForm(), editing: null, stagedPreview: false, radios, onSaved: () => saved++ },
+    { form: validForm(), editing: null, stagedPreview: false, radios, onSaved: () => saved++, onSettled: () => saved++ },
     stageFail.deps
   );
   assert.equal(r, false);
@@ -271,7 +274,7 @@ test('apply failures: a partial batch is always discarded; nothing of anyone els
 
   const applyFail = fakeDeps({ applyWithRollback: boom });
   await applySegmentWizard(
-    { form: validForm(), editing: null, stagedPreview: false, radios, onSaved: () => {} },
+    { form: validForm(), editing: null, stagedPreview: false, radios, onSaved: () => {}, onSettled: () => {} },
     applyFail.deps
   );
   assert.equal(applyFail.steps.at(-1), 'discard');
@@ -280,7 +283,7 @@ test('apply failures: a partial batch is always discarded; nothing of anyone els
     ensureNoOtherStagedChanges: async () => Promise.reject(new Error('LuCI has unsaved changes'))
   });
   await applySegmentWizard(
-    { form: validForm(), editing: null, stagedPreview: false, radios, onSaved: () => {} },
+    { form: validForm(), editing: null, stagedPreview: false, radios, onSaved: () => {}, onSettled: () => {} },
     foreign.deps
   );
   assert.deepEqual(foreign.steps, [], 'never discards changes it did not stage (C-44)');
@@ -289,7 +292,7 @@ test('apply failures: a partial batch is always discarded; nothing of anyone els
   // The router changed since the wizard opened: the fresh read wins and nothing is staged.
   const taken = { ...validForm(), gatewayIp: '192.168.1.1' };
   const stale = fakeDeps();
-  await applySegmentWizard({ form: taken, editing: null, stagedPreview: false, radios, onSaved: () => {} }, stale.deps);
+  await applySegmentWizard({ form: taken, editing: null, stagedPreview: false, radios, onSaved: () => {}, onSettled: () => {} }, stale.deps);
   assert.ok(!stale.steps.some((s) => s.startsWith('stage') || s === 'apply'));
   assert.ok(!stale.steps.includes('discard'), 'nothing staged, nothing to discard');
   assert.ok(stale.toasts.some((t) => t.startsWith('error:')));

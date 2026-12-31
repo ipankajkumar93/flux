@@ -13,15 +13,16 @@ const main = (page: Page) => page.locator('.main');
 const card = (page: Page) => main(page).locator('.mx-health');
 const raw = (ip: string) => sh(ip, 'cat /etc/config/wireless; echo .').slice(0, -1);
 const OLD = "\toption ft_psk_generate_local '1'";
+/** Fix all also takes away the roaming code that every name once shared, when a router still has it. */
 const withoutOld = (t: string) =>
   t
     .split('\n')
-    .filter((l) => l !== OLD)
+    .filter((l) => l !== OLD && !/mobility_domain '4f57'/i.test(l))
     .join('\n');
 const hostapdFt = (ip: string) =>
   sh(
     ip,
-    "cat /var/run/hostapd-phy*.conf | grep -cE '^ft_psk_generate_local=0$'; cat /var/run/hostapd-phy*.conf | grep -cE '^r0kh=ff:ff:ff:ff:ff:ff \\*'"
+    "cat /var/run/hostapd-phy*.conf | grep -cE '^ft_psk_generate_local=0$'; cat /var/run/hostapd-phy*.conf | grep -cE '^r0kh=ff:ff:ff:ff:ff:ff \\*'; true"
   )
     .split('\n')
     .map(Number);
@@ -45,13 +46,13 @@ test('@mutate @ftkey RH2 old ft_psk_generate_local 1 found by Roaming health, Fi
     for (const ip of [GW, AP]) {
       if (raw(ip) === start[ip]) continue;
       console.log(`RH2 putting wireless back on ${ip}`);
-      shIn(ip, 'cat > /etc/config/wireless; wifi reload', start[ip]!);
+      shIn(ip, 'cat > /etc/config/wireless; wifi reload; ucode /usr/libexec/flux/ap-revive.uc watch', start[ip]!);
     }
   };
   for (const ip of [GW, AP])
     sh(
       ip,
-      `${['radio0', 'radio1'].map((r) => `uci set ${mainWifi(ip, r)}.ft_psk_generate_local=1`).join(' && ')} && uci commit wireless && wifi reload`
+      `${['radio0', 'radio1'].map((r) => `uci set ${mainWifi(ip, r)}.ft_psk_generate_local=1`).join(' && ')} && uci commit wireless && wifi reload; ucode /usr/libexec/flux/ap-revive.uc watch; true`
     );
   const local = (ip: string) =>
     Number(sh(ip, "cat /var/run/hostapd-phy*.conf | grep -c '^ft_psk_generate_local=1$'; true"));
@@ -90,7 +91,7 @@ test('@mutate @ftkey RH2 old ft_psk_generate_local 1 found by Roaming health, Fi
     }
     console.log(`RH2 fix: ${[...seen].join(' | ')}`);
     expect([...seen].some((t) => /^Roaming fixed/.test(t))).toBe(true);
-    expect(await waitFor(() => raw(GW) === withoutOld(r1), 60_000), 'R1: only the old lines removed').toBe(true);
+    expect(await waitFor(() => !raw(GW).includes(OLD) && withoutOld(raw(GW)) === withoutOld(r1), 60_000), 'R1: only the old lines removed').toBe(true);
     proofBoth('RH2', 'Fix all removes only that option on the Gateway');
     expect(
       await waitFor(
@@ -112,7 +113,8 @@ test('@mutate @ftkey RH2 old ft_psk_generate_local 1 found by Roaming health, Fi
       await expect(row).toContainText('Out of sync', { timeout: 60_000 });
       await row.getByRole('button', { name: 'Sync now' }).click();
       expect(await useGatewayPassword(page), 'sign-in form shown').toBe(true);
-      await main(page).getByRole('button', { name: 'Sync Wi-Fi' }).click({ timeout: 30_000 });
+      // The sign-in goes on with the sync by itself; the button is only there when it did not.
+      await clickIfShown(main(page).getByRole('button', { name: 'Sync Wi-Fi' }), 8000);
       await clickIfShown(
         page
           .getByRole('dialog')
@@ -124,8 +126,8 @@ test('@mutate @ftkey RH2 old ft_psk_generate_local 1 found by Roaming health, Fi
         true
       );
       const now2 = raw(AP);
-      if (now2 !== withoutOld(r2)) console.log(`RH2 R2 wireless differs beyond the removed lines:\n${now2}`);
-      expect(now2, 'R2: only the old lines removed').toBe(withoutOld(r2));
+      if (withoutOld(now2) !== withoutOld(r2)) console.log(`RH2 R2 wireless differs beyond the removed lines:\n${now2}`);
+      expect(withoutOld(now2), 'R2: only the old lines removed').toBe(withoutOld(r2));
       proofBoth('RH2', 'the sync removes it on the access point');
       expect(
         await waitFor(
@@ -150,7 +152,7 @@ test('@mutate @ftkey RH2 old ft_psk_generate_local 1 found by Roaming health, Fi
     }
     expect(good, 'Mesh card: All good').toBe(true);
     proofBoth('RH2', 'both routers share their roaming keys, All good');
-    for (const ip of [GW, AP]) expect(raw(ip) === start[ip], `${ip}: as before the old option`).toBe(true);
+    for (const ip of [GW, AP]) expect(withoutOld(raw(ip)) === withoutOld(start[ip]!), `${ip}: as before the old option`).toBe(true);
     console.log(`RH2 done: R1 hostapd ft0/r0kh ${hostapdFt(GW).join('/')}, R2 ${hostapdFt(AP).join('/')}`);
   } finally {
     putBack();

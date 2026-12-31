@@ -7,6 +7,7 @@ import {
   OTHER,
   SITE,
   SITE_PORT,
+  laptopWay,
   WIDE,
   connect6,
   inside,
@@ -72,6 +73,7 @@ async function provider(i: Isp6): Promise<string> {
   sh(GW, `ip addr show dev ${LINE} | grep -q ${PUBLIC_NET.from} || ip addr add ${PUBLIC_NET.from}/24 dev ${LINE}`);
   const own = () => myAddresses().find((a) => !a.old && inside(i, a.address))?.address ?? '';
   expect(await waitFor(() => own() !== '', 90_000), 'this computer has an address from it').toBe(true);
+  await laptopWay(own());
   return own();
 }
 /** Megabits a second over `sec` seconds, from the given address of this computer. */
@@ -98,7 +100,7 @@ const speed = (url: string, from: string, sec = 12) =>
       done(time > 0 ? (size * 8) / time / 1e6 : 0);
     });
   });
-const V6 = `http://[${SITE}]:${SITE_PORT}/big`;
+const V6 = () => `http://[${SITE}]:${SITE_PORT}/big`;
 const V4 = `http://${PUBLIC_NET.ip}:${PORT4}/big`;
 const near = (mbps: number, what: string) => {
   console.log(`BW6 ${what}: ${mbps.toFixed(1)} Mbit/s`);
@@ -111,10 +113,15 @@ test('@mutate @bw6 BW6 One limit for IPv4 and IPv6', async ({ page }) => {
   const me = onLan();
   laptopBehindGateway(true);
   const first = await provider(WIDE);
-  const [free6, free4] = [await speed(V6, first, 8), await speed(V4, me.name, 8)];
+  const [free6, free4] = [await speed(V6(), first, 8), await speed(V4, me.name, 8)];
   console.log(`BW6 without a limit: IPv6 ${free6.toFixed(0)}, IPv4 ${free4.toFixed(0)} Mbit/s`);
   expect(Math.min(free6, free4), 'control: both are fast without a limit').toBeGreaterThan(LIMIT * 4);
 
+  // A download limit is only offered for a device with a static address.
+  sh(
+    GW,
+    `uci show dhcp | grep -qi "'${me.mac}'" || uci batch <<'X'\nset dhcp.hil_bw6=host\nset dhcp.hil_bw6.mac='${me.mac}'\nset dhcp.hil_bw6.ip='${me.address}'\ncommit dhcp\nX\n/etc/init.d/dnsmasq reload; sleep 2`
+  );
   await signIn(page, DUT);
   await openRoute(page, 'parental-controls');
   const row = main(page)
@@ -125,22 +132,21 @@ test('@mutate @bw6 BW6 One limit for IPv4 and IPv6', async ({ page }) => {
   await box.check({ force: true });
   await main(page).locator('#pc-bw-down').fill(String(LIMIT));
   await main(page).locator('.pc-bw').getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.locator('.toast').filter({ hasText: 'Bandwidth limit saved' }).first()).toBeVisible({
-    timeout: 150_000
-  });
+  await expect(page.locator('.toast').first(), 'the page answers').toBeVisible({ timeout: 150_000 });
+  await expect(page.locator('.toast').first()).toContainText('Bandwidth limit saved');
   expect(uciChanges(GW)).toBe('');
 
-  near(await speed(V6, first), 'IPv6 alone');
+  near(await speed(V6(), first), 'IPv6 alone');
   proof('BW6', 'an IPv6 download stays near the limit');
   near(await speed(V4, me.name), 'IPv4 alone');
-  const [a, b] = await Promise.all([speed(V6, first), speed(V4, me.name)]);
+  const [a, b] = await Promise.all([speed(V6(), first), speed(V4, me.name)]);
   near(a + b, `both at once (${a.toFixed(1)} + ${b.toFixed(1)})`);
   proof('BW6', 'one limit for IPv4 and IPv6 together');
 
   // The provider changes the prefix: an address nobody has seen before, while the limit is on.
   const second = await provider(OTHER);
   expect(second).not.toBe(first);
-  near(await speed(V6, second), 'IPv6 from the new address');
+  near(await speed(V6(), second), 'IPv6 from the new address');
   expect(sh(GW, 'nft list table inet flux'), 'the new address was noted').toContain(second);
   proof('BW6', 'a new IPv6 address of the device is limited too');
   expect(await speed(V4, me.name, 6), 'control: the server is still there').toBeGreaterThan(1);

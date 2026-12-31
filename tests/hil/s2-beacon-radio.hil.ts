@@ -63,7 +63,10 @@ function radioChanges(start: Map<string, string>): string[] {
 function join(): void {
   const sec = mainWifi(AP, 'radio0');
   const ssid = uciGet(AP, `${sec}.ssid`);
-  const got = probeWifi(GW, 'phy0', ssid, uciGet(AP, `${sec}.key`), 'psk', true, apBssidOf(AP, ssid, 'phy0'));
+  // Right after the radio starts a first try can go wrong; every device tries again by itself.
+  let got = probeWifi(GW, 'phy0', ssid, uciGet(AP, `${sec}.key`), 'psk', true, apBssidOf(AP, ssid, 'phy0'));
+  for (let i = 0; i < 2 && !(got.joined && got.lease !== ''); i++)
+    got = probeWifi(GW, 'phy0', ssid, uciGet(AP, `${sec}.key`), 'psk', true, apBssidOf(AP, ssid, 'phy0'));
   expect(got.joined && got.lease !== '', `a device joins R2 and gets an address\n${got.detail}`).toBe(true);
 }
 

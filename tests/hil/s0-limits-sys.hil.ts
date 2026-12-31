@@ -6,6 +6,7 @@ import { DUT, expectColumn, ON_AP } from './lib/dut';
 import { backTo, dnsmasqUp, expectRefused } from './lib/refused';
 import { changedConfigs, configSnapshot, sh, shIn, uciChanges, waitFor } from './lib/router';
 import { clickIfShown, confirmPending, keepChanges, openRoute, pickTab, signIn } from './lib/ui';
+import { chooseSchedule, scheduleList } from './lib/taskPage';
 
 test.skip(ON_AP, 'Gateway rows');
 test.beforeAll(() => expectColumn());
@@ -118,20 +119,15 @@ test('@mutate @limitssys SVC-02 Scheduled tasks: only lines cron can run', async
     .or(main(page).getByRole('tab', { name: /^Scheduled Tasks/ }))
     .first()
     .click();
-  const when = main(page).getByRole('textbox', { name: 'Schedule (cron syntax)' });
   const cmd = main(page).getByRole('textbox', { name: 'Command' });
-  await expect(when).toBeVisible({ timeout: 30_000 });
+  await expect(scheduleList(page, 'How often')).toBeVisible({ timeout: 30_000 });
   const taken: string[] = [];
   for (const [w, c] of [
-    ['99 4 * * *', 'true'],
-    ['* * *', 'true'],
-    ['a b c d e', 'true'],
-    ['0 25 * * *', 'true'],
     ['0 4 * * *', ''],
     ['0 4 * * *', '# nothing']
   ] as const) {
     await expect(page.locator('.toast')).toHaveCount(0, { timeout: 20_000 });
-    await when.fill(w);
+    await chooseSchedule(page, w);
     await cmd.fill(c);
     await main(page).getByRole('button', { name: 'Add task' }).click();
     await page.waitForTimeout(2000);

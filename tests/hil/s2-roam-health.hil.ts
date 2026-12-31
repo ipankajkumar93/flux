@@ -119,7 +119,7 @@ test('@mutate @rhealth RH1 Roaming health: healthy, broken k/v + usteer network 
         if (raw(ip, f) === s[f]) continue;
         console.log(`RH1 restoring ${f} on ${ip}`);
         shIn(ip, `cat > /etc/config/${f}`, s[f]);
-        if (f === 'wireless') sh(ip, 'wifi reload; true', 90_000);
+        if (f === 'wireless') sh(ip, 'wifi reload; ucode /usr/libexec/flux/ap-revive.uc watch; true', 120_000);
         if (f === 'usteer') sh(ip, '/etc/init.d/usteer restart; true');
       }
     }

@@ -16,12 +16,14 @@ import {
   type FwRule,
   type FwZone
 } from './firewall';
-import { zoneLockout } from './firewallLockout';
+import { orderLockout, ruleLockout, zoneLockout } from './firewallLockout';
 import { movedRuleIds, type RuleDraft } from './firewallView';
 import { failText, toast } from './toast';
 
 export const firewallDeps = {
   zoneLockout,
+  ruleLockout,
+  orderLockout,
   saveZone,
   saveDefaults,
   addForwarding,
@@ -89,6 +91,8 @@ export const saveRuleDraftRun = (
   deps: FirewallDeps = firewallDeps
 ) =>
   attempt('Could not save the rule', deps, async () => {
+    const locked = await deps.ruleLockout(draft, editId);
+    if (locked) throw new Error(locked);
     const label = draft.name.trim() || 'Traffic rule';
     if (editId) await deps.saveRule({ ...draft, id: editId });
     else await deps.addRule(draft);
@@ -100,6 +104,8 @@ export const saveRuleDraftRun = (
 export const toggleRuleRun = (r: FwRule, reload: Reload, deps: FirewallDeps = firewallDeps) =>
   attempt('Could not update rule', deps, async () => {
     const next = { ...r, enabled: !r.enabled };
+    const locked = await deps.ruleLockout(next, r.id);
+    if (locked) throw new Error(locked);
     const warns = assessFirewallRuleRisk(next);
     await deps.saveRule(next);
     await reload();
@@ -112,6 +118,8 @@ export const toggleRuleRun = (r: FwRule, reload: Reload, deps: FirewallDeps = fi
 
 export const removeRuleRun = (r: FwRule, afterWrite: () => void, reload: Reload, deps: FirewallDeps = firewallDeps) =>
   attempt('Could not remove rule', deps, async () => {
+    const locked = await deps.ruleLockout(null, r.id);
+    if (locked) throw new Error(locked);
     await deps.deleteRule(r.id);
     afterWrite();
     await reload();
@@ -128,6 +136,8 @@ export async function moveRuleRun(
   const ids = movedRuleIds(rules, idx, dir);
   if (!ids) return false;
   return attempt('Could not reorder rules', deps, async () => {
+    const locked = await deps.orderLockout(ids);
+    if (locked) throw new Error(locked);
     await deps.reorderRules(ids);
     await reload();
     deps.startRollbackConfirm('Traffic rule order', { onKeep: reload, onRevert: reload });

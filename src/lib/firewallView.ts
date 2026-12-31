@@ -45,27 +45,24 @@ export const draftFromRule = (r: FwRule): RuleDraft => ({
 });
 
 /** Why the draft cannot be saved, or '' when it can. */
-export function ruleDraftProblem(d: RuleDraft): string {
-  if (!d.name.trim()) return 'Give the rule a name';
-  const ports = (v: string) =>
+export function ruleDraftProblem(d: RuleDraft, otherNames: string[] = []): string {
+  const name = d.name.trim();
+  if (!name) return 'Give the rule a name';
+  if (otherNames.some((n) => n.trim() === name))
+    return tr('firewallView.nameTaken', 'There is already a rule called "{name}". Choose another name.', { name });
+  const parts = (v: string) =>
     v
       .trim()
       .split(/[\s,;]+/)
       .filter(Boolean);
-  if ([...ports(d.destPort), ...ports(d.srcPort)].some((p) => !isPortOrRange(p))) {
+  if ([...parts(d.destPort), ...parts(d.srcPort)].some((p) => !isPortOrRange(p))) {
     return 'Ports are numbers 1–65535 or a range like 5000-5010';
   }
   const srcIpOk = (v: string) => isIpv4(v) || isCidr4(v) || isIpv6(v) || isCidr6(v);
-  if (
-    d.srcIp &&
-    !d.srcIp
-      .split(/[\s,]+/)
-      .filter(Boolean)
-      .every(srcIpOk)
-  ) {
+  if (!parts(d.srcIp).every(srcIpOk)) {
     return 'Source address must be an IP address or network such as 192.168.1.0/24';
   }
-  if (d.srcMac && !isMac(d.srcMac)) return 'MAC address looks like AA:BB:CC:DD:EE:FF';
+  if (!parts(d.srcMac).every(isMac)) return 'MAC address looks like AA:BB:CC:DD:EE:FF';
   return '';
 }
 
@@ -86,6 +83,42 @@ export const ruleSourceText = (r: Pick<FwRule, 'srcMac' | 'srcIp' | 'srcPort'>):
   r.srcMac || r.srcIp || r.srcPort
     ? `from ${[r.srcMac, r.srcIp, r.srcPort && ':' + r.srcPort].filter(Boolean).join(' ')}`
     : '';
+
+const list = (v: string) => v.toLowerCase().split(/[\s,;]+/).filter(Boolean);
+const span = (p: string): [number, number] => {
+  const [a = 0, b = a] = p.split(/[-:]/).map(Number);
+  return [a, b];
+};
+/** Empty = no condition. Every wanted value has to be one of the earlier rule's; ports may lie inside a range. */
+const within = (earlier: string, later: string): boolean =>
+  !list(earlier).length || (list(later).length > 0 && list(later).every((x) => list(earlier).includes(x)));
+const portsWithin = (earlier: string, later: string): boolean =>
+  !list(earlier).length ||
+  (list(later).length > 0 &&
+    list(later).every((p) => {
+      const [a, b] = span(p);
+      return list(earlier).some((e) => span(e)[0] <= a && b <= span(e)[1]);
+    }));
+
+/** The rule above that already decides all traffic of this one, so that it has no effect; undefined when there is none. */
+export function decidedBy(rules: FwRule[], idx: number): FwRule | undefined {
+  const r = rules[idx];
+  if (!r?.enabled) return undefined;
+  const zone = (e: string, l: string) => e === l || (e === '*' && l !== '');
+  return rules.slice(0, idx).find(
+    (e) =>
+      e.enabled &&
+      !e.more?.length && // a condition Flux does not know: it may let traffic through to the later rule
+      POLICIES.includes(e.target) &&
+      zone(e.src, r.src) &&
+      zone(e.dest, r.dest) &&
+      (e.proto === 'all' || (r.proto !== 'all' && within(e.proto, r.proto))) &&
+      portsWithin(e.destPort, r.destPort) &&
+      portsWithin(e.srcPort, r.srcPort) &&
+      within(e.srcMac, r.srcMac) &&
+      within(e.srcIp, r.srcIp)
+  );
+}
 
 export const removeRuleMessage = (r: FwRule): string =>
   `Delete "${r.name || 'Unnamed'}"? Traffic it ${

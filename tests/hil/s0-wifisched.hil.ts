@@ -7,7 +7,9 @@ import { test, expect, type Page } from '@playwright/test';
 import { sh, trySh, uciGet, uciChanges, waitFor } from './lib/router';
 import { proof } from './lib/proof';
 import { signIn, openRoute, clickIfShown } from './lib/ui';
-import { DUT, ON_AP, rowId, expectColumn, gwHasAdoptedAp } from './lib/dut';
+import { COLUMN, DUT, ON_AP, PEER, rowId, expectColumn, gwHasAdoptedAp } from './lib/dut';
+import { chooseTime, clock } from './lib/clock';
+import { WIFISCHED_CRON_LINE } from '../../src/lib/wifiSchedule';
 
 test.beforeAll(expectColumn);
 
@@ -38,17 +40,26 @@ test.afterAll(() => {
   if (!ifUp()) sh(DUT, `ip link set ${IF} up; rm -f /tmp/flux-wifisched.state; true`);
 });
 
-test(`@mutate @w6 ${rowId('W6')} Wi-Fi Schedule: quiet hours now → runner takes the SSID down; removed → back up; byte-exact`, async ({
-  page
-}) => {
-  test.setTimeout(600_000);
-  // The router keeps UTC (no zone set in the lab); its local time is what the runner compares.
-  const tz = sh(DUT, 'date +%z').trim();
-  expect(tz, 'router clock in UTC (window math below)').toBe('+0000');
-  const now = new Date(Number(sh(DUT, 'date +%s')) * 1000);
-  const from = hhmm(new Date(now.getTime() - 60_000));
-  const to = hhmm(new Date(now.getTime() + 8 * 60_000));
-  await signIn(page, DUT);
+// An Adopted AP follows the Gateway: no schedules are made there. One from before the adoption still runs, so it stays
+// in sight and can be removed.
+const adopted = COLUMN === 'adopted';
+async function takeOver(page: Page, from: string, to: string): Promise<void> {
+  sh(
+    DUT,
+    `uci set flux.hil_old=wifisched; uci set flux.hil_old.ssid='${SSID}'; uci set flux.hil_old.enabled=1
+for d in mon tue wed thu fri sat sun; do uci add_list flux.hil_old.days=$d; done
+uci set flux.hil_old.off_from=${from}; uci set flux.hil_old.off_to=${to}; uci commit flux
+echo '${WIFISCHED_CRON_LINE}' >> /etc/crontabs/root; /etc/init.d/cron restart`
+  );
+  await openRoute(page, 'wi-fi-schedule');
+  await expect(main(page)).toContainText('Managed by Gateway', { timeout: 30_000 });
+  await expect(main(page).getByRole('link', { name: `Open the Gateway (${PEER})` })).toBeVisible();
+  await expect(main(page).locator('.ws-row')).toHaveCount(1);
+  for (const name of ['Add schedule', 'Edit']) await expect(main(page).getByRole('button', { name })).toHaveCount(0);
+  proof('W6-ADP', 'the page says that the Gateway sets the schedules, links to it and offers no new one');
+}
+
+async function makeSchedule(page: Page, from: string, to: string): Promise<void> {
   await openRoute(page, 'wi-fi-schedule');
   await main(page).getByRole('button', { name: 'Add schedule' }).click();
   const picker = main(page)
@@ -67,13 +78,28 @@ test(`@mutate @w6 ${rowId('W6')} Wi-Fi Schedule: quiet hours now → runner take
   if (!ON_AP && gwHasAdoptedAp())
     await main(page).getByRole('checkbox', { name: 'Also on adopted access points' }).uncheck({ force: true });
   await main(page).getByRole('button', { name: 'Every day' }).click();
-  await main(page).getByLabel('Off at').fill(from);
-  await main(page).getByLabel('Back on at').fill(to);
+  await chooseTime(clock(main(page), 'Off at'), from);
+  await chooseTime(clock(main(page), 'Back on at'), to);
   await main(page).getByRole('button', { name: 'Save', exact: true }).click();
   await clickIfShown(page.getByRole('dialog').getByRole('button', { name: 'Save schedule' }), 5000);
   await expect(page.locator('.toast').filter({ hasText: 'Wi-Fi schedule saved.' }).first()).toBeVisible({
     timeout: 60_000
   });
+}
+
+test(`@mutate @w6 ${rowId('W6')} Wi-Fi Schedule: quiet hours now → runner takes the SSID down; removed → back up; byte-exact`, async ({
+  page
+}) => {
+  test.setTimeout(600_000);
+  // The router keeps UTC (no zone set in the lab); its local time is what the runner compares.
+  const tz = sh(DUT, 'date +%z').trim();
+  expect(tz, 'router clock in UTC (window math below)').toBe('+0000');
+  const now = new Date(Number(sh(DUT, 'date +%s')) * 1000);
+  const from = hhmm(new Date(now.getTime() - 60_000));
+  const to = hhmm(new Date(now.getTime() + 8 * 60_000));
+  await signIn(page, DUT);
+  if (adopted) await takeOver(page, from, to);
+  else await makeSchedule(page, from, to);
   expect(uciChanges(DUT), 'nothing staged').toBe('');
 
   const sec = sh(DUT, 'uci show flux | grep "=wifisched$" | cut -d= -f1').trim();
@@ -83,7 +109,8 @@ test(`@mutate @w6 ${rowId('W6')} Wi-Fi Schedule: quiet hours now → runner take
 
   expect(await waitFor(() => !ifUp(), 150_000, 5000), `${IF} taken down by the runner`).toBe(true);
   expect(sh(DUT, 'cat /tmp/flux-wifisched.state'), 'runner state records it').toContain(IF);
-  proof(rowId('W6'), 'saved for the hours around now: the router takes the network down by itself');
+  if (adopted) proof('W6-ADP', 'an older schedule of its own is listed and still runs');
+  else proof(rowId('W6'), 'saved for the hours around now: the router takes the network down by itself');
   await page.reload();
   await expect(main(page).getByText('Off now').first()).toBeVisible({ timeout: 30_000 });
   proof(rowId('W6'), 'after a reload the row says Off now');

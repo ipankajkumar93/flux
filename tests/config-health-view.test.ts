@@ -2,11 +2,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { AuditFinding } from '../src/lib/audit';
+import { t } from '../src/lib/i18n';
 import {
   batchFixToast,
   fixAllPlan,
   fixFailuresFrom,
   fixPlanDanger,
+  hasCard,
   healthRoleLabel,
   scanSlots,
   selectAllSafe,
@@ -17,6 +19,16 @@ import {
 
 const f = (id: string, over: Partial<AuditFinding> = {}): AuditFinding =>
   ({ id, ruleId: id, title: `T ${id}`, routerName: 'gw', severity: 'warning', fixable: true, ...over }) as AuditFinding;
+
+test('a router that only waits for a sign-in has no card: the sign-in note names it', () => {
+  const ap = { role: 'adopt', authenticated: false, outOfSync: false } as const;
+  assert.equal(hasCard(ap, ''), false);
+  assert.equal(hasCard(ap, t('beacon.confirmNeeded')), false, 'not confirmed yet is the same request');
+  assert.equal(hasCard(ap, 'Sign in failed (password differs from Gateway)'), true, 'a real failure stays visible');
+  assert.equal(hasCard({ ...ap, outOfSync: true }, ''), true);
+  assert.equal(hasCard({ ...ap, authenticated: true }, ''), true);
+  assert.equal(hasCard({ ...ap, role: 'gateway' }, ''), true);
+});
 
 test('Fix All runs safe fixes plus passphrase fixes with a 12+ character key only', () => {
   const list = [f('a'), f('p', { allowPassphraseInput: true }), f('n', { fixable: false })];

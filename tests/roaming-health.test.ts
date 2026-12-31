@@ -9,7 +9,7 @@ import { applyAuditFixes, auditRouterSnapshot, readGatewayRoamingHealth, fixGate
 
 const ap = (o: Record<string, string> = {}) => ({
   '.type': 'wifi-iface', device: 'radio1', mode: 'ap', network: 'lan', ssid: 'Home', encryption: 'sae-mixed', key: 'Secret123!abc',
-  ieee80211r: '1', mobility_domain: '4f57', ft_over_ds: '0', ieee80211k: '1', ieee80211v: '1', bss_transition: '1', ...o
+  ieee80211r: '1', ft_over_ds: '0', ieee80211k: '1', ieee80211v: '1', bss_transition: '1', ...o
 });
 const healthy = (): RoamHealthInput => ({
   wireless: { radio1: { '.type': 'wifi-device', band: '5g' }, home: ap() },
@@ -30,6 +30,7 @@ test('each roaming requirement is checked on the main LAN APs with 802.11r on', 
     home: ap({ ieee80211k: '0' }),
     home2: ap({ ssid: 'Home2', bss_transition: '0', ieee80211k: '1' }),
     md: ap({ ssid: 'Md', mobility_domain: 'abcd' }),
+    md5: ap({ ssid: 'Md' }),
     rnd: ap({ ssid: 'Rnd', macaddr: 'random' }),
     // Not roaming between routers: 802.11r off, guest network, turned off, client mode.
     off: ap({ ssid: 'Off', ieee80211r: '0', ieee80211k: '0' }),
@@ -37,11 +38,9 @@ test('each roaming requirement is checked on the main LAN APs with 802.11r on', 
     dis: ap({ ssid: 'Dis', disabled: '1', macaddr: 'random' }),
     sta: ap({ mode: 'sta', ieee80211k: '0' })
   };
-  assert.deepEqual(ids(h), ['roam-kv-off:home', 'roam-kv-off:home2', 'roam-mobility-domain:md', 'roam-random-bssid:rnd']);
+  assert.deepEqual(ids(h), ['roam-kv-off:home', 'roam-kv-off:home2', 'roam-random-bssid:rnd', 'roam-mobility-domain:md']);
   const md = roamingHealthIssues(h).find((x) => x.ruleId === 'roam-mobility-domain')!;
-  assert.match(md.description, /group 4f57; this network uses abcd\./);
-  const none = roamingHealthIssues({ ...h, wireless: { x: ap({ mobility_domain: '' }) } });
-  assert.match(none[0].description, /this network has none set/, 'unset: said plainly, no placeholder');
+  assert.match(md.description, /differs between bands/);
   const basic = roamingHealthIssues({ ...h, wnm: false, wireless: { x: ap({ bss_transition: '0', ieee80211v: '0' }) } });
   assert.deepEqual(basic, [], 'wpad without 802.11v: 802.11k alone is complete (as flux.mesh set_roaming writes)');
   const basicK = roamingHealthIssues({ ...h, wnm: false, wireless: { x: ap({ ieee80211k: '0', bss_transition: '0' }) } });
@@ -140,14 +139,15 @@ test('Mesh page reader: nothing on an Adopted AP, nothing to check without Adopt
   } finally { r.restore(); }
 });
 
-test('fixes: 802.11k/v on, group 4f57, usteer on the LAN, usteer started; peer-missing is never "fixed"', async () => {
+test('fixes: 802.11k/v on, a roaming code per name, usteer on the LAN, usteer started; peer-missing is never "fixed"', async () => {
   const r = createMockRouter({
     uci: {
       network: { lan: { '.type': 'interface', ipaddr: '192.168.1.1' } },
       wireless: {
         radio1: { '.type': 'wifi-device', band: '5g' },
-        home: ap({ ieee80211k: '0', ieee80211v: '0', bss_transition: '0' }),
+        home: ap({ mobility_domain: '4f57', ieee80211k: '0', ieee80211v: '0', bss_transition: '0' }),
         md: ap({ ssid: 'Md', mobility_domain: '1234' }),
+        md5: ap({ ssid: 'Md' }),
         keys: ap({ ssid: 'Keys', ft_psk_generate_local: '1' })
       },
       usteer: { u: { '.type': 'usteer', network: 'wan' } }
@@ -167,7 +167,8 @@ test('fixes: 802.11k/v on, group 4f57, usteer on the LAN, usteer started; peer-m
     assert.equal(res.applied, 5);
     const w = r.uci.wireless as Record<string, Record<string, unknown>>;
     assert.deepEqual([w.home.ieee80211k, w.home.ieee80211v, w.home.bss_transition], ['1', '1', '1']);
-    assert.equal(w.md.mobility_domain, '4f57');
+    assert.equal(w.md.mobility_domain, undefined, 'OpenWrt makes it from the name');
+    assert.equal(w.home.mobility_domain, '4f57', 'the only network with it: left alone');
     assert.equal(w.keys.ft_psk_generate_local, undefined, 'removed: OpenWrt shares the keys (WPA3)');
     assert.equal(w.keys.ieee80211r, '1');
     assert.equal((r.uci.usteer.u as Record<string, unknown>).network, 'lan');
@@ -180,8 +181,8 @@ test('fixes: 802.11k/v on, group 4f57, usteer on the LAN, usteer started; peer-m
 
 test('U-FT-KEYHOLDER: Flux never writes ft_psk_generate_local; turning roaming on removes an old 1', async () => {
   const { fastRoamingOptions } = await import('../src/lib/wireless');
-  assert.deepEqual(fastRoamingOptions('sae-mixed'), { ieee80211r: '1', mobility_domain: '4f57', ft_over_ds: '0' });
-  assert.deepEqual(fastRoamingOptions('psk2'), { ieee80211r: '1', mobility_domain: '4f57', ft_over_ds: '0' });
+  assert.deepEqual(fastRoamingOptions('sae-mixed'), { ieee80211r: '1', ft_over_ds: '0' });
+  assert.deepEqual(fastRoamingOptions('psk2'), { ieee80211r: '1', ft_over_ds: '0' });
   const mesh = readFileSync('openwrt/files-mesh/usr/libexec/rpcd/flux.mesh', 'utf8');
   assert.doesNotMatch(mesh, /set wireless\.\$s\.ft_psk_generate_local|c\.set\("wireless", targetSec, "ft_psk_generate_local"/, 'set_roaming and the AP apply never write it');
   assert.match(mesh, /uci -q delete wireless\.\$s\.ft_psk_generate_local/, 'Seamless roaming on removes it');

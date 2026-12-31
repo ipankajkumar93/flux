@@ -38,6 +38,7 @@
   import { autoLabelFormRows } from '../lib/a11y';
   import { isPlainHttp } from '../lib/plainHttp';
   import { refreshMeshMembership } from '../lib/meshMembership';
+  import { startCatchUp } from '../lib/meshCatchUp';
   // Static: apMode is already in this chunk via pluginApi, so a lazy import() split nothing (U-BUILD-apmode-import).
   import { finalizeApServices, finalizeRouterServices, gwSvcFromQuery } from '../lib/apMode';
   import Notice from './Notice.svelte';
@@ -52,6 +53,7 @@
   let detachGliders: (() => void) | undefined;
   let detachPageIcons: (() => void) | undefined;
   let stopAutoUpdate: (() => void) | undefined;
+  let stopCatchUp: (() => void) | undefined;
   let deferredStart: (() => void) | undefined;
   /** Run `fn` ~2.5 s after mount, once the browser is idle; returns a cancel function. */
   function whenSettled(fn: () => void): () => void {
@@ -134,6 +136,7 @@
         });
       }
     }
+    stopCatchUp = startCatchUp();
     reachTimer = setInterval(async () => {
       if ($routerReachable) return;
       try {
@@ -148,6 +151,7 @@
     detachPageIcons?.();
     deferredStart?.();
     stopAutoUpdate?.();
+    stopCatchUp?.();
     if (typeof window !== 'undefined') window.removeEventListener('beforeunload', onBeforeUnload);
   });
 

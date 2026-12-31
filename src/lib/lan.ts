@@ -3,10 +3,12 @@ import { DEFAULT_NETMASK, PUBLIC_DNS } from './defaults';
 import { defaultUbusClient, uciSet, uciAdd, uciDelete, uciApplyRollback, type UbusClient } from './ubus';
 import { applyWithVerifiedConfirm } from './confirm';
 import {
-  ip4ToInt, isDnsmasqServer, isRebindDomain, isHostnameOrIp, isIfname, isIntIn, isIpv4, isLeaseTime, isNetmask, maskToPrefix, prefixToMask,
+  badDhcpDns, dhcpDnsList, ip4ToInt, isDnsmasqServer, isRebindDomain, isHostnameOrIp, isIfname, isIntIn, isIpv4, isIpv6, isLeaseTime, isNetmask, maskToPrefix, prefixToMask,
   subnetsOverlap
 } from './validate';
 import { collectExistingSubnets } from './segmentsModel';
+import { dumpWithUplink } from './uplinkRange';
+import { ownAddressProblem } from './addressRules';
 import { carriesManagementPath } from './mgmtGuard';
 import { t } from './i18n';
 import {
@@ -16,7 +18,8 @@ import {
   MeshStatus,
   callChecked,
   getUciConfig,
-  getUciSection
+  getUciSection,
+  type UciSection
 } from './schemas';
 
 export interface LanCfg {
@@ -148,11 +151,19 @@ export async function loadLan(client: UbusClient = defaultUbusClient): Promise<L
 export function lanProblem(c: LanCfg): string {
   if (!isIpv4(c.ipaddr)) return 'Enter a valid router address (e.g. 192.168.1.1)';
   if (!isNetmask(c.netmask)) return 'Enter a valid subnet mask (e.g. 255.255.255.0)';
+  const wrong = ownAddressProblem(c.ipaddr, c.netmask);
+  if (wrong) return wrong;
   if (c.dhcp) {
     if (!isIntIn(c.start, 0, 65535) || !isIntIn(c.limit, 1, 65535)) return 'The DHCP address pool is not valid';
-    if (!isLeaseTime(c.leasetime)) return 'Lease time looks like 12h, 30m or 7d';
+    if (!isLeaseTime(c.leasetime)) return 'Lease time looks like 12h, 30m or 7d, two minutes or more';
   }
-  return '';
+  return lanDnsProblem(c);
+}
+
+/** Why the Custom DHCP DNS cannot be saved, or ''. Not written while DHCP is off. */
+export function lanDnsProblem(c: Pick<LanCfg, 'dhcp' | 'dhcpDnsOption'>): string {
+  const bad = c.dhcp ? badDhcpDns(c.dhcpDnsOption || '') : undefined;
+  return bad ? tr('lan.customDnsNotAnAddress', 'Custom DHCP DNS: "{value}" is not an IPv4 address (e.g. 1.1.1.1)', { value: bad }) : '';
 }
 
 /**
@@ -176,12 +187,25 @@ export function lanAddressWrite(
   return { values: { proto: 'static', ipaddr: ip.trim(), netmask: netmask.trim() }, dropNetmask: false };
 }
 
+function overlapText(c: LanCfg, network: Record<string, UciSection>, dump: InterfaceDump | null): string {
+  const existing = collectExistingSubnets({ network, dhcp: {}, wireless: {}, firewall: {} }, 'lan', dump);
+  const clash = existing.find((s) => subnetsOverlap(c.ipaddr, c.netmask, s.ip, s.mask));
+  return clash
+    ? tr('lan.lanSubnetOverlapsChooseA', 'LAN subnet {ipaddr} overlaps {source} ({ip}). Choose a non-overlapping subnet.', { ipaddr: c.ipaddr, source: clash.source, ip: clash.ip })
+    : '';
+}
+/** The overlap check of saveLan, for the page: said before the review, not after it. */
+export async function lanOverlap(c: LanCfg, client: UbusClient = defaultUbusClient): Promise<string> {
+  const [network, dump] = await Promise.all([getUciConfig('network', client), dumpWithUplink(client).catch(() => null)]);
+  return overlapText(c, network, dump);
+}
+
 export async function saveLan(c: LanCfg, client: UbusClient = defaultUbusClient): Promise<void> {
   const bad = lanProblem(c);
   if (bad) throw new Error(bad);
   const [netVals, ifaceDump, mesh, dhcpLan] = await Promise.all([
     getUciConfig('network', client), // must succeed: decides what to write (C-04)
-    callChecked(InterfaceDump, 'network.interface', 'dump', {}, {}, client).catch(() => null),
+    dumpWithUplink(client).catch(() => null),
     callChecked(MeshStatus, 'flux.mesh', 'status', {}, { retries: 0 }, client).catch(() => null),
     getUciSection('dhcp', 'lan', client)
   ]);
@@ -191,15 +215,8 @@ export async function saveLan(c: LanCfg, client: UbusClient = defaultUbusClient)
   if (c.dhcp && !dhcpWasOn && mesh?.role === 'agent' && mesh?.mode !== 'monitor') {
     throw new Error(tr('lan.thisRouterIsAnAdopted', 'This router is an Adopted AP: the Gateway hands out addresses on this network, so DHCP stays off here.'));
   }
-  const existing = collectExistingSubnets(
-    { network: netVals, dhcp: {}, wireless: {}, firewall: {} },
-    'lan',
-    ifaceDump
-  );
-  const clash = existing.find((s) => subnetsOverlap(c.ipaddr, c.netmask, s.ip, s.mask));
-  if (clash) {
-    throw new Error(tr('lan.lanSubnetOverlapsChooseA', 'LAN subnet {ipaddr} overlaps {source} ({ip}). Choose a non-overlapping subnet.', { ipaddr: c.ipaddr, source: clash.source, ip: clash.ip }));
-  }
+  const overlap = overlapText(c, netVals, ifaceDump);
+  if (overlap) throw new Error(overlap);
   const prevRaw = text(netVals.lan?.ipaddr);
   const prevIp = prevRaw.split('/')[0]!.trim(); // split always yields >=1 part
   const prevMask = prevRaw.includes('/') ? prefixToMask(+prevRaw.split('/')[1]!) : (text(netVals.lan?.netmask) || DEFAULT_NETMASK);
@@ -225,7 +242,7 @@ export async function saveLan(c: LanCfg, client: UbusClient = defaultUbusClient)
   }
   // Change only the DNS (option 6) entry and keep every other DHCP option (C-03).
   const curOpts = toArr(dhcpLan.dhcp_option);
-  const dnsList = c.dhcp ? (c.dhcpDnsOption || '').trim().split(/[\s,;]+/).filter(Boolean) : [];
+  const dnsList = c.dhcp ? dhcpDnsList(c.dhcpDnsOption || '') : [];
   const nextOpts = [...curOpts.filter((o) => !o.startsWith('6,')), ...(dnsList.length ? [`6,${dnsList.join(',')}`] : [])];
   const optsChanged = nextOpts.join('\u0000') !== curOpts.join('\u0000');
   if (optsChanged && nextOpts.length) dv.dhcp_option = nextOpts;
@@ -332,8 +349,30 @@ export async function deleteDhcpSection(id: string): Promise<void> {
   await uciDelete('dhcp', id);
   await applyWithVerifiedConfirm({ configs: ['dhcp'] });
 }
+const sameName = (v: string): string => v.trim().toLowerCase().replace(/\.$/, '');
+/**
+ * Why this alias cannot be added, or ''. dnsmasq 2.93 does not start with a second alias of the same name or with a loop
+ * (tried in a container), and then the home has neither DNS nor DHCP.
+ */
+export function cnameProblem(cname: string, target: string, existing: Pick<LocalCname, 'cname' | 'target'>[]): string {
+  const name = (v: string) => isHostnameOrIp(v) && !isIpv4(v) && !isIpv6(v);
+  if (!name(cname) || !name(target)) return tr('lan.enterValidAliasAndTarget', 'Enter valid alias and target hostnames');
+  const next = new Map(existing.map((c) => [sameName(c.cname), sameName(c.target)]));
+  const alias = sameName(cname);
+  if (next.has(alias)) return tr('lan.aliasExists', 'The alias "{alias}" already exists. Remove it first.', { alias });
+  let at: string | undefined = sameName(target);
+  for (const seen = new Set<string>(); at !== undefined && !seen.has(at); at = next.get(at)) {
+    if (at === alias) return tr('lan.aliasLoop', 'The alias "{alias}" would point back to itself', { alias });
+    seen.add(at);
+  }
+  return '';
+}
 export async function addLocalCname(cname: string, target: string): Promise<void> {
-  if (!isHostnameOrIp(cname) || !isHostnameOrIp(target)) throw new Error(tr('lan.enterValidAliasAndTarget', 'Enter valid alias and target hostnames'));
+  const existing = Object.values(await getUciConfig('dhcp'))
+    .filter((s) => s['.type'] === 'cname')
+    .map((s) => ({ cname: text(s.cname), target: text(s.target) }));
+  const bad = cnameProblem(cname, target, existing);
+  if (bad) throw new Error(bad);
   await uciAdd('dhcp', 'cname', undefined, { cname: cname.trim(), target: target.trim() });
   await applyWithVerifiedConfirm({ configs: ['dhcp'] });
 }

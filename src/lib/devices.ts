@@ -23,6 +23,8 @@ export interface DeviceRow {
   signal: number;
   signalDbm?: number | undefined;
   ifname?: string | undefined;
+  /** Address of the access point whose Wi-Fi it is on (known without signing in there). */
+  viaAp?: string | undefined;
   kind: DeviceKind;
   reservedIp: string | null;
   reserveId: string | null;
@@ -133,7 +135,7 @@ export async function loadDevices(client: UbusClient = defaultUbusClient): Promi
   for (const c of clients) {
     byMac.set(c.mac, {
       mac: c.mac, name: c.name, ip: c.ip, online: true,
-      band: c.band, signal: c.signal, signalDbm: c.signalDbm, ifname: c.ifname, kind: c.kind,
+      band: c.band, signal: c.signal, signalDbm: c.signalDbm, ifname: c.ifname, viaAp: c.viaAp, kind: c.kind,
       reservedIp: null, reserveId: null, draftIp: c.ip, blocked: false, blockId: null
     });
   }

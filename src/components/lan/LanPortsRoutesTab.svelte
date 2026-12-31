@@ -8,7 +8,7 @@
   import { startRollbackConfirm } from '../../lib/confirm';
   import { onMount } from 'svelte';
   import { DEFAULT_NETMASK } from '../../lib/defaults';
-  import { isIpv4, isNetmask } from '../../lib/validate';
+  import { isCidr6, isIpv4, isIpv6, isNetmask } from '../../lib/validate';
   import { loadSegmentsSnapshot, type SegmentsSnapshot } from '../../lib/segments';
   import { addStaticRoute, deleteNetworkSection, type NetInterfaceStatus, type StaticRoute } from '../../lib/lan';
   import { routeIfOptions, type RouteDraft } from '../../lib/lanView';
@@ -55,6 +55,10 @@
   const ifOptions = $derived(routeIfOptions(ifaces, draft.iface));
 
   async function addRoute() {
+    if ([draft.target, draft.gateway].some((a) => isIpv6(a.trim()) || isCidr6(a))) {
+      toast(tr('lanPortsRoutesTab.onlyIpv4', 'Only IPv4 routes can be added here, and this is an IPv6 address.'), 'error');
+      return;
+    }
     if (!isIpv4(draft.target) || !isNetmask(draft.mask) || !isIpv4(draft.gateway)) {
       toast(tr('lanPortsRoutesTab.enterValidTargetNetmaskAnd', 'Enter valid target, netmask, and gateway IPs'), 'error');
       return;

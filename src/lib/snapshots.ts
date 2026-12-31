@@ -77,6 +77,8 @@ export async function loadSnapshotSchedule(client: UbusClient = defaultUbusClien
 
 /** Through the shared crontab editor: a failed read aborts instead of wiping other jobs (C-72). */
 export async function saveSnapshotSchedule(schedule: SnapshotSchedule): Promise<void> {
+  if (schedule !== 'off' && !Object.keys(SNAPSHOT_CRON_BY_SCHED).includes(schedule))
+    throw new Error(tr('monitor.badSchedule', 'Choose one of the schedules in the list.'));
   await editCrontab((cur) => updateSnapshotCron(cur, schedule));
 }
 

@@ -5,6 +5,7 @@ import { execFile } from './exec';
 import { getWan, type WanStatus } from './net';
 import { isHostnameOrIp, isIfname, isIntIn, isIpv4, isIpv6, isMac, isNetmask, prefixToMask } from './validate';
 import { findSubnetClash } from './segmentsModel';
+import { gatewayProblem, ownAddressProblem } from './addressRules';
 import { InterfaceDump, callChecked, getUciConfig, getUciSection, type UciSection } from './schemas';
 
 const readDump = (client: UbusClient) =>
@@ -128,6 +129,8 @@ export function wanProblem(c: WanCfg): string {
     if (!isIpv4(c.ipaddr)) return 'Enter a valid IP address from your provider';
     if (!isNetmask(c.netmask)) return 'Enter a valid subnet mask (e.g. 255.255.255.0)';
     if (!isIpv4(c.gateway)) return 'Enter a valid gateway address';
+    const wrong = ownAddressProblem(c.ipaddr, c.netmask) || gatewayProblem(c.gateway, c.ipaddr, c.netmask);
+    if (wrong) return wrong;
   }
   if (c.proto === 'pppoe' && !c.username.trim()) return 'Enter the PPPoE username from your provider';
   if (!c.peerdns) {
@@ -164,6 +167,20 @@ export async function loadWanDeviceChoices(names: string[], current: string, cli
   return wanDeviceChoices(names, netVals, current);
 }
 
+function overlapText(c: WanCfg, network: Record<string, UciSection>, iface: string, dump: InterfaceDump | null): string {
+  if (c.proto !== 'static') return '';
+  const clash = findSubnetClash(c.ipaddr, c.netmask, { network, dhcp: {}, wireless: {}, firewall: {} }, iface, dump);
+  return clash
+    ? tr('wan.wanSubnetOverlapsChooseA', 'WAN subnet {ipaddr} overlaps {source} ({ip}). Choose a different WAN IP or renumber {source}.', { ipaddr: c.ipaddr, source: clash.source, ip: clash.ip })
+    : '';
+}
+/** The overlap check of stageWan, for the page: said before the review, not after it. */
+export async function wanOverlap(c: WanCfg, client: UbusClient = defaultUbusClient): Promise<string> {
+  if (c.proto !== 'static') return '';
+  const [network, dump] = await Promise.all([getUciConfig('network', client), readDump(client)]);
+  return overlapText(c, network, c.iface?.trim() || pickWanSection(network, dump), dump);
+}
+
 export async function saveWan(c: WanCfg, client: UbusClient = defaultUbusClient): Promise<void> {
   await stageWan(c, client);
   await client.uciApplyRollback();
@@ -187,18 +204,8 @@ export async function stageWan(c: WanCfg, client: UbusClient = defaultUbusClient
   const invalid = wanProblem(c); // after the Wi-Fi checks, whose messages are more specific
   if (invalid) throw new Error(invalid);
 
-  if (c.proto === 'static') {
-    const clash = findSubnetClash(
-      c.ipaddr,
-      c.netmask,
-      { network: netVals, dhcp: {}, wireless: {}, firewall: {} },
-      iface,
-      ifaceDump
-    );
-    if (clash) {
-      throw new Error(tr('wan.wanSubnetOverlapsChooseA', 'WAN subnet {ipaddr} overlaps {source} ({ip}). Choose a different WAN IP or renumber {source}.', { ipaddr: c.ipaddr, source: clash.source, ip: clash.ip }));
-    }
-  }
+  const overlap = overlapText(c, netVals, iface, ifaceDump);
+  if (overlap) throw new Error(overlap);
   // peerdns defaults to on: write only the non-default, so Flux does not add noise to the config.
   const values: Record<string, unknown> = { proto: c.proto, ...(c.peerdns ? {} : { peerdns: '0' }) };
   if (c.proto === 'pppoe') {

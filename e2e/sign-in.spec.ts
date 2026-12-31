@@ -63,15 +63,15 @@ test('Devices: all at once, a router with its own password is asked for it in it
   expect(errors).toEqual([]);
 });
 
-test('Mesh Wi-Fi: signing in on top of the page, and the row can be used', async ({ page }) => {
+test('Mesh Wi-Fi: signing in on top of the page, and the row appears and can be used', async ({ page }) => {
   const errors = watchErrors(page);
   await signIn(page, '#mesh-wi-fi');
   const row = page.locator('.bh-row').filter({ hasText: 'office-beacon' });
-  await expect(row.getByText('Not signed in', { exact: true })).toBeVisible();
+  await expect(note(page)).toContainText('office-beacon');
+  await expect(page.locator('.bh-row'), 'only the Monitored AP: the note names the others').toHaveCount(1);
   await signInOnly(page, 'office-beacon');
   await expect(page).toHaveURL(/mesh/);
   await expect(row.getByRole('button', { name: 'Set up' })).toBeVisible();
-  await expect(row.getByText('Not signed in', { exact: true })).toHaveCount(0);
   await expect(note(page)).not.toContainText('office-beacon');
   await page
     .locator('.bh-row')
@@ -92,6 +92,33 @@ test('the same window from Channel Scanner, Parental Controls, Config Health and
     await expect(dialog(page).getByRole('heading'), id).toHaveText('Sign in to access points');
     await dialog(page).getByRole('button', { name: 'Cancel' }).click();
     await expect(dialog(page)).toHaveCount(0);
+  }
+  expect(errors).toEqual([]);
+});
+
+test('a list beside the note never repeats the access points the note names', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  for (const [id, rows] of [
+    ['wi-fi-schedule', '.wsa-row'],
+    ['channel-scanner', '.ac-router'],
+    ['mesh-wi-fi', '.bh-row'],
+    ['firmware-backup', '.peer-rows li'],
+    ['config-health', '[id^="health-router-"]']
+  ] as const) {
+    await page.evaluate((h) => (location.hash = h), id);
+    if (id === 'firmware-backup') {
+      await main(page).locator('summary').filter({ hasText: 'Copies on other routers' }).click();
+      await main(page).getByRole('button', { name: 'Exchange with access points now' }).click();
+    }
+    await expect(note(page), id).toHaveCount(1);
+    const names = (await note(page).locator('b').first().innerText()).split(', ');
+    expect(names.length, id).toBeGreaterThan(1);
+    const texts = await main(page).locator(rows).allInnerTexts();
+    for (const name of names)
+      for (const row of texts.filter((x) => x.includes(name))) expect(row, `${id}: ${name}`).toContain('Out of sync');
+    await expect(main(page).getByText('Not signed in', { exact: true }), id).toHaveCount(0);
+    expect([...(await cardOverflow(page)), ...(await squeezed(page))], id).toEqual([]);
   }
   expect(errors).toEqual([]);
 });
@@ -171,17 +198,18 @@ test('Beacons: an access point that did not prove itself is marked, not ticked, 
   expect(errors).toEqual([]);
 });
 
-test('Software: a router that is not signed in says so, also when an update is waiting', async ({ page }) => {
+test('Software: the note names a router that is not signed in; its row shows the update, without a button', async ({ page }) => {
   const errors = watchErrors(page);
   await signIn(page, '#software');
   const row = main(page).locator('tr, .mcard').filter({ hasText: '192.168.1.2' }).filter({ visible: true });
-  const chip = row.getByText('Not signed in', { exact: true });
-  await expect(chip).toBeVisible();
+  const update = row.getByRole('button', { name: 'Update', exact: true });
+  await expect(note(page)).toContainText('office-beacon');
   await expect(row.getByText('0.1.4-r1')).toBeVisible();
+  await expect(row.getByText('Not signed in', { exact: true })).toHaveCount(0);
+  await expect(update).toHaveCount(0);
   await signInOnly(page, 'office-beacon');
   await expect(page.locator('.toast')).toContainText('Signed in to office-beacon.');
-  await expect(chip).toHaveCount(0);
-  await expect(row.getByRole('button', { name: 'Update', exact: true })).toBeVisible();
+  await expect(update).toBeVisible();
   await expect(dialog(page), 'it only signs in, no update is started').toHaveCount(0);
   expect(await squeezed(page)).toEqual([]);
   expect(errors).toEqual([]);
@@ -198,6 +226,14 @@ test('every page asks with the same card: names, reason, one button; none in row
     await page.evaluate((h) => (location.hash = h), id);
     await expect(note(page), id).toHaveCount(1);
     await expect(note(page), id).toContainText(/^Not signed in to .+ until you sign in\./);
+    await expect(main(page).getByText('Not signed in', { exact: true }), `${id}: said once`).toHaveCount(0);
+    if (process.env.SHOT_DIR)
+      for (const theme of ['light', 'dark']) {
+        await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
+        await page.waitForTimeout(800); // the colours fade over
+        await page.screenshot({ path: `${process.env.SHOT_DIR}/${id}-${test.info().project.name}-${theme}.png`, fullPage: true });
+      }
+    if (process.env.SHOT_DIR) await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
     const button = note(page).getByRole('button', { name: /^Sign in to all \(\d\)$/ });
     await expect(button, id).toBeVisible();
     await expect(main(page).getByRole('button', { name: /^Sign in/ }), `${id}: no second button`).toHaveCount(1);

@@ -32,6 +32,7 @@ import {
   type SegDevice,
   type Template
 } from './lib/segPage';
+import { force } from './lib/tamper';
 import { openRoute, signIn } from './lib/ui';
 import { probeWifi } from './lib/wifiClient';
 
@@ -400,9 +401,16 @@ test('@mutate @seg SEG-09 A lease time, a pool or a DNS server that dnsmasq cann
   };
   const taken = [
     ...(await refused('Start IP offset', ['0', '1', '254', '-5', '2.5'])),
-    ...(await refused('Max devices in pool', ['0', '251', '-1'])),
-    ...(await refused('Lease duration', ['abc', '12 hours', '-1h', '1s', '0']))
+    ...(await refused('Max devices in pool', ['0', '251', '-1']))
   ];
+  // The lease time is a list: anything else can only come from a page changed in the browser.
+  const lease = d.locator('.sw-field').filter({ hasText: 'Lease duration' }).locator('select');
+  for (const v of ['abc', '12 hours', '-1h', '1s', '0', '9999999w']) {
+    await force(lease, v);
+    if (await next(d).isEnabled()) taken.push(`Lease duration "${v}"`);
+  }
+  await lease.selectOption('12h');
+  await expect(next(d)).toBeEnabled();
   const dns = d.locator('.sw-field, div').filter({ hasText: 'Custom DNS (optional)' }).last().getByRole('textbox');
   await dns.fill('dns.example');
   await dns.press('Enter');

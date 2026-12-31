@@ -143,8 +143,6 @@ export function outOfSync(n: MeshNode, gwRev: string, outIps: string[]): boolean
 export interface NodeStatusCtx {
   /** This router is an Adopted/Monitored AP (it sees only its Gateway). */
   isAgent: boolean;
-  /** Signed-in state per beacon ip. */
-  auth: Record<string, { authenticated?: boolean } | undefined>;
   /** Ip of the beacon being synced, or ''. */
   syncing: string;
   updates: Map<string, { hasUpdate?: boolean; availableVersion: string }>;
@@ -169,13 +167,6 @@ export function nodeStatuses(n: MeshNode, ctx: NodeStatusCtx): NodeStatus[] {
         ? { label: 'Out of sync', cls: 'st-paused', title: 'Its Wi-Fi differs from the Gateway. Use Sync now.' }
         : { label: 'In sync', cls: 'st-ok', title: 'Same Wi-Fi as the Gateway.' }
     );
-  }
-  if (n.online !== false && !ctx.auth[n.ip]?.authenticated) {
-    out.push({
-      label: tr('apSignIn.notSignedIn', 'Not signed in'),
-      cls: 'st-sched',
-      title: 'Sign in to sync it and to show its devices.'
-    });
   }
   const upd = ctx.updates.get(n.ip);
   if (upd?.hasUpdate)

@@ -106,8 +106,7 @@ export function lineNow(): 'first' | 'second' | '' {
 }
 
 const main = (page: Page) => page.locator('.main');
-export const pick = (page: Page, label: string) =>
-  main(page).locator('.form-row').filter({ hasText: label }).getByRole('combobox');
+export const pick = (page: Page, label: string) => main(page).getByRole('combobox', { name: label, exact: true });
 export async function setDual(page: Page, mode: 'off' | 'failover' | 'balance'): Promise<void> {
   await openRoute(page, 'dual-wan');
   await expect(main(page).getByRole('heading', { name: 'Failover & Load Balancing' })).toBeVisible({ timeout: 30_000 });

@@ -81,6 +81,8 @@ test('field checks', () => {
 test('scheduled reboot time', () => {
   assert.equal(schedTimeText({ hour: 4, minute: 5 }), '04:05');
   assert.deepEqual(parseSchedTime('23:59'), { hour: 23, minute: 59 });
-  assert.deepEqual(parseSchedTime('99:99'), { hour: 23, minute: 59 });
-  assert.deepEqual(parseSchedTime(''), { hour: 0, minute: 0 });
+  // Never turned into another time: an emptied field used to save a restart at midnight.
+  assert.deepEqual(parseSchedTime('99:99'), { hour: NaN, minute: NaN });
+  assert.deepEqual(parseSchedTime(''), { hour: NaN, minute: NaN });
+  assert.equal(schedTimeText(parseSchedTime('')), '');
 });

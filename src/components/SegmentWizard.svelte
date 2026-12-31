@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { tr } from '../lib/i18n';
   // Network segment wizard: Purpose → Connect (Wi-Fi, ports, network settings, access rules) → Review,
   // applied under a 60 s router rollback. Steps live in ./segmentWizard/, logic in lib/segmentWizard*.ts.
@@ -30,10 +31,12 @@
     editing: Segment | null;
     initialPreset?: SegmentPreset;
     onSaved: () => void;
+    /** The router kept or undid it later: only read again, this window may be open for the next segment. */
+    onSettled: () => void;
     onClose: () => void;
   }
 
-  let { open, snapshot, editing, initialPreset = 'iot', onSaved, onClose }: Props = $props();
+  let { open, snapshot, editing, initialPreset = 'iot', onSaved, onSettled, onClose }: Props = $props();
 
   let step = $state(0);
   const blankForm = () => makeInitialSegment(snapshot, null, 'iot');
@@ -44,15 +47,17 @@
   let stagedPreview = $state(false);
   let diffLines = $state<DiffLine[]>([]);
 
+  function start() {
+    step = 0;
+    form = makeInitialSegment(snapshot, editing, initialPreset);
+    slugEdited = Boolean(editing);
+    showTech = false;
+    stagedPreview = false;
+    diffLines = [];
+  }
+  // Only when it opens: the page reads the router again behind it, and what was typed must stay.
   $effect(() => {
-    if (open) {
-      step = 0;
-      form = makeInitialSegment(snapshot, editing, initialPreset);
-      slugEdited = Boolean(editing);
-      showTech = false;
-      stagedPreview = false;
-      diffLines = [];
-    }
+    if (open) untrack(start);
   });
 
   function pickPreset(preset: SegmentPreset) {
@@ -93,7 +98,7 @@
     }
     busy = true;
     try {
-      await applySegmentWizard({ form, editing, stagedPreview, radios: editRadioList, onSaved });
+      await applySegmentWizard({ form, editing, stagedPreview, radios: editRadioList, onSaved, onSettled });
     } finally {
       busy = false;
     }

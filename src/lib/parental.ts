@@ -4,6 +4,8 @@
 import { applyDeviceCut, updateScheduleWatch } from './bandwidth';
 import { defaultUbusClient, type UbusClient } from './ubus';
 import { getUciConfig } from './schemas';
+import { tr } from './i18n';
+import { isClockTime } from './validate';
 import { internetRule, loadUpstreamZone } from './controlPlacement';
 
 export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -97,10 +99,22 @@ export async function pauseDevice(
   await applyDeviceCut(client);
 }
 
+/**
+ * Why these blocked hours cannot be saved, or ''. fw4 skips a rule with a time or day it cannot read, so the device would
+ * have internet all the time; without a time the rule blocks around the clock (both tried on 25.12.7).
+ */
+export function scheduleProblem(days: string[], from: string, to: string): string {
+  if (!days.length || days.some((d) => !WEEKDAYS.includes(d))) return tr('parentalSchedule.selectAtLeastOneDay', 'Select at least one day.');
+  if (!isClockTime(from) || !isClockTime(to) || from === to) return tr('deviceDrawer.startAndEndMustDiffer', 'The start and end times must be set and different.');
+  return '';
+}
+
 export async function scheduleDevice(
   mac: string, name: string, days: string[], from: string, to: string,
   existingScheduleIds: string[] = [], client: UbusClient = defaultUbusClient
 ): Promise<void> {
+  const bad = scheduleProblem(days, from, to); // before the old rules are taken away
+  if (bad) throw new Error(bad);
   const dest = await loadUpstreamZone(client);
   await clearRuleIds(existingScheduleIds, client);
   const limited = days.length > 0 && days.length < 7;

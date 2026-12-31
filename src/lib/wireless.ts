@@ -1,4 +1,6 @@
 // Wireless config read/write via uci + iwinfo freqlist/countrylist.
+import { stageRoamCodes } from './roamCode';
+import { isMainWifi } from './wifiOwner';
 import { tr } from './i18n';
 import { defaultUbusClient, type UbusClient } from './ubus';
 import { wirelessStatus } from './net';
@@ -339,6 +341,7 @@ async function runWirelessTx(fn: () => Promise<void>, client: UbusClient = defau
   }
   try {
     await fn();
+    await stageRoamCodes(client);
     await client.uciApplyRollback();
   } catch (e) {
     await client.uciRevert('wireless').catch(() => {});
@@ -356,7 +359,7 @@ function bandEncryptionFor(band: WBand, encryption: string): string {
 /** The 802.11r options Flux writes; "off" removes them all (HW-55 rule: the default is never written as '0'). */
 export const FT_OPTION_KEYS = ['ieee80211r', 'mobility_domain', 'ft_over_ds', 'ft_psk_generate_local'] as const;
 
-/** Canonical OpenWrt 802.11r Fast Transition options for encrypted Main LAN SSIDs ({} = off: remove FT_OPTION_KEYS). */
+/** 802.11r options for encrypted Main LAN SSIDs ({} = off: remove FT_OPTION_KEYS). No roaming code: see roamCode.ts. */
 /**
  * U-FT-KEYHOLDER (HIL roam test R1↔R2, 2026-12-24): never written. OpenWrt's netifd picks it per security type:
  * 1 for WPA2-PSK, 0 + shared R0KH/R1KH key holders (from mobility domain + key) for WPA3 / WPA2+WPA3 / Enterprise.
@@ -369,7 +372,6 @@ export function fastRoamingOptions(encryption: string, enable = true): Record<st
   if (enable && encryption !== 'none' && encryption !== 'owe') {
     return {
       ieee80211r: '1',
-      mobility_domain: '4f57',
       ft_over_ds: '0'
     };
   }
@@ -595,6 +597,7 @@ export async function stagePrimarySsidAcrossRadios(
       await addWifinetIface(allocName(), r.id, ssid, bandEnc, key, client);
     }
   }
+  await stageRoamCodes(client);
 }
 
 /** Stages these radios and their main network on, without applying. On = no `disabled` option, as LuCI does (HW-28). */
@@ -688,7 +691,7 @@ export async function updateSharedSsidAcrossRadios(
     for (const r of radios) {
       const bandEnc = bandEncryptionFor(r.band, encryption);
       const clearKey = bandEnc === 'none' || bandEnc === 'owe';
-      const target = r.ssids.find((x) => x.ssid === originalSsid);
+      const target = r.ssids.find((x) => x.ssid === originalSsid && isMainWifi(x));
       if (target?.ifaceId) {
         await client.uciSet('wireless', target.ifaceId, {
           ssid,
@@ -717,7 +720,8 @@ export async function deleteSharedSsidAcrossRadios(
   await runWirelessTx(async () => {
     for (const r of radios) {
       for (const s of r.ssids) {
-        if (s.ssid === targetSsid && s.ifaceId) {
+        // A guest network with the same name belongs to another page.
+        if (s.ssid === targetSsid && s.ifaceId && isMainWifi(s)) {
           await client.uciDelete('wireless', s.ifaceId);
         }
       }

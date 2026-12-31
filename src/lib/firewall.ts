@@ -350,7 +350,11 @@ export interface FwRule {
   id: string; name: string; src: string; dest: string;
   proto: string; destPort: string; target: Policy; enabled: boolean;
   srcMac: string; srcIp: string; srcPort: string;
+  /** Options of the stored rule that the form has no field for (family, times, sets, limits, set in LuCI). */
+  more?: string[];
 }
+
+const RULE_OPTIONS = ['name', 'src', 'dest', 'proto', 'dest_port', 'target', 'enabled', 'src_mac', 'src_ip', 'src_port'];
 
 function ownedElsewhere(name: string): boolean {
   return name.startsWith('Block:') || name.startsWith('Parental');
@@ -373,10 +377,12 @@ function sectionToRule(id: string, s: Record<string, unknown>): FwRule {
   return {
     id, name: String(s.name ?? ''),
     src: String(s.src ?? ''), dest: String(s.dest ?? ''),
-    proto: protoCanon(s.proto, 'all'), destPort: String(s.dest_port ?? ''),
+    // Without a protocol fw4 takes TCP and UDP, not every protocol (HW-123).
+    proto: protoCanon(s.proto, 'tcp udp'), destPort: String(s.dest_port ?? ''),
     target: (s.target ?? 'ACCEPT') as Policy,
     enabled: s.enabled !== '0',
-    srcMac: String(s.src_mac ?? ''), srcIp: String(s.src_ip ?? ''), srcPort: String(s.src_port ?? '')
+    srcMac: String(s.src_mac ?? ''), srcIp: String(s.src_ip ?? ''), srcPort: String(s.src_port ?? ''),
+    more: Object.keys(s).filter((k) => !k.startsWith('.') && !RULE_OPTIONS.includes(k))
   };
 }
 
@@ -386,16 +392,21 @@ const MATCH_FIELDS: [keyof FwRule, string][] = [
   ['proto', 'proto'], ['destPort', 'dest_port'], ['srcMac', 'src_mac'], ['srcIp', 'src_ip'], ['srcPort', 'src_port']
 ];
 
+/** Several ports or addresses in one option: fw4 separates them by spaces and skips the whole rule at a comma (HW-121). */
+export const spaced = (v: string) => v.trim().split(/[\s,;]+/).filter(Boolean).join(' ');
+
 function ruleValues(r: Omit<FwRule, 'id'>): Record<string, unknown> {
   const v: Record<string, unknown> = {
     name: r.name, src: r.src, dest: r.dest, target: r.target,
     enabled: r.enabled ? '1' : '0'
   };
-  if (r.proto && r.proto !== 'all' && r.proto !== 'any') v.proto = protoVal(r.proto);
-  if (r.destPort) v.dest_port = r.destPort;
-  if (r.srcMac) v.src_mac = r.srcMac.toUpperCase();
-  if (r.srcIp) v.src_ip = r.srcIp;
-  if (r.srcPort) v.src_port = r.srcPort;
+  // Ports exist in TCP and UDP only; everything else "any" has to be said (HW-123).
+  const any = !r.proto || r.proto === 'all' || r.proto === 'any';
+  v.proto = protoVal(any ? (r.destPort.trim() || r.srcPort.trim() ? 'tcp udp' : 'all') : r.proto);
+  if (spaced(r.destPort)) v.dest_port = spaced(r.destPort);
+  if (spaced(r.srcMac)) v.src_mac = spaced(r.srcMac).toUpperCase();
+  if (spaced(r.srcIp)) v.src_ip = spaced(r.srcIp);
+  if (spaced(r.srcPort)) v.src_port = spaced(r.srcPort);
   return v;
 }
 

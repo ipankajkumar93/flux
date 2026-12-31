@@ -27,6 +27,7 @@ test.afterEach(() => {
 });
 
 async function setPool(page: Page, from: number, to: number): Promise<boolean> {
+  const was = configSnapshot(GW); // an earlier pool of the same test is saved already
   await openRoute(page, 'local-network/ip-dhcp');
   await expect(main(page).locator('#lan-dhcp-from')).toBeVisible({ timeout: 30_000 });
   await main(page).locator('#lan-dhcp-from').fill(String(from));
@@ -35,14 +36,14 @@ async function setPool(page: Page, from: number, to: number): Promise<boolean> {
   await page.waitForTimeout(1500);
   const refused = await page.locator('.toast-error, .toast-warn, .toast-warning').count();
   if (refused) {
-    expect(changedConfigs(before, configSnapshot(GW)), 'refused: nothing written').toEqual([]);
+    expect(changedConfigs(was, configSnapshot(GW)), 'refused: nothing written').toEqual([]);
     return false;
   }
   await clickIfShown(page.getByRole('button', { name: 'Apply with rollback timer' }), 6000);
   await keepChanges(page, 150_000);
   expect(await waitFor(() => uciChanges(GW) === '', 60_000)).toBe(true);
   expect(sh(GW, 'cat /var/etc/dnsmasq.conf.*')).toMatch(
-    new RegExp(`dhcp-range=set:lan,192\\.168\\.1\\.${from},192\\.168\\.1\\.${to},`)
+    new RegExp(`dhcp-range=set:lan,192\\.168\\.1\\.${from === 1 ? '[12]' : from},192\\.168\\.1\\.${to},`)
   );
   return true;
 }
@@ -82,10 +83,8 @@ test('@mutate @lanpool LAN-04 A pool of one, and a pool with the address of the 
     `/etc/init.d/dnsmasq stop; sed -i '/ ${free.replace(/\./g, '\\.')} /d' /tmp/dhcp.leases; /etc/init.d/dnsmasq start`
   );
 
-  if (await setPool(page, 1, 1)) {
-    expect(askDhcp(), 'the only address is the router itself').toBeNull();
-    expect(wifiAsks('02:48:04:00:00:03')).toBe('');
-  }
+  expect(await setPool(page, 1, 1), 'the only address is the router itself').toBe(false);
+  proof('LAN-04', "a pool with nothing but the router's own address is refused: OpenWrt would give out the next one");
   if (await setPool(page, 1, 254)) {
     for (const got of [askDhcp()?.ip ?? '', wifiAsks('02:48:04:00:00:04'), wifiAsks('02:48:04:00:00:05')]) {
       expect(got, 'an address').toMatch(/^192\.168\.1\.\d+$/);

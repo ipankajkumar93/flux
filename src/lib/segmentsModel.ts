@@ -1,7 +1,7 @@
 // Pure domain model, seg_ ownership helpers, validators, and UCI <-> Segment mappers.
 // Zero ubus I/O here so every rule and mapper is 100% unit-testable.
 import { DEFAULT_NETMASK, OPENWRT_LAN_IP, SEGMENT_DEFAULT_GW, SEGMENT_FALLBACK_GW } from './defaults';
-import { isIpv4, isNetmask, isIntIn, isSsidValid, passwordProblem, subnetsOverlap, ip4ToInt, maskToPrefix } from './validate';
+import { badDhcpDns, dhcpDnsList, isIpv4, isLeaseTime, isNetmask, isIntIn, isSsidValid, passwordProblem, subnetsOverlap, ip4ToInt, maskToPrefix } from './validate';
 import type { InterfaceStatus, UciSection } from './schemas';
 import { tr } from './i18n';
 
@@ -342,11 +342,13 @@ export function collectExistingSubnets(
   for (const [id, s] of Object.entries(uci.network ?? {})) {
     if (id === ignoreIface) continue;
     if (s?.['.type'] === 'interface') {
-      const raw = text(s.ipaddr);
-      if (!raw) continue;
-      const [ip = '', pfx] = raw.split('/');
-      const mask = pfx ? prefixToNetmask(+pfx) : (text(s.netmask) || DEFAULT_NETMASK);
-      if (isIpv4(ip) && isNetmask(mask)) out.push({ source: `interface ${id}`, ip, mask });
+      // Every address of a list counts, and those of a WireGuard tunnel, also while it is off.
+      const vpn = text(s.proto) === 'wireguard' ? toArr(s.addresses).map((a) => (a.includes('/') ? a : `${a}/32`)) : [];
+      for (const raw of [...toArr(s.ipaddr), ...vpn]) {
+        const [ip = '', pfx] = raw.split('/');
+        const mask = pfx ? prefixToNetmask(+pfx) : (text(s.netmask) || DEFAULT_NETMASK);
+        if (isIpv4(ip) && isNetmask(mask)) out.push({ source: `interface ${id}`, ip, mask });
+      }
     } else if (s?.['.type'] === 'route') {
       const ip = text(s.target);
       const mask = text(s.netmask) || DEFAULT_NETMASK;
@@ -450,6 +452,9 @@ export function validateSegment(seg: Segment, ctx: ValidationContext): Validatio
   if (seg.dhcpEnabled) {
     if (!isIntIn(seg.dhcpStart, 2, 253)) errors.push('DHCP start offset must be between 2 and 253.');
     if (!isIntIn(seg.dhcpLimit, 1, 250)) errors.push('DHCP pool size must be between 1 and 250.');
+    if (seg.dhcpLeasetime && !isLeaseTime(seg.dhcpLeasetime)) errors.push('DHCP lease duration looks like 12h, 30m or 7d, two minutes or more.');
+    const badDns = badDhcpDns(seg.dhcpDns);
+    if (badDns) errors.push(`DHCP DNS "${badDns}" is not an IPv4 address (e.g. 1.1.1.1).`);
   }
 
   // VLAN & Port checks (when switch VLANs are active)
@@ -463,6 +468,15 @@ export function validateSegment(seg: Segment, ctx: ValidationContext): Validatio
         (r) => r.vlan === seg.vlanId && r.sectionId !== segVlanSection(seg.slug)
       );
       if (dup) errors.push(`VLAN ${seg.vlanId} is already in use (${dup.sectionId}).`);
+      const lane = Object.entries(ctx.uci.network ?? {}).find(
+        ([id, s]) => id.startsWith('flux_share_') && s['.type'] === 'device' && Number(s.vid) === seg.vlanId
+      );
+      if (lane)
+        errors.push(
+          tr('segmentsModel.vlanOfSharedWifi', 'VLAN {vlan} carries your Guest or IoT Wi-Fi to the access points. Choose another number.', {
+            vlan: seg.vlanId
+          })
+        );
       if (seg.vlanId === 1) warnings.push('VLAN 1 is typically reserved for your main network.');
       // Editing the segment you are connected through is fine while its VLAN stays the same (C-49).
       const unchangedOnEdit = ctx.isEdit && ctx.existingSegments.some((s) => s.slug === seg.slug && s.vlanId === seg.vlanId);
@@ -671,7 +685,7 @@ export function buildSegmentWriteOps(
       limit: String(seg.dhcpLimit),
       leasetime: seg.dhcpLeasetime || '12h'
     };
-    const dnsList = seg.dhcpDns.trim().split(/[\s,;]+/).filter(Boolean);
+    const dnsList = dhcpDnsList(seg.dhcpDns);
     if (dnsList.length) dhcpVals.dhcp_option = [`6,${dnsList.join(',')}`];
     if (owned.dhcp.includes(iface)) {
       ops.push({ op: 'set', config: 'dhcp', section: iface, values: dhcpVals });
@@ -693,6 +707,7 @@ export function buildSegmentWriteOps(
     ssidCounter++;
     for (const radio of s.radios) {
       const wName = segSsidSection(seg.slug, radio, ssidCounter);
+      const iso = Boolean(s.isolate || seg.wifiIsolate);
       const wVals: Record<string, unknown> = {
         device: radio,
         mode: 'ap',
@@ -700,7 +715,9 @@ export function buildSegmentWriteOps(
         ssid: s.ssid,
         encryption: s.encryption,
         hidden: s.hidden ? '1' : '0',
-        isolate: (s.isolate || seg.wifiIsolate) ? '1' : '0'
+        isolate: iso ? '1' : '0',
+        // HW-102: separate isolated clients across bands in the same bridge.
+        ...(iso ? { bridge_isolate: '1' } : {})
       };
       if (s.encryption !== 'none' && s.encryption !== 'owe') wVals.key = s.key;
       if (s.encryption === 'sae' || s.encryption === 'owe') wVals.ieee80211w = '2';
@@ -708,8 +725,8 @@ export function buildSegmentWriteOps(
       wantedWifi.add(wName);
       if (owned.wireless.includes(wName)) {
         ops.push({ op: 'set', config: 'wireless', section: wName, values: wVals });
-        // Options this SSID no longer uses must not linger (an open network keeping its old key).
-        for (const opt of ['key', 'ieee80211w']) {
+        // Options this SSID no longer uses must not linger (an open network keeping its old key, or bridge_isolate when off).
+        for (const opt of ['key', 'ieee80211w', 'bridge_isolate']) {
           if (!(opt in wVals) && uci.wireless?.[wName]?.[opt] !== undefined) {
             ops.push({ op: 'delete', config: 'wireless', section: wName, option: opt });
           }

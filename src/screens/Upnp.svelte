@@ -5,6 +5,8 @@
   import { onMount, onDestroy } from 'svelte';
   import Help from '../components/Help.svelte';
   import LuciMap from '../components/LuciMap.svelte';
+  import Notice from '../components/Notice.svelte';
+  import { getWan, isCgnatIp, isPrivateIp } from '../lib/net';
   import { loadUpnp, saveUpnp, type UpnpState } from '../lib/upnp';
   import { toast } from '../lib/toast';
   import { session } from '../lib/stores';
@@ -15,6 +17,7 @@
   let loading = $state(true);
   let error = $state('');
   let busy = $state(false);
+  let wanIp = $state<string | null>(null);
 
   async function load() {
     loading = true;
@@ -26,7 +29,10 @@
     catch { error = tr('upnp.couldNotReadTheUpnp', 'Could not read the UPnP configuration.'); }
     finally { loading = false; }
   }
-  onMount(load);
+  onMount(() => {
+    void load();
+    getWan().then((w) => (wanIp = w.ipv4), () => {});
+  });
 
   async function apply(): Promise<boolean> {
     if (!data) return false;
@@ -58,6 +64,17 @@
 {:else if !data.installed}
   <NotInstalled feature={tr('upnp.upnp', 'UPnP')} pkg="miniupnpd-nftables" then={tr('upnp.thenComeBackHereTo', 'then come back here to turn on automatic port opening.')} />
 {:else}
+  {#if data.enabled && isPrivateIp(wanIp)}
+    <Notice class="u-max-w-740">
+      {#if isCgnatIp(wanIp)}
+        <b>{tr('upnp.behindProvider', 'Your provider shares one internet address between customers.')}</b>
+        {tr('upnp.behindProviderWhy', 'Ports that apps open here cannot be reached from the internet.')}
+      {:else}
+        <b>{tr('upnp.behindRouter', 'This router is behind another router (double NAT).')}</b>
+        {tr('upnp.behindRouterWhy', 'Apps may not be able to open ports, and an opened port is reachable from the internet only if the other router forwards it too.')}
+      {/if}
+    </Notice>
+  {/if}
   <div class="panel u-max-w-740 u-mb-16">
     <div class="panel-h">
       <h2>{tr('upnp.upnpService', 'UPnP Service')}</h2>
@@ -69,6 +86,9 @@
       {#if data.enabled}
         <div class="form-row"><div class="lbl">{tr('upnp.secureMode', 'Secure mode')}<Help text={tr('upnp.aDeviceMayOnlyOpen', 'A device may only open ports to itself, not other devices. Keep on.')} /></div>
           <div class="ctl"><label class="toggle"><input type="checkbox" bind:checked={data.secure} disabled={$session.readOnly} /><span class="track"></span><span class="knob"></span></label></div></div>
+        {#if !data.secure}
+          <Notice>{tr('upnp.insecure', 'Without secure mode every device can open ports for any other device, for example for your computer or a camera.')}</Notice>
+        {/if}
       {/if}
       {#if !$session.readOnly}<div class="form-actions"><button class="btn primary" onclick={apply} disabled={busy}>{busy ? tr('common.applying', 'Applying…') : tr('common.apply', 'Apply')}</button></div>{/if}
     </div>

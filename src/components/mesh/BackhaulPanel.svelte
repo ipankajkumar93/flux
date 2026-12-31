@@ -45,6 +45,8 @@
   const gateway = $derived(routers[0]);
   const aps = $derived(routers.slice(1));
   const locked = $derived(aps.filter((r) => r.problem === 'signIn'));
+  // The note names the locked ones; the list holds only the others.
+  const listed = $derived(aps.filter((r) => r.problem !== 'signIn'));
   const linked = $derived(aps.filter((r) => r.ready).length);
 
   async function load(quiet = false) {
@@ -69,7 +71,8 @@
       panel?.scrollIntoView({ block: 'center' });
     });
     const timer = setInterval(() => {
-      if (!document.hidden && linked > 0) void load(true);
+      // Also without a link: "Turn off" appears only once the Gateway no longer counts an access point (HW-140).
+      if (!document.hidden && (linked > 0 || gateway?.ready)) void load(true);
     }, AUTO_MS);
     return () => clearInterval(timer);
   });
@@ -196,81 +199,81 @@
             </ApSignInNote>
           </div>
         {/if}
-        <ul class="bh-list">
-          {#each aps as r (r.ip)}
-            {@const verdict = linkVerdict(r, routers)}
-            {@const facts = linkFacts(r.status)}
-            {@const log = linkLog(r.status)}
-            <li class="bh-row">
-              <b class="bh-name">{r.name}</b>
-              <div class="bh-info">
-                {#if working === r.ip}
-                  <span class="statechip st-sched" role="status">{step}…</span>
-                {:else if r.problem === 'monitored'}
-                  <span class="hint">
-                    {tr(
-                      'backhaul.monitored',
-                      'Monitored AP: it keeps its own settings. To use this, switch it to Adopted AP under Manage.'
-                    )}
-                  </span>
-                {:else if r.problem === 'signIn'}
-                  <span class="statechip st-sched">{tr('apSignIn.notSignedIn', 'Not signed in')}</span>
-                {:else if r.problem === 'update'}
-                  <span class="hint">{tr('autoChannel.updateFirst', 'Update Flux on this router first.')}</span>
-                {:else if r.problem === 'failed'}
-                  <span class="hint">{r.error}</span>
-                {:else}
-                  <span
-                    class="statechip bh-state {verdict.tone === 'ok'
-                      ? 'st-ok'
-                      : verdict.tone === 'warn'
-                        ? 'st-sched'
-                        : 'st-off'}"
-                  >
-                    {verdict.text}
-                  </span>
-                  {#each facts as f (f)}<span class="hint">{f}</span>{/each}
-                {/if}
-              </div>
-              {#if r.problem === 'monitored' && !readOnly}
-                <div class="bh-act">
-                  <button
-                    class="btn sm"
-                    type="button"
-                    disabled={working !== null}
-                    onclick={() => openManage(r.ip)}
-                    aria-label={tr('backhaul.manageName', 'Manage {name}', { name: r.name })}
-                  >
-                    {tr('search.manage', 'Manage')}
-                  </button>
-                </div>
-              {:else if !r.problem && !readOnly}
-                <div class="bh-act">
-                  {#if r.ready}
-                    <button class="btn sm danger" type="button" disabled={working !== null} onclick={() => remove(r)}>
-                      <Icon name="i-trash" size={14} />
-                      {tr('common.remove', 'Remove')}
-                    </button>
+        {#if listed.length}
+          <ul class="bh-list">
+            {#each listed as r (r.ip)}
+              {@const verdict = linkVerdict(r, routers)}
+              {@const facts = linkFacts(r.status)}
+              {@const log = linkLog(r.status)}
+              <li class="bh-row">
+                <b class="bh-name">{r.name}</b>
+                <div class="bh-info">
+                  {#if working === r.ip}
+                    <span class="statechip st-sched" role="status">{step}…</span>
+                  {:else if r.problem === 'monitored'}
+                    <span class="hint">
+                      {tr(
+                        'backhaul.monitored',
+                        'Monitored AP: it keeps its own settings. To use this, switch it to Adopted AP under Manage.'
+                      )}
+                    </span>
+                  {:else if r.problem === 'update'}
+                    <span class="hint">{tr('autoChannel.updateFirst', 'Update Flux on this router first.')}</span>
+                  {:else if r.problem === 'failed'}
+                    <span class="hint">{r.error}</span>
                   {:else}
-                    <button class="btn sm" type="button" disabled={working !== null} onclick={() => setUp(r)}>
-                      {tr('backhaul.setUp', 'Set up')}
-                    </button>
+                    <span
+                      class="statechip bh-state {verdict.tone === 'ok'
+                        ? 'st-ok'
+                        : verdict.tone === 'warn'
+                          ? 'st-sched'
+                          : 'st-off'}"
+                    >
+                      {verdict.text}
+                    </span>
+                    {#each facts as f (f)}<span class="hint">{f}</span>{/each}
                   {/if}
                 </div>
-              {/if}
-              {#if log.length && working !== r.ip}
-                <details class="bh-log">
-                  <summary>{tr('backhaul.history', 'What happened')}</summary>
-                  <ul>
-                    {#each log as e, i (i)}
-                      <li><span class="hint">{fmtTs(e.at)}</span> {e.text}</li>
-                    {/each}
-                  </ul>
-                </details>
-              {/if}
-            </li>
-          {/each}
-        </ul>
+                {#if r.problem === 'monitored' && !readOnly}
+                  <div class="bh-act">
+                    <button
+                      class="btn sm"
+                      type="button"
+                      disabled={working !== null}
+                      onclick={() => openManage(r.ip)}
+                      aria-label={tr('backhaul.manageName', 'Manage {name}', { name: r.name })}
+                    >
+                      {tr('search.manage', 'Manage')}
+                    </button>
+                  </div>
+                {:else if !r.problem && !readOnly}
+                  <div class="bh-act">
+                    {#if r.ready}
+                      <button class="btn sm danger" type="button" disabled={working !== null} onclick={() => remove(r)}>
+                        <Icon name="i-trash" size={14} />
+                        {tr('common.remove', 'Remove')}
+                      </button>
+                    {:else}
+                      <button class="btn sm" type="button" disabled={working !== null} onclick={() => setUp(r)}>
+                        {tr('backhaul.setUp', 'Set up')}
+                      </button>
+                    {/if}
+                  </div>
+                {/if}
+                {#if log.length && working !== r.ip}
+                  <details class="bh-log">
+                    <summary>{tr('backhaul.history', 'What happened')}</summary>
+                    <ul>
+                      {#each log as e, i (i)}
+                        <li><span class="hint">{fmtTs(e.at)}</span> {e.text}</li>
+                      {/each}
+                    </ul>
+                  </details>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        {/if}
         {#if canTurnOff(routers) && !readOnly}
           <div class="bh-off">
             <span class="hint">

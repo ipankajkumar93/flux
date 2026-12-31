@@ -33,12 +33,12 @@ test('@mutate @s2roam S2-R Roaming: usteer peers see each other; a Gateway steer
         .filter(([k]) => k.startsWith(`${other}#`))
         .map(([, v]) => v.ssid)
         .sort();
-    await waitFor(() => seen().length >= 2, 60_000, 3000);
+    const want = ['radio0', 'radio1'].map((r) => uciGet(other, `${mainWifi(other, r)}.ssid`)).sort();
+    // A network that a test removed moments ago stays in this list for a while.
+    await waitFor(() => seen().join() === want.join(), 120_000, 3000);
     const names = seen();
     console.log(`${me} sees ${other}:`, names);
-    expect(names, `${me} usteer sees ${other}'s SSIDs`).toEqual(
-      ['radio0', 'radio1'].map((r) => uciGet(other, `${mainWifi(other, r)}.ssid`)).sort()
-    );
+    expect(names, `${me} usteer sees ${other}'s SSIDs`).toEqual(want);
   }
   proofBoth('S2-R', 'each roaming service knows the networks of the other router');
   const level = async (v: '-70' | '-75') => {
@@ -56,11 +56,11 @@ test('@mutate @s2roam S2-R Roaming: usteer peers see each other; a Gateway steer
   };
   const apFollows = async (v: number) => {
     expect(
-      await waitFor(() => uciGet(AP, 'usteer.@usteer[0].min_snr') === String(v), 120_000, 3000),
-      `R2 uci min_snr ${v}`
+      await waitFor(() => uciGet(AP, 'usteer.@usteer[0].roam_trigger_snr') === String(v + 5), 120_000, 3000),
+      `R2 uci: level ${v}`
     ).toBe(true);
-    expect(uciGet(AP, 'usteer.@usteer[0].roam_trigger_snr')).toBe(String(v + 5));
-    expect(await waitFor(() => usteerRuntime(AP).min_snr === v, 60_000), `R2 usteer runs ${v}`).toBe(true);
+    expect(await waitFor(() => usteerRuntime(AP).roam_trigger_snr === v + 5, 60_000), `R2 usteer runs ${v}`).toBe(true);
+    expect(usteerRuntime(AP).min_snr, 'R2 throws nobody out for a weak signal').toBe(0);
     expect(uciChanges(AP), 'nothing staged on R2').toBe('');
     expect(uciGet(AP, 'flux.mesh.profile_rev'), 'R2 stores the new profile revision').toBe(
       String(JSON.parse(sh(GW, 'ubus call flux.mesh status')).profile_rev)
@@ -70,23 +70,23 @@ test('@mutate @s2roam S2-R Roaming: usteer peers see each other; a Gateway steer
   // (U-MESH-ROAM), so they are put back at the end.
   const usteerRaw = (ip: string) => sh(ip, 'cat /etc/config/usteer; echo .').slice(0, -1);
   const usteer0 = { [GW]: usteerRaw(GW), [AP]: usteerRaw(AP) };
-  const level0 = uciGet(AP, 'usteer.@usteer[0].min_snr');
-  expect(level0, 'the start level').not.toBe('-70');
+  const level0 = uciGet(AP, 'usteer.@usteer[0].roam_trigger_snr');
+  expect(level0, 'the start level').not.toBe('-65');
   try {
     await signIn(page, GW);
     const revBefore = String(JSON.parse(sh(GW, 'ubus call flux.mesh status')).profile_rev);
 
     // 1. Fresh tab (R2 not trusted here): R1 changes, R2 is flagged Out of sync and left untouched.
     await level('-70');
-    expect(uciGet(GW, 'usteer.@usteer[0].min_snr')).toBe('-70');
     expect(uciGet(GW, 'usteer.@usteer[0].roam_trigger_snr')).toBe('-65');
-    expect(usteerRuntime(GW).min_snr, 'R1 usteer runs the new threshold').toBe(-70);
+    expect(usteerRuntime(GW).roam_trigger_snr, 'R1 usteer runs the new threshold').toBe(-65);
+    expect(usteerRuntime(GW).min_snr, 'R1 throws nobody out for a weak signal').toBe(0);
     expect(uciChanges(GW)).toBe('');
     expect(
       String(JSON.parse(sh(GW, 'ubus call flux.mesh status')).profile_rev),
       'steering is part of the profile revision'
     ).not.toBe(revBefore);
-    expect(uciGet(AP, 'usteer.@usteer[0].min_snr'), 'untrusted AP untouched').toBe(level0);
+    expect(uciGet(AP, 'usteer.@usteer[0].roam_trigger_snr'), 'untrusted AP untouched').toBe(level0);
     await openRoute(page, 'beacons');
     const row = page.locator('.main tr').filter({ hasText: AP });
     await expect(row).toContainText('Out of sync', { timeout: 60_000 });
@@ -107,8 +107,11 @@ test('@mutate @s2roam S2-R Roaming: usteer peers see each other; a Gateway steer
         .first()
     ).toBeVisible({ timeout: 120_000 });
     await apFollows(-75);
-    expect(usteerRuntime(GW).min_snr).toBe(-75);
+    expect(usteerRuntime(GW).roam_trigger_snr).toBe(-70);
     proofBoth('S2-R', 'signed in: the next change follows by itself');
+    for (const ip of [GW, AP])
+      expect([uciGet(ip, 'usteer.@usteer[0].min_snr'), usteerRuntime(ip).min_snr], ip).toEqual(['0', 0]);
+    proofBoth('S2-R', 'no level makes a router disconnect or refuse a device for its weak signal');
 
     // 3. On the Adopted AP the controls are read-only and say where they are set.
     const ap = await page.context().newPage();

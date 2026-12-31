@@ -38,3 +38,17 @@ test('saveRule keeps fields the user did not change exactly as stored', async ()
     router.restore();
   }
 });
+
+test('HW-121: several addresses or ports are written with spaces, a comma makes fw4 skip the whole rule', async () => {
+  const router = createMockRouter({ uci: { firewall: { r: { '.type': 'rule', name: 'r', src: 'lan', dest: 'wan', target: 'DROP', src_ip: ['10.0.0.1', '10.0.0.2'] } } } });
+  try {
+    const [loaded] = await loadRules();
+    await saveRule({ ...loaded!, srcIp: `${loaded!.srcIp}, 10.0.0.3`, destPort: '80,443', srcMac: 'aa:bb:cc:dd:ee:01;aa:bb:cc:dd:ee:02' });
+    const set = router.calls.filter((c) => c.method === 'set').at(-1)?.params?.values as Record<string, string>;
+    assert.equal(set.src_ip, '10.0.0.1 10.0.0.2 10.0.0.3');
+    assert.equal(set.dest_port, '80 443');
+    assert.equal(set.src_mac, 'AA:BB:CC:DD:EE:01 AA:BB:CC:DD:EE:02');
+  } finally {
+    router.restore();
+  }
+});

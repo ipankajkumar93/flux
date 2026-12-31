@@ -3,9 +3,10 @@
   // Parental schedule for the selected device: blocked days and hours (overnight windows allowed).
   import type { ParentalDraft } from '../../lib/deviceDrawer';
   import { toggleDay } from '../../lib/deviceDrawer';
-  import { WEEKDAYS } from '../../lib/parental';
+  import { WEEKDAYS, scheduleProblem } from '../../lib/parental';
   import { session } from '../../lib/stores';
   import Help from '../Help.svelte';
+  import TimePick from '../TimePick.svelte';
   import { monitoredDhcpOff } from '../../lib/meshMembership';
   import Icon from '../Icon.svelte';
 
@@ -21,6 +22,7 @@
   let { draft = $bindable(), hasRule, busy, canEdit, dirty, onSave, onRemoveAll }: Props = $props();
   // HW-57: on a Monitored AP with DHCP off a schedule can only be turned off (and saved) or removed.
   const locked = $derived($monitoredDhcpOff);
+  const problem = $derived(draft.enabled ? scheduleProblem(draft.days, draft.from, draft.to) : '');
   const off = $derived(!canEdit || busy || !draft.enabled || locked);
 </script>
 
@@ -35,10 +37,10 @@
   </label>
 </div>
 
-<div class:pc-disabled={!draft.enabled} aria-disabled={!draft.enabled}>
+<div>
   <div class="form-row">
     <div class="lbl">{tr('parentalSchedule.blockedDays', 'Blocked days')}<Help text={tr('parentalSchedule.daysTheBlockApplies', 'Days the block applies.')} /></div>
-    <div class="ctl">
+    <div class="ctl" class:pc-disabled={!draft.enabled} aria-disabled={!draft.enabled}>
       <div class="days">
         {#each WEEKDAYS as d (d)}<button
             type="button"
@@ -59,26 +61,24 @@
         text={tr('parentalSchedule.supportsSameDayEG', 'Supports same-day (e.g. 14:00 to 16:00) AND overnight bedtime windows (e.g. 21:00 to 07:00).')}
       />
     </div>
-    <div class="ctl">
-      <input type="time" bind:value={draft.from} disabled={off} />
+    <div class="ctl" class:pc-disabled={!draft.enabled} aria-disabled={!draft.enabled}>
+      <TimePick bind:value={draft.from} label={tr('timePick.blockedFrom', 'Blocked from')} disabled={off} />
       <span class="time-to">
         <span class="hint">{tr('common.to', 'to')}</span>
-        <input type="time" bind:value={draft.to} disabled={off} />
+        <TimePick bind:value={draft.to} label={tr('timePick.blockedUntil', 'Blocked until')} disabled={off} />
       </span>
       {#if draft.from > draft.to}<span class="statechip st-sched">{tr('parentalSchedule.overnight', 'Overnight')}</span>{/if}
     </div>
   </div>
 </div>
-{#if draft.enabled && draft.days.length === 0}<p class="hint u-c-warn-text u-m-4-0-0">
-    {tr('parentalSchedule.selectAtLeastOneDay', 'Select at least one day.')}
-  </p>{/if}
+{#if problem}<p class="hint u-c-warn-text u-m-4-0-0" role="alert">{problem}</p>{/if}
 {#if !$session.readOnly}
   <div class="form-actions">
     {#if hasRule}<button class="btn" onclick={onRemoveAll} disabled={busy || !canEdit}><Icon name="i-trash" size={14} /> {tr('parentalSchedule.removeAllLimits', 'Remove all limits')}</button>{/if}
     <button
       class="btn primary"
       onclick={onSave}
-      disabled={busy || !canEdit || !dirty || (draft.enabled && draft.days.length === 0) || (locked && draft.enabled)}
+      disabled={busy || !canEdit || !dirty || problem !== '' || (locked && draft.enabled)}
     >
       {tr('parentalSchedule.saveSchedule', 'Save schedule')}
     </button>

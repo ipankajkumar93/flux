@@ -3,7 +3,7 @@
   import { tr } from '../../lib/i18n';
   // Traffic rules: the editor for a new or edited rule, then each rule with order, edit, on/off and delete.
   import type { FwRule, FwZone } from '../../lib/firewall';
-  import { POLICIES, PROTOS, ruleSourceText, type RuleDraft } from '../../lib/firewallView';
+  import { POLICIES, PROTOS, decidedBy, ruleSourceText, type RuleDraft } from '../../lib/firewallView';
   import { session } from '../../lib/stores';
   import { isPortOrRange } from '../../lib/validate';
   import TagInput from '../TagInput.svelte';
@@ -149,11 +149,18 @@
           {/if}
           {#each rules as r, idx (r.id)}
             {@const from = ruleSourceText(r)}
+            {@const above = decidedBy(rules, idx)}
             <tr class:offline={!r.enabled}>
               <td><b>{r.name || tr('fwRules.unnamed', '(unnamed)')}</b></td>
               <td>
                 {r.src || tr('fwRules.any', 'any')} → {r.dest || tr('fwRules.any', 'any')}
                 {#if from}<div class="hint mono">{from}</div>{/if}
+                {#if r.more?.length}<div class="hint">
+                    {tr('fwRules.moreOptions', 'More conditions, set outside Flux: {options}', { options: r.more.join(', ') })}
+                  </div>{/if}
+                {#if above}<div class="hint">
+                    {tr('fwRules.noEffect', 'No effect: "{name}" above already decides this traffic.', { name: above.name || tr('fwRules.unnamed', '(unnamed)') })}
+                  </div>{/if}
               </td>
               <td class="mono">
                 {r.proto === 'all' ? tr('fwRules.any', 'any') : r.proto}{#if r.destPort}
@@ -243,6 +250,35 @@
               />
             </div>
           </div>
+          <div class="fw-zgrid">
+            <label class="fw-zf u-col-span-2">
+              <span class="hint">{tr('fwRules.sourceMac', 'Source MAC')}</span><input
+                type="text"
+                class="mono"
+                bind:value={draft.srcMac}
+                placeholder={tr('fwRules.macAaBbCcDd', 'MAC (AA:BB:CC:DD:EE:FF)')}
+                spellcheck="false"
+              />
+            </label>
+            <label class="fw-zf">
+              <span class="hint">{tr('fwRules.sourceIpOrCidr', 'Source IP or CIDR')}</span><input
+                type="text"
+                class="mono"
+                bind:value={draft.srcIp}
+                placeholder={tr('fwRules.ipOrCidr', 'IP or CIDR')}
+                spellcheck="false"
+              />
+            </label>
+            <div class="fw-zf">
+              <span class="hint">{tr('fwRules.sourcePorts', 'Source ports')}</span><TagInput
+                bind:value={draft.srcPort}
+                sep=" "
+                placeholder="1024-65535"
+                validate={isPortOrRange}
+                compact
+              />
+            </div>
+          </div>
           <div class="mcard-actions">
             <button class="btn sm primary" onclick={onSave} disabled={busy}>{tr('common.save', 'Save')}</button>
             <button class="btn sm ghost" onclick={onCancel} disabled={busy}>{tr('common.cancel', 'Cancel')}</button>
@@ -251,6 +287,7 @@
       {/if}
       {#each rules as r, idx (r.id)}
         {@const from = ruleSourceText(r)}
+        {@const above = decidedBy(rules, idx)}
         <div class="mcard" style={!r.enabled ? 'opacity:.62' : ''}>
           <div class="mcard-h">
             <b>{r.name || tr('fwRules.unnamed', '(unnamed)')}</b>
@@ -264,6 +301,12 @@
             <span>{r.proto === 'all' ? tr('fwRules.any', 'any') : r.proto}{r.destPort ? `:${r.destPort}` : ''}</span>
             {#if from}<span>{from}</span>{/if}
           </div>
+          {#if r.more?.length}<div class="hint">
+            {tr('fwRules.moreOptions', 'More conditions, set outside Flux: {options}', { options: r.more.join(', ') })}
+          </div>{/if}
+          {#if above}<div class="hint">
+            {tr('fwRules.noEffect', 'No effect: "{name}" above already decides this traffic.', { name: above.name || tr('fwRules.unnamed', '(unnamed)') })}
+          </div>{/if}
           {#if !$session.readOnly}
             <div class="mcard-actions">
               <button class="btn sm" onclick={() => onEdit(r)} disabled={busy}><Icon name="i-edit" size={14} /> {tr('common.edit', 'Edit')}</button>

@@ -458,7 +458,7 @@ test('mesh.js Smart Wi-Fi & Roaming configures usteer (primary), falls back to d
   assert.equal(h1.assistBtns['-75'].disabled, false);
   assert.equal(h1.elements['.mx-assist-row'].classList!.contains('off'), false);
   const setUsteer75 = uciOps.find((x) => x.op === 'set' && x.config === 'usteer');
-  assert.equal(setUsteer75!.values!.min_snr, '-75');
+  assert.deepEqual([setUsteer75!.values!.min_snr, setUsteer75!.values!.roam_trigger_snr], ['0', '-70']);
 
   // Click Roaming assistant pill -80 dBm and verify scaled usteer thresholds + wireless bss_transition
   uciOps.length = 0;
@@ -471,8 +471,8 @@ test('mesh.js Smart Wi-Fi & Roaming configures usteer (primary), falls back to d
   assert.equal(setUsteer80!.section, 'cfg01');
   assert.equal(setUsteer80!.values!.roam_scan_snr, '-70');
   assert.equal(setUsteer80!.values!.roam_trigger_snr, '-75');
-  assert.equal(setUsteer80!.values!.min_snr, '-80');
-  assert.equal(setUsteer80!.values!.min_snr_kick_delay, '5000');
+  assert.deepEqual([setUsteer80!.values!.min_snr, setUsteer80!.values!.roam_trigger_snr], ['0', '-75']);
+  assert.equal(setUsteer80!.values!.min_snr_kick_delay, '0', 'never disconnected for a weak signal');
 
   const setWifiLan = uciOps.find((x) => x.op === 'set' && x.config === 'wireless' && x.section === 'default_radio0');
   assert.ok(setWifiLan);
@@ -490,7 +490,7 @@ test('mesh.js Smart Wi-Fi & Roaming configures usteer (primary), falls back to d
   assert.equal(h1.assistBtns['-80'].disabled, false);
   await flush();
   const setUsteerBs = uciOps.find((x) => x.op === 'set' && x.config === 'usteer');
-  assert.equal(setUsteerBs!.values!.assoc_steering, '1');
+  assert.equal(setUsteerBs!.values!.assoc_steering, '0');
   assert.equal(setUsteerBs!.values!.load_balancing_threshold, '1');
   assert.equal(setUsteerBs!.values!.band_steering_threshold, '5');
   assert.equal(setUsteerBs!.values!.band_steering_min_snr, '-65');
@@ -517,7 +517,7 @@ test('mesh.js Smart Wi-Fi & Roaming configures usteer (primary), falls back to d
   h1.handlers.get('.mx-roamassist-toggle')?.();
   await flush();
   const setUsteerOff = uciOps.find((x) => x.op === 'set' && x.config === 'usteer');
-  assert.equal(setUsteerOff!.values!.min_snr, '0');
+  assert.deepEqual([setUsteerOff!.values!.min_snr, setUsteerOff!.values!.roam_trigger_snr], ['0', '0']);
   assert.equal(h1.assistBtns['-80'].disabled, true);
   assert.equal(h1.assistBtns['-80'].classList!.contains('active'), true);
   assert.equal(h1.elements['.mx-assist-row'].classList!.contains('off'), true);

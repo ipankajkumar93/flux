@@ -33,12 +33,24 @@ test('every place that needs a sign-in uses the notice', () => {
     'DeviceDrawer.svelte',
     'Devices.svelte',
     'FleetUpdateTable.svelte',
+    'NetShareCard.svelte',
     'OverviewPorts.svelte',
     'ParentalControls.svelte',
     'ParentalPlace.svelte',
     'SnapshotPeers.svelte',
     'WifiScheduleApStatus.svelte'
   ]);
+});
+
+// User decision 2026-12-30: a list beside the notice does not repeat the access points the notice names.
+test('no list or table beside the notice says "Not signed in" again', () => {
+  assert.deepEqual(using(/'apSignIn\.notSignedIn'/), ['OverviewDetailBeacon.svelte']);
+  for (const name of ['WifiScheduleApStatus', 'SnapshotPeers', 'AutoChannelPanel', 'BackhaulPanel']) {
+    const src = files.find((f) => f.name === `${name}.svelte`)?.src ?? '';
+    assert.match(src, /const listed = \$derived\(\w+\.filter\(\(r\) => (!r\.signIn|r\.problem !== 'signIn')\)\)/, name);
+    assert.match(src, /\{#if listed\.length\}\s*<ul/, `${name}: no empty list`);
+    assert.match(src, /\{#each listed as r /, name);
+  }
 });
 
 test('a router that is not signed in has the same words everywhere', () => {

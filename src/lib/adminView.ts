@@ -1,6 +1,6 @@
 // Administration page helpers (U-R5r): scheduled-reboot time, field checks and the LuCI map rows.
 import type { RebootSchedule, SysCfg } from './system';
-import { hostnameProblem, isHostnameOrIp, isIntIn, passwordProblem } from './validate';
+import { hostnameProblem, isClockTime, isHostnameOrIp, isIntIn, passwordProblem } from './validate';
 
 export const DOW = [
   { v: '*', label: 'Every day' },
@@ -16,15 +16,12 @@ export const DOW = [
 export const ADMIN_PASSWORD_MAX = 128;
 
 export const schedTimeText = (s: Pick<RebootSchedule, 'hour' | 'minute'>): string =>
-  String(s.hour).padStart(2, '0') + ':' + String(s.minute).padStart(2, '0');
+  !Number.isInteger(s.hour) ? '' : String(s.hour).padStart(2, '0') + ':' + String(s.minute).padStart(2, '0');
 
-/** "HH:MM" from a time input, clamped to a real time of day. */
+/** "HH:MM" from a time input; an emptied or impossible one gives NaN, which cannot be saved (rebootTimeProblem). */
 export function parseSchedTime(value: string): { hour: number; minute: number } {
-  const [h, m] = value.split(':');
-  return {
-    hour: Math.min(23, Math.max(0, +(h ?? '') || 0)),
-    minute: Math.min(59, Math.max(0, +(m ?? '') || 0))
-  };
+  const [h, m] = isClockTime(value) ? value.split(':') : [];
+  return { hour: Number(h ?? NaN), minute: Number(m ?? NaN) };
 }
 
 /** A hostname LuCI already set is kept as is; a changed one must be valid. */

@@ -18,12 +18,14 @@ const main = (page: Page) => page.locator('.main');
 let r1 = { wireless: '', usteer: '' };
 let r2 = { wireless: '', usteer: '' };
 let pref0 = '';
+let rev2 = '';
 test.beforeAll(() => {
   expect(uciChanges(GW), 'R1 clean').toBe('');
   expect(uciChanges(AP), 'R2 clean').toBe('');
   r1 = snap(GW);
   r2 = snap(AP);
   pref0 = sh(GW, 'uci -q get flux.mesh.roaming_pref || true');
+  rev2 = sh(AP, 'uci -q get flux.mesh.profile_rev || true');
   expect(Number(ft(GW)), 'R1 runs 802.11r at the start').toBeGreaterThan(0);
 });
 test.afterAll(() => {
@@ -37,12 +39,18 @@ test.afterAll(() => {
         console.log(`S2-R2 afterAll: restoring ${c} on ${ip}`);
         sh(
           ip,
-          `uci import ${c} <<'EOF'\n${s[c]}\nEOF\nuci commit ${c}; ${c === 'wireless' ? 'wifi reload' : '/etc/init.d/usteer restart'}; true`
+          `uci import ${c} <<'EOF'\n${s[c]}\nEOF\nuci commit ${c}; ${c === 'wireless' ? 'wifi reload; ucode /usr/libexec/flux/ap-revive.uc watch' : '/etc/init.d/usteer restart'}; true`,
+          120_000
         );
       }
     }
   }
-  if (!pref0) sh(GW, 'uci -q delete flux.mesh.roaming_pref; uci commit flux; true');
+  sh(
+    GW,
+    `${pref0 ? `uci set flux.mesh.roaming_pref=${pref0}` : 'uci -q delete flux.mesh.roaming_pref'}; uci commit flux; true`
+  );
+  // Which settings of the Gateway the access point has: it belongs to the Wi-Fi settings put back above.
+  if (/^[0-9a-f]+$/.test(rev2)) sh(AP, `uci set flux.mesh.profile_rev=${rev2}; uci commit flux`);
 });
 
 async function toggle(page: Page, name: string, on: boolean, toast: RegExp) {
@@ -79,7 +87,8 @@ test('@mutate @s2r2 S2-R2 Band Steering + Seamless roaming off/on on the Gateway
   await expect(row).toContainText('Out of sync', { timeout: 60_000 });
   await row.getByRole('button', { name: 'Sync now' }).click();
   expect(await useGatewayPassword(page), 'sign-in form shown').toBe(true);
-  await main(page).getByRole('button', { name: 'Sync Wi-Fi' }).click({ timeout: 30_000 });
+  // Signed in, Flux may already bring it up to date by itself: then there is nothing left to press.
+  await clickIfShown(main(page).getByRole('button', { name: 'Sync Wi-Fi' }), 15_000);
   await clickIfShown(
     page
       .getByRole('dialog')
@@ -112,6 +121,11 @@ test('@mutate @s2r2 S2-R2 Band Steering + Seamless roaming off/on on the Gateway
     'band steering back on both'
   ).toBe(true);
   proofBoth('S2-R2', 'on again: the access point follows by itself');
+  for (const ip of [GW, AP]) {
+    expect(uciGet(ip, 'usteer.@usteer[0].assoc_steering'), ip).toBe('0');
+    expect(rt(ip).assoc_steering, ip).toBe(false);
+  }
+  proofBoth('S2-R2', 'on again: neither running service refuses devices at the door (assoc_steering off)');
   for (const [ip, s] of [
     [GW, r1],
     [AP, r2]
@@ -126,7 +140,9 @@ test('@mutate @s2r2 S2-R2 Band Steering + Seamless roaming off/on on the Gateway
       return was.filter((l) => !now.includes(l));
     };
     const allowed = (l: string) => ip === AP && / ; option (bss_transition|ieee80211v)='1'$/.test(l);
-    const same = await waitFor(() => lost().length === 0 && extra().every(allowed), 120_000, 3000);
+    // The roaming code all networks shared once is taken out by the first save (U-ROAMDOMAIN, row MESH-10).
+    const oldCode = (l: string) => / ; option mobility_domain='4f57'$/.test(l);
+    const same = await waitFor(() => lost().every(oldCode) && extra().every(allowed), 120_000, 3000);
     // Names of the options only: values can be passwords.
     const names = (l: string[]) => l.map((x) => x.replace(/=.*$/, '')).join(', ');
     if (!same || extra().length)

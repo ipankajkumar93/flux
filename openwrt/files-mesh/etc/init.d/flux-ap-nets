@@ -1,0 +1,8 @@
+#!/bin/sh /etc/rc.common
+# Closes this access point to the Gateway's Guest and IoT networks before the network starts. No process runs.
+START=19
+
+start() {
+	uci -q show network | grep -q '^network\.flux_net_' || return 0
+	ucode /usr/libexec/flux/ap-nets.uc rules
+}

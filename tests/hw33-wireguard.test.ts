@@ -128,3 +128,38 @@ test('HW-34: installed but not loaded → needs-restart; create refuses; the res
   assert.ok(acl.flux?.read?.ubus?.network?.includes('get_proto_handlers'), 'ACL: read');
   assert.ok(acl.flux?.write?.ubus?.network?.includes('restart'), 'ACL: restart');
 });
+
+// HW-143 (R1, 2026-12-30): after a network restart netifd had no `dhcp`: the uplink was "up" without an address.
+test('HW-143: a connection type that is missing after the restart gets one more restart, then a plain message', async () => {
+  const run = async (gapsAfter: number, late = 0) => {
+    let restarts = 0;
+    let asked = 0;
+    const router = createMockRouter({
+      stats: WG,
+      uci: { network: {}, firewall: {} },
+      handlers: {
+        'network.get_proto_handlers': () => {
+          if (!restarts) return { static: {}, dhcp: {}, pppoe: {} };
+          const gap = restarts <= gapsAfter || asked++ < late;
+          return { static: {}, wireguard: {}, pppoe: {}, ...(gap ? {} : { dhcp: {} }) };
+        },
+        'network.restart': () => {
+          restarts++;
+          return {};
+        }
+      }
+    });
+    try {
+      const result = await restartNetworkService(undefined, { budgetMs: 200, stepMs: 5 }).catch((e: Error) => e.message);
+      return { result, restarts };
+    } finally {
+      router.restore();
+    }
+  };
+  assert.deepEqual(await run(0), { result: true, restarts: 1 }, 'nothing missing: one restart');
+  assert.deepEqual(await run(0, 2), { result: true, restarts: 1 }, 'still loading: no second restart');
+  assert.deepEqual(await run(1), { result: true, restarts: 2 }, 'dhcp missing: one more restart');
+  const never = await run(9);
+  assert.equal(never.restarts, 2, 'never in a circle');
+  assert.match(String(never.result), /came back without dhcp/);
+});

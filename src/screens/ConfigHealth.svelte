@@ -13,7 +13,8 @@
     applyAuditFixes,
     fleetAuditState,
     runFleetConfigAudit,
-    type AuditFinding
+    type AuditFinding,
+    type RouterAuditSummary
   } from '../lib/audit';
   import ApSignInNote from '../components/ApSignInNote.svelte';
   import { signInToAps } from '../lib/apSignIn';
@@ -22,6 +23,7 @@
     batchFixToast,
     fixAllPlan,
     fixFailuresFrom,
+    hasCard,
     HEALTH_LUCI_ROWS,
     scanSlots,
     selectAllSafe,
@@ -59,6 +61,8 @@
   const routers = $derived((report?.routers ?? []).map((r) => ({ ...r, name: $nodeNameOf(r.ip, r.name) })));
   const findings = $derived(report?.findings ?? []);
   const lockedRouters = $derived(routers.filter((r) => r.role !== 'gateway' && !r.authenticated));
+  const failMsg = $derived((r: RouterAuditSummary) => (!r.authenticated && $beaconAuthStates[r.ip]?.lastError) || '');
+  const shownRouters = $derived(routers.filter((r) => hasCard(r, failMsg(r))));
   const unauthenticatedIps = $derived(lockedRouters.map((r) => r.ip));
   const safeFixableFindings = $derived(findings.filter((f) => f.fixable && !f.allowPassphraseInput));
   const fixableCount = $derived(findings.filter((f) => f.fixable).length);
@@ -260,10 +264,10 @@
     />
   {/if}
 
-  {#each routers as r (r.ip)}
+  {#each shownRouters as r (r.ip)}
     <HealthRouterCard
       {r}
-      authFailMsg={(!r.authenticated && $beaconAuthStates[r.ip]?.lastError) || ''}
+      authFailMsg={failMsg(r)}
       focused={focusedIp === r.ip}
       bind:selectedIds
       bind:choiceById

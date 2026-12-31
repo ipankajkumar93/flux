@@ -576,17 +576,14 @@ test('while a rollback window is open, plain apply / commit / another rollback-a
     assert.ok(Number(sessionStorage.getItem('flux-rollback-pending')) > Date.now(), 'survives a reload of this tab');
 
     const appliesBefore = router.calls.filter((c) => c.method === 'apply').length;
-    await uciSet('system', 's', { hostname: 'x' });
     const isGuard = (e: unknown) =>
       errCode(e) === ROLLBACK_PENDING_CODE && /press Keep or Revert/.test(String((e as Error | null)?.message));
+    // HW-120: rpcd refuses `uci revert` in the window too, so nothing may be staged in the first place.
+    const setsBefore = router.calls.filter((c) => c.method === 'set').length;
+    await assert.rejects(() => uciSet('system', 's', { hostname: 'x' }), isGuard);
+    assert.equal(router.calls.filter((c) => c.method === 'set').length, setsBefore, 'the edit never reached the router');
     await assert.rejects(() => uciApply(), isGuard);
-    assert.ok(
-      router.calls.some((c) => c.method === 'revert' && c.params?.config === 'system'),
-      'refused save is discarded, not left staged'
-    );
-    await uciSet('system', 's', { hostname: 'y' });
     await assert.rejects(() => uciCommit('system'), isGuard);
-    await uciSet('system', 's', { hostname: 'z' });
     await assert.rejects(() => uciApplyRollback(30), isGuard);
     await assert.rejects(() => applyWithVerifiedConfirm({ configs: ['system'] }), isGuard);
     assert.equal(
@@ -636,6 +633,32 @@ test('while a rollback window is open, plain apply / commit / another rollback-a
   }
 });
 
+test('HW-120: another tab or LuCI waits for Keep: the refused edit is taken back as soon as the router allows it', async () => {
+  let waits = true; // rpcd refuses apply AND revert while any change waits for its confirm
+  const sent: string[] = [];
+  const step = (name: string) => () => {
+    sent.push(waits && name !== 'set' ? `${name} refused` : name);
+    return waits && name !== 'set' ? ubusError(6) : {};
+  };
+  const router = createMockRouter({
+    rollbackGuard: true,
+    uci: { system: { s: { '.type': 'system' } } },
+    handlers: { 'uci.set': step('set'), 'uci.apply': step('apply'), 'uci.revert': step('revert') }
+  });
+  try {
+    await uciSet('system', 's', { hostname: 'x' });
+    await assert.rejects(() => uciApplyRollback(30), /earlier change/);
+    await assert.rejects(() => uciSet('system', 's', { hostname: 'y' }), /earlier change/);
+    assert.deepEqual(sent, ['set', 'apply refused', 'revert refused', 'revert refused'], 'nothing new on top of the leftover');
+    waits = false;
+    sent.length = 0;
+    await uciSet('system', 's', { hostname: 'z' });
+    assert.deepEqual(sent, ['revert', 'set'], 'the old edit goes before the new one is staged');
+  } finally {
+    router.restore();
+  }
+});
+
 test('each beacon client tracks its own rollback window', async () => {
   const router = createMockRouter({
     rollbackGuard: true,
@@ -646,11 +669,9 @@ test('each beacon client tracks its own rollback window', async () => {
     await b.login('root', 'secret');
     await b.uciSet('system', '@system[0]', { hostname: 'beacon-a' });
     await b.uciApplyRollback(60);
-    await b.uciSet('system', '@system[0]', { hostname: 'beacon-b' });
-    await assert.rejects(
-      () => b.uciApply(),
-      (e: unknown) => errCode(e) === ROLLBACK_PENDING_CODE
-    );
+    const isGuard = (e: unknown) => errCode(e) === ROLLBACK_PENDING_CODE;
+    await assert.rejects(() => b.uciSet('system', '@system[0]', { hostname: 'beacon-b' }), isGuard);
+    await assert.rejects(() => b.uciApply(), isGuard);
     // The Gateway's own window is independent
     assert.equal(pendingRollbackSeconds(), 0);
     await b.uciConfirm();

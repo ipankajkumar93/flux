@@ -283,7 +283,17 @@ emit_capabilities() {
 	$(wifi_ap_limits)
 	EOF
 	json_close_object
+	json_add_string offload "$(offload_state)"
 	json_dump
+}
+
+# What the firewall loaded: it falls back to software by itself when a port cannot use the hardware.
+offload_state() {
+	case "$(nft list flowtables inet 2>/dev/null)" in
+		*"flags offload"*) echo hardware ;;
+		*"flowtable ft"*) echo software ;;
+		*) echo off ;;
+	esac
 }
 
 # Nothing on a router without Wi-Fi: ucode-mod-nl80211 comes with OpenWrt's own wifi-scripts.
@@ -727,7 +737,7 @@ do_clear_history() {
 
 case "$1" in
 	list)
-		printf '{"status":{},"downtime_log":{},"speed_history":{},"speed_job":{},"capabilities":{},"thermal":{},"probe_now":{},"run_speedtest":{"backend":"string","server":"string"},"clear_history":{"target":"string"},"revive_ap":{}}\n'
+		printf '{"status":{},"downtime_log":{},"speed_history":{},"speed_job":{},"capabilities":{},"thermal":{},"probe_now":{},"run_speedtest":{"backend":"string","server":"string"},"clear_history":{"target":"string"},"revive_ap":{},"dhcp_servers":{}}\n'
 		;;
 	call)
 		read -r input
@@ -741,6 +751,8 @@ case "$1" in
 			probe_now) do_probe_now ;;
 			# HW-30: restart only radios whose AP is up without carrier next to a STA (checked here, no arguments).
 			revive_ap) ucode /usr/libexec/flux/ap-revive.uc revive 2>/dev/null || printf '{"revived":[]}\n' ;;
+			# LAN-06: other DHCP servers on the networks of this router (no arguments).
+			dhcp_servers) /usr/libexec/flux/dhcp-ask 2>/dev/null || printf '{"available":false,"servers":[]}\n' ;;
 			run_speedtest)
 				json_init
 				json_load "${input:-"{}"}"

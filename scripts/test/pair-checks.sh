@@ -165,6 +165,23 @@ on fx-gw 'mv /tmp/curl /usr/bin/curl; uci set flux.mesh.role=standalone; uci com
 is "a router that is no Gateway: as before" "$(ap_says "$AP")" "signed in over https"
 on fx-gw 'uci set flux.mesh.role=controller; uci commit flux'
 
+echo "--- connected over Wi-Fi"
+signal() { paired "$1" >/dev/null; python3 -I -c 'import json,sys; print(next((n.get("signal") for n in json.load(open(sys.argv[1]))["nodes"] if n["ip"]==sys.argv[2]), "not listed"))' "$T/n.json" "$1"; }
+is "with a cable: no signal" "$(signal "$AP")" None
+on fx-ap 'cat > /tmp/fake-bh.uc <<EOF
+import * as uloop from "uloop";
+import { connect } from "ubus";
+uloop.init();
+let c = connect();
+c.publish("flux.backhaul", { status: { call: (req) => req.reply({ link: { signal: -58 } }) } });
+uloop.run();
+EOF
+echo wireless > /tmp/flux-backhaul.way; (ucode /tmp/fake-bh.uc >/dev/null 2>&1 & echo $! > /tmp/fake-bh.pid)'; sleep 2
+is "the Gateway lists its signal" "$(signal "$AP")" -58
+is "but does not save it (flash)" "$(on fx-gw 'cat /etc/flux/mesh-peers.json /tmp/flux-mesh-peers.json | grep -c signal')" 0
+on fx-ap 'kill $(cat /tmp/fake-bh.pid); rm -f /tmp/flux-backhaul.way'
+is "cable again: no signal" "$(signal "$AP")" None
+
 echo "--- removed"
 is "removed" "$(mesh fx-gw remove_node "{\"ip\":\"$AP\"}" | field ok)" True
 is "gone from the list" "$(paired "$AP")" "not listed"

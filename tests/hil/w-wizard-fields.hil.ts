@@ -124,7 +124,7 @@ test(`@mutate @wz5 ${rowId('WZ5')} Wizard Show password, Country / region, Secur
   // By design a wizard run that writes a main SSID gives it Flux's main-SSID defaults, 802.11r included
   // (wireless.ts fastRoamingOptions; HW-56 only spares SSIDs it leaves unchanged). R1 already runs them; on an AP
   // whose SSID ran without FT the only accepted difference is those four options added to default_radio0.
-  const ft = "\toption ieee80211r '1'\n\toption mobility_domain '4f57'\n\toption ft_over_ds '0'\n\toption ft_psk_generate_local '1'\n";
+  const ft = "\toption ieee80211r '1'\n\toption ft_over_ds '0'\n";
   const exp = { ...s0 };
   if (ON_AP && !/config wifi-iface 'default_radio0'\n(?:\t[^\n]*\n)*?\toption ieee80211r '1'/.test(s0.wireless)) {
     exp.wireless = s0.wireless.replace(/(config wifi-iface 'default_radio0'\n(?:\t[^\n]*\n)*)/, `$1${ft}`).replace(/\toption ieee80211r '0'\n(?=(?:\t[^\n]*\n)*\toption ieee80211r '1')/, '');

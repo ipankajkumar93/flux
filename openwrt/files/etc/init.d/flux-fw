@@ -15,7 +15,10 @@ service_triggers() {
 	procd_add_reload_trigger flux
 	# A Wi-Fi change from LuCI can leave a 5 GHz network off the air (HW-30, HW-91). Flux repairs its own changes from
 	# the page; this looks after everybody else's, a few seconds after the reload.
-	procd_add_config_trigger "config.change" "wireless" /usr/bin/ucode /usr/libexec/flux/ap-revive.uc watch
+	# In the background: procd runs the jobs of all services one after the other, and this one waits on purpose. In front
+	# of the DHCP server's it kept a new network without addresses for 20 s (HW-160).
+	procd_add_config_trigger "config.change" "wireless" /bin/sh -c \
+		"ucode /usr/libexec/flux/ap-revive.uc watch </dev/null >/dev/null 2>&1 &"
 }
 
 reload_service() {

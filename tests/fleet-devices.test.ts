@@ -473,3 +473,89 @@ test('pickWirelessStatus falls back to luci-rpc when 25.12 netifd rejects networ
   assert.deepEqual(ifnames(pickWirelessStatus([{ ok: true, data: radios }, { ok: false } as unknown as BatchItem])), ['phy0-ap0']);
   assert.deepEqual(pickWirelessStatus([undefined, undefined]), {});
 });
+
+/** A Gateway with one access point on lan2 and three devices behind that cable: a phone on its Wi-Fi, two others. */
+function gatewayWithAp(apWifi: unknown[] | undefined, signedIn: 'no' | 'answers' | 'silent' = 'no') {
+  const at = (ip: string, mac: string) => ({ ip, mac, dev: 'br-lan', nud: 'reachable' });
+  const behind = (mac: string, dev = 'lan2') => ({ mac, dev, master: 'br-lan', local: false });
+  return createMockRouter({
+    uci: {
+      network: { lan: { '.type': 'interface', ipaddr: '192.168.1.1', netmask: '255.255.255.0' } },
+      wireless: {}
+    },
+    handlers: {
+      'system.board': () => ({ model: 'Router', hostname: 'Gateway' }),
+      'flux.mesh.status': () => ({ role: 'controller', mode: 'adopt' }),
+      'flux.mesh.nodes': () => ({
+        nodes: [
+          { name: 'Gateway', ip: '192.168.1.1', mac: '', port: '', role: 'controller', online: true, self: true },
+          { name: 'Hall', ip: '192.168.1.2', mac: '02:11:22:33:44:02', port: 'lan2', role: 'agent', mode: 'adopt', backhaul: 'wired', online: true }
+        ]
+      }),
+      'flux.clients.get': () => ({
+        available: true,
+        neighbors: [at('192.168.1.148', PHONE), at('192.168.1.60', TV), at('192.168.1.70', PC)],
+        fdb: [behind('02:11:22:33:44:02'), behind(PHONE), behind(TV), behind(PC, 'lan1')],
+        ...(apWifi ? { ap_wifi: apWifi } : {})
+      }),
+      'network.device.status': () => ({ lan1: { speed: '1000F' }, lan2: { speed: '1000F' } }),
+      'network.wireless.status': () => ({
+        radio0: { up: true, config: { band: '2g' }, interfaces: [{ section: 'a', ifname: 'phy0-ap0', config: { mode: 'ap', network: ['lan'], ssid: 'Home' } }] }
+      }),
+      'iwinfo.assoclist': () => ({ results: [] }),
+      'hostapd.phy0-ap0.get_clients': () => ({ freq: 2412, clients: {} }),
+      'flux.ap.call': (p) => {
+        const req = p.request as { id: number; params: [string, string, string] } | { id: number; params: [string, string, string] }[];
+        const one = (r: { id: number; params: [string, string, string] }) => {
+          const [, obj] = r.params;
+          if (obj === 'session') return { jsonrpc: '2.0', id: r.id, result: [0, { ubus_rpc_session: 'a'.repeat(32), expires: 300 }] };
+          if (signedIn === 'silent') return { jsonrpc: '2.0', id: r.id, result: [4] };
+          return { ...(mockCall('flux.ap', 'call', { ...p, request: r }) as { response: object }).response };
+        };
+        return { ok: true, scheme: 'https', tls: true, status: 200, response: Array.isArray(req) ? req.map(one) : one(req) };
+      }
+    }
+  });
+}
+const PHONE = '52:E3:31:00:00:01';
+const TV = '52:E3:31:00:00:02';
+const PC = '52:E3:31:00:00:03';
+const heard = (mac: string, signal: number, freq = 2412, ap = '192.168.1.2') => ({ mac, ap, freq, signal });
+
+test('a phone on the Wi-Fi of an access point is never "Wired" on the Gateway, signed in there or not', async () => {
+  const router = gatewayWithAp([heard(PHONE, -64)]);
+  resetAllBeaconSessions();
+  resetFleetRateHistory();
+  try {
+    const snap = await collectFleetSnapshot();
+    const by = (mac: string) => snap.devices.find((d) => d.mac === mac);
+    const phone = by(PHONE);
+    assert.equal(phone?.band, '24');
+    assert.equal(phone?.signalDbm, -64);
+    assert.equal(phone?.signal, 3);
+    assert.equal(phone?.apIp, '192.168.1.2');
+    assert.equal(phone?.apName, 'Hall');
+    assert.equal(by(TV)?.band, '?', 'behind an access point that is not signed in, nobody can say how');
+    assert.equal(by(PC)?.band, 'wired', 'on a port of the Gateway itself');
+    assert.equal(by(PC)?.apIp, '192.168.1.1');
+    assert.equal(snap.beacons[0]?.clientCount, 2);
+  } finally {
+    resetFleetRateHistory();
+    router.restore();
+  }
+});
+
+test('without the roaming service, devices behind an access point that is not signed in read "Unknown"', async () => {
+  const router = gatewayWithAp(undefined);
+  resetAllBeaconSessions();
+  resetFleetRateHistory();
+  try {
+    const snap = await collectFleetSnapshot();
+    assert.equal(snap.devices.find((d) => d.mac === PHONE)?.band, '?');
+    assert.equal(snap.devices.find((d) => d.mac === PC)?.band, 'wired');
+    assert.match(exportFleetDevicesCsv(snap.devices), /Unknown/);
+  } finally {
+    resetFleetRateHistory();
+    router.restore();
+  }
+});

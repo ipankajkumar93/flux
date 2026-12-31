@@ -179,7 +179,7 @@ export function validateWifiSchedule(s: {
   if (!s.ssid.trim()) return tr('wifisched.ssidRequired', 'Choose a Wi-Fi network (SSID).');
   if (utf8Len(s.ssid.trim()) > 32) return tr('wifisched.ssidTooLong', 'SSID must be 32 characters or fewer.');
   if (!s.enabled) return null;
-  if (!s.days.length) return tr('wifisched.pickDay', 'Select at least one day.');
+  if (!s.days.length || s.days.some((d) => !DAYS.includes(d))) return tr('wifisched.pickDay', 'Select at least one day.');
   if (!TIME_HHMM.test(s.offFrom) || !TIME_HHMM.test(s.offTo)) {
     return tr('wifisched.badTime', 'Times must use 24-hour HH:MM format.');
   }

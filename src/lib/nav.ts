@@ -65,9 +65,9 @@ export const HUBS: Record<string, { title: string; tabs: HubTab[] }> = {
     title: 'Wi-Fi & Mesh',
     tabs: [
       { id: 'main-wi-fi', label: 'Main Wi-Fi' },
-      { id: 'wi-fi-schedule', label: 'Wi-Fi Schedule' },
       { id: 'guest-wi-fi', label: 'Guest Wi-Fi' },
       { id: 'iot-wi-fi', label: 'IoT Wi-Fi' },
+      { id: 'wi-fi-schedule', label: 'Wi-Fi Schedule' },
       { id: 'channel-scanner', label: 'Channel Scanner' },
       { id: 'operation-mode', label: 'Operation Mode' },
       { id: 'extend-wi-fi', label: 'Extend Wi-Fi' },
@@ -155,9 +155,9 @@ export const QUICK_PAGES: QuickPage[] = [
   { id: 'setup-wizard', label: 'Setup Wizard', pageTitle: 'Setup Wizard', icon: 'i-wizard', cat: 'Home' },
   { id: 'devices', label: 'Devices', pageTitle: 'Connected & Known Devices', icon: 'i-devices', cat: 'Home' },
   { id: 'main-wi-fi', label: 'Main Wi-Fi (Wireless)', pageTitle: 'Main Wi-Fi', icon: 'i-wifi', cat: 'Wi-Fi' },
-  { id: 'wi-fi-schedule', label: 'Wi-Fi Schedule', pageTitle: 'Wi-Fi Schedule', icon: 'i-schedule', cat: 'Wi-Fi' },
   { id: 'guest-wi-fi', label: 'Guest Wi-Fi', icon: 'i-guest', cat: 'Wi-Fi' },
   { id: 'iot-wi-fi', label: 'IoT Wi-Fi', icon: 'i-smart-home', cat: 'Wi-Fi' },
+  { id: 'wi-fi-schedule', label: 'Wi-Fi Schedule', pageTitle: 'Wi-Fi Schedule', icon: 'i-schedule', cat: 'Wi-Fi' },
   { id: 'channel-scanner', label: 'Channel Scanner (Wi-Fi)', pageTitle: 'Channel Scanner', icon: 'i-channels', cat: 'Wi-Fi' },
   { id: 'operation-mode', label: 'Operation Mode', pageTitle: 'Access Point & Operation Mode (Wired / Wireless AP)', icon: 'i-ap', cat: 'Wi-Fi' },
   { id: 'extend-wi-fi', label: 'Extend Wi-Fi (Repeater)', icon: 'i-ext', cat: 'Wi-Fi' },
@@ -324,11 +324,11 @@ export function pageMetaFor(route: string, tab = ''): { title: string } {
  * settings that would be ignored or would break the mesh (e.g. a second Guest network with no DHCP).
  */
 export const GATEWAY_ONLY_PAGES: Record<string, string> = {
-  'guest-wi-fi': 'Guest Wi-Fi is created on the Gateway and synced to this access point.',
-  'iot-wi-fi': 'IoT Wi-Fi is created on the Gateway and synced to this access point.',
+  'guest-wi-fi': 'Guest Wi-Fi is set up on the Gateway. This access point broadcasts the same network when the Gateway shares it (Guest Wi-Fi, "Broadcast on access points").',
+  'iot-wi-fi': 'IoT Wi-Fi is set up on the Gateway. This access point broadcasts the same network when the Gateway shares it (IoT Wi-Fi, "Broadcast on access points").',
   'extend-wi-fi': 'This router is wired to the Gateway as an access point, so it does not extend another Wi-Fi.',
   'operation-mode': "This router's mode is set from the Gateway (Beacons, then Manage). To use it on its own, leave the mesh in Mesh Wi-Fi first.",
-  'network-segments': 'Network segments (VLANs) are created on the Gateway; this access point only carries them.',
+  'network-segments': 'Network segments are created on the Gateway. Their Wi-Fi is broadcast by the Gateway only, not by this access point.',
   'dual-wan': 'Internet connections are handled by the Gateway.',
   'dynamic-dns': 'Dynamic DNS runs on the Gateway, which holds the internet connection.',
   sqm: 'SQM runs on the Gateway, where the internet connection is.',

@@ -1,11 +1,11 @@
 <script lang="ts">
   import { tr } from '../../lib/i18n';
   // Night Mode LEDs (all on/off, per-LED trigger) and the scheduled reboot.
-  import { DOW, parseSchedTime, schedTimeText } from '../../lib/adminView';
   import { go, session } from '../../lib/stores';
-  import type { LedCfg, LedNetDeviceOption, RebootSchedule } from '../../lib/system';
+  import { rebootTimeProblem, type LedCfg, type LedNetDeviceOption, type RebootSchedule } from '../../lib/system';
   import Help from '../Help.svelte';
   import LedDeviceSelect from '../LedDeviceSelect.svelte';
+  import RebootWhen from '../RebootWhen.svelte';
 
   interface Props {
     leds: LedCfg[];
@@ -28,11 +28,7 @@
     onSaveSchedule
   }: Props = $props();
 
-  function onSchedTime(e: Event) {
-    const t = parseSchedTime((e.target as HTMLInputElement).value);
-    sched.hour = t.hour;
-    sched.minute = t.minute;
-  }
+  const timeBad = $derived(rebootTimeProblem(sched));
 </script>
 
 {#if !$session.readOnly}
@@ -108,16 +104,12 @@
       <div class="form-row">
         <div class="lbl">{tr('adminLedsSchedule.when', 'When')}</div>
         <div class="ctl">
-          <select bind:value={sched.day} disabled={$session.readOnly}>
-            {#each DOW as d (d.v)}<option value={d.v}>{d.label}</option>{/each}
-          </select>
-          <span class="hint">{tr('adminLedsSchedule.at', 'at')}</span>
-          <input type="time" value={schedTimeText(sched)} onchange={onSchedTime} disabled={$session.readOnly} />
+          <RebootWhen bind:sched disabled={$session.readOnly} />
         </div>
       </div>
     {/if}
     {#if !$session.readOnly}<div class="form-actions">
-        <button class="btn primary" onclick={onSaveSchedule} disabled={schedBusy}>
+        <button class="btn primary" onclick={onSaveSchedule} disabled={schedBusy || timeBad !== ''}>
           {schedBusy ? tr('common.saving', 'Saving…') : tr('adminLedsSchedule.saveSchedule', 'Save schedule')}
         </button>
       </div>{/if}

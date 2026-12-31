@@ -1,0 +1,11 @@
+#!/bin/sh
+# A lane of the Gateway's Guest or IoT Wi-Fi came up: load its filter and look who answers (ap-nets.uc).
+# Gone from the settings without Flux (a restored backup): the filter goes too. Looked at with every network, because
+# netifd drops the event of a network that is deleted while others change.
+if ! grep -q flux_net_ /etc/config/network; then
+	[ -e /var/run/flux-ap-nets.json ] && ucode /usr/libexec/flux/ap-nets.uc rules && rm -f /var/run/flux-ap-nets.json
+	exit 0
+fi
+case "$INTERFACE" in flux_net_guest|flux_net_iot) ;; *) exit 0 ;; esac
+[ "$ACTION" = ifup ] && ucode /usr/libexec/flux/ap-nets.uc up </dev/null >/dev/null 2>&1 &
+exit 0

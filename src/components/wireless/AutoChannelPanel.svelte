@@ -84,6 +84,8 @@
   }
 
   const locked = $derived(routers.filter((r) => r.problem === 'signIn'));
+  // The note names the locked ones; the list holds only the others.
+  const listed = $derived(routers.filter((r) => r.problem !== 'signIn'));
 
   async function move(router: AutoChannelRouter, radio: AutoChannelRadio) {
     if (busy || !radio.better) return;
@@ -175,59 +177,59 @@
             </ApSignInNote>
           </div>
         {/if}
-        <ul class="ac-list">
-          {#each routers as r (r.ip)}
-            <li class="ac-router">
-              <b class="ac-name">{r.name}</b>
-              {#if r.problem === 'signIn'}
-                <span class="statechip st-sched">{tr('apSignIn.notSignedIn', 'Not signed in')}</span>
-              {:else if r.problem === 'update'}
-                <span class="hint">{tr('autoChannel.updateFirst', 'Update Flux on this router first.')}</span>
-              {:else if r.problem === 'failed'}
-                <span class="hint">{r.error}</span>
-              {:else if r.mode !== mode}
-                <span class="hint">
-                  {tr('autoChannel.differs', 'Uses another setting. Choose one above to set it here too.')}
-                </span>
-              {:else if !r.radios.length}
-                <span class="hint">
-                  {tr('autoChannel.noReading', 'No reading yet. The first one comes within 15 minutes.')}
-                </span>
-              {:else}
-                <ul class="ac-radios">
-                  {#each r.radios as radio (radio.id)}
-                    {@const v = radioVerdict(radio, r.mode)}
-                    <li class="ac-radio">
-                      <span class="ac-band">
-                        {tr('autoChannel.bandChannel', '{band}, channel {ch}', {
-                          band: bandName(radio.band),
-                          ch: radio.channel
-                        })}
-                      </span>
-                      <span class="hint ac-busy">
-                        {#if radio.busy !== null}{tr('autoChannel.busyShare', '{pct}% busy', { pct: radio.busy })}{/if}
-                      </span>
-                      <span
-                        class="statechip ac-verdict {v.tone === 'ok'
-                          ? 'st-ok'
-                          : v.tone === 'warn'
-                            ? 'st-sched'
-                            : 'st-off'}"
-                      >
-                        {v.text}
-                      </span>
-                      {#if radio.better && !radio.fixed && !readOnly}
-                        <button class="btn sm" type="button" disabled={busy} onclick={() => move(r, radio)}>
-                          {tr('autoChannel.moveNow', 'Switch to {ch}', { ch: radio.better })}
-                        </button>
-                      {/if}
-                    </li>
-                  {/each}
-                </ul>
-              {/if}
-            </li>
-          {/each}
-        </ul>
+        {#if listed.length}
+          <ul class="ac-list">
+            {#each listed as r (r.ip)}
+              <li class="ac-router">
+                <b class="ac-name">{r.name}</b>
+                {#if r.problem === 'update'}
+                  <span class="hint">{tr('autoChannel.updateFirst', 'Update Flux on this router first.')}</span>
+                {:else if r.problem === 'failed'}
+                  <span class="hint">{r.error}</span>
+                {:else if r.mode !== mode}
+                  <span class="hint">
+                    {tr('autoChannel.differs', 'Uses another setting. Choose one above to set it here too.')}
+                  </span>
+                {:else if !r.radios.length}
+                  <span class="hint">
+                    {tr('autoChannel.noReading', 'No reading yet. The first one comes within 15 minutes.')}
+                  </span>
+                {:else}
+                  <ul class="ac-radios">
+                    {#each r.radios as radio (radio.id)}
+                      {@const v = radioVerdict(radio, r.mode)}
+                      <li class="ac-radio">
+                        <span class="ac-band">
+                          {tr('autoChannel.bandChannel', '{band}, channel {ch}', {
+                            band: bandName(radio.band),
+                            ch: radio.channel
+                          })}
+                        </span>
+                        <span class="hint ac-busy">
+                          {#if radio.busy !== null}{tr('autoChannel.busyShare', '{pct}% busy', { pct: radio.busy })}{/if}
+                        </span>
+                        <span
+                          class="statechip ac-verdict {v.tone === 'ok'
+                            ? 'st-ok'
+                            : v.tone === 'warn'
+                              ? 'st-sched'
+                              : 'st-off'}"
+                        >
+                          {v.text}
+                        </span>
+                        {#if radio.better && !radio.fixed && !readOnly}
+                          <button class="btn sm" type="button" disabled={busy} onclick={() => move(r, radio)}>
+                            {tr('autoChannel.moveNow', 'Switch to {ch}', { ch: radio.better })}
+                          </button>
+                        {/if}
+                      </li>
+                    {/each}
+                  </ul>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        {/if}
       {/if}
     {/if}
   </div>
@@ -261,9 +263,6 @@
     grid-template-columns: minmax(110px, 140px) minmax(0, 1fr);
     gap: 6px 16px;
     align-items: start;
-  }
-  .ac-router > .statechip {
-    justify-self: start;
   }
   .ac-name {
     overflow-wrap: anywhere;

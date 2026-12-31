@@ -2,7 +2,7 @@
 // board layouts | LAN-11 Restart, Stop, Start of the uplink and a second network. R2 asks for addresses as a device on
 // the cable (lib/dhcpAsk.ts). network and dhcp end as they began.
 import { expect, test, type Page } from '@playwright/test';
-import { changeReply } from './lib/changeReply';
+import { changeReplies, changeReply } from './lib/changeReply';
 import { askDhcp, askerMac } from './lib/dhcpAsk';
 import { COLUMN, DUT, ON_AP, expectColumn } from './lib/dut';
 import { joinLan } from './lib/lanDevice';
@@ -55,7 +55,7 @@ const rogueOff = () => trySh(AP, 'kill $(cat /tmp/hil-rogue.pid) 2>/dev/null; rm
 function rogueOn() {
   sh(
     AP,
-    `dnsmasq -C /dev/null --port=0 --interface=br-lan --except-interface=lo --bind-interfaces --pid-file=/tmp/hil-rogue.pid --dhcp-leasefile=/tmp/hil-rogue.leases --dhcp-range=192.168.1.250,192.168.1.251,2m --dhcp-mac=set:hil,${ROGUE_MAC} --dhcp-ignore=tag:!hil`
+    `dnsmasq -C /dev/null --port=0 --interface=br-lan --except-interface=lo --bind-interfaces --pid-file=/tmp/hil-rogue.pid --dhcp-leasefile=/tmp/hil-rogue.leases --dhcp-range=192.168.1.250,192.168.1.251,2m --dhcp-mac=set:hil,${ROGUE_MAC} --dhcp-ignore=tag:!hil --no-ping`
   );
   expect(trySh(AP, 'kill -0 $(cat /tmp/hil-rogue.pid) && echo runs'), 'the second server runs').toBe('runs');
 }
@@ -69,10 +69,17 @@ test('@mutate @lanrows LAN-06 Two DHCP servers on the LAN: a device hears both',
     sh(
       AP,
       `nft -f - <<'EOF'
-table netdev hil_dhcp { chain in { type filter hook ingress device "hilsta" priority 0; udp sport 67 ip saddr ${GW} counter; udp sport 67 ip saddr ${AP} counter; } }
+table netdev hil_dhcp {
+  chain ingress {
+    type filter hook ingress device "hilsta" priority 0;
+    udp sport 67 ip saddr ${GW} counter
+    udp sport 67 ip saddr ${AP} counter
+  }
+}
 EOF`
     );
     for (let i = 0; i < 3; i++) askDhcp({ dev: 'hilsta', keep: true });
+    sh(AP, 'sleep 4'); // the device takes the first offer; the other one may come later
     const seen = [...sh(AP, 'nft list table netdev hil_dhcp').matchAll(/counter packets (\d+)/g)].map((m) =>
       Number(m[1])
     );
@@ -95,7 +102,7 @@ test('@mutate @lanrows LAN-06 The page or Config Health names a second DHCP serv
   try {
     sh(
       AP,
-      `dnsmasq -C /dev/null --port=0 --interface=br-lan --except-interface=lo --bind-interfaces --pid-file=/tmp/hil-rogue.pid --dhcp-leasefile=/tmp/hil-rogue.leases --dhcp-range=192.168.1.250,192.168.1.251,2m --dhcp-mac=set:hil,${own} --dhcp-ignore=tag:!hil`
+      `dnsmasq -C /dev/null --port=0 --interface=br-lan --except-interface=lo --bind-interfaces --pid-file=/tmp/hil-rogue.pid --dhcp-leasefile=/tmp/hil-rogue.leases --dhcp-range=192.168.1.250,192.168.1.251,2m --dhcp-mac=set:hil,${own} --dhcp-ignore=tag:!hil --no-ping`
     );
     expect(askDhcp({ via: GW })?.server, 'control: R1 can hear it').toBe(AP);
     await signIn(page, GW);
@@ -114,6 +121,15 @@ test('@mutate @lanrows LAN-06 The page or Config Health names a second DHCP serv
     };
     expect(await look(), 'the second DHCP server is named').toMatch(named);
     proof('LAN-06', 'the page or Config Health names the second server');
+    // The setting alone, the running server of R1 is not touched; afterEach puts the file back.
+    const asks = () =>
+      (JSON.parse(sh(GW, 'ubus call flux.monitor dhcp_servers', 30_000)) as { servers: { ip: string }[] }).servers;
+    expect(asks().map((x) => x.ip)).toEqual([AP]);
+    sh(GW, "uci set dhcp.lan.ignore='1'; uci commit dhcp");
+    expect(asks(), 'a router that hands out no addresses').toEqual([]);
+    proof('LAN-06', 'DHCP switched off on the Gateway: the other server is the right one and is not named');
+    restoreConfigs(DUT, before);
+
     rogueOff();
     expect(await look()).not.toMatch(named);
     proof('LAN-06', 'the finding goes when it stops');
@@ -162,17 +178,20 @@ test('@mutate @lanrows LAN-07 Each lease time is what a device gets; others are 
   );
 
   // A device that stays: it asks again after half of the two minutes.
-  sh(GW, "uci set dhcp.lan.leasetime='2m'; uci commit dhcp; /etc/init.d/dnsmasq reload; sleep 2");
+  dropLease(GW, askerMac());
+  sh(GW, "uci set dhcp.lan.leasetime='2m'; uci commit dhcp; /etc/init.d/dnsmasq restart; sleep 2");
   try {
     const log = sh(
       AP,
       `cat > /tmp/hil-renew.sh <<'EOF'
 #!/bin/sh
 [ "$1" = deconfig ] || echo "$1 $ip $(cut -d. -f1 /proc/uptime)" >> /tmp/hil-renew.log
+# udhcpc renews from the address itself, so the device must really have it.
+[ "$1" = bound ] && ip addr add "$ip/32" dev br-lan && echo "$ip" > /tmp/hil-renew.ip
 exit 0
 EOF
 chmod +x /tmp/hil-renew.sh; rm -f /tmp/hil-renew.log
-udhcpc -f -R -i br-lan -s /tmp/hil-renew.sh >/dev/null 2>&1 & p=$!; sleep 80; kill $p; sleep 1; cat /tmp/hil-renew.log; rm -f /tmp/hil-renew.*`,
+udhcpc -f -R -i br-lan -s /tmp/hil-renew.sh >/dev/null 2>&1 & p=$!; sleep 80; kill $p; sleep 1; cat /tmp/hil-renew.log`,
       110_000
     ).split('\n');
     const [first, second] = log.map((l) => l.split(' '));
@@ -184,7 +203,10 @@ udhcpc -f -R -i br-lan -s /tmp/hil-renew.sh >/dev/null 2>&1 & p=$!; sleep 80; ki
     expect(after).toBeLessThanOrEqual(70);
     proof('LAN-07', 'a device renews at half time and keeps its address');
   } finally {
-    trySh(AP, 'rm -f /tmp/hil-renew.*');
+    trySh(
+      AP,
+      '[ -s /tmp/hil-renew.ip ] && ip addr del "$(cat /tmp/hil-renew.ip)/32" dev br-lan; rm -f /tmp/hil-renew.*; true'
+    );
     dropLease(GW, askerMac());
   }
 
@@ -273,12 +295,11 @@ function mainWifiOf() {
 
 // ---- LAN-10: layouts the lab routers do not have, made in the answers on their way to the page.
 type Sections = Record<string, Record<string, unknown>>;
-const networkAs = (page: Page, change: (v: Sections) => void) =>
-  changeReply(page, 'uci', 'get', (args, data) => {
-    const d = structuredClone(data) as { values?: Sections };
-    if (args.config === 'network' && !args.section && d.values) change(d.values);
-    return d;
-  });
+const networkWith = (change: (v: Sections) => void) => (args: Record<string, unknown>, data: unknown) => {
+  const d = structuredClone(data) as { values?: Sections };
+  if (args.config === 'network' && !args.section && d.values) change(d.values);
+  return d;
+};
 
 test('@lanrows LAN-10 LAN on a plain port, a bridge without ports, no switch: the pages open', async ({ page }) => {
   test.skip(COLUMN === 'adopted', 'Gateway and Monitored AP');
@@ -292,7 +313,7 @@ test('@lanrows LAN-10 LAN on a plain port, a bridge without ports, no switch: th
   await signIn(page, DUT);
   for (const [what, change] of layouts) {
     const errors = watchErrors(page);
-    const n = await networkAs(page, change);
+    const n = await changeReply(page, 'uci', 'get', networkWith(change));
     await page.reload();
     for (const tab of ['ip-dhcp', 'interfaces', 'ports-routes']) {
       await openRoute(page, `local-network/${tab}`);
@@ -306,18 +327,21 @@ test('@lanrows LAN-10 LAN on a plain port, a bridge without ports, no switch: th
   }
   proof('LAN-10', 'lan on a plain port and a bridge without ports: the page opens without an error');
 
-  const board = await changeReply(page, 'luci-rpc', 'getBoardJSON', (_a, data) => {
+  const noSwitch = (_a: unknown, data: unknown) => {
     const d = structuredClone(data) as { switch?: unknown; network?: { lan?: Record<string, unknown> } };
     delete d.switch;
     if (d.network?.lan) d.network.lan = { device: 'eth0', protocol: 'static' };
     return d;
-  });
-  await networkAs(page, layouts[0]![1]);
+  };
+  const [board] = await changeReplies(page, [
+    ['luci-rpc', 'getBoardJSON', noSwitch],
+    ['uci', 'get', networkWith(layouts[0]![1])]
+  ]);
   await page.reload();
   await openRoute(page, 'local-network/ports-routes');
   await expect(main(page)).toContainText('This router has no configurable switch ports', { timeout: 30_000 });
   await expect(main(page).locator('.pm-table')).toHaveCount(0);
-  expect(board()).toBeGreaterThan(0);
+  expect(board!()).toBeGreaterThan(0);
   proof('LAN-10', 'no switch: the page says that there is nothing to configure');
   expect(changedConfigs(before, configSnapshot(DUT))).toEqual([]);
 });
@@ -371,10 +395,9 @@ ubus call network reload`
       await expect.poll(() => (st(name).uptime ?? 0) > 5, { timeout: 30_000 }).toBe(true);
       const up0 = st(name).uptime ?? 0;
       await press(page, name, 'Restart');
-      expect(
-        await waitFor(() => st(name).up && (st(name).uptime ?? 1e9) < up0, 90_000),
-        `${name} started again`
-      ).toBe(true);
+      expect(await waitFor(() => st(name).up && (st(name).uptime ?? 1e9) < up0, 90_000), `${name} started again`).toBe(
+        true
+      );
       await shows(page, name, true);
       if (name === 'wwan') expect(st('hilguest').up, 'the stopped one stays stopped').toBe(false);
       await press(page, name, 'Stop');

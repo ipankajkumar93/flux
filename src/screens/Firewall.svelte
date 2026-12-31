@@ -37,12 +37,14 @@
     saveRuleDraftRun,
     toggleRuleRun
   } from '../lib/firewallRun';
+  import { loadOffloadFacts, type OffloadFacts } from '../lib/offload';
   import { toast } from '../lib/toast';
   import { session } from '../lib/stores';
   import { registerUnsavedGuard } from '../lib/unsaved';
 
   let defaults = $state<FwDefaults | null>(null);
   let defaultsOrig = $state('');
+  let offloadFacts = $state<OffloadFacts | null>(null);
   let zones = $state<FwZone[]>([]);
   let originals = $state<FwZone[]>([]);
   let forwards = $state<FwForward[]>([]);
@@ -95,8 +97,12 @@
       loading = false;
     }
   }
+  const readFacts = async () => {
+    offloadFacts = await loadOffloadFacts();
+  };
   $effect(() => {
     void load();
+    void readFacts();
   });
 
   async function withBusy(fn: () => Promise<boolean>): Promise<boolean> {
@@ -123,7 +129,10 @@
     if (!defaults) return false;
     const d = $state.snapshot(defaults);
     const ok = await withBusy(() => applyDefaultsRun(d));
-    if (ok) defaultsOrig = JSON.stringify(d);
+    if (ok) {
+      defaultsOrig = JSON.stringify(d);
+      void readFacts();
+    }
     return ok;
   }
 
@@ -150,7 +159,10 @@
       toast(tr('firewall.giveTheRuleAName', 'Give the rule a name'), 'error');
       return false;
     }
-    const bad = ruleDraftProblem(draft);
+    const bad = ruleDraftProblem(
+      draft,
+      rules.filter((r) => r.id !== editId).map((r) => r.name)
+    );
     if (bad) {
       toast(bad, 'error');
       return false;
@@ -253,7 +265,13 @@
   />
 
   {#if defaults}
-    <FwHardening bind:defaults {busy} onApply={() => void applyDefaults()} />
+    <FwHardening
+      bind:defaults
+      saved={defaultsOrig ? JSON.parse(defaultsOrig) : defaults}
+      facts={offloadFacts}
+      {busy}
+      onApply={() => void applyDefaults()}
+    />
   {/if}
 
   <LuciMap maxWidth="none" rows={FIREWALL_LUCI_ROWS} />

@@ -238,7 +238,7 @@ test('firewall.ts manages fw4 zones, forwarding, offloading defaults, DMZ, port 
     const rules = await loadRules();
     assert.equal(rules.length, 1);
     await saveRule({ ...rules[0], proto: 'all', destPort: '', srcMac: '', srcIp: '', srcPort: '' });
-    assert.equal(router.uci.firewall.custom_1.proto, undefined);
+    assert.equal(router.uci.firewall.custom_1.proto, 'all', 'without a protocol fw4 takes only TCP and UDP (HW-123)');
     assert.equal(router.uci.firewall.custom_1.dest_port, undefined);
 
     await addRule({ name: 'Drop Telnet', src: 'lan', dest: 'wan', proto: 'tcp', destPort: '23', target: 'DROP', enabled: true, srcMac: 'aa:bb:cc:dd:ee:ff', srcIp: '', srcPort: '' });

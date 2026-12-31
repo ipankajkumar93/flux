@@ -4,6 +4,9 @@ import { defaultUbusClient, type UbusClient } from './ubus';
 import { InterfaceDump, callChecked, getUciConfig, noUci } from './schemas';
 import { loadWireless, type WBand } from './wireless';
 import { findSubnetClash, suggestFreeSubnet } from './segmentsModel';
+import { dumpWithUplink } from './uplinkRange';
+import { stageV6, v6Default } from './netIpv6';
+import { isMeshGateway, readWnm, stageShare, stageShareFollows } from './netShare';
 import { generateWifiPassphrase, readUciValues, runWifiNetTx } from './wifiNetTx';
 
 const truthy = (v: unknown) => v === '1' || v === 1 || v === true;
@@ -89,9 +92,12 @@ export async function renumberGuestSubnet(targetIp?: string, client: UbusClient 
   await runWifiNetTx('Guest Wi-Fi', ['network'], async () => {
     const [netVals, ifaceDump] = await Promise.all([
       readUciValues(client, 'network'),
-      callChecked(InterfaceDump, 'network.interface', 'dump', {}, {}, client).catch(() => null)
+      dumpWithUplink(client).catch(() => null)
     ]);
-    const ip = chosen || suggestFreeSubnet({ network: netVals, dhcp: {}, wireless: {}, firewall: {} }, 2, ifaceDump);
+    const uci = { network: netVals, dhcp: {}, wireless: {}, firewall: {} };
+    // The suggestion is from when the page was read: a range taken since then (HW-131) is replaced.
+    const taken = chosen !== '' && findSubnetClash(chosen, DEFAULT_NETMASK, uci, 'guest', ifaceDump);
+    const ip = chosen && !taken ? chosen : suggestFreeSubnet(uci, 2, ifaceDump);
     chosen = ip;
     await client.uciSet('network', 'guest', { ipaddr: ip, netmask: DEFAULT_NETMASK });
   }, client);
@@ -104,16 +110,19 @@ export async function loadGuests(client: UbusClient = defaultUbusClient): Promis
 
 export async function saveGuest(g: GuestNet, client: UbusClient = defaultUbusClient): Promise<void> {
   const clearKey = g.encryption === 'none' || g.encryption === 'owe';
-  await runWifiNetTx('Guest Wi-Fi', ['wireless'], async () => {
+  await runWifiNetTx('Guest Wi-Fi', ['wireless', 'network'], async () => {
     const vals: Record<string, unknown> = {
       ssid: g.ssid,
       encryption: g.encryption,
       disabled: g.disabled ? '1' : '0',
-      isolate: g.isolate ? '1' : '0'
+      isolate: g.isolate ? '1' : '0',
+      ...(g.isolate ? { bridge_isolate: '1' } : {})
     };
     if (!clearKey) vals.key = g.key;
     await client.uciSet('wireless', g.ifaceId, vals);
+    if (!g.isolate) await client.uciDelete('wireless', g.ifaceId, 'bridge_isolate').catch(() => {});
     if (clearKey) await client.uciDelete('wireless', g.ifaceId, 'key').catch(() => {});
+    await stageShareFollows('guest', client);
   }, client);
 }
 
@@ -132,6 +141,9 @@ export async function createGuest(
   encryption = 'sae-mixed',
   client: UbusClient = defaultUbusClient
 ): Promise<void> {
+  // A new guest network is on the access points from the start (user decision 2026-12-30).
+  const share = await isMeshGateway(client);
+  const wnm = share && (await readWnm(client));
   await runWifiNetTx('Guest Wi-Fi', ['network', 'dhcp', 'firewall', 'wireless'], async () => {
     // A failed read must abort (and revert) the transaction, not look like an empty config (C-34).
     const [netVals, dhcpVals, fwVals, wlVals, ifaceDump, radios] = await Promise.all([
@@ -139,7 +151,7 @@ export async function createGuest(
       readUciValues(client, 'dhcp'),
       readUciValues(client, 'firewall'),
       readUciValues(client, 'wireless'),
-      callChecked(InterfaceDump, 'network.interface', 'dump', {}, {}, client).catch(() => null),
+      dumpWithUplink(client).catch(() => null),
       loadWireless(client)
     ]);
 
@@ -216,9 +228,14 @@ export async function createGuest(
         ssid,
         encryption,
         ...(clearKey ? {} : { key }),
-        // HW-55: only non-default flags; guests are isolated from each other.
-        isolate: '1'
+        // HW-55: only non-default flags; guests are isolated from each other (HW-102: across bands too).
+        isolate: '1',
+        bridge_isolate: '1'
       });
     }
+    if (share) await stageShare('guest', wnm, client);
+    // Only for a network made here; one that was kept has its own choice already.
+    const v6 = netVals.guest ? 'off' : v6Default(netVals, ifaceDump, 'guest');
+    if (v6 !== 'off') await stageV6('guest', v6, false, client, true);
   }, client);
 }

@@ -35,8 +35,10 @@
     onAp?: boolean;
     /** Adopted APs of this Gateway (get copies of its schedules). */
     adopted?: MeshTarget[];
+    /** On an Adopted AP: only its own older schedules, to remove them. The Gateway sets the rest. */
+    leftovers?: boolean;
   }
-  let { networks, client = defaultUbusClient, onAp = false, adopted = [] }: Props = $props();
+  let { networks, client = defaultUbusClient, onAp = false, adopted = [], leftovers = false }: Props = $props();
 
   let schedules = $state<WifiSchedule[]>([]);
   let loading = $state(true);
@@ -59,7 +61,7 @@
     error = '';
     try {
       const [list, clock] = await Promise.all([loadWifiSchedules(client), readRouterClock(client)]);
-      schedules = list;
+      schedules = leftovers ? list.filter((s) => s.origin !== 'gateway') : list;
       // "Off now" is judged on the router's own clock and zone (the runner uses it), not the browser's.
       now = routerWallClock(clock);
     } catch (e) {
@@ -169,9 +171,10 @@
   }
 </script>
 
-<div class="panel ws-panel">
+{#if !leftovers || schedules.length > 0 || error}
+<div class="panel ws-panel" class:ws-left={leftovers}>
   <div class="panel-h">
-    <h2>{tr('wifisched.title', 'Wi-Fi Schedule')} <span class="cnt-pill">{schedules.length}</span></h2>
+    <h2>{leftovers ? tr('wifisched.leftTitle', 'Schedules of this access point') : tr('wifisched.title', 'Wi-Fi Schedule')} <span class="cnt-pill">{schedules.length}</span></h2>
     <div class="ws-head-acts">
       <button class="btn sm" type="button" onclick={load} disabled={loading}>
         <span class="spin-ic" class:spinning={loading}><Icon name="i-refresh" size={14} /></span>{tr(
@@ -179,7 +182,7 @@
           'Refresh'
         )}
       </button>
-      {#if !readOnly && !formOpen}
+      {#if !readOnly && !formOpen && !leftovers}
         <button
           class="btn sm primary"
           type="button"
@@ -213,6 +216,14 @@
         </div>
       </div>
     {:else if schedules.length > 0}
+      {#if leftovers}
+        <p class="hint ws-left-why">
+          {tr(
+            'wifisched.leftWhy',
+            'These were made here, not on the Gateway, and still turn Wi-Fi off. Remove the ones you do not want.'
+          )}
+        </p>
+      {/if}
       <div class="ws-list">
         {#each schedules as s (s.id)}
           <WifiScheduleRow
@@ -221,6 +232,7 @@
             {readOnly}
             {busy}
             {formOpen}
+            removeOnly={leftovers}
             orphan={!uniqueSsids.includes(s.ssid)}
             onToggle={(on) => toggleEnabled(s, on)}
             onEdit={() => openEdit(s)}
@@ -260,6 +272,7 @@
     {/if}
   </div>
 </div>
+{/if}
 
 <Modal
   open={pending !== null}
@@ -302,6 +315,14 @@
     max-width: 900px;
     width: 100%;
     margin-inline: auto;
+  }
+  /* As wide as the "Managed by Gateway" panel above it. */
+  .ws-left {
+    max-width: 720px;
+    margin-top: 18px;
+  }
+  .ws-left-why {
+    margin: 0 0 12px;
   }
   .ws-head-acts {
     display: flex;

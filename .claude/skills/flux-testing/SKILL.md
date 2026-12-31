@@ -44,7 +44,7 @@ Baseline and Definition of Done: `openwrt-ui-quality` (`references/definition-of
 
 ## The hardware test sheet
 - One source: `tests/hil/matrix.yaml` (fields explained in its header). `npm run sheet` makes `tests/hil/TEST-SHEET.md` and
-  `AUDIT/TEST-SHEET.xlsx`; never edit those two.
+  `AUDIT/TEST-SHEET.xlsx` (what the user reads: every row, its cases, their status); never edit those two.
 - Order for anything new: row in `matrix.yaml` → its cases in `cases.json` (what must be proven, one sentence each) → a test with `proof()` per case →
   `npm run sheet:ui` for new controls → `npm run sheet`. `npm test` fails while a row has no cases, a case no test, or a page new controls.
   `tests/hil/unwritten.json` only shrinks; add to it only a case the lab cannot test, with the reason.

@@ -2,14 +2,16 @@
 // schedules, renamed networks, access points that are away, and a password change while the network is off.
 // Networks of the owner are only touched by SCHED-04 (all networks off for about two minutes). Everything is put back.
 import { test, expect, type Page } from '@playwright/test';
-import { DUT, ON_AP, PEER, apBssidOf, expectColumn, gwHasAdoptedAp, rowId } from './lib/dut';
+import { COLUMN, DUT, ON_AP, PEER, apBssidOf, expectColumn, gwHasAdoptedAp, rowId } from './lib/dut';
 import { signInToAp } from './lib/apSignIn';
 import { putBoth, takeBoth, type Both } from './lib/both';
+import { WIFISCHED_CRON_LINE } from '../../src/lib/wifiSchedule';
 import { proof } from './lib/proof';
 import { sh, shIn, trySh, uciChanges, uciGet, waitFor } from './lib/router';
 import { endOldClock, setClock, startOldClock } from './lib/routerClock';
 import { clickIfShown, keepChanges, openBand, openRoute, signIn } from './lib/ui';
 import { cleanupProbe, probeWifi } from './lib/wifiClient';
+import { chooseTime, clock } from './lib/clock';
 
 test.beforeAll(() => expectColumn());
 
@@ -92,8 +94,8 @@ async function addSchedule(page: Page, ssid: string | 'all', p: Plan): Promise<s
       const want = p.days.includes((await b.innerText()).trim());
       if (((await b.getAttribute('aria-pressed')) === 'true') !== want) await b.click();
     }
-  await main(page).getByLabel('Off at').fill(p.from);
-  await main(page).getByLabel('Back on at').fill(p.to);
+  await chooseTime(clock(main(page), 'Off at'), p.from);
+  await chooseTime(clock(main(page), 'Back on at'), p.to);
   await main(page)
     .getByRole('button', { name: /^(Save|Create \d+ schedules)$/ })
     .click();
@@ -121,8 +123,11 @@ const onlySchedCron = () =>
   );
 const joins = (ssid = NAME, key = KEY) => {
   try {
-    return probeWifi(PEER, 'phy0', ssid, key).joined;
-  } catch {
+    const p = probeWifi(PEER, 'phy0', ssid, key);
+    if (!p.joined) console.log(`joins(${ssid}): seen=${p.seen} joined=${p.joined} bssid=${p.bssid} detail=${p.detail.slice(-200)}`);
+    return p.joined;
+  } catch (e) {
+    console.log(`joins(${ssid}) error: ${e instanceof Error ? e.message : String(e)}`);
     return false;
   }
 };
@@ -133,8 +138,18 @@ test(`@mutate @wsched ${rowId('SCHED-01')} Friday 22:00 to 06:00: off in that ni
   test.setTimeout(900_000);
   const i = extraNetwork();
   await signIn(page, DUT);
-  await openRoute(page, 'wi-fi-schedule');
-  await addSchedule(page, NAME, { days: ['Fri'], from: '22:00', to: '06:00' });
+  // On an Adopted AP the schedule comes from the Gateway: here only what the router does with it.
+  if (COLUMN === 'adopted')
+    sh(
+      DUT,
+      `uci set flux.hil_s=wifisched; uci set flux.hil_s.ssid='${NAME}'; uci set flux.hil_s.enabled=1; uci set flux.hil_s.origin=gateway
+uci add_list flux.hil_s.days=fri; uci set flux.hil_s.off_from=22:00; uci set flux.hil_s.off_to=06:00; uci commit flux
+echo '${WIFISCHED_CRON_LINE}' >> /etc/crontabs/root; /etc/init.d/cron restart`
+    );
+  else {
+    await openRoute(page, 'wi-fi-schedule');
+    await addSchedule(page, NAME, { days: ['Fri'], from: '22:00', to: '06:00' });
+  }
   const sec = schedules().at(-1)!;
   expect([
     uciGet(DUT, `flux.${sec}.days`),
@@ -166,7 +181,8 @@ test(`@mutate @wsched ${rowId('SCHED-01')} Friday 22:00 to 06:00: off in that ni
   expect(joins(), 'a device cannot join at night').toBe(false);
   setClock(DUT, '2026-12-26T05:59:40');
   expect(await waitFor(() => isUp(i), 100_000, 3000), 'on again at 06:00').toBe(true);
-  expect(joins(), 'a device joins in the morning').toBe(true);
+  console.log(`SCHED-01 morning: isUp=${isUp(i)} bssid="${apBssidOf(DUT, NAME)}"`);
+  expect(await waitFor(() => joins(), 60_000, 3000), 'a device joins in the morning').toBe(true);
   proof('SCHED-01', 'the router turns it off on Friday night and on again on Saturday at 06:00');
 });
 
@@ -338,10 +354,13 @@ test(`@mutate @wsched ${rowId('SCHED-06')} Also on adopted access points, one is
   try {
     sh(PEER, '/etc/init.d/uhttpd stop'); // for R1 the same as switched off
     const said = await addSchedule(page, ssid, far);
+    // save() toasts "Wi-Fi schedule saved." before afterChange()/syncAps(false) finishes reporting unreachable APs.
+    const apWarn = page.locator('.toast').filter({ hasText: /not updated/ }).first();
+    await expect(apWarn, 'says that an access point was not updated').toBeVisible({ timeout: 60_000 });
+    await expect(main(page).locator('.ws-row').first()).toBeVisible({ timeout: 30_000 });
     const text = (await main(page).innerText()).replace(/\s+/g, ' ');
-    console.log(`SCHED-06 away: "${said}"; page: "${text.slice(-500)}"`);
+    console.log(`SCHED-06 away: "${said}" / warn: "${await apWarn.innerText()}"; page: "${text.slice(-500)}"`);
     expect(schedules(PEER).length).toBe(n1);
-    expect(said, 'says that an access point was not updated').toMatch(/not updated/);
     expect(text, 'and names it').toContain(uciGet(PEER, 'system.@system[0].hostname'));
     proof('SCHED-06', 'the access point is away: said and named');
   } finally {

@@ -100,6 +100,8 @@ test('@mutate @bh1 BH1 Wireless Backhaul: set up, 90 s without the cable, remove
   const way = () =>
     ubus<{ nodes: { ip: string; backhaul: string }[] }>(GW, 'flux.mesh', 'nodes').nodes.find((n) => n.ip === AP)
       ?.backhaul;
+  // It tells the Gateway with its next sign of life; the port stays off for 90 s.
+  await waitFor(() => way() === 'wireless', 40_000, 2000);
   expect(way(), 'the router list says how it is connected').toBe('wireless');
   proofBoth('BH1', '90 s without the cable: reachable and online, shown as wireless');
   await row.getByRole('button', { name: 'Remove' }).click();
@@ -117,7 +119,8 @@ test('@mutate @bh1 BH1 Wireless Backhaul: set up, 90 s without the cable, remove
   await row.getByRole('button', { name: 'Remove' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
   await expect(row).toContainText('Network cable only', { timeout: 120_000 });
-  await page.locator('.bh-panel').getByRole('button', { name: 'Turn off' }).click();
+  // It comes by itself, once the Gateway no longer counts the access point (HW-140).
+  await page.locator('.bh-panel').getByRole('button', { name: 'Turn off' }).click({ timeout: 90_000 });
   await page.getByRole('dialog').getByRole('button', { name: 'Turn off' }).click();
   await expect(page.locator('.bh-panel').getByRole('button', { name: 'Turn off' })).toBeHidden({ timeout: 120_000 });
   for (const ip of [AP, GW]) {

@@ -19,6 +19,7 @@
   import type { SegmentsSnapshot } from '../lib/segments';
   import {
     saveLan,
+    lanOverlap,
     saveDnsCfg,
     noresolvFor,
     splitDnsServers,
@@ -181,6 +182,15 @@
     ) {
       const synced = dhcpOctetsToStartLimit(cfg.ipaddr, cfg.netmask, fromOctet, toOctet, poolBlock);
       if (synced.ok) cfg = { ...cfg, start: synced.start, limit: synced.limit };
+    }
+    if (prev.ipaddr !== cfg.ipaddr || prev.netmask !== cfg.netmask) {
+      busy = true; // waits for the address of a Wi-Fi uplink that is just coming back
+      const taken = await lanOverlap($state.snapshot(cfg)).catch(() => ''); // a failed read stops the save itself
+      busy = false;
+      if (taken) {
+        toast(taken, 'error');
+        return false;
+      }
     }
     const { warnings, diffs } = await lanPreflight(prev, cfg);
     if (!skipPrompt && (warnings.length || diffs.length)) {

@@ -2,8 +2,9 @@
   import { tr } from '../../lib/i18n';
   // Per-device parental schedule: days, From / Until window, and the pause notice.
   import { DAY_PILLS, toggleDay, type ParentalDraft } from '../../lib/deviceDrawer';
-  import type { ParentalRule } from '../../lib/parental';
+  import { scheduleProblem, type ParentalRule } from '../../lib/parental';
   import Icon from '../Icon.svelte';
+  import TimePick from '../TimePick.svelte';
   import { monitoredDhcpOff } from '../../lib/meshMembership';
 
   interface Props {
@@ -17,6 +18,7 @@
   let { draft = $bindable(), rule, busy, canEdit, dirty, onSave }: Props = $props();
   // HW-57: on a Monitored AP with DHCP off a schedule can only be turned off (and saved).
   const locked = $derived($monitoredDhcpOff);
+  const problem = $derived(draft.enabled ? scheduleProblem(draft.days, draft.from, draft.to) : '');
   const off = $derived(busy || !canEdit || !draft.enabled || locked);
 </script>
 
@@ -50,15 +52,16 @@
 
     <div class="dr-grid2" class:dr-disabled={!draft.enabled} aria-disabled={!draft.enabled}>
       <div>
-        <label class="hint u-block u-mb-5" for="dr-p-from">{tr('drawerParental.from', 'From')}</label>
-        <input id="dr-p-from" type="time" bind:value={draft.from} class="u-w-100p" disabled={off} />
+        <span class="hint u-block u-mb-5">{tr('drawerParental.from', 'From')}</span>
+        <TimePick bind:value={draft.from} label={tr('timePick.blockedFrom', 'Blocked from')} disabled={off} />
       </div>
       <div>
-        <label class="hint u-block u-mb-5" for="dr-p-to">{tr('drawerParental.until', 'Until')}</label>
-        <input id="dr-p-to" type="time" bind:value={draft.to} class="u-w-100p" disabled={off} />
+        <span class="hint u-block u-mb-5">{tr('drawerParental.until', 'Until')}</span>
+        <TimePick bind:value={draft.to} label={tr('timePick.blockedUntil', 'Blocked until')} disabled={off} />
       </div>
     </div>
 
+    {#if problem}<p class="hint u-c-warn-text u-m-0" role="alert">{problem}</p>{/if}
     <div class="hint u-lh-1-45">
       {#if rule?.paused}
         <span class="u-c-crit-text u-fw-600">{tr('drawerParental.internetIsCurrentlyPaused', 'Internet is currently paused')}</span> {tr('drawerParental.forThisDevice', 'for this device.{v}', { v: rule?.scheduled
@@ -74,7 +77,7 @@
         class="btn sm primary u-min-w-auto u-p-0-16"
         type="button"
         onclick={onSave}
-        disabled={busy || !canEdit || !dirty || (locked && draft.enabled)}
+        disabled={busy || !canEdit || !dirty || problem !== '' || (locked && draft.enabled)}
       >
         {tr('common.save', 'Save')}
       </button>

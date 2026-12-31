@@ -47,7 +47,7 @@ nft add rule inet ${NFT} c iifname br-lan icmpv6 type nd-router-advert ether sad
   // A network of its own on the bridge, or odhcpd has nothing to announce.
   sh(
     AP,
-    `ip -6 addr add fd48:1::1/64 dev br-lan nodad; uci set dhcp.lan.ignore=0; uci set dhcp.lan.ra=server; uci set dhcp.lan.dhcpv6=server
+    `ip -6 addr add fd48:1::1/64 dev br-lan; sleep 2; uci set dhcp.lan.ignore=0; uci set dhcp.lan.ra=server; uci set dhcp.lan.dhcpv6=server
 uci set dhcp.lan.dhcpv4=disabled; uci commit dhcp; /etc/init.d/odhcpd restart`
   );
   expect(await waitFor(() => heard() > 0, 60_000), 'control: its advertisements are on the LAN').toBe(true);

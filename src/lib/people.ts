@@ -101,7 +101,7 @@ export function normalizeMacList(raw: string[]): string[] {
 
 export function validateBedtime(input: { enabled: boolean; days: DayKey[]; from: string; to: string }): string | null {
   if (!input.enabled) return null;
-  if (!input.days.length) return tr('people.pickDay', 'Select at least one night for bedtime.');
+  if (!input.days.length || input.days.some((d) => !DAYS.includes(d))) return tr('people.pickDay', 'Select at least one night for bedtime.');
   if (!TIME_HHMM.test(input.from) || !TIME_HHMM.test(input.to)) {
     return tr('people.badTime', 'Times must use 24-hour HH:MM format.');
   }

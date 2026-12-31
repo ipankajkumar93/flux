@@ -12,6 +12,7 @@ import {
 import type { RadioInfo, Segment } from './segmentsModel';
 import type { DiffLine } from './uciTx';
 import { toast } from './toast';
+import { dumpWithUplink } from './uplinkRange';
 import { buildWizardOps, validateWizard } from './segmentWizard';
 
 /** Router rollback window for a segment apply (the confirm dialog counts down from it). */
@@ -20,6 +21,7 @@ export const SEGMENT_ROLLBACK_SEC = 60;
 export const wizardDeps = {
   applyWithRollback,
   discardSegmentStagedChanges,
+  dumpWithUplink,
   ensureNoOtherStagedChanges,
   loadSegmentsSnapshot,
   previewStagedChanges,
@@ -41,7 +43,10 @@ export interface ApplyArgs {
   stagedPreview: boolean;
   /** Radios as validated when the wizard opened (edited segment's own SSIDs not counted). */
   radios: RadioInfo[];
+  /** Applied: the window can close. */
   onSaved: () => void;
+  /** Kept or undone some seconds later: read the list again. The window may show another segment by then. */
+  onSettled: () => void;
 }
 
 /**
@@ -49,7 +54,7 @@ export interface ApplyArgs {
  * discarded so the next apply from any screen cannot commit it (C-43). Returns true when applied.
  */
 export async function applySegmentWizard(a: ApplyArgs, deps = wizardDeps): Promise<boolean> {
-  const { form, editing, onSaved } = a;
+  const { form, editing, onSaved, onSettled } = a;
   let staged = false;
   try {
     // Our own technical-preview stage is replaced; anything else staged is never dropped (C-44).
@@ -57,6 +62,7 @@ export async function applySegmentWizard(a: ApplyArgs, deps = wizardDeps): Promi
     else await deps.ensureNoOtherStagedChanges();
     if (a.stagedPreview) await deps.discardSegmentStagedChanges();
     // Build from the router's current state, not the snapshot from when the wizard opened (C-48).
+    await deps.dumpWithUplink(); // its range has to be known for the check below (HW-131)
     const fresh = await deps.loadSegmentsSnapshot(editing?.slug);
     const freshErrors = validateWizard(form, fresh, a.radios, Boolean(editing)).errors;
     if (freshErrors.length) throw new Error(freshErrors[0]);
@@ -64,10 +70,10 @@ export async function applySegmentWizard(a: ApplyArgs, deps = wizardDeps): Promi
     await deps.stageUciOps(buildWizardOps(form, fresh));
     const verb = editing ? 'Update' : 'Create';
     await deps.applyWithRollback(`${verb} ${form.name} segment`, SEGMENT_ROLLBACK_SEC, {
-      onKeep: () => onSaved(),
+      onKeep: () => onSettled(),
       onRevert: () => {
         deps.toast.warn(`${form.name} changes reverted automatically to protect connectivity.`);
-        onSaved(); // re-read: the list must not keep showing the reverted segment (C-45)
+        onSettled(); // re-read: the list must not keep showing the reverted segment (C-45)
       }
     });
     deps.toast.info(`${form.name} applied — confirming router connectivity…`);

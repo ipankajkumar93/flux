@@ -5,7 +5,7 @@
 //               Mesh; the switches are enabled and show R2's own state (usteer uci, flux.mesh status
 //               roaming); Open Beacons › goes to Beacons. Nothing written.
 //  MESH-MON     Band Steering off/on → R2's usteer uci + the running usteer (ubus usteer get_config);
-//               Roaming assistant on/off and each dBm level → min_snr etc. in uci and in usteer; Seamless
+//               Roaming assistant on/off and each dBm level → roam_trigger_snr etc. in uci and in usteer; Seamless
 //               roaming off/on → 802.11r (FT key management) leaves / comes back in R2's hostapd. R1 is
 //               never touched. R2's usteer + wireless + flux.mesh.roaming_pref end byte-exact.
 // Needs R2 monitored (m-monitored M1).
@@ -71,9 +71,9 @@ test('@monmesh MESH-MON-RO Monitored AP Mesh Wi-Fi: not part of the mesh, own ro
   for (const cb of [roam, steer, assist]) await expect(cb, 'editable on a Monitored AP').toBeEnabled();
   await expect(roam).toBeChecked({ checked: roamingOn() });
   await expect(steer).toBeChecked({ checked: bandSteerOn() });
-  const minSnr = Number(ust('min_snr') || 0);
-  await expect(assist).toBeChecked({ checked: minSnr < 0 });
-  console.log(`MESH-MON-RO R2: roaming=${roamingOn()} bandSteer=${bandSteerOn()} min_snr=${ust('min_snr') || '-'}; usteer section ${usteerSec()}`);
+  const asksFrom = Number(ust('roam_trigger_snr') || 0);
+  await expect(assist).toBeChecked({ checked: asksFrom < 0 });
+  console.log(`MESH-MON-RO R2: roaming=${roamingOn()} bandSteer=${bandSteerOn()} asks from ${ust('roam_trigger_snr') || '-'}; usteer section ${usteerSec()}`);
   await main(page).getByRole('button', { name: 'Open Beacons ›' }).click();
   await expect.poll(() => page.evaluate(() => location.hash), { timeout: 15_000 }).toMatch(/beacons/);
   expect(uciChanges(AP), 'nothing staged').toBe('');
@@ -95,13 +95,13 @@ test('@mutate @monmesh MESH-MON Monitored AP Mesh Wi-Fi: steering, roaming assis
   const flat0 = uciFlat(AP, ['usteer', 'wireless']);
   const steer0 = bandSteerOn();
   const roam0 = roamingOn();
-  const assist0 = Number(ust('min_snr') || 0) < 0;
+  const assist0 = Number(ust('roam_trigger_snr') || 0) < 0;
   await signIn(page, AP);
 
   // Band Steering: flip, check uci + the running usteer, flip back.
   await toggle(page, 'Band Steering', !steer0, steer0 ? /Band steering turned off/ : /Band steering turned on/);
   const want = steer0 ? 0 : 5;
-  expect([ust('band_steering_threshold'), ust('assoc_steering')]).toEqual(steer0 ? ['0', '0'] : ['5', '1']);
+  expect([ust('band_steering_threshold'), ust('assoc_steering')]).toEqual(steer0 ? ['0', '0'] : ['5', '0']);
   expect(await waitFor(() => Number(rt().band_steering_threshold) === want, 60_000, 3000), `R2 usteer band_steering_threshold ${want}`).toBe(true);
   await toggle(page, 'Band Steering', steer0, steer0 ? /Band steering turned on/ : /Band steering turned off/);
   expect(bandSteerOn(), 'band steering back').toBe(steer0);
@@ -117,14 +117,14 @@ test('@mutate @monmesh MESH-MON Monitored AP Mesh Wi-Fi: steering, roaming assis
       await expect(page.locator('.toast').filter({ hasText: `Roaming assistant set to ${lvl} dBm` }).first()).toBeVisible({ timeout: 90_000 });
     }
     expect(await waitFor(() => uciChanges(AP) === '', 60_000)).toBe(true);
-    expect([ust('min_snr'), ust('roam_trigger_snr'), ust('roam_scan_snr')], `uci thresholds at ${lvl} dBm`).toEqual([String(lvl), String(lvl + 5), String(lvl + 10)]);
-    expect(await waitFor(() => Number(rt().min_snr) === lvl, 60_000, 3000), `R2 usteer runs min_snr ${lvl}`).toBe(true);
+    expect([ust('min_snr'), ust('roam_trigger_snr'), ust('roam_scan_snr')], `uci thresholds at ${lvl} dBm`).toEqual(['0', String(lvl + 5), String(lvl + 10)]);
+    expect(await waitFor(() => Number(rt().roam_trigger_snr) === lvl + 5, 60_000, 3000), `R2 usteer runs level ${lvl}`).toBe(true);
     await expect(btn).toHaveAttribute('aria-pressed', 'true');
   }
   if (!assist0) {
     await toggle(page, 'Roaming assistant', false, /Roaming assistant turned off/);
-    expect(ust('min_snr'), 'assistant off').toBe('0');
-    expect(await waitFor(() => Number(rt().min_snr ?? 0) === 0, 60_000, 3000), 'R2 usteer without the assistant').toBe(true);
+    expect(ust('roam_trigger_snr'), 'assistant off').toBe('0');
+    expect(await waitFor(() => Number(rt().roam_trigger_snr ?? 0) === 0, 60_000, 3000), 'R2 usteer without the assistant').toBe(true);
   }
 
   // Seamless roaming: flip, 802.11r in R2's hostapd follows (when R2 broadcasts any SSID), flip back.

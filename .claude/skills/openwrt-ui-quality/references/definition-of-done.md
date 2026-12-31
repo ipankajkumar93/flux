@@ -11,11 +11,12 @@ Mark each item ✅ VERIFIED (with the command/source), ⚠️ UNVERIFIED (with t
 - [ ] UI or `e2e/` changed: `npm run e2e` and `npm run e2e:slow` pass. GitHub's machines are much slower than this one;
       the slow run finds tests and screens that only work when everything is fast.
 - [ ] Hardware test sheet: rows for what is new (normal use, edge, failure, conflict with other features), `retest: <why>` on rows whose
-      feature changed, their cases in `cases.json`, a `proof()` test per case, then `npm run sheet`. `AUDIT/GEMINI-HANDOVER.md` still true. UI controls added or renamed: `npm run sheet:ui` (about 10 min) lists the new ones.
+      feature changed, their cases in `cases.json`, a `proof()` test per case, then `npm run sheet` (the user's `AUDIT/TEST-SHEET.xlsx` matches; `npm test` checks it). `AUDIT/GEMINI-HANDOVER.md` still true. UI controls added or renamed: `npm run sheet:ui` (about 10 min) lists the new ones.
 - [ ] `npm run build:gz` succeeds, and the gzip size is within budget (report the size and the delta).
 - [ ] `npm run build:demo` succeeds (mock UI parity).
 - [ ] `sh -n` for every edited shell/rpcd file. `node --check` for every edited plugin JS file.
 - [ ] Re-read your own diff (`diff -u` vs backup) for duplication, naming, stale comments, unused code.
+- [ ] `CHANGELOG.md`: a line under today's date for every bug fixed and every feature added or changed. Missing features noticed: `TO_DO.md`.
 - [ ] `AUDIT/CHANGELOG_AUDIT.md` entry with files, what/why, how verified, and a suggested commit message.
 
 ## When code changed

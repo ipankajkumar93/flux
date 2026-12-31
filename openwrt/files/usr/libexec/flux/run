@@ -1,6 +1,6 @@
 #!/bin/sh
 # The only package and network tools Flux may start with a free argument (S-28, S-30).
-# usage: run apk add|del|search NAME            run ping -c 3 -w 5 HOST   (or -c 4 -w 6)
+# usage: run apk add|del|search NAME            run ping -c 3 -w 5 HOST   (or -c 4 -w 6, or -c 4 -W 2 -w 6)
 #        run apk add [--simulate] --upgrade NAME    run traceroute -m 15 -w 2 HOST
 #        run nslookup HOST                      run tailscale set --accept-routes [options]
 #        run etherwake|ether-wake -i DEVICE MAC
@@ -78,15 +78,23 @@ apk)
 	esac
 	;;
 ping)
-	[ $# -eq 5 ] || refuse
-	case "$1 $2 $3 $4" in
-	"-c 3 -w 5" | "-c 4 -w 6") host "$5" ;;
+	case "$#:$1 $2 $3 $4" in
+	"5:-c 3 -w 5" | "5:-c 4 -w 6") host "$5" ;;
+	"7:-c 4 -W 2")
+		[ "$5 $6" = "-w 6" ] || refuse
+		host "$7"
+		;;
 	*) refuse ;;
 	esac
 	;;
 traceroute)
-	[ $# -eq 5 ] && [ "$1 $2 $3 $4" = "-m 15 -w 2" ] || refuse
-	host "$5"
+	if [ $# -eq 5 ] && [ "$1 $2 $3 $4" = "-m 15 -w 2" ]; then
+		host "$5"
+	elif [ $# -eq 7 ] && [ "$1 $2 $3 $4 $5 $6" = "-m 15 -q 1 -w 1" ]; then
+		host "$7"
+	else
+		refuse
+	fi
 	;;
 nslookup)
 	[ $# -eq 1 ] || refuse

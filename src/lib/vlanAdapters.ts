@@ -5,6 +5,9 @@ import {
   SEG_PREFIX, segVlanSection, type PortMode, type UciOp, type VlanRowLike
 } from './segmentsModel';
 
+/** Sections of netShare.ts (not imported: it builds on this layer). */
+const LANE_PREFIX = 'flux_share_';
+
 export type SwitchModel = 'dsa' | 'swconfig' | 'none';
 
 export interface VlanRow extends VlanRowLike {
@@ -27,6 +30,8 @@ export interface SwitchInventory {
   mgmtVlanId: number | null;
   /** DSA: other interfaces sitting directly on the flat bridge; they move with the migration (C-50). */
   otherBridgeIfaces?: string[];
+  /** Lanes of Guest/IoT Wi-Fi shared with access points (netShare.ts): not segments, but VLAN Mode must carry them. */
+  sharedLanes?: { id: string; vid: number }[];
 }
 
 const text = (v: unknown): string => (v == null ? '' : String(Array.isArray(v) ? v[0] : v));
@@ -256,7 +261,7 @@ export function detectSwitchInventory(
   // DSA detection: physical ports on bridge or existing bridge-vlan sections
   // Only the bridge Flux writes to (C-41): rows of other bridges must not make br-lan look migrated,
   // add their ports, or be rewritten onto br-lan.
-  const dsaVlans = DsaVlanAdapter.readVlans(networkUci).filter((r) => r.device === bridgeDevice);
+  const dsaVlans = DsaVlanAdapter.readVlans(networkUci).filter((r) => r.device === bridgeDevice && !r.sectionId.startsWith(LANE_PREFIX));
   if (mainLanPorts.length || dsaVlans.length) {
     const vm = mainLanDevice.match(/\.(\d+)$/);
     // DSA VLAN filtering requires at least one `bridge-vlan` section (even if `lan.device` already ends in `.1`).
@@ -280,7 +285,10 @@ export function detectSwitchInventory(
       otherBridgeIfaces: (Object.entries(networkUci ?? {}) as [string, Record<string, unknown> | undefined][])
         .filter(([id, s]) => s?.['.type'] === 'interface' && id !== mainLanIface && !id.startsWith(SEG_PREFIX)
           && text(s.device || s.ifname) === bridgeDevice)
-        .map(([id]) => id)
+        .map(([id]) => id),
+      sharedLanes: Object.entries(networkUci ?? {})
+        .filter(([id, s]) => s?.['.type'] === 'device' && id.startsWith(LANE_PREFIX))
+        .map(([id, s]) => ({ id, vid: Number(text(s.vid)) }))
     };
   }
 
@@ -327,6 +335,14 @@ export function buildEnableVlanModeOps(inv: SwitchInventory): UciOp[] {
       ops.push({ op: 'set', config: 'network', section: other, values: { device: targetDev } });
     }
   }
+  for (const l of inv.sharedLanes ?? [])
+    ops.push({
+      op: 'add',
+      config: 'network',
+      type: 'bridge-vlan',
+      name: `${l.id}_tag`,
+      values: { device: inv.bridgeDevice, vlan: String(l.vid), ports: inv.mainLanPorts.map((p) => `${p}:t`) }
+    });
   return ops;
 }
 
@@ -346,6 +362,8 @@ export function buildDisableVlanModeOps(inv: SwitchInventory): UciOp[] {
   for (const r of inv.vlanRows) {
     ops.push({ op: 'delete', config: 'network', section: r.sectionId });
   }
+  if (inv.vlanRows.length)
+    for (const l of inv.sharedLanes ?? []) ops.push({ op: 'delete', config: 'network', section: `${l.id}_tag` });
   return ops;
 }
 

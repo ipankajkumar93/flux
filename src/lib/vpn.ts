@@ -107,20 +107,47 @@ async function requireWg(client: UbusClient): Promise<void> {
   if (st === 'needs-restart') throw new Error(tr('vpn.wgNeedsRestart', 'WireGuard is installed, but the router\'s network service has to restart once before it can use it.'));
 }
 
+/** The connection types netifd has loaded; null = cannot tell. */
+const loadedProtocols = (client: UbusClient): Promise<string[] | null> =>
+  client
+    .call<Record<string, unknown>>('network', 'get_proto_handlers', {}, { retries: 0 })
+    .then((h) => (h && typeof h === 'object' ? Object.keys(h) : null))
+    .catch(() => null);
+
 /**
- * HW-34: restarts netifd's interfaces so it loads newly installed protocol handlers. Every link drops
- * (Wi-Fi, the uplink, this page) and comes back by itself; resolves once the router answers again
- * with the handler loaded.
+ * HW-34: restarts netifd so it loads newly installed protocol handlers. Every link drops (Wi-Fi, the uplink, this
+ * page) and comes back by itself; resolves once the router answers again with the handler loaded.
+ * HW-143 (seen once on 25.12.7): netifd can come back without a handler it had before. Without `dhcp` the uplink then
+ * says "up" and has no address. So the handlers are compared, and one more restart loads them.
  */
 export async function restartNetworkService(
   client: UbusClient = defaultUbusClient,
   opts: { budgetMs?: number; stepMs?: number } = {}
 ): Promise<boolean> {
-  await client.call('network', 'restart', {}, { retries: 0, timeoutMs: TIMEOUT_MS.networkRestartCall }).catch(() => {});
-  return pollUntil(
-    async () => (await wgSupport(client).catch(() => 'missing' as WgSupport)) === 'ready',
-    opts.budgetMs ?? TIMEOUT_MS.networkRestartBack,
-    opts.stepMs ?? 3_000
+  const before = (await loadedProtocols(client)) ?? [];
+  let lost: string[] = [];
+  for (let round = 0; round < 2; round++) {
+    await client.call('network', 'restart', {}, { retries: 0, timeoutMs: TIMEOUT_MS.networkRestartCall }).catch(() => {});
+    let short = 0; // netifd may still be loading: only the same gap three times in a row counts
+    const ready = await pollUntil(
+      async () => {
+        if ((await wgSupport(client)) !== 'ready') return false;
+        const now = await loadedProtocols(client);
+        if (!now) return false;
+        lost = before.filter((p) => !now.includes(p));
+        return !lost.length || ++short >= 3;
+      },
+      opts.budgetMs ?? TIMEOUT_MS.networkRestartBack,
+      opts.stepMs ?? 3_000
+    );
+    if (!lost.length) return ready;
+  }
+  throw new Error(
+    tr(
+      'vpn.protocolsLost',
+      'The network service came back without {list}, so connections of this type have no address. Restart the router to repair it.',
+      { list: lost.join(', ') }
+    )
   );
 }
 

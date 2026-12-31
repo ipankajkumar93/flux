@@ -57,6 +57,8 @@ function fake(over: Partial<Record<keyof IotDeps, unknown>> = {}) {
       calls.push('confirm');
       confirms.push({ label, opts });
     },
+    followRename: async (b: { ssid: string }) => calls.push('follow:' + b.ssid) > 0,
+    syncSharedNets: async (moved?: boolean) => void calls.push(moved ? 'sync+schedules' : 'sync'),
     toast: (m: string, k?: string) => void toasts.push(`${k}:${m}`),
     ...over
   };
@@ -77,6 +79,14 @@ test('band apply: bad SSID or weak key refused before any write; good one confir
   f.confirms[0]!.opts.onKeep!();
   f.confirms[0]!.opts.onRevert!();
   assert.equal(reloads, 2);
+  await new Promise((r) => setTimeout(r));
+  const followed = 'follow:' + net().ssid;
+  assert.deepEqual(f.calls, ['wifi', 'confirm', followed, 'sync+schedules'], 'quiet hours first: the sync takes them along');
+  const ok = await applyIotWifi(net({ key: 'Staple-Battery-77' }), net(), noop, f.deps);
+  assert.ok(ok, f.toasts.join());
+  f.confirms[1]!.opts.onKeep!();
+  await new Promise((r) => setTimeout(r));
+  assert.deepEqual(f.calls.slice(4), ['wifi', 'confirm', 'sync'], 'the same name: nothing to follow');
 });
 
 test('a failed write shows the error and starts no confirm; a failed master toggle reloads', async () => {

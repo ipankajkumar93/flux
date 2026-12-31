@@ -45,6 +45,8 @@ export interface ConnectionProbes {
   ping(targets: readonly string[]): Promise<boolean>;
   /** true when the name resolved through the router's own resolver. Throws when nslookup could not start. */
   lookup(host: string): Promise<boolean>;
+  /** true when a DNS server on the internet answered now, not the memory of the router. Throws like `lookup`. */
+  answersNow(): Promise<boolean>;
 }
 
 export const STEP_ORDER: readonly StepId[] = ['link', 'address', 'internet', 'dns'];
@@ -77,6 +79,12 @@ export function routerProbes(client: UbusClient = defaultUbusClient): Connection
     },
     async lookup(host) {
       return (await execFile(NSLOOKUP_CMD, [host], run, client)).ok;
+    },
+    async answersNow() {
+      // Nobody asked for this name before, so it is in no memory: "does not exist" is an answer too.
+      const name = `flux-${Date.now().toString(36)}.${DIAG_TARGETS.host}`;
+      const r = await execFile(NSLOOKUP_CMD, [name], run, client);
+      return r.ok || /NXDOMAIN/i.test(r.stdout + r.stderr);
     }
   };
 }

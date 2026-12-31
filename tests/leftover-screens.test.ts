@@ -14,9 +14,10 @@ test('the Live Monitor chart takes its fill from the theme colours', () => {
     assert.equal([...css.matchAll(new RegExp(`--${token}:#[0-9a-f]{6};`, 'g'))].length, 2, `${token}: light and dark`);
 });
 
-test('after Start or Restart the interface list is read until it no longer connects', () => {
+test('after Start or Restart the interface list is read until the interface is where the button wanted it (HW-117)', () => {
   const s = readSource('src/components/lan/LanIfacesTab.svelte');
-  assert.match(s, /void followIface\(name\)/);
+  assert.match(s, /void followIface\(name, action\)/);
+  assert.match(s, /return ifaceSettled\(action,/);
   assert.match(s, /onDestroy\(\(\) => watch\+\+\)/);
 });
 

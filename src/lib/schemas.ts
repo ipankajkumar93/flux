@@ -133,6 +133,8 @@ export const InterfaceStatus = v.looseObject({
   uptime: num,
   'ipv4-address': list(Addr),
   'ipv6-address': list(Addr),
+  /** On the uplink: the ranges of the provider, and what each network took of them. */
+  'ipv6-prefix': list(v.looseObject({ address: str, mask: num, assigned: dict(Addr) })),
   'ipv6-prefix-assignment': list(v.looseObject({ address: str, mask: num })),
   route: list(Route),
   'dns-server': list(v.string())
@@ -253,7 +255,9 @@ export const MeshStatus = reply({
   mesh_id: str,
   profile_rev: str,
   gateway_ip: str,
-  hostname: str
+  hostname: str,
+  /** Adopted AP: the Gateway's Guest/IoT Wi-Fi here, "guest:ok iot:blocked"; missing from an older flux-mesh. */
+  nets: str
 });
 /** `flux.mesh info`: steering daemons present (`usteer`/`dawn` truthy) and running. */
 export const MeshInfo = reply({ usteer_active: bool, dawn_active: bool, wnm: bool, erase_on_leave: bool });
@@ -324,7 +328,9 @@ export const MonitorCapabilities = reply({
     speedCronTime: str
   }),
   /** Wi-Fi networks each radio can run at once, by phy name; empty without Wi-Fi or on an older helper. */
-  apLimits: v.fallback(v.optional(v.record(v.string(), v.pipe(v.number(), v.integer(), v.minValue(1))), {}), {})
+  apLimits: v.fallback(v.optional(v.record(v.string(), v.pipe(v.number(), v.integer(), v.minValue(1))), {}), {}),
+  /** Flow offloading as the firewall loaded it; null on an older helper. */
+  offload: v.fallback(v.nullable(v.picklist(['hardware', 'software', 'off'])), null)
 });
 export const MonitorStatus = reply({
   available: v.optional(v.unknown()),
@@ -347,6 +353,10 @@ export const MonitorThermal = reply({
     })
   )
 });
+/** `flux.monitor dhcp_servers`: who else hands out addresses on the networks this router serves (LAN-06). */
+export const MonitorDhcpServers = reply({
+  servers: list(v.looseObject({ network: v.pipe(v.string(), v.minLength(1)), ip: v.pipe(v.string(), v.ipv4()) }))
+});
 export type ThermalSensor = v.InferOutput<typeof MonitorThermal>['sensors'][number];
 
 // ---- flux.clients -----------------------------------------------------------------------------
@@ -361,7 +371,11 @@ export const FluxClients = reply({
       nud: v.fallback(v.optional(v.picklist(['reachable', 'stale', 'permanent', 'other']), 'other'), 'other')
     })
   ),
-  fdb: list(v.object({ mac: v.string(), dev: v.fallback(v.optional(v.string(), ''), ''), master: str, local: bool }))
+  fdb: list(v.object({ mac: v.string(), dev: v.fallback(v.optional(v.string(), ''), ''), master: str, local: bool })),
+  /** Wi-Fi devices on the access points (from the roaming service); missing on a router without it. */
+  ap_wifi: list(v.object({ mac: v.string(), ap: v.string(), freq: num, signal: num })),
+  /** Seen on the Wi-Fi of one of the routers before, on none of them right now (it is just moving, or gone). */
+  wifi_seen: list(v.string())
 });
 
 // ---- Hosts, leases, files, logs, exec -----------------------------------------------------------

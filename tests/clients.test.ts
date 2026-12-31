@@ -480,3 +480,43 @@ test('the name saved on the router wins over what the device calls itself', () =
     'AA:00:00:00:00:04': 'hint-1'
   });
 });
+
+test('a device on an access point\'s Wi-Fi is not wired: best heard entry, bad entries ignored, own Wi-Fi first', () => {
+  const scope = buildTopologyScope({});
+  const mac = (n: number) => `52:E3:31:00:00:0${n}`;
+  const run = (ap_wifi: { mac: string; ap: string; freq?: number; signal?: number }[], wifi_seen?: string[]) =>
+    resolveClients({
+      hints: {},
+      leases: { dhcp_leases: [1, 2, 3, 4].map((n) => ({ macaddr: mac(n), ipaddr: `192.168.1.2${n}`, hostname: `d${n}` })) },
+      assoc: { [mac(3)]: { band: '5', signal: 4, signalDbm: -50, ifname: 'phy1-ap0' } },
+      wifiOk: true,
+      arp: [],
+      kernelClients: {
+        available: true,
+        neighbors: [1, 2, 3, 4].map((n) => ({ ip: `192.168.1.2${n}`, mac: mac(n), dev: 'br-lan', nud: 'reachable' as const })),
+        fdb: [1, 2, 4].map((n) => ({ mac: mac(n), dev: 'lan2', master: 'br-lan', local: false })),
+        ap_wifi,
+        wifi_seen
+      },
+      scope
+    });
+  const out = run([
+    { mac: mac(1).toLowerCase(), ap: '192.168.1.2', freq: 2412, signal: -70 },
+    { mac: mac(1), ap: '192.168.1.3', freq: 5765, signal: -60 },
+    { mac: mac(2), ap: 'not an address', freq: 2412, signal: -40 },
+    { mac: mac(3), ap: '192.168.1.2', freq: 2412, signal: -40 },
+    { mac: mac(4), ap: '192.168.1.2' }
+  ]);
+  const by = (n: number) => out.find((c) => c.mac === mac(n));
+  assert.deepEqual([by(1)?.band, by(1)?.viaAp, by(1)?.signalDbm, by(1)?.signal], ['5', '192.168.1.3', -60, 3]);
+  assert.deepEqual([by(2)?.band, by(2)?.viaAp], ['wired', undefined]);
+  assert.deepEqual([by(3)?.band, by(3)?.viaAp, by(3)?.ifname], ['5', undefined, 'phy1-ap0']);
+  assert.deepEqual([by(4)?.band, by(4)?.viaAp], ['?', '192.168.1.2'], 'on Wi-Fi, band not told');
+  assert.ok(run([]).every((c) => c.mac === mac(3) || c.band === 'wired'));
+  // HW-167: for some seconds after a move the access point's word is still on its way.
+  const moving = run([], [mac(1).toLowerCase(), mac(3)]);
+  const at = (n: number) => moving.find((c) => c.mac === mac(n));
+  assert.deepEqual([at(1)?.band, at(1)?.signal], ['?', 0], 'known from Wi-Fi: not called wired');
+  assert.equal(at(2)?.band, 'wired');
+  assert.equal(at(3)?.band, '5', 'on the Wi-Fi of this router now');
+});

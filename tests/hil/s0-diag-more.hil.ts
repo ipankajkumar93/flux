@@ -44,7 +44,8 @@ function commands(page: Page): Exec[] {
     if (!r.url().endsWith('/ubus') || r.method() !== 'POST') return;
     const body = r.postDataJSON() as { params?: unknown[] } | { params?: unknown[] }[] | null;
     for (const c of Array.isArray(body) ? body : [body])
-      if (c?.params?.[1] === 'file' && c.params[2] === 'exec') seen.push(c.params[3] as Exec);
+      if (c?.params?.[1] === 'file' && c.params[2] === 'exec' && (c.params[3] as Exec)?.command === '/usr/libexec/flux/run')
+        seen.push(c.params[3] as Exec);
   });
   return seen;
 }
@@ -70,7 +71,7 @@ test('@diagmore DIAG-01 Addresses, names and hostile text in every tool', async 
     );
     expect(r.chip, `${t.cmd} ::1`).toBe(code === 0 ? 'Success' : `Exit ${code}`);
     expect(r.out).not.toMatch(/does not allow|not found/i);
-    expect(r.out).toContain('::1');
+    expect(r.out).toMatch(/::1|1\.0\.0\.0\..*ip6\.arpa/);
   }
   proof('DIAG-01', 'an IPv6 address: ping, traceroute and DNS lookup take it');
 
@@ -124,7 +125,7 @@ test('@diagmore DIAG-01 Addresses, names and hostile text in every tool', async 
     await main(page).locator('input.mono:visible').fill('');
     await expect(run(page, t)).toBeDisabled();
     await main(page).locator('input.mono:visible').press('Enter');
-    await expect(output(page)).not.toContainText('Running');
+    await expect(output(page), 'no result appears').toHaveCount(0);
   }
   proof('DIAG-01', 'empty: the button does nothing');
 });

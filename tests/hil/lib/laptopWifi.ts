@@ -13,7 +13,7 @@ const DEV: Record<Band, string> = { '2.4 GHz': 'phy0-ap0', '5 GHz': 'phy1-ap0' }
 
 const run = (cmd: string, args: string[], timeout = 60_000): string =>
   execFileSync(cmd, args, { encoding: 'utf8', timeout, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-const tryRun = (cmd: string, args: string[], timeout?: number): string => {
+export const tryRun = (cmd: string, args: string[], timeout?: number): string => {
   try {
     return run(cmd, args, timeout);
   } catch {
@@ -47,7 +47,9 @@ export const wifiDevice = (): string => dev;
 export async function leaveHome(
   band: Band,
   minutes: number,
-  other?: { ssid: string; key: string; bssid: string }
+  other?: { ssid: string; key: string; bssid: string },
+  /** Takes IPv6 addresses too, as a phone does. */
+  ip6 = false
 ): Promise<void> {
   if (!dev) {
     dev = outside().name;
@@ -85,11 +87,24 @@ export async function leaveHome(
     'ipv4.method',
     'auto',
     'ipv6.method',
-    'disabled'
+    ip6 ? 'auto' : 'disabled',
+    // Another device than the cable of this computer: with one identity both get the same address in the main network.
+    'ipv6.dhcp-duid',
+    'stable-uuid'
   ]);
   if (other) run('nmcli', ['con', 'modify', CON, '802-11-wireless.bssid', other.bssid]);
   run('nmcli', ['con', 'up', CON], 90_000);
   expect(await waitFor(() => bssid() !== '' && address() !== '', 40_000), 'joined the main Wi-Fi').toBe(true);
+}
+
+/**
+ * From now on every access point with this name will do, as for a phone. It joins again for that (the running
+ * connection keeps the one it was told), so ask bssid() afterwards which one it took.
+ */
+export async function anyAccessPoint(): Promise<void> {
+  run('nmcli', ['con', 'modify', CON, '802-11-wireless.bssid', '']);
+  run('nmcli', ['con', 'up', CON], 90_000);
+  expect(await waitFor(() => bssid() !== '' && address() !== '', 40_000), 'joined again').toBe(true);
 }
 
 /** Does this answer over the Wi-Fi (not over the cable)? */
@@ -122,6 +137,77 @@ export async function moveTo(to: string, band: Band): Promise<{ seconds: number;
   await new Promise((r) => setTimeout(r, 3000));
   const fast = countSince(to, mark, me, 'auth_alg=ft') > 0;
   return { seconds, fast };
+}
+
+export interface Walk {
+  to: string;
+  there: boolean;
+  fast: boolean;
+  pause: number;
+}
+/** One walk to the access point it is not on. `at`: router -> the Wi-Fi address of this network there. */
+export async function walkOnce(
+  at: Record<string, string>,
+  target: string,
+  onArrival?: (left: string) => void
+): Promise<Walk> {
+  const me = ownMac();
+  const devOn = (ip: string) =>
+    sh(ip, `grep -il '^${at[ip]}$' /sys/class/net/phy*/address | cut -d/ -f5`).split('\n')[0]!;
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  expect(await waitFor(() => Object.values(at).includes(bssid()) && address() !== '', 60_000), 'on one of them').toBe(
+    true
+  );
+  const from = bssid() === at[GW] ? GW : AP;
+  const to = from === GW ? AP : GW;
+  const own = ubus<{ value: string[] }>(to, `hostapd.${devOn(to)}`, 'rrm_nr_get_own').value[2]!;
+  // A network made seconds ago may not reach the internet yet: that is no pause of the walk, but it is said.
+  const asked = Date.now();
+  expect(await waitFor(() => answers(target), 30_000, 200), `${target} answers before the walk`).toBe(true);
+  if (Date.now() - asked > 2500)
+    console.log(`before the walk: ${target} answered after ${((Date.now() - asked) / 1000).toFixed(1)} s`);
+  const mark = markLog(to);
+  const gap = watchGap(target);
+  await sleep(3000);
+  ubus(from, `hostapd.${devOn(from)}`, 'bss_transition_request', {
+    addr: me,
+    disassociation_imminent: true,
+    disassociation_timer: 100,
+    validity_period: 200,
+    abridged: true,
+    neighbors: [own]
+  });
+  const there = await waitFor(() => bssid() === at[to], 20_000, 200);
+  if (there) onArrival?.(from);
+  await sleep(4000);
+  const { longest, answers: got } = gap.stop();
+  if (longest >= 2) {
+    const now = Object.keys(at).map(
+      (r) => `${r} ${tryRun('ping', ['-c', '1', '-W', '1', '-I', dev, uciGet(r, 'network.lan.ipaddr')]) ? 'yes' : 'no'}`
+    );
+    console.log(
+      `after a long pause: ${address()}, a new ping to ${target}: ${answers(target)}; routers ${now.join(', ')}\n${tryRun('ip', ['neigh', 'show', 'dev', dev])}${tryRun('ip', ['route', 'show', 'dev', dev])}`
+    );
+  }
+  const w: Walk = { to, there, fast: countSince(to, mark, me, 'auth_alg=ft') > 0, pause: got > 10 ? longest : 99 };
+  console.log(`walk to ${to}: ${there ? 'there' : 'NOT there'}, fast ${w.fast}, pause ${w.pause.toFixed(2)} s`);
+  return w;
+}
+/**
+ * Walks until each router was reached once the way `good` asks for, at most eight times; every walk is in the log. For
+ * rows about something else than roaming itself: MESH-14 is the one that forgives nothing. `anyAccessPoint()` first.
+ */
+export async function walkBothWays(
+  at: Record<string, string>,
+  target: string,
+  good: (w: Walk) => boolean
+): Promise<string[]> {
+  const reached = new Set<string>();
+  for (let i = 0; i < 8 && reached.size < 2; i++) {
+    const w = await walkOnce(at, target);
+    if (w.there && good(w)) reached.add(w.to);
+  }
+  return [...reached].sort();
 }
 
 /** Pings five times a second until stop(), over the Wi-Fi or another device of this computer. */

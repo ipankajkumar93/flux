@@ -14,6 +14,8 @@
   import { apClockWarning, scheduleTargets, type MeshTarget } from '../lib/wifiScheduleMesh';
   import WifiSchedulePanel from '../components/wireless/WifiSchedulePanel.svelte';
   import LuciMap from '../components/LuciMap.svelte';
+  import ManagedByGateway from '../components/ManagedByGateway.svelte';
+  import { isAdoptedAp } from '../lib/meshMembership';
   import Notice from '../components/Notice.svelte';
 
   let networks = $state<{ ssid: string; network: string }[]>([]);
@@ -63,6 +65,15 @@
   }
 </script>
 
+{#if $isAdoptedAp}
+  <ManagedByGateway
+    reason={tr(
+      'wifisched.byGateway',
+      'Wi-Fi schedules are set on the Gateway. This access point follows every schedule that has “Also on adopted access points” on.'
+    )}
+  />
+  {#if !loading && !error}<WifiSchedulePanel {networks} leftovers />{/if}
+{:else}
 <div class="page-head">
   <div>
     <h1>{$pageMeta.title}</h1>
@@ -133,6 +144,7 @@
     }
   ]}
 />
+{/if}
 
 <style>
   .wsp-col {

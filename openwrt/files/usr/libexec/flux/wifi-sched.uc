@@ -183,6 +183,7 @@ let prevDown = readState();
 let nextDown = {};
 let actions = [];
 let seen = {};
+let radioOf = {}; // ifname → radio
 
 for (let radioName, rdata in wst) {
 	if (type(rdata) != 'object' || type(rdata.interfaces) != 'array') continue;
@@ -198,9 +199,11 @@ for (let radioName, rdata in wst) {
 		let ifname = iface.ifname || '';
 		if (!ssid || !isSafeIfname(ifname)) continue;
 		seen[ifname] = true;
+		radioOf[ifname] = radioName;
 		let up = isUp(ifname);
 		if (quietSsids[ssid]) {
-			nextDown[ifname] = true;
+			// An interface that is not there (radio restarting) was not turned off; it is judged again in a minute.
+			if (up !== null) nextDown[ifname] = true;
 			// Re-assert every run: a wifi reload may have brought it back up.
 			if (up === true) push(actions, { op: 'down', ifname, ssid });
 		} else if (prevDown[ifname]) {
@@ -221,11 +224,43 @@ if (DRY_RUN) {
 	exit(0);
 }
 
+// HW-118: on mt76 (OpenWrt 25.12.7) an access point can stay silent after `ip link set down` and `up`: the
+// interface is up but has no SSID, so no device sees the network in the morning. null = cannot tell.
+function isSilent(ifname) {
+	let p = popen(`iw dev '${ifname}' info 2>/dev/null`, 'r');
+	if (!p) return null;
+	let out = p.read('all') || '';
+	if (p.close() != 0) return null;
+	return match(out, /\n[ \t]*ssid /) == null;
+}
+function radioCall(method, radio) {
+	system(['ubus', 'call', 'network.wireless', method, sprintf('%J', { device: radio })], 15000);
+}
+
+let wakened = [];
 for (let a in actions) {
 	let rc = system(['ip', 'link', 'set', a.ifname, a.op], 5000);
 	// A failed down is not recorded as down; a failed up stays recorded so the next run retries.
 	if (a.op == 'down' && rc != 0) delete nextDown[a.ifname];
 	if (a.op == 'up' && rc != 0) nextDown[a.ifname] = true;
+	if (a.op == 'up' && rc == 0 && radioOf[a.ifname]) push(wakened, a.ifname);
+}
+if (length(wakened)) {
+	system(['sleep', '2'], 5000);
+	let silent = {};
+	for (let ifname in wakened) if (isSilent(ifname)) silent[radioOf[ifname]] = true;
+	// `wifi reload` does nothing while the settings are the same: only a restart of that radio helps (as in ap-revive.uc).
+	for (let radio in keys(silent)) {
+		system(['logger', '-t', 'flux', `HW-118: ${radio} stayed silent after its quiet hours; restarting the radio`], 5000);
+		radioCall('down', radio);
+		radioCall('up', radio);
+	}
+	// The restart also starts networks of that radio that are still in quiet hours: off again as soon as they are up.
+	let quiet = filter(keys(nextDown), (n) => silent[radioOf[n]]);
+	for (let i = 0; i < 15 && length(quiet); i++) {
+		system(['sleep', '1'], 5000);
+		quiet = filter(quiet, (n) => isUp(n) !== true || system(['ip', 'link', 'set', n, 'down'], 5000) != 0);
+	}
 }
 if (length(keys(nextDown))) removeCron = false;
 

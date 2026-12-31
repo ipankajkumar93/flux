@@ -44,7 +44,8 @@ async function refusedRange(page: Page, ip: string): Promise<string> {
   const before = configSnapshot(DUT);
   await create(page, ip);
   const toast = page.locator('.toast-msg').filter({ hasText: `${ip}/24 overlaps` });
-  await expect(toast).toBeVisible({ timeout: 30_000 });
+  // Flux first waits for the address of a Wi-Fi uplink that is just reconnecting (HW-131).
+  await expect(toast).toBeVisible({ timeout: 60_000 });
   const said = await toast.first().innerText();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(changedConfigs(before, configSnapshot(DUT)), 'nothing written').toEqual([]);
@@ -79,7 +80,11 @@ test('@mutate @iotrange IOT-03 ranges in use are refused by name, a free one wor
   await keepChanges(page, 120_000);
   expect(uciChanges(DUT)).toBe('');
   expect(uciGet(DUT, 'network.iot.ipaddr').split('/')[0]).toBe(`${free}.1`);
-  expect(sh(DUT, 'ip -4 addr show br-iot')).toContain(`${free}.1/24`);
+  // netifd makes the bridge a moment after the settings.
+  expect(
+    await waitFor(() => sh(DUT, 'ip -4 addr show br-iot 2>/dev/null; true').includes(`${free}.1/24`), 60_000),
+    'the bridge has the address'
+  ).toBe(true);
   const sec = sh(DUT, `uci show wireless | sed -n "s/^wireless\\.\\([^.]*\\)\\.network='iot'$/\\1/p"`)
     .split('\n')
     .find((s) => uciGet(DUT, `wireless.${s}.device`) === 'radio0')!;

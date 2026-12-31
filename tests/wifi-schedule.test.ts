@@ -243,6 +243,14 @@ test('the runner turns nothing off while the clock is not set after a start (HW-
   assert.match(uc, /CLOCK_WAIT_SEC = 900/, 'without internet it counts after 15 minutes');
 });
 
+// Behaviour with the real ucode: scripts/test/wifisched-checks.sh, part HW-118.
+test('HW-118: a network that stays silent after its quiet hours: its radio is restarted, not the whole Wi-Fi', () => {
+  const uc = readFileSync('openwrt/files/usr/libexec/flux/wifi-sched.uc', 'utf8');
+  assert.doesNotMatch(uc, /'wifi', 'reload'/, 'does nothing while the settings are the same');
+  assert.match(uc, /radioCall\('down', radio\);\s+radioCall\('up', radio\);/);
+  assert.match(uc, /filter\(keys\(nextDown\), \(n\) => silent\[radioOf\[n\]\]\)/, 'others in quiet hours go off again');
+});
+
 test('SSID length is checked in UTF-8 bytes', () => {
   const t = { enabled: true, days: ['mon'] as 'mon'[], offFrom: '21:00', offTo: '07:00' };
   assert.equal(validateWifiSchedule({ ...t, ssid: 'a'.repeat(32) }), null);

@@ -11,6 +11,7 @@
     bandName,
     formatUptime,
     getPublicIp,
+    isCgnatIp,
     isPrivateIp,
     type BoardInfo,
     type SysInfo,
@@ -140,7 +141,11 @@
       </Facts>
       {#if isPrivateIp(wan?.ipv4)}
         <div class="hint u-mt-14">
-          {tr('overviewDetail.yourIspPutsThisRouter', 'Your ISP puts this router behind carrier-grade NAT. Port forwarding and DMZ cannot be reached from outside; Tailscale or outbound WireGuard still work.')}
+          {#if isCgnatIp(wan?.ipv4 ?? '')}
+            {tr('overviewDetail.yourIspPutsThisRouter', 'Your ISP puts this router behind carrier-grade NAT. Port forwarding and DMZ cannot be reached from outside; Tailscale or outbound WireGuard still work.')}
+          {:else}
+            {tr('overviewDetail.behindAnotherRouter', 'This router is behind another router (double NAT). Port forwarding and DMZ cannot be reached from outside unless you forward the ports on that router too.')}
+          {/if}
         </div>
       {/if}
       <div class="u-mt-12">

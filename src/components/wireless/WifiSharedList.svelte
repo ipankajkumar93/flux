@@ -21,7 +21,8 @@
   import { deleteSsidWarnings } from '../../lib/wirelessRun';
   import { newRadioEdit, radioEditProblem, stageRadioEdit, type RadioEdit } from '../../lib/wifiRadioEdit';
   import WifiRadioFields from './WifiRadioFields.svelte';
-  import { deletesLastMainNetwork, getSharedSsids } from '../../lib/wirelessView';
+  import { mainOnEveryRadio } from '../../lib/wifiOwner';
+  import { deletesLastMainNetwork } from '../../lib/wirelessView';
 
   interface Props {
     radios: WifiRadio[];
@@ -47,7 +48,7 @@
   /** null while it is being checked. */
   let deleteWarnings = $state<string[] | null>([]);
 
-  const sharedSsids = $derived(getSharedSsids(radios));
+  const sharedSsids = $derived(mainOnEveryRadio(radios));
   const editSharedInvalid = $derived(
     !isSsidValid(editSharedSsid.trim()) ||
       Boolean(keyProblem(editSharedEnc, editSharedKey) || radioEditProblem(radios, radioEdit))

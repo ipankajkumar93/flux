@@ -469,7 +469,8 @@ test('@mutate @login LOGIN-13 Access point without a root password: named on its
   proofBoth('LOGIN-13', "Set password opens the access point's page");
   const pwCard = main(page)
     .locator('.panel')
-    .filter({ has: page.getByRole('heading', { name: 'Beacon Login Password' }) });
+    .filter({ has: page.getByRole('heading', { name: 'Beacon Login Password' }) })
+    .last(); // the page itself is a panel too: the card is the inner one
   await expect(pwCard).toBeFocused({ timeout: 30_000 });
   await expect(pwCard.locator('input[type="password"]').first()).toBeInViewport();
   proofBoth('LOGIN-13', 'once signed in there, it goes on to the password card');

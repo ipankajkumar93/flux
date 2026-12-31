@@ -11,6 +11,7 @@
   import type { DnsDrafts } from '../../lib/lanView';
   import {
     addLocalCname,
+    cnameProblem,
     addLocalDomain,
     deleteDhcpSection,
     type DnsCfg,
@@ -65,8 +66,9 @@
   }
 
   async function addCname() {
-    if (!isHostnameOrIp(drafts.cnAlias) || !isHostnameOrIp(drafts.cnTarget)) {
-      toast(tr('lanDnsTab.enterValidAliasAndTarget', 'Enter valid alias and target hostnames'), 'error');
+    const bad = cnameProblem(drafts.cnAlias, drafts.cnTarget, cnames);
+    if (bad) {
+      toast(bad, 'error');
       return;
     }
     busy = true;
@@ -76,8 +78,8 @@
       drafts.cnTarget = '';
       toast(tr('lanDnsTab.cnameAliasAdded', 'CNAME alias added'));
       await onChanged();
-    } catch {
-      toast(tr('lanDnsTab.couldNotAddCname', 'Could not add CNAME'), 'error');
+    } catch (e) {
+      toast((e instanceof Error && e.message) || tr('lanDnsTab.couldNotAddCname', 'Could not add CNAME'), 'error');
     } finally {
       busy = false;
     }

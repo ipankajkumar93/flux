@@ -27,6 +27,23 @@ if [ -x /etc/init.d/usteer ]; then
 		EOF
 		uci -q commit usteer
 	fi
+	# Flux before 2026-12-31 let usteer refuse devices at the door; one that knows a single access point stayed out (HW-156).
+	if [ "$(uci -q get usteer.@usteer[0].assoc_steering)" = "1" ]; then
+		uci -q set usteer.@usteer[0].assoc_steering='0'
+		uci -q commit usteer
+	fi
+	# Flux before 2026-12-31 let usteer throw out every device with a weak signal, also where no router is closer (HW-163).
+	# Only what Flux wrote itself: the limit for asking is 5 above it. The level stays, as asking only.
+	weak="$(uci -q get usteer.@usteer[0].min_snr)"
+	case "$weak" in
+		-[0-9][0-9])
+			if [ "$(uci -q get usteer.@usteer[0].roam_trigger_snr)" = "$((weak + 5))" ]; then
+				uci -q set usteer.@usteer[0].min_snr='0'
+				uci -q set usteer.@usteer[0].min_snr_kick_delay='0'
+				uci -q commit usteer
+			fi
+			;;
+	esac
 	if [ -x /etc/init.d/dawn ]; then
 		/etc/init.d/dawn stop 2>/dev/null || true
 		/etc/init.d/dawn disable 2>/dev/null || true

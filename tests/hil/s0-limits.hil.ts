@@ -70,7 +70,7 @@ test(`@mutate @limits ${rowId('DEV-06')} Reserving the address another device us
 }) => {
   test.setTimeout(300_000);
   // An address nobody holds: another test's client can have left a lease.
-  const taken = sh(DUT, "awk '{print $3}' /tmp/dhcp.leases; ip -4 neigh show | awk '{print $1}'; uci show dhcp | grep -F .ip=").split('\n').join(' ');
+  const taken = sh(DUT, "awk '{print $3}' /tmp/dhcp.leases; ip -4 neigh show | awk '{print $1}'; uci show dhcp | grep -F .ip=; true").split('\n').join(' ');
   const free = Array.from({ length: 60 }, (_, i) => `192.168.1.${240 - i}`).find((ip) => !new RegExp(`\\b${ip.replace(/\./g, '[.]')}\\b`).test(taken));
   if (!free) throw new Error('no free address for the test');
   sh(DUT, `echo "$(( $(date +%s) + 3600 )) 02:48:49:4c:06:01 ${free} hil-owner *" >> /tmp/dhcp.leases`);

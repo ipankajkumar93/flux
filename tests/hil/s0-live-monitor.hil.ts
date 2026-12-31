@@ -38,7 +38,12 @@ async function measure(page: Page, dev: string, dir: 'rx' | 'tx', boxIdx: number
   // The strip lists the 6 busiest interfaces (tabStrip gives them role tab): wait for the traffic to put it there.
   const btn = main(page).getByRole('tablist', { name: 'Select interface' }).locator('button').filter({ hasText: new RegExp(`^${dev}$`) });
   // Not among the 6 busiest (ranked by bytes so far)? Every interface is also in the table below.
-  const inTable = main(page).locator('button.ifname').filter({ hasText: new RegExp(`^${dev}$`) });
+  // (a table on a wide screen, cards on a phone).
+  const inTable = main(page)
+    .locator('button.ifname, button.mcard')
+    .filter({ has: page.locator(`:text-is("${dev}")`) })
+    .or(main(page).locator('button.ifname').filter({ hasText: new RegExp(`^${dev}$`) }))
+    .filter({ visible: true });
   await expect(btn.or(inTable).first()).toBeVisible({ timeout: 30_000 });
   if (await btn.count()) await btn.click();
   else await inTable.click();

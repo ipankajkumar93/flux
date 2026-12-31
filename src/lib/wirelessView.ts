@@ -2,22 +2,8 @@
 // apply, uplink warning, MAC filter input. Backend calls stay in lib/wireless.ts.
 import { isMac } from './validate';
 import { tr } from './i18n';
+import { isMainWifi, mainOnEveryRadio } from './wifiOwner';
 import { ssidProblem, type WifiRadio, type WifiSsid } from './wireless';
-
-/** SSIDs present on every radio (only with two or more radios), in the first radio's order. */
-export function getSharedSsids(list: WifiRadio[]): WifiSsid[] {
-  if (list.length < 2) return [];
-  const seen = new Set<string>();
-  const out: WifiSsid[] = [];
-  for (const candidate of list[0]?.ssids ?? []) {
-    if (!candidate.ssid || seen.has(candidate.ssid)) continue;
-    if (list.every((rr) => rr.ssids.some((x) => x.ssid === candidate.ssid))) {
-      seen.add(candidate.ssid);
-      out.push(candidate);
-    }
-  }
-  return out;
-}
 
 export interface BandNetwork {
   /** Index of the radio and of the network on it (the band tab and its network tab). */
@@ -29,12 +15,12 @@ export interface BandNetwork {
   off: boolean;
 }
 
-/** Networks this router broadcasts on some bands but not on all of them (those are getSharedSsids). */
+/** Main networks this router broadcasts on some bands but not on all of them (those are mainOnEveryRadio). */
 export function bandOnlyNetworks(list: WifiRadio[]): BandNetwork[] {
-  const shared = new Set(getSharedSsids(list).map((x) => x.ssid));
+  const shared = new Set(mainOnEveryRadio(list).map((x) => x.ssid));
   return list.flatMap((r, radio) =>
     r.ssids.flatMap((x, ssid) =>
-      x.ssid && x.mode === 'ap' && !shared.has(x.ssid)
+      x.ssid && x.mode === 'ap' && isMainWifi(x) && !shared.has(x.ssid)
         ? [{ radio, ssid, name: x.ssid, band: r.bandLabel, encryption: x.encryption, off: x.disabled || r.disabled }]
         : []
     )

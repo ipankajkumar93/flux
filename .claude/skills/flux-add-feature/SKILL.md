@@ -25,5 +25,5 @@ New code must fully meet `openwrt-ui-quality`. Steps, in order:
 7. **Mock parity:** realistic 25.12 fixtures + stateful handlers in `src/lib/mockUbus.ts`, so
    `npm run dev` / `build:demo` work end-to-end.
 8. **Tests:** unit + failure paths + edge cases (`flux-testing`). Then the hardware test
-   sheet: rows, cases and a `proof()` test per case (order in `flux-testing`), also for pure UI features.
+   sheet: rows, cases and a `proof()` test per case (order in `flux-testing`), also for pure UI features. Then `npm run sheet`: the user reads `AUDIT/TEST-SHEET.xlsx`.
 9. **Done:** `openwrt-ui-quality/references/definition-of-done.md`.
